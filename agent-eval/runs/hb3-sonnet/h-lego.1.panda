@@ -1,0 +1,16 @@
+design lego_2x4 "LEGO-compatible 2x4 brick"
+// Needs: 8 mm pitch, 31.8 x 15.8 x 9.6 body, 1.2 walls, 1.0 top,
+// studs d4.8 x 1.7 at 8 mm pitch, 3 underside tubes od 6.5 / id 4.8 between studs.
+param pitch = 8
+param wall = 1.2
+param top_t = 1.0
+param body_h = 9.6
+
+part brick material ABS {
+  body   = box(31.8, 15.8, body_h)
+  cavity = cut pocket(inset: wall, depth: body_h - top_t) on body.bottom
+  tubes  = add tube(od: 6.5, id: 4.8, h: body_h - top_t) on cavity.floor at [{x: -8, y: 0}, {x: 0, y: 0}, {x: 8, y: 0}]
+  studs  = add cylinder(d: 4.8, h: 1.7) on body.top at grid(4, 2, pitch, pitch)
+}
+
+check single_solid(brick)

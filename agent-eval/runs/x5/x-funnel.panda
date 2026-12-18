@@ -1,0 +1,19 @@
+design funnel "Hollow funnel, open at both ends"
+
+param top_d   = 80 in 40..120
+param spout_d = 20 in 8..40
+param spout_l = 30 in 10..60
+param cone_h  = 60 in 20..120
+param wall    = 1.5 in 1..3
+
+let ro = top_d / 2
+let rs = spout_d / 2
+let slope = (ro - rs) / cone_h
+let dx = wall * sqrt(1 + slope * slope)
+let z_in = spout_l - (dx - wall) / slope
+
+part funnel material PETG {
+  body = revolve(polygon([rs, 0], [rs, spout_l], [ro, spout_l + cone_h], [ro - dx, spout_l + cone_h], [rs - wall, z_in], [rs - wall, 0]))
+}
+
+check single_solid(funnel)

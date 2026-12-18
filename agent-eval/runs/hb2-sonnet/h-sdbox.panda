@@ -1,0 +1,20 @@
+design sd_box "Box with lid for 4 SD cards"
+
+param wall = 2 in 1.6..4
+param cards = 4 in 1..8
+let cav_w = 33
+let cav_d = 25
+let cav_h = cards * 2.1 + 2
+let outer = size(cav_w + 2*wall, cav_d + 2*wall)
+
+part box material PETG {
+  body   = rounded_box(outer, h: cav_h + wall, r: 2)
+  cavity = cut pocket(inset: wall, depth: cav_h, r: 1) on body.top
+}
+
+part lid material PETG {
+  plate = rounded_plate(outer, t: 2, r: 2) at {z: cav_h + wall}
+  lip   = add rounded_box(size(cav_w - 0.6, cav_d - 0.6), h: 2, r: 1) on plate.bottom
+}
+
+check single_solid(box, lid)

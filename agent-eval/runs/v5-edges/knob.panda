@@ -1,0 +1,15 @@
+design knob "Round knob with shaft hole"
+
+param dia      = 30  in 10..80
+param height   = 15  in 5..50
+param top_r    = 3   in 0.5..6
+param shaft_d  = 6   in 2..12
+param shaft_h  = 10  in 2..14
+param mouth_ch = 0.5 in 0.1..1
+
+part knob material PLA {
+  body  = cylinder(d: dia, h: height)
+  top   = fillet body.top.edges top_r
+  shaft = cut hole(d: shaft_d, depth: shaft_h) on body.bottom
+  mouth = chamfer edges(body.bottom, shaft) mouth_ch
+}

@@ -1,0 +1,16 @@
+design flange "Round flange with hub, bore and bolt circle"
+
+param disc_d = 80 in 50..200
+param disc_t = 8 in 3..20
+param hub_d  = 30 in 20..60
+param hub_h  = 15 in 5..40
+param bore_d = 16 in 6..28
+param bolt_d = 60 in 40..150
+
+part flange material Steel {
+  disc  = cylinder(d: disc_d, h: disc_t)
+  hub   = add cylinder(d: hub_d, h: hub_h) on disc.top
+  bore  = cut hole(d: bore_d) on hub.top through
+  bolts = cut hole(M6 clearance) on disc.top at circle(6, d: bolt_d) through
+  neck  = fillet hub.bottom.edges 3
+}

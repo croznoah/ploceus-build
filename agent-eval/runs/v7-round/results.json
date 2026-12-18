@@ -1,0 +1,196 @@
+[
+ {
+  "task": "crosshole",
+  "pass": true,
+  "secs": 8.7,
+  "model": "claude-sonnet-5-5",
+  "turns": 7,
+  "cost": 0.0447359,
+  "api_ms": 8386,
+  "in": 8,
+  "out": 865,
+  "cache_read": 34499,
+  "cache_write": 8155,
+  "tools": {
+   "Skill": 2,
+   "Write": 1,
+   "Bash": 1
+  },
+  "skills": [
+   "panda-shapes",
+   "panda-placement"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 0,
+  "denied": [],
+  "reply": "I built the block in `design.panda`, and it builds with 0 errors and 0 warnings. The block is 20 \u00d7 20 \u00d7 40 mm, with a final volume of 14,971.4 mm\u00b3.\n\n- **Vertical hole:** 6 mm diameter, 30 mm deep, drilled down the centre axis from the top face.\n- **Cross hole:** 4 mm diameter, drilled straight through from the -x side to the +x side. It sits 20 mm above the bottom, so it crosses the vertical hole.\n\nThe sizes and depths are `param` values, so you can change them.\n\nI didn't render a picture, and I took the cross-hole result from the volume figures. The cross hole removes 180.4 mm\u00b3, less than the 251 mm\u00b3 a free 4 mm \u00d7 20 mm hole would. That fits the part of it that overlaps the vertical hole.",
+  "grade": {
+   "file": true,
+   "errors": 0,
+   "warnings": 0,
+   "parts_ok": true,
+   "notes": [],
+   "diags": [],
+   "got": [
+    {
+     "size": [
+      20,
+      20,
+      40
+     ],
+     "volume": 14971.38,
+     "solids": 1
+    }
+   ]
+  }
+ },
+ {
+  "task": "collar",
+  "pass": true,
+  "secs": 8.8,
+  "model": "claude-sonnet-5-5",
+  "turns": 9,
+  "cost": 0.04185,
+  "api_ms": 8489,
+  "in": 12,
+  "out": 827,
+  "cache_read": 60520,
+  "cache_write": 6876,
+  "tools": {
+   "Skill": 2,
+   "Write": 1,
+   "Bash": 2,
+   "Edit": 1
+  },
+  "skills": [
+   "panda-shapes",
+   "panda-placement"
+  ],
+  "builds": 2,
+  "build_errors": [
+   1,
+   0
+  ],
+  "renders": 0,
+  "denied": [],
+  "reply": "I built the shaft collar in `design.panda`, and it builds with 0 errors and 0 warnings. I didn't render a picture.\n\n- **Body:** a tube with a 30 mm outside diameter, a 12 mm bore and a length of 12 mm.\n- **Set-screw hole:** an M5 tapped hole (4.2 mm) in the wall at 90\u00b0, which is the +y side. It sits 6 mm along the length and goes through the wall only, into the bore.\n- **Parameters:** `od`, `bore` and `len` are adjustable. The hole height follows `len / 2`.\n\nThe build digest reports a volume of 6,999.7 mm\u00b3, and the hole removes 125.4 mm\u00b3 of that.",
+  "grade": {
+   "file": true,
+   "errors": 0,
+   "warnings": 0,
+   "parts_ok": true,
+   "notes": [],
+   "diags": [],
+   "got": [
+    {
+     "size": [
+      12,
+      30,
+      30
+     ],
+     "volume": 6999.66,
+     "solids": 1
+    }
+   ]
+  }
+ },
+ {
+  "task": "pinshaft",
+  "pass": true,
+  "secs": 9.9,
+  "model": "claude-sonnet-5-5",
+  "turns": 7,
+  "cost": 0.042199799999999996,
+  "api_ms": 9615,
+  "in": 8,
+  "out": 1167,
+  "cache_read": 36658,
+  "cache_write": 6712,
+  "tools": {
+   "Skill": 2,
+   "Write": 1,
+   "Bash": 1
+  },
+  "skills": [
+   "panda-placement",
+   "panda-shapes"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 0,
+  "denied": [],
+  "reply": "I built the shaft in `design.panda`, and it builds with 0 errors and 0 warnings. The part is 10 mm in diameter and 60 mm tall, and its volume is 4,560.8 mm\u00b3.\n\n- **Cross hole:** it is 3 mm in diameter and goes straight through along x. Its axis is at z = 55, which is 5 mm below the top end.\n- **D-flat:** it is 1 mm deep and 20 mm long, on the +y side, at 90\u00b0 to the cross hole. It is centred at z = 20, so it runs from z = 10 to z = 30. The volume it removes is 81.7 mm\u00b3, which matches a 1 mm deep, 20 mm long circular segment of a 10 mm circle.\n\nThe dimensions are `param`s, so you can change them in the file.",
+  "grade": {
+   "file": true,
+   "errors": 0,
+   "warnings": 0,
+   "parts_ok": true,
+   "notes": [],
+   "diags": [],
+   "got": [
+    {
+     "size": [
+      10,
+      10,
+      60
+     ],
+     "volume": 4560.76,
+     "solids": 1
+    }
+   ]
+  }
+ },
+ {
+  "task": "manifold",
+  "pass": true,
+  "secs": 9.4,
+  "model": "claude-sonnet-5-5",
+  "turns": 7,
+  "cost": 0.0406194,
+  "api_ms": 9079,
+  "in": 8,
+  "out": 1035,
+  "cache_read": 36614,
+  "cache_write": 6648,
+  "tools": {
+   "Skill": 2,
+   "Write": 1,
+   "Bash": 1
+  },
+  "skills": [
+   "panda-placement",
+   "panda-shapes"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 0,
+  "denied": [],
+  "reply": "I built the manifold block in `design.panda`. The build has 0 errors and 0 warnings, and the size matches the request.\n\n- **Block:** 40 x 30 x 30 mm, 33,130 mm\u00b3 after all the holes.\n- **Main passage:** \u00d88 mm, through along x at z = 15 mm.\n- **Ports:** two \u00d86 mm holes from the top at x = \u00b110 mm, 20 mm apart and centred. They are 15 mm deep, so they end at z = 15 mm, the axis of the main passage.\n- **Drain:** \u00d85 mm from the -y side at x = 0 and z = 15 mm, 15 mm deep. It reaches y = 0, the centre line of the main passage.\n\nI didn't render the block. I read the ports and drain meeting the passage from the dimensions, not from the digest. The digest shows each hole removing material, but it doesn't confirm that they connect.\n\nHole sizes and depths are `param`s, so you can change them in the file.",
+  "grade": {
+   "file": true,
+   "errors": 0,
+   "warnings": 0,
+   "parts_ok": true,
+   "notes": [],
+   "diags": [],
+   "got": [
+    {
+     "size": [
+      30,
+      30,
+      40
+     ],
+     "volume": 33130.02,
+     "solids": 1
+    }
+   ]
+  }
+ }
+]

@@ -1,0 +1,1831 @@
+[
+ {
+  "task": "h-mug",
+  "pass": true,
+  "secs": 35.0,
+  "model": "claude-opus-5-5",
+  "turns": 10,
+  "cost": 0.166264,
+  "api_ms": 29033,
+  "in": 12,
+  "out": 2849,
+  "cache_read": 80660,
+  "cache_write": 11638,
+  "tools": {
+   "Skill": 2,
+   "Write": 1,
+   "Bash": 3,
+   "Read": 1
+  },
+  "skills": [
+   "panda-outlines",
+   "panda-placement"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 1,
+  "probes": 1,
+  "looks": 1,
+  "denied": [],
+  "reply": "I've designed the mug in `design.panda`. It builds as one solid with 0 errors and 0 warnings. I checked it with a cut-open render and point probes.\n\n**What it is:** a straight-sided cylindrical mug with a C-shaped handle made from a round bar.\n- **Body:** 84 mm across and 95 mm tall, a standard mug size that still fits under most coffee machine spouts.\n- **Walls and floor:** 3.5 mm thick, with the outer bottom edge rounded at 4 mm. The base is flat, so it stands steadily.\n- **Capacity:** the inside is 77 mm across and 91.5 mm deep, about 425 ml filled to the brim. That leaves roughly 350 ml for coffee with a gap below the rim.\n- **Handle:** a 12 mm round bar bent into a half-ring, centred 50 mm up. Its ends merge into the wall, and it runs from 10 to 90 mm high, staying below the rim. The finger opening is 26 mm from the wall and 56 mm tall, enough for three fingers. Overall the mug is 122 mm wide including the handle.\n\n**How I checked it:**\n- The section view shows even walls, a solid floor, and the handle joined to the wall at both ends.\n- Probes found the finger gap and the inside of the cup empty, and the floor, wall and handle solid where they should be.\n\n**Things to know:**\n- The handle is a plain half-circle, so the gap between the handle and the wall is deepest in the middle.\n- The material is set to ceramic. If you 3D-print it instead, the inside would need a food-safe coating before you drink from it.\n\nYou can change the diameter, height, wall thickness, handle bar thickness, loop size and handle height by editing the values at the top of the file.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "mug",
+       "size": [
+        122.25,
+        84,
+        95
+       ],
+       "lo": [
+        -42,
+        -42,
+        0
+       ],
+       "hi": [
+        80.25,
+        42,
+        95
+       ],
+       "volume": 111221.649549,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.1140085895198118
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.0780932,
+    "renders": 1
+   }
+  }
+ },
+ {
+  "task": "h-phonestand",
+  "pass": true,
+  "secs": 76.4,
+  "model": "claude-opus-5-5",
+  "turns": 24,
+  "cost": 0.36618399999999995,
+  "api_ms": 75881,
+  "in": 24,
+  "out": 7114,
+  "cache_read": 219120,
+  "cache_write": 22498,
+  "tools": {
+   "Skill": 3,
+   "Write": 1,
+   "Bash": 8,
+   "Edit": 6,
+   "Read": 2
+  },
+  "skills": [
+   "panda-outlines",
+   "panda-placement",
+   "panda-params"
+  ],
+  "builds": 6,
+  "build_errors": [
+   1,
+   1,
+   1,
+   0,
+   0,
+   0
+  ],
+  "renders": 2,
+  "probes": 0,
+  "looks": 2,
+  "denied": [],
+  "reply": "I've built a one-piece phone stand in `design.panda`. It builds with 0 errors and 0 warnings, and the single-solid check passes. A model phone (160 \u00d7 76 \u00d7 9 mm) sits in it without running into it.\n\n**Shape:** a solid triangular frame with a ledge at the front.\n- **Size:** 100 mm wide, 98 mm deep and 61.5 mm tall. It needs about 230 cm\u00b3 of plastic, and a triangular window through the frame cuts that down.\n- **Viewing angle:** the phone leans back 25\u00b0 from vertical (65\u00b0 from the desk). That suits a phone sitting at desk height that you look down at slightly. The backrest supports the phone about 60 mm up its height.\n- **Ledge:** 14 mm deep, so a phone in a case up to about 12 mm thick fits with room to spare. The front lip is 8 mm tall, enough to hold the phone without covering the screen.\n- **Stability:** the base reaches about 80 mm behind the ledge, well behind the phone's centre of weight, so it won't tip backwards.\n- **Charging:** the stand is narrower than any phone, so both short ends hang off the sides. The charging port and buttons stay clear in landscape.\n- **Strength:** the walls are 9\u201312 mm thick everywhere, so it is sturdy.\n\n**Printing:** lay it on one of its flat ends. The side profile then sits flat on the bed and it prints without supports. Making it in PETG is my suggestion.\n\nYou can change `width`, `ledge` (the ledge depth) and `lip_h` (the lip height) at the top of the file. The angle is fixed in the outline for now: changing it means editing the profile points.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "stand",
+       "size": [
+        100,
+        98,
+        61.547048
+       ],
+       "lo": [
+        -50,
+        -48,
+        0
+       ],
+       "hi": [
+        50,
+        50,
+        61.547048
+       ],
+       "volume": 230106.121043,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.3815002863006392
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.08473,
+    "renders": 1
+   }
+  }
+ },
+ {
+  "task": "h-hook",
+  "pass": true,
+  "secs": 37.2,
+  "model": "claude-opus-5-5",
+  "turns": 13,
+  "cost": 0.220534,
+  "api_ms": 36457,
+  "in": 16,
+  "out": 3566,
+  "cache_read": 126870,
+  "cache_write": 15472,
+  "tools": {
+   "Skill": 3,
+   "Write": 1,
+   "Bash": 3,
+   "Edit": 1,
+   "Read": 1
+  },
+  "skills": [
+   "panda-shapes",
+   "panda-placement",
+   "panda-edges"
+  ],
+  "builds": 2,
+  "build_errors": [
+   0,
+   0
+  ],
+  "renders": 1,
+  "probes": 0,
+  "looks": 1,
+  "denied": [],
+  "reply": "I've designed the backpack hook in `design.panda` as one solid J-shaped PETG part. It builds with no errors or warnings, and I checked the shape in a cut-through view.\n\n**Shape**\n- **Back plate:** 30 \u00d7 8 \u00d7 110 mm, flat against the wall.\n- **Arm:** comes out of the bottom of the plate, reaches 55 mm from the wall and is 14 mm tall.\n- **Lip:** an upturned lip at the end of the arm, 10 mm thick, rising 20 mm above the arm (top at 34 mm).\n- **Space for the backpack:** 45 mm between the plate and the lip, so a padded grab handle or a webbing loop drops in easily and the lip stops it sliding off.\n- **Rounding:** 6 mm inside the corner where the arm meets the plate, for strength, and 3 mm inside the lip. The top edges of the plate and the lip are rounded so they don't snag.\n- **Overall size:** 30 \u00d7 63 \u00d7 110 mm.\n\n**Screws**\n- Two countersunk holes for 4 mm (#8) flat-head wood screws, at 50 mm and 95 mm from the bottom. The heads sit flush.\n- Both holes are above the lip, so a screwdriver reaches them straight on from the front.\n- Use wall plugs in drywall or masonry.\n\n**Sizes I chose**\n- I assumed a loaded backpack of up to about 10 kg. A 30 \u00d7 14 mm arm should be stiff enough for that in PETG.\n- **How to print:** lay it on its side (x is the 30 mm width) so the layers run along the J. That is much stronger than printing it standing up.\n- Width, reach, lip height, plate height and screw heights are all adjustable values at the top of the file.\n\nThe renders are in `view.png`.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "hook",
+       "size": [
+        30,
+        63,
+        110
+       ],
+       "lo": [
+        -15,
+        -59,
+        0
+       ],
+       "hi": [
+        15,
+        4,
+        110
+       ],
+       "volume": 55138.991842,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.265218815978836
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.060817399999999994,
+    "renders": 2
+   }
+  }
+ },
+ {
+  "task": "h-sdbox",
+  "pass": true,
+  "secs": 42.8,
+  "model": "claude-opus-5-5",
+  "turns": 9,
+  "cost": 0.1749634,
+  "api_ms": 42409,
+  "in": 10,
+  "out": 4128,
+  "cache_read": 55697,
+  "cache_write": 10153,
+  "tools": {
+   "Skill": 1,
+   "Write": 1,
+   "Edit": 2,
+   "Bash": 2,
+   "Read": 1
+  },
+  "skills": [
+   "panda-params"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 1,
+  "probes": 0,
+  "looks": 1,
+  "denied": [],
+  "reply": "I've built a small box (`design.panda`) that holds 6 SD cards standing upright in their own slots, plus a separate lid that slips over the top. Both parts build with no errors or warnings, and each prints as one solid. I checked the fit in a cut-through view, with one SD card modelled at real size in the first slot as a fit check.\n\n**Box:** 39.6 \u00d7 33.7 \u00d7 16 mm\n- 6 slots, each 32.6 \u00d7 2.7 mm and 14 mm deep, spaced 5 mm apart.\n- A standard SD card is 32 \u00d7 24 \u00d7 2.1 mm, so each slot leaves about 0.3 mm of play.\n- The walls between slots are 2.3 mm thick, the end walls 3.5 mm and the floor 2 mm.\n- Each card's top 10 mm sticks up above the box, so you can pinch it by its ends to pull it out.\n- The top edges of the box and slots have a 0.6 mm bevel, which helps guide cards and the lid on.\n\n**Lid:** 44.1 \u00d7 38.2 \u00d7 20 mm\n- It fits over the box with 0.25 mm gap on each side and overlaps the box by 6 mm, so it slides on and off easily.\n- Inside, the ceiling is 2 mm above the card tops.\n- Walls are 2 mm thick, and the inner corner radius matches the box's corners.\n- To print it, turn it upside down so the closed top lies on the bed.\n\nYou can change the number of cards, slot spacing, slot depth and wall thickness at the top of the file, and the rest of the sizes follow.\n\nThe lid holds by a loose slip fit only; there is no snap or catch. If you want it to stay on more firmly, reduce the gap to about 0.15 mm.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        39.6,
+        33.7,
+        16
+       ],
+       "lo": [
+        -19.8,
+        -16.85,
+        0
+       ],
+       "hi": [
+        19.8,
+        16.85,
+        16
+       ],
+       "volume": 13731.818617,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.6431066327687108
+      },
+      {
+       "name": "lid",
+       "size": [
+        44.1,
+        38.2,
+        20
+       ],
+       "lo": [
+        -22.05,
+        -19.1,
+        10
+       ],
+       "hi": [
+        22.05,
+        19.1,
+        30
+       ],
+       "volume": 8696.847647,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.2581249079020788
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.07309,
+    "renders": 1
+   }
+  }
+ },
+ {
+  "task": "h-pencilcup",
+  "pass": true,
+  "secs": 26.5,
+  "model": "claude-opus-5-5",
+  "turns": 13,
+  "cost": 0.1568648,
+  "api_ms": 25804,
+  "in": 14,
+  "out": 2521,
+  "cache_read": 91624,
+  "cache_write": 11008,
+  "tools": {
+   "Skill": 2,
+   "Write": 1,
+   "Bash": 4,
+   "Edit": 2,
+   "Read": 1
+  },
+  "skills": [
+   "panda-shapes",
+   "panda-outlines"
+  ],
+  "builds": 2,
+  "build_errors": [
+   1,
+   0
+  ],
+  "renders": 1,
+  "probes": 1,
+  "looks": 1,
+  "denied": [],
+  "reply": "I've built the pencil cup in `design.panda`. It builds with no errors or warnings and prints as one solid.\n\n**Shape:** a hexagonal prism 80 mm across the flats (91.4 mm across the corners) and 100 mm tall, open at the top. The vertical corners are rounded to r 3 mm, and the bottom edge has a 0.6 mm chamfer so it doesn't flare out when printed.\n\n**Walls and floor:** I hollowed it with `shell`, so the walls are an even 2.4 mm all round and the inside is hexagonal too. The floor is also 2.4 mm thick. Probe points confirmed both: inside the material at the wall and floor, empty just past them.\n\n**Why these sizes:**\n- **Height:** 100 mm is about half a standard pencil (175\u2013190 mm). Pencils lean on the rim and don't tip out.\n- **Stability:** the 80 mm base is wide enough for that height.\n- **Capacity:** the inside is about 75 mm across the flats, enough for a few dozen pens.\n\nThe across-flats size, height, wall thickness and corner radius are all parameters you can change.\n\nI left out the rounded top rim I first planned. Once the cup is hollowed out, the top face is gone, so there are no edges left to round, and the rim stays square.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "cup",
+       "size": [
+        91.447798,
+        80,
+        100
+       ],
+       "lo": [
+        -45.723899,
+        -40,
+        0
+       ],
+       "hi": [
+        45.723899,
+        40,
+        100
+       ],
+       "volume": 75940.952126,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.10380369154159402
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.04861119999999999,
+    "renders": 1
+   }
+  }
+ },
+ {
+  "task": "h-knob",
+  "pass": true,
+  "secs": 42.6,
+  "model": "claude-opus-5-5",
+  "turns": 13,
+  "cost": 0.222453,
+  "api_ms": 37967,
+  "in": 16,
+  "out": 3599,
+  "cache_read": 124205,
+  "cache_write": 15696,
+  "tools": {
+   "Skill": 3,
+   "Write": 1,
+   "Bash": 3,
+   "Edit": 1,
+   "Read": 1
+  },
+  "skills": [
+   "panda-shapes",
+   "panda-placement",
+   "panda-params"
+  ],
+  "builds": 2,
+  "build_errors": [
+   1,
+   0
+  ],
+  "renders": 1,
+  "probes": 0,
+  "looks": 1,
+  "denied": [],
+  "reply": "I've designed the knob in `design.panda`: 35 mm across and 22 mm tall, with 24 ridges for grip and a D-shaped hole for the 6 mm shaft. It builds as one solid with no errors or warnings. A cut-open render shows the hole, the walls and the ridges all where they should be, and a model of the shaft sits in the hole without touching the knob.\n\n**Shaft hole**\n- I sized the hole for a standard 6 mm D-shaft that measures 4.5 mm across the flat. The hole is 6.2 mm round, and its flat side sits 0.15 mm back from the shaft's flat. That should give a snug push-fit that can't spin.\n- The hole is 14 mm deep, since stove shafts usually stick out 15\u201320 mm.\n- **Measure your shaft across the flat before printing.** If it isn't 4.5 mm, change `flat_to` in the file. If the fit is loose or tight, change the 0.2 mm in `bore_d`.\n\n**Grip and body**\n- There are 24 grooves around the side, each 2 mm wide and 1.2 mm deep, running the full 22 mm height.\n- The top edge is rounded (3 mm) to be comfortable in the hand.\n- The underside is hollowed out to save material. The outer wall is 2.5 mm thick, and a 12 mm hub around the shaft hole joins the top.\n\n**Pointer**\n- A 12 \u00d7 2 mm line, 1 mm deep, is cut into the top on the side opposite the shaft's flat.\n- I guessed which side it should be on. If your old knob's pointer lines up with the flat instead, change `x: -10` to `x: 10` on the `pointer` line.\n\n**Material:** print it in PETG or ASA rather than PLA, because PLA can soften from the heat near a stove.\n\nYou can change the diameter, height, ridge count and hole depth with the `param` values at the top of the file.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "knob",
+       "size": [
+        34.94281,
+        34.94281,
+        22
+       ],
+       "lo": [
+        -17.471405,
+        -17.471405,
+        0
+       ],
+       "hi": [
+        17.471405,
+        17.471405,
+        22
+       ],
+       "volume": 12285.558744,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.4573583143046836
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.1078864,
+    "renders": 1
+   }
+  }
+ },
+ {
+  "task": "h-planter",
+  "pass": true,
+  "secs": 33.5,
+  "model": "claude-opus-5-5",
+  "turns": 13,
+  "cost": 0.19504900000000003,
+  "api_ms": 30724,
+  "in": 16,
+  "out": 2927,
+  "cache_read": 122345,
+  "cache_write": 13997,
+  "tools": {
+   "Skill": 3,
+   "Write": 1,
+   "Bash": 4,
+   "Read": 1
+  },
+  "skills": [
+   "panda-shapes",
+   "panda-shell",
+   "panda-placement"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 1,
+  "probes": 2,
+  "looks": 1,
+  "denied": [],
+  "reply": "I've built the planter in `design.panda`: a tapered pot with a drainage hole, and a saucer it stands in. Both parts are shown assembled, with the pot sitting in the saucer. The build has no errors or warnings, and each part is a single solid.\n\n**Pot** (100 \u00d7 100 \u00d7 93 mm, holds about 0.5 L):\n- It tapers from 80 mm across at the base to 100 mm at the rim and is 90 mm tall. The wider top makes it easy to tip the plant and soil out.\n- The walls and floor are 2 mm thick, and the top is open.\n- A 12 mm drainage hole goes through the middle of the floor. That's big enough not to clog with soil, but small enough that soil doesn't fall out.\n- Three feet (10 mm across, 3 mm tall) lift the pot off the saucer floor, so water can drain out of the hole and spread across the saucer instead of being sealed under the pot.\n\n**Saucer** (120 mm across, 15 mm tall):\n- The walls and floor are 2 mm thick, and the outside bottom edge is rounded by 2 mm.\n- There's about a 17 mm gap between the pot's base and the saucer rim on every side. That leaves room to catch run-off, and space to grip the pot when lifting it out.\n\n**How I checked it:** In a cut-through view, the walls and floor are even, the pot sits centred on its feet on the saucer floor, and it doesn't touch the saucer rim. A point test at the centre of the pot floor (height 6 mm) came back empty, so the drainage hole is open there. Point tests also put the pot's foot and the saucer floor in the right places.\n\nAll the main sizes are adjustable settings at the top of the file: pot diameters and height, wall thickness, hole size, foot height, and saucer diameter and height. If you make the pot bigger, increase the saucer diameter too so it stays wider than the pot's base.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "pot",
+       "size": [
+        100,
+        100,
+        93
+       ],
+       "lo": [
+        -50,
+        -50,
+        2
+       ],
+       "hi": [
+        50,
+        50,
+        95
+       ],
+       "volume": 59662.911789,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.06415366859032258
+      },
+      {
+       "name": "saucer",
+       "size": [
+        120,
+        120,
+        15
+       ],
+       "lo": [
+        -60,
+        -60,
+        0
+       ],
+       "hi": [
+        60,
+        60,
+        15
+       ],
+       "volume": 31936.670907,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.14785495790277778
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.0576204,
+    "renders": 1
+   }
+  }
+ },
+ {
+  "task": "h-rpi",
+  "pass": true,
+  "secs": 64.9,
+  "model": "claude-opus-5-5",
+  "turns": 15,
+  "cost": 0.31159899999999996,
+  "api_ms": 63805,
+  "in": 18,
+  "out": 6528,
+  "cache_read": 161995,
+  "cache_write": 18571,
+  "tools": {
+   "Skill": 2,
+   "Write": 1,
+   "Edit": 3,
+   "Bash": 5,
+   "Read": 1
+  },
+  "skills": [
+   "panda-shapes",
+   "panda-placement"
+  ],
+  "builds": 3,
+  "build_errors": [
+   1,
+   0,
+   0
+  ],
+  "renders": 1,
+  "probes": 1,
+  "looks": 1,
+  "denied": [],
+  "reply": "I've built the bottom half of a Raspberry Pi 4 case in `design.panda`. It builds with no errors or warnings and prints as one solid. The Pi is modelled at its real size as a reference part with its ports, and nothing in the case runs into it. The rendered views and a few probe points match.\n\n**Case:** 91 \u00d7 62 \u00d7 20 mm, with 2 mm walls and floor and rounded vertical corners. There's 1 mm of space between the 85 \u00d7 56 mm board and each wall.\n\n**Standoffs:** four, 6 mm across and 5 mm tall, at the Pi's mounting holes. Those sit 3.5 mm in from the edges, 58 \u00d7 49 mm apart. Each has a 2.15 mm pilot hole for an M2.5 screw driven in from above. The board sits on them with its underside at z = 7, so the SD card socket under it has room. I probed one standoff: the hole is open in the middle and solid at the rim.\n\n**Port openings**, placed from the Pi's own drawing and sized for the plug bodies, not just the sockets:\n- **Long edge (\u2212y):** USB-C power (12 \u00d7 7.5 mm), two micro-HDMI (11.5 \u00d7 7.5 mm each) and the audio jack (8 mm round hole).\n- **Short edge (+x):** two USB openings (15 mm wide) and Ethernet (17 mm wide). These run up and out through the top of the wall, so the board drops in from above. 3 mm of wall stays between them.\n- **Short edge (\u2212x):** a 14 \u00d7 5 mm slot under the board for the micro-SD card.\n\n**Things to know:**\n- The 20 mm wall height is my choice. It's above the low ports but below the USB and Ethernet blocks, which stick up past the rim to about z = 24.\n- The ports in the reference model are simple blocks with approximate sizes, not exact datasheet shapes. The openings leave about a millimetre of slack around them.\n- I didn't add vent holes or a GPIO opening.\n- There's no lid. If you want one, it would fit over the 91 \u00d7 62 mm outline and clear the USB and Ethernet tops.\n\nWall, floor, board-to-wall gap, standoff height and case height are all parameters you can change at the top of the file.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "case",
+       "size": [
+        91,
+        62,
+        20
+       ],
+       "lo": [
+        -45.5,
+        -31,
+        0
+       ],
+       "hi": [
+        45.5,
+        31,
+        20
+       ],
+       "volume": 20415.883662,
+       "solids": 1,
+       "voids": 0,
+       "holes": 5,
+       "fill": 0.18092771767103863
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.1441184,
+    "renders": 1
+   }
+  }
+ },
+ {
+  "task": "h-soapdish",
+  "pass": true,
+  "secs": 42.7,
+  "model": "claude-opus-5-5",
+  "turns": 12,
+  "cost": 0.2180042,
+  "api_ms": 36347,
+  "in": 14,
+  "out": 3600,
+  "cache_read": 105741,
+  "cache_write": 15600,
+  "tools": {
+   "Skill": 2,
+   "Write": 1,
+   "Bash": 3,
+   "Read": 2,
+   "Edit": 1
+  },
+  "skills": [
+   "panda-shapes",
+   "panda-placement"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 2,
+  "probes": 0,
+  "looks": 2,
+  "denied": [],
+  "reply": "I've made a soap dish in `design.panda`. It builds as one solid with no errors or warnings. I checked it with a cut-open view through the middle and a view from below. I also modelled a standard 90 \u00d7 60 \u00d7 25 mm bar of soap as a reference part (drawn but not made), which sits in the tray without hitting anything.\n\n**Shape and size**\n- **Outside:** 125 \u00d7 90 mm and 21 mm tall, with 12 mm rounded corners and a 1 mm rounded top rim.\n- **Tray:** 119 \u00d7 84 mm inside, with 3 mm walls and a 3 mm floor. That leaves at least 12 mm around a 90 \u00d7 60 mm bar on every side, so you can get your fingers in to pick it up.\n\n**How the water drains**\n- **Ribs:** the soap rests on 8 ribs (4 mm wide, 4 mm tall, 68 mm long) instead of sitting in water.\n- **Slots:** 9 slots, each 5 \u00d7 62 mm, go right through the floor between the ribs, 12 mm apart.\n- **Feet:** 4 feet (10 mm across, 3 mm tall) at the corners lift the bottom off the counter so water can run out underneath. In the first version two feet partly covered the outer slots; I moved them so they're now clear of all the slot ends.\n\n**To change it**\nThe length, width, height, wall, floor, rib height and foot height are adjustable values at the top of the file. My list of what the dish has to do is written as comments there too.\n\nIt's set up for PETG and prints flat on its feet without supports.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "dish",
+       "size": [
+        125,
+        90,
+        21
+       ],
+       "lo": [
+        -62.5,
+        -45,
+        0
+       ],
+       "hi": [
+        62.5,
+        45,
+        21
+       ],
+       "volume": 52627.637048,
+       "solids": 1,
+       "voids": 0,
+       "holes": 9,
+       "fill": 0.22276248485925926
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.0874084,
+    "renders": 2
+   }
+  }
+ },
+ {
+  "task": "h-lego",
+  "pass": true,
+  "secs": 29.3,
+  "model": "claude-opus-5-5",
+  "turns": 9,
+  "cost": 0.14712360000000002,
+  "api_ms": 28841,
+  "in": 10,
+  "out": 2696,
+  "cache_read": 53658,
+  "cache_write": 10304,
+  "tools": {
+   "Skill": 1,
+   "Write": 1,
+   "Bash": 3,
+   "Read": 2
+  },
+  "skills": [
+   "panda-shapes"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 2,
+  "probes": 0,
+  "looks": 2,
+  "denied": [],
+  "reply": "I built a 2x4 brick that should fit standard 8 mm-pitch studded bricks. It's in `design.panda`. It builds with 0 errors and 0 warnings and comes out as one solid. I looked at a cut-open view and the view from below to check it.\n\n**Dimensions**\n- **Body:** 31.8 \u00d7 15.8 \u00d7 9.6 mm. That is 4 \u00d7 8 mm by 2 \u00d7 8 mm, minus 0.2 mm of play so bricks set side by side don't bind. With the studs it is 11.3 mm tall.\n- **Studs:** 8 of them, \u00d84.8 \u00d7 1.7 mm, at x = \u00b14, \u00b112 and y = \u00b14. They are plain, with no logo.\n- **Underside:** open, with 1.2 mm outer walls and a 1.0 mm top. The cut-open view shows the walls and the top.\n- **Tubes:** 3 hollow tubes (\u00d86.51 outside, \u00d84.8 inside) at x = \u22128, 0 and 8. They run from the underside of the top all the way down to z = 0.\n\n**How the grip works:** a stud from the brick below pushes in between a tube and the walls. The tube centre is 5.66 mm from the nearest stud centres. Take off the tube's 3.26 mm radius and 2.40 mm is left, which matches the stud's 2.40 mm radius. The stud also just touches the inside of the long wall (4 + 2.4 = 6.4 mm, against the inner wall at 6.7 mm). So the hold comes from the tube pinching the stud against the wall, as on standard bricks.\n\n**Printing:** print it studs up and it needs no supports. The pitch, play, stud size, tube size, wall and height are all adjustable parameters. Printers vary, so if the clutch is too tight or too loose, change `play`, `stud_d` or `tube_od` by about 0.05\u20130.1 mm.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "brick",
+       "size": [
+        31.8,
+        15.8,
+        11.3
+       ],
+       "lo": [
+        -15.9,
+        -7.9,
+        0
+       ],
+       "hi": [
+        15.9,
+        7.9,
+        11.3
+       ],
+       "volume": 2073.361521,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.3651845403281543
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.0641542,
+    "renders": 1
+   }
+  }
+ },
+ {
+  "task": "h-gears",
+  "pass": true,
+  "secs": 20.1,
+  "model": "claude-opus-5-5",
+  "turns": 8,
+  "cost": 0.1114242,
+  "api_ms": 19537,
+  "in": 10,
+  "out": 1955,
+  "cache_read": 52541,
+  "cache_write": 7722,
+  "tools": {
+   "Skill": 1,
+   "Write": 1,
+   "Bash": 3,
+   "Read": 1
+  },
+  "skills": [
+   "panda-shapes"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 1,
+  "probes": 1,
+  "looks": 1,
+  "denied": [],
+  "reply": "I modelled the two gears in `design.panda`, set up in mesh. They build with 0 errors and 0 warnings, and the teeth don't run into each other where they mesh.\n\n| | Small gear | Large gear |\n|---|---|---|\n| Teeth | 20 | 40 |\n| Module | 1.5 | 1.5 |\n| Pitch diameter | 30 mm | 60 mm |\n| Outside diameter | 33 mm | 63 mm |\n| Thickness | 8 mm | 8 mm |\n| Bore | 5 mm, all the way through | 5 mm, all the way through |\n| Centre | x = 0 | x = 45 |\n\n- **Ratio:** 40 \u00f7 20 gives 2:1.\n- **Distance between centres:** 1.5 \u00d7 (20 + 40) \u00f7 2 = 45 mm. The build puts the large gear's centre at exactly 45 mm.\n- **Mesh:** both gears use the standard 20\u00b0 tooth angle. I turned the large gear by half a tooth (4.5\u00b0) so a tooth of the small gear sits in a gap of the large one. The top view shows this, and a test point between the two bores at x = 15 is inside the small gear while one at x = 30 is inside the large gear, so they overlap only where the teeth interlock.\n- **Strength:** with 20 teeth there is still about 10 mm of solid material between the bore and the bottom of the teeth.\n\n**Sizes I chose:**\n- I used 20 and 40 teeth because 20 is about the smallest tooth count that avoids weak, undercut teeth at this tooth angle.\n- I made both gears 8 mm thick as a sensible default.\n\nTeeth, module, thickness and bore size are all adjustable settings at the top of the file.\n\n**If you 3D-print them:** the bores are exactly 5 mm. Printed holes usually come out slightly small, so for a sliding fit on a 5 mm shaft set the bore to about 5.2\u20135.3 mm.\n\n**Not included:** no flat or keyway in the bores to stop the gears slipping on the shaft, and no hubs.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "pinion",
+       "size": [
+        33,
+        33,
+        8
+       ],
+       "lo": [
+        -16.5,
+        -16.5,
+        0
+       ],
+       "hi": [
+        16.5,
+        16.5,
+        8
+       ],
+       "volume": 5359.029747,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.6151319727961432
+      },
+      {
+       "name": "wheel",
+       "size": [
+        62.885009,
+        62.885009,
+        8
+       ],
+       "lo": [
+        13.557496,
+        -31.442504,
+        0
+       ],
+       "hi": [
+        76.442504,
+        31.442504,
+        8
+       ],
+       "volume": 22260.787191,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.7036493261189941
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.0547744,
+    "renders": 1
+   }
+  }
+ },
+ {
+  "task": "h-drawerpull",
+  "pass": true,
+  "secs": 25.7,
+  "model": "claude-opus-5-5",
+  "turns": 8,
+  "cost": 0.13045240000000002,
+  "api_ms": 25341,
+  "in": 10,
+  "out": 2522,
+  "cache_read": 53982,
+  "cache_write": 8647,
+  "tools": {
+   "Skill": 1,
+   "Write": 1,
+   "Bash": 3,
+   "Read": 1
+  },
+  "skills": [
+   "panda-shapes"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 1,
+  "probes": 1,
+  "looks": 1,
+  "denied": [],
+  "reply": "I built the handle in `design.panda`. It builds with 0 errors and 0 warnings, the check that it prints as one solid passes, and I checked the views and probed points.\n\n**The design:** a straight bar on two round posts, with the posts' holes 96 mm apart. The posts end in flat feet that sit on the drawer front. The screws go through the drawer from inside into blind threaded holes in the feet, so nothing shows on the front.\n\n**Key dimensions:**\n- **Overall size:** 116 mm long, 14 mm deep and 38 mm out from the drawer face.\n- **Bar:** 116 \u00d7 14 \u00d7 10 mm, with rounded ends and its top edges rounded to 3 mm.\n- **Posts:** 12 mm across, 96 mm apart centre to centre. The clear grip between them is 84 mm, which is enough for four fingers.\n- **Finger gap:** 28 mm between the drawer face and the underside of the bar (25 mm is the minimum for fingers). A probe at the centre of the gap found it empty.\n- **Screw holes:** blind M4 holes, 3.4 mm across and 12 mm deep, sized for screws to cut their own thread in printed plastic. That leaves about 4.3 mm of plastic round each hole, and the section view shows the holes stay inside the posts.\n\n**Sizes I chose and why:**\n- **Screws:** M4, the usual size for cabinet handles. Use M4 \u00d7 25 mm screws for an 18 mm drawer front; that gives about 7 mm of thread in the post and still leaves room before the bottom of the hole. A 16 mm front needs M4 \u00d7 22.\n- **Drawer front:** I modelled a reference 18 mm board behind the handle to check the fit. It is drawn in the views but not made.\n- **Material:** PETG.\n\nThe hole spacing, finger gap, post diameter, bar size, overhang and hole depth are all adjustable `param`s at the top of the file. Everything you asked for was built.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "handle",
+       "size": [
+        116,
+        14,
+        38
+       ],
+       "lo": [
+        -58,
+        -7,
+        0
+       ],
+       "hi": [
+        58,
+        7,
+        38
+       ],
+       "volume": 21520.389779,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.34872293523139747
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.06809099999999998,
+    "renders": 2
+   }
+  }
+ },
+ {
+  "task": "h-hexkeys",
+  "pass": true,
+  "secs": 50.1,
+  "model": "claude-opus-5-5",
+  "turns": 12,
+  "cost": 0.2819564,
+  "api_ms": 49117,
+  "in": 12,
+  "out": 5442,
+  "cache_read": 98062,
+  "cache_write": 19182,
+  "tools": {
+   "Skill": 2,
+   "Write": 2,
+   "Bash": 3,
+   "Edit": 1,
+   "Read": 1
+  },
+  "skills": [
+   "panda-shapes",
+   "panda-placement"
+  ],
+  "builds": 2,
+  "build_errors": [
+   0,
+   0
+  ],
+  "renders": 1,
+  "probes": 0,
+  "looks": 1,
+  "denied": [],
+  "reply": "I've written the hex key stand in `design.panda`. It builds with 0 errors and 0 warnings and passes the single-solid check. In the cut-open render each key sits on the bottom of its own hole and doesn't touch its neighbours.\n\n**What it is:** a solid PLA block, 133 \u00d7 45 \u00d7 40 mm, with rounded corners and a 2 mm rounded top edge. It has 9 round holes in a row, smallest to largest, for the 1.5, 2, 2.5, 3, 4, 5, 6, 8 and 10 mm keys. Each key goes in long arm down with the short arm sticking up as a handle, and the block prints flat with no supports.\n\n**Sizes I chose and why:**\n- **Hole diameters:** each is the key's corner-to-corner width (1.155 \u00d7 its size) plus about 0.5 mm, so a key drops in freely at any angle. They are 2.3, 2.8, 3.4, 4.0, 5.1, 6.3, 7.4, 9.7 and 12.0 mm.\n- **Hole depths:** about 40 % of each key's long arm, taking standard short-series lengths of 46 mm (1.5 mm key) to 122 mm (10 mm key). That gives 18, 21, 24, 26 and 30 mm, then 34 mm for the four largest keys. Small keys still stand at least 34 mm above the block, so they're easy to grab. There is 6 mm of solid floor under the deepest hole.\n- **Spacing:** 8 mm of material between neighbouring holes and from the end holes to the block's ends. The short arms (about 15 to 40 mm long) can be turned to point forward or back so they don't clash.\n- **Footprint:** 45 mm deep and solid, so the block weighs about 280 g in PLA. It should stay upright with the 122 mm-tall 10 mm key in it.\n\nThe keys' long arms are drawn in the design as reference parts, so you can see how they fit, but they are not printed. Holes, depths and the block height are fixed values; the only adjustable settings are the block's height (`h`) and depth (`depth`).\n\nI accidentally created an empty file, `keys.tmp`. My shell can only run `panda`, so I couldn't delete it; you can remove it.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "stand",
+       "size": [
+        133,
+        45,
+        40
+       ],
+       "lo": [
+        -66.5,
+        -22.5,
+        0
+       ],
+       "hi": [
+        66.5,
+        22.5,
+        40
+       ],
+       "volume": 228147.156069,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.9529956393859649
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.0829998,
+    "renders": 1
+   }
+  }
+ },
+ {
+  "task": "h-cableclip",
+  "pass": true,
+  "secs": 38.2,
+  "model": "claude-opus-5-5",
+  "turns": 13,
+  "cost": 0.20503000000000002,
+  "api_ms": 37642,
+  "in": 16,
+  "out": 3631,
+  "cache_read": 116290,
+  "cache_write": 13636,
+  "tools": {
+   "Skill": 2,
+   "Write": 1,
+   "Bash": 4,
+   "Edit": 2,
+   "Read": 1
+  },
+  "skills": [
+   "panda-placement",
+   "panda-params"
+  ],
+  "builds": 2,
+  "build_errors": [
+   2,
+   0
+  ],
+  "renders": 1,
+  "probes": 1,
+  "looks": 1,
+  "denied": [],
+  "reply": "I designed the clip in `design.panda`. It's one solid piece, 36 \u00d7 16 \u00d7 10 mm, shown in place under the desk in the views.\n\n**How it works:** the flat top (36 \u00d7 16 mm) takes a strip of double-sided foam tape and sticks to the underside of the desk. Three channels run along the cables underneath it, 11 mm apart. Each channel is a 5 mm round hole with a 3.4 mm gap opening downward. You push a cable up through the gap and it clicks in, and because the gap is narrower than the cable it doesn't drop out. The edges of each gap are rounded (1.5 mm) to help the cable slide in.\n\n**Sizes and why:**\n- **Cable size:** I set it to 4 mm, which is typical for USB cables (most are 3\u20134.5 mm). The hole has 0.5 mm of room on each side so the cable can slide along it.\n- **Material:** there's 2 mm under each channel, 3 mm between the channels and the taped face, and 4.5 mm out to each end.\n- **Material choice:** PETG, which flexes enough for the cables to snap in without the gap cracking.\n- **Printing:** print it taped face down. Then it needs no supports, apart from the short arched tops of the channels.\n\n**Checks:** the build has 0 errors and 0 warnings. The section view shows the three channels with their gaps below them. Probing confirmed that each gap is open, that there is material between the channels and above them, and that the clip sits flush under the desk without passing into it.\n\n**One limit:** a cable thinner than about 3.4 mm would slip back out through the gap. Cable size, gap width, spacing and clip length are all adjustable values at the top of the file, so you can change them to fit your cables.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "clip",
+       "size": [
+        36,
+        16,
+        10
+       ],
+       "lo": [
+        -18,
+        -8,
+        0
+       ],
+       "hi": [
+        18,
+        8,
+        10
+       ],
+       "volume": 4379.769604,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.7603766673611111
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.06525819999999999,
+    "renders": 2
+   }
+  }
+ },
+ {
+  "task": "h-funnel",
+  "pass": true,
+  "secs": 27.7,
+  "model": "claude-opus-5-5",
+  "turns": 10,
+  "cost": 0.138241,
+  "api_ms": 26953,
+  "in": 12,
+  "out": 2618,
+  "cache_read": 70525,
+  "cache_write": 8966,
+  "tools": {
+   "Skill": 2,
+   "Write": 1,
+   "Bash": 3,
+   "Read": 1
+  },
+  "skills": [
+   "panda-outlines",
+   "panda-shell"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 1,
+  "probes": 1,
+  "looks": 1,
+  "denied": [],
+  "reply": "I've built the funnel in `design.panda`. It builds as one solid with no errors or warnings. It's a turned shape with 1.6 mm walls, open at both ends.\n\n**Size:** 80 mm across the top and 68 mm tall.\n- **Rim:** a straight lip 6 mm high at the top stiffens the edge and stops splashing.\n- **Cone:** slopes at 45\u00b0 from the rim down to the spout. That's steep enough to drain completely, and with the rim down on the print bed it prints without supports.\n- **Spout:** 30 mm long, 16 mm across where it meets the cone and narrowing to 14 mm at the tip. The hole through the tip is about 10.8 mm across, so water flows quickly.\n- **Joins:** the bend from spout to cone is rounded (6 mm radius) and so is the bend from cone to rim (4 mm). This keeps the shape stronger and easier to clean.\n\n**Why these sizes:** the opening on a standard water bottle is about 21.7 mm across inside, and sports bottles about 18\u201320 mm. A 14\u201316 mm spout drops into any of them and leaves a gap all round, so air can get out as the bottle fills and the water doesn't back up. The 30 mm length lets the spout sit deep enough in the bottle neck that the funnel stays upright. An 80 mm top is easy to pour into from a jug or tap and still small enough to store.\n\n**How I checked it:** a cut-away view shows even walls and smooth bends. Test points confirm the hole runs clear from the tip up through the cone, and that the walls are solid where they should be.\n\nThe mouth width, spout widths, spout length, lip height and wall thickness are all adjustable settings at the top of the file. I left out a hanging tab and air-vent ribs on the spout; the gap round the spout already lets air out.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "funnel",
+       "size": [
+        80,
+        80,
+        68
+       ],
+       "lo": [
+        -40,
+        -40,
+        0
+       ],
+       "hi": [
+        40,
+        40,
+        68
+       ],
+       "volume": 14766.702672,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.033930842536764705
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.0468644,
+    "renders": 1
+   }
+  }
+ },
+ {
+  "task": "h-edit-enclosure",
+  "pass": true,
+  "secs": 137.7,
+  "model": "claude-opus-5-5",
+  "turns": 36,
+  "cost": 1.466069,
+  "api_ms": 130123,
+  "in": 14,
+  "out": 5992,
+  "cache_read": 279928,
+  "cache_write": 14635,
+  "tools": {
+   "Read": 6,
+   "Edit": 10,
+   "Bash": 12,
+   "Skill": 2
+  },
+  "skills": [
+   "panda-edges",
+   "panda-placement"
+  ],
+  "builds": 6,
+  "build_errors": [
+   0,
+   3,
+   0,
+   0,
+   0,
+   0
+  ],
+  "renders": 5,
+  "probes": 1,
+  "looks": 5,
+  "denied": [],
+  "reply": "I added a mounting ear at each end of the box, so it screws flat to a wall with the lid facing out. The design builds with 0 errors and 0 warnings, and all checks pass.\n\n**Why ears:** the board covers almost the whole floor, so you couldn't reach screws through the floor without taking the board out. The ears sit outside the box, so you can mount or remove it with the board and lid in place.\n\n**The ears:**\n- **Shape:** each ear is 24 mm wide and 4 mm thick and sticks out 12 mm past the box's side. The box is now 99 mm across including the ears.\n- **Back:** the ears are flush with the back of the box, so it sits flat against the wall.\n- **Finish:** the outer corners are rounded to 4 mm, and the inside corners where each ear meets the box are filled with a 4 mm curve, which makes the joint stronger and matches the rounded look.\n- **Holes:** each has a 4.5 mm hole for a 4 mm (#8) pan-head screw into a wall plug, with a 0.5 mm bevel. The holes are 6 mm out from the box side, so an 8 mm screw head has 2 mm of clearance and a screwdriver goes straight down beside the box. There's 3.75 mm of ear beyond each hole.\n\n**Checked:** the views show the ears placed correctly, and probing points showed both holes go right through and the screwdriver's path beside each side wall is clear. On the \u2212x end, the cable slot sits above the ear, so the cable can still get out.\n\n**Removed:** the M3 hole in the middle of the floor. The ears replace it for mounting, and with the board in place you couldn't reach it anyway.\n\nYou can change the ear thickness, width, how far they stick out and the hole size (`ear_t`, `ear_w`, `ear_out`, `wall_screw_d`).",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        50,
+        40,
+        18
+       ],
+       "lo": [
+        -25,
+        -20,
+        0
+       ],
+       "hi": [
+        25,
+        20,
+        18
+       ],
+       "volume": 9683.42117,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.2689839213888889
+      },
+      {
+       "name": "lid",
+       "size": [
+        50,
+        40,
+        2
+       ],
+       "lo": [
+        -25,
+        -20,
+        18
+       ],
+       "hi": [
+        25,
+        20,
+        20
+       ],
+       "volume": 3548.35752,
+       "solids": 1,
+       "voids": 0,
+       "holes": 5,
+       "fill": 0.88708938
+      }
+     ]
+    },
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        75,
+        55,
+        18
+       ],
+       "lo": [
+        -37.5,
+        -27.5,
+        0
+       ],
+       "hi": [
+        37.5,
+        27.5,
+        18
+       ],
+       "volume": 16493.42117,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.22213361845117846
+      },
+      {
+       "name": "lid",
+       "size": [
+        75,
+        55,
+        2
+       ],
+       "lo": [
+        -37.5,
+        -27.5,
+        18
+       ],
+       "hi": [
+        37.5,
+        27.5,
+        20
+       ],
+       "volume": 7798.35752,
+       "solids": 1,
+       "voids": 0,
+       "holes": 5,
+       "fill": 0.9452554569696969
+      }
+     ]
+    },
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        75,
+        55,
+        18
+       ],
+       "lo": [
+        -37.5,
+        -27.5,
+        0
+       ],
+       "hi": [
+        37.5,
+        27.5,
+        18
+       ],
+       "volume": 16315.367784,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.21973559305050505
+      },
+      {
+       "name": "lid",
+       "size": [
+        75,
+        55,
+        2
+       ],
+       "lo": [
+        -37.5,
+        -27.5,
+        18
+       ],
+       "hi": [
+        37.5,
+        27.5,
+        20
+       ],
+       "volume": 7641.370835,
+       "solids": 1,
+       "voids": 0,
+       "holes": 5,
+       "fill": 0.9262267678787879
+      }
+     ]
+    },
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        75,
+        55,
+        18
+       ],
+       "lo": [
+        -37.5,
+        -27.5,
+        0
+       ],
+       "hi": [
+        37.5,
+        27.5,
+        18
+       ],
+       "volume": 16315.367784,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.21973559305050505
+      },
+      {
+       "name": "lid",
+       "size": [
+        75,
+        55,
+        2
+       ],
+       "lo": [
+        -37.5,
+        -27.5,
+        18
+       ],
+       "hi": [
+        37.5,
+        27.5,
+        20
+       ],
+       "volume": 6691.671724,
+       "solids": 1,
+       "voids": 0,
+       "holes": 11,
+       "fill": 0.8111117241212121
+      }
+     ]
+    },
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        99,
+        55,
+        18
+       ],
+       "lo": [
+        -49.5,
+        -27.5,
+        0
+       ],
+       "hi": [
+        49.5,
+        27.5,
+        18
+       ],
+       "volume": 18507.214339,
+       "solids": 1,
+       "voids": 0,
+       "holes": 3,
+       "fill": 0.18882985755535148
+      },
+      {
+       "name": "lid",
+       "size": [
+        75,
+        55,
+        2
+       ],
+       "lo": [
+        -37.5,
+        -27.5,
+        18
+       ],
+       "hi": [
+        37.5,
+        27.5,
+        20
+       ],
+       "volume": 6691.671724,
+       "solids": 1,
+       "voids": 0,
+       "holes": 11,
+       "fill": 0.8111117241212121
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.0919028,
+    "renders": 2
+   }
+  }
+ },
+ {
+  "task": "h-edit-organizer",
+  "pass": true,
+  "secs": 205.4,
+  "model": "claude-opus-5-5",
+  "turns": 40,
+  "cost": 1.8551205999999998,
+  "api_ms": 190879,
+  "in": 14,
+  "out": 4039,
+  "cache_read": 312095,
+  "cache_write": 10147,
+  "tools": {
+   "Skill": 3,
+   "Write": 2,
+   "Bash": 14,
+   "Read": 5,
+   "Edit": 9
+  },
+  "skills": [
+   "panda-placement",
+   "panda-params",
+   "panda-edges"
+  ],
+  "builds": 7,
+  "build_errors": [
+   0,
+   0,
+   1,
+   0,
+   0,
+   1,
+   0
+  ],
+  "renders": 4,
+  "probes": 3,
+  "looks": 4,
+  "denied": [],
+  "reply": "I rounded the outside edges you touch. It builds with no errors or warnings, is still one piece, and the stand-in phone still fits the slot without touching anything.\n\n- **Organizer top edge:** rounded at 2 mm, up from 1 mm.\n- **Compartment openings:** kept at 1 mm, because the dividers are only 3 mm thick.\n- **Organizer vertical corners:** these were already rounded at 5 mm.\n- **Phone ledge:** the two front corners are rounded at 5 mm to match the organizer. Its front and side top edges are rounded at 2 mm.\n- **Phone slot:** the edges around the slot opening are rounded at 2 mm, so the phone slides in easily.\n\nIn the 3D view, the corners and top edges of both the organizer and the ledge now show as rounded.\n\n**Left sharp on purpose:**\n- **Bottom edges:** rounding them would lift the edge off the desk and the print bed. If you want, I can add a small 0.5 mm bevel there instead.\n- **Inside corners where the ledge meets the organizer's front:** these face inward, so you won't feel them.\n\nI also added a note listing all the rounding sizes to the comments at the top of `design.panda`.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "organizer",
+       "size": [
+        108,
+        45,
+        100
+       ],
+       "lo": [
+        -54,
+        -22.5,
+        0
+       ],
+       "hi": [
+        54,
+        22.5,
+        100
+       ],
+       "volume": 126502.440603,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.2602930876604938
+      }
+     ]
+    },
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "organizer",
+       "size": [
+        140,
+        45,
+        100
+       ],
+       "lo": [
+        -70,
+        -22.5,
+        0
+       ],
+       "hi": [
+        70,
+        22.5,
+        100
+       ],
+       "volume": 150666.971567,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.23915392312222222
+      }
+     ]
+    },
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "organizer",
+       "size": [
+        140,
+        87.935935,
+        100
+       ],
+       "lo": [
+        -70,
+        -65.435935,
+        0
+       ],
+       "hi": [
+        70,
+        22.5,
+        100
+       ],
+       "volume": 238233.216514,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.19351199623258195
+      }
+     ]
+    },
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "organizer",
+       "size": [
+        140,
+        87.935935,
+        100
+       ],
+       "lo": [
+        -70,
+        -65.435935,
+        0
+       ],
+       "hi": [
+        70,
+        22.5,
+        100
+       ],
+       "volume": 237419.271148,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.19285084496701246
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.1125214,
+    "renders": 1
+   }
+  }
+ },
+ {
+  "task": "h-edit-bracket",
+  "pass": true,
+  "secs": 51.2,
+  "model": "claude-opus-5-5",
+  "turns": 17,
+  "cost": 0.39416619999999997,
+  "api_ms": 50411,
+  "in": 8,
+  "out": 1991,
+  "cache_read": 71557,
+  "cache_write": 4649,
+  "tools": {
+   "Glob": 1,
+   "Read": 3,
+   "Bash": 4,
+   "Skill": 1,
+   "Write": 1,
+   "Edit": 4
+  },
+  "skills": [
+   "panda-outlines"
+  ],
+  "builds": 2,
+  "build_errors": [
+   0,
+   0
+  ],
+  "renders": 2,
+  "probes": 0,
+  "looks": 2,
+  "denied": [],
+  "reply": "All four holes now take M5 screws, and the two holes in the upright are 30 mm apart. The model builds with no errors and is still one solid. Its overall size is unchanged at 50 \u00d7 30 \u00d7 30 mm, and the thicker walls, rounded inside corner and three ribs are still there.\n\n- **Hole size:** the holes are now 5.5 mm across, the standard clearance size for M5.\n- **Upright holes:** they sit 15 mm each side of centre, 20 mm up from the bottom. I added a `wall_hole_sp` setting (currently 30 mm) so you can change the spacing later.\n- **Base holes:** I only changed their size. They stay 20 mm apart, since you didn't ask to move them.\n\n**Room for screw heads:** an M5 screw head is about 8.5 mm across. On the upright, each head reaches to about 19.25 mm from centre, and the end ribs start at 21 mm, so there's about 1.75 mm to spare. A standard 10 mm M5 washer also fits, with about 1 mm to spare. On the base, the heads around the holes stay well clear of the middle rib. The front view confirms the screw heads fit.\n\nThe upright is now a little less stiff than before, because the holes are bigger and wider apart. The ribs carry most of the load, so the difference is small.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "bracket",
+       "size": [
+        50,
+        30,
+        30
+       ],
+       "lo": [
+        -25,
+        -15,
+        0
+       ],
+       "hi": [
+        25,
+        15,
+        30
+       ],
+       "volume": 8359.148246,
+       "solids": 1,
+       "voids": 0,
+       "holes": 4,
+       "fill": 0.18575884991111113
+      }
+     ]
+    },
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "bracket",
+       "size": [
+        50,
+        30,
+        30
+       ],
+       "lo": [
+        -25,
+        -15,
+        0
+       ],
+       "hi": [
+        25,
+        15,
+        30
+       ],
+       "volume": 16466.39166,
+       "solids": 1,
+       "voids": 0,
+       "holes": 4,
+       "fill": 0.3659198146666667
+      }
+     ]
+    },
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "bracket",
+       "size": [
+        50,
+        30,
+        30
+       ],
+       "lo": [
+        -25,
+        -15,
+        0
+       ],
+       "hi": [
+        25,
+        15,
+        30
+       ],
+       "volume": 16309.312028,
+       "solids": 1,
+       "voids": 0,
+       "holes": 4,
+       "fill": 0.36242915617777777
+      }
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.1096864,
+    "renders": 2
+   }
+  }
+ }
+]

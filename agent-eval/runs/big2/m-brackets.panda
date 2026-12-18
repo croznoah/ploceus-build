@@ -1,0 +1,25 @@
+design shelf_brackets "Wall shelf brackets for 100, 150, 200 mm shelves"
+// Needs: same wall holes on all: 2x M4 countersunk, 40 mm apart (vertical), screwdriver access from the front.
+// Wall plate 40 wide x 70 tall x 5; shelf arm 5 thick at top; gusset brace 5 thick on the centre line.
+// Screw holes sit at x = 8 from the plate's left edge, clear of the brace (heads 9.4 mm).
+
+param w = 40
+param t = 5
+param h = 70
+
+part b100 material PETG {
+  body = polygon([0, 0], [t, 0], [t, h - t], [100, h - t], [100, h], [0, h], h: w) at {x: 0, y: 0, z: 0} along +x
+  brace = add polygon([t, 8], [100 - 15, h - t], [t, h - t], h: t) at {x: 17.5, y: 0, z: 0} along +x
+  screws = cut hole(M4 countersunk) on body.side(2) at [{x: 8, z: 15}, {x: 8, z: 55}] through
+}
+part b150 material PETG {
+  body = polygon([0, 0], [t, 0], [t, h - t], [150, h - t], [150, h], [0, h], h: w) at {x: 60, y: 0, z: 0} along +x
+  brace = add polygon([t, 8], [150 - 15, h - t], [t, h - t], h: t) at {x: 77.5, y: 0, z: 0} along +x
+  screws = cut hole(M4 countersunk) on body.side(2) at [{x: 68, z: 15}, {x: 68, z: 55}] through
+}
+part b200 material PETG {
+  body = polygon([0, 0], [t, 0], [t, h - t], [200, h - t], [200, h], [0, h], h: w) at {x: 120, y: 0, z: 0} along +x
+  brace = add polygon([t, 8], [200 - 15, h - t], [t, h - t], h: t) at {x: 137.5, y: 0, z: 0} along +x
+  screws = cut hole(M4 countersunk) on body.side(2) at [{x: 128, z: 15}, {x: 128, z: 55}] through
+}
+check single_solid(b100, b150, b200)

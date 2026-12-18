@@ -1,0 +1,8 @@
+design bracket
+part bracket {
+  base = box(50, 30, h: 5)
+  wall = add box(50, 5, h: 25) on base.top at {y: 12.5}
+  bh   = cut hole(M5 clearance) on base.top at [{x: -10, y: -1.5}, {x: 10, y: -1.5}] through
+  wh   = cut hole(M5 clearance) on wall.side(-y) at [{x: -15, z: 20}, {x: 15, z: 20}] through wall
+  rib  = fillet edges(base.top, wall.side(-y)) 8
+}

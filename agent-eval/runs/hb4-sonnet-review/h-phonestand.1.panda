@@ -1,0 +1,14 @@
+design phone_stand "Landscape phone stand"
+// Needs: phone up to ~165 x 78 x 12 mm (with case) in landscape, leaning back ~20 deg from vertical,
+// screen unobstructed, stable (wide base), cable reachable at the bottom (open lip gap),
+// walls >= 1.6, one printed solid.
+param width = 170 in 120..200
+param depth = 80 in 60..120
+param slot_w = 14 in 10..20     // phone thickness 12 + clearance
+param lean = 20 in 10..30
+
+part stand material PETG {
+  base = rounded_box(size(width, depth), h: 6, r: 3)
+  lip  = add box(width, 5, h: 12) on base.top at {y: -depth/2 + 8}
+  back = add box(width, 10, h: 85) on base.top at {y: -depth/2 + 8 + 2.5 + slot_w + 6} tilt lean toward +y
+}

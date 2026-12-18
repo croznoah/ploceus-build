@@ -1,0 +1,16 @@
+design lego_2x4 "LEGO-compatible 2x4 brick"
+// Pitch 8, outer 31.8 x 15.8 x 9.6, wall 1.2, top 1.0, studs d4.8 h1.7,
+// underside tubes od 6.51 / id 4.8 between stud rows, prints as one solid.
+
+param wall = 1.2 in 1.2..2
+param top_t = 1.0 in 1..2
+let H = 9.6
+
+part brick material ABS {
+  body   = box(31.8, 15.8, h: H)
+  cavity = cut pocket(inset: wall, depth: H - top_t) on body.bottom
+  studs  = add cylinder(d: 4.8, h: 1.7) on body.top at grid(4, 2, 8, 8)
+  tubes  = add tube(od: 6.51, id: 4.8, h: H - top_t) on cavity.floor at row(3, 8)
+}
+
+check single_solid(brick)

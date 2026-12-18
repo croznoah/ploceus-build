@@ -139,6 +139,19 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                 while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
                     i += 1;
                 }
+                // Metric screw sizes with a decimal (`M2.5`, `M1.6`) are one word.
+                if b[start] == b'M'
+                    && i - start >= 2
+                    && b[start + 1..i].iter().all(|c| c.is_ascii_digit())
+                    && i + 1 < b.len()
+                    && b[i] == b'.'
+                    && b[i + 1].is_ascii_digit()
+                {
+                    i += 1;
+                    while i < b.len() && b[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                }
                 out.push(Token { tok: Tok::Ident(src[start..i].to_string()), span: Span::new(start, i) });
             }
             _ => {

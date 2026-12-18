@@ -1,0 +1,312 @@
+[
+  {
+    "id": "e-shelf",
+    "start": "refs/shelf.panda",
+    "judge": true,
+    "steps": [
+      "Make the shelf twice as deep.",
+      "Add a small lip along the front edge so things don't roll off.",
+      "I want the screw heads flush with the back."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      },
+      {
+        "what": "parts",
+        "range": [
+          1,
+          1
+        ]
+      },
+      {
+        "what": "solids",
+        "range": [
+          1,
+          1
+        ]
+      },
+      {
+        "step": 1,
+        "part": "largest",
+        "what": "size_y",
+        "ratio_to_step": 0,
+        "range": [
+          1.6,
+          2.2
+        ]
+      }
+    ]
+  },
+  {
+    "id": "e-ports",
+    "start": "refs/enclosure.panda",
+    "judge": true,
+    "steps": [
+      "Move the USB opening to the opposite end of the box.",
+      "Add a round 8 mm hole for a power jack on that same end, beside the USB.",
+      "The lid just sits on top and slides around. Make it locate in the box."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      },
+      {
+        "what": "parts",
+        "range": [
+          2,
+          2
+        ]
+      },
+      {
+        "step": 1,
+        "probe": [
+          [
+            -39,
+            0,
+            9
+          ]
+        ],
+        "expect": "inside"
+      },
+      {
+        "step": 1,
+        "probe": [
+          [
+            39,
+            0,
+            9
+          ]
+        ],
+        "expect": "outside"
+      }
+    ]
+  },
+  {
+    "id": "e-bracket-slot",
+    "start": "refs/bracket.panda",
+    "judge": true,
+    "steps": [
+      "Replace the two holes in the upright with a single vertical slot so the height can be adjusted.",
+      "It flexes when loaded. Add gussets at both ends.",
+      "I also need a left-hand version where the upright is on the other side. Keep both in the file."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      },
+      {
+        "what": "parts",
+        "range": [
+          2,
+          2
+        ]
+      },
+      {
+        "step": 1,
+        "probe": [
+          [
+            -10,
+            13.5,
+            20
+          ],
+          [
+            10,
+            13.5,
+            20
+          ]
+        ],
+        "expect": "inside"
+      }
+    ]
+  },
+  {
+    "id": "e-plate-grid",
+    "start": "refs/plate.panda",
+    "judge": true,
+    "steps": [
+      "Make the plate 100 x 80 and keep the corner holes 5 mm in from the corners.",
+      "Add a 4 x 3 grid of M3 holes at 20 mm spacing in the middle.",
+      "Actually make the grid M4 and drop the middle row."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      },
+      {
+        "what": "parts",
+        "range": [
+          1,
+          1
+        ]
+      },
+      {
+        "step": 1,
+        "part": "largest",
+        "what": "size_sorted2",
+        "range": [
+          95,
+          105
+        ]
+      },
+      {
+        "step": 2,
+        "part": "largest",
+        "what": "holes",
+        "range": [
+          16,
+          16
+        ]
+      },
+      {
+        "part": "largest",
+        "what": "holes",
+        "range": [
+          12,
+          12
+        ]
+      }
+    ]
+  },
+  {
+    "id": "e-tower-strong",
+    "start": "refs/tower.panda",
+    "judge": true,
+    "steps": [
+      "It snapped where the column meets the base. Make it stronger there without making it any taller."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      },
+      {
+        "what": "solids",
+        "range": [
+          1,
+          1
+        ]
+      },
+      {
+        "part": "largest",
+        "what": "size_z",
+        "ratio_to_step": 0,
+        "range": [
+          0.97,
+          1.03
+        ]
+      },
+      {
+        "part": "largest",
+        "what": "volume",
+        "ratio_to_step": 0,
+        "range": [
+          1.005,
+          3
+        ]
+      }
+    ]
+  },
+  {
+    "id": "e-rail",
+    "start": "refs/rail.panda",
+    "judge": true,
+    "steps": [
+      "Take off the lip and the nut pockets; countersink the holes from the top instead.",
+      "Make it 200 mm long with a hole every 20 mm."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      },
+      {
+        "what": "parts",
+        "range": [
+          1,
+          1
+        ]
+      },
+      {
+        "part": "largest",
+        "what": "size_x",
+        "range": [
+          195,
+          205
+        ]
+      },
+      {
+        "part": "largest",
+        "what": "size_z",
+        "range": [
+          5,
+          7
+        ]
+      },
+      {
+        "part": "largest",
+        "what": "holes",
+        "range": [
+          9,
+          10
+        ]
+      }
+    ]
+  },
+  {
+    "id": "e-standoffs",
+    "start": "refs/standoff.panda",
+    "judge": true,
+    "steps": [
+      "I need this in three heights: 10, 15 and 25 mm, as separate parts in this file.",
+      "Give them a hex outside so I can hold them with a wrench, 7 mm across the flats."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      },
+      {
+        "what": "parts",
+        "range": [
+          3,
+          3
+        ]
+      },
+      {
+        "part": "all",
+        "what": "holes",
+        "range": [
+          1,
+          1
+        ]
+      }
+    ]
+  },
+  {
+    "id": "e-sensor-rework",
+    "start": "refs/edit.panda",
+    "judge": true,
+    "steps": [
+      "The new board is 60 x 40 and its cable comes out of a long side, not the ends. Update the box.",
+      "Remove the window in the lid and the hole in the floor.",
+      "Add a row of ventilation slots along both long sides of the box, near the top."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      },
+      {
+        "what": "parts",
+        "range": [
+          2,
+          2
+        ]
+      },
+      {
+        "what": "solids",
+        "range": [
+          1,
+          1
+        ]
+      }
+    ]
+  }
+]

@@ -1,0 +1,24 @@
+// Reusable pieces for small electronics boxes. Sizes are passed in as arguments.
+
+// Screw boss with an M3 tapped pilot. Use on a floor (`add`).
+component boss_m3(h, d: 6.5, depth: 6) {
+  body  = cylinder(d: d, h: h)
+  pilot = cut hole(M3 tap printed, depth: depth) on body.top
+}
+
+// Screw boss with an M2.5 tapped pilot.
+component boss_m25(h, d: 6, depth: 6) {
+  body  = cylinder(d: d, h: h)
+  pilot = cut hole(M2.5 tap printed, depth: depth) on body.top
+}
+
+// Round recess for a stick-on rubber foot. `cut` on the bottom face.
+component foot_recess(d: 10, depth: 0.8) {
+  body = cylinder(d: d + 0.4, h: depth)
+}
+
+// Vent grille: n parallel slots, pitch apart across x, each len long (along y).
+// `cut` on a face, depth >= the wall thickness.
+component vent_grille(n, len, w: 2, pitch: 4, depth: 2) {
+  slots = slot(len, w, h: depth) spin 90 at row(n, pitch)
+}

@@ -1,0 +1,72 @@
+design enclosure_family "Two matching enclosures with screw-on lids"
+// Needs: board on 5 mm posts at its mounting holes; separate lid bosses in the cavity corners
+// (8 mm gap round the board, so the lid screws clear the board); lid screws from above;
+// same wall, corner radius, feet, post and boss style on both; lid sits flush on the box.
+
+component post(h, d) {
+  body = cylinder(d: d, h: h)
+}
+
+param wall = 2 in 1.6..4
+param gap = 8 in 6..12
+param foot_h = 3 in 2..5
+param standoff = 5 in 3..8
+param corner_r = 4 in 3..6
+param cav_depth = 18 in 14..30
+let body_h = cav_depth + 2
+let lid_z = foot_h + body_h
+
+// ---------- large: 100 x 70 board, M3 holes 4 mm in ----------
+let L_out = size(100 + 2*gap + 2*wall, 70 + 2*gap + 2*wall)
+let L_bholes = corners(100 - 8, 70 - 8)
+let L_lholes = corners(L_out.x - 2*wall - 6, L_out.y - 2*wall - 6)
+let L_feet = corners(L_out.x - 14, L_out.y - 14)
+
+part L_board reference {
+  pcb = box(100, 70, h: 1.6) at {x: 0, y: 0, z: foot_h + 2 + standoff}
+  holes = cut hole(d: 3.2) on pcb.top at L_bholes through
+}
+
+part L_box material PETG {
+  body = rounded_box(L_out, h: body_h, r: corner_r) at {x: 0, y: 0, z: foot_h}
+  cavity = cut pocket(inset: wall, depth: cav_depth, r: corner_r - wall) on body.top
+  posts = add post(h: standoff, d: 7) on cavity.floor at L_bholes
+  pilots = cut hole(M3 tap, depth: standoff) on posts.top
+  bosses = add post(h: cav_depth, d: 7) on cavity.floor at L_lholes
+  taps = cut hole(M3 tap, depth: 10) on bosses.top
+  feet = add cylinder(d: 8, h: foot_h) on body.bottom at L_feet
+}
+
+part L_lid material PETG {
+  plate = rounded_plate(L_out, t: 2, r: corner_r) at {x: 0, y: 0, z: lid_z}
+  screws = cut hole(M3 clearance) on plate.top at L_lholes through
+}
+
+// ---------- small: 60 x 40 board, M2.5 holes 3.5 mm in ----------
+let S_out = size(60 + 2*gap + 2*wall, 40 + 2*gap + 2*wall)
+let S_bholes = corners(60 - 7, 40 - 7)
+let S_lholes = corners(S_out.x - 2*wall - 6, S_out.y - 2*wall - 6)
+let S_feet = corners(S_out.x - 14, S_out.y - 14)
+let S_x = 130
+
+part S_board reference {
+  pcb = box(60, 40, h: 1.6) at {x: S_x, y: 0, z: foot_h + 2 + standoff}
+  holes = cut hole(d: 2.7) on pcb.top at S_bholes through
+}
+
+part S_box material PETG {
+  body = rounded_box(S_out, h: body_h, r: corner_r) at {x: S_x, y: 0, z: foot_h}
+  cavity = cut pocket(inset: wall, depth: cav_depth, r: corner_r - wall) on body.top
+  posts = add post(h: standoff, d: 7) on cavity.floor at S_bholes
+  pilots = cut hole(M2.5 tap, depth: standoff) on posts.top
+  bosses = add post(h: cav_depth, d: 7) on cavity.floor at S_lholes
+  taps = cut hole(M2.5 tap, depth: 10) on bosses.top
+  feet = add cylinder(d: 8, h: foot_h) on body.bottom at S_feet
+}
+
+part S_lid material PETG {
+  plate = rounded_plate(S_out, t: 2, r: corner_r) at {x: S_x, y: 0, z: lid_z}
+  screws = cut hole(M2.5 clearance) on plate.top at S_lholes through
+}
+
+check single_solid(L_box, L_lid, S_box, S_lid)

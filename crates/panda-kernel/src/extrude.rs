@@ -16,18 +16,33 @@ pub struct ExtrudeNames<'a> {
 
 impl<'a> ExtrudeNames<'a> {
     pub fn new(feature: &'a str) -> Self {
-        ExtrudeNames { feature, top: "top", bottom: "bottom" }
+        ExtrudeNames {
+            feature,
+            top: "top",
+            bottom: "bottom",
+        }
     }
 }
 
 /// Extrude `profile` (in `frame`'s XY plane) along `frame.z` by `h` > 0.
-pub fn extrude(frame: &Frame, profile: &Profile, h: f64, names: &ExtrudeNames) -> Result<Body, KernelError> {
+pub fn extrude(
+    frame: &Frame,
+    profile: &Profile,
+    h: f64,
+    names: &ExtrudeNames,
+) -> Result<Body, KernelError> {
     if !(h > panda_geom::tol::LINEAR) {
-        return Err(KernelError::new(format!("extrude height must be positive (got {h} mm)")));
+        return Err(KernelError::new(format!(
+            "extrude height must be positive (got {h} mm)"
+        )));
     }
     let profile = profile.clone().normalized();
-    for (i, l) in std::iter::once(&profile.outer).chain(&profile.holes).enumerate() {
-        l.check_closed(panda_geom::tol::LINEAR).map_err(|m| KernelError::new(if i == 0 { m } else { format!("hole {i}: {m}") }))?;
+    for (i, l) in std::iter::once(&profile.outer)
+        .chain(&profile.holes)
+        .enumerate()
+    {
+        l.check_closed(panda_geom::tol::LINEAR)
+            .map_err(|m| KernelError::new(if i == 0 { m } else { format!("hole {i}: {m}") }))?;
     }
     let mut b = Body::default();
     let shell = b.add_shell();
@@ -43,13 +58,41 @@ pub fn extrude(frame: &Frame, profile: &Profile, h: f64, names: &ExtrudeNames) -
         bottom_loops.push(
             ring.iter()
                 .rev()
-                .map(|r| (r.bottom, !r.fwd, pcurve_on_plane(&b.edges[r.bottom.ix()].curve, frame)))
+                .map(|r| {
+                    (
+                        r.bottom,
+                        !r.fwd,
+                        pcurve_on_plane(&b.edges[r.bottom.ix()].curve, frame),
+                    )
+                })
                 .collect::<Vec<_>>(),
         );
-        top_loops.push(ring.iter().map(|r| (r.top, r.fwd, pcurve_on_plane(&b.edges[r.top.ix()].curve, &top_frame))).collect());
+        top_loops.push(
+            ring.iter()
+                .map(|r| {
+                    (
+                        r.top,
+                        r.fwd,
+                        pcurve_on_plane(&b.edges[r.top.ix()].curve, &top_frame),
+                    )
+                })
+                .collect(),
+        );
     }
-    b.add_face(shell, bottom_surf, false, Tag::new(names.feature, names.bottom), bottom_loops);
-    b.add_face(shell, top_surf, true, Tag::new(names.feature, names.top), top_loops);
+    b.add_face(
+        shell,
+        bottom_surf,
+        false,
+        Tag::new(names.feature, names.bottom),
+        bottom_loops,
+    );
+    b.add_face(
+        shell,
+        top_surf,
+        true,
+        Tag::new(names.feature, names.top),
+        top_loops,
+    );
     Ok(b)
 }
 
@@ -60,14 +103,38 @@ struct RingSeg {
     fwd: bool,
 }
 
-fn build_ring(b: &mut Body, shell: ShellId, f: &Frame, segs: &[Seg], h: f64, names: &ExtrudeNames) -> Vec<RingSeg> {
+fn build_ring(
+    b: &mut Body,
+    shell: ShellId,
+    f: &Frame,
+    segs: &[Seg],
+    h: f64,
+    names: &ExtrudeNames,
+) -> Vec<RingSeg> {
     let n = segs.len();
     let at = |p: Vec2, z: f64| f.to_world(v3(p.x, p.y, z));
-    let vb: Vec<VertexId> = segs.iter().map(|s| b.add_vertex(at(s.start(), 0.0))).collect();
-    let vt: Vec<VertexId> = segs.iter().map(|s| b.add_vertex(at(s.start(), h))).collect();
+    let vb: Vec<VertexId> = segs
+        .iter()
+        .map(|s| b.add_vertex(at(s.start(), 0.0)))
+        .collect();
+    let vt: Vec<VertexId> = segs
+        .iter()
+        .map(|s| b.add_vertex(at(s.start(), h)))
+        .collect();
     // Vertical edges, one per segment start, running up.
     let vert: Vec<EdgeId> = (0..n)
-        .map(|i| b.add_edge(Curve::Line { origin: at(segs[i].start(), 0.0), dir: f.z }, 0.0, h, vb[i], vt[i]))
+        .map(|i| {
+            b.add_edge(
+                Curve::Line {
+                    origin: at(segs[i].start(), 0.0),
+                    dir: f.z,
+                },
+                0.0,
+                h,
+                vb[i],
+                vt[i],
+            )
+        })
         .collect();
 
     let mut ring = Vec::with_capacity(n);
@@ -77,11 +144,34 @@ fn build_ring(b: &mut Body, shell: ShellId, f: &Frame, segs: &[Seg], h: f64, nam
             Seg::Line { a, b: bb, role } => {
                 let len = a.distance(*bb);
                 let dir = f.dir_to_world(v3(bb.x - a.x, bb.y - a.y, 0.0)).normalized();
-                let bottom = b.add_edge(Curve::Line { origin: at(*a, 0.0), dir }, 0.0, len, vb[i], vb[j]);
-                let top = b.add_edge(Curve::Line { origin: at(*a, h), dir }, 0.0, len, vt[i], vt[j]);
+                let bottom = b.add_edge(
+                    Curve::Line {
+                        origin: at(*a, 0.0),
+                        dir,
+                    },
+                    0.0,
+                    len,
+                    vb[i],
+                    vb[j],
+                );
+                let top = b.add_edge(
+                    Curve::Line {
+                        origin: at(*a, h),
+                        dir,
+                    },
+                    0.0,
+                    len,
+                    vt[i],
+                    vt[j],
+                );
                 // Side plane: x along the segment, y up, z outward.
                 let out = dir.cross(f.z);
-                let plane = Frame { origin: at(*a, 0.0), x: dir, y: f.z, z: out };
+                let plane = Frame {
+                    origin: at(*a, 0.0),
+                    x: dir,
+                    y: f.z,
+                    z: out,
+                };
                 let surf = b.add_surface(Surface::Plane { frame: plane });
                 let line = |o: Vec2, d: Vec2| PCurve::Line { origin: o, dir: d };
                 b.add_face(
@@ -96,19 +186,47 @@ fn build_ring(b: &mut Body, shell: ShellId, f: &Frame, segs: &[Seg], h: f64, nam
                         (vert[i], false, line(v2(0.0, 0.0), v2(0.0, 1.0))),
                     ]],
                 );
-                ring.push(RingSeg { bottom, top, fwd: true });
+                ring.push(RingSeg {
+                    bottom,
+                    top,
+                    fwd: true,
+                });
             }
-            Seg::Arc { c, r, a0, sweep, role } => {
+            Seg::Arc {
+                c,
+                r,
+                a0,
+                sweep,
+                role,
+            } => {
                 // Cylinder frame: axis f.z, x toward the arc's start, so the arc spans u in [0, sweep] (or [sweep, 0]).
                 let start_dir = f.dir_to_world(v3(a0.cos(), a0.sin(), 0.0));
-                let cyl = Frame { origin: at(*c, 0.0), x: start_dir, y: f.z.cross(start_dir), z: f.z };
-                let surf = b.add_surface(Surface::Cylinder { frame: cyl, radius: *r });
-                let (t0, t1) = if *sweep > 0.0 { (0.0, *sweep) } else { (*sweep, 0.0) };
+                let cyl = Frame {
+                    origin: at(*c, 0.0),
+                    x: start_dir,
+                    y: f.z.cross(start_dir),
+                    z: f.z,
+                };
+                let surf = b.add_surface(Surface::Cylinder {
+                    frame: cyl,
+                    radius: *r,
+                });
+                let (t0, t1) = if *sweep > 0.0 {
+                    (0.0, *sweep)
+                } else {
+                    (*sweep, 0.0)
+                };
                 let fwd = *sweep > 0.0;
                 // Edge start vertex is at t0: the segment start if counter-clockwise, its end otherwise.
                 let (sb, eb) = if fwd { (vb[i], vb[j]) } else { (vb[j], vb[i]) };
                 let (st, et) = if fwd { (vt[i], vt[j]) } else { (vt[j], vt[i]) };
-                let circ = |z: f64| Curve::Circle { frame: Frame { origin: cyl.origin + f.z * z, ..cyl }, radius: *r };
+                let circ = |z: f64| Curve::Circle {
+                    frame: Frame {
+                        origin: cyl.origin + f.z * z,
+                        ..cyl
+                    },
+                    radius: *r,
+                };
                 let bottom = b.add_edge(circ(0.0), t0, t1, sb, eb);
                 let top = b.add_edge(circ(h), t0, t1, st, et);
                 let line = |o: Vec2, d: Vec2| PCurve::Line { origin: o, dir: d };
@@ -143,10 +261,21 @@ pub fn pcurve_on_plane(c: &Curve, plane: &Frame) -> PCurve {
         v2(l.x, l.y)
     };
     match *c {
-        Curve::Line { origin, dir } => PCurve::Line { origin: p2(origin), dir: d2(dir) },
-        Curve::Circle { frame, radius } => {
-            PCurve::Circle { center: p2(frame.origin), ax: d2(frame.x * radius), ay: d2(frame.y * radius) }
-        }
+        Curve::Line { origin, dir } => PCurve::Line {
+            origin: p2(origin),
+            dir: d2(dir),
+        },
+        Curve::Circle { frame, radius } => PCurve::Circle {
+            center: p2(frame.origin),
+            ax: d2(frame.x * radius),
+            ay: d2(frame.y * radius),
+        },
+        Curve::Section(_) => PCurve::OnSurface {
+            curve: *c,
+            surf: panda_geom::Surface::Plane { frame: *plane },
+            t_c: 0.0,
+            uv_c: v2(0.0, 0.0),
+            slope: 0.0,
+        },
     }
 }
-

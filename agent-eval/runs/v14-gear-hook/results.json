@@ -1,0 +1,97 @@
+[
+ {
+  "task": "spurgear",
+  "pass": true,
+  "secs": 9.0,
+  "model": "claude-sonnet-5-5",
+  "turns": 5,
+  "cost": 0.0346587,
+  "api_ms": 5730,
+  "in": 8,
+  "out": 587,
+  "cache_read": 31367,
+  "cache_write": 6409,
+  "tools": {
+   "Skill": 1,
+   "Write": 1,
+   "Bash": 1
+  },
+  "skills": [
+   "panda-shapes"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 0,
+  "denied": [],
+  "reply": "I wrote the spur gear to `design.panda`, and it builds with 0 errors and 0 warnings.\n\n- **Gear:** 20 involute teeth, module 2 and 20\u00b0 pressure angle. That gives a 40 mm pitch diameter and a 44 mm tip diameter.\n- **Size:** 8 mm thick. The finished part is 44 \u00d7 44 \u00d7 8 mm, with a volume of 9,404 mm\u00b3.\n- **Bore:** 8 mm diameter, cut through the whole thickness.\n\nThe teeth, module, thickness and bore are `param`s, so you can change them at the top of the file. I didn't render a picture.",
+  "grade": {
+   "file": true,
+   "errors": 0,
+   "warnings": 0,
+   "parts_ok": true,
+   "notes": [],
+   "diags": [],
+   "got": [
+    {
+     "size": [
+      8,
+      44,
+      44
+     ],
+     "volume": 9404.29,
+     "solids": 1
+    }
+   ]
+  }
+ },
+ {
+  "task": "hook",
+  "pass": true,
+  "secs": 14.5,
+  "model": "claude-sonnet-5-5",
+  "turns": 7,
+  "cost": 0.0486048,
+  "api_ms": 11312,
+  "in": 6,
+  "out": 1264,
+  "cache_read": 26568,
+  "cache_write": 8324,
+  "tools": {
+   "Skill": 2,
+   "Write": 1,
+   "Bash": 1
+  },
+  "skills": [
+   "panda-placement",
+   "panda-shapes"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 0,
+  "denied": [],
+  "reply": "I built the wall hook in `design.panda`. The build has 0 errors, and the single-solid check passes.\n\n- **Back plate:** 40 mm wide (x), 4 mm thick (y), 60 mm tall (z), standing on z = 0.\n- **Arm:** 10 mm wide and 6 mm thick. It starts at the plate's front face (y = 2) and sticks out 35 mm to y = 37. Its underside is at z = 0, level with the plate's bottom.\n- **Lip:** 10 mm wide and 6 mm deep, at the arm's far end (y = 31 to 37). It rises 15 mm above the arm's upper side, to z = 21.\n\nThe whole part measures 40 \u00d7 39 \u00d7 60 mm and has a volume of 12,600 mm\u00b3.\n\nThe plate, arm and lip dimensions are `param`s, so you can change them.",
+  "grade": {
+   "file": true,
+   "errors": 0,
+   "warnings": 0,
+   "parts_ok": true,
+   "notes": [],
+   "diags": [],
+   "got": [
+    {
+     "size": [
+      39,
+      40,
+      60
+     ],
+     "volume": 12600,
+     "solids": 1
+    }
+   ]
+  }
+ }
+]

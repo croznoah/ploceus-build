@@ -1,0 +1,19 @@
+design bracket "L bracket, stiffened: thicker legs, inside fillet and three gussets in the same 50 x 30 x 30 envelope"
+
+param t      = 5   in 3..8      // leg thickness (was 3)
+param gusset = 4   in 2..6      // gusset rib thickness
+param root_r = 4   in 1..6      // fillet in the inside corner
+param wall_pitch = 30 in 20..32 // centre distance of the two holes in the upright
+
+part bracket {
+  base = box(50, 30, h: t)
+  wall = add box(50, t, h: 30 - t) on base.top at {y: 15 - t/2}
+  root = fillet edges(base.top, wall.side(-y)) root_r
+  // triangular ribs in the y-z plane: at both ends and in the middle, clear of the screw heads at x = ±10
+  ribs = add polygon([15 - t + 1, t - 1], [15 - t + 1, 26], [-12, t - 1], h: gusset)
+           at [{x: -25, y: 0, z: 0}, {x: -gusset/2, y: 0, z: 0}, {x: 25 - gusset, y: 0, z: 0}] along +x
+  bh   = cut hole(M5 clearance) on base.top at [{x: -10, y: -1.5}, {x: 10, y: -1.5}] through
+  wh   = cut hole(M5 clearance) on wall.side(-y) at [{x: -wall_pitch/2, z: 20}, {x: wall_pitch/2, z: 20}] through wall
+}
+
+check single_solid(bracket)

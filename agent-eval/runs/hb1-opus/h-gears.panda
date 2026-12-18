@@ -1,0 +1,21 @@
+design gear_pair "Two meshing spur gears, 2:1 ratio, module 1.5, 5 mm bores"
+
+param m       = 1.5 in 0.5..4
+param z_small = 20  in 12..60      // pinion teeth
+param face    = 8   in 3..30       // face width
+param bore    = 5   in 2..20
+
+let z_large = 2 * z_small          // 2:1 ratio
+let centre  = m * (z_small + z_large) / 2
+
+part pinion material PETG {
+  gear_body = gear(teeth: z_small, module: m, h: face)
+  bore_hole = cut hole(d: bore) on gear_body.top through
+}
+
+part wheel material PETG {
+  gear_body = gear(teeth: z_large, module: m, h: face) at {x: centre, y: 0, z: 0} spin 180 / z_large
+  bore_hole = cut hole(d: bore) on gear_body.top at {x: centre, y: 0} through
+}
+
+check single_solid(pinion, wheel)

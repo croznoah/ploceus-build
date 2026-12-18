@@ -1,0 +1,34 @@
+design pencil_cup "Pencil cup with a hexagonal outside"
+
+// Requirements
+// - Holds a handful of standard pencils (7-8 mm across, ~175 mm long) and pens (to ~12 mm).
+// - Hexagonal outside; inside follows the hex (even walls).
+// - Tall enough that pencils don't tip out: about 55-60% of a pencil's length -> 100 mm.
+// - Wide enough to hold ~20 pencils and let fingers reach in: 80 mm across flats.
+// - Stands stably: wide base (80 mm vs 100 mm tall), solid 3 mm floor, flat bottom.
+// - Open top, closed floor (no drain path needed for a dry cup).
+// - Walls >= 1.6 mm: 2.5 mm. Rounded rim and bottom edge for hand comfort, no elephant-foot snag.
+// - Prints as one solid, opening up, no supports.
+
+param af    = 80  in 50..120   // across flats of the outside hexagon
+param h     = 100 in 60..140   // height
+param wall  = 2.5 in 1.6..5
+param floor_t = 3 in 2..6
+
+part cup material PLA {
+  body   = hex(af: af, h: h)
+  cavity = cut pocket(inset: wall, depth: h - floor_t, r: 2) on body.top
+  corners = fillet body.edges(along: z) 3
+  rim    = chamfer edges(body.top, body) 0.6
+  foot   = chamfer edges(body.bottom, body) 0.6
+}
+
+part pencil reference {
+  stick = cylinder(d: 7.5, h: 175) on cup.cavity.floor at {x: 25, y: 0}
+}
+
+part pen reference {
+  barrel = cylinder(d: 12, h: 140) on cup.cavity.floor at {x: -20, y: 10}
+}
+
+check single_solid(cup)

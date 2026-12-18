@@ -1,0 +1,23 @@
+design quad_frame "150 mm diagonal quadcopter frame, 4 mm, one piece"
+// Needs: 4 mm thick; motors on 150 mm diagonal (radius 75); per motor 4x M2 on 16 mm square + shaft hole;
+// FC 30.5 mm square M3 in the middle; light (slim arms, centre lightening hole); one solid.
+
+param t = 4
+param wheelbase = 150
+let m = wheelbase / 2 * 0.70711
+
+part frame material PETG {
+  hub  = rounded_box(size(40, 40), h: t, r: 6)
+  arm1 = add polygon([49.49, 56.57], [56.57, 49.49], [-49.49, -56.57], [-56.57, -49.49], h: t) at {x: 0, y: 0, z: 0}
+  arm2 = add polygon([-49.49, 56.57], [-56.57, 49.49], [49.49, -56.57], [56.57, -49.49], h: t) at {x: 0, y: 0, z: 0}
+  pads = add cylinder(d: 28, h: t) at [{x: m, y: m}, {x: -m, y: m}, {x: m, y: -m}, {x: -m, y: -m}]
+  lighten = cut hole(d: 14) on hub.top through
+  fch  = cut hole(M3 clearance) on hub.top at corners(30.5, 30.5) through
+  shaft = cut hole(d: 6) on hub.top at [{x: m, y: m}, {x: -m, y: m}, {x: m, y: -m}, {x: -m, y: -m}] through
+  m1 = cut hole(M2 clearance) on hub.top at [{x: m+8, y: m+8}, {x: m-8, y: m+8}, {x: m+8, y: m-8}, {x: m-8, y: m-8}] through
+  m2 = cut hole(M2 clearance) on hub.top at [{x: -m+8, y: m+8}, {x: -m-8, y: m+8}, {x: -m+8, y: m-8}, {x: -m-8, y: m-8}] through
+  m3 = cut hole(M2 clearance) on hub.top at [{x: m+8, y: -m+8}, {x: m-8, y: -m+8}, {x: m+8, y: -m-8}, {x: m-8, y: -m-8}] through
+  m4 = cut hole(M2 clearance) on hub.top at [{x: -m+8, y: -m+8}, {x: -m-8, y: -m+8}, {x: -m+8, y: -m-8}, {x: -m-8, y: -m-8}] through
+}
+
+check single_solid(frame)

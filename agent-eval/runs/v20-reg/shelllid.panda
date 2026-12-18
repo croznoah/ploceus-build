@@ -1,0 +1,12 @@
+design snap_lid "Snap-on lid, 60 x 40 x 20, open at the bottom"
+
+// Requirements: 60x40x20 block, vertical and top edges r5, open bottom, all walls 2 mm.
+param wall = 2 in 1.6..4
+param r = 5 in 3..8
+
+part lid material PETG {
+  body  = box(60, 40, h: 20)
+  vert  = fillet body.edges(along: z) r
+  top   = fillet body.top.edges r
+  walls = shell body.bottom wall
+}

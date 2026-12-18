@@ -1,0 +1,16 @@
+design shelf_bracket "Symmetric L shelf bracket with two side gussets"
+
+param width = 60 in 40..100
+param depth = 40 in 30..80
+param t     = 5  in 3..8
+param leg   = 40 in 20..40
+
+part bracket material PETG {
+  shelf   = box(width, depth, h: t)
+  wall    = add box(width, t, h: depth - t) on shelf.top at {y: depth/2 - t/2}
+  gussets = add polygon([0, 0], [-leg, 0], [0, leg], h: t) at [{x: width/2 - t, y: depth/2, z: 0}, {x: -width/2, y: depth/2, z: 0}] along +x
+  shelf_holes = cut hole(M5 countersunk) on shelf.bottom at [{x: -15, y: -5}, {x: 15, y: -5}] through wall
+  wall_holes  = cut hole(M5 countersunk) on wall.side(-y) at [{x: -15, z: 25}, {x: 15, z: 25}] through wall
+}
+
+check single_solid(bracket)

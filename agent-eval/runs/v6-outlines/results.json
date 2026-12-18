@@ -1,0 +1,147 @@
+[
+ {
+  "task": "shaft",
+  "pass": true,
+  "secs": 11.4,
+  "model": "claude-sonnet-5-5",
+  "turns": 7,
+  "cost": 0.0396573,
+  "api_ms": 8188,
+  "in": 6,
+  "out": 1079,
+  "cache_read": 20753,
+  "cache_write": 6695,
+  "tools": {
+   "Skill": 2,
+   "Write": 1,
+   "Bash": 1
+  },
+  "skills": [
+   "panda-outlines",
+   "panda-edges"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 0,
+  "denied": [],
+  "reply": "I built the shaft in `design.panda`, and it builds with 0 errors and 0 warnings. The digest reports a 20 \u00d7 20 \u00d7 55 mm part with a volume of 12,047 mm\u00b3.\n\n- **Body:** it's a single turned profile. The first 30 mm is 20 mm diameter, and the next 25 mm is 12 mm diameter.\n- **Hole:** a 5 mm hole, 8 mm deep, is drilled in the centre of the thin end.\n- **Chamfers:** there's a 1 mm chamfer on the outer edge at each end. The digest shows 1 edge for each chamfer.\n- **Params:** the diameters, lengths, chamfer size and hole size and depth are all params, so you can change them.\n\nI didn't chamfer the rim of the 5 mm hole, because you only asked for the end edges.",
+  "grade": {
+   "file": true,
+   "errors": 0,
+   "warnings": 0,
+   "parts_ok": true,
+   "notes": [],
+   "diags": [],
+   "got": [
+    {
+     "size": [
+      20,
+      20,
+      55
+     ],
+     "volume": 12046.96,
+     "solids": 1
+    }
+   ]
+  }
+ },
+ {
+  "task": "flange",
+  "pass": true,
+  "secs": 9.2,
+  "model": "claude-sonnet-5-5",
+  "turns": 9,
+  "cost": 0.039948599999999994,
+  "api_ms": 6028,
+  "in": 6,
+  "out": 848,
+  "cache_read": 25006,
+  "cache_write": 7239,
+  "tools": {
+   "Skill": 3,
+   "Write": 1,
+   "Bash": 1
+  },
+  "skills": [
+   "panda-placement",
+   "panda-edges",
+   "panda-shapes"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 0,
+  "denied": [],
+  "reply": "I built the flange in `design.panda`, and it builds with 0 errors and 0 warnings. The part is 80 \u00d7 80 \u00d7 23 mm and has a volume of 44,738.8 mm\u00b3.\n\n- **Disc:** 80 mm diameter, 8 mm thick.\n- **Hub:** 30 mm diameter, standing 15 mm above the disc and centred on it.\n- **Bore:** 16 mm diameter, through the hub and the disc.\n- **Bolt holes:** six M6 clearance holes (6.6 mm diameter) on a 60 mm bolt circle. The first hole sits on +x.\n- **Fillet:** 3 mm radius where the hub meets the disc. The digest reports it on 1 edge, as expected for the single circular joint.\n\nI set the main dimensions as params so you can change them.",
+  "grade": {
+   "file": true,
+   "errors": 0,
+   "warnings": 0,
+   "parts_ok": true,
+   "notes": [],
+   "diags": [],
+   "got": [
+    {
+     "size": [
+      23,
+      80,
+      80
+     ],
+     "volume": 44738.83,
+     "solids": 1
+    }
+   ]
+  }
+ },
+ {
+  "task": "angle",
+  "pass": true,
+  "secs": 15.0,
+  "model": "claude-sonnet-5-5",
+  "turns": 7,
+  "cost": 0.0390861,
+  "api_ms": 11881,
+  "in": 8,
+  "out": 1370,
+  "cache_read": 33821,
+  "cache_write": 5497,
+  "tools": {
+   "Skill": 2,
+   "Write": 1,
+   "Bash": 1
+  },
+  "skills": [
+   "panda-outlines",
+   "panda-placement"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 0,
+  "denied": [],
+  "reply": "I wrote `design.panda` and it builds with 0 errors and 0 warnings. The part measures 50 \u00d7 40 \u00d7 30 mm and has a volume of 12,029.6 mm\u00b3.\n\n- **Profile:** the L is extruded 30 mm along z. The 50 mm leg runs along x and the 40 mm leg along y. Both are 5 mm thick.\n- **Bend:** the outside radius is 10 mm and the inside radius is 5 mm, so the wall stays 5 mm thick through the bend.\n- **Holes:** there are two M5 clearance holes (5.5 mm diameter) through the 50 mm leg. They sit at x = 15 mm and x = 35 mm from the outside face of the 40 mm leg. Both are centred across the width at z = 15 mm.\n- **Parameters:** the leg lengths, thickness, width and inside radius are `param`s. The outside radius is derived as inside radius plus thickness, so it follows if you change them. The hole positions are fixed at 15 mm and 35 mm.",
+  "grade": {
+   "file": true,
+   "errors": 0,
+   "warnings": 0,
+   "parts_ok": true,
+   "notes": [],
+   "diags": [],
+   "got": [
+    {
+     "size": [
+      30,
+      40,
+      50
+     ],
+     "volume": 12029.56,
+     "solids": 1
+    }
+   ]
+  }
+ }
+]

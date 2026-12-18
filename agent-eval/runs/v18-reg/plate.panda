@@ -1,0 +1,13 @@
+design mounting_plate "60 x 40 mm mounting plate with M3 corner holes"
+
+param len    = 60 in 20..200
+param wid    = 40 in 20..200
+param t      = 4  in 2..10
+param inset  = 5  in 4..10
+
+let holes = corners(len - 2*inset, wid - 2*inset)
+
+part plate material PETG {
+  body  = plate(size(len, wid), t: t)
+  screws = cut hole(M3 clearance) on body.top at holes through
+}

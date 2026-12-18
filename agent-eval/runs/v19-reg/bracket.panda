@@ -1,0 +1,21 @@
+design l_bracket "L bracket, 3 mm plate"
+
+// Requirements:
+// - 3 mm plate; base 50 x 30; wall 50 wide flush with the +y long edge; 30 tall overall
+// - 2x M4 clearance in base: x = +-10, centred across the free part of the base (y -15..12 -> y = -1.5)
+// - 2x M4 clearance in wall: x = +-10, 20 mm above the bottom
+// - prints as one solid
+
+param t = 3 in 2..6
+param w = 50
+param d = 30
+param h = 30
+
+part bracket material PETG {
+  base  = box(w, d, h: t)
+  wall  = add box(w, t, h: h - t) on base.top at {y: d/2 - t/2}
+  bh    = cut hole(M4 clearance) on base.top at [{x: -10, y: -t/2}, {x: 10, y: -t/2}] through
+  wh    = cut hole(M4 clearance) on wall.side(-y) at [{x: -10, z: 20}, {x: 10, z: 20}] through
+}
+
+check single_solid(bracket)

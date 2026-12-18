@@ -1,0 +1,39 @@
+// A two-part box for a 65 x 45 mm sensor board, using only features built today.
+
+design sensor_box "Box for a 65 x 45 mm sensor board"
+
+param board_l  = 65  in 30..80   @user
+param board_w  = 45  in 20..60   @user
+param wall     = 2   in 1.6..4
+param floor_t  = 2   in 1.6..4
+param height   = 18  in 10..40
+param corner_r = 3   in 1..6
+param post_h   = 4   in 2..8
+
+let outer = size(board_l + 2*wall + 6, board_w + 2*wall + 6)
+let holes = corners(board_l - 6, board_w - 6)
+
+part box material PETG {
+  body   = rounded_box(outer, h: height, r: corner_r)
+  cavity = cut pocket(inset: wall, depth: height - floor_t, r: corner_r - wall) on body.top
+  posts  = add cylinder(d: 6, h: post_h) on cavity.floor at holes
+  pilots = cut hole(M2 tap, depth: post_h + 1) on posts.top
+  cable  = cut slot(10, 5) on body.side(-x) at {z: floor_t + post_h + 4} through wall
+  mount  = cut hole(M3 clearance) on cavity.floor at {x: 0, y: 0} through
+  ears   = add box(20, 3, h: 12) on body.side(+x, -x) at {z: 1.5}
+  wall_screws = cut hole(M4 countersunk) on ears.side(+z) through
+  foot   =fillet edges(body.bottom, body) 1.5
+  rim    = fillet edges(body.top, body) 0.8
+}
+
+part lid material PETG {
+  plate  = rounded_plate(outer, t: 2, r: corner_r)
+  edge   = chamfer plate.top.edges 0.6
+  screws = cut hole(M2 clearance) on plate.top at holes through
+  window = cut box(20, 10) on plate.top through
+  vents  = cut slot(30, 3) on plate.top at [{y: -16}, {y: -11}, {y: 11}, {y: 16}] through
+}
+
+check single_solid(box, lid)
+check fits_bed(box, lid, bed: size(220, 220, 250))
+require wall >= 1.6

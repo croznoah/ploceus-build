@@ -1,0 +1,23 @@
+// Needs: holds 4 SD cards (32 x 24 x 2.1) stacked flat, 1 mm clearance per side,
+// walls 2 mm, separate lid with plug lip (0.3 mm clearance), finger notch to lift cards.
+design sd_box "Box with lid for 4 SD cards"
+
+param wall = 2 in 1.6..4
+let outer = size(38, 30)
+
+part box material PETG {
+  body   = rounded_box(outer, h: 13, r: 2.5)
+  cavity = cut pocket(inset: wall, depth: 11, r: 1) on body.top
+  notch  = cut slot(14, 8, 6) on body.side(+y) at {z: 11}
+}
+
+part cards material PLA reference {
+  stack = box(32, 24, 8.4) at {x: 0, y: 0, z: 2}
+}
+
+part lid material PETG {
+  plate = rounded_plate(outer, t: 2, r: 2.5) at {x: 0, y: 0, z: 13}
+  lip   = add plate(33.4, 25.4, t: 1.5) on plate.bottom
+}
+
+check single_solid(box, lid)

@@ -1,0 +1,31 @@
+design bracket "L bracket, stiffened within the same 50 x 30 x 30 envelope"
+
+// Requirements
+// - Same overall size as before: 50 x 30 x 30 mm (x -25..25, y -15..15, z 0..30).
+// - Stiffer against the wall bending over: thicker legs (3 -> 5 mm), a rounded
+//   inside corner (no sharp notch to crack), and three triangular gussets
+//   tying wall to base (both ends and the middle).
+// - 4 x M5 clearance holes (d5.5). Base holes at x = +-10, y = -1.5.
+//   Wall holes 30 mm apart (x = +-15) at z = 20.
+// - Gussets keep clear of the screw heads (M5 head ~8.5 mm, washer ~10 mm) and
+//   of the driver path (straight down onto base holes, straight in from -y onto
+//   wall holes); 2+ mm of material from every hole to an edge.
+
+param t        = 5  in 3..6     // leg thickness
+param gusset_t = 4  in 3..6     // gusset thickness
+param gusset_l = 16 in 8..20    // gusset leg length along base and up the wall
+param wall_hole_pitch = 30 in 20..36   // centre distance of the two wall holes
+
+part bracket material PETG {
+  base = box(50, 30, h: t)
+  wall = add box(50, t, h: 30 - t) on base.top at {y: 15 - t/2}
+  bh   = cut hole(M5 clearance) on base.top at [{x: -10, y: -1.5}, {x: 10, y: -1.5}] through
+  inner_r = fillet edges(base.top, wall.side(-y)) 3
+  wh   = cut hole(M5 clearance) on wall.side(-y)
+      at [{x: -wall_hole_pitch/2, z: 20}, {x: wall_hole_pitch/2, z: 20}] through wall
+  // outline x -> world y, outline y -> world z (extruded along +x)
+  gussets = add polygon([0, 0], [-gusset_l, 0], [0, gusset_l], h: gusset_t)
+      at [{x: -25, y: 15 - t, z: t}, {x: -gusset_t/2, y: 15 - t, z: t}, {x: 25 - gusset_t, y: 15 - t, z: t}] along +x
+}
+
+check single_solid(bracket)

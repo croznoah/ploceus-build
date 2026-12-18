@@ -1,0 +1,34 @@
+design pcb_enclosure "Wall-mount enclosure for a 70 x 45 mm PCB, PETG"
+
+param pcb_l = 70 in 40..120
+param pcb_w = 45 in 30..90
+param wall = 2 in 1.6..4
+param height = 20 in 14..40
+param pad = 7 in 5..10              // clearance per side between PCB and wall
+
+let inner = size(pcb_l + 2*pad, pcb_w + 2*pad)
+let outer = size(inner.x + 2*wall, inner.y + 2*wall)
+let board_holes = corners(62, 37)
+let lid_holes = corners(inner.x - 5, inner.y - 5)
+
+part box material PETG {
+  body     = rounded_box(outer, h: height, r: 3)
+  cavity   = cut pocket(inset: wall, depth: height - wall, r: 1) on body.top
+  standoffs = add cylinder(d: 6, h: 4) on cavity.floor at board_holes
+  board_pilots = cut hole(M3 tap, depth: 6) on standoffs.top
+  lid_posts = add cylinder(d: 6, h: height - wall) on cavity.floor at lid_holes
+  lid_pilots = cut hole(M3 tap printed, depth: 8) on lid_posts.top
+  usb_slot = cut slot(9, 3.5) on body.side(+x) at {z: 9} through wall
+  key_head_l = cut hole(d: 7) on body.bottom at {x: -20, y: 0} through wall
+  key_slot_l = cut slot(10, 3.5) on body.bottom at {x: -15, y: 0} through wall
+  key_head_r = cut hole(d: 7) on body.bottom at {x: 20, y: 0} through wall
+  key_slot_r = cut slot(10, 3.5) on body.bottom at {x: 15, y: 0} through wall
+}
+
+part lid material PETG {
+  plate  = rounded_plate(outer, t: 2, r: 3)
+  screws = cut hole(M3 clearance) on plate.top at lid_holes through
+  vents  = cut slot(40, 3) on plate.top at grid(1, 5, 0, 7) through
+}
+
+check single_solid(box, lid)

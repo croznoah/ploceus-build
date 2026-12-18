@@ -1,0 +1,51 @@
+design sd_box "Box with slip-on lid for 6 SD cards"
+
+// Requirements
+// - Holds 6 full-size SD cards (32 x 24 x 2.1 mm) standing on edge, one per slot,
+//   slot 0.3 mm clearance a side so cards drop in and lift out freely.
+// - Cards stand 15 mm deep in the slots and stick out ~17 mm above the neck, so each
+//   is pinched out by its two short edges; nothing surrounds them above the neck.
+// - Ribs between slots >= 2 mm, walls around slots >= 2 mm, floor under slots 3 mm.
+// - Lid is a cap that slides over a neck on the base (0.25 mm a side clearance),
+//   sits on the base shoulder, and clears the card tops by >= 2 mm.
+// - Lid and base share the same outline; 29 mm tall lid is easy to grip and pull off.
+// - Base stands flat on its bottom; each part prints as one solid (lid printed upside down).
+
+param cards     = 6   in 2..10
+param pitch     = 6   in 4.5..10
+param card_w    = 24
+param card_t    = 2.1
+param card_h    = 32
+param clr       = 0.3
+param base_h    = 10
+param neck_h    = 8
+param slot_d    = 15
+param lid_wall  = 2
+param lid_fit   = 0.25
+
+let slot_w  = card_w + 2*clr
+let slot_t  = card_t + 2*clr
+let neck    = size(slot_w + 5.4, (cards - 1)*pitch + slot_t + 5.3)
+let outer   = size(neck.x + 2*(lid_fit + lid_wall), neck.y + 2*(lid_fit + lid_wall))
+let card_top = base_h + neck_h - slot_d + card_h
+let lid_in_h = card_top - base_h + 2
+let lid_h    = lid_in_h + 2
+
+part box material PLA {
+  body  = rounded_box(outer, h: base_h, r: 4)
+  neck_ = add rounded_box(neck, h: neck_h, r: 1.75) on body.top
+  slots = cut box(slot_w, slot_t, depth: slot_d) on neck_.top at grid(1, cards, 0, pitch)
+  base_r = fillet edges(body.bottom, body) 1
+}
+
+part sd reference {
+  card = box(card_w, card_t, h: card_h) on box.slots.floor
+}
+
+part lid material PLA {
+  shell_ = rounded_box(outer, h: lid_h, r: 4) at {x: 0, y: 0, z: base_h}
+  cap    = cut pocket(inset: lid_wall, depth: lid_in_h, r: 2) on shell_.bottom
+  top_r  = fillet edges(shell_.top, shell_) 1
+}
+
+check single_solid(box, lid)

@@ -1,0 +1,41 @@
+design hex_key_stand "Desk stand holding metric hex keys 1.5-10 mm upright"
+
+// Requirements
+// - holds 9 metric L hex keys: 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10 mm, long arm down, short arm up
+// - round hole per key = across-corners (1.155 x AF) + ~0.5 mm clearance, so the key drops in freely
+// - hole depth ~40 % of the long arm (ISO short series: 46..122 mm) so small keys still stick up to grab,
+//   capped at 34 mm; 6 mm floor under the deepest hole
+// - 8 mm of material between neighbouring holes, 8 mm to the block ends, so short arms (15..40 mm) can swing
+// - 45 mm deep, 40 mm tall solid block: wide enough not to tip with a 122 mm 10 mm key in it
+// - one solid, prints flat on its bottom, no supports
+
+param h     = 40 in 30..60
+param depth = 45 in 35..70
+let len = 133
+
+part stand material PLA {
+  body = rounded_box(len, depth, h, r: 4)
+  k1   = cut hole(d: 2.3,  depth: 18) on body.top at {x: -57.35}
+  k2   = cut hole(d: 2.8,  depth: 21) on body.top at {x: -46.8}
+  k3   = cut hole(d: 3.4,  depth: 24) on body.top at {x: -35.7}
+  k4   = cut hole(d: 4.0,  depth: 26) on body.top at {x: -24.0}
+  k5   = cut hole(d: 5.1,  depth: 30) on body.top at {x: -11.45}
+  k6   = cut hole(d: 6.3,  depth: 34) on body.top at {x: 2.25}
+  k7   = cut hole(d: 7.4,  depth: 34) on body.top at {x: 17.1}
+  k8   = cut hole(d: 9.7,  depth: 34) on body.top at {x: 33.65}
+  k9   = cut hole(d: 12.0, depth: 34) on body.top at {x: 52.5}
+  top_r = fillet body.top.edges 2
+}
+
+// long arms of the keys (across-corners diameter, ISO short-series length), standing on the hole floors
+part key1_5 reference { arm = cylinder(d: 1.73, h: 46)   at {x: -57.35, z: 22} }
+part key2   reference { arm = cylinder(d: 2.31, h: 52)   at {x: -46.8, z: 19} }
+part key2_5 reference { arm = cylinder(d: 2.89, h: 59)   at {x: -35.7, z: 16} }
+part key3   reference { arm = cylinder(d: 3.46, h: 66)   at {x: -24.0, z: 14} }
+part key4   reference { arm = cylinder(d: 4.62, h: 74)   at {x: -11.45, z: 10} }
+part key5   reference { arm = cylinder(d: 5.77, h: 85)   at {x: 2.25, z: 6} }
+part key6   reference { arm = cylinder(d: 6.93, h: 96)   at {x: 17.1, z: 6} }
+part key8   reference { arm = cylinder(d: 9.24, h: 108)  at {x: 33.65, z: 6} }
+part key10  reference { arm = cylinder(d: 11.55, h: 122) at {x: 52.5, z: 6} }
+
+check single_solid(stand)

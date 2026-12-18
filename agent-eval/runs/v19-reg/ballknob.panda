@@ -1,0 +1,19 @@
+design lever_knob "Lever knob: 10 mm stem with 20 mm ball"
+
+// Requirements:
+// - stem d10 x 25 tall, upright, standing on z=0
+// - ball d20 centred at the stem's top end (z=25)
+// - M4 tap hole 12 mm deep up into the stem bottom (stem is 25 tall, so it stays closed)
+// - prints as one solid
+
+param stem_d = 10 in 6..16
+param stem_h = 25 in 15..60
+param ball_d = 20 in 12..40
+
+part knob material PETG {
+  stem  = cylinder(d: stem_d, h: stem_h)
+  ball  = add sphere(d: ball_d) at {x: 0, y: 0, z: stem_h}
+  drill = cut hole(M4 tap, depth: 12) on stem.bottom
+}
+
+check single_solid(knob)

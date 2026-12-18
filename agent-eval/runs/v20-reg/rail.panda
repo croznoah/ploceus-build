@@ -1,0 +1,15 @@
+design mounting_rail "Mounting rail with six M4 holes and a notched lip"
+
+// Needs: 120x20x6 bar; 6 M4 clearance holes on centre line, 20 mm pitch, centred;
+// lip 4 thick x 8 tall flush with +y edge; 3 notches 8 long x 3 deep at x = -40, 0, 40.
+
+param pitch = 20 in 10..30
+
+part rail material PETG {
+  bar    = box(120, 20, h: 6)
+  lip    = add box(120, 4, h: 8) on bar.top at {y: 8}
+  holes  = cut hole(M4 clearance) on bar.top at [{x: -2.5*pitch, y: 0}, {x: -1.5*pitch, y: 0}, {x: -0.5*pitch, y: 0}, {x: 0.5*pitch, y: 0}, {x: 1.5*pitch, y: 0}, {x: 2.5*pitch, y: 0}] through
+  notches = cut box(8, 6, h: 3) on lip.top at [{x: -40, y: 8}, {x: 0, y: 8}, {x: 40, y: 8}]
+}
+
+check single_solid(rail)

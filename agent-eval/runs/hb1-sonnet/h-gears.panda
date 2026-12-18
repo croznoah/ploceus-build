@@ -1,0 +1,20 @@
+design gear_pair "Two spur gears, 2:1 ratio, module 1.5"
+
+param module_mm = 1.5 in 0.5..4
+param pinion_teeth = 16 in 8..40
+param width = 8 in 3..20
+param bore = 5 in 2..10
+let wheel_teeth = 2 * pinion_teeth
+let distance = module_mm * (pinion_teeth + wheel_teeth) / 2
+
+part pinion material PETG {
+  body = gear(teeth: pinion_teeth, module: module_mm, h: width)
+  shaft = cut hole(d: bore, depth: width) on body.top
+}
+
+part wheel material PETG {
+  body = gear(teeth: wheel_teeth, module: module_mm, h: width) at {x: distance} spin 180 / wheel_teeth
+  shaft = cut hole(d: bore, depth: width) on body.top
+}
+
+check single_solid(pinion, wheel)

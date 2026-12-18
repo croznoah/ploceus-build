@@ -1,0 +1,17 @@
+design wall_hook "Wall hook with back plate, arm and lip"
+
+param plate_w = 40 in 20..80
+param plate_t = 4 in 2..8
+param plate_h = 60 in 30..120
+param arm_w   = 10 in 5..30
+param arm_t   = 6 in 3..12
+param arm_l   = 35 in 15..80
+param lip_h   = 15 in 5..40
+
+part hook material PETG {
+  plate = box(plate_w, plate_t, plate_h)
+  arm   = add box(arm_w, arm_t, h: arm_l) at {x: 0, y: plate_t/2, z: arm_t/2} along +y
+  lip   = add box(arm_w, arm_t, h: arm_t + lip_h) at {x: 0, y: plate_t/2 + arm_l - arm_t/2, z: 0} along +z
+}
+
+check single_solid(hook)

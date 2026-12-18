@@ -1,0 +1,38 @@
+// Requirements
+// - Taped under a desk: flat top face (z = top) presses against the desk underside,
+//   large enough for a strip of double-sided foam tape (~36 x 16 mm).
+// - Holds three USB cables side by side; typical USB cable is 3-4.5 mm thick -> bore 5 mm.
+// - Cables run along y; each is pushed up into its channel through a narrower slot
+//   in the bottom face (3.4 mm) so it snaps in and does not fall out.
+// - 2 mm+ material round every bore; 3 mm between bores and the tape face.
+// - Prints as one solid, tape face down on the bed, no supports needed except bore roofs (small).
+design usb_cable_clip "Under-desk tape-on clip for three USB cables"
+
+param cable_d = 4   in 2.5..6     // cable outer diameter
+param pitch   = 11  in 8..20      // spacing between cables
+param length  = 16  in 10..40     // clip length along the cables
+param opening = 3.4 in 2..5       // snap-in gap, narrower than the cable
+
+let bore   = cable_d + 1
+let base   = 2                    // material under each bore
+let bore_z = base + bore / 2
+let height = bore_z + bore / 2 + 3
+let width  = 2 * pitch + bore + 2 * 4.5
+let cx     = [{x: -pitch}, {x: 0}, {x: pitch}]
+
+part clip material PETG {
+  body     = box(width, length, h: height)
+  channels = cut hole(d: bore) at [{x: -pitch, y: -length, z: bore_z}, {x: 0, y: -length, z: bore_z}, {x: pitch, y: -length, z: bore_z}] along +y through
+  gaps     = cut box(opening, length, h: bore_z) on body.bottom at cx
+  ends     = fillet body.edges(along: y) 1.5
+}
+
+part desk reference {
+  slab = box(80, 40, h: 20) at {z: height}
+}
+
+part cables reference {
+  c = cylinder(d: cable_d, h: 60) at [{x: -pitch, y: -30, z: bore_z}, {x: 0, y: -30, z: bore_z}, {x: pitch, y: -30, z: bore_z}] along +y
+}
+
+check single_solid(clip)

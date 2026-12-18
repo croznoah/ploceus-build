@@ -1,0 +1,46 @@
+design sd_box "Small box with slip-on lid holding SD cards upright in slots"
+
+// Requirements
+// - SD card 32 x 24 x 2.1 mm; hold 6 cards, each in its own slot (0.3 mm clearance a side in thickness, 0.3 mm in length)
+// - cards stand on their long edge, 14 mm deep in the slot, top 10 mm sticking out to pinch them by their ends
+// - ribs between slots >= 1.6 mm, outer walls >= 2 mm around slots, floor 2 mm under slots
+// - separate lid slips over the top of the box (0.25 mm clearance a side), 6 mm overlap, 2 mm above the card tops
+// - flat base, prints as one solid each
+
+param cards     = 6   in 2..10
+param pitch     = 5   in 4.4..8
+param slot_deep = 14  in 8..18
+param wall      = 2   in 1.6..4
+
+let card_w = 32
+let card_t = 2.1
+let card_h = 24
+let slot_w = card_w + 0.6
+let slot_t = card_t + 0.6
+let floor  = 2
+let box_h  = floor + slot_deep
+let box_x  = slot_w + 2 * 3.5
+let box_y  = (cards - 1) * pitch + slot_t + 2 * 3
+let r      = 3
+let gap    = 0.25
+let overlap = 6
+let lid_in_top = floor + card_h + 2
+let lid_bottom = box_h - overlap
+let lid_h  = lid_in_top - lid_bottom + wall
+
+part box material PLA {
+  body  = rounded_box(box_x, box_y, h: box_h, r: r)
+  slots = cut box(slot_w, slot_t, h: slot_deep) on body.top at grid(1, cards, pitch, pitch)
+  ease  = chamfer body.top.edges 0.6
+}
+
+part lid material PLA {
+  shell_body = rounded_box(box_x + 2 * (gap + wall), box_y + 2 * (gap + wall), h: lid_h, r: r + gap + wall) at {x: 0, y: 0, z: lid_bottom}
+  inside     = cut pocket(inset: wall, depth: lid_h - wall, r: r + gap) on shell_body.bottom
+}
+
+part sd_cards reference {
+  card = box(card_w, card_t, h: card_h) at {x: 0, y: -(cards - 1) * pitch / 2, z: floor}
+}
+
+check single_solid(box, lid)

@@ -1,0 +1,16 @@
+design mounting_strip "80 x 20 x 5 mounting strip, 3 M4 countersunk holes"
+
+// Requirements:
+// - 80 x 20 x 5 mm strip, vertical corners R4
+// - three M4 flat-head (90 deg countersunk) holes on the centre line, 30 mm pitch, centred
+// - countersink on the top face; head d 9.4 fits within 20 mm width and 5 mm thickness
+
+param length = 80 in 60..120
+param width  = 20 in 15..40
+param thick  = 5  in 3..8
+param pitch  = 30 in 20..35
+
+part strip material PETG {
+  body  = rounded_box(length, width, h: thick, r: 4)
+  holes = cut hole(M4 countersunk) on body.top at row(3, pitch) through
+}

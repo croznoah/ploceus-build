@@ -1,0 +1,17 @@
+design funnel "Funnel 80 mm top, 20 mm spout"
+
+// Requirements:
+// - cone 80 mm across at top (z=90) narrowing to 20 mm at z=30
+// - straight spout 20 mm across, 30 mm long, bottom at z=0
+// - hollow, 1.5 mm walls square to the surface, open at top and spout bottom
+
+param top_d = 80
+param spout_d = 20
+param spout_l = 30
+param cone_h = 60
+param wall = 1.5
+
+part funnel material PETG {
+  body  = revolve(polygon([0, 0], [spout_d/2, 0], [spout_d/2, spout_l], [top_d/2, spout_l + cone_h], [0, spout_l + cone_h]))
+  walls = shell body.top, body.bottom wall
+}

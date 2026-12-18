@@ -1,0 +1,11 @@
+design drawer_pull "Drawer pull handle, 96 mm screw spacing, M4 screws from behind"
+
+param spacing = 96 in 64..160
+param grip_d  = 12 in 8..20
+param height  = 25 in 18..40     // base to centre of grip: ~19 mm finger gap under the grip
+
+part handle material PETG {
+  grip  = cylinder(d: grip_d, h: spacing + grip_d) at {x: -(spacing + grip_d)/2, y: 0, z: height} along +x
+  posts = add cylinder(d: grip_d, h: height) at [{x: -spacing/2, y: 0, z: 0}, {x: spacing/2, y: 0, z: 0}]
+  screws = cut hole(M4 tap, depth: 14) on posts.bottom
+}

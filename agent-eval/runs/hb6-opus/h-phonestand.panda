@@ -1,0 +1,45 @@
+design phone_stand "Desk stand holding a phone in landscape"
+
+// Requirements
+// - Holds a phone (about 160 x 75 x 8 mm, up to ~12 mm thick in a case) in landscape.
+// - Comfortable desk viewing: screen leans back 25 deg from vertical (65 deg from the desk).
+// - Phone's lower long edge sits on a ledge, kept from sliding by a front lip;
+//   ledge 14 mm deep so a cased phone fits (tilted 12 mm case -> ~13 mm footprint).
+// - Lip low (8 mm above the ledge) so it hides little of the screen.
+// - Stand narrower (90 mm) than the phone, so the side charging port and buttons stay free.
+// - Back rest tall enough (top ~95 mm) to support the phone above its middle.
+// - Stable: base runs well behind the phone's centre of mass, and in front of it (lip),
+//   so tapping the screen does not tip it. Wide 90 mm footprint.
+// - Prints as one solid lying on its side; no thin walls (min ~6 mm).
+
+param width  = 90 in 60..140
+param lean   = 25 in 10..40        // back from vertical
+param rest_h = 95 in 70..130
+param groove = 14 in 10..20        // ledge depth for phone + case
+param lip_h  = 8  in 4..15
+param ledge_z = 10 in 6..20
+param phone_t = 9 in 6..13         // reference phone thickness
+
+let lip_t   = 5
+let y_front = -40
+let y_rest  = y_front + lip_t + groove          // foot of the back rest's front face
+let y_top   = y_rest + (rest_h - ledge_z) * tan(lean)
+let rest_t  = 8
+let y_back  = 55
+
+part stand material PETG {
+  // Side outline (y, z), extruded along -x
+  body = polygon([y_front, 0], [y_back, 0], [y_back, 5], [5, 5, 10],
+                 [y_top + rest_t, rest_h, 2], [y_top, rest_h, 2],
+                 [y_rest, ledge_z, 1], [y_front + lip_t, ledge_z, 1],
+                 [y_front + lip_t, ledge_z + lip_h, 1.5], [y_front, ledge_z + lip_h, 1.5],
+                 h: width) at {x: width/2, y: 0, z: 0} along -x
+}
+
+// Phone's back-bottom edge sits in the ledge/rest corner (just above its 1 mm round), back against the rest.
+let back_z = ledge_z + 0.5
+part phone reference {
+  ph = box(160, 75, h: phone_t) on stand.body.side(6) at {x: 0, y: y_rest + (back_z - ledge_z) * tan(lean) + 37.5 * sin(lean), z: back_z + 37.5 * cos(lean)}
+}
+
+check single_solid(stand)

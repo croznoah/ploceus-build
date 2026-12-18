@@ -7,10 +7,20 @@ use std::f64::consts::{PI, TAU};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Seg {
-    Line { a: Vec2, b: Vec2, role: String },
+    Line {
+        a: Vec2,
+        b: Vec2,
+        role: String,
+    },
     /// Arc about `c` of radius `r` from angle `a0` sweeping `sweep` radians (positive = counter-clockwise).
     /// |sweep| = 2pi is a full circle.
-    Arc { c: Vec2, r: f64, a0: f64, sweep: f64, role: String },
+    Arc {
+        c: Vec2,
+        r: f64,
+        a0: f64,
+        sweep: f64,
+        role: String,
+    },
 }
 
 impl Seg {
@@ -23,7 +33,9 @@ impl Seg {
     pub fn end(&self) -> Vec2 {
         match self {
             Seg::Line { b, .. } => *b,
-            Seg::Arc { c, r, a0, sweep, .. } => *c + v2((a0 + sweep).cos(), (a0 + sweep).sin()) * *r,
+            Seg::Arc {
+                c, r, a0, sweep, ..
+            } => *c + v2((a0 + sweep).cos(), (a0 + sweep).sin()) * *r,
         }
     }
     pub fn role(&self) -> &str {
@@ -36,19 +48,38 @@ impl Seg {
     }
     pub fn reversed(&self) -> Seg {
         match self {
-            Seg::Line { a, b, role } => Seg::Line { a: *b, b: *a, role: role.clone() },
-            Seg::Arc { c, r, a0, sweep, role } => Seg::Arc { c: *c, r: *r, a0: a0 + sweep, sweep: -sweep, role: role.clone() },
+            Seg::Line { a, b, role } => Seg::Line {
+                a: *b,
+                b: *a,
+                role: role.clone(),
+            },
+            Seg::Arc {
+                c,
+                r,
+                a0,
+                sweep,
+                role,
+            } => Seg::Arc {
+                c: *c,
+                r: *r,
+                a0: a0 + sweep,
+                sweep: -sweep,
+                role: role.clone(),
+            },
         }
     }
     /// Contribution to the signed area via Green's theorem: (1/2) integral of (x dy - y dx).
     fn area_term(&self) -> f64 {
         match self {
             Seg::Line { a, b, .. } => 0.5 * a.cross(*b),
-            Seg::Arc { c, r, a0, sweep, .. } => {
+            Seg::Arc {
+                c, r, a0, sweep, ..
+            } => {
                 // x = cx + r cos t, y = cy + r sin t
                 // (1/2) int (x y' - y x') dt = (1/2) int (r^2 + r (cx cos t + cy sin t)) dt
                 let (t0, t1) = (*a0, a0 + sweep);
-                0.5 * (r * r * sweep + r * (c.x * (t1.sin() - t0.sin()) - c.y * (t1.cos() - t0.cos())))
+                0.5 * (r * r * sweep
+                    + r * (c.x * (t1.sin() - t0.sin()) - c.y * (t1.cos() - t0.cos())))
             }
         }
     }
@@ -70,7 +101,9 @@ impl ProfileLoop {
         self.segs.iter().map(Seg::area_term).sum()
     }
     pub fn reversed(&self) -> ProfileLoop {
-        ProfileLoop { segs: self.segs.iter().rev().map(Seg::reversed).collect() }
+        ProfileLoop {
+            segs: self.segs.iter().rev().map(Seg::reversed).collect(),
+        }
     }
     /// Gaps between consecutive segments larger than `tol`.
     pub fn check_closed(&self, tol: f64) -> Result<(), String> {
@@ -81,12 +114,18 @@ impl ProfileLoop {
         for i in 0..n {
             let gap = self.segs[i].end().distance(self.segs[(i + 1) % n].start());
             if gap > tol {
-                return Err(format!("profile is not closed: gap of {gap:.6} mm after segment {i} ({})", self.segs[i].role()));
+                return Err(format!(
+                    "profile is not closed: gap of {gap:.6} mm after segment {i} ({})",
+                    self.segs[i].role()
+                ));
             }
         }
         for (i, s) in self.segs.iter().enumerate() {
             if s.length() < tol {
-                return Err(format!("profile segment {i} ({}) has zero length", s.role()));
+                return Err(format!(
+                    "profile segment {i} ({}) has zero length",
+                    s.role()
+                ));
             }
         }
         Ok(())
@@ -114,7 +153,12 @@ impl Profile {
         self
     }
     pub fn area(&self) -> f64 {
-        self.outer.signed_area().abs() - self.holes.iter().map(|h| h.signed_area().abs()).sum::<f64>()
+        self.outer.signed_area().abs()
+            - self
+                .holes
+                .iter()
+                .map(|h| h.signed_area().abs())
+                .sum::<f64>()
     }
 
     /// Centered w x d rectangle. Sides are named by the direction they face.
@@ -122,8 +166,17 @@ impl Profile {
         let (x, y) = (w / 2.0, d / 2.0);
         let p = [v2(-x, -y), v2(x, -y), v2(x, y), v2(-x, y)];
         let roles = ["side(-y)", "side(+x)", "side(+y)", "side(-x)"];
-        let segs = (0..4).map(|i| Seg::Line { a: p[i], b: p[(i + 1) % 4], role: roles[i].into() }).collect();
-        Profile { outer: ProfileLoop { segs }, holes: vec![] }
+        let segs = (0..4)
+            .map(|i| Seg::Line {
+                a: p[i],
+                b: p[(i + 1) % 4],
+                role: roles[i].into(),
+            })
+            .collect();
+        Profile {
+            outer: ProfileLoop { segs },
+            holes: vec![],
+        }
     }
 
     /// Centered rectangle with vertical-corner radius r (r = 0 gives a plain rectangle).
@@ -137,9 +190,19 @@ impl Profile {
         let full_x = (x - r).abs() < 1e-12;
         let full_y = (y - r).abs() < 1e-12;
         // Corners: (center, start angle)
-        let corners = [(v2(x - r, -y + r), -PI / 2.0), (v2(x - r, y - r), 0.0), (v2(-x + r, y - r), PI / 2.0), (v2(-x + r, -y + r), PI)];
+        let corners = [
+            (v2(x - r, -y + r), -PI / 2.0),
+            (v2(x - r, y - r), 0.0),
+            (v2(-x + r, y - r), PI / 2.0),
+            (v2(-x + r, -y + r), PI),
+        ];
         let sides = ["side(-y)", "side(+x)", "side(+y)", "side(-x)"];
-        let corner_roles = ["corner(+x-y)", "corner(+x+y)", "corner(-x+y)", "corner(-x-y)"];
+        let corner_roles = [
+            "corner(+x-y)",
+            "corner(+x+y)",
+            "corner(-x+y)",
+            "corner(-x-y)",
+        ];
         for i in 0..4 {
             // Straight side i runs into corner i.
             let (c_prev, a_prev) = corners[(i + 3) % 4];
@@ -148,18 +211,135 @@ impl Profile {
             let end = c + v2(a0.cos(), a0.sin()) * r;
             let skip = if i % 2 == 0 { full_x } else { full_y };
             if !skip && start.distance(end) > 1e-12 {
-                segs.push(Seg::Line { a: start, b: end, role: sides[i].into() });
+                segs.push(Seg::Line {
+                    a: start,
+                    b: end,
+                    role: sides[i].into(),
+                });
             }
-            segs.push(Seg::Arc { c, r, a0, sweep: PI / 2.0, role: corner_roles[i].into() });
+            segs.push(Seg::Arc {
+                c,
+                r,
+                a0,
+                sweep: PI / 2.0,
+                role: corner_roles[i].into(),
+            });
         }
+        Profile {
+            outer: ProfileLoop { segs },
+            holes: vec![],
+        }
+    }
+
+    /// Regular hexagon `af` across its flats, flats facing ±y (corners on the x axis). Sides
+    /// that face an axis are named by it (`side(+y)`, `side(-y)`), the others `side(i)`.
+    pub fn hex(af: f64) -> Profile {
+        let rc = af / 3f64.sqrt();
+        let p: Vec<Vec2> = (0..6).map(|k| {
+            let a = std::f64::consts::PI / 3.0 * k as f64;
+            v2(rc * a.cos(), rc * a.sin())
+        }).collect();
+        let segs = (0..6)
+            .map(|i| Seg::Line {
+                a: p[i],
+                b: p[(i + 1) % 6],
+                role: match i { 1 => "side(+y)".into(), 4 => "side(-y)".into(), _ => format!("side({})", i + 1) },
+            })
+            .collect();
+        Profile { outer: ProfileLoop { segs }, holes: vec![] }
+    }
+
+    /// A D-shaped bore: a circle of radius `r` with a flat `flat` from the far side of the
+    /// circle (the across-flat size a shaft's datasheet gives), the flat facing +y.
+    pub fn d_flat(r: f64, flat: f64) -> Profile {
+        let y0 = flat - r;
+        let x0 = (r * r - y0 * y0).sqrt();
+        let alpha = y0.atan2(x0);
+        let segs = vec![
+            Seg::Line { a: v2(x0, y0), b: v2(-x0, y0), role: "flat".into() },
+            Seg::Arc { c: Vec2::ZERO, r, a0: std::f64::consts::PI - alpha, sweep: std::f64::consts::PI + 2.0 * alpha, role: "bore".into() },
+        ];
         Profile { outer: ProfileLoop { segs }, holes: vec![] }
     }
 
     pub fn circle(r: f64, role: &str) -> Profile {
-        Profile { outer: circle_loop(Vec2::ZERO, r, role), holes: vec![] }
+        Profile {
+            outer: circle_loop(Vec2::ZERO, r, role),
+            holes: vec![],
+        }
     }
 
     /// Stadium: overall length `l` along x, width `w` (l >= w).
+    /// A spur gear's outline: `teeth` involute teeth of module `m` (pitch diameter m·teeth),
+    /// pressure angle `pressure` (radians), addendum m, dedendum 1.25 m. Each flank is the arc
+    /// through three points of its involute (within about 0.1% of the module of it), with a
+    /// radial line below the base circle; tips and roots are arcs about the centre. Roles:
+    /// `tip`, `flank`, `root`.
+    pub fn spur_gear(teeth: usize, m: f64, pressure: f64) -> Result<Profile, String> {
+        if teeth < 6 {
+            return Err(format!("a gear needs at least 6 teeth (got {teeth})"));
+        }
+        let z = teeth as f64;
+        let rp = m * z / 2.0;
+        let rb = rp * pressure.cos();
+        let (ra, rf) = (rp + m, rp - 1.25 * m);
+        if rf <= 0.0 {
+            return Err("the module is too big for so few teeth".into());
+        }
+        let inv = |r: f64| {
+            let a = (rb / r).min(1.0).acos();
+            a.tan() - a
+        };
+        // Half-angle of the tooth at radius r, from its centre line.
+        let half = |r: f64| PI / (2.0 * z) + inv(rp) - inv(r.max(rb));
+        if half(ra) <= 0.0 {
+            return Err("the teeth come to a point before the tip circle".into());
+        }
+        let r0 = rf.max(rb);
+        let at = |r: f64, ang: f64| v2(r * ang.cos(), r * ang.sin());
+        // Arc through three points: centre, radius, start angle, signed sweep.
+        let arc3 = |p: Vec2, q: Vec2, e: Vec2| -> (Vec2, f64, f64, f64) {
+            let d = 2.0 * (p.x * (q.y - e.y) + q.x * (e.y - p.y) + e.x * (p.y - q.y));
+            let (pp, qq, ee) = (p.dot(p), q.dot(q), e.dot(e));
+            let c = v2((pp * (q.y - e.y) + qq * (e.y - p.y) + ee * (p.y - q.y)) / d, (pp * (e.x - q.x) + qq * (p.x - e.x) + ee * (q.x - p.x)) / d);
+            let ang = |v: Vec2| (v.y - c.y).atan2(v.x - c.x);
+            let (a0, am, a1) = (ang(p), ang(q), ang(e));
+            let ccw = (a1 - a0).rem_euclid(TAU);
+            let mid = (am - a0).rem_euclid(TAU);
+            let sweep = if mid < ccw { ccw } else { ccw - TAU };
+            (c, (p - c).length(), a0, sweep)
+        };
+        let mut segs: Vec<Seg> = Vec::new();
+        let rm = (r0 + ra) / 2.0;
+        for i in 0..teeth {
+            let c = TAU * i as f64 / z;
+            let next = TAU * (i + 1) as f64 / z;
+            // Lower flank, outward (angle c - half(r)).
+            if rf < rb {
+                segs.push(Seg::Line { a: at(rf, c - half(rb)), b: at(rb, c - half(rb)), role: "flank".into() });
+            }
+            let (ac, ar, a0, sw) = arc3(at(r0, c - half(r0)), at(rm, c - half(rm)), at(ra, c - half(ra)));
+            segs.push(Seg::Arc { c: ac, r: ar, a0, sweep: sw, role: "flank".into() });
+            // Tip.
+            segs.push(Seg::Arc { c: v2(0.0, 0.0), r: ra, a0: c - half(ra), sweep: 2.0 * half(ra), role: "tip".into() });
+            // Upper flank, inward.
+            let (ac, ar, a0, sw) = arc3(at(ra, c + half(ra)), at(rm, c + half(rm)), at(r0, c + half(r0)));
+            segs.push(Seg::Arc { c: ac, r: ar, a0, sweep: sw, role: "flank".into() });
+            if rf < rb {
+                segs.push(Seg::Line { a: at(rb, c + half(rb)), b: at(rf, c + half(rb)), role: "flank".into() });
+            }
+            // Root, to the next tooth.
+            let (s0, s1) = (c + half(r0.max(rb)), next - half(r0.max(rb)));
+            if s1 - s0 <= 1e-9 {
+                return Err("the teeth overlap at the root".into());
+            }
+            segs.push(Seg::Arc { c: v2(0.0, 0.0), r: rf, a0: s0, sweep: s1 - s0, role: "root".into() });
+        }
+        // Close the joins exactly: each segment starts where the one before it ends.
+        let p = Profile { outer: ProfileLoop { segs }, holes: vec![] };
+        Ok(p)
+    }
+
     pub fn slot(l: f64, w: f64) -> Profile {
         let r = w / 2.0;
         let h = (l - w).max(0.0) / 2.0;
@@ -167,12 +347,35 @@ impl Profile {
             return Profile::circle(r, "end");
         }
         let segs = vec![
-            Seg::Line { a: v2(-h, -r), b: v2(h, -r), role: "side(-y)".into() },
-            Seg::Arc { c: v2(h, 0.0), r, a0: -PI / 2.0, sweep: PI, role: "end(+x)".into() },
-            Seg::Line { a: v2(h, r), b: v2(-h, r), role: "side(+y)".into() },
-            Seg::Arc { c: v2(-h, 0.0), r, a0: PI / 2.0, sweep: PI, role: "end(-x)".into() },
+            Seg::Line {
+                a: v2(-h, -r),
+                b: v2(h, -r),
+                role: "side(-y)".into(),
+            },
+            Seg::Arc {
+                c: v2(h, 0.0),
+                r,
+                a0: -PI / 2.0,
+                sweep: PI,
+                role: "end(+x)".into(),
+            },
+            Seg::Line {
+                a: v2(h, r),
+                b: v2(-h, r),
+                role: "side(+y)".into(),
+            },
+            Seg::Arc {
+                c: v2(-h, 0.0),
+                r,
+                a0: PI / 2.0,
+                sweep: PI,
+                role: "end(-x)".into(),
+            },
         ];
-        Profile { outer: ProfileLoop { segs }, holes: vec![] }
+        Profile {
+            outer: ProfileLoop { segs },
+            holes: vec![],
+        }
     }
 
     pub fn with_hole(mut self, hole: ProfileLoop) -> Profile {
@@ -182,7 +385,15 @@ impl Profile {
 }
 
 pub fn circle_loop(c: Vec2, r: f64, role: &str) -> ProfileLoop {
-    ProfileLoop { segs: vec![Seg::Arc { c, r, a0: 0.0, sweep: TAU, role: role.into() }] }
+    ProfileLoop {
+        segs: vec![Seg::Arc {
+            c,
+            r,
+            a0: 0.0,
+            sweep: TAU,
+            role: role.into(),
+        }],
+    }
 }
 
 #[cfg(test)]
@@ -201,4 +412,116 @@ mod tests {
         // Offset circle: area independent of center.
         assert!((circle_loop(v2(3.0, -2.0), 1.5, "x").signed_area() - PI * 2.25).abs() < 1e-12);
     }
+}
+
+/// A closed outline through `pts` (x, y, corner radius), corners with a radius rounded by a
+/// tangent arc. Segment i (from point i to point i + 1, counted from 1) has the role
+/// `side(i)`; the arc at point i has `round(i)`. Errors say which point is at fault.
+pub fn polygon(pts: &[(Vec2, f64)]) -> Result<Profile, String> {
+    let mut pts: Vec<(Vec2, f64)> = pts.to_vec();
+    if pts.len() > 1 && pts[0].0.distance(pts[pts.len() - 1].0) < 1e-9 {
+        // The closing point repeated: keep a corner radius given on either copy.
+        let last = pts.pop().unwrap();
+        pts[0].1 = pts[0].1.max(last.1);
+    }
+    let n = pts.len();
+    if n < 3 {
+        return Err(format!("an outline needs at least 3 points (got {n})"));
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        if pts[i].0.distance(pts[j].0) < 1e-6 {
+            return Err(format!("points {} and {} are the same", i + 1, j + 1));
+        }
+    }
+    // Self-intersection of the straight outline.
+    for i in 0..n {
+        for j in i + 1..n {
+            if j == i + 1 || (i == 0 && j == n - 1) {
+                continue;
+            }
+            let (a, b) = (pts[i].0, pts[(i + 1) % n].0);
+            let (c, d) = (pts[j].0, pts[(j + 1) % n].0);
+            if segments_cross(a, b, c, d) {
+                return Err(format!("the outline crosses itself: the segment from point {} meets the one from point {}", i + 1, j + 1));
+            }
+        }
+    }
+    let area: f64 = (0..n).map(|i| 0.5 * pts[i].0.cross(pts[(i + 1) % n].0)).sum();
+    if area.abs() < 1e-9 {
+        return Err("the outline encloses no area (its points are in a line)".into());
+    }
+    let ccw = area > 0.0;
+    // Tangent points of each rounded corner.
+    let mut corner: Vec<Option<(Vec2, Vec2, Vec2, f64, f64)>> = vec![None; n]; // (t_in, t_out, center, a0, sweep)
+    let mut used = vec![0.0f64; n]; // setback used at each end of segment i: start + end
+    let mut setback = vec![0.0f64; n];
+    for i in 0..n {
+        let r = pts[i].1;
+        if r <= 0.0 {
+            continue;
+        }
+        let p = pts[i].0;
+        let a = pts[(i + n - 1) % n].0;
+        let b = pts[(i + 1) % n].0;
+        let (u, v) = ((a - p).normalized(), (b - p).normalized());
+        let cos = u.dot(v).clamp(-1.0, 1.0);
+        let th = cos.acos();
+        if th > PI - 1e-9 {
+            continue; // straight through: nothing to round
+        }
+        let t = r / (th / 2.0).tan();
+        setback[i] = t;
+        let bis = (u + v).normalized();
+        let c = p + bis * (r / (th / 2.0).sin());
+        let (t_in, t_out) = (p + u * t, p + v * t);
+        let a0 = (t_in - c).y.atan2((t_in - c).x);
+        let a1 = (t_out - c).y.atan2((t_out - c).x);
+        let mut sweep = a1 - a0;
+        while sweep > PI {
+            sweep -= TAU;
+        }
+        while sweep < -PI {
+            sweep += TAU;
+        }
+        corner[i] = Some((t_in, t_out, c, a0, sweep));
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        used[i] = setback[i] + setback[j];
+        let len = pts[i].0.distance(pts[j].0);
+        if used[i] > len + 1e-9 {
+            return Err(format!(
+                "the corner radii at points {} and {} do not fit on the {} mm segment between them",
+                i + 1,
+                j + 1,
+                (len * 1000.0).round() / 1000.0
+            ));
+        }
+    }
+    let mut segs = Vec::new();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let start = corner[i].map_or(pts[i].0, |c| c.1);
+        let end = corner[j].map_or(pts[j].0, |c| c.0);
+        if start.distance(end) > 1e-9 {
+            segs.push(Seg::Line { a: start, b: end, role: format!("side({})", i + 1) });
+        }
+        if let Some((_, _, c, a0, sweep)) = corner[j] {
+            segs.push(Seg::Arc { c, r: pts[j].1, a0, sweep, role: format!("round({})", j + 1) });
+        }
+    }
+    let _ = ccw;
+    Ok(Profile { outer: ProfileLoop { segs }, holes: vec![] }.normalized())
+}
+
+fn segments_cross(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
+    let o = |p: Vec2, q: Vec2, r: Vec2| (q - p).cross(r - p);
+    let (d1, d2, d3, d4) = (o(c, d, a), o(c, d, b), o(a, b, c), o(a, b, d));
+    if ((d1 > 1e-12 && d2 < -1e-12) || (d1 < -1e-12 && d2 > 1e-12)) && ((d3 > 1e-12 && d4 < -1e-12) || (d3 < -1e-12 && d4 > 1e-12)) {
+        return true;
+    }
+    // Touching (a point of one on the other) also breaks the outline.
+    let on = |p: Vec2, q: Vec2, r: Vec2| o(p, q, r).abs() < 1e-9 && (r - p).dot(r - q) <= 1e-12;
+    on(c, d, a) || on(c, d, b) || on(a, b, c) || on(a, b, d)
 }

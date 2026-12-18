@@ -1,0 +1,16 @@
+design cable_clip "Under-desk clip holding three USB cables, taped on its flat top"
+
+param cable_d = 4.6 in 3..6
+param pitch   = 8 in 6..12
+param wall    = 2.5 in 2..4
+param depth   = 14 in 10..30
+param gap     = 3.6 in 2..5
+
+let zc = wall + cable_d/2
+let hh = 2*wall + cable_d
+
+part clip material PETG {
+  body    = rounded_box(3*pitch + 2*wall, depth, h: hh, r: 2)
+  cables  = cut hole(d: cable_d) at [{x: -pitch, y: 0, z: zc}, {x: 0, y: 0, z: zc}, {x: pitch, y: 0, z: zc}] along +y through
+  mouths  = cut box(gap, depth, zc) on body.bottom at [{x: -pitch}, {x: 0}, {x: pitch}]
+}

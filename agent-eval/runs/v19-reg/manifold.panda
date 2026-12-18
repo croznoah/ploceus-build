@@ -1,0 +1,13 @@
+design manifold "Manifold block 40 x 30 x 30"
+
+// Needs: 40x30x30 block; 8 mm passage along x at z=15; two 6 mm ports from top,
+// 20 mm apart, centred, 15 deep (reach passage axis); 5 mm drain from -y, 15 deep, centred.
+
+param ports_gap = 20 in 10..30
+
+part block material PETG {
+  body  = box(40, 30, h: 30)
+  main  = cut hole(d: 8) on body.side(-x) at {z: 15} through
+  ports = cut hole(d: 6, depth: 15) on body.top at [{x: -ports_gap/2}, {x: ports_gap/2}]
+  drain = cut hole(d: 5, depth: 15) on body.side(-y) at {x: 0, z: 15}
+}

@@ -1,0 +1,17 @@
+design hex_pencil_cup "Pencil cup with a hexagonal outside"
+
+param flats  = 80  in 60..120     // across the flats of the hexagon
+param height = 100 in 70..140     // pencils are ~175 long, so they stand well out
+param wall   = 2.5 in 1.6..4
+param corner = 5   in 3..10       // rounding of the six vertical corners
+
+let R  = flats / 1.7320508        // corner radius of the hexagon
+let hx = R / 2
+let hy = flats / 2
+
+part cup material PLA {
+  body  = polygon([R, 0], [hx, hy], [-hx, hy], [-R, 0], [-hx, -hy], [hx, -hy], h: height, r: corner)
+  walls = shell body.top wall
+}
+
+check single_solid(cup)

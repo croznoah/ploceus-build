@@ -1,0 +1,26 @@
+design soap_dish "Soap dish with ribs to hold the soap up and slots to drain water"
+
+param length  = 120 in 90..160
+param width   = 85  in 60..120
+param height  = 22  in 15..35
+param wall    = 4   in 2.5..6
+param floor_t = 4   in 2.5..6
+param slot_w  = 5   in 3..8
+param pitch   = 12  in 9..16      // distance between ribs
+param rib_h   = 4   in 2..8
+param foot_h  = 3   in 0.5..6
+
+let inner_l = length - 2*wall
+let rib_ys  = [{y: -2.5*pitch}, {y: -1.5*pitch}, {y: -0.5*pitch}, {y: 0.5*pitch}, {y: 1.5*pitch}, {y: 2.5*pitch}]
+let slot_ys = [{y: -2*pitch}, {y: -pitch}, {y: 0}, {y: pitch}, {y: 2*pitch}]
+
+part dish material PETG {
+  body   = rounded_box(length, width, h: height, r: 12)
+  cavity = cut pocket(inset: wall, depth: height - floor_t, r: 8) on body.top
+  ribs   = add box(inner_l - 16, 3, h: rib_h) on cavity.floor at rib_ys
+  drains = cut slot(inner_l - 24, slot_w) on cavity.floor at slot_ys through
+  feet   = add cylinder(d: 10, h: foot_h) on body.bottom at corners(length - 30, width - 25)
+  rim    = fillet body.top.edges 1.5
+}
+
+check single_solid(dish)

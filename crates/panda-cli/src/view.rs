@@ -1,114 +1,441 @@
-//! Headless preview: a small CPU rasterizer. Shaded faces from the display mesh, exact B-rep
-//! edges drawn on top, parts laid out side by side. Writes a PNG with no dependencies.
-//! (The interactive wgpu renderer is a separate milestone; this is the agent's quick look.)
+//! Headless preview: a small CPU rasterizer for the agent's (and a person's) quick look.
+//! Shaded faces from the display mesh, exact B-rep edges drawn on top. A sheet shows four
+//! labelled views (iso, front, right, top) with axis arrows and, for one part, a millimetre
+//! grid; a section plane cuts the part open (cut material is drawn red), and named features
+//! can be highlighted. Writes a PNG with no dependencies.
+//! (The interactive wgpu renderer is a separate milestone.)
 
 use panda_geom::{Vec3, v3};
-use panda_kernel::{Body, MeshParams, tessellate};
+use panda_kernel::{Body, FaceId, MeshParams, tessellate};
 
 const PALETTE: [[f32; 3]; 5] = [[0.36, 0.55, 0.80], [0.85, 0.55, 0.30], [0.45, 0.72, 0.45], [0.75, 0.45, 0.70], [0.65, 0.65, 0.65]];
+const BG: [f32; 3] = [0.97, 0.97, 0.96];
+const INK: [f32; 3] = [0.12, 0.13, 0.16];
+const CUT: [f32; 3] = [0.86, 0.30, 0.28];
+const HI: [f32; 3] = [0.98, 0.62, 0.10];
+const DIM: [f32; 3] = [0.74, 0.77, 0.82];
+const GRID: [f32; 3] = [0.86, 0.87, 0.89];
+const AXIS: [[f32; 3]; 3] = [[0.85, 0.15, 0.15], [0.10, 0.60, 0.15], [0.15, 0.30, 0.90]];
 
-pub fn render(parts: &[(&str, &Body)], width: usize, height: usize, top: bool) -> Vec<u8> {
-    let ss = 2; // supersampling
-    let (w, h) = (width * ss, height * ss);
-    // Camera: orthographic, looking down from the front-right.
-    let view_dir = if top { v3(-0.25, 0.35, -1.0) } else { v3(-1.0, 1.4, -1.0) }.normalized(); // direction the camera looks
-    let right = v3(0.0, 0.0, 1.0).cross(-view_dir).normalized();
-    let up = (-view_dir).cross(right).normalized();
-    let light = v3(0.4, -0.5, 0.9).normalized();
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum View {
+    Iso,
+    Front,
+    Back,
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
 
-    // Lay parts out along x with a gap.
-    let mut offsets = Vec::new();
-    let mut x = 0.0;
-    for (_, b) in parts {
-        let (lo, hi) = b.bounds().unwrap_or_default();
-        offsets.push(v3(x - lo.x, -(lo.y + hi.y) / 2.0, -lo.z));
-        x += (hi.x - lo.x) + 0.15 * (hi.x - lo.x).max(10.0);
+impl View {
+    pub fn parse(s: &str) -> Option<View> {
+        Some(match s {
+            "iso" => View::Iso,
+            "front" => View::Front,
+            "back" => View::Back,
+            "left" => View::Left,
+            "right" => View::Right,
+            "top" => View::Top,
+            "bottom" => View::Bottom,
+            _ => return None,
+        })
     }
-    let project = |p: Vec3| (p.dot(right), p.dot(up), p.dot(view_dir));
-    // Fit to the image.
-    let (mut lo, mut hi) = ((f64::INFINITY, f64::INFINITY), (f64::NEG_INFINITY, f64::NEG_INFINITY));
-    for ((_, b), off) in parts.iter().zip(&offsets) {
-        for v in &b.vertices {
-            let (sx, sy, _) = project(v.point + *off);
-            lo = (lo.0.min(sx), lo.1.min(sy));
-            hi = (hi.0.max(sx), hi.1.max(sy));
+    fn title(self) -> &'static str {
+        match self {
+            View::Iso => "ISO (FROM +X -Y +Z)",
+            View::Front => "FRONT (LOOKING FROM -Y)",
+            View::Back => "BACK (LOOKING FROM +Y)",
+            View::Left => "LEFT (LOOKING FROM -X)",
+            View::Right => "RIGHT (LOOKING FROM +X)",
+            View::Top => "TOP (LOOKING DOWN FROM +Z)",
+            View::Bottom => "BOTTOM (LOOKING UP FROM -Z)",
         }
-        for e in &b.edges {
-            let (a, c) = e.curve.bounds(e.t0, e.t1);
-            for p in [a, c, v3(a.x, c.y, a.z), v3(c.x, a.y, c.z)] {
-                let (sx, sy, _) = project(p + *off);
+    }
+    /// (right, up, direction the camera looks).
+    fn basis(self) -> (Vec3, Vec3, Vec3) {
+        let x = v3(1.0, 0.0, 0.0);
+        let y = v3(0.0, 1.0, 0.0);
+        let z = v3(0.0, 0.0, 1.0);
+        match self {
+            View::Iso => {
+                let d = v3(-1.0, 1.4, -1.0).normalized();
+                let r = z.cross(-d).normalized();
+                (r, (-d).cross(r).normalized(), d)
+            }
+            View::Front => (x, z, y),
+            View::Back => (-x, z, -y),
+            View::Left => (-y, z, x),
+            View::Right => (y, z, -x),
+            View::Top => (x, y, -z),
+            View::Bottom => (x, -y, z),
+        }
+    }
+    fn ortho(self) -> bool {
+        self != View::Iso
+    }
+}
+
+/// A plane that cuts the parts open: the half toward the iso viewer (+x, -y or +z of the
+/// plane) is taken away.
+#[derive(Clone, Copy, Debug)]
+pub struct Section {
+    pub axis: usize,
+    pub at: f64,
+}
+
+impl Section {
+    pub fn parse(s: &str) -> Option<Section> {
+        let (a, v) = s.split_once('=')?;
+        let axis = match a.trim() {
+            "x" => 0,
+            "y" => 1,
+            "z" => 2,
+            _ => return None,
+        };
+        Some(Section { axis, at: v.trim().parse().ok()? })
+    }
+    fn removed(&self, p: Vec3) -> bool {
+        let c = [p.x, p.y, p.z][self.axis];
+        match self.axis {
+            1 => c < self.at,
+            _ => c > self.at,
+        }
+    }
+    pub fn label(&self) -> String {
+        let name = ["X", "Y", "Z"][self.axis];
+        let side = ["+X", "-Y", "+Z"][self.axis];
+        format!("SECTION {name}={} ({side} HALF REMOVED, CUT MATERIAL RED)", num(self.at))
+    }
+}
+
+pub struct Part<'a> {
+    pub name: &'a str,
+    pub body: &'a Body,
+}
+
+pub struct Options {
+    pub section: Option<Section>,
+    /// Features whose faces are drawn orange; the rest fade.
+    pub highlight: Vec<String>,
+    pub header: String,
+    /// Lay several parts out side by side instead of where they are (assembled).
+    pub apart: bool,
+}
+
+struct Prepared {
+    mesh: panda_kernel::Mesh,
+    hot: Vec<bool>,
+    offset: Vec3,
+}
+
+pub struct Image {
+    pub w: usize,
+    pub h: usize,
+    pub rgb: Vec<[f32; 3]>,
+}
+
+impl Image {
+    fn new(w: usize, h: usize) -> Image {
+        Image { w, h, rgb: vec![BG; w * h] }
+    }
+    fn set(&mut self, x: i64, y: i64, c: [f32; 3]) {
+        if x >= 0 && y >= 0 && (x as usize) < self.w && (y as usize) < self.h {
+            self.rgb[y as usize * self.w + x as usize] = c;
+        }
+    }
+    pub fn to_png(&self) -> Vec<u8> {
+        let rgb: Vec<u8> = self.rgb.iter().flat_map(|c| c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect();
+        png(&rgb, self.w, self.h)
+    }
+}
+
+/// One view, or the four-view sheet.
+pub fn render(parts: &[Part], views: &[View], opts: &Options) -> Image {
+    let prepared = prepare(parts, opts);
+    let single = parts.len() == 1 || !opts.apart;
+    let header_h = 26;
+    let (cols, rows, pw, ph) = if views.len() == 1 { (1, 1, 1300, 860) } else { (2, 2, 700, 500) };
+    let mut img = Image::new(cols * pw, rows * ph + header_h);
+    text(&mut img, 8, 7, &opts.header, 2, INK);
+    for (k, &v) in views.iter().enumerate() {
+        let (cx, cy) = ((k % cols) * pw, header_h + (k / cols) * ph);
+        panel(&mut img, cx, cy, pw, ph, parts, &prepared, v, opts, single);
+        // Panel frame.
+        for x in cx..cx + pw {
+            img.set(x as i64, cy as i64, DIM);
+        }
+        for y in cy..cy + ph {
+            img.set(cx as i64, y as i64, DIM);
+        }
+    }
+    img
+}
+
+fn prepare(parts: &[Part], opts: &Options) -> Vec<Prepared> {
+    // Lay several parts out along x with a gap; one part stays where it is.
+    let mut out = Vec::new();
+    let mut x = 0.0;
+    for p in parts {
+        let (lo, hi) = p.body.bounds().unwrap_or_default();
+        let offset = if parts.len() == 1 || !opts.apart { v3(0.0, 0.0, 0.0) } else { v3(x - lo.x, -(lo.y + hi.y) / 2.0, -lo.z) };
+        x += (hi.x - lo.x) + 0.15 * (hi.x - lo.x).max(10.0);
+        let mesh = tessellate(p.body, &MeshParams { chord_tol: 0.02, max_angle: 0.15 });
+        let hot = (0..p.body.faces.len())
+            .map(|i| {
+                let f = &p.body.faces[FaceId(i as u32).ix()];
+                std::iter::once(&f.tag).chain(f.merged.iter()).any(|t| opts.highlight.iter().any(|h| *h == t.feature))
+            })
+            .collect();
+        out.push(Prepared { mesh, hot, offset });
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn panel(img: &mut Image, px: usize, py: usize, pw: usize, ph: usize, parts: &[Part], prep: &[Prepared], view: View, opts: &Options, single: bool) {
+    let (right, up, dir) = view.basis();
+    let ss = 2;
+    let grid = single && view.ortho();
+    let (ml, mb, mt) = (if grid { 58 } else { 10 }, if grid { 26 } else { 10 }, 26);
+    let (w, h) = ((pw - ml - 10) * ss, (ph - mb - mt) * ss);
+    let light = v3(0.4, -0.5, 0.9).normalized();
+    let project = |p: Vec3| (p.dot(right), p.dot(up), p.dot(dir));
+
+    // Fit every part's box to the panel.
+    let (mut lo, mut hi) = ((f64::INFINITY, f64::INFINITY), (f64::NEG_INFINITY, f64::NEG_INFINITY));
+    for (p, pr) in parts.iter().zip(prep) {
+        if let Some((a, c)) = p.body.bounds() {
+            for k in 0..8 {
+                let q = v3(if k & 1 == 0 { a.x } else { c.x }, if k & 2 == 0 { a.y } else { c.y }, if k & 4 == 0 { a.z } else { c.z });
+                let (sx, sy, _) = project(q + pr.offset);
                 lo = (lo.0.min(sx), lo.1.min(sy));
                 hi = (hi.0.max(sx), hi.1.max(sy));
             }
         }
     }
-    let scale = 0.88 * (w as f64 / (hi.0 - lo.0)).min(h as f64 / (hi.1 - lo.1));
-    let cx = (lo.0 + hi.0) / 2.0;
-    let cy = (lo.1 + hi.1) / 2.0;
+    let span = ((hi.0 - lo.0).max(1e-6), (hi.1 - lo.1).max(1e-6));
+    let scale = 0.9 * (w as f64 / span.0).min(h as f64 / span.1);
+    let (cx, cy) = ((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0);
     let to_px = |p: Vec3| {
         let (sx, sy, d) = project(p);
         ((sx - cx) * scale + w as f64 / 2.0, h as f64 / 2.0 - (sy - cy) * scale, d)
     };
+    let from_px = |x: f64, y: f64| ((x - w as f64 / 2.0) / scale + cx, (h as f64 / 2.0 - y) / scale + cy);
 
-    let mut color = vec![[0.97f32, 0.97, 0.96]; w * h];
+    let mut color = vec![BG; w * h];
     let mut depth = vec![f64::INFINITY; w * h];
-    for (k, ((_, b), off)) in parts.iter().zip(&offsets).enumerate() {
-        let base = PALETTE[k % PALETTE.len()];
-        let mesh = tessellate(b, &MeshParams { chord_tol: 0.02, max_angle: 0.15 });
-        for t in &mesh.triangles {
-            let [a, bb, c] = t.map(|i| mesh.positions[i as usize] + *off);
-            let n = (bb - a).cross(c - a).normalized();
-            if n.dot(view_dir) >= 0.0 {
-                continue; // back face
+
+    // Grid lines at round millimetres, behind the part.
+    let mut ticks: (Vec<(f64, f64)>, Vec<(f64, f64)>) = (Vec::new(), Vec::new());
+    if grid {
+        let (a0, b0) = from_px(0.0, h as f64);
+        let (a1, b1) = from_px(w as f64, 0.0);
+        let step = nice_step((a1 - a0).max(b1 - b0) / 8.0);
+        let mut v = (a0 / step).ceil() * step;
+        while v <= a1 {
+            let x = (v - cx) * scale + w as f64 / 2.0;
+            for y in 0..h {
+                color[y * w + (x as usize).min(w - 1)] = GRID;
             }
-            let shade = (0.35 + 0.65 * n.dot(light).max(0.0) + 0.15 * (-n.dot(view_dir))).min(1.1) as f32;
-            let col = base.map(|x| (x * shade).min(1.0));
-            fill_triangle(&mut color, &mut depth, w, h, to_px(a), to_px(bb), to_px(c), col);
+            ticks.0.push((x / ss as f64, v));
+            v += step;
+        }
+        let mut v = (b0 / step).ceil() * step;
+        while v <= b1 {
+            let y = h as f64 / 2.0 - (v - cy) * scale;
+            for x in 0..w {
+                color[(y as usize).min(h - 1) * w + x] = GRID;
+            }
+            ticks.1.push((y / ss as f64, v));
+            v += step;
+        }
+    }
+
+    let section = opts.section;
+    let any_hot = !opts.highlight.is_empty();
+    let bias = 0.004 * span.0.max(span.1);
+    for (k, (p, pr)) in parts.iter().zip(prep).enumerate() {
+        let base = PALETTE[k % PALETTE.len()];
+        let mesh = &pr.mesh;
+        for (ti, t) in mesh.triangles.iter().enumerate() {
+            let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
+            let n = (b - a).cross(c - a).normalized();
+            let back = n.dot(dir) >= 0.0;
+            if back && section.is_none() {
+                continue;
+            }
+            let face = mesh.tri_face[ti];
+            let col = if back {
+                CUT
+            } else {
+                let shade = (0.35 + 0.65 * n.dot(light).max(0.0) + 0.15 * (-n.dot(dir))).min(1.1) as f32;
+                let tint = if !any_hot {
+                    base
+                } else if pr.hot.get(face.ix()).copied().unwrap_or(false) {
+                    HI
+                } else {
+                    DIM
+                };
+                tint.map(|x| (x * shade).min(1.0))
+            };
+            let off = pr.offset;
+            fill_triangle(&mut color, &mut depth, w, h, [a, b, c], off, &to_px, col, section.as_ref());
         }
         // Exact edges, slightly in front so they win against their own faces.
-        let ink = [0.12f32, 0.13, 0.16];
-        let bias = 0.004 * (hi.0 - lo.0).max(hi.1 - lo.1);
-        for e in &b.edges {
+        let body = p.body;
+        for (i, e) in body.edges.iter().enumerate() {
+            let fs = body.edge_faces(panda_kernel::EdgeId(i as u32));
+            if fs.len() == 2 && body.surface_of(fs[0]).same_domain(body.surface_of(fs[1]), 1e-6) {
+                continue;
+            }
             let n = e.curve.segments_for(e.t1 - e.t0, 0.02, 0.08);
-            let mut prev = to_px(e.curve.eval(e.t0) + *off);
+            let pt = |j: usize| e.curve.eval(e.t0 + (e.t1 - e.t0) * j as f64 / n as f64);
             for j in 1..=n {
-                let p = to_px(e.curve.eval(e.t0 + (e.t1 - e.t0) * j as f64 / n as f64) + *off);
-                draw_line(&mut color, &depth, w, h, prev, p, bias, ink, ss as f64 * 1.2);
-                prev = p;
+                let (q0, q1) = (pt(j - 1), pt(j));
+                if let Some(s) = &section
+                    && (s.removed(q0) || s.removed(q1))
+                {
+                    continue;
+                }
+                draw_line(&mut color, &depth, w, h, to_px(q0 + pr.offset), to_px(q1 + pr.offset), bias, INK, ss as f64 * 1.2);
             }
         }
     }
-    // Downsample.
-    let mut rgb = Vec::with_capacity(width * height * 3);
-    for y in 0..height {
-        for x in 0..width {
+
+    // Downsample into the panel.
+    let (ox, oy) = (px + ml, py + mt);
+    for y in 0..h / ss {
+        for x in 0..w / ss {
             let mut acc = [0.0f32; 3];
             for dy in 0..ss {
                 for dx in 0..ss {
                     let c = color[(y * ss + dy) * w + x * ss + dx];
                     for i in 0..3 {
-                        acc[i] += c[i];
+                        acc[i] += c[i] / (ss * ss) as f32;
                     }
                 }
             }
-            for a in acc {
-                rgb.push(((a / (ss * ss) as f32).clamp(0.0, 1.0) * 255.0).round() as u8);
+            img.set((ox + x) as i64, (oy + y) as i64, acc);
+        }
+    }
+
+    // Labels.
+    text(img, px + 8, py + 7, view.title(), 2, INK);
+    if grid {
+        let names = ["X", "Y", "Z"];
+        let axis_name = |v: Vec3| {
+            let i = if v.x.abs() > 0.5 { 0 } else if v.y.abs() > 0.5 { 1 } else { 2 };
+            format!("{}{}", if [v.x, v.y, v.z][i] < 0.0 { "-" } else { "" }, names[i])
+        };
+        let mut last = -100i64;
+        for (x, v) in &ticks.0 {
+            let s = num(*v);
+            let tx = ox as i64 + *x as i64 - (s.len() as i64 * 6) / 2;
+            if tx > last + 8 {
+                text(img, tx.max(0) as usize, py + ph - mb + 8, &s, 1, INK);
+                last = tx + s.len() as i64 * 6;
+            }
+        }
+        for (y, v) in &ticks.1 {
+            let s = num(*v);
+            text(img, px + ml - 6 - s.len() * 6, oy + *y as usize - 3, &s, 1, INK);
+        }
+        let hl = format!("{} MM ->", axis_name(right));
+        text(img, px + pw - 12 - hl.len() * 6, py + 10, &hl, 1, AXIS[0]);
+        let vl = format!("UP: {} MM", axis_name(up));
+        text(img, px + pw - 12 - vl.len() * 6, py + 20, &vl, 1, AXIS[2]);
+    } else if parts.len() > 1 && opts.apart {
+        // Name each part under it.
+        for (p, pr) in parts.iter().zip(prep) {
+            if let Some((a, c)) = p.body.bounds() {
+                let mid = (a + c) * 0.5 + pr.offset;
+                let (x, _, _) = to_px(mid);
+                let (_, y, _) = to_px(v3(mid.x, mid.y, a.z + pr.offset.z));
+                let s = p.name.to_uppercase();
+                let tx = (ox as f64 + x / ss as f64) as i64 - s.len() as i64 * 6;
+                let ty = (oy as f64 + y / ss as f64 + 12.0).min((py + ph - 18) as f64);
+                text(img, tx.max(px as i64 + 2) as usize, ty as usize, &s, 2, INK);
             }
         }
     }
-    rgb
+    axes(img, px + 40, py + ph - (if grid { mb + 40 } else { 40 }), right, up, dir);
+}
+
+/// The axis arrows: x red, y green, z blue, as they lie in this view.
+fn axes(img: &mut Image, x0: usize, y0: usize, right: Vec3, up: Vec3, dir: Vec3) {
+    let dirs = [v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)];
+    let names = ["X", "Y", "Z"];
+    let mut into = Vec::new();
+    for i in 0..3 {
+        let (sx, sy) = (dirs[i].dot(right), dirs[i].dot(up));
+        let len = (sx * sx + sy * sy).sqrt();
+        if len < 0.25 {
+            into.push(format!("{} {}", names[i], if dirs[i].dot(dir) > 0.0 { "INTO" } else { "OUT OF" }));
+            continue;
+        }
+        let (ex, ey) = (x0 as f64 + sx * 26.0, y0 as f64 - sy * 26.0);
+        let steps = 40;
+        for s in 0..=steps {
+            let t = s as f64 / steps as f64;
+            let (x, y) = (x0 as f64 + (ex - x0 as f64) * t, y0 as f64 + (ey - y0 as f64) * t);
+            for d in -1..=1 {
+                img.set(x as i64 + d, y as i64, AXIS[i]);
+                img.set(x as i64, y as i64 + d, AXIS[i]);
+            }
+        }
+        let (lx, ly) = (x0 as f64 + sx * 36.0 - 5.0, y0 as f64 - sy * 36.0 - 7.0);
+        text(img, lx.max(0.0) as usize, ly.max(0.0) as usize, names[i], 2, AXIS[i]);
+    }
+    for (k, s) in into.iter().enumerate() {
+        text(img, x0 + 40, y0 + 6 + k * 10, &format!("{s} PAGE"), 1, INK);
+    }
+}
+
+fn nice_step(raw: f64) -> f64 {
+    let p = 10f64.powf(raw.max(1e-9).log10().floor());
+    for m in [1.0, 2.0, 5.0, 10.0] {
+        if m * p >= raw {
+            return m * p;
+        }
+    }
+    10.0 * p
+}
+
+pub const PART_COLOURS: [&str; 5] = ["BLUE", "ORANGE", "GREEN", "PURPLE", "GREY"];
+
+pub fn num(x: f64) -> String {
+    let s = format!("{:.2}", x);
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" { "0".into() } else { s.to_string() }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn fill_triangle(color: &mut [[f32; 3]], depth: &mut [f64], w: usize, h: usize, a: (f64, f64, f64), b: (f64, f64, f64), c: (f64, f64, f64), col: [f32; 3]) {
+fn fill_triangle(
+    color: &mut [[f32; 3]],
+    depth: &mut [f64],
+    w: usize,
+    h: usize,
+    world: [Vec3; 3],
+    off: Vec3,
+    to_px: &dyn Fn(Vec3) -> (f64, f64, f64),
+    col: [f32; 3],
+    section: Option<&Section>,
+) {
+    let [a, b, c] = world.map(|p| to_px(p + off));
     let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
     if area.abs() < 1e-12 {
         return;
     }
+    if let Some(s) = section
+        && world.iter().all(|p| s.removed(*p))
+    {
+        return;
+    }
     let x0 = a.0.min(b.0).min(c.0).floor().max(0.0) as usize;
-    let x1 = (a.0.max(b.0).max(c.0).ceil() as usize).min(w.saturating_sub(1));
+    let x1 = (a.0.max(b.0).max(c.0).ceil().max(0.0) as usize).min(w.saturating_sub(1));
     let y0 = a.1.min(b.1).min(c.1).floor().max(0.0) as usize;
-    let y1 = (a.1.max(b.1).max(c.1).ceil() as usize).min(h.saturating_sub(1));
+    let y1 = (a.1.max(b.1).max(c.1).ceil().max(0.0) as usize).min(h.saturating_sub(1));
     for y in y0..=y1 {
         for x in x0..=x1 {
             let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
@@ -117,6 +444,12 @@ fn fill_triangle(color: &mut [[f32; 3]], depth: &mut [f64], w: usize, h: usize, 
             let w2 = 1.0 - w0 - w1;
             if w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9 {
                 continue;
+            }
+            if let Some(s) = section {
+                let p = world[0] * w0 + world[1] * w1 + world[2] * w2;
+                if s.removed(p) {
+                    continue;
+                }
             }
             let d = w0 * a.2 + w1 * b.2 + w2 * c.2;
             let i = y * w + x;
@@ -154,28 +487,90 @@ fn draw_line(color: &mut [[f32; 3]], depth: &[f64], w: usize, h: usize, a: (f64,
     }
 }
 
-/// Minimal PNG (RGB8, stored deflate blocks).
+// ---- text: a 5 x 7 bitmap font, upper case ----
+
+fn glyph(c: char) -> [u8; 7] {
+    match c.to_ascii_uppercase() {
+        'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'B' => [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
+        'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
+        'D' => [0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E],
+        'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
+        'F' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
+        'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F],
+        'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        'J' => [0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C],
+        'K' => [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
+        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
+        'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
+        'N' => [0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11],
+        'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
+        'Q' => [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D],
+        'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
+        'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
+        'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
+        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A],
+        'X' => [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
+        'Y' => [0x11, 0x11, 0x11, 0x0A, 0x04, 0x04, 0x04],
+        'Z' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
+        '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
+        '1' => [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        '2' => [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F],
+        '3' => [0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E],
+        '4' => [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
+        '5' => [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
+        '6' => [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
+        '7' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+        '8' => [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
+        '9' => [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
+        '.' => [0, 0, 0, 0, 0, 0x0C, 0x0C],
+        '-' => [0, 0, 0, 0x1F, 0, 0, 0],
+        '+' => [0, 0x04, 0x04, 0x1F, 0x04, 0x04, 0],
+        ':' => [0, 0x0C, 0x0C, 0, 0x0C, 0x0C, 0],
+        '(' => [0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02],
+        ')' => [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08],
+        '/' => [0, 0x01, 0x02, 0x04, 0x08, 0x10, 0],
+        ',' => [0, 0, 0, 0, 0x0C, 0x04, 0x08],
+        '=' => [0, 0, 0x1F, 0, 0x1F, 0, 0],
+        '_' => [0, 0, 0, 0, 0, 0, 0x1F],
+        '>' => [0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08],
+        '<' => [0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02],
+        _ => [0; 7],
+    }
+}
+
+pub fn text(img: &mut Image, x: usize, y: usize, s: &str, scale: usize, col: [f32; 3]) {
+    for (k, ch) in s.chars().enumerate() {
+        let g = glyph(ch);
+        let gx = x + k * 6 * scale;
+        for (row, bits) in g.iter().enumerate() {
+            for colm in 0..5 {
+                if bits & (0x10 >> colm) != 0 {
+                    for dy in 0..scale {
+                        for dx in 0..scale {
+                            img.set((gx + colm * scale + dx) as i64, (y + row * scale + dy) as i64, col);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Minimal PNG (RGB8, zlib-compressed).
 pub fn png(rgb: &[u8], width: usize, height: usize) -> Vec<u8> {
     let mut raw = Vec::with_capacity((width * 3 + 1) * height);
     for y in 0..height {
         raw.push(0);
         raw.extend_from_slice(&rgb[y * width * 3..(y + 1) * width * 3]);
     }
-    let mut z = vec![0x78, 0x01];
-    let chunks: Vec<&[u8]> = raw.chunks(65535).collect();
-    for (i, c) in chunks.iter().enumerate() {
-        z.push(u8::from(i + 1 == chunks.len()));
-        let n = c.len() as u16;
-        z.extend_from_slice(&n.to_le_bytes());
-        z.extend_from_slice(&(!n).to_le_bytes());
-        z.extend_from_slice(c);
-    }
-    let (mut s1, mut s2) = (1u32, 0u32);
-    for &b in &raw {
-        s1 = (s1 + b as u32) % 65521;
-        s2 = (s2 + s1) % 65521;
-    }
-    z.extend_from_slice(&((s2 << 16) | s1).to_be_bytes());
+    // Rendered views are mostly flat colour: compressing them keeps a sheet well under the
+    // size an agent can attach (a stored PNG of 1400 x 1026 is 4.3 MB).
+    let z = miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6);
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
     let mut ihdr = Vec::new();
     ihdr.extend_from_slice(&(width as u32).to_be_bytes());

@@ -1,0 +1,28 @@
+design router_bracket "Wall bracket for a 180 x 120 x 30 mm router standing on its long edge"
+// Needs: router 180x30 edge rests on floor, 120 tall, open top to lift out;
+// 0.5 mm clearance per side; back plate screws to wall (countersunk, in side ears);
+// end walls and front lip hold it; cable gap in the front lip; wall at y = -19.5.
+param rw = 180
+param rt = 30
+param rh = 120
+param clr = 0.5
+param wall = 4
+let inner_w = rw + 2*clr
+let inner_d = rt + 2*clr
+let total_w = inner_w + 2*wall
+let total_d = inner_d + 2*wall
+
+part bracket material PETG {
+  floor = box(total_w, total_d, h: wall)
+  back  = add box(total_w + 56, wall, h: 70) on floor.top at {y: -(total_d - wall)/2}
+  lip   = add box(total_w, wall, h: 30) on floor.top at {y: (total_d - wall)/2}
+  ends  = add box(wall, total_d, h: 30) on floor.top at [{x: -(inner_w + wall)/2}, {x: (inner_w + wall)/2}]
+  cable = cut slot(40, 14) on lip.side(+y) at {z: 14} through wall
+  screws = cut hole(M4 countersunk) on back.side(+y) at [{x: -108.5, z: 20}, {x: 108.5, z: 20}, {x: -108.5, z: 55}, {x: 108.5, z: 55}] through
+}
+
+part router reference {
+  body = box(rw, rt, h: rh) at {x: 0, y: 0, z: wall}
+}
+
+check single_solid(bracket)

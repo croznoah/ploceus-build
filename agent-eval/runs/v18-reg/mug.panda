@@ -1,0 +1,11 @@
+design mug "Mug 80 x 95 mm with C-shaped handle"
+
+param d = 80 in 60..120
+param h = 95 in 60..140
+param wall = 3 in 2..5
+
+part mug material ceramic {
+  body   = cylinder(d: d, h: h)
+  walls  = shell body.top wall
+  handle = add revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6]), angle: 180, start: -90) at {x: 38.5, y: 0, z: 50} along -y
+}

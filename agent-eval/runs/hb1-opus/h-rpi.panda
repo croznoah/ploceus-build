@@ -1,0 +1,52 @@
+design rpi4_case_bottom "Bottom half of a Raspberry Pi 4 Model B case"
+
+// Raspberry Pi 4B: 85 x 56 mm board, M2.5 holes 3.5 mm in from the left/bottom edges, 58 x 49 mm apart
+param wall      = 2   in 1.6..4
+param floor_t   = 2   in 1.6..4
+param standoff  = 5   in 3..10     // gap under the board (microSD socket and solder joints)
+param height    = 16  in 12..30
+param clear     = 1   in 0.5..2    // gap round the board
+
+let pcb_t  = 1.5
+let bx     = -1                      // board centre x (extra room on +x for the USB/Ethernet overhang)
+let left   = bx - 42.5               // board edge at -x
+let pcb_z  = floor_t + standoff      // underside of the board
+let top_z  = pcb_z + pcb_t           // top of the board
+let notch_h = 2*(height - 1 - top_z + 0.5)   // notches open to the top, from 0.5 below the board top
+let in_l  = 85 + 2*clear + 2        // +2: USB/Ethernet stick ~2 mm past the board edge
+let in_w   = 56 + 2*clear
+let holes  = [{x: left + 3.5, y: -24.5}, {x: left + 61.5, y: -24.5},
+              {x: left + 3.5, y: 24.5},  {x: left + 61.5, y: 24.5}]
+
+part board reference {
+  pcb  = rounded_box(85, 56, h: pcb_t, r: 3) at {x: bx, y: 0, z: pcb_z}
+  mh   = cut hole(d: 2.7) on pcb.top at holes through
+  usb  = add box(17.5, 13.1, h: 16) on pcb.top at [{x: left + 85 + 2.1 - 8.75, y: -19}, {x: left + 85 + 2.1 - 8.75, y: -1}]
+  eth  = add box(21, 16, h: 13.5) on pcb.top at {x: left + 85 + 2.4 - 10.5, y: 17.75}
+  usbc = add box(9, 7.5, h: 3.2) on pcb.top at {x: left + 11.2, y: -28 + 3.75 - 1}
+  hdmi = add box(7.5, 7.5, h: 3.6) on pcb.top at [{x: left + 26, y: -28 + 3.75 - 1}, {x: left + 39.5, y: -28 + 3.75 - 1}]
+  jack = add box(7, 12, h: 6) on pcb.top at {x: left + 53.5, y: -28 + 6 - 2}
+  sd   = add box(15, 12, h: 1.5) on pcb.bottom at {x: left + 6 - 2.5, y: 0}
+}
+
+part case material PETG {
+  body     = rounded_box(in_l + 2*wall, in_w + 2*wall, h: height, r: 3)
+  cavity   = cut pocket(inset: wall, depth: height - floor_t, r: 1) on body.top
+  posts    = add cylinder(d: 6, h: standoff) on cavity.floor at holes
+  pilots   = cut hole(d: 2.15,depth: standoff + 1) on posts.top
+  base_r   = fillet body.bottom.edges 1
+
+  // -y wall: USB-C power, two micro-HDMI, audio (notch open to the top)
+  usbc_cut = cut box(12, 7, h: 5) on body.side(-y) at {x: left + 11.2, z: top_z + 1.6} through wall
+  hdmi_cut = cut box(10, 7, h: 5) on body.side(-y) at [{x: left + 26, z: top_z + 1.8}, {x: left + 39.5, z: top_z + 1.8}] through wall
+  jack_cut = cut box(8, notch_h, h: 5) on body.side(-y) at {x: left + 53.5, z: height - 1} through wall
+
+  // +x wall: two USB-A stacks and Ethernet, notches open to the top
+  usb_cut  = cut box(15, notch_h, h: 5) on body.side(+x) at [{y: -19, z: height - 1}, {y: -1, z: height - 1}] through wall
+  eth_cut  = cut box(17.5, notch_h, h: 5) on body.side(+x) at {y: 17.75, z: height - 1} through wall
+
+  // -x wall: microSD card under the board
+  sd_cut   = cut box(16, 6, h: 5) on body.side(-x) at {y: 0, z: pcb_z - 1} through wall
+}
+
+check single_solid(case)

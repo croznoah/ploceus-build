@@ -1,0 +1,18 @@
+design pen_holder "Desk pen holder block with four outward-leaning pen holes"
+
+param block_w = 60 in 40..100
+param block_h = 40 in 30..80
+param hole_d  = 12 in 8..16
+param hole_depth = 30 in 10..38
+param offset  = 15 in 8..20
+param lean    = 15 in 0..30
+
+part holder material PLA {
+  body = box(block_w, block_w, block_h)
+  pen_px = cut hole(d: hole_d, depth: hole_depth) on body.top at {x: offset, y: 0} tilt lean toward +x
+  pen_nx = cut hole(d: hole_d, depth: hole_depth) on body.top at {x: -offset, y: 0} tilt lean toward -x
+  pen_py = cut hole(d: hole_d, depth: hole_depth) on body.top at {x: 0, y: offset} tilt lean toward +y
+  pen_ny = cut hole(d: hole_d, depth: hole_depth) on body.top at {x: 0, y: -offset} tilt lean toward -y
+}
+
+check single_solid(holder)

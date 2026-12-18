@@ -1,0 +1,17 @@
+design bead_tray "Bead tray with five half-ball dimples"
+
+// Requirements:
+// - 80 x 40 x 12 mm block
+// - five round half-ball dimples, 12 mm dia (6 mm deep), 15 mm pitch along x, centred
+// - 3 mm web between dimples, 14 mm to the ends, 14 mm to the sides: walls fine
+// - solid single piece, flat bottom
+
+param pitch = 15 in 13..20
+param dimple_d = 12 in 6..13
+
+part tray material PLA {
+  body    = box(80, 40, h: 12)
+  dimples = cut dome(d: dimple_d) on body.top at row(5, pitch)
+}
+
+check single_solid(tray)

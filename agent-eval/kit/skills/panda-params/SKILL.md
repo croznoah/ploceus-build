@@ -43,6 +43,44 @@ Write items in this order: `design`, `param`, `let`, `part`, then `check`/`requi
 
 ## Parts
 
-Each `part` is a separate solid, built on its own. Features refer only to faces of their own part. Parts are not positioned relative to each other yet (no assemblies), and each is built at the origin.
+Each `part` is a separate solid, built on its own. Features refer only to faces of their own part, but all parts share one coordinate system, so put each where it is when the object is assembled: give the part's first feature a position with `at {x, y, z}`. Compute positions from the same params and `let`s, so they follow when sizes change.
+
+```
+param height = 30
+part box {
+  body  = rounded_box(60, 40, h: height, r: 3)
+  walls = shell body.top 2
+}
+part lid {
+  plate = rounded_box(60, 40, h: 2, r: 3) at {x: 0, y: 0, z: height}     // sits on the box
+  lip   = add rounded_box(60 - 4.4, 40 - 4.4, h: 3, r: 1) on plate.bottom // drops into the opening, 0.2 mm clearance
+}
+part wheel {
+  body = gear(teeth: 24, module: 1.5, h: 6) at {x: 0, y: 60}
+}
+part pinion {
+  body = gear(teeth: 12, module: 1.5, h: 6) at {x: 1.5 * (12 + 24) / 2, y: 60} spin 180 / 12  // centre distance from the wheel, turned half a tooth so teeth meet gaps
+}
+```
+
+### Reference parts: the things your design holds
+
+`part board reference { … }` models a bought object (a circuit board, a phone, an SD card, a battery, a shaft) at its real size, where it sits in the assembly. It is drawn in renders and checked for collisions, but it is not one of the parts you make. Give it what your design must fit around: mounting holes, connectors, buttons. Make a connector as long as the plug or cable that goes into it, so it reaches through the wall and an opening that is missing or misplaced shows up as a collision.
+
+```
+let floor = 2
+let standoff = 5
+part pi reference {
+  pcb   = plate(85, 56, t: 1.6) at {x: 0, y: 0, z: floor + standoff}
+  holes = cut hole(d: 2.7) on pcb.top at {x: -42.5 + 3.5, y: -24.5}, {x: -42.5 + 61.5, y: -24.5}, {x: -42.5 + 3.5, y: 24.5}, {x: -42.5 + 61.5, y: 24.5} through
+}
+part case {
+  body  = rounded_box(93, 64, h: 30, r: 3)
+  cav   = cut pocket(inset: 2, depth: 28, r: 1) on body.top
+  posts = add cylinder(d: 6, h: standoff) on cav.floor at pi.holes    // points from another part
+}
+```
+
+`panda build` warns (W0520) when two parts fill the same space, with where and how much. `panda render` draws the parts assembled, each in its own colour; cut them open with `--section` to check how they meet. Joints and constraints between parts are not built yet.
 
 `material` is a label for now: `PLA`, `PETG`, `ABS`, `aluminium`, ...

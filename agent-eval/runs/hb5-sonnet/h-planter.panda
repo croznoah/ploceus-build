@@ -1,0 +1,24 @@
+design planter "Small planter pot with drainage hole and saucer"
+// Needs: pot d80 x 70 holds soil, wall 3, floor 4, drain hole d10 through floor;
+// saucer wider than pot, rim holds water; pot rests on 4 feet so water can leave the hole and spread.
+param pot_d = 80 in 50..120
+param pot_h = 70 in 40..120
+param wall = 3 in 1.6..6
+param foot = 3 in 2..6
+param rim = 12 in 8..20
+let feet = corners(40, 40)
+
+part saucer material PETG {
+  dish = cylinder(d: pot_d + 20, h: rim + 3)
+  well = cut pocket(inset: 3, depth: rim, r: 1) on dish.top
+  pads = add cylinder(d: 8, h: foot) on well.floor at feet
+}
+
+part pot material PETG {
+  body = cylinder(d: pot_d, h: pot_h) at {x: 0, y: 0, z: 3 + foot}
+  soil = cut pocket(inset: wall, depth: pot_h - 4) on body.top
+  drain = cut hole(d: 10) on soil.floor through
+}
+
+check single_solid(pot)
+check single_solid(saucer)

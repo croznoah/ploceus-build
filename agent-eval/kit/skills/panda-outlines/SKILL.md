@@ -1,0 +1,72 @@
+---
+name: panda-outlines
+description: Custom 2D outlines in Panda - `polygon([x, y], ...)` with rounded corners, extruded into prisms or cut as pockets, side outlines (stands, wedges, ramps, brackets drawn from the side), and `revolve(...)` for turned parts (shafts, knobs, pulleys, grooves). Load when no built-in shape fits, or for anything round in profile.
+---
+
+# Outlines
+
+`polygon(p1, p2, …, h: )` is a prism with any straight-sided outline. Each point is `[x, y]`; write `[x, y, r]` to round that corner with radius `r`, or `r:` to round every corner.
+
+```
+// An L-shaped bracket, 20 mm long, inside corner rounded 3 mm, outside corners 1 mm.
+bracket = polygon([0, 0], [40, 0], [40, 5], [5, 5, 3], [5, 30], [0, 30], h: 20, r: 1)
+```
+
+- Points are in the placement face's own x and y (for the first feature: part x and y), and `h:` grows along the face normal like any shape. For `cut`, give `depth:` or use `through`.
+- Coordinates can be expressions: `[cos(30) * 20, sin(30) * 20]` (trig functions take degrees; also `tan`, `sqrt`, `abs`, `min`, `max`).
+- The outline must not cross itself, and each corner radius must fit on its two segments. Points can go either way round. A list works too: `polygon(pts, h: 5)` with `let pts = [[0, 0], [10, 0], [0, 10]]`.
+- Faces: `top`, `bottom`, and `side(i)`, the face swept by the segment from point i to point i + 1 (counted from 1; the last segment closes back to point 1). A rounded corner at point i is `round(i)`. A `side(i)` face takes features like any side face: a shape's first size runs along it, its second up, `h` out of it (`add box(6, 2, h: 1) on body.side(2)` on the segment from [40, 0] to [40, 10] lands at x 40..41, y 2..8).
+
+
+## Shapes drawn from the side
+
+Many objects are easiest to draw as seen from the side and then made as wide as they are: stands, wedges, ramps, brackets, hooks, door stops, steps. Draw the side outline with `polygon` and place it `along` a level direction. The outline's second coordinate is always up (+z), whichever way it runs:
+
+- `along +x` or `along -x`: points are (y, z), as in the right view; the shape runs that way from the `at` point.
+- `along +y` or `along -y`: points are (x, z), as in the front view.
+
+```
+param width = 80
+part stand {
+  // Seen from the right: (y, z). A base, a lip at the front, a leaning back. Runs 80 along -x.
+  body = polygon([-35, 0], [35, 0], [35, 6], [-10, 6], [-10, 14], [-16, 14], [-4, 95], [-12, 95], [-30, 14], [-35, 14], h: width) at {x: width/2, y: 0, z: 0} along -x
+}
+```
+
+Its far end is `top` and its start `bottom`; its long faces are `side(i)` in point order, and a flat one that is the only face pointing its way also goes by that direction (`side(-y)`). Check the outline in the right or front view.
+
+# Revolve
+
+`revolve(polygon(…))` turns an outline about the placement normal: x is the distance from the axis (x >= 0), y the height. Points on the axis (x = 0) close the solid there.
+
+```
+// A stepped shaft: d20 for 20 mm, a 4 mm taper, then d12 to 40 mm.
+shaft  = revolve(polygon([0, 0], [10, 0], [10, 20], [6, 24], [6, 40], [0, 40]))
+center = cut hole(d: 3, depth: 6) on shaft.top              // the flat top end, also side(5)
+groove = cut revolve(polygon([3, 0], [4.5, 0], [4.5, 1], [3, 1])) on shaft.side(5)   // a ring groove 1 mm deep
+```
+
+- Faces are `side(i)` and `round(i)` as for polygon, one per segment (segments on the axis make no face). The flat end at the very top is also `top`, the one at the very bottom `bottom`. Look other faces up in the digest or the error fix line, which lists them.
+- A thin-walled turned part (funnel, bottle, cup): revolve the solid outline, then `shell body.top 1.5` (or `shell body.top, body.bottom 1.5` open at both ends): the walls are measured square to every face, which is hard to get right by hand in the outline.
+- `add revolve(…) on <face>` turns about the face's normal through the placement point; `cut revolve(…)` measures y into the part (y = 0 is the face, y = 2 is 2 mm deep).
+- `angle: 90` turns only part way, counter-clockwise about the axis; the two end faces are `start` and `end`. `start: -90` begins the turn 90 degrees earlier. Where the turn begins (at `start: 0`) depends on the axis:
+
+| axis (`along` or face normal) | turn begins toward | and goes toward |
+|---|---|---|
+| +z | +x | +y |
+| -z | +x | -y |
+| +y | +x | -z |
+| -y | +x | +z |
+| +x | +y | +z |
+| -x | +y | -z |
+
+- A ring or bent bar is a revolved circle away from the axis: `polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6])` is a 12 mm round bar (a square with corners rounded by half its side) bent round a 19 mm radius. A C-shaped mug handle on the +x side, ends joining the wall:
+
+```
+body   = cylinder(d: 80, h: 95)
+walls  = shell body.top 3
+handle = add revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6]), angle: 180, start: -90) at {x: 38.5, y: 0, z: 50} along -y
+```
+
+  Put the ring's centre in the middle of the wall (here radius 38.5 in a wall from 37 to 40) so its flat ends sit inside the wall; add the handle after `shell`, or the shell hollows the handle too.
+- Not yet: outlines that end in a sharp point on the axis, arcs other than corner roundings, holes in outlines. Use a small flat on the axis instead of a point. For a ball end or a rounded cap, end the outline flat and add `dome(d: …)` or `sphere(d: …)` on that end face (see `panda-shapes`).

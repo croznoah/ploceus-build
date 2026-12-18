@@ -1,0 +1,23 @@
+design enclosure "PETG enclosure with USB-C slot and lid"
+
+param len    = 80 in 40..200
+param wid    = 60 in 30..150
+param height = 35 in 15..80
+param wall   = 2  in 1.6..4
+param corner = 4  in 2..10
+let outer = size(len, wid)
+let posts_pts = corners(64, 44)
+
+part box material PETG {
+  body   = rounded_box(outer, h: height, r: corner)
+  cavity = cut pocket(inset: wall, depth: height - wall, r: 2) on body.top
+  posts  = add cylinder(d: 7, h: 5) on cavity.floor at posts_pts
+  pilots = cut hole(M3 tap, depth: 6) on posts.top
+  usb    = cut slot(10, 4) on body.side(+x) at {z: 9} through wall
+}
+
+part lid material PETG {
+  plate = rounded_plate(outer, t: 2, r: corner)
+}
+
+check single_solid(box, lid)

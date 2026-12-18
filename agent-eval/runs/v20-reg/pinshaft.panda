@@ -1,0 +1,23 @@
+design pinshaft "10 mm shaft with cross hole and D-flat"
+
+// Requirements:
+// - shaft d10 x 60 long, upright (z 0..60)
+// - 3 mm cross hole through, axis along x, 5 mm below top (z 55)
+// - D-flat 1 mm deep, 20 mm long, centred z 20 (z 10..30), on the +y side,
+//   its normal is 90 deg to the cross hole axis
+
+param d = 10
+param len = 60
+param cross_d = 3
+param cross_below = 5
+param flat_depth = 1
+param flat_len = 20
+param flat_z = 20
+
+part shaft material steel {
+  body  = cylinder(d: d, h: len)
+  cross = cut hole(d: cross_d) on body.side at {angle: 0, z: len - cross_below} through
+  dflat = cut box(d, flat_len, depth: flat_depth) on body.side at {angle: 90, z: flat_z}
+}
+
+check single_solid(shaft)

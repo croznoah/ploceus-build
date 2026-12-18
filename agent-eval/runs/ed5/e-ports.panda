@@ -1,0 +1,14 @@
+design enclosure
+part box material PETG {
+  body   = rounded_box(80, 60, h: 35, r: 4)
+  cavity = cut pocket(inset: 2, depth: 33, r: 2) on body.top
+  posts  = add cylinder(d: 7, h: 5) on cavity.floor at corners(64, 44)
+  pilots = cut hole(M3 tap, depth: 6) on posts.top
+  usb    = cut slot(10, 4) on body.side(+x) at {z: 9} through wall
+  jack   = cut hole(d: 8) on body.side(+x) at {y: 18, z: 9} through wall
+}
+part lid material PETG {
+  plate = rounded_plate(80, 60, t: 2, r: 4) at {x: 0, y: 0, z: 35}
+  lip    = add rounded_plate(75.5, 55.5, t: 3, r: 1.75) on plate.bottom
+  hollow = cut pocket(inset: 2, depth: 3, r: 1) on lip.top
+}

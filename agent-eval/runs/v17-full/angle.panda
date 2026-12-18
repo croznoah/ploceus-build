@@ -1,0 +1,14 @@
+design angle_bracket "L angle bracket 50 x 40 x 30, 5 mm thick"
+
+param leg_a  = 50 in 20..100
+param leg_b  = 40 in 20..100
+param t      = 5  in 2..10
+param width  = 30 in 10..60
+param r_in   = 5  in 1..20
+
+part bracket material PETG {
+  body  = polygon([0, 0, r_in + t], [leg_a, 0], [leg_a, t], [t, t, r_in], [t, leg_b], [0, leg_b], h: width)
+  holes = cut hole(M5 clearance) at [{x: 15, y: 0, z: width / 2}, {x: 35, y: 0, z: width / 2}] along +y through
+}
+
+check single_solid(bracket)

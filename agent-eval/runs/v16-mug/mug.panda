@@ -1,0 +1,16 @@
+design mug "Mug with C-shaped handle"
+
+param dia    = 80 in 60..120
+param height = 95 in 60..140
+param wall   = 3  in 2..6
+param bar_d  = 12 in 8..16
+param bend_r = 19 in 12..30
+let mid_r = dia/2 - wall/2
+
+part mug material Ceramic {
+  body   = cylinder(d: dia, h: height)
+  walls  = shell body.top wall
+  handle = add revolve(polygon([bend_r - bar_d/2, -bar_d/2, bar_d/2], [bend_r + bar_d/2, -bar_d/2, bar_d/2], [bend_r + bar_d/2, bar_d/2, bar_d/2], [bend_r - bar_d/2, bar_d/2, bar_d/2]), angle: 180, start: -90) at {x: mid_r, y: 0, z: 50} along -y
+}
+
+check single_solid(mug)

@@ -1,0 +1,184 @@
+[
+ {
+  "task": "e-shelf",
+  "pass": false,
+  "turns": 15,
+  "cost": 0.1898826,
+  "renders": 1,
+  "looks": 0,
+  "build_errors": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "skills": [
+   "panda-shapes"
+  ],
+  "notes": [
+   "judge: Countersinks are on the wall-facing side of the back plate, with screws pointing away from the wall; the heads should sit flush on the front face so the screws can go into the wall"
+  ],
+  "judge": {
+   "verdict": "fail",
+   "problems": [
+    "Countersinks are on the wall-facing side of the back plate, with screws pointing away from the wall; the heads should sit flush on the front face so the screws can go into the wall"
+   ],
+   "cost": 0.0573456,
+   "renders": 1
+  }
+ },
+ {
+  "task": "e-ports",
+  "pass": true,
+  "turns": 15,
+  "cost": 0.13748870000000002,
+  "renders": 0,
+  "looks": 0,
+  "build_errors": [
+   0,
+   0,
+   0,
+   1,
+   0
+  ],
+  "skills": [],
+  "notes": [],
+  "judge": {
+   "verdict": "pass",
+   "problems": [],
+   "cost": 0.058293,
+   "renders": 1
+  }
+ },
+ {
+  "task": "e-bracket-slot",
+  "pass": true,
+  "turns": 19,
+  "cost": 0.2591198,
+  "renders": 2,
+  "looks": 1,
+  "build_errors": [
+   0,
+   0,
+   0
+  ],
+  "skills": [
+   "panda-shapes",
+   "panda-outlines"
+  ],
+  "notes": [],
+  "judge": {
+   "verdict": "pass",
+   "problems": [],
+   "cost": 0.04895240000000001,
+   "renders": 1
+  }
+ },
+ {
+  "task": "e-plate-grid",
+  "pass": true,
+  "turns": 12,
+  "cost": 0.138513,
+  "renders": 0,
+  "looks": 0,
+  "build_errors": [
+   0,
+   0,
+   0
+  ],
+  "skills": [
+   "panda-placement"
+  ],
+  "notes": [],
+  "judge": {
+   "verdict": "pass",
+   "problems": [],
+   "cost": 0.0422958,
+   "renders": 1
+  }
+ },
+ {
+  "task": "e-tower-strong",
+  "pass": true,
+  "turns": 7,
+  "cost": 0.0363403,
+  "renders": 0,
+  "looks": 0,
+  "build_errors": [
+   0
+  ],
+  "skills": [
+   "panda-edges"
+  ],
+  "notes": [],
+  "judge": {
+   "verdict": "pass",
+   "problems": [],
+   "cost": 0.0470254,
+   "renders": 1
+  }
+ },
+ {
+  "task": "e-rail",
+  "pass": true,
+  "turns": 9,
+  "cost": 0.0769395,
+  "renders": 0,
+  "looks": 0,
+  "build_errors": [
+   0,
+   0
+  ],
+  "skills": [
+   "panda-shapes"
+  ],
+  "notes": [],
+  "judge": {
+   "verdict": "pass",
+   "problems": [],
+   "cost": 0.0441628,
+   "renders": 1
+  }
+ },
+ {
+  "task": "e-standoffs",
+  "pass": true,
+  "turns": 12,
+  "cost": 0.12443489999999999,
+  "renders": 2,
+  "looks": 1,
+  "build_errors": [
+   0
+  ],
+  "skills": [],
+  "notes": [],
+  "judge": {
+   "verdict": "pass",
+   "problems": [],
+   "cost": 0.0390958,
+   "renders": 1
+  }
+ },
+ {
+  "task": "e-sensor-rework",
+  "pass": true,
+  "turns": 16,
+  "cost": 0.25278849999999997,
+  "renders": 2,
+  "looks": 0,
+  "build_errors": [
+   0,
+   0
+  ],
+  "skills": [
+   "panda-placement"
+  ],
+  "notes": [],
+  "judge": {
+   "verdict": "pass",
+   "problems": [],
+   "cost": 0.0957054,
+   "renders": 1
+  }
+ }
+]

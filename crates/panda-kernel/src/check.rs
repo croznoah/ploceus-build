@@ -45,7 +45,12 @@ pub fn check(b: &Body) -> CheckReport {
         for k in 0..n {
             let (a, c) = (l.coedges[k], l.coedges[(k + 1) % n]);
             if b.coedge_end(a) != b.coedge_start(c) {
-                p.push(format!("loop {li} of {} is broken between coedges {} and {}", name(l.face), a.0, c.0));
+                p.push(format!(
+                    "loop {li} of {} is broken between coedges {} and {}",
+                    name(l.face),
+                    a.0,
+                    c.0
+                ));
             }
         }
     }
@@ -62,7 +67,10 @@ pub fn check(b: &Body) -> CheckReport {
                     ));
                 }
             }
-            _ => p.push(format!("edge {ei} is used by {} coedges (a closed solid needs 2)", uses.len())),
+            _ => p.push(format!(
+                "edge {ei} is used by {} coedges (a closed solid needs 2)",
+                uses.len()
+            )),
         }
     }
 
@@ -87,7 +95,19 @@ pub fn check(b: &Body) -> CheckReport {
             worst = worst.max(s.eval(uv.x, uv.y).distance(e.curve.eval(t)));
         }
         if worst > e.tol {
-            p.push(format!("edge {} strays {worst:.2e} mm from face {} (pcurve and 3D curve disagree)", c.edge.0, name(face)));
+            if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
+                eprintln!("stray: edge {} t {}..{} curve {:?}\n  pcurve {:?}", c.edge.0, e.t0, e.t1, e.curve, c.pcurve);
+                for k in 0..9 {
+                    let t = e.t0 + (e.t1 - e.t0) * k as f64 / 8.0;
+                    let uv = c.pcurve.eval(t);
+                    eprintln!("   t {t:.5} uv {uv:.4?} surf {:.4?} curve {:.4?}", s.eval(uv.x, uv.y), e.curve.eval(t));
+                }
+            }
+            p.push(format!(
+                "edge {} strays {worst:.2e} mm from face {} (pcurve and 3D curve disagree)",
+                c.edge.0,
+                name(face)
+            ));
         }
     }
 
@@ -108,10 +128,16 @@ pub fn check(b: &Body) -> CheckReport {
     // 6. Euler–Poincaré: V - E + F - (L - F) = 2 (S - G).
     let (v, e, f, l, s) = b.counts();
     let lhs = v as i64 - e as i64 + 2 * f as i64 - l as i64;
-    let genus = if lhs % 2 == 0 { Some(s as i64 - lhs / 2) } else { None };
+    let genus = if lhs % 2 == 0 {
+        Some(s as i64 - lhs / 2)
+    } else {
+        None
+    };
     match genus {
         Some(g) if g >= 0 => {}
-        _ => p.push(format!("Euler–Poincaré fails: V={v} E={e} F={f} L={l} S={s}")),
+        _ => p.push(format!(
+            "Euler–Poincaré fails: V={v} E={e} F={f} L={l} S={s}"
+        )),
     }
 
     CheckReport { problems: p, genus }

@@ -1,0 +1,145 @@
+[
+ {
+  "task": "collar",
+  "pass": true,
+  "secs": 8.2,
+  "model": "claude-sonnet-5-5",
+  "turns": 7,
+  "cost": 0.042479,
+  "api_ms": 4961,
+  "in": 6,
+  "out": 617,
+  "cache_read": 23010,
+  "cache_write": 8499,
+  "tools": {
+   "Skill": 2,
+   "Write": 1,
+   "Bash": 1
+  },
+  "skills": [
+   "panda-shapes",
+   "panda-placement"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 0,
+  "denied": [],
+  "reply": "I wrote the shaft collar to `design.panda`, and it builds with 0 errors and 0 warnings.\n\n- **Body:** a cylinder 30 mm in outside diameter and 12 mm long.\n- **Bore:** 12 mm diameter, through the full length.\n- **Set-screw hole:** M5 tapped (4.2 mm drill), radial on the +x side, 6 mm along the length. It goes through the wall only and stops at the bore.\n- **Parameters:** `od`, `bore` and `len` are adjustable parameters.\n- **Digest:** the final volume is 6,999.7 mm\u00b3.",
+  "grade": {
+   "file": true,
+   "errors": 0,
+   "warnings": 0,
+   "parts_ok": true,
+   "notes": [],
+   "diags": [],
+   "got": [
+    {
+     "size": [
+      12,
+      30,
+      30
+     ],
+     "volume": 6999.66,
+     "solids": 1
+    }
+   ]
+  }
+ },
+ {
+  "task": "angled",
+  "pass": true,
+  "secs": 8.2,
+  "model": "claude-sonnet-5-5",
+  "turns": 5,
+  "cost": 0.026669,
+  "api_ms": 5026,
+  "in": 8,
+  "out": 475,
+  "cache_read": 33110,
+  "cache_write": 4648,
+  "tools": {
+   "Skill": 1,
+   "Write": 1,
+   "Bash": 1
+  },
+  "skills": [
+   "panda-placement"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 0,
+  "denied": [],
+  "reply": "I built the block in `design.panda`. It's a 50 x 30 x 15 mm box with a 5 mm hole drilled through from the centre of the top. The hole leans 30\u00b0 from vertical toward +x as it goes down. The build had 0 errors and 0 warnings.\n\nThe digest shows the volume dropping from 22,500 mm\u00b3 to 22,159.9 mm\u00b3 after the hole. I didn't render a picture.\n\nThe angle is a parameter (`angle = 30`, allowed range 0\u201360), so you can change it in the file.",
+  "grade": {
+   "file": true,
+   "errors": 0,
+   "warnings": 0,
+   "parts_ok": true,
+   "notes": [],
+   "diags": [],
+   "got": [
+    {
+     "size": [
+      15,
+      30,
+      50
+     ],
+     "volume": 22159.91,
+     "solids": 1
+    }
+   ]
+  }
+ },
+ {
+  "task": "penholder",
+  "pass": true,
+  "secs": 10.5,
+  "model": "claude-sonnet-5-5",
+  "turns": 7,
+  "cost": 0.040729800000000004,
+  "api_ms": 7269,
+  "in": 8,
+  "out": 884,
+  "cache_read": 37418,
+  "cache_write": 7033,
+  "tools": {
+   "Skill": 2,
+   "Write": 1,
+   "Bash": 1
+  },
+  "skills": [
+   "panda-placement",
+   "panda-shapes"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 0,
+  "denied": [],
+  "reply": "I built the pen holder in `design.panda`, and it builds with 0 errors and 0 warnings. The `single_solid` check passes.\n\n- **Block:** 60 \u00d7 60 \u00d7 40 mm.\n- **Holes:** four \u00d812 mm holes, each 30 mm deep, measured along the tilted axis. They enter the top face 15 mm from the middle, one each on the +x, -x, +y and -y sides.\n- **Lean:** each hole tilts 15\u00b0 outwards, away from the middle, as it goes down.\n- **Volume:** the block starts at 144,000 mm\u00b3 and ends at 130,428 mm\u00b3 after the four holes.\n\nI only read the numbers from the build digest and didn't render a picture. Block size, hole diameter, depth, offset and lean angle are all `param`s, so you can change them.",
+  "grade": {
+   "file": true,
+   "errors": 0,
+   "warnings": 0,
+   "parts_ok": true,
+   "notes": [],
+   "diags": [],
+   "got": [
+    {
+     "size": [
+      40,
+      60,
+      60
+     ],
+     "volume": 130428.32,
+     "solids": 1
+    }
+   ]
+  }
+ }
+]

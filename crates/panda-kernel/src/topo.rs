@@ -40,7 +40,11 @@ pub struct Tag {
 
 impl Tag {
     pub fn new(feature: &str, role: &str) -> Tag {
-        Tag { feature: feature.to_string(), role: role.to_string(), instance: 0 }
+        Tag {
+            feature: feature.to_string(),
+            role: role.to_string(),
+            instance: 0,
+        }
     }
 }
 
@@ -123,17 +127,52 @@ pub struct Body {
 }
 
 impl Body {
+    /// The body moved rigidly: `p` (orthonormal, right-handed) takes its coordinates to world.
+    pub fn placed(&self, p: &panda_geom::Frame) -> Body {
+        let mut b = self.clone();
+        for s in &mut b.surfaces {
+            *s = s.placed(p);
+        }
+        for v in &mut b.vertices {
+            v.point = p.to_world(v.point);
+        }
+        for e in &mut b.edges {
+            e.curve = e.curve.placed(p);
+        }
+        for c in &mut b.coedges {
+            c.pcurve = c.pcurve.placed(p);
+        }
+        b
+    }
+
     pub fn add_surface(&mut self, s: Surface) -> SurfId {
         self.surfaces.push(s);
         SurfId(self.surfaces.len() as u32 - 1)
     }
     pub fn add_vertex(&mut self, point: Vec3) -> VertexId {
-        self.vertices.push(Vertex { point, tol: panda_geom::tol::LINEAR });
+        self.vertices.push(Vertex {
+            point,
+            tol: panda_geom::tol::LINEAR,
+        });
         VertexId(self.vertices.len() as u32 - 1)
     }
-    pub fn add_edge(&mut self, curve: Curve, t0: f64, t1: f64, start: VertexId, end: VertexId) -> EdgeId {
+    pub fn add_edge(
+        &mut self,
+        curve: Curve,
+        t0: f64,
+        t1: f64,
+        start: VertexId,
+        end: VertexId,
+    ) -> EdgeId {
         debug_assert!(t0 < t1, "edge parameter range must increase");
-        self.edges.push(Edge { curve, t0, t1, start, end, tol: panda_geom::tol::LINEAR });
+        self.edges.push(Edge {
+            curve,
+            t0,
+            t1,
+            start,
+            end,
+            tol: panda_geom::tol::LINEAR,
+        });
         EdgeId(self.edges.len() as u32 - 1)
     }
     pub fn add_shell(&mut self) -> ShellId {
@@ -156,13 +195,25 @@ impl Body {
             let lid = LoopId(self.loops.len() as u32);
             let mut coedges = Vec::with_capacity(uses.len());
             for (edge, forward, pcurve) in uses {
-                self.coedges.push(Coedge { edge, forward, pcurve, loop_: lid });
+                self.coedges.push(Coedge {
+                    edge,
+                    forward,
+                    pcurve,
+                    loop_: lid,
+                });
                 coedges.push(CoedgeId(self.coedges.len() as u32 - 1));
             }
             self.loops.push(Loop { face, coedges });
             loop_ids.push(lid);
         }
-        self.faces.push(Face { surface, sense, loops: loop_ids, shell, tag, merged: Vec::new() });
+        self.faces.push(Face {
+            surface,
+            sense,
+            loops: loop_ids,
+            shell,
+            tag,
+            merged: Vec::new(),
+        });
         self.shells[shell.ix()].faces.push(face);
         face
     }
@@ -190,7 +241,11 @@ impl Body {
     pub fn coedge_range(&self, c: CoedgeId) -> (f64, f64) {
         let ce = &self.coedges[c.ix()];
         let e = &self.edges[ce.edge.ix()];
-        if ce.forward { (e.t0, e.t1) } else { (e.t1, e.t0) }
+        if ce.forward {
+            (e.t0, e.t1)
+        } else {
+            (e.t1, e.t0)
+        }
     }
     /// The coedges using each edge.
     pub fn edge_uses(&self) -> Vec<Vec<CoedgeId>> {
@@ -217,12 +272,19 @@ impl Body {
 
     /// Does a face carry this name, directly or through a merge?
     pub fn has_tag(&self, t: &Tag) -> bool {
-        self.faces.iter().any(|f| &f.tag == t || f.merged.contains(t))
+        self.faces
+            .iter()
+            .any(|f| &f.tag == t || f.merged.contains(t))
     }
 
-    pub fn faces_tagged<'a>(&'a self, feature: &'a str, role: Option<&'a str>) -> impl Iterator<Item = FaceId> + 'a {
+    pub fn faces_tagged<'a>(
+        &'a self,
+        feature: &'a str,
+        role: Option<&'a str>,
+    ) -> impl Iterator<Item = FaceId> + 'a {
         self.faces.iter().enumerate().filter_map(move |(i, f)| {
-            (f.tag.feature == feature && role.is_none_or(|r| f.tag.role == r)).then_some(FaceId(i as u32))
+            (f.tag.feature == feature && role.is_none_or(|r| f.tag.role == r))
+                .then_some(FaceId(i as u32))
         })
     }
 
@@ -242,10 +304,45 @@ impl Body {
         for v in &self.vertices {
             grow(v.point, v.point);
         }
+        // Spheres and tori bulge between their edges: add their extreme points in each axis
+        // direction that lie on the face.
+        for (i, f) in self.faces.iter().enumerate() {
+            let s = *self.surface_of(FaceId(i as u32));
+            let cands: Vec<Vec3> = match s {
+                Surface::Sphere { frame, radius } => {
+                    [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z].iter().map(|&d| frame.origin + d * radius).collect()
+                }
+                Surface::Torus { frame, major, minor } => [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z]
+                    .iter()
+                    .filter_map(|&d| {
+                        let dz = d.dot(frame.z);
+                        let perp = d - frame.z * dz;
+                        let radial = perp.try_normalized()?;
+                        let v = dz.atan2(perp.length());
+                        Some(frame.origin + radial * (major + minor * v.cos()) + frame.z * (minor * v.sin()))
+                    })
+                    .collect(),
+                _ => continue,
+            };
+            let _ = f;
+            let loops = crate::uvpoly::face_loops(self, FaceId(i as u32));
+            let poly = crate::uvpoly::FacePoly::new(&loops, &s);
+            for p in cands {
+                if crate::uvpoly::point_on_face(&s, &poly, p, 1e-6) {
+                    grow(p, p);
+                }
+            }
+        }
         acc
     }
 
     pub fn counts(&self) -> (usize, usize, usize, usize, usize) {
-        (self.vertices.len(), self.edges.len(), self.faces.len(), self.loops.len(), self.shells.len())
+        (
+            self.vertices.len(),
+            self.edges.len(),
+            self.faces.len(),
+            self.loops.len(),
+            self.shells.len(),
+        )
     }
 }

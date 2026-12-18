@@ -1,0 +1,20 @@
+design mounting_plate "60 x 40 x 4 mm mounting plate with 4 M3 holes"
+
+// Requirements:
+// - 60 x 40 mm, 4 mm thick
+// - M3 clearance hole near each corner, centred 5 mm from both edges
+// - prints as one solid
+
+param len = 60 in 30..120
+param wid = 40 in 20..80
+param t   = 4  in 2..10
+param inset = 5 in 4..10
+
+let holes = corners(len - 2*inset, wid - 2*inset)
+
+part plate material PETG {
+  body  = box(len, wid, h: t)
+  mount = cut hole(M3 clearance) on body.top at holes through
+}
+
+check single_solid(plate)

@@ -1,0 +1,12 @@
+design cable_clip "Under-desk clip for three USB cables, stuck on with tape"
+
+param cable_d = 5.5 in 3..8
+param pitch   = 11 in 8..16
+param depth   = 14 in 10..30
+let cz = 5.5
+
+part clip material PETG {
+  body  = rounded_box(3*pitch + 3, depth, h: 11, r: 2)
+  bores = cut hole(d: cable_d) at [{x: -pitch, y: 0, z: cz}, {x: 0, y: 0, z: cz}, {x: pitch, y: 0, z: cz}] along +y through
+  slits = cut box(3.6, depth + 2, h: 6) on body.bottom at [{x: -pitch}, {x: 0}, {x: pitch}]
+}

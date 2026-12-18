@@ -1,0 +1,17 @@
+design gear_pair "2:1 spur gear pair, module 1.5, 5 mm bores"
+// 12 teeth + 24 teeth, module 1.5 -> centre distance 1.5*(12+24)/2 = 27
+// bores 5 mm; face width 8
+
+param module = 1.5
+param width = 8
+let dist = module * (12 + 24) / 2 + 0.05   // 0.05 mm backlash clearance
+
+part pinion material PETG {
+  body = gear(teeth: 12, module: module, h: width)
+  bore = cut hole(d: 5) on body.top through
+}
+
+part wheel material PETG {
+  body = gear(teeth: 24, module: module, h: width) at {x: dist, y: 0} spin 180 / 24
+  bore = cut hole(d: 5) on body.top through
+}

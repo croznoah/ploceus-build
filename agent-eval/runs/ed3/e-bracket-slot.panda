@@ -1,0 +1,19 @@
+design bracket
+part bracket {
+  base = box(50, 30, h: 3)
+  wall = add box(50, 3, h: 27) on base.top at {y: 13.5}
+  bh   = cut hole(M4 clearance) on base.top at [{x: -10, y: -1.5}, {x: 10, y: -1.5}] through
+  gl   = add polygon([12, 3], [-6, 3], [12, 24], h: 3) at {x: -25, y: 0, z: 0} along +x
+  gr   = add polygon([12, 3], [-6, 3], [12, 24], h: 3) at {x: 22, y: 0, z: 0} along +x
+  wh   = cut slot(16, 4.5) on wall.side(-y) at {x: 0, z: 18} spin 90 through wall
+}
+
+// Left-hand version: mirror image (upright on the -y edge), shown 60 mm to the +x
+part bracket_lh {
+  base = box(50, 30, h: 3) at {x: 60, y: 0, z: 0}
+  wall = add box(50, 3, h: 27) on base.top at {y: -13.5}
+  bh   = cut hole(M4 clearance) on base.top at [{x: 50, y: 1.5}, {x: 70, y: 1.5}] through
+  gl   = add polygon([-12, 3], [6, 3], [-12, 24], h: 3) at {x: 35, y: 0, z: 0} along +x
+  gr   = add polygon([-12, 3], [6, 3], [-12, 24], h: 3) at {x: 82, y: 0, z: 0} along +x
+  wh   = cut slot(16, 4.5) on wall.side(+y) at {x: 60, z: 18} spin 90 through wall
+}

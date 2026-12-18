@@ -1,0 +1,14 @@
+design bookend "L-shaped bookend for paperbacks"
+// Needs: paperbacks ~110x175 mm -> upright 120 tall, base 110 wide, 100 deep under books
+// walls >= 1.6 (4 mm used), prints as one solid, flat base for stability, rounded edges
+
+param width = 110 in 80..160
+param depth = 100 in 70..150
+param height = 120 in 80..180
+param t = 4 in 3..8
+
+part bookend material PETG {
+  base    = rounded_box(width, depth, t, r: 3)
+  upright = add box(width, t, height - t) on base.top at {y: depth/2 - t/2}
+  top_r   = fillet upright.top.edges 1.5
+}

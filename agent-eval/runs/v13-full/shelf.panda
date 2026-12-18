@@ -1,0 +1,18 @@
+design shelf_bracket "Wall shelf bracket"
+
+param width   = 60 in 40..100
+param height  = 50 in 40..100
+param plate_t = 4  in 2..8
+param shelf_d = 30 in 10..60
+param shelf_t = 4  in 2..8
+param shelf_z = 20 in 5..40
+param screw_dx = 20 in 5..28
+param screw_z  = 40 in 30..48
+
+part bracket material PETG {
+  body   = box(width, plate_t, h: height)
+  shelf  = add box(width, shelf_t, h: shelf_d) on body.side(+y) at {z: shelf_z + shelf_t/2}
+  screws = cut hole(M4 clearance) on body.side(+y) at [{x: -screw_dx, z: screw_z}, {x: screw_dx, z: screw_z}] through
+}
+
+check single_solid(bracket)

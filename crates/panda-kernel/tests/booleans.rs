@@ -5,10 +5,22 @@ use panda_kernel::*;
 use std::f64::consts::PI;
 
 fn block(name: &str, at: Vec3, w: f64, d: f64, h: f64) -> Body {
-    extrude(&Frame::WORLD.offset(at), &Profile::rect(w, d), h, &ExtrudeNames::new(name)).unwrap()
+    extrude(
+        &Frame::WORLD.offset(at),
+        &Profile::rect(w, d),
+        h,
+        &ExtrudeNames::new(name),
+    )
+    .unwrap()
 }
 fn cyl(name: &str, at: Vec3, r: f64, h: f64) -> Body {
-    extrude(&Frame::WORLD.offset(at), &Profile::circle(r, "side"), h, &ExtrudeNames::new(name)).unwrap()
+    extrude(
+        &Frame::WORLD.offset(at),
+        &Profile::circle(r, "side"),
+        h,
+        &ExtrudeNames::new(name),
+    )
+    .unwrap()
 }
 fn valid(b: &Body) -> CheckReport {
     let r = check(b);
@@ -48,7 +60,11 @@ fn stacked_boxes_merge_into_one() {
     let u = boolean(&a, &b, BoolOp::Union).unwrap();
     valid(&u);
     close(vol(&u), 20.0 * 10.0 * 12.0);
-    assert_eq!(u.counts(), (8, 12, 6, 6, 1), "coplanar sides and collinear edges should merge");
+    assert_eq!(
+        u.counts(),
+        (8, 12, 6, 6, 1),
+        "coplanar sides and collinear edges should merge"
+    );
 }
 
 #[test]
@@ -78,7 +94,10 @@ fn pocket_from_top() {
     let floor: Vec<_> = s.faces_tagged("cavity", Some("bottom")).collect();
     assert_eq!(floor.len(), 1);
     let n = s.face_normal(floor[0], 0.0, 0.0);
-    assert!(n.distance(v3(0.0, 0.0, 1.0)) < 1e-12, "floor faces up: {n:?}");
+    assert!(
+        n.distance(v3(0.0, 0.0, 1.0)) < 1e-12,
+        "floor faces up: {n:?}"
+    );
 }
 
 #[test]
@@ -93,14 +112,20 @@ fn through_hole_and_blind_hole() {
     let s2 = boolean(&s, &blind, BoolOp::Subtract).unwrap();
     let r = valid(&s2);
     assert_eq!(r.genus, Some(1));
-    close(vol(&s2), 3600.0 - PI * 2.5 * 2.5 * 6.0 - PI * 1.25 * 1.25 * 4.0);
+    close(
+        vol(&s2),
+        3600.0 - PI * 2.5 * 2.5 * 6.0 - PI * 1.25 * 1.25 * 4.0,
+    );
 }
 
 #[test]
 fn posts_on_floor() {
     let a = block("base", Vec3::ZERO, 40.0, 30.0, 3.0);
     let mut acc = a;
-    for (i, (x, y)) in [(-12.0, -8.0), (12.0, -8.0), (12.0, 8.0), (-12.0, 8.0)].into_iter().enumerate() {
+    for (i, (x, y)) in [(-12.0, -8.0), (12.0, -8.0), (12.0, 8.0), (-12.0, 8.0)]
+        .into_iter()
+        .enumerate()
+    {
         let p = cyl(&format!("post{i}"), v3(x, y, 3.0), 3.5, 5.0);
         acc = boolean(&acc, &p, BoolOp::Union).unwrap();
         valid(&acc);
@@ -162,7 +187,11 @@ fn merged_face_names_survive_later_booleans() {
     let base = block("base", Vec3::ZERO, 40.0, 20.0, 3.0);
     let leg = block("leg", v3(0.0, 8.5, 3.0), 40.0, 3.0, 22.0);
     let u = boolean(&base, &leg, BoolOp::Union).unwrap();
-    let side = Tag { feature: "leg".into(), role: "side(+y)".into(), instance: 0 };
+    let side = Tag {
+        feature: "leg".into(),
+        role: "side(+y)".into(),
+        instance: 0,
+    };
     assert!(u.has_tag(&side), "merged name lost by the union itself");
     // A later cut elsewhere must not drop the merged name.
     let hole = cyl("hole", v3(-12.0, -3.0, -1.0), 2.25, 5.0);

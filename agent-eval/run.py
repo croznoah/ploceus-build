@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -67,7 +68,9 @@ def workspace(task: dict, run_dir: Path) -> Path:
     return ws
 
 
-def run_agent(task: dict, ws: Path, args) -> tuple[list[dict], float]:
+def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: str | None = None, resume: bool = False,
+              system: Path | None = None, tools: str = "Read,Write,Edit,Glob,Bash,Skill", model: str | None = None,
+              effort: str | None = None, budget: float | None = None) -> tuple[list[dict], float]:
     home = ROOT / ".home"  # the agent's own HOME and config: nothing of yours leaks in
     home.mkdir(exist_ok=True)
     env = {
@@ -82,19 +85,32 @@ def run_agent(task: dict, ws: Path, args) -> tuple[list[dict], float]:
         "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",
     }
     cmd = [
-        claude_bin(), "-p", task["prompt"],
-        "--model", args.model,
-        "--effort", args.effort,
+        claude_bin(), "-p", prompt if prompt is not None else task["prompt"],
+        "--model", model or args.model,
+        "--effort", effort or args.effort,
         "--output-format", "stream-json", "--verbose",
-        "--system-prompt-file", str(ROOT / "kit" / "system.md"),
-        "--tools", "Read,Write,Edit,Glob,Bash,Skill",
-        "--allowedTools", "Read", "Write", "Edit", "Glob", "Skill", "Bash(panda:*)",
+        "--system-prompt-file", str(system or (ROOT / "kit" / ("system.md" if getattr(args, "build_tool", True) else "system_cli.md"))),
+        "--tools", tools,
+        "--allowedTools", *[t for t in tools.split(",") if t != "Bash"], "Bash(panda:*)",
         "--permission-mode", "dontAsk",
         "--setting-sources", "project",
         "--strict-mcp-config",
-        "--no-session-persistence",
-        "--max-budget-usd", str(args.budget),
+        "--max-budget-usd", str(budget or args.budget),
+        # Summaries of the model's reasoning in the transcript, to see why it did things.
+        "--settings", json.dumps({"showThinkingSummaries": True}),
     ]
+    if system is None and getattr(args, "build_tool", True):
+        # The agent's `build` tool: digest and views in one result (kit/panda_mcp.py).
+        cfg = {"mcpServers": {"panda": {"command": "python3", "args": [str(ROOT / "kit" / "panda_mcp.py"), str(PANDA)]}}}
+        cmd += ["--mcp-config", json.dumps(cfg)]
+        i = cmd.index("--allowedTools")
+        cmd.insert(i + 1, "mcp__panda__build")
+    if session and resume:
+        cmd += ["--resume", session]
+    elif session:
+        cmd += ["--session-id", session]
+    else:
+        cmd += ["--no-session-persistence"]
     t0 = time.time()
     p = subprocess.run(cmd, cwd=ws, env=env, capture_output=True, text=True, timeout=args.timeout)
     secs = time.time() - t0
@@ -110,7 +126,7 @@ def run_agent(task: dict, ws: Path, args) -> tuple[list[dict], float]:
 
 
 def summarize(events: list[dict]) -> dict:
-    s = {"tools": {}, "skills": [], "builds": 0, "build_errors": [], "renders": 0, "denied": [], "model": None,
+    s = {"tools": {}, "skills": [], "builds": 0, "build_errors": [], "renders": 0, "probes": 0, "looks": 0, "denied": [], "model": None,
          "turns": None, "cost": None, "api_ms": None, "in": 0, "out": 0, "cache_read": 0, "cache_write": 0, "reply": ""}
     pending = {}
     for e in events:
@@ -123,6 +139,8 @@ def summarize(events: list[dict]) -> dict:
                 if c.get("type") == "tool_use":
                     s["tools"][c["name"]] = s["tools"].get(c["name"], 0) + 1
                     pending[c["id"]] = c
+                    if c["name"] == "Read" and str(c["input"].get("file_path", "")).endswith(".png"):
+                        s["looks"] += 1
                     if c["name"] == "Skill":
                         s["skills"].append(c["input"].get("skill") or c["input"].get("name"))
         elif t == "user":
@@ -136,12 +154,21 @@ def summarize(events: list[dict]) -> dict:
                 if isinstance(text, list):
                     text = " ".join(x.get("text", "") for x in text if isinstance(x, dict))
                 text = text or ""
+                if use.get("name") == "mcp__panda__build":
+                    # One call: digest and views in the result, so it is a build, a render and a look.
+                    s["builds"] += 1
+                    s["renders"] += 1
+                    s["looks"] += 1
+                    m = re.search(r"(\d+) errors?, (\d+) warnings?", text)
+                    s["build_errors"].append(int(m.group(1)) if m else None)
                 if "panda build" in cmd or "panda check" in cmd:
                     s["builds"] += 1
                     m = re.search(r"(\d+) errors?, (\d+) warnings?", text)
                     s["build_errors"].append(int(m.group(1)) if m else None)
-                if "panda render" in cmd:
+                if "panda render" in cmd or "--look" in cmd:
                     s["renders"] += 1
+                if "panda probe" in cmd:
+                    s["probes"] += 1
         elif t == "result":
             s["turns"] = e.get("num_turns")
             s["cost"] = e.get("total_cost_usd")
@@ -174,7 +201,8 @@ def grade(task: dict, ws: Path, summary: dict) -> dict:
         return g
     g["errors"], g["warnings"] = d["errors"], d["warnings"]
     g["diags"] = [x["code"] for x in d["diags"]]
-    got = [(sorted(p.get("size", [0, 0, 0])), p.get("volume") or 0.0, p.get("solids")) for p in d["parts"]]
+    # Reference parts stand in for bought things (the shaft a collar goes on): not graded.
+    got = [(sorted(p.get("size", [0, 0, 0])), p.get("volume") or 0.0, p.get("solids")) for p in d["parts"] if not p.get("reference")]
     g["got"] = [{"size": s_, "volume": round(v, 2), "solids": n} for s_, v, n in got]
     want = task["parts"]
     ok = len(got) == len(want)
@@ -201,9 +229,171 @@ def grade(task: dict, ws: Path, summary: dict) -> dict:
     return g
 
 
+def measure(ws: Path) -> dict | None:
+    """The built design as numbers: per part size, volume, topology; None without a file."""
+    f = ws / "design.panda"
+    if not f.exists():
+        return None
+    out = subprocess.run([str(PANDA), "build", str(f), "--json"], capture_output=True, text=True)
+    try:
+        d = json.loads(out.stdout)
+    except json.JSONDecodeError:
+        return {"errors": 999, "parts": []}
+    parts = []
+    for p in d["parts"]:
+        if p.get("volume") is None or p.get("reference"):
+            continue  # reference parts stand in for bought things: not part of the design
+        size = p["size"]
+        parts.append({"name": p["name"], "size": size, "lo": p["lo"], "hi": p["hi"], "volume": p["volume"],
+                      "solids": p.get("solids"), "voids": p.get("voids"), "holes": p.get("through_holes"),
+                      "fill": p["volume"] / max(size[0] * size[1] * size[2], 1e-9)})
+    return {"errors": d["errors"], "warnings": d["warnings"], "parts": parts}
+
+
+def pick(m: dict, sel) -> list[dict]:
+    ps = sorted(m["parts"], key=lambda p: -p["volume"])
+    if sel in (None, "all", "any"):
+        return ps
+    if sel == "largest":
+        return ps[:1]
+    if sel == "smallest":
+        return ps[-1:]
+    if isinstance(sel, int):
+        return ps[sel:sel + 1]
+    return [p for p in ps if sel.lower() in p["name"].lower()]
+
+
+def metric(p: dict, what: str) -> float:
+    if what.startswith("size_sorted"):
+        return sorted(p["size"])[int(what[-1])]
+    if what in ("size_x", "size_y", "size_z"):
+        return p["size"]["xyz".index(what[-1])]
+    return p[what]
+
+
+def check(c: dict, ms: list[dict], ws: Path) -> str | None:
+    """None if the check holds, else what is wrong."""
+    m = ms[c.get("step", -1)]
+    if m is None:
+        return "no design.panda"
+    lo, hi = c.get("range", [float("-inf"), float("inf")])
+    what = c.get("what")
+    if what == "errors":
+        return None if m["errors"] == 0 else f"{m['errors']} build errors"
+    if what == "parts":
+        n = len(m["parts"])
+        return None if lo <= n <= hi else f"{n} parts, want {lo}..{hi}"
+    if "probe" in c:
+        args = [",".join(str(v) for v in pt) for pt in c["probe"]]
+        out = subprocess.run([str(PANDA), "probe", str(ws / "design.panda"), *args], capture_output=True, text=True).stdout
+        lines = [l for l in out.splitlines() if ":" in l and not l.startswith("note")]
+        want = c["expect"]
+        ok = [("inside" in l) == (want == "inside") and "surface" not in l for l in lines]
+        good = any(ok) if c.get("any") else all(ok) and ok
+        return None if good else f"probe {c['probe']} want {want}: {lines}"
+    parts = pick(m, c.get("part", "all"))
+    if not parts:
+        return f"no part matches {c.get('part')}"
+    vals = []
+    for p in parts:
+        v = metric(p, what)
+        if "ratio_to_step" in c:
+            ref = pick(ms[c["ratio_to_step"]], c.get("part", "all"))
+            if not ref:
+                return "no reference part"
+            v = v / max(metric(ref[0], what), 1e-9)
+        vals.append(v)
+    hit = [lo <= v <= hi for v in vals]
+    good = any(hit) if c.get("part") == "any" else all(hit)
+    return None if good else f"{c.get('part', 'all')} {what}{' ratio' if 'ratio_to_step' in c else ''} = {[round(v, 3) for v in vals]}, want {lo}..{hi}"
+
+
+JUDGE = """You review CAD designs made by another agent from a user's requests, written in the Panda language. You
+have the `panda` tool: `panda build design.panda` prints a digest (add `--look` to also draw the views to look.png) (sizes, coordinates, volumes, holes through),
+`panda render design.panda out.png` draws four labelled views you then look at with Read (add `--section y=0`
+to cut it open, cut material shows red; `--highlight feature` to colour one feature; `--view front` for one big
+view), and `panda probe design.panda x,y,z` tells whether a point is inside the material. Load the
+`panda-shapes` skill only if you need to understand the language.
+
+Requests the user made, in order:
+{requests}
+
+Inspect the final design.panda: render it, cut it open where it matters, probe if useful. Judge it as the user would
+when they print or use it:
+- every explicit requirement is met (dimensions within about 5%, counts, positions, features present and where they
+  would work);
+- it is recognisably the object asked for and would do its job (a handle can be held, a lid fits its box, holes go
+  where screws would go, nothing floats unattached unless parts are separate on purpose);
+- loose requests ("a mug") may be met by any sensible design; do not fail it for choices the user left open;
+- parts marked `reference` stand in for bought objects (a board, a phone): they are not made, but the design must fit them.
+
+Answer with only a JSON object on the last line, nothing after it:
+{{"verdict": "pass" or "fail", "problems": ["each concrete problem, short"]}}"""
+
+
+INTERVIEW = """Thank you. This was a test of the Panda language, its tools and its docs, not of you: we want to find
+what in them led to problems, so be candid. {found}
+
+Do not change the design. Answer briefly, in plain words:
+1. For each problem: what did you believe or assume at the time that led to it? Did you consider the alternative?
+2. Did you see it when you looked at the renders or the digest? If not, what would have made it visible to you?
+3. Was anything in the instructions, skills, error messages, digest or tools confusing, misleading or missing while
+   you worked on this? Quote the words if you can.
+4. What single change to the language, tools or docs would most have helped?"""
+
+REVIEWED = """A reviewer with the same tools looked at your design against the requests so far and found:
+{problems}
+Check each one yourself (build, render, probe). Fix the ones that are real, then look again. If one is wrong, leave
+that part as it is and say why in your reply."""
+
+
+def panda_files(ws: Path) -> list[Path]:
+    """Other .panda files the agent wrote (libraries), relative to the workspace."""
+    return [f.relative_to(ws) for f in ws.rglob("*.panda") if f.name != "design.panda" and ".claude" not in f.parts]
+
+
+def judge(task: dict, ws: Path, args, steps: list[str] | None = None, model: str | None = None, kind: str = "judge") -> dict:
+    """An independent reviewer: renders, cuts open and probes the design, returns a verdict.
+    kind "judge" grades the finished task; kind "review" is part of the agent loop."""
+    if not (ws / "design.panda").exists():
+        return {"verdict": "fail", "problems": ["no design"]}
+    steps = steps or task.get("steps") or [task["prompt"]]
+    jws = ws.parent / (ws.name + "." + kind)
+    if jws.exists():
+        shutil.rmtree(jws)
+    (jws / ".claude").mkdir(parents=True)
+    shutil.copytree(ROOT / "kit" / "skills", jws / ".claude" / "skills")
+    (jws / "bin").mkdir()
+    (jws / "bin" / "panda").symlink_to(PANDA)
+    shutil.copy(ws / "design.panda", jws / "design.panda")
+    for f in panda_files(ws):  # libraries the design uses
+        (jws / f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ws / f, jws / f)
+    sysf = jws / "judge.md"
+    sysf.write_text("You are a careful, fair CAD design reviewer.")
+    reqs = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(steps))
+    events, secs = run_agent(task, jws, args, prompt=JUDGE.format(requests=reqs), system=sysf, tools="Read,Glob,Bash,Skill",
+                             model=model or args.judge_model, effort="medium", budget=1.0)
+    s = summarize(events)
+    reply = s.get("reply", "")
+    verdict = {"verdict": "fail", "problems": ["judge gave no verdict"], "raw": reply[-500:]}
+    for line in reversed(reply.strip().splitlines()):
+        line = line.strip().strip("`")
+        if line.startswith("{"):
+            try:
+                verdict = json.loads(line)
+                break
+            except json.JSONDecodeError:
+                pass
+    verdict["cost"] = s.get("cost")
+    verdict["renders"] = s.get("renders")
+    return verdict
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tasks", default="")
+    ap.add_argument("--tasks-file", default="tasks.json", help="task list, relative to agent-eval/ (explore.json: ungraded probes)")
     ap.add_argument("--tier", type=int, default=0, help="only tasks of this tier")
     ap.add_argument("--label", default=time.strftime("run-%Y%m%d-%H%M%S"))
     ap.add_argument("--model", default="sonnet")
@@ -211,11 +401,19 @@ def main():
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--budget", type=float, default=1.5, help="max USD-equivalent per task")
     ap.add_argument("--timeout", type=int, default=900)
+    ap.add_argument("--judge-model", default="opus")
+    ap.add_argument("--no-judge", action="store_true")
+    ap.add_argument("--review", type=int, default=0, help="review rounds after each step: a fresh reviewer agent checks the design and the agent fixes what it found")
+    ap.add_argument("--review-model", default="", help="reviewer model (default: the agent's)")
+    ap.add_argument("--no-build-tool", dest="build_tool", action="store_false",
+                    help="no MCP build tool: the agent builds and renders with the panda CLI only (and kit/system_cli.md)")
+    ap.add_argument("--interview", choices=["off", "fail", "all"], default="fail",
+                    help="afterwards, resume the agent's session and ask why it did what it did (read-only)")
     args = ap.parse_args()
 
     if not PANDA.exists():
         sys.exit("build panda first: cargo build --release")
-    tasks = json.loads((ROOT / "tasks.json").read_text())
+    tasks = json.loads((ROOT / args.tasks_file).read_text())
     if args.tier:
         tasks = [t for t in tasks if t.get("tier") == args.tier]
     if args.tasks:
@@ -229,27 +427,80 @@ def main():
             tag = task["id"] if args.repeat == 1 else f"{task['id']}.{rep + 1}"
             ws = workspace(task, WORK / args.label / tag)
             print(f"-> {tag} ...", flush=True)
-            events, secs = run_agent(task, ws, args)
+            steps = task.get("steps") or [task["prompt"]]
+            session = str(uuid.uuid4())  # kept, so the agent can be interviewed afterwards
+            # ms[0] is the starting file (None without one), ms[i] the design after step i.
+            events, secs, ms = [], 0.0, [measure(ws)]
+            reviews = []
+            for i, prompt in enumerate(steps):
+                ev, sec = run_agent(task, ws, args, prompt=prompt, session=session, resume=i > 0)
+                events += ev
+                secs += sec
+                for _ in range(args.review):
+                    rv = judge(task, ws, args, steps=steps[: i + 1], model=args.review_model or args.model, kind="review")
+                    reviews.append(rv)
+                    if rv.get("verdict") == "pass" or not rv.get("problems"):
+                        break
+                    probs = "\n".join(f"- {p}" for p in rv["problems"])
+                    ev, sec = run_agent(task, ws, args, prompt=REVIEWED.format(problems=probs), session=session, resume=True)
+                    events += ev
+                    secs += sec
+                ms.append(measure(ws))
             (out_dir / f"{tag}.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
             s = summarize(events)
-            g = grade(task, ws, s)
+            if True:
+                results = [e for e in events if e.get("type") == "result"]
+                s["turns"] = sum(e.get("num_turns") or 0 for e in results)
+                s["cost"] = sum(e.get("total_cost_usd") or 0 for e in results)
+            if "parts" in task:
+                g = grade(task, ws, s)
+            else:
+                g = {"file": ms[-1] is not None, "notes": [], "parts_ok": True}
+            g["measure"] = ms
+            for c in task.get("checks", []):
+                why = check(c, ms, ws)
+                if why:
+                    g["notes"].append(why)
+                    g["parts_ok"] = False
+            if task.get("judge") and not args.no_judge:
+                v = judge(task, ws, args)
+                g["judge"] = v
+                if v.get("verdict") != "pass":
+                    g["parts_ok"] = False
+                    g["notes"].append("judge: " + "; ".join(v.get("problems", []))[:400])
+            if args.interview == "all" or (args.interview == "fail" and not g["parts_ok"]):
+                found = ("A reviewer found these problems:\n" + "\n".join(f"- {n}" for n in g["notes"])) if g["notes"] else \
+                    "A reviewer passed the design."
+                iev, _ = run_agent(task, ws, args, prompt=INTERVIEW.format(found=found), session=session, resume=True,
+                                   tools="Read,Glob,Bash,Skill", budget=0.5)
+                g["interview"] = summarize(iev).get("reply", "")
+                (out_dir / f"{tag}.interview.md").write_text(f"# {tag}\n\n## Problems\n\n{found}\n\n## Answer\n\n{g['interview']}\n")
             if (ws / "design.panda").exists():
                 shutil.copy(ws / "design.panda", out_dir / f"{tag}.panda")
+            for f in panda_files(ws):
+                (out_dir / f"{tag}.files" / f).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(ws / f, out_dir / f"{tag}.files" / f)
             row = {"task": tag, "pass": g["parts_ok"], "secs": round(secs, 1), **{k: s[k] for k in
                    ("model", "turns", "cost", "api_ms", "in", "out", "cache_read", "cache_write", "tools", "skills",
-                    "builds", "build_errors", "renders", "denied", "reply")}, "grade": g}
+                    "builds", "build_errors", "renders", "probes", "looks", "denied", "reply")}, "grade": g}
+            if reviews:
+                row["reviews"] = reviews
+                row["review_cost"] = sum(r.get("cost") or 0 for r in reviews)
             if "harness_error" in s:
                 row["harness_error"] = s["harness_error"]
             rows.append(row)
+            rnote = f"  reviews {sum(r.get('verdict') != 'pass' for r in reviews)}/{len(reviews)} found problems (${row.get('review_cost', 0):.3f})" if reviews else ""
             print(f"   {'PASS' if g['parts_ok'] else 'FAIL'}  {secs:5.0f}s  turns {s['turns']}  "
-                  f"${s['cost'] or 0:.3f}  builds {s['build_errors']}  skills {s['skills']}  {'; '.join(g['notes'])}", flush=True)
+                  f"${s['cost'] or 0:.3f}  builds {s['build_errors']}  renders {s['renders']} looks {s['looks']} probes {s['probes']}  skills {s['skills']}{rnote}  {'; '.join(g['notes'])}", flush=True)
             if "harness_error" in s:
                 print("   harness error:", s["harness_error"].get("stderr", "")[-600:])
     (out_dir / "results.json").write_text(json.dumps(rows, indent=1))
     n = len(rows)
     passed = sum(r["pass"] for r in rows)
     cost = sum(r["cost"] or 0 for r in rows)
-    print(f"\n{passed}/{n} passed, ${cost:.2f} total (API-equivalent), results in {out_dir}")
+    jcost = sum((r["grade"].get("judge") or {}).get("cost") or 0 for r in rows)
+    rcost = sum(r.get("review_cost") or 0 for r in rows)
+    print(f"\n{passed}/{n} passed, ${cost:.2f} agent + ${rcost:.2f} review + ${jcost:.2f} judge (API-equivalent), results in {out_dir}")
 
 
 if __name__ == "__main__":

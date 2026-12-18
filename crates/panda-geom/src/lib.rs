@@ -9,7 +9,7 @@ pub mod pcurve;
 pub mod surface;
 pub mod vec;
 
-pub use curve::Curve;
+pub use curve::{Curve, Section, real_roots};
 pub use frame::Frame;
 pub use pcurve::PCurve;
 pub use surface::Surface;

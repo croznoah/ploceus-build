@@ -1,0 +1,25 @@
+design bottle_funnel "Small funnel for filling a water bottle (fits 28 mm PCO necks and wider)"
+
+param mouth_d  = 75 in 50..120   // top opening, outside
+param spout_d  = 15 in 10..20    // spout outside; bottle neck bore is ~21.7 mm
+param spout_l  = 25 in 15..40
+param cone_h   = 40 in 25..60
+param rim_h    = 6  in 3..12
+param wall     = 1.6 in 1.2..3
+
+let top_z = spout_l + cone_h + rim_h
+
+part funnel material PETG {
+  body   = revolve(polygon([0, 0], [spout_d/2, 0], [spout_d/2, spout_l, 3],
+                           [mouth_d/2, spout_l + cone_h, 3], [mouth_d/2, top_z], [0, top_z]))
+  walls  = shell body.top, body.bottom wall
+  // air-vent ribs on the spout so air can escape the bottle while it fills
+  vents  = add box(1.2, 1.6, h: spout_l - 4) at [{x: spout_d/2 + 0.4, y: 0, z: 2}, {x: -spout_d/2 - 0.4, y: 0, z: 2}]
+}
+
+// 28 mm PCO bottle neck (bore ~21.7, outside ~27.4), the spout sits 15 mm deep in it
+part bottle_neck reference {
+  neck = tube(od: 27.4, id: 21.7, h: 20) at {x: 0, y: 0, z: -5}
+}
+
+check single_solid(funnel)

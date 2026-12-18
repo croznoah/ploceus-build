@@ -29,7 +29,12 @@ fn sensor_box_builds_exactly() {
     let pilots = 4.0 * PI * 0.8 * 0.8 * 5.0;
     let slot = (5.0 * 5.0 + PI * 2.5 * 2.5) * 2.0; // 10 x 5 stadium through a 2 mm wall
     let mount = PI * 1.7 * 1.7 * 2.0;
-    close(volume(&m, "box"), body - cavity + posts - pilots - slot - mount);
+    // Lid-screw bosses, r 2.25, concentric with the cavity's r 1 corners: the part inside
+    // the cavity is a quarter disc, a quarter of the corner's own circle, and two strips.
+    let (rb, strip) = (2.25f64, |a: f64, r: f64| (a * (r * r - a * a).sqrt() + r * r * (a / r).asin()) / 2.0);
+    let boss = (PI * rb * rb / 4.0 + PI / 4.0 + 2.0 * strip(1.0, rb)) * 16.0;
+    let taps = 4.0 * PI * 0.8 * 0.8 * 8.0;
+    close(volume(&m, "box"), body - cavity + posts - pilots - slot - mount + 4.0 * boss - taps);
     let lid = rr_area(50.0, 40.0, 3.0) * 2.0 - 4.0 * PI * 1.2 * 1.2 * 2.0 - 200.0 * 2.0;
     close(volume(&m, "lid"), lid);
     assert!(m.checks.iter().all(|c| c.pass == Some(true)));
@@ -109,4 +114,579 @@ fn bottom_of_an_added_feature_points_to_its_top() {
     assert!(r.contains("`boss.bottom` is the face `boss` stands on") && r.contains("`boss.top` is its far end"), "{r}");
     let d = panda_eval::digest(&m, src, "t.panda");
     assert!(d.contains("on base.side(+y)"), "the + of a direction is printed: {d}");
+}
+
+#[test]
+fn fillets_and_chamfers_on_selected_edges() {
+    let src = "part p {\n  base = plate(60, 40, t: 4)\n  holes = cut hole(M3 clearance) on base.top at corners(50, 30) through\n  round = fillet base.edges(along: z) 3\n  csk = chamfer edges(base.top, holes) 0.5\n  lip = chamfer round.face.edges 0.2\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert_eq!(m.errors(), 0, "{r}");
+    let plate = 60.0 * 40.0 * 4.0 - (4.0 - PI) * 9.0 * 4.0 - 4.0 * PI * 1.7 * 1.7 * 4.0;
+    let ring = 4.0 * 0.125 * 2.0 * PI * (1.7 + 0.5 / 3.0);
+    // `lip`: the fillet faces' sharp edges (top and bottom arcs) only; their tangent seams are skipped.
+    let p = &m.parts[0];
+    assert_eq!(p.features[3].summary, "chamfer 0.5 on 4 edges");
+    assert_eq!(p.features[4].summary, "chamfer 0.2 on 8 edges");
+    close(p.features[3].volume.unwrap(), plate - ring);
+}
+
+#[test]
+fn edge_selection_errors() {
+    let src = "part p {\n  a = box(20, 10, h: 5)\n  b = add cylinder(d: 4, h: 3) on a.top\n  c = fillet a.topp.edges 1\n  d = fillet edges(b.top, a.bottom) 1\n  e = fillet a.top 30\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert!(r.contains("did you mean `a.top`?"), "{r}");
+    assert!(r.contains("matches no sharp edges"), "{r}");
+    assert!(r.contains("does not fit") && r.contains("largest fillet that fits"), "{r}");
+}
+
+#[test]
+fn countersunk_and_counterbored_holes() {
+    let src = "part p {\n  base = plate(60, 40, t: 8)\n  a = cut hole(M4 countersunk) on base.top at {x: -20} through\n  b = cut hole(M3 counterbore) on base.top through\n  c = add cone(d1: 12, d2: 8, h: 6) on base.bottom\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    let frustum = |r0: f64, r1: f64, h: f64| PI / 3.0 * (r0 * r0 + r0 * r1 + r1 * r1) * h;
+    let csk = PI * 2.25 * 2.25 * 8.0 + frustum(4.7, 2.25, 2.45) - PI * 2.25 * 2.25 * 2.45;
+    let cb = PI * 1.7 * 1.7 * 8.0 + PI * (3.25 * 3.25 - 1.7 * 1.7) * 3.3;
+    close(volume(&m, "p"), 60.0 * 40.0 * 8.0 - csk - cb + frustum(6.0, 4.0, 6.0));
+}
+
+#[test]
+fn polygons_revolves_and_bolt_circles() {
+    let src = "part shaft {\n  body = revolve(polygon([0, 0], [10, 0], [10, 20], [6, 24], [6, 40], [0, 40]))\n  ring = cut revolve(polygon([3, 0], [5, 0], [5, 1.5], [3, 1.5])) on body.side(5)\n}\npart bracket {\n  body = polygon([0, 0], [40, 0], [40, 5], [5, 5, 3], [5, 30], [0, 30], h: 20, r: 1)\n}\npart flange {\n  disc = cylinder(d: 60, h: 6)\n  bolts = cut hole(d: 5, depth: 6) on disc.top at circle(6, d: 46) \n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    let frustum = PI / 3.0 * 4.0 * (100.0 + 60.0 + 36.0);
+    close(volume(&m, "shaft"), PI * 100.0 * 20.0 + frustum + PI * 36.0 * 16.0 - PI * (25.0 - 9.0) * 1.5);
+    let corner = 1.0 - PI / 4.0;
+    close(volume(&m, "bracket"), (325.0 - 5.0 * corner + 9.0 * corner) * 20.0);
+    close(volume(&m, "flange"), PI * 900.0 * 6.0 - 6.0 * PI * 6.25 * 6.0);
+}
+
+#[test]
+fn polygon_mistakes_are_located() {
+    let src = "part p {\n  a = polygon([0, 0], [10, 10], [10, 0], [0, 10], h: 5)\n  b = polygon([0, 0], [10, 0], [10, 2], [0, 2], h: 5, r: 3)\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert!(r.contains("crosses itself"), "{r}");
+}
+
+/// Volume a cylinder of radius r removes when drilled right through one of radius big > r,
+/// axes crossing at right angles.
+fn cross_bore(r: f64, big: f64) -> f64 {
+    let n = 200_000;
+    let s: f64 = (0..n)
+        .map(|i| {
+            let x = (i as f64 + 0.5) / n as f64 * r;
+            (r * r - x * x).sqrt() * (big * big - x * x).sqrt()
+        })
+        .sum();
+    8.0 * s * r / n as f64
+}
+
+#[test]
+fn features_on_round_faces() {
+    let src = "part shaft {\n  body = cylinder(d: 20, h: 40)\n  pin = cut hole(d: 4) on body.side at {angle: 90, z: 20} through\n}\npart rod {\n  block = box(20, 20, h: 20)\n  rod = add cylinder(d: 10, h: 30) on block.side(+x) at {z: 10}\n  pin = cut hole(d: 3) on rod.side at {x: 30, angle: 0} through\n}\npart hub {\n  hub = cylinder(d: 16, h: 10)\n  bore = cut hole(d: 8) on hub.top through\n  set = cut hole(d: 3) on hub.side at around(3, z: 5) through wall\n}\npart drilled {\n  body = box(20, 20, h: 40)\n  bore = cut hole(d: 6, depth: 30) on body.top\n  cross = cut hole(d: 4) on body.side(+x) at {z: 20} through\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    close(volume(&m, "shaft"), PI * 100.0 * 40.0 - cross_bore(2.0, 10.0));
+    close(volume(&m, "rod"), 8000.0 + PI * 25.0 * 30.0 - cross_bore(1.5, 5.0));
+    // Each set-screw hole goes through the wall only: a d3 bore crossing a tube of radii 4..8.
+    let one = (cross_bore(1.5, 8.0) - cross_bore(1.5, 4.0)) / 2.0;
+    close(volume(&m, "hub"), PI * (64.0 - 16.0) * 10.0 - 3.0 * one);
+    close(volume(&m, "drilled"), 16000.0 - PI * 9.0 * 30.0 - PI * 4.0 * 20.0 + cross_bore(2.0, 3.0));
+}
+
+#[test]
+fn round_face_mistakes() {
+    let src = "part p {\n  body = cylinder(d: 20, h: 40)\n  a = cut hole(d: 4, depth: 3) on body.side at {z: 60}\n  b = cut hole(d: 4, depth: 3) on body.top at {angle: 30}\n  c = cut pocket(inset: 1, depth: 2) on body.side\n  d = cut hole(d: 4, depth: 3) on body.side at {x: 0, y: 0, z: 10}\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    for code in ["E0536", "E0535", "E0534", "E0537"] {
+        assert!(r.contains(code), "missing {code}:\n{r}");
+    }
+}
+
+#[test]
+fn tilted_features() {
+    let src = "part slab {\n  body = box(40, 40, h: 20)\n  slant = cut hole(d: 6) on body.top tilt 30 toward +x through\n}\npart post {\n  base = box(30, 30, h: 5)\n  post = add cylinder(d: 6, h: 10) on base.top tilt 20 toward +y\n}\npart holder {\n  body = box(60, 60, h: 40)\n  px = cut hole(d: 12, depth: 30) on body.top at {x: 15} tilt 15 toward +x\n  ny = cut hole(d: 12, depth: 30) on body.top at {y: -15} tilt 15deg toward -y\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    // A hole straight through a slab at a tilt has an elliptical cross-section.
+    close(volume(&m, "slab"), 32000.0 - PI * 9.0 * 20.0 / 30f64.to_radians().cos());
+    // The face cuts a tilted cylinder through its axis point: the volume is still pi r^2 h.
+    close(volume(&m, "post"), 4500.0 + PI * 9.0 * 10.0);
+    close(volume(&m, "holder"), 144000.0 - 2.0 * PI * 36.0 * 30.0);
+}
+
+#[test]
+fn tilt_mistakes() {
+    let src = "part p {\n  body = box(40, 40, h: 20)\n  a = cut hole(d: 6) on body.top tilt 30 through\n  b = cut hole(d: 6) on body.top tilt 30 toward +z through\n  c = cut hole(d: 6) on body.top tilt 80 toward +x through\n  d = cut hole(M4 countersunk) on body.top tilt 10 toward +x through\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert!(r.contains("needs a direction"), "{r}");
+    assert!(r.contains("straight out of the face"), "{r}");
+    assert!(r.contains("at most 75"), "{r}");
+    assert!(r.contains("E0906"), "{r}");
+}
+
+#[test]
+fn spheres_and_domes() {
+    let src = "part ball {\n  ball = sphere(d: 20)\n}\npart knob {\n  stem = cylinder(d: 8, h: 20)\n  cap  = add dome(d: 16, h: 6) on stem.top\n}\npart tray {\n  body = box(60, 30, h: 10)\n  cups = cut dome(d: 12) on body.top at [{x: -15}, {x: 0}, {x: 15}]\n}\npart die {\n  body  = box(20, 20, h: 20)\n  round = intersect sphere(d: 27) at {z: 10}\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    close(volume(&m, "ball"), 4.0 / 3.0 * PI * 1000.0);
+    // A cap of base radius a and height h is part of a ball of radius (a^2 + h^2) / 2h.
+    let big = (64.0 + 36.0) / 12.0;
+    close(volume(&m, "knob"), PI * 16.0 * 20.0 + PI * 36.0 * (3.0 * big - 6.0) / 3.0);
+    close(volume(&m, "tray"), 18000.0 - 3.0 * 2.0 / 3.0 * PI * 216.0);
+    let die = m.parts.iter().find(|p| p.name == "die").unwrap();
+    let (lo, hi) = die.body.as_ref().unwrap().bounds().unwrap();
+    assert!((hi - lo - panda_geom::v3(20.0, 20.0, 20.0)).length() < 1e-6);
+    let ball = m.parts.iter().find(|p| p.name == "ball").unwrap();
+    let (lo, hi) = ball.body.as_ref().unwrap().bounds().unwrap();
+    assert!((hi - lo - panda_geom::v3(20.0, 20.0, 20.0)).length() < 1e-6 && lo.z.abs() < 1e-9, "{lo:?} {hi:?}");
+}
+
+#[test]
+fn free_placement_along_an_axis() {
+    let src = "part hinge {\n  body  = plate(40, 25, t: 3)\n  gaps  = cut box(8, 6.2, h: 3) on body.top at [{x: -8, y: 9.4}, {x: 8, y: 9.4}] through\n  knuck = add cylinder(d: 6, h: 8) at [{x: -20, y: 9.5, z: 3}, {x: -4, y: 9.5, z: 3}, {x: 12, y: 9.5, z: 3}] along +x\n  pin   = cut hole(d: 2.2) at {y: 9.5, z: 3} along +x through\n}\npart rod {\n  rod = cylinder(d: 10, h: 100) along +y\n  pin = cut hole(d: 3, depth: 4) at {y: 20, z: -5} along +z\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    let plate = 3000.0 - 2.0 * 8.0 * 6.2 * 3.0;
+    close(volume(&m, "hinge"), plate + 3.0 * PI * 9.0 * 8.0 / 2.0 - 3.0 * PI * 1.21 * 8.0);
+    // A blind hole 4 deep from the rod's underside, straight up: a cylinder of r 1.5 under a
+    // round surface; just check it took less than a straight 4 mm cylinder and more than 3.
+    let v = PI * 25.0 * 100.0 - volume(&m, "rod");
+    assert!(v > PI * 2.25 * 3.0 && v < PI * 2.25 * 4.0, "{v}");
+    let bad = "part p {\n  body = box(10, 10, h: 10)\n  a = cut hole(d: 2) on body.top at {x: 1} along +x through\n}\n";
+    let m = evaluate(bad);
+    assert!(rendered(&m, bad).contains("E0540"), "{}", rendered(&m, bad));
+}
+
+#[test]
+fn shells() {
+    let src = "part case {\n  body  = rounded_box(80, 60, h: 35, r: 6)\n  walls = shell body.top 2\n  posts = add cylinder(d: 6, h: 5) on walls.floor at corners(62, 42)\n}\npart cup {\n  cup    = cylinder(d: 40, h: 50)\n  hollow = shell cup.top 1.5\n}\npart float {\n  ball = sphere(d: 30)\n  void = shell 1.2\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    close(volume(&m, "case"), rr_area(80.0, 60.0, 6.0) * 35.0 - rr_area(76.0, 56.0, 4.0) * 33.0 + 4.0 * PI * 9.0 * 5.0);
+    close(volume(&m, "cup"), PI * 400.0 * 50.0 - PI * 18.5 * 18.5 * 48.5);
+    close(volume(&m, "float"), 4.0 / 3.0 * PI * (15f64.powi(3) - 13.8f64.powi(3)));
+    // Walls as thick as the rounding: a sharp corner inside.
+    let sharp = "part p {\n  body = rounded_box(60, 40, h: 25, r: 2)\n  w = shell body.top 2\n}\n";
+    let m = evaluate(sharp);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, sharp));
+    close(volume(&m, "p"), rr_area(60.0, 40.0, 2.0) * 25.0 - 56.0 * 36.0 * 23.0);
+    // ... but not yet where a small rounding ends on another rounding.
+    let thick = "part p {\n  body = rounded_box(60, 40, h: 25, r: 2)\n  e = fillet body.bottom.edges 1\n  w = shell body.top 2\n}\n";
+    let m = evaluate(thick);
+    let out = rendered(&m, thick);
+    assert!(out.contains("thinner than 2 mm"), "{out}");
+}
+
+/// Blends round corners that turn the other way: the rim of a rectangular hole (convex
+/// edges meeting at an inside corner) and the foot of a rectangular boss (inside edges
+/// meeting at an outside corner). Neighbouring tools meet in a mitre.
+#[test]
+fn mitred_blends_round_rectangular_openings_and_bosses() {
+    let src = "part rim {\n  base = plate(70, 80, t: 10)\n  slot = cut box(20, 30, h: 10) on base.top through\n  r    = fillet [slot.opening.edges, base.bottom.edges] 3\n}\npart boss {\n  base = plate(70, 80, t: 1)\n  boss = add box(20, 10, h: 10) on base.top\n  r    = fillet boss.bottom.edges 4\n}\npart pocket {\n  base = box(60, 40, h: 20)\n  p    = cut box(30, 20, h: 8) on base.top\n  r    = fillet p.opening.edges 2\n  c    = chamfer edges(p.floor, p) 1\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    // Per unit length a fillet of radius r takes (1 - pi/4) r^2; each mitred corner piece is
+    // int_0^r w(z)^2 dz = r^3 (2 - pi/2 - 1/3), cut twice at an outside corner, once more at
+    // an inside one.
+    let a = |r: f64| (1.0 - PI / 4.0) * r * r;
+    let c = |r: f64| r.powi(3) * (2.0 - PI / 2.0 - 1.0 / 3.0);
+    close(volume(&m, "rim"), 50000.0 - 500.0 * a(3.0) - 4.0 * c(3.0));
+    close(volume(&m, "boss"), 5600.0 + 2000.0 + 60.0 * a(4.0) + 4.0 * c(4.0));
+    close(volume(&m, "pocket"), 43200.0 - 100.0 * a(2.0) - 4.0 * c(2.0) + 50.0 - 4.0 / 3.0);
+    // Inside edges meeting at inside corners: a sharp pocket's floor, a shell's floor.
+    let src = "part pocket {\n  base = box(60, 40, h: 20)\n  p    = cut box(30, 20, h: 8) on base.top\n  r    = fillet edges(p.floor, p) 2\n}\npart case {\n  body = box(40, 30, h: 20)\n  w    = shell body.top 2\n  lip  = fillet w.floor.edges 1\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    close(volume(&m, "pocket"), 43200.0 + 100.0 * a(2.0) - 4.0 * c(2.0));
+    close(volume(&m, "case"), 24000.0 - 36.0 * 26.0 * 18.0 + 124.0 * a(1.0) - 4.0 * c(1.0));
+}
+
+/// A feature grown from a side face names its flat sides by the world direction they face.
+#[test]
+fn sides_are_named_by_world_direction() {
+    let src = "part hook {\n  body = box(40, 4, 60)\n  arm  = add box(10, 6, 35) on body.side(+y) at {z: 3}\n  lip  = add box(10, 6, 15) on arm.side(+z) at {y: 34}\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    close(volume(&m, "hook"), 9600.0 + 2100.0 + 900.0);
+}
+
+/// Involute spur gears: the arc-flank outline is within 0.05% of the exact involute's area.
+#[test]
+fn spur_gears() {
+    let src = "part g {\n  body = gear(teeth: 20, module: 2, h: 8)\n}\npart bad {\n  body = gear(teeth: 3, module: 2, h: 8)\n}\n";
+    let m = evaluate(src);
+    let v = volume(&m, "g");
+    // Exact involute outline area (dense polyline), times the thickness.
+    assert!((v - 9808.844).abs() < 0.0005 * 9808.844, "{v}");
+    let out = rendered(&m, src);
+    assert!(out.contains("E0329") && out.contains("at least 6 teeth"), "{out}");
+}
+
+/// A funnel: a revolved outline shelled open at both flat ends (`top` and `bottom` name a
+/// revolve's flat ends), and the same from a cylinder and a cone.
+#[test]
+fn funnel_shells_open_at_both_ends() {
+    let src = "part a {\n  spout = cylinder(d: 20, h: 30)\n  cone  = add cone(d1: 20, d2: 80, h: 60) on spout.top\n  walls = shell spout.bottom, cone.top 1.5\n}\npart b {\n  body  = revolve(polygon([0, 0], [10, 0], [10, 30], [40, 90], [0, 90]))\n  walls = shell [body.top, body.bottom] 1.5\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    // Inside: the spout bore (r 8.5) up to where it meets the cone moved in by 1.5 square to it.
+    let d = 1.5 / (0.5f64.atan()).cos();
+    let zj = 30.0 + (8.5 + d - 10.0) / 0.5;
+    let r = |z: f64| 10.0 + (z - 30.0) * 0.5 - d;
+    let (r0, r1) = (r(zj), r(90.0));
+    let inner = PI * 8.5 * 8.5 * zj + PI / 3.0 * (90.0 - zj) * (r0 * r0 + r0 * r1 + r1 * r1);
+    let outer = PI * 100.0 * 30.0 + PI / 3.0 * 60.0 * (100.0 + 400.0 + 1600.0);
+    close(volume(&m, "a"), outer - inner);
+    close(volume(&m, "b"), outer - inner);
+}
+
+/// Flat faces cutting a cone off its axis (hyperbolas): a D-flat across a taper, a slab off
+/// the side of a cone tip. Volumes from numerical integration of the cross-sections.
+#[test]
+fn flat_cuts_across_cones() {
+    let src = "part a {\n  body = cone(d1: 40, d2: 20, h: 20)\n  flat = cut box(30, 10, h: 30) at {x: 0, y: 12, z: -5} along +z\n}\npart b {\n  body = cylinder(d: 30, h: 10)\n  tip  = add cone(d1: 30, d2: 10, h: 15) on body.top\n  slab = cut box(40, 40, h: 40) at {x: 26, y: 0, z: -5} along +z\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    assert!((volume(&m, "a") - 11528.56).abs() < 0.05, "{}", volume(&m, "a"));
+    assert!((volume(&m, "b") - 9501.95).abs() < 0.05, "{}", volume(&m, "b"));
+}
+
+/// A ring (torus) across a cylinder's side, off its axis: a mug handle joined on, and the
+/// same ring cut in. Volumes from integrating over the torus (the cylinder cuts each circle of it at a known angle).
+#[test]
+fn torus_meets_a_cylinder_off_its_axis() {
+    let ring = "revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6])) at {x: 40, y: 0, z: 47.5} along +y";
+    let src = format!("part mug {{\n  body = cylinder(d: 80, h: 95)\n  handle = add {ring}\n}}\npart cup {{\n  body = cylinder(d: 80, h: 95)\n  groove = cut {ring}\n}}\n");
+    let m = evaluate(&src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
+    assert!((volume(&m, "mug") - 484298.4125).abs() < 1e-3, "{}", volume(&m, "mug"));
+    assert!((volume(&m, "cup") - 470796.7937).abs() < 1e-3, "{}", volume(&m, "cup"));
+}
+
+/// A mug: a shelled cylinder and a half-ring handle (`start:` turns where it begins) whose
+/// flat ends lie inside the wall.
+#[test]
+fn mug_with_a_half_ring_handle() {
+    let src = "part mug {\n  body   = cylinder(d: 80, h: 95)\n  walls  = shell body.top 3\n  handle = add revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6]), angle: 180, start: -90) at {x: 38.5, y: 0, z: 50} along -y\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    assert!((volume(&m, "mug") - 88281.4981).abs() < 1e-3, "{}", volume(&m, "mug"));
+}
+
+/// A pocket follows its face: round on a round top, rounded corners `inset` in from rounded ones.
+#[test]
+fn pockets_follow_round_and_rounded_faces() {
+    let src = "part p {\n  body = cylinder(d: 80, h: 95)\n  cup = cut pocket(inset: 3, depth: 90) on body.top\n}\npart q {\n  body = rounded_box(60, 40, h: 20, r: 8)\n  tray = cut pocket(inset: 2, depth: 18) on body.top\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    close(volume(&m, "p"), PI * 1600.0 * 95.0 - PI * 37.0 * 37.0 * 90.0);
+    close(volume(&m, "q"), rr_area(60.0, 40.0, 8.0) * 20.0 - rr_area(56.0, 36.0, 6.0) * 18.0);
+}
+
+/// Parts are placed where they are assembled: a first feature keeps its `at` height, `spin`
+/// turns a gear half a tooth into mesh, and parts that fill the same space are reported.
+#[test]
+fn parts_are_placed_in_the_assembly() {
+    let src = "param h = 20\npart box {\n  body = box(40, 30, h: h)\n}\npart lid {\n  plate = box(40, 30, h: 2) at {x: 0, y: 0, z: h}\n}\npart wheel {\n  body = gear(teeth: 24, module: 1.5, h: 6) at {y: 60}\n}\npart pinion {\n  body = gear(teeth: 12, module: 1.5, h: 6) at {x: 27, y: 60} spin 180 / 12\n}\npart clash {\n  body = gear(teeth: 12, module: 1.5, h: 6) at {x: -27, y: 60}\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    let lid = m.parts.iter().find(|p| p.name == "lid").unwrap().body.as_ref().unwrap();
+    let (lo, hi) = lid.bounds().unwrap();
+    close(lo.z, 20.0);
+    close(hi.z, 22.0);
+    let out = rendered(&m, src);
+    // The spun pinion meshes; the unspun one collides tooth on tooth.
+    assert!(out.contains("W0520") && out.contains("`wheel` and `clash` overlap"), "{out}");
+    assert!(!out.contains("`pinion`"), "{out}");
+    // Two parts touching face to face do not overlap.
+    assert!(!out.contains("`box` and `lid`"), "{out}");
+}
+
+/// On a face, a coordinate off the face is dropped, and the build says so.
+#[test]
+fn at_off_the_face_is_reported() {
+    let src = "part p {\n  body = box(40, 30, h: 20)\n  a = add cylinder(d: 5, h: 5) on body.top at {x: 5, z: 3}\n  b = add cylinder(d: 5, h: 5) on body.top at {x: -5, z: 20}\n  c = cut slot(20, 4, depth: 3) on body.top at {x: 10} spin 90\n}\n";
+    let m = evaluate(src);
+    let out = rendered(&m, src);
+    assert!(out.contains("W0512") && out.contains("-17 mm off the face"), "{out}");
+    assert_eq!(out.matches("W0512").count(), 1, "{out}");
+    let slot = 16.0 * 4.0 + PI * 4.0;
+    close(volume(&m, "p"), 24000.0 + 2.0 * PI * 6.25 * 5.0 - slot * 3.0);
+}
+
+/// A flat face meeting a fillet's torus off its axis: a block added against a rounded box
+/// whose bottom edges were filleted first, and a flat cut across a cylinder's rounded top.
+/// Exact volumes from integrating the cross-sections (independent of the kernel).
+#[test]
+fn flat_faces_meet_fillet_corners() {
+    let src = "part a {\n  body = rounded_box(60, 30, h: 40, r: 4)\n  r = fillet body.bottom.edges 1.5\n  a = add box(60, 20, h: 15) at {x: 0, y: -24, z: 0}\n}\npart b {\n  body = cylinder(d: 40, h: 20)\n  r = fillet body.top.edges 3\n  c = cut box(50, 10, h: 30) at {x: 0, y: 17, z: 0}\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    assert!((volume(&m, "a") - 88560.127744).abs() < 1e-3, "{}", volume(&m, "a"));
+    assert!((volume(&m, "b") - 21387.064238).abs() < 1e-3, "{}", volume(&m, "b"));
+}
+
+/// Two quiet mistakes made loud: a blind cut that runs out through another face is noted
+/// in the digest, and a later feature with no placement at all is a warning.
+#[test]
+fn breakouts_and_unplaced_features_are_reported() {
+    let src = "part p {\n  body = box(80, 30, h: 28)\n  ok = cut hole(d: 6, depth: 20) on body.top at {x: 0}\n  out = cut hole(d: 12, depth: 20) on body.top at {x: 35}\n  lost = cut hole(d: 2, depth: 5)\n}\n";
+    let m = evaluate(src);
+    let d = panda_eval::digest(&m, src, "t.panda");
+    assert!(d.contains("also opens through body.side(+x)"), "{d}");
+    assert_eq!(d.matches("also opens").count(), 1, "{d}");
+    let out = rendered(&m, src);
+    assert!(out.contains("W0513") && out.contains("`lost` is not placed"), "{out}");
+    assert_eq!(out.matches("W0513").count(), 1, "{out}");
+}
+
+/// Screw paths: where a screw through a clearance hole first bites, and any gap on the way.
+/// `M2.5` is one word.
+#[test]
+fn screw_paths_are_reported() {
+    let src = "part box {\n  body = box(40, 30, h: 20)\n  cav = cut pocket(inset: 2, depth: 18) on body.top\n  posts = add cylinder(d: 5, h: 6) on cav.floor at {x: -12}, {x: 12}\n  pilots = cut hole(M2.5 tap, depth: 5) on posts.top\n}\npart lid {\n  plate = box(40, 30, h: 2) at {x: 0, y: 0, z: 20}\n  screws = cut hole(M2.5 clearance) on plate.top at {x: -12}, {x: 12} through\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0);
+    let d = panda_eval::digest(&m, src, "t.panda");
+    assert!(d.contains("M2.5 through `lid.screws` x2 first bite into `box` 14 mm below the hole's face (through 2 mm of `lid`, then a 12 mm gap)"), "{d}");
+}
+
+/// An outline placed `along` a level direction reads as seen from the side: its second
+/// coordinate is up (+z) whichever way it runs, and its far end is still `top`.
+#[test]
+fn side_outlines_stay_upright() {
+    for dir in ["+y", "-y", "+x", "-x"] {
+        let src = format!(
+            "part s {{\n  w = polygon([-40, 0], [40, 0], [40, 12], [-25, 12], [-15, 90], [-28, 90], [-40, 12], h: 70) at {{x: 0, y: 0, z: 0}} along {dir}\n  k = add box(4, 4, h: 5) on w.top at {{x: 0, y: 0, z: 6}}\n}}\n"
+        );
+        let m = evaluate(&src);
+        let b = m.parts[0].body.as_ref().unwrap();
+        let (lo, hi) = b.bounds().unwrap();
+        assert!((lo.z - 0.0).abs() < 1e-9 && (hi.z - 90.0).abs() < 1e-9, "{dir}: z {}..{}", lo.z, hi.z);
+        let along = match dir { "+y" => hi.y, "-y" => -lo.y, "+x" => hi.x, _ => -lo.x };
+        assert!((along - 75.0).abs() < 1e-9, "{dir}: the box on w.top should stand on the far end, reach {along}");
+        close(volume(&m, "s"), 143640.0 + 80.0);
+    }
+}
+
+/// What agents write naturally: `reference x { }`, `depth:` on any cut, `size.w`,
+/// `corner(+x+y)`; and a fillet on a tilted cut's opening.
+#[test]
+fn natural_spellings_build() {
+    let src = "param s = size(60, 40)\nreference phone {\n  body = box(70, 8, h: 150) at {x: 0, y: 0, z: 30}\n}\npart a {\n  body = rounded_box(s.w, s.d, h: 30, r: 5)\n  c = cut box(10, 10, depth: 5) on body.top at {x: -15}\n  b = add cylinder(d: 3, h: 2) on body.corner(+x+y)\n  t = cut box(10, 6, depth: 8) on body.top at {x: 12} tilt 15 toward -y\n  f = fillet t.opening.edges 1\n  g = fillet body.corner(-x-y).edges 1\n}\n";
+    let m = evaluate(src);
+    let out = panda_eval::digest(&m, src, "t.panda");
+    assert_eq!(m.errors(), 0, "{out}");
+    assert!(out.contains("part phone (reference)"), "{out}");
+    assert!(out.contains("on body.corner(+x+y)"), "{out}");
+    assert!(out.contains("fillet 1 on 4 edges"), "{out}");
+    // The boss on the corner sits in the middle of the corner's arc, outside the body.
+    let (_, hi) = m.parts[1].body.as_ref().unwrap().bounds().unwrap();
+    close(hi.x, 25.0 + 7.0 * 0.5f64.sqrt() + 1.5 * 0.5f64.sqrt());
+}
+
+/// Copies of a cut in the air, copies on top of copies, a screw no driver reaches, and a
+/// fillet that takes a hole's rim with the outline: all said.
+#[test]
+fn copies_and_screws_are_reported() {
+    let src = "part p {\n  body = box(40, 30, h: 10)\n  ears = add box(8, 4, h: 6) on body.side(-x, +x)\n  a = cut hole(d: 3, depth: 4) on body.top at [{x: 0}, {x: 200}]\n  e = cut hole(M3 clearance) on ears.side(+z) at [{x: -24}, {x: 24}] through\n  post = add box(6, 6, h: 20) on body.top at {x: -15, y: -10}\n  roof = add box(40, 8, h: 3) on post.top at {x: 0, y: -10}\n  s = cut hole(M4 clearance) on body.top at {x: 10, y: -10} through\n  f = fillet body.top.edges 0.5\n}\n";
+    let m = evaluate(src);
+    let out = panda_eval::digest(&m, src, "t.panda");
+    assert!(out.contains("W0514") && out.contains("1 of the 2 copies of `a` cut nothing"), "{out}");
+    assert!(out.contains("W0515") && out.contains("copies 3, 4 of `e`"), "{out}");
+    assert!(out.contains("W0522") && out.contains("p.s"), "{out}");
+    assert!(out.contains("along `a`"), "{out}");
+}
+
+/// A cut along a direction, from a point outside the body, `through`: it goes all the way.
+#[test]
+fn through_along_from_outside_reaches_the_far_side() {
+    let src = "part a {\n  body = box(60, 40, h: 30)\n  win = cut polygon([-10, 5], [10, 5], [0, 20]) at {x: -50, y: 0, z: 0} along +x through\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0);
+    close(volume(&m, "a"), 72000.0 - 150.0 * 60.0);
+}
+
+/// Nut traps and D-shaft bores: sizes from the tables, volumes exact.
+#[test]
+fn hex_and_d_flat_shapes() {
+    let src = "part k {\n  body = cylinder(d: 20, h: 15)\n  bore = cut hole(d: 6, flat: 4.5, depth: 10) on body.bottom\n  trap = cut hex(M3 nut) on body.top\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0);
+    let (r, y0) = (3.0f64, 1.5f64);
+    let d_area = PI * r * r - (r * r * (y0 / r).acos() - y0 * (r * r - y0 * y0).sqrt());
+    let hex_area = 3f64.sqrt() / 2.0 * 5.8 * 5.8;
+    close(volume(&m, "k"), PI * 100.0 * 15.0 - d_area * 10.0 - hex_area * 2.6);
+}
+
+/// Part modifiers are checked; a fillet with no room names what is in its way.
+#[test]
+fn modifiers_and_blocked_fillets_explained() {
+    let m = evaluate("part desk reference part {\n  b = box(10, 10, h: 2)\n}\n");
+    assert!(m.diags.iter().any(|d| d.code == "E0108"));
+    let src = "part p {\n  body = box(40, 30, h: 20)\n  cav = cut pocket(inset: 2, depth: 18) on body.top\n  f = fillet body.top.edges 1.2\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert!(r.contains("`body` and `cav` are less than 2.4 mm apart"), "{r}");
+}
+
+/// Gaps and contacts between parts are measured and reported.
+#[test]
+fn gaps_between_parts_are_reported() {
+    let src = "part pot {\n  b = cylinder(d: 40, h: 30) at {x: 0, y: 0, z: 5}\n}\npart saucer {\n  b = cylinder(d: 60, h: 5)\n}\npart cap {\n  b = box(10, 10, h: 2) at {x: 0, y: 0, z: 35.5}\n}\n";
+    let m = evaluate(src);
+    let r = panda_eval::digest(&m, src, "t.panda");
+    assert!(r.contains("`pot` touches `saucer` over x -20..20, y -20..20, z 5"), "{r}");
+    assert!(r.contains("`pot` to `cap` 0.5 mm at the closest"), "{r}");
+}
+
+/// A pocket follows a straight-sided face's outline; one that runs out of leaning sides warns.
+#[test]
+fn pockets_follow_polygon_faces() {
+    let src = "part p {\n  body = polygon([0,0],[40,0],[40,10],[10,10],[10,40],[0,40], h: 20)\n  cav = cut pocket(inset: 2, depth: 18) on body.top\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert!(m.errors() == 0 && !r.contains("warning"), "{r}");
+    // The L's outline moved in by 2: a 36 x 6 leg and a 6 x 30 leg.
+    close(volume(&m, "p"), 700.0 * 20.0 - (36.0 * 6.0 + 6.0 * 30.0) * 18.0);
+    let src = "part p {\n  body = cone(d1: 60, d2: 90, h: 70)\n  cav = cut pocket(inset: 2, depth: 60) on body.top\n}\n";
+    let m = evaluate(src);
+    assert!(rendered(&m, src).contains("W0523"));
+}
+
+/// A part's first feature can stand on another part's face, and follows it there.
+#[test]
+fn parts_stand_on_other_parts() {
+    let src = "part stand {\n  body = box(60, 40, h: 30)\n  slot = cut box(50, 12, depth: 15) on body.top tilt 15 toward -y\n}\npart phone reference {\n  ph = box(45, 9, h: 150) on stand.slot.floor\n  cam = cut hole(d: 5, depth: 2) on ph.top\n}\npart bad {\n  b = box(10, 10, h: 10)\n  c = add box(5, 5, h: 5) on stand.body.top\n}\n";
+    let m = evaluate(src);
+    let r = panda_eval::digest(&m, src, "t.panda");
+    assert!(r.contains("(facing +z tilted 15° toward +y)"), "{r}");
+    assert!(r.contains("`stand` touches `phone`"), "{r}");
+    assert!(!r.contains("`stand` and `phone` overlap"), "{r}");
+    assert!(r.contains("E0513"), "{r}");
+}
+
+/// Faces can be named by the way they face; corners left sharp next to rounds are listed.
+#[test]
+fn facing_and_sharp_corners() {
+    let src = "part p {\n  body = box(40, 40, h: 40)\n  ledge = add box(30, 10, h: 20) on body.side(-y) at {z: 20}\n  s = cut hole(d: 5, depth: 3) on ledge.facing(+z)\n  g = cut hole(d: 5, depth: 3) on ledge.facing(+y)\n  r = fillet body.top.edges 2\n}\n";
+    let m = evaluate(src);
+    let r = panda_eval::digest(&m, src, "t.panda");
+    assert!(r.contains("s      hole d5 on ledge.facing(+z)"), "{r}");
+    assert!(r.contains("`ledge` has no flat face facing +y"), "{r}");
+    // The four upright corners of the body run into the rounded top.
+    assert!(r.contains("sharp outside edges running into the rounds on `p`: 4 (4 along z"), "{r}");
+}
+
+/// `fillet outside` rounds every sharp outside edge it has room for, hole rims excepted.
+#[test]
+fn fillet_outside_rounds_what_fits() {
+    // A plain box: all 12 edges, as one rounded block (a soap bar).
+    let src = "part p {\n  body = box(40, 30, h: 20)\n  r = fillet outside 2\n}\n";
+    let m = evaluate(src);
+    let r = panda_eval::digest(&m, src, "t.panda");
+    assert!(m.errors() == 0 && r.contains("fillet 2 on outside: 12 edges"), "{r}");
+    assert!(!r.contains("sharp outside edges running into"), "{r}");
+    // An open box with 2 mm walls: the outline takes 1.5, the rim gets what is left.
+    let src = "part p {\n  body = box(40, 30, h: 20)\n  cav = cut pocket(inset: 2, depth: 18) on body.top\n  h = cut hole(d: 3) on body.side(+x) at {z: 10} through wall\n  r = fillet outside 1.5\n}\n";
+    let m = evaluate(src);
+    let r = panda_eval::digest(&m, src, "t.panda");
+    assert!(m.errors() == 0, "{r}");
+    assert!(r.contains("hole rims left sharp"), "{r}");
+    assert!(r.contains("where there is less room at 0.375") || r.contains("left sharp:"), "{r}");
+}
+
+/// Components: built once per set of arguments, placed like shapes, faces named through them.
+#[test]
+fn components_place_and_name_faces() {
+    let src = "component standoff(h, d: 7) {\n  body = cylinder(d: d, h: h)\n  bore = cut hole(M3 tap, depth: h - 1) on body.top\n}\npart box {\n  body  = box(80, 60, h: 30)\n  cav   = cut pocket(inset: 2, depth: 28) on body.top\n  posts = add standoff(h: 6) on cav.floor at corners(60, 40)\n  pins  = cut hole(d: 1.5, depth: 2) on posts.bore.floor\n  side  = add standoff(12, d: 10) on body.side(-x) at {z: 15}\n}\npart spacer {\n  body = standoff(h: 25) at {x: 70}\n}\n";
+    let m = evaluate(src);
+    let r = panda_eval::digest(&m, src, "t.panda");
+    assert_eq!(m.errors(), 0, "{r}");
+    assert!(r.contains("standoff(h: 6) on cav.floor x4") && r.contains("[x -33.5..33.5, y -23.5..23.5, z 2..8]"), "{r}");
+    assert!(r.contains("[x -52..-40, y -5..5, z 10..20]"), "{r}");
+    assert!(r.contains("part spacer: 7 x 7 x 25 mm"), "{r}");
+    // Wrong arguments and names are explained.
+    let bad = "component peg(h) {\n  body = cylinder(d: 4, h: h)\n}\npart p {\n  body = box(20, 20, h: 5)\n  a = add peg(hh: 3) on body.top\n  b = add peg() on body.top\n}\n";
+    let m = evaluate(bad);
+    let r = panda_eval::digest(&m, bad, "t.panda");
+    assert!(r.contains("has no parameter `hh`") && r.contains("did you mean `h`"), "{r}");
+    assert!(r.contains("component `peg` needs `h`"), "{r}");
+}
+
+/// Screw heads: which side they are on, and a warning when the screws come out where the
+/// part itself is in the way of the wall they screw into.
+#[test]
+fn screw_head_side_and_blocked_mounting_face() {
+    let wrong = "part shelf {\n  back  = box(60, 4, h: 50)\n  ledge = add box(60, 4, h: 60) on back.side(-y) at {z: 22}\n  holes = cut hole(M4 countersunk) on back.side(+y) at [{x: -20, z: 40}, {x: 20, z: 40}] through wall\n}\n";
+    let m = evaluate(wrong);
+    let r = panda_eval::digest(&m, wrong, "t.panda");
+    assert!(r.contains("screw heads on the +y side, screws pointing -y"), "{r}");
+    assert!(r.contains("W0525") && r.contains("reaches 60 mm past that"), "{r}");
+    let right = wrong.replace("on back.side(+y) at", "on back.side(-y) at");
+    let m = evaluate(&right);
+    let r = panda_eval::digest(&m, &right, "t.panda");
+    assert!(r.contains("screw heads on the -y side") && !r.contains("W0525"), "{r}");
+}
+
+/// An opening through a wall says what stands close behind it.
+#[test]
+fn what_stands_behind_an_opening() {
+    let src = "part box {\n  body  = box(80, 60, h: 35)\n  cav   = cut pocket(inset: 2, depth: 33) on body.top\n  posts = add cylinder(d: 7, h: 5) on cav.floor at corners(64, 44)\n  jack  = cut hole(d: 8) on body.side(+x) at {y: 20, z: 6} through wall\n  usb   = cut slot(10, 4) on body.side(+x) at {z: 20} through wall\n}\n";
+    let m = evaluate(src);
+    let r = panda_eval::digest(&m, src, "t.panda");
+    assert!(r.contains("`posts` is 4.6 mm in from the outside, behind the opening"), "{r}");
+    let usb = r.lines().find(|l| l.trim_start().starts_with("usb")).unwrap_or("");
+    assert!(!usb.contains("behind the opening"), "{r}");
+}
+
+/// A feature placed by coordinates that stops just short of another (an off-by-half), and a
+/// screw hole with too thin a web to the edge.
+#[test]
+fn near_misses_and_thin_webs() {
+    let src = "part b {\n  plate = box(50, 5, h: 70)\n  arm   = add box(50, 100, h: 5) at {x: 0, y: 47.5, z: 65}\n  brace = add box(6, 80, h: 5) at {x: 0, y: 44, z: 30}\n  ok    = add box(6, 4, h: 20) at {x: 0, y: 4.5, z: 10}\n}\n";
+    let m = evaluate(src);
+    let r = panda_eval::digest(&m, src, "t.panda");
+    assert!(r.contains("W0526") && r.contains("`brace` stops 1.5 mm short of `plate`"), "{r}");
+    assert!(!r.contains("`ok` stops"), "{r}");
+    let src = "part pad {\n  body = cylinder(d: 26, h: 4)\n  m = cut hole(M2 clearance) on body.top at corners(16, 16) through\n  ok = cut hole(M2 tap, depth: 3) on body.top at {x: 0, y: 0}\n}\n";
+    let m = evaluate(src);
+    let r = panda_eval::digest(&m, src, "t.panda");
+    assert!(r.contains("W0527") && r.contains("screw hole `m`"), "{r}");
+    assert!(!r.contains("screw hole `ok`"), "{r}");
+}
+
+/// Hollows nothing modelled sits in are listed with their sizes; a reference part in one
+/// takes it off the list.
+#[test]
+fn empty_hollows_are_listed() {
+    let src = "part holder {\n  body = box(90, 20, h: 35)\n  slot = cut box(80, 5, depth: 30) on body.top\n}\n";
+    let m = evaluate(src);
+    let r = panda_eval::digest(&m, src, "t.panda");
+    assert!(r.contains("hollows with nothing modelled in them: `holder.slot` 80 x 5 x 30 mm"), "{r}");
+    let with = format!("{src}part card reference {{\n  c = box(78, 1, h: 50) on holder.slot.floor\n}}\n");
+    let m = evaluate(&with);
+    let r = panda_eval::digest(&m, &with, "t.panda");
+    assert!(!r.contains("hollows with nothing"), "{r}");
+}
+
+/// A counterbore or countersink deeper than the plate leaves the screw head nothing to sit on.
+#[test]
+fn head_deeper_than_the_plate() {
+    let src = "part lid {\n  body = plate(60, 40, t: 2.4)\n  s = cut hole(M3 counterbore) on body.top at corners(50, 30) through\n}\n";
+    let m = evaluate(src);
+    let r = panda_eval::digest(&m, src, "t.panda");
+    assert!(r.contains("W0528") && r.contains("2.4 mm thick"), "{r}");
+    let ok = src.replace("t: 2.4", "t: 5");
+    let m = evaluate(&ok);
+    let r = panda_eval::digest(&m, &ok, "t.panda");
+    assert!(!r.contains("W0528"), "{r}");
 }

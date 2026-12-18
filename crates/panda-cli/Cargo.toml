@@ -15,3 +15,4 @@ panda-geom.workspace = true
 panda-kernel.workspace = true
 panda-lang.workspace = true
 panda-eval.workspace = true
+miniz_oxide = "0.8"

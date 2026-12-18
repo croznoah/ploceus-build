@@ -1,0 +1,62 @@
+[
+  {
+    "id": "m-desk-system",
+    "judge": true,
+    "steps": [
+      "Design a modular desk organizer: a base tray about 200 x 100 mm with a grid of sockets, and three modules that plug into any socket: a pen cup, a business card holder and an upright phone stand. All modules must use the same plug so they fit any socket."
+    ],
+    "checks": [
+      {"what": "errors"},
+      {"what": "parts", "range": [4, 4]},
+      {"what": "solids", "range": [1, 1]}
+    ]
+  },
+  {
+    "id": "m-two-boxes",
+    "judge": true,
+    "steps": [
+      "I need two enclosures that look like a family: one for a 100 x 70 mm board with M3 holes 4 mm in from each corner, and one for a 60 x 40 mm board with M2.5 holes 3.5 mm in from each corner. Each gets a screw-on lid. Use the same style of screw bosses, feet and corner rounding on both."
+    ],
+    "checks": [
+      {"what": "errors"},
+      {"what": "parts", "range": [4, 4]},
+      {"what": "solids", "range": [1, 1]}
+    ]
+  },
+  {
+    "id": "m-library",
+    "judge": true,
+    "steps": [
+      "I'll be designing lots of small electronics boxes. Put the pieces you'd reuse (screw bosses for M2.5 and M3, rubber-foot recesses, a vent grille) into lib/common.panda, and build this first box from it in design.panda: a box for a 50 x 50 mm board with M3 holes on a 42 mm square, and a lid with vents."
+    ],
+    "checks": [
+      {"what": "errors"},
+      {"what": "parts", "range": [2, 2]},
+      {"what": "solids", "range": [1, 1]}
+    ]
+  },
+  {
+    "id": "m-brackets",
+    "judge": true,
+    "steps": [
+      "Make shelf brackets for three shelf depths, 100, 150 and 200 mm. All three screw to the wall with the same two M4 countersunk screws 40 mm apart, and each has a diagonal brace."
+    ],
+    "checks": [
+      {"what": "errors"},
+      {"what": "parts", "range": [3, 3]},
+      {"what": "solids", "range": [1, 1]}
+    ]
+  },
+  {
+    "id": "m-quad-frame",
+    "judge": true,
+    "steps": [
+      "Design a small quadcopter frame in one piece: 4 mm thick, motors 150 mm apart on the diagonal, each motor mount with M2 holes on a 16 mm square and a center hole for the shaft, and a flight-controller mount in the middle with M3 holes on a 30.5 mm square. Keep it light."
+    ],
+    "checks": [
+      {"what": "errors"},
+      {"what": "parts", "range": [1, 1]},
+      {"what": "solids", "range": [1, 1]}
+    ]
+  }
+]

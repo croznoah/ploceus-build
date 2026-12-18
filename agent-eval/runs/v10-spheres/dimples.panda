@@ -1,0 +1,12 @@
+design bead_tray "Bead tray with five half-ball dimples"
+
+param len     = 80 in 60..120
+param depth_y = 40 in 20..80
+param height  = 12 in 8..20
+param dimple_d = 12 in 6..14
+param pitch   = 15 in 13..20
+
+part tray material PLA {
+  body    = box(len, depth_y, height)
+  dimples = cut dome(d: dimple_d) on body.top at row(5, pitch)
+}

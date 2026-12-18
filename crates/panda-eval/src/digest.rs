@@ -38,14 +38,31 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
                 let (lo, hi) = b.bounds().unwrap_or_default();
                 let d = hi - lo;
                 let mp = panda_kernel::mass_props(b);
+                let topo = panda_kernel::topology(b);
+                let mut what = Vec::new();
+                if topo.solids != 1 {
+                    what.push(format!("{} SEPARATE SOLIDS (not joined)", topo.solids));
+                }
+                if topo.voids > 0 {
+                    what.push(format!("{} sealed hollow{}", topo.voids, if topo.voids == 1 { "" } else { "s" }));
+                }
+                if topo.through_holes > 0 {
+                    what.push(format!("{} hole{} or loop{} through", topo.through_holes, if topo.through_holes == 1 { "" } else { "s" }, if topo.through_holes == 1 { "" } else { "s" }));
+                }
                 format!(
-                    "{} x {} x {} mm, {} mm³, {} faces{}",
+                    "{} x {} x {} mm (x {}..{}, y {}..{}, z {}..{}), {} mm³, {} faces{}",
                     trim(d.x),
                     trim(d.y),
                     trim(d.z),
+                    trim(lo.x),
+                    trim(hi.x),
+                    trim(lo.y),
+                    trim(hi.y),
+                    trim(lo.z),
+                    trim(hi.z),
                     thousands(mp.volume),
                     b.faces.len(),
-                    if b.shells.len() == 1 { String::new() } else { format!(", {} separate solids", b.shells.len()) }
+                    if what.is_empty() { String::new() } else { format!(", {}", what.join(", ")) }
                 )
             }
             None => "nothing built".into(),
@@ -53,14 +70,29 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         o += &format!("\npart {}{tags}: {shape}\n", p.name);
         let w = p.features.iter().map(|f| f.name.len()).max().unwrap_or(0);
         let sw = p.features.iter().map(|f| f.summary.len()).max().unwrap_or(0).min(48);
+        // Each feature's own change of volume (the part's total is on its header line).
+        let mut prev = 0.0;
         for f in &p.features {
             let state = match &f.status {
-                Status::Ok => f.volume.map(|v| format!("{} mm³", thousands(v))).unwrap_or_default(),
+                Status::Ok => f
+                    .volume
+                    .map(|v| {
+                        let dv = v - prev;
+                        prev = v;
+                        if dv.abs() < 0.05 { "±0 mm³".to_string() } else { format!("{}{} mm³", if dv > 0.0 { "+" } else { "−" }, thousands(dv.abs())) }
+                    })
+                    .unwrap_or_default(),
                 Status::Failed => "FAILED (see problems)".into(),
                 Status::Skipped(dep) => format!("skipped: uses `{dep}`, which failed"),
                 Status::Unsupported => "not built yet (see problems)".into(),
             };
-            o += &format!("  {:w$}  {:sw$}  {state}\n", f.name, f.summary);
+            let at = f.extent.filter(|(lo, hi)| (0..3).all(|i| hi[i] >= lo[i] - 1e-9)).map(|(lo, hi)| {
+                let r = |v: f64| trim((v * 100.0).round() / 100.0);
+                format!("  [x {}..{}, y {}..{}, z {}..{}]", r(lo.x), r(hi.x), r(lo.y), r(hi.y), r(lo.z), r(hi.z))
+            });
+            let sw2 = sw.max(f.summary.len());
+            let vw = 14;
+            o += &format!("  {:w$}  {:sw2$}  {state:>vw$}{}\n", f.name, f.summary, at.unwrap_or_default());
         }
     }
     if !m.checks.is_empty() {
@@ -139,11 +171,12 @@ pub fn json(m: &Model) -> String {
                 Some(b) => {
                     let (lo, hi) = b.bounds().unwrap_or_default();
                     let mp = panda_kernel::mass_props(b);
+                    let topo = panda_kernel::topology(b);
                     format!(
-                        "\"lo\":[{},{},{}],\"hi\":[{},{},{}],\"size\":[{},{},{}],\"volume\":{},\"area\":{},\"faces\":{},\"solids\":{}",
+                        "\"lo\":[{},{},{}],\"hi\":[{},{},{}],\"size\":[{},{},{}],\"volume\":{},\"area\":{},\"faces\":{},\"solids\":{},\"voids\":{},\"through_holes\":{}",
                         n(lo.x), n(lo.y), n(lo.z), n(hi.x), n(hi.y), n(hi.z),
                         n(hi.x - lo.x), n(hi.y - lo.y), n(hi.z - lo.z),
-                        n(mp.volume), n(mp.area), b.faces.len(), b.shells.len()
+                        n(mp.volume), n(mp.area), b.faces.len(), topo.solids, topo.voids, topo.through_holes
                     )
                 }
                 None => "\"volume\":null".into(),
@@ -162,8 +195,9 @@ pub fn json(m: &Model) -> String {
                 })
                 .collect();
             format!(
-                "{{\"name\":{},\"material\":{},{},\"features\":[{}]}}",
+                "{{\"name\":{},\"reference\":{},\"material\":{},{},\"features\":[{}]}}",
                 s(&p.name),
+                p.reference,
                 p.material.as_deref().map_or("null".into(), s),
                 geo,
                 feats.join(",")

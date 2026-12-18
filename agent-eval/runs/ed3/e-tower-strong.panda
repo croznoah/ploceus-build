@@ -1,0 +1,9 @@
+design tower
+part tower {
+  base   = box(40, 40, h: 5)
+  column = add cylinder(d: 20, h: 40) on base.top
+  cap    = add box(30, 30, h: 4) on column.top
+  bore   = cut hole(d: 8) on cap.top through
+  feet   = add cylinder(d: 6, h: 3) on base.bottom at corners(30, 30)
+  root   = fillet column.bottom.edges 5
+}

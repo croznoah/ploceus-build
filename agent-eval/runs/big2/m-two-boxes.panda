@@ -1,0 +1,81 @@
+design enclosure_family "Two screw-lid enclosures, same style: boss, feet, corner rounding"
+
+// Requirements:
+// - Big: board 100x70, M3 holes 4 mm in. Small: board 60x40, M2.5 holes 3.5 mm in.
+// - Board sits on 5 mm posts (self-tapping hole), 6 mm free around board for lid-screw bosses in the corners.
+// - Lid screwed into corner bosses (full cavity height), lid has clearance holes.
+// - Same style: 3 mm outer corner radius, 4 feet, 2.4 wall, 2 floor/lid, boss style via components.
+
+param wall   = 2.4 in 1.6..4
+param floor_t = 2 in 1.6..4
+param foot_h = 2 in 1..4
+param margin = 6 in 5.5..10       // free space between board edge and cavity wall
+param standoff = 5 in 3..10
+param cav_depth = 16 in 10..30
+param corner_r = 3 in 2..6
+
+let body_h = floor_t + cav_depth
+let top_z = foot_h + body_h
+
+component post(h, d, hd) {
+  base = cylinder(d: d, h: h)
+  bore = cut hole(d: hd, depth: h - 0.5) on base.top
+}
+component foot() {
+  pad = cylinder(d: 8, h: foot_h)
+}
+
+// ---------- Large: 100 x 70, M3 ----------
+let a_bw = 100
+let a_bd = 70
+let a_cav = size(a_bw + 2*margin, a_bd + 2*margin)
+let a_out = size(a_cav.x + 2*wall, a_cav.y + 2*wall)
+let a_post = corners(a_bw - 8, a_bd - 8)
+let a_lid = corners(a_cav.x - 5.6, a_cav.y - 5.6)
+let a_feet = corners(a_out.x - 14, a_out.y - 14)
+
+part board_a reference {
+  pcb = box(a_bw, a_bd, h: 1.6) at {x: 0, y: 0, z: foot_h + floor_t + standoff}
+}
+
+part box_a material PETG {
+  body  = rounded_box(a_out, h: body_h, r: corner_r) at {x: 0, y: 0, z: foot_h}
+  cav   = cut pocket(inset: wall, depth: cav_depth, r: 1) on body.top
+  posts = add post(h: standoff, d: 6, hd: 2.5) on cav.floor at a_post
+  bosses = add post(h: cav_depth, d: 6, hd: 2.5) on cav.floor at a_lid
+  feet  = add foot() on body.bottom at a_feet
+}
+
+part lid_a material PETG {
+  plate  = rounded_plate(a_out, t: 2, r: corner_r) at {x: 0, y: 0, z: top_z}
+  screws = cut hole(M3 clearance) on plate.top at a_lid through
+}
+
+// ---------- Small: 60 x 40, M2.5 ----------
+let ox = 140   // small enclosure shifted along x so the two sit side by side
+let b_bw = 60
+let b_bd = 40
+let b_cav = size(b_bw + 2*margin, b_bd + 2*margin)
+let b_out = size(b_cav.x + 2*wall, b_cav.y + 2*wall)
+let b_post = corners(b_bw - 7, b_bd - 7)
+let b_lid = corners(b_cav.x - 5.6, b_cav.y - 5.6)
+let b_feet = corners(b_out.x - 14, b_out.y - 14)
+
+part board_b reference {
+  pcb = box(b_bw, b_bd, h: 1.6) at {x: ox, y: 0, z: foot_h + floor_t + standoff}
+}
+
+part box_b material PETG {
+  body  = rounded_box(b_out, h: body_h, r: corner_r) at {x: ox, y: 0, z: foot_h}
+  cav   = cut pocket(inset: wall, depth: cav_depth, r: 1) on body.top
+  posts = add post(h: standoff, d: 6, hd: 2.05) on cav.floor at b_post
+  bosses = add post(h: cav_depth, d: 6, hd: 2.05) on cav.floor at b_lid
+  feet  = add foot() on body.bottom at b_feet
+}
+
+part lid_b material PETG {
+  plate  = rounded_plate(b_out, t: 2, r: corner_r) at {x: ox, y: 0, z: top_z}
+  screws = cut hole(M2.5 clearance) on plate.top at b_lid through
+}
+
+check single_solid(box_a, lid_a, box_b, lid_b)

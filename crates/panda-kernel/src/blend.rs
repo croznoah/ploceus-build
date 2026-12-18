@@ -1,0 +1,608 @@
+//! Fillets and chamfers.
+//!
+//! Each edge gets a tool solid: the corner region between its two faces and the blend
+//! surface, swept along the edge. A convex edge loses its tool (boolean subtract); a concave
+//! edge gains it (boolean union). The blend surfaces are exact:
+//!
+//! | edge                                   | fillet   | chamfer |
+//! |----------------------------------------|----------|---------|
+//! | straight, between two flat faces       | cylinder | plane   |
+//! | round, flat face square to a round one | torus    | cone    |
+//!
+//! Tools along a tangent chain of edges meet on shared end planes and merge cleanly. Tools
+//! of edges meeting at a sharp corner overlap there, and the corner is what both cut.
+
+use crate::boolean::{BoolOp, boolean};
+use crate::extrude::{ExtrudeNames, extrude};
+use crate::revolve::{RevolveNames, revolve};
+use crate::uvpoly::{FacePoly, face_loops, point_on_face};
+use crate::profile::{Profile, ProfileLoop, Seg};
+use crate::topo::{Body, EdgeId, FaceId, VertexId};
+use crate::KernelError;
+use panda_geom::{Curve, Frame, Surface, Vec2, Vec3, tol, v2, v3};
+use std::f64::consts::{PI, TAU};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlendKind {
+    Fillet,
+    Chamfer,
+}
+
+impl BlendKind {
+    fn name(self) -> &'static str {
+        match self {
+            BlendKind::Fillet => "fillet",
+            BlendKind::Chamfer => "chamfer",
+        }
+    }
+}
+
+/// Round (fillet, radius `size`) or bevel (chamfer, setback `size` on both faces) `edges`.
+/// New faces are tagged `<feature>.face`.
+pub fn blend(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: &str) -> Result<Body, KernelError> {
+    if !(size > tol::LINEAR) {
+        return Err(KernelError::new(format!("{} size must be positive (got {size} mm)", kind.name())));
+    }
+    if edges.is_empty() {
+        return Err(KernelError::new("no edges to blend"));
+    }
+    // An edge that runs into the sharp crease where two earlier blends meet (the mitre of a
+    // rounded outline) would leave that crease standing proud at its end.
+    for &e in edges {
+        let ed = &b.edges[e.ix()];
+        for v in [ed.start, ed.end] {
+            let crease = (0..b.edges.len() as u32).map(EdgeId).find(|&o| {
+                let oe = &b.edges[o.ix()];
+                o != e
+                    && !edges.contains(&o)
+                    && (oe.start == v || oe.end == v)
+                    && !edge_is_smooth(b, o)
+                    && b.edge_faces(o).iter().all(|&f| !matches!(b.surface_of(f), Surface::Plane { .. }))
+            });
+            if let Some(o) = crease {
+                let p = b.vertices[v.ix()].point;
+                let faces: Vec<String> = b.edge_faces(o).iter().map(|&f| b.faces[f.ix()].tag.to_string()).collect();
+                return Err(KernelError::new(format!(
+                    "a {} along an edge that ends where two rounded edges meet at a sharp corner is not built yet: the corner is at ({:.2}, {:.2}, {:.2}), between {}",
+                    kind.name(),
+                    p.x,
+                    p.y,
+                    p.z,
+                    faces.join(" and ")
+                ))
+                .hint("blend in the other order: round the edges that run into the corner first (say the upright edges of a box), then the outline; or round all of them in one fillet"));
+            }
+        }
+    }
+    // Corners where three selected edges meet: round one edge of each corner first; the other
+    // two then run on through the new round corner as one smooth chain, and a fillet of the
+    // same radius round a corner of that radius is a sphere: the rolling-ball corner.
+    if kind == BlendKind::Fillet
+        && let Some((first, rest)) = corner_split(b, edges)
+    {
+        let staged = blend_pass(b, &first, kind, size, feature).and_then(|mid| {
+            let next = follow(b, &rest, &mid, feature);
+            if next.is_empty() { Ok(mid) } else { blend_pass(&mid, &next, kind, size, feature) }
+        });
+        if staged.is_ok() {
+            return staged;
+        }
+    }
+    blend_pass(b, edges, kind, size, feature).map_err(|e| {
+        // A picked edge ending at a corner with an unpicked sharp edge (the floor of a
+        // sharp-cornered pocket): the blend has to stop on that edge's faces.
+        let open_corner = edges.iter().any(|&e| {
+            let ed = &b.edges[e.ix()];
+            [ed.start, ed.end].iter().any(|&v| {
+                (0..b.edges.len() as u32).map(EdgeId).any(|o| {
+                    let oe = &b.edges[o.ix()];
+                    !edges.contains(&o) && oe.start != oe.end && (oe.start == v || oe.end == v) && !edge_is_smooth(b, o)
+                })
+            })
+        });
+        if open_corner && e.hint.is_none() {
+            e.hint("these edges end at sharp corners whose third edge is not rounded; round those corner edges first (say the upright edges, `edges(along: z)`), then these, or all of them in one fillet")
+        } else {
+            e
+        }
+    })
+}
+
+/// Split `edges` at corners where three or more of them meet and no other edge does: a first
+/// set with at most one edge at each such corner (upright edges first), and the rest.
+fn corner_split(b: &Body, edges: &[EdgeId]) -> Option<(Vec<EdgeId>, Vec<EdgeId>)> {
+    let mut degree: std::collections::HashMap<u32, (usize, usize)> = std::collections::HashMap::new();
+    for (i, ed) in b.edges.iter().enumerate() {
+        if ed.start == ed.end || edge_is_smooth(b, EdgeId(i as u32)) {
+            continue;
+        }
+        let picked = edges.contains(&EdgeId(i as u32));
+        for v in [ed.start, ed.end] {
+            let d = degree.entry(v.0).or_default();
+            d.0 += 1;
+            d.1 += picked as usize;
+        }
+    }
+    let corner = |v: u32| degree.get(&v).is_some_and(|&(all, picked)| picked >= 3 && picked == all);
+    if !edges.iter().any(|&e| corner(b.edges[e.ix()].start.0) || corner(b.edges[e.ix()].end.0)) {
+        return None;
+    }
+    let upright = |e: EdgeId| match b.edges[e.ix()].curve {
+        Curve::Line { dir, .. } => dir.normalized().z.abs() > 0.99,
+        _ => false,
+    };
+    let mut order: Vec<EdgeId> = edges.to_vec();
+    order.sort_by_key(|&e| !upright(e));
+    let mut used: Vec<u32> = Vec::new();
+    let (mut first, mut rest) = (Vec::new(), Vec::new());
+    for e in order {
+        let ed = &b.edges[e.ix()];
+        let cs: Vec<u32> = [ed.start.0, ed.end.0].into_iter().filter(|&v| corner(v)).collect();
+        if !cs.is_empty() && cs.iter().all(|v| !used.contains(v)) {
+            used.extend(cs);
+            first.push(e);
+        } else {
+            rest.push(e);
+        }
+    }
+    Some((first, rest))
+}
+
+/// The edges of `new` (after a first blend pass) that carry on the `rest` of the selection
+/// from `old`: what is left of those edges, and the round corners the first pass made
+/// between two of them.
+fn follow(old: &Body, rest: &[EdgeId], new: &Body, feature: &str) -> Vec<EdgeId> {
+    let on_old = |p: Vec3| {
+        rest.iter().any(|&e| {
+            let ed = &old.edges[e.ix()];
+            let mut t = ed.curve.project(p);
+            if ed.curve.is_periodic() {
+                t += ((((ed.t0 + ed.t1) / 2.0) - t) / TAU).round() * TAU;
+            }
+            ed.curve.eval(t).distance(p) < 1e-6 && t > ed.t0 - 1e-6 && t < ed.t1 + 1e-6
+        })
+    };
+    let sharp: Vec<EdgeId> = (0..new.edges.len() as u32).map(EdgeId).filter(|&e| !edge_is_smooth(new, e)).collect();
+    let mut out: Vec<EdgeId> = sharp
+        .iter()
+        .copied()
+        .filter(|&e| {
+            let ed = &new.edges[e.ix()];
+            [ed.t0, (ed.t0 + ed.t1) / 2.0, ed.t1].iter().all(|&t| on_old(ed.curve.eval(t)))
+        })
+        .collect();
+    let touches = |v: VertexId, set: &[EdgeId]| set.iter().any(|&e| new.edges[e.ix()].start == v || new.edges[e.ix()].end == v);
+    let corners: Vec<EdgeId> = sharp
+        .iter()
+        .copied()
+        .filter(|e| !out.contains(e))
+        .filter(|&e| new.edge_faces(e).iter().any(|f| new.faces[f.ix()].tag.feature == feature))
+        .filter(|&e| {
+            let ed = &new.edges[e.ix()];
+            touches(ed.start, &out) && touches(ed.end, &out)
+        })
+        .collect();
+    out.extend(corners);
+    out
+}
+
+/// One pass: a tool per edge, all cut (convex edges) or added (concave) at once.
+fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: &str) -> Result<Body, KernelError> {
+    let mut cut: Option<Body> = None;
+    let mut add: Option<Body> = None;
+    for e in chain_order(b, edges) {
+        let ed = &b.edges[e.ix()];
+        // Where the next picked edge round a corner turns back across the tools' side (the
+        // rim of a rectangular hole, the foot of a rectangular boss), the two tools meet in
+        // a mitre: run each on past the corner and trim it on the plane halving the corner.
+        let reach = 4.0 * size + 1.0;
+        let mut ext = [0.0, 0.0];
+        let mut trims: Vec<(Vec3, Vec3)> = Vec::new();
+        if matches!(ed.curve, Curve::Line { .. }) {
+            for (k, v) in [ed.start, ed.end].into_iter().enumerate() {
+                if let Some((_, nb, extend)) = mitre_partner(b, e, k, v, edges) {
+                    if extend {
+                        ext[k] = reach;
+                    }
+                    trims.push((b.vertices[v.ix()].point, nb));
+                }
+            }
+        }
+        let (mut tool, convex) = edge_tool(b, e, ext, !trims.is_empty(), kind, size, feature)?;
+        for (vp, nb) in trims {
+            let x = nb.any_perpendicular().normalized();
+            let hf = Frame { origin: vp, x, y: nb.cross(x), z: nb };
+            let big = 4.0 * (reach + size) + 2.0 * (ed.t1 - ed.t0);
+            let half = extrude(&hf, &Profile::rect(big, big), big, &ExtrudeNames::new("trim"))?;
+            tool = boolean(&tool, &half, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
+        }
+        if std::env::var_os("PANDA_BLEND_DEBUG").is_some() {
+            eprintln!("blend edge {} {:?} {:?}..{:?} ext {:?}", e.ix(), matches!(ed.curve, Curve::Line { .. }), ed.curve.eval(ed.t0), ed.curve.eval(ed.t1), ext);
+        }
+        let acc = if convex { &mut cut } else { &mut add };
+        *acc = Some(match acc.take() {
+            None => tool,
+            Some(t) => boolean(&t, &tool, BoolOp::Union).map_err(|e| corner(e, kind))?,
+        });
+    }
+    let mut out = b.clone();
+    if let Some(t) = cut {
+        out = boolean(&out, &t, BoolOp::Subtract).map_err(|e| too_big(corner(e, kind), kind, size))?;
+    }
+    if let Some(t) = add {
+        out = boolean(&out, &t, BoolOp::Union).map_err(|e| too_big(corner(e, kind), kind, size))?;
+    }
+    Ok(out)
+}
+
+/// `edges` reordered so that, where possible, each one shares a vertex with one before it.
+/// Tools of neighbouring edges share an end face and merge cleanly; tools of edges that are
+/// not neighbours may touch at just a point (two straight edges either side of a round
+/// corner of the same radius), which a union cannot build on its own.
+fn chain_order(b: &Body, edges: &[EdgeId]) -> Vec<EdgeId> {
+    let ends = |e: EdgeId| {
+        let ed = &b.edges[e.ix()];
+        [ed.start, ed.end]
+    };
+    let touches = |a: EdgeId, e: EdgeId| ends(a).iter().any(|v| ends(e).contains(v));
+    let mut left: Vec<EdgeId> = edges.to_vec();
+    let mut out: Vec<EdgeId> = Vec::new();
+    while !left.is_empty() {
+        // Walk on from the last edge; else from any edge already in; else start a new chain,
+        // on a round edge if there is one: round corners between straight edges then come in
+        // before the second straight edge of their corner.
+        let pick = out
+            .last()
+            .and_then(|&l| left.iter().position(|&e| touches(l, e)))
+            .or_else(|| left.iter().position(|&e| out.iter().any(|&o| touches(o, e))))
+            .or_else(|| left.iter().position(|&e| !matches!(b.edges[e.ix()].curve, Curve::Line { .. })))
+            .unwrap_or(0);
+        out.push(left.remove(pick));
+    }
+    out
+}
+
+/// Does a blend of `size` fit beside the edge? Its setback (how far the blend reaches into
+/// each face, square to the edge) must stay on both faces all along the edge. `axis_room` is,
+/// for a round edge, how far its flat face may run toward the axis before crossing it.
+fn fits(b: &Body, e: EdgeId, kind: BlendKind, size: f64, theta: f64, axis_room: Option<(FaceId, f64)>) -> Result<(), KernelError> {
+    let setback = match kind {
+        BlendKind::Fillet => size / (theta / 2.0).tan(),
+        BlendKind::Chamfer => size,
+    };
+    let largest = |room: f64| match kind {
+        BlendKind::Fillet => room * (theta / 2.0).tan(),
+        BlendKind::Chamfer => room,
+    };
+    let ed = &b.edges[e.ix()];
+    let mut polys: Vec<(FaceId, FacePoly)> = Vec::new();
+    let mut worst: Option<(f64, FaceId)> = None;
+    for k in 1..8 {
+        let t = ed.t0 + (ed.t1 - ed.t0) * k as f64 / 8.0;
+        let p = ed.curve.eval(t);
+        for s in sides(b, e, t)? {
+            if !polys.iter().any(|(f, _)| *f == s.face) {
+                let loops = face_loops(b, s.face);
+                polys.push((s.face, FacePoly::new(&loops, b.surface_of(s.face))));
+            }
+            let fp = &polys.iter().find(|(f, _)| *f == s.face).unwrap().1;
+            let surf = b.surface_of(s.face);
+            let on = |d: f64| point_on_face(surf, fp, p + s.inward * d, 1e-6);
+            let mut room = setback;
+            if let Some((f, r)) = axis_room
+                && f == s.face
+            {
+                room = room.min(r);
+            }
+            // Walk in; the face ends between the last point on it and the first off it.
+            const STEPS: usize = 16;
+            let mut exit = None;
+            for j in 1..=STEPS {
+                let d = setback * j as f64 / STEPS as f64;
+                if !on(d) {
+                    let (mut lo, mut hi) = (setback * (j - 1) as f64 / STEPS as f64, d);
+                    for _ in 0..30 {
+                        let m = (lo + hi) / 2.0;
+                        if on(m) { lo = m } else { hi = m }
+                    }
+                    exit = Some(lo);
+                    break;
+                }
+            }
+            let room = exit.map_or(room, |x| room.min(x));
+            if room < setback - tol::LINEAR && worst.is_none_or(|(w, _)| room < w) {
+                worst = Some((room, s.face));
+            }
+        }
+    }
+    if let Some((room, f)) = worst {
+        let [s1, s2] = sides(b, e, (ed.t0 + ed.t1) / 2.0)?;
+        let other = if s1.face == f { s2.face } else { s1.face };
+        return Err(KernelError::new(format!(
+            "a {} of {} mm does not fit on the edge between {} and {}: {} is only {} mm wide there",
+            kind.name(),
+            short(size),
+            b.faces[f.ix()].tag,
+            b.faces[other.ix()].tag,
+            b.faces[f.ix()].tag,
+            short(room)
+        ))
+        .hint(format!("the largest {} that fits there is just under {} mm", kind.name(), short(largest(room)))));
+    }
+    Ok(())
+}
+
+fn short(x: f64) -> String {
+    let s = format!("{x:.2}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// Is the edge smooth, its two faces tangent along it (a seam, or where a flat side runs into
+/// a rounded corner)? Such an edge has no corner to round or bevel.
+pub fn edge_is_smooth(b: &Body, e: EdgeId) -> bool {
+    let ed = &b.edges[e.ix()];
+    match sides(b, e, (ed.t0 + ed.t1) / 2.0) {
+        Ok([s1, s2]) => s1.normal.dot(s2.normal) > 1.0 - 1e-6,
+        Err(_) => true,
+    }
+}
+
+/// Round blends that meet at a sharp corner need the kernel's general intersector: say so
+/// plainly, with the way around it.
+fn corner(e: KernelError, kind: BlendKind) -> KernelError {
+    if !e.message.starts_with("cannot intersect") {
+        return e;
+    }
+    let which = e.message.strip_prefix("cannot intersect ").and_then(|r| r.split(':').next()).map(|r| format!(" (where {})", r.replace(" with ", " meets "))).unwrap_or_default();
+    KernelError::new(format!("{}s that meet at a sharp corner, or run into an earlier round blend there, are not built yet{which}", kind.name())).hint(
+        "round the corner's other edges first so these edges meet smoothly (fillet the upright edges there, or start from a rounded_box), then fillet the top or bottom outline as one loop; or leave out the edges at that corner",
+    )
+}
+
+fn too_big(e: KernelError, kind: BlendKind, size: f64) -> KernelError {
+    if e.hint.is_some() {
+        return e;
+    }
+    e.hint(format!("a {} of {size} mm may be too big for these edges; try a smaller size", kind.name()))
+}
+
+/// Is this a sharp outside edge (the material between its faces less than a half turn)?
+/// False for inside (concave) edges and for smooth ones.
+pub fn edge_is_sharp_outside(b: &Body, e: EdgeId) -> bool {
+    let ed = &b.edges[e.ix()];
+    match sides(b, e, (ed.t0 + ed.t1) / 2.0) {
+        Ok([s1, s2]) => s1.normal.dot(s2.normal) < 1.0 - 1e-6 && (s1.inward + s2.inward).dot(s1.normal) < -1e-9,
+        Err(_) => false,
+    }
+}
+
+/// The two faces of an edge, each with its outward normal at the edge and the direction
+/// that leads from the edge into the face.
+struct Side {
+    face: FaceId,
+    normal: Vec3,
+    inward: Vec3,
+}
+
+fn sides(b: &Body, e: EdgeId, at: f64) -> Result<[Side; 2], KernelError> {
+    let uses: Vec<_> = b.coedges.iter().enumerate().filter(|(_, c)| c.edge == e).map(|(i, _)| i).collect();
+    if uses.len() != 2 {
+        return Err(KernelError::new(format!("edge {} is not between two faces", e.ix())));
+    }
+    let edge = &b.edges[e.ix()];
+    let p = edge.curve.eval(at);
+    let d = edge.curve.deriv(at).normalized();
+    let mut out = Vec::new();
+    for c in uses {
+        let ce = &b.coedges[c];
+        let face = b.loops[ce.loop_.ix()].face;
+        let s = b.surface_of(face);
+        let uv = s.project(p);
+        let n = s.normal(uv.x, uv.y) * if b.faces[face.ix()].sense { 1.0 } else { -1.0 };
+        // The face lies to the left of its coedges, seen from outside.
+        let along = if ce.forward { d } else { -d };
+        out.push(Side { face, normal: n, inward: n.cross(along).normalized() });
+    }
+    let b2 = out.pop().unwrap();
+    let a = out.pop().unwrap();
+    Ok([a, b2])
+}
+
+/// The tool for one edge; a straight edge's tool runs on `ext` past its start and end.
+fn edge_tool(b: &Body, e: EdgeId, ext: [f64; 2], trimmed: bool, kind: BlendKind, size: f64, feature: &str) -> Result<(Body, bool), KernelError> {
+    let edge = &b.edges[e.ix()];
+    let [s1, s2] = sides(b, e, (edge.t0 + edge.t1) / 2.0)?;
+    let tag = |f: FaceId| b.faces[f.ix()].tag.to_string();
+    let not_built = || {
+        KernelError::new(format!(
+            "{} between {} ({}) and {} ({}) is not built yet",
+            kind.name(),
+            tag(s1.face),
+            b.surface_of(s1.face).kind(),
+            tag(s2.face),
+            b.surface_of(s2.face).kind()
+        ))
+        .hint("fillets and chamfers work on straight edges between flat faces, and on round edges where a flat face meets a round one square-on")
+    };
+    match (edge.curve, b.surface_of(s1.face), b.surface_of(s2.face)) {
+        (Curve::Line { dir, .. }, Surface::Plane { .. }, Surface::Plane { .. }) => {
+            let p0 = edge.curve.eval(edge.t0);
+            let len = edge.t1 - edge.t0;
+            let d = dir.normalized();
+            let convex = (s1.inward + s2.inward).dot(s1.normal) < 0.0;
+            let cos = s1.inward.dot(s2.inward).clamp(-1.0, 1.0);
+            let theta = cos.acos(); // opening of the wedge between the faces
+            if theta > PI - 1e-6 || theta < 1e-6 {
+                return Err(KernelError::new(format!("the faces at edge {} are flat to each other; there is no corner to {}", e.ix(), kind.name())));
+            }
+            fits(b, e, kind, size, theta, None)?;
+            // Section frame: x into face 1, z along the edge.
+            let frame = Frame { origin: p0, x: s1.inward, y: d.cross(s1.inward), z: d };
+            let t2 = v2(s2.inward.dot(frame.x), s2.inward.dot(frame.y));
+            let margin = if kind == BlendKind::Fillet && trimmed { (0.1 * size).min(0.1) } else { 0.0 };
+            let profile = corner_profile(kind, size, theta, t2, margin)?;
+            let frame = Frame { origin: frame.origin - d * ext[0], ..frame };
+            let tool = extrude(&frame, &profile, len + ext[0] + ext[1], &ExtrudeNames { feature, top: "end", bottom: "start" })?;
+            Ok((tool, convex))
+        }
+        (Curve::Circle { frame: cf, radius }, a, c) if round_pair(a, c, &cf, radius) => {
+            // Work in the meridian half-plane (rho, h) about the circle's axis: the edge is
+            // the point (radius, 0); revolve the corner profile over the edge's arc.
+            let tm = (edge.t0 + edge.t1) / 2.0;
+            let radial = cf.x * tm.cos() + cf.y * tm.sin();
+            let to2 = |d: Vec3| v2(d.dot(radial), d.dot(cf.z)).normalized();
+            let (a2, b2) = (to2(s1.inward), to2(s2.inward));
+            let convex = (s1.inward + s2.inward).dot(s1.normal) < 0.0;
+            let theta = a2.dot(b2).clamp(-1.0, 1.0).acos();
+            if theta > PI - 1e-6 || theta < 1e-6 {
+                return Err(KernelError::new(format!("the faces at edge {} are flat to each other; there is no corner to {}", e.ix(), kind.name())));
+            }
+            // A flat face running toward the axis must not cross it.
+            let flat = if matches!(b.surface_of(s1.face), Surface::Plane { .. }) { (s1.face, a2) } else { (s2.face, b2) };
+            let room = if flat.1.x < -0.5 { Some((flat.0, radius)) } else { None };
+            fits(b, e, kind, size, theta, room)?;
+            let x = a2;
+            let y = v2(-a2.y, a2.x);
+            let local = v2(b2.dot(x), b2.dot(y));
+            let corner = corner_profile(kind, size, theta, local, 0.0)?;
+            let rot = a2.y.atan2(a2.x);
+            let place = |p: Vec2| v2(radius, 0.0) + x * p.x + y * p.y;
+            let segs = corner
+                .outer
+                .segs
+                .iter()
+                .map(|sg| match sg {
+                    Seg::Line { a, b: bb, role } => Seg::Line { a: place(*a), b: place(*bb), role: role.clone() },
+                    Seg::Arc { c, r, a0, sweep, role } => Seg::Arc { c: place(*c), r: *r, a0: a0 + rot, sweep: *sweep, role: role.clone() },
+                })
+                .collect();
+            let profile = Profile { outer: ProfileLoop { segs }, holes: vec![] };
+            let x0 = cf.x * edge.t0.cos() + cf.y * edge.t0.sin();
+            let frame = Frame { origin: cf.origin, x: x0, y: cf.z.cross(x0), z: cf.z };
+            let tool = revolve(&frame, &profile, edge.t1 - edge.t0, &RevolveNames { feature, start: "start", end: "end" })?;
+            Ok((tool, convex))
+        }
+        _ => Err(not_built()),
+    }
+}
+
+/// If straight edge `e` ends (end `k`: 0 start, 1 end) at `v` on a corner where another
+/// picked straight edge `o` turns back across the region the tools live in (or, for inside
+/// edges, turns in): `o`, the normal of the half-space to trim `e`'s tool with, and whether
+/// the tool must first run on past the corner.
+fn mitre_partner(b: &Body, e: EdgeId, k: usize, v: VertexId, picked: &[EdgeId]) -> Option<(EdgeId, Vec3, bool)> {
+    let ed = &b.edges[e.ix()];
+    let at = if k == 0 { ed.t0 } else { ed.t1 };
+    let [s1, s2] = sides(b, e, at).ok()?;
+    if !matches!((b.surface_of(s1.face), b.surface_of(s2.face)), (Surface::Plane { .. }, Surface::Plane { .. })) {
+        return None;
+    }
+    let convex = (s1.inward + s2.inward).dot(s1.normal) < 0.0;
+    let dir = ed.curve.deriv(at).normalized();
+    let out = if k == 0 { -dir } else { dir };
+    let faces = [s1.face, s2.face];
+    let normals = [s1.normal, s2.normal];
+    for &o in picked {
+        let oe = &b.edges[o.ix()];
+        if o == e || !(oe.start == v || oe.end == v) || oe.start == oe.end || !matches!(oe.curve, Curve::Line { .. }) {
+            continue;
+        }
+        let of = b.edge_faces(o);
+        if of.len() != 2 {
+            continue;
+        }
+        let common: Vec<usize> = (0..2).filter(|&i| of.contains(&faces[i])).collect();
+        if common.len() != 1 {
+            continue;
+        }
+        let Some(&f) = of.iter().find(|&&f| f != faces[common[0]]) else { continue };
+        let s = b.surface_of(f);
+        if !matches!(s, Surface::Plane { .. }) {
+            continue;
+        }
+        let p = b.vertices[v.ix()].point;
+        let uv = s.project(p);
+        let n_f = s.normal(uv.x, uv.y) * if b.faces[f.ix()].sense { 1.0 } else { -1.0 };
+        // Beyond the corner lies material (convex edges) or open space (concave edges).
+        let turns_back = if convex { n_f.dot(out) < -1e-6 } else { n_f.dot(out) > 1e-6 };
+        let turns_in = !convex && n_f.dot(out) < -1e-6;
+        let n_so = normals[1 - common[0]];
+        // Turning back: run on past the corner and trim. Inside edges meeting at an inside
+        // corner (a sharp pocket's floor): the tools already overlap; trim each to its half.
+        let nb = if convex || turns_in { n_so - n_f } else { n_f - n_so };
+        if (turns_back || turns_in) && nb.length() > 1e-9 {
+            return Some((o, nb.normalized(), turns_back));
+        }
+    }
+    None
+}
+
+/// A flat face across a circle's axis and a round face about that axis (either order).
+fn round_pair(a: &Surface, b: &Surface, cf: &Frame, radius: f64) -> bool {
+    let flat = |s: &Surface| matches!(*s, Surface::Plane { frame } if frame.z.cross(cf.z).length() < 1e-9);
+    let round = |s: &Surface| match *s {
+        Surface::Cylinder { frame, radius: r } => {
+            let off = cf.origin - frame.origin;
+            frame.z.cross(cf.z).length() < 1e-9 && (off - frame.z * off.dot(frame.z)).length() < 1e-6 && (r - radius).abs() < 1e-6
+        }
+        _ => false,
+    };
+    (flat(a) && round(b)) || (round(a) && flat(b))
+}
+
+/// The corner region in the section plane: from the edge (origin) along face 1 (+x) and
+/// face 2 (direction `t2`), closed by the blend. The wedge opening is `theta` < pi.
+fn corner_profile(kind: BlendKind, size: f64, theta: f64, t2: Vec2, margin: f64) -> Result<Profile, KernelError> {
+    let x = v2(1.0, 0.0);
+    let line = |a: Vec2, b: Vec2, role: &str| Seg::Line { a, b, role: role.into() };
+    let segs = match kind {
+        BlendKind::Chamfer => {
+            let (a, c) = (x * size, t2 * size);
+            vec![line(v2(0.0, 0.0), a, "tool1"), line(a, c, "face"), line(c, v2(0.0, 0.0), "tool2")]
+        }
+        BlendKind::Fillet => {
+            let setback = size / (theta / 2.0).tan();
+            let bis = (x + t2).normalized();
+            let c = bis * (size / (theta / 2.0).sin());
+            let (p1, p2) = (x * setback, t2 * setback);
+            let a1 = (p1.y - c.y).atan2(p1.x - c.x);
+            let a2 = (p2.y - c.y).atan2(p2.x - c.x);
+            // The arc that bulges toward the edge: its middle points along -bis from the center.
+            let mut sweep = (a2 - a1).rem_euclid(TAU);
+            let mid = a1 + sweep / 2.0;
+            if v2(mid.cos(), mid.sin()).dot(bis) > 0.0 {
+                sweep -= TAU;
+            }
+            if margin > 0.0 {
+                // Run out past both faces by `margin`, so the arc ends square to the tool's
+                // sides instead of tangent to them.
+                let o1 = v2(0.0, -t2.y.signum());
+                let mut o2 = v2(-t2.y, t2.x);
+                if o2.dot(x) > 0.0 {
+                    o2 = -o2;
+                }
+                let (a, bb) = (p1 + o1 * margin, p2 + o2 * margin);
+                // Corner: o1*m + s*x = o2*m + u*t2.
+                let rhs = (o2 - o1) * margin;
+                let det = x.x * (-t2.y) - x.y * (-t2.x);
+                let sx = (rhs.x * (-t2.y) - rhs.y * (-t2.x)) / det;
+                let corner = o1 * margin + x * sx;
+                vec![
+                    line(corner, a, "tool1"),
+                    line(a, p1, "tool1"),
+                    Seg::Arc { c, r: size, a0: a1, sweep, role: "face".into() },
+                    line(p2, bb, "tool2"),
+                    line(bb, corner, "tool2"),
+                ]
+            } else {
+                vec![
+                    line(v2(0.0, 0.0), p1, "tool1"),
+                    Seg::Arc { c, r: size, a0: a1, sweep, role: "face".into() },
+                    line(p2, v2(0.0, 0.0), "tool2"),
+                ]
+            }
+        }
+    };
+    let _ = v3;
+    Ok(Profile { outer: ProfileLoop { segs }, holes: vec![] })
+}

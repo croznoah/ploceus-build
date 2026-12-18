@@ -1,0 +1,27 @@
+design sd_card_box "Small box with a push-on lid for a stack of SD cards (32 x 24 x 2.1 mm each)"
+
+param cards  = 5   in 1..10      // number of cards stacked flat
+param wall   = 2   in 1.6..4
+param floor  = 1.6 in 1.2..3
+param gap    = 0.2 in 0.1..0.5   // fit clearance of the lid plug
+let card_l = 32
+let card_w = 24
+let card_t = 2.1
+let inner_l = card_l + 2
+let inner_w = card_w + 2
+let depth   = cards * card_t + 1.5
+let outer   = size(inner_l + 2*wall, inner_w + 2*wall)
+
+part box material PLA {
+  body    = rounded_box(outer, h: depth + floor, r: 3)
+  cavity  = cut pocket(inset: wall, depth: depth, r: 1) on body.top
+  notches = cut cylinder(d: 14, h: wall) on body.side(+x) at {z: depth + floor} through   // finger notch in both end walls
+}
+
+part lid material PLA {
+  plate = rounded_plate(outer, t: 1.6, r: 3)
+  plug  = add rounded_box(size(inner_l - 2*gap, inner_w - 2*gap), h: 2.5, r: 1 - gap) on plate.top
+  relief = cut pocket(inset: 1.2, depth: 2.5, r: 0.5) on plug.top
+}
+
+check single_solid(box, lid)

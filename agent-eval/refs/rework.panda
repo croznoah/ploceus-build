@@ -6,5 +6,5 @@ part box material PETG {
   usb    = cut slot(12, 4) on body.side(-x) at {z: 9} through wall
 }
 part lid material PETG {
-  plate = rounded_plate(80, 60, t: 2, r: 4)
+  plate = rounded_plate(80, 60, t: 2, r: 4) at {x: 0, y: 0, z: 35}
 }

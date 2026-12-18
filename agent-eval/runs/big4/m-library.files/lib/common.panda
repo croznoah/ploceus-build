@@ -1,0 +1,27 @@
+// Reusable parts for small electronics boxes.
+// Components only see their arguments, so sizes are passed in.
+
+// Screw boss with a tapped M2.5 pilot hole. Stand it on a floor: `add boss_m25(h: 5) on cav.floor at pts`
+component boss_m25(h, d: 6, depth: 6) {
+  body  = cylinder(d: d, h: h)
+  pilot = cut hole(M2.5 tap, depth: min(depth, h)) on body.top
+}
+
+// Same for M3.
+component boss_m3(h, d: 7, depth: 6) {
+  body  = cylinder(d: d, h: h)
+  pilot = cut hole(M3 tap, depth: min(depth, h)) on body.top
+}
+
+// Round recess for a self-adhesive rubber foot. `cut foot_recess() on body.bottom at pts`
+// d = foot diameter (+0.4 clearance added), depth = foot thickness to sink in.
+component foot_recess(d: 10, depth: 1) {
+  pocket = cylinder(d: d + 0.4, h: depth)
+}
+
+// Vent grille of n parallel slots, each l long and w wide, pitch apart (slots run along y).
+// `cut vent_grille(n: 6, l: 20, w: 2, pitch: 4, depth: 3) on lid.top at {x: 0, y: 0}`
+// depth must be at least the thickness of the part it is cut through.
+component vent_grille(n, l, w, pitch, depth) {
+  slots = box(w, l, h: depth) at row(n, pitch)
+}

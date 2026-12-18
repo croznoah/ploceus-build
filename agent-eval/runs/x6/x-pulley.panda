@@ -1,0 +1,24 @@
+design vbelt_pulley "V-belt pulley, 60 mm OD, D-bore with hub and set screw"
+
+param od       = 60 in 40..100
+param width    = 16 in 10..30
+param bore_d   = 8  in 4..12
+param flat_in  = 0.5 in 0.2..1.5
+param hub_d    = 20 in 12..30
+param hub_ext  = 8  in 4..20
+param groove_w = 10 in 6..14
+param groove_d = 8  in 4..12
+
+let r  = od / 2
+let zc = width / 2
+
+part pulley material Aluminum {
+  body  = cylinder(d: od, h: width)
+  hub   = add cylinder(d: hub_d, h: hub_ext) on body.top
+  bore  = cut hole(d: bore_d) on body.bottom through
+  dflat = add box(2.5, 6, h: width + hub_ext) at {x: bore_d / 2 - flat_in + 1.25, y: 0, z: 0} along +z
+  grub  = cut hole(M3 tap, depth: hub_d / 2) at {x: 0, y: 0, z: width + hub_ext / 2} along +y
+  vgroove = cut revolve(polygon([r + 1, zc - groove_w / 2 - 1], [r, zc - groove_w / 2], [r - groove_d, zc - 1], [r - groove_d, zc + 1], [r, zc + groove_w / 2], [r + 1, zc + groove_w / 2 + 1])) on body.bottom
+}
+
+check single_solid(pulley)

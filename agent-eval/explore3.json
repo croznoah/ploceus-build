@@ -1,0 +1,32 @@
+[
+ {
+  "id": "x-funnel",
+  "tier": 9,
+  "prompt": "Make a funnel in design.panda: a cone 80 mm across at the top narrowing to 20 mm at the bottom over 60 mm of height, then a 20 mm diameter spout 30 mm long below it, all hollow with 1.5 mm walls, open at both ends.",
+  "parts": []
+ },
+ {
+  "id": "x-hook",
+  "tier": 9,
+  "prompt": "Make a wall hook in design.panda: a 40 x 60 x 4 mm back plate with two countersunk M4 screw holes 40 mm apart on its centre line, and a hook arm 10 mm wide and 6 mm thick that sticks straight out 35 mm from the lower part of the plate and then turns up 15 mm at its end. Round the arm's outer corner with a 6 mm radius.",
+  "parts": []
+ },
+ {
+  "id": "x-gear",
+  "tier": 9,
+  "prompt": "Make a spur gear in design.panda: 20 teeth, module 2 (so 40 mm pitch diameter), 8 mm thick, with an 8 mm bore and a 3 mm wide keyway, and four 8 mm lightening holes on a 24 mm circle.",
+  "parts": []
+ },
+ {
+  "id": "x-clip",
+  "tier": 9,
+  "prompt": "Make a cable clip in design.panda that screws to a desk: a 30 x 15 x 3 mm base tab with an M3 countersunk hole near one end, and at the other end a C-shaped ring that holds an 8 mm cable: 8 mm inside diameter, 2 mm wall, 10 mm wide, with a 5 mm gap at the top so the cable can be pressed in.",
+  "parts": []
+ },
+ {
+  "id": "x-tray",
+  "tier": 9,
+  "prompt": "Make a desk organiser tray in design.panda: 200 x 120 x 40 mm outside with 8 mm rounded vertical corners, 2 mm walls and floor, open at the top, divided inside into three compartments along its length by two 2 mm thick walls, and with a 1 mm fillet round the top rim.",
+  "parts": []
+ }
+]

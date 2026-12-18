@@ -1,0 +1,170 @@
+[
+ {
+  "id": "o-bookend",
+  "prompt": "A bookend for a shelf of paperbacks.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   }
+  ]
+ },
+ {
+  "id": "o-headphones",
+  "prompt": "A stand to hang over-ear headphones on my desk.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "size_sorted2",
+    "range": [
+     150,
+     320
+    ]
+   }
+  ]
+ },
+ {
+  "id": "o-toothbrush",
+  "prompt": "A toothbrush holder for four toothbrushes.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "holes",
+    "range": [
+     0,
+     20
+    ]
+   }
+  ]
+ },
+ {
+  "id": "o-doorstop",
+  "prompt": "A wedge door stop with a grip.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   }
+  ]
+ },
+ {
+  "id": "o-router",
+  "prompt": "A wall bracket to hold a small Wi-Fi router that is 180 x 120 x 30 mm, standing on its edge.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   }
+  ]
+ },
+ {
+  "id": "o-dicetower",
+  "prompt": "A dice tower.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "size_z",
+    "range": [
+     80,
+     300
+    ]
+   }
+  ]
+ },
+ {
+  "id": "o-pegboard",
+  "prompt": "A pegboard hook that holds a pair of scissors. The pegboard has 6 mm holes 25 mm apart.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   }
+  ]
+ },
+ {
+  "id": "o-edit-mug",
+  "judge": true,
+  "steps": [
+   "Make a mug for tea, about 350 ml.",
+   "Make the handle big enough for three fingers.",
+   "Add a lid that sits on top and has a small knob."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "parts",
+    "range": [
+     2,
+     2
+    ]
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   }
+  ]
+ }
+]

@@ -1,0 +1,19 @@
+design coffee_mug "Coffee mug, about 350 ml, with a C handle"
+
+param mug_d   = 82 in 70..100    // outside diameter
+param mug_h   = 95 in 70..130    // overall height
+param wall    = 3  in 2..5
+param grip_r  = 25 in 18..35     // inner radius of the handle loop
+param bar     = 12 in 8..16      // handle bar thickness
+param handle_z = 50 in 40..70    // height of the handle centre
+
+let ring_x = mug_d/2 - wall/2    // handle ends sit in the middle of the wall
+
+part mug material PETG {
+  body    = cylinder(d: mug_d, h: mug_h)
+  foot    = fillet body.bottom.edges 5
+  walls   = shell body.top wall
+  handle  = add revolve(polygon([grip_r, -bar/2, bar/2], [grip_r + bar, -bar/2, bar/2], [grip_r + bar, bar/2, bar/2], [grip_r, bar/2, bar/2]), angle: 180, start: -90) at {x: ring_x, y: 0, z: handle_z} along -y
+}
+
+check single_solid(mug)

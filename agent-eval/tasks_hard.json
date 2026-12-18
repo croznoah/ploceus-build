@@ -1,0 +1,548 @@
+[
+ {
+  "id": "h-mug",
+  "prompt": "Design a coffee mug.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "parts",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "holes",
+    "range": [
+     1,
+     3
+    ]
+   },
+   {
+    "what": "size_z",
+    "range": [
+     70,
+     140
+    ]
+   },
+   {
+    "what": "size_sorted1",
+    "range": [
+     55,
+     120
+    ]
+   },
+   {
+    "what": "fill",
+    "range": [
+     0,
+     0.45
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-phonestand",
+  "prompt": "Make a phone stand for my desk that holds a phone in landscape at a comfortable viewing angle.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "size_sorted2",
+    "range": [
+     50,
+     220
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-hook",
+  "prompt": "I need a wall hook for hanging a backpack. It screws to the wall with two screws.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "holes",
+    "range": [
+     2,
+     6
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-sdbox",
+  "prompt": "A small box with a separate lid for storing a few SD cards.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "parts",
+    "range": [
+     2,
+     2
+    ]
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-pencilcup",
+  "prompt": "A pencil cup with a hexagonal outside.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "size_z",
+    "range": [
+     60,
+     160
+    ]
+   },
+   {
+    "what": "fill",
+    "range": [
+     0,
+     0.6
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-knob",
+  "prompt": "A replacement knob for a 6 mm D-shaft on my stove, about 35 mm across, with ridges for grip.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "size_sorted2",
+    "range": [
+     30,
+     42
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-planter",
+  "prompt": "A small planter pot with a drainage hole, and a saucer for it to stand in.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "parts",
+    "range": [
+     2,
+     2
+    ]
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "part": "largest",
+    "what": "holes",
+    "range": [
+     1,
+     20
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-rpi",
+  "prompt": "A case for a Raspberry Pi 4 (just the bottom half), with standoffs for its mounting holes and openings for its ports.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "size_sorted1",
+    "range": [
+     58,
+     80
+    ]
+   },
+   {
+    "what": "size_sorted2",
+    "range": [
+     87,
+     110
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-soapdish",
+  "prompt": "A soap dish with slots so the water drains away.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "holes",
+    "range": [
+     3,
+     60
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-lego",
+  "prompt": "A LEGO-compatible 2x4 brick.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "size_sorted0",
+    "range": [
+     11.0,
+     11.6
+    ]
+   },
+   {
+    "what": "size_sorted1",
+    "range": [
+     15.6,
+     16.0
+    ]
+   },
+   {
+    "what": "size_sorted2",
+    "range": [
+     31.6,
+     32.0
+    ]
+   },
+   {
+    "what": "fill",
+    "range": [
+     0.15,
+     0.6
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-gears",
+  "prompt": "Two spur gears that mesh with a 2:1 ratio, module 1.5, each with a 5 mm bore, positioned so that they mesh.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "parts",
+    "range": [
+     2,
+     2
+    ]
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-drawerpull",
+  "prompt": "A drawer pull handle for screws 96 mm apart, screwed in from behind.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "size_sorted2",
+    "range": [
+     100,
+     170
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-hexkeys",
+  "prompt": "A desk stand that holds a set of hex keys from 1.5 to 10 mm upright.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-cableclip",
+  "prompt": "A clip that sticks to the underside of my desk with tape and holds three USB cables side by side.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-funnel",
+  "prompt": "A small funnel for filling a water bottle.",
+  "judge": true,
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "holes",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "fill",
+    "range": [
+     0,
+     0.4
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-edit-enclosure",
+  "start": "refs/sensor_box_start.panda",
+  "judge": true,
+  "steps": [
+   "The board is actually 65 x 45 mm. Update the design.",
+   "Make the box look less boxy and more finished.",
+   "Add ventilation to the lid.",
+   "I want to screw the box to a wall now."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "parts",
+    "range": [
+     2,
+     2
+    ]
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "step": 1,
+    "part": "largest",
+    "what": "size_sorted2",
+    "ratio_to_step": 0,
+    "range": [
+     1.4,
+     1.85
+    ]
+   },
+   {
+    "part": "smallest",
+    "what": "holes",
+    "range": [
+     8,
+     200
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-edit-organizer",
+  "judge": true,
+  "steps": [
+   "Make a desk organizer with three compartments for pens and pencils.",
+   "Make the middle compartment twice as wide as the others.",
+   "Add a slot at the front for a phone to stand in.",
+   "Round off all the outside edges so it is nicer to touch."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   }
+  ]
+ },
+ {
+  "id": "h-edit-bracket",
+  "start": "refs/bracket.panda",
+  "judge": true,
+  "steps": [
+   "This bracket bends too easily under load. Make it sturdier without making it bigger overall.",
+   "The holes need to fit M5 screws now, and the two holes in the upright part should be 30 mm apart."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "volume",
+    "ratio_to_step": 0,
+    "range": [
+     1.05,
+     3.0
+    ]
+   },
+   {
+    "what": "size_sorted2",
+    "ratio_to_step": 0,
+    "range": [
+     0.98,
+     1.02
+    ]
+   },
+   {
+    "what": "size_sorted1",
+    "ratio_to_step": 0,
+    "range": [
+     0.98,
+     1.02
+    ]
+   },
+   {
+    "what": "holes",
+    "range": [
+     4,
+     4
+    ]
+   }
+  ]
+ }
+]

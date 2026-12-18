@@ -27,6 +27,36 @@ pub enum Value {
     Faces(PartRef, String, Vec<String>),
     Part(usize),
     Shape(Box<Shape>),
+    /// Edges of the current part, chosen by the faces they bound.
+    Edges(Vec<EdgeSel>),
+}
+
+/// Faces of one feature: all of them, or those with the given roles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FaceSel {
+    pub feature: String,
+    pub roles: Option<Vec<String>>,
+}
+
+impl FaceSel {
+    pub fn show(&self) -> String {
+        match &self.roles {
+            None => self.feature.clone(),
+            Some(r) => format!("{}.{}", self.feature, r.join(",")),
+        }
+    }
+}
+
+/// Edges on a face of `a` (and, with `b`, where it meets a face of `b`), optionally only
+/// straight ones along an axis.
+#[derive(Clone, Debug)]
+pub struct EdgeSel {
+    pub a: Vec<FaceSel>,
+    pub b: Option<Vec<FaceSel>>,
+    pub along: Option<String>,
+    /// Planes the edges must lie in (filled when a selector names a face that is not part
+    /// of the body, like a cut's `opening`: its rim on the face the cut was made in).
+    pub planes: Vec<(panda_geom::Vec3, panda_geom::Vec3)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +79,29 @@ pub enum ShapeKind {
     Prism(Profile),
     /// Inset copy of the face it is placed on.
     Pocket { inset: f64, r: f64 },
+    /// A round shape about the placement normal, from its radius at the face (`r0`) to its
+    /// radius at the far end (`r1`): a cone or frustum.
+    Cone { r0: f64, r1: f64 },
+    /// A drilled hole with a countersunk or counterbored head.
+    Hole { r: f64, head: Head },
+    /// A profile turned about the placement normal: x is the distance from the axis, y the
+    /// height (into the part for cuts).
+    Revolve { profile: Profile, angle: f64, start: f64 },
+    /// A ball centred on the placement point (a first feature stands on z = 0).
+    Ball { r: f64 },
+    /// A spherical cap: base circle of radius `a` on the face, `h` high (or deep).
+    Dome { a: f64, h: f64 },
+    /// A user's `component`, with its arguments: built in its own frame (z = 0 on the face
+    /// it stands on, +z out of it), then placed like any shape.
+    Component { name: String, args: Vec<(String, Value)> },
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Head {
+    /// 90-degree countersink to this radius at the face.
+    Csk { r: f64 },
+    /// Counterbore of this radius and depth.
+    Cbore { r: f64, depth: f64 },
 }
 
 impl Value {
@@ -69,6 +122,7 @@ impl Value {
             Value::Faces(_, n, r) => format!("face `{n}.{}`", r.join(",")),
             Value::Part(_) => "a part".into(),
             Value::Shape(_) => "a shape".into(),
+            Value::Edges(_) => "edges".into(),
         }
     }
 

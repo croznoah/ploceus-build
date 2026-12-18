@@ -23,6 +23,19 @@ pub enum Surface {
 }
 
 impl Surface {
+    /// The same surface moved rigidly: `p` (right-handed) takes local coordinates to world.
+    pub fn placed(&self, p: &Frame) -> Surface {
+        let mut s = *self;
+        match &mut s {
+            Surface::Plane { frame }
+            | Surface::Cylinder { frame, .. }
+            | Surface::Cone { frame, .. }
+            | Surface::Sphere { frame, .. }
+            | Surface::Torus { frame, .. } => *frame = p.compose(frame),
+        }
+        s
+    }
+
     pub fn frame(&self) -> &Frame {
         match self {
             Surface::Plane { frame }
@@ -154,6 +167,40 @@ impl Surface {
     /// in v: such faces triangulate exactly from boundary samples alone.
     pub fn ruled_in_v(&self) -> bool {
         matches!(self, Surface::Plane { .. } | Surface::Cylinder { .. } | Surface::Cone { .. })
+    }
+
+    /// Implicit equation G(p) = 0 of the surface and its gradient, for the quadrics (plane,
+    /// cylinder, cone, sphere). G is a polynomial of degree <= 2, so along a line it is a
+    /// quadratic. None for the torus (degree 4).
+    pub fn implicit(&self, p: Vec3) -> Option<(f64, Vec3)> {
+        match *self {
+            Surface::Plane { frame } => Some(((p - frame.origin).dot(frame.z), frame.z)),
+            Surface::Cylinder { frame, radius } => {
+                let q = p - frame.origin;
+                let perp = q - frame.z * q.dot(frame.z);
+                Some((perp.dot(perp) - radius * radius, perp * 2.0))
+            }
+            Surface::Cone { frame, radius, half_angle } => {
+                let q = p - frame.origin;
+                let h = q.dot(frame.z);
+                let perp = q - frame.z * h;
+                let t = half_angle.tan();
+                let rr = radius + h * t;
+                Some((perp.dot(perp) - rr * rr, perp * 2.0 - frame.z * (2.0 * rr * t)))
+            }
+            Surface::Sphere { frame, radius } => {
+                let q = p - frame.origin;
+                Some((q.dot(q) - radius * radius, q * 2.0))
+            }
+            Surface::Torus { frame, major, minor } => {
+                // (|q|^2 + R^2 - r^2)^2 - 4 R^2 |q_perp|^2, q_perp the part across the axis.
+                let q = p - frame.origin;
+                let perp = q - frame.z * q.dot(frame.z);
+                let k = q.dot(q) + major * major - minor * minor;
+                let g = k * k - 4.0 * major * major * perp.dot(perp);
+                Some((g, q * (4.0 * k) - perp * (8.0 * major * major)))
+            }
+        }
     }
 
     /// Same geometric surface (ignoring parameterisation and orientation), within tolerance.

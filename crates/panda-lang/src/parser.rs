@@ -6,8 +6,10 @@ use crate::diag::{Diag, Span, suggest};
 use crate::lexer::{Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
-pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "repeat", "mirror", "align", "to", "joint", "nut"];
-const ITEM_WORDS: &[&str] = &["design", "param", "let", "part", "component", "assembly", "check", "require", "hardware"];
+pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "align", "to", "joint", "nut"];
+const ITEM_WORDS: &[&str] = &["design", "use", "param", "let", "part", "component", "assembly", "check", "require", "hardware"];
+/// Words the parser reads that do nothing yet: not offered in fix lines.
+const UNBUILT: &[&str] = &["repeat", "mirror", "align", "to", "joint", "nut", "assembly", "hardware"];
 
 pub fn parse(src: &str) -> (File, Vec<Diag>) {
     let tokens = match lex(src) {
@@ -213,7 +215,21 @@ impl Parser {
                 Item::Let { name, value, span: start.to(self.prev_span()) }
             }
             "part" => Item::Part(self.part()?),
+            // `reference phone { … }` is `part phone reference { … }`.
+            "reference" if matches!(self.peek2(), Tok::Ident(_)) => {
+                let kw = Ident { name: "reference".into(), span: self.span() };
+                let mut p = self.part()?;
+                p.modifiers.insert(0, (kw, None));
+                Item::Part(p)
+            }
             "component" => Item::Component(self.component()?),
+            "use" => {
+                self.bump();
+                let Some(path) = self.opt_str() else {
+                    return Err(self.unexpected("a file name in quotes, e.g. use \"lib/fasteners.panda\""));
+                };
+                Item::Use { path, span: start.to(self.prev_span()) }
+            }
             "assembly" => self.assembly()?,
             "check" | "require" => {
                 self.bump();
@@ -230,7 +246,7 @@ impl Parser {
                 } else if let Some(s) = suggest(other, ITEM_WORDS.iter().copied()) {
                     d = d.fix(format!("did you mean `{s}`?"));
                 } else {
-                    d = d.fix(format!("items start with one of: {}", ITEM_WORDS.join(", ")));
+                    d = d.fix(format!("items start with one of: {} (a bought object: `part phone reference {{ … }}`)", ITEM_WORDS.iter().filter(|w| !UNBUILT.contains(w)).copied().collect::<Vec<_>>().join(", ")));
                 }
                 return Err(d);
             }
@@ -292,6 +308,10 @@ impl Parser {
         let mut modifiers = Vec::new();
         while !self.is_sym("{") {
             let key = self.ident("`{` to start the part's features")?;
+            if !matches!(key.name.as_str(), "reference" | "material" | "print") {
+                return Err(Diag::error("E0108", format!("`{}` is not something a part can be", key.name), key.span)
+                    .fix("after the part's name come only `reference` (a bought object) and `material PETG`: `part phone reference {`, `part box material PETG {`"));
+            }
             let value = if self.eat_sym(":") || key.name == "material" { Some(self.ident("a value")?) } else { None };
             modifiers.push((key, value));
         }
@@ -363,6 +383,31 @@ impl Parser {
                 let clauses = self.clauses()?;
                 FeatureOp::Dress { kind, edges, size, clauses }
             }
+            Tok::Ident(w) if w == "shell" => {
+                // `shell <open faces> <thickness>`, or `shell <thickness>` for a closed void.
+                let kind = self.ident("shell")?;
+                let mut first = self.additive()?;
+                // `shell a, b 2` opens several faces, like `shell [a, b] 2`.
+                if matches!(self.peek(), Tok::Sym(",")) {
+                    let mut items = vec![first];
+                    while matches!(self.peek(), Tok::Sym(",")) {
+                        self.bump();
+                        items.push(self.additive()?);
+                    }
+                    let span = items[0].span.to(items[items.len() - 1].span);
+                    first = Expr { kind: ExprKind::List(items), span };
+                }
+                if self.at_line_end() || matches!(self.peek(), Tok::Ident(w) if CLAUSE_WORDS.contains(&w.as_str())) {
+                    let span = first.span;
+                    let none = Expr { kind: ExprKind::List(vec![]), span };
+                    let clauses = self.clauses()?;
+                    FeatureOp::Dress { kind, edges: none, size: first, clauses }
+                } else {
+                    let size = self.additive()?;
+                    let clauses = self.clauses()?;
+                    FeatureOp::Dress { kind, edges: first, size, clauses }
+                }
+            }
             Tok::Ident(w) if w == "add" || w == "cut" || w == "intersect" => {
                 self.bump();
                 let mode = match w.as_str() {
@@ -391,10 +436,14 @@ impl Parser {
             if !CLAUSE_WORDS.contains(&w.as_str()) {
                 let span = self.span();
                 let mut d = Diag::error("E0106", format!("`{w}` is not a clause"), span);
-                d = match suggest(&w, CLAUSE_WORDS.iter().copied()) {
+                // Sizes go inside the shape's parentheses, not after it.
+                const SIZES: &[&str] = &["depth", "h", "height", "d", "r", "w", "t", "thickness", "width", "length"];
+                d = if SIZES.contains(&w.as_str()) {
+                    d.fix(format!("sizes go inside the shape's parentheses: `cut box(20, 10, {w}: 5) on …`, `hole(d: 3, depth: 6)`"))
+                } else { match suggest(&w, CLAUSE_WORDS.iter().copied()) {
                     Some(s) => d.fix(format!("did you mean `{s}`?")),
-                    None => d.fix(format!("clauses are: {}", CLAUSE_WORDS.join(", "))),
-                };
+                    None => d.fix(format!("clauses are: {}", CLAUSE_WORDS.iter().filter(|w| !UNBUILT.contains(w)).copied().collect::<Vec<_>>().join(", "))),
+                } };
                 return Err(d);
             }
             let kw = self.ident("a clause")?;

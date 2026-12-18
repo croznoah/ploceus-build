@@ -1,0 +1,13 @@
+design spur_gear "Spur gear, 20 teeth, module 2, 20 deg pressure angle"
+
+param teeth = 20 in 8..60
+param module_mm = 2 in 0.5..5
+param thickness = 8 in 2..30
+param bore = 8 in 2..20
+
+part gear material PETG {
+  body = gear(teeth: teeth, module: module_mm, h: thickness, pressure: 20deg)
+  shaft = cut hole(d: bore) on body.top through
+}
+
+check single_solid(gear)

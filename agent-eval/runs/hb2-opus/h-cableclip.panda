@@ -1,0 +1,24 @@
+design usb_cable_clip "Under-desk clip that holds three USB cables side by side, stuck on with tape"
+
+param cable_d = 4    in 3..6      // typical USB cable jacket 3.5-4.5 mm
+param pitch   = 10   in 7..15     // centre-to-centre spacing of the cables
+param length  = 20   in 12..40    // along the cables (y); also the tape pad depth
+param roof    = 2.2  in 1.6..4    // material between channels and the desk
+
+let chan_d  = cable_d + 0.6       // loose fit so cables slide
+let gap     = cable_d * 0.75      // snap-in opening, narrower than the cable
+let width   = 3 * pitch + 4
+let chan_z  = chan_d / 2 + 2.2    // channel centre height above the bottom
+let height  = chan_z + chan_d / 2 + roof
+let chans   = [{x: -pitch, z: chan_z}, {x: 0, z: chan_z}, {x: pitch, z: chan_z}]
+
+// Modelled upside down from use: the top face (z = height) is the tape pad
+// against the desk underside; the cables snap in from the bottom face.
+part clip material PETG {
+  body     = rounded_box(width, length, h: height, r: 3)
+  channels = cut hole(d: chan_d) on body.side(-y) at chans through
+  mouths   = cut box(gap, length + 2, h: chan_z) on body.bottom at [{x: -pitch}, {x: 0}, {x: pitch}]
+  soften   = fillet body.bottom.edges 1
+}
+
+check single_solid(clip)

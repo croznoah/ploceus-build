@@ -1,0 +1,8 @@
+design mug "Coffee mug, ~350 ml"
+// Needs: ~80 mm dia, 95 high, 3.5 mm walls, 5 mm floor, handle with >=30 mm finger opening, one solid, flat base.
+part mug material PETG {
+  body   = cylinder(d: 80, h: 95)
+  handle = add tube(od: 64, id: 38, h: 12) at {x: 64, y: -6, z: 50} along +y
+  cavity = cut hole(d: 73, depth: 90) on body.top
+  rim    = fillet body.top.edges 1
+}

@@ -11,6 +11,8 @@ pub const BUILTINS: &[&str] = &[
     "box", "block", "plate", "cylinder", "tube", "rounded_box", "rounded_plate", "slot", "pocket", "hole",
     // values and helpers
     "size", "corners", "grid", "row", "circle", "min", "max", "abs", "sqrt", "sin", "cos", "tan", "pi",
+    // edge sets: `fillet outside 1.5`
+    "outside",
     // directions
     "x", "y", "z",
 ];
@@ -77,7 +79,7 @@ pub fn resolve(file: &File) -> Vec<Diag> {
                     }
                 }
             }
-            Item::Design { .. } => {}
+            Item::Design { .. } | Item::Use { .. } => {}
         }
     }
     diags

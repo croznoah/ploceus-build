@@ -1,0 +1,29 @@
+design bracket
+// Requirements:
+// - Same overall envelope as before: 50 x 30 x 30 mm (x -25..25, y -15..15, z 0..30).
+// - Mounting holes for M5 screws: 2x in the base at x ±10, y -1.5;
+//   2x in the wall at z 20, 30 mm apart (x ±15). M5 heads ~8.5 mm dia.
+// - Stiffer against bending of the wall relative to the base:
+//   thicker base and wall (3 -> 5 mm), rounded inside corner (removes the stress riser),
+//   and triangular gussets tying wall to base at both ends and in the middle.
+// - Gussets keep clear of the M5 screw heads (base x ±10, wall x ±15) and of the
+//   screwdriver paths (straight down onto the base holes, straight along +y onto the wall holes).
+// - Holes keep >= 2 mm of material to every edge; prints as one solid, base flat on the bed.
+
+param t       = 5  in 3..6      // base and wall thickness
+param rib_t   = 4  in 3..6      // gusset thickness
+param corner_r = 4 in 1..6      // inside corner fillet
+param wall_hole_sp = 30 in 20..34  // centre spacing of the two wall holes
+
+part bracket {
+  base = box(50, 30, h: t)
+  wall = add box(50, t, h: 30 - t) on base.top at {y: 15 - t/2}
+  bh   = cut hole(M5 clearance) on base.top at [{x: -10, y: -1.5}, {x: 10, y: -1.5}] through
+  wh   = cut hole(M5 clearance) on wall.side(-y) at [{x: -wall_hole_sp/2, z: 20}, {x: wall_hole_sp/2, z: 20}] through wall
+  inner = fillet edges(wall.side(-y), base.top) corner_r
+  // Triangular gussets in the y-z plane: foot along the base to y = -12, up the wall to z = 27.
+  ribs = add polygon([15 - t, t], [-12, t], [15 - t, 27], h: rib_t)
+           at [{x: 25 - rib_t, y: 0, z: 0}, {x: -rib_t/2, y: 0, z: 0}, {x: -25, y: 0, z: 0}] along +x
+}
+
+check single_solid(bracket)

@@ -1,0 +1,19 @@
+design mug "Mug with a C-shaped handle"
+
+param od      = 80 in 50..120
+param height  = 95 in 50..150
+param wall    = 3  in 2..6
+param bottom  = 5  in 3..10
+param bar_d   = 12 in 6..20
+param handle_h = 50 in 30..80
+
+let bend_r = (handle_h - bar_d) / 2
+
+part mug material Ceramic {
+  body   = cylinder(d: od, h: height)
+  cavity = cut hole(d: od - 2*wall, depth: height - bottom) on body.top
+}
+
+part handle material Ceramic {
+  bar = revolve(polygon([bend_r - bar_d/2, -bar_d/2, bar_d/2], [bend_r + bar_d/2, -bar_d/2, bar_d/2], [bend_r + bar_d/2, bar_d/2, bar_d/2], [bend_r - bar_d/2, bar_d/2, bar_d/2]), angle: 180) along +y
+}

@@ -1,0 +1,22 @@
+design sd_box "Box with separate lid for SD cards"
+// Needs: SD card 32 x 24 x 2.1 mm; hold ~4 cards stacked (8.4 mm) with room to grab
+// cavity 0.5 mm clearance per side; walls 2 mm; lid with lip 0.3 mm clearance; prints as separate solids
+
+param wall = 2 in 1.6..4
+param cav_w = 33 in 30..60
+param cav_d = 25 in 22..50
+param cav_h = 11 in 9..30
+let outer = size(cav_w + 2*wall, cav_d + 2*wall)
+
+part box material PETG {
+  body   = box(outer, h: cav_h + wall)
+  cavity = cut pocket(inset: wall, depth: cav_h) on body.top
+}
+
+part lid material PETG {
+  plate = box(outer, h: 2) at {x: 0, y: 0, z: cav_h + wall}
+  lip   = add box(size(cav_w - 0.6, cav_d - 0.6), h: 2) on plate.bottom
+}
+
+check single_solid(box)
+check single_solid(lid)

@@ -1,0 +1,12 @@
+design cup "Cup 40 mm x 50 mm with rounded bottom"
+
+param d    = 40 in 20..100
+param h    = 50 in 20..120
+param r    = 5  in 2..15
+param wall = 1.5 in 1..4
+
+part cup material PETG {
+  body  = cylinder(d: d, h: h)
+  round = fillet body.bottom.edges r
+  walls = shell body.top wall
+}

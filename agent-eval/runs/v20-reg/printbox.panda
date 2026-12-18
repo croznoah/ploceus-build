@@ -1,0 +1,12 @@
+design printbox "Open-top box 60 x 40 x 25"
+
+// Needs: outside 60x40x25, open top, 2 mm walls/floor, inside corners r3,
+// vertical outside edges r5, bottom outside edges r1, 0.5 chamfer on outer top rim only.
+
+part box material PETG {
+  body   = box(60, 40, h: 25)
+  vert   = fillet body.edges(along: z) 5
+  cavity = cut pocket(inset: 2, depth: 23, r: 3) on body.top
+  bot    = fillet edges(body.bottom, [body, vert]) 1
+  rim    = chamfer edges(body.top, [body, vert]) 0.5
+}

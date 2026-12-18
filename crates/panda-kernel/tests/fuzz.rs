@@ -1,0 +1,349 @@
+//! Randomized booleans: every result must be a valid closed solid whose volume obeys
+//! vol(A ∪ B) + vol(A ∩ B) = vol(A) + vol(B) and vol(A − B) = vol(A) − vol(A ∩ B).
+//!
+//! Positions and sizes snap to a coarse grid so coplanar faces, coaxial cylinders and
+//! touching boundaries come up often: those are the cases that break booleans.
+//! Cases the kernel refuses (no closed-form intersection) are counted, never failures.
+//!
+//! `PANDA_FUZZ=N` runs N cases (default 300).
+
+use panda_geom::{Frame, Vec3, v3};
+use panda_kernel::*;
+
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn int(&mut self, lo: i64, hi: i64) -> i64 {
+        lo + (self.next() % (hi - lo + 1) as u64) as i64
+    }
+    fn pick<T: Copy>(&mut self, xs: &[T]) -> T {
+        xs[(self.next() % xs.len() as u64) as usize]
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Shape {
+    Block {
+        at: Vec3,
+        w: f64,
+        d: f64,
+        h: f64,
+    },
+    Cyl {
+        at: Vec3,
+        r: f64,
+        h: f64,
+    },
+    Rounded {
+        at: Vec3,
+        w: f64,
+        d: f64,
+        h: f64,
+        r: f64,
+    },
+    Slot {
+        at: Vec3,
+        l: f64,
+        w: f64,
+        h: f64,
+    },
+    /// A cylinder lying along x or y: crosses the upright ones.
+    Lying {
+        at: Vec3,
+        r: f64,
+        l: f64,
+        along_y: bool,
+    },
+}
+
+impl Shape {
+    fn random(g: &mut Rng) -> Shape {
+        Shape::random_with(g, true)
+    }
+    /// `grid_radii`: lying cylinders take radii on the 2.5 mm grid, so they are often tangent
+    /// to faces; off it, they cross faces transversally (tangent stacks of three or more faces
+    /// meeting at one point are a known gap; see FINDINGS).
+    fn random_with(g: &mut Rng, grid_radii: bool) -> Shape {
+        let at = v3(
+            g.int(-4, 4) as f64 * 2.5,
+            g.int(-4, 4) as f64 * 2.5,
+            g.int(-2, 2) as f64 * 2.5,
+        );
+        let h = g.int(1, 4) as f64 * 5.0;
+        let kinds = if std::env::var("PANDA_FUZZ_FLAT").is_ok() { 3 } else { 4 };
+        match g.int(0, kinds) {
+            4 => Shape::Lying {
+                at,
+                r: if grid_radii { g.pick(&[1.5, 2.5, 4.0, 5.0, 7.5]) } else { g.pick(&[1.75, 3.25, 4.25, 6.25]) },
+                l: g.int(2, 6) as f64 * 5.0,
+                along_y: g.int(0, 1) == 1,
+            },
+            0 => Shape::Block {
+                at,
+                w: g.int(1, 6) as f64 * 5.0,
+                d: g.int(1, 6) as f64 * 5.0,
+                h,
+            },
+            1 => Shape::Cyl {
+                at,
+                r: g.pick(&[2.5, 5.0, 7.5, 10.0]),
+                h,
+            },
+            2 => {
+                let (w, d) = (g.int(2, 6) as f64 * 5.0, g.int(2, 6) as f64 * 5.0);
+                Shape::Rounded {
+                    at,
+                    w,
+                    d,
+                    h,
+                    r: g.pick(&[2.5, 5.0]),
+                }
+            }
+            3 => Shape::Slot {
+                at,
+                l: g.int(3, 6) as f64 * 5.0,
+                w: g.pick(&[5.0, 10.0]),
+                h,
+            },
+            _ => unreachable!(),
+        }
+    }
+    fn body(&self, name: &str) -> Body {
+        let n = ExtrudeNames::new(name);
+        let (at, prof, h) = match *self {
+            Shape::Block { at, w, d, h } => (at, Profile::rect(w, d), h),
+            Shape::Cyl { at, r, h } => (at, Profile::circle(r, "side"), h),
+            Shape::Rounded { at, w, d, h, r } => (at, Profile::rounded_rect(w, d, r), h),
+            Shape::Slot { at, l, w, h } => (at, Profile::slot(l, w), h),
+            Shape::Lying { at, r, l, along_y } => {
+                let axis = if along_y { Vec3::Y } else { Vec3::X };
+                let start = at + v3(0.0, 0.0, 5.0) - axis * (l / 2.0);
+                return extrude(&Frame::from_normal(start, axis), &Profile::circle(r, "side"), l, &n).unwrap();
+            }
+        };
+        extrude(&Frame::WORLD.offset(at), &prof, h, &n).unwrap()
+    }
+}
+
+fn valid(b: &Body) -> Result<(), String> {
+    let r = check(b);
+    if !r.is_valid() {
+        return Err(format!("invalid: {}", r.problems.join("; ")));
+    }
+    let m = tessellate(b, &MeshParams::default());
+    if !m.is_watertight() {
+        return Err("mesh not watertight".into());
+    }
+    Ok(())
+}
+
+fn mesh_matches(b: &Body) -> Result<(), String> {
+    let m = tessellate(b, &MeshParams::default());
+    let mp = mass_props(b);
+    let (mv, ev) = (m.volume(), mp.volume);
+    // Chords cut inside curved faces by at most the chord tolerance.
+    if (mv - ev).abs() > 0.005 * ev.abs() + 2.0 * MeshParams::default().chord_tol * mp.area {
+        return Err(format!("mesh volume {mv:.3} far from exact {ev:.3}"));
+    }
+    Ok(())
+}
+
+thread_local! {
+    static MESH: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Volume of an operation's result; an empty result is 0.
+fn op_vol(a: &Body, b: &Body, op: BoolOp) -> Result<Option<f64>, String> {
+    match boolean(a, b, op) {
+        Ok(r) => {
+            valid(&r).map_err(|e| format!("{op:?}: {e}"))?;
+            MESH.with(|m| {
+                if let Err(e) = mesh_matches(&r) {
+                    m.borrow_mut().get_or_insert(format!("{op:?}: {e}"));
+                }
+            });
+            Ok(Some(mass_props(&r).volume))
+        }
+        Err(e) if e.message == "the result is empty" => Ok(Some(0.0)),
+        Err(e) if e.message.starts_with("cannot intersect") => Ok(None),
+        Err(e)
+            if e.message
+                .starts_with("the result would have zero thickness") =>
+        {
+            Ok(None)
+        }
+        Err(e) => Err(format!("{op:?}: {e}")),
+    }
+}
+
+#[test]
+fn random_booleans_keep_volume_identities() {
+    let n: usize = std::env::var("PANDA_FUZZ")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(300);
+    let mut g = Rng(0x9e3779b97f4a7c15);
+    let (mut ran, mut refused) = (0, 0);
+    let mut failures = Vec::new();
+    for case in 0..n {
+        let (sa, sb) = (Shape::random(&mut g), Shape::random(&mut g));
+        if let Ok(only) = std::env::var("PANDA_FUZZ_CASE")
+            && only.parse::<usize>().ok() != Some(case)
+        {
+            continue;
+        }
+        let (a, b) = (sa.body("a"), sb.body("b"));
+        let (va, vb) = (mass_props(&a).volume, mass_props(&b).volume);
+        MESH.with(|m| m.borrow_mut().take());
+        let res = (|| -> Result<Option<()>, String> {
+            let (Some(u), Some(i), Some(s)) = (
+                op_vol(&a, &b, BoolOp::Union)?,
+                op_vol(&a, &b, BoolOp::Intersect)?,
+                op_vol(&a, &b, BoolOp::Subtract)?,
+            ) else {
+                return Ok(None);
+            };
+            let tol = 1e-6 * (va + vb);
+            if (u + i - va - vb).abs() > tol {
+                return Err(format!(
+                    "union {u:.6} + intersect {i:.6} != {va:.6} + {vb:.6}"
+                ));
+            }
+            if (s - (va - i)).abs() > tol {
+                return Err(format!("subtract {s:.6} != {va:.6} - {i:.6}"));
+            }
+            if let Some(e) = MESH.with(|m| m.borrow_mut().take()) {
+                return Err(e);
+            }
+            Ok(Some(()))
+        })();
+        match res {
+            Ok(Some(())) => ran += 1,
+            Ok(None) => refused += 1,
+            Err(e) => failures.push((format!("case {case}: {sa:?} with {sb:?}"), e)),
+        }
+    }
+    eprintln!(
+        "{ran} cases checked, {refused} refused, {} failed",
+        failures.len()
+    );
+    let mut kinds: std::collections::BTreeMap<String, usize> = Default::default();
+    for f in &failures {
+        let k = &f.1;
+        let k: String = k
+            .chars()
+            .filter(|c| !c.is_ascii_digit() && *c != '.' && *c != '-')
+            .collect();
+        let k = k.split(" near ").next().unwrap().to_string();
+        *kinds.entry(k.chars().take(90).collect()).or_default() += 1;
+    }
+    for (k, c) in &kinds {
+        eprintln!("{c:4}  {k}");
+    }
+    let list: Vec<String> = failures.iter().map(|(c, e)| format!("{c}: {e}")).collect();
+    assert!(
+        failures.is_empty(),
+        "{} of {n} cases failed:\n{}",
+        failures.len(),
+        list.join("\n")
+    );
+}
+
+/// Chains of booleans, as parts are built: each step must keep the identities, and the next
+/// step works on the result, so merged faces and split edges get exercised.
+#[test]
+fn random_boolean_chains() {
+    let n: usize = std::env::var("PANDA_FUZZ")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(300)
+        / 5;
+    let mut g = Rng(0x2545f4914f6cdd1d);
+    let (mut steps, mut refused) = (0, 0);
+    let mut failures = Vec::new();
+    for case in 0..n {
+        let mut body = Shape::Block {
+            at: v3(0.0, 0.0, 0.0),
+            w: 30.0,
+            d: 25.0,
+            h: 10.0,
+        }
+        .body("base");
+        let mut log = Vec::new();
+        for step in 0..5 {
+            let sh = Shape::random_with(&mut g, false);
+            let tool = sh.body(&format!("f{step}"));
+            let va = mass_props(&body).volume;
+            let vb = mass_props(&tool).volume;
+            let mut results = Vec::new();
+            let mut bad = None;
+            if std::env::var("PANDA_FUZZ_CHAIN").ok() == Some(format!("{case}:{step}")) {
+                // SAFETY: tests here run one thread at a time when this is set (debugging only).
+                unsafe { std::env::set_var("PANDA_BOOL_DEBUG", "1") };
+            }
+            for op in [BoolOp::Union, BoolOp::Subtract, BoolOp::Intersect] {
+                match boolean(&body, &tool, op) {
+                    Ok(r) => match valid(&r) {
+                        Ok(()) => results.push((op, Some(r))),
+                        Err(e) => bad = Some(format!("{op:?}: {e}")),
+                    },
+                    Err(e) if e.message == "the result is empty" => results.push((op, None)),
+                    Err(e)
+                        if e.message.starts_with("cannot intersect")
+                            || e.message
+                                .starts_with("the result would have zero thickness") =>
+                    {
+                        if std::env::var_os("PANDA_FUZZ_WHY").is_some() {
+                            eprintln!(
+                                "refused {op:?}: {}\n   chain {case} step {step}: {}\n   tool {sh:?}",
+                                e.message,
+                                log.join(" | ")
+                            );
+                        }
+                    }
+                    Err(e) => bad = Some(format!("{op:?}: {e}")),
+                }
+            }
+            log.push(format!("then {sh:?}"));
+            if let Some(e) = bad {
+                failures.push(format!(
+                    "chain {case} step {step}: {e}\n    {}",
+                    log.join("\n    ")
+                ));
+                break;
+            }
+            if results.len() < 3 {
+                refused += 1;
+                continue;
+            }
+            let v = |i: usize| results[i].1.as_ref().map_or(0.0, |b| mass_props(b).volume);
+            let (u, s, i) = (v(0), v(1), v(2));
+            let tol = 1e-6 * (va + vb);
+            if (u + i - va - vb).abs() > tol || (s + i - va).abs() > tol {
+                failures.push(format!(
+                    "chain {case} step {step}: u {u} s {s} i {i} a {va} b {vb}\n    {}",
+                    log.join("\n    ")
+                ));
+                break;
+            }
+            steps += 1;
+            // Mostly add and cut, as parts are made.
+            let pick = if g.int(0, 2) == 0 { 0 } else { 1 };
+            let last = log.len() - 1;
+            log[last] = format!("{} {}", ["add", "cut"][pick], log[last]);
+            if let Some(b) = results[pick].1.take() {
+                body = b;
+            }
+        }
+    }
+    eprintln!(
+        "{steps} chain steps checked, {refused} refused, {} failed",
+        failures.len()
+    );
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

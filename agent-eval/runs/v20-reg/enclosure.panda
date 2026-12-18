@@ -1,0 +1,25 @@
+design enclosure "PETG enclosure, box and lid"
+
+// Requirements:
+// - box 80 x 60 x 35 outside, 4 mm vertical corner radius, 2 mm walls/floor, open top, inside corner r2
+// - 4 standoffs d7 x 5 tall on a 64 x 44 rectangle centred, M3 tap holes 6 deep
+// - USB-C slot 10 x 4 round ends through a short (x) wall, centre 9 mm above outside bottom
+// - lid: 2 mm plate, same outline and corners, sits on top of box
+
+param wall = 2 in 1.6..4
+let outer = size(80, 60)
+let posts_at = corners(64, 44)
+
+part box material PETG {
+  body      = rounded_box(outer, h: 35, r: 4)
+  cavity    = cut pocket(inset: wall, depth: 35 - wall, r: 2) on body.top
+  standoffs = add cylinder(d: 7, h: 5) on cavity.floor at posts_at
+  taps      = cut hole(M3 tap, depth: 6) on standoffs.top
+  usb       = cut slot(10, 4) on body.side(-x) at {z: 9} through wall
+}
+
+part lid material PETG {
+  plate = rounded_plate(outer, t: 2, r: 4) on box.body.top
+}
+
+check single_solid(box, lid)

@@ -1,0 +1,22 @@
+design shelf_bracket "Wall shelf bracket"
+
+// Needs: back plate 60x50x4 upright; shelf 60 wide, 4 thick, 30 out of front (-y) face,
+// underside 20 above plate bottom; two M4 clearance holes at z=40, x=+-20, through plate.
+// Screw heads reachable from the front (holes sit above the shelf top at z=24).
+
+param width = 60 in 40..100
+param plate_h = 50 in 30..100
+param plate_t = 4 in 3..8
+param shelf_out = 30 in 10..80
+param shelf_t = 4 in 3..8
+param shelf_z = 20 in 0..40
+param screw_z = 40 in 26..48
+param screw_dx = 20 in 5..28
+
+part bracket material PETG {
+  plate  = box(width, plate_t, h: plate_h)
+  shelf  = add box(width, shelf_t, h: shelf_out) on plate.side(-y) at {z: shelf_z + shelf_t/2}
+  screws = cut hole(M4 clearance) on plate.side(-y) at [{x: -screw_dx, z: screw_z}, {x: screw_dx, z: screw_z}] through
+}
+
+check single_solid(bracket)

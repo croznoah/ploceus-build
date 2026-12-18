@@ -1,0 +1,30 @@
+// Requirements
+// - Two spur gears, module 1.5, ratio 2:1 -> 20 teeth (pinion) and 40 teeth (gear)
+// - Pinion pitch d 30, tip 33; gear pitch d 60, tip 63
+// - Both share module and 20deg pressure angle so they mesh
+// - Centre distance = m * (z1 + z2) / 2 = 1.5 * 60 / 2 = 45 mm
+// - 5 mm bore through each, on the gear axis (pinion root d 26.25 leaves ~10 mm of material round the bore)
+// - Teeth must not collide in the assembled position (no W0520); turn one gear half a tooth if needed
+// - Same face width on both (8 mm), both stand on z = 0
+
+design spur_pair "Meshing spur gears, 2:1, module 1.5, 5 mm bores"
+
+param m       = 1.5 in 0.5..4
+param z_small = 20  in 12..60
+param face    = 8   in 3..30
+param bore_d  = 5   in 2..12
+
+let z_big  = 2 * z_small
+let centre = m * (z_small + z_big) / 2
+
+part pinion material PETG {
+  body = gear(teeth: z_small, module: m, h: face)
+  bore = cut hole(d: bore_d) on body.top through
+}
+
+part wheel material PETG {
+  body = gear(teeth: z_big, module: m, h: face) at {x: centre, y: 0, z: 0} spin 180 / z_big
+  bore = cut hole(d: bore_d) on body.top through
+}
+
+check single_solid(pinion, wheel)

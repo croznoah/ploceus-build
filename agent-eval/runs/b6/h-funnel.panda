@@ -1,0 +1,14 @@
+design funnel "Small funnel for a water bottle"
+// Needs: spout fits a 21 mm bottle-neck bore (spout OD 19.4), open both ends,
+// wide 75 mm mouth, 2 mm walls, prints as one solid, stops on the bottle rim via a collar.
+part bottle reference {
+  neck = cylinder(d: 28, h: 20) at {x: 0, y: 0, z: 5}
+  bore = cut hole(d: 21, depth: 20) on neck.top
+}
+part funnel material PETG {
+  body = revolve(polygon([0, 0], [9.7, 0], [9.7, 25], [37.5, 60], [37.5, 70], [0, 70]))
+  walls = shell body.top, body.bottom 2
+  collar = add cylinder(d: 30, h: 2) at {x: 0, y: 0, z: 25}
+  clear = cut hole(d: 15.7) on collar.top through
+}
+check single_solid(funnel)

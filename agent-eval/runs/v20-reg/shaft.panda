@@ -1,0 +1,19 @@
+design shaft "Turned steel shaft, 20 mm x 30 then 12 mm x 25"
+
+// Requirements: d20 x 30 long, d12 x 25 long (55 overall), 1 mm chamfer on both end edges,
+// 5 mm hole 8 mm deep centred in the thin end.
+
+param big_d = 20 in 10..40
+param big_l = 30 in 10..80
+param thin_d = 12 in 6..18
+param thin_l = 25 in 10..80
+
+part shaft material steel {
+  big    = cylinder(d: big_d, h: big_l)
+  thin   = add cylinder(d: thin_d, h: thin_l) on big.top
+  bore   = cut hole(d: 5, depth: 8) on thin.top
+  ch_big = chamfer edges(big.bottom, big) 1
+  ch_thin = chamfer edges(thin.top, thin) 1
+}
+
+check single_solid(shaft)

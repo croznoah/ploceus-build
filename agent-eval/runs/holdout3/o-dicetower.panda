@@ -1,0 +1,15 @@
+design dice_tower "Dice tower for 16 mm dice"
+// Needs: dice (16 mm) drop in open top, tumble down ramp, exit front low opening into tray.
+// Interior 64 wide; exit opening 40 x 26 at front bottom; open top 64 x 64; prints as one solid.
+param w = 70 in 50..100
+param h = 150 in 100..220
+part tower material PLA {
+  body   = box(w, w, h: h)
+  cavity = cut pocket(inset: 3, depth: h - 6) on body.top
+  exit   = cut box(40, 26, depth: 6) on body.side(-y) at {z: 20}
+  ramp   = add box(58, 4, h: 55) on cavity.floor at {y: -20} tilt 65 toward +y
+  tray   = add box(w, 50, h: 4) at {y: -w/2 - 25 + 2, z: 3}
+  rails  = add box(3, 50, h: 12) on tray.top at [{x: -w/2 + 1.5}, {x: w/2 - 1.5}]
+  lip    = add box(w, 3, h: 12) on tray.top at {y: -w/2 - 50 + 3.5}
+}
+check single_solid(tower)

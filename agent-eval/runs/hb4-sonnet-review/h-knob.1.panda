@@ -1,0 +1,12 @@
+design stove_knob "Stove knob for 6 mm D-shaft, 35 mm across"
+// Needs: fits 6 mm D shaft (flat 5 mm across flats) with ~0.1-0.2 clearance; 35 mm dia;
+// grip ridges/grooves; shaft socket 14 mm deep (blind, closed top); one solid; prints top-down on its face.
+param dia = 35 in 30..45
+param h = 18 in 14..25
+
+part knob material PETG {
+  body    = cylinder(d: dia, h: h)
+  socket  = cut hole(d: 6.2, depth: 14) on body.bottom
+  flat    = add box(1.5, 6, 14) on socket.floor at {x: 3.1 + 0.0}
+  grooves = cut cylinder(d: 3, h: h - 2) on body.top at circle(16, d: dia)
+}

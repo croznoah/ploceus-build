@@ -1,0 +1,51 @@
+design pi4_case_bottom "Bottom half of a Raspberry Pi 4 Model B case"
+
+// Raspberry Pi 4 board: 85 x 56 x 1.4 mm, M2.5 holes 58 x 49 apart, 3.5 mm from the left/front edges
+param wall      = 2   in 1.6..4
+param floor_t   = 2   in 1.6..4
+param gap       = 1   in 0.5..3      // clearance board edge to wall
+param standoff  = 5   in 3..10       // standoff height above floor
+param case_h    = 20  in 14..30      // height of the bottom half
+
+let board_l = 85
+let board_w = 56
+let pcb_t   = 1.4
+let bx = -board_l / 2                 // board left edge (x)
+let by = -board_w / 2                 // board front edge (y), ports side
+let pcb_z   = floor_t + standoff      // underside of the board
+let pcb_top = pcb_z + pcb_t
+let holes = [{x: bx + 3.5, y: by + 3.5}, {x: bx + 61.5, y: by + 3.5},
+             {x: bx + 3.5, y: by + 52.5}, {x: bx + 61.5, y: by + 52.5}]
+let outer = size(board_l + 2*gap + 2*wall, board_w + 2*gap + 2*wall)
+
+part base material PETG {
+  body     = rounded_box(outer, h: case_h, r: 3)
+  cavity   = cut pocket(inset: wall, depth: case_h - floor_t, r: 1) on body.top
+  posts    = add cylinder(d: 6, h: standoff) on cavity.floor at holes
+  pilots   = cut hole(d: 2.15, depth: standoff)   // M2.5 tap, opened for printing on posts.top
+  feet_r   = fillet body.bottom.edges 1.5
+
+  // front edge (-y): USB-C power, two micro-HDMI, audio
+  usb_c    = cut slot(12, 5.5) on body.side(-y) at {x: bx + 11.2, z: pcb_top + 1.6} through wall
+  hdmi     = cut slot(9.5, 5) on body.side(-y) at [{x: bx + 26, z: pcb_top + 1.5}, {x: bx + 39.5, z: pcb_top + 1.5}] through wall
+  audio    = cut hole(d: 7.5) on body.side(-y) at {x: bx + 54, z: pcb_top + 3} through wall
+
+  // right edge (+x): USB 2.0, USB 3.0 and Ethernet, open to the top rim
+  usb_a    = cut box(15.5, 16) on body.side(+x) at [{y: by + 9, z: pcb_top + 8}, {y: by + 27, z: pcb_top + 8}] through wall
+  ethernet = cut box(17.5, 16) on body.side(+x) at {y: by + 45.75, z: pcb_top + 8} through wall
+
+  // left edge (-x): microSD card, under the board
+  sd       = cut slot(16, 5) on body.side(-x) at {y: by + 28, z: pcb_z - 1.2} through wall
+}
+
+part pi reference {
+  pcb      = plate(board_l, board_w, t: pcb_t) at {x: 0, y: 0, z: pcb_z}
+  mh       = cut hole(d: 2.7) on pcb.top at holes through
+  usbc_c   = add box(9, 7.5, 3.2) on pcb.top at {x: bx + 11.2, y: by + 3.25}
+  hdmi_c   = add box(6.5, 7.5, 3) on pcb.top at [{x: bx + 26, y: by + 3.25}, {x: bx + 39.5, y: by + 3.25}]
+  audio_c  = add box(7, 14, 6) on pcb.top at {x: bx + 54, y: by + 7.5}
+  barrel   = add cylinder(d: 6, h: 3) at {x: bx + 54, y: by + 0.6, z: pcb_top + 3.2} along -y
+  usb_c2   = add box(17.5, 13.1, 16) on pcb.top at [{x: bx + 79.05, y: by + 9}, {x: bx + 79.05, y: by + 27}]
+  eth_c    = add box(21, 16, 13.5) on pcb.top at {x: bx + 77.3, y: by + 45.75}
+  sd_c     = add box(15, 11, 1.5) on pcb.bottom at {x: bx + 5, y: by + 28}
+}

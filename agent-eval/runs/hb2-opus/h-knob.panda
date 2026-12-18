@@ -1,0 +1,31 @@
+design stove_knob "Replacement stove knob for a 6 mm D-shaft"
+
+param knob_d   = 35   in 25..50
+param knob_h   = 20   in 14..30
+param shaft_d  = 6    in 5..8
+param flat_w   = 4.6  in 3.5..6     // across-flat size of the D-shaft
+param fit      = 0.15 in 0..0.4     // radial clearance for printing
+param bore_dp  = 13   in 8..18
+param ridges   = 30   in 12..48
+param skirt    = 3    in 2..5
+
+let bore_d  = shaft_d + 2*fit
+let flat_x  = flat_w - shaft_d/2 + fit       // flat face distance from axis
+
+part shaft reference {
+  rod  = cylinder(d: shaft_d, h: 21) at {x: 0, y: 0, z: -8}
+  flat = cut box(3, 10, h: 21) at {x: flat_x - fit + 1.5, y: 0, z: -8}
+}
+
+part knob material PETG {
+  body    = cylinder(d: knob_d, h: knob_h)
+  under   = cut pocket(inset: skirt, depth: 8, r: 1) on body.bottom
+  boss    = add cylinder(d: 13, h: 8) on under.floor
+  bore    = cut hole(d: bore_d, depth: bore_dp) on boss.top
+  d_flat  = add box(2.5, 8, h: bore_dp) on bore.floor at {x: flat_x + 1.25}
+  grips   = cut box(1.8, 15, h: 1.2) on body.side at around(ridges, z: 7.5)
+  top_r   = fillet body.top.edges 2
+  pointer = cut slot(10, 2, depth: 1) on body.top at {x: 9}
+}
+
+check single_solid(knob)

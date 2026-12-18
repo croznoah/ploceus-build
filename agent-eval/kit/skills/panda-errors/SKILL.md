@@ -44,11 +44,31 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 | E0516 | curved face | place on a flat face |
 | E0517 | `at` got something that is not points | `{x: .., y: ..}`, `[..]`, `corners(w, d)` or a feature |
 | E0519 | `through wall` found no wall | use `through` or a depth |
-| E0520 | the geometry kernel could not build it | follow the hint. If it says the case is not built yet (crossing round features such as cross-drilled holes), leave that feature out and tell the user: reordering does not help |
+| E0520 | the geometry kernel could not build it | follow the hint. If it says the case is not built yet, leave that feature out and tell the user: reordering does not help. "zero thickness": a cut stops exactly on another surface; make it a little shorter, or longer so it breaks through |
+| E0534 | `pocket` on a round face | cut a `box` or `slot` instead |
+| E0535 | `angle` on a flat face, or a bad key in a round-face `at` | `angle` is only for round faces; use x, y, z |
+| E0536 | the spot is past the end of the round face | the hint gives the face's range along its axis |
+| E0538 | `tilt` without `toward`, a direction straight out of the face, or an angle outside 0–75 | `tilt 30 toward +x`, with the direction along the face |
+| E0539 | `spin` is not an angle, or used on a pocket | `spin 45` turns the feature about its own axis, counter-clockwise seen from outside the face |
+| E0906 | warning: tilted countersink, counterbore, cone, revolve or pocket | not built yet: tilt a plain hole or shape instead, or tell the user |
+| E0540 | `along` with `on`, `through wall` or a pocket, or not a direction | `along` places freely: drop `on` and give `at {x, y, z}` |
+| E0541 | `shell` given something other than faces of the part | `shell body.top 2` (open faces, then the wall thickness), or `shell 2` for a closed hollow |
+| E0329 | a `gear` that cannot be made (fewer than 6 teeth, module too big, pressure angle outside 5–35deg) | more teeth or a smaller module |
+| E0537 | the round-face spot gives no direction (a point on the axis), or both `angle` and across-axis coordinates | give one of them |
+| E0514 / E0532 in a fillet or chamfer | the edge selector names a missing face, or matches no sharp edges | see `panda-edges`; `body.top.edges`, `body.edges(along: z)`, `edges(a, b)` |
+| E0520 "does not fit" | a fillet or chamfer is bigger than the face beside the edge | use a size under the largest one the hint gives |
 | W0510 | feature does not change the part | a cut that misses, or an add inside the body: check `on`, `at` and the depth |
 | W0511 | added shape is not connected | it floats: place it on a face of the part |
+| W0512 | an `at` coordinate is off the face the feature is placed on, so it was dropped | on a face give only the coordinates across it; to start away from a face, leave out `on` and give x, y and z |
+| W0513 | a feature after the first has no `on`, `at` or `along`, so it stands at the origin | place it: `on face at …`, or `at {x, y, z}` (check a placement did not end up inside a `//` comment) |
+| W0514 | some copies of a cut (one per point or face) cut nothing: they are in the air | move those points onto the body or drop them |
+| W0515 | copies of a feature land exactly on other copies: points you write are used on every face the feature is placed on | leave out `at` to put one in the middle of each face, or write a feature per face |
+| W0522 | the part itself stands straight out from a screw hole, so no screwdriver reaches it | move the hole, or cut an access hole in front of it |
+| W0523 | a pocket breaks out through a side: its face's outline taken straight down leaves the body where the sides lean in | hollow a tapered or domed body with `shell <open face> <wall>`; or a larger inset or shallower depth |
+| W0520 | two parts fill the same space (where and how much is given) | parts are placed where they are assembled: move one, add clearance, or `spin` a gear half a tooth |
+| W0521 | screws joining parts cross an air gap before they reach material to thread into | a post or boss under each hole, reaching the other part, with a tap hole |
 | E09xx | warning: written correctly but not built yet | tell the user; the part is built without it |
 
 # Not built yet
 
-Accepted but skipped with an E09xx warning: `fillet`, `chamfer`, and the clauses `repeat`, `mirror`, `align`, `joint`, `nut`. Not in the language yet: threads, sketches, revolve, loft, shell, draft, placing on curved or slanted faces, assemblies. Build what you can and tell the user what is missing.
+Accepted but skipped with an E09xx warning: a fillet along edges that run into the crease between two earlier fillets (E0904: blend in the other order, or all of a corner's edges in one fillet; see `panda-edges`), cones with a pointed tip (E0905), and the clauses `repeat`, `mirror`, `align`, `joint`, `nut`. Not in the language yet: threads, sketch constraints, splines, loft, draft, tilted countersinks, counterbores and cones, placing on spheres or tori, assemblies. Build what you can and tell the user what is missing.

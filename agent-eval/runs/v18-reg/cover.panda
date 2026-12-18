@@ -1,0 +1,12 @@
+design cover "Solid cover 70 x 50 x 15"
+
+param len = 70 in 20..200
+param wid = 50 in 20..200
+param h   = 15 in 6..60
+param r   = 5 in 1..10
+
+part cover material PETG {
+  body = box(len, wid, h: h)
+  vert = fillet body.edges(along: z) r
+  top  = fillet body.top.edges r
+}

@@ -1,0 +1,32 @@
+[
+ {
+  "id": "x-bottle",
+  "tier": 9,
+  "prompt": "Make a small bottle in design.panda: a 50 mm diameter body 80 mm tall with a rounded shoulder that narrows to a 22 mm diameter neck 15 mm tall, a rounded bottom edge, and 1.6 mm walls throughout, open at the neck.",
+  "parts": []
+ },
+ {
+  "id": "x-vent",
+  "tier": 9,
+  "prompt": "Make a lid for an electronics box in design.panda: a 100 x 70 x 3 mm plate with rounded corners (r 5), a 2 mm tall lip inset 2 mm from the edge on the underside (1.5 mm thick) so it fits inside the box, four M3 countersunk screw holes 6 mm in from each corner, and a grid of ventilation slots (8 slots, each 40 x 3 mm, 7 mm apart) in the middle.",
+  "parts": []
+ },
+ {
+  "id": "x-stand",
+  "tier": 9,
+  "prompt": "Make a phone stand in design.panda: a 70 mm wide base plate 80 mm deep and 5 mm thick, a back support plate 5 mm thick leaning back at 20 degrees from vertical rising 90 mm from the base, a 10 mm tall front lip along the front edge to stop the phone sliding, and a 15 mm wide cable slot through the base under where the phone rests. Round all the outside edges by 1 mm.",
+  "parts": []
+ },
+ {
+  "id": "x-flange",
+  "tier": 9,
+  "prompt": "Make a pipe flange in design.panda: a 100 mm diameter disc 12 mm thick with a 40 mm diameter, 30 mm tall hub on top, a 30 mm bore through both, six M8 clearance bolt holes equally spaced on an 80 mm circle, a 3 mm fillet where the hub meets the disc, and 1 mm chamfers on the outer edges.",
+  "parts": []
+ },
+ {
+  "id": "x-knob",
+  "tier": 9,
+  "prompt": "Make a control knob in design.panda: 30 mm diameter, 18 mm tall, with a domed top, 12 grip ribs round its side (each 2 mm wide sticking out 1 mm, full height of the side below the dome), hollow underneath with 1.5 mm walls, and a 6 mm D-shaft socket (6 mm hole with one flat 1.5 mm in from the edge) 12 mm deep in a central boss.",
+  "parts": []
+ }
+]

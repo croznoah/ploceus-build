@@ -1,0 +1,21 @@
+design hex_key_stand "Desk stand for hex keys 1.5 to 10 mm"
+
+param height = 30 in 20..50
+param depth  = 24 in 16..40
+param slack  = 0.3 in 0.1..0.6   // clearance over the key's corner-to-corner size
+
+part stand material PETG {
+  body = rounded_box(84, depth, height, r: 3)
+  k1_5 = cut hole(d: 1.5*1.1547 + slack, depth: height - 5) on body.top at {x: -36.6}
+  k2   = cut hole(d: 2*1.1547 + slack, depth: height - 5) on body.top at {x: -31.28}
+  k2_5 = cut hole(d: 2.5*1.1547 + slack, depth: height - 5) on body.top at {x: -25.38}
+  k3   = cut hole(d: 3*1.1547 + slack, depth: height - 5) on body.top at {x: -18.9}
+  k4   = cut hole(d: 4*1.1547 + slack, depth: height - 5) on body.top at {x: -11.55}
+  k5   = cut hole(d: 5*1.1547 + slack, depth: height - 5) on body.top at {x: -3.05}
+  k6   = cut hole(d: 6*1.1547 + slack, depth: height - 5) on body.top at {x: 6.6}
+  k8   = cut hole(d: 8*1.1547 + slack, depth: height - 5) on body.top at {x: 17.99}
+  k10  = cut hole(d: 10*1.1547 + slack, depth: height - 5) on body.top at {x: 31.69}
+  edge = fillet body.top.edges 1
+}
+
+check single_solid(stand)

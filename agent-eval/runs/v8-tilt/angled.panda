@@ -1,0 +1,8 @@
+design angled_block "Block with an angled through hole"
+
+param angle = 30 in 0..60
+
+part block material PETG {
+  body = box(50, 30, h: 15)
+  bore = cut hole(d: 5) on body.top tilt angle toward +x through
+}

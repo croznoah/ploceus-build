@@ -26,6 +26,8 @@ pub enum Item {
     Require { expr: Expr, source: Option<String>, span: Span },
     /// `hardware M3x14 countersunk x4 at lid.screws nut: box.nuts "note"`
     Hardware { words: Vec<String>, count: u32, clauses: Vec<Clause>, note: Option<String>, span: Span },
+    /// `use "lib/fasteners.panda"`: the components of another file.
+    Use { path: String, span: Span },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -172,7 +174,8 @@ impl Item {
             | Item::Assembly { span, .. }
             | Item::Check { span, .. }
             | Item::Require { span, .. }
-            | Item::Hardware { span, .. } => *span,
+            | Item::Hardware { span, .. }
+            | Item::Use { span, .. } => *span,
             Item::Param(p) => p.span,
             Item::Part(p) => p.span,
             Item::Component(c) => c.span,

@@ -1,0 +1,29 @@
+design bottle_funnel "Small funnel for filling a water bottle"
+
+// Requirements
+// - Spout fits into common bottle necks: PCO 28 mm necks are ~21.7 mm inside,
+//   sports bottles ~18-20 mm. Spout OD 16 at top tapering to 14 at the tip, so it
+//   drops in with a gap all round that lets air escape (no airlock).
+// - Spout 30 mm long so it sits securely in the neck and does not tip over.
+// - Mouth ~80 mm across: easy to pour into from a jug or tap, small enough to store.
+// - Cone at 45 deg: drains completely, and prints rim-down without supports.
+// - Short vertical lip at the rim to stiffen it and stop splashing.
+// - Walls 1.6 mm, open at both ends, one solid. Bore at tip ~10.8 mm for quick flow.
+
+param mouth_d  = 80 in 50..120
+param spout_d  = 16 in 10..20
+param tip_d    = 14 in 8..20
+param spout_l  = 30 in 15..50
+param lip_h    = 6  in 2..15
+param wall     = 1.6 in 1.2..3
+
+let cone_h = (mouth_d - spout_d) / 2      // 45 degree cone
+let top_z  = spout_l + cone_h + lip_h
+
+part funnel material PETG {
+  body  = revolve(polygon([0, 0], [tip_d/2, 0], [spout_d/2, spout_l, 6],
+                          [mouth_d/2, spout_l + cone_h, 4], [mouth_d/2, top_z], [0, top_z]))
+  walls = shell body.top, body.bottom wall
+}
+
+check single_solid(funnel)

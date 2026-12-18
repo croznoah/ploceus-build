@@ -1,0 +1,22 @@
+design planter "Small planter pot with drainage hole and saucer"
+// Needs: tapered pot ~90 mm top, 3 mm walls, drain hole in floor,
+// feet so water can escape under the pot, saucer holding the pot with clearance,
+// saucer wall 2.5 mm, prints as separate solids.
+
+param foot = 3
+param floor_t = 3
+
+part saucer material PETG {
+  body = revolve(polygon([0, 0], [42, 0], [55, 16], [0, 16]))
+  dish = shell body.top 2.5
+}
+
+part pot material PETG {
+  body  = revolve(polygon([0, 0], [32.5, 0], [45, 80], [0, 80])) at {x: 0, y: 0, z: 2.5 + foot}
+  walls = shell body.top 3
+  drain = cut hole(d: 8, depth: 10) on body.bottom
+  feet  = add cylinder(d: 6, h: foot) on body.bottom at [{x: 20, y: 0}, {x: -10, y: 17.3}, {x: -10, y: -17.3}]
+}
+
+check single_solid(saucer)
+check single_solid(pot)

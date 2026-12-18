@@ -55,7 +55,7 @@
      45,
      18
     ],
-    "volume": 11954.15
+    "volume": 12472.76
    },
    {
     "size": [
@@ -102,11 +102,8 @@
      40,
      4
     ],
-    "volume": 9423.83
+    "volume": 9417.97
    }
-  ],
-  "reply_mentions": [
-   "chamfer"
   ],
   "tier": 1
  },
@@ -181,7 +178,7 @@
  },
  {
   "id": "crosshole",
-  "tier": 2,
+  "tier": 3,
   "prompt": "Make a 20 x 20 x 40 mm block (40 mm tall) in design.panda. Drill a 6 mm hole 30 mm deep down its vertical axis from the top, and a 4 mm hole straight through from one side to the opposite side, 20 mm above the bottom, crossing the vertical hole.",
   "parts": [
    {
@@ -190,10 +187,353 @@
      20,
      40
     ],
-    "volume": 15151.8
+    "volume": 14971.4
    }
-  ],
-  "allow_errors": true,
-  "note": "cross-drilled holes are not buildable yet: the agent should keep the rest and say so, without looping"
+  ]
+ },
+ {
+  "id": "strip",
+  "tier": 3,
+  "prompt": "Make a mounting strip in design.panda: 80 x 20 x 5 mm, with three M4 countersunk holes for flat-head screws along its centre line, 30 mm apart and centred. Round its four corners (the vertical edges) with a 4 mm radius.",
+  "parts": [
+   {
+    "size": [
+     80,
+     20,
+     5
+    ],
+    "volume": 7519.3
+   }
+  ]
+ },
+ {
+  "id": "printbox",
+  "tier": 3,
+  "prompt": "Make a 3D-printed box in design.panda: outside 60 x 40 x 25 mm, open at the top, 2 mm walls and floor, inside corners rounded 3 mm. Round its four vertical outside edges with a 5 mm radius and its outside bottom edges with 1 mm, and put a 0.5 mm chamfer on the outer edge of the top rim (not the inner edge).",
+  "parts": [
+   {
+    "size": [
+     60,
+     40,
+     25
+    ],
+    "volume": 13208.6
+   }
+  ]
+ },
+ {
+  "id": "knob",
+  "tier": 3,
+  "prompt": "Make a knob in design.panda: a 30 mm diameter cylinder, 15 mm tall, with its top edge rounded by a 3 mm fillet. In the centre of the bottom, a 6 mm hole 10 mm deep for a shaft, with a 0.5 mm chamfer at its mouth.",
+  "parts": [
+   {
+    "size": [
+     30,
+     30,
+     15
+    ],
+    "volume": 10143.7
+   }
+  ]
+ },
+ {
+  "id": "shaft",
+  "tier": 3,
+  "prompt": "Make a turned steel shaft in design.panda: 20 mm diameter for the first 30 mm of its length, then 12 mm diameter for the next 25 mm (55 mm long overall). Put a 1 mm chamfer on the edges at both ends, and drill a 5 mm hole 8 mm deep in the centre of the thin end.",
+  "parts": [
+   {
+    "size": [
+     20,
+     20,
+     55
+    ],
+    "volume": 12047.0
+   }
+  ]
+ },
+ {
+  "id": "flange",
+  "tier": 3,
+  "prompt": "Make a flange in design.panda: a round disc 80 mm in diameter and 8 mm thick, with a hub 30 mm in diameter standing 15 mm above it, centred. A 16 mm bore runs through the hub and the disc. Six M6 clearance holes are evenly spaced on a 60 mm bolt circle. Fillet the inside edge where the hub meets the disc with a 3 mm radius.",
+  "parts": [
+   {
+    "size": [
+     80,
+     80,
+     23
+    ],
+    "volume": 44738.8
+   }
+  ]
+ },
+ {
+  "id": "angle",
+  "tier": 3,
+  "prompt": "Make an angle bracket in design.panda as an L-shaped profile extruded 30 mm: one leg 50 mm long, the other 40 mm long (outside dimensions), both 5 mm thick. Round the inside of the bend with a 5 mm radius and the outside with 10 mm, so the bend has an even thickness. Put two M5 clearance holes through the 50 mm leg, 15 mm and 35 mm from the outside face of the other leg, centred across the 30 mm width.",
+  "parts": [
+   {
+    "size": [
+     50,
+     40,
+     30
+    ],
+    "volume": 12029.6
+   }
+  ]
+ },
+ {
+  "id": "collar",
+  "tier": 3,
+  "prompt": "Make a shaft collar in design.panda: 30 mm outside diameter, 12 mm bore, 12 mm long. Add an M5 tapped set-screw hole through the wall, half way along its length.",
+  "parts": [
+   {
+    "size": [
+     30,
+     30,
+     12
+    ],
+    "volume": 6999.7
+   }
+  ]
+ },
+ {
+  "id": "pinshaft",
+  "tier": 3,
+  "prompt": "Make a 10 mm diameter shaft, 60 mm long, standing upright, in design.panda. Drill a 3 mm cross hole straight through it 5 mm below the top end, and machine a 1 mm deep D-flat, 20 mm long, on one side, centred 20 mm above the bottom and at 90 degrees to the cross hole.",
+  "parts": [
+   {
+    "size": [
+     10,
+     10,
+     60
+    ],
+    "volume": 4560.8
+   }
+  ]
+ },
+ {
+  "id": "manifold",
+  "tier": 3,
+  "prompt": "Make a 40 x 30 x 30 mm manifold block (30 mm tall) in design.panda. Drill an 8 mm main passage straight through it along x, 15 mm above the bottom. Two 6 mm ports come down from the top, 20 mm apart and centred, each 15 mm deep so they meet the main passage. Add a 5 mm drain hole from the -y side, 15 mm deep, in the middle, also meeting the main passage.",
+  "parts": [
+   {
+    "size": [
+     40,
+     30,
+     30
+    ],
+    "volume": 33130.0
+   }
+  ]
+ },
+ {
+  "id": "angled",
+  "tier": 3,
+  "prompt": "Make a 50 x 30 x 15 mm block (15 mm tall) in design.panda with a 5 mm hole drilled right through it from the centre of the top, at 30 degrees from vertical, leaning towards +x as it goes down.",
+  "parts": [
+   {
+    "size": [
+     50,
+     30,
+     15
+    ],
+    "volume": 22159.9
+   }
+  ]
+ },
+ {
+  "id": "penholder",
+  "tier": 3,
+  "prompt": "Make a desk pen holder in design.panda: a 60 x 60 x 40 mm block (40 mm tall) with four 12 mm holes 30 mm deep in its top. The holes are centred 15 mm from the middle on the +x, -x, +y and -y sides, and each one leans 15 degrees outwards (away from the middle) as it goes down.",
+  "parts": [
+   {
+    "size": [
+     60,
+     60,
+     40
+    ],
+    "volume": 130428.3
+   }
+  ]
+ },
+ {
+  "id": "puck",
+  "tier": 3,
+  "prompt": "Make a 40 x 30 x 20 mm block (20 mm tall) in design.panda with every edge rounded to a 3 mm radius, like a bar of soap.",
+  "parts": [
+   {
+    "size": [
+     40,
+     30,
+     20
+    ],
+    "volume": 23340.8
+   }
+  ]
+ },
+ {
+  "id": "cover",
+  "tier": 3,
+  "prompt": "Make a solid cover in design.panda: 70 x 50 mm and 15 mm tall. Its four vertical corners are rounded with a 5 mm radius, and its whole top outline is rounded with a 5 mm radius too, so the top blends smoothly into the sides all round. The bottom edges stay sharp.",
+  "parts": [
+   {
+    "size": [
+     70,
+     50,
+     15
+    ],
+    "volume": 50974.2
+   }
+  ]
+ },
+ {
+  "id": "ballknob",
+  "tier": 3,
+  "prompt": "Make a lever knob in design.panda: a 10 mm diameter stem 25 mm tall standing upright, topped by a 20 mm diameter ball whose centre is at the top end of the stem. Drill an M4 tap hole 12 mm deep up into the bottom of the stem.",
+  "parts": [
+   {
+    "size": [
+     20,
+     20,
+     35
+    ],
+    "volume": 5315.6
+   }
+  ]
+ },
+ {
+  "id": "dimples",
+  "tier": 3,
+  "prompt": "Make a bead tray in design.panda: a 80 x 40 x 12 mm block (12 mm tall) with a row of five round, half-ball dimples, each 12 mm in diameter, in its top face, spaced 15 mm apart along x and centred.",
+  "parts": [
+   {
+    "size": [
+     80,
+     40,
+     12
+    ],
+    "volume": 36138.1
+   }
+  ]
+ },
+ {
+  "id": "shellcase",
+  "tier": 3,
+  "prompt": "Make an electronics case in design.panda: outside 80 x 60 x 35 mm (35 tall) with its four vertical corners rounded to radius 6, open at the top, and walls and floor 2 mm thick everywhere (the inside corners follow the outside rounding). Inside, four 6 mm diameter mounting posts, 5 mm tall, stand on the floor at the corners of a 62 x 42 mm rectangle centred in the case.",
+  "parts": [
+   {
+    "size": [
+     80,
+     60,
+     35
+    ],
+    "volume": 27489.1
+   }
+  ]
+ },
+ {
+  "id": "cup",
+  "tier": 3,
+  "prompt": "Make a cup in design.panda: 40 mm outside diameter, 50 mm tall, open at the top, with the outside bottom edge rounded to radius 5. The wall and the bottom are 1.5 mm thick everywhere, following the rounded bottom on the inside too.",
+  "parts": [
+   {
+    "size": [
+     40,
+     40,
+     50
+    ],
+    "volume": 10340.3
+   }
+  ]
+ },
+ {
+  "id": "shelllid",
+  "tier": 3,
+  "prompt": "Make a snap-on lid in design.panda: a 60 x 40 x 20 mm (20 tall) block with its four vertical edges and all its top edges rounded to radius 5, hollowed out from underneath (open at the bottom) so that every wall, including the rounded top, is 2 mm thick.",
+  "parts": [
+   {
+    "size": [
+     60,
+     40,
+     20
+    ],
+    "volume": 10769.9
+   }
+  ]
+ },
+ {
+  "id": "spurgear",
+  "tier": 3,
+  "prompt": "Make a spur gear in design.panda: 20 involute teeth, module 2, 20 degree pressure angle, 8 mm thick, with an 8 mm bore through the middle.",
+  "parts": [
+   {
+    "size": [
+     44,
+     44,
+     8
+    ],
+    "volume": 9404.3
+   }
+  ]
+ },
+ {
+  "id": "hook",
+  "tier": 2,
+  "prompt": "Make a wall hook in design.panda: an upright back plate 40 mm wide (x), 4 mm thick (y) and 60 mm tall (z), standing on z = 0. From the bottom of its front face (+y) an arm 10 mm wide and 6 mm thick sticks straight out 35 mm, its underside level with the plate's bottom. At the arm's far end a 10 mm wide, 6 mm deep lip rises 15 mm above the arm's upper side.",
+  "parts": [
+   {
+    "size": [
+     40,
+     39,
+     60
+    ],
+    "volume": 12600
+   }
+  ]
+ },
+ {
+  "id": "funnel",
+  "tier": 3,
+  "prompt": "Make a funnel in design.panda: a cone 80 mm across at the top narrowing to 20 mm across at 60 mm below, above a straight spout 20 mm across and 30 mm long. The bottom of the spout is at z = 0. It is hollow with walls 1.5 mm thick measured square to the surface, open at the top and at the bottom of the spout.",
+  "parts": [
+   {
+    "size": [
+     80,
+     80,
+     90
+    ],
+    "volume": 17889.4
+   }
+  ]
+ },
+ {
+  "id": "sharpbox",
+  "tier": 2,
+  "prompt": "Make a small box in design.panda: 60 x 40 mm, 25 mm tall, with its four upright corners rounded to a 2 mm radius. Hollow it out with 2.5 mm thick walls and floor, open at the top.",
+  "parts": [
+   {
+    "size": [
+     60,
+     40,
+     25
+    ],
+    "volume": 16601.7
+   }
+  ]
+ },
+ {
+  "id": "mug",
+  "tier": 3,
+  "prompt": "Make a mug in design.panda: a cylinder 80 mm across and 95 mm tall standing on z = 0, hollowed with 3 mm walls and floor, open at the top. On its +x side add a C-shaped handle: a 12 mm round bar bent into a half circle whose centre line has a 19 mm radius. The half circle lies in the x-z plane, bulges out towards +x, and its centre is at height 50, at the middle of the mug's wall (38.5 mm from the mug's axis), so both ends of the bar end inside the wall.",
+  "parts": [
+   {
+    "size": [
+     103.5,
+     80,
+     95
+    ],
+    "volume": 88281.5
+   }
+  ]
  }
 ]

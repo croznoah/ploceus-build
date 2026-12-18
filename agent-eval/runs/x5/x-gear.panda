@@ -1,0 +1,39 @@
+design spur_gear "20 tooth, module 2 spur gear, 8 mm bore with 3 mm keyway"
+
+param thickness = 8 in 2..30
+param bore_d = 8 in 3..16
+param key_w = 3 in 2..5
+param hole_d = 8 in 2..10
+param hole_circle = 24 in 16..34
+let r_root = 17.5      // pitch r 20 - 1.25 * module
+let r_tip = 22         // pitch r 20 + module
+
+part gear material PLA {
+  body = polygon(
+    [r_root*cos(-5.6deg), r_root*sin(-5.6deg)], [r_tip*cos(-2.6deg), r_tip*sin(-2.6deg)], [r_tip*cos(2.6deg), r_tip*sin(2.6deg)], [r_root*cos(5.6deg), r_root*sin(5.6deg)],
+    [r_root*cos(12.4deg), r_root*sin(12.4deg)], [r_tip*cos(15.4deg), r_tip*sin(15.4deg)], [r_tip*cos(20.6deg), r_tip*sin(20.6deg)], [r_root*cos(23.4deg), r_root*sin(23.4deg)],
+    [r_root*cos(30.4deg), r_root*sin(30.4deg)], [r_tip*cos(33.4deg), r_tip*sin(33.4deg)], [r_tip*cos(38.6deg), r_tip*sin(38.6deg)], [r_root*cos(41.4deg), r_root*sin(41.4deg)],
+    [r_root*cos(48.4deg), r_root*sin(48.4deg)], [r_tip*cos(51.4deg), r_tip*sin(51.4deg)], [r_tip*cos(56.6deg), r_tip*sin(56.6deg)], [r_root*cos(59.4deg), r_root*sin(59.4deg)],
+    [r_root*cos(66.4deg), r_root*sin(66.4deg)], [r_tip*cos(69.4deg), r_tip*sin(69.4deg)], [r_tip*cos(74.6deg), r_tip*sin(74.6deg)], [r_root*cos(77.4deg), r_root*sin(77.4deg)],
+    [r_root*cos(84.4deg), r_root*sin(84.4deg)], [r_tip*cos(87.4deg), r_tip*sin(87.4deg)], [r_tip*cos(92.6deg), r_tip*sin(92.6deg)], [r_root*cos(95.4deg), r_root*sin(95.4deg)],
+    [r_root*cos(102.4deg), r_root*sin(102.4deg)], [r_tip*cos(105.4deg), r_tip*sin(105.4deg)], [r_tip*cos(110.6deg), r_tip*sin(110.6deg)], [r_root*cos(113.4deg), r_root*sin(113.4deg)],
+    [r_root*cos(120.4deg), r_root*sin(120.4deg)], [r_tip*cos(123.4deg), r_tip*sin(123.4deg)], [r_tip*cos(128.6deg), r_tip*sin(128.6deg)], [r_root*cos(131.4deg), r_root*sin(131.4deg)],
+    [r_root*cos(138.4deg), r_root*sin(138.4deg)], [r_tip*cos(141.4deg), r_tip*sin(141.4deg)], [r_tip*cos(146.6deg), r_tip*sin(146.6deg)], [r_root*cos(149.4deg), r_root*sin(149.4deg)],
+    [r_root*cos(156.4deg), r_root*sin(156.4deg)], [r_tip*cos(159.4deg), r_tip*sin(159.4deg)], [r_tip*cos(164.6deg), r_tip*sin(164.6deg)], [r_root*cos(167.4deg), r_root*sin(167.4deg)],
+    [r_root*cos(174.4deg), r_root*sin(174.4deg)], [r_tip*cos(177.4deg), r_tip*sin(177.4deg)], [r_tip*cos(182.6deg), r_tip*sin(182.6deg)], [r_root*cos(185.4deg), r_root*sin(185.4deg)],
+    [r_root*cos(192.4deg), r_root*sin(192.4deg)], [r_tip*cos(195.4deg), r_tip*sin(195.4deg)], [r_tip*cos(200.6deg), r_tip*sin(200.6deg)], [r_root*cos(203.4deg), r_root*sin(203.4deg)],
+    [r_root*cos(210.4deg), r_root*sin(210.4deg)], [r_tip*cos(213.4deg), r_tip*sin(213.4deg)], [r_tip*cos(218.6deg), r_tip*sin(218.6deg)], [r_root*cos(221.4deg), r_root*sin(221.4deg)],
+    [r_root*cos(228.4deg), r_root*sin(228.4deg)], [r_tip*cos(231.4deg), r_tip*sin(231.4deg)], [r_tip*cos(236.6deg), r_tip*sin(236.6deg)], [r_root*cos(239.4deg), r_root*sin(239.4deg)],
+    [r_root*cos(246.4deg), r_root*sin(246.4deg)], [r_tip*cos(249.4deg), r_tip*sin(249.4deg)], [r_tip*cos(254.6deg), r_tip*sin(254.6deg)], [r_root*cos(257.4deg), r_root*sin(257.4deg)],
+    [r_root*cos(264.4deg), r_root*sin(264.4deg)], [r_tip*cos(267.4deg), r_tip*sin(267.4deg)], [r_tip*cos(272.6deg), r_tip*sin(272.6deg)], [r_root*cos(275.4deg), r_root*sin(275.4deg)],
+    [r_root*cos(282.4deg), r_root*sin(282.4deg)], [r_tip*cos(285.4deg), r_tip*sin(285.4deg)], [r_tip*cos(290.6deg), r_tip*sin(290.6deg)], [r_root*cos(293.4deg), r_root*sin(293.4deg)],
+    [r_root*cos(300.4deg), r_root*sin(300.4deg)], [r_tip*cos(303.4deg), r_tip*sin(303.4deg)], [r_tip*cos(308.6deg), r_tip*sin(308.6deg)], [r_root*cos(311.4deg), r_root*sin(311.4deg)],
+    [r_root*cos(318.4deg), r_root*sin(318.4deg)], [r_tip*cos(321.4deg), r_tip*sin(321.4deg)], [r_tip*cos(326.6deg), r_tip*sin(326.6deg)], [r_root*cos(329.4deg), r_root*sin(329.4deg)],
+    [r_root*cos(336.4deg), r_root*sin(336.4deg)], [r_tip*cos(339.4deg), r_tip*sin(339.4deg)], [r_tip*cos(344.6deg), r_tip*sin(344.6deg)], [r_root*cos(347.4deg), r_root*sin(347.4deg)],
+    h: thickness)
+  bore    = cut hole(d: bore_d) on body.top through
+  keyway  = cut box(key_w, 2.8) on body.top at {y: bore_d/2 + 0.4} through
+  lighten = cut hole(d: hole_d) on body.top at circle(4, d: hole_circle, start: 45) through
+}
+
+check single_solid(gear)

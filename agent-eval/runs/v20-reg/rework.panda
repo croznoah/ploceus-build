@@ -1,0 +1,10 @@
+design enclosure
+part box material PETG {
+  body   = rounded_box(80, 60, h: 35, r: 4)
+  cavity = cut pocket(inset: 2, depth: 33, r: 2) on body.top
+  mount_holes = cut hole(M3 clearance) on cavity.floor at corners(64, 44) through
+  usb    = cut slot(12, 4) on body.side(-x) at {z: 9} through wall
+}
+part lid material PETG {
+  plate = rounded_plate(80, 60, t: 2, r: 4) at {x: 0, y: 0, z: 35}
+}

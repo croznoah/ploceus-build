@@ -1,0 +1,13 @@
+design pencil_cup "Pencil cup with a hexagonal outside"
+
+param r    = 40 in 25..60    // hexagon corner radius
+param h    = 100 in 60..150
+param wall = 3 in 2..6
+let s = r * 0.8660254
+
+part cup material PETG {
+  body = polygon([r, 0], [r/2, s], [-r/2, s], [-r, 0], [-r/2, -s], [r/2, -s], h: h)
+  walls = shell body.top wall
+}
+
+check single_solid(cup)

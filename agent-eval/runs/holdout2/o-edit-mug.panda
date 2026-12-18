@@ -1,0 +1,32 @@
+design mug "Tea mug, about 350 ml, three-finger handle"
+// Needs: ~350 ml to ~9 mm below rim; wall 3, floor 5; one solid; flat base.
+// Handle: opening 66 mm tall (3 fingers) x 28 mm deep, bars 9 mm, 12 mm wide; ends sunk into the wall.
+param od = 80 in 70..100
+param wall = 3 in 2..5
+param h = 95 in 60..110
+param floor_t = 5 in 3..8
+param gap_h = 66 in 60..80       // finger opening height
+param gap_d = 28 in 25..40       // finger opening depth
+param bar = 9 in 6..12
+param hw = 12 in 8..16           // handle width (y)
+
+let z0 = (h - gap_h) / 2 - bar   // bottom of handle
+let z1 = z0 + gap_h + 2*bar      // top of handle
+let xw = od/2 - wall/2           // inside the wall
+let xo = od/2 + gap_d + bar      // outer face of handle
+
+part mug material ceramic {
+  body   = cylinder(d: od, h: h)
+  cavity = cut pocket(inset: wall, depth: h - floor_t) on body.top
+  handle = add polygon([xw, z0], [xo, z0, 6], [xo, z1, 6], [xw, z1], [xw, z1 - bar], [xo - bar, z1 - bar, 3], [xo - bar, z0 + bar, 3], [xw, z0 + bar], h: hw) at {x: 0, y: hw/2, z: 0} along -y
+}
+
+// Lid: 3 mm cap resting on the rim, 4 mm plug into the bore (0.3 mm clearance a side), knob on top.
+part lid material ceramic {
+  cap  = cylinder(d: od, h: 3) at {x: 0, y: 0, z: h}
+  plug = add cylinder(d: od - 2*wall - 0.6, h: 4) on cap.bottom
+  stem = add cylinder(d: 8, h: 6) on cap.top
+  knob = add dome(d: 22, h: 8) on stem.top
+}
+
+check single_solid(mug, lid)
