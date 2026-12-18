@@ -293,6 +293,13 @@ impl Ev {
             for inst in &fi.instances {
                 let tag = Tag { feature: feat.clone(), role: role.clone(), instance: inst.number };
                 if !body.is_some_and(|b| b.has_tag(&tag)) {
+                    let first = pm.feats.first().is_some_and(|f| &f.name == feat);
+                    if role == "bottom" && !first {
+                        return Err(Fail::D(
+                            Diag::error("E0515", format!("`{feat}.bottom` is the face `{feat}` stands on, so it is inside the part"), s)
+                                .fix(format!("`{feat}.top` is its far end; to work on the face below it, use the face `{feat}` was placed on")),
+                        ));
+                    }
                     return Err(Fail::D(
                         Diag::error("E0515", format!("face `{tag}` no longer exists"), s).fix("a later feature removed it; place this feature on a face that is still there"),
                     ));

@@ -44,6 +44,8 @@ struct FaceData {
     surf_id: SurfId,
     sense: bool,
     tag: Tag,
+    /// Names of faces merged into this one by earlier booleans; they stay valid.
+    merged: Vec<Tag>,
     loops: Vec<UvLoop>,
     poly: FacePoly,
     /// Boundary edges (curve, t0, t1), for exact on-boundary tests.
@@ -81,6 +83,7 @@ impl FaceData {
             surf_id: face.surface,
             sense: face.sense,
             tag: face.tag.clone(),
+            merged: face.merged.clone(),
             loops,
             poly,
             edges,
@@ -333,7 +336,7 @@ impl Fuse {
                     }
                     Ssi::Unsupported(why) => {
                         return Err(KernelError::new(format!("cannot intersect {} with {}: {why}", fa.tag, fb.tag))
-                            .hint("this surface pair needs the general intersector (NURBS stage); align the features with the part axes for now"));
+                            .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user"));
                     }
                     Ssi::Curves(cs) => {
                         for c in cs {
@@ -445,7 +448,7 @@ impl Fuse {
             inner.push(He { piece: pid, fwd: true, pc });
         }
         let faces = trace(pieces, &self.pool, &boundary, &inner, f.sense).map_err(fail)?;
-        Ok(faces.into_iter().map(|loops| SubFace { gi, sense: f.sense, loops, merged: Vec::new() }).collect())
+        Ok(faces.into_iter().map(|loops| SubFace { gi, sense: f.sense, loops, merged: f.merged.clone() }).collect())
     }
 
     // ---- step 4: classify ----

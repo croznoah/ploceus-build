@@ -1,6 +1,6 @@
 //! panda: build Panda designs from the command line.
 //!
-//!   panda build <file.panda> [--stl <dir>]   build, print the digest, optionally write STL per part
+//!   panda build <file.panda> [--stl <dir>] [--json]   build, print the digest (or JSON), optionally write STL per part
 //!   panda check <file.panda>                 parse and check only
 //!   panda render <file.panda> <out.png> [--top]  build and write a shaded preview of every part
 
@@ -11,7 +11,7 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let usage = "usage: panda build <file.panda> [--stl <dir>]\n       panda check <file.panda>\n       panda render <file.panda> <out.png> [--top]";
+    let usage = "usage: panda build <file.panda> [--stl <dir>] [--json]\n       panda check <file.panda>\n       panda render <file.panda> <out.png> [--top]";
     let (Some(cmd), Some(path)) = (args.first(), args.get(1)) else {
         eprintln!("{usage}");
         return ExitCode::from(2);
@@ -38,7 +38,11 @@ fn main() -> ExitCode {
         }
         "build" => {
             let model = panda_eval::evaluate(&src);
-            print!("{}", panda_eval::digest(&model, &src, &name));
+            if args.iter().any(|a| a == "--json") {
+                print!("{}", panda_eval::json(&model));
+            } else {
+                print!("{}", panda_eval::digest(&model, &src, &name));
+            }
             if let Some(i) = args.iter().position(|a| a == "--stl") {
                 let Some(dir) = args.get(i + 1).map(PathBuf::from) else {
                     eprintln!("--stl needs a directory");

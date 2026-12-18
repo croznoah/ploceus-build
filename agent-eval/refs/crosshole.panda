@@ -1,0 +1,6 @@
+design crosshole
+part block {
+  body  = box(20, 20, h: 40)
+  axial = cut hole(d: 6, depth: 30) on body.top
+  cross = cut hole(d: 4) on body.side(+x) at {z: 20} through
+}

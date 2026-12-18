@@ -1,0 +1,5 @@
+design plate
+part plate {
+  base  = plate(60, 40, t: 4)
+  holes = cut hole(M3 clearance) on base.top at corners(50, 30) through
+}

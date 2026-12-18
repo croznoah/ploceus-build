@@ -90,3 +90,23 @@ fn through_wall_stops_at_the_cavity() {
     assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
     close(volume(&m, "p"), 40.0 * 40.0 * 20.0 - 34.0 * 34.0 * 17.0 - 6.0 * 4.0 * 3.0);
 }
+
+#[test]
+fn rows_and_grids_of_points() {
+    let src = "part rail {\n  bar = box(120, 20, h: 6)\n  holes = cut hole(d: 4) on bar.top at row(6, 20) through\n  dots = cut hole(d: 2, depth: 1) on bar.bottom at grid(5, 2, 10, 8)\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.diags.len(), 0, "{}", rendered(&m, src));
+    close(volume(&m, "rail"), 14400.0 - 6.0 * PI * 4.0 * 6.0 - 10.0 * PI);
+    let d = panda_eval::digest(&m, src, "t.panda");
+    assert!(d.contains("x6") && d.contains("x10"), "{d}");
+}
+
+#[test]
+fn bottom_of_an_added_feature_points_to_its_top() {
+    let src = "part p {\n  base = box(20, 20, h: 3)\n  boss = add cylinder(d: 8, h: 4) on base.bottom\n  tip = add cylinder(d: 4, h: 2) on boss.bottom\n  side = cut hole(d: 2, depth: 1) on base.side(+y)\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert!(r.contains("`boss.bottom` is the face `boss` stands on") && r.contains("`boss.top` is its far end"), "{r}");
+    let d = panda_eval::digest(&m, src, "t.panda");
+    assert!(d.contains("on base.side(+y)"), "the + of a direction is printed: {d}");
+}

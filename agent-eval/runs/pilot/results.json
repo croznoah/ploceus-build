@@ -1,0 +1,46 @@
+[
+ {
+  "task": "plate",
+  "pass": true,
+  "secs": 4.5,
+  "model": "claude-sonnet-5-5",
+  "turns": 3,
+  "cost": 0.0353758,
+  "api_ms": 4157,
+  "in": 4,
+  "out": 560,
+  "cache_read": 6638,
+  "cache_write": 7276,
+  "tools": {
+   "Write": 1,
+   "Bash": 1
+  },
+  "skills": [],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 0,
+  "denied": [],
+  "reply": "I saved the plate as `design.panda`, and it builds with 0 errors and 0 warnings.\n\n- **Plate:** 60 x 40 x 4 mm, PETG, with a volume of 9,454.7 mm\u00b3 after the holes.\n- **Holes:** four M3 clearance holes, each 3.4 mm in diameter and cut through the plate. They are centred 5 mm in from both edges, so they sit on a 50 x 30 mm rectangle.\n\nThe length, width, thickness and hole inset are `param`s, so you can change them in the file.",
+  "grade": {
+   "file": true,
+   "errors": 0,
+   "warnings": 0,
+   "parts_ok": true,
+   "notes": [],
+   "diags": [],
+   "got": [
+    {
+     "size": [
+      4,
+      40,
+      60
+     ],
+     "volume": 9454.73,
+     "solids": 1
+    }
+   ]
+  }
+ }
+]

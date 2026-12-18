@@ -110,3 +110,89 @@ pub fn thousands(v: f64) -> String {
     }
     if neg { format!("-{out}") } else { out }
 }
+
+/// The build as JSON, for tools and tests: parts with exact sizes and volumes, feature status,
+/// checks and diagnostics. The digest is for reading; this is for comparing.
+pub fn json(m: &Model) -> String {
+    fn s(t: &str) -> String {
+        let mut o = String::from("\"");
+        for c in t.chars() {
+            match c {
+                '"' => o += "\\\"",
+                '\\' => o += "\\\\",
+                '\n' => o += "\\n",
+                c if (c as u32) < 0x20 => o += &format!("\\u{:04x}", c as u32),
+                c => o.push(c),
+            }
+        }
+        o + "\""
+    }
+    fn n(x: f64) -> String {
+        if x.is_finite() { format!("{}", (x * 1e6).round() / 1e6) } else { "null".into() }
+    }
+    let errors = m.errors();
+    let parts: Vec<String> = m
+        .parts
+        .iter()
+        .map(|p| {
+            let geo = match &p.body {
+                Some(b) => {
+                    let (lo, hi) = b.bounds().unwrap_or_default();
+                    let mp = panda_kernel::mass_props(b);
+                    format!(
+                        "\"lo\":[{},{},{}],\"hi\":[{},{},{}],\"size\":[{},{},{}],\"volume\":{},\"area\":{},\"faces\":{},\"solids\":{}",
+                        n(lo.x), n(lo.y), n(lo.z), n(hi.x), n(hi.y), n(hi.z),
+                        n(hi.x - lo.x), n(hi.y - lo.y), n(hi.z - lo.z),
+                        n(mp.volume), n(mp.area), b.faces.len(), b.shells.len()
+                    )
+                }
+                None => "\"volume\":null".into(),
+            };
+            let feats: Vec<String> = p
+                .features
+                .iter()
+                .map(|f| {
+                    let st = match &f.status {
+                        Status::Ok => "ok".to_string(),
+                        Status::Failed => "failed".into(),
+                        Status::Skipped(_) => "skipped".into(),
+                        Status::Unsupported => "unsupported".into(),
+                    };
+                    format!("{{\"name\":{},\"status\":{},\"summary\":{}}}", s(&f.name), s(&st), s(&f.summary))
+                })
+                .collect();
+            format!(
+                "{{\"name\":{},\"material\":{},{},\"features\":[{}]}}",
+                s(&p.name),
+                p.material.as_deref().map_or("null".into(), s),
+                geo,
+                feats.join(",")
+            )
+        })
+        .collect();
+    let checks: Vec<String> = m
+        .checks
+        .iter()
+        .map(|c| format!("{{\"text\":{},\"pass\":{}}}", s(&c.text), c.pass.map_or("null".into(), |b| b.to_string())))
+        .collect();
+    let diags: Vec<String> = m
+        .diags
+        .iter()
+        .map(|d| {
+            format!(
+                "{{\"severity\":{},\"code\":{},\"message\":{}}}",
+                s(if d.severity == Severity::Error { "error" } else { "warning" }),
+                s(d.code),
+                s(&d.message)
+            )
+        })
+        .collect();
+    format!(
+        "{{\"errors\":{},\"warnings\":{},\"parts\":[{}],\"checks\":[{}],\"diags\":[{}]}}\n",
+        errors,
+        m.diags.len() - errors,
+        parts.join(","),
+        checks.join(","),
+        diags.join(",")
+    )
+}

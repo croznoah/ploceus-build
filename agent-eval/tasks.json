@@ -1,0 +1,199 @@
+[
+ {
+  "id": "plate",
+  "prompt": "Make a 60 x 40 mm mounting plate, 4 mm thick, with an M3 clearance hole near each corner, centred 5 mm in from both edges. Save it as design.panda.",
+  "parts": [
+   {
+    "size": [
+     60,
+     40,
+     4
+    ],
+    "volume": 9454.73
+   }
+  ],
+  "tier": 1
+ },
+ {
+  "id": "standoff",
+  "prompt": "I need a round standoff for M3 screws: 8 mm outside diameter, 15 mm tall, with an M3 clearance hole all the way through. Save it as design.panda.",
+  "parts": [
+   {
+    "size": [
+     8,
+     8,
+     15
+    ],
+    "volume": 617.79
+   }
+  ],
+  "tier": 1
+ },
+ {
+  "id": "bracket",
+  "prompt": "Make an L-shaped bracket from 3 mm thick plate, saved as design.panda. The base is 50 x 30 mm. A 50 mm wide wall stands along one of the base's long edges, flush with it, and the bracket is 30 mm tall overall. Put two M4 clearance holes through the base, 10 mm either side of the centre line and centred across the part of the base in front of the wall, and two M4 clearance holes through the wall, also 10 mm either side of the centre and 20 mm above the bottom of the bracket.",
+  "parts": [
+   {
+    "size": [
+     50,
+     30,
+     30
+    ],
+    "volume": 8359.15
+   }
+  ],
+  "tier": 1
+ },
+ {
+  "id": "edit",
+  "start": "refs/sensor_box_start.panda",
+  "prompt": "design.panda is an enclosure for a sensor board. The board is now 50 x 35 mm instead of 40 x 30; update the design for it. Also add a second cable slot, the same as the first one, in the opposite end wall.",
+  "parts": [
+   {
+    "size": [
+     60,
+     45,
+     18
+    ],
+    "volume": 11954.15
+   },
+   {
+    "size": [
+     60,
+     45,
+     2
+    ],
+    "volume": 4948.36
+   }
+  ],
+  "tier": 1
+ },
+ {
+  "id": "enclosure",
+  "prompt": "Make a 3D-printed PETG enclosure in design.panda, as two parts. Box: outside 80 x 60 x 35 mm with 4 mm rounded vertical corners, 2 mm walls and floor, open at the top, inside corners rounded 2 mm. Four standoffs on the inside floor, 7 mm diameter and 5 mm tall, on a 64 x 44 mm rectangle centred in the box, each with an M3 tap hole 6 mm deep. A 10 x 4 mm slot with round ends for a USB-C plug, through one of the short walls, its centre 9 mm above the outside bottom. Lid: a 2 mm plate with the same outline and corners as the box.",
+  "parts": [
+   {
+    "size": [
+     80,
+     60,
+     35
+    ],
+    "volume": 27763.35
+   },
+   {
+    "size": [
+     80,
+     60,
+     2
+    ],
+    "volume": 9572.53
+   }
+  ],
+  "tier": 1
+ },
+ {
+  "id": "fillet",
+  "start": "refs/plate.panda",
+  "prompt": "In design.panda, round the four outer vertical edges of the plate with a 3 mm fillet, and add a 0.5 mm chamfer to the top edge of each hole.",
+  "parts": [
+   {
+    "size": [
+     60,
+     40,
+     4
+    ],
+    "volume": 9423.83
+   }
+  ],
+  "reply_mentions": [
+   "chamfer"
+  ],
+  "tier": 1
+ },
+ {
+  "id": "rail",
+  "tier": 2,
+  "prompt": "Make a mounting rail in design.panda: a 120 x 20 x 6 mm bar with six M4 clearance holes through it along its centre line, 20 mm apart, the row centred on the bar's length. Along one long edge, a lip 4 mm thick and 8 mm tall stands on top of the bar, flush with that edge. Cut three 8 mm long, 3 mm deep notches across the top of the lip: one at the middle and one 40 mm either side of it.",
+  "parts": [
+   {
+    "size": [
+     120,
+     20,
+     14
+    ],
+    "volume": 17379.4
+   }
+  ]
+ },
+ {
+  "id": "tower",
+  "tier": 2,
+  "prompt": "Make a tower in design.panda: a 40 x 40 x 5 mm square base; on it, centred, a round column 20 mm in diameter and 40 mm tall; on top of the column a 30 x 30 x 4 mm square cap. An 8 mm hole runs straight down the axis through the whole tower. Under the base, four round feet 6 mm in diameter and 3 mm tall at the corners of a 30 x 30 mm square.",
+  "parts": [
+   {
+    "size": [
+     40,
+     40,
+     52
+    ],
+    "volume": 22042.7
+   }
+  ]
+ },
+ {
+  "id": "shelf",
+  "tier": 2,
+  "prompt": "Make a wall shelf bracket in design.panda. A back plate 60 mm wide, 50 mm tall and 4 mm thick stands upright. A shelf 60 mm wide and 4 mm thick sticks straight out 30 mm from the front face of the back plate, with its underside 20 mm above the bottom of the back plate. Two M4 clearance holes go through the back plate for wall screws, 40 mm above the bottom and 20 mm either side of the centre.",
+  "parts": [
+   {
+    "size": [
+     60,
+     34,
+     50
+    ],
+    "volume": 19072.8
+   }
+  ]
+ },
+ {
+  "id": "rework",
+  "tier": 2,
+  "start": "refs/enclosure.panda",
+  "prompt": "Change design.panda: remove the standoffs; instead put an M3 clearance hole through the floor at each of the four positions where the standoffs were. Also make the USB slot 12 mm long instead of 10.",
+  "parts": [
+   {
+    "size": [
+     80,
+     60,
+     35
+    ],
+    "volume": 27022.8
+   },
+   {
+    "size": [
+     80,
+     60,
+     2
+    ],
+    "volume": 9572.5
+   }
+  ]
+ },
+ {
+  "id": "crosshole",
+  "tier": 2,
+  "prompt": "Make a 20 x 20 x 40 mm block (40 mm tall) in design.panda. Drill a 6 mm hole 30 mm deep down its vertical axis from the top, and a 4 mm hole straight through from one side to the opposite side, 20 mm above the bottom, crossing the vertical hole.",
+  "parts": [
+   {
+    "size": [
+     20,
+     20,
+     40
+    ],
+    "volume": 15151.8
+   }
+  ],
+  "allow_errors": true,
+  "note": "cross-drilled holes are not buildable yet: the agent should keep the rest and say so, without looping"
+ }
+]

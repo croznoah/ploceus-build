@@ -80,3 +80,18 @@ fn continuation_lines_need_deeper_indent() {
     let Item::Part(p) = &file.items[0] else { panic!() };
     assert_eq!(p.features.len(), 3);
 }
+
+#[test]
+fn at_takes_comma_separated_points() {
+    let src = "part p {\n  a = box(10, 10, h: 2)\n  b = cut hole(d: 1) on a.top at {x: -2}, {x: 2} through\n}\n";
+    assert!(errors(src).is_empty(), "{:?}", errors(src));
+}
+
+#[test]
+fn a_stray_bracket_is_one_error_not_a_cascade() {
+    // Recovery used to stop at the record's `}` and close the part, so every later line failed.
+    let src = "part p {\n  a = box(10, 10, h: 2)\n  b = cut hole(d: 1) on a.top at {x: 1}} through\n  c = cut hole(d: 1) on a.top at {x: -2} through\n  e = add box(1, 1, h: 1) on a.top\n}\n";
+    let e = errors(src);
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert!(e[0].contains("`}` has no matching `{`") && e[0].contains(":3:"), "{}", e[0]);
+}

@@ -111,7 +111,12 @@ impl Parser {
         Diag::error("E0101", format!("expected {expected}, found {found}"), span)
     }
     fn at_line_end(&mut self) -> bool {
-        matches!(self.peek(), Tok::Newline { .. } | Tok::Eof) || self.is_sym("}")
+        matches!(self.peek(), Tok::Newline { .. } | Tok::Eof) || (self.is_sym("}") && self.brace_closes_block())
+    }
+    /// A `}` closes a block only when nothing follows it on its line; otherwise it is a stray
+    /// bracket inside a statement (`at {x: 1}} through`).
+    fn brace_closes_block(&self) -> bool {
+        matches!(self.t.get(self.pos + 1).map(|t| &t.tok), None | Some(Tok::Newline { .. } | Tok::Eof))
     }
     /// Consume line terminators at statement level and set the next statement's indent.
     fn skip_newlines(&mut self) {
@@ -126,18 +131,38 @@ impl Parser {
         } else {
             let span = self.span();
             let found = describe(self.peek());
+            if let Tok::Sym(b @ (")" | "]" | "}")) = self.peek() {
+                let open = match *b { ")" => "(", "]" => "[", _ => "{" };
+                return Err(Diag::error("E0102", format!("`{b}` has no matching `{open}`"), span).fix(format!("remove this `{b}`, or add the missing `{open}`")));
+            }
             Err(Diag::error("E0102", format!("unexpected {found} after {what}"), span)
                 .fix("put each feature or item on its own line, and continuation lines indented deeper"))
         }
     }
     /// Skip the rest of a broken statement.
+    /// Brackets opened on the broken line are skipped whole, so a record's `}` is not taken for
+    /// the end of the part (which would turn every later line into a false error).
     fn recover(&mut self) {
         self.depth = 0;
+        let mut nest = 0usize;
         loop {
             match self.t[self.pos].tok {
                 Tok::Eof => break,
-                Tok::Newline { indent } if indent <= self.stmt_indent => break,
-                Tok::Sym("}") => break,
+                Tok::Newline { indent } if nest == 0 && indent <= self.stmt_indent => break,
+                Tok::Sym("(" | "[" | "{") => {
+                    nest += 1;
+                    self.pos += 1;
+                }
+                Tok::Sym(")" | "]") => {
+                    nest = nest.saturating_sub(1);
+                    self.pos += 1;
+                }
+                Tok::Sym("}") if nest == 0 && self.brace_closes_block() => break,
+                Tok::Sym("}") if nest == 0 => self.pos += 1,
+                Tok::Sym("}") => {
+                    nest -= 1;
+                    self.pos += 1;
+                }
                 _ => self.pos += 1,
             }
         }
@@ -377,7 +402,18 @@ impl Parser {
             let value = if self.at_line_end() || self.at_clause_word() || matches!(self.peek(), Tok::Str(_)) {
                 None
             } else {
-                Some(self.expr()?)
+                let first = self.expr()?;
+                // `at {x: -12}, {x: 12}` is the same list as `at [{x: -12}, {x: 12}]`.
+                if kw.name == "at" && self.is_sym(",") {
+                    let span = first.span;
+                    let mut items = vec![first];
+                    while self.eat_sym(",") {
+                        items.push(self.expr()?);
+                    }
+                    Some(Expr { kind: ExprKind::List(items), span: span.to(self.prev_span()) })
+                } else {
+                    Some(first)
+                }
             };
             out.push(Clause { kw, value });
         }

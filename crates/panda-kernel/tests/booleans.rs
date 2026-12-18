@@ -155,3 +155,18 @@ fn cut_removing_everything_is_reported() {
     let e = boolean(&a, &b, BoolOp::Subtract).unwrap_err();
     assert!(e.message.contains("empty"), "{e}");
 }
+
+#[test]
+fn merged_face_names_survive_later_booleans() {
+    // A leg flush with the base's +y side: their side faces merge into one.
+    let base = block("base", Vec3::ZERO, 40.0, 20.0, 3.0);
+    let leg = block("leg", v3(0.0, 8.5, 3.0), 40.0, 3.0, 22.0);
+    let u = boolean(&base, &leg, BoolOp::Union).unwrap();
+    let side = Tag { feature: "leg".into(), role: "side(+y)".into(), instance: 0 };
+    assert!(u.has_tag(&side), "merged name lost by the union itself");
+    // A later cut elsewhere must not drop the merged name.
+    let hole = cyl("hole", v3(-12.0, -3.0, -1.0), 2.25, 5.0);
+    let c = boolean(&u, &hole, BoolOp::Subtract).unwrap();
+    valid(&c);
+    assert!(c.has_tag(&side), "merged name lost by a later boolean");
+}

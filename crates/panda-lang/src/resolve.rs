@@ -10,7 +10,7 @@ pub const BUILTINS: &[&str] = &[
     // shapes
     "box", "block", "plate", "cylinder", "tube", "rounded_box", "rounded_plate", "slot", "pocket", "hole",
     // values and helpers
-    "size", "corners", "grid", "circle", "min", "max", "abs", "sqrt", "sin", "cos", "tan", "pi",
+    "size", "corners", "grid", "row", "circle", "min", "max", "abs", "sqrt", "sin", "cos", "tan", "pi",
     // directions
     "x", "y", "z",
 ];

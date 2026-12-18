@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 pub use value::Value;
 
-pub use digest::digest;
+pub use digest::{digest, json};
 
 pub struct Model {
     pub design: Option<(String, Option<String>)>,

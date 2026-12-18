@@ -303,6 +303,22 @@ impl Ev {
                 let (x, y) = (w / 2.0, d / 2.0);
                 Value::LocalPoints(vec![v2(-x, -y), v2(x, -y), v2(x, y), v2(-x, y)])
             }
+            // Rows and grids of points centred on the face, in the face's directions.
+            "row" | "grid" => {
+                let grid = n == "grid";
+                let nx = a.count(if grid { "nx" } else { "n" }, Some(0))?;
+                let ny = if grid { a.count("ny", Some(1))? } else { 1 };
+                let px = a.req_len(if grid { "px" } else { "pitch" }, Some(if grid { 2 } else { 1 }))?;
+                let py = if grid { a.len("py", Some(3))?.unwrap_or(px) } else { 0.0 };
+                a.finish(if grid { &["nx", "ny", "px", "py"] } else { &["n", "pitch"] })?;
+                let mut pts = Vec::new();
+                for j in 0..ny {
+                    for i in 0..nx {
+                        pts.push(v2((i as f64 - (nx - 1) as f64 / 2.0) * px, (j as f64 - (ny - 1) as f64 / 2.0) * py));
+                    }
+                }
+                Value::LocalPoints(pts)
+            }
             "min" | "max" => {
                 let mut best: Option<(f64, Option<Dim>)> = None;
                 for (v, sp) in a.pos.drain(..).flatten() {
@@ -402,6 +418,8 @@ fn check_text(e: &Expr) -> String {
 pub(crate) fn render(e: &Expr) -> String {
     match &e.kind {
         ExprKind::Num { value, unit } => format!("{}{}", trim(*value), unit.as_ref().map(|u| format!(" {u}")).unwrap_or_default()),
+        // Bare x, y, z are directions; `+x` parses to `x`, so put the sign back.
+        ExprKind::Name(n) if matches!(n.as_str(), "x" | "y" | "z") => format!("+{n}"),
         ExprKind::Name(n) => n.clone(),
         ExprKind::Str(s) => format!("\"{s}\""),
         ExprKind::Bool(b) => b.to_string(),
@@ -530,6 +548,21 @@ impl Args {
         self.len(name, pos)?.ok_or_else(|| {
             Fail::D(Diag::error("E0320", format!("`{f}` needs `{name}`"), self.span).fix(format!("add `{name}: <length>`")))
         })
+    }
+    /// A whole number of things, at least 1.
+    pub fn count(&mut self, name: &str, pos: Option<usize>) -> R<usize> {
+        let f = self.f.clone();
+        match self.take(Some(name), pos) {
+            Some((Value::Num(v, d), s)) if d.is_none_or(|d| d == Dim::NONE) => {
+                if v >= 1.0 && v.fract() == 0.0 && v <= 10_000.0 {
+                    Ok(v as usize)
+                } else {
+                    Err(err("E0328", format!("`{name}` must be a whole number of at least 1 (got {})", trim(v)), s))
+                }
+            }
+            Some((v, s)) => Err(err("E0328", format!("`{name}` is a count, got {}", v.describe()), s)),
+            None => Err(Fail::D(Diag::error("E0320", format!("`{f}` needs `{name}`"), self.span).fix(format!("e.g. {f}(6, 20) for 6 points 20 mm apart")))),
+        }
     }
     fn len_pos(&mut self, i: usize) -> R<f64> {
         let (v, s) = self.pos[i].take().unwrap();

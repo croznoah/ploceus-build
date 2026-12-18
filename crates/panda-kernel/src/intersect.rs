@@ -65,12 +65,12 @@ fn plane_cylinder(p: &Frame, c: &Frame, r: f64) -> Ssi {
         }
         return Ssi::Curves(vec![Curve::Line { origin: foot + lat * w, dir: a }, Curve::Line { origin: foot - lat * w, dir: a }]);
     }
-    Ssi::Unsupported("a plane cuts a cylinder at a slant (the section is an ellipse)".into())
+    Ssi::Unsupported("a flat face cuts a round feature at a slant".into())
 }
 
 fn cyl_cyl(f1: &Frame, r1: f64, f2: &Frame, r2: f64) -> Ssi {
     if f1.z.cross(f2.z).length() > PAR {
-        return Ssi::Unsupported("two cylinders cross at an angle (the section is a quartic curve)".into());
+        return Ssi::Unsupported("two round features cross each other, like cross-drilled holes".into());
     }
     let d = f2.origin - f1.origin;
     let off = d - f1.z * d.dot(f1.z); // axis-to-axis offset
