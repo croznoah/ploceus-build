@@ -106,8 +106,27 @@ impl Ev {
     }
 
     fn build_feature(&mut self, pm: &mut PartModel, name: &str, mode: Mode, sh: &crate::value::Shape, clauses: &[Clause], span: Span) -> R<String> {
+        let fit = matches!(sh.kind, ShapeKind::Fit { .. });
         let comp: Option<Body> = match &sh.kind {
             ShapeKind::Component { name: cn, args } => Some(self.component_body(cn, args, name, span)?),
+            ShapeKind::Fit { part, clearance } => {
+                let other = self.parts.get(*part).and_then(|p| p.body.as_ref()).ok_or_else(|| Fail::D(Diag::error("E0328", "that part did not build (or is written below this one)", span).fix("write the part to fit around above this one")))?;
+                if clauses.iter().any(|c| matches!(c.kw.name.as_str(), "on" | "at" | "along")) {
+                    return Err(Fail::D(Diag::error("E0328", "`fit` is made where the other part is: leave out `on`, `at` and `along`", span)));
+                }
+                let mut g = if *clearance > 0.0 {
+                    panda_kernel::offset_faces(other, |_| *clearance).map_err(|e| kernel(e, span))?
+                } else {
+                    other.clone()
+                };
+                // Its faces are this feature's, named after the faces of the part they follow.
+                for f in &mut g.faces {
+                    f.tag.feature = name.to_string();
+                    f.merged.clear();
+                }
+                Some(g)
+            }
+            ShapeKind::Freeform(spec) => Some(crate::freeform::build(spec, sh.h, name, matches!(mode, Mode::Cut | Mode::Intersect), span)?),
             _ => None,
         };
         // A component stands in for its footprint where the code below needs a profile.
@@ -120,6 +139,8 @@ impl Ev {
         let mut spin: Option<(Value, Span)> = None;
         let mut toward: Option<(Value, Span)> = None;
         let mut along: Option<(Value, Span)> = None;
+        let mut mirror: Option<(Value, Span)> = None;
+        let mut draft: Option<(Value, Span)> = None;
         for c in clauses {
             let kw = c.kw.name.as_str();
             let val = |ev: &Ev| -> R<(Value, Span)> {
@@ -134,6 +155,14 @@ impl Ev {
                 "spin" => spin = Some(val(self)?),
                 "toward" => toward = Some(val(self)?),
                 "along" => along = Some(val(self)?),
+                "mirror" => mirror = Some(val(self)?),
+                "draft" => draft = Some(val(self)?),
+                "repeat" => {
+                    return Err(Fail::D(
+                        Diag::error("E0541", "copies are placed with `at`: `at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, or on a round face `at around(8)`", c.kw.span)
+                            .fix("replace `repeat …` with `at` and a point set; `mirror x` adds a mirrored copy"),
+                    ));
+                }
                 "through" => {
                     let wall = match &c.value {
                         None => false,
@@ -153,7 +182,7 @@ impl Ev {
         }
 
         // A later feature with no placement at all stands at the origin: rarely meant.
-        if !matches!(mode, Mode::Base) && on.is_none() && at.is_none() && along.is_none() {
+        if !matches!(mode, Mode::Base) && on.is_none() && at.is_none() && along.is_none() && !fit {
             self.diags.push(
                 Diag::warning("W0513", format!("`{name}` is not placed: it stands at the part's origin (0, 0, 0)"), span)
                     .path(format!("{}.{name}", pm.name))
@@ -359,7 +388,7 @@ impl Ev {
         let profile_for = |t: &Placed, fr: &Frame| -> R<(Profile, Frame)> {
             match &sh.kind {
                 ShapeKind::Prism(p) => Ok((p.clone(), *fr)),
-                ShapeKind::Component { .. } => Ok((comp_profile.clone().unwrap_or_else(|| Profile::circle(1.0, "side")), *fr)),
+                ShapeKind::Component { .. } | ShapeKind::Fit { .. } | ShapeKind::Freeform(_) => Ok((comp_profile.clone().unwrap_or_else(|| Profile::circle(1.0, "side")), *fr)),
                 // Revolved shapes build their own profile; this one only fixes the frame.
                 ShapeKind::Cone { r0, .. } => Ok((Profile::circle(*r0, "side"), *fr)),
                 ShapeKind::Hole { r, .. } => Ok((Profile::circle(*r, "bore"), *fr)),
@@ -404,6 +433,12 @@ impl Ev {
         };
 
         let cutting = matches!(mode, Mode::Cut | Mode::Intersect);
+        // `draft <angle>`: the sides lean in going away from the face (out of an added shape,
+        // into a cut), the outline as written at the face.
+        let taper = match &draft {
+            None => None,
+            Some((v, ds)) => Some(crate::freeform::draft_taper(v, *ds, &sh.kind, frames.iter().any(|(f, _)| flip_up(f)))?),
+        };
         let mut tools: Vec<Body> = Vec::new();
         let mut insts: Vec<Inst> = Vec::new();
         let multi = frames.len() > 1;
@@ -444,7 +479,9 @@ impl Ev {
             let tool = if let Some(cb) = &comp {
                 // Added: stands on the face, its +z out of it. Cut: sunk into the face, its +z
                 // going in (turned over about its x axis).
-                cb.placed(&if cutting { fr.flipped() } else { fr })
+                // A sweep or loft on a round face starts that much lower, so it meets it.
+                let sunk = if matches!(sh.kind, ShapeKind::Freeform(_)) && t.round.is_some() && !cutting { Frame { origin: fr.origin - fr.z * sag, ..fr } } else { fr };
+                cb.placed(&if cutting && !fit { fr.flipped() } else { sunk })
             } else if cutting {
                 let revolved = matches!(sh.kind, ShapeKind::Revolve { .. } | ShapeKind::Ball { .. } | ShapeKind::Dome { .. });
                 let depth = match through {
@@ -478,7 +515,11 @@ impl Ev {
                             let names = ExtrudeNames { feature: name, top: "floor", bottom: "opening" };
                             extrude(&flipped(&start, len), &profile, len, &names).map_err(|e| kernel(e, span))?
                         } else {
-                            extrude(&start, &profile, len, &names).map_err(|e| kernel(e, span))?
+                            match taper {
+                                Some(t) => panda_kernel::extrude_drafted(&start, &profile, len, -t, (fr.origin - start.origin).dot(fr.z), &names),
+                                None => extrude(&start, &profile, len, &names),
+                            }
+                            .map_err(|e| kernel(e, span))?
                         }
                     }
                 }
@@ -509,7 +550,11 @@ impl Ev {
                             let names = ExtrudeNames { feature: name, top: "bottom", bottom: "top" };
                             extrude(&flipped(&start, h + sag), &profile, h + sag, &names).map_err(|e| kernel(e, span))?
                         } else {
-                            extrude(&start, &profile, h + sag, &ExtrudeNames::new(name)).map_err(|e| kernel(e, span))?
+                            match taper {
+                                Some(t) => panda_kernel::extrude_drafted(&start, &profile, h + sag, t, sag, &ExtrudeNames::new(name)),
+                                None => extrude(&start, &profile, h + sag, &ExtrudeNames::new(name)),
+                            }
+                            .map_err(|e| kernel(e, span))?
                         }
                     }
                 }
@@ -532,6 +577,57 @@ impl Ev {
             extra = format!(" x{}", frames.len());
         }
 
+        // `mirror x` (or `[x, y]`, or a flat face): each plane adds the mirror image of every
+        // copy so far. Axis planes go through the middle of the part's first shape.
+        if let Some((mv, ms)) = &mirror {
+            let mid = pm.features.first().and_then(|f| f.extent).map_or(Vec3::ZERO, |(lo, hi)| (lo + hi) * 0.5);
+            let mut planes: Vec<panda_geom::frame::Mirror> = Vec::new();
+            let items: Vec<&Value> = match mv {
+                Value::List(xs) => xs.iter().collect(),
+                v => vec![v],
+            };
+            for it in items {
+                match it {
+                    Value::Dir(d) => {
+                        let n = match d.trim_start_matches(['+', '-']) {
+                            "x" => Vec3::X,
+                            "y" => Vec3::Y,
+                            _ => Vec3::Z,
+                        };
+                        planes.push(panda_geom::frame::Mirror::new(if pm.features.is_empty() { Vec3::ZERO } else { mid }, n));
+                    }
+                    Value::Faces(..) => {
+                        let fs = self.faces(pm, it, *ms)?;
+                        planes.push(panda_geom::frame::Mirror::new(fs[0].frame.origin, fs[0].frame.z));
+                    }
+                    other => {
+                        return Err(Fail::D(
+                            Diag::error("E0542", format!("`mirror` takes x, y or z (the plane through the middle of the part across that axis), a list like [x, y], or a flat face; got {}", other.describe()), *ms)
+                                .fix("e.g. `mirror x` for a copy on the other side of the part"),
+                        ));
+                    }
+                }
+            }
+            for m in &planes {
+                let n = tools.len();
+                for k in 0..n {
+                    let mt = tools[k].mirrored(m);
+                    let mf = m.frame(&frames[k].0);
+                    let mut inst = instance(&mt, mf, cutting, 0);
+                    inst.entry = (m.point(insts[k].entry.0), m.dir(insts[k].entry.1));
+                    insts.push(inst);
+                    frames.push((mf, frames[k].1));
+                    tools.push(mt);
+                }
+            }
+            for (k, (t, i)) in tools.iter_mut().zip(insts.iter_mut()).enumerate() {
+                for face in &mut t.faces {
+                    face.tag.instance = k as u32 + 1;
+                }
+                i.number = k as u32 + 1;
+            }
+            extra = format!(" x{}{}", tools.len(), if planes.len() == 1 { ", mirrored" } else { "" });
+        }
         // Copies on the very same spot: usually points given once for a placement on several faces.
         if frames.len() > 1 {
             let same = |a: &Frame, b: &Frame| (a.origin - b.origin).length() < 1e-6 && a.z.dot(b.z) > 1.0 - 1e-9;
@@ -826,7 +922,8 @@ impl Ev {
             }
             heads = format!(", screw heads on the {} side, screws pointing {}", dirs.join(" / "), dirs.iter().map(|d| lean_name(-dir_of(d))).collect::<Vec<_>>().join(" / "));
         }
-        Ok(format!("{placed}{extra}{breaks}{heads}{behind}{joins}"))
+        let drafted = draft.as_ref().and(taper).map(|t| format!(", draft {}°", trim(t.atan().to_degrees()))).unwrap_or_default();
+        Ok(format!("{placed}{extra}{drafted}{breaks}{heads}{behind}{joins}"))
     }
 
     /// `fillet <edges> <size>` / `chamfer <edges> <size>`.
@@ -1613,6 +1710,11 @@ fn profile_extent(p: &Profile) -> panda_geom::Vec2 {
         match seg {
             Seg::Line { a, b, .. } => e = v2(e.x.max(a.x.abs()).max(b.x.abs()), e.y.max(a.y.abs()).max(b.y.abs())),
             Seg::Arc { c, r, .. } => e = v2(e.x.max(c.x.abs() + r), e.y.max(c.y.abs() + r)),
+            Seg::Spline { .. } => {
+                for p in seg.sample(64) {
+                    e = v2(e.x.max(p.x.abs()), e.y.max(p.y.abs()));
+                }
+            }
         }
     }
     e
@@ -1952,6 +2054,7 @@ fn flip_y(p: &Profile) -> Profile {
         .map(|s| match s {
             Seg::Line { a, b, role } => Seg::Line { a: f(*a), b: f(*b), role: role.clone() },
             Seg::Arc { c, r, a0, sweep, role } => Seg::Arc { c: f(*c), r: *r, a0: -a0, sweep: -sweep, role: role.clone() },
+            s @ Seg::Spline { .. } => s.mapped(f),
         })
         .collect();
     Profile { outer: ProfileLoop { segs }, holes: vec![] }.normalized()
@@ -2056,9 +2159,12 @@ fn world_dir_name(v: Vec3) -> String {
 /// Bounds of the faces a feature left in a body.
 fn feature_extent(b: &Body, name: &str) -> Option<(Vec3, Vec3)> {
     let mut acc: Option<(Vec3, Vec3)> = None;
-    for f in &b.faces {
+    for (i, f) in b.faces.iter().enumerate() {
         if f.tag.feature != name {
             continue;
+        }
+        if let Some((lo, hi)) = b.spline_face_bounds(panda_kernel::FaceId(i as u32)) {
+            acc = Some(acc.map_or((lo, hi), |(a, bb)| (a.min(lo), bb.max(hi))));
         }
         for l in &f.loops {
             for c in &b.loops[l.ix()].coedges {

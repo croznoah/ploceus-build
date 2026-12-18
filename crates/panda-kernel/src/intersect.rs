@@ -99,6 +99,7 @@ impl Meridian {
 
 fn revolution_meridian(s: &Surface) -> Option<(Frame, Meridian)> {
     Some(match *s {
+        Surface::Spline(_) => return None,
         Surface::Cylinder { frame, radius } => (frame, Meridian::Line { p: v2(radius, 0.0), d: v2(0.0, 1.0) }),
         Surface::Cone { frame, radius, half_angle } => {
             (frame, Meridian::Line { p: v2(radius, 0.0), d: v2(half_angle.sin(), half_angle.cos()) })
@@ -166,9 +167,9 @@ fn circles_on_axis(frame: &Frame, pts: Vec<Vec2>) -> Ssi {
 fn sphere_on_axis(a: &Surface, b: &Surface) -> (Surface, Surface) {
     let turn = |s: &Surface, z: Vec3| match *s {
         Surface::Sphere { frame, radius } => Surface::Sphere { frame: Frame::from_normal(frame.origin, z), radius },
-        other => other,
+        ref other => other.clone(),
     };
-    match (*a, *b) {
+    match (a, b) {
         (Surface::Sphere { frame: fa, .. }, Surface::Sphere { frame: fb, .. }) => {
             let d = fb.origin - fa.origin;
             let z = if d.length() > 1e-9 { d.normalized() } else { fa.z };
@@ -178,9 +179,9 @@ fn sphere_on_axis(a: &Surface, b: &Surface) -> (Surface, Surface) {
             let pz = if matches!(a, Surface::Plane { .. }) { a.frame().z } else { b.frame().z };
             (turn(a, pz), turn(b, pz))
         }
-        (Surface::Sphere { .. }, o) => (turn(a, o.frame().z), *b),
-        (o, Surface::Sphere { .. }) => (*a, turn(b, o.frame().z)),
-        _ => (*a, *b),
+        (Surface::Sphere { .. }, o) => (turn(a, o.frame().z), b.clone()),
+        (o, Surface::Sphere { .. }) => (a.clone(), turn(b, o.frame().z)),
+        _ => (a.clone(), b.clone()),
     }
 }
 
@@ -374,17 +375,30 @@ fn cyl_cyl(f1: &Frame, r1: f64, f2: &Frame, r2: f64) -> Ssi {
 
 /// Points where two curves meet, as (t on a, t on b). Overlapping curves return no points:
 /// overlaps are found by splitting at shared vertices and merging equal edges.
+pub static PROF_NS: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+pub fn prof_add(i: usize, t: std::time::Instant) {
+    PROF_NS[i].fetch_add(t.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn curves(a: &Curve, b: &Curve) -> Vec<(f64, f64)> {
+    let t0 = std::time::Instant::now();
+    let r = curves_inner(a, b);
+    prof_add(if matches!(a, Curve::Spline(_)) || matches!(b, Curve::Spline(_)) { 1 } else { 0 }, t0);
+    r
+}
+
+fn curves_inner(a: &Curve, b: &Curve) -> Vec<(f64, f64)> {
     let mut out = Vec::new();
-    match (*a, *b) {
-        (Curve::Section(sa), _) => return section_meets(&sa, b),
-        (_, Curve::Section(sb)) => return section_meets(&sb, a).into_iter().map(|(s, t)| (t, s)).collect(),
+    match (a, b) {
+        (Curve::Spline(_), _) | (_, Curve::Spline(_)) => return crate::march::curve_meets(a, b),
+        (Curve::Section(sa), _) => return section_meets(sa, b),
+        (_, Curve::Section(sb)) => return section_meets(sb, a).into_iter().map(|(s, t)| (t, s)).collect(),
         (
-            Curve::Line {
+            &Curve::Line {
                 origin: o1,
                 dir: d1,
             },
-            Curve::Line {
+            &Curve::Line {
                 origin: o2,
                 dir: d2,
             },
@@ -412,11 +426,11 @@ pub fn curves(a: &Curve, b: &Curve) -> Vec<(f64, f64)> {
             }
         }
         (
-            Curve::Circle {
+            &Curve::Circle {
                 frame: f1,
                 radius: r1,
             },
-            Curve::Circle {
+            &Curve::Circle {
                 frame: f2,
                 radius: r2,
             },
@@ -459,7 +473,7 @@ pub fn curves(a: &Curve, b: &Curve) -> Vec<(f64, f64)> {
 }
 
 fn line_circle(l: &Curve, c: &Curve) -> Vec<(f64, f64)> {
-    let (Curve::Line { origin: o, dir: d }, Curve::Circle { frame, radius: r }) = (*l, *c) else {
+    let (&Curve::Line { origin: o, dir: d }, &Curve::Circle { frame, radius: r }) = (l, c) else {
         unreachable!()
     };
     let mut out = Vec::new();
@@ -557,6 +571,7 @@ pub fn ray_surface(o: Vec3, d: Vec3, s: &Surface) -> Vec<f64> {
             quadratic(d.dot(d), 2.0 * ol.dot(d), ol.dot(ol) - radius * radius)
         }
         Surface::Torus { frame, major, minor } => torus_ray(&frame, major, minor, o, d),
+        Surface::Spline(ref sp) => crate::march::ray_spline(sp, o, d),
     }
 }
 
@@ -632,7 +647,10 @@ pub fn pcurve_for(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2) -> Option<PCu
         let uv = s.project(p);
         s.eval(uv.x, uv.y).distance(p) <= 1e-6
     };
-    if let Curve::Section(sec) = *c {
+    if matches!(c, Curve::Spline(_)) || matches!(s, Surface::Spline(_)) {
+        return crate::march::pcurve_projected(c, s, t_hint, hint);
+    }
+    if let Curve::Section(sec) = c {
         if !on(c.eval(t_hint)) {
             return None;
         }
@@ -650,9 +668,10 @@ pub fn pcurve_for(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2) -> Option<PCu
         if s.v_period().is_some() {
             uv.y += ((hint.y - uv.y) / TAU).round() * TAU;
         }
-        return Some(PCurve::OnSurface { curve: *c, surf: *s, t_c: t_hint, uv_c: uv, slope });
+        return Some(PCurve::OnSurface { curve: c.clone(), surf: s.clone(), t_c: t_hint, uv_c: uv, slope, vslope: 0.0, track: None });
     }
     match *s {
+        Surface::Spline(_) => None,
         Surface::Plane { frame } => Some(pcurve_on_plane(c, &frame)),
         Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. } => {
             let (r0, ta) = match *s {
@@ -661,6 +680,7 @@ pub fn pcurve_for(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2) -> Option<PCu
                 _ => unreachable!(),
             };
             match *c {
+                Curve::Spline(_) => None,
                 Curve::Line { origin, dir } => {
                     // A generator: u fixed, v (the height) linear in t.
                     let h = (origin - frame.origin).dot(frame.z);
@@ -727,7 +747,7 @@ pub fn pcurve_for(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2) -> Option<PCu
                 let shift = nearest_branch(v_at, hint.y) - v_at;
                 Some(PCurve::Line { origin: v2(u, phi + shift), dir: v2(0.0, sigma) })
             }
-            Curve::Line { .. } | Curve::Section(_) => None,
+            Curve::Line { .. } | Curve::Section(_) | Curve::Spline(_) => None,
         },
         Surface::Sphere { frame, .. } => match *c {
             Curve::Circle { frame: cf, radius } => {
@@ -740,7 +760,7 @@ pub fn pcurve_for(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2) -> Option<PCu
                     let _ = radius;
                     let mut uv = s.project(c.eval(t_hint));
                     uv.x += ((hint.x - uv.x) / TAU).round() * TAU;
-                    return Some(PCurve::OnSurface { curve: *c, surf: *s, t_c: t_hint, uv_c: uv, slope: 0.0 });
+                    return Some(PCurve::OnSurface { curve: c.clone(), surf: s.clone(), t_c: t_hint, uv_c: uv, slope: 0.0, vslope: 0.0, track: None });
                 }
                 if !on(c.eval(0.0)) {
                     return None;
@@ -753,7 +773,7 @@ pub fn pcurve_for(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2) -> Option<PCu
                 }
                 Some(pc)
             }
-            Curve::Line { .. } | Curve::Section(_) => None,
+            Curve::Line { .. } | Curve::Section(_) | Curve::Spline(_) => None,
         },
     }
 }
@@ -891,8 +911,8 @@ fn section(a: &Surface, b: &Surface) -> Option<Ssi> {
     // A plane across a torus off its axis: on each tube circle (angle t about the axis) the
     // plane cuts at two tube angles, in closed form.
     if let (Surface::Torus { frame, major, minor }, Surface::Plane { .. }) | (Surface::Plane { .. }, Surface::Torus { frame, major, minor }) = (a, b) {
-        let other = if matches!(a, Surface::Plane { .. }) { *a } else { *b };
-        let mk = |branch: i8| Section { base: *frame, radius: *major, slope: 0.0, other, branch, tube: *minor };
+        let other = if matches!(a, Surface::Plane { .. }) { a.clone() } else { b.clone() };
+        let mk = |branch: i8| Section { base: *frame, radius: *major, slope: 0.0, other: other.clone(), branch, tube: *minor };
         const N: usize = 1440;
         let up = mk(1);
         if (0..N).all(|k| up.disc(TAU * k as f64 / N as f64) < 0.0) {
@@ -911,11 +931,11 @@ fn section(a: &Surface, b: &Surface) -> Option<Ssi> {
         if let Some(base) = as_base(x)
             && y.implicit(base.0.origin).is_some()
         {
-            cands.push((base, *y));
+            cands.push((base, y.clone()));
         }
     }
     let ((frame, radius, slope, _), other) = cands.into_iter().min_by(|p, q| (p.0.3, p.0.1).partial_cmp(&(q.0.3, q.0.1)).unwrap())?;
-    let mk = |branch: i8| Section { base: frame, radius, slope, other, branch, tube: 0.0 };
+    let mk = |branch: i8| Section { base: frame, radius, slope, other: other.clone(), branch, tube: 0.0 };
     if matches!(other, Surface::Plane { .. }) {
         let s0 = mk(0);
         // Linear in the height: one point per angle. Where the plane runs along one of the
@@ -1034,7 +1054,10 @@ pub fn section_breaks(sec: &Section) -> Vec<f64> {
     }
     const N: usize = 1440;
     let t = |k: usize| TAU * k as f64 / N as f64;
-    let ds: Vec<f64> = (0..=N).map(|k| sec.disc(t(k))).collect();
+    // The last sample is the first again: at 0 and 2pi the discriminant can round to opposite
+    // signs, which would hide a break right at the wrap.
+    let mut ds: Vec<f64> = (0..N).map(|k| sec.disc(t(k))).collect();
+    ds.push(ds[0]);
     let scale = ds.iter().fold(0.0f64, |m, d| m.max(d.abs())).max(1e-300);
     let mut out = Vec::new();
     for k in 0..N {
@@ -1092,23 +1115,24 @@ fn section_samples(sec: &Section, n: usize) -> std::rc::Rc<Vec<Option<Vec3>>> {
         if c.len() >= 32 {
             c.remove(0);
         }
-        c.push((*sec, n, v.clone()));
+        c.push((sec.clone(), n, v.clone()));
     });
     v
 }
 
 fn section_meets(sec: &Section, other: &Curve) -> Vec<(f64, f64)> {
     MEETS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let c = Curve::Section(*sec);
+    let c = Curve::Section(sec.clone());
     let dist_at = |p: Vec3| -> f64 {
         match *other {
+            Curve::Spline(_) => other.eval(other.project(p)).distance(p),
             Curve::Line { origin, dir } => (p - origin).cross(dir).length(),
             Curve::Circle { frame, radius } => {
                 let l = frame.to_local(p);
                 let rho = (l.x * l.x + l.y * l.y).sqrt();
                 ((rho - radius).powi(2) + l.z * l.z).sqrt()
             }
-            Curve::Section(o) => {
+            Curve::Section(ref o) => {
                 // Distance to the other section's two surfaces: cheap, and zero on all of
                 // their intersection; candidates are checked against the curve itself below.
                 let sd = |s: &Surface| s.implicit(p).map(|(g, gr)| g.abs() / gr.length().max(1e-12));
@@ -1137,6 +1161,12 @@ fn section_meets(sec: &Section, other: &Curve) -> Vec<(f64, f64)> {
     let pts = section_samples(sec, N);
     let ds: Vec<f64> = pts.iter().map(|p| match p { Some(p) => dist_at(*p), None => f64::INFINITY }).collect();
     let mut out: Vec<(f64, f64)> = Vec::new();
+    // Around each sampled minimum of the distance, the sample intervals on either side are
+    // searched for their own closest points: two meeting points less than a sample apart
+    // (where the curves cross at a small angle) make one dip in the sampled distances.
+    let close = 1e-6 * (1.0 + sec.radius);
+    let at = |j: usize| pts[j % N].unwrap_or_else(|| sec.eval(t(j)));
+    let mut todo: Vec<(f64, f64)> = Vec::new();
     for k in 0..N {
         let (p, cur, n) = (ds[(k + N - 1) % N], ds[k], ds[(k + 1) % N]);
         if !(cur <= p && cur <= n) || !cur.is_finite() {
@@ -1144,20 +1174,46 @@ fn section_meets(sec: &Section, other: &Curve) -> Vec<(f64, f64)> {
         }
         // Inside a run where the curves coincide (two tools sharing a face) every sample is a
         // minimum; the run's ends are found from the edges' end points instead.
-        let close = 1e-6 * (1.0 + sec.radius);
         if p < close && n < close {
             continue;
         }
         // A meeting point between samples is no farther from the nearest sample than the
         // curve's chords to its neighbours: farther minima are just where the curves pass by.
-        let at = |j: usize| pts[j % N].unwrap_or_else(|| sec.eval(t(j)));
         let here = at(k);
         let reach = here.distance(at(k + N - 1)) + here.distance(at(k + 1));
         if cur > 2.0 * reach + 1e-6 {
             continue;
         }
-        let (mut x0, mut x1) = (t(k) - TAU / N as f64, t(k) + TAU / N as f64);
-        for _ in 0..70 {
+        for j in [k + N - 2, k + N - 1, k, k + 1] {
+            let j = j % N;
+            let (a, b) = (ds[j], ds[(j + 1) % N]);
+            // A meeting point inside an interval is within a chord of both its ends.
+            if a.is_finite() && b.is_finite() && a.max(b) <= 1.5 * at(j).distance(at(j + 1)) + 1e-6 && !todo.contains(&(t(j), t(j + 1))) {
+                todo.push((t(j), t(j + 1)));
+            }
+        }
+    }
+    // Where a branch ends between two samples (the curve turns back there, moving fast in
+    // t), search from the last sample to the end itself.
+    for k in 0..N {
+        for step in [1usize, N - 1] {
+            let k2 = (k + step) % N;
+            if !(ds[k].is_finite() && ds[k2] == f64::INFINITY) {
+                continue;
+            }
+            let (mut a, mut b) = (t(k), if step == 1 { t(k + 1) } else { t(k) - TAU / N as f64 });
+            for _ in 0..60 {
+                let m = (a + b) / 2.0;
+                if defined(m) { a = m } else { b = m }
+            }
+            if ds[k] <= 1.5 * at(k).distance(sec.eval(a)) + 1e-6 {
+                todo.push(if step == 1 { (t(k), a) } else { (a, t(k)) });
+            }
+        }
+    }
+    for (x0, x1) in todo {
+        let (mut x0, mut x1) = (x0, x1);
+        for _ in 0..60 {
             let m1 = x0 + (x1 - x0) * 0.382;
             let m2 = x0 + (x1 - x0) * 0.618;
             if dist(m1) < dist(m2) { x1 = m2 } else { x0 = m1 }
@@ -1191,8 +1247,18 @@ fn section_meets(sec: &Section, other: &Curve) -> Vec<(f64, f64)> {
             m = (edge(-1.0) + edge(1.0)) / 2.0;
         }
         let m = m.rem_euclid(TAU);
-        if !out.iter().any(|o| (o.0 - m).abs() < 1e-7) {
-            out.push((m, other.project(c.eval(m))));
+        // Neighbouring intervals can both end at one meeting point: keep the closer find.
+        let dm = dist(m);
+        match out.iter().position(|o| {
+            let d = (o.0 - m).abs();
+            d.min(TAU - d) < 1e-6
+        }) {
+            Some(i) => {
+                if dm < dist(out[i].0) {
+                    out[i] = (m, other.project(c.eval(m)));
+                }
+            }
+            None => out.push((m, other.project(c.eval(m)))),
         }
     }
     out

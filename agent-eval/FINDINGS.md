@@ -289,3 +289,42 @@ Still open after this round:
 - Remembered product dimensions (finding 80) still want a verified parts library.
 
 Reference parts are now drawn as a gray see-through ghost (as in the old app) and skipped by `--stl`. Check run ref1/ref1b: knob and desk system pass; the Pi case failed on remembered Pi 4 hole and connector positions (finding 80 again: the agent left the board's holes off the reference part and used a centred `corners()` for an off-centre pattern), not on the new look. No agent mentioned the ghosting as confusing.
+
+## Round 5: assemblies, sketches, mirror (2026-12-18)
+
+New in the language: `mirror x|y|z|[x, y]|face` on any feature (a true mirror image, exact volume), `assembly { lid hinge -x at {…} range [0, 110] }` and `slide` joints checked through their range with exact booleans (W0570 with the first contact angle and where), `--pose lid=90` renders and the build tool's `pose`, `cut fit(part, clearance)` cavities, `hardware M3x12 countersunk x4 at lid.screws` checked for count (W0580), screws too long for a blind hole (W0581) and too little thread (W0582), a bill of materials in the digest, and constrained sketches (`sketch side { a = point(0, 0, fixed) … length(a, b, 40) … outline(…) }`, solved by Levenberg-Marquardt, W0590 names the points still free, E0595 names contradicting constraints). The harness now runs tasks in parallel (`--jobs 4`): a 4-task batch takes under a minute of wall time.
+
+Batch asm1 (Sonnet, new tasks_assembly.json): **3/4**, 24–45 s each. The drawer, dock (`fit`) and screwed case (hardware lines) pass; every agent loaded panda-assembly when the task called for it.
+
+| # | root cause | evidence | fix (general) |
+|---|---|---|---|
+| 95 | a pin fused to both box knuckles inside a closed bore on the lid: the two printed parts can never be put together, and nothing in the build said so; the agent read "moves freely" and "0 overlap" as proof | asm1 hinged box (interview: "a check whether lid can be separated from box would have flagged it immediately") | W0577: parts whose boxes meet are tested for a straight way apart along ±x, ±y, ±z (rays from samples just inside each surface, both ways); none → "locked together, printed separately they cannot be put together", with the print-in-place alternative. 0.26 s on the hinged box, silent on the drawer, dock, case and fit designs |
+| 96 | "not connected" fired for a hinge knuckle added before the arm that joins it; the agent learnt to wave warnings off and with them the real problem | asm1 hinged box interview | W0511 is dropped when a later feature joins the feature to the part's first solid (near misses, W0526, stay: the gap is still there) |
+| 97 | no worked example of a hinge that can be assembled | asm1 interview | panda-assembly carries a hinge that builds with 0 warnings and opens to 110° (separate pin, knuckles clear of the back wall, arms below the lid) |
+
+Batch asm2 (Sonnet, after 95–97): **4/4**, 16–32 s each, no failed builds: the hinged box (separate pin, moves freely to 110°), a glasses case (hinge to 100°), a two-step drawer edit (deeper, divider, still slides 80 mm) and a shelf bracket with a 40° brace (worked out with `polygon` coordinates rather than a `sketch`: either is fine).
+
+## Round 6: freeform shapes, STEP (2026-12-18)
+
+New: `sweep`, `loft`, smooth `spline` outlines, `draft`, `thread` (panda-freeform skill), general surface intersection, NURBS faces, STEP/3MF export (every example and agent design is a valid solid in OpenCascade).
+
+Batch ff1 (Sonnet, tasks_freeform.json): **3/4**:
+- The mug (a swept handle) passed in 23 s.
+- The vase (a revolve, which is fine) passed in 13 s.
+- The soap dish with draft added in a second step passed in 31 s.
+- The bottle failed after 9 builds, 3 of them with errors.
+
+| # | root cause | evidence | fix (general) |
+|---|---|---|---|
+| 98 | The skill called cosmetic threads what printed parts "usually want", and called the modelled thread slow, "use it only when it must be printed". The agent put a plain cylinder where a cap has to screw on. | ff1 bottle (interview: "I treated cosmetic as the default instead of a choice to justify") | The skill now chooses by how the thread comes to exist: tapped, cut with a die or formed by a screw → cosmetic; mates with another printed part → `real: true`. It states that cutting through a real thread works, and asks the agent to say which kind it chose and why. The digest now says `(cosmetic: no helix)`. |
+| 99 | A ruled loft through 3 outlines was one spline face per side, so a cylinder cut along its straight band coincided with a spline. The boolean could not see that and failed ("no intersection curve"). | ff1 bottle, reproduced in 4 lines | Loft sides that are exactly planes, cylinders or cones are given those forms: `splines::analytic_forms` checks the faces and their edges against the exact surfaces. A ruled loft is now a face per band, because it creases at every outline. The cut now leaves the volume unchanged, and equal-circle and circle-to-circle lofts match exact cylinder and cone volumes. |
+| 100 | The refusal to shell a loft said "leave it solid", which does not help with a hollow bottle | ff1 bottle | The fix line and the skill now say to cut an inset loft (a verified example with 2 mm walls and floor), or to use `draft` for tapered boxes and cylinders, which can be shelled. |
+
+Batch ff2 (after 98–100): **2/2, no failed builds**.
+- The bottle again: a real M20 thread, the mouth cut through it, an inset loft for the hollow. It took 2 builds and $0.08, against 9 builds and $0.31 before.
+- A new jar with a screw-on lid: real threads on both parts with 1 mm of clearance, 2 builds.
+
+Still open:
+- Offsets, shells and fillets on spline faces.
+- A tapered rounded rectangle lofted between unequal corner radii has slanted cone corners, which stay splines.
+- Modelled threads take about 3–5 s.

@@ -9,7 +9,7 @@
 
 use crate::topo::{Body, FaceId};
 use panda_geom::{PCurve, Surface, Vec3, gauss};
-use std::f64::consts::FRAC_PI_4;
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MassProps {
@@ -85,7 +85,7 @@ fn face_integrals(b: &Body, f: FaceId) -> [f64; 5] {
 /// Surface integral over a face of g(p, S_u x S_v, sense sign) du dv, via Green's theorem in (u, v).
 fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) -> [f64; 5] {
     let face = &b.faces[f.ix()];
-    let s = *b.surface_of(f);
+    let s = b.surface_of(f).clone();
     let sign = if face.sense { 1.0 } else { -1.0 };
     let integrand = |u: f64, v: f64| -> [f64; 5] {
         let p = s.eval(u, v);
@@ -98,7 +98,44 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
     let periodic_u = s.u_period().is_some();
     let flat = matches!(s, Surface::Plane { .. } | Surface::Cylinder { .. });
     // Q(u, v) = integral from 0 to u of f(s, v) ds, all five quantities at once.
+    // On a spline face Q starts from a u in the middle of the face (any constant will do):
+    // the integrals in u are then half as long.
+    let u_base = if matches!(s, Surface::Spline(_)) {
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for &l in &face.loops {
+            for &c in &b.loops[l.ix()].coedges {
+                let (t0, t1) = b.coedge_range(c);
+                for k in 0..4 {
+                    let u = b.coedges[c.ix()].pcurve.eval(t0 + (t1 - t0) * k as f64 / 4.0).x;
+                    lo = lo.min(u);
+                    hi = hi.max(u);
+                }
+            }
+        }
+        if lo.is_finite() { 0.5 * (lo + hi) } else { 0.0 }
+    } else {
+        0.0
+    };
     let q = |u: f64, v: f64| -> [f64; 5] {
+        if let Surface::Spline(sp) = &s {
+            // One rule (two on spans over a right angle) per knot span.
+            let u0 = u_base;
+            let mut ts = vec![u0];
+            ts.extend(sp.breaks(true, u0, u));
+            if u < u0 {
+                ts[1..].reverse();
+            }
+            ts.push(u);
+            let mut acc = [0.0; 5];
+            for w in ts.windows(2) {
+                let n = (((w[1] - w[0]).abs() / FRAC_PI_2).ceil() as usize).clamp(1, 64);
+                let r = integrate5(w[0], w[1], n, |x| integrand(x, v));
+                for k in 0..5 {
+                    acc[k] += r[k];
+                }
+            }
+            return acc;
+        }
         let pieces = if periodic_u {
             ((u.abs() / FRAC_PI_4).ceil() as usize).clamp(1, 64)
         } else {
@@ -109,7 +146,7 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
     let mut acc = [0.0; 5];
     for &l in &face.loops {
         for &c in &b.loops[l.ix()].coedges {
-            let pc = b.coedges[c.ix()].pcurve;
+            let pc = &b.coedges[c.ix()].pcurve;
             let (t0, t1) = b.coedge_range(c);
             let pieces = match pc {
                 PCurve::Line { dir, .. } if dir.y == 0.0 => continue, // dv = 0: no contribution
@@ -125,18 +162,93 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
                 }
                 v
             };
-            let r = if let PCurve::OnSurface { .. } = pc {
+            let edge_curve = &b.edges[b.coedges[c.ix()].edge.ix()].curve;
+            let r = if matches!(edge_curve, panda_geom::Curve::Spline(_)) || matches!(s, Surface::Spline(_)) {
+                // A spline edge (or face) is smooth between its knots and no more: one Gauss
+                // rule per span (a pcurve on a spline face may carry the face's knots too).
+                let mut ts = vec![t0];
+                let (lo, hi) = (t0.min(t1), t0.max(t1));
+                let mut inner = edge_curve.breaks(lo, hi);
+                // A marched curve has a knot every few tenths of a millimetre, and is smooth to
+                // within its fit across them (C1, with second derivatives jumping only by the
+                // fit's error): a few spans per Gauss rule keep the integral as exact.
+                if inner.len() > 48 {
+                    let stride = inner.len().div_ceil(48);
+                    inner = inner.into_iter().skip(stride - 1).step_by(stride).collect();
+                }
+                if let (Surface::Spline(sp), PCurve::OnSurface { .. }) = (&s, pc) {
+                    // Where the pcurve crosses the face's knot lines, found on a sampling.
+                    let n = 64;
+                    // Only where knots are few (exact rational faces, whose spans join with a
+                    // kink in the integrand): a fitted face's many knots join smoothly enough.
+                    let few = |k: Vec<f64>| if k.len() <= 64 { k } else { Vec::new() };
+                    let ku = few(sp.breaks(true, f64::NEG_INFINITY, f64::INFINITY));
+                    let kv = few(sp.breaks(false, f64::NEG_INFINITY, f64::INFINITY));
+                    let mut prev = pc.eval(lo);
+                    for k in 1..=n {
+                        let t = lo + (hi - lo) * k as f64 / n as f64;
+                        let uv = pc.eval(t);
+                        for (ks, a, z) in [(&ku, prev.x, uv.x), (&kv, prev.y, uv.y)] {
+                            for &x in ks.iter() {
+                                if (a - x) * (z - x) < 0.0 {
+                                    let (mut l, mut h) = (t - (hi - lo) / n as f64, t);
+                                    for _ in 0..50 {
+                                        let m = 0.5 * (l + h);
+                                        let w = pc.eval(m);
+                                        let wv = if std::ptr::eq(ks, &ku) { w.x } else { w.y };
+                                        if (a - x) * (wv - x) < 0.0 { h = m } else { l = m }
+                                    }
+                                    inner.push(0.5 * (l + h));
+                                }
+                            }
+                        }
+                        prev = uv;
+                    }
+                    inner.sort_by(f64::total_cmp);
+                }
+                if t1 < t0 {
+                    inner.reverse();
+                }
+                ts.extend(inner);
+                ts.push(t1);
+                let mut acc = [0.0; 5];
+                for w in ts.windows(2) {
+                    // Long spans across a spline face (a circle over a NURBS sphere) turn a
+                    // long way in (u, v): more rules there.
+                    let n = if matches!(s, Surface::Spline(_)) {
+                        let (a, z) = (pc.eval(w[0]), pc.eval(w[1]));
+                        (((a - z).length() / 0.4).ceil() as usize).clamp(1, 16)
+                    } else {
+                        1
+                    };
+                    let r = integrate5(w[0], w[1], n, &along);
+                    for k in 0..5 {
+                        acc[k] += r[k];
+                    }
+                }
+                acc
+            } else if let PCurve::OnSurface { .. } = pc {
                 // Section curves can turn at their ends, where dv/dt grows like 1/sqrt(t - t0):
                 // substitute t = end + (mid - end) w^2 on each half to integrate them smoothly.
                 let tm = (t0 + t1) / 2.0;
                 let mut acc = [0.0; 5];
                 for (e, m) in [(t0, tm), (t1, tm)] {
+                    let t_of = |w: f64| e + (m - e) * w * w;
                     let half = integrate5(0.0, 1.0, pieces.max(8), |w| {
-                        let t = e + (m - e) * w * w;
-                        let mut v = along(t);
+                        let t = t_of(w);
+                        let uv = pc.eval(t);
+                        // dv/dw, from the curve's derivative; where two section branches cross
+                        // (equal cylinders) that derivative is ill-conditioned next to the
+                        // crossing, so it is checked against a difference quotient in w (smooth
+                        // after the substitution) and replaced by it when they disagree.
                         let jac = 2.0 * (m - e) * w;
+                        let exact = pc.deriv(t).y * jac;
+                        let h = 1e-5;
+                        let fd = (pc.eval(t_of(w + h)).y - pc.eval(t_of(w - h)).y) / (2.0 * h);
+                        let dv = if (exact - fd).abs() <= 1e-4 * (1.0 + fd.abs()) { exact } else { fd };
+                        let mut v = q(uv.x, uv.y);
                         for x in &mut v {
-                            *x *= jac;
+                            *x *= dv;
                         }
                         v
                     });
@@ -187,13 +299,18 @@ pub struct Topology {
     pub through_holes: i64,
 }
 
-pub fn topology(b: &Body) -> Topology {
-    // Each shell's enclosed volume: positive for a solid's outside, negative for a void.
+/// Each shell's enclosed volume: positive for a solid's outside, negative for a void.
+pub fn shell_volumes(b: &Body) -> Vec<f64> {
     let mut vol = vec![0.0; b.shells.len()];
     for f in 0..b.faces.len() {
         let s = b.faces[f].shell.ix();
         vol[s] += face_integrals(b, FaceId(f as u32))[0];
     }
+    vol
+}
+
+pub fn topology(b: &Body) -> Topology {
+    let vol = shell_volumes(b);
     let solids = vol.iter().filter(|v| **v > 0.0).count();
     let voids = vol.len() - solids;
     // Euler-Poincare over all shells: V - E + sum over faces of chi(face) = 2 (shells - genus),
@@ -202,7 +319,7 @@ pub fn topology(b: &Body) -> Topology {
     let mut chi: i64 = b.vertices.len() as i64 - b.edges.len() as i64;
     for f in &b.faces {
         let l = f.loops.len() as i64;
-        chi += match (l, b.surfaces[f.surface.ix()]) {
+        chi += match (l, &b.surfaces[f.surface.ix()]) {
             (0, panda_geom::Surface::Torus { .. }) => 0,
             _ => 2 - l,
         };

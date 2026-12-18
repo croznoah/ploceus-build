@@ -1,0 +1,21 @@
+design drawer_unit "Desk drawer unit, 150 mm wide, one sliding drawer with a divider"
+// Needs: 150 wide; drawer slides out toward front (-y) at least 80 mm; 2 mm clearance each side;
+// drawer 20 mm deeper than before (116 mm), carcass deepened to 120 to match;
+// divider makes two compartments; drawer still 36 mm inside carcass at 80 mm travel.
+
+part carcass material PETG {
+  body = box(150, 120, h: 50) at {x: 0, y: 10, z: 0}
+  opening = cut box(144, 44, depth: 117) on body.side(-y)
+}
+
+part drawer material PETG {
+  tray = box(140, 116, h: 38) at {x: 0, y: 8, z: 5}
+  inner = cut pocket(inset: 3, depth: 35) on tray.top
+  divider = add box(134, 3, h: 32) on inner.floor
+  panel = add box(148, 3, h: 46) at {x: 0, y: -51.5, z: 2}
+  knob = add cylinder(d: 12, h: 12) on panel.side(-y)
+}
+
+assembly {
+  drawer slide -y range [0, 80]
+}

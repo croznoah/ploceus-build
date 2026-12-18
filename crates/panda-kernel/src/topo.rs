@@ -145,6 +145,45 @@ impl Body {
         b
     }
 
+    /// The body's mirror image in a plane: a valid solid, every loop reversed so it still runs
+    /// counter-clockwise about the outward normal. Names (tags) are kept.
+    pub fn mirrored(&self, m: &panda_geom::frame::Mirror) -> Body {
+        let mut b = self.clone();
+        let mut cu = Vec::with_capacity(b.surfaces.len());
+        for s in &mut b.surfaces {
+            let (ms, c) = s.mirrored(m);
+            *s = ms;
+            cu.push(c);
+        }
+        for v in &mut b.vertices {
+            v.point = m.point(v.point);
+        }
+        let mut rev = Vec::with_capacity(b.edges.len());
+        for e in &mut b.edges {
+            let (c, r) = e.curve.mirrored(m);
+            e.curve = c;
+            if r {
+                let (t0, t1) = (std::f64::consts::PI - e.t1, std::f64::consts::PI - e.t0);
+                e.t0 = t0;
+                e.t1 = t1;
+                std::mem::swap(&mut e.start, &mut e.end);
+            }
+            rev.push(r);
+        }
+        for i in 0..b.coedges.len() {
+            let face = b.loops[b.coedges[i].loop_.0 as usize].face;
+            let c = cu[b.faces[face.0 as usize].surface.0 as usize];
+            let r = rev[b.coedges[i].edge.0 as usize];
+            let co = &mut b.coedges[i];
+            co.pcurve = co.pcurve.mirrored(m, c, r);
+            co.forward = co.forward == r;
+        }
+        for l in &mut b.loops {
+            l.coedges.reverse();
+        }
+        b
+    }
+
     pub fn add_surface(&mut self, s: Surface) -> SurfId {
         self.surfaces.push(s);
         SurfId(self.surfaces.len() as u32 - 1)
@@ -307,7 +346,7 @@ impl Body {
         // Spheres and tori bulge between their edges: add their extreme points in each axis
         // direction that lie on the face.
         for (i, f) in self.faces.iter().enumerate() {
-            let s = *self.surface_of(FaceId(i as u32));
+            let s = self.surface_of(FaceId(i as u32)).clone();
             let cands: Vec<Vec3> = match s {
                 Surface::Sphere { frame, radius } => {
                     [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z].iter().map(|&d| frame.origin + d * radius).collect()
@@ -322,6 +361,14 @@ impl Body {
                         Some(frame.origin + radial * (major + minor * v.cos()) + frame.z * (minor * v.sin()))
                     })
                     .collect(),
+                // Spline faces bulge between their edges too: sample them, a few points a
+                // knot span, inside the face.
+                Surface::Spline(_) => {
+                    if let Some((lo, hi)) = self.spline_face_bounds(FaceId(i as u32)) {
+                        grow(lo, hi);
+                    }
+                    continue;
+                }
                 _ => continue,
             };
             let _ = f;
@@ -330,6 +377,28 @@ impl Body {
             for p in cands {
                 if crate::uvpoly::point_on_face(&s, &poly, p, 1e-6) {
                     grow(p, p);
+                }
+            }
+        }
+        acc
+    }
+
+    /// A spline face's box, from samples a few to a knot span inside it (its edges alone
+    /// miss where it bulges between them). None for other surfaces.
+    pub fn spline_face_bounds(&self, f: FaceId) -> Option<(Vec3, Vec3)> {
+        let s = self.surface_of(f).clone();
+        let Surface::Spline(sp) = &s else { return None };
+        let loops = crate::uvpoly::face_loops(self, f);
+        let poly = crate::uvpoly::FacePoly::new(&loops, &s);
+        let n = |k: usize| (8 * k).clamp(8, 64);
+        let (nu, nv) = (n(sp.breaks(true, poly.umin, poly.umax).len() + 1), n(sp.breaks(false, poly.vmin, poly.vmax).len() + 1));
+        let mut acc: Option<(Vec3, Vec3)> = None;
+        for a in 0..=nu {
+            for b in 0..=nv {
+                let uv = panda_geom::v2(poly.umin + (poly.umax - poly.umin) * a as f64 / nu as f64, poly.vmin + (poly.vmax - poly.vmin) * b as f64 / nv as f64);
+                if poly.contains(uv) {
+                    let p = sp.eval(uv.x, uv.y);
+                    acc = Some(acc.map_or((p, p), |(lo, hi)| (lo.min(p), hi.max(p))));
                 }
             }
         }

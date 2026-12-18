@@ -1,6 +1,6 @@
 ---
 name: panda-outlines
-description: Custom 2D outlines in Panda - `polygon([x, y], ...)` with rounded corners, extruded into prisms or cut as pockets, side outlines (stands, wedges, ramps, brackets drawn from the side), and `revolve(...)` for turned parts (shafts, knobs, pulleys, grooves). Load when no built-in shape fits, or for anything round in profile.
+description: Custom 2D outlines in Panda - `polygon([x, y], ...)` with rounded corners, extruded into prisms or cut as pockets, side outlines (stands, wedges, ramps, brackets drawn from the side), and `revolve(...)` for turned parts (shafts, knobs, pulleys, grooves), and constrained sketches (`sketch name { … }`: points placed by lengths, angles, horizontal/vertical instead of computed coordinates). Load when no built-in shape fits, or for anything round in profile.
 ---
 
 # Outlines
@@ -34,6 +34,36 @@ part stand {
 ```
 
 Its far end is `top` and its start `bottom`; its long faces are `side(i)` in point order, and a flat one that is the only face pointing its way also goes by that direction (`side(-y)`). Check the outline in the right or front view.
+
+# Constrained sketches
+
+When the corners of an outline follow from lengths and angles rather than known coordinates, write a `sketch` at the top level and let the solver place the points. Give every point a rough starting position (it also picks which solution you mean), pin one with `fixed`, and add constraints:
+
+```
+sketch side {
+  a = point(0, 0, fixed)
+  b = point(60, 0)
+  c = point(60, 20)
+  d = point(40, 40)
+  e = point(0, 40)
+  horizontal(a, b)
+  length(a, b, width)        // a param works
+  vertical(b, c)
+  length(b, c, 20)
+  vertical(e, a)
+  length(e, a, 40)
+  horizontal(d, e)
+  angle(c, d, 135)           // the line c to d points 135 degrees from +x
+  outline(a, b, c, round(d, 5), e)
+}
+part bracket {
+  body = polygon(side, h: 4)
+}
+```
+
+Constraints: `horizontal(a, b)`, `vertical(a, b)`, `length(a, b, 40)`, `dx(a, b, 25)` / `dy(a, b, 25)` (b is that far from a along x / y), `angle(a, b, 30)`, `parallel(a, b, c, d)`, `perpendicular(a, b, c, d)`, `equal(a, b, c, d)` (same length), `midpoint(m, a, b)`, `on_line(p, a, b)`, `symmetric(a, b)` (mirror images across the y axis; `about: x` for the x axis), `fix(a)` or `fix(a, 10, 20)`. `outline(…)` lists the points in order round the shape; `round(p, r)` rounds that corner.
+
+The digest prints the solved points and says whether the sketch is fully constrained. If not (W0590), it names the points that can still move: their starting positions decide, so add a constraint or check them. E0595 names constraints that contradict each other. The sketch name is used like a list of points: `polygon(side, h: 4)`, `pocket` outlines, `revolve(side, …)`.
 
 # Revolve
 

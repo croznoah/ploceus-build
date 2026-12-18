@@ -94,6 +94,12 @@ pub enum ShapeKind {
     /// A user's `component`, with its arguments: built in its own frame (z = 0 on the face
     /// it stands on, +z out of it), then placed like any shape.
     Component { name: String, args: Vec<(String, Value)> },
+    /// Another part grown by a clearance, where it is: `cut fit(phone, 0.3)` makes the
+    /// cavity it fits in.
+    Fit { part: usize, clearance: f64 },
+    /// A sweep, loft or thread (or a path, which only `sweep` uses): built in its own frame
+    /// like a component.
+    Freeform(std::sync::Arc<crate::freeform::Spec>),
 }
 
 #[derive(Clone, Copy, Debug)]

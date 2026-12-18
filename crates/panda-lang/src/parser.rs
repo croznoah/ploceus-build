@@ -6,10 +6,10 @@ use crate::diag::{Diag, Span, suggest};
 use crate::lexer::{Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
-pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "align", "to", "joint", "nut"];
-const ITEM_WORDS: &[&str] = &["design", "use", "param", "let", "part", "component", "assembly", "check", "require", "hardware"];
+pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range"];
+const ITEM_WORDS: &[&str] = &["design", "use", "param", "let", "part", "component", "sketch", "assembly", "check", "require", "hardware"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
-const UNBUILT: &[&str] = &["repeat", "mirror", "align", "to", "joint", "nut", "assembly", "hardware"];
+const UNBUILT: &[&str] = &["repeat", "align", "to", "joint", "nut"];
 
 pub fn parse(src: &str) -> (File, Vec<Diag>) {
     let tokens = match lex(src) {
@@ -223,6 +223,7 @@ impl Parser {
                 Item::Part(p)
             }
             "component" => Item::Component(self.component()?),
+            "sketch" => self.sketch()?,
             "use" => {
                 self.bump();
                 let Some(path) = self.opt_str() else {
@@ -317,6 +318,50 @@ impl Parser {
         }
         let features = self.feature_block()?;
         Ok(Part { name, modifiers, features, span: start.to(self.prev_span()) })
+    }
+
+    /// `sketch name { [name =] expr … }`: one definition or constraint per line.
+    fn sketch(&mut self) -> PResult<Item> {
+        let start = self.bump().span;
+        let name = self.ident("a sketch name")?;
+        self.expect_sym("{", "to start the sketch")?;
+        let outer = self.stmt_indent;
+        let mut lines = Vec::new();
+        loop {
+            self.skip_newlines();
+            match &self.t[self.pos].tok {
+                Tok::Sym("}") => {
+                    self.pos += 1;
+                    break;
+                }
+                Tok::Eof => {
+                    self.stmt_indent = outer;
+                    return Err(Diag::error("E0105", "sketch is not closed", self.t[self.pos].span).fix("add `}` after the last line"));
+                }
+                _ => {}
+            }
+            let r = (|| {
+                let label = if matches!(self.peek(), Tok::Ident(_)) && matches!(self.peek2(), Tok::Sym("=")) {
+                    let n = self.ident("a name")?;
+                    self.bump();
+                    Some(n)
+                } else {
+                    None
+                };
+                let e = self.expr()?;
+                self.end_statement("this sketch line")?;
+                Ok((label, e))
+            })();
+            match r {
+                Ok(l) => lines.push(l),
+                Err(d) => {
+                    self.diags.push(d);
+                    self.recover();
+                }
+            }
+        }
+        self.stmt_indent = outer;
+        Ok(Item::Sketch { name, lines, span: start.to(self.prev_span()) })
     }
 
     fn component(&mut self) -> PResult<Component> {

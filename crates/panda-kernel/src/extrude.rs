@@ -245,6 +245,40 @@ fn build_ring(
                 );
                 ring.push(RingSeg { bottom, top, fwd });
             }
+            Seg::Spline { curve, t0, t1, role } => {
+                // A spline side: the outline's spline (u, its own parameter) moved up by v.
+                let place = |z: f64| curve.transformed(|p| at(v2(p.x, p.y), z));
+                let (c0, c1) = (place(0.0), place(h));
+                let nu = curve.ctrl.len();
+                let mut ctrl = Vec::with_capacity(2 * nu);
+                let mut w = Vec::new();
+                for i in 0..nu {
+                    ctrl.push(c0.ctrl[i]);
+                    ctrl.push(c1.ctrl[i]);
+                    if !curve.weights.is_empty() {
+                        w.push(curve.weights[i]);
+                        w.push(curve.weights[i]);
+                    }
+                }
+                let sp = panda_geom::SplineSurface::new(curve.degree, 1, curve.knots.clone(), vec![0.0, 0.0, h, h], nu, 2, ctrl, w, curve.closed, false, curve.tol);
+                let surf = b.add_surface(Surface::Spline(std::sync::Arc::new(sp)));
+                let bottom = b.add_edge(Curve::Spline(std::sync::Arc::new(c0)), *t0, *t1, vb[i], vb[j]);
+                let top = b.add_edge(Curve::Spline(std::sync::Arc::new(c1)), *t0, *t1, vt[i], vt[j]);
+                let line = |o: Vec2, d: Vec2| PCurve::Line { origin: o, dir: d };
+                b.add_face(
+                    shell,
+                    surf,
+                    true,
+                    Tag::new(names.feature, role),
+                    vec![vec![
+                        (bottom, true, line(v2(0.0, 0.0), v2(1.0, 0.0))),
+                        (vert[j], true, line(v2(*t1, 0.0), v2(0.0, 1.0))),
+                        (top, false, line(v2(0.0, h), v2(1.0, 0.0))),
+                        (vert[i], false, line(v2(*t0, 0.0), v2(0.0, 1.0))),
+                    ]],
+                );
+                ring.push(RingSeg { bottom, top, fwd: true });
+            }
         }
     }
     ring
@@ -260,22 +294,24 @@ pub fn pcurve_on_plane(c: &Curve, plane: &Frame) -> PCurve {
         let l = plane.dir_to_local(d);
         v2(l.x, l.y)
     };
-    match *c {
-        Curve::Line { origin, dir } => PCurve::Line {
+    match c {
+        &Curve::Line { origin, dir } => PCurve::Line {
             origin: p2(origin),
             dir: d2(dir),
         },
-        Curve::Circle { frame, radius } => PCurve::Circle {
+        &Curve::Circle { frame, radius } => PCurve::Circle {
             center: p2(frame.origin),
             ax: d2(frame.x * radius),
             ay: d2(frame.y * radius),
         },
-        Curve::Section(_) => PCurve::OnSurface {
-            curve: *c,
+        Curve::Section(_) | Curve::Spline(_) => PCurve::OnSurface {
+            curve: c.clone(),
             surf: panda_geom::Surface::Plane { frame: *plane },
             t_c: 0.0,
             uv_c: v2(0.0, 0.0),
             slope: 0.0,
+            vslope: 0.0,
+            track: None,
         },
     }
 }

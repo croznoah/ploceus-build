@@ -690,3 +690,134 @@ fn head_deeper_than_the_plate() {
     let r = panda_eval::digest(&m, &ok, "t.panda");
     assert!(!r.contains("W0528"), "{r}");
 }
+
+/// A mirrored body is valid, keeps its volume, and its mirror lies where the reflection says,
+/// for every kind of surface and curve (fillets, cross holes, tori, section curves).
+#[test]
+fn mirrored_bodies_are_valid() {
+    use panda_geom::frame::Mirror;
+    use panda_geom::v3;
+    let designs = [
+        "part k {\n  body = cylinder(d: 35, h: 16)\n  top = fillet body.top.edges 3\n  bore = cut hole(d: 6, flat: 4.5, depth: 12) on body.bottom\n  grip = cut box(2, 3, depth: 2) on body.side at around(12)\n}\n",
+        "part t {\n  body = box(40, 30, h: 20)\n  cross = cut hole(d: 8) on body.side(+x) at {y: 0, z: 12} through\n  up = cut hole(d: 10) on body.top at {x: 6, y: 0} through\n  e = fillet body.top.edges 2\n}\n",
+        "part m {\n  body = cylinder(d: 80, h: 90)\n  in = shell body.top 3\n  handle = add tube(od: 50, wall: 8, h: 12) on body.side at {angle: 0, z: 45}\n}\n",
+    ];
+    for src in designs {
+        let m = evaluate(src);
+        assert_eq!(m.errors(), 0, "{:?}", m.diags);
+        let b = m.parts[0].body.as_ref().unwrap();
+        let v = panda_kernel::mass_props(b).volume;
+        for mir in [
+            Mirror::new(v3(0.0, 0.0, 0.0), v3(1.0, 0.0, 0.0)),
+            Mirror::new(v3(0.0, 4.0, 0.0), v3(0.0, 1.0, 0.0)),
+            Mirror::new(v3(3.0, -2.0, 5.0), v3(0.3, 0.5, 0.8)),
+        ] {
+            let mb = b.mirrored(&mir);
+            let rep = panda_kernel::check::check(&mb);
+            assert!(rep.is_valid(), "{src}: {rep:?}");
+            let mv = panda_kernel::mass_props(&mb).volume;
+            assert!((mv - v).abs() < 1e-6 * v, "{src}: volume {v} -> {mv}");
+            // Edge curves land on the mirrored points and end at their vertices, about as
+            // closely as the originals do (a fillet corner's vertex is a double root of a
+            // section, known to ~1e-6 in any frame).
+            let off = |b: &panda_kernel::topo::Body, e: &panda_kernel::topo::Edge| {
+                let (a, z) = (e.curve.eval(e.t0), e.curve.eval(e.t1));
+                (a - b.vertices[e.start.0 as usize].point).length().max((z - b.vertices[e.end.0 as usize].point).length())
+            };
+            for (e, eo) in mb.edges.iter().zip(&b.edges) {
+                assert!(off(&mb, e) < off(b, eo).max(1e-6) * 2.0, "{src}: edge ends {} vs {}", off(&mb, e), off(b, eo));
+            }
+            // A union of the body and its mirror is a valid solid too (tori meeting off a
+            // common axis go through the general intersection), and so is their overlap:
+            // vol(A u B) + vol(A n B) = vol(A) + vol(B).
+            let t = std::time::Instant::now();
+            let u = panda_kernel::boolean(b, &mb, panda_kernel::BoolOp::Union).unwrap_or_else(|e| panic!("{src}: union with its mirror {mir:?}: {e:?}"));
+            let r = panda_kernel::check::check(&u);
+            assert!(r.is_valid(), "{src}: union with its mirror {mir:?}: {r:?}");
+            let i = match panda_kernel::boolean(b, &mb, panda_kernel::BoolOp::Intersect) {
+                Ok(i) => i,
+                // Holes mirrored across a plane they touch meet along a line: their overlap
+                // pinches to zero thickness there, which is refused.
+                Err(e) if e.message.contains("zero thickness") => continue,
+                Err(e) => panic!("{src}: overlap with its mirror {mir:?}: {e:?}"),
+            };
+            assert!(panda_kernel::check::check(&i).is_valid());
+            let (vu, vi) = (panda_kernel::mass_props(&u).volume, panda_kernel::mass_props(&i).volume);
+            eprintln!("{mir:?}: union {vu:.6} + overlap {vi:.6} vs {:.6} ({:?})", 2.0 * v, t.elapsed());
+            assert!((vu + vi - 2.0 * v).abs() < 1e-6 * v, "{src}: {mir:?}: union {vu} + overlap {vi} != 2 x {v}");
+        }
+    }
+}
+
+/// Joints: a lid that swings clear, the same hinge turned the wrong way, and a pose.
+#[test]
+fn joints_check_the_range_of_motion() {
+    let src = "part box {\n  body = box(60, 40, h: 30)\n  hollow = shell body.top 2\n}\npart lid {\n  plate = box(60, 40, h: 3) on box.body.top\n}\nassembly {\n  lid hinge -x at {y: 20, z: 33} range [0, 110]\n}\n";
+    let m = evaluate(src);
+    let r = panda_eval::digest(&m, src, "t.panda");
+    assert!(r.contains("moves freely") && !r.contains("W0570"), "{r}");
+    let j = &m.joints[0];
+    // At 90 degrees the lid's front edge (y = -20) stands straight up above the hinge.
+    let p = j.pose(90.0).to_world(panda_geom::v3(0.0, -20.0, 33.0));
+    assert!((p - panda_geom::v3(0.0, 20.0, 73.0)).length() < 1e-9, "{p:?}");
+    let bad = src.replace("hinge -x", "hinge +x");
+    let m = evaluate(&bad);
+    let r = panda_eval::digest(&m, &bad, "t.panda");
+    assert!(r.contains("W0570") && r.contains("runs into `box`"), "{r}");
+}
+
+/// `fit` cuts the shape of another part grown by a clearance, where that part is.
+#[test]
+fn fit_makes_a_cavity_with_clearance() {
+    let src = "part phone reference {\n  body = box(70, 9, h: 140) at {x: 0, y: 0, z: 10}\n}\npart stand {\n  base = box(90, 30, h: 40)\n  slot = cut fit(phone, 0.5)\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0);
+    let v = panda_kernel::mass_props(m.parts[1].body.as_ref().unwrap()).volume;
+    let expect = 90.0 * 30.0 * 40.0 - 71.0 * 10.0 * 30.5;
+    assert!((v - expect).abs() < 1e-6 * expect, "{v} vs {expect}");
+    let r = panda_eval::digest(&m, src, "t.panda");
+    assert!(r.contains("0.5 mm at the closest"), "{r}");
+}
+
+/// Hardware lines: counts against holes, screw length against the material.
+#[test]
+fn hardware_counts_and_screw_lengths() {
+    let src = "part box {\n  body = box(60, 40, h: 25)\n  hollow = shell body.top 2\n  posts = add cylinder(d: 7, h: 23) on hollow.floor at corners(48, 28)\n  pilot = cut hole(M3 tap, depth: 10) on posts.top\n}\npart lid {\n  plate = box(60, 40, h: 3) on box.body.top\n  screws = cut hole(M3 countersunk) on plate.top at corners(48, 28) through\n}\nhardware M3x16 countersunk x4 at lid.screws\nhardware M3x8 countersunk x6 at lid.screws\nhardware M3x12 countersunk x4 at lid.screws\n";
+    let m = evaluate(src);
+    let r = panda_eval::digest(&m, src, "t.panda");
+    assert!(r.contains("M3x16 countersunk screws are 3 mm too long"), "{r}");
+    assert!(r.contains("6x M3x8 countersunk, but `lid.screws` has 4 places"), "{r}");
+    assert!(r.contains("M3x8 countersunk screws bite only 5 mm"), "{r}");
+    assert!(!r.contains("M3x12 countersunk screws"), "{r}");
+    assert!(r.contains("bill of materials: make box"), "{r}");
+}
+
+/// Constrained sketches: solved points feed `polygon`; leftover freedom and conflicts are reported.
+#[test]
+fn sketches_solve_constraints() {
+    let src = "param width = 60\nsketch side {\n  a = point(0, 0, fixed)\n  b = point(55, 0)\n  c = point(62, 22)\n  d = point(25, 38)\n  e = point(0, 41)\n  horizontal(a, b)\n  length(a, b, width)\n  vertical(b, c)\n  length(b, c, 20)\n  vertical(e, a)\n  horizontal(d, e)\n  length(e, a, 40)\n  angle(c, d, 135)\n  outline(a, b, c, d, e)\n}\npart bracket {\n  body = polygon(side, h: 4)\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0);
+    let v = panda_kernel::mass_props(m.parts[0].body.as_ref().unwrap()).volume;
+    let area = 60.0 * 40.0 - 0.5 * 20.0 * 20.0;
+    assert!((v - area * 4.0).abs() < 1e-6, "{v}");
+    let r = panda_eval::digest(&m, src, "t.panda");
+    assert!(r.contains("fully constrained"), "{r}");
+    let loose = src.replace("  angle(c, d, 135)\n", "");
+    let r = panda_eval::digest(&evaluate(&loose), &loose, "t.panda");
+    assert!(r.contains("W0590") && r.contains("`d` can still move"), "{r}");
+    let clash = src.replace("  vertical(e, a)\n", "  vertical(e, a)\n  dx(a, b, 50)\n");
+    let r = panda_eval::digest(&evaluate(&clash), &clash, "t.panda");
+    assert!(r.contains("E0595") && r.contains("dx(a, b, 50)"), "{r}");
+}
+
+/// A ring round a pin fused at both ends cannot be put on; a loose pin can be pushed out.
+#[test]
+fn locked_parts_are_reported() {
+    let base = "part frame {\n  base = box(40, 20, h: 4)\n  posts = add box(4, 20, h: 20) at [{x: -18, y: 0, z: 4}, {x: 18, y: 0, z: 4}]\n  pin = add cylinder(d: 5, h: 32) at {x: -16, y: 0, z: 14} along +x\n}\npart ring {\n  body = tube(od: 12, id: 6, h: 10) at {x: -5, y: 0, z: 14} along +x\n}\n";
+    let r = panda_eval::digest(&evaluate(base), base, "t.panda");
+    assert!(r.contains("W0577") && r.contains("locked together"), "{r}");
+    let loose = base.replace("  pin = add cylinder(d: 5, h: 32) at {x: -16, y: 0, z: 14} along +x\n", "");
+    let r = panda_eval::digest(&evaluate(&loose), &loose, "t.panda");
+    assert!(!r.contains("W0577"), "{r}");
+}

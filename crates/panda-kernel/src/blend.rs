@@ -46,6 +46,12 @@ pub fn blend(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: &s
     if edges.is_empty() {
         return Err(KernelError::new("no edges to blend"));
     }
+    for &e in edges {
+        if let Some(f) = b.edge_faces(e).into_iter().find(|&f| matches!(b.surface_of(f), Surface::Spline(_))) {
+            return Err(KernelError::new(format!("a {} along a spline face ({}) is not built yet", kind.name(), b.faces[f.ix()].tag))
+                .hint("round or bevel the edges before the sweep or loft, or leave this one sharp"));
+        }
+    }
     // An edge that runs into the sharp crease where two earlier blends meet (the mitre of a
     // rounded outline) would leave that crease standing proud at its end.
     for &e in edges {
@@ -231,6 +237,43 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: &
     }
     if let Some(t) = add {
         out = boolean(&out, &t, BoolOp::Union).map_err(|e| too_big(corner(e, kind), kind, size))?;
+    }
+    // Blends on two edges of a face narrower than both together eat the face between them:
+    // the rounds then meet in a sharp ridge instead of running into the face. Refuse that,
+    // naming a point between the two edges.
+    for &e in edges {
+        for f in b.edge_faces(e) {
+            let tag = &b.faces[f.ix()].tag;
+            if out.faces.iter().any(|g| g.tag == *tag || g.merged.contains(tag)) {
+                continue;
+            }
+            let ed = &b.edges[e.ix()];
+            let p = ed.curve.eval((ed.t0 + ed.t1) / 2.0);
+            let mut best: Option<Vec3> = None;
+            for &o in edges {
+                if o == e || !b.edge_faces(o).contains(&f) {
+                    continue;
+                }
+                // Only an edge across the face, not one running on from this one (a single
+                // blend may use up a face exactly, like a hole wall as tall as the round).
+                let oe = &b.edges[o.ix()];
+                if [oe.start, oe.end].iter().any(|v| *v == ed.start || *v == ed.end) {
+                    continue;
+                }
+                let t = oe.curve.project(p).clamp(oe.t0.min(oe.t1), oe.t0.max(oe.t1));
+                let q = oe.curve.eval(t);
+                if best.is_none_or(|b| b.distance(p) > q.distance(p)) {
+                    best = Some(q);
+                }
+            }
+            let Some(q) = best else { continue };
+            let m = (p + q) * 0.5;
+            return Err(KernelError::new(format!(
+                "the result would have zero thickness along an edge near ({:.3}, {:.3}, {:.3})",
+                m.x, m.y, m.z
+            ))
+            .hint(format!("the {}s on either side of {tag} leave none of it: it is narrower than twice the {}", kind.name(), kind.name())));
+        }
     }
     Ok(out)
 }
@@ -424,7 +467,7 @@ fn edge_tool(b: &Body, e: EdgeId, ext: [f64; 2], trimmed: bool, kind: BlendKind,
         ))
         .hint("fillets and chamfers work on straight edges between flat faces, and on round edges where a flat face meets a round one square-on")
     };
-    match (edge.curve, b.surface_of(s1.face), b.surface_of(s2.face)) {
+    match (edge.curve.clone(), b.surface_of(s1.face), b.surface_of(s2.face)) {
         (Curve::Line { dir, .. }, Surface::Plane { .. }, Surface::Plane { .. }) => {
             let p0 = edge.curve.eval(edge.t0);
             let len = edge.t1 - edge.t0;
@@ -474,6 +517,7 @@ fn edge_tool(b: &Body, e: EdgeId, ext: [f64; 2], trimmed: bool, kind: BlendKind,
                 .map(|sg| match sg {
                     Seg::Line { a, b: bb, role } => Seg::Line { a: place(*a), b: place(*bb), role: role.clone() },
                     Seg::Arc { c, r, a0, sweep, role } => Seg::Arc { c: place(*c), r: *r, a0: a0 + rot, sweep: *sweep, role: role.clone() },
+                    s @ Seg::Spline { .. } => s.mapped(place),
                 })
                 .collect();
             let profile = Profile { outer: ProfileLoop { segs }, holes: vec![] };

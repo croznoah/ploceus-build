@@ -1,0 +1,13 @@
+design desk_bottle "Small desk bottle, 40 mm square base, M20 threaded neck"
+// Needs: ~40 mm rounded-square base blending to round neck; M20 real thread (cap must screw on);
+// hollow with 2 mm walls; open mouth through the neck; prints as one solid.
+param base_w = 40 in 30..60
+param wall = 2 in 1.6..3
+
+part bottle material PETG {
+  body   = loft(rect(base_w, base_w, r: 8), circle(d: 26), h: 35)
+  cavity = cut loft(circle(d: 14), rect(base_w - 2*wall, base_w - 2*wall, r: 6), at: [0, 33]) on body.top
+  neck   = add thread(M20, l: 12, real: true) on body.top
+  mouth  = cut cylinder(d: 14, depth: 14) on neck.top
+}
+check single_solid(bottle)

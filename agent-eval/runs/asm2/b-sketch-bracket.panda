@@ -1,0 +1,17 @@
+design shelf_bracket "Wall shelf bracket, 6 mm thick"
+// Needs: 6 mm thick; wall leg 120 tall; arm 100 long; brace edge at 40 deg to arm;
+// two screw holes in wall leg (M5 clearance, clear of edges and brace); prints as one solid.
+
+param t = 6
+param width = 30
+param leg = 120
+param arm = 100
+param brace_angle = 40
+let brace_x = 90                       // where the brace meets the arm underside
+let zb = leg - t - (brace_x - t) * tan(brace_angle)   // where it meets the wall
+
+part bracket material PETG {
+  // side view (y, z), extruded along +x
+  body = polygon([0, 0], [t, 0], [t, zb], [brace_x, leg - t], [arm, leg - t], [arm, leg], [0, leg], h: width) at {x: 0, y: 0, z: 0} along +x
+  screws = cut hole(M5 clearance) on body.side(-y) at [{x: width/2, z: 12}, {x: width/2, z: 32}] through wall
+}

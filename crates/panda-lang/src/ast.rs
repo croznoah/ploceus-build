@@ -28,6 +28,9 @@ pub enum Item {
     Hardware { words: Vec<String>, count: u32, clauses: Vec<Clause>, note: Option<String>, span: Span },
     /// `use "lib/fasteners.panda"`: the components of another file.
     Use { path: String, span: Span },
+    /// `sketch name { a = point(0, 0) … horizontal(a, b) … outline(a, b, c) }`: points
+    /// placed by constraints, solved into an outline.
+    Sketch { name: Ident, lines: Vec<(Option<Ident>, Expr)>, span: Span },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -175,7 +178,8 @@ impl Item {
             | Item::Check { span, .. }
             | Item::Require { span, .. }
             | Item::Hardware { span, .. }
-            | Item::Use { span, .. } => *span,
+            | Item::Use { span, .. }
+            | Item::Sketch { span, .. } => *span,
             Item::Param(p) => p.span,
             Item::Part(p) => p.span,
             Item::Component(c) => c.span,

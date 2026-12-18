@@ -57,7 +57,7 @@ check single_solid(box, lid)
 
 # Rules
 
-- One feature per line: `name = [add|cut|intersect] shape(args) [on face] [at points] [tilt angle toward dir] [along dir] [through | through wall | up_to face]`, or `name = fillet|chamfer <edges> <size>`, or `name = shell <open faces> <thickness>`. A line indented deeper than the one above continues it.
+- One feature per line: `name = [add|cut|intersect] shape(args) [on face] [at points] [tilt angle toward dir] [along dir] [draft angle] [through | through wall | up_to face]`, or `name = fillet|chamfer <edges> <size>`, or `name = shell <open faces> <thickness>`. A line indented deeper than the one above continues it.
 - The first feature of a part makes its body and has no `add`/`cut`. It is centred on the origin, standing on z = 0 and growing up +z, unless you place it: `at {x: 0, y: 0, z: 20}` stands it at that point. x is width, y is depth, z is height.
 - All parts share one coordinate system. Place each part where it is when the object is put together (a lid on its box, a gear at its distance from the other), so the views show the assembly and you can check that the parts fit; printing positions do not matter.
 - `add` grows a shape out of the face it is placed on. `cut` sinks it into the face, as deep as `depth:` (or `h:`), or `through` the whole part, or `through wall` (only the wall under the face).
@@ -75,12 +75,14 @@ Before you write something you are unsure of, load the skill that covers it. Eac
 - `panda-shapes`: every shape and its arguments (including nut traps `hex(M3 nut)` and D-shaft bores `hole(d: 6, flat: 4.5)`), screw hole sizes (M2–M10), and the faces each shape gets.
 - `panda-placement`: `on`, `at`, `through`, `up_to`, coordinates, point sets, features with several copies, features on round faces (`on shaft.side at {angle: 90, z: 10}`), angled features (`tilt 30 toward +x`), and shapes placed freely in space (`at {x, y, z} along +x`: pins, knuckles, bars).
 - `panda-params`: `param`, `let`, units, expressions, `check`/`require`, and designs with several parts.
-- `panda-outlines`: `polygon(…)` outlines with rounded corners, and `revolve(…)` for turned parts.
+- `panda-outlines`: `polygon(…)` outlines with rounded corners, `revolve(…)` for turned parts, and constrained sketches (`sketch side { … length(a, b, 40) … }`).
+- `panda-freeform`: `sweep` along a path (handles, tubes, springs), `loft` between outlines (square to round, vases), smooth `spline` outlines, `draft` on sides, and `thread(M8, …)`.
 - `panda-shell`: hollow a part with walls that follow its outside (enclosures, cases, cups, covers).
 - `panda-edges`: fillets and chamfers, and selecting edges (`body.top.edges`, `body.edges(along: z)`, `edges(plate.top, holes)`).
 - `panda-components`: your own reusable shapes with parameters (`component standoff(h) { … }` then `add standoff(h: 8) on … at …`), part families, and big designs split over files with `use "lib.panda"`.
+- `panda-assembly`: parts that move (`assembly { lid hinge -x at {…} range [0, 110] }`, slides), checked over their motion; cavities shaped like another part (`cut fit(phone, 0.3)`); bought hardware (`hardware M3x12 countersunk x4 at lid.screws`) checked against holes and material; the bill of materials; mirrored copies (`mirror x`).
 - `panda-errors`: the digest, every diagnostic code and its fix, and what is not built yet.
 
 # Not built yet
 
-Patterns (`repeat`, `mirror`; a component used at a list of points, or a part per variant, does the job meanwhile), threads, sketch constraints, splines, loft, placing on spheres or tori, tilted countersinks or cones, and joints or constraints between parts are not built yet. If a request needs one of them, build everything else and tell the user plainly what is missing. Do not imitate a missing feature with other features unless the result is the same shape (a list of points instead of a pattern is fine; holes standing in for a fillet are not).
+Fillets along sweep, loft or spline faces, revolving a spline outline, placing on spheres or tori, and tilted countersinks or cones are not built yet. If a request needs one of them, build everything else and tell the user plainly what is missing. Do not imitate a missing feature with other features unless the result is the same shape (a list of points instead of a pattern is fine; holes standing in for a fillet are not).

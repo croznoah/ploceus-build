@@ -1,0 +1,23 @@
+design desk_cabinet "Desktop cabinet with one drawer for SD cards and USB sticks"
+// Needs: drawer holds USB sticks (~60 x 22 x 11) and SD cards (32 x 24); slides out >= 60 mm
+// (range 65, 15 mm stays in); 0.3 mm+ sliding clearance; front pull a hand can grip; prints as separate solids.
+
+param travel = 65 in 60..75
+
+part cabinet material PETG {
+  body   = rounded_box(110, 90, h: 55, r: 3)
+  cavity = cut box(100, 45, 84) on body.side(-y)
+}
+
+part drawer material PETG {
+  tray  = box(98, 80, h: 42) at {x: 0, y: -5.3, z: 6}
+  well  = cut pocket(inset: 2, depth: 39, r: 1) on tray.top
+  front = add box(106, 49, 6) on tray.side(-y)
+  knob  = add cylinder(d: 9, h: 14) on front.top
+}
+
+assembly {
+  drawer slide -y range [0, travel]
+}
+
+check single_solid(cabinet, drawer)

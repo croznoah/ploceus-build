@@ -1,0 +1,17 @@
+design soap_dish "Soap dish 120 x 80 with raised drainage ribs"
+// Needs: ~120x80 outer, holds a bar of soap (~90x60), ribs lift soap off the floor,
+// water runs in channels between ribs and out through floor slots; feet lift the dish so it can drain.
+
+param wall = 2.4 in 1.6..4
+param rib_h = 5 in 3..8
+let ys = [{y: -24}, {y: -12}, {y: 0}, {y: 12}, {y: 24}]
+let chan = [{y: -18}, {y: -6}, {y: 6}, {y: 18}]
+
+part dish material PETG {
+  body   = rounded_box(size(120, 80), h: 20, r: 10) at {x: 0, y: 0, z: 3} draft 2
+  cavity = cut rounded_box(size(114, 74), depth: 17, r: 8) on body.top draft 2
+  ribs   = add box(96, 4, h: rib_h) on cavity.floor at ys draft 2
+  drains = cut slot(70, 5) on cavity.floor at chan through
+  feet   = add cylinder(d: 10, h: 3) on body.bottom at corners(90, 50)
+}
+check single_solid(dish)

@@ -11,7 +11,8 @@ pub type UvLoop = Vec<(PCurve, f64, f64)>;
 
 pub fn sample_loop(l: &UvLoop) -> Vec<Vec2> {
     let mut out = Vec::new();
-    for &(pc, a, b) in l {
+    for (pc, a, b) in l {
+        let (pc, a, b) = (pc, *a, *b);
         let n = match pc {
             PCurve::Line { .. } => 1,
             PCurve::Circle { .. } => ((b - a).abs() / (TAU / 48.0)).ceil().max(2.0) as usize,
@@ -34,7 +35,7 @@ pub fn face_loops(b: &Body, f: FaceId) -> Vec<UvLoop> {
                 .iter()
                 .map(|&c| {
                     let (t0, t1) = b.coedge_range(c);
-                    (b.coedges[c.ix()].pcurve, t0, t1)
+                    (b.coedges[c.ix()].pcurve.clone(), t0, t1)
                 })
                 .collect()
         })
@@ -185,7 +186,7 @@ pub fn contain_cache(loops: &[UvLoop]) -> UvCache {
         .iter()
         .map(|l| {
             l.iter()
-                .map(|&(pc, a, b)| match pc {
+                .map(|(pc, a, b)| match pc {
                     PCurve::OnSurface { .. } => {
                         let (lo, hi) = if a < b { (a, b) } else { (b, a) };
                         Some((0..=CONTAIN_N).map(|k| pc.eval(lo + (hi - lo) * k as f64 / CONTAIN_N as f64)).collect())
@@ -207,10 +208,11 @@ fn loops_contain_with(loops: &[UvLoop], cache: Option<&UvCache>, p: Vec2) -> Opt
         let d = v2(th.cos(), th.sin());
         let mut odd = false;
         for (li, l) in loops.iter().enumerate() {
-            for (pi, &(pc, a, b)) in l.iter().enumerate() {
+            for (pi, (pc, a, b)) in l.iter().enumerate() {
+                let (a, b) = (*a, *b);
                 let (lo, hi) = if a < b { (a, b) } else { (b, a) };
                 let eps = 1e-9 * (hi - lo).max(1e-9);
-                match pc {
+                match *pc {
                     PCurve::Line { origin, dir } => {
                         let den = dir.cross(d);
                         let w = p - origin;

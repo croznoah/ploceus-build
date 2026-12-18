@@ -1,0 +1,5 @@
+[
+ {"id": "b-sketch-bracket", "judge": true, "steps": ["A wall shelf bracket, 6 mm thick: the wall leg is 120 mm tall, the shelf arm 100 mm long, and a straight diagonal brace edge joins them so that the brace makes a 40 degree angle with the arm. Two screw holes in the wall leg."], "checks": [{"what": "errors"}, {"what": "parts", "range": [1, 1]}]},
+ {"id": "b-drawer-edit", "judge": true, "steps": ["A desk drawer unit, about 150 mm wide, with one drawer that slides out.", "Make the drawer 20 mm deeper inside, split it into two compartments with a divider, and make sure it still slides out at least 80 mm."], "checks": [{"what": "errors"}, {"what": "parts", "range": [2, 3]}]},
+ {"id": "b-glasses-case", "judge": true, "steps": ["A hinged case for glasses, about 160 x 65 x 40 mm, with the lid opening at least 95 degrees."], "checks": [{"what": "errors"}, {"what": "parts", "range": [2, 4]}]}
+]

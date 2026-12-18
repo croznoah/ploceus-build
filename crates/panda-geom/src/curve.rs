@@ -3,9 +3,11 @@
 use crate::frame::Frame;
 use crate::surface::Surface;
 use crate::vec::{Vec3, v3};
+use crate::nurbs::SplineCurve;
 use std::f64::consts::TAU;
+use std::sync::Arc;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Curve {
     /// p(t) = origin + dir * t, with |dir| = 1, so t is arc length.
     Line { origin: Vec3, dir: Vec3 },
@@ -21,9 +23,12 @@ pub enum Curve {
     /// Outside the angles where a root exists the curve is not defined; it then returns the
     /// double root's position, and the caller trims to the defined part.
     Section(Section),
+    /// A B-spline or NURBS curve: an intersection with no closed form (fitted within its
+    /// `tol`), a sweep's rail, a spline outline. Closed ones run over [0, 2pi] and wrap.
+    Spline(Arc<SplineCurve>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Section {
     pub base: Frame,
     pub radius: f64,
@@ -49,6 +54,41 @@ impl Section {
     }
     /// Coefficients (c0, c1, c2) of G_other(A + v B) = c0 + c1 v + c2 v^2.
     pub fn coeffs(&self, t: f64) -> (f64, f64, f64) {
+        // Exactly, from q(v) = A + v B - origin of the other surface, taken relative to that
+        // origin before anything is squared: near a singular point (where the surfaces touch)
+        // the discriminant is a small difference of large terms, and round-off in world
+        // coordinates far from the origin would move the double root.
+        let (e, _) = self.radial(t);
+        let quadric = |o: Vec3| -> (Vec3, Vec3) {
+            let q0 = (self.base.origin - o) + e * self.radius;
+            (q0, e * self.slope + self.base.z)
+        };
+        match self.other {
+            Surface::Plane { frame } => {
+                let (q0, b) = quadric(frame.origin);
+                return (q0.dot(frame.z), b.dot(frame.z), 0.0);
+            }
+            Surface::Cylinder { frame, radius } => {
+                let (q0, b) = quadric(frame.origin);
+                let p0 = q0 - frame.z * q0.dot(frame.z);
+                let pb = b - frame.z * b.dot(frame.z);
+                return ((p0.length() - radius) * (p0.length() + radius), 2.0 * p0.dot(pb), pb.dot(pb));
+            }
+            Surface::Cone { frame, radius, half_angle } => {
+                let (q0, b) = quadric(frame.origin);
+                let (h0, hb) = (q0.dot(frame.z), b.dot(frame.z));
+                let p0 = q0 - frame.z * h0;
+                let pb = b - frame.z * hb;
+                let tn = half_angle.tan();
+                let (r0, rb) = (radius + h0 * tn, hb * tn);
+                return ((p0.length() - r0) * (p0.length() + r0), 2.0 * (p0.dot(pb) - r0 * rb), pb.dot(pb) - rb * rb);
+            }
+            Surface::Sphere { frame, radius } => {
+                let (q0, b) = quadric(frame.origin);
+                return ((q0.length() - radius) * (q0.length() + radius), 2.0 * q0.dot(b), b.dot(b));
+            }
+            _ => {}
+        }
         let (a, b) = self.ab(t);
         let g = |v: f64| self.other.implicit(a + b * v).map_or(0.0, |x| x.0);
         let s = 1.0 + self.radius;
@@ -128,14 +168,47 @@ impl Section {
         };
         // The well: the local minimum in (lo, hi).
         let well = crit.iter().copied().filter(|&x| x > lo && x < hi && poly_eval(&d2, x) > 0.0).next().unwrap_or((lo + hi) / 2.0);
-        let depth = -p(well) * poly_eval(&d2, well);
+        let mut depth = -p(well) * poly_eval(&d2, well);
+        // The pair's inner root (the upper pair's low one, the lower pair's high one) lies
+        // between the well and the middle maximum: it exists only while that maximum is above
+        // zero. Where it sinks below, the inner roots of the two pairs have met at the middle
+        // and left together (the curve passes from one pair to the other there).
+        if crit.len() == 3 && (self.branch == -1 || self.branch == 2) {
+            let mid = crit[1];
+            let top = p(mid) * poly_eval(&d2, mid).abs();
+            if top < depth {
+                depth = top;
+                if depth < 0.0 {
+                    // Gone through the middle: it stays at the meeting point.
+                    return (depth, mid, mid);
+                }
+            }
+        }
         if depth < 0.0 {
             return (depth, well, well);
         }
         let roots = real_roots(&c, lo, hi);
         let lo_r = roots.iter().copied().filter(|&r| r <= well).fold(f64::NAN, f64::max);
         let hi_r = roots.iter().copied().filter(|&r| r >= well).fold(f64::NAN, f64::min);
-        (depth, if lo_r.is_nan() { well } else { lo_r }, if hi_r.is_nan() { well } else { hi_r })
+        // A root right at the middle maximum (where this pair is about to hand over to the
+        // other) can slip past the root finder: bisect the monotonic stretch for it.
+        let bisect = |mut a: f64, mut b: f64| -> f64 {
+            let pa = p(a) > 0.0;
+            if (p(b) > 0.0) == pa {
+                return if p(a).abs() < p(b).abs() { a } else { b };
+            }
+            for _ in 0..200 {
+                let m = 0.5 * (a + b);
+                if m <= a || m >= b {
+                    break;
+                }
+                if (p(m) > 0.0) == pa { a = m } else { b = m }
+            }
+            0.5 * (a + b)
+        };
+        let lo_r = if lo_r.is_nan() { bisect(lo, well) } else { lo_r };
+        let hi_r = if hi_r.is_nan() { bisect(well, hi) } else { hi_r };
+        (depth, lo_r, hi_r)
     }
     pub fn height(&self, t: f64) -> f64 {
         if self.tube > 0.0 {
@@ -193,6 +266,14 @@ impl Section {
         let fv = grad.dot(pv);
         let ft = grad.dot(pt);
         if fv.abs() < 1e-12 * grad.length().max(1e-300) {
+            if ft.abs() < 1e-4 * grad.length() * pt.length() {
+                // A singular point, where the surfaces touch and two branches cross with
+                // finite slopes (equal fillets meeting at a corner). The double root is only
+                // known to round-off within a short span around it, where the discriminant can
+                // dip below zero: take the slope across that span.
+                let h = 1e-5;
+                return (self.eval(t + h) - self.eval(t - h)) / (2.0 * h);
+            }
             // A turning point: the tangent runs along the base's generator.
             return pv * if ft > 0.0 { -1e6 } else { 1e6 };
         }
@@ -203,10 +284,22 @@ impl Section {
 impl Curve {
     /// The same curve moved rigidly by `p` (parameters unchanged).
     pub fn placed(&self, p: &Frame) -> Curve {
-        match *self {
-            Curve::Line { origin, dir } => Curve::Line { origin: p.to_world(origin), dir: p.dir_to_world(dir) },
-            Curve::Circle { frame, radius } => Curve::Circle { frame: p.compose(&frame), radius },
-            Curve::Section(sec) => Curve::Section(Section { base: p.compose(&sec.base), other: sec.other.placed(p), ..sec }),
+        match self {
+            &Curve::Line { origin, dir } => Curve::Line { origin: p.to_world(origin), dir: p.dir_to_world(dir) },
+            &Curve::Circle { frame, radius } => Curve::Circle { frame: p.compose(&frame), radius },
+            Curve::Section(sec) => Curve::Section(Section { base: p.compose(&sec.base), other: sec.other.placed(p), ..sec.clone() }),
+            Curve::Spline(s) => Curve::Spline(Arc::new(s.placed(p))),
+        }
+    }
+
+    /// The mirror image, and whether its parameter runs backwards: the image of the point at
+    /// t is at pi - t when it does, else at t.
+    pub fn mirrored(&self, m: &crate::frame::Mirror) -> (Curve, bool) {
+        match self {
+            &Curve::Line { origin, dir } => (Curve::Line { origin: m.point(origin), dir: m.dir(dir) }, false),
+            &Curve::Circle { frame, radius } => (Curve::Circle { frame: m.frame(&frame), radius }, true),
+            Curve::Section(sec) => (Curve::Section(Section { base: m.frame(&sec.base), other: sec.other.mirrored(m).0, ..sec.clone() }), true),
+            Curve::Spline(s) => (Curve::Spline(Arc::new(s.mirrored(m))), false),
         }
     }
 
@@ -215,26 +308,28 @@ impl Curve {
     }
 
     pub fn eval(&self, t: f64) -> Vec3 {
-        match *self {
-            Curve::Line { origin, dir } => origin + dir * t,
-            Curve::Circle { frame, radius } => frame.origin + frame.x * (radius * t.cos()) + frame.y * (radius * t.sin()),
+        match self {
+            &Curve::Line { origin, dir } => origin + dir * t,
+            &Curve::Circle { frame, radius } => frame.origin + frame.x * (radius * t.cos()) + frame.y * (radius * t.sin()),
             Curve::Section(s) => s.eval(t),
+            Curve::Spline(s) => s.eval(t),
         }
     }
 
     /// First derivative dp/dt.
     pub fn deriv(&self, t: f64) -> Vec3 {
-        match *self {
-            Curve::Line { dir, .. } => dir,
-            Curve::Circle { frame, radius } => frame.x * (-radius * t.sin()) + frame.y * (radius * t.cos()),
+        match self {
+            &Curve::Line { dir, .. } => dir,
+            &Curve::Circle { frame, radius } => frame.x * (-radius * t.sin()) + frame.y * (radius * t.cos()),
             Curve::Section(s) => s.deriv(t),
+            Curve::Spline(s) => s.deriv(t),
         }
     }
 
     /// Parameter of the closest point. For circles the result is in [0, 2pi).
     pub fn project(&self, p: Vec3) -> f64 {
-        match *self {
-            Curve::Line { origin, dir } => (p - origin).dot(dir),
+        match self {
+            &Curve::Line { origin, dir } => (p - origin).dot(dir),
             Curve::Circle { frame, .. } => {
                 let l = frame.to_local(p);
                 l.y.atan2(l.x).rem_euclid(TAU)
@@ -243,27 +338,39 @@ impl Curve {
                 let l = s.base.to_local(p);
                 l.y.atan2(l.x).rem_euclid(TAU)
             }
+            Curve::Spline(s) => s.project(p),
         }
     }
 
     pub fn is_periodic(&self) -> bool {
-        matches!(self, Curve::Circle { .. } | Curve::Section(_))
+        match self {
+            Curve::Circle { .. } | Curve::Section(_) => true,
+            Curve::Spline(s) => s.closed,
+            Curve::Line { .. } => false,
+        }
     }
 
     /// A length scale for parameter tolerances: dp/dt is about this big (1 for lines).
     pub fn scale(&self) -> f64 {
-        match *self {
+        match self {
             Curve::Line { .. } => 1.0,
-            Curve::Circle { radius, .. } => radius,
+            Curve::Circle { radius, .. } => *radius,
             Curve::Section(s) => s.radius.max(1e-3),
+            Curve::Spline(s) => {
+                // Speed: about 1 for a curve parameterised by arc length.
+                let (a, b) = s.domain();
+                let m = s.deriv((a + b) / 2.0).length();
+                m.max(1e-3)
+            }
         }
     }
 
     /// Arc length over [t0, t1].
     pub fn length(&self, t0: f64, t1: f64) -> f64 {
-        match *self {
+        match self {
             Curve::Line { .. } => (t1 - t0).abs(),
             Curve::Circle { radius, .. } => (t1 - t0).abs() * radius,
+            Curve::Spline(s) => s.length(t0, t1),
             Curve::Section(_) => {
                 const N: usize = 256;
                 let mut len = 0.0;
@@ -281,9 +388,14 @@ impl Curve {
     /// Number of segments so the chord deviates from the curve by at most `chord_tol`
     /// and turns by at most `max_angle` per segment, over parameter span `span`.
     pub fn segments_for(&self, span: f64, chord_tol: f64, max_angle: f64) -> usize {
-        match *self {
+        match self {
             Curve::Line { .. } => 1,
-            Curve::Circle { radius, .. } => {
+            Curve::Spline(s) => {
+                let (a, b) = s.domain();
+                let n = s.segment_params(a, b, chord_tol, max_angle).len() - 1;
+                ((n as f64 * span.abs() / (b - a)).ceil() as usize).max(1)
+            }
+            &Curve::Circle { radius, .. } => {
                 // sagitta s = r (1 - cos(a/2)) <= tol  =>  a <= 2 acos(1 - tol/r)
                 let by_chord = if chord_tol >= radius { std::f64::consts::PI } else { 2.0 * (1.0 - chord_tol / radius).acos() };
                 let step = by_chord.min(max_angle).max(1e-3);
@@ -299,12 +411,34 @@ impl Curve {
         }
     }
 
+    /// Parameters splitting [t0, t1] for drawing: chords within `chord_tol`, turning at most
+    /// `max_angle` each (adapted to the curvature for a spline, even steps otherwise).
+    pub fn sample_params(&self, t0: f64, t1: f64, chord_tol: f64, max_angle: f64) -> Vec<f64> {
+        if let Curve::Spline(s) = self {
+            return s.segment_params(t0, t1, chord_tol, max_angle);
+        }
+        let n = self.segments_for(t1 - t0, chord_tol, max_angle);
+        (0..=n).map(|k| t0 + (t1 - t0) * k as f64 / n as f64).collect()
+    }
+
+    /// Parameters inside (t0, t1) where the curve's smoothness may drop (a spline's knots):
+    /// quadrature splits there.
+    pub fn breaks(&self, t0: f64, t1: f64) -> Vec<f64> {
+        match self {
+            Curve::Spline(s) => s.breaks(t0, t1),
+            _ => Vec::new(),
+        }
+    }
+
     /// Exact axis-aligned bounds of the curve over [t0, t1].
     pub fn bounds(&self, t0: f64, t1: f64) -> (Vec3, Vec3) {
         let a = self.eval(t0);
         let b = self.eval(t1);
         let (mut lo, mut hi) = (a.min(b), a.max(b));
-        if let Curve::Section(_) = *self {
+        if let Curve::Spline(s) = self {
+            return s.bounds(t0, t1);
+        }
+        if let Curve::Section(_) = self {
             // Sampled, then each extreme refined by golden-section search.
             // Each curve point costs a root solve: sample once, and reuse one interior point
             // per golden-section step.
@@ -342,7 +476,7 @@ impl Curve {
             }
             let _ = v3;
         }
-        if let Curve::Circle { frame, radius } = *self {
+        if let &Curve::Circle { frame, radius } = self {
             // Extremes of c + r cos t x + r sin t y along world axis k occur at tan t = y_k / x_k.
             for k in 0..3 {
                 let (xk, yk) = (frame.x[k], frame.y[k]);

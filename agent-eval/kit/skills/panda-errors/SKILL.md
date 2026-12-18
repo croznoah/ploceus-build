@@ -67,8 +67,11 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 | W0523 | a pocket breaks out through a side: its face's outline taken straight down leaves the body where the sides lean in | hollow a tapered or domed body with `shell <open face> <wall>`; or a larger inset or shallower depth |
 | W0520 | two parts fill the same space (where and how much is given) | parts are placed where they are assembled: move one, add clearance, or `spin` a gear half a tooth |
 | W0521 | screws joining parts cross an air gap before they reach material to thread into | a post or boss under each hole, reaching the other part, with a tap hole |
+| E0570–E0576 | a `sweep`, `loft`, `spline`, `path`, `helix` or `thread` given the wrong things (a 3D point where a 2D one goes, a path that is not one, too few outlines or points, a sharp path corner, an unknown thread size) | follow the fix line; see `panda-freeform` |
+| E0577 | `draft` not an angle, or outside 0–30 degrees | `draft 3` |
+| E0907 | warning: `draft` on a shape that cannot take one yet (a revolve, sphere, hole, component, sweep; or placed `along`) | leave out the draft, or build the shape as a loft |
 | E09xx | warning: written correctly but not built yet | tell the user; the part is built without it |
 
 # Not built yet
 
-Accepted but skipped with an E09xx warning: a fillet along edges that run into the crease between two earlier fillets (E0904: blend in the other order, or all of a corner's edges in one fillet; see `panda-edges`), cones with a pointed tip (E0905), and the clauses `repeat`, `mirror`, `align`, `joint`, `nut`. Not in the language yet: threads, sketch constraints, splines, loft, draft, tilted countersinks, counterbores and cones, placing on spheres or tori, assemblies. Build what you can and tell the user what is missing.
+Accepted but skipped with an E09xx warning: a fillet along edges that run into the crease between two earlier fillets (E0904: blend in the other order, or all of a corner's edges in one fillet; see `panda-edges`), cones with a pointed tip (E0905), and the clauses `repeat`, `mirror`, `align`, `joint`, `nut`. Not in the language yet: sketch constraints, revolving a spline outline, fillets or chamfers along sweep, loft or spline faces, tilted countersinks, counterbores and cones, placing on spheres or tori, assemblies. Sweeps, lofts, splines, drafts and threads are in `panda-freeform`. Build what you can and tell the user what is missing.

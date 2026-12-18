@@ -2,8 +2,9 @@
 //!
 //! Every segment carries a role, which becomes the history name of the side face it sweeps.
 
-use panda_geom::{Vec2, v2};
+use panda_geom::{SplineCurve, Vec2, v2, v3};
 use std::f64::consts::{PI, TAU};
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Seg {
@@ -21,6 +22,14 @@ pub enum Seg {
         sweep: f64,
         role: String,
     },
+    /// A B-spline in the XY plane (z = 0) over [t0, t1]: `spline(…)` outlines. A closed spline
+    /// over its whole domain is a loop of its own.
+    Spline {
+        curve: Arc<SplineCurve>,
+        t0: f64,
+        t1: f64,
+        role: String,
+    },
 }
 
 impl Seg {
@@ -28,6 +37,10 @@ impl Seg {
         match self {
             Seg::Line { a, .. } => *a,
             Seg::Arc { c, r, a0, .. } => *c + v2(a0.cos(), a0.sin()) * *r,
+            Seg::Spline { curve, t0, .. } => {
+                let p = curve.eval(*t0);
+                v2(p.x, p.y)
+            }
         }
     }
     pub fn end(&self) -> Vec2 {
@@ -36,11 +49,15 @@ impl Seg {
             Seg::Arc {
                 c, r, a0, sweep, ..
             } => *c + v2((a0 + sweep).cos(), (a0 + sweep).sin()) * *r,
+            Seg::Spline { curve, t1, .. } => {
+                let p = curve.eval(*t1);
+                v2(p.x, p.y)
+            }
         }
     }
     pub fn role(&self) -> &str {
         match self {
-            Seg::Line { role, .. } | Seg::Arc { role, .. } => role,
+            Seg::Line { role, .. } | Seg::Arc { role, .. } | Seg::Spline { role, .. } => role,
         }
     }
     pub fn is_full_circle(&self) -> bool {
@@ -66,7 +83,58 @@ impl Seg {
                 sweep: -sweep,
                 role: role.clone(),
             },
+            Seg::Spline { curve, t0, t1, role } => {
+                let (a, b) = curve.domain();
+                Seg::Spline { curve: Arc::new(curve.reversed()), t0: a + b - t1, t1: a + b - t0, role: role.clone() }
+            }
         }
+    }
+    /// The segment with every point moved by `f`, an affine map of the plane. Arcs stay arcs
+    /// only under maps that keep lengths (rotations, reflections, moves).
+    pub fn mapped(&self, f: impl Fn(Vec2) -> Vec2) -> Seg {
+        match self {
+            Seg::Line { a, b, role } => Seg::Line { a: f(*a), b: f(*b), role: role.clone() },
+            Seg::Arc { c, r, a0, sweep, role } => {
+                let (p0, p1, c2) = (f(self.start()), f(*c + v2((a0 + sweep / 2.0).cos(), (a0 + sweep / 2.0).sin()) * *r), f(*c));
+                let a0n = (p0 - c2).y.atan2((p0 - c2).x);
+                let am = (p1 - c2).y.atan2((p1 - c2).x);
+                // Turned the same way, or mirrored.
+                let mut d = am - a0n;
+                while d > PI {
+                    d -= TAU;
+                }
+                while d < -PI {
+                    d += TAU;
+                }
+                let sw = if d * sweep >= 0.0 { *sweep } else { -sweep };
+                Seg::Arc { c: c2, r: *r, a0: a0n, sweep: sw, role: role.clone() }
+            }
+            Seg::Spline { curve, t0, t1, role } => Seg::Spline {
+                curve: Arc::new(curve.transformed(|p| {
+                    let q = f(v2(p.x, p.y));
+                    v3(q.x, q.y, 0.0)
+                })),
+                t0: *t0,
+                t1: *t1,
+                role: role.clone(),
+            },
+        }
+    }
+    /// Points along the segment, `n` intervals (for bounds and tests).
+    pub fn sample(&self, n: usize) -> Vec<Vec2> {
+        (0..=n)
+            .map(|k| {
+                let s = k as f64 / n as f64;
+                match self {
+                    Seg::Line { a, b, .. } => *a + (*b - *a) * s,
+                    Seg::Arc { c, r, a0, sweep, .. } => *c + v2((a0 + sweep * s).cos(), (a0 + sweep * s).sin()) * *r,
+                    Seg::Spline { curve, t0, t1, .. } => {
+                        let p = curve.eval(t0 + (t1 - t0) * s);
+                        v2(p.x, p.y)
+                    }
+                }
+            })
+            .collect()
     }
     /// Contribution to the signed area via Green's theorem: (1/2) integral of (x dy - y dx).
     fn area_term(&self) -> f64 {
@@ -81,12 +149,30 @@ impl Seg {
                 0.5 * (r * r * sweep
                     + r * (c.x * (t1.sin() - t0.sin()) - c.y * (t1.cos() - t0.cos())))
             }
+            Seg::Spline { curve, t0, t1, .. } => {
+                // Gauss on each knot span: exact for polynomial splines.
+                let mut ts = vec![*t0];
+                ts.extend(curve.breaks(t0.min(*t1), t0.max(*t1)));
+                ts.push(*t1);
+                let (x, w) = gauss20();
+                let mut acc = 0.0;
+                for s in ts.windows(2) {
+                    let (m, h) = ((s[0] + s[1]) / 2.0, (s[1] - s[0]) / 2.0);
+                    for (xi, wi) in x.iter().zip(w) {
+                        let t = m + xi * h;
+                        let (p, d) = (curve.eval(t), curve.deriv(t));
+                        acc += wi * h * (p.x * d.y - p.y * d.x);
+                    }
+                }
+                0.5 * acc
+            }
         }
     }
     pub fn length(&self) -> f64 {
         match self {
             Seg::Line { a, b, .. } => a.distance(*b),
             Seg::Arc { r, sweep, .. } => r * sweep.abs(),
+            Seg::Spline { curve, t0, t1, .. } => curve.length(t0.min(*t1), t0.max(*t1)),
         }
     }
 }
@@ -382,6 +468,42 @@ impl Profile {
         self.holes.push(hole);
         self
     }
+}
+
+/// 20-point Gauss-Legendre nodes and weights on [-1, 1].
+fn gauss20() -> (&'static [f64], &'static [f64]) {
+    let r = panda_geom::gauss::rule20();
+    (&r.0, &r.1)
+}
+
+/// A closed outline through `pts` (at least 3): the smooth periodic cubic through them.
+pub fn spline_loop(pts: &[Vec2], role: &str) -> Result<ProfileLoop, String> {
+    if pts.len() < 3 {
+        return Err(format!("a closed spline needs at least 3 points (got {})", pts.len()));
+    }
+    for i in 0..pts.len() {
+        if pts[i].distance(pts[(i + 1) % pts.len()]) < 1e-6 {
+            return Err(format!("spline points {} and {} are the same", i + 1, (i + 1) % pts.len() + 1));
+        }
+    }
+    let p3: Vec<panda_geom::Vec3> = pts.iter().map(|p| v3(p.x, p.y, 0.0)).collect();
+    let c = SplineCurve::interpolate(&p3, true);
+    let (t0, t1) = c.domain();
+    let lp = ProfileLoop { segs: vec![Seg::Spline { curve: Arc::new(c), t0, t1, role: role.into() }] };
+    // It must not cross itself: check the polygon of a dense sampling.
+    let poly: Vec<Vec2> = lp.segs[0].sample(64 * pts.len());
+    let n = poly.len() - 1;
+    for i in 0..n {
+        for j in i + 2..n {
+            if i == 0 && j == n - 1 {
+                continue;
+            }
+            if segments_cross(poly[i], poly[i + 1], poly[j], poly[j + 1]) {
+                return Err("the spline through these points crosses itself; move the points apart or add points where it loops".into());
+            }
+        }
+    }
+    Ok(lp)
 }
 
 pub fn circle_loop(c: Vec2, r: f64, role: &str) -> ProfileLoop {

@@ -17,6 +17,7 @@ or export CLAUDE_CODE_OAUTH_TOKEN. The script never prints it.
 
 import argparse
 import glob
+import concurrent.futures
 import json
 import os
 import re
@@ -390,6 +391,79 @@ def judge(task: dict, ws: Path, args, steps: list[str] | None = None, model: str
     return verdict
 
 
+def run_one(task, rep, args, out_dir):
+    tag = task["id"] if args.repeat == 1 else f"{task['id']}.{rep + 1}"
+    ws = workspace(task, WORK / args.label / tag)
+    steps = task.get("steps") or [task["prompt"]]
+    session = str(uuid.uuid4())  # kept, so the agent can be interviewed afterwards
+    # ms[0] is the starting file (None without one), ms[i] the design after step i.
+    events, secs, ms = [], 0.0, [measure(ws)]
+    reviews = []
+    for i, prompt in enumerate(steps):
+        ev, sec = run_agent(task, ws, args, prompt=prompt, session=session, resume=i > 0)
+        events += ev
+        secs += sec
+        for _ in range(args.review):
+            rv = judge(task, ws, args, steps=steps[: i + 1], model=args.review_model or args.model, kind="review")
+            reviews.append(rv)
+            if rv.get("verdict") == "pass" or not rv.get("problems"):
+                break
+            probs = "\n".join(f"- {p}" for p in rv["problems"])
+            ev, sec = run_agent(task, ws, args, prompt=REVIEWED.format(problems=probs), session=session, resume=True)
+            events += ev
+            secs += sec
+        ms.append(measure(ws))
+    (out_dir / f"{tag}.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    s = summarize(events)
+    if True:
+        results = [e for e in events if e.get("type") == "result"]
+        s["turns"] = sum(e.get("num_turns") or 0 for e in results)
+        s["cost"] = sum(e.get("total_cost_usd") or 0 for e in results)
+    if "parts" in task:
+        g = grade(task, ws, s)
+    else:
+        g = {"file": ms[-1] is not None, "notes": [], "parts_ok": True}
+    g["measure"] = ms
+    for c in task.get("checks", []):
+        why = check(c, ms, ws)
+        if why:
+            g["notes"].append(why)
+            g["parts_ok"] = False
+    if task.get("judge") and not args.no_judge:
+        v = judge(task, ws, args)
+        g["judge"] = v
+        if v.get("verdict") != "pass":
+            g["parts_ok"] = False
+            g["notes"].append("judge: " + "; ".join(v.get("problems", []))[:400])
+    if args.interview == "all" or (args.interview == "fail" and not g["parts_ok"]):
+        found = ("A reviewer found these problems:\n" + "\n".join(f"- {n}" for n in g["notes"])) if g["notes"] else \
+            "A reviewer passed the design."
+        iev, _ = run_agent(task, ws, args, prompt=INTERVIEW.format(found=found), session=session, resume=True,
+                           tools="Read,Glob,Bash,Skill", budget=0.5)
+        g["interview"] = summarize(iev).get("reply", "")
+        (out_dir / f"{tag}.interview.md").write_text(f"# {tag}\n\n## Problems\n\n{found}\n\n## Answer\n\n{g['interview']}\n")
+    if (ws / "design.panda").exists():
+        shutil.copy(ws / "design.panda", out_dir / f"{tag}.panda")
+    for f in panda_files(ws):
+        (out_dir / f"{tag}.files" / f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ws / f, out_dir / f"{tag}.files" / f)
+    row = {"task": tag, "pass": g["parts_ok"], "secs": round(secs, 1), **{k: s[k] for k in
+           ("model", "turns", "cost", "api_ms", "in", "out", "cache_read", "cache_write", "tools", "skills",
+            "builds", "build_errors", "renders", "probes", "looks", "denied", "reply")}, "grade": g}
+    if reviews:
+        row["reviews"] = reviews
+        row["review_cost"] = sum(r.get("cost") or 0 for r in reviews)
+    if "harness_error" in s:
+        row["harness_error"] = s["harness_error"]
+    rnote = f"  reviews {sum(r.get('verdict') != 'pass' for r in reviews)}/{len(reviews)} found problems (${row.get('review_cost', 0):.3f})" if reviews else ""
+    out = f"-> {tag}\n" + (f"   {'PASS' if g['parts_ok'] else 'FAIL'}  {secs:5.0f}s  turns {s['turns']}  "
+          f"${s['cost'] or 0:.3f}  builds {s['build_errors']}  renders {s['renders']} looks {s['looks']} probes {s['probes']}  skills {s['skills']}{rnote}  {'; '.join(g['notes'])}")
+    if "harness_error" in s:
+        out += "\n   harness error: " + s["harness_error"].get("stderr", "")[-600:]
+    print(out, flush=True)
+    return row
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tasks", default="")
@@ -407,13 +481,14 @@ def main():
     ap.add_argument("--review-model", default="", help="reviewer model (default: the agent's)")
     ap.add_argument("--no-build-tool", dest="build_tool", action="store_false",
                     help="no MCP build tool: the agent builds and renders with the panda CLI only (and kit/system_cli.md)")
+    ap.add_argument("--jobs", type=int, default=4, help="tasks run at the same time")
     ap.add_argument("--interview", choices=["off", "fail", "all"], default="fail",
                     help="afterwards, resume the agent's session and ask why it did what it did (read-only)")
     args = ap.parse_args()
 
     if not PANDA.exists():
         sys.exit("build panda first: cargo build --release")
-    tasks = json.loads((ROOT / args.tasks_file).read_text())
+    tasks = [t for f in args.tasks_file.split(",") for t in json.loads((ROOT / f).read_text())]
     if args.tier:
         tasks = [t for t in tasks if t.get("tier") == args.tier]
     if args.tasks:
@@ -421,79 +496,10 @@ def main():
         tasks = [t for t in tasks if t["id"] in want]
     out_dir = ROOT / "runs" / args.label
     out_dir.mkdir(parents=True, exist_ok=True)
-    rows = []
-    for rep in range(args.repeat):
-        for task in tasks:
-            tag = task["id"] if args.repeat == 1 else f"{task['id']}.{rep + 1}"
-            ws = workspace(task, WORK / args.label / tag)
-            print(f"-> {tag} ...", flush=True)
-            steps = task.get("steps") or [task["prompt"]]
-            session = str(uuid.uuid4())  # kept, so the agent can be interviewed afterwards
-            # ms[0] is the starting file (None without one), ms[i] the design after step i.
-            events, secs, ms = [], 0.0, [measure(ws)]
-            reviews = []
-            for i, prompt in enumerate(steps):
-                ev, sec = run_agent(task, ws, args, prompt=prompt, session=session, resume=i > 0)
-                events += ev
-                secs += sec
-                for _ in range(args.review):
-                    rv = judge(task, ws, args, steps=steps[: i + 1], model=args.review_model or args.model, kind="review")
-                    reviews.append(rv)
-                    if rv.get("verdict") == "pass" or not rv.get("problems"):
-                        break
-                    probs = "\n".join(f"- {p}" for p in rv["problems"])
-                    ev, sec = run_agent(task, ws, args, prompt=REVIEWED.format(problems=probs), session=session, resume=True)
-                    events += ev
-                    secs += sec
-                ms.append(measure(ws))
-            (out_dir / f"{tag}.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
-            s = summarize(events)
-            if True:
-                results = [e for e in events if e.get("type") == "result"]
-                s["turns"] = sum(e.get("num_turns") or 0 for e in results)
-                s["cost"] = sum(e.get("total_cost_usd") or 0 for e in results)
-            if "parts" in task:
-                g = grade(task, ws, s)
-            else:
-                g = {"file": ms[-1] is not None, "notes": [], "parts_ok": True}
-            g["measure"] = ms
-            for c in task.get("checks", []):
-                why = check(c, ms, ws)
-                if why:
-                    g["notes"].append(why)
-                    g["parts_ok"] = False
-            if task.get("judge") and not args.no_judge:
-                v = judge(task, ws, args)
-                g["judge"] = v
-                if v.get("verdict") != "pass":
-                    g["parts_ok"] = False
-                    g["notes"].append("judge: " + "; ".join(v.get("problems", []))[:400])
-            if args.interview == "all" or (args.interview == "fail" and not g["parts_ok"]):
-                found = ("A reviewer found these problems:\n" + "\n".join(f"- {n}" for n in g["notes"])) if g["notes"] else \
-                    "A reviewer passed the design."
-                iev, _ = run_agent(task, ws, args, prompt=INTERVIEW.format(found=found), session=session, resume=True,
-                                   tools="Read,Glob,Bash,Skill", budget=0.5)
-                g["interview"] = summarize(iev).get("reply", "")
-                (out_dir / f"{tag}.interview.md").write_text(f"# {tag}\n\n## Problems\n\n{found}\n\n## Answer\n\n{g['interview']}\n")
-            if (ws / "design.panda").exists():
-                shutil.copy(ws / "design.panda", out_dir / f"{tag}.panda")
-            for f in panda_files(ws):
-                (out_dir / f"{tag}.files" / f).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy(ws / f, out_dir / f"{tag}.files" / f)
-            row = {"task": tag, "pass": g["parts_ok"], "secs": round(secs, 1), **{k: s[k] for k in
-                   ("model", "turns", "cost", "api_ms", "in", "out", "cache_read", "cache_write", "tools", "skills",
-                    "builds", "build_errors", "renders", "probes", "looks", "denied", "reply")}, "grade": g}
-            if reviews:
-                row["reviews"] = reviews
-                row["review_cost"] = sum(r.get("cost") or 0 for r in reviews)
-            if "harness_error" in s:
-                row["harness_error"] = s["harness_error"]
-            rows.append(row)
-            rnote = f"  reviews {sum(r.get('verdict') != 'pass' for r in reviews)}/{len(reviews)} found problems (${row.get('review_cost', 0):.3f})" if reviews else ""
-            print(f"   {'PASS' if g['parts_ok'] else 'FAIL'}  {secs:5.0f}s  turns {s['turns']}  "
-                  f"${s['cost'] or 0:.3f}  builds {s['build_errors']}  renders {s['renders']} looks {s['looks']} probes {s['probes']}  skills {s['skills']}{rnote}  {'; '.join(g['notes'])}", flush=True)
-            if "harness_error" in s:
-                print("   harness error:", s["harness_error"].get("stderr", "")[-600:])
+    jobs = [(task, rep) for rep in range(args.repeat) for task in tasks]
+    print(f"{len(jobs)} tasks, {args.jobs} at a time", flush=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        rows = list(pool.map(lambda j: run_one(j[0], j[1], args, out_dir), jobs))
     (out_dir / "results.json").write_text(json.dumps(rows, indent=1))
     n = len(rows)
     passed = sum(r["pass"] for r in rows)

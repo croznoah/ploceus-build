@@ -1,0 +1,34 @@
+design trinket_box "Trinket box 80x60x40 with printed pin hinge"
+// Needs: ~80x60x40 overall; lid hinged at back edge on printed pin; opens >=100 deg clear;
+// 0.3 mm clearance between lid knuckle and pin; 1 mm end gaps; box and lid print separately.
+
+param w = 80
+param d = 60
+param bh = 35      // box height
+param lt = 5       // lid thickness
+param br = 4       // knuckle radius
+let ay = d/2 + br + 0.5  // hinge axis y (0.5 clear of lid edge)
+let az = bh + 1          // hinge axis z
+
+part box material PETG {
+  body = rounded_box(w, d, h: bh, r: 3)
+  cavity = cut pocket(inset: 2.5, depth: bh - 2.5, r: 1) on body.top
+  k1 = add cylinder(d: 2*br, h: 26) at {x: -40, y: ay, z: az} along +x
+  k2 = add cylinder(d: 2*br, h: 26) at {x: 14, y: ay, z: az} along +x
+  b1 = add box(26, 7, h: 2.9) at {x: -27, y: d/2 + 0.5, z: az - 4}
+  b2 = add box(26, 7, h: 2.9) at {x: 27, y: d/2 + 0.5, z: az - 4}
+  pin = add cylinder(d: 3, h: w) at {x: -40, y: ay, z: az} along +x
+}
+
+part lid material PETG {
+  plate = rounded_plate(w, d, t: lt, r: 3) at {x: 0, y: 0, z: bh}
+  k = add cylinder(d: 2*br, h: 26) at {x: -13, y: ay, z: az} along +x
+  b = add box(26, 7, h: 4) at {x: 0, y: d/2 + 0.5, z: az}
+  bore = cut cylinder(d: 3.6, h: 28) at {x: -14, y: ay, z: az} along +x
+}
+
+assembly {
+  lid hinge -x at {y: ay, z: az} range [0, 110]
+}
+
+check single_solid(box, lid)

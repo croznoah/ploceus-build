@@ -6,28 +6,38 @@
 pub mod blend;
 pub mod boolean;
 pub mod check;
+pub mod draft;
 pub mod extrude;
+pub mod fit;
 pub mod intersect;
+pub mod march;
 pub mod mass;
 pub mod mesh;
 pub mod offset;
 pub mod profile;
 pub mod query;
 pub mod revolve;
+pub mod splines;
+pub mod step;
 pub mod stl;
+pub mod sweep;
+pub mod threemf;
 pub mod topo;
 pub mod uvpoly;
 
 pub use blend::{BlendKind, blend, edge_is_sharp_outside, edge_is_smooth};
 pub use boolean::{BoolOp, boolean};
 pub use check::{CheckReport, check};
+pub use draft::extrude_drafted;
 pub use extrude::{ExtrudeNames, extrude};
-pub use mass::{MassProps, Topology, face_area_centroid, mass_props, topology};
+pub use mass::{MassProps, Topology, face_area_centroid, mass_props, shell_volumes, topology};
 pub use mesh::{Mesh, MeshParams, tessellate};
 pub use offset::{offset_faces, shell};
 pub use profile::{Profile, ProfileLoop, Seg, circle_loop, polygon};
 pub use query::{FacePlace, RoundPlace, face_place, ray_hits, round_place};
 pub use revolve::{RevolveNames, revolve};
+pub use splines::as_splines;
+pub use sweep::{Path, SweepNames, loft, sweep};
 pub use topo::{Body, EdgeId, FaceId, Tag};
 
 /// A kernel operation that could not be done, with what to change.

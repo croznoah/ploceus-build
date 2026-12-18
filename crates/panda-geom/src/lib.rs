@@ -5,13 +5,15 @@
 pub mod curve;
 pub mod frame;
 pub mod gauss;
+pub mod nurbs;
 pub mod pcurve;
 pub mod surface;
 pub mod vec;
 
 pub use curve::{Curve, Section, real_roots};
+pub use nurbs::{SplineCurve, SplineSurface, arc_nurbs, circle_nurbs};
 pub use frame::Frame;
-pub use pcurve::PCurve;
+pub use pcurve::{PCurve, Track};
 pub use surface::Surface;
 pub use vec::{Vec2, Vec3, v2, v3};
 

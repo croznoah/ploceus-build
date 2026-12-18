@@ -61,7 +61,7 @@ part lid material PLA print: flipped {
 assembly {
   box
   pcb on box.posts.top   align pcb.mount to box.pilots
-  lid on box.body.top    joint slide(z, 0..40) "Lid removal"
+  lid slide +z range [0, 40]  "Lid removal"
 }
 
 hardware M3x6  socket_head  x4 at box.pilots              "PCB to standoffs"

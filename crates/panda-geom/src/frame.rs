@@ -90,3 +90,31 @@ impl Frame {
         e.into_iter().fold(0.0, f64::max)
     }
 }
+
+/// A reflection in the plane through `point` with unit normal `normal`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mirror {
+    pub point: Vec3,
+    pub normal: Vec3,
+}
+
+impl Mirror {
+    pub fn new(point: Vec3, normal: Vec3) -> Mirror {
+        Mirror { point, normal: normal.normalized() }
+    }
+    #[inline]
+    pub fn point(&self, p: Vec3) -> Vec3 {
+        p - self.normal * (2.0 * (p - self.point).dot(self.normal))
+    }
+    #[inline]
+    pub fn dir(&self, d: Vec3) -> Vec3 {
+        d - self.normal * (2.0 * d.dot(self.normal))
+    }
+    /// The mirror image of a frame, made right-handed again by turning its x round: a
+    /// point at local (a, b, c) in `f` is the mirror of the point at (-a, b, c) in the result.
+    /// Shapes round the frame's z (circles, cylinders, cones, spheres, tori, at angle u)
+    /// then land at angle pi - u.
+    pub fn frame(&self, f: &Frame) -> Frame {
+        Frame { origin: self.point(f.origin), x: -self.dir(f.x), y: self.dir(f.y), z: self.dir(f.z) }
+    }
+}

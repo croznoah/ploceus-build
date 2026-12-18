@@ -29,6 +29,7 @@ TOOL = {
             "highlight": {"type": "string", "description": "features to colour orange, comma separated, e.g. 'vents,posts'"},
             "part": {"type": "string", "description": "draw only this part"},
             "apart": {"type": "boolean", "description": "lay the parts side by side instead of assembled"},
+            "pose": {"type": "string", "description": "draw jointed parts moved, e.g. \"lid=90,drawer=40\" (degrees for a hinge, mm for a slide)"},
         },
     },
 }
@@ -48,6 +49,8 @@ def build(args: dict) -> list[dict]:
                 cmd += [f"--{k}", str(args[k])]
         if args.get("apart"):
             cmd.append("--apart")
+        if args.get("pose"):
+            cmd += ["--pose", str(args["pose"])]
         r = subprocess.run(cmd, capture_output=True, text=True)
         if out.exists():
             content.append({"type": "image", "data": base64.b64encode(out.read_bytes()).decode(), "mimeType": "image/png"})

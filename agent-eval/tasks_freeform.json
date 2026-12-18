@@ -1,0 +1,7 @@
+[
+ {"id": "c-mug", "judge": true, "steps": ["A coffee mug that holds about 350 ml, with a comfortable handle."], "checks": [{"what": "errors"}, {"what": "parts", "range": [1, 1]}]},
+ {"id": "c-vase", "judge": true, "steps": ["A vase about 150 mm tall that bulges out in the middle and narrows to a neck, hollow with 2 mm walls and a closed bottom."], "checks": [{"what": "errors"}, {"what": "parts", "range": [1, 1]}]},
+ {"id": "c-bottle", "judge": true, "steps": ["A small desk bottle: a rounded square base about 40 mm across that blends into a round neck, with an M20 threaded neck on top for a cap. Hollow inside."], "checks": [{"what": "errors"}, {"what": "parts", "range": [1, 2]}]},
+ {"id": "c-soap-edit", "judge": true, "steps": ["A soap dish about 120 x 80 mm with raised drainage ribs in the bottom.", "It will be cast in a silicone mould: give the outside walls and the ribs about 2 degrees of draft so it releases."], "checks": [{"what": "errors"}, {"what": "parts", "range": [1, 1]}]},
+ {"id": "c-jar-lid", "judge": true, "steps": ["A small round jar for screws, about 60 mm across and 50 mm tall, with a lid that screws on. Both printed."], "checks": [{"what": "errors"}, {"what": "parts", "range": [2, 2]}]}
+]

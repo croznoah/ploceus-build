@@ -89,6 +89,7 @@ version = "0.1.0"
 name = "panda-kernel"
 version = "0.1.0"
 dependencies = [
+ "miniz_oxide",
  "panda-geom",
  "spade",
 ]

@@ -34,6 +34,7 @@ pub fn offset_surface(s: &Surface, d: f64) -> Result<Surface, KernelError> {
         }
     };
     Ok(match *s {
+        Surface::Spline(_) => return Err(KernelError::new("a spline face cannot be offset or shelled yet").hint("to hollow a loft, cut a smaller loft inside it (outlines inset by the wall, the same kind of outline at each height so the sides match); a tapered box or cylinder is better made with `draft`, which can be shelled")),
         Surface::Plane { frame } => Surface::Plane { frame: Frame { origin: frame.origin + frame.z * d, ..frame } },
         Surface::Cylinder { frame, radius } => Surface::Cylinder { frame, radius: small(radius + d, "round face")? },
         Surface::Cone { frame, radius, half_angle } => Surface::Cone { frame, radius: radius + d / half_angle.cos(), half_angle },
@@ -151,7 +152,7 @@ pub fn offset_faces(b: &Body, dist: impl Fn(FaceId) -> f64) -> Result<Body, Kern
             }
         }
     }
-    let surfs = |fs: &[FaceId]| -> Vec<Surface> { fs.iter().map(|f| moved[f.ix()]).collect() };
+    let surfs = |fs: &[FaceId]| -> Vec<Surface> { fs.iter().map(|f| moved[f.ix()].clone()).collect() };
 
     // Vertices.
     for (v, vx) in b.vertices.iter().enumerate() {
@@ -172,6 +173,7 @@ pub fn offset_faces(b: &Body, dist: impl Fn(FaceId) -> f64) -> Result<Body, Kern
         let ss = surfs(fs);
         let (ps, pe) = (nb.vertices[ed.start.ix()].point, nb.vertices[ed.end.ix()].point);
         let (curve, t0, t1) = match ed.curve {
+            Curve::Spline(_) => return Err(refuse(format!("edge {e} is a spline curve, which cannot be offset yet"))),
             Curve::Line { .. } => {
                 let len = ps.distance(pe);
                 if len < 1e-7 {
@@ -205,12 +207,12 @@ pub fn offset_faces(b: &Body, dist: impl Fn(FaceId) -> f64) -> Result<Body, Kern
                 let z = if ed.start == ed.end { a + (ed.t1 - ed.t0) } else { near(pe, ed.t1) };
                 (nc, a, z)
             }
-            Curve::Section(sec) => {
+            Curve::Section(ref sec) => {
                 // Rebuild on the moved base and other surface; the angle parameter carries over.
                 let base = sec.base_surface();
                 let old0 = &b.surfaces[b.faces[fs[0].ix()].surface.ix()];
                 let (bi, oi) = if old0.same_domain(&base, 1e-6) { (0, 1) } else { (1, 0) };
-                let (nbase, nother) = (ss[bi], ss[oi]);
+                let (nbase, nother) = (ss[bi].clone(), ss[oi].clone());
                 if sec.tube > 0.0 {
                     return Err(refuse(format!("edge {e}: a plane's section of a torus cannot be offset yet")));
                 }
@@ -241,7 +243,7 @@ pub fn offset_faces(b: &Body, dist: impl Fn(FaceId) -> f64) -> Result<Body, Kern
     // Pcurves on the moved surfaces.
     for (c, co) in b.coedges.iter().enumerate() {
         let face = b.loops[co.loop_.ix()].face;
-        let s = moved[face.ix()];
+        let s = moved[face.ix()].clone();
         let (old, new) = (&b.edges[co.edge.ix()], &nb.edges[co.edge.ix()]);
         let tm_old = (old.t0 + old.t1) / 2.0;
         let tm = (new.t0 + new.t1) / 2.0;
@@ -262,7 +264,7 @@ pub fn offset_faces(b: &Body, dist: impl Fn(FaceId) -> f64) -> Result<Body, Kern
             if s.v_period().is_some() {
                 uv.y += ((hint.y - uv.y) / TAU).round() * TAU;
             }
-            Some(PCurve::OnSurface { curve: new.curve, surf: s, t_c: tm, uv_c: uv, slope: 0.0 })
+            Some(PCurve::OnSurface { curve: new.curve.clone(), surf: s, t_c: tm, uv_c: uv, slope: 0.0, vslope: 0.0, track: None })
         });
         nb.coedges[c].pcurve = pc.ok_or_else(|| refuse(format!("edge {} leaves face {}", co.edge.0, b.faces[face.ix()].tag)))?;
     }
@@ -368,7 +370,7 @@ fn sharpen(b: &Body, t: f64, open: &[FaceId]) -> Result<Option<Body>, KernelErro
                     z1 = z1.max(h);
                 }
                 let other = b.edge_faces(e).into_iter().find(|&g| g != fid).ok_or_else(refuse)?;
-                match (ed.curve, b.surface_of(other)) {
+                match (ed.curve.clone(), b.surface_of(other)) {
                     (Curve::Line { dir, .. }, Surface::Plane { .. }) if dir.cross(frame.z).length() < 1e-9 => {
                         let n = b.face_normal(other, 0.0, 0.0);
                         if n.dot(frame.z).abs() > 1e-9 {
@@ -426,7 +428,7 @@ fn sharpen(b: &Body, t: f64, open: &[FaceId]) -> Result<Option<Body>, KernelErro
         let mut tool = extrude(&fr, &prof, z1 - z0, &ExtrudeNames::new("fill"))?;
         // Name the filler's faces after the faces they lie on, so merges keep the names.
         for k in 0..tool.faces.len() {
-            let s = *tool.surface_of(FaceId(k as u32));
+            let s = tool.surface_of(FaceId(k as u32)).clone();
             if let Some(g) = (0..b.faces.len() as u32).map(FaceId).find(|&g| b.surface_of(g).same_domain(&s, 1e-7)) {
                 tool.faces[k].tag = b.faces[g.ix()].tag.clone();
             }

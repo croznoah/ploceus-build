@@ -8,7 +8,12 @@
 
 mod digest;
 mod expr;
+mod freeform;
 mod part;
+pub mod material;
+mod sketch;
+pub mod hardware;
+pub mod motion;
 pub mod value;
 
 use panda_geom::{Frame, Vec3};
@@ -29,6 +34,10 @@ pub struct Model {
     pub notes: Vec<String>,
     pub diags: Vec<Diag>,
     pub elapsed_ms: f64,
+    /// Joints from `assembly` blocks: how parts move.
+    pub joints: Vec<motion::Joint>,
+    /// Parts made, hardware bought, reference parts.
+    pub bom: Vec<hardware::BomLine>,
 }
 
 impl Model {
@@ -143,6 +152,8 @@ pub fn evaluate_in(src: &str, dir: Option<&std::path::Path>) -> Model {
         notes: Vec::new(),
         diags: Vec::new(),
         elapsed_ms: 0.0,
+        joints: Vec::new(),
+        bom: Vec::new(),
     };
     if !syntax_errors {
         run(&mut ev, &file, &mut model);
@@ -225,12 +236,24 @@ fn run(ev: &mut Ev, file: &File, model: &mut Model) {
     }
     run_items(ev, file, model);
     let (pairs, clashes) = overlaps(ev, file);
+    let joints = motion::joints(ev, file);
+    let moving = motion::check(ev, file, model, &joints);
+    motion::locked(ev, file);
+    model.joints = joints;
     screw_paths(ev, file, model);
+    let bom = hardware::check(ev, file, model);
+    if let Some(n) = hardware::note(&bom) {
+        model.notes.push(n);
+    }
+    model.bom = bom;
     // Say what was checked, so a clean build is not read as "the design works".
     let has_ref = ev.parts.iter().any(|p| p.reference);
     let mut checked = vec!["the solids are valid and closed".to_string()];
     if pairs > 0 {
         checked.push(format!("{pairs} pair{} of parts for overlap ({clashes} overlap)", if pairs == 1 { "" } else { "s" }));
+    }
+    if moving > 0 {
+        checked.push(format!("{moving} joint{} through {} range of motion", if moving == 1 { "" } else { "s" }, if moving == 1 { "its" } else { "their" }));
     }
     let mut not = vec!["strength", "printability", "whether it does its job (render it and check your list)"];
     if !has_ref {
@@ -984,15 +1007,18 @@ fn run_items(ev: &mut Ev, file: &File, model: &mut Model) {
                 Err(e) => ev.report(e, None),
             },
             Item::Part(p) => {
+                let mark = ev.diags.len();
                 let pm = ev.part(p);
+                joined_later(ev, &pm, mark);
                 ev.parts.push(pm);
             }
             // Registered before the items are run: built where they are used.
             Item::Component(_) | Item::Use { .. } => {}
-            Item::Assembly { lines, .. } => {
-                model.notes.push(format!("assembly: {} lines read; positions are not solved yet", lines.len()))
-            }
-            Item::Hardware { words, count, .. } => model.notes.push(format!("hardware: {} x{count}", words.join(" "))),
+            // Joints are read once every part is built (see `run`).
+            Item::Assembly { .. } => {}
+            // Checked once every part is built (see `run`).
+            Item::Hardware { .. } => {}
+            Item::Sketch { name, lines, .. } => sketch::solve(ev, name, lines, model),
             Item::Check { expr, .. } | Item::Require { expr, .. } => {
                 let r = ev.check(expr);
                 model.checks.push(r);
@@ -1021,5 +1047,28 @@ impl Ev {
             }
             self.diags.push(d);
         }
+    }
+}
+
+/// "Not connected" is said when a feature is added; a later feature (an arm to a hinge knuckle,
+/// a rib to a boss) may join it to the part. Drop it for features that end up in the same solid
+/// as the part's first feature. (A near miss stays: joined elsewhere, the gap is still there.)
+fn joined_later(ev: &mut Ev, pm: &PartModel, mark: usize) {
+    let Some(b) = &pm.body else { return };
+    let Some(first) = pm.added.first() else { return };
+    let shell_of = |feat: &str| -> Vec<usize> {
+        b.shells.iter().enumerate().filter(|(_, sh)| sh.faces.iter().any(|f| b.faces[f.0 as usize].tag.feature == feat)).map(|(i, _)| i).collect()
+    };
+    let main = shell_of(first);
+    let tail = ev.diags.split_off(mark);
+    for d in tail {
+        let feat = d.path.as_deref().and_then(|p| p.strip_prefix(&format!("{}.", pm.name)));
+        if d.code == "W0511"
+            && let Some(f) = feat
+            && shell_of(f).iter().any(|s| main.contains(s))
+        {
+            continue;
+        }
+        ev.diags.push(d);
     }
 }

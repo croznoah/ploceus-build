@@ -1,0 +1,1058 @@
+//! B-spline and NURBS curves and surfaces (The NURBS Book's algorithms).
+//!
+//! Splines carry what has no closed form: intersection curves found by marching (fitted
+//! within a tolerance stored with them), sweeps along free paths, lofts and spline outlines.
+//! Analytic geometry stays analytic; a spline is never used where a plane, cylinder, cone,
+//! sphere or torus would do.
+//!
+//! A closed curve has the parameter domain [0, 2pi] and wraps around, like a circle, so the
+//! code that handles periodic curves handles it unchanged.
+
+use crate::frame::{Frame, Mirror};
+use crate::vec::{Vec2, Vec3, v3};
+use std::f64::consts::TAU;
+use std::ops::{Add, Mul, Sub};
+
+pub trait Pt: Copy + Add<Output = Self> + Sub<Output = Self> + Mul<f64, Output = Self> + Default {}
+impl Pt for Vec2 {}
+impl Pt for Vec3 {}
+
+pub const MAX_DEG: usize = 7;
+
+/// The span i with knots[i] <= t < knots[i + 1], kept inside [p, n - 1] (n control points).
+pub fn find_span(p: usize, knots: &[f64], n: usize, t: f64) -> usize {
+    if t >= knots[n] {
+        // The last non-empty span.
+        let mut i = n - 1;
+        while i > p && knots[i] >= knots[n] {
+            i -= 1;
+        }
+        return i;
+    }
+    if t <= knots[p] {
+        let mut i = p;
+        while i + 1 < n && knots[i + 1] <= knots[p] {
+            i += 1;
+        }
+        return i;
+    }
+    let (mut lo, mut hi) = (p, n);
+    let mut mid = (lo + hi) / 2;
+    while t < knots[mid] || t >= knots[mid + 1] {
+        if t < knots[mid] {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+        mid = (lo + hi) / 2;
+    }
+    mid
+}
+
+/// Basis functions and their derivatives up to order `nd` (<= 2) at t in span `i`:
+/// ders[k][j] is the k-th derivative of N_{i-p+j}.
+pub fn ders_basis(i: usize, t: f64, p: usize, nd: usize, knots: &[f64]) -> [[f64; MAX_DEG + 1]; 3] {
+    let mut ndu = [[0.0; MAX_DEG + 1]; MAX_DEG + 1];
+    let mut left = [0.0; MAX_DEG + 1];
+    let mut right = [0.0; MAX_DEG + 1];
+    ndu[0][0] = 1.0;
+    for j in 1..=p {
+        left[j] = t - knots[i + 1 - j];
+        right[j] = knots[i + j] - t;
+        let mut saved = 0.0;
+        for r in 0..j {
+            ndu[j][r] = right[r + 1] + left[j - r];
+            let temp = if ndu[j][r] != 0.0 { ndu[r][j - 1] / ndu[j][r] } else { 0.0 };
+            ndu[r][j] = saved + right[r + 1] * temp;
+            saved = left[j - r] * temp;
+        }
+        ndu[j][j] = saved;
+    }
+    let mut ders = [[0.0; MAX_DEG + 1]; 3];
+    for j in 0..=p {
+        ders[0][j] = ndu[j][p];
+    }
+    let nd = nd.min(p).min(2);
+    let mut a = [[0.0; MAX_DEG + 1]; 2];
+    for r in 0..=p {
+        let (mut s1, mut s2) = (0usize, 1usize);
+        a[0][0] = 1.0;
+        for k in 1..=nd {
+            let mut d = 0.0;
+            let rk = r as isize - k as isize;
+            let pk = p - k;
+            if r >= k {
+                let rk = rk as usize;
+                a[s2][0] = if ndu[pk + 1][rk] != 0.0 { a[s1][0] / ndu[pk + 1][rk] } else { 0.0 };
+                d = a[s2][0] * ndu[rk][pk];
+            }
+            let j1 = if rk >= -1 { 1 } else { (-rk) as usize };
+            let j2 = if r as isize - 1 <= pk as isize { k - 1 } else { p - r };
+            for j in j1..=j2 {
+                let idx = (rk + j as isize) as usize;
+                a[s2][j] = if ndu[pk + 1][idx] != 0.0 { (a[s1][j] - a[s1][j - 1]) / ndu[pk + 1][idx] } else { 0.0 };
+                d += a[s2][j] * ndu[idx][pk];
+            }
+            if r <= pk {
+                a[s2][k] = if ndu[pk + 1][r] != 0.0 { -a[s1][k - 1] / ndu[pk + 1][r] } else { 0.0 };
+                d += a[s2][k] * ndu[r][pk];
+            }
+            ders[k][r] = d;
+            std::mem::swap(&mut s1, &mut s2);
+        }
+    }
+    let mut f = p as f64;
+    for k in 1..=nd {
+        for j in 0..=p {
+            ders[k][j] *= f;
+        }
+        f *= (p - k) as f64;
+    }
+    ders
+}
+
+/// Point, first and second derivative of a (rational, if `w` is not empty) B-spline curve.
+pub fn curve_derivs<P: Pt>(p: usize, knots: &[f64], ctrl: &[P], w: &[f64], t: f64) -> [P; 3] {
+    let n = ctrl.len();
+    let span = find_span(p, knots, n, t);
+    let d = ders_basis(span, t, p, 2, knots);
+    let mut a = [P::default(); 3];
+    let mut ws = [0.0; 3];
+    for j in 0..=p {
+        let i = span - p + j;
+        let wi = if w.is_empty() { 1.0 } else { w[i] };
+        for k in 0..3 {
+            a[k] = a[k] + ctrl[i] * (d[k][j] * wi);
+            ws[k] += d[k][j] * wi;
+        }
+    }
+    if w.is_empty() {
+        return a;
+    }
+    let c0 = a[0] * (1.0 / ws[0]);
+    let c1 = (a[1] - c0 * ws[1]) * (1.0 / ws[0]);
+    let c2 = (a[2] - c1 * (2.0 * ws[1]) - c0 * ws[2]) * (1.0 / ws[0]);
+    [c0, c1, c2]
+}
+
+/// A clamped knot vector for `n` control points of degree `p` with the given interior knots.
+pub fn clamped_knots(p: usize, t0: f64, t1: f64, interior: &[f64]) -> Vec<f64> {
+    let mut k = vec![t0; p + 1];
+    k.extend_from_slice(interior);
+    k.extend(std::iter::repeat_n(t1, p + 1));
+    k
+}
+
+// ---------------------------------------------------------------------------------------
+// Curves
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SplineCurve {
+    pub degree: usize,
+    pub knots: Vec<f64>,
+    pub ctrl: Vec<Vec3>,
+    /// Empty for a polynomial curve.
+    pub weights: Vec<f64>,
+    /// Closed: domain [0, 2pi], wrapping round.
+    pub closed: bool,
+    /// How far the curve may be from the exact geometry it stands for (0: exact).
+    pub tol: f64,
+    /// (t, point) a few per span: seeds for projection, cheap bounds.
+    samples: Vec<(f64, Vec3)>,
+}
+
+impl SplineCurve {
+    pub fn new(degree: usize, knots: Vec<f64>, ctrl: Vec<Vec3>, weights: Vec<f64>, closed: bool, tol: f64) -> SplineCurve {
+        assert!(degree >= 1 && degree <= MAX_DEG, "spline degree {degree}");
+        assert_eq!(knots.len(), ctrl.len() + degree + 1, "knot count");
+        assert!(weights.is_empty() || weights.len() == ctrl.len());
+        let mut c = SplineCurve { degree, knots, ctrl, weights, closed, tol, samples: Vec::new() };
+        if closed {
+            let (a, b) = c.domain();
+            assert!(a.abs() < 1e-12 && (b - TAU).abs() < 1e-9, "a closed spline runs over [0, 2pi]");
+        }
+        let spans = c.spans();
+        let mut s = Vec::with_capacity(spans.len() * 4 + 1);
+        for &(a, b) in &spans {
+            let k = 4 * c.degree.max(1);
+            for j in 0..k {
+                let t = a + (b - a) * j as f64 / k as f64;
+                s.push((t, c.eval_raw(t)));
+            }
+        }
+        let (_, b) = c.domain();
+        s.push((b, c.eval_raw(b)));
+        c.samples = s;
+        c
+    }
+
+    /// A chain of cubic Hermite pieces through `pts` with derivatives `ders` at parameters
+    /// `params` (increasing). Closed when the last point repeats the first; the parameters
+    /// are then mapped onto [0, 2pi] (and the derivatives scaled to match).
+    pub fn hermite(params: &[f64], pts: &[Vec3], ders: &[Vec3], closed: bool, tol: f64) -> SplineCurve {
+        let n = pts.len();
+        assert!(n >= 2 && params.len() == n && ders.len() == n);
+        let (t0, t1) = (params[0], params[n - 1]);
+        let (map, scale) = if closed { (TAU / (t1 - t0), (t1 - t0) / TAU) } else { (1.0, 1.0) };
+        let ts: Vec<f64> = params.iter().map(|t| if closed { (t - t0) * map } else { *t }).collect();
+        let ds: Vec<Vec3> = ders.iter().map(|d| *d * scale).collect();
+        let mut ctrl = Vec::with_capacity(2 * n);
+        ctrl.push(pts[0]);
+        let mut interior = Vec::with_capacity(2 * n);
+        for i in 0..n - 1 {
+            let h = ts[i + 1] - ts[i];
+            ctrl.push(pts[i] + ds[i] * (h / 3.0));
+            ctrl.push(pts[i + 1] - ds[i + 1] * (h / 3.0));
+            if i + 1 < n - 1 {
+                interior.push(ts[i + 1]);
+                interior.push(ts[i + 1]);
+            }
+        }
+        ctrl.push(pts[n - 1]);
+        let knots = clamped_knots(3, ts[0], ts[n - 1], &interior);
+        SplineCurve::new(3, knots, ctrl, Vec::new(), closed, tol)
+    }
+
+    /// The smooth (C2) cubic through `pts`: closed (periodic) or open with natural ends.
+    /// Parameters by chord length (a closed one then mapped onto [0, 2pi]).
+    pub fn interpolate(pts: &[Vec3], closed: bool) -> SplineCurve {
+        let mut pts: Vec<Vec3> = pts.to_vec();
+        if closed && pts.len() > 2 && pts[0].distance(pts[pts.len() - 1]) < 1e-9 {
+            pts.pop();
+        }
+        let n = pts.len();
+        let m = if closed { n } else { n - 1 }; // number of pieces
+        let p = |i: usize| pts[i % n];
+        let h: Vec<f64> = (0..m).map(|i| p(i + 1).distance(p(i)).max(1e-12)).collect();
+        let ders = c2_derivatives(&pts, &h, closed);
+        let mut params = vec![0.0];
+        for i in 0..m {
+            params.push(params[i] + h[i]);
+        }
+        let mut all: Vec<Vec3> = (0..=m).map(p).collect();
+        let mut ds: Vec<Vec3> = (0..=m).map(|i| ders[i % n]).collect();
+        if !closed {
+            all.truncate(n);
+            ds.truncate(n);
+        }
+        SplineCurve::hermite(&params, &all, &ds, closed, 0.0)
+    }
+
+    pub fn domain(&self) -> (f64, f64) {
+        (self.knots[self.degree], self.knots[self.ctrl.len()])
+    }
+
+    /// Non-empty knot spans.
+    pub fn spans(&self) -> Vec<(f64, f64)> {
+        let (a, b) = self.domain();
+        let mut out = Vec::new();
+        let mut prev = a;
+        for &k in &self.knots[self.degree + 1..self.ctrl.len()] {
+            if k > prev && k < b {
+                out.push((prev, k));
+                prev = k;
+            }
+        }
+        out.push((prev, b));
+        out
+    }
+
+    /// Distinct knots strictly inside (t0, t1) (unwrapped for a closed curve).
+    pub fn breaks(&self, t0: f64, t1: f64) -> Vec<f64> {
+        let (lo, hi) = if t0 < t1 { (t0, t1) } else { (t1, t0) };
+        let mut ks: Vec<f64> = self.spans().iter().map(|s| s.0).collect();
+        ks.push(self.domain().1);
+        let mut out = Vec::new();
+        let shifts: &[f64] = if self.closed { &[-2.0, -1.0, 0.0, 1.0, 2.0] } else { &[0.0] };
+        for &s in shifts {
+            for &k in &ks {
+                let t = k + s * TAU;
+                if t > lo + 1e-12 && t < hi - 1e-12 {
+                    out.push(t);
+                }
+            }
+        }
+        out.sort_by(f64::total_cmp);
+        out.dedup_by(|a, b| (*a - *b).abs() < 1e-12);
+        out
+    }
+
+    fn wrap(&self, t: f64) -> f64 {
+        if self.closed { t.rem_euclid(TAU) } else { t }
+    }
+
+    fn eval_raw(&self, t: f64) -> Vec3 {
+        curve_derivs(self.degree, &self.knots, &self.ctrl, &self.weights, t)[0]
+    }
+
+    pub fn eval(&self, t: f64) -> Vec3 {
+        self.eval_raw(self.wrap(t))
+    }
+    pub fn derivs(&self, t: f64) -> [Vec3; 3] {
+        curve_derivs(self.degree, &self.knots, &self.ctrl, &self.weights, self.wrap(t))
+    }
+    pub fn deriv(&self, t: f64) -> Vec3 {
+        self.derivs(t)[1]
+    }
+
+    /// Parameter of the closest point (in [0, 2pi) for a closed curve).
+    pub fn project(&self, p: Vec3) -> f64 {
+        // Best few samples, each polished by Newton on (C - p) . C' = 0.
+        let mut best: Vec<(f64, usize)> = Vec::with_capacity(4);
+        for (k, &(_, q)) in self.samples.iter().enumerate() {
+            let d = q.distance(p);
+            if best.len() < 3 || d < best[best.len() - 1].0 {
+                best.push((d, k));
+                best.sort_by(|a, b| a.0.total_cmp(&b.0));
+                best.truncate(3);
+            }
+        }
+        let (a, b) = self.domain();
+        let mut out = (f64::INFINITY, self.samples[0].0);
+        for &(_, k) in &best {
+            let t = self.newton_project(p, self.samples[k].0, a, b);
+            let d = self.eval(t).distance(p);
+            if d < out.0 {
+                out = (d, t);
+            }
+        }
+        let t = out.1;
+        if self.closed { t.rem_euclid(TAU) } else { t }
+    }
+
+    fn newton_project(&self, p: Vec3, mut t: f64, a: f64, b: f64) -> f64 {
+        for _ in 0..30 {
+            let [c, d1, d2] = self.derivs(t);
+            let r = c - p;
+            let f = r.dot(d1);
+            let df = d1.dot(d1) + r.dot(d2);
+            if df.abs() < 1e-300 {
+                break;
+            }
+            let mut step = -f / df;
+            if df <= 0.0 {
+                // Not a minimum here: move along the descent direction a little.
+                step = -f.signum() * (b - a) * 1e-3;
+            }
+            let lim = (b - a) * 0.25;
+            step = step.clamp(-lim, lim);
+            let mut nt = t + step;
+            if !self.closed {
+                nt = nt.clamp(a, b);
+            }
+            if (nt - t).abs() < 1e-15 * (1.0 + t.abs()) {
+                t = nt;
+                break;
+            }
+            t = nt;
+        }
+        t
+    }
+
+    pub fn length(&self, t0: f64, t1: f64) -> f64 {
+        let mut cuts = vec![t0.min(t1)];
+        cuts.extend(self.breaks(t0, t1));
+        cuts.push(t0.max(t1));
+        let mut len = 0.0;
+        for w in cuts.windows(2) {
+            len += crate::gauss::integrate(w[0], w[1], 1, |t| self.deriv(t).length());
+        }
+        len
+    }
+
+    /// Axis-aligned bounds over [t0, t1]: samples, then each extreme polished.
+    pub fn bounds(&self, t0: f64, t1: f64) -> (Vec3, Vec3) {
+        let mut ts: Vec<f64> = vec![t0];
+        let mut cuts = vec![t0];
+        cuts.extend(self.breaks(t0, t1));
+        cuts.push(t1);
+        for w in cuts.windows(2) {
+            for j in 1..=8 {
+                ts.push(w[0] + (w[1] - w[0]) * j as f64 / 8.0);
+            }
+        }
+        let ps: Vec<Vec3> = ts.iter().map(|&t| self.eval(t)).collect();
+        let (mut lo, mut hi) = (ps[0], ps[0]);
+        for &p in &ps {
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+        for axis in 0..3 {
+            for sign in [1.0, -1.0] {
+                let k = (0..ps.len()).max_by(|&i, &j| (sign * ps[i][axis]).total_cmp(&(sign * ps[j][axis]))).unwrap();
+                let (mut a, mut b) = (ts[k.saturating_sub(1)], ts[(k + 1).min(ts.len() - 1)]);
+                const G: f64 = 0.618_033_988_749_894_9;
+                let f = |t: f64| sign * self.eval(t)[axis];
+                let (mut c, mut d) = (b - G * (b - a), a + G * (b - a));
+                let (mut fc, mut fd) = (f(c), f(d));
+                for _ in 0..40 {
+                    if fc < fd {
+                        a = c;
+                        c = d;
+                        fc = fd;
+                        d = a + G * (b - a);
+                        fd = f(d);
+                    } else {
+                        b = d;
+                        d = c;
+                        fd = fc;
+                        c = b - G * (b - a);
+                        fc = f(c);
+                    }
+                }
+                let p = self.eval((a + b) / 2.0);
+                lo = lo.min(p);
+                hi = hi.max(p);
+            }
+        }
+        (lo, hi)
+    }
+
+    /// A cheap box round the whole curve: its control points (which contain it).
+    pub fn hull_box(&self) -> (Vec3, Vec3) {
+        let (mut lo, mut hi) = (self.ctrl[0], self.ctrl[0]);
+        for &p in &self.ctrl {
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+        (lo, hi)
+    }
+
+    /// Parameters splitting [t0, t1] so chords stay within `chord_tol` and turn at most `max_angle`.
+    pub fn segment_params(&self, t0: f64, t1: f64, chord_tol: f64, max_angle: f64) -> Vec<f64> {
+        let mut cuts = vec![t0];
+        cuts.extend(self.breaks(t0, t1));
+        cuts.push(t1);
+        // Segments each span wants (fractional), then even steps in that measure: a
+        // marched curve's many short spans need not each start a sample.
+        let mut want = Vec::with_capacity(cuts.len());
+        for w in cuts.windows(2) {
+            // Curvature bound on the span from a few samples.
+            let mut kmax: f64 = 0.0;
+            let mut speed: f64 = 0.0;
+            for j in 0..=4 {
+                let t = w[0] + (w[1] - w[0]) * j as f64 / 4.0;
+                let [_, d1, d2] = self.derivs(t);
+                let s = d1.length().max(1e-300);
+                kmax = kmax.max(d1.cross(d2).length() / (s * s * s));
+                speed = speed.max(s);
+            }
+            let len = speed * (w[1] - w[0]).abs();
+            let by_chord = if kmax * chord_tol > 1e-300 { 2.0 * (2.0 * chord_tol / kmax).sqrt() } else { f64::INFINITY };
+            let by_angle = if kmax > 1e-300 { max_angle / kmax } else { f64::INFINITY };
+            let step = by_chord.min(by_angle).max(1e-4);
+            want.push((len / step).min(512.0));
+        }
+        let total: f64 = want.iter().sum();
+        let n = (total.ceil() as usize).clamp(1, 4096);
+        let per = total / n as f64;
+        let mut out = vec![t0];
+        let (mut acc, mut k) = (0.0, 1);
+        for (i, w) in cuts.windows(2).enumerate() {
+            let next = acc + want[i];
+            while k < n && (k as f64 * per) <= next {
+                let f = if want[i] > 0.0 { (k as f64 * per - acc) / want[i] } else { 1.0 };
+                out.push(w[0] + (w[1] - w[0]) * f.clamp(0.0, 1.0));
+                k += 1;
+            }
+            acc = next;
+        }
+        out.push(t1);
+        out.dedup_by(|a, b| (*a - *b).abs() <= 1e-15);
+        out
+    }
+
+    pub fn transformed(&self, f: impl Fn(Vec3) -> Vec3) -> SplineCurve {
+        SplineCurve::new(self.degree, self.knots.clone(), self.ctrl.iter().map(|&p| f(p)).collect(), self.weights.clone(), self.closed, self.tol)
+    }
+    pub fn placed(&self, fr: &Frame) -> SplineCurve {
+        self.transformed(|p| fr.to_world(p))
+    }
+    pub fn mirrored(&self, m: &Mirror) -> SplineCurve {
+        self.transformed(|p| m.point(p))
+    }
+
+    /// The same curve run backwards: t -> a + b - t on its domain [a, b].
+    pub fn reversed(&self) -> SplineCurve {
+        let (a, b) = self.domain();
+        let knots: Vec<f64> = self.knots.iter().rev().map(|k| a + b - k).collect();
+        let ctrl: Vec<Vec3> = self.ctrl.iter().rev().copied().collect();
+        let weights: Vec<f64> = self.weights.iter().rev().copied().collect();
+        SplineCurve::new(self.degree, knots, ctrl, weights, self.closed, self.tol)
+    }
+}
+
+/// Derivatives at the nodes of the C2 cubic through `pts` with piece lengths `h`.
+pub fn c2_derivatives(pts: &[Vec3], h: &[f64], closed: bool) -> Vec<Vec3> {
+    let n = pts.len();
+    let p = |i: usize| pts[i % n];
+    // Rows: a D_{i-1} + b D_i + c D_{i+1} = r.
+    let mut rows: Vec<(f64, f64, f64, Vec3)> = Vec::with_capacity(n);
+    for i in 0..n {
+        if !closed && i == 0 {
+            rows.push((0.0, 2.0, 1.0, (p(1) - p(0)) * (3.0 / h[0])));
+            continue;
+        }
+        if !closed && i == n - 1 {
+            rows.push((1.0, 2.0, 0.0, (p(n - 1) - p(n - 2)) * (3.0 / h[n - 2])));
+            continue;
+        }
+        let (hp, hn) = if closed { (h[(i + n - 1) % n], h[i % n]) } else { (h[i - 1], h[i]) };
+        let prev = p(i + n - 1);
+        let r = ((p(i) - prev) * (hn / hp) + (p(i + 1) - p(i)) * (hp / hn)) * 3.0;
+        rows.push((hn, 2.0 * (hp + hn), hp, r));
+    }
+    // Dense solve (outlines and paths have tens of points), one coordinate at a time.
+    let mut out = vec![Vec3::ZERO; n];
+    for axis in 0..3 {
+        let mut a = vec![vec![0.0; n]; n];
+        let mut r = vec![0.0; n];
+        for i in 0..n {
+            let (lo, mid, hi, rhs) = rows[i];
+            a[i][i] += mid;
+            if closed || i > 0 {
+                a[i][(i + n - 1) % n] += lo;
+            }
+            if closed || i + 1 < n {
+                a[i][(i + 1) % n] += hi;
+            }
+            r[i] = rhs[axis];
+        }
+        let x = solve_dense(a, r);
+        for i in 0..n {
+            match axis {
+                0 => out[i].x = x[i],
+                1 => out[i].y = x[i],
+                _ => out[i].z = x[i],
+            }
+        }
+    }
+    out
+}
+
+/// Gaussian elimination with partial pivoting.
+pub fn solve_dense(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Vec<f64> {
+    let n = b.len();
+    for c in 0..n {
+        let piv = (c..n).max_by(|&i, &j| a[i][c].abs().total_cmp(&a[j][c].abs())).unwrap();
+        a.swap(c, piv);
+        b.swap(c, piv);
+        let d = a[c][c];
+        if d.abs() < 1e-300 {
+            continue;
+        }
+        for r in c + 1..n {
+            let f = a[r][c] / d;
+            if f == 0.0 {
+                continue;
+            }
+            for k in c..n {
+                a[r][k] -= f * a[c][k];
+            }
+            b[r] -= f * b[c];
+        }
+    }
+    let mut x = vec![0.0; n];
+    for r in (0..n).rev() {
+        let mut s = b[r];
+        for k in r + 1..n {
+            s -= a[r][k] * x[k];
+        }
+        x[r] = if a[r][r].abs() > 1e-300 { s / a[r][r] } else { 0.0 };
+    }
+    x
+}
+
+// ---------------------------------------------------------------------------------------
+// Surfaces
+
+/// A tensor-product (rational, if `weights` is not empty) B-spline surface. Control points
+/// are stored row by row: ctrl[i * nv + j] is P_ij (i along u, j along v).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SplineSurface {
+    pub du: usize,
+    pub dv: usize,
+    pub ku: Vec<f64>,
+    pub kv: Vec<f64>,
+    pub nu: usize,
+    pub nv: usize,
+    pub ctrl: Vec<Vec3>,
+    pub weights: Vec<f64>,
+    /// Periodic in u with period (domain length): the surface closes on itself across u.
+    pub closed_u: bool,
+    pub closed_v: bool,
+    pub tol: f64,
+    /// Sample grid (u, v, point), for projection seeds and ray tests.
+    grid: Vec<(f64, f64, Vec3)>,
+    gnu: usize,
+    gnv: usize,
+    /// Blocks of BLOCK x BLOCK grid samples: (centre, radius, first i, first j). A large
+    /// grid (a fitted sweep) is searched block by block, nearest first.
+    blocks: Vec<(Vec3, f64, usize, usize)>,
+}
+
+const BLOCK: usize = 8;
+
+impl SplineSurface {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(du: usize, dv: usize, ku: Vec<f64>, kv: Vec<f64>, nu: usize, nv: usize, ctrl: Vec<Vec3>, weights: Vec<f64>, closed_u: bool, closed_v: bool, tol: f64) -> SplineSurface {
+        assert!(du >= 1 && du <= MAX_DEG && dv >= 1 && dv <= MAX_DEG);
+        assert_eq!(ku.len(), nu + du + 1);
+        assert_eq!(kv.len(), nv + dv + 1);
+        assert_eq!(ctrl.len(), nu * nv);
+        assert!(weights.is_empty() || weights.len() == ctrl.len());
+        let mut s = SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: Vec::new(), gnu: 0, gnv: 0, blocks: Vec::new() };
+        let us = sample_params(&s.ku, s.du, s.nu, 3);
+        let vs = sample_params(&s.kv, s.dv, s.nv, 3);
+        let mut g = Vec::with_capacity(us.len() * vs.len());
+        for &u in &us {
+            for &v in &vs {
+                g.push((u, v, s.eval(u, v)));
+            }
+        }
+        s.gnu = us.len();
+        s.gnv = vs.len();
+        s.grid = g;
+        if s.grid.len() > 4 * BLOCK * BLOCK {
+            for i0 in (0..s.gnu).step_by(BLOCK) {
+                for j0 in (0..s.gnv).step_by(BLOCK) {
+                    let (mut lo, mut hi) = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
+                    for i in i0..(i0 + BLOCK).min(s.gnu) {
+                        for j in j0..(j0 + BLOCK).min(s.gnv) {
+                            let p = s.grid[i * s.gnv + j].2;
+                            lo = lo.min(p);
+                            hi = hi.max(p);
+                        }
+                    }
+                    let c = (lo + hi) * 0.5;
+                    s.blocks.push((c, (hi - lo).length() * 0.5, i0, j0));
+                }
+            }
+        }
+        s
+    }
+
+    pub fn domain_u(&self) -> (f64, f64) {
+        (self.ku[self.du], self.ku[self.nu])
+    }
+    pub fn domain_v(&self) -> (f64, f64) {
+        (self.kv[self.dv], self.kv[self.nv])
+    }
+
+    fn wrap(&self, u: f64, v: f64) -> (f64, f64) {
+        let w = |x: f64, (a, b): (f64, f64), closed: bool| if closed { a + (x - a).rem_euclid(b - a) } else { x };
+        (w(u, self.domain_u(), self.closed_u), w(v, self.domain_v(), self.closed_v))
+    }
+
+    /// S and its partial derivatives: d[k][l] = d^(k+l) S / du^k dv^l for k + l <= 2.
+    pub fn derivs(&self, u: f64, v: f64) -> [[Vec3; 3]; 3] {
+        let (u, v) = self.wrap(u, v);
+        let su = find_span(self.du, &self.ku, self.nu, u);
+        let sv = find_span(self.dv, &self.kv, self.nv, v);
+        let bu = ders_basis(su, u, self.du, 2, &self.ku);
+        let bv = ders_basis(sv, v, self.dv, 2, &self.kv);
+        let mut a = [[Vec3::ZERO; 3]; 3];
+        let mut w = [[0.0; 3]; 3];
+        let rational = !self.weights.is_empty();
+        for i in 0..=self.du {
+            let ii = su - self.du + i;
+            for j in 0..=self.dv {
+                let jj = sv - self.dv + j;
+                let idx = ii * self.nv + jj;
+                let wi = if rational { self.weights[idx] } else { 1.0 };
+                let p = self.ctrl[idx] * wi;
+                for k in 0..3 {
+                    for l in 0..3 - k {
+                        let f = bu[k][i] * bv[l][j];
+                        if f != 0.0 {
+                            a[k][l] = a[k][l] + p * f;
+                            w[k][l] += wi * f;
+                        }
+                    }
+                }
+            }
+        }
+        if !rational {
+            return a;
+        }
+        // S = A / w and its derivatives (NURBS Book eq. 4.20).
+        let mut s = [[Vec3::ZERO; 3]; 3];
+        let binom = |n: usize, k: usize| -> f64 { if k == 0 || k == n { 1.0 } else { n as f64 } };
+        for k in 0..3 {
+            for l in 0..3 - k {
+                let mut v = a[k][l];
+                for j in 1..=l {
+                    v = v - s[k][l - j] * (binom(l, j) * w[0][j]);
+                }
+                for i in 1..=k {
+                    v = v - s[k - i][l] * (binom(k, i) * w[i][0]);
+                    for j in 1..=l {
+                        v = v - s[k - i][l - j] * (binom(k, i) * binom(l, j) * w[i][j]);
+                    }
+                }
+                s[k][l] = v * (1.0 / w[0][0]);
+            }
+        }
+        s
+    }
+
+    pub fn eval(&self, u: f64, v: f64) -> Vec3 {
+        let (u, v) = self.wrap(u, v);
+        let su = find_span(self.du, &self.ku, self.nu, u);
+        let sv = find_span(self.dv, &self.kv, self.nv, v);
+        let bu = ders_basis(su, u, self.du, 0, &self.ku);
+        let bv = ders_basis(sv, v, self.dv, 0, &self.kv);
+        let rational = !self.weights.is_empty();
+        let (mut a, mut w) = (Vec3::ZERO, 0.0);
+        for i in 0..=self.du {
+            let ii = su - self.du + i;
+            for j in 0..=self.dv {
+                let idx = ii * self.nv + sv - self.dv + j;
+                let wi = if rational { self.weights[idx] } else { 1.0 };
+                let f = bu[0][i] * bv[0][j] * wi;
+                a = a + self.ctrl[idx] * f;
+                w += f;
+            }
+        }
+        if rational { a * (1.0 / w) } else { a }
+    }
+
+    /// Parameters of the closest point: the nearest grid samples, polished by Newton.
+    pub fn project(&self, p: Vec3) -> Vec2 {
+        let mut best: Vec<(f64, usize)> = Vec::with_capacity(4);
+        let consider = |k: usize, best: &mut Vec<(f64, usize)>| {
+            let d = self.grid[k].2.distance(p);
+            if best.len() < 3 || d < best[best.len() - 1].0 {
+                best.push((d, k));
+                best.sort_by(|a, b| a.0.total_cmp(&b.0));
+                best.truncate(3);
+            }
+        };
+        if self.blocks.is_empty() {
+            for k in 0..self.grid.len() {
+                consider(k, &mut best);
+            }
+        } else {
+            let mut order: Vec<(f64, usize)> = self.blocks.iter().enumerate().map(|(b, x)| ((p.distance(x.0) - x.1).max(0.0), b)).collect();
+            order.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (lb, b) in order {
+                if best.len() == 3 && lb > best[2].0 {
+                    break;
+                }
+                let (_, _, i0, j0) = self.blocks[b];
+                for i in i0..(i0 + BLOCK).min(self.gnu) {
+                    for j in j0..(j0 + BLOCK).min(self.gnv) {
+                        consider(i * self.gnv + j, &mut best);
+                    }
+                }
+            }
+        }
+        let mut out = (f64::INFINITY, Vec2::ZERO);
+        for &(_, k) in &best {
+            let (u, v) = self.newton_project(p, self.grid[k].0, self.grid[k].1);
+            let d = self.eval(u, v).distance(p);
+            if d < out.0 {
+                out = (d, Vec2 { x: u, y: v });
+            }
+        }
+        let (u, v) = self.wrap(out.1.x, out.1.y);
+        Vec2 { x: u, y: v }
+    }
+
+    pub fn newton_project(&self, p: Vec3, mut u: f64, mut v: f64) -> (f64, f64) {
+        let (ua, ub) = self.domain_u();
+        let (va, vb) = self.domain_v();
+        for _ in 0..40 {
+            let d = self.derivs(u, v);
+            let r = d[0][0] - p;
+            let (su, sv) = (d[1][0], d[0][1]);
+            let (f, g) = (r.dot(su), r.dot(sv));
+            let a11 = su.dot(su) + r.dot(d[2][0]);
+            let a12 = su.dot(sv) + r.dot(d[1][1]);
+            let a22 = sv.dot(sv) + r.dot(d[0][2]);
+            let det = a11 * a22 - a12 * a12;
+            let (mut du, mut dv) = if det > 1e-300 && a11 > 0.0 {
+                ((-f * a22 + g * a12) / det, (-g * a11 + f * a12) / det)
+            } else {
+                // Gradient step (Gauss-Newton without second derivatives).
+                let (b11, b12, b22) = (su.dot(su), su.dot(sv), sv.dot(sv));
+                let det2 = b11 * b22 - b12 * b12;
+                if det2.abs() < 1e-300 {
+                    break;
+                }
+                ((-f * b22 + g * b12) / det2, (-g * b11 + f * b12) / det2)
+            };
+            let (lu, lv) = ((ub - ua) * 0.25, (vb - va) * 0.25);
+            du = du.clamp(-lu, lu);
+            dv = dv.clamp(-lv, lv);
+            let (mut nu, mut nv) = (u + du, v + dv);
+            if !self.closed_u {
+                nu = nu.clamp(ua, ub);
+            }
+            if !self.closed_v {
+                nv = nv.clamp(va, vb);
+            }
+            let done = (nu - u).abs() < 1e-15 * (1.0 + u.abs()) && (nv - v).abs() < 1e-15 * (1.0 + v.abs());
+            u = nu;
+            v = nv;
+            if done {
+                break;
+            }
+        }
+        (u, v)
+    }
+
+    /// The sample grid as quads (corner indices into `grid_point`), for ray seeds and boxes.
+    pub fn grid_dims(&self) -> (usize, usize) {
+        (self.gnu, self.gnv)
+    }
+    pub fn grid_point(&self, i: usize, j: usize) -> (f64, f64, Vec3) {
+        self.grid[i * self.gnv + j]
+    }
+
+    pub fn hull_box(&self) -> (Vec3, Vec3) {
+        let (mut lo, mut hi) = (self.ctrl[0], self.ctrl[0]);
+        for &p in &self.ctrl {
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+        (lo, hi)
+    }
+
+    /// Distinct knots strictly inside (a, b) along u (`along_u`) or v.
+    pub fn breaks(&self, along_u: bool, a: f64, b: f64) -> Vec<f64> {
+        let (k, d, n, closed) = if along_u { (&self.ku, self.du, self.nu, self.closed_u) } else { (&self.kv, self.dv, self.nv, self.closed_v) };
+        let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+        let (da, db) = (k[d], k[n]);
+        let per = db - da;
+        let mut out = Vec::new();
+        let shifts: &[f64] = if closed { &[-2.0, -1.0, 0.0, 1.0, 2.0] } else { &[0.0] };
+        for &s in shifts {
+            for &x in &k[d..=n] {
+                let t = x + s * per;
+                if t > lo + 1e-12 && t < hi - 1e-12 {
+                    out.push(t);
+                }
+            }
+        }
+        out.sort_by(f64::total_cmp);
+        out.dedup_by(|a, b| (*a - *b).abs() < 1e-12);
+        out
+    }
+
+    pub fn transformed(&self, f: impl Fn(Vec3) -> Vec3) -> SplineSurface {
+        SplineSurface::new(self.du, self.dv, self.ku.clone(), self.kv.clone(), self.nu, self.nv, self.ctrl.iter().map(|&p| f(p)).collect(), self.weights.clone(), self.closed_u, self.closed_v, self.tol)
+    }
+
+    /// The same surface with u running backwards: S'(u, v) = S(a + b - u, v).
+    pub fn reversed_u(&self) -> SplineSurface {
+        let (a, b) = self.domain_u();
+        let ku: Vec<f64> = self.ku.iter().rev().map(|k| a + b - k).collect();
+        let mut ctrl = Vec::with_capacity(self.ctrl.len());
+        let mut w = Vec::new();
+        for i in (0..self.nu).rev() {
+            for j in 0..self.nv {
+                ctrl.push(self.ctrl[i * self.nv + j]);
+                if !self.weights.is_empty() {
+                    w.push(self.weights[i * self.nv + j]);
+                }
+            }
+        }
+        SplineSurface::new(self.du, self.dv, ku, self.kv.clone(), self.nu, self.nv, ctrl, w, self.closed_u, self.closed_v, self.tol)
+    }
+
+    /// The iso-curve at fixed u (a B-spline in v) or fixed v (in u).
+    pub fn iso(&self, along_v: bool, at: f64) -> SplineCurve {
+        let rational = !self.weights.is_empty();
+        let (d, k, n, m) = if along_v { (self.du, &self.ku, self.nu, self.nv) } else { (self.dv, &self.kv, self.nv, self.nu) };
+        let span = find_span(d, k, n, at);
+        let b = ders_basis(span, at, d, 0, k);
+        let mut ctrl = Vec::with_capacity(m);
+        let mut ws = Vec::new();
+        for j in 0..m {
+            let (mut a, mut w) = (Vec3::ZERO, 0.0);
+            for i in 0..=d {
+                let ii = span - d + i;
+                let idx = if along_v { ii * self.nv + j } else { j * self.nv + ii };
+                let wi = if rational { self.weights[idx] } else { 1.0 };
+                a = a + self.ctrl[idx] * (b[0][i] * wi);
+                w += b[0][i] * wi;
+            }
+            if rational {
+                ctrl.push(a * (1.0 / w));
+                ws.push(w);
+            } else {
+                ctrl.push(a);
+            }
+        }
+        let (deg, knots) = if along_v { (self.dv, self.kv.clone()) } else { (self.du, self.ku.clone()) };
+        SplineCurve::new(deg, knots, ctrl, ws, false, self.tol)
+    }
+}
+
+fn sample_params(knots: &[f64], p: usize, n: usize, per_span: usize) -> Vec<f64> {
+    let (a, b) = (knots[p], knots[n]);
+    let mut ks: Vec<f64> = knots[p..=n].to_vec();
+    ks.dedup();
+    let mut out = Vec::new();
+    for w in ks.windows(2) {
+        for j in 0..per_span {
+            out.push(w[0] + (w[1] - w[0]) * j as f64 / per_span as f64);
+        }
+    }
+    out.push(b);
+    if out.len() < 2 {
+        out = vec![a, b];
+    }
+    out
+}
+
+/// The exact rational quadratic of a circular arc in the XY plane of `f`, radius `r`, from
+/// angle `a0` sweeping `sweep` (either sign): (knots, control points, weights), with the
+/// parameter running over [0, 1].
+pub fn arc_nurbs(f: &Frame, r: f64, a0: f64, sweep: f64) -> (Vec<f64>, Vec<Vec3>, Vec<f64>) {
+    let narcs = ((sweep.abs() / (std::f64::consts::FRAC_PI_2 + 1e-9)).ceil() as usize).max(1);
+    let d = sweep / narcs as f64;
+    let w1 = (d / 2.0).cos();
+    let at = |a: f64| f.to_world(v3(r * a.cos(), r * a.sin(), 0.0));
+    let mut ctrl = vec![at(a0)];
+    let mut w = vec![1.0];
+    let mut interior = Vec::new();
+    for k in 0..narcs {
+        let (s, e) = (a0 + d * k as f64, a0 + d * (k + 1) as f64);
+        let m = (s + e) / 2.0;
+        let mid = f.to_world(v3(r * m.cos() / w1, r * m.sin() / w1, 0.0));
+        ctrl.push(mid);
+        w.push(w1);
+        ctrl.push(at(e));
+        w.push(1.0);
+        if k + 1 < narcs {
+            let t = (k + 1) as f64 / narcs as f64;
+            interior.push(t);
+            interior.push(t);
+        }
+    }
+    (clamped_knots(2, 0.0, 1.0, &interior), ctrl, w)
+}
+
+/// A full turn of a rational quadratic circle (unit radius in the XY plane of `f`), its
+/// parameter scaled onto [0, 2pi] so it can close on itself.
+pub fn circle_nurbs(f: &Frame, r: f64) -> SplineCurve {
+    let (k, c, w) = arc_nurbs(f, r, 0.0, TAU);
+    SplineCurve::new(2, k.iter().map(|x| x * TAU).collect(), c, w, true, 0.0)
+}
+
+impl SplineSurface {
+    /// The exact NURBS surface swept by a profile in the (radial, axial) half-plane of `f`
+    /// turning a full turn about f.z: u round the axis (closed, over [0, 2pi]), v along the
+    /// profile (`profile` gives knots, (r, z) control points and weights; `closed_v` for a
+    /// closed profile running over [0, 2pi]).
+    pub fn revolution(f: &Frame, dv: usize, kv: Vec<f64>, rz: &[(f64, f64)], wv: &[f64], closed_v: bool) -> SplineSurface {
+        let (ku, cu, wu) = arc_nurbs(&Frame::WORLD, 1.0, 0.0, TAU);
+        let ku: Vec<f64> = ku.iter().map(|x| x * TAU).collect();
+        let (nu, nv) = (cu.len(), rz.len());
+        let rational = true;
+        let mut ctrl = Vec::with_capacity(nu * nv);
+        let mut w = Vec::with_capacity(nu * nv);
+        for i in 0..nu {
+            for j in 0..nv {
+                let (r, z) = rz[j];
+                ctrl.push(f.origin + (f.x * cu[i].x + f.y * cu[i].y) * r + f.z * z);
+                w.push(wu[i] * if wv.is_empty() { 1.0 } else { wv[j] });
+            }
+        }
+        let _ = rational;
+        SplineSurface::new(2, dv, ku, kv, nu, nv, ctrl, w, true, closed_v, 0.0)
+    }
+
+    /// A flat patch: o + x u + y v over the given window, (u, v) mapped onto [0, 1]^2.
+    pub fn flat(f: &Frame, u: (f64, f64), v: (f64, f64)) -> SplineSurface {
+        let k = clamped_knots(1, 0.0, 1.0, &[]);
+        let at = |a: f64, b: f64| f.origin + f.x * a + f.y * b;
+        let ctrl = vec![at(u.0, v.0), at(u.0, v.1), at(u.1, v.0), at(u.1, v.1)];
+        SplineSurface::new(1, 1, k.clone(), k, 2, 2, ctrl, Vec::new(), false, false, 0.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vec::v3;
+
+    #[test]
+    fn hermite_chain_passes_through_points() {
+        let ps: Vec<Vec3> = (0..5).map(|i| v3(i as f64, (i as f64).sin(), 0.0)).collect();
+        let ds: Vec<Vec3> = (0..5).map(|i| v3(1.0, (i as f64).cos(), 0.0)).collect();
+        let ts: Vec<f64> = (0..5).map(|i| i as f64).collect();
+        let c = SplineCurve::hermite(&ts, &ps, &ds, false, 0.0);
+        for i in 0..5 {
+            assert!(c.eval(ts[i]).distance(ps[i]) < 1e-12);
+            assert!(c.deriv(ts[i]).distance(ds[i]) < 1e-9, "{i} {:?}", c.deriv(ts[i]));
+        }
+        let t = c.project(v3(2.3, 2.3f64.sin() + 0.01, 0.0));
+        assert!((t - 2.3).abs() < 0.02);
+    }
+
+    #[test]
+    fn rational_arc_is_exact() {
+        let (k, c, w) = arc_nurbs(&Frame::WORLD, 2.0, 0.3, 4.0);
+        let s = SplineCurve::new(2, k, c, w, false, 0.0);
+        for j in 0..=50 {
+            let p = s.eval(j as f64 / 50.0);
+            assert!((p.length() - 2.0).abs() < 1e-12);
+        }
+        assert!((s.length(0.0, 1.0) - 8.0).abs() < 1e-6, "{}", s.length(0.0, 1.0));
+        // Derivative against a difference.
+        let h = 1e-6;
+        let d = (s.eval(0.4 + h) - s.eval(0.4 - h)) * (0.5 / h);
+        assert!(d.distance(s.deriv(0.4)) < 1e-5);
+    }
+
+    #[test]
+    fn closed_interpolation_is_periodic() {
+        let ps: Vec<Vec3> = (0..8).map(|i| {
+            let a = TAU * i as f64 / 8.0;
+            v3(3.0 * a.cos(), 2.0 * a.sin(), 0.0)
+        }).collect();
+        let c = SplineCurve::interpolate(&ps, true);
+        assert!(c.closed);
+        assert!(c.eval(0.0).distance(c.eval(TAU)) < 1e-12);
+        assert!(c.deriv(1e-9).distance(c.deriv(TAU - 1e-9)) < 1e-6);
+        for p in &ps {
+            let t = c.project(*p);
+            assert!(c.eval(t).distance(*p) < 1e-9);
+        }
+    }
+
+    #[test]
+    fn surface_derivatives_match_differences() {
+        // A rational surface: an arc in u swept along a cubic in v.
+        let (ku, cu, wu) = arc_nurbs(&Frame::WORLD, 1.0, 0.0, 2.0);
+        let nu = cu.len();
+        let kv = clamped_knots(3, 0.0, 1.0, &[]);
+        let nv = 4;
+        let mut ctrl = Vec::new();
+        let mut w = Vec::new();
+        for i in 0..nu {
+            for j in 0..nv {
+                ctrl.push(cu[i] + v3(0.0, 0.0, j as f64) + v3(0.1 * (j * j) as f64, 0.0, 0.0));
+                w.push(wu[i]);
+            }
+        }
+        let s = SplineSurface::new(2, 3, ku, kv, nu, nv, ctrl, w, false, false, 0.0);
+        let (u, v) = (0.37, 0.61);
+        let d = s.derivs(u, v);
+        let h = 1e-5;
+        let fu = (s.eval(u + h, v) - s.eval(u - h, v)) * (0.5 / h);
+        let fv = (s.eval(u, v + h) - s.eval(u, v - h)) * (0.5 / h);
+        assert!(d[1][0].distance(fu) < 1e-6 && d[0][1].distance(fv) < 1e-6);
+        let fuv = (s.derivs(u, v + h)[1][0] - s.derivs(u, v - h)[1][0]) * (0.5 / h);
+        assert!(d[1][1].distance(fuv) < 1e-5, "{:?} {:?}", d[1][1], fuv);
+        let fuu = (s.derivs(u + h, v)[1][0] - s.derivs(u - h, v)[1][0]) * (0.5 / h);
+        assert!(d[2][0].distance(fuu) < 1e-4, "{:?} {:?}", d[2][0], fuu);
+        let d2 = s.derivs(0.2, 0.7);
+        let p = s.eval(0.2, 0.7) + d2[1][0].cross(d2[0][1]).normalized() * 0.01;
+        let uv = s.project(p);
+        assert!((uv.x - 0.2).abs() < 1e-3 && (uv.y - 0.7).abs() < 1e-3, "{uv:?}");
+    }
+}

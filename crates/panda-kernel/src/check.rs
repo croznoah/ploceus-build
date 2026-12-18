@@ -147,7 +147,7 @@ pub fn check(b: &Body) -> CheckReport {
 pub fn loop_uv_area(b: &Body, l: LoopId) -> f64 {
     let mut a = 0.0;
     for &c in &b.loops[l.ix()].coedges {
-        let pc = b.coedges[c.ix()].pcurve;
+        let pc = &b.coedges[c.ix()].pcurve;
         let (t0, t1) = b.coedge_range(c);
         a += panda_geom::gauss::integrate(t0, t1, 2, |t| {
             let p: Vec2 = pc.eval(t);

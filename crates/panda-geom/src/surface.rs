@@ -5,9 +5,11 @@
 
 use crate::frame::Frame;
 use crate::vec::{Vec2, Vec3, v2};
+use crate::nurbs::SplineSurface;
 use std::f64::consts::{PI, TAU};
+use std::sync::Arc;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Surface {
     /// S(u, v) = o + u x + v y. Normal +z.
     Plane { frame: Frame },
@@ -20,20 +22,46 @@ pub enum Surface {
     Sphere { frame: Frame, radius: f64 },
     /// S(u, v) = o + (R + r cos v)(cos u x + sin u y) + r sin v z. Normal outward from the tube.
     Torus { frame: Frame, major: f64, minor: f64 },
+    /// A B-spline or NURBS surface (sweeps, lofts, spline extrusions). Closed directions run
+    /// over [0, 2pi] and wrap. Normal: S_u x S_v.
+    Spline(Arc<SplineSurface>),
 }
 
 impl Surface {
     /// The same surface moved rigidly: `p` (right-handed) takes local coordinates to world.
     pub fn placed(&self, p: &Frame) -> Surface {
-        let mut s = *self;
+        let mut s = self.clone();
         match &mut s {
             Surface::Plane { frame }
             | Surface::Cylinder { frame, .. }
             | Surface::Cone { frame, .. }
             | Surface::Sphere { frame, .. }
             | Surface::Torus { frame, .. } => *frame = p.compose(frame),
+            Surface::Spline(sp) => *sp = Arc::new(sp.transformed(|q| p.to_world(q))),
         }
         s
+    }
+
+    /// The mirror image, and the constant c of its parameters: the image of the point at
+    /// (u, v) is at (c - u, v). The natural normal stays the mirror of the natural normal.
+    pub fn mirrored(&self, m: &crate::frame::Mirror) -> (Surface, f64) {
+        let mut s = self.clone();
+        let c = match &mut s {
+            Surface::Spline(sp) => {
+                let (a, b) = sp.domain_u();
+                *sp = Arc::new(sp.reversed_u().transformed(|q| m.point(q)));
+                a + b
+            }
+            Surface::Plane { frame } => {
+                *frame = m.frame(frame);
+                0.0
+            }
+            Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. } | Surface::Sphere { frame, .. } | Surface::Torus { frame, .. } => {
+                *frame = m.frame(frame);
+                std::f64::consts::PI
+            }
+        };
+        (s, c)
     }
 
     pub fn frame(&self) -> &Frame {
@@ -43,6 +71,7 @@ impl Surface {
             | Surface::Cone { frame, .. }
             | Surface::Sphere { frame, .. }
             | Surface::Torus { frame, .. } => frame,
+            Surface::Spline(_) => &Frame::WORLD,
         }
     }
 
@@ -53,11 +82,13 @@ impl Surface {
             Surface::Cone { .. } => "cone",
             Surface::Sphere { .. } => "sphere",
             Surface::Torus { .. } => "torus",
+            Surface::Spline(_) => "spline surface",
         }
     }
 
     pub fn eval(&self, u: f64, v: f64) -> Vec3 {
         match *self {
+            Surface::Spline(ref s) => s.eval(u, v),
             Surface::Plane { frame } => frame.origin + frame.x * u + frame.y * v,
             Surface::Cylinder { frame, radius } => frame.origin + radial(&frame, u) * radius + frame.z * v,
             Surface::Cone { frame, radius, half_angle } => {
@@ -75,6 +106,10 @@ impl Surface {
     /// Partial derivatives (S_u, S_v).
     pub fn derivs(&self, u: f64, v: f64) -> (Vec3, Vec3) {
         match *self {
+            Surface::Spline(ref s) => {
+                let d = s.derivs(u, v);
+                (d[1][0], d[0][1])
+            }
             Surface::Plane { frame } => (frame.x, frame.y),
             Surface::Cylinder { frame, radius } => (tangential(&frame, u) * radius, frame.z),
             Surface::Cone { frame, radius, half_angle } => {
@@ -108,6 +143,7 @@ impl Surface {
     /// Parameters (u, v) of the closest point. Periodic u is returned in [0, 2pi).
     pub fn project(&self, p: Vec3) -> Vec2 {
         match *self {
+            Surface::Spline(ref s) => s.project(p),
             Surface::Plane { frame } => {
                 let l = frame.to_local(p);
                 v2(l.x, l.y)
@@ -141,12 +177,14 @@ impl Surface {
     pub fn u_period(&self) -> Option<f64> {
         match self {
             Surface::Plane { .. } => None,
+            Surface::Spline(s) => s.closed_u.then_some(TAU),
             _ => Some(TAU),
         }
     }
     pub fn v_period(&self) -> Option<f64> {
         match self {
             Surface::Torus { .. } => Some(TAU),
+            Surface::Spline(s) => s.closed_v.then_some(TAU),
             _ => None,
         }
     }
@@ -160,6 +198,16 @@ impl Surface {
             Surface::Cone { radius, half_angle, .. } => (radius.max(1e-3), 1.0 / half_angle.cos()),
             Surface::Sphere { radius, .. } => (radius, radius),
             Surface::Torus { major, minor, .. } => (major + minor, minor),
+            Surface::Spline(ref s) => {
+                let ((a, b), (c, d)) = (s.domain_u(), s.domain_v());
+                let (mut su, mut sv) = (0.0f64, 0.0f64);
+                for (x, y) in [(0.25, 0.25), (0.75, 0.5), (0.5, 0.75)] {
+                    let dd = s.derivs(a + (b - a) * x, c + (d - c) * y);
+                    su = su.max(dd[1][0].length());
+                    sv = sv.max(dd[0][1].length());
+                }
+                (su.max(1e-6), sv.max(1e-6))
+            }
         }
     }
 
@@ -174,6 +222,7 @@ impl Surface {
     /// quadratic. None for the torus (degree 4).
     pub fn implicit(&self, p: Vec3) -> Option<(f64, Vec3)> {
         match *self {
+            Surface::Spline(_) => None,
             Surface::Plane { frame } => Some(((p - frame.origin).dot(frame.z), frame.z)),
             Surface::Cylinder { frame, radius } => {
                 let q = p - frame.origin;
@@ -207,19 +256,20 @@ impl Surface {
     /// Used to merge faces that lie on one surface after a boolean ("same domain").
     pub fn same_domain(&self, other: &Surface, tol: f64) -> bool {
         const ANG: f64 = 1e-9;
-        match (*self, *other) {
-            (Surface::Plane { frame: a }, Surface::Plane { frame: b }) => {
+        match (self, other) {
+            (Surface::Spline(a), Surface::Spline(b)) => Arc::ptr_eq(a, b) || a == b,
+            (&Surface::Plane { frame: a }, &Surface::Plane { frame: b }) => {
                 a.z.cross(b.z).length() < ANG && (b.origin - a.origin).dot(a.z).abs() < tol
             }
-            (Surface::Cylinder { frame: a, radius: ra }, Surface::Cylinder { frame: b, radius: rb }) => {
+            (&Surface::Cylinder { frame: a, radius: ra }, &Surface::Cylinder { frame: b, radius: rb }) => {
                 (ra - rb).abs() < tol && coaxial(&a, &b, tol)
             }
-            (Surface::Sphere { frame: a, radius: ra }, Surface::Sphere { frame: b, radius: rb }) => {
+            (&Surface::Sphere { frame: a, radius: ra }, &Surface::Sphere { frame: b, radius: rb }) => {
                 (ra - rb).abs() < tol && a.origin.distance(b.origin) < tol
             }
             (
-                Surface::Torus { frame: a, major: ma, minor: na },
-                Surface::Torus { frame: b, major: mb, minor: nb },
+                &Surface::Torus { frame: a, major: ma, minor: na },
+                &Surface::Torus { frame: b, major: mb, minor: nb },
             ) => {
                 (ma - mb).abs() < tol
                     && (na - nb).abs() < tol
@@ -227,8 +277,8 @@ impl Surface {
                     && a.z.cross(b.z).length() < ANG
             }
             (
-                Surface::Cone { frame: a, radius: ra, half_angle: ha },
-                Surface::Cone { frame: b, radius: rb, half_angle: hb },
+                &Surface::Cone { frame: a, radius: ra, half_angle: ha },
+                &Surface::Cone { frame: b, radius: rb, half_angle: hb },
             ) => {
                 // Compare apex and axis direction (cone axis may be flipped with the half angle negated).
                 let apex = |f: &Frame, r: f64, h: f64| f.origin - f.z * (r / h.tan());

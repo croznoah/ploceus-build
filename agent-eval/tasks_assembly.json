@@ -1,0 +1,6 @@
+[
+ {"id": "a-hinged-box", "judge": true, "steps": ["A small trinket box, about 80 x 60 x 40 mm, with a lid on a printed pin hinge along the back edge. The lid must be able to open to at least 100 degrees without hitting the box."], "checks": [{"what": "errors"}, {"what": "parts", "range": [2, 4]}]},
+ {"id": "a-drawer", "judge": true, "steps": ["A desktop cabinet with one drawer for SD cards and USB sticks. The drawer should slide out at least 60 mm and have a pull."], "checks": [{"what": "errors"}, {"what": "parts", "range": [2, 4]}]},
+ {"id": "a-screwed-case", "judge": true, "steps": ["A case for a 50 x 50 mm board with M3 mounting holes 4 mm in from each corner, and a lid held on by four screws into the case. List the screws I need to buy, and make sure they are the right length."], "checks": [{"what": "errors"}, {"what": "parts", "range": [2, 4]}]},
+ {"id": "a-remote-dock", "judge": true, "steps": ["A dock that holds a TV remote upright on my desk. The remote is 160 x 45 x 22 mm with rounded ends. It should slide in snugly with a little clearance."], "checks": [{"what": "errors"}, {"what": "parts", "range": [1, 3]}]}
+]

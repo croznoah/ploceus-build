@@ -60,7 +60,7 @@ struct FaceData {
 impl FaceData {
     fn new(body: &Body, side: usize, f: FaceId, edge_offset: usize) -> FaceData {
         let face = &body.faces[f.ix()];
-        let surf = *body.surface_of(f);
+        let surf = body.surface_of(f).clone();
         let loops = face_loops(body, f);
         let poly = FacePoly::new(&loops, &surf);
         let cache = crate::uvpoly::contain_cache(&loops);
@@ -74,8 +74,8 @@ impl FaceData {
             for &c in &body.loops[l.ix()].coedges {
                 let ce = &body.coedges[c.ix()];
                 let e = &body.edges[ce.edge.ix()];
-                edges.push((e.curve, e.t0, e.t1));
-                coedges.push((edge_offset + ce.edge.ix(), ce.forward, ce.pcurve));
+                edges.push((e.curve.clone(), e.t0, e.t1));
+                coedges.push((edge_offset + ce.edge.ix(), ce.forward, ce.pcurve.clone()));
                 let (a, b) = e.curve.bounds(e.t0, e.t1);
                 lo = lo.min(a);
                 hi = hi.max(b);
@@ -114,7 +114,7 @@ impl FaceData {
     fn boundary_distance(&self, p: Vec3) -> f64 {
         self.edges
             .iter()
-            .map(|&(c, t0, t1)| dist_to_edge(&c, t0, t1, p))
+            .map(|(c, t0, t1)| dist_to_edge(c, *t0, *t1, p))
             .fold(f64::INFINITY, f64::min)
     }
 
@@ -168,6 +168,10 @@ fn grid_inside(poly: &FacePoly, loops: &[UvLoop], n: usize) -> Vec<Vec2> {
 fn faces_cross(a: &FaceData, b: &FaceData) -> bool {
     let sides = |p: &FaceData, q: &FaceData| -> (bool, bool) {
         let (mut pos, mut neg) = (false, false);
+        // Only samples near q count: where p crosses q some lie within a grid step of it on
+        // either side, while a face wrapped round another (a cylinder round a plane inside
+        // it) has samples on both sides of the plane's surface far from it.
+        let near = 3.0 * (p.hi - p.lo).length() / 24.0 + TOL;
         for uv in grid_inside(&p.poly, &p.loops, 24) {
             if p.poly.boundary_distance(uv) < 1e-3 {
                 continue;
@@ -178,7 +182,13 @@ fn faces_cross(a: &FaceData, b: &FaceData) -> bool {
             if crate::uvpoly::loops_contain_cached(&q.loops, &q.cache, quv) != Some(true) {
                 continue;
             }
-            let d = (x - y).dot(q.outward_normal(y));
+            let n = q.outward_normal(y);
+            let d = (x - y).dot(n);
+            // Past the edge of a spline face the nearest point is on its boundary, off to
+            // the side: not a point of q's surface over x.
+            if d.abs() > near || ((x - y) - n * d).length() > 1e-4 {
+                continue;
+            }
             if d > TOL {
                 pos = true;
             } else if d < -TOL {
@@ -249,14 +259,14 @@ impl Pool {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct SrcEdge {
     curve: Curve,
     t0: f64,
     t1: f64,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Piece {
     curve: Curve,
     t0: f64,
@@ -286,7 +296,7 @@ impl Piece {
 }
 
 /// One use of a piece by a face, with its pcurve on that face.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct He {
     piece: usize,
     fwd: bool,
@@ -342,7 +352,7 @@ impl Fuse {
             .iter()
             .chain(&b.edges)
             .map(|e| SrcEdge {
-                curve: e.curve,
+                curve: e.curve.clone(),
                 t0: e.t0,
                 t1: e.t1,
             })
@@ -410,6 +420,14 @@ impl Fuse {
         let body = self.build(&kept, &pieces);
         if prof { eprintln!("  build {:?}", clock.elapsed()); }
         let report = crate::check::check(&body);
+        if !report.is_valid() && std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
+            for (i, e) in body.edges.iter().enumerate() {
+                let n = body.coedges.iter().filter(|c| c.edge.0 as usize == i).count();
+                if n != 2 {
+                    eprintln!("bad edge {i}: uses {n} curve {:?} mid {:?}", e.curve, e.curve.eval((e.t0 + e.t1) / 2.0));
+                }
+            }
+        }
         if !report.is_valid() {
             return Err(KernelError::new(format!(
                 "boolean produced an invalid body: {}",
@@ -426,7 +444,8 @@ impl Fuse {
         let m0 = intersect::MEETS.load(std::sync::atomic::Ordering::Relaxed);
         let r = self.intersect_faces_inner();
         if std::env::var_os("PANDA_PROF").is_some() {
-            eprintln!("intersect_faces {:?} faces {}x{} meets {}", t0.elapsed(), self.n_a, self.faces.len() - self.n_a, intersect::MEETS.load(std::sync::atomic::Ordering::Relaxed) - m0);
+            let ns: Vec<f64> = intersect::PROF_NS.iter().map(|a| a.swap(0, std::sync::atomic::Ordering::Relaxed) as f64 * 1e-6).collect();
+            eprintln!("intersect_faces {:?} faces {}x{} meets {} (ms: curve meets {:.1}, spline meets {:.1}, march {:.1}, ssi {:.1})", t0.elapsed(), self.n_a, self.faces.len() - self.n_a, intersect::MEETS.load(std::sync::atomic::Ordering::Relaxed) - m0, ns[0], ns[1], ns[2], ns[3]);
         }
         r
     }
@@ -438,16 +457,20 @@ impl Fuse {
                 if !fa.boxes_overlap(fb) {
                     continue;
                 }
-                match intersect::surfaces(&fa.surf, &fb.surf) {
+                let ts = std::time::Instant::now();
+                let ssi = intersect::surfaces(&fa.surf, &fb.surf);
+                intersect::prof_add(3, ts);
+                match ssi {
                     Ssi::None => {}
                     Ssi::SameDomain => {
                         // Boundaries of coplanar faces cross each other: shared vertices there.
                         let mut pts = Vec::new();
-                        for &(c1, a0, a1) in &fa.edges {
-                            for &(c2, b0, b1) in &fb.edges {
-                                for (s, t) in intersect::curves(&c1, &c2) {
-                                    if rep_in(&c1, s, a0, a1, param_eps(&c1)).is_some()
-                                        && rep_in(&c2, t, b0, b1, param_eps(&c2)).is_some()
+                        for (c1, a0, a1) in &fa.edges {
+                            for (c2, b0, b1) in &fb.edges {
+                                let (a0, a1, b0, b1) = (*a0, *a1, *b0, *b1);
+                                for (s, t) in intersect::curves(c1, c2) {
+                                    if rep_in(c1, s, a0, a1, param_eps(c1)).is_some()
+                                        && rep_in(c2, t, b0, b1, param_eps(c2)).is_some()
                                     {
                                         pts.push(c1.eval(s));
                                     }
@@ -460,13 +483,60 @@ impl Fuse {
                         self.same_domain[ia].push(ib);
                         self.same_domain[ib].push(ia);
                     }
-                    Ssi::Unsupported(_) if !faces_cross(fa, fb) => {
-                        // No closed form, but the faces only touch along their boundaries,
-                        // which the edges already carry.
-                    }
                     Ssi::Unsupported(why) => {
-                        return Err(KernelError::new(format!("cannot intersect {} with {}: {why}", fa.tag, fb.tag))
-                            .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user"));
+                        // No closed form: march along the intersection inside the faces.
+                        fn dom(f: &FaceData) -> crate::march::FaceDomain<'_> {
+                            crate::march::FaceDomain {
+                            surf: &f.surf,
+                            uv_lo: v2(f.poly.umin, f.poly.vmin),
+                            uv_hi: v2(f.poly.umax, f.poly.vmax),
+                            lo: f.lo,
+                            hi: f.hi,
+                            edges: &f.edges,
+                            }
+                        }
+                        let tm = std::time::Instant::now();
+                        let cs = crate::march::intersect_faces(&dom(fa), &dom(fb));
+                        if std::env::var_os("PANDA_PROF").is_some() && tm.elapsed().as_secs_f64() > 0.05 {
+                            eprintln!("    march {} x {}: {:?}, {} curves", fa.tag, fb.tag, tm.elapsed(), cs.as_ref().map_or(0, |c| c.len()));
+                        }
+                        intersect::prof_add(2, tm);
+                        let cs = cs.map_err(|m| {
+                            KernelError::new(format!("cannot intersect {} with {}: {why} ({m})", fa.tag, fb.tag))
+                                .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user")
+                        })?;
+                        let mut found = false;
+                        // Faces meeting along an edge both already have (a loft stacked on a
+                        // loft): the march retraces it; that edge is there already.
+                        let on_edge = |f: &FaceData, p: Vec3| {
+                            f.edges.iter().any(|(e, e0, e1)| {
+                                rep_in(e, e.project(p), *e0, *e1, param_eps(e)).is_some_and(|t| e.eval(t).distance(p) <= 10.0 * TOL)
+                            })
+                        };
+                        for c in cs {
+                            for (t0, t1) in trim(&c, fa, fb) {
+                                found = true;
+                                if [0.25, 0.5, 0.75].iter().all(|k| {
+                                    let p = c.eval(t0 + (t1 - t0) * k);
+                                    on_edge(fa, p) && on_edge(fb, p)
+                                }) {
+                                    continue;
+                                }
+                                if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
+                                    eprintln!("march {} x {}: t {t0}..{t1} -> {:?} {:?}", fa.tag, fb.tag, c.eval(t0), c.eval(t1));
+                                }
+                                self.pool.add(c.eval(t0));
+                                self.pool.add(c.eval(t1));
+                                self.src.push(SrcEdge { curve: c.clone(), t0, t1 });
+                                let k = self.src.len() - 1;
+                                self.sections_on[ia].push(k);
+                                self.sections_on[ib].push(k);
+                            }
+                        }
+                        if !found && faces_cross(fa, fb) {
+                            return Err(KernelError::new(format!("cannot intersect {} with {}: {why} (no intersection curve found where they cross)", fa.tag, fb.tag))
+                                .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user"));
+                        }
                     }
                     Ssi::Curves(cs) => {
                         for c in cs {
@@ -477,7 +547,7 @@ impl Fuse {
                                 }
                                 self.pool.add(p0);
                                 self.pool.add(p1);
-                                self.src.push(SrcEdge { curve: c, t0, t1 });
+                                self.src.push(SrcEdge { curve: c.clone(), t0, t1 });
                                 let k = self.src.len() - 1;
                                 self.sections_on[ia].push(k);
                                 self.sections_on[ib].push(k);
@@ -499,7 +569,11 @@ impl Fuse {
         for s in self.src.clone() {
             let eps = param_eps(&s.curve);
             let mut ts = vec![s.t0, s.t1];
+            let (lo, hi) = src_box(&s);
             for &p in &self.pool.pts {
+                if p.x < lo.x || p.y < lo.y || p.z < lo.z || p.x > hi.x || p.y > hi.y || p.z > hi.z {
+                    continue;
+                }
                 if let Some(t) = rep_in(&s.curve, s.curve.project(p), s.t0, s.t1, eps)
                     && s.curve.eval(t).distance(p) <= TOL
                 {
@@ -518,7 +592,7 @@ impl Fuse {
                     continue;
                 }
                 let piece = Piece {
-                    curve: s.curve,
+                    curve: s.curve.clone(),
                     t0,
                     t1,
                     v0,
@@ -562,8 +636,9 @@ impl Fuse {
         let f = &self.faces[gi];
         let fail = |m: String| KernelError::new(format!("could not rebuild face {}: {m}", f.tag));
         let mut boundary = Vec::new();
-        for &(src, fwd, pc) in &f.coedges {
-            let s = self.src[src];
+        for (src, fwd, pc) in &f.coedges {
+            let (src, fwd) = (*src, *fwd);
+            let s = &self.src[src];
             for &(pid, same_dir) in &src_pieces[src] {
                 let p = &pieces[pid];
                 let ts =
@@ -621,12 +696,13 @@ impl Fuse {
                 let (a, b) = p.range(h.fwd);
                 let kind = if k < boundary.len() { "bnd" } else { "sec" };
                 eprintln!(
-                    "   {kind} piece {} v{}->v{} uv {:.4?} -> {:.4?}",
+                    "   {kind} piece {} v{}->v{} uv {:.4?} -> {:.4?} (mid {:.4?})",
                     h.piece,
                     p.ends(h.fwd).0,
                     p.ends(h.fwd).1,
                     h.pc.eval(a),
-                    h.pc.eval(b)
+                    h.pc.eval(b),
+                    h.pc.eval((a + b) / 2.0)
                 );
             }
         }
@@ -653,7 +729,7 @@ impl Fuse {
                 l.iter()
                     .map(|h| {
                         let (a, b) = pieces[h.piece].range(h.fwd);
-                        (h.pc, a, b)
+                        (h.pc.clone(), a, b)
                     })
                     .collect()
             })
@@ -693,7 +769,13 @@ impl Fuse {
                 &self.faces[..self.n_a]
             };
             match point_inside(other, p) {
-                Ok(inside) => return Ok(if inside { Class::In } else { Class::Out }),
+                Ok(inside) => {
+                    if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
+                        let ps: Vec<usize> = s.loops.iter().flatten().map(|h| h.piece).collect();
+                        eprintln!("classify {} at {p:?}: inside {inside}; pieces {ps:?}", f.tag);
+                    }
+                    return Ok(if inside { Class::In } else { Class::Out });
+                }
                 Err(e) => last = Some(e),
             }
         }
@@ -730,7 +812,7 @@ impl Fuse {
             }
         }
         let plane_normal = |s: &SubFace| -> Option<(Surface, Vec3)> {
-            let surf = self.faces[s.gi].surf;
+            let surf = self.faces[s.gi].surf.clone();
             match surf {
                 Surface::Plane { frame } => Some((surf, if s.sense { frame.z } else { -frame.z })),
                 _ => None,
@@ -877,6 +959,16 @@ impl Fuse {
                 }),
         };
         let Some((p, what)) = at else { return Ok(()) };
+        if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
+            eprintln!("zero thickness: edge {edge:?} uses {:?}", edge.map(|e| uses[&e]));
+            for s in kept {
+                for h in s.loops.iter().flatten() {
+                    if pieces[h.piece].mid().distance(p) < 1e-6 {
+                        eprintln!("   piece {} used by {} fwd {}", h.piece, self.faces[s.gi].tag, h.fwd);
+                    }
+                }
+            }
+        }
         let fix = match op {
             BoolOp::Subtract => {
                 "the cut leaves a wall of zero thickness there; make the cut smaller, or bigger so it breaks through"
@@ -913,7 +1005,7 @@ impl Fuse {
                     l.iter()
                         .map(|h| {
                             let (a, b) = pieces[h.piece].range(h.fwd);
-                            (h.pc, a, b)
+                            (h.pc.clone(), a, b)
                         })
                         .collect()
                 })
@@ -993,7 +1085,7 @@ impl Fuse {
             let f = &self.faces[s.gi];
             let sid = *surf_map
                 .entry((f.side, f.surf_id))
-                .or_insert_with(|| body.add_surface(self.surfaces[f.side][f.surf_id.ix()]));
+                .or_insert_with(|| body.add_surface(self.surfaces[f.side][f.surf_id.ix()].clone()));
             let mut loops = Vec::new();
             for l in &s.loops {
                 let mut uses = Vec::new();
@@ -1009,12 +1101,12 @@ impl Fuse {
                             };
                             let a = vid(p.v0, &mut body);
                             let b = vid(p.v1, &mut body);
-                            let e = body.add_edge(p.curve, p.t0, p.t1, a, b);
+                            let e = body.add_edge(p.curve.clone(), p.t0, p.t1, a, b);
                             emap.insert(h.piece, e);
                             e
                         }
                     };
-                    uses.push((e, h.fwd, h.pc));
+                    uses.push((e, h.fwd, h.pc.clone()));
                 }
                 loops.push(uses);
             }
@@ -1032,7 +1124,7 @@ fn non_manifold_vertex(kept: &[SubFace], pieces: &[Piece]) -> Option<usize> {
     let mut at: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
     for l in kept.iter().flat_map(|s| s.loops.iter()) {
         for k in 0..l.len() {
-            let (hi, ho) = (l[k], l[(k + 1) % l.len()]);
+            let (hi, ho) = (&l[k], &l[(k + 1) % l.len()]);
             let v = pieces[hi.piece].ends(hi.fwd).1;
             at.entry(v).or_default().push((hi.piece, ho.piece));
         }
@@ -1091,7 +1183,15 @@ fn same_piece(a: &Piece, b: &Piece) -> bool {
 
 fn pcurve_of(p: &Piece, s: &Surface, hint: Vec2) -> Option<PCurve> {
     let tm = (p.t0 + p.t1) / 2.0;
-    intersect::pcurve_for(&p.curve, s, tm, hint).or_else(|| {
+    if let Some(pc) = iso_pcurve(p, s, hint) {
+        return Some(pc);
+    }
+    let exact = if matches!(p.curve, Curve::Spline(_)) || matches!(s, Surface::Spline(_)) {
+        crate::march::pcurve_projected_in(&p.curve, s, tm, hint, Some((p.t0, p.t1)))
+    } else {
+        intersect::pcurve_for(&p.curve, s, tm, hint)
+    };
+    exact.or_else(|| {
         // No exact form (a piece shared by two curves that agree within tolerance, say a short
         // run where a curve grazes a surface): project it, if it does lie on the surface.
         let on = (0..=8).all(|k| {
@@ -1109,8 +1209,44 @@ fn pcurve_of(p: &Piece, s: &Surface, hint: Vec2) -> Option<PCurve> {
         if s.v_period().is_some() {
             uv.y += ((hint.y - uv.y) / TAU).round() * TAU;
         }
-        Some(PCurve::OnSurface { curve: p.curve, surf: *s, t_c: tm, uv_c: uv, slope: 0.0 })
+        Some(PCurve::OnSurface { curve: p.curve.clone(), surf: s.clone(), t_c: tm, uv_c: uv, slope: 0.0, vslope: 0.0, track: None })
     })
+}
+
+/// An iso-line of a spline face (a sweep's edge along its path, or across it), whose
+/// parameter is the face's own: a straight pcurve, exact, instead of a projection.
+fn iso_pcurve(p: &Piece, s: &Surface, hint: Vec2) -> Option<PCurve> {
+    let (Surface::Spline(sp), Curve::Spline(_)) = (s, &p.curve) else { return None };
+    let ts: Vec<f64> = (0..=4).map(|k| p.t0 + (p.t1 - p.t0) * k as f64 / 4.0).collect();
+    let uvs: Vec<Vec2> = ts.iter().map(|&t| s.project(p.curve.eval(t))).collect();
+    let on = ts.iter().zip(&uvs).all(|(&t, uv)| s.eval(uv.x, uv.y).distance(p.curve.eval(t)) <= 1e-9);
+    if !on {
+        return None;
+    }
+    let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * (1.0 + a.abs());
+    let periodic = |x: f64, h: f64, per: Option<f64>| match per {
+        Some(per) => x + ((h - x) / per).round() * per,
+        None => x,
+    };
+    if uvs.iter().zip(&ts).all(|(uv, &t)| close(uv.x, uvs[0].x) && close(uv.y, t)) {
+        let u = periodic(uvs[0].x, hint.x, s.u_period());
+        let tm = 0.5 * (p.t0 + p.t1);
+        let shift = s.v_period().map_or(0.0, |per| ((hint.y - tm) / per).round() * per);
+        return Some(PCurve::Line { origin: v2(u, shift), dir: v2(0.0, 1.0) });
+    }
+    if uvs.iter().zip(&ts).all(|(uv, &t)| close(uv.y, uvs[0].y) && close(uv.x, t)) && !sp.closed_u {
+        return Some(PCurve::Line { origin: v2(0.0, uvs[0].y), dir: v2(1.0, 0.0) });
+    }
+    // Round a closed direction (a sweep's start or end rim): u = t, give or take periods,
+    // taken in the hint's period.
+    if let Some(per) = s.u_period()
+        && uvs.iter().zip(&ts).all(|(uv, &t)| close(uv.y, uvs[0].y) && close(periodic(uv.x, t, Some(per)), t))
+    {
+        let tm = 0.5 * (p.t0 + p.t1);
+        let shift = ((hint.x - tm) / per).round() * per;
+        return Some(PCurve::Line { origin: v2(shift, periodic(uvs[0].y, hint.y, s.v_period())), dir: v2(1.0, 0.0) });
+    }
+    None
 }
 
 /// A box round curve `c` over [t0, t1], cheap for section curves (sampled, grown by the
@@ -1156,19 +1292,32 @@ fn boxes_meet(a: &(Vec3, Vec3), b: &(Vec3, Vec3)) -> bool {
 /// Intervals of curve `c` lying on both faces.
 fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
     let mut ts = Vec::new();
-    let cbox = if matches!(c, Curve::Section(_)) { Some(quick_box(c, 0.0, TAU)) } else { None };
+    let cbox = match c {
+        Curve::Section(_) => Some(quick_box(c, 0.0, TAU)),
+        Curve::Spline(sp) => {
+            let (lo, hi) = sp.hull_box();
+            let g = v3(1e-4, 1e-4, 1e-4);
+            Some((lo - g, hi + g))
+        }
+        _ => None,
+    };
     for f in [fa, fb] {
-        for &(ec, e0, e1) in &f.edges {
+        for (ec, e0, e1) in &f.edges {
+            let (e0, e1) = (*e0, *e1);
             if let Some(cb) = &cbox
                 && !boxes_meet(cb, &quick_box(&ec, e0, e1))
             {
                 continue;
             }
-            for (s, t) in intersect::curves(c, &ec) {
+            // A section running along the edge (faces meeting at an edge of one of them)
+            // meets it everywhere: only its ends split it.
+            let along = matches!(c, Curve::Spline(_))
+                && [0.2, 0.5, 0.8].iter().all(|k| {
+                    let p = ec.eval(e0 + (e1 - e0) * k);
+                    c.eval(c.project(p)).distance(p) <= TOL
+                });
+            for (s, t) in if along { Vec::new() } else { intersect::curves(c, &ec) } {
                 if rep_in(&ec, t, e0, e1, param_eps(&ec)).is_some() {
-                    if std::env::var_os("PANDA_BOOL_DEBUG").is_some() && matches!(c, Curve::Section(_)) {
-                        eprintln!("  trim meet s {s} with {ec:?} t {t}");
-                    }
                     ts.push(s);
                 }
             }
@@ -1182,6 +1331,14 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
     }
     if let Curve::Section(sec) = c {
         ts.extend(intersect::section_breaks(sec));
+    }
+    if let Curve::Spline(sp) = c
+        && !sp.closed
+    {
+        let (d0, d1) = sp.domain();
+        ts.push(d0);
+        ts.push(d1);
+        ts.retain(|&t| t >= d0 - 1e-12 && t <= d1 + 1e-12);
     }
     let periodic = c.is_periodic();
     if periodic {
@@ -1294,8 +1451,8 @@ fn trace(
     let mut twin: Vec<Option<usize>> = vec![None; hes.len()];
     for h in interior {
         let i = hes.len();
-        hes.push(He { fwd: true, ..*h });
-        hes.push(He { fwd: false, ..*h });
+        hes.push(He { fwd: true, ..h.clone() });
+        hes.push(He { fwd: false, ..h.clone() });
         twin.push(Some(i + 1));
         twin.push(Some(i));
     }
@@ -1355,7 +1512,9 @@ fn trace(
     // Direction (as an angle) and signed curvature leaving the node along a half-edge (at its
     // start), or back along it (at its end). Curvature orders half-edges that leave a node
     // along the same tangent, as tangent curves do.
-    let dir = |h: &He, at_start: bool| -> (f64, f64) {
+    // The third value is a curvature estimate from a short chord, which still tells apart
+    // curves that touch to higher order (curvatures equal).
+    let dir = |h: &He, at_start: bool| -> (f64, f64, f64) {
         let p = &pieces[h.piece];
         let (ta, tb) = p.range(h.fwd);
         let (t, sgn) = if at_start {
@@ -1371,7 +1530,7 @@ fn trace(
         // meet) the derivatives point the wrong way: check them against short chords, and
         // use the chords if they disagree.
         let p0 = h.pc.eval(t);
-        let at = |s: f64| -> Vec2 {
+        let at = |s: f64| -> (Vec2, f64) {
             // The point a uv distance `s` along the curve, by bisection on the parameter.
             let (mut lo, mut hi) = (0.0, (tb - ta).abs());
             for _ in 0..60 {
@@ -1382,22 +1541,29 @@ fn trace(
                     hi = mid;
                 }
             }
-            m(h.pc.eval(t + sgn * 0.5 * (lo + hi)) - p0)
+            (m(h.pc.eval(t + sgn * 0.5 * (lo + hi)) - p0), 0.5 * (lo + hi))
         };
         let span = (h.pc.eval(tb) - h.pc.eval(ta)).length().max(1e-9);
         let s = 1e-4 * span;
-        let (c1, c2) = (at(s), at(2.0 * s));
+        let ((c1, dt1), (c2, _)) = (at(s), at(2.0 * s));
         if c1.length() < 0.5 * s {
-            return by_derivs;
+            return (by_derivs.0, by_derivs.1, by_derivs.1);
         }
+        let lat = {
+            let u = c1 / c1.length();
+            2.0 * u.cross(c2) / c2.dot(c2).max(1e-300)
+        };
         let a1 = c1.y.atan2(c1.x);
         let off = (a1 - by_derivs.0 + PI).rem_euclid(TAU) - PI;
-        if off.abs() < 1e-2 {
-            return by_derivs;
+        // At a turning point the derivative is a stand-in (huge, along the generator): its
+        // direction may be right but its curvature is not.
+        let singular = len * dt1 > 1e2 * s;
+        if off.abs() < 1e-2 && !singular {
+            return (by_derivs.0, by_derivs.1, lat);
         }
         let e = c2 - c1;
         let k = 2.0 * c1.cross(e) / (c1.length() * e.length() * c2.length()).max(1e-300);
-        (a1, k)
+        (a1, k, lat)
     };
 
     let mut used = vec![false; hes.len()];
@@ -1413,16 +1579,18 @@ fn trace(
             cyc.push(cur);
             let n = ends[cur].1;
             // Turn as far clockwise as possible: smallest clockwise angle from the way back.
-            let (reference, k_ref) = dir(&hes[cur], false);
+            let (reference, k_ref, l_ref) = dir(&hes[cur], false);
             let mut best: Option<((f64, f64), usize)> = None;
             for &o in &out_of[n] {
-                let (a, k) = dir(&hes[o], true);
+                let (a, k, l) = dir(&hes[o], true);
                 let mut cw = (reference - a).rem_euclid(TAU);
-                // Near-tangent directions come out of tangent intersections only to ~1e-8 rad.
-                const ANG: f64 = 1e-6;
+                // Near-tangent directions come out of tangent intersections only to ~1e-8 rad,
+                // and from chords near a section's singular end only to ~1e-6.
+                const ANG: f64 = 1e-5;
                 if cw < ANG || cw > TAU - ANG {
                     // Leaves along the way back: just clockwise of it if it bends left of it.
-                    cw = if k_ref - k > 1e-9 { 0.0 } else { TAU };
+                    let right = if (k_ref - k).abs() > 1e-9 { k_ref - k > 0.0 } else { l_ref - l > 0.0 };
+                    cw = if right { 0.0 } else { TAU };
                 }
                 // Same angle: the one bending further left is reached first.
                 let key = if twin[cur] == Some(o) {
@@ -1530,7 +1698,7 @@ fn trace(
     }
     let mut faces: Vec<Vec<Vec<He>>> = outers
         .iter()
-        .map(|(c, _, _)| vec![c.iter().map(|&i| hes[i]).collect()])
+        .map(|(c, _, _)| vec![c.iter().map(|&i| hes[i].clone()).collect()])
         .collect();
     for (c, probe) in holes {
         let mut best: Option<(f64, usize)> = None;
@@ -1546,7 +1714,7 @@ fn trace(
         let Some((_, k)) = best else {
             return Err("a hole lies outside every boundary".into());
         };
-        faces[k].push(c.iter().map(|&i| hes[i]).collect());
+        faces[k].push(c.iter().map(|&i| hes[i].clone()).collect());
     }
     Ok(faces)
 }
@@ -1590,7 +1758,7 @@ fn merge_collinear(
         verts.sort();
         let mut merged = false;
         for (v, ps) in verts {
-            let (p, q) = (pieces[ps[0]], pieces[ps[1]]);
+            let (p, q) = (pieces[ps[0]].clone(), pieces[ps[1]].clone());
             let (Curve::Line { dir: d1, .. }, Curve::Line { dir: d2, .. }) = (p.curve, q.curve)
             else {
                 continue;
@@ -1611,10 +1779,10 @@ fn merge_collinear(
                 v0: far_p,
                 v1: far_q,
             };
-            pieces.push(r);
+            pieces.push(r.clone());
             let rid = pieces.len() - 1;
             for s in kept.iter_mut() {
-                let surf = faces[s.gi].surf;
+                let surf = faces[s.gi].surf.clone();
                 // A seam is used twice by one loop: replace every use.
                 for l in s.loops.iter_mut() {
                     let mut from = 0;
@@ -1638,7 +1806,7 @@ fn merge_collinear(
                             (ta + tb) / 2.0
                         });
                         // The old pcurve belongs to the old piece's parameter: never reuse it.
-                        let pc = pcurve_of(&r, &surf, hint).unwrap_or(l[i].pc);
+                        let pc = pcurve_of(&r, &surf, hint).unwrap_or_else(|| l[i].pc.clone());
                         let second = (first + 1) % n;
                         l[first] = He {
                             piece: rid,
@@ -1658,3 +1826,35 @@ fn merge_collinear(
         }
     }
 }
+
+/// A box holding the edge, padded by TOL: points outside cannot split it.
+fn src_box(s: &SrcEdge) -> (Vec3, Vec3) {
+    let pad = v3(TOL * 4.0, TOL * 4.0, TOL * 4.0);
+    let all = (v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY), v3(f64::INFINITY, f64::INFINITY, f64::INFINITY));
+    let bound = |pts: &mut dyn Iterator<Item = Vec3>| {
+        let mut lo = v3(f64::INFINITY, f64::INFINITY, f64::INFINITY);
+        let mut hi = -lo;
+        for p in pts {
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+        (lo - pad, hi + pad)
+    };
+    match &s.curve {
+        Curve::Line { origin, dir } => bound(&mut [*origin + *dir * s.t0, *origin + *dir * s.t1].into_iter()),
+        Curve::Circle { frame, radius } => {
+            let r = v3(*radius, *radius, *radius);
+            (frame.origin - r - pad, frame.origin + r + pad)
+        }
+        Curve::Spline(c) if !c.closed && s.t0 <= s.t1 && c.weights.iter().all(|w| *w > 0.0) => {
+            // The control points of the spans the edge covers hold it (convex hull).
+            let p = c.degree;
+            let k = &c.knots;
+            let span = |t: f64| (p..k.len() - p - 1).rev().find(|&i| k[i] <= t).unwrap_or(p);
+            let (a, b) = (span(s.t0), span(s.t1));
+            bound(&mut c.ctrl[a - p..=b.min(c.ctrl.len() - 1)].iter().copied())
+        }
+        _ => all,
+    }
+}
+

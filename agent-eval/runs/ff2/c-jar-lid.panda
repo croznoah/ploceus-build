@@ -1,0 +1,22 @@
+design screw_jar "Round screw jar with printed screw-on lid"
+// Needs: ~60 mm wide, ~50 mm tall; lid screws on (real printed thread, both parts print without supports);
+// lid thread has clearance; walls >= 2 mm; opening wide enough for a hand/scoop (44 mm).
+
+param jar_d = 60 in 50..80
+param body_h = 38 in 25..60
+param neck_l = 10 in 8..14
+param pitch = 4 in 3..5
+
+part jar material PETG {
+  body   = cylinder(d: jar_d, h: body_h)
+  neck   = add thread(d: 50, pitch: pitch, l: neck_l, real: true) on body.top
+  cavity = cut cylinder(d: 44, depth: body_h + neck_l - 2) on neck.top
+}
+
+part lid material PETG {
+  cap  = cylinder(d: jar_d, h: neck_l + 2) at {x: 0, y: 0, z: body_h}
+  tap  = cut thread(d: 51, pitch: pitch, depth: neck_l, real: true) on cap.bottom
+  grip = fillet cap.top.edges 1
+}
+
+check single_solid(jar, lid)

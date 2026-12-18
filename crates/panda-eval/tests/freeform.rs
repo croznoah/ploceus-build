@@ -1,0 +1,123 @@
+//! Sweeps, lofts, spline outlines, drafts and threads from source text, against closed forms.
+
+use panda_eval::{Model, evaluate};
+use std::f64::consts::PI;
+
+fn volume(m: &Model, part: &str) -> f64 {
+    let p = m.parts.iter().find(|p| p.name == part).expect("part");
+    panda_kernel::mass_props(p.body.as_ref().expect("body")).volume
+}
+fn rendered(m: &Model, src: &str) -> String {
+    m.diags.iter().map(|d| d.render(src, "t.panda")).collect()
+}
+fn close(a: f64, b: f64) {
+    assert!((a - b).abs() <= 1e-7 * b.abs().max(1.0), "{a} != {b}");
+}
+fn clean(src: &str) -> Model {
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    m
+}
+
+#[test]
+fn sweeps_along_paths() {
+    // A rounded rectangle along a path with two rounded corners: area x path length.
+    let src = "part p {\n  base = box(60, 40, h: 10)\n  handle = add sweep(rect(8, 4, r: 1), along: path([0, 0, 0], [0, 0, 20], [30, 0, 20], r: 6)) on base.top at {x: -20}\n  knob = add cylinder(d: 6, h: 4) on handle.top\n}\n";
+    let m = clean(src);
+    let area = 32.0 - (4.0 - PI);
+    let len = 20.0 + 30.0 - 12.0 + PI / 2.0 * 6.0;
+    close(volume(&m, "p"), 24000.0 + area * len + PI * 9.0 * 4.0);
+    // A circle round a quarter arc (Pappus), and a spring.
+    let src = "part p {\n  base = sweep(circle(d: 4), along: arc(r: 20, angle: 90))\n}\npart s {\n  base = sweep(circle(d: 2), along: helix(d: 16, pitch: 5, turns: 4))\n}\n";
+    let m = clean(src);
+    close(volume(&m, "p"), PI * 4.0 * (PI / 2.0 * 20.0));
+    let helix = 4.0 * (PI * PI * 256.0 + 25.0).sqrt();
+    let v = volume(&m, "s");
+    assert!((v - PI * helix).abs() < 1e-6 * v, "{v} vs {}", PI * helix);
+    let d = panda_eval::digest(&m, src, "t.panda");
+    assert!(d.contains("sweep circle d2 along helix d16 pitch 5 x4 turns"), "{d}");
+}
+
+#[test]
+fn lofts_and_spline_outlines() {
+    let src = "part p {\n  base = loft(rect(30, 20), rect(20, 10), h: 15)\n  cap = add loft(circle(d: 8), circle(d: 6), h: 6) on base.top\n  hole = cut cylinder(d: 3, depth: 4) on cap.top\n}\npart q {\n  base = spline([0, 0], [30, -4], [42, 12], [25, 30], [5, 22], h: 8)\n  bore = cut cylinder(d: 8) on base.top at {x: 20, y: 10} through\n}\n";
+    let m = clean(src);
+    let prismatoid = 15.0 / 6.0 * (600.0 + 4.0 * 375.0 + 200.0);
+    let frustum = PI * 6.0 / 3.0 * (16.0 + 12.0 + 9.0);
+    close(volume(&m, "p"), prismatoid + frustum - PI * 2.25 * 4.0);
+    let q = volume(&m, "q") + PI * 16.0 * 8.0;
+    assert!((q / 8.0 - 1249.434089).abs() < 1e-5, "{}", q / 8.0);
+}
+
+#[test]
+fn drafted_features() {
+    let t = 3f64.to_radians().tan();
+    let src = "part p {\n  base = box(60, 40, h: 10)\n  boss = add box(20, 15, h: 12) on base.top draft 3\n  well = cut cylinder(d: 8, depth: 6) on base.top at {x: -20, y: -10} draft 3\n}\n";
+    let m = clean(src);
+    let (o, h) = (12.0 * t, 12.0);
+    let boss = h / 6.0 * (300.0 + 4.0 * (20.0 - o) * (15.0 - o) + (20.0 - 2.0 * o) * (15.0 - 2.0 * o));
+    let r1 = 4.0 - 6.0 * t;
+    let well = PI * 6.0 / 3.0 * (16.0 + 4.0 * r1 + r1 * r1);
+    close(volume(&m, "p"), 24000.0 + boss - well);
+    let d = panda_eval::digest(&m, src, "t.panda");
+    assert!(d.contains("draft 3"), "{d}");
+    // Planes stay planes: a later feature stands on the drafted top.
+    let src2 = "part p {\n  base = box(60, 40, h: 10)\n  boss = add box(20, 15, h: 12) on base.top draft 3\n  pin = add cylinder(d: 4, h: 3) on boss.top\n}\n";
+    clean(src2);
+}
+
+#[test]
+fn cosmetic_threads() {
+    let src = "part p {\n  base = box(20, 20, h: 10)\n  tap = cut thread(M6, depth: 8) on base.top\n  stud = add thread(M4, l: 8) on base.bottom\n}\n";
+    let m = clean(src);
+    let minor = 6.0 - 1.082532 * 1.0;
+    close(volume(&m, "p"), 4000.0 - PI * minor * minor / 4.0 * 8.0 + PI * 4.0 * 8.0);
+    let d = panda_eval::digest(&m, src, "t.panda");
+    assert!(d.contains("thread M6 (cosmetic: no helix)"), "{d}");
+}
+
+#[test]
+fn freeform_mistakes_get_fixes() {
+    let cases = [
+        ("x = add sweep(circle(d: 50), along: arc(r: 10, angle: 90)) on base.top", "bends tighter"),
+        ("x = add loft(rect(10, 10), h: 5) on base.top", "at least two outlines"),
+        ("x = add thread(M7, l: 5) on base.top", "ISO metric sizes"),
+        ("x = add box(10, 10, h: 5) on base.top draft 50", "at most 30 degrees"),
+        ("x = add sweep(box(4, 4), along: path([0, 0, 0], [0, 0, 10], [10, 0, 10])) on base.top", "sharp corner"),
+        ("x = add spline([0, 0], [10, 0], h: 3) on base.top", "at least 3 points"),
+        ("x = add sweep(circle(d: 2), along: box(3, 3)) on base.top", "runs along a path"),
+        ("x = add revolve(spline([0, 0], [5, 0], [3, 4])) on base.top", ""),
+    ];
+    for (line, want) in cases {
+        let src = format!("part p {{\n  base = box(20, 20, h: 5)\n  {line}\n}}\n");
+        let m = evaluate(&src);
+        let r = rendered(&m, &src);
+        assert!(m.errors() + m.diags.len() > 0 && r.contains(want), "{line}:\n{r}");
+    }
+}
+
+/// Loft sides that are cylinders, cones or planes get those forms, and a ruled loft creases
+/// (a face per band): a hole cut along the cylindrical band meets it as a cylinder.
+#[test]
+fn lofts_keep_analytic_faces() {
+    let kinds = |m: &Model, part: &str| {
+        let b = m.parts.iter().find(|p| p.name == part).unwrap().body.as_ref().unwrap();
+        let mut k: Vec<&str> = b.faces.iter().map(|f| b.surfaces[f.surface.ix()].kind()).collect();
+        k.sort();
+        k
+    };
+    let src = "part a {\n  t = loft(circle(d: 16), circle(d: 16), h: 12.5)\n}\npart b {\n  t = loft(circle(d: 16), circle(d: 30), h: 20) at {x: 50}\n}\npart c {\n  t = loft(rect(30, 20), rect(20, 10), h: 15) at {x: 100}\n}\n";
+    let m = clean(src);
+    assert_eq!(kinds(&m, "a"), ["cylinder", "plane", "plane"]);
+    assert_eq!(kinds(&m, "b"), ["cone", "plane", "plane"]);
+    assert!(kinds(&m, "c").iter().all(|&k| k == "plane"), "{:?}", kinds(&m, "c"));
+    close(volume(&m, "a"), PI * 64.0 * 12.5);
+    close(volume(&m, "b"), PI * 20.0 / 3.0 * (64.0 + 225.0 + 120.0));
+    // Prismatoid: h / 6 (bottom + 4 middle + top), the middle 25 x 15.
+    close(volume(&m, "c"), 15.0 / 6.0 * (600.0 + 4.0 * 375.0 + 200.0));
+    // The mouth runs along the loft's straight band: cutting it changes nothing.
+    let cav = "part p {\n  body = box(40, 40, h: 60)\n  MOUTH\n  cav = cut loft(circle(d: 16), circle(d: 16), rect(36, 36, r: 6), at: [0, 12.5, 40], ruled: true) on body.top\n}\n";
+    let with = cav.replace("MOUTH", "mouth = cut cylinder(d: 16, depth: 13) on body.top");
+    let without = cav.replace("  MOUTH\n", "");
+    close(volume(&clean(&with), "p"), volume(&clean(&without), "p"));
+}

@@ -1,12 +1,18 @@
 //! panda: build Panda designs from the command line.
 //!
 //!   panda build <file.panda> [--stl <dir>] [--json]   build, print the digest (or JSON), optionally write STL per part
+//!   panda build <file.panda> [--step out.step] [--3mf out.3mf] [--with-reference]   exact STEP / 3MF for printing
 //!   panda build <file.panda> --look [out.png]  build, print the digest and draw the views (default look.png)
 //!   panda check <file.panda>                 parse and check only
 //!   panda probe <file.panda> x,y,z ...       say whether each point is inside a part
+//!   panda drawing <file.panda> <out.svg> [--part p] [--sheet A4|A3] [--png]
+//!                                            2D engineering drawing per part (out-<part>.svg if several)
 //!   panda render <file.panda> <out.png> [--view v] [--section x=0] [--highlight f,g] [--part p]
 //!                                            build and draw four labelled views (or one)
 
+mod drawing;
+mod export;
+mod font;
 mod probe;
 mod view;
 
@@ -32,7 +38,7 @@ fn main() -> ExitCode {
         args[0] = "render".into();
         args.insert(2, out);
     }
-    let usage = "usage: panda build <file.panda> [--stl <dir>] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--view iso|front|back|left|right|top|bottom] [--section x=0] [--highlight feature,...] [--part name] [--apart]";
+    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--view iso|front|back|left|right|top|bottom] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]";
     let (Some(cmd), Some(path)) = (args.first(), args.get(1)) else {
         eprintln!("{usage}");
         return ExitCode::from(2);
@@ -88,6 +94,10 @@ fn main() -> ExitCode {
                     }
                 }
             }
+            if let Err(e) = export::run(&model, &args) {
+                eprintln!("{e}");
+                return ExitCode::from(2);
+            }
             if model.errors() > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
         }
         "render" => {
@@ -99,11 +109,28 @@ fn main() -> ExitCode {
             let model = panda_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
             print!("{}", panda_eval::digest(&model, &src, &name));
             let only = opt("--part");
+            // `--pose lid=90,drawer=40`: jointed parts drawn moved to those joint values.
+            let mut posed: Vec<Option<panda_kernel::Body>> = vec![None; model.parts.len()];
+            if let Some(spec) = opt("--pose") {
+                for item in spec.split(',') {
+                    let Some((pn, v)) = item.split_once('=') else { continue };
+                    let (Some(j), Ok(v)) = (model.joints.iter().find(|j| j.part == pn.trim()), v.trim().parse::<f64>()) else {
+                        eprintln!("--pose {item}: no joint for that part in an `assembly` block, or not a number");
+                        continue;
+                    };
+                    if let Some(k) = model.parts.iter().position(|p| p.name == j.part)
+                        && let Some(b) = &model.parts[k].body
+                    {
+                        posed[k] = Some(b.placed(&j.pose(v)));
+                    }
+                }
+            }
             let parts: Vec<view::Part> = model
                 .parts
                 .iter()
-                .filter(|p| only.as_ref().is_none_or(|o| *o == p.name))
-                .filter_map(|p| p.body.as_ref().map(|b| view::Part { name: p.name.as_str(), body: b, reference: p.reference }))
+                .zip(&posed)
+                .filter(|(p, _)| only.as_ref().is_none_or(|o| *o == p.name))
+                .filter_map(|(p, moved)| moved.as_ref().or(p.body.as_ref()).map(|b| view::Part { name: p.name.as_str(), body: b, reference: p.reference }))
                 .collect();
             if parts.is_empty() {
                 eprintln!("{}", if only.is_some() { "no such part (or it did not build)" } else { "nothing to render" });
@@ -173,6 +200,7 @@ fn main() -> ExitCode {
             println!("wrote {out} ({what})");
             ExitCode::SUCCESS
         }
+        "drawing" => drawing::run(&args, &src, path, &name),
         "probe" => {
             // panda probe <file> x,y,z [x,y,z ...]: is each point inside a part's material?
             let model = panda_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());

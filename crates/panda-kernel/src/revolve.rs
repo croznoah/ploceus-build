@@ -57,6 +57,10 @@ pub fn revolve(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveName
         let lo = match s {
             Seg::Line { a, b, .. } => a.x.min(b.x),
             Seg::Arc { c, r, a0, sweep, .. } => arc_min_x(*c, *r, *a0, *sweep),
+            Seg::Spline { .. } => {
+                return Err(KernelError::new("revolving a spline outline is not built yet")
+                    .hint("use an outline of lines and arcs (polygon with rounded corners), or sweep the spline outline along an arc"));
+            }
         };
         if lo < -T {
             return Err(KernelError::new("the profile crosses the axis").hint("keep the whole profile on one side of the axis (x >= 0)"));
@@ -143,6 +147,7 @@ pub fn revolve(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveName
                 let (s0, s1) = if fwd { (va[k], va[j]) } else { (va[j], va[k]) };
                 (b.add_edge(curve, t0, t1, s0, s1), fwd)
             }
+            Seg::Spline { .. } => unreachable!("refused above"),
         }
     };
     let mut mer0: Vec<Option<(EdgeId, bool)>> = Vec::new();
@@ -178,7 +183,7 @@ pub fn revolve(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveName
         let pm = world(mid, phi_m);
         let uv = surf.project(pm);
         let sense = surf.normal(uv.x, uv.y).dot(out) > 0.0;
-        let sid = b.add_surface(surf);
+        let sid = b.add_surface(surf.clone());
 
         // Loop: meridian at 0 backwards, circle at the start vertex, meridian at `angle`
         // forwards, circle at the end vertex backwards. Missing pieces are skipped.
@@ -262,7 +267,7 @@ pub fn revolve(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveName
             // Plane of the meridian: x radial, y along the axis; normal radial x z = -tangential.
             let pf = Frame { origin: frame.origin, x: radial, y: frame.z, z: radial.cross(frame.z) };
             let surf = Surface::Plane { frame: pf };
-            let sid = b.add_surface(surf);
+            let sid = b.add_surface(surf.clone());
             // The start cap faces -phi (its natural normal); the end cap +phi.
             let mut lp = Vec::new();
             for k in 0..n {
@@ -294,6 +299,7 @@ fn seg_v(s: &Seg, at: f64) -> f64 {
     match s {
         Seg::Line { a, b, .. } => a.y + (b.y - a.y) * at,
         Seg::Arc { a0, sweep, .. } => a0 + sweep * at,
+        Seg::Spline { .. } => unreachable!("refused above"),
     }
 }
 
@@ -306,6 +312,7 @@ fn mid_and_tangent(s: &Seg) -> (Vec2, Vec2) {
             let d = v2(-t.sin(), t.cos()) * sweep.signum();
             (p, d)
         }
+        Seg::Spline { .. } => unreachable!("refused above"),
     }
 }
 
@@ -336,6 +343,7 @@ fn surface_for(frame: &Frame, s: &Seg, angle: f64) -> Result<Surface, KernelErro
             Surface::Sphere { frame: Frame { origin: frame.origin + frame.z * c.y, x, y: z.cross(x), z }, radius: *r }
         }
         Seg::Arc { c, r, .. } => Surface::Torus { frame: frame.offset(v3(0.0, 0.0, c.y)), major: c.x, minor: *r },
+        Seg::Spline { .. } => unreachable!("refused above"),
     })
 }
 

@@ -79,6 +79,8 @@ pub fn resolve(file: &File) -> Vec<Diag> {
                     }
                 }
             }
+            // Names inside a sketch are its own points: checked when it is solved.
+            Item::Sketch { name, .. } => define(&mut values, &globals, name, &mut diags),
             Item::Design { .. } | Item::Use { .. } => {}
         }
     }

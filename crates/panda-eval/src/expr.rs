@@ -10,7 +10,7 @@ use panda_lang::diag::{Span, suggest};
 use panda_lang::units::{Dim, trim, unit};
 use std::f64::consts::PI;
 
-pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "hole", "pocket", "polygon", "revolve", "gear", "sphere", "dome", "hex"];
+pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "hole", "pocket", "polygon", "revolve", "gear", "sphere", "dome", "hex", "fit"];
 const FUNCS: &[&str] = &["size", "corners", "row", "grid", "circle", "around", "edges", "min", "max", "abs", "sqrt", "sin", "cos", "tan"];
 
 pub(crate) type R<T> = Result<T, Fail>;
@@ -445,6 +445,8 @@ impl Ev {
                 Value::Edges(vec![EdgeSel { a: fa, b: fb, along, planes: vec![] }])
             }
             // Points around a circle (a bolt circle), the first on +x, counter-clockwise.
+            // `circle(d: 6)`, no count: a round outline (for sweeps and lofts).
+            "circle" if !a.has("n") && a.pos.first().is_none_or(|p| p.is_none()) => crate::freeform::circle(&mut a, s)?,
             "circle" => {
                 let n = a.count("n", Some(0))?;
                 let r = match (a.len("d", Some(1))?, a.len("r", None)?) {
@@ -520,10 +522,20 @@ impl Ev {
                     }
                 }
             }
-            _ if SHAPES.contains(&n) => Value::Shape(Box::new(shape(n, &mut a, s)?)),
+            _ if SHAPES.contains(&n) => {
+                let mut sh = shape(n, &mut a, s)?;
+                if let crate::value::ShapeKind::Fit { part, clearance } = sh.kind
+                    && let Some(p) = self.parts.get(part)
+                {
+                    sh.desc = format!("fit({}, {})", p.name, trim(clearance));
+                }
+                Value::Shape(Box::new(sh))
+            }
+            _ if crate::freeform::NAMES.contains(&n) => crate::freeform::call(n, &mut a, s)?,
             _ => {
                 let mut cands: Vec<&str> = SHAPES.to_vec();
                 cands.extend(FUNCS);
+                cands.extend(crate::freeform::NAMES);
                 let d = Diag::error("E0316", format!("unknown shape or function `{n}`"), ns);
                 return Err(Fail::D(match suggest(n, cands) {
                     Some(x) => d.fix(format!("did you mean `{x}`?")),
@@ -745,6 +757,10 @@ pub(crate) struct Args {
 }
 
 impl Args {
+    /// Whether an argument of this name was given.
+    pub fn has(&self, name: &str) -> bool {
+        self.named.iter().flatten().any(|x| x.0 == name)
+    }
     pub fn take(&mut self, name: Option<&str>, pos: Option<usize>) -> Option<(Value, Span)> {
         // A shape's height and a cut's depth are the same length: either name works.
         let twin = match name {
@@ -858,6 +874,7 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         "dome" => &["d", "h", "depth"],
         "gear" => &["teeth", "module", "h", "depth", "pressure"],
         "pocket" => &["inset", "depth", "r"],
+        "fit" => &["clearance"],
         _ => &[],
     };
     a.check_names(allowed)?;
@@ -951,6 +968,17 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
             let h = a.len("h", None)?.or(h0);
             a.finish(&["af", "h", "depth"])?;
             Shape { kind: ShapeKind::Prism(Profile::hex(positive(af, "across flats")?)), h, desc: format!("hex af{}{note}", trim(af)) }
+        }
+        "fit" => {
+            let Some((Value::Part(i), _)) = a.take(None, Some(0)) else {
+                return Err(Fail::D(Diag::error("E0328", "`fit` takes the part to make room for, then the clearance", s).fix("e.g. `cavity = cut fit(phone, 0.3)`: the phone's shape, 0.3 mm bigger all round")));
+            };
+            let c = a.len("clearance", Some(1))?.unwrap_or(0.3);
+            a.finish(&["clearance"])?;
+            if c < 0.0 {
+                return Err(Fail::D(Diag::error("E0328", "the clearance is how much bigger the cavity is: give a positive length", s)));
+            }
+            Shape { kind: ShapeKind::Fit { part: i, clearance: c }, h: None, desc: format!("fit (part {i}), {} mm clearance", trim(c)) }
         }
         "slot" => {
             let l = a.req_len("l", Some(0))?;

@@ -9,7 +9,7 @@ use crate::surface::Surface;
 use crate::vec::{Vec2, v2};
 use std::f64::consts::TAU;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum PCurve {
     /// uv(t) = origin + dir * t
     Line { origin: Vec2, dir: Vec2 },
@@ -17,40 +17,107 @@ pub enum PCurve {
     Circle { center: Vec2, ax: Vec2, ay: Vec2 },
     /// The curve's points projected onto the surface (exact for a curve lying on it). Periodic
     /// parameters are unwrapped next to (u_c + slope (t - t_c), v_c): `slope` is 1 or -1 where
-    /// the curve goes round the surface's axis with t (its base), else 0.
-    OnSurface { curve: Curve, surf: Surface, t_c: f64, uv_c: Vec2, slope: f64 },
+    /// the curve goes round the surface's axis with t (its base), else 0. (A closed spline
+    /// curve winding round a torus's tube sets `vslope` the same way for v.)
+    /// `track`, when present, replaces the straight model: the curve's (u, v) sampled evenly
+    /// over a parameter range and unwrapped, for a long piece of a curve that wanders.
+    OnSurface { curve: Curve, surf: Surface, t_c: f64, uv_c: Vec2, slope: f64, vslope: f64, track: Option<std::sync::Arc<Track>> },
+}
+
+/// Unwrapped (u, v) of a curve at even parameters over [t0, t1].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    pub t0: f64,
+    pub t1: f64,
+    pub uv: Vec<Vec2>,
+}
+
+impl Track {
+    /// The track's (u, v) at t (straight on past its ends).
+    pub fn at(&self, t: f64) -> Vec2 {
+        let n = self.uv.len() - 1;
+        if n == 0 || self.t1 == self.t0 {
+            return self.uv[0];
+        }
+        let x = (t - self.t0) / (self.t1 - self.t0) * n as f64;
+        let k = (x.floor().max(0.0) as usize).min(n - 1);
+        let f = x - k as f64;
+        self.uv[k] + (self.uv[k + 1] - self.uv[k]) * f
+    }
 }
 
 impl PCurve {
     /// For a surface and curve moved rigidly by `p`: uv parameters are unchanged.
     pub fn placed(&self, p: &crate::Frame) -> PCurve {
         match self {
-            PCurve::OnSurface { curve, surf, t_c, uv_c, slope } => PCurve::OnSurface { curve: curve.placed(p), surf: surf.placed(p), t_c: *t_c, uv_c: *uv_c, slope: *slope },
+            PCurve::OnSurface { curve, surf, t_c, uv_c, slope, vslope, track } => PCurve::OnSurface { curve: curve.placed(p), surf: surf.placed(p), t_c: *t_c, uv_c: *uv_c, slope: *slope, vslope: *vslope, track: track.clone() },
             other => other.clone(),
         }
     }
 
+    /// For a mirrored surface (parameters (u, v) -> (cu - u, v)) and a mirrored edge curve
+    /// whose parameter runs backwards (t -> pi - t) when `rev`.
+    pub fn mirrored(&self, m: &crate::frame::Mirror, cu: f64, rev: bool) -> PCurve {
+        use std::f64::consts::PI;
+        let mu = |p: Vec2| Vec2 { x: cu - p.x, y: p.y };
+        match self {
+            PCurve::Line { origin, dir } => {
+                if rev {
+                    PCurve::Line { origin: Vec2 { x: cu - origin.x - PI * dir.x, y: origin.y + PI * dir.y }, dir: Vec2 { x: dir.x, y: -dir.y } }
+                } else {
+                    PCurve::Line { origin: mu(*origin), dir: Vec2 { x: -dir.x, y: dir.y } }
+                }
+            }
+            PCurve::Circle { center, ax, ay } => {
+                let l = |p: Vec2| Vec2 { x: -p.x, y: p.y };
+                let ax = if rev { Vec2 { x: -ax.x, y: -ax.y } } else { *ax };
+                PCurve::Circle { center: mu(*center), ax: l(ax), ay: l(*ay) }
+            }
+            PCurve::OnSurface { curve, surf, t_c, uv_c, slope, vslope, track } => PCurve::OnSurface {
+                curve: curve.mirrored(m).0,
+                surf: surf.mirrored(m).0,
+                t_c: if rev { PI - t_c } else { *t_c },
+                uv_c: mu(*uv_c),
+                slope: if rev { *slope } else { -slope },
+                vslope: if rev { -vslope } else { *vslope },
+                track: track.as_ref().map(|tr| {
+                    let mut uv: Vec<Vec2> = tr.uv.iter().map(|&p| mu(p)).collect();
+                    let (t0, t1) = if rev {
+                        uv.reverse();
+                        (PI - tr.t1, PI - tr.t0)
+                    } else {
+                        (tr.t0, tr.t1)
+                    };
+                    std::sync::Arc::new(Track { t0, t1, uv })
+                }),
+            },
+        }
+    }
+
     pub fn eval(&self, t: f64) -> Vec2 {
-        match *self {
-            PCurve::Line { origin, dir } => origin + dir * t,
-            PCurve::Circle { center, ax, ay } => center + ax * t.cos() + ay * t.sin(),
-            PCurve::OnSurface { curve, surf, t_c, uv_c, slope } => {
+        match self {
+            &PCurve::Line { origin, dir } => origin + dir * t,
+            &PCurve::Circle { center, ax, ay } => center + ax * t.cos() + ay * t.sin(),
+            PCurve::OnSurface { curve, surf, t_c, uv_c, slope, vslope, track } => {
                 let mut uv = surf.project(curve.eval(t));
+                let want = match track {
+                    Some(tr) => tr.at(t),
+                    None => v2(uv_c.x + slope * (t - t_c), uv_c.y + vslope * (t - t_c)),
+                };
                 if surf.u_period().is_some() {
-                    let want = uv_c.x + slope * (t - t_c);
-                    uv.x += ((want - uv.x) / TAU).round() * TAU;
+                    uv.x += ((want.x - uv.x) / TAU).round() * TAU;
                 }
                 if surf.v_period().is_some() {
-                    uv.y += ((uv_c.y - uv.y) / TAU).round() * TAU;
+                    uv.y += ((want.y - uv.y) / TAU).round() * TAU;
                 }
                 uv
             }
         }
     }
     pub fn deriv(&self, t: f64) -> Vec2 {
-        match *self {
-            PCurve::Line { dir, .. } => dir,
-            PCurve::Circle { ax, ay, .. } => ax * -t.sin() + ay * t.cos(),
+        match self {
+            &PCurve::Line { dir, .. } => dir,
+            &PCurve::Circle { ax, ay, .. } => ax * -t.sin() + ay * t.cos(),
             PCurve::OnSurface { curve, surf, .. } => {
                 // Solve [S_u S_v] (du, dv) = dp/dt in the least-squares sense.
                 let uv = self.eval(t);
@@ -67,9 +134,9 @@ impl PCurve {
         }
     }
     pub fn deriv2(&self, t: f64) -> Vec2 {
-        match *self {
+        match self {
             PCurve::Line { .. } => v2(0.0, 0.0),
-            PCurve::Circle { ax, ay, .. } => ax * -t.cos() + ay * -t.sin(),
+            &PCurve::Circle { ax, ay, .. } => ax * -t.cos() + ay * -t.sin(),
             PCurve::OnSurface { .. } => {
                 let h = 1e-5;
                 (self.deriv(t + h) - self.deriv(t - h)) * (0.5 / h)
@@ -101,10 +168,18 @@ impl PCurve {
     /// Shift in u (used to place a seam copy one period over).
     pub fn shifted(&self, du: f64, dv: f64) -> PCurve {
         let d = v2(du, dv);
-        match *self {
-            PCurve::Line { origin, dir } => PCurve::Line { origin: origin + d, dir },
-            PCurve::Circle { center, ax, ay } => PCurve::Circle { center: center + d, ax, ay },
-            PCurve::OnSurface { curve, surf, t_c, uv_c, slope } => PCurve::OnSurface { curve, surf, t_c, uv_c: uv_c + d, slope },
+        match self {
+            &PCurve::Line { origin, dir } => PCurve::Line { origin: origin + d, dir },
+            &PCurve::Circle { center, ax, ay } => PCurve::Circle { center: center + d, ax, ay },
+            PCurve::OnSurface { curve, surf, t_c, uv_c, slope, vslope, track } => PCurve::OnSurface {
+                curve: curve.clone(),
+                surf: surf.clone(),
+                t_c: *t_c,
+                uv_c: *uv_c + d,
+                slope: *slope,
+                vslope: *vslope,
+                track: track.as_ref().map(|tr| std::sync::Arc::new(Track { t0: tr.t0, t1: tr.t1, uv: tr.uv.iter().map(|&p| p + d).collect() })),
+            },
         }
     }
 }

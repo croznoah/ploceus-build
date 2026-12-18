@@ -156,7 +156,7 @@ pub fn ray_hits(b: &Body, o: Vec3, d: Vec3) -> Vec<(f64, FaceId)> {
     let mut out = Vec::new();
     for fi in 0..b.faces.len() {
         let f = FaceId(fi as u32);
-        let s = *b.surface_of(f);
+        let s = b.surface_of(f).clone();
         let hits = crate::intersect::ray_surface(o, d, &s);
         if hits.iter().all(|&t| t <= tol::LINEAR) {
             continue;

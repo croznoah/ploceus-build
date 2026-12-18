@@ -137,6 +137,11 @@ fn valid(b: &Body) -> Result<(), String> {
     }
     let m = tessellate(b, &MeshParams::default());
     if !m.is_watertight() {
+        if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
+            for (a, z, f) in m.open_edges() {
+                eprintln!("open mesh edge {a:?} -> {z:?} on {}", b.faces[f.ix()].tag);
+            }
+        }
         return Err("mesh not watertight".into());
     }
     Ok(())
@@ -346,4 +351,136 @@ fn random_boolean_chains() {
         failures.len()
     );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Round shapes for the general (marched) intersection curves: tori and balls, some tilted.
+#[derive(Debug, Clone, Copy)]
+enum Round {
+    Torus { at: Vec3, major: f64, minor: f64, tilt: Vec3 },
+    Ball { at: Vec3, r: f64 },
+}
+
+impl Round {
+    fn random(g: &mut Rng) -> Round {
+        let at = v3(g.int(-4, 4) as f64 * 2.0 + 0.3, g.int(-4, 4) as f64 * 2.0 - 0.2, g.int(-2, 2) as f64 * 2.0 + 0.1);
+        if g.int(0, 2) == 0 {
+            Round::Ball { at, r: g.pick(&[3.0, 4.5, 6.0, 8.0]) }
+        } else {
+            let tilt = if g.int(0, 1) == 0 { v3(0.0, 0.0, 1.0) } else { v3(g.int(-3, 3) as f64 * 0.15, g.int(-3, 3) as f64 * 0.15, 1.0).normalized() };
+            Round::Torus { at, major: g.pick(&[6.0, 8.0, 10.0]), minor: g.pick(&[1.5, 2.0, 3.0]), tilt }
+        }
+    }
+    fn body(&self, name: &str) -> Body {
+        let n = RevolveNames::new(name);
+        match *self {
+            Round::Torus { at, major, minor, tilt } => {
+                let hint = if tilt.x.abs() > 0.9 { Vec3::Y } else { Vec3::X };
+                let p = Profile { outer: circle_loop(panda_geom::v2(major, 0.0), minor, "tube"), holes: vec![] };
+                revolve(&Frame::new(at, tilt, hint), &p, std::f64::consts::TAU, &n).unwrap()
+            }
+            Round::Ball { at, r } => {
+                let segs = vec![
+                    Seg::Arc { c: panda_geom::v2(0.0, 0.0), r, a0: -std::f64::consts::FRAC_PI_2, sweep: std::f64::consts::PI, role: "ball".into() },
+                    Seg::Line { a: panda_geom::v2(0.0, r), b: panda_geom::v2(0.0, -r), role: "axis".into() },
+                ];
+                revolve(&Frame::WORLD.offset(at), &Profile { outer: ProfileLoop { segs }, holes: vec![] }, std::f64::consts::TAU, &n).unwrap()
+            }
+        }
+    }
+}
+
+/// Tori and balls against each other and against the prismatic shapes: off-axis and tilted
+/// pairs need marched intersection curves. `PANDA_FUZZ` scales the count (a tenth of it).
+#[test]
+fn random_round_booleans() {
+    let n: usize = std::env::var("PANDA_FUZZ").ok().and_then(|s| s.parse().ok()).unwrap_or(300) / 10;
+    let mut g = Rng(0x51f15e3b0c7a2d49);
+    let (mut ran, mut refused) = (0, 0);
+    let mut failures = Vec::new();
+    let t = std::time::Instant::now();
+    for case in 0..n {
+        let ra = Round::random(&mut g);
+        let other = g.int(0, 1) == 0;
+        let (rb, sb) = (Round::random(&mut g), Shape::random(&mut g));
+        if let Ok(only) = std::env::var("PANDA_FUZZ_CASE")
+            && only.parse::<usize>().ok() != Some(case)
+        {
+            continue;
+        }
+        let a = ra.body("a");
+        let (b, what) = if other { (rb.body("b"), format!("{rb:?}")) } else { (sb.body("b"), format!("{sb:?}")) };
+        let (va, vb) = (mass_props(&a).volume, mass_props(&b).volume);
+        MESH.with(|m| m.borrow_mut().take());
+        let res = (|| -> Result<Option<()>, String> {
+            let (Some(u), Some(i), Some(s)) = (op_vol(&a, &b, BoolOp::Union)?, op_vol(&a, &b, BoolOp::Intersect)?, op_vol(&a, &b, BoolOp::Subtract)?) else {
+                return Ok(None);
+            };
+            let tol = 1e-6 * (va + vb);
+            if (u + i - va - vb).abs() > tol {
+                return Err(format!("union {u:.6} + intersect {i:.6} != {va:.6} + {vb:.6}"));
+            }
+            if (s - (va - i)).abs() > tol {
+                return Err(format!("subtract {s:.6} != {va:.6} - {i:.6}"));
+            }
+            if let Some(e) = MESH.with(|m| m.borrow_mut().take()) {
+                return Err(e);
+            }
+            Ok(Some(()))
+        })();
+        match res {
+            Ok(Some(())) => ran += 1,
+            Ok(None) => refused += 1,
+            Err(e) => failures.push(format!("case {case}: {ra:?} with {what}: {e}")),
+        }
+    }
+    eprintln!("round: {ran} cases checked, {refused} refused, {} failed in {:?}", failures.len(), t.elapsed());
+    assert!(failures.is_empty(), "{} of {n} cases failed:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// The same round booleans with one or both operands in their exact NURBS form (faces and,
+/// sometimes, edges as splines): volumes agree with the analytic results.
+#[test]
+fn random_spline_booleans_match_analytic() {
+    let n: usize = std::env::var("PANDA_FUZZ").ok().and_then(|s| s.parse().ok()).unwrap_or(300) / 60;
+    let mut g = Rng(0x7e3a91c55d02f1b3);
+    let (mut ran, mut refused) = (0, 0);
+    let mut failures = Vec::new();
+    let t = std::time::Instant::now();
+    for case in 0..n {
+        let ra = Round::random(&mut g);
+        let other = g.int(0, 1) == 0;
+        let (rb, sb) = (Round::random(&mut g), Shape::random(&mut g));
+        let (curves, both) = (g.int(0, 1) == 0, g.int(0, 1) == 0);
+        if let Ok(only) = std::env::var("PANDA_FUZZ_CASE")
+            && only.parse::<usize>().ok() != Some(case)
+        {
+            continue;
+        }
+        let a = ra.body("a");
+        let (b, what) = if other { (rb.body("b"), format!("{rb:?}")) } else { (sb.body("b"), format!("{sb:?}")) };
+        let sa = as_splines(&a, curves);
+        let sbb = if both { as_splines(&b, !curves) } else { b.clone() };
+        MESH.with(|m| m.borrow_mut().take());
+        let res = (|| -> Result<Option<()>, String> {
+            for op in [BoolOp::Union, BoolOp::Intersect, BoolOp::Subtract] {
+                let (Some(want), Some(got)) = (op_vol(&a, &b, op)?, op_vol(&sa, &sbb, op)?) else {
+                    return Ok(None);
+                };
+                if (want - got).abs() > 1e-6 * (want.abs() + 1.0) {
+                    return Err(format!("{op:?}: spline {got:.9} vs analytic {want:.9}"));
+                }
+            }
+            if let Some(e) = MESH.with(|m| m.borrow_mut().take()) {
+                return Err(e);
+            }
+            Ok(Some(()))
+        })();
+        match res {
+            Ok(Some(())) => ran += 1,
+            Ok(None) => refused += 1,
+            Err(e) => failures.push(format!("case {case} (curves {curves}, both {both}): {ra:?} with {what}: {e}")),
+        }
+    }
+    eprintln!("spline: {ran} cases checked, {refused} refused, {} failed in {:?}", failures.len(), t.elapsed());
+    assert!(failures.is_empty(), "{} of {n} cases failed:\n{}", failures.len(), failures.join("\n"));
 }
