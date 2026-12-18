@@ -65,7 +65,7 @@ part pinion {
 
 ### Reference parts: the things your design holds
 
-`part board reference { … }` models a bought object (a circuit board, a phone, an SD card, a battery, a shaft) at its real size, where it sits in the assembly. It is drawn in renders and checked for collisions, but it is not one of the parts you make. Give it what your design must fit around: mounting holes, connectors, buttons. Make a connector as long as the plug or cable that goes into it, so it reaches through the wall and an opening that is missing or misplaced shows up as a collision.
+`part board reference { … }` models a bought object (a circuit board, a phone, an SD card, a battery, a shaft) at its real size, where it sits in the assembly. It is drawn in renders as a gray see-through ghost and checked for collisions, but it is not one of the parts you make (`--stl` skips it). Give it what your design must fit around: mounting holes, connectors, buttons. Make a connector as long as the plug or cable that goes into it, so it reaches through the wall and an opening that is missing or misplaced shows up as a collision.
 
 ```
 let floor = 2

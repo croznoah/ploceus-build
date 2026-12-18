@@ -8,7 +8,12 @@
 use panda_geom::{Vec3, v3};
 use panda_kernel::{Body, FaceId, MeshParams, tessellate};
 
-const PALETTE: [[f32; 3]; 5] = [[0.36, 0.55, 0.80], [0.85, 0.55, 0.30], [0.45, 0.72, 0.45], [0.75, 0.45, 0.70], [0.65, 0.65, 0.65]];
+const PALETTE: [[f32; 3]; 5] = [[0.36, 0.55, 0.80], [0.85, 0.55, 0.30], [0.45, 0.72, 0.45], [0.75, 0.45, 0.70], [0.30, 0.64, 0.64]];
+/// Reference parts (bought or existing objects the design fits around) are drawn as a gray
+/// see-through ghost, so the printed parts read first and what is inside them still shows.
+const GHOST: [f32; 3] = [0.60, 0.63, 0.67];
+const GHOST_ALPHA: f32 = 0.30;
+const GHOST_INK: [f32; 3] = [0.50, 0.53, 0.58];
 const BG: [f32; 3] = [0.97, 0.97, 0.96];
 const INK: [f32; 3] = [0.12, 0.13, 0.16];
 const CUT: [f32; 3] = [0.86, 0.30, 0.28];
@@ -112,6 +117,7 @@ impl Section {
 pub struct Part<'a> {
     pub name: &'a str,
     pub body: &'a Body,
+    pub reference: bool,
 }
 
 pub struct Options {
@@ -255,8 +261,17 @@ fn panel(img: &mut Image, px: usize, py: usize, pw: usize, ph: usize, parts: &[P
     let section = opts.section;
     let any_hot = !opts.highlight.is_empty();
     let bias = 0.004 * span.0.max(span.1);
-    for (k, (p, pr)) in parts.iter().zip(prep).enumerate() {
-        let base = PALETTE[k % PALETTE.len()];
+    let ghosts = ghosted(parts);
+    let names = colour_names(parts);
+    // Reference parts go into their own buffers (nearest surface only) and are blended over
+    // the solid parts afterwards.
+    let mut gcolor = vec![GHOST; if ghosts { w * h } else { 0 }];
+    let mut gdepth = vec![f64::INFINITY; if ghosts { w * h } else { 0 }];
+    let order: Vec<usize> = (0..parts.len()).filter(|&k| !(ghosts && parts[k].reference)).chain((0..parts.len()).filter(|&k| ghosts && parts[k].reference)).collect();
+    for k in order {
+        let (p, pr) = (&parts[k], &prep[k]);
+        let ghost = ghosts && p.reference;
+        let base = PART_COLOURS.iter().position(|c| *c == names[k]).map_or(GHOST, |i| PALETTE[i]);
         let mesh = &pr.mesh;
         for (ti, t) in mesh.triangles.iter().enumerate() {
             let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
@@ -266,7 +281,10 @@ fn panel(img: &mut Image, px: usize, py: usize, pw: usize, ph: usize, parts: &[P
                 continue;
             }
             let face = mesh.tri_face[ti];
-            let col = if back {
+            let col = if ghost {
+                let shade = if back { 0.8 } else { (0.55 + 0.45 * n.dot(light).max(0.0)) as f32 };
+                GHOST.map(|x| (x * shade).min(1.0))
+            } else if back {
                 CUT
             } else {
                 let shade = (0.35 + 0.65 * n.dot(light).max(0.0) + 0.15 * (-n.dot(dir))).min(1.1) as f32;
@@ -280,7 +298,16 @@ fn panel(img: &mut Image, px: usize, py: usize, pw: usize, ph: usize, parts: &[P
                 tint.map(|x| (x * shade).min(1.0))
             };
             let off = pr.offset;
-            fill_triangle(&mut color, &mut depth, w, h, [a, b, c], off, &to_px, col, section.as_ref());
+            if ghost {
+                fill_triangle(&mut gcolor, &mut gdepth, w, h, [a, b, c], off, &to_px, col, section.as_ref());
+            } else {
+                fill_triangle(&mut color, &mut depth, w, h, [a, b, c], off, &to_px, col, section.as_ref());
+            }
+        }
+        // A ghost's edges show where they are in front of the solid parts and of its own
+        // nearer surface; they are drawn after the blend, below.
+        if ghost {
+            continue;
         }
         // Exact edges, slightly in front so they win against their own faces.
         let body = p.body;
@@ -299,6 +326,37 @@ fn panel(img: &mut Image, px: usize, py: usize, pw: usize, ph: usize, parts: &[P
                     continue;
                 }
                 draw_line(&mut color, &depth, w, h, to_px(q0 + pr.offset), to_px(q1 + pr.offset), bias, INK, ss as f64 * 1.2);
+            }
+        }
+    }
+
+    // Blend the ghosts over the solid parts where they are nearer, then draw their edges.
+    if ghosts {
+        for i in 0..w * h {
+            if gdepth[i] < depth[i] {
+                let a = GHOST_ALPHA;
+                color[i] = [0, 1, 2].map(|j| color[i][j] * (1.0 - a) + gcolor[i][j] * a);
+            }
+        }
+        let front: Vec<f64> = depth.iter().zip(&gdepth).map(|(a, b)| a.min(*b)).collect();
+        for (p, pr) in parts.iter().zip(prep).filter(|(p, _)| p.reference) {
+            let body = p.body;
+            for (i, e) in body.edges.iter().enumerate() {
+                let fs = body.edge_faces(panda_kernel::EdgeId(i as u32));
+                if fs.len() == 2 && body.surface_of(fs[0]).same_domain(body.surface_of(fs[1]), 1e-6) {
+                    continue;
+                }
+                let n = e.curve.segments_for(e.t1 - e.t0, 0.02, 0.08);
+                let pt = |j: usize| e.curve.eval(e.t0 + (e.t1 - e.t0) * j as f64 / n as f64);
+                for j in 1..=n {
+                    let (q0, q1) = (pt(j - 1), pt(j));
+                    if let Some(s) = &section
+                        && (s.removed(q0) || s.removed(q1))
+                    {
+                        continue;
+                    }
+                    draw_line(&mut color, &front, w, h, to_px(q0 + pr.offset), to_px(q1 + pr.offset), bias, GHOST_INK, ss as f64 * 0.9);
+                }
             }
         }
     }
@@ -402,7 +460,30 @@ fn nice_step(raw: f64) -> f64 {
     10.0 * p
 }
 
-pub const PART_COLOURS: [&str; 5] = ["BLUE", "ORANGE", "GREEN", "PURPLE", "GREY"];
+pub const PART_COLOURS: [&str; 5] = ["BLUE", "ORANGE", "GREEN", "PURPLE", "TEAL"];
+
+/// What each part is drawn as, in order: a palette colour for the parts being made (counted
+/// without the reference parts), "GRAY GHOST" for reference parts. When everything shown is a
+/// reference part it is drawn solid, in colour.
+pub fn colour_names(parts: &[Part]) -> Vec<&'static str> {
+    let ghosts = ghosted(parts);
+    let mut k = 0;
+    parts
+        .iter()
+        .map(|p| {
+            if ghosts && p.reference {
+                "GRAY GHOST"
+            } else {
+                k += 1;
+                PART_COLOURS[(k - 1) % 5]
+            }
+        })
+        .collect()
+}
+
+fn ghosted(parts: &[Part]) -> bool {
+    parts.iter().any(|p| !p.reference)
+}
 
 pub fn num(x: f64) -> String {
     let s = format!("{:.2}", x);
@@ -595,4 +676,21 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
         }
     }
     out.extend_from_slice(&(!crc).to_be_bytes());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reference_parts_are_ghosts_and_skip_the_palette() {
+        let m = panda_eval::evaluate("reference shaft {\n  s = cylinder(d: 6, h: 20)\n}\npart knob {\n  k = cylinder(d: 30, h: 15)\n}\npart cap {\n  c = cylinder(d: 10, h: 5) on knob.k.top\n}\n");
+        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.reference }).collect();
+        assert_eq!(colour_names(&parts), ["GRAY GHOST", "BLUE", "ORANGE"]);
+        // Alone, a reference part is drawn solid.
+        assert_eq!(colour_names(&parts[..1]), ["BLUE"]);
+        // The ghost is blended: the knob's colour shows through where the shaft is in front.
+        let img = render(&parts, &[View::Front], &Options { section: None, highlight: vec![], header: String::new(), apart: false });
+        assert!(img.rgb.iter().any(|c| (c[0] - c[1]).abs() < 0.04 && (c[1] - c[2]).abs() < 0.06 && c[0] > 0.55 && c[0] < 0.9), "no gray ghost pixels");
+    }
 }

@@ -75,6 +75,11 @@ fn main() -> ExitCode {
                 }
                 for p in &model.parts {
                     let Some(b) = &p.body else { continue };
+                    // Reference parts stand for things that already exist: not printed.
+                    if p.reference {
+                        println!("skipped {} (reference part, not printed)", p.name);
+                        continue;
+                    }
                     let mesh = panda_kernel::tessellate(b, &panda_kernel::MeshParams::default());
                     let out = dir.join(format!("{}.stl", p.name));
                     match std::fs::File::create(&out).and_then(|mut f| panda_kernel::stl::write_stl(&mesh, &p.name, &mut f)) {
@@ -98,7 +103,7 @@ fn main() -> ExitCode {
                 .parts
                 .iter()
                 .filter(|p| only.as_ref().is_none_or(|o| *o == p.name))
-                .filter_map(|p| p.body.as_ref().map(|b| view::Part { name: p.name.as_str(), body: b }))
+                .filter_map(|p| p.body.as_ref().map(|b| view::Part { name: p.name.as_str(), body: b, reference: p.reference }))
                 .collect();
             if parts.is_empty() {
                 eprintln!("{}", if only.is_some() { "no such part (or it did not build)" } else { "nothing to render" });
@@ -145,13 +150,11 @@ fn main() -> ExitCode {
             } else if apart {
                 header += &format!("{} PARTS SIDE BY SIDE (NOT WHERE THEY ARE)", parts.len());
             } else {
+                let colours = view::colour_names(&parts);
                 let names: Vec<String> = parts
                     .iter()
-                    .enumerate()
-                    .map(|(k, p)| {
-                        let r = model.parts.iter().any(|m| m.name == p.name && m.reference);
-                        format!("{}{} {}", p.name.to_uppercase(), if r { " (REFERENCE)" } else { "" }, view::PART_COLOURS[k % 5])
-                    })
+                    .zip(&colours)
+                    .map(|(p, c)| format!("{}{} {c}", p.name.to_uppercase(), if p.reference { " (REFERENCE)" } else { "" }))
                     .collect();
                 header += &format!("ASSEMBLED: {}", names.join(", "));
             }

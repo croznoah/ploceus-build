@@ -287,3 +287,5 @@ Still open after this round:
 - How an object works under load and flow (finding 75): the only failures left on the held-out set. A tool answer (a tip-over or pull-out check, a path for falling or flowing things) rather than more prompt.
 - `fit(part, clearance)` and screw joints: not needed by any failure so far.
 - Remembered product dimensions (finding 80) still want a verified parts library.
+
+Reference parts are now drawn as a gray see-through ghost (as in the old app) and skipped by `--stl`. Check run ref1/ref1b: knob and desk system pass; the Pi case failed on remembered Pi 4 hole and connector positions (finding 80 again: the agent left the board's holes off the reference part and used a centred `corners()` for an off-centre pattern), not on the new look. No agent mentioned the ghosting as confusing.
