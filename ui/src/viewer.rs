@@ -1,0 +1,1126 @@
+//! The 3D viewer: a small wgpu renderer drawing into an offscreen texture that
+//! egui shows as an image. It re-renders only when the camera, size or scene
+//! changes, so an idle model costs nothing. Lighting follows the old three.js
+//! viewer (hemisphere 1.6, key 2.2, fill 0.7; Z up; 32° field of view).
+
+use std::collections::HashMap;
+
+use egui::Color32;
+use egui_wgpu::wgpu;
+use glam::{Mat4, Vec3, vec3};
+use wgpu::util::DeviceExt;
+
+use crate::data::ModelKind;
+use crate::models::{self, ModelPart};
+use crate::theme::shades;
+
+const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+const SAMPLES: u32 = 4;
+const SLOT: u64 = 256;
+const SHADOW_TAPS: usize = 16;
+/// Uniform slots for per-part draws (offset, tint), after the shadow taps.
+const MAX_PARTS: usize = 48;
+/// The base slot, the shadow taps, the parts and the bed.
+const SLOTS: usize = 1 + SHADOW_TAPS + MAX_PARTS + 1;
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Uniforms {
+    view_proj: [[f32; 4]; 4],
+    eye: [f32; 4],
+    bg_a: [f32; 4],
+    bg_b: [f32; 4],
+    /// x: unused, y: width px, z: height px, w: clip plane enabled
+    params: [f32; 4],
+    /// xy: clip-space shadow offset (px), z: alpha per tap
+    jitter: [f32; 4],
+    clip: [f32; 4],
+    /// Per-part translation (xyz).
+    offset: [f32; 4],
+    /// rgb mixed over the part's colour by `a`.
+    tint: [f32; 4],
+    /// x: draw reference parts opaque, y: stress colouring, z/w: stress z range.
+    extra: [f32; 4],
+    /// x: this part's opacity (faces), y: its edges' opacity.
+    fade: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct TriVertex {
+    pos: [f32; 3],
+    normal: [f32; 3],
+    color: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct LineVertex {
+    pos: [f32; 3],
+    color: [f32; 4],
+}
+
+const SHADER: &str = r#"
+struct U {
+    view_proj: mat4x4<f32>,
+    eye: vec4<f32>,
+    bg_a: vec4<f32>,
+    bg_b: vec4<f32>,
+    params: vec4<f32>,
+    jitter: vec4<f32>,
+    clip: vec4<f32>,
+    offset: vec4<f32>,
+    tint: vec4<f32>,
+    extra: vec4<f32>,
+    fade: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> u: U;
+
+struct MIn { @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec4<f32> };
+struct MOut { @builtin(position) clip: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>, @location(2) world: vec3<f32> };
+
+@vertex fn vs_mesh(v: MIn) -> MOut {
+    var o: MOut;
+    let p = v.pos + u.offset.xyz;
+    o.clip = u.view_proj * vec4<f32>(p, 1.0);
+    o.normal = v.normal;
+    o.color = v.color;
+    o.world = p;
+    return o;
+}
+
+// A smooth fake stress field over the part, through a turbo-like colormap.
+fn stress(p: vec3<f32>) -> vec3<f32> {
+    let h = clamp((p.z - u.extra.z) / max(u.extra.w - u.extra.z, 1.0), 0.0, 1.0);
+    // Mostly low, with a mottled field and hot spots along the top rim (where a
+    // pulled-off lid would load the rails).
+    let ripple = 0.5 + 0.5 * sin(p.x * 0.21 + cos(p.y * 0.3) * 2.0) * cos(p.y * 0.17 + p.z * 0.13);
+    let rim = smoothstep(0.82, 1.0, h) * (0.55 + 0.45 * sin(p.x * 0.35));
+    let s = clamp(0.06 + ripple * 0.16 + rim * 0.5, 0.0, 1.0);
+    let c0 = vec3<f32>(0.19, 0.29, 0.86);
+    let c1 = vec3<f32>(0.10, 0.75, 0.88);
+    let c2 = vec3<f32>(0.36, 0.85, 0.34);
+    let c3 = vec3<f32>(0.98, 0.80, 0.18);
+    let c4 = vec3<f32>(0.90, 0.22, 0.16);
+    var c = mix(c0, c1, clamp(s * 4.0, 0.0, 1.0));
+    c = mix(c, c2, clamp(s * 4.0 - 1.0, 0.0, 1.0));
+    c = mix(c, c3, clamp(s * 4.0 - 2.0, 0.0, 1.0));
+    c = mix(c, c4, clamp(s * 4.0 - 3.0, 0.0, 1.0));
+    return pow(c, vec3<f32>(2.2));
+}
+
+fn clipped(p: vec3<f32>) -> bool {
+    return u.params.w > 0.5 && dot(p, u.clip.xyz) > u.clip.w;
+}
+
+@fragment fn fs_mesh(i: MOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    if (clipped(i.world)) { discard; }
+    if (!front) {
+        // Interior exposed by a section cut shows as gray.
+        return vec4<f32>(0.254, 0.266, 0.296, 1.0) * select(i.color.a, 1.0, u.extra.x > 0.5) * u.fade.x;
+    }
+    let n = normalize(i.normal);
+    var base = mix(i.color.rgb, u.tint.rgb, u.tint.a);
+    var alpha = i.color.a;
+    if (u.extra.x > 0.5) { alpha = 1.0; }
+    alpha *= u.fade.x;
+    if (u.extra.y > 0.5) { base = stress(i.world); }
+    let ground = vec3<f32>(0.0578, 0.0685, 0.0908);
+    let hemi = mix(ground, vec3<f32>(1.0), 0.5 * n.z + 0.5) * 1.6;
+    let lk = normalize(vec3<f32>(1.0, -1.4, 2.0));
+    let lf = normalize(vec3<f32>(-1.5, 1.0, 0.6));
+    let nk = max(dot(n, lk), 0.0);
+    let direct = 2.2 * nk + 0.7 * max(dot(n, lf), 0.0);
+    var c = base * (hemi + vec3<f32>(direct)) / 3.14159;
+    let v = normalize(u.eye.xyz - i.world);
+    let h = normalize(lk + v);
+    c += vec3<f32>(pow(max(dot(n, h), 0.0), 9.0) * 0.16 * nk);
+    return vec4<f32>(c * alpha, alpha);
+}
+
+@fragment fn fs_flat(i: MOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(i.color.rgb * i.color.a, i.color.a);
+}
+
+@vertex fn vs_shadow(v: MIn) -> MOut {
+    var o: MOut;
+    let c = u.view_proj * vec4<f32>(v.pos, 1.0);
+    let px = vec2<f32>(2.0 / u.params.y, -2.0 / u.params.z);
+    o.clip = vec4<f32>(c.xy + u.jitter.xy * px * c.w, c.z, c.w);
+    o.normal = v.normal;
+    o.color = v.color;
+    o.world = v.pos;
+    return o;
+}
+
+@fragment fn fs_shadow(i: MOut) -> @location(0) vec4<f32> {
+    let a = u.jitter.z;
+    return vec4<f32>(vec3<f32>(0.0168, 0.0137, 0.0395) * a, a);
+}
+
+struct LIn { @location(0) pos: vec3<f32>, @location(1) color: vec4<f32> };
+struct LOut { @builtin(position) clip: vec4<f32>, @location(0) color: vec4<f32>, @location(1) world: vec3<f32> };
+
+@vertex fn vs_line(v: LIn) -> LOut {
+    var o: LOut;
+    let p = v.pos + u.offset.xyz;
+    o.clip = u.view_proj * vec4<f32>(p, 1.0);
+    o.color = v.color;
+    o.world = p;
+    return o;
+}
+
+@fragment fn fs_line(i: LOut) -> @location(0) vec4<f32> {
+    if (clipped(i.world)) { discard; }
+    let a = i.color.a * u.fade.y;
+    return vec4<f32>(i.color.rgb * a, a);
+}
+
+fn to_linear(c: vec3<f32>) -> vec3<f32> {
+    let lo = c / 12.92;
+    let hi = pow((c + 0.055) / 1.055, vec3<f32>(2.4));
+    return select(hi, lo, c <= vec3<f32>(0.04045));
+}
+
+struct BOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
+
+@vertex fn vs_bg(@builtin(vertex_index) i: u32) -> BOut {
+    var o: BOut;
+    let x = f32((i << 1u) & 2u);
+    let y = f32(i & 2u);
+    o.clip = vec4<f32>(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0);
+    o.uv = vec2<f32>(x, y);
+    return o;
+}
+
+// CSS radial-gradient(circle at 50% 30%, a, b 80%), interpolated in sRGB like the browser.
+@fragment fn fs_bg(i: BOut) -> @location(0) vec4<f32> {
+    let size = u.params.yz;
+    let p = i.uv * size;
+    let c = vec2<f32>(0.5, 0.3) * size;
+    let r = length(max(c, size - c));
+    let t = clamp(length(p - c) / (r * 0.8), 0.0, 1.0);
+    return vec4<f32>(to_linear(mix(u.bg_a.rgb, u.bg_b.rgb, t)), 1.0);
+}
+"#;
+
+/// sRGB Color32 → linear rgba with straight alpha.
+fn lin(c: Color32, alpha: f32) -> [f32; 4] {
+    let f = |v: u8| {
+        let v = v as f32 / 255.0;
+        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    };
+    [f(c.r()), f(c.g()), f(c.b()), alpha]
+}
+
+fn srgb(c: Color32) -> [f32; 4] {
+    [c.r() as f32 / 255.0, c.g() as f32 / 255.0, c.b() as f32 / 255.0, 1.0]
+}
+
+// ---------------------------------------------------------------- camera
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub dist: f32,
+    pub target: Vec3,
+    /// Vertical field of view in degrees.
+    pub fov: f32,
+}
+
+impl Camera {
+    /// The old viewer's iso direction [1, -1, 0.8].
+    pub fn iso() -> Self {
+        Self { yaw: -45f32.to_radians(), pitch: (0.8f32 / 2f32.sqrt()).atan(), dist: 200.0, target: Vec3::ZERO, fov: 32.0 }
+    }
+
+    pub fn dir(&self) -> Vec3 {
+        vec3(self.pitch.cos() * self.yaw.cos(), self.pitch.cos() * self.yaw.sin(), self.pitch.sin())
+    }
+
+    pub fn eye(&self) -> Vec3 {
+        self.target + self.dir() * self.dist
+    }
+
+    fn vfov(&self, aspect: f32) -> f32 {
+        let half = (self.fov / 2.0).to_radians();
+        2.0 * (half.tan() / aspect.min(1.0)).atan()
+    }
+
+    /// Frame the box so its bounding sphere fills the view with some margin.
+    pub fn fit(&mut self, lo: Vec3, hi: Vec3, aspect: f32, margin: f32) {
+        self.target = (lo + hi) / 2.0;
+        let r = (hi - lo).length() / 2.0;
+        let half = self.vfov(aspect) / 2.0;
+        let half_h = (half.tan() * aspect).atan().min(half);
+        self.dist = r / half_h.sin() * margin;
+    }
+
+    pub fn view_proj(&self, aspect: f32) -> Mat4 {
+        let view = look_at_rh(self.eye(), self.target, Vec3::Z);
+        let near = (self.dist * 0.02).max(0.05);
+        let proj = perspective_rh(self.vfov(aspect), aspect, near, self.dist * 50.0 + 2000.0);
+        proj * view
+    }
+
+    /// Orbit by a pointer drag in points.
+    pub fn orbit(&mut self, dx: f32, dy: f32) {
+        self.yaw -= dx * 0.008;
+        self.pitch = (self.pitch + dy * 0.008).clamp(-1.55, 1.55);
+    }
+
+    pub fn pan(&mut self, dx: f32, dy: f32, height_px: f32) {
+        let per_px = 2.0 * self.dist * (self.fov.to_radians() / 2.0).tan() / height_px.max(1.0);
+        let fwd = -self.dir();
+        let right = fwd.cross(Vec3::Z).normalize_or_zero();
+        let up = right.cross(fwd).normalize_or_zero();
+        self.target += (-right * dx + up * dy) * per_px;
+    }
+
+    pub fn zoom(&mut self, factor: f32) {
+        self.dist = (self.dist * factor).clamp(5.0, 20000.0);
+    }
+
+    /// Project a world point into a rect of `size` (points), y down.
+    pub fn project(&self, p: Vec3, size: egui::Vec2) -> Option<egui::Pos2> {
+        let c = self.view_proj(size.x / size.y) * p.extend(1.0);
+        if c.w <= 0.0 {
+            return None;
+        }
+        let n = c.truncate() / c.w;
+        Some(egui::pos2((n.x * 0.5 + 0.5) * size.x, (0.5 - n.y * 0.5) * size.y))
+    }
+
+    /// The world-space ray through a point of a rect of `size` (points, y down).
+    pub fn ray(&self, at: egui::Pos2, size: egui::Vec2) -> (Vec3, Vec3) {
+        let inv = self.view_proj(size.x / size.y).inverse();
+        let nx = at.x / size.x * 2.0 - 1.0;
+        let ny = 1.0 - at.y / size.y * 2.0;
+        let a = inv * glam::vec4(nx, ny, 0.0, 1.0);
+        let b = inv * glam::vec4(nx, ny, 1.0, 1.0);
+        let (a, b) = (a.truncate() / a.w, b.truncate() / b.w);
+        (a, (b - a).normalize_or_zero())
+    }
+
+    /// Turn to one of the named views of the view cube (front, right, top, ...).
+    pub fn face(&mut self, name: &str) {
+        let (yaw, pitch) = match name {
+            "front" => (-std::f32::consts::FRAC_PI_2, 0.0),
+            "back" => (std::f32::consts::FRAC_PI_2, 0.0),
+            "right" => (0.0, 0.0),
+            "left" => (std::f32::consts::PI, 0.0),
+            "top" => (-std::f32::consts::FRAC_PI_2, 1.55),
+            "bottom" => (-std::f32::consts::FRAC_PI_2, -1.55),
+            _ => return,
+        };
+        self.yaw = yaw;
+        self.pitch = pitch;
+    }
+}
+
+fn look_at_rh(eye: Vec3, center: Vec3, up: Vec3) -> Mat4 {
+    let f = (center - eye).normalize();
+    let s = f.cross(up).normalize_or(Vec3::X);
+    let u = s.cross(f);
+    Mat4::from_cols(
+        glam::vec4(s.x, u.x, -f.x, 0.0),
+        glam::vec4(s.y, u.y, -f.y, 0.0),
+        glam::vec4(s.z, u.z, -f.z, 0.0),
+        glam::vec4(-s.dot(eye), -u.dot(eye), f.dot(eye), 1.0),
+    )
+}
+
+/// Right-handed perspective with a 0..1 depth range (wgpu).
+fn perspective_rh(fov_y: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
+    let h = 1.0 / (fov_y / 2.0).tan();
+    let w = h / aspect;
+    let r = far / (near - far);
+    Mat4::from_cols(
+        glam::vec4(w, 0.0, 0.0, 0.0),
+        glam::vec4(0.0, h, 0.0, 0.0),
+        glam::vec4(0.0, 0.0, r, -1.0),
+        glam::vec4(0.0, 0.0, r * near, 0.0),
+    )
+}
+
+// ---------------------------------------------------------------- GPU model
+
+struct GpuPart {
+    name: &'static str,
+    reference: bool,
+    lo: Vec3,
+    hi: Vec3,
+    tris: wgpu::Buffer,
+    tri_n: u32,
+    edges: wgpu::Buffer,
+    edge_n: u32,
+}
+
+pub struct GpuModel {
+    parts: Vec<GpuPart>,
+    pub lo: Vec3,
+    pub hi: Vec3,
+    /// Bounds of every part, references included (the bed sits under these).
+    pub all_lo: Vec3,
+    pub all_hi: Vec3,
+    /// Bed buffers per (dark, size, empty), built at the origin; drawn moved to `bed_at`.
+    grid: HashMap<(bool, [u32; 3], bool), (wgpu::Buffer, u32, wgpu::Buffer, u32)>,
+}
+
+fn tri_vertices(parts: &ModelPart, color: Color32, alpha: f32) -> Vec<TriVertex> {
+    let mut out = vec![];
+    for (m, shade) in &parts.meshes {
+        let c = if *shade == 1.0 { color } else { Color32::from_rgb((color.r() as f32 * shade) as u8, (color.g() as f32 * shade) as u8, (color.b() as f32 * shade) as u8) };
+        let col = lin(c, alpha);
+        for t in &m.tris {
+            let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero().to_array();
+            for v in t {
+                out.push(TriVertex { pos: v.to_array(), normal: n, color: col });
+            }
+        }
+    }
+    out
+}
+
+/// The design's canvas: a w×d bed with a 10 mm grid and the build-volume outline.
+/// With `volume` (an empty canvas) the build volume's outline shows too.
+fn bed(center: Vec3, z: f32, dark: bool, (w, d, h): (f32, f32, f32), volume: bool) -> (Vec<TriVertex>, Vec<LineVertex>) {
+    let hex = |v: u32| Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+    let o = vec3(center.x, center.y, z);
+    let plate_c = lin(hex(if dark { 0x18181b } else { 0xffffff }), if dark { 0.9 } else { 0.95 });
+    let p = |x: f32, y: f32, zz: f32| (o + vec3(x, y, zz)).to_array();
+    let n = [0.0, 0.0, 1.0];
+    let tri = [(-w / 2.0, -d / 2.0), (w / 2.0, -d / 2.0), (w / 2.0, d / 2.0), (-w / 2.0, -d / 2.0), (w / 2.0, d / 2.0), (-w / 2.0, d / 2.0)]
+        .iter()
+        .map(|&(x, y)| TriVertex { pos: p(x, y, -0.05), normal: n, color: plate_c })
+        .collect();
+    let mut lines = vec![];
+    let minor = lin(hex(if dark { 0x2c2c31 } else { 0xe6e7ea }), 1.0);
+    let major = lin(hex(if dark { 0x3a3a40 } else { 0xd3d4d9 }), 1.0);
+    let mut x = -w / 2.0;
+    while x <= w / 2.0 + 0.01 {
+        let c = if (x % 50.0).abs() < 0.01 { major } else { minor };
+        lines.push(LineVertex { pos: p(x, -d / 2.0, 0.0), color: c });
+        lines.push(LineVertex { pos: p(x, d / 2.0, 0.0), color: c });
+        x += 10.0;
+    }
+    let mut y = -d / 2.0;
+    while y <= d / 2.0 + 0.01 {
+        let c = if (y % 50.0).abs() < 0.01 { major } else { minor };
+        lines.push(LineVertex { pos: p(-w / 2.0, y, 0.0), color: c });
+        lines.push(LineVertex { pos: p(w / 2.0, y, 0.0), color: c });
+        y += 10.0;
+    }
+    // Volume outline and bed border.
+    let edge = lin(hex(if dark { 0x55555d } else { 0xb9bac1 }), 0.35);
+    let corners = [(-w / 2.0, -d / 2.0), (w / 2.0, -d / 2.0), (w / 2.0, d / 2.0), (-w / 2.0, d / 2.0)];
+    for i in (0..4).filter(|_| volume) {
+        let (a, b) = (corners[i], corners[(i + 1) % 4]);
+        lines.push(LineVertex { pos: p(a.0, a.1, h), color: edge });
+        lines.push(LineVertex { pos: p(b.0, b.1, h), color: edge });
+        lines.push(LineVertex { pos: p(a.0, a.1, 0.0), color: edge });
+        lines.push(LineVertex { pos: p(a.0, a.1, h), color: edge });
+    }
+    let border = lin(hex(if dark { 0x6a6a73 } else { 0xa9aab1 }), 0.9);
+    for i in 0..4 {
+        let (a, b) = (corners[i], corners[(i + 1) % 4]);
+        lines.push(LineVertex { pos: p(a.0, a.1, 0.0), color: border });
+        lines.push(LineVertex { pos: p(b.0, b.1, 0.0), color: border });
+    }
+    (tri, lines)
+}
+
+// ---------------------------------------------------------------- render target
+
+pub struct Target {
+    pub size: [u32; 2],
+    /// Held so the texture outlives every view of it.
+    _color: wgpu::Texture,
+    color_view: wgpu::TextureView,
+    /// The same texture as gamma-space Rgba8Unorm, for egui.
+    egui_view: wgpu::TextureView,
+    msaa_view: wgpu::TextureView,
+    depth_view: wgpu::TextureView,
+    pub tex: Option<egui::TextureId>,
+}
+
+impl Target {
+    fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
+        let ext = wgpu::Extent3d { width: size[0].max(1), height: size[1].max(1), depth_or_array_layers: 1 };
+        let mk = |format, samples, usage| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("viewer"),
+                size: ext,
+                mip_level_count: 1,
+                sample_count: samples,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                // egui samples textures as gamma-space Rgba8Unorm.
+                view_formats: if format == COLOR_FORMAT { &[wgpu::TextureFormat::Rgba8Unorm] } else { &[] },
+            })
+        };
+        let color = mk(COLOR_FORMAT, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let msaa = mk(COLOR_FORMAT, SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT);
+        let depth = mk(DEPTH_FORMAT, SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT);
+        Self {
+            size,
+            color_view: color.create_view(&Default::default()),
+            egui_view: color.create_view(&wgpu::TextureViewDescriptor { format: Some(wgpu::TextureFormat::Rgba8Unorm), ..Default::default() }),
+            _color: color,
+            msaa_view: msaa.create_view(&Default::default()),
+            depth_view: depth.create_view(&Default::default()),
+            tex: None,
+        }
+    }
+}
+
+// ---------------------------------------------------------------- renderer
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct RenderOpts {
+    /// Paint the viewer background gradient (otherwise transparent).
+    pub background: Option<(Color32, Color32)>,
+    pub grid: bool,
+    pub dark: bool,
+    pub edges: bool,
+    pub hidden: Vec<&'static str>,
+    /// Drop shadow (thumbnails): offset y and blur in px.
+    pub shadow: Option<(f32, f32)>,
+    /// Section plane: normal and offset (keep the side where dot(p, n) <= d).
+    pub clip: Option<(Vec3, f32)>,
+    /// Per-part translations (print layout, exploded view).
+    pub offsets: Vec<(&'static str, Vec3)>,
+    /// Per-part colour overlays: colour and amount.
+    pub tints: Vec<(&'static str, Color32, f32)>,
+    /// Draw reference parts solid (part previews).
+    pub opaque_refs: bool,
+    /// Colour by a (fake) stress field instead of the theme.
+    pub stress: bool,
+    /// Build volume w × d × h (mm).
+    pub bed: (f32, f32, f32),
+    /// Where the bed sits (x, y centre and z); by default under every part.
+    pub bed_at: Option<Vec3>,
+    /// Per-part opacity (focus dimming, layout cross-fades); 1 when absent.
+    pub opacity: Vec<(&'static str, f32)>,
+}
+
+fn part_opacity(o: &RenderOpts, name: &str) -> f32 {
+    o.opacity.iter().find(|(n, _)| *n == name).map(|(_, a)| a.clamp(0.0, 1.0)).unwrap_or(1.0)
+}
+
+impl Default for RenderOpts {
+    fn default() -> Self {
+        Self {
+            background: None,
+            grid: false,
+            dark: false,
+            edges: true,
+            hidden: vec![],
+            shadow: None,
+            clip: None,
+            offsets: vec![],
+            tints: vec![],
+            opaque_refs: false,
+            stress: false,
+            bed: (220.0, 220.0, 250.0),
+            bed_at: None,
+            opacity: vec![],
+        }
+    }
+}
+
+pub struct Renderer {
+    /// The backdrop blur, shared with the page behind modals.
+    pub blur: crate::blur::Blur,
+    mesh: wgpu::RenderPipeline,
+    see_through: wgpu::RenderPipeline,
+    flat: wgpu::RenderPipeline,
+    lines: wgpu::RenderPipeline,
+    bg: wgpu::RenderPipeline,
+    shadow: wgpu::RenderPipeline,
+    uniforms: wgpu::Buffer,
+    bind: wgpu::BindGroup,
+    models: HashMap<(ModelKind, u32), GpuModel>,
+}
+
+impl Renderer {
+    pub fn new(device: &wgpu::Device) -> Self {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("viewer"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
+        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("viewer"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: wgpu::BufferSize::new(std::mem::size_of::<Uniforms>() as u64),
+                },
+                count: None,
+            }],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("viewer"), bind_group_layouts: &[Some(&bgl)], immediate_size: 0 });
+        let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("viewer uniforms"),
+            size: SLOT * SLOTS as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("viewer"),
+            layout: &bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &uniforms, offset: 0, size: wgpu::BufferSize::new(std::mem::size_of::<Uniforms>() as u64) }),
+            }],
+        });
+        let tri_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<TriVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4],
+        };
+        let line_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<LineVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
+        };
+        let blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+        let pipe = |label: &str,
+                    vs: &str,
+                    fs: &str,
+                    buffers: &[Option<wgpu::VertexBufferLayout>],
+                    topology: wgpu::PrimitiveTopology,
+                    cull: Option<wgpu::Face>,
+                    depth_write: bool,
+                    compare: wgpu::CompareFunction,
+                    bias: wgpu::DepthBiasState| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), buffers, compilation_options: Default::default() },
+                primitive: wgpu::PrimitiveState { topology, cull_mode: cull, ..Default::default() },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(depth_write),
+                    depth_compare: Some(compare),
+                    stencil: Default::default(),
+                    bias,
+                }),
+                multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(fs),
+                    targets: &[Some(wgpu::ColorTargetState { format: COLOR_FORMAT, blend, write_mask: wgpu::ColorWrites::ALL })],
+                    compilation_options: Default::default(),
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        use wgpu::CompareFunction as C;
+        use wgpu::PrimitiveTopology as P;
+        let offset = wgpu::DepthBiasState { constant: 2, slope_scale: 1.0, clamp: 0.0 };
+        let none = wgpu::DepthBiasState::default();
+        Self {
+            blur: crate::blur::Blur::new(device),
+            // Back faces stay so a section cut shows the interior in gray.
+            mesh: pipe("mesh", "vs_mesh", "fs_mesh", &[Some(tri_layout.clone())], P::TriangleList, None, true, C::Less, offset),
+            see_through: pipe("see-through", "vs_mesh", "fs_mesh", &[Some(tri_layout.clone())], P::TriangleList, Some(wgpu::Face::Back), false, C::Less, none),
+            flat: pipe("flat", "vs_mesh", "fs_flat", &[Some(tri_layout.clone())], P::TriangleList, None, false, C::Less, none),
+            lines: pipe("lines", "vs_line", "fs_line", &[Some(line_layout)], P::LineList, None, false, C::LessEqual, none),
+            bg: pipe("bg", "vs_bg", "fs_bg", &[], P::TriangleList, None, false, C::Always, none),
+            shadow: pipe("shadow", "vs_shadow", "fs_shadow", &[Some(tri_layout)], P::TriangleList, Some(wgpu::Face::Back), false, C::Always, none),
+            uniforms,
+            bind,
+            models: HashMap::new(),
+        }
+    }
+
+    /// Upload (once) the dummy model of `kind` in `theme`'s shades.
+    pub fn model(&mut self, device: &wgpu::Device, kind: ModelKind, theme: Color32) -> &GpuModel {
+        let key = (kind, u32::from_be_bytes(theme.to_array()));
+        self.models.entry(key).or_insert_with(|| {
+            let parts = models::build(kind);
+            let (lo, hi) = models::bounds(&parts);
+            let printed = parts.iter().filter(|p| !p.reference).count();
+            let colors = shades(theme, printed);
+            let mut ci = 0;
+            let edge_c = lin(Color32::from_rgb(0x1a, 0x14, 0x10), 0.55);
+            let gpu_parts: Vec<GpuPart> = parts
+                .iter()
+                .map(|p| {
+                    let (color, alpha) = if p.reference {
+                        (Color32::from_rgb(0x9a, 0xa0, 0xaa), 0.28)
+                    } else {
+                        ci += 1;
+                        (colors[ci - 1], 1.0)
+                    };
+                    let verts = tri_vertices(p, color, alpha);
+                    let meshes: Vec<&models::Mesh> = p.meshes.iter().map(|(m, _)| m).collect();
+                    let edges: Vec<LineVertex> = if p.reference {
+                        vec![]
+                    } else {
+                        models::feature_edges(&meshes, 28.0)
+                            .iter()
+                            .flat_map(|e| [LineVertex { pos: e[0].to_array(), color: edge_c }, LineVertex { pos: e[1].to_array(), color: edge_c }])
+                            .collect()
+                    };
+                    let (plo, phi) = models::bounds(std::slice::from_ref(p));
+                    GpuPart {
+                        name: p.name,
+                        reference: p.reference,
+                        lo: plo,
+                        hi: phi,
+                        tri_n: verts.len() as u32,
+                        tris: buffer(device, &verts),
+                        edge_n: edges.len() as u32,
+                        edges: buffer(device, &edges),
+                    }
+                })
+                .collect();
+            let (mut all_lo, mut all_hi) = (lo, hi);
+            for p in &gpu_parts {
+                let p: &GpuPart = p;
+                all_lo = all_lo.min(p.lo);
+                all_hi = all_hi.max(p.hi);
+            }
+            GpuModel { parts: gpu_parts, lo, hi, all_lo, all_hi, grid: HashMap::new() }
+        })
+    }
+
+    /// Draw `model` into `target` (resized to `size` px) and return the egui texture.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render(
+        &mut self,
+        rs: &egui_wgpu::RenderState,
+        target: &mut Option<Target>,
+        size: [u32; 2],
+        kind: ModelKind,
+        theme: Color32,
+        cam: &Camera,
+        o: &RenderOpts,
+    ) -> egui::TextureId {
+        let device = &rs.device;
+        let size = [size[0].clamp(1, 8192), size[1].clamp(1, 8192)];
+        if target.as_ref().is_none_or(|t| t.size != size) {
+            let mut t = Target::new(device, size);
+            let mut r = rs.renderer.write();
+            let id = match target.as_ref().and_then(|old| old.tex) {
+                Some(id) => {
+                    r.update_egui_texture_from_wgpu_texture(device, &t.egui_view, wgpu::FilterMode::Linear, id);
+                    id
+                }
+                None => r.register_native_texture(device, &t.egui_view, wgpu::FilterMode::Linear),
+            };
+            t.tex = Some(id);
+            *target = Some(t);
+        }
+        let t = target.as_ref().unwrap();
+        self.model(device, kind, theme);
+        let key = (kind, u32::from_be_bytes(theme.to_array()));
+        // Bed grid buffers, per theme.
+        let mut grid_key = None;
+        if o.grid {
+            let m = self.models.get_mut(&key).unwrap();
+            let empty = m.parts.is_empty();
+            let (lo, hi) = if empty { (Vec3::ZERO, Vec3::ZERO) } else { (m.all_lo, m.all_hi) };
+            let at = o.bed_at.unwrap_or_else(|| {
+                let c = (m.all_lo + m.all_hi) / 2.0;
+                vec3(c.x, c.y, m.all_lo.z - 0.02)
+            });
+            let _ = (lo, hi);
+            let bk = (o.dark, [o.bed.0.to_bits(), o.bed.1.to_bits(), o.bed.2.to_bits()], empty);
+            m.grid.entry(bk).or_insert_with(|| {
+                let (tri, lines) = bed(Vec3::ZERO, 0.0, o.dark, o.bed, empty);
+                (buffer(device, &tri), tri.len() as u32, buffer(device, &lines), lines.len() as u32)
+            });
+            grid_key = Some((bk, if empty { Vec3::ZERO } else { at }));
+        }
+        let model = &self.models[&key];
+        let aspect = size[0] as f32 / size[1] as f32;
+        let base = Uniforms {
+            view_proj: cam.view_proj(aspect).to_cols_array_2d(),
+            eye: cam.eye().extend(1.0).to_array(),
+            bg_a: o.background.map(|b| srgb(b.0)).unwrap_or_default(),
+            bg_b: o.background.map(|b| srgb(b.1)).unwrap_or_default(),
+            params: [0.0, size[0] as f32, size[1] as f32, if o.clip.is_some() { 1.0 } else { 0.0 }],
+            jitter: [0.0; 4],
+            clip: o.clip.map(|(n, d)| n.extend(d).to_array()).unwrap_or_default(),
+            offset: [0.0; 4],
+            tint: [0.0; 4],
+            extra: [if o.opaque_refs { 1.0 } else { 0.0 }, if o.stress { 1.0 } else { 0.0 }, model.lo.z, model.hi.z],
+            fade: [1.0, 1.0, 0.0, 0.0],
+        };
+        let mut slots = vec![0u8; (SLOT as usize) * SLOTS];
+        let put = |slots: &mut Vec<u8>, i: usize, u: &Uniforms| {
+            let b = bytemuck::bytes_of(u);
+            slots[i * SLOT as usize..i * SLOT as usize + b.len()].copy_from_slice(b);
+        };
+        put(&mut slots, 0, &base);
+        if let Some((dy, blur)) = o.shadow {
+            // A soft silhouette: jittered copies on a disc, together ~14% opaque.
+            let a = 1.0 - (1.0f32 - 0.14).powf(1.0 / SHADOW_TAPS as f32);
+            for i in 0..SHADOW_TAPS {
+                let ang = i as f32 * 2.399963;
+                let r = blur * 0.55 * ((i as f32 + 0.5) / SHADOW_TAPS as f32).sqrt();
+                let mut u = base;
+                u.jitter = [ang.cos() * r, dy + ang.sin() * r, a, 0.0];
+                put(&mut slots, i + 1, &u);
+            }
+        }
+        // One slot per part: its offset and tint.
+        let part_slot = |i: usize| ((1 + SHADOW_TAPS + i.min(MAX_PARTS - 1)) as u64 * SLOT) as u32;
+        for (i, gp) in model.parts.iter().enumerate().take(MAX_PARTS) {
+            let mut u = base;
+            if let Some((_, off)) = o.offsets.iter().find(|(n, _)| *n == gp.name) {
+                u.offset = off.extend(0.0).to_array();
+            }
+            if let Some((_, c, a)) = o.tints.iter().find(|(n, _, _)| *n == gp.name) {
+                let l = lin(*c, 1.0);
+                u.tint = [l[0], l[1], l[2], *a];
+            }
+            let f = part_opacity(o, gp.name);
+            // Edges dim a little less than faces (`setFocus`: 0.15 vs 0.12).
+            u.fade = [f, if f < 1.0 { 1.0 - (1.0 - f) * (0.85 / 0.88) } else { 1.0 }, 0.0, 0.0];
+            put(&mut slots, 1 + SHADOW_TAPS + i, &u);
+        }
+        // The bed, moved to where it sits.
+        let bed_slot = ((1 + SHADOW_TAPS + MAX_PARTS) as u64 * SLOT) as u32;
+        if let Some((_, at)) = grid_key {
+            let mut u = base;
+            u.offset = at.extend(0.0).to_array();
+            put(&mut slots, 1 + SHADOW_TAPS + MAX_PARTS, &u);
+        }
+        rs.queue.write_buffer(&self.uniforms, 0, &slots);
+
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("viewer") });
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("viewer"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &t.msaa_view,
+                    depth_slice: None,
+                    resolve_target: Some(&t.color_view),
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Discard },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &t.depth_view,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &self.bind, &[0]);
+            if o.background.is_some() {
+                pass.set_pipeline(&self.bg);
+                pass.draw(0..3, 0..1);
+            }
+            let shown = |p: &&GpuPart| !o.hidden.contains(&p.name);
+            if o.shadow.is_some() {
+                pass.set_pipeline(&self.shadow);
+                for i in 0..SHADOW_TAPS {
+                    pass.set_bind_group(0, &self.bind, &[((i + 1) as u64 * SLOT) as u32]);
+                    for p in model.parts.iter().filter(shown).filter(|p| !p.reference) {
+                        pass.set_vertex_buffer(0, p.tris.slice(..));
+                        pass.draw(0..p.tri_n, 0..1);
+                    }
+                }
+                pass.set_bind_group(0, &self.bind, &[0]);
+            }
+            if o.grid {
+                if let Some((plate, plate_n, lines, lines_n)) = grid_key.and_then(|(k, _)| model.grid.get(&k)) {
+                    pass.set_bind_group(0, &self.bind, &[bed_slot]);
+                    pass.set_pipeline(&self.flat);
+                    pass.set_vertex_buffer(0, plate.slice(..));
+                    pass.draw(0..*plate_n, 0..1);
+                    pass.set_pipeline(&self.lines);
+                    pass.set_vertex_buffer(0, lines.slice(..));
+                    pass.draw(0..*lines_n, 0..1);
+                }
+            }
+            let parts: Vec<(usize, &GpuPart)> = model.parts.iter().enumerate().filter(|(_, p)| shown(p) && part_opacity(o, p.name) > 0.0).collect();
+            // A part fading (`setFocus`, a layout cross-fade) stops hiding what is
+            // behind it: it goes with the see-through pass.
+            let solid = |p: &GpuPart| (!p.reference || o.opaque_refs) && part_opacity(o, p.name) >= 1.0;
+            pass.set_pipeline(&self.mesh);
+            for (i, p) in parts.iter().filter(|(_, p)| solid(p)) {
+                pass.set_bind_group(0, &self.bind, &[part_slot(*i)]);
+                pass.set_vertex_buffer(0, p.tris.slice(..));
+                pass.draw(0..p.tri_n, 0..1);
+            }
+            if o.edges {
+                pass.set_pipeline(&self.lines);
+                for (i, p) in parts.iter().filter(|(_, p)| p.edge_n > 0) {
+                    pass.set_bind_group(0, &self.bind, &[part_slot(*i)]);
+                    pass.set_vertex_buffer(0, p.edges.slice(..));
+                    pass.draw(0..p.edge_n, 0..1);
+                }
+            }
+            {
+                pass.set_pipeline(&self.see_through);
+                for (i, p) in parts.iter().filter(|(_, p)| !solid(p)) {
+                    pass.set_bind_group(0, &self.bind, &[part_slot(*i)]);
+                    pass.set_vertex_buffer(0, p.tris.slice(..));
+                    pass.draw(0..p.tri_n, 0..1);
+                }
+            }
+        }
+        rs.queue.submit([enc.finish()]);
+        t.tex.unwrap()
+    }
+
+    /// Bounds of every part, references included (`contentBox`).
+    pub fn content_bounds(&self, kind: ModelKind, theme: Color32) -> Option<(Vec3, Vec3)> {
+        self.models.get(&(kind, u32::from_be_bytes(theme.to_array()))).map(|m| (m.all_lo, m.all_hi))
+    }
+
+    pub fn bounds(&self, kind: ModelKind, theme: Color32) -> Option<(Vec3, Vec3)> {
+        self.models.get(&(kind, u32::from_be_bytes(theme.to_array()))).map(|m| (m.lo, m.hi))
+    }
+
+    /// Every part's name, whether it is a reference, and its bounds.
+    pub fn parts_info(&mut self, device: &wgpu::Device, kind: ModelKind, theme: Color32) -> Vec<(&'static str, bool, Vec3, Vec3)> {
+        self.model(device, kind, theme).parts.iter().map(|p| (p.name, p.reference, p.lo, p.hi)).collect()
+    }
+}
+
+fn buffer<T: bytemuck::Pod>(device: &wgpu::Device, data: &[T]) -> wgpu::Buffer {
+    let bytes: &[u8] = if data.is_empty() { &[0u8; 16] } else { bytemuck::cast_slice(data) };
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("viewer mesh"), contents: bytes, usage: wgpu::BufferUsages::VERTEX })
+}
+
+// ---------------------------------------------------------------- a viewport widget
+
+/// One on-screen 3D view: its camera, target texture and redraw bookkeeping.
+pub struct View {
+    pub cam: Camera,
+    pub target: Option<Target>,
+    pub fitted: bool,
+    last: Option<(Camera, [u32; 2], ModelKind, u32, RenderOpts)>,
+    /// OrbitControls damping: orbit and pan (pointer points) still
+    /// to apply. Each 60th of a second applies `DAMPING` of it and keeps the rest.
+    inertia: (egui::Vec2, egui::Vec2),
+    /// Blurred copies of the last render for surfaces over it, per CSS blur px.
+    blurs: Vec<(f32, Option<crate::blur::Blurred>, bool)>,
+    /// Publish the blurred copies for `backdrop::paint` (off for a view that
+    /// only cross-fades over another).
+    pub backdrop: bool,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        Self { cam: Camera::iso(), target: None, fitted: false, last: None, inertia: Default::default(), blurs: vec![], backdrop: true }
+    }
+}
+
+/// OrbitControls `dampingFactor`.
+const DAMPING: f32 = 0.09;
+
+impl View {
+    /// Render if anything changed, then paint into `rect`. Handles orbit/pan/zoom on `resp`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        renderer: &mut Renderer,
+        rs: &egui_wgpu::RenderState,
+        rect: egui::Rect,
+        resp: &egui::Response,
+        kind: ModelKind,
+        theme: Color32,
+        o: RenderOpts,
+    ) {
+        let ppp = ui.ctx().pixels_per_point();
+        let size = [(rect.width() * ppp).round() as u32, (rect.height() * ppp).round() as u32];
+        renderer.model(&rs.device, kind, theme);
+        if !self.fitted {
+            self.cam = self.framed(renderer, kind, theme, rect.width() / rect.height(), Camera::iso().dir(), o.bed);
+            self.fitted = true;
+        }
+        // Drags feed the damped motion; it keeps going after release.
+        if resp.dragged_by(egui::PointerButton::Primary) {
+            self.inertia.0 += resp.drag_delta();
+        }
+        if resp.dragged_by(egui::PointerButton::Secondary) || resp.dragged_by(egui::PointerButton::Middle) {
+            self.inertia.1 += resp.drag_delta();
+        }
+        if self.inertia.0 != egui::Vec2::ZERO || self.inertia.1 != egui::Vec2::ZERO {
+            let dt = ui.input(|i| i.stable_dt).clamp(0.0, 0.1);
+            let keep = (1.0 - DAMPING).powf(dt * 60.0);
+            let (o_now, p_now) = (self.inertia.0 * (1.0 - keep), self.inertia.1 * (1.0 - keep));
+            self.cam.orbit(o_now.x, o_now.y);
+            self.cam.pan(p_now.x, p_now.y, rect.height());
+            self.inertia.0 *= keep;
+            self.inertia.1 *= keep;
+            // Stop once what is left would move the model well under a pixel.
+            if self.inertia.0.length() < 0.06 && self.inertia.1.length() < 0.1 {
+                self.inertia = Default::default();
+            } else {
+                ui.ctx().request_repaint();
+            }
+        }
+        if resp.hovered() {
+            let s = ui.input(|i| i.smooth_scroll_delta.y);
+            if s != 0.0 {
+                self.cam.zoom((-s * 0.0015).exp());
+            }
+        }
+        let key = (self.cam, size, kind, u32::from_be_bytes(theme.to_array()), o.clone());
+        let rendered = self.last.as_ref() != Some(&key) || self.target.is_none();
+        let tex = if rendered {
+            let id = renderer.render(rs, &mut self.target, size, kind, theme, &self.cam, &o);
+            self.last = Some(key);
+            id
+        } else {
+            self.target.as_ref().unwrap().tex.unwrap()
+        };
+        ui.painter().image(tex, rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+        if self.backdrop {
+            self.update_blurs(ui.ctx(), renderer, rs, rect, rendered);
+        }
+    }
+
+    /// Keep a blurred copy of the render for each blur radius surfaces over the
+    /// view asked for lately, remade only when the view re-rendered, and publish them.
+    fn update_blurs(&mut self, ctx: &egui::Context, renderer: &Renderer, rs: &egui_wgpu::RenderState, rect: egui::Rect, rendered: bool) {
+        let wanted = crate::backdrop::wanted(ctx);
+        self.blurs.retain(|(css, _, _)| wanted.contains(css));
+        if rendered {
+            for b in &mut self.blurs {
+                b.2 = false;
+            }
+        }
+        for css in wanted {
+            if !self.blurs.iter().any(|b| b.0 == css) {
+                self.blurs.push((css, None, false));
+            }
+        }
+        let Some(t) = &self.target else { return };
+        let ppp = ctx.pixels_per_point();
+        for (css, slot, fresh) in &mut self.blurs {
+            if !*fresh {
+                renderer.blur.run(rs, &t.egui_view, t.size, *css * ppp, slot);
+                *fresh = true;
+            }
+        }
+        let list: Vec<(f32, &crate::blur::Blurred)> = self.blurs.iter().filter_map(|(css, b, _)| b.as_ref().map(|b| (*css, b))).collect();
+        crate::backdrop::publish_viewer(ctx, rect, &list);
+    }
+
+    /// `frameAll`: the camera that frames the content (or the empty bed) from `dir`.
+    pub fn framed(&self, renderer: &Renderer, kind: ModelKind, theme: Color32, aspect: f32, dir: Vec3, bed: (f32, f32, f32)) -> Camera {
+        let mut cam = Camera::iso();
+        let d = dir.normalize();
+        cam.yaw = d.y.atan2(d.x);
+        cam.pitch = d.z.clamp(-1.0, 1.0).asin().clamp(-1.55, 1.55);
+        let empty = kind == ModelKind::Empty;
+        let (lo, hi) = if empty {
+            (vec3(-bed.0 / 2.0, -bed.1 / 2.0, 0.0), vec3(bed.0 / 2.0, bed.1 / 2.0, bed.2))
+        } else {
+            renderer.content_bounds(kind, theme).unwrap_or((Vec3::splat(-50.0), Vec3::splat(50.0)))
+        };
+        cam.target = (lo + hi) / 2.0;
+        let radius = ((hi - lo).length() / 2.0).max(15.0);
+        cam.dist = radius / 16f32.to_radians().sin() * 1.18;
+        if empty && dir == Camera::iso().dir() {
+            // The bed view: aim at the plate, fit the volume's corners.
+            let d = vec3(1.0, -1.0, 1.8).normalize();
+            cam.yaw = d.y.atan2(d.x);
+            cam.pitch = d.z.asin();
+            cam.target.z = 0.0;
+            let right = Vec3::Z.cross(d).normalize();
+            let up = d.cross(right);
+            let slope = 16f32.to_radians().tan();
+            let mut dist: f32 = 0.0;
+            for i in 0..8 {
+                let c = vec3(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z }) - cam.target;
+                let extent = (c.dot(right).abs() / aspect).max(c.dot(up).abs());
+                dist = dist.max(c.dot(d) + extent * 1.25 / slope);
+            }
+            cam.dist = dist;
+        }
+        cam
+    }
+
+    /// Stop the damped motion left by a drag (a glide or the view cube takes over).
+    pub fn stop_tween(&mut self) {
+        self.inertia = Default::default();
+    }
+}
+
+impl Renderer {
+    /// Render a cropped, transparent thumbnail of a design with a soft drop shadow
+    /// (CSS `drop-shadow(0 9px 7px #231f3824)` at 1x). Returns its target and size in points.
+    pub fn thumbnail(&mut self, rs: &egui_wgpu::RenderState, kind: ModelKind, theme: Color32, height_pt: f32, ppp: f32) -> (Target, egui::Vec2) {
+        self.thumbnail_of(rs, kind, theme, height_pt, ppp, None)
+    }
+
+    /// A thumbnail of one part (the parts list), or of the whole design.
+    pub fn thumbnail_of(&mut self, rs: &egui_wgpu::RenderState, kind: ModelKind, theme: Color32, height_pt: f32, ppp: f32, solo: Option<&str>) -> (Target, egui::Vec2) {
+        self.model(&rs.device, kind, theme);
+        let (lo, hi) = match solo {
+            Some(name) => {
+                let m = &self.models[&(kind, u32::from_be_bytes(theme.to_array()))];
+                let p = m.parts.iter().find(|p| p.name == name).expect("part");
+                (p.lo, p.hi)
+            }
+            None => self.bounds(kind, theme).unwrap(),
+        };
+        let mut cam = Camera::iso();
+        cam.fit(lo, hi, 1.0, 1.0);
+        let corners: Vec<Vec3> = (0..8).map(|i| vec3(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z })).collect();
+        let ext = |cam: &Camera| {
+            let vp = cam.view_proj(1.0);
+            let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+            for c in &corners {
+                let p = vp * c.extend(1.0);
+                let n = p.truncate() / p.w;
+                x0 = x0.min(n.x);
+                x1 = x1.max(n.x);
+                y0 = y0.min(n.y);
+                y1 = y1.max(n.y);
+            }
+            (x0, x1, y0, y1)
+        };
+        // Centre the projected box and move in until it fills the height, repeating
+        // because perspective shifts the box as the camera moves. The target then
+        // takes the box's aspect. The margin leaves room for the shadow and blur.
+        let margin = 1.0 + 16.0 / height_pt;
+        let centre = |cam: &mut Camera| {
+            for _ in 0..3 {
+                let (x0, x1, y0, y1) = ext(cam);
+                cam.pan(-(x0 + x1) / 2.0 * 500.0, (y0 + y1) / 2.0 * 500.0, 1000.0);
+            }
+        };
+        for _ in 0..6 {
+            centre(&mut cam);
+            let (_, _, y0, y1) = ext(&cam);
+            cam.dist *= (y1 - y0) / 2.0 * margin;
+        }
+        centre(&mut cam);
+        let (x0, x1, y0, y1) = ext(&cam);
+        let aspect = ((x1 - x0) / (y1 - y0)).max(0.2);
+        let h_px = (height_pt * ppp).round() as u32;
+        let w_px = (h_px as f32 * aspect).round() as u32;
+        let mut target = None;
+        // Reference parts (a downtube, a motor) stay out of thumbnails.
+        let parts = &self.models[&(kind, u32::from_be_bytes(theme.to_array()))].parts;
+        let hidden = match solo {
+            Some(name) => parts.iter().filter(|p| p.name != name).map(|p| p.name).collect(),
+            None => parts.iter().filter(|p| p.reference).map(|p| p.name).collect(),
+        };
+        let o = RenderOpts {
+            hidden,
+            shadow: if solo.is_some() { Some((2.0 * ppp, 1.0 * ppp)) } else { Some((9.0 * ppp * 0.6, 7.0 * ppp)) },
+            opaque_refs: solo.is_some(),
+            ..Default::default()
+        };
+        self.render(rs, &mut target, [w_px, h_px], kind, theme, &cam, &o);
+        (target.unwrap(), egui::vec2(height_pt * aspect, height_pt))
+    }
+}

@@ -1,0 +1,912 @@
+//! Top-level state and routing: Drive (home) or the editor for the active
+//! design tab, plus app-wide overlays (menus, settings, toast).
+
+use egui::{Align2, Color32, Context, Id, Rect, Sense, TextureHandle, pos2, vec2};
+
+use crate::data::{self, Project};
+use crate::theme::{Theme, sans};
+use crate::widgets::{self, MenuItem, MenuOutcome, MenuState, theme};
+use crate::{chrome, drive, editor, settings};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ThemeMode {
+    Light,
+    Dark,
+    System,
+}
+
+/// What a menu's items do once picked.
+#[derive(Clone, Debug)]
+pub enum MenuFor {
+    Card(u32),
+    Sort,
+    /// A menu a panel opened: the pick lands in `App::picked` under this key.
+    Custom(String),
+}
+
+/// Padding (px) baked around template images for their shadow.
+pub const TEMPLATE_PAD: u32 = 48;
+
+pub struct Toast {
+    pub text: String,
+    pub at: f64,
+    /// When it goes away (4.2s after it shows; hovering holds it).
+    pub until: f64,
+}
+
+/// A change that the old app ran inside a view transition
+/// (`document.startViewTransition`): opening a design from Drive, going back
+/// home, and switching theme.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Nav {
+    Open(u32),
+    Home,
+    CloseTab(u32),
+    Theme(ThemeMode),
+}
+
+/// Where the `design-hero` element sits: the Drive card's thumbnail (or list
+/// mini) and the editor's stage card share it, so it flies between them.
+#[derive(Clone, Copy, Debug)]
+pub struct HeroOld {
+    pub rect: Rect,
+    /// What shows where the element was once it is lifted out of the old page.
+    pub cover: Color32,
+    pub radius: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum HeroTarget {
+    Stage,
+    Card(u32),
+}
+
+struct VtPending {
+    nav: Nav,
+    image: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<egui::ColorImage>>>>,
+    hero_old: Option<HeroOld>,
+    hero: Option<HeroTarget>,
+    frames: u32,
+}
+
+/// A running view transition: the old page as a picture over the live new one.
+pub struct Vt {
+    tex: TextureHandle,
+    start: f64,
+    hero_old: Option<HeroOld>,
+    hero: Option<HeroTarget>,
+    /// The new hero's rect, as the new page laid it out this frame.
+    hero_new: Option<Rect>,
+}
+
+/// Root: `vt-out`/`vt-in` 0.34s `--ease`; the hero group 0.46s `--ease`.
+const VT_ROOT: f32 = 0.34;
+const VT_HERO: f32 = 0.46;
+fn vt_layer(name: &str) -> egui::LayerId {
+    egui::LayerId::new(egui::Order::Tooltip, Id::NULL.with(("vt", name)))
+}
+
+pub struct App {
+    pub mode: ThemeMode,
+    pub projects: Vec<Project>,
+    pub tabs: Vec<u32>,
+    pub active: Option<u32>,
+    pub drive: drive::DriveState,
+    pub menu: Option<(MenuState, MenuFor)>,
+    pub settings: Option<settings::SettingsState>,
+    pub tutorial: Option<crate::tutorial::TutorialState>,
+    pub rename: Option<crate::rename::RenameState>,
+    /// The page behind an open modal, blurred (`::backdrop { backdrop-filter: blur(6px) }`).
+    page_blur: crate::backdrop::PageBlur,
+    pub toast: Option<Toast>,
+    pub template_tex: Vec<TextureHandle>,
+    pub renderer: Option<crate::viewer::Renderer>,
+    /// The wgpu state, for panels that draw 3D.
+    pub rs: Option<egui_wgpu::RenderState>,
+    pub editor: editor::EditorState,
+    /// The last pick from a `MenuFor::Custom` menu: (key, item index).
+    pub picked: Option<(String, usize)>,
+    thumb_targets: Vec<crate::viewer::Target>,
+    shot: Option<Shot>,
+    frame: u64,
+    vt_pending: Option<VtPending>,
+    pub vt: Option<Vt>,
+    /// The page shown last frame (None: Drive), to replay mount animations.
+    shown: Option<Option<u32>>,
+    /// `PANDA_ACT=a,b`: actions run once the screenshot window has settled.
+    acts: Vec<String>,
+    started: f64,
+    /// `PANDA_INPUT`: scripted pointer events, see `raw_input_hook`.
+    input: Vec<(f64, egui::Event)>,
+    pointer: egui::Pos2,
+}
+
+/// `PANDA_SHOT=out.png PANDA_SCENE=drive` renders a scene, saves a screenshot and quits.
+struct Shot {
+    path: String,
+    requested: bool,
+    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext) -> Self {
+        let ctx = &cc.egui_ctx;
+        crate::theme::install_fonts(ctx);
+        style(ctx);
+        let template_tex = data::templates()
+            .iter()
+            .map(|t| {
+                let mut img = image::load_from_memory(t.img).unwrap().to_rgba8();
+                crate::drive_thumbs::hue_rotate(&mut img, t.hue);
+                // drop-shadow(0 9px 7px #231f3824), scaled to the image's ~2.6x size.
+                let ci = crate::drive_thumbs::drop_shadow(&img, 9.0 * 2.6, 7.0 * 2.6, Color32::from_rgba_unmultiplied(0x23, 0x1f, 0x38, 0x24), TEMPLATE_PAD);
+                ctx.load_texture(t.id, ci, egui::TextureOptions::LINEAR)
+            })
+            .collect();
+        let mut app = Self {
+            mode: ThemeMode::Light,
+            projects: data::projects(),
+            tabs: vec![],
+            active: None,
+            drive: Default::default(),
+            menu: None,
+            settings: None,
+            tutorial: None,
+            rename: None,
+            page_blur: Default::default(),
+            toast: None,
+            template_tex,
+            renderer: None,
+            rs: None,
+            editor: Default::default(),
+            picked: None,
+            thumb_targets: vec![],
+            shot: std::env::var("PANDA_SHOT").ok().map(|path| Shot { path, requested: false, done: Default::default() }),
+            frame: 0,
+            vt_pending: None,
+            vt: None,
+            shown: None,
+            acts: std::env::var("PANDA_ACT").map(|a| a.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default(),
+            started: ctx.input(|i| i.time),
+            input: parse_input(),
+            pointer: egui::Pos2::ZERO,
+        };
+        if let Ok(t) = std::env::var("PANDA_THEME") {
+            app.mode = if t == "dark" { ThemeMode::Dark } else { ThemeMode::Light };
+        }
+        if let Ok(scene) = std::env::var("PANDA_SCENE") {
+            app.scene(ctx, &scene);
+        }
+        // The tour shows on first launch (`localStorage.tutorialSeen`), never in
+        // screenshot runs; `PANDA_TOUR=1` forces it.
+        let forced = std::env::var("PANDA_TOUR").is_ok_and(|v| v == "1");
+        if forced || (app.shot.is_none() && app.tutorial.is_none() && !tutorial_seen()) {
+            app.tutorial = Some(Default::default());
+        }
+        app
+    }
+
+    /// Put the UI in a named state (for screenshots and tests).
+    fn scene(&mut self, ctx: &Context, scene: &str) {
+        match scene {
+            "drive-list" => self.drive.view = 1,
+            "drive-menu" => {
+                self.open_menu(ctx, MenuFor::Card(2), pos2(968.0, 518.0), true);
+            }
+            "drive-sort" => self.open_menu(ctx, MenuFor::Sort, pos2(1290.0, 474.0), true),
+            "settings" => self.settings = Some(Default::default()),
+            s if s.starts_with("tutorial") => self.tutorial = crate::tutorial::TutorialState::for_scene(s),
+            s if s.starts_with("rename") => {
+                let p = &self.projects[0];
+                self.rename = crate::rename::RenameState::for_scene(s, p.id, &p.title.clone());
+            }
+            "drive-starred" => self.projects[2].starred = true,
+            s if s.starts_with("editor") || s.starts_with("panel") || s.starts_with("model") || s.starts_with("menu") => {
+                // editor[-gearbox][-<side>] / panel-<tab> / model-<mode> / menu-<name>
+                let gear = s.contains("gearbox");
+                self.open_design(1);
+                if gear {
+                    self.open_design(2);
+                }
+                // The PCB enclosure has two builds (the builds strip's dummy states).
+                if s.contains("enclosure") {
+                    self.open_design(3);
+                }
+                let e = &mut self.editor;
+                for (k, side) in [("history", 1), ("properties", 2)] {
+                    if s.ends_with(k) || s.contains(&format!("-{k}-")) {
+                        e.side = side;
+                    }
+                }
+                if s.ends_with("nochat") {
+                    e.side_open = false;
+                }
+                if let Some(tab) = s.strip_prefix("panel-") {
+                    e.tab = match tab {
+                        "hardware" => "hardware",
+                        "simulation" => "simulation",
+                        "browser" => "browser",
+                        "files" => "files",
+                        _ => "model",
+                    };
+                    if tab == "params" {
+                        e.model.params_open = true;
+                    }
+                }
+                match s {
+                    "model-measure" => e.model.measuring = true,
+                    "model-section" => e.model.section = Some(Default::default()),
+                    "model-print" => e.model.layout = 1,
+                    "model-explode" => e.model.motion_open = true,
+                    "editor-threads" => e.chat.list = true,
+                    _ => {}
+                }
+                e.scene = Some(s.to_string());
+            }
+            _ => {}
+        }
+    }
+
+    pub fn theme(&self, ctx: &Context) -> Theme {
+        let dark = match self.mode {
+            ThemeMode::Light => false,
+            ThemeMode::Dark => true,
+            ThemeMode::System => ctx.system_theme() == Some(egui::Theme::Dark),
+        };
+        if dark { Theme::dark() } else { Theme::light() }
+    }
+
+    pub fn open_menu(&mut self, ctx: &Context, target: MenuFor, pos: egui::Pos2, right: bool) {
+        let items = match &target {
+            MenuFor::Card(id) => {
+                let starred = self.projects.iter().find(|p| p.id == *id).is_some_and(|p| p.starred);
+                vec![
+                    MenuItem::new(crate::icons::EXTERNAL_LINK, "Open"),
+                    MenuItem::new(crate::icons::PENCIL, "Rename"),
+                    MenuItem::new(crate::icons::STAR, if starred { "Remove star" } else { "Add star" }),
+                    MenuItem::new(crate::icons::COPY, "Make a copy"),
+                    MenuItem::new(crate::icons::FOLDER_OPEN, "Show in folder"),
+                    MenuItem::Sep,
+                    MenuItem::new(crate::icons::TRASH2, "Move to Trash").danger(),
+                ]
+            }
+            MenuFor::Custom(_) => vec![],
+            MenuFor::Sort => {
+                let s = self.drive.sort;
+                vec![
+                    MenuItem::new(crate::icons::CLOCK3, "Last modified").checked(s == 0),
+                    MenuItem::new(crate::icons::CALENDAR_PLUS, "Date created").checked(s == 1),
+                    MenuItem::new(crate::icons::ARROW_DOWN_AZ, "Name").checked(s == 2),
+                ]
+            }
+        };
+        let key = format!("{target:?}");
+        let opened_at = ctx.input(|i| i.time);
+        self.menu = Some((MenuState { key, pos, right, items, opened_at }, target));
+    }
+
+    fn menu_pick(&mut self, ctx: &Context, target: MenuFor, i: usize) {
+        match target {
+            MenuFor::Card(id) => match i {
+                0 => self.navigate(ctx, Nav::Open(id)),
+                1 => {
+                    if let Some(p) = self.projects.iter().find(|p| p.id == id) {
+                        self.rename = Some(crate::rename::RenameState::new(id, &p.title.clone()));
+                    }
+                }
+                2 => {
+                    if let Some(p) = self.projects.iter_mut().find(|p| p.id == id) {
+                        p.starred = !p.starred;
+                    }
+                }
+                3 => self.copy_design(id),
+                6 => {
+                    self.projects.retain(|p| p.id != id);
+                    self.notify("Moved to Trash.".into());
+                }
+                _ => self.notify("Not wired up yet: this build shows dummy data.".into()),
+            },
+            MenuFor::Sort => self.drive.sort = i,
+            MenuFor::Custom(key) => self.picked = Some((key, i)),
+        }
+    }
+
+    pub fn open_design(&mut self, id: u32) {
+        if !self.tabs.contains(&id) {
+            self.tabs.push(id);
+        }
+        self.active = Some(id);
+    }
+
+    pub fn copy_design(&mut self, id: u32) {
+        if let Some(p) = self.projects.iter().find(|p| p.id == id).cloned() {
+            let nid = self.projects.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+            let title = format!("{} (copy)", p.title);
+            self.notify(format!("Saved a copy as “{title}”."));
+            self.projects.insert(0, Project { id: nid, title, edited_min: 0, starred: false, ..p });
+        }
+    }
+
+    /// Open a menu of arbitrary items; the pick arrives in `App::picked` under `key`.
+    pub fn open_custom_menu(&mut self, ctx: &Context, key: &str, items: Vec<MenuItem>, pos: egui::Pos2, right: bool) {
+        let opened_at = ctx.input(|i| i.time);
+        self.menu = Some((MenuState { key: key.to_string(), pos, right, items, opened_at }, MenuFor::Custom(key.to_string())));
+    }
+
+    /// Take the pick of the custom menu `key`, if it was just made.
+    pub fn take_pick(&mut self, key: &str) -> Option<usize> {
+        if self.picked.as_ref().is_some_and(|(k, _)| k == key) {
+            return self.picked.take().map(|(_, i)| i);
+        }
+        None
+    }
+
+    /// Whether the custom menu `key` is the one open now.
+    pub fn menu_open(&self, key: &str) -> bool {
+        matches!(&self.menu, Some((_, MenuFor::Custom(k))) if k == key)
+    }
+
+    /// The design open in the editor.
+    pub fn current(&self) -> Option<&Project> {
+        let id = self.active?;
+        self.projects.iter().find(|p| p.id == id)
+    }
+
+    /// Close a design tab; the editor moves to a neighbour or back to Drive.
+    pub fn close_tab(&mut self, id: u32) {
+        let Some(i) = self.tabs.iter().position(|t| *t == id) else { return };
+        self.tabs.remove(i);
+        if self.active == Some(id) {
+            self.active = self.tabs.get(i).or_else(|| self.tabs.get(i.wrapping_sub(1))).copied();
+        }
+    }
+
+    pub fn notify(&mut self, text: String) {
+        self.toast = Some(Toast { text, at: f64::NAN, until: f64::NAN });
+    }
+
+    /// The toast: `animation: toast 0.45s var(--spring)` in (from opacity 0,
+    /// `translate(-50%, 16px) scale(0.96)`); it leaves without animation after
+    /// 4.2s, and the pointer over it holds it until 4.2s after it leaves.
+    fn toast_ui(&mut self, ctx: &Context) {
+        let Some(toast) = &mut self.toast else { return };
+        let now = ctx.input(|i| i.time);
+        if toast.at.is_nan() {
+            toast.at = now;
+            toast.until = now + 4.2;
+        }
+        if now >= toast.until && widgets::freeze().is_none() {
+            self.toast = None;
+            return;
+        }
+        let t = theme(ctx);
+        let screen = ctx.content_rect();
+        let layer = egui::LayerId::new(egui::Order::Tooltip, Id::NULL.with("toast"));
+        let painter = ctx.layer_painter(layer);
+        let font = sans(13.5, 540);
+        let g = painter.layout(toast.text.clone(), font, t.on_accent, 600.0);
+        let size = g.size() + vec2(40.0, 22.0);
+        let rest = Align2::CENTER_BOTTOM.anchor_size(pos2(screen.center().x, screen.bottom() - 28.0), size);
+        let hovered = ctx.pointer_hover_pos().is_some_and(|p| rest.contains(p));
+        if hovered {
+            toast.until = f64::INFINITY;
+        } else if toast.until.is_infinite() {
+            toast.until = now + 4.2;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64((toast.until - now).clamp(0.0, 5.0)));
+        let k = widgets::play(ctx, toast.at, 0.0, 0.45, widgets::spring);
+        let op = k.clamp(0.0, 1.0);
+        let s = 0.96 + 0.04 * k;
+        let rect = Rect::from_center_size(rest.center() + vec2(0.0, 16.0 * (1.0 - k)), size * s);
+        let gpos = rect.center() - g.size() * s / 2.0;
+        let mut shapes = vec![];
+        for sh in t.shadow_lg() {
+            let mut sh = sh;
+            sh.color = sh.color.gamma_multiply(op);
+            shapes.push(sh.as_shape(rect, widgets::cr(rect.height() / 2.0)).into());
+        }
+        shapes.push(egui::Shape::rect_filled(rect, widgets::cr(rect.height() / 2.0), t.accent.gamma_multiply(op)));
+        let mut text = egui::Shape::galley(gpos, g, t.on_accent.gamma_multiply(op));
+        if let egui::Shape::Text(ts) = &mut text {
+            ts.transform(egui::emath::TSTransform::new(gpos.to_vec2() * (1.0 - s), s));
+            ts.opacity_factor = op;
+        }
+        shapes.push(text);
+        painter.extend(shapes);
+    }
+
+    // ------------------------------------------------ view transitions
+
+    /// Make a change the way the old app did, inside a view transition: the old
+    /// page is captured, the change made, then the old page fades and shrinks
+    /// (`vt-out`) over the new one growing in from 1.012 (`vt-in`), while the
+    /// `design-hero` flies between the Drive card and the stage.
+    pub fn navigate(&mut self, ctx: &Context, nav: Nav) {
+        let home = match nav {
+            Nav::Open(_) => self.active.is_none(),
+            Nav::Home => self.active.is_some(),
+            Nav::CloseTab(id) => self.active == Some(id) && self.tabs.len() == 1,
+            Nav::Theme(m) => m != self.mode,
+        };
+        if !home {
+            self.apply_nav(nav);
+            return;
+        }
+        if let Some(p) = &mut self.vt_pending {
+            p.nav = nav;
+            return;
+        }
+        self.vt = None;
+        ctx.set_transform_layer(vt_layer("hero"), egui::emath::TSTransform::IDENTITY);
+        let t = theme(ctx);
+        let (hero_old, hero) = match nav {
+            Nav::Open(id) => (self.drive.hero_rects.iter().find(|h| h.0 == id).map(|h| h.1), Some(HeroTarget::Stage)),
+            Nav::Home | Nav::CloseTab(_) => (
+                self.editor.stage_rect.map(|r| HeroOld { rect: r, cover: t.bg1, radius: 20.0 }),
+                self.active.map(HeroTarget::Card),
+            ),
+            Nav::Theme(_) => match (self.active, self.editor.stage_rect) {
+                (Some(_), Some(r)) => (Some(HeroOld { rect: r, cover: t.bg1, radius: 20.0 }), Some(HeroTarget::Stage)),
+                _ => (None, None),
+            },
+        };
+        let image: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<egui::ColorImage>>>> = Default::default();
+        let slot = image.clone();
+        let c = ctx.clone();
+        ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |img| {
+            *slot.lock().unwrap() = Some(img);
+            c.request_repaint();
+        })));
+        ctx.request_repaint();
+        self.vt_pending = Some(VtPending { nav, image, hero_old, hero, frames: 0 });
+    }
+
+    fn apply_nav(&mut self, nav: Nav) {
+        match nav {
+            Nav::Open(id) => self.open_design(id),
+            Nav::Home => self.active = None,
+            Nav::CloseTab(id) => self.close_tab(id),
+            Nav::Theme(m) => self.mode = m,
+        }
+    }
+
+    /// Once the old page is captured: make the change and start the transition.
+    fn vt_begin(&mut self, ctx: &Context) {
+        let Some(p) = &mut self.vt_pending else { return };
+        p.frames += 1;
+        let img = p.image.lock().unwrap().take();
+        if img.is_none() && p.frames < 12 {
+            ctx.request_repaint();
+            return;
+        }
+        let p = self.vt_pending.take().unwrap();
+        self.apply_nav(p.nav);
+        if let Some(img) = img {
+            let tex = ctx.load_texture("vt-old", (*img).clone(), egui::TextureOptions::LINEAR);
+            self.vt = Some(Vt { tex, start: ctx.input(|i| i.time), hero_old: p.hero_old, hero: p.hero, hero_new: None });
+        }
+    }
+
+    fn vt_progress(&self, ctx: &Context) -> Option<(f32, f32)> {
+        let vt = self.vt.as_ref()?;
+        let el = widgets::elapsed(ctx, vt.start);
+        Some((widgets::ease((el / VT_ROOT).clamp(0.0, 1.0)), widgets::ease((el / VT_HERO).clamp(0.0, 1.0))))
+    }
+
+    /// The hero group's rect now.
+    fn vt_group(&self, ctx: &Context) -> Option<Rect> {
+        let vt = self.vt.as_ref()?;
+        let (_, e) = self.vt_progress(ctx)?;
+        match (vt.hero_old, vt.hero_new) {
+            (Some(o), Some(n)) => Some(Rect::from_min_max(o.rect.min.lerp(n.min, e), o.rect.max.lerp(n.max, e))),
+            (None, Some(n)) => Some(n),
+            (Some(o), None) => Some(o.rect),
+            _ => None,
+        }
+    }
+
+    /// Whether `target` is the hero the running transition flies to.
+    pub fn vt_hero(&self, target: HeroTarget) -> bool {
+        self.vt.as_ref().is_some_and(|v| v.hero == Some(target))
+    }
+
+    /// The new page's hero at `rect`: while a transition runs, returns the layer
+    /// to paint it in (moved and scaled into the flying group, `object-fit:
+    /// cover`), the clip in that layer's coordinates, and its opacity.
+    pub fn vt_hero_layer(&mut self, ctx: &Context, target: HeroTarget, rect: Rect) -> Option<(egui::LayerId, Rect, f32)> {
+        if !self.vt_hero(target) {
+            return None;
+        }
+        self.vt.as_mut().unwrap().hero_new = Some(rect);
+        let g = self.vt_group(ctx)?;
+        let (_, e) = self.vt_progress(ctx)?;
+        let c = (g.width() / rect.width().max(1.0)).max(g.height() / rect.height().max(1.0));
+        let tf = egui::emath::TSTransform::new(g.center().to_vec2() - rect.center().to_vec2() * c, c);
+        let layer = vt_layer("hero");
+        ctx.set_transform_layer(layer, tf);
+        let clip = Rect::from_min_max(tf.inverse() * g.min, tf.inverse() * g.max);
+        // A hero with no old twin only fades in (`-ua-view-transition-fade-in`).
+        let op = if self.vt.as_ref().unwrap().hero_old.is_some() { 1.0 } else { e };
+        Some((layer, clip, op))
+    }
+
+    /// `vt-in` on the live page: scale 1.012 → 1 about the window centre.
+    fn vt_root_transform(&self, ctx: &Context) -> Option<egui::emath::TSTransform> {
+        let (e, _) = self.vt_progress(ctx)?;
+        let s = 1.012 + (1.0 - 1.012) * e;
+        let c = ctx.content_rect().center().to_vec2();
+        Some(egui::emath::TSTransform::new(c * (1.0 - s), s))
+    }
+
+    /// The old page over the new one, and the old hero fading in the flying group.
+    fn vt_overlay(&mut self, ctx: &Context) {
+        let Some((er, eh)) = self.vt_progress(ctx) else { return };
+        let vt = self.vt.as_ref().unwrap();
+        let el = widgets::elapsed(ctx, vt.start);
+        let has_hero = vt.hero_old.is_some() || vt.hero_new.is_some();
+        if el >= if has_hero { VT_HERO } else { VT_ROOT } {
+            self.vt = None;
+            ctx.set_transform_layer(vt_layer("hero"), egui::emath::TSTransform::IDENTITY);
+            return;
+        }
+        ctx.request_repaint();
+        let screen = ctx.content_rect();
+        let uv = |r: Rect| Rect::from_min_max(
+            pos2((r.min.x - screen.min.x) / screen.width(), (r.min.y - screen.min.y) / screen.height()),
+            pos2((r.max.x - screen.min.x) / screen.width(), (r.max.y - screen.min.y) / screen.height()),
+        );
+        let (l_old, l_hero, l_hero_old) = (vt_layer("old"), vt_layer("hero"), vt_layer("hero-old"));
+        for l in [l_old, l_hero, l_hero_old] {
+            ctx.move_to_top(l);
+        }
+        // Old root: `vt-out`, to opacity 0 and scale(0.985). Drawn opaque-under-alpha
+        // over the opaque live page, which is what `plus-lighter` gives.
+        if er < 1.0 {
+            let s = 1.0 - 0.015 * er;
+            let c = screen.center();
+            let xf = |r: Rect| Rect::from_min_max(c + (r.min - c) * s, c + (r.max - c) * s);
+            let p = ctx.layer_painter(l_old);
+            let a = 1.0 - er;
+            p.image(vt.tex.id(), xf(screen), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(a));
+            if let Some(h) = vt.hero_old {
+                p.rect_filled(xf(h.rect), widgets::cr(h.radius * s), h.cover.gamma_multiply(a));
+            }
+        }
+        // Old hero: cover-fit into the group, fading out.
+        if let (Some(h), Some(g)) = (vt.hero_old, self.vt_group(ctx)) {
+            let c = (g.width() / h.rect.width().max(1.0)).max(g.height() / h.rect.height().max(1.0));
+            let r = Rect::from_center_size(g.center(), h.rect.size() * c);
+            let p = ctx.layer_painter(l_hero_old).with_clip_rect(g);
+            p.image(vt.tex.id(), r, uv(h.rect), Color32::WHITE.gamma_multiply(1.0 - eh));
+        }
+        let _ = l_hero;
+        self.vt.as_mut().unwrap().hero_new = None;
+    }
+
+    /// `PANDA_ACT` actions, for screenshots of motion (with `PANDA_FREEZE`).
+    fn act(&mut self, ctx: &Context, a: &str) {
+        let (name, arg) = a.split_once(':').unwrap_or((a, ""));
+        let num = arg.parse::<u32>().unwrap_or(1);
+        match name {
+            "open" => self.navigate(ctx, Nav::Open(num)),
+            "home" => self.navigate(ctx, Nav::Home),
+            "theme" => {
+                let m = if self.theme(ctx).dark { ThemeMode::Light } else { ThemeMode::Dark };
+                self.navigate(ctx, Nav::Theme(m));
+            }
+            "settings" => self.settings = Some(Default::default()),
+            "tutorial" => self.tutorial = Some(Default::default()),
+            "maximize" => ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true)),
+            "bed" => self.projects.iter_mut().for_each(|p| p.bed = true),
+            "rename" => {
+                let p = &self.projects[0];
+                self.rename = Some(crate::rename::RenameState::new(p.id, &p.title.clone()));
+            }
+            "settings-close" => {
+                if let Some(s) = &mut self.settings {
+                    s.close(ctx);
+                }
+            }
+            "toast" => self.notify("Saved a copy as “Bike Telemetry Sensor Box (copy)”.".into()),
+            "sort" => self.open_menu(ctx, MenuFor::Sort, pos2(1290.0, 474.0), true),
+            "list" => self.drive.view = 1 - self.drive.view,
+            "star" => {
+                self.drive.star(ctx, num);
+                if let Some(p) = self.projects.iter_mut().find(|p| p.id == num) {
+                    p.starred = !p.starred;
+                }
+            }
+            _ => editor::act(self, ctx, name, arg),
+        }
+    }
+
+    /// The theme mode, counting a switch still waiting for its transition.
+    pub fn target_mode(&self) -> ThemeMode {
+        match self.vt_pending.as_ref().map(|p| p.nav) {
+            Some(Nav::Theme(m)) => m,
+            _ => self.mode,
+        }
+    }
+
+    /// Switch theme (Settings): a root cross-fade like the old `setTheme`.
+    pub fn set_theme(&mut self, ctx: &Context, mode: ThemeMode) {
+        if mode != self.target_mode() {
+            self.navigate(ctx, Nav::Theme(mode));
+        }
+    }
+}
+
+/// Where the first-run flag lives: `<config dir>/panda-build/tutorial-seen`.
+fn tutorial_flag() -> Option<std::path::PathBuf> {
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+    let dir = if cfg!(windows) {
+        env("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        env("HOME").map(|h| h.join("Library/Application Support"))
+    } else {
+        env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))
+    }?;
+    Some(dir.join("panda-build").join("tutorial-seen"))
+}
+
+fn tutorial_seen() -> bool {
+    tutorial_flag().is_some_and(|p| p.exists())
+}
+
+fn set_tutorial_seen() {
+    if let Some(p) = tutorial_flag() {
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(p, "1\n");
+    }
+}
+
+/// Global egui style: no default frames, our selection and scrollbar look.
+fn style(ctx: &Context) {
+    ctx.all_styles_mut(|s| {
+        s.spacing.item_spacing = vec2(0.0, 0.0);
+        s.spacing.button_padding = vec2(0.0, 0.0);
+        s.interaction.selectable_labels = false;
+        s.spacing.scroll = egui::style::ScrollStyle {
+            floating: false,
+            bar_width: 4.0,
+            handle_min_length: 24.0,
+            bar_inner_margin: 3.0,
+            bar_outer_margin: 0.0,
+            ..egui::style::ScrollStyle::solid()
+        };
+        s.animation_time = 0.18;
+    });
+}
+
+fn apply_visuals(ctx: &Context, t: &Theme) {
+    let mut v = if t.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    v.panel_fill = t.bg;
+    v.window_fill = t.surface;
+    v.extreme_bg_color = t.surface;
+    v.override_text_color = None;
+    v.selection.bg_fill = crate::theme::mix(t.accent, 0.2, Color32::TRANSPARENT);
+    v.selection.stroke = egui::Stroke::new(1.0, t.text);
+    v.text_cursor.stroke = egui::Stroke::new(1.5, t.text);
+    v.widgets.inactive.bg_fill = t.line2;
+    v.widgets.hovered.bg_fill = t.muted;
+    v.widgets.active.bg_fill = t.muted;
+    v.widgets.inactive.fg_stroke.color = t.text2;
+    v.widgets.noninteractive.fg_stroke.color = t.text;
+    ctx.set_visuals(v);
+}
+
+/// `PANDA_INPUT="ms:move:x:y,ms:down,ms:up,ms:wheel:dy"`: pointer events at
+/// milliseconds after launch, in points. For testing hover, drag and their motion
+/// without a real mouse; `PANDA_FRAMELOG=1` prints each frame's time and
+/// `PANDA_EXIT_MS` closes the window.
+fn parse_input() -> Vec<(f64, egui::Event)> {
+    let Ok(s) = std::env::var("PANDA_INPUT") else { return vec![] };
+    let mut pos = egui::Pos2::ZERO;
+    s.split(',')
+        .filter_map(|e| {
+            let f: Vec<&str> = e.trim().split(':').collect();
+            let t = f.first()?.parse::<f64>().ok()? / 1000.0;
+            let num = |i: usize| f.get(i).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+            let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let ev = match *f.get(1)? {
+                "move" => {
+                    pos = egui::pos2(num(2), num(3));
+                    egui::Event::PointerMoved(pos)
+                }
+                "down" => button(true),
+                "up" => button(false),
+                "wheel" => egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, num(2)), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel },
+                _ => return None,
+            };
+            Some((t, ev))
+        })
+        .collect()
+}
+
+impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if std::env::var_os("PANDA_FRAMELOG").is_some() {
+            println!("frame {:.3} {:?}", raw.time.unwrap_or(0.0), raw.screen_rect.map(|r| r.size()));
+        }
+        if let Some(ms) = std::env::var("PANDA_EXIT_MS").ok().and_then(|v| v.parse::<f64>().ok())
+            && raw.time.unwrap_or(0.0) * 1000.0 > ms
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        if self.input.is_empty() {
+            return;
+        }
+        let now = raw.time.unwrap_or(0.0);
+        while self.input.first().is_some_and(|(t, _)| *t <= now) {
+            let (_, ev) = self.input.remove(0);
+            if let egui::Event::PointerMoved(p) = ev {
+                self.pointer = p;
+            }
+            raw.events.push(ev);
+        }
+    }
+
+    fn ui(&mut self, root: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let ctx = &root.ctx().clone();
+        let root_layer = root.layer_id();
+        self.frame += 1;
+        // `PANDA_BENCH=1`: report on stdout once the first frame has been presented.
+        if self.frame == 2 && std::env::var_os("PANDA_BENCH").is_some() {
+            use std::io::Write;
+            let mut out = std::io::stdout();
+            let _ = writeln!(out, "first-frame");
+            let _ = out.flush();
+        }
+        self.rs = frame.wgpu_render_state().cloned();
+        if let Some(rs) = frame.wgpu_render_state() {
+            let renderer = self.renderer.get_or_insert_with(|| crate::viewer::Renderer::new(&rs.device));
+            // Thumbnails for every design that has a model.
+            let ppp = ctx.pixels_per_point();
+            for p in &self.projects {
+                if p.model != data::ModelKind::Empty && !crate::drive_thumbs::has(p.model, p.theme) {
+                    let (target, size) = renderer.thumbnail(rs, p.model, p.theme, 166.0, ppp.max(1.0) * 1.5);
+                    crate::drive_thumbs::set(p.model, p.theme, target.tex.unwrap(), size);
+                    self.thumb_targets.push(target);
+                }
+            }
+        }
+        // A captured old page starts its transition this frame.
+        self.vt_begin(ctx);
+        let t = self.theme(ctx);
+        widgets::set_theme(ctx, t);
+        apply_visuals(ctx, &t);
+        // Entering a page replays its mount animations (Drive's rise, the
+        // editor's canvas fade-in, ...), as the old app remounted it.
+        if self.shown != Some(self.active) {
+            let now = ctx.input(|i| i.time);
+            if self.active.is_none() {
+                self.drive.start = None;
+            } else {
+                self.editor.mounted_at = now;
+            }
+            self.shown = Some(self.active);
+        }
+
+        {
+            let ui = root;
+            ui.painter().rect_filled(ui.max_rect(), 0.0, t.bg);
+            let page = |app: &mut App, ui: &mut egui::Ui| {
+                if app.active.is_some() {
+                    editor::show(app, ui);
+                } else {
+                    drive::show(app, ui);
+                }
+            };
+            match self.vt_root_transform(ctx) {
+                Some(tf) => {
+                    ui.with_visual_transform(tf, |ui| page(self, ui));
+                }
+                None => page(self, ui),
+            }
+        }
+
+        // A modal's backdrop: the page just painted, blurred (only when it changed).
+        // (The tour has a plain shadow, no blur.)
+        if self.settings.is_some() || self.rename.is_some() {
+            if let (Some(rs), Some(r)) = (&self.rs, &self.renderer) {
+                self.page_blur.update(ctx, rs, &r.blur, root_layer);
+            }
+        } else {
+            self.page_blur.idle();
+        }
+
+        if let Some((m, target)) = self.menu.clone() {
+            match widgets::show_menu(ctx, &m) {
+                MenuOutcome::Open => {}
+                MenuOutcome::Closed => self.menu = None,
+                MenuOutcome::Picked(i) => {
+                    self.menu = None;
+                    self.menu_pick(ctx, target, i);
+                }
+            }
+        }
+        if self.settings.is_some() {
+            settings::show(self, ctx);
+        }
+        if let Some(st) = &mut self.rename {
+            match crate::rename::show(ctx, st, &t) {
+                Some(crate::rename::RenameResult::Save(title)) => {
+                    let id = st.project;
+                    if let Some(p) = self.projects.iter_mut().find(|p| p.id == id) {
+                        p.title = title;
+                    }
+                }
+                Some(crate::rename::RenameResult::Close) => self.rename = None,
+                None => {}
+            }
+        }
+        if let Some(st) = &mut self.tutorial {
+            match crate::tutorial::show(ctx, st) {
+                crate::tutorial::TutorialOutcome::None => {}
+                crate::tutorial::TutorialOutcome::Closed => {
+                    self.tutorial = None;
+                    set_tutorial_seen();
+                }
+                crate::tutorial::TutorialOutcome::Saved => {
+                    self.tutorial = None;
+                    set_tutorial_seen();
+                    self.notify("Key saved in Settings".into());
+                }
+            }
+        }
+        self.toast_ui(ctx);
+        self.vt_overlay(ctx);
+        chrome::resize_edges(ctx);
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Comma)) {
+            self.settings = Some(Default::default());
+        }
+
+        if self.frame == 32 {
+            for a in std::mem::take(&mut self.acts) {
+                self.act(ctx, &a);
+            }
+        }
+        // Screenshot harness. Screens smaller than the 1560×980 window clamp it, so
+        // zoom until the window is 1560 points wide, matching the reference shots.
+        if let Some(shot) = &mut self.shot {
+            // A screen too short for 980pt at that zoom would clip the window's
+            // height, so zoom out to fit both and size the window to 1560×980.
+            let px = ctx.content_rect().size() * ctx.pixels_per_point();
+            let want = (px.x / 1560.0).min(px.y / 980.0);
+            if (ctx.pixels_per_point() - want).abs() > 0.002 && self.frame < 30 {
+                ctx.set_pixels_per_point(want);
+            }
+            if self.frame == 12 || self.frame == 24 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(1560.0, 980.0)));
+            }
+            // Mount animations (up to ~0.9s for Drive's staggered rise) finish first.
+            let settled = ctx.input(|i| i.time) - self.started > 1.4 || widgets::freeze().is_some();
+            if self.frame > 40 && settled && self.vt_pending.is_none() && !shot.requested {
+                shot.requested = true;
+                let path = shot.path.clone();
+                let done = shot.done.clone();
+                let c = ctx.clone();
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |img| {
+                    let [w, h] = img.resolution();
+                    let bytes: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_array()).collect();
+                    image::save_buffer(&path, &bytes, w as u32, h as u32, image::ColorType::Rgba8).expect("save screenshot");
+                    done.store(true, std::sync::atomic::Ordering::SeqCst);
+                    c.request_repaint();
+                })));
+            }
+            if shot.done.load(std::sync::atomic::Ordering::SeqCst) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            ctx.request_repaint();
+        }
+        // Scripted input and the timed exit wake the app even when nothing animates.
+        let now = ctx.input(|i| i.time);
+        let exit = std::env::var("PANDA_EXIT_MS").ok().and_then(|v| v.parse::<f64>().ok()).map(|ms| ms / 1000.0);
+        if let Some(next) = self.input.first().map(|(t, _)| *t).into_iter().chain(exit).reduce(f64::min) {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64((next - now).max(0.0)));
+        }
+        let _ = (Rect::NOTHING, Sense::hover());
+    }
+}

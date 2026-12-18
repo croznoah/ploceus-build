@@ -1,0 +1,61 @@
+//! Panda Build desktop UI (egui + wgpu). A 1:1 port of the old Svelte UI,
+//! driven by dummy data until the Rust kernel and agent are wired in.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod assembly;
+mod backdrop;
+mod blur;
+mod browser;
+mod chat;
+mod chrome;
+mod data;
+mod drive;
+mod drive_thumbs;
+mod editor;
+mod files;
+mod hardware;
+mod history;
+mod icons;
+mod lucide;
+mod model_view;
+mod models;
+mod params;
+mod properties;
+mod rename;
+mod settings;
+mod simulation;
+mod theme;
+mod tutorial;
+mod viewer;
+mod widgets;
+
+fn main() -> eframe::Result {
+    let icon = image::load_from_memory(include_bytes!("../assets/icon.png")).ok().map(|i| {
+        let i = i.to_rgba8();
+        egui::IconData { width: i.width(), height: i.height(), rgba: i.into_raw() }
+    });
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Panda Build")
+        .with_app_id("panda-build")
+        .with_inner_size([1560.0, 980.0])
+        .with_min_inner_size([900.0, 600.0]);
+    if let Some(icon) = icon {
+        viewport = viewport.with_icon(icon);
+    }
+    // macOS keeps its traffic lights over our header; elsewhere our own controls.
+    viewport = if chrome::is_mac() {
+        viewport.with_titlebar_shown(false).with_title_shown(false).with_fullsize_content_view(true)
+    } else {
+        viewport.with_decorations(false).with_transparent(false)
+    };
+    let options = eframe::NativeOptions {
+        viewport,
+        renderer: eframe::Renderer::Wgpu,
+        multisampling: 1,
+        depth_buffer: 0,
+        ..Default::default()
+    };
+    eframe::run_native("Panda Build", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+}

@@ -1,0 +1,159 @@
+//! Lucide icons, rasterised with resvg at the exact device-pixel size they are
+//! drawn at and tinted at paint time (white strokes multiplied by the tint).
+
+use std::collections::HashMap;
+
+use egui::{Color32, ColorImage, Context, Mesh, Pos2, Rect, TextureHandle, TextureOptions, Vec2, pos2};
+
+pub use crate::lucide::*;
+
+/// An icon to draw: the Lucide inner markup plus the stroke width (Lucide default 2).
+#[derive(Clone, Copy)]
+pub struct Icon {
+    pub svg: &'static str,
+    pub stroke: f32,
+    pub filled: bool,
+}
+
+pub const fn icon(svg: &'static str) -> Icon {
+    Icon { svg, stroke: 2.0, filled: false }
+}
+
+impl Icon {
+    pub const fn stroke(self, stroke: f32) -> Icon {
+        Icon { stroke, ..self }
+    }
+    /// `fill="currentColor"` as Lucide's Star does when starred.
+    pub const fn filled(self) -> Icon {
+        Icon { filled: true, ..self }
+    }
+}
+
+impl From<&'static str> for Icon {
+    fn from(svg: &'static str) -> Self {
+        icon(svg)
+    }
+}
+
+#[derive(Default)]
+pub struct IconCache {
+    map: HashMap<(usize, u32, u32, bool), TextureHandle>,
+}
+
+fn rasterize(svg: &str, stroke: f32, filled: bool, px: u32) -> ColorImage {
+    let fill = if filled { "#fff" } else { "none" };
+    let doc = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="{fill}" stroke="#fff" stroke-width="{stroke}" stroke-linecap="round" stroke-linejoin="round">{svg}</svg>"##
+    );
+    let tree = resvg::usvg::Tree::from_str(&doc, &resvg::usvg::Options::default(), &resvg::usvg::Resolvers::default()).expect("icon svg");
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(px, px).unwrap();
+    let s = px as f32 / 24.0;
+    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(s, s), &mut pixmap.as_mut());
+    ColorImage::from_rgba_premultiplied([px as usize, px as usize], pixmap.data())
+}
+
+impl IconCache {
+    fn texture(&mut self, ctx: &Context, icon: Icon, size: f32) -> TextureHandle {
+        let px = (size * ctx.pixels_per_point()).round().max(1.0) as u32;
+        let key = (icon.svg.as_ptr() as usize, px, (icon.stroke * 100.0) as u32, icon.filled);
+        self.map
+            .entry(key)
+            .or_insert_with(|| {
+                let img = rasterize(icon.svg, icon.stroke, icon.filled, px);
+                ctx.load_texture(format!("icon-{key:?}"), img, TextureOptions::LINEAR)
+            })
+            .clone()
+    }
+}
+
+thread_local! {
+    static CACHE: std::cell::RefCell<IconCache> = Default::default();
+}
+
+/// Paint `icon` at `size` points centred on `center`, tinted `color`.
+pub fn paint(painter: &egui::Painter, icon: impl Into<Icon>, center: Pos2, size: f32, color: Color32) {
+    paint_rotated(painter, icon, center, size, color, 0.0)
+}
+
+/// Paint rotated by `angle` radians about its centre (spinners, flipping chevrons).
+pub fn paint_rotated(painter: &egui::Painter, icon: impl Into<Icon>, center: Pos2, size: f32, color: Color32, angle: f32) {
+    let icon = icon.into();
+    let ctx = painter.ctx();
+    let tex = CACHE.with(|c| c.borrow_mut().texture(ctx, icon, size));
+    // Snap to the pixel grid so 1:1 rasterised strokes stay crisp.
+    let ppp = ctx.pixels_per_point();
+    let half = Vec2::splat(size / 2.0);
+    let min = ((center - half).to_vec2() * ppp).round() / ppp;
+    let rect = Rect::from_min_size(min.to_pos2(), Vec2::splat(size));
+    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    if angle == 0.0 {
+        painter.image(tex.id(), rect, uv, color);
+    } else {
+        let mut mesh = Mesh::with_texture(tex.id());
+        mesh.add_rect_with_uv(rect, uv, color);
+        mesh.rotate(egui::emath::Rot2::from_angle(angle), rect.center());
+        painter.add(mesh);
+    }
+}
+
+thread_local! {
+    static SVGS: std::cell::RefCell<HashMap<(String, u32, u32), TextureHandle>> = Default::default();
+}
+
+/// Paint a whole SVG document (logo, glyphs) into `rect`, rasterised at device resolution.
+/// `key` must change whenever the document does.
+pub fn paint_svg(painter: &egui::Painter, key: &str, doc: &str, rect: Rect, tint: Color32) {
+    let ctx = painter.ctx();
+    let ppp = ctx.pixels_per_point();
+    let (w, h) = ((rect.width() * ppp).round().max(1.0) as u32, (rect.height() * ppp).round().max(1.0) as u32);
+    let tex = SVGS.with(|m| {
+        m.borrow_mut()
+            .entry((key.to_string(), w, h))
+            .or_insert_with(|| {
+                let tree = resvg::usvg::Tree::from_str(doc, &resvg::usvg::Options::default(), &resvg::usvg::Resolvers::default()).expect("svg");
+                let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h).unwrap();
+                let s = tree.size();
+                let t = resvg::tiny_skia::Transform::from_scale(w as f32 / s.width(), h as f32 / s.height());
+                resvg::render(&tree, t, &mut pixmap.as_mut());
+                let img = ColorImage::from_rgba_premultiplied([w as usize, h as usize], pixmap.data());
+                ctx.load_texture(format!("svg-{key}"), img, TextureOptions::LINEAR)
+            })
+            .clone()
+    });
+    painter.image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
+}
+
+/// The Panda mark: two eye patches and a nose on orange. `radius` is in the 512 viewBox.
+pub fn logo(painter: &egui::Painter, rect: Rect, radius: f32) {
+    let doc = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" rx="{radius}" fill="#FF6A14"/><rect x="16" y="88" width="193.145" height="193.145" fill="#fff"/><rect x="116.435" y="188.435" width="79.8333" height="79.8333" fill="#000"/><rect x="215.583" y="344.239" width="79.8333" height="79.8333" fill="#000"/><rect x="301.855" y="88" width="193.145" height="193.145" fill="#fff"/><rect x="402.291" y="188.435" width="79.8333" height="79.8333" fill="#000"/></svg>"##
+    );
+    paint_svg(painter, &format!("logo{radius}"), &doc, rect, Color32::WHITE);
+}
+
+/// `ObjectGlyph.svelte`: the placeholder part drawing for designs with no model yet.
+pub fn object_glyph(painter: &egui::Painter, rect: Rect, top: Color32, left: Color32, right: Color32, hole: Color32, line: Color32) {
+    let c = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
+    let la = line.a() as f32 / 255.0;
+    let doc = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120" fill="none">
+<path d="M60 64 L104 86 L60 108 L16 86 Z" fill="{t}"/><path d="M16 86 L60 108 L60 116 L16 94 Z" fill="{l}"/><path d="M60 108 L104 86 L104 94 L60 116 Z" fill="{r}"/>
+<path d="M44 42 L44 90 A16 8 0 0 0 76 90 L76 42 Z" fill="{l}"/><path d="M60 42 L76 42 L76 90 A16 8 0 0 1 60 98 Z" fill="{r}"/>
+<ellipse cx="60" cy="42" rx="16" ry="8" fill="{t}"/><ellipse cx="60" cy="42" rx="7" ry="3.5" fill="{h}"/>
+<ellipse cx="34" cy="86" rx="5" ry="2.5" fill="{h}"/><ellipse cx="86" cy="86" rx="5" ry="2.5" fill="{h}"/>
+<g stroke="{ln}" stroke-opacity="{la}" stroke-width="1.4" stroke-linejoin="round"><path d="M60 64 L104 86 L60 108 L16 86 Z M16 86 L16 94 L60 116 L104 94 L104 86 M60 108 L60 116"/><path d="M44 42 L44 90 A16 8 0 0 0 76 90 L76 42"/><ellipse cx="60" cy="42" rx="16" ry="8"/></g></svg>"##,
+        t = c(top),
+        l = c(left),
+        r = c(right),
+        h = c(hole),
+        ln = c(line),
+    );
+    paint_svg(painter, &format!("glyph{}{}{}", c(top), c(left), c(line)), &doc, rect, Color32::WHITE);
+}
+
+/// `ScrewIcon.svelte`: a screw at 45° on Lucide's grid (the Hardware tab).
+pub const SCREW: &str = r##"<g transform="translate(-1.94 1.94) rotate(45 12 12)"><rect x="7" y="1" width="10" height="5" rx="1.2"/><path d="M9.5 6v12.5l2.5 4 2.5-4V6"/><path d="M9.5 11.5l5-2.2"/><path d="M9.5 16l5-2.2"/></g>"##;
+
+/// The editor's sidebar toggle; `open` fills the left panel.
+pub const SIDEBAR: &str = r##"<rect x="2.5" y="3.5" width="19" height="17" rx="3"/><path d="M9 4v16"/>"##;
+pub const SIDEBAR_OPEN: &str = r##"<rect x="2.5" y="3.5" width="19" height="17" rx="3"/><path d="M9 4v16"/><path fill="#fff" stroke="none" d="M9 4H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h3Z"/>"##;

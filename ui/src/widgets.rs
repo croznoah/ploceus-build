@@ -1,0 +1,1255 @@
+//! The shared widget kit: pills, icon buttons, segmented controls, fields,
+//! menus and toggles, drawn by hand to match the old app's CSS.
+
+use std::sync::Arc;
+
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
+use egui::{
+    Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Painter, Pos2, Rect, Response, Sense, Shadow, Stroke,
+    StrokeKind, Ui, Vec2, pos2, vec2,
+};
+
+use crate::icons::{self, Icon};
+use crate::theme::{Theme, alpha, mix, sans};
+
+// ---------------------------------------------------------------- theme access
+
+pub fn theme(ctx: &egui::Context) -> Theme {
+    ctx.data(|d| d.get_temp::<Theme>(Id::NULL)).unwrap_or_else(Theme::light)
+}
+
+pub fn set_theme(ctx: &egui::Context, t: Theme) {
+    ctx.data_mut(|d| d.insert_temp(Id::NULL, t));
+}
+
+// ---------------------------------------------------------------- animation
+
+// The old app's motion is CSS transitions and keyframes plus a few Svelte
+// transitions. Everything here runs on one clock (`elapsed`) so the screenshot
+// harness can freeze it (`PANDA_FREEZE=<seconds>`), and asks for repaints only
+// while something moves.
+
+/// CSS `cubic-bezier(x1, y1, x2, y2)` at `t`, solved like Chromium (Newton,
+/// then bisection). y may overshoot 0..1 (`--spring`).
+pub fn bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0) as f64;
+    if t <= 0.0 || t >= 1.0 {
+        return t as f32;
+    }
+    let (x1, y1, x2, y2) = (x1 as f64, y1 as f64, x2 as f64, y2 as f64);
+    let (cx, cy) = (3.0 * x1, 3.0 * y1);
+    let (bx, by) = (3.0 * (x2 - x1) - cx, 3.0 * (y2 - y1) - cy);
+    let (ax, ay) = (1.0 - cx - bx, 1.0 - cy - by);
+    let x = |s: f64| ((ax * s + bx) * s + cx) * s;
+    let dx = |s: f64| (3.0 * ax * s + 2.0 * bx) * s + cx;
+    let mut s = t;
+    let mut solved = false;
+    for _ in 0..8 {
+        let err = x(s) - t;
+        if err.abs() < 1e-7 {
+            solved = true;
+            break;
+        }
+        let d = dx(s);
+        if d.abs() < 1e-6 {
+            break;
+        }
+        s -= err / d;
+    }
+    if !solved || !(0.0..=1.0).contains(&s) {
+        let (mut lo, mut hi) = (0.0, 1.0);
+        s = t;
+        for _ in 0..60 {
+            let v = x(s);
+            if (v - t).abs() < 1e-7 {
+                break;
+            }
+            if v < t { lo = s } else { hi = s }
+            s = (lo + hi) / 2.0;
+        }
+    }
+    (((ay * s + by) * s + cy) * s) as f32
+}
+
+/// CSS `--ease`: cubic-bezier(0.22, 1, 0.36, 1).
+pub fn ease(t: f32) -> f32 {
+    bezier(0.22, 1.0, 0.36, 1.0, t)
+}
+
+/// CSS `--spring`: cubic-bezier(0.34, 1.4, 0.64, 1); overshoots past 1.
+pub fn spring(t: f32) -> f32 {
+    bezier(0.34, 1.4, 0.64, 1.0, t)
+}
+
+/// CSS `ease`, the default when a transition names no timing function.
+pub fn css_ease(t: f32) -> f32 {
+    bezier(0.25, 0.1, 0.25, 1.0, t)
+}
+
+/// CSS `ease-in`.
+#[allow(dead_code)] // part of the widget set, unused for now
+pub fn ease_in(t: f32) -> f32 {
+    bezier(0.42, 0.0, 1.0, 1.0, t)
+}
+
+/// CSS `ease-out`.
+pub fn ease_out(t: f32) -> f32 {
+    bezier(0.0, 0.0, 0.58, 1.0, t)
+}
+
+pub fn linear(t: f32) -> f32 {
+    t.clamp(0.0, 1.0)
+}
+
+/// Svelte's `cubicOut` (its `fly`, `slide` and `scale` transitions, `flip`).
+pub fn cubic_out(t: f32) -> f32 {
+    let f = t.clamp(0.0, 1.0) - 1.0;
+    f * f * f + 1.0
+}
+
+/// The viewer's layout morph curve (easeInOutCubic).
+pub fn cubic_in_out(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
+}
+
+/// three.js `MathUtils.smoothstep` (camera tweens, highlight fades).
+pub fn smoothstep(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// `PANDA_FREEZE=<seconds>`: every animation reports this much time since it
+/// started, so a screenshot shows motion mid-way.
+pub fn freeze() -> Option<f32> {
+    static F: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
+    *F.get_or_init(|| std::env::var("PANDA_FREEZE").ok().and_then(|s| s.parse().ok()))
+}
+
+/// Seconds since `at` on the animation clock.
+pub fn elapsed(ctx: &egui::Context, at: f64) -> f32 {
+    freeze().unwrap_or_else(|| (ctx.input(|i| i.time) - at) as f32)
+}
+
+/// A one-shot keyframe animation started at `at`: its eased progress (the curve
+/// may overshoot), repainting until it ends. CSS `animation: x dur curve delay both`.
+pub fn play(ctx: &egui::Context, at: f64, delay: f32, dur: f32, curve: fn(f32) -> f32) -> f32 {
+    let el = elapsed(ctx, at) - delay;
+    if el < dur {
+        ctx.request_repaint();
+    }
+    if el <= 0.0 {
+        return curve(0.0);
+    }
+    if dur <= 0.0 || el >= dur {
+        return 1.0;
+    }
+    curve(el / dur)
+}
+
+/// When `present` last turned true (for keyframes an element plays as it is
+/// created); None while absent.
+pub fn appeared(ctx: &egui::Context, id: Id, present: bool) -> Option<f64> {
+    let now = ctx.input(|i| i.time);
+    ctx.data_mut(|d| {
+        if !present {
+            d.remove::<f64>(id.with("appeared"));
+            return None;
+        }
+        Some(*d.get_temp_mut_or_insert_with(id.with("appeared"), || now))
+    })
+}
+
+/// A Svelte `transition:` (intro and outro): `Some(t)` while the element shows or
+/// plays out, with t going 0 → `curve` → 1 as `on` turns true and back to 0 as it
+/// turns false (Svelte's outro runs `1 - curve(p)`); a reversal mid-way starts
+/// from where it is, over the matching share of `dur`. `None` once it is gone.
+/// An element already on at the first call plays its intro, as one mounted by a
+/// state change does; see `transition_local` for one that mounts with its parent.
+pub fn transition(ctx: &egui::Context, id: Id, on: bool, dur: f32, curve: fn(f32) -> f32) -> Option<f32> {
+    transition_with(ctx, id, on, dur, curve, true)
+}
+
+/// `transition` for an element mounted along with its block: Svelte transitions
+/// are local, so one present from the start shows at once.
+pub fn transition_local(ctx: &egui::Context, id: Id, on: bool, dur: f32, curve: fn(f32) -> f32) -> Option<f32> {
+    transition_with(ctx, id, on, dur, curve, false)
+}
+
+fn transition_with(ctx: &egui::Context, id: Id, on: bool, dur: f32, curve: fn(f32) -> f32, mount_intro: bool) -> Option<f32> {
+    #[derive(Clone, Copy)]
+    struct Tr {
+        on: bool,
+        start: f64,
+        from: f32,
+    }
+    let id = id.with("svelte-transition");
+    let now = ctx.input(|i| i.time);
+    let at = |tr: &Tr| -> (f32, bool) {
+        let span = dur * if tr.on { 1.0 - tr.from } else { tr.from };
+        let el = elapsed(ctx, tr.start);
+        if span <= 0.0 || el >= span {
+            return (if tr.on { 1.0 } else { 0.0 }, false);
+        }
+        let k = curve((el / span).max(0.0));
+        (if tr.on { tr.from + (1.0 - tr.from) * k } else { tr.from * (1.0 - k) }, true)
+    };
+    let tr = match ctx.data(|d| d.get_temp::<Tr>(id)) {
+        Some(tr) if tr.on == on => tr,
+        Some(tr) => {
+            let (cur, _) = at(&tr);
+            Tr { on, start: now, from: cur }
+        }
+        // First sighting: on and shown at once, on and playing in, or not there.
+        None if on && !mount_intro => Tr { on, start: f64::NEG_INFINITY, from: 1.0 },
+        None => Tr { on, start: if on { now } else { f64::NEG_INFINITY }, from: 0.0 },
+    };
+    ctx.data_mut(|d| d.insert_temp(id, tr));
+    let (t, running) = at(&tr);
+    if running {
+        ctx.request_repaint();
+    }
+    (on || running).then_some(t)
+}
+
+/// Svelte's `slide` also fades: `opacity: min(t * 20, 1)`.
+pub fn slide_opacity(t: f32) -> f32 {
+    (t * 20.0).min(1.0)
+}
+
+/// A running CSS transition of one number.
+#[derive(Clone, Copy)]
+struct Tween {
+    from: f32,
+    to: f32,
+    start: f64,
+    dur: f32,
+    delay: f32,
+    curve: fn(f32) -> f32,
+    /// CSS "reversing-adjusted start value" and "reversing shortening factor".
+    rs_start: f32,
+    rs_factor: f32,
+}
+
+impl Tween {
+    /// (value, eased progress, running)
+    fn at(&self, now: f64) -> (f32, f32, bool) {
+        if self.start == f64::NEG_INFINITY {
+            return (self.to, 1.0, false);
+        }
+        let el = freeze().unwrap_or((now - self.start) as f32) - self.delay;
+        if el <= 0.0 {
+            return (self.from, 0.0, true);
+        }
+        if self.dur <= 0.0 || el >= self.dur {
+            return (self.to, 1.0, false);
+        }
+        let e = (self.curve)(el / self.dur);
+        (self.from + (self.to - self.from) * e, e, true)
+    }
+}
+
+/// A CSS transition: the value eases towards `target` over `secs` (after
+/// `delay`) along `curve`, from wherever it is when the target changes. Going
+/// back before it arrives is shortened the way CSS does. The first call jumps.
+pub fn tween_full(ctx: &egui::Context, id: Id, target: f32, secs: f32, delay: f32, curve: fn(f32) -> f32) -> f32 {
+    let id = id.with("tween");
+    let now = ctx.input(|i| i.time);
+    let (v, running) = ctx.data_mut(|d| {
+        let tw = d.get_temp_mut_or_insert_with(id, || Tween {
+            from: target,
+            to: target,
+            start: f64::NEG_INFINITY,
+            dur: 0.0,
+            delay: 0.0,
+            curve,
+            rs_start: target,
+            rs_factor: 1.0,
+        });
+        if tw.to != target {
+            let (cur, e, running) = tw.at(now);
+            let reversing = running && target == tw.rs_start;
+            let (factor, rs_start) = if reversing { ((e * tw.rs_factor + 1.0 - tw.rs_factor).clamp(0.0, 1.0), tw.to) } else { (1.0, cur) };
+            *tw = Tween { from: cur, to: target, start: now, dur: secs * factor, delay, curve, rs_start, rs_factor: factor };
+        }
+        let (v, _, running) = tw.at(now);
+        (v, running)
+    });
+    if running {
+        ctx.request_repaint();
+    }
+    v
+}
+
+/// `tween_full` without a delay.
+pub fn tween(ctx: &egui::Context, id: Id, target: f32, secs: f32, curve: fn(f32) -> f32) -> f32 {
+    tween_full(ctx, id, target, secs, 0.0, curve)
+}
+
+/// Jump a tween to `value` (CSS `transition: none` for this change).
+pub fn tween_set(ctx: &egui::Context, id: Id, value: f32) {
+    ctx.data_mut(|d| {
+        d.insert_temp(
+            id.with("tween"),
+            Tween { from: value, to: value, start: f64::NEG_INFINITY, dur: 0.0, delay: 0.0, curve: linear, rs_start: value, rs_factor: 1.0 },
+        )
+    });
+}
+
+/// Hover for `transition: background 0.15s, color 0.15s` (CSS `ease`).
+pub fn hover_css(ui: &Ui, resp: &Response) -> f32 {
+    anim_with(ui, resp.id.with("hover-css"), resp.hovered(), 0.15, css_ease)
+}
+
+/// 0→1 as `on` turns true, over `secs` with `--ease` (and back the same way).
+pub fn anim(ui: &Ui, id: Id, on: bool, secs: f32) -> f32 {
+    tween(ui.ctx(), id, if on { 1.0 } else { 0.0 }, secs, ease)
+}
+
+/// `anim` with any curve.
+pub fn anim_with(ui: &Ui, id: Id, on: bool, secs: f32, curve: fn(f32) -> f32) -> f32 {
+    tween(ui.ctx(), id, if on { 1.0 } else { 0.0 }, secs, curve)
+}
+
+/// A CSS colour transition (`transition: background 0.15s`): eases from the
+/// colour shown when `target` changes.
+pub fn tween_color(ctx: &egui::Context, id: Id, target: Color32, secs: f32, curve: fn(f32) -> f32) -> Color32 {
+    #[derive(Clone, Copy)]
+    struct C {
+        from: Color32,
+        to: Color32,
+        start: f64,
+    }
+    let cid = id.with("tween-color");
+    let now = ctx.input(|i| i.time);
+    let at = |c: &C| -> (Color32, bool) {
+        if c.start == f64::NEG_INFINITY {
+            return (c.to, false);
+        }
+        let el = elapsed(ctx, c.start);
+        if secs <= 0.0 || el >= secs {
+            return (c.to, false);
+        }
+        (lerp_color(c.from, c.to, curve((el / secs).max(0.0))), true)
+    };
+    let mut c = ctx.data(|d| d.get_temp::<C>(cid)).unwrap_or(C { from: target, to: target, start: f64::NEG_INFINITY });
+    if c.to != target {
+        let (cur, _) = at(&c);
+        c = C { from: cur, to: target, start: now };
+        ctx.data_mut(|d| d.insert_temp(cid, c));
+    } else if c.start == f64::NEG_INFINITY {
+        ctx.data_mut(|d| d.insert_temp(cid, c));
+    }
+    let (v, running) = at(&c);
+    if running {
+        ctx.request_repaint();
+    }
+    v
+}
+
+/// Hover fade used by `.btn` and `.icon-btn` (0.18s `--ease`).
+pub fn hover(ui: &Ui, resp: &Response) -> f32 {
+    anim(ui, resp.id.with("hover"), resp.hovered(), 0.18)
+}
+
+/// Paint with `add` scaled by `s` about `center` (CSS `transform: scale()`),
+/// text and icons included. Visual only: input is not transformed.
+pub fn scaled<R>(ui: &mut Ui, center: Pos2, s: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    if (s - 1.0).abs() < 1e-4 {
+        return add(ui);
+    }
+    let tf = egui::emath::TSTransform::new(center.to_vec2() * (1.0 - s), s);
+    ui.with_visual_transform(tf, add).inner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ease_matches_chromium() {
+        // Chromium's cubic-bezier(0.22, 1, 0.36, 1).
+        assert!((ease(0.5) - 0.9614).abs() < 5e-4, "{}", ease(0.5));
+        assert!((ease(0.1) - 0.4011).abs() < 5e-4, "{}", ease(0.1));
+        assert!((ease(0.3) - 0.8322).abs() < 5e-4, "{}", ease(0.3));
+        assert_eq!(ease(0.0), 0.0);
+        assert_eq!(ease(1.0), 1.0);
+        // CSS `ease` at 0.5 is 0.8024; `--spring` overshoots.
+        assert!((css_ease(0.5) - 0.8024).abs() < 5e-4, "{}", css_ease(0.5));
+        let peak = (0..=100).map(|i| spring(i as f32 / 100.0)).fold(0.0f32, f32::max);
+        assert!(peak > 1.05 && peak < 1.15, "{peak}");
+        assert!((ease_in(0.5) - 0.3153).abs() < 5e-4 && (ease_out(0.5) - 0.6847).abs() < 5e-4);
+    }
+}
+
+/// Linear colour interpolation.
+pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    if t <= 0.0 {
+        return a;
+    }
+    if t >= 1.0 {
+        return b;
+    }
+    mix(b, t, a)
+}
+
+// ---------------------------------------------------------------- painting
+
+pub fn shadows(painter: &Painter, rect: Rect, radius: impl Into<CornerRadius> + Copy, list: &[Shadow]) {
+    for s in list {
+        painter.add(s.as_shape(rect, radius));
+    }
+}
+
+/// A card: shadow, fill and 1px inside border.
+pub fn card(painter: &Painter, rect: Rect, radius: f32, fill: Color32, border: Option<Color32>, sh: &[Shadow]) {
+    shadows(painter, rect, cr(radius), sh);
+    painter.rect(rect, cr(radius), fill, border.map(|c| Stroke::new(1.0, c)).unwrap_or(Stroke::NONE), StrokeKind::Inside);
+}
+
+/// CSS `backdrop-filter: blur(blur px)` under a surface floating over a 3D view:
+/// the blurred view, clipped to `rect`'s rounded corners. Paint the surface's
+/// translucent fill after it. (Full-page modals use `backdrop::modal_backdrop`.)
+pub fn backdrop_blur(painter: &Painter, rect: Rect, radius: f32, blur: f32) {
+    crate::backdrop::paint(painter, rect, cr(radius), blur);
+}
+
+/// `card` over a 3D view with `backdrop-filter: blur(blur px)`: shadow, blurred
+/// backdrop, then the translucent fill and border.
+#[allow(clippy::too_many_arguments)]
+pub fn card_blur(painter: &Painter, rect: Rect, radius: f32, fill: Color32, border: Option<Color32>, sh: &[Shadow], blur: f32) {
+    shadows(painter, rect, cr(radius), sh);
+    backdrop_blur(painter, rect, radius, blur);
+    painter.rect(rect, cr(radius), fill, border.map(|c| Stroke::new(1.0, c)).unwrap_or(Stroke::NONE), StrokeKind::Inside);
+}
+
+pub fn cr(r: f32) -> CornerRadius {
+    CornerRadius::same(r.round().clamp(0.0, 255.0) as u8)
+}
+
+/// A dashed rounded border (CSS `border: 1px dashed`).
+pub fn dashed_rect(painter: &Painter, rect: Rect, radius: f32, color: Color32) {
+    let r = rect.shrink(0.5);
+    let mut pts = vec![];
+    let rad = radius.min(r.width() / 2.0).min(r.height() / 2.0);
+    let arc = |c: Pos2, a0: f32, pts: &mut Vec<Pos2>| {
+        for i in 0..=8 {
+            let a = a0 + i as f32 / 8.0 * std::f32::consts::FRAC_PI_2;
+            pts.push(c + vec2(a.cos(), a.sin()) * rad);
+        }
+    };
+    use std::f32::consts::PI;
+    arc(pos2(r.right() - rad, r.top() + rad), -PI / 2.0, &mut pts);
+    arc(pos2(r.right() - rad, r.bottom() - rad), 0.0, &mut pts);
+    arc(pos2(r.left() + rad, r.bottom() - rad), PI / 2.0, &mut pts);
+    arc(pos2(r.left() + rad, r.top() + rad), PI, &mut pts);
+    pts.push(pts[0]);
+    let shapes = egui::Shape::dashed_line(&pts, Stroke::new(1.0, color), 3.0, 3.0);
+    painter.extend(shapes);
+}
+
+// ---------------------------------------------------------------- text
+
+pub fn galley(ui: &Ui, text: impl Into<String>, font: FontId, color: Color32) -> Arc<Galley> {
+    ui.painter().layout_no_wrap(text.into(), font, color)
+}
+
+/// Text with CSS letter-spacing in em.
+pub fn galley_ls(ui: &Ui, text: &str, font: FontId, color: Color32, letter_em: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::default();
+    let size = font.size;
+    job.append(text, 0.0, TextFormat { font_id: font, color, extra_letter_spacing: letter_em * size, ..Default::default() });
+    ui.fonts_mut(|f| f.layout_job(job))
+}
+
+pub fn galley_wrap(ui: &Ui, text: impl Into<String>, font: FontId, color: Color32, width: f32) -> Arc<Galley> {
+    ui.painter().layout(text.into(), font, color, width)
+}
+
+/// Wrapped text with a row height (CSS line-height in px).
+pub fn galley_lh(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32, line_height: f32, max_rows: usize) -> Arc<Galley> {
+    let mut job = LayoutJob::default();
+    job.append(text, 0.0, TextFormat { font_id: font, color, line_height: Some(line_height), ..Default::default() });
+    job.wrap = TextWrapping { max_width: width, max_rows, break_anywhere: false, overflow_character: Some('…') };
+    ui.fonts_mut(|f| f.layout_job(job))
+}
+
+/// One line, cut with an ellipsis to `width`.
+pub fn galley_elide(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::single_section(text.to_owned(), TextFormat { font_id: font, color, ..Default::default() });
+    job.wrap = TextWrapping { max_width: width.max(1.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+    ui.fonts_mut(|f| f.layout_job(job))
+}
+
+/// Paint a galley aligned at `pos`, returning its rect.
+pub fn put(painter: &Painter, pos: Pos2, align: Align2, g: Arc<Galley>) -> Rect {
+    let rect = align.anchor_size(pos, g.size());
+    painter.galley(rect.min, g, Color32::PLACEHOLDER);
+    rect
+}
+
+/// Text painted with alignment (shorthand).
+pub fn text(ui: &Ui, painter: &Painter, pos: Pos2, align: Align2, s: &str, font: FontId, color: Color32) -> Rect {
+    let g = galley(ui, s, font, color);
+    put(painter, pos, align, g)
+}
+
+pub fn text_width(ui: &Ui, s: &str, font: FontId) -> f32 {
+    galley(ui, s, font, Color32::WHITE).size().x
+}
+
+// ---------------------------------------------------------------- buttons
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kind {
+    /// `.btn`: surface with a line border.
+    Default,
+    /// `.btn.primary`: ink fill.
+    Primary,
+    /// `.btn.ghost`
+    Ghost,
+}
+
+pub struct Pill<'a> {
+    pub label: &'a str,
+    pub icon: Option<Icon>,
+    pub icon_right: Option<Icon>,
+    pub kind: Kind,
+    pub height: f32,
+    pub pad: f32,
+    pub font: FontId,
+    pub icon_size: f32,
+    pub gap: f32,
+    pub enabled: bool,
+    pub active: bool,
+    pub shadow: bool,
+    /// Rotation of the right icon (radians): the sort menu's chevron turns while open.
+    pub icon_right_rot: f32,
+}
+
+impl<'a> Pill<'a> {
+    pub fn new(label: &'a str) -> Self {
+        Self {
+            label,
+            icon: None,
+            icon_right: None,
+            kind: Kind::Default,
+            height: 34.0,
+            pad: 15.0,
+            font: sans(13.0, 560),
+            icon_size: 15.0,
+            gap: 7.0,
+            enabled: true,
+            active: false,
+            shadow: false,
+            icon_right_rot: 0.0,
+        }
+    }
+    pub fn icon_right_rot(mut self, a: f32) -> Self {
+        self.icon_right_rot = a;
+        self
+    }
+    pub fn primary(mut self) -> Self {
+        self.kind = Kind::Primary;
+        self
+    }
+    pub fn ghost(mut self) -> Self {
+        self.kind = Kind::Ghost;
+        self
+    }
+    pub fn icon(mut self, i: impl Into<Icon>) -> Self {
+        self.icon = Some(i.into());
+        self
+    }
+    pub fn icon_right(mut self, i: impl Into<Icon>) -> Self {
+        self.icon_right = Some(i.into());
+        self
+    }
+    pub fn height(mut self, h: f32) -> Self {
+        self.height = h;
+        self
+    }
+    pub fn pad(mut self, p: f32) -> Self {
+        self.pad = p;
+        self
+    }
+    pub fn font(mut self, f: FontId) -> Self {
+        self.font = f;
+        self
+    }
+    pub fn icon_size(mut self, s: f32) -> Self {
+        self.icon_size = s;
+        self
+    }
+    pub fn enabled(mut self, e: bool) -> Self {
+        self.enabled = e;
+        self
+    }
+    pub fn active(mut self, a: bool) -> Self {
+        self.active = a;
+        self
+    }
+    pub fn shadow(mut self) -> Self {
+        self.shadow = true;
+        self
+    }
+    /// `.btn.lg`
+    #[allow(dead_code)] // part of the widget set, unused for now
+    pub fn lg(mut self) -> Self {
+        self.height = 42.0;
+        self.pad = 20.0;
+        self.font = sans(14.0, 560);
+        self
+    }
+
+    pub fn width(&self, ui: &Ui) -> f32 {
+        let mut w = self.pad * 2.0;
+        let mut parts = 0;
+        if !self.label.is_empty() {
+            w += text_width(ui, self.label, self.font.clone());
+            parts += 1;
+        }
+        if self.icon.is_some() {
+            w += self.icon_size;
+            parts += 1;
+        }
+        if self.icon_right.is_some() {
+            w += self.icon_size;
+            parts += 1;
+        }
+        w + self.gap * (parts.max(1) - 1) as f32
+    }
+
+    pub fn show_at(self, ui: &mut Ui, pos: Pos2, align: Align2) -> Response {
+        let size = vec2(self.width(ui), self.height);
+        let rect = align.anchor_size(pos, size);
+        self.show_in(ui, rect)
+    }
+
+    pub fn show_in(self, ui: &mut Ui, rect: Rect) -> Response {
+        let t = theme(ui.ctx());
+        let sense = if self.enabled { Sense::click() } else { Sense::hover() };
+        let id = ui.scope_id().with(("pill", self.label, rect.min.x as i32, rect.min.y as i32));
+        let resp = ui.interact(rect, id, sense);
+        // `.btn`: background, border, shadow, colour and transform ease over 0.18s;
+        // `:active` scales the whole button to 0.97.
+        let lit = self.enabled && (resp.hovered() || (self.active && self.kind == Kind::Default));
+        let h = anim(ui, id.with("hover"), lit, 0.18);
+        let press = anim(ui, id.with("press"), self.enabled && resp.is_pointer_button_down_on(), 0.18);
+        let scale = 1.0 - 0.03 * press;
+        let width = self.width(ui);
+        scaled(ui, rect.center(), scale, |ui| {
+            let r = rect;
+            let p = ui.painter();
+            let op = if self.enabled { 1.0 } else { 0.4 };
+            let (fill, border, fg) = match self.kind {
+                Kind::Default => (lerp_color(t.surface, t.bg2, h), t.line2, t.text),
+                Kind::Primary => (lerp_color(t.accent, t.accent_hover, h), t.accent, t.on_accent),
+                Kind::Ghost => (
+                    lerp_color(Color32::TRANSPARENT, t.bg2, h),
+                    Color32::TRANSPARENT,
+                    lerp_color(t.text2, t.text, h),
+                ),
+            };
+            if self.shadow {
+                shadows(p, r, cr(r.height() / 2.0), &t.shadow_sm());
+            }
+            if self.kind == Kind::Primary && h > 0.0 {
+                let s: Vec<Shadow> = t.shadow().into_iter().map(|mut s| {
+                    s.color = alpha(s.color, h);
+                    s
+                }).collect();
+                shadows(p, r, cr(r.height() / 2.0), &s);
+            }
+            p.rect(r, cr(r.height() / 2.0), alpha(fill, op), Stroke::new(1.0, alpha(border, op)), StrokeKind::Inside);
+            let fg = alpha(fg, op);
+            let content = width - self.pad * 2.0;
+            let mut x = r.center().x - content / 2.0;
+            let cy = r.center().y;
+            if let Some(i) = self.icon {
+                icons::paint(p, i, pos2(x + self.icon_size / 2.0, cy), self.icon_size, fg);
+                x += self.icon_size + self.gap;
+            }
+            if !self.label.is_empty() {
+                let g = galley(ui, self.label, self.font.clone(), fg);
+                let w = g.size().x;
+                put(p, pos2(x, cy), Align2::LEFT_CENTER, g);
+                x += w + self.gap;
+            }
+            if let Some(i) = self.icon_right {
+                let c = if self.kind == Kind::Primary { fg } else { alpha(t.muted, op) };
+                let at = pos2(x + self.icon_size / 2.0, cy);
+                if self.icon_right_rot != 0.0 {
+                    icons::paint_rotated(p, i, at, self.icon_size, c, self.icon_right_rot);
+                } else {
+                    icons::paint(p, i, at, self.icon_size, c);
+                }
+            }
+        });
+        if self.enabled {
+            resp.on_hover_cursor(CursorIcon::PointingHand)
+        } else {
+            resp
+        }
+    }
+}
+
+/// `.icon-btn`: a round 34px (or `size`) button with a centred icon.
+pub struct IconBtn {
+    pub icon: Icon,
+    pub size: f32,
+    pub icon_size: f32,
+    pub active: bool,
+    pub enabled: bool,
+    pub color: Option<Color32>,
+    pub hover_bg: Option<Color32>,
+    pub bg: Option<Color32>,
+    pub hover_color: Option<Color32>,
+    /// Background/colour transition (`.icon-btn`: 0.18s `--ease`).
+    pub secs: f32,
+    pub curve: fn(f32) -> f32,
+    /// `:active` scale (`.icon-btn`: 0.92); 1 for buttons without one.
+    pub press: f32,
+    /// A second icon over the first at some opacity (a part of the glyph fading).
+    pub overlay: Option<(Icon, f32)>,
+}
+
+impl IconBtn {
+    pub fn new(icon: impl Into<Icon>) -> Self {
+        Self {
+            icon: icon.into(),
+            size: 34.0,
+            icon_size: 16.0,
+            active: false,
+            enabled: true,
+            color: None,
+            hover_bg: None,
+            bg: None,
+            hover_color: None,
+            secs: 0.18,
+            curve: ease,
+            press: 0.92,
+            overlay: None,
+        }
+    }
+    pub fn overlay(mut self, icon: impl Into<Icon>, opacity: f32) -> Self {
+        self.overlay = Some((icon.into(), opacity));
+        self
+    }
+    /// Drive's header `.ghost` buttons: `transition: background 0.16s, color 0.16s`, no press.
+    pub fn ghost(mut self) -> Self {
+        self.secs = 0.16;
+        self.curve = css_ease;
+        self.press = 1.0;
+        self
+    }
+    /// Background and colour change at once on hover (no transition).
+    pub fn instant(mut self) -> Self {
+        self.secs = 0.0;
+        self.press = 1.0;
+        self
+    }
+    pub fn hover_color(mut self, c: Color32) -> Self {
+        self.hover_color = Some(c);
+        self
+    }
+    pub fn size(mut self, s: f32) -> Self {
+        self.size = s;
+        self
+    }
+    pub fn icon_size(mut self, s: f32) -> Self {
+        self.icon_size = s;
+        self
+    }
+    pub fn active(mut self, a: bool) -> Self {
+        self.active = a;
+        self
+    }
+    #[allow(dead_code)] // part of the widget set, unused for now
+    pub fn enabled(mut self, e: bool) -> Self {
+        self.enabled = e;
+        self
+    }
+    pub fn color(mut self, c: Color32) -> Self {
+        self.color = Some(c);
+        self
+    }
+    pub fn hover_bg(mut self, c: Color32) -> Self {
+        self.hover_bg = Some(c);
+        self
+    }
+    pub fn bg(mut self, c: Color32) -> Self {
+        self.bg = Some(c);
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui, center: Pos2, salt: impl std::hash::Hash + std::fmt::Debug) -> Response {
+        let t = theme(ui.ctx());
+        let rect = Rect::from_center_size(center, Vec2::splat(self.size));
+        let id = ui.scope_id().with(("iconbtn", salt));
+        let resp = ui.interact(rect, id, if self.enabled { Sense::click() } else { Sense::hover() });
+        let hovered = self.enabled && resp.hovered();
+        let base = self.bg.unwrap_or(if self.active { t.bg3 } else { Color32::TRANSPARENT });
+        let lit_bg = self.hover_bg.unwrap_or(if self.active { t.bg3 } else { t.bg2 });
+        let base_fg = self.color.unwrap_or(if self.active { t.text } else { t.text2 });
+        let lit_fg = self.hover_color.unwrap_or(if self.color.is_some() { base_fg } else { t.text });
+        // Hover and `.active` both go through the background/colour transition.
+        let fill = tween_color(ui.ctx(), id.with("bg"), if hovered { lit_bg } else { base }, self.secs, self.curve);
+        let fg = tween_color(ui.ctx(), id.with("fg"), if hovered { lit_fg } else { base_fg }, self.secs, self.curve);
+        let press = if self.press < 1.0 { anim(ui, id.with("press"), self.enabled && resp.is_pointer_button_down_on(), 0.18) } else { 0.0 };
+        let s = 1.0 - (1.0 - self.press) * press;
+        let fg = if self.enabled { fg } else { alpha(fg, 0.35) };
+        scaled(ui, center, s, |ui| {
+            let p = ui.painter();
+            p.rect_filled(rect, cr(self.size / 2.0), fill);
+            icons::paint(p, self.icon, center, self.icon_size, fg);
+            if let Some((ic, a)) = self.overlay.filter(|o| o.1 > 0.0) {
+                icons::paint(p, ic, center, self.icon_size, alpha(fg, a));
+            }
+        });
+        if self.enabled {
+            resp.on_hover_cursor(CursorIcon::PointingHand)
+        } else {
+            resp
+        }
+    }
+}
+
+// ---------------------------------------------------------------- tabs
+
+/// `Tabs.svelte`: text tabs with a pill that slides to the selected one, no track.
+/// `compact` shows only the icon of unselected tabs. `left_center` is the left
+/// edge's vertical middle. Returns the tabs' rect.
+pub fn tabs(ui: &mut Ui, left_center: Pos2, id_salt: &str, opts: &[SegOpt], selected: &mut usize, compact: bool) -> Rect {
+    let t = theme(ui.ctx());
+    let font = sans(13.5, 560);
+    let (h, isz) = (30.0, 15.0);
+    let sel = (*selected).min(opts.len().saturating_sub(1));
+    let iconic = |i: usize, o: &SegOpt| compact && o.icon.is_some() && i != sel;
+    let widths: Vec<f32> = opts
+        .iter()
+        .enumerate()
+        .map(|(i, o)| {
+            if iconic(i, o) {
+                return 11.0 * 2.0 + isz;
+            }
+            let mut w = 32.0;
+            if o.icon.is_some() {
+                w += isz;
+            }
+            if !o.label.is_empty() {
+                w += text_width(ui, o.label, font.clone());
+                if o.icon.is_some() {
+                    w += 7.0;
+                }
+            }
+            w
+        })
+        .collect();
+    let total: f32 = widths.iter().sum();
+    let rect = Rect::from_min_size(pos2(left_center.x, left_center.y - h / 2.0), vec2(total, h));
+    let p = ui.painter().clone();
+    let id = ui.scope_id().with(("tabs", id_salt));
+    let mut xs = vec![];
+    let mut x = rect.left();
+    for w in &widths {
+        xs.push(x);
+        x += w;
+    }
+    // `.thumb.ready { transition: transform 0.32s var(--ease), width 0.32s var(--ease) }`
+    let tx = tween(ui.ctx(), id.with("tx"), xs[sel] - rect.left(), 0.32, ease) + rect.left();
+    let tw = tween(ui.ctx(), id.with("tw"), widths[sel], 0.32, ease);
+    p.rect_filled(Rect::from_min_size(pos2(tx, rect.top()), vec2(tw, h)), cr(h / 2.0), t.bg2);
+    for (i, o) in opts.iter().enumerate() {
+        let r = Rect::from_min_size(pos2(xs[i], rect.top()), vec2(widths[i], h));
+        let resp = ui.interact(r, id.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let resp = if iconic(i, o) { resp.on_hover_text(o.label) } else { resp };
+        // `color 0.2s var(--ease)`, for hover and selection alike.
+        let fg = tween_color(ui.ctx(), id.with(("fg", i)), if i == sel || resp.hovered() { t.text } else { t.muted }, 0.2, ease);
+        let content = widths[i] - if iconic(i, o) { 22.0 } else { 32.0 };
+        let mut cx = r.center().x - content / 2.0;
+        if let Some(ic) = o.icon {
+            icons::paint(&p, ic, pos2(cx + isz / 2.0, r.center().y), isz, fg);
+            cx += isz + 7.0;
+        }
+        if !o.label.is_empty() && !iconic(i, o) {
+            text(ui, &p, pos2(cx, r.center().y), Align2::LEFT_CENTER, o.label, font.clone(), fg);
+        }
+        badge(ui, &p, id.with(("badge", i)), o.badge, pos2(r.right() - 8.0, r.top() + 8.0), t.text);
+        if resp.clicked() {
+            *selected = i;
+        }
+    }
+    rect
+}
+
+// ---------------------------------------------------------------- segmented
+
+pub struct SegOpt<'a> {
+    pub icon: Option<Icon>,
+    pub label: &'a str,
+    pub badge: bool,
+}
+
+impl<'a> SegOpt<'a> {
+    pub fn label(label: &'a str) -> Self {
+        Self { icon: None, label, badge: false }
+    }
+    pub fn icon(icon: impl Into<Icon>) -> Self {
+        Self { icon: Some(icon.into()), label: "", badge: false }
+    }
+    pub fn both(icon: impl Into<Icon>, label: &'a str) -> Self {
+        Self { icon: Some(icon.into()), label, badge: false }
+    }
+}
+
+/// `Segmented.svelte`: a pill track with a sliding thumb. Returns the control's rect.
+pub fn segmented(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts: &[SegOpt], selected: &mut usize, sm: bool) -> Rect {
+    segmented_with(ui, pos, align, id_salt, opts, selected, sm, false)
+}
+
+/// `segmented`, optionally `.float` (over the 3D view: raised track with a small shadow).
+#[allow(clippy::too_many_arguments)]
+pub fn segmented_with(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts: &[SegOpt], selected: &mut usize, sm: bool, float: bool) -> Rect {
+    let t = theme(ui.ctx());
+    let (h, pad, font, isz) = if sm { (26.0, 11.0, sans(12.5, 560), 14.0) } else { (30.0, 14.0, sans(13.0, 560), 15.0) };
+    let widths: Vec<f32> = opts
+        .iter()
+        .map(|o| {
+            let mut w = pad * 2.0;
+            if o.icon.is_some() {
+                w += isz;
+            }
+            if !o.label.is_empty() {
+                w += text_width(ui, o.label, font.clone());
+                if o.icon.is_some() {
+                    w += 7.0;
+                }
+            }
+            w
+        })
+        .collect();
+    let total = widths.iter().sum::<f32>() + 6.0 + 2.0;
+    let rect = align.anchor_size(pos, vec2(total, h + 8.0));
+    let p = ui.painter().clone();
+    if float {
+        // `.float :global(.segmented) { backdrop-filter: blur(12px); box-shadow: var(--shadow-sm) }`.
+        shadows(&p, rect, cr(rect.height() / 2.0), &t.shadow_sm());
+        backdrop_blur(&p, rect, rect.height() / 2.0, 12.0);
+    }
+    p.rect(rect, cr(rect.height() / 2.0), if float { t.raised } else { t.bg2 }, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let id = ui.scope_id().with(("seg", id_salt));
+    if float {
+        // Floating over the 3D view, its padding takes the pointer (default
+        // cursor) rather than letting the view's grab show through.
+        let _ = ui.interact(rect, id.with("bg"), Sense::click_and_drag());
+    }
+    // Thumb slides between options.
+    let mut x = rect.left() + 4.0;
+    let mut xs = vec![];
+    for w in &widths {
+        xs.push(x);
+        x += w;
+    }
+    let sel = (*selected).min(opts.len().saturating_sub(1));
+    let tx = tween(ui.ctx(), id.with("tx"), xs[sel] - rect.left(), 0.32, ease) + rect.left();
+    let tw = tween(ui.ctx(), id.with("tw"), widths[sel], 0.32, ease);
+    let thumb = Rect::from_min_size(pos2(tx, rect.top() + 4.0), vec2(tw, h));
+    shadows(&p, thumb, cr(h / 2.0), &t.shadow_sm());
+    p.rect(thumb, cr(h / 2.0), t.surface, Stroke::new(1.0, t.line2), StrokeKind::Inside);
+    for (i, o) in opts.iter().enumerate() {
+        let r = Rect::from_min_size(pos2(xs[i], rect.top() + 4.0), vec2(widths[i], h));
+        let resp = ui.interact(r, id.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        // The hover background has no transition; the colour eases over 0.2s.
+        if i != sel && resp.hovered() {
+            p.rect_filled(r, cr(h / 2.0), t.accent_bg);
+        }
+        let idle = mix(t.text2, 0.5, t.muted);
+        let fg = tween_color(ui.ctx(), id.with(("fg", i)), if i == sel || resp.hovered() { t.text } else { idle }, 0.2, ease);
+        let mut cx = r.left() + pad;
+        if let Some(ic) = o.icon {
+            icons::paint(&p, ic, pos2(cx + isz / 2.0, r.center().y), isz, fg);
+            cx += isz + 7.0;
+        }
+        if !o.label.is_empty() {
+            text(ui, &p, pos2(cx, r.center().y), Align2::LEFT_CENTER, o.label, font.clone(), fg);
+        }
+        badge(ui, &p, id.with(("badge", i)), o.badge, pos2(r.right() - 9.0, r.top() + 8.0), t.text);
+        if resp.clicked() {
+            *selected = i;
+        }
+    }
+    rect
+}
+
+/// A tab's 6px activity dot; it pops in (`animation: pop 0.3s var(--spring)`:
+/// from opacity 0, `scale(0.96) translateY(4px)`).
+fn badge(ui: &Ui, p: &Painter, id: Id, on: bool, c: Pos2, color: Color32) {
+    let Some(at) = appeared(ui.ctx(), id, on) else { return };
+    let k = play(ui.ctx(), at, 0.0, 0.3, spring);
+    let r = 3.0 * (0.96 + 0.04 * k);
+    p.circle_filled(c + vec2(0.0, 4.0 * (1.0 - k)), r, alpha(color, k.clamp(0.0, 1.0)));
+}
+
+// ---------------------------------------------------------------- toggle
+
+/// The Properties "Show edges" switch: 26×16 track, ink when on.
+#[allow(dead_code)] // part of the widget set, unused for now
+pub fn toggle(ui: &mut Ui, center: Pos2, salt: impl std::hash::Hash + std::fmt::Debug, on: &mut bool) -> Response {
+    let t = theme(ui.ctx());
+    let rect = Rect::from_center_size(center, vec2(28.0, 16.0));
+    let resp = ui.interact(rect.expand(4.0), ui.scope_id().with(("toggle", salt)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    if resp.clicked() {
+        *on = !*on;
+    }
+    let a = anim(ui, resp.id, *on, 0.2);
+    let p = ui.painter();
+    p.rect_filled(rect, cr(8.0), lerp_color(t.line2, t.accent, a));
+    let knob = pos2(rect.left() + 8.0 + a * 12.0, rect.center().y);
+    p.circle_filled(knob, 6.0, if *on { t.on_accent } else { t.surface });
+    resp
+}
+
+// ---------------------------------------------------------------- fields
+
+/// A frameless single-line text edit inside a caller-painted rect.
+#[allow(dead_code)] // part of the widget set, unused for now
+pub fn text_edit(ui: &mut Ui, rect: Rect, value: &mut String, hint: &str, font: FontId, color: Color32, hint_color: Color32) -> Response {
+    let edit = egui::TextEdit::singleline(value)
+        .frame(egui::Frame::NONE)
+        .font(font.clone())
+        .text_color(color)
+        .hint_text(egui::RichText::new(hint).font(font).color(hint_color))
+        .align(egui::Align2::LEFT_CENTER)
+        .margin(egui::Margin::ZERO);
+    ui.put(rect, edit)
+}
+
+/// `.field`: a 40px pill input with focus ring.
+#[allow(dead_code)] // part of the widget set, unused for now
+pub fn field(ui: &mut Ui, rect: Rect, value: &mut String, hint: &str) -> Response {
+    let t = theme(ui.ctx());
+    let p = ui.painter().clone();
+    let id = ui.scope_id().with(("field", rect.min.x as i32, rect.min.y as i32));
+    let focused = ui.ctx().memory(|m| m.has_focus(id.with("edit")));
+    let f = anim(ui, id.with("focus"), focused, 0.18);
+    if f > 0.0 {
+        p.rect_filled(rect.expand(3.0), cr(rect.height() / 2.0 + 3.0), alpha(t.accent_bg, f));
+    }
+    p.rect(rect, cr(rect.height() / 2.0), t.surface, Stroke::new(1.0, lerp_color(t.line2, t.muted, f)), StrokeKind::Inside);
+    let inner = rect.shrink2(vec2(16.0, 0.0));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).id_salt(id));
+    let edit = egui::TextEdit::singleline(value)
+        .id(id.with("edit"))
+        .frame(egui::Frame::NONE)
+        .font(sans(14.0, 500))
+        .text_color(t.text)
+        .hint_text(egui::RichText::new(hint).color(t.muted).font(sans(14.0, 500)))
+        .align(egui::Align2::LEFT_CENTER)
+        .margin(egui::Margin::ZERO);
+    child.put(inner, edit)
+}
+
+// ---------------------------------------------------------------- menus
+
+#[derive(Clone)]
+pub enum MenuItem {
+    Item { icon: Option<Icon>, label: String, note: Option<String>, shortcut: Option<String>, checked: bool, danger: bool, disabled: bool },
+    Sep,
+}
+
+impl MenuItem {
+    pub fn new(icon: impl Into<Icon>, label: impl Into<String>) -> Self {
+        MenuItem::Item { icon: Some(icon.into()), label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false }
+    }
+    pub fn plain(label: impl Into<String>) -> Self {
+        MenuItem::Item { icon: None, label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false }
+    }
+    pub fn note(mut self, n: impl Into<String>) -> Self {
+        if let MenuItem::Item { note, .. } = &mut self {
+            *note = Some(n.into());
+        }
+        self
+    }
+    #[allow(dead_code)] // part of the widget set, unused for now
+    pub fn shortcut(mut self, n: impl Into<String>) -> Self {
+        if let MenuItem::Item { shortcut, .. } = &mut self {
+            *shortcut = Some(n.into());
+        }
+        self
+    }
+    pub fn checked(mut self, c: bool) -> Self {
+        if let MenuItem::Item { checked, .. } = &mut self {
+            *checked = c;
+        }
+        self
+    }
+    pub fn danger(mut self) -> Self {
+        if let MenuItem::Item { danger, .. } = &mut self {
+            *danger = true;
+        }
+        self
+    }
+}
+
+/// An open popup menu (`Menu.svelte`): anchored at `pos`, right-aligned to it if `right`.
+#[derive(Clone)]
+pub struct MenuState {
+    pub key: String,
+    pub pos: Pos2,
+    pub right: bool,
+    pub items: Vec<MenuItem>,
+    pub opened_at: f64,
+}
+
+pub enum MenuOutcome {
+    Open,
+    Closed,
+    Picked(usize),
+}
+
+/// Draw the menu in the foreground. Closes on outside click or Esc.
+pub fn show_menu(ctx: &egui::Context, m: &MenuState) -> MenuOutcome {
+    let t = theme(ctx);
+    let mut out = MenuOutcome::Open;
+    let area = egui::Area::new(Id::NULL.with(("menu", &m.key)))
+        .order(egui::Order::Foreground)
+        .fixed_pos(m.pos)
+        .pivot(if m.right { Align2::RIGHT_TOP } else { Align2::LEFT_TOP })
+        .constrain(true);
+    let age = (ctx.input(|i| i.time) - m.opened_at) as f32;
+    // `animation: pop 0.18s var(--ease)`: from opacity 0, `scale(0.96) translateY(4px)`,
+    // `transform-origin: top right`. Closing has no animation.
+    let k = play(ctx, m.opened_at, 0.0, 0.18, ease);
+    let resp = area.show(ctx, |ui| {
+        ui.set_opacity(k.clamp(0.0, 1.0));
+        let font = sans(14.0, 500);
+        let small = sans(11.5, 480);
+        // Measure.
+        let mut w: f32 = 200.0 - 12.0;
+        let mut heights = vec![];
+        for it in &m.items {
+            match it {
+                MenuItem::Sep => heights.push(11.0),
+                MenuItem::Item { icon, label, note, shortcut, checked, .. } => {
+                    let mut iw = 24.0 + text_width(ui, label, font.clone());
+                    if let Some(n) = note {
+                        iw = iw.max(24.0 + text_width(ui, n, small.clone()));
+                    }
+                    if icon.is_some() {
+                        iw += 25.0;
+                    }
+                    if let Some(s) = shortcut {
+                        iw += 16.0 + text_width(ui, s, sans(12.5, 500)) + 10.0;
+                    }
+                    if *checked {
+                        iw += 25.0;
+                    }
+                    w = w.max(iw);
+                    heights.push(if note.is_some() { 50.0 } else { 38.0 });
+                }
+            }
+        }
+        let total_h: f32 = heights.iter().sum::<f32>() + 12.0;
+        let (rect, _) = ui.allocate_exact_size(vec2(w + 12.0, total_h), Sense::hover());
+        let s = 0.96 + 0.04 * k;
+        let origin = rect.right_top().to_vec2();
+        let tf = egui::emath::TSTransform::new(origin * (1.0 - s) + vec2(0.0, 4.0 * (1.0 - k) * s), s);
+        ui.with_visual_transform(tf, |ui| {
+        let p = ui.painter();
+        card(p, rect, 16.0, t.surface, Some(t.line2), &t.shadow_lg());
+        let mut y = rect.top() + 6.0;
+        for (i, (it, h)) in m.items.iter().zip(&heights).enumerate() {
+            match it {
+                MenuItem::Sep => {
+                    p.hline(rect.left() + 12.0..=rect.right() - 12.0, y + 5.5, Stroke::new(1.0, t.line));
+                }
+                MenuItem::Item { icon, label, note, shortcut, checked, danger, disabled } => {
+                    let r = Rect::from_min_size(pos2(rect.left() + 6.0, y), vec2(w, *h));
+                    let resp = ui.interact(r, ui.scope_id().with(("mi", i)), if *disabled { Sense::hover() } else { Sense::click() });
+                    // `transition: background 0.12s` (CSS `ease`).
+                    let hv = anim_with(ui, resp.id, resp.hovered() && !disabled, 0.12, css_ease);
+                    if hv > 0.0 {
+                        p.rect_filled(r, cr(10.0), alpha(t.bg2, hv));
+                    }
+                    let op = if *disabled { 0.4 } else { 1.0 };
+                    let fg = alpha(if *danger { t.bad } else { t.text }, op);
+                    let ic = alpha(if *danger { t.bad } else { t.muted }, op);
+                    let mut x = r.left() + 12.0;
+                    if let Some(icn) = icon {
+                        icons::paint(p, *icn, pos2(x + 7.5, r.center().y), 15.0, ic);
+                        x += 25.0;
+                    }
+                    let lf = if *checked { sans(14.0, 600) } else { font.clone() };
+                    if let Some(n) = note {
+                        text(ui, p, pos2(x, r.center().y + 1.0), Align2::LEFT_BOTTOM, label, lf, fg);
+                        text(ui, p, pos2(x, r.center().y + 1.0), Align2::LEFT_TOP, n, small.clone(), alpha(t.muted, op));
+                    } else {
+                        text(ui, p, pos2(x, r.center().y), Align2::LEFT_CENTER, label, lf, fg);
+                    }
+                    let mut rx = r.right() - 12.0;
+                    if *checked {
+                        icons::paint(p, icons::CHECK, pos2(rx - 7.5, r.center().y), 15.0, t.text);
+                        rx -= 25.0;
+                    }
+                    if let Some(s) = shortcut {
+                        text(ui, p, pos2(rx, r.center().y), Align2::RIGHT_CENTER, s, sans(12.5, 500), t.muted);
+                    }
+                    if resp.clicked() {
+                        out = MenuOutcome::Picked(i);
+                    }
+                    if resp.hovered() && !disabled {
+                        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                    }
+                }
+            }
+            y += h;
+        }
+        });
+    });
+    if matches!(out, MenuOutcome::Open) {
+        let clicked_outside = ctx.input(|i| i.pointer.any_pressed())
+            && age > 0.05
+            && !ctx.pointer_interact_pos().is_some_and(|p| resp.response.rect.contains(p));
+        if clicked_outside || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            out = MenuOutcome::Closed;
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- misc
+
+/// A rotating LoaderCircle.
+pub fn spinner(ui: &Ui, center: Pos2, size: f32, color: Color32) {
+    let t = ui.input(|i| i.time) as f32;
+    icons::paint_rotated(ui.painter(), icons::LOADER_CIRCLE, center, size, color, t * std::f32::consts::TAU / 0.9);
+    ui.ctx().request_repaint();
+}
+
+/// A hit area with pointer cursor.
+pub fn click_area(ui: &mut Ui, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug) -> Response {
+    ui.interact(rect, ui.scope_id().with(salt), Sense::click()).on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// A child Ui clipped to `rect`.
+pub fn child(ui: &mut Ui, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug) -> Ui {
+    let mut c = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt(salt));
+    c.set_clip_rect(rect.intersect(ui.clip_rect()));
+    c
+}
+
+/// Divider line.
+pub fn hline(p: &Painter, x0: f32, x1: f32, y: f32, color: Color32) {
+    p.hline(x0..=x1, y, Stroke::new(1.0, color));
+}
+
+/// A small status dot as used by tab badges.
+#[allow(dead_code)] // part of the widget set, unused for now
+pub fn dot(p: &Painter, c: Pos2, r: f32, color: Color32) {
+    p.circle_filled(c, r, color);
+}
+
+pub fn now(ui: &Ui) -> f64 {
+    ui.input(|i| i.time)
+}
