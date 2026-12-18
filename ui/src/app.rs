@@ -217,9 +217,9 @@ impl App {
                     self.open_design(3);
                 }
                 let e = &mut self.editor;
-                for (k, side) in [("history", 1), ("properties", 2)] {
+                for k in ["history", "properties"] {
                     if s.ends_with(k) || s.contains(&format!("-{k}-")) {
-                        e.side = side;
+                        e.tab = k;
                     }
                 }
                 if s.ends_with("nochat") {
@@ -231,6 +231,8 @@ impl App {
                         "simulation" => "simulation",
                         "browser" => "browser",
                         "files" => "files",
+                        "history" => "history",
+                        "properties" => "properties",
                         _ => "model",
                     };
                     if tab == "params" {

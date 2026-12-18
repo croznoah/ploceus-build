@@ -152,6 +152,8 @@ pub fn object_glyph(painter: &egui::Painter, rect: Rect, top: Color32, left: Col
 }
 
 /// `ScrewIcon.svelte`: a screw at 45° on Lucide's grid (the Hardware tab).
+/// Lucide `pointer`: the pointing hand, as the system shows over things you can click.
+pub const POINTER: &str = r##"<path d="M22 14a8 8 0 0 1-8 8"/><path d="M18 11v-1a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V9a2 2 0 0 0-2-2 2 2 0 0 0-2 2v1"/><path d="M10 9.5V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v10"/><path d="M18 11a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>"##;
 pub const SCREW: &str = r##"<g transform="translate(-1.94 1.94) rotate(45 12 12)"><rect x="7" y="1" width="10" height="5" rx="1.2"/><path d="M9.5 6v12.5l2.5 4 2.5-4V6"/><path d="M9.5 11.5l5-2.2"/><path d="M9.5 16l5-2.2"/></g>"##;
 
 /// The editor's sidebar toggle; `open` fills the left panel.

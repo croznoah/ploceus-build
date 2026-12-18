@@ -1,7 +1,7 @@
 //! The editor (`Editor.svelte` + `Panel.svelte`): a header with the open design
-//! tabs and actions, the side card (Chat, History, Properties) with the composer
-//! under it, a resizable divider, and the stage card (Model, Hardware,
-//! Simulation, Browser, Files).
+//! tabs and actions, the side card (the chat) with the composer under it, a
+//! resizable divider, and the stage card (Model, Hardware, Simulation, Browser,
+//! Files, History, Properties).
 
 use egui::{Align2, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
@@ -14,9 +14,7 @@ use crate::{browser, chat, chrome, files, hardware, history, model_view, propert
 pub struct EditorState {
     pub side_open: bool,
     pub side_width: f32,
-    /// 0 chat, 1 history, 2 properties
-    pub side: usize,
-    /// Stage tab: model, hardware, simulation, browser or files.
+    /// Stage tab: model, hardware, simulation, browser, files, history or properties.
     pub tab: &'static str,
     /// Show feature edges on the model (Properties toggles it).
     pub edges: bool,
@@ -52,7 +50,6 @@ impl Default for EditorState {
         Self {
             side_open: true,
             side_width: 420.0,
-            side: 0,
             tab: "model",
             edges: true,
             strip_scroll: 0.0,
@@ -135,7 +132,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
     let e = &mut app.editor;
     match name {
-        "side" => e.side = arg.parse().unwrap_or(1),
+        "side" => e.tab = if arg == "2" { "properties" } else { "history" },
         "collapse" => e.side_open = !e.side_open,
         "tab" => {
             e.tab = match arg {
@@ -143,6 +140,8 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 "simulation" => "simulation",
                 "browser" => "browser",
                 "files" => "files",
+                "history" => "history",
+                "properties" => "properties",
                 _ => "model",
             }
         }
@@ -360,8 +359,7 @@ fn side_panel(app: &mut App, ui: &mut Ui, side: Rect) {
     // `.composer-slot`: its row eases 1fr ↔ 0fr over 0.24s `--ease` (the composer
     // slides off the bottom intact); opacity 0.17s ease-out after 0.04s coming
     // in, 0.14s ease-in going out.
-    let composing = app.editor.side == 0 && !app.editor.chat.list;
-    let sid = sui.scope_id();
+    let composing = !app.editor.chat.list;
     let (rows, op) = chat::composer_slot(&sui, composing);
     let composer_h = if rows > 0.0 || op > 0.0 {
         let h = chat::composer_height(app, &sui, width);
@@ -382,21 +380,8 @@ fn side_panel(app: &mut App, ui: &mut Ui, side: Rect) {
     let p = sui.painter().clone();
     p.rect(card, cr(20.0), t.bg, Stroke::new(1.0, t.line), StrokeKind::Inside);
 
-    // Head: Chat / History / Properties.
-    let head = Rect::from_min_size(card.min, vec2(card.width(), 56.0));
-    widgets::hline(&p, card.left() + 1.0, card.right() - 1.0, head.bottom() - 0.5, t.line);
-    let opts = [
-        SegOpt::both(icons::MESSAGE_SQUARE, "Chat"),
-        SegOpt::both(icons::HISTORY, "History"),
-        SegOpt::both(icons::SLIDERS_HORIZONTAL, "Properties"),
-    ];
-    let mut side_tab = app.editor.side;
-    widgets::tabs(&mut sui, pos2(head.left() + 12.0, head.center().y), "side-tabs", &opts, &mut side_tab, 3.0 * 115.0 > width - 24.0);
-    app.editor.side = side_tab;
-
-    // Body: panes cross-fade (`.pane`: opacity 0.22s and `translateY(6px)` 0.3s,
-    // `--ease`; the one leaving stays visible until its fade ends).
-    let body = Rect::from_min_max(pos2(card.left() + 1.0, head.bottom()), pos2(card.right() - 1.0, card.bottom() - 1.0));
+    // The panel holds only the chat; its own header lines up with the stage's tabs.
+    let body = card.shrink(1.0);
     // `.chat-col`: `show-chat` (from x+12) as it mounts, `show-list` (from x−12)
     // when the chat list opens, `show-chat` again when it closes; 0.22s `--ease`.
     let list = app.editor.chat.list;
@@ -408,28 +393,11 @@ fn side_panel(app: &mut App, ui: &mut Ui, side: Rect) {
     };
     app.editor.chat_list = Some((list, at));
     let col = widgets::play(&ctx, at, 0.0, 0.22, widgets::ease);
-    for i in 0..3 {
-        let on = i == app.editor.side;
-        let pop = widgets::tween(&ctx, sid.with(("pane-op", i)), if on { 1.0 } else { 0.0 }, 0.22, widgets::ease);
-        let dy = widgets::tween(&ctx, sid.with(("pane-y", i)), if on { 0.0 } else { 6.0 }, 0.3, widgets::ease);
-        if pop <= 0.0 {
-            continue;
-        }
-        let mut pane = body.translate(vec2(0.0, dy));
-        let mut op = pop;
-        if i == 0 {
-            pane = pane.translate(vec2(if list { -12.0 } else { 12.0 } * (1.0 - col), 0.0));
-            op *= col;
-        }
-        let mut pui = sui.new_child(egui::UiBuilder::new().max_rect(pane).id_salt(("side-pane", i)));
-        pui.set_clip_rect(body.intersect(sui.clip_rect()));
-        pui.multiply_opacity(op);
-        match i {
-            0 => chat::show(app, &mut pui, pane),
-            1 => history::show(app, &mut pui, pane),
-            _ => properties::show(app, &mut pui, pane),
-        }
-    }
+    let pane = body.translate(vec2(if list { -12.0 } else { 12.0 } * (1.0 - col), 0.0));
+    let mut pui = sui.new_child(egui::UiBuilder::new().max_rect(pane).id_salt("side-chat"));
+    pui.set_clip_rect(body.intersect(sui.clip_rect()));
+    pui.multiply_opacity(col);
+    chat::show(app, &mut pui, pane);
     let _ = mix;
 }
 
@@ -491,6 +459,8 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     tabs.push(StageTab { id: "simulation", label: "Simulation", icon: icons::ACTIVITY });
     tabs.push(StageTab { id: "browser", label: "Browser", icon: icons::GLOBE });
     tabs.push(StageTab { id: "files", label: "Files", icon: icons::FOLDER });
+    tabs.push(StageTab { id: "history", label: "History", icon: icons::HISTORY });
+    tabs.push(StageTab { id: "properties", label: "Properties", icon: icons::SLIDERS_HORIZONTAL });
     if !tabs.iter().any(|x| x.id == app.editor.tab) {
         app.editor.tab = "model";
     }
@@ -534,6 +504,18 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
             "simulation" => simulation::show(app, &mut bui, body),
             "browser" => browser::show(app, &mut bui, body),
             "files" => files::show(app, &mut bui, body),
+            // Laid out for a narrow column: centred at a readable width.
+            "history" | "properties" => {
+                let w = body.width().min(720.0);
+                let col = Rect::from_min_size(pos2(body.center().x - w / 2.0, body.top()), vec2(w, body.height()));
+                let mut cui = bui.new_child(egui::UiBuilder::new().max_rect(col).id_salt(("stage-col", id)));
+                cui.set_clip_rect(body.intersect(bui.clip_rect()));
+                if id == "history" {
+                    history::show(app, &mut cui, col);
+                } else {
+                    properties::show(app, &mut cui, col);
+                }
+            }
             _ => model_view::show(app, &mut bui, body),
         }
     }

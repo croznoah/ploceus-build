@@ -42,8 +42,8 @@ cargo run --release
 | `tutorial.rs`, `rename.rs` | The first-run tour and the Rename dialog |
 | `blur.rs` | GPU gaussian blur (downsample + separable gaussian) for CSS `backdrop-filter` |
 | `backdrop.rs` | Blurred backdrops: cards over the 3D view, and the page behind modals |
-| `editor.rs` | Editor shell: design tabs, side card, divider, stage card |
-| `chat.rs` | Chat pane, thread list and composer |
+| `editor.rs` | Editor shell: design tabs, chat card, divider, stage card (Model … Files, History, Properties) |
+| `chat.rs` | Chat pane (laid out like Claude Code's desktop app), thread list and composer |
 | `history.rs`, `properties.rs` | The other side panes |
 | `model_view.rs` | Model tab: toolbar, view cube, parts list, builds, measure, section |
 | `params.rs`, `assembly.rs` | Parameters panel and exploded-view card |

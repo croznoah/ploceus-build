@@ -453,10 +453,16 @@ fn layout(app: &mut App, st: &mut SimulationState, ui: &mut Ui, rect: Rect, proj
     let (minimum, maximum) = (286.0f32, (width - 330.0).max(286.0));
     let preferred = if st.width > 0.0 { st.width } else { 340.0f32.min(width * 0.32) };
     let size = preferred.clamp(minimum, maximum).round();
-    let stage = if has_aside { Rect::from_min_max(rect.min, pos2(rect.right() - size, rect.bottom())) } else { rect };
+    // The details panel floats over the right of the view: the 3D view fills the
+    // whole stage (`view`), the overlays keep to the part left of the card (`stage`),
+    // and the camera centres the part there.
+    let aside = widgets::floating_rect(rect, size);
+    let stage = if has_aside { Rect::from_min_max(rect.min, pos2(aside.left() - widgets::FLOAT_GAP, rect.bottom())) } else { rect };
+    let view = rect;
+    let right_inset = view.right() - stage.right();
 
     // ---- viewport
-    let resp = ui.interact(stage, ui.scope_id().with("sim-viewport"), Sense::click_and_drag());
+    let resp = ui.interact(view, ui.scope_id().with("sim-viewport"), Sense::click_and_drag());
     let part = st.designs[&pid].part;
     let tris = st
         .tris
@@ -486,21 +492,21 @@ fn layout(app: &mut App, st: &mut SimulationState, ui: &mut Ui, rect: Rect, proj
         let hidden: Vec<&'static str> = info.iter().filter(|p| p.0 != d.part).map(|p| p.0).collect();
         // Frame the part above the legend (simulation-view.js `fit`).
         let inset = if field.as_ref().is_some_and(|f| f.playable) || running || !d.has_study { d.legend_h } else { 0.0 };
-        let key = [stage.width() as i32, stage.height() as i32, inset as i32, d.part.bytes().map(|b| b as i32).sum()];
+        let key = [view.width() as i32, view.height() as i32, inset as i32, right_inset as i32, d.part.bytes().map(|b| b as i32).sum()];
         if d.fit_key != Some(key) {
             if d.fit_key.is_none() {
                 let v = vec3(1.0, -1.6, 1.0).normalize();
                 d.view.cam.yaw = v.y.atan2(v.x);
                 d.view.cam.pitch = v.z.asin();
             }
-            fit(&mut d.view.cam, lo, hi, stage.size(), inset);
+            fit(&mut d.view.cam, lo, hi, view.size(), inset, right_inset);
             d.fit_key = Some(key);
             d.view.fitted = true;
         }
         // View cube turn (view-orbit.js): 480 ms smoothstep; azimuth the short way
         // round, polar angle, distance and target lerped, ending framed.
         if let Some((t0, from, mut to)) = d.tween {
-            fit(&mut to, lo, hi, stage.size(), inset);
+            fit(&mut to, lo, hi, view.size(), inset, right_inset);
             let k = (since(ui, t0) / 0.48).min(1.0);
             let e = k * k * (3.0 - 2.0 * k);
             let pi = std::f32::consts::PI;
@@ -549,15 +555,15 @@ fn layout(app: &mut App, st: &mut SimulationState, ui: &mut Ui, rect: Rect, proj
             d.last_opts = Some(last);
         }
         d.fade_key = Some(fade_key);
-        d.view.show(ui, renderer, &rs, stage, &resp, project.model, project.theme, o.clone());
+        d.view.show(ui, renderer, &rs, view, &resp, project.model, project.theme, o.clone());
         if let Some((prev, t0)) = &mut d.prev {
             let k = (since(ui, *t0) / 0.26).min(1.0);
             if k < 1.0 {
-                let mut fui = ui.new_child(egui::UiBuilder::new().max_rect(stage));
+                let mut fui = ui.new_child(egui::UiBuilder::new().max_rect(view));
                 fui.multiply_opacity(1.0 - EASE_IN_OUT.at(k));
                 let none = fui.interact(Rect::NOTHING, fui.scope_id().with("sim-prev"), Sense::hover());
                 if let Some(last) = &d.last_opts {
-                    prev.show(&mut fui, renderer, &rs, stage, &none, project.model, project.theme, last.clone());
+                    prev.show(&mut fui, renderer, &rs, view, &none, project.model, project.theme, last.clone());
                 }
                 ui.ctx().request_repaint();
             } else {
@@ -573,7 +579,7 @@ fn layout(app: &mut App, st: &mut SimulationState, ui: &mut Ui, rect: Rect, proj
 
     // Hover readout and face probe.
     let hit = resp.hover_pos().filter(|_| !resp.dragged()).and_then(|p| {
-        let (o, dir) = d.view.cam.ray(pos2(p.x - stage.left(), p.y - stage.top()), stage.size());
+        let (o, dir) = d.view.cam.ray(pos2(p.x - view.left(), p.y - view.top()), view.size());
         pick(&tris, o, dir, clip).map(|h| (p, h))
     });
     let value_at = |p: Vec3, f: &Field| {
@@ -601,7 +607,7 @@ fn layout(app: &mut App, st: &mut SimulationState, ui: &mut Ui, rect: Rect, proj
         ui.ctx().set_cursor_icon(CursorIcon::Grab);
     }
 
-    let painter = ui.painter().clone().with_clip_rect(stage.intersect(ui.clip_rect()));
+    let painter = ui.painter().clone().with_clip_rect(view.intersect(ui.clip_rect()));
     // Result pin.
     if let Some(r) = &result
         && field.is_some()
@@ -613,9 +619,9 @@ fn layout(app: &mut App, st: &mut SimulationState, ui: &mut Ui, rect: Rect, proj
             _ => ("Weakest", r.quality, "", lo + (hi - lo) * vec3(0.3, 0.0, 0.35)),
         };
         let clipped = clip.is_some_and(|(n, dd)| n.dot(point) > dd);
-        if !clipped && let Some(sp) = d.view.cam.project(point, stage.size()) {
-            let at = stage.min + sp.to_vec2();
-            let (o, dir) = d.view.cam.ray(sp, stage.size());
+        if !clipped && let Some(sp) = d.view.cam.project(point, view.size()) {
+            let at = view.min + sp.to_vec2();
+            let (o, dir) = d.view.cam.ray(sp, view.size());
             let hidden = pick(&tris, o, dir, clip).is_some_and(|(q, _)| (q - point).length() > (hi - lo).length() * 0.04 && (q - o).length() < (point - o).length());
             // `setPins` makes a new pin (its label pops in) whenever the viewer is re-shown.
             let key = (d.selected, d.field, d.probe.map(|p| p.face), st.wire, d.deform, t.dark);
@@ -772,8 +778,6 @@ fn layout(app: &mut App, st: &mut SimulationState, ui: &mut Ui, rect: Rect, proj
     if has_aside {
         // `aside { animation: enter .32s var(--ease) }` when the study appears; the page
         // background shows through while it fades.
-        let aside = Rect::from_min_max(pos2(stage.right(), rect.top()), rect.max);
-        ui.painter().rect_filled(aside, 0.0, t.bg);
         let age = mounted(ui, ui.scope_id().with(("sim-aside", pid)), ());
         let m = mark(ui);
         details(ui, st, pid, aside, size, (minimum, maximum), thumb, t, now, runs_open, acts);
@@ -786,11 +790,13 @@ fn layout(app: &mut App, st: &mut SimulationState, ui: &mut Ui, rect: Rect, proj
 
 /// Fit the camera like the old orthographic `fit`: the part's bounding sphere
 /// fills `min(w, 0.74 h, h - inset - min(95, 0.24 h))`, shifted up by inset / 2.
-fn fit(cam: &mut Camera, lo: Vec3, hi: Vec3, size: Vec2, legend: f32) {
+/// `right`: points on the right covered by the floating panel; the part centres
+/// in what is left.
+fn fit(cam: &mut Camera, lo: Vec3, hi: Vec3, size: Vec2, legend: f32, right: f32) {
     let (w, h) = (size.x, size.y);
     let inset = legend.min(h * 0.48);
     let radius = (hi - lo).length() / 2.0;
-    let m = w.min(h * 0.74).min(h - inset - (95.0f32).min(h * 0.24)).max(50.0);
+    let m = (w - right).min(h * 0.74).min(h - inset - (95.0f32).min(h * 0.24)).max(50.0);
     let half_h = h * radius * 1.24 / m;
     let aspect = w / h;
     let vhalf = ((cam.fov / 2.0).to_radians().tan() / aspect.min(1.0)).atan();
@@ -798,9 +804,10 @@ fn fit(cam: &mut Camera, lo: Vec3, hi: Vec3, size: Vec2, legend: f32) {
     cam.dist = half_h / vhalf.tan();
     let per_px = 2.0 * half_h / h;
     let fwd = -cam.dir();
-    let right = fwd.cross(Vec3::Z).normalize_or_zero();
-    let up = right.cross(fwd).normalize_or_zero();
+    let right_v = fwd.cross(Vec3::Z).normalize_or_zero();
+    let up = right_v.cross(fwd).normalize_or_zero();
     cam.target -= up * (inset / 2.0) * per_px;
+    cam.target += right_v * (right / 2.0) * per_px;
 }
 
 /// The viewer's fake stress field (same formula as the shader), 0..1.
@@ -2195,9 +2202,8 @@ fn veil(ui: &mut Ui, rect: Rect, t: &Theme, acts: &mut Vec<Act>) {
 #[allow(clippy::too_many_arguments)]
 fn details(ui: &mut Ui, st: &mut SimulationState, pid: u32, aside: Rect, size: f32, limits: (f32, f32), thumb: Option<(Option<egui::TextureId>, Vec2)>, t: &Theme, now: f64, runs_open: bool, acts: &mut Vec<Act>) {
     let p = ui.painter().clone();
-    p.rect_filled(aside, 0.0, t.bg);
-    p.vline(aside.left() + 0.5, aside.y_range(), Stroke::new(1.0, t.line));
-    let inner = Rect::from_min_max(pos2(aside.left() + 1.0, aside.top()), aside.max);
+    widgets::floating_panel(ui, aside, t, "sim-aside-card");
+    let inner = aside.shrink(1.0);
 
     let d = st.designs.get_mut(&pid).unwrap();
     let result = d.result().cloned();

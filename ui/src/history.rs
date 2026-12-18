@@ -158,7 +158,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let now = widgets::now(ui);
 
     // `.version { animation: rise }` plays when the list mounts: when the editor
-    // opens or the design changes, not when the user merely switches side tabs
+    // opens or the design changes, not when the user merely switches stage tabs
     // (the old panes stay mounted, so by then it has long finished).
     let st = &mut app.editor.history;
     let pass = ui.ctx().cumulative_pass_nr();
@@ -428,7 +428,10 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 st.selected = Some((project.id, i));
                 app.notify("Comparing versions isn't wired up yet: this build shows dummy data.".into());
             }
-            Some(Act::OpenChat) => app.editor.side = 0,
+            Some(Act::OpenChat) => {
+                app.editor.side_open = true;
+                app.editor.chat.list = false;
+            }
             _ => {}
         }
     }

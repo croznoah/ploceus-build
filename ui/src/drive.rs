@@ -664,7 +664,7 @@ fn setup_card(ui: &mut Ui, r: Rect, t: &Theme) {
             let bar = Rect::from_min_size(pos2(x, below), vec2(r.width() - 36.0, 4.0));
             p.rect_filled(bar, cr(4.0), fg.gamma_multiply(0.18));
             let k = if *total > 0 { (*done as f32 / *total as f32).clamp(0.0, 1.0) } else { 0.0 };
-            let k = crate::files::motion::value(ui.ctx(), ui.id().with("setup-bar"), k, 0.3, crate::files::motion::EASE);
+            let k = crate::files::motion::value(ui.ctx(), ui.scope_id().with("setup-bar"), k, 0.3, crate::files::motion::EASE);
             p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * k, 4.0)), cr(4.0), fg);
         }
         Status::Failed(e) => {
