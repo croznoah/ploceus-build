@@ -1,0 +1,12 @@
+[package]
+name = "panda-eval"
+description = "Evaluates Panda programs into B-rep solids and reports a digest"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version = "1.100"
+
+[dependencies]
+panda-geom.workspace = true
+panda-kernel.workspace = true
+panda-lang.workspace = true

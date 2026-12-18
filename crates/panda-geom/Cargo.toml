@@ -1,0 +1,9 @@
+[package]
+name = "panda-geom"
+description = "Exact geometry for Panda: vectors, frames, analytic curves and surfaces, parameter-space curves"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version = "1.100"
+
+[dependencies]

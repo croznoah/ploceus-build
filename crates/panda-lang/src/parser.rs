@@ -1,0 +1,661 @@
+//! Recursive-descent parser. Collects every error it can (recovering at line boundaries),
+//! because an agent fixes all reported problems in one edit.
+
+use crate::ast::*;
+use crate::diag::{Diag, Span, suggest};
+use crate::lexer::{Tok, Token, lex};
+
+/// Words that start a clause after a feature's shape.
+pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "repeat", "mirror", "align", "to", "joint", "nut"];
+const ITEM_WORDS: &[&str] = &["design", "param", "let", "part", "component", "assembly", "check", "require", "hardware"];
+
+pub fn parse(src: &str) -> (File, Vec<Diag>) {
+    let tokens = match lex(src) {
+        Ok(t) => t,
+        Err(d) => return (File { items: vec![] }, vec![d]),
+    };
+    let mut p = Parser { t: tokens, pos: 0, depth: 0, stmt_indent: 0, diags: vec![] };
+    let items = p.file();
+    (File { items }, p.diags)
+}
+
+struct Parser {
+    t: Vec<Token>,
+    pos: usize,
+    /// Nesting of ( and [: newlines inside are ignored.
+    depth: usize,
+    /// Indentation of the statement being parsed: deeper lines continue it.
+    stmt_indent: usize,
+    diags: Vec<Diag>,
+}
+
+type PResult<T> = Result<T, Diag>;
+
+impl Parser {
+    // ---- token access ----
+
+    fn skip_continuations(&mut self) {
+        while let Tok::Newline { indent } = self.t[self.pos].tok {
+            if self.depth > 0 || indent > self.stmt_indent {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+    }
+    fn peek(&mut self) -> &Tok {
+        self.skip_continuations();
+        &self.t[self.pos].tok
+    }
+    fn span(&mut self) -> Span {
+        self.skip_continuations();
+        self.t[self.pos].span
+    }
+    fn prev_span(&self) -> Span {
+        self.t[self.pos.saturating_sub(1)].span
+    }
+    /// Token after the next one (continuations skipped).
+    fn peek2(&mut self) -> Tok {
+        self.skip_continuations();
+        let mut i = self.pos + 1;
+        while let Tok::Newline { indent } = self.t[i].tok {
+            if self.depth > 0 || indent > self.stmt_indent {
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        self.t[i].tok.clone()
+    }
+    fn bump(&mut self) -> Token {
+        self.skip_continuations();
+        let t = self.t[self.pos].clone();
+        if !matches!(t.tok, Tok::Eof) {
+            self.pos += 1;
+        }
+        t
+    }
+    fn is_sym(&mut self, s: &str) -> bool {
+        matches!(self.peek(), Tok::Sym(x) if *x == s)
+    }
+    fn is_word(&mut self, w: &str) -> bool {
+        matches!(self.peek(), Tok::Ident(x) if x == w)
+    }
+    fn eat_sym(&mut self, s: &str) -> bool {
+        if self.is_sym(s) {
+            self.bump();
+            true
+        } else {
+            false
+        }
+    }
+    fn expect_sym(&mut self, s: &str, ctx: &str) -> PResult<Span> {
+        if self.is_sym(s) {
+            Ok(self.bump().span)
+        } else {
+            Err(self.unexpected(&format!("`{s}` {ctx}")))
+        }
+    }
+    fn ident(&mut self, what: &str) -> PResult<Ident> {
+        match self.peek().clone() {
+            Tok::Ident(name) => {
+                let span = self.bump().span;
+                Ok(Ident { name, span })
+            }
+            _ => Err(self.unexpected(what)),
+        }
+    }
+    fn unexpected(&mut self, expected: &str) -> Diag {
+        let span = self.span();
+        let found = describe(self.peek());
+        Diag::error("E0101", format!("expected {expected}, found {found}"), span)
+    }
+    fn at_line_end(&mut self) -> bool {
+        matches!(self.peek(), Tok::Newline { .. } | Tok::Eof) || self.is_sym("}")
+    }
+    /// Consume line terminators at statement level and set the next statement's indent.
+    fn skip_newlines(&mut self) {
+        while let Tok::Newline { indent } = self.t[self.pos].tok {
+            self.stmt_indent = indent;
+            self.pos += 1;
+        }
+    }
+    fn end_statement(&mut self, what: &str) -> PResult<()> {
+        if self.at_line_end() {
+            Ok(())
+        } else {
+            let span = self.span();
+            let found = describe(self.peek());
+            Err(Diag::error("E0102", format!("unexpected {found} after {what}"), span)
+                .fix("put each feature or item on its own line, and continuation lines indented deeper"))
+        }
+    }
+    /// Skip the rest of a broken statement.
+    fn recover(&mut self) {
+        self.depth = 0;
+        loop {
+            match self.t[self.pos].tok {
+                Tok::Eof => break,
+                Tok::Newline { indent } if indent <= self.stmt_indent => break,
+                Tok::Sym("}") => break,
+                _ => self.pos += 1,
+            }
+        }
+    }
+
+    // ---- items ----
+
+    fn file(&mut self) -> Vec<Item> {
+        let mut items = Vec::new();
+        loop {
+            self.skip_newlines();
+            if matches!(self.t[self.pos].tok, Tok::Eof) {
+                break;
+            }
+            match self.item() {
+                Ok(item) => items.push(item),
+                Err(d) => {
+                    self.diags.push(d);
+                    self.recover();
+                    if matches!(self.t[self.pos].tok, Tok::Sym("}")) {
+                        self.pos += 1;
+                    }
+                }
+            }
+        }
+        items
+    }
+
+    fn item(&mut self) -> PResult<Item> {
+        let start = self.span();
+        let kw = match self.peek().clone() {
+            Tok::Ident(w) => w,
+            _ => return Err(self.unexpected("an item (design, param, let, part, assembly, check, require, hardware)")),
+        };
+        let item = match kw.as_str() {
+            "design" => {
+                self.bump();
+                let name = self.ident("a design name")?;
+                let title = self.opt_str();
+                Item::Design { name, title, span: start.to(self.prev_span()) }
+            }
+            "param" => Item::Param(self.param()?),
+            "let" => {
+                self.bump();
+                let name = self.ident("a name")?;
+                self.expect_sym("=", "after the name")?;
+                let value = self.expr()?;
+                Item::Let { name, value, span: start.to(self.prev_span()) }
+            }
+            "part" => Item::Part(self.part()?),
+            "component" => Item::Component(self.component()?),
+            "assembly" => self.assembly()?,
+            "check" | "require" => {
+                self.bump();
+                let expr = self.expr()?;
+                let source = self.opt_source()?;
+                let span = start.to(self.prev_span());
+                if kw == "check" { Item::Check { expr, source, span } } else { Item::Require { expr, source, span } }
+            }
+            "hardware" => self.hardware()?,
+            other => {
+                let mut d = Diag::error("E0103", format!("`{other}` does not start an item"), start);
+                if let Tok::Sym("=") = self.peek2() {
+                    d = d.fix("features go inside a part { … } block; top-level values use `let` or `param`");
+                } else if let Some(s) = suggest(other, ITEM_WORDS.iter().copied()) {
+                    d = d.fix(format!("did you mean `{s}`?"));
+                } else {
+                    d = d.fix(format!("items start with one of: {}", ITEM_WORDS.join(", ")));
+                }
+                return Err(d);
+            }
+        };
+        self.end_statement("this item")?;
+        Ok(item)
+    }
+
+    fn opt_str(&mut self) -> Option<String> {
+        if let Tok::Str(s) = self.peek().clone() {
+            self.bump();
+            Some(s)
+        } else {
+            None
+        }
+    }
+
+    fn opt_source(&mut self) -> PResult<Option<String>> {
+        if self.eat_sym("@") {
+            match self.peek().clone() {
+                Tok::Ident(w) => {
+                    self.bump();
+                    Ok(Some(w))
+                }
+                Tok::Str(s) => {
+                    self.bump();
+                    Ok(Some(s))
+                }
+                _ => Err(self.unexpected("a source after @ (e.g. @user or @\"ISO 4032\")")),
+            }
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn param(&mut self) -> PResult<Param> {
+        let start = self.bump().span;
+        let name = self.ident("a parameter name")?;
+        self.expect_sym("=", "after the parameter name")?;
+        let value = self.additive()?;
+        let range = if self.is_word("in") {
+            self.bump();
+            let r = self.expr()?;
+            match r.kind {
+                ExprKind::Range { lo, hi } => Some((*lo, *hi)),
+                _ => return Err(Diag::error("E0104", "a parameter range is written lo..hi", r.span).fix("e.g. `in 2..6`")),
+            }
+        } else {
+            None
+        };
+        let source = self.opt_source()?;
+        let doc = self.opt_str();
+        Ok(Param { name, value, range, source, doc, span: start.to(self.prev_span()) })
+    }
+
+    fn part(&mut self) -> PResult<Part> {
+        let start = self.bump().span;
+        let name = self.ident("a part name")?;
+        let mut modifiers = Vec::new();
+        while !self.is_sym("{") {
+            let key = self.ident("`{` to start the part's features")?;
+            let value = if self.eat_sym(":") || key.name == "material" { Some(self.ident("a value")?) } else { None };
+            modifiers.push((key, value));
+        }
+        let features = self.feature_block()?;
+        Ok(Part { name, modifiers, features, span: start.to(self.prev_span()) })
+    }
+
+    fn component(&mut self) -> PResult<Component> {
+        let start = self.bump().span;
+        let name = self.ident("a component name")?;
+        let mut params = Vec::new();
+        self.expect_sym("(", "to list the component's parameters")?;
+        self.depth += 1;
+        while !self.is_sym(")") {
+            let p = self.ident("a parameter name")?;
+            let default = if self.eat_sym(":") { Some(self.expr()?) } else { None };
+            params.push((p, default));
+            if !self.eat_sym(",") {
+                break;
+            }
+        }
+        self.depth -= 1;
+        self.expect_sym(")", "to close the parameter list")?;
+        let features = self.feature_block()?;
+        Ok(Component { name, params, features, span: start.to(self.prev_span()) })
+    }
+
+    fn feature_block(&mut self) -> PResult<Vec<Feature>> {
+        self.expect_sym("{", "to start the features")?;
+        let outer = self.stmt_indent;
+        let mut features = Vec::new();
+        loop {
+            self.skip_newlines();
+            match &self.t[self.pos].tok {
+                Tok::Sym("}") => {
+                    self.pos += 1;
+                    break;
+                }
+                Tok::Eof => {
+                    self.stmt_indent = outer;
+                    return Err(Diag::error("E0105", "part is not closed", self.t[self.pos].span).fix("add `}` after the last feature"));
+                }
+                _ => {}
+            }
+            match self.feature() {
+                Ok(f) => features.push(f),
+                Err(d) => {
+                    self.diags.push(d);
+                    self.recover();
+                }
+            }
+        }
+        self.stmt_indent = outer;
+        Ok(features)
+    }
+
+    fn feature(&mut self) -> PResult<Feature> {
+        let name = self.ident("a feature name (`name = …`)")?;
+        if !self.is_sym("=") {
+            let d = self.unexpected("`=` after the feature name");
+            return Err(d.fix(format!("every feature line is `{} = <shape or operation> …`", name.name)));
+        }
+        self.bump();
+        let op = match self.peek().clone() {
+            Tok::Ident(w) if w == "fillet" || w == "chamfer" => {
+                let kind = self.ident("fillet or chamfer")?;
+                let edges = self.postfix()?;
+                let size = self.additive()?;
+                let clauses = self.clauses()?;
+                FeatureOp::Dress { kind, edges, size, clauses }
+            }
+            Tok::Ident(w) if w == "add" || w == "cut" || w == "intersect" => {
+                self.bump();
+                let mode = match w.as_str() {
+                    "add" => Mode::Add,
+                    "cut" => Mode::Cut,
+                    _ => Mode::Intersect,
+                };
+                let shape = self.expr()?;
+                let clauses = self.clauses()?;
+                FeatureOp::Shape { mode, shape, clauses }
+            }
+            _ => {
+                let shape = self.expr()?;
+                let clauses = self.clauses()?;
+                FeatureOp::Shape { mode: Mode::Base, shape, clauses }
+            }
+        };
+        let span = name.span.to(self.prev_span());
+        self.end_statement("this feature")?;
+        Ok(Feature { name, op, span })
+    }
+
+    fn clauses(&mut self) -> PResult<Vec<Clause>> {
+        let mut out = Vec::new();
+        while let Tok::Ident(w) = self.peek().clone() {
+            if !CLAUSE_WORDS.contains(&w.as_str()) {
+                let span = self.span();
+                let mut d = Diag::error("E0106", format!("`{w}` is not a clause"), span);
+                d = match suggest(&w, CLAUSE_WORDS.iter().copied()) {
+                    Some(s) => d.fix(format!("did you mean `{s}`?")),
+                    None => d.fix(format!("clauses are: {}", CLAUSE_WORDS.join(", "))),
+                };
+                return Err(d);
+            }
+            let kw = self.ident("a clause")?;
+            self.eat_sym(":");
+            let value = if self.at_line_end() || self.at_clause_word() || matches!(self.peek(), Tok::Str(_)) {
+                None
+            } else {
+                Some(self.expr()?)
+            };
+            out.push(Clause { kw, value });
+        }
+        Ok(out)
+    }
+
+    fn at_clause_word(&mut self) -> bool {
+        matches!(self.peek(), Tok::Ident(w) if CLAUSE_WORDS.contains(&w.as_str()))
+    }
+
+    fn assembly(&mut self) -> PResult<Item> {
+        let start = self.bump().span;
+        self.expect_sym("{", "to start the assembly")?;
+        let outer = self.stmt_indent;
+        let mut lines = Vec::new();
+        loop {
+            self.skip_newlines();
+            match &self.t[self.pos].tok {
+                Tok::Sym("}") => {
+                    self.pos += 1;
+                    break;
+                }
+                Tok::Eof => return Err(Diag::error("E0105", "assembly is not closed", self.t[self.pos].span).fix("add `}`")),
+                _ => {}
+            }
+            let r = (|| {
+                let subject = self.ident("a part name")?;
+                let clauses = self.clauses()?;
+                let label = self.opt_str();
+                let span = subject.span.to(self.prev_span());
+                self.end_statement("this assembly line")?;
+                Ok(Statement { subject, clauses, label, span })
+            })();
+            match r {
+                Ok(s) => lines.push(s),
+                Err(d) => {
+                    self.diags.push(d);
+                    self.recover();
+                }
+            }
+        }
+        self.stmt_indent = outer;
+        Ok(Item::Assembly { lines, span: start.to(self.prev_span()) })
+    }
+
+    fn hardware(&mut self) -> PResult<Item> {
+        let start = self.bump().span;
+        let mut words = Vec::new();
+        let mut count = None;
+        while let Tok::Ident(w) = self.peek().clone() {
+            if CLAUSE_WORDS.contains(&w.as_str()) {
+                break;
+            }
+            self.bump();
+            if let Some(n) = w.strip_prefix('x').and_then(|n| n.parse::<u32>().ok()) {
+                count = Some(n);
+                break;
+            }
+            words.push(w);
+        }
+        let Some(count) = count else {
+            return Err(Diag::error("E0107", "hardware needs a count like `x4`", start.to(self.prev_span()))
+                .fix("e.g. `hardware M3x14 countersunk x4 at lid.screws`"));
+        };
+        let clauses = self.clauses()?;
+        let note = self.opt_str();
+        Ok(Item::Hardware { words, count, clauses, note, span: start.to(self.prev_span()) })
+    }
+
+    // ---- expressions ----
+
+    pub fn expr(&mut self) -> PResult<Expr> {
+        let lo = self.comparison()?;
+        if self.eat_sym("..") {
+            let hi = self.comparison()?;
+            let span = lo.span.to(hi.span);
+            return Ok(Expr { kind: ExprKind::Range { lo: Box::new(lo), hi: Box::new(hi) }, span });
+        }
+        Ok(lo)
+    }
+
+    fn comparison(&mut self) -> PResult<Expr> {
+        let lhs = self.additive()?;
+        let op = match self.peek() {
+            Tok::Sym("<") => BinOp::Lt,
+            Tok::Sym("<=") => BinOp::Le,
+            Tok::Sym(">") => BinOp::Gt,
+            Tok::Sym(">=") => BinOp::Ge,
+            Tok::Sym("==") => BinOp::Eq,
+            Tok::Sym("!=") => BinOp::Ne,
+            _ => return Ok(lhs),
+        };
+        self.bump();
+        let rhs = self.additive()?;
+        let span = lhs.span.to(rhs.span);
+        Ok(Expr { kind: ExprKind::Binary { op, lhs: Box::new(lhs), rhs: Box::new(rhs) }, span })
+    }
+
+    fn additive(&mut self) -> PResult<Expr> {
+        let mut lhs = self.multiplicative()?;
+        loop {
+            let op = match self.peek() {
+                Tok::Sym("+") => BinOp::Add,
+                Tok::Sym("-") => BinOp::Sub,
+                _ => return Ok(lhs),
+            };
+            self.bump();
+            let rhs = self.multiplicative()?;
+            let span = lhs.span.to(rhs.span);
+            lhs = Expr { kind: ExprKind::Binary { op, lhs: Box::new(lhs), rhs: Box::new(rhs) }, span };
+        }
+    }
+
+    fn multiplicative(&mut self) -> PResult<Expr> {
+        let mut lhs = self.unary()?;
+        loop {
+            let op = match self.peek() {
+                Tok::Sym("*") => BinOp::Mul,
+                Tok::Sym("/") => BinOp::Div,
+                _ => return Ok(lhs),
+            };
+            self.bump();
+            let rhs = self.unary()?;
+            let span = lhs.span.to(rhs.span);
+            lhs = Expr { kind: ExprKind::Binary { op, lhs: Box::new(lhs), rhs: Box::new(rhs) }, span };
+        }
+    }
+
+    fn unary(&mut self) -> PResult<Expr> {
+        if self.is_sym("-") || self.is_sym("+") {
+            let neg = self.is_sym("-");
+            let start = self.bump().span;
+            let e = self.unary()?;
+            let span = start.to(e.span);
+            return Ok(if neg { Expr { kind: ExprKind::Neg(Box::new(e)), span } } else { e });
+        }
+        self.postfix()
+    }
+
+    fn postfix(&mut self) -> PResult<Expr> {
+        let mut e = self.primary()?;
+        loop {
+            if self.is_sym(".") {
+                self.bump();
+                let field = self.ident("a name after `.`")?;
+                let span = e.span.to(field.span);
+                e = Expr { kind: ExprKind::Field { base: Box::new(e), field }, span };
+            } else if self.is_sym("(") && self.t[self.pos].span.start == self.prev_span().end {
+                // A call only when `(` touches the callee: `f(x)` not `f (x)`.
+                let args = self.args()?;
+                let span = e.span.to(self.prev_span());
+                e = Expr { kind: ExprKind::Call { callee: Box::new(e), args }, span };
+            } else if self.is_sym("[") && self.t[self.pos].span.start == self.prev_span().end {
+                self.bump();
+                self.depth += 1;
+                let index = self.expr()?;
+                self.depth -= 1;
+                self.expect_sym("]", "to close the index")?;
+                let span = e.span.to(self.prev_span());
+                e = Expr { kind: ExprKind::Index { base: Box::new(e), index: Box::new(index) }, span };
+            } else {
+                return Ok(e);
+            }
+        }
+    }
+
+    fn args(&mut self) -> PResult<Vec<Arg>> {
+        self.expect_sym("(", "")?;
+        self.depth += 1;
+        let mut args = Vec::new();
+        while !self.is_sym(")") {
+            let name = if matches!(self.peek(), Tok::Ident(_)) && matches!(self.peek2(), Tok::Sym(":")) {
+                let n = self.ident("an argument name")?;
+                self.bump();
+                Some(n)
+            } else {
+                None
+            };
+            let value = self.arg_value()?;
+            args.push(Arg { name, value });
+            if !self.eat_sym(",") {
+                break;
+            }
+        }
+        self.depth -= 1;
+        if !self.is_sym(")") {
+            let d = self.unexpected("`,` or `)` in the argument list");
+            return Err(d.fix("separate arguments with commas"));
+        }
+        self.bump();
+        Ok(args)
+    }
+
+    /// An argument: an expression, or a phrase of words like `M3 countersunk clearance`.
+    fn arg_value(&mut self) -> PResult<Expr> {
+        if let (Tok::Ident(first), Tok::Ident(_)) = (self.peek().clone(), self.peek2()) {
+            let start = self.bump().span;
+            let mut words = vec![first];
+            while let Tok::Ident(w) = self.peek().clone() {
+                self.bump();
+                words.push(w);
+            }
+            return Ok(Expr { kind: ExprKind::Words(words), span: start.to(self.prev_span()) });
+        }
+        self.expr()
+    }
+
+    fn primary(&mut self) -> PResult<Expr> {
+        let span = self.span();
+        match self.peek().clone() {
+            Tok::Num(value, unit) => {
+                self.bump();
+                Ok(Expr { kind: ExprKind::Num { value, unit }, span })
+            }
+            Tok::Str(s) => {
+                self.bump();
+                Ok(Expr { kind: ExprKind::Str(s), span })
+            }
+            Tok::Ident(w) => {
+                self.bump();
+                let kind = match w.as_str() {
+                    "true" => ExprKind::Bool(true),
+                    "false" => ExprKind::Bool(false),
+                    _ => ExprKind::Name(w),
+                };
+                Ok(Expr { kind, span })
+            }
+            Tok::Sym("(") => {
+                self.bump();
+                self.depth += 1;
+                let e = self.expr()?;
+                self.depth -= 1;
+                self.expect_sym(")", "to close the parenthesis")?;
+                Ok(e)
+            }
+            Tok::Sym("[") => {
+                self.bump();
+                self.depth += 1;
+                let mut items = Vec::new();
+                while !self.is_sym("]") {
+                    items.push(self.expr()?);
+                    if !self.eat_sym(",") {
+                        break;
+                    }
+                }
+                self.depth -= 1;
+                self.expect_sym("]", "to close the list")?;
+                Ok(Expr { kind: ExprKind::List(items), span: span.to(self.prev_span()) })
+            }
+            Tok::Sym("{") => {
+                self.bump();
+                self.depth += 1;
+                let mut fields = Vec::new();
+                while !self.is_sym("}") {
+                    let k = self.ident("a coordinate name like x, y, z")?;
+                    self.expect_sym(":", "after the coordinate name")?;
+                    fields.push((k, self.expr()?));
+                    if !self.eat_sym(",") {
+                        break;
+                    }
+                }
+                self.depth -= 1;
+                self.expect_sym("}", "to close the coordinates")?;
+                Ok(Expr { kind: ExprKind::Record(fields), span: span.to(self.prev_span()) })
+            }
+            _ => Err(self.unexpected("a value")),
+        }
+    }
+}
+
+fn describe(t: &Tok) -> String {
+    match t {
+        Tok::Ident(w) => format!("`{w}`"),
+        Tok::Num(v, Some(u)) => format!("`{v} {u}`"),
+        Tok::Num(v, None) => format!("`{v}`"),
+        Tok::Str(s) => format!("\"{s}\""),
+        Tok::Newline { .. } => "end of line".into(),
+        Tok::Sym(s) => format!("`{s}`"),
+        Tok::Eof => "end of file".into(),
+    }
+}

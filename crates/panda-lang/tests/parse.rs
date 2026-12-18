@@ -1,0 +1,82 @@
+use panda_lang::ast::*;
+use panda_lang::check;
+
+fn errors(src: &str) -> Vec<String> {
+    check(src).1.iter().map(|d| d.render(src, "t.panda")).collect()
+}
+
+#[test]
+fn example_enclosure_parses_and_resolves() {
+    let src = include_str!("../../../examples/pcb_enclosure.panda");
+    let (file, diags) = check(src);
+    let rendered: Vec<String> = diags.iter().map(|d| d.render(src, "pcb_enclosure.panda")).collect();
+    assert!(diags.is_empty(), "{}", rendered.join("\n"));
+    let parts: Vec<&Part> = file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(p) } else { None }).collect();
+    assert_eq!(parts.iter().map(|p| p.name.name.as_str()).collect::<Vec<_>>(), ["pcb", "box", "lid"]);
+    let bx = parts[1];
+    let names: Vec<&str> = bx.features.iter().map(|f| f.name.name.as_str()).collect();
+    assert_eq!(names, ["body", "cavity", "bosses", "nuts", "screws", "posts", "pilots", "usb", "vents", "foot"]);
+    // The vents feature spans two lines and keeps all its clauses.
+    let FeatureOp::Shape { mode, clauses, .. } = &bx.features[8].op else { panic!() };
+    assert_eq!(*mode, Mode::Cut);
+    let kws: Vec<&str> = clauses.iter().map(|c| c.kw.name.as_str()).collect();
+    assert_eq!(kws, ["on", "repeat", "through"]);
+    let params = file.items.iter().filter(|i| matches!(i, Item::Param(_))).count();
+    assert_eq!(params, 16);
+}
+
+#[test]
+fn units_bind_to_numbers() {
+    let (file, d) = check("let a = 3 mm + 2 inch\nlet b = 30deg\nlet c = 1.5e1 cm3\n");
+    assert!(d.is_empty());
+    let Item::Let { value, .. } = &file.items[0] else { panic!() };
+    let ExprKind::Binary { lhs, rhs, .. } = &value.kind else { panic!() };
+    assert_eq!(lhs.kind, ExprKind::Num { value: 3.0, unit: Some("mm".into()) });
+    assert_eq!(rhs.kind, ExprKind::Num { value: 2.0, unit: Some("inch".into()) });
+}
+
+#[test]
+fn spec_words_are_one_argument() {
+    let (file, d) = check("part p {\n  a = box(10, 10, h: 5)\n  b = cut hole(M3 countersunk clearance, depth: 4) on a.top\n}\n");
+    assert!(d.is_empty(), "{d:?}");
+    let Item::Part(p) = &file.items[0] else { panic!() };
+    let FeatureOp::Shape { shape, .. } = &p.features[1].op else { panic!() };
+    let ExprKind::Call { args, .. } = &shape.kind else { panic!() };
+    assert_eq!(args[0].value.kind, ExprKind::Words(vec!["M3".into(), "countersunk".into(), "clearance".into()]));
+    assert_eq!(args[1].name.as_ref().unwrap().name, "depth");
+}
+
+#[test]
+fn unknown_names_suggest_fixes() {
+    let e = errors("param wall = 2\npart p {\n  a = box(10, 10, h: wal * 2)\n}\n");
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert!(e[0].contains("unknown name `wal`") && e[0].contains("did you mean `wall`?"), "{}", e[0]);
+    assert!(e[0].contains("t.panda:3:"), "{}", e[0]);
+}
+
+#[test]
+fn first_feature_rules() {
+    let e = errors("part p {\n  a = add box(1, 1, h: 1)\n  b = box(2, 2, h: 2)\n}\n");
+    assert_eq!(e.len(), 2, "{e:?}");
+    assert!(e[0].contains("first feature"));
+    assert!(e[1].contains("must say how it changes the body"));
+}
+
+#[test]
+fn reports_several_syntax_errors_at_once() {
+    let src = "part p {\n  a = box(10, 10 h: 5)\n  b = cut hole(d: 3) onn a.top\n}\nparm x = 3\n";
+    let e = errors(src);
+    assert_eq!(e.len(), 3, "{}", e.join("\n"));
+    assert!(e[0].contains("separate arguments with commas"), "{}", e[0]);
+    assert!(e[1].contains("did you mean `on`?"), "{}", e[1]);
+    assert!(e[2].contains("did you mean `param`?"), "{}", e[2]);
+}
+
+#[test]
+fn continuation_lines_need_deeper_indent() {
+    let src = "part p {\n  a = box(10, 10, h: 5)\n  b = cut hole(d: 3)\n      on a.top\n  c = cut hole(d: 2) on a.top\n}\n";
+    let (file, d) = check(src);
+    assert!(d.is_empty(), "{d:?}");
+    let Item::Part(p) = &file.items[0] else { panic!() };
+    assert_eq!(p.features.len(), 3);
+}

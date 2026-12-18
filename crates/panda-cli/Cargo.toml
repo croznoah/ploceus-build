@@ -1,0 +1,17 @@
+[package]
+name = "panda-cli"
+description = "panda build | check | stl"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version = "1.100"
+
+[[bin]]
+name = "panda"
+path = "src/main.rs"
+
+[dependencies]
+panda-geom.workspace = true
+panda-kernel.workspace = true
+panda-lang.workspace = true
+panda-eval.workspace = true

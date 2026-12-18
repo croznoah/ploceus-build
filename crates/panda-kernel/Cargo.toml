@@ -1,0 +1,11 @@
+[package]
+name = "panda-kernel"
+description = "Panda's B-rep kernel: topology, history tags, validity checker, primitives, mass properties, tessellation"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version = "1.100"
+
+[dependencies]
+panda-geom.workspace = true
+spade = "2.15"

@@ -1,0 +1,181 @@
+//! The Panda program as written. Every node keeps its span for diagnostics and for
+//! feature-addressed edits.
+
+use crate::diag::Span;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ident {
+    pub name: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct File {
+    pub items: Vec<Item>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Item {
+    Design { name: Ident, title: Option<String>, span: Span },
+    Param(Param),
+    Let { name: Ident, value: Expr, span: Span },
+    Part(Part),
+    Component(Component),
+    Assembly { lines: Vec<Statement>, span: Span },
+    Check { expr: Expr, source: Option<String>, span: Span },
+    Require { expr: Expr, source: Option<String>, span: Span },
+    /// `hardware M3x14 countersunk x4 at lid.screws nut: box.nuts "note"`
+    Hardware { words: Vec<String>, count: u32, clauses: Vec<Clause>, note: Option<String>, span: Span },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Param {
+    pub name: Ident,
+    pub value: Expr,
+    pub range: Option<(Expr, Expr)>,
+    /// Where the number came from: `@user`, `@"ISO 4032"`.
+    pub source: Option<String>,
+    pub doc: Option<String>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    pub name: Ident,
+    /// `reference`, `material PLA`, `print: flipped`
+    pub modifiers: Vec<(Ident, Option<Ident>)>,
+    pub features: Vec<Feature>,
+    pub span: Span,
+}
+
+/// `component boss(d, h: 10) { … }`: a user-defined feature.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Component {
+    pub name: Ident,
+    pub params: Vec<(Ident, Option<Expr>)>,
+    pub features: Vec<Feature>,
+    pub span: Span,
+}
+
+/// One line inside a part: `name = [add|cut|intersect] shape clauses…` or `name = fillet edges size`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Feature {
+    pub name: Ident,
+    pub op: FeatureOp,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// The first feature of a part: creates the body.
+    Base,
+    Add,
+    Cut,
+    Intersect,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum FeatureOp {
+    Shape { mode: Mode, shape: Expr, clauses: Vec<Clause> },
+    /// `fillet <edges> <size>` / `chamfer <edges> <size>`
+    Dress { kind: Ident, edges: Expr, size: Expr, clauses: Vec<Clause> },
+}
+
+/// `on <face>`, `at <where>`, `through [wall]`, `up_to <face>`, `repeat <pattern>`, …
+#[derive(Clone, Debug, PartialEq)]
+pub struct Clause {
+    pub kw: Ident,
+    pub value: Option<Expr>,
+}
+
+/// A line of an assembly block: `pcb on box.posts.top align pcb.mount to box.pilots`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Statement {
+    pub subject: Ident,
+    pub clauses: Vec<Clause>,
+    pub label: Option<String>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Expr {
+    pub kind: ExprKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Eq,
+    Ne,
+}
+
+impl BinOp {
+    pub fn symbol(self) -> &'static str {
+        match self {
+            BinOp::Add => "+",
+            BinOp::Sub => "-",
+            BinOp::Mul => "*",
+            BinOp::Div => "/",
+            BinOp::Lt => "<",
+            BinOp::Le => "<=",
+            BinOp::Gt => ">",
+            BinOp::Ge => ">=",
+            BinOp::Eq => "==",
+            BinOp::Ne => "!=",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ExprKind {
+    Num { value: f64, unit: Option<String> },
+    Str(String),
+    Bool(bool),
+    Name(String),
+    /// `a.b`
+    Field { base: Box<Expr>, field: Ident },
+    /// `f(a, key: b)`
+    Call { callee: Box<Expr>, args: Vec<Arg> },
+    /// `a[i]`
+    Index { base: Box<Expr>, index: Box<Expr> },
+    Binary { op: BinOp, lhs: Box<Expr>, rhs: Box<Expr> },
+    Neg(Box<Expr>),
+    /// `a..b`
+    Range { lo: Box<Expr>, hi: Box<Expr> },
+    /// `{x: 3, z: 12}`: named coordinates.
+    Record(Vec<(Ident, Expr)>),
+    /// `[a, b, c]`
+    List(Vec<Expr>),
+    /// Words of a specification phrase: `M3 countersunk clearance`.
+    Words(Vec<String>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Arg {
+    pub name: Option<Ident>,
+    pub value: Expr,
+}
+
+impl Item {
+    pub fn span(&self) -> Span {
+        match self {
+            Item::Design { span, .. }
+            | Item::Let { span, .. }
+            | Item::Assembly { span, .. }
+            | Item::Check { span, .. }
+            | Item::Require { span, .. }
+            | Item::Hardware { span, .. } => *span,
+            Item::Param(p) => p.span,
+            Item::Part(p) => p.span,
+            Item::Component(c) => c.span,
+        }
+    }
+}

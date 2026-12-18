@@ -1,0 +1,1031 @@
+//! Boolean operations on closed B-rep bodies: union, subtract, intersect.
+//!
+//! General-Fuse style, in five steps:
+//! 1. intersect every pair of faces whose boxes overlap, trimming each intersection curve to
+//!    the part inside both faces (section edges); coplanar pairs exchange boundaries instead;
+//! 2. split every edge at every vertex lying on it, and merge coincident pieces, so both
+//!    bodies and all sections share one set of vertices and edges;
+//! 3. rebuild each face in its (u, v) space from its boundary pieces and the section pieces
+//!    lying on it, giving sub-faces;
+//! 4. classify each sub-face against the other body (in, out, or on with the same or the
+//!    opposite orientation) and keep the ones the operation needs;
+//! 5. merge kept faces that lie on one plane, merge collinear edges, and sew the result.
+//!
+//! Every intersection is closed-form. A surface pair without one is refused with a reason.
+
+use crate::KernelError;
+use crate::extrude::pcurve_on_plane;
+use crate::intersect::{self, Ssi};
+use crate::topo::{Body, EdgeId, FaceId, SurfId, Tag, VertexId};
+use crate::uvpoly::{FacePoly, UvLoop, face_loops, loops_contain};
+use panda_geom::{Curve, PCurve, Surface, Vec2, Vec3, tol, v2, v3};
+use std::collections::HashMap;
+use std::f64::consts::TAU;
+
+const TOL: f64 = tol::LINEAR;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoolOp {
+    Union,
+    Subtract,
+    Intersect,
+}
+
+pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
+    Fuse::new(a, b)?.run(op)
+}
+
+// ---------------------------------------------------------------------------------------
+// Input faces
+
+struct FaceData {
+    side: usize,
+    surf: Surface,
+    surf_id: SurfId,
+    sense: bool,
+    tag: Tag,
+    loops: Vec<UvLoop>,
+    poly: FacePoly,
+    /// Boundary edges (curve, t0, t1), for exact on-boundary tests.
+    edges: Vec<(Curve, f64, f64)>,
+    /// Coedges: (source edge index, forward, pcurve).
+    coedges: Vec<(usize, bool, PCurve)>,
+    lo: Vec3,
+    hi: Vec3,
+}
+
+impl FaceData {
+    fn new(body: &Body, side: usize, f: FaceId, edge_offset: usize) -> FaceData {
+        let face = &body.faces[f.ix()];
+        let surf = *body.surface_of(f);
+        let loops = face_loops(body, f);
+        let poly = FacePoly::new(&loops, &surf);
+        let mut edges = Vec::new();
+        let mut coedges = Vec::new();
+        let (mut lo, mut hi) = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
+        for &l in &face.loops {
+            for &c in &body.loops[l.ix()].coedges {
+                let ce = &body.coedges[c.ix()];
+                let e = &body.edges[ce.edge.ix()];
+                edges.push((e.curve, e.t0, e.t1));
+                coedges.push((edge_offset + ce.edge.ix(), ce.forward, ce.pcurve));
+                let (a, b) = e.curve.bounds(e.t0, e.t1);
+                lo = lo.min(a);
+                hi = hi.max(b);
+            }
+        }
+        let pad = v3(10.0 * TOL, 10.0 * TOL, 10.0 * TOL);
+        FaceData {
+            side,
+            surf,
+            surf_id: face.surface,
+            sense: face.sense,
+            tag: face.tag.clone(),
+            loops,
+            poly,
+            edges,
+            coedges,
+            lo: lo - pad,
+            hi: hi + pad,
+        }
+    }
+
+    fn uv(&self, p: Vec3) -> Vec2 {
+        self.poly.unwrap_u(&self.surf, self.surf.project(p))
+    }
+
+    fn boundary_distance(&self, p: Vec3) -> f64 {
+        self.edges.iter().map(|&(c, t0, t1)| dist_to_edge(&c, t0, t1, p)).fold(f64::INFINITY, f64::min)
+    }
+
+    /// On the face, boundary included.
+    fn contains(&self, p: Vec3) -> bool {
+        let uv = self.uv(p);
+        if self.surf.eval(uv.x, uv.y).distance(p) > TOL {
+            return false;
+        }
+        self.boundary_distance(p) <= TOL || loops_contain(&self.loops, uv) == Some(true)
+    }
+
+    fn outward_normal(&self, p: Vec3) -> Vec3 {
+        let uv = self.surf.project(p);
+        let n = self.surf.normal(uv.x, uv.y);
+        if self.sense { n } else { -n }
+    }
+
+    fn boxes_overlap(&self, o: &FaceData) -> bool {
+        self.lo.x <= o.hi.x && o.lo.x <= self.hi.x && self.lo.y <= o.hi.y && o.lo.y <= self.hi.y && self.lo.z <= o.hi.z && o.lo.z <= self.hi.z
+    }
+}
+
+fn param_eps(c: &Curve) -> f64 {
+    match *c {
+        Curve::Line { .. } => TOL,
+        Curve::Circle { radius, .. } => TOL / radius,
+    }
+}
+
+/// Representative of parameter `t` within [t0 - eps, t1 + eps], clamped into [t0, t1].
+fn rep_in(c: &Curve, t: f64, t0: f64, t1: f64, eps: f64) -> Option<f64> {
+    if !c.is_periodic() {
+        return (t >= t0 - eps && t <= t1 + eps).then(|| t.clamp(t0, t1));
+    }
+    let mid = (t0 + t1) / 2.0;
+    let mut best: Option<f64> = None;
+    for k in -2..=2 {
+        let tt = t + k as f64 * TAU;
+        if tt >= t0 - eps && tt <= t1 + eps && best.is_none_or(|b| (tt - mid).abs() < (b - mid).abs()) {
+            best = Some(tt);
+        }
+    }
+    best.map(|b| b.clamp(t0, t1))
+}
+
+fn dist_to_edge(c: &Curve, t0: f64, t1: f64, p: Vec3) -> f64 {
+    match rep_in(c, c.project(p), t0, t1, 0.0) {
+        Some(t) => c.eval(t).distance(p),
+        None => c.eval(t0).distance(p).min(c.eval(t1).distance(p)),
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Shared vertices and edge pieces
+
+#[derive(Default)]
+struct Pool {
+    pts: Vec<Vec3>,
+}
+
+impl Pool {
+    fn add(&mut self, p: Vec3) -> usize {
+        // Linear scan: bodies here have hundreds of vertices. A grid goes here when that changes.
+        if let Some(i) = self.pts.iter().position(|q| q.distance(p) <= TOL) {
+            return i;
+        }
+        self.pts.push(p);
+        self.pts.len() - 1
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct SrcEdge {
+    curve: Curve,
+    t0: f64,
+    t1: f64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Piece {
+    curve: Curve,
+    t0: f64,
+    t1: f64,
+    v0: usize,
+    v1: usize,
+}
+
+impl Piece {
+    fn mid(&self) -> Vec3 {
+        self.curve.eval((self.t0 + self.t1) / 2.0)
+    }
+    fn range(&self, fwd: bool) -> (f64, f64) {
+        if fwd { (self.t0, self.t1) } else { (self.t1, self.t0) }
+    }
+    fn ends(&self, fwd: bool) -> (usize, usize) {
+        if fwd { (self.v0, self.v1) } else { (self.v1, self.v0) }
+    }
+}
+
+/// One use of a piece by a face, with its pcurve on that face.
+#[derive(Clone, Copy, Debug)]
+struct He {
+    piece: usize,
+    fwd: bool,
+    pc: PCurve,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Class {
+    In,
+    Out,
+    OnSame,
+    OnOpposite,
+}
+
+struct SubFace {
+    gi: usize,
+    sense: bool,
+    loops: Vec<Vec<He>>,
+    /// Names of other faces merged into this one.
+    merged: Vec<Tag>,
+}
+
+// ---------------------------------------------------------------------------------------
+
+struct Fuse {
+    faces: Vec<FaceData>,
+    n_a: usize,
+    pool: Pool,
+    src: Vec<SrcEdge>,
+    /// Section source edges lying on each face (by global face index).
+    sections_on: Vec<Vec<usize>>,
+    /// Same-domain face pairs (global indices).
+    same_domain: Vec<Vec<usize>>,
+    surfaces: [Vec<Surface>; 2],
+}
+
+impl Fuse {
+    fn new(a: &Body, b: &Body) -> Result<Fuse, KernelError> {
+        let mut faces = Vec::new();
+        for i in 0..a.faces.len() {
+            faces.push(FaceData::new(a, 0, FaceId(i as u32), 0));
+        }
+        let n_a = faces.len();
+        for i in 0..b.faces.len() {
+            faces.push(FaceData::new(b, 1, FaceId(i as u32), a.edges.len()));
+        }
+        let mut pool = Pool::default();
+        for v in a.vertices.iter().chain(&b.vertices) {
+            pool.add(v.point);
+        }
+        let src: Vec<SrcEdge> = a.edges.iter().chain(&b.edges).map(|e| SrcEdge { curve: e.curve, t0: e.t0, t1: e.t1 }).collect();
+        let nf = faces.len();
+        Ok(Fuse {
+            faces,
+            n_a,
+            pool,
+            src,
+            sections_on: vec![Vec::new(); nf],
+            same_domain: vec![Vec::new(); nf],
+            surfaces: [a.surfaces.clone(), b.surfaces.clone()],
+        })
+    }
+
+    fn run(mut self, op: BoolOp) -> Result<Body, KernelError> {
+        self.intersect_faces()?;
+        let (pieces, src_pieces) = self.split_edges();
+        let mut subs = Vec::new();
+        for gi in 0..self.faces.len() {
+            subs.extend(self.split_face(gi, &pieces, &src_pieces)?);
+        }
+        let mut kept = Vec::new();
+        for s in subs {
+            let side = self.faces[s.gi].side;
+            let class = self.classify(&s, &pieces)?;
+            let keep = match (op, side, class) {
+                (BoolOp::Union, _, Class::Out) => Some(false),
+                (BoolOp::Union, 0, Class::OnSame) => Some(false),
+                (BoolOp::Subtract, 0, Class::Out | Class::OnOpposite) => Some(false),
+                (BoolOp::Subtract, 1, Class::In) => Some(true),
+                (BoolOp::Intersect, _, Class::In) => Some(false),
+                (BoolOp::Intersect, 0, Class::OnSame) => Some(false),
+                _ => None,
+            };
+            if let Some(reverse) = keep {
+                kept.push(if reverse { reversed(s) } else { s });
+            }
+        }
+        if kept.is_empty() {
+            return Err(KernelError::new("the result is empty").hint(match op {
+                BoolOp::Subtract => "the cut removes the whole body; make the cutting shape smaller or move it",
+                BoolOp::Intersect => "the shapes do not overlap",
+                BoolOp::Union => "nothing to join",
+            }));
+        }
+        let mut pieces = pieces;
+        let kept = self.merge_coplanar(kept, &pieces)?;
+        let kept = merge_collinear(kept, &mut pieces, &self.faces, &self.pool);
+        let body = self.build(&kept, &pieces);
+        let report = crate::check::check(&body);
+        if !report.is_valid() {
+            return Err(KernelError::new(format!("boolean produced an invalid body: {}", report.problems.join("; "))));
+        }
+        Ok(body)
+    }
+
+    // ---- step 1: face/face intersections ----
+
+    fn intersect_faces(&mut self) -> Result<(), KernelError> {
+        for ia in 0..self.n_a {
+            for ib in self.n_a..self.faces.len() {
+                let (fa, fb) = (&self.faces[ia], &self.faces[ib]);
+                if !fa.boxes_overlap(fb) {
+                    continue;
+                }
+                match intersect::surfaces(&fa.surf, &fb.surf) {
+                    Ssi::None => {}
+                    Ssi::SameDomain => {
+                        // Boundaries of coplanar faces cross each other: shared vertices there.
+                        let mut pts = Vec::new();
+                        for &(c1, a0, a1) in &fa.edges {
+                            for &(c2, b0, b1) in &fb.edges {
+                                for (s, t) in intersect::curves(&c1, &c2) {
+                                    if rep_in(&c1, s, a0, a1, param_eps(&c1)).is_some() && rep_in(&c2, t, b0, b1, param_eps(&c2)).is_some() {
+                                        pts.push(c1.eval(s));
+                                    }
+                                }
+                            }
+                        }
+                        for p in pts {
+                            self.pool.add(p);
+                        }
+                        self.same_domain[ia].push(ib);
+                        self.same_domain[ib].push(ia);
+                    }
+                    Ssi::Unsupported(why) => {
+                        return Err(KernelError::new(format!("cannot intersect {} with {}: {why}", fa.tag, fb.tag))
+                            .hint("this surface pair needs the general intersector (NURBS stage); align the features with the part axes for now"));
+                    }
+                    Ssi::Curves(cs) => {
+                        for c in cs {
+                            for (t0, t1) in trim(&c, fa, fb) {
+                                let (p0, p1) = (c.eval(t0), c.eval(t1));
+                                self.pool.add(p0);
+                                self.pool.add(p1);
+                                self.src.push(SrcEdge { curve: c, t0, t1 });
+                                let k = self.src.len() - 1;
+                                self.sections_on[ia].push(k);
+                                self.sections_on[ib].push(k);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // ---- step 2: split edges at shared vertices ----
+
+    fn split_edges(&mut self) -> (Vec<Piece>, Vec<Vec<(usize, bool)>>) {
+        let mut pieces: Vec<Piece> = Vec::new();
+        let mut by_ends: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+        let mut src_pieces = Vec::with_capacity(self.src.len());
+        for s in self.src.clone() {
+            let eps = param_eps(&s.curve);
+            let mut ts = vec![s.t0, s.t1];
+            for &p in &self.pool.pts {
+                if let Some(t) = rep_in(&s.curve, s.curve.project(p), s.t0, s.t1, eps)
+                    && s.curve.eval(t).distance(p) <= TOL {
+                        ts.push(t);
+                    }
+            }
+            ts.sort_by(f64::total_cmp);
+            ts.dedup_by(|a, b| (*a - *b).abs() <= eps * 0.01);
+            let mut list = Vec::new();
+            for w in ts.windows(2) {
+                let (t0, t1) = (w[0], w[1]);
+                let v0 = self.pool.add(s.curve.eval(t0));
+                let v1 = self.pool.add(s.curve.eval(t1));
+                let len = match s.curve {
+                    Curve::Line { .. } => t1 - t0,
+                    Curve::Circle { radius, .. } => (t1 - t0) * radius,
+                };
+                if len <= TOL {
+                    continue;
+                }
+                let piece = Piece { curve: s.curve, t0, t1, v0, v1 };
+                let key = (v0.min(v1), v0.max(v1));
+                let found = by_ends.get(&key).and_then(|cands| cands.iter().copied().find(|&q| same_piece(&piece, &pieces[q])));
+                let id = match found {
+                    Some(q) => q,
+                    None => {
+                        pieces.push(piece);
+                        by_ends.entry(key).or_default().push(pieces.len() - 1);
+                        pieces.len() - 1
+                    }
+                };
+                let q = &pieces[id];
+                let tm = (t0 + t1) / 2.0;
+                let tq = rep_in(&q.curve, q.curve.project(s.curve.eval(tm)), q.t0, q.t1, 1.0).unwrap_or((q.t0 + q.t1) / 2.0);
+                let same_dir = q.curve.deriv(tq).dot(s.curve.deriv(tm)) > 0.0;
+                list.push((id, same_dir));
+            }
+            src_pieces.push(list);
+        }
+        (pieces, src_pieces)
+    }
+
+    // ---- step 3: rebuild faces from pieces ----
+
+    fn split_face(&self, gi: usize, pieces: &[Piece], src_pieces: &[Vec<(usize, bool)>]) -> Result<Vec<SubFace>, KernelError> {
+        let f = &self.faces[gi];
+        let fail = |m: String| KernelError::new(format!("could not rebuild face {}: {m}", f.tag));
+        let mut boundary = Vec::new();
+        for &(src, fwd, pc) in &f.coedges {
+            let s = self.src[src];
+            for &(pid, same_dir) in &src_pieces[src] {
+                let p = &pieces[pid];
+                let ts = rep_in(&s.curve, s.curve.project(p.mid()), s.t0, s.t1, 1.0).unwrap_or(s.t0);
+                let hint = pc.eval(ts).x;
+                let pc = pcurve_of(p, &f.surf, hint).ok_or_else(|| fail("edge does not lie on its surface".into()))?;
+                boundary.push(He { piece: pid, fwd: fwd == same_dir, pc });
+            }
+        }
+        let on_boundary: Vec<usize> = boundary.iter().map(|h| h.piece).collect();
+        let mut interior: Vec<usize> = Vec::new();
+        for &s in &self.sections_on[gi] {
+            interior.extend(src_pieces[s].iter().map(|x| x.0));
+        }
+        for &gj in &self.same_domain[gi] {
+            for &(src, _, _) in &self.faces[gj].coedges {
+                for &(pid, _) in &src_pieces[src] {
+                    if f.contains(pieces[pid].mid()) {
+                        interior.push(pid);
+                    }
+                }
+            }
+        }
+        interior.sort_unstable();
+        interior.dedup();
+        interior.retain(|p| !on_boundary.contains(p));
+        let center = (f.poly.umin + f.poly.umax) / 2.0;
+        let mut inner = Vec::new();
+        for pid in interior {
+            let pc = pcurve_of(&pieces[pid], &f.surf, center).ok_or_else(|| fail("section does not lie on the surface".into()))?;
+            inner.push(He { piece: pid, fwd: true, pc });
+        }
+        let faces = trace(pieces, &self.pool, &boundary, &inner, f.sense).map_err(fail)?;
+        Ok(faces.into_iter().map(|loops| SubFace { gi, sense: f.sense, loops, merged: Vec::new() }).collect())
+    }
+
+    // ---- step 4: classify ----
+
+    fn classify(&self, s: &SubFace, pieces: &[Piece]) -> Result<Class, KernelError> {
+        let f = &self.faces[s.gi];
+        let loops: Vec<UvLoop> = s
+            .loops
+            .iter()
+            .map(|l| {
+                l.iter()
+                    .map(|h| {
+                        let (a, b) = pieces[h.piece].range(h.fwd);
+                        (h.pc, a, b)
+                    })
+                    .collect()
+            })
+            .collect();
+        let poly = FacePoly::new(&loops, &f.surf);
+        let uv = poly
+            .interior_candidates(8)
+            .into_iter()
+            .find(|uv| loops_contain(&loops, *uv) == Some(true))
+            .ok_or_else(|| KernelError::new(format!("face {} has no interior (sliver)", f.tag)))?;
+        let p = f.surf.eval(uv.x, uv.y);
+        for &gj in &self.same_domain[s.gi] {
+            let g = &self.faces[gj];
+            if g.contains(p) {
+                let same = f.outward_normal(p).dot(g.outward_normal(p)) > 0.0;
+                return Ok(if same { Class::OnSame } else { Class::OnOpposite });
+            }
+        }
+        let other = if f.side == 0 { &self.faces[self.n_a..] } else { &self.faces[..self.n_a] };
+        Ok(if point_inside(other, p)? { Class::In } else { Class::Out })
+    }
+
+    // ---- step 5: merge and sew ----
+
+    /// Merge kept faces that share an edge and lie on one plane with the same outward normal.
+    fn merge_coplanar(&self, kept: Vec<SubFace>, pieces: &[Piece]) -> Result<Vec<SubFace>, KernelError> {
+        let n = kept.len();
+        let mut parent: Vec<usize> = (0..n).collect();
+        fn find(p: &mut [usize], i: usize) -> usize {
+            let mut r = i;
+            while p[r] != r {
+                r = p[r];
+            }
+            let mut j = i;
+            while p[j] != r {
+                let next = p[j];
+                p[j] = r;
+                j = next;
+            }
+            r
+        }
+        let mut uses: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (k, s) in kept.iter().enumerate() {
+            for h in s.loops.iter().flatten() {
+                uses.entry(h.piece).or_default().push(k);
+            }
+        }
+        let plane_normal = |s: &SubFace| -> Option<(Surface, Vec3)> {
+            let surf = self.faces[s.gi].surf;
+            match surf {
+                Surface::Plane { frame } => Some((surf, if s.sense { frame.z } else { -frame.z })),
+                _ => None,
+            }
+        };
+        let mut any = false;
+        let mut piece_ids: Vec<&usize> = uses.keys().collect();
+        piece_ids.sort();
+        for pid in piece_ids {
+            let us = &uses[pid];
+            if us.len() != 2 || us[0] == us[1] {
+                continue;
+            }
+            let (Some((sa, na)), Some((sb, nb))) = (plane_normal(&kept[us[0]]), plane_normal(&kept[us[1]])) else { continue };
+            if na.dot(nb) > 0.0 && sa.same_domain(&sb, TOL) {
+                let (ra, rb) = (find(&mut parent, us[0]), find(&mut parent, us[1]));
+                if ra != rb {
+                    parent[ra.max(rb)] = ra.min(rb);
+                    any = true;
+                }
+            }
+        }
+        if !any {
+            return Ok(kept);
+        }
+        let mut groups: Vec<Vec<usize>> = vec![Vec::new(); n];
+        for k in 0..n {
+            let r = find(&mut parent, k);
+            groups[r].push(k);
+        }
+        let mut out = Vec::new();
+        let mut kept: Vec<Option<SubFace>> = kept.into_iter().map(Some).collect();
+        for (r, members) in groups.into_iter().enumerate() {
+            if members.is_empty() {
+                continue;
+            }
+            if members.len() == 1 {
+                out.push(kept[r].take().unwrap());
+                continue;
+            }
+            let rep_gi = kept[r].as_ref().unwrap().gi;
+            let sense = kept[r].as_ref().unwrap().sense;
+            let Surface::Plane { frame } = self.faces[rep_gi].surf else { unreachable!() };
+            // A piece used by two different members is internal to the merged face.
+            let mut owner: HashMap<usize, Vec<usize>> = HashMap::new();
+            for &m in &members {
+                for h in kept[m].as_ref().unwrap().loops.iter().flatten() {
+                    owner.entry(h.piece).or_default().push(m);
+                }
+            }
+            let mut boundary = Vec::new();
+            for &m in &members {
+                for h in kept[m].as_ref().unwrap().loops.iter().flatten() {
+                    let os = &owner[&h.piece];
+                    if os.len() == 2 && os[0] != os[1] {
+                        continue;
+                    }
+                    boundary.push(He { piece: h.piece, fwd: h.fwd, pc: pcurve_on_plane(&pieces[h.piece].curve, &frame) });
+                }
+            }
+            let rep_sense = sense;
+            // Senses are relative to each member's own plane frame; re-express on the rep's.
+            let faces = trace(pieces, &self.pool, &boundary, &[], rep_sense)
+                .map_err(|m| KernelError::new(format!("could not merge faces of {}: {m}", self.faces[rep_gi].tag)))?;
+            let mut merged: Vec<Tag> = Vec::new();
+            for &m in &members {
+                let s = kept[m].as_ref().unwrap();
+                for t in std::iter::once(&self.faces[s.gi].tag).chain(&s.merged) {
+                    if *t != self.faces[rep_gi].tag && !merged.contains(t) {
+                        merged.push(t.clone());
+                    }
+                }
+            }
+            for loops in faces {
+                out.push(SubFace { gi: rep_gi, sense: rep_sense, loops, merged: merged.clone() });
+            }
+            for &m in &members {
+                kept[m] = None;
+            }
+        }
+        out.sort_by_key(|s| s.gi);
+        Ok(out)
+    }
+
+    fn build(&self, kept: &[SubFace], pieces: &[Piece]) -> Body {
+        // Shells: faces connected through shared pieces.
+        let n = kept.len();
+        let mut comp: Vec<usize> = (0..n).collect();
+        let mut first_use: HashMap<usize, usize> = HashMap::new();
+        fn root(c: &mut [usize], i: usize) -> usize {
+            let mut r = i;
+            while c[r] != r {
+                r = c[r];
+            }
+            c[i] = r;
+            r
+        }
+        for (k, s) in kept.iter().enumerate() {
+            for h in s.loops.iter().flatten() {
+                if let Some(&j) = first_use.get(&h.piece) {
+                    let (a, b) = (root(&mut comp, k), root(&mut comp, j));
+                    if a != b {
+                        comp[a.max(b)] = a.min(b);
+                    }
+                } else {
+                    first_use.insert(h.piece, k);
+                }
+            }
+        }
+        let mut body = Body::default();
+        let mut shell_of: HashMap<usize, crate::topo::ShellId> = HashMap::new();
+        let mut surf_map: HashMap<(usize, SurfId), SurfId> = HashMap::new();
+        let mut vmap: HashMap<usize, VertexId> = HashMap::new();
+        let mut emap: HashMap<usize, EdgeId> = HashMap::new();
+        for (k, s) in kept.iter().enumerate() {
+            let r = root(&mut comp, k);
+            let shell = *shell_of.entry(r).or_insert_with(|| body.add_shell());
+            let f = &self.faces[s.gi];
+            let sid = *surf_map.entry((f.side, f.surf_id)).or_insert_with(|| body.add_surface(self.surfaces[f.side][f.surf_id.ix()]));
+            let mut loops = Vec::new();
+            for l in &s.loops {
+                let mut uses = Vec::new();
+                for h in l {
+                    let p = &pieces[h.piece];
+                    let e = match emap.get(&h.piece) {
+                        Some(&e) => e,
+                        None => {
+                            let mut vid = |i: usize, body: &mut Body| *vmap.entry(i).or_insert_with(|| body.add_vertex(self.pool.pts[i]));
+                            let a = vid(p.v0, &mut body);
+                            let b = vid(p.v1, &mut body);
+                            let e = body.add_edge(p.curve, p.t0, p.t1, a, b);
+                            emap.insert(h.piece, e);
+                            e
+                        }
+                    };
+                    uses.push((e, h.fwd, h.pc));
+                }
+                loops.push(uses);
+            }
+            let fid = body.add_face(shell, sid, s.sense, f.tag.clone(), loops);
+            body.faces[fid.ix()].merged = s.merged.clone();
+        }
+        body
+    }
+}
+
+fn reversed(mut s: SubFace) -> SubFace {
+    s.sense = !s.sense;
+    for l in &mut s.loops {
+        l.reverse();
+        for h in l.iter_mut() {
+            h.fwd = !h.fwd;
+        }
+    }
+    s
+}
+
+fn same_piece(a: &Piece, b: &Piece) -> bool {
+    [1.0 / 3.0, 2.0 / 3.0].iter().all(|&f| {
+        let p = a.curve.eval(a.t0 + (a.t1 - a.t0) * f);
+        dist_to_edge(&b.curve, b.t0, b.t1, p) <= TOL
+    })
+}
+
+fn pcurve_of(p: &Piece, s: &Surface, u_hint: f64) -> Option<PCurve> {
+    intersect::pcurve_for(&p.curve, s, (p.t0 + p.t1) / 2.0, u_hint)
+}
+
+/// Intervals of curve `c` lying on both faces.
+fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
+    let mut ts = Vec::new();
+    for f in [fa, fb] {
+        for &(ec, e0, e1) in &f.edges {
+            for (s, t) in intersect::curves(c, &ec) {
+                if rep_in(&ec, t, e0, e1, param_eps(&ec)).is_some() {
+                    ts.push(s);
+                }
+            }
+            for p in [ec.eval(e0), ec.eval(e1)] {
+                let s = c.project(p);
+                if c.eval(s).distance(p) <= TOL {
+                    ts.push(s);
+                }
+            }
+        }
+    }
+    let periodic = c.is_periodic();
+    if periodic {
+        for t in &mut ts {
+            *t = t.rem_euclid(TAU);
+        }
+    }
+    ts.sort_by(f64::total_cmp);
+    let eps = param_eps(c) * 0.01;
+    ts.dedup_by(|a, b| (*a - *b).abs() <= eps);
+    if periodic && ts.len() > 1 && (ts[0] + TAU - ts[ts.len() - 1]).abs() <= eps {
+        ts.pop();
+    }
+    let mut intervals = Vec::new();
+    if periodic {
+        if ts.is_empty() {
+            intervals.push((0.0, TAU));
+        } else {
+            for k in 0..ts.len() {
+                let t0 = ts[k];
+                let t1 = if k + 1 < ts.len() { ts[k + 1] } else { ts[0] + TAU };
+                intervals.push((t0, t1));
+            }
+        }
+    } else {
+        for w in ts.windows(2) {
+            intervals.push((w[0], w[1]));
+        }
+    }
+    let scale = match *c {
+        Curve::Line { .. } => 1.0,
+        Curve::Circle { radius, .. } => radius,
+    };
+    intervals
+        .into_iter()
+        .filter(|&(t0, t1)| {
+            if (t1 - t0) * scale <= TOL {
+                return false;
+            }
+            let m = c.eval((t0 + t1) / 2.0);
+            fa.contains(m) && fb.contains(m)
+        })
+        .collect()
+}
+
+/// Point-in-solid by ray parity against the faces of one body.
+fn point_inside(faces: &[FaceData], p: Vec3) -> Result<bool, KernelError> {
+    const DIRS: [[f64; 3]; 7] = [
+        [0.5773, 0.6251, 0.5254],
+        [-0.3013, 0.8412, 0.4489],
+        [0.7013, -0.1234, -0.7021],
+        [-0.6132, -0.5521, 0.5649],
+        [0.1111, 0.2222, -0.9686],
+        [0.9013, 0.4012, 0.1634],
+        [-0.2718, -0.9134, -0.3029],
+    ];
+    'dir: for d in DIRS {
+        let d = v3(d[0], d[1], d[2]).normalized();
+        let mut hits = 0;
+        for f in faces {
+            for s in intersect::ray_surface(p, d, &f.surf) {
+                let q = p + d * s;
+                if s <= TOL {
+                    if s.abs() <= TOL && f.contains(q) {
+                        continue 'dir; // starts on this face: ambiguous
+                    }
+                    continue;
+                }
+                if f.boundary_distance(q) <= 10.0 * TOL {
+                    continue 'dir; // grazes an edge
+                }
+                if f.outward_normal(q).dot(d).abs() < 1e-6 {
+                    continue 'dir; // tangent
+                }
+                match loops_contain(&f.loops, f.uv(q)) {
+                    Some(true) => hits += 1,
+                    Some(false) => {}
+                    None => continue 'dir,
+                }
+            }
+        }
+        return Ok(hits % 2 == 1);
+    }
+    Err(KernelError::new("could not decide whether a face is inside the other body"))
+}
+
+// ---------------------------------------------------------------------------------------
+// Rebuilding faces in (u, v): trace cycles keeping the face on the left.
+
+fn trace(pieces: &[Piece], pool: &Pool, boundary: &[He], interior: &[He], sense: bool) -> Result<Vec<Vec<Vec<He>>>, String> {
+    let sigma = if sense { 1.0 } else { -1.0 };
+    let m = |v: Vec2| v2(sigma * v.x, v.y);
+
+    let mut hes: Vec<He> = boundary.to_vec();
+    let mut twin: Vec<Option<usize>> = vec![None; hes.len()];
+    for h in interior {
+        let i = hes.len();
+        hes.push(He { fwd: true, ..*h });
+        hes.push(He { fwd: false, ..*h });
+        twin.push(Some(i + 1));
+        twin.push(Some(i));
+    }
+    // Nodes: a vertex at one (u, v) position (a seam vertex has two).
+    let mut nodes: Vec<(usize, Vec2)> = Vec::new();
+    let mut node = |vid: usize, uv: Vec2| -> usize {
+        if let Some(i) = nodes.iter().position(|&(v, q)| v == vid && (q - uv).length() < 1e-6) {
+            return i;
+        }
+        nodes.push((vid, uv));
+        nodes.len() - 1
+    };
+    let mut ends = Vec::with_capacity(hes.len());
+    for h in &hes {
+        let p = &pieces[h.piece];
+        let (ta, tb) = p.range(h.fwd);
+        let (va, vb) = p.ends(h.fwd);
+        ends.push((node(va, h.pc.eval(ta)), node(vb, h.pc.eval(tb))));
+    }
+    let nn = nodes.len();
+    // Prune dangling interior edges.
+    let mut alive = vec![true; hes.len()];
+    loop {
+        let mut deg = vec![0usize; nn];
+        for (i, &(a, b)) in ends.iter().enumerate() {
+            if alive[i] && twin[i].is_none_or(|t| t > i) {
+                deg[a] += 1;
+                deg[b] += 1;
+            }
+        }
+        let mut changed = false;
+        for i in 0..hes.len() {
+            if alive[i] && twin[i].is_some() && (deg[ends[i].0] == 1 || deg[ends[i].1] == 1) {
+                alive[i] = false;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let mut out_of: Vec<Vec<usize>> = vec![Vec::new(); nn];
+    for (i, &(a, _)) in ends.iter().enumerate() {
+        if alive[i] {
+            out_of[a].push(i);
+        }
+    }
+    // Direction leaving the node along a half-edge (at its start), or back along it (at its end).
+    let dir = |h: &He, at_start: bool| -> Vec2 {
+        let p = &pieces[h.piece];
+        let (ta, tb) = p.range(h.fwd);
+        let (t, sgn) = if at_start { (ta, (tb - ta).signum()) } else { (tb, (ta - tb).signum()) };
+        let d = match h.pc {
+            PCurve::Line { dir, .. } => dir * sgn,
+            PCurve::Circle { .. } => {
+                let dt = (1e-4f64).min(0.01 * (tb - ta).abs());
+                h.pc.eval(t + sgn * dt) - h.pc.eval(t)
+            }
+        };
+        m(d).normalized()
+    };
+    let ang = |v: Vec2| v.y.atan2(v.x);
+
+    let mut used = vec![false; hes.len()];
+    let mut cycles: Vec<Vec<usize>> = Vec::new();
+    for start in 0..hes.len() {
+        if !alive[start] || used[start] {
+            continue;
+        }
+        let mut cyc = Vec::new();
+        let mut cur = start;
+        loop {
+            used[cur] = true;
+            cyc.push(cur);
+            let n = ends[cur].1;
+            let reference = ang(dir(&hes[cur], false));
+            let mut best: Option<(f64, usize)> = None;
+            for &o in &out_of[n] {
+                let mut cw = (reference - ang(dir(&hes[o], true))).rem_euclid(TAU);
+                if twin[cur] == Some(o) || cw < 1e-12 {
+                    cw = TAU;
+                }
+                if best.is_none_or(|(b, _)| cw < b) {
+                    best = Some((cw, o));
+                }
+            }
+            let Some((_, next)) = best else {
+                return Err(format!("open boundary at {:?}", pool.pts[nodes[n].0]));
+            };
+            if next == start {
+                break;
+            }
+            if used[next] {
+                return Err(format!("edges cross without a shared vertex near {:?}", pool.pts[nodes[n].0]));
+            }
+            if cyc.len() > hes.len() {
+                return Err("boundary does not close".into());
+            }
+            cur = next;
+        }
+        cycles.push(cyc);
+    }
+    // Outer cycles have positive area (in mirrored uv), holes negative.
+    let sample = |c: &[usize]| -> Vec<Vec2> {
+        let mut pts = Vec::new();
+        for &i in c {
+            let h = &hes[i];
+            let (ta, tb) = pieces[h.piece].range(h.fwd);
+            let k = match h.pc {
+                PCurve::Line { .. } => 1,
+                PCurve::Circle { .. } => 32,
+            };
+            for j in 0..k {
+                pts.push(m(h.pc.eval(ta + (tb - ta) * j as f64 / k as f64)));
+            }
+        }
+        pts
+    };
+    let area = |pts: &[Vec2]| -> f64 {
+        let mut a = 0.0;
+        for i in 0..pts.len() {
+            a += pts[i].cross(pts[(i + 1) % pts.len()]);
+        }
+        a / 2.0
+    };
+    let mut outers: Vec<(Vec<usize>, Vec<Vec2>, f64)> = Vec::new();
+    let mut holes: Vec<(Vec<usize>, Vec2)> = Vec::new();
+    for c in cycles {
+        let pts = sample(&c);
+        let a = area(&pts);
+        if a.abs() < 1e-14 {
+            continue;
+        }
+        if a > 0.0 {
+            outers.push((c, pts, a));
+        } else {
+            let h = &hes[c[0]];
+            let (ta, tb) = pieces[h.piece].range(h.fwd);
+            holes.push((c, m(h.pc.eval((ta + tb) / 2.0))));
+        }
+    }
+    let mut faces: Vec<Vec<Vec<He>>> = outers.iter().map(|(c, _, _)| vec![c.iter().map(|&i| hes[i]).collect()]).collect();
+    for (c, probe) in holes {
+        let mut best: Option<(f64, usize)> = None;
+        for (k, (oc, pts, a)) in outers.iter().enumerate() {
+            // An outer cycle running along the hole's own edges is the region inside the hole.
+            let shares = oc.iter().any(|&i| c.iter().any(|&j| hes[i].piece == hes[j].piece));
+            if !shares && poly_contains(pts, probe) && best.is_none_or(|(ba, _)| *a < ba) {
+                best = Some((*a, k));
+            }
+        }
+        let Some((_, k)) = best else {
+            return Err("a hole lies outside every boundary".into());
+        };
+        faces[k].push(c.iter().map(|&i| hes[i]).collect());
+    }
+    Ok(faces)
+}
+
+fn poly_contains(poly: &[Vec2], p: Vec2) -> bool {
+    let mut odd = false;
+    for k in 0..poly.len() {
+        let (a, c) = (poly[k], poly[(k + 1) % poly.len()]);
+        if (a.y > p.y) != (c.y > p.y) {
+            let x = a.x + (p.y - a.y) / (c.y - a.y) * (c.x - a.x);
+            if x > p.x {
+                odd = !odd;
+            }
+        }
+    }
+    odd
+}
+
+/// Merge two collinear line pieces meeting at a vertex no other piece uses.
+fn merge_collinear(mut kept: Vec<SubFace>, pieces: &mut Vec<Piece>, faces: &[FaceData], pool: &Pool) -> Vec<SubFace> {
+    loop {
+        let mut at_vertex: HashMap<usize, Vec<usize>> = HashMap::new();
+        for h in kept.iter().flat_map(|s| s.loops.iter().flatten()) {
+            let p = &pieces[h.piece];
+            for v in [p.v0, p.v1] {
+                let e = at_vertex.entry(v).or_default();
+                if !e.contains(&h.piece) {
+                    e.push(h.piece);
+                }
+            }
+        }
+        let mut verts: Vec<_> = at_vertex.into_iter().filter(|(_, ps)| ps.len() == 2).collect();
+        verts.sort();
+        let mut merged = false;
+        for (v, ps) in verts {
+            let (p, q) = (pieces[ps[0]], pieces[ps[1]]);
+            let (Curve::Line { dir: d1, .. }, Curve::Line { dir: d2, .. }) = (p.curve, q.curve) else { continue };
+            if d1.cross(d2).length() > 1e-12 {
+                continue;
+            }
+            let far_p = if p.v0 == v { p.v1 } else { p.v0 };
+            let far_q = if q.v0 == v { q.v1 } else { q.v0 };
+            if far_p == far_q {
+                continue;
+            }
+            let (a, b) = (pool.pts[far_p], pool.pts[far_q]);
+            let r = Piece { curve: Curve::line_through(a, b), t0: 0.0, t1: a.distance(b), v0: far_p, v1: far_q };
+            pieces.push(r);
+            let rid = pieces.len() - 1;
+            for s in kept.iter_mut() {
+                let surf = faces[s.gi].surf;
+                for l in s.loops.iter_mut() {
+                    let n = l.len();
+                    let Some(i) = l.iter().position(|h| h.piece == ps[0]) else { continue };
+                    let (prev, next) = ((i + n - 1) % n, (i + 1) % n);
+                    // Traversal p then q goes far_p -> v -> far_q (forward on r), q then p the reverse.
+                    let (first, fwd) = if l[next].piece == ps[1] {
+                        (i, true)
+                    } else if l[prev].piece == ps[1] {
+                        (prev, false)
+                    } else {
+                        continue;
+                    };
+                    let hint = l[i].pc.eval({
+                        let (ta, tb) = pieces[ps[0]].range(l[i].fwd);
+                        (ta + tb) / 2.0
+                    });
+                    let pc = intersect::pcurve_for(&r.curve, &surf, r.t1 / 2.0, hint.x).unwrap_or(l[i].pc);
+                    let second = (first + 1) % n;
+                    l[first] = He { piece: rid, fwd, pc };
+                    l.remove(second);
+                }
+            }
+            merged = true;
+            break;
+        }
+        if !merged {
+            return kept;
+        }
+    }
+}

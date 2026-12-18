@@ -1,0 +1,222 @@
+//! Exact analytic surfaces. NURBS joins this enum in K3.
+//!
+//! Every surface has a natural parameterisation S(u, v) and a natural normal S_u x S_v
+//! (normalised). Faces say whether their outward normal agrees with it (`sense`).
+
+use crate::frame::Frame;
+use crate::vec::{Vec2, Vec3, v2};
+use std::f64::consts::{PI, TAU};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Surface {
+    /// S(u, v) = o + u x + v y. Normal +z.
+    Plane { frame: Frame },
+    /// S(u, v) = o + r (cos u x + sin u y) + v z. Normal points away from the axis.
+    Cylinder { frame: Frame, radius: f64 },
+    /// S(u, v) = o + (r + v tan a)(cos u x + sin u y) + v z. `half_angle` a in (-pi/2, pi/2), radius r at v = 0.
+    /// Normal points away from the axis.
+    Cone { frame: Frame, radius: f64, half_angle: f64 },
+    /// S(u, v) = o + r (cos v (cos u x + sin u y) + sin v z), v in [-pi/2, pi/2]. Normal outward.
+    Sphere { frame: Frame, radius: f64 },
+    /// S(u, v) = o + (R + r cos v)(cos u x + sin u y) + r sin v z. Normal outward from the tube.
+    Torus { frame: Frame, major: f64, minor: f64 },
+}
+
+impl Surface {
+    pub fn frame(&self) -> &Frame {
+        match self {
+            Surface::Plane { frame }
+            | Surface::Cylinder { frame, .. }
+            | Surface::Cone { frame, .. }
+            | Surface::Sphere { frame, .. }
+            | Surface::Torus { frame, .. } => frame,
+        }
+    }
+
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Surface::Plane { .. } => "plane",
+            Surface::Cylinder { .. } => "cylinder",
+            Surface::Cone { .. } => "cone",
+            Surface::Sphere { .. } => "sphere",
+            Surface::Torus { .. } => "torus",
+        }
+    }
+
+    pub fn eval(&self, u: f64, v: f64) -> Vec3 {
+        match *self {
+            Surface::Plane { frame } => frame.origin + frame.x * u + frame.y * v,
+            Surface::Cylinder { frame, radius } => frame.origin + radial(&frame, u) * radius + frame.z * v,
+            Surface::Cone { frame, radius, half_angle } => {
+                frame.origin + radial(&frame, u) * (radius + v * half_angle.tan()) + frame.z * v
+            }
+            Surface::Sphere { frame, radius } => {
+                frame.origin + (radial(&frame, u) * v.cos() + frame.z * v.sin()) * radius
+            }
+            Surface::Torus { frame, major, minor } => {
+                frame.origin + radial(&frame, u) * (major + minor * v.cos()) + frame.z * (minor * v.sin())
+            }
+        }
+    }
+
+    /// Partial derivatives (S_u, S_v).
+    pub fn derivs(&self, u: f64, v: f64) -> (Vec3, Vec3) {
+        match *self {
+            Surface::Plane { frame } => (frame.x, frame.y),
+            Surface::Cylinder { frame, radius } => (tangential(&frame, u) * radius, frame.z),
+            Surface::Cone { frame, radius, half_angle } => {
+                let t = half_angle.tan();
+                (tangential(&frame, u) * (radius + v * t), radial(&frame, u) * t + frame.z)
+            }
+            Surface::Sphere { frame, radius } => (
+                tangential(&frame, u) * (radius * v.cos()),
+                (radial(&frame, u) * -v.sin() + frame.z * v.cos()) * radius,
+            ),
+            Surface::Torus { frame, major, minor } => (
+                tangential(&frame, u) * (major + minor * v.cos()),
+                radial(&frame, u) * (-minor * v.sin()) + frame.z * (minor * v.cos()),
+            ),
+        }
+    }
+
+    /// Unit natural normal S_u x S_v / |S_u x S_v|. At poles/apex falls back to a geometric normal.
+    pub fn normal(&self, u: f64, v: f64) -> Vec3 {
+        match *self {
+            Surface::Plane { frame } => frame.z,
+            Surface::Cylinder { frame, .. } => radial(&frame, u),
+            Surface::Sphere { frame, .. } => (self.eval(u, v) - frame.origin).normalized(),
+            _ => {
+                let (su, sv) = self.derivs(u, v);
+                su.cross(sv).try_normalized().unwrap_or_else(|| self.frame().z)
+            }
+        }
+    }
+
+    /// Parameters (u, v) of the closest point. Periodic u is returned in [0, 2pi).
+    pub fn project(&self, p: Vec3) -> Vec2 {
+        match *self {
+            Surface::Plane { frame } => {
+                let l = frame.to_local(p);
+                v2(l.x, l.y)
+            }
+            Surface::Cylinder { frame, .. } => {
+                let l = frame.to_local(p);
+                v2(angle(l.x, l.y), l.z)
+            }
+            Surface::Cone { frame, radius, half_angle } => {
+                let l = frame.to_local(p);
+                let rho = (l.x * l.x + l.y * l.y).sqrt();
+                // Closest point on the generator line through (radius, 0) with direction (sin a, cos a) in (rho, z).
+                let (s, c) = half_angle.sin_cos();
+                let along = (rho - radius) * s + l.z * c; // distance along generator from v = 0
+                v2(angle(l.x, l.y), along * c)
+            }
+            Surface::Sphere { frame, .. } => {
+                let l = frame.to_local(p);
+                let rho = (l.x * l.x + l.y * l.y).sqrt();
+                v2(angle(l.x, l.y), l.z.atan2(rho))
+            }
+            Surface::Torus { frame, major, .. } => {
+                let l = frame.to_local(p);
+                let rho = (l.x * l.x + l.y * l.y).sqrt();
+                v2(angle(l.x, l.y), (l.z).atan2(rho - major).rem_euclid(TAU))
+            }
+        }
+    }
+
+    /// Period in u, if periodic.
+    pub fn u_period(&self) -> Option<f64> {
+        match self {
+            Surface::Plane { .. } => None,
+            _ => Some(TAU),
+        }
+    }
+    pub fn v_period(&self) -> Option<f64> {
+        match self {
+            Surface::Torus { .. } => Some(TAU),
+            _ => None,
+        }
+    }
+
+    /// Scale factors that make (su * u, sv * v) roughly isometric near the surface's
+    /// typical radius. Used to triangulate in parameter space with sensible shapes.
+    pub fn metric_scale(&self) -> (f64, f64) {
+        match *self {
+            Surface::Plane { .. } => (1.0, 1.0),
+            Surface::Cylinder { radius, .. } => (radius, 1.0),
+            Surface::Cone { radius, half_angle, .. } => (radius.max(1e-3), 1.0 / half_angle.cos()),
+            Surface::Sphere { radius, .. } => (radius, radius),
+            Surface::Torus { major, minor, .. } => (major + minor, minor),
+        }
+    }
+
+    /// True if straight lines in (u, v) along v are straight in 3D and the surface is flat
+    /// in v: such faces triangulate exactly from boundary samples alone.
+    pub fn ruled_in_v(&self) -> bool {
+        matches!(self, Surface::Plane { .. } | Surface::Cylinder { .. } | Surface::Cone { .. })
+    }
+
+    /// Same geometric surface (ignoring parameterisation and orientation), within tolerance.
+    /// Used to merge faces that lie on one surface after a boolean ("same domain").
+    pub fn same_domain(&self, other: &Surface, tol: f64) -> bool {
+        const ANG: f64 = 1e-9;
+        match (*self, *other) {
+            (Surface::Plane { frame: a }, Surface::Plane { frame: b }) => {
+                a.z.cross(b.z).length() < ANG && (b.origin - a.origin).dot(a.z).abs() < tol
+            }
+            (Surface::Cylinder { frame: a, radius: ra }, Surface::Cylinder { frame: b, radius: rb }) => {
+                (ra - rb).abs() < tol && coaxial(&a, &b, tol)
+            }
+            (Surface::Sphere { frame: a, radius: ra }, Surface::Sphere { frame: b, radius: rb }) => {
+                (ra - rb).abs() < tol && a.origin.distance(b.origin) < tol
+            }
+            (
+                Surface::Torus { frame: a, major: ma, minor: na },
+                Surface::Torus { frame: b, major: mb, minor: nb },
+            ) => {
+                (ma - mb).abs() < tol
+                    && (na - nb).abs() < tol
+                    && a.origin.distance(b.origin) < tol
+                    && a.z.cross(b.z).length() < ANG
+            }
+            (
+                Surface::Cone { frame: a, radius: ra, half_angle: ha },
+                Surface::Cone { frame: b, radius: rb, half_angle: hb },
+            ) => {
+                // Compare apex and axis direction (cone axis may be flipped with the half angle negated).
+                let apex = |f: &Frame, r: f64, h: f64| f.origin - f.z * (r / h.tan());
+                if ha.abs() < 1e-12 || hb.abs() < 1e-12 {
+                    return false;
+                }
+                let same_dir = a.z.dot(b.z) > 0.0;
+                let angles_match = if same_dir { (ha - hb).abs() < ANG } else { (ha + hb).abs() < ANG };
+                angles_match && a.z.cross(b.z).length() < ANG && apex(&a, ra, ha).distance(apex(&b, rb, hb)) < tol
+            }
+            _ => false,
+        }
+    }
+}
+
+fn coaxial(a: &Frame, b: &Frame, tol: f64) -> bool {
+    if a.z.cross(b.z).length() > 1e-9 {
+        return false;
+    }
+    let d = b.origin - a.origin;
+    (d - a.z * d.dot(a.z)).length() < tol
+}
+
+#[inline]
+fn radial(f: &Frame, u: f64) -> Vec3 {
+    f.x * u.cos() + f.y * u.sin()
+}
+#[inline]
+fn tangential(f: &Frame, u: f64) -> Vec3 {
+    f.x * -u.sin() + f.y * u.cos()
+}
+#[inline]
+fn angle(x: f64, y: f64) -> f64 {
+    if x == 0.0 && y == 0.0 { 0.0 } else { y.atan2(x).rem_euclid(TAU) }
+}
+
+#[allow(dead_code)]
+const _PI: f64 = PI;

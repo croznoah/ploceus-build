@@ -1,0 +1,78 @@
+// 70 x 50 mm PCB enclosure. Same design as ~/Documents/Panda Build/2026-12-16-30e9f0
+// (box.py + lid.py + pcb.py + model.py + params.py = 15.5 KB of build123d Python).
+// Draft syntax: see PLAN.md. Units default to mm; angles in deg.
+
+design pcb_enclosure "70 x 50 mm circuit board enclosure"
+
+// ── Parameters: value, range, and where the number came from ──
+param pcb_l      = 70    in 50..120   @user
+param pcb_w      = 50    in 35..100   @user
+param comp_h     = 20    in 12..40    @user   "PCB + components height"
+param wall       = 2.4   in 1.8..4
+param floor_t    = 2.4   in 1.8..4
+param lid_t      = 3.6   in 3.4..5.5
+param corner_r   = 4     in 2..6
+param standoff_h = 5     in 3..10
+param clear_x    = 2.5   in 2.2..6
+param top_clear  = 2.6   in 1.5..8
+param boss       = 9.2   in 8.6..11   @"ISO 4032 M3 nut + wall"
+param fit        = 0.3   in 0.25..0.5 @fdm
+param vent_w     = 2.4   in 1.8..3.5
+param vent_pitch = 6     in 4.5..9
+param side_vents = 7     in 3..9
+param lid_vents  = 6     in 3..9
+
+let inner = size(pcb_l + 2*clear_x, pcb_w + 2*boss + 3)
+let box_h = floor_t + standoff_h + comp_h + top_clear
+
+// ── Parts: each line is one named feature. Placement is "on <face> at <named coords>",
+//    never a rotation matrix. Faces created by a feature are named after it. ──
+
+part pcb reference {
+  board  = plate(pcb_l, pcb_w, t: 1.6)
+  mount  = cut hole(d: 3.4) on board.top at corners(pcb_l - 8, pcb_w - 8) through
+  parts  = add block(pcb_l - 10, pcb_w - 10, h: comp_h - 1.6) on board.top
+  usb_c  = add block(7.5, 9, h: 3.2) on board.top at {x: -pcb_l/2 + 3.5}
+}
+
+part box material PLA {
+  body   = rounded_box(inner + 2*wall, h: box_h, r: corner_r)
+  cavity = cut pocket(inset: wall, depth: box_h - floor_t, r: corner_r - wall) on body.top
+  bosses = add block(boss + 1, boss + 1) on cavity.floor at cavity.corners(inset: boss/2) up_to body.top
+  nuts   = cut nut_trap(M3, side_load: inward, roof: printable) in bosses at {z: box_h - 8}
+  screws = cut hole(M3 clearance, depth: 12) on bosses.top
+  posts  = add cylinder(d: 7, h: standoff_h) on cavity.floor at pcb.mount
+  pilots = cut hole(M3 tap printed, depth: standoff_h + 0.4) on posts.top
+  usb    = cut slot(12.5, 7) on body.side(-x) at {y: 0, z: pcb.usb_c.center.z} through wall
+  vents  = cut slot(vent_w, from: posts.top + 3.5, to: body.top - 4.5, ends: pointed)
+             on body.side(+y, -y) repeat x(side_vents, pitch: vent_pitch, fit: between(bosses)) through wall
+  foot   = chamfer body.bottom.edges 0.6
+}
+
+part lid material PLA print: flipped {
+  plate  = rounded_plate(inner + 2*wall, t: lid_t, r: corner_r)
+  lip    = add rim(t: 1.8, h: 2, inside: box.cavity, gap: fit, skip: box.bosses) on plate.bottom
+  edge   = chamfer plate.top.edges 0.8
+  screws = cut hole(M3 countersunk clearance) on plate.top at box.screws through
+  vents  = cut slot(30, vent_w, along: y) on plate.top repeat x(lid_vents, pitch: vent_pitch) through
+}
+
+// ── Assembly: relationships, solved by the engine ──
+assembly {
+  box
+  pcb on box.posts.top   align pcb.mount to box.pilots
+  lid on box.body.top    joint slide(z, 0..40) "Lid removal"
+}
+
+hardware M3x6  socket_head  x4 at box.pilots              "PCB to standoffs"
+hardware M3x14 countersunk  x4 at lid.screws  nut: box.nuts "Lid to box"
+
+// ── Checks: evaluated on every build, reported as pass/fail lines ──
+check fits_bed(box, lid, bed: size(220, 220, 250))
+check single_solid(box, lid)
+check no_overlap(box, lid, pcb)
+check min_wall(box, lid) >= 1.6
+check support_volume(box, lid) <= 500 mm3
+check clearance(pcb, box.cavity) >= 1 @user
+require top_clear >= 1.5 @user
+require fit >= 0.25 @fdm
