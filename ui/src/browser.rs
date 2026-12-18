@@ -1,61 +1,38 @@
 //! Browser stage tab (`BrowserPanel.svelte`): the bar (back, forward, reload,
-//! address, ad blocker, open externally) over the page area. There is no web
-//! engine here: an empty page shows the old panel's idle note, any other address
-//! a placeholder page for the site.
+//! address, ad blocker, open externally) over the live page. The page is the
+//! agent's research browser (`browser_engine`), drawn here from its frames;
+//! mouse, wheel and keys go to it while the pointer or focus is on it, so the
+//! user can take over at any time, for example to sign in or pass a bot check.
+//! Unlike the old native view, menus and dialogs draw over it normally.
 
-use egui::{Align2, Color32, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, Color32, CursorIcon, Event, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::app::App;
+use crate::browser_engine::engine;
+use crate::browser_proto::{self as proto, Cmd, KeyKind, MouseKind, Nav, PageState};
+use crate::browser_setup::{self, Status};
+use crate::files::motion;
 use crate::icons;
 use crate::theme::{Theme, mono, sans};
-use crate::files::motion;
 use crate::widgets::{self, cr, lerp_color, theme};
-
-const HOME: &str = "https://search.brave.com/";
 
 #[derive(Default)]
 pub struct BrowserState {
-    started: bool,
-    /// Visited addresses; `pos` is the current one.
-    history: Vec<String>,
-    pos: usize,
     address: String,
     focused: bool,
-    loading_since: Option<f64>,
-    adblock_off: bool,
-    ads_blocked: u32,
-    loads: u32,
+    /// Keyboard focus is on the page.
+    page_focus: bool,
+    hovering: bool,
+    tex: Option<egui::TextureHandle>,
+    tex_seq: u64,
+    last_press: Option<(f64, egui::Pos2, i32)>,
+    buttons: u32,
+    /// The page shown when the browser is not running (after an idle stop).
+    resumed: bool,
 }
 
-impl BrowserState {
-    fn url(&self) -> &str {
-        self.history.get(self.pos).map(String::as_str).unwrap_or("")
-    }
-    fn blank(&self) -> bool {
-        let u = self.url();
-        u.is_empty() || u == "about:blank"
-    }
-    fn go(&mut self, url: String, now: f64) {
-        self.history.truncate(self.pos + 1);
-        if self.history.is_empty() {
-            self.pos = 0;
-        } else {
-            self.pos += 1;
-        }
-        self.history.push(url);
-        self.load(now);
-    }
-    fn load(&mut self, now: f64) {
-        self.loads += 1;
-        self.loading_since = Some(now);
-        self.ads_blocked = 0;
-        if !self.focused {
-            self.address = self.shown_address();
-        }
-    }
-    fn shown_address(&self) -> String {
-        if self.blank() { String::new() } else { self.url().to_string() }
-    }
+fn shown_address(url: &str) -> String {
+    if url.is_empty() || url == "about:blank" { String::new() } else { url.to_string() }
 }
 
 /// What the address bar turns typed text into: a URL, or a search.
@@ -78,45 +55,26 @@ fn resolve(text: &str) -> String {
     format!("https://search.brave.com/search?q={q}")
 }
 
-fn host(url: &str) -> String {
-    let rest = url.split("://").nth(1).unwrap_or(url);
-    let h = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-    h.strip_prefix("www.").unwrap_or(h).to_string()
-}
-
-/// A steady, made-up count of blocked ads and trackers for a page.
-fn fake_blocked(url: &str) -> u32 {
-    if host(url) == "search.brave.com" {
-        return 0;
-    }
-    let h = url.bytes().fold(2166136261u32, |h, b| (h ^ b as u32).wrapping_mul(16777619));
-    3 + h % 38
-}
-
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = theme(ui.ctx());
     let now = widgets::now(ui);
+    let eng = engine();
+    eng.touch_panel();
+    let setup = browser_setup::status();
+    let running = eng.running();
+    let page: PageState = if running { eng.state() } else { PageState { adblock: eng.adblock(), ..Default::default() } };
     let st = &mut app.editor.browser;
-    if !st.started {
-        st.started = true;
-        st.history = vec![HOME.to_string()];
-        st.pos = 0;
-        st.address = HOME.to_string();
-        // Test hook: start mid-load, to check the loading bar (with PANDA_ANIM_FREEZE).
-        if std::env::var("PANDA_BROWSER_LOADING").is_ok() {
-            st.load(now);
+    // Back after an idle stop: bring the page back.
+    if !running && !st.resumed && setup == Status::Ready && eng.error().is_none() {
+        let url = eng.resume_url();
+        if !url.is_empty() {
+            let _ = eng.open(&url);
         }
     }
-    // A page "loads" for a moment, then reports what the blocker caught.
-    if let Some(since) = st.loading_since {
-        if now - since > 0.9 && motion::freeze().is_none() {
-            st.loading_since = None;
-            st.ads_blocked = fake_blocked(st.url());
-        } else {
-            ui.ctx().request_repaint();
-        }
-    }
-    let loading = st.loading_since.is_some();
+    st.resumed = true;
+    let url = if running { page.url.clone() } else { eng.resume_url() };
+    let blank = shown_address(&url).is_empty();
+    let loading = running && page.loading;
     let p = ui.painter().clone();
 
     // ------------------------------------------------ bar
@@ -124,50 +82,40 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     widgets::hline(&p, bar.left(), bar.right(), bar.bottom() - 0.5, t.line);
     let cy = bar.top() + 8.0 + 18.0;
     let mut x = bar.left() + 10.0;
-    let can_back = st.pos > 0;
-    let can_fwd = st.pos + 1 < st.history.len();
-    if motion::icon_btn(ui, icons::ARROW_LEFT, 16.0, can_back, pos2(x + 17.0, cy), "br-back").on_hover_text("Back").clicked() {
-        st.pos -= 1;
-        st.load(now);
+    if motion::icon_btn(ui, icons::ARROW_LEFT, 16.0, running && page.can_back, pos2(x + 17.0, cy), "br-back").on_hover_text("Back").clicked() {
+        eng.send(Cmd::Nav { action: Nav::Back });
     }
     x += 34.0 + 2.0;
-    if motion::icon_btn(ui, icons::ARROW_RIGHT, 16.0, can_fwd, pos2(x + 17.0, cy), "br-fwd").on_hover_text("Forward").clicked() {
-        st.pos += 1;
-        st.load(now);
+    if motion::icon_btn(ui, icons::ARROW_RIGHT, 16.0, running && page.can_forward, pos2(x + 17.0, cy), "br-fwd").on_hover_text("Forward").clicked() {
+        eng.send(Cmd::Nav { action: Nav::Forward });
     }
     x += 34.0 + 2.0;
     if loading {
         if motion::icon_btn(ui, icons::X, 16.0, true, pos2(x + 17.0, cy), "br-stop").on_hover_text("Stop").clicked() {
-            st.loading_since = None;
+            eng.send(Cmd::Nav { action: Nav::Stop });
         }
-    } else if motion::icon_btn(ui, icons::ROTATE_CW, 15.0, true, pos2(x + 17.0, cy), "br-reload").on_hover_text("Reload").clicked() {
-        st.load(now);
+    } else if motion::icon_btn(ui, icons::ROTATE_CW, 15.0, !blank, pos2(x + 17.0, cy), "br-reload").on_hover_text("Reload").clicked() {
+        if running {
+            eng.send(Cmd::Nav { action: Nav::Reload });
+        } else {
+            let _ = eng.open(&url);
+        }
     }
     x += 34.0 + 2.0;
 
     // Right side: open externally, then the shield.
     let ext_c = pos2(bar.right() - 10.0 - 17.0, cy);
-    let blank = st.blank();
     if motion::icon_btn(ui, icons::EXTERNAL_LINK, 15.0, !blank, ext_c, "br-ext").on_hover_text("Open in your browser").clicked() {
-        let site = host(st.url());
-        app.notify(format!("Opened {site} in your browser"));
+        ui.ctx().open_url(egui::OpenUrl::new_tab(url.clone()));
     }
-    let st = &mut app.editor.browser;
-    let adblock = !st.adblock_off;
-    let count = if adblock && st.ads_blocked > 0 {
-        Some(if st.ads_blocked > 999 { "999+".to_string() } else { st.ads_blocked.to_string() })
-    } else {
-        None
-    };
+    let adblock = page.adblock;
+    let blocked = if running { page.blocked } else { 0 };
+    let count = if adblock && blocked > 0 { Some(if blocked > 999 { "999+".to_string() } else { blocked.to_string() }) } else { None };
     let count_w = count.as_ref().map(|c| 5.0 + widgets::text_width(ui, c, mono(11.5, 600))).unwrap_or(0.0);
     let shield_w = (9.0 + 15.0 + count_w + 9.0).max(32.0);
     let shield = Rect::from_min_size(pos2(ext_c.x - 17.0 - 2.0 - shield_w, cy - 16.0), vec2(shield_w, 32.0));
     let tip = if adblock {
-        if st.ads_blocked > 0 {
-            format!("Ad blocker on · {} ads and trackers blocked on this page. Click to turn off.", st.ads_blocked)
-        } else {
-            "Ad blocker on. Click to turn off.".to_string()
-        }
+        if blocked > 0 { format!("Ad blocker on · {blocked} ads and trackers blocked on this page. Click to turn off.") } else { "Ad blocker on. Click to turn off.".to_string() }
     } else {
         "Ad blocker off. Click to turn on.".to_string()
     };
@@ -183,25 +131,272 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         widgets::text(ui, &p, pos2(shield.left() + 9.0 + 15.0 + 5.0, cy), Align2::LEFT_CENTER, c, mono(11.5, 600), fg);
     }
     if sresp.clicked() {
-        st.adblock_off = !st.adblock_off;
+        eng.set_adblock(!adblock);
     }
 
     // The address field.
     let addr = Rect::from_min_max(pos2(x + 6.0, cy - 18.0), pos2(shield.left() - 2.0 - 6.0, cy + 18.0));
-    address_bar(st, ui, addr, &t, now);
+    if let Some(go) = address_bar(st, ui, addr, &t, &url, loading) {
+        st.page_focus = false;
+        if let Err(e) = eng.open(&go) {
+            app.notify(e);
+        }
+    }
 
     // ------------------------------------------------ page
     let view = Rect::from_min_max(pos2(rect.left() + 6.0, bar.bottom() + 6.0), pos2(rect.right() - 6.0, rect.bottom() - 6.0));
     p.rect_filled(view, cr(13.0), t.bg1);
-    let st = &app.editor.browser;
-    if st.blank() {
-        idle(ui, view, &t);
-    } else if !loading {
-        placeholder(ui, view, st.url(), st.loads, &t);
+    let ppp = ui.ctx().pixels_per_point();
+    eng.resize(view.width().round().max(1.0) as u32, view.height().round().max(1.0) as u32, ppp);
+    let st = &mut app.editor.browser;
+    match &setup {
+        Status::Installing { done, total, unpacking } if !running => return setting_up(ui, view, &t, *done, *total, *unpacking),
+        Status::Failed(err) if !running => return setup_failed(ui, view, &t, err),
+        _ => {}
+    }
+    if !running {
+        st.tex = None;
+        st.page_focus = false;
+        if let Some(err) = eng.error() {
+            return stopped(ui, view, &t, &err, &url);
+        }
+        return idle(ui, view, &t);
+    }
+    // The newest frame.
+    let seq = eng.frame_seq();
+    if seq != st.tex_seq
+        && let Some(f) = eng.frame()
+    {
+        st.tex_seq = seq;
+        let img = egui::ColorImage::from_rgba_premultiplied([f.w, f.h], &f.rgba);
+        match &mut st.tex {
+            Some(tex) => tex.set(img, egui::TextureOptions::LINEAR),
+            None => st.tex = Some(ui.ctx().load_texture("browser-page", img, egui::TextureOptions::LINEAR)),
+        }
+    }
+    if blank && st.tex.is_none() {
+        return idle(ui, view, &t);
+    }
+    if let Some(tex) = &st.tex {
+        // The frame is drawn at its own size in points (it may lag a resize by a frame).
+        let size = tex.resolution_vec2() / ppp;
+        let shown = Rect::from_min_size(view.min, size).intersect(view);
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(shown.width() / size.x, shown.height() / size.y));
+        egui::Image::from_texture((tex.id(), size)).uv(uv).corner_radius(cr(13.0)).paint_at(ui, shown);
+    }
+    page_input(st, ui, view, now);
+}
+
+/// Pointer, wheel and keys over the page go to it.
+fn page_input(st: &mut BrowserState, ui: &mut Ui, view: Rect, now: f64) {
+    let eng = engine();
+    let id = ui.scope_id().with("br-page");
+    let resp = ui.interact(view, id, egui::Sense::click_and_drag().union(egui::Sense::focusable_noninteractive()));
+    let inside = |p: egui::Pos2| ((p.x - view.left()).round() as i32, (p.y - view.top()).round() as i32);
+    let (events, hover_pos, mods) = ui.input(|i| (i.events.clone(), i.pointer.hover_pos(), i.modifiers));
+    let flags = cef_mods(mods) | st.buttons;
+    let over = hover_pos.is_some_and(|p| view.contains(p)) && ui.ctx().layer_id_at(hover_pos.unwrap()) == Some(ui.layer_id());
+    if over {
+        ui.ctx().set_cursor_icon(cursor(&eng.cursor()));
+    }
+    let mut used = Vec::new();
+    for (n, ev) in events.iter().enumerate() {
+        match ev {
+            Event::PointerMoved(pos) if over || st.buttons != 0 => {
+                let (x, y) = inside(*pos);
+                eng.send(Cmd::Mouse { kind: MouseKind::Move, x, y, button: Default::default(), clicks: 0, mods: flags, dx: 0, dy: 0 });
+            }
+            Event::PointerButton { pos, button, pressed, .. } if (over && *pressed) || (!*pressed && st.buttons != 0) => {
+                let (x, y) = inside(*pos);
+                let (b, bit) = match button {
+                    egui::PointerButton::Secondary => (proto::Button::Right, proto::mods::RIGHT_BUTTON),
+                    egui::PointerButton::Middle => (proto::Button::Middle, proto::mods::MIDDLE_BUTTON),
+                    _ => (proto::Button::Left, proto::mods::LEFT_BUTTON),
+                };
+                let clicks = if *pressed {
+                    // Double and triple clicks: presses close in time and place.
+                    let c = match st.last_press {
+                        Some((t0, p0, c)) if now - t0 < 0.5 && p0.distance(*pos) < 5.0 => (c % 3) + 1,
+                        _ => 1,
+                    };
+                    st.last_press = Some((now, *pos, c));
+                    st.buttons |= bit;
+                    if !st.page_focus {
+                        st.page_focus = true;
+                        ui.memory_mut(|m| m.request_focus(id));
+                        eng.send(Cmd::Focus { on: true });
+                    }
+                    c
+                } else {
+                    st.buttons &= !bit;
+                    st.last_press.map(|l| l.2).unwrap_or(1)
+                };
+                eng.send(Cmd::Mouse { kind: if *pressed { MouseKind::Down } else { MouseKind::Up }, x, y, button: b, clicks, mods: cef_mods(mods), dx: 0, dy: 0 });
+            }
+            Event::MouseWheel { unit, delta, .. } if over => {
+                let k = match unit {
+                    egui::MouseWheelUnit::Point => 1.0,
+                    egui::MouseWheelUnit::Line => 40.0,
+                    egui::MouseWheelUnit::Page => view.height(),
+                };
+                let (x, y) = hover_pos.map(inside).unwrap_or((0, 0));
+                eng.send(Cmd::Mouse { kind: MouseKind::Wheel, x, y, button: Default::default(), clicks: 0, mods: flags, dx: (delta.x * k) as i32, dy: (delta.y * k) as i32 });
+                used.push(n);
+            }
+            Event::PointerGone if st.hovering => {
+                eng.send(Cmd::Mouse { kind: MouseKind::Leave, x: 0, y: 0, button: Default::default(), clicks: 0, mods: 0, dx: 0, dy: 0 });
+            }
+            _ => {}
+        }
+    }
+    if st.hovering && !over && st.buttons == 0 {
+        eng.send(Cmd::Mouse { kind: MouseKind::Leave, x: 0, y: 0, button: Default::default(), clicks: 0, mods: 0, dx: 0, dy: 0 });
+    }
+    st.hovering = over;
+
+    // Keyboard focus leaves the page when something else in the app takes it.
+    let has_focus = ui.memory(|m| m.has_focus(id));
+    if st.page_focus && !has_focus {
+        st.page_focus = false;
+        eng.send(Cmd::Focus { on: false });
+    }
+    if st.page_focus {
+        ui.memory_mut(|m| m.set_focus_lock_filter(id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
+        for (n, ev) in events.iter().enumerate() {
+            match ev {
+                Event::Key { key, pressed, repeat, modifiers, .. } => {
+                    if let Some(k) = key_code(*key) {
+                        let kind = if *pressed { KeyKind::Down } else { KeyKind::Up };
+                        let _ = repeat;
+                        eng.send(Cmd::Key { kind, vk: k.vk, native: k.native, ch: 0, mods: cef_mods(*modifiers) });
+                        // Keys with no text still produce a character event for these.
+                        if *pressed && matches!(key, egui::Key::Enter | egui::Key::Tab | egui::Key::Backspace | egui::Key::Escape) {
+                            let ch = match key {
+                                egui::Key::Enter => 13,
+                                egui::Key::Tab => 9,
+                                egui::Key::Backspace => 8,
+                                _ => 27,
+                            };
+                            eng.send(Cmd::Key { kind: KeyKind::Char, vk: k.vk, native: k.native, ch, mods: cef_mods(*modifiers) });
+                        }
+                        used.push(n);
+                    }
+                }
+                Event::Text(text) => {
+                    for c in text.chars() {
+                        let k = proto::key_for_char(c).map(|(k, _)| k);
+                        let mut buf = [0u16; 2];
+                        for u in c.encode_utf16(&mut buf).iter() {
+                            eng.send(Cmd::Key { kind: KeyKind::Char, vk: k.map(|k| k.vk).unwrap_or(0), native: k.map(|k| k.native).unwrap_or(0), ch: *u, mods: cef_mods(mods) });
+                        }
+                    }
+                    used.push(n);
+                }
+                // egui turns these shortcuts into clipboard events; the page does
+                // its own clipboard work from the keys.
+                Event::Copy | Event::Cut | Event::Paste(_) => {
+                    let c = match ev {
+                        Event::Copy => 'c',
+                        Event::Cut => 'x',
+                        _ => 'v',
+                    };
+                    if let Some((k, _)) = proto::key_for_char(c) {
+                        let m = if cfg!(target_os = "macos") { proto::mods::COMMAND } else { proto::mods::CTRL };
+                        eng.send(Cmd::Key { kind: KeyKind::Down, vk: k.vk, native: k.native, ch: 0, mods: m });
+                        eng.send(Cmd::Key { kind: KeyKind::Up, vk: k.vk, native: k.native, ch: 0, mods: m });
+                    }
+                    used.push(n);
+                }
+                _ => {}
+            }
+        }
+    }
+    if !used.is_empty() {
+        // Taken by the page: nothing else in the app acts on them.
+        ui.input_mut(|i| {
+            let mut n = 0;
+            i.events.retain(|_| {
+                let keep = !used.contains(&n);
+                n += 1;
+                keep
+            });
+        });
+    }
+    let _ = resp;
+}
+
+fn cef_mods(m: egui::Modifiers) -> u32 {
+    let mut f = 0;
+    if m.shift {
+        f |= proto::mods::SHIFT;
+    }
+    if m.ctrl {
+        f |= proto::mods::CTRL;
+    }
+    if m.alt {
+        f |= proto::mods::ALT;
+    }
+    if m.mac_cmd {
+        f |= proto::mods::COMMAND;
+    }
+    f
+}
+
+fn key_code(key: egui::Key) -> Option<proto::KeyCode> {
+    use egui::Key as K;
+    use proto::keys;
+    Some(match key {
+        K::Enter => keys::enter(),
+        K::Tab => keys::tab(),
+        K::Backspace => keys::backspace(),
+        K::Escape => keys::escape(),
+        K::Delete => keys::delete(),
+        K::ArrowLeft => keys::left(),
+        K::ArrowRight => keys::right(),
+        K::ArrowUp => keys::up(),
+        K::ArrowDown => keys::down(),
+        K::Home => keys::home(),
+        K::End => keys::end(),
+        K::PageUp => keys::page_up(),
+        K::PageDown => keys::page_down(),
+        K::Space => proto::key_for_char(' ')?.0,
+        _ => {
+            let name = key.symbol_or_name();
+            let mut chars = name.chars();
+            let c = chars.next()?;
+            if chars.next().is_some() {
+                return None;
+            }
+            proto::key_for_char(c.to_ascii_lowercase())?.0
+        }
+    })
+}
+
+fn cursor(kind: &str) -> CursorIcon {
+    match kind {
+        "pointer" => CursorIcon::PointingHand,
+        "text" => CursorIcon::Text,
+        "crosshair" => CursorIcon::Crosshair,
+        "wait" => CursorIcon::Wait,
+        "progress" => CursorIcon::Progress,
+        "help" => CursorIcon::Help,
+        "move" => CursorIcon::Move,
+        "grab" => CursorIcon::Grab,
+        "grabbing" => CursorIcon::Grabbing,
+        "not-allowed" => CursorIcon::NotAllowed,
+        "ew-resize" => CursorIcon::ResizeHorizontal,
+        "ns-resize" => CursorIcon::ResizeVertical,
+        "nesw-resize" => CursorIcon::ResizeNeSw,
+        "nwse-resize" => CursorIcon::ResizeNwSe,
+        "zoom-in" => CursorIcon::ZoomIn,
+        "zoom-out" => CursorIcon::ZoomOut,
+        "none" => CursorIcon::None,
+        _ => CursorIcon::Default,
     }
 }
 
-fn address_bar(st: &mut BrowserState, ui: &mut Ui, addr: Rect, t: &Theme, now: f64) {
+/// The address field. Returns the address to go to when one is submitted.
+fn address_bar(st: &mut BrowserState, ui: &mut Ui, addr: Rect, t: &Theme, url: &str, loading: bool) -> Option<String> {
     let p = ui.painter().clone();
     let id = ui.scope_id().with("br-address");
     let focused = ui.ctx().memory(|m| m.has_focus(id));
@@ -223,7 +418,7 @@ fn address_bar(st: &mut BrowserState, ui: &mut Ui, addr: Rect, t: &Theme, now: f
     // The input's own 1px 2px padding.
     let input = Rect::from_min_max(pos2(addr.left() + 16.0 + 13.0 + 8.0 + 2.0, addr.top()), pos2(addr.right() - 16.0 - 2.0, addr.bottom()));
     if !focused && !st.focused {
-        st.address = st.shown_address();
+        st.address = shown_address(url);
     }
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(input).id_salt("br-address-ui"));
     child.set_clip_rect(input.intersect(ui.clip_rect()));
@@ -233,7 +428,7 @@ fn address_bar(st: &mut BrowserState, ui: &mut Ui, addr: Rect, t: &Theme, now: f
         .font(sans(13.0, 400))
         .text_color(t.text)
         .hint_text(egui::RichText::new("Search or enter address").color(t.muted).font(sans(13.0, 400)))
-        .vertical_align(egui::Align::Center)
+        .align(egui::Align2::LEFT_CENTER)
         .margin(egui::Margin::ZERO)
         .desired_width(input.width());
     let resp = child.put(input, edit);
@@ -246,18 +441,18 @@ fn address_bar(st: &mut BrowserState, ui: &mut Ui, addr: Rect, t: &Theme, now: f
         state.store(ui.ctx(), id);
     }
     st.focused = resp.has_focus();
+    let mut go = None;
     if resp.lost_focus() {
         st.focused = false;
         if ui.input(|i| i.key_pressed(egui::Key::Enter)) && !st.address.trim().is_empty() {
-            let url = resolve(&st.address);
-            st.go(url, now);
+            go = Some(resolve(&st.address));
         }
-        st.address = st.shown_address();
+        st.address = shown_address(url);
     }
     // `.addr.loading::after`: a 2px bar, 40% wide, sweeping `left: -40% → 100%`
     // with `load 1.1s ease-in-out infinite`, clipped by the pill (overflow: hidden).
-    if let Some(since) = st.loading_since {
-        let el = motion::since(ui.ctx(), id.with(("load", since.to_bits())));
+    if loading {
+        let el = motion::since(ui.ctx(), id.with("load"));
         ui.ctx().request_repaint();
         let k = motion::bezier(motion::EASE_IN_OUT, el.rem_euclid(1.1) / 1.1) as f32;
         // Positioned against the padding box (inside the 1px border).
@@ -265,7 +460,10 @@ fn address_bar(st: &mut BrowserState, ui: &mut Ui, addr: Rect, t: &Theme, now: f
         let w = pad.width() * 0.4;
         let left = pad.left() + pad.width() * (-0.4 + 1.4 * k);
         loading_bar(&p, pad, left, (left + w).min(pad.right()), t.text);
+    } else {
+        motion::since_reset(ui.ctx(), id.with("load"));
     }
+    go
 }
 
 /// `.blank`: the browser before any page has loaded.
@@ -279,23 +477,55 @@ fn idle(ui: &Ui, view: Rect, t: &Theme) {
     p.galley(pos2(view.center().x, top + 34.0 + 12.0), g, t.muted);
 }
 
-/// A stand-in page for a site: there is no web engine in this build.
-fn placeholder(ui: &mut Ui, view: Rect, url: &str, loads: u32, t: &Theme) {
+/// A note in the middle of the page area: icon, title, text.
+fn note(ui: &mut Ui, view: Rect, t: &Theme, icon: icons::Icon, title: &str, text: &str) -> f32 {
     let p = ui.painter().clone();
-    let site = host(url);
-    // Not in the old panel (the live page drew itself): fades in like `.held`, 0.15s --ease.
-    let k = motion::once(ui.ctx(), ui.scope_id().with(("br-page", url, loads)), 0.15, 0.0, motion::EASE);
-    let a = |c: Color32| c.gamma_multiply(k);
-    let title = widgets::galley_elide(ui, if site.is_empty() { "This page" } else { &site }, sans(14.0, 600), a(t.text2), 420.0);
-    let note = "Web pages aren't shown in this build. The address, history and controls above work as usual.";
-    let g = centered(ui, note, 12.0, 12.0 * 1.45, 340.0, a(t.muted));
+    let title = widgets::galley_elide(ui, title, sans(14.0, 600), t.text2, 420.0);
+    let g = centered(ui, text, 12.0, 12.0 * 1.45, 360.0, t.muted);
     let total = 30.0 + 6.0 + 4.0 + title.size().y + 6.0 + g.size().y;
-    let top = view.center().y - total / 2.0;
-    icons::paint(&p, icons::icon(icons::GLOBE).stroke(1.4), pos2(view.center().x, top + 15.0), 30.0, a(t.muted));
+    let top = view.center().y - total / 2.0 - 20.0;
+    icons::paint(&p, icon.stroke(1.4), pos2(view.center().x, top + 15.0), 30.0, t.muted);
     let y = top + 30.0 + 6.0 + 4.0;
     let h = title.size().y;
     widgets::put(&p, pos2(view.center().x, y), Align2::CENTER_TOP, title);
-    p.galley(pos2(view.center().x, y + h + 6.0), g, a(t.muted));
+    p.galley(pos2(view.center().x, y + h + 6.0), g.clone(), t.muted);
+    y + h + 6.0 + g.size().y
+}
+
+/// Chromium is still downloading (it starts on the app's first launch).
+fn setting_up(ui: &mut Ui, view: Rect, t: &Theme, done: u64, total: u64, _unpacking: bool) {
+    let mb = |b: u64| (b as f64 / 1e6).round() as u64;
+    let text = if total > 0 {
+        format!("Downloading Chromium for the agent's research: {} of {} MB. This happens once; the rest of the app works meanwhile.", mb(done), mb(total))
+    } else {
+        "Downloading Chromium for the agent's research. This happens once; the rest of the app works meanwhile.".to_string()
+    };
+    let bottom = note(ui, view, t, icons::icon(icons::GLOBE), "Setting up the browser", &text);
+    let w = 240.0;
+    let bar = Rect::from_min_size(pos2(view.center().x - w / 2.0, bottom + 16.0), vec2(w, 4.0));
+    let p = ui.painter();
+    p.rect_filled(bar, cr(2.0), t.text.gamma_multiply(0.12));
+    let k = if total > 0 { (done as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 };
+    let shown = motion::value(ui.ctx(), ui.scope_id().with("br-setup-bar"), k, 0.3, motion::EASE);
+    p.rect_filled(Rect::from_min_size(bar.min, vec2(w * shown, 4.0)), cr(2.0), t.text2);
+}
+
+fn setup_failed(ui: &mut Ui, view: Rect, t: &Theme, err: &str) {
+    let bottom = note(ui, view, t, icons::icon(icons::GLOBE), "The browser didn't finish setting up", &format!("{err} Check your internet connection and try again."));
+    let pill = widgets::Pill::new("Try again").icon(icons::ROTATE_CW);
+    if pill.show_at(ui, pos2(view.center().x, bottom + 16.0), Align2::CENTER_TOP).clicked() {
+        browser_setup::install();
+    }
+}
+
+/// The browser process died (or would not start).
+fn stopped(ui: &mut Ui, view: Rect, t: &Theme, err: &str, url: &str) {
+    let bottom = note(ui, view, t, icons::icon(icons::GLOBE), "The browser stopped", err);
+    let pill = widgets::Pill::new("Start again").icon(icons::ROTATE_CW);
+    if pill.show_at(ui, pos2(view.center().x, bottom + 16.0), Align2::CENTER_TOP).clicked() {
+        let eng = engine();
+        let _ = if url.is_empty() { eng.start() } else { eng.open(url) };
+    }
 }
 
 fn centered(ui: &Ui, text: &str, size: f32, line_h: f32, width: f32, color: Color32) -> std::sync::Arc<egui::Galley> {

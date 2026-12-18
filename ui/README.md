@@ -5,7 +5,8 @@ A 1:1 port of the Electron/Svelte app in `~/Documents/panda-build` to Rust:
 custom-painted to match the old CSS. It runs on macOS (Apple silicon), Windows
 and Linux (Wayland and X11). Everything shown is **dummy data**
 (`src/data.rs` and each panel's own module); nothing talks to the kernel or the
-agent yet.
+agent yet. The one real piece is the agent's research browser (see
+[Research browser](#research-browser)).
 
 This crate is its own cargo workspace (own `Cargo.lock` and `target/`), so it
 never touches the kernel/language crates in the repository root.
@@ -49,6 +50,91 @@ cargo run --release
 | `simulation.rs`, `browser.rs`, `files.rs`, `hardware.rs` | The other stage tabs |
 | `viewer.rs` | wgpu renderer: lighting after the old three.js viewer, edges, bed, section, thumbnails |
 | `models.rs` | Procedural dummy meshes for each design |
+| `browser_setup.rs` | Downloads and installs Chromium on first launch |
+| `browser_engine.rs` | Starts and stops the browser process, talks to it, reads its frames |
+| `agent_browser.rs` | The agent's browser tools: search, open, read, act, screenshot, download |
+| `browser/` | `panda-browser`, the Chromium (CEF) process; `browser/src/proto.rs` is shared with the app |
+
+## Research browser
+
+The agent looks up parts, datasheets and dimensions on the web, so the app
+carries a real Chromium, embedded through [CEF](https://bitbucket.org/chromiumembedded/cef)
+(the `cef` crate, pinned in `browser/Cargo.toml` and `browser/src/proto.rs`).
+
+- **Setup.** On first launch the app downloads CEF's minimal build for the
+  platform (Linux 340 MB, macOS arm 141 MB, Windows 181 MB) from CEF's CDN,
+  checks its SHA-1 while streaming and unpacking it, and installs it under the
+  app's data folder (`~/.local/share/Panda Build/browser`, `~/Library/Application
+  Support/Panda Build/browser`, `%LOCALAPPDATA%\Panda Build\browser`). On
+  Linux it strips libcef's debug info (1.4 GB → 480 MB). Drive shows progress, or
+  a "Try again" if it fails; the rest of the app works meanwhile. EasyList and
+  EasyPrivacy are fetched too, and refreshed weekly, for the ad blocker.
+- **Lazy.** Nothing runs until the agent or the Browser tab needs a page. The
+  browser then runs as its own process (`panda-browser`, plus Chromium's
+  helpers, about 400 MB), and it quits after 10 minutes unused. The next use
+  starts it again (in a fraction of a second) and reopens the last page. Cookies
+  persist in the profile, so sites that challenged it once (eBay, Cloudflare)
+  usually let it straight in afterwards.
+- **A real browser.** Offscreen rendering with the GPU, a persistent profile,
+  no automation flags or DevTools protocol: page scripts run through the
+  renderer's own V8 context, and clicks and typing go in as real input events
+  (key down, character, key up), so pages see what a person would do. Bot
+  checks that pass on their own (Cloudflare's wait page, eBay's) are waited out.
+  Downloads go through the browser's own network stack and cookies.
+- **Process boundary.** The app and `panda-browser` speak newline-delimited JSON
+  over stdin/stdout (`browser/src/proto.rs`); frames come through a shared memory
+  file (`/dev/shm` on Linux) guarded by a sequence number. If the app goes away,
+  the browser sees its stdin close and quits.
+- **Browser tab.** Shows the live page; the user can click, scroll and type in it
+  at any time, for example to sign in or pass a check the agent cannot.
+
+```bash
+cargo build --release -p panda-browser   # the browser process (also fetches CEF for dev runs)
+cargo build --release                    # the app
+```
+
+In a dev build, cef-dll-sys has already put CEF next to `target/release/`, so the
+app uses that and downloads nothing. Hooks for testing:
+
+| Variable / flag | Effect |
+|---|---|
+| `PANDA_BROWSER_HOME=dir` | Use `dir` instead of the app's data folder (runtime, profile, lists) |
+| `PANDA_BROWSER_SETUP_FAKE=1` | Pretend to download, to see the setup states |
+| `panda-build --browse "open URL ;; type! 1 words ;; shot out.jpg"` | Run agent browser steps headless and print what the agent would read; steps are `open`, `read`, `search`, `click`, `type`, `type!` (type and submit), `enter`, `scroll`, `back`, `forward`, `download DIR REFS`, `shot FILE`, `wait S` |
+| `PANDA_ACT=browse:URL` | In a screenshot run, open a page in the Browser tab (`PANDA_SHOT_DELAY=s` waits for it) |
+
+Chromium's sandbox confines the page processes (renderers, GPU, utilities),
+so a hostile page cannot reach the user's files, on every platform:
+
+- **Linux:** Chromium's namespace sandbox. Renderers run in their own user
+  namespace under a seccomp filter; no setuid helper is installed.
+- **Windows:** CEF's sandbox launcher. The browser is also built as a library,
+  `panda_browser.dll`. At setup, CEF's `bootstrap.exe` is copied beside it as
+  `panda_browser.exe`; that launcher sets up the sandbox, loads the DLL and calls
+  its `RunWinMain`. Ship `panda_browser.dll` beside `panda-build.exe` (cargo
+  builds it next to `panda-browser.exe`). Without it the plain `panda-browser.exe`
+  runs, unsandboxed. When the app is code-signed, sign the DLL with the same
+  certificate.
+- **macOS:** each helper app loads `libcef_sandbox.dylib` from the framework
+  and enters the sandbox before anything else. Setup builds the `Panda
+  Browser.app` bundle that puts the framework where the helpers find it.
+
+If the sandbox pieces are missing, the browser still runs, and the app prints
+`[browser] running without Chromium's sandbox` to stderr.
+
+Not done yet:
+
+- Windows and macOS have been type-checked from Linux
+  (`cargo check --target … --features cef/dox` for the browser) but not built
+  or run on either. The first run on each should confirm the browser starts
+  sandboxed: that stderr line must be absent, and on Windows Process Explorer's
+  Integrity column shows the renderers as Untrusted (or AppContainer); on macOS
+  Activity Monitor's Sandbox column shows Yes for the helpers.
+- macOS release builds will need the helper apps signed and notarized along
+  with the app.
+- On Linux, pages render through X11 (XWayland on Wayland desktops), because
+  Chromium's Wayland backend ignores the pixel density offscreen pages report.
+  With no display at all they render headless.
 
 ## Screenshots
 
@@ -88,7 +174,7 @@ Other hooks:
   never shows by itself in screenshot runs.
 - `PANDA_BENCH=1` prints `first-frame` on stdout once the first frame has been
   presented, for timing startup from outside.
-- `PANDA_INPUT="ms:move:x:y,ms:down,ms:up,ms:wheel:dy"` plays pointer events at
+- `PANDA_INPUT="ms:move:x:y,ms:down,ms:up,ms:wheel:dy,ms:text:abc,ms:key:Enter"` plays input at
   milliseconds after launch (positions in points), for testing hover, drag and
   their motion without a real mouse. `PANDA_FRAMELOG=1` prints every frame's time
   (and the window size), and `PANDA_EXIT_MS=<ms>` closes the window.

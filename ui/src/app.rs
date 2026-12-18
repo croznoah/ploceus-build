@@ -133,6 +133,10 @@ impl App {
         let ctx = &cc.egui_ctx;
         crate::theme::install_fonts(ctx);
         style(ctx);
+        // The research browser: fetch Chromium now if it is missing (it starts
+        // only when the agent or the Browser tab needs it).
+        crate::browser_setup::start(ctx);
+        crate::browser_engine::engine().set_context(ctx);
         let template_tex = data::templates()
             .iter()
             .map(|t| {
@@ -598,6 +602,10 @@ impl App {
             "tutorial" => self.tutorial = Some(Default::default()),
             "maximize" => ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true)),
             "bed" => self.projects.iter_mut().for_each(|p| p.bed = true),
+            // `browse:https://…`: open a page in the research browser.
+            "browse" => {
+                let _ = crate::browser_engine::engine().open(arg);
+            }
             "rename" => {
                 let p = &self.projects[0];
                 self.rename = Some(crate::rename::RenameState::new(p.id, &p.title.clone()));
@@ -697,7 +705,7 @@ fn apply_visuals(ctx: &Context, t: &Theme) {
     ctx.set_visuals(v);
 }
 
-/// `PANDA_INPUT="ms:move:x:y,ms:down,ms:up,ms:wheel:dy"`: pointer events at
+/// `PANDA_INPUT="ms:move:x:y,ms:down,ms:up,ms:wheel:dy,ms:text:abc,ms:key:Enter"`: input at
 /// milliseconds after launch, in points. For testing hover, drag and their motion
 /// without a real mouse; `PANDA_FRAMELOG=1` prints each frame's time and
 /// `PANDA_EXIT_MS` closes the window.
@@ -717,6 +725,9 @@ fn parse_input() -> Vec<(f64, egui::Event)> {
                 }
                 "down" => button(true),
                 "up" => button(false),
+                // `ms:text:words` (no commas or colons) and `ms:key:Enter`.
+                "text" => egui::Event::Text(f.get(2)?.to_string()),
+                "key" | "keyup" => egui::Event::Key { key: egui::Key::from_name(f.get(2)?)?, physical_key: None, pressed: f[1] == "key", repeat: false, modifiers: Default::default() },
                 "wheel" => egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, num(2)), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel },
                 _ => return None,
             };
@@ -882,7 +893,9 @@ impl eframe::App for App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(1560.0, 980.0)));
             }
             // Mount animations (up to ~0.9s for Drive's staggered rise) finish first.
-            let settled = ctx.input(|i| i.time) - self.started > 1.4 || widgets::freeze().is_some();
+            // `PANDA_SHOT_DELAY=s` waits longer (a page loading in the Browser tab).
+            let wait = std::env::var("PANDA_SHOT_DELAY").ok().and_then(|v| v.parse().ok()).unwrap_or(1.4);
+            let settled = ctx.input(|i| i.time) - self.started > wait || (widgets::freeze().is_some() && wait <= 1.4);
             if self.frame > 40 && settled && self.vt_pending.is_none() && !shot.requested {
                 shot.requested = true;
                 let path = shot.path.clone();

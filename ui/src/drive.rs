@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use crate::app::{App, HeroOld, HeroTarget, MenuFor, Nav};
 use crate::data::{Project, templates};
 use crate::icons::{self, icon};
-use crate::theme::{Theme, alpha, hex, mix, sans};
-use crate::widgets::{self, IconBtn, Pill, SegOpt, anim, cr, ease, galley, galley_elide, galley_ls, put, theme};
+use crate::theme::{Theme, alpha, hex, mix, mono, sans};
+use crate::widgets::{self, IconBtn, Pill, SegOpt, anim, cr, ease, galley, galley_elide, galley_ls, galley_wrap, put, theme};
 use crate::chrome;
 
 #[derive(Default)]
@@ -178,10 +178,17 @@ fn body_ui(app: &mut App, ui: &mut Ui, t: &Theme, start: f64, now: f64) {
     };
     let starred_h = grow * app.drive.starred_h;
     let others_h = if others.is_empty() { 212.0 } else { grid_h(others.len()) };
-    let total = 44.0 + gallery_h + starred_h + 39.0 + 22.0 + others_h + 64.0;
+    // The research browser's first-launch download, while it runs or if it failed.
+    let setup_h = setup_card_height(ui, w);
+    let total = 44.0 + setup_h + gallery_h + starred_h + 39.0 + 22.0 + others_h + 64.0;
     let (alloc, _) = ui.allocate_exact_size(vec2(avail, total), Sense::hover());
     let _ = alloc;
     let p = ui.painter().clone();
+
+    if setup_h > 0.0 {
+        setup_card(ui, Rect::from_min_size(pos2(left, y), vec2(w, setup_h - 28.0)), t);
+        y += setup_h;
+    }
 
     // ------------------------------------------------ Start a design
     if !searching {
@@ -615,3 +622,60 @@ pub fn draw_thumb(p: &egui::Painter, pr: &Project, rect: Rect, glyph: f32) {
 
 #[allow(dead_code)]
 fn unused(_: Pos2) {}
+
+/// The research browser's setup (`RuntimeSetup.svelte`'s look: `.setup`, 14px
+/// 18px padding, 16px corners, warn colours; `.failed` in bad colours), with a
+/// real progress bar. Height including its 28px bottom margin, 0 when hidden.
+fn setup_card_height(ui: &Ui, w: f32) -> f32 {
+    use crate::browser_setup::Status;
+    match crate::browser_setup::status() {
+        Status::Installing { .. } => 14.0 + 18.0 + 2.0 + 18.0 + 10.0 + 4.0 + 14.0 + 28.0,
+        Status::Failed(e) => {
+            let g = galley_wrap(ui, &e, mono(11.0, 400), Color32::WHITE, w - 36.0);
+            14.0 + 18.0 + 2.0 + 18.0 + 10.0 + g.size().y.min(11.0 * 1.4 * 4.0) + 14.0 + 28.0
+        }
+        _ => 0.0,
+    }
+}
+
+fn setup_card(ui: &mut Ui, r: Rect, t: &Theme) {
+    use crate::browser_setup::Status;
+    let status = crate::browser_setup::status();
+    let failed = matches!(status, Status::Failed(_));
+    let (bg, fg) = if failed { (t.bad_bg, t.bad) } else { (t.warn_bg, t.warn) };
+    let p = ui.painter().clone();
+    p.rect_filled(r, cr(16.0), bg);
+    let x = r.left() + 18.0;
+    let y = r.top() + 14.0;
+    let mb = |b: u64| (b as f64 / 1e6).round() as u64;
+    let (title, small) = match &status {
+        Status::Installing { done, total, .. } if *total > 0 => (
+            format!("Setting up the research browser… {} of {} MB", mb(*done), mb(*total)),
+            "The agent uses it to look up parts and their dimensions. It downloads once; you can keep using the app.".to_string(),
+        ),
+        Status::Installing { .. } => ("Setting up the research browser…".to_string(), "Connecting…".to_string()),
+        _ => ("The research browser didn't finish setting up".to_string(), "Check your internet connection and try again.".to_string()),
+    };
+    put(&p, pos2(x, y), Align2::LEFT_TOP, galley(ui, &title, sans(13.0, 700), fg));
+    put(&p, pos2(x, y + 18.0 + 2.0), Align2::LEFT_TOP, galley(ui, &small, sans(13.0, 400), fg.gamma_multiply(0.85)));
+    let below = y + 18.0 + 2.0 + 18.0 + 10.0;
+    match &status {
+        Status::Installing { done, total, .. } => {
+            let bar = Rect::from_min_size(pos2(x, below), vec2(r.width() - 36.0, 4.0));
+            p.rect_filled(bar, cr(4.0), fg.gamma_multiply(0.18));
+            let k = if *total > 0 { (*done as f32 / *total as f32).clamp(0.0, 1.0) } else { 0.0 };
+            let k = crate::files::motion::value(ui.ctx(), ui.id().with("setup-bar"), k, 0.3, crate::files::motion::EASE);
+            p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * k, 4.0)), cr(4.0), fg);
+        }
+        Status::Failed(e) => {
+            let g = galley_wrap(ui, e, mono(11.0, 400), fg.gamma_multiply(0.8), r.width() - 36.0);
+            let clip = Rect::from_min_size(pos2(x, below), vec2(r.width() - 36.0, 11.0 * 1.4 * 4.0));
+            ui.painter().with_clip_rect(clip).galley(clip.min, g, fg);
+            let pill = Pill::new("Try again").icon(icons::ROTATE_CW);
+            if pill.show_at(ui, pos2(r.right() - 18.0, r.top() + 14.0), Align2::RIGHT_TOP).clicked() {
+                crate::browser_setup::install();
+            }
+        }
+        _ => {}
+    }
+}

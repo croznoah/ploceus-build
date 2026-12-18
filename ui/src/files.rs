@@ -2523,4 +2523,9 @@ pub(crate) mod motion {
         let start: f64 = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(id, || now));
         elapsed(ctx, start)
     }
+
+    /// Restart a [`since`] clock: the next call counts from then.
+    pub fn since_reset(ctx: &Context, id: Id) {
+        ctx.data_mut(|d| d.remove::<f64>(id));
+    }
 }
