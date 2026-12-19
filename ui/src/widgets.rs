@@ -860,7 +860,7 @@ pub fn tabs(ui: &mut Ui, left_center: Pos2, id_salt: &str, opts: &[SegOpt], sele
                     w += 7.0;
                 }
             }
-            w
+            w * o.scale.clamp(0.0, 1.0)
         })
         .collect();
     let total: f32 = widths.iter().sum();
@@ -878,12 +878,20 @@ pub fn tabs(ui: &mut Ui, left_center: Pos2, id_salt: &str, opts: &[SegOpt], sele
     let tw = tween(ui.ctx(), id.with("tw"), widths[sel], 0.32, ease);
     p.rect_filled(Rect::from_min_size(pos2(tx, rect.top()), vec2(tw, h)), cr(h / 2.0), t.bg2);
     for (i, o) in opts.iter().enumerate() {
+        if o.scale <= 0.0 {
+            continue;
+        }
         let r = Rect::from_min_size(pos2(xs[i], rect.top()), vec2(widths[i], h));
-        let resp = ui.interact(r, id.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        // A tab growing in or shrinking away: its content fades, clipped to its width.
+        let p = p.with_clip_rect(r.intersect(p.clip_rect()));
+        let resp = ui.interact(r, id.with(i), if o.scale < 1.0 { Sense::hover() } else { Sense::click() }).on_hover_cursor(CursorIcon::PointingHand);
         let resp = if iconic(i, o) { resp.on_hover_text(o.label) } else { resp };
         // `color 0.2s var(--ease)`, for hover and selection alike.
         let fg = tween_color(ui.ctx(), id.with(("fg", i)), if i == sel || resp.hovered() { t.text } else { t.muted }, 0.2, ease);
-        let content = widths[i] - if iconic(i, o) { 22.0 } else { 32.0 };
+        let fg = alpha(fg, o.scale * o.scale);
+        let full = widths[i] / o.scale.max(0.001);
+        let content = full - if iconic(i, o) { 22.0 } else { 32.0 };
+        let r = Rect::from_min_size(r.min, vec2(full, h));
         let mut cx = r.center().x - content / 2.0;
         if let Some(ic) = o.icon {
             icons::paint(&p, ic, pos2(cx + isz / 2.0, r.center().y), isz, fg);
@@ -906,17 +914,23 @@ pub struct SegOpt<'a> {
     pub icon: Option<Icon>,
     pub label: &'a str,
     pub badge: bool,
+    /// How much of the option shows, 0..1: `tabs` grows options in and shrinks them away.
+    pub scale: f32,
 }
 
 impl<'a> SegOpt<'a> {
+    pub fn scale(mut self, k: f32) -> Self {
+        self.scale = k;
+        self
+    }
     pub fn label(label: &'a str) -> Self {
-        Self { icon: None, label, badge: false }
+        Self { icon: None, label, badge: false, scale: 1.0 }
     }
     pub fn icon(icon: impl Into<Icon>) -> Self {
-        Self { icon: Some(icon.into()), label: "", badge: false }
+        Self { icon: Some(icon.into()), label: "", badge: false, scale: 1.0 }
     }
     pub fn both(icon: impl Into<Icon>, label: &'a str) -> Self {
-        Self { icon: Some(icon.into()), label, badge: false }
+        Self { icon: Some(icon.into()), label, badge: false, scale: 1.0 }
     }
 }
 
@@ -1072,16 +1086,17 @@ pub fn field(ui: &mut Ui, rect: Rect, value: &mut String, hint: &str) -> Respons
 #[derive(Clone)]
 pub enum MenuItem {
     /// `image`: a picture (texture and its size) drawn in place of the icon, e.g. a part's render.
-    Item { icon: Option<Icon>, image: Option<(egui::TextureId, Vec2)>, label: String, note: Option<String>, shortcut: Option<String>, checked: bool, danger: bool, disabled: bool },
+    /// `sub`: a submenu, opened beside the item when it is hovered.
+    Item { icon: Option<Icon>, image: Option<(egui::TextureId, Vec2)>, label: String, note: Option<String>, shortcut: Option<String>, checked: bool, danger: bool, disabled: bool, sub: Vec<MenuItem> },
     Sep,
 }
 
 impl MenuItem {
     pub fn new(icon: impl Into<Icon>, label: impl Into<String>) -> Self {
-        MenuItem::Item { icon: Some(icon.into()), image: None, label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false }
+        MenuItem::Item { icon: Some(icon.into()), image: None, label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false, sub: vec![] }
     }
     pub fn plain(label: impl Into<String>) -> Self {
-        MenuItem::Item { icon: None, image: None, label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false }
+        MenuItem::Item { icon: None, image: None, label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false, sub: vec![] }
     }
     pub fn note(mut self, n: impl Into<String>) -> Self {
         if let MenuItem::Item { note, .. } = &mut self {
@@ -1089,7 +1104,6 @@ impl MenuItem {
         }
         self
     }
-    #[allow(dead_code)] // part of the widget set, unused for now
     pub fn shortcut(mut self, n: impl Into<String>) -> Self {
         if let MenuItem::Item { shortcut, .. } = &mut self {
             *shortcut = Some(n.into());
@@ -1117,6 +1131,30 @@ impl MenuItem {
         }
         self
     }
+    pub fn disabled(mut self, d: bool) -> Self {
+        if let MenuItem::Item { disabled, .. } = &mut self {
+            *disabled = d;
+        }
+        self
+    }
+    /// A submenu: its picks come back as `SUB_PICK * (i + 1) + j` (see `sub_pick`).
+    pub fn sub(mut self, items: Vec<MenuItem>) -> Self {
+        if let MenuItem::Item { sub, .. } = &mut self {
+            *sub = items;
+        }
+        self
+    }
+    fn has_sub(&self) -> bool {
+        matches!(self, MenuItem::Item { sub, .. } if !sub.is_empty())
+    }
+}
+
+/// Picks in a submenu: item `j` of the submenu under item `i` is `SUB_PICK * (i + 1) + j`.
+pub const SUB_PICK: usize = 1000;
+
+/// A pick as (item, Some(submenu item)) or (item, None).
+pub fn sub_pick(i: usize) -> (usize, Option<usize>) {
+    if i >= SUB_PICK { (i / SUB_PICK - 1, Some(i % SUB_PICK)) } else { (i, None) }
 }
 
 /// An open popup menu (`Menu.svelte`): anchored at `pos`, right-aligned to it if `right`.
@@ -1135,19 +1173,21 @@ pub enum MenuOutcome {
     Picked(usize),
 }
 
-/// Draw the menu in the foreground. Closes on outside click or Esc.
-pub fn show_menu(ctx: &egui::Context, m: &MenuState) -> MenuOutcome {
+/// What one menu card did this frame.
+struct Panel {
+    rect: Rect,
+    rows: Vec<Rect>,
+    hovered: Option<usize>,
+    clicked: Option<usize>,
+}
+
+/// Draw one menu card of `items` at `pos` (`pivot` corner), popping in by `k`
+/// (`animation: pop 0.18s var(--ease)`: from opacity 0, `scale(0.96) translateY(4px)`,
+/// from the anchored corner). `held`: an item drawn hovered (its submenu is open).
+fn menu_panel(ctx: &egui::Context, id: Id, pos: Pos2, pivot: Align2, items: &[MenuItem], k: f32, held: Option<usize>) -> Panel {
     let t = theme(ctx);
-    let mut out = MenuOutcome::Open;
-    let area = egui::Area::new(Id::NULL.with(("menu", &m.key)))
-        .order(egui::Order::Foreground)
-        .fixed_pos(m.pos)
-        .pivot(if m.right { Align2::RIGHT_TOP } else { Align2::LEFT_TOP })
-        .constrain(true);
-    let age = (ctx.input(|i| i.time) - m.opened_at) as f32;
-    // `animation: pop 0.18s var(--ease)`: from opacity 0, `scale(0.96) translateY(4px)`,
-    // `transform-origin: top right`. Closing has no animation.
-    let k = play(ctx, m.opened_at, 0.0, 0.18, ease);
+    let area = egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(pos).pivot(pivot).constrain(true);
+    let mut out = Panel { rect: Rect::NOTHING, rows: vec![], hovered: None, clicked: None };
     let resp = area.show(ctx, |ui| {
         ui.set_opacity(k.clamp(0.0, 1.0));
         let font = sans(14.0, 500);
@@ -1155,10 +1195,10 @@ pub fn show_menu(ctx: &egui::Context, m: &MenuState) -> MenuOutcome {
         // Measure.
         let mut w: f32 = 200.0 - 12.0;
         let mut heights = vec![];
-        for it in &m.items {
+        for it in items {
             match it {
                 MenuItem::Sep => heights.push(11.0),
-                MenuItem::Item { icon, image, label, note, shortcut, checked, .. } => {
+                MenuItem::Item { icon, image, label, note, shortcut, checked, sub, .. } => {
                     let mut iw = 24.0 + text_width(ui, label, font.clone());
                     if let Some(n) = note {
                         iw = iw.max(24.0 + text_width(ui, n, small.clone()));
@@ -1171,7 +1211,7 @@ pub fn show_menu(ctx: &egui::Context, m: &MenuState) -> MenuOutcome {
                     if let Some(s) = shortcut {
                         iw += 16.0 + text_width(ui, s, sans(12.5, 500)) + 10.0;
                     }
-                    if *checked {
+                    if *checked || !sub.is_empty() {
                         iw += 25.0;
                     }
                     w = w.max(iw);
@@ -1182,70 +1222,133 @@ pub fn show_menu(ctx: &egui::Context, m: &MenuState) -> MenuOutcome {
         let total_h: f32 = heights.iter().sum::<f32>() + 12.0;
         let (rect, _) = ui.allocate_exact_size(vec2(w + 12.0, total_h), Sense::hover());
         let s = 0.96 + 0.04 * k;
-        let origin = rect.right_top().to_vec2();
+        let origin = if pivot.x() == egui::Align::Max { rect.right_top() } else { rect.left_top() }.to_vec2();
         let tf = egui::emath::TSTransform::new(origin * (1.0 - s) + vec2(0.0, 4.0 * (1.0 - k) * s), s);
         ui.with_visual_transform(tf, |ui| {
-        let p = ui.painter();
-        card(p, rect, 16.0, t.surface, Some(t.line2), &t.shadow_lg());
-        let mut y = rect.top() + 6.0;
-        for (i, (it, h)) in m.items.iter().zip(&heights).enumerate() {
-            match it {
-                MenuItem::Sep => {
-                    p.hline(rect.left() + 12.0..=rect.right() - 12.0, y + 5.5, Stroke::new(1.0, t.line));
+            let p = ui.painter();
+            card(p, rect, 16.0, t.surface, Some(t.line2), &t.shadow_lg());
+            let mut y = rect.top() + 6.0;
+            for (i, (it, h)) in items.iter().zip(&heights).enumerate() {
+                let r = Rect::from_min_size(pos2(rect.left() + 6.0, y), vec2(w, *h));
+                out.rows.push(r);
+                match it {
+                    MenuItem::Sep => {
+                        p.hline(rect.left() + 12.0..=rect.right() - 12.0, y + 5.5, Stroke::new(1.0, t.line));
+                    }
+                    MenuItem::Item { icon, image, label, note, shortcut, checked, danger, disabled, sub } => {
+                        let resp = ui.interact(r, ui.scope_id().with(("mi", i)), if *disabled { Sense::hover() } else { Sense::click() });
+                        if resp.hovered() {
+                            out.hovered = Some(i);
+                        }
+                        // `transition: background 0.12s` (CSS `ease`).
+                        let on = (resp.hovered() || held == Some(i)) && !disabled;
+                        let hv = anim_with(ui, resp.id, on, 0.12, css_ease);
+                        if hv > 0.0 {
+                            p.rect_filled(r, cr(10.0), alpha(t.bg2, hv));
+                        }
+                        let op = if *disabled { 0.4 } else { 1.0 };
+                        let fg = alpha(if *danger { t.bad } else { t.text }, op);
+                        let ic = alpha(if *danger { t.bad } else { t.muted }, op);
+                        let mut x = r.left() + 12.0;
+                        if let Some((tex, size)) = image {
+                            // The render keeps room for its shadow: fit it a little larger than its 32×30 box.
+                            let k = (32.0 / size.x).min(30.0 / size.y) * 1.28;
+                            let ir = Rect::from_center_size(pos2(x + 16.0, r.center().y), *size * k);
+                            p.image(*tex, ir, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(op));
+                            x += 42.0;
+                        } else if let Some(icn) = icon {
+                            icons::paint(p, *icn, pos2(x + 7.5, r.center().y), 15.0, ic);
+                            x += 25.0;
+                        }
+                        let lf = if *checked && icon.is_none() { sans(14.0, 600) } else { font.clone() };
+                        if let Some(n) = note {
+                            text(ui, p, pos2(x, r.center().y + 1.0), Align2::LEFT_BOTTOM, label, lf, fg);
+                            text(ui, p, pos2(x, r.center().y + 1.0), Align2::LEFT_TOP, n, small.clone(), alpha(t.muted, op));
+                        } else {
+                            text(ui, p, pos2(x, r.center().y), Align2::LEFT_CENTER, label, lf, fg);
+                        }
+                        let mut rx = r.right() - 12.0;
+                        if !sub.is_empty() {
+                            icons::paint(p, icons::CHEVRON_RIGHT, pos2(rx - 7.5, r.center().y), 15.0, ic);
+                            rx -= 25.0;
+                        } else if *checked {
+                            icons::paint(p, icons::CHECK, pos2(rx - 7.5, r.center().y), 15.0, alpha(t.text, op));
+                            rx -= 25.0;
+                        }
+                        if let Some(s) = shortcut {
+                            text(ui, p, pos2(rx, r.center().y), Align2::RIGHT_CENTER, s, sans(12.5, 500), alpha(t.muted, op));
+                        }
+                        if resp.clicked() {
+                            out.clicked = Some(i);
+                        }
+                        if resp.hovered() && !disabled {
+                            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                        }
+                    }
                 }
-                MenuItem::Item { icon, image, label, note, shortcut, checked, danger, disabled } => {
-                    let r = Rect::from_min_size(pos2(rect.left() + 6.0, y), vec2(w, *h));
-                    let resp = ui.interact(r, ui.scope_id().with(("mi", i)), if *disabled { Sense::hover() } else { Sense::click() });
-                    // `transition: background 0.12s` (CSS `ease`).
-                    let hv = anim_with(ui, resp.id, resp.hovered() && !disabled, 0.12, css_ease);
-                    if hv > 0.0 {
-                        p.rect_filled(r, cr(10.0), alpha(t.bg2, hv));
-                    }
-                    let op = if *disabled { 0.4 } else { 1.0 };
-                    let fg = alpha(if *danger { t.bad } else { t.text }, op);
-                    let ic = alpha(if *danger { t.bad } else { t.muted }, op);
-                    let mut x = r.left() + 12.0;
-                    if let Some((tex, size)) = image {
-                        // The render keeps room for its shadow: fit it a little larger than its 32×30 box.
-                        let k = (32.0 / size.x).min(30.0 / size.y) * 1.28;
-                        let ir = Rect::from_center_size(pos2(x + 16.0, r.center().y), *size * k);
-                        p.image(*tex, ir, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(op));
-                        x += 42.0;
-                    } else if let Some(icn) = icon {
-                        icons::paint(p, *icn, pos2(x + 7.5, r.center().y), 15.0, ic);
-                        x += 25.0;
-                    }
-                    let lf = if *checked { sans(14.0, 600) } else { font.clone() };
-                    if let Some(n) = note {
-                        text(ui, p, pos2(x, r.center().y + 1.0), Align2::LEFT_BOTTOM, label, lf, fg);
-                        text(ui, p, pos2(x, r.center().y + 1.0), Align2::LEFT_TOP, n, small.clone(), alpha(t.muted, op));
-                    } else {
-                        text(ui, p, pos2(x, r.center().y), Align2::LEFT_CENTER, label, lf, fg);
-                    }
-                    let mut rx = r.right() - 12.0;
-                    if *checked {
-                        icons::paint(p, icons::CHECK, pos2(rx - 7.5, r.center().y), 15.0, t.text);
-                        rx -= 25.0;
-                    }
-                    if let Some(s) = shortcut {
-                        text(ui, p, pos2(rx, r.center().y), Align2::RIGHT_CENTER, s, sans(12.5, 500), t.muted);
-                    }
-                    if resp.clicked() {
-                        out = MenuOutcome::Picked(i);
-                    }
-                    if resp.hovered() && !disabled {
-                        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-                    }
-                }
+                y += h;
             }
-            y += h;
-        }
         });
+    });
+    out.rect = resp.response.rect;
+    out
+}
+
+/// Draw the menu in the foreground, with the submenu of the hovered item beside
+/// it. Closes on outside click or Esc.
+pub fn show_menu(ctx: &egui::Context, m: &MenuState) -> MenuOutcome {
+    let mut out = MenuOutcome::Open;
+    let now = ctx.input(|i| i.time);
+    let age = (now - m.opened_at) as f32;
+    let k = play(ctx, m.opened_at, 0.0, 0.18, ease);
+    // The open submenu: (the menu it belongs to, by when it opened; its item; when).
+    let sub_id = Id::NULL.with(("menu-sub", &m.key));
+    let mut open_sub: Option<(usize, f64)> = ctx.data(|d| d.get_temp::<(f64, usize, f64)>(sub_id)).filter(|s| s.0 == m.opened_at).map(|s| (s.1, s.2));
+    let pivot = if m.right { Align2::RIGHT_TOP } else { Align2::LEFT_TOP };
+    let main = menu_panel(ctx, Id::NULL.with(("menu", &m.key)), m.pos, pivot, &m.items, k, open_sub.map(|s| s.0));
+    let has_sub = |i: usize| m.items.get(i).is_some_and(MenuItem::has_sub);
+    // Hovering an item with a submenu opens it; hovering any other item closes it
+    // (the pointer on its way into the submenu crosses no other item).
+    match main.hovered {
+        Some(i) if has_sub(i) => {
+            if open_sub.map(|s| s.0) != Some(i) {
+                open_sub = Some((i, now));
+            }
+        }
+        Some(_) => open_sub = None,
+        None => {}
+    }
+    if let Some(i) = main.clicked {
+        if has_sub(i) {
+            if open_sub.map(|s| s.0) != Some(i) {
+                open_sub = Some((i, now));
+            }
+        } else {
+            out = MenuOutcome::Picked(i);
+        }
+    }
+    let mut rects = vec![main.rect];
+    if let Some((i, at)) = open_sub
+        && let Some(MenuItem::Item { sub, .. }) = m.items.get(i)
+    {
+        let row = main.rows[i];
+        let ks = play(ctx, at, 0.0, 0.16, ease);
+        let side = menu_panel(ctx, Id::NULL.with(("menu", &m.key, "sub", i)), pos2(row.right() + 12.0, row.top() - 6.0), Align2::LEFT_TOP, sub, ks, None);
+        if let Some(j) = side.clicked {
+            out = MenuOutcome::Picked(SUB_PICK * (i + 1) + j);
+        }
+        rects.push(side.rect);
+    }
+    ctx.data_mut(|d| match open_sub {
+        Some((i, at)) => {
+            d.insert_temp(sub_id, (m.opened_at, i, at));
+        }
+        None => d.remove::<(f64, usize, f64)>(sub_id),
     });
     if matches!(out, MenuOutcome::Open) {
         let clicked_outside = ctx.input(|i| i.pointer.any_pressed())
             && age > 0.05
-            && !ctx.pointer_interact_pos().is_some_and(|p| resp.response.rect.contains(p));
+            && !ctx.pointer_interact_pos().is_some_and(|p| rects.iter().any(|r| r.contains(p)));
         if clicked_outside || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             out = MenuOutcome::Closed;
         }
@@ -1306,7 +1409,15 @@ pub fn selectable_galley(ui: &Ui, p: &Painter, pos: Pos2, g: Arc<egui::Galley>, 
 /// The undecorated window on Linux draws its own rounded corners and shadow: the
 /// page is the window inset by this margin (none when maximized, full screen or
 /// in screenshot runs), and the margin holds the shadow and the resize grips.
-pub const WINDOW_MARGIN: f32 = 12.0;
+/// Left, top, right, bottom: room for a soft shadow that falls down, like the
+/// desktop's own window shadows.
+pub const WINDOW_MARGIN: [f32; 4] = [30.0, 22.0, 30.0, 40.0];
+
+/// The page inside the window, inset by `WINDOW_MARGIN`.
+pub fn window_page(window: Rect) -> Rect {
+    let [l, t, r, b] = WINDOW_MARGIN;
+    Rect::from_min_max(window.min + vec2(l, t), window.max - vec2(r, b))
+}
 /// The window's corner radius.
 pub const WINDOW_RADIUS: f32 = 12.0;
 

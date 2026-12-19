@@ -1,4 +1,4 @@
-//! Properties side pane (`Properties.svelte`): the design's name, the printer's
+//! Properties (`Properties.svelte`), in a window of their own opened from File: the design's name, the printer's
 //! build volume with its isometric preview, the edge overlay, and, for a design opened from a
 //! file, its source and last build. Part colours come from the design itself
 //! (`color "#…"` on a part).
@@ -24,6 +24,8 @@ pub struct PropertiesState {
     tween: [Tween; 3],
     /// The scroll content overflowed last frame (the scrollbar takes 10px).
     overflow: bool,
+    /// The content's height last frame (the window fits it).
+    content_h: f32,
     scrolled_once: bool,
     /// When the pane (re)mounted, for `state-in` and the parts list `fade`.
     enter_at: f64,
@@ -127,8 +129,94 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     let out = area.show(&mut ui, |ui| body(app, ui, &t, &project, rect, now));
     app.editor.properties.overflow = out.content_size.y > out.inner_rect.height() + 0.5;
+    app.editor.properties.content_h = out.content_size.y;
 }
 
+
+/// The Properties window: when it opened, and when its exit started (NaN while open).
+pub struct Window {
+    opened: f64,
+    closing: f64,
+}
+
+impl Window {
+    pub fn new() -> Self {
+        Self { opened: f64::NAN, closing: f64::NAN }
+    }
+    pub fn close(&mut self, ctx: &egui::Context) {
+        if self.closing.is_nan() {
+            self.closing = ctx.input(|i| i.time);
+        }
+    }
+}
+
+/// The Properties window, drawn like Settings: over the blurred page, entering
+/// 0.26s --ease from opacity 0, `scale(0.97) translateY(8px)`, leaving 0.16s.
+pub fn window(app: &mut App, ctx: &egui::Context) {
+    let t = theme(ctx);
+    let now = ctx.input(|i| i.time);
+    if app.current().is_none() {
+        app.props_window = None;
+        return;
+    }
+    let st = app.props_window.as_mut().unwrap();
+    // Until the content has been measured once, the height snaps to it.
+    let st_first = widgets::elapsed(ctx, st.opened) < 0.05 || st.opened.is_nan();
+    if st.opened.is_nan() {
+        st.opened = now;
+    }
+    let closing = !st.closing.is_nan();
+    let (op, scale, dy) = if closing {
+        let k = widgets::play(ctx, st.closing, 0.0, 0.16, widgets::ease);
+        if k >= 1.0 && widgets::freeze().is_none() {
+            app.props_window = None;
+            return;
+        }
+        (1.0 - k, 1.0 - 0.02 * k, 0.0)
+    } else {
+        let k = widgets::play(ctx, st.opened, 0.0, 0.26, widgets::ease);
+        (k, 0.97 + 0.03 * k, 8.0 * (1.0 - k))
+    };
+    let screen = ctx.content_rect();
+    let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+    egui::Area::new(Id::NULL.with("props-modal")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+        let (_, back) = ui.allocate_exact_size(screen.size(), Sense::click());
+        crate::backdrop::modal_backdrop(ui.painter(), screen, t.scrim);
+        if back.clicked() {
+            close = true;
+        }
+        let w = 600.0f32.min(screen.width() * 0.94);
+        // The window fits its content (as it was last frame), easing when it
+        // changes (the build-volume card opening), up to 90% of the window.
+        let want = (62.0 + app.editor.properties.content_h + 4.0).min(screen.height() * 0.9);
+        let hid = Id::NULL.with("props-window-h");
+        if st_first {
+            widgets::tween_set(ctx, hid, want);
+        }
+        let h = widgets::tween(ctx, hid, want, 0.28, widgets::ease);
+        let rect = Rect::from_center_size(screen.center(), vec2(w, h));
+        let c = rect.center().to_vec2();
+        let tf = egui::emath::TSTransform::new(c * (1.0 - scale) + vec2(0.0, dy * scale), scale);
+        ui.with_visual_transform(tf, |ui| {
+            ui.set_opacity(op.clamp(0.0, 1.0));
+            let p = ui.painter().clone();
+            ui.interact(rect, Id::NULL.with("props-dialog"), Sense::click());
+            widgets::card(&p, rect, 24.0, t.bg, Some(t.line2), &t.shadow_lg());
+            let hy = rect.top() + 14.0 + 18.0;
+            put(&p, pos2(rect.left() + 24.0, hy), Align2::LEFT_CENTER, widgets::galley_ls(ui, "Properties", sans(20.0, 700), t.text, -0.02));
+            if widgets::IconBtn::new(icons::X).icon_size(17.0).show(ui, pos2(rect.right() - 16.0 - 17.0, hy), "props-close").clicked() {
+                close = true;
+            }
+            // The pane under the title, inset from the card's rounded corners.
+            let body = Rect::from_min_max(pos2(rect.left() + 6.0, rect.top() + 62.0), pos2(rect.right() - 6.0, rect.bottom() - 4.0));
+            let mut bui = widgets::child(ui, body, "props-window-body");
+            show(app, &mut bui, body);
+        });
+    });
+    if close && let Some(st) = &mut app.props_window {
+        st.close(ctx);
+    }
+}
 
 fn valid(s: &str) -> Option<f32> {
     let v: f32 = s.trim().parse().ok()?;
@@ -278,6 +366,9 @@ fn body(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, pane: Re
         y += 6.0;
         if Pill::new("Open code").icon(icons::FILE_CODE).icon_size(14.0).show_at(ui, pos2(left, y), Align2::LEFT_TOP).clicked() {
             app.editor.tab = "code";
+            if let Some(w) = &mut app.props_window {
+                w.close(ui.ctx());
+            }
         }
         y += 34.0;
     }

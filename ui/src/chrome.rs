@@ -99,10 +99,19 @@ pub fn resize_edges(ctx: &egui::Context) {
     if maximized {
         return;
     }
-    // The grips reach 5px into the page and over its drawn margin, if any.
+    // The grips reach 5px into the page and 10px out from it (the rest of the
+    // shadow's margin isn't one: a grip there would be far from the edge).
     let (window, page) = crate::widgets::window_frame(ctx);
     let Some(p) = ctx.pointer_hover_pos() else { return };
-    let dir = if window == page { edge_at(window, p, 5.0) } else { edge_at(window, p, (page.left() - window.left()) + 5.0) };
+    let dir = if window == page {
+        edge_at(window, p, 5.0)
+    } else {
+        let grip = page.expand(10.0);
+        if !grip.contains(p) {
+            return;
+        }
+        edge_at(grip, p, 15.0)
+    };
     let Some(dir) = dir else { return };
     use egui::CursorIcon as C;
     ctx.set_cursor_icon(match dir {

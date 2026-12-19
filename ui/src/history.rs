@@ -291,7 +291,7 @@ fn person_color(email: &str) -> Color32 {
 }
 
 /// Open a folder or an address with the system's handler.
-fn open_external(target: &str) {
+pub(crate) fn open_external(target: &str) {
     let exe = if cfg!(target_os = "macos") {
         "open"
     } else if cfg!(windows) {

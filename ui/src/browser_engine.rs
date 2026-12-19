@@ -177,6 +177,11 @@ impl Engine {
         *self.last_panel.lock().unwrap() = Some(Instant::now());
     }
 
+    /// The agent has used the browser this run.
+    pub fn agent_used(&self) -> bool {
+        self.last_agent.lock().unwrap().is_some()
+    }
+
     pub fn touch_agent(&self) {
         *self.last_agent.lock().unwrap() = Some(Instant::now());
         if !self.visible.swap(true, Ordering::Relaxed) {

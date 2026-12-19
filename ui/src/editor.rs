@@ -8,7 +8,7 @@ use egui::{Align2, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind, U
 use crate::app::App;
 use crate::icons;
 use crate::theme::{alpha, mix, sans};
-use crate::widgets::{self, IconBtn, MenuItem, Pill, SegOpt, anim, cr, galley_elide, lerp_color, put, theme};
+use crate::widgets::{self, MenuItem, SegOpt, anim, cr, galley_elide, lerp_color, put, theme};
 use crate::{browser, chat, chrome, code, files, hardware, history, model_view, properties, simulation};
 
 pub struct EditorState {
@@ -20,6 +20,18 @@ pub struct EditorState {
     pub edges: bool,
     /// Horizontal scroll of the design-tab strip.
     pub strip_scroll: f32,
+    /// Stage tabs turned off in View (kept between runs).
+    pub hidden: std::collections::BTreeSet<String>,
+    /// The header menu open last frame, and the one that closed last and when
+    /// (the press that closed a menu doesn't open it again).
+    menubar: Option<&'static str>,
+    menubar_closed: Option<(&'static str, f64)>,
+    /// The header menu the highlight was last on (it fades out there).
+    menubar_hl: usize,
+    /// A header menu to open (`PANDA_ACT=menu:1` or `menu:0.8` with a submenu).
+    menu_req: Option<(usize, Option<usize>)>,
+    /// The agent has used the browser this run (its tab came up then).
+    browser_used: bool,
     pub chat: chat::ChatState,
     pub history: history::HistoryState,
     pub properties: properties::PropertiesState,
@@ -102,6 +114,12 @@ impl Default for EditorState {
             tab: "model",
             edges: true,
             strip_scroll: 0.0,
+            hidden: load_hidden(),
+            menubar: None,
+            menubar_closed: None,
+            menubar_hl: 0,
+            menu_req: None,
+            browser_used: false,
             chat: Default::default(),
             history: Default::default(),
             properties: Default::default(),
@@ -138,14 +156,14 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         app.editor.side_open = !app.editor.side_open;
     }
 
-    header(app, ui, Rect::from_min_size(full.min, vec2(full.width(), 60.0)));
+    header(app, ui, Rect::from_min_size(full.min, vec2(full.width(), MENU_H + TABS_H)));
     let Some(active) = app.active else {
         return;
     };
     app.editor.switch_to(active);
 
     // ------------------------------------------------ body
-    let body = Rect::from_min_max(pos2(full.left() + INSET, full.top() + 60.0), pos2(full.right() - INSET, full.bottom() - 12.0));
+    let body = Rect::from_min_max(pos2(full.left() + INSET, full.top() + MENU_H + TABS_H), pos2(full.right() - INSET, full.bottom() - 12.0));
     // `.side, .divider { transition: width 0.28s var(--ease) }`, off while dragging.
     let oid = ui.scope_id().with("side-open");
     let target = if app.editor.side_open { 1.0 } else { 0.0 };
@@ -185,7 +203,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
     let e = &mut app.editor;
     match name {
-        "side" => e.tab = if arg == "2" { "properties" } else { "history" },
+        "side" if arg == "2" => app.props_window = Some(properties::Window::new()),
+        "side" => e.tab = "history",
         "collapse" => e.side_open = !e.side_open,
         "tab" => {
             e.tab = match arg {
@@ -194,12 +213,23 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 "browser" => "browser",
                 "files" => "code",
                 "history" => "history",
-                "properties" => "properties",
                 "code" => "code",
                 _ => "model",
             }
         }
         "list" => e.chat.list = !e.chat.list,
+        // `menu:1` opens View; `menu:0.2` opens File with Open recent's submenu.
+        "menu" => {
+            let (m, sub) = arg.split_once('.').map(|(a, b)| (a, b.parse().ok())).unwrap_or((arg, None));
+            e.menu_req = Some((m.parse().unwrap_or(0), sub));
+        }
+        // `hide:simulation`: turn a stage tab off (or back on).
+        "hide" => {
+            let id = arg.to_string();
+            if !e.hidden.remove(&id) {
+                e.hidden.insert(id);
+            }
+        }
         "close" => {
             if let Some(id) = app.active {
                 app.navigate(ctx, crate::app::Nav::CloseTab(id));
@@ -211,100 +241,311 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
 
 // ---------------------------------------------------------------- header
 
+/// The header's menus: (key, label).
+const MENUS: [(&str, &str); 4] = [("menu-file", "File"), ("menu-view", "View"), ("menu-export", "Export"), ("menu-help", "Help")];
+
+/// The header's two rows: the menu bar, then the open designs.
+const MENU_H: f32 = 44.0;
+const TABS_H: f32 = 50.0;
+
+/// The formats in File ▸ Export (`""`: a separator).
+const EXPORTS: [(&str, &str, &str); 13] = [
+    ("STL", icons::BOX, "For printing, one file per part"),
+    ("3MF", icons::LAYERS, "One slicer plate with every part"),
+    ("", "", ""),
+    ("STEP", icons::FILE_BOX, "SOLIDWORKS, Fusion, Onshape, any CAD"),
+    ("IGES", icons::FILE_BOX, "Older CAD and CAM tools"),
+    ("BREP", icons::FILE_BOX, "FreeCAD and Open CASCADE"),
+    ("", "", ""),
+    ("glTF", icons::GLOBE, "Web, slides and AR viewers"),
+    ("OBJ", icons::SHAPES, "Blender and rendering"),
+    ("PLY", icons::SHAPES, "Mesh with colours"),
+    ("", "", ""),
+    ("Drawings", icons::DRAFTING_COMPASS, "PDF sheets and 1:1 DXF"),
+    ("Bill of materials", icons::LIST_CHECKS, "Parts and hardware, CSV"),
+];
+
 fn header(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = theme(ui.ctx());
     chrome::drag_region(ui, rect, "editor");
-    let cy = rect.center().y;
+    // The menu bar on top; the design tabs under it.
+    let cy = rect.top() + MENU_H / 2.0 + 2.0;
+    let tabs_row = Rect::from_min_max(pos2(rect.left(), rect.top() + MENU_H), rect.max);
     let p = ui.painter().clone();
+    let now = widgets::now(ui);
+    shortcuts(app, ui.ctx());
 
-    // Actions, right to left: window controls, Export, More, sidebar toggle.
+    // Right: the window controls.
     let wc_left = chrome::window_controls(ui, rect.right() - 14.0, cy);
-    let export_right = if chrome::is_mac() { rect.right() - 14.0 } else { wc_left - 6.0 };
-    let export = Pill::new("Export").primary().icon(icons::DOWNLOAD).icon_right(icons::CHEVRON_DOWN);
-    let ew = export.width(ui);
-    let export_rect = Rect::from_min_size(pos2(export_right - ew, cy - 17.0), vec2(ew, 34.0));
-    let resp = export.show_in(ui, export_rect);
-    if resp.clicked() {
-        let items = vec![
-            MenuItem::new(icons::BOX, "STL").note("For printing, one file per part"),
-            MenuItem::new(icons::LAYERS, "3MF").note("One slicer plate with every part"),
-            MenuItem::Sep,
-            MenuItem::new(icons::FILE_BOX, "STEP").note("SOLIDWORKS, Fusion, Onshape, any CAD"),
-            MenuItem::new(icons::FILE_BOX, "IGES").note("Older CAD and CAM tools"),
-            MenuItem::new(icons::FILE_BOX, "BREP").note("FreeCAD and Open CASCADE"),
-            MenuItem::Sep,
-            MenuItem::new(icons::GLOBE, "glTF").note("Web, slides and AR viewers"),
-            MenuItem::new(icons::SHAPES, "OBJ").note("Blender and rendering"),
-            MenuItem::new(icons::SHAPES, "PLY").note("Mesh with colours"),
-            MenuItem::Sep,
-            MenuItem::new(icons::DRAFTING_COMPASS, "Drawings").note("PDF sheets and 1:1 DXF"),
-            MenuItem::new(icons::LIST_CHECKS, "Bill of materials").note("Parts and hardware, CSV"),
-        ];
-        app.open_custom_menu(ui.ctx(), "export", items, pos2(export_rect.right(), export_rect.bottom() + 10.0), true);
-    }
-    if let Some(i) = app.take_pick("export") {
-        let names = ["STL", "3MF", "", "STEP", "IGES", "BREP", "", "glTF", "OBJ", "PLY", "", "Drawings", "Bill of materials"];
-        app.notify(format!("Export to {} isn't wired up yet: this build shows dummy data.", names.get(i).copied().unwrap_or("")));
-    }
+    let right = if chrome::is_mac() { rect.right() - 14.0 } else { wc_left - 10.0 };
 
-    let more_c = pos2(export_rect.left() - 10.0 - 17.0, cy);
-    let more_open = app.menu_open("more");
-    if IconBtn::new(icons::MORE_HORIZONTAL).icon_size(18.0).active(more_open).show(ui, more_c, "more").clicked() {
-        let items = vec![
-            MenuItem::new(icons::COPY, "Make a copy"),
-            MenuItem::new(icons::FOLDER_OPEN, "Show in folder"),
-            MenuItem::Sep,
-            MenuItem::new(icons::SETTINGS, "Settings"),
-        ];
-        app.open_custom_menu(ui.ctx(), "more", items, pos2(more_c.x + 17.0, cy + 27.0), true);
-    }
-    match app.take_pick("more") {
-        Some(3) => app.settings = Some(Default::default()),
-        Some(0) => {
-            if let Some(id) = app.active {
-                app.copy_design(id);
-            }
-        }
-        Some(_) => app.notify("Not wired up yet: this build shows dummy data.".into()),
-        None => {}
-    }
-
-    let side_c = pos2(more_c.x - 38.0, cy);
-    let tip = if app.editor.side_open { "Hide panel (Ctrl+B)" } else { "Show panel (Ctrl+B)" };
-    // `.panel-fill { transition: opacity 0.18s var(--ease) }`: the icon's panel fills in while open.
-    let fill = anim(ui, ui.scope_id().with("sidebar-fill"), app.editor.side_open, 0.18);
-    let btn = IconBtn::new(icons::icon(icons::SIDEBAR).stroke(1.9)).icon_size(19.0).overlay(icons::icon(icons::SIDEBAR_OPEN).stroke(1.9), fill);
-    if btn.show(ui, side_c, "sidebar").on_hover_text(tip).clicked() {
-        app.editor.side_open = !app.editor.side_open;
-    }
-    let actions_left = side_c.x - 17.0;
-
-    // Back to all designs.
-    let mut x = rect.left() + INSET;
+    // Left: the logo and the menus.
+    let mut x = rect.left() + INSET + 6.0;
     if chrome::is_mac() {
         x = x.max(rect.left() + chrome::LIGHTS);
     }
-    let back = Rect::from_center_size(pos2(x + 19.0, cy), vec2(38.0, 38.0));
-    let id = ui.scope_id().with("back");
-    let resp = ui.interact(back, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("All designs");
-    // `.icon-btn`: background 0.18s `--ease`, `:active` scale(0.92).
-    let bg = widgets::tween_color(ui.ctx(), id.with("bg"), if resp.hovered() { t.bg2 } else { t.bg }, 0.18, widgets::ease);
-    let press = anim(ui, id.with("press"), resp.is_pointer_button_down_on(), 0.18);
-    widgets::scaled(ui, back.center(), 1.0 - 0.08 * press, |ui| {
-        let p = ui.painter();
-        widgets::shadows(p, back, cr(19.0), &t.shadow_sm());
-        p.rect(back, cr(19.0), bg, Stroke::new(1.0, t.line), StrokeKind::Inside);
-        icons::paint(p, icons::ARROW_LEFT, back.center(), 19.0, t.text);
-    });
-    let _ = &p;
-    if resp.clicked() {
-        app.navigate(ui.ctx(), crate::app::Nav::Home);
+    icons::logo(&p, Rect::from_min_size(pos2(x, cy - 11.0), vec2(22.0, 22.0)), 112.0);
+    x += 22.0 + 10.0;
+
+    let open = MENUS.iter().position(|m| app.menu_open(m.0));
+    // A menu that just closed (picked, Esc, or a press outside it).
+    if let Some(k) = app.editor.menubar
+        && open.is_none()
+    {
+        app.editor.menubar_closed = Some((k, now));
+    }
+    app.editor.menubar = open.map(|i| MENUS[i].0);
+    let font = sans(14.0, 520);
+    let id = ui.scope_id().with("menubar");
+    let mut rects = vec![];
+    let mut hovered = None;
+    for (i, (key, label)) in MENUS.iter().enumerate() {
+        let w = widgets::text_width(ui, label, font.clone()) + 22.0;
+        let r = Rect::from_min_size(pos2(x, cy - 15.0), vec2(w, 30.0));
+        let resp = ui.interact(r, id.with(key), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        if resp.hovered() {
+            hovered = Some(i);
+        }
+        // A click opens it (unless that press just closed it); with another menu
+        // open, hovering is enough: the open menu follows the pointer along the bar.
+        let just_closed = app.editor.menubar_closed.is_some_and(|(k, at)| k == *key && now - at < 0.35);
+        if (resp.clicked() && open != Some(i) && !just_closed) || (open.is_some_and(|o| o != i) && resp.hovered()) {
+            open_menu(app, ui.ctx(), i, r, open.is_some());
+        }
+        if let Some((m, sub)) = app.editor.menu_req
+            && m == i
+        {
+            app.editor.menu_req = None;
+            open_menu(app, ui.ctx(), i, r, false);
+            if let (Some(j), Some((st, _))) = (sub, &app.menu) {
+                let at = st.opened_at;
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::NULL.with(("menu-sub", key)), (at, j, at)));
+            }
+        }
+        rects.push(r);
+        x += w + 2.0;
+    }
+    // One highlight under the open (else hovered) menu, sliding between them.
+    let open = MENUS.iter().position(|m| app.menu_open(m.0));
+    let target = open.or(hovered);
+    let vis = widgets::tween(ui.ctx(), id.with("hl-op"), if target.is_some() { 1.0 } else { 0.0 }, 0.16, widgets::ease);
+    if let Some(i) = target {
+        if vis < 0.05 {
+            widgets::tween_set(ui.ctx(), id.with("hl-x"), rects[i].left());
+            widgets::tween_set(ui.ctx(), id.with("hl-w"), rects[i].width());
+        }
+        app.editor.menubar_hl = i;
+    }
+    let to = rects[app.editor.menubar_hl];
+    let hx = widgets::tween(ui.ctx(), id.with("hl-x"), to.left(), 0.24, widgets::ease);
+    let hw = widgets::tween(ui.ctx(), id.with("hl-w"), to.width(), 0.24, widgets::ease);
+    if vis > 0.0 {
+        let fill = if open.is_some() { t.bg3 } else { t.bg2 };
+        p.rect_filled(Rect::from_min_size(pos2(hx, to.top()), vec2(hw, to.height())), cr(to.height() / 2.0), alpha(fill, vis));
+    }
+    for (i, (_, label)) in MENUS.iter().enumerate() {
+        let on = target == Some(i);
+        let fg = widgets::tween_color(ui.ctx(), id.with(("fg", i)), if on { t.text } else { lerp_color(t.muted, t.text, 0.45) }, 0.16, widgets::ease);
+        widgets::text(ui, &p, rects[i].center(), Align2::CENTER_CENTER, label, font.clone(), fg);
+    }
+    menu_picks(app, ui.ctx());
+
+    // The tabs row: the open designs, scrolled sideways when they overflow.
+    let _ = right;
+    let strip = Rect::from_min_max(pos2(rect.left() + INSET + 3.0, tabs_row.top()), pos2(rect.right() - INSET, tabs_row.bottom()));
+    design_tabs(app, ui, strip);
+}
+
+/// Open header menu `i` under its button. `switching`: another menu was open,
+/// so this one comes in quicker (the pointer is running along the bar).
+fn open_menu(app: &mut App, ctx: &egui::Context, i: usize, button: Rect, switching: bool) {
+    let items = match i {
+        0 => file_items(app),
+        1 => view_items(app).0,
+        2 => EXPORTS.iter().map(|(name, icon, note)| if name.is_empty() { MenuItem::Sep } else { MenuItem::new(*icon, *name).note(*note) }).collect(),
+        _ => vec![
+            MenuItem::new(icons::CIRCLE_HELP, "Tutorial"),
+            MenuItem::new(icons::BOOK_OPEN, "Keyboard shortcuts"),
+            MenuItem::Sep,
+            MenuItem::new(icons::INFO, "About Panda Build"),
+        ],
+    };
+    app.open_custom_menu(ctx, MENUS[i].0, items, pos2(button.left() - 4.0, button.bottom() + 8.0), false);
+    if switching && let Some((m, _)) = &mut app.menu {
+        m.opened_at -= 0.08;
+    }
+}
+
+fn file_items(app: &mut App) -> Vec<MenuItem> {
+    let has_design = app.active.is_some();
+    let file = app.current().and_then(|p| p.file.clone());
+    let mut recent: Vec<MenuItem> = crate::home::recent(app)
+        .into_iter()
+        .take(10)
+        .map(|(path, title)| {
+            let open = file.as_deref() == Some(path.as_path());
+            MenuItem::plain(title).note(path.parent().map(crate::home::short_path).unwrap_or_default()).checked(open)
+        })
+        .collect();
+    if recent.is_empty() {
+        recent.push(MenuItem::plain("No recent designs").disabled(true));
+    }
+    vec![
+        MenuItem::new(icons::PLUS, "New design…").shortcut("Ctrl+N"),
+        MenuItem::new(icons::FOLDER_OPEN, "Open…").shortcut("Ctrl+O"),
+        MenuItem::new(icons::CLOCK3, "Open recent").sub(recent),
+        MenuItem::Sep,
+        MenuItem::new(icons::PENCIL, "Rename…").disabled(!has_design),
+        MenuItem::new(icons::COPY, "Make a copy").disabled(!has_design),
+        MenuItem::new(icons::FOLDER, "Show in folder").disabled(file.is_none()),
+        MenuItem::new(icons::SLIDERS_HORIZONTAL, "Properties…").shortcut("Ctrl+I").disabled(!has_design),
+        MenuItem::Sep,
+        MenuItem::new(icons::LAYOUT_GRID, "All designs"),
+        MenuItem::new(icons::X, "Close tab").shortcut("Ctrl+W").disabled(!has_design),
+        MenuItem::Sep,
+        MenuItem::new(icons::SETTINGS, "Settings…").shortcut("Ctrl+,"),
+    ]
+}
+
+/// What a View item does.
+#[derive(Clone, Copy)]
+enum ViewAct {
+    Chat,
+    Tab(&'static str),
+    Bed,
+    Edges,
+    None,
+}
+
+fn view_items(app: &App) -> (Vec<MenuItem>, Vec<ViewAct>) {
+    let mut items = vec![MenuItem::new(icons::PANEL_LEFT, "Chat").shortcut("Ctrl+B").checked(app.editor.side_open), MenuItem::Sep];
+    let mut acts = vec![ViewAct::Chat, ViewAct::None];
+    for tab in stage_tabs(app) {
+        // The Model tab is always there: the rest come and go.
+        let always = tab.id == "model";
+        items.push(MenuItem::new(tab.icon, tab.label).checked(always || !app.editor.hidden.contains(tab.id)).disabled(always));
+        acts.push(ViewAct::Tab(tab.id));
+    }
+    let bed = app.current().is_some_and(|p| p.bed);
+    items.extend([MenuItem::Sep, MenuItem::new(icons::GRID3_X3, "Print bed").checked(bed).disabled(app.active.is_none()), MenuItem::new(icons::SHAPES, "Edges").checked(app.editor.edges)]);
+    acts.extend([ViewAct::None, ViewAct::Bed, ViewAct::Edges]);
+    (items, acts)
+}
+
+/// Act on a pick from a header menu.
+fn menu_picks(app: &mut App, ctx: &egui::Context) {
+    if let Some(i) = app.take_pick(MENUS[0].0) {
+        match widgets::sub_pick(i) {
+            (0, _) => crate::home::new_design(app),
+            (1, _) => crate::home::open_design(app),
+            (2, Some(j)) => {
+                if let Some((path, _)) = crate::home::recent(app).into_iter().nth(j) {
+                    crate::home::open_recent(app, ctx, &path);
+                }
+            }
+            (4, _) => {
+                if let Some(p) = app.current() {
+                    app.rename = Some(crate::rename::RenameState::new(p.id, &p.title.clone()));
+                }
+            }
+            (5, _) => {
+                if let Some(id) = app.active {
+                    app.copy_design(id);
+                }
+            }
+            (6, _) => {
+                if let Some(dir) = app.current().and_then(|p| p.file.clone()).and_then(|f| f.parent().map(|d| d.to_path_buf())) {
+                    history::open_external(&dir.display().to_string());
+                }
+            }
+            (7, _) => app.props_window = Some(crate::properties::Window::new()),
+            (9, _) => app.navigate(ctx, crate::app::Nav::Home),
+            (10, _) => {
+                if let Some(id) = app.active {
+                    app.navigate(ctx, crate::app::Nav::CloseTab(id));
+                }
+            }
+            (12, _) => app.settings = Some(Default::default()),
+            _ => {}
+        }
+    }
+    if let Some(i) = app.take_pick(MENUS[1].0) {
+        match view_items(app).1.get(i).copied().unwrap_or(ViewAct::None) {
+            ViewAct::Chat => app.editor.side_open = !app.editor.side_open,
+            ViewAct::Tab(id) => {
+                let hidden = &mut app.editor.hidden;
+                if !hidden.remove(id) {
+                    hidden.insert(id.to_string());
+                }
+                save_hidden(hidden);
+            }
+            ViewAct::Bed => {
+                if let Some(id) = app.active
+                    && let Some(p) = app.projects.iter_mut().find(|p| p.id == id)
+                {
+                    p.bed = !p.bed;
+                }
+            }
+            ViewAct::Edges => app.editor.edges = !app.editor.edges,
+            ViewAct::None => {}
+        }
+    }
+    if let Some(j) = app.take_pick(MENUS[2].0) {
+        app.notify(format!("Export to {} isn't wired up yet: this build shows dummy data.", EXPORTS.get(j).map(|e| e.0).unwrap_or("")));
+    }
+    match app.take_pick(MENUS[3].0) {
+        Some(0) => app.tutorial = Some(Default::default()),
+        Some(1) => app.notify("Ctrl+N new design · Ctrl+O open · Ctrl+W close tab · Ctrl+B chat · Ctrl+, settings · Shift+drag pan".into()),
+        Some(3) => app.notify(format!("Panda Build {}", env!("CARGO_PKG_VERSION"))),
+        _ => {}
+    }
+}
+
+/// The header menus' shortcuts (Ctrl+B is in `show`).
+fn shortcuts(app: &mut App, ctx: &egui::Context) {
+    if app.menu.is_some() || app.settings.is_some() || app.rename.is_some() || app.props_window.is_some() {
         return;
     }
+    let key = |k| ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, k));
+    if key(egui::Key::N) {
+        crate::home::new_design(app);
+    } else if key(egui::Key::O) {
+        crate::home::open_design(app);
+    } else if key(egui::Key::I) && app.active.is_some() {
+        app.props_window = Some(crate::properties::Window::new());
+    } else if key(egui::Key::Comma) {
+        app.settings = Some(Default::default());
+    } else if key(egui::Key::W)
+        && let Some(id) = app.active
+    {
+        app.navigate(ctx, crate::app::Nav::CloseTab(id));
+    }
+}
 
-    // The strip of open designs, scrolled sideways when it overflows.
-    let strip = Rect::from_min_max(pos2(back.right() + 8.0, rect.top()), pos2(actions_left - 16.0, rect.bottom()));
-    design_tabs(app, ui, strip);
+fn hidden_file() -> Option<std::path::PathBuf> {
+    crate::app::config_dir().map(|d| d.join("hidden_tabs.json"))
+}
+
+/// The stage tabs turned off in View, as saved. Until View is first used only
+/// Browser is off: it comes up when the agent opens a page.
+fn load_hidden() -> std::collections::BTreeSet<String> {
+    let first = || ["browser".to_string()].into();
+    if std::env::var_os("PANDA_SHOT").is_some() {
+        return first();
+    }
+    hidden_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(first)
+}
+
+fn save_hidden(hidden: &std::collections::BTreeSet<String>) {
+    if std::env::var_os("PANDA_SHOT").is_some() {
+        return;
+    }
+    if let Some(f) = hidden_file() {
+        if let Some(d) = f.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::write(f, serde_json::to_string(hidden).unwrap_or_default());
+    }
 }
 
 fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
@@ -505,26 +746,30 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     widgets::shadows(&p, stage, cr(20.0), &t.shadow_sm());
     p.rect(stage, cr(20.0), t.bg, Stroke::NONE, StrokeKind::Inside);
 
-    let kind = app.current().map(|p| p.model).unwrap_or(crate::data::ModelKind::Empty);
-    let mut tabs = vec![StageTab { id: "model", label: "Model", icon: icons::BOX }];
-    // The project's files and, for a design opened from a file, its source and build.
     let real = app.current().is_some_and(|p| p.file.is_some());
-    tabs.push(StageTab { id: "code", label: "Code", icon: icons::FILE_CODE });
-    if hardware::has_rows(kind) {
-        tabs.push(StageTab { id: "hardware", label: "Hardware", icon: icons::SCREW });
+    // The Browser tab stays off until the agent first opens a page (or View turns it on).
+    if !app.editor.browser_used && crate::browser_engine::engine().agent_used() {
+        app.editor.browser_used = true;
+        app.editor.hidden.remove("browser");
     }
-    tabs.push(StageTab { id: "simulation", label: "Simulation", icon: icons::ACTIVITY });
-    tabs.push(StageTab { id: "browser", label: "Browser", icon: icons::GLOBE });
-    tabs.push(StageTab { id: "history", label: "History", icon: icons::HISTORY });
-    tabs.push(StageTab { id: "properties", label: "Properties", icon: icons::SLIDERS_HORIZONTAL });
-    if !tabs.iter().any(|x| x.id == app.editor.tab) {
+    let tabs = stage_tabs(app);
+    // Tabs turned off in View shrink away (and grow back in), 0.28s --ease.
+    let shown: Vec<f32> = tabs
+        .iter()
+        .map(|x| {
+            let on = x.id == "model" || !app.editor.hidden.contains(x.id);
+            widgets::tween(&ctx, ui.scope_id().with(("tab-shown", x.id)), if on { 1.0 } else { 0.0 }, 0.28, widgets::ease)
+        })
+        .collect();
+    if !tabs.iter().zip(&shown).any(|(x, k)| x.id == app.editor.tab && *k > 0.0) || (app.editor.tab != "model" && app.editor.hidden.contains(app.editor.tab)) {
         app.editor.tab = "model";
     }
 
     let bar = Rect::from_min_size(stage.min, vec2(stage.width(), 56.0));
-    let opts: Vec<SegOpt> = tabs.iter().map(|x| SegOpt::both(x.icon, x.label)).collect();
+    let opts: Vec<SegOpt> = tabs.iter().zip(&shown).map(|(x, k)| SegOpt::both(x.icon, x.label).scale(*k)).collect();
     let mut sel = tabs.iter().position(|x| x.id == app.editor.tab).unwrap_or(0);
-    widgets::tabs(ui, pos2(bar.left() + 12.0, bar.center().y), "stage-tabs", &opts, &mut sel, stage.width() < tabs.len() as f32 * 122.0);
+    let count: f32 = shown.iter().sum();
+    widgets::tabs(ui, pos2(bar.left() + 12.0, bar.center().y), "stage-tabs", &opts, &mut sel, stage.width() < count * 122.0);
     app.editor.tab = tabs[sel].id;
     // Leaving the History tab ends a version preview.
     if app.editor.tab != "history" {
@@ -564,14 +809,6 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
             "simulation" => simulation::show(app, &mut bui, body),
             "browser" => browser::show(app, &mut bui, body),
             "history" => history::show(app, &mut bui, body),
-            // Laid out for a narrow column: centred at a readable width.
-            "properties" => {
-                let w = body.width().min(720.0);
-                let col = Rect::from_min_size(pos2(body.center().x - w / 2.0, body.top()), vec2(w, body.height()));
-                let mut cui = bui.new_child(egui::UiBuilder::new().max_rect(col).id_salt(("stage-col", id)));
-                cui.set_clip_rect(body.intersect(bui.clip_rect()));
-                properties::show(app, &mut cui, col);
-            }
             "code" if real => code::show(app, &mut bui, body),
             // A design with no file on disk yet: nothing to show.
             "code" => {
@@ -587,6 +824,19 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
         round_corners(p, stage, 20.0, t.bg1);
     }
     p.rect_stroke(stage, cr(20.0), Stroke::new(1.0, t.line), StrokeKind::Inside);
+}
+
+/// Every stage tab this design can show (View turns some off).
+fn stage_tabs(app: &App) -> Vec<StageTab> {
+    let kind = app.current().map(|p| p.model).unwrap_or(crate::data::ModelKind::Empty);
+    let mut tabs = vec![StageTab { id: "model", label: "Model", icon: icons::BOX }, StageTab { id: "code", label: "Code", icon: icons::FILE_CODE }];
+    if hardware::has_rows(kind) {
+        tabs.push(StageTab { id: "hardware", label: "Hardware", icon: icons::SCREW });
+    }
+    tabs.push(StageTab { id: "simulation", label: "Simulation", icon: icons::ACTIVITY });
+    tabs.push(StageTab { id: "browser", label: "Browser", icon: icons::GLOBE });
+    tabs.push(StageTab { id: "history", label: "History", icon: icons::HISTORY });
+    tabs
 }
 
 /// Mask a card's square-clipped content to its rounded corners by painting the

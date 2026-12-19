@@ -272,6 +272,42 @@ fn pick_file(app: &mut App, save: bool) {
     });
 }
 
+/// File ▸ New design…: the picker for the new design's folder.
+pub fn new_design(app: &mut App) {
+    pick_file(app, true);
+}
+
+/// File ▸ Open…: the picker for a design to open.
+pub fn open_design(app: &mut App) {
+    pick_file(app, false);
+}
+
+/// The recent designs, newest first, each with the title it is shown by.
+pub fn recent(app: &mut App) -> Vec<(PathBuf, String)> {
+    let list = app.home.recent.get_or_insert_with(load).clone();
+    list.into_iter()
+        .map(|path| {
+            let title = app
+                .projects
+                .iter()
+                .find(|pr| pr.file.as_deref() == Some(path.as_path()))
+                .map(|pr| pr.title.clone())
+                .unwrap_or_else(|| path.file_stem().map(|s| s.to_string_lossy().replace(['_', '-'], " ")).unwrap_or_default());
+            (path, title)
+        })
+        .collect()
+}
+
+/// Open a design by its path (File ▸ Open recent).
+pub fn open_recent(app: &mut App, ctx: &egui::Context, path: &Path) {
+    open_path(app, ctx, path);
+}
+
+/// A folder written short, with `~` for the home folder.
+pub fn short_path(d: &Path) -> String {
+    tilde(d)
+}
+
 enum Pick {
     /// The file chosen, and whether it is a new design to save there.
     File(PathBuf, bool),

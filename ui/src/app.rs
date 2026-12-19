@@ -90,6 +90,8 @@ pub struct App {
     pub home: home::HomeState,
     pub menu: Option<(MenuState, MenuFor)>,
     pub settings: Option<settings::SettingsState>,
+    /// The design's Properties, in a window of their own (File ▸ Properties…).
+    pub props_window: Option<crate::properties::Window>,
     pub tutorial: Option<crate::tutorial::TutorialState>,
     pub rename: Option<crate::rename::RenameState>,
     /// The page behind an open modal, blurred (`::backdrop { backdrop-filter: blur(6px) }`).
@@ -146,6 +148,7 @@ impl App {
             home: Default::default(),
             menu: None,
             settings: None,
+            props_window: None,
             tutorial: None,
             rename: None,
             page_blur: Default::default(),
@@ -224,11 +227,14 @@ impl App {
                     self.open_design(3);
                 }
                 let e = &mut self.editor;
-                for k in ["history", "properties"] {
-                    if s.ends_with(k) || s.contains(&format!("-{k}-")) {
-                        e.tab = k;
-                    }
+                if s.ends_with("history") || s.contains("-history-") {
+                    e.tab = "history";
                 }
+                // editor-properties[-…]: the Properties window open.
+                if s.ends_with("properties") || s.contains("-properties-") {
+                    self.props_window = Some(crate::properties::Window::new());
+                }
+                let e = &mut self.editor;
                 // editor-gearbox-history-preview[-current|-overlay]: a version previewed.
                 if s.contains("history-preview") {
                     e.tab = "history";
@@ -254,9 +260,11 @@ impl App {
                         "browser" => "browser",
                         "files" | "code" => "code",
                         "history" => "history",
-                        "properties" => "properties",
                         _ => "model",
                     };
+                    if tab == "browser" {
+                        e.hidden.remove("browser");
+                    }
                     if tab == "params" {
                         e.model.params_open = true;
                     }
@@ -894,14 +902,20 @@ fn window_shadow(ctx: &Context) {
     let mut p = ctx.layer_painter(egui::LayerId::background());
     p.set_clip_rect(window);
     let r = widgets::WINDOW_RADIUS;
-    // A few soft layers: a wide faint one and a tight darker one, lighter when unfocused.
-    let k = if focused { 1.0 } else { 0.6 };
-    for (spread, blur, dy, a) in [(0.0, 14.0, 3.0, 0.24), (0.0, 3.0, 1.0, 0.16)] {
-        let s = egui::epaint::Shadow { offset: [0, dy as i8], blur: blur as u8, spread: spread as u8, color: Color32::from_black_alpha((255.0 * a * k) as u8) };
+    // Like the desktop's own window shadows: a faint contact shadow, then wide,
+    // light layers that fall downward. Unfocused windows get a smaller, lighter one.
+    let layers: &[(f32, f32, f32, f32)] = if focused {
+        &[(0.0, 3.0, 1.0, 0.14), (0.0, 10.0, 3.0, 0.11), (2.0, 22.0, 8.0, 0.11), (4.0, 34.0, 14.0, 0.07)]
+    } else {
+        &[(0.0, 3.0, 1.0, 0.09), (0.0, 10.0, 3.0, 0.07), (1.0, 18.0, 5.0, 0.07)]
+    };
+    for &(spread, blur, dy, a) in layers {
+        let s = egui::epaint::Shadow { offset: [0, dy as i8], blur: blur as u8, spread: spread as u8, color: Color32::from_black_alpha((255.0 * a) as u8) };
         p.add(s.as_shape(page, widgets::cr(r)));
     }
     // A hairline so the edge reads on light backgrounds.
-    p.rect_stroke(page, widgets::cr(r), egui::Stroke::new(1.0, Color32::from_black_alpha((40.0 * k) as u8)), egui::StrokeKind::Outside);
+    let k = if focused { 1.0 } else { 0.7 };
+    p.rect_stroke(page, widgets::cr(r), egui::Stroke::new(1.0, Color32::from_black_alpha((30.0 * k) as u8)), egui::StrokeKind::Outside);
 }
 
 /// Panda's settings folder (`~/.config/panda-build` and the like).
@@ -1028,7 +1042,7 @@ impl eframe::App for App {
         if let Some(window) = raw.screen_rect {
             let vp = raw.viewports.get(&raw.viewport_id);
             let full = vp.is_some_and(|v| v.maximized.unwrap_or(false) || v.fullscreen.unwrap_or(false));
-            let page = if cfg!(target_os = "linux") && (self.shot.is_none() || std::env::var_os("PANDA_SHOT_FRAME").is_some()) && !full { window.shrink(widgets::WINDOW_MARGIN) } else { window };
+            let page = if cfg!(target_os = "linux") && (self.shot.is_none() || std::env::var_os("PANDA_SHOT_FRAME").is_some()) && !full { widgets::window_page(window) } else { window };
             raw.screen_rect = Some(page);
             widgets::set_window_frame(ctx, window, page);
         }
@@ -1122,7 +1136,7 @@ impl eframe::App for App {
 
         // A modal's backdrop: the page just painted, blurred (only when it changed).
         // (The tour has a plain shadow, no blur.)
-        if self.settings.is_some() || self.rename.is_some() {
+        if self.settings.is_some() || self.rename.is_some() || self.props_window.is_some() {
             if let (Some(rs), Some(r)) = (&self.rs, &self.renderer) {
                 self.page_blur.update(ctx, rs, &r.blur, root_layer);
             }
@@ -1142,6 +1156,9 @@ impl eframe::App for App {
         }
         if self.settings.is_some() {
             settings::show(self, ctx);
+        }
+        if self.props_window.is_some() {
+            crate::properties::window(self, ctx);
         }
         if let Some(st) = &mut self.rename {
             match crate::rename::show(ctx, st, &t) {
