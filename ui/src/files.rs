@@ -158,7 +158,7 @@ fn tree_ui(app: &mut App, ui: &mut Ui, rect: Rect, files: &[DFile], t: &Theme) {
     }
 }
 
-fn entry_icon(path: &str, dir: bool) -> Icon {
+pub(crate) fn entry_icon(path: &str, dir: bool) -> Icon {
     if dir {
         return icon(icons::FOLDER);
     }
@@ -190,7 +190,7 @@ fn ext_of(path: &str) -> String {
     path.rsplit('/').next().unwrap_or("").rsplit('.').next().unwrap_or("").to_lowercase()
 }
 
-fn size_label(n: u64) -> String {
+pub(crate) fn size_label(n: u64) -> String {
     if n > 1_000_000 {
         format!("{:.1} MB", n as f64 / 1e6)
     } else if n > 1000 {

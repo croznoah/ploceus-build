@@ -43,7 +43,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "Browser",
         icon: icons::GLOBE,
         title: "Find the dimensions that matter",
-        text: "Paste a product link in chat. Panda can search the web, download drawings and measure reference images. Follow the search in Browser and open the saved references in Files.",
+        text: "Paste a product link in chat. Panda can search the web, download drawings and measure reference images. Follow the search in Browser and open the saved references in Code.",
         prompt: "Find the 608-2RS drawing and check the bore, outside diameter and width before sizing the seat.",
     },
     Lesson {

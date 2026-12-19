@@ -123,6 +123,8 @@ pub struct App {
     /// `PANDA_INPUT`: scripted pointer events, see `raw_input_hook`.
     input: Vec<(f64, egui::Event)>,
     pointer: egui::Pos2,
+    /// Trackpad scrolls keep gliding after the fingers lift.
+    momentum: crate::momentum::Momentum,
 }
 
 /// `PANDA_SHOT=out.png PANDA_SCENE=drive` renders a scene, saves a screenshot and quits.
@@ -180,6 +182,7 @@ impl App {
             started: ctx.input(|i| i.time),
             input: parse_input(),
             pointer: egui::Pos2::ZERO,
+            momentum: Default::default(),
         };
         if let Ok(t) = std::env::var("PANDA_THEME") {
             app.mode = if t == "dark" { ThemeMode::Dark } else { ThemeMode::Light };
@@ -264,7 +267,7 @@ impl App {
                         "hardware" => "hardware",
                         "simulation" => "simulation",
                         "browser" => "browser",
-                        "files" => "files",
+                        "files" | "code" => "code",
                         "history" => "history",
                         "properties" => "properties",
                         _ => "model",
@@ -973,6 +976,9 @@ fn parse_input() -> Vec<(f64, egui::Event)> {
                 "text" => egui::Event::Text(f.get(2..)?.join(":")),
                 "key" | "keyup" => egui::Event::Key { key: egui::Key::from_name(f.get(2)?)?, physical_key: None, pressed: f[1] == "key", repeat: false, modifiers: Default::default() },
                 "wheel" => egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, num(2)), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel },
+                // Trackpad fingers: `ms:swipe:dy` moves, `ms:lift` lifts them (a glide may follow).
+                "swipe" => egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, num(2)), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown },
+                "lift" => egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::Vec2::ZERO, modifiers: Default::default(), phase: egui::TouchPhase::End, source: egui::MouseWheelSource::Unknown },
                 _ => return None,
             };
             Some((t, ev))
@@ -990,9 +996,6 @@ impl eframe::App for App {
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        if self.input.is_empty() {
-            return;
-        }
         let now = raw.time.unwrap_or(0.0);
         while self.input.first().is_some_and(|(t, _)| *t <= now) {
             let (_, ev) = self.input.remove(0);
@@ -1001,6 +1004,7 @@ impl eframe::App for App {
             }
             raw.events.push(ev);
         }
+        self.momentum.process(ctx, raw);
     }
 
     fn ui(&mut self, root: &mut egui::Ui, frame: &mut eframe::Frame) {

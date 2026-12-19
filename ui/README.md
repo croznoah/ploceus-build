@@ -206,7 +206,7 @@ PANDA_SCENE=editor-gearbox-properties PANDA_SHOT=/tmp/shot.png cargo run
 Scenes: `drive-list`, `drive-menu`, `drive-sort`, `drive-starred`, `settings`,
 `editor-chat`, `editor-threads`, `editor-history`, `editor-properties`,
 `editor-gearbox[-properties]`, `editor-new`, `editor-new-nochat`,
-`panel-hardware`, `panel-simulation`, `panel-browser`, `panel-files`,
+`panel-hardware`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
 `panel-params`, `model-measure`, `model-section`, `model-print`,
 `model-explode`, `menu-model-picker`, `menu-context`, `tutorial[-<step>[-<variant>]]`,
 `rename`, `rename-exit`. An editor scene containing `enclosure` opens the PCB
@@ -230,7 +230,7 @@ Other hooks:
   never shows by itself in screenshot runs.
 - `PANDA_BENCH=1` prints `first-frame` on stdout once the first frame has been
   presented, for timing startup from outside.
-- `PANDA_INPUT="ms:move:x:y,ms:down,ms:up,ms:wheel:dy,ms:text:abc,ms:key:Enter"` plays input at
+- `PANDA_INPUT="ms:move:x:y,ms:down,ms:up,ms:wheel:dy,ms:swipe:dy,ms:lift,ms:text:abc,ms:key:Enter"` plays input at
   milliseconds after launch (positions in points), for testing hover, drag and
   their motion without a real mouse. `PANDA_FRAMELOG=1` prints every frame's time
   (and the window size), and `PANDA_EXIT_MS=<ms>` closes the window.

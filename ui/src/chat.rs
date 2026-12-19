@@ -1198,7 +1198,11 @@ fn md_text(ui: &Ui, p: &Painter, t: &Theme, pos: Pos2, text: &str, size: f32, li
         }
     }
     let h = g.size().y;
-    p.galley(pos, g, color);
+    if color == Color32::TRANSPARENT {
+        p.galley(pos, g, color);
+    } else {
+        widgets::selectable_galley(ui, p, pos, g, color, (text, pos.x.to_bits()));
+    }
     h
 }
 
@@ -2188,7 +2192,7 @@ fn user_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, text: &str, ste
     } else {
         p.rect_filled(r, cr(16.0), t.bg2);
     }
-    p.galley(r.min + vec2(16.0, 11.0), g, t.text);
+    widgets::selectable_galley(&rui, &p, r.min + vec2(16.0, 11.0), g, t.text, ("user", id));
     // Grows in from its top right corner as it lands.
     transform_since(&rui, m, r.right_top(), 0.96 + 0.04 * q, vec2(0.0, 8.0 * (1.0 - q)));
     y + size.y - pos.y

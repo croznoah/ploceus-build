@@ -142,7 +142,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 "hardware" => "hardware",
                 "simulation" => "simulation",
                 "browser" => "browser",
-                "files" => "files",
+                "files" => "code",
                 "history" => "history",
                 "properties" => "properties",
                 "code" => "code",
@@ -457,16 +457,14 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
 
     let kind = app.current().map(|p| p.model).unwrap_or(crate::data::ModelKind::Empty);
     let mut tabs = vec![StageTab { id: "model", label: "Model", icon: icons::BOX }];
-    // A design opened from a file: its source and build.
-    if app.current().is_some_and(|p| p.file.is_some()) {
-        tabs.push(StageTab { id: "code", label: "Code", icon: icons::FILE_CODE });
-    }
+    // The project's files and, for a design opened from a file, its source and build.
+    let real = app.current().is_some_and(|p| p.file.is_some());
+    tabs.push(StageTab { id: "code", label: "Code", icon: icons::FILE_CODE });
     if hardware::has_rows(kind) {
         tabs.push(StageTab { id: "hardware", label: "Hardware", icon: icons::SCREW });
     }
     tabs.push(StageTab { id: "simulation", label: "Simulation", icon: icons::ACTIVITY });
     tabs.push(StageTab { id: "browser", label: "Browser", icon: icons::GLOBE });
-    tabs.push(StageTab { id: "files", label: "Files", icon: icons::FOLDER });
     tabs.push(StageTab { id: "history", label: "History", icon: icons::HISTORY });
     tabs.push(StageTab { id: "properties", label: "Properties", icon: icons::SLIDERS_HORIZONTAL });
     if !tabs.iter().any(|x| x.id == app.editor.tab) {
@@ -515,7 +513,6 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
             "hardware" => hardware::show(app, &mut bui, body),
             "simulation" => simulation::show(app, &mut bui, body),
             "browser" => browser::show(app, &mut bui, body),
-            "files" => files::show(app, &mut bui, body),
             "history" => history::show(app, &mut bui, body),
             // Laid out for a narrow column: centred at a readable width.
             "properties" => {
@@ -525,7 +522,9 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
                 cui.set_clip_rect(body.intersect(bui.clip_rect()));
                 properties::show(app, &mut cui, col);
             }
-            "code" => code::show(app, &mut bui, body),
+            "code" if real => code::show(app, &mut bui, body),
+            // A design with no folder on disk: its sample files.
+            "code" => files::show(app, &mut bui, body),
             _ => model_view::show(app, &mut bui, body),
         }
     }

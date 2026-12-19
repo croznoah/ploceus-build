@@ -1288,3 +1288,15 @@ pub fn dot(p: &Painter, c: Pos2, r: f32, color: Color32) {
 pub fn now(ui: &Ui) -> f64 {
     ui.input(|i| i.time)
 }
+
+/// Paints `g` at `pos` with `p` as text the user can select by dragging and copy
+/// (egui's own label selection, which also selects across neighbouring texts).
+pub fn selectable_galley(ui: &Ui, p: &Painter, pos: Pos2, g: Arc<egui::Galley>, color: Color32, salt: impl std::hash::Hash + std::fmt::Debug) {
+    let rect = Rect::from_min_size(pos, g.size());
+    let id = ui.scope_id().with(("selectable-text", salt));
+    let resp = ui.interact(rect.intersect(p.clip_rect()), id, Sense::click_and_drag() - Sense::FOCUSABLE).on_hover_cursor(egui::CursorIcon::Text);
+    let mut sub = Ui::new(ui.ctx().clone(), id.with("paint"), egui::UiBuilder::new().layer_id(p.layer_id()).max_rect(rect));
+    sub.set_clip_rect(p.clip_rect());
+    sub.set_opacity(p.opacity());
+    egui::text_selection::LabelSelectionState::label_text_selection(&sub, &resp, pos, g, color, Stroke::NONE);
+}
