@@ -1837,7 +1837,21 @@ impl Ev {
         };
         // Set aside, by points on them, the outlines that would not round with the rest.
         let mut aside: Vec<Vec<Vec3>> = Vec::new();
+        let mut aside_no_full: Vec<bool> = Vec::new();
         let flat_aside = |aside: &Vec<Vec<Vec3>>| -> Vec<(Vec3, String)> { aside.iter().flatten().map(|p| (*p, String::new())).collect() };
+        // Pre-scan all candidate edges that lack room for `size` in one fast pass, so we do
+        // not re-run a full kernel blend once per narrow edge (e.g. four shallow foot rims).
+        {
+            let initial = cands(&body0, &[]);
+            let narrow = panda_kernel::blend::edges_without_room(&body0, &initial, k, size);
+            for x in narrow {
+                aside.push(vec![mid(&body0, x)]);
+                aside_no_full.push(true);
+            }
+            if dbg && !aside.is_empty() {
+                eprintln!("pre-scan: set aside {} edge(s) lacking room at {size}", aside.len());
+            }
+        }
         let mut body: Option<Body> = None;
         for _ in 0..40 {
             let c = cands(&body0, &flat_aside(&aside));
@@ -1981,7 +1995,11 @@ impl Ev {
             let mut ok = false;
             let mut split = false;
             let mut why = String::new();
+            let skip_full = aside_no_full.get(gi - 1).copied().unwrap_or(false);
             for f in [1.0, 0.5, 0.25] {
+                if f == 1.0 && skip_full {
+                    continue;
+                }
                 let s2 = size * f;
                 if s2 < 0.2 {
                     break;

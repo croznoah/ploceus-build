@@ -100,12 +100,11 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
             sys.exit(panda_agent.NO_OPENROUTER_KEY)
         model = orm
     prompt_path = system or ROOT / "kit" / ("system.md" if args.build_tool else "system_cli.md")
-    bench = system is None and args.variant == "F" and args.build_tool
-    if bench:
-        tools = tools.replace(",Bash", "")
-        variant_path = ws.parent / "variant.md"
-        variant_path.write_text(workbench.prompt(prompt_path.read_text()))
-        prompt_path = variant_path
+    freehand = system is None and args.variant == "H" and args.build_tool
+    if freehand:
+        tools = ""
+        prompt_path = ROOT / "kit" / "system_freehand.md"
+    allowed = [workbench.SHELL] if freehand else ([t for t in tools.split(",") if t != "Bash"] + ["Bash(panda:*)"])
     cmd = [
         claude_bin(), "-p", prompt if prompt is not None else task["prompt"],
         "--model", model,
@@ -113,7 +112,7 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         "--output-format", "stream-json", "--verbose",
         "--system-prompt-file", str(prompt_path),
         "--tools", tools,
-        "--allowedTools", *[t for t in tools.split(",") if t != "Bash"], "Bash(panda:*)",
+        "--allowedTools", *allowed,
         "--permission-mode", "dontAsk",
         "--setting-sources", "project",
         "--strict-mcp-config",
@@ -125,12 +124,14 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         # The agent's `build` tool: digest and views in one result (`panda mcp`, the Rust port of
         # kit/panda_mcp.py; its results are the same bytes).
         cfg = {"mcpServers": {"panda": {"command": str(PANDA), "args": ["mcp"]}}}
-        if bench:
-            cfg["mcpServers"]["panda"] = workbench.Session(PANDA, ws, ws.parent / ".workbench").server()
-            cmd[cmd.index("Bash(panda:*)")] = workbench.SHELL
+        if freehand:
+            cfg["mcpServers"]["panda"] = workbench.Session(
+                PANDA, ws, ws.parent / ".workbench", docs=ROOT / "kit" / "skills"
+            ).server()
         cmd += ["--mcp-config", json.dumps(cfg)]
-        i = cmd.index("--allowedTools")
-        cmd.insert(i + 1, "mcp__panda__build")
+        if not freehand:
+            i = cmd.index("--allowedTools")
+            cmd.insert(i + 1, "mcp__panda__build")
     if session and resume:
         cmd += ["--resume", session]
     elif session:
@@ -485,7 +486,8 @@ def run_one(task, rep, args, out_dir):
     session = str(uuid.uuid4())  # kept, so the agent can be interviewed afterwards
     # ms[0] is the starting file (None without one), ms[i] the design after step i.
     events, secs, ms = [], 0.0, [measure(ws)]
-    bench = workbench.Session(PANDA, ws, ws.parent / ".workbench") if args.variant == "F" and args.build_tool else None
+    bench = (workbench.Session(PANDA, ws, ws.parent / ".workbench", docs=ROOT / "kit" / "skills")
+             if args.variant == "H" and args.build_tool else None)
     workflow = []
     for i, prompt in enumerate(steps):
         first = len(events)
@@ -568,7 +570,7 @@ def run_one(task, rep, args, out_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--variant", choices=["E", "F"], default="F", help="E: the kit prompt as written, Bash limited to panda; F: the workbench (shell, references, review sheet, completion gate), as the app runs it")
+    ap.add_argument("--variant", choices=["E", "H"], default="H", help="H: Freehand v4 (default; single sandboxed shell, /docs mount, diff digests, 672x476 PNGs, clean-gate); E: kit prompt + panda-only Bash")
     ap.add_argument("--tasks", default="")
     ap.add_argument("--tasks-file", default="tasks.json", help="task list, relative to agent-eval/ (explore.json: ungraded probes)")
     ap.add_argument("--tier", type=int, default=0, help="only tasks of this tier")

@@ -204,177 +204,251 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
             if model.errors() > 0 || model.checks.iter().any(|c| c.pass == Some(false)) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
         }
         "render" => {
-            let Some(out) = args.get(2).filter(|a| !a.starts_with("--")) else {
+            if args.get(2).is_none_or(|a| a.starts_with("--")) {
                 let _ = writeln!(ew, "{usage}");
                 return ExitCode::from(2);
-            };
-            let opt = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+            }
+            // Build the model ONCE; `--then <out2.png> [flags...]` emits extra renders from the same build.
+            let mut jobs: Vec<&[String]> = Vec::new();
+            let mut start = 2usize;
+            for (i, a) in args.iter().enumerate().skip(2) {
+                if a == "--then" {
+                    jobs.push(&args[start..i]);
+                    start = i + 1;
+                }
+            }
+            jobs.push(&args[start..]);
             let model = panda_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
             let _ = write!(o, "{}", panda_eval::digest(&model, &src, &name));
-            if args.iter().any(|a|a=="--review") {
-                let parts: Vec<_> = model.parts.iter().filter_map(|p| Some(view::Part {name:&p.name, body:p.body.as_ref()?,reference:p.reference})).collect();
-                if parts.is_empty() {return ExitCode::FAILURE;}
-                for p in parts.iter().filter(|p| !p.reference) {let _=writeln!(o,"{}",design::observations(p));}
-                if let Err(e)=std::fs::write(out,view::review(&parts).to_png()) {let _=writeln!(ew,"{e}");return ExitCode::FAILURE;}
-                return if explore::valid(&model){ExitCode::SUCCESS}else{ExitCode::FAILURE};
-            }
-            let style = match opt("--style").as_deref() {
-                None | Some("engineering") => view::Style::Engineering,
-                Some("studio") => view::Style::Studio,
-                Some("silhouette") => view::Style::Silhouette,
-                _ => {
-                    let _ = writeln!(ew, "unknown style: use engineering, studio or silhouette");
+            for jargs in jobs {
+                let Some(out) = jargs.first().filter(|a| !a.starts_with("--")) else {
+                    let _ = writeln!(ew, "{usage}");
+                    return ExitCode::from(2);
+                };
+                let opt = |flag: &str| jargs.iter().position(|a| a == flag).and_then(|i| jargs.get(i + 1)).cloned();
+                let max_dim = match opt("--max-dim") {
+                    None => None,
+                    Some(spec) => match spec.split_once('x').and_then(|(w, h)| Some((w.trim().parse::<usize>().ok()?, h.trim().parse::<usize>().ok()?))) {
+                        Some((w, h)) if w >= 28 && h >= 28 => Some((w, h)),
+                        _ => {
+                            let _ = writeln!(ew, "--max-dim takes WxH (e.g. --max-dim 672x476)");
+                            return ExitCode::from(2);
+                        }
+                    },
+                };
+                if jargs.iter().any(|a| a == "--review") {
+                    let parts: Vec<_> = model.parts.iter().filter_map(|p| Some(view::Part { name: &p.name, body: p.body.as_ref()?, reference: p.reference })).collect();
+                    if parts.is_empty() {
+                        return ExitCode::FAILURE;
+                    }
+                    for p in parts.iter().filter(|p| !p.reference) {
+                        let _ = writeln!(o, "{}", design::observations(p));
+                    }
+                    let mut img = view::review(&parts);
+                    if let Some((mw, mh)) = max_dim {
+                        img = img.downscale_max(mw, mh);
+                    }
+                    if let Err(e) = std::fs::write(out, img.to_png()) {
+                        let _ = writeln!(ew, "{e}");
+                        return ExitCode::FAILURE;
+                    }
+                    let _ = writeln!(o, "wrote {out} (review)");
+                    continue;
+                }
+                let style = match opt("--style").as_deref() {
+                    None | Some("engineering") => view::Style::Engineering,
+                    Some("studio") => view::Style::Studio,
+                    Some("silhouette") => view::Style::Silhouette,
+                    _ => {
+                        let _ = writeln!(ew, "unknown style: use engineering, studio or silhouette");
+                        return ExitCode::from(2);
+                    }
+                };
+                if style != view::Style::Engineering && (opt("--section").is_some() || opt("--highlight").is_some()) {
+                    let _ = writeln!(ew, "sections and highlights require engineering style");
                     return ExitCode::from(2);
                 }
-            };
-            if style != view::Style::Engineering && (opt("--section").is_some() || opt("--highlight").is_some()) {
-                let _ = writeln!(ew, "sections and highlights require engineering style");
-                return ExitCode::from(2);
-            }
-            let only = opt("--part");
-            // `--pose lid=90,drawer=40`: jointed parts drawn moved to those joint values.
-            let mut posed: Vec<Option<panda_kernel::Body>> = vec![None; model.parts.len()];
-            if let Some(spec) = opt("--pose") {
-                for item in spec.split(',') {
-                    let Some((pn, v)) = item.split_once('=') else { continue };
-                    let (Some(j), Ok(v)) = (model.joints.iter().find(|j| j.part == pn.trim()), v.trim().parse::<f64>()) else {
-                        let _ = writeln!(ew, "--pose {item}: no joint for that part in an `assembly` block, or not a number");
-                        continue;
-                    };
-                    // The part, what it carries (`fan with lid`), and any coupled followers (`wheel follows pinion`).
-                    for name in std::iter::once(&j.part).chain(&j.carries) {
-                        if let Some(k) = model.parts.iter().position(|p| p.name == *name)
-                            && let Some(b) = &model.parts[k].body
-                        {
-                            posed[k] = Some(b.placed(&j.pose(v)));
-                        }
-                    }
-                    for fj in model.joints.iter().filter(|x| x.follows.as_ref().is_some_and(|(l, _)| l == &j.part)) {
-                        let ratio = fj.follows.as_ref().unwrap().1;
-                        for name in std::iter::once(&fj.part).chain(&fj.carries) {
+                let only = opt("--part");
+                // `--pose lid=90,drawer=40`: jointed parts drawn moved to those joint values.
+                let mut posed: Vec<Option<panda_kernel::Body>> = vec![None; model.parts.len()];
+                if let Some(spec) = opt("--pose") {
+                    for item in spec.split(',') {
+                        let Some((pn, v)) = item.split_once('=') else { continue };
+                        let (Some(j), Ok(v)) = (model.joints.iter().find(|j| j.part == pn.trim()), v.trim().parse::<f64>()) else {
+                            let _ = writeln!(ew, "--pose {item}: no joint for that part in an `assembly` block, or not a number");
+                            continue;
+                        };
+                        for name in std::iter::once(&j.part).chain(&j.carries) {
                             if let Some(k) = model.parts.iter().position(|p| p.name == *name)
                                 && let Some(b) = &model.parts[k].body
                             {
-                                posed[k] = Some(b.placed(&fj.pose(v * ratio)));
+                                posed[k] = Some(b.placed(&j.pose(v)));
+                            }
+                        }
+                        for fj in model.joints.iter().filter(|x| x.follows.as_ref().is_some_and(|(l, _)| l == &j.part)) {
+                            let ratio = fj.follows.as_ref().unwrap().1;
+                            for name in std::iter::once(&fj.part).chain(&fj.carries) {
+                                if let Some(k) = model.parts.iter().position(|p| p.name == *name)
+                                    && let Some(b) = &model.parts[k].body
+                                {
+                                    posed[k] = Some(b.placed(&fj.pose(v * ratio)));
+                                }
                             }
                         }
                     }
                 }
-            }
-            let parts: Vec<view::Part> = model
-                .parts
-                .iter()
-                .zip(&posed)
-                .filter(|(p, _)| only.as_ref().map_or(style == view::Style::Engineering || !p.reference, |o| *o == p.name))
-                .filter_map(|(p, moved)| moved.as_ref().or(p.body.as_ref()).map(|b| view::Part { name: p.name.as_str(), body: b, reference: p.reference }))
-                .collect();
-            if parts.is_empty() {
-                let _ = writeln!(ew, "{}", if only.is_some() { "no such part (or it did not build)" } else { "nothing to render" });
-                return ExitCode::FAILURE;
-            }
-            let views = if args.iter().any(|a| a == "--top") {
-                vec![view::View::Top]
-            } else if let Some(az_s) = opt("--azimuth") {
-                let Ok(az) = az_s.parse::<f64>() else {
-                    let _ = writeln!(ew, "--azimuth takes degrees, e.g. --azimuth 135");
-                    return ExitCode::from(2);
+                let parts: Vec<view::Part> = model
+                    .parts
+                    .iter()
+                    .zip(&posed)
+                    .filter(|(p, _)| only.as_ref().map_or(style == view::Style::Engineering || !p.reference, |o| *o == p.name))
+                    .filter_map(|(p, moved)| moved.as_ref().or(p.body.as_ref()).map(|b| view::Part { name: p.name.as_str(), body: b, reference: p.reference }))
+                    .collect();
+                if parts.is_empty() {
+                    let _ = writeln!(ew, "{}", if only.is_some() { "no such part (or it did not build)" } else { "nothing to render" });
+                    return ExitCode::FAILURE;
+                }
+                let views = if jargs.iter().any(|a| a == "--top") {
+                    vec![view::View::Top]
+                } else if let Some(az_s) = opt("--azimuth") {
+                    let Ok(az) = az_s.parse::<f64>() else {
+                        let _ = writeln!(ew, "--azimuth takes degrees, e.g. --azimuth 135");
+                        return ExitCode::from(2);
+                    };
+                    let el = match opt("--elevation") {
+                        Some(es) => match es.parse::<f64>() {
+                            Ok(e) => e,
+                            Err(_) => {
+                                let _ = writeln!(ew, "--elevation takes degrees, e.g. --elevation 30");
+                                return ExitCode::from(2);
+                            }
+                        },
+                        None => 28.0,
+                    };
+                    vec![view::View::Orbit(az.round() as i32, el.round() as i32)]
+                } else if let Some(v) = opt("--view") {
+                    let mut parsed = Vec::new();
+                    for tok in v.split(',').map(str::trim).filter(|s| !s.is_empty()).take(4) {
+                        match view::View::parse(tok) {
+                            Some(pv) => parsed.push(pv),
+                            None => {
+                                let _ = writeln!(ew, "--view takes iso, iso-back, front, back, left, right, top, bottom (comma-separated for up to 4; or --azimuth <deg> [--elevation <deg>])");
+                                return ExitCode::from(2);
+                            }
+                        }
+                    }
+                    if parsed.is_empty() {
+                        vec![view::View::Iso, view::View::Front, view::View::Right, view::View::Top]
+                    } else {
+                        parsed
+                    }
+                } else {
+                    vec![view::View::Iso, view::View::Front, view::View::Right, view::View::Top]
                 };
-                let el = match opt("--elevation") {
-                    Some(es) => match es.parse::<f64>() {
-                        Ok(e) => e,
-                        Err(_) => {
-                            let _ = writeln!(ew, "--elevation takes degrees, e.g. --elevation 30");
+                let section = match opt("--section") {
+                    None => None,
+                    Some(s) => match view::Section::parse(&s) {
+                        Some(s) => Some(s),
+                        None => {
+                            let _ = writeln!(ew, "--section is like x=0, y=12.5 or z=20");
                             return ExitCode::from(2);
                         }
                     },
-                    None => 28.0,
                 };
-                vec![view::View::Orbit(az.round() as i32, el.round() as i32)]
-            } else if let Some(v) = opt("--view") {
-                match view::View::parse(&v) {
-                    Some(v) => vec![v],
-                    None => {
-                        let _ = writeln!(ew, "--view is one of iso, iso-back, front, back, left, right, top, bottom (or use --azimuth <deg> [--elevation <deg>])");
-                        return ExitCode::from(2);
+                let highlight: Vec<String> = opt("--highlight").map(|h| h.split(',').map(|s| s.trim().to_string()).collect()).unwrap_or_default();
+                let focus = match opt("--at") {
+                    None => None,
+                    Some(spec) => {
+                        let coords: Vec<f64> = spec.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                        if coords.len() != 3 {
+                            let _ = writeln!(ew, "--at takes x,y,z (e.g. --at 0,42,40)");
+                            return ExitCode::from(2);
+                        }
+                        Some(panda_geom::v3(coords[0], coords[1], coords[2]))
+                    }
+                };
+                let zoom = match opt("--zoom") {
+                    None => None,
+                    Some(zs) => match zs.trim().parse::<f64>() {
+                        Ok(z) if z > 0.0 => Some(z),
+                        _ => {
+                            let _ = writeln!(ew, "--zoom takes a positive number (e.g. --zoom 4)");
+                            return ExitCode::from(2);
+                        }
+                    },
+                };
+                let apart = jargs.iter().any(|a| a == "--apart");
+                let mut header = String::new();
+                if parts.len() == 1 {
+                    let (lo, hi) = parts[0].body.bounds().unwrap_or_default();
+                    header += &format!(
+                        "{}  X {} TO {}  Y {} TO {}  Z {} TO {}",
+                        parts[0].name.to_uppercase(),
+                        view::num(lo.x),
+                        view::num(hi.x),
+                        view::num(lo.y),
+                        view::num(hi.y),
+                        view::num(lo.z),
+                        view::num(hi.z)
+                    );
+                } else if apart {
+                    header += &format!("{} PARTS SIDE BY SIDE (NOT WHERE THEY ARE)", parts.len());
+                } else {
+                    let colours = view::colour_names(&parts);
+                    let names: Vec<String> = parts
+                        .iter()
+                        .zip(&colours)
+                        .map(|(p, c)| format!("{}{} {c}", p.name.to_uppercase(), if p.reference { " (REFERENCE)" } else { "" }))
+                        .collect();
+                    header += &format!("ASSEMBLED: {}", names.join(", "));
+                }
+                if let Some(s) = &section {
+                    header += &format!("   {}", s.label());
+                }
+                if !highlight.is_empty() {
+                    header += &format!("   ORANGE: {}", highlight.join(", ").to_uppercase());
+                }
+                if let Some(f) = focus {
+                    let z = zoom.unwrap_or(3.0);
+                    header += &format!("   ZOOM {}X AT ({}, {}, {})", view::num(z), view::num(f.x), view::num(f.y), view::num(f.z));
+                } else if let Some(z) = zoom {
+                    header += &format!("   ZOOM {}X", view::num(z));
+                }
+                if model.errors() > 0 {
+                    header = format!("PARTIAL MODEL ({} ERROR{}: WHAT FAILED IS MISSING)   {header}", model.errors(), if model.errors() == 1 { "" } else { "S" });
+                }
+                let width = if views.len() == 1 { 95 } else { 102 };
+                let mut looks: Vec<String> = Vec::new();
+                for g in model.checks.iter().filter_map(|c| c.look.as_deref()) {
+                    let mut line = String::new();
+                    for w in g.split_whitespace() {
+                        if !line.is_empty() && line.len() + 1 + w.len() > width {
+                            looks.push(std::mem::take(&mut line));
+                            line.push_str("  ");
+                        }
+                        if !line.trim().is_empty() {
+                            line.push(' ');
+                        }
+                        line.push_str(w);
+                    }
+                    looks.push(line);
+                }
+                if style != view::Style::Engineering {
+                    for part in &parts {
+                        let _ = writeln!(o, "{}", design::observations(part));
                     }
                 }
-            } else {
-                vec![view::View::Iso, view::View::Front, view::View::Right, view::View::Top]
-            };
-            let section = match opt("--section") {
-                None => None,
-                Some(s) => match view::Section::parse(&s) {
-                    Some(s) => Some(s),
-                    None => {
-                        let _ = writeln!(ew, "--section is like x=0, y=12.5 or z=20");
-                        return ExitCode::from(2);
-                    }
-                },
-            };
-            let highlight: Vec<String> = opt("--highlight").map(|h| h.split(',').map(|s| s.trim().to_string()).collect()).unwrap_or_default();
-            let apart = args.iter().any(|a| a == "--apart");
-            let mut header = String::new();
-            if parts.len() == 1 {
-                let (lo, hi) = parts[0].body.bounds().unwrap_or_default();
-                header += &format!(
-                    "{}  X {} TO {}  Y {} TO {}  Z {} TO {}",
-                    parts[0].name.to_uppercase(),
-                    view::num(lo.x),
-                    view::num(hi.x),
-                    view::num(lo.y),
-                    view::num(hi.y),
-                    view::num(lo.z),
-                    view::num(hi.z)
-                );
-            } else if apart {
-                header += &format!("{} PARTS SIDE BY SIDE (NOT WHERE THEY ARE)", parts.len());
-            } else {
-                let colours = view::colour_names(&parts);
-                let names: Vec<String> = parts
-                    .iter()
-                    .zip(&colours)
-                    .map(|(p, c)| format!("{}{} {c}", p.name.to_uppercase(), if p.reference { " (REFERENCE)" } else { "" }))
-                    .collect();
-                header += &format!("ASSEMBLED: {}", names.join(", "));
-            }
-            if let Some(s) = &section {
-                header += &format!("   {}", s.label());
-            }
-            if !highlight.is_empty() {
-                header += &format!("   ORANGE: {}", highlight.join(", ").to_uppercase());
-            }
-            if model.errors() > 0 {
-                header = format!("PARTIAL MODEL ({} ERROR{}: WHAT FAILED IS MISSING)   {header}", model.errors(), if model.errors() == 1 { "" } else { "S" });
-            }
-            // Each look goal, wrapped to the picture's width.
-            let width = if views.len() == 1 { 95 } else { 102 };
-            let mut looks: Vec<String> = Vec::new();
-            for g in model.checks.iter().filter_map(|c| c.look.as_deref()) {
-                let mut line = String::new();
-                for w in g.split_whitespace() {
-                    if !line.is_empty() && line.len() + 1 + w.len() > width {
-                        looks.push(std::mem::take(&mut line));
-                        line.push_str("  ");
-                    }
-                    if !line.trim().is_empty() {
-                        line.push(' ');
-                    }
-                    line.push_str(w);
+                let mut img = view::render(&parts, &views, &view::Options { style, section, highlight, header, looks, apart, focus, zoom });
+                if let Some((mw, mh)) = max_dim {
+                    img = img.downscale_max(mw, mh);
                 }
-                looks.push(line);
-            }
-            if style != view::Style::Engineering {
-                for part in &parts {
-                    let _ = writeln!(o, "{}", design::observations(part));
+                if let Err(e) = std::fs::write(out, img.to_png()) {
+                    let _ = writeln!(ew, "cannot write {out}: {e}");
+                    return ExitCode::from(2);
                 }
+                let what = if views.len() == 1 { "1 view".to_string() } else { format!("{} views", views.len()) };
+                let _ = writeln!(o, "wrote {out} ({what})");
             }
-            let img = view::render(&parts, &views, &view::Options { style, section, highlight, header, looks, apart });
-            if let Err(e) = std::fs::write(out, img.to_png()) {
-                let _ = writeln!(ew, "cannot write {out}: {e}");
-                return ExitCode::from(2);
-            }
-            let what = if views.len() == 1 { "1 view" } else { "4 views" };
-            let _ = writeln!(o, "wrote {out} ({what})");
             if model.errors() > 0 || model.checks.iter().any(|c| c.pass == Some(false)) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
         }
         "drawing" => drawing::run(&args, &src, path, &name),
@@ -451,11 +525,22 @@ SYNTAX
     ch     = chamfer edges(base.top, cavity) 0.6
   }
 
-  // Shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone,
-  //         hex, slot, pocket, hole, port, gear, polygon(..., spline(...)),
-  //         revolve(...), loft(..., h:), sweep(profile, along: path(..., r:)), text(...)
-  // Note: `on <face> at {x, y}` uses world coordinates on that face plane.
-  //       `through` cuts all the way; `through wall` measures the local wall; `through <expr>` cuts exact length.
+  // Shapes: box(x:,y:,z:), rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone(d1,d2,h:),
+  //         hex(M3 nut|af:), slot, pocket(inset:,depth:,r:) (requires inset:; else cut rounded_box),
+  //         hole(M3 clearance|tap|d:,flat:), port(w,h) (30 mm straight clear room + 3 mm radius + 4 mm cable exit),
+  //         gear, snap_hook(w:,overlap:,release:) on <face> toward +y [mirror y] (opts: t:,l:,lead:; flex room behind),
+  //         text(\"HI\",size:,h:)
+  // Freeform:
+  //   polygon([x,y], [x,y], spline([x,y], [x,y]))                    // square brackets
+  //   revolve(polygon([0,0],[r,0],spline([r1,z1],[r2,z2]),[r3,z3],[0,z3])) // flat into axis r=0; add ... at {x:0,y:0,z:0}
+  //   sweep(circle(d:12)|rect(w,h,r:2), along: path([x,y,z],...,r:18))
+  //   loft(rect(40,24,r:6), circle(d:20), at: [[0,0,0],[0,10,48]])  // heights increase; add ... at {x:0,y:0,z:0}
+  // Rules:
+  //   First feature in a part makes the body (no verb); later features MUST start with add|cut|intersect.
+  //   Keep all feature lines in a part at the same indent (extra indent = line continuation, E0106).
+  //   `on <face> at {x, y}` uses world coordinates on that face plane.
+  //   `through` cuts all the way; `through wall` measures the local wall; `through <expr>` cuts exact length.
+  //   W0577 (locked together) means a non-print-in-place part cannot physically be inserted/assembled.
 ";
     const STD: &str = "\
 STANDARD LIBRARY (std.*)
@@ -510,9 +595,10 @@ CLI COMMANDS
   panda build <file.panda> [--look [out.png]] [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--json]
   panda check <file.panda>
   panda render <file.panda> <out.png> [--style engineering|studio|silhouette]
-               [--view iso|iso-back|front|back|left|right|top|bottom]
+               [--view iso|iso-back|front|back|left|right|top|bottom]  (comma-separated for up to 4)
                [--azimuth <deg>] [--elevation <deg>]
-               [--section x=0] [--highlight f1,f2] [--part name] [--apart] [--pose p=val,...]
+               [--section x=0] [--highlight f1,f2] [--part name] [--apart] [--pose p=val,...] [--review]
+               [--at x,y,z] [--zoom <factor>] [--max-dim WxH] [--then <out2.png> ...]  (reuses the same build for extra renders)
   panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]
   panda probe <file.panda> x,y,z [...]
   panda split <design.panda> [--dry-run]   one file per part in parts/, shared sizes in params.panda; parts unchanged

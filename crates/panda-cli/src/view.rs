@@ -157,6 +157,10 @@ pub struct Options {
     pub looks: Vec<String>,
     /// Lay several parts out side by side instead of where they are (assembled).
     pub apart: bool,
+    /// Optional 3D world point to centre the camera on (`--at x,y,z`).
+    pub focus: Option<Vec3>,
+    /// Optional camera zoom factor (`--zoom 4`; defaults to 3.0 when `focus` is set).
+    pub zoom: Option<f64>,
 }
 
 struct Prepared {
@@ -184,6 +188,43 @@ impl Image {
         let rgb: Vec<u8> = self.rgb.iter().flat_map(|c| c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect();
         png(&rgb, self.w, self.h)
     }
+    /// Area-average downscale to fit within `max_w x max_h`, snapping dimensions to 28 px patches.
+    /// Returns a cloned image unchanged if it already fits.
+    pub fn downscale_max(&self, max_w: usize, max_h: usize) -> Image {
+        if self.w == 0 || self.h == 0 || max_w == 0 || max_h == 0 {
+            return Image { w: self.w, h: self.h, rgb: self.rgb.clone() };
+        }
+        let scale = (max_w as f64 / self.w as f64).min(max_h as f64 / self.h as f64);
+        if scale >= 0.99 {
+            return Image { w: self.w, h: self.h, rgb: self.rgb.clone() };
+        }
+        let nw = (((self.w as f64 * scale / 28.0).round() as usize) * 28).max(28).min(self.w);
+        let nh = (((self.h as f64 * scale / 28.0).round() as usize) * 28).max(28).min(self.h);
+        let mut out = Image::new(nw, nh);
+        let sx = self.w as f64 / nw as f64;
+        let sy = self.h as f64 / nh as f64;
+        for y in 0..nh {
+            let y0 = (y as f64 * sy).floor() as usize;
+            let y1 = (((y + 1) as f64 * sy).ceil() as usize).min(self.h).max(y0 + 1);
+            for x in 0..nw {
+                let x0 = (x as f64 * sx).floor() as usize;
+                let x1 = (((x + 1) as f64 * sx).ceil() as usize).min(self.w).max(x0 + 1);
+                let mut acc = [0.0f32; 3];
+                let mut n = 0.0f32;
+                for yy in y0..y1 {
+                    let row = &self.rgb[yy * self.w + x0..yy * self.w + x1];
+                    for p in row {
+                        acc[0] += p[0];
+                        acc[1] += p[1];
+                        acc[2] += p[2];
+                        n += 1.0;
+                    }
+                }
+                out.rgb[y * nw + x] = [acc[0] / n, acc[1] / n, acc[2] / n];
+            }
+        }
+        out
+    }
 }
 
 /// One view, or the four-view sheet.
@@ -192,7 +233,11 @@ pub fn render(parts: &[Part], views: &[View], opts: &Options) -> Image {
     let single = parts.len() == 1 || !opts.apart;
     let technical = opts.style == Style::Engineering;
     let header_h = if technical { 26 + 22 * opts.looks.len() } else { 0 };
-    let (cols, rows, pw, ph) = if views.len() == 1 { (1, 1, 1300, 860) } else { (2, 2, 700, 500) };
+    let (cols, rows, pw, ph) = match views.len() {
+        1 => (1, 1, 1300, 860),
+        2 => (2, 1, 700, 500),
+        _ => (2, 2, 700, 500),
+    };
     let mut img = Image::new(cols * pw, rows * ph + header_h);
     if technical {
         text(&mut img, 8, 7, &opts.header, 2, INK);
@@ -288,8 +333,15 @@ fn panel(img: &mut Image, px: usize, py: usize, pw: usize, ph: usize, parts: &[P
         }
     }
     let span = ((hi.0 - lo.0).max(1e-6), (hi.1 - lo.1).max(1e-6));
-    let scale = 0.9 * (w as f64 / span.0).min(h as f64 / span.1);
-    let (cx, cy) = ((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0);
+    let zoom = opts.zoom.unwrap_or(if opts.focus.is_some() { 3.0 } else { 1.0 }).clamp(0.25, 100.0);
+    let scale = 0.9 * (w as f64 / span.0).min(h as f64 / span.1) * zoom;
+    let (cx, cy) = match opts.focus {
+        Some(q) => {
+            let (fx, fy, _) = project(q);
+            (fx, fy)
+        }
+        None => ((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0),
+    };
     let to_px = |p: Vec3| {
         let (sx, sy, d) = project(p);
         ((sx - cx) * scale + w as f64 / 2.0, h as f64 / 2.0 - (sy - cy) * scale, d)
@@ -862,7 +914,7 @@ pub fn coverage(body: &Body) -> [f64; 3] {
 /// while the product and projections show only the manufactured geometry.
 pub fn review(parts: &[Part]) -> Image {
     let mut img = Image::new(960, 704);
-    let mut opts = Options { style: Style::Studio, section: None, highlight: vec![], header: String::new(), looks: vec![], apart: false };
+    let mut opts = Options { style: Style::Studio, section: None, highlight: vec![], header: String::new(), looks: vec![], apart: false, focus: None, zoom: None };
     let mut sorted: Vec<_> = parts.iter().map(|p| Part { name: p.name, body: p.body, reference: p.reference }).collect();
     sorted.sort_by_key(|p| p.reference);
     let prep = prepare(&sorted, &opts);
@@ -893,7 +945,7 @@ pub fn board(models: &[Vec<Part>]) -> Image {
             text(&mut img, x + 20, 72, "NO SOLID", 2, INK);
             continue;
         }
-        let mut opts = Options { style: Style::Studio, section: None, highlight: vec![], header: String::new(), looks: vec![], apart: false };
+        let mut opts = Options { style: Style::Studio, section: None, highlight: vec![], header: String::new(), looks: vec![], apart: false, focus: None, zoom: None };
         let prep = prepare(parts, &opts);
         panel(&mut img, x, 40, 460, 360, parts, &prep, View::Iso, &opts, true);
         opts.style = Style::Silhouette;
@@ -919,7 +971,7 @@ mod tests {
         let img = render(
             &parts,
             &[View::Front],
-            &Options { style: Style::Engineering, section: None, highlight: vec![], header: String::new(), looks: vec![], apart: false },
+            &Options { style: Style::Engineering, section: None, highlight: vec![], header: String::new(), looks: vec![], apart: false, focus: None, zoom: None },
         );
         assert!(img.rgb.iter().any(|c| (c[0] - c[1]).abs() < 0.04 && (c[1] - c[2]).abs() < 0.06 && c[0] > 0.55 && c[0] < 0.9), "no gray ghost pixels");
     }

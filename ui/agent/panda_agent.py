@@ -77,10 +77,11 @@ NO_OPENROUTER_KEY = (
     "before starting Panda Build, then send the message again."
 )
 
-# Free-form Bash runs exclusively inside the workbench.
-TOOLS = ["Read", "Write", "Edit", "Glob", "Skill"]
-ALLOWED = ["Read", "Write", "Edit", "Glob", "Skill", "mcp__panda__build", workbench.SHELL]
-BUILD_TOOL = "mcp__panda__build"
+# Freehand harness: single sandboxed `shell` tool, compact prompt with inline example,
+# read-only /docs mount, diff-pruned digests, pure-stdlib 672x476 PNG downscaling,
+# status meter, and one-shot clean-gate retry.
+TOOLS: list[str] = []
+ALLOWED = [workbench.SHELL]
 EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 
 NOT_SIGNED_IN = (
@@ -215,19 +216,16 @@ def link(src: Path, dst: Path) -> None:
 
 
 class Kit:
-    """What the agent gets from the kit, staged under the app's data folder: the skills in a
-    `.claude/skills` folder the CLI loads as an added directory (so the design folder stays
-    clean), and a `bin/panda` first on PATH, as the tests have it."""
+    """What the agent gets from the kit: the Freehand system prompt, topic docs mounted read-only
+    at `/docs` inside the sandbox, and `bin/panda` first on PATH."""
 
     def __init__(self, kit: Path, panda: Path, home: Path):
         self.kit, self.panda, self.home = kit, panda, home
-        self.system = workbench.prompt((kit / "system.md").read_text())
-        self.skills = sorted(p.parent.name for p in (kit / "skills").glob("*/SKILL.md"))
-        self.skills_dir = home / "kit"
+        self.system = (kit / "system_freehand.md").read_text()
+        self.docs = kit / "skills"
         self.bin = home / "bin"
 
     def stage(self) -> None:
-        link(self.kit / "skills", self.skills_dir / ".claude" / "skills")
         link(self.panda, self.bin / ("panda.exe" if os.name == "nt" else "panda"))
 
 
@@ -241,6 +239,8 @@ def system_prompt(kit: Kit, file: str | None) -> str:
 def options(kit: Kit, cfg: dict, env: dict[str, str], stderr: Callable[[str], None] | None = None):
     from claude_agent_sdk import ClaudeAgentOptions
 
+    if not workbench.available(str(kit.panda)):
+        raise RuntimeError(workbench.unavailable_reason())
     env = dict(env)
     env["PATH"] = str(kit.bin) + os.pathsep + env.get("PATH", "")
     env.update({
@@ -251,7 +251,7 @@ def options(kit: Kit, cfg: dict, env: dict[str, str], stderr: Callable[[str], No
     })
     effort = cfg.get("effort") or "medium"
     cfg["sandbox"] = tempfile.TemporaryDirectory(prefix="panda-workbench-")
-    cfg["bench"] = workbench.Session(kit.panda, cfg["cwd"], cfg["sandbox"].name, cfg.get("file"))
+    cfg["bench"] = workbench.Session(kit.panda, cfg["cwd"], cfg["sandbox"].name, cfg.get("file"), docs=kit.docs)
     return ClaudeAgentOptions(
         system_prompt=system_prompt(kit, cfg.get("file")),
         tools=list(TOOLS),
@@ -260,8 +260,6 @@ def options(kit: Kit, cfg: dict, env: dict[str, str], stderr: Callable[[str], No
         mcp_servers={"panda": cfg["bench"].server()},
         strict_mcp_config=True,
         setting_sources=["project"],
-        skills=list(kit.skills),
-        add_dirs=[str(kit.skills_dir)],
         cwd=cfg["cwd"],
         model=openrouter_model(cfg.get("model")) or cfg.get("model") or "sonnet",
         effort=effort if effort in EFFORTS else "medium",
@@ -634,10 +632,6 @@ class Agent:
                 if tool == workbench.SHELL and not b.is_error and "\nSaved " in text:
                     self.out("wrote", file=str(self.cfg["bench"].path))
                     self.out("built", file=str(self.cfg["bench"].path))
-                elif tool == BUILD_TOOL and not (args.get("inspire") or args.get("concepts")):
-                    self.out("built", file=str((cwd / (args.get("file") or self.cfg.get("file") or "design.panda")).resolve()))
-                elif tool in ("Write", "Edit") and not b.is_error and str(args.get("file_path", "")).endswith(".panda"):
-                    self.out("wrote", file=str((cwd / args["file_path"]).resolve()))
         elif name != "ResultMessage" and hasattr(m, "subtype") and hasattr(m, "data"):  # SystemMessage and its kinds
             if getattr(m, "subtype", None) == "init":
                 data = m.data or {}

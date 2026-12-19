@@ -133,27 +133,30 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
         await self.send("a 20 mm cube", "u1")
         self.assertEqual(len(self.clients), 1)
         o = self.clients[0].opts
-        self.assertEqual(o.tools, ["Read", "Write", "Edit", "Glob", "Skill"])
-        self.assertEqual(o.allowed_tools, ["Read", "Write", "Edit", "Glob", "Skill", "mcp__panda__build", "mcp__panda__shell"])
+        self.assertEqual(o.tools, [])
+        self.assertEqual(o.allowed_tools, ["mcp__panda__shell"])
         self.assertEqual(o.permission_mode, "dontAsk")
         self.assertEqual(o.mcp_servers, {"panda": self.agent.cfg["bench"].server()})
         self.assertTrue(o.strict_mcp_config)
         self.assertEqual(o.setting_sources, ["project"])
-        self.assertEqual(o.system_prompt, pa.workbench.prompt((KIT / "system.md").read_text()))
-        self.assertIn("panda-shapes", o.skills)
-        self.assertEqual(sorted(o.skills), sorted(p.name for p in (KIT / "skills").iterdir() if (p / "SKILL.md").exists()))
+        self.assertEqual(o.system_prompt, (KIT / "system_freehand.md").read_text())
         self.assertEqual(o.cwd, str(self.design))
         self.assertEqual((o.model, o.effort), ("sonnet", "low"))
         self.assertEqual(o.env["CLAUDE_CODE_OAUTH_TOKEN"], SECRET)
         self.assertTrue(o.env["PATH"].startswith(str(self.kit.bin)))
-        # The kit is staged, not copied into the design folder.
-        self.assertTrue((self.kit.skills_dir / ".claude" / "skills" / "panda-shapes" / "SKILL.md").exists())
-        self.assertEqual(o.add_dirs, [str(self.kit.skills_dir)])
         self.assertFalse((self.design / ".claude").exists())
         self.assertEqual(self.clients[0].sent[0]["message"]["content"], "a 20 mm cube")
         self.assertEqual(self.clients[0].sent[0]["uuid"], "u1")
         self.assertEqual([l["state"] for l in self.of("status")], ["connecting", "ready"])
         self.assertNotIn(SECRET, self.buf.getvalue())
+
+    async def test_errors_cleanly_when_sandbox_unavailable(self):
+        from unittest.mock import patch
+        with patch.object(pa.workbench, "available", return_value=False):
+            await self.send("a 20 mm cube", "u1")
+        self.assertEqual(self.clients, [])
+        self.assertTrue(self.of("error"))
+        self.assertIn("sandbox", self.of("error")[0]["message"].lower())
 
     async def test_one_review_then_disclose(self):
         await self.send("a cube", "u1")

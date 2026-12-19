@@ -228,8 +228,11 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
             let next = follow(b, &rest, &mid, feature);
             if next.is_empty() { Ok(mid) } else { blend_pass(&mid, &next, kind, sz, feature) }
         });
-        if staged.is_ok() {
-            return staged;
+        match staged {
+            Ok(out) => return Ok(out),
+            // A face too narrow or a corner tighter than `size` cannot fit unsplit either.
+            Err(e) if e.message.contains(" is only ") || e.message.contains("tighter than") => return Err(e),
+            Err(_) => {}
         }
     }
     blend_pass(b, edges, kind, Size::constant(size), feature).map_err(|e| {
@@ -455,6 +458,12 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
     let general_edges: Vec<EdgeId> = general.iter().flat_map(|c| c.segs.iter().map(|s| s.edge)).collect();
     let edges: &[EdgeId] = &exact;
     let sz = size.start;
+    // Fast-fail before building/unioning any tool solids if an exact edge lacks room for `sz`.
+    for &e in edges {
+        if let Err(err) = check_edge_room(b, e, kind, sz) {
+            return Err(err);
+        }
+    }
     let mut apart: Vec<Body> = Vec::new();
     for ch in &general {
         // Chain ends meeting another picked edge in a mitre: run on past the corner (where
@@ -656,6 +665,45 @@ fn chain_order(b: &Body, edges: &[EdgeId]) -> Vec<EdgeId> {
         out.push(left.remove(pick));
     }
     out
+}
+
+/// Return all analytic edges in `edges` that do not have enough room for a constant `kind` of
+/// `size`, without building or unioning any tool solids.
+pub fn edges_without_room(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64) -> Vec<EdgeId> {
+    if !(size > tol::LINEAR) {
+        return Vec::new();
+    }
+    edges.iter().copied().filter(|&e| check_edge_room(b, e, kind, size).is_err()).collect()
+}
+
+/// Check `fits()` for one analytic edge (matches `edge_tool` for `Line` and `Circle`).
+/// Non-analytic edges and degenerate angles return `Ok(())` so normal handling reports them.
+fn check_edge_room(b: &Body, e: EdgeId, kind: BlendKind, size: f64) -> Result<(), KernelError> {
+    let edge = &b.edges[e.ix()];
+    let Ok([s1, s2]) = sides(b, e, (edge.t0 + edge.t1) / 2.0) else { return Ok(()) };
+    match (edge.curve.clone(), b.surface_of(s1.face), b.surface_of(s2.face)) {
+        (Curve::Line { .. }, Surface::Plane { .. }, Surface::Plane { .. }) => {
+            let theta = s1.inward.dot(s2.inward).clamp(-1.0, 1.0).acos();
+            if theta > PI - 1e-6 || theta < 1e-6 {
+                return Ok(());
+            }
+            fits(b, e, kind, size, theta, None)
+        }
+        (Curve::Circle { frame: cf, radius }, a, c) if round_pair(a, c, &cf, radius) => {
+            let tm = (edge.t0 + edge.t1) / 2.0;
+            let radial = cf.x * tm.cos() + cf.y * tm.sin();
+            let to2 = |d: Vec3| v2(d.dot(radial), d.dot(cf.z)).normalized();
+            let (a2, b2) = (to2(s1.inward), to2(s2.inward));
+            let theta = a2.dot(b2).clamp(-1.0, 1.0).acos();
+            if theta > PI - 1e-6 || theta < 1e-6 {
+                return Ok(());
+            }
+            let flat = if matches!(b.surface_of(s1.face), Surface::Plane { .. }) { (s1.face, a2) } else { (s2.face, b2) };
+            let room = if flat.1.x < -0.5 { Some((flat.0, radius)) } else { None };
+            fits(b, e, kind, size, theta, room)
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Does a blend of `size` fit beside the edge? Its setback (how far the blend reaches into

@@ -1,14 +1,15 @@
-"""Panda's shared desktop/eval design session and MCP transport.
+"""Panda's Freehand agent harness and sandboxed MCP transport.
 
 One private directory per connection. Only the design mirror is exposed to
-Bash. Receipts, credentials and the real design folder stay outside it.
+the shell. Receipts, credentials and the real design folder stay outside it.
+
+Platform sandboxes plug in through `sandbox_args()` and `available()`:
+currently implemented on Linux using Bubblewrap (`bwrap`).
 """
 from __future__ import annotations
 
 import base64
 import functools
-import hashlib
-import itertools
 import json
 import os
 from pathlib import Path
@@ -18,45 +19,48 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zlib
 
-BUILD = "mcp__panda__build"
 SHELL = "mcp__panda__shell"
 MAX_FILE = 8 << 20
+MAX_IMAGE = 6 << 20
+FREEHAND_MAX_DIM = (672, 476)
 INPUTS = {".panda", ".step", ".stp", ".ttf", ".otf"}
-SHEET = ("Product at upper left, front and right silhouettes at upper right, "
-         "assembled front and central section below. Check interfaces and the visible shape.")
-SHELL_TOOL = {"name": "shell", "description": (
-    "Free-form Bash and Python in a private design workspace. Write design.panda with a heredoc, "
-    "run Python, pipes or loops. Changed designs build automatically with pictures. "
-    "Put 2 or 3 standalone concepts in ideas/*.panda for automatic comparison. "
-    "Only .panda designs outside ideas/ are saved to the project. Other files are scratch. "
-    "No network. Optional image is a relative PNG path from panda render or compare."),
-    "inputSchema": {"type": "object", "required": ["command"], "properties": {
-        "command": {"type": "string"}, "image": {"type": "string"}}}}
 
-
-def prompt(source):
-    head, tail = source.split("# Tools", 1)
-    brief = tail.split("## Form brief", 1)[1].split("## References", 1)[0]
-    workflow = tail[tail.index("# Workflow"):]
-    workflow = re.sub(r"- `build` draws four .*", "- Default build sheet. " + SHEET, workflow)
-    return head + """# Tools
-
-Use the shell tool (mcp__panda__shell) for free-form Bash, Python, loops, pipes and heredocs in /work. Only .panda edits outside ideas/ are saved. Scratch files persist between commands. No network. A change to the main design automatically returns a build digest and review image. No separate build needed. Alternatively use Write/Edit then build. Use build with options for close inspection.
-Optional CLI commands include panda probe, panda split design.panda (one file per part, when the user wants separate files), panda search KEYWORDS, panda inspect design.panda --json --set width=25, panda verify design.panda, panda sweep design.panda --param width=20:40:5, panda optimize design.panda --vary width,height --minimize volume --require checks.
-
-# Form
-""" + brief + """Use any supplied examples for technique, derive interfaces independently. When asked to compare forms, write two simple complete single-solid scripts in ideas/*.panda together in one shell command, or call build with concepts. Review the comparison and choose the stronger feasible silhouette before detailing. Keep functional checks during refinement. Inspect the final review sheet and fix visible problems.
-
-""" + workflow
+SHELL_TOOL = {
+    "name": "shell",
+    "description": (
+        "Run Bash/Python in /work (private sandbox, no network). Only .panda files outside ideas/ are saved; "
+        "other files persist as scratch. `panda` CLI is in PATH; topic docs are at /docs/panda-*/SKILL.md. "
+        "Pass `image` (relative PNG path, or array of up to 3) to inspect rendered images in the tool result."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "required": ["command"],
+        "properties": {
+            "command": {"type": "string"},
+            "image": {
+                "oneOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}, "maxItems": 3}],
+                "description": "Optional relative PNG path (or array of up to 3) to view right after command",
+            },
+            "full_res": {
+                "type": "boolean",
+                "description": "Set true only to inspect fine details at full native resolution instead of 672x476.",
+            },
+        },
+    },
+}
 
 
 def message(blocks):
     if isinstance(blocks, str):
         return blocks
-    return [dict(type="image", source=dict(type="base64", media_type=b["mimeType"], data=b["data"]))
-            if b["type"]=="image" else b for b in blocks]
+    return [
+        {"type": "image", "source": {"type": "base64", "media_type": b["mimeType"], "data": b["data"]}}
+        if b["type"] == "image" else b
+        for b in blocks
+    ]
 
 
 def text(s):
@@ -77,8 +81,11 @@ def files(root):
     """Exclude control files, symlinks and hidden directories from both directions."""
     for folder, dirs, names in os.walk(root):
         parent = Path(folder)
-        dirs[:] = [n for n in dirs if not n.startswith(".") and n not in ("node_modules", "target", "ideas")
-                   and not (parent / n).is_symlink()]
+        dirs[:] = [
+            n for n in dirs
+            if not n.startswith(".") and n not in ("node_modules", "target", "ideas")
+            and not (parent / n).is_symlink()
+        ]
         for n in sorted(names):
             f = parent / n
             if not n.startswith(".") and f.suffix.lower() in INPUTS and not f.is_symlink() and f.is_file():
@@ -86,6 +93,7 @@ def files(root):
 
 
 def revision(root):
+    import hashlib
     digest = hashlib.sha256()
     for f in sorted(files(root)):
         digest.update(os.fsencode(f) + b"\0")
@@ -94,46 +102,230 @@ def revision(root):
     return digest.hexdigest()
 
 
-def classify(request, existing):
-    s = request.lower()
-    if existing or re.search(r"\b(spacer|washer|shim|bushing|bolt|nut|adapter|replica|exact copy|calibration|coupon)\b", s):
-        return 0
-    if re.search(r"\b(design|make|model|build|create|draw|print|prototype|mockup)\b", s) is None and len(s.split()) < 3:
-        return 0
-    if re.search(r"\b(cute|sculpt\w*|styl\w*|organic|sleek|decorative|character|inspired|asymmetric|ergonomic|elegant|playful|fairing|lamp|vase|stand|dock|kettle|trophy|planter|toy|housing|enclosure|crown|finial)\b", s):
-        return 2
-    if re.search(r"\b(cube|cylinder|plate|block|box|disc|disk|ring)\b", s) and re.search(r"\d", s):
-        return 0
-    return 1
+# ------------------------------------------------------------ pure-stdlib PNG resize
 
 
-@functools.lru_cache(maxsize=48)
-def references(binary, stamp, query):
-    with tempfile.TemporaryDirectory() as d:
-        png = Path(d) / "refs.png"
-        r = subprocess.run([binary, "inspire", query, png], capture_output=True, timeout=30, check=True)
-        return r.stdout.decode(), png.read_bytes()
+def _paeth(a, b, c):
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    return b if pb <= pc else c
 
 
-def keywords(s):
-    words = re.findall(r"[a-z]+", s.lower())
-    mapping = {
-        "swept": "sweep", "wings": "spline", "spine": "loft", "flared": "revolve",
-        "belly": "revolve", "arched": "sweep", "flowing": "spline", "rounded": "fillet",
-        "asymmetric": "spline", "tapered": "draft", "sculpted": "curved", "crown": "waist",
-        "cradle": "support", "sliding": "lid", "handheld": "grip", "thumb": "ergonomic",
-        "threaded": "mounting", "slotted": "slots", "curvature": "spline", "playful": "character"}
-    return " ".join(sorted(set(mapping.get(w, w) for w in words if len(w) >= 3)))[:900]
+def _decode_png_rgb(data):
+    """Decode non-interlaced 8-bit RGB/RGBA PNGs using stdlib only; return (w, h, rgb_rows) or None."""
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return None
+    pos, idat = 8, bytearray()
+    w = h = depth = ctype = interlace = 0
+    while pos + 8 <= len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        kind = data[pos + 4:pos + 8]
+        chunk = data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if kind == b"IHDR":
+            w, h, depth, ctype, _, _, interlace = struct.unpack(">IIBBBBB", chunk)
+            if depth != 8 or ctype not in (2, 6) or interlace != 0:
+                return None
+        elif kind == b"IDAT":
+            idat.extend(chunk)
+        elif kind == b"IEND":
+            break
+    if w == 0 or h == 0:
+        return None
+    bpp = 3 if ctype == 2 else 4
+    stride = w * bpp
+    raw = zlib.decompress(bytes(idat))
+    if len(raw) != h * (stride + 1):
+        return None
+    rows = []
+    prev = bytearray(stride)
+    idx = 0
+    for _ in range(h):
+        flt = raw[idx]
+        idx += 1
+        row = bytearray(raw[idx:idx + stride])
+        idx += stride
+        if flt == 1:
+            for i in range(bpp, stride):
+                row[i] = (row[i] + row[i - bpp]) & 255
+        elif flt == 2:
+            for i in range(stride):
+                row[i] = (row[i] + prev[i]) & 255
+        elif flt == 3:
+            for i in range(stride):
+                a = row[i - bpp] if i >= bpp else 0
+                row[i] = (row[i] + ((a + prev[i]) >> 1)) & 255
+        elif flt == 4:
+            for i in range(stride):
+                a = row[i - bpp] if i >= bpp else 0
+                c = prev[i - bpp] if i >= bpp else 0
+                row[i] = (row[i] + _paeth(a, prev[i], c)) & 255
+        elif flt != 0:
+            return None
+        prev = row
+        if bpp == 4:
+            # Drop alpha channel into packed RGB.
+            rgb = bytearray(w * 3)
+            rgb[0::3] = row[0::4]
+            rgb[1::3] = row[1::4]
+            rgb[2::3] = row[2::4]
+            rows.append(rgb)
+        else:
+            rows.append(row)
+    return w, h, rows
 
 
-def sandbox_args(mirror, binary, library):
-    return ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
-            "--clearenv", "--setenv", "PATH", "/tools:/usr/bin:/bin", "--setenv", "LANG", "C.UTF-8",
-            "--setenv", "HOME", "/tmp", "--ro-bind", "/usr", "/usr",
-            "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", str(binary), "/tools/panda",
-            "--ro-bind", str(library), "/references", "--bind", str(mirror), "/work", "--chdir", "/work",
-            "/bin/bash", "--noprofile", "--norc", "-c"]
+def _encode_png_rgb(w, h, rows):
+    raw = bytearray()
+    for row in rows:
+        raw.append(0)
+        raw.extend(row)
+
+    def chunk(kind, payload):
+        crc = zlib.crc32(kind + payload) & 0xFFFFFFFF
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b"")
+
+
+def resize_png(png, max_dim=FREEHAND_MAX_DIM):
+    """Area-average downscale PNG bytes to fit max_dim (snapped to 28 px patches) using stdlib only."""
+    if not max_dim:
+        return png
+    try:
+        dec = _decode_png_rgb(png)
+        if dec is None:
+            return png
+        w, h, rows = dec
+        scale = min(1.0, max_dim[0] / w, max_dim[1] / h)
+        if scale >= 0.99:
+            return png
+        nw = max(28, min(w, int(round(w * scale / 28)) * 28))
+        nh = max(28, min(h, int(round(h * scale / 28)) * 28))
+        sx, sy = w / nw, h / nh
+        out = []
+        for y in range(nh):
+            y0 = int(y * sy)
+            y1 = max(y0 + 1, min(h, int((y + 1) * sy + 0.9999)))
+            src_rows = rows[y0:y1]
+            dst = bytearray(nw * 3)
+            for x in range(nw):
+                x0 = int(x * sx)
+                x1 = max(x0 + 1, min(w, int((x + 1) * sx + 0.9999)))
+                r = g = b = 0
+                cnt = (y1 - y0) * (x1 - x0)
+                x0b, x1b = x0 * 3, x1 * 3
+                for sr in src_rows:
+                    r += sum(sr[x0b:x1b:3])
+                    g += sum(sr[x0b + 1:x1b:3])
+                    b += sum(sr[x0b + 2:x1b:3])
+                o = x * 3
+                dst[o] = r // cnt
+                dst[o + 1] = g // cnt
+                dst[o + 2] = b // cnt
+            out.append(dst)
+        return _encode_png_rgb(nw, nh, out)
+    except Exception:
+        return png
+
+
+# ------------------------------------------------------------ diff-digest pruning
+
+
+def _parse_parts(digest):
+    parts, cur, buf = {}, None, []
+    for line in digest.splitlines():
+        m = re.match(r"^part\s+(\S+)", line)
+        if m:
+            if cur is not None:
+                parts[cur] = "\n".join(buf)
+            cur, buf = m.group(1), [line]
+        elif cur is not None:
+            if re.match(r"^(checks|note:|warning\[|error\[|untested:|partial:|built in )", line):
+                parts[cur] = "\n".join(buf)
+                cur, buf = None, []
+            else:
+                buf.append(line)
+    if cur is not None:
+        parts[cur] = "\n".join(buf)
+    return parts
+
+
+def compact_digest(digest, prev_parts):
+    """Collapse unchanged part feature lists and repeated boilerplate notes after the first build.
+    Never hides errors, warnings, checks, snaps, gaps, or changed parts."""
+    cur_parts = _parse_parts(digest)
+    if prev_parts is None:
+        return digest, cur_parts
+    out, in_part, skip = [], None, False
+    for line in digest.splitlines():
+        m = re.match(r"^part\s+(\S+)", line)
+        if m:
+            name = m.group(1)
+            in_part = name
+            if prev_parts.get(name) == cur_parts.get(name):
+                out.append(line + "  [unchanged]")
+                skip = True
+            else:
+                out.append(line)
+                skip = False
+            continue
+        if in_part is not None:
+            if re.match(r"^(checks|note:|warning\[|error\[|untested:|partial:|built in )", line):
+                in_part, skip = None, False
+            elif skip:
+                continue
+        if line.startswith("note: checked: ") or line.startswith("note: bill of materials:") or line.startswith("Form (advisory)"):
+            continue
+        out.append(line)
+    return "\n".join(out), cur_parts
+
+
+def extract_counts(output):
+    """Return (errors, warnings, failed_checks, built_flag) from a panda digest."""
+    m = re.search(r"built in [^\n]*?(\d+) errors?, (\d+) warnings?", output)
+    if not m:
+        return 0, 0, 0, 0
+    fails = len(re.findall(r"^\s*FAIL\b", output, re.M))
+    return int(m.group(1)), int(m.group(2)), fails, 1
+
+
+# ------------------------------------------------------------ platform sandbox seam
+
+
+def sandbox_args(mirror, binary, docs=None):
+    """Return the sandboxed shell command prefix for the current OS.
+
+    Linux uses Bubblewrap (`bwrap`). macOS (`sandbox-exec`) and Windows
+    (Job Object / AppContainer or WSL2+bwrap) can plug in here.
+    """
+    if not sys.platform.startswith("linux"):
+        raise RuntimeError(
+            f"Panda's sandboxed Freehand shell is currently implemented on Linux (bwrap); "
+            f"not yet implemented on {sys.platform}."
+        )
+    args = [
+        "/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
+        "--clearenv", "--setenv", "PATH", "/tools:/usr/bin:/bin", "--setenv", "LANG", "C.UTF-8",
+        "--setenv", "HOME", "/tmp", "--ro-bind", "/usr", "/usr",
+        "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", str(binary), "/tools/panda",
+    ]
+    if docs and Path(docs).is_dir():
+        args += ["--ro-bind", str(docs), "/docs"]
+    args += ["--bind", str(mirror), "/work", "--chdir", "/work", "/bin/bash", "--noprofile", "--norc", "-c"]
+    return args
+
+
+def unavailable_reason():
+    if not sys.platform.startswith("linux"):
+        return f"Panda's Freehand shell sandbox requires Linux Bubblewrap (`bwrap`); {sys.platform} sandbox is not implemented yet."
+    if not Path("/usr/bin/bwrap").is_file():
+        return "Panda's Freehand shell requires Bubblewrap (`/usr/bin/bwrap`). Install the `bubblewrap` package and try again."
+    return "Panda's Freehand shell sandbox (`bwrap`) failed to start. Ensure unprivileged user namespaces are enabled."
 
 
 @functools.lru_cache(maxsize=4)
@@ -142,54 +334,42 @@ def available(binary):
         return False
     try:
         with tempfile.TemporaryDirectory() as d:
-            r = subprocess.run(sandbox_args(d, binary, d) + ["python3 -V"], env={}, capture_output=True, timeout=5)
+            r = subprocess.run(sandbox_args(d, binary) + ["python3 -V"], env={}, capture_output=True, timeout=5)
             return r.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
 
 
+# ------------------------------------------------------------ session & MCP bridge
+
+
 class Session:
-    def __init__(self, binary, cwd, state, file=None):
+    def __init__(self, binary, cwd, state, file=None, docs=None):
         self.binary = Path(binary).resolve()
         self.root = Path(cwd).resolve()
         self.state = Path(state).resolve()
         self.state.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.file = file or "design.panda"
+        self.docs = str(Path(docs).resolve()) if docs and Path(docs).is_dir() else None
         self.path = self.root / self.file
         self.cfg = self.state / "turn.json"
         self.receipt = self.state / "receipt.json"
-        self.library = self.state / "references"
-        self.library.mkdir(exist_ok=True)
         self.mirror = self.state / "work"
         self.mirror.mkdir(exist_ok=True)
 
     def server(self):
-        return {"command": sys.executable, "args": ["-I", str(Path(__file__).resolve()),
-                str(self.binary), str(self.root), str(self.state), self.file]}
+        args = ["-I", str(Path(__file__).resolve()), str(self.binary), str(self.root), str(self.state), self.file]
+        if self.docs:
+            args += ["--docs", self.docs]
+        return {"command": sys.executable, "args": args}
 
     def start(self, request):
-        level = classify(request, self.path.is_file())
-        initial = revision(self.root)
-        save(self.cfg, {"level": level, "initial": initial, "file": self.file})
+        save(self.cfg, {"initial": revision(self.root), "file": self.file})
         save(self.receipt, {})
-        blocks = [text(request)]
-        if level:
-            try:
-                src, png = references(str(self.binary), self.binary.stat().st_mtime_ns, keywords(request))
-                (self.library / "examples.txt").write_text(src)
-                blocks += [text("Local form references. Borrow a technique only if useful.\n"+src), image(png)]
-            except (OSError, subprocess.SubprocessError):
-                blocks.append(text("Reference preview unavailable. Continue using the brief."))
-        if level == 2:
-            blocks.append(text("Explore at least two different silhouettes in this turn. Use build(concepts) "
-                               "or create ideas/a.panda and ideas/b.panda together with shell. "
-                               "Review the comparison before settling on the final form."))
-        if not available(str(self.binary)):
-            blocks.append(text("The private shell is unavailable here. Use Write, Edit and build."))
-        return blocks if len(blocks)>1 else request
+        return request
 
     def check(self):
-        """Run only on a changed project. Return a bounded correction or accept."""
+        """Lightweight universal clean-gate: zero cost when clean, one nudge on errors/warnings/failed checks."""
         if not self.cfg.exists():
             return []
         cfg = json.loads(self.cfg.read_text())
@@ -198,232 +378,179 @@ class Session:
             return []
         if not self.path.is_file():
             return [text(f"No {self.file} to verify. If creating a model, finish the requested file.")]
-        evidence = json.loads(self.receipt.read_text())
-        missing = []
-        blocks = []
-        if cfg["level"] == 2 and not evidence.get("alternatives"):
-            missing.append("Compare two distinct forms using build(concepts) or ideas/*.panda, then retain the stronger feasible design.")
-        if evidence.get("revision") != now or not evidence.get("view"):
-            with tempfile.TemporaryDirectory() as d:
-                png = Path(d) / "review.png"
-                r = subprocess.run([self.binary, "render", self.file, png, "--review"], cwd=self.root,
-                                   text=True, capture_output=True, timeout=120)
-                blocks.append(text((r.stdout+r.stderr)[-6000:]))
-                if png.exists():
-                    blocks.append(image(png.read_bytes()))
-                evidence.update(revision=now, clean=r.returncode==0, view=png.exists())
-                save(self.receipt, evidence)
-                missing.append("Inspect the current revision below. Keep it if it meets the brief.")
-        if not evidence.get("clean"):
-            missing.append("Address remaining diagnostics or failed checks. Preserve functional checks. Disclose unresolved issues.")
-        if not missing:
+        r = subprocess.run([self.binary, "build", self.file, "--json"], cwd=self.root,
+                           text=True, capture_output=True, timeout=120)
+        try:
+            data = json.loads(r.stdout)
+        except json.JSONDecodeError:
+            return [text(f"{self.file} did not build cleanly. Fix and verify before finishing.\n{(r.stdout + r.stderr)[-2000:]}")]
+        errs = data.get("errors", 0)
+        warns = data.get("warnings", 0)
+        parts = [p for p in data.get("parts", []) if not p.get("reference")]
+        failed = [c.get("text", "") for c in data.get("checks", []) if c.get("pass") is False]
+        codes = [d.get("code", "") for d in data.get("diags", [])]
+        if errs == 0 and warns == 0 and parts and not failed:
+            save(self.receipt, {"revision": now, "clean": True})
             return []
-        return [text("Final review. "+" ".join(missing))]+blocks
-
-
-def pixels(block):
-    """Decode only Panda's own unfiltered RGB8 PNGs."""
-    png = base64.b64decode(block["data"])
-    w,h = struct.unpack(">II",png[16:24])
-    raw = zlib.decompress(png[41:41+int.from_bytes(png[33:37],"big")])
-    return w,h,raw
-
-
-def distinct(block, threshold=0.08):
-    """At least two columns whose ink differs by `threshold` of their combined ink.
-
-    The product render is included, so flat objects that differ only in plan
-    still count. Measured on real sheets: identical 0.00, near-duplicate 0.07,
-    deliberate alternatives 0.12 to 0.29."""
-    w,h,raw = pixels(block)
-    stride = 3*w+1
-    cols = []
-    for x in range(0,w-459,460):
-        # Skip the column letter. Background is near white; models and silhouettes are darker.
-        mask = [min(raw[p:p+3])<200 for y in range(60,h,3) for i in range(0,460,3) for p in (y*stride+1+3*(x+i),)]
-        def apart(c):
-            union = sum(a or b for a,b in zip(mask,c))
-            return sum(a!=b for a,b in zip(mask,c)) > threshold*union
-        if any(mask) and all(apart(c) for c in cols):
-            cols.append(mask)
-    return len(cols)>=2
-
-
-def clean_digest(digest):
-    return bool(re.search(r"built in [^\n]*, 0 errors?, 0 warnings?",digest)) and not re.search(r"FAILED|\d+ not run",digest)
+        save(self.receipt, {"revision": now, "clean": False})
+        return [text(
+            f"{self.file} has {errs} errors, {warns} warnings, {len(failed)} failed checks ({codes}). "
+            "Fix them and verify before finishing."
+        )]
 
 
 class Bridge:
     def __init__(self, session):
         self.s = session
-        self.child = None
-        self.fingerprint = None
-        self.last_revision = None
+        self.prev_parts = None
+        self.t0 = time.monotonic()
+        self.calls = 0
+        self.builds = 0
+        self.last_err = 0
+        self.last_warn = 0
 
-    def native(self, request):
-        if not self.child or self.child.poll() is not None:
-            self.child = subprocess.Popen([self.s.binary,"mcp"],cwd=self.s.root,env={"LANG":"C.UTF-8"},
-                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-        self.child.stdin.write(json.dumps(request,ensure_ascii=False)+"\n")
-        self.child.stdin.flush()
-        return json.loads(self.child.stdout.readline())
-
-    def build(self, args):
-        s = self.s
-        evidence = json.loads(s.receipt.read_text())
-        # Drop empty options; models sometimes send concepts as "null" or as a JSON string.
-        args = {k: v for k, v in args.items() if v not in (None, "", "null", [])}
-        if isinstance(args.get("concepts"), str):
-            try:
-                args["concepts"] = json.loads(args["concepts"])
-            except ValueError:
-                pass
-        study = "concepts" in args or "inspire" in args
-        review = not study and not any(k in args for k in ("view","part","section","highlight","pose","style","apart"))
-        if not study:
-            file = args.get("file") or s.file
-            path = (s.root/file).resolve()
-            if not path.is_relative_to(s.root) or path.suffix!=".panda":
-                raise ValueError("Choose a .panda file in the design folder")
-            args = {**args,"file":str(path.relative_to(s.root)),"review":review}
-            before = revision(s.root)
-        request = {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"build","arguments":args}}
-        result = self.native(request)["result"]
-        content = result["content"]
-        if result.get("isError"):
-            return content
-        pic = next((c for c in content if c["type"]=="image"),None)
-        digest = content[0]["text"]
-        if study:
-            if "concepts" in args and pic:
-                if distinct(pic) and "error[" not in digest:
-                    evidence["alternatives"] = True
-                    save(s.receipt,evidence)
-                    content.insert(0,text("Compared distinct silhouettes. Choose one and develop it."))
-                else:
-                    content.insert(0,text("Comparison incomplete. Use two valid, visibly different silhouettes."))
-            return content
-        if review and path==(s.root/s.file).resolve() and revision(s.root)==before:
-            clean = clean_digest(digest)
-            if pic:
-                _,_,raw = pixels(pic)
-                sample=raw[::97]
-                if self.fingerprint and len(sample)==len(self.fingerprint):
-                    changed=sum(abs(a-b)>22 for a,b in zip(sample,self.fingerprint))/len(sample)
-                    if changed<0.006 and clean and evidence.get("view"):
-                        content.remove(pic)
-                        content.append(text("View nearly unchanged. Reusing previous sheet. Request view or style for a close look."))
-                    else:
-                        self.fingerprint=sample
-                else:
-                    self.fingerprint=sample
-                if pic in content:
-                    content.insert(0,text(SHEET))
-            evidence.update(revision=before,clean=clean,view=bool(pic))
-            save(s.receipt,evidence)
-        return content
+    def _meter(self):
+        elapsed = time.monotonic() - self.t0
+        return text(f"[meter: call {self.calls} | {elapsed:.1f}s elapsed | {self.builds} builds | last: {self.last_err} err, {self.last_warn} warn]")
 
     def shell(self, args):
         import resource
         s = self.s
         if not available(str(s.binary)):
-            raise ValueError("Private shell unavailable. Use Write, Edit and build.")
-        # A fresh copy prevents an untrusted script from writing through a symlink
-        # in a scratch tree retained from a previous command.
+            raise ValueError(unavailable_reason())
+        # Refresh mirror from project so scripts cannot write through stale symlinks.
         src = set(files(s.root))
-        for f in set(files(s.mirror))-src:
-            (s.mirror/f).unlink()
-        original={}
+        for f in set(files(s.mirror)) - src:
+            (s.mirror / f).unlink()
+        original = {}
         for f in src:
-            target=s.mirror/f
-            if target.resolve()!=target or target.is_symlink():
+            target = s.mirror / f
+            if target.resolve() != target or target.is_symlink():
                 raise ValueError("Symlinks are not supported in the design mirror")
-            target.parent.mkdir(parents=True,exist_ok=True)
+            target.parent.mkdir(parents=True, exist_ok=True)
             if target.exists():
                 target.unlink()
-            shutil.copyfile(s.root/f,target)
-            if f.suffix==".panda":
-                original[f]=target.read_bytes()
-        cmd=sandbox_args(s.mirror,s.binary,s.library)+[args["command"]]
+            shutil.copyfile(s.root / f, target)
+            if f.suffix == ".panda":
+                original[f] = target.read_bytes()
+
+        cmd = sandbox_args(s.mirror, s.binary, docs=s.docs) + [args["command"]]
+        self.calls += 1
+
         def limits():
-            for key,n in [(resource.RLIMIT_FSIZE,64<<20),(resource.RLIMIT_CPU,90),
-                          (resource.RLIMIT_NOFILE,256),(resource.RLIMIT_AS,4<<30)]:
-                resource.setrlimit(key,(n,n))
+            for key, n in [
+                (resource.RLIMIT_FSIZE, 64 << 20),
+                (resource.RLIMIT_CPU, 90),
+                (resource.RLIMIT_NOFILE, 256),
+                (resource.RLIMIT_AS, 4 << 30),
+            ]:
+                resource.setrlimit(key, (n, n))
+
         with tempfile.TemporaryFile() as log:
-            proc=subprocess.run(cmd,env={},stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,
-                                preexec_fn=limits,timeout=100)
-            size=log.tell()
-            log.seek(max(0,size-14000))
-            output=log.read().decode(errors="replace")
-        content=[text(f"Shell exit {proc.returncode}\n"+("…truncated…\n" if size>14000 else "")+output)]
-        changes=[]
+            proc = subprocess.run(
+                cmd, env={}, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                preexec_fn=limits, timeout=100,
+            )
+            size = log.tell()
+            log.seek(max(0, size - 14000))
+            output = log.read().decode(errors="replace")
+
+        errs, warns, _, built = extract_counts(output)
+        if built:
+            self.builds += 1
+            self.last_err = errs
+            self.last_warn = warns
+            m_pos = re.search(r"^(?:[^\n]+\n)?built in [^\n]*", output, re.M)
+            if m_pos:
+                pruned, cur_parts = compact_digest(output[m_pos.start():], self.prev_parts)
+                self.prev_parts = cur_parts
+                output = output[:m_pos.start()] + pruned
+
+        content = [text(f"Shell exit {proc.returncode}\n" + ("…truncated…\n" if size > 14000 else "") + output)]
+
+        changes = []
         for f in files(s.mirror):
-            if f.suffix!=".panda":
+            if f.suffix != ".panda":
                 continue
-            source=s.mirror/f
-            if source.stat().st_size>MAX_FILE:
+            source = s.mirror / f
+            if source.stat().st_size > MAX_FILE:
                 raise ValueError(f"{f} exceeds 8 MiB")
-            data=source.read_bytes()
-            if original.get(f)==data:
+            data = source.read_bytes()
+            if original.get(f) == data:
                 continue
-            target=s.root/f
-            if target.resolve()!=target or target.is_symlink() or (target.read_bytes() if target.exists() else None)!=original.get(f):
+            target = s.root / f
+            if target.resolve() != target or target.is_symlink() or (target.read_bytes() if target.exists() else None) != original.get(f):
                 raise ValueError(f"{f} changed outside shell. Re-read it first.")
-            changes.append((target,data))
-        for path,data in changes:
-            path.parent.mkdir(parents=True,exist_ok=True)
-            with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as tmp:
+            changes.append((target, data))
+        for path, data in changes:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
                 tmp.write(data)
             Path(tmp.name).replace(path)
-        ideas=s.mirror/"ideas"
-        scripts=[]
-        if ideas.is_dir() and not ideas.is_symlink():
-            for f in sorted(ideas.glob("*.panda"))[:3]:
-                if not f.is_symlink() and f.is_file() and f.stat().st_size<=32000:
-                    scripts.append(f.read_text())
-        if len(scripts)>=2 and scripts!=getattr(self,"previous_ideas",None):
-            content.extend(self.build({"concepts":scripts}))
-            self.previous_ideas=scripts
         if changes:
-            content.append(text("Saved "+", ".join(str(path.relative_to(s.root)) for path,_ in changes)))
-            if s.path.is_file():
-                content.extend(self.build({}))
+            content.append(text("Saved " + ", ".join(str(path.relative_to(s.root)) for path, _ in changes)))
+
         if args.get("image"):
-            path=(s.mirror/args["image"]).resolve()
-            if not path.is_relative_to(s.mirror) or not path.is_file() or path.stat().st_size>3<<20:
-                raise ValueError("Choose a workspace PNG under 3 MiB.")
-            png=path.read_bytes()
-            if not png.startswith(b"\x89PNG\r\n\x1a\n"):
-                raise ValueError("Expected a PNG")
-            content.append(image(png))
+            raw_img = args["image"]
+            img_list = [raw_img] if isinstance(raw_img, str) else list(raw_img)
+            for rel in img_list[:3]:
+                path = (s.mirror / rel).resolve()
+                if not path.is_relative_to(s.mirror) or not path.is_file() or path.stat().st_size > MAX_IMAGE:
+                    content.append(text(f"(image not found or invalid: {rel})"))
+                    continue
+                png = path.read_bytes()
+                if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+                    content.append(text(f"(not a PNG: {rel})"))
+                    continue
+                content.append(image(png if args.get("full_res") else resize_png(png)))
+
+        content.append(self._meter())
         return content
 
-    def handle(self,req):
+    def handle(self, req):
         if "id" not in req:
             return None
-        if req["method"]=="tools/call":
-            call=req["params"]
+        method = req["method"]
+        if method == "initialize":
+            pv = (req.get("params") or {}).get("protocolVersion") or "2025-06-18"
+            return {
+                "jsonrpc": "2.0", "id": req["id"],
+                "result": {
+                    "protocolVersion": pv,
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "panda", "version": "0.2-freehand"},
+                },
+            }
+        if method == "tools/list":
+            return {"jsonrpc": "2.0", "id": req["id"], "result": {"tools": [SHELL_TOOL]}}
+        if method == "tools/call":
+            call = req["params"]
             try:
-                fn={"shell":self.shell,"build":self.build}[call["name"]]
-                result={"content":fn(call.get("arguments",{}))}
+                if call["name"] != "shell":
+                    raise ValueError(f"Unknown tool: {call['name']}")
+                result = {"content": self.shell(call.get("arguments", {}))}
             except Exception as e:
-                result={"content":[text(str(e))],"isError":True}
-            return {"jsonrpc":"2.0","id":req["id"],"result":result}
-        resp=self.native(req)
-        if req["method"]=="tools/list" and available(str(self.s.binary)):
-            resp["result"]["tools"].append(SHELL_TOOL)
-        return resp
+                result = {"content": [text(str(e))], "isError": True}
+            return {"jsonrpc": "2.0", "id": req["id"], "result": result}
+        if method == "ping":
+            return {"jsonrpc": "2.0", "id": req["id"], "result": {}}
+        return {"jsonrpc": "2.0", "id": req["id"], "error": {"code": -32601, "message": f"no method {method}"}}
 
 
-if __name__=="__main__":
-    bridge=Bridge(Session(*sys.argv[1:]))
-    try:
-        for line in sys.stdin:
-            response=bridge.handle(json.loads(line))
-            if response:
-                print(json.dumps(response),flush=True)
-    finally:
-        if bridge.child:
-            bridge.child.stdin.close()
-            bridge.child.wait()
-
+if __name__ == "__main__":
+    argv = sys.argv[1:]
+    docs = None
+    pos = []
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--docs" and i + 1 < len(argv):
+            docs = argv[i + 1]
+            i += 2
+        else:
+            pos.append(argv[i])
+            i += 1
+    bridge = Bridge(Session(*pos, docs=docs))
+    for line in sys.stdin:
+        response = bridge.handle(json.loads(line))
+        if response:
+            print(json.dumps(response), flush=True)

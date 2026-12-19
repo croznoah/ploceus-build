@@ -35,7 +35,7 @@ fi
 cp "$ui/agent/panda_agent.py" "$ui/agent/workbench.py" "$ui/agent/requirements.txt" "$out/agent/"
 # -L: the skills are copied, not linked back into the source tree.
 cp -RL "$repo/agent-eval/kit/skills" "$out/kit/"
-cp "$repo/agent-eval/kit/system.md" "$out/kit/"
+cp "$repo/agent-eval/kit/system_freehand.md" "$out/kit/"
 
 echo "Assembled $out:"
 (cd "$out" && find . -maxdepth 2 | sort)
