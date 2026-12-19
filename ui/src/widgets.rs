@@ -1087,16 +1087,16 @@ pub fn field(ui: &mut Ui, rect: Rect, value: &mut String, hint: &str) -> Respons
 pub enum MenuItem {
     /// `image`: a picture (texture and its size) drawn in place of the icon, e.g. a part's render.
     /// `sub`: a submenu, opened beside the item when it is hovered.
-    Item { icon: Option<Icon>, image: Option<(egui::TextureId, Vec2)>, label: String, note: Option<String>, shortcut: Option<String>, checked: bool, danger: bool, disabled: bool, sub: Vec<MenuItem> },
+    Item { icon: Option<Icon>, image: Option<(egui::TextureId, Vec2)>, label: String, note: Option<String>, shortcut: Option<String>, checked: bool, danger: bool, disabled: bool, sub: Vec<MenuItem>, glyph: Option<Color32> },
     Sep,
 }
 
 impl MenuItem {
     pub fn new(icon: impl Into<Icon>, label: impl Into<String>) -> Self {
-        MenuItem::Item { icon: Some(icon.into()), image: None, label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false, sub: vec![] }
+        MenuItem::Item { icon: Some(icon.into()), image: None, label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false, sub: vec![], glyph: None }
     }
     pub fn plain(label: impl Into<String>) -> Self {
-        MenuItem::Item { icon: None, image: None, label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false, sub: vec![] }
+        MenuItem::Item { icon: None, image: None, label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false, sub: vec![], glyph: None }
     }
     pub fn note(mut self, n: impl Into<String>) -> Self {
         if let MenuItem::Item { note, .. } = &mut self {
@@ -1111,6 +1111,20 @@ impl MenuItem {
         self
     }
     /// Show a picture in place of the icon (none: keep the icon).
+    /// A recent design's picture: its render, or the placeholder glyph.
+    pub fn thumb(self, th: crate::home::Thumb) -> Self {
+        match th {
+            crate::home::Thumb::Image(tex, size) => self.image(Some((tex, size))),
+            crate::home::Thumb::Placeholder(c) => self.glyph(c),
+        }
+    }
+    /// The design placeholder glyph, in colour `c`, in place of the icon.
+    pub fn glyph(mut self, c: Color32) -> Self {
+        if let MenuItem::Item { glyph, .. } = &mut self {
+            *glyph = Some(c);
+        }
+        self
+    }
     pub fn image(mut self, img: Option<(egui::TextureId, Vec2)>) -> Self {
         if let MenuItem::Item { image, .. } = &mut self
             && img.is_some()
@@ -1198,12 +1212,12 @@ fn menu_panel(ctx: &egui::Context, id: Id, pos: Pos2, pivot: Align2, items: &[Me
         for it in items {
             match it {
                 MenuItem::Sep => heights.push(11.0),
-                MenuItem::Item { icon, image, label, note, shortcut, checked, sub, .. } => {
+                MenuItem::Item { icon, image, label, note, shortcut, checked, sub, glyph, .. } => {
                     let mut iw = 24.0 + text_width(ui, label, font.clone());
                     if let Some(n) = note {
                         iw = iw.max(24.0 + text_width(ui, n, small.clone()));
                     }
-                    if image.is_some() {
+                    if image.is_some() || glyph.is_some() {
                         iw += 42.0;
                     } else if icon.is_some() {
                         iw += 25.0;
@@ -1235,7 +1249,7 @@ fn menu_panel(ctx: &egui::Context, id: Id, pos: Pos2, pivot: Align2, items: &[Me
                     MenuItem::Sep => {
                         p.hline(rect.left() + 12.0..=rect.right() - 12.0, y + 5.5, Stroke::new(1.0, t.line));
                     }
-                    MenuItem::Item { icon, image, label, note, shortcut, checked, danger, disabled, sub } => {
+                    MenuItem::Item { icon, image, label, note, shortcut, checked, danger, disabled, sub, glyph } => {
                         let resp = ui.interact(r, ui.scope_id().with(("mi", i)), if *disabled { Sense::hover() } else { Sense::click() });
                         if resp.hovered() {
                             out.hovered = Some(i);
@@ -1255,6 +1269,9 @@ fn menu_panel(ctx: &egui::Context, id: Id, pos: Pos2, pivot: Align2, items: &[Me
                             let k = (32.0 / size.x).min(30.0 / size.y) * 1.28;
                             let ir = Rect::from_center_size(pos2(x + 16.0, r.center().y), *size * k);
                             p.image(*tex, ir, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(op));
+                            x += 42.0;
+                        } else if let Some(c) = glyph {
+                            crate::home::placeholder(p, *c, Rect::from_center_size(pos2(x + 16.0, r.center().y), vec2(32.0, 30.0)), 24.0);
                             x += 42.0;
                         } else if let Some(icn) = icon {
                             icons::paint(p, *icn, pos2(x + 7.5, r.center().y), 15.0, ic);

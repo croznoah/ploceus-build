@@ -1083,6 +1083,7 @@ impl eframe::App for App {
                 }
             }
         }
+        crate::home::pump_thumbs(self, ctx);
         self.poll_docs(ctx);
         self.editor.chat.poll(ctx);
         for (id, path) in std::mem::take(&mut self.editor.chat.files) {

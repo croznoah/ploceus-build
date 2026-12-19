@@ -21,6 +21,114 @@ pub struct HomeState {
     pub hero_rects: Vec<(u32, HeroOld)>,
     /// The recent designs, loaded on first show.
     recent: Option<Vec<PathBuf>>,
+    /// Renders of recent designs that aren't open, by file and its change time.
+    thumbs: std::collections::HashMap<PathBuf, (Option<std::time::SystemTime>, RecentThumb)>,
+}
+
+enum RecentThumb {
+    Building,
+    /// A render (the target is held only to keep its texture alive).
+    Ready(egui::TextureId, egui::Vec2, #[allow(dead_code)] std::sync::Arc<crate::viewer::Target>),
+    /// Nothing to draw (no parts, or it doesn't build): the placeholder.
+    Empty,
+}
+
+/// How a recent design is pictured: its render, or the placeholder glyph in a colour.
+#[derive(Clone, Copy)]
+pub enum Thumb {
+    Image(egui::TextureId, egui::Vec2),
+    Placeholder(Color32),
+}
+
+/// Recent designs built off the main thread, waiting to be rendered.
+static BUILT: std::sync::Mutex<Vec<(PathBuf, Option<crate::real::Build>)>> = std::sync::Mutex::new(Vec::new());
+
+fn modified(path: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+/// The colour a design's placeholder takes before it is open.
+fn placeholder_theme() -> Color32 {
+    crate::theme::hex(crate::theme::SWATCHES[0].1)
+}
+
+/// How to picture the recent design at `path`: an open design's own thumbnail,
+/// else a render of the file (built in the background the first time it is
+/// asked for, or after the file changed), else the placeholder.
+pub fn recent_thumb(app: &mut App, path: &Path) -> Thumb {
+    if let Some(pr) = app.projects.iter().find(|pr| pr.file.as_deref() == Some(path)) {
+        return match crate::drive_thumbs::get(pr) {
+            Some((tex, size)) => Thumb::Image(tex, size),
+            None => Thumb::Placeholder(pr.theme),
+        };
+    }
+    let when = modified(path);
+    match app.home.thumbs.get(path) {
+        Some((w, RecentThumb::Ready(tex, size, _))) if *w == when => return Thumb::Image(*tex, *size),
+        Some((w, _)) if *w == when => return Thumb::Placeholder(placeholder_theme()),
+        _ => {}
+    }
+    app.home.thumbs.insert(path.to_path_buf(), (when, RecentThumb::Building));
+    let path = path.to_path_buf();
+    std::thread::spawn(move || {
+        let build = std::fs::read_to_string(&path).ok().map(|src| crate::real::build(&src, &path));
+        BUILT.lock().unwrap().push((path, build));
+    });
+    Thumb::Placeholder(placeholder_theme())
+}
+
+/// Render the recent designs whose builds came in (each once), and start on the
+/// recent list the first time, so the renders are ready when they're shown.
+pub fn pump_thumbs(app: &mut App, ctx: &egui::Context) {
+    if app.home.thumbs.is_empty() {
+        for (path, _) in recent(app).into_iter().take(10) {
+            recent_thumb(app, &path);
+        }
+    }
+    let done = std::mem::take(&mut *BUILT.lock().unwrap());
+    if done.is_empty() {
+        return;
+    }
+    let ppp = ctx.pixels_per_point().max(1.0) * 1.5;
+    for (path, build) in done {
+        let kind = build.filter(|b| b.parts.iter().any(|q| !q.reference)).map(crate::real::register);
+        let thumb = match (kind, app.renderer.as_mut(), app.rs.as_ref()) {
+            (Some(k), Some(renderer), Some(rs)) => {
+                let (target, size) = renderer.thumbnail(rs, k, placeholder_theme(), 64.0, ppp);
+                match target.tex {
+                    Some(tex) => RecentThumb::Ready(tex, size, std::sync::Arc::new(target)),
+                    None => RecentThumb::Empty,
+                }
+            }
+            _ => RecentThumb::Empty,
+        };
+        if let Some(slot) = app.home.thumbs.get_mut(&path) {
+            slot.1 = thumb;
+        }
+    }
+    ctx.request_repaint();
+}
+
+/// Draw `thumb` fitted in `rect` (`glyph`: the placeholder's size).
+pub fn paint_thumb(p: &egui::Painter, thumb: Thumb, rect: Rect, glyph: f32) {
+    match thumb {
+        Thumb::Image(tex, ts) => {
+            let s = (rect.width() / ts.x).min(rect.height() / ts.y);
+            let r = Rect::from_center_size(rect.center(), ts * s);
+            p.image(tex, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        }
+        Thumb::Placeholder(th) => placeholder(p, th, rect, glyph),
+    }
+}
+
+/// The placeholder glyph of a design with nothing to show yet, in its colour.
+pub fn placeholder(p: &egui::Painter, th: Color32, rect: Rect, glyph: f32) {
+    let surface = mix(th, 0.06, Color32::WHITE);
+    let bg3 = mix(th, 0.32, Color32::WHITE);
+    let muted = mix(th, 0.80, INK);
+    let size = glyph.min(rect.height()).min(rect.width());
+    let r = Rect::from_center_size(rect.center(), vec2(size, size));
+    icons::object_glyph(p, r, surface, bg3, mix(bg3, 0.7, muted), mix(bg3, 0.5, muted), alpha(muted, 0.7));
 }
 
 /// The column's width, as in the page it is modelled on.
@@ -64,7 +172,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     // ------------------------------------------------ logo and line
     icons::logo(&p, Rect::from_min_size(pos2(left, y), vec2(52.0, 52.0)), 112.0);
     y += 52.0 + 22.0;
-    put(&p, pos2(left, y), Align2::LEFT_TOP, galley(ui, "Design printable parts with your own agent", sans(17.0, 600), t.h_ink));
+    put(&p, pos2(left, y), Align2::LEFT_TOP, galley(ui, "Design printable parts with agents", sans(17.0, 600), t.h_ink));
     y += 26.0 + 26.0;
 
     // ------------------------------------------------ actions
@@ -105,6 +213,13 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
     let mut ry = card.top() + 4.0;
     let mut forget = None;
+    // Faint rules between the rows, from the text's edge (drawn first: a hovered
+    // row's highlight covers them).
+    for i in 1..rows {
+        let y = ry + 56.0 * i as f32;
+        let x0 = card.left() + 4.0 + 10.0 + 38.0 + 12.0;
+        widgets::hline(&p, x0, card.right() - 14.0, y.round() + 0.5, alpha(t.h_line, 0.7));
+    }
     for path in recent.iter().take(SHOWN) {
         let r = Rect::from_min_size(pos2(card.left() + 4.0, ry), vec2(card.width() - 8.0, 56.0));
         match recent_row(app, ui, &t, r, path) {
@@ -157,12 +272,9 @@ fn recent_row(app: &mut App, ui: &mut Ui, t: &Theme, r: Rect, path: &Path) -> Op
     });
     let tp = hero.as_ref().unwrap_or(&p);
     tp.rect(thumb, cr(9.0), t.h_bg, Stroke::new(1.0, t.h_line), StrokeKind::Inside);
-    match &project {
-        Some(pr) => draw_thumb(tp, pr, thumb.shrink(5.0), 24.0),
-        None => icons::paint(tp, icons::FILE_BOX, thumb.center(), 18.0, t.h_muted),
-    }
-    let name = path.file_stem().map(|s| s.to_string_lossy().replace(['_', '-'], " ")).unwrap_or_default();
-    let title = project.as_ref().map(|pr| pr.title.clone()).unwrap_or(name);
+    let pic = recent_thumb(app, path);
+    paint_thumb(tp, pic, thumb.shrink(5.0), 24.0);
+    let title = project.as_ref().map(|pr| pr.title.clone()).unwrap_or_else(|| file_title(path));
     let folder = path.parent().map(|d| tilde(d)).unwrap_or_default();
     let tx = thumb.right() + 12.0;
     let right = r.right() - 44.0 - if open { 60.0 } else { 0.0 };
@@ -292,10 +404,36 @@ pub fn recent(app: &mut App) -> Vec<(PathBuf, String)> {
                 .iter()
                 .find(|pr| pr.file.as_deref() == Some(path.as_path()))
                 .map(|pr| pr.title.clone())
-                .unwrap_or_else(|| path.file_stem().map(|s| s.to_string_lossy().replace(['_', '-'], " ")).unwrap_or_default());
+                .unwrap_or_else(|| file_title(&path));
             (path, title)
         })
         .collect()
+}
+
+/// A design file's title, from its `design name "Title"` line (else its file name).
+pub fn file_title(path: &Path) -> String {
+    // Read once per change of the file: it is asked for every frame.
+    thread_local! {
+        static TITLES: std::cell::RefCell<std::collections::HashMap<PathBuf, (Option<std::time::SystemTime>, String)>> = Default::default();
+    }
+    let when = modified(path);
+    if let Some(t) = TITLES.with(|c| c.borrow().get(path).filter(|e| e.0 == when).map(|e| e.1.clone())) {
+        return t;
+    }
+    let title = read_title(path);
+    TITLES.with(|c| c.borrow_mut().insert(path.to_path_buf(), (when, title.clone())));
+    title
+}
+
+fn read_title(path: &Path) -> String {
+    let from_file = std::fs::read_to_string(path).ok().and_then(|src| {
+        src.lines().map(str::trim).find(|l| l.starts_with("design ")).and_then(|l| {
+            let a = l.find('"')?;
+            let b = l[a + 1..].find('"')? + a + 1;
+            Some(l[a + 1..b].trim().to_string()).filter(|t| !t.is_empty())
+        })
+    });
+    from_file.unwrap_or_else(|| path.file_stem().map(|s| s.to_string_lossy().replace(['_', '-'], " ")).unwrap_or_default())
 }
 
 /// Open a design by its path (File ▸ Open recent).

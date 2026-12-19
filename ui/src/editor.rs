@@ -280,7 +280,7 @@ fn header(app: &mut App, ui: &mut Ui, rect: Rect) {
     let right = if chrome::is_mac() { rect.right() - 14.0 } else { wc_left - 10.0 };
 
     // Left: the logo and the menus.
-    let mut x = rect.left() + INSET + 6.0;
+    let mut x = rect.left() + INSET;
     if chrome::is_mac() {
         x = x.max(rect.left() + chrome::LIGHTS);
     }
@@ -349,10 +349,16 @@ fn header(app: &mut App, ui: &mut Ui, rect: Rect) {
         widgets::text(ui, &p, rects[i].center(), Align2::CENTER_CENTER, label, font.clone(), fg);
     }
     menu_picks(app, ui.ctx());
+    if app.menu_open(MENUS[0].0) {
+        let items = file_items(app);
+        if let Some((m, _)) = &mut app.menu {
+            m.items = items;
+        }
+    }
 
     // The tabs row: the open designs, scrolled sideways when they overflow.
     let _ = right;
-    let strip = Rect::from_min_max(pos2(rect.left() + INSET + 3.0, tabs_row.top()), pos2(rect.right() - INSET, tabs_row.bottom()));
+    let strip = Rect::from_min_max(pos2(rect.left() + INSET - 3.0, tabs_row.top()), pos2(rect.right() - INSET, tabs_row.bottom()));
     design_tabs(app, ui, strip);
 }
 
@@ -384,7 +390,8 @@ fn file_items(app: &mut App) -> Vec<MenuItem> {
         .take(10)
         .map(|(path, title)| {
             let open = file.as_deref() == Some(path.as_path());
-            MenuItem::plain(title).note(path.parent().map(crate::home::short_path).unwrap_or_default()).checked(open)
+            let pic = crate::home::recent_thumb(app, &path);
+            MenuItem::plain(title).thumb(pic).note(path.parent().map(crate::home::short_path).unwrap_or_default()).checked(open)
         })
         .collect();
     if recent.is_empty() {
