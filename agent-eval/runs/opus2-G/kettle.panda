@@ -1,0 +1,26 @@
+design kettle "Tea kettle scale study - solid exterior mockup"
+// Shape: a low, squat belly that swells wide near the base, with a spout and an overhead arch that both rise from its shoulder.
+// Needs: about 130 mm tall overall; low full belly; spout rising from the lower belly to above the shoulder;
+//   an arched overhead handle with daylight beneath it (finger room of 25 mm or more over the lid knob);
+//   one solid, no cavity, bore or lid mechanism; stands flat on its base.
+
+param belly_r = 72 in 55..85
+param body_h  = 78 in 60..90
+param top_z   = 124 in 110..135     // handle centreline peak
+
+part kettle material PLA {
+  belly  = revolve(polygon([0, 0], [56, 0], spline([belly_r, 18], [belly_r - 4, 42], [46, 68]), [28, body_h], [0, body_h]))
+  lid    = add cylinder(d: 58, h: 3) on belly.top
+  knob   = add loft(circle(d: 12), circle(d: 18), circle(d: 10), at: [0, 7, 11]) on lid.top
+  spout  = add loft(circle(d: 30), circle(d: 18), circle(d: 11),
+             at: [[48, 0, 16], [86, 0, 52], [104, 0, 92]]) at {x: 0, y: 0, z: 0}
+  handle = add sweep(rect(12, 9, r: 4),
+             along: spline([-43, 0, 62], [-39, 0, 104], [0, 0, top_z], [39, 0, 104], [43, 0, 62])) at {x: 0, y: 0, z: 0}
+  foot   = fillet belly.bottom.edges 3
+}
+
+check single_solid(kettle)
+check height(kettle) <= 135
+check height(kettle) >= 125
+check looks("a squat kettle: wide low belly, spout rising to the right, arched handle over the top with open space under it",
+  seen: "front: wide squat dome-shouldered belly, slim spout curving up to the right ending above the lid line, round arch handle over the lid with clear space above the knob; side: low rounded belly, handle a thin upright post")

@@ -1,0 +1,47 @@
+design charge_dock "Nightstand dock: phone and earbud case stand in matching cradles, cables exit the back"
+
+// Requirements
+// - phone (75x8.5x150, USB-C bottom centre) stands in a cradle, screen visible, USB-C plug reaches its port from below
+// - earbud case (46x22x60, USB-C bottom) stands upright beside it, plug from below
+// - cables leave through open channels under the base, so they run out behind and not over the front
+// - stable, one solid, wall >= 1.6
+// Form: a low plinth carrying two blocks; mass sits under each device, the earbud block is the shorter sibling.
+// Each block has a deep well below the device so a full plug (30 mm) fits, then a side channel to the back.
+
+param ph_w = 75 in 72..76
+param ph_t = 8.5
+let base_h = 14
+
+part dock material PETG {
+  plinth = rounded_box(184, 64, h: base_h, r: 14) at {x: 0, y: 10, z: 0}
+  tower = add rounded_box(94, 40, h: 54, r: 12) on plinth.top at {x: -34, y: 8} draft 2 deg
+  block = add rounded_box(58, 40, h: 49, r: 10) on plinth.top at {x: 56, y: 8}
+  cradle = cut box(ph_w + 3, ph_t + 3, depth: 24) on tower.top at {y: 8}
+  well = cut box(50, 25, depth: 17) on block.top at {y: 8}
+  plugroom_p = cut box(16, 14, depth: 46) on cradle.floor
+  plugroom_b = cut box(16, 14, depth: 46) on well.floor
+  exits = cut rounded_box(20,50,h: 17,r: 4) at {x: -34,y: 26,z: -1},{x: 56,y: 26,z: -1}
+  view_p = cut rounded_box(68,24,h: 18,r: 8) at {x: -34,y: -14,z: 64} along +y
+  notch_b = cut rounded_box(28,18,h: 14,r: 6) at {x: 56,y: -14,z: 62} along +y
+  heel = fillet plinth.bottom.edges 2
+}
+
+part phone reference {
+  body = rounded_box(ph_w,ph_t,h: 150,r: 4) on dock.cradle.floor
+  usb = cut port(9,3.2) on body.bottom
+}
+
+part buds reference {
+  body = rounded_box(46,22,h: 60,r: 8) on dock.well.floor
+  usb = cut port(9,3.2) on body.bottom
+}
+
+check single_solid(dock)
+check min_wall(dock) >= 1.6
+check tip_angle(dock, with: [phone, buds]) >= 10 deg
+check plugs_in(phone.usb)
+check plugs_in(buds.usb)
+check visible(phone.body.side(-y)) >= 90
+check width(dock.cradle) >= ph_w + 2
+check width(dock.well) >= 48
+check height(dock.exits) >= 14

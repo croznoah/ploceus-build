@@ -1,0 +1,23 @@
+design seam_roller "Wallpaper seam roller"
+// Form: a straight grip flares into a broad crown that splits into two flat fork arms straddling the wheel.
+// Needs: wheel d38 x30, bore 6.6 (0.3 radial) on 6 mm pin, side gap 0.6 each (>=0.5), handle >=90 mm, pin reference, 2 printed parts.
+param gap = 31.2
+part pin reference {
+  rod = cylinder(d: 6, h: 47.2) at {x: -23.6, y: 0, z: 19} along +x
+}
+part wheel material PETG {
+  tyre = cylinder(d: 38, h: 30) at {x: -15, y: 0, z: 19} along +x
+  bore = cut cylinder(d: 6.6, h: 30) at {x: -15, y: 0, z: 19} along +x
+}
+part fork material PETG {
+  crown = box(x: 47.2, y: 18, z: 9) at {x: 0, y: 0, z: 40}
+  arm_l = add box(x: 8, y: 18, z: 25) at {x: -19.6, y: 0, z: 15}
+  arm_r = add box(x: 8, y: 18, z: 25) at {x: 19.6, y: 0, z: 15}
+  neck = add cylinder(d: 30, h: 8) at {x: 0, y: 0, z: 48}
+  grip = add cylinder(d: 28, h: 105) at {x: 0, y: 0, z: 56}
+  hl = cut cylinder(d: 6.2, h: 8) at {x: -23.6, y: 0, z: 19} along +x
+  hr = cut cylinder(d: 6.2, h: 8) at {x: 15.6, y: 0, z: 19} along +x
+}
+check single_solid(fork)
+check gap(wheel, fork) >= 0.5
+check height(fork) >= 90 + 56

@@ -32,7 +32,7 @@ if [ -f "$ui/target/release/panda-browser$exe" ]; then
 else
   echo "note: no panda-browser build (cargo build --release -p panda-browser in ui/); the app runs without the research browser" >&2
 fi
-cp "$ui/agent/panda_agent.py" "$ui/agent/requirements.txt" "$out/agent/"
+cp "$ui/agent/panda_agent.py" "$ui/agent/workbench.py" "$ui/agent/requirements.txt" "$out/agent/"
 # -L: the skills are copied, not linked back into the source tree.
 cp -RL "$repo/agent-eval/kit/skills" "$out/kit/"
 cp "$repo/agent-eval/kit/system.md" "$out/kit/"

@@ -1,0 +1,34 @@
+design thumb_spreader "Thumb page spreader for a paperback, one piece"
+// Form: a raised collar holds the thumb and thins into two tapering wings that lie flat on the pages.
+// Use: the book lies open, face up. The thumb goes down through the 23 mm ring over the gutter,
+//  each wing presses one page flat. The underside is flat so the wings sit on the paper.
+//  Every edge the hand or the page touches is rounded. One solid, printed flat side down.
+param tip_to_tip = 100 in 80..130
+param thumb_d    = 23  in 18..28
+param wing_t     = 4   in 3..6
+param collar_h   = 6   in 3..10
+let collar_d = thumb_d + 10
+let L = tip_to_tip / 2
+
+part spreader material PETG {
+  body = polygon(spline([-L,0],[-L+4,7],[-30,8],[-17,13],[0,18.5],[17,13],[30,8],[L-4,7],[L,0],[L-4,-7],[30,-8],[17,-13],[0,-18.5],[-17,-13],[-30,-8],[-L+4,-7]), h: wing_t)
+  collar = add cylinder(d: collar_d, h: collar_h) on body.top
+  thumb  = cut cylinder(d: thumb_d, h: wing_t + collar_h) on body.bottom through
+  soft = fillet outside 1.8
+}
+
+// An adult thumb, about 21 mm across at the knuckle, passed down through the ring.
+part thumb_ref reference {
+  digit = cylinder(d: 21, h: 30) at {x: 0, y: 0, z: -8}
+}
+// The open pages the wings press on.
+part pages reference {
+  paper = box(160, 110, h: 2) at {x: 0, y: 0, z: -2}
+}
+
+check single_solid(spreader)
+check gap(spreader, thumb_ref) >= 0.8
+check width(spreader) >= 99
+check width(spreader) <= 101
+check min_wall(spreader) >= 1.6
+check looks("a smooth dogbone with a raised round thumb collar in the middle, all edges rounded", seen: "iso: thin rounded dogbone wings blending into a raised round collar with a softened ring; front: flat 4 mm wings, 10 mm collar in the middle, rounded tips; right: collar section with fully rounded rims")

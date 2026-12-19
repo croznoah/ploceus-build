@@ -990,12 +990,18 @@ fn tool_view(name: &str, input: &serde_json::Value) -> (&'static str, String, St
             ("edit_file", "Editing".into(), base_name(&s("file_path")), Some(diff.join("\n")))
         }
         "Glob" => ("glob", "Listing".into(), s("pattern"), None),
-        "Bash" => ("bash", "Running".into(), s("command"), Some(format!("$ {}", s("command")))),
+        "Bash" | "mcp__panda__shell" => ("bash", "Running".into(), s("command"), Some(format!("$ {}", s("command")))),
         "Skill" => ("skill", "Reading skill".into(), input["skill"].as_str().or(input["name"].as_str()).unwrap_or("").to_string(), None),
         "mcp__panda__build" => {
+            if let Some(query) = input["inspire"].as_str() {
+                return ("build", "Studying examples".into(), query.to_string(), None);
+            }
+            if let Some(scripts) = input["concepts"].as_array() {
+                return ("build", "Comparing shapes".into(), format!("{} concepts", scripts.len()), None);
+            }
             let file = input["file"].as_str().filter(|f| !f.is_empty()).unwrap_or("design.panda");
             let mut extra = vec![];
-            for k in ["view", "section", "highlight", "part", "pose"] {
+            for k in ["style", "view", "section", "highlight", "part", "pose"] {
                 if let Some(v) = input[k].as_str().filter(|v| !v.is_empty()) {
                     extra.push(format!("{k} {v}"));
                 }
@@ -3710,6 +3716,14 @@ mod tests {
         assert_eq!(super::model_name("qwen/qwen4-max"), "qwen4-max");
         assert_eq!(super::money(0.0412), "$0.04");
         assert_eq!(super::money(0.003), "<$0.01");
+    }
+
+    #[test]
+    fn design_tool_labels() {
+        let tool = "mcp__panda__build";
+        assert_eq!(super::tool_view(tool, &serde_json::json!({"inspire":"grip"})).2, "grip");
+        assert_eq!(super::tool_view(tool, &serde_json::json!({"concepts":["a","b","c"]})).2, "3 concepts");
+        assert!(super::tool_view(tool, &serde_json::json!({"style":"studio"})).2.contains("studio"));
     }
 
     #[test]

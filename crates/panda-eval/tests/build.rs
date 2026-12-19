@@ -1075,3 +1075,24 @@ fn loft_outline_with_sharp_corners_meets_in_mitres() {
     assert_eq!(a.parts[0].features[1].summary, "fillet 2 on 4 edges");
     close(a.parts[0].features[1].volume.unwrap(), b.parts[0].features[1].volume.unwrap());
 }
+
+#[test]
+fn feature_dimensions_measure_the_cut_instead_of_its_parent() {
+    let src = "part p {
+  stock = box(100, 60, h: 30)
+  well = cut box(20, 12, depth: 8) on stock.top
+}
+check width(p) >= 99
+check width(p.well) >= 21
+check width(p.well) >= 20
+check depth(p.well) <= 12
+check height(p.well) <= 8
+check bottom(p.well) >= 22
+check top(p.well) >= 30
+check width(p.missing) >= 1
+";
+    let m = evaluate(src);
+    assert_eq!(m.checks.iter().map(|c| c.pass).collect::<Vec<_>>(),
+        [Some(true), Some(false), Some(true), Some(true), Some(true), Some(true), Some(true), None],
+        "{}", panda_eval::digest(&m, src, "dimensions.panda"));
+}

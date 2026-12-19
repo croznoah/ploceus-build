@@ -1,0 +1,14 @@
+design ray_fairing "Manta ray upper fairing, exterior mass only"
+// Shape: thin hooked-back delta wings carry a narrow lofted spine hump that is much higher than the wings and tapers into a short tail behind the trailing edge.
+// Needs: ~150 mm span, tips swept back, spine higher than wings, short tail, single solid, exterior only.
+// Chosen over a broader low-spine delta: stronger sweep and higher spine read better in all outlines.
+param span = 152
+part f material PETG {
+  wings = polygon([0,30],[-22,28],[-50,14],[-76,-34],[-50,-10],[-22,-12],[-6,-18],[0,-24],[6,-18],[22,-12],[50,-10],[76,-34],[50,14],[22,28],h: 3)
+  spine = add loft(rect(30,58,r: 14), rect(20,48,r: 9), rect(7,32,r: 3.4),
+    at: [[0,-1,0],[0,-3,8],[0,-10,19]]) at {x: 0, y: 0, z: 0}
+}
+check single_solid(f)
+check width(f) >= 148
+check height(f) >= 18
+check height(f) >= 5 * 3

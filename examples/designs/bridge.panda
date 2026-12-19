@@ -1,0 +1,8 @@
+// One swept section carries the grip into both mounting legs. Keep the bend radius generous compared with the section.
+param span = 122 in 100..170
+part bridge {
+  rail = sweep(rect(17,13,r: 5),along: path([0,0,0],[0,0,42],[span,0,42],[span,0,0],r: 22))
+  a = cut cylinder(d: 4,depth: 13) on rail.bottom
+  b = cut cylinder(d: 4,depth: 13) on rail.top
+}
+check single_solid(bridge)

@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
 PANDA = REPO / "target" / "release" / "panda"
 sys.path.insert(0, str(REPO / "ui" / "agent"))
+import workbench
 import panda_agent  # noqa: E402  the app's sidecar: its OpenRouter routing and pricing, shared
 _PRICES: dict | None = None
 WORK = Path(os.environ.get("PANDA_EVAL_WORK", "/tmp/panda-eval"))
@@ -98,12 +99,19 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         if not panda_agent.openrouter_env(env, orm):
             sys.exit(panda_agent.NO_OPENROUTER_KEY)
         model = orm
+    prompt_path = system or ROOT / "kit" / ("system.md" if args.build_tool else "system_cli.md")
+    bench = system is None and args.variant == "F" and args.build_tool
+    if bench:
+        tools = tools.replace(",Bash", "")
+        variant_path = ws.parent / "variant.md"
+        variant_path.write_text(workbench.prompt(prompt_path.read_text()))
+        prompt_path = variant_path
     cmd = [
         claude_bin(), "-p", prompt if prompt is not None else task["prompt"],
         "--model", model,
         "--effort", effort or args.effort,
         "--output-format", "stream-json", "--verbose",
-        "--system-prompt-file", str(system or (ROOT / "kit" / ("system.md" if getattr(args, "build_tool", True) else "system_cli.md"))),
+        "--system-prompt-file", str(prompt_path),
         "--tools", tools,
         "--allowedTools", *[t for t in tools.split(",") if t != "Bash"], "Bash(panda:*)",
         "--permission-mode", "dontAsk",
@@ -117,6 +125,9 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         # The agent's `build` tool: digest and views in one result (`panda mcp`, the Rust port of
         # kit/panda_mcp.py; its results are the same bytes).
         cfg = {"mcpServers": {"panda": {"command": str(PANDA), "args": ["mcp"]}}}
+        if bench:
+            cfg["mcpServers"]["panda"] = workbench.Session(PANDA, ws, ws.parent / ".workbench").server()
+            cmd[cmd.index("Bash(panda:*)")] = workbench.SHELL
         cmd += ["--mcp-config", json.dumps(cfg)]
         i = cmd.index("--allowedTools")
         cmd.insert(i + 1, "mcp__panda__build")
@@ -126,8 +137,13 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         cmd += ["--session-id", session]
     else:
         cmd += ["--no-session-persistence"]
+    stdin = None
+    if isinstance(prompt, list):
+        del cmd[2]
+        cmd += ["--input-format", "stream-json"]
+        stdin = json.dumps({"type":"user", "message":{"role":"user","content":workbench.message(prompt)}})+"\n"
     t0 = time.time()
-    p = subprocess.run(cmd, cwd=ws, env=env, capture_output=True, text=True, timeout=args.timeout)
+    p = subprocess.run(cmd, input=stdin, cwd=ws, env=env, capture_output=True, text=True, timeout=args.timeout)
     secs = time.time() - t0
     events = []
     for line in p.stdout.splitlines():
@@ -156,7 +172,7 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
 
 
 def summarize(events: list[dict]) -> dict:
-    s = {"tools": {}, "skills": [], "builds": 0, "build_errors": [], "renders": 0, "probes": 0, "looks": 0, "denied": [], "model": None,
+    s = {"design_views": {}, "tools": {}, "skills": [], "builds": 0, "build_errors": [], "renders": 0, "probes": 0, "looks": 0, "denied": [], "model": None,
          "turns": None, "cost": None, "api_ms": None, "in": 0, "out": 0, "cache_read": 0, "cache_write": 0, "reply": ""}
     pending = {}
     for e in events:
@@ -179,12 +195,25 @@ def summarize(events: list[dict]) -> dict:
                 if c.get("type") != "tool_result":
                     continue
                 use = pending.get(c.get("tool_use_id"), {})
-                cmd = use.get("input", {}).get("command", "") if use.get("name") == "Bash" else ""
+                cmd = use.get("input", {}).get("command", "") if use.get("name") in ("Bash", workbench.SHELL) else ""
                 text = c.get("content")
+                if use.get("name") == workbench.SHELL and isinstance(text, list):
+                    n = sum(x.get("type") == "image" for x in text)
+                    s["looks"] += n
+                    s["renders"] += n
+                    s["builds"] += sum(x.get("text","").startswith("Saved ") for x in text)
                 if isinstance(text, list):
                     text = " ".join(x.get("text", "") for x in text if isinstance(x, dict))
                 text = text or ""
                 if use.get("name") == "mcp__panda__build":
+                    opts = use.get("input", {})
+                    mode = next((k for k in ("inspire", "concepts") if k in opts), opts.get("style"))
+                    if mode:
+                        s["design_views"][mode] = s["design_views"].get(mode, 0) + 1
+                    if mode in ("inspire", "concepts"):
+                        s["renders"] += 1
+                        s["looks"] += 1
+                        continue
                     # One call: digest and views in the result, so it is a build, a render and a look.
                     s["builds"] += 1
                     s["renders"] += 1
@@ -202,12 +231,12 @@ def summarize(events: list[dict]) -> dict:
         elif t == "result":
             s["turns"] = e.get("num_turns")
             s["cost"] = e.get("total_cost_usd")
-            s["api_ms"] = e.get("duration_api_ms")
+            s["api_ms"] = (s["api_ms"] or 0) + (e.get("duration_api_ms") or 0)
             u = e.get("usage") or {}
-            s["in"] = u.get("input_tokens", 0)
-            s["out"] = u.get("output_tokens", 0)
-            s["cache_read"] = u.get("cache_read_input_tokens", 0)
-            s["cache_write"] = u.get("cache_creation_input_tokens", 0)
+            s["in"] += u.get("input_tokens", 0)
+            s["out"] += u.get("output_tokens", 0)
+            s["cache_read"] += u.get("cache_read_input_tokens", 0)
+            s["cache_write"] += u.get("cache_creation_input_tokens", 0)
             s["denied"] = [d.get("tool_name") + ":" + json.dumps(d.get("tool_input", {}))[:120] for d in e.get("permission_denials") or []]
             s["reply"] = e.get("result") or ""
             s["subtype"] = e.get("subtype")
@@ -277,7 +306,7 @@ def measure(ws: Path) -> dict | None:
         parts.append({"name": p["name"], "size": size, "lo": p["lo"], "hi": p["hi"], "volume": p["volume"],
                       "solids": p.get("solids"), "voids": p.get("voids"), "holes": p.get("through_holes"),
                       "fill": p["volume"] / max(size[0] * size[1] * size[2], 1e-9)})
-    return {"errors": d["errors"], "warnings": d["warnings"], "parts": parts, "codes": [x["code"] for x in d.get("diags", [])]}
+    return {"errors": d["errors"], "checks": d.get("checks", []), "warnings": d["warnings"], "parts": parts, "codes": [x["code"] for x in d.get("diags", [])]}
 
 
 def pick(m: dict, sel) -> list[dict]:
@@ -308,6 +337,16 @@ def check(c: dict, ms: list[dict], ws: Path) -> str | None:
         return "no design.panda"
     lo, hi = c.get("range", [float("-inf"), float("inf")])
     what = c.get("what")
+    if what == "verified":
+        if m["errors"] or m.get("warnings") or not m["parts"]:
+            return f"unfinished geometry ({m['errors']} errors, {m.get('warnings')} warnings)"
+        failed = [x["text"] for x in m["checks"] if x["pass"] is not True and not x["text"].startswith("looks(")]
+        if failed:
+            return f"unverified checks {failed}"
+        for prefix, count in c.get("required", {}).items():
+            if len({x["text"] for x in m["checks"] if x["text"].startswith(prefix+"(") and x["pass"]}) < count:
+                return f"missing {count} verified {prefix} checks"
+        return None
     if what == "errors":
         return None if m["errors"] == 0 else f"{m['errors']} build errors"
     if what == "no_code":
@@ -379,20 +418,13 @@ Do not change the design. Answer briefly, in plain words:
    you worked on this? Quote the words if you can.
 4. What single change to the language, tools or docs would most have helped?"""
 
-REVIEWED = """A reviewer with the same tools looked at your design against the requests so far and found:
-{problems}
-Check each one yourself (build, render, probe). Fix the ones that are real, then look again. If one is wrong, leave
-that part as it is and say why in your reply."""
-
-
 def panda_files(ws: Path) -> list[Path]:
     """Other .panda files the agent wrote (libraries), relative to the workspace."""
     return [f.relative_to(ws) for f in ws.rglob("*.panda") if f.name != "design.panda" and ".claude" not in f.parts]
 
 
 def judge(task: dict, ws: Path, args, steps: list[str] | None = None, model: str | None = None, kind: str = "judge", reply: str = "") -> dict:
-    """An independent reviewer: renders, cuts open and probes the design, returns a verdict.
-    kind "judge" grades the finished task; kind "review" is part of the agent loop."""
+    """An independent grader: renders, cuts open and probes the finished design, returns a verdict."""
     if not (ws / "design.panda").exists():
         return {"verdict": "fail", "problems": ["no design"]}
     steps = steps or task.get("steps") or [task["prompt"]]
@@ -431,6 +463,17 @@ def judge(task: dict, ws: Path, args, steps: list[str] | None = None, model: str
     return verdict
 
 
+def spent(events: list[dict]) -> float:
+    """Cost of these results. A resumed session reports its running total, so count only the increase."""
+    total, seen = 0.0, {}
+    for e in events:
+        if e.get("type") == "result" and e.get("total_cost_usd") is not None:
+            sid = e.get("session_id")
+            total += max(0.0, e["total_cost_usd"] - seen.get(sid, 0.0))
+            seen[sid] = e["total_cost_usd"]
+    return total
+
+
 def run_one(task, rep, args, out_dir):
     tag = task["id"] if args.repeat == 1 else f"{task['id']}.{rep + 1}"
     ws = workspace(task, WORK / args.label / tag)
@@ -438,27 +481,36 @@ def run_one(task, rep, args, out_dir):
     session = str(uuid.uuid4())  # kept, so the agent can be interviewed afterwards
     # ms[0] is the starting file (None without one), ms[i] the design after step i.
     events, secs, ms = [], 0.0, [measure(ws)]
-    reviews = []
+    bench = workbench.Session(PANDA, ws, ws.parent / ".workbench") if args.variant == "F" and args.build_tool else None
+    workflow = []
     for i, prompt in enumerate(steps):
+        first = len(events)
+        if bench:
+            start = time.monotonic()
+            prompt = bench.start(prompt)
+            secs += time.monotonic() - start
         ev, sec = run_agent(task, ws, args, prompt=prompt, session=session, resume=i > 0)
         events += ev
         secs += sec
-        for _ in range(args.review):
-            rv = judge(task, ws, args, steps=steps[: i + 1], model=args.review_model or args.model, kind="review")
-            reviews.append(rv)
-            if rv.get("verdict") == "pass" or not rv.get("problems"):
-                break
-            probs = "\n".join(f"- {p}" for p in rv["problems"])
-            ev, sec = run_agent(task, ws, args, prompt=REVIEWED.format(problems=probs), session=session, resume=True)
-            events += ev
-            secs += sec
+        if bench:
+            start = time.monotonic()
+            missing = bench.check()
+            remaining = args.budget - (spent(events) - spent(events[:first]))
+            retry = bool(missing and remaining > 0.01)
+            if retry:
+                ev, _ = run_agent(task, ws, args, prompt=missing, session=session, resume=True, budget=remaining)
+                events += ev
+                missing = bench.check()
+            secs += time.monotonic() - start
+            workflow.append({"level":json.loads(bench.cfg.read_text())["level"], "retry":retry,
+                             "references":isinstance(prompt,list) and any(b["type"]=="image" for b in prompt),
+                             "unresolved": missing[0]["text"] if missing else "", **json.loads(bench.receipt.read_text())})
         ms.append(measure(ws))
     (out_dir / f"{tag}.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
     s = summarize(events)
-    if True:
-        results = [e for e in events if e.get("type") == "result"]
-        s["turns"] = sum(e.get("num_turns") or 0 for e in results)
-        s["cost"] = sum(e.get("total_cost_usd") or 0 for e in results)
+    results = [e for e in events if e.get("type") == "result"]
+    s["turns"] = sum(e.get("num_turns") or 0 for e in results)
+    s["cost"] = spent(results)
     if "parts" in task:
         g = grade(task, ws, s)
     else:
@@ -469,6 +521,14 @@ def run_one(task, rep, args, out_dir):
         if why:
             g["notes"].append(why)
             g["parts_ok"] = False
+    # Keep deterministic checks distinct from the judge and human preferences.
+    g["engineering_pass"] = g["parts_ok"] and bool(ms[-1] and ms[-1]["parts"] and not ms[-1]["errors"])
+    if workflow:
+        g["workflow"] = workflow
+        for step in workflow:
+            if step.get("unresolved"):
+                g["notes"].append(step["unresolved"])
+                g["parts_ok"] = False
     if task.get("judge") and not args.no_judge:
         v = judge(task, ws, args, reply=s.get("reply", ""))
         g["judge"] = v
@@ -487,17 +547,13 @@ def run_one(task, rep, args, out_dir):
     for f in panda_files(ws):
         (out_dir / f"{tag}.files" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ws / f, out_dir / f"{tag}.files" / f)
-    row = {"task": tag, "pass": g["parts_ok"], "secs": round(secs, 1), **{k: s[k] for k in
+    row = {"task": tag, "variant": args.variant, "design_views": s["design_views"], "pass": g["parts_ok"], "secs": round(secs, 1), **{k: s[k] for k in
            ("model", "turns", "cost", "api_ms", "in", "out", "cache_read", "cache_write", "tools", "skills",
             "builds", "build_errors", "renders", "probes", "looks", "denied", "reply")}, "grade": g}
-    if reviews:
-        row["reviews"] = reviews
-        row["review_cost"] = sum(r.get("cost") or 0 for r in reviews)
     if "harness_error" in s:
         row["harness_error"] = s["harness_error"]
-    rnote = f"  reviews {sum(r.get('verdict') != 'pass' for r in reviews)}/{len(reviews)} found problems (${row.get('review_cost', 0):.3f})" if reviews else ""
     out = f"-> {tag}\n" + (f"   {'PASS' if g['parts_ok'] else 'FAIL'}  {secs:5.0f}s  turns {s['turns']}  "
-          f"${s['cost'] or 0:.3f}  builds {s['build_errors']}  renders {s['renders']} looks {s['looks']} probes {s['probes']}  skills {s['skills']}{rnote}  {'; '.join(g['notes'])}")
+          f"${s['cost'] or 0:.3f}  builds {s['build_errors']}  renders {s['renders']} looks {s['looks']} probes {s['probes']}  skills {s['skills']}  {'; '.join(g['notes'])}")
     if "harness_error" in s:
         out += "\n   harness error: " + s["harness_error"].get("stderr", "")[-600:]
     print(out, flush=True)
@@ -506,6 +562,7 @@ def run_one(task, rep, args, out_dir):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--variant", choices=["E", "F"], default="F", help="E: the kit prompt as written, Bash limited to panda; F: the workbench (shell, references, review sheet, completion gate), as the app runs it")
     ap.add_argument("--tasks", default="")
     ap.add_argument("--tasks-file", default="tasks.json", help="task list, relative to agent-eval/ (explore.json: ungraded probes)")
     ap.add_argument("--tier", type=int, default=0, help="only tasks of this tier")
@@ -517,8 +574,6 @@ def main():
     ap.add_argument("--timeout", type=int, default=900)
     ap.add_argument("--judge-model", default="opus")
     ap.add_argument("--no-judge", action="store_true")
-    ap.add_argument("--review", type=int, default=0, help="review rounds after each step: a fresh reviewer agent checks the design and the agent fixes what it found")
-    ap.add_argument("--review-model", default="", help="reviewer model (default: the agent's)")
     ap.add_argument("--no-build-tool", dest="build_tool", action="store_false",
                     help="no MCP build tool: the agent builds and renders with the panda CLI only (and kit/system_cli.md)")
     ap.add_argument("--jobs", type=int, default=4, help="tasks run at the same time")
@@ -545,8 +600,7 @@ def main():
     passed = sum(r["pass"] for r in rows)
     cost = sum(r["cost"] or 0 for r in rows)
     jcost = sum((r["grade"].get("judge") or {}).get("cost") or 0 for r in rows)
-    rcost = sum(r.get("review_cost") or 0 for r in rows)
-    print(f"\n{passed}/{n} passed, ${cost:.2f} agent + ${rcost:.2f} review + ${jcost:.2f} judge (API-equivalent), results in {out_dir}")
+    print(f"\n{passed}/{n} passed, ${cost:.2f} agent + ${jcost:.2f} judge (API-equivalent), results in {out_dir}")
 
 
 if __name__ == "__main__":

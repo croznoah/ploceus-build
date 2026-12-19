@@ -1,0 +1,46 @@
+design salt_cellar "Salt cellar with a captured sliding lid"
+// Shape: a low, wide block — salt needs a wide mouth for pinching, so mass sits low and the lid is one flush slab with a thumb dish.
+// Use: pinch salt from the cavity (>= 70 ml under the lid), lid slides +x in side grooves,
+//  lips over the grooves hold it down (captured vertically), the +x end is open so it slides right out to wash.
+//  Thumb dish near the +x end pushes/pulls the lid. Everything < 105 mm. Fit prototype: 0.3 mm a side.
+
+param L    = 72      // outside along the slide (x)
+param W    = 64      // outside across (y)
+param H    = 41      // outside height
+param wx   = 3       // end walls
+param wy   = 5       // side walls (they take the grooves)
+param fl   = 3       // floor
+param gd   = 2       // groove depth into each side wall
+param gz   = 35      // groove bottom height
+param lt   = 3       // lid plate thickness (in the groove)
+param c    = 0.3     // sliding clearance a side
+
+let ix = L/2 - wx            // inner half length 33
+let iy = W/2 - wy            // inner half width 27
+let gh = lt + 2*c            // groove height
+
+part box material PLA {
+  body    = rounded_box(L, W, h: H, r: 1.2)
+  cavity  = cut box(x: 2*ix, y: 2*iy, z: gz - fl) at {x: 0, y: 0, z: fl}
+  mouth   = cut box(x: 2*ix + wx + 1, y: 2*iy, z: H - gz + 1) at {x: (wx + 1)/2, y: 0, z: gz}   // above the lid line, open at +x
+  grooves = cut box(x: 2*ix + 1 + wx + 1, y: 2*(iy + gd), z: gh) at {x: (wx + 1 - 1)/2, y: 0, z: gz}  // runs out through +x end
+  base_r  = fillet body.bottom.edges 1
+}
+
+part lid material PLA {
+  plate  = box(x: 2*ix + 1 - c + wx, y: 2*(iy + gd - c), z: lt) at {x: (wx - 1 + c)/2, y: 0, z: gz + c}
+  tongue = add box(x: 2*ix - c + wx, y: 2*(iy - c), z: H - gz - c - lt) on plate.top at {x: (wx + c)/2, y: 0}
+  thumb  = cut sphere(d: 40) at {x: L/2 - 14, y: 0, z: H + 20 - 2}
+  corners = fillet plate.edges(along: z) 1.5
+}
+
+assembly {
+  lid slide +x range [0, 80]  "slides right out for cleaning"
+}
+
+check volume(box.cavity) >= 70 ml
+check width(box) <= 105
+check gap(lid, box) >= 0.25
+check min_wall(box) >= 1.6
+check single_solid(box, lid)
+check looks("a low rounded block with a flush sliding lid and a thumb dish near the open end", seen: "iso: rounded box, flush lid with a thin seam all round, round thumb dish at the +x end, groove ends visible at +x; right section: lid edges sit under lips in side grooves")

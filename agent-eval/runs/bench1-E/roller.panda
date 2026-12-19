@@ -1,0 +1,38 @@
+design seam_roller "Wallpaper seam roller: 38x30 wheel on 6 mm pin, one-piece fork with grip"
+
+// Form brief: a stout vertical grip flows into a crown that bridges two flat fork arms; the wheel hangs under it.
+// Needs: wheel 38 dia x 30; bore 0.3 radial clearance (d 6.6); >=0.5 mm side gap each side (gap 31.2 -> 0.6);
+// removable 6 mm steel pin (reference) through both arms (far arm hole is blind so pin does not slide out that way);
+// >=90 mm usable handle (grip 110 mm); printed parts: wheel + fork only.
+
+param wheel_d = 38
+param wheel_w = 30
+param pin_d = 6
+param side_gap = 0.6
+param arm_t = 6
+param grip_l = 110
+let inner = wheel_w + 2*side_gap
+let zc = wheel_d/2
+
+part pin reference {
+  steel = cylinder(d: pin_d, h: 41.2) at {x: -inner/2 - arm_t, y: 0, z: zc} along +x
+}
+
+part wheel material TPU {
+  tyre = cylinder(d: wheel_d, h: wheel_w) at {x: -wheel_w/2, y: 0, z: zc} along +x
+  bore = cut hole(d: pin_d + 0.6) on tyre.top through
+}
+
+part fork material PETG {
+  crown = box(x: inner + 2*arm_t, y: 20, z: 6) at {x: 0, y: 0, z: 40}
+  arm_l = add box(x: arm_t, y: 20, z: 39) at {x: -(inner/2 + arm_t/2), y: 0, z: 7}
+  arm_r = add box(x: arm_t, y: 20, z: 39) at {x: (inner/2 + arm_t/2), y: 0, z: 7}
+  grip  = add cylinder(d: 26, h: grip_l) on crown.top
+  pin_l = cut hole(d: pin_d + 0.2, depth: arm_t) on arm_l.side(-x) at {z: zc}
+  pin_r = cut hole(d: pin_d + 0.2, depth: 4) on arm_r.side(-x) at {z: zc}
+}
+
+check single_solid(fork)
+check gap(wheel, fork) >= 0.5
+check height(wheel) <= 38.1
+check height(fork) >= 139   // 7 mm arm foot + 40 mm head + 90 mm usable grip above the crown

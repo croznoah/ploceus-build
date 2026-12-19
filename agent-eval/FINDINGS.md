@@ -695,3 +695,46 @@ tasks_new.json: 21 cases. Simple (spacer, wall plate, coasters), complex (fan du
   - Its `seen:` honestly said "wide low block with two round eyes…" and it still called that a cat. Judging looks against a goal is the one thing checks cannot do.
   - The user ruled out an independent reviewer model: looks stay with tools (features on freeform faces) and the agent's own `seen:` step.
 - **Where this round ended.** Plug, cable, screen, wheel and hovering-part failures are each caught by a check now. The tasks that failed on them pass (dock, organizer edit, toy car). The cat stand still fails on looks.
+
+- **bench1/bench2: workbench (F) against the prompt-only design workflow (E).** Sonnet, the 8 transfer briefs, two repetitions per arm, 16 runs each.
+
+  | | E | F |
+  |---|---|---|
+  | Judge pass | 11/16 | 14/16 |
+  | Engineering checks | 16/16 | 16/16 |
+  | Turns | 149 | 107 |
+  | Cost | $1.74 | $1.68 |
+  | Mean time | 27.4 s | 27.1 s |
+  | Builds with errors | 8 | 2 |
+  | Runs with references | 5 | 14 (the other 2 were level 0) |
+  | Concepts compared | 2 | 8 (every level-2 run) |
+  | Completion-gate retries | – | 4 |
+
+  - Blind Opus pairwise votes, each pair shown in both orders: F 16, E 10, ties 6. F won roller, stopper and reader. Ray, cellar, kettle and sail split. Napkin was mostly a tie.
+  - Both arms failed roller twice: the fork arms reach the wheel's contact line. Both arms failed ray twice: the spine does not blend into a tail. F also passed reader, which E failed.
+  - Retries:
+    - Reader: the gate caught a skipped check, and the agent replaced it with a real measure.
+    - Ray and stopper: the concept heuristic wrongly rejected valid comparisons. It compared only the front and side outlines, so it missed flat forms that differ in plan, with a threshold relative to the whole canvas. It now uses the product view too, against an 8% ink-relative threshold (identical 0.00, near-duplicate 0.07, real alternatives 0.12–0.29).
+  - Sail sent `concepts: "null"` meaning "build the file", then two dummy cubes. Empty or stringified `concepts` are now normalized. One run called a nonexistent `shell` tool, so the prompt now gives the full tool name.
+  - Costs had double-counted resumed sessions: the CLI reports a running total. With that fixed, F costs about 4% less than E. Before the fix it appeared 20% more.
+
+- **opus1/opus2: one loop (G) against workbench stages (F).** Opus, the 8 transfer briefs, two repetitions per arm, 16 runs each.
+
+  | | F | G |
+  |---|---|---|
+  | Judge pass | 16/16 | 15/16 |
+  | Engineering checks | 16/16 | 16/16 |
+  | Turns | 94 | 139 |
+  | Cost | $3.87 | $4.80 |
+  | Mean time | 42 s | 51 s |
+  | Tokens | 2.0 M | 3.0 M |
+  | Runs comparing concepts | 10 | 0 |
+  | `panda-form` skill loads | – | 3 |
+  | Stop-hook blocks | – | 0 |
+
+  - Blind Opus pairwise votes, both orders: F 14, G 11, ties 7. F won cellar and stopper 4–0. G won sail 3–1 and roller and napkin mildly. Ray and kettle split.
+  - G's agents almost never opened `/references`. The one form note that fired (cellar) was ignored. Even with the skill loaded, none compared concepts.
+  - G instead wrote a first draft at once and spent its extra turns on `sed` and Python fix-ups, several of them syntax errors (fillet edge selectors, polygon corner radii). F's two injected example scripts act as working syntax templates.
+  - The Stop hook never had to block in either repetition. Agents ended on a clean, seen revision anyway. As a mechanism it is simpler than F's resume-and-retry, but it had nothing to do here.
+  - Lesson: up-front context for a need you know about (every new product benefits from working examples) is cheaper than hoping the agent looks it up. Claude Code also loads CLAUDE.md up front and leaves only unknown needs to search. F stays the desktop default.
+  - G was then removed, along with variants A–D and the in-loop reviewer experiments (`--review`, `--visual-critic`). F is the one workflow.

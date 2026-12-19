@@ -1,0 +1,9 @@
+design stopper "Perfume stopper top, mockup"
+// Shape: a flared crown over a narrow waist, one continuous S-curve down to a flat foot.
+// Needs: 34 mm tall, flat foot, one solid; stem and bottle omitted.
+part top material PETG {
+  b = revolve(polygon([0,0],[12,0],[12,3],spline([7,8],[5,15]),spline([8,22],[15,28]),[16,34],[0,34]))
+}
+check single_solid(top)
+check height(top) <= 34.01
+check height(top) >= 33.99

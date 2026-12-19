@@ -1,0 +1,10 @@
+// Build the ears into the outer contour. Leave the forehead open between them.
+param depth = 64 in 60..78
+part sprout {
+  head = polygon([-40,0,12],[40,0,12],[44,50,8],[39,79,4],[19,59,6],[-19,59,6],[-39,79,4],[-44,50,8],h: depth) at {y: depth/2} along +y
+  pot = cut cylinder(d: 52,h: 55) at {y: depth,z: 60} along -z
+  eyes = cut cylinder(d: 6,h: 2) at {x: -19,y: depth/2-1,z: 34},{x: 19,y: depth/2-1,z: 34} along +y
+  nose = cut polygon([-5,2,1],[5,2,1],[0,-3,1],h: 2) at {y: depth/2-1,z: 28} along +y
+}
+check single_solid(sprout)
+check volume(sprout.pot) >= 100 ml

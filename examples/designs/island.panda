@@ -1,0 +1,12 @@
+// Concentrate height under the phone. Let a low terrace and a shallow case tray share a corner family. Add device-specific ports and clearance separately.
+param rise = 51 in 45..60
+part island {
+  terrace = rounded_box(166,90,h: 14,r: 20)
+  rest = add rounded_box(92,58,h: rise,r: 15) on terrace.top at {x: -34,y: 8} draft 2 deg
+  seat = cut box(78,12,depth: 19) on rest.top tilt 12 deg toward -y
+  tray = cut rounded_box(55,46,depth: 7,r: 13) on terrace.top at {x: 47,y: -4}
+  rim = fillet terrace.bottom.edges 3
+}
+check single_solid(island)
+check width(island.seat) >= 77
+check width(island.tray) >= 54

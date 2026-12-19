@@ -95,6 +95,10 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
         self.out = pa.Out(self.buf)
         self.clients: list[FakeClient] = []
         self.account = None
+        from unittest.mock import patch
+        available = patch.object(pa.workbench, "available", return_value=True)
+        available.start()
+        self.addCleanup(available.stop)
 
         def make(opts):
             c = FakeClient(opts, self.account)
@@ -116,6 +120,7 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
         return [l for l in self.lines() if l["type"] == kind]
 
     async def settle(self):
+        await asyncio.sleep(0.02)
         for _ in range(5):
             await asyncio.sleep(0)
 
@@ -128,13 +133,13 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
         await self.send("a 20 mm cube", "u1")
         self.assertEqual(len(self.clients), 1)
         o = self.clients[0].opts
-        self.assertEqual(o.tools, ["Read", "Write", "Edit", "Glob", "Bash", "Skill"])
-        self.assertEqual(o.allowed_tools, ["Read", "Write", "Edit", "Glob", "Skill", "mcp__panda__build", "Bash(panda:*)"])
+        self.assertEqual(o.tools, ["Read", "Write", "Edit", "Glob", "Skill"])
+        self.assertEqual(o.allowed_tools, ["Read", "Write", "Edit", "Glob", "Skill", "mcp__panda__build", "mcp__panda__shell"])
         self.assertEqual(o.permission_mode, "dontAsk")
-        self.assertEqual(o.mcp_servers, {"panda": {"command": str(self.kit.panda), "args": ["mcp"]}})
+        self.assertEqual(o.mcp_servers, {"panda": self.agent.cfg["bench"].server()})
         self.assertTrue(o.strict_mcp_config)
         self.assertEqual(o.setting_sources, ["project"])
-        self.assertEqual(o.system_prompt, (KIT / "system.md").read_text())
+        self.assertEqual(o.system_prompt, pa.workbench.prompt((KIT / "system.md").read_text()))
         self.assertIn("panda-shapes", o.skills)
         self.assertEqual(sorted(o.skills), sorted(p.name for p in (KIT / "skills").iterdir() if (p / "SKILL.md").exists()))
         self.assertEqual(o.cwd, str(self.design))
@@ -150,9 +155,23 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([l["state"] for l in self.of("status")], ["connecting", "ready"])
         self.assertNotIn(SECRET, self.buf.getvalue())
 
+    async def test_one_review_then_disclose(self):
+        await self.send("a cube", "u1")
+        c = self.clients[0]
+        self.agent.cfg["bench"].check = lambda: [pa.workbench.text("missing comparison")]
+        await c.inbox.put(result(["u1"]))
+        await self.settle()
+        self.assertEqual(len(c.sent), 2)
+        self.assertFalse(self.of("result"))
+        await c.inbox.put(result([c.sent[-1]["uuid"]]))
+        await self.settle()
+        self.assertEqual(len(c.sent), 2)
+        self.assertIn("incomplete", self.of("result")[0]["text"])
+        self.assertTrue(self.of("result")[0]["idle"])
+
     async def test_another_file_is_named_in_the_prompt(self):
         await self.send("hi", "u1", file="bracket.panda")
-        self.assertTrue(self.clients[0].opts.system_prompt.startswith((KIT / "system.md").read_text()))
+        self.assertTrue(self.clients[0].opts.system_prompt.startswith(self.kit.system))
         self.assertIn("`bracket.panda`", self.clients[0].opts.system_prompt)
 
     async def test_streams_a_turn(self):

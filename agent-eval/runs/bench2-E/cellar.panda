@@ -1,0 +1,31 @@
+design salt_cellar "Salt cellar with captured sliding lid"
+// Needs: >=70 ml under lid; lid captured vertically in side grooves, slides out +y; thumb grip; <105 mm.
+// Form brief: a compact block whose rim overhangs the lid edges (the capture); a raised grip bar on a lid tab.
+param W = 66
+param H = 40
+param wall = 4.5
+param c = 0.2
+let gz = H - 4.6        // groove floor
+let gw = W - 2*2.5 - 0 // groove span across (cavity + 2 mm each side)
+
+part box material PETG {
+  body   = box(W, W, H)
+  cavity = cut pocket(inset: wall, depth: H - 3) on body.top
+  groove = cut box(gw, 66, h: 2.6) at {x: 0, y: 2, z: gz}
+}
+
+part lid material PETG {
+  plate = box(gw - 2*c, 69, h: 2.4) at {x: 0, y: 4, z: gz + 0.1}
+  grip  = add box(30, 3, h: 3) on plate.top at {y: 36}
+}
+
+assembly {
+  lid slide +y range [0, 75]  "slides out the front for cleaning"
+}
+
+check volume(box.cavity) >= 70 ml
+check single_solid(box)
+check gap(box, lid) >= 0.1
+check height(box) <= 105
+check width(box) <= 105
+check depth(box) <= 105

@@ -1,0 +1,27 @@
+design salt_cellar "Salt cellar with captured sliding lid"
+// Form: a plain low tub whose lid is a slab with two side skirts; the skirt lips ride in grooves in the tub's outer walls.
+// Needs: >=70 ml under lid; lid captured vertically by lips in grooves; slides out +y fully; thumb ribs; <105 mm all round.
+param w = 70
+param d = 56
+param h = 40
+param wall = 3
+param c = 0.3
+part tub material PETG {
+  body = box(w, d, h)
+  cavity = cut pocket(inset: wall, depth: h - wall) on body.top
+  grooves = cut box(1.6, d + 2, h: 3) at [{x: -(w/2 - 0.8), y: 0, z: 34.5}, {x: w/2 - 0.8, y: 0, z: 34.5}]
+}
+part lid material PETG {
+  plate = box(w + 2*c + 5, d, h: 3) at {x: 0, y: 0, z: h + c}
+  skirts = add box(2.5, d, h: 9.3) at [{x: -(w/2 + c + 1.25), y: 0, z: 34.5}, {x: w/2 + c + 1.25, y: 0, z: 34.5}]
+  lips = add box(1.7, d, h: 2) at [{x: -(w/2 - 0.45), y: 0, z: 35}, {x: w/2 - 0.45, y: 0, z: 35}]
+  grip = add box(40, 2, h: 1.5) on plate.top at [{y: 14}, {y: 19}, {y: 24}]
+}
+assembly {
+  lid slide +y range [0, 90] "slides fully out"
+}
+check single_solid(tub)
+check single_solid(lid)
+check volume(tub.cavity) >= 70 ml
+check gap(tub, lid) >= 0.2
+check height(lid) <= 105

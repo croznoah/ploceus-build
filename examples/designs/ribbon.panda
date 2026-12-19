@@ -1,0 +1,8 @@
+// Follow the phone with a folded ribbon. The open triangle behind it keeps the base visually light. Print on an end.
+param width = 68 in 54..80
+part ribbon {
+  band = polygon([-35,0,3], [42,0,3], [42,7,3], [-2,7,5], [22,86,4], [13,86,3], [-10,12,3], [-24,12,2], [-24,23,3], [-32,23,3], h: width) at {x: width/2} along -x
+  notch = cut rounded_box(18,44,h: 28,r: 6) at {y: -26,z: 25} along -z
+}
+check single_solid(ribbon)
+check width(ribbon.notch) >= 16

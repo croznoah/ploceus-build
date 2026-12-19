@@ -2,10 +2,8 @@
 //! one `build` tool whose result holds both the digest and a picture of the design, so the model
 //! sees the views every time it builds without having to decide to open them.
 //!
-//! It is the Rust port of agent-eval/kit/panda_mcp.py and answers byte for byte as that script
-//! does (Python's `json.dumps` layout: `", "` and `": "` separators, keys in order, non-ASCII
-//! escaped). The build and the render run as child `panda` processes, as the script ran them, so
-//! a crash in the kernel is reported as a tool result and the server keeps going.
+//! Builds and renders run in process to reuse the kernel cache. Reference
+//! and concept requests are read-only and do not change build history.
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -99,7 +97,43 @@ fn tool() -> Json {
                 (
                     "properties",
                     obj(vec![
-                        ("file", prop("string", "the design file (default design.panda): a whole design, an assembly that includes part files, or one part file alone")),
+                        (
+                            "file",
+                            prop(
+                                "string",
+                                "the design file (default design.panda): a whole design, an assembly that includes part files, or one part file alone",
+                            ),
+                        ),
+                        (
+                            "style",
+                            obj(vec![
+                                ("type", s("string")),
+                                ("enum", Json::Arr(vec![s("engineering"), s("studio"), s("silhouette")])),
+                                (
+                                    "description",
+                                    s(
+                                        "Default engineering. Studio and silhouette omit references, grids and annotations. No section or highlight in these modes.",
+                                    ),
+                                ),
+                            ]),
+                        ),
+                        (
+                            "inspire",
+                            prop(
+                                "string",
+                                "Before writing, give object and technique keywords to see two example scripts and their comparison sheet. Use alone.",
+                            ),
+                        ),
+                        (
+                            "concepts",
+                            obj(vec![
+                                ("type", s("array")),
+                                ("items", prop("string", "A complete self-contained Panda script for a rough form")),
+                                ("minItems", Json::Num("2".into())),
+                                ("maxItems", Json::Num("3".into())),
+                                ("description", s("Two or three temporary scripts to compare side by side. Use alone. No files written.")),
+                            ]),
+                        ),
                         ("section", prop("string", "cut the parts open on a plane, e.g. 'y=0' or 'z=12'; cut material is red")),
                         ("view", obj(vec![("type", s("string")), ("enum", Json::Arr(views)), ("description", s("one large view instead of four"))])),
                         ("highlight", prop("string", "features to colour orange, comma separated, e.g. 'vents,posts'")),
@@ -115,27 +149,34 @@ fn tool() -> Json {
 
 /// The `build` tool: the digest as text, then the views as a PNG (or why there is none).
 fn build(args: &Json, panda: &Path) -> Result<Vec<Json>, String> {
+    // Models sometimes send `"null"`, an empty value, or the array as a JSON string.
+    let given = |k: &str| args.get(k).filter(|v| v.truthy() && v.as_str() != Some("null"));
+    let quoted = given("concepts").and_then(Json::as_str).and_then(Json::parse);
+    let concepts = quoted.as_ref().or(given("concepts"));
+    if given("inspire").is_some() || concepts.is_some() {
+        let sources = if let Some(Json::Arr(items)) = concepts {
+            items.iter().filter_map(Json::as_str).collect::<Vec<_>>()
+        } else if let Some(query) = given("inspire").and_then(Json::as_str) {
+            crate::design::references(query)
+        } else {
+            return Err("expected keywords or an array of scripts".into());
+        };
+        if !(2..=3).contains(&sources.len()) || sources.iter().any(|s| s.len() > 32000) {
+            return Err("supply two or three short Panda scripts".into());
+        }
+        let (report, png) =
+            std::panic::catch_unwind(|| crate::design::studies(&sources, given("inspire").is_some())).map_err(|_| "could not draw concepts")?;
+        return Ok(vec![text(&report), picture(&png)]);
+    }
     let file = args.get("file").filter(|f| f.truthy()).map_or("design.panda".to_string(), Json::py_str);
     if !Path::new(&file).exists() {
         return Ok(vec![text(&format!("no file {file}: write it first"))]);
     }
     let _ = panda;
-    let digest = {
-        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-        let digest = run(vec!["build".into(), file.clone()]);
-        let now = problems(&digest);
-        let marked = match last.get(&key_of(&file)) {
-            Some(before) => mark_changes(&digest, before, &now),
-            None => digest,
-        };
-        last.insert(key_of(&file), now);
-        marked
-    };
-    let mut content = vec![text(py_strip(&digest))];
     let dir = TempDir::new()?;
     let out = dir.0.join("view.png");
     let mut cmd: Vec<String> = vec!["render".into(), file.clone(), out.to_string_lossy().into_owned()];
-    for k in ["section", "view", "highlight", "part"] {
+    for k in ["section", "view", "highlight", "part", "style"] {
         if let Some(v) = args.get(k).filter(|v| v.truthy()) {
             cmd.extend([format!("--{k}"), v.py_str()]);
         }
@@ -146,9 +187,23 @@ fn build(args: &Json, panda: &Path) -> Result<Vec<Json>, String> {
     if let Some(v) = args.get("pose").filter(|v| v.truthy()) {
         cmd.extend(["--pose".into(), v.py_str()]);
     }
+    if args.get("review").is_some_and(Json::truthy){cmd.push("--review".into());}
     let r = run(cmd);
+    let (digest, extra) = r.split_at(r.find("Form (advisory)").or_else(||r.rfind("\nwrote ")).unwrap_or(r.len()));
+    let marked = {
+        let mut last = LAST.lock().unwrap_or_else(|e|e.into_inner());
+        let now = problems(digest);
+        let result = match last.get(&key_of(&file)){
+            Some(before)=>mark_changes(digest,before,&now),
+            None=>digest.to_owned(),
+        };
+        last.insert(key_of(&file),now);
+        result
+    };
+    let mut content=vec![text(py_strip(&marked))];
+    for line in extra.lines().filter(|s|s.starts_with("Form (advisory)")) {content.push(text(line));}
     match std::fs::read(&out) {
-        Ok(png) => content.push(obj(vec![("type", s("image")), ("data", Json::Str(base64(&png))), ("mimeType", s("image/png"))])),
+        Ok(png) => content.push(picture(&png)),
         Err(_) => {
             let msg: Vec<char> = py_strip(&r).chars().collect();
             let tail: String = msg[msg.len().saturating_sub(400)..].iter().collect();
@@ -289,6 +344,10 @@ fn base64(bytes: &[u8]) -> String {
 
 fn s(v: &str) -> Json {
     Json::Str(v.to_string())
+}
+
+fn picture(png: &[u8]) -> Json {
+    obj(vec![("type", s("image")), ("data", Json::Str(base64(png))), ("mimeType", s("image/png"))])
 }
 
 fn text(t: &str) -> Json {

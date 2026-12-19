@@ -1,0 +1,8 @@
+// Group narrow vents inside a quiet border. The same pitch and aligned ends give the top a clear direction.
+param length = 44 in 30..52
+part vent {
+  plate = rounded_box(96,72,h: 5,r: 14)
+  vents = cut slot(length,4) on plate.top at {y: -20},{y: -12},{y: -4},{y: 4},{y: 12},{y: 20} through
+  bevel = chamfer plate.bottom.edges 1
+}
+check single_solid(vent)

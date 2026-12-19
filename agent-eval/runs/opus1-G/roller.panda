@@ -1,0 +1,51 @@
+design seam_roller "Wallpaper seam roller: 38 x 30 mm wheel on a removable 6 mm pin, one-piece fork and grip"
+
+// Shape: a narrow U-fork hugging the wheel, rising into a round grip on the same axis,
+// so thrust from the palm runs straight down through the bridge and both arms into the pin.
+// Use: hand holds grip (>=90 mm usable), presses down; wheel rolls on the seam about x.
+//  - wheel 38 x 30, bore = pin + 0.6 (0.3 radial clearance)
+//  - >=0.5 mm side clearance each side between wheel and arms (0.75 used)
+//  - pin 6 mm smooth steel, pushed through snug arm holes (d 6.0), removable with a punch
+//  - wheel clears the bridge above; arms keep >=2 mm material round pin holes
+// Up is +z: wheel resting on the wall surface below, handle up.
+
+param wheel_d = 38
+param wheel_w = 30
+param pin_d   = 6
+param bore_clear = 0.3      // radial
+param side_clear = 0.75     // each side, >= 0.5
+param arm_t   = 5
+param grip_len = 110
+param grip_d  = 28
+
+let axle_z  = wheel_d / 2
+let inner_x = wheel_w / 2 + side_clear
+let outer_x = inner_x + arm_t
+let pin_len = 2 * outer_x + 2
+
+part pin reference {
+  rod = cylinder(d: pin_d, h: pin_len) at {x: -pin_len / 2, y: 0, z: axle_z} along +x
+}
+
+part wheel material TPU {
+  tyre = cylinder(d: wheel_d, h: wheel_w) at {x: -wheel_w / 2, y: 0, z: axle_z} along +x
+  bore = cut hole(d: pin_d + 2 * bore_clear) on tyre.top through
+  soft = fillet outside 1.5
+}
+
+part fork material PETG {
+  bridge = box(x: 2 * outer_x, y: 16, z: 7) at {x: 0, y: 0, z: wheel_d + 4}
+  arm_r  = add box(x: arm_t, y: 14, z: wheel_d + 4 - axle_z) at {x: inner_x + arm_t / 2, y: 0, z: axle_z}
+  arm_l  = add box(x: arm_t, y: 14, z: wheel_d + 4 - axle_z) at {x: -inner_x - arm_t / 2, y: 0, z: axle_z}
+  boss_r = add cylinder(d: 14, h: arm_t) at {x: inner_x, y: 0, z: axle_z} along +x
+  boss_l = add cylinder(d: 14, h: arm_t) at {x: -inner_x, y: 0, z: axle_z} along -x
+  neck   = add cone(d1: 20, d2: grip_d - 4, h: 14) on bridge.top
+  grip   = add cylinder(d: grip_d, h: grip_len) on neck.top
+  cap    = add dome(d: grip_d) on grip.top
+  pin_holes = cut cylinder(d: pin_d, h: pin_len + 4) at {x: -pin_len / 2 - 2, y: 0, z: axle_z} along +x
+  soft   = fillet outside 1.5
+}
+
+check gap(wheel, fork) >= 0.5
+check grip_len >= 90
+check min_wall(fork) >= 1.6

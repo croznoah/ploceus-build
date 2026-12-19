@@ -29,7 +29,7 @@ check lands(die, in: tray)                    // a dropped die reaches the tray
 Measures for `check` lines (each prints its value, pass or fail):
 
 - `volume(part)`: the solid's volume; `volume(part.feature)`: what that feature added or removed when it was made (the room a cavity gives for things put in it). It does not see later cuts: for how much liquid it holds, use `water_held(part)`. Units `mm3`, `cm3`, `ml`.
-- `width(part)`, `depth(part)`, `height(part)`: its size along x, y, z. `bottom(part)`, `top(part)`: the z of its lowest and highest point (`check bottom(body) >= 3`).
+- `width(part)`, `depth(part)`, `height(part)`: its size along x, y, z. With `part.feature` these measure the feature’s world-aligned extent at its build step (the whole pattern for repeated cuts, clipped to stock, not a tilted slot’s local dimensions). `bottom(part)`, `top(part)`: the z of its lowest and highest point (`check bottom(body) >= 3`).
 - `min_wall(part)`: the thinnest wall between opposite faces (thread ridges are left out).
 - `gap(a, b)`: the closest distance between two parts (0 when they touch or overlap).
 - `tip_angle(part)`, `tip_angle(part, with: phone)` or `with: [a, b]`: how far it can be tilted before it falls over, standing as modelled on its lowest points, with what it holds (reference parts) counted in. Negative means it falls over by itself. `check tip_angle(stand, with: phone) >= 10 deg`. Model it in the pose it is used in, and give the held object its real size and place. Masses come from each part's material; a part with none is taken as PLA, so a heavy held object counts too light.

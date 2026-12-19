@@ -1,0 +1,7 @@
+// Use a rising wave to support long objects. Repeat the same long edge with two shallow cradle cuts.
+param depth = 46 in 38..60
+part fin {
+  wave = polygon([-60,0],[60,0],[60,30],spline([40,35],[8,22],[-25,11]),[-60,9],h: depth) at {y: -depth/2} along +y
+  grooves = cut cylinder(d: 14,h: depth+4) at {x: 40,y: -depth/2-2,z: 36},{x: -20,y: -depth/2-2,z: 13} along +y
+}
+check single_solid(fin)

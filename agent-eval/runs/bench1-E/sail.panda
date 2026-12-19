@@ -1,0 +1,14 @@
+design sail_finial "Windswept sail finial, 65 mm tall"
+// Form: a thin sail billowing on a low round plinth; full belly low on the +x side,
+// the tip swept to +x, a concave luff on -x. Asymmetric. Flat base for later attachment.
+// Needs: 65 mm tall, single solid, flat underside, no fasteners.
+
+part finial material PETG {
+  base = cylinder(d: 38, h: 5)
+  sail = add polygon([-15, 3], [17, 3], [13, 18, 8], [14, 36, 10], [22, 52, 6], [27, 65.38, 0.5], [8, 58, 10], [-8, 44, 14], [-17, 24, 12], h: 7) at {x: 0, y: -3.5, z: 0} along +y
+  soft = fillet base.bottom.edges 1
+}
+
+check height(finial) >= 64.9
+check height(finial) <= 65.1
+check single_solid(finial)

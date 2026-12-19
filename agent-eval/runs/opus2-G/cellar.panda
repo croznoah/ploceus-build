@@ -1,0 +1,51 @@
+design salt_cellar "Tabletop salt cellar with a captured sliding lid"
+// Form: a soft square block; the lid sits low between two lips, the front wall stepped down so the lid runs out that way.
+// Requirements:
+// - >= 70 ml of salt below the lid; fingers reach in when the lid is slid back part way
+// - lid captured vertically: its edges run in grooves under lips in the side walls; the back wall stops it
+// - lid slides out -y all the way (front wall stops below the groove) for washing
+// - thumb grip ribs on the lid near the front edge, clear of the lips as it slides
+// - under 105 mm every way; stands flat; sliding clearance 0.25-0.3 mm a side
+// - fit prototype: PLA, walls >= 2 mm
+
+param W = 70 in 50..100
+param D = 70 in 50..100
+param H = 40 in 30..60
+param side = 4          // side walls carry the grooves
+param endw = 3
+param floor_t = 3
+param lip = 3           // wall above the groove that holds the lid down
+param gh = 2.5          // groove height
+param gd = 2            // groove depth into the walls
+param lt = 2            // lid thickness
+param c = 0.3           // sideways clearance
+
+let gz = H - lip - gh                 // groove bottom = front wall top
+let in_x = W - 2*side
+let in_y = D - 2*endw
+
+part box material PLA {
+  body   = rounded_box(size(W, D), h: H, r: 4)
+  cavity = cut box(in_x, in_y, h: gz - floor_t) at {x: 0, y: 0, z: floor_t}
+  mouth  = cut box(in_x, in_y, h: H - gz) at {x: 0, y: 0, z: gz}
+  groove = cut box(in_x + 2*gd, in_y + endw + 2, h: gh) at {x: 0, y: -(endw + 2)/2, z: gz}   // stops at the back wall's inner face
+  front  = cut box(in_x + 2*gd, endw + 2, h: H - gz) at {x: 0, y: -D/2 + endw/2 - 1, z: gz}
+  base_r = fillet body.bottom.edges 1
+}
+
+part lid material PLA {
+  plate = box(in_x + 2*gd - 2*c, D - endw - c, h: lt) at {x: 0, y: -(endw + c)/2, z: gz + (gh - lt)/2}
+  ribs  = add box(28, 1.6, h: 1.2) on plate.top at [{x: 0, y: -D/2 + 6}, {x: 0, y: -D/2 + 9.5}, {x: 0, y: -D/2 + 13}]
+}
+
+assembly {
+  lid slide -y range [0, 75]  "slides out the front for cleaning"
+}
+
+check volume(box.cavity) >= 70 ml
+check gap(box, lid) >= 0.2
+check width(box) <= 105
+check depth(box) <= 105
+check height(box) <= 105
+check min_wall(box) >= 1.6
+check single_solid(box, lid)

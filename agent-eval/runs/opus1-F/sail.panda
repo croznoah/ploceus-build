@@ -1,0 +1,22 @@
+design sail_finial "Windswept sail finial for a trophy top"
+// Form: one bellied sail whose leech bulges downwind (+x) while the tip sweeps back upwind,
+// rising from a low round plinth; mass at the root, the tip thins into air.
+// Needs: 65 mm tall overall; flat underside to glue/attach later; asymmetric outline; one solid;
+// sail thick enough (>= 5 mm) not to snap; root wide over the plinth for a strong load path.
+
+param height = 65 in 50..90
+param sail_t = 6  in 5..10
+param base_d = 24 in 18..32
+param base_h = 4  in 3..8
+
+part finial material PETG {
+  base = cylinder(d: base_d, h: base_h)
+  sail = add polygon([-8,base_h-1],[11,base_h-1],
+                     spline([20,18],[19,40],[7,58]),[-3,height],
+                     spline([-4,45],[-9,22]),h: sail_t) at {y: -sail_t/2} along +y
+}
+
+check single_solid(finial)
+check height(finial) == 65
+check min_wall(finial) >= 1.6
+check looks("a windswept sail: asymmetric bellied outline with tip swept back, on a flat round base", seen: "front: tall teardrop sail, straight-ish luff leaning left, belly bulging right to x 21, sharp tip swept back to x -3 at the top, on a 24 mm disc; side: thin 6 mm blade standing centred on the flat disc")

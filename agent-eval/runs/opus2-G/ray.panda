@@ -1,0 +1,42 @@
+design manta_fairing "Upper fairing styling mass for a manta-ray underwater camera"
+// Shape: a swept-back manta planform, cut by a front thickness curve (high spine,
+// knife-thin wings) and a side curve (rising from the nose, peaking ahead of mid,
+// running down into a short tail). The mass sits on the spine; the wings are air-thin.
+// Requirements:
+//  - about 150 mm across the wings, tips swept aft
+//  - spine clearly higher than the thin wings
+//  - spine blends into a short trailing tail
+//  - solid exterior mass only: no internals, lens or mounts
+// +y is forward (nose), -y aft (tail); z = 0 is the split line to the lower hull.
+
+param span   = 150 in 120..180
+param spine  = 22  in 14..30     // spine height
+param wing_t = 2.5 in 1.5..5     // thickness at the wing tips
+
+let hs = span / 2
+
+part fairing material PETG {
+  block = box(span + 10, 150, h: spine + 5)
+  front = intersect polygon([-hs - 5, 0], [hs + 5, 0], [hs + 5, wing_t - 1],
+                            spline([hs - 15, wing_t + 2], [45, 7], [22, spine - 5], [0, spine],
+                                   [-22, spine - 5], [-45, 7], [-hs + 15, wing_t + 2]),
+                            [-hs - 5, wing_t - 1], h: 150)
+            on block.side(-y) at {x: 0, z: 0}
+  side  = intersect polygon([-80, 0], [80, 0], [80, 1],
+                            spline([52, 5], [30, 15], [5, spine], [-25, spine - 4],
+                                   [-48, 7], [-66, 2.5]),
+                            [-80, 1], h: span + 10)
+            on block.side(+x) at {y: 0, z: 0}
+  plan  = intersect spline([0, 50], [22, 46], [44, 30], [62, 6], [hs, -18], [hs - 1, -24], [hs - 14, -20],
+                           [36, -14], [14, -26], [6, -46], [0, -64],
+                           [-6, -46], [-14, -26], [-36, -14], [-hs + 14, -20], [-hs + 1, -24], [-hs, -18],
+                           [-62, 6], [-44, 30], [-22, 46], h: spine + 5)
+            at {x: 0, y: 0, z: 0}
+}
+
+check width(fairing) >= 145
+check width(fairing) <= 155
+check single_solid(fairing)
+check height(fairing) >= 20
+check looks("a manta ray fairing: wide swept-back wings, raised central spine, short tail",
+  seen: "top: broad rounded nose, leading edges running back to pointed tips well aft of the nose, curved trailing edges meeting a narrow tapering tail; front: tall rounded hump in the middle falling to thin flat wing edges; side: low nose rising to a crest just ahead of mid-length, sloping down into the tail")

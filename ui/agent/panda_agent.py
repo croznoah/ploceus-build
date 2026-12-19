@@ -54,6 +54,8 @@ Usage: panda_agent.py --panda /path/to/panda --kit /path/to/agent-eval/kit --hom
 from __future__ import annotations
 
 import argparse
+import tempfile
+import workbench
 import asyncio
 import json
 import os
@@ -75,9 +77,9 @@ NO_OPENROUTER_KEY = (
     "before starting Panda Build, then send the message again."
 )
 
-# The tools the tests give the agent (agent-eval/run.py): Bash runs only `panda`.
-TOOLS = ["Read", "Write", "Edit", "Glob", "Bash", "Skill"]
-ALLOWED = ["Read", "Write", "Edit", "Glob", "Skill", "mcp__panda__build", "Bash(panda:*)"]
+# Free-form Bash runs exclusively inside the workbench.
+TOOLS = ["Read", "Write", "Edit", "Glob", "Skill"]
+ALLOWED = ["Read", "Write", "Edit", "Glob", "Skill", "mcp__panda__build", workbench.SHELL]
 BUILD_TOOL = "mcp__panda__build"
 EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 
@@ -219,7 +221,7 @@ class Kit:
 
     def __init__(self, kit: Path, panda: Path, home: Path):
         self.kit, self.panda, self.home = kit, panda, home
-        self.system = (kit / "system.md").read_text()
+        self.system = workbench.prompt((kit / "system.md").read_text())
         self.skills = sorted(p.parent.name for p in (kit / "skills").glob("*/SKILL.md"))
         self.skills_dir = home / "kit"
         self.bin = home / "bin"
@@ -248,12 +250,14 @@ def options(kit: Kit, cfg: dict, env: dict[str, str], stderr: Callable[[str], No
         "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",
     })
     effort = cfg.get("effort") or "medium"
+    cfg["sandbox"] = tempfile.TemporaryDirectory(prefix="panda-workbench-")
+    cfg["bench"] = workbench.Session(kit.panda, cfg["cwd"], cfg["sandbox"].name, cfg.get("file"))
     return ClaudeAgentOptions(
         system_prompt=system_prompt(kit, cfg.get("file")),
         tools=list(TOOLS),
         allowed_tools=list(ALLOWED),
         permission_mode="dontAsk",
-        mcp_servers={"panda": {"command": str(kit.panda), "args": ["mcp"]}},
+        mcp_servers={"panda": cfg["bench"].server()},
         strict_mcp_config=True,
         setting_sources=["project"],
         skills=list(kit.skills),
@@ -310,6 +314,8 @@ class Agent:
         self.session_id: str | None = None
         self.pump_task: asyncio.Task | None = None
         self.pending: list[str] = []  # messages sent and not yet answered by a result
+        self.retry = self.stopped = False
+        self.warning = ""
         self.taken: set[str] = set()
         self.tools: dict[str, tuple[str, dict]] = {}
         self.stderr_tail: list[str] = []
@@ -332,6 +338,7 @@ class Agent:
         elif kind == "interrupt":
             if self.client is not None and self.pending:
                 try:
+                    self.stopped = True
                     await self.client.interrupt()
                 except Exception as e:  # the turn may have just ended
                     self.out("error", kind="interrupt", message=f"Couldn't stop the agent: {e}")
@@ -376,6 +383,11 @@ class Agent:
             yield frame
 
         try:
+            if not busy:
+                self.retry = self.stopped = False
+                self.warning = ""
+                blocks = await asyncio.to_thread(self.cfg["bench"].start, text)
+                frame["message"]["content"] = workbench.message(blocks)
             await self.client.query(one(), session_id=self.session_id or "default")
         except Exception as e:
             self.pending.remove(mid)
@@ -436,10 +448,12 @@ class Agent:
         cwd = msg.get("cwd") or str(self.kit.home)
         env = dict(self.base_env)
         auth_env(env, self.token_file)
+        config = {}
         try:
             self.kit.stage()
             Path(cwd).mkdir(parents=True, exist_ok=True)
-            client = self.make_client(options(self.kit, {"cwd": cwd, "model": "sonnet", "effort": "low"}, env, self.on_stderr))
+            config = {"cwd": cwd, "model": "sonnet", "effort": "low"}
+            client = self.make_client(options(self.kit, config, env, self.on_stderr))
             await client.connect()
             try:
                 info = await client.get_server_info() or {}
@@ -447,6 +461,9 @@ class Agent:
                 await client.disconnect()
         except Exception:
             return  # the picker keeps its plain names
+        finally:
+            if "sandbox" in config:
+                config["sandbox"].cleanup()
         found = [{"alias": x.get("value"), "id": x.get("resolvedModel")} for x in info.get("models") or [] if x.get("value") and x.get("resolvedModel")]
         self.out("models", models=found)
 
@@ -473,6 +490,8 @@ class Agent:
             client = self.make_client(options(self.kit, cfg, env, self.on_stderr))
             await client.connect()
         except Exception as e:
+            if "sandbox" in cfg:
+                cfg["sandbox"].cleanup()
             if not quiet:
                 self.out("error", kind="connect", message=self.plain(f"Couldn't start Claude: {e}"))
             return False
@@ -489,6 +508,7 @@ class Agent:
                 await client.disconnect()
             except Exception:
                 pass
+            cfg["sandbox"].cleanup()
             return False
         self.client, self.cfg = client, cfg
         self.cost_seen, self.model_seen, self.model_seen_any = 0.0, {}, False
@@ -511,6 +531,8 @@ class Agent:
                 pass
             self.pump_task = None
         self.pending.clear()
+        if "sandbox" in self.cfg:
+            self.cfg["sandbox"].cleanup()
 
     def on_stderr(self, line: str) -> None:
         # Kept for error messages only; the CLI's stderr never holds the token.
@@ -528,12 +550,36 @@ class Agent:
     async def pump(self, client) -> None:
         try:
             async for m in client.receive_messages():
+                if (type(m).__name__ == "ResultMessage" and not m.is_error and not self.stopped
+                        and m.terminal_reason not in ("aborted_streaming", "aborted_tools") and self.pending):
+                    ids = getattr(m, "user_message_uuids", None) or [getattr(m, "user_message_uuid", None)]
+                    answered = set(ids) if ids and ids[0] else set(self.pending[:1])
+                    if set(self.pending).issubset(answered):
+                        try:
+                            missing = await asyncio.to_thread(self.cfg["bench"].check)
+                            if missing and not self.retry and not self.stopped and set(self.pending).issubset(answered):
+                                self.retry = True
+                                self.take(self.pending)
+                                uid = str(uuidlib.uuid4())
+                                self.taken.add(uid)
+                                async def correction():
+                                    yield {"type":"user", "message":{"role":"user","content":workbench.message(missing)},
+                                           "parent_tool_use_id":None, "uuid":uid}
+                                previous = list(self.pending)
+                                await client.query(correction(), session_id=m.session_id or "default")
+                                self.pending = [uid] + [i for i in self.pending if i not in previous]
+                                continue
+                            if missing and self.retry:
+                                self.warning = "Verification incomplete. " + missing[0]["text"]
+                        except Exception as e:
+                            self.warning = f"Could not verify this revision. {e}"
                 self.emit(m)
         except asyncio.CancelledError:
             raise
         except Exception as e:
             self.out("error", kind="stream", message=self.plain(f"The agent stopped: {e}"))
         if self.client is client:
+            self.cfg["sandbox"].cleanup()
             # The CLI went away: the next message connects again and resumes the session.
             self.client = None
             if self.pending:
@@ -585,8 +631,11 @@ class Agent:
                 self.out("tool_result", id=b.tool_use_id, is_error=bool(b.is_error), text=text, images=images)
                 tool, args = self.tools.get(b.tool_use_id, ("", {}))
                 cwd = Path(self.cfg.get("cwd") or ".")
-                if tool == BUILD_TOOL:
-                    self.out("built", file=str((cwd / (args.get("file") or "design.panda")).resolve()))
+                if tool == workbench.SHELL and not b.is_error and "\nSaved " in text:
+                    self.out("wrote", file=str(self.cfg["bench"].path))
+                    self.out("built", file=str(self.cfg["bench"].path))
+                elif tool == BUILD_TOOL and not (args.get("inspire") or args.get("concepts")):
+                    self.out("built", file=str((cwd / (args.get("file") or self.cfg.get("file") or "design.panda")).resolve()))
                 elif tool in ("Write", "Edit") and not b.is_error and str(args.get("file_path", "")).endswith(".panda"):
                     self.out("wrote", file=str((cwd / args["file_path"]).resolve()))
         elif name != "ResultMessage" and hasattr(m, "subtype") and hasattr(m, "data"):  # SystemMessage and its kinds
@@ -607,6 +656,10 @@ class Agent:
             elif self.pending:
                 self.pending.pop(0)
             text = m.result or ""
+            if self.warning:
+                text = text + "\n\n" + self.warning
+                self.out("text", text=self.warning)
+                self.warning = ""
             if m.is_error:
                 text = self.plain("; ".join(m.errors or []) or text or m.subtype)
             cost, models = self.turn_usage(m)

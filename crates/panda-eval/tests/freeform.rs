@@ -167,3 +167,17 @@ fn shells_keep_thin_parts_solid() {
     let m = clean(src);
     close(volume(&m, "p"), 48000.0 - 8000.0 - (57.0 * 37.0 * 18.5 - 45.0 * 23.0 * 10.0));
 }
+
+#[test]
+fn loft_offsets_preserve_section_area_and_move_the_centroid() {
+    let m = clean("part p {\n  a = loft(rect(30,20), rect(30,20), at: [[0,0,0],[8,-6,50]])\n}\n");
+    let mass = panda_kernel::mass_props(m.parts[0].body.as_ref().unwrap());
+    close(mass.volume, 30000.0);
+    close(mass.centroid.x, 4.0);
+    close(mass.centroid.y, -3.0);
+    close(mass.centroid.z, 25.0);
+    for bad in ["[[0,0,0],10]", "[0,[1,2,3]]", "[[0,0],[1,2]]", "[[1,2,9],[4,5,9]]"] {
+        let m = evaluate(&format!("part p {{\n  a = loft(rect(10,10), rect(20,20), at: {bad})\n}}\n"));
+        assert!(m.diags.iter().any(|d| d.code == "E0575"), "{bad}");
+    }
+}

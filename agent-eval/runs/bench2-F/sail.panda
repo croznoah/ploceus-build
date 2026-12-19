@@ -1,0 +1,12 @@
+design sail_finial "Windswept sail finial, 65 mm tall, flat base"
+// Needs: 65 mm tall, one solid, flat round base (d38) to attach later, asymmetric silhouette, no fasteners.
+// Shape: a tall main sail billowing and leaning toward +x, with a shorter jib swept the other way, both sharing one round base.
+part finial material PETG {
+  base = cylinder(d: 44, h: 5)
+  main = add polygon([-4,0],[10,0],spline([19,20],[22,40],[23,60]),[-2,40],h: 6) at {x: 0, y: -3, z: 4} along +y
+  jib = add polygon([-16,0],[2,0],[2,30],[-10,22],[-17,8],h: 4) at {x: 0, y: -2, z: 4} along +y
+}
+check single_solid(finial)
+check height(finial) >= 64.9
+check height(finial) <= 65.1
+check min_wall(finial) >= 1.6

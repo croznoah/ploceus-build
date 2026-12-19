@@ -1,0 +1,250 @@
+[
+  {
+    "id": "cellar",
+    "kind": "functional",
+    "difficulty": "complex",
+    "steps": [
+      "A tabletop salt cellar with a sliding lid that stays captured vertically and slides all the way out for cleaning. Hold at least 70 ml below the lid, give me a thumb grip, and show the two parts closed. Keep it under 105 mm in every direction. This is a fit prototype."
+    ],
+    "checks": [
+      {
+        "what": "verified"
+      },
+      {
+        "what": "parts",
+        "range": [
+          2,
+          2
+        ]
+      },
+      {
+        "what": "size_sorted2",
+        "part": "all",
+        "range": [
+          0,
+          105
+        ]
+      }
+    ],
+    "judge": true
+  },
+  {
+    "id": "roller",
+    "kind": "functional",
+    "difficulty": "complex",
+    "steps": [
+      "Make a handheld wallpaper seam roller. The wheel is 38 mm diameter and 30 mm wide. It should spin on a removable 6 mm smooth steel pin between two fork arms. Give me 0.3 mm radial clearance in the wheel bore and at least 0.5 mm at each side of the wheel. Leave at least 90 mm of usable handle. Show the pin as a reference. The only printed parts are the wheel and a one-piece fork with grip."
+    ],
+    "checks": [
+      {
+        "what": "verified"
+      },
+      {
+        "what": "parts",
+        "range": [
+          2,
+          2
+        ]
+      },
+      {
+        "what": "size_sorted2",
+        "part": "largest",
+        "range": [
+          128,
+          300
+        ]
+      }
+    ],
+    "judge": true
+  },
+  {
+    "id": "ray",
+    "kind": "partial",
+    "difficulty": "complex",
+    "steps": [
+      "A solid styling model of the upper fairing for a manta ray inspired underwater camera. About 150 mm across the wings. Sweep both tips back, make the spine higher than the thin wings and blend into a short trailing tail. Just the exterior mass, no internals, lens or mounting details."
+    ],
+    "checks": [
+      {
+        "what": "verified"
+      },
+      {
+        "what": "parts",
+        "range": [
+          1,
+          1
+        ]
+      },
+      {
+        "what": "size_x",
+        "part": "all",
+        "range": [
+          142.5,
+          157.5
+        ]
+      }
+    ],
+    "judge": true
+  },
+  {
+    "id": "kettle",
+    "kind": "partial",
+    "difficulty": "complex",
+    "steps": [
+      "Design a scale study of a tea kettle for a design review. Give it a low, full belly, a rising spout and an arched overhead handle with daylight beneath. About 130 mm tall overall. One solid exterior mockup, no water cavity, lid mechanism or working bore."
+    ],
+    "checks": [
+      {
+        "what": "verified"
+      },
+      {
+        "what": "parts",
+        "range": [
+          1,
+          1
+        ]
+      },
+      {
+        "what": "size_z",
+        "part": "all",
+        "range": [
+          123.5,
+          136.5
+        ]
+      }
+    ],
+    "judge": true
+  },
+  {
+    "id": "stopper",
+    "kind": "partial",
+    "difficulty": "easy",
+    "steps": [
+      "Just the sculpted top of a perfume bottle stopper for a mockup. Give it a flared crown and a narrow waist above a flat foot. Overall height 34 mm. Leave the stem and bottle out. One solid."
+    ],
+    "checks": [
+      {
+        "what": "verified"
+      },
+      {
+        "what": "parts",
+        "range": [
+          1,
+          1
+        ]
+      },
+      {
+        "what": "size_z",
+        "part": "all",
+        "range": [
+          33.9,
+          34.1
+        ]
+      }
+    ],
+    "judge": true
+  },
+  {
+    "id": "sail",
+    "kind": "partial",
+    "difficulty": "easy",
+    "steps": [
+      "A small windswept sail finial for the top of a trophy. Give it an asymmetric silhouette and a flat base to attach later. Make the finial 65 mm tall as a single solid. Omit the trophy and fasteners."
+    ],
+    "checks": [
+      {
+        "what": "verified"
+      },
+      {
+        "what": "parts",
+        "range": [
+          1,
+          1
+        ]
+      },
+      {
+        "what": "size_z",
+        "part": "all",
+        "range": [
+          64.9,
+          65.1
+        ]
+      }
+    ],
+    "judge": true
+  },
+  {
+    "id": "napkin",
+    "kind": "functional",
+    "difficulty": "easy",
+    "steps": [
+      "A napkin ring for a dinner table. A rolled cloth 36 mm in diameter must slide straight through with 1 mm radial clearance. Give the ring a flat so it won't roll away. One piece, 24 mm long along the opening."
+    ],
+    "checks": [
+      {
+        "what": "verified"
+      },
+      {
+        "what": "parts",
+        "range": [
+          1,
+          1
+        ]
+      },
+      {
+        "what": "size_sorted0",
+        "part": "all",
+        "range": [
+          23.9,
+          24.1
+        ]
+      },
+      {
+        "what": "holes",
+        "part": "all",
+        "range": [
+          1,
+          8
+        ]
+      }
+    ],
+    "judge": true
+  },
+  {
+    "id": "reader",
+    "kind": "functional",
+    "difficulty": "easy",
+    "steps": [
+      "A thumb page spreader for holding a paperback open one-handed. A round 23 mm through hole takes my thumb in the center, with a wing pressing on each page. Make it 100 mm from tip to tip and soften the edges against my hand. One piece."
+    ],
+    "checks": [
+      {
+        "what": "verified"
+      },
+      {
+        "what": "parts",
+        "range": [
+          1,
+          1
+        ]
+      },
+      {
+        "what": "size_sorted2",
+        "part": "all",
+        "range": [
+          99.9,
+          100.1
+        ]
+      },
+      {
+        "what": "holes",
+        "part": "all",
+        "range": [
+          1,
+          8
+        ]
+      }
+    ],
+    "judge": true
+  }
+]

@@ -1,0 +1,26 @@
+design kettle "Tea kettle scale study - one solid exterior mockup"
+// Form: a low, wide bun belly sets the mass; the spout rises out of its lower flank in one S-curve,
+// and an arched handle springs from the shoulders, leaving clear daylight above the lid knob.
+// Requirements:
+// - about 130 mm tall overall, handle crown highest point
+// - low full belly (wider than tall), spout rising from low on the belly, tip above the shoulder
+// - arched overhead handle running fore-aft (spout to back), daylight >= 25 mm above the knob for fingers
+// - lid read as a shadow seam, not a working lid; no cavity, no bore: one solid
+// - stands flat on its base
+// daylight probed: empty from knob top (z 92) to at least z 114 on the centreline
+param belly_d = 144 in 120..170
+param belly_h = 70  in 55..85
+param rise    = 78  in 60..85
+
+part kettle {
+  belly  = revolve(polygon([0,0],[belly_d/2 - 14,0], spline([belly_d/2,22],[belly_d/2 - 8,50]), [32,belly_h],[0,belly_h]))
+  lid    = add cylinder(d: 58, h: 6) on belly.top
+  seam   = cut revolve(polygon([28,0],[30,0],[30,1.2],[28,1.2])) on belly.top
+  knob   = add sphere(d: 18) at {x: 0, y: 0, z: belly_h + 13}
+  spout  = add loft(circle(d: 30), circle(d: 17), circle(d: 11), at: [[0,0,0],[30,0,30],[44,0,64]]) at {x: 50, y: 0, z: 12}
+  handle = add sweep(rect(15, 11, r: 4.5), along: spline([0,0,0],[2,0,30],[46,0,rise],[90,0,30],[92,0,0])) at {x: -46, y: 0, z: 46}
+  lid_r  = fillet lid.top.edges 2
+}
+check single_solid(kettle)
+check height(kettle) <= 133
+check height(kettle) >= 125

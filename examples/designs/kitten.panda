@@ -1,0 +1,23 @@
+// Keep the face on the front apron, below the device. The ears flank its edges.
+// The back tapers toward the seat. The cable leaves through an open arch.
+param phone_w = 75 in 68..78
+part kitten {
+  cheek = polygon([-54,0,19],[54,0,19],[58,34,12],[52,70,4],[32,41,7],[-32,41,7],[-52,70,4],[-58,34,12],h: 16) at {y: -30} along +y
+  rest = add rounded_box(96,59,h: 52,r: 10) at {y: 9} draft 4 deg
+  seat = cut box(phone_w+3,12,depth: 9) on rest.top at {y: -4} tilt 7 toward -y
+  route = cut box(20,11) on seat.floor through
+  arch = cut box(20,65,h: 13) at {y: 10,z: -1}
+  eyes = cut cylinder(d: 8,h: 4) at {x: -19,y: -31,z: 28},{x: 19,y: -31,z: 28} along +y
+  nose = cut polygon([-5,2,1.5],[5,2,1.5],[0,-3,1.5],h: 4) at {y: -31,z: 22} along +y
+  whiskers = cut slot(14,2.4,h: 4) at {x: -36,y: -31,z: 19},{x: 36,y: -31,z: 19},{x: -36,y: -31,z: 14},{x: 36,y: -31,z: 14} along +y
+}
+part phone reference {
+  body = box(phone_w,9,h: 150) on kitten.seat.floor
+  usb = cut port(9,3.2) on body.bottom
+}
+check single_solid(kitten)
+check visible(phone.body.side(-y)) >= 90
+check plugs_in(phone.usb)
+check tip_angle(kitten, with: phone) >= 10 deg
+check min_wall(kitten) >= 1.6
+check width(kitten.arch) >= 16

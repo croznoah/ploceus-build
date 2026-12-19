@@ -11,11 +11,13 @@
 //!                                            build and draw four labelled views (or one)
 //!   panda mcp                                MCP server on stdio: the agent's `build` tool (digest and views)
 
+mod design;
 mod drawing;
 mod export;
 mod font;
 mod mcp;
 mod probe;
+mod explore;
 mod view;
 
 use std::path::{Path, PathBuf};
@@ -54,11 +56,56 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
         args[0] = "render".into();
         args.insert(2, out);
     }
-    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--view iso|front|back|left|right|top|bottom] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda mcp";
+    if args.first().is_some_and(|a| a == "inspect" || a == "verify") {
+        if args[0] == "verify" { args.push("--strict".into()); }
+        args[0] = "build".into();
+    }
+    if args.first().is_some_and(|a|a=="render") && args.iter().any(|a|a=="--studio"){
+        args.extend(["--style".into(),"studio".into()]);
+    }
+    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|front|back|left|right|top|bottom] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
     let (Some(cmd), Some(path)) = (args.first(), args.get(1)) else {
         let _ = writeln!(ew, "{usage}");
         return ExitCode::from(2);
     };
+    if cmd == "search" {
+        for (name, src) in design::ranked(path) {let _=writeln!(o,"== {name}.panda\n{src}");}
+        return ExitCode::SUCCESS;
+    }
+    if cmd == "inspire" || cmd == "compare" {
+        let (out, png) = match cmd.as_str() {
+            "inspire" if args.len() == 3 => {
+                let (report, png) = design::studies(&design::references(path), true);
+                o.push_str(&report);
+                (&args[2], png)
+            }
+            "compare" if (4..=5).contains(&args.len()) => {
+                let mut models = Vec::new();
+                for file in &args[2..] {
+                    let Ok(src) = std::fs::read_to_string(file) else {
+                        let _ = writeln!(ew, "cannot read {file}");
+                        return ExitCode::FAILURE;
+                    };
+                    let model = panda_eval::evaluate_in(&src, Path::new(file).parent());
+                    if model.errors() > 0 {
+                        o.push_str(&panda_eval::digest(&model, &src, file));
+                        return ExitCode::FAILURE;
+                    }
+                    models.push(model);
+                }
+                (path, design::board(&models))
+            }
+            _ => {
+                let _ = writeln!(ew, "{usage}");
+                return ExitCode::from(2);
+            }
+        };
+        if let Err(e) = std::fs::write(out, png) {
+            let _ = writeln!(ew, "cannot write {out}: {e}");
+            return ExitCode::FAILURE;
+        }
+        return ExitCode::SUCCESS;
+    }
     let src = match std::fs::read_to_string(path) {
         Ok(s) => s,
         Err(e) => {
@@ -66,6 +113,14 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
             return ExitCode::from(2);
         }
     };
+    let src = match explore::overrides(&src, &args) {
+        Ok(s)=>s, Err(e)=>{let _=writeln!(ew,"{e}"); return ExitCode::from(2);}
+    };
+    if cmd == "sweep" || cmd == "optimize" {
+        return match explore::run(&src, &args, o) {
+            Ok(())=>ExitCode::SUCCESS, Err(e)=>{let _=writeln!(ew,"{e}"); ExitCode::FAILURE}
+        };
+    }
     let name = Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned());
     match cmd.as_str() {
         "check" => {
@@ -87,6 +142,9 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                 let _ = write!(o, "{}", panda_eval::json(&model));
             } else {
                 let _ = write!(o, "{}", panda_eval::digest(&model, &src, &name));
+            }
+            if args.iter().any(|a| a=="--strict") && !explore::valid(&model) {
+                return ExitCode::FAILURE;
             }
             let exporting = ["--stl", "--step", "--3mf"].iter().any(|f| args.iter().any(|a| a == f));
             if exporting && model.errors() > 0 && !args.iter().any(|a| a == "--allow-partial") {
@@ -135,6 +193,26 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
             let opt = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
             let model = panda_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
             let _ = write!(o, "{}", panda_eval::digest(&model, &src, &name));
+            if args.iter().any(|a|a=="--review") {
+                let parts: Vec<_> = model.parts.iter().filter_map(|p| Some(view::Part {name:&p.name, body:p.body.as_ref()?,reference:p.reference})).collect();
+                if parts.is_empty() {return ExitCode::FAILURE;}
+                for p in parts.iter().filter(|p| !p.reference) {let _=writeln!(o,"{}",design::observations(p));}
+                if let Err(e)=std::fs::write(out,view::review(&parts).to_png()) {let _=writeln!(ew,"{e}");return ExitCode::FAILURE;}
+                return if explore::valid(&model){ExitCode::SUCCESS}else{ExitCode::FAILURE};
+            }
+            let style = match opt("--style").as_deref() {
+                None | Some("engineering") => view::Style::Engineering,
+                Some("studio") => view::Style::Studio,
+                Some("silhouette") => view::Style::Silhouette,
+                _ => {
+                    let _ = writeln!(ew, "unknown style: use engineering, studio or silhouette");
+                    return ExitCode::from(2);
+                }
+            };
+            if style != view::Style::Engineering && (opt("--section").is_some() || opt("--highlight").is_some()) {
+                let _ = writeln!(ew, "sections and highlights require engineering style");
+                return ExitCode::from(2);
+            }
             let only = opt("--part");
             // `--pose lid=90,drawer=40`: jointed parts drawn moved to those joint values.
             let mut posed: Vec<Option<panda_kernel::Body>> = vec![None; model.parts.len()];
@@ -159,7 +237,7 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                 .parts
                 .iter()
                 .zip(&posed)
-                .filter(|(p, _)| only.as_ref().is_none_or(|o| *o == p.name))
+                .filter(|(p, _)| only.as_ref().map_or(style == view::Style::Engineering || !p.reference, |o| *o == p.name))
                 .filter_map(|(p, moved)| moved.as_ref().or(p.body.as_ref()).map(|b| view::Part { name: p.name.as_str(), body: b, reference: p.reference }))
                 .collect();
             if parts.is_empty() {
@@ -241,7 +319,12 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                 }
                 looks.push(line);
             }
-            let img = view::render(&parts, &views, &view::Options { section, highlight, header, looks, apart });
+            if style != view::Style::Engineering {
+                for part in &parts {
+                    let _ = writeln!(o, "{}", design::observations(part));
+                }
+            }
+            let img = view::render(&parts, &views, &view::Options { style, section, highlight, header, looks, apart });
             if let Err(e) = std::fs::write(out, img.to_png()) {
                 let _ = writeln!(ew, "cannot write {out}: {e}");
                 return ExitCode::from(2);

@@ -1,0 +1,44 @@
+design salt_cellar "Salt cellar with a captured sliding lid"
+// Form: a low soft-cornered block; the lid's raised top shows flush between two side lips, a deliberate shadow seam.
+// Use: lid slides toward -y (front) in side grooves; the lips above the grooves hold it down (captured vertically);
+// the groove is open at the front so the lid slides fully out for washing; the back wall stops it closing.
+// Salt fills the cavity below the lid (>= 70 ml); fingers pinch from the open box once the lid is pulled.
+// Thumb grip: transverse ridges cut into the lid top near the front edge.
+// Fit prototype: 0.3 mm a side sliding clearance; under 105 mm every way.
+
+param w  = 86
+param d  = 80
+param h  = 34
+param c  = 0.3
+let ch_z = h - 5          // groove floor
+let ch_t = 3.6            // groove height
+let ch_w = w - 5          // groove width (2.5 mm walls outside)
+let op_w = ch_w - 7       // opening between lips (3.5 mm lips)
+let back = 4              // back wall
+let ch_l = d + 1 - back   // groove length, open through the front
+let ch_y = -d/2 - 1 + ch_l/2
+
+part base material PLA {
+  body   = rounded_box(w, d, h: h, r: 4)
+  cavity = cut box(w - 10, d - 10, h: ch_z - 4) at {x: 0, y: 0, z: 4}
+  groove = cut box(ch_w, ch_l, h: ch_t) at {x: 0, y: ch_y, z: ch_z}
+  slot   = cut box(op_w, ch_l, h: h - ch_z - ch_t + 1) at {x: 0, y: ch_y, z: ch_z + ch_t}
+  soft   = fillet body.bottom.edges 1.5
+}
+
+part lid material PLA {
+  plate  = box(ch_w - 2*c, ch_l - 1 - c, h: ch_t - 2*c) at {x: 0, y: -d/2 + (ch_l - 1 - c)/2, z: ch_z + c}
+  crown  = add box(op_w - 2*c - 0.4, ch_l - 1 - c, h: h - (ch_z + ch_t - c)) on plate.top
+  grip   = cut box(36, 1.6, h: 1) on crown.top at [{y: -34}, {y: -31}, {y: -28}, {y: -25}, {y: -22}]
+}
+
+assembly {
+  lid slide -y range [0, 80]  "slides out the front for cleaning"
+}
+
+check volume(base.cavity) >= 70 ml
+check gap(lid, base) >= 0.2
+check width(base) <= 105
+check depth(base) <= 105
+check height(base) <= 105
+check single_solid(base, lid)

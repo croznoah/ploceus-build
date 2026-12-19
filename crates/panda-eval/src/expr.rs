@@ -60,7 +60,7 @@ impl Ev {
                     // Judged by writing down what the views show (`seen:`), after looking: until
                     // then it is a warning, so it is not passed over.
                     let detail = match seen {
-                        Some(ExprKind::Str(t)) if t.split_whitespace().count() >= 6 => "judged from the pictures".into(),
+                        Some(ExprKind::Str(t)) if t.split_whitespace().count() >= 6 => "observation recorded, visual match unverified".into(),
                         _ => {
                             self.diags.push(
                                 Diag::warning("W0553", "this look has not been judged: nothing says what the pictures show against it", e.span)

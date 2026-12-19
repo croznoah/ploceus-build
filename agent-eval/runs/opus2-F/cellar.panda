@@ -1,0 +1,39 @@
+design salt_cellar "Salt cellar with a captured sliding lid (fit prototype)"
+// Form: a soft rounded block whose flush lid reads as a single slab; the seam line is the only cut.
+// Use: lid slides along +x on T-rails (tongues in wall grooves) so it cannot lift off;
+// it slides out the open +x end for cleaning; thumb dish near the +x end pushes it.
+// Holds >= 70 ml below the lid; < 105 mm every way; walls >= 1.6; sliding clearance 0.25/side.
+param L = 90 in 80..105
+param W = 70 in 60..105
+param H = 40 in 30..105
+param wall = 5 in 4..8
+param c = 0.25
+let gz = H - 6          // groove floor
+let gw = W - 2*wall + 4   // groove: tongue engages 2 mm into each wall
+let ow = W - 2*wall     // top opening width = cavity width
+
+part base material PLA {
+  body   = rounded_box(size(L, W), h: H, r: 6)
+  cavity = cut pocket(inset: wall, depth: H - 8, r: 4) on body.top
+  slot   = cut box(x: L - wall + 1, y: ow, z: 6) at {x: wall/2 + 0.5, y: 0, z: gz}
+  groove = cut box(x: L - wall + 1, y: gw, z: 2) at {x: wall/2 + 0.5, y: 0, z: gz}
+  heel   = fillet body.bottom.edges 2
+}
+
+part lid material PLA {
+  tongue = box(x: L - wall - c, y: gw - 2*c, z: 2 - 2*c) at {x: wall/2 + c/2, y: 0, z: gz + c}
+  cap    = add box(x: L - wall - c, y: ow - 2*c, z: 6 - 2 + c) at {x: wall/2 + c/2, y: 0, z: gz + 2 - c}
+  thumb  = cut cylinder(d: 22, h: 2) on cap.top at {x: L/2 - 16}
+}
+
+check single_solid(base, lid)
+check gap(lid, base) >= 0.2
+check volume(base.cavity) >= 70 ml
+check min_wall(base) >= 1.6
+check width(base) <= 105
+check depth(base) <= 105
+check height(base) <= 105
+
+assembly {
+  lid slide +x range [0, 90]   // slides all the way out the open +x end
+}

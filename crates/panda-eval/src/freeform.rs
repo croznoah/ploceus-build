@@ -37,7 +37,7 @@ pub enum PathSpec {
 pub enum Spec {
     Path(PathSpec),
     Sweep { profile: Profile, path: PathSpec },
-    Loft { sections: Vec<(Profile, f64)>, smooth: bool },
+    Loft { sections: Vec<(Profile, Vec3)>, smooth: bool },
     Thread { d: f64, pitch: f64, len: f64, real: bool, size: String },
     /// `spline([x, y], …)` with one or two points: a smooth run inside a `polygon`.
     Run { pts: Vec<panda_geom::Vec2> },
@@ -371,23 +371,38 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                 return Err(Fail::D(Diag::error("E0575", "a loft needs at least two outlines", s).fix("e.g. loft(rect(40, 40), circle(d: 30), h: 25)")));
             }
             let profiles: Vec<(Profile, String)> = items.iter().map(|(v, sp)| outline(v, *sp, "`loft`")).collect::<R<_>>()?;
-            let heights: Vec<f64> = match (at, total) {
-                (Some((Value::List(xs), sp)), _) => xs.iter().map(|x| as_len(x, sp)).collect::<R<_>>()?,
-                (Some((v, sp)), _) => return Err(err("E0575", format!("`at` is a list of heights, one per outline, got {}", v.describe()), sp)),
-                (None, Some(h)) => (0..profiles.len()).map(|k| h * k as f64 / (profiles.len() - 1) as f64).collect(),
+            let origins: Vec<Vec3> = match (at, total) {
+                (Some((Value::List(xs), sp)), _) => {
+                    let offsets = matches!(xs.first(), Some(Value::List(_)));
+                    xs.iter()
+                        .map(|x| match x {
+                            Value::List(p) if offsets && p.len() == 3 => Ok(v3(as_len(&p[0], sp)?, as_len(&p[1], sp)?, as_len(&p[2], sp)?)),
+                            Value::List(_) => Err(err("E0575", "give every loft outline an [x, y, z] origin, or give only heights", sp)),
+                            _ if offsets => Err(err("E0575", "expected [x, y, z] for each loft outline", sp)),
+                            _ => Ok(v3(0.0, 0.0, as_len(x, sp)?)),
+                        })
+                        .collect::<R<_>>()?
+                }
+                (Some((v, sp)), _) => return Err(err("E0575", format!("`at` takes heights or [x, y, z] origins, one per outline, got {}", v.describe()), sp)),
+                (None, Some(h)) => (0..profiles.len()).map(|k| v3(0.0, 0.0, h * k as f64 / (profiles.len() - 1) as f64)).collect(),
                 (None, None) => {
                     return Err(Fail::D(Diag::error("E0575", "how tall? a loft needs `h:` (outlines spread evenly) or `at: [0, 10, 30]` (a height per outline)", s)));
                 }
             };
-            if heights.len() != profiles.len() {
-                return Err(err("E0575", format!("`at` gives {} heights for {} outlines", heights.len(), profiles.len()), s));
+            if origins.len() != profiles.len() {
+                return Err(err("E0575", format!("`at` gives {} positions for {} outlines", origins.len(), profiles.len()), s));
             }
-            if heights.windows(2).any(|w| w[1] <= w[0]) {
+            if origins.windows(2).any(|w| w[1].z <= w[0].z) {
                 return Err(err("E0575", "loft heights must go up, one per outline in order", s));
             }
             let smooth = !ruled.unwrap_or(profiles.len() == 2);
-            let d = format!("loft {} ({}){}", profiles.iter().map(|p| p.1.clone()).collect::<Vec<_>>().join(" to "), if smooth { "smooth" } else { "ruled" }, format!(" h{}", trim(heights[heights.len() - 1] - heights[0])));
-            let sections = profiles.into_iter().map(|p| p.0).zip(heights).collect();
+            let d = format!(
+                "loft {} ({}){}",
+                profiles.iter().map(|p| p.1.clone()).collect::<Vec<_>>().join(" to "),
+                if smooth { "smooth" } else { "ruled" },
+                format!(" h{}", trim(origins[origins.len() - 1].z - origins[0].z))
+            );
+            let sections = profiles.into_iter().map(|p| p.0).zip(origins).collect();
             freeform(Spec::Loft { sections, smooth }, None, d)
         }
         "thread" => {
@@ -489,7 +504,7 @@ pub(crate) fn build(spec: &Spec, h: Option<f64>, feature: &str, cutting: bool, s
             panda_kernel::sweep(profile, &p, &SweepNames::new(feature)).map_err(kernel)
         }
         Spec::Loft { sections, smooth } => {
-            let secs: Vec<(Profile, Frame)> = sections.iter().map(|(p, z)| (p.clone(), Frame::WORLD.offset(v3(0.0, 0.0, *z)))).collect();
+            let secs: Vec<(Profile, Frame)> = sections.iter().map(|(p, origin)| (p.clone(), Frame::WORLD.offset(*origin))).collect();
             panda_kernel::loft(&secs, *smooth, &SweepNames::new(feature)).map_err(kernel)
         }
         Spec::Thread { d, pitch, len, real, .. } => {

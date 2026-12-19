@@ -1,0 +1,296 @@
+[
+  {
+    "id": "n-vibe-cat-stand",
+    "kind": "vibe",
+    "judge": true,
+    "steps": [
+      "phone stand shaped like a cat, cute but actually usable"
+    ],
+    "checks": [
+      {
+        "what": "verified",
+        "required": {}
+      }
+    ]
+  },
+  {
+    "id": "n-charge-dock",
+    "kind": "complex",
+    "judge": true,
+    "steps": [
+      "A charging dock for my nightstand: my phone stands up in it while charging over USB-C, and there's a spot for my earbuds case next to it (also USB-C). The cables should come out the back neatly."
+    ],
+    "checks": [
+      {
+        "what": "verified",
+        "required": {
+          "plugs_in": 2
+        }
+      }
+    ]
+  },
+  {
+    "id": "form-phone",
+    "steps": [
+      "A lightweight phone stand for my desk, landscape and portrait."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-tablet",
+    "steps": [
+      "A tablet rest for reading recipes on a kitchen counter."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-watch",
+    "steps": [
+      "A bedside watch rest for a metal bracelet watch."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-tray",
+    "steps": [
+      "A catchall for my keys, wallet and loose change."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-pen",
+    "steps": [
+      "A desk rest for two fountain pens, kept apart."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-brush",
+    "steps": [
+      "A washable toothbrush cup for two people."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-headset",
+    "steps": [
+      "A freestanding headphone stand for large over-ear headphones."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-remote",
+    "steps": [
+      "A coffee table organizer for two TV remotes."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-sensor",
+    "steps": [
+      "A vented two-part enclosure for a 48 by 34 by 10 mm wireless sensor."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-hub",
+    "steps": [
+      "A desktop shell for a USB hub board, 90 by 30 mm, three USB-A slots on the long side."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-lamp",
+    "steps": [
+      "A small sculptural open lampshade for a cool LED puck."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-vase",
+    "steps": [
+      "A modern bud vase for a single dried flower."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-planter",
+    "steps": [
+      "A cute planter for a succulent with a drain hole and matching saucer."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-bowl",
+    "steps": [
+      "A shallow bowl for rings on a dressing table."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-soap",
+    "steps": [
+      "A self-draining soap dish for a 90 by 55 mm bar."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-grip",
+    "steps": [
+      "A comfortable cabinet pull with mounting holes 96 mm apart."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-knob",
+    "steps": [
+      "A tactile volume knob for a 6 mm shaft."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-hook",
+    "steps": [
+      "A wall hook for hanging a backpack by its loop."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-bracket",
+    "steps": [
+      "A light shelf bracket, 90 mm reach, with countersunk mounting holes."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-bookend",
+    "steps": [
+      "A sculptural bookend for paperbacks."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-clip",
+    "steps": [
+      "A desktop guide for three 4 mm charging cables."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  },
+  {
+    "id": "form-bird",
+    "steps": [
+      "A small bird-shaped paperweight with no separate pieces."
+    ],
+    "judge": true,
+    "checks": [
+      {
+        "what": "verified"
+      }
+    ]
+  }
+]

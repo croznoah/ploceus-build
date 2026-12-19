@@ -120,7 +120,16 @@ pub struct Part<'a> {
     pub reference: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Style {
+    #[default]
+    Engineering,
+    Studio,
+    Silhouette,
+}
+
 pub struct Options {
+    pub style: Style,
     pub section: Option<Section>,
     /// Features whose faces are drawn orange; the rest fade.
     pub highlight: Vec<String>,
@@ -162,17 +171,26 @@ impl Image {
 pub fn render(parts: &[Part], views: &[View], opts: &Options) -> Image {
     let prepared = prepare(parts, opts);
     let single = parts.len() == 1 || !opts.apart;
-    let header_h = 26 + 22 * opts.looks.len();
+    let technical = opts.style == Style::Engineering;
+    let header_h = if technical { 26 + 22 * opts.looks.len() } else { 0 };
     let (cols, rows, pw, ph) = if views.len() == 1 { (1, 1, 1300, 860) } else { (2, 2, 700, 500) };
     let mut img = Image::new(cols * pw, rows * ph + header_h);
-    text(&mut img, 8, 7, &opts.header, 2, INK);
-    for (i, l) in opts.looks.iter().enumerate() {
-        let shown = match l.strip_prefix("  ") { Some(rest) => format!("          {rest}"), None => format!("LOOK FOR: {l}") };
-        text(&mut img, 8, 29 + 22 * i, &shown, 2, INK);
+    if technical {
+        text(&mut img, 8, 7, &opts.header, 2, INK);
+        for (i, l) in opts.looks.iter().enumerate() {
+            let shown = match l.strip_prefix("  ") {
+                Some(rest) => format!("          {rest}"),
+                None => format!("LOOK FOR: {l}"),
+            };
+            text(&mut img, 8, 29 + 22 * i, &shown, 2, INK);
+        }
     }
     for (k, &v) in views.iter().enumerate() {
         let (cx, cy) = ((k % cols) * pw, header_h + (k / cols) * ph);
         panel(&mut img, cx, cy, pw, ph, parts, &prepared, v, opts, single);
+        if !technical {
+            continue;
+        }
         // Panel frame.
         for x in cx..cx + pw {
             img.set(x as i64, cy as i64, DIM);
@@ -208,11 +226,35 @@ fn prepare(parts: &[Part], opts: &Options) -> Vec<Prepared> {
 fn panel(img: &mut Image, px: usize, py: usize, pw: usize, ph: usize, parts: &[Part], prep: &[Prepared], view: View, opts: &Options, single: bool) {
     let (right, up, dir) = view.basis();
     let ss = 2;
-    let grid = single && view.ortho();
+    let technical = opts.style == Style::Engineering;
+    let studio = opts.style == Style::Studio;
+    let grid = technical && single && view.ortho();
     let (ml, mb, mt) = (if grid { 58 } else { 10 }, if grid { 26 } else { 10 }, 26);
     let (w, h) = ((pw - ml - 10) * ss, (ph - mb - mt) * ss);
-    let light = v3(0.4, -0.5, 0.9).normalized();
-    let project = |p: Vec3| (p.dot(right), p.dot(up), p.dot(dir));
+    let light = if studio { v3(-0.52, -0.72, 1.0).normalized() } else { v3(0.4, -0.5, 0.9).normalized() };
+    // Mild perspective only on the product shot. Centre the camera on the
+    // assembly so an origin far from the part cannot distort it.
+    let mut low = v3(f64::INFINITY, f64::INFINITY, f64::INFINITY);
+    let mut high = -low;
+    for (part, pr) in parts.iter().zip(prep) {
+        if let Some((a, b)) = part.body.bounds() {
+            let (a, b) = (a + pr.offset, b + pr.offset);
+            low = low.min(a);
+            high = high.max(b);
+        }
+    }
+    let centre = (low + high) * 0.5;
+    let distance = (high - low).length().max(1.0) * 3.4;
+    let project = |p: Vec3| {
+        if studio && view == View::Iso {
+            let q = p - centre;
+            let d = q.dot(dir);
+            let k = distance / (distance + d);
+            (q.dot(right) * k, q.dot(up) * k, d * k)
+        } else {
+            (p.dot(right), p.dot(up), p.dot(dir))
+        }
+    };
 
     // Fit every part's box to the panel.
     let (mut lo, mut hi) = ((f64::INFINITY, f64::INFINITY), (f64::NEG_INFINITY, f64::NEG_INFINITY));
@@ -237,6 +279,41 @@ fn panel(img: &mut Image, px: usize, py: usize, pw: usize, ph: usize, parts: &[P
 
     let mut color = vec![BG; w * h];
     let mut depth = vec![f64::INFINITY; w * h];
+
+    if studio && view == View::Iso {
+        // Project the actual mesh onto the ground and soften the footprint.
+        let floor = |p: Vec3| to_px(v3(p.x + 0.12 * (p.z - low.z), p.y + 0.16 * (p.z - low.z), low.z));
+        for pr in prep {
+            for tri in &pr.mesh.triangles {
+                fill_triangle(&mut color, &mut depth, w, h, tri.map(|i| pr.mesh.positions[i as usize]), pr.offset, &floor, BG, None);
+            }
+        }
+        let mut mask: Vec<f32> = depth.iter().map(|z| if z.is_finite() { 1.0 } else { 0.0 }).collect();
+        let mut tmp = vec![0.0; mask.len()];
+        let r = h / 36;
+        for _ in 0..3 {
+            for (len, stride, lines, step) in [(w, 1, h, w), (h, w, w, 1)] {
+                for line in 0..lines {
+                    let at = |i: usize| line * step + i * stride;
+                    let mut sum: f32 = (0..r).map(|i| mask[at(i)]).sum();
+                    for i in 0..len {
+                        if i + r < len {
+                            sum += mask[at(i + r)];
+                        }
+                        if i > r {
+                            sum -= mask[at(i - r - 1)];
+                        }
+                        tmp[at(i)] = sum / (2 * r + 1) as f32;
+                    }
+                }
+                std::mem::swap(&mut mask, &mut tmp);
+            }
+        }
+        for (c, a) in color.iter_mut().zip(mask) {
+            *c = BG.map(|v| v * (1.0 - 0.22 * a));
+        }
+        depth.fill(f64::INFINITY);
+    }
 
     // Grid lines at round millimetres, behind the part.
     let mut ticks: (Vec<(f64, f64)>, Vec<(f64, f64)>) = (Vec::new(), Vec::new());
@@ -282,12 +359,19 @@ fn panel(img: &mut Image, px: usize, py: usize, pw: usize, ph: usize, parts: &[P
         for (ti, t) in mesh.triangles.iter().enumerate() {
             let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
             let n = (b - a).cross(c - a).normalized();
-            let back = n.dot(dir) >= 0.0;
+            let back = if studio && view == View::Iso { n.dot(a + pr.offset - centre + dir * distance) >= 0.0 } else { n.dot(dir) >= 0.0 };
             if back && section.is_none() {
                 continue;
             }
             let face = mesh.tri_face[ti];
-            let col = if ghost {
+            let col = if opts.style == Style::Silhouette {
+                [0.0; 3]
+            } else if studio {
+                let key = (0.52 + 0.48 * n.dot(light)).max(0.0);
+                let rim = (1.0 + n.dot(dir)).clamp(0.0, 1.0).powi(4);
+                let gloss = n.dot((light - dir).normalized()).max(0.0).powi(14);
+                [0.58, 0.71, 0.75].map(|v| (v * (0.18 + 0.92 * key) + 0.12 * rim + 0.16 * gloss) as f32)
+            } else if ghost {
                 let shade = if back { 0.8 } else { (0.55 + 0.45 * n.dot(light).max(0.0)) as f32 };
                 GHOST.map(|x| (x * shade).min(1.0))
             } else if back {
@@ -312,7 +396,7 @@ fn panel(img: &mut Image, px: usize, py: usize, pw: usize, ph: usize, parts: &[P
         }
         // A ghost's edges show where they are in front of the solid parts and of its own
         // nearer surface; they are drawn after the blend, below.
-        if ghost {
+        if ghost || !technical {
             continue;
         }
         // Exact edges, slightly in front so they win against their own faces.
@@ -367,6 +451,33 @@ fn panel(img: &mut Image, px: usize, py: usize, pw: usize, ph: usize, parts: &[P
         }
     }
 
+    if studio {
+        // Screen-space contact shading. Opposed samples cancel the slope
+        // of flat surfaces, leaving creases and recessed details.
+        for y in 0..h {
+            for x in 0..w {
+                let i = y * w + x;
+                let z = depth[i];
+                if !z.is_finite() {
+                    continue;
+                }
+                let mut shade = 0.0;
+                for r in [h / 100, h / 36, h / 16] {
+                    if x < r || y < r || x + r >= w || y + r >= h {
+                        continue;
+                    }
+                    for delta in [r, r * w, r * (w + 1), r * (w - 1)] {
+                        let a = depth[i - delta];
+                        let b = depth[i + delta];
+                        if a.is_finite() && b.is_finite() {
+                            shade += ((2.0 * z - a - b) * scale / r as f64).clamp(0.0, 1.0);
+                        }
+                    }
+                }
+                color[i] = color[i].map(|v| v * (1.0 - 0.035 * shade as f32));
+            }
+        }
+    }
     // Downsample into the panel.
     let (ox, oy) = (px + ml, py + mt);
     for y in 0..h / ss {
@@ -384,6 +495,9 @@ fn panel(img: &mut Image, px: usize, py: usize, pw: usize, ph: usize, parts: &[P
         }
     }
 
+    if !technical {
+        return;
+    }
     // Labels.
     text(img, px + 8, py + 7, view.title(), 2, INK);
     if grid {
@@ -684,6 +798,74 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&(!crc).to_be_bytes());
 }
 
+/// Project the mesh onto a fixed grid. Normalizing each axis separately
+/// preserves area ratios and keeps thin profiles measurable.
+pub fn coverage(body: &Body) -> [f64; 3] {
+    const N: usize = 144;
+    let (lo, hi) = body.bounds().unwrap_or_default();
+    let mesh = tessellate(body, &MeshParams { chord_tol: 0.04, max_angle: 0.15 });
+    let mut color = vec![BG; N * N];
+    [View::Front, View::Right, View::Top].map(|view| {
+        let (right, up, dir) = view.basis();
+        let pixel = |p: Vec3| {
+            let scaled = |axis: Vec3| (p - lo).dot(axis) * N as f64 / (hi - lo).dot(axis).max(1e-9);
+            (scaled(right), scaled(up), p.dot(dir))
+        };
+        let mut depth = vec![f64::INFINITY; N * N];
+        for t in &mesh.triangles {
+            let tri = t.map(|i| mesh.positions[i as usize]);
+            fill_triangle(&mut color, &mut depth, N, N, tri, v3(0.0, 0.0, 0.0), &pixel, BG, None);
+        }
+        depth.iter().filter(|d| d.is_finite()).count() as f64 * 100.0 / (N * N) as f64
+    })
+}
+
+/// A single feedback image. The assembled view includes ghosted references,
+/// while the product and projections show only the manufactured geometry.
+pub fn review(parts: &[Part]) -> Image {
+    let mut img = Image::new(960, 704);
+    let mut opts = Options { style: Style::Studio, section: None, highlight: vec![], header: String::new(), looks: vec![], apart: false };
+    let mut sorted: Vec<_> = parts.iter().map(|p| Part { name: p.name, body: p.body, reference: p.reference }).collect();
+    sorted.sort_by_key(|p| p.reference);
+    let prep = prepare(&sorted, &opts);
+    let count = sorted.iter().take_while(|p| !p.reference).count();
+    let n = if count == 0 { sorted.len() } else { count };
+    let product = &sorted[..n];
+    panel(&mut img, 0, 0, 560, 400, product, &prep[..n], View::Iso, &opts, true);
+    opts.style = Style::Silhouette;
+    for (i, v) in [View::Front, View::Right].into_iter().enumerate() {
+        panel(&mut img, 560, 200*i, 400, 200, product, &prep[..n], v, &opts, true);
+        text(&mut img, 574, 8+i*200, v.title(), 1, INK);
+    }
+    opts.style = Style::Engineering;
+    panel(&mut img, 0, 400, 480, 304, &sorted, &prep, View::Front, &opts, true);
+    let (lo, hi) = product[0].body.bounds().unwrap_or_default();
+    opts.section = Some(Section { axis: 0, at: (lo.x + hi.x)*0.5 });
+    panel(&mut img, 480, 400, 480, 304, &sorted, &prep, View::Right, &opts, true);
+    img
+}
+
+/// One column per alternative, identical cameras, independently fitted.
+pub fn board(models: &[Vec<Part>]) -> Image {
+    let mut img = Image::new(models.len() * 460, 850);
+    for (k, parts) in models.iter().enumerate() {
+        let x = k * 460;
+        text(&mut img, x + 20, 14, ["A", "B", "C"][k], 3, INK);
+        if parts.is_empty() {
+            text(&mut img, x + 20, 72, "NO SOLID", 2, INK);
+            continue;
+        }
+        let mut opts = Options { style: Style::Studio, section: None, highlight: vec![], header: String::new(), looks: vec![], apart: false };
+        let prep = prepare(parts, &opts);
+        panel(&mut img, x, 40, 460, 360, parts, &prep, View::Iso, &opts, true);
+        opts.style = Style::Silhouette;
+        for (i, v) in [View::Front, View::Right].into_iter().enumerate() {
+            panel(&mut img, x, 400 + i * 220, 460, 220, parts, &prep, v, &opts, true);
+        }
+    }
+    img
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -696,7 +878,11 @@ mod tests {
         // Alone, a reference part is drawn solid.
         assert_eq!(colour_names(&parts[..1]), ["BLUE"]);
         // The ghost is blended: the knob's colour shows through where the shaft is in front.
-        let img = render(&parts, &[View::Front], &Options { section: None, highlight: vec![], header: String::new(), looks: vec![], apart: false });
+        let img = render(
+            &parts,
+            &[View::Front],
+            &Options { style: Style::Engineering, section: None, highlight: vec![], header: String::new(), looks: vec![], apart: false },
+        );
         assert!(img.rgb.iter().any(|c| (c[0] - c[1]).abs() < 0.04 && (c[1] - c[2]).abs() < 0.06 && c[0] > 0.55 && c[0] < 0.9), "no gray ghost pixels");
     }
 }

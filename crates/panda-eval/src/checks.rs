@@ -600,7 +600,14 @@ impl Ev {
         let first = pos.first().ok_or_else(|| format!("`{name}` needs a part"))?;
         let (pm, feat) = self.measure_target(first)?;
         let body = || pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name));
-        let bounds = || body().and_then(|b| b.bounds().ok_or_else(|| format!("`{}` is empty", pm.name)));
+        // Use the same world extent as the digest. A cutter's extent is
+        // clipped to the stock at that step, even if later edits remove it.
+        let bounds = || match feat.as_deref() {
+            Some(f) => pm.features.iter().find(|r| r.name == f)
+                .ok_or_else(|| format!("`{}` has no feature `{f}`", pm.name))?
+                .extent.ok_or_else(|| format!("`{}.{f}` has no measured extent", pm.name)),
+            None => body().and_then(|b| b.bounds().ok_or_else(|| format!("`{}` is empty", pm.name))),
+        };
         match name {
             "volume" => match feat {
                 None => Ok((body().map(|_| pm.mass_props().unwrap_or_default().volume)?, Dim::VOLUME)),

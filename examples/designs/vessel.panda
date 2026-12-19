@@ -1,0 +1,7 @@
+// A narrow foot and a gently pinched mouth make the shoulder the widest point. Hollow the same curved surface.
+param height = 108 in 90..145
+part vessel {
+  body = loft(rect(49,49,r: 14),rect(80,80,r: 28),rect(52,52,r: 18),h: height)
+  inside = shell body.top 3
+}
+check single_solid(vessel)
