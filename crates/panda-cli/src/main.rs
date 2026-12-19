@@ -9,6 +9,8 @@
 //!                                            2D engineering drawing per part (out-<part>.svg if several)
 //!   panda render <file.panda> <out.png> [--view v] [--section x=0] [--highlight f,g] [--part p]
 //!                                            build and draw four labelled views (or one)
+//!   panda split <design.panda> [--dry-run]   one file per part under parts/, shared definitions in
+//!                                            params.panda, the design the assembly; parts unchanged
 //!   panda mcp                                MCP server on stdio: the agent's `build` tool (digest and views)
 
 mod design;
@@ -17,6 +19,7 @@ mod export;
 mod font;
 mod mcp;
 mod probe;
+mod split;
 mod explore;
 mod view;
 
@@ -63,7 +66,7 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
     if args.first().is_some_and(|a|a=="render") && args.iter().any(|a|a=="--studio"){
         args.extend(["--style".into(),"studio".into()]);
     }
-    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|cli]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
+    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|cli]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
     if args.first().is_some_and(|a| a == "docs") {
         let topic = args.get(1).map(String::as_str).unwrap_or("all");
         let _ = write!(o, "{}", docs_text(topic));
@@ -73,6 +76,16 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
         let _ = writeln!(ew, "{usage}");
         return ExitCode::from(2);
     };
+    if cmd == "split" {
+        let write = !args.iter().any(|a| a == "--dry-run");
+        return match split::run(path, write, o) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                let _ = writeln!(ew, "{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if cmd == "search" {
         for (name, src) in design::ranked(path) {let _=writeln!(o,"== {name}.panda\n{src}");}
         return ExitCode::SUCCESS;
@@ -502,6 +515,7 @@ CLI COMMANDS
                [--section x=0] [--highlight f1,f2] [--part name] [--apart] [--pose p=val,...]
   panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]
   panda probe <file.panda> x,y,z [...]
+  panda split <design.panda> [--dry-run]   one file per part in parts/, shared sizes in params.panda; parts unchanged
   panda sweep <file.panda> --param name=start:end:step
   panda optimize <file.panda> --vary name,... --minimize volume [--require checks]
   panda inspire <keywords> out.png | panda search <keywords> | panda compare out.png a.panda b.panda

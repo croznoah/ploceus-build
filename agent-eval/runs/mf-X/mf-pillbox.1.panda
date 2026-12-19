@@ -1,0 +1,12 @@
+design pillbox "Pill box with a lid that slides out along its length"
+use "params.panda"
+
+include "parts/box.panda"
+include "parts/lid.panda"
+
+assembly {
+  lid slide +x range [0, L] "Lid slides out"
+}
+check single_solid(box, lid)
+check gap(lid, box) >= 0.2
+check gap(lid.plate, box.divider) <= 0.5   // divider top close under the lid: pills stay in their side

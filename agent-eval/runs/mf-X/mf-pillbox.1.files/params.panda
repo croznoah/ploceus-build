@@ -1,0 +1,22 @@
+// Shared by two or more files of pillbox (`use "params.panda"`).
+// Shape: a soft-cornered block; the lid sits flush in the top and runs in two side grooves,
+// leaving through the lowered +x end wall. Mass in the walls, air in two trays split by a
+// cross divider (two kinds of pills) that stops just under the lid so the lid slides over it.
+// Use: slide lid out (+x) with a thumb on the grip ridges -> pills reachable from the open top
+//  -> slide back until it stops on the -x end wall. Lid must be captive vertically (tongues
+//  under lips), slide with 0.2 mm clearance a side, top flush. Walls >= 1.6, flat base.
+
+param L    = 70
+param W    = 40
+param H    = 20
+param wall = 3          // long side walls carry the grooves
+param endw = 3
+param clr  = 0.2
+param lid_t = 3.4
+param tongue = 1.0      // how far each lid tongue reaches into its groove
+param tongue_t = 1.4
+let inner_w = W - 2*wall                     // 34: opening between the lips
+let groove_w = inner_w + 2*(tongue + clr)    // 36.8
+let lid_z0 = H - lid_t                       // 17
+param div_t = 2         // divider across the middle
+param div_clr = 0.4     // divider top to lid underside: lid slides over, pills cannot pass

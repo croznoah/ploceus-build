@@ -1,0 +1,27 @@
+// Shared by two or more files of desk_drawers (`use "params.panda"`).
+// Form: a calm upright block; the three drawer fronts and thin shelf seams carry the face,
+// soft round-bar pulls stand out of it, the top dips into a shallow phone bed open at the back.
+// Needs: frame ~120 W x 170 D x 140 H; 3 drawers stacked, the bottom one twice as tall as the upper two, sliding out -y (front);
+// drawers 0.3 mm clearance a side; a pull on each front with >=20 mm finger room behind the bar;
+// top recess holds a 78 x 160 phone flat, open at the back so the phone overhangs;
+// finger scoops at the recess sides to lift the phone; walls >= 1.6; frame prints as one solid.
+
+param W = 120
+param D = 170
+param H = 140
+param wall = 3
+param shelf = 2.5
+param top_t = 6
+param c = 0.3
+param pull_out = 26
+let bay_h = (H - wall - top_t - 2*shelf) / 4   // upper two bays; the bottom bay is twice this
+let bay1_h = 2*bay_h
+let bay_w = W - 2*wall
+let bay_d = D - wall
+let z1 = wall
+let z2 = wall + bay1_h + shelf
+let z3 = z2 + bay_h + shelf
+let dr_w = bay_w - 2*c
+let dr_h = bay_h - 2*c
+let dr1_h = bay1_h - 2*c
+let dr_d = bay_d - 3

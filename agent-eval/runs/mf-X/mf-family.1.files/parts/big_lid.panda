@@ -1,0 +1,7 @@
+design big_lid "big_lid (from board_box_family)"
+use "../params.panda"
+
+part big_lid material PETG {
+  shell = lid(100, 70) at {x: bx, y: 0, z: 30}
+}
+check min_wall(big_lid) >= 1.6

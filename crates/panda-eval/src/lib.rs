@@ -2109,13 +2109,20 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
     }
 }
 
-/// An `include` of parts in the design already: nothing is built. Say so if this line asks
-/// for other values or another place than the line that built them.
+/// An `include` of parts in the design already: nothing is built. A bare line (no values, no
+/// placement) means "those parts, as the design has them": a lid's file includes the box it
+/// fits, and inside the assembly it gets the assembly's box. A line that asks for other values
+/// or another place than the line that built them is an error, since which one wins would
+/// depend on the order of the lines.
 fn same_include(ev: &mut Ev, src: &str, plan: &files::Plan, item: &Item, c: usize, path: &str, span: panda_lang::Span) {
     let Item::Include { args, clauses, .. } = item else { return };
+    if args.is_empty() && clauses.is_empty() {
+        return;
+    }
     let given: Vec<String> = ev.overrides(args).iter().map(|o| format!("{}={:?}", o.0, o.1)).collect();
     let frame = ev.placement(clauses, span).ok().flatten();
     let Some((built, at)) = ev.unit_built.get(&c).cloned() else { return };
+    let bare = built.is_empty() && at.is_none();
     let mut a = given;
     let mut b = built;
     a.sort();
@@ -2123,10 +2130,13 @@ fn same_include(ev: &mut Ev, src: &str, plan: &files::Plan, item: &Item, c: usiz
     let moved = format!("{frame:?}") != format!("{at:?}");
     if a != b || moved {
         let site = ev.sources.line_from(plan.units[c].site, span, src);
-        ev.diags.push(
-            Diag::warning("W0565", format!("the parts of `{path}` are built already (included at {site}){}: this line uses those", if moved { " and placed elsewhere" } else { " with other values" }), span)
-                .fix(format!("give the same values here, or build a second copy with its own name: include \"{path}\" (…) as other_name")),
-        );
+        let what = if moved { " and placed elsewhere" } else { " with other values" };
+        let fix = if bare {
+            format!("the line at {site} includes it bare, so it was built with its own values: put this line before that one (before the include of the file that has it), or build a second copy with its own name: include \"{path}\" (…) as other_name")
+        } else {
+            format!("give the same values here, or build a second copy with its own name: include \"{path}\" (…) as other_name")
+        };
+        ev.diags.push(Diag::error("E0565", format!("the parts of `{path}` are built already (included at {site}){what}"), span).fix(fix));
     }
 }
 

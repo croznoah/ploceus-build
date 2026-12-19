@@ -1,9 +1,11 @@
 ---
 name: panda-files
-description: Designs in several files - one file per part, an assembly file that brings them in with `include "parts/lid.panda"`, and shared sizes in a params file brought in with `use "params.panda"`. Load when a design has more than three or four parts, when one part file is reused several times (two gears from one gear file), or when the user asks to split a design.
+description: Designs in several files - one file per part, an assembly file that brings them in with `include "parts/lid.panda"`, and shared sizes in a params file brought in with `use "params.panda"`. Load when working in a design that is already in several files (after `panda split`, or given to you that way), when one part file should be built several times with different sizes (two gears from one gear file), or when the user asks to split a design.
 ---
 
 # Designs in several files
+
+Write a design in one file. To split it, run `panda split design.panda`: it writes the layout below (each part in `parts/`, what two or more files read in `params.panda`, `design.panda` the assembly that includes them), builds the design before and after, and writes nothing if any part would change. Split when the user wants parts in separate files, or once the file passes about ten parts. Do not lay a design out over files by hand. What follows is how to work in the split files.
 
 A part file is a design of its own: `design` line, params, parts, checks. It builds alone. An assembly file `include`s part files: their parts are built and checked here, with the assembly's own `assembly`, `hardware` and `check` lines across all of them.
 
@@ -16,7 +18,7 @@ pcb_enclosure/
   design.panda        // the assembly: the design's main file
 ```
 
-The assembly is the file you were asked to work on (`design.panda`): keep its name, and move parts out of it into `parts/`. It is what gets built, opened and exported.
+The assembly is the file you were asked to work on (`design.panda`; `panda split` keeps its name). It is what gets built, opened and exported. A new part goes in a new file under `parts/`, included from `design.panda`.
 
 ```
 // params.panda: only sizes that two or more files read
@@ -82,6 +84,7 @@ include "parts/gear.panda" (teeth: z_large) as wheel at {x: centre} spin 180 / z
 - `as name`: the part is called `name` here (a file with one part), or its parts are called `name_part` (a file with several). Without `as`, parts keep their names. Part names must be unique across all files (E0201 says which two files clash; add `as`).
 - `at {x, y, z}`, `on face`, `spin deg`, `tilt deg toward +x` place the included parts as they place a feature. Without them the parts stand where their file puts them. Moving an include does not rebuild its parts.
 - A part file can include the part it fits or stands on (`include "box.panda"` in the lid file, then `on box.cavity`, `fit(box, 0.3)`, `skip: box.bosses`). Built alone, the lid file builds the box too; inside the assembly, the box is built once (the same file included twice with the same `as` is one copy).
+- Include such a part bare (no values, no `at`/`on`): a bare include means "that part as the design has it", so the lid follows whatever values the assembly gives the box. An include with values or a placement after another line built that copy differently is E0565: give values on the assembly's line, before the line of the file that includes it bare.
 - Checks in a part file run for each copy that is included (`single_solid(gear)` becomes `single_solid(pinion)` and `single_solid(wheel)`).
 
 ## `use`
@@ -97,6 +100,6 @@ include "parts/gear.panda" (teeth: z_large) as wheel at {x: centre} spin 180 / z
 
 ## When to split
 
-- More than three or four parts, or files over two screens: one file per part, an assembly, a params file.
+- Split with `panda split design.panda`, never by hand: when the user wants parts in separate files, or the file passes about ten parts.
 - The same part several times with different sizes: one part file, several `include … (…) as …` lines.
 - Keep the assembly short: includes, `assembly`, `hardware`, and the checks across parts. Checks of one part go in its own file.

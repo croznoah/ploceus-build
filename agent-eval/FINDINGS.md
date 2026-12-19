@@ -738,3 +738,25 @@ tasks_new.json: 21 cases. Simple (spacer, wall plate, coasters), complex (fan du
   - The Stop hook never had to block in either repetition. Agents ended on a clean, seen revision anyway. As a mechanism it is simpler than F's resume-and-retry, but it had nothing to do here.
   - Lesson: up-front context for a need you know about (every new product benefits from working examples) is cheaper than hoping the agent looks it up. Claude Code also loads CLAUDE.md up front and leaves only unknown needs to search. F stays the desktop default.
   - G was then removed, along with variants A–D and the in-loop reviewer experiments (`--review`, `--visual-critic`). F is the one workflow.
+
+- **mf: one file, many files, or split on demand.** Opus, `tasks_mf.json` (pill box 2 parts, enclosure pair 4, drawer cabinet 4–6, desk organizer 5–9; 2–3 steps each, the later ones edits across parts), two repetitions per arm, 8 runs each. Arms: S one file (a note in the prompt), D the kit as it was (the agent decides), M always multi-file from the first version, X one file and then `panda split` before the edit steps. Final models side by side: `runs/mf-models.png`.
+
+  | | S | D | M | X |
+  |---|---|---|---|---|
+  | Judge pass | 8/8 | 8/8 | 7/8, plus 1 timeout | 8/8 |
+  | Mean cost per task | $0.96 | $1.14 | $1.05 | $0.83 |
+  | Mean time per task | 187 s | 220 s | 194 s | 158 s |
+  | Cost of the first step | $0.54 | $0.63 | $0.65 | $0.47 |
+  | Cost per edit step | $0.31 | $0.35 | $0.26 | $0.25 |
+  | Builds with errors | 0 | 2 | 11 | 1 |
+  | Files at the end | 1 | 1.1 | 4.6 | 7.2 |
+
+  - M was the only arm with a failure or a timeout, and the most expensive on the desk ($2.01 and 372 s against $1.25–1.83). One first step ran past 900 s; another run's clip tray had finger notches down to the floor, so clips slide out. None of M's build errors were about files (no E0201, E0563, E0565 or E0567): they were fillets and placements, written in more places at once.
+  - Edits cost no more in split files: M and X were the cheapest per edit step. X agents edited projects split by the tool with no file errors and kept the files.
+  - D never split on its own: 0 of 8, with 5–9 parts, over the old "three or four parts" threshold. `panda-files` loaded once. The rule was not being followed.
+  - Files cost no build time: five designs built within 4% before and after `panda split`.
+  - Reviewed by hand (renders, probes): one miss the judge passed, an X cabinet whose drawer fronts stand 3.3 mm proud of the frame after "fronts flush". S and D's gate "FAIL"s were the concept-comparison gate on "enclosure", not the designs.
+  - Noise: S and X run the same first step, and its cost differs by 15%; gaps under about 20% are ties.
+  - Decision: designs are written in one file; files are a refactoring, not a layout the agent chooses. `panda split design.panda` moves each part to `parts/`, what two or more files read to `params.panda`, a reference part to the file of the part it stands for, and checks and `require`s of one part to that part's file; it builds before and after and writes nothing if a part changes (341 of 341 corpus designs that build). The kit says to split when the user wants separate files or past about ten parts, never by hand. Not tested: 20–30 part designs, where files might pay off for context.
+  - Also: W0565 became E0565. A bare `include` (no values, no placement) takes the copy the design has; a line asking for other values after a bare line built it is an error, since the result depended on line order.
+  - S, D and M runs, the arm notes and the harness's `--kit-note` and `--split-after` were then removed; X's runs stay in `runs/mf-X`.

@@ -144,11 +144,11 @@ fn problems_point_at_their_file() {
     assert!(r.contains("error[E0567] `parts/gear.panda` has no param `teath`\n  --> main.panda:2:"), "{r}");
     assert!(r.contains("did you mean `teeth`?"), "{r}");
     assert!(r.contains("`teeth` = 100 is outside its range 8..80"), "{r}");
-    assert!(r.contains("W0565") && r.contains("with other values"), "{r}");
+    assert!(r.contains("E0565") && r.contains("with other values"), "{r}");
     assert!(r.contains("cannot read `missing.panda`"), "{r}");
     // Listed in reading order: the included file's problem where its `include` line is.
     let at = |s: &str| r.find(s).unwrap_or_else(|| panic!("{s}: {r}"));
-    assert!(at("E0206") < at("E0567") && at("E0567") < at("W0565"), "{r}");
+    assert!(at("E0206") < at("E0567") && at("E0567") < at("E0565"), "{r}");
     // `panda check` sees the same files.
     let src = std::fs::read_to_string(d.0.join("main.panda")).unwrap();
     let (diags, sources) = panda_eval::check_in(&src, Some(&d.0));
@@ -232,4 +232,29 @@ fn one_copy_of_a_feature() {
     let (_, digest) = d.build("plate.panda");
     assert!(digest.contains("`posts` has 2 copies, so there is no `posts[3]`"), "{digest}");
     assert!(digest.contains("`body` has 1 copy, so there is no `body[2]`"), "{digest}");
+}
+
+/// A lid's file includes its box bare: inside the assembly it gets the assembly's box, whatever
+/// the order of the lines. A box asked for with other values after the bare line built it is
+/// an error, not a quiet choice by line order.
+#[test]
+fn bare_include_takes_the_designs_copy() {
+    let boxf = "design box\nparam w = 20 in 10..60\npart box { body = box(w, w, h: 10) }\n";
+    let lid = "design lid\ninclude \"box.panda\"\npart lid { plate = plate(20, 20, t: 2) on box.body.top }\n";
+    let d = Dir::new(
+        "bare",
+        &[
+            ("parts/box.panda", boxf),
+            ("parts/lid.panda", lid),
+            ("first.panda", "design a\ninclude \"parts/box.panda\" (w: 50)\ninclude \"parts/lid.panda\"\n"),
+            ("late.panda", "design a\ninclude \"parts/lid.panda\"\ninclude \"parts/box.panda\" (w: 50)\n"),
+        ],
+    );
+    let (m, r) = d.build("first.panda");
+    assert_eq!(m.errors(), 0, "{r}");
+    assert!(!r.contains("E0565") && !r.contains("W0565"), "{r}");
+    let (lo, hi) = bounds(&m, "box");
+    assert!((hi.x - lo.x - 50.0).abs() < 1e-6, "{r}");
+    let (m, r) = d.build("late.panda");
+    assert!(m.errors() > 0 && r.contains("E0565") && r.contains("put this line before"), "{r}");
 }

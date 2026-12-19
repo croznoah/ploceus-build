@@ -1,0 +1,6 @@
+design board2 "board2 (from board_enclosures)"
+use "../params.panda"
+
+part board2 reference {
+  pcb = box(b2.x, b2.y, h: 1.6) at {x: X2, y: 0, z: floor + stand}
+}

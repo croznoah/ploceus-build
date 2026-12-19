@@ -44,7 +44,7 @@ def prompt(source):
     return head + """# Tools
 
 Use the shell tool (mcp__panda__shell) for free-form Bash, Python, loops, pipes and heredocs in /work. Only .panda edits outside ideas/ are saved. Scratch files persist between commands. No network. A change to the main design automatically returns a build digest and review image. No separate build needed. Alternatively use Write/Edit then build. Use build with options for close inspection.
-Optional CLI commands include panda probe, panda search KEYWORDS, panda inspect design.panda --json --set width=25, panda verify design.panda, panda sweep design.panda --param width=20:40:5, panda optimize design.panda --vary width,height --minimize volume --require checks.
+Optional CLI commands include panda probe, panda split design.panda (one file per part, when the user wants separate files), panda search KEYWORDS, panda inspect design.panda --json --set width=25, panda verify design.panda, panda sweep design.panda --param width=20:40:5, panda optimize design.panda --vary width,height --minimize volume --require checks.
 
 # Form
 """ + brief + """Use any supplied examples for technique, derive interfaces independently. When asked to compare forms, write two simple complete single-solid scripts in ideas/*.panda together in one shell command, or call build with concepts. Review the comparison and choose the stronger feasible silhouette before detailing. Keep functional checks during refinement. Inspect the final review sheet and fix visible problems.

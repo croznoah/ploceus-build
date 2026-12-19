@@ -1,0 +1,55 @@
+[
+ {
+  "id": "mf-desk",
+  "judge": true,
+  "steps": [
+   "Design a modular desk organizer: a base tray about 200 x 100 mm with a grid of sockets, and three modules that plug into any socket: a pen cup, a business card holder and an upright phone stand. All modules must use the same plug so they fit any socket.",
+   "Space the tray's sockets 10 mm further apart in both directions. Every module must still sit in its socket.",
+   "Make the plug 2 mm wider for a sturdier fit (sockets to match), and add a fourth module that plugs in the same way: a small open tray for paper clips."
+  ],
+  "checks": [
+   {"what": "errors"},
+   {"what": "parts", "range": [4, 4], "step": 2},
+   {"what": "parts", "range": [5, 5]},
+   {"what": "no_code", "code": "W0520"}
+  ]
+ },
+ {
+  "id": "mf-family",
+  "judge": true,
+  "steps": [
+   "I need two enclosures that look like a family: one for a 100 x 70 mm board with M3 holes 4 mm in from each corner, and one for a 60 x 40 mm board with M2.5 holes 3.5 mm in from each corner. Each gets a screw-on lid. Use the same style of screw bosses, feet and corner rounding on both.",
+   "The small board is actually 65 x 45 mm (holes still 3.5 mm in from each corner). Also make the corner rounding 2 mm larger on both enclosures and both lids."
+  ],
+  "checks": [
+   {"what": "errors"},
+   {"what": "parts", "range": [4, 4]}
+  ]
+ },
+ {
+  "id": "mf-cabinet",
+  "judge": true,
+  "steps": [
+   "Design a small desktop drawer cabinet to print: a frame about 120 wide x 150 deep x 140 tall with three equal drawers stacked one above the other, each drawer with a pull handle on its front, and a top surface with a shallow recess that holds a phone lying flat (about 78 x 160 mm, so it can overhang at the back).",
+   "Make the cabinet 20 mm deeper. The drawers must still slide fully in and their fronts sit flush with the frame.",
+   "Make the bottom drawer twice as tall as each of the other two, keeping the cabinet's overall height."
+  ],
+  "checks": [
+   {"what": "errors"},
+   {"what": "parts", "range": [4, 7]},
+   {"what": "no_code", "code": "W0520"}
+  ]
+ },
+ {
+  "id": "mf-pillbox",
+  "judge": true,
+  "steps": [
+   "A pill box with a sliding lid: about 60 x 40 x 20 mm outside, the lid slides out along its length in grooves.",
+   "Make it 10 mm longer and add a divider across the middle so it holds two kinds of pills. The lid must still slide all the way."
+  ],
+  "checks": [
+   {"what": "errors"},
+   {"what": "parts", "range": [2, 2]}
+  ]
+ }
+]

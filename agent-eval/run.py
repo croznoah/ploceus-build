@@ -143,7 +143,11 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         cmd += ["--input-format", "stream-json"]
         stdin = json.dumps({"type":"user", "message":{"role":"user","content":workbench.message(prompt)}})+"\n"
     t0 = time.time()
-    p = subprocess.run(cmd, input=stdin, cwd=ws, env=env, capture_output=True, text=True, timeout=args.timeout)
+    try:
+        p = subprocess.run(cmd, input=stdin, cwd=ws, env=env, capture_output=True, text=True, timeout=args.timeout)
+    except subprocess.TimeoutExpired as te:
+        out = te.stdout.decode() if isinstance(te.stdout, bytes) else (te.stdout or "")
+        p = subprocess.CompletedProcess(cmd, -9, out, f"timed out after {args.timeout} s")
     secs = time.time() - t0
     events = []
     for line in p.stdout.splitlines():
@@ -552,6 +556,8 @@ def run_one(task, rep, args, out_dir):
             "builds", "build_errors", "renders", "probes", "looks", "denied", "reply")}, "grade": g}
     if "harness_error" in s:
         row["harness_error"] = s["harness_error"]
+    row["files"] = sorted(str(f) for f in panda_files(ws))
+    row["step_costs"] = [r_.get("total_cost_usd") for r_ in results]
     out = f"-> {tag}\n" + (f"   {'PASS' if g['parts_ok'] else 'FAIL'}  {secs:5.0f}s  turns {s['turns']}  "
           f"${s['cost'] or 0:.3f}  builds {s['build_errors']}  renders {s['renders']} looks {s['looks']} probes {s['probes']}  skills {s['skills']}  {'; '.join(g['notes'])}")
     if "harness_error" in s:
