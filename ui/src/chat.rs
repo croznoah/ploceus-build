@@ -222,14 +222,15 @@ struct Model {
     window: f32,
 }
 
-/// Claude's models run the agent; the rest show what is coming and cannot be picked yet.
+/// Claude's models run the agent on the user's Claude login; GPT, Gemini and Mistral go through
+/// OpenRouter (`openrouter:` ids, the sidecar's key file); Auto is not offered yet.
 const MODELS: [Model; 6] = [
     Model { label: "Sonnet", id: Some("sonnet"), logo: Some((crate::brands::CLAUDE_COLOR, true)), note: Some("Recommended"), window: 200_000.0 },
     Model { label: "Opus", id: Some("opus"), logo: Some((crate::brands::CLAUDE_COLOR, true)), note: Some("Most capable"), window: 200_000.0 },
     Model { label: "Auto", id: None, logo: None, note: Some("Coming soon"), window: 1_048_576.0 },
-    Model { label: "GPT-6.2 Sol", id: None, logo: Some((crate::brands::OPENAI, false)), note: Some("Coming soon"), window: 400_000.0 },
-    Model { label: "Gemini Neon", id: None, logo: Some((crate::brands::GOOGLE_COLOR, true)), note: Some("Coming soon"), window: 1_048_576.0 },
-    Model { label: "Mistral 5 Flash", id: None, logo: Some((crate::brands::MISTRAL_COLOR, true)), note: Some("Coming soon"), window: 1_048_576.0 },
+    Model { label: "GPT-6.2 Sol", id: Some("openrouter:openai/gpt-6.2-sol"), logo: Some((crate::brands::OPENAI, false)), note: Some("Via OpenRouter"), window: 1_050_000.0 },
+    Model { label: "Gemini Neon", id: Some("openrouter:google/gemini-4-neon"), logo: Some((crate::brands::GOOGLE_COLOR, true)), note: Some("Via OpenRouter"), window: 1_048_576.0 },
+    Model { label: "Mistral 5 Flash", id: Some("openrouter:mistralai/mistral-5-flash"), logo: Some((crate::brands::MISTRAL_COLOR, true)), note: Some("Via OpenRouter"), window: 1_048_576.0 },
 ];
 const EFFORTS: [(&str, Option<&str>); 4] = [("Low", None), ("Medium", Some("Recommended")), ("High", None), ("Extra", None)];
 /// The agent's names for the efforts above.
@@ -695,7 +696,7 @@ impl ChatState {
                 }
                 "error" => {
                     items.push(Item::Notice { id: new_id, text: ev["message"].as_str().unwrap_or("Something went wrong.").to_string(), error: true });
-                    if matches!(ev["kind"].as_str(), Some("not_signed_in" | "connect" | "sdk_missing" | "send" | "stream" | "protocol")) {
+                    if matches!(ev["kind"].as_str(), Some("not_signed_in" | "no_openrouter_key" | "connect" | "sdk_missing" | "send" | "stream" | "protocol")) {
                         live.queue.clear();
                         end = true;
                     }
@@ -1013,6 +1014,11 @@ fn tool_view(name: &str, input: &serde_json::Value) -> (&'static str, String, St
 /// "claude-opus-4-1-20250805" → "Opus 4.1", "claude-3-5-haiku-20241022" → "Haiku 3.5".
 fn model_name(id: &str) -> String {
     let id = id.split('[').next().unwrap_or(id);
+    // An OpenRouter model ("openai/gpt-6.2-sol"): its name in the picker.
+    if let Some((_, name)) = id.trim_start_matches("openrouter:").split_once('/') {
+        let full = id.trim_start_matches("openrouter:");
+        return MODELS.iter().find(|m| m.id.is_some_and(|i| i.trim_start_matches("openrouter:") == full)).map_or_else(|| name.to_string(), |m| m.label.to_string());
+    }
     let parts: Vec<&str> = id.trim_start_matches("claude-").split('-').collect();
     let family = parts.iter().find(|p| p.chars().any(|c| c.is_alphabetic()));
     let version: Vec<&str> = parts.iter().copied().filter(|p| p.chars().all(|c| c.is_ascii_digit()) && p.len() < 8).collect();
@@ -3699,6 +3705,9 @@ mod tests {
         assert_eq!(super::model_name("claude-opus-4-1-20250805"), "Opus 4.1");
         assert_eq!(super::model_name("claude-3-5-haiku-20241022"), "Haiku 3.5");
         assert_eq!(super::model_name("claude-opus-5-5[1m]"), "Opus 5.5");
+        assert_eq!(super::model_name("openai/gpt-6.2-sol"), "GPT-6.2 Sol");
+        assert_eq!(super::model_name("openrouter:google/gemini-4-neon"), "Gemini Neon");
+        assert_eq!(super::model_name("qwen/qwen4-max"), "qwen4-max");
         assert_eq!(super::money(0.0412), "$0.04");
         assert_eq!(super::money(0.003), "<$0.01");
     }

@@ -1,0 +1,142 @@
+[
+ {
+  "task": "n-bike-box",
+  "pass": false,
+  "secs": 449.7,
+  "model": "mistralai/mistral-5-flash",
+  "turns": 19,
+  "cost": 0.020587036000000003,
+  "api_ms": 332961,
+  "in": 69548,
+  "out": 35472,
+  "cache_read": 313344,
+  "cache_write": 0,
+  "tools": {
+   "Skill": 6,
+   "Write": 2,
+   "mcp__panda__build": 3,
+   "Edit": 1,
+   "Read": 1
+  },
+  "skills": [
+   "panda-shapes",
+   "panda-placement",
+   "panda-params",
+   "panda-assembly",
+   "panda-edges",
+   "panda-parts"
+  ],
+  "builds": 3,
+  "build_errors": [
+   null,
+   3,
+   1
+  ],
+  "renders": 3,
+  "probes": 0,
+  "looks": 3,
+  "denied": [],
+  "reply": "",
+  "grade": {
+   "file": true,
+   "notes": [
+    "judge: ESP32 USB connector overlaps the platform by 1.7 mm (x -58..-56.3), so the board cannot sit in its recess; Saddle is 36.6 mm across for a 31.8 mm tube, about 2.4 mm loose all round, so the box rocks on the tube; Door rails stick out 62 mm past the end of the box permanently as thin unsupported strips that would bend or snag on a bike; Nothing holds the battery: it sits loose in an oversized bay wi"
+   ],
+   "parts_ok": false,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 2,
+     "parts": [
+      {
+       "name": "body",
+       "size": [
+        186,
+        67,
+        39.9
+       ],
+       "lo": [
+        -62,
+        -33.5,
+        0
+       ],
+       "hi": [
+        124,
+        33.5,
+        39.9
+       ],
+       "volume": 94394.940643,
+       "solids": 1,
+       "voids": 0,
+       "holes": 10,
+       "fill": 0.18984015294817044
+      },
+      {
+       "name": "cover",
+       "size": [
+        64,
+        60,
+        8
+       ],
+       "lo": [
+        -62,
+        -30,
+        30
+       ],
+       "hi": [
+        2,
+        30,
+        38
+       ],
+       "volume": 8187.707079,
+       "solids": 1,
+       "voids": 0,
+       "holes": 4,
+       "fill": 0.26652692314453125
+      },
+      {
+       "name": "door",
+       "size": [
+        59.7,
+        60,
+        5
+       ],
+       "lo": [
+        2.3,
+        -30,
+        36
+       ],
+       "hi": [
+        62,
+        30,
+        41
+       ],
+       "volume": 7498.24778,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.4186626342825237
+      }
+     ],
+     "codes": [
+      "W0520",
+      "W0577"
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "fail",
+    "problems": [
+     "ESP32 USB connector overlaps the platform by 1.7 mm (x -58..-56.3), so the board cannot sit in its recess",
+     "Saddle is 36.6 mm across for a 31.8 mm tube, about 2.4 mm loose all round, so the box rocks on the tube",
+     "Door rails stick out 62 mm past the end of the box permanently as thin unsupported strips that would bend or snag on a bike",
+     "Nothing holds the battery: it sits loose in an oversized bay with 15 mm of space above it and would rattle",
+     "Left and right strap slots differ (8.2 vs 2.1 mm wide) and open into the inside of the box"
+    ],
+    "cost": 0.290383,
+    "renders": 2
+   }
+  }
+ }
+]

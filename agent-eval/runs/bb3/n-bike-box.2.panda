@@ -1,0 +1,84 @@
+design bike_box "Telemetry box on a 31.8 mm downtube: ESP32 + 600 mAh LiPo + IMU, sliding battery door"
+
+// Requirements
+// - sits on a 31.8 mm tube (tube drawn along y, centre at z=0), saddle cradle with 0.2 mm clearance
+// - strapped on with two velcro/zip straps through ear slots (4 slots, strap up to 10 mm wide)
+// - holds ESP32 board 52 x 28 mm (on side rails, USB at +y end through a port cut)
+// - holds LiPo ~50 x 34 x 6.5 mm on the floor, below the rails, slides out the -y end
+// - holds IMU board ~20 x 15 x 3 mm on the floor
+// - battery door slides sideways (+x) in rails on the -y end; lid screwed with 4 x M2
+// - walls >= 1.6 mm, prints as single solids
+
+param tube_d = 31.8
+param wall = 2.5
+param inner_x = 40 in 38..50
+param inner_y = 76 in 70..90
+param zb = 6               // box bottom above tube centre
+param floor_z = 21         // cavity floor (4.9 mm of material above tube top)
+param cav_d = 20
+let ox = inner_x + 2*wall
+let oy = inner_y + 2*wall
+let ztop = floor_z + cav_d
+let hy = oy / 2            // end face of body
+let bx = inner_x/2 - 2
+let by = inner_y/2 - 2
+let rail_z = floor_z + 7.5
+
+part tube reference {
+  pipe = cylinder(d: tube_d, h: 130) at {x: 0, y: -65, z: 0} along +y
+}
+
+part battery reference {
+  cell = box(34, 50, h: 6.5) at {x: 0, y: -inner_y/2 + 25.5, z: floor_z}
+}
+
+part imu reference {
+  pcb = box(15, 20, h: 3) at {x: 0, y: 24, z: floor_z}
+}
+
+part esp reference {
+  pcb = box(28, 52, h: 1.6) at {x: 0, y: inner_y/2 - 26 - 0.5, z: rail_z + 2}
+  usb = add box(8, 6, h: 2.5) on pcb.top at {y: 24}
+  chip = add box(18, 25, h: 3) on pcb.top at {y: -8}
+}
+
+part body material PETG {
+  shellb = box(ox, oy, h: ztop - zb) at {x: 0, y: 0, z: zb}
+  cavity = cut pocket(inset: wall, depth: cav_d) on shellb.top
+  cradle = cut cylinder(d: tube_d + 0.4, h: oy + 10) at {x: 0, y: -hy - 5, z: 0} along +y
+  rails = add box(8, inner_y, h: 2) at [{x: -16, y: 0, z: rail_z}, {x: 16, y: 0, z: rail_z}]
+  hi_bosses = add cylinder(d: 5, h: cav_d) on cavity.floor at [{x: -bx, y: by}, {x: bx, y: by}]
+  lo_bosses = add cylinder(d: 5, h: 6) at [{x: -bx, y: -by, z: ztop - 6}, {x: bx, y: -by, z: ztop - 6}]
+  taps_hi = cut hole(M2 tap, depth: 8) on hi_bosses.top
+  taps_lo = cut hole(M2 tap, depth: 6) on lo_bosses.top
+  ears = add box(10, 16, h: 3) at [{x: -27.5, y: -22, z: zb}, {x: 27.5, y: -22, z: zb}, {x: -27.5, y: 22, z: zb}, {x: 27.5, y: 22, z: zb}]
+  strap_slots = cut box(4, 12, h: 5) at [{x: -27.5, y: -22, z: zb - 1}, {x: 27.5, y: -22, z: zb - 1}, {x: -27.5, y: 22, z: zb - 1}, {x: 27.5, y: 22, z: zb - 1}]
+  opening = cut box(x: 38, y: wall + 1, z: 7.4) at {x: 0, y: -hy + (wall + 1)/2 - 0.5, z: floor_z}
+  usb_port = cut box(x: 12, y: wall + 1, z: 4) at {x: 0, y: hy - (wall + 1)/2 + 0.5, z: rail_z + 1.5}
+  rail_lo = add box(ox, 4.5, h: 1.7) at {x: 0, y: -hy - 2.25, z: floor_z - 3.5}
+  lip_lo = add box(ox, 2, h: 3.4) at {x: 0, y: -hy - 4, z: floor_z - 3.5}
+  rail_hi = add box(ox, 4.5, h: 2.7) at {x: 0, y: -hy - 2.25, z: floor_z + 9.3}
+  lip_hi = add box(ox, 2, h: 5) at {x: 0, y: -hy - 4, z: floor_z + 7}
+}
+
+part lid material PETG {
+  plate = box(ox, oy, h: 2.5) at {x: 0, y: 0, z: ztop}
+  screws = cut hole(M2 clearance) on plate.top at corners(2*bx, 2*by) through
+}
+
+part door material PETG {
+  panel = box(44, 2, h: 10.5) at {x: 0, y: -hy - 0.25 - 1, z: floor_z - 1.5}
+  knob = add cylinder(d: 6, h: 3) on panel.side(-y) at {z: floor_z + 3.5}
+}
+
+assembly {
+  door slide +x range [0, 46] "slides sideways out of its rails to free the battery"
+}
+
+check single_solid(body, lid, door)
+check min_wall(body) >= 1.6
+check volume(body.cavity) >= 50 ml
+check gap(door, body) >= 0.2
+check gap(tube, body) >= 0.1
+check height(body) <= 45
+check width(body.opening) >= 36

@@ -1,0 +1,108 @@
+[
+ {
+  "task": "n-bike-box",
+  "pass": true,
+  "secs": 108.6,
+  "model": "openai/gpt-6.2-sol",
+  "turns": 31,
+  "cost": 0.28066230000000003,
+  "api_ms": 105603,
+  "in": 66,
+  "out": 6388,
+  "cache_read": 800228,
+  "cache_write": 54651,
+  "tools": {
+   "Skill": 5,
+   "Write": 1,
+   "mcp__panda__build": 3,
+   "Edit": 11,
+   "Read": 4,
+   "Bash": 1
+  },
+  "skills": [
+   "panda-assembly",
+   "panda-params",
+   "panda-placement",
+   "panda-shapes",
+   "panda-shell"
+  ],
+  "builds": 3,
+  "build_errors": [
+   0,
+   0,
+   0
+  ],
+  "renders": 3,
+  "probes": 1,
+  "looks": 3,
+  "denied": [],
+  "reply": "Built a two-piece PETG telemetry enclosure in [design.panda](design.panda). The case body is **133 \u00d7 51 \u00d7 25 mm**, excluding the saddles and pull tab. It mounts to a **31.8 mm round downtube** with two 10 mm straps and a 1 mm rubber liner.\n\nRemove the **M3 \u00d7 10 keeper screw** and slide the door **44 mm** to expose the battery without disturbing the boards. Panda verified the modeled fit and collision-free door travel; all 18 checks passed.\n\nBefore printing, measure your LiPo and IMU against the modeled envelopes (**36 \u00d7 31 \u00d7 9 mm** and **21 \u00d7 16 \u00d7 7 mm**) and check that the extended door clears the tire and cables on your bike. The case has drain holes but is **not waterproof**.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "housing",
+       "size": [
+        51,
+        141.7,
+        42.55
+       ],
+       "lo": [
+        -25.5,
+        -75.1,
+        21.9
+       ],
+       "hi": [
+        25.5,
+        66.6,
+        64.45
+       ],
+       "volume": 73389.492237,
+       "solids": 1,
+       "voids": 0,
+       "holes": 7,
+       "fill": 0.23866805405668826
+      },
+      {
+       "name": "door",
+       "size": [
+        45.3,
+        165.35,
+        5.3
+       ],
+       "lo": [
+        -22.65,
+        -101.6,
+        58.8
+       ],
+       "hi": [
+        22.65,
+        63.75,
+        64.1
+       ],
+       "volume": 18884.172232,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.47568524649743604
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.20602700000000002,
+    "renders": 2
+   }
+  }
+ }
+]

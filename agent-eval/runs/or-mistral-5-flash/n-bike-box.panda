@@ -1,0 +1,120 @@
+design bike_telemetry_box "ESP32, IMU and 600 mAh LiPo box for a 31.8 mm downtube"
+
+// Use and fit requirements:
+// - Hold one 52 x 28 mm ESP32, one small IMU and one assumed 50 x 30 x 7 mm 600 mAh pouch.
+// - Battery dimensions are an explicit assumption because capacity alone does not set pouch size.
+// - Sit on a 31.8 mm downtube; two 5 x 1.5 mm straps retain the saddle with 0.3 mm clearance.
+// - Open strap references show the threading path; their ends join at a zip-tie head inside the bay.
+// - ESP32 USB remains accessible through a side opening with a straight cable exit.
+// - A wire opening through the divider connects the electronics and battery bays.
+// - The fixed cover captures the IMU and screws to four bosses; the battery door slides +x by 60 mm.
+// - Door rails capture both edges with 0.3 mm running clearance; a thumb tab gives hand purchase.
+// - The battery pull tab projects 22 mm beyond the pouch for pinching and removal.
+// - Print body, cover and door separately; minimum intended wall is 1.6 mm.
+
+param wall = 2 in 1.6..4
+param fit_clearance = 0.3 in 0.2..0.5
+param tube_d = 31.8 in 25..40
+param board_l = 52 in 45..60
+param board_w = 28 in 24..36
+param battery_l = 50 in 40..60
+param battery_w = 30 in 25..40
+param battery_t = 7 in 5..12
+param body_h = 36 in 32..48
+
+let body_l = 124
+let body_w = 60
+let floor_z = 12
+let board_x = -30
+let battery_x = 32
+let battery_y = 11
+let screw_points = [{x: -56, y: -23}, {x: -56, y: 23}, {x: -4, y: -23}, {x: -4, y: 23}]
+let strap_path = spline([0, 0, 12.75], [0, -20, 12.75], [0, -20, 0], [0, -17.25, -8], [0, -12.2, -22.7], [0, 0, -25.25], [0, 12.2, -22.7], [0, 17.25, -8], [0, 20, 0], [0, 20, 12.75])
+
+part downtube reference {
+  tube = cylinder(d: tube_d, h: 170) at {x: -85, y: 0, z: -8} along +x
+}
+
+part esp32 reference {
+  pcb = box(board_l, board_w, h: 1.6) at {x: board_x, y: 0, z: 15.2}
+  module = add box(25, 18, h: 3.5) on pcb.top at {x: -38, y: 0}
+  headers = add box(40, 2.5, h: 6) on pcb.top at {y: -11}, {y: 11}
+  usb_body = add box(x: 8, y: 11, z: 6.5) at {x: -60, y: 0, z: 15.2}
+  usb = cut port(9, 3.2) on usb_body.side(-x)
+}
+
+part imu reference {
+  pcb = box(20, 16, h: 3) at {x: -30, y: 0, z: 27}
+}
+
+part battery reference {
+  pouch = rounded_box(battery_l, battery_w, h: battery_t, r: 2) at {x: battery_x, y: battery_y, z: 13.5}
+}
+
+part battery_pad reference {
+  pad = box(52, 32, h: 1.5) at {x: battery_x, y: battery_y, z: floor_z}
+  strap_relief = cut box(5.6, 32, h: 1.5) at {x: 40, y: battery_y, z: floor_z}
+}
+
+part pull_tab reference {
+  tab = box(18, 52, h: 0.6) at {x: battery_x, y: 0, z: 20.5}
+}
+
+part strap_left reference {
+  strap = sweep(rect(5, 1.0), along: strap_path) at {x: -40, y: 0, z: 0}
+}
+
+part strap_right reference {
+  strap = sweep(rect(5, 1.0), along: strap_path) at {x: 40, y: 0, z: 0}
+}
+
+part body material PETG {
+  shell_body = rounded_box(body_l, body_w, h: body_h, r: 4)
+  cavity = cut pocket(inset: wall, depth: body_h - floor_z, r: 2) on shell_body.top
+  divider = add box(4, 56, h: body_h - floor_z) at {x: 0, y: 0, z: floor_z}
+  platform_feet = add box(5, 5, h: 1.5) at [{x: -55, y: -19, z: floor_z}, {x: -55, y: 19, z: floor_z}, {x: -4.5, y: -19, z: floor_z}, {x: -4.5, y: 19, z: floor_z}]
+  platform = add rounded_box(56, 48, h: 3.5, r: 2) at {x: board_x, y: 0, z: 13.5}
+  imu_posts = add box(3, 3, h: 8) at [{x: -30, y: -19, z: 17}, {x: -30, y: 19, z: 17}]
+  imu_arms = add box(20, 13, h: 2) at [{x: -30, y: -12.5, z: 25}, {x: -30, y: 12.5, z: 25}]
+  cover_bosses = add cylinder(d: 6, h: body_h - floor_z) on cavity.floor at screw_points
+  saddle = cut cylinder(d: 36.6, h: body_l + 2) at {x: -body_l / 2 - 1, y: 0, z: -8} along +x
+  strap_slots_left = cut box(5.6, 8.2, h: 18) at [{x: -40, y: -20, z: -1}, {x: -40, y: 20, z: -1}]
+  strap_slots_right = cut box(5.6, 2.1, h: 18) at [{x: 40, y: -20, z: -1}, {x: 40, y: 20, z: -1}]
+  board_recess = cut box(board_l + 2 * fit_clearance, board_w + 2 * fit_clearance, h: 1.8) on platform.top
+  usb_opening = cut box(13, 7.5, h: 4) on shell_body.side(-x) at {y: 0, z: 18.45} through wall
+  wire_opening = cut hole(d: 6, depth: 4) on divider.side(-x) at {y: 8, z: 22}
+  cover_taps = cut hole(M2.5 tap, depth: 10) on cover_bosses.top
+  rail_lower = add box(124, 3.8, h: 1.6) at {x: 62, y: 31.6, z: 34.1} mirror y
+  rail_outer = add box(124, 2.2, h: 4.2) at {x: 62, y: 30.8, z: 34.1} mirror y
+  rail_relief = cut box(124, 0.6, h: 2.6) at {x: 62, y: 30, z: 35.7} mirror y
+  rail_upper = add box(124, 3.2, h: 1.6) at {x: 62, y: 31.9, z: 38.3} mirror y
+}
+
+part cover material PETG {
+  plate = rounded_box(64, 60, h: 2, r: 3) at {x: -30, y: 0, z: body_h}
+  imu_retainers = add box(4, 12, h: 6) on plate.bottom at [{x: -38, y: 0}, {x: -22, y: 0}]
+  screws = cut hole(M2.5 clearance) on plate.top at screw_points through
+}
+
+part door material PETG {
+  plate = rounded_box(59.7, 60, h: 2, r: 3) at {x: 32.15, y: 0, z: body_h}
+  thumb = add rounded_box(12, 10, h: 3, r: 2) on plate.top at {x: 12.15, y: 0}
+}
+
+assembly {
+  door slide +x range [0, 60] "slides off the battery bay and remains captured by the rails"
+}
+
+// Buy four M2.5 x 12 mm socket-head screws for cover.screws.
+
+check single_solid(body)
+check single_solid(cover)
+check single_solid(door)
+check min_wall(body) >= 1.6
+check fits_bed(body, cover, door, bed: size(220, 220, 250))
+check gap(strap_left, downtube) >= 0.3
+check gap(strap_right, downtube) >= 0.3
+check gap(door, cover) >= 0.3
+check gap(door, battery) >= 0.3
+check gap(imu, esp32) >= 2
+check plugs_in(esp32.usb)

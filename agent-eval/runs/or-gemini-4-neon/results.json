@@ -1,0 +1,117 @@
+[
+ {
+  "task": "n-bike-box",
+  "pass": false,
+  "secs": 294.3,
+  "model": "google/gemini-4-neon",
+  "turns": 17,
+  "cost": 1.12816635,
+  "api_ms": 204003,
+  "in": 177192,
+  "out": 18638,
+  "cache_read": 7489,
+  "cache_write": 0,
+  "tools": {
+   "Glob": 1,
+   "Skill": 5,
+   "Write": 3,
+   "mcp__panda__build": 2
+  },
+  "skills": [
+   "panda-assembly",
+   "panda-params",
+   "panda-shapes",
+   "panda-placement",
+   "panda-edges"
+  ],
+  "builds": 2,
+  "build_errors": [
+   2,
+   0
+  ],
+  "renders": 2,
+  "probes": 0,
+  "looks": 2,
+  "denied": [],
+  "reply": "",
+  "grade": {
+   "file": true,
+   "notes": [
+    "judge: Door snap hooks (tips at x\u224852-53) do not line up with the rail detent notches (x 45-49), so the detent never engages and nothing holds the sliding door closed against vibration; Hooks overlap the box rail wall when the door is closed and for the first 13 mm of travel (gap(box, door) check fails at 0 mm); plugs_in(esp32.usb) check fails: the box is in the way 3.8 mm out from the USB-C port (opening"
+   ],
+   "parts_ok": false,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 4,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        130,
+        41,
+        30
+       ],
+       "lo": [
+        -65,
+        -20.5,
+        0
+       ],
+       "hi": [
+        65,
+        20.5,
+        30
+       ],
+       "volume": 71800.413099,
+       "solids": 1,
+       "voids": 0,
+       "holes": 3,
+       "fill": 0.4490332276360225
+      },
+      {
+       "name": "door",
+       "size": [
+        126.7,
+        36.8,
+        4.7
+       ],
+       "lo": [
+        -61.7,
+        -18.4,
+        26.3
+       ],
+       "hi": [
+        65,
+        18.4,
+        31
+       ],
+       "volume": 15518.00843,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.7081311385326078
+      }
+     ],
+     "codes": [
+      "W0545",
+      "W0546",
+      "W0520",
+      "W0570"
+     ]
+    }
+   ],
+   "judge": {
+    "verdict": "fail",
+    "problems": [
+     "Door snap hooks (tips at x\u224852-53) do not line up with the rail detent notches (x 45-49), so the detent never engages and nothing holds the sliding door closed against vibration",
+     "Hooks overlap the box rail wall when the door is closed and for the first 13 mm of travel (gap(box, door) check fails at 0 mm)",
+     "plugs_in(esp32.usb) check fails: the box is in the way 3.8 mm out from the USB-C port (opening's rounded corners clip the plug space slightly)",
+     "LiPo sits loose in a 13.5 mm-deep bay with nothing holding it, so it would rattle"
+    ],
+    "cost": 0.22793519999999998,
+    "renders": 2
+   }
+  }
+ }
+]

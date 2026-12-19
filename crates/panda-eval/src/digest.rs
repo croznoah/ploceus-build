@@ -51,7 +51,7 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
     // with nothing modelled in it was never tested.
     if let Some(h) = m.notes.iter().find_map(|n| n.strip_prefix("hollows with nothing modelled in them: ")) {
         let list = h.split(". If one holds").next().unwrap_or(h);
-        o += &format!("untested: nothing is modelled in {list}, so whether what goes in fits, stands and comes out is not checked; model it as a `reference` part there\n");
+        o += &format!("untested: nothing is modelled in {list}, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part\n");
     }
     for (i, p) in m.parts.iter().enumerate() {
         let mut tags = Vec::new();

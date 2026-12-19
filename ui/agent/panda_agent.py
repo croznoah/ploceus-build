@@ -38,6 +38,12 @@ Sidecar -> app
     {"type": "check", "skills": [...], "mcp": {...}, "token_source": "..."}   the answer to check
     {"type": "error", "kind": "...", "message": "..."}              in plain words, for the user
 
+Other models (`"model": "openrouter:openai/gpt-6.2-sol"`) go through OpenRouter's
+Anthropic-compatible endpoint, with the key in OPENROUTER_API_KEY or
+~/.config/panda-build/openrouter-key. That connection gets only the OpenRouter key: the Claude
+login is left out of its environment. OpenRouter guarantees this endpoint only for Claude, so
+another model may handle the tools badly. Costs are worked out from OpenRouter's prices.
+
 Auth: the user's Claude login, as the claude CLI finds it; or CLAUDE_CODE_OAUTH_TOKEN /
 ANTHROPIC_API_KEY in the environment; or a token in ~/.config/panda-eval/oauth-token (what
 agent-eval/run.py uses). Tokens are passed to the CLI in its environment and never printed.
@@ -60,6 +66,14 @@ from pathlib import Path
 from typing import Any, Callable
 
 TOKEN_FILE = Path(os.path.expanduser("~/.config/panda-eval/oauth-token"))
+OPENROUTER = "openrouter:"
+OPENROUTER_URL = "https://openrouter.ai/api"
+OPENROUTER_KEY_FILE = Path(os.path.expanduser("~/.config/panda-build/openrouter-key"))
+NO_OPENROUTER_KEY = (
+    "This model runs through OpenRouter, and there's no OpenRouter key yet. Save your key in "
+    "~/.config/panda-build/openrouter-key (one line, readable only by you), or set OPENROUTER_API_KEY "
+    "before starting Panda Build, then send the message again."
+)
 
 # The tools the tests give the agent (agent-eval/run.py): Bash runs only `panda`.
 TOOLS = ["Read", "Write", "Edit", "Glob", "Bash", "Skill"]
@@ -123,6 +137,60 @@ def auth_env(env: dict[str, str], token_file: Path = TOKEN_FILE) -> str:
         env["CLAUDE_CODE_OAUTH_TOKEN"] = tok
         return "token_file"
     return "login"
+
+
+def openrouter_model(model: str | None) -> str | None:
+    """The OpenRouter model id in `openrouter:<id>`; None for Claude's own models."""
+    return model[len(OPENROUTER):] if model and model.startswith(OPENROUTER) else None
+
+
+def openrouter_env(env: dict[str, str], model: str, key_file: Path = OPENROUTER_KEY_FILE) -> bool:
+    """Point the CLI at OpenRouter for `model`: its key and nothing of the Claude login, every
+    model slot (main, background, subagents) on this model. False, env untouched, with no key."""
+    key = env.get("OPENROUTER_API_KEY") or ""
+    if not key:
+        try:
+            key = key_file.read_text().strip()
+        except OSError:
+            key = ""
+    if not key:
+        return False
+    for k in ("CLAUDE_CODE_OAUTH_TOKEN", "OPENROUTER_API_KEY"):
+        env.pop(k, None)
+    env.update({
+        "ANTHROPIC_BASE_URL": OPENROUTER_URL,
+        "ANTHROPIC_AUTH_TOKEN": key,
+        "ANTHROPIC_API_KEY": "",
+        "ANTHROPIC_MODEL": model,
+        "ANTHROPIC_DEFAULT_OPUS_MODEL": model,
+        "ANTHROPIC_DEFAULT_SONNET_MODEL": model,
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL": model,
+        "ANTHROPIC_SMALL_FAST_MODEL": model,
+        "CLAUDE_CODE_SUBAGENT_MODEL": model,
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    })
+    return True
+
+
+def openrouter_prices() -> dict[str, dict]:
+    """OpenRouter's prices per token by model id (its public model list; no key needed)."""
+    import urllib.request
+    with urllib.request.urlopen("https://openrouter.ai/api/v1/models", timeout=15) as r:
+        data = json.load(r).get("data") or []
+    return {m["id"]: m.get("pricing") or {} for m in data if m.get("id")}
+
+
+def openrouter_cost(usage: dict, price: dict) -> float:
+    """What a model's token counts cost at OpenRouter's prices (cache reads and writes at their
+    own price where it lists one, else the input price)."""
+    def p(k: str, fallback: str = "prompt") -> float:
+        try:
+            return float(price.get(k) or price.get(fallback) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    return (usage.get("inputTokens", 0) * p("prompt") + usage.get("outputTokens", 0) * p("completion")
+            + usage.get("cacheReadInputTokens", 0) * p("input_cache_read")
+            + usage.get("cacheCreationInputTokens", 0) * p("input_cache_write"))
 
 
 def link(src: Path, dst: Path) -> None:
@@ -191,7 +259,7 @@ def options(kit: Kit, cfg: dict, env: dict[str, str], stderr: Callable[[str], No
         skills=list(kit.skills),
         add_dirs=[str(kit.skills_dir)],
         cwd=cfg["cwd"],
-        model=cfg.get("model") or "sonnet",
+        model=openrouter_model(cfg.get("model")) or cfg.get("model") or "sonnet",
         effort=effort if effort in EFFORTS else "medium",
         resume=cfg.get("resume") or None,
         include_partial_messages=True,
@@ -227,12 +295,16 @@ class Agent:
 
     def __init__(self, kit: Kit, out: Out, make_client: Callable[[Any], Any] | None = None,
                  env: dict[str, str] | None = None, token_file: Path = TOKEN_FILE,
-                 session_exists: Callable[[str, str], bool] | None = None):
+                 session_exists: Callable[[str, str], bool] | None = None,
+                 openrouter_key_file: Path = OPENROUTER_KEY_FILE, prices: Callable[[], dict] | None = None):
         self.kit, self.out = kit, out
         self.make_client = make_client or default_client
         self.session_exists = session_exists or default_session_exists
         self.base_env = clean_env() if env is None else dict(env)
         self.token_file = token_file
+        self.openrouter_key_file = openrouter_key_file
+        self.fetch_prices = prices or openrouter_prices
+        self.prices: dict[str, dict] | None = None
         self.client = None
         self.cfg: dict = {}
         self.session_id: str | None = None
@@ -270,8 +342,12 @@ class Agent:
         return True
 
     def wants_reconnect(self, msg: dict) -> bool:
-        """The folder, file or effort changed (the model can change on a live session)."""
-        return any(msg.get(k) is not None and msg.get(k) != self.cfg.get(k) for k in ("cwd", "file", "effort"))
+        """The folder, file or effort changed, or the model moved to or from OpenRouter (another
+        endpoint); a Claude model can change on a live session."""
+        if any(msg.get(k) is not None and msg.get(k) != self.cfg.get(k) for k in ("cwd", "file", "effort")):
+            return True
+        new, old = msg.get("model"), self.cfg.get("model")
+        return bool(new) and new != old and (openrouter_model(new) is not None or openrouter_model(old) is not None)
 
     async def user(self, msg: dict) -> None:
         text = msg.get("text") or ""
@@ -287,7 +363,7 @@ class Agent:
                 return
             if not await self.connect_resuming(cfg):
                 return
-        elif msg.get("model") and msg["model"] != self.cfg.get("model"):
+        elif msg.get("model") and msg["model"] != self.cfg.get("model") and not self.wants_reconnect(msg):
             try:
                 await self.client.set_model(msg["model"])
                 self.cfg["model"] = msg["model"]
@@ -377,7 +453,19 @@ class Agent:
     async def connect(self, cfg: dict, quiet: bool = False) -> bool:
         self.out("status", state="connecting")
         env = dict(self.base_env)
-        self.auth = auth_env(env, self.token_file)
+        orm = openrouter_model(cfg.get("model"))
+        if orm is not None:
+            if not openrouter_env(env, orm, self.openrouter_key_file):
+                self.out("error", kind="no_openrouter_key", message=NO_OPENROUTER_KEY)
+                return False
+            self.auth = "openrouter"
+            if self.prices is None:
+                try:
+                    self.prices = await asyncio.to_thread(self.fetch_prices)
+                except Exception:
+                    self.prices = {}  # costs show as unknown
+        else:
+            self.auth = auth_env(env, self.token_file)
         self.stderr_tail = []
         try:
             self.kit.stage()
@@ -531,6 +619,9 @@ class Agent:
         """This turn's cost and the models it used, most costly first. The SDK's figures add up
         over a connection's turns, so each turn is the difference from the one before."""
         total = m.total_cost_usd
+        if self.auth == "openrouter":
+            # The CLI prices by Claude's table; these models cost what OpenRouter charges.
+            total = self.openrouter_total(m.model_usage or {})
         cost = None
         if total is not None:
             cost = total - self.cost_seen if total >= self.cost_seen else total
@@ -538,6 +629,8 @@ class Agent:
         spent = []
         for mid, u in (m.model_usage or {}).items():
             c = (u or {}).get("costUSD") or 0.0
+            if self.auth == "openrouter":
+                c = self.openrouter_total({mid: u}) or 0.0
             prev = self.model_seen.get(mid, 0.0)
             d = c - prev if c >= prev else c
             self.model_seen[mid] = c
@@ -545,6 +638,16 @@ class Agent:
                 spent.append((d, mid))
         self.model_seen_any = True
         return cost, [mid for _, mid in sorted(spent, key=lambda x: -x[0])]
+
+    def openrouter_total(self, usage: dict) -> float | None:
+        """These models' cost so far at OpenRouter's prices; None when a price is unknown."""
+        total = 0.0
+        for mid, u in usage.items():
+            price = (self.prices or {}).get(mid.split("[")[0])
+            if price is None:
+                return None
+            total += openrouter_cost(u or {}, price)
+        return total
 
 
 def default_session_exists(session_id: str, cwd: str) -> bool:

@@ -516,7 +516,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
                             span,
                         )
                         .path(format!("{}.{}", pm.name, f.name))
-                        .fix(format!("model what goes in (the biggest of them, at its real size) as a `reference` part where it sits; for a liquid or loose things, check what it must hold instead: `check volume({}.{}) >= 350 ml`, `check width({}.{}) >= 30`", pm.name, f.name, pm.name, f.name)),
+                        .fix(format!("check what it must take: `check width({}.{}) >= 30`, `check volume({}.{}) >= 350 ml`; or, where the fit matters, model what goes in as a `reference` part where it sits", pm.name, f.name, pm.name, f.name)),
                     );
                 } else {
                     empty.push(format!("`{}.{}` {size}", pm.name, f.name));

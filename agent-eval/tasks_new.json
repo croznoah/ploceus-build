@@ -899,5 +899,18 @@
     "what": "errors"
    }
   ]
+ },
+ {
+  "id": "n-bike-box",
+  "kind": "design",
+  "judge": true,
+  "steps": [
+   "I am making a box to hold sensors to gather telemetry on my bike: an ESP32 board (52 \u00d7 28 mm), a 600 mAh LiPo and an IMU. It should sit on the 31.8 mm downtube and have a door I can slide open to swap the battery."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
  }
 ]

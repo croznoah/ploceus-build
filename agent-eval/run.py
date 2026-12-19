@@ -31,6 +31,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
 PANDA = REPO / "target" / "release" / "panda"
+sys.path.insert(0, str(REPO / "ui" / "agent"))
+import panda_agent  # noqa: E402  the app's sidecar: its OpenRouter routing and pricing, shared
+_PRICES: dict | None = None
 WORK = Path(os.environ.get("PANDA_EVAL_WORK", "/tmp/panda-eval"))
 
 
@@ -88,9 +91,16 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         "DISABLE_ERROR_REPORTING": "1",
         "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",
     }
+    model = model or args.model
+    orm = panda_agent.openrouter_model(model)
+    if orm is not None:
+        # Another model through OpenRouter, as the app runs it: its key, never the Claude login.
+        if not panda_agent.openrouter_env(env, orm):
+            sys.exit(panda_agent.NO_OPENROUTER_KEY)
+        model = orm
     cmd = [
         claude_bin(), "-p", prompt if prompt is not None else task["prompt"],
-        "--model", model or args.model,
+        "--model", model,
         "--effort", effort or args.effort,
         "--output-format", "stream-json", "--verbose",
         "--system-prompt-file", str(system or (ROOT / "kit" / ("system.md" if getattr(args, "build_tool", True) else "system_cli.md"))),
@@ -125,6 +135,21 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
             events.append(json.loads(line))
         except json.JSONDecodeError:
             pass
+    if orm is not None:
+        # The CLI prices by Claude's table; these models cost what OpenRouter charges.
+        global _PRICES
+        if _PRICES is None:
+            try:
+                _PRICES = panda_agent.openrouter_prices()
+            except Exception:
+                _PRICES = {}
+        for e in events:
+            if e.get("type") == "result":
+                usage = e.get("modelUsage") or {}
+                prices = [_PRICES.get(mid.split("[")[0]) for mid in usage]
+                e["cli_cost_usd"] = e.get("total_cost_usd")
+                e["total_cost_usd"] = None if None in prices else sum(
+                    panda_agent.openrouter_cost(u or {}, pr) for u, pr in zip(usage.values(), prices))
     if p.returncode != 0 and not any(e.get("type") == "result" for e in events):
         events.append({"type": "harness_error", "code": p.returncode, "stderr": p.stderr[-2000:]})
     return events, secs

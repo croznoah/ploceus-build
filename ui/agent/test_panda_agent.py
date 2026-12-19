@@ -314,6 +314,59 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.agent.client)
         self.assertEqual(self.clients[0].sent, [])
 
+    def openrouter_agent(self, key: str | None):
+        """The agent with an OpenRouter key file (or none) and a fixed price list."""
+        f = Path(self.tmp.name) / "openrouter-key"
+        if key:
+            f.write_text(key + "\n")
+        self.agent.openrouter_key_file = f
+        self.agent.fetch_prices = lambda: {"openai/gpt-6.2-sol": {"prompt": "0.000002", "completion": "0.00001", "input_cache_read": "0.0000002"}}
+
+    async def test_openrouter_gets_its_key_and_never_the_claude_login(self):
+        self.openrouter_agent("sk-or-NOT-REAL")
+        await self.send("a 20 mm cube", "u1", model="openrouter:openai/gpt-6.2-sol")
+        o = self.clients[0].opts
+        self.assertEqual(o.model, "openai/gpt-6.2-sol")
+        self.assertEqual(o.env["ANTHROPIC_BASE_URL"], "https://openrouter.ai/api")
+        self.assertEqual(o.env["ANTHROPIC_AUTH_TOKEN"], "sk-or-NOT-REAL")
+        self.assertEqual(o.env["ANTHROPIC_API_KEY"], "")
+        self.assertEqual(o.env["ANTHROPIC_SMALL_FAST_MODEL"], "openai/gpt-6.2-sol")
+        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", o.env)
+        self.assertNotIn(SECRET, json.dumps(o.env))
+        self.assertNotIn("sk-or-NOT-REAL", self.buf.getvalue())
+
+    async def test_openrouter_without_a_key_says_where_it_goes(self):
+        self.openrouter_agent(None)
+        await self.send("hello", "u1", model="openrouter:openai/gpt-6.2-sol")
+        err = self.of("error")
+        self.assertEqual(err[0]["kind"], "no_openrouter_key")
+        self.assertIn("openrouter-key", err[0]["message"])
+        self.assertEqual(self.clients, [])
+
+    async def test_switching_to_openrouter_reconnects(self):
+        self.openrouter_agent("sk-or-NOT-REAL")
+        await self.send("hello", "u1")
+        c = self.clients[0]
+        await c.inbox.put(SystemMessage(subtype="init", data={"session_id": "sess-1"}))
+        await c.inbox.put(result(["u1"]))
+        await self.settle()
+        await self.send("now you", "u2", model="openrouter:openai/gpt-6.2-sol")
+        self.assertEqual(len(self.clients), 2)
+        self.assertNotIn("set_model:openrouter:openai/gpt-6.2-sol", c.calls)
+        self.assertEqual(self.clients[1].opts.resume, "sess-1")
+        self.assertEqual(self.clients[1].opts.env["ANTHROPIC_BASE_URL"], "https://openrouter.ai/api")
+
+    async def test_openrouter_cost_from_its_prices(self):
+        self.openrouter_agent("sk-or-NOT-REAL")
+        await self.send("hello", "u1", model="openrouter:openai/gpt-6.2-sol")
+        c = self.clients[0]
+        usage = {"openai/gpt-6.2-sol": {"inputTokens": 1000, "outputTokens": 2000, "cacheReadInputTokens": 10000, "cacheCreationInputTokens": 0, "costUSD": 9.99}}
+        await c.inbox.put(result(["u1"], total_cost_usd=9.99, model_usage=usage))
+        await self.settle()
+        r = self.of("result")[-1]
+        self.assertAlmostEqual(r["cost_usd"], 1000 * 2e-6 + 2000 * 1e-5 + 10000 * 2e-7)
+        self.assertEqual(r["models"], ["openai/gpt-6.2-sol"])
+
     async def test_cli_dies_mid_turn(self):
         await self.send("hello", "u1")
         c = self.clients[0]
