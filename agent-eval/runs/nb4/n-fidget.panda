@@ -1,0 +1,26 @@
+design fidget_spinner "Print-in-place fidget spinner: captured ring spins around a flanged hub"
+
+// Needs: one print, no assembly; ring must spin freely (0.3 mm radial, 0.4 mm axial gap);
+// ring cannot come off (flanges bigger than bore); thumb dents in hub; prints flat, no supports.
+
+param gap = 0.35 in 0.2..0.5
+param core_d = 20
+param ring_t = 6
+
+part hub material PLA {
+  bottom = cylinder(d: 26, h: 2)
+  core   = add cylinder(d: core_d, h: ring_t + 2*gap + 0.2) on bottom.top
+  top    = add cylinder(d: 26, h: 2) on core.top
+  dent_t = cut cylinder(d: 16, h: 0.8) on top.top
+  dent_b = cut cylinder(d: 16, h: 0.8) on bottom.bottom
+}
+
+part ring material PLA {
+  body  = cylinder(d: 36, h: ring_t) at {x: 0, y: 0, z: 2.4}
+  lobes = add cylinder(d: 24, h: ring_t) at [{x: 24, y: 0, z: 2.4}, {x: -12, y: 20.78, z: 2.4}, {x: -12, y: -20.78, z: 2.4}]
+  bore  = cut cylinder(d: core_d + 2*gap, h: ring_t) on body.top through
+}
+
+check single_solid(hub)
+check single_solid(ring)
+check gap(hub, ring) >= 0.3

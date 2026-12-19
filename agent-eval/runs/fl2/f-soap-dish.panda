@@ -1,0 +1,12 @@
+design soap_dish "Soap dish, rounded rectangle foot lofted to oval top"
+// 110x80 foot, 25 tall, oval top, shallow pocket (6 deep) for the soap, soft outside edges
+
+part dish material PETG {
+  body = loft(rect(110, 80, r: 14), rect(104, 74, r: 36), h: 25)
+  well = cut pocket(inset: 6, depth: 6, r: 10) on body.top
+  taper = fillet edges(body.top, [body.side(-y), body.side(+y)]) 1..4
+  foot = fillet body.bottom.edges 1.5
+}
+
+check height(dish) <= 25.1
+check single_solid(dish)

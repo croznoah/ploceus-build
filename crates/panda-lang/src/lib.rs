@@ -16,9 +16,15 @@ pub use diag::{Diag, Severity, Span};
 
 /// Parse and statically check a source file. Errors from both stages are returned together.
 pub fn check(src: &str) -> (ast::File, Vec<Diag>) {
-    let (file, mut diags) = parser::parse(src);
+    check_with(src, 0, &resolve::Outside::default())
+}
+
+/// Parse and check a file whose spans start at `base`, with the names its `use` and
+/// `include` lines bring in.
+pub fn check_with(src: &str, base: u32, outside: &resolve::Outside) -> (ast::File, Vec<Diag>) {
+    let (file, mut diags) = parser::parse_at(src, base);
     if diags.is_empty() {
-        diags.extend(resolve::resolve(&file));
+        diags.extend(resolve::resolve_with(&file, outside));
     }
     (file, diags)
 }

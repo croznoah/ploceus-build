@@ -1,6 +1,6 @@
 ---
 name: panda-assembly
-description: Assemblies in Panda - parts that move (`assembly { lid hinge -x at {y: 20, z: 33} range [0, 110] }`, drawers that slide), checked for collisions over their whole motion and drawn moved with `pose`; cavities shaped like another part (`cut fit(phone, 0.3)`); bought hardware (`hardware M3x12 countersunk x4 at lid.screws`) checked against the holes and the material; the bill of materials; and mirrored copies of a feature (`mirror x`). Load for anything with hinges, lids, drawers, sliders, rotating parts, screws you buy, or a part that holds another.
+description: Assemblies in Panda - parts that move (`assembly { lid hinge -x at {y: 20, z: 33} range [0, 110] }`, drawers that slide), checked for collisions over their whole motion and drawn moved with `pose`; cavities shaped like another part (`cut fit(phone, 0.3)`); bought parts read from STEP files (`import("pi4.step")`); bought hardware (`hardware M3x12 countersunk x4 at lid.screws`) checked against the holes and the material; the bill of materials; mirrored copies of a feature (`mirror x`); snap fits (catches that click shut) and parts printed in place (a hinge or spinner that comes off the bed moving), with a worked print-in-place hinged box. Load for anything with hinges, lids, snaps, clips, drawers, sliders, rotating parts, print-in-place mechanisms, screws you buy, or a part that holds another.
 ---
 
 # Assemblies
@@ -13,13 +13,16 @@ assembly {
   drawer slide -y range [0, 120]
   dial hinge +z                                     // turns all the way round
   arm hinge base.pin range [-30, 30]                // about the axis of a feature (a pin, a hole)
+  fan with lid                                      // fixed to the lid: moves as the lid moves
 }
 ```
 
 - `hinge <axis>`: turns about the axis (+x, -y, z, or a feature whose axis it uses) through the point `at {x, y, z}`. `range [from, to]` in degrees from where the part is built; with no range, a full turn.
 - Which way is positive: right-hand rule about the axis (thumb along it, fingers curl the positive way). A lid hinged along its back edge (back at +y) opens upward turning about **-x**. If the build reports the lid running into the box straight away, the axis points the other way.
 - `slide <axis> range [from, to]`: moves along the axis, in mm.
+- `<part> with <other>`: fixed to `other` (screwed to it, sitting in it) and carried through its motion, so a lid lifts off with the fan screwed to it, and `pose` draws them moved together. They are checked as one piece against everything else.
 - The digest says `motion: … moves freely, hits nothing`, or warns W0570 with the part it hits, from which angle or distance, and where. Fix by making room (clearance, a rounded or chamfered edge where it swings past, the hinge axis further out) or by limiting the range.
+- A catch it passes near its closed position (a hook over a ridge) is a snap: the digest says `snaps past … passes through 0.6 mm of it`, and that much has to bend. Size it as under Snap fits. A cover pushed on with no joint line is found the same way: `snaps: cover comes off case up past a catch about 0.4 mm deep`.
 - To see it moved, build with `pose: "lid=90"` (several: `"lid=90,drawer=60"`).
 
 A hinge needs real hinge geometry too: the joint line only says how it moves, it does not make the parts hold together. And the parts must go together: a pin fused to one part inside a closed bore of the other cannot be assembled, and the build warns (W0577, parts locked together). A pin printed as its own part and pushed in from the end works. This builds clean and opens to 110°:
@@ -53,6 +56,91 @@ assembly {
 
 Things that make it work: the hinge axis sits 7 mm behind the back wall (knuckles clear of it, not 0.5 mm short) and level with the middle of the lid; the box's arms stay below the lid (anything beside the lid's back edge gets hit as it opens); the lid's knuckle sits between the box's two with 4 mm gaps; the bores are 0.4 mm over the pin. Lid and box may touch where it closes: they are printed apart.
 
+# Snap fits
+
+A snap catch is a springy arm with a hook on its end that rides over a ridge or into a window and springs back. Make the arm and hook with `snap_hook`: it gets the parts that do not show in a render right (the lead-in ramp, the holding face, an arm long enough to bend that far without cracking).
+
+- `snap_hook(w: 8, overlap: 0.8)`: an arm `w` wide out of the face it is placed on, with a hook at its far end reaching `overlap` past the arm's front. Options: `t:` arm thickness (1.6), `l:` free length from the face to the hook (worked out from `t` and `overlap` so the bend stays within what a printed part takes over and over; a shorter one is refused), `lead:` the ramp's angle to the arm (30; 45 is stiffer), `release:` the holding face's angle to the arm. 90 holds until the hook itself is pushed back, which needs a way to reach it: a slot a fingertip fits (15 mm wide or more) or a tool. To come off by hand without tools, use `release: 45` to `60`: pulling bends the arms.
+- Place it `on` a face, and say which way the hook points with `toward` (along that face): `add snap_hook(w: 8, overlap: 0.8) on plate.bottom at {x: 0, y: 12.7} toward +y`. A matching hook on the other side: add `mirror y`.
+- The digest line says what it made: `snap_hook w8 arm 1.6x10 overlap 0.8 (1.9% strain), reaches 11.79 out`. The catch it grips is yours: a window through the wall where the hook's holding face lands (`l` from the face), or the underside of a ledge.
+- Overlap 0.5 to 1 mm, counted from where the arm stands: clearance between the arm and the wall it rides over takes away from it. The arm needs room behind it to bend that far (nothing within `overlap` of its back).
+- The build reports the snap: `snaps: lid comes off box up past a catch 0.5 mm deep` (or, for a joint, `snaps past … passes through 0.66 mm of it`). That depth is what actually bends: if it is much less than you meant, the clearance ate it.
+
+A lid that snaps onto a box and pulls off by hand (builds clean; the build reports `snaps: lid comes off box up past a catch 0.5 mm deep`):
+
+```
+param w = 40
+param d = 30
+param h = 20
+param wall = 2
+param c = 0.3     // clearance between the arm and the wall
+let hook = snap_hook(w: 8, overlap: 0.8, release: 50)   // 50 degrees: pulling the lid bends the arms
+
+part box material PLA {
+  body   = box(w, d, h)
+  cavity = cut pocket(inset: wall, depth: h - wall) on body.top
+  window = cut box(9, wall + 2, h: 3) at {x: 0, y: d / 2 - wall / 2, z: h - 12} mirror y   // up past the sloped holding face
+}
+
+part lid material PLA {
+  plate = box(w, d, h: 2) at {x: 0, y: 0, z: h}
+  hooks = add hook on plate.bottom at {x: 0, y: d / 2 - wall - c} toward +y mirror y
+  lip   = add box(12, 3, h: 2) at {x: 0, y: d / 2 + 1.5, z: h} mirror y   // to pull on
+}
+
+check volume(box.cavity) >= 15 ml
+```
+
+The hook's holding face is `l` (10 here) below the lid, so the window runs from below the hook up past its holding face (a sloped one reaches overlap / tan(release) above `l`: 0.67 mm here). Its 50-degree holding face lets a firm pull on the lips bend the arms back and lift the lid off; with `release: 90` it would only open by pushing each hook in through its window, and a 9 x 2 mm window is too small for a finger. Drawn by hand instead (a ridge on a cover's skirt), the same rules hold: a 30 to 45 degree slope where they meet on closing, a square or sloped holding face, and a free length L ≥ √(75·t·y) for thickness t bending y.
+
+# Printed in place
+
+Parts printed together already assembled (a spinner's ring round its hub, a lid on a hinge whose pin prints inside its knuckles) come off the bed moving, if every layer has something under it that it may stick to only where it should:
+- Each part prints on the bed (z = 0) or carried by the other through faces sloped 45 degrees or more. Model them where they are used when that prints. When it does not (a body carried clear of the ground by its wheels has nothing under it on the bed), keep the pose of use and print it on a side (`print:`, below); do not lower the body to the bed, it then rests on the ground beside the wheels. Something that closes (a lid) is the exception: model it open, lying on the bed beside the box, with the joint's range running to closed.
+- Gaps between the parts at least 0.3 mm everywhere (0.4 is safer). A small round pin in its bore (up to about 6 mm radius) bridges; a flat face over a thin gap fuses.
+- A captured ring (a spinner, a bearing): both start on the bed; hold the ring on with a V-shaped ridge round the hub and a matching V-groove in the ring's bore (45-degree faces), not with flat flanges above and below it.
+- Printed on another side: when it works better on its side or upside down, keep it modelled the way it is used and say which side lies on the bed on every part printed together: `part body material PLA print: -y {` (`print: flipped` is upside down, its top on the bed). The checks turn the parts that way first.
+- The build checks it: `print in place: … print together, already assembled: they are 0.4 mm apart at the closest…` when it works, W0577 with what fuses or prints on air when it does not.
+
+A box and lid on a print-in-place hinge, printed open (builds clean; the lid turns 180 degrees onto the box). The axis sits at half the height of box plus lid, so turning half a circle lays the lid from the bed onto the box's rim; the knuckles alternate box, lid, box, lid, box, 0.4 mm apart, and the box's pin runs through the lid's knuckles:
+
+```
+param w  = 40    // width along the hinge
+param d  = 30    // depth front to back
+param h  = 20    // box height
+param t  = 6     // lid depth
+param c  = 0.4   // clearance between the printed-together parts
+let az  = (h + t) / 2     // hinge axis height: half a turn lays the lid from the bed onto the rim
+let ay  = 4.5             // hinge axis behind the box's back (y = 0)
+let kr  = 4               // knuckle radius, clear of the box's back
+let seg = w / 5           // five knuckles: box, lid, box, lid, box
+
+part box material PLA {
+  body    = box(w, d, h) at {x: 0, y: -d / 2, z: 0}
+  cavity  = cut pocket(inset: 2, depth: h - 2) on body.top
+  webs    = add box(seg - c, ay, h: az + kr) at [{x: -2 * seg, y: ay / 2, z: 0}, {x: 0, y: ay / 2, z: 0}, {x: 2 * seg, y: ay / 2, z: 0}]
+  knuckle = add cylinder(d: 2 * kr, h: seg - c) at [{x: -2.5 * seg + c / 2, y: ay, z: az}, {x: -0.5 * seg + c / 2, y: ay, z: az}, {x: 1.5 * seg + c / 2, y: ay, z: az}] along +x
+  pin     = add cylinder(d: 3, h: w - c) at {x: -w / 2 + c / 2, y: ay, z: az} along +x
+}
+
+part lid material PLA {
+  tray    = box(w, d, h: t) at {x: 0, y: 2 * ay + d / 2, z: 0}
+  hollow  = cut pocket(inset: 2, depth: t - 2) on tray.top
+  leaves  = add box(seg - c, ay, h: az) at [{x: -seg, y: 1.5 * ay, z: 0}, {x: seg, y: 1.5 * ay, z: 0}]
+  knuckle = add cylinder(d: 2 * kr, h: seg - c) at [{x: -1.5 * seg + c / 2, y: ay, z: az}, {x: 0.5 * seg + c / 2, y: ay, z: az}] along +x
+  bore    = cut cylinder(d: 3 + 2 * c, h: w) at {x: -w / 2, y: ay, z: az} along +x
+}
+
+assembly {
+  lid hinge +x at {y: ay, z: az} range [0, 180]  "closes over the box"
+}
+
+check gap(box, lid) >= c
+check volume(box.cavity) >= 15 ml
+```
+
+Each box knuckle is held by a web from the bed to its top (no thin slot between it and the box's back) and each lid knuckle by a leaf; the lid lies open at y = 2·ay and beyond, so its leaves (between the axis and the lid) end up behind the box when closed. Several lids in a row (a pill box): the same per compartment, each lid its own part with its own joint line.
+
 # A cavity shaped like another part
 
 ```
@@ -66,6 +154,20 @@ part holder {
 ```
 
 `fit(part, clearance)` is the other part grown by the clearance (default 0.3 mm), cut where that part is: no `on` or `at`. The part to fit must be written above. Its faces are named `slot.<face of the other part>`. To leave the cavity open (a phone slot open at the top), make sure the part sticks out of the holder there, or cut the opening with a separate feature.
+
+# A bought part from a STEP file
+
+```
+part board reference {
+  body = import("pi4.step")                     // the maker's model, next to the design
+}
+part case {
+  base = box(95, 66, 3) at {x: 42.5, y: 28, z: -3}
+  gap = cut fit(board, 0.5)
+}
+```
+
+`import("file.step")` reads the solids of a STEP file (AP203, AP214, AP242; millimetres, inches or metres) where the file puts them; `at`, `spin` and `on` move it like any shape. Its faces are `body.face(1)`, `body.face(2)`, …. Use it for reference parts (fits, overlaps, gaps), or `cut` it to make room. A file Panda cannot read is refused with the entity it does not know (E0611): export it again as a solid, or model the part's outline with boxes.
 
 # Hardware and the bill of materials
 

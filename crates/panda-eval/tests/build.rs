@@ -127,7 +127,8 @@ fn fillets_and_chamfers_on_selected_edges() {
     // `lip`: the fillet faces' sharp edges (top and bottom arcs) only; their tangent seams are skipped.
     let p = &m.parts[0];
     assert_eq!(p.features[3].summary, "chamfer 0.5 on 4 edges");
-    assert_eq!(p.features[4].summary, "chamfer 0.2 on 8 edges");
+    // Part of the top and bottom outlines (the corners, not the straight sides between).
+    assert_eq!(p.features[4].summary, "chamfer 0.2 on 8 edges (4.7 mm each, part of the `base.bottom` and `base.top` outlines: 195 mm round each)");
     close(p.features[3].volume.unwrap(), plate - ring);
 }
 
@@ -309,6 +310,14 @@ fn shells() {
     let m = evaluate(thick);
     let out = rendered(&m, thick);
     assert!(out.contains("thinner than 2 mm"), "{out}");
+    // A chamfered rim with walls thicker than the chamfer: the chamfer is filled back to the
+    // sharp rim, whose bit of cylinder merges with the body's, and the inside is a plain
+    // cylinder. The chamfer ring takes (1/2) c^2 at the centroid's radius.
+    let rim = "part p {\n  body = cylinder(d: 40, h: 30)\n  ch = chamfer body.top.edges 1\n  w = shell body.bottom 2\n}\n";
+    let m = evaluate(rim);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, rim));
+    let ring = 0.5 * 2.0 * PI * (20.0 - 1.0 / 3.0);
+    close(volume(&m, "p"), PI * 400.0 * 30.0 - ring - PI * 324.0 * 28.0);
 }
 
 /// Blends round corners that turn the other way: the rim of a rectangular hole (convex
@@ -527,7 +536,8 @@ fn copies_and_screws_are_reported() {
     let m = evaluate(src);
     let out = panda_eval::digest(&m, src, "t.panda");
     assert!(out.contains("W0514") && out.contains("1 of the 2 copies of `a` cut nothing"), "{out}");
-    assert!(out.contains("W0515") && out.contains("copies 3, 4 of `e`"), "{out}");
+    // Each point lies on one ear: one hole on each, not every point on every ear.
+    assert!(!out.contains("W0515") && out.contains("hole d3.4") , "{out}");
     assert!(out.contains("W0522") && out.contains("p.s"), "{out}");
     assert!(out.contains("along `a`"), "{out}");
 }
@@ -577,7 +587,7 @@ fn gaps_between_parts_are_reported() {
 /// A pocket follows a straight-sided face's outline; one that runs out of leaning sides warns.
 #[test]
 fn pockets_follow_polygon_faces() {
-    let src = "part p {\n  body = polygon([0,0],[40,0],[40,10],[10,10],[10,40],[0,40], h: 20)\n  cav = cut pocket(inset: 2, depth: 18) on body.top\n}\n";
+    let src = "part p {\n  body = polygon([0,0],[40,0],[40,10],[10,10],[10,40],[0,40], h: 20)\n  cav = cut pocket(inset: 2, depth: 18) on body.top\n}\ncheck volume(p.cav) >= 1 ml\n";
     let m = evaluate(src);
     let r = rendered(&m, src);
     assert!(m.errors() == 0 && !r.contains("warning"), "{r}");
@@ -697,11 +707,12 @@ fn empty_hollows_are_listed() {
     let src = "part holder {\n  body = box(90, 20, h: 35)\n  slot = cut box(80, 5, depth: 30) on body.top\n}\n";
     let m = evaluate(src);
     let r = panda_eval::digest(&m, src, "t.panda");
-    assert!(r.contains("hollows with nothing modelled in them: `holder.slot` 80 x 5 x 30 mm"), "{r}");
+    // Open to the top, it is a place to put something: a warning until something is modelled in it.
+    assert!(r.contains("W0546") && r.contains("`holder.slot` (80 x 5 x 30 mm)"), "{r}");
     let with = format!("{src}part card reference {{\n  c = box(78, 1, h: 50) on holder.slot.floor\n}}\n");
     let m = evaluate(&with);
     let r = panda_eval::digest(&m, &with, "t.panda");
-    assert!(!r.contains("hollows with nothing"), "{r}");
+    assert!(!r.contains("hollows with nothing") && !r.contains("W0546"), "{r}");
 }
 
 /// A counterbore or countersink deeper than the plate leaves the screw head nothing to sit on.
@@ -889,4 +900,178 @@ fn mating_threads_are_checked() {
     let good = jar("thread(d: 20.6, pitch: 2.5, depth: 8, real: true)");
     let rg = r(&good);
     assert!(!rg.contains("W053") && rg.contains("screw together: 0.6 mm clearance"), "{rg}");
+}
+
+#[test]
+fn tipping_and_standing_water() {
+    // A 50 x 30 x 6 well holds 9 ml; tipping a 60 x 40 block about its long edge.
+    let tray = "part tray {\n  base = box(60, 40, 10)\n  well = cut pocket(inset: 5, depth: 6) on base.top\n}\ncheck water_held(tray) <= 1 ml\ncheck tip_angle(tray) >= 20 deg\n";
+    let m = evaluate(tray);
+    assert_eq!(m.checks[0].pass, Some(false), "{:?}", m.checks[0]);
+    // Sampled on a grid of 0.4 mm cells: the area to within a row of cells round the edge.
+    let held: f64 = m.checks[0].detail.split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|v| v.parse().ok()).unwrap();
+    assert!((held - 9000.0).abs() < 9000.0 * 0.03 && m.checks[0].detail.contains("up to 6 mm deep"), "{:?}", m.checks[0]);
+    assert_eq!(m.checks[1].pass, Some(true), "{:?}", m.checks[1]);
+    // Under a lid nothing falls in: no standing-water fact for the tray.
+    let open_src = "part tray {\n  base = box(60, 40, 10)\n  well = cut pocket(inset: 5, depth: 6) on base.top\n}\n";
+    let lid_src = format!("{open_src}part lid {{\n  top = box(60, 40, 2) at {{x: 0, y: 0, z: 10}}\n}}\n");
+    let open_d = panda_eval::digest(&evaluate(open_src), open_src, "t.panda");
+    let lid_d = panda_eval::digest(&evaluate(&lid_src), &lid_src, "t.panda");
+    assert!(open_d.contains("of water standing") && !lid_d.contains("of water standing"), "{open_d}\n{lid_d}");
+    // Slots through a base flat on the counter keep their water; a raised base with a way out drains.
+    let dish = |under: &str| format!("part dish {{\n  base = box(60, 40, 10)\n  well = cut pocket(inset: 5, depth: 6) on base.top\n  slots = cut slot(30, 4) through on well.floor at {{x: 0, y: -10}}, {{x: 0, y: 0}}, {{x: 0, y: 10}}\n{under}}}\ncheck water_held(dish) <= 1 ml\n");
+    let flat = evaluate(&dish(""));
+    assert_eq!(flat.checks[0].pass, Some(false), "{:?}", flat.checks[0]);
+    let raised = evaluate(&dish("  under = cut pocket(inset: 8, depth: 3) on base.bottom\n  vent = cut box(10, 60, 3) at {x: 0, y: 0, z: 0}\n"));
+    assert_eq!(raised.checks[0].pass, Some(true), "{:?}", raised.checks[0]);
+    // A wall-backed phone stand: the phone leans its weight back over the footprint's edge.
+    // Exact: centre of mass of a lone 80 x 70 x 5 plate is over its middle, 2.5 mm up.
+    let plate = evaluate("part p {\n  b = box(80, 70, 5)\n}\ncheck tip_angle(p) >= 80 deg\n");
+    let want = (35.0f64).atan2(2.5).to_degrees();
+    assert!(plate.checks[0].detail.contains(&format!("is {} deg", (want * 10.0).round() / 10.0)), "{:?} want {want}", plate.checks[0]);
+    let off = evaluate("part p {\n  b = box(10, 10, 10)\n  arm = add box(60, 10, 4) at {x: 35, y: 0, z: 6}\n}\ncheck tip_angle(p) >= 0 deg\n");
+    assert_eq!(off.checks[0].pass, Some(false), "{:?}", off.checks[0]);
+    assert!(off.checks[0].detail.contains("falls over"), "{:?}", off.checks[0]);
+}
+
+/// A loft from a sharp-cornered rect to a rounded one: at its bottom corners the side between
+/// the flat sides is a cone with its tip at the corner, which fillets do not round yet. The
+/// error names the corner and the way round, not a size or a boolean failure; with rounded
+/// corners the outline rounds. (A rect to a circle, curved sides creased at the corners,
+/// rounds: `loft_outline_with_sharp_corners_meets_in_mitres`.)
+#[test]
+fn fillet_on_a_sharp_corner_between_curved_sides_says_so() {
+    let src = "part a {\n  b = loft(rect(60, 40), rect(40, 30, r: 10), h: 25)\n  f = fillet b.bottom.edges 2\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert_eq!(m.errors(), 1, "{r}");
+    assert!(r.contains("E0904") && r.contains("sharp corner between curved side faces") && r.contains("r: 4"), "{r}");
+    let src = "part a {\n  b = loft(rect(60, 40, r: 6), rect(40, 30, r: 10), h: 25)\n  f = fillet b.bottom.edges 2\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+}
+
+/// `fillet <edges> a..b along x`: the size follows position, from a at the edges' lowest x to b
+/// at their highest, round a whole closed outline. Rounding part of the outline at one size and
+/// the rest at another instead leaves a step, which is a warning (W0533) pointing at this form.
+#[test]
+fn fillet_size_along_a_direction() {
+    let dish = "part dish {\n  body = loft(rect(110, 80, r: 14), rect(104, 74, r: 36), h: 25)\n";
+    let src = format!("{dish}  rim = fillet body.top.edges 1..4 along x\n  soft = fillet outside 1\n}}\n");
+    let m = evaluate(&src);
+    let r = rendered(&m, &src);
+    assert_eq!(m.diags.len(), 0, "{r}");
+    assert_eq!(m.parts[0].features[1].summary, "fillet 1..4 along x on 8 edges");
+    let back = format!("{dish}  rim = fillet body.top.edges 4..1 along -x\n}}\n");
+    let mb = evaluate(&back);
+    close(mb.parts[0].features[1].volume.unwrap(), m.parts[0].features[1].volume.unwrap());
+
+    let steps = format!("{dish}  taper = fillet edges(body.top, [body.side(-y), body.side(+y)]) 1..4\n  rest = fillet body.top.edges 1\n}}\n");
+    let m = evaluate(&steps);
+    let r = rendered(&m, &steps);
+    assert_eq!(m.errors(), 0, "{r}");
+    assert!(r.contains("W0533") && r.contains("`rest` meets `taper` in a visible step at 2 ends") && r.contains("along x"), "{r}");
+
+    let hole = "part p {\n  body = box(80, 60, h: 20)\n  pocket = cut box(40, 30, h: 8) on body.top\n  r = fillet edges(body.top, pocket) 0.5..2 along x\n}\n";
+    let m = evaluate(hole);
+    let r = rendered(&m, hole);
+    assert!(m.errors() == 1 && r.contains("E0904") && r.contains("corner that turns back"), "{r}");
+    // A plain range there steps at every corner (each edge runs lo..hi on its own): refused
+    // too, pointing at a rounded rim and `along`.
+    let plain = hole.replace(" along x", "");
+    let m = evaluate(&plain);
+    let r = rendered(&m, &plain);
+    assert!(m.errors() == 1 && r.contains("changes along its edges") && r.contains("0.5..2 along x"), "{r}");
+    for (bad, says) in [("1 along x", "has one size"), ("1..4 along z", "lie level across it"), ("1..4 along 3", "takes a direction")] {
+        let src = format!("{dish}  rim = fillet body.top.edges {bad}\n}}\n");
+        let m = evaluate(&src);
+        let r = rendered(&m, &src);
+        assert!(m.errors() == 1 && r.contains(says), "{bad}: {r}");
+    }
+}
+
+/// A blind cut that breaks into a boss added on its own warns (W0517); one that stops at a
+/// feature's face, or comes out through the end of a hub, does not. `through wall` stops at
+/// the wall even where part of the hole runs along the floor.
+#[test]
+fn cuts_into_added_features_and_through_wall() {
+    let src = "part box {\n  body = rounded_box(size(80, 60), h: 20, r: 3)\n  cavity = cut pocket(inset: 2, depth: 18) on body.top\n  bosses = add cylinder(d: 6, h: 18) on cavity.floor at [{x: -33, y: -24.5}, {x: 33, y: 24.5}]\n  nick = cut hole(d: 8, depth: 3) on body.side(-y) at {x: -31, z: 10}\n  clear = cut hole(d: 6, depth: 2) on body.side(-y) at {x: 0, z: 10}\n  low = cut hole(d: 12) on body.side(-x) at {z: 6.8} through wall\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert_eq!(r.matches("W0517").count(), 1, "{r}");
+    assert!(r.contains("`nick` cuts into `bosses`"), "{r}");
+    // Only the -x wall: x -40..-37.75 plus the margin, not the whole box.
+    let low = m.parts[0].features.iter().find(|f| f.name == "low").unwrap();
+    let (lo, hi) = low.extent.unwrap();
+    assert!(lo.x < -39.9 && hi.x < -37.0, "{lo:?} {hi:?}");
+
+    // Material added over an opening cut earlier warns (W0518); a lip that carries a hole on
+    // does not.
+    let tab = "part box {\n  body = rounded_box(size(80, 60), h: 20, r: 3)\n  cavity = cut pocket(inset: 2, depth: 18) on body.top\n  cable = cut hole(d: 12) on body.side(-x) at {z: 8} through wall\n  tab = add box(20, 4, h: 12) on body.side(-x) at {z: 2}\n  port = cut hole(d: 12) on body.side(+x) at {z: 10} through wall\n  lip = add tube(od: 16, id: 12, h: 3) on body.side(+x) at {z: 10}\n}\n";
+    let m = evaluate(tab);
+    let r = rendered(&m, tab);
+    assert_eq!(r.matches("W0518").count(), 1, "{r}");
+    assert!(r.contains("`tab` covers part of the opening of `cable`"), "{r}");
+
+    let pulley = "part pulley {\n  body = cylinder(d: 40, h: 10)\n  hub = add cylinder(d: 16, h: 6) on body.top\n  shaft = cut hole(d: 5, depth: 16) on body.bottom\n}\n";
+    let m = evaluate(pulley);
+    assert!(!rendered(&m, pulley).contains("W0517"));
+}
+
+/// A box's top outline rounded from 1 to 4 along x meets at its corners in mitres whose
+/// crease the mesh follows with long thin facets; those lean off their faces, and a wall
+/// measured straight in from them ran into the round beside (a false W0530). Walls are
+/// measured along the faces' own normals.
+#[test]
+fn no_thin_wall_at_the_mitres_of_a_varying_round() {
+    let src = "part p {\n  body = box(60, 40, h: 20)\n  taper = fillet body.top.edges 1..4 along x\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.diags.len(), 0, "{}", rendered(&m, src));
+}
+
+/// `fillet <face> full`: a rib's top becomes a half round of half its width, a slot's ends
+/// round ends; anything else is refused with a reason.
+#[test]
+fn full_round_of_a_face() {
+    let rib = "part p {\n  body = box(60, 40, h: 6)\n  rib = add box(50, 4, h: 10) on body.top\n";
+    let src = format!("{rib}  soft = fillet rib.top full\n  edge = fillet outside 1\n}}\n");
+    let m = evaluate(&src);
+    let r = rendered(&m, &src);
+    assert_eq!(m.diags.len(), 0, "{r}");
+    assert_eq!(m.parts[0].features[2].summary, "fillet full, radius 2, on 1 face");
+    let fs = &m.parts[0].features;
+    close(fs[2].volume.unwrap() - fs[1].volume.unwrap(), -50.0 * (4.0 * 2.0 - std::f64::consts::PI * 2.0));
+
+    let slot = "part p {\n  body = box(60, 40, h: 10)\n  slot = cut box(30, 8, h: 5) on body.top\n  ends = fillet [slot.side(+x), slot.side(-x)] full\n}\n";
+    let m = evaluate(slot);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, slot));
+    let fs = &m.parts[0].features;
+    close(fs[2].volume.unwrap() - fs[1].volume.unwrap(), 2.0 * 5.0 * (8.0 * 4.0 - std::f64::consts::PI * 8.0));
+
+    for (bad, says) in [
+        ("chamfer rib.top full", "has no `full` form"),
+        ("fillet rib.top.edges full", "takes the faces to round away"),
+        ("fillet rib.top full along x", "takes no `along`"),
+        ("fillet body.top full", "four straight sides"),
+        ("fillet rib.side(+y) full", "one rises and one falls"),
+    ] {
+        let src = format!("{rib}  soft = {bad}\n}}\n");
+        let m = evaluate(&src);
+        let r = rendered(&m, &src);
+        assert!(m.errors() == 1 && r.contains("E0544") && r.contains(says), "{bad}: {r}");
+    }
+}
+
+/// A loft from a square to a circle: its square end turns sharp corners between curved
+/// sides. That outline, picked on its own, rounds with the rounds meeting in a mitre at each
+/// corner; the mirror image rounds the same.
+#[test]
+fn loft_outline_with_sharp_corners_meets_in_mitres() {
+    let up = "part p {\n  body = loft(rect(40, 40), circle(d: 30), h: 25)\n  r = fillet body.bottom.edges 2\n}\n";
+    let down = "part p {\n  body = loft(circle(d: 30), rect(40, 40), h: 25)\n  r = fillet body.top.edges 2\n}\n";
+    let (a, b) = (evaluate(up), evaluate(down));
+    assert_eq!(a.diags.len(), 0, "{}", rendered(&a, up));
+    assert_eq!(b.diags.len(), 0, "{}", rendered(&b, down));
+    assert_eq!(a.parts[0].features[1].summary, "fillet 2 on 4 edges");
+    close(a.parts[0].features[1].volume.unwrap(), b.parts[0].features[1].volume.unwrap());
 }

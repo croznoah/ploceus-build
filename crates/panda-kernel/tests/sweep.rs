@@ -241,3 +241,32 @@ fn spline_outline_prisms() {
     eprintln!("u + i {} vs {}", u + i, va + vb);
     assert!(rel(u + i, va + vb) < 1e-8);
 }
+
+/// A circle among the outlines splits to match the outline next to it, so the side faces
+/// of each band meet smoothly (the lines between them carry no crease), here in the band
+/// from a rounded square of radius 6 to the circle.
+#[test]
+fn loft_bands_to_a_circle_meet_smoothly() {
+    let f = |z: f64| Frame::WORLD.offset(v3(0.0, 0.0, z));
+    let secs = [(Profile::rounded_rect(40.0, 40.0, 4.0), f(0.0)), (Profile::rounded_rect(36.0, 36.0, 6.0), f(12.5)), (Profile::circle(15.0, "side"), f(25.0))];
+    let b = loft(&secs, false, &SweepNames::new("l")).unwrap();
+    let mut seams = 0;
+    for e in 0..b.edges.len() {
+        let ed = &b.edges[e];
+        let fs = b.edge_faces(EdgeId(e as u32));
+        let (p0, p1) = (ed.curve.eval(ed.t0), ed.curve.eval(ed.t1));
+        // The lines up the sides of the upper band.
+        if fs.len() != 2 || p0.z.min(p1.z) < 12.0 || (p0.z - p1.z).abs() < 1.0 {
+            continue;
+        }
+        seams += 1;
+        let (s1, s2) = (b.surface_of(fs[0]), b.surface_of(fs[1]));
+        for i in 1..10 {
+            let p = ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * i as f64 / 10.0);
+            let (u1, u2) = (s1.project(p), s2.project(p));
+            let d = s1.normal(u1.x, u1.y).dot(s2.normal(u2.x, u2.y)).abs();
+            assert!(d > 1.0 - 1e-9, "crease of {:.1e} rad at {p:?}", (2.0 * (1.0 - d)).sqrt());
+        }
+    }
+    assert_eq!(seams, 8);
+}

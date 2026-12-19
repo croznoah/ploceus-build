@@ -1,0 +1,32 @@
+design toy_car "Print-in-place toy car with 4 spinning wheels, for a 4 year old"
+
+// Requirements
+// - one print: wheels printed already assembled, spin freely on axles, cannot come off
+// - nothing small enough to swallow (every piece > 30 mm), soft rounded edges
+// - gaps of 0.5 mm around wheels (print-in-place), all parts on the bed (z=0)
+// - about 90 mm long, chunky wheels a small hand can grip and push
+// - small 3 mm belly recess in the middle (the body ends are flat on the bed, so it prints without supports)
+
+param ax = 26          // axle distance from centre along x
+let wr = 15            // wheel radius, axle height
+let by = 18            // half body width
+let c = 0.5            // clearance
+
+part car material PLA {
+  body  = box(90, 2*by, h: 22)
+  belly = cut box(2*ax - 34, 2*by, h: 3) on body.bottom
+  cab   = add box(36, 30, h: 16) on body.top at {x: -8}
+  // axle pins: from inside the body out, with a head that holds the wheel on
+  pins  = add cylinder(d: 5, h: 14) at [{x: ax, y: by - 4, z: wr}, {x: -ax, y: by - 4, z: wr}] along +y
+  pinsn = add cylinder(d: 5, h: 14) at [{x: ax, y: -by - 10, z: wr}, {x: -ax, y: -by - 10, z: wr}] along +y
+  heads = add cylinder(d: 10, h: 2) at [{x: ax, y: by + 8.9, z: wr}, {x: -ax, y: by + 8.9, z: wr}] along +y
+  headn = add cylinder(d: 10, h: 2) at [{x: ax, y: -by - 10.9, z: wr}, {x: -ax, y: -by - 10.9, z: wr}] along +y
+  soft  = fillet outside 1.5
+}
+
+part wheels material PLA {
+  wp = cylinder(d: 2*wr, h: 8) at [{x: ax, y: by + c, z: wr}, {x: -ax, y: by + c, z: wr}, {x: ax, y: -by - c - 8, z: wr}, {x: -ax, y: -by - c - 8, z: wr}] along +y
+  bore = cut cylinder(d: 6, h: 8) at [{x: ax, y: by + c, z: wr}, {x: -ax, y: by + c, z: wr}, {x: ax, y: -by - c - 8, z: wr}, {x: -ax, y: -by - c - 8, z: wr}] along +y
+}
+
+check gap(car, wheels) >= 0.4

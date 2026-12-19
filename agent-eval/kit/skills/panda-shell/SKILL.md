@@ -1,6 +1,6 @@
 ---
 name: panda-shell
-description: Hollowing a part in Panda with `shell` - walls of even thickness that follow every outside face (rounded corners, fillets, chamfers, domes, cylinders), open faces, closed hollows, and the faces a shell makes. Load before making an enclosure, case, cup, cover or any thin-walled part.
+description: Hollowing a part in Panda with `shell` - walls of even thickness that follow every outside face (rounded corners, fillets, chamfers, domes, cylinders, loft and sweep sides), open faces, closed hollows, and the faces a shell makes. Load before making an enclosure, case, cup, cover or any thin-walled part.
 ---
 
 # Shell: hollow a part
@@ -16,7 +16,7 @@ posts = add cylinder(d: 6, h: 5) on walls.floor at corners(62, 42)
 
 - Several open faces: `shell body.top, body.side(+x) 2` (open top and one end; `[a, b]` also works). A funnel or pipe: `shell spout.bottom, cone.top 1.5`. A revolved part's flat ends are `body.top` and `body.bottom`.
 - No open face, a sealed hollow inside: `void = shell 1.2` (a float, a hollow ball).
-- Shell the main outside shape first (with its roundings, domes and chamfers), then add the details: inside posts and bosses on the shell's faces (`walls.floor`, `walls.ceiling`), small outside details such as grip ribs on the outside faces, and openings cut `through wall`. Details thinner than twice the wall (ribs, fins) cannot be shelled and must come after.
+- Shell the main outside shape first (with its roundings, domes and chamfers), then add the details: inside posts and bosses on the shell's faces (`walls.floor`, `walls.ceiling`), small outside details such as grip ribs on the outside faces, and openings cut `through wall`. Parts thinner than twice the wall (ribs, fins, pins, the web between two pockets) come out solid, and two pockets with such a web between them hollow as one.
 - Holes cut before the shell get a tube of wall round them (as in any CAD tool). Usually cut them after the shell instead.
 - A pocket (`cut pocket(inset: 2, depth: 16) on body.top`) is simpler for a plain box with straight walls and a flat floor; use `shell` when the outside is rounded, filleted, chamfered or curved and the walls must follow it.
 
@@ -37,4 +37,4 @@ The inside faces belong to the shell feature and take the names of the outside f
 ## Limits
 
 - Upright rounded corners (rounded_box `r`, fillets of `edges(along: z)`) may be as small as you like: inside they become sharp corners. Other roundings that are not bigger than the walls (a small fillet round the bottom edge, a small ball or dome) give E0520 ("the inside would need a sharp corner"): make them bigger than the wall, or the wall thinner.
-- The walls must be thinner than half the narrowest part of the body.
+- The walls must be thinner than half the narrowest part of the main body (thinner pieces come out solid, above), and on curved loft and sweep sides thinner than the tightest curve.

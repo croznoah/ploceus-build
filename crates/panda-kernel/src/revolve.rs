@@ -20,7 +20,7 @@ use crate::KernelError;
 use crate::intersect::pcurve_for;
 use crate::profile::{Profile, Seg};
 use crate::topo::{Body, EdgeId, ShellId, Tag, VertexId};
-use panda_geom::{Curve, Frame, PCurve, Surface, Vec2, Vec3, tol, v2, v3};
+use panda_geom::{Curve, Frame, PCurve, SplineCurve, SplineSurface, Surface, Vec2, arc_nurbs, tol, v2, v3};
 use std::f64::consts::{PI, TAU};
 
 pub struct RevolveNames<'a> {
@@ -58,8 +58,14 @@ pub fn revolve(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveName
             Seg::Line { a, b, .. } => a.x.min(b.x),
             Seg::Arc { c, r, a0, sweep, .. } => arc_min_x(*c, *r, *a0, *sweep),
             Seg::Spline { .. } => {
-                return Err(KernelError::new("revolving a spline outline is not built yet")
-                    .hint("use an outline of lines and arcs (polygon with rounded corners), or sweep the spline outline along an arc"));
+                // A smooth side sweeps a spline surface of revolution; where it reached the
+                // axis that surface would pinch to a point.
+                let lo = s.sample(256).iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+                if lo < 1e-3 {
+                    return Err(KernelError::new(if lo < -T { "the profile crosses the axis" } else { "a smooth (spline) side that touches the axis is not built yet" })
+                        .hint("keep the smooth part of the outline off the axis (x > 0); close the outline on the axis with straight lines"));
+                }
+                lo
             }
         };
         if lo < -T {
@@ -147,7 +153,12 @@ pub fn revolve(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveName
                 let (s0, s1) = if fwd { (va[k], va[j]) } else { (va[j], va[k]) };
                 (b.add_edge(curve, t0, t1, s0, s1), fwd)
             }
-            Seg::Spline { .. } => unreachable!("refused above"),
+            Seg::Spline { curve, t0, t1, .. } => {
+                // The profile curve itself, stood up in the half-plane at phi.
+                let radial = frame.x * phi.cos() + frame.y * phi.sin();
+                let pf = Frame { origin: frame.origin, x: radial, y: frame.z, z: radial.cross(frame.z) };
+                (b.add_edge(Curve::Spline(std::sync::Arc::new(curve.placed(&pf))), *t0, *t1, va[k], va[j]), true)
+            }
         }
     };
     let mut mer0: Vec<Option<(EdgeId, bool)>> = Vec::new();
@@ -172,6 +183,39 @@ pub fn revolve(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveName
             continue;
         }
         let j = (k + 1) % n;
+        if let Seg::Spline { curve, t0, t1, .. } = s {
+            // u turns about the axis over [0, angle], v runs along the profile curve, so the
+            // meridians are the lines u = 0 and u = angle; the loop runs as for the analytic
+            // faces below (and so does the outward normal: Su x Sv points out of a CCW profile).
+            let sp = spline_revolution(frame, curve, angle, full);
+            let surf = Surface::Spline(std::sync::Arc::new(sp));
+            let tm = 0.5 * (t0 + t1);
+            let d = curve.derivs(tm);
+            let (mid, tan) = (v2(d[0].x, d[0].y), v2(d[1].x, d[1].y).normalized());
+            let phi_m = angle / 2.0;
+            let radial = frame.x * phi_m.cos() + frame.y * phi_m.sin();
+            let out = radial * tan.y - frame.z * tan.x;
+            let pm = world(mid, phi_m);
+            let uv = surf.project(pm);
+            let sense = surf.normal(uv.x, uv.y).dot(out) > 0.0;
+            let sid = b.add_surface(surf.clone());
+            let mut lp = Vec::new();
+            let line = |o: Vec2| PCurve::Line { origin: o, dir: v2(0.0, 1.0) };
+            if let Some((e, f)) = mer0[k] {
+                lp.push((e, !f, line(v2(0.0, 0.0))));
+            }
+            if let Some(e) = circ[k] {
+                lp.push((e, true, pcurve(&b, e, &surf, v2(angle / 2.0, *t0))?));
+            }
+            if let Some((e, f)) = mer1[k] {
+                lp.push((e, f, line(v2(angle, 0.0))));
+            }
+            if let Some(e) = circ[j] {
+                lp.push((e, false, pcurve(&b, e, &surf, v2(angle / 2.0, *t1))?));
+            }
+            b.add_face(shell, sid, sense, Tag::new(names.feature, s.role()), vec![lp]);
+            continue;
+        }
         let (pa, pb) = (s.start(), s.end());
         let surf = surface_for(frame, s, angle)?;
         let dome = matches!(surf, Surface::Sphere { .. });
@@ -283,7 +327,6 @@ pub fn revolve(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveName
             b.add_face(shell, sid, !rev, Tag::new(names.feature, cap), vec![lp]);
         }
     }
-    let _ = v3;
     Ok(b)
 }
 
@@ -347,8 +390,24 @@ fn surface_for(frame: &Frame, s: &Seg, angle: f64) -> Result<Surface, KernelErro
     })
 }
 
-#[allow(dead_code)]
-fn _unused(_: Vec3) {}
+/// The surface swept by a profile curve (x the distance from the axis, y the height) turning
+/// about `frame.z` by `angle`: u the turn over [0, angle] (closed for a full turn), v the
+/// curve's own parameter. Exact: the turn is a rational quadratic arc.
+fn spline_revolution(frame: &Frame, curve: &SplineCurve, angle: f64, full: bool) -> SplineSurface {
+    let (ku, cu, wu) = arc_nurbs(&Frame::WORLD, 1.0, 0.0, angle);
+    let ku: Vec<f64> = ku.iter().map(|x| x * angle).collect();
+    let (nu, nv) = (cu.len(), curve.ctrl.len());
+    let mut ctrl = Vec::with_capacity(nu * nv);
+    let mut w = Vec::with_capacity(nu * nv);
+    for i in 0..nu {
+        for j in 0..nv {
+            let q = curve.ctrl[j];
+            ctrl.push(frame.origin + (frame.x * cu[i].x + frame.y * cu[i].y) * q.x + frame.z * q.y);
+            w.push(wu[i] * curve.weights.get(j).copied().unwrap_or(1.0));
+        }
+    }
+    SplineSurface::new(2, curve.degree, ku, curve.knots.clone(), nu, nv, ctrl, w, full, curve.closed, curve.tol)
+}
 
 /// The smallest x an arc reaches (its distance from the axis).
 fn arc_min_x(c: Vec2, r: f64, a0: f64, sweep: f64) -> f64 {

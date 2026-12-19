@@ -102,11 +102,13 @@ pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
         })
         .collect();
     // Shared edge samples: (t, mesh index) from t0 to t1 inclusive.
+    let mut edge_ts: Vec<Vec<f64>> = b.edges.iter().map(|e| e.curve.sample_params(e.t0, e.t1, params.chord_tol, params.max_angle)).collect();
+    match_cusp_samples(b, &mut edge_ts, params);
     let edge_samples: Vec<Vec<(f64, u32)>> = b
         .edges
         .iter()
-        .map(|e| {
-            let ts = e.curve.sample_params(e.t0, e.t1, params.chord_tol, params.max_angle);
+        .zip(&edge_ts)
+        .map(|(e, ts)| {
             let n = ts.len() - 1;
             (0..=n)
                 .map(|k| {
@@ -139,7 +141,152 @@ pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
             eprintln!("mesh face {} {}: {:?}, {} tris", fi, b.faces[fi].tag, t.elapsed(), mesh.triangles.len() - n0);
         }
     }
+    split_shared_chords(b, &mut mesh);
     mesh
+}
+
+/// Where two edges of one face leave a vertex in the same direction (a cusp: curves tangent
+/// there, with a thin wedge of face between them), chords sampled at different distances
+/// from the vertex can cross each other and fold the face's polygon. Over the stretch where
+/// the edges stay within twice the chord tolerance of each other, each edge gets samples at
+/// the other's distances from the vertex, so their chords keep the curves' order.
+fn match_cusp_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshParams) {
+    let mut faces_of: Vec<Vec<u32>> = vec![Vec::new(); b.edges.len()];
+    for ce in &b.coedges {
+        faces_of[ce.edge.ix()].push(b.loops[ce.loop_.ix()].face.0);
+    }
+    // Edge ends at each vertex: (edge, at its start).
+    let mut ends: Vec<Vec<(usize, bool)>> = vec![Vec::new(); b.vertices.len()];
+    for (i, e) in b.edges.iter().enumerate() {
+        ends[e.start.ix()].push((i, true));
+        ends[e.end.ix()].push((i, false));
+    }
+    for (v, at) in ends.iter().enumerate() {
+        if at.len() < 2 {
+            continue;
+        }
+        let vp = b.vertices[v].point;
+        let leave: Vec<Vec3> = at
+            .iter()
+            .map(|&(i, start)| {
+                let e = &b.edges[i];
+                let (t, sg) = if start { (e.t0, (e.t1 - e.t0).signum()) } else { (e.t1, (e.t0 - e.t1).signum()) };
+                (e.curve.deriv(t) * sg).normalized()
+            })
+            .collect();
+        for x in 0..at.len() {
+            for y in x + 1..at.len() {
+                let ((ea, sa), (eb, sb)) = (at[x], at[y]);
+                if ea == eb || leave[x].dot(leave[y]) < 1.0 - 1e-6 || !faces_of[ea].iter().any(|f| faces_of[eb].contains(f)) {
+                    continue;
+                }
+                // Samples from the vertex outward, with their distances from it.
+                let outward = |i: usize, start: bool, ts: &[Vec<f64>]| -> Vec<(f64, f64)> {
+                    let c = &b.edges[i].curve;
+                    let mut l: Vec<(f64, f64)> = ts[i].iter().map(|&t| (t, c.eval(t).distance(vp))).collect();
+                    if !start {
+                        l.reverse();
+                    }
+                    l
+                };
+                let (oa, ob) = (outward(ea, sa, ts), outward(eb, sb, ts));
+                // How far out the edges stay close: to the first sample farther than twice the
+                // chord tolerance from the other curve.
+                let reach = |o: &[(f64, f64)], i: usize, other: usize| -> f64 {
+                    let (c, oc) = (&b.edges[i].curve, &b.edges[other].curve);
+                    o.iter()
+                        .skip(1)
+                        .find(|&&(t, _)| {
+                            let p = c.eval(t);
+                            oc.eval(oc.project(p)).distance(p) > 2.0 * params.chord_tol
+                        })
+                        .map_or(o.last().map_or(0.0, |l| l.1), |l| l.1)
+                };
+                let d_max = reach(&oa, ea, eb).max(reach(&ob, eb, ea));
+                // (Not the vertex itself: an edge's end can sit a round-off off its vertex.)
+                let wanted: Vec<f64> = oa.iter().skip(1).chain(ob.iter().skip(1)).map(|l| l.1).filter(|&d| d > 1e-5 && d < d_max).collect();
+                for (i, o) in [(ea, &oa), (eb, &ob)] {
+                    let c = &b.edges[i].curve;
+                    let mut add = Vec::new();
+                    for &d in &wanted {
+                        if o.iter().any(|l| (l.1 - d).abs() <= 1e-6 * (1.0 + d)) {
+                            continue;
+                        }
+                        // The first stretch between samples that brackets the distance.
+                        let Some(k) = (0..o.len() - 1).find(|&k| o[k].1 < d && o[k + 1].1 > d) else { continue };
+                        let (mut lo, mut hi) = (o[k].0, o[k + 1].0);
+                        for _ in 0..60 {
+                            let m = 0.5 * (lo + hi);
+                            if c.eval(m).distance(vp) < d { lo = m } else { hi = m }
+                        }
+                        add.push(0.5 * (lo + hi));
+                    }
+                    if add.is_empty() {
+                        continue;
+                    }
+                    let e = &b.edges[i];
+                    let up = e.t1 >= e.t0;
+                    ts[i].extend(add);
+                    ts[i].sort_by(|p, q| if up { p.total_cmp(q) } else { q.total_cmp(p) });
+                    ts[i].dedup_by(|p, q| (*p - *q).abs() <= 1e-12 * (1.0 + p.abs()));
+                }
+            }
+        }
+    }
+}
+
+/// Two faces that share two edges meeting at a vertex (faces touching at a tangent point,
+/// with a thin wedge between their intersection curves) can each join the same two
+/// boundary samples by a chord across the wedge: four triangles on one edge. Each face's
+/// pair is split at a point of its own surface, so the faces part there.
+fn split_shared_chords(b: &Body, mesh: &mut Mesh) {
+    let mut on: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
+    for (k, t) in mesh.triangles.iter().enumerate() {
+        for i in 0..3 {
+            let (a, c) = (t[i], t[(i + 1) % 3]);
+            on.entry((a.min(c), a.max(c))).or_default().push(k);
+        }
+    }
+    let mut crowded: Vec<((u32, u32), Vec<usize>)> = on.into_iter().filter(|(_, ts)| ts.len() > 2).collect();
+    if crowded.is_empty() {
+        return;
+    }
+    crowded.sort();
+    let mut gone = vec![false; mesh.triangles.len()];
+    for ((a, c), ts) in crowded {
+        if ts.iter().any(|&k| gone[k]) {
+            continue;
+        }
+        let mut faces: Vec<FaceId> = ts.iter().map(|&k| mesh.tri_face[k]).collect();
+        faces.sort_by_key(|f| f.0);
+        faces.dedup();
+        for f in faces {
+            let mine: Vec<usize> = ts.iter().copied().filter(|&k| mesh.tri_face[k] == f).collect();
+            // A chord inside the face: one triangle on each side of it.
+            if mine.len() != 2 {
+                continue;
+            }
+            let s = b.surface_of(f);
+            let m = (mesh.positions[a as usize] + mesh.positions[c as usize]) * 0.5;
+            let uv = s.project(m);
+            mesh.positions.push(s.eval(uv.x, uv.y));
+            let mid = mesh.positions.len() as u32 - 1;
+            for k in mine {
+                let t = mesh.triangles[k];
+                // Rotate so the chord is the first side: [p, q, x].
+                let i = (0..3).find(|&i| {
+                    let (p, q) = (t[i], t[(i + 1) % 3]);
+                    (p == a && q == c) || (p == c && q == a)
+                });
+                let Some(i) = i else { continue };
+                let (p, q, x) = (t[i], t[(i + 1) % 3], t[(i + 2) % 3]);
+                mesh.triangles[k] = [p, mid, x];
+                mesh.triangles.push([mid, q, x]);
+                mesh.tri_face.push(f);
+                gone[k] = true;
+            }
+        }
+    }
 }
 
 fn tessellate_face(
@@ -194,6 +341,7 @@ fn tessellate_face(
         polys.push(poly);
     }
 
+    let bnd = Boundary::new(&polys, su, sv);
     let mut cdt: ConstrainedDelaunayTriangulation<V> = ConstrainedDelaunayTriangulation::new();
     for poly in &polys {
         let handles: Vec<_> = poly
@@ -240,7 +388,7 @@ fn tessellate_face(
         for &v in &levels {
             for i in 1..nu {
                 let uv = v2(lo.x + (hi.x - lo.x) * i as f64 / nu as f64, v);
-                if inside(&polys, uv) && boundary_gap(&polys, uv, su, sv) > 1e-3 {
+                if bnd.inside(uv) && bnd.clear_by(uv, 1e-3) {
                     mesh.positions.push(s.eval(uv.x, uv.y));
                     let id = mesh.positions.len() as u32 - 1;
                     let _ = cdt.insert(V {
@@ -265,7 +413,7 @@ fn tessellate_face(
                     lo.x + (hi.x - lo.x) * i as f64 / nu as f64,
                     lo.y + (hi.y - lo.y) * j as f64 / nv as f64,
                 );
-                if inside(&polys, uv) && boundary_gap(&polys, uv, su, sv) > 1e-3 {
+                if bnd.inside(uv) && bnd.clear_by(uv, 1e-3) {
                     mesh.positions.push(s.eval(uv.x, uv.y));
                     let id = mesh.positions.len() as u32 - 1;
                     let _ = cdt.insert(V {
@@ -300,7 +448,7 @@ fn tessellate_face(
                 let uv = (va.uv + vb.uv) * 0.5;
                 // Not a chord across samples in a straight row (a sliver, dropped later).
                 let len = (va.p.x - vb.p.x).hypot(va.p.y - vb.p.y);
-                if inside(&polys, uv) && boundary_gap(&polys, uv, su, sv) > 1e-4 * len + 1e-9 {
+                if bnd.inside(uv) && bnd.clear_by(uv, 1e-4 * len + 1e-9) {
                     mids.push(uv);
                 }
             }
@@ -308,6 +456,33 @@ fn tessellate_face(
                 break;
             }
             for uv in mids {
+                mesh.positions.push(s.eval(uv.x, uv.y));
+                let id = mesh.positions.len() as u32 - 1;
+                let _ = cdt.insert(V { p: scale(uv), id, uv });
+            }
+        }
+    }
+
+    // A spline face straight one way and curved the other (a blend along its edge) has its
+    // grid far finer across than along, and its triangulation may join a boundary point to
+    // a grid point several rows away: a chord across a wide turn of the curved direction.
+    // Where a triangle's middle is off the surface by more than the tolerance, add the
+    // surface point there, for a few rounds.
+    if matches!(s, Surface::Spline(_)) {
+        for _round in 0..4 {
+            let mut adds = Vec::new();
+            for tri in cdt.inner_faces() {
+                let vs = tri.vertices().map(|h| *h.data());
+                let c = (vs[0].uv + vs[1].uv + vs[2].uv) / 3.0;
+                let g = (mesh.positions[vs[0].id as usize] + mesh.positions[vs[1].id as usize] + mesh.positions[vs[2].id as usize]) / 3.0;
+                if s.eval(c.x, c.y).distance(g) > params.chord_tol && bnd.inside(c) && bnd.clear_by(c, 1e-3) {
+                    adds.push(c);
+                }
+            }
+            if adds.is_empty() {
+                break;
+            }
+            for uv in adds {
                 mesh.positions.push(s.eval(uv.x, uv.y));
                 let id = mesh.positions.len() as u32 - 1;
                 let _ = cdt.insert(V { p: scale(uv), id, uv });
@@ -335,7 +510,7 @@ fn tessellate_face(
             continue;
         }
         let c = (vs[0].uv + vs[1].uv + vs[2].uv) / 3.0;
-        if !inside(&polys, c) {
+        if !bnd.inside(c) {
             continue;
         }
         // CDT triangles are counter-clockwise in uv, so they face along the natural normal.
@@ -355,12 +530,18 @@ fn spline_steps(sp: &panda_geom::SplineSurface, params: &MeshParams) -> (f64, f6
     let (gu, gv) = sp.grid_dims();
     let (mut su, mut sv) = (f64::INFINITY, f64::INFINITY);
     let (mut lu, mut lv) = (0.0f64, 0.0f64);
+    // Twist off the tangent plane: a patch straight both ways (a ruled loft between two
+    // lines that are not parallel) still bends away from its flat triangles.
+    let mut twist = 0.0f64;
     for i in 0..gu {
         for j in 0..gv {
             let (u, v, _) = sp.grid_point(i, j);
             let d = sp.derivs(u, v);
             lu = lu.max(d[1][0].length());
             lv = lv.max(d[0][1].length());
+            if let Some(n) = d[1][0].cross(d[0][1]).try_normalized() {
+                twist = twist.max(d[1][1].dot(n).abs());
+            }
             for (t, tt, step) in [(d[1][0], d[2][0], &mut su), (d[0][1], d[0][2], &mut sv)] {
                 let l = t.length();
                 if l < 1e-12 {
@@ -382,7 +563,14 @@ fn spline_steps(sp: &panda_geom::SplineSurface, params: &MeshParams) -> (f64, f6
         su = sv * lv / lu;
     }
     let (a, b) = (sp.domain_u(), sp.domain_v());
-    (su.min(a.1 - a.0), sv.min(b.1 - b.0))
+    let (mut su, mut sv) = (su.min(a.1 - a.0), sv.min(b.1 - b.0));
+    // A cell's middle leaves its corners' plane by about twist su sv / 4.
+    if twist * su * sv > 4.0 * params.chord_tol {
+        let k = (4.0 * params.chord_tol / (twist * su * sv)).sqrt();
+        su *= k;
+        sv *= k;
+    }
+    (su, sv)
 }
 
 fn grid_step(scale: f64, params: &MeshParams) -> f64 {
@@ -406,34 +594,108 @@ fn uv_bounds(polys: &[Vec<(Vec2, u32)>]) -> (Vec2, Vec2) {
     (lo, hi)
 }
 
-/// Distance from `p` to the nearest boundary segment, in scaled (≈ mm) units.
-fn boundary_gap(polys: &[Vec<(Vec2, u32)>], p: Vec2, su: f64, sv: f64) -> f64 {
-    let sc = |q: Vec2| v2(q.x * su, q.y * sv);
-    let ps = sc(p);
-    let mut best = f64::INFINITY;
-    for poly in polys {
-        for k in 0..poly.len() {
-            let (a, c) = (sc(poly[k].0), sc(poly[(k + 1) % poly.len()].0));
-            let d = c - a;
-            let l2 = d.dot(d);
-            let t = if l2 > 0.0 {
-                ((ps - a).dot(d) / l2).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            best = best.min((a + d * t - ps).length());
-        }
-    }
-    best
+/// A face's boundary segments in (u, v), indexed so that the inside and distance tests on
+/// a face with many holes (a perforated wall) look only at the segments near the point.
+/// Each test computes the same quantities per segment as a scan of every segment would and
+/// skips only segments that cannot change the answer, so answers are the same.
+struct Boundary {
+    /// Segments (a, c) in (u, v), and scaled by (su, sv) (≈ mm).
+    segs: Vec<(Vec2, Vec2)>,
+    scaled: Vec<(Vec2, Vec2)>,
+    /// Segments by the rows of v they span (for the even–odd crossing count).
+    rows: Grid1,
+    /// Segments by the cells of the scaled plane their boxes touch (for the distance test).
+    cells: Grid2,
+    su: f64,
+    sv: f64,
 }
 
-/// Even–odd point-in-polygon over all loops.
-fn inside(polys: &[Vec<(Vec2, u32)>], p: Vec2) -> bool {
-    let mut odd = false;
-    for poly in polys {
-        let n = poly.len();
-        for k in 0..n {
-            let (a, c) = (poly[k].0, poly[(k + 1) % n].0);
+/// Bins over [lo, hi]: `bin` is monotone in x, so a range's bins hold every x inside it.
+struct Bins {
+    lo: f64,
+    inv: f64,
+    n: usize,
+}
+
+impl Bins {
+    fn new(lo: f64, hi: f64, n: usize) -> Bins {
+        let w = hi - lo;
+        Bins { lo, inv: if w > 0.0 && w.is_finite() { n as f64 / w } else { 0.0 }, n }
+    }
+    fn bin(&self, x: f64) -> usize {
+        let k = ((x - self.lo) * self.inv).floor();
+        if k >= self.n as f64 {
+            self.n - 1
+        } else if k > 0.0 {
+            k as usize
+        } else {
+            0
+        }
+    }
+}
+
+struct Grid1 {
+    bins: Bins,
+    items: Vec<Vec<u32>>,
+}
+
+struct Grid2 {
+    bx: Bins,
+    by: Bins,
+    items: Vec<Vec<u32>>,
+}
+
+impl Boundary {
+    fn new(polys: &[Vec<(Vec2, u32)>], su: f64, sv: f64) -> Boundary {
+        let sc = |q: Vec2| v2(q.x * su, q.y * sv);
+        let mut segs = Vec::new();
+        for poly in polys {
+            let n = poly.len();
+            for k in 0..n {
+                segs.push((poly[k].0, poly[(k + 1) % n].0));
+            }
+        }
+        let scaled: Vec<(Vec2, Vec2)> = segs.iter().map(|&(a, c)| (sc(a), sc(c))).collect();
+        let span = |pts: &mut dyn Iterator<Item = f64>| pts.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x), h.max(x)));
+        let n = segs.len().max(1);
+        let (ylo, yhi) = span(&mut segs.iter().flat_map(|s| [s.0.y, s.1.y]));
+        let rows_n = (n / 4).clamp(1, 4096);
+        let mut rows = Grid1 { bins: Bins::new(ylo, yhi, rows_n), items: vec![Vec::new(); rows_n] };
+        for (i, &(a, c)) in segs.iter().enumerate() {
+            let (l, h) = (rows.bins.bin(a.y.min(c.y)), rows.bins.bin(a.y.max(c.y)));
+            for r in l..=h {
+                rows.items[r].push(i as u32);
+            }
+        }
+        let (xlo, xhi) = span(&mut scaled.iter().flat_map(|s| [s.0.x, s.1.x]));
+        let (ylo, yhi) = span(&mut scaled.iter().flat_map(|s| [s.0.y, s.1.y]));
+        let side = ((n as f64).sqrt().ceil() as usize).clamp(1, 512);
+        let (w, h) = ((xhi - xlo).max(0.0), (yhi - ylo).max(0.0));
+        // Cells about square.
+        let (nx, ny) = if w >= h {
+            (side, ((side as f64 * h / w.max(1e-300)).ceil() as usize).clamp(1, side))
+        } else {
+            (((side as f64 * w / h.max(1e-300)).ceil() as usize).clamp(1, side), side)
+        };
+        let mut cells = Grid2 { bx: Bins::new(xlo, xhi, nx), by: Bins::new(ylo, yhi, ny), items: vec![Vec::new(); nx * ny] };
+        for (i, &(a, c)) in scaled.iter().enumerate() {
+            let (x0, x1) = (cells.bx.bin(a.x.min(c.x)), cells.bx.bin(a.x.max(c.x)));
+            let (y0, y1) = (cells.by.bin(a.y.min(c.y)), cells.by.bin(a.y.max(c.y)));
+            for x in x0..=x1 {
+                for y in y0..=y1 {
+                    cells.items[x * ny + y].push(i as u32);
+                }
+            }
+        }
+        Boundary { segs, scaled, rows, cells, su, sv }
+    }
+
+    /// Even–odd point-in-polygon over all loops. Only segments whose v range holds p.y can
+    /// cross its row, and those are all in p.y's bin.
+    fn inside(&self, p: Vec2) -> bool {
+        let mut odd = false;
+        for &i in &self.rows.items[self.rows.bins.bin(p.y)] {
+            let (a, c) = self.segs[i as usize];
             if (a.y > p.y) != (c.y > p.y) {
                 let x = a.x + (p.y - a.y) / (c.y - a.y) * (c.x - a.x);
                 if x > p.x {
@@ -441,6 +703,37 @@ fn inside(polys: &[Vec<(Vec2, u32)>], p: Vec2) -> bool {
                 }
             }
         }
+        odd
     }
-    odd
+
+    /// Whether every boundary segment is farther than `gap` from `p`, in scaled (≈ mm)
+    /// units. Segments whose boxes are clear of the square of half-side `gap` round p (with
+    /// room for round-off) are farther, so only the cells that square touches are searched.
+    fn clear_by(&self, p: Vec2, gap: f64) -> bool {
+        let ps = v2(p.x * self.su, p.y * self.sv);
+        let r = gap + 1e-9 * (1.0 + gap + ps.x.abs() + ps.y.abs());
+        let g = &self.cells;
+        let (x0, x1) = (g.bx.bin(ps.x - r), g.bx.bin(ps.x + r));
+        let (y0, y1) = (g.by.bin(ps.y - r), g.by.bin(ps.y + r));
+        let ny = g.by.n;
+        for x in x0..=x1 {
+            for y in y0..=y1 {
+                for &i in &g.items[x * ny + y] {
+                    let (a, c) = self.scaled[i as usize];
+                    if seg_dist(a, c, ps) <= gap {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+}
+
+/// Distance from `ps` to the segment a-c.
+fn seg_dist(a: Vec2, c: Vec2, ps: Vec2) -> f64 {
+    let d = c - a;
+    let l2 = d.dot(d);
+    let t = if l2 > 0.0 { ((ps - a).dot(d) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    (a + d * t - ps).length()
 }

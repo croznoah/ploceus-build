@@ -11,10 +11,12 @@ pub const BUILTINS: &[&str] = &[
     "box", "block", "plate", "cylinder", "tube", "rounded_box", "rounded_plate", "slot", "pocket", "hole",
     // values and helpers
     "size", "corners", "grid", "row", "circle", "min", "max", "abs", "sqrt", "sin", "cos", "tan", "pi",
-    // edge sets: `fillet outside 1.5`
-    "outside",
+    // edge sets: `fillet outside 1.5`; a size: `fillet rib.top full`
+    "outside", "full",
     // directions
     "x", "y", "z",
+    // the standard parts library: `body = std.raspberry_pi_4b(pcb_t: 1.4)`
+    "std",
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -23,7 +25,23 @@ enum Kind {
     Component,
 }
 
+/// Names a file gets from other files, worked out by whoever reads those files.
+#[derive(Clone, Debug, Default)]
+pub struct Outside {
+    /// For each `use` line (by its span's start): the file and the params, lets and sketches
+    /// it brings in.
+    pub uses: HashMap<u32, (String, Vec<String>)>,
+    /// For each `include` line (by its span's start): the file and the parts it brings in, as
+    /// they are named here.
+    pub includes: HashMap<u32, (String, Vec<String>)>,
+}
+
 pub fn resolve(file: &File) -> Vec<Diag> {
+    resolve_with(file, &Outside::default())
+}
+
+/// Check a file whose `use` and `include` lines bring in the names in `outside`.
+pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
     let mut diags = Vec::new();
     let mut globals: HashMap<String, (Kind, Span)> = HashMap::new();
     // Parts and components may be referenced from anywhere (assemblies, checks, other parts' faces),
@@ -39,20 +57,50 @@ pub fn resolve(file: &File) -> Vec<Diag> {
             diags.push(Diag::error("E0201", format!("`{}` is defined twice", name.name), name.span).fix("rename one of them"));
         }
     }
+    // Parts from included files (a clash of names is reported where the files are read).
+    for item in &file.items {
+        let Item::Include { span, .. } = item else { continue };
+        let Some((_, names)) = outside.includes.get(&span.start) else { continue };
+        for n in names {
+            globals.entry(n.clone()).or_insert((Kind::Part, *span));
+        }
+    }
     let mut values: HashMap<String, Span> = HashMap::new();
+    let mut used: HashMap<String, String> = HashMap::new();
     for item in &file.items {
         match item {
+            Item::Use { span, .. } => {
+                let Some((path, names)) = outside.uses.get(&span.start) else { continue };
+                for n in names {
+                    if values.contains_key(n) || globals.contains_key(n) {
+                        diags.push(Diag::error("E0201", format!("`{n}` is defined twice: `{path}` defines it too"), *span).fix("rename one of them"));
+                    } else {
+                        values.insert(n.clone(), *span);
+                        used.insert(n.clone(), path.clone());
+                    }
+                }
+            }
+            Item::Include { args, clauses, .. } => {
+                for a in args {
+                    check_expr(&a.value, &values, &globals, &mut diags, None);
+                }
+                for c in clauses {
+                    if let Some(v) = &c.value {
+                        check_expr(v, &values, &globals, &mut diags, None);
+                    }
+                }
+            }
             Item::Param(p) => {
                 check_expr(&p.value, &values, &globals, &mut diags, None);
                 if let Some((lo, hi)) = &p.range {
                     check_expr(lo, &values, &globals, &mut diags, None);
                     check_expr(hi, &values, &globals, &mut diags, None);
                 }
-                define(&mut values, &globals, &p.name, &mut diags);
+                define(&mut values, &globals, &p.name, &mut diags, &used);
             }
             Item::Let { name, value, .. } => {
                 check_expr(value, &values, &globals, &mut diags, None);
-                define(&mut values, &globals, name, &mut diags);
+                define(&mut values, &globals, name, &mut diags, &used);
             }
             Item::Part(p) => check_features(&p.features, &values, &globals, &mut diags, &[]),
             Item::Component(c) => {
@@ -80,15 +128,20 @@ pub fn resolve(file: &File) -> Vec<Diag> {
                 }
             }
             // Names inside a sketch are its own points: checked when it is solved.
-            Item::Sketch { name, .. } => define(&mut values, &globals, name, &mut diags),
-            Item::Design { .. } | Item::Use { .. } => {}
+            Item::Sketch { name, .. } => define(&mut values, &globals, name, &mut diags, &used),
+            Item::Design { .. } => {}
         }
     }
     diags
 }
 
-fn define(values: &mut HashMap<String, Span>, globals: &HashMap<String, (Kind, Span)>, name: &Ident, diags: &mut Vec<Diag>) {
-    if values.contains_key(&name.name) || globals.contains_key(&name.name) {
+fn define(values: &mut HashMap<String, Span>, globals: &HashMap<String, (Kind, Span)>, name: &Ident, diags: &mut Vec<Diag>, used: &HashMap<String, String>) {
+    if let Some(path) = used.get(&name.name) {
+        diags.push(
+            Diag::error("E0201", format!("`{}` is defined twice: it comes from `{path}`", name.name), name.span)
+                .fix(format!("remove this line and change it in `{path}`, or give it another name")),
+        );
+    } else if values.contains_key(&name.name) || globals.contains_key(&name.name) {
         diags.push(Diag::error("E0201", format!("`{}` is defined twice", name.name), name.span).fix("rename one of them"));
     } else if BUILTINS.contains(&name.name.as_str()) {
         diags.push(

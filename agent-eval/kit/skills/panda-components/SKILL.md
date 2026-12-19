@@ -1,6 +1,6 @@
 ---
 name: panda-components
-description: Components in Panda - your own reusable shapes with parameters (`component standoff(h, d: 7) { … }`, then `add standoff(h: 8) on floor at holes`), part families, and splitting a big design over several files with `use "lib.panda"`. Load when a group of features repeats, appears in several parts, or a design grows past a few parts.
+description: Components in Panda - your own reusable shapes with parameters (`component standoff(h, d: 7) { … }`, then `add standoff(h: 8) on floor at holes`), part families, and component libraries brought in with `use "lib.panda"`. Load when a group of features repeats, appears in several parts, or a design grows past a few parts.
 ---
 
 # Components
@@ -18,6 +18,11 @@ part box {
   cav   = cut pocket(inset: 2, depth: 28) on body.top
   posts = add standoff(h: 6) on cav.floor at corners(60, 40)    // four of them
   big   = add standoff(12, d: 10) on body.side(-x) at {z: 15}  // values in order, or by name
+}
+
+part board reference {                                           // what the posts hold
+  pcb   = box(70, 50, h: 1.6) at {x: 0, y: 0, z: 8}
+  holes = cut hole(d: 3.2) on pcb.top at corners(60, 40) through
 }
 ```
 
@@ -47,7 +52,8 @@ A component's parameters work only inside it. Values it needs from the design ar
 use "lib/hardware.panda"     // its components can now be used here
 ```
 
-- `use` brings in the `component` blocks of another file. The path is relative to this file. Parts, params and lets in that file are not brought in, so library components must get their sizes as arguments.
+- `use` brings in the `component` blocks of another file, and its params and lets (not its parts). The path is relative to this file. Library components should still get their sizes as arguments.
 - Put the parts the user keeps reusing in a library (standoffs, clips, hinge knuckles, feet, mounting bosses), and the design-specific parts in the design file.
 - If a library component fails, the error is shown at the `use` line, with the line number in the library. Build the library file on its own to see it in full.
 - When to split: once a file has several parts, or a group of features appears in more than one part. Keep each file one screen or two long.
+- One file per part, an assembly that includes them, shared sizes in a params file: load `panda-files`.

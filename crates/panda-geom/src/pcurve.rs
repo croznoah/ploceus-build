@@ -126,11 +126,26 @@ impl PCurve {
     }
     pub fn deriv(&self, t: f64) -> Vec2 {
         match self {
-            &PCurve::Line { dir, .. } => dir,
-            &PCurve::Circle { ax, ay, .. } => ax * -t.sin() + ay * t.cos(),
+            PCurve::OnSurface { .. } => self.deriv_at(t, self.eval(t)),
+            _ => self.eval_deriv(t).1,
+        }
+    }
+    /// `(eval(t), deriv(t))`, projecting once on a curve given by a projection.
+    pub fn eval_deriv(&self, t: f64) -> (Vec2, Vec2) {
+        match self {
+            &PCurve::Line { origin, dir } => (origin + dir * t, dir),
+            &PCurve::Circle { center, ax, ay } => (center + ax * t.cos() + ay * t.sin(), ax * -t.sin() + ay * t.cos()),
+            PCurve::OnSurface { .. } => {
+                let uv = self.eval(t);
+                (uv, self.deriv_at(t, uv))
+            }
+        }
+    }
+    /// The derivative of a projected pcurve at t, where it is at `uv`.
+    fn deriv_at(&self, t: f64, uv: Vec2) -> Vec2 {
+        match self {
             PCurve::OnSurface { curve, surf, .. } => {
                 // Solve [S_u S_v] (du, dv) = dp/dt in the least-squares sense.
-                let uv = self.eval(t);
                 let (su, sv) = surf.derivs(uv.x, uv.y);
                 let d = curve.deriv(t);
                 let (a, b, c) = (su.dot(su), su.dot(sv), sv.dot(sv));
@@ -141,6 +156,7 @@ impl PCurve {
                 }
                 v2((c * r1 - b * r2) / det, (a * r2 - b * r1) / det)
             }
+            _ => self.deriv(t),
         }
     }
     pub fn deriv2(&self, t: f64) -> Vec2 {

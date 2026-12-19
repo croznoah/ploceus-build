@@ -2753,6 +2753,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "panda-eval"
+version = "0.1.0"
+dependencies = [
+ "panda-geom",
+ "panda-kernel",
+ "panda-lang",
+]
+
+[[package]]
+name = "panda-geom"
+version = "0.1.0"
+
+[[package]]
+name = "panda-kernel"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "panda-geom",
+ "spade",
+]
+
+[[package]]
+name = "panda-lang"
+version = "0.1.0"
+
+[[package]]
 name = "panda-ui"
 version = "0.1.0"
 dependencies = [
@@ -2764,13 +2790,19 @@ dependencies = [
  "egui-wgpu",
  "glam",
  "image",
+ "libc",
  "memmap2",
+ "panda-eval",
+ "panda-geom",
+ "panda-kernel",
+ "panda-lang",
  "resvg",
  "serde",
  "serde_json",
  "sha1_smol",
  "tar",
  "ureq",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3222,6 +3254,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "robust"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e27ee8bb91ca0adcf0ecb116293afa12d393f9c2b9b9cd54d33e8078fe19839"
+
+[[package]]
 name = "roxmltree"
 version = "0.21.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3571,6 +3609,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd538fb6910ac1099850255cf94a94df6551fbdd602454387d0adb2d1ca6dead"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "spade"
+version = "2.15.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9699399fd9349b00b184f5635b074f9ec93afffef30c853f8c875b32c0f8c7fa"
+dependencies = [
+ "hashbrown 0.16.1",
+ "num-traits",
+ "robust",
+ "smallvec",
 ]
 
 [[package]]

@@ -1,0 +1,68 @@
+design gearbox "12:48 module-1 gearbox (4:1), 5 mm motor shaft, 8 mm output on two 608 bearings, two-part screwed housing"
+
+// Requirements
+// - pinion 12T on 5 mm motor shaft (NEMA 17), gear 48T, module 1 -> centre distance 30, ratio 4:1
+// - housing 84 x 60: gear (r 25) must clear walls and the corner screw posts
+// - output shaft 8 mm, turning in two 608 bearings (22 OD x 7), one in base, one in cover
+// - housing: base + cover split on z=18, 4 x M3 screws (cover clearance, base tapped posts)
+// - motor bolts on the underside (flange at z=0), shaft up through the floor
+// - motor screw heads must clear the gear; output shaft sticks out through the cover
+// - gears clear the cover (z 18) and walls
+
+param module_ = 1
+let cd = module_ * (12 + 48) / 2        // 30
+let cx = 18                             // housing centre x
+let post_pts = corners(72, 48)
+
+part bearings_lo reference {
+  b = std.bearing_608() at {x: cd, y: 0, z: 4}
+}
+part bearings_hi reference {
+  b = std.bearing_608() at {x: cd, y: 0, z: 18}
+}
+
+part shaft material Steel {
+  rod = cylinder(d: 8, h: 30) at {x: cd, y: 0, z: 4}
+}
+
+part pinion material PETG {
+  teeth = gear(teeth: 12, module: 1, h: 5) at {x: 0, y: 0, z: 12} spin 180 / 12
+  hub   = add cylinder(d: 10, h: 6) on teeth.bottom
+  bore  = cut hole(d: 5) on teeth.top through
+}
+
+part gear48 material PETG {
+  teeth = gear(teeth: 48, module: 1, h: 5) at {x: cd, y: 0, z: 12}
+  bore  = cut hole(d: 8) on teeth.bottom through
+}
+
+part base material PETG {
+  body    = rounded_box(84, 60, h: 18, r: 4) at {x: cx, y: 0, z: 0}
+  cavity  = cut pocket(inset: 3, depth: 14, r: 1) on body.top
+  pilot   = cut hole(d: 22.6, depth: 2) on body.bottom at {x: 0, y: 0}
+  shaft_h = cut hole(d: 7) on cavity.floor at {x: 0, y: 0} through
+  mscrews = cut hole(M3 clearance) on cavity.floor at [{x: -15.5, y: -15.5}, {x: 15.5, y: -15.5}, {x: -15.5, y: 15.5}, {x: 15.5, y: 15.5}] through
+  boss   = add cylinder(d: 28, h: 7) on cavity.floor at {x: cd, y: 0}
+  seat    = cut hole(d: 22.3, depth: 7) on boss.top
+  ledge   = cut hole(d: 14) on seat.floor through
+  posts   = add cylinder(d: 8, h: 14) on cavity.floor at post_pts
+  taps    = cut hole(M3 tap printed, depth: 10) on posts.top
+}
+
+part motor reference {
+  m = std.nema17(length: 40) on base.body.bottom at {x: 0, y: 0}
+}
+
+part cover material PETG {
+  plate    = rounded_box(84, 60, h: 10, r: 4) at {x: cx, y: 0, z: 18}
+  seat     = cut hole(d: 22.3, depth: 7) on plate.bottom at {x: cd, y: 0}
+  out      = cut hole(d: 14) on plate.top at {x: cd, y: 0} through
+  pin_rec  = cut hole(d: 7, depth: 7) on plate.bottom at {x: 0, y: 0}
+  screws   = cut hole(M3 counterbore) on plate.top at post_pts through
+}
+
+hardware M3x16 socket head x4 at cover.screws "into base posts"
+
+check single_solid(base, cover)
+check gap(cover, gear48) >= 0.5
+check gap(base, gear48) >= 0.5

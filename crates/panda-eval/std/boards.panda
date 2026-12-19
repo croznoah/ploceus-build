@@ -1,0 +1,151 @@
+// Standard reference parts: single-board computers and microcontroller boards.
+//
+// Every number below was read from the source named above its component. Where a source
+// gives no size for something (a PCB thickness, a connector's width), the part either takes
+// it as an argument or models that connector as a 1 mm position marker (`marker`): it sits
+// at the documented centre, but its size is not the connector's.
+//
+// Frame: the board lies flat, its bottom face at z = 0, centred on x = 0, y = 0, components
+// up (+z). For the rectangular boards x runs along the long side and the drawing's "bottom"
+// edge (the one the drawing dimensions connectors along) is -y.
+
+let marker = 1
+
+// ---------------------------------------------------------------------------------------
+// Raspberry Pi 4 Model B
+// Source: Raspberry Pi Ltd, "Raspberry Pi 4 Model B mechanical drawing" (RP-008343-DS-1),
+//   one sheet, top view, mm, no tolerances given.
+//   https://pip-assets.raspberrypi.com/categories/545-raspberry-pi-4-model-b/documents/RP-008343-DS-1-raspberry-pi-4-mechanical-drawing.pdf
+//   - outline 85 x 56, "CORNER RADIUS = 3.0mm"
+//   - mounting holes dia 2.7 (pad dia 6), 3.5 in from the left, bottom and top edges,
+//     58 apart along x and 49 along y
+//   - GPIO header centred 29 right of the left holes (3.5 + 29 = 32.5) on the top hole line,
+//     Z = 8.5
+//   - along the bottom edge, from the left edge: USB-C 3.5 + 7.7 = 11.2 (Z = 3.2),
+//     micro-HDMI 0 at 11.2 + 14.8 = 26.0 and micro-HDMI 1 at 26.0 + 13.5 = 39.5 (Z = 3.0),
+//     camera connector 39.5 + 7 = 46.5, audio jack 46.5 + 7.5 = 54.0 (Z = 6.0)
+//   - right edge, from the bottom edge: Ethernet 45.75 (Z = 13.5), USB-A 27 and 9 (Z = 16.0)
+//   Z is the drawing's height label, taken here as height above the board's top face.
+// GPIO pin field: 2 rows of 20 pins at 2.54 mm pitch (Raspberry Pi documentation, "40-pin
+//   GPIO header", https://www.raspberrypi.com/documentation/computers/raspberry-pi.html),
+//   modelled as 20 x 2.54 by 2 x 2.54.
+// Not on the drawing: PCB thickness (argument `pcb_t`); connector widths and how far the
+//   Ethernet and USB housings stand past the edge: those connectors are markers `marker`
+//   wide, with the drawing's Z as their height.
+component raspberry_pi_4b(pcb_t) {
+  board    = rounded_box(85, 56, h: pcb_t, r: 3)
+  holes    = cut hole(d: 2.7) on board.top at [{x: -42.5 + 3.5, y: -28 + 3.5}, {x: -42.5 + 3.5 + 58, y: -28 + 3.5}, {x: -42.5 + 3.5, y: -28 + 3.5 + 49}, {x: -42.5 + 3.5 + 58, y: -28 + 3.5 + 49}] through
+  gpio     = add box(20 * 2.54, 2 * 2.54, h: 8.5) on board.top at {x: -42.5 + 3.5 + 29, y: 28 - 3.5}
+  usb_c    = add box(marker, marker, h: 3.2) on board.top at {x: -42.5 + 11.2, y: -28 + marker / 2}
+  hdmi     = add box(marker, marker, h: 3.0) on board.top at [{x: -42.5 + 26.0, y: -28 + marker / 2}, {x: -42.5 + 39.5, y: -28 + marker / 2}]
+  audio    = add box(marker, marker, h: 6.0) on board.top at {x: -42.5 + 54.0, y: -28 + marker / 2}
+  ethernet = add box(marker, marker, h: 13.5) on board.top at {x: 42.5 - marker / 2, y: -28 + 45.75}
+  usb_a    = add box(marker, marker, h: 16.0) on board.top at [{x: 42.5 - marker / 2, y: -28 + 27}, {x: 42.5 - marker / 2, y: -28 + 9}]
+}
+
+// ---------------------------------------------------------------------------------------
+// Raspberry Pi 5
+// Source: Raspberry Pi Ltd, "Raspberry Pi 5 mechanical drawing" (RP-008347-DS-1), one sheet,
+//   top and side views, mm. The sheet says: all dimensions are approximate and for
+//   reference only, and subject to part and manufacturing tolerances.
+//   https://pip-assets.raspberrypi.com/categories/892-raspberry-pi-5/documents/RP-008347-DS-1-raspberry-pi-5-mechanical-drawing.pdf
+//   - outline 85 x 56 (no corner radius given: square corners, an envelope)
+//   - mounting holes dia 2.7, 3.5 from the left and top edges, 58 x 49 apart
+//   - GPIO header centred 29 right of the left holes on the top hole line
+//   - along the bottom edge, from the left edge: USB-C 11.2, micro-HDMI 25.8 and 39.2;
+//     side view: USB-C 3.2 tall, micro-HDMI 3.4 tall
+//   - right edge, from the bottom edge: Ethernet 10.2, USB-A 29.1 and 47; side view: the
+//     Ethernet and USB housings stand 3 past the board edge
+// GPIO pin field: 2 x 20 at 2.54 pitch (Raspberry Pi documentation, as for the Pi 4).
+// Not on the drawing: PCB thickness (`pcb_t`); connector widths; the heights of the GPIO
+//   header, Ethernet and USB-A: those are markers `marker` tall.
+component raspberry_pi_5(pcb_t) {
+  board    = box(85, 56, h: pcb_t)
+  holes    = cut hole(d: 2.7) on board.top at [{x: -42.5 + 3.5, y: -28 + 3.5}, {x: -42.5 + 3.5 + 58, y: -28 + 3.5}, {x: -42.5 + 3.5, y: -28 + 3.5 + 49}, {x: -42.5 + 3.5 + 58, y: -28 + 3.5 + 49}] through
+  gpio     = add box(20 * 2.54, 2 * 2.54, h: marker) on board.top at {x: -42.5 + 3.5 + 29, y: 28 - 3.5}
+  usb_c    = add box(marker, marker, h: 3.2) on board.top at {x: -42.5 + 11.2, y: -28 + marker / 2}
+  hdmi     = add box(marker, marker, h: 3.4) on board.top at [{x: -42.5 + 25.8, y: -28 + marker / 2}, {x: -42.5 + 39.2, y: -28 + marker / 2}]
+  ethernet = add box(3 + marker, marker, h: marker) on board.top at {x: 42.5 + 3 - (3 + marker) / 2, y: -28 + 10.2}
+  usb_a    = add box(3 + marker, marker, h: marker) on board.top at [{x: 42.5 + 3 - (3 + marker) / 2, y: -28 + 29.1}, {x: 42.5 + 3 - (3 + marker) / 2, y: -28 + 47}]
+}
+
+// ---------------------------------------------------------------------------------------
+// Raspberry Pi Zero 2 W
+// Source: Raspberry Pi Ltd, "Raspberry Pi Zero 2 W mechanical drawing" (RP-008358-DS-1),
+//   one sheet, top view, "all dimensions in mm", no tolerances given.
+//   https://pip-assets.raspberrypi.com/categories/584-raspberry-pi-zero-2-w/documents/RP-008358-DS-1-raspberry-pi-zero-2-w-mechanical-drawing.pdf
+//   - outline 65 x 30 (no corner radius given: square corners, an envelope)
+//   - mounting holes 3.5 in from every edge (58 x 23 apart); their diameter is not given:
+//     `holes` are dia `marker` position markers
+//   - GPIO header centred 29 right of the left holes on the top hole line
+//   - along the bottom edge, from the left edge: mini-HDMI 12.4, micro-USB (data) 41.4,
+//     micro-USB (power) 54
+// GPIO pin field: 2 x 20 at 2.54 pitch (Raspberry Pi documentation, as for the Pi 4; on some
+//   Zero models the header comes without pins, so it is a `marker`-tall pad field).
+// Not on the drawing: PCB thickness (`pcb_t`), hole diameter, connector sizes (markers).
+component raspberry_pi_zero_2_w(pcb_t) {
+  board  = box(65, 30, h: pcb_t)
+  holes  = cut hole(d: marker) on board.top at [{x: -32.5 + 3.5, y: -15 + 3.5}, {x: 32.5 - 3.5, y: -15 + 3.5}, {x: -32.5 + 3.5, y: 15 - 3.5}, {x: 32.5 - 3.5, y: 15 - 3.5}] through
+  gpio   = add box(20 * 2.54, 2 * 2.54, h: marker) on board.top at {x: -32.5 + 3.5 + 29, y: 15 - 3.5}
+  hdmi   = add box(marker, marker, h: marker) on board.top at {x: -32.5 + 12.4, y: -15 + marker / 2}
+  usb    = add box(marker, marker, h: marker) on board.top at {x: -32.5 + 41.4, y: -15 + marker / 2}
+  power  = add box(marker, marker, h: marker) on board.top at {x: -32.5 + 54, y: -15 + marker / 2}
+}
+
+// ---------------------------------------------------------------------------------------
+// Raspberry Pi Pico
+// Sources:
+//   Raspberry Pi Ltd, "Raspberry Pi Pico Datasheet" (RP-008307-DS), chapter 2 "Mechanical
+//   specification", text and Figure 3 "The dimensions of the Raspberry Pi Pico Rev3 board".
+//   https://pip-assets.raspberrypi.com/categories/610-raspberry-pi-pico/documents/RP-008307-DS-3-pico-datasheet.pdf
+//   Raspberry Pi Ltd, "Raspberry Pi Pico W Datasheet", chapter 2, Figure 3 "The dimensions of
+//   the Pico W" (the same 51 x 21 board and holes; it also dimensions the lower holes).
+//   https://datasheets.raspberrypi.com/picow/pico-w-datasheet.pdf
+//   - "51x21 mm 1 mm thick PCB with a micro-USB port overhanging the top edge"
+//   - "4x 2.1 mm (+/- 0.05 mm) drilled mounting holes"; 11.4 apart across the board, 4.8 in
+//     from the long edges; 2 from the USB (top) edge (Pico Fig. 3) and 2 from the bottom edge
+//     (Pico W Fig. 3)
+//   - micro-USB 8 wide, centred, overhanging the top edge by 1.3 (typ); its height is not
+//     given: a `marker`-tall envelope
+// Frame: here the board's long side runs along y, the USB end at +y.
+component raspberry_pi_pico() {
+  board = box(21, 51, h: 1)
+  holes = cut hole(d: 2.1) on board.top at [{x: -11.4 / 2, y: 25.5 - 2}, {x: 11.4 / 2, y: 25.5 - 2}, {x: -11.4 / 2, y: -25.5 + 2}, {x: 11.4 / 2, y: -25.5 + 2}] through
+  usb   = add box(8, 1.3 + marker, h: marker) on board.top at {x: 0, y: 25.5 + 1.3 - (1.3 + marker) / 2}
+}
+
+// ---------------------------------------------------------------------------------------
+// Arduino UNO R3
+// Sources:
+//   Arduino, "Arduino UNO R3 product reference manual" (SKU A000066), section 5.4 "Board
+//   Outline & Mounting Holes" (figure "Mounting Holes - View from Top side").
+//   https://docs.arduino.cc/resources/datasheets/A000066-datasheet.pdf
+//   - 4 holes dia 3.20 (126 mil); measured from the left edge (the USB-B and power-jack
+//     edge, -x here) and the top edge: (15.24, 2.54), (66.04, 17.78), (66.04, 45.72); the
+//     fourth hole 50.80 below the top edge
+//   Arduino UNO Rev3 tech specs: "Width 53.4 mm, Length 68.6 mm".
+//   https://docs.arduino.cc/hardware/uno-rev3/ (data: github.com/arduino/docs-content,
+//   content/hardware/uno/boards/uno-rev3/tech-specs.yml)
+//   Arduino UNO R4 Minima datasheet, mechanical drawing (the same UNO outline: 68.58 x 53.34,
+//   4x R1.6 holes; its other three holes match the R3 values above): the fourth hole is
+//   13.97 from the left edge and 2.54 from the bottom edge (53.34 - 2.54 = 50.80).
+//   https://raw.githubusercontent.com/arduino/docs-content/main/content/hardware/uno/boards/uno-r4-minima/datasheet/assets/mechanicalDrawingwMinima.png
+// Not given: PCB thickness (`pcb_t`); connector positions on the R3 (not modelled). The
+//   outline is the 68.6 x 53.4 rectangle: the real board's right-hand corners are cut.
+component arduino_uno_r3(pcb_t) {
+  board = box(68.6, 53.4, h: pcb_t)
+  holes = cut hole(d: 3.2) on board.top at [{x: -34.3 + 15.24, y: 26.7 - 2.54}, {x: -34.3 + 66.04, y: 26.7 - 17.78}, {x: -34.3 + 66.04, y: 26.7 - 45.72}, {x: -34.3 + 13.97, y: 26.7 - 50.80}] through
+}
+
+// ---------------------------------------------------------------------------------------
+// Arduino Nano
+// Source: Arduino, "Arduino Nano product reference manual" (SKU A000005), section 6
+//   "Mechanical Information", "Mechanical dimensions of Arduino Nano" (drawing 2020/11/19).
+//   https://docs.arduino.cc/resources/datasheets/A000005-datasheet.pdf
+//   - PCB 43.2 x 18, 1.6 thick (side view)
+//   - 4 holes dia 1.8 on a 40.64 x 15.24 pattern, drawn centred on the board
+// Not given: the mini-USB connector's position and size (not modelled).
+component arduino_nano() {
+  board = box(43.2, 18, h: 1.6)
+  holes = cut hole(d: 1.8) on board.top at corners(40.64, 15.24) through
+}

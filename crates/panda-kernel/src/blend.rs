@@ -43,7 +43,42 @@ impl BlendKind {
 fn crease_at(b: &Body, e: EdgeId, v: VertexId, picked: &[EdgeId]) -> Option<EdgeId> {
     (0..b.edges.len() as u32).map(EdgeId).find(|&o| {
         let oe = &b.edges[o.ix()];
-        o != e && !picked.contains(&o) && (oe.start == v || oe.end == v) && !edge_is_smooth(b, o) && b.edge_faces(o).iter().all(|&f| !flat(b.surface_of(f)))
+        o != e
+            && !picked.contains(&o)
+            && (oe.start == v || oe.end == v)
+            && !edge_is_smooth(b, o)
+            && b.edge_faces(o).iter().all(|&f| !flat(b.surface_of(f)))
+    })
+}
+
+/// Where a blend along `e` would end at its vertex `v` on a crease between `e`'s side face
+/// and the next side face (a loft's or sweep's sides at a sharp corner of its outline, on
+/// curved faces), with the next outline edge carrying on along the face the two edges share:
+/// the crease. The blends along the two meet in a mitre (their tools run on past the corner,
+/// `through_crease`, and are cut in turn where they do not join), but not everywhere (the
+/// next side the tip of a cone there): when a blend fails, this names the corner
+/// (`blend_sized`).
+fn side_corner(b: &Body, e: EdgeId, v: VertexId, picked: &[EdgeId]) -> Option<EdgeId> {
+    let fs = b.edge_faces(e);
+    let at_v = |o: EdgeId| {
+        let oe = &b.edges[o.ix()];
+        o != e && oe.start != oe.end && (oe.start == v || oe.end == v)
+    };
+    (0..b.edges.len() as u32).map(EdgeId).filter(|&o| at_v(o)).find(|&o| {
+        let ofs = b.edge_faces(o);
+        let shared: Vec<FaceId> = ofs.iter().copied().filter(|f| fs.contains(f)).collect();
+        if ofs.len() != 2 || shared.len() != 1 || edge_is_smooth(b, o) || picked.contains(&o) {
+            return false;
+        }
+        let a = shared[0];
+        let (Some(&g), Some(&c)) = (ofs.iter().find(|&&f| f != a), fs.iter().find(|&&f| f != a)) else { return false };
+        if flat(b.surface_of(a)) && flat(b.surface_of(g)) {
+            return false;
+        }
+        (0..b.edges.len() as u32).map(EdgeId).filter(|&n| at_v(n) && n != o).any(|n| {
+            let nf = b.edge_faces(n);
+            nf.contains(&c) && nf.contains(&g) && !edge_is_smooth(b, n)
+        })
     })
 }
 
@@ -77,6 +112,82 @@ pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
     if edges.is_empty() {
         return Err(KernelError::new("no edges to blend"));
     }
+    let kept = without_end_caps(b, edges);
+    let edges: &[EdgeId] = &kept;
+    let size = law_reach(b, edges, size, kind)?;
+    blend_kept(b, edges, kind, size, feature).map_err(|e| {
+        // A size that is too big where a smaller one fits stays as it is; one that fits nowhere
+        // near such a corner is the corner's fault.
+        if e.message.contains("the largest") || e.hint.as_deref().is_some_and(|h| h.contains("the largest")) {
+            return e;
+        }
+        // Failed where the outline turns a sharp corner between curved side faces: say so.
+        for &x in edges {
+            let ed = &b.edges[x.ix()];
+            for v in [ed.start, ed.end] {
+                if let Some(o) = side_corner(b, x, v, edges) {
+                    let p = b.vertices[v.ix()].point;
+                    let faces: Vec<String> = b.edge_faces(o).iter().map(|&f| b.faces[f.ix()].tag.to_string()).collect();
+                    return KernelError::new(format!(
+                        "a {} along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at ({:.2}, {:.2}, {:.2}), where {} meet",
+                        kind.name(),
+                        p.x,
+                        p.y,
+                        p.z,
+                        faces.join(" and ")
+                    ))
+                    .hint("give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp");
+                }
+            }
+        }
+        e
+    })
+}
+
+/// A size that follows position: how far along its direction it reaches. A fillet's size is
+/// set by its ball's centre, so its reach is where the balls at the picked edges' extreme
+/// points have their centres (the start size at the least, the end size at the most); a
+/// chamfer's, by its edge point.
+fn law_reach(b: &Body, edges: &[EdgeId], size: Size, kind: BlendKind) -> Result<Size, KernelError> {
+    let Some((d, _, _)) = size.along.filter(|_| size.varies()) else { return Ok(size) };
+    let Some([lo, hi]) = Size::extremes(b, edges, d) else { return Ok(size) };
+    let (l, h) = (lo[0].2, hi[0].2);
+    if h - l < 1e-3 {
+        return Err(KernelError::new(format!(
+            "a {} that grows along ({}, {}, {}) needs edges that spread along it, but these all lie level across it",
+            kind.name(),
+            short(d.x),
+            short(d.y),
+            short(d.z)
+        ))
+        .hint("pick a direction the edges run along (`along x` for edges spread from -x to +x), or give one size"));
+    }
+    // The ball's centre from the edge point: the same distance from both faces.
+    let centre = |(e, t, _): (EdgeId, f64, f64), s: f64| -> Vec3 {
+        let p = b.edges[e.ix()].curve.eval(t);
+        if kind == BlendKind::Chamfer {
+            return p;
+        }
+        let Ok([a, c]) = sides(b, e, t) else { return p };
+        let convex = (a.inward + c.inward).dot(a.normal) < 0.0;
+        let den = 1.0 + a.normal.dot(c.normal);
+        if den < 1e-6 {
+            return p;
+        }
+        let off = (a.normal + c.normal) * (s / den);
+        if convex { p - off } else { p + off }
+    };
+    // Where edges meet at the extreme point (a corner), the ball reaching furthest in: so the
+    // size there is the start (end) size for every ball at that end.
+    let x0 = lo.iter().map(|&x| centre(x, size.start).dot(d)).fold(f64::NEG_INFINITY, f64::max);
+    let x1 = hi.iter().map(|&x| centre(x, size.end).dot(d)).fold(f64::INFINITY, f64::min);
+    if x1 - x0 < 1e-3 {
+        return Ok(Size { along: Some((d, l, h)), ..size });
+    }
+    Ok(Size { along: Some((d, x0, x1)), ..size })
+}
+
+fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     if size.varies() {
         // Only the general blend varies its size.
         return blend_pass(b, edges, kind, size, feature);
@@ -139,6 +250,55 @@ pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
             e
         }
     })
+}
+
+/// `edges` without the edges of an earlier blend's end caps (the small flat faces where a
+/// blend stops part way along an outline) that meet another of `edges`: a blend along the
+/// outline on from there ends on that cap (see `rollball::phantom`), which takes the cap's
+/// edges with it.
+pub fn without_end_caps(b: &Body, edges: &[EdgeId]) -> Vec<EdgeId> {
+    let cap = |e: EdgeId| b.edge_faces(e).iter().any(|&f| matches!(b.faces[f.ix()].tag.role.as_str(), "start" | "end") && flat(b.surface_of(f)));
+    let ends = |e: EdgeId| {
+        let ed = &b.edges[e.ix()];
+        [ed.start, ed.end]
+    };
+    edges
+        .iter()
+        .copied()
+        .filter(|&e| !cap(e) || !edges.iter().any(|&o| o != e && !cap(o) && ends(o).iter().any(|v| ends(e).contains(v))))
+        .collect()
+}
+
+/// After blending `picked` (part of a smooth closed outline, such as a face's rim) into `new`:
+/// could the rest of that outline still be blended after it, at `size`? The kernel's error
+/// for the rest if it is not built yet (a blend along part of an outline ends on a small flat
+/// cap; the rest has to end on that cap). Only the tools are built, not the boolean.
+pub fn rest_of_outline(old: &Body, picked: &[EdgeId], new: &Body, kind: BlendKind, size: f64, feature: &str) -> Option<KernelError> {
+    // The picked blend left end caps: it stopped part way along an outline.
+    if !new.faces.iter().any(|f| f.tag.feature == feature && matches!(f.tag.role.as_str(), "start" | "end")) {
+        return None;
+    }
+    let sharp: Vec<EdgeId> = (0..old.edges.len() as u32).map(EdgeId).filter(|&e| !edge_is_smooth(old, e)).collect();
+    let sharp = without_end_caps(old, &sharp);
+    let mut rest: Vec<EdgeId> = Vec::new();
+    for o in crate::rollball::chains(old, &sharp) {
+        let all: Vec<EdgeId> = o.segs.iter().map(|s| s.edge).collect();
+        if o.closed && all.iter().any(|e| picked.contains(e)) && !all.iter().all(|e| picked.contains(e)) {
+            rest.extend(all.into_iter().filter(|e| !picked.contains(e)));
+        }
+    }
+    if rest.is_empty() {
+        return None;
+    }
+    let on = without_end_caps(new, &follow(old, &rest, new, ""));
+    for ch in crate::rollball::chains(new, &on) {
+        if let Err(e) = crate::rollball::chain_tools(new, &ch, kind, Size::constant(size), "rest", [0.0, 0.0], &[])
+            && e.message.contains("not built yet")
+        {
+            return Some(e);
+        }
+    }
+    None
 }
 
 /// Split `edges` at corners where three or more of them meet and no other edge does: a first
@@ -242,6 +402,27 @@ pub(crate) fn flat(s: &Surface) -> bool {
 fn analytic(b: &Body, e: EdgeId) -> bool {
     let edge = &b.edges[e.ix()];
     let Ok([s1, s2]) = sides(b, e, (edge.t0 + edge.t1) / 2.0) else { return false };
+    // A face of the edge giving way at its end to a face tangent to it, across a line that
+    // leans along the edge (a loft's side running into a rounded corner): the ball at the end
+    // may touch that next face, which only the general blend follows.
+    for (v, t) in [(edge.start, edge.t0), (edge.end, edge.t1)] {
+        let along = edge.curve.deriv(t).normalized();
+        let leans = (0..b.edges.len() as u32).map(EdgeId).any(|o| {
+            let oe = &b.edges[o.ix()];
+            if o == e || (oe.start != v && oe.end != v) || !edge_is_smooth(b, o) {
+                return false;
+            }
+            let fs = b.edge_faces(o);
+            if !fs.contains(&s1.face) && !fs.contains(&s2.face) {
+                return false;
+            }
+            let d = oe.curve.deriv(if oe.start == v { oe.t0 } else { oe.t1 }).normalized();
+            d.dot(along).abs() > 1e-6
+        });
+        if leans {
+            return false;
+        }
+    }
     match (&edge.curve, b.surface_of(s1.face), b.surface_of(s2.face)) {
         (Curve::Line { .. }, Surface::Plane { .. }, Surface::Plane { .. }) => true,
         (Curve::Circle { frame, radius }, a, c) => round_pair(a, c, frame, *radius),
@@ -274,12 +455,14 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
     let general_edges: Vec<EdgeId> = general.iter().flat_map(|c| c.segs.iter().map(|s| s.edge)).collect();
     let edges: &[EdgeId] = &exact;
     let sz = size.start;
+    let mut apart: Vec<Body> = Vec::new();
     for ch in &general {
         // Chain ends meeting another picked edge in a mitre: run on past the corner (where
         // the edge and faces carry on) and trim on the plane halving the corner.
         let reach = 4.0 * size.start.max(size.end) + 1.0;
         let mut ext = [0.0, 0.0];
         let mut trims: Vec<(Vec3, Vec3)> = Vec::new();
+        let mut holds: Vec<(Vec3, Vec3, f64)> = Vec::new();
         if !ch.closed {
             let m = ch.segs.len();
             for (k, sg) in [(0usize, &ch.segs[0]), (1, &ch.segs[m - 1])] {
@@ -299,10 +482,40 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
                     trims.push((b.vertices[v.ix()].point, nb));
                 } else if let Some(run) = through_crease(b, sg.edge, v, picked, size.start.max(size.end)) {
                     ext[k] = run;
+                } else if let Some(h) = corner_hold(b, &sd, v, out, &others, size, kind) {
+                    holds.push(h);
                 }
             }
         }
-        let tools = crate::rollball::chain_tools(b, ch, kind, size, feature, ext)?;
+        // A size that varies meets itself at such a corner in a step: each run of edges
+        // between corners sizes itself, and the trim leaves a flat between their ends.
+        if size.varies() && !trims.is_empty() {
+            let (p, _) = trims[0];
+            let (what, hint) = if size.by_position() {
+                (
+                    "whose size follows position",
+                    "give the hole's or boss's corners a radius (`pocket(…, r: 4)`), so its rim runs on smoothly; or give the edges one size".to_string(),
+                )
+            } else {
+                (
+                    "whose size changes along its edges",
+                    format!(
+                        "each edge between such corners would run from {0} to {1} on its own, in a step at every corner: give the corners a radius (`pocket(…, r: 4)`) and the size a direction (`{0}..{1} along x`), so it runs round the rim with no step; or give the edges one size",
+                        crate::fullround::short(size.start),
+                        crate::fullround::short(size.end)
+                    ),
+                )
+            };
+            return Err(KernelError::new(format!(
+                "a {} {what} is not built yet where its edges meet in a corner that turns back, near ({:.2}, {:.2}, {:.2}) (the rim of a sharp-cornered hole or pocket, the foot of a sharp-cornered boss)",
+                kind.name(),
+                p.x,
+                p.y,
+                p.z
+            ))
+            .hint(hint));
+        }
+        let tools = crate::rollball::chain_tools(b, ch, kind, size, feature, ext, &holds)?;
         for tool in tools {
             let mut tool = tool;
             for &(vp, nb) in &trims {
@@ -317,7 +530,17 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
             let acc = if tool.convex { &mut cut } else { &mut add };
             *acc = Some(match acc.take() {
                 None => tool.body,
-                Some(t) => boolean_touching(&t, &tool.body, BoolOp::Union, &touching).map_err(|e| corner(e, kind))?,
+                Some(t) => match boolean_touching(&t, &tool.body, BoolOp::Union, &touching) {
+                    Ok(u) => u,
+                    // Two cutting tools that cross where their contact lines on a common face
+                    // meet (the rounds of two edges into a sharp corner, run on past it) may
+                    // not join; each is cut from the part in turn instead.
+                    Err(_) if tool.convex => {
+                        apart.push(tool.body);
+                        t
+                    }
+                    Err(e) => return Err(corner(e, kind)),
+                },
             });
         }
     }
@@ -358,6 +581,9 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
     }
     let size = sz;
     let mut out = b.clone();
+    for t in &apart {
+        out = boolean_touching(&out, t, BoolOp::Subtract, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
+    }
     if let Some(t) = cut {
         out = boolean_touching(&out, &t, BoolOp::Subtract, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
     }
@@ -732,6 +958,49 @@ fn mitre_at(b: &Body, e: EdgeId, sd: &[Side; 2], v: VertexId, out: Vec3, picked:
         }
     }
     None
+}
+
+/// Where a fillet whose size follows position ends at `v`, a sharp outside corner where it
+/// meets another picked edge (heading `out` of its edge; the box's top corners): the ball
+/// touching this edge's two faces and the other edge's third face, whose size is the size
+/// at its centre. The blends meeting there keep that size past it (see `chain_tools`), so
+/// they end alike, in the mitre of two equal rounds.
+#[allow(clippy::too_many_arguments)]
+fn corner_hold(b: &Body, sd: &[Side; 2], v: VertexId, out: Vec3, others: &[EdgeId], size: Size, kind: BlendKind) -> Option<(Vec3, Vec3, f64)> {
+    if kind != BlendKind::Fillet || !size.by_position() {
+        return None;
+    }
+    let [s1, s2] = sd;
+    if (s1.inward + s2.inward).dot(s1.normal) >= 0.0 {
+        return None;
+    }
+    let p = b.vertices[v.ix()].point;
+    let third = others.iter().find_map(|&o| {
+        let oe = &b.edges[o.ix()];
+        if oe.start != v && oe.end != v {
+            return None;
+        }
+        b.edge_faces(o).into_iter().find(|&f| f != s1.face && f != s2.face)
+    })?;
+    let sf = b.surface_of(third);
+    let uv = sf.project(p);
+    let n3 = sf.normal(uv.x, uv.y) * if b.faces[third.ix()].sense { 1.0 } else { -1.0 };
+    let (n1, n2) = (s1.normal, s2.normal);
+    // The centre lies a ball's size behind each face's plane: c = p - r w, n_i . w = 1.
+    let det = n1.dot(n2.cross(n3));
+    if det.abs() < 1e-6 {
+        return None;
+    }
+    let w = (n2.cross(n3) + n3.cross(n1) + n1.cross(n2)) * (1.0 / det);
+    let mut r = size.at_point(p);
+    for _ in 0..60 {
+        let r2 = size.at_point(p - w * r);
+        if (r2 - r).abs() < 1e-14 * (1.0 + r) {
+            break;
+        }
+        r = r2;
+    }
+    Some((p - w * r, out, r))
 }
 
 /// A flat face across a circle's axis and a round face about that axis (either order).

@@ -1,0 +1,2 @@
+# Panda agent sidecar (panda_agent.py). The app installs this into its own venv.
+claude-agent-sdk==0.2.200

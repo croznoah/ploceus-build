@@ -1,0 +1,5 @@
+[
+ {"id": "u-soap-dish", "judge": true, "steps": ["A soap dish for the edge of a bathroom sink."], "checks": [{"what": "errors"}, {"what": "parts", "range": [1, 2]}]},
+ {"id": "u-tablet-stand", "judge": true, "steps": ["A stand that holds an 11 inch tablet in landscape for watching videos on a desk."], "checks": [{"what": "errors"}]},
+ {"id": "u-sponge", "judge": true, "steps": ["A holder for a kitchen sponge that sits beside the sink."], "checks": [{"what": "errors"}]}
+]

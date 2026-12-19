@@ -1,0 +1,33 @@
+design pattern_lamp "Perforated lampshade for a small E14 bulb"
+
+// Needs: fits over a 45 mm golf-ball bulb on an E14 socket with >=15 mm air all round;
+// top vent for heat; many holes so light throws a dotted pattern on the walls;
+// stands on a base plate; prints as one solid; walls >= 1.6 mm.
+
+param shade_d = 100 in 80..140
+param shade_h = 100 in 80..140
+param wall    = 2 in 1.6..4
+
+part base material PETG {
+  plate = cylinder(d: 120, h: 4)
+}
+
+part lamp reference {
+  socket = cylinder(d: 40, h: 30) at {x: 0, y: 0, z: 4}
+  bulb   = add sphere(d: 45) at {x: 0, y: 0, z: 56}
+}
+
+part shade material PETG {
+  body = tube(od: shade_d, wall: wall, h: shade_h) at {x: 0, y: 0, z: 4}
+  cap  = add cylinder(d: shade_d, h: wall) on body.top
+  vent = cut hole(d: 30) on cap.top through
+  r1 = cut hole(d: 6, depth: 6) on body.outside at around(18, z: 18)
+  r2 = cut hole(d: 3.5, depth: 6) on body.outside at around(18, z: 32, start: 10)
+  r3 = cut hole(d: 6, depth: 6) on body.outside at around(18, z: 46)
+  r4 = cut hole(d: 3.5, depth: 6) on body.outside at around(18, z: 60, start: 10)
+  r5 = cut hole(d: 6, depth: 6) on body.outside at around(18, z: 74)
+  r6 = cut hole(d: 3.5, depth: 6) on body.outside at around(18, z: 88, start: 10)
+}
+
+check single_solid(shade)
+check min_wall(shade) >= 1.6

@@ -1,0 +1,12 @@
+design tray "Bits tray with three compartments"
+
+param len   = 150 in 80..250
+param wid   = 90  in 50..150
+param ht    = 30  in 15..60
+param wall  = 2   in 1.2..4
+
+part tray material PLA {
+  body  = rounded_box(size(len, wid), h: ht, r: 6)
+  room  = cut pocket(inset: wall, depth: ht - wall, r: 4) on body.top
+  walls = add box(wall, wid - 2*wall, h: ht - wall) on room.floor at [{x: -len/6}, {x: len/6}]
+}

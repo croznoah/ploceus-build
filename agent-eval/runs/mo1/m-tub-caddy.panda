@@ -1,0 +1,22 @@
+design tub_caddy "Bathtub rim caddy for a phone and a paperback"
+// Needs: hooks over 20 mm rim (21 mm gap), outside shelf for paperback 110x180x30 lying flat
+// and a phone ~76x9 standing in a slot; arms 5 mm, bridge clear of rim top.
+
+param rim_t = 20
+let gap = rim_t + 1
+
+part tub reference {
+  rim = box(300, rim_t, h: 80) at {x: 0, y: 10, z: -80}
+}
+
+part caddy material PETG {
+  bridge = box(220, 31, h: 5) at {x: 0, y: 10, z: 0.5}
+  inner  = add box(220, 5, h: 46) at {x: 0, y: -3, z: -40}
+  outer  = add box(220, 5, h: 66) at {x: 0, y: 23, z: -60}
+  tray   = add box(220, 125, h: 30) at {x: 0, y: 83, z: -60}
+  book   = cut box(188, 115, depth: 26) on tray.top at {x: -12, y: 85}
+  phone  = cut box(12, 85, depth: 26) on tray.top at {x: 94, y: 85}
+}
+
+check single_solid(caddy)
+check gap(caddy, tub) >= 0.4

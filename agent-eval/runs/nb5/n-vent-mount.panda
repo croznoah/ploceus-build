@@ -1,0 +1,43 @@
+design vent_phone_mount "Phone holder clipping onto a car air vent slat"
+// Needs: phone 75 w x 9 thick held upright, facing driver (-y);
+// vent slats horizontal, 2 mm thick, 12 mm gap; clip fingers go into gaps either side of one slat.
+// Slot between fingers 2.4 mm (0.2 clearance a side); fingers < 12 mm gap; phone cradle has bottom ledge, side walls, front lips.
+
+param slat_t = 2
+param gap = 12
+param phone_w = 75
+param phone_t = 9
+let clr = 0.5
+let slot_h = slat_t + 0.4
+let inner_w = phone_w + 2*clr
+let cav_t = phone_t + 2*clr
+
+part vent reference {
+  slat = box(120, 40, h: slat_t) at {x: 0, y: 20, z: -slat_t/2}
+}
+part vent_up reference {
+  slat = box(120, 40, h: slat_t) at {x: 0, y: 20, z: slat_t/2 + gap}
+}
+part vent_dn reference {
+  slat = box(120, 40, h: slat_t) at {x: 0, y: 20, z: -slat_t/2 - gap - slat_t}
+}
+
+part phone reference {
+  body = box(phone_w, phone_t, h: 150) at {x: 0, y: -6 - cav_t/2, z: -42}
+}
+
+part mount material PETG {
+  plate = box(inner_w + 6, 6, h: 76) at {x: 0, y: -3, z: -45}
+  upper = add box(30, 24, h: 5) at {x: 0, y: 12, z: slot_h/2}
+  lower = add box(30, 24, h: 5) at {x: 0, y: 12, z: -slot_h/2 - 5}
+  ledge = add box(inner_w + 6, cav_t + 3, h: 3) at {x: 0, y: -6 - (cav_t + 3)/2, z: -45}
+  wall_l = add box(3, cav_t + 3, h: 40) at {x: -inner_w/2 - 1.5, y: -6 - (cav_t + 3)/2, z: -42}
+  wall_r = add box(3, cav_t + 3, h: 40) at {x: inner_w/2 + 1.5, y: -6 - (cav_t + 3)/2, z: -42}
+  lip_l = add box(8, 3, h: 40) at {x: -inner_w/2 + 2.5, y: -6 - cav_t - 1.5, z: -42}
+  lip_r = add box(8, 3, h: 40) at {x: inner_w/2 - 2.5, y: -6 - cav_t - 1.5, z: -42}
+  lip_b = add box(inner_w, 3, h: 8) at {x: 0, y: -6 - cav_t - 1.5, z: -42}
+}
+
+check single_solid(mount)
+check volume(mount.upper) > 0 mm3
+// the plate meets the slat edges at y=0 as a backstop (intended contact); fingers stay 6.8 mm clear of the outer slats

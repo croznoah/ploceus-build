@@ -1,0 +1,35 @@
+design cat_phone_stand "Cat phone stand"
+
+// Requirements:
+// - holds a ~75x9x150 mm phone, leaning back 15 deg, screen facing out
+// - cat head front with ears, eyes, nose, whiskers; reads cute
+// - cable gap under phone for charging; stable (wide base)
+// - prints as one solid, walls >= 1.6
+
+param phone_w = 76
+param phone_t = 9.5
+
+part stand material PLA {
+  head   = rounded_box(112, 62, h: 30, r: 16)
+  slot   = cut box(phone_w + 8, phone_t + 1.5, h: 24) on head.top at {y: 8} tilt 15 toward -y
+  back   = add rounded_box(112, 8, h: 80, r: 3) on head.top at {y: 18.5} tilt 15 toward +y
+  ear_l  = add cone(20, 6, 24) on head.top at {x: -45, y: -16}
+  ear_r  = add cone(20, 6, 24) on head.top at {x: 45, y: -16}
+  eyes   = add cylinder(d: 11, h: 2) on head.side(-y) at [{x: -24, z: 20}, {x: 24, z: 20}]
+  pupils = add cylinder(d: 5, h: 1.5) on eyes.top
+  nose   = add cone(10, 6, 3) on head.side(-y) at {x: 0, z: 12}
+  whisk  = add box(22, 1.6, h: 1.6) on head.side(-y) at [{x: -34, z: 9}, {x: 34, z: 9}, {x: -34, z: 5}, {x: 34, z: 5}]
+  cable  = cut box(24, 22, h: 14) on head.bottom at {y: 4}
+  groove = cut box(22, 30, h: 6) on head.bottom at {y: 22}
+}
+
+part phone reference {
+  ph = box(phone_w, phone_t, h: 150) on stand.slot.floor
+  usb = cut port(9, 3.2) on ph.bottom
+}
+
+check plugs_in(phone.usb)
+
+check single_solid(stand)
+check min_wall(stand) >= 1.6
+check looks("cat face from the front: round head, two ears, eyes, nose, whiskers")

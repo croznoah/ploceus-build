@@ -1,0 +1,31 @@
+design snap_case "Case for a 40 x 25 x 8 mm board with tool-free snap cover"
+// Needs: board 40x25x8 fits with 0.3 clearance/side; cover snaps on/off by hand;
+// cover located by plug in cavity; two flexing tabs on the short ends hook into grooves.
+param wall = 2 in 1.6..4
+let floor_t = 1.6
+let cav = size(40.6, 25.6)
+let outer = size(cav.x + 2*wall, cav.y + 2*wall)
+let top_z = floor_t + 9.5
+
+part board reference {
+  pcb = box(40, 25, h: 8) at {x: 0, y: 0, z: floor_t}
+}
+
+part box material PETG {
+  body = box(outer, h: top_z)
+  cavity = cut pocket(inset: wall, depth: 9.5) on body.top
+  groove_p = cut box(12, 1.4, h: 0.7) on body.side(+x) at {z: 6.2}
+  groove_n = cut box(12, 1.4, h: 0.7) on body.side(-x) at {z: 6.2}
+}
+
+part lid material PETG {
+  plate = box(outer.x + 3.4, outer.y, h: 2) at {x: 0, y: 0, z: top_z}
+  plug = add box(40.2, 25.2, h: 1) on plate.bottom
+  tab_p = add box(1.5, 12, h: 5.5) on plate.bottom at {x: outer.x/2 + 0.95}
+  tab_n = add box(1.5, 12, h: 5.5) on plate.bottom at {x: -outer.x/2 - 0.95}
+  hook_p = add box(12, 1.2, h: 0.6) on tab_p.side(-x) at {z: 6.2}
+  hook_n = add box(12, 1.2, h: 0.6) on tab_n.side(+x) at {z: 6.2}
+}
+
+check single_solid(box)
+check single_solid(lid)

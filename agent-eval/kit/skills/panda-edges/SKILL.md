@@ -68,11 +68,58 @@ ramp  = fillet body.top.edges(along: x) 1..4     // radius 1 at the -x end, 4 at
 bevel = chamfer body.top.edges(along: y) 0.5..2  // 0.5 at -y, 2 at +y
 ```
 
-`lo` is at the end toward -x (or -y, -z: along whichever axis the edges run furthest); write `4..1` for the other way. Each chain of edges that runs on smoothly varies from `lo` to `hi` over its whole length; edges meeting at a sharp corner are separate chains, each varying on its own. A closed loop (a hole's rim, a cylinder's top, a rounded outline) has no start or end, so it takes one size (E0520 says so); select part of it instead. `fillet outside` also takes one size.
+`lo` is at the end toward -x (or -y, -z: along whichever axis the edges run furthest); write `4..1` for the other way. Each chain of edges that runs on smoothly varies from `lo` to `hi` over its whole length; edges meeting at a sharp corner are separate chains, each varying on its own. Where they meet in a corner that turns back (the rim of a sharp-cornered hole or pocket, the foot of a sharp-cornered boss) that would leave a step at every corner, so it is refused (E0904): round the corners and use `along`. A closed loop (a hole's rim, a cylinder's top, a rounded outline) has no start or end, so plain `lo..hi` refuses it (E0520): use `along` (below). `fillet outside` takes one size.
+
+### Sizes that follow position: `along`
+
+`lo..hi along x` sets the size by where the round is, not by how far along its edge: `lo` at the picked edges' lowest x, `hi` at their highest, in a straight line between. It works on any set of edges, closed loops included, and is the way to taper a whole outline:
+
+```
+rim  = fillet body.top.edges 1..4 along x        // the whole top rim: 1 mm at -x, 4 mm at +x, smooth all the way round
+soft = fillet outside 1                          // then the rest of the part
+```
+
+- Edges that meet get the same size where they meet, so there are no steps: round corners, sharp corners and the slanted lines on loft sides alike. At a sharp corner (a box's top outline) the two rounds meet in an even mitre.
+- Directions: `along x`, `along -y`, `along z`, or a vector `along [1, 1, 0]`. `4..1 along -x` is the same as `1..4 along x`.
+- The size grows across the edges picked in this feature, so pick the whole outline in one fillet; two fillets with the same `along` over different edges spread their sizes differently.
+- Pick edges that spread along the direction: `along z` on a level top outline is refused (E0520). `along` needs a range (`1 along x` is refused, E0530).
+- Not built yet (E0904): the rim of a sharp-cornered hole or pocket, or the foot of a sharp-cornered boss, where the edges meet in a corner that turns back. Give those corners a radius (`pocket(inset: 10, depth: 8, r: 6)`), or one size.
+
+## Full rounds: `full`
+
+`fillet <face> full` replaces a whole flat face with the round that touches it and both sides across it: a rib's top becomes a half round, a slot's flat end a round end. The radius comes from the width (half of it where the sides are square to the face; a drafted rib's sides give the circle touching all three), so there is no size to give.
+
+```
+rib  = add box(50, 4, h: 10) on body.top
+soft = fillet rib.top full                       // half round, radius 2, along the rib
+slot = cut box(30, 8, h: 5) on body.top
+ends = fillet [slot.side(+x), slot.side(-x)] full // round ends, radius 4
+```
+
+- Pick the face, not its edges (`rib.top`, not `rib.top.edges`). Copies (`at row(3, 12)`) are all rounded.
+- The face must be flat with four straight sides, between two flat sides that run along it. It is rounded across its narrower width; if that fails (the sides there do not close round it) the other way is tried.
+- Refused (E0544): a chamfer, `along`, a face with more or fewer than four sides (`body.top` with a rib on it), sides that do not reach the round's radius past the face (a 40 mm wide top on 10 mm deep sides), and a face whose two sides go opposite ways (a rib's side, between its top and the floor). For those, fillet the edges.
+- The digest gives the radius: `fillet full, radius 2, on 1 face`. The new faces are `<name>.face`.
+
+## Lofts and sweeps
+
+Fillets roll round the outlines of lofts and sweeps, across the slanted lines where a flat side meets a rounded corner: `fillet outside` on `loft(rect(110, 80, r: 12), rect(100, 70, r: 34), h: 25)` or on `loft(rect(40, 40, r: 4), circle(d: 30), h: 25)` rounds every outline edge, and `fillet edges(handle, body) 3` rounds the root of a handle swept from `rect(12, 8, r: 3)`.
+
+Part of an outline, then the rest:
+
+- A fillet along part of such an outline (`taper = fillet edges(body.top, [body.side(-y), body.side(+y)]) 1..4`: the straight middles of the long sides only) stops in a small flat cap where the outline runs on. The digest says how much it covers: `fillet 1..4 on 2 edges (32 mm each, part of the `body.top` outline: 294 mm round)`. If the user meant the whole long side, rounded corners included, that is not it.
+- A later fillet of the rest (`fillet body.top.edges 1`, or `fillet outside 1`) runs on to those caps. Where the sizes match (the taper's 1 mm end against a 1 mm round) the two meet with no step and the cap is gone. Where they differ (the taper's 4 mm end against 1 mm) the cap stays as a visible step: warning W0533 (`rest` meets `taper` in a visible step at 2 ends), and the digest notes it. A step is a defect, not a style: to taper an outline with no step, replace both with one fillet whose size follows position, `fillet body.top.edges 1..4 along x` (above); or give the rest the size it meets.
+- The order does not matter: rounding the corners first and the long sides after gives the same part.
+- A chamfer along part of such an outline is refused (E0904, `the rest of the outline could not be bevelled after it`): chamfers do not run round these outlines. Use a fillet.
 
 ## Not built yet
 
-- Some edges along the sides of a `loft` or `sweep`, where the ball would have to touch a side face beyond its own end: the bottom and top outlines of a loft from a rounded `rect` to a `circle`, and where a swept handle joins a body. E0904 or E0520 names the edge; `fillet outside` leaves these sharp and lists them in W0524. Leave them sharp and tell the user; a loft between matching outlines (`circle` to `circle`) rounds fine.
+Each of these gives E0904 or E0520 naming the edge; `fillet outside` leaves them sharp and lists them in W0524. Use the workaround, or leave them sharp and tell the user.
+
+- A loft or sweep outline with sharp corners where its sides are curved, in some cases (E0904: `an outline that turns a sharp corner between curved side faces`, naming the corner). Built: the square end of `loft(rect(40, 40), circle(d: 30), h: 25)` picked on its own (`fillet body.bottom.edges 2`): the rounds meet in a mitre at each corner and the creases up the sides stay sharp. Not built: `fillet outside` on such a loft (it cannot round the creases, and leaves the outline sharp with them, W0524); an outline whose corner is the tip of a cone-shaped side (`loft(rect(60, 40), rect(40, 30, r: 10), h: 25)` at its bottom corners); a smooth outline crossing such creases (the top of that loft); a handle swept from a plain `rect(12, 8)`. Pick the sharp-cornered outline on its own, or give the outline's corners a radius: `rect(40, 40, r: 4)` (on a convex outline at least twice the fillet), `rect(12, 8, r: 1)`. Sharp corners between flat sides, as in `loft(rect(40, 40), rect(30, 30), h: 20)`, round fine.
+- The edge where one band of a `ruled` loft through three or more outlines meets the next (the crease at the middle outline). Its top and bottom outlines round fine.
+- The top and bottom outlines of a smooth loft through three or more outlines that include a `circle` (`loft(rect(40, 40, r: 4), rect(36, 36, r: 6), circle(d: 30), h: 25)`): its sides crease slightly where they meet. Add `ruled: true`. Smooth lofts between rects only round fine.
+- Chamfers along any of these loft and sweep outlines: use a fillet, or build a tapered box as `rounded_box(110, 80, h: 25, r: 12) draft 11`, whose edges take chamfers and fillets.
 - One fillet along an edge that turns from outside (convex) to inside (concave) part way along: round the two parts in two features.
 
 ## Rounding a part made of several blocks

@@ -8,6 +8,7 @@
 //! Nothing is tessellated: the answer does not depend on mesh resolution.
 
 use crate::topo::{Body, FaceId};
+use crate::memo::FaceMemo;
 use panda_geom::{PCurve, Surface, Vec3, gauss};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
@@ -23,12 +24,15 @@ pub struct MassProps {
 
 pub fn mass_props(b: &Body) -> MassProps {
     let mut acc = [0.0; 5];
-    for f in 0..b.faces.len() {
-        let r = face_integrals(b, FaceId(f as u32));
+    for r in all_face_integrals(b) {
         for k in 0..5 {
             acc[k] += r[k];
         }
     }
+    props_of(acc)
+}
+
+fn props_of(acc: [f64; 5]) -> MassProps {
     let volume = acc[0];
     let centroid = if volume.abs() > 0.0 {
         Vec3 {
@@ -44,6 +48,20 @@ pub fn mass_props(b: &Body) -> MassProps {
         area: acc[4],
         centroid,
     }
+}
+
+/// `mass_props` and `topology` together, from one pass over the faces (each face's
+/// integrals are the expensive part of both).
+pub fn mass_and_topology(b: &Body) -> (MassProps, Topology) {
+    let mut acc = [0.0; 5];
+    let mut vol = vec![0.0; b.shells.len()];
+    for (f, r) in all_face_integrals(b).into_iter().enumerate() {
+        for k in 0..5 {
+            acc[k] += r[k];
+        }
+        vol[b.faces[f].shell.ix()] += r[0];
+    }
+    (props_of(acc), topology_of(b, &vol))
 }
 
 pub fn face_area(b: &Body, f: FaceId) -> f64 {
@@ -69,7 +87,20 @@ pub fn face_area_centroid(b: &Body, f: FaceId) -> (f64, Vec3) {
 }
 
 /// [volume part, x moment, y moment, z moment, area] contributed by one face.
+///
+/// Remembered by the face's content (see `memo`).
+static FACE_INTEGRALS: FaceMemo<[f64; 5]> = FaceMemo::new(100_000);
+
 fn face_integrals(b: &Body, f: FaceId) -> [f64; 5] {
+    FACE_INTEGRALS.get(b, f, || integrate_face_integrals(b, f))
+}
+
+/// `face_integrals` of every face, in order (new faces integrated in parallel).
+fn all_face_integrals(b: &Body) -> Vec<[f64; 5]> {
+    FACE_INTEGRALS.get_all(b, |f| integrate_face_integrals(b, f))
+}
+
+fn integrate_face_integrals(b: &Body, f: FaceId) -> [f64; 5] {
     integrate_face(b, f, |p, n, sign| {
         let pn = p.dot(n);
         [
@@ -88,8 +119,7 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
     let s = b.surface_of(f).clone();
     let sign = if face.sense { 1.0 } else { -1.0 };
     let integrand = |u: f64, v: f64| -> [f64; 5] {
-        let p = s.eval(u, v);
-        let (su, sv) = s.derivs(u, v);
+        let (p, su, sv) = s.eval_derivs(u, v);
         g(p, su.cross(sv), sign)
     };
     // Integrands are polynomial along straight (u, v) directions of planes and along the
@@ -199,8 +229,8 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
                 _ => (((t1 - t0).abs() / FRAC_PI_4).ceil() as usize).clamp(1, 64),
             };
             let along = |t: f64| {
-                let uv = pc.eval(t);
-                let dv = pc.deriv(t).y;
+                let (uv, d) = pc.eval_deriv(t);
+                let dv = d.y;
                 let mut v = q(uv.x, uv.y);
                 for x in &mut v {
                     *x *= dv;
@@ -217,18 +247,21 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
                 // A marched curve has a knot every few tenths of a millimetre, and is smooth to
                 // within its fit across them (C1, with second derivatives jumping only by the
                 // fit's error): a few spans per Gauss rule keep the integral as exact.
-                if inner.len() > 48 {
+                if inner.len() > 48 && !matches!(pc, PCurve::Line { .. }) {
                     let stride = inner.len().div_ceil(48);
                     inner = inner.into_iter().skip(stride - 1).step_by(stride).collect();
                 }
-                if let (Surface::Spline(sp), PCurve::OnSurface { .. }) = (&s, pc) {
+                if let Surface::Spline(sp) = &s {
                     // Where the pcurve crosses the face's knot lines, found on a sampling.
                     let n = 64;
                     // Only where knots are few (exact rational faces, whose spans join with a
-                    // kink in the integrand): a fitted face's many knots join smoothly enough.
-                    let few = |k: Vec<f64>| if k.len() <= 64 { k } else { Vec::new() };
-                    let ku = few(sp.breaks(true, f64::NEG_INFINITY, f64::INFINITY));
-                    let kv = few(sp.breaks(false, f64::NEG_INFINITY, f64::INFINITY));
+                    // kink in the integrand): a fitted face's many knots join smoothly enough,
+                    // except where they are repeated to the degree (its speed jumps there).
+                    let few = |k: Vec<f64>, kn: &[f64], d: usize| {
+                        if k.len() <= 64 { k } else { k.into_iter().filter(|x| kn.iter().filter(|y| *y == x).count() >= d).collect() }
+                    };
+                    let ku = few(sp.breaks(true, f64::NEG_INFINITY, f64::INFINITY), &sp.ku, sp.du);
+                    let kv = few(sp.breaks(false, f64::NEG_INFINITY, f64::INFINITY), &sp.kv, sp.dv);
                     let mut prev = pc.eval(lo);
                     for k in 1..=n {
                         let t = lo + (hi - lo) * k as f64 / n as f64;
@@ -285,13 +318,13 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
                     let t_of = |w: f64| e + (m - e) * w * w;
                     let half = integrate5(0.0, 1.0, pieces.max(8), |w| {
                         let t = t_of(w);
-                        let uv = pc.eval(t);
+                        let (uv, d) = pc.eval_deriv(t);
                         // dv/dw, from the curve's derivative; where two section branches cross
                         // (equal cylinders) that derivative is ill-conditioned next to the
                         // crossing, so it is checked against a difference quotient in w (smooth
                         // after the substitution) and replaced by it when they disagree.
                         let jac = 2.0 * (m - e) * w;
-                        let exact = pc.deriv(t).y * jac;
+                        let exact = d.y * jac;
                         let h = 1e-5;
                         let fd = (pc.eval(t_of(w + h)).y - pc.eval(t_of(w - h)).y) / (2.0 * h);
                         let dv = if (exact - fd).abs() <= 1e-4 * (1.0 + fd.abs()) { exact } else { fd };
@@ -364,7 +397,10 @@ pub fn shell_volumes(b: &Body) -> Vec<f64> {
 }
 
 pub fn topology(b: &Body) -> Topology {
-    let vol = shell_volumes(b);
+    topology_of(b, &shell_volumes(b))
+}
+
+fn topology_of(b: &Body, vol: &[f64]) -> Topology {
     let solids = vol.iter().filter(|v| **v > 0.0).count();
     let voids = vol.len() - solids;
     // Euler-Poincare over all shells: V - E + sum over faces of chi(face) = 2 (shells - genus),

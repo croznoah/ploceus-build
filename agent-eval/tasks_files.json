@@ -1,0 +1,67 @@
+[
+ {
+  "id": "x-split-edit",
+  "judge": true,
+  "start": "runs/hb6-opus/h-edit-enclosure.panda",
+  "steps": [
+   "Split this design into files: each printed part in its own file, the board in its own file, the shared sizes in a params file, and design.panda putting them together. The parts themselves should not change.",
+   "Make the lid 0.5 mm thicker and add a 12 mm round cable hole in the box's -x wall, centred on the board's height."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "parts",
+    "range": [
+     2,
+     2
+    ]
+   }
+  ]
+ },
+ {
+  "id": "x-gears-edit",
+  "judge": true,
+  "start_dir": "fixtures/gear_files",
+  "steps": [
+   "Change the small gear to 14 teeth, keep the two gears meshing properly, and give both gears a 5 mm bore with a flat for a D shaft."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "parts",
+    "range": [
+     2,
+     2
+    ]
+   }
+  ]
+ },
+ {
+  "id": "x-desk-files",
+  "judge": true,
+  "steps": [
+   "Design a modular desk organizer: a base tray about 200 x 100 mm with a grid of sockets, and three modules that plug into any socket: a pen cup, a business card holder and an upright phone stand. All modules must use the same plug so they fit any socket. Keep each module in its own file so I can change and reprint them separately.",
+   "Space the tray's sockets 10 mm further apart in both directions. Every module must still sit in its socket."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "parts",
+    "range": [
+     4,
+     4
+    ]
+   },
+   {
+    "what": "no_code",
+    "code": "W0520"
+   }
+  ]
+ }
+]

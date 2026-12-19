@@ -1,0 +1,903 @@
+[
+ {
+  "id": "n-spacer",
+  "kind": "simple",
+  "judge": true,
+  "steps": [
+   "A round spacer: 20 mm across, 12 mm tall, with an 8.5 mm hole through the middle and a 1 mm chamfer on both outer edges."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "size_z",
+    "range": [
+     11.9,
+     12.1
+    ]
+   },
+   {
+    "probe": [
+     [
+      0,
+      0,
+      6
+     ]
+    ],
+    "expect": "outside",
+    "any": true
+   }
+  ]
+ },
+ {
+  "id": "n-wallplate",
+  "kind": "simple",
+  "judge": true,
+  "steps": [
+   "A cover plate for a hole in the wall, 120 by 80 mm and 3 mm thick, with rounded corners and two countersunk screw holes 100 mm apart."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   }
+  ]
+ },
+ {
+  "id": "n-coasters",
+  "kind": "simple",
+  "judge": true,
+  "steps": [
+   "Four round coasters, 90 mm across, and a little holder they stack in."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-fan-duct",
+  "kind": "complex",
+  "judge": true,
+  "steps": [
+   "An adapter from a 120 mm PC fan to a 50 mm hose, with 2 mm walls. The fan's screw holes are 105 mm apart, for M4 screws, and the hose pushes over the round end."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   }
+  ]
+ },
+ {
+  "id": "n-battery-box",
+  "kind": "complex",
+  "judge": true,
+  "steps": [
+   "A box for four AA cells side by side (each is 14.5 mm across and 50.5 mm long), with a lid that slides in along grooves and a small hole for the wires."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "parts",
+    "range": [
+     2,
+     3
+    ]
+   }
+  ]
+ },
+ {
+  "id": "n-screwdriver-rack",
+  "kind": "complex",
+  "judge": true,
+  "steps": [
+   "A wall rack for six screwdrivers. Their shafts are 3, 4, 5, 6, 6 and 8 mm thick and the handles are up to 30 mm across, so they hang by the handle. Two screws hold it to the wall."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-vibe-succulent",
+  "kind": "vague",
+  "judge": true,
+  "steps": [
+   "something cute to hold a little succulent on my windowsill"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-vibe-desk",
+  "kind": "vague",
+  "judge": true,
+  "steps": [
+   "my desk is a mess of pens, sticky notes and my phone. make something to sort it out"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-vibe-coffee",
+  "kind": "vague",
+  "judge": true,
+  "steps": [
+   "a little gift for a friend who's really into coffee"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-rod-edit",
+  "kind": "edit",
+  "start_dir": "refs2/rod",
+  "judge": true,
+  "steps": [
+   "My rod is actually 32 mm, not 25.",
+   "Make it so the rod can be lifted out from above instead of being threaded in from the end.",
+   "It sticks out too far from the wall: bring the rod 15 mm closer."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   }
+  ]
+ },
+ {
+  "id": "n-tray-edit",
+  "kind": "edit",
+  "start_dir": "refs2/tray",
+  "judge": true,
+  "steps": [
+   "Make these trays stack on top of each other without sliding around.",
+   "Engrave BITS on the front.",
+   "Split the right compartment in two, front and back."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   }
+  ]
+ },
+ {
+  "id": "n-holder-edit",
+  "kind": "edit",
+  "judge": true,
+  "steps": [
+   "A block that holds six AA batteries standing up.",
+   "Make room for four AAA batteries too.",
+   "I want to hang it on the wall now."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   }
+  ]
+ },
+ {
+  "id": "n-pen-chain",
+  "kind": "edit",
+  "judge": true,
+  "steps": [
+   "A pen cup.",
+   "Make it hexagonal instead.",
+   "Add a small drawer in the bottom for paper clips.",
+   "Give the outside a woven basket look."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "parts",
+    "range": [
+     2,
+     2
+    ]
+   }
+  ]
+ },
+ {
+  "id": "n-vent-mount",
+  "kind": "complex",
+  "judge": true,
+  "steps": [
+   "A phone holder that clips onto a car air vent. The phone is 75 mm wide and 9 mm thick, and the vent slats are 2 mm thick with 12 mm between them."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-vibe-lamp",
+  "kind": "vague",
+  "judge": true,
+  "steps": [
+   "a lampshade for a small bulb that throws a cool pattern on the walls"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-rod-strong",
+  "kind": "edit",
+  "start_dir": "refs2/rod",
+  "judge": true,
+  "steps": [
+   "Mine snapped where the arm meets the plate. Make it stronger without making it stick out any further."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "what": "size_y",
+    "range": [
+     90,
+     95
+    ]
+   }
+  ]
+ },
+ {
+  "id": "n-marble-run",
+  "kind": "vague",
+  "judge": true,
+  "steps": [
+   "a little marble run for 16 mm marbles that sits on a shelf"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-fidget",
+  "kind": "vague",
+  "judge": true,
+  "steps": [
+   "make me a fidget toy I can print in one go"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-magnet-box",
+  "kind": "complex",
+  "judge": true,
+  "steps": [
+   "A small box for SD cards with a lid that snaps shut with two 10 x 3 mm disc magnets pressed into the lid and the box."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "parts",
+    "range": [
+     2,
+     6
+    ]
+   }
+  ]
+ },
+ {
+  "id": "n-dice-tall",
+  "kind": "edit",
+  "start_dir": "refs2/dice",
+  "judge": true,
+  "steps": [
+   "Make the tower twice as tall, and make sure it still doesn't tip over when a die hits the walls."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-enc-led",
+  "kind": "edit",
+  "start_dir": "refs2/enc",
+  "judge": true,
+  "steps": [
+   "Add a 5 mm LED on the board, near the corner opposite the USB, shining up through a hole in the lid.",
+   "Add a slot in the +x end for a micro SD card that sits in a holder on the board at that end."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-tray-drawer",
+  "kind": "edit",
+  "start_dir": "refs2/tray",
+  "judge": true,
+  "steps": [
+   "It has to fit in a drawer that is 120 x 80 x 25 mm inside. Keep the three compartments."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "size_x",
+    "range": [
+     60,
+     120
+    ]
+   },
+   {
+    "what": "size_y",
+    "range": [
+     40,
+     80
+    ]
+   },
+   {
+    "what": "size_z",
+    "range": [
+     5,
+     25
+    ]
+   }
+  ]
+ },
+ {
+  "id": "n-tray-lid",
+  "kind": "edit",
+  "start_dir": "refs2/tray",
+  "judge": true,
+  "steps": [
+   "Add a lid on a hinge along the back edge, so the bits don't spill when I carry it."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "parts",
+    "range": [
+     2,
+     4
+    ]
+   }
+  ]
+ },
+ {
+  "id": "n-gearbox",
+  "kind": "complex",
+  "judge": true,
+  "steps": [
+   "A small gearbox: a 12-tooth pinion on a 5 mm motor shaft drives a 36-tooth gear, module 1. The output shaft is 8 mm and turns in two 608 bearings. Put it all in a two-part housing that screws together."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "parts",
+    "range": [
+     4,
+     12
+    ]
+   }
+  ]
+ },
+ {
+  "id": "n-desk-clamp",
+  "kind": "complex",
+  "judge": true,
+  "steps": [
+   "A clamp that holds a 10 mm rod upright at the edge of a desk. The desk top is up to 40 mm thick, and the clamp tightens with an M8 bolt from underneath."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-keys-chain",
+  "kind": "edit",
+  "judge": true,
+  "steps": [
+   "something by the front door for my keys",
+   "it should hold the mail too",
+   "make it look less boring"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-enc-hinge",
+  "kind": "edit",
+  "start_dir": "refs2/enc",
+  "judge": true,
+  "steps": [
+   "Replace the four lid screws with a hinge along the back edge and a snap catch at the front."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-snap-cover",
+  "kind": "complex",
+  "judge": true,
+  "steps": [
+   "A case for a 40 x 25 x 8 mm board with a cover that snaps on and off without tools."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "parts",
+    "range": [
+     2,
+     5
+    ]
+   }
+  ]
+ },
+ {
+  "id": "n-vibe-headphone",
+  "kind": "vague",
+  "judge": true,
+  "steps": [
+   "a headphone stand that doesn't look like everyone else's"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-gear-ratio",
+  "kind": "edit",
+  "start_dir": "refs2/gearbox",
+  "judge": true,
+  "steps": [
+   "Change it to 4:1, keeping module 1 and the same motor and bearings. The housing can grow if it has to."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-pill-box",
+  "kind": "complex",
+  "judge": true,
+  "steps": [
+   "A weekly pill organiser: seven compartments in a row, each with its own lid that flips open on a print-in-place hinge."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-vibe-cables",
+  "kind": "vague",
+  "judge": true,
+  "steps": [
+   "the cables behind my tv are a nightmare, can you make something"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-vibe-toy",
+  "kind": "vague",
+  "judge": true,
+  "steps": [
+   "a toy for my 4 year old with parts that move, printed in one piece"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-enc-snap",
+  "kind": "edit",
+  "start_dir": "refs2/enc",
+  "judge": true,
+  "steps": [
+   "I don't want screws on the lid. Make it snap on, and still come off without tools."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-soap-dish",
+  "kind": "simple",
+  "judge": true,
+  "steps": [
+   "A soap dish for the edge of a sink: about 110 x 80 mm, with raised ribs so the bar sits above the water and slots so the water drains out underneath."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   },
+   {
+    "what": "solids",
+    "range": [
+     1,
+     1
+    ]
+   }
+  ]
+ },
+ {
+  "id": "n-vibe-rocket",
+  "kind": "vibe",
+  "judge": true,
+  "steps": [
+   "make me a cool little rocket pencil holder for my kid's desk, something fun"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-toy-roll-edit",
+  "kind": "edit",
+  "judge": true,
+  "start_dir": "refs2/toy",
+  "steps": [
+   "The car scrapes along the floor instead of rolling. Fix it so it rolls on its wheels, without making the car taller than it is now."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-drawer-unit",
+  "kind": "complex",
+  "judge": true,
+  "steps": [
+   "A small desk organiser with two drawers that slide in and out, about 120 mm wide, 100 deep and 90 tall. Each drawer has a pull, and something that stops it falling out when pulled all the way."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-vibe-feeder",
+  "kind": "vibe",
+  "judge": true,
+  "steps": [
+   "something cute to hang off a branch so birds can eat seeds from it"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-enc-fan",
+  "kind": "edit",
+  "judge": true,
+  "start_dir": "refs2/enc",
+  "steps": [
+   "Add a 30 mm fan to the lid: a grille over it so fingers can't touch the blades, and screw holes for the fan's mounting holes."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-drawer-deeper",
+  "kind": "edit",
+  "judge": true,
+  "start_dir": "refs2/drawer",
+  "steps": [
+   "Make the drawers 20 mm deeper, and put a slot on each drawer front where a small paper label can slide in."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-vibe-bookend",
+  "kind": "vibe",
+  "judge": true,
+  "steps": [
+   "bookends that look like little mountains, heavy enough feeling to hold up paperbacks"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-coat-hook",
+  "kind": "simple",
+  "judge": true,
+  "steps": [
+   "A coat hook that screws to the wall with two screws, strong enough for a heavy winter coat."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-vibe-cat-stand",
+  "kind": "vibe",
+  "judge": true,
+  "steps": [
+   "phone stand shaped like a cat, cute but actually usable"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-bar-mount",
+  "kind": "complex",
+  "judge": true,
+  "steps": [
+   "A clamp that goes around a 25 mm bike handlebar and has a two-prong action-camera mount on top. One bolt with a nut tightens the clamp onto the bar."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-vibe-tablet",
+  "kind": "vibe",
+  "judge": true,
+  "steps": [
+   "something to hold my tablet up in the kitchen so I can read recipes while cooking"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-hook-double",
+  "kind": "edit",
+  "judge": true,
+  "start_dir": "refs2/hook",
+  "steps": [
+   "Make it a double hook: a second, smaller hook below the first for a scarf or a bag, without changing the screw holes."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-cable-grommet",
+  "kind": "simple",
+  "judge": true,
+  "steps": [
+   "A desk cable grommet for a 60 mm hole in a 25 mm thick desk: a flanged sleeve and a cap with a slot for the cables."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-vibe-planter",
+  "kind": "vibe",
+  "judge": true,
+  "steps": [
+   "self watering pot for herbs on my windowsill, I always forget to water them"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-bar-shim",
+  "kind": "edit",
+  "judge": true,
+  "start_dir": "refs2/barmount",
+  "steps": [
+   "Change the clamp to fit a 31.8 mm bar, and add a separate shim that sits inside the clamp so it still fits a 25 mm bar."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-spice-shelf",
+  "kind": "simple",
+  "judge": true,
+  "steps": [
+   "A small wall shelf, 200 mm wide, for spice jars, with a lip along the front so they don't slide off. It screws to the wall."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-key-holder",
+  "kind": "simple",
+  "judge": true,
+  "steps": [
+   "A wall key holder with 4 hooks and a small shelf on top for my wallet. Screws to the wall."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-spice-rail-edit",
+  "kind": "edit",
+  "judge": true,
+  "start_dir": "refs2/spice",
+  "steps": [
+   "The jars keep tipping forward over the lip when I grab one. Make it so they can't, and make the shelf hold two rows of jars instead of one."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-vibe-junk",
+  "kind": "vibe",
+  "judge": true,
+  "steps": [
+   "need something for my desk to put all my junk in, pens, cables, sticky notes, my airpods case"
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-charge-dock",
+  "kind": "complex",
+  "judge": true,
+  "steps": [
+   "A charging dock for my nightstand: my phone stands up in it while charging over USB-C, and there's a spot for my earbuds case next to it (also USB-C). The cables should come out the back neatly."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "n-junk-phone-edit",
+  "kind": "edit",
+  "judge": true,
+  "start_dir": "refs2/junk",
+  "steps": [
+   "Add a spot at the back where my phone can stand up and charge while it sits on the desk."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ }
+]

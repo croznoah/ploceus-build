@@ -60,7 +60,7 @@ pub const ASSUMED: &str = "PLA (assumed)";
 /// A part that names no material is taken as PLA and labelled "PLA (assumed)"; a material we
 /// do not know, or a part that did not build, gives `None`.
 pub fn mass_of(part: &PartModel) -> Option<(f64, &'static str)> {
-    let body = part.body.as_ref()?;
+    let volume = part.mass_props()?.volume; // mm³
     let (m, name) = match &part.material {
         Some(n) => {
             let m = lookup(n)?;
@@ -68,7 +68,6 @@ pub fn mass_of(part: &PartModel) -> Option<(f64, &'static str)> {
         }
         None => (lookup("PLA")?, ASSUMED),
     };
-    let volume = panda_kernel::mass_props(body).volume; // mm³
     Some((volume * m.density / 1000.0, name))
 }
 

@@ -26,8 +26,11 @@ pub enum Item {
     Require { expr: Expr, source: Option<String>, span: Span },
     /// `hardware M3x14 countersunk x4 at lid.screws nut: box.nuts "note"`
     Hardware { words: Vec<String>, count: u32, clauses: Vec<Clause>, note: Option<String>, span: Span },
-    /// `use "lib/fasteners.panda"`: the components of another file.
+    /// `use "params.panda"`: the components, params, lets and sketches of another file.
     Use { path: String, span: Span },
+    /// `include "parts/gear.panda" (teeth: 24) as gear_a at {x: 30}`: the parts of another
+    /// design file, built here with these params, named and placed.
+    Include { path: String, args: Vec<Arg>, name: Option<Ident>, clauses: Vec<Clause>, span: Span },
     /// `sketch name { a = point(0, 0) … horizontal(a, b) … outline(a, b, c) }`: points
     /// placed by constraints, solved into an outline.
     Sketch { name: Ident, lines: Vec<(Option<Ident>, Expr)>, span: Span },
@@ -179,6 +182,7 @@ impl Item {
             | Item::Require { span, .. }
             | Item::Hardware { span, .. }
             | Item::Use { span, .. }
+            | Item::Include { span, .. }
             | Item::Sketch { span, .. } => *span,
             Item::Param(p) => p.span,
             Item::Part(p) => p.span,

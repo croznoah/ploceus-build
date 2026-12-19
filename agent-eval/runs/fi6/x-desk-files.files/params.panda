@@ -1,0 +1,12 @@
+// Shared by tray and all modules: the plug/socket standard.
+param fit        = 0.3 in 0.2..0.5 @fdm   // clearance per side
+param plug_d     = 14 in 10..20
+param plug_h     = 8 in 5..10
+param pitch      = 60 in 50..70            // socket spacing, x and y
+let   socket_d    = plug_d + 2*fit
+let   socket_depth = plug_h + 0.5
+
+// the one plug every module uses (round, so it fits any orientation)
+component plug(d, h) {
+  stem = cylinder(d: d, h: h)
+}

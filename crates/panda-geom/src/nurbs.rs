@@ -8,9 +8,11 @@
 //! A closed curve has the parameter domain [0, 2pi] and wraps around, like a circle, so the
 //! code that handles periodic curves handles it unchanged.
 
+use crate::fingerprint::Fingerprint;
 use crate::frame::{Frame, Mirror};
 use crate::vec::{Vec2, Vec3, v3};
 use std::f64::consts::TAU;
+use std::sync::Arc;
 use std::ops::{Add, Mul, Sub};
 
 pub trait Pt: Copy + Add<Output = Self> + Sub<Output = Self> + Mul<f64, Output = Self> + Default {}
@@ -52,6 +54,33 @@ pub fn find_span(p: usize, knots: &[f64], n: usize, t: f64) -> usize {
 /// Basis functions and their derivatives up to order `nd` (<= 2) at t in span `i`:
 /// ders[k][j] is the k-th derivative of N_{i-p+j}.
 pub fn ders_basis(i: usize, t: f64, p: usize, nd: usize, knots: &[f64]) -> [[f64; MAX_DEG + 1]; 3] {
+    // The same steps with the degree and order known when compiled (fully unrolled).
+    macro_rules! by_order {
+        ($p:literal) => {
+            match nd {
+                0 => ders_basis_n::<$p, 0>(i, t, knots),
+                1 => ders_basis_n::<$p, 1>(i, t, knots),
+                _ => ders_basis_n::<$p, 2>(i, t, knots),
+            }
+        };
+    }
+    match p {
+        1 => by_order!(1),
+        2 => by_order!(2),
+        3 => by_order!(3),
+        4 => by_order!(4),
+        5 => by_order!(5),
+        _ => ders_basis_any(i, t, p, nd, knots),
+    }
+}
+
+#[inline(always)]
+fn ders_basis_n<const P: usize, const ND: usize>(i: usize, t: f64, knots: &[f64]) -> [[f64; MAX_DEG + 1]; 3] {
+    ders_basis_any(i, t, P, ND, knots)
+}
+
+#[inline(always)]
+fn ders_basis_any(i: usize, t: f64, p: usize, nd: usize, knots: &[f64]) -> [[f64; MAX_DEG + 1]; 3] {
     let mut ndu = [[0.0; MAX_DEG + 1]; MAX_DEG + 1];
     let mut left = [0.0; MAX_DEG + 1];
     let mut right = [0.0; MAX_DEG + 1];
@@ -589,6 +618,80 @@ pub struct SplineSurface {
     /// Blocks of BLOCK x BLOCK grid samples: (centre, radius, first i, first j). A large
     /// grid (a fitted sweep) is searched block by block, nearest first.
     blocks: Vec<(Vec3, f64, usize, usize)>,
+    /// The surface this one carries on past its edges (`extended`): the same surface, with
+    /// the same parameters, over a larger domain.
+    pub base: Option<Arc<SplineSurface>>,
+    /// Results of `project`, by the point's bits.
+    memo: ProjMemo,
+}
+
+/// `project` is a pure function of the surface and the point, and the same points come back
+/// many times (a face's pcurves are sampled at the same parameters by every test that needs
+/// its outline), so its answers are kept. Not part of the surface's value: a clone starts
+/// empty and equality ignores it.
+#[derive(Default)]
+struct ProjMemo([std::sync::Mutex<ProjMap>; PROJ_SHARDS]);
+
+type ProjMap = std::collections::HashMap<[u64; 3], Vec2, std::hash::BuildHasherDefault<BitsHasher>>;
+
+/// Separately locked parts (by the point's bits), so threads projecting onto one surface
+/// seldom wait for each other.
+const PROJ_SHARDS: usize = 8;
+
+/// Entries kept per part before it starts over (about 40 bytes each).
+const PROJ_MEMO_MAX: usize = 1 << 14;
+
+impl ProjMemo {
+    fn shard(&self, k: &[u64; 3]) -> &std::sync::Mutex<ProjMap> {
+        let h = (k[0] ^ k[1].rotate_left(21) ^ k[2].rotate_left(42)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        &self.0[(h >> 61) as usize % PROJ_SHARDS]
+    }
+    fn get(&self, k: &[u64; 3]) -> Option<Vec2> {
+        self.shard(k).lock().ok()?.get(k).copied()
+    }
+    fn put(&self, k: [u64; 3], uv: Vec2) {
+        if let Ok(mut m) = self.shard(&k).lock() {
+            if m.len() >= PROJ_MEMO_MAX {
+                m.clear();
+            }
+            m.insert(k, uv);
+        }
+    }
+}
+impl Clone for ProjMemo {
+    fn clone(&self) -> Self {
+        ProjMemo::default()
+    }
+}
+impl PartialEq for ProjMemo {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl std::fmt::Debug for ProjMemo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ProjMemo")
+    }
+}
+
+/// A cheap hasher for float bit patterns (multiply and rotate per word).
+#[derive(Default)]
+pub(crate) struct BitsHasher(u64);
+impl std::hash::Hasher for BitsHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u64(b as u64);
+        }
+    }
+    fn write_u64(&mut self, x: u64) {
+        self.0 = (self.0.rotate_left(5) ^ x).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_usize(&mut self, x: usize) {
+        self.write_u64(x as u64);
+    }
 }
 
 const BLOCK: usize = 8;
@@ -601,7 +704,7 @@ impl SplineSurface {
         assert_eq!(kv.len(), nv + dv + 1);
         assert_eq!(ctrl.len(), nu * nv);
         assert!(weights.is_empty() || weights.len() == ctrl.len());
-        let mut s = SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: Vec::new(), gnu: 0, gnv: 0, blocks: Vec::new() };
+        let mut s = SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: Vec::new(), gnu: 0, gnv: 0, blocks: Vec::new(), base: None, memo: ProjMemo::default() };
         let us = sample_params(&s.ku, s.du, s.nu, 3);
         let vs = sample_params(&s.kv, s.dv, s.nv, 3);
         let mut g = Vec::with_capacity(us.len() * vs.len());
@@ -696,6 +799,38 @@ impl SplineSurface {
         s
     }
 
+    /// S and its first partial derivatives (S_u, S_v): cheaper than `derivs`.
+    pub fn derivs1(&self, u: f64, v: f64) -> (Vec3, Vec3, Vec3) {
+        let (u, v) = self.wrap(u, v);
+        let su = find_span(self.du, &self.ku, self.nu, u);
+        let sv = find_span(self.dv, &self.kv, self.nv, v);
+        let bu = ders_basis(su, u, self.du, 1, &self.ku);
+        let bv = ders_basis(sv, v, self.dv, 1, &self.kv);
+        let rational = !self.weights.is_empty();
+        let (mut a, mut au, mut av) = (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO);
+        let (mut w, mut wu, mut wv) = (0.0, 0.0, 0.0);
+        for i in 0..=self.du {
+            let ii = su - self.du + i;
+            for j in 0..=self.dv {
+                let idx = ii * self.nv + sv - self.dv + j;
+                let wi = if rational { self.weights[idx] } else { 1.0 };
+                let p = self.ctrl[idx] * wi;
+                let (f, fu, fv) = (bu[0][i] * bv[0][j], bu[1][i] * bv[0][j], bu[0][i] * bv[1][j]);
+                a = a + p * f;
+                au = au + p * fu;
+                av = av + p * fv;
+                w += wi * f;
+                wu += wi * fu;
+                wv += wi * fv;
+            }
+        }
+        if !rational {
+            return (a, au, av);
+        }
+        let s = a * (1.0 / w);
+        (s, (au - s * wu) * (1.0 / w), (av - s * wv) * (1.0 / w))
+    }
+
     pub fn eval(&self, u: f64, v: f64) -> Vec3 {
         let (u, v) = self.wrap(u, v);
         let su = find_span(self.du, &self.ku, self.nu, u);
@@ -719,6 +854,16 @@ impl SplineSurface {
 
     /// Parameters of the closest point: the nearest grid samples, polished by Newton.
     pub fn project(&self, p: Vec3) -> Vec2 {
+        let key = [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
+        if let Some(uv) = self.memo.get(&key) {
+            return uv;
+        }
+        let uv = self.project_search(p);
+        self.memo.put(key, uv);
+        uv
+    }
+
+    fn project_search(&self, p: Vec3) -> Vec2 {
         let mut best: Vec<(f64, usize)> = Vec::with_capacity(4);
         let consider = |k: usize, best: &mut Vec<(f64, usize)>| {
             let d = self.grid[k].2.distance(p);
@@ -733,9 +878,24 @@ impl SplineSurface {
                 consider(k, &mut best);
             }
         } else {
-            let mut order: Vec<(f64, usize)> = self.blocks.iter().enumerate().map(|(b, x)| ((p.distance(x.0) - x.1).max(0.0), b)).collect();
-            order.sort_by(|a, b| a.0.total_cmp(&b.0));
-            for (lb, b) in order {
+            // Blocks nearest first (equal distances in block order); usually only the first
+            // few are visited, so they come off a heap rather than a full sort.
+            #[derive(PartialEq)]
+            struct Near(f64, usize);
+            impl Eq for Near {}
+            impl PartialOrd for Near {
+                fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+                    Some(self.cmp(o))
+                }
+            }
+            impl Ord for Near {
+                fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+                    // Reversed: BinaryHeap pops its greatest.
+                    o.0.total_cmp(&self.0).then(o.1.cmp(&self.1))
+                }
+            }
+            let mut order: std::collections::BinaryHeap<Near> = self.blocks.iter().enumerate().map(|(b, x)| Near((p.distance(x.0) - x.1).max(0.0), b)).collect();
+            while let Some(Near(lb, b)) = order.pop() {
                 if best.len() == 3 && lb > best[2].0 {
                     break;
                 }
@@ -759,6 +919,7 @@ impl SplineSurface {
         Vec2 { x: u, y: v }
     }
 
+
     pub fn newton_project(&self, p: Vec3, u: f64, v: f64) -> (f64, f64) {
         self.newton_project_past(p, u, v, 0.0)
     }
@@ -770,7 +931,20 @@ impl SplineSurface {
         let (va, vb) = self.domain_v();
         let (mu, mv) = ((ub - ua) * margin, (vb - va) * margin);
         let (ua, ub, va, vb) = (ua - mu, ub + mu, va - mv, vb + mv);
-        for _ in 0..40 {
+        // Each step depends only on (u, v): a state seen before means the steps go round
+        // a cycle (round-off keeping them from settling) until the 40 run out. The state
+        // they end on is then known without taking them.
+        const STEPS: usize = 40;
+        let mut seen = [(0u64, 0u64); STEPS + 1];
+        for it in 0..STEPS {
+            let key = (u.to_bits(), v.to_bits());
+            if let Some(back) = (1..=it.min(16)).find(|&k| seen[it - k] == key) {
+                // States repeat with period `back` from step it - back on.
+                let at = it - back + (STEPS - (it - back)) % back;
+                let (bu, bv) = seen[at];
+                return (f64::from_bits(bu), f64::from_bits(bv));
+            }
+            seen[it] = key;
             let d = self.derivs(u, v);
             let r = d[0][0] - p;
             let (su, sv) = (d[1][0], d[0][1]);
@@ -869,6 +1043,75 @@ impl SplineSurface {
         SplineSurface::new(self.du, self.dv, ku, self.kv.clone(), self.nu, self.nv, ctrl, w, self.closed_u, self.closed_v, self.tol)
     }
 
+    /// The same surface carried on past its open edges: by `ext` (parameter lengths: u start,
+    /// u end, v start, v end) on each end span's own polynomial, so it is smooth (C2 and
+    /// more) across the old edge and has the same parameters as `this` inside the old domain.
+    /// Each end span is made a Bezier piece by knot insertion, and the piece is carried on by
+    /// de Casteljau's construction past its end. `None` where an end span is too short to
+    /// carry on that far, or a weight would fall to zero. A closed direction is not extended.
+    pub fn extended(this: &Arc<SplineSurface>, ext: [f64; 4]) -> Option<SplineSurface> {
+        let rational = !this.weights.is_empty();
+        let (nu, nv) = (this.nu, this.nv);
+        let h = |i: usize| {
+            let w = if rational { this.weights[i] } else { 1.0 };
+            let p = this.ctrl[i];
+            [p.x * w, p.y * w, p.z * w, w]
+        };
+        // Rows along u, one per v index.
+        let mut ku = this.ku.clone();
+        let mut cols: Vec<Vec<[f64; 4]>> = (0..nv).map(|j| (0..nu).map(|i| h(i * nv + j)).collect()).collect();
+        if !this.closed_u {
+            let mut k = Vec::new();
+            for c in cols.iter_mut() {
+                let (kk, pts) = extend_bspline(this.du, &this.ku, c, ext[0], ext[1])?;
+                k = kk;
+                *c = pts;
+            }
+            ku = k;
+        }
+        let nu2 = cols[0].len();
+        // Then along v, one per u index.
+        let mut kv = this.kv.clone();
+        let mut rows: Vec<Vec<[f64; 4]>> = (0..nu2).map(|i| (0..nv).map(|j| cols[j][i]).collect()).collect();
+        if !this.closed_v {
+            let mut k = Vec::new();
+            for r in rows.iter_mut() {
+                let (kk, pts) = extend_bspline(this.dv, &this.kv, r, ext[2], ext[3])?;
+                k = kk;
+                *r = pts;
+            }
+            kv = k;
+        }
+        let nv2 = rows[0].len();
+        let wmax = rows.iter().flatten().map(|p| p[3]).fold(0.0, f64::max);
+        let mut ctrl = Vec::with_capacity(nu2 * nv2);
+        let mut w = Vec::new();
+        for r in &rows {
+            for p in r {
+                if p[3] <= 1e-6 * wmax {
+                    return None;
+                }
+                ctrl.push(Vec3 { x: p[0] / p[3], y: p[1] / p[3], z: p[2] / p[3] });
+                if rational {
+                    w.push(p[3]);
+                }
+            }
+        }
+        let mut s = SplineSurface::new(this.du, this.dv, ku, kv, nu2, nv2, ctrl, w, this.closed_u, this.closed_v, this.tol);
+        s.base = Some(this.base.clone().unwrap_or_else(|| this.clone()));
+        Some(s)
+    }
+
+    /// One surface, or one carried on past the other's edges (or both carried on from one):
+    /// the same surface with the same parameters where both are defined.
+    pub fn same_surface(a: &Arc<SplineSurface>, b: &Arc<SplineSurface>) -> bool {
+        if Arc::ptr_eq(a, b) || a == b {
+            return true;
+        }
+        let (ra, rb) = (a.base.as_ref().unwrap_or(a), b.base.as_ref().unwrap_or(b));
+        (a.base.is_some() || b.base.is_some()) && (Arc::ptr_eq(ra, rb) || ra == rb)
+    }
+
     /// The iso-curve at fixed u (a B-spline in v) or fixed v (in u).
     pub fn iso(&self, along_v: bool, at: f64) -> SplineCurve {
         let rational = !self.weights.is_empty();
@@ -896,6 +1139,89 @@ impl SplineSurface {
         let (deg, knots) = if along_v { (self.dv, self.kv.clone()) } else { (self.du, self.ku.clone()) };
         SplineCurve::new(deg, knots, ctrl, ws, false, self.tol)
     }
+}
+
+/// Insert knot `t` once (Boehm) into a B-spline of degree `p` with homogeneous points.
+fn insert_knot(p: usize, knots: &mut Vec<f64>, pts: &mut Vec<[f64; 4]>, t: f64) {
+    let n = pts.len();
+    let k = find_span(p, knots, n, t);
+    let mut out = Vec::with_capacity(n + 1);
+    for i in 0..=n {
+        if i + p <= k {
+            out.push(pts[i]);
+        } else if i > k {
+            out.push(pts[i - 1]);
+        } else {
+            let a = (t - knots[i]) / (knots[i + p] - knots[i]);
+            let (x, y) = (pts[i - 1], pts[i]);
+            out.push([0, 1, 2, 3].map(|c| (1.0 - a) * x[c] + a * y[c]));
+        }
+    }
+    knots.insert(k + 1, t);
+    *pts = out;
+}
+
+/// A clamped B-spline (degree `p`, homogeneous points) carried on by `lo` before its start
+/// and `hi` past its end on its end spans' polynomials: its new knots and points.
+fn extend_bspline(p: usize, knots: &[f64], pts: &[[f64; 4]], lo: f64, hi: f64) -> Option<(Vec<f64>, Vec<[f64; 4]>)> {
+    let mut k = knots.to_vec();
+    let mut q = pts.to_vec();
+    if hi > 0.0 {
+        extend_end(p, &mut k, &mut q, hi)?;
+    }
+    if lo > 0.0 {
+        // The start is the end of the reversed spline.
+        let (a, b) = (k[p], k[q.len()]);
+        let mut kr: Vec<f64> = k.iter().rev().map(|x| a + b - x).collect();
+        let mut qr: Vec<[f64; 4]> = q.iter().rev().copied().collect();
+        extend_end(p, &mut kr, &mut qr, lo)?;
+        let old = k.clone();
+        // Back, with the knots kept exactly (round trips of a + b - x round off).
+        k = kr.iter().rev().map(|x| a + b - x).map(|x| old.iter().copied().find(|&o| (o - x).abs() <= 1e-12 * (1.0 + o.abs())).unwrap_or(x)).collect();
+        for x in k[..=p].iter_mut() {
+            *x = a - lo;
+        }
+        q = qr.into_iter().rev().collect();
+    }
+    Some((k, q))
+}
+
+fn extend_end(p: usize, k: &mut Vec<f64>, q: &mut Vec<[f64; 4]>, by: f64) -> Option<()> {
+    let n = q.len();
+    let b = k[n];
+    // The last span [a, b], as a Bezier piece: its start knot to multiplicity p.
+    let a = k[..n].iter().copied().filter(|&x| x < b).fold(f64::NEG_INFINITY, f64::max);
+    if !(a.is_finite() && b > a) {
+        return None;
+    }
+    // Not much further than the span is long: a polynomial wanders off past that.
+    let s = (b + by - a) / (b - a);
+    if s > 4.0 {
+        return None;
+    }
+    let mult = k.iter().filter(|&&x| x == a).count();
+    for _ in mult..p {
+        insert_knot(p, k, q, a);
+    }
+    let n = q.len();
+    // A new span [b, b + by] on the same polynomial: its Bezier points are the blossom
+    // values f(1, .., 1, s, .., s) of the last piece (local parameter 0 at a, 1 at b),
+    // de Casteljau at s on the piece's last j + 1 points.
+    let last: Vec<[f64; 4]> = q[n - p - 1..].to_vec();
+    for j in 1..=p {
+        let mut lv: Vec<[f64; 4]> = last[p - j..].to_vec();
+        for r in 1..=j {
+            for i in 0..=j - r {
+                lv[i] = [0, 1, 2, 3].map(|c| (1.0 - s) * lv[i][c] + s * lv[i + 1][c]);
+            }
+        }
+        q.push(lv[0]);
+    }
+    // Knots: b down to multiplicity p, then the new end.
+    k.truncate(n);
+    k.extend(std::iter::repeat_n(b, p));
+    k.extend(std::iter::repeat_n(b + by, p + 1));
+    Some(())
 }
 
 fn sample_params(knots: &[f64], p: usize, n: usize, per_span: usize) -> Vec<f64> {
@@ -1033,6 +1359,51 @@ mod tests {
     }
 
     #[test]
+    fn extended_surface_carries_on_smoothly() {
+        // Rational (an arc in u, three spans) by a cubic with an inner knot in v.
+        let (ku, cu, wu) = arc_nurbs(&Frame::WORLD, 5.0, 0.2, 4.5);
+        let nu = cu.len();
+        let kv = clamped_knots(3, 0.0, 2.0, &[0.7]);
+        let nv = 5;
+        let mut ctrl = Vec::new();
+        let mut w = Vec::new();
+        for i in 0..nu {
+            for j in 0..nv {
+                let jj = j as f64;
+                ctrl.push(cu[i] * (1.0 + 0.1 * jj) + v3(0.0, 0.0, 3.0 * jj) + v3(0.2 * jj * jj, 0.0, 0.0));
+                w.push(wu[i]);
+            }
+        }
+        let s = Arc::new(SplineSurface::new(2, 3, ku, kv, nu, nv, ctrl, w, false, false, 0.0));
+        let e = SplineSurface::extended(&s, [0.1, 0.15, 0.3, 0.4]).unwrap();
+        assert_eq!(e.domain_u(), (-0.1, 1.15));
+        assert_eq!(e.domain_v(), (-0.3, 2.4));
+        assert!(SplineSurface::same_surface(&s, &Arc::new(e.clone())));
+        // The same surface, with the same parameters, inside the old domain.
+        for i in 0..=20 {
+            for j in 0..=20 {
+                let (u, v) = (i as f64 / 20.0, 2.0 * j as f64 / 20.0);
+                let (a, b) = (s.derivs(u, v), e.derivs(u, v));
+                for (x, y) in [(a[0][0], b[0][0]), (a[1][0], b[1][0]), (a[0][1], b[0][1]), (a[2][0], b[2][0]), (a[0][2], b[0][2]), (a[1][1], b[1][1])] {
+                    assert!(x.distance(y) < 1e-9 * (1.0 + x.length()), "{u} {v}: {x:?} {y:?}");
+                }
+            }
+        }
+        // Past the edges: the end spans' polynomials carried on (what the old surface
+        // evaluates to there), and second derivatives continuous across the old edges.
+        for (u, v) in [(1.1, 1.0), (-0.08, 0.5), (0.5, 2.3), (0.4, -0.25), (1.12, 2.35)] {
+            assert!(s.eval(u, v).distance(e.eval(u, v)) < 1e-9, "{u} {v}");
+        }
+        let h = 1e-7;
+        for (u, v) in [(1.0, 1.0), (0.3, 2.0)] {
+            let (a, b) = (e.derivs(u - h, v - h), e.derivs(u + h, v + h));
+            assert!(a[2][0].distance(b[2][0]) < 1e-5 * a[2][0].length() && a[0][2].distance(b[0][2]) < 1e-5 * a[0][2].length(), "{u} {v} {:?} {:?} {:?} {:?}", a[2][0], b[2][0], a[0][2], b[0][2]);
+        }
+        // Too far past a short end span: refused.
+        assert!(SplineSurface::extended(&s, [0.0, 2.0, 0.0, 0.0]).is_none());
+    }
+
+    #[test]
     fn surface_derivatives_match_differences() {
         // A rational surface: an arc in u swept along a cubic in v.
         let (ku, cu, wu) = arc_nurbs(&Frame::WORLD, 1.0, 0.0, 2.0);
@@ -1062,5 +1433,36 @@ mod tests {
         let p = s.eval(0.2, 0.7) + d2[1][0].cross(d2[0][1]).normalized() * 0.01;
         let uv = s.project(p);
         assert!((uv.x - 0.2).abs() < 1e-3 && (uv.y - 0.7).abs() < 1e-3, "{uv:?}");
+    }
+}
+
+impl Fingerprint for SplineCurve {
+    fn fingerprint<H: std::hash::Hasher>(&self, h: &mut H) {
+        // `samples` are derived from the rest.
+        let SplineCurve { degree, knots, ctrl, weights, closed, tol, samples: _ } = self;
+        degree.fingerprint(h);
+        knots.fingerprint(h);
+        ctrl.fingerprint(h);
+        weights.fingerprint(h);
+        closed.fingerprint(h);
+        tol.fingerprint(h);
+    }
+}
+
+impl Fingerprint for SplineSurface {
+    fn fingerprint<H: std::hash::Hasher>(&self, h: &mut H) {
+        // The sample grid and its blocks are derived from the rest.
+        let SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: _, gnu: _, gnv: _, blocks: _, base: _, memo: _ } = self;
+        du.fingerprint(h);
+        dv.fingerprint(h);
+        ku.fingerprint(h);
+        kv.fingerprint(h);
+        nu.fingerprint(h);
+        nv.fingerprint(h);
+        ctrl.fingerprint(h);
+        weights.fingerprint(h);
+        closed_u.fingerprint(h);
+        closed_v.fingerprint(h);
+        tol.fingerprint(h);
     }
 }

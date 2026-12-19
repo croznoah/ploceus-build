@@ -1,0 +1,20 @@
+design tablet_stand "Kitchen tablet stand for recipes"
+// Needs: holds a ~10" tablet (up to 12 mm thick, any width) leaning back ~70 deg,
+// bottom edge caught by a front lip so it cannot slide; stable against tipping
+// (rear strut); wide open front so the screen is fully visible; prints as one solid.
+// Tilt is built into the backrest; the tablet itself is not modelled.
+
+param width = 200 in 120..260
+
+part stand material PETG {
+  base  = polygon([0, 0], [190, 0], [190, 8], [0, 8], h: width) at {x: -width/2, y: 0, z: 0} along +x
+  lip   = add polygon([0, 8], [9, 8], [9, 30], [0, 30], h: width) at {x: -width/2, y: 0, z: 0} along +x
+  rest  = add polygon([22.5, 4], [75.3, 149], [83.3, 149], [30.5, 4], h: width) at {x: -width/2, y: 0, z: 0} along +x
+  strut = add polygon([74, 135], [82, 135], [190, 8], [182, 8], h: 14) at {x: -7, y: 0, z: 0} along +x
+  strut2 = add polygon([74, 135], [82, 135], [190, 8], [182, 8], h: 14) at {x: -width/2 + 10, y: 0, z: 0} along +x
+  strut3 = add polygon([74, 135], [82, 135], [190, 8], [182, 8], h: 14) at {x: width/2 - 24, y: 0, z: 0} along +x
+  soft  = fillet outside 1
+}
+
+check single_solid(stand)
+check min_wall(stand) >= 1.6

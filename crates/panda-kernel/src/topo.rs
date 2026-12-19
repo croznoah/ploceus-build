@@ -343,41 +343,42 @@ impl Body {
         for v in &self.vertices {
             grow(v.point, v.point);
         }
-        // Spheres and tori bulge between their edges: add their extreme points in each axis
-        // direction that lie on the face.
-        for (i, f) in self.faces.iter().enumerate() {
-            let s = self.surface_of(FaceId(i as u32)).clone();
-            let cands: Vec<Vec3> = match s {
-                Surface::Sphere { frame, radius } => {
-                    [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z].iter().map(|&d| frame.origin + d * radius).collect()
-                }
-                Surface::Torus { frame, major, minor } => [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z]
-                    .iter()
-                    .filter_map(|&d| {
-                        let dz = d.dot(frame.z);
-                        let perp = d - frame.z * dz;
-                        let radial = perp.try_normalized()?;
-                        let v = dz.atan2(perp.length());
-                        Some(frame.origin + radial * (major + minor * v.cos()) + frame.z * (minor * v.sin()))
-                    })
-                    .collect(),
-                // Spline faces bulge between their edges too: sample them, a few points a
-                // knot span, inside the face.
-                Surface::Spline(_) => {
-                    if let Some((lo, hi)) = self.spline_face_bounds(FaceId(i as u32)) {
-                        grow(lo, hi);
-                    }
-                    continue;
-                }
-                _ => continue,
-            };
-            let _ = f;
-            let loops = crate::uvpoly::face_loops(self, FaceId(i as u32));
-            let poly = crate::uvpoly::FacePoly::new(&loops, &s);
-            for p in cands {
-                if crate::uvpoly::point_on_face(&s, &poly, p, 1e-6) {
-                    grow(p, p);
-                }
+        // Spheres, tori and spline faces bulge between their edges.
+        for i in 0..self.faces.len() {
+            if let Some((lo, hi)) = self.bulge_bounds(FaceId(i as u32)) {
+                grow(lo, hi);
+            }
+        }
+        acc
+    }
+
+    /// Where a face reaches past its edges: a sphere's or torus's extreme points in each axis
+    /// direction that lie on the face, a spline face's sampled box. None for faces whose
+    /// extremes lie on their edges (planes, cylinders, cones) or that reach no further.
+    pub fn bulge_bounds(&self, f: FaceId) -> Option<(Vec3, Vec3)> {
+        let s = self.surface_of(f).clone();
+        let axes = [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z];
+        let cands: Vec<Vec3> = match s {
+            Surface::Sphere { frame, radius } => axes.iter().map(|&d| frame.origin + d * radius).collect(),
+            Surface::Torus { frame, major, minor } => axes
+                .iter()
+                .filter_map(|&d| {
+                    let dz = d.dot(frame.z);
+                    let perp = d - frame.z * dz;
+                    let radial = perp.try_normalized()?;
+                    let v = dz.atan2(perp.length());
+                    Some(frame.origin + radial * (major + minor * v.cos()) + frame.z * (minor * v.sin()))
+                })
+                .collect(),
+            Surface::Spline(_) => return self.spline_face_bounds(f),
+            _ => return None,
+        };
+        let loops = crate::uvpoly::face_loops(self, f);
+        let poly = crate::uvpoly::FacePoly::new(&loops, &s);
+        let mut acc: Option<(Vec3, Vec3)> = None;
+        for p in cands {
+            if crate::uvpoly::point_on_face(&s, &poly, p, 1e-6) {
+                acc = Some(acc.map_or((p, p), |(a, b)| (a.min(p), b.max(p))));
             }
         }
         acc
@@ -386,6 +387,15 @@ impl Body {
     /// A spline face's box, from samples a few to a knot span inside it (its edges alone
     /// miss where it bulges between them). None for other surfaces.
     pub fn spline_face_bounds(&self, f: FaceId) -> Option<(Vec3, Vec3)> {
+        if !matches!(self.surface_of(f), Surface::Spline(_)) {
+            return None;
+        }
+        // Remembered by the face's content (see `memo`): every feature boxes the whole body.
+        static MEMO: crate::memo::FaceMemo<Option<(Vec3, Vec3)>> = crate::memo::FaceMemo::new(100_000);
+        MEMO.get(self, f, || self.sample_spline_face_bounds(f))
+    }
+
+    fn sample_spline_face_bounds(&self, f: FaceId) -> Option<(Vec3, Vec3)> {
         let s = self.surface_of(f).clone();
         let Surface::Spline(sp) = &s else { return None };
         let loops = crate::uvpoly::face_loops(self, f);

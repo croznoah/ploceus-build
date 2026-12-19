@@ -12,7 +12,9 @@ Sweeps and lofts take flat outlines. Any flat shape written without a height is 
 - `slot(20, 6)`, `hex(af: 10)`, `polygon([0, 0], [8, 0], [0, 5])`, `box(10, 4)`
 - `spline([0, 0], [30, -4], [42, 12], [25, 30], [5, 22])`: a smooth closed outline through the points (3 or more, in order round it; it must not cross itself).
 
-A `spline` outline with `h:` is a shape like any other: `blob = spline([0, 0], [30, -4], [42, 12], [25, 30], h: 8)`, `cut spline(…, depth: 3) on body.top`. It cannot be revolved. Its edges round like any other (`fillet body.top.edges 2`, `fillet outside 1.5`; see `panda-edges`).
+A `spline` outline with `h:` is a shape like any other: `blob = spline([0, 0], [30, -4], [42, 12], [25, 30], h: 8)`, `cut spline(…, depth: 3) on body.top`. It can be revolved (`revolve(spline(…))`, kept off the axis: x > 0 all round) and drafted. Its edges round like any other (`fillet body.top.edges 2`, `fillet outside 1.5`; see `panda-edges`).
+
+Part smooth, part straight: inside a `polygon`, `spline([x, y], …)` with one or more points is a smooth run through them, from the point before to the point after, which stay sharp corners: `polygon([0, 0], [20, 0], spline([28, 25], [16, 50]), [12, 70], [0, 70])` is a vase side with a straight base and top. The run is one face, `side(i)` from the corner it starts at (here `side(2)`). Corners next to a run cannot be rounded. It extrudes, cuts, drafts and revolves like any polygon (for a revolve, keep the run off the axis).
 
 # Sweep
 
@@ -32,8 +34,9 @@ part mug {
              on body.side at {angle: 90, z: 20}
 }
 part spring {
-  coil = sweep(circle(d: 2), along: helix(d: 16, pitch: 5, turns: 6))
+  coil = sweep(circle(d: 2), along: helix(d: 16, pitch: 5, turns: 6)) at {x: 70, y: 0, z: 0}
 }
+check water_held(mug) >= 350 ml     // what it holds as it stands, every cut and handle included
 ```
 
 Faces: `name.bottom` (the start), `name.top` (the end: place things on it, `knob = add cylinder(d: 6, h: 4) on handle.top`), and the sides named after the outline's own sides (`name.side` for a circle; `side(+x)` and so on for a rect, as drawn in the outline). Errors: a path bending tighter than the outline reaches (E0520 "bends tighter"): use larger radii or a smaller outline.
@@ -42,7 +45,7 @@ Faces: `name.bottom` (the start), `name.top` (the end: place things on it, `knob
 
 `loft(outline1, outline2, …, h: 30)` blends from each outline to the next, spread evenly over the height; `at: [0, 10, 30]` gives a height per outline instead. Two outlines join with straight (ruled) sides; three or more with a smooth curve through them (`ruled: true` keeps straight sides between each pair). The outlines are centred on the feature's spot, each parallel to the face.
 
-Outlines must match side for side: the same number of straight and curved sides in the same order (two rects, two hexes), or a circle against anything (the circle is split to match). `rect(40, 40, r: 4)` to `circle(d: 30)` works; a hex to a rect does not (E0520 says why).
+Outlines with the same number of straight and curved sides in the same order (two rects, two hexes) join side for side; a circle against anything is split to match. Otherwise (a `rect` to a `hex`, 5 points to 7, a `slot` to a `hex`) sides are matched by direction from the middle: each corner pairs with the nearest-facing corner of the other outline, without twisting, and sides are split where the other outline has a corner. `rect(40, 40)` to `hex(af: 30)` gives straight bands, flat where the sides are parallel. This needs each outline to be visible all round from its middle (an L or U shape is not; E0520 says so: draw them with the same number of points instead) and no `spline` outline against one with a different number of sides.
 
 ```
 base  = loft(rect(40, 40, r: 4), circle(d: 30), h: 25)                     // square foot to round neck
@@ -50,27 +53,24 @@ vase  = loft(circle(d: 50), circle(d: 70), circle(d: 30), at: [0, 60, 140])  // 
 neck  = add loft(circle(d: 30), circle(d: 24), h: 10) on base.top
 ```
 
-Faces: `name.bottom` (first outline), `name.top` (last), and the sides named after the first outline's sides. With `ruled` sides, each pair of outlines is its own band of faces (the loft creases at each outline). Sides that are really cylinders, cones or planes (between equal or coaxial circles, between parallel straight sides) are built as those.
+Rounding: give outline corners a radius (`rect(40, 40, r: 4)`, not `rect(40, 40)`) when the other outline is a `circle`, and use `ruled: true` with a `circle` among three or more outlines; then `fillet outside` rounds every outline. A swept handle's root rounds the same way when its outline has rounded corners (`rect(12, 8, r: 3)`). To taper the rounding round an outline, give one fillet a size that follows position: `fillet body.top.edges 1..4 along x` (`panda-edges`, Sizes that follow position); rounding part of an outline at one size and the rest at another leaves a step (W0533).
 
-Hollow: `shell` does not work on curved loft sides yet. Cut a smaller loft inside instead, with outlines inset by the wall and the same kind of outline at each height as the outside, so the sides match. On a cut, `at:` gives depths from the face, so the cavity's outlines run from the opening down:
+Faces: `name.bottom` (first outline), `name.top` (last), and the sides named after the first outline's sides (split sides keep their name, as several faces). With `ruled` sides, each pair of outlines is its own band of faces (the loft creases at each outline). Sides that are really cylinders, cones or planes (between equal or coaxial circles, between parallel straight sides) are built as those.
 
-```
-body   = loft(rect(40, 40, r: 8), circle(d: 24), h: 50)
-cavity = cut loft(circle(d: 20), rect(36, 36, r: 6), at: [0, 48]) on body.top   // 2 mm walls and floor
-```
+Hollow: `shell` works on loft and sweep sides too, with walls that follow the curves: `walls = shell body.top 2` (a lofted bottle or vase), `walls = shell tube.bottom, tube.top 1.5` (a swept tube open at both ends). The walls must be thinner than the tightest curve of the sides (the error says where it bends tighter, and how tight).
 
 For a tapered box or cylinder, use `draft` (below), which can be shelled.
 
 # Draft
 
-`draft <angle>` after a box, cylinder, slot, hex, polygon or rounded box tilts its sides inward going away from the face, by that angle: added shapes get narrower towards their top, cuts narrower towards their floor (so a moulded part releases). The outline you write is the size at the face. Flat sides stay flat and round sides become cones, so later features stand on their faces as usual.
+`draft <angle>` after a box, cylinder, slot, hex, polygon, rounded box or `spline` outline tilts its sides inward going away from the face, by that angle: added shapes get narrower towards their top, cuts narrower towards their floor (so a moulded part releases). The outline you write is the size at the face. Flat sides stay flat and round sides become cones, so later features stand on their faces as usual; spline sides stay one smooth face. A shape placed `along` a direction narrows towards its far end, as on a face.
 
 ```
 boss = add box(20, 15, h: 12) on base.top draft 3
 well = cut cylinder(d: 8, depth: 6) on base.top at {x: -20} draft 5
 ```
 
-0 to 30 degrees (moulds use 1 to 5). Corners where a straight side meets a curved one must be tangent (rounded corners are); a draft too steep for the height (a side shrinking to nothing) is an error.
+0 to 30 degrees (moulds use 1 to 5). Sharp corners stay sharp, straight or curved sides alike (`polygon([0, 0], [20, 0], [20, 10, 10], [0, 10], h: 12) draft 3`). A draft too steep for the height (a side shrinking to nothing, a tight bend of a spline closing up) is an error.
 
 # Threads
 
@@ -91,4 +91,6 @@ screw = add thread(M10, l: 25, real: true) on head.top     // printed thread
 
 # Not built yet
 
-Revolving a spline outline; fillets or chamfers on some edges along loft and sweep sides (the outline of a loft from a rounded `rect` to a `circle`, where a swept handle joins a body: see `panda-edges`); lofts between outlines that do not match side for side (other than circles); drafts on outlines with sharp corners between a straight and a curved side, on spline outlines, or on shapes placed `along` a direction.
+Fillets on some loft and sweep outlines (sharp outline corners where the sides are curved, the crease at a `ruled` loft's middle outline, a smooth loft with a `circle` among three or more outlines) and chamfers along loft and sweep outlines: `panda-edges` gives the way round each; revolving a smooth (spline) side that touches the axis; lofts between outlines whose sides cannot be matched by direction (L or U shapes against a different number of sides, a spline against a polygon).
+
+Built now (they used to be listed here): `revolve(spline(…))` and polygons with smooth runs, full or part turns; lofts such as `loft(rect(40, 40), hex(af: 30), h: 30)` or 5 points to 7; drafts on sharp straight-to-curved corners, on `spline` outlines, and on shapes placed `along`; fillets across loft outlines between rounded outlines and at the root of a swept handle with rounded corners; a fillet along part of a loft outline, then the rest of it.

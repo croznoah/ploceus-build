@@ -107,8 +107,8 @@ impl Surface {
     pub fn derivs(&self, u: f64, v: f64) -> (Vec3, Vec3) {
         match *self {
             Surface::Spline(ref s) => {
-                let d = s.derivs(u, v);
-                (d[1][0], d[0][1])
+                let (_, su, sv) = s.derivs1(u, v);
+                (su, sv)
             }
             Surface::Plane { frame } => (frame.x, frame.y),
             Surface::Cylinder { frame, radius } => (tangential(&frame, u) * radius, frame.z),
@@ -124,6 +124,17 @@ impl Surface {
                 tangential(&frame, u) * (major + minor * v.cos()),
                 radial(&frame, u) * (-minor * v.sin()) + frame.z * (minor * v.cos()),
             ),
+        }
+    }
+
+    /// The point and its partial derivatives (S, S_u, S_v), in one evaluation on a spline.
+    pub fn eval_derivs(&self, u: f64, v: f64) -> (Vec3, Vec3, Vec3) {
+        match self {
+            Surface::Spline(s) => s.derivs1(u, v),
+            _ => {
+                let (su, sv) = self.derivs(u, v);
+                (self.eval(u, v), su, sv)
+            }
         }
     }
 
@@ -257,7 +268,7 @@ impl Surface {
     pub fn same_domain(&self, other: &Surface, tol: f64) -> bool {
         const ANG: f64 = 1e-9;
         match (self, other) {
-            (Surface::Spline(a), Surface::Spline(b)) => Arc::ptr_eq(a, b) || a == b,
+            (Surface::Spline(a), Surface::Spline(b)) => crate::SplineSurface::same_surface(a, b),
             (&Surface::Plane { frame: a }, &Surface::Plane { frame: b }) => {
                 a.z.cross(b.z).length() < ANG && (b.origin - a.origin).dot(a.z).abs() < tol
             }

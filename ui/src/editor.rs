@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::icons;
 use crate::theme::{alpha, mix, sans};
 use crate::widgets::{self, IconBtn, MenuItem, Pill, SegOpt, anim, cr, galley_elide, lerp_color, put, theme};
-use crate::{browser, chat, chrome, files, hardware, history, model_view, properties, simulation};
+use crate::{browser, chat, chrome, code, files, hardware, history, model_view, properties, simulation};
 
 pub struct EditorState {
     pub side_open: bool,
@@ -28,6 +28,8 @@ pub struct EditorState {
     pub browser: browser::BrowserState,
     pub files: files::FilesState,
     pub hardware: hardware::HardwareState,
+    /// The Code tab (designs opened from `.panda` files).
+    pub code: code::CodeState,
     /// The screenshot scene this editor was opened for, if any.
     pub scene: Option<String>,
     /// When this editor was entered (a design opened or its tab switched to):
@@ -61,6 +63,7 @@ impl Default for EditorState {
             browser: Default::default(),
             files: Default::default(),
             hardware: Default::default(),
+            code: Default::default(),
             scene: None,
             mounted_at: f64::NEG_INFINITY,
             stage_rect: None,
@@ -142,6 +145,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 "files" => "files",
                 "history" => "history",
                 "properties" => "properties",
+                "code" => "code",
                 _ => "model",
             }
         }
@@ -453,6 +457,10 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
 
     let kind = app.current().map(|p| p.model).unwrap_or(crate::data::ModelKind::Empty);
     let mut tabs = vec![StageTab { id: "model", label: "Model", icon: icons::BOX }];
+    // A design opened from a file: its source and build.
+    if app.current().is_some_and(|p| p.file.is_some()) {
+        tabs.push(StageTab { id: "code", label: "Code", icon: icons::FILE_CODE });
+    }
     if hardware::has_rows(kind) {
         tabs.push(StageTab { id: "hardware", label: "Hardware", icon: icons::SCREW });
     }
@@ -517,6 +525,7 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
                 cui.set_clip_rect(body.intersect(bui.clip_rect()));
                 properties::show(app, &mut cui, col);
             }
+            "code" => code::show(app, &mut bui, body),
             _ => model_view::show(app, &mut bui, body),
         }
     }

@@ -695,7 +695,322 @@ fn split_circle(circle: &Seg, like: &ProfileLoop) -> Option<Vec<Seg>> {
         }
         out.push(Seg::Arc { c: *c, r: *r, a0, sweep: d, role: role.clone() });
     }
+    // Once round in all: the outline's corners go round its middle in order (else the
+    // pieces would overlap and the loft twist through itself).
+    let total: f64 = out.iter().map(|s| if let Seg::Arc { sweep, .. } = s { *sweep } else { 0.0 }).sum();
+    if (total - TAU * dir).abs() > 1e-6 {
+        return None;
+    }
     Some(out)
+}
+
+/// A loop's points by how far round its middle they are: samples along each segment with
+/// the polar angle about the loop's area centroid, unwrapped and counted the way the loop
+/// runs (so it rises by 2pi round any star-shaped loop, holes included).
+struct Polar {
+    c: Vec2,
+    /// Per segment: (s, progress) samples, s in 0..1 along the segment.
+    samples: Vec<Vec<(f64, f64)>>,
+    sign: f64,
+}
+
+/// A point on a segment at fraction `s` of its own parameter.
+fn seg_at(seg: &Seg, s: f64) -> Vec2 {
+    match seg {
+        Seg::Line { a, b, .. } => *a + (*b - *a) * s,
+        Seg::Arc { c, r, a0, sweep, .. } => *c + v2((a0 + sweep * s).cos(), (a0 + sweep * s).sin()) * *r,
+        Seg::Spline { curve, t0, t1, .. } => {
+            let p = curve.eval(t0 + (t1 - t0) * s);
+            v2(p.x, p.y)
+        }
+    }
+}
+
+/// The two pieces of a segment either side of fraction `s`.
+fn seg_split(seg: &Seg, s: f64) -> Option<(Seg, Seg)> {
+    Some(match seg {
+        Seg::Line { a, b, role } => {
+            let p = *a + (*b - *a) * s;
+            (Seg::Line { a: *a, b: p, role: role.clone() }, Seg::Line { a: p, b: *b, role: role.clone() })
+        }
+        Seg::Arc { c, r, a0, sweep, role } => {
+            (Seg::Arc { c: *c, r: *r, a0: *a0, sweep: sweep * s, role: role.clone() }, Seg::Arc { c: *c, r: *r, a0: a0 + sweep * s, sweep: sweep * (1.0 - s), role: role.clone() })
+        }
+        Seg::Spline { .. } => return None,
+    })
+}
+
+impl Polar {
+    fn new(lp: &ProfileLoop) -> Option<Polar> {
+        const K: usize = 64;
+        let dense: Vec<Vec2> = lp.segs.iter().flat_map(|s| s.sample(K).into_iter().take(K)).collect();
+        let n = dense.len();
+        let (mut a, mut cx, mut cy) = (0.0, 0.0, 0.0);
+        for i in 0..n {
+            let (p, q) = (dense[i], dense[(i + 1) % n]);
+            let x = p.cross(q);
+            a += x;
+            cx += (p.x + q.x) * x;
+            cy += (p.y + q.y) * x;
+        }
+        if a.abs() < 1e-12 {
+            return None;
+        }
+        let c = v2(cx / (3.0 * a), cy / (3.0 * a));
+        let sign = a.signum();
+        let ang = |p: Vec2| sign * (p - c).y.atan2((p - c).x);
+        let first = ang(lp.segs[0].start());
+        let mut prev = first;
+        let mut acc = first;
+        let mut samples = Vec::new();
+        for seg in &lp.segs {
+            let mut v = Vec::with_capacity(K + 1);
+            for k in 0..=K {
+                let s = k as f64 / K as f64;
+                let t = ang(seg_at(seg, s));
+                let mut d = t - prev;
+                d -= (d / TAU).round() * TAU;
+                // Star-shaped: the angle never runs back.
+                if d < -1e-12 {
+                    return None;
+                }
+                acc += d;
+                prev = t;
+                v.push((s, acc));
+            }
+            samples.push(v);
+        }
+        if (acc - first - TAU).abs() > 1e-6 {
+            return None;
+        }
+        Some(Polar { c, samples, sign })
+    }
+    /// Progress at the start of each segment.
+    fn vertices(&self) -> Vec<f64> {
+        self.samples.iter().map(|v| v[0].1).collect()
+    }
+    fn start(&self) -> f64 {
+        self.samples[0][0].1
+    }
+    /// The segment and fraction along it where the progress is `t` (taken into the loop's
+    /// turn from its start).
+    fn locate(&self, lp: &ProfileLoop, t: f64) -> (usize, f64) {
+        let t0 = self.start();
+        let t = t0 + (t - t0).rem_euclid(TAU);
+        for (k, v) in self.samples.iter().enumerate() {
+            if t > v[v.len() - 1].1 && k + 1 < self.samples.len() {
+                continue;
+            }
+            let i = v.iter().position(|q| q.1 >= t).unwrap_or(v.len() - 1).max(1);
+            let (mut lo, mut hi) = (v[i - 1].0, v[i].0);
+            let seg = &lp.segs[k];
+            let ang = |s: f64| {
+                let p = seg_at(seg, s) - self.c;
+                let a = self.sign * p.y.atan2(p.x);
+                let r = v[i - 1].1;
+                r + (a - r) - ((a - r) / TAU).round() * TAU
+            };
+            for _ in 0..80 {
+                let m = 0.5 * (lo + hi);
+                if ang(m) < t {
+                    lo = m;
+                } else {
+                    hi = m;
+                }
+            }
+            return (k, 0.5 * (lo + hi));
+        }
+        (self.samples.len() - 1, 1.0)
+    }
+}
+
+/// Outlines with different numbers of sides, cut so they match side for side without
+/// twisting: corners are matched across outlines by their angle round each outline's middle
+/// (a dynamic-programming alignment, so near corners pair up), and where an outline has no
+/// corner to match it is split at the angle its neighbouring matches imply. Every outline
+/// then starts at the same matched point. Needs each outline star-shaped about its middle.
+fn match_loops(lps: &[&ProfileLoop]) -> Result<Vec<Vec<Seg>>, KernelError> {
+    let polar: Vec<Polar> = lps
+        .iter()
+        .enumerate()
+        .map(|(k, l)| {
+            Polar::new(l).ok_or_else(|| {
+                KernelError::new(format!("loft outline {} is not star-shaped (some of it is hidden from its middle), so its sides cannot be matched to an outline with a different number of sides", k + 1))
+                    .hint("draw the outlines with the same number of points (they are then joined side for side), or make each outline visible all round from its middle")
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    let nmax = lps.iter().map(|l| l.segs.len()).max().unwrap_or(1).max(2);
+    // An unmatched corner costs a quarter of the finest spacing; a match its angle apart.
+    let penalty = TAU / (4.0 * nmax as f64);
+    // Clusters of matched corners: reference angle and each loop's own angle, if it has one.
+    let mut clusters: Vec<(f64, Vec<Option<f64>>)> = Vec::new();
+    for (k, pl) in polar.iter().enumerate() {
+        let b: Vec<f64> = if lps[k].segs.len() == 1 && lps[k].segs[0].is_full_circle() { Vec::new() } else { pl.vertices() };
+        if clusters.is_empty() {
+            clusters = b.iter().map(|&t| (t, { let mut m = vec![None; lps.len()]; m[k] = Some(t); m })).collect();
+            continue;
+        }
+        // Cut the circle in the widest gap between all the angles, then align in order.
+        let mut all: Vec<f64> = clusters.iter().map(|c| c.0.rem_euclid(TAU)).chain(b.iter().map(|t| t.rem_euclid(TAU))).collect();
+        all.sort_by(f64::total_cmp);
+        let mut cut = 0.0;
+        let mut gap = -1.0;
+        for i in 0..all.len() {
+            let (x, y) = (all[i], if i + 1 < all.len() { all[i + 1] } else { all[0] + TAU });
+            if y - x > gap {
+                gap = y - x;
+                cut = 0.5 * (x + y);
+            }
+        }
+        let rel = |t: f64| (t - cut).rem_euclid(TAU);
+        let mut ai: Vec<usize> = (0..clusters.len()).collect();
+        ai.sort_by(|&x, &y| rel(clusters[x].0).total_cmp(&rel(clusters[y].0)));
+        let mut bi: Vec<usize> = (0..b.len()).collect();
+        bi.sort_by(|&x, &y| rel(b[x]).total_cmp(&rel(b[y])));
+        let (na, nb) = (ai.len(), bi.len());
+        let mut d = vec![vec![f64::INFINITY; nb + 1]; na + 1];
+        d[0][0] = 0.0;
+        for i in 0..=na {
+            for j in 0..=nb {
+                let cur = d[i][j];
+                if i < na {
+                    d[i + 1][j] = d[i + 1][j].min(cur + penalty);
+                }
+                if j < nb {
+                    d[i][j + 1] = d[i][j + 1].min(cur + penalty);
+                }
+                if i < na && j < nb {
+                    let c = (rel(clusters[ai[i]].0) - rel(b[bi[j]])).abs();
+                    d[i + 1][j + 1] = d[i + 1][j + 1].min(cur + c);
+                }
+            }
+        }
+        // Back along the cheapest path.
+        let (mut i, mut j) = (na, nb);
+        let mut fresh = Vec::new();
+        while i > 0 || j > 0 {
+            let here = d[i][j];
+            if i > 0 && j > 0 && (here - d[i - 1][j - 1] - (rel(clusters[ai[i - 1]].0) - rel(b[bi[j - 1]])).abs()).abs() < 1e-12 {
+                clusters[ai[i - 1]].1[k] = Some(b[bi[j - 1]]);
+                i -= 1;
+                j -= 1;
+            } else if i > 0 && (here - d[i - 1][j] - penalty).abs() < 1e-12 {
+                i -= 1;
+            } else {
+                fresh.push(b[bi[j - 1]]);
+                j -= 1;
+            }
+        }
+        for t in fresh {
+            let mut m = vec![None; lps.len()];
+            m[k] = Some(t);
+            clusters.push((t, m));
+        }
+    }
+    if clusters.is_empty() {
+        clusters.push((0.0, vec![None; lps.len()]));
+    }
+    // Cluster order round the circle, from the first outline's first corner (or angle 0).
+    let base = clusters.iter().find_map(|c| c.1[0]).unwrap_or(clusters[0].0);
+    clusters.sort_by(|x, y| (x.0 - base).rem_euclid(TAU).total_cmp(&(y.0 - base).rem_euclid(TAU)));
+    if clusters.len() == 1 {
+        let t = clusters[0].0 + PI;
+        clusters.push((t, vec![None; lps.len()]));
+    }
+    let nc = clusters.len();
+    let mut out = Vec::new();
+    for (k, pl) in polar.iter().enumerate() {
+        // This loop's angle for every cluster: its own corner, or between its neighbouring
+        // matches in proportion (the reference angles' spacing), so the order holds.
+        let anchors: Vec<usize> = (0..nc).filter(|&c| clusters[c].1[k].is_some()).collect();
+        let refd = |a: usize, b: usize| {
+            let d = (clusters[b].0 - clusters[a].0).rem_euclid(TAU);
+            if d < 1e-12 { TAU } else { d }
+        };
+        let mut want: Vec<f64> = Vec::with_capacity(nc);
+        for c in 0..nc {
+            if let Some(t) = clusters[c].1[k] {
+                want.push(t);
+                continue;
+            }
+            if anchors.is_empty() {
+                want.push(clusters[c].0);
+                continue;
+            }
+            let prev = *anchors.iter().rev().find(|&&a| a < c).unwrap_or(anchors.last().unwrap());
+            let next = *anchors.iter().find(|&&a| a > c).unwrap_or(&anchors[0]);
+            let (tp, tn) = (clusters[prev].1[k].unwrap(), clusters[next].1[k].unwrap());
+            let span_k = { let d = (tn - tp).rem_euclid(TAU); if d < 1e-12 { TAU } else { d } };
+            let f = refd(prev, c) / refd(prev, next);
+            want.push(tp + span_k * f);
+        }
+        // Cut the loop at each wanted angle that is not one of its corners.
+        let lp = lps[k];
+        let mut cuts: Vec<Vec<f64>> = vec![Vec::new(); lp.segs.len()];
+        let mut first: Option<(usize, f64)> = None;
+        for (c, &t) in want.iter().enumerate() {
+            let at = if clusters[c].1[k].is_some() && !(lp.segs.len() == 1 && lp.segs[0].is_full_circle()) {
+                let vi = pl.vertices().iter().position(|&v| (v - t).abs() < 1e-12).unwrap_or(0);
+                (vi, 0.0)
+            } else {
+                pl.locate(lp, t)
+            };
+            let at = if at.1 >= 1.0 - 1e-12 { ((at.0 + 1) % lp.segs.len(), 0.0) } else { at };
+            if c == 0 {
+                first = Some(at);
+            }
+            if at.1 > 1e-12 || (lp.segs.len() == 1 && lp.segs[0].is_full_circle()) {
+                cuts[at.0].push(at.1);
+            }
+        }
+        let mut pieces: Vec<(usize, f64, Seg)> = Vec::new();
+        for (si, seg) in lp.segs.iter().enumerate() {
+            let mut cs = cuts[si].clone();
+            cs.sort_by(f64::total_cmp);
+            cs.dedup_by(|a, b| (*a - *b).abs() < 1e-12);
+            let full = seg.is_full_circle();
+            if full {
+                // A whole circle starts at its first cut.
+                let Seg::Arc { c, r, a0, sweep, role } = seg else { unreachable!() };
+                if cs.is_empty() {
+                    cs.push(0.0);
+                }
+                let m = cs.len();
+                for i in 0..m {
+                    let (s0, s1) = (cs[i], if i + 1 < m { cs[i + 1] } else { cs[0] + 1.0 });
+                    pieces.push((si, s0, Seg::Arc { c: *c, r: *r, a0: a0 + sweep * s0, sweep: sweep * (s1 - s0), role: role.clone() }));
+                }
+                continue;
+            }
+            let mut rest = seg.clone();
+            let mut done = 0.0;
+            let mut from = 0.0;
+            for &x in &cs {
+                if x <= 1e-12 || x >= 1.0 - 1e-12 {
+                    continue;
+                }
+                let local = (x - done) / (1.0 - done);
+                let (a, b) = seg_split(&rest, local).ok_or_else(|| {
+                    KernelError::new("a loft cannot split a spline outline to match another outline's sides yet").hint("draw the outlines with the same number of points")
+                })?;
+                pieces.push((si, from, a));
+                rest = b;
+                done = x;
+                from = x;
+            }
+            pieces.push((si, from, rest));
+        }
+        // Start at the first cluster's point.
+        let (fs, ff) = first.unwrap_or((0, 0.0));
+        let start = pieces.iter().position(|p| p.0 == fs && (p.1 - ff).abs() < 1e-9).unwrap_or(0);
+        pieces.rotate_left(start);
+        if pieces.len() != nc {
+            return Err(KernelError::new(format!("loft outline {} could not be matched side for side ({} pieces for {} matched corners)", k + 1, pieces.len(), nc)).hint("draw the outlines with the same number of points"));
+        }
+        out.push(pieces.into_iter().map(|p| p.2).collect());
+    }
+    Ok(out)
 }
 
 /// One segment across all sections as compatible plane B-splines (same degree and knots).
@@ -792,23 +1107,22 @@ pub fn loft(sections: &[(Profile, Frame)], smooth: bool, names: &SweepNames) -> 
     for li in 0..nl {
         let lps: Vec<&ProfileLoop> = profiles.iter().map(|p| if li == 0 { &p.outer } else { &p.holes[li - 1] }).collect();
         let nseg = lps.iter().map(|l| l.segs.len()).max().unwrap();
-        let like = lps.iter().find(|l| l.segs.len() == nseg).unwrap();
         let mut segs: Vec<Vec<Seg>> = Vec::new();
         for (k, l) in lps.iter().enumerate() {
+            // A circle splits to match the nearest outline that has sides: the lines between
+            // the sides then run on smoothly across it.
+            let like = (0..ns).filter(|&j| lps[j].segs.len() == nseg).min_by_key(|&j| (j as isize - k as isize).unsigned_abs()).map(|j| lps[j]).unwrap();
             if l.segs.len() == nseg {
                 segs.push(l.segs.clone());
             } else if let (1, Some(split)) = (l.segs.len(), split_circle(&l.segs[0], like)) {
                 segs.push(split);
             } else {
-                return Err(KernelError::new(format!(
-                    "loft outlines must have the same number of sides (outline {} has {}, another {}), or be a circle",
-                    k + 1,
-                    l.segs.len(),
-                    nseg
-                ))
-                .hint("draw the outlines with the same number of points, or use a circle for a round end"));
+                // Different numbers of sides: match corners by angle, splitting sides.
+                segs = match_loops(&lps)?;
+                break;
             }
         }
+        let nseg = segs[0].len();
         let closed = nseg == 1;
         let mut faces = Vec::new();
         for si in 0..nseg {

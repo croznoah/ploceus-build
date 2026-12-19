@@ -1,0 +1,560 @@
+//! The kernel bridge: real `.panda` files evaluated off the UI thread.
+//!
+//! A [`Doc`] is one open file. Each build runs `panda_eval::evaluate_in` on a
+//! worker thread, tessellates every part, samples the exact B-rep edges and
+//! names every face the way the language does (`part.feature.role`). A finished
+//! build is registered under its project and a generation number; the project's
+//! `ModelKind::File { id, rev }` then points the renderer, the parts list and
+//! picking at it. A build with errors is kept for its diagnostics while the
+//! last good one stays on screen.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::time::{Instant, SystemTime};
+
+use glam::{Vec3, vec3};
+
+use crate::data::ModelKind;
+
+/// One B-rep face: its Panda name and what the face cards show.
+pub struct Face {
+    pub feature: String,
+    pub role: String,
+    /// Pattern instance (0 when the feature has one instance).
+    pub instance: u32,
+    /// Faces merged into this one by a boolean, as `feature.role`.
+    pub merged: Vec<String>,
+    pub area: f64,
+    /// Planar faces: the area centroid and the outward normal.
+    pub plane: Option<(Vec3, Vec3)>,
+    /// "plane", "cylinder", ...
+    pub surface: &'static str,
+    pub radius: Option<f64>,
+}
+
+pub struct Feature {
+    pub name: String,
+    pub summary: String,
+    /// "" when built, else why not ("failed", "skipped: ...", "not built yet").
+    pub status: String,
+}
+
+pub struct Part {
+    pub name: &'static str,
+    pub reference: bool,
+    pub material: Option<String>,
+    /// Triangles grouped by face (see `face_ranges`), with smooth per-face normals.
+    pub tris: Vec<[Vec3; 3]>,
+    pub normals: Vec<[Vec3; 3]>,
+    pub tri_face: Vec<u32>,
+    /// Which triangle corners are B-rep vertices (the measure tool snaps to those).
+    pub corner: Vec<[bool; 3]>,
+    /// (face, first triangle, triangle count).
+    pub face_ranges: Vec<(u32, u32, u32)>,
+    pub faces: Vec<Face>,
+    /// Exact B-rep edges, sampled; seams between faces of one surface are left out.
+    pub edges: Vec<[Vec3; 2]>,
+    pub lo: Vec3,
+    pub hi: Vec3,
+    /// mm³
+    pub volume: f64,
+    pub features: Vec<Feature>,
+}
+
+impl Part {
+    /// How the language refers to a face: `part.feature.role`.
+    pub fn face_name(&self, face: u32) -> String {
+        match self.faces.get(face as usize) {
+            Some(f) if !f.feature.is_empty() => format!("{}.{}.{}", self.name, f.feature, f.role),
+            Some(f) => format!("{}.{}", self.name, f.role),
+            None => self.name.to_string(),
+        }
+    }
+
+    pub fn feature(&self, name: &str) -> Option<&Feature> {
+        self.features.iter().find(|f| f.name == name)
+    }
+}
+
+pub struct Diag {
+    pub error: bool,
+    pub code: String,
+    pub path: Option<String>,
+    pub message: String,
+    pub fix: Option<String>,
+    /// 1-based line and column of the span start.
+    pub line: usize,
+    pub col: usize,
+    /// Byte offset of the span start.
+    pub start: usize,
+    /// The file it is in, as an index into `Build::files` (`None`: the design's own file);
+    /// `line`, `col` and `start` are in that file.
+    pub file: Option<usize>,
+}
+
+pub struct Check {
+    pub text: String,
+    pub pass: Option<bool>,
+    pub detail: String,
+}
+
+pub struct Build {
+    /// `design name "description"`.
+    pub design: Option<(String, Option<String>)>,
+    pub parts: Vec<Part>,
+    pub diags: Vec<Diag>,
+    pub checks: Vec<Check>,
+    pub notes: Vec<String>,
+    pub digest: String,
+    pub eval_ms: f64,
+    pub total_ms: f64,
+    pub errors: usize,
+    pub warnings: usize,
+    /// The other files the design reads (`use`, `include`): as shown, and where they are.
+    pub files: Vec<(String, PathBuf)>,
+}
+
+impl Build {
+    pub fn part(&self, name: &str) -> Option<&Part> {
+        self.parts.iter().find(|p| p.name == name)
+    }
+
+    fn crashed(msg: String) -> Build {
+        Build {
+            design: None,
+            parts: vec![],
+            diags: vec![Diag {
+                error: true,
+                code: "PANIC".into(),
+                path: None,
+                message: format!("the evaluator crashed: {msg}"),
+                fix: None,
+                line: 1,
+                col: 1,
+                start: 0,
+                file: None,
+            }],
+            checks: vec![],
+            notes: vec![],
+            digest: String::new(),
+            eval_ms: 0.0,
+            total_ms: 0.0,
+            errors: 1,
+            warnings: 0,
+            files: vec![],
+        }
+    }
+}
+
+fn v(p: panda_geom::Vec3) -> Vec3 {
+    vec3(p.x as f32, p.y as f32, p.z as f32)
+}
+
+/// Part names live as long as the app (the views key parts by `&'static str`).
+pub fn intern(s: &str) -> &'static str {
+    static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let mut set = NAMES.get_or_init(Default::default).lock().unwrap();
+    if let Some(n) = set.get(s) {
+        return n;
+    }
+    let n: &'static str = Box::leak(s.to_string().into_boxed_str());
+    set.insert(n);
+    n
+}
+
+/// Evaluate `src` (the file at `path`) and prepare everything the views need.
+pub fn build(src: &str, path: &Path) -> Build {
+    let t0 = Instant::now();
+    let model = panda_eval::evaluate_in(src, path.parent());
+    let eval_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let file = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| "design.panda".into());
+    let digest = panda_eval::digest(&model, src, &file);
+    let parts = model.parts.iter().filter_map(|pm| pm.body.as_ref().map(|b| part(pm, b))).collect();
+    let diags: Vec<Diag> = model
+        .diags
+        .iter()
+        .map(|d| {
+            // A problem in another file: at its line there.
+            let (file, src, base) = match model.sources.files.iter().enumerate().rev().find(|(_, f)| d.span.start >= f.base) {
+                Some((i, f)) => (Some(i), f.text.as_str(), f.base as usize),
+                None => (None, src, 0),
+            };
+            let start = (d.span.start as usize - base).min(src.len());
+            let before = &src[..floor_char(src, start)];
+            let line = before.matches('\n').count() + 1;
+            let col = before.rsplit('\n').next().map(|l| l.chars().count()).unwrap_or(0) + 1;
+            Diag {
+                error: d.severity == panda_lang::Severity::Error,
+                code: d.code.to_string(),
+                path: d.path.clone(),
+                message: d.message.clone(),
+                fix: d.fix.clone(),
+                line,
+                col,
+                start,
+                file,
+            }
+        })
+        .collect();
+    let errors = diags.iter().filter(|d| d.error).count();
+    Build {
+        design: model.design.clone(),
+        parts,
+        warnings: diags.len() - errors,
+        errors,
+        diags,
+        checks: model.checks.iter().map(|c| Check { text: c.text.clone(), pass: c.pass, detail: c.detail.clone() }).collect(),
+        notes: model.notes.clone(),
+        digest,
+        eval_ms,
+        total_ms: t0.elapsed().as_secs_f64() * 1000.0,
+        files: model.sources.files.iter().map(|f| (f.path.clone(), f.full.clone())).collect(),
+    }
+}
+
+fn floor_char(s: &str, mut i: usize) -> usize {
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+fn part(pm: &panda_eval::PartModel, body: &panda_kernel::Body) -> Part {
+    use panda_kernel::{EdgeId, FaceId};
+    let mesh = panda_kernel::tessellate(body, &panda_kernel::MeshParams { chord_tol: 0.02, max_angle: 0.15 });
+    let pos: Vec<Vec3> = mesh.positions.iter().map(|p| v(*p)).collect();
+    let n_corners = body.vertices.len();
+    // Group the triangles by face, so each face is one contiguous range.
+    let mut order: Vec<usize> = (0..mesh.triangles.len()).collect();
+    order.sort_by_key(|&i| mesh.tri_face[i].ix());
+    // Smooth normals inside a face: area-weighted triangle normals per (face, vertex).
+    let mut acc: HashMap<(u32, u32), Vec3> = HashMap::new();
+    for (t, f) in mesh.triangles.iter().zip(&mesh.tri_face) {
+        let n = (pos[t[1] as usize] - pos[t[0] as usize]).cross(pos[t[2] as usize] - pos[t[0] as usize]);
+        for &i in t {
+            *acc.entry((f.ix() as u32, i)).or_insert(Vec3::ZERO) += n;
+        }
+    }
+    let mut tris = Vec::with_capacity(order.len());
+    let mut normals = Vec::with_capacity(order.len());
+    let mut tri_face = Vec::with_capacity(order.len());
+    let mut corner = Vec::with_capacity(order.len());
+    let mut face_ranges: Vec<(u32, u32, u32)> = vec![];
+    for &i in &order {
+        let t = mesh.triangles[i];
+        let f = mesh.tri_face[i].ix() as u32;
+        let p = t.map(|k| pos[k as usize]);
+        let flat = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+        normals.push(t.map(|k| acc.get(&(f, k)).map(|n| n.normalize_or_zero()).filter(|n| *n != Vec3::ZERO).unwrap_or(flat)));
+        tris.push(p);
+        corner.push(t.map(|k| (k as usize) < n_corners));
+        match face_ranges.last_mut() {
+            Some(r) if r.0 == f => r.2 += 1,
+            _ => face_ranges.push((f, tri_face.len() as u32, 1)),
+        }
+        tri_face.push(f);
+    }
+    let faces = (0..body.faces.len())
+        .map(|i| {
+            let fid = FaceId(i as u32);
+            let face = &body.faces[i];
+            let (area, c) = panda_kernel::face_area_centroid(body, fid);
+            use panda_geom::Surface as S;
+            let (surface, radius, plane) = match *body.surface_of(fid) {
+                S::Plane { frame } => ("plane", None, Some((v(c), v(if face.sense { frame.z } else { -frame.z })))),
+                S::Cylinder { radius, .. } => ("cylinder", Some(radius), None),
+                S::Cone { radius, .. } => ("cone", Some(radius), None),
+                S::Sphere { radius, .. } => ("sphere", Some(radius), None),
+                S::Torus { minor, .. } => ("torus", Some(minor), None),
+                S::Spline(_) => ("spline", None, None),
+            };
+            Face {
+                feature: face.tag.feature.clone(),
+                role: face.tag.role.clone(),
+                instance: face.tag.instance,
+                merged: face.merged.iter().map(|t| format!("{}.{}", t.feature, t.role)).collect(),
+                area,
+                plane,
+                surface,
+                radius,
+            }
+        })
+        .collect();
+    let mut edges = vec![];
+    for (i, e) in body.edges.iter().enumerate() {
+        let fs = body.edge_faces(EdgeId(i as u32));
+        if fs.len() == 2 && body.surface_of(fs[0]).same_domain(body.surface_of(fs[1]), 1e-6) {
+            continue;
+        }
+        let n = e.curve.segments_for(e.t1 - e.t0, 0.02, 0.08).max(1);
+        let pt = |j: usize| v(e.curve.eval(e.t0 + (e.t1 - e.t0) * j as f64 / n as f64));
+        for j in 1..=n {
+            edges.push([pt(j - 1), pt(j)]);
+        }
+    }
+    let (lo, hi) = body.bounds().map(|(a, b)| (v(a), v(b))).unwrap_or((Vec3::ZERO, Vec3::ZERO));
+    let features = pm
+        .features
+        .iter()
+        .map(|f| Feature {
+            name: f.name.clone(),
+            summary: f.summary.clone(),
+            status: match &f.status {
+                panda_eval::Status::Ok => String::new(),
+                panda_eval::Status::Failed => "failed".into(),
+                panda_eval::Status::Skipped(why) => format!("skipped: {why}"),
+                panda_eval::Status::Unsupported => "not built yet".into(),
+            },
+        })
+        .collect();
+    Part {
+        name: intern(&pm.name),
+        reference: pm.reference,
+        material: pm.material.clone(),
+        tris,
+        normals,
+        tri_face,
+        corner,
+        face_ranges,
+        faces,
+        edges,
+        lo,
+        hi,
+        volume: panda_kernel::mass_props(body).volume,
+        features,
+    }
+}
+
+// ---------------------------------------------------------------- registry
+
+fn registry() -> &'static Mutex<HashMap<(u32, u32), Arc<Build>>> {
+    static REG: OnceLock<Mutex<HashMap<(u32, u32), Arc<Build>>>> = OnceLock::new();
+    REG.get_or_init(Default::default)
+}
+
+/// The build a `ModelKind::File` points at.
+pub fn get(kind: ModelKind) -> Option<Arc<Build>> {
+    match kind {
+        ModelKind::File { id, rev } => registry().lock().unwrap().get(&(id, rev)).cloned(),
+        _ => None,
+    }
+}
+
+fn put(id: u32, rev: u32, b: Arc<Build>) {
+    registry().lock().unwrap().insert((id, rev), b);
+}
+
+fn remove(id: u32, rev: u32) {
+    registry().lock().unwrap().remove(&(id, rev));
+}
+
+// ---------------------------------------------------------------- documents
+
+/// Something a poll changed, for the app to act on.
+pub enum Event {
+    /// A good build is ready: show `ModelKind::File { id, rev }` instead of `old`.
+    Swapped { id: u32, old: ModelKind, new: ModelKind },
+    /// A build finished with errors; the last good one stays shown.
+    Failed,
+    /// The file changed on disk while the editor had unsaved edits.
+    Conflict { id: u32 },
+}
+
+/// One open `.panda` file: the editor's text, the file on disk, and its builds.
+pub struct Doc {
+    pub id: u32,
+    pub path: PathBuf,
+    /// The code editor's text (live: edits rebuild without saving).
+    pub text: String,
+    /// The file's content as last read or saved.
+    pub disk: String,
+    mtime: Option<SystemTime>,
+    last_poll: f64,
+    rev: u32,
+    /// The generation on screen (the last good build).
+    pub shown: Option<u32>,
+    /// The newest finished build (it may have errors).
+    pub latest: Option<Arc<Build>>,
+    /// A build running: its result channel and when it started.
+    pending: Option<(mpsc::Receiver<Build>, f64)>,
+    /// When the editor text last changed (edits rebuild after a short pause).
+    edited_at: Option<f64>,
+    /// The text of the last build started.
+    built: String,
+    /// Disk changed under unsaved edits (shown until saved or reverted).
+    pub conflict: bool,
+    pub builds_done: u32,
+    /// The files the last build read besides this one, and when each last changed: a change
+    /// to any of them builds the design again.
+    deps: Vec<(PathBuf, Option<SystemTime>)>,
+}
+
+impl Doc {
+    pub fn open(id: u32, path: PathBuf) -> std::io::Result<Doc> {
+        let text = std::fs::read_to_string(&path)?;
+        let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        Ok(Doc {
+            id,
+            path,
+            disk: text.clone(),
+            text,
+            mtime,
+            last_poll: 0.0,
+            rev: 0,
+            shown: None,
+            latest: None,
+            pending: None,
+            edited_at: None,
+            built: String::new(),
+            conflict: false,
+            builds_done: 0,
+            deps: Vec::new(),
+        })
+    }
+
+    pub fn file_name(&self) -> String {
+        self.path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default()
+    }
+
+    /// Look at the file on disk at the next poll (the agent just wrote or built it).
+    pub fn touch(&mut self) {
+        self.last_poll = f64::NEG_INFINITY;
+    }
+
+    pub fn dirty(&self) -> bool {
+        self.text != self.disk
+    }
+
+    /// A build is running; with when it started.
+    pub fn building(&self) -> Option<f64> {
+        self.pending.as_ref().map(|p| p.1)
+    }
+
+    pub fn kind(&self) -> ModelKind {
+        ModelKind::File { id: self.id, rev: self.shown.unwrap_or(0) }
+    }
+
+    /// The editor changed the text: rebuild once typing pauses.
+    pub fn edited(&mut self, now: f64) {
+        self.edited_at = Some(now);
+    }
+
+    pub fn save(&mut self) -> std::io::Result<()> {
+        std::fs::write(&self.path, &self.text)?;
+        self.disk = self.text.clone();
+        self.mtime = std::fs::metadata(&self.path).and_then(|m| m.modified()).ok();
+        self.conflict = false;
+        Ok(())
+    }
+
+    /// Drop unsaved edits and take the file on disk.
+    pub fn revert(&mut self, now: f64) {
+        if let Ok(t) = std::fs::read_to_string(&self.path) {
+            self.disk = t;
+        }
+        self.text = self.disk.clone();
+        self.conflict = false;
+        self.edited_at = Some(now - 1.0);
+    }
+
+    fn start(&mut self, ctx: &egui::Context, now: f64) {
+        let (tx, rx) = mpsc::channel();
+        let src = self.text.clone();
+        let path = self.path.clone();
+        let c = ctx.clone();
+        self.built = src.clone();
+        self.pending = Some((rx, now));
+        std::thread::Builder::new()
+            .name("panda-build".into())
+            .spawn(move || {
+                let b = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&src, &path))).unwrap_or_else(|e| {
+                    let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "panic".into());
+                    Build::crashed(msg)
+                });
+                let _ = tx.send(b);
+                c.request_repaint();
+            })
+            .expect("spawn build thread");
+    }
+
+    /// Collect a finished build, watch the file, and start builds that are due.
+    pub fn poll(&mut self, ctx: &egui::Context, now: f64) -> Vec<Event> {
+        let mut out = vec![];
+        if let Some((rx, _)) = &self.pending {
+            let done = match rx.try_recv() {
+                Ok(b) => Some(b),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(Build::crashed("the build thread stopped".into())),
+            };
+            if let Some(b) = done {
+                self.pending = None;
+                self.builds_done += 1;
+                // Watch the files it read (an assembly's part files, its shared params).
+                self.deps = b.files.iter().map(|(_, p)| (p.clone(), std::fs::metadata(p).and_then(|m| m.modified()).ok())).collect();
+                let b = Arc::new(b);
+                self.latest = Some(b.clone());
+                // Errors keep the last good model on screen (the first build shows anyway).
+                if b.errors == 0 || self.shown.is_none() {
+                    self.rev += 1;
+                    let old = self.kind();
+                    put(self.id, self.rev, b);
+                    self.shown = Some(self.rev);
+                    out.push(Event::Swapped { id: self.id, old, new: self.kind() });
+                } else {
+                    out.push(Event::Failed);
+                }
+            }
+        }
+        // Watch the file (twice a second).
+        if now - self.last_poll >= 0.5 {
+            self.last_poll = now;
+            let m = std::fs::metadata(&self.path).and_then(|m| m.modified()).ok();
+            if m.is_some() && m != self.mtime {
+                self.mtime = m;
+                if let Ok(t) = std::fs::read_to_string(&self.path)
+                    && t != self.disk
+                {
+                    if self.dirty() {
+                        self.conflict = true;
+                        out.push(Event::Conflict { id: self.id });
+                    } else {
+                        self.text = t.clone();
+                        self.edited_at = Some(now - 1.0);
+                    }
+                    self.disk = t;
+                }
+            }
+            // A file it uses or includes changed: build again (the text here is the same).
+            let mut stale = false;
+            for (p, at) in &mut self.deps {
+                let m = std::fs::metadata(&*p).and_then(|m| m.modified()).ok();
+                if m != *at {
+                    *at = m;
+                    stale = true;
+                }
+            }
+            if stale && self.edited_at.is_none() {
+                self.built.clear();
+                self.edited_at = Some(now - 1.0);
+            }
+        }
+        let due = self.latest.is_none() && self.built.is_empty() || self.edited_at.is_some_and(|at| now - at >= 0.3);
+        if self.pending.is_none() && due {
+            self.edited_at = None;
+            if self.text != self.built || self.latest.is_none() {
+                self.start(ctx, now);
+            }
+        } else if self.edited_at.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        out
+    }
+
+    /// Forget a generation that is no longer shown.
+    pub fn forget(kind: ModelKind) {
+        if let ModelKind::File { id, rev } = kind {
+            remove(id, rev);
+        }
+    }
+}

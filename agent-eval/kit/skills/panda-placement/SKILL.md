@@ -70,6 +70,23 @@ cross = cut hole(d: 3) on bore.bore at {angle: 0, z: 12} through          // fro
 
 A hole across a block from a flat side face meets a vertical hole fine: cross-drilled holes are built.
 
+## Spheres and tori
+
+`on ball.side` stands a feature on a sphere facing straight out from its centre (into it for a `cut`); on a torus, straight out from the middle of its tube. A bar bent round (`revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6]))`) is four quarter tubes, `round(1)` to `round(4)` (here `round(2)` the outer bottom, `round(3)` the outer top); place on the one you want. The shape's x runs round the axis, its y up the surface.
+
+- Sphere: `at {angle: 45, lat: 30}`: `angle` round the part's z axis from +x (as on an upright cylinder), `lat` up from the equator (90 the top, -90 the bottom). `at {x: 20, y: 0, z: 20}` faces from the centre toward that point; `at {z: 25}` alone is the spot at that height on the angle-0 side.
+- Torus: `at {angle: 90, tube: 30}`: `angle` round its axis as for a cylinder, `tube` round the tube (0 the outside, 90 toward the axis's + end, 180 the inside).
+- Without `at`: a whole sphere's top, the middle of a part-way face (a dome's crown, a quarter tube's middle). A spot off a part-way face is refused (E0536 gives the face's range).
+- `at around(6, lat: -20)` (or `tube:`) spaces copies round the axis. An added shape sinks into the surface so it meets it all round.
+
+```
+ball  = sphere(d: 40)
+vent  = cut hole(d: 3, depth: 8) on ball.side at {angle: 45, lat: 30}
+ring  = cut hole(d: 2, depth: 3) on ball.side at around(6, lat: -20)
+top   = add dome(d: 30) on base.top
+pin   = cut hole(d: 3, depth: 5) on top.side                                 // the dome's crown
+```
+
 ## Turned features
 
 `spin 30` turns a feature about its own axis by 30 degrees, counter-clockwise seen from outside the face (for a free feature, looking back down its `along` direction). Use it for a slot or box at an angle across a face, a hexagon turned flat-to-flat, or a gear turned half a tooth to mesh.
@@ -115,7 +132,9 @@ A part's first feature can go on a face of a part written above it: `part phone 
 
 A feature placed at several points or on several faces has several copies. Its face names cover all of them: `pilots = cut hole(M2 tap, depth: 5) on posts.top` drills every post. Its digest line ends in `x4`.
 
-Points and faces multiply: every point you write is used on every face. `on ears.side(+z) at [{x: -40}, {x: 40}]` on two ears makes four holes, two of them on top of the other two (W0515). For one copy in the middle of each face, leave out `at`; for different points on different faces, write a feature per face.
+One copy is picked by its number, counted from 1 in the order its places were written: `posts[2].top`, `sockets[1].floor`, `at posts[3]`, `fillet posts[1].top.edges 1`. The digest names copies the same way (`ears.side(-z)[2]`). Use this to put something on one copy (a knob on one post, a module in one socket of a tray), not to copy its position as numbers.
+
+On several faces at once, each point goes on the face it lies within: `on ears.side(+z) at [{x: -40}, {x: 40}]` on two ears makes one hole on each, and `on tabs.top at tabs` one per tab. If any point lies within none of the faces, every point is used on every face (`at {x: 5}` on two faces makes two copies). For one copy in the middle of each face, leave out `at`.
 
 ## Examples
 

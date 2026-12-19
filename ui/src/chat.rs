@@ -8,16 +8,21 @@
 //! closes the transcript and Esc stops it. The chat list (`ThreadBar.svelte`),
 //! model picker and context popover keep the old app's design.
 //!
-//! Dummy data only: each design keeps its chats here, and sending a message
-//! plays a short fake run (thinking, two tool calls, a canned reply).
+//! Each design keeps its chats here. Sending a message runs Panda's real agent
+//! (Claude through the Agent SDK sidecar, `agent.rs`) in the design's folder and
+//! streams its thinking, tool calls and reply into the chat; its builds refresh
+//! the model. The chats seeded for the sample designs are dummy history, and the
+//! screenshot scenes (`PANDA_SCENE`) still play a short fake run.
 
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, TAU};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
+use crate::agent;
 use crate::app::App;
 use crate::icons::{self, icon};
 use crate::theme::{Theme, alpha, hex, mix, mono, sans};
@@ -44,9 +49,15 @@ enum Item {
     User { id: u64, text: String, steer: Option<&'static str> },
     Assistant { id: u64, text: String },
     Thinking { id: u64, text: String, seconds: u32, streaming: bool, started: f64 },
-    Tool { id: u64, name: &'static str, label: String, detail: String, status: Status, args: Option<String>, output: Option<String> },
+    /// `error`: the call failed (its group's summary line shows a mark).
+    Tool { id: u64, name: &'static str, label: String, detail: String, status: Status, args: Option<String>, output: Option<String>, error: bool },
     Checks { id: u64, items: Vec<Check> },
-    Turn { id: u64, seconds: u32, time: String, model: &'static str },
+    /// `cost`: what the turn cost (API-equivalent), for real runs; `others`: other
+    /// models it used, for the hover text.
+    /// The footer of a turn. `stopped`: Esc or the stop button ended it.
+    Turn { id: u64, seconds: u32, time: String, model: &'static str, cost: Option<f64>, others: String, stopped: bool },
+    /// Something the user should know: the agent being set up, or an error in plain words.
+    Notice { id: u64, text: String, error: bool },
 }
 
 #[derive(Clone)]
@@ -59,6 +70,10 @@ struct Thread {
     /// Sort key, newest first.
     stamp: f64,
     items: Vec<Item>,
+    /// Claude's session for this chat (to resume it).
+    session: Option<String>,
+    /// When it was last used (unix seconds); none for the sample chats, which are not saved.
+    used: Option<i64>,
 }
 
 #[derive(Default)]
@@ -68,12 +83,38 @@ struct Design {
     current: Option<u64>,
 }
 
-/// A fake run of Panda in one chat.
+/// Panda working in one chat: the agent (`live`), or a fake run in screenshot scenes.
 struct Run {
     design: u32,
     thread: u64,
     started: f64,
     stage: u8,
+    live: bool,
+}
+
+/// One chat's agent: its sidecar and what its stream is filling in.
+#[derive(Default)]
+struct Live {
+    session: Option<agent::Session>,
+    /// Messages waiting for the sidecar (set up and started on first use).
+    queue: Vec<serde_json::Value>,
+    /// Claude's session, to resume it in a new sidecar.
+    session_id: Option<String>,
+    /// The reply and the thinking being streamed in (their items).
+    text: Option<u64>,
+    thinking: Option<u64>,
+    /// Tool call id → its item; message uuid → its item.
+    tools: HashMap<String, u64>,
+    users: HashMap<String, u64>,
+    /// The model the turn runs on, for its footer.
+    model: &'static str,
+    /// Stopped: what is left of the turn is dropped until its result.
+    stopping: bool,
+    /// The setup note was shown in this chat.
+    noted: bool,
+    /// The run's cost so far and the models it used (most costly first).
+    run_cost: Option<f64>,
+    run_models: Vec<String>,
 }
 
 struct Picker {
@@ -89,6 +130,9 @@ pub struct ChatState {
     model: usize,
     effort: usize,
     picking: bool,
+    /// The chat box had focus last frame. egui drops focus at the start of the frame that
+    /// sees Esc, so "Esc stops Panda" asks about the frame before.
+    had_focus: bool,
     picker: Option<Picker>,
     /// The context popover: when it opened.
     context: Option<f64>,
@@ -113,6 +157,21 @@ pub struct ChatState {
     /// Start the chat scrolled to the top (a screenshot scene).
     scene_top: bool,
     jump: bool,
+    /// Each chat's agent, by (design, chat); chat 0 is a new chat not sent yet.
+    live: HashMap<(u32, u64), Live>,
+    /// Folders made for designs that had no file when the agent first ran.
+    folders: HashMap<u32, PathBuf>,
+    /// Files the agent built or wrote, by design: the app opens or refreshes them.
+    pub files: Vec<(u32, PathBuf)>,
+    /// Screenshot scenes play the fake run instead of the agent.
+    fake: bool,
+    /// The model each alias runs now ("sonnet" → "claude-sonnet-5-5"), asked of the
+    /// first sidecar (no model call), for the picker's names.
+    versions: HashMap<String, String>,
+    asked_models: bool,
+    /// Designs whose chats changed since saved, and when each was last saved.
+    dirty: HashSet<u32>,
+    saved_at: HashMap<u32, f64>,
 }
 
 impl Default for ChatState {
@@ -124,6 +183,7 @@ impl Default for ChatState {
             model: 0,
             effort: 1,
             picking: false,
+            had_focus: false,
             picker: None,
             context: None,
             run: None,
@@ -139,12 +199,22 @@ impl Default for ChatState {
             thread_done: false,
             scene_top: false,
             jump: false,
+            live: HashMap::new(),
+            folders: HashMap::new(),
+            files: vec![],
+            fake: std::env::var_os("PANDA_SCENE").is_some(),
+            dirty: HashSet::new(),
+            saved_at: HashMap::new(),
+            versions: HashMap::new(),
+            asked_models: false,
         }
     }
 }
 
 struct Model {
     label: &'static str,
+    /// The model's name for the agent; none for those not offered yet ("Coming soon").
+    id: Option<&'static str>,
     /// The company's logo (`brands`) and whether it is in colour (painted
     /// untinted) or a monochrome mark (tinted like text); none for Auto.
     logo: Option<(&'static str, bool)>,
@@ -152,13 +222,18 @@ struct Model {
     window: f32,
 }
 
-const MODELS: [Model; 4] = [
-    Model { label: "Auto", logo: None, note: Some("Recommended"), window: 1_048_576.0 },
-    Model { label: "GPT-6.2 Sol", logo: Some((crate::brands::OPENAI, false)), note: None, window: 400_000.0 },
-    Model { label: "Gemini Neon", logo: Some((crate::brands::GOOGLE_COLOR, true)), note: None, window: 1_048_576.0 },
-    Model { label: "Mistral 5 Flash", logo: Some((crate::brands::MISTRAL_COLOR, true)), note: Some("Low cost"), window: 1_048_576.0 },
+/// Claude's models run the agent; the rest show what is coming and cannot be picked yet.
+const MODELS: [Model; 6] = [
+    Model { label: "Sonnet", id: Some("sonnet"), logo: Some((crate::brands::CLAUDE_COLOR, true)), note: Some("Recommended"), window: 200_000.0 },
+    Model { label: "Opus", id: Some("opus"), logo: Some((crate::brands::CLAUDE_COLOR, true)), note: Some("Most capable"), window: 200_000.0 },
+    Model { label: "Auto", id: None, logo: None, note: Some("Coming soon"), window: 1_048_576.0 },
+    Model { label: "GPT-6.2 Sol", id: None, logo: Some((crate::brands::OPENAI, false)), note: Some("Coming soon"), window: 400_000.0 },
+    Model { label: "Gemini Neon", id: None, logo: Some((crate::brands::GOOGLE_COLOR, true)), note: Some("Coming soon"), window: 1_048_576.0 },
+    Model { label: "Mistral 5 Flash", id: None, logo: Some((crate::brands::MISTRAL_COLOR, true)), note: Some("Coming soon"), window: 1_048_576.0 },
 ];
 const EFFORTS: [(&str, Option<&str>); 4] = [("Low", None), ("Medium", Some("Recommended")), ("High", None), ("Extra", None)];
+/// The agent's names for the efforts above.
+const EFFORT_IDS: [&str; 4] = ["low", "medium", "high", "xhigh"];
 
 fn seed(design: u32) -> Design {
     if design != 1 {
@@ -174,6 +249,7 @@ fn seed(design: u32) -> Design {
         status: Status::Done,
         args: args.map(String::from),
         output: output.map(String::from),
+        error: false,
     };
     let first = Thread {
         id: 1,
@@ -181,6 +257,8 @@ fn seed(design: u32) -> Design {
         period: "Previous 7 days".into(),
         when: "Wednesday at 2:55 PM".into(),
         stamp: 1.0,
+        session: None,
+        used: None,
         items: vec![
             user(10, "I am making a box to hold sensors to gather telemetry on my bike: an ESP32 board (52 × 28 mm), a 600 mAh LiPo and an IMU. It should sit on the 31.8 mm downtube and have a door I can slide open to swap the battery."),
             Item::Thinking {
@@ -211,12 +289,12 @@ fn seed(design: u32) -> Design {
                     Check { name: "Prints without supports", value: "yes", target: "" },
                 ],
             },
-            Item::Turn { id: 20, seconds: 134, time: "2:58 PM".into(), model: "GPT-6.2 Sol" },
+            Item::Turn { id: 20, seconds: 134, time: "2:58 PM".into(), model: "GPT-6.2 Sol", cost: None, others: String::new(), stopped: false },
             user(21, "Make the strap slots a little wider, my straps are 15 mm."),
             tool(22, "edit_file", "sensor_box.panda", Some("- strap_slot(x: -22)\n- strap_slot(x: 22)\n+ strap_slot(x: -22, width: 16)\n+ strap_slot(x: 22, width: 16)"), None),
             tool(23, "render", "Underside view", None, None),
             assistant(24, "Done: both strap slots are now **16 mm** wide, leaving 0.5 mm either side of a 15 mm strap. The walls around them are still 2 mm, so the body keeps its stiffness."),
-            Item::Turn { id: 25, seconds: 41, time: "3:01 PM".into(), model: "Mistral 5 Flash" },
+            Item::Turn { id: 25, seconds: 41, time: "3:01 PM".into(), model: "Mistral 5 Flash", cost: None, others: String::new(), stopped: false },
         ],
     };
     let second = Thread {
@@ -225,6 +303,8 @@ fn seed(design: u32) -> Design {
         period: "Previous 7 days".into(),
         when: "Wednesday at 3:07 PM".into(),
         stamp: 2.0,
+        session: None,
+        used: None,
         items: vec![
             user(30, "What are the weak points on this design? Run simulations. I'm printing with PLA, 50% infill"),
             tool(31, "bash", "simulate --load strap --material PLA", Some("$ panda simulate --load strap --material PLA --infill 0.5"), Some("Static: max stress 11.2 MPa at the strap slot corners\nSafety factor 2.9")),
@@ -233,7 +313,7 @@ fn seed(design: u32) -> Design {
                 33,
                 "Two places carry most of the load:\n\n1. **Strap slot corners**: the straps pull the body onto the tube, peaking at 11 MPa. That's a safety factor of about 2.9 in PLA, which is fine.\n2. **Door rails**: in a 1 m drop the rails see 25 MPa, a safety factor of only 1.3. A fillet at the rail roots would roughly halve that.\n\nPLA also softens in a hot car, so for summer rides PETG is the safer choice.",
             ),
-            Item::Turn { id: 34, seconds: 96, time: "3:09 PM".into(), model: "GPT-6.2 Sol" },
+            Item::Turn { id: 34, seconds: 96, time: "3:09 PM".into(), model: "GPT-6.2 Sol", cost: None, others: String::new(), stopped: false },
         ],
     };
     Design { threads: vec![first, second], current: None }
@@ -259,12 +339,15 @@ impl ChatState {
     }
 
     /// Send `text` in the shown chat; a new chat becomes a thread of its own.
-    /// While Panda works in it, the message steers it instead.
-    fn send(&mut self, design: u32, text: String, now: f64) {
+    /// While Panda works in it, the message steers it instead. `file` is the
+    /// design's `.panda` file (the agent works in its folder); without one the
+    /// agent gets a new folder and its `design.panda` becomes the design's file.
+    fn send(&mut self, design: u32, text: String, now: f64, file: Option<&Path>) {
         let id = self.id();
         let tid = self.id();
         let current = self.design(design).current;
         let steering = self.running_in(design, current);
+        let fake = self.fake;
         let d = self.design(design);
         let thread = match d.current {
             Some(t) => t,
@@ -273,7 +356,7 @@ impl ChatState {
                 if text.chars().count() > 44 {
                     title = title.trim_end().to_string() + "…";
                 }
-                d.threads.push(Thread { id: tid, title, period: String::new(), when: String::new(), stamp: 0.0, items: vec![] });
+                d.threads.push(Thread { id: tid, title, period: String::new(), when: String::new(), stamp: 0.0, items: vec![], session: None, used: None });
                 d.current = Some(tid);
                 tid
             }
@@ -281,17 +364,372 @@ impl ChatState {
         let th = d.threads.iter_mut().find(|t| t.id == thread).unwrap();
         th.stamp = now + 100.0;
         th.period = "Today".into();
-        th.when = format!("Today at {}", clock(now));
-        th.items.push(Item::User { id, text, steer: steering.then_some("pending") });
-        if !steering {
-            self.run = Some(Run { design, thread, started: now, stage: 0 });
+        th.when = format!("Today at {}", if fake { clock(now) } else { clock_now() });
+        th.items.push(Item::User { id, text: text.clone(), steer: steering.then_some("pending") });
+        let saved_session = th.session.clone();
+        if !fake {
+            th.used = Some(agent::unix_now());
+            self.dirty.insert(design);
         }
         self.list = false;
+        if self.fake {
+            if !steering {
+                self.run = Some(Run { design, thread, started: now, stage: 0, live: false });
+            }
+            return;
+        }
+        // A new chat's sidecar (started when it opened) is now this thread's.
+        if current.is_none()
+            && let Some(l) = self.live.remove(&(design, 0))
+        {
+            self.live.insert((design, thread), l);
+        }
+        let (cwd, name) = match file {
+            Some(f) => (f.parent().map(Path::to_path_buf).unwrap_or_default(), f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "design.panda".into())),
+            None => (self.folders.entry(design).or_insert_with(agent::new_design_folder).clone(), "design.panda".into()),
+        };
+        let m = &MODELS[self.model];
+        let live = self.live.entry((design, thread)).or_default();
+        if live.session_id.is_none() {
+            live.session_id = saved_session;
+        }
+        let uuid = agent::uuid();
+        live.users.insert(uuid.clone(), id);
+        live.model = m.label;
+        live.stopping = false;
+        live.queue.push(serde_json::json!({
+            "type": "user",
+            "text": text,
+            "uuid": uuid,
+            "cwd": cwd,
+            "file": name,
+            "model": m.id.unwrap_or("sonnet"),
+            "effort": EFFORT_IDS[self.effort],
+            "resume": live.session_id,
+        }));
+        if !steering {
+            self.run = Some(Run { design, thread, started: now, stage: 0, live: true });
+        }
+    }
+
+    /// A model's name in the picker: with its version once known ("Sonnet 5.5").
+    fn model_label(&self, i: usize) -> String {
+        MODELS[i].id.and_then(|a| self.versions.get(a)).map_or_else(|| MODELS[i].label.to_string(), |id| model_name(id))
+    }
+
+    /// A chat is shown: its sidecar starts (and the agent's setup, the first time).
+    fn open_chat(&mut self, design: u32, thread: Option<u64>) {
+        if !self.fake {
+            self.live.entry((design, thread.unwrap_or(0))).or_default();
+        }
+    }
+
+    /// Start sidecars, send what is queued, and play the agents' events into the chats.
+    pub fn poll(&mut self, ctx: &egui::Context) {
+        if self.fake || self.live.is_empty() {
+            return;
+        }
+        let now = ctx.input(|i| i.time);
+        let keys: Vec<(u32, u64)> = self.live.keys().copied().collect();
+        for key in keys {
+            let mut failed = None;
+            let mut note = false;
+            let live = self.live.get_mut(&key).unwrap();
+            if live.session.is_none() {
+                match agent::setup() {
+                    agent::Setup::Ready => match agent::Session::start(ctx) {
+                        Ok(mut s) => {
+                            // Once per run: which versions the picker's models are now.
+                            if !self.asked_models && live.queue.is_empty() {
+                                self.asked_models = true;
+                                s.send(&serde_json::json!({"type": "models"}));
+                            }
+                            live.session = Some(s);
+                        }
+                        Err(e) => failed = Some(e),
+                    },
+                    agent::Setup::Missing => agent::ensure_setup(ctx),
+                    agent::Setup::Installing(_) => {
+                        note = !live.queue.is_empty() && !live.noted;
+                        live.noted |= note;
+                        ctx.request_repaint_after(std::time::Duration::from_millis(400));
+                    }
+                    // A failed setup is tried again when a message is sent.
+                    agent::Setup::Failed(e) => {
+                        if !live.queue.is_empty() {
+                            failed = Some(e);
+                            agent::ensure_setup(ctx);
+                        }
+                    }
+                }
+            }
+            if failed.is_some() && live.queue.is_empty() {
+                // Nothing waiting: say it when a message is sent.
+                failed = None;
+            }
+            let events = match &mut live.session {
+                Some(s) => {
+                    for m in live.queue.drain(..) {
+                        s.send(&m);
+                    }
+                    s.poll()
+                }
+                None => vec![],
+            };
+            if note {
+                self.note(key, "Setting up Panda's agent for the first time (installing the Claude Agent SDK). Your message goes as soon as it is ready.", false);
+            }
+            if let Some(e) = failed {
+                self.live.get_mut(&key).unwrap().queue.clear();
+                self.note(key, &e, true);
+                self.end_run(key, now);
+            }
+            for ev in events {
+                if std::env::var_os("PANDA_AGENT_TRACE").is_some() {
+                    let mut short = ev.to_string();
+                    if short.len() > 200 {
+                        short = short.chars().take(200).collect::<String>() + "…";
+                    }
+                    eprintln!("[agent {}/{}] {short}", key.0, key.1);
+                }
+                self.dirty.insert(key.0);
+                self.apply(key, ev, now);
+            }
+        }
+    }
+
+    fn thread_mut(&mut self, key: (u32, u64)) -> Option<&mut Thread> {
+        self.designs.get_mut(&key.0).and_then(|d| d.threads.iter_mut().find(|t| t.id == key.1))
+    }
+
+    /// A design's chats changed: saved soon (the app writes them beside its file).
+    pub fn mark_dirty(&mut self, design: u32) {
+        self.dirty.insert(design);
+    }
+
+    /// Chats to save now, by design: once a second at most while Panda works there.
+    pub fn saves(&mut self, now: f64) -> Vec<(u32, serde_json::Value)> {
+        let due: Vec<u32> = self
+            .dirty
+            .iter()
+            .copied()
+            .filter(|d| !self.run.as_ref().is_some_and(|r| r.design == *d) || self.saved_at.get(d).is_none_or(|t| now - t >= 1.0))
+            .collect();
+        due.into_iter()
+            .map(|d| {
+                self.dirty.remove(&d);
+                self.saved_at.insert(d, now);
+                (d, self.designs.get(&d).map_or_else(|| save_json(&[]), |x| save_json(&x.threads)))
+            })
+            .collect()
+    }
+
+    /// A design's saved chats, read back when its file opens: its latest chat is shown.
+    pub fn load(&mut self, design: u32, v: &serde_json::Value) {
+        let threads = load_json(v);
+        if threads.is_empty() {
+            return;
+        }
+        let top = threads.iter().flat_map(|t| std::iter::once(t.id).chain(t.items.iter().map(item_id))).max().unwrap_or(0);
+        self.next_id = self.next_id.max(top + 1);
+        let current = threads.iter().max_by_key(|t| t.used).map(|t| t.id);
+        self.designs.insert(design, Design { threads, current });
+    }
+
+    fn note(&mut self, key: (u32, u64), text: &str, error: bool) {
+        let id = self.id();
+        if let Some(th) = self.thread_mut(key) {
+            th.items.push(Item::Notice { id, text: text.to_string(), error });
+        }
+    }
+
+    /// The run in this chat ends: running calls and live thinking settle, and the
+    /// footer says how long it took.
+    fn end_run(&mut self, key: (u32, u64), now: f64) {
+        let Some(run) = self.run.take_if(|r| (r.design, r.thread) == key) else { return };
+        let id = self.id();
+        let (mut model, mut cost, mut others) = ("Sonnet", None, String::new());
+        if let Some(l) = self.live.get_mut(&key) {
+            // The model the turn ran on, as Claude reported it; the rest in the hover.
+            model = l.run_models.first().map_or(l.model, |m| crate::real::intern(&model_name(m)));
+            others = l.run_models.iter().skip(1).map(|m| model_name(m)).collect::<Vec<_>>().join(", ");
+            cost = l.run_cost.take();
+            l.run_models.clear();
+        }
+        let time = clock_now();
+        if let Some(th) = self.thread_mut(key) {
+            settle(&mut th.items, now);
+            th.items.push(Item::Turn { id, seconds: (now - run.started).round().max(1.0) as u32, time, model, cost, others, stopped: false });
+        }
+    }
+
+    /// One event from a chat's sidecar.
+    fn apply(&mut self, key: (u32, u64), ev: serde_json::Value, now: f64) {
+        let kind = ev["type"].as_str().unwrap_or("");
+        let text = ev["text"].as_str().unwrap_or("").to_string();
+        let new_id = self.id();
+        let running = self.run.as_ref().is_some_and(|r| (r.design, r.thread) == key);
+        let (mut start, mut end, mut file) = (false, false, None);
+        let mut resolved: Option<(&'static str, String)> = None;
+        {
+            let Some(live) = self.live.get_mut(&key) else { return };
+            // A stopped turn's last words are dropped until its result.
+            if live.stopping && !matches!(kind, "result" | "exit" | "session" | "error" | "status" | "hello") {
+                return;
+            }
+            let Some(th) = self.designs.get_mut(&key.0).and_then(|d| d.threads.iter_mut().find(|t| t.id == key.1)) else { return };
+            let items = &mut th.items;
+            let idx = |items: &Vec<Item>, id: u64| items.iter().position(|i| item_id(i) == id);
+            match kind {
+                "session" => {
+                    live.session_id = ev["session_id"].as_str().map(String::from).or(live.session_id.take());
+                    th.session = live.session_id.clone();
+                }
+                "resume_lost" => {
+                    live.session_id = None;
+                    th.session = None;
+                    items.push(Item::Notice {
+                        id: new_id,
+                        text: "Claude no longer has the earlier session of this chat, so Panda starts a new one: it can read the design, but won't remember what was said above.".into(),
+                        error: false,
+                    });
+                }
+                "taken" => {
+                    for u in ev["uuids"].as_array().into_iter().flatten().filter_map(|u| u.as_str()) {
+                        if let Some(i) = live.users.get(u).and_then(|&id| idx(items, id))
+                            && let Item::User { steer: Some(s), .. } = &mut items[i]
+                        {
+                            *s = "delivered";
+                        }
+                    }
+                }
+                "text_delta" | "text" => {
+                    close_thinking(items, &mut live.thinking, now);
+                    match live.text.and_then(|id| idx(items, id)) {
+                        Some(i) => {
+                            if let Item::Assistant { text: t, .. } = &mut items[i] {
+                                if kind == "text" { *t = text } else { t.push_str(&text) }
+                            }
+                        }
+                        None => {
+                            items.push(Item::Assistant { id: new_id, text });
+                            live.text = Some(new_id);
+                        }
+                    }
+                    if kind == "text" {
+                        live.text = None;
+                    }
+                    start = true;
+                }
+                "thinking_delta" | "thinking" => {
+                    live.text = None;
+                    match live.thinking.and_then(|id| idx(items, id)) {
+                        Some(i) => {
+                            if let Item::Thinking { text: t, .. } = &mut items[i] {
+                                if kind == "thinking" { *t = text } else { t.push_str(&text) }
+                            }
+                        }
+                        None => {
+                            items.push(Item::Thinking { id: new_id, text, seconds: 0, streaming: true, started: now });
+                            live.thinking = Some(new_id);
+                        }
+                    }
+                    if kind == "thinking" {
+                        close_thinking(items, &mut live.thinking, now);
+                    }
+                    start = true;
+                }
+                "tool_use" => {
+                    live.text = None;
+                    close_thinking(items, &mut live.thinking, now);
+                    let (name, label, detail, args) = tool_view(ev["name"].as_str().unwrap_or(""), &ev["input"]);
+                    items.push(Item::Tool { id: new_id, name, label, detail, status: Status::Running, args, output: None, error: false });
+                    live.tools.insert(ev["id"].as_str().unwrap_or("").to_string(), new_id);
+                    start = true;
+                }
+                "tool_result" => {
+                    if let Some(i) = ev["id"].as_str().and_then(|t| live.tools.get(t)).and_then(|&id| idx(items, id))
+                        && let Item::Tool { status, output, name, error, .. } = &mut items[i]
+                    {
+                        *status = Status::Done;
+                        *error = ev["is_error"].as_bool() == Some(true);
+                        let mut o = text;
+                        if ev["images"].as_u64().unwrap_or(0) > 0 {
+                            o += "\n[the views of the design, as a picture]";
+                        }
+                        if !is_edit(name) || ev["is_error"].as_bool() == Some(true) {
+                            *output = Some(clip_text(&o, 4000));
+                        }
+                    }
+                }
+                "built" | "wrote" => file = ev["file"].as_str().map(PathBuf::from),
+                "models" => {
+                    for m in ev["models"].as_array().into_iter().flatten() {
+                        if let (Some(a), Some(id)) = (m["alias"].as_str(), m["id"].as_str()) {
+                            self.versions.insert(a.to_string(), id.to_string());
+                        }
+                    }
+                }
+                "result" => {
+                    live.text = None;
+                    close_thinking(items, &mut live.thinking, now);
+                    let aborted = live.stopping || matches!(ev["terminal_reason"].as_str(), Some("aborted_streaming" | "aborted_tools"));
+                    if ev["is_error"].as_bool() == Some(true) && !aborted && !text.is_empty() {
+                        items.push(Item::Notice { id: new_id, text, error: true });
+                    }
+                    if let Some(c) = ev["cost_usd"].as_f64() {
+                        *live.run_cost.get_or_insert(0.0) += c;
+                        eprintln!("[agent] turn ended: {} (${c:.4})", ev["subtype"].as_str().unwrap_or(""));
+                    }
+                    for m in ev["models"].as_array().into_iter().flatten().filter_map(|m| m.as_str()) {
+                        if !live.run_models.iter().any(|x| x == m) {
+                            live.run_models.push(m.to_string());
+                        }
+                    }
+                    // Until the picker learns the versions, the first turn labels it.
+                    if let (Some(alias), Some(first)) = (MODELS.iter().find(|m| m.label == live.model).and_then(|m| m.id), live.run_models.first()) {
+                        resolved = Some((alias, first.clone()));
+                    }
+                    live.stopping = false;
+                    end = ev["idle"].as_bool() != Some(false) && !aborted;
+                }
+                "error" => {
+                    items.push(Item::Notice { id: new_id, text: ev["message"].as_str().unwrap_or("Something went wrong.").to_string(), error: true });
+                    if matches!(ev["kind"].as_str(), Some("not_signed_in" | "connect" | "sdk_missing" | "send" | "stream" | "protocol")) {
+                        live.queue.clear();
+                        end = true;
+                    }
+                }
+                "exit" => {
+                    live.session = None;
+                    live.text = None;
+                    live.thinking = None;
+                    if running {
+                        items.push(Item::Notice { id: new_id, text: "Panda's agent stopped unexpectedly. Send your message again to restart it.".into(), error: true });
+                        end = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(f) = file {
+            self.files.push((key.0, f));
+        }
+        if let Some((alias, id)) = resolved {
+            self.versions.entry(alias.to_string()).or_insert(id);
+        }
+        // Work that arrives with no run on (a queued message's turn) shows as one.
+        if start && !running && self.run.is_none() {
+            self.run = Some(Run { design: key.0, thread: key.1, started: now, stage: 0, live: true });
+        }
+        if end {
+            self.end_run(key, now);
+        }
     }
 
     /// Step the fake run along: thinking, a file read, a render, then the reply.
     fn advance(&mut self, now: f64) {
-        let Some(run) = &self.run else { return };
+        let Some(run) = self.run.as_ref().filter(|r| !r.live) else { return };
         let (design, thread, age, stage) = (run.design, run.thread, (now - run.started) as f32, run.stage);
         let ids: Vec<u64> = (0..5).map(|_| self.id()).collect();
         let Some(th) = self.designs.get_mut(&design).and_then(|d| d.threads.iter_mut().find(|t| t.id == thread)) else {
@@ -331,11 +769,12 @@ impl ChatState {
                 status: Status::Running,
                 args: None,
                 output: Some("part body {\n  box(79, 31.8, 29) |> shell(2.0, open: top)\n  …\n}".into()),
+                error: false,
             });
             next = 2;
         } else if stage == 2 && age > 4.2 {
             finish(&mut th.items);
-            th.items.push(Item::Tool { id: ids[2], name: "render", label: "Rendering".into(), detail: "Assembled, iso view".into(), status: Status::Running, args: None, output: None });
+            th.items.push(Item::Tool { id: ids[2], name: "render", label: "Rendering".into(), detail: "Assembled, iso view".into(), status: Status::Running, args: None, output: None, error: false });
             next = 3;
         } else if stage == 3 && age > 5.8 {
             finish(&mut th.items);
@@ -343,7 +782,7 @@ impl ChatState {
                 id: ids[3],
                 text: "This build of Panda runs on **dummy data**, so nothing in the model changed. A real reply would:\n\n- describe what changed and why,\n- list the parts it rebuilt, and\n- run the design's checks again.\n\nAsk for another change to see the next reply.".into(),
             });
-            th.items.push(Item::Turn { id: ids[4], seconds: age.round() as u32, time: clock(now), model: "Mistral 5 Flash" });
+            th.items.push(Item::Turn { id: ids[4], seconds: age.round() as u32, time: clock(now), model: "Mistral 5 Flash", cost: None, others: String::new(), stopped: false });
             self.run = None;
             return;
         }
@@ -354,7 +793,21 @@ impl ChatState {
 
     fn stop(&mut self, now: f64) {
         let Some(run) = self.run.take() else { return };
+        self.dirty.insert(run.design);
         let id = self.id();
+        let mut model = "Mistral 5 Flash";
+        if run.live
+            && let Some(l) = self.live.get_mut(&(run.design, run.thread))
+        {
+            if let Some(s) = &mut l.session {
+                s.send(&serde_json::json!({"type": "interrupt"}));
+            }
+            l.queue.clear();
+            l.stopping = true;
+            l.text = None;
+            l.thinking = None;
+            model = l.model;
+        }
         if let Some(th) = self.designs.get_mut(&run.design).and_then(|d| d.threads.iter_mut().find(|t| t.id == run.thread)) {
             th.items.retain(|i| !matches!(i, Item::Tool { status: Status::Running, .. }));
             for it in th.items.iter_mut() {
@@ -365,9 +818,222 @@ impl ChatState {
                     }
                 }
             }
-            th.items.push(Item::Turn { id, seconds: (now - run.started).round() as u32, time: clock(now), model: "Mistral 5 Flash" });
+            let time = if run.live { clock_now() } else { clock(now) };
+            th.items.push(Item::Turn { id, seconds: (now - run.started).round() as u32, time, model, cost: None, others: String::new(), stopped: true });
         }
     }
+}
+
+// ---------------------------------------------------------------- saved chats
+
+/// The chats of a design as saved: those used for real (not the samples), with
+/// their items and Claude session.
+fn save_json(threads: &[Thread]) -> serde_json::Value {
+    use serde_json::json;
+    let items = |items: &[Item]| -> Vec<serde_json::Value> {
+        items
+            .iter()
+            .map(|it| match it {
+                Item::User { id, text, steer } => json!({"k": "user", "id": id, "text": text, "steer": steer}),
+                Item::Assistant { id, text } => json!({"k": "assistant", "id": id, "text": text}),
+                Item::Thinking { id, text, seconds, .. } => json!({"k": "thinking", "id": id, "text": text, "seconds": seconds}),
+                Item::Tool { id, name, label, detail, args, output, error, .. } => {
+                    json!({"k": "tool", "id": id, "name": name, "label": label, "detail": detail, "args": args, "output": output, "error": error})
+                }
+                Item::Checks { id, items } => json!({"k": "checks", "id": id, "items": items.iter().map(|c| json!([c.name, c.value, c.target])).collect::<Vec<_>>()}),
+                Item::Turn { id, seconds, time, model, cost, others, stopped } => {
+                    json!({"k": "turn", "id": id, "seconds": seconds, "time": time, "model": model, "cost": cost, "others": others, "stopped": stopped})
+                }
+                Item::Notice { id, text, error } => json!({"k": "notice", "id": id, "text": text, "error": error}),
+            })
+            .collect()
+    };
+    let threads: Vec<serde_json::Value> = threads
+        .iter()
+        .filter(|t| t.used.is_some() && !t.items.is_empty())
+        .map(|t| json!({"id": t.id, "title": t.title, "used": t.used, "session": t.session, "items": items(&t.items)}))
+        .collect();
+    json!({"version": 1, "threads": threads})
+}
+
+fn load_json(v: &serde_json::Value) -> Vec<Thread> {
+    let st = |v: &serde_json::Value| crate::real::intern(v.as_str().unwrap_or(""));
+    let text = |v: &serde_json::Value| v.as_str().unwrap_or("").to_string();
+    let opt = |v: &serde_json::Value| v.as_str().map(String::from);
+    let now = agent::unix_now();
+    let today = agent::Local::at(now);
+    let mut out = vec![];
+    for t in v["threads"].as_array().into_iter().flatten() {
+        let mut items = vec![];
+        for i in t["items"].as_array().into_iter().flatten() {
+            let id = i["id"].as_u64().unwrap_or(0);
+            let n = |k: &str| i[k].as_u64().unwrap_or(0) as u32;
+            items.push(match i["k"].as_str().unwrap_or("") {
+                "user" => Item::User { id, text: text(&i["text"]), steer: i["steer"].as_str().map(crate::real::intern) },
+                "assistant" => Item::Assistant { id, text: text(&i["text"]) },
+                "thinking" => Item::Thinking { id, text: text(&i["text"]), seconds: n("seconds"), streaming: false, started: 0.0 },
+                "tool" => Item::Tool {
+                    id,
+                    name: st(&i["name"]),
+                    label: text(&i["label"]),
+                    detail: text(&i["detail"]),
+                    status: Status::Done,
+                    args: opt(&i["args"]),
+                    output: opt(&i["output"]),
+                    error: i["error"].as_bool().unwrap_or(false),
+                },
+                "checks" => Item::Checks {
+                    id,
+                    items: i["items"].as_array().into_iter().flatten().map(|c| Check { name: st(&c[0]), value: st(&c[1]), target: st(&c[2]) }).collect(),
+                },
+                "turn" => Item::Turn { id, seconds: n("seconds"), time: text(&i["time"]), model: st(&i["model"]), cost: i["cost"].as_f64(), others: text(&i["others"]), stopped: i["stopped"].as_bool().unwrap_or(false) },
+                "notice" => Item::Notice { id, text: text(&i["text"]), error: i["error"].as_bool().unwrap_or(false) },
+                _ => continue,
+            });
+        }
+        settle(&mut items, 0.0);
+        let used = t["used"].as_i64().unwrap_or(now);
+        let (period, when) = when_used(&today, &agent::Local::at(used));
+        out.push(Thread {
+            id: t["id"].as_u64().unwrap_or(0),
+            title: text(&t["title"]),
+            period,
+            when,
+            stamp: (used - now) as f64,
+            items,
+            session: opt(&t["session"]),
+            used: Some(used),
+        });
+    }
+    out
+}
+
+/// The overview's day heading and "last used" line for a chat used at `t`.
+fn when_used(today: &agent::Local, t: &agent::Local) -> (String, String) {
+    const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let ago = today.days - t.days;
+    let day = match ago {
+        ..=0 => "Today".to_string(),
+        1 => "Yesterday".to_string(),
+        2..=6 => DAYS[t.weekday as usize % 7].to_string(),
+        _ => format!("{} {}", MONTHS[(t.month as usize + 11) % 12], t.day),
+    };
+    let period = match ago {
+        ..=0 => "Today",
+        1 => "Yesterday",
+        2..=6 => "Previous 7 days",
+        7..=29 => "Previous 30 days",
+        _ => "Older",
+    };
+    (period.to_string(), format!("{day} at {}", t.clock()))
+}
+
+fn item_id(i: &Item) -> u64 {
+    match i {
+        Item::User { id, .. }
+        | Item::Assistant { id, .. }
+        | Item::Thinking { id, .. }
+        | Item::Tool { id, .. }
+        | Item::Checks { id, .. }
+        | Item::Turn { id, .. }
+        | Item::Notice { id, .. } => *id,
+    }
+}
+
+/// Live thinking ends: it shows as "Thought for 9s".
+fn close_thinking(items: &mut [Item], open: &mut Option<u64>, now: f64) {
+    let Some(id) = open.take() else { return };
+    if let Some(Item::Thinking { streaming, seconds, started, .. }) = items.iter_mut().find(|i| item_id(i) == id) {
+        *streaming = false;
+        *seconds = ((now - *started) as u32).max(1);
+    }
+}
+
+/// A run ended: calls still running are done, live thinking is over, steering was read.
+fn settle(items: &mut [Item], now: f64) {
+    for it in items.iter_mut() {
+        match it {
+            Item::Tool { status, .. } => *status = Status::Done,
+            Item::Thinking { streaming, seconds, started, .. } if *streaming => {
+                *streaming = false;
+                *seconds = ((now - *started) as u32).max(1);
+            }
+            Item::User { steer: Some(s), .. } if *s == "pending" => *s = "delivered",
+            _ => {}
+        }
+    }
+}
+
+fn clip_text(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    s.chars().take(max).collect::<String>() + "\n…"
+}
+
+fn base_name(path: &str) -> String {
+    Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string())
+}
+
+/// An agent tool call as the chat shows it: the row's kind, its running label,
+/// what it works on, and its input (a file's new text, an edit as -/+ lines).
+fn tool_view(name: &str, input: &serde_json::Value) -> (&'static str, String, String, Option<String>) {
+    let s = |k: &str| input[k].as_str().unwrap_or("").to_string();
+    match name {
+        "Read" => ("read_file", "Reading".into(), base_name(&s("file_path")), None),
+        "Write" => ("write_file", "Writing".into(), base_name(&s("file_path")), Some(s("content"))),
+        "Edit" => {
+            let mut diff: Vec<String> = s("old_string").lines().map(|l| format!("- {l}")).collect();
+            diff.extend(s("new_string").lines().map(|l| format!("+ {l}")));
+            ("edit_file", "Editing".into(), base_name(&s("file_path")), Some(diff.join("\n")))
+        }
+        "Glob" => ("glob", "Listing".into(), s("pattern"), None),
+        "Bash" => ("bash", "Running".into(), s("command"), Some(format!("$ {}", s("command")))),
+        "Skill" => ("skill", "Reading skill".into(), input["skill"].as_str().or(input["name"].as_str()).unwrap_or("").to_string(), None),
+        "mcp__panda__build" => {
+            let file = input["file"].as_str().filter(|f| !f.is_empty()).unwrap_or("design.panda");
+            let mut extra = vec![];
+            for k in ["view", "section", "highlight", "part", "pose"] {
+                if let Some(v) = input[k].as_str().filter(|v| !v.is_empty()) {
+                    extra.push(format!("{k} {v}"));
+                }
+            }
+            if input["apart"].as_bool() == Some(true) {
+                extra.push("apart".into());
+            }
+            let detail = if extra.is_empty() { file.to_string() } else { format!("{file} · {}", extra.join(", ")) };
+            ("build", "Building".into(), detail, None)
+        }
+        _ => ("tool", "Using".into(), name.trim_start_matches("mcp__").replace("__", " ").to_string(), Some(serde_json::to_string_pretty(input).unwrap_or_default())),
+    }
+}
+
+/// A model id as people say it: "claude-sonnet-5-5" → "Sonnet 5.5",
+/// "claude-opus-4-1-20250805" → "Opus 4.1", "claude-3-5-haiku-20241022" → "Haiku 3.5".
+fn model_name(id: &str) -> String {
+    let id = id.split('[').next().unwrap_or(id);
+    let parts: Vec<&str> = id.trim_start_matches("claude-").split('-').collect();
+    let family = parts.iter().find(|p| p.chars().any(|c| c.is_alphabetic()));
+    let version: Vec<&str> = parts.iter().copied().filter(|p| p.chars().all(|c| c.is_ascii_digit()) && p.len() < 8).collect();
+    match family {
+        Some(f) => {
+            let mut c = f.chars();
+            let name = c.next().map(|h| h.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
+            if version.is_empty() { name } else { format!("{name} {}", version.join(".")) }
+        }
+        None => id.to_string(),
+    }
+}
+
+/// A turn's cost: "$0.04", or "<$0.01".
+fn money(c: f64) -> String {
+    if c < 0.005 { "<$0.01".into() } else { format!("${c:.2}") }
+}
+
+/// The wall clock, for a real turn's footer.
+fn clock_now() -> String {
+    agent::Local::at(agent::unix_now()).clock()
 }
 
 /// A clock for dummy timestamps: the session starts at 4:12 PM.
@@ -928,7 +1594,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let scene = app.editor.scene.clone();
     let st = &mut app.editor.chat;
     st.advance(now);
-    if let Some(r) = &st.run {
+    if let Some(r) = st.run.as_ref().filter(|r| !r.live) {
         // The fake run steps on even when nothing on screen animates.
         let next = [1.1, 3.0, 4.2, 5.8].get(r.stage as usize).copied().unwrap_or(0.0);
         let wait = (r.started + next - now).max(0.0) + 0.01;
@@ -949,7 +1615,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         match scene.as_deref() {
             Some("editor-chat-run") => {
                 st.design(design).current = Some(1);
-                st.send(design, "Make the door 1 mm thicker.".into(), now);
+                st.send(design, "Make the door 1 mm thicker.".into(), now, None);
                 if let Some(r) = &mut st.run {
                     r.started = now - 3.5;
                 }
@@ -958,7 +1624,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             // The run ends 0.1s in: the pill tucks away, "Worked for" slides in.
             Some("editor-chat-end") => {
                 st.design(design).current = Some(1);
-                st.send(design, "Make the door 1 mm thicker.".into(), now);
+                st.send(design, "Make the door 1 mm thicker.".into(), now, None);
                 if let Some(r) = &mut st.run {
                     r.started = now - 5.7;
                 }
@@ -969,7 +1635,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             // Panda works in the first chat while the second is open.
             Some("editor-chat-elsewhere") => {
                 st.design(design).current = Some(1);
-                st.send(design, "Make the door 1 mm thicker.".into(), now);
+                st.send(design, "Make the door 1 mm thicker.".into(), now, None);
                 st.design(design).current = Some(2);
             }
             Some("editor-chat-type") => {
@@ -1008,6 +1674,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if st.list {
         overview(st, &mut cui, col, bar, pad, border, design, now);
     } else {
+        let current = st.design(design).current;
+        st.open_chat(design, current);
         let body = Rect::from_min_max(pos2(col.left(), bar.bottom()), col.max);
         chat_body(st, &mut cui, body, design, now);
         thread_bar(st, &mut cui, bar, pad, border, design, now);
@@ -1242,8 +1910,8 @@ fn palette(t: &Theme) -> Palette {
     }
 }
 
-/// One entry of the transcript: an item, a run of research-like tool calls
-/// shown as one line, or a file change shown with its diff.
+/// One entry of the transcript: an item, a run of tool calls (with no prose
+/// between them) shown as one line, or a lone file change shown with its diff.
 enum Seg {
     Item(usize),
     Explore { id: u64, tools: Vec<usize> },
@@ -1258,13 +1926,21 @@ fn segments(items: &[Item]) -> Vec<Seg> {
     let mut out: Vec<Seg> = vec![];
     for (i, it) in items.iter().enumerate() {
         match it {
-            Item::Tool { name, .. } if is_edit(name) => out.push(Seg::Edit(i)),
             Item::Tool { id, .. } => match out.last_mut() {
                 Some(Seg::Explore { tools, .. }) => tools.push(i),
                 _ => out.push(Seg::Explore { id: *id, tools: vec![i] }),
             },
             Item::Assistant { text, .. } if text.trim().is_empty() => {}
             _ => out.push(Seg::Item(i)),
+        }
+    }
+    // A file change on its own keeps its diff row.
+    for s in &mut out {
+        if let Seg::Explore { tools, .. } = s
+            && let [one] = tools[..]
+            && matches!(&items[one], Item::Tool { name, .. } if is_edit(name))
+        {
+            *s = Seg::Edit(one);
         }
     }
     out
@@ -1429,23 +2105,45 @@ fn item_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], i: usize
             md(&rui, &p, pos, w, text, PROSE, PROSE_LH, t.text)
         }
         Item::Checks { id, items: checks } => checks_row(st, ui, ctx, *id, checks, pos, w),
-        Item::Turn { id, seconds, time, model } => {
-            // A quiet footer: how long the turn took, the model Auto picked, the time.
+        Item::Turn { id, seconds, time, model, cost, others, stopped } => {
+            // A quiet footer: how long the turn took, what it cost, the model, the time.
             let born = appear(&mut st.seen, format!("turn-{id}"), true, ctx.now).unwrap_or(ctx.now);
             let (rui, pos, _) = row_ui(ui, pos, w, born, 0.5, 0.0, ("turn", id));
             let p = rui.painter().clone();
             let cy = pos.y + 9.0;
             let font = sans(12.0, 450);
-            let r = put(&p, pos2(pos.x, cy), Align2::LEFT_CENTER, galley(&rui, format!("Worked for {}", duration(*seconds)), font.clone(), t.muted));
+            let mut r = put(&p, pos2(pos.x, cy), Align2::LEFT_CENTER, galley(&rui, format!("{} {}", if *stopped { "Stopped after" } else { "Worked for" }, duration(*seconds)), font.clone(), t.muted));
+            if let Some(c) = cost {
+                let r1 = put(&p, pos2(r.right() + 6.0, cy), Align2::LEFT_CENTER, galley(&rui, "·", font.clone(), t.muted));
+                let cr_ = put(&p, pos2(r1.right() + 6.0, cy), Align2::LEFT_CENTER, galley(&rui, money(*c), font.clone(), t.muted));
+                let _ = ui
+                    .interact(cr_, ui.scope_id().with(("cost", id)), Sense::hover())
+                    .on_hover_text(format!("${c:.4} at API prices. Signed in with a Claude subscription, this is not charged: it is what the turn would cost through the API."));
+                r = cr_;
+            }
             let r = put(&p, pos2(r.right() + 6.0, cy), Align2::LEFT_CENTER, galley(&rui, "·", font.clone(), t.muted));
             let rr = put(&p, pos2(r.right() + 6.0, cy), Align2::LEFT_CENTER, galley(&rui, *model, font.clone(), t.muted));
-            let _ = ui.interact(rr, ui.scope_id().with(("route", id)), Sense::hover()).on_hover_text(format!("Auto picked {model}."));
+            let why = if cost.is_some() {
+                if others.is_empty() { format!("Claude {model}") } else { format!("Claude {model}, with {others}") }
+            } else {
+                format!("Auto picked {model}.")
+            };
+            let _ = ui.interact(rr, ui.scope_id().with(("route", id)), Sense::hover()).on_hover_text(why);
             let r = put(&p, pos2(rr.right() + 6.0, cy), Align2::LEFT_CENTER, galley(&rui, "·", font.clone(), t.muted));
             put(&p, pos2(r.right() + 6.0, cy), Align2::LEFT_CENTER, galley(&rui, time.as_str(), font, t.muted));
             18.0
         }
         Item::Thinking { .. } => thinking(st, ui, ctx, &items[i], pos, w),
         Item::Tool { .. } => 0.0,
+        Item::Notice { id, text, error } => {
+            // An icon in the margin and the words beside it: red for an error.
+            let born = appear(&mut st.seen, format!("n-{id}"), true, ctx.now).unwrap_or(ctx.now);
+            let (rui, pos, _) = row_ui(ui, pos, w, born, 0.4, 6.0, ("notice", id));
+            let p = rui.painter().clone();
+            let (ic, col) = if *error { (icons::CIRCLE_ALERT, t.bad) } else { (icons::INFO, t.text2) };
+            paint(&p, ic, pos2(pos.x + 8.0, pos.y + 11.0), 15.0, col);
+            md(&rui, &p, pos2(pos.x + 24.0, pos.y), w - 24.0, text, 13.5, 1.55, t.text2)
+        }
     }
 }
 
@@ -1739,6 +2437,8 @@ fn action_icon(name: &str) -> &'static str {
         "compare" => icons::SCAN_SEARCH,
         "rectify" => icons::RULER,
         "skill" => icons::BOOK_OPEN,
+        "build" => icons::BOX,
+        "glob" => icons::SEARCH,
         _ => icons::WRENCH,
     }
 }
@@ -1760,6 +2460,8 @@ fn verb(name: &str) -> &'static str {
         "compare" => "Compared",
         "rectify" => "Measured",
         "skill" => "Read skill",
+        "build" => "Built",
+        "glob" => "Listed",
         _ => "Used",
     }
 }
@@ -1777,6 +2479,8 @@ fn phrase(name: &str, n: usize) -> String {
         "compare" => ("made a comparison", "made {} comparisons"),
         "rectify" => ("took a measurement", "took {} measurements"),
         "skill" => ("read a skill", "read {} skills"),
+        "build" => ("built the design", "built it {} times"),
+        "glob" => ("listed files", "listed files {} times"),
         _ => ("used a tool", "used {} tools"),
     };
     if n == 1 { one.to_string() } else { many.replace("{}", &n.to_string()) }
@@ -1789,25 +2493,42 @@ fn group_of(name: &str) -> &str {
     }
 }
 
-/// "Read a skill, rendered 2 views": each kind once, in the order first used.
+/// "Read 2 files, edited design.panda, built it 3 times": each kind once, in
+/// the order first used. File changes name the file when there is one.
 fn summary(items: &[Item], tools: &[usize]) -> String {
-    let mut kinds: Vec<(&str, &str, usize)> = vec![];
+    let mut kinds: Vec<(&str, &str, usize, Vec<&str>)> = vec![];
     for &i in tools {
-        if let Item::Tool { name, .. } = &items[i] {
+        if let Item::Tool { name, detail, .. } = &items[i] {
             match kinds.iter_mut().find(|k| k.0 == group_of(name)) {
-                Some(k) => k.2 += 1,
-                None => kinds.push((group_of(name), name, 1)),
+                Some(k) => {
+                    k.2 += 1;
+                    if !k.3.contains(&detail.as_str()) {
+                        k.3.push(detail);
+                    }
+                }
+                None => kinds.push((group_of(name), name, 1, vec![detail.as_str()])),
             }
         }
     }
-    let s = kinds.iter().map(|(_, name, n)| phrase(name, *n)).collect::<Vec<_>>().join(", ");
+    let s = kinds
+        .iter()
+        .map(|(_, name, n, files)| match (*name, files.as_slice()) {
+            ("edit_file", [f]) if !f.is_empty() => format!("edited {f}"),
+            ("write_file", [f]) if !f.is_empty() => format!("wrote {f}"),
+            ("edit_file", fs) => format!("edited {} files", fs.len()),
+            ("write_file", fs) => format!("wrote {} files", fs.len()),
+            _ => phrase(name, *n),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
-/// A run of research-like calls. One call shows as itself ("Rendered Front
-/// view"); several fold into a summary line that opens to the list. While one
-/// runs, the line shows it, shimmering.
+/// A run of calls with no prose between them. One call shows as itself
+/// ("Rendered Front view"); several fold into a summary line ("Read 2 files,
+/// edited design.panda") that opens to the list, each call still openable. While
+/// one runs, the line shows it, shimmering. A failed call marks the line.
 #[allow(clippy::too_many_arguments)]
 fn explore_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], id: u64, tools: &[usize], pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
@@ -1820,7 +2541,7 @@ fn explore_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], id: u
         let sb = appear(&mut st.seen, format!("spin-{rid}"), true, ctx.now).unwrap_or(ctx.now);
         spinner(ui, &p, pos2(pos.x + 7.0, cy), 14.0, t.text2, sb);
         let age = (ctx.now - sb) as f32;
-        let g = shimmer(ui, &format!("{label} {detail}"), sans(13.5, 500), t.text2, t.text, age, w - 24.0);
+        let g = shimmer(ui, &format!("{} {detail}", if label.is_empty() { "Working on" } else { label }), sans(13.5, 500), t.text2, t.text, age, w - 24.0);
         put(&p, pos2(pos.x + 20.0, cy), Align2::LEFT_CENTER, g);
         return LINE;
     }
@@ -1831,10 +2552,16 @@ fn explore_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], id: u
     let open = st.open.contains(&key);
     let text = summary(items, tools);
     let font = sans(13.5, 500);
+    let failed = tools.iter().any(|&i| matches!(items[i], Item::Tool { error: true, .. }));
+    let x0 = if failed { pos.x + 20.0 } else { pos.x };
     let tw = widgets::text_width(ui, &text, font.clone()).min(w - 24.0);
-    let ls = line_state(ui, Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2(tw + 6.0 + 24.0 + 6.0, LINE)), ("explore-line", id), open, true);
+    let ls = line_state(ui, Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2(x0 - pos.x + tw + 6.0 + 24.0 + 6.0, LINE)), ("explore-line", id), open, true);
     let fg = lerp_color(t.text2, t.text, ls.hover.max(ls.turn * 0.6));
-    let end = spans(ui, &p, pos.x, cy, pos.x + w - 20.0, &[(text, font, fg)]);
+    if failed {
+        paint(&p, icons::CIRCLE_ALERT, pos2(pos.x + 7.0, cy), 14.0, t.bad);
+        let _ = ui.interact(Rect::from_center_size(pos2(pos.x + 7.0, cy), vec2(16.0, 16.0)), ui.scope_id().with(("x-err", id)), Sense::hover()).on_hover_text("A call here failed: open the list to see it.");
+    }
+    let end = spans(ui, &p, x0, cy, pos.x + w - 20.0, &[(text, font, fg)]);
     chevron(&p, end + 3.0, cy, ls.turn, alpha(fg, 0.8));
     if ls.resp.clicked() {
         toggle(&mut st.open, &key);
@@ -1856,7 +2583,11 @@ fn explore_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], id: u
         let q = opened.map(|o| played(bui.ctx(), o + 0.03 * n as f64, 0.25, EASE)).unwrap_or(1.0);
         let mut lui = bui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(pos.x + 14.0 + 6.0 * (1.0 - q), y), vec2(w - 14.0, 4000.0))).id_salt(("x-line", id, n)));
         lui.set_opacity(lui.opacity() * q.clamp(0.0, 1.0));
-        let h = action_line(st, &mut lui, ctx, &items[i], pos2(pos.x + 14.0 + 6.0 * (1.0 - q), y), w - 14.0);
+        let lp = pos2(pos.x + 14.0 + 6.0 * (1.0 - q), y);
+        let h = match &items[i] {
+            Item::Tool { name, .. } if is_edit(name) => edit_row(st, &mut lui, ctx, &items[i], lp, w - 14.0),
+            _ => action_line(st, &mut lui, ctx, &items[i], lp, w - 14.0),
+        };
         y += h;
     }
     let full = y + 4.0 - (pos.y + LINE);
@@ -1869,7 +2600,7 @@ fn explore_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], id: u
 /// output it opens to an IN / OUT card.
 fn action_line(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
-    let Item::Tool { id, name, detail, args, output, .. } = item else { return 0.0 };
+    let Item::Tool { id, name, detail, args, output, error, .. } = item else { return 0.0 };
     let p = ui.painter().clone();
     let cy = pos.y + LINE / 2.0;
     let key = format!("act-{id}");
@@ -1882,7 +2613,8 @@ fn action_line(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos
     let hit = Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2((20.0 + vw + 5.0 + dw + 24.0 + 6.0).min(w + 6.0), LINE));
     let ls = line_state(ui, hit, ("act", id), open, has_body);
     let fg = lerp_color(t.text2, t.text, ls.hover.max(ls.turn * 0.6));
-    paint(&p, action_icon(name), pos2(pos.x + 7.0, cy), 14.0, alpha(fg, 0.85));
+    let (icon, ic) = if *error { (icons::CIRCLE_ALERT, t.bad) } else { (action_icon(name), alpha(fg, 0.85)) };
+    paint(&p, icon, pos2(pos.x + 7.0, cy), 14.0, ic);
     let end = spans(ui, &p, pos.x + 20.0, cy, pos.x + w - 20.0, &[(verb(name).to_string(), vf, fg), (detail.clone(), df, t.text)]);
     if has_body {
         chevron(&p, end + 3.0, cy, ls.turn, alpha(fg, 0.8));
@@ -2271,6 +3003,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let can_select = !crate::data::parts(kind).is_empty();
     let scene = app.editor.scene.clone();
     let box_h = box_height(app, ui, rect.width());
+    let file = app.current().and_then(|p| p.file.clone());
     let st = &mut app.editor.chat;
     let elsewhere = busy_elsewhere(st, design);
     let d = st.design(design);
@@ -2309,9 +3042,10 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
 
     // Enter sends; Shift+Enter starts a new line. Esc stops Panda.
     let mut send = focused && ui.input_mut(|i| !i.modifiers.shift && !i.modifiers.command && i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-    if steering && focused && st.picker.is_none() && st.context.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if steering && (focused || st.had_focus) && st.picker.is_none() && st.context.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         st.stop(now);
     }
+    st.had_focus = focused;
 
     // Panda works in another chat: a strip across the box's top.
     let mut top = boxr.top() + 1.0;
@@ -2503,14 +3237,15 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
 
     // Model and effort: "Auto  Medium", one quiet button.
     let nf = sans(13.0, 520);
-    let ng = galley(ui, MODELS[st.model].label, nf.clone(), t.text2);
+    let shown_label = st.model_label(st.model);
+    let ng = galley(ui, shown_label.clone(), nf.clone(), t.text2);
     let eg = galley(ui, EFFORTS[st.effort].0, sans(13.0, 450), t.muted);
     let tw = 9.0 + ng.size().x + 6.0 + eg.size().x + 4.0 + 12.0 + 7.0;
     let trig = Rect::from_min_size(pos2(mr.left() - 4.0 - tw, cy - 14.0), vec2(tw, 28.0));
     let tresp = widgets::click_area(ui, trig, "model-picker").on_hover_text("Model and effort for the next message");
     let th = tb(ui, tresp.id.with("hover"), tresp.hovered() || st.picker.is_some(), 0.15, EASE);
     p.rect_filled(trig, cr(14.0), alpha(t.bg3, th));
-    let nr = put(&p, pos2(trig.left() + 9.0, cy), Align2::LEFT_CENTER, galley(ui, MODELS[st.model].label, nf, lerp_color(t.text2, t.text, th)));
+    let nr = put(&p, pos2(trig.left() + 9.0, cy), Align2::LEFT_CENTER, galley(ui, shown_label, nf, lerp_color(t.text2, t.text, th)));
     let er = put(&p, pos2(nr.right() + 6.0, cy), Align2::LEFT_CENTER, eg);
     let open_k = tb(ui, tresp.id.with("open"), st.picker.is_some(), 0.22, EASE);
     paint_rot(&p, icons::CHEVRON_DOWN, pos2(er.right() + 4.0 + 6.0, cy), 14.0, t.muted, open_k * std::f32::consts::PI);
@@ -2548,7 +3283,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     if send && can_send {
         let text = st.text.trim().to_string();
         st.text.clear();
-        st.send(design, text, now);
+        st.send(design, text, now, file.as_deref());
     }
 
     if st.picker.is_some() {
@@ -2625,6 +3360,7 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
             ctx.request_repaint();
         }
     }
+    let labels: Vec<String> = (0..MODELS.len()).map(|i| st.model_label(i)).collect();
     let Some(pk) = &st.picker else { return };
     let age = (now - pk.opened) as f32;
     // .picker: pop .18s --ease from the bottom right.
@@ -2651,7 +3387,7 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
             // ("Recommended", "Low cost"); otherwise just the label.
             let row_h = |note: Option<&str>| if note.is_some() { 21.0 + 15.6 + 12.0 } else { 38.0 };
             let rows: Vec<f32> = MODELS.iter().map(|m| row_h(m.note)).collect();
-            // Two dividers: under Auto (it picks among the rest) and above Effort.
+            // Two dividers: under Claude's models (the ones that run now) and above Effort.
             let models_h: f32 = rows.iter().sum::<f32>() + 11.0 + 11.0 + 38.0;
             let desc = lh(ui, "Higher reasoning effort can take longer and cost more.", sans(12.5, 400), t.muted, inner_w - 24.0, 18.125);
             let effort_h = 38.0 + 2.0 + desc.size().y + 6.0 + EFFORTS.iter().map(|e| row_h(e.1)).sum::<f32>();
@@ -2684,8 +3420,14 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
                 let mut y = rect.top() + 1.0 + 6.0;
                 for (i, (m, h)) in MODELS.iter().zip(&rows).enumerate() {
                     let rr = Rect::from_min_size(pos2(x, y), vec2(inner_w, *h));
-                    if row_hover(&mut cui, rr, gid(("picker-model", i)), !pk.effort, op) {
+                    // Models not offered yet are greyed out and cannot be picked.
+                    let soon = m.id.is_none();
+                    if row_hover(&mut cui, rr, gid(("picker-model", i)), !pk.effort && !soon, op) {
                         pick_model = Some(i);
+                    }
+                    let mut p = p.clone();
+                    if soon {
+                        p.multiply_opacity(0.45);
                     }
                     let cy = rr.center().y;
                     // The company's logo (Auto: Panda's sparkle), then the text.
@@ -2699,18 +3441,18 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
                     match m.note {
                         Some(n) => {
                             let ty = cy - (21.0 + 15.6) / 2.0;
-                            put(&p, pos2(tx, ty + 10.5), Align2::LEFT_CENTER, galley_elide(ui, m.label, font.clone(), t.text, room));
+                            put(&p, pos2(tx, ty + 10.5), Align2::LEFT_CENTER, galley_elide(ui, &labels[i], font.clone(), t.text, room));
                             put(&p, pos2(tx, ty + 21.0 + 7.8), Align2::LEFT_CENTER, galley_elide(ui, n, subf.clone(), t.muted, room));
                         }
                         None => {
-                            put(&p, pos2(tx, cy), Align2::LEFT_CENTER, galley_elide(ui, m.label, font.clone(), t.text, room));
+                            put(&p, pos2(tx, cy), Align2::LEFT_CENTER, galley_elide(ui, &labels[i], font.clone(), t.text, room));
                         }
                     }
                     if i == st.model {
                         paint(&p, icons::CHECK, pos2(rr.right() - 12.0 - 8.0, cy), 16.0, t.accent);
                     }
                     y += h;
-                    if i == 0 {
+                    if i == 1 {
                         widgets::hline(&p, x + 8.0, x + inner_w - 8.0, y + 5.5, t.line);
                         y += 11.0;
                     }
@@ -2784,7 +3526,7 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
     if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::B)) {
         close = true;
     }
-    if let Some(i) = pick_model {
+    if let Some(i) = pick_model.filter(|&i| MODELS[i].id.is_some()) {
         st.model = i;
         close = true;
     }
@@ -2945,5 +3687,43 @@ mod tests {
             let y = EASE.at(x);
             assert!((0.0..=1.0001).contains(&y));
         }
+    }
+
+    #[test]
+    fn model_names_and_costs() {
+        assert_eq!(super::model_name("claude-sonnet-5-5"), "Sonnet 5.5");
+        assert_eq!(super::model_name("claude-opus-4-1-20250805"), "Opus 4.1");
+        assert_eq!(super::model_name("claude-3-5-haiku-20241022"), "Haiku 3.5");
+        assert_eq!(super::model_name("claude-opus-5-5[1m]"), "Opus 5.5");
+        assert_eq!(super::money(0.0412), "$0.04");
+        assert_eq!(super::money(0.003), "<$0.01");
+    }
+
+    #[test]
+    fn tool_runs_group() {
+        use super::{Item, Seg, Status};
+        let tool = |id, name: &'static str, detail: &str| Item::Tool { id, name, label: String::new(), detail: detail.into(), status: Status::Done, args: None, output: None, error: false };
+        let items = vec![
+            tool(1, "read_file", "a.panda"),
+            tool(2, "read_file", "b.md"),
+            Item::Assistant { id: 3, text: "Rename the param.".into() },
+            tool(4, "edit_file", "design.panda"),
+            tool(5, "build", "design.panda"),
+            tool(6, "build", "design.panda"),
+            Item::Assistant { id: 7, text: "Done.".into() },
+            tool(8, "edit_file", "design.panda"),
+        ];
+        let segs = super::segments(&items);
+        let shape: Vec<String> = segs
+            .iter()
+            .map(|s| match s {
+                Seg::Item(i) => format!("item {i}"),
+                Seg::Explore { tools, .. } => format!("group {tools:?}"),
+                Seg::Edit(i) => format!("edit {i}"),
+            })
+            .collect();
+        assert_eq!(shape, ["group [0, 1]", "item 2", "group [3, 4, 5]", "item 6", "edit 7"]);
+        assert_eq!(super::summary(&items, &[0, 1]), "Read 2 files");
+        assert_eq!(super::summary(&items, &[3, 4, 5]), "Edited design.panda, built it 2 times");
     }
 }

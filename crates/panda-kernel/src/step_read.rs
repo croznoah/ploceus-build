@@ -1,0 +1,1512 @@
+//! STEP import (ISO 10303-21; AP203, AP214 and AP242 B-rep solids) into a `Body`.
+//!
+//! The mirror of `step.rs`: MANIFOLD_SOLID_BREP, BREP_WITH_VOIDS and FACETED_BREP solids,
+//! bounded by ADVANCED_FACEs (or FACE_SURFACEs) on PLANE, CYLINDRICAL_SURFACE,
+//! CONICAL_SURFACE, SPHERICAL_SURFACE, TOROIDAL_SURFACE and B_SPLINE_SURFACE_WITH_KNOTS
+//! (rational too; SURFACE_OF_LINEAR_EXTRUSION and SURFACE_OF_REVOLUTION become exact NURBS),
+//! edges on LINE, CIRCLE, ELLIPSE (an exact rational spline), POLYLINE and
+//! B_SPLINE_CURVE_WITH_KNOTS (rational too), with SURFACE_CURVE, SEAM_CURVE and
+//! TRIMMED_CURVE read through to their 3D curve. Units come from the representation's
+//! context (millimetres, metres, inches; radians or degrees); assemblies are put together
+//! through their placements (REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION and MAPPED_ITEM).
+//!
+//! Pcurves are not read: each coedge gets the exact pcurve of its 3D curve on the face's
+//! surface, chained round its loop so the periodic branches agree. Anything a solid uses
+//! that is not in the list above is refused by name.
+
+use crate::KernelError;
+use crate::check::{check, loop_uv_area};
+use crate::text::append;
+use crate::topo::{Body, EdgeId, ShellId, SurfId, Tag, VertexId};
+use panda_geom::nurbs::{arc_nurbs, clamped_knots};
+use panda_geom::{Curve, Frame, PCurve, SplineCurve, SplineSurface, Surface, Track, Vec2, Vec3, v2, v3};
+use std::collections::HashMap;
+use crate::profile::{Profile, ProfileLoop, Seg};
+use std::f64::consts::{PI, TAU};
+use std::sync::Arc;
+
+// ---------------------------------------------------------------------------------------
+// Part 21 parsing
+
+#[derive(Clone, Debug)]
+enum P<'a> {
+    Ref(u32),
+    Num(f64),
+    Str(&'a str),
+    Enum(&'a str),
+    List(Vec<P<'a>>),
+    /// A typed value, `LENGTH_MEASURE(2.)`: its type and arguments.
+    #[allow(dead_code)]
+    Typed(&'a str, Vec<P<'a>>),
+    Null,
+}
+
+/// One instance: its entity types and their arguments (one pair unless complex).
+#[derive(Clone, Debug)]
+struct Ent<'a> {
+    parts: Vec<(&'a str, Vec<P<'a>>)>,
+}
+
+impl<'a> Ent<'a> {
+    fn name(&self) -> &'a str {
+        if self.parts.len() == 1 { self.parts[0].0 } else { "complex" }
+    }
+    fn part(&self, n: &str) -> Option<&[P<'a>]> {
+        self.parts.iter().find(|p| p.0 == n).map(|p| p.1.as_slice())
+    }
+    fn has(&self, n: &str) -> bool {
+        self.parts.iter().any(|p| p.0 == n)
+    }
+    /// The type names, for messages.
+    fn show(&self) -> String {
+        self.parts.iter().map(|p| p.0).collect::<Vec<_>>().join(" + ")
+    }
+}
+
+struct Parser<'a> {
+    s: &'a str,
+    b: &'a [u8],
+    i: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn ws(&mut self) {
+        loop {
+            while self.i < self.b.len() && self.b[self.i].is_ascii_whitespace() {
+                self.i += 1;
+            }
+            if self.b[self.i..].starts_with(b"/*") {
+                match self.s[self.i + 2..].find("*/") {
+                    Some(k) => self.i += k + 4,
+                    None => self.i = self.b.len(),
+                }
+                continue;
+            }
+            break;
+        }
+    }
+    fn peek(&mut self) -> u8 {
+        self.ws();
+        self.b.get(self.i).copied().unwrap_or(0)
+    }
+    fn expect(&mut self, c: u8) -> Result<(), String> {
+        if self.peek() == c {
+            self.i += 1;
+            Ok(())
+        } else {
+            Err(format!("expected `{}` at byte {} of the file", c as char, self.i))
+        }
+    }
+    fn keyword(&mut self) -> &'a str {
+        self.ws();
+        let st = self.i;
+        while self.i < self.b.len() && (self.b[self.i].is_ascii_alphanumeric() || self.b[self.i] == b'_' || self.b[self.i] == b'!') {
+            self.i += 1;
+        }
+        &self.s[st..self.i]
+    }
+    fn args(&mut self) -> Result<Vec<P<'a>>, String> {
+        self.expect(b'(')?;
+        let mut out = Vec::new();
+        if self.peek() == b')' {
+            self.i += 1;
+            return Ok(out);
+        }
+        loop {
+            out.push(self.value()?);
+            match self.peek() {
+                b',' => self.i += 1,
+                b')' => {
+                    self.i += 1;
+                    return Ok(out);
+                }
+                c => return Err(format!("unexpected `{}` at byte {} of the file", c as char, self.i)),
+            }
+        }
+    }
+    fn value(&mut self) -> Result<P<'a>, String> {
+        match self.peek() {
+            b'#' => {
+                self.i += 1;
+                let st = self.i;
+                while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
+                    self.i += 1;
+                }
+                self.s[st..self.i].parse().map(P::Ref).map_err(|_| format!("bad reference at byte {st}"))
+            }
+            b'\'' => {
+                self.i += 1;
+                let st = self.i;
+                loop {
+                    match self.b.get(self.i) {
+                        None => return Err("a string in the file is not closed".into()),
+                        Some(b'\'') if self.b.get(self.i + 1) == Some(&b'\'') => self.i += 2,
+                        Some(b'\'') => break,
+                        _ => self.i += 1,
+                    }
+                }
+                self.i += 1;
+                Ok(P::Str(&self.s[st..self.i - 1]))
+            }
+            b'"' => {
+                self.i += 1;
+                while self.i < self.b.len() && self.b[self.i] != b'"' {
+                    self.i += 1;
+                }
+                self.i += 1;
+                Ok(P::Null)
+            }
+            b'.' if self.b.get(self.i + 1).is_some_and(|c| c.is_ascii_alphabetic()) => {
+                self.i += 1;
+                let st = self.i;
+                while self.i < self.b.len() && self.b[self.i] != b'.' {
+                    self.i += 1;
+                }
+                self.i += 1;
+                Ok(P::Enum(&self.s[st..self.i - 1]))
+            }
+            b'$' | b'*' => {
+                self.i += 1;
+                Ok(P::Null)
+            }
+            b'(' => Ok(P::List(self.args()?)),
+            c if c.is_ascii_digit() || c == b'-' || c == b'+' || c == b'.' => {
+                let st = self.i;
+                self.i += 1;
+                while self.i < self.b.len() && (self.b[self.i].is_ascii_digit() || matches!(self.b[self.i], b'.' | b'E' | b'e' | b'-' | b'+')) {
+                    self.i += 1;
+                }
+                self.s[st..self.i].parse().map(P::Num).map_err(|_| format!("bad number `{}`", &self.s[st..self.i]))
+            }
+            c if c.is_ascii_alphabetic() => {
+                let k = self.keyword();
+                Ok(P::Typed(k, self.args()?))
+            }
+            c => Err(format!("unexpected `{}` at byte {} of the file", c as char, self.i)),
+        }
+    }
+}
+
+/// The DATA section's instances by number.
+fn parse(s: &str) -> Result<HashMap<u32, Ent<'_>>, String> {
+    let head = s.trim_start_matches('\u{feff}').trim_start();
+    if !head.starts_with("ISO-10303-21") {
+        return Err("this is not a STEP file (it does not start with ISO-10303-21)".into());
+    }
+    let mut p = Parser { s, b: s.as_bytes(), i: 0 };
+    let mut out = HashMap::new();
+    let mut from = 0;
+    while let Some(k) = s[from..].find("DATA") {
+        let at = from + k;
+        from = at + 4;
+        // The keyword `DATA` (with optional parameters) followed by `;`.
+        let before_ok = at == 0 || !s.as_bytes()[at - 1].is_ascii_alphanumeric() && s.as_bytes()[at - 1] != b'_';
+        p.i = at + 4;
+        if !before_ok || !matches!(p.peek(), b';' | b'(') {
+            continue;
+        }
+        if p.peek() == b'(' {
+            p.args()?;
+        }
+        p.expect(b';')?;
+        loop {
+            match p.peek() {
+                b'#' => {
+                    p.i += 1;
+                    let st = p.i;
+                    while p.i < p.b.len() && p.b[p.i].is_ascii_digit() {
+                        p.i += 1;
+                    }
+                    let id: u32 = s[st..p.i].parse().map_err(|_| format!("bad instance number at byte {st}"))?;
+                    p.expect(b'=')?;
+                    let mut parts = Vec::new();
+                    if p.peek() == b'(' {
+                        p.i += 1;
+                        while p.peek() != b')' {
+                            let k = p.keyword();
+                            if k.is_empty() {
+                                return Err(format!("bad complex instance #{id}"));
+                            }
+                            parts.push((k, p.args()?));
+                        }
+                        p.i += 1;
+                    } else {
+                        let k = p.keyword();
+                        parts.push((k, p.args()?));
+                    }
+                    p.expect(b';')?;
+                    out.insert(id, Ent { parts });
+                }
+                _ => break,
+            }
+        }
+        from = p.i;
+    }
+    if out.is_empty() {
+        return Err("the STEP file has no DATA section with instances".into());
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------------------
+// What came in
+
+/// A STEP file read into one body.
+pub struct Imported {
+    pub body: Body,
+    /// Solids read (one per closed outer shell), and how many placed copies.
+    pub solids: usize,
+    /// The products' names, for the digest.
+    pub names: Vec<String>,
+}
+
+/// Read a STEP file's solids into one body, in millimetres, each where the file's
+/// assembly placements put it.
+pub fn read_step(text: &str) -> Result<Imported, KernelError> {
+    let ents = parse(text).map_err(|m| KernelError::new(format!("cannot read the STEP file: {m}")))?;
+    let mut r = Reader { e: &ents, len: 1.0, ang: 1.0, cache_s: HashMap::new() };
+    // A malformed file (a missing argument, a list where a number goes) must not bring the
+    // build down.
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| r.read())) {
+        Ok(x) => x,
+        Err(_) => Err(KernelError::new("cannot read the STEP file: an instance in it is malformed (wrong number or kind of arguments)")),
+    }
+}
+
+struct Reader<'a, 'b> {
+    e: &'b HashMap<u32, Ent<'a>>,
+    /// Millimetres per length unit, radians per angle unit, of the representation being read.
+    len: f64,
+    ang: f64,
+    cache_s: HashMap<u32, Surface>,
+}
+
+type R<T> = Result<T, KernelError>;
+
+fn err<T>(m: impl Into<String>) -> R<T> {
+    Err(KernelError::new(m))
+}
+
+/// A rigid move: points in `inner` taken to `outer` (as a frame: `to_world` applies it).
+fn compose(outer: &Frame, inner: &Frame) -> Frame {
+    outer.compose(inner)
+}
+
+fn inverse(f: &Frame) -> Frame {
+    let o = v3(-f.origin.dot(f.x), -f.origin.dot(f.y), -f.origin.dot(f.z));
+    Frame { origin: o, x: v3(f.x.x, f.y.x, f.z.x), y: v3(f.x.y, f.y.y, f.z.y), z: v3(f.x.z, f.y.z, f.z.z) }
+}
+
+impl<'a, 'b> Reader<'a, 'b> {
+    fn get(&self, id: u32) -> R<&'b Ent<'a>> {
+        self.e.get(&id).ok_or_else(|| KernelError::new(format!("the STEP file refers to #{id}, which it does not define")))
+    }
+    fn refp(p: &P) -> R<u32> {
+        match p {
+            P::Ref(r) => Ok(*r),
+            _ => err("the STEP file has a value where a reference was expected"),
+        }
+    }
+    fn num(p: &P) -> R<f64> {
+        match p {
+            P::Num(x) => Ok(*x),
+            P::Typed(_, a) if a.len() == 1 => Self::num(&a[0]),
+            _ => err("the STEP file has a value where a number was expected"),
+        }
+    }
+    fn list<'p>(p: &'p P<'a>) -> R<&'p [P<'a>]> {
+        match p {
+            P::List(x) => Ok(x),
+            _ => err("the STEP file has a value where a list was expected"),
+        }
+    }
+    fn logical(p: &P) -> bool {
+        !matches!(p, P::Enum(e) if e.eq_ignore_ascii_case("F"))
+    }
+    /// Arguments of a simple instance of one of `names` (or that part of a complex one).
+    fn args(&self, id: u32, names: &[&str]) -> R<(&'a str, &'b [P<'a>])> {
+        let e = self.get(id)?;
+        for (pn, a) in &e.parts {
+            if names.contains(pn) {
+                return Ok((*pn, a.as_slice()));
+            }
+        }
+        err(format!("#{id} is a {}, where the STEP reader expected {}", e.show(), names.join(" or ")))
+    }
+
+    fn unsupported<T>(&self, id: u32, what: &str) -> R<T> {
+        let e = self.get(id)?;
+        Err(KernelError::new(format!("the STEP file uses {} (#{id}) for {what}, which Panda cannot read yet", e.show()))
+            .hint("export the part again from its CAD program with analytic and B-spline surfaces only (no offset or trimmed surfaces), or leave it out"))
+    }
+
+    // ---- units ----
+
+    /// Set the length and angle units from a representation context.
+    fn units(&mut self, ctx: u32) {
+        self.len = 1.0;
+        self.ang = 1.0;
+        let Ok(e) = self.get(ctx) else { return };
+        let Some(a) = e.part("GLOBAL_UNIT_ASSIGNED_CONTEXT") else { return };
+        let Some(P::List(us)) = a.first() else { return };
+        for u in us {
+            let Ok(id) = Self::refp(u) else { continue };
+            if let Some((kind, f)) = self.unit(id, 0) {
+                match kind {
+                    "LENGTH" => self.len = f,
+                    "ANGLE" => self.ang = f,
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// A unit's kind and size (mm or rad).
+    fn unit(&self, id: u32, depth: u32) -> Option<(&'static str, f64)> {
+        let e = self.get(id).ok()?;
+        let kind = if e.has("LENGTH_UNIT") {
+            "LENGTH"
+        } else if e.has("PLANE_ANGLE_UNIT") {
+            "ANGLE"
+        } else {
+            return None;
+        };
+        if let Some(a) = e.part("SI_UNIT") {
+            let prefix = match a.first() {
+                Some(P::Enum(p)) => match p.to_ascii_uppercase().as_str() {
+                    "MILLI" => 1e-3,
+                    "CENTI" => 1e-2,
+                    "DECI" => 1e-1,
+                    "KILO" => 1e3,
+                    "MICRO" => 1e-6,
+                    "NANO" => 1e-9,
+                    _ => 1.0,
+                },
+                _ => 1.0,
+            };
+            return Some((kind, if kind == "LENGTH" { prefix * 1000.0 } else { prefix }));
+        }
+        if let Some(a) = e.part("CONVERSION_BASED_UNIT") {
+            if depth > 4 {
+                return None;
+            }
+            // (name, LENGTH_MEASURE_WITH_UNIT(value, unit))
+            let mwu = self.get(Self::refp(a.get(1)?).ok()?).ok()?;
+            let m = mwu.parts[0].1.as_slice();
+            let v = Self::num(m.first()?).ok()?;
+            let (_, f) = self.unit(Self::refp(m.get(1)?).ok()?, depth + 1)?;
+            return Some((kind, v * f));
+        }
+        None
+    }
+
+    // ---- geometry ----
+
+    fn point(&self, id: u32) -> R<Vec3> {
+        let (_, a) = self.args(id, &["CARTESIAN_POINT"])?;
+        let c = Self::list(&a[1])?;
+        let x = |k: usize| c.get(k).map_or(Ok(0.0), Self::num);
+        Ok(v3(x(0)?, x(1)?, x(2)?) * self.len)
+    }
+    fn direction(&self, id: u32) -> R<Vec3> {
+        let (_, a) = self.args(id, &["DIRECTION"])?;
+        let c = Self::list(&a[1])?;
+        let x = |k: usize| c.get(k).map_or(Ok(0.0), Self::num);
+        v3(x(0)?, x(1)?, x(2)?).try_normalized().ok_or_else(|| KernelError::new(format!("direction #{id} has zero length")))
+    }
+    fn axis(&self, id: u32) -> R<Frame> {
+        let (_, a) = self.args(id, &["AXIS2_PLACEMENT_3D"])?;
+        let o = self.point(Self::refp(&a[1])?)?;
+        let z = match a.get(2) {
+            Some(P::Ref(r)) => self.direction(*r)?,
+            _ => Vec3::Z,
+        };
+        let x = match a.get(3) {
+            Some(P::Ref(r)) => self.direction(*r)?,
+            _ => {
+                if z.cross(Vec3::X).length() > 1e-6 {
+                    Vec3::X
+                } else {
+                    Vec3::Z
+                }
+            }
+        };
+        Ok(Frame::new(o, z, x))
+    }
+
+    /// A B-spline curve's degree, knots, poles and weights (empty when polynomial).
+    fn spline_parts(&self, id: u32) -> R<(usize, Vec<f64>, Vec<Vec3>, Vec<f64>)> {
+        let e = self.get(id)?;
+        let (deg, pts) = match (e.part("B_SPLINE_CURVE_WITH_KNOTS"), e.part("B_SPLINE_CURVE")) {
+            (_, Some(a)) => (Self::num(&a[0])? as usize, &a[1]),
+            (Some(a), None) => (Self::num(&a[1])? as usize, &a[2]),
+            _ => unreachable!(),
+        };
+        let pts: Vec<Vec3> = Self::list(pts)?.iter().map(|p| self.point(Self::refp(p)?)).collect::<R<_>>()?;
+        let ka = match (e.part("B_SPLINE_CURVE"), e.part("B_SPLINE_CURVE_WITH_KNOTS")) {
+            (Some(_), Some(k)) => k,
+            (None, Some(k)) => &k[6..],
+            _ => return self.unsupported(id, "a curve"),
+        };
+        let knots = expand(Self::list(&ka[0])?, Self::list(&ka[1])?)?;
+        let w = match e.part("RATIONAL_B_SPLINE_CURVE") {
+            Some(a) => Self::list(&a[0])?.iter().map(Self::num).collect::<R<Vec<f64>>>()?,
+            None => Vec::new(),
+        };
+        if deg < 1 || deg > panda_geom::nurbs::MAX_DEG {
+            return err(format!("B-spline curve #{id} is of degree {deg}; Panda reads degrees 1 to {}", panda_geom::nurbs::MAX_DEG));
+        }
+        if knots.len() != pts.len() + deg + 1 || (!w.is_empty() && w.len() != pts.len()) {
+            return err(format!("B-spline curve #{id} has {} knots for {} poles of degree {deg}", knots.len(), pts.len()));
+        }
+        Ok((deg, knots, pts, w))
+    }
+
+    fn curve(&self, id: u32) -> R<Curve> {
+        let e = self.get(id)?;
+        if e.has("B_SPLINE_CURVE_WITH_KNOTS") || e.has("B_SPLINE_CURVE") && e.has("RATIONAL_B_SPLINE_CURVE") {
+            let (deg, k, c, w) = self.spline_parts(id)?;
+            let (k, c, w) = clamp(deg, k, c, w);
+            return Ok(Curve::Spline(Arc::new(SplineCurve::new(deg, k, c, w, false, 0.0))));
+        }
+        let (n, a) = (e.name(), e.parts[0].1.as_slice());
+        match n {
+            "LINE" => {
+                let p = self.point(Self::refp(&a[1])?)?;
+                let (_, v) = self.args(Self::refp(&a[2])?, &["VECTOR"])?;
+                let d = self.direction(Self::refp(&v[1])?)?;
+                Ok(Curve::Line { origin: p, dir: d })
+            }
+            "CIRCLE" => Ok(Curve::Circle { frame: self.axis(Self::refp(&a[1])?)?, radius: Self::num(&a[2])? * self.len }),
+            "ELLIPSE" => {
+                let f = self.axis(Self::refp(&a[1])?)?;
+                let (ra, rb) = (Self::num(&a[2])? * self.len, Self::num(&a[3])? * self.len);
+                let (k, c, w) = arc_nurbs(&Frame::WORLD, 1.0, 0.0, TAU);
+                let c: Vec<Vec3> = c.iter().map(|q| f.to_world(v3(q.x * ra, q.y * rb, 0.0))).collect();
+                let k: Vec<f64> = k.iter().map(|x| x * TAU).collect();
+                Ok(Curve::Spline(Arc::new(SplineCurve::new(2, k, c, w, true, 0.0))))
+            }
+            "POLYLINE" => {
+                let pts: Vec<Vec3> = Self::list(&a[1])?.iter().map(|p| self.point(Self::refp(p)?)).collect::<R<_>>()?;
+                if pts.len() < 2 {
+                    return err(format!("polyline #{id} has fewer than two points"));
+                }
+                if pts.len() == 2 {
+                    return Ok(Curve::line_through(pts[0], pts[1]));
+                }
+                let mut ts = vec![0.0];
+                for w in pts.windows(2) {
+                    ts.push(ts.last().unwrap() + w[0].distance(w[1]));
+                }
+                let k = clamped_knots(1, 0.0, *ts.last().unwrap(), &ts[1..ts.len() - 1]);
+                Ok(Curve::Spline(Arc::new(SplineCurve::new(1, k, pts, Vec::new(), false, 0.0))))
+            }
+            "SURFACE_CURVE" | "SEAM_CURVE" | "INTERSECTION_CURVE" | "BOUNDED_SURFACE_CURVE" => self.curve(Self::refp(&a[1])?),
+            "TRIMMED_CURVE" => self.curve(Self::refp(&a[1])?),
+            "BEZIER_CURVE" | "UNIFORM_CURVE" | "QUASI_UNIFORM_CURVE" => {
+                let deg = Self::num(&a[1])? as usize;
+                let pts: Vec<Vec3> = Self::list(&a[2])?.iter().map(|p| self.point(Self::refp(p)?)).collect::<R<_>>()?;
+                let n = pts.len();
+                if deg < 1 || deg > panda_geom::nurbs::MAX_DEG || n <= deg {
+                    return self.unsupported(id, "a curve");
+                }
+                let k: Vec<f64> = match e.name() {
+                    "BEZIER_CURVE" => clamped_knots(deg, 0.0, 1.0, &[]),
+                    "UNIFORM_CURVE" => (0..n + deg + 1).map(|i| i as f64).collect(),
+                    _ => clamped_knots(deg, 0.0, (n - deg) as f64, &(1..n - deg).map(|i| i as f64).collect::<Vec<_>>()),
+                };
+                let (k, c, w) = clamp(deg, k, pts, Vec::new());
+                Ok(Curve::Spline(Arc::new(SplineCurve::new(deg, k, c, w, false, 0.0))))
+            }
+            _ => self.unsupported(id, "an edge's curve"),
+        }
+    }
+
+    /// A curve as NURBS pieces (degree, knots, poles, weights) over the range a face needs.
+    fn curve_nurbs(&self, id: u32, near: &[Vec3]) -> R<(usize, Vec<f64>, Vec<Vec3>, Vec<f64>)> {
+        let c = self.curve(id)?;
+        Ok(match c {
+            Curve::Spline(s) => (s.degree, s.knots.clone(), s.ctrl.clone(), s.weights.clone()),
+            Curve::Circle { frame, radius } => {
+                let (k, c, w) = arc_nurbs(&frame, radius, 0.0, TAU);
+                (2, k, c, w)
+            }
+            Curve::Line { origin, dir } => {
+                let ts: Vec<f64> = near.iter().map(|p| (*p - origin).dot(dir)).collect();
+                let (lo, hi) = ts.iter().fold((0.0f64, 1.0f64), |(a, b), t| (a.min(*t), b.max(*t)));
+                let m = 0.1 * (hi - lo) + 1.0;
+                (1, vec![0.0, 0.0, 1.0, 1.0], vec![origin + dir * (lo - m), origin + dir * (hi + m)], Vec::new())
+            }
+            Curve::Section(_) => return self.unsupported(id, "a swept curve"),
+        })
+    }
+
+    /// The surface of a face; `near` are points of the face (its edges), for unbounded
+    /// directions that become a finite NURBS.
+    fn surface(&mut self, id: u32, near: &[Vec3]) -> R<Surface> {
+        if let Some(s) = self.cache_s.get(&id) {
+            return Ok(s.clone());
+        }
+        let s = self.surface_new(id, near)?;
+        if !matches!(self.get(id)?.name(), "SURFACE_OF_LINEAR_EXTRUSION") {
+            self.cache_s.insert(id, s.clone());
+        }
+        Ok(s)
+    }
+
+    fn surface_new(&self, id: u32, near: &[Vec3]) -> R<Surface> {
+        let e = self.get(id)?;
+        if e.has("B_SPLINE_SURFACE_WITH_KNOTS") || e.has("B_SPLINE_SURFACE") && e.has("RATIONAL_B_SPLINE_SURFACE") {
+            return self.spline_surface(id);
+        }
+        let (n, a) = (e.name(), e.parts[0].1.as_slice());
+        let f = || self.axis(Self::refp(&a[1])?);
+        match n {
+            "PLANE" => Ok(Surface::Plane { frame: f()? }),
+            "CYLINDRICAL_SURFACE" => Ok(Surface::Cylinder { frame: f()?, radius: Self::num(&a[2])? * self.len }),
+            "CONICAL_SURFACE" => {
+                let (r, ang) = (Self::num(&a[2])? * self.len, Self::num(&a[3])? * self.ang);
+                if ang.abs() < 1e-12 {
+                    return Ok(Surface::Cylinder { frame: f()?, radius: r });
+                }
+                Ok(Surface::Cone { frame: f()?, radius: r, half_angle: ang })
+            }
+            "SPHERICAL_SURFACE" => Ok(Surface::Sphere { frame: f()?, radius: Self::num(&a[2])? * self.len }),
+            "TOROIDAL_SURFACE" | "DEGENERATE_TOROIDAL_SURFACE" => Ok(Surface::Torus { frame: f()?, major: Self::num(&a[2])? * self.len, minor: Self::num(&a[3])? * self.len }),
+            "SURFACE_OF_LINEAR_EXTRUSION" => {
+                // The curve swept along the vector: degree 1 across, over the face's reach.
+                let (du, ku, cu, wu) = self.curve_nurbs(Self::refp(&a[1])?, near)?;
+                let (_, v) = self.args(Self::refp(&a[2])?, &["VECTOR"])?;
+                let d = self.direction(Self::refp(&v[1])?)?;
+                let base = cu.first().copied().unwrap_or(Vec3::ZERO);
+                let ts: Vec<f64> = near.iter().map(|p| (*p - base).dot(d)).collect();
+                let reach = cu.iter().map(|p| (*p - base).dot(d)).chain(ts.iter().copied());
+                let (lo, hi) = reach.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), t| (a.min(t), b.max(t)));
+                let m = 0.1 * (hi - lo) + 1.0;
+                let (lo, hi) = (lo - m, hi + m);
+                let mut ctrl = Vec::with_capacity(2 * cu.len());
+                let mut w = Vec::new();
+                for (i, p) in cu.iter().enumerate() {
+                    ctrl.push(*p + d * lo);
+                    ctrl.push(*p + d * hi);
+                    if !wu.is_empty() {
+                        w.push(wu[i]);
+                        w.push(wu[i]);
+                    }
+                }
+                let nu = cu.len();
+                Ok(Surface::Spline(Arc::new(SplineSurface::new(du, 1, ku, vec![lo, lo, hi, hi], nu, 2, ctrl, w, false, false, 0.0))))
+            }
+            "SURFACE_OF_REVOLUTION" => {
+                // A full turn of the profile about the axis: u round it (a rational circle),
+                // v along the profile.
+                let (dv, kv, cv, wv) = self.curve_nurbs(Self::refp(&a[1])?, near)?;
+                let (_, ax) = self.args(Self::refp(&a[2])?, &["AXIS1_PLACEMENT"])?;
+                let o = self.point(Self::refp(&ax[1])?)?;
+                let z = match ax.get(2) {
+                    Some(P::Ref(r)) => self.direction(*r)?,
+                    _ => Vec3::Z,
+                };
+                let x = (cv.iter().map(|p| *p - o - z * (*p - o).dot(z)).fold(Vec3::ZERO, |a, b| if b.length() > a.length() { b } else { a })).try_normalized().unwrap_or_else(|| z.any_perpendicular());
+                let fr = Frame::new(o, z, x);
+                let (ku, cu, wu) = arc_nurbs(&Frame::WORLD, 1.0, 0.0, TAU);
+                let ku: Vec<f64> = ku.iter().map(|k| k * TAU).collect();
+                let (nu, nv) = (cu.len(), cv.len());
+                let mut ctrl = Vec::with_capacity(nu * nv);
+                let mut w = Vec::with_capacity(nu * nv);
+                for i in 0..nu {
+                    for j in 0..nv {
+                        let l = fr.to_local(cv[j]);
+                        let r = (l.x * l.x + l.y * l.y).sqrt();
+                        let a0 = l.y.atan2(l.x);
+                        let (s, c) = a0.sin_cos();
+                        // The pole of the unit circle turned to the profile point's angle,
+                        // scaled by its radius.
+                        let q = cu[i];
+                        let (qx, qy) = (q.x * c - q.y * s, q.x * s + q.y * c);
+                        ctrl.push(fr.to_world(v3(qx * r, qy * r, l.z)));
+                        w.push(wu[i] * if wv.is_empty() { 1.0 } else { wv[j] });
+                    }
+                }
+                Ok(Surface::Spline(Arc::new(SplineSurface::new(2, dv, ku, kv, nu, nv, ctrl, w, true, false, 0.0))))
+            }
+            "RECTANGULAR_TRIMMED_SURFACE" => self.surface_new(Self::refp(&a[1])?, near),
+            _ => self.unsupported(id, "a face's surface"),
+        }
+    }
+
+    fn spline_surface(&self, id: u32) -> R<Surface> {
+        let e = self.get(id)?;
+        let (base, rest) = match (e.part("B_SPLINE_SURFACE"), e.part("B_SPLINE_SURFACE_WITH_KNOTS")) {
+            (Some(b), Some(k)) => (b, k),
+            (None, Some(k)) => (&k[1..], &k[8..]),
+            _ => return self.unsupported(id, "a face's surface"),
+        };
+        let (du, dv) = (Self::num(&base[0])? as usize, Self::num(&base[1])? as usize);
+        let rows: Vec<Vec<Vec3>> = Self::list(&base[2])?.iter().map(|r| Self::list(r)?.iter().map(|p| self.point(Self::refp(p)?)).collect::<R<Vec<_>>>()).collect::<R<_>>()?;
+        let ku = expand(Self::list(&rest[0])?, Self::list(&rest[2])?)?;
+        let kv = expand(Self::list(&rest[1])?, Self::list(&rest[3])?)?;
+        let nu = rows.len();
+        let nv = rows.first().map_or(0, |r| r.len());
+        let w: Vec<f64> = match e.part("RATIONAL_B_SPLINE_SURFACE") {
+            Some(a) => Self::list(&a[0])?.iter().map(|r| Self::list(r)?.iter().map(Self::num).collect::<R<Vec<_>>>()).collect::<R<Vec<_>>>()?.concat(),
+            None => Vec::new(),
+        };
+        let max = panda_geom::nurbs::MAX_DEG;
+        if du < 1 || dv < 1 || du > max || dv > max {
+            return err(format!("B-spline surface #{id} is of degree {du} x {dv}; Panda reads degrees 1 to {max}"));
+        }
+        if rows.iter().any(|r| r.len() != nv) || ku.len() != nu + du + 1 || kv.len() != nv + dv + 1 || (!w.is_empty() && w.len() != nu * nv) {
+            return err(format!("B-spline surface #{id} has knots or weights that do not match its poles"));
+        }
+        let ctrl: Vec<Vec3> = rows.concat();
+        let (ku, kv, nu, nv, ctrl, w) = clamp_surface(du, dv, ku, kv, nu, nv, ctrl, w);
+        // A surface that closes on itself (first and last rows the same) is made periodic
+        // over [0, 2pi], so its seam edges get pcurves on either side.
+        let same = |p: &dyn Fn(usize) -> Vec3, q: &dyn Fn(usize) -> Vec3, n: usize| (0..n).all(|k| p(k).distance(q(k)) < 1e-7);
+        let closed_u = nu > du + 1 && same(&|j| ctrl[j], &|j| ctrl[(nu - 1) * nv + j], nv) && (w.is_empty() || (0..nv).all(|j| (w[j] - w[(nu - 1) * nv + j]).abs() < 1e-12));
+        let closed_v = nv > dv + 1 && same(&|i| ctrl[i * nv], &|i| ctrl[i * nv + nv - 1], nu) && (w.is_empty() || (0..nu).all(|i| (w[i * nv] - w[i * nv + nv - 1]).abs() < 1e-12));
+        let rescale = |k: Vec<f64>, d: usize, n: usize| {
+            let (a, b) = (k[d], k[n]);
+            k.iter().map(|x| (x - a) / (b - a) * TAU).collect::<Vec<f64>>()
+        };
+        let ku = if closed_u { rescale(ku, du, nu) } else { ku };
+        let kv = if closed_v { rescale(kv, dv, nv) } else { kv };
+        Ok(Surface::Spline(Arc::new(SplineSurface::new(du, dv, ku, kv, nu, nv, ctrl, w, closed_u, closed_v, 0.0))))
+    }
+
+    // ---- topology ----
+
+    fn read(&mut self) -> R<Imported> {
+        // Representations, what they hold, and how they are placed in each other.
+        let mut ids: Vec<u32> = self.e.keys().copied().collect();
+        ids.sort_unstable();
+        let solid_kinds = ["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "FACETED_BREP"];
+        let mut rep_items: HashMap<u32, (Vec<u32>, Option<u32>)> = HashMap::new();
+        let mut up: HashMap<u32, Vec<(u32, Frame)>> = HashMap::new();
+        let mut names = Vec::new();
+        let mut open_shells = 0;
+        let mut same: Vec<(u32, u32)> = Vec::new();
+        for &id in &ids {
+            let e = &self.e[&id];
+            if let Some(a) = e.part("PRODUCT") {
+                if let Some(P::Str(s)) = a.first() {
+                    names.push(s.to_string());
+                }
+            }
+            if e.name() == "SHELL_BASED_SURFACE_MODEL" || e.name() == "OPEN_SHELL" {
+                open_shells += 1;
+            }
+            // A representation: (name, items, context).
+            let rep = e.parts.iter().find(|(n, a)| n.ends_with("REPRESENTATION") && a.len() >= 3 && matches!(a[1], P::List(_)) && matches!(a[2], P::Ref(_)));
+            if let Some((_, a)) = rep {
+                let items: Vec<u32> = Self::list(&a[1])?.iter().filter_map(|p| Self::refp(p).ok()).collect();
+                let ctx = Self::refp(&a[2]).ok();
+                // Mapped items place another representation in this one.
+                for &it in &items {
+                    if let Some(m) = self.e.get(&it).and_then(|x| x.part("MAPPED_ITEM")) {
+                        let (_, map) = self.args(Self::refp(&m[1])?, &["REPRESENTATION_MAP"])?;
+                        let (origin, child) = (Self::refp(&map[0])?, Self::refp(&map[1])?);
+                        let target = Self::refp(&m[2])?;
+                        if let (Ok(fo), Ok(ft)) = (self.placement(origin, ctx), self.placement(target, ctx)) {
+                            up.entry(child).or_default().push((id, compose(&ft, &inverse(&fo))));
+                        }
+                    }
+                }
+                rep_items.insert(id, (items, ctx));
+            }
+            // A placement of one representation in another.
+            if let Some(a) = e.part("REPRESENTATION_RELATIONSHIP").or(e.part("SHAPE_REPRESENTATION_RELATIONSHIP")) {
+                if a.len() < 4 {
+                    continue;
+                }
+                let (r1, r2) = (Self::refp(&a[2])?, Self::refp(&a[3])?);
+                let t = match e.part("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION") {
+                    Some(t) => {
+                        let tid = Self::refp(&t[0])?;
+                        let (_, ida) = self.args(tid, &["ITEM_DEFINED_TRANSFORMATION"])?;
+                        let (i1, i2) = (Self::refp(&ida[2])?, Self::refp(&ida[3])?);
+                        // Item 1 is in the child (rep 1), item 2 in the parent (rep 2): the
+                        // child goes where its item 1 lands on item 2 (as OpenCascade and
+                        // the CAx-IF recommendations read it).
+                        let (f1, f2) = (self.placement(i1, None)?, self.placement(i2, None)?);
+                        Some(compose(&f2, &inverse(&f1)))
+                    }
+                    None => None,
+                };
+                match t {
+                    Some(t) => up.entry(r1).or_default().push((r2, t)),
+                    // Without a placement the two describe the same shape in the same place
+                    // (writers put either one first).
+                    None => same.push((r1, r2)),
+                }
+            }
+        }
+        // Representations of the same shape act as one: placements go through any of them.
+        let mut group: HashMap<u32, u32> = HashMap::new();
+        fn find(g: &mut HashMap<u32, u32>, x: u32) -> u32 {
+            let mut r = x;
+            while let Some(&p) = g.get(&r) {
+                if p == r {
+                    break;
+                }
+                r = p;
+            }
+            g.insert(x, r);
+            r
+        }
+        for &(a, b) in &same {
+            let (ra, rb) = (find(&mut group, a), find(&mut group, b));
+            if ra != rb {
+                group.insert(ra, rb);
+            }
+        }
+        let mut up_g: HashMap<u32, Vec<(u32, Frame)>> = HashMap::new();
+        for (child, ps) in &up {
+            let c = find(&mut group, *child);
+            for (parent, t) in ps {
+                let pr = find(&mut group, *parent);
+                up_g.entry(c).or_default().push((pr, *t));
+            }
+        }
+        let up = up_g;
+        let mut body = Body::default();
+        let mut solids = 0;
+        let mut done: Vec<(u32, [i64; 6])> = Vec::new();
+        let mut any = false;
+        for &rid in &ids {
+            let Some((items, ctx)) = rep_items.get(&rid).cloned() else { continue };
+            let breps: Vec<u32> = items.iter().copied().filter(|i| self.e.get(i).is_some_and(|x| solid_kinds.iter().any(|k| x.has(k)))).collect();
+            if breps.is_empty() {
+                continue;
+            }
+            any = true;
+            let places = self.world_places(find(&mut group, rid), &up, &rep_items);
+            if let Some(c) = ctx {
+                self.units(c);
+            }
+            for &b in &breps {
+                let solid = self.solid(b)?;
+                for p in &places {
+                    // The same solid at the same spot through two routes: once.
+                    let key = (b, [p.origin.x, p.origin.y, p.origin.z, p.x.x, p.x.y, p.z.z].map(|x| (x * 1e6).round() as i64));
+                    if done.contains(&key) {
+                        continue;
+                    }
+                    done.push(key);
+                    append(&mut body, &solid.placed(p));
+                    solids += 1;
+                }
+            }
+        }
+        if !any {
+            // Solids not in any representation: read them where they are.
+            for &id in &ids {
+                if solid_kinds.iter().any(|k| self.e[&id].has(k)) {
+                    append(&mut body, &self.solid(id)?);
+                    solids += 1;
+                }
+            }
+        }
+        if solids == 0 {
+            return Err(if open_shells > 0 {
+                KernelError::new("the STEP file holds only surfaces (open shells), not closed solids").hint("export it again as a solid body")
+            } else {
+                KernelError::new("the STEP file has no solids in it").hint("export the part as a solid (B-rep) body")
+            });
+        }
+        Ok(Imported { body, solids, names })
+    }
+
+    /// A placement for an assembly transform, in millimetres.
+    fn placement(&self, id: u32, ctx: Option<u32>) -> R<Frame> {
+        let mut r = Reader { e: self.e, len: 1.0, ang: 1.0, cache_s: HashMap::new() };
+        if let Some(c) = ctx {
+            r.units(c);
+        } else {
+            // The file's own length unit: that of the first context that declares one.
+            let mut ids: Vec<&u32> = self.e.keys().collect();
+            ids.sort_unstable();
+            for id in ids {
+                if self.e[id].has("GLOBAL_UNIT_ASSIGNED_CONTEXT") {
+                    r.units(*id);
+                    break;
+                }
+            }
+        }
+        match self.get(id)?.name() {
+            "AXIS2_PLACEMENT_3D" => r.axis(id),
+            n => err(format!("assembly placement #{id} is a {n}; Panda reads AXIS2_PLACEMENT_3D placements")),
+        }
+    }
+
+    /// Where a representation's shapes go in the world: one frame per route up the
+    /// assembly to a representation nothing places.
+    fn world_places(&self, rid: u32, up: &HashMap<u32, Vec<(u32, Frame)>>, reps: &HashMap<u32, (Vec<u32>, Option<u32>)>) -> Vec<Frame> {
+        let mut out = Vec::new();
+        let mut stack = vec![(rid, Frame::WORLD, 0u32)];
+        while let Some((r, f, depth)) = stack.pop() {
+            match up.get(&r) {
+                Some(ps) if depth < 32 => {
+                    for (parent, t) in ps {
+                        stack.push((*parent, compose(t, &f), depth + 1));
+                    }
+                }
+                _ => out.push(f),
+            }
+            if out.len() > 10_000 {
+                break;
+            }
+        }
+        let _ = reps;
+        out
+    }
+
+    /// One solid (its outer shell and any voids) as a body in the file's coordinates.
+    fn solid(&mut self, id: u32) -> R<Body> {
+        let e = self.get(id)?;
+        let mut shells: Vec<(u32, bool)> = Vec::new();
+        if let Some(a) = e.part("BREP_WITH_VOIDS") {
+            shells.push((Self::refp(&a[1])?, true));
+            for v in Self::list(&a[2])? {
+                let vid = Self::refp(v)?;
+                match self.get(vid)?.part("ORIENTED_CLOSED_SHELL") {
+                    Some(o) => shells.push((Self::refp(&o[2])?, Self::logical(&o[3]))),
+                    None => shells.push((vid, false)),
+                }
+            }
+        } else {
+            let a = e.part("MANIFOLD_SOLID_BREP").or(e.part("FACETED_BREP")).unwrap();
+            let sid = Self::refp(&a[1])?;
+            match self.get(sid)?.part("ORIENTED_CLOSED_SHELL") {
+                Some(o) => shells.push((Self::refp(&o[2])?, Self::logical(&o[3]))),
+                None => shells.push((sid, true)),
+            }
+        }
+        let mut b = Builder::default();
+        for (sid, sense) in shells {
+            let (kind, a) = self.args(sid, &["CLOSED_SHELL", "OPEN_SHELL"])?;
+            if kind == "OPEN_SHELL" {
+                return err(format!("solid #{id} is bounded by an open shell (#{sid}): it is not closed"));
+            }
+            let shell = b.body.add_shell();
+            let faces = Self::list(&a[1])?;
+            for f in faces {
+                if let Some((surf, face_sense)) = self.face(&mut b, shell, Self::refp(f)?, sense)? {
+                    // A whole ball or ring, one face bounded only by its seams: Panda's
+                    // spheres and tori are built in pieces, so build it as Panda would.
+                    if faces.len() > 1 || !sense || !face_sense {
+                        return err(format!("solid #{id} has a whole {} face (#{}) among other faces, which Panda cannot read yet", surf.kind(), Self::refp(f)?));
+                    }
+                    let (frame, profile) = match surf {
+                        Surface::Sphere { frame, radius: r } => (
+                            frame,
+                            Profile { outer: ProfileLoop { segs: vec![Seg::Arc { c: v2(0.0, 0.0), r, a0: -PI / 2.0, sweep: PI, role: "side".into() }, Seg::Line { a: v2(0.0, r), b: v2(0.0, -r), role: "axis".into() }] }, holes: Vec::new() },
+                        ),
+                        Surface::Torus { frame, major, minor } => (frame, Profile { outer: crate::profile::circle_loop(v2(major, 0.0), minor, "side"), holes: Vec::new() }),
+                        _ => unreachable!(),
+                    };
+                    let whole = crate::revolve::revolve(&frame, &profile, TAU, &crate::revolve::RevolveNames::new("import"))?;
+                    b.body.shells.pop();
+                    crate::text::append(&mut b.body, &whole);
+                }
+            }
+        }
+        b.finish(id)
+    }
+
+    /// Add a face to the shell; a whole sphere or torus (no edges but its seams) is
+    /// returned, with its sense, for the caller to build.
+    fn face(&mut self, b: &mut Builder, shell: ShellId, fid: u32, shell_sense: bool) -> R<Option<(Surface, bool)>> {
+        let (_, a) = self.args(fid, &["ADVANCED_FACE", "FACE_SURFACE", "FACE"])?;
+        let bounds = Self::list(&a[1])?;
+        let sense = a.get(3).is_none_or(Self::logical) == shell_sense;
+        // Loops: each a list of (edge curve id, forward along it), and whether it is the outer one.
+        let mut loops: Vec<(Vec<(u32, bool)>, bool)> = Vec::new();
+        let mut poly_loops: Vec<Vec<Vec3>> = Vec::new();
+        for bd in bounds {
+            let bid = Self::refp(bd)?;
+            let (kind, ba) = self.args(bid, &["FACE_OUTER_BOUND", "FACE_BOUND"])?;
+            let lid = Self::refp(&ba[1])?;
+            let orient = Self::logical(&ba[2]) == shell_sense;
+            let le = self.get(lid)?;
+            match le.name() {
+                "EDGE_LOOP" => {
+                    let mut uses = Vec::new();
+                    for oe in Self::list(&le.parts[0].1[1])? {
+                        let (_, o) = self.args(Self::refp(oe)?, &["ORIENTED_EDGE"])?;
+                        uses.push((Self::refp(&o[3])?, Self::logical(&o[4])));
+                    }
+                    if !orient {
+                        uses.reverse();
+                        for u in &mut uses {
+                            u.1 = !u.1;
+                        }
+                    }
+                    loops.push((uses, kind == "FACE_OUTER_BOUND"));
+                }
+                "POLY_LOOP" => {
+                    let mut pts: Vec<Vec3> = Self::list(&le.parts[0].1[1])?.iter().map(|p| self.point(Self::refp(p)?)).collect::<R<_>>()?;
+                    if !orient {
+                        pts.reverse();
+                    }
+                    poly_loops.push(pts);
+                }
+                // A loop of one vertex (a cone's apex, a sphere's pole): no edges.
+                "VERTEX_LOOP" => {}
+                _ => return self.unsupported(lid, "a face's boundary"),
+            }
+        }
+        // Points of the face, for surfaces with unbounded directions.
+        let mut near = Vec::new();
+        for (uses, _) in &loops {
+            for (ec, _) in uses {
+                let (_, ea) = self.args(*ec, &["EDGE_CURVE"])?;
+                for v in [&ea[1], &ea[2]] {
+                    near.push(self.vertex_point(Self::refp(v)?)?);
+                }
+            }
+        }
+        near.extend(poly_loops.iter().flatten());
+        let sid_step = Self::refp(a.get(2).ok_or_else(|| KernelError::new(format!("face #{fid} has no surface")))?)?;
+        let surf = self.surface(sid_step, &near)?;
+        // A whole sphere or torus bounded only by its seams: Panda's face with no loops.
+        let all_seams = !loops.is_empty()
+            && poly_loops.is_empty()
+            && matches!(surf, Surface::Sphere { .. } | Surface::Torus { .. })
+            && loops.iter().flat_map(|l| &l.0).all(|(e, _)| loops.iter().flat_map(|l| &l.0).filter(|(x, _)| x == e).count() == 2);
+        if all_seams || (loops.is_empty() && poly_loops.is_empty()) {
+            if !matches!(surf, Surface::Sphere { .. } | Surface::Torus { .. }) {
+                return err(format!("face #{fid} has no boundary"));
+            }
+            return Ok(Some((surf, sense)));
+        }
+        let sid = *b.surfs.entry(sid_step).or_insert_with(|| b.body.add_surface(surf.clone()));
+        // Edges, made the first time a loop uses them.
+        let mut uv_loops: Vec<(Vec<(EdgeId, bool)>, bool)> = Vec::new();
+        for (uses, outer) in &loops {
+            let mut lp = Vec::new();
+            for &(ec, orient) in uses {
+                let (e, same) = self.edge(b, ec)?;
+                lp.push((e, orient == same));
+            }
+            uv_loops.push((lp, *outer));
+        }
+        for pts in &poly_loops {
+            let mut lp = Vec::new();
+            let n = pts.len();
+            for k in 0..n {
+                let (p, q) = (pts[k], pts[(k + 1) % n]);
+                lp.push(b.segment(p, q));
+            }
+            uv_loops.push((lp, false));
+        }
+        b.add_face(shell, sid, &surf, sense, fid, uv_loops)?;
+        Ok(None)
+    }
+
+    fn vertex_point(&self, vid: u32) -> R<Vec3> {
+        let (_, va) = self.args(vid, &["VERTEX_POINT"])?;
+        self.point(Self::refp(&va[1])?)
+    }
+
+    /// An edge (made once per STEP edge) and whether it runs the way the STEP edge does.
+    fn edge(&mut self, b: &mut Builder, ec: u32) -> R<(EdgeId, bool)> {
+        if let Some(&x) = b.edges.get(&ec) {
+            return Ok(x);
+        }
+        let (_, ea) = self.args(ec, &["EDGE_CURVE"])?;
+        let (v1, v2) = (Self::refp(&ea[1])?, Self::refp(&ea[2])?);
+        let curve = self.curve(Self::refp(&ea[3])?)?;
+        let same = Self::logical(&ea[4]);
+        let (p1, p2) = (self.vertex_point(v1)?, self.vertex_point(v2)?);
+        let (a, z) = if same { (v1, v2) } else { (v2, v1) };
+        let (pa, pz) = if same { (p1, p2) } else { (p2, p1) };
+        let closed = a == z;
+        let (curve, t0, t1) = params(curve, pa, pz, closed).ok_or_else(|| KernelError::new(format!("edge #{ec} does not run along its curve from one vertex to the other")))?;
+        let va = b.vertex(a, pa);
+        let vz = b.vertex(z, pz);
+        let gap = curve.eval(t0).distance(pa).max(curve.eval(t1).distance(pz));
+        let e = b.body.add_edge(curve, t0, t1, va, vz);
+        b.body.edges[e.ix()].tol = panda_geom::tol::LINEAR.max(gap * 1.5);
+        for v in [va, vz] {
+            let vt = &mut b.body.vertices[v.ix()].tol;
+            *vt = vt.max(gap * 1.5);
+        }
+        b.edges.insert(ec, (e, same));
+        Ok((e, same))
+    }
+}
+
+/// A curve parameterised from `pa` to `pz` (the same point for a closed edge): the curve,
+/// turned round if it runs the other way, and its range.
+fn params(curve: Curve, pa: Vec3, pz: Vec3, closed: bool) -> Option<(Curve, f64, f64)> {
+    match curve {
+        Curve::Line { origin, dir } => {
+            let (t0, t1) = ((pa - origin).dot(dir), (pz - origin).dot(dir));
+            if t1 > t0 + 1e-12 {
+                Some((Curve::Line { origin, dir }, t0, t1))
+            } else if t0 > t1 + 1e-12 {
+                Some((Curve::Line { origin, dir: -dir }, -t0, -t1))
+            } else {
+                None
+            }
+        }
+        Curve::Circle { frame, radius } => {
+            let ang = |p: Vec3| {
+                let l = frame.to_local(p);
+                l.y.atan2(l.x).rem_euclid(TAU)
+            };
+            let t0 = ang(pa);
+            let mut t1 = ang(pz);
+            if closed {
+                t1 = t0 + TAU;
+            } else if t1 <= t0 + 1e-12 {
+                t1 += TAU;
+            }
+            Some((Curve::Circle { frame, radius }, t0, t1))
+        }
+        Curve::Spline(s) => {
+            let (a, z) = s.domain();
+            if closed {
+                if s.closed {
+                    let t0 = s.project(pa);
+                    return Some((Curve::Spline(s), t0, t0 + TAU));
+                }
+                return Some((Curve::Spline(s), a, z));
+            }
+            let near = |p: Vec3, t: f64| s.eval(t).distance(p) < 1e-6;
+            let mut t0 = if near(pa, a) { a } else if near(pa, z) && !s.closed { z } else { s.project(pa) };
+            let mut t1 = if near(pz, z) { z } else if near(pz, a) && !s.closed { a } else { s.project(pz) };
+            if s.closed {
+                if t1 <= t0 + 1e-12 {
+                    t1 += TAU;
+                }
+                return Some((Curve::Spline(s), t0, t1));
+            }
+            if t1 > t0 + 1e-12 {
+                return Some((Curve::Spline(s), t0, t1));
+            }
+            // It runs the other way: turn it round.
+            let r = Arc::new(s.reversed());
+            let (ra, rz) = r.domain();
+            t0 = ra + rz - t0;
+            t1 = ra + rz - t1;
+            (t1 > t0 + 1e-12).then_some((Curve::Spline(r), t0, t1))
+        }
+        Curve::Section(_) => None,
+    }
+}
+
+/// Knots from STEP's distinct values and multiplicities.
+fn expand(mults: &[P], knots: &[P]) -> R<Vec<f64>> {
+    if mults.len() != knots.len() {
+        return err("a B-spline's knot multiplicities do not match its knots");
+    }
+    let mut out = Vec::new();
+    for (m, k) in mults.iter().zip(knots) {
+        let m = Reader::num(m)? as usize;
+        let k = Reader::num(k)?;
+        out.extend(std::iter::repeat_n(k, m));
+    }
+    Ok(out)
+}
+
+/// Insert knot `u` once into a homogeneous control polygon (Boehm).
+fn insert(p: usize, knots: &mut Vec<f64>, pw: &mut Vec<[f64; 4]>, u: f64) {
+    let n = pw.len();
+    // The span: the last knot at or below u.
+    let k = knots.iter().rposition(|x| *x <= u).unwrap_or(p).min(knots.len() - 2).max(p);
+    let mut q = Vec::with_capacity(n + 1);
+    for i in 0..=n {
+        if i + p <= k {
+            q.push(pw[i]);
+        } else if i > k {
+            q.push(pw[i - 1]);
+        } else {
+            let den = knots[i + p] - knots[i];
+            let a = if den.abs() < 1e-300 { 0.0 } else { (u - knots[i]) / den };
+            if a == 0.0 || i >= n {
+                q.push(pw[i - 1]);
+            } else {
+                let (x, y) = (pw[i], pw[i - 1]);
+                q.push([a * x[0] + (1.0 - a) * y[0], a * x[1] + (1.0 - a) * y[1], a * x[2] + (1.0 - a) * y[2], a * x[3] + (1.0 - a) * y[3]]);
+            }
+        }
+    }
+    knots.insert(k + 1, u);
+    *pw = q;
+}
+
+/// Clamp a curve's ends (an unclamped or periodic knot vector), keeping its shape over its
+/// domain: the ends' knots raised to multiplicity p + 1 by insertion, outer poles dropped.
+fn clamp(p: usize, knots: Vec<f64>, ctrl: Vec<Vec3>, w: Vec<f64>) -> (Vec<f64>, Vec<Vec3>, Vec<f64>) {
+    let n = ctrl.len();
+    let (a, z) = (knots[p], knots[n]);
+    let clamped = knots[..=p].iter().all(|k| *k == a) && knots[n..].iter().all(|k| *k == z);
+    if clamped {
+        return (knots, ctrl, w);
+    }
+    let mut pw: Vec<[f64; 4]> = ctrl.iter().enumerate().map(|(i, c)| {
+        let wi = if w.is_empty() { 1.0 } else { w[i] };
+        [c.x * wi, c.y * wi, c.z * wi, wi]
+    }).collect();
+    let mut k = knots;
+    for u in [a, z] {
+        while k.iter().filter(|x| **x == u).count() < p {
+            insert(p, &mut k, &mut pw, u);
+        }
+    }
+    // At a knot of multiplicity p in places r..r+p-1 the curve is at pole r - 1: keep the
+    // poles from the start's to the end's.
+    let last_a = k.iter().rposition(|x| *x == a).unwrap();
+    let first_z = k.iter().position(|x| *x == z).unwrap();
+    let pw: Vec<[f64; 4]> = pw[last_a - p..first_z].to_vec();
+    let mut nk = vec![a; p + 1];
+    nk.extend(k.iter().filter(|x| **x > a && **x < z));
+    nk.extend(std::iter::repeat_n(z, p + 1));
+    let rational = !w.is_empty();
+    let ctrl: Vec<Vec3> = pw.iter().map(|q| v3(q[0] / q[3], q[1] / q[3], q[2] / q[3])).collect();
+    let w: Vec<f64> = if rational { pw.iter().map(|q| q[3]).collect() } else { Vec::new() };
+    debug_assert_eq!(nk.len(), ctrl.len() + p + 1);
+    (nk, ctrl, w)
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn clamp_surface(du: usize, dv: usize, ku: Vec<f64>, kv: Vec<f64>, nu: usize, nv: usize, ctrl: Vec<Vec3>, w: Vec<f64>) -> (Vec<f64>, Vec<f64>, usize, usize, Vec<Vec3>, Vec<f64>) {
+    let is_clamped = |k: &[f64], p: usize, n: usize| k[..=p].iter().all(|x| *x == k[p]) && k[n..].iter().all(|x| *x == k[n]);
+    if is_clamped(&ku, du, nu) && is_clamped(&kv, dv, nv) {
+        return (ku, kv, nu, nv, ctrl, w);
+    }
+    let wt = |i: usize| if w.is_empty() { 1.0 } else { w[i] };
+    // Clamp each row along v, then each column along u.
+    let mut rows: Vec<(Vec<f64>, Vec<Vec3>, Vec<f64>)> = Vec::new();
+    for i in 0..nu {
+        let c: Vec<Vec3> = (0..nv).map(|j| ctrl[i * nv + j]).collect();
+        let ww: Vec<f64> = (0..nv).map(|j| wt(i * nv + j)).collect();
+        rows.push(clamp(dv, kv.clone(), c, ww));
+    }
+    let kv2 = rows[0].0.clone();
+    let nv2 = rows[0].1.len();
+    let mut cols: Vec<(Vec<f64>, Vec<Vec3>, Vec<f64>)> = Vec::new();
+    for j in 0..nv2 {
+        let c: Vec<Vec3> = rows.iter().map(|r| r.1[j]).collect();
+        let ww: Vec<f64> = rows.iter().map(|r| r.2[j]).collect();
+        cols.push(clamp(du, ku.clone(), c, ww));
+    }
+    let ku2 = cols[0].0.clone();
+    let nu2 = cols[0].1.len();
+    let mut c2 = Vec::with_capacity(nu2 * nv2);
+    let mut w2 = Vec::with_capacity(nu2 * nv2);
+    for i in 0..nu2 {
+        for col in cols.iter() {
+            c2.push(col.1[i]);
+            w2.push(col.2[i]);
+        }
+    }
+    let w2 = if w.is_empty() && w2.iter().all(|x| (*x - 1.0).abs() < 1e-15) { Vec::new() } else { w2 };
+    (ku2, kv2, nu2, nv2, c2, w2)
+}
+
+// ---------------------------------------------------------------------------------------
+// Building one solid
+
+#[derive(Default)]
+struct Builder {
+    body: Body,
+    verts: HashMap<u32, VertexId>,
+    edges: HashMap<u32, (EdgeId, bool)>,
+    surfs: HashMap<u32, SurfId>,
+    /// Straight edges of poly loops, by their end points.
+    segs: Vec<(Vec3, Vec3, EdgeId)>,
+    seg_verts: Vec<(Vec3, VertexId)>,
+}
+
+impl Builder {
+    fn vertex(&mut self, id: u32, p: Vec3) -> VertexId {
+        if let Some(&v) = self.verts.get(&id) {
+            return v;
+        }
+        let v = self.body.add_vertex(p);
+        self.verts.insert(id, v);
+        v
+    }
+
+    /// A straight edge of a faceted solid, shared by the two faces either side.
+    fn segment(&mut self, p: Vec3, q: Vec3) -> (EdgeId, bool) {
+        for &(a, c, e) in &self.segs {
+            if a.distance(p) < 1e-9 && c.distance(q) < 1e-9 {
+                return (e, true);
+            }
+            if a.distance(q) < 1e-9 && c.distance(p) < 1e-9 {
+                return (e, false);
+            }
+        }
+        let mut vert = |x: Vec3, b: &mut Body| match self.seg_verts.iter().find(|(y, _)| y.distance(x) < 1e-9) {
+            Some(&(_, v)) => v,
+            None => {
+                let v = b.add_vertex(x);
+                self.seg_verts.push((x, v));
+                v
+            }
+        };
+        let (vp, vq) = (vert(p, &mut self.body), vert(q, &mut self.body));
+        let e = self.body.add_edge(Curve::line_through(p, q), 0.0, p.distance(q), vp, vq);
+        self.segs.push((p, q, e));
+        (e, true)
+    }
+
+    /// Add a face: pcurves for each loop, chained so periodic branches agree, the outer
+    /// loop first.
+    fn add_face(&mut self, shell: ShellId, sid: SurfId, surf: &Surface, sense: bool, fid: u32, mut loops: Vec<(Vec<(EdgeId, bool)>, bool)>) -> R<()> {
+        // Two loops through the same vertex are one loop that touches itself there (STEP
+        // writers split such a loop): join them back at that vertex.
+        let ends = |b: &Body, (e, f): (EdgeId, bool)| {
+            let ed = &b.edges[e.ix()];
+            if f { (ed.start, ed.end) } else { (ed.end, ed.start) }
+        };
+        'join: loop {
+            for i in 0..loops.len() {
+                for j in i + 1..loops.len() {
+                    let vi: Vec<VertexId> = loops[i].0.iter().map(|c| ends(&self.body, *c).1).collect();
+                    let Some((ka, kb)) = loops[j].0.iter().enumerate().find_map(|(kb, c)| vi.iter().position(|v| *v == ends(&self.body, *c).0).map(|ka| (ka, kb))) else { continue };
+                    // Loop i rotated to end at the vertex, then loop j from it.
+                    let (a, b) = (&loops[i].0, &loops[j].0);
+                    let mut joined: Vec<(EdgeId, bool)> = a[ka + 1..].iter().chain(&a[..=ka]).copied().collect();
+                    joined.extend(b[kb..].iter().chain(&b[..kb]).copied());
+                    let outer = loops[i].1 || loops[j].1;
+                    loops.remove(j);
+                    loops[i] = (joined, outer);
+                    continue 'join;
+                }
+            }
+            break;
+        }
+        let (surf, sid, uv_loops) = match self.chain(surf, fid, &loops)? {
+            Some(u) => (surf.clone(), sid, u),
+            None => {
+                // A sphere patch with a pole of its sphere on its boundary (a rounded box's
+                // corner): set the sphere up with its poles away from the patch, as Panda's
+                // own spheres are.
+                let open = || {
+                    let what = match surf {
+                        Surface::Sphere { .. } => "a spherical face that covers a pole of its sphere (a ball, or a dome of half a ball or more)",
+                        Surface::Cone { .. } => "a conical face that runs to the cone's point",
+                        _ => "a face whose boundary goes round the surface without a seam edge",
+                    };
+                    KernelError::new(format!("face #{fid} is {what}, which Panda cannot read yet")).hint("split such faces in the CAD program before exporting (a ball into halves split across their flat sides, or smaller), or leave the part out")
+                };
+                let Surface::Sphere { frame, radius } = *surf else { return Err(open()) };
+                let mut dirs = Vec::new();
+                for (lp, _) in &loops {
+                    for (e, _) in lp {
+                        let ed = &self.body.edges[e.ix()];
+                        for k in 0..=8 {
+                            dirs.push((ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * k as f64 / 8.0) - frame.origin).normalized());
+                        }
+                    }
+                }
+                let m = dirs.iter().fold(Vec3::ZERO, |a, d| a + *d).try_normalized().ok_or_else(open)?;
+                if dirs.iter().any(|d| d.dot(m) < 0.1) {
+                    return Err(open());
+                }
+                let turned = Surface::Sphere { frame: Frame::new(frame.origin, m.any_perpendicular(), -m), radius };
+                let sid = self.body.add_surface(turned.clone());
+                match self.chain(&turned, fid, &loops)? {
+                    Some(u) => (turned, sid, u),
+                    None => return Err(open()),
+                }
+            }
+        };
+        let surf = &surf;
+        // Bring every loop into the outer loop's window, the window to start in [0, 2pi).
+        let per = (surf.u_period().is_some(), surf.v_period().is_some());
+        let oi = uv_loops.iter().position(|l| l.1).unwrap_or(0);
+        let shift_of = |lo: f64, hi: f64, wlo: f64, whi: f64| -> f64 {
+            let mid = (lo + hi) / 2.0;
+            if mid >= wlo - 1e-9 && mid <= whi + 1e-9 { 0.0 } else { ((wlo + whi) / 2.0 - mid) / TAU }.round() * TAU
+        };
+        let (olo, ohi) = (uv_loops[oi].2, uv_loops[oi].3);
+        let base = v2(if per.0 { -(olo.x / TAU + 1e-9).floor() * TAU } else { 0.0 }, if per.1 { -(olo.y / TAU + 1e-9).floor() * TAU } else { 0.0 });
+        let (wlo, whi) = (olo + base, ohi + base);
+        let mut loops_pc: Vec<Vec<(EdgeId, bool, PCurve)>> = Vec::new();
+        for (k, (lp, _, lo, hi)) in uv_loops.into_iter().enumerate() {
+            let d = if k == oi { base } else { v2(if per.0 { shift_of(lo.x, hi.x, wlo.x, whi.x) } else { 0.0 }, if per.1 { shift_of(lo.y, hi.y, wlo.y, whi.y) } else { 0.0 }) };
+            loops_pc.push(lp.into_iter().map(|(e, f, pc)| (e, f, if d.x != 0.0 || d.y != 0.0 { pc.shifted(d.x, d.y) } else { pc })).collect());
+        }
+        let face = self.body.add_face(shell, sid, sense, Tag::new("import", "face"), loops_pc);
+        // The outer loop first: the one wound with the face in (u, v).
+        let ls = self.body.faces[face.ix()].loops.clone();
+        let areas: Vec<f64> = ls.iter().map(|&l| loop_uv_area(&self.body, l)).collect();
+        let want = if sense { 1.0 } else { -1.0 };
+        let outers: Vec<usize> = (0..ls.len()).filter(|&k| areas[k] * want > 0.0).collect();
+        match outers.as_slice() {
+            [o] => {
+                let mut order = vec![ls[*o]];
+                order.extend(ls.iter().enumerate().filter(|(k, _)| k != o).map(|(_, l)| *l));
+                self.body.faces[face.ix()].loops = order;
+            }
+            [] => return err(format!("face #{fid}'s boundary is wound against the face (its orientation flags disagree)")),
+            _ => {
+                // Several loops wound like an outside: the largest is the outside; the
+                // others are reported by the checker.
+                let big = *outers.iter().max_by(|a, b| areas[**a].abs().total_cmp(&areas[**b].abs())).unwrap();
+                let mut order = vec![ls[big]];
+                order.extend(ls.iter().enumerate().filter(|(k, _)| *k != big).map(|(_, l)| *l));
+                self.body.faces[face.ix()].loops = order;
+            }
+        }
+        Ok(())
+    }
+
+    /// Pcurves round each loop, each starting where the one before it ends; None when a
+    /// loop does not close in (u, v) (it passes over a pole, or round the axis with no seam).
+    #[allow(clippy::type_complexity)]
+    fn chain(&mut self, surf: &Surface, fid: u32, loops: &[(Vec<(EdgeId, bool)>, bool)]) -> R<Option<Vec<(Vec<(EdgeId, bool, PCurve)>, bool, Vec2, Vec2)>>> {
+        let mut uv_loops: Vec<(Vec<(EdgeId, bool, PCurve)>, bool, Vec2, Vec2)> = Vec::new();
+        for (lp, outer) in loops {
+            let mut out = Vec::new();
+            let mut hint: Option<Vec2> = None;
+            let mut first: Option<Vec2> = None;
+            let (mut lo, mut hi) = (v2(f64::INFINITY, f64::INFINITY), v2(f64::NEG_INFINITY, f64::NEG_INFINITY));
+            for &(e, fwd) in lp {
+                let ed = &self.body.edges[e.ix()];
+                let (tf, tt) = if fwd { (ed.t0, ed.t1) } else { (ed.t1, ed.t0) };
+                let c = ed.curve.clone();
+                let h = hint.unwrap_or_else(|| surf.project(c.eval(tf)));
+                // The exact pcurve, if it starts where the loop is and runs on without
+                // jumping a period (a projected one unwraps about a fixed point); else one
+                // that follows the curve along.
+                let smooth = |pc: &PCurve| {
+                    let mut prev = pc.eval(tf);
+                    (1..=32).all(|k| {
+                        let q = pc.eval(tf + (tt - tf) * k as f64 / 32.0);
+                        let ok = q.distance(prev) < 1.0;
+                        prev = q;
+                        ok
+                    })
+                };
+                let pc = crate::intersect::pcurve_for(&c, surf, tf, h)
+                    .filter(|pc| (pc.eval(tf).distance(h) < 1.0 || hint.is_none()) && smooth(pc))
+                    .unwrap_or_else(|| tracked(&c, surf, tf, tt, h));
+                let (s, z) = (pc.eval(tf), pc.eval(tt));
+                // On a sphere, an edge that touches a pole (where u means nothing) needs the
+                // sphere turned.
+                if let Surface::Sphere { frame, .. } = surf
+                    && (0..=16).any(|k| {
+                        let d = (c.eval(tf + (tt - tf) * k as f64 / 16.0) - frame.origin).normalized();
+                        d.dot(frame.z).abs() > 1.0 - 1e-9
+                    })
+                {
+                    return Ok(None);
+                }
+                first.get_or_insert(s);
+                for k in 0..=8 {
+                    let q = pc.eval(tf + (tt - tf) * k as f64 / 8.0);
+                    lo = v2(lo.x.min(q.x), lo.y.min(q.y));
+                    hi = v2(hi.x.max(q.x), hi.y.max(q.y));
+                }
+                hint = Some(z);
+                // How far the edge's curve is from the face: its tolerance.
+                let mut dev: f64 = 0.0;
+                for k in 0..=6 {
+                    let t = tf + (tt - tf) * k as f64 / 6.0;
+                    let uv = pc.eval(t);
+                    dev = dev.max(surf.eval(uv.x, uv.y).distance(c.eval(t)));
+                }
+                if dev > 1e-3 {
+                    return Err(KernelError::new(format!("face #{fid}: an edge is {dev:.2e} mm off the face's {}", surf.kind())).hint("the file's edges do not lie on their faces; export it again with a finer tolerance"));
+                }
+                let et = &mut self.body.edges[e.ix()].tol;
+                *et = et.max(dev * 1.5);
+                out.push((e, fwd, pc));
+            }
+            // The loop must close in (u, v): one that goes round the surface's axis has no
+            // seam, or passes over a pole, which Panda's faces do not have.
+            if let (Some(a), Some(z)) = (first, hint)
+                && (surf.u_period().is_some() || surf.v_period().is_some())
+                && a.distance(z) > 1e-4
+            {
+                return Ok(None);
+            }
+            uv_loops.push((out, *outer, lo, hi));
+        }
+        Ok(Some(uv_loops))
+    }
+
+    fn finish(self, id: u32) -> R<Body> {
+        let mut b = self.body;
+        for (i, f) in b.faces.iter_mut().enumerate() {
+            f.tag = Tag::new("import", &format!("face({})", i + 1));
+        }
+        let r = check(&b);
+        if !r.is_valid() {
+            let mut ps = r.problems.clone();
+            ps.truncate(3);
+            return Err(KernelError::new(format!("solid #{id} in the STEP file is not a valid closed solid: {}", ps.join("; "))).hint("check the part in its CAD program (a closed solid, no gaps or overlapping faces) and export it again"));
+        }
+        Ok(b)
+    }
+}
+
+/// A pcurve that follows the curve's projection, sampled and unwrapped from `hint`: for
+/// curves that are near the surface but not on it to the kernel's resolution.
+fn tracked(c: &Curve, s: &Surface, tf: f64, tt: f64, hint: Vec2) -> PCurve {
+    let (t0, t1) = if tf < tt { (tf, tt) } else { (tt, tf) };
+    let n = 64;
+    let mut uv = Vec::with_capacity(n + 1);
+    let unwrap = |mut q: Vec2, near: Vec2| {
+        if s.u_period().is_some() {
+            q.x += ((near.x - q.x) / TAU).round() * TAU;
+        }
+        if s.v_period().is_some() {
+            q.y += ((near.y - q.y) / TAU).round() * TAU;
+        }
+        q
+    };
+    // Unwrap from the end the loop arrives at.
+    let ts: Vec<f64> = (0..=n).map(|k| tf + (tt - tf) * k as f64 / n as f64).collect();
+    let mut prev = hint;
+    let mut pts = Vec::with_capacity(n + 1);
+    for &t in &ts {
+        let q = unwrap(s.project(c.eval(t)), prev);
+        pts.push(q);
+        prev = q;
+    }
+    if tf > tt {
+        pts.reverse();
+    }
+    uv.extend(pts);
+    PCurve::OnSurface { curve: c.clone(), surf: s.clone(), t_c: t0, uv_c: uv[0], slope: 0.0, vslope: 0.0, track: Some(Arc::new(Track { t0, t1, uv })) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_part21() {
+        let s = "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('X'));\nENDSEC;\nDATA;\n#1 = CARTESIAN_POINT('a''b',(1.,2.5E1,-3.));\n#2=( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );\n/* c */ #3 = FOO(#1,$,*,(#1,#2),LENGTH_MEASURE(2.),.T.);\nENDSEC;\nEND-ISO-10303-21;\n";
+        let e = parse(s).unwrap();
+        assert_eq!(e.len(), 3);
+        assert_eq!(e[&2].parts.len(), 3);
+        let r = Reader { e: &e, len: 1.0, ang: 1.0, cache_s: HashMap::new() };
+        assert_eq!(r.point(1).unwrap(), v3(1.0, 25.0, -3.0));
+        assert!(matches!(e[&3].parts[0].1[4], P::Typed("LENGTH_MEASURE", _)));
+    }
+
+    #[test]
+    fn clamping_keeps_the_curve() {
+        // A uniform (unclamped) cubic: clamped, it is the same curve over its domain.
+        let k: Vec<f64> = (0..9).map(|i| i as f64).collect();
+        let c: Vec<Vec3> = (0..5).map(|i| v3(i as f64, (i * i) as f64 % 3.0, 0.0)).collect();
+        let raw = SplineCurve::new(3, k.clone(), c.clone(), Vec::new(), false, 0.0);
+        let (k2, c2, w2) = clamp(3, k, c, Vec::new());
+        let cl = SplineCurve::new(3, k2, c2, w2, false, 0.0);
+        assert_eq!(cl.domain(), raw.domain());
+        for i in 0..=20 {
+            let t = 3.0 + 2.0 * i as f64 / 20.0;
+            assert!(cl.eval(t).distance(raw.eval(t)) < 1e-12, "{t}");
+        }
+    }
+}

@@ -9,10 +9,12 @@
 //!                                            2D engineering drawing per part (out-<part>.svg if several)
 //!   panda render <file.panda> <out.png> [--view v] [--section x=0] [--highlight f,g] [--part p]
 //!                                            build and draw four labelled views (or one)
+//!   panda mcp                                MCP server on stdio: the agent's `build` tool (digest and views)
 
 mod drawing;
 mod export;
 mod font;
+mod mcp;
 mod probe;
 mod view;
 
@@ -20,7 +22,21 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|c| c == "mcp") {
+        return mcp::serve();
+    }
+    let (mut out, mut err) = (String::new(), String::new());
+    let code = cli(args, &mut out, &mut err);
+    print!("{out}");
+    eprint!("{err}");
+    code
+}
+
+/// One command, its output written to `out` (stdout) and `err` (stderr). The MCP server
+/// calls this in its own process, so the rebuild cache carries over from build to build.
+pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
+    use std::fmt::Write;
     // `build --look [out.png]`: build, print the digest and draw the views in one call (the
     // check an agent runs after every change), the same as `render` to look.png.
     if args.first().is_some_and(|c| c == "build")
@@ -38,76 +54,87 @@ fn main() -> ExitCode {
         args[0] = "render".into();
         args.insert(2, out);
     }
-    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--view iso|front|back|left|right|top|bottom] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]";
+    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--view iso|front|back|left|right|top|bottom] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda mcp";
     let (Some(cmd), Some(path)) = (args.first(), args.get(1)) else {
-        eprintln!("{usage}");
+        let _ = writeln!(ew, "{usage}");
         return ExitCode::from(2);
     };
     let src = match std::fs::read_to_string(path) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("cannot read {path}: {e}");
+            let _ = writeln!(ew, "cannot read {path}: {e}");
             return ExitCode::from(2);
         }
     };
     let name = Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned());
     match cmd.as_str() {
         "check" => {
-            let (_, diags) = panda_lang::check(&src);
+            let (diags, sources) = panda_eval::check_in(&src, Path::new(path.as_str()).parent());
             for d in &diags {
-                print!("{}", d.render(&src, &name));
+                let _ = write!(o, "{}", sources.render(d, &src, &name));
             }
             if diags.iter().any(|d| d.severity == panda_lang::Severity::Error) {
                 return ExitCode::FAILURE;
             }
-            println!("ok");
+            // Only the reading and names are checked here: nothing is built, so `check` lines
+            // are not run. Say so, or `ok` reads as "the design passes".
+            let _ = writeln!(o, "ok: it reads and every name resolves (nothing built, `check` lines not run: `panda build` runs them)");
             ExitCode::SUCCESS
         }
         "build" => {
             let model = panda_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
             if args.iter().any(|a| a == "--json") {
-                print!("{}", panda_eval::json(&model));
+                let _ = write!(o, "{}", panda_eval::json(&model));
             } else {
-                print!("{}", panda_eval::digest(&model, &src, &name));
+                let _ = write!(o, "{}", panda_eval::digest(&model, &src, &name));
+            }
+            let exporting = ["--stl", "--step", "--3mf"].iter().any(|f| args.iter().any(|a| a == f));
+            if exporting && model.errors() > 0 && !args.iter().any(|a| a == "--allow-partial") {
+                let _ = writeln!(ew, "not exported: the build has {} error{}, so what failed is missing from the files. Fix it, or add --allow-partial to export what was built", model.errors(), if model.errors() == 1 { "" } else { "s" });
+                return ExitCode::FAILURE;
             }
             if let Some(i) = args.iter().position(|a| a == "--stl") {
                 let Some(dir) = args.get(i + 1).map(PathBuf::from) else {
-                    eprintln!("--stl needs a directory");
+                    let _ = writeln!(ew, "--stl needs a directory");
                     return ExitCode::from(2);
                 };
                 if let Err(e) = std::fs::create_dir_all(&dir) {
-                    eprintln!("cannot create {}: {e}", dir.display());
+                    let _ = writeln!(ew, "cannot create {}: {e}", dir.display());
                     return ExitCode::from(2);
                 }
                 for p in &model.parts {
                     let Some(b) = &p.body else { continue };
                     // Reference parts stand for things that already exist: not printed.
                     if p.reference {
-                        println!("skipped {} (reference part, not printed)", p.name);
+                        let _ = writeln!(o, "skipped {} (reference part, not printed)", p.name);
                         continue;
                     }
                     let mesh = panda_kernel::tessellate(b, &panda_kernel::MeshParams::default());
                     let out = dir.join(format!("{}.stl", p.name));
                     match std::fs::File::create(&out).and_then(|mut f| panda_kernel::stl::write_stl(&mesh, &p.name, &mut f)) {
-                        Ok(()) => println!("wrote {} ({} triangles)", out.display(), mesh.triangles.len()),
-                        Err(e) => eprintln!("cannot write {}: {e}", out.display()),
+                        Ok(()) => {
+                            let _ = writeln!(o, "wrote {} ({} triangles)", out.display(), mesh.triangles.len());
+                        }
+                        Err(e) => {
+                            let _ = writeln!(ew, "cannot write {}: {e}", out.display());
+                        }
                     }
                 }
             }
             if let Err(e) = export::run(&model, &args) {
-                eprintln!("{e}");
+                let _ = writeln!(ew, "{e}");
                 return ExitCode::from(2);
             }
-            if model.errors() > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+            if model.errors() > 0 || model.checks.iter().any(|c| c.pass == Some(false)) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
         }
         "render" => {
             let Some(out) = args.get(2).filter(|a| !a.starts_with("--")) else {
-                eprintln!("{usage}");
+                let _ = writeln!(ew, "{usage}");
                 return ExitCode::from(2);
             };
             let opt = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
             let model = panda_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
-            print!("{}", panda_eval::digest(&model, &src, &name));
+            let _ = write!(o, "{}", panda_eval::digest(&model, &src, &name));
             let only = opt("--part");
             // `--pose lid=90,drawer=40`: jointed parts drawn moved to those joint values.
             let mut posed: Vec<Option<panda_kernel::Body>> = vec![None; model.parts.len()];
@@ -115,13 +142,16 @@ fn main() -> ExitCode {
                 for item in spec.split(',') {
                     let Some((pn, v)) = item.split_once('=') else { continue };
                     let (Some(j), Ok(v)) = (model.joints.iter().find(|j| j.part == pn.trim()), v.trim().parse::<f64>()) else {
-                        eprintln!("--pose {item}: no joint for that part in an `assembly` block, or not a number");
+                        let _ = writeln!(ew, "--pose {item}: no joint for that part in an `assembly` block, or not a number");
                         continue;
                     };
-                    if let Some(k) = model.parts.iter().position(|p| p.name == j.part)
-                        && let Some(b) = &model.parts[k].body
-                    {
-                        posed[k] = Some(b.placed(&j.pose(v)));
+                    // The part, and what it carries (`fan with lid`).
+                    for name in std::iter::once(&j.part).chain(&j.carries) {
+                        if let Some(k) = model.parts.iter().position(|p| p.name == *name)
+                            && let Some(b) = &model.parts[k].body
+                        {
+                            posed[k] = Some(b.placed(&j.pose(v)));
+                        }
                     }
                 }
             }
@@ -133,7 +163,7 @@ fn main() -> ExitCode {
                 .filter_map(|(p, moved)| moved.as_ref().or(p.body.as_ref()).map(|b| view::Part { name: p.name.as_str(), body: b, reference: p.reference }))
                 .collect();
             if parts.is_empty() {
-                eprintln!("{}", if only.is_some() { "no such part (or it did not build)" } else { "nothing to render" });
+                let _ = writeln!(ew, "{}", if only.is_some() { "no such part (or it did not build)" } else { "nothing to render" });
                 return ExitCode::FAILURE;
             }
             let views = if args.iter().any(|a| a == "--top") {
@@ -142,7 +172,7 @@ fn main() -> ExitCode {
                 match view::View::parse(&v) {
                     Some(v) => vec![v],
                     None => {
-                        eprintln!("--view is one of iso, front, back, left, right, top, bottom");
+                        let _ = writeln!(ew, "--view is one of iso, front, back, left, right, top, bottom");
                         return ExitCode::from(2);
                     }
                 }
@@ -154,7 +184,7 @@ fn main() -> ExitCode {
                 Some(s) => match view::Section::parse(&s) {
                     Some(s) => Some(s),
                     None => {
-                        eprintln!("--section is like x=0, y=12.5 or z=20");
+                        let _ = writeln!(ew, "--section is like x=0, y=12.5 or z=20");
                         return ExitCode::from(2);
                     }
                 },
@@ -191,21 +221,41 @@ fn main() -> ExitCode {
             if !highlight.is_empty() {
                 header += &format!("   ORANGE: {}", highlight.join(", ").to_uppercase());
             }
-            let img = view::render(&parts, &views, &view::Options { section, highlight, header, apart });
+            if model.errors() > 0 {
+                header = format!("PARTIAL MODEL ({} ERROR{}: WHAT FAILED IS MISSING)   {header}", model.errors(), if model.errors() == 1 { "" } else { "S" });
+            }
+            // Each look goal, wrapped to the picture's width.
+            let width = if views.len() == 1 { 95 } else { 102 };
+            let mut looks: Vec<String> = Vec::new();
+            for g in model.checks.iter().filter_map(|c| c.look.as_deref()) {
+                let mut line = String::new();
+                for w in g.split_whitespace() {
+                    if !line.is_empty() && line.len() + 1 + w.len() > width {
+                        looks.push(std::mem::take(&mut line));
+                        line.push_str("  ");
+                    }
+                    if !line.trim().is_empty() {
+                        line.push(' ');
+                    }
+                    line.push_str(w);
+                }
+                looks.push(line);
+            }
+            let img = view::render(&parts, &views, &view::Options { section, highlight, header, looks, apart });
             if let Err(e) = std::fs::write(out, img.to_png()) {
-                eprintln!("cannot write {out}: {e}");
+                let _ = writeln!(ew, "cannot write {out}: {e}");
                 return ExitCode::from(2);
             }
             let what = if views.len() == 1 { "1 view" } else { "4 views" };
-            println!("wrote {out} ({what})");
-            ExitCode::SUCCESS
+            let _ = writeln!(o, "wrote {out} ({what})");
+            if model.errors() > 0 || model.checks.iter().any(|c| c.pass == Some(false)) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
         }
         "drawing" => drawing::run(&args, &src, path, &name),
         "probe" => {
             // panda probe <file> x,y,z [x,y,z ...]: is each point inside a part's material?
             let model = panda_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
             if model.errors() > 0 {
-                println!("note: the design has errors; probing what was built");
+                let _ = writeln!(o, "note: the design has errors; probing what was built");
             }
             let pts: Vec<(String, panda_geom::Vec3)> = args[2..]
                 .iter()
@@ -216,7 +266,7 @@ fn main() -> ExitCode {
                 })
                 .collect();
             if pts.is_empty() {
-                eprintln!("usage: panda probe <file.panda> x,y,z [x,y,z ...]");
+                let _ = writeln!(ew, "usage: panda probe <file.panda> x,y,z [x,y,z ...]");
                 return ExitCode::from(2);
             }
             let meshes: Vec<(&str, panda_kernel::Mesh)> = model
@@ -241,12 +291,12 @@ fn main() -> ExitCode {
                 } else {
                     "empty (outside every part)".to_string()
                 };
-                println!("{text}: {what}");
+                let _ = writeln!(o, "{text}: {what}");
             }
             ExitCode::SUCCESS
         }
         _ => {
-            eprintln!("{usage}");
+            let _ = writeln!(ew, "{usage}");
             ExitCode::from(2)
         }
     }

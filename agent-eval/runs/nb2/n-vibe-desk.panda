@@ -1,0 +1,26 @@
+design desk_sorter "Desk organiser: sticky-note pocket, phone dock, pen holders"
+
+// Requirements:
+// - sticky notes: 76x76 mm pad fits a 80x80 pocket, pad reachable from above, finger notch at front
+// - phone (about 75 x 9 mm case) stands leaning back in a 80x14 slot, at ~15 deg, charging cable can pass
+// - two pen holders d26, 50 deep
+// - heavy, stable base (190 x 90 x 60), walls >= 1.6, prints as one solid
+
+param pad = 80 in 78..90
+param lean = 12 in 5..30
+
+part tray material PETG {
+  body   = rounded_box(190, 90, h: 60, r: 8)
+  notes  = cut box(pad, pad, h: 40) on body.top at {x: -50}
+  notch  = cut slot(30, 30, 10) on body.side(-y) at {x: -50, z: 50} through wall
+  phone  = cut slot(80, 16, 40) on body.top at {x: 45, y: 22} tilt lean toward -y
+  pens   = cut hole(d: 26, depth: 50) on body.top at [{x: 20, y: -20}, {x: 70, y: -20}]
+  soft   = fillet outside 1.5
+}
+
+part handset reference {
+  ph = box(75, 9, h: 150) on tray.phone.floor
+}
+
+check min_wall(tray) >= 1.6
+check single_solid(tray)

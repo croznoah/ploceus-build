@@ -1,0 +1,27 @@
+design dice_tower "Dice tower for 16 mm dice with catch tray"
+
+// Needs: 16 mm dice enter top, tumble down, exit front at base into tray.
+// Bore >= 22 mm (die diagonal ~27 but tumbles; 22 lets it pass), exit opening 22 wide x 22 tall.
+// Tray holds several dice, walls >= 1.6, prints as one solid.
+
+param die = 16
+param bore = 24 in 20..34
+param wall = 5
+
+let tw = bore + 2*wall
+
+part die_ref reference {
+  d = box(die, die, h: die) at {x: 0, y: 30, z: 100}
+}
+
+part tower material PLA {
+  body   = box(90, 110, h: 25)
+  tray   = cut box(84, 65, depth: 20) on body.top at {y: -19.5}
+  stack  = add box(tw, tw, h: 100) on body.top at {y: 30}
+  shaft  = cut pocket(inset: wall, depth: 100) on stack.top
+  ramp   = add box(bore, 28, h: 3) on shaft.floor tilt 25 toward -y
+  exit   = cut box(bore - 2, 22, depth: wall + 1) on stack.side(-y) at {z: 36} through wall
+}
+
+check single_solid(tower)
+check min_wall(tower) >= 1.6

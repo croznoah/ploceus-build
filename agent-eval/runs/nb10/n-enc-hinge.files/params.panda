@@ -1,0 +1,26 @@
+// The enclosure's shared sizes: only what two or more files read (`use "params.panda"`).
+// Each part's own sizes are params in its own file. Value, range, and where the number came from.
+
+param pcb_l      = 70    in 50..120   @user                            // pcb, box, lid
+param pcb_w      = 50    in 35..100   @user                            // pcb, box, lid
+param comp_h     = 20    in 12..40    @user   "PCB + components height" // pcb, box
+param floor_t    = 2.4   in 1.8..4                                     // pcb (its height), box
+param standoff_h = 6     in 3..10                                      // pcb (its height), box
+param wall       = 2.4   in 1.8..4                                     // box, lid
+param corner_r   = 4     in 2..6                                       // box, lid
+param clear_x    = 2.5   in 2.2..6                                     // box, lid (inner)
+param boss       = 9.2   in 8.6..11   @"sets the cavity width (was the screw bosses)" // box, lid
+param lid_t      = 3.6   in 3.4..5.5                                   // lid thickness, hinge height
+param vent_w     = 2.4   in 1.8..3.5                                   // box and lid vents
+param vent_pitch = 6     in 4.5..9                                     // box and lid vents
+
+let inner = size(pcb_l + 2*clear_x, pcb_w + 2*boss + 3)                // the box's cavity, the lid's lip
+let lift  = floor_t + standoff_h                                       // underside of the board
+param top_clear = 2.6    in 1.5..8                                     // over the tallest parts, under the lid
+let box_h   = lift + comp_h + top_clear
+let outer_w = inner.x + 2*wall
+let outer_d = inner.y + 2*wall
+let hay     = outer_d/2 + 7                           // hinge axis: 7 mm behind the back wall
+let haz     = box_h + lid_t/2                         // level with the middle of the lid
+let snap_c  = 0.3                                     // clearance between catch arm and wall
+let hook    = snap_hook(w: 8, overlap: 0.8)

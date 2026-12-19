@@ -1,5 +1,6 @@
-//! Dummy data standing in for the kernel, agent and project store while those
-//! are rebuilt in Rust. Shapes follow what the old app showed.
+//! Dummy data standing in for the agent and project store while those are
+//! rebuilt in Rust. Shapes follow what the old app showed. Designs opened from
+//! `.panda` files (`ModelKind::File`) come from the kernel instead (`real.rs`).
 
 use egui::Color32;
 
@@ -17,6 +18,8 @@ pub enum ModelKind {
     Planter,
     PhoneStand,
     Empty,
+    /// A real `.panda` file: project `id`, build generation `rev` (see `real.rs`).
+    File { id: u32, rev: u32 },
 }
 
 #[derive(Clone)]
@@ -35,6 +38,8 @@ pub struct Project {
     /// Show the print bed (and its build volume) in the 3D view. Off by default:
     /// turned on in Properties › Canvas.
     pub bed: bool,
+    /// The `.panda` file this design is opened from (real kernel data).
+    pub file: Option<std::path::PathBuf>,
 }
 
 impl Project {
@@ -87,6 +92,7 @@ pub fn projects() -> Vec<Project> {
         model,
         canvas: [220.0, 220.0, 250.0],
         bed: false,
+        file: None,
     };
     vec![
         p(1, "Bike Telemetry Sensor Box for 31.8mm Downtube", 0x33a36b, 1500, ModelKind::SensorBox),
@@ -115,6 +121,25 @@ pub struct Part {
 }
 
 pub fn parts(kind: ModelKind) -> Vec<Part> {
+    if let ModelKind::File { .. } = kind {
+        // A real build: names, sizes and volumes from the kernel.
+        let Some(b) = crate::real::get(kind) else { return vec![] };
+        return b
+            .parts
+            .iter()
+            .map(|p| Part {
+                name: p.name,
+                label: p.name,
+                dims: (p.hi - p.lo).to_array(),
+                reference: p.reference,
+                number: "",
+                rev: "",
+                material: crate::real::intern(p.material.as_deref().unwrap_or("")),
+                volume_cm3: (p.volume / 1000.0) as f32,
+                visible: true,
+            })
+            .collect();
+    }
     let part = |name, label, dims, number, volume_cm3| Part {
         name,
         label,
@@ -149,7 +174,7 @@ pub fn parts(kind: ModelKind) -> Vec<Part> {
         ModelKind::Tray => vec![part("tray", "Organizer tray", [140.0, 86.0, 30.0], "TRAY-001", 61.0)],
         ModelKind::Planter => vec![part("planter", "Fluted planter", [80.0, 80.0, 70.0], "PLT-001", 52.0)],
         ModelKind::PhoneStand => vec![part("stand", "Phone stand", [68.0, 80.0, 90.0], "STD-001", 40.0)],
-        ModelKind::Empty => vec![],
+        ModelKind::Empty | ModelKind::File { .. } => vec![],
     }
 }
 

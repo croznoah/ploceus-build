@@ -6,15 +6,31 @@ use crate::diag::{Diag, Span, suggest};
 use crate::lexer::{Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
-pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range"];
-const ITEM_WORDS: &[&str] = &["design", "use", "param", "let", "part", "component", "sketch", "assembly", "check", "require", "hardware"];
+pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with"];
+const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "sketch", "assembly", "check", "require", "hardware"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
 const UNBUILT: &[&str] = &["repeat", "align", "to", "joint", "nut"];
 
 pub fn parse(src: &str) -> (File, Vec<Diag>) {
+    parse_at(src, 0)
+}
+
+/// Parse a file whose text starts at `base` in a design's spans (a file it uses or includes):
+/// every span is offset by `base`, so spans from different files never collide.
+pub fn parse_at(src: &str, base: u32) -> (File, Vec<Diag>) {
     let tokens = match lex(src) {
-        Ok(t) => t,
-        Err(d) => return (File { items: vec![] }, vec![d]),
+        Ok(mut t) => {
+            if base > 0 {
+                for tok in &mut t {
+                    tok.span = Span { start: tok.span.start + base, end: tok.span.end + base };
+                }
+            }
+            t
+        }
+        Err(mut d) => {
+            d.span = Span { start: d.span.start + base, end: d.span.end + base };
+            return (File { items: vec![] }, vec![d]);
+        }
     };
     let mut p = Parser { t: tokens, pos: 0, depth: 0, stmt_indent: 0, diags: vec![] };
     let items = p.file();
@@ -231,6 +247,7 @@ impl Parser {
                 };
                 Item::Use { path, span: start.to(self.prev_span()) }
             }
+            "include" => self.include()?,
             "assembly" => self.assembly()?,
             "check" | "require" => {
                 self.bump();
@@ -309,11 +326,32 @@ impl Parser {
         let mut modifiers = Vec::new();
         while !self.is_sym("{") {
             let key = self.ident("`{` to start the part's features")?;
-            if !matches!(key.name.as_str(), "reference" | "material" | "print") {
+            if !matches!(key.name.as_str(), "reference" | "material" | "print" | "dropped") {
                 return Err(Diag::error("E0108", format!("`{}` is not something a part can be", key.name), key.span)
-                    .fix("after the part's name come only `reference` (a bought object) and `material PETG`: `part phone reference {`, `part box material PETG {`"));
+                    .fix("after the part's name come only `reference` (a bought object), `material PETG`, `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest): `part phone reference dropped {`, `part box material PETG {`"));
             }
-            let value = if self.eat_sym(":") || key.name == "material" { Some(self.ident("a value")?) } else { None };
+            let value = if key.name == "print" {
+                // `print: -y`: the side of the part that lies on the bed.
+                if !self.eat_sym(":") {
+                    return Err(Diag::error("E0108", "`print` says which side lies on the bed", key.span).fix("`part car print: -y {`: its -y side on the bed (one of +x, -x, +y, -y, +z, -z; -z, as modelled, is the default; `flipped` is +z, upside down)"));
+                }
+                let at = self.span();
+                let sign = if self.eat_sym("-") { "-" } else if self.eat_sym("+") { "+" } else { "" };
+                let axis = self.ident("a side: +x, -x, +y, -y, +z or -z")?;
+                // `print: flipped`: upside down, its top on the bed.
+                if sign.is_empty() && axis.name == "flipped" {
+                    modifiers.push((key, Some(Ident { name: "+z".into(), span: axis.span })));
+                    continue;
+                }
+                if sign.is_empty() || !matches!(axis.name.as_str(), "x" | "y" | "z") {
+                    return Err(Diag::error("E0108", format!("`print: {sign}{}` is not a side", axis.name), at.to(axis.span)).fix("`print: -y` (the -y side on the bed): one of +x, -x, +y, -y, +z, -z, or `flipped` (upside down)"));
+                }
+                Some(Ident { name: format!("{sign}{}", axis.name), span: at.to(axis.span) })
+            } else if self.eat_sym(":") || key.name == "material" {
+                Some(self.ident("a value")?)
+            } else {
+                None
+            };
             modifiers.push((key, value));
         }
         let features = self.feature_block()?;
@@ -486,6 +524,12 @@ impl Parser {
         while let Tok::Ident(w) = self.peek().clone() {
             if !CLAUSE_WORDS.contains(&w.as_str()) {
                 let span = self.span();
+                // A new feature indented deeper than the line before reads as more of that line.
+                let starts_line = self.pos > 0 && matches!(self.t[self.pos - 1].tok, Tok::Newline { .. });
+                if starts_line && matches!(self.t.get(self.pos + 1).map(|t| &t.tok), Some(Tok::Sym("="))) {
+                    return Err(Diag::error("E0106", format!("`{w} = …` is indented deeper than the line above, so it is read as more of that line"), span)
+                        .fix("a line indented deeper continues the one above; start each feature at the same indent as the feature before it"));
+                }
                 let mut d = Diag::error("E0106", format!("`{w}` is not a clause"), span);
                 // Sizes go inside the shape's parentheses, not after it.
                 const SIZES: &[&str] = &["depth", "h", "height", "d", "r", "w", "t", "thickness", "width", "length"];
@@ -557,6 +601,26 @@ impl Parser {
         }
         self.stmt_indent = outer;
         Ok(Item::Assembly { lines, span: start.to(self.prev_span()) })
+    }
+
+    /// `include "file.panda" [(param: value, …)] [as name] [on …] [at …] [spin …] [tilt …]`
+    fn include(&mut self) -> PResult<Item> {
+        let start = self.bump().span;
+        let Some(path) = self.opt_str() else {
+            return Err(self.unexpected("a file name in quotes, e.g. include \"parts/lid.panda\""));
+        };
+        let args = if self.is_sym("(") { self.args()? } else { Vec::new() };
+        if let Some(a) = args.iter().find(|a| a.name.is_none()) {
+            return Err(Diag::error("E0109", "values passed to an included file are named after its params", a.value.span).fix("write `(teeth: 24, module: 1.5)`"));
+        }
+        let name = if self.is_word("as") {
+            self.bump();
+            Some(self.ident("a name after `as`")?)
+        } else {
+            None
+        };
+        let clauses = self.clauses()?;
+        Ok(Item::Include { path, args, name, clauses, span: start.to(self.prev_span()) })
     }
 
     fn hardware(&mut self) -> PResult<Item> {
@@ -694,6 +758,12 @@ impl Parser {
             };
             let value = self.arg_value()?;
             args.push(Arg { name, value });
+            // `load: 5 kg at hook.tip`: where a load acts, read as its own `at:` argument.
+            if matches!(self.peek(), Tok::Ident(w) if w == "at") && !matches!(self.peek2(), Tok::Sym(":")) {
+                let kw = self.ident("`at`")?;
+                let value = self.expr()?;
+                args.push(Arg { name: Some(kw), value });
+            }
             if !self.eat_sym(",") {
                 break;
             }
@@ -709,10 +779,16 @@ impl Parser {
 
     /// An argument: an expression, or a phrase of words like `M3 countersunk clearance`.
     fn arg_value(&mut self) -> PResult<Expr> {
-        if let (Tok::Ident(first), Tok::Ident(_)) = (self.peek().clone(), self.peek2()) {
+        // `load at hook.tip` is a value and where it acts, not a phrase.
+        if let (Tok::Ident(first), Tok::Ident(second)) = (self.peek().clone(), self.peek2())
+            && second != "at"
+        {
             let start = self.bump().span;
             let mut words = vec![first];
             while let Tok::Ident(w) = self.peek().clone() {
+                if w == "at" {
+                    break;
+                }
                 self.bump();
                 words.push(w);
             }

@@ -1,0 +1,48 @@
+design dice_tower "Dice tower with two baffles and a ramp out to a tray"
+
+// Requirements
+// - Takes 16 mm dice: dropped in the open top, they slide down two 35 deg baffles and a
+//   ramp out of the front, and come to rest in the tray (`check lands`).
+// - Every gap a die falls through is 28 mm, wider than a 16 mm die's diagonal (22.6 mm),
+//   so it turns over the tip of a baffle and clears the wall; a 22 mm die (31 mm across
+//   its diagonal) wedges there (`big_die`: that check fails, and the build warns W0540).
+// - The ramp runs down all the way to the tray: a die stops wherever the path goes flat.
+// - Walls 2.5 mm; the tower and the tray print separately.
+
+param w      = 50  in 40..80
+param h      = 150 in 100..200
+param wall   = 2.5 in 1.6..4
+param slope  = 35  in 25..50
+let inner = w - 2 * wall
+let i2    = inner / 2
+let t     = 3 / cos(slope)
+let gap   = 28                                // between a baffle's tip and the wall
+let reach = inner - gap
+let drop  = reach * tan(slope)
+
+part tower material PLA {
+  body    = box(w, w, h)
+  bore    = cut pocket(inset: wall, depth: h - wall) on body.top
+  exit    = cut box(inner, wall + 2, h: 40) at {x: 0, y: -w / 2 + wall / 2, z: 6}
+  ramp    = add polygon([i2, 34], [-w / 2, 6], [-w / 2, 2], [i2, 2], h: inner) at {x: -i2, y: 0, z: 0} along +x
+  baffle1 = add polygon([i2, 125], [i2, 125 - t], [i2 - reach, 125 - drop - t], [i2 - reach, 125 - drop], h: inner) at {x: -i2, y: 0, z: 0} along +x
+  baffle2 = add polygon([-i2, 85], [-i2 + reach, 85 - drop], [-i2 + reach, 85 - drop - t], [-i2, 85 - t], h: inner) at {x: -i2, y: 0, z: 0} along +x
+}
+
+part tray material PLA {
+  floor = box(w, 60, h: 18) at {x: 0, y: -w / 2 - 30, z: 0}
+  well  = cut pocket(inset: wall, depth: 13) on floor.top
+  mouth = cut box(inner, wall + 2, h: 14) at {x: 0, y: -w / 2 - 1, z: 5}
+}
+
+part die reference {
+  d = box(16, 16, h: 16) at {x: 0, y: 8, z: h + 5}
+}
+
+part big_die reference {
+  d = box(22, 22, h: 22) at {x: 0, y: 6, z: h - 24}
+}
+
+check lands(die, in: tray, against: [tower, tray])
+check lands(big_die, in: tray, against: [tower, tray])   // FAILS: wedges between baffle1 and the wall
+check single_solid(tower, tray)

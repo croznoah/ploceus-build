@@ -193,7 +193,8 @@ def main():
                 os.remove(f)
         p = subprocess.run([a.panda, "build", d, "--json", "--step", step, "--3mf", three], capture_output=True, text=True, timeout=600)
         try:
-            model, _ = json.JSONDecoder().raw_decode(p.stdout)
+            # (`wrote …` lines for the STEP and 3MF files may come before the JSON.)
+            model, _ = json.JSONDecoder().raw_decode(p.stdout[max(p.stdout.find("{"), 0):])
         except ValueError:
             print(f"SKIP {d}: no JSON ({p.stderr.strip()[:100]})")
             skipped += 1

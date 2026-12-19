@@ -1,0 +1,10 @@
+design tray "Base tray 200 x 100 with 8 sockets"
+use "../params.panda"
+
+part tray material PLA {
+  body = rounded_box(200, 100, h: tray_t, r: 4)
+  sockets = cut hole(d: socket_d, depth: socket_depth) on body.top at socket_pts
+}
+
+check min_wall(tray) >= 1.6
+check single_solid(tray)

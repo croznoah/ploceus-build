@@ -1,0 +1,27 @@
+design toy_car "Chunky print-in-place toy car with wheels that spin, for a 4 year old"
+
+// Requirements:
+// - one print, wheels free-spinning (print in place), 0.5 mm clearances
+// - nothing small enough to swallow: wheels d34, axle heads d12 fused to body
+// - rounded, no sharp edges, no pinch gaps wider than a fingertip trap
+// - everything sits on the bed (wheels touch z=0, body on z=0)
+
+let r  = 17      // wheel radius, axle height
+let wy = 22      // wheel distance from centre along y
+
+part body material PLA {
+  base  = box(40, 76, h: 24)
+  cab   = add box(36, 34, h: 16) on base.top at {y: -6}
+  nose  = add cylinder(d: 14, h: 6) on cab.top
+  soft  = fillet outside 2
+  axles = add cylinder(d: 8, h: 15.5) at [{x: 19, y: -wy, z: r}, {x: 19, y: wy, z: r}, {x: -34.5, y: -wy, z: r}, {x: -34.5, y: wy, z: r}] along +x
+  heads = add cylinder(d: 12, h: 3) at [{x: 31.5, y: -wy, z: r}, {x: 31.5, y: wy, z: r}, {x: -34.5, y: -wy, z: r}, {x: -34.5, y: wy, z: r}] along +x
+}
+
+part wheels material PLA {
+  w  = cylinder(d: 2*r, h: 10) at [{x: 20.5, y: -wy, z: r}, {x: 20.5, y: wy, z: r}, {x: -30.5, y: -wy, z: r}, {x: -30.5, y: wy, z: r}] along +x
+  bore = cut cylinder(d: 9, h: 10) at [{x: 20.5, y: -wy, z: r}, {x: 20.5, y: wy, z: r}, {x: -30.5, y: -wy, z: r}, {x: -30.5, y: wy, z: r}] along +x
+}
+
+check gap(body, wheels) >= 0.4
+check height(body) <= 50

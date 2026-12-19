@@ -1,0 +1,25 @@
+design headphone_stand "Swan-neck headphone stand with a forward hook"
+
+// Requirements:
+// - headband rests on a forward-reaching hook ~30 mm wide, ear cups hang free in front of the stem
+// - stable: long base, tip angle check
+// - distinctive: sweeping swan-neck side profile with a lip, a round window, soft edges
+// - one printable solid, up is +z
+
+param width = 32 in 24..50
+
+part stand material PETG {
+  // side view (y, z): extruded along +x
+  foot = rounded_box(size(120, 160), h: 8, r: 20) at {x: 0, y: 10, z: 0}
+  body = add polygon([-75, 0], [95, 0], [95, 8], spline([50, 30], [33, 110], [26, 190]), [20, 235], [8, 262], [-50, 262], [-50, 282], [-62, 282], [-62, 248], [-20, 232], [-14, 8], [-75, 8], h: width) at {x: -width/2, y: 0, z: 0} along +x
+  window = cut cylinder(d: 26, depth: 60) at {x: -30, y: 18, z: 38} along +x
+  soft = fillet outside 1.2
+}
+
+part phones reference {
+  band = box(x: 170, y: 20, z: 6) at {x: 0, y: -28, z: 262}
+}
+
+check single_solid(stand)
+check height(stand) <= 290
+check tip_angle(stand, with: phones) >= 10 deg

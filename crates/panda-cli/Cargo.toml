@@ -1,6 +1,6 @@
 [package]
 name = "panda-cli"
-description = "panda build | check | stl"
+description = "panda build | check | render | probe | drawing | mcp"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

@@ -812,37 +812,43 @@ pub fn ray_spline(sp: &SplineSurface, o: Vec3, d: Vec3) -> Vec<f64> {
             if !ray_hits_box(o, d, lo, hi) {
                 continue;
             }
-            // Newton from the cell's middle.
-            let (mut u, mut v) = (um, vm);
-            let mut s = (mid - o).dot(d) / d.dot(d);
-            let mut conv = false;
-            for _ in 0..30 {
-                let dd = sp.derivs(u, v);
-                let f = dd[0][0] - (o + d * s);
-                if f.length() < 1e-12 * (1.0 + o.length()) {
-                    conv = true;
-                    break;
+            // Newton from the cell's middle and its quarter points: a cell can hold two roots
+            // (a ray in and out through a curved corner of a loft) and Newton from the middle
+            // can run off to a root in another cell.
+            let (du, dv) = ((c[3].0 - c[0].0).abs(), (c[3].1 - c[0].1).abs());
+            for (fu, fv) in [(0.0, 0.0), (-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)] {
+                let (mut u, mut v) = (um + fu * du, vm + fv * dv);
+                let start = sp.eval(u, v);
+                let mut s = (start - o).dot(d) / d.dot(d);
+                let mut conv = false;
+                for _ in 0..30 {
+                    let dd = sp.derivs(u, v);
+                    let f = dd[0][0] - (o + d * s);
+                    if f.length() < 1e-12 * (1.0 + o.length()) {
+                        conv = true;
+                        break;
+                    }
+                    let rows = vec![
+                        vec![dd[1][0].x, dd[0][1].x, -d.x],
+                        vec![dd[1][0].y, dd[0][1].y, -d.y],
+                        vec![dd[1][0].z, dd[0][1].z, -d.z],
+                    ];
+                    let x = solve_dense(rows, vec![-f.x, -f.y, -f.z]);
+                    if x.iter().any(|v| !v.is_finite()) {
+                        break;
+                    }
+                    u += x[0].clamp(-(ub - ua), ub - ua);
+                    v += x[1].clamp(-(vb - va), vb - va);
+                    s += x[2];
                 }
-                let rows = vec![
-                    vec![dd[1][0].x, dd[0][1].x, -d.x],
-                    vec![dd[1][0].y, dd[0][1].y, -d.y],
-                    vec![dd[1][0].z, dd[0][1].z, -d.z],
-                ];
-                let x = solve_dense(rows, vec![-f.x, -f.y, -f.z]);
-                if x.iter().any(|v| !v.is_finite()) {
-                    break;
+                if !conv {
+                    continue;
                 }
-                u += x[0].clamp(-(ub - ua), ub - ua);
-                v += x[1].clamp(-(vb - va), vb - va);
-                s += x[2];
-            }
-            if !conv {
-                continue;
-            }
-            let inu = sp.closed_u || (u >= ua - 1e-10 && u <= ub + 1e-10);
-            let inv = sp.closed_v || (v >= va - 1e-10 && v <= vb + 1e-10);
-            if inu && inv && !out.iter().any(|&x| (x - s).abs() < 1e-9 * (1.0 + s.abs())) {
-                out.push(s);
+                let inu = sp.closed_u || (u >= ua - 1e-10 && u <= ub + 1e-10);
+                let inv = sp.closed_v || (v >= va - 1e-10 && v <= vb + 1e-10);
+                if inu && inv && !out.iter().any(|&x| (x - s).abs() < 1e-9 * (1.0 + s.abs())) {
+                    out.push(s);
+                }
             }
         }
     }

@@ -1,8 +1,10 @@
-//! Panda Build desktop UI (egui + wgpu). A 1:1 port of the old Svelte UI,
-//! driven by dummy data until the Rust kernel and agent are wired in.
+//! Panda Build desktop UI (egui + wgpu), a 1:1 port of the old Svelte UI.
+//! Designs opened from `.panda` files are built by the Rust kernel (`real.rs`);
+//! the agent and the other panels still show dummy data.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent;
 mod agent_browser;
 mod app;
 mod assembly;
@@ -16,6 +18,7 @@ mod browser_proto;
 mod browser_setup;
 mod chat;
 mod chrome;
+mod code;
 mod data;
 mod drive;
 mod drive_thumbs;
@@ -29,6 +32,7 @@ mod model_view;
 mod models;
 mod params;
 mod properties;
+mod real;
 mod rename;
 mod settings;
 mod simulation;

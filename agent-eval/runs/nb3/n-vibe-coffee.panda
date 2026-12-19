@@ -1,0 +1,16 @@
+design coffee_mug "Gift mug for a coffee lover"
+// Needs: holds >= 300 ml, wall >= 2.4, handle finger gap >= 25 mm, flat base, prints as one solid, soft rounded look.
+
+param od = 80 in 70..95
+param h = 90 in 70..110
+param wall = 3 in 2.4..5
+
+part mug material PETG {
+  body   = cylinder(d: od, h: h)
+  handle = add tube(od: 58, id: 36, h: 9) at {x: 55, y: -4.5, z: 48} along +y
+  cavity = cut pocket(inset: wall, depth: h - 5) on body.top
+}
+
+check volume(mug.cavity) >= 300 ml
+check min_wall(mug) >= 2.4
+check single_solid(mug)

@@ -199,7 +199,7 @@ fn body_ui(app: &mut App, ui: &mut Ui, t: &Theme, start: f64, now: f64) {
         let ch = cw / 1.1;
         // The split slot: New design over Import file.
         let half = (ch - 12.0) / 2.0;
-        let slots = [("New design", "Start from scratch", icons::PLUS, 24.0), ("Import file", "STEP, STL, 3MF and more", icons::UPLOAD, 21.0)];
+        let slots = [("New design", "Start from scratch", icons::PLUS, 24.0), ("Open file", "A .panda design on disk", icons::UPLOAD, 21.0)];
         for (i, (title, sub, ic, isz)) in slots.iter().enumerate() {
             let r = Rect::from_min_size(pos2(left, y + i as f32 * (half + 12.0)), vec2(cw, half));
             let resp = ui.interact(r, ui.scope_id().with(("blank", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
@@ -238,10 +238,12 @@ fn body_ui(app: &mut App, ui: &mut Ui, t: &Theme, start: f64, now: f64) {
                         model: crate::data::ModelKind::Empty,
                         canvas: [220.0, 220.0, 250.0],
                         bed: false,
+                        file: None,
                     });
                     app.navigate(ui.ctx(), Nav::Open(id));
                 } else {
-                    app.notify("Importing needs the new kernel: not wired up yet.".into());
+                    // Open a `.panda` file by path (no native file dialog yet).
+                    app.open_prompt = Some(String::new());
                 }
             }
         }
@@ -282,7 +284,8 @@ fn body_ui(app: &mut App, ui: &mut Ui, t: &Theme, start: f64, now: f64) {
                     working: false,
                     model: tpl.model,
                     canvas: [220.0, 220.0, 250.0],
-                        bed: false,
+                    bed: false,
+                    file: None,
                 });
                 app.navigate(ui.ctx(), Nav::Open(id));
             }

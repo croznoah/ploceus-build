@@ -125,6 +125,8 @@ pub struct Options {
     /// Features whose faces are drawn orange; the rest fade.
     pub highlight: Vec<String>,
     pub header: String,
+    /// Lines under the header: the design's look goals, to judge the picture against.
+    pub looks: Vec<String>,
     /// Lay several parts out side by side instead of where they are (assembled).
     pub apart: bool,
 }
@@ -160,10 +162,14 @@ impl Image {
 pub fn render(parts: &[Part], views: &[View], opts: &Options) -> Image {
     let prepared = prepare(parts, opts);
     let single = parts.len() == 1 || !opts.apart;
-    let header_h = 26;
+    let header_h = 26 + 22 * opts.looks.len();
     let (cols, rows, pw, ph) = if views.len() == 1 { (1, 1, 1300, 860) } else { (2, 2, 700, 500) };
     let mut img = Image::new(cols * pw, rows * ph + header_h);
     text(&mut img, 8, 7, &opts.header, 2, INK);
+    for (i, l) in opts.looks.iter().enumerate() {
+        let shown = match l.strip_prefix("  ") { Some(rest) => format!("          {rest}"), None => format!("LOOK FOR: {l}") };
+        text(&mut img, 8, 29 + 22 * i, &shown, 2, INK);
+    }
     for (k, &v) in views.iter().enumerate() {
         let (cx, cy) = ((k % cols) * pw, header_h + (k / cols) * ph);
         panel(&mut img, cx, cy, pw, ph, parts, &prepared, v, opts, single);
@@ -690,7 +696,7 @@ mod tests {
         // Alone, a reference part is drawn solid.
         assert_eq!(colour_names(&parts[..1]), ["BLUE"]);
         // The ghost is blended: the knob's colour shows through where the shaft is in front.
-        let img = render(&parts, &[View::Front], &Options { section: None, highlight: vec![], header: String::new(), apart: false });
+        let img = render(&parts, &[View::Front], &Options { section: None, highlight: vec![], header: String::new(), looks: vec![], apart: false });
         assert!(img.rgb.iter().any(|c| (c[0] - c[1]).abs() < 0.04 && (c[1] - c[2]).abs() < 0.06 && c[0] > 0.55 && c[0] < 0.9), "no gray ghost pixels");
     }
 }

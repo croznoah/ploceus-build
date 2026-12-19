@@ -1,0 +1,29 @@
+design rocket_holder "Rocket pencil holder for a kid's desk"
+
+// Requirements:
+// - stands stably on a desk, upright, fins as legs
+// - open top holds pencils/pens (cavity d 54, > 80 mm deep)
+// - rocket look: tapered nose, 4 fins, porthole window, rim band
+// - walls >= 1.6, prints as one solid
+
+param body_d = 70 in 60..90
+param body_h = 70 in 50..100
+param bore_d = 46 in 40..80
+
+part rocket material PLA {
+  body   = cylinder(d: body_d, h: body_h) at {x: 0, y: 0, z: 10}
+  nose   = add cone(body_d, bore_d + 8, 28) on body.top
+  fin_px = add box(26, 4, 45) at {x: body_d / 2, y: 0, z: 0}
+  fin_nx = add box(26, 4, 45) at {x: -body_d / 2, y: 0, z: 0}
+  fin_py = add box(4, 26, 45) at {x: 0, y: body_d / 2, z: 0}
+  fin_ny = add box(4, 26, 45) at {x: 0, y: -body_d / 2, z: 0}
+  cavity = cut hole(d: bore_d, depth: 93) on nose.top
+  window = cut hole(d: 16, depth: 1.5) on body.side at {angle: -45, z: 52}
+  window2 = cut hole(d: 16, depth: 1.5) on body.side at {angle: 135, z: 52}
+  band   = add tube(od: body_d + 3, id: body_d - 1, h: 4) at {x: 0, y: 0, z: 30}
+}
+
+check single_solid(rocket)
+check volume(rocket.cavity) >= 150 ml
+check min_wall(rocket) >= 1.6
+check height(rocket) <= 120

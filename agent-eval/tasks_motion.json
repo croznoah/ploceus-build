@@ -1,0 +1,11 @@
+[
+ {"id": "m-pegboard-hook", "judge": true,
+  "steps": ["A hook for a standard 1/4 inch pegboard that holds a pair of over-ear headphones."],
+  "checks": [{"what": "errors"}, {"what": "parts", "range": [1, 3]}]},
+ {"id": "m-dice-tower", "judge": true,
+  "steps": ["A dice tower for 16 mm dice, with a tray at the bottom that catches them."],
+  "checks": [{"what": "errors"}, {"what": "parts", "range": [1, 4]}]},
+ {"id": "m-tub-caddy", "judge": true,
+  "steps": ["A caddy that hooks over the 20 mm thick rim of a bathtub and holds a phone and a paperback."],
+  "checks": [{"what": "errors"}, {"what": "parts", "range": [1, 4]}]}
+]

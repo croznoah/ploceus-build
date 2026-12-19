@@ -1,0 +1,44 @@
+design pegboard_hook "Hook for 1/4 inch pegboard, and a straight-pegged one that does not stay put"
+
+// Requirements
+// - Pegboard: 6.35 mm holes on a 25.4 mm grid in a 6 mm board.
+// - Holds a 2 kg bag hung at the tip of the arm without moving more than 1 mm: the upper
+//   peg turns down behind the board (a catch), the lower one keeps it from swinging.
+// - Pegs 5.6 mm: 0.375 mm a side in the holes.
+// - `stub_hook` is the same hook with plain 4 mm stubs, for comparison: the load turns it
+//   out about the foot of its plate, so it fails the same check.
+// - W0577 (`hook` locked to `board`) is expected: a hook with a catch goes in tilted.
+
+param board_t = 6    in 3..7
+param hole_d  = 6.35 in 5..7
+param pitch   = 25.4 in 25..26
+param bag     = 2 kg
+let peg_d = hole_d - 0.75
+let z_low = pitch
+let z_up  = 2 * pitch
+
+part board reference {
+  panel = box(120, board_t, h: 90) at {x: 0, y: board_t / 2, z: 0}
+  holes = cut cylinder(d: hole_d, h: board_t + 2) at [{x: -25.4, y: -1, z: z_low}, {x: -25.4, y: -1, z: z_up}, {x: 25.4, y: -1, z: z_low}, {x: 25.4, y: -1, z: z_up}] along +y
+}
+
+part hook material PETG {
+  plate   = box(16, 4, h: 40) at {x: -25.4, y: -2, z: z_low - 6}
+  peg_up  = add cylinder(d: peg_d, h: board_t + 7) at {x: -25.4, y: -1, z: z_up} along +y
+  catch   = add cylinder(d: peg_d, h: 9) at {x: -25.4, y: board_t + 0.4 + peg_d / 2, z: z_up} along -z
+  peg_low = add cylinder(d: peg_d, h: board_t) at {x: -25.4, y: -1, z: z_low} along +y
+  arm     = add cylinder(d: 7, h: 60) at {x: -25.4, y: -2, z: z_low} along -y
+  tip     = add cylinder(d: 7, h: 12) at {x: -25.4, y: -58.5, z: z_low} along +z
+}
+
+part stub_hook material PETG {
+  plate   = box(16, 4, h: 40) at {x: 25.4, y: -2, z: z_low - 6}
+  pegs    = add cylinder(d: peg_d, h: 4) at [{x: 25.4, y: -1, z: z_low}, {x: 25.4, y: -1, z: z_up}] along +y
+  arm     = add cylinder(d: 7, h: 60) at {x: 25.4, y: -2, z: z_low} along -y
+  tip     = add cylinder(d: 7, h: 12) at {x: 25.4, y: -58.5, z: z_low} along +z
+}
+
+check moves(hook) <= 2 mm                          // hung on the board, empty
+check moves(hook, load: bag at hook.tip) <= 1 mm
+check moves(stub_hook, load: bag at stub_hook.tip) <= 1 mm   // FAILS: nothing behind the board
+check min_wall(hook) >= 1.6

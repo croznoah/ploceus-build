@@ -367,3 +367,331 @@ Batch fl1 (Sonnet, tasks_fillets.json): **2/3**:
   - The skill named only the rect-to-circle case, so the agent thought its loft was safe.
   - Its tapered retry built a 0.02 mm sliver with no error.
   - Sent back to the fillet subagent as round 2, together with a clearer W0524 and checked workarounds.
+
+## Round 9: how it behaves in use (2026-12-18)
+
+The held-out failures were all about use: a soap dish that keeps water, and pegs that lever out of a pegboard. New measures for `check` lines:
+- **`tip_angle(part, with: …)`:** how far the part can be tilted before it falls over, standing on its lowest points, with what it holds counted in. It is exact for a lone plate (atan(35/2.5)).
+- **`water_held(part)`:** the water left standing after a rinse from above. It uses a height map from above and a priority flood out to the edges. Water in a through-hole stays when the part sits flat on a counter, and runs away through a gap under the part, or freely when the part is held up by another (a dish hung on a sink rim).
+
+Batch use1 (Sonnet, tasks_use.json): no agent wrote either check, even though step 1 named them. A mention in a long prompt is skipped, so the build now reports both by itself, like the other build checks:
+- **Water:** each part's line in the digest says "keeps N ml of water standing after a rinse (D mm deep)". It is a fact, not a warning: right for a cup, wrong for a soap dish. On a separate note line it fired on 372 designs (every open box).
+- **Stability:** a note when a standing part tips at under 5° alone, or under 10° with a reference object resting on it. It names the edge it falls over. Hooks and parts held up by others are left out. It fires on no design in the corpus.
+- **Cost:** the height maps are drawn by rasterising mesh triangles rather than casting rays, about 25 times faster than rays.
+
+Batch use2, the same tasks: **3/3**:
+- The sponge holder went from keeping 239 ml (failed in use1) to 1.6 ml: the agent added drain slots and raised it.
+- The use1 soap dish actually drained into the sink. The first version of the check treated it as sitting on a counter; fixed, since a part held up by another lets holes drain.
+
+Not covered: things that lever out under load (pegs), and paths of falling objects (the dice tower's baffles). Load and strength need simulation, which is "Later".
+
+## Round 10: merges, fillets round 2 (2026-12-18)
+
+Merged into the working tree (uncommitted): the app wiring, the standard parts library, the freeform gaps, text and STEP import, shells on spline faces, and fillets round 2. 259 tests pass.
+
+Fillets round 2: balls now roll across the leaning lines between loft side faces. The round 1 soap dish (fl1) now rounds all 24 edges.
+
+Batch fl2 (the same tasks): **2/3**. The dish failed again, for a new reason:
+- The agent tapered only the straight part of the long top edges (`1..4`). It built, but the rest of that outline could no longer be rounded, because a chain ending on a slanted seam is not built.
+- The digest said "on 2 edges", which reads as the whole side.
+
+Sent back as fillets round 3:
+- spline surfaces extended past their domain, so partial chains and sharp corners on curved sides build;
+- the digest says how much of the outline a fillet covers;
+- an up-front refusal while a case is not built.
+
+`min_wall` used to discard its exact measurement when the mesh first guess was more than 10% off. On ruled lofts that guess is about 9% off, so `min_wall` read 1.455 mm for a wall OpenCascade measures at 1.600. It now keeps the exact figure when it is measured at the same spot. The W0530 warnings across the corpus are unchanged (the same 10).
+
+Speed pass merged:
+- The corpus builds in 75 s, down from 160 s on the same loaded machine. Every design's digest is identical, and the subagent also found the STEP and 3MF exports byte-identical.
+- The shelled bottle builds in 2.0 s, down from 14 s; the jar and lid in 2.0 s, down from 23 s at the start of round 7.
+- The main changes:
+  - each part is measured once;
+  - face integrals are memoised by exact content;
+  - booleans, mass properties and wall checks run on up to 8 threads, with results kept in input order (bit-identical to `PANDA_THREADS=1`).
+- A spline-projection shortcut kept the digests identical, but the OpenCascade oracle found open edges in a 3MF mesh, so it was reverted.
+
+Incremental rebuilds:
+- Each part is cached under a key made of:
+  - the file's text up to the end of that part;
+  - every component, sketch and `use`d file;
+  - the names of all parts;
+  - the name, size and time of every other file in the folder (STEP imports, fonts).
+- The whole design is also cached under a key of all its text.
+- `panda mcp` used to start a new `panda` process for the digest and another for the picture, so every `build` call evaluated the design twice. It now runs both in its own process, and the second is a cache hit. A panic is reported as output and doesn't end the server.
+- Jar and lid through MCP: the first build takes 2.1 s, down from 4.0 s. Unchanged it takes 0.2 s; with the last part edited, 1.6 s (it was 4.5 s).
+- The checks across parts (thread fit, walls, water, overlaps) still run on every changed build.
+- The test `rebuild_cache` compares cached digests with fresh ones over the corpus. For each design it tries:
+  - the design unchanged;
+  - an edit after the last part;
+  - an edit inside the last part;
+  - the original again.
+- The part as built after each feature line is kept too, so an edit inside a part rebuilds from the changed line. With the jar lid edited at its end, a build takes 1.0 s (it was 1.6 s). `rebuild_cache` now also adds a comment after the last part's first feature line. All corpus designs match fresh builds for all three edits (590 s run).
+
+Fillets round 3 merged:
+- Spline surfaces can be extended past their edges, with C2 continuity, and the boolean treats the extension as the same surface.
+- A partial fillet on a loft outline followed by the rest of the outline now builds.
+- The digest says how much of an outline a blend covers.
+- Sharp corners between curved sides fail with an error that names the corner.
+- Corpus volumes are unchanged; 263 tests pass.
+
+Batch fl3: **2/3**.
+- The dish now builds with every edge rounded.
+- It failed on the step where the 4 mm end of the `1..4` taper meets the 1 mm rest, and the agent shipped it. The step was only a digest note ("notes read as fine"), and nothing can taper a whole outline.
+- Root cause: sizes are given per chain, so any two chains have to be matched by hand. Sent as round 4:
+  - sizes as a field over space (`1..4 along x`), so every set of edges agrees where they meet;
+  - the step becomes a warning;
+  - full rounds.
+
+Motion checks merged: `moves` and `lands`. 271 tests pass and corpus digests are unchanged.
+
+Batch mo1 (hook, dice tower, tub caddy): **1/3**.
+- No agent wrote `moves` or `lands`, and none modelled the board or the die.
+- I rewrote step 1's list of checks as a list keyed by how the object is used: stands, gets wet, hangs or sits on pegs, something passes through, holds an object. The examples avoid the test objects.
+
+Batch mo2 (the motion tasks plus the use tasks): **4/6**. The use tasks all pass (no regression); the hook and tower fail again.
+- The agents now model the reference parts (board, die), but they still write only `single_solid` and `min_wall`, and read the passing checks as success.
+- This is the same lesson as with water and tipping. The motion agent's round 2: the build drops floating reference parts and moves held parts with what rests on them, reporting facts and warnings. It also warns about features joined only along an edge.
+
+Fillets round 4 merged:
+- Sizes follow position: `fillet edges 1..4 along x`. Each ball's radius is the law evaluated at the ball's own centre, so blends agree wherever they meet.
+- A step between blends is now warning W0533. In the corpus it fires on 2 designs, both real steps.
+- 275 tests pass.
+
+Batch fl4: **3/3**. The dish, which failed in fl1, fl2 and fl3, passes with `taper = fillet edges(body.top, body) 1..4 along x`, then `fillet outside 1.5`: 0 warnings, 1.6 s.
+
+Multi-file designs merged:
+- `include "parts/x.panda" (overrides) as name at …`, and `use` now also brings in params and lets.
+- Corpus digests are unchanged; 282 tests pass; the app builds and its tests pass.
+- The water fact no longer counts pools under a lid or cover: 405 → 377 facts across the corpus, all removed ones lidded boxes or enclosures.
+
+Batches fi1 and fi2 (tasks_files.json; a `start_dir` option in run.py starts from a folder):
+- **Gears edited across files:** PASS.
+- **Desk system:** first named its assembly `desk.panda`, copying the skill's example name `enclosure.panda`. The skill now says to keep `design.panda` as the assembly, and the re-run passed.
+- **Splitting an enclosure:** split correctly both times. Both then placed a 12 mm cable hole into the floor and a mounting tab, and shipped it.
+- The interviews point at two general gaps:
+  - a `through` cut that opens both walls isn't reported;
+  - an opening blocked by other material isn't warned about.
+
+Multi-file, round 2 (after the user asked whether agents get it):
+- **Agents take to the format.** No include or use errors in 9 runs; part files build alone. They copied the skill's example name for the assembly: fixed in the skill.
+- **Splits put every param in params.panda,** and positions were copied as numbers between files.
+  - The skill now has a "What goes where" section: shared sizes only; place by faces; never copy a number another file can tell you.
+  - New `sockets[2]`: one copy of a repeated feature, in placements, `at`, edges, and an include's `on`.
+- **The cache is keyed by value:** editing `lid_t` in params.panda rebuilds only the lid; a comment rebuilds nothing. The whole-corpus cache check passes.
+- **fi3: 2/3.**
+  - The desk system's new edit step (space the sockets 10 mm further apart) passed. The agent tied modules to sockets through shared `let`s, so they moved with the sockets.
+  - The split-edit agent again misplaced a 12 mm cable hole. Two root causes:
+    - `through wall` took the deepest of its five sample rays, and a ray running along the floor made it cut the whole box length. Rays far deeper than the median are now ignored.
+    - A cut breaking into a boss was only "also opens through bosses.side[4]". It is now W0517.
+- **The `through` note now fires only when one copy cuts separate pieces of material:** 10 corpus designs (8 cross-drilled bores, all intended), down from 53 with the first rule.
+- **Motion round 2 merged:** 69 corpus digests change, all new facts or the "checked:" line; 291 tests.
+
+fi4–fi6 (enclosure split and edit, re-run after each fix):
+- **W0518 added:** material added across an opening cut earlier.
+  - 8 corpus designs, all real on inspection: feet under drain slots, hinge blocks 0.5 mm into a box's opening, tower trays across exits.
+  - Material added inside the cut's own room (dividers, D-flats) and faces merged with the face a feature stands on are excluded.
+- **The agent saw W0518 and still shipped, with a note.**
+  - The system prompt now says a warning means the part won't work. If the request as written cannot work, build the nearest version that does and say what changed and why.
+  - fi6: the agent then moved the hole and explained.
+- **Two judge harness bugs:**
+  - It never saw the agent's reply, so it read a well-explained deviation as silent.
+  - Its first command chained `cd; ls; for …` and was refused; it then reviewed from source only.
+  - It now gets the reply, with instructions to check claims rather than trust them, plus a note to run panda commands one at a time. Denials are kept in the verdict.
+  - Re-judged: it rendered, and failed the move for a correct reason. The hole could have moved along y, clear of the tab. The task stays failed: a fair result.
+- **Other fi6 tasks:** gears and desk pass. The desk's socket-spacing edit step holds.
+
+Boolean robustness round merged:
+- **Fuzz at 3000:** pairs 10 → 0 failures, chains 2 → 0, blends 1 → 0, round 1 → 0. The new loft fuzz has 1 open case (422).
+- **Corpus:** 56 digests change. 48 have fewer faces, from merging faces on one curved surface. h-edit-enclosure's wrong "locked together" is now the true 6744.66 mm³ overlap, which OpenCascade agrees with. The rest are mesh-measured positions.
+- **Merging curved faces made a lip's end ring border the bore it carries on,** so W0518 tested the wrong thing. W0518 now steps off the shared edge into the opening and asks whether that lands on the added face: a cap, not a rim. This dropped 3 false tower warnings; the feet over drains and the hinge-box overhang remain.
+- **Checks:** 302 tests pass; OpenCascade oracle on 16 changed designs: all valid, STEP error ≤ 7.6e-9.
+- **Cost:** about 3% more CPU over the corpus (the subagent's measurement), from the tangent-stack checks.
+
+## New cases, small batches (2026-12-19)
+
+tasks_new.json: 21 cases. Simple (spacer, wall plate, coasters), complex (fan duct, battery box, screwdriver rack, vent phone mount, magnet box), vague ("something cute to hold a succulent", "my desk is a mess", "a gift for a coffee lover", a pattern lampshade, a marble run, a fidget toy), and edits (a rod bracket, a stacking tray, a battery block, a pen cup changed step by step, the dice tower made taller, an LED and SD slot added to the split pcb_enclosure). Batches of 4–8 at once on Sonnet medium, each traced with tools/trace.py (reasoning, edits, what each build said) and interviewed on failure.
+
+- **nb1, 1/4.**
+  - Fan duct:
+    - a free `cut loft(…) at {z: 4}` went down while every other free cut goes up. It is fixed.
+    - The screw holes came out through the sloped funnel, so no nut or head could seat. This is now W0529.
+  - Succulent:
+    - the drain hole sat flat on the saucer floor. This is now W0519: an opening that comes out against another part, unless that part reaches into it.
+    - W0518 fired on ears overhanging the rim by 2 mm, and the agent shrank the ears to silence it. W0518 now needs the cap to cover 4% or more of that one opening.
+    - It looked plain. The prompt now says looks are requirements, judged from the views.
+  - Rod edit: the opening faced sideways. The starting file had the bracket lying on its back. It was redrawn with +z up, and the prompt says to model things the way up they are used.
+- **nb2, 7/7,** including the three nb1 failures.
+- **nb3, 7/8.**
+  - Lamp: no cord way or socket seat. The prompt now says parts that sit on others are located, and powered things get a cord path.
+  - A sphere's feature extent missed its bulge, now fixed. A sphere given a point is now centred there even as a first feature.
+  - The gaps note hid a bulb 25 mm inside its shade. Parts nested inside another's box are now reported at any distance.
+  - W0526 fired on the slot of a vent clip. It is skipped when a reference part fills the gap.
+- **nb4, 5/6.**
+  - Fidget spinner: printed in place, but the ring floated 2.4 mm up over flat 0.4 mm gaps. No support check was added (the slicer's job). Instead, the W0577 fix and panda-assembly now say how to print parts in place: on the bed or on 45° faces, a V-ridge rather than flat flanges.
+  - Marble run passed without the marble ever being tested. It touched the end wall, and only reference parts touching nothing were dropped. Now any reference part that cannot stand level where it is (on a slope, or with nothing under its foot) is let go. Balls roll, at friction 0.02. The marble now rolls 153 mm down all three ramps to the basin.
+- **Rebuild cache bug found by the new pcb_enclosure:** a part placed on another part's face in the same file came back stale after a shared value changed. Parts are now keyed on the parts they read.
+- **Judge leniency:** looks are judged generously. The pen cup's "woven" look is a grid of raised tiles, and it passed.
+- **nb5, 5/6.**
+  - Marble run (re-run): the agent read the new drop note ("rolls 150 mm… comes to rest on `run.tray`") and quoted it as its check.
+  - Fidget: failed again on print in place. This time it was a judge point about grip.
+- **nb6, 3/5.**
+  - Fidget failed a third time. The agent read W0577 as "expected for print in place" and dismissed it, even though the fix text listed exactly its faults.
+    - Root cause: W0577 never said what was wrong with this print.
+    - It now measures the print and says what fails: underside lying flat over the other part across < 1 mm (fuses), and a part held off the bed with underside over nothing (prints on air). The counts are given in mm².
+    - A part standing on the bed prints its own overhangs, as any part does: still the slicer's job.
+  - Hinged-lid edit: the snap catch could not close (flat hook on a flat ridge, a short stiff arm). The hinge sweep had said "moves freely, hits nothing".
+    - Root cause: 36 steps over 110° moved the lid's front 4 mm per step, so the 0.6 mm hook jumped the ridge.
+    - The sweep now steps 0.25 mm of travel near the modelled pose. A catch passed there, free on both sides, is reported as a snap with its depth.
+    - Pairs that snap apart are not "locked" (W0577).
+    - panda-assembly now has snap-fit sizing: lead-in, holding face, arm length from strain (L ≥ √(75·t·y) for PLA), and overlap.
+  - Gearbox passes, but the agent argued away W0521 ("screws cross a 4.5 mm gap before reaching the motor"), and it was right.
+    - The motor's M3 holes are modelled at 3 mm, and the screw probe ran just inside the screw's radius, down the hole.
+    - The probe now runs just outside the radius: a hole of the screw's size is threaded, and a clearance hole (3.2 mm and up for M3) still lets it through.
+- **nb7, 4/4** (fidget and hinge edit included).
+  - The snap cover still drew W0577, because a cover pushed on has no joint line. The agent: "a snap-fit ridge always counts as interlocked… the warning stays no matter what".
+    - Locked pairs are now pushed off along each axis. If only a thin catch is passed (under about 1 mm deep, from the shared solid's volume over area), they snap: a note, not W0577.
+  - W0526 fired on the cover's inner ridge, 0.5 mm above the skirt's rim. That gap runs along the part's own surface. Gaps with material just beside them are no longer near-misses.
+  - Tests: tests/fits.rs covers a snap cover, a spinner floating over flat gaps, a hinged hook snap, a marble rolling down a ramp, and screws into a threaded hole.
+- **nb8, 2/4.**
+  - Pill box (seven print-in-place lids): the agent saw the measured W0577 and left it. It had two instructions that pulled against each other ("place each part where it is assembled" and "model print-in-place parts as printed"), and no worked hinge to follow.
+    - The system prompt now makes print in place the one exception.
+    - panda-assembly has a print-in-place hinged box, built and checked: the lid lies open on the bed, the axis sits at half of box plus lid height, the lid turns 180° clear, and the parts are 0.4 mm apart.
+    - A clean print-in-place pair is now a note, not W0577. Small round faces (a pin and its bore, up to 6 mm radius) bridge and are not counted as fusing.
+    - `gap()` is settled on the exact faces nearest the mesh's answer: a 0.4 mm gap round a pin reads 0.4, not 0.397.
+  - Snap cover: square hooks, and the agent never loaded panda-assembly. The skill index now names snaps and print in place, and the snap note points to the recipe.
+  - Corpus: W0519 fired on openings facing the reference part they exist for (a Pi's USB port, a rod under a set screw, cables in a clip). Only made parts block now.
+  - W0529 fired on a hole whose rim the agent had filleted. A head bridges a rounded rim: the face must be sloped at 0.65d and at 1.5d.
+  - W0577 with a bought part now says the bought part cannot be put in place, not "print them together".
+- **nb9, 2/5.** Pill box and tray lid pass. Three snap cases fail on the hook itself: no release slope, hooks near the arm's root (the arm below them adds no flex), 4 to 35% strain.
+  - The judge computes strain by hand each time; agents do not. Snaps keep failing, so the language now makes them.
+    - `snap_hook(w:, overlap:)` is an arm and hook drawn as one side profile, placed `on` a face, `toward` the way the hook points.
+    - It has a lead-in ramp (30°), a holding face (90°, or `release:` 45 to 60), and a free length worked out to keep the strain within 2%. A shorter `l:` is refused with the strain it would have.
+  - Catch depth is now measured across the push (rays through the shared solid square to the motion), not estimated from volume over area: a hook through a wall reads 0.5 mm when 0.3 of its 0.8 overlap is clearance.
+  - A lid sliding off over 8 mm of wall was missed, because only 6 mm near the pose was sampled finely. Now 15 mm, in 0.375 mm steps.
+  - Catch depth stops as soon as it is too deep to bend. A test of coincident boxes had gone from 0.33 s to 37 s; it is now 2.2 s.
+  - tests/fits.rs builds every complete design in the skill docs (it found a broken sketch example), checks that the hinged box builds clean, and checks snap_hook sizing.
+- **nb10, 2/5** (first batch with `snap_hook`). Magnet box and enclosure hinge pass.
+  - Both snap agents picked up `snap_hook` unprompted and sized it right (1.9% strain). Both failed on the same point: the task said "comes off by hand", and a square holding face only opens by pushing each hook in through a 2 mm window.
+    - Docs: `release: 45` to `60` is for anything opened by hand, with a lip or notch to pull on. The worked lid in panda-assembly now does that.
+    - The digest line now says how it opens: `holds: opens only by pushing the hook back`, or `pulls off by hand (50 degree holding face)`.
+  - The skill-example test now fails on warnings too. That caught the worked lid's window clipping the sloped face, the hinged box's knuckles sitting 0.5 mm off the back wall, and the sweep example's spring standing inside its mug.
+  - Toy bus: the body sits on the floor level with the wheels, so it slides instead of rolling. This is the second toy to do it.
+    - New note, `wheels:`: parts on level hinges that reach the floor, and whether anything else reaches it too ("it rests on that and slides").
+  - W0526 now only fires when the two faces face each other across air. A ridge's underside beside a skirt's rim (both facing down) is not a near-miss.
+- **nb11, 4/5.** Snap cover and enclosure snap now pass (`snap_hook` with a sloped release). Soap dish (simple) and rocket pencil holder (vibe) pass first time.
+  - Toy roll edit failed, and the trace shows sound reasoning. The agent lifted the body 4 mm so only the wheels touch the floor, saw W0577 "prints on air", and said putting the body back on the bed makes it drag again. It was right; the fix (print it on its side) could not be said.
+    - `print: -y` on a part (parsed before, never used) now names the side on the bed. The print-in-place checks turn the pair that way first, and parts printed together must agree.
+    - The agent wrote `check min_z(body) >= 3`, which was skipped as "not evaluated yet". Now there are `bottom(part)` and `top(part)` measures, and an unknown measure lists the real ones.
+- **nb12, 2/4.** Bird feeder (vibe) and drawer unit (complex, 19 turns) pass.
+  - Fan edit on the enclosure (48 turns, errors on 4 builds in a row): every stumble was ours.
+    - Regression: the new `print:` parser refused `print: flipped`, which the enclosure and 26 other designs use. It is kept as upside down (+z on the bed).
+    - `at fan.body.holes` was refused. A standard part's holes belong to the part (`fan.holes`), but the agent reached them through the feature that made the part. Both spellings work now.
+    - W0582 said a screw into a steel nut was short of thread "in plastic". Into metal (density > 2.5) about 0.6·d of thread holds.
+    - The agent wanted the fan to lift off with the lid and had no way to say so, so the lid's slide ran into the fan. Now `fan with lid` in the assembly carries a part through another's motion, checked as one piece, and `pose` moves both.
+  - Toy roll edit, second failure. This time the agent used `print: -y`, so that change was understood. Wheels lying flat over the body then fuse, which is correct.
+    - The agent then decided the warnings "probably" existed before its edit. They did not: the start design built clean.
+    - `panda mcp` now builds `design.panda` as it starts. That records the starting problems and warms the rebuild cache.
+    - Every build marks problems that were not there at the build before, `warning[W0577] (new)`, and counts them on the first line (`4 new since the last build`, `4 gone`).
+  - Speed subagent merged: nine of its ten commits; its shared coarse mesh, which measured no gain, touched my motion changes. Corpus 172 s → 122 s CPU, 0 digests differ.
+- **nb13, 3/4.** Toy roll edit passes on its third try: the agent saw its warnings were new and fixed them. Drawer edit on an agent-built design passes, and so does the mountain bookend (vibe).
+  - Fan edit: 23 turns, no errors (48 before). It failed on fastening: M3 screws bite 1.5 mm into a tapped lid.
+  - The agent reasoned that "the grille rides with the lid" but never loaded panda-assembly, so it did not find `with`.
+    - W0570, when the parts touch where modelled, now says "as soon as it moves (they touch where modelled)", and its fix names `grille with lid`.
+    - W0582's fix now offers going through with a nut in a trap (`cut hex(M3 nut)`).
+- **nb14, 3/4.** Fan edit passes (30 turns, its builds clean from the third on). Coat hook (simple) and handlebar camera mount (complex) pass.
+  - Cat phone stand failed on design (a cable hole straight down through a solid base). Its trace shows the flailing: five builds nudging a tilted reference phone into its slot by hand-worked coordinates.
+    - New: `part phone reference dropped { … }`. Model it roughly above its place; the build drops it onto the parts written before it and moves it where it rests (`dropped:` note), so every later check sees it there. It is an error if it starts inside something, a warning if it lands on nothing.
+    - Writing the test found a real bug: a cut placed by coordinates leaned the opposite way to an add with the same `tilt … toward`. The angle was negated for every cut, but only cuts on a face (or `along`) drill downward; one at a point stands up like an add.
+    - The locked-parts check (W0577) tried only x, y and z. It now also tries each part's own axes, so a phone leaning in its slot comes out along its length.
+- **nb15, 2/4.** Double-hook edit and tablet holder (vibe) pass.
+  - Cat stand: the agent used `dropped` at once (no hand placement this time). It modelled the phone upright over a slot leaning 25°, so the phone landed on the slot's mouth and fell back against the cat's back, never entering the slot. The agent read "rests on `cat.back`, `cat.body`" and called that stable.
+    - The judge said the slot leaned the wrong way; it does not (checked: an on-face cut's bottom goes toward the direction, as documented).
+    - The `dropped:` note now gives the lowest point's height, to compare with the slot floor.
+    - The docs say to drop it leaning as the slot leans, its foot in the mouth, and to read what it rests on.
+  - Cable grommet: a design-judgment miss (a closed slot in the cap, so it cannot go on over cables), not a language problem.
+- **nb16, 3/4.** Spice shelf (simple), bar-mount shim (edit) and self-watering planter (vibe) pass first time.
+  - Cat stand failed a third time on the same design point the judge raised in nb14: the cable hole goes straight down, where the table crushes the cable. That is a fact the build can see.
+    - New W0543: a cut that opens through the underside a part stands on, walled in all round at the floor (no groove to an edge), is shut by the table: a crushed cable, or water that cannot drain. Screw holes are left out.
+    - It flags the nb14 and nb16 stands, not nb15, which runs its cable out the back.
+- **Kit rule (user, 2026-12-19): teach tools, not designs.** The kit gives the agent the language, verification, renders and build checks. It does not teach how to make particular objects.
+  - Removed: the full Raspberry Pi 4 case (now a three-line use of `at pi.holes` and `at pi.usb_c`), the phone-stand profile (now a neutral T section), the toy-car "print it on its side" tip, the phone-in-a-leaning-slot advice for `dropped`, and a battery-cover example.
+  - Kept: mechanism examples (hinges, the snap lid, the print-in-place hinged box, the captured ring's V-ridge), short syntax examples on generic boxes and lids, and the general requirements process in the system prompt.
+  - Design-judgment misses are now answered with checks that report the fact (W0543: an opening the floor shuts), not with tips.
+- **Interview after nb16's cat stand** (the user's rule: ask the agent why, and fix the language and tools, not add tips):
+  - The agent knew it should model the phone and skipped it; "0 errors, 0 warnings felt like a pass even though nothing tested the use". The empty-hollow note and "Not checked: … add the phone" were there, but buried in the notes.
+    - Fix: an `untested:` line directly under the build headline names each hollow with nothing modelled in it.
+  - It dropped a rounding because W0524 said a face "is only 0.05 mm wide" and gave no cause.
+    - Fix: a face under 0.5 mm wide now gets a fix that calls it a sliver from a feature overhanging or almost lining up with another, and says to move the feature.
+  - It guessed whether `along` points are measured from the `at` point.
+    - Fix: the docs say so, with a worked point.
+  - Its request for a worked phone-stand example was declined on purpose: teach tools, not designs.
+  - W0543 was narrowed in two steps:
+    - as first written, it fired on about 200 corpus designs (gear bores, knob recesses, shell walls);
+    - it now fires only for a passage from the underside up to a reference part (a cable route to a device).
+- **nb17, 2/4.** Key holder (simple) and spice-shelf edit (two rows, tip-proof) pass.
+  - Both failures were about use, not the language: the junk organizer's earbuds case sits 8 mm under the rim with 2.5 mm around it; the cat stand's phone sits flat on its USB port.
+  - Interviews:
+    - "I wrote the `untested` note off as optional".
+    - "nothing measures how far an object sits below the rim".
+    - "nothing modelled the plug".
+  - Both are facts the build can compute, so they are now checks, not tips:
+    - W0544: a reference part set in a hollow open above it, which fingers cannot get beside to lift out (about 15 mm beside it or 10 mm standing proud, on two opposite sides). Parts with mounting holes (screwed) and parts in the air (falling) are skipped. It fires on no corpus design.
+    - `port(w, h)`, a small language addition: a socket a plug goes into, cut into a reference part. W0545 fires when a made part sits in the plug's room (3 mm round, 20 mm out).
+- **Fresh-eyes probe (Sonnet subagent, docs and tool output only, five designs, notes as it went).** Its top problems, and what changed:
+  1. `box(w, d, h)` means different axes under `along` and on side faces: a 60 mm bar went into z, and a tab hung below the part. **`box(x:, y:, z:)`** now gives sizes along the world axes however the box is placed; a tilted placement gives error E0329.
+  2. Collision and lock warnings gave a box or an average point: two symmetric contacts averaged to x 0, where there was nothing. **W0570, W0577 and snap notes now name each contact by the features that meet and where.** W0570 gives the full span ("to 2.63 mm, free again after"). W0577 says which way out gets furthest and what stops it there, and its fix no longer mentions a toy car.
+  3. A hand-made detent read as both a snap and W0570. **Bug: catch depth sampled points just outside a thin contact and measured 34 mm across to the other contact.** Only inside points are sampled now, and the detent reads as a snap.
+  4. Errors were followed by a normal-looking digest. **A `partial:` line now follows the headline when there are errors.**
+  5. `on tabs.top at tabs` made 16 holes. **Each point now goes on the faces it lies within** (one hole per tab); the docs' own two-ears example said four.
+  - It also flagged the `untested` nag on a groove filled by the lid: other made parts now count as filling a hollow.
+- **nb18, 0/3** (cat stand, junk organizer, charge dock), all about use, and every interview said the notes were "optional".
+  - **W0546:** a hollow open to the top with nothing modelled in it and no `check` naming it is now a warning. A reference part in it, or a check (`check volume(mug.cavity) >= 350 ml`), clears it. Parts on joints are skipped (a lid printed open).
+  - Bug: some checks were merged to one report per part, so only one of five empty pockets showed. W0543, W0545 and W0546 now point at the feature's own line.
+  - **No agent used `port`.** A check that would force it (W0547: a passage to a device with no port) fired on 60 corpus designs, mostly drains, clip throats and set screws, so it was dropped. `port` stays opt-in.
+- **nb19, 1/3.**
+  - Junk organizer passes: W0546 made the agent model the earbuds case and the pad, then make room to reach them.
+  - Cat stand and charge dock fail on the plug again. The dock interview: "USB-C plug reaches its bottom port" was in its own requirements list, but nothing turned it into a check, so it skipped `port` "to save effort".
+    - Agents turn into `check` lines only the requirements that have a check function.
+    - New **`check plugs_in(phone.usb)`**, which uses the same plug room as W0545. Given something that is not a port, it says how to write one.
+  - W0577 for a bought part now also says what stops it lifting out ("moved up it stops after 3.71 mm: `board.sd` against `case.body`"), not only the way it gets furthest (often sideways).
+  - Corpus (c20): 317 tests; the expected new W0546s; W0577 text; 7 W0515s and 3 W0528s gone (bogus copies that the point-to-face pairing removed).
+- **nb20, 0/3.** Not one agent used `port` or `plugs_in`, though system.md names them. Two interviews: "My instructions said to give the socket as a `port`… and I skipped both", and "I told myself the phone was only a rough reference".
+  - A line in the prompt does not reach an agent once it has a plan. The build has to notice. New warnings:
+    - **W0549**: the design's own requirement comments say charging, USB-C or a power lead, but no `port` is modelled.
+    - **W0548**: a reference part is modelled 1–15 mm above where it settles straight below it. The dock agent "left 6 mm for the plug" and nothing held the phone there, so every check on it was off.
+- **Second fresh-eyes probe and two outside audits** (Fable 5.2, Astra 6.3). Kept what reproduced:
+  - Failed checks were reported as "0 errors, 0 warnings" with exit 0, and `panda check` printed `ok`. Now the headline says "1 of 2 checks FAILED", the exit code is 1, `check` says it ran none, and the MCP tracker counts failed checks.
+  - Partial builds now refuse to export unless `--allow-partial`, and renders say PARTIAL MODEL.
+  - `single_solid` counted a sealed hollow as a second solid.
+  - Clearer errors: an indented line read as a continuation; `torus`, `rotate`, `extrude` and `union` translated.
+  - New warnings:
+    - W0550: a depth together with `through`. Narrowed to where material past the depth gets cut: 118 corpus hits down to 2.
+    - W0551: `facing()` matching several faces.
+  - Capacity: `volume(part.cavity)` is the room a cut made, not what it holds. The mug example now uses `water_held`.
+  - The rest is in TODO.md under "From the language audits".
+- **nb21, 2/3.** Charge dock and junk-organizer phone edit PASS. All three agents modelled a `port` and `check plugs_in` (W0549 did what the prompt line had not). Cat stand failed on looks ("a box with horns"). The interview: nothing in the build tests appearance, so a page of passes felt finished.
+  - New **`check looks("…")`**: a look goal, drawn above every render ("LOOK FOR: …") and counted as "to judge in the picture".
+  - `cone(d:)` now says a cone has a diameter at each end.
+- **nb22, 1/3.** Rocket passes.
+  - Cat stand: `plugs_in` passed with the plug pointing into the desk. The table the design stands on now blocks a plug.
+  - Toy car: the body rested on the floor beside its wheels. New note listing what stands on the table. The print-in-place doc ("every part on the bed") was rewritten: keep the pose of use, print on a side.
+- **nb23, 1/3.** Lamp passes.
+  - Toy car repeated the mistake with the note in front of it: notes are skimmed. Now **W0552**: parts touching the table along a line (wheels) while another rests flat beside them.
+  - Cat agent "treated `check looks(...)` as a note to myself and never judged the picture". Now **W0553** until `seen: "front: …; side: …"` says what the views show.
+- **nb24, 2/3.** Toy car and succulent pass; both look agents wrote real `seen:` lines.
+  - Cat stand reads as a cat now, but hides 28% of the screen and the plug room was 20 mm.
+  - New measure **`visible(phone.body.side(-y))`**: percent seen straight on, and what covers the rest. It measures 72.8% on that design, the judge said about 72%.
+  - Plug room now 30 mm by default, and `port(w, h, plug: 40)` sets it per device.
+- **nb25, 1/3.** Tablet stand passes.
+  - The cat stand wrote no `looks` this time.
+  - The charge dock's cable left through a closed 9 mm tunnel. New **W0554**: from the end of each plug the build searches a 2 mm grid for a way out for a 4 mm cable, past everything modelled. It warns when there is none, or only through a tunnel closed all round that a plug cannot pass. It uses mesh BVHs and adds well under a second. Corpus: 1 hit, that dock.
+- **nb26, 1/3.** Headphone stand passes.
+  - The dock agent wrote `port(…, plug: 10)` to pass its own check: `plug:` may now only lengthen (E0323).
+  - The cat agent read W0549 as optional: it now says the requirement is untested and not to claim it.
+  - W0577 fired on a phone in a tilted slot: removal now also tries every feature's axes.
+- **nb27, 2/3.** **Charge dock passes** with real plug room; the junk-organizer phone edit passes.
+  - Cat stand: "cable can reach bottom port" was missed by W0549's keywords (now: a cable or plug with a port or socket).
+  - Its `seen:` honestly said "wide low block with two round eyes…" and it still called that a cat. Judging looks against a goal is the one thing checks cannot do.
+  - The user ruled out an independent reviewer model: looks stay with tools (features on freeform faces) and the agent's own `seen:` step.
+- **Where this round ended.** Plug, cable, screen, wheel and hovering-part failures are each caught by a check now. The tasks that failed on them pass (dock, organizer edit, toy car). The cat stand still fails on looks.

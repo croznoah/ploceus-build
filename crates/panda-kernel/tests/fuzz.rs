@@ -610,3 +610,86 @@ fn random_blends() {
     }
     assert!(failures.is_empty(), "{} of {n} cases failed:\n{}", failures.len(), failures.join("\n"));
 }
+
+/// A ruled loft between two outlines (rectangles, rounded rectangles, circles on the 5 mm
+/// grid), standing on the grid: its caps often lie on another shape's faces, its cap edges on
+/// their edges, and its sides lean out over them from there.
+#[derive(Debug, Clone, Copy)]
+struct Loft {
+    at: Vec3,
+    h: f64,
+    outlines: [(u8, f64, f64); 2],
+}
+
+impl Loft {
+    fn random(g: &mut Rng) -> Loft {
+        let at = v3(g.int(-4, 4) as f64 * 2.5, g.int(-4, 4) as f64 * 2.5, g.int(-1, 4) as f64 * 5.0);
+        let mut outline = || (g.int(0, 2) as u8, g.int(1, 6) as f64 * 5.0, g.int(1, 6) as f64 * 5.0);
+        let outlines = [outline(), outline()];
+        Loft { at, h: g.int(1, 3) as f64 * 5.0, outlines }
+    }
+    fn body(&self, name: &str) -> Option<Body> {
+        let prof = |(k, w, d): (u8, f64, f64)| match k {
+            0 => Profile::rect(w, d),
+            1 if w.min(d) > 5.0 => Profile::rounded_rect(w, d, 2.5),
+            1 => Profile::rect(w, d),
+            _ => Profile::circle(w / 2.0, "side"),
+        };
+        let sections = [
+            (prof(self.outlines[0]), Frame::WORLD.offset(self.at)),
+            (prof(self.outlines[1]), Frame::WORLD.offset(self.at + v3(0.0, 0.0, self.h))),
+        ];
+        loft(&sections, false, &SweepNames::new(name)).ok()
+    }
+}
+
+/// Lofts against the grid shapes: the same identities as `random_booleans_keep_volume_identities`.
+#[test]
+fn random_loft_booleans() {
+    let n: usize = std::env::var("PANDA_FUZZ").ok().and_then(|s| s.parse().ok()).unwrap_or(300) / 5;
+    let mut g = Rng(0x51af3c8e7d2b9a61);
+    let (mut ran, mut refused) = (0, 0);
+    let mut failures = Vec::new();
+    for case in 0..n {
+        let (sa, lb) = (Shape::random(&mut g), Loft::random(&mut g));
+        if let Ok(only) = std::env::var("PANDA_FUZZ_CASE")
+            && only.parse::<usize>().ok() != Some(case)
+        {
+            continue;
+        }
+        let Some(b) = lb.body("b") else {
+            refused += 1;
+            continue;
+        };
+        let a = sa.body("a");
+        let (va, vb) = (mass_props(&a).volume, mass_props(&b).volume);
+        MESH.with(|m| m.borrow_mut().take());
+        let res = (|| -> Result<Option<()>, String> {
+            let (Some(u), Some(i), Some(s)) = (
+                op_vol(&a, &b, BoolOp::Union)?,
+                op_vol(&a, &b, BoolOp::Intersect)?,
+                op_vol(&a, &b, BoolOp::Subtract)?,
+            ) else {
+                return Ok(None);
+            };
+            let tol = 1e-6 * (va + vb);
+            if (u + i - va - vb).abs() > tol {
+                return Err(format!("union {u:.6} + intersect {i:.6} != {va:.6} + {vb:.6}"));
+            }
+            if (s - (va - i)).abs() > tol {
+                return Err(format!("subtract {s:.6} != {va:.6} - {i:.6}"));
+            }
+            if let Some(e) = MESH.with(|m| m.borrow_mut().take()) {
+                return Err(e);
+            }
+            Ok(Some(()))
+        })();
+        match res {
+            Ok(Some(())) => ran += 1,
+            Ok(None) => refused += 1,
+            Err(e) => failures.push(format!("case {case}: {sa:?} with {lb:?}: {e}")),
+        }
+    }
+    eprintln!("loft: {ran} cases checked, {refused} refused, {} failed", failures.len());
+    assert!(failures.is_empty(), "{} of {n} cases failed:\n{}", failures.len(), failures.join("\n"));
+}

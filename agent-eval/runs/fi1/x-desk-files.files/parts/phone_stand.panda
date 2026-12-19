@@ -1,0 +1,10 @@
+design phone_stand "Upright phone stand module (phone up to 11 mm thick)"
+use "../params.panda"
+
+part phone_stand material PLA {
+  body = box(76, 44, h: 50) at {x: 23, y: 23, z: tray_t}
+  slot = cut box(70, 12, depth: 40) on body.top at {y: 8} tilt 15 toward +y
+  stem = add plug(d: plug_d, h: plug_h) on body.bottom
+}
+
+check single_solid(phone_stand)

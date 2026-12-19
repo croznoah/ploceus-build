@@ -1,5 +1,6 @@
 //! Procedural stand-in models for the dummy designs. Z is up, units are mm.
-//! Real geometry comes from the Rust kernel once it is wired in.
+//! Designs opened from `.panda` files get their meshes from the kernel
+//! (`real.rs`); `build` hands those out the same way.
 
 use glam::{Mat4, Vec2, Vec3, vec2, vec3};
 
@@ -9,6 +10,8 @@ use crate::data::ModelKind;
 #[derive(Default, Clone)]
 pub struct Mesh {
     pub tris: Vec<[Vec3; 3]>,
+    /// Per-corner normals (smooth shading); empty for flat shading.
+    pub normals: Vec<[Vec3; 3]>,
 }
 
 pub struct ModelPart {
@@ -16,6 +19,11 @@ pub struct ModelPart {
     pub reference: bool,
     /// (mesh, shade) where shade multiplies the part colour (details like slots are darker).
     pub meshes: Vec<(Mesh, f32)>,
+    /// Exact edges (real parts); otherwise feature edges are found from the mesh.
+    pub edges: Option<Vec<[Vec3; 2]>>,
+    /// Real parts: (B-rep face, first triangle, count) of the first mesh, so
+    /// one face can be drawn again highlighted.
+    pub faces: Vec<(u32, u32, u32)>,
 }
 
 impl Mesh {
@@ -28,6 +36,7 @@ impl Mesh {
     }
     pub fn append(&mut self, o: Mesh) {
         self.tris.extend(o.tris);
+        self.normals.clear();
     }
     pub fn transformed(mut self, m: Mat4) -> Mesh {
         for t in &mut self.tris {
@@ -170,8 +179,21 @@ pub fn feature_edges(meshes: &[&Mesh], angle_deg: f32) -> Vec<[Vec3; 2]> {
 // ---------------------------------------------------------------- the dummy designs
 
 pub fn build(kind: ModelKind) -> Vec<ModelPart> {
-    let part = |name, meshes| ModelPart { name, reference: false, meshes };
+    let part = |name, meshes| ModelPart { name, reference: false, meshes, edges: None, faces: vec![] };
     match kind {
+        ModelKind::File { .. } => {
+            let Some(b) = crate::real::get(kind) else { return vec![] };
+            b.parts
+                .iter()
+                .map(|p| ModelPart {
+                    name: p.name,
+                    reference: p.reference,
+                    meshes: vec![(Mesh { tris: p.tris.clone(), normals: p.normals.clone() }, 1.0)],
+                    edges: Some(p.edges.clone()),
+                    faces: p.face_ranges.clone(),
+                })
+                .collect()
+        }
         ModelKind::SensorBox => {
             // Body (z 6..35): an open tray with 4 mm walls, a band with two strap slots
             // through it, and a saddle that sits on the 31.8 mm downtube. Slabs share
@@ -208,7 +230,7 @@ pub fn build(kind: ModelKind) -> Vec<ModelPart> {
             vec![
                 part("box", vec![(body, 1.0)]),
                 part("lid", vec![(lid, 1.0), (vents, 0.6)]),
-                ModelPart { name: "downtube", reference: true, meshes: vec![(tube, 1.0)] },
+                ModelPart { name: "downtube", reference: true, meshes: vec![(tube, 1.0)], edges: None, faces: vec![] },
             ]
         }
         ModelKind::Gearbox => {

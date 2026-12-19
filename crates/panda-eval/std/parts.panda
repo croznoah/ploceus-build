@@ -1,0 +1,107 @@
+// Standard reference parts: motors, servos, bearings, cells and fans.
+//
+// Every number below was read from the source named above its component. Frames are given
+// per part; a part placed `on` a face stands on it with its own +z pointing out of the face.
+
+// ---------------------------------------------------------------------------------------
+// NEMA 17 stepper motor, 42.3 mm flange
+// Source: Nanotec, drawing "ST4118L1804-A" (front view and mounting, side view), mm.
+//   https://www.nanotec.com/fileadmin/files/Datenblaetter/Schrittmotoren/ST4118/L/ST4118L1804-A.pdf
+//   - flange square 42.3 +/-0.5, corners cut on a dia 54 circle (modelled as 45-degree
+//     chamfers whose ends lie on that circle)
+//   - 4x M3, depth 4.5 min., on a square 31 +/-0.2
+//   - centring pilot dia 22 (0/-0.05), standing 2 +/-0.5 proud of the flange face
+//   - shaft dia 5 (0/-0.012), 24 +/-0.5 from the flange face
+//   - body 48.5 +/-1 long behind the flange face (this model; other lengths: pass `length`)
+// Frame: the flange (mounting) face at z = 0; the body grows +z, the pilot and shaft point -z.
+// Placed `on plate.bottom` it hangs under the plate with the shaft up through it.
+component nema17(length: 48.5) {
+  body  = polygon([[21.15, -(sqrt(27 * 27 - 21.15 * 21.15))], [21.15, sqrt(27 * 27 - 21.15 * 21.15)], [sqrt(27 * 27 - 21.15 * 21.15), 21.15], [-(sqrt(27 * 27 - 21.15 * 21.15)), 21.15], [-21.15, sqrt(27 * 27 - 21.15 * 21.15)], [-21.15, -(sqrt(27 * 27 - 21.15 * 21.15))], [-(sqrt(27 * 27 - 21.15 * 21.15)), -21.15], [sqrt(27 * 27 - 21.15 * 21.15), -21.15]], h: length)
+  holes = cut hole(d: 3, depth: 4.5) on body.bottom at corners(31, 31)
+  pilot = add cylinder(d: 22, h: 2) on body.bottom
+  shaft = add cylinder(d: 5, h: 24 - 2) on pilot.top
+}
+
+// ---------------------------------------------------------------------------------------
+// TowerPro SG90 micro servo
+// Source: Tower Pro (the maker), product page "SG90 Digital", configure table and its
+//   dimension figure (A to F).
+//   https://www.towerpro.com.tw/product/sg90-7/
+//   figure: http://torqpro.com/wp-content/uploads/2014/07/%E5%B0%8F%E9%A6%AC%E9%81%94%E5%B0%BA%E5%AF%B8%E6%A8%99%E7%A4%BA%E5%9C%96B.jpg
+//   - B 22.7 case length, D 12.2 width, E 32.3 length over the mounting ears
+//   - C 27 from the base to the top of the case, A 30.3 to the top of the output spline
+//   - F 17 from the base to the underside of the mounting ears
+// The page gives no ear thickness, hole positions, or output-shaft position, so these are
+// envelopes: `ears` fills E x D from the ears' underside (F) to the case top (C), and
+// `output` fills the case footprint from C to A.
+// Frame: base at z = 0, output up (+z), length along x.
+component sg90() {
+  body   = box(22.7, 12.2, h: 27)
+  ears   = add box(32.3, 12.2, h: 27 - 17) at {x: 0, y: 0, z: 17}
+  output = add box(22.7, 12.2, h: 30.3 - 27) on body.top
+}
+
+// ---------------------------------------------------------------------------------------
+// TowerPro MG90S micro servo (metal gears)
+// Source: Tower Pro (the maker), product page "MG90S", configure table, with the same A to F
+//   dimension figure as the SG90 above.
+//   https://towerpro.com.tw/product/mg90s-3/
+//   - B 22.8 case length, D 12.4 width, E 32.1 length over the mounting ears
+//   - C 28.4 from the base to the top of the case, A 32.5 to the top of the output spline
+//   - F 18.5 from the base to the underside of the mounting ears
+//   (The page's specification line says 22.8 x 12.2 x 28.5; the table is used here.)
+// Envelopes as for the SG90. Frame: base at z = 0, output up (+z), length along x.
+component mg90s() {
+  body   = box(22.8, 12.4, h: 28.4)
+  ears   = add box(32.1, 12.4, h: 28.4 - 18.5) at {x: 0, y: 0, z: 18.5}
+  output = add box(22.8, 12.4, h: 32.5 - 28.4) on body.top
+}
+
+// ---------------------------------------------------------------------------------------
+// 608 deep groove ball bearing
+// Source: SKF, product page "608 - Deep groove ball bearings", technical specification:
+//   bore diameter 8 mm, outside diameter 22 mm, width 7 mm.
+//   https://www.skf.com/group/products/rolling-bearings/ball-bearings/deep-groove-ball-bearings/productid-608
+// Frame: axis along z, standing on z = 0.
+component bearing_608() {
+  ring = tube(od: 22, id: 8, h: 7)
+}
+
+// ---------------------------------------------------------------------------------------
+// 18650 lithium-ion cell
+// Source: Molicel, product page "INR-18650-P28A": diameter (max) 18.6 mm, height (max)
+//   65.2 mm.
+//   https://www.molicel.com/product/inr-18650-p28a/
+// The maximum envelope of that cell; other 18650 cells differ by tenths of a millimetre.
+// Frame: axis along z, standing on z = 0 (either end).
+component cell_18650() {
+  cell = cylinder(d: 18.6, h: 65.2)
+}
+
+// ---------------------------------------------------------------------------------------
+// 40 x 40 x 10 mm DC axial fan
+// Source: Same Sky (formerly CUI Devices), datasheet "CFM-40 series DC axial fan" (date
+//   09/12/2024), "MECHANICAL DRAWING", units mm.
+//   https://www.sameskydevices.com/product/resource/cfm-40.pdf
+//   - frame 40 +/-0.5 square, 10.6 +/-0.5 thick
+//   - 4x hole dia 4.3 +/-0.2 on a square 32 +/-0.3
+// The fan is a solid envelope (the drawing gives no blade or opening diameter).
+// Frame: airflow along z, the fan standing on z = 0.
+component fan_40x10() {
+  frame = box(40, 40, h: 10.6)
+  holes = cut hole(d: 4.3) on frame.top at corners(32, 32) through
+}
+
+// ---------------------------------------------------------------------------------------
+// 30 x 30 x 10 mm DC axial fan
+// Source: Same Sky (formerly CUI Devices), datasheet "CFM-30B series DC axial fan" (date
+//   09/12/2024), "MECHANICAL DRAWING", units mm.
+//   https://www.sameskydevices.com/product/resource/cfm-30b.pdf
+//   - frame 30 +/-0.5 square, 10.5 +/-0.3 thick
+//   - 4x hole dia 3.0 +/-0.2 on a square 24 +/-0.3; mounting screw M2.5 pan head
+// The fan is a solid envelope (the drawing gives no blade or opening diameter).
+// Frame: airflow along z, the fan standing on z = 0.
+component fan_30x10() {
+  frame = box(30, 30, h: 10.5)
+  holes = cut hole(d: 3) on frame.top at corners(24, 24) through
+}

@@ -12,17 +12,17 @@ fn example_enclosure_parses_and_resolves() {
     let rendered: Vec<String> = diags.iter().map(|d| d.render(src, "pcb_enclosure.panda")).collect();
     assert!(diags.is_empty(), "{}", rendered.join("\n"));
     let parts: Vec<&Part> = file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(p) } else { None }).collect();
-    assert_eq!(parts.iter().map(|p| p.name.name.as_str()).collect::<Vec<_>>(), ["pcb", "box", "lid"]);
-    let bx = parts[1];
+    assert_eq!(parts.iter().map(|p| p.name.name.as_str()).collect::<Vec<_>>(), ["pcb", "plug", "box", "nuts_front", "nuts_back", "lid"]);
+    let bx = parts[2];
     let names: Vec<&str> = bx.features.iter().map(|f| f.name.name.as_str()).collect();
-    assert_eq!(names, ["body", "cavity", "bosses", "nuts", "screws", "posts", "pilots", "usb", "vents", "foot"]);
-    // The vents feature spans two lines and keeps all its clauses.
-    let FeatureOp::Shape { mode, clauses, .. } = &bx.features[8].op else { panic!() };
+    assert_eq!(names, ["body", "cavity", "bosses", "taps", "screws", "nuts", "load_f", "load_b", "posts", "pilots", "usb", "vents", "foot"]);
+    // The vents feature spans several lines and keeps all its clauses.
+    let FeatureOp::Shape { mode, clauses, .. } = &bx.features[11].op else { panic!() };
     assert_eq!(*mode, Mode::Cut);
     let kws: Vec<&str> = clauses.iter().map(|c| c.kw.name.as_str()).collect();
-    assert_eq!(kws, ["on", "repeat", "through"]);
+    assert_eq!(kws, ["on", "at", "through"]);
     let params = file.items.iter().filter(|i| matches!(i, Item::Param(_))).count();
-    assert_eq!(params, 16);
+    assert_eq!(params, 19);
 }
 
 #[test]

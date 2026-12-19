@@ -33,6 +33,7 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 | E0204 | a later feature has no `add`/`cut`/`intersect` | add the keyword |
 | E0206 | unknown name | use the suggested name; define it with `param`/`let` first |
 | E03xx | a wrong value: unknown or missing argument, wrong type, negative size, radius too big, a count that is not a whole number | follow the fix line; see `panda-shapes` for arguments |
+| E0304 | `posts[3]` when `posts` has fewer copies, or `[k]` on what is not a feature | copies count from 1 in the order written; the digest's `x3` says how many |
 | E0401 | param outside its range | change the value or widen the range |
 | E0505 | `pocket` without `on` | pockets are cut into a face |
 | E0507 | cut without depth | add `depth:`, `through` or `through wall` |
@@ -45,8 +46,15 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 | E0517 | `at` got something that is not points | `{x: .., y: ..}`, `[..]`, `corners(w, d)` or a feature |
 | E0519 | `through wall` found no wall | use `through` or a depth |
 | E0520 | the geometry kernel could not build it | follow the hint. If it says the case is not built yet, leave that feature out and tell the user: reordering does not help. "zero thickness": a cut stops exactly on another surface; make it a little shorter, or longer so it breaks through |
+| E0600 | `text(…)`: missing words or `size`, no `h:`/`depth:`, a bad `align`, a font that cannot be read | follow the fix line; see `panda-shapes` |
+| W0600 | lettering with strokes or gaps under 0.8 mm (where, along the text) | a larger `size`, `bold: true`, or `spacing:` for gaps |
+| W0601 | characters the font does not have (left out) | other characters, or a `font:` that has them |
+| E0610 | `import(…)`: the file is missing or is not a STEP file | the path is relative to the design; export as STEP (AP214/AP242) |
+| E0611 | the STEP file uses something Panda cannot read yet (named, with its `#` number) | export the part again as a solid; or model its outline with boxes |
+| E0612 | the STEP file has no solids (only surfaces, wires or a mesh) | export a solid body |
+| E0613 | a solid in the STEP file is not closed or its edges miss its faces | repair or re-export it in its CAD program |
 | E0534 | `pocket` on a round face | cut a `box` or `slot` instead |
-| E0535 | `angle` on a flat face, or a bad key in a round-face `at` | `angle` is only for round faces; use x, y, z |
+| E0535 | `angle`, `lat` or `tube` on a flat face, or a bad key in a round-face `at` | `angle` is only for round faces, `lat` for spheres, `tube` for tori; use x, y, z |
 | E0536 | the spot is past the end of the round face | the hint gives the face's range along its axis |
 | E0538 | `tilt` without `toward`, a direction straight out of the face, or an angle outside 0–75 | `tilt 30 toward +x`, with the direction along the face |
 | E0539 | `spin` is not an angle, or used on a pocket | `spin 45` turns the feature about its own axis, counter-clockwise seen from outside the face |
@@ -57,25 +65,51 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 | E0537 | the round-face spot gives no direction (a point on the axis), or both `angle` and across-axis coordinates | give one of them |
 | E0514 / E0532 in a fillet or chamfer | the edge selector names a missing face, or matches no sharp edges | see `panda-edges`; `body.top.edges`, `body.edges(along: z)`, `edges(a, b)` |
 | E0520 "does not fit" | a fillet or chamfer is bigger than the face beside the edge, or than the corner it runs round | use a size under the largest one the hint gives |
-| E0543 | `fillet outside` (or `chamfer outside`) given a size range `lo..hi` | give one size, or pick the edges to vary along: `fillet body.top.edges(along: x) 1..4` |
+| E0520 "the inside would fold over itself" | `shell` walls thicker than a curved (loft, sweep) side bends at some point; the message gives the point and the bend radius | walls thinner than that radius, or a gentler curve there |
+| E0543 | `fillet outside` (or `chamfer outside`) given a size range `lo..hi` | give one size, or pick the edges to vary along: `fillet body.top.edges 1..4 along x` |
+| E0530 / E0540 on `along` | `fillet … along x` without a size range, or a direction that is not `x`, `-y`, `[1, 1, 0]` | `fillet <edges> lo..hi along x`; see `panda-edges`, Sizes that follow position |
+| E0544 | `fillet <face> full` on something it cannot round fully: edges instead of a face, a chamfer, `along`, a face without four straight sides, sides too shallow for the round, or sides going opposite ways | pick the face between two sides (`fillet rib.top full`); otherwise fillet its edges; see `panda-edges`, Full rounds |
 | W0510 | feature does not change the part | a cut that misses, or an add inside the body: check `on`, `at` and the depth |
 | W0511 | added shape is not connected | it floats: place it on a face of the part |
+| W0516 | an added shape joins the part only along an edge or over a sliver (narrower than a third of its thickness): a tilted plate whose corner only just reaches a wall | sink it into what it joins by its thickness or more, or place it `on` that face so it sits flat against it; a tilted plate meets a wall along an edge unless it reaches into the wall |
+| W0526 | an added shape placed by coordinates stops just short of another feature (under 3 mm of air): usually an off-by-half in a worked-out coordinate | close the gap, or place it `on` that feature's face; a gap on purpose (a slot for a slat or card) is not warned about once what goes in it is a `reference` part written above |
+| W0517 | a blind cut breaks into a boss, post or rib that was added on its own (a cable hole nicking a corner boss) | move or shrink the cut until it clears (compare the two features' [x … y … z …] ranges); a cut meant to go into it is placed on its face |
+| W0518 | an added feature covers part of an opening cut earlier (a mounting tab over the lower half of a cable hole) | move the opening or the feature clear of the other; cut the opening after the feature only if it should go through both |
+| W0519 | an opening cut through a part (a drain, a vent, a cable hole) comes out flat against another part's material, so nothing gets through as assembled (a pot's drain on its saucer's floor) | raise the part on feet or ribs, cut a matching hole or channel in the other part, or move the opening clear |
+| W0543 | a passage from the underside the part stands on up to a reference part (a cable route to a device's port) is walled in all round at the floor: the table shuts it | a groove from it out to an edge of the underside, feet under the part, or a way out through a side wall |
+| W0544 | a reference part set down in a hollow open above it cannot be lifted out: its top is below the rim (or less than 10 mm above it) with under 15 mm beside it, on every pair of opposite sides | finger notches in two opposite walls down past its top, a shallower hollow, or more room beside it; ignore it if a lid or screws hold it in on purpose |
+| E0323 | `port(…, plug: N)` shorter than a plug with the first bend of its cable (30 mm) | leave `plug:` out or make it longer; make room for the plug instead |
+| W0545 | a made part is in the way of a plug going into a `port` (it needs about 3 mm round the port and 30 mm straight out, or the port's `plug:`; the table counts) | cut room for the plug in front of the port and a way out for its cable, or raise or turn what holds it so the port faces open space |
+| W0546 | a hollow open to the top (a pocket, slot or cup) has nothing modelled in it and no `check` on it, so nothing tests what goes in | model what goes in as a `reference` part where it sits (the biggest thing, at its real size); for a liquid or loose things, a check of what it must hold: `check volume(mug.cavity) >= 350 ml` |
+| W0548 | a reference part is modelled hovering above where it would rest: nothing holds it there | model it resting where it really sits (stand it on the face under it), or add the ledge that holds it up |
+| W0549 | your requirements say a plug goes in (charging, USB-C, a power lead), but no `port` is modelled | cut the socket as a `port` in the device's reference part, where it really is, and `check plugs_in(<part>.<port>)` |
+| W0550 | a cut gives a depth and `through`: the depth is dropped and it cuts on through the material behind | keep one: the depth for a blind cut, or `through` (or `through wall`) with no depth |
+| W0551 | `x.facing(dir)` matched several faces, so a copy went on each | name the one face you mean, `on x.<face>` |
+| W0552 | parts touch the table only along a line (wheels, rollers) while another rests flat beside them: it drags, they carry nothing | raise the flat part clear by more than the axle play; print it on a side if it then floats on the bed |
+| W0553 | a `looks(…)` goal has not been judged | render, look at each view, write what it shows as `seen:`; change the design where it falls short |
+| W0554 | the cable from a `port`'s plug has no way out of the design, or only through a passage closed all round that a plug cannot pass (a cable has a plug at its other end too) | make that stretch a groove open on one side (from below or behind) so the cable is pressed in, or wide enough for a plug (about 13 x 9 mm) |
+| W0529 | screw holes leave the part through a sloped face: no nut, head or wall can sit flat there (fan screw holes coming out through the side of a funnel) | move the holes clear of the slope, or give them a flat seat: a counterbore down to flat material, or a boss |
 | W0512 | an `at` coordinate is off the face the feature is placed on, so it was dropped | on a face give only the coordinates across it; to start away from a face, leave out `on` and give x, y and z |
 | W0513 | a feature after the first has no `on`, `at` or `along`, so it stands at the origin | place it: `on face at …`, or `at {x, y, z}` (check a placement did not end up inside a `//` comment) |
 | W0514 | some copies of a cut (one per point or face) cut nothing: they are in the air | move those points onto the body or drop them |
 | W0515 | copies of a feature land exactly on other copies: points you write are used on every face the feature is placed on | leave out `at` to put one in the middle of each face, or write a feature per face |
 | W0522 | the part itself stands straight out from a screw hole, so no screwdriver reaches it | move the hole, or cut an access hole in front of it |
 | W0523 | a pocket breaks out through a side: its face's outline taken straight down leaves the body where the sides lean in | hollow a tapered or domed body with `shell <open face> <wall>`; or a larger inset or shallower depth |
+| W0524 | `fillet outside` or `chamfer outside` left some edges sharp; each group says where and why | `no room`: a smaller size, or a thicker wall; `not built yet` along a loft or sweep: `panda-edges`, Not built yet, gives the way round each; `not built yet: the outline turns a sharp corner between curved side faces`: give the outline's corners a radius |
 | W0520 | two parts fill the same space (where and how much is given) | parts are placed where they are assembled: move one, add clearance, or `spin` a gear half a tooth |
 | W0521 | screws joining parts cross an air gap before they reach material to thread into | a post or boss under each hole, reaching the other part, with a tap hole |
+| W0540 | a reference part modelled touching nothing, let go inside a made part (a die in a tower), stops still inside it: on a flat stretch, or wedged in a gap | slope every floor it meets down to the way out, all the way; make gaps wider than its diagonal; then `check lands(die, in: tray)`. Meant to stay inside (a coin bank)? Model it resting where it ends up |
+| W0541 | a made part held up by another (on pegs, pins, a rim), let go with the reference parts resting on it, comes loose: it turns about an edge or slides off | a lip or hook behind the board (straight pegs lever out), pin holes as deep as the pins, a lip past the edge it clips on; or keep the load over its support. Screwed on? Model the screw holes so the build knows |
 | W0530 | a wall thinner than 0.8 mm (two lines of a 0.4 mm nozzle) between two opposite faces, with where and which faces | thicken it to 1.2 mm or more; often a hole or pocket placed too close to an outside face or too deep for the floor under it |
 | W0531 | threads on two parts share an axis but will not screw together: different pitches, or one modelled and one cosmetic | same pitch on both; `real: true` on both when both are printed |
+| W0533 | a fillet meets an earlier one of another size in a visible step (the earlier one's flat end cap stays as a notch) | replace both with one fillet round the whole outline whose size follows position: `fillet body.top.edges 1..4 along x`; or give the later fillet the size it meets. Do not leave it: the step shows |
 | W0532 | mating threads with the wrong clearance: internal smaller than external, too tight to print (under 0.3 mm on the diameter), or so loose the flanks barely overlap | for printed threads make the internal one 0.4 to 0.8 mm larger in diameter |
 | E0570–E0576 | a `sweep`, `loft`, `spline`, `path`, `helix` or `thread` given the wrong things (a 3D point where a 2D one goes, a path that is not one, too few outlines or points, a sharp path corner, an unknown thread size) | follow the fix line; see `panda-freeform` |
 | E0577 | `draft` not an angle, or outside 0–30 degrees | `draft 3` |
+| E0920 | warning: `text` on a round face (wrapped round a cylinder) | put it on a flat face, or cut a shallow flat pocket there first |
 | E0907 | warning: `draft` on a shape that cannot take one yet (a revolve, sphere, hole, component, sweep; or placed `along`) | leave out the draft, or build the shape as a loft |
 | E09xx | warning: written correctly but not built yet | tell the user; the part is built without it |
 
 # Not built yet
 
-Accepted but skipped with an E09xx warning: a fillet along some edges of loft and sweep sides (E0904: the outline of a loft from a rounded `rect` to a `circle`, where a swept handle joins a body; see `panda-edges`), a curved edge that runs into the crease between two earlier fillets (E0904: blend in the other order), cones with a pointed tip (E0905), and the clauses `repeat`, `mirror`, `align`, `joint`, `nut`. Not in the language yet: sketch constraints, revolving a spline outline, tilted countersinks, counterbores and cones, placing on spheres or tori, assemblies. Sweeps, lofts, splines, drafts and threads are in `panda-freeform`. Build what you can and tell the user what is missing.
+Accepted but skipped with an E09xx warning: a fillet along some loft and sweep outlines (E0904: sharp outline corners where the sides are curved, a `ruled` loft's middle crease, a smooth loft with a `circle` among three or more outlines; chamfers along any of them; `panda-edges` gives the way round each), a curved edge that runs into the crease between two earlier fillets (E0904: blend in the other order), cones with a pointed tip (E0905), and the clauses `repeat`, `mirror`, `align`, `joint`, `nut`. Not in the language yet: sketch constraints, revolving a spline outline, tilted countersinks, counterbores and cones, placing on spheres or tori, assemblies. Sweeps, lofts, splines, drafts and threads are in `panda-freeform`. Build what you can and tell the user what is missing.

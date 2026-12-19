@@ -1,0 +1,30 @@
+design screwdriver_rack "Wall rack for 6 screwdrivers, hung by the handle"
+// Needs: shafts 3,4,5,6,6,8 mm pass down through open-front slots; handles (<=30 mm) rest on the shelf top.
+// Pitch 36 mm so 30 mm handles clear each other. Slot centre 3 mm in front of back plate's front face
+// minus handle radius, so a 30 mm handle clears the plate. Slots open to the front to load.
+// Two M4 countersunk screws at the ends of the back plate, clear of handles, driver access from front.
+
+param pitch = 36
+param clr = 1.5
+let ys = -3
+
+part rack material PETG {
+  body  = box(232, 36, h: 10)
+  plate = add box(232, 6, h: 50) on body.top at {y: 15}
+  h3 = cut hole(d: 3 + clr, depth: 10) on body.top at {x: -90, y: ys}
+  b3 = cut box(3 + clr, 20, h: 10) on body.top at {x: -90, y: -13}
+  h4 = cut hole(d: 4 + clr, depth: 10) on body.top at {x: -54, y: ys}
+  b4 = cut box(4 + clr, 20, h: 10) on body.top at {x: -54, y: -13}
+  h5 = cut hole(d: 5 + clr, depth: 10) on body.top at {x: -18, y: ys}
+  b5 = cut box(5 + clr, 20, h: 10) on body.top at {x: -18, y: -13}
+  h6 = cut hole(d: 6 + clr, depth: 10) on body.top at {x: 18, y: ys}
+  b6 = cut box(6 + clr, 20, h: 10) on body.top at {x: 18, y: -13}
+  h6b = cut hole(d: 6 + clr, depth: 10) on body.top at {x: 54, y: ys}
+  b6b = cut box(6 + clr, 20, h: 10) on body.top at {x: 54, y: -13}
+  h8 = cut hole(d: 8 + clr, depth: 10) on body.top at {x: 90, y: ys}
+  b8 = cut box(8 + clr, 20, h: 10) on body.top at {x: 90, y: -13}
+  screws = cut hole(M4 countersunk) on plate.side(-y) at [{x: -109, z: 38}, {x: 109, z: 38}] through wall
+}
+
+check single_solid(rack)
+check min_wall(rack) >= 1.6

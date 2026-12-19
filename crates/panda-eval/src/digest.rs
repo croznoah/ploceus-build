@@ -24,8 +24,40 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         warnings,
         plural(warnings)
     );
-    for p in &m.parts {
+    // Whether the design does what its checks ask, in the line read first.
+    let failed = m.checks.iter().filter(|c| c.pass == Some(false)).count();
+    let looks = m.checks.iter().filter(|c| c.look.is_some()).count();
+    let unrun = m.checks.iter().filter(|c| c.pass.is_none()).count() - looks;
+    let measured = m.checks.len() - looks;
+    if measured > 0 || looks > 0 {
+        o.pop();
+        if failed > 0 {
+            o += &format!("; {failed} of {measured} check{} FAILED", plural(measured));
+        } else if measured > unrun {
+            o += &format!("; {} check{} pass", measured - unrun, plural(measured - unrun));
+        }
+        if unrun > 0 {
+            o += &format!(", {unrun} not run");
+        }
+        if looks > 0 {
+            o += &format!("; {looks} look{} to judge in the picture", plural(looks));
+        }
+        o.push('\n');
+    }
+    if errors > 0 {
+        o += &format!("partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error{} first\n", plural(errors));
+    }
+    // What the counts do not cover, where it cannot be missed: a hollow made to hold something
+    // with nothing modelled in it was never tested.
+    if let Some(h) = m.notes.iter().find_map(|n| n.strip_prefix("hollows with nothing modelled in them: ")) {
+        let list = h.split(". If one holds").next().unwrap_or(h);
+        o += &format!("untested: nothing is modelled in {list}, so whether what goes in fits, stands and comes out is not checked; model it as a `reference` part there\n");
+    }
+    for (i, p) in m.parts.iter().enumerate() {
         let mut tags = Vec::new();
+        if let Some(f) = m.part_file(i) {
+            tags.push(format!("from {f}"));
+        }
         if p.reference {
             tags.push("reference".to_string());
         }
@@ -37,14 +69,19 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
             Some(b) => {
                 let (lo, hi) = b.bounds().unwrap_or_default();
                 let d = hi - lo;
-                let mp = panda_kernel::mass_props(b);
-                let topo = panda_kernel::topology(b);
+                let &(mp, topo) = p.measured().expect("the part has a body");
                 let mut what = Vec::new();
                 if topo.solids != 1 {
                     what.push(format!("{} SEPARATE SOLIDS (not joined)", topo.solids));
                 }
                 if topo.voids > 0 {
                     what.push(format!("{} sealed hollow{}", topo.voids, if topo.voids == 1 { "" } else { "s" }));
+                }
+                if let Some((ml, deep)) = p.water {
+                    what.push(format!("keeps {} ml of water standing after a rinse ({} mm deep)", trim((ml * 10.0).round() / 10.0), trim((deep * 10.0).round() / 10.0)));
+                }
+                if let Some(s) = &p.settles {
+                    what.push(s.clone());
                 }
                 if topo.through_holes > 0 {
                     what.push(format!("{} hole{} or loop{} through", topo.through_holes, if topo.through_holes == 1 { "" } else { "s" }, if topo.through_holes == 1 { "" } else { "s" }));
@@ -99,6 +136,7 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         o += "\nchecks\n";
         for c in &m.checks {
             let mark = match c.pass {
+                _ if c.look.is_some() => "look",
                 Some(true) => "pass",
                 Some(false) => "FAIL",
                 None => "skip",
@@ -113,7 +151,7 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
     if !m.diags.is_empty() {
         o += "\nproblems\n";
         for d in m.diags.iter().filter(|d| d.severity == Severity::Error).chain(m.diags.iter().filter(|d| d.severity == Severity::Warning)) {
-            o += &d.render(src, file);
+            o += &m.render(d, src, file);
         }
     }
     o
@@ -166,12 +204,12 @@ pub fn json(m: &Model) -> String {
     let parts: Vec<String> = m
         .parts
         .iter()
-        .map(|p| {
+        .enumerate()
+        .map(|(i, p)| {
             let geo = match &p.body {
                 Some(b) => {
                     let (lo, hi) = b.bounds().unwrap_or_default();
-                    let mp = panda_kernel::mass_props(b);
-                    let topo = panda_kernel::topology(b);
+                    let &(mp, topo) = p.measured().expect("the part has a body");
                     format!(
                         "\"lo\":[{},{},{}],\"hi\":[{},{},{}],\"size\":[{},{},{}],\"volume\":{},\"area\":{},\"faces\":{},\"solids\":{},\"voids\":{},\"through_holes\":{}",
                         n(lo.x), n(lo.y), n(lo.z), n(hi.x), n(hi.y), n(hi.z),
@@ -194,8 +232,9 @@ pub fn json(m: &Model) -> String {
                     format!("{{\"name\":{},\"status\":{},\"summary\":{}}}", s(&f.name), s(&st), s(&f.summary))
                 })
                 .collect();
+            let from = m.part_file(i).map(|f| format!(",\"file\":{}", s(f))).unwrap_or_default();
             format!(
-                "{{\"name\":{},\"reference\":{},\"material\":{},{},\"features\":[{}]}}",
+                "{{\"name\":{}{from},\"reference\":{},\"material\":{},{},\"features\":[{}]}}",
                 s(&p.name),
                 p.reference,
                 p.material.as_deref().map_or("null".into(), s),

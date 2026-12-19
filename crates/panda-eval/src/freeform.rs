@@ -19,7 +19,7 @@ use std::sync::Arc;
 const THREAD_TOL: f64 = 1e-6;
 
 /// Functions this module evaluates.
-pub const NAMES: &[&str] = &["sweep", "loft", "spline", "path", "arc", "helix", "thread", "rect"];
+pub const NAMES: &[&str] = &["sweep", "loft", "spline", "path", "arc", "helix", "thread", "rect", "snap_hook"];
 
 #[derive(Clone, Debug)]
 pub enum PathSpec {
@@ -39,6 +39,89 @@ pub enum Spec {
     Sweep { profile: Profile, path: PathSpec },
     Loft { sections: Vec<(Profile, f64)>, smooth: bool },
     Thread { d: f64, pitch: f64, len: f64, real: bool, size: String },
+    /// `spline([x, y], …)` with one or two points: a smooth run inside a `polygon`.
+    Run { pts: Vec<panda_geom::Vec2> },
+    /// `text("…")`: see `crate::text`.
+    Text(Arc<crate::text::TextSpec>),
+    /// `import("….step")`: see `crate::import`.
+    Import(Arc<crate::import::ImportSpec>),
+    /// `snap_hook(w: 10, overlap: 0.8)`: a springy arm out of the face it stands on with a
+    /// hook at its end, pointing along its frame's +x (`toward`): see `snap_profile`.
+    Snap(SnapSpec),
+}
+
+/// A cantilever snap: arm `t` thick, bending over its free length `l` (face to hook), with a
+/// hook reaching `overlap` past the arm's front; a lead-in ramp at `lead` degrees to the arm
+/// and a holding face at `release` degrees to it (90 holds until the arm is pulled back).
+#[derive(Clone, Debug)]
+pub struct SnapSpec {
+    pub w: f64,
+    pub t: f64,
+    pub l: f64,
+    pub overlap: f64,
+    pub lead: f64,
+    pub release: f64,
+}
+
+/// The largest strain a printed arm takes over and over (PLA about 2 percent; PETG and ABS
+/// take a little more).
+pub const SNAP_STRAIN: f64 = 0.02;
+/// The land at the hook's tip, between the holding face and the ramp, mm.
+const SNAP_LAND: f64 = 0.4;
+
+impl SnapSpec {
+    /// Bending strain at the root when the hook is pushed back by `overlap`: 1.5 t y / L^2.
+    pub fn strain(&self) -> f64 {
+        1.5 * self.t * self.overlap / (self.l * self.l)
+    }
+    /// The shortest free length that keeps the strain within `SNAP_STRAIN`.
+    pub fn min_len(t: f64, overlap: f64) -> f64 {
+        (1.5 * t * overlap / SNAP_STRAIN).sqrt()
+    }
+    /// From the face to the hook's tip.
+    pub fn reach(&self) -> f64 {
+        self.l + SNAP_LAND + self.overlap / self.lead.to_radians().tan()
+    }
+    /// The side profile: x across the arm (its front at 0, the hook toward +x), y out of the
+    /// face (the face at 0).
+    fn profile(&self) -> Profile {
+        let SnapSpec { t, l, overlap: o, release, .. } = *self;
+        let hold = if release >= 89.999 { 0.0 } else { o / release.to_radians().tan() };
+        let tip = self.reach();
+        let pts: Vec<(f64, f64, &str)> = vec![
+            (-t, 0.0, "root"),
+            (0.0, 0.0, "front"),
+            (0.0, l - hold, "catch"),
+            (o, l, "land"),
+            (o, l + SNAP_LAND, "ramp"),
+            (0.0, tip, "tip"),
+            (-t, tip, "back"),
+        ];
+        let n = pts.len();
+        let segs = (0..n).map(|i| panda_kernel::Seg::Line { a: v2(pts[i].0, pts[i].1), b: v2(pts[(i + 1) % n].0, pts[(i + 1) % n].1), role: pts[i].2.to_string() }).collect();
+        Profile { outer: panda_kernel::ProfileLoop { segs }, holes: vec![] }
+    }
+}
+
+/// The points of a smooth run written inside a `polygon`: `spline([x, y], …)` (one or two
+/// points give a run; three or more a closed spline outline, whose points are where its
+/// cubic pieces join).
+pub(crate) fn run_points(v: &Value) -> Option<Vec<panda_geom::Vec2>> {
+    let Value::Shape(sh) = v else { return None };
+    match &sh.kind {
+        ShapeKind::Freeform(f) => match &**f {
+            Spec::Run { pts } => Some(pts.clone()),
+            _ => None,
+        },
+        ShapeKind::Prism(p) if p.holes.is_empty() && sh.h.is_none() && sh.desc.starts_with("spline outline") => match p.outer.segs.as_slice() {
+            [panda_kernel::Seg::Spline { curve, .. }] => {
+                // Not normalised yet: the pieces run in the order written, from the first point.
+                Some(curve.spans().iter().map(|s| curve.eval(s.0)).map(|q| v2(q.x, q.y)).collect())
+            }
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 fn err(code: &'static str, msg: impl Into<String>, span: Span) -> Fail {
@@ -115,6 +198,55 @@ fn freeform(spec: Spec, h: Option<f64>, desc: String) -> Value {
 /// Evaluate a call to one of `NAMES`.
 pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
     Ok(match n {
+        "snap_hook" => {
+            let w = a.req_len("w", Some(0))?;
+            let overlap = a.req_len("overlap", None)?;
+            let t = a.len("t", None)?.unwrap_or(1.6);
+            let given_l = a.len("l", None)?;
+            let angle = |a: &mut Args, name: &str, def: f64| -> R<f64> {
+                match a.take(Some(name), None) {
+                    None => Ok(def),
+                    Some((Value::Num(x, None), _)) => Ok(x),
+                    Some((Value::Num(x, Some(d)), _)) if d == panda_lang::units::Dim::ANGLE => Ok(x.to_degrees()),
+                    Some((v, sp)) => Err(err("E0577", format!("`{name}` is an angle in degrees, got {}", v.describe()), sp)),
+                }
+            };
+            let lead = angle(a, "lead", 30.0)?;
+            let release = angle(a, "release", 90.0)?;
+            a.finish(&["w", "overlap", "t", "l", "lead", "release"])?;
+            if !(w > 0.0 && t > 0.0 && overlap > 0.0) {
+                return Err(err("E0577", "a snap hook needs a positive width `w`, thickness `t` and `overlap`", s));
+            }
+            if !(lead >= 15.0 && lead <= 60.0) {
+                return Err(Fail::D(Diag::error("E0577", format!("`lead` is the ramp's angle to the arm, 15 to 60 degrees (got {})", trim(lead)), s).fix("30 pushes on easily; 45 is stiffer")));
+            }
+            if !(release >= 30.0 && release <= 90.0) {
+                return Err(Fail::D(Diag::error("E0577", format!("`release` is the holding face's angle to the arm, 30 to 90 degrees (got {})", trim(release)), s).fix("90 holds until the arm is pulled back by hand; 45 to 60 pulls off")));
+            }
+            let need = SnapSpec::min_len(t, overlap);
+            let l = match given_l {
+                Some(l) if l + 1e-9 < need => {
+                    return Err(Fail::D(
+                        Diag::error("E0577", format!("an arm {} thick bent {} over {} strains {}%, more than a printed part takes over and over (2%)", trim(t), trim(overlap), trim(l), trim((1.5 * t * overlap / (l * l) * 1000.0).round() / 10.0)), s)
+                            .fix(format!("make `l` at least {} (or leave it out: it is worked out), or make the arm thinner or the overlap smaller", trim((need * 10.0).ceil() / 10.0))),
+                    ));
+                }
+                Some(l) => l,
+                None => (need * 2.0).ceil() / 2.0,
+            };
+            let sn = SnapSpec { w, t, l, overlap, lead, release };
+            let opens = if release >= 89.999 {
+                "holds: opens only by pushing the hook back".to_string()
+            } else {
+                format!("pulls off by hand ({} degree holding face)", trim(release))
+            };
+            let desc = format!(
+                "snap_hook w{} arm {}x{} overlap {} ({}% strain), reaches {} out, {opens}",
+                trim(w), trim(t), trim(l), trim(overlap), trim((sn.strain() * 1000.0).round() / 10.0), trim((sn.reach() * 100.0).round() / 100.0)
+            );
+            let h = Some(sn.reach());
+            Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Snap(sn))), h, desc }))
+        }
         "rect" => {
             let w = a.req_len("w", Some(0))?;
             let d = a.req_len("d", Some(1))?;
@@ -150,6 +282,10 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                 ));
             }
             let p2: Vec<_> = pts.iter().map(|p| v2(p[0], p[1])).collect();
+            if p2.len() < 3 && h.is_none() && !p2.is_empty() {
+                let n = p2.len();
+                return Ok(freeform(Spec::Run { pts: p2 }, None, format!("spline run through {n} point{}", if n == 1 { "" } else { "s" })));
+            }
             let lp = panda_kernel::profile::spline_loop(&p2, "side").map_err(|m| Fail::D(Diag::error("E0573", m, s).fix("a closed spline runs smoothly through every point and back to the first")))?;
             let prof = Profile { outer: lp, holes: vec![] };
             Value::Shape(Box::new(Shape { kind: ShapeKind::Prism(prof), h, desc: format!("spline outline through {} points{}", p2.len(), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()) }))
@@ -328,7 +464,23 @@ pub(crate) fn build(spec: &Spec, h: Option<f64>, feature: &str, cutting: bool, s
         })
     };
     match spec {
+        Spec::Text(t) => crate::text::build(t, h, feature, cutting, span),
+        Spec::Import(t) => crate::import::build(t, feature, cutting),
+        Spec::Snap(sn) => {
+            if cutting {
+                return Err(Fail::D(Diag::error("E0577", "a snap hook is added, not cut", span).fix("`add snap_hook(…)`; cut the window or ledge it catches on with a box")));
+            }
+            // The profile drawn in x (hook) and y (out of the face), stood up across the
+            // width: x stays x, the profile's y runs out of the face (+z), the width runs along y.
+            let names = ExtrudeNames { feature, top: "side", bottom: "side" };
+            let flat = panda_kernel::extrude(&Frame::WORLD, &sn.profile(), sn.w, &names).map_err(kernel)?;
+            Ok(flat.placed(&Frame { origin: v3(0.0, sn.w / 2.0, 0.0), x: v3(1.0, 0.0, 0.0), y: v3(0.0, 0.0, 1.0), z: v3(0.0, -1.0, 0.0) }))
+        }
         Spec::Path(_) => Err(Fail::D(Diag::error("E0572", "a path is not a solid by itself", span).fix("sweep an outline along it: sweep(circle(d: 4), path(…))"))),
+        Spec::Run { .. } => Err(Fail::D(
+            Diag::error("E0573", "a spline through one or two points is a smooth run inside a polygon, not a shape by itself", span)
+                .fix("write it between two corners of a polygon: polygon([0, 0], [20, 0], spline([24, 15]), [20, 30], [0, 30]); a closed spline outline needs 3 or more points"),
+        )),
         Spec::Sweep { profile, path } => {
             let reach = panda_kernel::sweep::reach(profile);
             let p = build_path(path, reach).map_err(|m| {
@@ -378,7 +530,7 @@ pub(crate) fn circle(a: &mut Args, s: Span) -> R<Value> {
 }
 
 /// The tangent of a `draft` angle, for shapes that can take one.
-pub(crate) fn draft_taper(v: &Value, s: Span, kind: &ShapeKind, flipped: bool) -> R<f64> {
+pub(crate) fn draft_taper(v: &Value, s: Span, kind: &ShapeKind) -> R<f64> {
     let a = match v {
         Value::Num(x, None) => x.to_radians(),
         Value::Num(x, Some(d)) if *d == Dim::ANGLE => *x,
@@ -388,10 +540,7 @@ pub(crate) fn draft_taper(v: &Value, s: Span, kind: &ShapeKind, flipped: bool) -
         return Err(Fail::D(Diag::error("E0577", format!("`draft` must be more than 0 and at most 30 degrees (got {})", trim(a.to_degrees())), s).fix("moulding drafts are usually 1 to 5 degrees")));
     }
     if !matches!(kind, ShapeKind::Prism(_)) {
-        return Err(Fail::D(Diag::warning("E0907", "only straight-sided shapes (box, cylinder, slot, polygon, hex, rounded_box) take a draft so far", s).fix("leave out `draft`, or build the shape as a loft between two outlines")));
-    }
-    if flipped {
-        return Err(Fail::D(Diag::warning("E0907", "a draft on a shape placed `along` a level direction is not built yet", s).fix("place it on a face instead, or leave out `draft`")));
+        return Err(Fail::D(Diag::warning("E0907", "only shapes with a flat outline (box, cylinder, slot, polygon, hex, rounded_box, spline) take a draft so far", s).fix("leave out `draft`, or build the shape as a loft between two outlines")));
     }
     Ok(a.tan())
 }

@@ -1,0 +1,31 @@
+design lampshade "Pattern-throwing shade for a small E14 bulb"
+
+// Needs: fits over a small E14 candle/globe bulb (35 mm dia, 90 mm tall incl. cap) with air gap
+// open bottom, top hole for the E14 socket ring (d 40) so shade sits/hangs on it
+// walls >= 1.6; many small holes in staggered rings throw dots of light on walls
+// printed as one solid, opening down
+
+param od = 100 in 80..140
+param h = 110 in 90..160
+param wall = 2 in 1.6..4
+
+part bulb reference {
+  glass = sphere(d: 35) at {x: 0, y: 0, z: 62}
+  cap   = add cylinder(d: 26, h: 30) at {x: 0, y: 0, z: 76}
+}
+
+part shade material PETG {
+  body  = cylinder(d: od, h: h)
+  hollow = shell body.bottom wall
+  neck  = cut hole(d: 40) on body.top through
+  r1 = cut hole(d: 6, depth: 6) on body.side at around(16, z: 20) through wall
+  r2 = cut hole(d: 4, depth: 6) on body.side at around(16, z: 32, start: 11.25) through wall
+  r3 = cut hole(d: 8, depth: 6) on body.side at around(16, z: 46) through wall
+  r4 = cut hole(d: 4, depth: 6) on body.side at around(16, z: 60, start: 11.25) through wall
+  r5 = cut hole(d: 6, depth: 6) on body.side at around(16, z: 72) through wall
+  r6 = cut hole(d: 3, depth: 6) on body.side at around(16, z: 86, start: 11.25) through wall
+  r7 = cut hole(d: 5, depth: 6) on body.side at around(16, z: 98) through wall
+}
+
+check min_wall(shade) >= 1.6
+check single_solid(shade)

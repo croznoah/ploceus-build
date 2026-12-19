@@ -1,0 +1,39 @@
+design wall_shelf "Wall shelf on two steel pins, and a ledge that only rests on its pins"
+
+// Requirements
+// - Hangs on two 6 mm steel dowels sticking 35 mm out of the wall, 120 mm apart.
+// - `shelf` slides onto the pins: blind holes 0.2 mm over size and as deep as the pins,
+//   so a 3 kg load at the front edge tips it only until the pins jam across their holes.
+// - `ledge` is the same idea done wrong: it only sits on top of its pins. Empty it stays
+//   (its centre of mass is over the pins), but a 1 kg load at its front edge tips it off.
+
+param pin_d  = 6   in 4..10
+param pin_l  = 35  in 20..60
+param span   = 120 in 60..200
+param depth  = 120 in 60..200
+param books  = 3 kg
+let hole_d = pin_d + 0.4
+
+part wall reference {
+  w     = box(300, 20, h: 260) at {x: 0, y: 10, z: 0}
+  holes = cut cylinder(d: pin_d, h: 30) at [{x: -span / 2, y: -1, z: 200}, {x: span / 2, y: -1, z: 200}, {x: -span / 2, y: -1, z: 80}, {x: span / 2, y: -1, z: 80}] along +y
+}
+
+part pins reference material steel {
+  upper = cylinder(d: pin_d, h: pin_l + 20) at [{x: -span / 2, y: 20, z: 200}, {x: span / 2, y: 20, z: 200}] along -y
+  lower = add cylinder(d: pin_d, h: pin_l + 20) at [{x: -span / 2, y: 20, z: 80}, {x: span / 2, y: 20, z: 80}] along -y
+}
+
+part shelf material PLA {
+  board = box(span + 60, depth, h: 14) at {x: 0, y: -depth / 2, z: 200 - 7}
+  bores = cut cylinder(d: hole_d, h: pin_l + 1) at [{x: -span / 2, y: 0, z: 200}, {x: span / 2, y: 0, z: 200}] along -y
+}
+
+part ledge material PLA {
+  board = box(span + 60, 60, h: 10) at {x: 0, y: -30, z: 80 + pin_d / 2}
+}
+
+check moves(shelf) <= 2 mm
+check moves(shelf, load: books at {x: 0, y: -depth, z: 207}) <= 3 mm
+check moves(ledge) <= 0.5 mm
+check moves(ledge, load: 1 kg at {x: 0, y: -60, z: 93}) <= 3 mm   // FAILS: it tips off its pins

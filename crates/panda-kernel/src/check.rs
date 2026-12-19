@@ -144,16 +144,28 @@ pub fn check(b: &Body) -> CheckReport {
 }
 
 /// Signed area enclosed by a loop in its face's (u, v) space (Green: 1/2 closed integral of u dv - v du).
+/// Taken about the loop's first point: a small loop far from the (u, v) origin (a sliver
+/// high up a cylinder) is otherwise a small difference of large terms, and a pcurve whose
+/// speed is singular at an end (a section curve at a branch end) leaves the quadrature
+/// error of those large terms. The end-to-start term keeps the value of a loop that is
+/// not closed in (u, v) exactly as before.
 pub fn loop_uv_area(b: &Body, l: LoopId) -> f64 {
+    let cs = &b.loops[l.ix()].coedges;
+    let Some(&first) = cs.first() else { return 0.0 };
+    let o = {
+        let (t0, _) = b.coedge_range(first);
+        b.coedges[first.ix()].pcurve.eval(t0)
+    };
     let mut a = 0.0;
-    for &c in &b.loops[l.ix()].coedges {
+    let mut span = panda_geom::v2(0.0, 0.0);
+    for &c in cs {
         let pc = &b.coedges[c.ix()].pcurve;
         let (t0, t1) = b.coedge_range(c);
+        span = span + (pc.eval(t1) - pc.eval(t0));
         a += panda_geom::gauss::integrate(t0, t1, 2, |t| {
-            let p: Vec2 = pc.eval(t);
-            let d = pc.deriv(t);
-            0.5 * p.cross(d)
+            let (p, d): (Vec2, Vec2) = pc.eval_deriv(t);
+            0.5 * (p - o).cross(d)
         });
     }
-    a
+    a + 0.5 * o.cross(span)
 }

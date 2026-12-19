@@ -1,0 +1,20 @@
+design tablet_stand "Landscape stand for an 11 inch tablet (iPad Pro 11 size)"
+
+// Needs: tablet 248 x 179 x ~8 mm (with thin case) landscape, leaning back ~70 deg,
+// bottom edge held by a front lip in a 11 mm groove, backrest carries it, wide stable base,
+// charging cable can hang down past the open groove ends.
+
+param width = 180 in 120..240
+
+part tablet reference {
+  // side section (y, z), 248 wide, back face on the backrest
+  body = polygon([0, 6], [61.2, 174.2], [53.7, 176.9], [-7.5, 8.7], h: 248) at {x: 124, y: 0, z: 0} along -x
+}
+
+part stand material PETG {
+  // side view (y, z): base, front lip, groove, backrest leaning 70 deg
+  body = polygon([-18, 0], [75, 0], [75, 6], [8, 6], [45.8, 109.4], [37.8, 109.4], [0, 6], [-11, 6], [-11, 20], [-18, 20], h: width) at {x: width/2, y: 0, z: 0} along -x
+}
+
+check single_solid(stand)
+check tip_angle(stand, with: tablet) >= 15 deg

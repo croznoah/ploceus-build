@@ -1,0 +1,43 @@
+design cat_planter "Cat-face planter with saucer for a small succulent"
+
+// Requirements:
+// - holds a ~60 mm nursery pot / succulent: cavity >= 60 mm wide, >= 45 mm deep
+// - cute: round cat head, two ears, eyes, nose and cheeks on the front (-y)
+// - drains: hole in the floor; pot stands 2 mm above the saucer floor on 3 pads
+// - saucer catches water, wide and low, windowsill-safe
+// - walls >= 1.6 mm, prints as separate solids
+
+param pot_d = 84 in 70..90
+param pot_h = 62 in 50..80
+param cav_d = 62 in 60..70
+
+part saucer material PETG {
+  plate  = cylinder(d: pot_d + 14, h: 9)
+  well   = cut pocket(inset: 5, depth: 6) on plate.top
+  pads   = add cylinder(d: 8, h: 2) on well.floor at [{x: 0, y: 24}, {x: 21, y: -12}, {x: -21, y: -12}]
+  soft   = fillet plate.bottom.edges 1.5
+}
+
+part pot material PETG {
+  body    = cylinder(d: pot_d, h: pot_h) at {x: 0, y: 0, z: 5}
+  cavity  = cut pocket(inset: (pot_d - cav_d) / 2, depth: pot_h - 8) on body.top
+  ear_l   = add cone(12, 5, 14) on body.top at {x: -25.8, y: -25.8}
+  ear_r   = add cone(12, 5, 14) on body.top at {x: 25.8, y: -25.8}
+  drain   = cut hole(d: 6, depth: 10) on cavity.floor
+  eye_l   = add sphere(d: 10) at {x: -14, y: -38.5, z: 42}
+  eye_r   = add sphere(d: 10) at {x: 14, y: -38.5, z: 42}
+  nose    = add sphere(d: 6) at {x: 0, y: -41, z: 35}
+  cheek_l = add sphere(d: 8) at {x: -26, y: -32.5, z: 33}
+  cheek_r = add sphere(d: 8) at {x: 26, y: -32.5, z: 33}
+  rim     = fillet edges(body.bottom, body) 1.5
+}
+
+part plant reference {
+  succulent = cylinder(d: 56, h: 40) on pot.cavity.floor
+}
+
+check single_solid(pot)
+check min_wall(pot) >= 1.6
+check volume(pot.cavity) >= 120 ml
+check gap(pot, saucer) >= 0
+check looks("a cat's face: round head, two round ears, two eyes, nose", seen: "front: round cylinder head, two tapered ears on top, two big eyes, small nose, two cheek bumps; reads as a cat face; ears are slim cones")

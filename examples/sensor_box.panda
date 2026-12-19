@@ -32,5 +32,6 @@ part lid material PETG {
 }
 
 check single_solid(box, lid)
+check volume(box.cavity) >= 20 ml
 check fits_bed(box, lid, bed: size(220, 220, 250))
 require wall >= 1.6

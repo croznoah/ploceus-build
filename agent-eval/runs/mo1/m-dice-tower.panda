@@ -1,0 +1,20 @@
+design dice_tower "Dice tower for 16 mm dice with catch tray"
+// Needs: 16 mm dice drop in top, tumble over ramps, exit front into tray.
+// Channel 26 mm square (10 mm clearance for tumbling); exit opening >= 20 mm tall/wide.
+// Tray floor in front of exit is deep/wide enough to hold dice; tower and tray one solid.
+
+param die = 16 in 10..25
+let ch = die + 10
+
+part tower material PLA {
+  tray    = rounded_box(110, 90, h: 20, r: 4)
+  pocket1 = cut pocket(inset: 3, depth: 16, r: 2) on tray.top
+  column  = add box(ch + 10, ch + 10, h: 150) on pocket1.floor at {y: 22}
+  channel = cut pocket(inset: 5, depth: 150) on column.top
+  exit    = cut slot(ch - 2, die + 5) on column.side(-y) at {z: 16} through wall
+  ramp1   = add box(ch + 2, 9, h: 3) at {x: 0, y: 13.2, z: 105} tilt 18 toward +y
+  ramp2   = add box(ch + 2, 9, h: 3) at {x: 0, y: 30.8, z: 65} tilt 18 toward -y
+}
+
+check single_solid(tower)
+check height(tower) >= 150

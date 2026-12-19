@@ -420,6 +420,31 @@ fn line_job(spans: &[(Tok, String)], font: &FontId, base: Color32, colors: &Synt
     job
 }
 
+/// Panda source as one layout job, coloured as the Files tab colours it (the
+/// Code tab's editor). Plain if the colouring would not give back the text.
+pub fn panda_job(text: &str, font: &FontId, t: &Theme) -> LayoutJob {
+    let colors = syntax(t);
+    let mut job = LayoutJob::default();
+    let plain = TextFormat { font_id: font.clone(), color: t.text, ..Default::default() };
+    for (i, line) in hl_panda(text).iter().enumerate() {
+        if i > 0 {
+            job.append("\n", 0.0, plain.clone());
+        }
+        if line.iter().all(|(_, s)| s.is_empty()) {
+            continue;
+        }
+        let lj = line_job(line, font, t.text, &colors);
+        for sec in &lj.sections {
+            job.append(&lj.text[sec.byte_range.start.0..sec.byte_range.end.0], 0.0, sec.format.clone());
+        }
+    }
+    if job.text != text {
+        return LayoutJob::single_section(text.to_string(), plain);
+    }
+    job.wrap = TextWrapping::no_max_width();
+    job
+}
+
 struct Syntax {
     kw: Color32,
     str: Color32,
@@ -940,7 +965,7 @@ fn md_inline_raw(s: &mut Spans, text: &str) {
 }
 
 const PANDA_KEYWORDS: &[&str] = &[
-    "design", "param", "let", "part", "material", "check", "require", "in", "on", "at", "through", "cut", "add", "fn", "if", "else", "for", "use", "export",
+    "design", "param", "let", "part", "material", "check", "require", "in", "on", "at", "through", "cut", "add", "fn", "if", "else", "for", "use", "include", "as", "export",
     "along", "depth", "true", "false",
 ];
 

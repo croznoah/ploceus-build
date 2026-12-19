@@ -1,0 +1,102 @@
+---
+name: panda-files
+description: Designs in several files - one file per part, an assembly file that brings them in with `include "parts/lid.panda"`, and shared sizes in a params file brought in with `use "params.panda"`. Load when a design has more than three or four parts, when one part file is reused several times (two gears from one gear file), or when the user asks to split a design.
+---
+
+# Designs in several files
+
+A part file is a design of its own: `design` line, params, parts, checks. It builds alone. An assembly file `include`s part files: their parts are built and checked here, with the assembly's own `assembly`, `hardware` and `check` lines across all of them.
+
+```
+pcb_enclosure/
+  params.panda        // shared sizes: params and lets only
+  parts/pcb.panda     // one part each
+  parts/box.panda
+  parts/lid.panda
+  design.panda        // the assembly: the design's main file
+```
+
+The assembly is the file you were asked to work on (`design.panda`): keep its name, and move parts out of it into `parts/`. It is what gets built, opened and exported.
+
+```
+// params.panda: only sizes that two or more files read
+param wall  = 2.4 in 1.8..4
+param fit   = 0.3 in 0.25..0.5 @fdm
+let   box_h = 30
+```
+
+```
+// parts/box.panda
+design box "Enclosure base"
+use "../params.panda"            // its params and lets, and its components
+include "pcb.panda"              // the board it holds: box can name `pcb` and its faces
+
+part box material PLA {
+  body  = rounded_box(80, 76, h: box_h, r: 4)
+  posts = add cylinder(d: 7, h: 5) on body.top at pcb.mount
+  …
+}
+```
+
+```
+// parts/lid.panda
+design lid "Enclosure lid"
+use "../params.panda"
+include "box.panda"              // the lid sits on the box: name its faces, never copy its sizes
+param vent_w = 2 in 1.5..3       // the lid's own sizes stay here
+
+part lid material PLA {
+  plate = rounded_plate(size(80, 76), t: 2, r: 4) on box.body.top
+  vents = cut slot(30, vent_w) on plate.top at [{x: -10}, {x: 10}] through
+}
+```
+
+```
+// design.panda
+design pcb_enclosure "70 x 50 mm circuit board enclosure"
+use "params.panda"
+
+include "parts/pcb.panda"
+include "parts/box.panda"
+include "parts/lid.panda"
+
+assembly { lid slide +z range [0, 40] "Lid removal" }
+check no_overlap(box, lid, pcb)
+```
+
+## What goes where
+
+- **`params.panda` holds only what two or more files share:** the board's size that the box and the lid both follow, the fit clearance, a shared component such as a standard plug. A part's own sizes (its rounding, vent pitch, tab size) are params in its own file. The assembly can still set them per include with `(name: value)`, and an edit to them rebuilds only that part.
+- **Place parts by what they touch, not by numbers.** A part that sits on, in or round another part includes that part's file and goes on its faces: `plate = … on box.body.top`, `posts = … at pcb.mount`. In the assembly, put an include on another part's face: `include "parts/lid.panda" on box.body.top`. For one copy of a feature made several times, give its number: `include "parts/pen_cup.panda" on tray.sockets[2].floor` (copies count from 1, in the order written).
+- **Never copy a number another file can tell you:** a socket's position, the board's height, the box's height. Name the face or feature instead, so that a change in one file carries through to the others.
+
+## `include`
+
+```
+include "parts/gear.panda" (teeth: z_small) as pinion
+include "parts/gear.panda" (teeth: z_large) as wheel at {x: centre} spin 180 / z_large
+```
+
+- The path is relative to the file the line is in.
+- `(name: value, …)` sets the included file's params (and those of the files it `use`s). Values are worked out here, so they can use this file's params and lets. A name the file has no param for is an error (E0567); a value outside the param's range is E0401.
+- `as name`: the part is called `name` here (a file with one part), or its parts are called `name_part` (a file with several). Without `as`, parts keep their names. Part names must be unique across all files (E0201 says which two files clash; add `as`).
+- `at {x, y, z}`, `on face`, `spin deg`, `tilt deg toward +x` place the included parts as they place a feature. Without them the parts stand where their file puts them. Moving an include does not rebuild its parts.
+- A part file can include the part it fits or stands on (`include "box.panda"` in the lid file, then `on box.cavity`, `fit(box, 0.3)`, `skip: box.bosses`). Built alone, the lid file builds the box too; inside the assembly, the box is built once (the same file included twice with the same `as` is one copy).
+- Checks in a part file run for each copy that is included (`single_solid(gear)` becomes `single_solid(pinion)` and `single_solid(wheel)`).
+
+## `use`
+
+`use "params.panda"` brings in another file's params, lets and components (not its parts). Every file that needs the shared sizes uses the same params file, so the assembly and the part files agree. A name defined both here and in the used file is E0201: change it in the used file, or set it per include with `(name: value)`.
+
+## Building and checking
+
+- `panda build design.panda` builds everything; `panda build parts/lid.panda` builds the lid with what it includes. `panda check`, `render`, `drawing` and `mcp` work the same on either. STEP and 3MF exports have every part.
+- The digest tags each included part with its file: `part lid (from parts/lid.panda)`.
+- A problem in a part file is shown at its own file and line, with the `include` line that brought it in: `--> parts/box.panda:9:16` then `= included at design.panda:9`.
+- Only what changed is built again: editing `parts/lid.panda` rebuilds the lid (and the assembly's checks), not the box. Editing a value in `params.panda` rebuilds only the parts that read it.
+
+## When to split
+
+- More than three or four parts, or files over two screens: one file per part, an assembly, a params file.
+- The same part several times with different sizes: one part file, several `include … (…) as …` lines.
+- Keep the assembly short: includes, `assembly`, `hardware`, and the checks across parts. Checks of one part go in its own file.

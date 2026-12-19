@@ -106,7 +106,11 @@ pub struct App {
     pub editor: editor::EditorState,
     /// The last pick from a `MenuFor::Custom` menu: (key, item index).
     pub picked: Option<(String, usize)>,
-    thumb_targets: Vec<crate::viewer::Target>,
+    thumb_targets: Vec<(data::ModelKind, crate::viewer::Target)>,
+    /// Designs opened from `.panda` files, by project id.
+    pub docs: std::collections::HashMap<u32, crate::real::Doc>,
+    /// The "Open file" prompt (a path typed in; there is no native dialog yet).
+    pub open_prompt: Option<String>,
     shot: Option<Shot>,
     frame: u64,
     vt_pending: Option<VtPending>,
@@ -165,6 +169,8 @@ impl App {
             editor: Default::default(),
             picked: None,
             thumb_targets: vec![],
+            docs: Default::default(),
+            open_prompt: None,
             shot: std::env::var("PANDA_SHOT").ok().map(|path| Shot { path, requested: false, done: Default::default() }),
             frame: 0,
             vt_pending: None,
@@ -180,6 +186,26 @@ impl App {
         }
         if let Ok(scene) = std::env::var("PANDA_SCENE") {
             app.scene(ctx, &scene);
+        }
+        // `panda-build design.panda` opens the file; a folder adds its `.panda`
+        // files to Drive. `PANDA_OPEN` does the same (comma separated).
+        let mut paths: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
+        if let Ok(v) = std::env::var("PANDA_OPEN") {
+            paths.extend(v.split(',').filter(|s| !s.trim().is_empty()).map(|s| std::path::PathBuf::from(s.trim())));
+        }
+        for path in paths {
+            if path.is_dir() {
+                let mut files: Vec<_> = std::fs::read_dir(&path)
+                    .map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|e| e == "panda")).collect())
+                    .unwrap_or_default();
+                files.sort();
+                for f in files.iter().rev() {
+                    let _ = app.open_file(f, false);
+                }
+            } else if let Err(e) = app.open_file(&path, true) {
+                eprintln!("panda-build: {e}");
+                app.notify(e);
+            }
         }
         // The tour shows on first launch (`localStorage.tutorialSeen`), never in
         // screenshot runs; `PANDA_TOUR=1` forces it.
@@ -332,7 +358,136 @@ impl App {
         self.active = Some(id);
     }
 
+    /// Add a `.panda` file as a design (its first build starts at once) and,
+    /// with `show`, open it in the editor. A file already open is reused.
+    pub fn open_file(&mut self, path: &std::path::Path, show: bool) -> Result<u32, String> {
+        let path = std::fs::canonicalize(path).map_err(|e| format!("Can't open {}: {e}", path.display()))?;
+        if let Some(p) = self.projects.iter().find(|p| p.file.as_deref() == Some(path.as_path())) {
+            let id = p.id;
+            if show {
+                self.open_design(id);
+            }
+            return Ok(id);
+        }
+        let id = self.projects.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+        let doc = crate::real::Doc::open(id, path.clone()).map_err(|e| format!("Can't read {}: {e}", path.display()))?;
+        let title = path.file_stem().map(|s| s.to_string_lossy().replace(['_', '-'], " ")).unwrap_or_else(|| "Design".into());
+        self.projects.insert(0, Project {
+            id,
+            title,
+            theme: crate::theme::hex(crate::theme::SWATCHES[id as usize % 8].1),
+            edited_min: 0,
+            created_rank: 0,
+            starred: false,
+            working: false,
+            model: doc.kind(),
+            canvas: [220.0, 220.0, 250.0],
+            bed: false,
+            file: Some(path),
+        });
+        self.docs.insert(id, doc);
+        if let Some(v) = std::fs::read_to_string(chats_path(self.docs[&id].path.as_path())).ok().and_then(|t| serde_json::from_str(&t).ok()) {
+            self.editor.chat.load(id, &v);
+        }
+        if show {
+            self.open_design(id);
+        }
+        Ok(id)
+    }
+
+    /// The agent built or wrote `path` for design `id`: refresh it at once, and a
+    /// design with no file yet (a new one) takes it as its file.
+    fn agent_file(&mut self, id: u32, path: &std::path::Path) {
+        let Ok(path) = std::fs::canonicalize(path) else { return };
+        if let Some(d) = self.docs.values_mut().find(|d| d.path == path) {
+            d.touch();
+            return;
+        }
+        let Some(p) = self.projects.iter_mut().find(|p| p.id == id && p.file.is_none()) else { return };
+        let Ok(doc) = crate::real::Doc::open(id, path.clone()) else { return };
+        p.model = doc.kind();
+        p.file = Some(path);
+        self.docs.insert(id, doc);
+        // Its chats are saved beside it from now on.
+        self.editor.chat.mark_dirty(id);
+    }
+
+    /// Collect finished builds, watch files, and swap new models in.
+    fn poll_docs(&mut self, ctx: &Context) {
+        if self.docs.is_empty() {
+            return;
+        }
+        let now = ctx.input(|i| i.time);
+        let mut events = vec![];
+        for d in self.docs.values_mut() {
+            events.extend(d.poll(ctx, now));
+        }
+        // Keep watching the files while idle.
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        for ev in events {
+            match ev {
+                crate::real::Event::Swapped { id, old, new } => {
+                    let named = |d: Option<(String, Option<String>)>| d.map(|(name, desc)| desc.unwrap_or_else(|| name.replace('_', " ")));
+                    let title = named(crate::real::get(new).and_then(|b| b.design.clone()));
+                    let before = named(crate::real::get(old).and_then(|b| b.design.clone()));
+                    if let Some(p) = self.projects.iter_mut().find(|p| p.id == id) {
+                        p.model = new;
+                        p.edited_min = 0;
+                        // The design is named after its `design` line: on the first build, and
+                        // whenever that line changes while the title still follows it (a title
+                        // the user typed themself is kept).
+                        if let Some(title) = title {
+                            let first = matches!(old, data::ModelKind::File { rev: 0, .. });
+                            if first || before.as_deref() == Some(p.title.as_str()) {
+                                p.title = title;
+                            }
+                        }
+                    }
+                    self.forget_model(old);
+                    self.editor.model.rebuilt(old, new);
+                }
+                crate::real::Event::Failed => {}
+                crate::real::Event::Conflict { id } => {
+                    let name = self.docs.get(&id).map(|d| d.file_name()).unwrap_or_default();
+                    self.notify(format!("{name} changed on disk; your unsaved edits are kept (Code tab: Revert to take the file)."));
+                }
+            }
+        }
+    }
+
+    /// Free everything kept for a model that is no longer shown.
+    fn forget_model(&mut self, kind: data::ModelKind) {
+        crate::real::Doc::forget(kind);
+        if let Some(r) = &mut self.renderer {
+            r.forget(kind);
+        }
+        let rs = self.rs.clone();
+        let mut gone = vec![];
+        self.thumb_targets.retain(|(k, t)| {
+            if *k == kind {
+                gone.extend(t.tex);
+                false
+            } else {
+                true
+            }
+        });
+        crate::drive_thumbs::remove(kind);
+        if let Some(rs) = &rs {
+            let mut r = rs.renderer.write();
+            for id in gone {
+                r.free_texture(&id);
+            }
+        }
+        if let Some(rs) = &rs {
+            self.editor.model.forget(kind, rs);
+        }
+    }
+
     pub fn copy_design(&mut self, id: u32) {
+        if self.docs.contains_key(&id) {
+            self.notify("Copy the .panda file to make a copy of a design opened from disk.".into());
+            return;
+        }
         if let Some(p) = self.projects.iter().find(|p| p.id == id).cloned() {
             let nid = self.projects.iter().map(|p| p.id).max().unwrap_or(0) + 1;
             let title = format!("{} (copy)", p.title);
@@ -597,6 +752,85 @@ impl App {
         self.vt.as_mut().unwrap().hero_new = None;
     }
 
+    /// The "Open file" prompt: type a path to a `.panda` file (or a folder of them).
+    fn open_prompt_ui(&mut self, ctx: &Context) {
+        let Some(mut path) = self.open_prompt.take() else { return };
+        let t = theme(ctx);
+        let mut close = false;
+        let mut submit = false;
+        let screen = ctx.content_rect();
+        egui::Area::new(Id::NULL.with("open-prompt-scrim")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+            let r = ui.allocate_rect(screen, Sense::click());
+            ui.painter().rect_filled(screen, 0.0, t.scrim);
+            if r.clicked() {
+                close = true;
+            }
+        });
+        egui::Area::new(Id::NULL.with("open-prompt")).order(egui::Order::Tooltip).anchor(Align2::CENTER_CENTER, vec2(0.0, -60.0)).show(ctx, |ui| {
+            egui::Frame::NONE
+                .fill(t.surface)
+                .stroke(egui::Stroke::new(1.0, t.line2))
+                .corner_radius(widgets::cr(18.0))
+                .inner_margin(egui::Margin::same(20))
+                .shadow(t.shadow_lg()[0])
+                .show(ui, |ui| {
+                    ui.set_width(520.0);
+                    ui.spacing_mut().item_spacing = vec2(8.0, 10.0);
+                    ui.label(egui::RichText::new("Open a .panda file").font(sans(16.0, 650)).color(t.text));
+                    ui.label(egui::RichText::new("A path to a design file, or a folder to add every design in it.").font(sans(12.5, 400)).color(t.muted));
+                    let edit = ui.add(egui::TextEdit::singleline(&mut path).font(crate::theme::mono(13.0, 400)).hint_text("examples/sensor_box.panda").desired_width(f32::INFINITY).margin(vec2(10.0, 8.0)));
+                    if !edit.has_focus() && !edit.lost_focus() {
+                        edit.request_focus();
+                    }
+                    if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        submit = true;
+                    }
+                    ui.horizontal(|ui| {
+                        let pill = |ui: &mut egui::Ui, p: widgets::Pill| {
+                            let w = p.width(ui);
+                            let (r, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
+                            p.show_in(ui, r).clicked()
+                        };
+                        if pill(ui, widgets::Pill::new("Open").primary()) {
+                            submit = true;
+                        }
+                        if pill(ui, widgets::Pill::new("Cancel")) {
+                            close = true;
+                        }
+                    });
+                });
+        });
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            close = true;
+        }
+        if submit {
+            let p = std::path::PathBuf::from(path.trim());
+            if p.is_dir() {
+                let mut n = 0;
+                if let Ok(d) = std::fs::read_dir(&p) {
+                    for e in d.flatten() {
+                        if e.path().extension().is_some_and(|x| x == "panda") && self.open_file(&e.path(), false).is_ok() {
+                            n += 1;
+                        }
+                    }
+                }
+                self.notify(format!("Added {n} design{} from {}.", if n == 1 { "" } else { "s" }, p.display()));
+                return;
+            }
+            match self.open_file(&p, false) {
+                Ok(id) => self.navigate(ctx, Nav::Open(id)),
+                Err(e) => {
+                    self.notify(e);
+                    self.open_prompt = Some(path);
+                }
+            }
+            return;
+        }
+        if !close {
+            self.open_prompt = Some(path);
+        }
+    }
+
     /// `PANDA_ACT` actions, for screenshots of motion (with `PANDA_FREEZE`).
     fn act(&mut self, ctx: &Context, a: &str) {
         let (name, arg) = a.split_once(':').unwrap_or((a, ""));
@@ -735,8 +969,8 @@ fn parse_input() -> Vec<(f64, egui::Event)> {
                 }
                 "down" => button(true),
                 "up" => button(false),
-                // `ms:text:words` (no commas or colons) and `ms:key:Enter`.
-                "text" => egui::Event::Text(f.get(2)?.to_string()),
+                // `ms:text:words` (no commas; colons are kept) and `ms:key:Enter`.
+                "text" => egui::Event::Text(f.get(2..)?.join(":")),
                 "key" | "keyup" => egui::Event::Key { key: egui::Key::from_name(f.get(2)?)?, physical_key: None, pressed: f[1] == "key", repeat: false, modifiers: Default::default() },
                 "wheel" => egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, num(2)), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel },
                 _ => return None,
@@ -786,11 +1020,28 @@ impl eframe::App for App {
             // Thumbnails for every design that has a model.
             let ppp = ctx.pixels_per_point();
             for p in &self.projects {
-                if p.model != data::ModelKind::Empty && !crate::drive_thumbs::has(p.model, p.theme) {
+                // A file's design gets its thumbnail once its first build is in.
+                let ready = match p.model {
+                    data::ModelKind::Empty => false,
+                    data::ModelKind::File { .. } => crate::real::get(p.model).is_some_and(|b| b.parts.iter().any(|q| !q.reference)),
+                    _ => true,
+                };
+                if ready && !crate::drive_thumbs::has(p.model, p.theme) {
                     let (target, size) = renderer.thumbnail(rs, p.model, p.theme, 166.0, ppp.max(1.0) * 1.5);
                     crate::drive_thumbs::set(p.model, p.theme, target.tex.unwrap(), size);
-                    self.thumb_targets.push(target);
+                    self.thumb_targets.push((p.model, target));
                 }
+            }
+        }
+        self.poll_docs(ctx);
+        self.editor.chat.poll(ctx);
+        for (id, path) in std::mem::take(&mut self.editor.chat.files) {
+            self.agent_file(id, &path);
+        }
+        let now = ctx.input(|i| i.time);
+        for (id, chats) in self.editor.chat.saves(now) {
+            if let Some(file) = self.projects.iter().find(|p| p.id == id).and_then(|p| p.file.as_ref()) {
+                save_chats(file, &chats);
             }
         }
         // A captured old page starts its transition this frame.
@@ -877,6 +1128,7 @@ impl eframe::App for App {
                 }
             }
         }
+        self.open_prompt_ui(ctx);
         self.toast_ui(ctx);
         self.vt_overlay(ctx);
         chrome::resize_edges(ctx);
@@ -903,10 +1155,15 @@ impl eframe::App for App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(1560.0, 980.0)));
             }
             // Mount animations (up to ~0.9s for Drive's staggered rise) finish first.
-            // `PANDA_SHOT_DELAY=s` waits longer (a page loading in the Browser tab).
+            // `PANDA_SHOT_DELAY=s` waits longer (a page loading in the Browser tab),
+            // `PANDA_SHOT_MS` holds the shot (for scripted input), and it waits for
+            // any `.panda` build still running.
             let wait = std::env::var("PANDA_SHOT_DELAY").ok().and_then(|v| v.parse().ok()).unwrap_or(1.4);
-            let settled = ctx.input(|i| i.time) - self.started > wait || (widgets::freeze().is_some() && wait <= 1.4);
-            if self.frame > 40 && settled && self.vt_pending.is_none() && !shot.requested {
+            let hold = std::env::var("PANDA_SHOT_MS").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) / 1000.0;
+            let elapsed = ctx.input(|i| i.time) - self.started;
+            let settled = (elapsed > wait || (widgets::freeze().is_some() && wait <= 1.4)) && elapsed >= hold;
+            let building = self.docs.values().any(|d| d.building().is_some() || d.latest.is_none());
+            if self.frame > 40 && settled && !building && self.vt_pending.is_none() && !shot.requested {
                 shot.requested = true;
                 let path = shot.path.clone();
                 let done = shot.done.clone();
@@ -931,5 +1188,27 @@ impl eframe::App for App {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64((next - now).max(0.0)));
         }
         let _ = (Rect::NOTHING, Sense::hover());
+    }
+}
+
+/// Where a design's chats are kept: beside its file, `.panda/<file>.chats.json`
+/// (they travel with the folder).
+pub fn chats_path(file: &std::path::Path) -> std::path::PathBuf {
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    file.parent().unwrap_or(std::path::Path::new(".")).join(".panda").join(format!("{name}.chats.json"))
+}
+
+fn save_chats(file: &std::path::Path, chats: &serde_json::Value) {
+    let path = chats_path(file);
+    let empty = chats["threads"].as_array().is_none_or(|t| t.is_empty());
+    if empty && !path.exists() {
+        return;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let r = std::fs::create_dir_all(path.parent().unwrap())
+        .and_then(|_| std::fs::write(&tmp, serde_json::to_string_pretty(chats).unwrap_or_default()))
+        .and_then(|_| std::fs::rename(&tmp, &path));
+    if let Err(e) = r {
+        eprintln!("panda-build: can't save the chats to {}: {e}", path.display());
     }
 }

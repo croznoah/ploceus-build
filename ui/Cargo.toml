@@ -1,5 +1,7 @@
 # The desktop UI. Its own workspace, so it builds apart from the kernel and
-# language crates (own Cargo.lock and target dir). It shows dummy data for now.
+# language crates (own Cargo.lock and target dir). It links the kernel, language and
+# evaluator by path to open real `.panda` files; panels the kernel does not feed
+# yet (simulation, hardware, chat) still show dummy data.
 [workspace]
 # The browser process builds on its own: cargo build -p panda-browser.
 members = [".", "browser"]
@@ -33,6 +35,18 @@ ureq = "3"
 bzip2 = "0.6"
 tar = "0.4"
 sha1_smol = "1"
+# The kernel, language and evaluator, to open real `.panda` files.
+panda-eval = { path = "../crates/panda-eval" }
+panda-kernel = { path = "../crates/panda-kernel" }
+panda-geom = { path = "../crates/panda-geom" }
+panda-lang = { path = "../crates/panda-lang" }
+
+# The local time (chat timestamps, new design folders' dates).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_SystemInformation"] }
 
 [profile.dev]
 opt-level = 1

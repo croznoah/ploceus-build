@@ -1,0 +1,24 @@
+design cat_stand "Cat phone stand: phone leans on the cat's back, ears and tail show beside it"
+
+// Requirements
+// - holds a phone up to ~75 x 9 mm thick, 150 tall, leaning back 20 deg
+// - front lip stops it sliding; sides open for a charging cable
+// - cat look: ears + cheeks beside the phone, paws at the front, curled tail
+// - stable: does not tip with the phone on; prints as one solid
+
+part phone reference {
+  // side outline (y, z) of a 75 wide phone leaning 20 deg back
+  body = polygon([-10, 14], [-18.5, 17.1], [32.8, 158.1], [41.3, 155], h: 75) at {x: -37.5, y: 0, z: 0} along +x
+}
+
+part cat material PETG {
+  base = polygon([-32, 0, 2], [58, 0, 2], [52, 140, 2], [37, 140, 2], [-10, 14], [-23, 14], [-23, 24, 2], [-32, 24, 2], h: 96) at {x: 48, y: 0, z: 0} along -x
+  cheek_l = add polygon([-66, 98, 8], [-39, 98, 8], [-39, 140], [-42, 134], [-46, 134], [-52, 158, 3], [-66, 140, 4], h: 20) at {x: 0, y: 30, z: 0} along +y
+  cheek_r = add polygon([66, 98, 8], [39, 98, 8], [39, 140], [42, 134], [46, 134], [52, 158, 3], [66, 140, 4], h: 20) at {x: 0, y: 30, z: 0} along +y
+  window = cut polygon([22, 18, 4], [50, 18, 4], [44, 90, 2], [38, 90, 2], depth: 100) at {x: -50, y: 0, z: 0} along +x
+  paw_l =add rounded_box(22, 20, h: 14, r: 8) at {x: -28, y: -38, z: 0}
+  paw_r = add rounded_box(22, 20, h: 14, r: 8) at {x: 28, y: -38, z: 0}
+  tail = add polygon([48, 0], [66, 0], [78, 30, 5], [76, 70, 6], [64, 84, 4], [57, 72, 3], [64, 40, 5], [48, 20], h: 12) at {x: 0, y: 38, z: 0} along +y
+}
+
+check single_solid(cat)

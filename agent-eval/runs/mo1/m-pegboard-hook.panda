@@ -1,0 +1,17 @@
+design headphone_hook "Pegboard hook for over-ear headphones (1/4 inch board, 25.4 mm pitch)"
+// Needs: two pegs 25.4 mm apart fit 6.35 mm holes; arm deep/wide enough for a headband (~30 mm);
+// lip stops headphones sliding off; pegs long enough for a 3-6 mm board; prints as one solid.
+
+param pitch = 25.4
+param arm_len = 85 in 60..120
+param width = 32 in 25..45
+
+part hook material PETG {
+  plate = box(width, 6, h: 60) at {x: 0, y: 3, z: 0}
+  peg_lo = add cylinder(d: 5.9, h: 12) on plate.side(-y) at {x: 0, z: 12}
+  peg_hi = add cylinder(d: 5.9, h: 12) on plate.side(-y) at {x: 0, z: 12 + pitch}
+  arm = add box(width, arm_len, h: 8) at {x: 0, y: 6 + arm_len/2, z: 0}
+  lip = add box(width, 8, h: 32) at {x: 0, y: 6 + arm_len - 4, z: 0}
+}
+
+check single_solid(hook)

@@ -1,0 +1,27 @@
+design sponge_holder "Sponge holder with drip tray"
+// Needs: holds sponge ~100x70x25 mm upright/flat with clearance; water drains through floor slots
+// into a drip tray (removable for emptying); stable, wide base; walls >= 1.6; prints as separate solids.
+
+part sponge reference {
+  body = box(100, 70, h: 25) at {x: 0, y: 0, z: 8.2}
+}
+
+part tray material PETG {
+  body   = rounded_box(size(120, 90), h: 14, r: 4)
+  cavity = cut pocket(inset: 2, depth: 12, r: 2) on body.top
+  rib1   = add box(100, 3, h: 3) on cavity.floor at {x: 0, y: -25}
+  rib2   = add box(100, 3, h: 3) on cavity.floor at {x: 0, y: 25}
+}
+
+part basket material PETG {
+  body   = rounded_box(size(114, 84), h: 36, r: 3) at {x: 0, y: 0, z: 5.2}
+  cavity = cut pocket(inset: 2, depth: 33, r: 2) on body.top
+  s1 = cut box(90, 6, depth: 4) on cavity.floor at {x: 0, y: -20} through
+  s2 = cut box(90, 6, depth: 4) on cavity.floor at {x: 0, y: 0} through
+  s3 = cut box(90, 6, depth: 4) on cavity.floor at {x: 0, y: 20} through
+  grip = cut box(40, 4, depth: 6) on body.side(+y) at {z: 28} through wall
+}
+
+check min_wall(tray) >= 1.6
+check min_wall(basket) >= 1.6
+check volume(basket.cavity) >= 200 ml

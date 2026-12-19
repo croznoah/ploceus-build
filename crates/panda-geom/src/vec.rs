@@ -62,12 +62,15 @@ impl Vec3 {
     pub fn distance(self, o: Vec3) -> f64 {
         (self - o).length()
     }
+    #[inline]
     pub fn lerp(self, o: Vec3, t: f64) -> Vec3 {
         self + (o - self) * t
     }
+    #[inline]
     pub fn min(self, o: Vec3) -> Vec3 {
         v3(self.x.min(o.x), self.y.min(o.y), self.z.min(o.z))
     }
+    #[inline]
     pub fn max(self, o: Vec3) -> Vec3 {
         v3(self.x.max(o.x), self.y.max(o.y), self.z.max(o.z))
     }
@@ -133,6 +136,7 @@ ops!(Vec2, x, y);
 
 impl Index<usize> for Vec3 {
     type Output = f64;
+    #[inline]
     fn index(&self, i: usize) -> &f64 {
         match i {
             0 => &self.x,

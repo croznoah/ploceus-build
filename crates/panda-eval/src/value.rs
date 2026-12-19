@@ -36,15 +36,48 @@ pub enum Value {
 pub struct FaceSel {
     pub feature: String,
     pub roles: Option<Vec<String>>,
+    /// One copy of a feature made several times (`posts[2]`), counted from 1.
+    pub copy: Option<u32>,
 }
 
 impl FaceSel {
+    /// The faces of `name` (which may pick a copy: `posts[2]`).
+    pub fn of(name: &str, roles: Option<Vec<String>>) -> FaceSel {
+        let (feature, copy) = split_copy(name);
+        FaceSel { feature: feature.to_string(), roles, copy }
+    }
     pub fn show(&self) -> String {
-        match &self.roles {
+        let f = match self.copy {
+            Some(k) => format!("{}[{k}]", self.feature),
             None => self.feature.clone(),
-            Some(r) => format!("{}.{}", self.feature, r.join(",")),
+        };
+        match &self.roles {
+            None => f,
+            Some(r) => format!("{f}.{}", r.join(",")),
         }
     }
+    /// Whether a face tag is one of these faces.
+    pub fn has(&self, t: &panda_kernel::Tag) -> bool {
+        t.feature == self.feature && is_copy(t.instance, self.copy) && self.roles.as_ref().is_none_or(|r| r.contains(&t.role))
+    }
+}
+
+/// A feature's name and the copy it picks: `posts[2]` is copy 2 of `posts`. A feature value
+/// names one copy this way.
+pub fn split_copy(name: &str) -> (&str, Option<u32>) {
+    if let Some(b) = name.strip_suffix(']')
+        && let Some((n, k)) = b.rsplit_once('[')
+        && let Ok(k) = k.parse()
+    {
+        return (n, Some(k));
+    }
+    (name, None)
+}
+
+/// Whether the instance numbered `number` (0 for a feature made once) is copy `k` (any, when
+/// none is picked).
+pub fn is_copy(number: u32, k: Option<u32>) -> bool {
+    k.is_none_or(|k| number == k || (number == 0 && k == 1))
 }
 
 /// Edges on a face of `a` (and, with `b`, where it meets a face of `b`), optionally only
@@ -77,6 +110,9 @@ pub struct Shape {
 #[derive(Clone, Debug)]
 pub enum ShapeKind {
     Prism(Profile),
+    /// A box given by its size along each world axis (`box(x: 2, y: 60, z: 3)`): the same
+    /// solid however it is placed; it grows out of a face along the face's axis.
+    Sized { x: f64, y: f64, z: f64 },
     /// Inset copy of the face it is placed on.
     Pocket { inset: f64, r: f64 },
     /// A round shape about the placement normal, from its radius at the face (`r0`) to its

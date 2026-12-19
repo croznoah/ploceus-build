@@ -1,0 +1,104 @@
+// Standard reference parts: screws and nuts, at their maximum (envelope) sizes.
+//
+// Frame for screws: the underside of the head (the bearing face) at z = 0, the head up (+z),
+// the shank down (-z), `l` long (the nominal length, measured from under the head). Placed
+// `on lid.top at …` a screw stands with its head on that face and its shank going in.
+// Frame for nuts: the nut standing on z = 0, axis along z, flats facing +y and -y.
+
+// ---------------------------------------------------------------------------------------
+// Hexagon socket head cap screws, ISO 4762
+// Source: ISO 4762:1997(E), Table 1 "Dimensions" (iTeh preview of the standard's pages).
+//   https://cdn.standards.iteh.ai/samples/24643/ff479778e7af4f3eb742ad5ca38881f2/ISO-4762-1997.pdf
+//   head dia dk max (plain head), head height k max, shank ds max, socket s nom, socket
+//   depth t min:
+//          dk     k     ds    s     t
+//   M2     3.80  2.00  2.00  1.5   1
+//   M2.5   4.50  2.50  2.50  2     1.1
+//   M3     5.50  3.00  3.00  2.5   1.3
+//   M4     7.00  4.00  4.00  3     2
+//   M5     8.50  5.00  5.00  4     2.5
+component socket_head_screw_m2(l) {
+  head   = cylinder(d: 3.8, h: 2)
+  socket = cut hex(af: 1.5, depth: 1) on head.top
+  shank  = add cylinder(d: 2, h: l) on head.bottom
+}
+component socket_head_screw_m2_5(l) {
+  head   = cylinder(d: 4.5, h: 2.5)
+  socket = cut hex(af: 2, depth: 1.1) on head.top
+  shank  = add cylinder(d: 2.5, h: l) on head.bottom
+}
+component socket_head_screw_m3(l) {
+  head   = cylinder(d: 5.5, h: 3)
+  socket = cut hex(af: 2.5, depth: 1.3) on head.top
+  shank  = add cylinder(d: 3, h: l) on head.bottom
+}
+component socket_head_screw_m4(l) {
+  head   = cylinder(d: 7, h: 4)
+  socket = cut hex(af: 3, depth: 2) on head.top
+  shank  = add cylinder(d: 4, h: l) on head.bottom
+}
+component socket_head_screw_m5(l) {
+  head   = cylinder(d: 8.5, h: 5)
+  socket = cut hex(af: 4, depth: 2.5) on head.top
+  shank  = add cylinder(d: 5, h: l) on head.bottom
+}
+
+// ---------------------------------------------------------------------------------------
+// Hexagon socket button head screws, ISO 7380-1 (the standard covers M3 to M16 only)
+// Source: Fabory (fastener maker and distributor), product pages "Hexagon socket button head
+//   screw ISO 7380-1 Steel Zinc plated 010.9", "Dimensions" tables:
+//   https://www.fabory.com/en_GB/hexagon-socket-button-head-screw-iso-7380-1-steel-zinc-plated-010-9-m3x10-sku/p/07151030010
+//   https://www.fabory.com/en_GB/hexagon-socket-button-head-screw-iso-7380-1-steel-zinc-plated-010-9-m4x10-sku/p/07151040010
+//   https://www.fabory.com/en_GB/hexagon-socket-button-head-screw-iso-7380-1-steel-zinc-plated-010-9-m5x10-sku/p/07151050010
+//          dk max  k max  s
+//   M3     5.7     1.65   2
+//   M4     7.6     2.2    2.5
+//   M5     9.5     2.75   3
+// The domed head is modelled as its cylinder envelope, dk x k. No socket depth is given, so
+// the socket is not cut.
+component button_head_screw_m3(l) {
+  head  = cylinder(d: 5.7, h: 1.65)
+  shank = add cylinder(d: 3, h: l) on head.bottom
+}
+component button_head_screw_m4(l) {
+  head  = cylinder(d: 7.6, h: 2.2)
+  shank = add cylinder(d: 4, h: l) on head.bottom
+}
+component button_head_screw_m5(l) {
+  head  = cylinder(d: 9.5, h: 2.75)
+  shank = add cylinder(d: 5, h: l) on head.bottom
+}
+
+// ---------------------------------------------------------------------------------------
+// Hexagon nuts, style 1, ISO 4032 (the ISO standard for the nuts DIN 934 covered; DIN 934's
+// own table was not consulted, so these are ISO 4032's sizes)
+// Source: ISO 4032:1999(E), Table 1 "Preferred threads" (iTeh preview of the standard's pages).
+//   https://cdn.standards.iteh.ai/samples/26382/0f8d850e82f741f5b13e5ed78b236426/ISO-4032-1999.pdf
+//   across flats s (nom = max), height m max:
+//          s      m
+//   M2     4.00   1.60
+//   M2.5   5.00   2.00
+//   M3     5.50   2.40
+//   M4     7.00   3.2
+//   M5     8.00   4.7
+// The bore is the thread's nominal diameter.
+component hex_nut_m2() {
+  body = hex(af: 4, h: 1.6)
+  bore = cut hole(d: 2) on body.top through
+}
+component hex_nut_m2_5() {
+  body = hex(af: 5, h: 2)
+  bore = cut hole(d: 2.5) on body.top through
+}
+component hex_nut_m3() {
+  body = hex(af: 5.5, h: 2.4)
+  bore = cut hole(d: 3) on body.top through
+}
+component hex_nut_m4() {
+  body = hex(af: 7, h: 3.2)
+  bore = cut hole(d: 4) on body.top through
+}
+component hex_nut_m5() {
+  body = hex(af: 8, h: 4.7)
+  bore = cut hole(d: 5) on body.top through
+}

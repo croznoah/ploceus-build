@@ -1,0 +1,22 @@
+design mountain_bookends "Pair of mountain-range bookends"
+// Needs: upright mountain silhouette, 12 mm thick, 120 wide, ~125 tall (holds paperbacks ~110 tall)
+// Wide, deep base (110 mm) so books' weight keeps it stable; feels chunky.
+// Books sit on base in front (+y) of the upright.
+
+param thick = 12 in 8..20
+param base_d = 110 in 80..140
+
+let ridge = [[-60, 0], [60, 0], [60, 20], [36, 82, 2], [22, 58, 2], [-8, 125, 2], [-30, 85, 2], [-42, 96, 2], [-60, 30]]
+
+part left material PETG {
+  wall = polygon(ridge, h: thick) at {x: 0, y: 0, z: 0} along +y
+  base = add box(120, base_d, h: 8) at {x: 0, y: base_d / 2, z: 0}
+}
+
+part right material PETG {
+  wall = polygon(ridge, h: thick) at {x: 140, y: 0, z: 0} along +y
+  base = add box(120, base_d, h: 8) at {x: 140, y: base_d / 2, z: 0}
+}
+
+check single_solid(left, right)
+check height(left) <= 130

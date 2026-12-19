@@ -1,0 +1,30 @@
+design coaster_set "Four 90 mm round coasters and a stacking holder"
+
+// Requirements:
+// - 4 round coasters, 90 mm across, 5 mm thick (stack 20 mm)
+// - holder: floor 3 mm, wall 2.5 mm, 1 mm clearance a side, wall taller than the stack
+// - finger notch in the wall so the stack can be pinched/lifted out
+// - holder stands flat, prints as one solid
+
+param coaster_d = 90 in 60..120
+param coaster_t = 5 in 3..8
+param clr = 1 in 0.5..2
+param wall = 2.5 in 1.6..4
+param floor_t = 3 in 2..6
+let inner_d = coaster_d + 2*clr
+let stack_h = 4*coaster_t
+
+part holder material PETG {
+  body   = cylinder(d: inner_d + 2*wall, h: floor_t + stack_h + 4)
+  cavity = cut cylinder(d: inner_d, h: stack_h + 4) on body.top
+  notch  = cut box(32, 10, h: 20) at {x: 0, y: -46, z: floor_t + 8}
+}
+
+part c1 material cork { d = cylinder(d: coaster_d, h: coaster_t) at {x: 0, y: 0, z: floor_t} }
+part c2 material cork { d = cylinder(d: coaster_d, h: coaster_t) at {x: 0, y: 0, z: floor_t + coaster_t} }
+part c3 material cork { d = cylinder(d: coaster_d, h: coaster_t) at {x: 0, y: 0, z: floor_t + 2*coaster_t} }
+part c4 material cork { d = cylinder(d: coaster_d, h: coaster_t) at {x: 0, y: 0, z: floor_t + 3*coaster_t} }
+
+check single_solid(holder)
+check min_wall(holder) >= 1.6
+check gap(c2, holder) >= 0.5

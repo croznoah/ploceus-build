@@ -1,0 +1,14 @@
+design shared "Shared sizes: the plug every module uses and the socket grid"
+// One plug for all modules: round, d 15.6 into socket d 16 (0.2 mm a side), 8 mm deep.
+param socket_d = 16 in 10..30
+param socket_depth = 8.5 in 4..10
+param plug_d = 15.6 in 8..29
+param plug_h = 8 in 4..10
+param tray_t = 12 in 10..20
+let pitch = 46
+let socket_pts = [{x: -69, y: -23}, {x: -23, y: -23}, {x: 23, y: -23}, {x: 69, y: -23}, {x: -69, y: 23}, {x: -23, y: 23}, {x: 23, y: 23}, {x: 69, y: 23}]
+
+component plug(d, h) {
+  stem = cylinder(d: d, h: h)
+  tip = chamfer stem.top.edges 0.8
+}

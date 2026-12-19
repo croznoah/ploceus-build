@@ -1,0 +1,21 @@
+design tablet_stand "Kitchen tablet stand for recipes"
+// Needs: holds a ~10in tablet (250x175, up to 10 mm thick incl. case) in landscape,
+// leaning back ~70 deg, readable at counter height; front lip stops it sliding;
+// wide base + rear brace so it doesn't tip; gap in lip for charging cable; wipe-clean, one solid.
+param width = 220 in 150..280
+
+part stand material PETG {
+  // side view (y, z)
+  body = polygon([-30, 0], [120, 0], [120, 6], [42, 100], [48.5, 118.1], [41, 120.8], [0, 8], [-12, 8], [-12, 24], [-20, 24], [-30, 8], h: width) at {x: width/2, y: 0, z: 0} along -x
+  win_r = cut polygon([58, 10], [106, 10], [58, 68], h: 85) at {x: width/2 + 1, y: 0, z: 0} along -x
+  win_l = cut polygon([58, 10], [106, 10], [58, 68], h: 85) at {x: -width/2 - 1, y: 0, z: 0} along +x
+  cable = cut box(40, 30, h: 40) at {x: 0, y: -16, z: 14}
+  soft = fillet outside 1.5
+}
+
+part tablet reference dropped {
+  glass = box(250, 9, h: 175) at {x: 0, y: -6.5, z: 32} tilt 20 toward +y
+}
+
+check single_solid(stand)
+check min_wall(stand) >= 1.6

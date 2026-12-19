@@ -1,0 +1,30 @@
+design cat_phone_stand "Cat phone stand"
+
+// Requirements:
+// - holds a phone (up to ~80 mm wide, 10 mm thick with case) leaning back ~15 deg
+// - cat face on the front, ears, tail; soft rounded look
+// - stable: tips back only past 10 deg; charge cable can reach phone bottom (open slot floor gap)
+// - walls >= 1.6, one solid
+
+param slot_w = 11 in 9..14
+
+part cat material PLA {
+  body  = rounded_box(size(100, 70), h: 42, r: 14)
+  slot  = cut slot(82, slot_w, depth: 30) on body.top at {y: 10} tilt 15 toward -y
+  cable = cut slot(14, 8, depth: 31) on body.side(+y) at {z: 13}
+  ears  = add cone(d1: 22, d2: 4, h: 18) on body.top at [{x: -33, y: -22}, {x: 33, y: -22}]
+  tail  = add cylinder(d: 9, h: 28) on body.top at {x: 40, y: 25} tilt 20 toward +x
+  eyes  = cut hole(d: 7, depth: 1.5) on body.side(-y) at [{x: -20, z: 26}, {x: 20, z: 26}]
+  nose  = add sphere(d: 7) on body.side(-y) at {z: 18}
+  whisk = cut slot(12, 1.5, depth: 1) on body.side(-y) at [{x: -24, z: 12}, {x: 24, z: 12}]
+  soft  = fillet edges(body.top, body) 2
+}
+
+part phone reference {
+  ph = box(76, 8.5, h: 160) on cat.slot.floor
+}
+
+check looks("cat from the front: round head-like body, two pointed ears, eyes, nose, whiskers, tail")
+check tip_angle(cat, with: phone) >= 10 deg
+check single_solid(cat)
+check min_wall(cat) >= 1.6

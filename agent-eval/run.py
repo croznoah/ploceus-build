@@ -66,6 +66,9 @@ def workspace(task: dict, run_dir: Path) -> Path:
     (ws / "bin" / "panda").symlink_to(PANDA)
     if task.get("start"):
         shutil.copy(ROOT / task["start"], ws / "design.panda")
+    # A design in several files: the folder's contents, with its main file as design.panda.
+    if task.get("start_dir"):
+        shutil.copytree(ROOT / task["start_dir"], ws, dirs_exist_ok=True)
     return ws
 
 
@@ -101,8 +104,9 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         "--settings", json.dumps({"showThinkingSummaries": True}),
     ]
     if system is None and getattr(args, "build_tool", True):
-        # The agent's `build` tool: digest and views in one result (kit/panda_mcp.py).
-        cfg = {"mcpServers": {"panda": {"command": "python3", "args": [str(ROOT / "kit" / "panda_mcp.py"), str(PANDA)]}}}
+        # The agent's `build` tool: digest and views in one result (`panda mcp`, the Rust port of
+        # kit/panda_mcp.py; its results are the same bytes).
+        cfg = {"mcpServers": {"panda": {"command": str(PANDA), "args": ["mcp"]}}}
         cmd += ["--mcp-config", json.dumps(cfg)]
         i = cmd.index("--allowedTools")
         cmd.insert(i + 1, "mcp__panda__build")
@@ -248,7 +252,7 @@ def measure(ws: Path) -> dict | None:
         parts.append({"name": p["name"], "size": size, "lo": p["lo"], "hi": p["hi"], "volume": p["volume"],
                       "solids": p.get("solids"), "voids": p.get("voids"), "holes": p.get("through_holes"),
                       "fill": p["volume"] / max(size[0] * size[1] * size[2], 1e-9)})
-    return {"errors": d["errors"], "warnings": d["warnings"], "parts": parts}
+    return {"errors": d["errors"], "warnings": d["warnings"], "parts": parts, "codes": [x["code"] for x in d.get("diags", [])]}
 
 
 def pick(m: dict, sel) -> list[dict]:
@@ -281,6 +285,9 @@ def check(c: dict, ms: list[dict], ws: Path) -> str | None:
     what = c.get("what")
     if what == "errors":
         return None if m["errors"] == 0 else f"{m['errors']} build errors"
+    if what == "no_code":
+        n = m.get("codes", []).count(c["code"])
+        return None if n == 0 else f"{n}x {c['code']}"
     if what == "parts":
         n = len(m["parts"])
         return None if lo <= n <= hi else f"{n} parts, want {lo}..{hi}"
@@ -313,12 +320,14 @@ JUDGE = """You review CAD designs made by another agent from a user's requests, 
 have the `panda` tool: `panda build design.panda` prints a digest (add `--look` to also draw the views to look.png) (sizes, coordinates, volumes, holes through),
 `panda render design.panda out.png` draws four labelled views you then look at with Read (add `--section y=0`
 to cut it open, cut material shows red; `--highlight feature` to colour one feature; `--view front` for one big
-view), and `panda probe design.panda x,y,z` tells whether a point is inside the material. Load the
+view), and `panda probe design.panda x,y,z` tells whether a point is inside the material. Run each `panda` command
+on its own from the current folder: commands joined with `;`, `&&`, pipes or loops, and other programs, are refused.
+Read and list files with the Read and Glob tools (a design may include files under parts/). Load the
 `panda-shapes` skill only if you need to understand the language.
 
 Requests the user made, in order:
 {requests}
-
+{reply}
 Inspect the final design.panda: render it, cut it open where it matters, probe if useful. Judge it as the user would
 when they print or use it:
 - every explicit requirement is met (dimensions within about 5%, counts, positions, features present and where they
@@ -326,7 +335,10 @@ when they print or use it:
 - it is recognisably the object asked for and would do its job (a handle can be held, a lid fits its box, holes go
   where screws would go, nothing floats unattached unless parts are separate on purpose);
 - loose requests ("a mug") may be met by any sensible design; do not fail it for choices the user left open;
-- parts marked `reference` stand in for bought objects (a board, a phone): they are not made, but the design must fit them.
+- parts marked `reference` stand in for bought objects (a board, a phone): they are not made, but the design must fit them;
+- where the designer departed from a request and told the user why, check the reason yourself: if the request as
+  written really could not work and the change keeps what it was for, that is not a problem; if it could have been met,
+  or the reason is wrong, it is.
 
 Answer with only a JSON object on the last line, nothing after it:
 {{"verdict": "pass" or "fail", "problems": ["each concrete problem, short"]}}"""
@@ -353,7 +365,7 @@ def panda_files(ws: Path) -> list[Path]:
     return [f.relative_to(ws) for f in ws.rglob("*.panda") if f.name != "design.panda" and ".claude" not in f.parts]
 
 
-def judge(task: dict, ws: Path, args, steps: list[str] | None = None, model: str | None = None, kind: str = "judge") -> dict:
+def judge(task: dict, ws: Path, args, steps: list[str] | None = None, model: str | None = None, kind: str = "judge", reply: str = "") -> dict:
     """An independent reviewer: renders, cuts open and probes the design, returns a verdict.
     kind "judge" grades the finished task; kind "review" is part of the agent loop."""
     if not (ws / "design.panda").exists():
@@ -373,10 +385,11 @@ def judge(task: dict, ws: Path, args, steps: list[str] | None = None, model: str
     sysf = jws / "judge.md"
     sysf.write_text("You are a careful, fair CAD design reviewer.")
     reqs = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(steps))
-    events, secs = run_agent(task, jws, args, prompt=JUDGE.format(requests=reqs), system=sysf, tools="Read,Glob,Bash,Skill",
+    said = f"\nThe designer's last reply to the user (its claims are to be checked, not trusted):\n{reply.strip()[-3000:]}\n" if reply.strip() else ""
+    events, secs = run_agent(task, jws, args, prompt=JUDGE.format(requests=reqs, reply=said), system=sysf, tools="Read,Glob,Bash,Skill",
                              model=model or args.judge_model, effort="medium", budget=1.0)
     s = summarize(events)
-    reply = s.get("reply", "")
+    reply = s.get("reply", "")  # the judge's own
     verdict = {"verdict": "fail", "problems": ["judge gave no verdict"], "raw": reply[-500:]}
     for line in reversed(reply.strip().splitlines()):
         line = line.strip().strip("`")
@@ -388,6 +401,8 @@ def judge(task: dict, ws: Path, args, steps: list[str] | None = None, model: str
                 pass
     verdict["cost"] = s.get("cost")
     verdict["renders"] = s.get("renders")
+    if s.get("denied"):
+        verdict["denied"] = s["denied"]
     return verdict
 
 
@@ -430,7 +445,7 @@ def run_one(task, rep, args, out_dir):
             g["notes"].append(why)
             g["parts_ok"] = False
     if task.get("judge") and not args.no_judge:
-        v = judge(task, ws, args)
+        v = judge(task, ws, args, reply=s.get("reply", ""))
         g["judge"] = v
         if v.get("verdict") != "pass":
             g["parts_ok"] = False

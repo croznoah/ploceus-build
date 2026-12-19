@@ -24,6 +24,11 @@ pub fn set(kind: ModelKind, theme: Color32, tex: TextureId, size: Vec2) {
     THUMBS.with(|t| t.borrow_mut().insert(key(kind, theme), (tex, size)));
 }
 
+/// Forget every thumbnail of a model (an old build of a file).
+pub fn remove(kind: ModelKind) {
+    THUMBS.with(|t| t.borrow_mut().retain(|k, _| k.0 != kind));
+}
+
 pub fn has(kind: ModelKind, theme: Color32) -> bool {
     THUMBS.with(|t| t.borrow().contains_key(&key(kind, theme)))
 }

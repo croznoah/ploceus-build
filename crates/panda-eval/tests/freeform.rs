@@ -49,6 +49,23 @@ fn lofts_and_spline_outlines() {
     assert!((q / 8.0 - 1249.434089).abs() < 1e-5, "{}", q / 8.0);
 }
 
+/// Lofts whose sides lean out over the face below from a cap edge lying on it (a rounded
+/// top over a sharp foot), or whose cap runs past that face's edge: the sides touch the face
+/// only along the cap's edge, they do not cross it.
+#[test]
+fn lofts_leaning_over_the_face_below() {
+    for (base, base_vol, loft, at) in [
+        ("box(40, 40, h: 10)", 16000.0, "loft(rect(20, 10), rect(20, 20, r: 6), h: 15)", "{x: 0}"),
+        ("box(40, 40, h: 10)", 16000.0, "loft(rect(40, 20), rect(20, 20, r: 6), h: 15)", "{x: 5, y: 5}"),
+        ("box(40, 40, h: 10)", 16000.0, "loft(circle(d: 40), rect(50, 25), h: 15)", "{x: 5, y: 5}"),
+        ("cylinder(d: 40, h: 10)", PI * 4000.0, "loft(circle(d: 30), rect(40, 20), h: 15)", "{x: 5, y: 5}"),
+    ] {
+        let src = format!("part a {{\n  base = {base}\n  top = add {loft} on base.top at {at}\n}}\npart b {{\n  body = {loft}\n}}\n");
+        let m = clean(&src);
+        close(volume(&m, "a"), base_vol + volume(&m, "b"));
+    }
+}
+
 #[test]
 fn drafted_features() {
     let t = 3f64.to_radians().tan();
@@ -120,4 +137,33 @@ fn lofts_keep_analytic_faces() {
     let with = cav.replace("MOUTH", "mouth = cut cylinder(d: 16, depth: 13) on body.top");
     let without = cav.replace("  MOUTH\n", "");
     close(volume(&clean(&with), "p"), volume(&clean(&without), "p"));
+}
+
+#[test]
+fn shells_of_sweeps_and_lofts() {
+    // A tube swept along a path with a round bend, open at both ends: radii 10 and 8.5
+    // along the path (Pappus).
+    let src = "part tube {\n  body = sweep(circle(d: 20), along: path([0, 0, 0], [0, 0, 40], [50, 0, 40], r: 20))\n  walls = shell body.bottom, body.top 1.5\n}\n";
+    let m = clean(src);
+    let len = 20.0 + PI * 10.0 + 30.0;
+    close(volume(&m, "tube"), PI * (100.0 - 72.25) * len);
+    // A loft that is really a cone frustum, open at the top.
+    let src = "part cup {\n  body = loft(circle(d: 40), circle(d: 20), h: 30)\n  walls = shell body.top 2\n}\n";
+    let m = clean(src);
+    let shift = 2.0 * (1.0f64 + 1.0 / 9.0).sqrt();
+    let r = |z: f64| 20.0 - z / 3.0 - shift;
+    let frustum = |h: f64, r1: f64, r2: f64| PI * h / 3.0 * (r1 * r1 + r1 * r2 + r2 * r2);
+    close(volume(&m, "cup"), frustum(30.0, 20.0, 10.0) - frustum(28.0, r(2.0), r(30.0)));
+}
+
+#[test]
+fn shells_keep_thin_parts_solid() {
+    // A 2 mm rib on a box shelled at 1.5 mm: the rib comes out solid.
+    let src = "part p {\n  body = box(60, 40, h: 20)\n  rib = add box(2, 40, h: 10) on body.top\n  walls = shell body.bottom 1.5\n}\n";
+    let m = clean(src);
+    close(volume(&m, "p"), 48000.0 + 800.0 - 57.0 * 37.0 * 18.5);
+    // Two pockets 2 mm apart hollow as one.
+    let src = "part p {\n  body = box(60, 40, h: 20)\n  a = cut box(20, 20, depth: 10) on body.top at {x: -11}\n  c = cut box(20, 20, depth: 10) on body.top at {x: 11}\n  walls = shell body.bottom 1.5\n}\n";
+    let m = clean(src);
+    close(volume(&m, "p"), 48000.0 - 8000.0 - (57.0 * 37.0 * 18.5 - 45.0 * 23.0 * 10.0));
 }

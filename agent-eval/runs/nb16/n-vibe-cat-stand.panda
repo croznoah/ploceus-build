@@ -1,0 +1,19 @@
+design cat_stand "Cat phone stand: phone leans in the cat's head slot"
+
+// Needs: phone up to 80 x 11 mm (with case) leans back ~15 deg in a slot, charging cable runs
+// under it through a hole in the base, cat face + ears readable, stable, prints as one solid.
+param slot_w = 12 in 10..16     // phone + case thickness + clearance
+param head_w = 120 in 100..140
+
+part cat material PLA {
+  body   = rounded_box(size(head_w, 48), h: 34, r: 10)
+  ear_l  = add polygon([-60, 0], [-44, 0], [-52, 20, 1.5], h: 14) at {x: 0, y: -22, z: 34} along +y
+  ear_r  = add polygon([44, 0], [60, 0], [52, 20, 1.5], h: 14) at {x: 0, y: -22, z: 34} along +y
+  phone_slot = cut slot(86, slot_w, depth: 22) on body.top tilt 15 toward -y
+  cable  = cut box(20, 10, depth: 30) on body.bottom at {y: -4}
+  eyes   = cut hole(d: 8, depth: 1.5) on body.side(-y) at [{x: -26, z: 22}, {x: 26, z: 22}]
+  nose   = add cylinder(d: 6, h: 1.5) on body.side(-y) at {x: 0, z: 14}
+}
+
+check single_solid(cat)
+check min_wall(cat) >= 1.6

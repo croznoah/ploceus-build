@@ -23,18 +23,76 @@ struct Placed {
     area: f64,
     /// Set for a round face: features stand on its surface, facing out from the axis.
     round: Option<RoundPlace>,
+    /// Set for a sphere or torus: features stand on it, facing out from its centre or tube.
+    ball: Option<BallPlace>,
     /// A straight-sided flat face's corners, in `frame`'s x and y.
     outline: Option<Vec<panda_geom::Vec2>>,
 }
 
-/// A face named by `on`: flat, or round (a cylinder or cone).
+/// A face named by `on`: flat, round (a cylinder or cone), or a sphere or torus.
 enum Target {
     Flat(FacePlace),
     Round(RoundPlace),
+    Ball(BallPlace),
+}
+
+/// A sphere or torus as a placement target: the points `axis.origin + radial(a) major +
+/// n(a, lat) minor`, with radial(a) round the axis frame's z from its x and n the normal,
+/// tilted `lat` from radial(a) towards z. A sphere has `major` 0 and its axis along the
+/// part's z (angles are longitude and latitude); a torus keeps its own axis.
+#[derive(Clone, Copy, Debug)]
+struct BallPlace {
+    axis: Frame,
+    major: f64,
+    minor: f64,
+    convex: bool,
+    /// The direction from the centre (sphere) or the tube's middle (torus) to the middle of
+    /// a part-way face, as (angle, lat); None for a face all the way round.
+    mid: Option<(f64, f64)>,
+    /// How far the faces reach in lat (or round the tube): a spot outside is off them.
+    lat_range: (f64, f64),
+}
+
+impl BallPlace {
+    fn sphere(&self) -> bool {
+        self.major == 0.0
+    }
+    /// The frame on the surface at angle `a` round the axis and `lat` up from the equator:
+    /// z along the outward normal, x round the axis (east), y up the meridian (north).
+    fn frame_at(&self, a: f64, lat: f64) -> Frame {
+        let f = &self.axis;
+        let radial = f.x * a.cos() + f.y * a.sin();
+        let east = f.x * -a.sin() + f.y * a.cos();
+        let n = radial * lat.cos() + f.z * lat.sin();
+        let north = f.z * lat.cos() - radial * lat.sin();
+        let origin = f.origin + radial * self.major + n * self.minor;
+        if self.convex { Frame { origin, x: east, y: north, z: n } } else { Frame { origin, x: -east, y: north, z: -n } }
+    }
+    /// The spot a feature takes without `at`: the middle of a part-way face, the top of a
+    /// whole sphere, the outside of a whole torus at angle 0.
+    fn default_spot(&self) -> (f64, f64) {
+        self.mid.unwrap_or(if self.sphere() { (0.0, std::f64::consts::FRAC_PI_2) } else { (0.0, 0.0) })
+    }
+    /// The smallest radius the surface bends with at `lat` (for how far a feature's foot
+    /// falls away from its tangent plane); the saddle side of a torus counts its tube only.
+    fn bend(&self, lat: f64) -> f64 {
+        let around = (self.major + self.minor * lat.cos()) / lat.cos();
+        if around > 0.0 && lat.cos().abs() > 1e-9 { self.minor.min(around) } else { self.minor }
+    }
 }
 
 impl Ev {
     pub fn part(&mut self, p: &Part) -> PartModel {
+        self.part_from(p, None)
+    }
+
+    /// Build a part; with `keys` (one per feature line, see `cache`), start after the last line
+    /// whose part-so-far is in the rebuild cache, and keep the part after each line built.
+    pub(crate) fn part_from(&mut self, p: &Part, keys: Option<&[crate::cache::Key]>) -> PartModel {
+        // `body = std.raspberry_pi_4b(…)`: a part from the standard library (see `stdparts`).
+        if let Some(pm) = self.std_part(p) {
+            return pm;
+        }
         let mut pm = PartModel {
             name: p.name.name.clone(),
             reference: p.modifiers.iter().any(|(k, _)| k.name == "reference"),
@@ -48,13 +106,37 @@ impl Ev {
             last_volume: None,
             added: Vec::new(),
             threads: Vec::new(),
+        water: None,
+            settles: None,
+            measured: std::sync::OnceLock::new(),
         };
-        for f in &p.features {
+        let mark = self.diags.len();
+        let keys = keys.filter(|k| k.len() == p.features.len());
+        let mut start = 0;
+        if let Some(keys) = keys
+            && let Some((i, (done, diags))) = keys.iter().enumerate().rev().find_map(|(i, k)| crate::cache::get_feature(*k).map(|c| (i, c)))
+        {
+            pm = done;
+            self.diags.extend(diags);
+            start = i + 1;
+        }
+        for (i, f) in p.features.iter().enumerate().skip(start) {
+            self.run_feature(&mut pm, &p.name.name, f);
+            if let Some(keys) = keys {
+                crate::cache::put_feature(keys[i], &pm, &self.diags[mark..]);
+            }
+        }
+        pm
+    }
+
+    /// Build one feature line into the part and record its report.
+    pub(crate) fn run_feature(&mut self, pm: &mut PartModel, part_name: &str, f: &Feature) {
+        {
             let t = Instant::now();
-            let path = format!("{}.{}", p.name.name, f.name.name);
+            let path = format!("{}.{}", part_name, f.name.name);
             pm.last_extent = None;
             pm.last_volume = None;
-            let (summary, status) = match self.feature(&mut pm, f) {
+            let (summary, status) = match self.feature(pm, f) {
                 Ok(s) => (s, Status::Ok),
                 Err((summary, Fail::Cascade(dep))) => {
                     pm.failed.push(f.name.name.clone());
@@ -77,7 +159,6 @@ impl Ev {
             let extent = if matches!(status, Status::Ok) { pm.last_extent.take() } else { None };
             pm.features.push(FeatureReport { name: f.name.name.clone(), summary, status, volume, ms: t.elapsed().as_secs_f64() * 1e3, extent });
         }
-        pm
     }
 
     /// Build one feature into the part. Returns the digest summary, or the summary and the failure.
@@ -97,6 +178,8 @@ impl Ev {
                     ));
                 };
                 let summary = sh.desc.clone();
+                let notes = crate::text::notes(&sh, &format!("{}.{name}", pm.name), shape.span);
+                self.diags.extend(notes);
                 let r = self.build_feature(pm, name, *mode, &sh, clauses, f.span);
                 match r {
                     Ok(extra) => Ok(format!("{summary}{extra}")),
@@ -149,7 +232,23 @@ impl Ev {
                 Ok((ev.eval(e, Some(pm), false)?, e.span))
             };
             match kw {
-                "on" => on = Some(val(self)?),
+                "on" => {
+                    on = Some(val(self)?);
+                    // `x.facing(-z)` reads as "the face facing down"; when several do, a copy
+                    // goes on each, which is rarely what was meant.
+                    if let (Some(e), Some((Value::Faces(_, fname, roles), _))) = (&c.value, &on)
+                        && roles.len() > 1
+                        && let ExprKind::Call { callee, .. } = &e.kind
+                        && let ExprKind::Field { field, .. } = &callee.kind
+                        && field.name == "facing"
+                    {
+                        let list = roles.iter().map(|r| format!("`{fname}.{r}`")).collect::<Vec<_>>().join(", ");
+                        self.diags.push(
+                            Diag::warning("W0551", format!("`{name}` goes on {} faces of `{fname}` that face that way ({list}): one copy on each", roles.len()), e.span)
+                                .fix(format!("if it belongs on one of them, name that face (`on {fname}.{}`)", roles[0])),
+                        );
+                    }
+                }
                 "at" => at = Some(val(self)?),
                 "up_to" => up_to = Some(val(self)?),
                 "tilt" => tilt = Some(val(self)?),
@@ -193,22 +292,60 @@ impl Ev {
         // Where: one placement per face instance named by `on` (or the part origin).
         let mut targets: Vec<Placed> = Vec::new();
         match &on {
-            None => targets.push(Placed { frame: Frame::WORLD, lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: None, outline: None }),
+            None => targets.push(Placed { frame: Frame::WORLD, lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: None, ball: None, outline: None }),
             Some((v, s)) => {
                 for t in self.targets(pm, v, *s)? {
                     targets.push(match t {
-                        Target::Flat(fp) => Placed { frame: fp.frame, lo: fp.lo, hi: fp.hi, area: fp.area, round: None, outline: fp.outline.clone() },
+                        Target::Flat(fp) => Placed { frame: fp.frame, lo: fp.lo, hi: fp.hi, area: fp.area, round: None, ball: None, outline: fp.outline.clone() },
+                        Target::Ball(bp) => {
+                            let (a, lat) = bp.default_spot();
+                            Placed { frame: bp.frame_at(a, lat), lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: None, ball: Some(bp), outline: None }
+                        }
                         Target::Round(rp) => {
                             let rp = canonical(rp);
-                            Placed { frame: rp.frame_at(rp.mid.dot(rp.axis.y).atan2(rp.mid.dot(rp.axis.x)), (rp.h0 + rp.h1) / 2.0), lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: Some(rp), outline: None }
+                            Placed { frame: rp.frame_at(rp.mid.dot(rp.axis.y).atan2(rp.mid.dot(rp.axis.x)), (rp.h0 + rp.h1) / 2.0), lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: Some(rp), ball: None, outline: None }
                         }
                     });
                 }
             }
         }
-        // `at`: points on each placement face.
+        // `at`: points on each placement face. On several flat faces at once, each point goes
+        // on the faces it lies within, when every point lies within one (`on tabs.top at tabs`,
+        // one hole per tab); otherwise every point goes on every face.
+        let inside = |t: &Placed, p: Vec3| {
+            let l = t.frame.to_local(p);
+            l.x >= t.lo.x - 1e-6 && l.x <= t.hi.x + 1e-6 && l.y >= t.lo.y - 1e-6 && l.y <= t.hi.y + 1e-6
+        };
+        let mut pair = false;
+        if let Some((v, s)) = &at
+            && on.is_some()
+            && targets.len() > 1
+            && targets.iter().all(|t| t.ball.is_none() && t.round.is_none())
+        {
+            let mut per: Vec<Vec<bool>> = Vec::new();
+            for t in &targets {
+                let n = t.frame.z;
+                let raw = self.points(pm, v, *s, &t.frame)?;
+                per.push(raw.into_iter().map(|p| inside(t, p - n * n.dot(p - t.frame.origin))).collect());
+            }
+            let k = per.iter().map(|x| x.len()).min().unwrap_or(0);
+            pair = k > 0 && per.iter().all(|x| x.len() == k) && (0..k).all(|i| per.iter().any(|x| x[i])) && per.iter().any(|x| x.iter().any(|b| !b));
+        }
         let mut frames: Vec<(Frame, &Placed)> = Vec::new();
         for t in &targets {
+            if let Some(bp) = &t.ball {
+                if matches!(sh.kind, ShapeKind::Pocket { .. }) {
+                    return Err(Fail::D(Diag::error("E0534", "a pocket follows a flat face; this face is curved", on.as_ref().unwrap().1).fix("cut a box or slot of the size you want instead")));
+                }
+                let spots = match &at {
+                    None => vec![t.frame],
+                    Some((v, s)) => ball_frames(bp, v, *s)?,
+                };
+                for fr in spots {
+                    frames.push((fr, t));
+                }
+                continue;
+            }
             if let Some(rp) = &t.round {
                 if matches!(sh.kind, ShapeKind::Pocket { .. }) {
                     return Err(Fail::D(Diag::error("E0534", "a pocket follows a flat face; this face is round", on.as_ref().unwrap().1).fix("cut a box or slot of the size you want instead")));
@@ -253,6 +390,9 @@ impl Ev {
                 }
             };
             for p in pts {
+                if pair && !inside(t, p) {
+                    continue;
+                }
                 frames.push((Frame { origin: p, ..t.frame }, t));
             }
         }
@@ -371,24 +511,64 @@ impl Ev {
                 lean_dirs.push(d);
                 // Rotate the frame about the axis in the face square to d.
                 let axis = fr.z.cross(d).normalized();
-                let ang = if cutting_mode { -theta } else { theta };
+                // A cutter on a face (or `along`) drills in, down its flipped axis, so its far end is
+                // the bottom; one placed by coordinates stands at its point and reaches up like an
+                // added shape, its far end the top.
+                let ang = if cutting_mode && (on.is_some() || free) { -theta } else { theta };
                 let rot = |v: Vec3| v * ang.cos() + axis.cross(v) * ang.sin() + axis * (axis.dot(v) * (1.0 - ang.cos()));
                 *fr = Frame { origin: fr.origin, x: rot(fr.x), y: rot(fr.y), z: rot(fr.z) };
             }
             lean = theta.tan();
         }
         let _ = cutting_mode;
+        // A snap hook points its hook `toward` a direction along the face it stands on.
+        let snap = matches!(&sh.kind, ShapeKind::Freeform(f) if matches!(f.as_ref(), crate::freeform::Spec::Snap(_)));
+        if snap {
+            let Some((dv, ds)) = &toward else {
+                return Err(Fail::D(
+                    Diag::error("E0577", "which way does the hook point? a snap hook needs `toward`", span)
+                        .fix("add `toward +y` (along the face it stands on: the side its catch is on, out through the wall's window or under the ledge it grips)"),
+                ));
+            };
+            let dir = match dv {
+                Value::Dir(d) => {
+                    let sign = if d.starts_with('-') { -1.0 } else { 1.0 };
+                    match d.trim_start_matches(['+', '-']) {
+                        "x" => Vec3::X * sign,
+                        "y" => Vec3::Y * sign,
+                        _ => Vec3::Z * sign,
+                    }
+                }
+                other => return Err(Fail::D(Diag::error("E0538", format!("`toward` takes a direction like +x or -y, got {}", other.describe()), *ds))),
+            };
+            for (fr, _) in frames.iter_mut() {
+                let d = dir - fr.z * dir.dot(fr.z);
+                if d.length() < 1e-6 {
+                    return Err(Fail::D(
+                        Diag::error("E0538", format!("`toward` points along the arm (straight out of the face it stands on, {}): the hook points sideways, along the face", world_dir_name(fr.z)), *ds)
+                            .fix("pick a direction along the face: the side the catch is on"),
+                    ));
+                }
+                let x = d.normalized();
+                *fr = Frame { origin: fr.origin, x, y: fr.z.cross(x), z: fr.z };
+            }
+        } else if tilt.is_none()
+            && let Some((_, ds)) = &toward
+        {
+            return Err(Fail::D(Diag::error("E0538", "`toward` goes with `tilt` (which way to lean) or a snap hook (which way it points)", *ds).fix("e.g. `tilt 20 toward +x`, or leave it out")));
+        }
 
         // An outline placed `along` a level direction is drawn as seen from the side: its
         // second coordinate is up (+z) whichever way it runs. Where the frame would point it
         // down, extrude the same slab from its far end instead (the outline then reads upright).
-        let upright = free && spin.is_none() && tilt.is_none() && matches!(sh.kind, ShapeKind::Prism(_));
+        let upright = free && spin.is_none() && tilt.is_none() && matches!(sh.kind, ShapeKind::Prism(_) | ShapeKind::Sized { .. });
         let flip_up = |fr: &Frame| upright && fr.y.dot(Vec3::Z) < -0.5;
         let flipped = |start: &Frame, len: f64| Frame { origin: start.origin + start.z * len, x: start.x, y: -start.y, z: -start.z };
         // Profile in each frame.
         let profile_for = |t: &Placed, fr: &Frame| -> R<(Profile, Frame)> {
             match &sh.kind {
                 ShapeKind::Prism(p) => Ok((p.clone(), *fr)),
+                ShapeKind::Sized { x, y, z } => Ok((Profile::rect(axis_size(*x, *y, *z, fr.x, span)?, axis_size(*x, *y, *z, fr.y, span)?), *fr)),
                 ShapeKind::Component { .. } | ShapeKind::Fit { .. } | ShapeKind::Freeform(_) => Ok((comp_profile.clone().unwrap_or_else(|| Profile::circle(1.0, "side")), *fr)),
                 // Revolved shapes build their own profile; this one only fixes the frame.
                 ShapeKind::Cone { r0, .. } => Ok((Profile::circle(*r0, "side"), *fr)),
@@ -438,10 +618,12 @@ impl Ev {
         // into a cut), the outline as written at the face.
         let taper = match &draft {
             None => None,
-            Some((v, ds)) => Some(crate::freeform::draft_taper(v, *ds, &sh.kind, frames.iter().any(|(f, _)| flip_up(f)))?),
+            Some((v, ds)) => Some(crate::freeform::draft_taper(v, *ds, &sh.kind)?),
         };
         let mut tools: Vec<Body> = Vec::new();
         let mut insts: Vec<Inst> = Vec::new();
+        // Where lettering stands, for joining it to its face without a general boolean.
+        let mut text_at: Vec<Frame> = Vec::new();
         let multi = frames.len() > 1;
         let mut extra = String::new();
         for (k, (fr, t)) in frames.iter().enumerate() {
@@ -451,6 +633,14 @@ impl Ev {
             // that much further (the inside of a bore curves the other way).
             let ext = profile_extent(&profile);
             let sag = match &t.round {
+                None if let Some(bp) = &t.ball => {
+                    // Curved both ways: the foot falls away all round, by as much as the
+                    // tightest bend there over the feature's reach.
+                    let lat = (fr.origin - bp.axis.origin).dot(bp.axis.z).clamp(-bp.minor, bp.minor) / bp.minor;
+                    let r = bp.bend(lat.asin());
+                    let w = ext.length();
+                    if w >= r - 1e-6 { r } else { r - (r * r - w * w).max(0.0).sqrt() + 1e-3 }
+                }
                 None => 0.0,
                 Some(rp) => {
                     let r = rp.radius_at((fr.origin - rp.axis.origin).dot(rp.axis.z));
@@ -477,19 +667,49 @@ impl Ev {
                 None => ext.length(),
             };
             let sag = sag + if lean > 0.0 { reach * lean + 1e-3 } else { 0.0 };
+            if crate::text::is_text(sh) {
+                if t.round.is_some() {
+                    return Err(crate::text::round_face(span));
+                }
+                text_at.push(fr);
+            }
             let tool = if let Some(cb) = &comp {
                 // Added: stands on the face, its +z out of it. Cut: sunk into the face, its +z
                 // going in (turned over about its x axis).
                 // A sweep or loft on a round face starts that much lower, so it meets it.
-                let sunk = if matches!(sh.kind, ShapeKind::Freeform(_)) && t.round.is_some() && !cutting { Frame { origin: fr.origin - fr.z * sag, ..fr } } else { fr };
+                let sunk = if matches!(sh.kind, ShapeKind::Freeform(_)) && (t.round.is_some() || t.ball.is_some()) && !cutting { Frame { origin: fr.origin - fr.z * sag, ..fr } } else { fr };
                 if let ShapeKind::Freeform(spec) = &sh.kind
                     && let crate::freeform::Spec::Thread { d, pitch, len, real, size } = spec.as_ref()
                 {
                     pm.threads.push(crate::checks::ThreadRec::new(name, size, *d, *pitch, *real, cutting, &fr, sh.h.unwrap_or(*len)));
                 }
-                cb.placed(&if cutting && !fit { fr.flipped() } else { sunk })
+                // Not on a face and not `along`: like an added shape and like a plain cutter,
+                // it stands at its point and reaches up +z.
+                cb.placed(&if cutting && !fit && (on.is_some() || free) { fr.flipped() } else { sunk })
             } else if cutting {
                 let revolved = matches!(sh.kind, ShapeKind::Revolve { .. } | ShapeKind::Ball { .. } | ShapeKind::Dome { .. });
+                // Both a depth and `through`: the depth is dropped. Say so, the two ask for
+                // different cuts.
+                // Only where it matters: plain `through` (`through wall` stops at the wall anyway)
+                // and a depth short of the part's own size that way.
+                let across = pm.body.as_ref().and_then(|b| b.bounds()).map_or(0.0, |(lo, hi)| {
+                    let d = hi - lo;
+                    (d.x * fr.z.x).abs() + (d.y * fr.z.y).abs() + (d.z * fr.z.z).abs()
+                });
+                // Material past the depth, straight in from the placement point: the depth would
+                // have stopped short of it, `through` cuts it.
+                let beyond = |h: f64| {
+                    pm.body.as_ref().is_some_and(|b| (0..12).any(|k| crate::inside_body(b, fr.origin - fr.z * (h + 0.5 + (across - h) * k as f64 / 11.0))))
+                };
+                if let (Some((false, ts)), Some(h), false) = (through, sh.h, revolved)
+                    && h < across - 0.5
+                    && beyond(h)
+                {
+                    self.diags.push(
+                        Diag::warning("W0550", format!("`{name}` gives a depth ({} mm) and `through`: it is cut through everything in its way and the depth is not used", trim(h)), ts)
+                            .fix("keep one: the depth (its `depth:` or `h:`) for a blind cut that stops there, or `through` (`through wall` for one wall only) and no depth"),
+                    );
+                }
                 let depth = match through {
                     _ if revolved => 0.0,
                     Some((false, _)) if free => 2.0 * free_through,
@@ -498,6 +718,7 @@ impl Ev {
                         b.map_or(1000.0, |(lo, hi)| (hi - lo).length() + 2.0 * MARGIN)
                     }
                     Some((true, ts)) => self.wall(pm, &fr, profile_extent(&profile), sag, ts)?,
+                    None if let ShapeKind::Sized { x, y, z } = sh.kind => axis_size(x, y, z, fr.z, span)?,
                     None => sh.h.ok_or_else(|| {
                         Fail::D(Diag::error("E0507", "how deep? this cut has no depth", span).fix("add `depth: <length>` to the shape, or `through`"))
                     })?,
@@ -518,8 +739,14 @@ impl Ev {
                             (Frame { origin: fr.origin - fr.z * depth, ..fr }, depth + margin + sag)
                         };
                         if flip_up(&fr) {
+                            // Built from its far end: the outline as written lies at the face,
+                            // `len - depth` up from that end, and the draft runs the other way.
                             let names = ExtrudeNames { feature: name, top: "floor", bottom: "opening" };
-                            extrude(&flipped(&start, len), &profile, len, &names).map_err(|e| kernel(e, span))?
+                            match taper {
+                                Some(t) => panda_kernel::extrude_drafted(&flipped(&start, len), &profile, len, t, len - (fr.origin - start.origin).dot(fr.z), &names),
+                                None => extrude(&flipped(&start, len), &profile, len, &names),
+                            }
+                            .map_err(|e| kernel(e, span))?
                         } else {
                             match taper {
                                 Some(t) => panda_kernel::extrude_drafted(&start, &profile, len, -t, (fr.origin - start.origin).dot(fr.z), &names),
@@ -532,8 +759,9 @@ impl Ev {
             } else {
                 let h = match (&up_to, sh.h) {
                     _ if matches!(sh.kind, ShapeKind::Revolve { .. } | ShapeKind::Dome { .. }) => 0.0,
-                    // A first-feature ball stands on z = 0; elsewhere it is centred on its spot.
-                    _ if let ShapeKind::Ball { r } = sh.kind => if matches!(mode, Mode::Base) || pm.body.is_none() { r } else { 0.0 },
+                    // A first-feature ball with no point given stands on z = 0 (or on the face it is
+                    // put on); a ball given a point (`at {x, y, z}`) is centred there, first or not.
+                    _ if let ShapeKind::Ball { r } = sh.kind => if (matches!(mode, Mode::Base) || pm.body.is_none()) && !(on.is_none() && at.is_some()) { r } else { 0.0 },
                     (Some((v, s)), _) => {
                         let target = self.faces(pm, v, *s)?;
                         let tp = target[0].frame;
@@ -544,6 +772,7 @@ impl Ev {
                         h
                     }
                     (None, Some(h)) => h,
+                    (None, None) if let ShapeKind::Sized { x, y, z } = sh.kind => axis_size(x, y, z, fr.z, span)?,
                     (None, None) => {
                         return Err(Fail::D(Diag::error("E0509", "how tall? this shape has no height", span).fix("add `h: <length>` to the shape, or `up_to <face>`")));
                     }
@@ -554,7 +783,11 @@ impl Ev {
                         let start = Frame { origin: fr.origin - fr.z * sag, ..fr };
                         if flip_up(&fr) {
                             let names = ExtrudeNames { feature: name, top: "bottom", bottom: "top" };
-                            extrude(&flipped(&start, h + sag), &profile, h + sag, &names).map_err(|e| kernel(e, span))?
+                            match taper {
+                                Some(t) => panda_kernel::extrude_drafted(&flipped(&start, h + sag), &profile, h + sag, -t, h, &names),
+                                None => extrude(&flipped(&start, h + sag), &profile, h + sag, &names),
+                            }
+                            .map_err(|e| kernel(e, span))?
                         } else {
                             match taper {
                                 Some(t) => panda_kernel::extrude_drafted(&start, &profile, h + sag, t, sag, &ExtrudeNames::new(name)),
@@ -573,7 +806,7 @@ impl Ev {
                 }
             }
             let mut inst = instance(&tool, fr, cutting, if multi { k as u32 + 1 } else { 0 });
-            if t.round.is_none() && on.is_some() {
+            if t.round.is_none() && t.ball.is_none() && on.is_some() {
                 inst.entry = (fr.origin, t.frame.z * if fr.z.dot(t.frame.z) < 0.0 { -1.0 } else { 1.0 });
             }
             insts.push(inst);
@@ -648,6 +881,7 @@ impl Ev {
             }
         }
         // Combine tools, then apply to the body.
+        let tools_n = tools.len();
         let mut tool = tools.remove(0);
         for t in tools {
             tool = boolean(&tool, &t, BoolOp::Union).map_err(|e| kernel(e, span))?;
@@ -659,6 +893,9 @@ impl Ev {
         });
         let known = pm.features.iter().rev().find(|f| matches!(f.status, Status::Ok)).and_then(|f| f.volume);
         let before = pm.body.as_ref().map(|b| (known.unwrap_or_else(|| mass_props(b).volume), b.shells.len()));
+        // The added shape's size, to judge how well it joins (W0516).
+        let tool_mp = (matches!(mode, Mode::Add) && !pm.reference && text_at.is_empty() && pm.body.is_some()).then(|| mass_props(&tool));
+        let mut joint = None;
         let new_body = match (mode, pm.body.take()) {
             (Mode::Base, _) | (_, None) => tool,
             (m, Some(body)) => {
@@ -667,8 +904,14 @@ impl Ev {
                     Mode::Cut => BoolOp::Subtract,
                     _ => BoolOp::Intersect,
                 };
-                match boolean(&body, &tool, op) {
-                    Ok(b) => b,
+                let fast = if tools_n == 1 && text_at.len() == 1 { crate::text::imprint(&body, sh, &text_at[0], name, op) } else { None };
+                match fast.map_or_else(|| boolean(&body, &tool, op), Ok) {
+                    Ok(b) => {
+                        if let Some(mp) = &tool_mp {
+                            joint = crate::joint::barely_joined(mp, &body, &b, name);
+                        }
+                        b
+                    }
                     Err(e) => {
                         pm.body = Some(body);
                         return Err(kernel(e, span));
@@ -691,12 +934,84 @@ impl Ev {
                         .path(format!("{}.{name}", pm.name))
                         .fix("place it on a face of the part (`on …`), or check its position"),
                 );
+            } else if let Some(j) = joint {
+                self.diags.push(
+                    Diag::warning("W0516", format!("`{name}` joins the rest of `{}` only {}: about {} mm wide where it is {} mm thick, it snaps off there when printed", pm.name, j.how, trim(j.width), trim(j.thick)), span)
+                        .path(format!("{}.{name}", pm.name))
+                        .fix("sink it into what it should join (overlap by its thickness or more), or put it `on` that face so it sits flat against it; a tilted plate meets a wall along an edge unless it reaches into the wall"),
+                );
+            }
+        }
+        // Material added across the mouth of an opening cut earlier (a tab over the lower half
+        // of a cable hole): a flat face of the new feature that borders the cut's faces and
+        // lies square to the cut's axis caps part of it.
+        if matches!(mode, Mode::Add) && !pm.reference {
+            let b = &new_body;
+            let mut capped: Vec<String> = Vec::new();
+            for (fi, f) in b.faces.iter().enumerate() {
+                if f.tag.feature != name {
+                    continue;
+                }
+                let panda_geom::Surface::Plane { frame: pf } = b.surface_of(FaceId(fi as u32)) else { continue };
+                // Merged with a face that was there (the face it stands on): not a cap.
+                if f.merged.iter().any(|m| m.feature != name) {
+                    continue;
+                }
+                for l in &f.loops {
+                    for c in &b.loops[l.ix()].coedges {
+                        for g in b.edge_faces(b.coedges[c.ix()].edge) {
+                            let t = &b.faces[g.ix()].tag;
+                            if t.feature == name || capped.contains(&t.feature) {
+                                continue;
+                            }
+                            let Some(fi2) = pm.feats.iter().find(|x| x.name == t.feature) else { continue };
+                            let opening = fi2.instances.first().is_some_and(|i| i.faces.iter().any(|(r, _)| r == "opening" || r == "bore"));
+                            // Added inside the cut's own room (a divider in a pocket, a flat in a
+                            // bore) fills it on purpose; outside it, in front of its mouth, it caps it.
+                            let inside = match (pm.last_extent, pm.features.iter().find(|r| r.name == t.feature).and_then(|r| r.extent)) {
+                                (Some((a0, a1)), Some((c0, c1))) => {
+                                    let m = (a0 + a1) * 0.5;
+                                    (0..3).all(|k| m[k] >= c0[k] - 1e-6 && m[k] <= c1[k] + 1e-6)
+                                }
+                                _ => false,
+                            };
+                            // A sliver over the edge of a wide mouth (an ear on a planter's rim)
+                            // blocks nothing: only a cap over a real share of the opening counts.
+                            let share = match tag_box(b, &t.feature, t.instance) {
+                                Some((c0, c1)) => {
+                                    let d = c1 - c0;
+                                    let ax = [pf.z.x.abs(), pf.z.y.abs(), pf.z.z.abs()];
+                                    let k = (0..3).max_by(|&i, &j| ax[i].total_cmp(&ax[j])).unwrap_or(2);
+                                    let dims = [d.x, d.y, d.z];
+                                    let mouth: f64 = (0..3).filter(|&i| i != k).map(|i| dims[i]).product();
+                                    panda_kernel::mass::face_area(b, FaceId(fi as u32)) / mouth.max(1e-9)
+                                }
+                                None => 1.0,
+                            };
+                            if opening && !inside && share >= 0.04 && !pm.added.contains(&t.feature) && fi2.instances.iter().any(|i| i.frame.z.dot(pf.z).abs() > 1.0 - 1e-6) && caps(b, FaceId(fi as u32), g, b.coedges[c.ix()].edge) {
+                                capped.push(t.feature.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            if !capped.is_empty() {
+                let names: Vec<String> = capped.iter().map(|c| format!("`{c}`")).collect();
+                self.diags.push(
+                    Diag::warning("W0518", format!("`{name}` covers part of the opening of {}", names.join(", ")), span)
+                        .path(format!("{}.{name}", pm.name))
+                        .fix("what goes through that opening (a cable, a plug, a screw) is blocked where this sits: move one of them clear (compare their [x … y … z …] ranges), or cut the opening again after this feature if it should go through it too"),
+                );
             }
         }
         // A blind cut that also opens through some other face (a hole running out of the
         // end of a block, a slot breaking into a cavity) is often a mistake: say which.
         let mut breaks: Vec<String> = Vec::new();
-        if matches!(mode, Mode::Cut) && on.is_some() && through.is_none() {
+        // Features added on their own (a boss, a post, a rib) that a blind cut broke into,
+        // other than the ones it was placed on: (feature, copy labels).
+        let mut into: Vec<(String, Vec<String>)> = Vec::new();
+        let mut entered: Vec<String> = Vec::new();
+        if matches!(mode, Mode::Cut) && on.is_some() {
             let starts: Vec<Vec3> = frames.iter().map(|(f, _)| f.origin).collect();
             let b = &new_body;
             for (fi, f) in b.faces.iter().enumerate() {
@@ -717,11 +1032,98 @@ impl Ev {
                             // The face it was cut into holds the start point of some instance.
                             let entry = starts.iter().any(|p| b.surface_of(g).implicit(*p).is_some_and(|(v, gr)| v.abs() <= 1e-6 * gr.length().max(1.0)));
                             let label = gf.tag.to_string();
-                            if !entry && !breaks.contains(&label) {
-                                breaks.push(label);
+                            if entry {
+                                if !entered.contains(&gf.tag.feature) {
+                                    entered.push(gf.tag.feature.clone());
+                                }
+                            } else if !breaks.contains(&label) {
+                                breaks.push(label.clone());
+                                // Coming out through a flat end square to the cut, with no floor
+                                // left (a bore as deep as the body and its hub): not a nick.
+                                let out_end = matches!(b.surface_of(g), panda_geom::Surface::Plane { frame } if frames.iter().any(|(f, _)| frame.z.dot(f.z).abs() > 1.0 - 1e-6))
+                                    && !b.faces.iter().any(|h| h.tag.feature == name && h.tag.role == "floor");
+                                if through.is_none() && !pm.reference && !out_end && pm.added.iter().skip(1).any(|a| *a == gf.tag.feature) {
+                                    match into.iter_mut().find(|(f, _)| *f == gf.tag.feature) {
+                                        Some((_, ls)) => ls.push(label),
+                                        None => into.push((gf.tag.feature.clone(), vec![label])),
+                                    }
+                                }
                             }
                         }
                     }
+                }
+            }
+        }
+        // Only where the cut reaches into the feature's room (not one that stops at its face,
+        // only uncovering it).
+        let reach = pm.last_extent;
+        into.retain(|(f, _)| {
+            let theirs = pm.features.iter().find(|r| r.name == *f).and_then(|r| r.extent);
+            let deep = match (reach, theirs) {
+                (Some((a0, a1)), Some((b0, b1))) => (0..3).all(|k| a1[k].min(b1[k]) - a0[k].max(b0[k]) > 0.05),
+                _ => true,
+            };
+            deep && !entered.contains(f)
+        });
+        if !into.is_empty() {
+            let what: Vec<String> = into.iter().map(|(f, ls)| format!("`{f}` ({})", ls.join(", "))).collect();
+            self.diags.push(
+                Diag::warning("W0517", format!("`{name}` cuts into {}, which {} added on {} own", what.join(", "), if into.len() == 1 { "was" } else { "were" }, if into.len() == 1 { "its" } else { "their" }), span)
+                    .path(format!("{}.{name}", pm.name))
+                    .fix("a cut that breaks into a boss, post or rib usually weakens it or leaves a sliver: move or shrink the cut to clear it (the digest's [x … y … z …] ranges of both say by how much); if it is meant to, cut it on purpose with a feature placed on that face"),
+            );
+        }
+        // A cut `through` comes out somewhere by design. Say so only when one copy of it went
+        // through separate pieces of material (both walls of a box, a plate and a rib under
+        // it): its faces fall in more than one connected group.
+        let mut pieces = 0usize;
+        if through.is_some() && matches!(mode, Mode::Cut) {
+            breaks.clear();
+            let b = &new_body;
+            let mut by_copy: std::collections::BTreeMap<u32, Vec<usize>> = Default::default();
+            for (fi, f) in b.faces.iter().enumerate() {
+                if f.tag.feature == name {
+                    by_copy.entry(f.tag.instance).or_default().push(fi);
+                }
+            }
+            for faces in by_copy.values() {
+                // Union-find over the copy's faces, joined where they share an edge.
+                let mut root: Vec<usize> = (0..faces.len()).collect();
+                fn find(r: &mut [usize], i: usize) -> usize {
+                    let mut i = i;
+                    while r[i] != i {
+                        r[i] = r[r[i]];
+                        i = r[i];
+                    }
+                    i
+                }
+                let at = |fi: usize| faces.iter().position(|&g| g == fi);
+                let mut exits: Vec<String> = Vec::new();
+                for (k, &fi) in faces.iter().enumerate() {
+                    for l in &b.faces[fi].loops {
+                        for c in &b.loops[l.ix()].coedges {
+                            let e = b.coedges[c.ix()].edge;
+                            for g in b.edge_faces(e) {
+                                match at(g.ix()) {
+                                    Some(j) => {
+                                        let (x, y) = (find(&mut root, k), find(&mut root, j));
+                                        root[x] = y;
+                                    }
+                                    None => {
+                                        let label = b.faces[g.ix()].tag.to_string();
+                                        if !exits.contains(&label) {
+                                            exits.push(label);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                let n = (0..faces.len()).filter(|&i| find(&mut root, i) == i).count();
+                if n > 1 && n > pieces {
+                    pieces = n;
+                    breaks = exits;
                 }
             }
         }
@@ -784,12 +1186,19 @@ impl Ev {
         if matches!(mode, Mode::Add) && on.is_none() && before.is_some() && !pm.reference {
             const NEAR: f64 = 3.0;
             let g = crate::feature_gaps(&new_body, name, &pm.added, NEAR);
-            let touches: Vec<&str> = g.iter().filter(|(_, d, _)| *d < 0.03).map(|(n, _, _)| n.as_str()).collect();
+            let touches: Vec<&str> = g.iter().filter(|(_, d, _, _)| *d < 0.03).map(|(n, _, _, _)| n.as_str()).collect();
             // Only gaps of air: across a wall the nearest face of another feature is its far
             // side, and that is not a miss. The gap's midpoint is outside the material then.
             let dir = v3(0.31, 0.52, 0.795).normalized();
             let solid = |p: Vec3| ray_hits(&new_body, p, dir).len() % 2 == 1;
-            let near: Vec<&(String, f64, Vec3)> = g.iter().filter(|(_, d, p)| *d >= 0.03 && !solid(*p)).collect();
+            // A gap something modelled sits in (a vent slat between a clip's jaws, a card in its
+            // slot) is there on purpose.
+            let held = |p: Vec3| {
+                self.parts.iter().filter(|q| q.reference).filter_map(|q| q.body.as_ref()).any(|b| ray_hits(b, p, dir).len() % 2 == 1)
+            };
+            // Only faces that face each other across air (not a ridge's underside beside a
+            // skirt's rim, both facing down).
+            let near: Vec<(String, f64, Vec3)> = g.iter().filter(|(_, d, p, facing)| *d >= 0.03 && *facing && !solid(*p) && !held(*p)).map(|(n, d, p, _)| (n.clone(), *d, *p)).collect();
             if !near.is_empty() {
                 let list: Vec<String> = near.iter().map(|(n, d, p)| format!("{} mm short of `{n}` near ({}, {}, {})", trim((d * 100.0).round() / 100.0), trim((p.x * 10.0).round() / 10.0), trim((p.y * 10.0).round() / 10.0), trim((p.z * 10.0).round() / 10.0))).collect();
                 let t = if touches.is_empty() { String::new() } else { format!("touches `{}`; ", touches.join("`, `")) };
@@ -797,7 +1206,7 @@ impl Ev {
                 self.diags.push(
                     Diag::warning("W0526", format!("`{name}` stops {} without touching it", list.join(", ")), span)
                         .path(format!("{}.{name}", pm.name))
-                        .fix("if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face"),
+                        .fix("if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about"),
                 );
             }
         }
@@ -915,7 +1324,13 @@ impl Ev {
             })
             .collect();
         let placed = if placed.is_empty() { String::new() } else { format!(" {}", placed.join(" ")) };
-        let breaks = if breaks.is_empty() { String::new() } else { format!(", also opens through {}", breaks.join(", ")) };
+        let breaks = if breaks.is_empty() {
+            String::new()
+        } else if through.is_some() {
+            format!(", cuts {pieces} separate pieces of material (its faces meet {})", breaks.join(", "))
+        } else {
+            format!(", also opens through {}", breaks.join(", "))
+        };
         // Which way a countersunk or counterbored hole takes its screw: the head side.
         let mut heads = String::new();
         if let ShapeKind::Hole { head: Head::Csk { .. } | Head::Cbore { .. }, .. } = sh.kind {
@@ -935,8 +1350,55 @@ impl Ev {
     /// `fillet <edges> <size>` / `chamfer <edges> <size>`.
     #[allow(clippy::too_many_arguments)]
     fn dress(&mut self, pm: &mut PartModel, name: &str, kind: &str, edges: &panda_lang::ast::Expr, size: &panda_lang::ast::Expr, clauses: &[Clause], span: Span) -> R<String> {
-        if let Some(c) = clauses.first() {
-            return Err(Fail::D(Diag::error("E0530", format!("`{kind}` takes no `{}`", c.kw.name), c.kw.span).fix(format!("write `{name} = {kind} <edges> <size>`"))));
+        // `fillet rib.top full`: the whole face, side to side.
+        if matches!(&size.kind, panda_lang::ast::ExprKind::Name(n) if n == "full") && kind != "shell" {
+            if kind != "fillet" {
+                return Err(Fail::D(Diag::error("E0544", format!("a {kind} has no `full` form: `full` rounds a whole face from side to side"), size.span).fix(format!(
+                    "`fillet rib.top full` rounds a face fully; for a {kind}, give its size (`{kind} rib.top.edges 1`)"
+                ))));
+            }
+            if let Some(c) = clauses.first() {
+                return Err(Fail::D(Diag::error("E0544", format!("a full round takes no `{}`: its size is set by the face's width", c.kw.name), c.kw.span).fix(format!("write `{name} = fillet <face> full`"))));
+            }
+            return self.full_round(pm, name, edges, span);
+        }
+        // `lo..hi along x`: the size follows position (see `Size`).
+        let mut along: Option<(Vec3, String, Span)> = None;
+        for c in clauses {
+            if c.kw.name != "along" || along.is_some() || kind == "shell" {
+                return Err(Fail::D(Diag::error("E0530", format!("`{kind}` takes no `{}`", c.kw.name), c.kw.span).fix(if kind == "shell" {
+                    format!("write `{name} = {kind} <faces> <thickness>`")
+                } else {
+                    format!("write `{name} = {kind} <edges> <size>`, or `{name} = {kind} <edges> 1..4 along x` for a size that grows from 1 at the lowest x to 4 at the highest")
+                })));
+            }
+            let e = c.value.as_ref().ok_or_else(|| Fail::D(Diag::error("E0502", "`along` needs a direction: `along x`, `along -y`", c.kw.span)))?;
+            let dir = match self.eval(e, Some(pm), false)? {
+                Value::Dir(d) => {
+                    let sign = if d.starts_with('-') { -1.0 } else { 1.0 };
+                    let axis = match d.trim_start_matches(['+', '-']) {
+                        "x" => Vec3::X,
+                        "y" => Vec3::Y,
+                        _ => Vec3::Z,
+                    };
+                    (axis * sign, d.trim_start_matches('+').to_string())
+                }
+                Value::Point(p) if p.length() > 1e-9 => (p.normalized(), format!("[{}, {}, {}]", trim(p.x), trim(p.y), trim(p.z))),
+                Value::List(xs)
+                    if xs.len() == 3
+                        && let [Some(x), Some(y), Some(z)] = [0, 1, 2].map(|i| match &xs[i] {
+                            Value::Num(v, _) => Some(*v),
+                            _ => None,
+                        })
+                        && Vec3 { x, y, z }.length() > 1e-9 =>
+                {
+                    (Vec3 { x, y, z }.normalized(), format!("[{}, {}, {}]", trim(x), trim(y), trim(z)))
+                }
+                other => {
+                    return Err(Fail::D(Diag::error("E0540", format!("`along` takes a direction like x, -y or [1, 1, 0], got {}", other.describe()), e.span)));
+                }
+            };
+            along = Some((dir.0, dir.1, c.kw.span));
         }
         // `lo..hi`: from lo to hi along the edges.
         let (size_lo, size_hi) = match &size.kind {
@@ -946,7 +1408,7 @@ impl Ev {
                 if matches!(&edges.kind, panda_lang::ast::ExprKind::Name(n) if n == "outside") {
                     return Err(Fail::D(
                         Diag::error("E0543", format!("`{kind} outside` takes one size, not a range"), size.span)
-                            .fix(format!("give one size (`{kind} outside {}`), or pick the edges to vary along (`{kind} body.top.edges(along: x) {}..{}`)", trim(a.max(z)), trim(a), trim(z))),
+                            .fix(format!("give one size (`{kind} outside {}`), or pick the edges to vary along (`{kind} body.top.edges {}..{} along x`)", trim(a.max(z)), trim(a), trim(z))),
                     ));
                 }
                 (a, z)
@@ -956,6 +1418,14 @@ impl Ev {
                 (v, v)
             }
         };
+        if let Some((_, _, sp)) = &along
+            && size_lo == size_hi
+        {
+            return Err(Fail::D(
+                Diag::error("E0530", format!("`along` sets which way a size range grows, but this {kind} has one size"), *sp)
+                    .fix(format!("give a range, `{kind} <edges> {}..{} along x` (from the lowest x to the highest), or leave out `along`", trim(size_lo), trim(size_lo))),
+            ));
+        }
         let size_mm = size_lo.max(size_hi);
         if kind == "shell" {
             return self.shell(pm, name, edges, size_mm, span);
@@ -980,13 +1450,14 @@ impl Ev {
                     && !roles.iter().any(|r| body.has_tag(&Tag { feature: fs.feature.clone(), role: r.clone(), instance: 0 }) || body.has_tag(&Tag { feature: fs.feature.clone(), role: r.clone(), instance: 1 }))
                 {
                     let fi = pm.feats.iter().find(|f| f.name == fs.feature).expect("resolved feature");
-                    planes.extend(fi.instances.iter().map(|i| i.entry));
+                    planes.extend(fi.copies(fs.copy).map(|i| i.entry));
                     fs.roles = None;
                 }
             }
             sel.planes = planes;
         }
-        let ids = select_edges(body, &sels);
+        // An earlier blend's end caps go with the blend running on from them.
+        let ids = panda_kernel::without_end_caps(body, &select_edges(body, &sels));
         if ids.is_empty() {
             return Err(Fail::D(
                 Diag::error("E0532", format!("`{}` matches no sharp edges of the part", shown.join(", ")), edges.span)
@@ -1007,7 +1478,7 @@ impl Ev {
             }
         }
         let breakdown = if groups.len() > 1 {
-            format!(" ({})", groups.iter().map(|(g, n)| format!("{n} along `{g}`")).collect::<Vec<_>>().join(", "))
+            groups.iter().map(|(g, n)| format!("{n} along `{g}`")).collect::<Vec<_>>().join(", ")
         } else {
             String::new()
         };
@@ -1023,7 +1494,10 @@ impl Ev {
             }
         }
         let k = if kind == "fillet" { BlendKind::Fillet } else { BlendKind::Chamfer };
-        let new_body = blend_sized(body, &ids, k, Size { start: size_lo, end: size_hi }, name).map_err(|e| {
+        let new_body = blend_sized(body, &ids, k, match &along {
+            Some((d, _, _)) => Size::along(size_lo, size_hi, *d),
+            None => Size::range(size_lo, size_hi),
+        }, name).map_err(|e| {
             if e.message.contains("not built yet") {
                 // Not built: the part lacks something asked for, so it counts as an error.
                 let mut d = Diag::error("E0904", e.message, edges.span);
@@ -1067,12 +1541,103 @@ impl Ev {
                 faces.push((f.tag.role.clone(), face_place(&new_body, FaceId(i as u32))));
             }
         }
-        let centroid = mass_props(&new_body).centroid;
+        // Part of an outline whose rest could not be rounded after it: say so now, rather
+        // than leave a cap that blocks the rest.
+        if panda_kernel::rest_of_outline(body, &ids, &new_body, k, size_lo.min(size_hi), name).is_some() {
+            let what = outline_part(body, &ids).and_then(|p| p.split_once("part of ").map(|x| x.1.split(':').next().unwrap_or("").to_string())).unwrap_or_else(|| "an outline".to_string());
+            let (does, done) = if kind == "fillet" { ("rounds", "rounded") } else { ("bevels", "bevelled") };
+            return Err(Fail::D(
+                Diag::error("E0904", format!("this {kind} {does} only part of {what}; the rest of the outline could not be {done} after it"), edges.span).fix(if kind == "fillet" {
+                    "round the whole outline in one fillet (`a..b along x` varies its size with position, smooth all the way round), or leave this part sharp".to_string()
+                } else {
+                    "a fillet runs round the whole outline in one feature; or leave this part sharp".to_string()
+                }),
+            ));
+        }
+        let mp = mass_props(&new_body);
+        let centroid = mp.centroid;
+        pm.last_volume = Some(mp.volume);
+        let mut notes: Vec<String> = Vec::new();
+        notes.extend(breakdown_note(&breakdown));
+        notes.extend(outline_part(body, &ids));
+        let steps = steps_at_caps(&new_body, name);
+        notes.extend(steps_note(&steps));
+        if let Some(w) = step_warning(&steps, name, kind, span) {
+            self.diags.push(w);
+        }
         pm.body = Some(new_body);
         pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z) }] });
         let n = ids.len();
-        let shown_size = if size_lo == size_hi { trim(size_mm) } else { format!("{}..{}", trim(size_lo), trim(size_hi)) };
-        Ok(format!("{kind} {shown_size} on {n} edge{}{breakdown}", if n == 1 { "" } else { "s" }))
+        let shown_size = match &along {
+            _ if size_lo == size_hi => trim(size_mm),
+            Some((_, d, _)) => format!("{}..{} along {d}", trim(size_lo), trim(size_hi)),
+            None => format!("{}..{}", trim(size_lo), trim(size_hi)),
+        };
+        let notes = if notes.is_empty() { String::new() } else { format!(" ({})", notes.join("; ")) };
+        Ok(format!("{kind} {shown_size} on {n} edge{}{notes}", if n == 1 { "" } else { "s" }))
+    }
+
+    /// `fillet <faces> full`: each face replaced by the round touching it and both its sides
+    /// (see `panda_kernel::fullround`).
+    fn full_round(&mut self, pm: &mut PartModel, name: &str, faces: &panda_lang::ast::Expr, span: Span) -> R<String> {
+        let fv = self.eval(faces, Some(pm), false)?;
+        let mut sels: Vec<FaceSel> = Vec::new();
+        fn flat(v: Value, s: Span, out: &mut Vec<FaceSel>) -> R<()> {
+            match v {
+                Value::List(xs) => {
+                    for x in xs {
+                        flat(x, s, out)?;
+                    }
+                }
+                Value::Faces(PartRef::Current, n, r) => out.push(FaceSel::of(&n, Some(r))),
+                other => {
+                    return Err(Fail::D(
+                        Diag::error("E0544", format!("a full round takes the faces to round away, got {}", other.describe()), s)
+                            .fix("name the face between the two sides, `fillet rib.top full` (not its edges)"),
+                    ));
+                }
+            }
+            Ok(())
+        }
+        flat(fv, faces.span, &mut sels)?;
+        for fs in &sels {
+            self.check_roles(pm, fs, faces.span)?;
+        }
+        let body = pm.body.as_ref().ok_or_else(|| Fail::D(Diag::error("E0531", "there is no body to round yet", span)))?;
+        let ids: Vec<FaceId> = (0..body.faces.len() as u32)
+            .map(FaceId)
+            .filter(|&f| {
+                let face = &body.faces[f.ix()];
+                std::iter::once(&face.tag)
+                    .chain(face.merged.iter())
+                    .any(|tg| sels.iter().any(|s| s.has(tg)))
+            })
+            .collect();
+        if ids.is_empty() {
+            return Err(Fail::D(Diag::error("E0544", "the faces to round are not on the part any more", faces.span)));
+        }
+        let (new_body, done) = panda_kernel::full_round(body, &ids, name).map_err(|e| {
+            let mut d = Diag::error("E0544", readable_points(&e.message), faces.span);
+            if let Some(h) = e.hint {
+                d = d.fix(h);
+            }
+            Fail::D(d)
+        })?;
+        let mut fs: Vec<(String, Option<FacePlace>)> = Vec::new();
+        for (i, f) in new_body.faces.iter().enumerate() {
+            if f.tag.feature == name && !fs.iter().any(|(r, _)| *r == f.tag.role) {
+                fs.push((f.tag.role.clone(), face_place(&new_body, FaceId(i as u32))));
+            }
+        }
+        let mp = mass_props(&new_body);
+        let centroid = mp.centroid;
+        pm.last_volume = Some(mp.volume);
+        pm.body = Some(new_body);
+        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: fs, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z) }] });
+        let mut radii: Vec<String> = done.iter().map(|d| trim(d.radius)).collect();
+        radii.dedup();
+        let n = done.len();
+        Ok(format!("fillet full, radius {}, on {n} face{}", radii.join(", "), if n == 1 { "" } else { "s" }))
     }
 
     /// Build a component for these arguments (once; later uses reuse the body), in its own
@@ -1108,11 +1673,11 @@ impl Ev {
                 self.vars = saved;
                 let errs = self.diags.iter().filter(|d| d.severity == panda_lang::diag::Severity::Error).count() - errs0;
                 // From another file: its spans are in that file. Say it once, at the `use` line.
-                if let Some((file, text, at)) = self.comp_origin.get(cn).cloned() {
+                if let Some((file, _, at)) = self.comp_origin.get(cn).cloned() {
                     let new = self.diags.split_off(n0);
                     if let Some(d) = new.iter().find(|d| d.severity == panda_lang::diag::Severity::Error) {
-                        let line = text[..(d.span.start as usize).min(text.len())].matches('\n').count() + 1;
-                        let mut e = Diag::error("E0563", format!("component `{cn}` from `{file}` failed at its line {line}: {}", d.message), at);
+                        let line = self.sources.line_of(d.span, "", &file);
+                        let mut e = Diag::error("E0563", format!("component `{cn}` from `{file}` failed at {line}: {}", d.message), at);
                         if let Some(f) = &d.fix {
                             e = e.fix(f.clone());
                         }
@@ -1381,7 +1946,11 @@ impl Ev {
         let mut body = body.unwrap_or_else(|| body0.clone());
         // The outlines set aside: the biggest size that fits there, else left sharp.
         let mut smaller: Vec<(usize, f64)> = Vec::new();
-        for pts in &aside {
+        let mut gi = 0;
+        let mut splits = 0;
+        while gi < aside.len() {
+            let pts = aside[gi].clone();
+            gi += 1;
             let find = |b: &Body| -> Vec<EdgeId> {
                 cands(b, &skipped)
                     .into_iter()
@@ -1396,6 +1965,7 @@ impl Ev {
                 continue;
             }
             let mut ok = false;
+            let mut split = false;
             let mut why = String::new();
             for f in [1.0, 0.5, 0.25] {
                 let s2 = size * f;
@@ -1415,12 +1985,26 @@ impl Ev {
                         if dbg {
                             eprintln!("aside {} at {s2}: {}", edges_here.len(), e.message);
                         }
+                        // Only some of these edges are what the kernel cannot build: set those
+                        // aside on their own, and try the rest again. (Where there is no room,
+                        // the outline takes a smaller size together.)
+                        let room = e.message.contains(" is only ") || e.message.contains("zero thickness");
+                        let hit = if room { Vec::new() } else { locate(&body, &edges_here, &e.message) };
+                        if f == 1.0 && !hit.is_empty() && hit.len() < edges_here.len() && splits < total.min(8) {
+                            splits += 1;
+                            aside.push(hit.iter().map(|&x| mid(&body, x)).collect());
+                            aside.push(edges_here.iter().filter(|x| !hit.contains(x)).map(|&x| mid(&body, x)).collect());
+                            split = true;
+                            break;
+                        }
                         why = if let Some(w) = e.message.split(": ").last().filter(|w| w.contains(" is only ")) {
                             format!("no room: {}", w.trim_end_matches(" there"))
                         } else if e.message.contains("zero thickness") {
                             "no room: the rounds on either side would meet".to_string()
                         } else if e.message.contains("leans away from the edge") {
                             "not built yet: the line between the faces beside it leans away from it".to_string()
+                        } else if e.message.contains("sharp corner between curved side faces") {
+                            "not built yet: the outline turns a sharp corner between curved side faces there".to_string()
                         } else if e.message.contains("not built yet") {
                             "a corner the kernel cannot round yet".to_string()
                         } else {
@@ -1429,7 +2013,7 @@ impl Ev {
                     }
                 }
             }
-            if !ok {
+            if !ok && !split {
                 let e0 = edges_here[0];
                 let faces: Vec<String> = body.edge_faces(e0).iter().map(|f| body.faces[f.ix()].tag.to_string()).collect();
                 for &x in &edges_here {
@@ -1467,7 +2051,24 @@ impl Ev {
             self.diags.push(
                 Diag::warning("W0524", format!("{left} outside edge{} left sharp: {}{}", if left == 1 { "" } else { "s" }, show.join("; "), if by.len() > 4 { "; …" } else { "" }), span)
                     .path(format!("{}.{name}", pm.name))
-                    .fix(&format!("where there is no room the part is thinner than two {kind}s: leave them sharp, use a smaller {kind} for the whole part, or make the wall thicker")),
+                    .fix(&{
+                        let mut fixes: Vec<String> = Vec::new();
+                        if skipped.iter().any(|(_, w)| w.split(" is only ").nth(1).and_then(|t| t.split(' ').next()?.parse::<f64>().ok()).is_some_and(|x| x < 0.5)) {
+                            fixes.push("a face under 0.5 mm wide is a sliver, left where a feature overhangs or almost lines up with another face (it sticks past a rounded corner, or sits a hair off flush): move that feature to line up exactly or to sit well inside, and the round fits".to_string());
+                        }
+                        if skipped.iter().any(|(_, w)| w.contains("no room")) {
+                            fixes.push(format!("where there is no room the part is thinner than two {kind}s: leave them sharp, use a smaller {kind} for the whole part, or make the wall thicker"));
+                        }
+                        if skipped.iter().any(|(_, w)| w.contains("leans away") || w.contains("curved side faces")) {
+                            fixes.push(format!(
+                                "edges along the sides of a loft or sweep (panda-edges, Not built yet, says which and the way round each): round each outline whole in one {kind}, not part of it; give sharp outline corners a radius (`rect(40, 40, r: 4)`); a smooth loft with a `circle` among three or more outlines needs `ruled: true`; a tapered box rounds fully as `rounded_box(…) draft 5`"
+                            ));
+                        }
+                        if fixes.is_empty() {
+                            fixes.push(format!("leave them sharp, or round them in a separate {kind} (the error there names the edge)"));
+                        }
+                        fixes.join("; ")
+                    }),
             );
             d_extra = format!(", {left} left sharp");
         }
@@ -1487,10 +2088,18 @@ impl Ev {
             };
             return Err(Fail::D(Diag::error("E0520", format!("no outside edge could be rounded with a {kind} of {}", trim(size)), span).fix(&fix)));
         }
-        let centroid = mass_props(&body).centroid;
+        let mp = mass_props(&body);
+        let centroid = mp.centroid;
+        pm.last_volume = Some(mp.volume);
+        let found = steps_at_caps(&body, name);
+        if let Some(w) = step_warning(&found, name, kind, span) {
+            self.diags.push(w);
+        }
+        let steps = steps_note(&found).map(|s| format!(", {s}")).unwrap_or_default();
         pm.body = Some(body);
         pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z) }] });
         let holes_note = if holes.is_empty() { String::new() } else { ", hole rims left sharp".to_string() };
+        let holes_note = format!("{holes_note}{steps}");
         Ok(format!("{kind} {} on outside: {} edges{d_extra}{holes_note}", trim(size), total))
     }
 
@@ -1505,7 +2114,7 @@ impl Ev {
                         flat(x, s, out)?;
                     }
                 }
-                Value::Faces(PartRef::Current, n, r) => out.push(FaceSel { feature: n, roles: Some(r) }),
+                Value::Faces(PartRef::Current, n, r) => out.push(FaceSel::of(&n, Some(r))),
                 other => {
                     return Err(Fail::D(
                         Diag::error("E0541", format!("`shell` opens faces of the part, got {}", other.describe()), s)
@@ -1526,7 +2135,7 @@ impl Ev {
                 let face = &body.faces[f.ix()];
                 std::iter::once(&face.tag)
                     .chain(face.merged.iter())
-                    .any(|tg| sels.iter().any(|s| tg.feature == s.feature && s.roles.as_ref().is_none_or(|r| r.contains(&tg.role))))
+                    .any(|tg| sels.iter().any(|s| s.has(tg)))
             })
             .collect();
         if !sels.is_empty() && open.is_empty() {
@@ -1539,7 +2148,9 @@ impl Ev {
                 fs.push((f.tag.role.clone(), face_place(&new_body, FaceId(i as u32))));
             }
         }
-        let centroid = mass_props(&new_body).centroid;
+        let mp = mass_props(&new_body);
+        let centroid = mp.centroid;
+        pm.last_volume = Some(mp.volume);
         pm.body = Some(new_body);
         pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: fs, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z) }] });
         let what: Vec<String> = sels.iter().map(FaceSel::show).collect();
@@ -1569,7 +2180,7 @@ impl Ev {
             .into_iter()
             .map(|t| match t {
                 Target::Flat(fp) => Ok(fp),
-                Target::Round(_) => Err(Fail::D(Diag::error("E0516", "`up_to` needs a flat face; this one is round", s))),
+                Target::Round(_) | Target::Ball(_) => Err(Fail::D(Diag::error("E0516", "`up_to` needs a flat face; this one is round", s))),
             })
             .collect()
     }
@@ -1604,7 +2215,8 @@ impl Ev {
                 )),
             };
         }
-        let fi = pm.feats.iter().find(|f| &f.name == feat).expect("resolved feature");
+        let (base, copy) = crate::value::split_copy(feat);
+        let fi = pm.feats.iter().find(|f| f.name == base).expect("resolved feature");
         let body = pm.body.as_ref();
         let mut out = Vec::new();
         for role in roles {
@@ -1616,10 +2228,10 @@ impl Ev {
                     None => d.fix(format!("its faces are: {}", known.join(", "))),
                 }));
             }
-            for inst in &fi.instances {
-                let tag = Tag { feature: feat.clone(), role: role.clone(), instance: inst.number };
+            for inst in fi.copies(copy) {
+                let tag = Tag { feature: base.to_string(), role: role.clone(), instance: inst.number };
                 if !body.is_some_and(|b| b.has_tag(&tag)) {
-                    let first = pm.feats.first().is_some_and(|f| &f.name == feat);
+                    let first = pm.feats.first().is_some_and(|f| f.name == base);
                     if role == "bottom" && !first {
                         return Err(Fail::D(
                             Diag::error("E0515", format!("`{feat}.bottom` is the face `{feat}` stands on, so it is inside the part"), s)
@@ -1639,10 +2251,12 @@ impl Ev {
                             .map(|i| FaceId(i as u32))
                             .filter(|&f| { let face = &b.faces[f.ix()]; face.tag == tag || face.merged.contains(&tag) })
                             .collect();
-                        let rp = round_place(b, &ids).ok_or_else(|| {
-                            Fail::D(Diag::error("E0516", format!("`{feat}.{role}` is curved, and only flat faces and the sides of cylinders and cones take features"), s))
-                        })?;
-                        out.push(Target::Round(rp));
+                        match round_place(b, &ids) {
+                            Some(rp) => out.push(Target::Round(rp)),
+                            None => out.push(Target::Ball(ball_place(b, &ids).ok_or_else(|| {
+                                Fail::D(Diag::error("E0516", format!("`{feat}.{role}` is curved, and only flat faces, the sides of cylinders and cones, spheres and tori take features"), s))
+                            })?)),
+                        }
                     }
                 }
             }
@@ -1656,6 +2270,9 @@ impl Ev {
             Value::Record(fs) => {
                 let mut p = fr.origin;
                 for (k, x) in fs {
+                    if k == "lat" || k == "tube" {
+                        return Err(Fail::D(Diag::error("E0535", format!("`{k}` places features on a {}; this face is flat", if k == "lat" { "sphere" } else { "torus" }), s).fix("give x, y or z on a flat face")));
+                    }
                     if k == "angle" {
                         return Err(Fail::D(
                             Diag::error("E0535", "`angle` places features around a round face; this face is flat", s)
@@ -1686,12 +2303,12 @@ impl Ev {
                     PartRef::Current => pm,
                     PartRef::Other(i) => &self.parts[*i],
                 };
-                let fi = part.feats.iter().find(|f| &f.name == name).expect("resolved feature");
+                let (base, copy) = crate::value::split_copy(name);
+                let fi = part.feats.iter().find(|f| f.name == base).expect("resolved feature");
                 // Square to this face (holes through a board, under a lid): its axis point.
                 // Otherwise its centre (a connector seen from the side wall it comes out of),
                 // so the opening is centred on it rather than on its base.
-                fi.instances
-                    .iter()
+                fi.copies(copy)
                     .map(|i| if i.frame.z.cross(fr.z).length() < 1e-6 { i.frame.origin } else { i.centroid })
                     .collect()
             }
@@ -1705,12 +2322,12 @@ impl Ev {
 
     /// Thickness of the wall under a placement: how far along -z the material behind the face
     /// goes, at the centre and at the edges of the profile (half widths `ext`), whichever is
-    /// deepest; a round face or a curved far wall makes them differ. `sag` is how far the face
+    /// deepest of those that agree; a round face or a curved far wall makes them differ. `sag` is how far the face
     /// falls below the placement plane at those edges.
     fn wall(&self, pm: &PartModel, fr: &Frame, ext: panda_geom::Vec2, sag: f64, s: Span) -> R<f64> {
         let body = pm.body.as_ref().ok_or_else(|| Fail::D(Diag::error("E0518", "`through wall` needs a body to cut", s)))?;
         let lift = 1.0 + sag;
-        let mut deepest: Option<f64> = None;
+        let mut depths: Vec<f64> = Vec::new();
         for (k, (dx, dy)) in [(0.0, 0.0), (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)].into_iter().enumerate() {
             let o = fr.origin + fr.x * (dx * ext.x * 0.999) + fr.y * (dy * ext.y * 0.999) + fr.z * lift;
             let hits = ray_hits(body, o, -fr.z);
@@ -1727,11 +2344,53 @@ impl Ev {
                 }
                 continue;
             };
-            let d = out - lift;
-            deepest = Some(deepest.map_or(d, |x: f64| x.max(d)));
+            depths.push(out - lift);
         }
-        Ok(deepest.unwrap() + MARGIN)
+        // A sample far deeper than the others runs along other material (the floor under a
+        // low hole, a rib in line with it), not through the wall: leave it out, so the cut
+        // stops where the wall does.
+        let mut sorted = depths.clone();
+        sorted.sort_by(f64::total_cmp);
+        let median = sorted[sorted.len() / 2];
+        let deepest = depths.iter().copied().filter(|&d| d <= (4.0 * median).max(median + 5.0)).fold(median, f64::max);
+        Ok(deepest + MARGIN)
     }
+}
+
+/// The box around the faces one copy of a feature left in the body.
+pub(crate) fn tag_box(b: &Body, feature: &str, instance: u32) -> Option<(Vec3, Vec3)> {
+    let mut acc: Option<(Vec3, Vec3)> = None;
+    for (i, f) in b.faces.iter().enumerate().filter(|(_, f)| f.tag.feature == feature && f.tag.instance == instance) {
+        if let Some((lo, hi)) = b.bulge_bounds(FaceId(i as u32)) {
+            acc = Some(acc.map_or((lo, hi), |(a, z)| (a.min(lo), z.max(hi))));
+        }
+        for l in &f.loops {
+            for c in &b.loops[l.ix()].coedges {
+                let e = &b.edges[b.coedges[c.ix()].edge.ix()];
+                let (lo, hi) = e.curve.bounds(e.t0, e.t1);
+                acc = Some(match acc {
+                    None => (lo, hi),
+                    Some((a, z)) => (a.min(lo), z.max(hi)),
+                });
+            }
+        }
+    }
+    acc
+}
+
+/// Whether flat face `f` runs across the opening that cut face `g` bounds, at their shared
+/// edge `e`: a step off the edge into the opening (along `g`'s outward normal, out of the
+/// material) lands on `f`. A cap over a hole does; a rim around it (a lip's end ring) does not.
+fn caps(b: &Body, f: FaceId, g: FaceId, e: EdgeId) -> bool {
+    let edge = &b.edges[e.ix()];
+    let tm = 0.5 * (edge.t0 + edge.t1);
+    let p = edge.curve.eval(tm);
+    let Some(ci) = (0..b.coedges.len()).find(|&i| b.coedges[i].edge == e && b.face_of_coedge(panda_kernel::topo::CoedgeId(i as u32)) == g) else { return true };
+    let uv = b.coedges[ci].pcurve.eval(tm);
+    let n = b.face_normal(g, uv.x, uv.y);
+    let s = b.surface_of(f);
+    let fp = panda_kernel::uvpoly::FacePoly::new(&panda_kernel::uvpoly::face_loops(b, f), s);
+    panda_kernel::uvpoly::point_on_face(s, &fp, p + n * 0.05, 1e-4)
 }
 
 /// Half the profile's extent along its x and y.
@@ -1789,6 +2448,198 @@ fn canonical(rp: RoundPlace) -> RoundPlace {
         RoundPlace { axis, slope: -rp.slope, h0: -rp.h1, h1: -rp.h0, ..rp }
     } else {
         RoundPlace { axis, ..rp }
+    }
+}
+
+/// Placement data for faces on one sphere or torus (all faces of a round feature, which a
+/// boolean may have split); `None` for other surfaces.
+fn ball_place(b: &Body, faces: &[FaceId]) -> Option<BallPlace> {
+    let f0 = *faces.first()?;
+    let surf = b.surface_of(f0).clone();
+    let (axis, major, minor) = match surf {
+        // A sphere's own frame is arbitrary (a revolve sets it up to keep its poles off the
+        // face): angles go round the part's z instead.
+        panda_geom::Surface::Sphere { frame, radius } => (Frame { origin: frame.origin, ..Frame::WORLD }, 0.0, radius),
+        panda_geom::Surface::Torus { frame, major, minor } => {
+            let rp = canonical(RoundPlace { axis: frame, radius: major, slope: 0.0, h0: 0.0, h1: 0.0, convex: true, mid: Vec3::ZERO });
+            (rp.axis, major, minor)
+        }
+        _ => return None,
+    };
+    if faces.iter().any(|&f| !b.surface_of(f).same_domain(&surf, panda_geom::tol::LINEAR)) {
+        return None;
+    }
+    // The middle of the faces, from their mesh: a part-way face (a dome, a rounded corner)
+    // faces that way. Its centre in 3D says how far round the axis; its centre in the
+    // half-plane through the axis (distance from it, height) how far round the tube.
+    let mesh = panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.02 * minor, max_angle: 0.3 });
+    let (mut area, mut c, mut rz) = (0.0, Vec3::ZERO, v2(0.0, 0.0));
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    let lat_of = |p: Vec3| {
+        let l = axis.to_local(p);
+        let rho = (l.x * l.x + l.y * l.y).sqrt();
+        (l.z).atan2(rho - major)
+    };
+    for (t, f) in mesh.triangles.iter().zip(&mesh.tri_face) {
+        if faces.contains(f) {
+            let [p, q, r] = t.map(|i| mesh.positions[i as usize]);
+            let a = (q - p).cross(r - p).length() / 2.0;
+            area += a;
+            let m = (p + q + r) * (1.0 / 3.0);
+            c = c + m * a;
+            let l = axis.to_local(m);
+            rz = rz + v2((l.x * l.x + l.y * l.y).sqrt(), l.z) * a;
+            for x in [p, q, r] {
+                let la = lat_of(x);
+                lo = lo.min(la);
+                hi = hi.max(la);
+            }
+        }
+    }
+    let mut mid = None;
+    if area > 0.0 {
+        let c = axis.to_local(c * (1.0 / area));
+        let rz = rz * (1.0 / area);
+        let a = c.y.atan2(c.x);
+        if major == 0.0 {
+            // From the centre: a whole sphere's mesh centre is its own.
+            if c.length() > 0.2 * minor {
+                mid = Some((a, (c.z / c.length()).clamp(-1.0, 1.0).asin()));
+            }
+        } else {
+            let rho = (c.x * c.x + c.y * c.y).sqrt();
+            // Off the axis (part way round), or off the tube's middle circle (part of the tube).
+            let around = rho > 0.2 * major;
+            let q = v2(rz.x - major, rz.y);
+            if around || q.length() > 0.2 * minor {
+                mid = Some((if around { a } else { 0.0 }, if q.length() > 0.2 * minor { q.y.atan2(q.x) } else { 0.0 }));
+            }
+        }
+    }
+    // A whole tube (or sphere) reaches all the way: no limit.
+    let lat_range = if hi - lo > (if major == 0.0 { 3.1 } else { 6.2 }) { (f64::NEG_INFINITY, f64::INFINITY) } else { (lo - 1e-3, hi + 1e-3) };
+    Some(BallPlace { axis, major, minor, convex: b.faces[f0.ix()].sense, mid, lat_range })
+}
+
+/// Spots on a sphere or torus for `at`: records with `angle` (degrees round the axis, as on
+/// a cylinder), `lat` (degrees up from the equator, towards the axis's + end) or `tube` (a
+/// torus: degrees round its tube, 0 on the outside, 90 on the + side), and/or part
+/// coordinates: the one along the axis sets the height (the spot on the + half of a
+/// sphere's or outside of a torus's ring at that height), the ones across it the angle; all
+/// three on a sphere give the direction from its centre.
+fn ball_frames(bp: &BallPlace, v: &Value, s: Span) -> R<Vec<Frame>> {
+    let one = |fs: &[(String, Value)]| -> R<Frame> {
+        let f = &bp.axis;
+        let deg = |x: &Value, what: &str| -> R<f64> {
+            match x {
+                Value::Num(a, None) => Ok(a.to_radians()),
+                Value::Num(a, Some(d)) if *d == panda_lang::units::Dim::ANGLE => Ok(*a),
+                other => Err(Fail::D(Diag::error("E0535", format!("`{what}` is an angle, got {}", other.describe()), s))),
+            }
+        };
+        let (mut angle, mut lat): (Option<f64>, Option<f64>) = (None, None);
+        let mut height: Option<f64> = None;
+        let mut across: Vec<(Vec3, f64)> = Vec::new();
+        for (k, x) in fs {
+            match k.as_str() {
+                "angle" => angle = Some(deg(x, "angle")?),
+                "lat" if bp.sphere() => lat = Some(deg(x, "lat")?),
+                "tube" if !bp.sphere() => lat = Some(deg(x, "tube")?),
+                "lat" | "tube" => {
+                    let (want, other) = if bp.sphere() { ("lat", "a sphere") } else { ("tube", "a torus") };
+                    return Err(Fail::D(Diag::error("E0535", format!("`{k}` is not used on {other}"), s).fix(format!("give `angle` and `{want}`"))));
+                }
+                "x" | "y" | "z" => {
+                    let e = match k.as_str() {
+                        "x" => Vec3::X,
+                        "y" => Vec3::Y,
+                        _ => Vec3::Z,
+                    };
+                    let c = as_len(x, s)?;
+                    if e.dot(f.z).abs() > 0.999 {
+                        height = Some((c - f.origin.dot(e)) / f.z.dot(e));
+                    } else {
+                        across.push((e, c));
+                    }
+                }
+                other => return Err(Fail::D(Diag::error("E0535", format!("`{other}` is not a coordinate"), s).fix(if bp.sphere() { "use angle and lat, or x, y, z" } else { "use angle and tube, or x, y, z" }))),
+            }
+        }
+        let (a0, l0) = bp.default_spot();
+        // All three coordinates on a sphere: the direction from its centre.
+        if bp.sphere() && across.len() == 2 && height.is_some() && angle.is_none() && lat.is_none() {
+            let mut p = f.origin;
+            for (e, x) in &across {
+                p = p + *e * (x - p.dot(*e));
+            }
+            let d = p + f.z * height.unwrap() - f.origin;
+            let d = f.to_local(f.origin + d) - f.to_local(f.origin);
+            if d.length() < 1e-6 {
+                return Err(Fail::D(Diag::error("E0537", "that point is the sphere's centre, so it gives no side to face", s)));
+            }
+            return Ok(bp.frame_at(d.y.atan2(d.x), (d.z / d.length()).asin()));
+        }
+        let a = match (angle, across.is_empty()) {
+            (Some(a), true) => a,
+            (None, true) => a0,
+            (None, false) => {
+                let c = f.origin;
+                let mut p = c;
+                for (e, x) in &across {
+                    p = p + *e * (x - p.dot(*e));
+                }
+                let d = p - c;
+                let d = d - f.z * d.dot(f.z);
+                if d.length() < 1e-6 {
+                    return Err(Fail::D(Diag::error("E0537", "that point is on the axis, so it gives no side to face", s).fix("give a coordinate off the axis, or `angle`")));
+                }
+                d.dot(f.y).atan2(d.dot(f.x))
+            }
+            (Some(_), false) => return Err(Fail::D(Diag::error("E0537", "give `angle` or coordinates across the axis, not both", s))),
+        };
+        let lat = match (lat, height) {
+            (Some(_), Some(_)) => {
+                let what = if bp.sphere() { "lat" } else { "tube" };
+                return Err(Fail::D(Diag::error("E0537", format!("give `{what}` or the height along the axis, not both"), s)));
+            }
+            (Some(l), None) => l,
+            (None, Some(h)) => {
+                if h.abs() > bp.minor + 1e-9 {
+                    return Err(Fail::D(
+                        Diag::error("E0536", "that height is beyond the top or bottom of the surface", s)
+                            .fix(format!("it runs {} to {} mm along its axis", trim(f.origin.dot(f.z) - bp.minor), trim(f.origin.dot(f.z) + bp.minor))),
+                    ));
+                }
+                (h / bp.minor).clamp(-1.0, 1.0).asin()
+            }
+            (None, None) => l0,
+        };
+        if !(lat.abs() <= std::f64::consts::FRAC_PI_2 + 1e-9) && bp.sphere() {
+            return Err(Fail::D(Diag::error("E0536", "`lat` runs from -90 (the bottom) to 90 (the top)", s)));
+        }
+        let (lo, hi) = bp.lat_range;
+        let wrapped = if bp.sphere() { lat } else { lat - ((lat - 0.5 * (lo + hi)) / std::f64::consts::TAU).round() * std::f64::consts::TAU };
+        if lo.is_finite() && !(wrapped >= lo && wrapped <= hi) {
+            let what = if bp.sphere() { "lat" } else { "tube" };
+            return Err(Fail::D(
+                Diag::error("E0536", "that spot is off the face", s).fix(format!("the face runs from {what} {} to {}", trim((lo.to_degrees()).round()), trim((hi.to_degrees()).round()))),
+            ));
+        }
+        Ok(bp.frame_at(a, lat))
+    };
+    match v {
+        Value::Record(fs) => Ok(vec![one(fs)?]),
+        Value::List(xs) => {
+            let mut out = Vec::new();
+            for x in xs {
+                out.extend(ball_frames(bp, x, s)?);
+            }
+            Ok(out)
+        }
+        other => Err(Fail::D(
+            Diag::error("E0517", format!("on a sphere or torus, `at` takes angles or coordinates, got {}", other.describe()), s)
+                .fix(if bp.sphere() { "e.g. at {angle: 90, lat: 30}, or at around(4, lat: 20)" } else { "e.g. at {angle: 90, tube: 45}, or at around(6)" }),
+        )),
     }
 }
 
@@ -1934,6 +2785,166 @@ fn readable_points(m: &str) -> String {
     out
 }
 
+fn breakdown_note(b: &str) -> Option<String> {
+    (!b.is_empty()).then(|| b.to_string())
+}
+
+/// Where the picked edges are part of a longer smooth outline (edges running on into each
+/// other with one tangent, a face's rim): how much of it they cover, say
+/// "33 mm each, part of the `body.top` outline: 280 mm round". A blend along part of an
+/// outline stops on a small flat cap, where the rest of the outline may round on.
+fn outline_part(b: &Body, ids: &[EdgeId]) -> Option<String> {
+    let sharp: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&e| !panda_kernel::edge_is_smooth(b, e)).collect();
+    let sharp = panda_kernel::without_end_caps(b, &sharp);
+    let outlines = panda_kernel::rollball::chains(b, &sharp);
+    let picked = panda_kernel::rollball::chains(b, ids);
+    let len = |e: EdgeId| {
+        let ed = &b.edges[e.ix()];
+        ed.curve.length(ed.t0.min(ed.t1), ed.t0.max(ed.t1))
+    };
+    let mut parts: Vec<f64> = Vec::new();
+    // Picked edges on outlines they cover only part of.
+    let mut on_part = 0;
+    // The outlines touched: (index, name, length, closed).
+    let mut whole: Vec<(usize, String, f64, bool)> = Vec::new();
+    for ch in &picked {
+        let mine: Vec<EdgeId> = ch.segs.iter().map(|s| s.edge).collect();
+        let Some(oi) = outlines.iter().position(|o| o.segs.iter().any(|s| s.edge == mine[0])) else { continue };
+        let o = &outlines[oi];
+        let all: Vec<EdgeId> = o.segs.iter().map(|s| s.edge).collect();
+        if all.iter().all(|e| ids.contains(e)) {
+            continue;
+        }
+        parts.push(mine.iter().map(|&e| len(e)).sum());
+        on_part += mine.len();
+        if whole.iter().any(|w| w.0 == oi) {
+            continue;
+        }
+        // The face all along the outline, to name it.
+        let mut common: Vec<FaceId> = b.edge_faces(all[0]);
+        for &e in &all[1..] {
+            let fs = b.edge_faces(e);
+            common.retain(|f| fs.contains(f));
+        }
+        let name = common.first().map(|&f| format!("`{}`", b.faces[f.ix()].tag)).unwrap_or_else(|| "?".to_string());
+        whole.push((oi, name, all.iter().map(|&e| len(e)).sum(), o.closed));
+    }
+    if whole.is_empty() {
+        return None;
+    }
+    let same = |xs: &[f64]| xs.iter().all(|&p| (p - xs[0]).abs() < 0.5);
+    // Only some of the picked edges: say which (the others are whole outlines or lines).
+    let some = if on_part < ids.len() { format!("{on_part} of them: ") } else { String::new() };
+    let each = if same(&parts) {
+        format!("{some}{} mm{}", trim(o_round(parts[0])), if parts.len() > 1 { " each" } else { "" })
+    } else {
+        format!("{some}{} mm", parts.iter().map(|&p| trim(o_round(p))).collect::<Vec<_>>().join(", "))
+    };
+    let round = if whole.iter().all(|w| w.3) { "round" } else { "long" };
+    let lens: Vec<f64> = whole.iter().map(|w| w.2).collect();
+    let names: Vec<&str> = whole.iter().map(|w| w.1.as_str()).collect();
+    Some(if whole.len() == 1 {
+        format!("{each}, part of the {} outline: {} mm {round}", names[0], trim(o_round(lens[0])))
+    } else if same(&lens) {
+        format!("{each}, part of the {} outlines: {} mm {round} each", names.join(" and "), trim(o_round(lens[0])))
+    } else {
+        format!("{each}, part of the {} outlines: {} mm {round}", names.join(" and "), lens.iter().map(|&l| trim(o_round(l))).collect::<Vec<_>>().join(" and "))
+    })
+}
+
+fn o_round(x: f64) -> f64 {
+    if x >= 10.0 { x.round() } else { (x * 10.0).round() / 10.0 }
+}
+
+/// Where this blend (`feature`) ends on an earlier blend's end cap that is still there (the
+/// two differ in size there, so a step stays): "a step down from `taper` (4 mm) at 2 ends".
+/// Where blend `feature` ends on an earlier blend's end cap at another size: the earlier
+/// blend, its size there and this one's, one entry per cap.
+fn steps_at_caps(b: &Body, feature: &str) -> Vec<(String, f64, f64)> {
+    let mut found: Vec<(String, f64, f64)> = Vec::new();
+    for (i, f) in b.faces.iter().enumerate() {
+        let fid = FaceId(i as u32);
+        if f.tag.feature == feature || !matches!(f.tag.role.as_str(), "start" | "end") {
+            continue;
+        }
+        // The cap's arcs on the earlier blend and on this one: their radii.
+        let mut theirs = None;
+        let mut ours = None;
+        for e in 0..b.edges.len() as u32 {
+            let fs = b.edge_faces(EdgeId(e));
+            if !fs.contains(&fid) {
+                continue;
+            }
+            let Some(&o) = fs.iter().find(|&&o| o != fid) else { continue };
+            let t = &b.faces[o.ix()].tag;
+            if t.role != "face" {
+                continue;
+            }
+            let ed = &b.edges[e as usize];
+            let r = circumradius(ed.curve.eval(ed.t0), ed.curve.eval(0.5 * (ed.t0 + ed.t1)), ed.curve.eval(ed.t1));
+            if t.feature == feature {
+                ours = r;
+            } else if t.feature == f.tag.feature {
+                theirs = r;
+            }
+        }
+        if let (Some(a), Some(o)) = (theirs, ours) {
+            found.push((f.tag.feature.clone(), a, o));
+        }
+    }
+    found
+}
+
+/// The digest's note on `steps_at_caps`.
+fn steps_note(steps: &[(String, f64, f64)]) -> Option<String> {
+    let first = steps.first()?;
+    let n = steps.len();
+    let mut sizes: Vec<String> = steps.iter().map(|x| trim((x.1 * 100.0).round() / 100.0)).collect();
+    sizes.dedup();
+    Some(format!("meets `{}` ({} mm) in a step at {n} end{}", first.0, sizes.join(", "), if n == 1 { "" } else { "s" }))
+}
+
+/// W0533: a blend ending in a step on an earlier one of another size.
+fn step_warning(steps: &[(String, f64, f64)], name: &str, kind: &str, span: Span) -> Option<Diag> {
+    let first = steps.first()?;
+    let n = steps.len();
+    let mm = |x: f64| trim((x * 100.0).round() / 100.0);
+    let mut theirs: Vec<String> = steps.iter().map(|x| mm(x.1)).collect();
+    theirs.dedup();
+    let mut ours: Vec<String> = steps.iter().map(|x| mm(x.2)).collect();
+    ours.dedup();
+    Some(
+        Diag::warning(
+            "W0533",
+            format!(
+                "`{name}` meets `{}` in a visible step at {n} end{}: `{}` is {} mm there and `{name}` {} mm, and the end of `{}` stays as a flat notch between them",
+                first.0,
+                if n == 1 { "" } else { "s" },
+                first.0,
+                theirs.join(", "),
+                ours.join(", "),
+                first.0
+            ),
+            span,
+        )
+        .fix(format!(
+            "for a round that changes size with no step, replace both with one {kind} round the whole outline whose size follows position (such as `{kind} body.top.edges 1..4 along x`: 1 mm at the outline's lowest x, 4 mm at its highest, smooth all the way round); or give `{name}` the size it meets ({} mm)",
+            theirs.join(", ")
+        )),
+    )
+}
+
+fn circumradius(a: Vec3, b: Vec3, c: Vec3) -> Option<f64> {
+    let (ab, ac) = (b - a, c - a);
+    let n = ab.cross(ac);
+    let d = 2.0 * n.length() * n.length();
+    if d < 1e-18 {
+        return None;
+    }
+    let o = (n.cross(ab) * ac.dot(ac) + ac.cross(n) * ab.dot(ab)) * (1.0 / d);
+    Some(o.length())
+}
+
 fn flatten_edges(v: Value, s: Span, out: &mut Vec<EdgeSel>) -> R<()> {
     match v {
         Value::Edges(e) => out.extend(e),
@@ -1942,8 +2953,8 @@ fn flatten_edges(v: Value, s: Span, out: &mut Vec<EdgeSel>) -> R<()> {
                 flatten_edges(x, s, out)?;
             }
         }
-        Value::Feature(PartRef::Current, n) => out.push(EdgeSel { a: vec![FaceSel { feature: n, roles: None }], b: None, along: None, planes: vec![] }),
-        Value::Faces(PartRef::Current, n, r) => out.push(EdgeSel { a: vec![FaceSel { feature: n, roles: Some(r) }], b: None, along: None, planes: vec![] }),
+        Value::Feature(PartRef::Current, n) => out.push(EdgeSel { a: vec![FaceSel::of(&n, None)], b: None, along: None, planes: vec![] }),
+        Value::Faces(PartRef::Current, n, r) => out.push(EdgeSel { a: vec![FaceSel::of(&n, Some(r))], b: None, along: None, planes: vec![] }),
         other => {
             return Err(Fail::D(
                 Diag::error("E0533", format!("expected edges, got {}", other.describe()), s)
@@ -1975,7 +2986,7 @@ fn select_edges(body: &Body, sels: &[EdgeSel]) -> Vec<EdgeId> {
         let face = &body.faces[f.ix()];
         std::iter::once(&face.tag)
             .chain(face.merged.iter())
-            .any(|t| sels.iter().any(|s| t.feature == s.feature && s.roles.as_ref().is_none_or(|r| r.contains(&t.role))))
+            .any(|t| sels.iter().any(|s| s.has(t)))
     };
     let mut out = Vec::new();
     for (i, e) in body.edges.iter().enumerate() {
@@ -2194,7 +3205,7 @@ fn feature_extent(b: &Body, name: &str) -> Option<(Vec3, Vec3)> {
         if f.tag.feature != name {
             continue;
         }
-        if let Some((lo, hi)) = b.spline_face_bounds(panda_kernel::FaceId(i as u32)) {
+        if let Some((lo, hi)) = b.bulge_bounds(panda_kernel::FaceId(i as u32)) {
             acc = Some(acc.map_or((lo, hi), |(a, bb)| (a.min(lo), bb.max(hi))));
         }
         for l in &f.loops {
@@ -2274,4 +3285,21 @@ fn inset_outline(pts: &[panda_geom::Vec2], d: f64) -> Option<Vec<panda_geom::Vec
         }
     }
     Some(out)
+}
+
+/// A box sized by world axis: its size along a frame axis, which must be square to the world.
+fn axis_size(x: f64, y: f64, z: f64, v: Vec3, span: Span) -> R<f64> {
+    let a = Vec3 { x: v.x.abs(), y: v.y.abs(), z: v.z.abs() };
+    if a.x > 0.9999 {
+        Ok(x)
+    } else if a.y > 0.9999 {
+        Ok(y)
+    } else if a.z > 0.9999 {
+        Ok(z)
+    } else {
+        Err(Fail::D(
+            Diag::error("E0329", format!("a box sized by axis (`x:`, `y:`, `z:`) must sit square to the axes; here it would point {}", world_dir_name(v)), span)
+                .fix("give it `w`, `d` and `h` instead (along the face, up the face, out of it), or leave out `tilt` and `spin`"),
+        ))
+    }
 }

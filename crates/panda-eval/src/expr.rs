@@ -1,7 +1,7 @@
 //! Expressions: numbers with units, names, face selectors, shapes and helper functions.
 
 use crate::value::{EdgeSel, FaceSel, Head, PartRef, Shape, ShapeKind, Value};
-use crate::{CheckReport, Ev, Fail, ParamReport, PartModel};
+use crate::{PLUG_ROUND, CheckReport, Ev, Fail, ParamReport, PartModel};
 use panda_geom::{v2, v3};
 use panda_kernel::Profile;
 use panda_lang::Diag;
@@ -10,7 +10,7 @@ use panda_lang::diag::{Span, suggest};
 use panda_lang::units::{Dim, trim, unit};
 use std::f64::consts::PI;
 
-pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "hole", "pocket", "polygon", "revolve", "gear", "sphere", "dome", "hex", "fit"];
+pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "port", "hole", "pocket", "polygon", "revolve", "gear", "sphere", "dome", "hex", "fit"];
 const FUNCS: &[&str] = &["size", "corners", "row", "grid", "circle", "around", "edges", "min", "max", "abs", "sqrt", "sin", "cos", "tan"];
 
 pub(crate) type R<T> = Result<T, Fail>;
@@ -48,11 +48,46 @@ impl Ev {
         // Built-in checks on parts.
         if let ExprKind::Call { callee, args } = &e.kind
             && let ExprKind::Name(n) = &callee.kind {
+                // `check looks("a cat's face from the front: round head, pointed ears")`: a
+                // goal no measure can test. It is drawn on every render to judge the picture by.
+                if n == "looks" {
+                    let pos: Vec<&Arg> = args.iter().filter(|a| a.name.is_none()).collect();
+                    let seen = args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "seen")).map(|a| &a.value.kind);
+                    let goal = match pos.first().map(|a| &a.value.kind) {
+                        Some(ExprKind::Str(t)) if pos.len() == 1 => t.clone(),
+                        _ => return CheckReport { text, pass: None, detail: "write the look in words: `looks(\"a cat's face from the front: round head, pointed ears, whiskers\")`".into(), look: None },
+                    };
+                    // Judged by writing down what the views show (`seen:`), after looking: until
+                    // then it is a warning, so it is not passed over.
+                    let detail = match seen {
+                        Some(ExprKind::Str(t)) if t.split_whitespace().count() >= 6 => "judged from the pictures".into(),
+                        _ => {
+                            self.diags.push(
+                                Diag::warning("W0553", "this look has not been judged: nothing says what the pictures show against it", e.span)
+                                    .fix("render, look at each view, and write what it shows as `seen:` (`check looks(\"…\", seen: \"front: …; side: …\")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first"),
+                            );
+                            "judge it in the picture: write what each view shows as `seen:`".into()
+                        }
+                    };
+                    return CheckReport { text, pass: None, detail, look: Some(goal) };
+                }
+                if n == "plugs_in" {
+                    return match self.check_plugs_in(args) {
+                        Ok((pass, detail)) => CheckReport { text, pass: Some(pass), detail, look: None },
+                        Err(why) => CheckReport { text, pass: None, detail: why, look: None },
+                    };
+                }
+                if n == "lands" {
+                    return match self.check_lands(args) {
+                        Ok((pass, detail)) => CheckReport { text, pass: Some(pass), detail, look: None },
+                        Err(why) => CheckReport { text, pass: None, detail: why, look: None },
+                    };
+                }
                 if let Some(r) = self.builtin_check(n, args) {
-                    return CheckReport { text, pass: Some(r.0), detail: r.1 };
+                    return CheckReport { text, pass: Some(r.0), detail: r.1, look: None };
                 }
                 if !matches!(n.as_str(), "min" | "max" | "abs" | "sqrt") {
-                    return CheckReport { text, pass: None, detail: format!("`{n}` is not evaluated yet") };
+                    return CheckReport { text, pass: None, detail: format!("`{n}` is not evaluated yet"), look: None };
                 }
             }
         // A measure compared with a value: `min_wall(box) >= 1.6`, `volume(mug.cavity) >= 350 ml`.
@@ -61,33 +96,72 @@ impl Ev {
             && let ExprKind::Name(n) = &callee.kind
             && crate::checks::MEASURES.contains(&n.as_str())
         {
-            let (v, dim) = match self.measure(n, args) {
-                Ok(m) => m,
-                Err(why) => return CheckReport { text, pass: None, detail: why },
+            // Motion is followed once, for its value and what holds it.
+            let mut how = String::new();
+            let got = if n == "moves" {
+                self.measure_moves(args).map(|(v, t)| {
+                    how = t;
+                    (v, Dim::LENGTH)
+                })
+            } else {
+                self.measure(n, args)
             };
-            let shown = if dim == Dim::VOLUME {
+            let (v, dim) = match got {
+                Ok(m) => m,
+                Err(why) => return CheckReport { text, pass: None, detail: why, look: None },
+            };
+            let shown = if n == "moves" {
+                format!("{} is {}{how}", check_text(lhs), panda_lang::units::show((v * 100.0).round() / 100.0, dim))
+            } else if n == "water_held" && v > 0.0 {
+                let pools = self.measure_pools(args);
+                format!("{} is {} mm³ ({} ml){}", check_text(lhs), trim(v.round()), trim((v / 100.0).round() / 10.0), pools)
+            } else if n == "visible" {
+                format!("{} is {}%{}", check_text(lhs), trim((v * 10.0).round() / 10.0), self.measure_visible(args).map(|x| x.1).unwrap_or_default())
+            } else if n == "min_wall" {
+                format!("{} is {}{}", check_text(lhs), panda_lang::units::show(v, dim), self.measure_wall(args))
+            } else if n == "tip_angle" {
+                format!("{} is {} deg{}", check_text(lhs), trim((v.to_degrees() * 10.0).round() / 10.0), if v < 0.0 { " (its centre of mass is outside its footprint: it falls over as it stands)" } else { "" })
+            } else if dim == Dim::VOLUME {
                 format!("{} is {} mm³ ({} ml)", check_text(lhs), trim(v.round()), trim((v / 100.0).round() / 10.0))
             } else {
                 format!("{} is {}", check_text(lhs), panda_lang::units::show(v, dim))
             };
             return match self.eval(rhs, None, false).and_then(|r| binary(*op, Value::Num(v, Some(dim)), r, e.span)) {
-                Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: shown },
-                Ok(_) => CheckReport { text, pass: None, detail: "a check compares with <, <=, >, >= or ==".into() },
-                Err(_) => CheckReport { text, pass: None, detail: format!("{shown}; compare it with a value in the same unit (mm, mm3, ml)") },
+                Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: shown, look: None },
+                Ok(_) => CheckReport { text, pass: None, detail: "a check compares with <, <=, >, >= or ==".into(), look: None },
+                Err(_) => CheckReport { text, pass: None, detail: format!("{shown}; compare it with a value in the same unit (mm, mm3, ml)"), look: None },
             };
         }
         if let ExprKind::Binary { lhs, .. } = &e.kind
             && let ExprKind::Call { callee, .. } = &lhs.kind
                 && let ExprKind::Name(n) = &callee.kind
                     && !FUNCS.contains(&n.as_str()) {
-                        return CheckReport { text, pass: None, detail: format!("`{n}` is not evaluated yet") };
+                        return CheckReport { text, pass: None, detail: format!("`{n}` is not a measure: checks measure {}", crate::checks::MEASURES.join(", ")), look: None };
                     }
         match self.eval(e, None, false) {
-            Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: String::new() },
-            Ok(v) => CheckReport { text, pass: None, detail: format!("a check must be true/false, got {}", v.describe()) },
-            Err(Fail::D(d)) => CheckReport { text, pass: None, detail: d.message },
-            Err(Fail::Cascade(f)) => CheckReport { text, pass: None, detail: format!("depends on `{f}`, which failed") },
+            Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: String::new(), look: None },
+            Ok(v) => CheckReport { text, pass: None, detail: format!("a check must be true/false, got {}", v.describe()), look: None },
+            Err(Fail::D(d)) => CheckReport { text, pass: None, detail: d.message, look: None },
+            Err(Fail::Cascade(f)) => CheckReport { text, pass: None, detail: format!("depends on `{f}`, which failed"), look: None },
         }
+    }
+
+    /// `check plugs_in(phone.usb)`: a plug and its cable can reach that `port`.
+    fn check_plugs_in(&self, args: &[Arg]) -> Result<(bool, String), String> {
+        let first = args.iter().find(|a| a.name.is_none()).ok_or("`plugs_in` needs a port: `plugs_in(phone.usb)`")?;
+        let (pm, feat) = self.measure_target(&first.value)?;
+        let Some(feat) = feat else {
+            return Err(format!("give the socket a plug goes into, a `port` on `{p}`: `usb = cut port(9, 3.2) on <its face>` in `{p}`, then `plugs_in({p}.usb)`", p = pm.name));
+        };
+        let (n, hits, out) = self.plug_blocked(pm, &feat).ok_or_else(|| {
+            format!("`{p}.{feat}` is not a `port`: write the socket as one where it really is, `{feat} = cut port(9, 3.2) on <its face>` in `{p}`, so the build knows a plug goes in there", p = pm.name)
+        })?;
+        if hits.is_empty() {
+            return Ok((true, format!("a plug and its cable have room in front of it ({PLUG_ROUND} mm round, {out} mm straight out){}", if n > 1 { format!(", all {n}") } else { String::new() })));
+        }
+        let (num, t, o) = &hits[0];
+        let which = if n > 1 { format!(" ({} of {n}; [{num}] first)", hits.len()) } else { String::new() };
+        Ok((false, format!("{} is in the way {} mm out from it{which}", if o == "the table" { "the table the design stands on".to_string() } else { format!("`{o}`") }, trim((t * 10.0).round() / 10.0))))
     }
 
     fn builtin_check(&mut self, name: &str, args: &[Arg]) -> Option<(bool, String)> {
@@ -104,8 +178,9 @@ impl Ev {
                 let bad: Vec<String> = parts
                     .iter()
                     .filter_map(|p| {
-                        let shells = p.body.as_ref().map_or(0, |b| b.shells.len());
-                        (shells != 1).then(|| format!("{} has {shells} solids", p.name))
+                        // A sealed hollow is a shell of its own but not a separate solid.
+                        let solids = p.topology().map_or_else(|| p.body.as_ref().map_or(0, |b| b.shells.len()), |t| t.solids);
+                        (solids != 1).then(|| format!("{} has {solids} solids", p.name))
                     })
                     .collect();
                 Some((bad.is_empty(), bad.join(", ")))
@@ -155,8 +230,8 @@ impl Ev {
             ExprKind::Record(fs) => {
                 let mut out = Vec::new();
                 for (k, x) in fs {
-                    if !matches!(k.name.as_str(), "x" | "y" | "z" | "angle") {
-                        return Err(Fail::D(Diag::error("E0302", format!("unknown coordinate `{}`", k.name), k.span).fix("coordinates are x, y and z (and `angle` around a round face)")));
+                    if !matches!(k.name.as_str(), "x" | "y" | "z" | "angle" | "lat" | "tube") {
+                        return Err(Fail::D(Diag::error("E0302", format!("unknown coordinate `{}`", k.name), k.span).fix("coordinates are x, y and z (and `angle` around a round face, `lat` on a sphere, `tube` on a torus)")));
                     }
                     out.push((k.name.clone(), self.eval(x, cur, false)?));
                 }
@@ -166,7 +241,11 @@ impl Ev {
             ExprKind::Range { .. } => {
                 return Err(Fail::D(Diag::error("E0303", "a range lo..hi is only used in `param … in lo..hi`", s)));
             }
-            ExprKind::Index { .. } => return Err(err("E0304", "indexing is not supported yet", s)),
+            ExprKind::Index { base, index } => {
+                let b = self.eval(base, cur, false)?;
+                let k = self.eval(index, cur, false)?;
+                self.index(b, k, s, cur)?
+            }
             ExprKind::Field { base, field } => {
                 let b = self.eval(base, cur, false)?;
                 self.field(b, &field.name, field.span, cur)?
@@ -206,6 +285,12 @@ impl Ev {
         match n {
             "x" | "y" | "z" => return Ok(Value::Dir(format!("+{n}"))),
             "pi" => return Ok(Value::Num(PI, Some(Dim::NONE))),
+            "std" => {
+                return Err(Fail::D(
+                    Diag::error("E0581", "a standard part is a whole part: use it as a part's first line", s)
+                        .fix("e.g. part pi reference { board = std.raspberry_pi_4b(pcb_t: 1.4) }"),
+                ));
+            }
             _ => {}
         }
         if arg {
@@ -227,7 +312,29 @@ impl Ev {
             PartRef::Current => cur?,
             PartRef::Other(i) => self.parts.get(i)?,
         };
+        let (name, _) = crate::value::split_copy(name);
         part.feats.iter().find(|f| f.name == name)
+    }
+
+    /// `posts[2]`: one copy of a feature made several times, counted from 1 in the order its
+    /// places were written.
+    fn index(&self, b: Value, k: Value, s: Span, cur: Option<&PartModel>) -> R<Value> {
+        let Value::Feature(pr, name) = b else {
+            return Err(err("E0304", format!("only a feature made several times can be indexed, like `posts[2]`; got {}", b.describe()), s));
+        };
+        if crate::value::split_copy(&name).1.is_some() {
+            return Err(err("E0304", format!("`{name}` is one copy already"), s));
+        }
+        let n = self.feat_info(pr, &name, cur).map_or(0, |fi| fi.instances.len());
+        let k = match k {
+            Value::Num(v, None) if v.fract() == 0.0 && v >= 1.0 && v <= n as f64 => v as u32,
+            Value::Num(v, None) if v.fract() == 0.0 => {
+                let fix = if n == 1 { format!("use `{name}` itself") } else { format!("its copies are `{name}[1]` to `{name}[{n}]`, in the order its places were written") };
+                return Err(Fail::D(Diag::error("E0304", format!("`{name}` has {n} {}, so there is no `{name}[{v}]`", if n == 1 { "copy" } else { "copies" }), s).fix(fix)));
+            }
+            other => return Err(err("E0304", format!("a copy is picked by a whole number from 1, like `{name}[2]`; got {}", other.describe()), s)),
+        };
+        Ok(Value::Feature(pr, format!("{name}[{k}]")))
     }
 
     fn field(&self, b: Value, f: &str, s: Span, cur: Option<&PartModel>) -> R<Value> {
@@ -235,7 +342,7 @@ impl Ev {
             Value::Feature(pr, name) => match f {
                 "center" => {
                     let fi = self.feat_info(pr, &name, cur).expect("feature exists");
-                    Value::Point(fi.instances[0].centroid)
+                    Value::Point(fi.first(crate::value::split_copy(&name).1).centroid)
                 }
                 "edges" => Value::Edges(vec![EdgeSel { a: face_sel(&Value::Feature(pr, name), s)?, b: None, along: None, planes: vec![] }]),
                 "corners" => return Err(err("E0307", format!("`{name}.corners` needs parentheses: `{name}.corners(inset: 2)`"), s)),
@@ -243,7 +350,15 @@ impl Ev {
                     // A component's inner feature: `posts.bore` is every face of its `bore`.
                     let known: Vec<String> = self.feat_info(pr, &name, cur).map(|fi| fi.instances[0].faces.iter().map(|(r, _)| r.clone()).collect()).unwrap_or_default();
                     let inner: Vec<String> = known.iter().filter(|r| r.strip_prefix(f).is_some_and(|rest| rest.starts_with('.'))).cloned().collect();
-                    if !known.iter().any(|r| r == f) && !inner.is_empty() {
+                    // `fan.body.holes`: a standard part's connector reached through the feature
+                    // that made it (it belongs to the part: `fan.holes`).
+                    let part_feats = match pr {
+                        PartRef::Other(i) => Some(&self.parts[i].feats),
+                        PartRef::Current => cur.map(|p| &p.feats),
+                    };
+                    if !known.iter().any(|r| r == f) && inner.is_empty() && part_feats.is_some_and(|fs| fs.iter().any(|x| x.name == f)) {
+                        Value::Feature(pr, f.to_string())
+                    } else if !known.iter().any(|r| r == f) && !inner.is_empty() {
                         Value::Faces(pr, name, inner)
                     } else {
                         Value::Faces(pr, name, vec![f.to_string()])
@@ -342,14 +457,15 @@ impl Ev {
                     _ => return Err(err("E0312", format!("`facing({d})` takes one axis direction: +x, -x, +y, -y, +z or -z"), a.value.span)),
                 };
                 let fi = self.feat_info(pr, &name, cur).expect("feature exists");
-                let inst = &fi.instances[0];
+                let (base, copy) = crate::value::split_copy(&name);
+                let inst = fi.first(copy);
                 let body = match pr {
                     PartRef::Current => cur.and_then(|c| c.body.as_ref()),
                     PartRef::Other(i) => self.parts.get(i).and_then(|p| p.body.as_ref()),
                 };
                 // Only faces still in the part: an added block's bottom is buried in what it
                 // stands on.
-                let alive = |r: &str| body.is_some_and(|b| b.has_tag(&panda_kernel::Tag { feature: name.clone(), role: r.to_string(), instance: inst.number }));
+                let alive = |r: &str| body.is_some_and(|b| b.has_tag(&panda_kernel::Tag { feature: base.to_string(), role: r.to_string(), instance: inst.number }));
                 let faces: Vec<&(String, Option<panda_kernel::FacePlace>)> = inst.faces.iter().filter(|(r, _)| alive(r)).collect();
                 let roles: Vec<String> = faces.iter().filter(|(_, p)| p.as_ref().is_some_and(|p| p.frame.z.dot(want) > 1.0 - 1e-6)).map(|(r, _)| r.clone()).collect();
                 if roles.is_empty() {
@@ -367,7 +483,7 @@ impl Ev {
                 a.finish(&["inset"])?;
                 let fi = self.feat_info(pr, &name, cur).expect("feature exists");
                 let mut pts = Vec::new();
-                for inst in &fi.instances {
+                for inst in fi.copies(crate::value::split_copy(&name).1) {
                     // The footprint the feature was built on: its floor or bottom face.
                     let fp = inst.faces.iter().find(|(r, p)| (r == "floor" || r == "bottom") && p.is_some()).and_then(|x| x.1.clone());
                     let Some(fp) = fp else { return Err(err("E0313", format!("`{name}` has no flat floor or bottom to take corners from"), ms)) };
@@ -502,7 +618,16 @@ impl Ev {
                         fixed.push((k.to_string(), Value::Num(x, None)));
                     }
                 }
-                a.finish(&["n", "start", "x", "y", "z"])?;
+                // On a sphere or torus: the latitude, or the angle round the tube.
+                for k in ["lat", "tube"] {
+                    match a.take(Some(k), None) {
+                        None => {}
+                        Some((Value::Num(x, None), _)) => fixed.push((k.to_string(), Value::Num(x, None))),
+                        Some((Value::Num(x, Some(d)), _)) if d == Dim::ANGLE => fixed.push((k.to_string(), Value::Num(x.to_degrees(), None))),
+                        Some((v, sp)) => return Err(err("E0323", format!("`{k}` is an angle, got {}", v.describe()), sp)),
+                    }
+                }
+                a.finish(&["n", "start", "x", "y", "z", "lat", "tube"])?;
                 Value::List((0..n).map(|i| {
                     let mut fs = vec![("angle".to_string(), Value::Num(start + 360.0 * i as f64 / n as f64, None))];
                     fs.extend(fixed.iter().cloned());
@@ -530,7 +655,7 @@ impl Ev {
                         if x < 0.0 {
                             return Err(err("E0315", "square root of a negative number", sp));
                         }
-                        Value::Num(x.sqrt(), d.map(|d| Dim { length: d.length / 2, angle: d.angle / 2 }))
+                        Value::Num(x.sqrt(), d.map(|d| d.sqrt()))
                     }
                     _ => {
                         let rad = if d.is_none() { x.to_radians() } else { x };
@@ -553,14 +678,35 @@ impl Ev {
                 Value::Shape(Box::new(sh))
             }
             _ if crate::freeform::NAMES.contains(&n) => crate::freeform::call(n, &mut a, s)?,
+            _ if crate::text::NAMES.contains(&n) => crate::text::call(self.base_dir.as_deref(), &mut a, s)?,
+            _ if crate::import::NAMES.contains(&n) => crate::import::call(self.base_dir.as_deref(), &mut a, s)?,
             _ => {
                 let mut cands: Vec<&str> = SHAPES.to_vec();
                 cands.extend(FUNCS);
                 cands.extend(crate::freeform::NAMES);
+                cands.extend(crate::text::NAMES);
+                cands.extend(crate::import::NAMES);
                 let d = Diag::error("E0316", format!("unknown shape or function `{n}`"), ns);
-                return Err(Fail::D(match suggest(n, cands) {
-                    Some(x) => d.fix(format!("did you mean `{x}`?")),
-                    None => d.fix(format!("shapes available now: {}", SHAPES.join(", "))),
+                // Words from other CAD tools, said the way this language says them.
+                let other = match n {
+                    "torus" | "ring" | "donut" => Some("a ring is a round outline turned round an axis away from it: `revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6]))` is a 12 mm bar bent into a ring (each corner rounded by 6); a flat ring is a `tube(d:, t:, h:)`"),
+                    "rotate" | "rotation" | "turn" => Some("turn a feature with the `spin: 30 deg` clause (about its face's normal) or `tilt:`"),
+                    "translate" | "move" | "offset_by" => Some("place a feature with `on <part>.<face>` and `at {x:, y:}`, or `at {x:, y:, z:}` in the world"),
+                    "extrude" | "linear_extrude" => Some("an outline gets its height directly: `polygon([x, y], …, h: 10)`, `spline(…, h: 10)`"),
+                    "rotate_extrude" => Some("`revolve(polygon(…))`"),
+                    "union" => Some("join with `add`: `x = add box(…) on body.top`"),
+                    "difference" | "subtract" => Some("remove with `cut`: `x = cut box(…) on body.top`"),
+                    "intersection" | "intersect" => Some("there is no intersection yet: cut away what is outside instead"),
+                    "cube" | "cuboid" => Some("`box(w, d, h: )`"),
+                    "cylinder_hole" | "drill" | "bore" => Some("`cut hole(d: 3, depth: 6)` or `hole(M3 clearance)`"),
+                    "circle" => Some("as a shape: `cylinder(d:, h:)`; `circle(n, d:)` is a pattern of points for `at`"),
+                    _ => None,
+                };
+                let all: Vec<&str> = SHAPES.iter().chain(crate::freeform::NAMES).chain(crate::text::NAMES).chain(crate::import::NAMES).copied().collect();
+                return Err(Fail::D(match (other, suggest(n, cands)) {
+                    (Some(t), _) => d.fix(t.to_string()),
+                    (None, Some(x)) => d.fix(format!("did you mean `{x}`?")),
+                    (None, None) => d.fix(format!("shapes: {}", all.join(", "))),
                 }));
             }
         };
@@ -583,8 +729,8 @@ impl Ev {
 /// The faces an edge selector starts from: features (all their faces) or named faces of this part.
 fn face_sel(v: &Value, s: Span) -> R<Vec<FaceSel>> {
     match v {
-        Value::Feature(PartRef::Current, n) => Ok(vec![FaceSel { feature: n.clone(), roles: None }]),
-        Value::Faces(PartRef::Current, n, r) => Ok(vec![FaceSel { feature: n.clone(), roles: Some(r.clone()) }]),
+        Value::Feature(PartRef::Current, n) => Ok(vec![FaceSel::of(n, None)]),
+        Value::Faces(PartRef::Current, n, r) => Ok(vec![FaceSel::of(n, Some(r.clone()))]),
         Value::List(xs) => {
             let mut out = Vec::new();
             for x in xs {
@@ -678,6 +824,7 @@ pub(crate) fn render(e: &Expr) -> String {
             _ => format!("-{}", render(x)),
         },
         ExprKind::Words(w) => w.join(" "),
+        ExprKind::Index { base, index } => format!("{}[{}]", render(base), render(index)),
         _ => "…".into(),
     }
 }
@@ -879,6 +1026,7 @@ pub(crate) fn as_len(v: &Value, s: Span) -> R<f64> {
 fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
     // Misspelt argument names explain most "missing argument" errors: report them first.
     let allowed: &[&str] = match n {
+        "box" | "block" | "plate" if (a.has("x") || a.has("y") || a.has("z")) => &["x", "y", "z"],
         "box" | "block" => &["w", "d", "h"],
         "plate" => &["w", "d", "t"],
         "rounded_box" => &["w", "d", "h", "r"],
@@ -886,6 +1034,7 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         "cylinder" => &["d", "r", "h"],
         "tube" => &["od", "id", "wall", "h"],
         "slot" => &["l", "w", "h", "depth"],
+        "port" => &["w", "h", "depth", "plug"],
         "hole" => &["d", "depth", "csk", "cbore", "cbore_depth", "flat"],
         "hex" => &["af", "h", "depth"],
         "cone" => &["d1", "d2", "h", "depth"],
@@ -898,6 +1047,13 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         "fit" => &["clearance"],
         _ => &[],
     };
+    // A cone has a diameter at each end; `d:` alone (as on a cylinder) does not say which.
+    if n == "cone" && a.has("d") {
+        return Err(Fail::D(
+            Diag::error("E0321", "`cone` has a diameter at each end: `d1:` where it starts (on the face) and `d2:` at its tip", s)
+                .fix("`cone(d1: 10, d2: 1, h: 8)` narrows from 10 to 1 over 8 mm (a sharp point, d2: 0, is not built yet: give it a small flat)"),
+        ));
+    }
     a.check_names(allowed)?;
     let pos_size = |a: &mut Args| -> R<Option<Vec<f64>>> {
         if let Some(Some((Value::Size(v), _))) = a.pos.first() {
@@ -921,6 +1077,14 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         Ok((w, d, None))
     };
     Ok(match n {
+        "box" | "block" | "plate" if (a.has("x") || a.has("y") || a.has("z")) => {
+            let mut get = |k: &str| -> R<f64> {
+                a.len(k, None)?.ok_or_else(|| Fail::D(Diag::error("E0329", format!("`{n}` by axis needs all three sizes: `x:`, `y:` and `z:`; `{k}:` is missing"), s).fix(format!("e.g. `{n}(x: 2, y: 60, z: 3)`: its size along each world axis, however it is placed"))))
+            };
+            let (x, y, z) = (get("x")?, get("y")?, get("z")?);
+            a.finish(&["x", "y", "z"])?;
+            Shape { kind: ShapeKind::Sized { x: positive(x, "x size")?, y: positive(y, "y size")?, z: positive(z, "z size")? }, h: None, desc: format!("{n} x{} y{} z{}", trim(x), trim(y), trim(z)) }
+        }
         "box" | "block" => {
             let (w, d, h3) = dims2(a)?;
             let h = a.len("h", Some(2))?.or(h3);
@@ -1011,6 +1175,25 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
             }
             Shape { kind: ShapeKind::Prism(Profile::slot(positive(l, "length")?, positive(w, "width")?)), h, desc: format!("slot {}x{}", trim(l), trim(w)) }
         }
+        // A socket a plug goes into from outside (`cut port(9, 3.2) on phone.bottom`): a rounded
+        // slot, 7 mm deep unless told. The build checks a plug and its cable can reach it.
+        "port" => {
+            let w = a.req_len("w", Some(0))?;
+            let h = a.req_len("h", Some(1))?;
+            let depth = a.len("depth", None)?.unwrap_or(7.0);
+            // How far the plug and the first bend of its cable reach straight out of the socket.
+            let plug = a.len("plug", None)?.unwrap_or(crate::PLUG_OUT);
+            // Longer only: a plug with the first bend of its cable is never shorter than that.
+            if plug < crate::PLUG_OUT {
+                return Err(Fail::D(
+                    Diag::error("E0323", format!("`plug: {}` is shorter than a plug and the first bend of its cable (about {} mm)", trim(plug), trim(crate::PLUG_OUT)), s)
+                        .fix(format!("leave `plug:` out ({} mm), or give a longer one; make room for the plug instead", trim(crate::PLUG_OUT))),
+                ));
+            }
+            a.finish(&["w", "h", "depth", "plug"])?;
+            let (w, h) = (positive(w, "width")?, positive(h, "height")?);
+            Shape { kind: ShapeKind::Prism(Profile::rounded_rect(w, h, w.min(h) * 0.45)), h: Some(depth), desc: format!("port {}x{} plug {}", trim(w), trim(h), trim(plug)) }
+        }
         "hole" => {
             let mut note = String::new();
             let mut head: Option<Head> = None;
@@ -1080,6 +1263,8 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
             let h = a.len("h", None)?.or(a.len("depth", None)?);
             let r_all = a.len("r", None)?.unwrap_or(0.0);
             let mut pts: Vec<(panda_geom::Vec2, f64)> = Vec::new();
+            // Points passed through smoothly (`spline([x, y], …)` between two corners).
+            let mut smooth: Vec<bool> = Vec::new();
             let items: Vec<(Value, Span)> = a.pos.drain(..).flatten().collect();
             // One list of points, or the points one by one.
             let items = match items.as_slice() {
@@ -1087,6 +1272,14 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
                 _ => items,
             };
             for (k, (v, sp)) in items.iter().enumerate() {
+                if let Some(run) = crate::freeform::run_points(v) {
+                    for p in run {
+                        pts.push((p, 0.0));
+                        smooth.push(true);
+                    }
+                    continue;
+                }
+                smooth.push(false);
                 let nums: Vec<f64> = match v {
                     Value::List(xs) => xs.iter().map(|x| as_len(x, *sp)).collect::<R<_>>()?,
                     Value::Record(fs) => fs.iter().map(|(_, x)| as_len(x, *sp)).collect::<R<_>>()?,
@@ -1103,8 +1296,21 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
                 }
             }
             a.finish(&["h", "depth", "r"])?;
-            let p = panda_kernel::polygon(&pts).map_err(|m| Fail::D(Diag::error("E0341", m, s)))?;
-            Shape { kind: ShapeKind::Prism(p), h, desc: format!("polygon {} points{}", pts.len(), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()) }
+            let runs = smooth.iter().filter(|x| **x).count();
+            let p = if runs == 0 {
+                panda_kernel::polygon(&pts)
+            } else {
+                // A corner radius given to every point (`r:`) rounds only the corners between straight sides.
+                let given: Vec<(panda_geom::Vec2, f64, bool)> = pts.iter().zip(&smooth).enumerate().map(|(i, (p, sm))| {
+                    let n = pts.len();
+                    let next_to_run = smooth[(i + 1) % n] || smooth[(i + n - 1) % n];
+                    (p.0, if next_to_run && p.1 == r_all { 0.0 } else { p.1 }, *sm)
+                }).collect();
+                panda_kernel::polygon_smooth(&given)
+            }
+            .map_err(|m| Fail::D(Diag::error("E0341", m, s)))?;
+            let desc = if runs == 0 { format!("polygon {} points", pts.len()) } else { format!("polygon {} points ({runs} smooth)", pts.len()) };
+            Shape { kind: ShapeKind::Prism(p), h, desc: format!("{desc}{}", h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()) }
         }
         "revolve" => {
             let (v, sp) = a.take(None, Some(0)).ok_or_else(|| {

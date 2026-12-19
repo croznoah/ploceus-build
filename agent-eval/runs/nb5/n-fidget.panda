@@ -1,0 +1,23 @@
+design fidget_spinner "Print-in-place fidget spinner"
+// Needs: one print, no assembly; spinner turns freely on the hub and is trapped by it.
+// Both parts stand on the bed (z = 0); the gap between them is a 45 degree cone, so
+// nothing bridges a flat gap. Gap >= 0.3 mm. Walls >= 1.6. Thumb rests on the hub head.
+param clr = 0.4 in 0.3..0.6
+
+part hub material PLA {
+  base  = cone(20, 8, 6)                       // 45 deg cone, wide at the bed
+  shaft = add cylinder(d: 8, h: 1) on base.top
+  head  = add cone(8, 16, 4) on shaft.top      // flares out: 45 deg overhang, traps the spinner
+}
+
+part spinner material PLA {
+  body  = cylinder(d: 64, h: 6)
+  bore  = cut cone(20 + 3*clr, 8 + 3*clr, depth: 6) on body.bottom   // matches hub cone + gap
+  w1    = cut hole(d: 14) on body.top at {x: 0, y: 21} through
+  w2    = cut hole(d: 14) on body.top at {x: 18.19, y: -10.5} through
+  w3    = cut hole(d: 14) on body.top at {x: -18.19, y: -10.5} through
+  soft  = fillet outside 1
+}
+
+check gap(hub, spinner) >= 0.3
+check min_wall(spinner) >= 1.6

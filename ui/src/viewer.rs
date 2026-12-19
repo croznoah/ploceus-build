@@ -21,8 +21,10 @@ const SLOT: u64 = 256;
 const SHADOW_TAPS: usize = 16;
 /// Uniform slots for per-part draws (offset, tint), after the shadow taps.
 const MAX_PARTS: usize = 48;
-/// The base slot, the shadow taps, the parts and the bed.
-const SLOTS: usize = 1 + SHADOW_TAPS + MAX_PARTS + 1;
+/// Faces drawn again highlighted (picked, hovered, measured).
+const MAX_HIGHLIGHTS: usize = 6;
+/// The base slot, the shadow taps, the parts, the bed and the highlights.
+const SLOTS: usize = 1 + SHADOW_TAPS + MAX_PARTS + 1 + MAX_HIGHLIGHTS;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -356,6 +358,8 @@ struct GpuPart {
     tri_n: u32,
     edges: wgpu::Buffer,
     edge_n: u32,
+    /// Real parts: (B-rep face, first vertex, vertex count) in `tris`.
+    faces: Vec<(u32, u32, u32)>,
 }
 
 pub struct GpuModel {
@@ -374,9 +378,11 @@ fn tri_vertices(parts: &ModelPart, color: Color32, alpha: f32) -> Vec<TriVertex>
     for (m, shade) in &parts.meshes {
         let c = if *shade == 1.0 { color } else { Color32::from_rgb((color.r() as f32 * shade) as u8, (color.g() as f32 * shade) as u8, (color.b() as f32 * shade) as u8) };
         let col = lin(c, alpha);
-        for t in &m.tris {
+        let smooth = m.normals.len() == m.tris.len();
+        for (i, t) in m.tris.iter().enumerate() {
             let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero().to_array();
-            for v in t {
+            for (k, v) in t.iter().enumerate() {
+                let n = if smooth { m.normals[i][k].to_array() } else { n };
                 out.push(TriVertex { pos: v.to_array(), normal: n, color: col });
             }
         }
@@ -505,6 +511,8 @@ pub struct RenderOpts {
     pub bed_at: Option<Vec3>,
     /// Per-part opacity (focus dimming, layout cross-fades); 1 when absent.
     pub opacity: Vec<(&'static str, f32)>,
+    /// B-rep faces of real parts drawn again in a colour: part, face, colour, amount.
+    pub highlights: Vec<(&'static str, u32, Color32, f32)>,
 }
 
 fn part_opacity(o: &RenderOpts, name: &str) -> f32 {
@@ -528,6 +536,7 @@ impl Default for RenderOpts {
             bed: (220.0, 220.0, 250.0),
             bed_at: None,
             opacity: vec![],
+            highlights: vec![],
         }
     }
 }
@@ -537,6 +546,8 @@ pub struct Renderer {
     pub blur: crate::blur::Blur,
     mesh: wgpu::RenderPipeline,
     see_through: wgpu::RenderPipeline,
+    /// The same triangles again over a solid pass (highlighted faces).
+    overlay: wgpu::RenderPipeline,
     flat: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
     bg: wgpu::RenderPipeline,
@@ -629,6 +640,7 @@ impl Renderer {
             // Back faces stay so a section cut shows the interior in gray.
             mesh: pipe("mesh", "vs_mesh", "fs_mesh", &[Some(tri_layout.clone())], P::TriangleList, None, true, C::Less, offset),
             see_through: pipe("see-through", "vs_mesh", "fs_mesh", &[Some(tri_layout.clone())], P::TriangleList, Some(wgpu::Face::Back), false, C::Less, none),
+            overlay: pipe("overlay", "vs_mesh", "fs_mesh", &[Some(tri_layout.clone())], P::TriangleList, Some(wgpu::Face::Back), false, C::LessEqual, offset),
             flat: pipe("flat", "vs_mesh", "fs_flat", &[Some(tri_layout.clone())], P::TriangleList, None, false, C::Less, none),
             lines: pipe("lines", "vs_line", "fs_line", &[Some(line_layout)], P::LineList, None, false, C::LessEqual, none),
             bg: pipe("bg", "vs_bg", "fs_bg", &[], P::TriangleList, None, false, C::Always, none),
@@ -663,7 +675,9 @@ impl Renderer {
                     let edges: Vec<LineVertex> = if p.reference {
                         vec![]
                     } else {
-                        models::feature_edges(&meshes, 28.0)
+                        p.edges
+                            .clone()
+                            .unwrap_or_else(|| models::feature_edges(&meshes, 28.0))
                             .iter()
                             .flat_map(|e| [LineVertex { pos: e[0].to_array(), color: edge_c }, LineVertex { pos: e[1].to_array(), color: edge_c }])
                             .collect()
@@ -678,6 +692,7 @@ impl Renderer {
                         tris: buffer(device, &verts),
                         edge_n: edges.len() as u32,
                         edges: buffer(device, &edges),
+                        faces: p.faces.iter().map(|&(f, first, n)| (f, first * 3, n * 3)).collect(),
                     }
                 })
                 .collect();
@@ -794,6 +809,21 @@ impl Renderer {
             u.offset = at.extend(0.0).to_array();
             put(&mut slots, 1 + SHADOW_TAPS + MAX_PARTS, &u);
         }
+        // Highlighted faces: the part's own slot, tinted.
+        let hl_base = 1 + SHADOW_TAPS + MAX_PARTS + 1;
+        let mut highlights: Vec<(usize, u32, u32, &GpuPart)> = vec![];
+        for (k, (name, face, c, amount)) in o.highlights.iter().take(MAX_HIGHLIGHTS).enumerate() {
+            let Some((i, gp)) = model.parts.iter().enumerate().find(|(_, p)| p.name == *name) else { continue };
+            let Some(&(_, first, n)) = gp.faces.iter().find(|f| f.0 == *face) else { continue };
+            if o.hidden.contains(name) {
+                continue;
+            }
+            let mut u: Uniforms = bytemuck::pod_read_unaligned(&slots[(1 + SHADOW_TAPS + i.min(MAX_PARTS - 1)) * SLOT as usize..][..std::mem::size_of::<Uniforms>()]);
+            let l = lin(*c, 1.0);
+            u.tint = [l[0], l[1], l[2], *amount];
+            put(&mut slots, hl_base + k, &u);
+            highlights.push((hl_base + k, first, n, gp));
+        }
         rs.queue.write_buffer(&self.uniforms, 0, &slots);
 
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("viewer") });
@@ -853,6 +883,14 @@ impl Renderer {
                 pass.set_vertex_buffer(0, p.tris.slice(..));
                 pass.draw(0..p.tri_n, 0..1);
             }
+            if !highlights.is_empty() {
+                pass.set_pipeline(&self.overlay);
+                for (slot, first, n, p) in &highlights {
+                    pass.set_bind_group(0, &self.bind, &[(*slot as u64 * SLOT) as u32]);
+                    pass.set_vertex_buffer(0, p.tris.slice(..));
+                    pass.draw(*first..*first + *n, 0..1);
+                }
+            }
             if o.edges {
                 pass.set_pipeline(&self.lines);
                 for (i, p) in parts.iter().filter(|(_, p)| p.edge_n > 0) {
@@ -872,6 +910,11 @@ impl Renderer {
         }
         rs.queue.submit([enc.finish()]);
         t.tex.unwrap()
+    }
+
+    /// Drop the GPU models of designs no longer shown (an old build of a file).
+    pub fn forget(&mut self, kind: ModelKind) {
+        self.models.retain(|k, _| k.0 != kind);
     }
 
     /// Bounds of every part, references included (`contentBox`).

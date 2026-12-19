@@ -248,6 +248,62 @@ fn body(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, pane: Re
         *y += 1.0;
     };
 
+    // ------------------------------------------------ Source (a design opened from a file)
+    if let Some(doc) = app.docs.get(&project.id) {
+        y += 14.0;
+        h4(ui, &p, t, left, y, "Source");
+        y += H4 + 4.0;
+        let g = galley_lh(ui, &doc.path.display().to_string(), crate::theme::mono(11.5, 400), t.muted, w, SUB, 3);
+        let gh = g.size().y;
+        put(&p, pos2(left, y), Align2::LEFT_TOP, g);
+        y += gh + 12.0;
+        let latest = doc.latest.clone();
+        let (ic, col, line) = match &latest {
+            _ if doc.building().is_some() => (icons::LOADER_CIRCLE, t.muted, "Building…".to_string()),
+            None => (icons::LOADER_CIRCLE, t.muted, "Building…".to_string()),
+            Some(b) => {
+                let parts = b.parts.len();
+                let mut s = format!("Build {} · {:.0} ms · {parts} part{}", doc.builds_done, b.total_ms, if parts == 1 { "" } else { "s" });
+                if b.errors > 0 {
+                    s += &format!(" · {} error{}", b.errors, if b.errors == 1 { "" } else { "s" });
+                }
+                if b.warnings > 0 {
+                    s += &format!(" · {} warning{}", b.warnings, if b.warnings == 1 { "" } else { "s" });
+                }
+                if b.errors > 0 {
+                    (icons::CIRCLE_X, t.bad, s)
+                } else if b.warnings > 0 {
+                    (icons::TRIANGLE_ALERT, t.warn, s)
+                } else {
+                    (icons::CIRCLE_CHECK, t.ok, s)
+                }
+            }
+        };
+        icons::paint(&p, ic, pos2(left + 7.0, y + 10.0), 14.0, col);
+        widgets::text(ui, &p, pos2(left + 22.0, y + 10.0), Align2::LEFT_CENTER, &line, sans(13.0, 560), t.text);
+        y += 20.0 + 8.0;
+        if let Some(b) = &latest {
+            for d in b.diags.iter().take(4) {
+                let file = d.file.map(|k| format!("{}:", b.files[k].0)).unwrap_or_default();
+                let msg = format!("{file}{}:{} {}", d.line, d.col, d.message);
+                let g = galley_lh(ui, &msg, sans(12.0, 400), if d.error { t.bad } else { t.warn }, w - 22.0, 18.0, 2);
+                let gh = g.size().y;
+                put(&p, pos2(left + 22.0, y), Align2::LEFT_TOP, g);
+                y += gh + 6.0;
+            }
+            if b.diags.len() > 4 {
+                widgets::text(ui, &p, pos2(left + 22.0, y + 9.0), Align2::LEFT_CENTER, &format!("and {} more", b.diags.len() - 4), sans(12.0, 400), t.muted);
+                y += 18.0 + 6.0;
+            }
+        }
+        y += 6.0;
+        if Pill::new("Open code").icon(icons::FILE_CODE).icon_size(14.0).show_at(ui, pos2(left, y), Align2::LEFT_TOP).clicked() {
+            app.editor.tab = "code";
+        }
+        y += 34.0;
+        section_end(&p, &mut y);
+    }
+
     // ------------------------------------------------ Design name
     y += 14.0;
     h4(ui, &p, t, left, y, "Design name");
@@ -330,7 +386,14 @@ fn body(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, pane: Re
     h4(ui, &p, t, left, y, "Design");
     y += H4 + 10.0;
     let (created, spent) = facts(project.model);
-    let rows = [("Created", created.to_string()), ("Spent", format!("${spent:.2}"))];
+    let rows = match app.docs.get(&project.id) {
+        // A file's design: what the kernel did, not dummy facts.
+        Some(d) => [
+            ("File", d.file_name()),
+            ("Built", d.latest.as_ref().map(|b| format!("in {:.0} ms (evaluate {:.0} ms)", b.total_ms, b.eval_ms)).unwrap_or_else(|| "not yet".into())),
+        ],
+        None => [("Created", created.to_string()), ("Spent", format!("${spent:.2}"))],
+    };
     let dt_w = rows.iter().map(|(k, _)| widgets::text_width(ui, k, sans(13.0, 400))).fold(0.0, f32::max);
     for (i, (k, v)) in rows.iter().enumerate() {
         let cy = y + 19.5 / 2.0;
@@ -340,7 +403,13 @@ fn body(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, pane: Re
     }
     y += 14.0;
     if Pill::new("Show folder").icon(icons::FOLDER_OPEN).icon_size(14.0).show_at(ui, pos2(left, y), Align2::LEFT_TOP).clicked() {
-        app.notify("Show folder isn't wired up yet: this build shows dummy data.".into());
+        match project.file.as_ref().and_then(|f| f.parent()) {
+            Some(dir) => {
+                ui.ctx().copy_text(dir.display().to_string());
+                app.notify(format!("Copied the folder's path: {}", dir.display()));
+            }
+            None => app.notify("Show folder isn't wired up yet: this build shows dummy data.".into()),
+        }
     }
     y += 34.0 + 18.0 + 20.0 - 3.0 * (1.0 - k);
 

@@ -7,7 +7,9 @@
 //! - Measures for `check`: `min_wall(part)`, `volume(part)` or `volume(part.feature)`,
 //!   `width/depth/height(part)` and `gap(a, b)`, so a design's requirements are re-tested on
 //!   every build (`check volume(mug.cavity) >= 350 ml`).
+//! - Motion when let go (`moves`, `lands`), followed by the quasi-static engine in `rigid`.
 
+use crate::value::Value;
 use crate::{Ev, PartModel};
 use panda_geom::{Frame, Vec3, v3};
 use panda_kernel::{Body, FaceId, Mesh, MeshParams};
@@ -101,6 +103,11 @@ impl Bvh {
 
     /// The nearest triangle the ray o + t d (t > tmin) crosses: (t, triangle).
     pub(crate) fn first_hit(&self, o: Vec3, d: Vec3, tmin: f64) -> Option<(f64, usize)> {
+        self.first_hit_before(o, d, tmin, f64::INFINITY)
+    }
+
+    /// As `first_hit`, for crossings before `tmax` only: boxes beyond it are not opened.
+    pub(crate) fn first_hit_before(&self, o: Vec3, d: Vec3, tmin: f64, tmax: f64) -> Option<(f64, usize)> {
         let mut best: Option<(f64, usize)> = None;
         if self.nodes.is_empty() {
             return None;
@@ -109,7 +116,7 @@ impl Bvh {
         let mut stack = vec![0u32];
         while let Some(k) = stack.pop() {
             let nd = &self.nodes[k as usize];
-            let limit = best.map_or(f64::INFINITY, |b| b.0);
+            let limit = best.map_or(tmax, |b| b.0);
             if !slab(o, inv, nd.lo, nd.hi, limit) {
                 continue;
             }
@@ -122,6 +129,7 @@ impl Bvh {
                 let tri = self.m.triangles[t as usize].map(|i| self.m.positions[i as usize]);
                 if let Some(s) = ray_triangle(o, d, tri)
                     && s > tmin
+                    && s < tmax
                     && best.is_none_or(|b| s < b.0)
                 {
                     best = Some((s, t as usize));
@@ -134,7 +142,7 @@ impl Bvh {
 
 impl Bvh {
     /// How many triangles the ray o + t d (t > tmin) crosses.
-    fn count_hits(&self, o: Vec3, d: Vec3, tmin: f64) -> usize {
+    pub(crate) fn count_hits(&self, o: Vec3, d: Vec3, tmin: f64) -> usize {
         if self.nodes.is_empty() {
             return 0;
         }
@@ -173,7 +181,7 @@ pub(crate) fn meshes_may_overlap(ta: &Bvh, tb: &Bvh) -> bool {
             (0..3).any(|k| {
                 let (p, q) = (m.positions[t[k] as usize], m.positions[t[(k + 1) % 3] as usize]);
                 // Each edge is shared by two triangles: test it once.
-                t[k] < t[(k + 1) % 3] && other.first_hit(p, q - p, 1e-9).is_some_and(|(s, _)| s < 1.0 - 1e-9)
+                t[k] < t[(k + 1) % 3] && other.first_hit_before(p, q - p, 1e-9, 1.0 - 1e-9).is_some()
             })
         })
     };
@@ -190,20 +198,20 @@ pub(crate) fn meshes_may_overlap(ta: &Bvh, tb: &Bvh) -> bool {
 }
 
 fn slab(o: Vec3, inv: Vec3, lo: Vec3, hi: Vec3, limit: f64) -> bool {
-    let (mut t0, mut t1) = (0.0f64, limit);
-    for k in 0..3 {
-        let (a, b) = ((lo[k] - 1e-9 - o[k]) * inv[k], (hi[k] + 1e-9 - o[k]) * inv[k]);
+    // Axis by axis (written out: this is the inner loop of every ray test).
+    #[inline(always)]
+    fn axis(t0: &mut f64, t1: &mut f64, lo: f64, hi: f64, o: f64, inv: f64) -> bool {
+        let (a, b) = ((lo - 1e-9 - o) * inv, (hi + 1e-9 - o) * inv);
         let (a, b) = if a <= b { (a, b) } else { (b, a) };
         if a.is_nan() || b.is_nan() {
-            continue;
+            return true;
         }
-        t0 = t0.max(a);
-        t1 = t1.min(b);
-        if t0 > t1 {
-            return false;
-        }
+        *t0 = t0.max(a);
+        *t1 = t1.min(b);
+        *t0 <= *t1
     }
-    true
+    let (mut t0, mut t1) = (0.0f64, limit);
+    axis(&mut t0, &mut t1, lo.x, hi.x, o.x, inv.x) && axis(&mut t0, &mut t1, lo.y, hi.y, o.y, inv.y) && axis(&mut t0, &mut t1, lo.z, hi.z, o.z, inv.z)
 }
 
 fn ray_triangle(o: Vec3, d: Vec3, [a, b, c]: [Vec3; 3]) -> Option<f64> {
@@ -243,7 +251,8 @@ pub(crate) struct Wall {
 /// grouped by face pair: the thinnest spot of each pair and the area thinner than `under`.
 /// Faces of `skip` features (threads) are left out.
 pub(crate) fn walls(b: &Body, skip: &[String], under: f64) -> Vec<Wall> {
-    let bvh = Bvh::new(panda_kernel::tessellate(b, &MeshParams { chord_tol: 0.02, max_angle: 0.25 }));
+    const CHORD: f64 = 0.02;
+    let bvh = Bvh::new(panda_kernel::tessellate(b, &MeshParams { chord_tol: CHORD, max_angle: 0.25 }));
     let m = &bvh.m;
     let skipped = |f: FaceId| skip.iter().any(|s| *s == b.faces[f.ix()].tag.feature);
     let mut groups: Vec<Wall> = Vec::new();
@@ -260,13 +269,38 @@ pub(crate) fn walls(b: &Body, skip: &[String], under: f64) -> Vec<Wall> {
         }
         let n = n / area2;
         let g = (p + q + r) / 3.0;
-        let Some((s, j)) = bvh.first_hit(g, -n, 1e-4) else { continue };
-        let [a2, b2, c2] = m.triangles[j].map(|k| m.positions[k as usize]);
-        let Some(nj) = (b2 - a2).cross(c2 - a2).try_normalized() else { continue };
+        // Only a crossing nearer than `under` can make a thin wall.
+        let Some((s0, j0)) = bvh.first_hit_before(g, -n, 1e-4, under) else { continue };
+        // Measured along the faces' own normals: a long thin facet (along the crease where
+        // two rounds meet) can lean far off its face while staying within the chord
+        // tolerance, and a ray straight in from it runs sideways into the face beside.
+        let normal_at = |f: FaceId, x: Vec3| {
+            let sf = b.surface_of(f);
+            let uv = sf.project(x);
+            sf.normal(uv.x, uv.y) * if b.faces[f.ix()].sense { 1.0 } else { -1.0 }
+        };
+        // (Only a facet thin across can lean that far: its corners lie on the face, so it
+        // leans at most about twice the tolerance over its height. Projecting onto a spline
+        // face is slow, so others keep their own normal.)
+        let own = |f: FaceId, [p, q, r]: [Vec3; 3], x: Vec3| {
+            let n = (q - p).cross(r - p);
+            let longest = (q - p).length().max((r - q).length()).max((p - r).length());
+            let thin = n.length() / longest < 25.0 * CHORD;
+            if thin || !matches!(b.surface_of(f), panda_geom::Surface::Spline(_)) { normal_at(f, x) } else { n.normalized() }
+        };
+        let ne = own(f, [p, q, r], g);
+        let (s, j) = if ne.dot(n) > 0.999 {
+            (s0, j0)
+        } else {
+            let Some(hit) = bvh.first_hit_before(g, -ne, 1e-4, under) else { continue };
+            hit
+        };
         let fj = m.tri_face[j];
-        if nj.dot(n) > FACING || skipped(fj) || s >= under {
+        let nj = own(fj, m.triangles[j].map(|k| m.positions[k as usize]), g - ne * s);
+        if nj.dot(ne) > FACING || skipped(fj) || s >= under {
             continue;
         }
+        let n = ne;
         let key = if f.0 <= fj.0 { (f, fj) } else { (fj, f) };
         let at = g - n * (s / 2.0);
         match groups.iter_mut().find(|w| w.faces == key) {
@@ -295,7 +329,10 @@ pub(crate) fn walls(b: &Body, skip: &[String], under: f64) -> Vec<Wall> {
             d = qa.distance(qb);
             p = (qa + qb) / 2.0;
         }
-        if (d - w.thick).abs() < 0.1 * w.thick.max(0.5) {
+        // Taken when it stayed at the same spot (the surfaces run on past their faces' edges,
+        // and a pair found out there is not this wall). The mesh's facets lean a little off
+        // the true normals on curved faces, so its figure can be off by a tenth or more.
+        if d.is_finite() && p.distance(w.at) < w.thick.max(0.5) && (d - w.thick).abs() < 0.25 * w.thick.max(0.5) {
             w.thick = d;
             w.at = p;
         }
@@ -308,11 +345,11 @@ fn thread_features(pm: &PartModel) -> Vec<String> {
     pm.threads.iter().map(|t| t.feature.clone()).collect()
 }
 
-fn part_spans(file: &File) -> Vec<(String, Span)> {
+pub(crate) fn part_spans(file: &File) -> Vec<(String, Span)> {
     file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some((p.name.name.clone(), p.name.span)) } else { None }).collect()
 }
 
-fn pt(p: Vec3) -> String {
+pub(crate) fn pt(p: Vec3) -> String {
     let r = |x: f64| trim((x * 10.0).round() / 10.0);
     format!("({}, {}, {})", r(p.x), r(p.y), r(p.z))
 }
@@ -321,10 +358,19 @@ fn pt(p: Vec3) -> String {
 pub(crate) fn thin_walls(ev: &mut Ev, file: &File) {
     let spans = part_spans(file);
     let mut out = Vec::new();
-    for pm in ev.parts.iter().filter(|p| !p.reference) {
-        let Some(b) = &pm.body else { continue };
-        let Some(&(_, span)) = spans.iter().find(|(n, _)| *n == pm.name) else { continue };
-        let ws = walls(b, &thread_features(pm), MIN_WALL);
+    let todo: Vec<(&PartModel, &Body, Span)> = ev
+        .parts
+        .iter()
+        .filter(|p| !p.reference)
+        .filter_map(|pm| Some((pm, pm.body.as_ref()?, spans.iter().find(|(n, _)| *n == pm.name)?.1)))
+        .collect();
+    // Each part's walls on its own thread; reported in part order.
+    let found = panda_kernel::par::map(&todo, |(pm, b, _)| walls(b, &thread_features(pm), MIN_WALL));
+    for (&(pm, b, span), ws) in todo.iter().zip(found) {
+        let mut ws = ws;
+        // Strokes of lettering and the gaps between them are W0600, said once per text.
+        let text: Vec<&str> = pm.features.iter().filter(|f| f.summary.starts_with("text \"")).map(|f| f.name.as_str()).collect();
+        ws.retain(|w| !(text.contains(&b.faces[w.faces.0.ix()].tag.feature.as_str()) && text.contains(&b.faces[w.faces.1.ix()].tag.feature.as_str())));
         for w in ws.iter().take(3) {
             let (fa, fb) = (&b.faces[w.faces.0.ix()].tag, &b.faces[w.faces.1.ix()].tag);
             let between = if fa == fb { format!("across `{fa}`") } else { format!("between `{fa}` and `{fb}`") };
@@ -447,10 +493,31 @@ pub(crate) fn screwed(ev: &Ev, i: usize, j: usize) -> bool {
 // ---------------------------------------------------------------------------------------
 // Measures for `check`
 
-pub(crate) const MEASURES: &[&str] = &["min_wall", "volume", "width", "depth", "height", "gap"];
+pub(crate) const MEASURES: &[&str] = &["visible", "min_wall", "volume", "width", "depth", "height", "bottom", "top", "gap", "tip_angle", "water_held", "moves"];
 
 impl Ev {
-    fn measure_target(&self, e: &Expr) -> Result<(&PartModel, Option<String>), String> {
+    /// Where the water stands, for the detail of a `water_held` check.
+    pub(crate) fn measure_pools(&self, args: &[Arg]) -> String {
+        let Some(first) = args.iter().find(|a| a.name.is_none()) else { return String::new() };
+        let Ok((pm, _)) = self.measure_target(&first.value) else { return String::new() };
+        let Some(b) = pm.body.as_ref() else { return String::new() };
+        let p = water_held(b);
+        let r = |x: f64| trim((x * 10.0).round() / 10.0);
+        format!(", up to {} mm deep, within x {}..{}, y {}..{}, z {}..{}", r(p.deepest), r(p.lo.x), r(p.hi.x), r(p.lo.y), r(p.hi.y), r(p.lo.z), r(p.hi.z))
+    }
+
+    /// Where the thinnest wall is, for the detail of a `min_wall` check.
+    pub(crate) fn measure_wall(&self, args: &[Arg]) -> String {
+        let Some(first) = args.iter().find(|a| a.name.is_none()) else { return String::new() };
+        let Ok((pm, _)) = self.measure_target(&first.value) else { return String::new() };
+        let Some(b) = pm.body.as_ref() else { return String::new() };
+        let Some(w) = walls(b, &thread_features(pm), f64::INFINITY).into_iter().next() else { return String::new() };
+        let (fa, fb) = (&b.faces[w.faces.0.ix()].tag, &b.faces[w.faces.1.ix()].tag);
+        let between = if fa == fb { format!("across `{fa}`") } else { format!("between `{fa}` and `{fb}`") };
+        format!(", {between} near {}", pt(w.at))
+    }
+
+    pub(crate) fn measure_target(&self, e: &Expr) -> Result<(&PartModel, Option<String>), String> {
         let (part, feat) = match &e.kind {
             ExprKind::Name(n) => (n.clone(), None),
             ExprKind::Field { base, field } => match &base.kind {
@@ -463,8 +530,72 @@ impl Ev {
         Ok((pm, feat))
     }
 
+    /// `visible(phone.ph.side(-y))` or `visible(phone.screen)`: the percent of those faces'
+    /// area seen straight on, nothing of any other part in front of it; and what covers the rest.
+    pub(crate) fn measure_visible(&self, args: &[Arg]) -> Result<(f64, String), String> {
+        let first = args.iter().find(|a| a.name.is_none()).ok_or("`visible` needs faces: `visible(phone.screen)` or `visible(phone.body.side(-y))`")?;
+        let (i, feat, roles): (usize, String, Option<Vec<String>>) = match &first.value.kind {
+            ExprKind::Field { base, field } if matches!(&base.kind, ExprKind::Name(_)) => {
+                let ExprKind::Name(p) = &base.kind else { unreachable!() };
+                let i = *self.part_index.get(p).ok_or_else(|| format!("no part `{p}` (write the check below the parts)"))?;
+                (i, field.name.clone(), None)
+            }
+            _ => match self.eval(&first.value, None, false) {
+                Ok(Value::Faces(crate::value::PartRef::Other(i), name, roles)) => (i, crate::value::split_copy(&name).0.to_string(), Some(roles)),
+                _ => return Err("give the faces to see: a feature (`visible(phone.screen)`) or a face (`visible(phone.body.side(-y))`)".into()),
+            },
+        };
+        let pm = self.parts.get(i).ok_or("no such part")?;
+        let b = pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name))?;
+        let m = panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.05, max_angle: 0.3 });
+        let (mut seen, mut all) = (0.0, 0.0);
+        let mut by: Vec<(String, f64)> = Vec::new();
+        for (t, f) in m.triangles.iter().zip(&m.tri_face) {
+            let tag = &b.faces[f.ix()].tag;
+            if tag.feature != feat || roles.as_ref().is_some_and(|r| !r.iter().any(|x| *x == tag.role)) {
+                continue;
+            }
+            let [a, bb, c] = t.map(|k| m.positions[k as usize]);
+            let cr = (bb - a).cross(c - a);
+            let area = cr.length() / 2.0;
+            if area < 1e-9 {
+                continue;
+            }
+            let n = cr * (1.0 / cr.length());
+            // Points spread over the triangle, about 2 mm apart.
+            let k = ((area.sqrt() / 2.0).ceil() as usize).clamp(1, 40);
+            let w = area / (k * k) as f64;
+            for u in 0..k {
+                for v in 0..k - u {
+                    let (fu, fv) = ((u as f64 + 1.0 / 3.0) / k as f64, (v as f64 + 1.0 / 3.0) / k as f64);
+                    let q = a + (bb - a) * fu + (c - a) * fv + n * 0.05;
+                    let wt = w * if u + v + 1 < k { 2.0 } else { 1.0 };
+                    all += wt;
+                    let hit = self.parts.iter().enumerate().filter(|(j, o)| *j != i && o.body.is_some()).find(|(_, o)| panda_kernel::ray_hits(o.body.as_ref().unwrap(), q, n).iter().any(|h| h.0 > 0.0));
+                    match hit {
+                        None => seen += wt,
+                        Some((_, o)) => match by.iter_mut().find(|e| e.0 == o.name) {
+                            Some(e) => e.1 += wt,
+                            None => by.push((o.name.clone(), wt)),
+                        },
+                    }
+                }
+            }
+        }
+        if all == 0.0 {
+            return Err(format!("`{}` has no faces from `{feat}` left to see", pm.name));
+        }
+        let pct = 100.0 * seen / all;
+        by.sort_by(|x, y| y.1.total_cmp(&x.1));
+        let covered = by.iter().map(|(n, a)| format!("`{n}` covers {}%", trim((100.0 * a / all).round()))).collect::<Vec<_>>().join(", ");
+        Ok((pct, format!(" of {} mm², seen straight on{}", trim(all.round()), if covered.is_empty() { String::new() } else { format!("; {covered}") })))
+    }
+
     /// The value of a measure call, with its unit and how to show it.
     pub(crate) fn measure(&self, name: &str, args: &[Arg]) -> Result<(f64, Dim), String> {
+        if name == "visible" {
+            return self.measure_visible(args).map(|(v, _)| (v, Dim::NONE));
+        }
         let pos: Vec<&Expr> = args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect();
         let first = pos.first().ok_or_else(|| format!("`{name}` needs a part"))?;
         let (pm, feat) = self.measure_target(first)?;
@@ -472,7 +603,7 @@ impl Ev {
         let bounds = || body().and_then(|b| b.bounds().ok_or_else(|| format!("`{}` is empty", pm.name)));
         match name {
             "volume" => match feat {
-                None => Ok((panda_kernel::mass_props(body()?).volume, Dim::VOLUME)),
+                None => Ok((body().map(|_| pm.mass_props().unwrap_or_default().volume)?, Dim::VOLUME)),
                 Some(f) => {
                     let i = pm.features.iter().position(|r| r.name == f).ok_or_else(|| format!("`{}` has no feature `{f}`", pm.name))?;
                     let after = pm.features[i].volume.ok_or_else(|| format!("`{}.{f}` did not build", pm.name))?;
@@ -480,6 +611,10 @@ impl Ev {
                     Ok(((after - before).abs(), Dim::VOLUME))
                 }
             },
+            "bottom" | "top" => {
+                let (lo, hi) = bounds()?;
+                Ok((if name == "bottom" { lo.z } else { hi.z }, Dim::LENGTH))
+            }
             "width" | "depth" | "height" => {
                 let (lo, hi) = bounds()?;
                 let d = hi - lo;
@@ -507,11 +642,617 @@ impl Ev {
                     _ => return Err("an empty part".into()),
                 };
                 let mut touch = Vec::new();
-                let (d1, _) = crate::nearest(&ma, &mb, reach, &mut touch);
-                let (d2, _) = crate::nearest(&mb, &ma, reach, &mut touch);
-                Ok((d1.min(d2), Dim::LENGTH))
+                let (d1, m1) = crate::nearest(&ma, &mb, reach, &mut touch);
+                let (d2, m2) = crate::nearest(&mb, &ma, reach, &mut touch);
+                let (d, m) = if d1 <= d2 { (d1, m1) } else { (d2, m2) };
+                // The meshes' facets cut inside curves: settle it on the exact faces nearest
+                // there (a 0.4 mm gap round a pin measures 0.4, not 0.397).
+                Ok((crate::exact_gap(a, &ma, b, &mb, m, d), Dim::LENGTH))
             }
+            "tip_angle" => {
+                let mut group = vec![pm];
+                for a in args.iter().filter(|a| a.name.as_ref().is_some_and(|n| n.name == "with")) {
+                    let items: Vec<&Expr> = match &a.value.kind {
+                        ExprKind::List(v) => v.iter().collect(),
+                        _ => vec![&a.value],
+                    };
+                    for it in items {
+                        group.push(self.measure_target(it)?.0);
+                    }
+                }
+                let mut bodies = Vec::new();
+                for p in &group {
+                    let b = p.body.as_ref().ok_or_else(|| format!("`{}` did not build", p.name))?;
+                    let (mass, _) = crate::material::mass_of(p).ok_or_else(|| format!("`{}`: unknown material, so no mass", p.name))?;
+                    bodies.push((b, mass));
+                }
+                tip_angle(&bodies).map(|a| (a, Dim::ANGLE))
+            }
+            "water_held" => Ok((water_held(body()?).volume, Dim::VOLUME)),
+            "moves" => self.measure_moves(args).map(|(v, _)| (v, Dim::LENGTH)),
             _ => Err(format!("unknown measure `{name}`")),
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------
+// How it stands and what it holds
+
+/// How far the bodies, standing together as modelled on their lowest points, can be tilted
+/// before they fall over (radians): the least, over the edges of the footprint, of the angle
+/// between straight down and the line from the centre of mass to that edge. Negative when the
+/// centre of mass is already outside the footprint (it falls over on its own). Each body
+/// comes with its mass in grams.
+pub(crate) fn tip_angle(bodies: &[(&Body, f64)]) -> Result<f64, String> {
+    tip(bodies).map(|t| t.angle)
+}
+
+/// How it would fall: the least tilt, the footprint edge it falls over (its middle), and
+/// how much of its plan view the footprint covers.
+pub(crate) struct Tip {
+    pub angle: f64,
+    pub edge: (f64, f64),
+    pub cover: f64,
+}
+
+pub(crate) fn tip(bodies: &[(&Body, f64)]) -> Result<Tip, String> {
+    let params = MeshParams { chord_tol: 0.05, max_angle: 0.3 };
+    let meshes: Vec<Mesh> = bodies.iter().map(|(b, _)| panda_kernel::tessellate(b, &params)).collect();
+    let group: Vec<(&Body, &Mesh, f64)> = bodies.iter().zip(&meshes).map(|((b, m), mesh)| (*b, mesh, *m)).collect();
+    tip_meshes(&group)
+}
+
+/// `tip` with each body's mesh already made.
+pub(crate) fn tip_meshes(bodies: &[(&Body, &Mesh, f64)]) -> Result<Tip, String> {
+    let meshes: Vec<&Mesh> = bodies.iter().map(|(_, m, _)| *m).collect();
+    let floor = meshes.iter().flat_map(|m| m.positions.iter().map(|p| p.z)).fold(f64::INFINITY, f64::min);
+    if !floor.is_finite() {
+        return Err("nothing to stand".into());
+    }
+    // The footprint: every point within a twentieth of a millimetre of the floor.
+    let mut foot: Vec<(f64, f64)> = meshes.iter().flat_map(|m| m.positions.iter().filter(|p| p.z < floor + 0.05).map(|p| (p.x, p.y))).collect();
+    let (mut mass, mut moment) = (0.0, Vec3::ZERO);
+    for (b, _, m) in bodies {
+        let c = panda_kernel::mass_props(b).centroid;
+        mass += m;
+        moment = moment + c * *m;
+    }
+    let com = moment / mass;
+    let hull = convex_hull(&mut foot);
+    if hull.len() < 3 {
+        return Err("it stands on a point or a line, so any push tips it".into());
+    }
+    let h = (com.z - floor).max(1e-9);
+    // Signed distance from the centre of mass (seen from above) to each hull edge, inside positive.
+    let n = hull.len();
+    let mut least = (f64::INFINITY, (0.0, 0.0));
+    for i in 0..n {
+        let (a, b) = (hull[i], hull[(i + 1) % n]);
+        let (ex, ey) = (b.0 - a.0, b.1 - a.1);
+        let len = (ex * ex + ey * ey).sqrt();
+        if len < 1e-9 {
+            continue;
+        }
+        let d = (ex * (com.y - a.1) - ey * (com.x - a.0)) / len;
+        let ang = d.atan2(h);
+        if ang < least.0 {
+            least = (ang, ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0));
+        }
+    }
+    let area = (0..n).map(|i| hull[i].0 * hull[(i + 1) % n].1 - hull[(i + 1) % n].0 * hull[i].1).sum::<f64>().abs() / 2.0;
+    let (mut lo, mut hi) = ((f64::INFINITY, f64::INFINITY), (f64::NEG_INFINITY, f64::NEG_INFINITY));
+    for m in &meshes[..1] {
+        for p in m.positions.iter() {
+            lo = (lo.0.min(p.x), lo.1.min(p.y));
+            hi = (hi.0.max(p.x), hi.1.max(p.y));
+        }
+    }
+    let plan = ((hi.0 - lo.0) * (hi.1 - lo.1)).max(1e-9);
+    Ok(Tip { angle: least.0, edge: least.1, cover: area / plan })
+}
+
+/// Notes on how each printed part behaves in use, as modelled: water left standing on it
+/// after a rinse, and a part that stands on its own but tips over easily (with the reference
+/// objects that rest on it). Parts held up by another part (mounted, hung) are left out.
+pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<String>, Vec<Option<Mesh>>) {
+    let params = MeshParams { chord_tol: 0.05, max_angle: 0.3 };
+    let n = ev.parts.len();
+    let meshes: Vec<Option<Mesh>> = ev.parts.iter().map(|p| p.body.as_ref().map(|b| panda_kernel::tessellate(b, &params))).collect();
+    let boxes: Vec<Option<(Vec3, Vec3)>> = meshes.iter().map(|m| m.as_ref().and_then(crate::mesh_box)).collect();
+    // Touching, or as close as a printed fit's play (a clip on a rim with 0.5 mm a side).
+    let touching = |i: usize, j: usize| -> bool {
+        let (Some(a), Some(b)) = (&boxes[i], &boxes[j]) else { return false };
+        if (0..3).any(|k| a.0[k] > b.1[k] + 1.0 || b.0[k] > a.1[k] + 1.0) {
+            return false;
+        }
+        let mut t = Vec::new();
+        crate::nearest(meshes[i].as_ref().unwrap(), meshes[j].as_ref().unwrap(), 1.0, &mut t).0 <= 0.8
+    };
+    let mut tippy = Vec::new();
+    let mut wet: Vec<(usize, f64, f64)> = Vec::new();
+    for i in 0..n {
+        let pm = &ev.parts[i];
+        let (Some(b), Some(bx)) = (pm.body.as_ref(), boxes[i]) else { continue };
+        if pm.reference {
+            continue;
+        }
+        // Held up by another part (a shelf on a bracket, a dish on a sink rim): not standing.
+        let floor = bx.0.z;
+        let held = (0..n).any(|j| j != i && boxes[j].is_some_and(|o| o.0.z < floor - 0.1) && touching(i, j));
+        let pools = water_held_mesh(meshes[i].clone().unwrap(), !held);
+        // Under a lid or cover (another part over the whole pool, starting at or above its
+        // top): no water falls in.
+        let covered = (0..n).any(|j| {
+            j != i
+                && !ev.parts[j].reference
+                && boxes[j].is_some_and(|o| o.0.z >= pools.hi.z - 1.0 && o.0.x <= pools.lo.x && o.1.x >= pools.hi.x && o.0.y <= pools.lo.y && o.1.y >= pools.hi.y)
+        });
+        if pools.volume >= 500.0 && !covered {
+            wet.push((i, pools.volume / 1000.0, pools.deepest));
+        }
+        if held {
+            continue;
+        }
+        // What rests on it: reference objects touching it from above its floor.
+        let mut group: Vec<(&Body, &Mesh, f64)> = Vec::new();
+        let mut names = Vec::new();
+        let Some((m, _)) = crate::material::mass_of(pm) else { continue };
+        group.push((b, meshes[i].as_ref().unwrap(), m));
+        for j in 0..n {
+            let o = &ev.parts[j];
+            if j != i && o.reference && boxes[j].is_some_and(|ob| ob.0.z > floor + 0.5) && touching(i, j)
+                && let (Some(ob), Some((om, _))) = (o.body.as_ref(), crate::material::mass_of(o))
+            {
+                group.push((ob, meshes[j].as_ref().unwrap(), om));
+                names.push(format!("`{}`", o.name));
+            }
+        }
+        let Ok(t) = tip_meshes(&group) else { continue };
+        // A hook or a part standing on a corner is not meant to stand; a base under most of
+        // its plan view is.
+        // Alone it only matters when it nearly falls over by itself; with something on it, a
+        // small tilt matters.
+        let limit = if names.is_empty() { 5f64 } else { 10f64 };
+        if t.cover < 0.15 || t.angle >= limit.to_radians() {
+            continue;
+        }
+        let with = if names.is_empty() { String::new() } else { format!(" with {} on it", names.join(", ")) };
+        let deg = trim((t.angle.to_degrees() * 10.0).round() / 10.0);
+        let how = if t.angle < 0.0 {
+            format!("falls over as it stands (its centre of mass is past the edge of its footprint near x {}, y {})", trim(t.edge.0.round()), trim(t.edge.1.round()))
+        } else {
+            format!("tips over if tilted {deg} deg, over the edge of its footprint near x {}, y {}", trim(t.edge.0.round()), trim(t.edge.1.round()))
+        };
+        tippy.push(format!("`{}`{with} {how}", pm.name));
+    }
+    for (i, ml, deep) in wet {
+        ev.parts[i].water = Some((ml, deep));
+    }
+    let mut notes = Vec::new();
+    for t in tippy {
+        notes.push(format!("stability: {t}. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower"));
+    }
+    (notes, meshes)
+}
+
+/// Convex hull, counter-clockwise (monotone chain).
+pub(crate) fn convex_hull(pts: &mut [(f64, f64)]) -> Vec<(f64, f64)> {
+    pts.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let cross = |o: (f64, f64), a: (f64, f64), b: (f64, f64)| (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0);
+    let mut lower: Vec<(f64, f64)> = Vec::new();
+    for &p in pts.iter() {
+        while lower.len() >= 2 && cross(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 1e-12 {
+            lower.pop();
+        }
+        lower.push(p);
+    }
+    let mut upper: Vec<(f64, f64)> = Vec::new();
+    for &p in pts.iter().rev() {
+        while upper.len() >= 2 && cross(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 1e-12 {
+            upper.pop();
+        }
+        upper.push(p);
+    }
+    lower.pop();
+    upper.pop();
+    lower.extend(upper);
+    lower
+}
+
+/// Water left standing on a part after it is rinsed from above, as it sits (on its lowest
+/// point, on a flat counter): mm³, the area it covers and where.
+pub(crate) struct Pools {
+    pub volume: f64,
+    pub deepest: f64,
+    pub lo: Vec3,
+    pub hi: Vec3,
+}
+
+/// Water falls everywhere from above and runs downhill; it stays wherever every way out
+/// climbs over something (priority flood on a height map seen from above). Through-holes
+/// reach the counter: water there gets away only if there is a gap under the part to run
+/// out through (feet, a raised base); a part flat on the counter keeps it.
+pub(crate) fn water_held(b: &Body) -> Pools {
+    water_held_mesh(panda_kernel::tessellate(b, &MeshParams { chord_tol: 0.05, max_angle: 0.3 }), true)
+}
+
+/// `water_held` on a mesh of the part; `on_counter` false for a part held up by another (hung
+/// on a sink rim, on a bracket), where water through a hole falls away.
+pub(crate) fn water_held_mesh(m: Mesh, on_counter: bool) -> Pools {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+    let none = Pools { volume: 0.0, deepest: 0.0, lo: Vec3::ZERO, hi: Vec3::ZERO };
+    let Some((lo, hi)) = crate::mesh_box(&m) else { return none };
+    let ext = (hi.x - lo.x).max(hi.y - lo.y);
+    let cell = (ext / 160.0).max(0.4);
+    // Two empty cells round the outside: the counter, where water runs away.
+    let (nx, ny) = (((hi.x - lo.x) / cell).ceil() as usize + 4, ((hi.y - lo.y) / cell).ceil() as usize + 4);
+    // Cell centres a little off round numbers, so they do not fall exactly on a wall.
+    let at = |i: usize, j: usize| (lo.x + (i as f64 - 1.5 + 0.0371) * cell, lo.y + (j as f64 - 1.5 + 0.0619) * cell);
+    let floor = lo.z;
+    // Height maps from above and from below: each triangle drawn onto the cell centres it
+    // covers (the highest and the lowest surface over each cell, as rays straight down and
+    // straight up would find them).
+    let mut top = vec![f64::NEG_INFINITY; nx * ny];
+    let mut bottom = vec![f64::INFINITY; nx * ny];
+    for t in &m.triangles {
+        let [a, b, c] = t.map(|i| m.positions[i as usize]);
+        let det = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+        if det.abs() < 1e-12 {
+            continue;
+        }
+        let gi = |x: f64| (x - lo.x) / cell + 1.5 - 0.0371;
+        let gj = |y: f64| (y - lo.y) / cell + 1.5 - 0.0619;
+        let (i0, i1) = (gi(a.x.min(b.x).min(c.x)).ceil().max(0.0) as usize, (gi(a.x.max(b.x).max(c.x)).floor() as usize).min(nx - 1));
+        let (j0, j1) = (gj(a.y.min(b.y).min(c.y)).ceil().max(0.0) as usize, (gj(a.y.max(b.y).max(c.y)).floor() as usize).min(ny - 1));
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                let (x, y) = at(i, j);
+                let u = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / det;
+                let v = ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / det;
+                if u < -1e-9 || v < -1e-9 || u + v > 1.0 + 1e-9 {
+                    continue;
+                }
+                let z = a.z + u * (b.z - a.z) + v * (c.z - a.z);
+                let k = j * nx + i;
+                top[k] = top[k].max(z);
+                bottom[k] = bottom[k].min(z);
+            }
+        }
+    }
+    let covered: Vec<bool> = top.iter().map(|z| z.is_finite()).collect();
+    for z in top.iter_mut() {
+        if !z.is_finite() {
+            *z = floor;
+        }
+    }
+    // Where water at counter level can run out: empty cells and gaps under the part joined to
+    // the outside.
+    let mut drains = vec![false; nx * ny];
+    let mut stack: Vec<usize> = (0..nx * ny).filter(|&k| k % nx == 0 || k / nx == 0 || k % nx == nx - 1 || k / nx == ny - 1).collect();
+    // Is there room under it to run out?
+    let open = |k: usize| !covered[k] || top[k] <= floor + 1e-6 || on_counter && bottom[k] > floor + 0.3;
+    for &k in &stack {
+        drains[k] = true;
+    }
+    while let Some(k) = stack.pop() {
+        let (i, j) = (k % nx, k / nx);
+        for (di, dj) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
+            let (a, c) = (i as i64 + di, j as i64 + dj);
+            if a < 0 || c < 0 || a >= nx as i64 || c >= ny as i64 {
+                continue;
+            }
+            let q = c as usize * nx + a as usize;
+            if !drains[q] && open(q) {
+                drains[q] = true;
+                stack.push(q);
+            }
+        }
+    }
+    // Priority flood from every way out.
+    let key = |v: f64| Reverse((v * 1e6) as i64);
+    let mut level = vec![f64::INFINITY; nx * ny];
+    let mut heap = BinaryHeap::new();
+    for k in 0..nx * ny {
+        // Empty cells that drain, or the rim of the map.
+        if (drains[k] || !on_counter) && !covered[k] || k % nx == 0 || k / nx == 0 || k % nx == nx - 1 || k / nx == ny - 1 {
+            level[k] = top[k];
+            heap.push((key(top[k]), k));
+        }
+    }
+    while let Some((_, k)) = heap.pop() {
+        let (i, j) = (k % nx, k / nx);
+        for (di, dj) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
+            let (a, c) = (i as i64 + di, j as i64 + dj);
+            if a < 0 || c < 0 || a >= nx as i64 || c >= ny as i64 {
+                continue;
+            }
+            let q = c as usize * nx + a as usize;
+            if level[q].is_finite() {
+                continue;
+            }
+            level[q] = top[q].max(level[k]);
+            heap.push((key(level[q]), q));
+        }
+    }
+    // Shallower than a fifth of a millimetre is a film, not a pool (and facet noise).
+    let mut out = Pools { volume: 0.0, deepest: 0.0, lo: v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), hi: v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY) };
+    for k in 0..nx * ny {
+        let d = level[k] - top[k];
+        if d > 0.2 {
+            let (x, y) = at(k % nx, k / nx);
+            out.volume += d * cell * cell;
+            out.deepest = out.deepest.max(d);
+            out.lo = v3(out.lo.x.min(x), out.lo.y.min(y), out.lo.z.min(top[k]));
+            out.hi = v3(out.hi.x.max(x), out.hi.y.max(y), out.hi.z.max(level[k]));
+        }
+    }
+    if out.volume == 0.0 { none } else { out }
+}
+
+// ---------------------------------------------------------------------------------------
+// How it moves when let go: `moves` and `lands`
+
+/// Friction between printed parts, and between a part and what it rests on, unless a check
+/// gives its own (PLA on PLA is about 0.3 to 0.4).
+pub(crate) const FRICTION: f64 = 0.3;
+
+/// What a part let go meets as friction: a ball rolls (the engine slides parts, so a ball's
+/// rolling resistance stands in for it), anything else slides on PLA.
+pub(crate) fn friction_for(pm: &PartModel) -> f64 {
+    let ball = pm.body.as_ref().is_some_and(|b| !b.faces.is_empty() && (0..b.faces.len()).all(|i| matches!(b.surface_of(panda_kernel::FaceId(i as u32)), panda_geom::Surface::Sphere { .. })));
+    if ball { 0.02 } else { FRICTION }
+}
+
+pub(crate) fn owner_name(o: &crate::rigid::Owner) -> String {
+    if o.feature.is_empty() { format!("`{}`", o.part) } else { format!("`{}.{}`", o.part, o.feature) }
+}
+
+fn dir_word(d: &str) -> Option<Vec3> {
+    let sign = if d.starts_with('-') { -1.0 } else { 1.0 };
+    Some(match d.trim_start_matches(['+', '-']) {
+        "x" => Vec3::X * sign,
+        "y" => Vec3::Y * sign,
+        "z" => Vec3::Z * sign,
+        _ => return None,
+    })
+}
+
+/// Where a translation mostly goes, in words: "down", "toward -x".
+pub(crate) fn heading(d: Vec3) -> String {
+    let a = [d.x.abs(), d.y.abs(), d.z.abs()];
+    let k = if a[0] >= a[1] && a[0] >= a[2] { 0 } else if a[1] >= a[2] { 1 } else { 2 };
+    let s = [d.x, d.y, d.z][k];
+    match (k, s >= 0.0) {
+        (2, false) => "down".into(),
+        (2, true) => "up".into(),
+        (k, pos) => format!("toward {}{}", if pos { "+" } else { "-" }, ["x", "y", "z"][k]),
+    }
+}
+
+/// What the motion checks were given: the moving part, the parts held fixed and how it is
+/// pushed.
+struct MotionSetup<'a> {
+    moving: &'a PartModel,
+    fixed: Vec<&'a PartModel>,
+    motion: crate::rigid::Motion,
+    /// What is said of the load, for the detail: " with 49 N at (…)".
+    load: String,
+}
+
+impl Ev {
+    fn motion_setup(&self, name: &str, args: &[Arg], extra: &[&str]) -> Result<MotionSetup<'_>, String> {
+        let pos: Vec<&Expr> = args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect();
+        let first = pos.first().ok_or_else(|| format!("`{name}` needs a part: {name}(hook, …)"))?;
+        let (moving, _) = self.measure_target(first)?;
+        moving.body.as_ref().ok_or_else(|| format!("`{}` did not build", moving.name))?;
+        let named = |k: &str| args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == k));
+        for a in args {
+            if let Some(n) = &a.name
+                && !["load", "at", "toward", "friction", "against"].contains(&n.name.as_str())
+                && !extra.contains(&n.name.as_str())
+            {
+                let mut known = vec!["load", "at", "toward", "friction", "against"];
+                known.extend(extra);
+                return Err(format!("`{name}` has no `{}:`; it takes {}", n.name, known.iter().map(|k| format!("`{k}:`")).collect::<Vec<_>>().join(", ")));
+            }
+        }
+        let ev = |e: &Expr| self.eval(e, None, true).map_err(|f| match f {
+            crate::Fail::D(d) => d.message,
+            crate::Fail::Cascade(f) => format!("depends on `{f}`, which failed"),
+        });
+        let friction = match named("friction") {
+            None => friction_for(moving),
+            Some(a) => match ev(&a.value)? {
+                Value::Num(x, d) if (d.is_none() || d == Some(Dim::NONE)) && x >= 0.0 => x,
+                v => return Err(format!("`friction:` takes a number like 0.3 (0 for none), got {}", v.describe())),
+            },
+        };
+        let force = match named("load") {
+            None => 0.0,
+            Some(a) => match ev(&a.value)? {
+                Value::Num(x, d) if d.is_none() || d == Some(Dim::FORCE) => x,
+                v => return Err(format!("`load:` takes a force like 50 N, or a weight like 5 kg, got {}", v.describe())),
+            },
+        };
+        let toward = match named("toward") {
+            None => -Vec3::Z,
+            Some(a) => match ev(&a.value)? {
+                Value::Dir(d) => dir_word(&d).ok_or_else(|| format!("`toward:` takes +x, -y, -z and so on, got {d}"))?,
+                v => return Err(format!("`toward:` takes a direction like -z or +y, got {}", v.describe())),
+            },
+        };
+        let com = moving.mass_props().map(|m| m.centroid).unwrap_or_default();
+        let at = match named("at") {
+            None => com,
+            Some(a) => match ev(&a.value)? {
+                Value::Point(p) => p,
+                Value::Record(fs) => {
+                    let g = |n: &str| fs.iter().find(|(k, _)| k == n).and_then(|(_, v)| if let Value::Num(x, _) = v { Some(*x) } else { None });
+                    let (Some(x), Some(y), Some(z)) = (g("x"), g("y"), g("z")) else {
+                        return Err("`at:` takes a point with all of x, y and z: {x: 0, y: -40, z: 30}".into());
+                    };
+                    v3(x, y, z)
+                }
+                Value::Feature(pr, f) | Value::Faces(pr, f, _) if matches!(pr, crate::value::PartRef::Other(_)) => {
+                    let crate::value::PartRef::Other(i) = pr else { unreachable!() };
+                    let (base, copy) = crate::value::split_copy(&f);
+                    let fi = self.parts[i].feats.iter().find(|x| x.name == base).ok_or_else(|| format!("no feature `{f}`"))?;
+                    let inst = fi.first(copy);
+                    // A face: the middle of it; a feature: its centroid.
+                    let face = match ev(&a.value)? {
+                        Value::Faces(_, _, roles) => inst.faces.iter().find(|(r, p)| roles.contains(r) && p.is_some()).and_then(|(_, p)| p.clone()),
+                        _ => None,
+                    };
+                    match face {
+                        Some(fp) => fp.frame.to_world(v3((fp.lo.x + fp.hi.x) / 2.0, (fp.lo.y + fp.hi.y) / 2.0, 0.0)),
+                        None => inst.centroid,
+                    }
+                }
+                v => return Err(format!("`at:` takes a point {{x, y, z}} or a feature of the part (hook.tip), got {}", v.describe())),
+            },
+        };
+        if named("at").is_some() && named("load").is_none() {
+            return Err("`at:` is where a load pushes: give the load too, `load: 5 kg, at: …`".into());
+        }
+        let fixed: Vec<&PartModel> = match named("against") {
+            None => self.parts.iter().filter(|p| p.name != moving.name && p.body.is_some()).collect(),
+            Some(a) => {
+                let items: Vec<&Expr> = match &a.value.kind {
+                    ExprKind::List(v) => v.iter().collect(),
+                    _ => vec![&a.value],
+                };
+                let mut out = Vec::new();
+                for it in items {
+                    let (p, _) = self.measure_target(it)?;
+                    p.body.as_ref().ok_or_else(|| format!("`{}` did not build", p.name))?;
+                    out.push(p);
+                }
+                out
+            }
+        };
+        let size = moving.body.as_ref().and_then(|b| b.bounds()).map(|(lo, hi)| (hi - lo).length()).unwrap_or(10.0);
+        let loads = if force != 0.0 { vec![(toward.normalized() * force, at)] } else { Vec::new() };
+        let load = if force != 0.0 {
+            let dir = if named("toward").is_some() { format!(" toward {}", heading(toward).trim_start_matches("toward ")) } else { String::new() };
+            format!(" under {} N{dir} at {}", trim((force * 10.0).round() / 10.0), pt(at))
+        } else {
+            String::new()
+        };
+        Ok(MotionSetup { moving, fixed, motion: crate::rigid::Motion { friction, loads, limit: size.max(20.0), within: None }, load })
+    }
+
+    fn release(&self, s: &MotionSetup) -> Result<crate::rigid::Outcome, String> {
+        let body = s.moving.body.as_ref().ok_or_else(|| format!("`{}` did not build", s.moving.name))?;
+        let (mass, _) = crate::material::mass_of(s.moving).ok_or_else(|| format!("`{}`: unknown material, so no weight", s.moving.name))?;
+        let com = s.moving.mass_props().map(|m| m.centroid).unwrap_or_default();
+        let fixed: Vec<crate::rigid::Fixed> = s.fixed.iter().map(|p| crate::rigid::Fixed { name: &p.name, body: p.body.as_ref().unwrap(), mesh: None }).collect();
+        if fixed.is_empty() {
+            return Err(format!("nothing else is modelled for `{}` to rest on", s.moving.name));
+        }
+        let o = crate::rigid::release(body, mass, com, &fixed, &s.motion);
+        if let Some((w, d, at)) = o.overlap {
+            return Err(format!(
+                "`{}` overlaps {} by {} mm near {} as modelled: model it where it rests, touching or clear, so its motion can be followed",
+                s.moving.name,
+                owner_name(&o.owners[w]),
+                trim((d * 100.0).round() / 100.0),
+                pt(at)
+            ));
+        }
+        Ok(o)
+    }
+
+    /// `moves(part, load: …, at: …)`: how far it moves, released as modelled, before it is
+    /// held; with what holds it, or how it comes loose.
+    pub(crate) fn measure_moves(&self, args: &[Arg]) -> Result<(f64, String), String> {
+        use crate::rigid::End;
+        let s = self.motion_setup("moves", args, &[])?;
+        let o = self.release(&s)?;
+        let r1 = |x: f64| trim((x * 10.0).round() / 10.0);
+        let deg = o.turned.to_degrees();
+        let turn = if deg >= 0.5 { format!(", turning {} deg", r1(deg)) } else { String::new() };
+        let text = match o.end {
+            End::Held | End::Wedged => {
+                let how = if o.end == End::Wedged { "wedged against" } else { "held by" };
+                if o.moved < 0.05 {
+                    format!("{}: it stays put, {how} {}", s.load, patch_list(&o, &o.rests))
+                } else {
+                    format!("{}: it settles{turn}, then is {how} {}", s.load, patch_list(&o, &o.rests))
+                }
+            }
+            End::FellOut | End::TooFar | End::Steps => {
+                let what = match &o.pivot {
+                    Some(p) if deg >= 10.0 => format!("it turns {} deg about {}", r1(deg), patch_list(&o, std::slice::from_ref(p))),
+                    _ => match o.path.first() {
+                        Some(&w) => format!("it slides {} along {}{turn}", heading(o.shift), owner_name(&o.owners[w])),
+                        None => "nothing holds it".into(),
+                    },
+                };
+                let end = match o.end {
+                    End::FellOut => "falls clear of everything".to_string(),
+                    End::TooFar => format!("is still going after {} mm", r1(o.moved)),
+                    _ => "is still moving".to_string(),
+                };
+                format!("{}: it comes loose: {what} and {end}", s.load)
+            }
+            End::Overlaps => unreachable!("reported above"),
+        };
+        Ok((o.moved, text))
+    }
+
+    /// `lands(part, in: tray)`: let go where it is modelled, does it come to rest on (or in)
+    /// the target? Pass or fail, and where it ends up.
+    pub(crate) fn check_lands(&self, args: &[Arg]) -> Result<(bool, String), String> {
+        use crate::rigid::End;
+        let target = args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "in" || n.name == "on")).ok_or("`lands` needs where it should end up: lands(die, in: tray)")?;
+        let (tp, tf) = self.measure_target(&target.value)?;
+        if let Some(f) = &tf
+            && !tp.feats.iter().any(|x| x.name == *f)
+        {
+            return Err(format!("`{}` has no feature `{f}`", tp.name));
+        }
+        let mut s = self.motion_setup("lands", args, &["in", "on"])?;
+        if s.moving.name == tp.name {
+            return Err("`lands` takes the part that falls, then where it should land: lands(die, in: tray)".into());
+        }
+        // Long enough to cross the whole design.
+        let span = s.fixed.iter().filter_map(|p| p.body.as_ref()?.bounds()).fold(None, |acc: Option<(Vec3, Vec3)>, (lo, hi)| Some(acc.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi)))));
+        s.motion.limit = span.map_or(1000.0, |(lo, hi)| 4.0 * (hi - lo).length() + 100.0);
+        let o = self.release(&s)?;
+        let want = |w: usize| o.owners[w].part == tp.name && tf.as_ref().is_none_or(|f| o.owners[w].feature == *f);
+        let tname = match &tf {
+            Some(f) => format!("`{}.{f}`", tp.name),
+            None => format!("`{}`", tp.name),
+        };
+        let resting: Vec<usize> = o.rests.iter().flat_map(|p| p.owners.iter().copied()).collect();
+        let along: Vec<String> = o.path.iter().filter(|&&w| !want(w) && !resting.contains(&w)).map(|&w| owner_name(&o.owners[w])).collect();
+        let via = if along.is_empty() { String::new() } else { format!(", after touching {}", along.join(", ")) };
+        let centre = pt(o.center);
+        let name = &s.moving.name;
+        Ok(match o.end {
+            End::Held | End::Wedged if resting.iter().any(|&w| want(w)) => (true, format!("`{name}` comes to rest on {tname} with its centre at {centre}{via}")),
+            End::Held | End::Wedged => (false, format!("`{name}` stops on {} with its centre at {centre} and never reaches {tname}{via}", patch_list(&o, &o.rests))),
+            End::FellOut => (false, format!("`{name}` falls clear of everything near x {}, y {}, missing {tname}{via}", trim(o.center.x.round()), trim(o.center.y.round()))),
+            _ => (false, format!("`{name}` is still moving at {centre} after {} steps{via}", o.steps)),
+        })
+    }
+}
+
+/// Patches of contact in words: "`board.hole` near (0, -1.5, 37.5) and `board` near (…)".
+fn patch_list(o: &crate::rigid::Outcome, ps: &[crate::rigid::Patch]) -> String {
+    let each: Vec<String> = ps
+        .iter()
+        .take(4)
+        .map(|p| {
+            let names: Vec<String> = p.owners.iter().take(2).map(|&w| owner_name(&o.owners[w])).collect();
+            // A spot, or a strip or an area: where it runs.
+            let r = |x: f64| trim((x * 10.0).round() / 10.0);
+            let span = |a: f64, b: f64| if b - a < 1.0 { r((a + b) / 2.0) } else { format!("{}..{}", r(a), r(b)) };
+            let at = if (p.hi - p.lo).length() < 2.0 { format!("near {}", pt(p.at)) } else { format!("over x {}, y {}, z {}", span(p.lo.x, p.hi.x), span(p.lo.y, p.hi.y), span(p.lo.z, p.hi.z)) };
+            format!("{} {at}", names.join(" and "))
+        })
+        .collect();
+    let more = if ps.len() > 4 { format!(" and {} more places", ps.len() - 4) } else { String::new() };
+    format!("{}{more}", each.join(", "))
 }

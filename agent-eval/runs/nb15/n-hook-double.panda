@@ -1,0 +1,19 @@
+design coat_hook "Wall coat hook, two screws"
+// Needs: back flat on wall (y=0), two countersunk M5 screws 70 mm apart (above and below the arm),
+// arm 60 mm out with upturned tip so the coat stays on; thick sections (arm 24x18) for a heavy coat;
+// one solid.
+// Double hook: second, smaller hook (arm 20x14, 44 mm out, tip up 26) below the first for a scarf or bag;
+// plate extended down to z=-40; screw holes unchanged (z=20 and z=90).
+
+part hook material PETG {
+  plate   = rounded_box(36, 10, h: 150, r: 2) at {x: 0, y: 5, z: -40}
+  arm     = add box(24, 18, h: 60) on plate.side(+y) at {z: 55}
+  tip     = add box(24, 14, h: 34) at {x: 0, y: 67, z: 46}
+  arm2    = add box(20, 14, h: 44) on plate.side(+y) at {z: -5}
+  tip2    = add box(20, 12, h: 26) at {x: 0, y: 48, z: -12}
+  screw_a = cut hole(M5 countersunk) on plate.side(+y) at {z: 20} through
+  screw_b = cut hole(M5 countersunk) on plate.side(+y) at {z: 90} through
+}
+
+check single_solid(hook)
+check min_wall(hook) >= 1.6

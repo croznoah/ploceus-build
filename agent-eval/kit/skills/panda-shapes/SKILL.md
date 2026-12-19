@@ -1,6 +1,6 @@
 ---
 name: panda-shapes
-description: Every Panda shape (box, plate, rounded_box, cylinder, cone, sphere, dome, gear, tube, slot, hole, pocket), its arguments, screw holes (clearance, tap, countersunk, counterbore), and the face names each shape gets. Load before using a shape you have not used yet or when a face name is rejected.
+description: Every Panda shape (box, plate, rounded_box, cylinder, cone, sphere, dome, gear, tube, slot, hole, pocket, text), its arguments, screw holes (clearance, tap, countersunk, counterbore), and the face names each shape gets. Load before using a shape you have not used yet or when a face name is rejected.
 ---
 
 # Shapes
@@ -10,6 +10,7 @@ Arguments are positional in the order shown, or named. A `size(w, d)` or `size(w
 | shape | arguments | faces it gets |
 |---|---|---|
 | `box(w, d, h)` (also `block`) | width along x, depth along y, height | `top`, `bottom`, `side(+x)`, `side(-x)`, `side(+y)`, `side(-y)` |
+| `box(x: , y: , z: )` (also `plate`) | its size along the world's x, y and z, however it is placed: on a side face, `along` a direction, or freely. It grows out of a face as usual. Easiest for anything lying down or sticking out sideways (`add box(x: 14, y: 12, z: 3) on body.side(-y)` is a flat tab) | as `box` |
 | `plate(w, d, t: )` | `t` is the thickness, always named | same as box |
 | `rounded_box(w, d, h, r: )` | `r` rounds the four vertical edges; at most half the smaller side | box faces plus round `corner(+x+y)`, `corner(-x+y)`, `corner(-x-y)`, `corner(+x-y)` |
 | `rounded_plate(w, d, t: , r: )` | | as rounded_box |
@@ -17,18 +18,25 @@ Arguments are positional in the order shown, or named. A `size(w, d)` or `size(w
 | `cone(d1, d2, h)` | round, diameter `d1` at the face it is placed on and `d2` at the far end; both above 0 (no pointed tip yet). For `cut`, `depth:` instead of `h` (a tapered hole) | `top`, `bottom`, round `side` |
 | `tube(od: , id: , h: )` or `tube(od: , wall: , h: )` | | `top`, `bottom`, round `outside` and `bore` |
 | `slot(l, w, h)` | a stadium: length along x, width along y, round ends | `top`, `bottom`, `side(+y)`, `side(-y)`, round `end(+x)`, `end(-x)` |
+| `port(w, h, depth: 7)` | a socket a plug goes into from outside, cut into a reference part (`usb = cut port(9, 3.2) on ph.bottom`): a rounded slot `w` along the face, `h` up it. Every build checks that a plug and its cable can reach it straight out of the face (W0545) | `floor`, `side` |
 | `hole(d: , depth: )` | for `cut`; or a screw size instead of `d` (below). Heads: `csk: <d>` (90° countersink) or `cbore: <d>, cbore_depth: <depth>` | `opening`, `floor`, round `bore`; with a head also round `countersink`, or `seat` and round `counterbore` |
 | `hole(d: , flat: , depth: )` | a D-shaped bore for a D-shaft: `flat` is the across-flat size from the datasheet, measured from the flat to the far side of the round (a 6 mm shaft with a 4.5 flat has its flat 1.5 mm from the centre). The flat is on the face's +y side; turn it with `spin`, and read the digest's `[x, y, z]` to see where it went | `bore`, `flat`, `floor`, `opening` |
 | `hex(af: , h: )` or `hex(M3 nut)` | a hexagon `af` across its flats, flats facing ±y (turn with `spin 30`). `hex(M3 nut)` is a nut trap for `cut`: the nut's across-flats plus 0.3 clearance, as deep as the nut plus 0.2 unless `depth:` is given (M2 to M10) | `top`, `bottom`, `side(+y)`, `side(-y)`, `side(i)` |
 | `polygon([x, y], …, h: )`, `revolve(polygon(…))` | any outline, extruded or turned: see `panda-outlines` | `top`, `bottom`, `side(i)` per segment (a revolve's flat ends at the very top and bottom are also `top` and `bottom`) |
 | `pocket(inset: , depth: , r: )` | for `cut` only, on a face: the face's outline shrunk by `inset` (round on a cylinder's top, corners `inset` in from a rounded_box's corners), corners rounded by at least `r`. Works on any flat face with straight sides (box, plate, polygon: a hex top gets a hex pocket, an L an L) and on round and rounded faces (cylinder, rounded_box). It goes straight down, so on a body whose sides lean in (a cone, a dome) it cuts through them (W0523): hollow those with `shell` | `opening`, `floor`, `side(±x)`, `side(±y)`, round `corner(..)` |
-| `sphere(d: )` or `sphere(r: )` | a ball. As the first feature it stands on z = 0; elsewhere its centre is at the spot it is placed at, so `add sphere(d: 10) on post.top` is half sunk into the post, and `at {x: 0, y: 0, z: 10}` (no `on`) puts the centre there. `intersect sphere(d: 27) at {z: 10}` rounds a box's corners like a die | `side` |
+| `sphere(d: )` or `sphere(r: )` | a ball. Given a point (`at {x: 0, y: 0, z: 10}`, no `on`) its centre is there, as the first feature or later. As the first feature without a point it stands on z = 0 (or sits on the face it is put `on`); a later `add sphere(d: 10) on post.top` is centred on the face, half sunk into the post. `intersect sphere(d: 27) at {z: 10}` rounds a box's corners like a die | `side` |
 | `dome(d: , h: )` | a round cap with base diameter `d` on the face, `h` high (default `d/2`: a half ball). `add` makes a domed top; `cut` makes a round dimple or socket `h` deep. `h` may be more than `d/2` for a ball socket | `side`, `bottom` |
+| `snap_hook(w: , overlap: )` | a springy arm out of the face with a hook at its end, sized to bend `overlap` without cracking (`t:` 1.6, `l:` worked out, `lead:` 30, `release:` 90). Needs `toward` (the way the hook points, along the face). See Snap fits in panda-assembly | `front`, `back`, `catch` (holding face), `land`, `ramp`, `tip`, `side` |
+| `text("PANDA", size: , h: )` | lettering on a flat face: `add` embosses it `h` high, `cut` engraves it `depth:` deep (below) | `top` (`floor` when cut), `side`, `bottom` (`opening`) |
 | `gear(teeth: , module: , h: )` | a spur gear with involute teeth: pitch diameter `module * teeth`, tip diameter `module * (teeth + 2)`, root `module * (teeth - 2.5)`; optional `pressure:` angle (default 20deg). Gears that mesh share a module and sit `module * (teeth1 + teeth2) / 2` apart. A tooth points along +x; if the teeth collide (warning W0520), turn either gear half a tooth with `spin 180 / teeth` (its own teeth), written after `at`: `pinion = gear(teeth: 12, module: 1.5, h: 6) at {x: 27, y: 0, z: 0} spin 180 / 12`. A clean build with gears apart by the formula means they mesh; the `checked:` note confirms the pair was tested for overlap | `top`, `bottom`, `tip`, `flank`, `root` |
 
 Accepted spellings: `dia`/`diameter` = `d`, `radius` = `r`, `height` = `h`, `thickness` = `t`, `width` = `w`, `length` = `l`, `outer` = `od`, `inner` = `id`.
 
 When a shape is cut, its `top` is called `opening` and its `bottom` is called `floor`; its sides keep their names. When a feature has several copies, its face names cover all of them: `on posts.top` places something on every post.
+
+## Text
+
+`label = add text("PANDA", size: 8, h: 0.6) on lid.top` or `name = cut text("v2", size: 5, depth: 0.6) on base.bottom at {x: 0, y: -10}`. `size` is the height of the capitals, centred on the point it is placed at; `align: left` or `right` puts the start or end of the text there instead (default `center`). Options: `bold: true`, `spacing: 0.3` (extra mm between letters), `font: "fonts/Mono.ttf"` (a TrueType file next to the design; Figtree is built in). One line per feature: write each line as its own feature. The letters read the right way round looking at the face, its x axis to the right (on a `bottom` or `side`, turn them with `spin 180` if they come out upside down). Only flat faces for now (E0920 on a round one). Keep strokes and gaps at 0.8 mm or more (W0600 says where they are thinner): about `size: 6` for plain text, 5 for bold, engraved or embossed 0.4 to 1 mm.
 
 ## Height and depth
 

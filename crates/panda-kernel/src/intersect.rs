@@ -19,9 +19,10 @@ pub enum Ssi {
 }
 
 pub fn surfaces(a: &Surface, b: &Surface) -> Ssi {
-    // One spline surface shared by two faces (a blend's tool face on the face it rounds).
+    // One spline surface shared by two faces (a blend's tool face on the face it rounds, on
+    // the surface itself or carried on past its edges).
     if let (Surface::Spline(x), Surface::Spline(y)) = (a, b)
-        && (std::sync::Arc::ptr_eq(x, y) || x == y)
+        && panda_geom::SplineSurface::same_surface(x, y)
     {
         return Ssi::SameDomain;
     }
@@ -918,7 +919,7 @@ fn section(a: &Surface, b: &Surface) -> Option<Ssi> {
     // plane cuts at two tube angles, in closed form.
     if let (Surface::Torus { frame, major, minor }, Surface::Plane { .. }) | (Surface::Plane { .. }, Surface::Torus { frame, major, minor }) = (a, b) {
         let other = if matches!(a, Surface::Plane { .. }) { a.clone() } else { b.clone() };
-        let mk = |branch: i8| Section { base: *frame, radius: *major, slope: 0.0, other: other.clone(), branch, tube: *minor };
+        let mk = |branch: i8| Section::new(*frame, *major, 0.0, other.clone(), branch, *minor);
         const N: usize = 1440;
         let up = mk(1);
         if (0..N).all(|k| up.disc(TAU * k as f64 / N as f64) < 0.0) {
@@ -941,7 +942,7 @@ fn section(a: &Surface, b: &Surface) -> Option<Ssi> {
         }
     }
     let ((frame, radius, slope, _), other) = cands.into_iter().min_by(|p, q| (p.0.3, p.0.1).partial_cmp(&(q.0.3, q.0.1)).unwrap())?;
-    let mk = |branch: i8| Section { base: frame, radius, slope, other: other.clone(), branch, tube: 0.0 };
+    let mk = |branch: i8| Section::new(frame, radius, slope, other.clone(), branch, 0.0);
     if matches!(other, Surface::Plane { .. }) {
         let s0 = mk(0);
         // Linear in the height: one point per angle. Where the plane runs along one of the
@@ -1112,7 +1113,7 @@ fn section_samples(sec: &Section, n: usize) -> std::rc::Rc<Vec<Option<Vec3>>> {
     let v: Vec<Option<Vec3>> = (0..n)
         .map(|k| {
             let t = TAU * k as f64 / n as f64;
-            if sec.branch == 0 || sec.disc(t) >= 0.0 { Some(sec.eval(t)) } else { None }
+            sec.eval_defined(t)
         })
         .collect();
     let v = std::rc::Rc::new(v);
@@ -1124,6 +1125,28 @@ fn section_samples(sec: &Section, n: usize) -> std::rc::Rc<Vec<Option<Vec3>>> {
         c.push((sec.clone(), n, v.clone()));
     });
     v
+}
+
+/// The samples round `k` where the distances stay below `close`, as (first, last) sample
+/// indices offset by one period (so the range never wraps), when the run ends on both sides
+/// at samples where the curves are apart; `None` when it reaches where the section is
+/// undefined or goes on for an eighth of the period (the curves coincide).
+fn touch_run(ds: &[f64], k: usize, close: f64) -> Option<(usize, usize)> {
+    let n = ds.len();
+    let end = |dir: isize| -> Option<usize> {
+        for step in 1..n / 8 {
+            let j = (k as isize + n as isize + dir * step as isize) as usize % n;
+            if !ds[j].is_finite() {
+                return None;
+            }
+            if ds[j] >= close {
+                return Some(step);
+            }
+        }
+        None
+    };
+    let (a, b) = (end(-1)?, end(1)?);
+    Some((k + n - a, k + n + b))
 }
 
 fn section_meets(sec: &Section, other: &Curve) -> Vec<(f64, f64)> {
@@ -1173,6 +1196,7 @@ fn section_meets(sec: &Section, other: &Curve) -> Vec<(f64, f64)> {
     let close = 1e-6 * (1.0 + sec.radius);
     let at = |j: usize| pts[j % N].unwrap_or_else(|| sec.eval(t(j)));
     let mut todo: Vec<(f64, f64)> = Vec::new();
+    let mut ends: Vec<f64> = Vec::new();
     for k in 0..N {
         let (p, cur, n) = (ds[(k + N - 1) % N], ds[k], ds[(k + 1) % N]);
         if !(cur <= p && cur <= n) || !cur.is_finite() {
@@ -1181,6 +1205,17 @@ fn section_meets(sec: &Section, other: &Curve) -> Vec<(f64, f64)> {
         // Inside a run where the curves coincide (two tools sharing a face) every sample is a
         // minimum; the run's ends are found from the edges' end points instead.
         if p < close && n < close {
+            // Or the curves touch to high order at one point (a rim touching a section where
+            // a third face is tangent to both surfaces: the distance grows with the fourth
+            // power of the angle). Analytic curves that agree along a stretch agree along the
+            // whole branch, so a run that ends on both sides with the curves apart is a touch:
+            // its minimum is searched for over the run.
+            if !matches!(other, Curve::Spline(_))
+                && let Some(run) = touch_run(&ds, k, close)
+                && !todo.contains(&(t(run.0), t(run.1)))
+            {
+                todo.push((t(run.0), t(run.1)));
+            }
             continue;
         }
         // A meeting point between samples is no farther from the nearest sample than the
@@ -1215,8 +1250,21 @@ fn section_meets(sec: &Section, other: &Curve) -> Vec<(f64, f64)> {
             if ds[k] <= 1.5 * at(k).distance(sec.eval(a)) + 1e-6 {
                 todo.push(if step == 1 { (t(k), a) } else { (a, t(k)) });
             }
+            ends.push(a);
         }
     }
+    // A meeting point at a branch end (where the other curve passes through the point at
+    // which the two branches join, as where a face is tangent to a third): the distance
+    // there falls off quadratically on the defined side only, so the search fixes it only
+    // to the root of round-off, and the branches, moving as the square root of t, end up
+    // far apart. The end itself, found by bisection, is exact.
+    let thr = 1e-7 * (1.0 + sec.radius);
+    let end_near = |m: f64| -> Option<f64> {
+        ends.iter().copied().find(|&e| {
+            let d = (e - m).rem_euclid(TAU);
+            d.min(TAU - d) < 1e-5 && dist(e) < thr
+        })
+    };
     for (x0, x1) in todo {
         let (mut x0, mut x1) = (x0, x1);
         for _ in 0..60 {
@@ -1225,12 +1273,14 @@ fn section_meets(sec: &Section, other: &Curve) -> Vec<(f64, f64)> {
             if dist(m1) < dist(m2) { x1 = m2 } else { x0 = m1 }
         }
         let mut m = (x0 + x1) / 2.0;
-        let thr = 1e-7 * (1.0 + sec.radius);
-        if !(defined(m) && dist(m) < thr) || !exact(m) {
+        if !sec.eval_defined(m).is_some_and(|p| dist_at(p) < thr) || !exact(m) {
             continue;
         }
-        let near = |t: f64| defined(t) && dist(t) < thr;
-        if [m - 1e-4, m + 1e-4].iter().all(|&t| defined(t) && dist(t) < thr / 10.0) {
+        let near = |t: f64| sec.eval_defined(t).is_some_and(|p| dist_at(p) < thr);
+        let end = end_near(m);
+        if let Some(e) = end {
+            m = e;
+        } else if [m - 1e-4, m + 1e-4].iter().all(|&t| sec.eval_defined(t).is_some_and(|p| dist_at(p) < thr / 10.0)) {
             // A flat minimum: the curves touch, to second order or higher, and the minimum's
             // position is fixed only to a root of round-off. The middle of the run where they
             // stay within `thr` is fixed far better, so the same point reached along another
@@ -1260,7 +1310,8 @@ fn section_meets(sec: &Section, other: &Curve) -> Vec<(f64, f64)> {
             d.min(TAU - d) < 1e-6
         }) {
             Some(i) => {
-                if dm < dist(out[i].0) {
+                let old_end = end_near(out[i].0).is_some_and(|e| e == out[i].0);
+                if !old_end && (end.is_some() || dm < dist(out[i].0)) {
                     out[i] = (m, other.project(c.eval(m)));
                 }
             }

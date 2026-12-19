@@ -4,7 +4,10 @@
 use crate::topo::{Body, FaceId};
 use panda_geom::{PCurve, Surface, Vec2, Vec3, v2};
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
+use std::collections::HashMap;
 use std::f64::consts::TAU;
+use std::hash::{BuildHasher, Hasher, RandomState};
+use std::sync::{LazyLock, Mutex};
 
 /// A loop of oriented pcurve pieces: (pcurve, t_from, t_to).
 pub type UvLoop = Vec<(PCurve, f64, f64)>;
@@ -295,6 +298,41 @@ impl FacePoly {
     /// Points well inside the region, best first: centroids of the largest triangles of its
     /// triangulation. Callers verify them exactly.
     pub fn interior_candidates(&self, n: usize) -> Vec<Vec2> {
+        // A boolean classifies every piece of every face, most of them as they were in the
+        // last boolean: the answer depends only on the polygons (and n), so it is kept by
+        // their 128-bit fingerprint, as `memo` keeps face integrals.
+        static KEYS: LazyLock<(RandomState, RandomState)> = LazyLock::new(|| (RandomState::new(), RandomState::new()));
+        static TABLE: LazyLock<Mutex<HashMap<(u64, u64), Vec<Vec2>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+        let (mut h0, mut h1) = (KEYS.0.build_hasher(), KEYS.1.build_hasher());
+        let mut put = |x: u64| {
+            h0.write_u64(x);
+            h1.write_u64(x);
+        };
+        put(n as u64);
+        put(self.scale.0.to_bits());
+        put(self.scale.1.to_bits());
+        for poly in &self.polys {
+            put(poly.len() as u64);
+            for p in poly {
+                put(p.x.to_bits());
+                put(p.y.to_bits());
+            }
+        }
+        let key = (h0.finish(), h1.finish());
+        if let Some(v) = TABLE.lock().ok().and_then(|t| t.get(&key).cloned()) {
+            return v;
+        }
+        let v = self.interior_candidates_made(n);
+        if let Ok(mut t) = TABLE.lock() {
+            if t.len() >= 50_000 {
+                t.clear();
+            }
+            t.insert(key, v.clone());
+        }
+        v
+    }
+
+    fn interior_candidates_made(&self, n: usize) -> Vec<Vec2> {
         let (su, sv) = self.scale;
         let mut cdt: ConstrainedDelaunayTriangulation<Point2<f64>> =
             ConstrainedDelaunayTriangulation::new();
@@ -320,9 +358,10 @@ impl FacePoly {
                     v2((a.x + b.x + c.x) / 3.0 / su, (a.y + b.y + c.y) / 3.0 / sv),
                 )
             })
-            .filter(|(_, c)| self.contains(*c))
             .collect();
+        // Largest first (a stable sort, so equal areas keep their order), then the first n
+        // inside: each inside test walks the whole outline, so only as many as needed.
         tris.sort_by(|a, b| b.0.total_cmp(&a.0));
-        tris.into_iter().take(n).map(|t| t.1).collect()
+        tris.into_iter().filter(|(_, c)| self.contains(*c)).take(n).map(|t| t.1).collect()
     }
 }

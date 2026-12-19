@@ -3,6 +3,7 @@
 //! Units are millimetres and radians throughout.
 
 pub mod curve;
+pub mod fingerprint;
 pub mod frame;
 pub mod gauss;
 pub mod nurbs;
@@ -12,6 +13,7 @@ pub mod vec;
 
 pub use curve::{Curve, Section, real_roots};
 pub use nurbs::{SplineCurve, SplineSurface, arc_nurbs, circle_nurbs};
+pub use fingerprint::Fingerprint;
 pub use frame::Frame;
 pub use pcurve::{PCurve, Track};
 pub use surface::Surface;

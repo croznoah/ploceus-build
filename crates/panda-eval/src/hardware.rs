@@ -52,6 +52,14 @@ fn spans(b: &Body, o: Vec3, dir: Vec3) -> Vec<(f64, f64)> {
 }
 
 pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<BomLine> {
+    let bom = check_lines(ev, file, model);
+    let mut lines = part_lines(ev);
+    lines.extend(bom);
+    lines
+}
+
+/// The `hardware` lines of a file, checked against the holes they go in.
+pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<BomLine> {
     let mut bom: Vec<BomLine> = Vec::new();
     for item in &file.items {
         let Item::Hardware { words, count, clauses, note, span } = item else { continue };
@@ -76,9 +84,14 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<BomLine>
         let pm = &ev.parts[pi];
         let path = format!("{}.{feat}", pm.name);
         // Screw holes know which way the screw runs; other features give their placements.
-        let frames: Vec<Frame> = match pm.screws.iter().find(|s| s.0 == feat) {
-            Some(s) => s.3.clone(),
-            None => pm.feats.iter().find(|f| f.name == feat).map(|f| f.instances.iter().map(|i| i.frame).collect()).unwrap_or_default(),
+        let (base, copy) = crate::value::split_copy(&feat);
+        let frames: Vec<Frame> = match pm.screws.iter().find(|s| s.0 == base) {
+            // One copy of the holes: the screw path of that copy.
+            Some(s) => match copy {
+                Some(k) => s.3.get(k as usize - 1).copied().into_iter().collect(),
+                None => s.3.clone(),
+            },
+            None => pm.feats.iter().find(|f| f.name == base).map(|f| f.copies(copy).map(|i| i.frame).collect()).unwrap_or_default(),
         };
         if frames.is_empty() {
             ev.diags.push(Diag::warning("W0580", format!("`{path}` did not build, so the {what} were not checked"), *span));
@@ -155,13 +168,20 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<BomLine>
                         .fix(format!("use a {} mm screw, or make the hole in `{n}` deeper", (f - seat).floor().max(1.0))),
                 );
             }
-            if let Some((n, l)) = bites.iter().max_by(|a, b| a.1.total_cmp(&b.1))
+            // Into metal (a nut, an insert) a screw holds with its standard nut's height of
+            // thread, about 0.8 of its diameter; the rule of twice the diameter is for plastic.
+            let metal = |n: &str| {
+                ev.parts.iter().find(|p| p.name == n).and_then(|p| p.material.as_deref()).and_then(crate::material::lookup).is_some_and(|m| m.density > 2.5)
+            };
+            let in_metal = bites.iter().any(|(n, l)| metal(n) && *l >= 0.6 * d);
+            if !in_metal
+                && let Some((n, l)) = bites.iter().filter(|(n, _)| !metal(n)).max_by(|a, b| a.1.total_cmp(&b.1))
                 && *l < 2.0 * d - 1e-6
             {
                 ev.diags.push(
                     Diag::warning("W0582", format!("the {what} screws bite only {} mm into `{n}`: in plastic a screw wants about twice its diameter ({} mm) of thread", trim(r1(*l)), trim(2.0 * d)), *span)
                         .path(path.clone())
-                        .fix("use a longer screw, a deeper boss, or a heat-set insert"),
+                        .fix("use a longer screw, a deeper boss under the hole, a heat-set insert, or take it through and put a nut on the far side (a nut trap holds it: `cut hex(M3 nut) on …`)"),
                 );
             }
             if bites.is_empty() && floor.is_none() && last_end > 0.0 && last_end < tip - 0.5 {
@@ -170,14 +190,20 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<BomLine>
         }
         model.notes.push(text);
     }
-    // The parts.
+    bom
+}
+
+/// The parts, as lines of the bill of materials.
+pub(crate) fn part_lines(ev: &Ev) -> Vec<BomLine> {
     let mut lines: Vec<BomLine> = Vec::new();
     for p in &ev.parts {
-        let Some(b) = &p.body else { continue };
+        if p.body.is_none() {
+            continue;
+        }
         if p.reference {
             lines.push(BomLine { count: 1, what: p.name.clone(), kind: BomKind::Reference });
         } else {
-            let v = panda_kernel::mass_props(b).volume / 1000.0;
+            let v = p.mass_props().map_or(0.0, |m| m.volume) / 1000.0;
             let what = match crate::material::mass_of(p) {
                 Some((g, mat)) => format!("{} ({} g {mat}, {} cm³)", p.name, trim(r1(g)), trim(r1(v))),
                 None => format!("{} ({} cm³ of {}, density unknown)", p.name, trim(r1(v)), p.material.clone().unwrap_or_default()),
@@ -185,7 +211,6 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<BomLine>
             lines.push(BomLine { count: 1, what, kind: BomKind::Made });
         }
     }
-    lines.extend(bom);
     lines
 }
 

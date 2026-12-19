@@ -65,6 +65,8 @@ struct FaceData {
     coedges: Vec<(usize, bool, PCurve)>,
     lo: Vec3,
     hi: Vec3,
+    /// `quick_box` of each of `edges`, made when first needed.
+    edge_boxes: std::sync::OnceLock<Vec<(Vec3, Vec3)>>,
 }
 
 impl FaceData {
@@ -114,7 +116,19 @@ impl FaceData {
             coedges,
             lo: lo - pad,
             hi: hi + pad,
+            edge_boxes: std::sync::OnceLock::new(),
         }
+    }
+
+    fn edge_boxes(&self) -> &[(Vec3, Vec3)] {
+        self.edge_boxes.get_or_init(|| self.edges.iter().map(|(c, t0, t1)| quick_box(c, *t0, *t1)).collect())
+    }
+
+    /// A box holding the whole face for certain: the box of its edges, on a surface whose
+    /// faces cannot bulge past their edges (each ruling runs from edge to edge). `None` on a
+    /// doubly curved surface, whose box is only sampled.
+    fn sure_box(&self) -> Option<(Vec3, Vec3)> {
+        self.surf.ruled_in_v().then_some((self.lo, self.hi))
     }
 
     fn uv(&self, p: Vec3) -> Vec2 {
@@ -153,6 +167,14 @@ impl FaceData {
     }
 }
 
+/// What two faces have in common, for the boolean to record.
+enum PairCut {
+    /// Coplanar (same surface): where their boundaries cross.
+    SameDomain(Vec<Vec3>),
+    /// Pieces (curve, t0, t1) of their intersection lying on both.
+    Curves(Vec<(Curve, f64, f64)>),
+}
+
 /// Points of a uv grid over a face's box that lie inside its loops.
 fn grid_inside(poly: &FacePoly, loops: &[UvLoop], n: usize) -> Vec<Vec2> {
     let cache = crate::uvpoly::contain_cache(loops);
@@ -175,43 +197,91 @@ fn grid_inside(poly: &FacePoly, loops: &[UvLoop], n: usize) -> Vec<Vec2> {
 /// each face are sampled and their side of the other face recorded, where they lie over it.
 /// Used only for surface pairs without a closed-form intersection, to tell a real crossing
 /// (refused) from faces that merely touch (nothing to do).
+///
+/// Samples on both sides are not enough on their own: a face leaning over another from an
+/// edge lying on it (a loft's side over the face its cap stands on) has samples of that face
+/// on both sides of it, the change of side being at that edge. So the change of side is
+/// looked for between samples of opposite sides: a crossing has one inside both faces. Where
+/// none is found (the samples between left the other face), the faces cross only if each has
+/// samples on both sides of the other; the leaning face lies on one side of the other.
 fn faces_cross(a: &FaceData, b: &FaceData) -> bool {
+    // Signed distance from p's point at `uv` to q, and q's point, where p's point lies over q.
+    let over = |p: &FaceData, q: &FaceData, uv: Vec2, near: f64| -> Option<(f64, Vec3)> {
+        let x = p.surf.eval(uv.x, uv.y);
+        let quv = q.uv(x);
+        if crate::uvpoly::loops_contain_cached(&q.loops, &q.cache, quv) != Some(true) {
+            return None;
+        }
+        let y = q.surf.eval(quv.x, quv.y);
+        let n = q.outward_normal(y);
+        let d = (x - y).dot(n);
+        // Past the edge of a spline face the nearest point is on its boundary, off to the
+        // side: not a point of q's surface over x.
+        if d.abs() > near || ((x - y) - n * d).length() > 1e-4 {
+            return None;
+        }
+        Some((d, y))
+    };
+    // (crossing found, samples on both sides)
     let sides = |p: &FaceData, q: &FaceData| -> (bool, bool) {
-        let (mut pos, mut neg) = (false, false);
         // Only samples near q count: where p crosses q some lie within a grid step of it on
         // either side, while a face wrapped round another (a cylinder round a plane inside
         // it) has samples on both sides of the plane's surface far from it.
         let near = 3.0 * (p.hi - p.lo).length() / 24.0 + TOL;
+        let (mut pos, mut neg) = (Vec::new(), Vec::new());
         for uv in grid_inside(&p.poly, &p.loops, 24) {
             if p.poly.boundary_distance(uv) < 1e-3 {
                 continue;
             }
-            let x = p.surf.eval(uv.x, uv.y);
-            let quv = q.uv(x);
-            let y = q.surf.eval(quv.x, quv.y);
-            if crate::uvpoly::loops_contain_cached(&q.loops, &q.cache, quv) != Some(true) {
-                continue;
-            }
-            let n = q.outward_normal(y);
-            let d = (x - y).dot(n);
-            // Past the edge of a spline face the nearest point is on its boundary, off to
-            // the side: not a point of q's surface over x.
-            if d.abs() > near || ((x - y) - n * d).length() > 1e-4 {
-                continue;
-            }
+            let Some((d, y)) = over(p, q, uv, near) else { continue };
             if d > TOL {
-                pos = true;
+                pos.push(uv);
             } else if d < -TOL {
-                neg = true;
-            } else {
+                neg.push(uv);
+            } else if q.boundary_distance(y) > 1e-3 {
                 return (true, true); // touching inside both: treat as crossing
             }
         }
-        (pos, neg)
+        if pos.is_empty() || neg.is_empty() {
+            return (false, false);
+        }
+        // From each sample of the rarer side, bisect towards the nearest of the other.
+        let (few, many, few_pos) = if pos.len() <= neg.len() { (&pos, &neg, true) } else { (&neg, &pos, false) };
+        let (su, sv) = p.poly.scale;
+        let dist2 = |s: Vec2, t: Vec2| ((s.x - t.x) * su).powi(2) + ((s.y - t.y) * sv).powi(2);
+        for &s in few.iter().take(64) {
+            let t = many.iter().copied().min_by(|&x, &y| dist2(s, x).total_cmp(&dist2(s, y))).unwrap();
+            let (mut lo, mut hi) = (s, t);
+            let mut last = None;
+            for _ in 0..60 {
+                let m = (lo + hi) * 0.5;
+                let Some((d, y)) = over(p, q, m, near) else {
+                    last = None;
+                    break;
+                };
+                last = Some((d, m, y));
+                if (d > 0.0) == few_pos {
+                    lo = m;
+                } else {
+                    hi = m;
+                }
+            }
+            if let Some((d, m, y)) = last
+                && d.abs() <= 10.0 * TOL
+                && p.poly.boundary_distance(m) > 1e-3
+                && q.boundary_distance(y) > 1e-3
+            {
+                return (true, true);
+            }
+        }
+        (false, true)
     };
-    let (p1, n1) = sides(a, b);
-    let (p2, n2) = sides(b, a);
-    (p1 && n1) || (p2 && n2)
+    let (c1, b1) = sides(a, b);
+    if c1 {
+        return true;
+    }
+    let (c2, b2) = sides(b, a);
+    c2 || (b1 && b2)
 }
 
 fn param_eps(c: &Curve) -> f64 {
@@ -394,9 +464,11 @@ impl Fuse {
         }
         if prof { eprintln!("  split_faces {:?}", clock.elapsed()); }
         let mut kept = Vec::new();
-        for s in subs {
+        // Each sub-face is classified on its own: on several threads, used in order.
+        let classes = crate::par::map(&subs, |s| self.classify(s, &pieces));
+        for (s, class) in subs.into_iter().zip(classes) {
             let side = self.faces[s.gi].side;
-            let class = self.classify(&s, &pieces)?;
+            let class = class?;
             let keep = match (op, side, class) {
                 (BoolOp::Union, _, Class::Out) => Some(false),
                 (BoolOp::Union, 0, Class::OnSame) => Some(false),
@@ -464,6 +536,9 @@ impl Fuse {
     }
 
     fn intersect_faces_inner(&mut self) -> Result<(), KernelError> {
+        // Face pairs whose boxes meet, worked out independently (on several threads), then
+        // recorded in pair order: the result does not depend on the threads.
+        let mut pairs = Vec::new();
         for ia in 0..self.n_a {
             for ib in self.n_a..self.faces.len() {
                 let (fa, fb) = (&self.faces[ia], &self.faces[ib]);
@@ -475,107 +550,122 @@ impl Fuse {
                 }) {
                     continue;
                 }
-                let ts = std::time::Instant::now();
-                let ssi = intersect::surfaces(&fa.surf, &fb.surf);
-                intersect::prof_add(3, ts);
-                match ssi {
-                    Ssi::None => {}
-                    Ssi::SameDomain => {
-                        // Boundaries of coplanar faces cross each other: shared vertices there.
-                        let mut pts = Vec::new();
-                        for (c1, a0, a1) in &fa.edges {
-                            for (c2, b0, b1) in &fb.edges {
-                                let (a0, a1, b0, b1) = (*a0, *a1, *b0, *b1);
-                                for (s, t) in intersect::curves(c1, c2) {
-                                    if rep_in(c1, s, a0, a1, param_eps(c1)).is_some()
-                                        && rep_in(c2, t, b0, b1, param_eps(c2)).is_some()
-                                    {
-                                        pts.push(c1.eval(s));
-                                    }
-                                }
-                            }
-                        }
-                        for p in pts {
-                            self.pool.add(p);
-                        }
-                        self.same_domain[ia].push(ib);
-                        self.same_domain[ib].push(ia);
+                pairs.push((ia, ib));
+            }
+        }
+        let found = crate::par::map(&pairs, |&(ia, ib)| self.intersect_pair(&self.faces[ia], &self.faces[ib]));
+        for (&(ia, ib), found) in pairs.iter().zip(found) {
+            match found? {
+                PairCut::SameDomain(pts) => {
+                    for p in pts {
+                        self.pool.add(p);
                     }
-                    Ssi::Unsupported(why) => {
-                        // No closed form: march along the intersection inside the faces.
-                        fn dom(f: &FaceData) -> crate::march::FaceDomain<'_> {
-                            crate::march::FaceDomain {
-                            surf: &f.surf,
-                            uv_lo: v2(f.poly.umin, f.poly.vmin),
-                            uv_hi: v2(f.poly.umax, f.poly.vmax),
-                            lo: f.lo,
-                            hi: f.hi,
-                            edges: &f.edges,
-                            }
-                        }
-                        let tm = std::time::Instant::now();
-                        let cs = crate::march::intersect_faces(&dom(fa), &dom(fb));
-                        if std::env::var_os("PANDA_PROF").is_some() && tm.elapsed().as_secs_f64() > 0.05 {
-                            eprintln!("    march {} x {}: {:?}, {} curves", fa.tag, fb.tag, tm.elapsed(), cs.as_ref().map_or(0, |c| c.len()));
-                        }
-                        intersect::prof_add(2, tm);
-                        let cs = cs.map_err(|m| {
-                            KernelError::new(format!("cannot intersect {} with {}: {why} ({m})", fa.tag, fb.tag))
-                                .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user")
-                        })?;
-                        let mut found = false;
-                        // Faces meeting along an edge both already have (a loft stacked on a
-                        // loft): the march retraces it; that edge is there already.
-                        let on_edge = |f: &FaceData, p: Vec3| {
-                            f.edges.iter().any(|(e, e0, e1)| {
-                                rep_in(e, e.project(p), *e0, *e1, param_eps(e)).is_some_and(|t| e.eval(t).distance(p) <= 10.0 * TOL)
-                            })
-                        };
-                        for c in cs {
-                            for (t0, t1) in trim(&c, fa, fb) {
-                                found = true;
-                                if [0.25, 0.5, 0.75].iter().all(|k| {
-                                    let p = c.eval(t0 + (t1 - t0) * k);
-                                    on_edge(fa, p) && on_edge(fb, p)
-                                }) {
-                                    continue;
-                                }
-                                if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
-                                    eprintln!("march {} x {}: t {t0}..{t1} -> {:?} {:?}", fa.tag, fb.tag, c.eval(t0), c.eval(t1));
-                                }
-                                self.pool.add(c.eval(t0));
-                                self.pool.add(c.eval(t1));
-                                self.src.push(SrcEdge { curve: c.clone(), t0, t1 });
-                                let k = self.src.len() - 1;
-                                self.sections_on[ia].push(k);
-                                self.sections_on[ib].push(k);
-                            }
-                        }
-                        if !found && faces_cross(fa, fb) {
-                            return Err(KernelError::new(format!("cannot intersect {} with {}: {why} (no intersection curve found where they cross)", fa.tag, fb.tag))
-                                .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user"));
-                        }
-                    }
-                    Ssi::Curves(cs) => {
-                        for c in cs {
-                            for (t0, t1) in trim(&c, fa, fb) {
-                                let (p0, p1) = (c.eval(t0), c.eval(t1));
-                                if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
-                                    eprintln!("ssi {} x {}: {:?} t {t0}..{t1} -> {p0:?} {p1:?}", fa.tag, fb.tag, c);
-                                }
-                                self.pool.add(p0);
-                                self.pool.add(p1);
-                                self.src.push(SrcEdge { curve: c.clone(), t0, t1 });
-                                let k = self.src.len() - 1;
-                                self.sections_on[ia].push(k);
-                                self.sections_on[ib].push(k);
-                            }
-                        }
+                    self.same_domain[ia].push(ib);
+                    self.same_domain[ib].push(ia);
+                }
+                PairCut::Curves(cs) => {
+                    for (c, t0, t1) in cs {
+                        self.pool.add(c.eval(t0));
+                        self.pool.add(c.eval(t1));
+                        self.src.push(SrcEdge { curve: c, t0, t1 });
+                        let k = self.src.len() - 1;
+                        self.sections_on[ia].push(k);
+                        self.sections_on[ib].push(k);
                     }
                 }
             }
         }
         Ok(())
+    }
+
+    /// Where two faces meet: shared boundary points of coplanar faces, or the pieces of
+    /// their intersection curves lying on both.
+    fn intersect_pair(&self, fa: &FaceData, fb: &FaceData) -> Result<PairCut, KernelError> {
+        let ts = std::time::Instant::now();
+        let ssi = intersect::surfaces(&fa.surf, &fb.surf);
+        intersect::prof_add(3, ts);
+        let mut out = Vec::new();
+        match ssi {
+            Ssi::None => {}
+            Ssi::SameDomain => {
+                // Boundaries of coplanar faces cross each other: shared vertices there.
+                let mut pts = Vec::new();
+                for (c1, a0, a1) in &fa.edges {
+                    for (c2, b0, b1) in &fb.edges {
+                        let (a0, a1, b0, b1) = (*a0, *a1, *b0, *b1);
+                        for (s, t) in intersect::curves(c1, c2) {
+                            if rep_in(c1, s, a0, a1, param_eps(c1)).is_some()
+                                && rep_in(c2, t, b0, b1, param_eps(c2)).is_some()
+                            {
+                                pts.push(c1.eval(s));
+                            }
+                        }
+                    }
+                }
+                return Ok(PairCut::SameDomain(pts));
+            }
+            Ssi::Unsupported(why) => {
+                // No closed form: march along the intersection inside the faces.
+                fn dom(f: &FaceData) -> crate::march::FaceDomain<'_> {
+                    crate::march::FaceDomain {
+                    surf: &f.surf,
+                    uv_lo: v2(f.poly.umin, f.poly.vmin),
+                    uv_hi: v2(f.poly.umax, f.poly.vmax),
+                    lo: f.lo,
+                    hi: f.hi,
+                    edges: &f.edges,
+                    }
+                }
+                let tm = std::time::Instant::now();
+                let cs = crate::march::intersect_faces(&dom(fa), &dom(fb));
+                if std::env::var_os("PANDA_PROF").is_some() && tm.elapsed().as_secs_f64() > 0.05 {
+                    eprintln!("    march {} x {}: {:?}, {} curves", fa.tag, fb.tag, tm.elapsed(), cs.as_ref().map_or(0, |c| c.len()));
+                }
+                intersect::prof_add(2, tm);
+                let cs = cs.map_err(|m| {
+                    KernelError::new(format!("cannot intersect {} with {}: {why} ({m})", fa.tag, fb.tag))
+                        .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user")
+                })?;
+                let mut found = false;
+                // Faces meeting along an edge both already have (a loft stacked on a
+                // loft): the march retraces it; that edge is there already.
+                let on_edge = |f: &FaceData, p: Vec3| {
+                    f.edges.iter().any(|(e, e0, e1)| {
+                        rep_in(e, e.project(p), *e0, *e1, param_eps(e)).is_some_and(|t| e.eval(t).distance(p) <= 10.0 * TOL)
+                    })
+                };
+                for c in cs {
+                    for (t0, t1) in trim(&c, fa, fb) {
+                        found = true;
+                        if [0.25, 0.5, 0.75].iter().all(|k| {
+                            let p = c.eval(t0 + (t1 - t0) * k);
+                            on_edge(fa, p) && on_edge(fb, p)
+                        }) {
+                            continue;
+                        }
+                        if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
+                            eprintln!("march {} x {}: t {t0}..{t1} -> {:?} {:?}", fa.tag, fb.tag, c.eval(t0), c.eval(t1));
+                        }
+                        out.push((c.clone(), t0, t1));
+                    }
+                }
+                if !found && faces_cross(fa, fb) {
+                    return Err(KernelError::new(format!("cannot intersect {} with {}: {why} (no intersection curve found where they cross)", fa.tag, fb.tag))
+                        .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user"));
+                }
+            }
+            Ssi::Curves(cs) => {
+                for c in cs {
+                    for (t0, t1) in trim(&c, fa, fb) {
+                        if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
+                            eprintln!("ssi {} x {}: {:?} t {t0}..{t1} -> {:?} {:?}", fa.tag, fb.tag, c, c.eval(t0), c.eval(t1));
+                        }
+                        out.push((c.clone(), t0, t1));
+                    }
+                }
+            }
+        }
+        Ok(PairCut::Curves(out))
     }
 
     // ---- step 2: split edges at shared vertices ----
@@ -802,7 +892,10 @@ impl Fuse {
 
     // ---- step 5: merge and sew ----
 
-    /// Merge kept faces that share an edge and lie on one plane with the same outward normal.
+    /// Merge kept faces that share an edge and lie on one plane with the same outward normal,
+    /// or on one curved surface (coaxial cylinders or cones, one sphere, torus or spline)
+    /// parametrised alike up to a shift, facing the same way: a feature filling back a
+    /// chamfer leaves its bit of the cylinder beside the body's own.
     fn merge_coplanar(
         &self,
         kept: Vec<SubFace>,
@@ -836,6 +929,34 @@ impl Fuse {
                 _ => None,
             }
         };
+        // Curved surfaces whose (u, v) differ by a shift only: one axis frame, the origins
+        // apart along the axis at most (cylinders, cones).
+        let alike = |a: &Surface, b: &Surface| -> bool {
+            if !a.same_domain(b, TOL) {
+                return false;
+            }
+            match (a, b) {
+                (Surface::Spline(_), Surface::Spline(_)) => true,
+                (Surface::Plane { .. }, _) | (_, Surface::Plane { .. }) => false,
+                _ => {
+                    let (fa, fb) = (a.frame(), b.frame());
+                    let axes = (fa.x - fb.x).length() < 1e-12 && (fa.y - fb.y).length() < 1e-12 && (fa.z - fb.z).length() < 1e-12;
+                    let off = fb.origin - fa.origin;
+                    axes && match a {
+                        Surface::Cylinder { .. } | Surface::Cone { .. } => off.cross(fa.z).length() < TOL,
+                        _ => off.length() < TOL,
+                    }
+                }
+            }
+        };
+        let curved_alike = |a: &SubFace, b: &SubFace, p: Vec3| -> bool {
+            let (sa, sb) = (&self.faces[a.gi].surf, &self.faces[b.gi].surf);
+            if a.sense != b.sense || !alike(sa, sb) {
+                return false;
+            }
+            let (ua, ub) = (sa.project(p), sb.project(p));
+            sa.normal(ua.x, ua.y).dot(sb.normal(ub.x, ub.y)) > 0.0
+        };
         let mut any = false;
         let mut piece_ids: Vec<&usize> = uses.keys().collect();
         piece_ids.sort();
@@ -844,12 +965,12 @@ impl Fuse {
             if us.len() != 2 || us[0] == us[1] {
                 continue;
             }
-            let (Some((sa, na)), Some((sb, nb))) =
-                (plane_normal(&kept[us[0]]), plane_normal(&kept[us[1]]))
-            else {
-                continue;
+            let same = match (plane_normal(&kept[us[0]]), plane_normal(&kept[us[1]])) {
+                (Some((sa, na)), Some((sb, nb))) => na.dot(nb) > 0.0 && sa.same_domain(&sb, TOL),
+                (None, None) => curved_alike(&kept[us[0]], &kept[us[1]], pieces[*pid].mid()),
+                _ => false,
             };
-            if na.dot(nb) > 0.0 && sa.same_domain(&sb, TOL) {
+            if same {
                 let (ra, rb) = (find(&mut parent, us[0]), find(&mut parent, us[1]));
                 if ra != rb {
                     parent[ra.max(rb)] = ra.min(rb);
@@ -877,9 +998,6 @@ impl Fuse {
             }
             let rep_gi = kept[r].as_ref().unwrap().gi;
             let sense = kept[r].as_ref().unwrap().sense;
-            let Surface::Plane { frame } = self.faces[rep_gi].surf else {
-                unreachable!()
-            };
             // A piece used by two different members is internal to the merged face.
             let mut owner: HashMap<usize, Vec<usize>> = HashMap::new();
             for &m in &members {
@@ -887,28 +1005,90 @@ impl Fuse {
                     owner.entry(h.piece).or_default().push(m);
                 }
             }
-            let mut boundary = Vec::new();
-            for &m in &members {
-                for h in kept[m].as_ref().unwrap().loops.iter().flatten() {
-                    let os = &owner[&h.piece];
-                    if os.len() == 2 && os[0] != os[1] {
+            let internal = |pid: usize| {
+                let os = &owner[&pid];
+                os.len() == 2 && os[0] != os[1]
+            };
+            let faces = if let Surface::Plane { frame } = self.faces[rep_gi].surf {
+                let mut boundary = Vec::new();
+                for &m in &members {
+                    for h in kept[m].as_ref().unwrap().loops.iter().flatten() {
+                        if internal(h.piece) {
+                            continue;
+                        }
+                        boundary.push(He {
+                            piece: h.piece,
+                            fwd: h.fwd,
+                            pc: pcurve_on_plane(&pieces[h.piece].curve, &frame),
+                        });
+                    }
+                }
+                // Senses are relative to each member's own plane frame; re-express on the rep's.
+                trace(pieces, &self.pool, &boundary, &[], sense).map_err(|m| {
+                    KernelError::new(format!(
+                        "could not merge faces of {}: {m}",
+                        self.faces[rep_gi].tag
+                    ))
+                })?
+            } else {
+                // Each member's (u, v) carried onto the rep's by its shift. A merge that cannot
+                // be traced (faces round a whole turn of a cylinder from different sides, which
+                // would need a new seam) leaves the faces as they were.
+                let rep = &self.faces[rep_gi];
+                let boundary: Option<Vec<He>> = (|| {
+                    let mut boundary = Vec::new();
+                    for &m in &members {
+                        let hs: Vec<&He> = kept[m].as_ref().unwrap().loops.iter().flatten().collect();
+                        // The shift, from a piece that is not a seam (on a seam the rep's window
+                        // could put the point at either end of the turn).
+                        let h0 = hs.iter().find(|h| hs.iter().filter(|g| g.piece == h.piece).count() == 1)?;
+                        let p0 = &pieces[h0.piece];
+                        let t0 = 0.5 * (p0.t0 + p0.t1);
+                        let d = rep.uv(p0.curve.eval(t0)) - h0.pc.eval(t0);
+                        for h in hs {
+                            if internal(h.piece) {
+                                continue;
+                            }
+                            let p = &pieces[h.piece];
+                            let tm = 0.5 * (p.t0 + p.t1);
+                            let own = h.pc.eval(tm);
+                            let hint = own + d;
+                            let pc = pcurve_of(p, &rep.surf, hint)?;
+                            if (pc.eval(tm) - hint).length() > 1e-6 {
+                                return None;
+                            }
+                            boundary.push(He { piece: h.piece, fwd: h.fwd, pc });
+                        }
+                    }
+                    Some(boundary)
+                })();
+                // Nor are faces merged into one whose boundary passes a vertex twice at one
+                // (u, v) (two pieces of a cylinder meeting only at the points where two others
+                // touch it): a pinched loop is no simpler, and meshes worse. (A seam vertex is
+                // passed twice, a turn apart.)
+                let simple = |faces: &Vec<Vec<Vec<He>>>| {
+                    faces.iter().flatten().all(|l| {
+                        let at: Vec<(usize, Vec2)> = l
+                            .iter()
+                            .map(|h| {
+                                let p = &pieces[h.piece];
+                                (p.ends(h.fwd).0, h.pc.eval(p.range(h.fwd).0))
+                            })
+                            .collect();
+                        at.iter().enumerate().all(|(i, a)| at[i + 1..].iter().all(|b| a.0 != b.0 || (a.1 - b.1).length() > 1e-6))
+                    })
+                };
+                match boundary.map(|b| trace(pieces, &self.pool, &b, &[], sense)) {
+                    Some(Ok(faces)) if simple(&faces) => faces,
+                    _ => {
+                        for &m in &members {
+                            out.push(kept[m].take().unwrap());
+                        }
                         continue;
                     }
-                    boundary.push(He {
-                        piece: h.piece,
-                        fwd: h.fwd,
-                        pc: pcurve_on_plane(&pieces[h.piece].curve, &frame),
-                    });
                 }
-            }
+            };
             let rep_sense = sense;
-            // Senses are relative to each member's own plane frame; re-express on the rep's.
-            let faces = trace(pieces, &self.pool, &boundary, &[], rep_sense).map_err(|m| {
-                KernelError::new(format!(
-                    "could not merge faces of {}: {m}",
-                    self.faces[rep_gi].tag
-                ))
-            })?;
             let mut merged: Vec<Tag> = Vec::new();
             for &m in &members {
                 let s = kept[m].as_ref().unwrap();
@@ -1137,14 +1317,16 @@ impl Fuse {
 
 /// A vertex whose face corners form more than one fan: solids touching at a point.
 fn non_manifold_vertex(kept: &[SubFace], pieces: &[Piece]) -> Option<usize> {
-    // Corners: (vertex, incoming piece, outgoing piece) of every loop. Corners at one vertex
-    // that share a piece are neighbours across that edge.
-    let mut at: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
+    // Corners: (vertex, incoming edge end, outgoing edge end) of every loop, an edge end
+    // being a piece and which of its ends (a closed piece, a rim round from a vertex back to
+    // it, has both at that vertex). Corners at one vertex that share an edge end are
+    // neighbours across that edge.
+    let mut at: HashMap<usize, Vec<((usize, bool), (usize, bool))>> = HashMap::new();
     for l in kept.iter().flat_map(|s| s.loops.iter()) {
         for k in 0..l.len() {
             let (hi, ho) = (&l[k], &l[(k + 1) % l.len()]);
             let v = pieces[hi.piece].ends(hi.fwd).1;
-            at.entry(v).or_default().push((hi.piece, ho.piece));
+            at.entry(v).or_default().push(((hi.piece, hi.fwd), (ho.piece, !ho.fwd)));
         }
     }
     let mut vs: Vec<_> = at.into_iter().collect();
@@ -1235,7 +1417,9 @@ fn pcurve_of(p: &Piece, s: &Surface, hint: Vec2) -> Option<PCurve> {
 /// parameter is the face's own: a straight pcurve, exact, instead of a projection.
 fn iso_pcurve(p: &Piece, s: &Surface, hint: Vec2) -> Option<PCurve> {
     let (Surface::Spline(sp), Curve::Spline(_)) = (s, &p.curve) else { return None };
-    let ts: Vec<f64> = (0..=4).map(|k| p.t0 + (p.t1 - p.t0) * k as f64 / 4.0).collect();
+    // Off the quarter points too: a curve near an iso-line (an offset's rim) can meet it
+    // exactly at the quarters of a symmetric face.
+    let ts: Vec<f64> = [0.0, 0.13, 0.25, 0.37, 0.5, 0.61, 0.75, 0.89, 1.0].iter().map(|k| p.t0 + (p.t1 - p.t0) * k).collect();
     let uvs: Vec<Vec2> = ts.iter().map(|&t| s.project(p.curve.eval(t))).collect();
     let on = ts.iter().zip(&uvs).all(|(&t, uv)| s.eval(uv.x, uv.y).distance(p.curve.eval(t)) <= 1e-9);
     if !on {
@@ -1319,11 +1503,28 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
         }
         _ => None,
     };
+    // The pieces kept lie on both faces, so within both faces' boxes: an edge outside
+    // either can only split the curve where it is off a face, and the pieces there are
+    // dropped whether split or not.
+    let mut sure: Option<(Vec3, Vec3)> = None;
     for f in [fa, fb] {
-        for (ec, e0, e1) in &f.edges {
+        if let Some((lo, hi)) = f.sure_box() {
+            sure = Some(match sure {
+                Some((l, h)) => (l.max(lo), h.min(hi)),
+                None => (lo, hi),
+            });
+        }
+    }
+    for f in [fa, fb] {
+        for ((ec, e0, e1), eb) in f.edges.iter().zip(f.edge_boxes()) {
             let (e0, e1) = (*e0, *e1);
             if let Some(cb) = &cbox
-                && !boxes_meet(cb, &quick_box(&ec, e0, e1))
+                && !boxes_meet(cb, eb)
+            {
+                continue;
+            }
+            if let Some(sb) = &sure
+                && !boxes_meet(sb, eb)
             {
                 continue;
             }
@@ -1438,7 +1639,14 @@ fn point_inside(faces: &[FaceData], p: Vec3) -> Result<bool, KernelError> {
                 if f.outward_normal(q).dot(d).abs() < 1e-6 {
                     continue 'dir; // tangent
                 }
-                match crate::uvpoly::loops_contain_cached(&f.loops, &f.cache, f.uv(q)) {
+                // A hit on a sheet of the surface the face's (u, v) do not reach (the inner
+                // lemon of a spindle torus, whose points' (u, v) lie half a turn round)
+                // projects to another point: not on the face.
+                let uv = f.uv(q);
+                if f.surf.eval(uv.x, uv.y).distance(q) > 10.0 * TOL {
+                    continue;
+                }
+                match crate::uvpoly::loops_contain_cached(&f.loops, &f.cache, uv) {
                     Some(true) => hits += 1,
                     Some(false) => {}
                     None => continue 'dir,
@@ -1531,8 +1739,8 @@ fn trace(
     // start), or back along it (at its end). Curvature orders half-edges that leave a node
     // along the same tangent, as tangent curves do.
     // The third value is a curvature estimate from a short chord, which still tells apart
-    // curves that touch to higher order (curvatures equal).
-    let dir = |h: &He, at_start: bool| -> (f64, f64, f64) {
+    // curves that touch to higher order (curvatures equal); the fourth is its round-off.
+    let dir = |h: &He, at_start: bool| -> (f64, f64, f64, f64) {
         let p = &pieces[h.piece];
         let (ta, tb) = p.range(h.fwd);
         let (t, sgn) = if at_start {
@@ -1565,23 +1773,75 @@ fn trace(
         let s = 1e-4 * span;
         let ((c1, dt1), (c2, _)) = (at(s), at(2.0 * s));
         if c1.length() < 0.5 * s {
-            return (by_derivs.0, by_derivs.1, by_derivs.1);
+            return (by_derivs.0, by_derivs.1, by_derivs.1, 0.0);
         }
         let lat = {
             let u = c1 / c1.length();
             2.0 * u.cross(c2) / c2.dot(c2).max(1e-300)
         };
+        let lat_tol = 1e-13 * (1.0 + p0.length()) / (s * s);
         let a1 = c1.y.atan2(c1.x);
         let off = (a1 - by_derivs.0 + PI).rem_euclid(TAU) - PI;
         // At a turning point the derivative is a stand-in (huge, along the generator): its
         // direction may be right but its curvature is not.
         let singular = len * dt1 > 1e2 * s;
         if off.abs() < 1e-2 && !singular {
-            return (by_derivs.0, by_derivs.1, lat);
+            return (by_derivs.0, by_derivs.1, lat, lat_tol);
         }
         let e = c2 - c1;
         let k = 2.0 * c1.cross(e) / (c1.length() * e.length() * c2.length()).max(1e-300);
-        (a1, k, lat)
+        (a1, k, lat, lat_tol)
+    };
+    // Curves touching to fourth order or more (a section touching a rim where a third face
+    // is tangent to both) agree even on short chords: a curvature estimate from a chord a
+    // twentieth of the piece long, in the same sense as `dir`'s, tells them apart.
+    let far = |h: &He, at_start: bool| -> f64 {
+        let p = &pieces[h.piece];
+        let (ta, tb) = p.range(h.fwd);
+        let (t, sgn) = if at_start { (ta, (tb - ta).signum()) } else { (tb, (ta - tb).signum()) };
+        let p0 = h.pc.eval(t);
+        let at = |s: f64| -> Vec2 {
+            let (mut lo, mut hi) = (0.0, (tb - ta).abs());
+            for _ in 0..60 {
+                let mid = 0.5 * (lo + hi);
+                if (h.pc.eval(t + sgn * mid) - p0).length() < s {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            m(h.pc.eval(t + sgn * 0.5 * (lo + hi)) - p0)
+        };
+        let span = (h.pc.eval(tb) - h.pc.eval(ta)).length().max(1e-9);
+        let (c1, c3) = (at(1e-6 * span), at(0.05 * span));
+        if c1.length() < 1e-300 {
+            return 0.0;
+        }
+        2.0 * (c1 / c1.length()).cross(c3) / c3.dot(c3).max(1e-300)
+    };
+    // The direction from the node to the point a uv distance `s` along a half-edge. Half-edges
+    // that leave almost along one tangent (a marched curve's tangent where it touches a seam
+    // is good only to ~1e-4 rad) are ordered by these chords: pieces meet only at vertices,
+    // so their order a short way out is their order at the node.
+    let span_of = |h: &He| {
+        let (ta, tb) = pieces[h.piece].range(h.fwd);
+        (h.pc.eval(tb) - h.pc.eval(ta)).length().max(1e-9)
+    };
+    let chord = |h: &He, at_start: bool, s: f64| -> f64 {
+        let (ta, tb) = pieces[h.piece].range(h.fwd);
+        let (t, sgn) = if at_start { (ta, (tb - ta).signum()) } else { (tb, (ta - tb).signum()) };
+        let p0 = h.pc.eval(t);
+        let (mut lo, mut hi) = (0.0, (tb - ta).abs());
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if (h.pc.eval(t + sgn * mid) - p0).length() < s {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let c = m(h.pc.eval(t + sgn * 0.5 * (lo + hi)) - p0);
+        c.y.atan2(c.x)
     };
 
     let mut used = vec![false; hes.len()];
@@ -1597,33 +1857,53 @@ fn trace(
             cyc.push(cur);
             let n = ends[cur].1;
             // Turn as far clockwise as possible: smallest clockwise angle from the way back.
-            let (reference, k_ref, l_ref) = dir(&hes[cur], false);
-            let mut best: Option<((f64, f64), usize)> = None;
+            let (reference, k_ref, l_ref, lt_ref) = dir(&hes[cur], false);
+            let mut best: Option<((f64, f64, f64, f64), usize)> = None;
             for &o in &out_of[n] {
-                let (a, k, l) = dir(&hes[o], true);
+                let (a, k, l, lt) = dir(&hes[o], true);
                 let mut cw = (reference - a).rem_euclid(TAU);
                 // Near-tangent directions come out of tangent intersections only to ~1e-8 rad,
                 // and from chords near a section's singular end only to ~1e-6.
                 const ANG: f64 = 1e-5;
-                if cw < ANG || cw > TAU - ANG {
+                const NEAR: f64 = 1e-3;
+                // Clockwise angle from the way back to `o`'s chord, `s` out.
+                let cw_chord = |o: usize, s: f64| (chord(&hes[cur], false, s) - chord(&hes[o], true, s)).rem_euclid(TAU);
+                // A twentieth of the shortest piece compared.
+                let s_of = |os: &[usize]| 0.05 * os.iter().fold(span_of(&hes[cur]), |m, &o| m.min(span_of(&hes[o])));
+                if (ANG..NEAR).contains(&cw) || (TAU - NEAR..=TAU - ANG).contains(&cw) {
+                    cw = if cw_chord(o, s_of(&[o])) < PI { 0.0 } else { TAU };
+                } else if cw < ANG || cw > TAU - ANG {
                     // Leaves along the way back: just clockwise of it if it bends left of it.
-                    let right = if (k_ref - k).abs() > 1e-9 { k_ref - k > 0.0 } else { l_ref - l > 0.0 };
+                    let right = if (k_ref - k).abs() > 1e-9 {
+                        k_ref - k > 0.0
+                    } else if (l_ref - l).abs() > lt_ref + lt {
+                        l_ref - l > 0.0
+                    } else {
+                        far(&hes[cur], false) - far(&hes[o], true) > 0.0
+                    };
                     cw = if right { 0.0 } else { TAU };
                 }
                 // Same angle: the one bending further left is reached first.
                 let key = if twin[cur] == Some(o) {
-                    (TAU, f64::INFINITY)
+                    (TAU, f64::INFINITY, f64::INFINITY, 0.0)
                 } else {
-                    (cw, -k)
+                    (cw, -k, -l, lt)
                 };
-                let better = |b: (f64, f64)| {
-                    if (key.0 - b.0).abs() > ANG {
+                let better = |b: (f64, f64, f64, f64), bo: usize| {
+                    if (key.0 - b.0).abs() > ANG && (key.0 - b.0).abs() < NEAR && key.1.is_finite() && b.1.is_finite() {
+                        let s = s_of(&[o, bo]);
+                        cw_chord(o, s) < cw_chord(bo, s)
+                    } else if (key.0 - b.0).abs() > ANG {
                         key.0 < b.0
-                    } else {
+                    } else if (key.1 - b.1).abs() > 1e-9 || key.1.is_infinite() || b.1.is_infinite() {
                         key.1 < b.1 - 1e-9
+                    } else if (key.2 - b.2).abs() > key.3 + b.3 {
+                        key.2 < b.2
+                    } else {
+                        far(&hes[o], true) > far(&hes[bo], true)
                     }
                 };
-                if best.is_none_or(|(b, _)| better(b)) {
+                if best.is_none_or(|(b, bo)| better(b, bo)) {
                     best = Some((key, o));
                 }
             }

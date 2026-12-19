@@ -24,12 +24,13 @@ Many objects are easiest to draw as seen from the side and then made as wide as 
 
 - `along +x` or `along -x`: points are (y, z), as in the right view; the shape runs that way from the `at` point.
 - `along +y` or `along -y`: points are (x, z), as in the front view.
+- Points are measured from the `at` point: with `at {x: 0, y: -22, z: 34}`, the point [-60, 0] is at x -60, z 34.
 
 ```
 param width = 80
-part stand {
-  // Seen from the right: (y, z). A base, a lip at the front, a leaning back. Runs 80 along -x.
-  body = polygon([-35, 0], [35, 0], [35, 6], [-10, 6], [-10, 14], [-16, 14], [-4, 95], [-12, 95], [-30, 14], [-35, 14], h: width) at {x: width/2, y: 0, z: 0} along -x
+part rib {
+  // Seen from the right: (y, z). A T-shaped section, run 80 along -x.
+  body = polygon([-20, 0], [20, 0], [20, 5], [3, 5], [3, 40], [-3, 40], [-3, 5], [-20, 5], h: width) at {x: width/2, y: 0, z: 0} along -x
 }
 ```
 
@@ -40,6 +41,8 @@ Its far end is `top` and its start `bottom`; its long faces are `side(i)` in poi
 When the corners of an outline follow from lengths and angles rather than known coordinates, write a `sketch` at the top level and let the solver place the points. Give every point a rough starting position (it also picks which solution you mean), pin one with `fixed`, and add constraints:
 
 ```
+param width = 60
+
 sketch side {
   a = point(0, 0, fixed)
   b = point(60, 0)
@@ -99,4 +102,5 @@ handle = add revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6]), 
 ```
 
   Put the ring's centre in the middle of the wall (here radius 38.5 in a wall from 37 to 40) so its flat ends sit inside the wall; add the handle after `shell`, or the shell hollows the handle too.
+- Smooth sides: `revolve(spline([10, 0], [20, -3], [24, 6], [15, 12]))`, or a polygon with a smooth run (`polygon([0, 0], [20, 0], spline([28, 25], [16, 50]), [12, 70], [0, 70])`, see `panda-freeform`). Smooth parts must stay off the axis; close the outline on the axis with straight lines.
 - Not yet: outlines that end in a sharp point on the axis, arcs other than corner roundings, holes in outlines. Use a small flat on the axis instead of a point. For a ball end or a rounded cap, end the outline flat and add `dome(d: …)` or `sphere(d: …)` on that end face (see `panda-shapes`).

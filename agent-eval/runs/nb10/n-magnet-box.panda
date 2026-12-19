@@ -1,0 +1,35 @@
+design sd_box "SD card box with magnetic lid"
+// Needs: holds 8 stacked SD cards (24 x 32 x 2.1 mm) with clearance, lid closes with
+// two 10 x 3 mm disc magnets pressed into lid and box (pockets 10.2 dia x 3.2 deep),
+// lid located by a lip, front lid tab overhangs to open, prints as separate solids.
+
+param wall = 2 in 1.6..4
+let cav_w = 26.4
+let cav_l = 34.4
+let strip = 13
+let out_x = cav_w + 2*wall
+let out_y = cav_l + 3*wall + strip
+let mag_y = out_y/2 - strip/2 - 0.5
+let mag_pts = [{x: -7, y: mag_y}, {x: 7, y: mag_y}]
+let cav_y = -out_y/2 + wall + cav_l/2
+
+part mag_b1 reference { m = cylinder(d: 10, h: 3) at {x: -7, y: mag_y, z: 18.9} }
+part mag_b2 reference { m = cylinder(d: 10, h: 3) at {x: 7, y: mag_y, z: 18.9} }
+part mag_l1 reference { m = cylinder(d: 10, h: 3) at {x: -7, y: mag_y, z: 22.1} }
+part mag_l2 reference { m = cylinder(d: 10, h: 3) at {x: 7, y: mag_y, z: 22.1} }
+
+part box material PETG {
+  body   = box(out_x, out_y, h: 22)
+  cavity = cut box(cav_w, cav_l, depth: 20) on body.top at {y: cav_y}
+  mpock  = cut cylinder(d: 10.2, h: 3.2) on body.top at mag_pts
+}
+
+part lid material PETG {
+  plate = box(out_x, out_y + 8, h: 4.4) at {x: 0, y: -4, z: 22}   // 8 mm tab overhangs the front for a thumb
+  lip   = add box(cav_w - 0.4, cav_l - 0.4, h: 2) on plate.bottom at {y: cav_y}
+  mpock = cut cylinder(d: 10.2, h: 3.2) on plate.bottom at mag_pts
+}
+
+check single_solid(box, lid)
+check min_wall(box) >= 1.6
+check volume(box.cavity) >= 15 ml

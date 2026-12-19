@@ -40,9 +40,94 @@ pub struct Section {
     /// `slope` is unused). The point at angle t is on the tube circle there, at tube angle
     /// v(t) where that circle meets `other` (a plane): branch +1 / -1 are the two meetings.
     pub tube: f64,
+    /// Answers of `quartic_pair` already found.
+    memo: PairMemo,
+}
+
+/// The answers of `quartic_pair` (each a chain of root solves) by t's bits: a section is
+/// evaluated at the same angles many times over (its edge is sampled by every test that
+/// looks at the faces on it, boolean after boolean). Shared by a section's clones; each
+/// use checks the section's values against those the answers were found for, so a clone
+/// changed through its public fields never reads another curve's answers. Not part of the
+/// section's value: equality ignores it.
+#[derive(Clone, Default)]
+struct PairMemo(Arc<std::sync::Mutex<Option<PairTable>>>);
+
+type PairKey = [u64; 31];
+
+struct PairTable {
+    key: PairKey,
+    map: std::collections::HashMap<u64, (f64, f64, f64), std::hash::BuildHasherDefault<crate::nurbs::BitsHasher>>,
+}
+
+/// Entries kept per section before the table starts over.
+const PAIR_MEMO_MAX: usize = 1 << 16;
+
+impl PairMemo {
+    fn get(&self, key: &PairKey, t: f64) -> Option<(f64, f64, f64)> {
+        let g = self.0.lock().ok()?;
+        let tab = g.as_ref()?;
+        if tab.key != *key {
+            return None;
+        }
+        tab.map.get(&t.to_bits()).copied()
+    }
+    fn put(&self, key: &PairKey, t: f64, r: (f64, f64, f64)) {
+        let Ok(mut g) = self.0.lock() else { return };
+        let tab = g.get_or_insert_with(|| PairTable { key: *key, map: Default::default() });
+        if tab.key != *key {
+            return;
+        }
+        if tab.map.len() >= PAIR_MEMO_MAX {
+            tab.map.clear();
+        }
+        tab.map.insert(t.to_bits(), r);
+    }
+}
+impl PartialEq for PairMemo {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl std::fmt::Debug for PairMemo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PairMemo")
+    }
 }
 
 impl Section {
+    pub fn new(base: Frame, radius: f64, slope: f64, other: Surface, branch: i8, tube: f64) -> Section {
+        Section { base, radius, slope, other, branch, tube, memo: PairMemo::default() }
+    }
+    /// The same section with its fields changed by `f` (its kept answers left behind).
+    pub fn with(&self, f: impl FnOnce(&mut Section)) -> Section {
+        let mut s = Section { memo: PairMemo::default(), ..self.clone() };
+        f(&mut s);
+        s
+    }
+    /// Everything `quartic_pair` depends on, as bits.
+    fn pair_key(&self) -> PairKey {
+        let Surface::Torus { frame: tf, major, minor } = self.other else { return [0; 31] };
+        let mut k = [0u64; 31];
+        let mut i = 0;
+        let mut put = |x: f64| {
+            k[i] = x.to_bits();
+            i += 1;
+        };
+        for f in [&self.base, &tf] {
+            for v in [f.origin, f.x, f.y, f.z] {
+                put(v.x);
+                put(v.y);
+                put(v.z);
+            }
+        }
+        for x in [self.radius, self.slope, self.tube, major, minor] {
+            put(x);
+        }
+        k[29] = self.branch as u64;
+        k[30] = 1;
+        k
+    }
     fn radial(&self, t: f64) -> (Vec3, Vec3) {
         let (s, c) = t.sin_cos();
         (self.base.x * c + self.base.y * s, self.base.x * -s + self.base.y * c)
@@ -151,6 +236,15 @@ impl Section {
     /// point. Returns (disc, low root, high root): disc >= 0 where the pair exists (the
     /// well's depth times its curvature), and the roots meet at the well's bottom otherwise.
     fn quartic_pair(&self, t: f64) -> (f64, f64, f64) {
+        let key = self.pair_key();
+        if let Some(r) = self.memo.get(&key, t) {
+            return r;
+        }
+        let r = self.quartic_pair_solve(t);
+        self.memo.put(&key, t, r);
+        r
+    }
+    fn quartic_pair_solve(&self, t: f64) -> (f64, f64, f64) {
         let c = self.quartic(t);
         let p = |v: f64| poly_eval(&c, v);
         let d1 = [c[1], 2.0 * c[2], 3.0 * c[3], 4.0 * c[4]];
@@ -234,6 +328,19 @@ impl Section {
         let (hi, lo) = if r1 >= r2 { (r1, r2) } else { (r2, r1) };
         if self.branch > 0 { hi } else { lo }
     }
+    /// `eval(t)` where the curve is defined there (`disc(t) >= 0`, or a linear case), else
+    /// `None`: on a torus one root solve answers both.
+    pub fn eval_defined(&self, t: f64) -> Option<Vec3> {
+        if !(self.tube > 0.0) && self.is_quartic() {
+            let (disc, lo, hi) = self.quartic_pair(t);
+            if self.branch != 0 && disc < 0.0 {
+                return None;
+            }
+            let (a, b) = self.ab(t);
+            return Some(a + b * if self.branch > 0 { hi } else { lo });
+        }
+        (self.branch == 0 || self.disc(t) >= 0.0).then(|| self.eval(t))
+    }
     pub fn eval(&self, t: f64) -> Vec3 {
         if self.tube > 0.0 {
             return self.tube_point(t, self.height(t));
@@ -287,7 +394,10 @@ impl Curve {
         match self {
             &Curve::Line { origin, dir } => Curve::Line { origin: p.to_world(origin), dir: p.dir_to_world(dir) },
             &Curve::Circle { frame, radius } => Curve::Circle { frame: p.compose(&frame), radius },
-            Curve::Section(sec) => Curve::Section(Section { base: p.compose(&sec.base), other: sec.other.placed(p), ..sec.clone() }),
+            Curve::Section(sec) => Curve::Section(sec.with(|s| {
+                s.base = p.compose(&sec.base);
+                s.other = sec.other.placed(p);
+            })),
             Curve::Spline(s) => Curve::Spline(Arc::new(s.placed(p))),
         }
     }
@@ -298,7 +408,13 @@ impl Curve {
         match self {
             &Curve::Line { origin, dir } => (Curve::Line { origin: m.point(origin), dir: m.dir(dir) }, false),
             &Curve::Circle { frame, radius } => (Curve::Circle { frame: m.frame(&frame), radius }, true),
-            Curve::Section(sec) => (Curve::Section(Section { base: m.frame(&sec.base), other: sec.other.mirrored(m).0, ..sec.clone() }), true),
+            Curve::Section(sec) => (
+                Curve::Section(sec.with(|s| {
+                    s.base = m.frame(&sec.base);
+                    s.other = sec.other.mirrored(m).0;
+                })),
+                true,
+            ),
             Curve::Spline(s) => (Curve::Spline(Arc::new(s.mirrored(m))), false),
         }
     }
@@ -505,7 +621,20 @@ pub fn angle_in_range(a: f64, t0: f64, t1: f64) -> Option<f64> {
     (t <= t1 + 1e-15).then_some(t)
 }
 
+/// `poly_eval` at three points at once (the same arithmetic for each).
+#[inline]
+fn poly_eval3(c: &[f64], x: [f64; 3]) -> [f64; 3] {
+    let mut acc = [0.0; 3];
+    for &k in c.iter().rev() {
+        for l in 0..3 {
+            acc[l] = acc[l] * x[l] + k;
+        }
+    }
+    acc
+}
+
 /// c[0] + c[1] x + c[2] x^2 + ...
+#[inline]
 fn poly_eval(c: &[f64], x: f64) -> f64 {
     c.iter().rev().fold(0.0, |acc, &k| acc * x + k)
 }
@@ -513,6 +642,11 @@ fn poly_eval(c: &[f64], x: f64) -> f64 {
 /// Real roots of the polynomial c (lowest power first) in [lo, hi], sorted: split at the
 /// roots of its derivative into monotone pieces, then bisect and polish with Newton.
 pub fn real_roots(c: &[f64], lo: f64, hi: f64) -> Vec<f64> {
+    if c.len() <= SMALL {
+        let mut out = Small::default();
+        small_roots(c, lo, hi, &mut out);
+        return out.v[..out.n].to_vec();
+    }
     let mut n = c.len();
     let scale = c.iter().fold(0.0f64, |m, x| m.max(x.abs()));
     while n > 1 && c[n - 1].abs() <= 1e-15 * scale {
@@ -530,40 +664,119 @@ pub fn real_roots(c: &[f64], lo: f64, hi: f64) -> Vec<f64> {
     let mut cuts = vec![lo];
     cuts.extend(real_roots(&d, lo, hi));
     cuts.push(hi);
-    let f = |x: f64| poly_eval(c, x);
     let mut out: Vec<f64> = Vec::new();
     for w in cuts.windows(2) {
-        let (mut a, mut b) = (w[0], w[1]);
-        let (fa, fb) = (f(a), f(b));
-        if fa == 0.0 {
-            if out.last().is_none_or(|&l| (l - a).abs() > 1e-12 * (1.0 + a.abs())) {
-                out.push(a);
-            }
-            continue;
+        if let Some(x) = monotone_root(c, &d, w[0], w[1], out.last().copied()) {
+            out.push(x);
         }
-        if (fa < 0.0) == (fb < 0.0) {
-            continue;
-        }
-        for _ in 0..200 {
-            let m = 0.5 * (a + b);
-            if m <= a || m >= b {
-                break;
-            }
-            if (f(m) < 0.0) == (fa < 0.0) { a = m } else { b = m }
-        }
-        let mut x = 0.5 * (a + b);
-        // Newton polish, kept inside the bracket.
-        for _ in 0..3 {
-            let dx = poly_eval(&d, x);
-            if dx == 0.0 {
-                break;
-            }
-            let nx = x - f(x) / dx;
-            if nx >= w[0] && nx <= w[1] {
-                x = nx;
-            }
-        }
-        out.push(x);
     }
     out
+}
+
+/// Polynomials up to this many coefficients are solved without allocating.
+const SMALL: usize = 8;
+
+/// Up to SMALL - 1 roots, on the stack.
+#[derive(Default)]
+struct Small {
+    n: usize,
+    v: [f64; SMALL],
+}
+
+/// `real_roots` for at most SMALL coefficients, the same steps on arrays.
+fn small_roots(c: &[f64], lo: f64, hi: f64, out: &mut Small) {
+    let mut n = c.len();
+    let scale = c.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+    while n > 1 && c[n - 1].abs() <= 1e-15 * scale {
+        n -= 1;
+    }
+    let c = &c[..n];
+    if n <= 1 {
+        return;
+    }
+    if n == 2 {
+        let r = -c[0] / c[1];
+        if r >= lo && r <= hi {
+            out.v[out.n] = r;
+            out.n += 1;
+        }
+        return;
+    }
+    let mut d = [0.0; SMALL];
+    for i in 1..n {
+        d[i - 1] = c[i] * i as f64;
+    }
+    let d = &d[..n - 1];
+    let mut cuts = Small::default();
+    cuts.v[0] = lo;
+    cuts.n = 1;
+    let mut inner = Small::default();
+    small_roots(d, lo, hi, &mut inner);
+    for &r in &inner.v[..inner.n] {
+        cuts.v[cuts.n] = r;
+        cuts.n += 1;
+    }
+    cuts.v[cuts.n] = hi;
+    cuts.n += 1;
+    for w in cuts.v[..cuts.n].windows(2) {
+        let last = if out.n > 0 { Some(out.v[out.n - 1]) } else { None };
+        if let Some(x) = monotone_root(c, d, w[0], w[1], last) {
+            out.v[out.n] = x;
+            out.n += 1;
+        }
+    }
+}
+
+/// The root of c (derivative d) on the piece [w0, w1] where it is monotone, if its ends
+/// differ in sign (or the root at w0 itself, unless it repeats `last`).
+#[inline]
+fn monotone_root(c: &[f64], d: &[f64], w0: f64, w1: f64, last: Option<f64>) -> Option<f64> {
+    let f = |x: f64| poly_eval(c, x);
+    let (mut a, mut b) = (w0, w1);
+    let (fa, fb) = (f(a), f(b));
+    if fa == 0.0 {
+        return last.is_none_or(|l| (l - a).abs() > 1e-12 * (1.0 + a.abs())).then_some(a);
+    }
+    if (fa < 0.0) == (fb < 0.0) {
+        return None;
+    }
+    let neg = fa < 0.0;
+    // Bisection, two halvings per round: the midpoint and both midpoints the next halving
+    // may take are evaluated together (independent, so they overlap in the processor), and
+    // the steps taken and points evaluated are those of plain bisection.
+    let mut it = 0;
+    'bisect: while it < 200 {
+        let m = 0.5 * (a + b);
+        if m <= a || m >= b {
+            break;
+        }
+        let (ml, mr) = (0.5 * (a + m), 0.5 * (m + b));
+        let [fm, fl, fr] = poly_eval3(c, [m, ml, mr]);
+        let left = (fm < 0.0) == neg;
+        it += 1;
+        // The halving taken: [m, b] when the root is right of m, its midpoint mr.
+        let (na, nb, m2, f2) = if left { (m, b, mr, fr) } else { (a, m, ml, fl) };
+        a = na;
+        b = nb;
+        if it >= 200 || m2 <= a || m2 >= b {
+            break 'bisect;
+        }
+        let left2 = (f2 < 0.0) == neg;
+        it += 1;
+        a = if left2 { m2 } else { a };
+        b = if left2 { b } else { m2 };
+    }
+    let mut x = 0.5 * (a + b);
+    // Newton polish, kept inside the bracket.
+    for _ in 0..3 {
+        let dx = poly_eval(d, x);
+        if dx == 0.0 {
+            break;
+        }
+        let nx = x - f(x) / dx;
+        if nx >= w0 && nx <= w1 {
+            x = nx;
+        }
+    }
+    Some(x)
 }

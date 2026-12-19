@@ -1,0 +1,715 @@
+[
+ {
+  "task": "n-magnet-box",
+  "pass": true,
+  "secs": 33.2,
+  "model": "claude-sonnet-5-5",
+  "turns": 8,
+  "cost": 0.1354195,
+  "api_ms": 32600,
+  "in": 8,
+  "out": 4390,
+  "cache_read": 59875,
+  "cache_write": 21379,
+  "tools": {
+   "Write": 1,
+   "mcp__panda__build": 2,
+   "Edit": 4
+  },
+  "skills": [],
+  "builds": 2,
+  "build_errors": [
+   3,
+   0
+  ],
+  "renders": 2,
+  "probes": 0,
+  "looks": 2,
+  "denied": [],
+  "reply": "I built the SD card box and its lid in `design.panda`. It builds with 0 errors and 0 warnings, and the three checks pass. The cross-section shows the lip seated in the cavity and a magnet in each pocket.\n\n- **Box:** 30.4 \u00d7 53.4 \u00d7 22 mm in PETG. The cavity is 26.4 \u00d7 34.4 \u00d7 20 mm (18 ml), enough for about 8 SD cards stacked flat. An SD card is 24 \u00d7 32 \u00d7 2.1 mm, so each card has about 1.2 mm of clearance per side. The walls are 2 mm.\n- **Magnets:** I put the magnet pockets in a solid strip at the front of the box, beyond the cavity, because the box walls are too thin for 10 mm discs. They are two 10.2 mm diameter \u00d7 3.2 mm deep pockets, 14 mm apart, in the top face of the box. The matching pockets in the underside of the lid leave 1.2 mm of closed material above them.\n- **Gaps:** The four magnets are modelled as reference parts and none overlaps anything. Each sits 0.1\u20130.14 mm from the pocket walls, so a 10.0 mm magnet needs a light press or a dab of glue. The two facing magnets are about 0.2 mm apart when the lid is closed.\n- **Lid:** 4.4 mm thick, with a 2 mm lip that drops into the cavity with 0.2 mm clearance per side. The lid has an 8 mm tab hanging over the front so a thumbnail can lift it.\n\nThe clamping force depends on the magnets you use. Insert them with the poles facing opposite ways in the lid and the box, so they attract.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        30.4,
+        53.4,
+        22
+       ],
+       "lo": [
+        -15.2,
+        -26.7,
+        0
+       ],
+       "hi": [
+        15.2,
+        26.7,
+        22
+       ],
+       "volume": 17027.757921,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.47678210403674537
+      },
+      {
+       "name": "lid",
+       "size": [
+        30.4,
+        61.4,
+        6.4
+       ],
+       "lo": [
+        -15.2,
+        -34.7,
+        20
+       ],
+       "hi": [
+        15.2,
+        26.7,
+        26.4
+       ],
+       "volume": 9457.901921,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.7917222993936708
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [
+     "Uses four magnets (two pairs) where the request reads most naturally as two magnets, one in the lid and one in the box",
+     "The reply says the magnets and the tab are both at the front; the magnets are actually at the back (+y), opposite the tab"
+    ],
+    "cost": 0.1165568,
+    "renders": 1
+   }
+  }
+ },
+ {
+  "task": "n-enc-hinge",
+  "pass": true,
+  "secs": 69.4,
+  "model": "claude-sonnet-5-5",
+  "turns": 25,
+  "cost": 0.2597254,
+  "api_ms": 67047,
+  "in": 16,
+  "out": 9917,
+  "cache_read": 201034,
+  "cache_write": 35105,
+  "tools": {
+   "Read": 4,
+   "Skill": 1,
+   "Bash": 1,
+   "Edit": 15,
+   "mcp__panda__build": 2
+  },
+  "skills": [
+   "panda-assembly"
+  ],
+  "builds": 2,
+  "build_errors": [
+   13,
+   0
+  ],
+  "renders": 2,
+  "probes": 0,
+  "looks": 2,
+  "denied": [],
+  "reply": "I replaced the four lid screws with a hinge along the back edge and a snap catch at the front. The build has 0 errors and 0 warnings, and the lid opens 0\u2013110\u00b0 with nothing in its way. I looked at the four views but did not open it with `pose`.\n\n**Hinge (back, +y)**\n- The box has two knuckles on short arms behind the back wall. The lid has one knuckle between them, with 4 mm gaps on each side.\n- A 3 mm pin runs through 3.4 mm bores. It is a separate part, pushed in from the end.\n- The axis sits 7 mm behind the back wall, level with the middle of the lid. The lid opens backwards about \u2212x.\n\n**Snap catch (front, \u2212y)**\n- The lid has an 8 mm wide snap hook on its underside. It is 1.6 \u00d7 10 mm, overlaps 0.8 mm, and the build reports 1.9% strain.\n- The box has a 9 \u00d7 2 mm window through the front wall for the hook to catch in. A small notch in the lid's locating lip gives the hook room.\n- The build says the hook passes 1.38 mm of the box on the way past, a bit more than the 0.8 mm overlap. I did not shorten or reshape the hook to bring that down.\n\n**Removed**\n- The four corner bosses, their screw taps and nut traps, the two reference nut parts, the lid screw holes, and the `M3x14` and `M3` nut hardware lines.\n- I kept the `boss` parameter, because it still sets the cavity width. The box is therefore no narrower than before.\n- The only hardware left is the four `M3x8` screws that hold the PCB to the standoffs.\n\n**Change you didn't ask for:** I removed the front side vents. They ran straight through where the catch window sits. The back vents and the lid vents remain.\n\n**Files:** I moved `lid_t`, `top_clear` and the shared hinge and catch values into `params.panda`. This is so both part files can read them.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        79.8,
+        76.2,
+        31
+       ],
+       "lo": [
+        -39.9,
+        -38.1,
+        0
+       ],
+       "hi": [
+        39.9,
+        38.1,
+        31
+       ],
+       "volume": 44354.623489,
+       "solids": 1,
+       "voids": 0,
+       "holes": 19,
+       "fill": 0.23529859854636168
+      },
+      {
+       "name": "lid",
+       "size": [
+        79.8,
+        76.2,
+        5.6
+       ],
+       "lo": [
+        -39.9,
+        -38.1,
+        29
+       ],
+       "hi": [
+        39.9,
+        38.1,
+        34.6
+       ],
+       "volume": 20793.339406,
+       "solids": 1,
+       "voids": 0,
+       "holes": 10,
+       "fill": 0.6106303032022312
+      }
+     ],
+     "codes": []
+    },
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        79.8,
+        86.7,
+        36.3
+       ],
+       "lo": [
+        -39.9,
+        -38.1,
+        0
+       ],
+       "hi": [
+        39.9,
+        48.6,
+        36.3
+       ],
+       "volume": 35903.215494,
+       "solids": 1,
+       "voids": 0,
+       "holes": 11,
+       "fill": 0.14295677159383058
+      },
+      {
+       "name": "pin",
+       "size": [
+        71.8,
+        3,
+        3
+       ],
+       "lo": [
+        -35.9,
+        43.6,
+        31.3
+       ],
+       "hi": [
+        35.9,
+        46.6,
+        34.3
+       ],
+       "volume": 507.524293,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.7853981631073972
+      },
+      {
+       "name": "lid",
+       "size": [
+        79.8,
+        86.7,
+        17.085641
+       ],
+       "lo": [
+        -39.9,
+        -38.1,
+        19.214359
+       ],
+       "hi": [
+        39.9,
+        48.6,
+        36.3
+       ],
+       "volume": 23054.38413,
+       "solids": 1,
+       "voids": 0,
+       "holes": 7,
+       "fill": 0.19502947847245897
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [
+     "hinge pin has no retention (plain rod in 0.2 mm-clearance bores, can slide out)",
+     "snap hook must deflect 1.38 mm vs 0.8 mm overlap, strain likely above the reported 1.9% and borderline for PLA",
+     "all front vents removed though only the middle one clashed with the catch window (disclosed)"
+    ],
+    "cost": 0.185687,
+    "renders": 2
+   }
+  }
+ },
+ {
+  "task": "n-snap-cover",
+  "pass": false,
+  "secs": 15.8,
+  "model": "claude-sonnet-5-5",
+  "turns": 5,
+  "cost": 0.0964746,
+  "api_ms": 15217,
+  "in": 6,
+  "out": 1784,
+  "cache_read": 36106,
+  "cache_write": 18753,
+  "tools": {
+   "Skill": 1,
+   "Write": 1,
+   "mcp__panda__build": 1
+  },
+  "skills": [
+   "panda-assembly"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 1,
+  "probes": 0,
+  "looks": 1,
+  "denied": [],
+  "reply": "I built a two-part case, with a cover that snaps on and off by hand. The build shows 0 errors and 0 warnings, and both checks pass: wall of 2 mm, and the case and cover are each a single solid. I haven't cut it open or posed the cover; I checked the fit from the build's numbers and the four views.\n\n- **Case:** 46 \u00d7 37 \u00d7 16 mm outside, with 2 mm walls and a 2 mm floor.\n- **Board fit:** The cavity is 42 \u00d7 33 mm and 14 mm deep. The board is modelled as a reference part, 40 \u00d7 25 \u00d7 8 mm, resting on the floor. It touches only the floor and leaves 2.1 mm to the cover at the closest.\n- **Cover:** A 2 mm plate on top with two snap hooks, 8 mm wide, on its long sides. They click into 9 \u00d7 2 mm windows in the case's long walls. The build reports the catch as 0.5 mm deep, with a hook strain of 1.9%.\n- **Opening and closing:** Pushing the cover on bends the hooks past the wall until they click into the windows. To open it, press a fingertip through each window to push the hook back, then lift.\n- **Extra width:** I made the case 12 mm wider than the board in the y direction so the hook arms sit beside the board and don't touch it.\n\nThe design is in `design.panda`.",
+  "grade": {
+   "file": true,
+   "notes": [
+    "judge: The cover can't be removed by hand: the release windows are only 9 x 2 mm and the hook sits about 1.5 mm inside, so a fingertip can't reach it, contrary to the designer's claim; it would need a tool or at best a fingernail; The catch's top face is flat, so the cover won't release by pulling, and it sits flush with the case with no lip or notch to lift it by; The board is not held in place and can "
+   ],
+   "parts_ok": false,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "case",
+       "size": [
+        46,
+        37,
+        16
+       ],
+       "lo": [
+        -23,
+        -18.5,
+        0
+       ],
+       "hi": [
+        23,
+        18.5,
+        16
+       ],
+       "volume": 7756,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.2848119858989424
+      },
+      {
+       "name": "cover",
+       "size": [
+        46,
+        37,
+        13.785641
+       ],
+       "lo": [
+        -23,
+        -18.5,
+        4.214359
+       ],
+       "hi": [
+        23,
+        18.5,
+        18
+       ],
+       "volume": 3719.700501,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.15853364786840124
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "judge": {
+    "verdict": "fail",
+    "problems": [
+     "The cover can't be removed by hand: the release windows are only 9 x 2 mm and the hook sits about 1.5 mm inside, so a fingertip can't reach it, contrary to the designer's claim; it would need a tool or at best a fingernail",
+     "The catch's top face is flat, so the cover won't release by pulling, and it sits flush with the case with no lip or notch to lift it by",
+     "The board is not held in place and can slide about 4 mm in y into the space the hooks use, which could block the cover going on"
+    ],
+    "cost": 0.11854699999999999,
+    "renders": 2
+   },
+   "interview": "1. **Assumptions behind each problem**\n   - **Release windows.** I copied the skill's example: \"a fingertip pushes the hook back through the window to open it\". I didn't check it against my own numbers. The window is 9 \u00d7 2 mm, the wall is 2 mm, and the hook sits about 1.5 mm inside it. A fingertip is roughly 10 mm wide, so it can't push the hook back. I did not weigh a larger opening or a tab on the arm. I repeated the example's claim as if it were mine.\n   - **Flat holding face, no lift edge.** I used `snap_hook` at its defaults. The skill says `release: 90` \"holds until the arm is pulled back by hand\", and I didn't think through what that means for opening. I also never asked how a hand grips a cover that sits flush with the case. I never considered a lip, notch or overhang to lift it by.\n   - **Board not held.** I assumed the board simply sits in the cavity. I put it as a reference part resting on the floor, and the build said \"touches `case`\" there, so I took that as a good fit. I never asked what stops it sliding or rattling. The cavity is 42 \u00d7 33 mm for a 40 \u00d7 25 mm board, so it has about 8 mm of slop in y. I made it wider on purpose for the hooks and added no posts, ribs or pads to locate the board. The cover doesn't press on it either. The reply's \"fits\" wording hid that.\n\n2. **Did I see them?** No. The renders showed a closed box, and nothing in them suggests whether a finger can reach the window. The digest said the cover \"comes off `case` up past a catch 0.5 mm deep\", which sounded like a pass. A check along these lines would have shown me:\n   - A finger-access check for release features.\n   - A \"reference part can shift by X mm\" note in the gaps line.\n   - A section view with a finger-sized probe.\n\n3. **Confusing or missing**\n   - The skill example says \"a fingertip pushes the hook back through the window to open it\". That is presented as fact, but the window is only 2 mm tall, so the sentence invites copying.\n   - `release:` is described only as \"holds until the arm is pulled back by hand\". It never says that a cover with no pull-off angle can't be lifted off.\n   - The digest's \"snaps: \u2026 comes off up past a catch\" reads as an approval, but it doesn't say how the user starts the motion.\n   - The gaps note reports \"touches\" for the board and doesn't mention that it is loose.\n\n4. **Single most helpful change.** Make the snap-fit docs and digest cover the whole use cycle. The digest would report what the user grips or presses to release the catch (opening size against a fingertip, or a lift edge on the cover). It would also report whether a reference part is constrained in x, y and z, and warn when it can move more than a stated amount."
+  }
+ },
+ {
+  "task": "n-vibe-toy",
+  "pass": false,
+  "secs": 27.4,
+  "model": "claude-sonnet-5-5",
+  "turns": 5,
+  "cost": 0.12148239999999999,
+  "api_ms": 26083,
+  "in": 6,
+  "out": 3219,
+  "cache_read": 36124,
+  "cache_write": 21417,
+  "tools": {
+   "Skill": 1,
+   "Write": 1,
+   "mcp__panda__build": 1
+  },
+  "skills": [
+   "panda-assembly"
+  ],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 1,
+  "probes": 0,
+  "looks": 1,
+  "denied": [],
+  "reply": "I built a chunky toy bus with four wheels that really spin. It is designed to print in one piece, with no assembly afterwards. I haven't printed it. The build reports 0 errors and 0 warnings.\n\n- **Size:** the body is 80 \u00d7 36 \u00d7 30 mm with rounded edges. With the wheels and axle heads it measures 80 \u00d7 65 \u00d7 30 mm. A shallow window panel is cut into each end.\n- **Moving parts:** the four wheels are 30 mm across and 10 mm wide. Each turns on its own 8 mm axle, through a 9 mm hole. A 14 mm disc on the end of each axle stops the wheel coming off.\n- **Print in place:** the wheels sit 0.4 mm from the body, so they should not fuse to it. Each wheel rests on the print bed. The build's motion check turned every wheel a full 360\u00b0 without touching anything.\n- **Safety for a 4 year old:** nothing is loose or small, because the wheels are captive and the body is one solid piece. The thinnest wall is 0.8 mm, but that is only the shallow window recess.\n- **Material:** I assumed PLA. Printed in PETG it would be a little tougher.\n\nThe gap between each wheel and its axle disc came out at about 1.2 mm instead of the 0.4 mm I intended. The wheels still can't come off, but they wobble a little along the axle.\n\nParts are in `design.panda`.",
+  "grade": {
+   "file": true,
+   "notes": [
+    "judge: Body bottom is level with the wheel bottoms (both at z=0) and the wheels are as tall as the body, so the flat base sits on the floor and the bus slides instead of rolling; Axle disc gaps differ by side (1.2 mm on +y, 0.6 mm on -y), not 0.4 mm as intended, so the wheels wobble along the axle"
+   ],
+   "parts_ok": false,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "body",
+       "size": [
+        80,
+        64.6,
+        30
+       ],
+       "lo": [
+        -40,
+        -32,
+        0
+       ],
+       "hi": [
+        40,
+        32.6,
+        30
+       ],
+       "volume": 89167.043612,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.5751228303147574
+      },
+      {
+       "name": "w1",
+       "size": [
+        30,
+        10,
+        30
+       ],
+       "lo": [
+        -37,
+        18.4,
+        0
+       ],
+       "hi": [
+        -7,
+        28.4,
+        30
+       ],
+       "volume": 6432.410958,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.7147123286666667
+      },
+      {
+       "name": "w2",
+       "size": [
+        30,
+        10,
+        30
+       ],
+       "lo": [
+        7,
+        18.4,
+        0
+       ],
+       "hi": [
+        37,
+        28.4,
+        30
+       ],
+       "volume": 6432.410958,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.7147123286666667
+      },
+      {
+       "name": "w3",
+       "size": [
+        30,
+        10,
+        30
+       ],
+       "lo": [
+        -37,
+        -28.4,
+        0
+       ],
+       "hi": [
+        -7,
+        -18.4,
+        30
+       ],
+       "volume": 6432.410958,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.7147123286666667
+      },
+      {
+       "name": "w4",
+       "size": [
+        30,
+        10,
+        30
+       ],
+       "lo": [
+        7,
+        -28.4,
+        0
+       ],
+       "hi": [
+        37,
+        -18.4,
+        30
+       ],
+       "volume": 6432.410958,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.7147123286666667
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "judge": {
+    "verdict": "fail",
+    "problems": [
+     "Body bottom is level with the wheel bottoms (both at z=0) and the wheels are as tall as the body, so the flat base sits on the floor and the bus slides instead of rolling",
+     "Axle disc gaps differ by side (1.2 mm on +y, 0.6 mm on -y), not 0.4 mm as intended, so the wheels wobble along the axle"
+    ],
+    "cost": 0.1176516,
+    "renders": 1
+   },
+   "interview": "**1. What I assumed**\n\n- **Rolling.** I put the body on the bed at z=0 so the print would be supported, and I made the wheels 30 mm to match the 30 mm body height. I did not ask whether the bus would roll once a child set it down. I took \"print on the bed\" to mean \"model it at the bed height\", and the skill says that is the intended pose for print-in-place parts. I never considered the other option, which was raising the body above the wheel bottoms. That would have meant the body hangs from the axles while printing, and I assumed that was not allowed. In fact the body could have sat on a thin support or the wheels could have been larger than the body.\n- **Disc gaps.** I wrote the head positions by hand with `10.8 + c*2` and did not add up the stack: 0.2 overlap into the body, 0.4 gap, 10 wheel, then the head. The +y head came out at y=29.6, which is 1.2 mm from the wheel. The -y head was placed at the axle end, which gives about 0.6 mm. I wrote \"0.4\" in the comments and my reply without checking either number. I did not consider deriving the positions from one shared expression.\n\n**2. Did I see them?**\n\n- **Disc gaps.** The digest showed them: the heads at y 29.6..32.6 and -32..-29 against wheels ending at 28.4 and -28.4. I did not subtract those numbers. The build had no check on the head-to-wheel gap, so nothing flagged it. I only checked `gap(body, w1)` and `gap(body, w4)`, which pass because the gap to the body is 0.4 mm. A check like `gap(w1, body) >= 0.3` could not catch a gap that is too large anyway.\n- **Rolling.** The renders showed it, but I did not look for it. The front view clearly shows the body bottom and the wheel bottoms both at z=0. The digest gives only z extents. A tipping or rolling check, or a note such as \"body bottom is level with wheel bottoms; the body rests on the ground\", would have shown it.\n\n**3. What was confusing or missing**\n\n- The skill says \"Model them as they print, every part on the bed (z = 0)\". I read that as ruling out any ground clearance. It does not say that a rolling toy's body must still be raised above the wheel bottoms.\n- The digest says \"each stands on the bed or on the other, and nothing flat lies over a thin gap\". That reads as a pass and gave me false comfort. It checks printability only, not function.\n- The hinge assembly line reported \"moves freely, hits nothing\". It did not mention that the body would also touch the ground.\n- There is no tool to check an axial gap or play. The only check is `gap` between two parts, which looks at the minimum distance, not at how much a part can slide.\n\n**4. Single most useful change**\n\nA \"ground contact\" note in the digest for anything that is meant to roll or stand. It would say what touches z=0 in the assembled pose. For example: \"body, w1, w2, w3, w4 all touch z=0; the body drags.\" That would have shown the rolling problem straight away. A similar note on play along a hinge axis, saying how far each moving part can slide, would have caught the disc gaps."
+  }
+ },
+ {
+  "task": "n-enc-snap",
+  "pass": false,
+  "secs": 43.2,
+  "model": "claude-sonnet-5-5",
+  "turns": 17,
+  "cost": 0.18599730000000003,
+  "api_ms": 41045,
+  "in": 16,
+  "out": 5635,
+  "cache_read": 184033,
+  "cache_write": 27803,
+  "tools": {
+   "Read": 4,
+   "Skill": 1,
+   "Edit": 8,
+   "mcp__panda__build": 2
+  },
+  "skills": [
+   "panda-assembly"
+  ],
+  "builds": 2,
+  "build_errors": [
+   0,
+   0
+  ],
+  "renders": 2,
+  "probes": 0,
+  "looks": 2,
+  "denied": [],
+  "reply": "The lid now snaps on with no screws, and it comes off by hand. The build has 0 errors and 0 warnings, and every check passes.\n\n**What changed**\n- **Lid:** I removed the countersunk screw holes. Four snap hooks now hang from the underside, two on each long wall. Each hook is 6 mm wide on a 1.6 \u00d7 10 mm arm, with a 0.8 mm overlap and 1.9% strain. They sit at x = \u00b124.5, clear of the vent slots.\n- **Box:** I removed the nut traps, nut slots, screw holes and the nut reference parts. I cut four small windows through the long walls, 6.6 \u00d7 2 mm, where the hooks catch. The hooks are visible in the windows from outside.\n- **Assembly:** I dropped the screw and nut hardware lines from `design.panda`. The PCB-to-standoff screws stay.\n- **Shared sizes:** `hook_w`, `hook_x` and `hook_l` are new params in `params.panda`.\n\n**How it works**\n- The build reports the lid snapping past a 0.5 mm catch over 0.38 to 10.88 mm of lift, so it clicks on and off.\n- To remove it, press the four hooks in through the windows with a fingertip and lift. You can also pry it up at the edge.\n- The lid's locating lip still sits inside the box walls. The lid fully seats at z = 31 and clears the board by 2.6 mm.\n\n**Left over**\n- The four corner bosses in the box are now unused, because they only held the nuts. I left them because they help support the lid and the lid's notches still refer to them. They can go if you want more interior room.\n- The screw-driver-blocked note in the digest is about the board screws, not the lid. They are now hidden under a lid that no longer comes off with a screwdriver, so the board has to be fitted before the lid goes on. That was already true of the lid screws.",
+  "grade": {
+   "file": true,
+   "notes": [
+    "judge: Hooks have flat catches against the top edge of each window, so pulling up won't release the lid; each hook must be pushed in first; Hook tips sit about 1.9 mm deep inside 2 x 6.6 mm windows, too small and deep for a fingertip, so releasing them needs a pin or screwdriver, against the 'no tools' request; All four hooks must be held in at once while lifting; the lid sits flush with no notch to pry "
+   ],
+   "parts_ok": false,
+   "measure": [
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        79.8,
+        76.2,
+        31
+       ],
+       "lo": [
+        -39.9,
+        -38.1,
+        0
+       ],
+       "hi": [
+        39.9,
+        38.1,
+        31
+       ],
+       "volume": 44354.623489,
+       "solids": 1,
+       "voids": 0,
+       "holes": 19,
+       "fill": 0.23529859854636168
+      },
+      {
+       "name": "lid",
+       "size": [
+        79.8,
+        76.2,
+        5.6
+       ],
+       "lo": [
+        -39.9,
+        -38.1,
+        29
+       ],
+       "hi": [
+        39.9,
+        38.1,
+        34.6
+       ],
+       "volume": 20793.339406,
+       "solids": 1,
+       "voids": 0,
+       "holes": 10,
+       "fill": 0.6106303032022312
+      }
+     ],
+     "codes": []
+    },
+    {
+     "errors": 0,
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        79.8,
+        76.2,
+        31
+       ],
+       "lo": [
+        -39.9,
+        -38.1,
+        0
+       ],
+       "hi": [
+        39.9,
+        38.1,
+        31
+       ],
+       "volume": 45025.392376,
+       "solids": 1,
+       "voids": 0,
+       "holes": 19,
+       "fill": 0.2388569869767977
+      },
+      {
+       "name": "lid",
+       "size": [
+        79.8,
+        76.2,
+        15.385641
+       ],
+       "lo": [
+        -39.9,
+        -38.1,
+        19.214359
+       ],
+       "hi": [
+        39.9,
+        38.1,
+        34.6
+       ],
+       "volume": 21378.516078,
+       "solids": 1,
+       "voids": 0,
+       "holes": 6,
+       "fill": 0.22850941548835396
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "judge": {
+    "verdict": "fail",
+    "problems": [
+     "Hooks have flat catches against the top edge of each window, so pulling up won't release the lid; each hook must be pushed in first",
+     "Hook tips sit about 1.9 mm deep inside 2 x 6.6 mm windows, too small and deep for a fingertip, so releasing them needs a pin or screwdriver, against the 'no tools' request",
+     "All four hooks must be held in at once while lifting; the lid sits flush with no notch to pry at, and prying wouldn't free flat catches anyway",
+     "Lid and box file descriptions still mention countersunk screws and nuts"
+    ],
+    "cost": 0.18525819999999998,
+    "renders": 2
+   },
+   "interview": "**1. Assumptions behind each problem**\n\n- **Flat catches, so pulling up won't release the lid.** I used `snap_hook` with its default 90\u00b0 `release`. The skill says \"90 holds until the arm is pulled back by hand; 45 to 60 pulls off\". I read \"holds\" as a good thing and never weighed it against \"come off without tools\". I didn't consider setting `release: 45\u201360`, and I didn't tell you that a 90\u00b0 hook needs each hook pressed in by hand.\n- **Hooks too deep for a fingertip.** I copied the skill's example window (2 mm tall, `wall + 2` deep) and shrank the width only to clear the vents. I never compared it to a fingertip. The hook sits about 1.9 mm inside a 2 \u00d7 6.6 mm opening, which is more like a pin-sized opening. I wrote \"a fingertip pushes the hook back\" in a comment and again in my reply without checking it. The skill's own sentence made me trust it.\n- **All four hooks held at once, and no pry notch.** I put hooks on both long walls without asking how a hand opens four at once. The lid sits flush at z = 31, with nothing to get a nail or fingers under. I did think about the use scenario in general, but I stopped at \"the build says it snaps past 0.5 mm\". I did not walk through the release step by step.\n\n**2. Did I see it?**\n\nNo. The renders showed the windows as small slots, and the digest said \"snaps past \u2026 0.5 mm\". Neither tells you whether a hand can operate it. Two things would have made it visible: a digest note stating the release angle (\"holding face 90\u00b0: does not release by pulling\"), and a window size compared with a fingertip.\n\n**3. Confusing or missing**\n\n- The skill says \"a fingertip pushes the hook back through the window to open it\". That is stated as fact with a 2 mm window in its example, and it's misleading.\n- The `motion:` note says the lid \"comes off\" or \"snaps past\". It doesn't say whether it comes off by pulling alone.\n- Nothing mentions a pry notch or finger recess for flush lids.\n- The \"no tools\" goal had no matching check or warning.\n\n**4. Single most helpful change**\n\nMake the build report the release. For example: \"snap release: needs all 4 hooks pressed in; window 2 \u00d7 6.6 mm is smaller than a fingertip (\u224812 mm)\". Or give `snap_hook` a default that pulls off by hand, with the hold-forever 90\u00b0 version marked as a locking catch. Either would have turned my silent assumption into a visible warning."
+  }
+ }
+]

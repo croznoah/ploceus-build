@@ -1,0 +1,34 @@
+design cat_stand "Cat phone stand: loaf cat on four paws, phone leans in a slot behind its face"
+// Requirements:
+// - phone up to ~76 x 10 mm thick (with case) leans back 15 deg against the slot's back wall
+// - cat face (eyes, nose, ears) readable from the front; phone sits behind/above the face
+// - charging cable: opening through the floor under the phone's USB port, 8 mm paws lift it off the table
+// - does not tip with the phone on it; one solid; walls >= 1.6
+
+param lift = 8 in 6..12            // paw height (room for the cable plug under the phone)
+let lean = 0.268                   // tan 15 deg
+let fl = lift + 14                 // slot floor height
+let top = lift + 55
+
+part phone reference {
+  body = polygon([-3.8, fl], [4.5, fl], [4.5 + lean*145, fl + 145], [-3.8 + lean*145, fl + 145], h: 76) at {x: -38, y: 0, z: 0} along +x
+  usb  = cut port(9, 3.2) on body.side(1)
+}
+
+part cat material PETG {
+  body    = rounded_box(110, 80, h: 55, r: 8) at {x: 0, y: 10, z: lift}
+  slot    = cut polygon([-8, fl], [4.8, fl], [4.8 + lean*(top + 2 - fl), top + 2], [-8, top + 2], h: 84) at {x: -42, y: 0, z: 0} along +x
+  cable   = cut box(22, 14, h: 20) on body.bottom at {y: 0} through
+  paws    = add cylinder(d: 16, h: lift) on body.bottom at corners(80, 60)
+  ear_l   = add polygon([-52, 0], [-28, 0], [-46, 26, 2], h: 18) at {x: 0, y: -30, z: top} along +y
+  ear_r   = add polygon([28, 0], [52, 0], [46, 26, 2], h: 18) at {x: 0, y: -30, z: top} along +y
+  eye_l   = add cylinder(d: 10, h: 1.5) on body.side(-y) at {x: -25, z: lift + 36}
+  eye_r   = add cylinder(d: 10, h: 1.5) on body.side(-y) at {x: 25, z: lift + 36}
+  nose    = add sphere(d: 8) on body.side(-y) at {x: 0, z: lift + 27}
+}
+
+check plugs_in(phone.usb)
+check single_solid(cat)
+check min_wall(cat) >= 1.6
+check tip_angle(cat, with: phone) >= 10 deg
+check looks("cat face from front: round loaf head, pointed ears, two eyes, nose", seen: "front: wide loaf body with two pointed ears at the top corners, two round eyes and a round nose, four paws underneath; phone rises between the ears; side: phone leans back about 15 deg from a slot; top: slot and cable opening visible")

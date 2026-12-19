@@ -1,0 +1,23 @@
+design cat_stand "Cat phone stand"
+// Needs: holds a ~78 x 9 x 160 mm phone (cased) leaning back 15 deg, portrait or charging
+// Cat look: loaf body, two ears, eyes, nose, tail. Stable (wide, 60 deep).
+// Cable: opening in back wall at the phone's bottom edge. Phone slot 13 wide (9 + clearance).
+
+part body material PETG {
+  loaf  = rounded_box(100, 80, h: 45, r: 16)
+  slot  = cut box(84, 13, depth: 30) on loaf.top at {y: 14} tilt 12 toward -y
+  ear_l = add cone(18, 5, h: 16) on loaf.top at {x: -32, y: -28}
+  ear_r = add cone(18, 5, h: 16) on loaf.top at {x: 32, y: -28}
+  eyes  = cut hole(d: 7, depth: 1.5) on loaf.side(-y) at [{x: -20, z: 32}, {x: 20, z: 32}]
+  nose  = add dome(d: 8, h: 3) on loaf.side(-y) at {x: 0, z: 24}
+  cable = cut slot(14, 10, depth: 28) on loaf.side(+y) at {x: 0, z: 20}
+  tail  = add cylinder(d: 12, h: 40) on loaf.side(+x) at {y: 20, z: 12} tilt 50 toward +z
+}
+
+part phone reference {
+  ph = box(78, 9, h: 160) on body.slot.floor
+}
+
+check min_wall(body) >= 1.6
+check single_solid(body)
+check tip_angle(body, with: phone) >= 10 deg

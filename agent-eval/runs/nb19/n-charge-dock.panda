@@ -1,0 +1,32 @@
+design charge_dock "Nightstand dock: phone slot + earbud case pocket, USB-C cables out the back"
+
+// Requirements
+// - phone (<=76 x 10 mm incl. case) stands in a slot leaning back ~12 deg; USB-C plug reaches its bottom port
+// - earbud case (62 x 48 footprint, 28 tall) stands in a pocket, USB-C plug at its bottom
+// - each cable drops through a floor hole into a closed channel under the floor and exits the back wall
+// - stable (wide base), one solid, walls >= 1.6
+
+param base_w = 190 in 170..220
+param base_d = 90 in 70..110
+param base_h = 40 in 36..50
+
+part dock material PETG {
+  body = rounded_box(size(base_w, base_d), h: base_h, r: 6)
+  phone_slot = cut box(80, 13, depth: 28) on body.top at {x: -50, y: 0} tilt 12 toward -y
+  case_pocket = cut box(66, 52, depth: 20) on body.top at {x: 50, y: 0}
+  phone_hole = cut box(14, 9, depth: 36) on body.top at {x: -50, y: -5}
+  case_hole = cut box(14, 9, depth: 36) on body.top at {x: 50, y: 0}
+  phone_exit = cut box(14, 7, depth: 50) on body.side(+y) at {x: -50, z: 6}
+  case_exit = cut box(14, 7, depth: 50) on body.side(+y) at {x: 50, z: 6}
+}
+
+part case reference {
+  shell = box(62, 48, h: 28) on dock.case_pocket.floor
+}
+
+part phone reference dropped {
+  body = box(75, 9, h: 150) at {x: -50, y: 0, z: 30}
+}
+
+check single_solid(dock)
+check min_wall(dock) >= 1.6

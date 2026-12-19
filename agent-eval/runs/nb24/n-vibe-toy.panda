@@ -1,0 +1,38 @@
+design spinner_toy "Print-in-place twin spinner toy for a 4 year old"
+
+// Requirements:
+// - printed in ONE piece, moving parts free after printing (gaps >= 0.4 mm)
+// - two discs spin in a base; each captured by a 45-degree V ridge/groove (no flat overhangs)
+// - nothing small enough to swallow or break off: biggest gaps are finger-safe? (gap 0.4 mm, too small to pinch)
+// - chunky knob to grab (14 mm), rounded outside edges, all parts lie flat on the bed
+// - everything >= 1.6 mm walls, base 8 mm thick
+
+param cx = 25
+let prof_hole = polygon([0, 0], [21, 0], [21, 2.2], [22.8, 4], [21, 5.8], [21, 8], [0, 8])
+
+part base material PLA {
+  body  = box(104, 54, h: 8)
+  hole1 = cut revolve(polygon([0, 0], [21, 0], [21, 2.2], [22.8, 4], [21, 5.8], [21, 8], [0, 8])) on body.top at {x: -25, y: 0}
+  hole2 = cut revolve(polygon([0, 0], [21, 0], [21, 2.2], [22.8, 4], [21, 5.8], [21, 8], [0, 8])) on body.top at {x: 25, y: 0}
+}
+
+part disc1 material PLA {
+  d    = revolve(polygon([0, 0], [20.6, 0], [20.6, 2.4], [22.2, 4], [20.6, 5.6], [20.6, 8], [0, 8])) at {x: -25, y: 0, z: 0}
+  knob = add cylinder(d: 14, h: 10) on d.top
+  bar  = add box(32, 8, h: 4) on d.top
+}
+
+part disc2 material PLA {
+  d    = revolve(polygon([0, 0], [20.6, 0], [20.6, 2.4], [22.2, 4], [20.6, 5.6], [20.6, 8], [0, 8])) at {x: 25, y: 0, z: 0}
+  knob = add cylinder(d: 14, h: 10) on d.top
+  bar  = add box(8, 32, h: 4) on d.top
+}
+
+assembly {
+  disc1 hinge +z at {x: -25, y: 0}
+  disc2 hinge +z at {x: 25, y: 0}
+}
+
+check gap(base, disc1) >= 0.3
+check gap(base, disc2) >= 0.3
+check min_wall(base) >= 1.6

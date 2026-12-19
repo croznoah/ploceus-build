@@ -1,0 +1,47 @@
+design aa_aaa_holder "Block holding six AA and four AAA batteries standing up"
+// Needs: 6 AA cells (14.5 dia x 50.5) in a 3x2 grid and 4 AAA cells (10.5 dia x 44.5) in a row,
+// all upright, 0.35 mm/side clearance, pockets 30 mm deep, cells stick out for finger lift,
+// walls >= 1.6, flat base, one solid.
+
+param pitch = 18 in 16..22
+param pocket_d = 15.2 in 15..17
+param aaa_pitch = 14 in 12..18
+param aaa_d = 11.2 in 11..13
+param depth = 30 in 20..45
+param floor_t = 4 in 2..8
+param edge = 3 in 2..6
+param plate_t = 4 in 3..8
+param plate_h = 50 in 45..70
+param screw_x = 34 in 28..36   // outboard of the cells so the screwdriver has a clear path
+
+let w = 3*aaa_pitch + aaa_d + 2*edge
+let d = pitch + pocket_d + aaa_d + 3*edge - 0.2 + 0.2 + 2.8 - edge   // AA rows + AAA row + 2.8 mm walls
+let y0 = -d/2 + edge + pocket_d/2          // first AA row
+let y1 = y0 + pitch                        // second AA row
+let y2 = d/2 - edge - aaa_d/2              // AAA row
+let aa_pts = [{x: -pitch, y: y0}, {x: 0, y: y0}, {x: pitch, y: y0},
+              {x: -pitch, y: y1}, {x: 0, y: y1}, {x: pitch, y: y1}]
+let aaa_pts = [{x: -1.5*aaa_pitch, y: y2}, {x: -0.5*aaa_pitch, y: y2},
+               {x: 0.5*aaa_pitch, y: y2}, {x: 1.5*aaa_pitch, y: y2}]
+
+part block material PETG {
+  body     = rounded_box(size(w, d), h: depth + floor_t, r: 3)
+  aa_pock  = cut cylinder(d: pocket_d, h: depth) on body.top at aa_pts
+  aaa_pock = cut cylinder(d: aaa_d, h: depth) on body.top at aaa_pts
+  // wall plate on the back (+y), rising above the block so the screw heads are reachable from the front
+  plate    = add box(w + 24, plate_h, h: plate_t) on body.side(+y) at {z: plate_h/2}
+  screws   = cut hole(M4 countersunk) on plate.facing(-y) at [{x: -screw_x, z: plate_h - 7}, {x: screw_x, z: plate_h - 7}] through
+}
+
+part wall reference {
+  slab = box(200, 10, h: 200) at {x: 0, y: d/2 + plate_t + 5, z: -50}
+}
+
+part cells reference {
+  aa  = cylinder(d: 14.5, h: 50.5) on block.aa_pock.floor
+  aaa = add cylinder(d: 10.5, h: 44.5) at [{x: -1.5*aaa_pitch, y: y2, z: floor_t}, {x: -0.5*aaa_pitch, y: y2, z: floor_t},
+                                           {x: 0.5*aaa_pitch, y: y2, z: floor_t}, {x: 1.5*aaa_pitch, y: y2, z: floor_t}]
+}
+
+check min_wall(block) >= 1.6
+check single_solid(block)

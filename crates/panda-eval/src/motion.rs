@@ -36,6 +36,8 @@ pub struct Joint {
     pub point: Vec3,
     pub range: (f64, f64),
     pub label: Option<String>,
+    /// Parts carried along (`fan with lid`): fixed to this one, they move as it moves.
+    pub carries: Vec<String>,
 }
 
 impl Joint {
@@ -94,14 +96,49 @@ fn err(code: &'static str, msg: impl Into<String>, span: Span) -> Diag {
 
 /// Read the assembly blocks into joints.
 pub(crate) fn joints(ev: &mut Ev, file: &panda_lang::ast::File) -> Vec<Joint> {
-    let mut out = Vec::new();
+    let mut out: Vec<Joint> = Vec::new();
+    let mut carried: Vec<(String, String, Span)> = Vec::new();
     for item in &file.items {
         let Item::Assembly { lines, .. } = item else { continue };
         for st in lines {
+            // `fan with lid`: the fan is fixed to the lid and moves with it.
+            if let Some(c) = st.clauses.iter().find(|c| c.kw.name == "with") {
+                let carrier = match c.value.as_ref().map(|e| &e.kind) {
+                    Some(ExprKind::Name(n)) => n.clone(),
+                    _ => {
+                        ev.diags.push(err("E0575", "`with` names the part it is fixed to and moves with: `fan with lid`", c.kw.span));
+                        continue;
+                    }
+                };
+                if st.clauses.len() > 1 {
+                    ev.diags.push(err("E0575", format!("`{} with {carrier}` moves only as `{carrier}` does: give `{carrier}` the joint", st.subject.name), st.span));
+                    continue;
+                }
+                for n in [&st.subject.name, &carrier] {
+                    if !ev.part_index.contains_key(n) {
+                        ev.diags.push(err("E0570", format!("no part `{n}` to move"), st.span));
+                    }
+                }
+                carried.push((st.subject.name.clone(), carrier, st.span));
+                continue;
+            }
             match joint(ev, st) {
                 Ok(j) => out.push(j),
                 Err(d) => ev.diags.push(d),
             }
+        }
+    }
+    for (part, carrier, span) in carried {
+        if !ev.part_index.contains_key(&part) || !ev.part_index.contains_key(&carrier) {
+            continue;
+        }
+        let mut found = false;
+        for j in out.iter_mut().filter(|j| j.part == carrier) {
+            j.carries.push(part.clone());
+            found = true;
+        }
+        if !found {
+            ev.diags.push(err("E0576", format!("`{carrier}` does not move, so `{part}` has nothing to move with"), span).fix(format!("give `{carrier}` a joint line: `{carrier} slide +z range [0, 40]`")));
         }
     }
     out
@@ -142,8 +179,9 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
                             PartRef::Other(i) => i,
                             PartRef::Current => return Err(err("E0572", "name the part the feature is on: `box.pin`", s)),
                         };
-                        let fi = ev.parts[owner].feats.iter().find(|x| x.name == f).ok_or_else(|| err("E0572", format!("`{f}` did not build"), s))?;
-                        let fr = fi.instances[0].frame;
+                        let (base, copy) = crate::value::split_copy(&f);
+                        let fi = ev.parts[owner].feats.iter().find(|x| x.name == base).ok_or_else(|| err("E0572", format!("`{f}` did not build"), s))?;
+                        let fr = fi.first(copy).frame;
                         axis = Some(fr.z);
                         point = point.or(Some(fr.origin));
                     }
@@ -195,7 +233,7 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
     // tidy for a slide (it has none).
     let point = if kind == JointKind::Slide { Vec3::ZERO } else { point.unwrap_or(Vec3::ZERO) };
     let _ = ExprKind::Name(String::new());
-    Ok(Joint { part, kind, axis, point, range, label: st.label.clone() })
+    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new() })
 }
 
 fn dir_vec(d: &str) -> Vec3 {
@@ -207,7 +245,8 @@ fn dir_vec(d: &str) -> Vec3 {
     }
 }
 
-fn overlap(a: &Body, b: &Body) -> Option<(f64, Vec3)> {
+/// The solid two bodies share: its volume, centroid and the solid itself.
+fn overlap(a: &Body, b: &Body) -> Option<(f64, Vec3, Body)> {
     let (alo, ahi) = a.bounds()?;
     let (blo, bhi) = b.bounds()?;
     let gap = 1e-6;
@@ -216,11 +255,139 @@ fn overlap(a: &Body, b: &Body) -> Option<(f64, Vec3)> {
     }
     let common = boolean(a, b, BoolOp::Intersect).ok()?;
     let mp = mass_props(&common);
-    (mp.volume > 1e-2).then_some((mp.volume, mp.centroid))
+    (mp.volume > 1e-2).then_some((mp.volume, mp.centroid, common))
 }
 
-/// Move each jointed part through its range and report what it runs into.
-pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model, joints: &[Joint]) -> usize {
+/// The same, with how deep the catch is across the motion there (`catch_depth`).
+fn overlap_moving(a: &Body, b: &Body, j: &Joint) -> Option<(f64, Vec3, f64, Body)> {
+    let (vol, c, common) = overlap(a, b)?;
+    let d = match j.kind {
+        JointKind::Slide => j.axis,
+        JointKind::Hinge => j.axis.cross(c - j.point),
+    };
+    let depth = if d.length() < 1e-9 { f64::INFINITY } else { catch_depth(&common, d.normalized(), SNAP_DEPTH) };
+    Some((vol, c, depth, common))
+}
+
+/// Moved straight along each way out, how far `a` gets before it meets `b`: the way it gets
+/// furthest along, the distance, and what they share there. None if one way is free.
+fn first_block(a: &Body, b: &Body, dirs: &[Vec3]) -> Option<(Vec3, f64, Body)> {
+    let (ba, bb) = (a.bounds()?, b.bounds()?);
+    let span = (bb.1 - bb.0).length() + (ba.1 - ba.0).length();
+    let step = (span / 60.0).max(0.25);
+    let mut best: Option<(Vec3, f64, Body)> = None;
+    for &d in dirs {
+        let mut t = step;
+        let mut hit: Option<(f64, Body)> = None;
+        while t <= span {
+            if let Some((_, _, common)) = overlap(&a.placed(&Frame { origin: d * t, ..Frame::WORLD }), b) {
+                hit = Some((t, common));
+                break;
+            }
+            t += step;
+        }
+        let (t, common) = hit?;
+        if best.as_ref().is_none_or(|x| t > x.1) {
+            best = Some((d, t, common));
+        }
+    }
+    best
+}
+
+/// Where two parts meet, one place at a time (each separate piece of what they share), by
+/// the features whose faces bound it: "`lid.bumps` against `box.groove` within [x …, y …, z …]".
+pub(crate) fn contacts(common: &Body, a: &Body, b: &Body, an: &str, bn: &str) -> String {
+    let feats = |x: &Body| -> std::collections::BTreeSet<String> { x.faces.iter().map(|f| f.tag.feature.to_string()).collect() };
+    let (fa, fb) = (feats(a), feats(b));
+    let m = panda_kernel::tessellate(common, &panda_kernel::MeshParams { chord_tol: 0.1, max_angle: 0.6 });
+    let mut out: Vec<String> = Vec::new();
+    for sh in &common.shells {
+        let set: std::collections::HashSet<u32> = sh.faces.iter().map(|f| f.0).collect();
+        let pts: Vec<Vec3> = m.triangles.iter().zip(&m.tri_face).filter(|(_, f)| set.contains(&f.0)).flat_map(|(t, _)| t.iter().map(|&i| m.positions[i as usize])).collect();
+        if pts.is_empty() {
+            continue;
+        }
+        let (lo, hi) = pts.iter().fold((pts[0], pts[0]), |(l, h), p| (l.min(*p), h.max(*p)));
+        let mut mine: Vec<String> = Vec::new();
+        let mut theirs: Vec<String> = Vec::new();
+        for f in &sh.faces {
+            let n = common.faces[f.ix()].tag.feature.to_string();
+            if fa.contains(&n) && !mine.contains(&n) && (!fb.contains(&n) || mine.is_empty()) {
+                mine.push(n.clone());
+            }
+            if fb.contains(&n) && !fa.contains(&n) && !theirs.contains(&n) {
+                theirs.push(n);
+            }
+        }
+        let name = |p: &str, v: &[String]| if v.is_empty() { format!("`{p}`") } else { v.iter().take(2).map(|f| format!("`{p}.{f}`")).collect::<Vec<_>>().join(", ") };
+        let sp = |a: f64, b: f64| {
+            let (a, b) = (trim(r2(a)), trim(r2(b)));
+            if a == b { a } else { format!("{a}..{b}") }
+        };
+        out.push(format!("{} against {} within [x {}, y {}, z {}]", name(an, &mine), name(bn, &theirs), sp(lo.x, hi.x), sp(lo.y, hi.y), sp(lo.z, hi.z)));
+    }
+    let n = out.len();
+    out.truncate(3);
+    let more = if n > 3 { format!(" and {} more", n - 3) } else { String::new() };
+    format!("{}{more}", out.join("; "))
+}
+
+/// How far the part's furthest point travels per unit of the joint (mm per degree or per mm).
+fn travel_per_unit(j: &Joint, body: &Body) -> f64 {
+    match j.kind {
+        JointKind::Slide => 1.0,
+        JointKind::Hinge => {
+            let Some((lo, hi)) = body.bounds() else { return 1.0 };
+            let k = j.axis;
+            let r = (0..8)
+                .map(|c| v3(if c & 1 == 0 { lo.x } else { hi.x }, if c & 2 == 0 { lo.y } else { hi.y }, if c & 4 == 0 { lo.z } else { hi.z }))
+                .map(|q| {
+                    let d = q - j.point;
+                    (d - k * d.dot(k)).length()
+                })
+                .fold(0.0, f64::max);
+            (r * std::f64::consts::PI / 180.0).max(1e-6)
+        }
+    }
+}
+
+/// How deep a catch that passes may be and still be a snap (something bends that far), mm.
+const SNAP_DEPTH: f64 = 2.0;
+/// The same for a straight push past a catch all round (a cover's ridge): stiffer, so shallower.
+const PUSH_SNAP_DEPTH: f64 = 1.0;
+/// Travel near the modelled pose sampled finely (a catch engages there), mm, and the step.
+const NEAR: f64 = 15.0;
+const FINE: f64 = 0.375;
+
+/// Wheels: parts turning on a level hinge axis that reach the floor (the design's lowest
+/// level). If a part that does not turn reaches it too, the thing rests on that part and
+/// slides; the wheels carry it only when they lift everything else clear.
+fn wheels_note(ev: &Ev, joints: &[Joint]) -> Option<String> {
+    let low = |b: &Body| b.bounds().map(|x| x.0.z);
+    let floor = ev.parts.iter().filter(|p| !p.reference).filter_map(|p| p.body.as_ref().and_then(low)).fold(f64::INFINITY, f64::min);
+    if !floor.is_finite() {
+        return None;
+    }
+    let turning: Vec<&str> = joints.iter().filter(|j| j.kind == JointKind::Hinge && j.axis.z.abs() < 0.1).map(|j| j.part.as_str()).collect();
+    let wheels: Vec<&str> = turning.iter().copied().filter(|n| ev.part_index.get(*n).and_then(|&i| ev.parts[i].body.as_ref()).and_then(low).is_some_and(|z| z <= floor + 0.1)).collect();
+    if wheels.len() < 2 {
+        return None;
+    }
+    let jointed: Vec<&str> = joints.iter().map(|j| j.part.as_str()).collect();
+    let dragging: Vec<String> = ev.parts.iter().filter(|p| !p.reference && !jointed.contains(&p.name.as_str())).filter(|p| p.body.as_ref().and_then(low).is_some_and(|z| z <= floor + 0.3)).map(|p| format!("`{}`", p.name)).collect();
+    if dragging.is_empty() {
+        return Some(format!("wheels: {} turn on level axes and carry it on the floor (z = {}); nothing else reaches it", wheels.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(", "), trim(r2(floor))));
+    }
+    Some(format!(
+        "wheels: {} turn on level axes and reach the floor (z = {}), but {} reaches it too: it rests on that and slides. To roll, the wheels must reach lower than everything else (axles higher than the wheel radius above the underside)",
+        wheels.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(", "), trim(r2(floor)), dragging.join(", ")
+    ))
+}
+
+/// Move each jointed part through its range and report what it runs into. Returns the number
+/// of joints checked and the pairs of parts that snap past each other near the modelled pose
+/// (a hook over a ridge): they come apart by that motion, bending as they pass.
+pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model, joints: &[Joint]) -> (usize, Vec<(String, String)>) {
     let spans: Vec<(String, Span)> = file
         .items
         .iter()
@@ -229,78 +396,276 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
         .map(|s| (s.subject.name.clone(), s.span))
         .collect();
     let mut checked = 0;
+    let mut snapped: Vec<(String, String)> = Vec::new();
+    model.notes.extend(wheels_note(ev, joints));
     for (ji, j) in joints.iter().enumerate() {
         let Some(&pi) = ev.part_index.get(&j.part) else { continue };
-        let Some(body) = ev.parts.get(pi).and_then(|p| p.body.clone()) else { continue };
-        let span = spans.get(ji).map(|s| s.1).unwrap_or_default();
+        let Some(mut body) = ev.parts.get(pi).and_then(|p| p.body.clone()) else { continue };
+        // What it carries moves with it, as one piece.
+        for c in &j.carries {
+            if let Some(cb) = ev.part_index.get(c).and_then(|&k| ev.parts[k].body.as_ref())
+                && let Ok(u) = boolean(&body, cb, BoolOp::Union)
+            {
+                body = u;
+            }
+        }
+        let span = spans.iter().filter(|s| s.0 == j.part).map(|s| s.1).next().unwrap_or_else(|| spans.get(ji).map(|s| s.1).unwrap_or_default());
         // Parts that move with this one (another joint on the same part is a different
         // motion; parts are checked against everything that stays put).
-        let others: Vec<(String, Body)> = ev.parts.iter().enumerate().filter(|(k, _)| *k != pi).filter_map(|(_, p)| Some((p.name.clone(), p.body.clone()?))).collect();
+        let others: Vec<(String, Body)> =
+            ev.parts.iter().enumerate().filter(|(k, p)| *k != pi && !j.carries.contains(&p.name)).filter_map(|(_, p)| Some((p.name.clone(), p.body.clone()?))).collect();
         let steps = if j.kind == JointKind::Hinge { 36 } else { 24 };
-        let at = |k: usize| j.range.0 + (j.range.1 - j.range.0) * k as f64 / steps as f64;
-        let mut hits: Vec<(String, f64, f64, f64, Vec3)> = Vec::new(); // part, from, to, worst volume, where
-        for (name, ob) in &others {
-            let mut run: Option<(f64, f64, f64, Vec3)> = None;
-            for k in 0..=steps {
-                let v = at(k);
-                let moved = body.placed(&j.pose(v));
-                if let Some((vol, c)) = overlap(&moved, ob) {
-                    run = Some(match run {
-                        None => (v, v, vol, c),
-                        Some((a, _, w, wc)) => (a, v, w.max(vol), if vol > w { c } else { wc }),
-                    });
+        let (r0, r1) = j.range;
+        let coarse = (r1 - r0) / steps as f64;
+        // The whole range in steps, and finely near the modelled pose (0, or the end of the
+        // range nearest it), where a hook that rides over a ridge passes within a step.
+        let home = 0.0f64.clamp(r0, r1);
+        let du = FINE / travel_per_unit(j, &body);
+        let mut vals: Vec<f64> = (0..=steps).map(|k| r0 + coarse * k as f64).collect();
+        let n_fine = (NEAR / FINE).ceil() as usize;
+        for k in 1..=n_fine {
+            for v in [home + du * k as f64, home - du * k as f64] {
+                if v > r0 && v < r1 {
+                    vals.push(v);
                 }
             }
-            if let Some((mut a, b, w, c)) = run {
+        }
+        vals.sort_by(f64::total_cmp);
+        vals.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        let near_end = |v: f64| (v - home).abs() <= du * n_fine as f64 + 1e-9;
+        // Runs of steps where it overlaps: from, to, worst volume, where, thickest.
+        let mut hits: Vec<(String, f64, f64, f64, Vec3, f64, String)> = Vec::new();
+        for (name, ob) in &others {
+            let mut runs: Vec<(usize, usize, f64, Vec3, f64, String)> = Vec::new();
+            let mut open: Option<(usize, usize, f64, Vec3, f64, String)> = None;
+            for (k, &v) in vals.iter().enumerate() {
+                let moved = body.placed(&j.pose(v));
+                match overlap_moving(&moved, ob, j) {
+                    Some((vol, c, thin, common)) => {
+                        let worse = open.as_ref().is_none_or(|o| vol > o.2);
+                        let at = if worse { contacts(&common, &moved, ob, &j.part, name) } else { String::new() };
+                        open = Some(match open {
+                            None => (k, k, vol, c, thin, at),
+                            Some((a, _, w, wc, t, wat)) => (a, k, w.max(vol), if worse { c } else { wc }, t.max(thin), if worse { at } else { wat }),
+                        });
+                    }
+                    None => runs.extend(open.take()),
+                }
+            }
+            runs.extend(open);
+            for (ka, kb, w, c, thin, at) in runs {
+                let (mut a, b) = (vals[ka], vals[kb]);
+                // A catch passed near the modelled pose, free on both sides of it: a snap.
+                let free_both = ka > 0 && kb + 1 < vals.len() && near_end(vals[ka - 1]) && near_end(vals[kb + 1]) && !(vals[ka - 1] < home && vals[kb + 1] > home);
+                if free_both && thin <= SNAP_DEPTH {
+                    model.notes.push(format!(
+                        "motion: {}: snaps past `{name}`: from {}{u} to {}{u} it passes through {} mm of it ({at}), free on both sides: something must bend that far each time it opens and closes (see Snap fits in panda-assembly: a 30 to 45 degree lead-in where they meet, an arm long enough to bend that far)",
+                        j.describe(), trim(r2(a)), trim(r2(b)), trim(r2(thin)), u = j.unit()
+                    ));
+                    snapped.push((j.part.clone(), name.clone()));
+                    continue;
+                }
                 // Find where it first touches, between the last free step and the first hit.
-                let first = (0..=steps).map(at).find(|v| (*v - a).abs() < 1e-9).unwrap_or(a);
-                if first > j.range.0 {
-                    let (mut lo, mut hi) = (first - (j.range.1 - j.range.0) / steps as f64, first);
+                if ka > 0 {
+                    let (mut lo, mut hi) = (vals[ka - 1], a);
                     for _ in 0..6 {
                         let m = (lo + hi) / 2.0;
                         if overlap(&body.placed(&j.pose(m)), ob).is_some() { hi = m } else { lo = m }
                     }
                     a = hi;
                 }
-                hits.push((name.clone(), a, b, w, c));
+                hits.push((name.clone(), a, b, w, c, thin, at));
             }
         }
         checked += 1;
         let u = j.unit();
         if hits.is_empty() {
-            model.notes.push(format!("motion: {}: moves freely, hits nothing", j.describe()));
+            if !snapped.iter().any(|(p, _)| *p == j.part) {
+                model.notes.push(format!("motion: {}: moves freely, hits nothing", j.describe()));
+            }
         } else {
-            for (name, a, b, w, c) in hits {
+            for (name, a, b, w, _, _, at) in hits {
                 let at0 = a <= j.range.0 + 1e-9;
+                let to_end = b >= j.range.1 - 1e-9;
+                let from_start = a <= home + (r1 - r0) * 1e-3 + 0.02;
+                let until = if to_end { format!("to the end of its range ({}{u})", trim(j.range.1)) } else { format!("to {}{u}, free again after", trim(r2(b))) };
                 let msg = format!(
-                    "`{}` runs into `{name}` {} ({} mm³ at most, near ({}, {}, {}))",
+                    "`{}` runs into `{name}` {} ({} mm³ at most): {at}",
                     j.part,
-                    if at0 && b >= j.range.1 - 1e-9 {
+                    if at0 && to_end {
                         format!("over its whole {}..{}{u}", trim(j.range.0), trim(j.range.1))
                     } else if at0 {
-                        format!("from {}{u} to {}{u}", trim(j.range.0), trim(r2(b)))
+                        format!("from {}{u} {until}", trim(j.range.0))
+                    } else if from_start && a > home {
+                        format!("as soon as it moves (they touch where modelled), {until}")
                     } else {
-                        format!("from {}{u} on (free up to there)", trim(r2(a)))
+                        format!("from {}{u} (free up to there) {until}", trim(r2(a)))
                     },
-                    trim(r2(w)),
-                    trim(r2(c.x)),
-                    trim(r2(c.y)),
-                    trim(r2(c.z))
+                    trim(r2(w))
                 );
-                ev.diags.push(
-                    Diag::warning("W0570", msg, span)
-                        .path(j.part.clone())
-                        .fix("make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`"),
-                );
+                // Touching from the start: often something fixed to it (a fan screwed to a lid)
+                // that should move with it.
+                let fix = if from_start {
+                    format!("if `{name}` is fixed to `{p}` (screwed to it, sitting in it) and moves with it, say so in the assembly: `{name} with {p}`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`", p = j.part)
+                } else {
+                    "make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`".to_string()
+                };
+                ev.diags.push(Diag::warning("W0570", msg, span).path(j.part.clone()).fix(fix));
             }
             model.notes.push(format!("motion: {}: see W0570", j.describe()));
         }
     }
-    checked
+    (checked, snapped)
 }
 
 /// A body's coarse mesh for rays, and sample points just inside it: a few per triangle,
 /// nudged in from the surface so rays from them do not graze the faces they lie on.
+/// A straight pull along x, y or z that takes `a` off `b` past nothing thicker than a snap's
+/// catch: the direction and how deep the catch is (`catch_depth`).
+fn push_snap(a: &Body, b: &Body, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> Option<(Vec3, f64)> {
+    let dirs = [v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0), v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, -1.0, 0.0)];
+    let mut best: Option<(Vec3, f64)> = None;
+    'dir: for d in dirs {
+        let k = if d.x != 0.0 { 0 } else if d.y != 0.0 { 1 } else { 2 };
+        let len = if d[k] > 0.0 { bb.1[k] - ba.0[k] } else { ba.1[k] - bb.0[k] } + 0.1;
+        if len <= 0.0 {
+            continue;
+        }
+        let n = ((len / 0.5).ceil() as usize).clamp(1, 40);
+        let step = len / n as f64;
+        let mut deepest: f64 = 0.0;
+        for i in 1..=n {
+            let moved = a.placed(&Frame { origin: d * (step * i as f64), ..Frame::WORLD });
+            if let Some(common) = (|| {
+                let c = boolean(&moved, b, BoolOp::Intersect).ok()?;
+                (mass_props(&c).volume > 1e-2).then_some(c)
+            })() {
+                let t = catch_depth(&common, d, PUSH_SNAP_DEPTH);
+                deepest = deepest.max(t);
+                if deepest > PUSH_SNAP_DEPTH {
+                    continue 'dir;
+                }
+            }
+        }
+        if deepest > 0.0 && best.is_none_or(|(_, bd)| deepest < bd) {
+            best = Some((d, deepest));
+        }
+    }
+    best
+}
+
+/// How far a catch reaches sideways to a push along `d`: the shared solid's thickness across
+/// the push, measured from points just inside its faces along the two axes square to `d`
+/// (the shorter of the two at each point, the most of those over the points): a ridge all
+/// round a lid is as deep as the ridge, a hook as deep as it reaches past the wall.
+/// Stops once past `limit` (then too deep to bend past: no snap), so a big overlap costs little.
+fn catch_depth(common: &Body, d: Vec3, limit: f64) -> f64 {
+    let m = panda_kernel::tessellate(common, &panda_kernel::MeshParams { chord_tol: 0.05, max_angle: 0.4 });
+    let axes: Vec<Vec3> = [Vec3::X, Vec3::Y, Vec3::Z].into_iter().filter(|e| e.dot(d).abs() < 0.5).collect();
+    // Through a point inside the shared solid: from it to the faces on either side. A point
+    // that came out outside (near the rim of a thin piece) is skipped: its rays would measure
+    // across to another piece.
+    let chord = |p: Vec3, e: Vec3| -> f64 {
+        let hits = |dir: Vec3| panda_kernel::ray_hits(common, p, dir).into_iter().map(|(t, _)| t).filter(|t| *t > 1e-6).collect::<Vec<f64>>();
+        let (fwd, back) = (hits(e), hits(-e));
+        if fwd.len() % 2 == 0 || back.len() % 2 == 0 {
+            return f64::INFINITY;
+        }
+        fwd.iter().copied().fold(f64::INFINITY, f64::min) + back.iter().copied().fold(f64::INFINITY, f64::min)
+    };
+    let mut depth: f64 = 0.0;
+    let stride = (m.triangles.len() / 120).max(1);
+    for t in m.triangles.iter().step_by(stride) {
+        let [a, b, c] = t.map(|i| m.positions[i as usize]);
+        let n = (b - a).cross(c - a);
+        if n.length() < 1e-12 {
+            continue;
+        }
+        let p = (a + b + c) / 3.0 - n.normalized() * 0.01;
+        let local = axes.iter().map(|&e| chord(p, e)).fold(f64::INFINITY, f64::min);
+        if local.is_finite() {
+            depth = depth.max(local);
+            if depth > limit {
+                return depth;
+            }
+        }
+    }
+    depth
+}
+
+/// Turns a part so its `side` (`-y`, …) faces down onto the bed.
+fn on_bed(side: &str) -> panda_geom::Frame {
+    let (x, y, z) = match side {
+        "+z" => (Vec3::X, -Vec3::Y, -Vec3::Z),
+        "-y" => (Vec3::X, Vec3::Z, -Vec3::Y),
+        "+y" => (Vec3::X, -Vec3::Z, Vec3::Y),
+        "-x" => (Vec3::Z, Vec3::Y, -Vec3::X),
+        "+x" => (-Vec3::Z, Vec3::Y, Vec3::X),
+        _ => (Vec3::X, Vec3::Y, Vec3::Z),
+    };
+    panda_geom::Frame { origin: Vec3::ZERO, x, y, z }
+}
+
+/// What fails when parts are printed together, assembled, as modelled with z up and the
+/// lowest point on the bed: underside that lies flat (within 40 degrees of level, so a 45-degree slope prints) over another
+/// of the parts across less than 1 mm fuses to it; underside with nothing under it at all
+/// (neither part, down to the bed) prints on air.
+fn in_place_faults(parts: &[(&String, &Body)], bed: f64) -> Vec<String> {
+    let mut out = Vec::new();
+    for (k, (name, body)) in parts.iter().enumerate() {
+        let m = panda_kernel::tessellate(body, &panda_kernel::MeshParams { chord_tol: 0.1, max_angle: 0.4 });
+        let (mut fused, mut gap, mut air) = (0.0, f64::INFINITY, 0.0);
+        let mut fused_on = Vec::new();
+        // Small round faces (a pin and the bore round it, up to 6 mm radius) print as short
+        // arcs that bridge: only flat and gently curved underside counts.
+        let small_round = |f: panda_kernel::FaceId| match body.surface_of(f) {
+            panda_geom::Surface::Cylinder { radius, .. } | panda_geom::Surface::Sphere { radius, .. } => *radius <= 6.0,
+            _ => false,
+        };
+        for (ti, t) in m.triangles.iter().enumerate() {
+            let round = small_round(m.tri_face[ti]);
+            let [p, q, r] = t.map(|i| m.positions[i as usize]);
+            let n = (q - p).cross(r - p);
+            let area = n.length() / 2.0;
+            if area < 1e-9 || n.z / (2.0 * area) > -(40.0f64).to_radians().cos() {
+                continue;
+            }
+            let g = (p + q + r) / 3.0;
+            if g.z < bed + 0.2 {
+                continue;
+            }
+            // A facet's centre lies up to the mesh's sag inside a curved face: its own surface
+            // just below is that, not more of the part.
+            let o = g - v3(0.0, 0.0, 0.01);
+            let first = parts.iter().enumerate().filter_map(|(w, (_, b))| panda_kernel::ray_hits(b, o, v3(0.0, 0.0, -1.0)).into_iter().map(|(t, _)| t).filter(|t| *t > if w == k { 0.15 } else { 1e-6 }).fold(None, |a: Option<f64>, t| Some(a.map_or(t, |a| a.min(t)))).map(|t| (t, w))).min_by(|a, b| a.0.total_cmp(&b.0));
+            match first {
+                Some((t, w)) if w != k && t < 1.0 && !round => {
+                    fused += area;
+                    gap = gap.min(t);
+                    if !fused_on.contains(&w) {
+                        fused_on.push(w);
+                    }
+                }
+                // Nothing under it, or the other part too far down to hold it up.
+                None if g.z - bed > 1.0 => air += area,
+                Some((t, w)) if w != k && t >= 1.0 => air += area,
+                _ => {}
+            }
+        }
+        if fused >= 2.0 {
+            let on: Vec<String> = fused_on.iter().map(|&w| format!("`{}`", parts[w].0)).collect();
+            out.push(format!("{} mm² of `{name}`'s underside lies flat over {} across {} mm and fuses to it", trim(fused.round()), on.join(" and "), trim(r2(gap + 0.01))));
+        }
+        // A part standing on the bed prints its own overhangs as any part does (the slicer's
+        // job); one held off it by the other part prints on air where nothing is under it.
+        let lift = body.bounds().map_or(0.0, |b| b.0.z) - bed;
+        if air >= 2.0 && lift > 0.1 {
+            out.push(format!("`{name}` starts {} mm above the bed, with {} mm² of its underside over air (nothing within 1 mm under it): it prints on air", trim(r2(lift)), trim(air.round())));
+        }
+    }
+    out
+}
+
 fn samples(b: &Body) -> (crate::checks::Bvh, Vec<Vec3>) {
     let m = panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.05, max_angle: 0.3 });
     let mut out = Vec::new();
@@ -337,8 +702,15 @@ fn blocked(a: &crate::checks::Bvh, sa: &[Vec3], b: &crate::checks::Bvh, sb: &[Ve
 /// Parts that sit together but cannot be pulled apart in any straight line along x, y or z:
 /// printed separately they cannot be put together (a pin fused inside a closed bore, a lid
 /// trapped under a lip). Printed in place, every gap between them must print open.
-pub(crate) fn locked(ev: &mut Ev, file: &File) {
+pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> Vec<String> {
+    let mut notes = Vec::new();
     let spans: Vec<Span> = file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(p.name.span) } else { None }).collect();
+    // `print: -y`: the side each part lies on, on the bed (`-z`, as modelled, by default).
+    let sides: Vec<String> = file
+        .items
+        .iter()
+        .filter_map(|i| if let Item::Part(p) = i { Some(p.modifiers.iter().find(|(k, _)| k.name == "print").and_then(|(_, v)| v.as_ref()).map_or("-z".to_string(), |v| v.name.clone())) } else { None })
+        .collect();
     let n = ev.parts.len().min(spans.len());
     let mut cache: Vec<Option<(crate::checks::Bvh, Vec<Vec3>)>> = (0..n).map(|_| None).collect();
     let dirs = [v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, -1.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0)];
@@ -354,8 +726,12 @@ pub(crate) fn locked(ev: &mut Ev, file: &File) {
             if gap > 0.5 {
                 continue;
             }
-            // A lid screwed onto a jar comes off by unscrewing.
+            // A lid screwed onto a jar comes off by unscrewing; one that snaps shut comes off by
+            // its joint, bending past the catch.
             if crate::checks::screwed(ev, i, j) {
+                continue;
+            }
+            if snapped.iter().any(|(p, q)| (*p == ev.parts[i].name && *q == ev.parts[j].name) || (*q == ev.parts[i].name && *p == ev.parts[j].name)) {
                 continue;
             }
             let (na, nb) = (ev.parts[i].name.clone(), ev.parts[j].name.clone());
@@ -370,21 +746,103 @@ pub(crate) fn locked(ev: &mut Ev, file: &File) {
                 cache[j] = Some(samples(b));
             }
             let ((ta, sa), (tb, sb)) = (cache[i].as_ref().unwrap(), cache[j].as_ref().unwrap());
-            if dirs.iter().any(|&d| !blocked(ta, sa, tb, sb, d, ba, bb)) {
+            // Straight out along x, y or z, or along the axes of either part's features (a phone
+            // leaning in a slot cut tilted comes out along the slot).
+            let own = |k: usize| -> Vec<Vec3> {
+                ev.parts[k].feats.iter().filter_map(|f| f.instances.first()).flat_map(|i| {
+                    let f = i.frame;
+                    [f.x, -f.x, f.y, -f.y, f.z, -f.z]
+                }).collect()
+            };
+            let mut tries: Vec<Vec3> = dirs.to_vec();
+            for d in own(i).into_iter().chain(own(j)) {
+                if d.length() > 1e-9 && !tries.iter().any(|t| t.dot(d.normalized()) > 1.0 - 1e-6) {
+                    tries.push(d.normalized());
+                }
+            }
+            if tries.iter().any(|&d| !blocked(ta, sa, tb, sb, d, ba, bb)) {
+                continue;
+            }
+            // Pushed off in a straight line past only a thin catch (a cover's ridge in a
+            // groove): a snap fit, which comes apart by bending.
+            if let Some((d, depth)) = push_snap(a, b, ba, bb) {
+                notes.push(format!(
+                    "snaps: `{nb}` comes off `{na}` {} past a catch {} mm deep: something must bend that far each time it goes on and comes off (see Snap fits in panda-assembly: a 30 to 45 degree lead-in where they meet, an arm long enough to bend that far)",
+                    crate::checks::heading(-d), trim(r2(depth))
+                ));
                 continue;
             }
             let (lo, hi) = ((0..3).map(|k| ba.0[k].max(bb.0[k])).collect::<Vec<_>>(), (0..3).map(|k| ba.1[k].min(bb.1[k])).collect::<Vec<_>>());
+            // Locked parts can only be printed together, assembled: say what of that print
+            // fails as modelled (z up, the lowest point of the pair on the bed).
+            let bought = [i, j].into_iter().find(|&k| ev.parts[k].reference).map(|k| ev.parts[k].name.clone());
+            let side = sides.get(i).cloned().unwrap_or_else(|| "-z".into());
+            let other_side = sides.get(j).cloned().unwrap_or_else(|| "-z".into());
+            let mut faults = if bought.is_some() {
+                Vec::new()
+            } else if side != other_side {
+                vec![format!("printed together they lie the same way, but `{na}` says `print: {side}` and `{nb}` `print: {other_side}`")]
+            } else {
+                // Turned so the side named lies down, then the pair's lowest point is the bed.
+                let f = on_bed(&side);
+                let (pa, pb) = (a.placed(&f), b.placed(&f));
+                let bed = pa.bounds().map_or(0.0, |x| x.0.z).min(pb.bounds().map_or(0.0, |x| x.0.z));
+                in_place_faults(&[(&na, &pa), (&nb, &pb)], bed)
+            };
+            let printed = if side == "-z" { String::new() } else { format!(" (printed on its {side} side)") };
+            // Printed together, every gap must print open.
+            let mut closest = f64::INFINITY;
+            if bought.is_none() {
+                let params = panda_kernel::MeshParams { chord_tol: 0.02, max_angle: 0.25 };
+                let (ma, mb) = (panda_kernel::tessellate(a, &params), panda_kernel::tessellate(b, &params));
+                let mut touch = Vec::new();
+                let (d1, m1) = crate::nearest(&ma, &mb, 2.0, &mut touch);
+                let (d2, m2) = crate::nearest(&mb, &ma, 2.0, &mut touch);
+                let (d, m) = if d1 <= d2 { (d1, m1) } else { (d2, m2) };
+                closest = crate::exact_gap(a, &ma, b, &mb, m, d);
+                if closest < 0.3 - 1e-6 {
+                    faults.insert(0, format!("they come within {} mm of each other near ({}, {}, {}), and under 0.3 mm the gap fuses", trim(r2(closest)), trim(r2(m.x)), trim(r2(m.y)), trim(r2(m.z))));
+                }
+            }
+            if bought.is_none() && faults.is_empty() {
+                notes.push(format!(
+                    "print in place: `{nb}` and `{na}` interlock (around x {}..{}, y {}..{}, z {}..{}) and print together, already assembled{printed}: they are {} mm apart at the closest, each stands on the bed or on the other, and nothing flat lies over a thin gap. Printed as separate parts they could not be put together",
+                    trim(r2(lo[0])), trim(r2(hi[0])), trim(r2(lo[1])), trim(r2(hi[1])), trim(r2(lo[2])), trim(r2(hi[2])),
+                    if closest.is_finite() { trim(r2(closest)) } else { "over 2".into() }
+                ));
+                continue;
+            }
+            // What stops it: the way out it gets furthest along, and the features it meets there.
+            let mover = if bought.as_deref() == Some(na.as_str()) { (a, b, &na, &nb) } else { (b, a, &nb, &na) };
+            let say = |(d, t, common): (Vec3, f64, Body)| {
+                format!(" Moved {} it stops after {} mm: {}.", crate::checks::heading(d), trim(r2(t)), contacts(&common, &mover.0.placed(&Frame { origin: d * t, ..Frame::WORLD }), mover.1, mover.2, mover.3))
+            };
+            let best = first_block(mover.0, mover.1, &tries);
+            // A bought part is put in from above, so say what stops it lifting out too.
+            let up = if bought.is_some() && best.as_ref().is_some_and(|b| b.0.z < 0.99) { first_block(mover.0, mover.1, &[Vec3::Z]) } else { None };
+            let stop = format!("{}{}", up.map(say).unwrap_or_default(), best.map(say).unwrap_or_default());
+            let tail = if let Some(r) = &bought {
+                // A bought part is not printed: it has to go in or on, so this is a fit problem.
+                format!("`{r}` cannot be put in place or taken out as modelled.{stop}")
+            } else {
+                format!("They can only be printed together, already assembled, and as modelled{printed} that print fails: {}.{stop}", faults.join("; "))
+            };
             ev.diags.push(
                 Diag::warning(
                     "W0577",
                     format!(
-                        "`{nb}` and `{na}` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x {}..{}, y {}..{}, z {}..{}). Printed as separate parts they cannot be put together",
+                        "`{nb}` and `{na}` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x {}..{}, y {}..{}, z {}..{}). {tail}",
                         trim(r2(lo[0])), trim(r2(hi[0])), trim(r2(lo[1])), trim(r2(hi[1])), trim(r2(lo[2])), trim(r2(hi[2]))
                     ),
                     spans[j],
                 )
-                .fix("make a way in: a separate pin pushed in from the end, an open-sided (C-shaped) knuckle that snaps on, or a lip it slides past; or, if they are printed together already assembled (print in place), keep every gap between them at least 0.3 mm"),
+                .fix(if bought.is_some() {
+                    "make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid".to_string()
+                } else {
+                    "make a way in where it stops: a separate pin pushed in from the end, an open-sided (C-shaped) knuckle that snaps on, or a lip it slides past; or, if they are printed together already assembled (print in place), keep every gap between them at least 0.3 mm, stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more, and never across a flat gap (a flat face over a 0.3 mm gap fuses as it prints). If they print better lying on another side, say so on both parts: `print: -y`".to_string()
+                }),
             );
         }
     }
+    notes
 }

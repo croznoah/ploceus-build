@@ -1,0 +1,29 @@
+design lid "Enclosure lid: a lip inside the box's cavity, countersunk screws into its nuts"
+use "../params.panda"
+include "box.panda"          // the box it closes (and the board in it)
+
+param fit       = 0.3   in 0.25..0.5 @fdm
+param lip_t     = 1.8   in 1.2..3
+param lip_h     = 2     in 1.5..4
+param lid_vents = 6     in 3..9
+
+part lid material PLA print: flipped {
+  plate  = rounded_plate(inner + 2*wall, t: lid_t, r: corner_r) on box.body.top
+  // The locating lip: a ring `fit` inside the box's walls, notched `fit` clear of the bosses.
+  lip    = add rounded_box(inner.x - 2*fit, inner.y - 2*fit, h: lip_h, r: corner_r - wall) on plate.bottom
+  hollow = cut pocket(inset: lip_t, depth: lip_h, r: 1) on lip.top
+  // Hinge: one knuckle between the box's two (4 mm gaps), on an arm; pin bore through it.
+  h_arm  = add box(28, arm_l, h: lid_t) at {x: 0, y: arm_y, z: box_h}
+  h_knuc = add cylinder(d: 7, h: 28) at {x: -14, y: hy, z: hz} along +x
+  h_bore = cut hole(d: 3.4, depth: 62) at {x: -31, y: hy, z: hz} along +x
+  // Snap catch: a tongue down the outside of the front wall, a hook under the box's ridge.
+  bridge = add box(catch_w, tongue_t + ridge_t + 0.8 + 0.5, h: lid_t) at {x: 0, y: -out_y/2 - (tongue_t + ridge_t + 0.8) + (tongue_t + ridge_t + 1.3)/2, z: box_h}
+  tongue = add box(catch_w, tongue_t, h: 7) at {x: 0, y: -out_y/2 - ridge_t - 0.8 - tongue_t/2, z: box_h - 7}
+  hook   = add box(catch_w, 1.5, h: 1.7) at {x: 0, y: -out_y/2 - ridge_t - 0.8 + 0.75, z: box_h - 7}
+  vents  = cut slot(30, vent_w) on plate.top at row(lid_vents, vent_pitch) spin 90 through
+  edge   = chamfer edges(plate.top, plate) 0.8
+}
+
+check single_solid(lid)
+check min_wall(lid) >= 1.6
+require fit >= 0.25 @fdm

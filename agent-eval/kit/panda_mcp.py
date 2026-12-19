@@ -3,6 +3,9 @@ both the digest and a picture of the design, as the Panda app's own agent loop w
 sees the views every time it builds, without having to decide to open them.
 
 Usage: python3 panda_mcp.py /path/to/panda
+
+run.py now starts `panda mcp`, the Rust port of this script (same tool, same result bytes);
+this file stays as the reference it was checked against.
 """
 import base64
 import json

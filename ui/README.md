@@ -3,10 +3,12 @@
 A 1:1 port of the Electron/Svelte app in `~/Documents/panda-build` to Rust:
 [egui](https://github.com/emilk/egui)/eframe 0.38 on wgpu, with every control
 custom-painted to match the old CSS. It runs on macOS (Apple silicon), Windows
-and Linux (Wayland and X11). Everything shown is **dummy data**
-(`src/data.rs` and each panel's own module); nothing talks to the kernel or the
-agent yet. The one real piece is the agent's research browser (see
-[Research browser](#research-browser)).
+and Linux (Wayland and X11). Real pieces: `.panda` files open, build and
+rebuild with the kernel (`src/real.rs`, `src/code.rs`); the chat runs Panda's
+agent, Claude through the Claude Agent SDK (see [Agent](#agent)); and the
+agent's research browser (see [Research browser](#research-browser)). The rest
+(simulation, hardware, history, the sample designs and their chats) is still
+**dummy data** (`src/data.rs` and each panel's own module).
 
 This crate is its own cargo workspace (own `Cargo.lock` and `target/`), so it
 never touches the kernel/language crates in the repository root.
@@ -54,6 +56,60 @@ cargo run --release
 | `browser_engine.rs` | Starts and stops the browser process, talks to it, reads its frames |
 | `agent_browser.rs` | The agent's browser tools: search, open, read, act, screenshot, download |
 | `browser/` | `panda-browser`, the Chromium (CEF) process; `browser/src/proto.rs` is shared with the app |
+| `agent.rs` | The agent: its venv setup, and the sidecar process each chat talks to |
+| `agent/` | `panda_agent.py`, the sidecar (Claude Agent SDK for Python), its tests and `requirements.txt` |
+
+## Agent
+
+The chat's agent is Claude, run through the official Claude Agent SDK for
+Python as a sidecar: `agent/panda_agent.py`, one process per chat, speaking JSON
+lines over stdin/stdout (the protocol is at the top of the script).
+
+- **Setup.** When a chat first opens, the app makes a venv of its own
+  (`~/.local/share/Panda Build/agent/venv`, or the macOS/Windows equivalents)
+  and installs `agent/requirements.txt` into it; the SDK brings its own Claude
+  Code CLI. Nothing goes into the system Python. It needs Python 3.10+
+  (`PANDA_PYTHON` picks one).
+- **The agent is the one the tests use.** `agent-eval/kit/system.md` is its
+  system prompt and `agent-eval/kit/skills/` its skills (loaded from a staged
+  folder, so nothing is added to the design's folder), `panda mcp` its `build`
+  tool, with the tools and permissions of `agent-eval/run.py` (Read, Write,
+  Edit, Glob, Skill, and Bash for `panda` only). It works in the design's
+  folder; a design with no file gets `~/Documents/Panda Build/<date>-<id>/` and
+  takes the `design.panda` the agent writes.
+- **Models.** Sonnet (default) or Opus, with Low, Medium, High or Extra
+  (`xhigh`) effort. Auto and the other companies' models show as "Coming soon".
+  The picker names the versions the aliases resolve to ("Sonnet 5.5"), asked of
+  the first sidecar with no model call.
+- **Sign-in.** The Claude CLI's own login; else `CLAUDE_CODE_OAUTH_TOKEN` or
+  `ANTHROPIC_API_KEY`; else a token from `claude setup-token` saved in
+  `~/.config/panda-eval/oauth-token`. Tokens are never printed or logged.
+- **In the chat.** Thinking, replies and tool calls stream in; Enter while
+  Panda works steers it, Esc or the stop button interrupts it. Each build or
+  write of the design rebuilds the model at once. Tool calls with no text
+  between them fold into one line ("Edited design.panda, built it 3 times")
+  that opens to each call. A turn ends with its time, its cost at API prices
+  (not charged on a subscription), the model Claude reported and the clock.
+  The sidecar's stderr goes to `sidecar.log` beside the venv
+  (`PANDA_AGENT_TRACE=1` prints the events to the app's stderr).
+- **Saved chats.** A design's chats, with Claude's session id, are kept beside
+  its file in `.panda/<file>.chats.json` and come back when it opens; the next
+  message resumes the session. If Claude's session store no longer has it, a new
+  session starts and the chat says so.
+- **Packaging.** `ui/dist.sh [dir]` builds both workspaces in release and
+  assembles `dist/`: `panda-build`, `panda` (and `panda-browser` if built),
+  `agent/` and `kit/`. The app finds them beside itself first, so the folder runs
+  from anywhere.
+
+| Variable | Effect |
+|---|---|
+| `PANDA_AGENT_HOME=dir` | The agent's data folder (venv, staged kit, log) |
+| `PANDA_AGENT_SCRIPT`, `PANDA_KIT`, `PANDA_BIN` | Where the sidecar, the kit and `panda` are (default: beside the executable, else this source tree; build `panda` with `cargo build --release` at the root) |
+| `PANDA_DESIGNS=dir` | Where folders for new designs go |
+
+```bash
+"$HOME/.local/share/Panda Build/agent/venv/bin/python" -m unittest ui/agent/test_panda_agent.py   # protocol tests, no network
+```
 
 ## Research browser
 

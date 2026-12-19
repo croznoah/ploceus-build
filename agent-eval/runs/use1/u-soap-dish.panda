@@ -1,0 +1,21 @@
+design soap_dish "Soap dish hooked over a sink rim"
+// Needs: hooks over a 25 mm sink rim (0.4 mm clearance), tray hangs inside the basin,
+// holds a soap bar (~90x60), drains through floor slots, one printable solid.
+param w = 100 in 80..140
+param rim = 25 in 15..40
+
+part sink reference {
+  rimwall = box(w + 20, rim, h: 60) at {x: 0, y: rim/2, z: -60}
+}
+
+part dish material PETG {
+  plate  = box(w, 4, h: 54.4) at {x: 0, y: -2.4, z: -50}
+  bridge = add box(w, rim + 8.8, h: 4) at {x: 0, y: rim/2 + 0.2 + 0.0, z: 0.4}
+  lip    = add box(w, 4.4, h: 34.4) at {x: 0, y: rim + 0.4 + 2.2, z: -30}
+  tray   = add box(w, 72.4, h: 14) at {x: 0, y: -38.2, z: -50}
+  cavity = cut pocket(inset: 2.5, depth: 12, r: 3) on tray.top
+  drain  = cut slot(60, 6) on cavity.floor at [{x: 0, y: -20}, {x: 0, y: -38}, {x: 0, y: -56}] through
+}
+
+check single_solid(dish)
+check gap(dish, sink) >= 0.3
