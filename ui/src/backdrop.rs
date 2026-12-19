@@ -105,7 +105,7 @@ pub fn modal_backdrop(painter: &Painter, screen: Rect, scrim: Color32) {
             painter.image(tex, screen, Rect::from_min_max(pos2(0.0, 0.0), pos2(uv.x, uv.y)), Color32::WHITE);
         }
     }
-    painter.rect_filled(screen, 0.0, scrim);
+    painter.rect_filled(screen, crate::widgets::cr(crate::widgets::page_radius(ctx)), scrim);
 }
 
 /// The page rendered offscreen and blurred, for `modal_backdrop`.
@@ -193,6 +193,16 @@ impl PageBlur {
         }
         let (draw, sample, _) = self.target.as_ref().unwrap();
         let format = rs.target_format;
+        // The page may sit inset in the window (its drawn frame): render it from its corner.
+        let shapes: Vec<ClippedShape> = shapes
+            .into_iter()
+            .map(|mut c| {
+                let d = -screen.min.to_vec2();
+                c.clip_rect = c.clip_rect.translate(d);
+                c.shape.translate(d);
+                c
+            })
+            .collect();
         let jobs = ctx.tessellate(shapes, ppp * scale);
         let desc = egui_wgpu::ScreenDescriptor { size_in_pixels: size, pixels_per_point: ppp * scale };
         // The page's own background, so its anti-aliased outer edge has nothing darker to blend with.

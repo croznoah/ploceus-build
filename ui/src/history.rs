@@ -1,9 +1,16 @@
-//! History stage tab: the design's 3D view, with the saved versions in a panel
-//! floating on the right (`History.svelte`: newest first, grouped by day, each
-//! with its thumbnail, a rail connecting the dots, an optional simulation chip,
-//! and hover shortcuts). Picking a version previews it in the view under a bar
-//! (the old `Panel.svelte` preview: this version, the current design, or both
-//! overlaid, and Restore). Dummy versions stand in for the version store.
+//! History stage tab: the design's versions, kept in git ([`crate::vcs`]).
+//!
+//! The 3D view is the Model tab's own (same camera, same render settings), with
+//! the versions in a panel floating on the right: newest first, grouped by day,
+//! each with who made it (and with which agent), its thumbnail, and a rail
+//! connecting the dots. Picking a version builds it (from git, unpacked in the
+//! user's cache) and shows it in the view under a bar: this version, the
+//! current design, or both overlaid, and Restore. Every git action is a button:
+//! save a version, restore one, start the history, open the folder.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, mpsc};
 
 use egui::{Align2, Color32, CursorIcon, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
@@ -11,190 +18,313 @@ use crate::app::App;
 use crate::data::ModelKind;
 use crate::icons;
 use crate::theme::{Theme, hex, mix, sans};
+use crate::vcs::{self, Repo, Version};
 use crate::viewer::{Camera, RenderOpts, View};
 use crate::widgets::{self, MenuItem, SegOpt, cr, galley, galley_lh, put, theme};
 
+/// Bumped whenever a version is saved anywhere: every History reloads its log.
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// A version was saved (or restored): History reads the log again.
+pub fn bump() {
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn generation() -> u64 {
+    GENERATION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// An old version's build.
+enum VBuild {
+    Running(mpsc::Receiver<std::result::Result<crate::real::Build, String>>),
+    Ready(ModelKind),
+    Failed(String),
+}
+
 #[derive(Default)]
 pub struct HistoryState {
-    /// The version picked for preview, per design (none: the current one).
-    selected: Option<(u32, usize)>,
+    /// The version previewed, by commit id (none: the current design).
+    selected: Option<String>,
     /// While previewing: 0 this version, 1 the current design, 2 both overlaid.
     compare: usize,
-    /// The 3D view, and what its camera was framed for (design, model, view size and panel inset).
-    view: View,
-    fit_key: Option<(u32, ModelKind, [i32; 3])>,
-    /// View cube: its drag, and the turn to a face.
+    /// The view drawing the current design over the version (Overlay).
+    ghost: View,
     cube_drag: Option<(Pos2, bool)>,
     tween: Option<(f64, Camera, Camera)>,
-    /// What the view showed last frame, and the frame before a change fading out over it.
-    shown: Option<(Option<usize>, usize, ModelKind, RenderOpts)>,
-    prev: Option<(View, ModelKind, RenderOpts, f64)>,
     /// The version the preview bar shows (kept while it closes).
     bar_for: Option<usize>,
     /// The version the open context menu is for, with its actions.
     menu_for: Option<(usize, Vec<Act>)>,
     /// When the version list (re)mounted, for the rise animation.
     enter_at: f64,
-    /// The design the list shows, and the pass it was last drawn in.
     list_for: Option<u32>,
     last_pass: u64,
-    /// The thumbnail texture drawn, and since when (its fade-in).
-    thumb: Option<(u32, Option<egui::TextureId>, f64)>,
+
+    // ---- git
+    /// The folder read, the generation and when (the log is read again on a new
+    /// generation, and every few seconds for commits made outside Panda).
+    folder: Option<PathBuf>,
+    read_at: (u64, f64),
+    repo: Option<Repo>,
+    log: Vec<Version>,
+    /// Files changed since the last version.
+    changes: Vec<String>,
+    /// A version to preview once the log is read (screenshot scenes): index and comparison.
+    pending: Option<(usize, usize)>,
+    /// The `origin` remote, and the address being typed to set it.
+    origin: Option<String>,
+    origin_edit: Option<String>,
+    /// When the tab came into view: the model slides clear of the panel from then.
+    shift_at: f64,
+    shift_pass: u64,
+    /// Who saves versions here.
+    me: Option<(String, String)>,
+    /// Old versions' builds and thumbnails, by commit id.
+    builds: HashMap<String, VBuild>,
+    thumbs: HashMap<String, (egui::TextureId, egui::Vec2, Arc<crate::viewer::Target>)>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Act {
     Preview,
     Compare,
-    OpenChat,
-    CopyPrompt,
-    CopySummary,
-}
-
-// ---------------------------------------------------------------- dummy versions
-
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    Turn,
-    BeforeRestore,
     Restore,
-    Initial,
-    Params,
+    OpenChat,
+    CopyMessage,
+    CopyId,
 }
-
-#[derive(Clone, Copy, PartialEq)]
-enum Level {
-    Good,
-    Fair,
-    Bad,
-}
-
-struct Sim {
-    level: Level,
-    kind: &'static str,
-    text: &'static str,
-}
-
-struct Version {
-    day: &'static str,
-    kind: Kind,
-    headline: &'static str,
-    prompt: &'static str,
-    time: &'static str,
-    sim: Option<Sim>,
-    chat: bool,
-    thumb: bool,
-}
-
-fn turn(day: &'static str, headline: &'static str, prompt: &'static str, time: &'static str) -> Version {
-    Version { day, kind: Kind::Turn, headline, prompt, time, sim: None, chat: true, thumb: true }
-}
-
-fn system(day: &'static str, kind: Kind, headline: &'static str, time: &'static str) -> Version {
-    Version { day, kind, headline, prompt: "", time, sim: None, chat: false, thumb: kind != Kind::Initial }
-}
-
-/// Newest first.
-fn versions(kind: ModelKind) -> Vec<Version> {
-    const WED: &str = "Wednesday, December 16";
-    match kind {
-        ModelKind::SensorBox => vec![
-            Version {
-                sim: Some(Sim { level: Level::Good, kind: "Static", text: "Holds · 7× margin" }),
-                ..turn(
-                    WED,
-                    "Ran print-aware FEA studies on both the box (33.2 g printed) and lid (10.1 g printed) using PETG properties; both hold a 30 N strap load with a 7× safety margin.",
-                    "Check that the box and lid survive the strap load when printed in PETG.",
-                    "3:11 PM",
-                )
-            },
-            turn(
-                WED,
-                "Designed a two-part bike downtube telemetry sensor enclosure with a full-length sliding top door and a saddle base for a 31.8 mm downtube.",
-                "Design a sensor box that straps to a 31.8 mm bike downtube, with a sliding lid.",
-                "3:03 PM",
-            ),
-        ],
-        ModelKind::Gearbox => vec![
-            system("Today", Kind::Params, "Update BOSS_R to 3.0 mm", "9:14 AM · 3 hours ago"),
-            Version {
-                sim: Some(Sim { level: Level::Fair, kind: "Static", text: "Holds · 1.6× margin" }),
-                ..turn(
-                    "Yesterday",
-                    "Added M3 heat-set inserts to the housing bosses and a 2 mm lip on the cover so it seats before the screws go in.",
-                    "Use heat-set inserts for the cover screws and add a locating lip.",
-                    "4:52 PM",
-                )
-            },
-            system("Yesterday", Kind::Restore, "Restored the version from 4:20 PM", "4:31 PM"),
-            system("Yesterday", Kind::BeforeRestore, "Saved before restoring an earlier version", "4:31 PM"),
-            Version {
-                sim: Some(Sim { level: Level::Bad, kind: "Static", text: "Fails at the bosses · 0.8× margin" }),
-                ..turn(
-                    "Yesterday",
-                    "Moved the output shaft 6 mm up and thinned the housing walls to 2 mm to save plastic.",
-                    "Raise the output shaft by 6 mm and make the walls thinner.",
-                    "4:25 PM",
-                )
-            },
-            turn(
-                "Yesterday",
-                "Built a two-piece gearbox housing with seats for 608 bearings and a cover held by six screws.",
-                "Make a gearbox housing for two 608 bearings with a screwed-on cover.",
-                "4:20 PM",
-            ),
-            system("Yesterday", Kind::Initial, "Starting point", "4:12 PM"),
-        ],
-        ModelKind::Empty => vec![],
-        _ => vec![
-            turn("Monday, December 14", "Made the first draft of the design from the description.", "Make the first draft.", "11:20 AM"),
-            system("Monday, December 14", Kind::Initial, "Starting point", "11:12 AM"),
-        ],
-    }
-}
-
-// ---------------------------------------------------------------- layout
 
 const PAD: [f32; 3] = [6.0, 10.0, 16.0]; // top, sides, bottom
 const HEAD_LH: f32 = 18.0;
 const LINE: f32 = 13.5 * 1.4;
+/// Versions shown at most, and how many of the newest get built for thumbnails.
+const MAX_VERSIONS: usize = 200;
+const BUILD_AHEAD: usize = 24;
 
 struct Laid {
     top: f32,
     h: f32,
     headline: std::sync::Arc<egui::Galley>,
-    /// Followed by a later version of the same day (draws the connector).
     linked: bool,
 }
 
-/// The ghost colour of the current design overlaid on a version.
 const GHOST: Color32 = hex(0x609aff);
 const COMPARE: [&str; 3] = ["This version", "Current", "Overlay"];
 
-/// End a version preview (leaving the History tab does).
 pub fn end_preview(app: &mut App) {
     app.editor.history.selected = None;
 }
 
-/// Preview version `i` of design `id` (screenshot scenes).
-pub fn preview(app: &mut App, id: u32, i: usize, compare: usize) {
-    app.editor.history.selected = Some((id, i));
-    app.editor.history.compare = compare;
+/// Open the origin's address form with `text` typed (screenshot scenes).
+pub fn edit_origin(app: &mut App, text: &str) {
+    app.editor.history.origin_edit = Some(text.to_string());
 }
+
+/// Preview the `i`th version (screenshot scenes), when the design has that many.
+pub fn preview(app: &mut App, _id: u32, i: usize, compare: usize) {
+    app.editor.history.pending = Some((i, compare));
+}
+
+// ---------------------------------------------------------------- reading git
+
+/// The design's folder: the one its file is in.
+fn folder_of(app: &App) -> Option<PathBuf> {
+    app.current().and_then(|p| p.file.as_ref()).and_then(|f| f.parent()).map(Path::to_path_buf)
+}
+
+/// Read the log (and what changed) when the design or the generation changes,
+/// and every few seconds (for commits made outside Panda).
+fn refresh(st: &mut HistoryState, folder: Option<&Path>, now: f64) {
+    let g = generation();
+    let moved = st.folder.as_deref() != folder;
+    if !moved && st.repo.is_some() && st.read_at.0 == g && now - st.read_at.1 < 3.0 {
+        return;
+    }
+    if moved {
+        st.builds.clear();
+        st.thumbs.clear();
+        st.selected = None;
+        st.me = None;
+    }
+    st.folder = folder.map(Path::to_path_buf);
+    st.read_at = (g, now);
+    let Some(folder) = folder else {
+        st.repo = None;
+        st.log.clear();
+        st.changes.clear();
+        return;
+    };
+    let repo = vcs::status(folder);
+    if repo == Repo::Own {
+        st.log = vcs::log(folder, MAX_VERSIONS).unwrap_or_default();
+        st.origin = vcs::origin(folder);
+        st.changes = vcs::changes(folder);
+        if st.me.is_none() {
+            st.me = Some(vcs::identity(folder));
+        }
+    } else {
+        st.log.clear();
+        st.changes.clear();
+        st.origin = None;
+    }
+    st.repo = Some(repo);
+    if let Some((i, cmp)) = st.pending.take_if(|_| !st.log.is_empty()) {
+        st.selected = st.log.get(i).map(|v| v.id.clone());
+        st.compare = cmp;
+    }
+    if st.selected.as_ref().is_some_and(|s| !st.log.iter().any(|v| &v.id == s)) {
+        st.selected = None;
+    }
+}
+
+/// Build old versions in the background, one at a time: the previewed one first,
+/// then the newest not built yet.
+fn pump_builds(st: &mut HistoryState, entry: &Path, ctx: &egui::Context) {
+    for b in st.builds.values_mut() {
+        if let VBuild::Running(rx) = b {
+            match rx.try_recv() {
+                Ok(Ok(build)) => *b = VBuild::Ready(crate::real::register(build)),
+                Ok(Err(e)) => *b = VBuild::Failed(e),
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(mpsc::TryRecvError::Disconnected) => *b = VBuild::Failed("the build stopped".into()),
+            }
+        }
+    }
+    if st.builds.values().any(|b| matches!(b, VBuild::Running(_))) {
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        return;
+    }
+    let Some(folder) = st.folder.clone() else { return };
+    let next = st.selected.clone().filter(|s| !st.builds.contains_key(s)).or_else(|| st.log.iter().take(BUILD_AHEAD).find(|v| !st.builds.contains_key(&v.id)).map(|v| v.id.clone()));
+    let Some(id) = next else { return };
+    let rel = entry.strip_prefix(&folder).map(Path::to_path_buf).unwrap_or_else(|_| entry.file_name().map(PathBuf::from).unwrap_or_default());
+    let (tx, rx) = mpsc::channel();
+    let c = ctx.clone();
+    let commit = id.clone();
+    std::thread::Builder::new()
+        .name("panda-version".into())
+        .spawn(move || {
+            let dir = versions_dir(&folder).join(&commit[..commit.len().min(12)]);
+            let res = (|| {
+                if !dir.join(&rel).exists() {
+                    let _ = std::fs::remove_dir_all(&dir);
+                    vcs::extract(&folder, &commit, &dir)?;
+                }
+                let file = dir.join(&rel);
+                let src = std::fs::read_to_string(&file).map_err(|_| format!("this version has no {}", rel.display()))?;
+                std::panic::catch_unwind(|| crate::real::build(&src, &file)).map_err(|_| "the build crashed".to_string())
+            })();
+            let _ = tx.send(res);
+            c.request_repaint();
+        })
+        .expect("spawn version build");
+    st.builds.insert(id, VBuild::Running(rx));
+}
+
+/// Where old versions are unpacked to be built: the user's cache, outside the
+/// design's folder (so the agent, working there, never finds stale copies).
+fn versions_dir(folder: &Path) -> PathBuf {
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let base = if cfg!(windows) {
+        env("LOCALAPPDATA")
+    } else if cfg!(target_os = "macos") {
+        env("HOME").map(|h| h.join("Library/Caches"))
+    } else {
+        env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache")))
+    }
+    .unwrap_or_else(std::env::temp_dir);
+    let key = folder.to_string_lossy().bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    base.join("panda-build").join("versions").join(format!("{key:016x}"))
+}
+
+fn ready(st: &HistoryState, id: &str) -> Option<ModelKind> {
+    match st.builds.get(id) {
+        Some(VBuild::Ready(k)) => Some(*k),
+        _ => None,
+    }
+}
+
+fn has_parts(kind: ModelKind) -> bool {
+    crate::real::get(kind).is_some_and(|b| !b.parts.is_empty())
+}
+
+// ---------------------------------------------------------------- times and people
+
+fn clock(unix: i64) -> String {
+    let t = crate::agent::Local::at(unix);
+    let (h12, ampm) = if t.hour >= 12 { (if t.hour == 12 { 12 } else { t.hour - 12 }, "PM") } else { (if t.hour == 0 { 12 } else { t.hour }, "AM") };
+    format!("{h12}:{:02} {ampm}", t.minute)
+}
+
+const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/// "Today", "Yesterday", or "Wednesday, December 16" (with the year when it isn't this one).
+fn day(unix: i64) -> String {
+    let now = crate::agent::Local::at(crate::agent::unix_now());
+    let t = crate::agent::Local::at(unix);
+    let (wd, mo) = (DAYS[t.weekday as usize % 7], MONTHS[(t.month as usize + 11) % 12]);
+    match now.days - t.days {
+        0 => "Today".into(),
+        1 => "Yesterday".into(),
+        _ if t.year == now.year => format!("{wd}, {mo} {}", t.day),
+        _ => format!("{wd}, {mo} {}, {}", t.day, t.year),
+    }
+}
+
+/// "Claude Sonnet 5.5" → "Sonnet 5.5".
+fn agent_name(a: &str) -> &str {
+    a.strip_prefix("Claude ").unwrap_or(a)
+}
+
+fn initials(name: &str) -> String {
+    let mut words = name.split_whitespace().filter_map(|w| w.chars().next()).map(|c| c.to_uppercase().to_string());
+    let a = words.next().unwrap_or_else(|| "?".into());
+    a + &words.next().unwrap_or_default()
+}
+
+/// A steady colour per person.
+fn person_color(email: &str) -> Color32 {
+    let h = email.bytes().fold(2166136261u32, |h, b| (h ^ b as u32).wrapping_mul(16777619));
+    const C: [u32; 8] = [0x4a6fa1, 0x7a5aa6, 0x2f8f83, 0xb0603a, 0x8a6d1f, 0xa84d6b, 0x3f7fbf, 0x5b8a3a];
+    hex(C[(h % 8) as usize])
+}
+
+/// Open a folder or an address with the system's handler.
+fn open_external(target: &str) {
+    let exe = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(exe).arg(target).spawn();
+}
+
+/// The chat a version's agent turn ran in.
+fn chat_of(v: &Version) -> Option<u64> {
+    v.agent.as_ref().and(v.chat)
+}
+
+// ---------------------------------------------------------------- the tab
 
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = theme(ui.ctx());
     let Some(project) = app.current().cloned() else { return };
-    let list = versions(project.model);
     let now = widgets::now(ui);
+    let folder = folder_of(app);
+    refresh(&mut app.editor.history, folder.as_deref(), now);
+    if let Some(entry) = project.file.clone() {
+        pump_builds(&mut app.editor.history, &entry, ui.ctx());
+    }
     let width = 372f32.min(rect.width() * 0.42).round();
     let panel = widgets::floating_rect(rect, width);
     let free = Rect::from_min_max(rect.min, pos2(panel.left() - widgets::FLOAT_GAP, rect.bottom()));
-    let right_inset = rect.right() - free.right();
 
     // Keys while previewing: Escape ends it, the arrows flip what is compared.
     let st = &mut app.editor.history;
-    let mut selected = st.selected.filter(|(id, i)| *id == project.id && *i < list.len()).map(|(_, i)| i);
+    let mut selected = st.selected.as_ref().and_then(|s| st.log.iter().position(|v| &v.id == s));
     let idle = app.menu.is_none() && app.settings.is_none() && ui.ctx().memory(|m| m.focused().is_none());
     if selected.is_some() && idle {
         let (esc, l, r) = ui.input(|i| (i.key_pressed(Key::Escape), i.key_pressed(Key::ArrowLeft), i.key_pressed(Key::ArrowRight)));
@@ -209,40 +339,45 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         st.compare = 0;
     }
     let compare = st.compare;
+    // What the view shows: the version (once built), or the current design.
+    let version_kind = selected.and_then(|i| ready(st, &st.log[i].id));
+    let kind = match (selected, compare) {
+        (Some(_), 0 | 2) => version_kind.unwrap_or(ModelKind::Empty),
+        _ => project.model,
+    };
+    let ghost = selected.is_some() && compare == 2 && version_kind.is_some();
 
-    // ---- the 3D view, under the whole stage
-    // The starting point has no model yet; the overlay draws the current design as a ghost.
-    let initial = selected.is_some_and(|i| list[i].kind == Kind::Initial);
-    let kind = if initial && compare == 0 { ModelKind::Empty } else { project.model };
-    let ghost = selected.is_some() && compare == 2;
-    let bed = (project.canvas[0], project.canvas[1], project.canvas[2]);
+    // ---- the 3D view: the Model tab's own view and camera, drawn the same way.
+    let bed = crate::model_view::bed3(&project);
     let resp = ui.interact(rect, ui.scope_id().with("history-viewport"), Sense::click_and_drag());
     if let (Some(renderer), Some(rs)) = (app.renderer.as_mut(), app.rs.clone()) {
         let st = &mut app.editor.history;
-        renderer.model(&rs.device, kind, project.theme);
-        let names: Vec<&'static str> = renderer.parts_info(&rs.device, kind, project.theme).iter().map(|p| p.0).collect();
-        // Frame the design in the part of the view left of the panel.
-        let frame = |renderer: &crate::viewer::Renderer, view: &View, dir: glam::Vec3| {
-            let mut cam = view.framed(renderer, kind, project.theme, free.width() / free.height(), dir, bed);
-            cam.pan(-right_inset / 2.0, 0.0, rect.height());
-            cam
-        };
-        let key = (project.id, kind, [rect.width() as i32, rect.height() as i32, right_inset as i32]);
-        if st.fit_key != Some(key) {
-            let dir = if st.fit_key.is_some_and(|k| k.0 == project.id) { st.view.cam.dir() } else { Camera::iso().dir() };
-            st.view.cam = frame(renderer, &st.view, dir);
-            st.view.fitted = true;
-            st.fit_key = Some(key);
-            st.tween = None;
+        let ms = &mut app.editor.model;
+        let view = ms.views.entry(project.id).or_default();
+        renderer.model(&rs.device, project.model, project.theme);
+        if kind != project.model {
+            renderer.model(&rs.device, kind, project.theme);
         }
-        // View cube turns: 480 ms smoothstep to the face, ending framed.
+        // Framed as the Model tab frames it: once, and again when a file's first build lands.
+        let parts = has_parts(project.model);
+        if !view.fitted || (parts && !ms.framed_parts.contains(&project.id)) {
+            view.cam = match renderer.bounds(project.model, project.theme).filter(|_| parts) {
+                Some((lo, hi)) => crate::model_view::frame_box(lo, hi, Camera::iso().dir()),
+                None => view.framed(renderer, project.model, project.theme, rect.width() / rect.height().max(1.0), Camera::iso().dir(), bed),
+            };
+            view.fitted = true;
+            if parts {
+                ms.framed_parts.insert(project.id);
+                ms.framed_for.insert(project.id, 0);
+            }
+        }
+        // View cube turns: 480 ms smoothstep to the face.
         if let Some((t0, from, to)) = st.tween {
-            let to = frame(renderer, &st.view, to.dir());
             let k = ((now - t0) as f32 / 0.48).min(1.0);
             let e = widgets::smoothstep(k);
             let pi = std::f32::consts::PI;
             let turn = (to.yaw - from.yaw + pi).rem_euclid(std::f32::consts::TAU) - pi;
-            let cam = &mut st.view.cam;
+            let cam = &mut view.cam;
             cam.yaw = from.yaw + turn * e;
             cam.pitch = from.pitch + (to.pitch - from.pitch) * e;
             cam.dist = from.dist + (to.dist - from.dist) * e;
@@ -256,58 +391,70 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         if resp.dragged() {
             st.tween = None;
         }
-        let o = RenderOpts {
-            background: Some((t.viewer_a, t.viewer_b)),
-            grid: project.bed || kind == ModelKind::Empty,
-            dark: t.dark,
-            edges: app.editor.edges,
-            tints: if ghost { names.iter().map(|n| (*n, GHOST, 0.45)).collect() } else { vec![] },
-            opacity: if ghost { names.iter().map(|n| (*n, 0.7)).collect() } else { vec![] },
-            bed,
-            ..Default::default()
-        };
-        // A new version or comparison: the old frame stays on top and fades out (260 ms).
-        if let Some((sel, cmp, k0, o0)) = st.shown.take()
-            && (sel, cmp) != (selected, compare)
-        {
-            let mut prev = View::default();
-            prev.cam = st.view.cam;
-            prev.fitted = true;
-            prev.backdrop = false;
-            st.prev = Some((prev, k0, o0, now));
+        // The model slides left, clear of the panel, as the tab comes into view (the
+        // camera itself stays the Model tab's: the shift is undone after drawing).
+        let pass = ui.ctx().cumulative_pass_nr();
+        if st.shift_pass + 1 < pass || st.shift_pass == 0 {
+            st.shift_at = now;
         }
-        st.shown = Some((selected, compare, kind, o.clone()));
-        st.view.show(ui, renderer, &rs, rect, &resp, kind, project.theme, o);
-        if let Some((prev, k0, o0, t0)) = &mut st.prev {
-            let k = ((now - *t0) as f32 / 0.26).min(1.0);
-            if k < 1.0 {
-                prev.cam = st.view.cam;
-                let mut fui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-                fui.multiply_opacity(1.0 - widgets::smoothstep(k));
-                let none = fui.interact(Rect::NOTHING, fui.scope_id().with("history-prev"), Sense::hover());
-                prev.show(&mut fui, renderer, &rs, rect, &none, *k0, project.theme, o0.clone());
-                ui.ctx().request_repaint();
-            } else {
-                st.prev = None;
-            }
+        st.shift_pass = pass;
+        let k = motion::keyframe(ui, st.shift_at, 0.45, motion::ease);
+        if k < 1.0 {
+            ui.ctx().request_repaint();
         }
+        let shift = -(rect.right() - free.right()) / 2.0 * k;
+        view.cam.pan(shift, 0.0, rect.height());
+        let o = RenderOpts { background: Some((t.viewer_a, t.viewer_b)), grid: project.bed, dark: t.dark, edges: app.editor.edges, bed, ..Default::default() };
+        view.show(ui, renderer, &rs, rect, &resp, kind, project.theme, o);
+        // Overlay: the current design drawn over the version as a blue ghost.
+        if ghost {
+            let names: Vec<&'static str> = renderer.parts_info(&rs.device, project.model, project.theme).iter().map(|p| p.0).collect();
+            st.ghost.cam = view.cam;
+            st.ghost.fitted = true;
+            st.ghost.backdrop = false;
+            let og = RenderOpts {
+                dark: t.dark,
+                tints: names.iter().map(|n| (*n, GHOST, 0.6)).collect(),
+                opacity: names.iter().map(|n| (*n, 0.45)).collect(),
+                bed,
+                ..Default::default()
+            };
+            let none = ui.interact(Rect::NOTHING, ui.scope_id().with("history-ghost"), Sense::hover());
+            st.ghost.show(ui, renderer, &rs, rect, &none, project.model, project.theme, og);
+        }
+        view.cam.pan(-shift, 0.0, rect.height());
         // `.canvas { animation: fade 0.5s }` as the tab opens.
         let fade = widgets::play(ui.ctx(), app.editor.mounted_at, 0.0, 0.5, widgets::ease);
         if fade < 1.0 {
             ui.painter().rect_filled(rect, 0.0, t.bg.gamma_multiply(1.0 - fade));
         }
         // View cube, top right of the open part of the view.
+        let view = app.editor.model.views.entry(project.id).or_default();
         let st = &mut app.editor.history;
         let c = pos2(free.right() - 16.0 - 59.0, free.top() + 16.0 + 54.0);
-        if let Some(face) = crate::simulation::view_cube(ui, &mut st.view.cam, c, &t, &mut st.cube_drag, &mut st.tween) {
-            let mut to = st.view.cam;
+        if let Some(face) = crate::simulation::view_cube(ui, &mut view.cam, c, &t, &mut st.cube_drag, &mut st.tween) {
+            let mut to = view.cam;
             to.face(face);
-            st.tween = Some((now, st.view.cam, to));
+            st.tween = Some((now, view.cam, to));
+        }
+    }
+    // A version still building (or that failed) says so in the middle of the view.
+    if let Some(i) = selected.filter(|_| compare != 1) {
+        let st = &app.editor.history;
+        let note = match st.builds.get(&st.log[i].id) {
+            Some(VBuild::Failed(e)) => Some(format!("Couldn't build this version: {e}.")),
+            Some(VBuild::Ready(k)) if !has_parts(*k) => Some("This version has no parts.".to_string()),
+            Some(VBuild::Ready(_)) => None,
+            _ => Some("Building this version…".to_string()),
+        };
+        if let Some(note) = note {
+            widgets::text(ui, ui.painter(), free.center(), Align2::CENTER_CENTER, &note, sans(13.0, 520), t.muted);
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
         }
     }
 
     // ---- preview bar, floating at the bottom of the view
-    preview_bar(app, ui, free, &list, selected, &t);
+    preview_bar(app, ui, free, selected, &t);
 
     // ---- the versions, in the floating panel
     let mut pui = widgets::child(ui, panel, "history-panel");
@@ -316,21 +463,129 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let head = Rect::from_min_size(inner.min, vec2(inner.width(), 54.0));
     let p = pui.painter().clone();
     widgets::text(&pui, &p, pos2(head.left() + 18.0, head.center().y), Align2::LEFT_CENTER, "History", sans(15.0, 650), t.text);
-    if !list.is_empty() {
-        let n = list.len();
-        let count = format!("{n} version{}", if n == 1 { "" } else { "s" });
-        widgets::text(&pui, &p, pos2(head.right() - 18.0, head.center().y), Align2::RIGHT_CENTER, &count, sans(12.5, 510), t.muted);
+    let mut body = Rect::from_min_max(pos2(inner.left(), head.bottom() + 1.0), inner.max - vec2(0.0, 6.0));
+    if app.editor.history.repo == Some(Repo::Own) {
+        origin_button(app, &mut pui, head, &t);
+        if app.editor.history.origin_edit.is_some() {
+            body.min.y = origin_form(app, &mut pui, body, &t);
+        }
     }
     widgets::hline(&p, inner.left(), inner.right(), head.bottom() + 0.5, t.line);
-    let body = Rect::from_min_max(pos2(inner.left(), head.bottom() + 1.0), inner.max - vec2(0.0, 6.0));
     versions_list(app, &mut pui, body);
 }
 
-/// The bar over the view while a version is previewed (`Panel.svelte .preview`):
-/// what is shown, the A/B/overlay switch, Restore and close. It floats at the
-/// bottom of the view (clear of the view cube), rising and fading in, and back
-/// out when the preview ends.
-fn preview_bar(app: &mut App, ui: &mut Ui, free: Rect, list: &[Version], selected: Option<usize>, t: &Theme) {
+/// The header's right side: "Add origin" when the design isn't shared anywhere
+/// yet; else the origin's address, with a menu to change, copy or remove it.
+fn origin_button(app: &mut App, ui: &mut Ui, head: Rect, t: &Theme) {
+    let st = &app.editor.history;
+    let h = 30.0;
+    let font = sans(12.5, 560);
+    let pill = match &st.origin {
+        Some(url) => {
+            let label = vcs::origin_label(url);
+            let max = head.width() - 18.0 - 110.0;
+            let label = widgets::galley_elide(ui, &label, font.clone(), t.text, max - 50.0).text().to_string();
+            widgets::Pill::new(Box::leak(label.into_boxed_str())).icon(icons::GLOBE).icon_right(icons::CHEVRON_DOWN).height(h).pad(11.0).font(font).icon_size(13.0)
+        }
+        None => widgets::Pill::new("Add origin").icon(icons::PLUS).height(h).pad(11.0).font(font).icon_size(13.0),
+    };
+    let w = pill.width(ui);
+    let r = Rect::from_min_size(pos2(head.right() - 14.0 - w, head.center().y - h / 2.0), vec2(w, h));
+    let tip = match &st.origin {
+        Some(url) => format!("origin: {url}"),
+        None => "Set where this design is shared: a git repository on GitHub or any other host".into(),
+    };
+    let resp = pill.show_in(ui, r).on_hover_text(tip);
+    if resp.clicked() {
+        if st.origin.is_some() {
+            let items = vec![
+                MenuItem::new(icons::PENCIL, "Change origin"),
+                MenuItem::new(icons::COPY, "Copy address"),
+                MenuItem::new(icons::EXTERNAL_LINK, "Open in browser"),
+                MenuItem::new(icons::TRASH2, "Remove origin").danger(),
+            ];
+            app.open_custom_menu(ui.ctx(), "history-origin", items, r.left_bottom() + vec2(0.0, 6.0), false);
+        } else {
+            app.editor.history.origin_edit = Some(String::new());
+        }
+    }
+    if let Some(k) = app.take_pick("history-origin") {
+        let st = &mut app.editor.history;
+        let (Some(folder), Some(url)) = (st.folder.clone(), st.origin.clone()) else { return };
+        match k {
+            0 => st.origin_edit = Some(url),
+            1 => ui.ctx().copy_text(url),
+            2 => {
+                open_external(&format!("https://{}", vcs::origin_label(&url)));
+            }
+            3 => match vcs::set_origin(&folder, None) {
+                Ok(()) => bump(),
+                Err(e) => app.notify(format!("Couldn't remove the origin: {e}")),
+            },
+            _ => {}
+        }
+    }
+}
+
+/// Typing the origin's address, under the header: the field, Save and Cancel.
+/// Returns where the list starts.
+fn origin_form(app: &mut App, ui: &mut Ui, body: Rect, t: &Theme) -> f32 {
+    let top = body.top() + 12.0;
+    let x0 = body.left() + 16.0;
+    let w = body.width() - 32.0;
+    widgets::text(ui, ui.painter(), pos2(x0, top + 8.0), Align2::LEFT_CENTER, "Repository address", sans(12.0, 600), t.text2);
+    let field = Rect::from_min_size(pos2(x0, top + 22.0), vec2(w, 34.0));
+    ui.painter().rect(field, cr(10.0), t.bg, Stroke::new(1.0, t.line2), StrokeKind::Inside);
+    let st = &mut app.editor.history;
+    let Some(text) = st.origin_edit.as_mut() else { return body.top() };
+    let id = ui.scope_id().with("origin-field");
+    let mut fui = widgets::child(ui, field.shrink2(vec2(12.0, 0.0)), "origin-field-ui");
+    let edit = egui::TextEdit::singleline(text)
+        .id(id)
+        .frame(egui::Frame::NONE)
+        .font(sans(13.0, 500))
+        .text_color(t.text)
+        .hint_text("git@github.com:you/design.git")
+        .desired_width(field.width() - 24.0)
+        .vertical_align(egui::Align::Center)
+        .min_size(vec2(0.0, 34.0));
+    let resp = fui.add(edit);
+    if !resp.has_focus() && !ui.ctx().memory(|m| m.focused().is_some()) {
+        resp.request_focus();
+    }
+    let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+    let esc = ui.input(|i| i.key_pressed(Key::Escape));
+    let by = field.bottom() + 10.0;
+    let save = widgets::Pill::new("Save").primary().height(30.0).pad(13.0).font(sans(12.5, 600));
+    let sw = save.width(ui);
+    let cancel = widgets::Pill::new("Cancel").height(30.0).pad(13.0).font(sans(12.5, 560));
+    let cw = cancel.width(ui);
+    let saved = save.show_in(ui, Rect::from_min_size(pos2(x0 + w - sw, by), vec2(sw, 30.0))).clicked();
+    let cancelled = cancel.show_in(ui, Rect::from_min_size(pos2(x0 + w - sw - 8.0 - cw, by), vec2(cw, 30.0))).clicked();
+    let bottom = by + 30.0 + 14.0;
+    widgets::hline(ui.painter(), body.left(), body.right(), bottom - 0.5, t.line);
+    let st = &mut app.editor.history;
+    if cancelled || esc {
+        st.origin_edit = None;
+    } else if saved || enter {
+        let url = st.origin_edit.take().unwrap_or_default();
+        let Some(folder) = st.folder.clone() else { return bottom };
+        let res = if url.trim().is_empty() { vcs::set_origin(&folder, None) } else { vcs::set_origin(&folder, Some(&url)) };
+        match res {
+            Ok(()) => bump(),
+            Err(e) => {
+                app.editor.history.origin_edit = Some(url);
+                app.notify(format!("Couldn't set the origin: {e}"));
+            }
+        }
+    }
+    bottom
+}
+
+/// The bar over the view while a version is previewed: what is shown, the
+/// A/B/overlay switch, Restore and close. It floats at the bottom of the view,
+/// rising and fading in, and back out when the preview ends.
+fn preview_bar(app: &mut App, ui: &mut Ui, free: Rect, selected: Option<usize>, t: &Theme) {
     let st = &mut app.editor.history;
     if selected.is_some() {
         st.bar_for = selected;
@@ -339,23 +594,23 @@ fn preview_bar(app: &mut App, ui: &mut Ui, free: Rect, list: &[Version], selecte
         st.bar_for = None;
         return;
     };
-    let Some(i) = st.bar_for else { return };
-    let v = &list[i];
-    let time = v.time.split(" · ").next().unwrap_or(v.time);
+    let Some(v) = st.bar_for.and_then(|i| st.log.get(i)).cloned() else { return };
     let mut compare = st.compare;
 
     let font = sans(13.0, 500);
     let bold = sans(13.0, 650);
     // Overlay names only the version: the swatch after it names the ghost.
     let lead = ["Previewing", "Current design vs.", ""][compare];
-    let day = v.day.split(',').next().unwrap_or(v.day);
-    let when = if (day == "Today" || day == "Yesterday") && !lead.is_empty() { format!("{} {}", day.to_lowercase(), time) } else { format!("{day} {time}") };
+    let d = day(v.time);
+    let d = d.split(',').next().unwrap_or(&d).to_string();
+    let time = clock(v.time);
+    let when = if (d == "Today" || d == "Yesterday") && !lead.is_empty() { format!("{} {time}", d.to_lowercase()) } else { format!("{d} {time}") };
     let seg_font = sans(12.5, 560);
     let seg_w: f32 = COMPARE.iter().map(|l| widgets::text_width(ui, l, seg_font.clone()) + 22.0).sum::<f32>() + 6.0;
     let restore = widgets::Pill::new("Restore").primary().icon(icons::ROTATE_CCW).height(30.0).pad(13.0).font(sans(12.5, 600)).icon_size(13.0);
     let restore_w = restore.width(ui);
     let legend_w = if compare == 2 { 10.0 + 18.0 + widgets::text_width(ui, "Current design", sans(12.0, 510)) } else { 0.0 };
-    let fixed = 16.0 + 15.0 + 9.0 + 6.0 + 14.0 + seg_w + 8.0 + restore_w + 6.0 + 30.0 + 6.0 + legend_w;
+    let fixed = 16.0 + 15.0 + 9.0 + 6.0 + 14.0 + seg_w + 8.0 + restore_w + 7.0 + legend_w;
     let room = free.width() - 32.0;
     let text_w = widgets::text_width(ui, lead, font.clone()) + 4.0 + widgets::text_width(ui, &when, bold.clone()) + 6.0;
     let text_w = text_w.min((room - fixed).max(60.0));
@@ -373,7 +628,6 @@ fn preview_bar(app: &mut App, ui: &mut Ui, free: Rect, list: &[Version], selecte
     let cy = bar.center().y;
     icons::paint(&p, icons::icon(icons::EYE).stroke(round_stroke(15.0)), pos2(x + 7.5, cy), 15.0, t.text2);
     x += 15.0 + 9.0;
-    // "Previewing yesterday 4:25 PM", cut to fit.
     let mut job = egui::text::LayoutJob::default();
     job.append(lead, 0.0, egui::TextFormat::simple(font, t.text2));
     job.append(&when, if lead.is_empty() { 0.0 } else { 4.0 }, egui::TextFormat::simple(bold, t.text));
@@ -387,16 +641,9 @@ fn preview_bar(app: &mut App, ui: &mut Ui, free: Rect, list: &[Version], selecte
         p.rect(sw, cr(3.0), GHOST.gamma_multiply(0.4), Stroke::new(1.0, GHOST), StrokeKind::Inside);
         widgets::text(&bui, &p, pos2(x + 18.0, cy), Align2::LEFT_CENTER, "Current design", sans(12.0, 510), t.muted);
     }
-    // Right to left: close, Restore, the switch.
-    let close = Rect::from_center_size(pos2(bar.right() - 7.0 - 15.0, cy), vec2(30.0, 30.0));
-    let cresp = bui.interact(close, bui.scope_id().with("bar-close"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("End preview (Esc)");
-    let hov = widgets::tween(bui.ctx(), cresp.id.with("h"), if cresp.hovered() { 1.0 } else { 0.0 }, 0.18, widgets::ease);
-    if hov > 0.0 {
-        p.circle_filled(close.center(), 15.0, t.bg2.gamma_multiply(hov));
-    }
-    icons::paint(&p, icons::icon(icons::X).stroke(round_stroke(15.0)), close.center(), 15.0, mix(t.muted, hov, t.text));
-    let rr = Rect::from_min_size(pos2(close.left() - 6.0 - restore_w, cy - 15.0), vec2(restore_w, 30.0));
-    let restored = restore.show_in(&mut bui, rr).clicked();
+    // Right to left: Restore, the switch. (Esc, or picking the current version, ends the preview.)
+    let rr = Rect::from_min_size(pos2(bar.right() - 7.0 - restore_w, cy - 15.0), vec2(restore_w, 30.0));
+    let restored = restore.show_in(&mut bui, rr).on_hover_text("Bring this version's files back, as a new version").clicked();
     let opts: Vec<SegOpt> = COMPARE.iter().map(|l| SegOpt::label(l)).collect();
     widgets::segmented(&mut bui, pos2(rr.left() - 8.0, cy), Align2::RIGHT_CENTER, "history-compare", &opts, &mut compare, true);
 
@@ -404,12 +651,32 @@ fn preview_bar(app: &mut App, ui: &mut Ui, free: Rect, list: &[Version], selecte
     if selected.is_some() {
         st.compare = compare;
     }
-    if cresp.clicked() {
-        st.selected = None;
-    }
     if restored && selected.is_some() {
-        st.selected = None;
-        app.notify(format!("Restoring isn't wired up yet: this build shows dummy data (the version from {when})."));
+        restore_version(app, &v);
+    }
+}
+
+/// Restore `v`: its files come back as a new version, and the preview ends.
+fn restore_version(app: &mut App, v: &Version) {
+    let st = &mut app.editor.history;
+    st.selected = None;
+    let Some(folder) = st.folder.clone() else { return };
+    let d = day(v.time);
+    let d = d.split(',').next().unwrap_or("");
+    let label = match d {
+        "Today" => clock(v.time),
+        "Yesterday" => format!("yesterday {}", clock(v.time)),
+        d => format!("{d} {}", clock(v.time)),
+    };
+    match vcs::restore(&folder, &v.id, &label) {
+        Ok(_) => {
+            bump();
+            // The open files are read again at once.
+            for d in app.docs.values_mut() {
+                d.touch();
+            }
+        }
+        Err(e) => app.notify(format!("Couldn't restore that version: {e}")),
     }
 }
 
@@ -421,12 +688,9 @@ fn round_stroke(size: f32) -> f32 {
 fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = theme(ui.ctx());
     let Some(project) = app.current().cloned() else { return };
-    let list = versions(project.model);
     let now = widgets::now(ui);
 
-    // `.version { animation: rise }` plays when the list mounts: when the editor
-    // opens or the design changes, not when the user merely switches stage tabs
-    // (the old panes stay mounted, so by then it has long finished).
+    // `.version { animation: rise }` plays when the list mounts.
     let st = &mut app.editor.history;
     let pass = ui.ctx().cumulative_pass_nr();
     let continuous = st.last_pass + 1 >= pass && st.last_pass != 0;
@@ -444,31 +708,50 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
     let enter_at = st.enter_at;
 
     let mut ui = widgets::child(ui, rect, "history-pane");
-    if list.is_empty() {
-        empty(&ui, rect, &t);
+    let why = match st.repo.clone() {
+        Some(Repo::Own) if !st.log.is_empty() => None,
+        Some(Repo::Own) => Some(Empty::NoVersions),
+        Some(Repo::Inside(top)) => Some(Empty::Inside(top)),
+        Some(Repo::None) => Some(Empty::Off),
+        None => Some(Empty::NoFolder),
+    };
+    if let Some(why) = why {
+        empty(app, &mut ui, rect, &t, why);
         return;
     }
 
-    // Thumbnails fade in (`img { animation: fade 0.3s }`) whenever a new one is drawn,
-    // e.g. after the theme colour changes.
-    let tex = crate::drive_thumbs::get(&project);
-    let tex_id = tex.map(|(id, _)| id);
-    match st.thumb {
-        Some((p, id, _)) if p == project.id && id == tex_id => {}
-        // Same design, new texture (theme colour changed): the new image fades in.
-        Some((p, _, _)) if p == project.id => st.thumb = Some((project.id, tex_id, now)),
-        // Another design: its thumbnails were drawn when the list mounted.
-        _ => st.thumb = Some((project.id, tex_id, f64::NEG_INFINITY)),
+    // Thumbnails of the versions built so far (drawn once each).
+    if let (Some(renderer), Some(rs)) = (app.renderer.as_mut(), app.rs.as_ref()) {
+        let ppp = ui.ctx().pixels_per_point();
+        let st = &mut app.editor.history;
+        let todo: Vec<(String, ModelKind)> = st
+            .builds
+            .iter()
+            .filter_map(|(id, b)| match b {
+                VBuild::Ready(k) if !st.thumbs.contains_key(id) && has_parts(*k) => Some((id.clone(), *k)),
+                _ => None,
+            })
+            .collect();
+        for (id, k) in todo {
+            renderer.model(&rs.device, k, project.theme);
+            let (target, size) = renderer.thumbnail(rs, k, project.theme, 64.0, ppp.max(1.0) * 1.5);
+            if let Some(tex) = target.tex {
+                st.thumbs.insert(id, (tex, size, Arc::new(target)));
+            }
+        }
     }
-    let thumb_at = st.thumb.map_or(now, |(_, _, at)| at).max(enter_at);
 
-    let selected = st.selected.filter(|(id, _)| *id == project.id).map(|(_, i)| i);
+    let st = &app.editor.history;
+    let list = st.log.clone();
+    let dirty = !st.changes.is_empty();
+    let me = st.me.clone().unwrap_or_default();
+    let selected = st.selected.as_ref().and_then(|s| list.iter().position(|v| &v.id == s));
     let mut clicked: Option<(usize, Option<Act>)> = None;
     let mut menu_req: Option<(usize, Pos2)> = None;
 
     // rise: opacity 0 → 1, translateY(8px) → none, 0.35s --ease, fill both.
     let rise = motion::keyframe(&ui, enter_at, 0.35, motion::ease);
-    let thumb_fade = motion::keyframe(&ui, thumb_at, 0.3, motion::ease);
+    let days: Vec<String> = list.iter().map(|v| day(v.time)).collect();
 
     egui::ScrollArea::vertical().id_salt("history-scroll").auto_shrink([false, false]).show(&mut ui, |ui| {
         let width = rect.width();
@@ -481,22 +764,19 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
         let mut heads: Vec<(f32, &str)> = vec![];
         let mut laid: Vec<Laid> = vec![];
         for (i, v) in list.iter().enumerate() {
-            if i == 0 || list[i - 1].day != v.day {
+            if i == 0 || days[i - 1] != days[i] {
                 y += 16.0;
-                heads.push((y, v.day));
+                heads.push((y, &days[i]));
                 y += HEAD_LH + 6.0;
             }
-            let sys = v.kind != Kind::Turn;
+            let sys = v.restored.is_some() || (v.root && v.agent.is_none());
             let thumb = if sys { 44.0 } else { 64.0 };
-            let body_w = vw - 8.0 - 14.0 - 10.0 - 10.0 - thumb - 10.0;
+            let body_w = vw - 8.0 - 14.0 - 10.0 - thumb - 12.0 - 10.0;
             let (font, color) = if sys { (sans(13.0, 500), t.text2) } else { (sans(13.5, 560), t.text) };
-            let headline = clamp2(ui, v.headline, font, color, body_w);
-            let mut body_h = headline.size().y.max(LINE) + 3.0 + 20.0;
-            if v.sim.is_some() {
-                body_h += 3.0 + 4.0 + 27.25;
-            }
+            let headline = clamp2(ui, &v.summary, font, color, body_w);
+            let body_h = headline.size().y.max(LINE) + 3.0 + 20.0 + 2.0 + 20.0;
             let h = 10.0 + body_h.max(thumb) + 11.0;
-            let linked = list.get(i + 1).is_some_and(|n| n.day == v.day);
+            let linked = days.get(i + 1).is_some_and(|n| *n == days[i]);
             laid.push(Laid { top: y + dy, h, headline, linked });
             y += h;
         }
@@ -505,10 +785,9 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
         ui.allocate_rect(total, Sense::hover());
 
         let p = ui.painter().clone();
-        for (hy, day) in heads {
-            widgets::text(ui, &p, pos2(left + 8.0, hy + HEAD_LH / 2.0), Align2::LEFT_CENTER, day, sans(12.0, 650), t.muted);
+        for (hy, d) in heads {
+            widgets::text(ui, &p, pos2(left + 8.0, hy + HEAD_LH / 2.0), Align2::LEFT_CENTER, d, sans(12.0, 650), t.muted);
         }
-        // Every version (with its connector and thumbnail) rises together.
         let mut p = p;
         p.multiply_opacity(rise);
 
@@ -516,12 +795,10 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
         let mut hovers = vec![];
         for (i, l) in laid.iter().enumerate() {
             let r = Rect::from_min_size(pos2(left, l.top), vec2(vw, l.h));
-            let id = ui.scope_id().with(("version", project.id, i));
+            let id = ui.scope_id().with(("version", &list[i].id));
             let resp = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-            let current = i == 0;
-            let chosen = selected.map_or(current, |s| s == i);
+            let chosen = selected.map_or(i == 0, |s| s == i);
             let hovered = ui.rect_contains_pointer(r) || motion::debug_hover(ui, i);
-            // background: transparent / --bg-1 on hover / --bg-2 chosen, 0.2s --ease.
             let target = if chosen { t.bg2 } else if hovered { t.bg1 } else { Color32::TRANSPARENT };
             let bg = motion::color(ui, id.with("bg"), target, 0.2, motion::ease);
             if bg.a() > 0 {
@@ -545,13 +822,12 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
 
         // Contents.
         for (i, (v, l)) in list.iter().zip(&laid).enumerate() {
-            let (hovered, chosen) = hovers[i];
+            let (hovered, _) = hovers[i];
             let current = i == 0;
-            let sys = v.kind != Kind::Turn;
+            let sys = v.restored.is_some() || (v.root && v.agent.is_none());
             let r = Rect::from_min_size(pos2(left, l.top), vec2(vw, l.h));
             let top = r.top() + 10.0;
             let rail_c = r.left() + 8.0 + 7.0;
-            // A plain dot on the rail: filled for the current version, a ring for the rest.
             let c = pos2(rail_c, top + 5.0 + 4.5);
             if current {
                 p.circle_filled(c, 4.5, t.text);
@@ -559,54 +835,70 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
                 p.circle(c, 3.5, t.bg, Stroke::new(2.0, t.muted));
             }
 
-            // Body.
-            let bx = r.left() + 8.0 + 14.0 + 10.0;
+            // The rendering, at the left (no tile: just the design), then the message,
+            // when, and who made it (with which agent).
+            let ts = if sys { 44.0 } else { 64.0 };
+            let th = Rect::from_min_size(pos2(r.left() + 8.0 + 14.0 + 10.0 + (64.0 - ts) / 2.0, top), vec2(ts, ts));
+            let bx = r.left() + 8.0 + 14.0 + 10.0 + 64.0 + 12.0;
             put(&p, pos2(bx, top), Align2::LEFT_TOP, l.headline.clone());
             let sub_top = top + l.headline.size().y.max(LINE) + 3.0;
             let sub_c = sub_top + 10.0;
-            let tr = widgets::text(ui, &p, pos2(bx, sub_c), Align2::LEFT_CENTER, v.time, sans(12.0, 500), t.muted);
+            let sub_max = r.right() - 10.0 - bx;
+            // The time, with the Current tag (Edited: changed since).
+            let tr = widgets::text(ui, &p, pos2(bx, sub_c), Align2::LEFT_CENTER, &clock(v.time), sans(12.0, 500), t.muted);
             if current {
-                let g = galley(ui, "Current", sans(11.0, 620), t.on_accent);
+                let (label, fill, fg, line) = if dirty { ("Edited since", t.bg, t.text2, t.line2) } else { ("Current", t.accent, t.on_accent, t.accent) };
+                let g = galley(ui, label, sans(11.0, 620), fg);
                 let tag = Rect::from_min_size(pos2(tr.right() + 8.0, sub_top), vec2(g.size().x + 16.0, 20.0));
-                p.rect_filled(tag, cr(10.0), t.accent);
+                p.rect(tag, cr(10.0), fill, Stroke::new(1.0, line), StrokeKind::Inside);
                 put(&p, pos2(tag.left() + 8.0, tag.center().y), Align2::LEFT_CENTER, g);
             }
-            if let Some(sim) = &v.sim {
-                let max_w = r.width() - 8.0 - 14.0 - 10.0 - 10.0 - 64.0 - 10.0;
-                sim_chip(ui, &p, &t, pos2(bx, sub_top + 20.0 + 3.0 + 4.0), max_w, sim);
+            // Who made it: their initials on their colour, their name, and the agent.
+            let wc = sub_c + 22.0;
+            p.circle_filled(pos2(bx + 8.0, wc), 8.0, person_color(&v.email));
+            put(&p, pos2(bx + 8.0, wc), Align2::CENTER_CENTER, galley(ui, initials(&v.author), sans(7.5, 700), Color32::WHITE));
+            let who = if !me.1.is_empty() && v.email == me.1 { "You".to_string() } else { v.author.clone() };
+            let mut job = egui::text::LayoutJob::default();
+            job.append(&who, 0.0, egui::TextFormat::simple(sans(12.0, 600), t.text2));
+            if let Some(a) = &v.agent {
+                job.append(" with ", 0.0, egui::TextFormat::simple(sans(12.0, 500), t.muted));
+                job.append(agent_name(a), 0.0, egui::TextFormat::simple(sans(12.0, 600), t.text2));
             }
+            job.wrap = egui::text::TextWrapping::truncate_at_width((sub_max - 22.0).max(20.0));
+            let g = ui.fonts_mut(|f| f.layout_job(job));
+            put(&p, pos2(bx + 22.0, wc), Align2::LEFT_CENTER, g);
 
-            // Thumbnail: its background has no transition, it switches with the hover.
-            let ts = if sys { 44.0 } else { 64.0 };
-            let th = Rect::from_min_size(pos2(r.right() - 10.0 - ts, top), vec2(ts, ts));
-            let tbg = if chosen || hovered { t.bg } else { t.bg1 };
+            // The rendering.
             let mut pt = p.with_clip_rect(th.intersect(p.clip_rect()));
             if sys {
                 pt.multiply_opacity(0.85);
             }
-            pt.rect(th, cr(if sys { 10.0 } else { 12.0 }), tbg, Stroke::new(1.0, t.line), StrokeKind::Inside);
-            if v.thumb {
-                let inner = th.shrink(6.0);
-                match tex {
-                    Some((tid, size)) => {
-                        let mut pi = pt.clone();
-                        pi.multiply_opacity(thumb_fade);
-                        let s = (inner.width() / size.x).min(inner.height() / size.y);
-                        let ir = Rect::from_center_size(inner.center(), size * s);
-                        pi.image(tid, ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-                    }
-                    None => shimmer(ui, &pt, th.shrink(1.0), &t, now),
+            let st = &app.editor.history;
+            match (st.thumbs.get(&v.id), st.builds.get(&v.id)) {
+                (Some((tid, size, _)), _) => {
+                    let inner = th;
+                    let s = (inner.width() / size.x).min(inner.height() / size.y);
+                    let ir = Rect::from_center_size(inner.center(), *size * s);
+                    pt.image(*tid, ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                 }
+                (None, Some(VBuild::Ready(_) | VBuild::Failed(_))) => {
+                    icons::paint(&pt, icons::icon(icons::BOX).stroke(round_stroke(16.0)), th.center(), 16.0, t.muted.gamma_multiply(0.6));
+                }
+                _ if i < BUILD_AHEAD => {
+                    pt.rect_filled(th, cr(12.0), t.bg1);
+                    shimmer(ui, &pt, th, &t, now)
+                }
+                _ => {}
             }
 
-            // Hover shortcuts over the thumbnail: opacity and translateY(-2px), 0.15s --ease.
-            let acts: Vec<Act> = [(!current).then_some(Act::Compare), v.chat.then_some(Act::OpenChat)].into_iter().flatten().collect();
+            // Hover shortcuts, over the rendering's foot.
+            let acts: Vec<Act> = [(!current || dirty).then_some(Act::Compare), chat_of(v).map(|_| Act::OpenChat)].into_iter().flatten().collect();
             if !acts.is_empty() {
-                let shown = motion::scalar(ui, ui.scope_id().with(("acts", project.id, i)), if hovered { 1.0 } else { 0.0 }, 0.15, motion::ease);
+                let shown = motion::scalar(ui, ui.scope_id().with(("acts", &v.id)), if hovered { 1.0 } else { 0.0 }, 0.15, motion::ease);
                 if shown > 0.0 {
                     let n = acts.len() as f32;
                     let w = 1.0 + 2.0 + n * 26.0 + (n - 1.0) * 2.0 + 2.0 + 1.0;
-                    let bar = Rect::from_min_size(pos2(r.right() - 8.0 - w, r.top() + 8.0 - 2.0 * (1.0 - shown)), vec2(w, 32.0));
+                    let bar = Rect::from_min_size(pos2(th.center().x - w / 2.0, th.bottom() - 26.0 - 2.0 * (1.0 - shown)), vec2(w, 32.0));
                     let mut pa = p.clone();
                     pa.multiply_opacity(shown);
                     widgets::shadows(&pa, bar, cr(10.0), &t.shadow_sm());
@@ -615,11 +907,10 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
                         let b = Rect::from_min_size(pos2(bar.left() + 3.0 + k as f32 * 28.0, bar.top() + 3.0), vec2(26.0, 26.0));
                         let (ic, tip) = match a {
                             Act::Compare => (icons::GIT_COMPARE_ARROWS, "Compare with current"),
-                            _ => (icons::MESSAGE_SQUARE, "Open in chat"),
+                            _ => (icons::MESSAGE_SQUARE, "Open the chat"),
                         };
-                        // pointer-events only while the row is hovered; `.act:hover` has no transition.
                         let sense = if hovered { Sense::click() } else { Sense::hover() };
-                        let bresp = ui.interact(b, ui.scope_id().with(("act", project.id, i, k)), sense);
+                        let bresp = ui.interact(b, ui.scope_id().with(("act", &v.id, k)), sense);
                         let bh = hovered && bresp.hovered();
                         let bresp = if hovered { bresp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip) } else { bresp };
                         if bh {
@@ -639,54 +930,58 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
     if let Some((i, pos)) = menu_req {
         let v = &list[i];
         let mut acts = vec![];
-        if i != 0 {
-            acts.push(Act::Preview);
-            acts.push(Act::Compare);
+        if i != 0 || dirty {
+            acts.extend([Act::Preview, Act::Compare, Act::Restore]);
         }
-        if v.chat {
+        if chat_of(v).is_some() {
             acts.push(Act::OpenChat);
         }
-        if v.kind == Kind::Turn {
-            acts.push(Act::CopyPrompt);
-            acts.push(Act::CopySummary);
-        }
+        acts.extend([Act::CopyMessage, Act::CopyId]);
         let items = acts
             .iter()
             .map(|a| match a {
                 Act::Preview => MenuItem::new(icons::EYE, "Preview"),
                 Act::Compare => MenuItem::new(icons::GIT_COMPARE_ARROWS, "Compare with current"),
-                Act::OpenChat => MenuItem::new(icons::MESSAGE_SQUARE, "Open in chat"),
-                Act::CopyPrompt => MenuItem::new(icons::COPY, "Copy prompt"),
-                Act::CopySummary => MenuItem::new(icons::COPY, "Copy summary"),
+                Act::Restore => MenuItem::new(icons::ROTATE_CCW, "Restore this version"),
+                Act::OpenChat => MenuItem::new(icons::MESSAGE_SQUARE, "Open the chat"),
+                Act::CopyMessage => MenuItem::new(icons::COPY, "Copy message"),
+                Act::CopyId => MenuItem::new(icons::COPY, "Copy commit id"),
             })
             .collect();
-        if !acts.is_empty() {
-            app.open_custom_menu(ui.ctx(), "history-version", items, pos, false);
-            app.editor.history.menu_for = Some((i, acts));
-        }
+        app.open_custom_menu(ui.ctx(), "history-version", items, pos, false);
+        app.editor.history.menu_for = Some((i, acts));
     }
-    if let Some(k) = app.take_pick("history-version") {
-        if let Some((i, acts)) = app.editor.history.menu_for.take() {
-            match acts.get(k) {
-                Some(Act::CopyPrompt) => ui.ctx().copy_text(list[i].prompt.to_string()),
-                Some(Act::CopySummary) => ui.ctx().copy_text(list[i].headline.to_string()),
-                Some(a) => clicked = Some((i, Some(*a))),
-                None => {}
-            }
+    if let Some(k) = app.take_pick("history-version")
+        && let Some((i, acts)) = app.editor.history.menu_for.take()
+        && let Some(v) = list.get(i)
+    {
+        match acts.get(k) {
+            Some(Act::CopyMessage) => ui.ctx().copy_text(if v.body.is_empty() { v.summary.clone() } else { format!("{}\n\n{}", v.summary, v.body) }),
+            Some(Act::CopyId) => ui.ctx().copy_text(v.id.clone()),
+            Some(Act::Restore) => restore_version(app, v),
+            Some(a) => clicked = Some((i, Some(*a))),
+            None => {}
         }
     }
 
     if let Some((i, act)) = clicked {
+        // The newest version is the current design, unless there are unsaved changes.
+        let pick = if i == 0 && !dirty { None } else { Some(list[i].id.clone()) };
         let st = &mut app.editor.history;
         match act {
-            None | Some(Act::Preview) => st.selected = if i == 0 { None } else { Some((project.id, i)) },
+            None | Some(Act::Preview) => st.selected = pick,
             Some(Act::Compare) => {
-                st.selected = if i == 0 { None } else { Some((project.id, i)) };
+                st.selected = pick;
                 st.compare = 2;
             }
             Some(Act::OpenChat) => {
-                app.editor.side_open = true;
-                app.editor.chat.list = false;
+                if let Some(thread) = chat_of(&list[i])
+                    && app.editor.chat.open_thread(project.id, thread)
+                {
+                    app.editor.side_open = true;
+                } else {
+                    app.notify("That chat isn't on this computer.".into());
+                }
             }
             _ => {}
         }
@@ -699,10 +994,12 @@ fn clamp2(ui: &Ui, text: &str, font: egui::FontId, color: Color32, width: f32) -
     if full.rows.len() <= 2 {
         return full;
     }
-    // Break opportunities as the browser sees them: before a space, after a hyphen.
     let mut cuts: Vec<usize> = text.char_indices().filter(|(_, c)| *c == ' ').map(|(i, _)| i).collect();
     cuts.extend(text.char_indices().filter(|(_, c)| *c == '-').map(|(i, _)| i + 1));
     cuts.sort_unstable();
+    if cuts.is_empty() {
+        return galley_lh(ui, text, font, color, width, LINE, 2);
+    }
     let cand = |n: usize| format!("{}…", text[..cuts[n]].trim_end());
     let fits = |n: usize| galley_lh(ui, &cand(n), font.clone(), color, width, LINE, usize::MAX).rows.len() <= 2;
     let (mut lo, mut hi) = (0usize, cuts.len());
@@ -717,56 +1014,65 @@ fn clamp2(ui: &Ui, text: &str, font: egui::FontId, color: Color32, width: f32) -
     galley_lh(ui, &cand(lo), font, color, width, LINE, 2)
 }
 
-/// `.sim`: Activity icon, the study type in bold, then its verdict (cut to fit).
-fn sim_chip(ui: &Ui, p: &egui::Painter, t: &Theme, at: Pos2, max_w: f32, sim: &Sim) {
-    let (c, bg) = match sim.level {
-        Level::Good => (t.ok, t.ok_bg),
-        Level::Fair => (t.warn, t.warn_bg),
-        Level::Bad => (t.bad, t.bad_bg),
-    };
-    let tg = galley(ui, sim.kind, sans(11.5, 640), t.text2);
-    let fixed = 1.0 + 9.0 + 12.0 + 6.0 + tg.size().x + 6.0 + 9.0 + 1.0;
-    let xg = widgets::galley_elide(ui, sim.text, sans(11.5, 500), t.text2, (max_w - fixed).max(10.0));
-    let w = fixed + xg.size().x;
-    let r = Rect::from_min_size(at, vec2(w, 27.25));
-    p.rect(r, cr(10.0), bg, Stroke::new(1.0, mix(c, 0.35, Color32::TRANSPARENT)), StrokeKind::Inside);
-    let cy = r.center().y;
-    let mut x = r.left() + 10.0;
-    icons::paint(p, icons::ACTIVITY, pos2(x + 6.0, cy), 12.0, c);
-    x += 12.0 + 6.0;
-    let tw = tg.size().x;
-    put(p, pos2(x, cy), Align2::LEFT_CENTER, tg);
-    x += tw + 6.0;
-    put(p, pos2(x, cy), Align2::LEFT_CENTER, xg);
+enum Empty {
+    /// A design with no file yet.
+    NoFolder,
+    /// The folder isn't a repository.
+    Off,
+    /// The folder is inside another repository (its top).
+    Inside(PathBuf),
+    /// A repository with no versions yet.
+    NoVersions,
 }
 
-/// `.empty`: what History is for, before the first version.
-fn empty(ui: &Ui, rect: Rect, t: &Theme) {
-    let p = ui.painter();
+/// What History is for, when it has nothing to show, with a button where there is something to do.
+fn empty(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, why: Empty) {
+    let folder = app.editor.history.folder.clone();
+    let p = ui.painter().clone();
     let top = rect.top() + 6.0 + 50.0;
-    icons::paint(p, icons::icon(icons::HISTORY).stroke(1.5), pos2(rect.center().x, top + 13.0), 26.0, t.muted);
-    let text = "Each time Panda finishes working, the design is saved here. Pick a version to preview it, compare it with the current design, then restore it or save it as a copy.";
+    icons::paint(&p, icons::icon(icons::HISTORY).stroke(1.5), pos2(rect.center().x, top + 13.0), 26.0, t.muted);
+    let text = match &why {
+        Empty::NoFolder => "This design has no folder yet. Once Panda saves it, every time Panda finishes working the design is saved here as a version.".to_string(),
+        Empty::Off => format!(
+            "Panda keeps a design's versions with git, in its folder. Turn it on to start a repository in {}; then every time Panda finishes working, the design is saved here.",
+            folder.as_ref().map(|f| f.display().to_string()).unwrap_or_default()
+        ),
+        Empty::Inside(top) => format!("This design's folder is part of the git repository at {}. Panda keeps history only for designs in a folder of their own, so it leaves that repository alone.", top.display()),
+        Empty::NoVersions => "No versions yet. Each time Panda finishes working, the design is saved here. You can save your own changes too.".to_string(),
+    };
     let mut job = egui::text::LayoutJob::default();
-    job.append(text, 0.0, egui::TextFormat { font_id: sans(13.0, 500), color: t.muted, line_height: Some(13.0 * 1.55), ..Default::default() });
+    job.append(&text, 0.0, egui::TextFormat { font_id: sans(13.0, 500), color: t.muted, line_height: Some(13.0 * 1.55), ..Default::default() });
     job.wrap.max_width = rect.width() - 20.0 - 36.0;
     job.halign = egui::Align::Center;
     let g = ui.fonts_mut(|f| f.layout_job(job));
+    let gh = g.size().y;
     p.galley(pos2(rect.center().x, top + 26.0 + 10.0), g, t.muted);
+    let by = top + 26.0 + 10.0 + gh + 18.0;
+    let (label, icon, turn_on) = match why {
+        Empty::Off => ("Turn on history", icons::HISTORY, true),
+        Empty::NoVersions => ("Save version", icons::CHECK, false),
+        _ => return,
+    };
+    let Some(folder) = folder else { return };
+    let b = widgets::Pill::new(label).primary().icon(icon).height(34.0).pad(15.0).font(sans(13.0, 600)).icon_size(14.0);
+    let w = b.width(ui);
+    if b.show_in(ui, Rect::from_min_size(pos2(rect.center().x - w / 2.0, by), vec2(w, 34.0))).clicked() {
+        let res = if turn_on { vcs::init(&folder, Some("Start keeping history")) } else { vcs::commit_all(&folder, "Save the design\n").map(|_| ()) };
+        match res {
+            Ok(()) => bump(),
+            Err(e) => app.notify(format!("Couldn't save a version: {e}")),
+        }
+    }
 }
 
-/// `.placeholder`: a light band sweeping across while a thumbnail renders
-/// (`linear-gradient(100deg, transparent 30%, --bg-2 50%, transparent 70%) 0 0 / 300% 100%`,
-/// `background-position` 0 → -150% over 1.4s, linear, infinite).
+/// `.placeholder`: a light band sweeping across while a thumbnail renders.
 fn shimmer(ui: &Ui, p: &egui::Painter, r: Rect, t: &Theme, now: f64) {
     let phase = ((now % 1.4) / 1.4) as f32;
     let bw = r.width() * 3.0;
-    // The gradient box is 3× wide; its left edge moves from 0 to -1.5 × the box's
-    // overflow, i.e. -1.5 × (bw - w).
     let x0 = r.left() - phase * 1.5 * (bw - r.width());
     let stops = [(0.3, Color32::TRANSPARENT), (0.5, t.bg2), (0.7, Color32::TRANSPARENT)];
     let mut mesh = egui::Mesh::default();
     let n = 24;
-    // Sampled along x; the 10° tilt of the 100deg gradient is ignored on a 44–64px tile.
     for k in 0..=n {
         let f = 0.3 + 0.4 * k as f32 / n as f32;
         let x = x0 + bw * f;
@@ -828,10 +1134,6 @@ pub(crate) mod motion {
     /// `--ease`: cubic-bezier(0.22, 1, 0.36, 1).
     pub fn ease(x: f32) -> f32 {
         bezier(0.22, 1.0, 0.36, 1.0, x)
-    }
-    /// CSS `ease`: cubic-bezier(0.25, 0.1, 0.25, 1).
-    pub fn css_ease(x: f32) -> f32 {
-        bezier(0.25, 0.1, 0.25, 1.0, x)
     }
     /// `--spring`: cubic-bezier(0.34, 1.4, 0.64, 1), overshoots.
     pub fn spring(x: f32) -> f32 {

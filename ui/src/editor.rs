@@ -45,6 +45,53 @@ pub struct EditorState {
     /// its first appearance doesn't fade).
     sim_opened: bool,
     shown_tab: &'static str,
+    /// The design whose views the fields above hold; every other open design's
+    /// are kept here, so each design tab keeps its own stage tab and views.
+    for_design: Option<u32>,
+    stash: std::collections::HashMap<u32, Views>,
+}
+
+/// One design's own views: the stage tab it was on and its Model, Code, History
+/// and Simulation panes (camera, layout, section, open panels, picks …).
+#[derive(Default)]
+struct Views {
+    tab: &'static str,
+    shown_tab: &'static str,
+    model: model_view::ModelState,
+    code: code::CodeState,
+    history: history::HistoryState,
+    simulation: simulation::SimulationState,
+    sim_opened: bool,
+}
+
+impl EditorState {
+    /// Show `design`'s views: put the current design's away and take `design`'s out.
+    pub fn switch_to(&mut self, design: u32) {
+        if self.for_design == Some(design) {
+            return;
+        }
+        // The first design shown takes the views as they are (a scene may have set them).
+        if self.for_design.is_none() {
+            self.for_design = Some(design);
+            return;
+        }
+        let mut next = self.stash.remove(&design).unwrap_or_else(|| Views { tab: "model", shown_tab: "model", ..Default::default() });
+        std::mem::swap(&mut self.tab, &mut next.tab);
+        std::mem::swap(&mut self.shown_tab, &mut next.shown_tab);
+        std::mem::swap(&mut self.model, &mut next.model);
+        std::mem::swap(&mut self.code, &mut next.code);
+        std::mem::swap(&mut self.history, &mut next.history);
+        std::mem::swap(&mut self.simulation, &mut next.simulation);
+        std::mem::swap(&mut self.sim_opened, &mut next.sim_opened);
+        if let Some(old) = self.for_design.replace(design) {
+            self.stash.insert(old, next);
+        }
+    }
+
+    /// Every design's Model pane state, with the design it belongs to.
+    pub fn models_mut(&mut self) -> impl Iterator<Item = (Option<u32>, &mut model_view::ModelState)> {
+        std::iter::once((self.for_design, &mut self.model)).chain(self.stash.iter_mut().map(|(id, v)| (Some(*id), &mut v.model)))
+    }
 }
 
 impl Default for EditorState {
@@ -71,6 +118,8 @@ impl Default for EditorState {
             dragging: false,
             sim_opened: false,
             shown_tab: "model",
+            for_design: None,
+            stash: Default::default(),
         }
     }
 }
@@ -83,16 +132,17 @@ const SPLIT: f32 = 10.0;
 pub fn show(app: &mut App, ui: &mut Ui) {
     let t = theme(ui.ctx());
     let full = ui.max_rect();
-    ui.painter().rect_filled(full, 0.0, t.bg1);
+    ui.painter().rect_filled(full, cr(widgets::page_radius(ui.ctx())), t.bg1);
 
     if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::B)) {
         app.editor.side_open = !app.editor.side_open;
     }
 
     header(app, ui, Rect::from_min_size(full.min, vec2(full.width(), 60.0)));
-    if app.active.is_none() {
+    let Some(active) = app.active else {
         return;
-    }
+    };
+    app.editor.switch_to(active);
 
     // ------------------------------------------------ body
     let body = Rect::from_min_max(pos2(full.left() + INSET, full.top() + 60.0), pos2(full.right() - INSET, full.bottom() - 12.0));
@@ -320,7 +370,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         let fg = if active { t.text } else { lerp_color(t.muted, t.text, h) };
         // Favicon: the design's thumbnail.
         let fav = Rect::from_center_size(pos2(r.left() + 1.0 + 10.0 + 11.0, cy), vec2(22.0, 22.0));
-        crate::drive::draw_thumb(&p, project, fav, 22.0);
+        crate::home::draw_thumb(&p, project, fav, 22.0);
         let title_w = r.width() - chrome_w;
         let g = galley_elide(&cui, title, font.clone(), fg, title_w);
         put(&p, pos2(fav.right() + 7.0, cy), Align2::LEFT_CENTER, g);
@@ -523,8 +573,10 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
                 properties::show(app, &mut cui, col);
             }
             "code" if real => code::show(app, &mut bui, body),
-            // A design with no folder on disk: its sample files.
-            "code" => files::show(app, &mut bui, body),
+            // A design with no file on disk yet: nothing to show.
+            "code" => {
+                bui.painter().rect_filled(body, 0.0, t.bg);
+            }
             _ => model_view::show(app, &mut bui, body),
         }
     }

@@ -70,13 +70,13 @@ pub struct ModelState {
     selected: Option<(u32, &'static str, u32)>,
     hovered: Option<(&'static str, u32)>,
     /// Designs framed with their parts in view (a file's first build refits).
-    framed_parts: HashSet<u32>,
+    pub(crate) framed_parts: HashSet<u32>,
     unit: usize,
     build_open: bool,
     /// Viewing an earlier build (its number), or the latest.
     viewing: Option<u32>,
-    views: HashMap<u32, viewer::View>,
-    framed_for: HashMap<u32, usize>,
+    pub(crate) views: HashMap<u32, viewer::View>,
+    pub(crate) framed_for: HashMap<u32, usize>,
     previews: HashMap<(ModelKind, u32, &'static str), (egui::TextureId, egui::Vec2)>,
     preview_targets: Vec<((ModelKind, u32, &'static str), viewer::Target)>,
     pick_cache: HashMap<ModelKind, Vec<PickPart>>,
@@ -300,7 +300,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             };
             PartRow {
                 name,
-                label: d.map(|d| d.label.to_string()).unwrap_or_else(|| name.to_string()),
+                label: capitalized(&d.map(|d| d.label.to_string()).unwrap_or_else(|| name.replace('_', " "))),
                 reference: *reference,
                 lo: *lo,
                 hi: *hi,
@@ -516,7 +516,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         ..Default::default()
     };
     let resp = ui.interact(ws, ui.scope_id().with("viewport"), Sense::click_and_drag());
-    if resp.dragged() || (resp.hovered() && ui.input(|i| i.smooth_scroll_delta.y != 0.0)) {
+    if resp.dragged() || (resp.hovered() && ui.input(crate::viewer::wheel_y) != 0.0) {
         st.glide.remove(&project.id);
     }
     view.show(ui, renderer, &rs, ws, &resp, kind, project.theme, o);
@@ -765,7 +765,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
 }
 
-fn bed3(p: &data::Project) -> (f32, f32, f32) {
+pub fn bed3(p: &data::Project) -> (f32, f32, f32) {
     (p.canvas[0], p.canvas[1], p.canvas[2])
 }
 
@@ -833,7 +833,7 @@ fn content_box(rows: &[PartRow], offsets: &[(&'static str, Vec3)], include: impl
 }
 
 /// `frameAll` for a box: centre it, distance from its bounding sphere (fov 32°, ×1.18).
-fn frame_box(lo: Vec3, hi: Vec3, dir: Vec3) -> Camera {
+pub fn frame_box(lo: Vec3, hi: Vec3, dir: Vec3) -> Camera {
     let mut cam = Camera::iso();
     let d = dir.normalize();
     cam.yaw = d.y.atan2(d.x);
@@ -1767,6 +1767,15 @@ fn builds_card(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, builds: &[
 
 // ---------------------------------------------------------------- parts
 
+/// The gap holding the rule between the printed parts and the references.
+const SEP: f32 = 9.0;
+
+/// "phone mount" → "Phone mount".
+fn capitalized(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn parts_card(
     ui: &mut Ui,
@@ -1791,10 +1800,13 @@ fn parts_card(
     let kh = widgets::tween(ui.ctx(), id.with("list-h"), if open { 1.0 } else { 0.0 }, if open { 0.24 } else { 0.22 }, widgets::ease);
     let ko = widgets::tween(ui.ctx(), id.with("list-op"), if open { 1.0 } else { 0.0 }, if open { 0.16 } else { 0.1 }, widgets::ease_out);
     let kc = anim(ui, id.with("chev"), open, 0.22);
-    let head_text = format!("{} part{}{}", printed, if printed == 1 { "" } else { "s" }, if refs > 0 { format!(" · {refs} reference") } else { String::new() });
+    let head_text = format!("{} Part{}{}", printed, if printed == 1 { "" } else { "s" }, if refs > 0 { format!(" · {refs} Reference{}", if refs == 1 { "" } else { "s" }) } else { String::new() });
     let head_font = sans(12.5, 600);
     let head_w = 8.0 + 13.0 + 6.0 + widgets::text_width(ui, &head_text, head_font.clone()) + 6.0 + 14.0 + 8.0;
     let with_features = rows.iter().any(|r| !r.features.is_empty());
+    // Printed parts on top; the references under a rule.
+    let rows: Vec<&PartRow> = rows.iter().filter(|r| !r.reference).chain(rows.iter().filter(|r| r.reference)).collect();
+    let split = rows.iter().position(|r| r.reference).filter(|&i| i > 0);
 
     // Rows are 49px, plus any open feature lists; each list slides open and
     // shut (`ul.features { transition:slide 180ms cubicOut }`).
@@ -1802,7 +1814,7 @@ fn parts_card(
         .iter()
         .map(|r| widgets::transition_local(ui.ctx(), id.with(("feats", project.id, r.name)), open_features.contains(&(project.id, r.name)), 0.18, widgets::cubic_out))
         .collect();
-    let mut list_h = 0.0;
+    let mut list_h = if split.is_some() { SEP } else { 0.0 };
     for (r, fk) in rows.iter().zip(&feat_k) {
         list_h += 49.0;
         if let Some(fk) = fk {
@@ -1856,7 +1868,11 @@ fn parts_card(
     let lp = lui.painter().clone();
     let mut y = list.top() - scroll;
     let key_theme = u32::from_be_bytes(project.theme.to_array());
-    for (row, fk) in rows.iter().zip(&feat_k) {
+    for (n, (row, fk)) in rows.iter().zip(&feat_k).enumerate() {
+        if split == Some(n) {
+            lp.hline(list.left() + 8.0..=list.right() - 8.0, y + SEP / 2.0, Stroke::new(1.0, t.line2));
+            y += SEP;
+        }
         let rr = Rect::from_min_size(pos2(list.left(), y), vec2(list.width(), 49.0));
         let off = hidden.contains(row.name);
         let feats = &row.features;
@@ -1877,18 +1893,11 @@ fn parts_card(
         let right_pad = if with_features { 40.0 } else { 12.0 };
         let eye_c = pos2(rr.right() - right_pad - 6.5, rr.center().y);
         let text_w = eye_c.x - 6.5 - 12.0 - tx;
-        // Name (and reference tag), clipped like the old nowrap overflow.
+        // Name, clipped like the old nowrap overflow.
         let tp = lp.with_clip_rect(Rect::from_min_max(pos2(tx, rr.top()), pos2(tx + text_w, rr.bottom())).intersect(lp.clip_rect()));
         let ny = rr.center().y - 8.5;
         let g = galley(&lui, &row.label, sans(13.0, 600), alpha(t.text, fade));
-        let nw = g.size().x;
         put(&tp, pos2(tx, ny), Align2::LEFT_CENTER, g);
-        if row.reference {
-            let tg = galley(&lui, "reference", sans(10.5, 500), alpha(t.muted, fade));
-            let tr = Rect::from_min_size(pos2(tx + nw + 7.0, ny - 8.0), vec2(tg.size().x + 14.0, 16.0));
-            tp.rect_filled(tr, cr(8.0), alpha(t.bg2, fade));
-            put(&tp, tr.center(), Align2::CENTER_CENTER, tg);
-        }
         let dims = format!("{} mm", row.dims.iter().map(|v| fmt(*v)).collect::<Vec<_>>().join(" × "));
         // Dimensions overflow visibly (only the name clips).
         let g = galley(&lui, dims, mono(11.0, 400), alpha(t.muted, fade));

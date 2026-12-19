@@ -6,8 +6,9 @@ use panda_kernel::step::{StepPart, write_step};
 use panda_kernel::threemf::{ThreeMfPart, write_3mf};
 use panda_kernel::{MeshParams, tessellate};
 
-/// The viewer's palette, so a part has the same colour in a render, a STEP file and a 3MF.
-const PALETTE: [[f64; 3]; 5] = [[0.36, 0.55, 0.80], [0.85, 0.55, 0.30], [0.45, 0.72, 0.45], [0.75, 0.45, 0.70], [0.30, 0.64, 0.64]];
+/// The app's colour for a part without `color "#…"` (#4a6fa1), so a part has the same colour
+/// in the app, a STEP file and a 3MF.
+const DEFAULT: [f64; 3] = [0x4a as f64 / 255.0, 0x6f as f64 / 255.0, 0xa1 as f64 / 255.0];
 const GRAY: [f64; 3] = [0.60, 0.63, 0.67];
 
 /// Write the files the arguments ask for. Err is a usage or I/O problem.
@@ -23,15 +24,13 @@ pub fn run(model: &Model, args: &[String]) -> Result<(), String> {
         return Ok(());
     }
     let with_ref = args.iter().any(|a| a == "--with-reference");
-    let mut k = 0;
     let mut parts = Vec::new();
     for p in &model.parts {
         let Some(b) = &p.body else { continue };
-        let colour = if p.reference {
-            GRAY
-        } else {
-            k += 1;
-            PALETTE[(k - 1) % PALETTE.len()]
+        let colour = match &p.color {
+            Some(c) => hex(c).unwrap_or(DEFAULT),
+            None if p.reference => GRAY,
+            None => DEFAULT,
         };
         if p.reference && !with_ref {
             println!("skipped {} (reference part; --with-reference includes it)", p.name);
@@ -58,4 +57,10 @@ pub fn run(model: &Model, args: &[String]) -> Result<(), String> {
         println!("wrote {path} (3MF, {} part{}, {tris} triangles)", tp.len(), if tp.len() == 1 { "" } else { "s" });
     }
     Ok(())
+}
+
+/// `#rrggbb` as sRGB in 0..1.
+fn hex(c: &str) -> Option<[f64; 3]> {
+    let v = u32::from_str_radix(c.trim_start_matches('#'), 16).ok()?;
+    Some([(v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff].map(|b| b as f64 / 255.0))
 }

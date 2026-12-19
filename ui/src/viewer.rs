@@ -12,7 +12,6 @@ use wgpu::util::DeviceExt;
 
 use crate::data::ModelKind;
 use crate::models::{self, ModelPart};
-use crate::theme::shades;
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -651,24 +650,21 @@ impl Renderer {
         }
     }
 
-    /// Upload (once) the dummy model of `kind` in `theme`'s shades.
+    /// Upload (once) the model of `kind`: each part in the colour its design gives it, else
+    /// `DEFAULT_COLOR`. (`theme` only keys the cache.)
     pub fn model(&mut self, device: &wgpu::Device, kind: ModelKind, theme: Color32) -> &GpuModel {
         let key = (kind, u32::from_be_bytes(theme.to_array()));
         self.models.entry(key).or_insert_with(|| {
             let parts = models::build(kind);
             let (lo, hi) = models::bounds(&parts);
-            let printed = parts.iter().filter(|p| !p.reference).count();
-            let colors = shades(theme, printed);
-            let mut ci = 0;
             let edge_c = lin(Color32::from_rgb(0x1a, 0x14, 0x10), 0.55);
             let gpu_parts: Vec<GpuPart> = parts
                 .iter()
                 .map(|p| {
-                    let (color, alpha) = if p.reference {
-                        (Color32::from_rgb(0x9a, 0xa0, 0xaa), 0.28)
-                    } else {
-                        ci += 1;
-                        (colors[ci - 1], 1.0)
+                    let (color, alpha) = match p.color {
+                        Some(c) => (c, if p.reference { 0.28 } else { 1.0 }),
+                        None if p.reference => (Color32::from_rgb(0x9a, 0xa0, 0xaa), 0.28),
+                        None => (crate::models::DEFAULT_COLOR, 1.0),
                     };
                     let verts = tri_vertices(p, color, alpha);
                     let meshes: Vec<&models::Mesh> = p.meshes.iter().map(|(m, _)| m).collect();
@@ -945,8 +941,8 @@ pub struct View {
     pub target: Option<Target>,
     pub fitted: bool,
     last: Option<(Camera, [u32; 2], ModelKind, u32, RenderOpts)>,
-    /// OrbitControls damping: orbit and pan (pointer points) still
-    /// to apply. Each 60th of a second applies `DAMPING` of it and keeps the rest.
+    /// The coast after a drag: orbit and pan (pointer points) still to apply.
+    /// Each 60th of a second applies `DAMPING` of it and keeps the rest.
     inertia: (egui::Vec2, egui::Vec2),
     /// Blurred copies of the last render for surfaces over it, per CSS blur px.
     blurs: Vec<(f32, Option<crate::blur::Blurred>, bool)>,
@@ -961,8 +957,27 @@ impl Default for View {
     }
 }
 
-/// OrbitControls `dampingFactor`.
+/// This frame's vertical scroll in points, straight from the wheel and trackpad
+/// events (egui's `smooth_scroll_delta` spreads a wheel notch over several frames).
+pub fn wheel_y(i: &egui::InputState) -> f32 {
+    i.raw
+        .events
+        .iter()
+        .map(|e| match e {
+            egui::Event::MouseWheel { unit, delta, .. } => match unit {
+                egui::MouseWheelUnit::Point => delta.y,
+                egui::MouseWheelUnit::Line => delta.y * 40.0,
+                egui::MouseWheelUnit::Page => delta.y * i.viewport_rect().height(),
+            },
+            _ => 0.0,
+        })
+        .sum()
+}
+
+/// OrbitControls `dampingFactor`: how fast the coast after a drag dies away.
 const DAMPING: f32 = 0.09;
+/// How far a released drag coasts, in 60ths of a second at its last speed.
+const COAST: f32 = 3.0;
 
 impl View {
     /// Render if anything changed, then paint into `rect`. Handles orbit/pan/zoom on `resp`.
@@ -985,15 +1000,25 @@ impl View {
             self.cam = self.framed(renderer, kind, theme, rect.width() / rect.height(), Camera::iso().dir(), o.bed);
             self.fitted = true;
         }
-        // Drags feed the damped motion; it keeps going after release.
-        if resp.dragged_by(egui::PointerButton::Primary) {
-            self.inertia.0 += resp.drag_delta();
-        }
-        if resp.dragged_by(egui::PointerButton::Secondary) || resp.dragged_by(egui::PointerButton::Middle) {
-            self.inertia.1 += resp.drag_delta();
-        }
-        if self.inertia.0 != egui::Vec2::ZERO || self.inertia.1 != egui::Vec2::ZERO {
-            let dt = ui.input(|i| i.stable_dt).clamp(0.0, 0.1);
+        // A drag moves the camera with the pointer, frame by frame; letting go
+        // leaves a little motion (the last moment's speed) that coasts to a stop.
+        // Shift + drag pans, as in other 3D viewers.
+        let shift = ui.input(|i| i.modifiers.shift);
+        let dt = ui.input(|i| i.stable_dt).clamp(1.0 / 240.0, 0.1);
+        let orbiting = resp.dragged_by(egui::PointerButton::Primary) && !shift;
+        let panning = resp.dragged_by(egui::PointerButton::Secondary) || resp.dragged_by(egui::PointerButton::Middle) || (shift && resp.dragged_by(egui::PointerButton::Primary));
+        if orbiting || panning {
+            let d = resp.drag_delta();
+            // What is left to coast: about three 60ths of a second at the current speed.
+            let coast = d / (dt * 60.0) * COAST;
+            if orbiting {
+                self.cam.orbit(d.x, d.y);
+                self.inertia = (coast, egui::Vec2::ZERO);
+            } else {
+                self.cam.pan(d.x, d.y, rect.height());
+                self.inertia = (egui::Vec2::ZERO, coast);
+            }
+        } else if self.inertia.0 != egui::Vec2::ZERO || self.inertia.1 != egui::Vec2::ZERO {
             let keep = (1.0 - DAMPING).powf(dt * 60.0);
             let (o_now, p_now) = (self.inertia.0 * (1.0 - keep), self.inertia.1 * (1.0 - keep));
             self.cam.orbit(o_now.x, o_now.y);
@@ -1007,8 +1032,10 @@ impl View {
                 ui.ctx().request_repaint();
             }
         }
+        // Zoom follows the wheel or trackpad as it turns: the raw scroll, not egui's
+        // eased copy of it (which trails the wheel over several frames).
         if resp.hovered() {
-            let s = ui.input(|i| i.smooth_scroll_delta.y);
+            let s = ui.input(wheel_y);
             if s != 0.0 {
                 self.cam.zoom((-s * 0.0015).exp());
             }

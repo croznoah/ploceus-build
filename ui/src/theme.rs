@@ -242,7 +242,8 @@ pub fn install_fonts(ctx: &egui::Context) {
     ctx.set_fonts(defs);
 }
 
-/// Per-design theme colours (`theme-color.js` SWATCHES). Every part is drawn in a shade of one.
+/// Per-design accent colours (`theme-color.js` SWATCHES): the tint of a design's card. Parts
+/// are drawn in the colours their design gives them.
 pub const SWATCHES: [(&str, u32); 8] = [
     ("Orange", 0xe8823a),
     ("Blue", 0x4f7fe0),
@@ -254,48 +255,3 @@ pub const SWATCHES: [(&str, u32); 8] = [
     ("Slate", 0x6b7a90),
 ];
 
-fn to_hsl(c: Color32) -> [f32; 3] {
-    let (r, g, b) = (c.r() as f32 / 255.0, c.g() as f32 / 255.0, c.b() as f32 / 255.0);
-    let max = r.max(g).max(b);
-    let min = r.min(g).min(b);
-    let l = (max + min) / 2.0;
-    if max == min {
-        return [0.0, 0.0, l];
-    }
-    let d = max - min;
-    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
-    let h = if max == r {
-        (g - b) / d + if g < b { 6.0 } else { 0.0 }
-    } else if max == g {
-        (b - r) / d + 2.0
-    } else {
-        (r - g) / d + 4.0
-    };
-    [h / 6.0, s, l]
-}
-
-fn from_hsl(h: f32, s: f32, l: f32) -> Color32 {
-    let f = |n: f32| {
-        let k = (n + h * 12.0) % 12.0;
-        let a = s * l.min(1.0 - l);
-        (255.0 * (l - a * (-1.0f32).max((k - 3.0).min(9.0 - k).min(1.0)))).round() as u8
-    };
-    Color32::from_rgb(f(0.0), f(8.0), f(4.0))
-}
-
-const STEPS: [f32; 12] = [0.0, 0.15, -0.14, 0.27, -0.24, 0.07, -0.07, 0.21, -0.19, 0.33, -0.29, 0.11];
-
-/// `n` distinct shades of one colour, the first the colour itself (`theme-color.js` shades()).
-pub fn shades(theme: Color32, n: usize) -> Vec<Color32> {
-    let [h, s, l] = to_hsl(theme);
-    let center = l.clamp(0.32, 0.68);
-    (0..n)
-        .map(|i| {
-            if i == 0 && center == l {
-                return theme;
-            }
-            let step = STEPS[i % STEPS.len()] + (i / STEPS.len()) as f32 * 0.03;
-            from_hsl(h, s, (center + step).clamp(0.18, 0.86))
-        })
-        .collect()
-}

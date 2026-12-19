@@ -331,11 +331,25 @@ impl Parser {
                     .fix(format!("write `part {} reference {{ body = std.nema17() at … }}`", name.name)));
             }
             let key = self.ident("`{` to start the part's features")?;
-            if !matches!(key.name.as_str(), "reference" | "fixed" | "material" | "print" | "dropped") {
+            if !matches!(key.name.as_str(), "reference" | "fixed" | "material" | "print" | "dropped" | "color" | "colour") {
                 return Err(Diag::error("E0108", format!("`{}` is not something a part can be", key.name), key.span)
-                    .fix("after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material PETG`, `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest): `part phone reference dropped {`, `part box material PETG {`"));
+                    .fix("after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material PETG`, `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest) and `color \"#e8823a\"` (how it is drawn): `part phone reference dropped {`, `part box material PETG color \"#e8823a\" {`"));
             }
-            let value = if key.name == "print" {
+            let value = if matches!(key.name.as_str(), "color" | "colour") {
+                // `color "#e8823a"`: how the part is drawn (and exported). Parts without one
+                // are drawn in the default blue.
+                self.eat_sym(":");
+                let at = self.span();
+                let Some(s) = self.opt_str() else {
+                    return Err(Diag::error("E0108", "`color` takes a hex colour in quotes", key.span).fix("`part lid color \"#e8823a\" {`"));
+                };
+                let Some(hex) = parse_hex(&s) else {
+                    return Err(Diag::error("E0108", format!("`\"{s}\"` is not a colour"), at).fix("a hex colour like `\"#e8823a\"` (6 digits, or 3 like `\"#e83\"`)"));
+                };
+                let key = Ident { name: "color".into(), span: key.span };
+                modifiers.push((key, Some(Ident { name: hex, span: at })));
+                continue;
+            } else if key.name == "print" {
                 // `print: -y`: the side of the part that lies on the bed.
                 if !self.eat_sym(":") {
                     return Err(Diag::error("E0108", "`print` says which side lies on the bed", key.span).fix("`part car print: -y {`: its -y side on the bed (one of +x, -x, +y, -y, +z, -z; -z, as modelled, is the default; `flipped` is +z, upside down)"));
@@ -874,5 +888,18 @@ fn describe(t: &Tok) -> String {
         Tok::Newline { .. } => "end of line".into(),
         Tok::Sym(s) => format!("`{s}`"),
         Tok::Eof => "end of file".into(),
+    }
+}
+
+/// `"#e8823a"` or `"#e83"` (the `#` optional) as `#e8823a`.
+fn parse_hex(s: &str) -> Option<String> {
+    let h = s.trim().trim_start_matches('#');
+    if !h.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    match h.len() {
+        6 => Some(format!("#{}", h.to_ascii_lowercase())),
+        3 => Some(format!("#{}", h.chars().flat_map(|c| [c, c]).collect::<String>().to_ascii_lowercase())),
+        _ => None,
     }
 }

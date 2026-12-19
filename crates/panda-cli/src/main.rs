@@ -424,10 +424,11 @@ SYNTAX
   let outer = size(pcb_l + 2*wall, pcb_w + 2*wall)
 
   // Part modifiers: reference | fixed | material <PLA|PETG|ABS|steel|...> | print: <side|flipped> | dropped
+  //   | color \"#rrggbb\" (how it is drawn in the app and exports; without one, #4a6fa1)
   part desk reference fixed {
     slab = box(100, 60, h: 25) at {x: 0, y: 0, z: 0}
   }
-  part body material PETG {
+  part body material PETG color \"#e8823a\" {
     base   = rounded_box(outer, h: 20, r: 4)
     cavity = cut pocket(inset: wall, depth: 18, r: 2) on base.top
     holes  = cut hole(M3 clearance) on base.top at corners(40, 30) through
@@ -516,7 +517,7 @@ CLI COMMANDS
         "cli" => CLI,
         _ => concat!(
             "PANDA QUICK REFERENCE (`panda docs syntax|std|assembly|checks|cli`)\n\n",
-            "SYNTAX\n  design name \"desc\"\n  param p = 2.4 in 1.6..5 @user\n  let x = 2 * p\n  part p [reference] [fixed] [material PETG] [print: flipped] [dropped] { feat = [add|cut] shape(...) [on face] [at pt|row|grid|circle|corners|around] [through [wall|<len>]] }\n  shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone, hex, slot, pocket, hole, port, gear, polygon(..., spline(...)), revolve, loft, sweep(prof, along: path(..., r:)), fillet, chamfer, shell\n  note: `on <face> at {x, y}` uses world coordinates on that face plane.\n\n",
+            "SYNTAX\n  design name \"desc\"\n  param p = 2.4 in 1.6..5 @user\n  let x = 2 * p\n  part p [reference] [fixed] [material PETG] [color \"#e8823a\"] [print: flipped] [dropped] { feat = [add|cut] shape(...) [on face] [at pt|row|grid|circle|corners|around] [through [wall|<len>]] }\n  shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone, hex, slot, pocket, hole, port, gear, polygon(..., spline(...)), revolve, loft, sweep(prof, along: path(..., r:)), fillet, chamfer, shell\n  note: `on <face> at {x, y}` uses world coordinates on that face plane.\n\n",
             "STD LIBRARY\n  std.nema17([length:]), std.sg90(), std.mg90s(), std.bearing_608(), std.cell_18650(), std.fan_40x10(), std.fan_30x10(), std.socket_head_screw_m{2..5}(l), std.button_head_screw_m{3..5}(l), std.hex_nut_m{2..5}(), std.raspberry_pi_{4b,5,zero_2_w}(pcb_t), std.raspberry_pi_pico(), std.arduino_{uno_r3(pcb_t),nano()}\n\n",
             "ASSEMBLY & HARDWARE\n  assembly {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} range [0, 90]\n    wheel hinge +z at {x: 40.5, y: 0, z: 11} follows pinion ratio -0.5\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws\n\n",
             "CHECKS\n  single_solid, min_wall, fits_bed, gap(a[.feat], b[.feat]), width/depth/height/top/bottom/volume, tip_angle, visible, plugs_in, moves, lands\n\n",

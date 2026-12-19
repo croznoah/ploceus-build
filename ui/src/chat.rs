@@ -83,6 +83,16 @@ struct Design {
     current: Option<u64>,
 }
 
+/// An agent turn that ended: what was asked, what Panda answered, and on which model.
+pub struct TurnDone {
+    pub design: u32,
+    pub thread: u64,
+    pub prompt: String,
+    pub reply: String,
+    pub model: String,
+    pub stopped: bool,
+}
+
 /// Panda working in one chat: the agent (`live`), or a fake run in screenshot scenes.
 struct Run {
     design: u32,
@@ -157,12 +167,20 @@ pub struct ChatState {
     /// Start the chat scrolled to the top (a screenshot scene).
     scene_top: bool,
     jump: bool,
+    /// A message was just sent: glide the chat to the bottom.
+    glide_req: bool,
+    /// The glide under way: when it started and the offset it started from.
+    glide: Option<(f64, f32)>,
+    /// Last frame's scroll offset and its largest value.
+    scroll: (f32, f32),
     /// Each chat's agent, by (design, chat); chat 0 is a new chat not sent yet.
     live: HashMap<(u32, u64), Live>,
     /// Folders made for designs that had no file when the agent first ran.
     folders: HashMap<u32, PathBuf>,
     /// Files the agent built or wrote, by design: the app opens or refreshes them.
     pub files: Vec<(u32, PathBuf)>,
+    /// Agent turns that ended, for the app to save as versions.
+    pub turns_done: Vec<TurnDone>,
     /// Screenshot scenes play the fake run instead of the agent.
     fake: bool,
     /// The model each alias runs now ("sonnet" → "claude-sonnet-5-5"), asked of the
@@ -199,9 +217,13 @@ impl Default for ChatState {
             thread_done: false,
             scene_top: false,
             jump: false,
+            glide_req: false,
+            glide: None,
+            scroll: (0.0, 0.0),
             live: HashMap::new(),
             folders: HashMap::new(),
             files: vec![],
+            turns_done: vec![],
             fake: std::env::var_os("PANDA_SCENE").is_some(),
             dirty: HashSet::new(),
             saved_at: HashMap::new(),
@@ -326,6 +348,17 @@ impl ChatState {
         self.run.as_ref().is_some_and(|r| r.design == design)
     }
 
+    /// Show chat `thread` of `design` (History's "Open in chat"); false when it is gone.
+    pub fn open_thread(&mut self, design: u32, thread: u64) -> bool {
+        let d = self.design(design);
+        if !d.threads.iter().any(|t| t.id == thread) {
+            return false;
+        }
+        d.current = Some(thread);
+        self.list = false;
+        true
+    }
+
     fn design(&mut self, id: u32) -> &mut Design {
         self.designs.entry(id).or_insert_with(|| seed(id))
     }
@@ -373,6 +406,7 @@ impl ChatState {
             self.dirty.insert(design);
         }
         self.list = false;
+        self.glide_req = true;
         if self.fake {
             if !steering {
                 self.run = Some(Run { design, thread, started: now, stage: 0, live: false });
@@ -560,7 +594,15 @@ impl ChatState {
         let time = clock_now();
         if let Some(th) = self.thread_mut(key) {
             settle(&mut th.items, now);
+            // What this turn was asked (its first message after the last turn) and its last words.
+            let from = th.items.iter().rposition(|i| matches!(i, Item::Turn { .. })).map_or(0, |i| i + 1);
+            let turn = &th.items[from..];
+            let prompt = turn.iter().find_map(|i| if let Item::User { text, .. } = i { Some(text.clone()) } else { None }).unwrap_or_default();
+            let reply = turn.iter().rev().find_map(|i| if let Item::Assistant { text, .. } = i { Some(text.clone()) } else { None }).unwrap_or_default();
             th.items.push(Item::Turn { id, seconds: (now - run.started).round().max(1.0) as u32, time, model, cost, others, stopped: false });
+            if run.live {
+                self.turns_done.push(TurnDone { design: key.0, thread: key.1, prompt, reply, model: model.to_string(), stopped: false });
+            }
         }
     }
 
@@ -820,7 +862,13 @@ impl ChatState {
                 }
             }
             let time = if run.live { clock_now() } else { clock(now) };
+            // A stopped turn may still have changed files: it is saved as a version too.
+            let from = th.items.iter().rposition(|i| matches!(i, Item::Turn { .. })).map_or(0, |i| i + 1);
+            let prompt = th.items[from..].iter().find_map(|i| if let Item::User { text, .. } = i { Some(text.clone()) } else { None }).unwrap_or_default();
             th.items.push(Item::Turn { id, seconds: (now - run.started).round() as u32, time, model, cost: None, others: String::new(), stopped: true });
+            if run.live {
+                self.turns_done.push(TurnDone { design: run.design, thread: run.thread, prompt, reply: String::new(), model: model.to_string(), stopped: true });
+            }
         }
     }
 }
@@ -1940,25 +1988,45 @@ fn is_edit(name: &str) -> bool {
 
 fn segments(items: &[Item]) -> Vec<Seg> {
     let mut out: Vec<Seg> = vec![];
+    // A run of tool calls and the thinking between them (no prose) folds into one line.
+    let mut run: Vec<usize> = vec![];
+    let flush = |run: &mut Vec<usize>, out: &mut Vec<Seg>| {
+        // Thinking still streaming at the end stays in view, after the line.
+        let mut tail = vec![];
+        while let Some(&last) = run.last()
+            && matches!(items[last], Item::Thinking { streaming: true, .. })
+        {
+            tail.insert(0, run.pop().unwrap());
+        }
+        let tools: Vec<usize> = run.iter().copied().filter(|&i| matches!(items[i], Item::Tool { .. })).collect();
+        match tools.len() {
+            0 => out.extend(run.iter().map(|&i| Seg::Item(i))),
+            // One call keeps its own line (a file change, its diff); thinking around it shows as itself.
+            1 => {
+                for &i in run.iter() {
+                    out.push(if i == tools[0] {
+                        if matches!(&items[i], Item::Tool { name, .. } if is_edit(name)) { Seg::Edit(i) } else { Seg::Explore { id: item_id(&items[i]), tools: vec![i] } }
+                    } else {
+                        Seg::Item(i)
+                    });
+                }
+            }
+            _ => out.push(Seg::Explore { id: item_id(&items[tools[0]]), tools: std::mem::take(run) }),
+        }
+        run.clear();
+        out.extend(tail.into_iter().map(Seg::Item));
+    };
     for (i, it) in items.iter().enumerate() {
         match it {
-            Item::Tool { id, .. } => match out.last_mut() {
-                Some(Seg::Explore { tools, .. }) => tools.push(i),
-                _ => out.push(Seg::Explore { id: *id, tools: vec![i] }),
-            },
+            Item::Tool { .. } | Item::Thinking { .. } => run.push(i),
             Item::Assistant { text, .. } if text.trim().is_empty() => {}
-            _ => out.push(Seg::Item(i)),
+            _ => {
+                flush(&mut run, &mut out);
+                out.push(Seg::Item(i));
+            }
         }
     }
-    // A file change on its own keeps its diff row.
-    for s in &mut out {
-        if let Seg::Explore { tools, .. } = s
-            && let [one] = tools[..]
-            && matches!(&items[one], Item::Tool { name, .. } if is_edit(name))
-        {
-            *s = Seg::Edit(one);
-        }
-    }
+    flush(&mut run, &mut out);
     out
 }
 
@@ -2009,6 +2077,22 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, now: f64)
     }
     if std::mem::take(&mut st.jump) {
         area = area.vertical_scroll_offset(1.0e7);
+        st.glide = None;
+    }
+    // After sending: ease from where the chat was to the bottom (which may still be
+    // growing as the reply comes in), 450ms.
+    if std::mem::take(&mut st.glide_req) {
+        st.glide = Some((now, st.scroll.0));
+    }
+    if let Some((at, from)) = st.glide {
+        let k = ((now - at) / 0.45).clamp(0.0, 1.0) as f32;
+        if k >= 1.0 {
+            area = area.vertical_scroll_offset(1.0e7);
+            st.glide = None;
+        } else {
+            area = area.vertical_scroll_offset(from + (st.scroll.1 - from).max(0.0) * EASE.at(k));
+            ui.ctx().request_repaint();
+        }
     }
     let ctx = Ctx { t, pal: palette(&t), now };
     let out = area.show(&mut sui, |ui| {
@@ -2036,6 +2120,7 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, now: f64)
         ui.allocate_rect(Rect::from_min_max(pos2(body.left(), top), pos2(body.right(), y)), Sense::hover());
     });
     // Jump to the bottom when scrolled up: pops in, gone at once at the bottom.
+    st.scroll = (out.state.clamped_offset().y, (out.content_size.y - out.inner_rect.height()).max(0.0));
     let pinned = out.content_size.y - out.state.clamped_offset().y - out.inner_rect.height() < 80.0;
     if let Some(born) = appear(&mut st.seen, "jump".into(), !pinned, now) {
         let (op, sc, dy) = pop(played(ui.ctx(), born, 0.3, SPRING));
@@ -2602,6 +2687,7 @@ fn explore_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], id: u
         let lp = pos2(pos.x + 14.0 + 6.0 * (1.0 - q), y);
         let h = match &items[i] {
             Item::Tool { name, .. } if is_edit(name) => edit_row(st, &mut lui, ctx, &items[i], lp, w - 14.0),
+            Item::Thinking { .. } => thinking(st, &mut lui, ctx, &items[i], lp, w - 14.0),
             _ => action_line(st, &mut lui, ctx, &items[i], lp, w - 14.0),
         };
         y += h;

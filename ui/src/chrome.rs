@@ -99,10 +99,10 @@ pub fn resize_edges(ctx: &egui::Context) {
     if maximized {
         return;
     }
-    let screen = ctx.content_rect();
+    // The grips reach 5px into the page and over its drawn margin, if any.
+    let (window, page) = crate::widgets::window_frame(ctx);
     let Some(p) = ctx.pointer_hover_pos() else { return };
-    let m = 5.0;
-    let dir = edge_at(screen, p, m);
+    let dir = if window == page { edge_at(window, p, 5.0) } else { edge_at(window, p, (page.left() - window.left()) + 5.0) };
     let Some(dir) = dir else { return };
     use egui::CursorIcon as C;
     ctx.set_cursor_icon(match dir {

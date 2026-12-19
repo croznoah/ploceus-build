@@ -20,7 +20,8 @@ mod chat;
 mod chrome;
 mod code;
 mod data;
-mod drive;
+mod home;
+mod vcs;
 mod drive_thumbs;
 mod editor;
 mod files;
@@ -64,7 +65,8 @@ fn main() -> eframe::Result {
     viewport = if chrome::is_mac() {
         viewport.with_titlebar_shown(false).with_title_shown(false).with_fullsize_content_view(true)
     } else {
-        viewport.with_decorations(false).with_transparent(false)
+        // Transparent: on Linux the page is drawn inset, with its own rounded corners and shadow.
+        viewport.with_decorations(false).with_transparent(cfg!(target_os = "linux"))
     };
     let options = eframe::NativeOptions {
         viewport,

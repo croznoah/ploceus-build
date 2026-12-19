@@ -99,6 +99,8 @@ pub struct PartModel {
     pub reference: bool,
     pub fixed: bool,
     pub material: Option<String>,
+    /// `color "#e8823a"`: how the part is drawn, as `#rrggbb`; none draws it in the default.
+    pub color: Option<String>,
     pub body: Option<Body>,
     pub features: Vec<FeatureReport>,
     pub(crate) feats: Vec<FeatInfo>,

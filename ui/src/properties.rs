@@ -1,15 +1,16 @@
-//! Properties side pane (`Properties.svelte`): the design's name, theme colour
-//! (swatches, custom picker, shade ramp) and edge toggle, the printer's build
-//! volume with its isometric preview, the bill of materials, and design facts.
+//! Properties side pane (`Properties.svelte`): the design's name, the printer's
+//! build volume with its isometric preview, the edge overlay, and, for a design opened from a
+//! file, its source and last build. Part colours come from the design itself
+//! (`color "#…"` on a part).
 
 use std::sync::Arc;
 
 use egui::{Align2, Color32, CursorIcon, FontId, Galley, Id, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::app::App;
-use crate::data::{self, ModelKind};
+use crate::data;
 use crate::icons;
-use crate::theme::{SWATCHES, Theme, alpha, hex, mix, mono, sans, shades};
+use crate::theme::{Theme, alpha, hex, mix, mono, sans};
 use crate::history::motion;
 use crate::widgets::{self, Pill, cr, galley, galley_lh, put, theme};
 
@@ -21,10 +22,6 @@ pub struct PropertiesState {
     dims: [String; 3],
     /// Build-volume preview tweens (X, Y, Z).
     tween: [Tween; 3],
-    /// A custom colour still being dragged in the picker, saved when it settles.
-    pending_theme: Option<(Color32, f64)>,
-    /// The custom colour picker is open, with the colour it shows.
-    picker: Option<Color32>,
     /// The scroll content overflowed last frame (the scrollbar takes 10px).
     overflow: bool,
     scrolled_once: bool,
@@ -61,38 +58,6 @@ impl Tween {
     }
 }
 
-// ---------------------------------------------------------------- dummy facts
-
-struct Hardware {
-    qty: u32,
-    name: &'static str,
-    spec: &'static str,
-    note: &'static str,
-}
-
-fn hardware(kind: ModelKind) -> Vec<Hardware> {
-    match kind {
-        ModelKind::SensorBox => vec![Hardware {
-            qty: 2,
-            name: "20 mm hook-and-loop or nylon bike strap",
-            spec: "20 mm wide",
-            note: "Loops through the saddle slots and around the downtube",
-        }],
-        ModelKind::Enclosure => vec![Hardware { qty: 4, name: "M3 × 6 mm pan-head screw", spec: "ISO 7045", note: "Holds the lid on the base" }],
-        _ => vec![],
-    }
-}
-
-/// Created, and what the agent has spent on the design.
-fn facts(kind: ModelKind) -> (&'static str, f32) {
-    match kind {
-        ModelKind::SensorBox => ("Dec 16, 2026, 2:50 PM", 1.16),
-        ModelKind::Gearbox => ("Dec 17, 2026, 4:12 PM", 2.48),
-        ModelKind::Empty => ("Dec 18, 2026, 9:05 AM", 0.0),
-        _ => ("Dec 14, 2026, 11:12 AM", 0.42),
-    }
-}
-
 // ---------------------------------------------------------------- pane
 
 const AX: [u32; 3] = [0xe5484d, 0x2f9e6a, 0x3b7cf6];
@@ -111,8 +76,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let focus = ui.ctx().memory(|m| m.focused());
     if st.for_project != Some(project.id) {
         st.for_project = Some(project.id);
-        st.picker = None;
-        st.pending_theme = None;
     }
     // `state-in` / `fade` play when the pane mounts (editor open, design switch),
     // not on a side-tab switch: the old panes stay mounted while hidden.
@@ -155,16 +118,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if st.tween.iter().any(|tw| tw.busy(now)) {
         ui.ctx().request_repaint();
     }
-    // A custom colour is saved once the picker settles.
-    if let Some((c, at)) = st.pending_theme {
-        if now - at > 0.12 {
-            st.pending_theme = None;
-            set_theme(app, project.id, c);
-        } else {
-            ui.ctx().request_repaint();
-        }
-    }
-
     let mut ui = widgets::child(ui, rect, "props-pane");
     let bottom = app.editor.scene.as_deref() == Some("editor-properties-bottom");
     let mut area = egui::ScrollArea::vertical().id_salt(("props-scroll", project.id)).auto_shrink([false, false]);
@@ -174,47 +127,12 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     let out = area.show(&mut ui, |ui| body(app, ui, &t, &project, rect, now));
     app.editor.properties.overflow = out.content_size.y > out.inner_rect.height() + 0.5;
-
-    // Custom colour picker popup.
-    if let Some(mut c) = app.editor.properties.picker {
-        let anchor = ui.ctx().data(|d| d.get_temp::<Pos2>(Id::NULL.with("props-picker-at"))).unwrap_or(rect.center());
-        let resp = egui::Area::new(Id::NULL.with("props-picker")).order(egui::Order::Foreground).fixed_pos(anchor).constrain(true).show(ui.ctx(), |ui| {
-            egui::Frame::NONE
-                .fill(t.surface)
-                .stroke(Stroke::new(1.0, t.line2))
-                .corner_radius(cr(16.0))
-                .inner_margin(egui::Margin::same(12))
-                .shadow(t.shadow_lg()[0])
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                    ui.spacing_mut().slider_width = 200.0;
-                    if egui::widgets::color_picker::color_picker_color32(ui, &mut c, egui::widgets::color_picker::Alpha::Opaque) {
-                        app.editor.properties.pending_theme = Some((c, now));
-                    }
-                });
-        });
-        app.editor.properties.picker = Some(c);
-        // The custom swatch itself toggles the picker, so a press on it is not "outside".
-        let swatch = Rect::from_min_size(anchor - vec2(0.0, 38.0), vec2(30.0, 30.0));
-        let outside = ui.input(|i| i.pointer.any_pressed())
-            && !ui.ctx().pointer_interact_pos().is_some_and(|p| resp.response.rect.contains(p) || swatch.contains(p));
-        let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
-        let opened = ui.ctx().data(|d| d.get_temp::<f64>(Id::NULL.with("props-picker-opened"))).unwrap_or(0.0);
-        if (outside && now - opened > 0.1) || esc {
-            app.editor.properties.picker = None;
-        }
-    }
 }
+
 
 fn valid(s: &str) -> Option<f32> {
     let v: f32 = s.trim().parse().ok()?;
     (v.is_finite() && (20.0..=2000.0).contains(&v)).then_some(v)
-}
-
-fn set_theme(app: &mut App, id: u32, c: Color32) {
-    if let Some(p) = app.projects.iter_mut().find(|p| p.id == id) {
-        p.theme = c;
-    }
 }
 
 /// `designTitle()`: collapse whitespace and keep it to a sane length.
@@ -248,11 +166,72 @@ fn body(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, pane: Re
         *y += 1.0;
     };
 
-    // ------------------------------------------------ Source (a design opened from a file)
+    // ------------------------------------------------ Design name
+    y += 14.0;
+    h4(ui, &p, t, left, y, "Design name");
+    y += H4 + 8.0;
+    let field = Rect::from_min_size(pos2(left, y), vec2(w, 38.0));
+    title_field(app, ui, t, project, field);
+    y += 38.0;
+    section_end(&p, &mut y);
+
+    // ------------------------------------------------ Canvas
+    y += 14.0;
+    let mut bed = project.bed;
+    if switch_row(ui, t, Rect::from_min_size(pos2(left, y), vec2(w, H4)), "bed", "Show print bed", &mut bed)
+        && let Some(pr) = app.projects.iter_mut().find(|p| p.id == project.id)
+    {
+        pr.bed = bed;
+    }
+    y += H4 + 4.0;
+    let text = if bed {
+        "The build volume of your printer. Panda keeps every printed part inside it."
+    } else {
+        "Off by default. Turn on to show your printer's bed and build volume in the 3D view."
+    };
+    let g = sub(ui, t, text, w);
+    let gh = g.size().y;
+    put(&p, pos2(left, y), Align2::LEFT_TOP, g);
+    y += gh;
+    // The build-volume card slides open and shut: its height and opacity, 280ms --ease.
+    let kb = motion::scalar(ui, ui.scope_id().with("bed-card"), if bed { 1.0 } else { 0.0 }, 0.28, motion::ease);
+    if kb > 0.0 {
+        let full = 14.0 + card_height(w);
+        let top = y;
+        let clip = Rect::from_min_max(pos2(left - 6.0, top), pos2(right + 6.0, top + full * kb));
+        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(left, top), vec2(w, full))).id_salt("bed-card-ui"));
+        cui.set_clip_rect(clip.intersect(ui.clip_rect()));
+        cui.multiply_opacity(kb);
+        canvas_card(app, &mut cui, t, project, pos2(left, top + 14.0 - 6.0 * (1.0 - kb)), w, now);
+        y += full * kb;
+    }
+    section_end(&p, &mut y);
+
+    // ------------------------------------------------ Appearance
+    y += 14.0;
+    switch_row(ui, t, Rect::from_min_size(pos2(left, y), vec2(w, H4)), "edges", "Show edges", &mut app.editor.edges);
+    y += H4 + 4.0;
+    let g = sub(ui, t, "Outline the edges between faces in the 3D view.", w);
+    let gh = g.size().y;
+    put(&p, pos2(left, y), Align2::LEFT_TOP, g);
+    y += gh;
+    section_end(&p, &mut y);
+
+    // ------------------------------------------------ Source
+    y += 14.0;
+    h4(ui, &p, t, left, y, "Source");
+    y += H4 + 4.0;
+    if !app.docs.contains_key(&project.id) {
+        let text = match &project.file {
+            Some(f) => f.display().to_string(),
+            None => "No file yet. The design gets its design.panda when Panda first builds it.".into(),
+        };
+        let g = sub(ui, t, &text, w);
+        let gh = g.size().y;
+        put(&p, pos2(left, y), Align2::LEFT_TOP, g);
+        y += gh;
+    }
     if let Some(doc) = app.docs.get(&project.id) {
-        y += 14.0;
-        h4(ui, &p, t, left, y, "Source");
-        y += H4 + 4.0;
         let g = galley_lh(ui, &doc.path.display().to_string(), crate::theme::mono(11.5, 400), t.muted, w, SUB, 3);
         let gh = g.size().y;
         put(&p, pos2(left, y), Align2::LEFT_TOP, g);
@@ -301,117 +280,9 @@ fn body(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, pane: Re
             app.editor.tab = "code";
         }
         y += 34.0;
-        section_end(&p, &mut y);
     }
 
-    // ------------------------------------------------ Design name
-    y += 14.0;
-    h4(ui, &p, t, left, y, "Design name");
-    y += H4 + 8.0;
-    let field = Rect::from_min_size(pos2(left, y), vec2(w, 38.0));
-    title_field(app, ui, t, project, field);
-    y += 38.0;
-    section_end(&p, &mut y);
-
-    // ------------------------------------------------ Theme
-    y += 14.0;
-    h4(ui, &p, t, left, y, "Theme");
-    y += H4 + 4.0;
-    let g = sub(ui, t, "Every part is drawn in a shade of this colour.", w);
-    let gh = g.size().y;
-    put(&p, pos2(left, y), Align2::LEFT_TOP, g);
-    y += gh + 14.0;
-    y = swatches(app, ui, t, project, pos2(left, y), w, now);
-    y += 14.0;
-    ramp(&p, t, project.theme, Rect::from_min_size(pos2(left, y), vec2(w, 14.0)));
-    y += 14.0 + 16.0;
-    edges_row(app, ui, t, Rect::from_min_size(pos2(left, y), vec2(w, H4)));
-    y += H4;
-    section_end(&p, &mut y);
-
-    // ------------------------------------------------ Canvas
-    y += 14.0;
-    h4(ui, &p, t, left, y, "Canvas");
-    y += H4 + 4.0;
-    let text = if project.bed {
-        "The build volume of your printer. Panda keeps every printed part inside it."
-    } else {
-        "Off by default. Turn on to show your printer's bed and build volume in the 3D view."
-    };
-    let g = sub(ui, t, text, w);
-    let gh = g.size().y;
-    put(&p, pos2(left, y), Align2::LEFT_TOP, g);
-    y += gh + 14.0;
-    let mut bed = project.bed;
-    if switch_row(ui, t, Rect::from_min_size(pos2(left, y), vec2(w, H4)), "bed", "Show print bed", &mut bed)
-        && let Some(pr) = app.projects.iter_mut().find(|p| p.id == project.id)
-    {
-        pr.bed = bed;
-    }
-    y += H4;
-    if bed {
-        y += 14.0;
-        y = canvas_card(app, ui, t, project, pos2(left, y), w, now);
-    }
-    section_end(&p, &mut y);
-
-    // ------------------------------------------------ Bill of materials
-    let printed: Vec<data::Part> = data::parts(project.model).into_iter().filter(|p| !p.reference).collect();
-    let hw = hardware(project.model);
-    if !printed.is_empty() || !hw.is_empty() {
-        y += 14.0;
-        h4(ui, &p, t, left, y, "Bill of materials");
-        y += H4 + 4.0;
-        let count = printed.len();
-        let volume: f32 = printed.iter().map(|p| p.volume_cm3).sum();
-        let hw_count: u32 = hw.iter().map(|h| h.qty).sum();
-        let mut s = format!("{count} printed part{}", if count == 1 { "" } else { "s" });
-        if volume > 0.0 {
-            s += &format!(" · {volume:.1} cm³ of plastic");
-        }
-        if !hw.is_empty() {
-            s += &format!(" · {hw_count} hardware item{}", if hw_count == 1 { "" } else { "s" });
-        }
-        let g = sub(ui, t, &s, w);
-        let gh = g.size().y;
-        put(&p, pos2(left, y), Align2::LEFT_TOP, g);
-        y += gh + 14.0;
-        let fade = motion::keyframe(ui, app.editor.properties.enter_at, 0.18, motion::ease);
-        y = bom(ui, t, &printed, &hw, left, y, w, fade);
-        section_end(&p, &mut y);
-    }
-
-    // ------------------------------------------------ Design
-    y += 14.0;
-    h4(ui, &p, t, left, y, "Design");
-    y += H4 + 10.0;
-    let (created, spent) = facts(project.model);
-    let rows = match app.docs.get(&project.id) {
-        // A file's design: what the kernel did, not dummy facts.
-        Some(d) => [
-            ("File", d.file_name()),
-            ("Built", d.latest.as_ref().map(|b| format!("in {:.0} ms (evaluate {:.0} ms)", b.total_ms, b.eval_ms)).unwrap_or_else(|| "not yet".into())),
-        ],
-        None => [("Created", created.to_string()), ("Spent", format!("${spent:.2}"))],
-    };
-    let dt_w = rows.iter().map(|(k, _)| widgets::text_width(ui, k, sans(13.0, 400))).fold(0.0, f32::max);
-    for (i, (k, v)) in rows.iter().enumerate() {
-        let cy = y + 19.5 / 2.0;
-        widgets::text(ui, &p, pos2(left, cy), Align2::LEFT_CENTER, k, sans(13.0, 400), t.muted);
-        widgets::text(ui, &p, pos2(left + dt_w + 16.0, cy), Align2::LEFT_CENTER, v, sans(13.0, 400), t.text);
-        y += 19.5 + if i + 1 < rows.len() { 6.0 } else { 0.0 };
-    }
-    y += 14.0;
-    if Pill::new("Show folder").icon(icons::FOLDER_OPEN).icon_size(14.0).show_at(ui, pos2(left, y), Align2::LEFT_TOP).clicked() {
-        match project.file.as_ref().and_then(|f| f.parent()) {
-            Some(dir) => {
-                ui.ctx().copy_text(dir.display().to_string());
-                app.notify(format!("Copied the folder's path: {}", dir.display()));
-            }
-            None => app.notify("Show folder isn't wired up yet: this build shows dummy data.".into()),
-        }
-    }
-    y += 34.0 + 18.0 + 20.0 - 3.0 * (1.0 - k);
+    y += 18.0 + 20.0 - 3.0 * (1.0 - k);
 
     ui.allocate_rect(Rect::from_min_max(origin, pos2(pane.right() - bar, y)), Sense::hover());
 }
@@ -457,125 +328,7 @@ fn title_field(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, r
     }
 }
 
-// ---------------------------------------------------------------- theme
-
-fn swatches(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, at: Pos2, w: f32, now: f64) -> f32 {
-    let p = ui.painter().clone();
-    let theme_c = app.editor.properties.pending_theme.map(|(c, _)| c).unwrap_or(project.theme);
-    let custom = !SWATCHES.iter().any(|(_, h)| hex(*h) == theme_c);
-    let (mut x, mut y) = (at.x, at.y);
-    let n = SWATCHES.len() + 1;
-    for i in 0..n {
-        if x + 30.0 > at.x + w + 0.5 {
-            x = at.x;
-            y += 38.0;
-        }
-        let r = Rect::from_min_size(pos2(x, y), vec2(30.0, 30.0));
-        let is_custom = i == SWATCHES.len();
-        let (name, c) = if is_custom { ("Custom colour", theme_c) } else { (SWATCHES[i].0, hex(SWATCHES[i].1)) };
-        let id = ui.scope_id().with(("swatch", i));
-        let resp = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(name);
-        // transform: scale(1.08) on hover, 0.18s --ease, both ways.
-        let hovered = resp.hovered() || (motion::poke(ui) && i == 1);
-        let scale = motion::scalar(ui, id.with("scale"), if hovered { 1.08 } else { 1.0 }, 0.18, motion::ease);
-        let checked = if is_custom { custom } else { c == theme_c };
-        let center = r.center();
-        let rad = 15.0 * scale;
-        // The checked ring replaces the inset hairline; box-shadow can't interpolate
-        // between an inset and an outset list, so it switches at once.
-        if checked {
-            p.circle_filled(center, (15.0 + 4.0) * scale, c);
-            p.circle_filled(center, (15.0 + 2.0) * scale, t.bg);
-        }
-        if is_custom && !custom {
-            conic(&p, center, rad);
-        } else {
-            p.circle_filled(center, rad, c);
-        }
-        if !checked {
-            p.circle_stroke(center, rad - 0.5 * scale, Stroke::new(scale, Color32::from_rgba_unmultiplied(0, 0, 0, 20)));
-        }
-        if checked {
-            icons::paint(&p, icons::icon(icons::CHECK).stroke(3.0), center, 14.0 * scale, Color32::WHITE);
-        } else if is_custom {
-            icons::paint(&p, icons::PIPETTE, center, 14.0 * scale, Color32::WHITE);
-        }
-        if resp.clicked() {
-            let st = &mut app.editor.properties;
-            if is_custom {
-                if st.picker.is_some() {
-                    st.picker = None;
-                } else {
-                    st.picker = Some(theme_c);
-                    ui.ctx().data_mut(|d| {
-                        d.insert_temp(Id::NULL.with("props-picker-at"), pos2(r.left(), r.bottom() + 8.0));
-                        d.insert_temp(Id::NULL.with("props-picker-opened"), now);
-                    });
-                }
-            } else {
-                st.picker = None;
-                st.pending_theme = None;
-                set_theme(app, project.id, c);
-            }
-        }
-        x += 38.0;
-    }
-    y + 30.0
-}
-
-/// `conic-gradient(#e5484d, #d4a22b, #33a36b, #2aa5a0, #4f7fe0, #8b62d9, #e0607e, #e5484d)`.
-fn conic(p: &egui::Painter, c: Pos2, r: f32) {
-    const STOPS: [u32; 8] = [0xe5484d, 0xd4a22b, 0x33a36b, 0x2aa5a0, 0x4f7fe0, 0x8b62d9, 0xe0607e, 0xe5484d];
-    let mut mesh = egui::Mesh::default();
-    let n = 120;
-    let at = |f: f32| {
-        let seg = f * (STOPS.len() - 1) as f32;
-        let k = (seg.floor() as usize).min(STOPS.len() - 2);
-        mix(hex(STOPS[k + 1]), seg - k as f32, hex(STOPS[k]))
-    };
-    // CSS conic gradients start at the top and run clockwise; each wedge has its
-    // own centre vertex so the hub stays crisp.
-    let pt = |f: f32| {
-        let a = f * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
-        c + vec2(a.cos(), a.sin()) * r
-    };
-    for i in 0..n {
-        let (f0, f1) = (i as f32 / n as f32, (i + 1) as f32 / n as f32);
-        let base = mesh.vertices.len() as u32;
-        mesh.colored_vertex(c, at((f0 + f1) / 2.0));
-        mesh.colored_vertex(pt(f0), at(f0));
-        mesh.colored_vertex(pt(f1), at(f1));
-        mesh.add_triangle(base, base + 1, base + 2);
-    }
-    p.add(Shape::mesh(mesh));
-}
-
-/// The shades parts are drawn in, light to dark.
-fn ramp(p: &egui::Painter, _t: &Theme, theme_c: Color32, rect: Rect) {
-    let bright = |c: &Color32| c.r() as u32 + c.g() as u32 + c.b() as u32;
-    let mut list = shades(theme_c, 6);
-    list.sort_by_key(|c| std::cmp::Reverse(bright(c)));
-    let n = list.len() as f32;
-    let seg = rect.width() / n;
-    let rad = rect.height() / 2.0;
-    for (i, c) in list.iter().enumerate() {
-        let r = Rect::from_min_max(pos2(rect.left() + seg * i as f32, rect.top()), pos2(rect.left() + seg * (i as f32 + 1.0), rect.bottom()));
-        let corners = egui::CornerRadius {
-            nw: if i == 0 { rad as u8 } else { 0 },
-            sw: if i == 0 { rad as u8 } else { 0 },
-            ne: if i + 1 == list.len() { rad as u8 } else { 0 },
-            se: if i + 1 == list.len() { rad as u8 } else { 0 },
-        };
-        // Overlap by a hair so no seam shows between segments.
-        let r = if i + 1 < list.len() { r.with_max_x(r.right() + 0.5) } else { r };
-        p.rect_filled(r, corners, *c);
-    }
-}
-
-/// `.edges`: the "Show edges" switch row, bound to the editor's edge overlay.
-fn edges_row(app: &mut App, ui: &mut Ui, t: &Theme, rect: Rect) {
-    switch_row(ui, t, rect, "edges", "Show edges", &mut app.editor.edges);
-}
+// ---------------------------------------------------------------- switch
 
 /// A label with a switch at the right; clicking anywhere on the row flips `on`.
 /// Returns whether it flipped.
@@ -587,7 +340,7 @@ fn switch_row(ui: &mut Ui, t: &Theme, rect: Rect, salt: &str, label: &str, on: &
     }
     let on = *on;
     let p = ui.painter();
-    widgets::text(ui, p, pos2(rect.left(), rect.center().y), Align2::LEFT_CENTER, label, sans(13.5, 600), t.text);
+    widgets::text(ui, p, pos2(rect.left(), rect.center().y), Align2::LEFT_CENTER, label, sans(13.5, 680), t.text);
     let track = Rect::from_min_size(pos2(rect.right() - 26.0, rect.center().y - 8.0), vec2(26.0, 16.0));
     // Track: background 0.25s --ease. Knob: transform 0.3s --spring (overshoots);
     // its fill has no transition and switches with the state.
@@ -602,12 +355,19 @@ fn switch_row(ui: &mut Ui, t: &Theme, rect: Rect, salt: &str, label: &str, on: &
 
 // ---------------------------------------------------------------- canvas
 
+/// The build-volume card's height at width `w`.
+fn card_height(w: f32) -> f32 {
+    let inner_w = w - 2.0 - 24.0;
+    let svg_h = (inner_w * 210.0 / 300.0).min(219.0);
+    let label_h = 18.0 + 6.0 + 38.0;
+    1.0 + 6.0 + svg_h + 4.0 + label_h + 12.0 + 1.0
+}
+
 fn canvas_card(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, at: Pos2, w: f32, now: f64) -> f32 {
     let p = ui.painter().clone();
     let inner_w = w - 2.0 - 24.0;
     let svg_h = (inner_w * 210.0 / 300.0).min(219.0);
-    let label_h = 18.0 + 6.0 + 38.0;
-    let h = 1.0 + 6.0 + svg_h + 4.0 + label_h + 12.0 + 1.0;
+    let h = card_height(w);
     let card = Rect::from_min_size(at, vec2(w, h));
     p.rect(card, cr(18.0), t.bg1, Stroke::new(1.0, t.line), StrokeKind::Inside);
     let svg = Rect::from_min_size(pos2(card.left() + 13.0, card.top() + 7.0), vec2(inner_w, svg_h));
@@ -744,85 +504,4 @@ fn dim_field(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, i: 
             pr.canvas = next;
         }
     }
-}
-
-// ---------------------------------------------------------------- bill of materials
-
-fn fmt_size(d: [f32; 3]) -> String {
-    d.iter().map(|v| if *v >= 100.0 { format!("{v:.0}") } else { format!("{v:.1}") }).collect::<Vec<_>>().join(" × ")
-}
-
-#[allow(clippy::too_many_arguments)]
-fn bom(ui: &mut Ui, t: &Theme, printed: &[data::Part], hw: &[Hardware], left: f32, mut y: f32, w: f32, fade: f32) -> f32 {
-    // `li { animation: fade 180ms var(--ease) }` as the list mounts.
-    let mut p = ui.painter().clone();
-    p.multiply_opacity(fade);
-    let inner = w - 16.0;
-    let row = |ui: &mut Ui, y: &mut f32, key: (usize, usize), qty: String, label: &str, pn: Option<String>, meta: String, tip: &str| {
-        let meta_max = (inner * 0.48).max(0.0);
-        let mg = galley_lh(ui, &meta, sans(11.5, 400), t.muted, meta_max, 11.5 * 1.5, usize::MAX);
-        let item_w = inner - 23.0 - 6.0 - 6.0 - mg.size().x;
-        let lg = galley_lh(ui, label, sans(12.5, 550), t.text, item_w, 12.5 * 1.5, usize::MAX);
-        let pg = pn.map(|s| galley(ui, s, mono(10.5, 400), t.muted));
-        let item_h = lg.size().y + pg.as_ref().map_or(0.0, |_| 1.0 + 10.5 * 1.5);
-        let h = item_h.max(mg.size().y).max(12.5 * 1.5) + 10.0;
-        let r = Rect::from_min_size(pos2(left, *y), vec2(w, h));
-        let mut resp = ui.interact(r, ui.scope_id().with(("bom", key)), Sense::hover());
-        if !tip.is_empty() {
-            resp = resp.on_hover_text(tip);
-        }
-        // background-color 150ms (CSS `ease`), both ways.
-        let hovered = resp.hovered() || (motion::poke(ui) && key == (0, 1));
-        let bg = motion::color(ui, resp.id.with("bg"), if hovered { t.bg2 } else { Color32::TRANSPARENT }, 0.15, motion::css_ease);
-        if bg.a() > 0 {
-            p.rect_filled(r, cr(8.0), bg);
-        }
-        let cy = r.center().y;
-        widgets::text(ui, &p, pos2(r.left() + 8.0, cy), Align2::LEFT_CENTER, &qty, mono(11.5, 400), t.muted);
-        let ix = r.left() + 8.0 + 23.0 + 6.0;
-        let iy = cy - item_h / 2.0;
-        let lh = lg.size().y;
-        put(&p, pos2(ix, iy), Align2::LEFT_TOP, lg);
-        if let Some(pg) = pg {
-            put(&p, pos2(ix, iy + lh + 1.0 + 10.5 * 1.5 / 2.0), Align2::LEFT_CENTER, pg);
-        }
-        // Right-aligned, possibly wrapped meta.
-        let mw = mg.size().x;
-        let mh = mg.size().y;
-        let mut job = (*mg.job).clone();
-        job.halign = egui::Align::RIGHT;
-        let mg = ui.fonts_mut(|f| f.layout_job(job));
-        let _ = mw;
-        p.galley(pos2(r.right() - 8.0, cy - mh / 2.0), mg, t.muted);
-        *y += h;
-    };
-    let group = |ui: &mut Ui, y: &mut f32, key: usize, label: &str| {
-        let r = Rect::from_min_size(pos2(left, *y), vec2(w, 30.0));
-        let resp = ui.interact(r, ui.scope_id().with(("bomg", key)), Sense::hover());
-        let bg = motion::color(ui, resp.id.with("bg"), if resp.hovered() { t.bg2 } else { t.bg1 }, 0.15, motion::css_ease);
-        p.rect_filled(r, cr(8.0), bg);
-        widgets::text(ui, &p, pos2(r.left() + 8.0, r.center().y), Align2::LEFT_CENTER, label, sans(12.0, 600), t.text2);
-        *y += 30.0;
-    };
-    let mut first = true;
-    let mut gap = |y: &mut f32| {
-        if !first {
-            *y += 2.0;
-        }
-        first = false;
-    };
-    for (i, part) in printed.iter().enumerate() {
-        gap(&mut y);
-        let pn = (!part.number.is_empty()).then(|| format!("{} {}", part.number, part.rev));
-        row(ui, &mut y, (0, i), "1×".into(), part.label, pn, format!("{} mm", fmt_size(part.dims)), "");
-    }
-    if !hw.is_empty() {
-        gap(&mut y);
-        group(ui, &mut y, 0, "Hardware");
-    }
-    for (i, h) in hw.iter().enumerate() {
-        gap(&mut y);
-        row(ui, &mut y, (1, i), format!("{}×", h.qty), h.name, None, h.spec.to_string(), h.note);
-    }
-    y
 }

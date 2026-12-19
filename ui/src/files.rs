@@ -43,6 +43,8 @@ struct Prepared {
 const TREE_W: f32 = 230.0;
 const LINE: f32 = 19.2; // 12 px text at line-height 1.6
 
+/// The sample files (screenshot scenes of the old Files tab; no design shows them now).
+#[allow(dead_code)]
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = theme(ui.ctx());
     let files = project_files();

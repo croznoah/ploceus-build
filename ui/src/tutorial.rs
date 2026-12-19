@@ -332,7 +332,7 @@ pub fn show(ctx: &Context, st: &mut TutorialState) -> TutorialOutcome {
         // A plain shadow behind the tour (no blur): it dims the page and swallows clicks.
         ui.allocate_exact_size(screen.size(), Sense::click());
         let dim = if t.dark { 0.6 } else { 0.38 };
-        ui.painter().rect_filled(screen, 0.0, Color32::from_rgba_unmultiplied(8, 10, 14, (dim * op.clamp(0.0, 1.0) * 255.0) as u8));
+        ui.painter().rect_filled(screen, cr(widgets::page_radius(ui.ctx())), Color32::from_rgba_unmultiplied(8, 10, 14, (dim * op.clamp(0.0, 1.0) * 255.0) as u8));
         let c = screen.center().to_vec2();
         let tf = egui::emath::TSTransform::new(c * (1.0 - scale) + vec2(0.0, dy * scale), scale);
         ui.with_visual_transform(tf, |ui| {

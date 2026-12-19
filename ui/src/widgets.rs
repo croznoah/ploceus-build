@@ -1300,3 +1300,31 @@ pub fn selectable_galley(ui: &Ui, p: &Painter, pos: Pos2, g: Arc<egui::Galley>, 
     sub.set_opacity(p.opacity());
     egui::text_selection::LabelSelectionState::label_text_selection(&sub, &resp, pos, g, color, Stroke::NONE);
 }
+
+// ---------------------------------------------------------------- window frame
+
+/// The undecorated window on Linux draws its own rounded corners and shadow: the
+/// page is the window inset by this margin (none when maximized, full screen or
+/// in screenshot runs), and the margin holds the shadow and the resize grips.
+pub const WINDOW_MARGIN: f32 = 12.0;
+/// The window's corner radius.
+pub const WINDOW_RADIUS: f32 = 12.0;
+
+fn frame_id() -> egui::Id {
+    egui::Id::NULL.with("window-frame")
+}
+
+/// This frame's (whole window, page) rects; equal when there is no margin.
+pub fn set_window_frame(ctx: &egui::Context, window: Rect, page: Rect) {
+    ctx.data_mut(|d| d.insert_temp(frame_id(), (window, page)));
+}
+
+pub fn window_frame(ctx: &egui::Context) -> (Rect, Rect) {
+    ctx.data(|d| d.get_temp::<(Rect, Rect)>(frame_id())).unwrap_or((ctx.content_rect(), ctx.content_rect()))
+}
+
+/// The corner radius for anything filling the whole page (0 when the window has no margin).
+pub fn page_radius(ctx: &egui::Context) -> f32 {
+    let (w, p) = window_frame(ctx);
+    if w == p { 0.0 } else { WINDOW_RADIUS }
+}

@@ -97,7 +97,7 @@ impl Ev {
             name: p.name.name.clone(),
             reference: p.modifiers.iter().any(|(k, _)| k.name == "reference"),
             fixed: p.modifiers.iter().any(|(k, _)| k.name == "fixed"),
-            material: p.modifiers.iter().find(|(k, _)| k.name == "material").and_then(|(_, v)| v.as_ref().map(|v| v.name.clone())),
+            material: p.modifiers.iter().find(|(k, _)| k.name == "material").and_then(|(_, v)| v.as_ref().map(|v| v.name.clone())), color: p.modifiers.iter().find(|(k, _)| k.name == "color").and_then(|(_, v)| v.as_ref().map(|v| v.name.clone())),
             body: None,
             features: Vec::new(),
             feats: Vec::new(),

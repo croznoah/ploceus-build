@@ -44,6 +44,8 @@ pub struct Part {
     pub name: &'static str,
     pub reference: bool,
     pub material: Option<String>,
+    /// `color "#e8823a"` in the source; none is drawn in the default blue.
+    pub color: Option<egui::Color32>,
     /// Triangles grouped by face (see `face_ranges`), with smooth per-face normals.
     pub tris: Vec<[Vec3; 3]>,
     pub normals: Vec<[Vec3; 3]>,
@@ -312,6 +314,7 @@ fn part(pm: &panda_eval::PartModel, body: &panda_kernel::Body) -> Part {
         name: intern(&pm.name),
         reference: pm.reference,
         material: pm.material.clone(),
+        color: pm.color.as_deref().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok()).map(crate::theme::hex),
         tris,
         normals,
         tri_face,
@@ -339,6 +342,15 @@ pub fn get(kind: ModelKind) -> Option<Arc<Build>> {
         ModelKind::File { id, rev } => registry().lock().unwrap().get(&(id, rev)).cloned(),
         _ => None,
     }
+}
+
+/// A build of something other than an open file (an old version of a design):
+/// registered under ids of its own, for the views to draw.
+pub fn register(b: Build) -> ModelKind {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x4000_0000);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    put(id, 1, Arc::new(b));
+    ModelKind::File { id, rev: 1 }
 }
 
 fn put(id: u32, rev: u32, b: Arc<Build>) {

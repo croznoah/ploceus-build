@@ -42,44 +42,6 @@ pub struct Project {
     pub file: Option<std::path::PathBuf>,
 }
 
-impl Project {
-    pub fn edited(&self) -> String {
-        ago(self.edited_min)
-    }
-}
-
-pub fn ago(min: u32) -> String {
-    match min {
-        0 => "just now".into(),
-        1 => "1 minute ago".into(),
-        m if m < 60 => format!("{m} minutes ago"),
-        m if m < 120 => "1 hour ago".into(),
-        m if m < 1440 => format!("{} hours ago", m / 60),
-        m if m < 2880 => "1 day ago".into(),
-        m => format!("{} days ago", m / 1440),
-    }
-}
-
-pub struct Template {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub tint: Color32,
-    pub theme: Color32,
-    pub model: ModelKind,
-    pub img: &'static [u8],
-    /// CSS hue-rotate applied to the (orange) template render.
-    pub hue: f32,
-}
-
-pub fn templates() -> Vec<Template> {
-    vec![
-        Template { id: "planter", name: "Fluted planter", tint: hex(0xfce8da), theme: hex(0xe8823a), model: ModelKind::Planter, img: include_bytes!("../assets/templates/planter.png"), hue: 0.0 },
-        Template { id: "stand", name: "Phone stand", tint: hex(0xe2ebfa), theme: hex(0x4f7fe0), model: ModelKind::PhoneStand, img: include_bytes!("../assets/templates/stand.png"), hue: 195.0 },
-        Template { id: "gear", name: "Spur gear", tint: hex(0xe4f1e9), theme: hex(0x33a36b), model: ModelKind::SpurGear, img: include_bytes!("../assets/templates/gear.png"), hue: 128.0 },
-        Template { id: "tray", name: "Desk organizer", tint: hex(0xeee7fa), theme: hex(0x8b62d9), model: ModelKind::Tray, img: include_bytes!("../assets/templates/tray.png"), hue: 240.0 },
-    ]
-}
-
 pub fn projects() -> Vec<Project> {
     let p = |id, title: &str, theme, edited_min, model| Project {
         id,

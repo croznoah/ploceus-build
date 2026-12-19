@@ -14,9 +14,14 @@ pub struct Mesh {
     pub normals: Vec<[Vec3; 3]>,
 }
 
+/// A part drawn without a colour of its own.
+pub const DEFAULT_COLOR: egui::Color32 = egui::Color32::from_rgb(0x4a, 0x6f, 0xa1);
+
 pub struct ModelPart {
     pub name: &'static str,
     pub reference: bool,
+    /// The colour the design gives it; none draws it in `DEFAULT_COLOR`.
+    pub color: Option<egui::Color32>,
     /// (mesh, shade) where shade multiplies the part colour (details like slots are darker).
     pub meshes: Vec<(Mesh, f32)>,
     /// Exact edges (real parts); otherwise feature edges are found from the mesh.
@@ -179,7 +184,7 @@ pub fn feature_edges(meshes: &[&Mesh], angle_deg: f32) -> Vec<[Vec3; 2]> {
 // ---------------------------------------------------------------- the dummy designs
 
 pub fn build(kind: ModelKind) -> Vec<ModelPart> {
-    let part = |name, meshes| ModelPart { name, reference: false, meshes, edges: None, faces: vec![] };
+    let part = |name, meshes| ModelPart { name, reference: false, color: None, meshes, edges: None, faces: vec![] };
     match kind {
         ModelKind::File { .. } => {
             let Some(b) = crate::real::get(kind) else { return vec![] };
@@ -188,6 +193,7 @@ pub fn build(kind: ModelKind) -> Vec<ModelPart> {
                 .map(|p| ModelPart {
                     name: p.name,
                     reference: p.reference,
+                    color: p.color,
                     meshes: vec![(Mesh { tris: p.tris.clone(), normals: p.normals.clone() }, 1.0)],
                     edges: Some(p.edges.clone()),
                     faces: p.face_ranges.clone(),
@@ -230,7 +236,7 @@ pub fn build(kind: ModelKind) -> Vec<ModelPart> {
             vec![
                 part("box", vec![(body, 1.0)]),
                 part("lid", vec![(lid, 1.0), (vents, 0.6)]),
-                ModelPart { name: "downtube", reference: true, meshes: vec![(tube, 1.0)], edges: None, faces: vec![] },
+                ModelPart { name: "downtube", reference: true, color: None, meshes: vec![(tube, 1.0)], edges: None, faces: vec![] },
             ]
         }
         ModelKind::Gearbox => {
