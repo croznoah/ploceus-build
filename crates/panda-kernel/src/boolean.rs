@@ -35,6 +35,16 @@ pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
     Fuse::new(a, b)?.run(op)
 }
 
+/// As `boolean`, where each pair in `touching` (a blend surface and a surface it rolls on)
+/// meets only along curves both bodies already have as edges (the blend's contact curves,
+/// which its tool also carries on a face of that surface): faces on such a pair are not
+/// intersected. The two surfaces touch tangentially there, which marching cannot follow.
+pub fn boolean_touching(a: &Body, b: &Body, op: BoolOp, touching: &[(Surface, Surface)]) -> Result<Body, KernelError> {
+    let mut f = Fuse::new(a, b)?;
+    f.touching = touching.to_vec();
+    f.run(op)
+}
+
 // ---------------------------------------------------------------------------------------
 // Input faces
 
@@ -331,6 +341,8 @@ struct Fuse {
     /// Same-domain face pairs (global indices).
     same_domain: Vec<Vec<usize>>,
     surfaces: [Vec<Surface>; 2],
+    /// Surface pairs that only touch along existing edges (see `boolean_touching`).
+    touching: Vec<(Surface, Surface)>,
 }
 
 impl Fuse {
@@ -366,6 +378,7 @@ impl Fuse {
             sections_on: vec![Vec::new(); nf],
             same_domain: vec![Vec::new(); nf],
             surfaces: [a.surfaces.clone(), b.surfaces.clone()],
+            touching: Vec::new(),
         })
     }
 
@@ -455,6 +468,11 @@ impl Fuse {
             for ib in self.n_a..self.faces.len() {
                 let (fa, fb) = (&self.faces[ia], &self.faces[ib]);
                 if !fa.boxes_overlap(fb) {
+                    continue;
+                }
+                if self.touching.iter().any(|(x, y)| {
+                    (x.same_domain(&fa.surf, TOL) && y.same_domain(&fb.surf, TOL)) || (x.same_domain(&fb.surf, TOL) && y.same_domain(&fa.surf, TOL))
+                }) {
                     continue;
                 }
                 let ts = std::time::Instant::now();

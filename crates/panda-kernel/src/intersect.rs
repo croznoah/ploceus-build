@@ -19,6 +19,12 @@ pub enum Ssi {
 }
 
 pub fn surfaces(a: &Surface, b: &Surface) -> Ssi {
+    // One spline surface shared by two faces (a blend's tool face on the face it rounds).
+    if let (Surface::Spline(x), Surface::Spline(y)) = (a, b)
+        && (std::sync::Arc::ptr_eq(x, y) || x == y)
+    {
+        return Ssi::SameDomain;
+    }
     match closed_form(a, b) {
         Ssi::Unsupported(why) => section(a, b).unwrap_or(Ssi::Unsupported(why)),
         r => r,

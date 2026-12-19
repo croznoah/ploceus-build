@@ -1,0 +1,5 @@
+[
+ {"id": "d-pen-cup", "judge": true, "steps": ["A pen cup with a hexagonal outside that holds at least 400 ml."], "checks": [{"what": "errors"}, {"what": "parts", "range": [1, 1]}]},
+ {"id": "d-sd-tray", "judge": true, "steps": ["A tray that holds 12 SD cards standing on edge, as compact as possible."], "checks": [{"what": "errors"}, {"what": "parts", "range": [1, 1]}]},
+ {"id": "d-spice-jar", "judge": true, "steps": ["A small screw-top spice jar, about 45 mm across, lid and jar both printed.", "The lid is too tight on my printer. Loosen the fit a bit, and make the jar 10 mm taller."], "checks": [{"what": "errors"}, {"what": "parts", "range": [2, 2]}]}
+]

@@ -328,3 +328,42 @@ Still open:
 - Offsets, shells and fillets on spline faces.
 - A tapered rounded rectangle lofted between unequal corner radii has slanted cone corners, which stay splines.
 - Modelled threads take about 3–5 s.
+
+## Round 7: checks on every build (2026-12-18)
+
+New checks that run on every build. Overhangs and supports are left to the slicer.
+- **W0530:** walls under 0.8 mm (two lines of a 0.4 mm nozzle). It is measured straight in from each face against a nearly parallel opposite face, so wedge tips, threads and gear teeth are not counted. The thinnest spot is re-measured on the exact surfaces.
+- **W0531 / W0532:** threads on two parts that share an axis but will not screw together: different pitch, one modelled and one cosmetic, internal smaller than external, under 0.3 mm of clearance, or so loose the flanks barely overlap. A pair that fits gets a note with its clearance.
+- **Measures for `check` lines:** `volume(part)` and `volume(part.feature)` (with an `ml` unit), `width`, `depth`, `height`, `min_wall` and `gap`. Each prints its value whether it passes or fails. The agent's step 1 now turns every measurable requirement into a `check` line, so edits re-test it.
+
+Across all 697 designs, W0530 fires on 10, and every one is real. Examples:
+- a pilot hole 0.4 mm above the bottom of the box;
+- a cable channel 0.5 mm above the base of a phone stand;
+- a USB cutout leaving 0.4 mm of skin under the top of a Pi case;
+- two near-zero slivers left by fillets.
+
+The wall check takes 10–100 ms a build.
+
+Speed (found while testing the threads):
+- **The locked-parts check (W0577)** cast exact rays against every face. On helical thread faces that took 12 s, and over 5 minutes for threads 0.1 mm apart. It now casts rays against the mesh, and the agent's jar and lid went from 23 s to 5.5 s. On the multi-part designs it fires on the same true cases (the fused hinge pin, the Pi cases, the organizers). It no longer fires on 3 false ones: a gear and a collar that slide onto a shaft, and a clip on a cable bundle, where exact rays grazed a bore that the shaft fills exactly. Pairs joined by mating threads are exempt, since they come apart by unscrewing.
+- **The part-overlap check** now runs its exact boolean only when the meshes of the two parts cross, or one lies inside the other. The 34 overlap warnings across the corpus are unchanged, and the whole corpus builds in 127 s, down from 157 s.
+
+Batch ck1 (Sonnet, tasks_checks.json): **3/3, no failed builds**:
+- a hexagonal pen cup holding 400 ml;
+- a compact SD-card tray;
+- a two-step spice-jar edit: loosen the lid's fit and make the jar taller.
+
+Every agent wrote `check` lines without being asked (`volume(cup.cavity) >= 400 ml`, `min_wall(…) >= 1.6`). The jar edit loosened the thread to 1.3 mm of clearance, and the pair note confirms it.
+
+## Round 8: general fillets (2026-12-18)
+
+Merged the fillet subagent's branch (5 commits). It adds general rolling-ball fillets and chamfers on any edge between any two faces, sizes that vary along a chain (`fillet … 1..4`), and exact blend surfaces where the ball runs round a circle or along a line. The full test suite passes (201 tests); the corpus warnings are unchanged and it builds in 129 s.
+
+Batch fl1 (Sonnet, tasks_fillets.json): **2/3**:
+- A lamp base (rounded cone rims): passed on the first build.
+- An L bracket edit (an inside fillet, then chamfered outside edges): passed.
+- A soap dish lofted from a rounded rect to a rounder rect, with every outside edge softened, then a tapered rounding: **failed**.
+  - The cause is a kernel gap. On a loft whose outlines differ in shape, the lines between side faces lean, so the ball has to touch past the end of a side face. That is not built yet, so 16 edges stayed sharp (W0524).
+  - The skill named only the rect-to-circle case, so the agent thought its loft was safe.
+  - Its tapered retry built a 0.02 mm sliver with no error.
+  - Sent back to the fillet subagent as round 2, together with a clearer W0524 and checked workarounds.

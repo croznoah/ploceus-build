@@ -719,6 +719,56 @@ fn spline_spline(a: &SplineCurve, b: &SplineCurve) -> Vec<(f64, f64)> {
             let _ = ok;
             let (da0, da1) = a.domain();
             let (db0, db1) = b.domain();
+            // Curves that touch tangentially: the distance is flat to fourth order there and
+            // Newton crawls, stopping where the gap is under the threshold but well short of
+            // the touch. Minimise the gap along `a` (inside its domain) instead, the foot on
+            // `b` followed locally.
+            let (pa, da) = (a.eval(s), a.deriv(s));
+            let (pb, db) = (b.eval(t), b.deriv(t));
+            if pa.distance(pb) < 1e-5 && da.cross(db).length() < 1e-3 * da.length() * db.length() {
+                let w = a1 - a0;
+                let (mut x0, mut x1) = (s - 0.25 * w, s + 0.25 * w);
+                if !a.closed {
+                    x0 = x0.max(da0);
+                    x1 = x1.min(da1);
+                }
+                let foot = |p: Vec3, mut tt: f64| {
+                    for _ in 0..8 {
+                        let [q, d1, d2] = b.derivs(tt);
+                        let r = q - p;
+                        let den = d1.dot(d1) + r.dot(d2);
+                        if den.abs() < 1e-300 {
+                            break;
+                        }
+                        tt -= r.dot(d1) / den;
+                        if !b.closed {
+                            tt = tt.clamp(db0, db1);
+                        }
+                    }
+                    tt
+                };
+                let gap = |x: f64| {
+                    let p = a.eval(x);
+                    let tt = foot(p, t);
+                    (b.eval(tt).distance(p), tt)
+                };
+                let (mut lo, mut hi) = (x0.min(x1), x0.max(x1));
+                for _ in 0..60 {
+                    let m1 = lo + (hi - lo) * 0.382;
+                    let m2 = lo + (hi - lo) * 0.618;
+                    if gap(m1).0 < gap(m2).0 {
+                        hi = m2;
+                    } else {
+                        lo = m1;
+                    }
+                }
+                let m = 0.5 * (lo + hi);
+                let (g, tt) = gap(m);
+                if g <= pa.distance(pb) {
+                    s = m;
+                    t = tt;
+                }
+            }
             let ina = a.closed || (s >= da0 - 1e-9 && s <= da1 + 1e-9);
             let inb = b.closed || (t >= db0 - 1e-9 && t <= db1 + 1e-9);
             if !(ina && inb) {

@@ -12,7 +12,7 @@ Sweeps and lofts take flat outlines. Any flat shape written without a height is 
 - `slot(20, 6)`, `hex(af: 10)`, `polygon([0, 0], [8, 0], [0, 5])`, `box(10, 4)`
 - `spline([0, 0], [30, -4], [42, 12], [25, 30], [5, 22])`: a smooth closed outline through the points (3 or more, in order round it; it must not cross itself).
 
-A `spline` outline with `h:` is a shape like any other: `blob = spline([0, 0], [30, -4], [42, 12], [25, 30], h: 8)`, `cut spline(…, depth: 3) on body.top`. It cannot be revolved, and fillets along its curved side are not built yet (round the other edges).
+A `spline` outline with `h:` is a shape like any other: `blob = spline([0, 0], [30, -4], [42, 12], [25, 30], h: 8)`, `cut spline(…, depth: 3) on body.top`. It cannot be revolved. Its edges round like any other (`fillet body.top.edges 2`, `fillet outside 1.5`; see `panda-edges`).
 
 # Sweep
 
@@ -91,4 +91,4 @@ screw = add thread(M10, l: 25, real: true) on head.top     // printed thread
 
 # Not built yet
 
-Revolving a spline outline; fillets or chamfers along sweep, loft or spline faces (round other edges, or leave these sharp); lofts between outlines that do not match side for side (other than circles); drafts on outlines with sharp corners between a straight and a curved side, on spline outlines, or on shapes placed `along` a direction.
+Revolving a spline outline; fillets or chamfers on some edges along loft and sweep sides (the outline of a loft from a rounded `rect` to a `circle`, where a swept handle joins a body: see `panda-edges`); lofts between outlines that do not match side for side (other than circles); drafts on outlines with sharp corners between a straight and a curved side, on spline outlines, or on shapes placed `along` a direction.

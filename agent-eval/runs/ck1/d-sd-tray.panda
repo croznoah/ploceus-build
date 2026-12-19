@@ -1,0 +1,18 @@
+design sd_tray "Tray for 12 SD cards standing on edge"
+// SD card 32 x 24 x 2.1 mm. Cards stand on the 24 mm edge, half (16 mm) sticks out to grab.
+// Slot 2.4 wide (0.15/side), 24.6 long, 16 deep; walls 1.6; pitch 4.0; 12 slots.
+
+param n = 12 in 1..24
+param wall = 1.6 in 1.2..3
+let slot_w = 2.4
+let pitch = slot_w + wall
+let len = 24.6
+let depth = 16
+
+part tray material PETG {
+  body  = box(len + 2*wall, n*pitch + wall, h: depth + wall)
+  slots = cut box(len, slot_w, depth) on body.top at grid(1, n, 0, pitch)
+}
+
+check single_solid(tray)
+check min_wall(tray) >= 1.6

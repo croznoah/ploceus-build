@@ -6,6 +6,7 @@
 // Diagnostics are the error type everywhere; they are built rarely and returned by value.
 #![allow(clippy::result_large_err)]
 
+mod checks;
 mod digest;
 mod expr;
 mod freeform;
@@ -70,6 +71,8 @@ pub struct PartModel {
     pub(crate) last_volume: Option<f64>,
     /// Features that added material (the first one included).
     pub(crate) added: Vec<String>,
+    /// Thread features, where they are (for checking that mating threads fit).
+    pub(crate) threads: Vec<checks::ThreadRec>,
 }
 
 pub struct FeatureReport {
@@ -93,6 +96,7 @@ pub enum Status {
     Unsupported,
 }
 
+#[derive(Debug)]
 pub struct CheckReport {
     pub text: String,
     pub pass: Option<bool>,
@@ -239,6 +243,8 @@ fn run(ev: &mut Ev, file: &File, model: &mut Model) {
     let joints = motion::joints(ev, file);
     let moving = motion::check(ev, file, model, &joints);
     motion::locked(ev, file);
+    checks::thin_walls(ev, file);
+    model.notes.extend(checks::thread_pairs(ev, file));
     model.joints = joints;
     screw_paths(ev, file, model);
     let bom = hardware::check(ev, file, model);
@@ -255,7 +261,8 @@ fn run(ev: &mut Ev, file: &File, model: &mut Model) {
     if moving > 0 {
         checked.push(format!("{moving} joint{} through {} range of motion", if moving == 1 { "" } else { "s" }, if moving == 1 { "its" } else { "their" }));
     }
-    let mut not = vec!["strength", "printability", "whether it does its job (render it and check your list)"];
+    checked.push("walls at least 0.8 mm thick".to_string());
+    let mut not = vec!["strength", "overhangs and supports (the slicer's job)", "whether it does its job (write measurable needs as `check` lines; render it and look)"];
     if !has_ref {
         not.insert(0, "fit to anything not modelled (add the phone, board or shaft as a `reference` part)");
     }
@@ -939,6 +946,7 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
     let (mut pairs, mut clashes) = (0, 0);
     let spans: Vec<panda_lang::Span> = file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(p.name.span) } else { None }).collect();
     let n = ev.parts.len().min(spans.len());
+    let mut meshes: Vec<Option<checks::Bvh>> = (0..n).map(|_| None).collect();
     for i in 0..n {
         for j in i + 1..n {
             // Bought objects touching each other are not this design's business.
@@ -950,6 +958,19 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
             let (Some((alo, ahi)), Some((blo, bhi))) = (a.bounds(), b.bounds()) else { continue };
             let gap = 1e-6;
             if alo.x >= bhi.x - gap || blo.x >= ahi.x - gap || alo.y >= bhi.y - gap || blo.y >= ahi.y - gap || alo.z >= bhi.z - gap || blo.z >= ahi.z - gap {
+                continue;
+            }
+            // Apart or only touching by their meshes: no exact intersection to compute.
+            let mesh = |k: usize, m: &mut Vec<Option<checks::Bvh>>| {
+                if m[k].is_none() {
+                    m[k] = ev.parts[k].body.as_ref().map(|b| checks::Bvh::new(panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 })));
+                }
+            };
+            mesh(i, &mut meshes);
+            mesh(j, &mut meshes);
+            if let (Some(ma), Some(mb)) = (&meshes[i], &meshes[j])
+                && !checks::meshes_may_overlap(ma, mb)
+            {
                 continue;
             }
             let Ok(common) = panda_kernel::boolean(a, b, panda_kernel::BoolOp::Intersect) else { continue };

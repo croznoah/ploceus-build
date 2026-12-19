@@ -424,7 +424,13 @@ impl Parser {
             Tok::Ident(w) if w == "fillet" || w == "chamfer" => {
                 let kind = self.ident("fillet or chamfer")?;
                 let edges = self.postfix()?;
-                let size = self.additive()?;
+                let mut size = self.additive()?;
+                // `2..5`: a size that varies along the edges.
+                if self.eat_sym("..") {
+                    let hi = self.additive()?;
+                    let span = size.span.to(hi.span);
+                    size = Expr { kind: ExprKind::Range { lo: Box::new(size), hi: Box::new(hi) }, span };
+                }
                 let clauses = self.clauses()?;
                 FeatureOp::Dress { kind, edges, size, clauses }
             }

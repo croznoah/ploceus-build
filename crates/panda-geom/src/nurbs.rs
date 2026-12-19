@@ -759,9 +759,17 @@ impl SplineSurface {
         Vec2 { x: u, y: v }
     }
 
-    pub fn newton_project(&self, p: Vec3, mut u: f64, mut v: f64) -> (f64, f64) {
+    pub fn newton_project(&self, p: Vec3, u: f64, v: f64) -> (f64, f64) {
+        self.newton_project_past(p, u, v, 0.0)
+    }
+
+    /// Newton projection that may run past an open edge of the domain by `margin` (a fraction
+    /// of the domain), on the end spans' polynomials carried on.
+    pub fn newton_project_past(&self, p: Vec3, mut u: f64, mut v: f64, margin: f64) -> (f64, f64) {
         let (ua, ub) = self.domain_u();
         let (va, vb) = self.domain_v();
+        let (mu, mv) = ((ub - ua) * margin, (vb - va) * margin);
+        let (ua, ub, va, vb) = (ua - mu, ub + mu, va - mv, vb + mv);
         for _ in 0..40 {
             let d = self.derivs(u, v);
             let r = d[0][0] - p;

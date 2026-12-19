@@ -1,0 +1,5 @@
+[
+ {"id": "f-lamp-base", "judge": true, "steps": ["A lamp base: a cone 90 mm across at the bottom tapering to 40 mm at the top, 60 mm tall, with a 10 mm hole down the middle for the cord. Round the top and bottom rims nicely."], "checks": [{"what": "errors"}, {"what": "parts", "range": [1, 1]}]},
+ {"id": "f-soap-dish", "judge": true, "steps": ["A soap dish lofted from a rounded 110x80 rectangle at the bottom to an oval at the top, 25 mm tall, with a shallow pocket on top. Soften every outside edge.", "Make the rounding along the long top edges taper from 1 mm at one end to 4 mm at the other."], "checks": [{"what": "errors"}, {"what": "parts", "range": [1, 1]}]},
+ {"id": "f-bracket-edit", "judge": true, "steps": ["An L bracket, 60 mm legs, 30 mm wide, 5 mm thick, with two M5 holes in each leg.", "Add a 6 mm fillet on the inside corner and chamfer the outside edges 1 mm."], "checks": [{"what": "errors"}, {"what": "parts", "range": [1, 1]}]}
+]

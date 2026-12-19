@@ -12,7 +12,8 @@
 //! Tools along a tangent chain of edges meet on shared end planes and merge cleanly. Tools
 //! of edges meeting at a sharp corner overlap there, and the corner is what both cut.
 
-use crate::boolean::{BoolOp, boolean};
+use crate::boolean::{BoolOp, boolean, boolean_touching};
+use crate::rollball::Size;
 use crate::extrude::{ExtrudeNames, extrude};
 use crate::revolve::{RevolveNames, revolve};
 use crate::uvpoly::{FacePoly, face_loops, point_on_face};
@@ -37,39 +38,64 @@ impl BlendKind {
     }
 }
 
+/// A sharp crease between two curved faces (where two earlier blends meet in a mitre) that
+/// edge `e` runs into at its vertex `v`.
+fn crease_at(b: &Body, e: EdgeId, v: VertexId, picked: &[EdgeId]) -> Option<EdgeId> {
+    (0..b.edges.len() as u32).map(EdgeId).find(|&o| {
+        let oe = &b.edges[o.ix()];
+        o != e && !picked.contains(&o) && (oe.start == v || oe.end == v) && !edge_is_smooth(b, o) && b.edge_faces(o).iter().all(|&f| !flat(b.surface_of(f)))
+    })
+}
+
+/// How far a straight edge's round runs on past its vertex `v` into a crease between two
+/// earlier blends, to cut its way out through them: past the blends' own size.
+fn through_crease(b: &Body, e: EdgeId, v: VertexId, picked: &[EdgeId], size: f64) -> Option<f64> {
+    let o = crease_at(b, e, v, picked)?;
+    let mut r: f64 = 0.0;
+    for f in b.edge_faces(o) {
+        r = r.max(match b.surface_of(f) {
+            Surface::Cylinder { radius, .. } | Surface::Sphere { radius, .. } => *radius,
+            Surface::Torus { minor, .. } => *minor,
+            _ => 2.0 * size,
+        });
+    }
+    Some(2.0 * (r + size) + 1.0)
+}
+
 /// Round (fillet, radius `size`) or bevel (chamfer, setback `size` on both faces) `edges`.
 /// New faces are tagged `<feature>.face`.
 pub fn blend(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: &str) -> Result<Body, KernelError> {
-    if !(size > tol::LINEAR) {
-        return Err(KernelError::new(format!("{} size must be positive (got {size} mm)", kind.name())));
+    blend_sized(b, edges, kind, Size::constant(size), feature)
+}
+
+/// As `blend`, with a size that may vary along each chain of edges (see `Size`).
+pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
+    let small = size.start.min(size.end);
+    if !(small > tol::LINEAR) {
+        return Err(KernelError::new(format!("{} size must be positive (got {} mm)", kind.name(), short(small))));
     }
     if edges.is_empty() {
         return Err(KernelError::new("no edges to blend"));
     }
-    for &e in edges {
-        if let Some(f) = b.edge_faces(e).into_iter().find(|&f| matches!(b.surface_of(f), Surface::Spline(_))) {
-            return Err(KernelError::new(format!("a {} along a spline face ({}) is not built yet", kind.name(), b.faces[f.ix()].tag))
-                .hint("round or bevel the edges before the sweep or loft, or leave this one sharp"));
-        }
+    if size.varies() {
+        // Only the general blend varies its size.
+        return blend_pass(b, edges, kind, size, feature);
     }
+    let size = size.start;
     // An edge that runs into the sharp crease where two earlier blends meet (the mitre of a
-    // rounded outline) would leave that crease standing proud at its end.
+    // rounded outline): its round runs on through them (below), unless the edge is curved,
+    // when the crease would stand proud at its end.
     for &e in edges {
         let ed = &b.edges[e.ix()];
+        if matches!(ed.curve, Curve::Line { .. }) {
+            continue;
+        }
         for v in [ed.start, ed.end] {
-            let crease = (0..b.edges.len() as u32).map(EdgeId).find(|&o| {
-                let oe = &b.edges[o.ix()];
-                o != e
-                    && !edges.contains(&o)
-                    && (oe.start == v || oe.end == v)
-                    && !edge_is_smooth(b, o)
-                    && b.edge_faces(o).iter().all(|&f| !matches!(b.surface_of(f), Surface::Plane { .. }))
-            });
-            if let Some(o) = crease {
+            if let Some(o) = crease_at(b, e, v, edges) {
                 let p = b.vertices[v.ix()].point;
                 let faces: Vec<String> = b.edge_faces(o).iter().map(|&f| b.faces[f.ix()].tag.to_string()).collect();
                 return Err(KernelError::new(format!(
-                    "a {} along an edge that ends where two rounded edges meet at a sharp corner is not built yet: the corner is at ({:.2}, {:.2}, {:.2}), between {}",
+                    "a {} along a curved edge that ends where two rounded edges meet at a sharp corner is not built yet: the corner is at ({:.2}, {:.2}, {:.2}), between {}",
                     kind.name(),
                     p.x,
                     p.y,
@@ -86,15 +112,16 @@ pub fn blend(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: &s
     if kind == BlendKind::Fillet
         && let Some((first, rest)) = corner_split(b, edges)
     {
-        let staged = blend_pass(b, &first, kind, size, feature).and_then(|mid| {
+        let sz = Size::constant(size);
+        let staged = blend_pass(b, &first, kind, sz, feature).and_then(|mid| {
             let next = follow(b, &rest, &mid, feature);
-            if next.is_empty() { Ok(mid) } else { blend_pass(&mid, &next, kind, size, feature) }
+            if next.is_empty() { Ok(mid) } else { blend_pass(&mid, &next, kind, sz, feature) }
         });
         if staged.is_ok() {
             return staged;
         }
     }
-    blend_pass(b, edges, kind, size, feature).map_err(|e| {
+    blend_pass(b, edges, kind, Size::constant(size), feature).map_err(|e| {
         // A picked edge ending at a corner with an unpicked sharp edge (the floor of a
         // sharp-cornered pocket): the blend has to stop on that edge's faces.
         let open_corner = edges.iter().any(|&e| {
@@ -192,11 +219,110 @@ fn follow(old: &Body, rest: &[EdgeId], new: &Body, feature: &str) -> Vec<EdgeId>
     out
 }
 
-/// One pass: a tool per edge, all cut (convex edges) or added (concave) at once.
-fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: &str) -> Result<Body, KernelError> {
+/// Is the surface flat: a plane, or a spline whose control points all lie in one plane?
+pub(crate) fn flat(s: &Surface) -> bool {
+    match s {
+        Surface::Plane { .. } => true,
+        Surface::Spline(sp) => {
+            let p0 = sp.ctrl[0];
+            let far = sp.ctrl.iter().copied().max_by(|a, c| a.distance(p0).total_cmp(&c.distance(p0))).unwrap_or(p0);
+            let d = far - p0;
+            let n = sp.ctrl.iter().map(|&p| d.cross(p - p0)).max_by(|a, c| a.length().total_cmp(&c.length()));
+            match n.and_then(|n| n.try_normalized()) {
+                Some(n) => sp.ctrl.iter().all(|&p| (p - p0).dot(n).abs() < 1e-9),
+                None => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+/// Is this edge one of the exact (analytic) cases: straight between two planes, or round
+/// where a plane meets a cylinder square-on?
+fn analytic(b: &Body, e: EdgeId) -> bool {
+    let edge = &b.edges[e.ix()];
+    let Ok([s1, s2]) = sides(b, e, (edge.t0 + edge.t1) / 2.0) else { return false };
+    match (&edge.curve, b.surface_of(s1.face), b.surface_of(s2.face)) {
+        (Curve::Line { .. }, Surface::Plane { .. }, Surface::Plane { .. }) => true,
+        (Curve::Circle { frame, radius }, a, c) => round_pair(a, c, frame, *radius),
+        _ => false,
+    }
+}
+
+/// One pass: a tool per edge, all cut (convex edges) or added (concave) at once. Chains of
+/// edges with any edge outside the exact cases get one general (rolling-ball) tool each.
+fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     let mut cut: Option<Body> = None;
     let mut add: Option<Body> = None;
+    let mut touching: Vec<(Surface, Surface)> = Vec::new();
+    let mut exact: Vec<EdgeId> = Vec::new();
+    let mut general: Vec<crate::rollball::Chain> = Vec::new();
+    for ch in crate::rollball::chains(b, edges) {
+        if size.varies() || ch.segs.iter().any(|s| !analytic(b, s.edge)) {
+            general.push(ch);
+        } else {
+            exact.extend(ch.segs.iter().map(|s| s.edge));
+        }
+    }
+    // Edges that are in no chain (a face pair the chain walk could not orient) stay exact.
+    for &e in edges {
+        if !exact.contains(&e) && !general.iter().any(|c| c.segs.iter().any(|s| s.edge == e)) {
+            exact.push(e);
+        }
+    }
+    let picked = edges;
+    let general_edges: Vec<EdgeId> = general.iter().flat_map(|c| c.segs.iter().map(|s| s.edge)).collect();
+    let edges: &[EdgeId] = &exact;
+    let sz = size.start;
+    for ch in &general {
+        // Chain ends meeting another picked edge in a mitre: run on past the corner (where
+        // the edge and faces carry on) and trim on the plane halving the corner.
+        let reach = 4.0 * size.start.max(size.end) + 1.0;
+        let mut ext = [0.0, 0.0];
+        let mut trims: Vec<(Vec3, Vec3)> = Vec::new();
+        if !ch.closed {
+            let m = ch.segs.len();
+            for (k, sg) in [(0usize, &ch.segs[0]), (1, &ch.segs[m - 1])] {
+                let ed = &b.edges[sg.edge.ix()];
+                let at = if k == 0 { sg.ta } else { sg.tb };
+                let forward = sg.tb > sg.ta;
+                let v = if (k == 1) == forward { ed.end } else { ed.start };
+                let Ok(sd) = sides(b, sg.edge, at) else { continue };
+                let along = ed.curve.deriv(at).normalized() * if forward { 1.0 } else { -1.0 };
+                let out = if k == 0 { -along } else { along };
+                let mine: Vec<EdgeId> = ch.segs.iter().map(|s| s.edge).collect();
+                let others: Vec<EdgeId> = picked.iter().copied().filter(|o| !mine.contains(o)).collect();
+                if let Some((_, nb, extend)) = mitre_at(b, sg.edge, &sd, v, out, &others, |_| true) {
+                    if extend {
+                        ext[k] = reach;
+                    }
+                    trims.push((b.vertices[v.ix()].point, nb));
+                } else if let Some(run) = through_crease(b, sg.edge, v, picked, size.start.max(size.end)) {
+                    ext[k] = run;
+                }
+            }
+        }
+        let tools = crate::rollball::chain_tools(b, ch, kind, size, feature, ext)?;
+        for tool in tools {
+            let mut tool = tool;
+            for &(vp, nb) in &trims {
+                let x = nb.any_perpendicular().normalized();
+                let hf = Frame { origin: vp, x, y: nb.cross(x), z: nb };
+                let span = tool.body.bounds().map_or(1.0, |(lo, hi)| (hi - lo).length());
+                let big = 4.0 * (span + reach);
+                let half = extrude(&hf, &Profile::rect(big, big), big, &ExtrudeNames::new("trim"))?;
+                tool.body = boolean(&tool.body, &half, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
+            }
+            touching.extend(tool.touching.iter().cloned());
+            let acc = if tool.convex { &mut cut } else { &mut add };
+            *acc = Some(match acc.take() {
+                None => tool.body,
+                Some(t) => boolean_touching(&t, &tool.body, BoolOp::Union, &touching).map_err(|e| corner(e, kind))?,
+            });
+        }
+    }
     for e in chain_order(b, edges) {
+        let size = sz;
         let ed = &b.edges[e.ix()];
         // Where the next picked edge round a corner turns back across the tools' side (the
         // rim of a rectangular hole, the foot of a rectangular boss), the two tools meet in
@@ -206,11 +332,13 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: &
         let mut trims: Vec<(Vec3, Vec3)> = Vec::new();
         if matches!(ed.curve, Curve::Line { .. }) {
             for (k, v) in [ed.start, ed.end].into_iter().enumerate() {
-                if let Some((_, nb, extend)) = mitre_partner(b, e, k, v, edges) {
+                if let Some((_, nb, extend)) = mitre_partner(b, e, k, v, picked, &general_edges) {
                     if extend {
                         ext[k] = reach;
                     }
                     trims.push((b.vertices[v.ix()].point, nb));
+                } else if let Some(run) = through_crease(b, e, v, picked, size) {
+                    ext[k] = run;
                 }
             }
         }
@@ -222,25 +350,24 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: &
             let half = extrude(&hf, &Profile::rect(big, big), big, &ExtrudeNames::new("trim"))?;
             tool = boolean(&tool, &half, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
         }
-        if std::env::var_os("PANDA_BLEND_DEBUG").is_some() {
-            eprintln!("blend edge {} {:?} {:?}..{:?} ext {:?}", e.ix(), matches!(ed.curve, Curve::Line { .. }), ed.curve.eval(ed.t0), ed.curve.eval(ed.t1), ext);
-        }
         let acc = if convex { &mut cut } else { &mut add };
         *acc = Some(match acc.take() {
             None => tool,
-            Some(t) => boolean(&t, &tool, BoolOp::Union).map_err(|e| corner(e, kind))?,
+            Some(t) => boolean_touching(&t, &tool, BoolOp::Union, &touching).map_err(|e| corner(e, kind))?,
         });
     }
+    let size = sz;
     let mut out = b.clone();
     if let Some(t) = cut {
-        out = boolean(&out, &t, BoolOp::Subtract).map_err(|e| too_big(corner(e, kind), kind, size))?;
+        out = boolean_touching(&out, &t, BoolOp::Subtract, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
     }
     if let Some(t) = add {
-        out = boolean(&out, &t, BoolOp::Union).map_err(|e| too_big(corner(e, kind), kind, size))?;
+        out = boolean_touching(&out, &t, BoolOp::Union, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
     }
     // Blends on two edges of a face narrower than both together eat the face between them:
     // the rounds then meet in a sharp ridge instead of running into the face. Refuse that,
     // naming a point between the two edges.
+    let edges = picked;
     for &e in edges {
         for f in b.edge_faces(e) {
             let tag = &b.faces[f.ix()].tag;
@@ -361,6 +488,22 @@ fn fits(b: &Body, e: EdgeId, kind: BlendKind, size: f64, theta: f64, axis_room: 
     if let Some((room, f)) = worst {
         let [s1, s2] = sides(b, e, (ed.t0 + ed.t1) / 2.0)?;
         let other = if s1.face == f { s2.face } else { s1.face };
+        if let Some((af, r)) = axis_room
+            && af == f
+            && (room - r).abs() <= 1e-9 * (1.0 + r)
+        {
+            // Round the inside of a corner tighter than the blend: no room to turn.
+            return Err(KernelError::new(format!(
+                "a {} of {} mm does not fit on the edge between {} and {}: the edge turns round a corner of radius {} mm, tighter than the {}",
+                kind.name(),
+                short(size),
+                b.faces[f.ix()].tag,
+                b.faces[other.ix()].tag,
+                short(r),
+                kind.name()
+            ))
+            .hint(format!("the largest {} that fits there is just under {} mm (round the corner more first, or use a smaller {})", kind.name(), short(largest(room)), kind.name())));
+        }
         return Err(KernelError::new(format!(
             "a {} of {} mm does not fit on the edge between {} and {}: {} is only {} mm wide there",
             kind.name(),
@@ -421,7 +564,7 @@ pub fn edge_is_sharp_outside(b: &Body, e: EdgeId) -> bool {
 
 /// The two faces of an edge, each with its outward normal at the edge and the direction
 /// that leads from the edge into the face.
-struct Side {
+pub(crate) struct Side {
     face: FaceId,
     normal: Vec3,
     inward: Vec3,
@@ -533,22 +676,32 @@ fn edge_tool(b: &Body, e: EdgeId, ext: [f64; 2], trimmed: bool, kind: BlendKind,
 /// If straight edge `e` ends (end `k`: 0 start, 1 end) at `v` on a corner where another
 /// picked straight edge `o` turns back across the region the tools live in (or, for inside
 /// edges, turns in): `o`, the normal of the half-space to trim `e`'s tool with, and whether
-/// the tool must first run on past the corner.
-fn mitre_partner(b: &Body, e: EdgeId, k: usize, v: VertexId, picked: &[EdgeId]) -> Option<(EdgeId, Vec3, bool)> {
+/// the tool must first run on past the corner. Partners in `lax` (edges with a general
+/// blend) may be any curve between any faces.
+fn mitre_partner(b: &Body, e: EdgeId, k: usize, v: VertexId, picked: &[EdgeId], lax: &[EdgeId]) -> Option<(EdgeId, Vec3, bool)> {
     let ed = &b.edges[e.ix()];
     let at = if k == 0 { ed.t0 } else { ed.t1 };
     let [s1, s2] = sides(b, e, at).ok()?;
     if !matches!((b.surface_of(s1.face), b.surface_of(s2.face)), (Surface::Plane { .. }, Surface::Plane { .. })) {
         return None;
     }
-    let convex = (s1.inward + s2.inward).dot(s1.normal) < 0.0;
     let dir = ed.curve.deriv(at).normalized();
     let out = if k == 0 { -dir } else { dir };
+    mitre_at(b, e, &[s1, s2], v, out, picked, |o| lax.contains(&o))
+}
+
+/// At a corner `v` where a blend along `e` (between the faces of `sd`) ends, heading `out`
+/// of its edge: the picked edge it meets in a mitre, the trim plane's normal, and whether
+/// the tool runs on past the corner (see `mitre_partner`). `any(o)`: partner `o` may be any
+/// curve between any faces, not only a straight edge with a flat face beyond.
+fn mitre_at(b: &Body, e: EdgeId, sd: &[Side; 2], v: VertexId, out: Vec3, picked: &[EdgeId], any: impl Fn(EdgeId) -> bool) -> Option<(EdgeId, Vec3, bool)> {
+    let [s1, s2] = sd;
+    let convex = (s1.inward + s2.inward).dot(s1.normal) < 0.0;
     let faces = [s1.face, s2.face];
     let normals = [s1.normal, s2.normal];
     for &o in picked {
         let oe = &b.edges[o.ix()];
-        if o == e || !(oe.start == v || oe.end == v) || oe.start == oe.end || !matches!(oe.curve, Curve::Line { .. }) {
+        if o == e || !(oe.start == v || oe.end == v) || oe.start == oe.end || !(any(o) || matches!(oe.curve, Curve::Line { .. })) {
             continue;
         }
         let of = b.edge_faces(o);
@@ -561,7 +714,7 @@ fn mitre_partner(b: &Body, e: EdgeId, k: usize, v: VertexId, picked: &[EdgeId]) 
         }
         let Some(&f) = of.iter().find(|&&f| f != faces[common[0]]) else { continue };
         let s = b.surface_of(f);
-        if !matches!(s, Surface::Plane { .. }) {
+        if !any(o) && !matches!(s, Surface::Plane { .. }) {
             continue;
         }
         let p = b.vertices[v.ix()].point;

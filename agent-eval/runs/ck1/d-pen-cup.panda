@@ -1,0 +1,16 @@
+design pen_cup "Hexagonal pen cup, >= 400 ml"
+// Needs: hexagonal outside, capacity >= 400 ml, closed floor, walls >= 1.6, stands flat.
+
+param af = 80 in 60..120
+param height = 100 in 60..160
+param wall = 3 in 1.6..6
+param floor_t = 3 in 2..8
+
+part cup material PETG {
+  body = hex(af: af, h: height)
+  cavity = cut pocket(inset: wall, depth: height - floor_t) on body.top
+}
+
+check volume(cup.cavity) >= 400 ml
+check min_wall(cup) >= 1.6
+check single_solid(cup)

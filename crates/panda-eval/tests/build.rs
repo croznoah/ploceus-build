@@ -131,6 +131,32 @@ fn fillets_and_chamfers_on_selected_edges() {
     close(p.features[3].volume.unwrap(), plate - ring);
 }
 
+/// `fillet <edges> lo..hi`: the size runs from `lo` at the chain's -x (-y, -z) end to `hi`
+/// at the other. Per unit length a fillet of radius r takes (1 - pi/4) r^2, so a radius
+/// running 1 to 3 along 40 mm takes (1 - pi/4) 40 (1 + 3 + 9) / 3; 3 to 1 takes the same.
+#[test]
+fn fillet_size_ranges() {
+    let src = "part a {\n  body = box(40, 30, h: 20)\n  r = fillet body.top.edges(along: x) 1..3\n}\npart b {\n  body = box(40, 30, h: 20)\n  r = fillet body.top.edges(along: x) 3..1\n}\npart c {\n  body = box(40, 30, h: 20)\n  r = chamfer body.top.edges(along: y) 0.5..2\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert_eq!(m.errors(), 0, "{r}");
+    let fillet = 2.0 * (1.0 - PI / 4.0) * 40.0 * 13.0 / 3.0;
+    close(volume(&m, "a"), 40.0 * 30.0 * 20.0 - fillet);
+    close(volume(&m, "b"), 40.0 * 30.0 * 20.0 - fillet);
+    // A chamfer of setback s takes s^2 / 2 per unit length: 30 (0.25 + 1 + 4) / 6 per edge.
+    close(volume(&m, "c"), 40.0 * 30.0 * 20.0 - 2.0 * 30.0 * (0.25 + 1.0 + 4.0) / 6.0);
+    assert_eq!(m.parts[0].features[1].summary, "fillet 1..3 on 2 edges");
+}
+
+#[test]
+fn fillet_size_range_errors() {
+    let src = "part a {\n  post = cylinder(d: 20, h: 10)\n  r = fillet post.top.edges 1..2\n}\npart b {\n  body = box(40, 30, h: 20)\n  r = fillet outside 1..2\n}";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert!(r.contains("needs a start and an end") && r.contains("close in a loop"), "{r}");
+    assert!(r.contains("`fillet outside` takes one size, not a range"), "{r}");
+}
+
 #[test]
 fn edge_selection_errors() {
     let src = "part p {\n  a = box(20, 10, h: 5)\n  b = add cylinder(d: 4, h: 3) on a.top\n  c = fillet a.topp.edges 1\n  d = fillet edges(b.top, a.bottom) 1\n  e = fillet a.top 30\n}\n";
@@ -820,4 +846,47 @@ fn locked_parts_are_reported() {
     let loose = base.replace("  pin = add cylinder(d: 5, h: 32) at {x: -16, y: 0, z: 14} along +x\n", "");
     let r = panda_eval::digest(&evaluate(&loose), &loose, "t.panda");
     assert!(!r.contains("W0577"), "{r}");
+}
+
+/// Walls thinner than two nozzle lines are reported with where they are; `min_wall` measures
+/// on the exact surfaces; other measures feed `check` lines.
+#[test]
+fn thin_walls_and_measures() {
+    let cup = |d_in: f64| format!("part cup {{\n  body = cylinder(d: 60, h: 80)\n  cavity = cut cylinder(d: {d_in}, depth: 78) on body.top\n}}\ncheck min_wall(cup) >= 1.2\ncheck volume(cup.cavity) >= 150 ml\ncheck height(cup) <= 100\n");
+    let thin = cup(59.0);
+    let m = evaluate(&thin);
+    let r = panda_eval::digest(&m, &thin, "t.panda");
+    assert!(r.contains("W0530") && r.contains("0.5 mm thick between `body.side` and `cavity.side`"), "{r}");
+    assert_eq!(m.checks[0].pass, Some(false), "{:?}", m.checks[0]);
+    assert!(m.checks[0].detail.contains("is 0.5 mm"), "{:?}", m.checks[0]);
+    // 59 mm across, 78 deep: 213.25 ml.
+    assert_eq!(m.checks[1].pass, Some(true));
+    assert!(m.checks[1].detail.contains(&format!("({} ml)", ((PI * 29.5 * 29.5 * 78.0) / 100.0).round() / 10.0)), "{:?}", m.checks[1]);
+    assert_eq!(m.checks[2].pass, Some(true));
+    let ok = cup(56.0);
+    let m = evaluate(&ok);
+    let r = panda_eval::digest(&m, &ok, "t.panda");
+    assert!(!r.contains("W0530"), "{r}");
+    assert!(m.checks.iter().all(|c| c.pass == Some(true)), "{:?}", m.checks);
+    // Two blocks 3 mm apart.
+    let g = "part a {\n  b = box(10, 10, h: 10)\n}\npart c {\n  b = box(10, 10, h: 10) at {x: 13, y: 0, z: 0}\n}\ncheck gap(a, c) >= 2.9\n";
+    let m = evaluate(g);
+    assert_eq!(m.checks[0].pass, Some(true), "{:?}", m.checks[0]);
+    assert!(m.checks[0].detail.contains("is 3 mm"), "{:?}", m.checks[0]);
+}
+
+/// Threads on two parts that share an axis: pitches, kinds and clearance are checked.
+#[test]
+fn mating_threads_are_checked() {
+    let jar = |lid: &str| format!("part jar {{\n  body = cylinder(d: 30, h: 20)\n  neck = add thread(d: 20, pitch: 2.5, l: 8, real: true) on body.top\n}}\npart lid {{\n  cap = cylinder(d: 30, h: 10) at {{x: 0, y: 0, z: 20}}\n  tap = cut {lid} on cap.bottom\n}}\n");
+    let r = |src: &str| panda_eval::digest(&evaluate(src), src, "t.panda");
+    let pitch = jar("thread(d: 20.6, pitch: 2, depth: 8, real: true)");
+    assert!(r(&pitch).contains("W0531") && r(&pitch).contains("different pitches"), "{}", r(&pitch));
+    let cosmetic = jar("thread(d: 20.6, pitch: 2.5, depth: 8)");
+    assert!(r(&cosmetic).contains("W0531") && r(&cosmetic).contains("`lid.tap` is cosmetic"), "{}", r(&cosmetic));
+    let tight = jar("thread(d: 20.1, pitch: 2.5, depth: 8, real: true)");
+    assert!(r(&tight).contains("W0532") && r(&tight).contains("bind or fuse"), "{}", r(&tight));
+    let good = jar("thread(d: 20.6, pitch: 2.5, depth: 8, real: true)");
+    let rg = r(&good);
+    assert!(!rg.contains("W053") && rg.contains("screw together: 0.6 mm clearance"), "{rg}");
 }

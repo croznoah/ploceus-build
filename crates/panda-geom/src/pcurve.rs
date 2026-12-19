@@ -99,7 +99,17 @@ impl PCurve {
             &PCurve::Line { origin, dir } => origin + dir * t,
             &PCurve::Circle { center, ax, ay } => center + ax * t.cos() + ay * t.sin(),
             PCurve::OnSurface { curve, surf, t_c, uv_c, slope, vslope, track } => {
-                let mut uv = surf.project(curve.eval(t));
+                let p = curve.eval(t);
+                // On a spline, from the track's guess: a local projection, not a search of the
+                // whole surface (taken when it lands on the curve's point).
+                if let (Surface::Spline(sp), Some(tr)) = (surf, track) {
+                    let g = tr.at(t);
+                    let (u, v) = sp.newton_project(p, g.x, g.y);
+                    if sp.eval(u, v).distance(p) <= 1e-6 {
+                        return v2(u, v);
+                    }
+                }
+                let mut uv = surf.project(p);
                 let want = match track {
                     Some(tr) => tr.at(t),
                     None => v2(uv_c.x + slope * (t - t_c), uv_c.y + vslope * (t - t_c)),

@@ -55,6 +55,27 @@ impl Ev {
                     return CheckReport { text, pass: None, detail: format!("`{n}` is not evaluated yet") };
                 }
             }
+        // A measure compared with a value: `min_wall(box) >= 1.6`, `volume(mug.cavity) >= 350 ml`.
+        if let ExprKind::Binary { op, lhs, rhs } = &e.kind
+            && let ExprKind::Call { callee, args } = &lhs.kind
+            && let ExprKind::Name(n) = &callee.kind
+            && crate::checks::MEASURES.contains(&n.as_str())
+        {
+            let (v, dim) = match self.measure(n, args) {
+                Ok(m) => m,
+                Err(why) => return CheckReport { text, pass: None, detail: why },
+            };
+            let shown = if dim == Dim::VOLUME {
+                format!("{} is {} mm³ ({} ml)", check_text(lhs), trim(v.round()), trim((v / 100.0).round() / 10.0))
+            } else {
+                format!("{} is {}", check_text(lhs), panda_lang::units::show(v, dim))
+            };
+            return match self.eval(rhs, None, false).and_then(|r| binary(*op, Value::Num(v, Some(dim)), r, e.span)) {
+                Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: shown },
+                Ok(_) => CheckReport { text, pass: None, detail: "a check compares with <, <=, >, >= or ==".into() },
+                Err(_) => CheckReport { text, pass: None, detail: format!("{shown}; compare it with a value in the same unit (mm, mm3, ml)") },
+            };
+        }
         if let ExprKind::Binary { lhs, .. } = &e.kind
             && let ExprKind::Call { callee, .. } = &lhs.kind
                 && let ExprKind::Name(n) = &callee.kind

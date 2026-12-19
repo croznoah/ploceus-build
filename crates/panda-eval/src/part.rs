@@ -5,7 +5,7 @@ use crate::expr::{R, as_len};
 use crate::value::{EdgeSel, FaceSel, Head, PartRef, ShapeKind, Value};
 use crate::{Ev, FeatInfo, FeatureReport, Fail, Inst, PartModel, Status};
 use panda_geom::{Frame, Vec3, v2, v3};
-use panda_kernel::{BlendKind, BoolOp, Body, EdgeId, ExtrudeNames, ProfileLoop, RevolveNames, RoundPlace, Seg, revolve, FaceId, FacePlace, Profile, Tag, blend, boolean, edge_is_smooth, extrude, face_place, mass_props, ray_hits, round_place};
+use panda_kernel::{BlendKind, BoolOp, Body, Size, blend_sized, EdgeId, ExtrudeNames, ProfileLoop, RevolveNames, RoundPlace, Seg, revolve, FaceId, FacePlace, Profile, Tag, blend, boolean, edge_is_smooth, extrude, face_place, mass_props, ray_hits, round_place};
 use panda_lang::Diag;
 use panda_lang::ast::{Clause, ExprKind, Feature, FeatureOp, Mode, Part};
 use panda_lang::diag::{Span, suggest};
@@ -47,6 +47,7 @@ impl Ev {
             last_extent: None,
             last_volume: None,
             added: Vec::new(),
+            threads: Vec::new(),
         };
         for f in &p.features {
             let t = Instant::now();
@@ -481,6 +482,11 @@ impl Ev {
                 // going in (turned over about its x axis).
                 // A sweep or loft on a round face starts that much lower, so it meets it.
                 let sunk = if matches!(sh.kind, ShapeKind::Freeform(_)) && t.round.is_some() && !cutting { Frame { origin: fr.origin - fr.z * sag, ..fr } } else { fr };
+                if let ShapeKind::Freeform(spec) = &sh.kind
+                    && let crate::freeform::Spec::Thread { d, pitch, len, real, size } = spec.as_ref()
+                {
+                    pm.threads.push(crate::checks::ThreadRec::new(name, size, *d, *pitch, *real, cutting, &fr, sh.h.unwrap_or(*len)));
+                }
                 cb.placed(&if cutting && !fit { fr.flipped() } else { sunk })
             } else if cutting {
                 let revolved = matches!(sh.kind, ShapeKind::Revolve { .. } | ShapeKind::Ball { .. } | ShapeKind::Dome { .. });
@@ -932,8 +938,25 @@ impl Ev {
         if let Some(c) = clauses.first() {
             return Err(Fail::D(Diag::error("E0530", format!("`{kind}` takes no `{}`", c.kw.name), c.kw.span).fix(format!("write `{name} = {kind} <edges> <size>`"))));
         }
-        let sv = self.eval(size, Some(pm), false)?;
-        let size_mm = as_len(&sv, size.span)?;
+        // `lo..hi`: from lo to hi along the edges.
+        let (size_lo, size_hi) = match &size.kind {
+            panda_lang::ast::ExprKind::Range { lo, hi } => {
+                let a = as_len(&self.eval(lo, Some(pm), false)?, lo.span)?;
+                let z = as_len(&self.eval(hi, Some(pm), false)?, hi.span)?;
+                if matches!(&edges.kind, panda_lang::ast::ExprKind::Name(n) if n == "outside") {
+                    return Err(Fail::D(
+                        Diag::error("E0543", format!("`{kind} outside` takes one size, not a range"), size.span)
+                            .fix(format!("give one size (`{kind} outside {}`), or pick the edges to vary along (`{kind} body.top.edges(along: x) {}..{}`)", trim(a.max(z)), trim(a), trim(z))),
+                    ));
+                }
+                (a, z)
+            }
+            _ => {
+                let v = as_len(&self.eval(size, Some(pm), false)?, size.span)?;
+                (v, v)
+            }
+        };
+        let size_mm = size_lo.max(size_hi);
         if kind == "shell" {
             return self.shell(pm, name, edges, size_mm, span);
         }
@@ -1000,7 +1023,7 @@ impl Ev {
             }
         }
         let k = if kind == "fillet" { BlendKind::Fillet } else { BlendKind::Chamfer };
-        let new_body = blend(body, &ids, k, size_mm, name).map_err(|e| {
+        let new_body = blend_sized(body, &ids, k, Size { start: size_lo, end: size_hi }, name).map_err(|e| {
             if e.message.contains("not built yet") {
                 // Not built: the part lacks something asked for, so it counts as an error.
                 let mut d = Diag::error("E0904", e.message, edges.span);
@@ -1048,7 +1071,8 @@ impl Ev {
         pm.body = Some(new_body);
         pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z) }] });
         let n = ids.len();
-        Ok(format!("{kind} {} on {n} edge{}{breakdown}", trim(size_mm), if n == 1 { "" } else { "s" }))
+        let shown_size = if size_lo == size_hi { trim(size_mm) } else { format!("{}..{}", trim(size_lo), trim(size_hi)) };
+        Ok(format!("{kind} {shown_size} on {n} edge{}{breakdown}", if n == 1 { "" } else { "s" }))
     }
 
     /// Build a component for these arguments (once; later uses reuse the body), in its own
@@ -1395,6 +1419,8 @@ impl Ev {
                             format!("no room: {}", w.trim_end_matches(" there"))
                         } else if e.message.contains("zero thickness") {
                             "no room: the rounds on either side would meet".to_string()
+                        } else if e.message.contains("leans away from the edge") {
+                            "not built yet: the line between the faces beside it leans away from it".to_string()
                         } else if e.message.contains("not built yet") {
                             "a corner the kernel cannot round yet".to_string()
                         } else {
@@ -1454,7 +1480,12 @@ impl Ev {
             }
         }
         if !body.faces.iter().any(|f| f.tag.feature == name) {
-            return Err(Fail::D(Diag::error("E0520", format!("no outside edge could be rounded with a {kind} of {}", trim(size)), span).fix(&format!("try a smaller {kind}"))));
+            let fix = if !skipped.is_empty() && skipped.iter().all(|(_, why)| !why.contains("no room")) {
+                format!("the kernel cannot round these edges yet (see the warning): leave the {kind} out, or pick other edges")
+            } else {
+                format!("try a smaller {kind}")
+            };
+            return Err(Fail::D(Diag::error("E0520", format!("no outside edge could be rounded with a {kind} of {}", trim(size)), span).fix(&fix)));
         }
         let centroid = mass_props(&body).centroid;
         pm.body = Some(body);

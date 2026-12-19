@@ -42,6 +42,18 @@ pub fn rule20() -> &'static (Vec<f64>, Vec<f64>) {
     R.get_or_init(|| rule(20))
 }
 
+/// The 8-point rule, computed once: exact for polynomials up to degree 15.
+pub fn rule8() -> &'static (Vec<f64>, Vec<f64>) {
+    static R: OnceLock<(Vec<f64>, Vec<f64>)> = OnceLock::new();
+    R.get_or_init(|| rule(8))
+}
+
+/// The 10-point rule, computed once: exact for polynomials up to degree 19.
+pub fn rule10() -> &'static (Vec<f64>, Vec<f64>) {
+    static R: OnceLock<(Vec<f64>, Vec<f64>)> = OnceLock::new();
+    R.get_or_init(|| rule(10))
+}
+
 /// Integrate f over [a, b] with the 20-point rule on `pieces` equal sub-intervals.
 pub fn integrate(a: f64, b: f64, pieces: usize, mut f: impl FnMut(f64) -> f64) -> f64 {
     let (x, w) = rule20();

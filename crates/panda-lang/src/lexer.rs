@@ -24,7 +24,7 @@ pub struct Token {
 const SYMS: &[&str] = &["..", "<=", ">=", "==", "!=", "=", "(", ")", "{", "}", "[", "]", ",", ":", ".", "+", "-", "*", "/", "@", "<", ">"];
 
 /// Unit words that bind to a preceding number literal.
-pub const UNITS: &[&str] = &["mm", "cm", "m", "inch", "deg", "rad", "mm2", "cm2", "mm3", "cm3"];
+pub const UNITS: &[&str] = &["mm", "cm", "m", "inch", "deg", "rad", "mm2", "cm2", "mm3", "cm3", "ml"];
 
 pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
     let b = src.as_bytes();

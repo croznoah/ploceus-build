@@ -56,7 +56,8 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 | E0329 | a `gear` that cannot be made (fewer than 6 teeth, module too big, pressure angle outside 5–35deg) | more teeth or a smaller module |
 | E0537 | the round-face spot gives no direction (a point on the axis), or both `angle` and across-axis coordinates | give one of them |
 | E0514 / E0532 in a fillet or chamfer | the edge selector names a missing face, or matches no sharp edges | see `panda-edges`; `body.top.edges`, `body.edges(along: z)`, `edges(a, b)` |
-| E0520 "does not fit" | a fillet or chamfer is bigger than the face beside the edge | use a size under the largest one the hint gives |
+| E0520 "does not fit" | a fillet or chamfer is bigger than the face beside the edge, or than the corner it runs round | use a size under the largest one the hint gives |
+| E0543 | `fillet outside` (or `chamfer outside`) given a size range `lo..hi` | give one size, or pick the edges to vary along: `fillet body.top.edges(along: x) 1..4` |
 | W0510 | feature does not change the part | a cut that misses, or an add inside the body: check `on`, `at` and the depth |
 | W0511 | added shape is not connected | it floats: place it on a face of the part |
 | W0512 | an `at` coordinate is off the face the feature is placed on, so it was dropped | on a face give only the coordinates across it; to start away from a face, leave out `on` and give x, y and z |
@@ -67,6 +68,9 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 | W0523 | a pocket breaks out through a side: its face's outline taken straight down leaves the body where the sides lean in | hollow a tapered or domed body with `shell <open face> <wall>`; or a larger inset or shallower depth |
 | W0520 | two parts fill the same space (where and how much is given) | parts are placed where they are assembled: move one, add clearance, or `spin` a gear half a tooth |
 | W0521 | screws joining parts cross an air gap before they reach material to thread into | a post or boss under each hole, reaching the other part, with a tap hole |
+| W0530 | a wall thinner than 0.8 mm (two lines of a 0.4 mm nozzle) between two opposite faces, with where and which faces | thicken it to 1.2 mm or more; often a hole or pocket placed too close to an outside face or too deep for the floor under it |
+| W0531 | threads on two parts share an axis but will not screw together: different pitches, or one modelled and one cosmetic | same pitch on both; `real: true` on both when both are printed |
+| W0532 | mating threads with the wrong clearance: internal smaller than external, too tight to print (under 0.3 mm on the diameter), or so loose the flanks barely overlap | for printed threads make the internal one 0.4 to 0.8 mm larger in diameter |
 | E0570–E0576 | a `sweep`, `loft`, `spline`, `path`, `helix` or `thread` given the wrong things (a 3D point where a 2D one goes, a path that is not one, too few outlines or points, a sharp path corner, an unknown thread size) | follow the fix line; see `panda-freeform` |
 | E0577 | `draft` not an angle, or outside 0–30 degrees | `draft 3` |
 | E0907 | warning: `draft` on a shape that cannot take one yet (a revolve, sphere, hole, component, sweep; or placed `along`) | leave out the draft, or build the shape as a loft |
@@ -74,4 +78,4 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 
 # Not built yet
 
-Accepted but skipped with an E09xx warning: a fillet along edges that run into the crease between two earlier fillets (E0904: blend in the other order, or all of a corner's edges in one fillet; see `panda-edges`), cones with a pointed tip (E0905), and the clauses `repeat`, `mirror`, `align`, `joint`, `nut`. Not in the language yet: sketch constraints, revolving a spline outline, fillets or chamfers along sweep, loft or spline faces, tilted countersinks, counterbores and cones, placing on spheres or tori, assemblies. Sweeps, lofts, splines, drafts and threads are in `panda-freeform`. Build what you can and tell the user what is missing.
+Accepted but skipped with an E09xx warning: a fillet along some edges of loft and sweep sides (E0904: the outline of a loft from a rounded `rect` to a `circle`, where a swept handle joins a body; see `panda-edges`), a curved edge that runs into the crease between two earlier fillets (E0904: blend in the other order), cones with a pointed tip (E0905), and the clauses `repeat`, `mirror`, `align`, `joint`, `nut`. Not in the language yet: sketch constraints, revolving a spline outline, tilted countersinks, counterbores and cones, placing on spheres or tori, assemblies. Sweeps, lofts, splines, drafts and threads are in `panda-freeform`. Build what you can and tell the user what is missing.

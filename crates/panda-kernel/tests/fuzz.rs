@@ -484,3 +484,129 @@ fn random_spline_booleans_match_analytic() {
     eprintln!("spline: {ran} cases checked, {refused} refused, {} failed in {:?}", failures.len(), t.elapsed());
     assert!(failures.is_empty(), "{} of {n} cases failed:\n{}", failures.len(), failures.join("\n"));
 }
+
+/// A blend refusal that is the kernel failing, not the request being impossible.
+fn kernel_failure(m: &str) -> bool {
+    m.contains("kernel bug") || m.contains("invalid body") || m.contains("could not rebuild")
+}
+
+/// Fillets and chamfers on random edges of random unions and cuts: one edge, or every sharp
+/// edge round one face (mitres, smooth chains). Every blend that builds must be a valid
+/// closed solid whose mesh agrees with its volume, and must take material from outside
+/// edges and add it at inside ones. Every third case with one edge also blends it with the
+/// part in its exact NURBS form, which goes through the general rolling-ball blend: the two
+/// volumes must agree. Refusals in plain words are counted, never failures; a kernel-bug
+/// refusal is a failure. `PANDA_FUZZ` scales the count (a fifth of it).
+#[test]
+fn random_blends() {
+    let n: usize = std::env::var("PANDA_FUZZ").ok().and_then(|s| s.parse().ok()).unwrap_or(300) / 5;
+    let mut g = Rng(0x3c6ef372fe94f82b);
+    let (mut built, mut refused, mut compared, mut spline_refused) = (0, 0, 0, 0);
+    let mut failures = Vec::new();
+    let mut reasons: std::collections::BTreeMap<String, usize> = Default::default();
+    let t = std::time::Instant::now();
+    for case in 0..n {
+        let base = Shape::Block { at: v3(0.0, 0.0, 0.0), w: 30.0, d: 25.0, h: 10.0 }.body("base");
+        let sh = Shape::random_with(&mut g, false);
+        let op = if g.int(0, 1) == 0 { BoolOp::Union } else { BoolOp::Subtract };
+        let kind = if g.int(0, 2) == 0 { BlendKind::Chamfer } else { BlendKind::Fillet };
+        let size = g.pick(&[0.5, 1.0, 1.5, 2.5]);
+        let whole_face = g.int(0, 3) == 0;
+        let pick = g.next();
+        let curves = g.int(0, 1) == 0;
+        if let Ok(only) = std::env::var("PANDA_FUZZ_CASE")
+            && only.parse::<usize>().ok() != Some(case)
+        {
+            continue;
+        }
+        let Ok(body) = boolean(&base, &sh.body("f"), op) else { continue };
+        let sharp: Vec<EdgeId> = (0..body.edges.len() as u32).map(EdgeId).filter(|&e| body.edge_faces(e).len() == 2 && !edge_is_smooth(&body, e)).collect();
+        if sharp.is_empty() {
+            continue;
+        }
+        let e0 = sharp[(pick % sharp.len() as u64) as usize];
+        let edges: Vec<EdgeId> = if whole_face {
+            let f = body.edge_faces(e0)[(pick / 7 % 2) as usize];
+            sharp.iter().copied().filter(|&e| body.edge_faces(e).contains(&f)).collect()
+        } else {
+            vec![e0]
+        };
+        let outside: Vec<bool> = edges.iter().map(|&e| edge_is_sharp_outside(&body, e)).collect();
+        let what = format!("case {case}: {op:?} {sh:?}, {kind:?} {size} on {} edge(s)", edges.len());
+        if std::env::var_os("PANDA_FUZZ_WHY").is_some() {
+            for &e in &edges {
+                let ed = &body.edges[e.ix()];
+                let fs: Vec<String> = body.edge_faces(e).iter().map(|&f| format!("{} ({})", body.faces[f.ix()].tag, body.surface_of(f).kind())).collect();
+                eprintln!("edge {} {:?}..{:?} between {}", e.ix(), ed.curve.eval(ed.t0), ed.curve.eval(ed.t1), fs.join(" and "));
+                for v in [ed.start, ed.end] {
+                    for (i, o) in body.edges.iter().enumerate() {
+                        if (o.start == v || o.end == v) && i != e.ix() {
+                            let fs: Vec<String> = body.edge_faces(EdgeId(i as u32)).iter().map(|&f| format!("{}", body.faces[f.ix()].tag)).collect();
+                            eprintln!("   at {:?}: edge {i} between {}", body.vertices[v.ix()].point, fs.join(" and "));
+                        }
+                    }
+                }
+            }
+        }
+        let v0 = mass_props(&body).volume;
+        MESH.with(|m| m.borrow_mut().take());
+        let res = std::panic::catch_unwind(|| blend(&body, &edges, kind, size, "r"));
+        let r = match res {
+            Err(_) => {
+                failures.push(format!("{what}: panicked"));
+                continue;
+            }
+            Ok(Err(e)) => {
+                if kernel_failure(&e.message) {
+                    failures.push(format!("{what}: {}", e.message));
+                } else {
+                    refused += 1;
+                    let k: String = e.message.chars().filter(|c| !c.is_ascii_digit() && *c != '.' && *c != '-').collect();
+                    let k = k.split(" near ").next().unwrap().split(": ").take(2).collect::<Vec<_>>().join(": ");
+                    *reasons.entry(k.chars().take(110).collect()).or_default() += 1;
+                }
+                continue;
+            }
+            Ok(Ok(r)) => r,
+        };
+        if let Err(e) = valid(&r).and_then(|_| mesh_matches(&r)) {
+            failures.push(format!("{what}: {e}"));
+            continue;
+        }
+        let v1 = mass_props(&r).volume;
+        if outside.iter().all(|&o| o) && v1 >= v0 || outside.iter().all(|&o| !o) && v1 <= v0 {
+            failures.push(format!("{what}: volume {v0:.6} -> {v1:.6} goes the wrong way"));
+            continue;
+        }
+        built += 1;
+        // One edge at a time: at corners the general blend's booleans meet the spline faces'
+        // own seams and tangencies (equal rounds meeting at a corner), a known gap.
+        if case % 3 == 0 && edges.len() == 1 {
+            let sb = as_splines(&body, curves);
+            match std::panic::catch_unwind(|| blend(&sb, &edges, kind, size, "r")) {
+                Err(_) => failures.push(format!("{what} (spline form): panicked")),
+                Ok(Err(e)) if kernel_failure(&e.message) => failures.push(format!("{what} (spline form): {}", e.message)),
+                Ok(Err(_)) => spline_refused += 1,
+                Ok(Ok(rs)) => {
+                    if let Err(e) = valid(&rs) {
+                        failures.push(format!("{what} (spline form): {e}"));
+                        continue;
+                    }
+                    let vs = mass_props(&rs).volume;
+                    // The general blend is fitted to 2e-7 mm; the boolean's own tolerance on
+                    // tangent seams is some 1e-4 mm^3.
+                    if (vs - v1).abs() > 1e-3 + 1e-7 * v1 {
+                        failures.push(format!("{what} (spline form, curves {curves}): {vs:.6} vs exact {v1:.6}"));
+                    } else {
+                        compared += 1;
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("blends: {built} built, {refused} refused, {compared} compared with the spline form ({spline_refused} refused there), {} failed in {:?}", failures.len(), t.elapsed());
+    for (k, c) in &reasons {
+        eprintln!("{c:4}  {k}");
+    }
+    assert!(failures.is_empty(), "{} of {n} cases failed:\n{}", failures.len(), failures.join("\n"));
+}

@@ -299,9 +299,9 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
     checked
 }
 
-/// Sample points just inside a body: a few per triangle of a coarse mesh, nudged in from the
-/// surface so rays from them do not graze the faces they lie on.
-fn samples(b: &Body) -> Vec<Vec3> {
+/// A body's coarse mesh for rays, and sample points just inside it: a few per triangle,
+/// nudged in from the surface so rays from them do not graze the faces they lie on.
+fn samples(b: &Body) -> (crate::checks::Bvh, Vec<Vec3>) {
     let m = panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.05, max_angle: 0.3 });
     let mut out = Vec::new();
     for t in &m.triangles {
@@ -317,12 +317,12 @@ fn samples(b: &Body) -> Vec<Vec3> {
             out.push(p + inward);
         }
     }
-    out
+    (crate::checks::Bvh::new(m), out)
 }
 
-/// Does `a` moving along `d` run into `b`? Points of `a` cast forward onto `b`, points of `b`
-/// cast backward onto `a` (vertex-ray blocking test on samples of both surfaces).
-fn blocked(a: &Body, sa: &[Vec3], b: &Body, sb: &[Vec3], d: Vec3, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> bool {
+/// Does `a` moving along `d` run into `b`? Points of `a` cast forward onto `b`'s mesh, points
+/// of `b` cast backward onto `a`'s (vertex-ray blocking test on samples of both surfaces).
+fn blocked(a: &crate::checks::Bvh, sa: &[Vec3], b: &crate::checks::Bvh, sb: &[Vec3], d: Vec3, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> bool {
     let tol = 0.05;
     // Only points whose sweep can reach the other's box.
     let ahead = |p: Vec3, dir: Vec3, (lo, hi): (Vec3, Vec3)| -> bool {
@@ -331,8 +331,7 @@ fn blocked(a: &Body, sa: &[Vec3], b: &Body, sb: &[Vec3], d: Vec3, ba: (Vec3, Vec
             if dk.abs() < 0.5 { pk >= l && pk <= h } else if dk > 0.0 { pk <= h } else { pk >= l }
         })
     };
-    let hits = |body: &Body, p: Vec3, dir: Vec3| panda_kernel::ray_hits(body, p, dir).iter().any(|(t, _)| *t > tol);
-    sa.iter().any(|&p| ahead(p, d, bb) && hits(b, p, d)) || sb.iter().any(|&p| ahead(p, -d, ba) && hits(a, p, -d))
+    sa.iter().any(|&p| ahead(p, d, bb) && b.first_hit(p, d, tol).is_some()) || sb.iter().any(|&p| ahead(p, -d, ba) && a.first_hit(p, -d, tol).is_some())
 }
 
 /// Parts that sit together but cannot be pulled apart in any straight line along x, y or z:
@@ -341,7 +340,7 @@ fn blocked(a: &Body, sa: &[Vec3], b: &Body, sb: &[Vec3], d: Vec3, ba: (Vec3, Vec
 pub(crate) fn locked(ev: &mut Ev, file: &File) {
     let spans: Vec<Span> = file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(p.name.span) } else { None }).collect();
     let n = ev.parts.len().min(spans.len());
-    let mut cache: Vec<Option<Vec<Vec3>>> = vec![None; n];
+    let mut cache: Vec<Option<(crate::checks::Bvh, Vec<Vec3>)>> = (0..n).map(|_| None).collect();
     let dirs = [v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, -1.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0)];
     for i in 0..n {
         for j in i + 1..n {
@@ -355,6 +354,10 @@ pub(crate) fn locked(ev: &mut Ev, file: &File) {
             if gap > 0.5 {
                 continue;
             }
+            // A lid screwed onto a jar comes off by unscrewing.
+            if crate::checks::screwed(ev, i, j) {
+                continue;
+            }
             let (na, nb) = (ev.parts[i].name.clone(), ev.parts[j].name.clone());
             // Overlapping parts are reported already (W0520).
             if ev.diags.iter().any(|g| g.code == "W0520" && g.message.contains(&format!("`{na}`")) && g.message.contains(&format!("`{nb}`"))) {
@@ -366,8 +369,8 @@ pub(crate) fn locked(ev: &mut Ev, file: &File) {
             if cache[j].is_none() {
                 cache[j] = Some(samples(b));
             }
-            let (sa, sb) = (cache[i].as_ref().unwrap(), cache[j].as_ref().unwrap());
-            if dirs.iter().any(|&d| !blocked(a, sa, b, sb, d, ba, bb)) {
+            let ((ta, sa), (tb, sb)) = (cache[i].as_ref().unwrap(), cache[j].as_ref().unwrap());
+            if dirs.iter().any(|&d| !blocked(ta, sa, tb, sb, d, ba, bb)) {
                 continue;
             }
             let (lo, hi) = ((0..3).map(|k| ba.0[k].max(bb.0[k])).collect::<Vec<_>>(), (0..3).map(|k| ba.1[k].min(bb.1[k])).collect::<Vec<_>>());

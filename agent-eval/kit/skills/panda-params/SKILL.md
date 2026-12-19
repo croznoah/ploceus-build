@@ -20,7 +20,18 @@ part lid { ... }
 check single_solid(box, lid)               // each part is one piece
 check fits_bed(box, lid, bed: size(220, 220, 250))
 require wall >= 1.6                         // any comparison; fails the check if false
+check volume(box.cavity) >= 30 ml           // measures, re-tested on every build
+check min_wall(box) >= 1.6
 ```
+
+Measures for `check` lines (each prints its value, pass or fail):
+
+- `volume(part)`: the solid's volume; `volume(part.feature)`: what that feature added or removed (a cut cavity's volume is what the cup holds). Units `mm3`, `cm3`, `ml`.
+- `width(part)`, `depth(part)`, `height(part)`: its size along x, y, z.
+- `min_wall(part)`: the thinnest wall between opposite faces (thread ridges are left out).
+- `gap(a, b)`: the closest distance between two parts (0 when they touch or overlap).
+
+Turn every measurable item of your requirements list into one of these, so an edit that breaks one shows as a FAIL line.
 
 Write items in this order: `design`, `param`, `let`, `part`, then `check`/`require`. `//` starts a comment.
 
@@ -81,6 +92,6 @@ part case {
 }
 ```
 
-`panda build` warns (W0520) when two parts fill the same space, with where and how much. `panda render` draws the parts assembled, each in its own colour; cut them open with `--section` to check how they meet. Joints and constraints between parts are not built yet.
+`panda build` warns (W0520) when two parts fill the same space, with where and how much. `panda render` draws the parts assembled, each in its own colour; cut them open with `--section` to check how they meet. Hinges and slides between parts, screws and a bill of materials are in `panda-assembly`.
 
 `material` is a label for now: `PLA`, `PETG`, `ABS`, `aluminium`, ...

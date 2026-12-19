@@ -109,16 +109,18 @@ fn nurbs_bodies_move_and_mirror() {
     assert!(rel(mass_props(&m).volume, v) < 1e-9, "{} vs {v}", mass_props(&m).volume);
 }
 
-/// Operations not built for spline faces say so.
+/// Offsets are not built for spline faces and say so; blends on them are (rolling ball).
 #[test]
-fn offsets_and_blends_refuse_spline_faces() {
+fn offsets_refuse_spline_faces_and_blends_take_them() {
     let b = as_splines(&cyl("c", v3(0.0, 0.0, 0.0), 5.0, 10.0), false);
     let top = b.faces.iter().position(|f| f.tag.role == "top").unwrap();
     let e = offset_faces(&b, |f| if f.ix() == top { 1.0 } else { 0.0 });
     assert!(e.err().unwrap().message.contains("spline face"));
-    let edge = EdgeId(0);
-    let e = blend(&b, &[edge], BlendKind::Fillet, 1.0, "r");
-    assert!(e.is_err());
-    let msg = e.err().unwrap().message;
-    assert!(msg.contains("spline face"), "{msg}");
+    let rim: Vec<EdgeId> = (0..b.edges.len() as u32)
+        .map(EdgeId)
+        .filter(|&e| b.edge_faces(e).iter().any(|&f| f.ix() == top) && b.edge_faces(e).iter().any(|&f| b.faces[f.ix()].tag.role == "side"))
+        .collect();
+    let r = blend(&b, &rim, BlendKind::Fillet, 1.0, "r").unwrap();
+    valid(&r);
+    assert!(mass_props(&r).volume < mass_props(&b).volume);
 }

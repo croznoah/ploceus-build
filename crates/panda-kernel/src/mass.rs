@@ -116,6 +116,16 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
     } else {
         0.0
     };
+    // A spline polynomial along u (weights only across it, as a fitted blend's): along u the
+    // volume and moment integrands are polynomials of degree under 4 du per span, which
+    // an 8-point (du up to 3) or 10-point (du up to 5) rule integrates exactly, and the
+    // area's square root very nearly.
+    let poly_u = match &s {
+        Surface::Spline(sp) if sp.du <= 5 && (sp.weights.is_empty() || (0..sp.nv).all(|j| (0..sp.nu).all(|i| sp.weights[i * sp.nv + j] == sp.weights[j]))) => {
+            Some(if sp.du <= 3 { gauss::rule8() } else { gauss::rule10() })
+        }
+        _ => None,
+    };
     let q = |u: f64, v: f64| -> [f64; 5] {
         if let Surface::Spline(sp) = &s {
             // One rule (two on spans over a right angle) per knot span.
@@ -129,7 +139,10 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
             let mut acc = [0.0; 5];
             for w in ts.windows(2) {
                 let n = (((w[1] - w[0]).abs() / FRAC_PI_2).ceil() as usize).clamp(1, 64);
-                let r = integrate5(w[0], w[1], n, |x| integrand(x, v));
+                let r = match poly_u {
+                    Some(rule) => integrate5_rule(w[0], w[1], 1, rule, |x| integrand(x, v)),
+                    None => integrate5(w[0], w[1], n, |x| integrand(x, v)),
+                };
                 for k in 0..5 {
                     acc[k] += r[k];
                 }
@@ -145,6 +158,38 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
     };
     let mut acc = [0.0; 5];
     for &l in &face.loops {
+        // Green's theorem wants a closed loop. A fitted (marched) curve may end within
+        // tolerance of its vertex rather than on it, where it runs into a tangency; the gap
+        // to the next edge's start, weighted by Q (which grows with the face's width), would
+        // show in the integral. Close each such gap with a straight piece in (u, v). Section
+        // curves are left alone: their ends are integrated by substitution along the exact
+        // intersection, which already closes (the result does not move with Q's base).
+        let cs = &b.loops[l.ix()].coedges;
+        let fitted = |c: crate::topo::CoedgeId| matches!(b.edges[b.coedges[c.ix()].edge.ix()].curve, panda_geom::Curve::Spline(_));
+        for k in 0..cs.len() {
+            let (c0, c1) = (cs[k], cs[(k + 1) % cs.len()]);
+            if !fitted(c0) && !fitted(c1) {
+                continue;
+            }
+            let a = b.coedges[c0.ix()].pcurve.eval(b.coedge_range(c0).1);
+            let z = b.coedges[c1.ix()].pcurve.eval(b.coedge_range(c1).0);
+            let gap = z - a;
+            let (su, sv) = s.metric_scale();
+            let mm = (gap.x * su).hypot(gap.y * sv);
+            if gap.y != 0.0 && mm > 0.0 && mm < 1e-3 {
+                let r = integrate5(0.0, 1.0, 1, |w| {
+                    let uv = a + gap * w;
+                    let mut v = q(uv.x, uv.y);
+                    for x in &mut v {
+                        *x *= gap.y;
+                    }
+                    v
+                });
+                for i in 0..5 {
+                    acc[i] += r[i];
+                }
+            }
+        }
         for &c in &b.loops[l.ix()].coedges {
             let pc = &b.coedges[c.ix()].pcurve;
             let (t0, t1) = b.coedge_range(c);
@@ -215,7 +260,11 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
                 for w in ts.windows(2) {
                     // Long spans across a spline face (a circle over a NURBS sphere) turn a
                     // long way in (u, v): more rules there.
-                    let n = if matches!(s, Surface::Spline(_)) {
+                    let n = if matches!(pc, PCurve::Line { dir, .. } if dir.x == 0.0) {
+                        // Straight across v at one u (a blend's cross-section): smooth in each
+                        // knot span (the edge's breaks are the surface's v knots).
+                        1
+                    } else if matches!(s, Surface::Spline(_)) {
                         let (a, z) = (pc.eval(w[0]), pc.eval(w[1]));
                         (((a - z).length() / 0.4).ceil() as usize).clamp(1, 16)
                     } else {
@@ -270,8 +319,13 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
 }
 
 /// 20-point Gauss–Legendre on `pieces` equal sub-intervals, for five integrands at once.
-fn integrate5(a: f64, b: f64, pieces: usize, mut f: impl FnMut(f64) -> [f64; 5]) -> [f64; 5] {
-    let (x, w) = gauss::rule20();
+fn integrate5(a: f64, b: f64, pieces: usize, f: impl FnMut(f64) -> [f64; 5]) -> [f64; 5] {
+    integrate5_rule(a, b, pieces, gauss::rule20(), f)
+}
+
+/// As `integrate5`, with the given rule.
+fn integrate5_rule(a: f64, b: f64, pieces: usize, rule: &(Vec<f64>, Vec<f64>), mut f: impl FnMut(f64) -> [f64; 5]) -> [f64; 5] {
+    let (x, w) = rule;
     let h = (b - a) / pieces as f64;
     let mut sum = [0.0; 5];
     for k in 0..pieces {

@@ -95,3 +95,16 @@ fn a_stray_bracket_is_one_error_not_a_cascade() {
     assert_eq!(e.len(), 1, "{e:?}");
     assert!(e[0].contains("`}` has no matching `{`") && e[0].contains(":3:"), "{}", e[0]);
 }
+
+#[test]
+fn blend_sizes_may_be_ranges() {
+    let (file, d) = check("let s = 2\npart p {\n  a = box(10, 10, h: 5)\n  r = fillet a.top.edges 2..s + 3\n  c = chamfer a.bottom.edges 1\n}\n");
+    assert!(d.is_empty(), "{d:?}");
+    let Item::Part(p) = &file.items[1] else { panic!() };
+    let FeatureOp::Dress { size, .. } = &p.features[1].op else { panic!() };
+    let ExprKind::Range { lo, hi } = &size.kind else { panic!("{:?}", size.kind) };
+    assert_eq!(lo.kind, ExprKind::Num { value: 2.0, unit: None });
+    assert!(matches!(hi.kind, ExprKind::Binary { .. }));
+    let FeatureOp::Dress { size, .. } = &p.features[2].op else { panic!() };
+    assert_eq!(size.kind, ExprKind::Num { value: 1.0, unit: None });
+}

@@ -45,8 +45,7 @@ Faces made by a fillet belong to the fillet feature, not to `body`. So after `ve
 
 ## What is built
 
-- Straight edges between flat faces, at any angle.
-- Round edges where a flat face meets a round face square-on: hole and boss openings, cylinder tops, a boss's base, the outline loop of a rounded box or a pocket.
+- Any sharp edge between two faces, whatever the faces are: flat, cylinders, cones, domes and spheres, tori, revolves, spline outlines, smooth lofts and sweeps. Straight edges between flat faces and round edges where a flat face meets a round one square-on are exact (cylinders, tori); other edges get a rolling-ball round that touches both faces all along (a cone's rim, a dome's foot, a pipe joining a pipe, the curved side of a `spline` outline).
 - Several edges at once: a whole outline, with mitred corners where neighbouring edges meet at a sharp corner, as in any CAD tool. This covers a box's top outline (`fillet body.top.edges 2`), the rim of a rectangular hole or cutout (`fillet slot.opening.edges 1`), the foot of a rectangular boss (`fillet boss.bottom.edges 2`) and the floor of a sharp-cornered pocket or shell (`fillet cavity.floor.edges 1`). Edges that meet smoothly are fine too.
 - Every edge of a corner at once: `fillet body.edges 3` on a box rounds all 12 edges and makes each corner a ball (a soap-bar shape). This works wherever three edges meet and all three are in the fillet.
 - Rounded vertical corners and a rounded top: round the vertical edges first (or start from `rounded_box`), then the top loop; the top fillet may be as big as the corner radius (equal sizes give ball corners):
@@ -57,11 +56,28 @@ vert  = fillet body.edges(along: z) 4
 top   = fillet body.top.edges 4
 ```
 
-- Order matters: rounding the top loop first and the vertical edges after gives E0904 (the vertical edges run into the crease between two top fillets). Round the vertical edges first, or all of them in one fillet.
+- The other order works too, but the corner is not smooth: rounding the top loop first and the vertical edges after runs each vertical round up through the crease where two top rounds meet. Round the vertical edges first for a smooth corner.
+- Different sizes in turn: `fillet body.top.edges(along: x) 4` then `fillet body.top.edges(along: y) 2` builds; a later round runs on into the earlier ones. A fillet bigger than the corner it runs round (vertical edges rounded 2, then the top loop 5) is refused with the largest size that fits.
+
+## Sizes that vary along the edges
+
+`lo..hi` instead of one size runs the size from `lo` to `hi` along the edges, evenly by length:
+
+```
+ramp  = fillet body.top.edges(along: x) 1..4     // radius 1 at the -x end, 4 at the +x end
+bevel = chamfer body.top.edges(along: y) 0.5..2  // 0.5 at -y, 2 at +y
+```
+
+`lo` is at the end toward -x (or -y, -z: along whichever axis the edges run furthest); write `4..1` for the other way. Each chain of edges that runs on smoothly varies from `lo` to `hi` over its whole length; edges meeting at a sharp corner are separate chains, each varying on its own. A closed loop (a hole's rim, a cylinder's top, a rounded outline) has no start or end, so it takes one size (E0520 says so); select part of it instead. `fillet outside` also takes one size.
+
+## Not built yet
+
+- Some edges along the sides of a `loft` or `sweep`, where the ball would have to touch a side face beyond its own end: the bottom and top outlines of a loft from a rounded `rect` to a `circle`, and where a swept handle joins a body. E0904 or E0520 names the edge; `fillet outside` leaves these sharp and lists them in W0524. Leave them sharp and tell the user; a loft between matching outlines (`circle` to `circle`) rounds fine.
+- One fillet along an edge that turns from outside (convex) to inside (concave) part way along: round the two parts in two features.
 
 ## Rounding a part made of several blocks
 
-Round last, as in any CAD tool. Build the blocks sharp (`box`, not `rounded_box`), join and cut them, then round the joined part's outside edges in one fillet: `round = fillet [body.edges, ledge.edges] 1.5`. Two blocks that were rounded separately and then joined flush leave a notch where their rounded corners meet, and fillets of different sizes meeting at one corner are not built yet. Where a wall between two cuts is thin, keep the radius under half its thickness, or round only the outer edges (`body.side(-y).edges`, `body.top.edges(along: x)` and so on). Render the result: sharp edges that were missed show up as hard lines in the iso view.
+Round last, as in any CAD tool. Build the blocks sharp (`box`, not `rounded_box`), join and cut them, then round the joined part's outside edges in one fillet: `round = fillet [body.edges, ledge.edges] 1.5`. Two blocks that were rounded separately and then joined flush leave a notch where their rounded corners meet. Where a wall between two cuts is thin, keep the radius under half its thickness, or round only the outer edges (`body.side(-y).edges`, `body.top.edges(along: x)` and so on). Render the result: sharp edges that were missed show up as hard lines in the iso view.
 
 ## Size limits
 

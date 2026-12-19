@@ -55,6 +55,7 @@ pub fn unit(word: &str) -> Option<(f64, Dim)> {
         "cm2" => (100.0, Dim::AREA),
         "mm3" => (1.0, Dim::VOLUME),
         "cm3" => (1000.0, Dim::VOLUME),
+        "ml" => (1000.0, Dim::VOLUME),
         _ => return None,
     })
 }
