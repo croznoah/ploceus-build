@@ -245,7 +245,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
 const MENUS: [(&str, &str); 4] = [("menu-file", "File"), ("menu-view", "View"), ("menu-export", "Export"), ("menu-help", "Help")];
 
 /// The header's two rows: the menu bar, then the open designs.
-const MENU_H: f32 = 44.0;
+const MENU_H: f32 = 36.0;
 const TABS_H: f32 = 50.0;
 
 /// The formats in File ▸ Export (`""`: a separator).
@@ -279,13 +279,11 @@ fn header(app: &mut App, ui: &mut Ui, rect: Rect) {
     let wc_left = chrome::window_controls(ui, rect.right() - 14.0, cy);
     let right = if chrome::is_mac() { rect.right() - 14.0 } else { wc_left - 10.0 };
 
-    // Left: the logo and the menus.
-    let mut x = rect.left() + INSET;
+    // Left: the menus.
+    let mut x = rect.left() + INSET - 4.0;
     if chrome::is_mac() {
         x = x.max(rect.left() + chrome::LIGHTS);
     }
-    icons::logo(&p, Rect::from_min_size(pos2(x, cy - 11.0), vec2(22.0, 22.0)), 112.0);
-    x += 22.0 + 10.0;
 
     let open = MENUS.iter().position(|m| app.menu_open(m.0));
     // A menu that just closed (picked, Esc, or a press outside it).
@@ -301,7 +299,7 @@ fn header(app: &mut App, ui: &mut Ui, rect: Rect) {
     let mut hovered = None;
     for (i, (key, label)) in MENUS.iter().enumerate() {
         let w = widgets::text_width(ui, label, font.clone()) + 22.0;
-        let r = Rect::from_min_size(pos2(x, cy - 15.0), vec2(w, 30.0));
+        let r = Rect::from_min_size(pos2(x, cy - 13.0), vec2(w, 26.0));
         let resp = ui.interact(r, id.with(key), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         if resp.hovered() {
             hovered = Some(i);

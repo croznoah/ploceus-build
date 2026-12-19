@@ -404,7 +404,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
         let shift = -(rect.right() - free.right()) / 2.0 * k;
         view.cam.pan(shift, 0.0, rect.height());
-        let o = RenderOpts { background: Some((t.viewer_a, t.viewer_b)), grid: project.bed, dark: t.dark, edges: app.editor.edges, bed, ..Default::default() };
+        let o = RenderOpts { background: Some(t.viewer), grid: project.bed, dark: t.dark, edges: app.editor.edges, bed, ..Default::default() };
         view.show(ui, renderer, &rs, rect, &resp, kind, project.theme, o);
         // Overlay: the current design drawn over the version as a blue ghost.
         if ghost {

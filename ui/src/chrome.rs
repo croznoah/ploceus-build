@@ -33,10 +33,10 @@ pub fn window_controls(ui: &mut Ui, right: f32, cy: f32) -> f32 {
     }
     let t = theme(ui.ctx());
     let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
-    let mut x = right - 17.0;
+    let mut x = right - 13.0;
     for (i, kind) in ["close", "max", "min"].iter().enumerate() {
         let c = pos2(x, cy);
-        let rect = Rect::from_center_size(c, vec2(34.0, 34.0));
+        let rect = Rect::from_center_size(c, vec2(26.0, 26.0));
         let resp = ui.interact(rect, ui.scope_id().with(("wc", i)), Sense::click());
         let h = hover(ui, &resp);
         let p = ui.painter();
@@ -45,15 +45,15 @@ pub fn window_controls(ui: &mut Ui, right: f32, cy: f32) -> f32 {
         } else {
             (lerp_color(t.bg3, crate::theme::mix(t.text, 0.14, t.bg3), h), t.text)
         };
-        p.rect_filled(rect, cr(17.0), bg);
+        p.rect_filled(rect, cr(13.0), bg);
         match *kind {
-            "close" => icons::paint(p, icons::X, c, 18.0, fg),
-            "min" => icons::paint(p, icons::MINUS, c, 18.0, fg),
+            "close" => icons::paint(p, icons::X, c, 14.0, fg),
+            "min" => icons::paint(p, icons::MINUS, c, 14.0, fg),
             _ => {
-                // The old inline SVG: 15px box, 16-unit viewBox, stroke 1.6 (scaled with it).
-                let k = 15.0 / 16.0;
+                // The old inline SVG: 12px box, 16-unit viewBox, stroke 1.6 (scaled with it).
+                let k = 12.0 / 16.0;
                 let at = |x: f32, y: f32| c + vec2((x - 8.0) * k, (y - 8.0) * k);
-                let s = egui::Stroke::new(1.6 * k, fg);
+                let s = egui::Stroke::new(1.5, fg);
                 if maximized {
                     // <rect x=2 y=5 width=9 height=9 rx=2/>
                     p.rect_stroke(Rect::from_min_max(at(2.0, 5.0), at(11.0, 14.0)), cr(2.0 * k), s, egui::StrokeKind::Middle);
@@ -85,9 +85,9 @@ pub fn window_controls(ui: &mut Ui, right: f32, cy: f32) -> f32 {
                 _ => ui.ctx().send_viewport_cmd(ViewportCommand::Maximized(!maximized)),
             }
         }
-        x -= 40.0;
+        x -= 32.0;
     }
-    x + 40.0 - 17.0 - 4.0
+    x + 32.0 - 13.0 - 4.0
 }
 
 /// Edge and corner grips so the undecorated window still resizes (Windows, Linux).

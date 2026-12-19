@@ -30,8 +30,8 @@ const SLOTS: usize = 1 + SHADOW_TAPS + MAX_PARTS + 1 + MAX_HIGHLIGHTS;
 struct Uniforms {
     view_proj: [[f32; 4]; 4],
     eye: [f32; 4],
-    bg_a: [f32; 4],
-    bg_b: [f32; 4],
+    bg: [f32; 4],
+    _pad: [f32; 4],
     /// x: unused, y: width px, z: height px, w: clip plane enabled
     params: [f32; 4],
     /// xy: clip-space shadow offset (px), z: alpha per tap
@@ -66,8 +66,8 @@ const SHADER: &str = r#"
 struct U {
     view_proj: mat4x4<f32>,
     eye: vec4<f32>,
-    bg_a: vec4<f32>,
-    bg_b: vec4<f32>,
+    bg: vec4<f32>,
+    _pad: vec4<f32>,
     params: vec4<f32>,
     jitter: vec4<f32>,
     clip: vec4<f32>,
@@ -195,14 +195,9 @@ struct BOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
     return o;
 }
 
-// CSS radial-gradient(circle at 50% 30%, a, b 80%), interpolated in sRGB like the browser.
+// A solid fill in the theme's viewer colour.
 @fragment fn fs_bg(i: BOut) -> @location(0) vec4<f32> {
-    let size = u.params.yz;
-    let p = i.uv * size;
-    let c = vec2<f32>(0.5, 0.3) * size;
-    let r = length(max(c, size - c));
-    let t = clamp(length(p - c) / (r * 0.8), 0.0, 1.0);
-    return vec4<f32>(to_linear(mix(u.bg_a.rgb, u.bg_b.rgb, t)), 1.0);
+    return vec4<f32>(to_linear(u.bg.rgb), 1.0);
 }
 "#;
 
@@ -486,8 +481,8 @@ impl Target {
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct RenderOpts {
-    /// Paint the viewer background gradient (otherwise transparent).
-    pub background: Option<(Color32, Color32)>,
+    /// Paint the viewer background colour (otherwise transparent).
+    pub background: Option<Color32>,
     pub grid: bool,
     pub dark: bool,
     pub edges: bool,
@@ -755,8 +750,8 @@ impl Renderer {
         let base = Uniforms {
             view_proj: cam.view_proj(aspect).to_cols_array_2d(),
             eye: cam.eye().extend(1.0).to_array(),
-            bg_a: o.background.map(|b| srgb(b.0)).unwrap_or_default(),
-            bg_b: o.background.map(|b| srgb(b.1)).unwrap_or_default(),
+            bg: o.background.map(srgb).unwrap_or_default(),
+            _pad: [0.0; 4],
             params: [0.0, size[0] as f32, size[1] as f32, if o.clip.is_some() { 1.0 } else { 0.0 }],
             jitter: [0.0; 4],
             clip: o.clip.map(|(n, d)| n.extend(d).to_array()).unwrap_or_default(),

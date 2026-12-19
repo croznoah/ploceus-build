@@ -500,7 +500,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         highlights.push((p, f, if st.measuring { ORANGE } else { PICK }, 0.22));
     }
     let o = RenderOpts {
-        background: Some((t.viewer_a, t.viewer_b)),
+        background: Some(t.viewer),
         // The print bed only when the design turned it on.
         grid: project.bed,
         dark: t.dark,
@@ -1708,7 +1708,7 @@ fn builds_card(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, builds: &[
             pp.multiply_opacity(fk);
             let dy = 12.0 * (1.0 - fk);
             let pic = Rect::from_min_size(pos2(x, y + dy), vec2(140.0, 100.0));
-            pp.rect(pic, cr(12.0), t.viewer_b, Stroke::new(1.0, t.line), StrokeKind::Inside);
+            pp.rect(pic, cr(12.0), t.viewer, Stroke::new(1.0, t.line), StrokeKind::Inside);
             if let Some((tex, size)) = st.previews.get(&(project.model, u32::from_be_bytes(project.theme.to_array()), *name)) {
                 // `pic-in 500ms var(--ease)`: from opacity 0 and scale 1.12.
                 let ik = pk(0.0, 0.5, widgets::ease);

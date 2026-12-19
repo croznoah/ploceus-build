@@ -541,7 +541,7 @@ fn layout(app: &mut App, st: &mut SimulationState, ui: &mut Ui, rect: Rect, proj
             (n, lo[a] + st.cut * (hi[a] - lo[a]))
         });
         let o = RenderOpts {
-            background: Some((t.viewer_a, t.viewer_b)),
+            background: Some(t.viewer),
             grid: false,
             dark: t.dark,
             edges: true,
@@ -1694,13 +1694,7 @@ fn shimmer(ui: &Ui, p: &Painter, r: Rect, radius: f32, age: f32, t: &Theme) {
 /// spins (1.35 s linear), the image breathing (2 s ease-in-out), a skeleton intro.
 fn preparing(ui: &mut Ui, rect: Rect, t: &Theme, thumb: Option<(Option<egui::TextureId>, Vec2)>, pid: u32) {
     let p = ui.painter().clone();
-    let mut bg = Mesh::default();
-    for (q, c) in [(rect.left_top(), t.viewer_a), (rect.right_top(), t.viewer_a), (rect.right_bottom(), t.viewer_b), (rect.left_bottom(), t.viewer_b)] {
-        bg.colored_vertex(q, c);
-    }
-    bg.add_triangle(0, 1, 2);
-    bg.add_triangle(0, 2, 3);
-    p.add(Shape::mesh(bg));
+    p.rect_filled(rect, 0.0, t.viewer);
     p.rect_filled(rect, 0.0, t.scrim);
     let age = mounted(ui, ui.scope_id().with(("sim-preparing", pid)), ());
     // `.veil .bottom` skeleton intro: two bars and three placeholders.
@@ -2199,7 +2193,7 @@ pub(crate) fn view_cube(ui: &mut Ui, cam: &mut Camera, c: Pos2, t: &Theme, drag:
 
 fn veil(ui: &mut Ui, rect: Rect, t: &Theme, acts: &mut Vec<Act>) {
     let p = ui.painter().clone();
-    p.rect_filled(rect, 0.0, t.viewer_b);
+    p.rect_filled(rect, 0.0, t.viewer);
     let c = rect.center();
     icons::paint(&p, icons::ACTIVITY, pos2(c.x, c.y - 60.0), 32.0, t.text);
     widgets::text(ui, &p, pos2(c.x, c.y - 18.0), Align2::CENTER_CENTER, "New simulation", sans(18.0, 660), t.text);

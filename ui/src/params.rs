@@ -894,29 +894,9 @@ fn icon_btn(ui: &mut Ui, c: &Ctx, center: Pos2, icon: &'static str, size: f32, e
     if enabled { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp }
 }
 
-/// Paint the stage's viewer gradient (`--viewer-bg` on `.model`) over `area`,
-/// computed for the whole `model` rect: radial at 50% 30%, `viewer_a` → `viewer_b` at 80%.
-fn viewer_bg(p: &egui::Painter, t: &Theme, model: Rect, area: Rect) {
-    let c = model.min + vec2(model.width() * 0.5, model.height() * 0.3);
-    let r = vec2((c.x - model.left()).max(model.right() - c.x), (c.y - model.top()).max(model.bottom() - c.y)).length();
-    let col = |q: Pos2| mix(t.viewer_b, ((q - c).length() / (r * 0.8)).clamp(0.0, 1.0), t.viewer_a);
-    let (nx, ny) = (((area.width() / 24.0).ceil() as usize).max(1), ((area.height() / 24.0).ceil() as usize).max(1));
-    let mut mesh = egui::Mesh::default();
-    for j in 0..=ny {
-        for i in 0..=nx {
-            let q = pos2(area.left() + area.width() * i as f32 / nx as f32, area.top() + area.height() * j as f32 / ny as f32);
-            mesh.colored_vertex(q, col(q));
-        }
-    }
-    let w = (nx + 1) as u32;
-    for j in 0..ny as u32 {
-        for i in 0..nx as u32 {
-            let a = j * w + i;
-            mesh.add_triangle(a, a + 1, a + w);
-            mesh.add_triangle(a + 1, a + w + 1, a + w);
-        }
-    }
-    p.add(mesh);
+/// Paint the stage's viewer background (`--viewer-bg` on `.model`) over `area`.
+fn viewer_bg(p: &egui::Painter, t: &Theme, area: Rect) {
+    p.rect_filled(area, 0.0, t.viewer);
 }
 
 /// Svelte's `slide` also fades: `opacity: min(t * 20, 1)`.
@@ -985,7 +965,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let ws_right = st.ws.filter(|w| w.1 + 1 >= pass).map(|w| w.0).unwrap_or(rect.left() - 14.0);
     let strip = Rect::from_min_max(pos2(ws_right, rect.top()), rect.max);
     if strip.width() > 0.0 {
-        viewer_bg(ui.painter(), &t, model, strip.intersect(model));
+        viewer_bg(ui.painter(), &t, strip.intersect(model));
     }
 
     // `.params`: top/right/bottom 14px, `--panel-width` wide.

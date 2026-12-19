@@ -759,19 +759,9 @@ fn shade(n: Vec3, m: &Mat) -> Vec3 {
 
 fn render(size: [usize; 2], ppp: f32, model: Option<&Model>, rot: Mat3, t: &Theme) -> ColorImage {
     let [w, h] = size;
-    // Background: radial-gradient(circle at 50% 30%, a, b 80%).
-    let (a, b) = (t.viewer_a, t.viewer_b);
-    let cx = w as f32 * 0.5;
-    let cy = h as f32 * 0.3;
-    let far = [(0.0, 0.0), (w as f32, 0.0), (0.0, h as f32), (w as f32, h as f32)].iter().map(|(x, y)| ((x - cx).powi(2) + (y - cy).powi(2)).sqrt()).fold(0.0, f32::max);
-    let mut out = vec![[0f32; 3]; w * h];
-    for y in 0..h {
-        for x in 0..w {
-            let d = (((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt() / (far * 0.8)).min(1.0);
-            let c = |i: usize| (a.to_array()[i] as f32 * (1.0 - d) + b.to_array()[i] as f32 * d) / 255.0;
-            out[y * w + x] = [c(0), c(1), c(2)];
-        }
-    }
+    // Background: the theme's solid viewer colour.
+    let bg = t.viewer.to_array().map(|v| v as f32 / 255.0);
+    let mut out = vec![[bg[0], bg[1], bg[2]]; w * h];
     if let Some(model) = model {
         let ss = 2usize;
         let (sw, sh) = (w * ss, h * ss);
