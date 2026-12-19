@@ -63,7 +63,12 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
     if args.first().is_some_and(|a|a=="render") && args.iter().any(|a|a=="--studio"){
         args.extend(["--style".into(),"studio".into()]);
     }
-    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|front|back|left|right|top|bottom] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
+    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|cli]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
+    if args.first().is_some_and(|a| a == "docs") {
+        let topic = args.get(1).map(String::as_str).unwrap_or("all");
+        let _ = write!(o, "{}", docs_text(topic));
+        return ExitCode::SUCCESS;
+    }
     let (Some(cmd), Some(path)) = (args.first(), args.get(1)) else {
         let _ = writeln!(ew, "{usage}");
         return ExitCode::from(2);
@@ -223,12 +228,22 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                         let _ = writeln!(ew, "--pose {item}: no joint for that part in an `assembly` block, or not a number");
                         continue;
                     };
-                    // The part, and what it carries (`fan with lid`).
+                    // The part, what it carries (`fan with lid`), and any coupled followers (`wheel follows pinion`).
                     for name in std::iter::once(&j.part).chain(&j.carries) {
                         if let Some(k) = model.parts.iter().position(|p| p.name == *name)
                             && let Some(b) = &model.parts[k].body
                         {
                             posed[k] = Some(b.placed(&j.pose(v)));
+                        }
+                    }
+                    for fj in model.joints.iter().filter(|x| x.follows.as_ref().is_some_and(|(l, _)| l == &j.part)) {
+                        let ratio = fj.follows.as_ref().unwrap().1;
+                        for name in std::iter::once(&fj.part).chain(&fj.carries) {
+                            if let Some(k) = model.parts.iter().position(|p| p.name == *name)
+                                && let Some(b) = &model.parts[k].body
+                            {
+                                posed[k] = Some(b.placed(&fj.pose(v * ratio)));
+                            }
                         }
                     }
                 }
@@ -246,11 +261,27 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
             }
             let views = if args.iter().any(|a| a == "--top") {
                 vec![view::View::Top]
+            } else if let Some(az_s) = opt("--azimuth") {
+                let Ok(az) = az_s.parse::<f64>() else {
+                    let _ = writeln!(ew, "--azimuth takes degrees, e.g. --azimuth 135");
+                    return ExitCode::from(2);
+                };
+                let el = match opt("--elevation") {
+                    Some(es) => match es.parse::<f64>() {
+                        Ok(e) => e,
+                        Err(_) => {
+                            let _ = writeln!(ew, "--elevation takes degrees, e.g. --elevation 30");
+                            return ExitCode::from(2);
+                        }
+                    },
+                    None => 28.0,
+                };
+                vec![view::View::Orbit(az.round() as i32, el.round() as i32)]
             } else if let Some(v) = opt("--view") {
                 match view::View::parse(&v) {
                     Some(v) => vec![v],
                     None => {
-                        let _ = writeln!(ew, "--view is one of iso, front, back, left, right, top, bottom");
+                        let _ = writeln!(ew, "--view is one of iso, iso-back, front, back, left, right, top, bottom (or use --azimuth <deg> [--elevation <deg>])");
                         return ExitCode::from(2);
                     }
                 }
@@ -382,5 +413,114 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
             let _ = writeln!(ew, "{usage}");
             ExitCode::from(2)
         }
+    }
+}
+
+fn docs_text(topic: &str) -> &'static str {
+    const SYNTAX: &str = "\
+SYNTAX
+  design my_part \"Short description\"
+  param wall = 2.4 in 1.6..5 @user \"Optional note\"
+  let outer = size(pcb_l + 2*wall, pcb_w + 2*wall)
+
+  // Part modifiers: reference | fixed | material <PLA|PETG|ABS|steel|...> | print: <side|flipped> | dropped
+  part desk reference fixed {
+    slab = box(100, 60, h: 25) at {x: 0, y: 0, z: 0}
+  }
+  part body material PETG {
+    base   = rounded_box(outer, h: 20, r: 4)
+    cavity = cut pocket(inset: wall, depth: 18, r: 2) on base.top
+    holes  = cut hole(M3 clearance) on base.top at corners(40, 30) through
+    side_h = cut hole(d: 4) on base.side(-y) at {z: 10} through wall
+    deep_h = cut cylinder(d: 4) on base.side(+x) at {z: 10} through 12
+    fil    = fillet base.top.edges 1.5
+    ch     = chamfer edges(base.top, cavity) 0.6
+  }
+
+  // Shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone,
+  //         hex, slot, pocket, hole, port, gear, polygon(..., spline(...)),
+  //         revolve(...), loft(..., h:), sweep(profile, along: path(..., r:)), text(...)
+  // Note: `on <face> at {x, y}` uses world coordinates on that face plane.
+  //       `through` cuts all the way; `through wall` measures the local wall; `through <expr>` cuts exact length.
+";
+    const STD: &str = "\
+STANDARD LIBRARY (std.*)
+  Invoke inside a part block:
+    part motor reference { m = std.nema17() at {x: 0, y: 0, z: 0} along -z }
+
+  Components:
+    std.nema17(length: 48.5)        // 42.3 mm stepper, 31 mm M3 holes, d22 pilot, d5 shaft
+    std.sg90() / std.mg90s()        // Micro servos
+    std.bearing_608()               // 608 ball bearing (OD 22, ID 8, W 7)
+    std.cell_18650()                // 18650 Li-ion cell (d18.6 x 65.2)
+    std.fan_40x10() / std.fan_30x10()
+    std.socket_head_screw_m{2,2_5,3,4,5}(l)
+    std.button_head_screw_m{3,4,5}(l)
+    std.hex_nut_m{2,2_5,3,4,5}()
+    std.raspberry_pi_4b(pcb_t) / std.raspberry_pi_5(pcb_t) / std.raspberry_pi_zero_2_w(pcb_t)
+    std.raspberry_pi_pico() / std.arduino_uno_r3(pcb_t) / std.arduino_nano()
+
+  Reference features directly across parts:
+    m3_h = cut hole(M3 clearance) on plate.top at motor.holes through
+";
+    const ASSEMBLY: &str = "\
+ASSEMBLY & HARDWARE
+  assembly {
+    lid    slide +z range [0, 40] \"Lid removal\"
+    door   hinge +x at {y: 32, z: 40} range [0, 110] \"Door swing\"
+    fan    with lid                                          // moves rigidly with lid
+    pinion hinge +z at {x: 0, y: 0, z: 11} range [0, 90]     // driving gear
+    wheel  hinge +z at {x: 40.5, y: 0, z: 11} follows pinion ratio -0.5
+    // Also accepted: `follows pinion * -0.5`
+  }
+
+  hardware M3x12 countersunk x4 at lid.screws \"Lid bolts\"
+  hardware M3 hex_nut x4 at box.nuts \"Nut traps\"
+";
+    const CHECKS: &str = "\
+CHECKS & REQUIREMENTS
+  check single_solid(box, lid)
+  check min_wall(box) >= 1.6
+  check fits_bed(box, lid, bed: size(220, 220, 250))
+  check gap(motor.shaft, bracket) >= 1.0          // supports part.feature selectors
+  check width(box.cavity) >= 40                   // also depth(), height(), top(), bottom(), volume()
+  check tip_angle(stand, with: phone) >= 10 deg
+  check visible(phone.body.side(-y)) >= 90
+  check plugs_in(phone.usb)
+  check moves(hook, load: 2 kg at hook.tip) <= 1 mm
+  check lands(die, in: tray, against: [tower, tray])
+  require wall >= 1.6 @user
+";
+    const CLI: &str = "\
+CLI COMMANDS
+  panda build <file.panda> [--look [out.png]] [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--json]
+  panda check <file.panda>
+  panda render <file.panda> <out.png> [--style engineering|studio|silhouette]
+               [--view iso|iso-back|front|back|left|right|top|bottom]
+               [--azimuth <deg>] [--elevation <deg>]
+               [--section x=0] [--highlight f1,f2] [--part name] [--apart] [--pose p=val,...]
+  panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]
+  panda probe <file.panda> x,y,z [...]
+  panda sweep <file.panda> --param name=start:end:step
+  panda optimize <file.panda> --vary name,... --minimize volume [--require checks]
+  panda inspire <keywords> out.png | panda search <keywords> | panda compare out.png a.panda b.panda
+  panda docs [syntax|std|assembly|checks|cli]
+";
+    const ALL: &str = "";
+    let _ = ALL;
+    match topic {
+        "syntax" => SYNTAX,
+        "std" => STD,
+        "assembly" | "hardware" => ASSEMBLY,
+        "checks" | "check" => CHECKS,
+        "cli" => CLI,
+        _ => concat!(
+            "PANDA QUICK REFERENCE (`panda docs syntax|std|assembly|checks|cli`)\n\n",
+            "SYNTAX\n  design name \"desc\"\n  param p = 2.4 in 1.6..5 @user\n  let x = 2 * p\n  part p [reference] [fixed] [material PETG] [print: flipped] [dropped] { feat = [add|cut] shape(...) [on face] [at pt|row|grid|circle|corners|around] [through [wall|<len>]] }\n  shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone, hex, slot, pocket, hole, port, gear, polygon(..., spline(...)), revolve, loft, sweep(prof, along: path(..., r:)), fillet, chamfer, shell\n  note: `on <face> at {x, y}` uses world coordinates on that face plane.\n\n",
+            "STD LIBRARY\n  std.nema17([length:]), std.sg90(), std.mg90s(), std.bearing_608(), std.cell_18650(), std.fan_40x10(), std.fan_30x10(), std.socket_head_screw_m{2..5}(l), std.button_head_screw_m{3..5}(l), std.hex_nut_m{2..5}(), std.raspberry_pi_{4b,5,zero_2_w}(pcb_t), std.raspberry_pi_pico(), std.arduino_{uno_r3(pcb_t),nano()}\n\n",
+            "ASSEMBLY & HARDWARE\n  assembly {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} range [0, 90]\n    wheel hinge +z at {x: 40.5, y: 0, z: 11} follows pinion ratio -0.5\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws\n\n",
+            "CHECKS\n  single_solid, min_wall, fits_bed, gap(a[.feat], b[.feat]), width/depth/height/top/bottom/volume, tip_angle, visible, plugs_in, moves, lands\n\n",
+            "CLI\n  build [--look] [--stl] [--step] [--3mf] [--json] | check | render [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--apart] [--pose p=val] | drawing [--sheet A4|A3] [--png] | sweep | optimize | probe | docs\n"
+        ),
     }
 }

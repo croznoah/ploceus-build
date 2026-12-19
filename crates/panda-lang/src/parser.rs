@@ -6,7 +6,7 @@ use crate::diag::{Diag, Span, suggest};
 use crate::lexer::{Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
-pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with"];
+pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio"];
 const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "sketch", "assembly", "check", "require", "hardware"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
 const UNBUILT: &[&str] = &["repeat", "align", "to", "joint", "nut"];
@@ -325,10 +325,15 @@ impl Parser {
         let name = self.ident("a part name")?;
         let mut modifiers = Vec::new();
         while !self.is_sym("{") {
+            if self.is_sym("=") {
+                let eq = self.bump().span;
+                return Err(Diag::error("E0101", "a part's features go inside `{ … }`, not after `=`", eq)
+                    .fix(format!("write `part {} reference {{ body = std.nema17() at … }}`", name.name)));
+            }
             let key = self.ident("`{` to start the part's features")?;
-            if !matches!(key.name.as_str(), "reference" | "material" | "print" | "dropped") {
+            if !matches!(key.name.as_str(), "reference" | "fixed" | "material" | "print" | "dropped") {
                 return Err(Diag::error("E0108", format!("`{}` is not something a part can be", key.name), key.span)
-                    .fix("after the part's name come only `reference` (a bought object), `material PETG`, `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest): `part phone reference dropped {`, `part box material PETG {`"));
+                    .fix("after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material PETG`, `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest): `part phone reference dropped {`, `part box material PETG {`"));
             }
             let value = if key.name == "print" {
                 // `print: -y`: the side of the part that lies on the bed.

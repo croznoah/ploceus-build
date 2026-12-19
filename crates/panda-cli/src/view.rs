@@ -25,6 +25,8 @@ const AXIS: [[f32; 3]; 3] = [[0.85, 0.15, 0.15], [0.10, 0.60, 0.15], [0.15, 0.30
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum View {
     Iso,
+    IsoBack,
+    Orbit(i32, i32), // (azimuth deg from -y toward +x, elevation deg)
     Front,
     Back,
     Left,
@@ -37,6 +39,7 @@ impl View {
     pub fn parse(s: &str) -> Option<View> {
         Some(match s {
             "iso" => View::Iso,
+            "iso-back" | "isoback" => View::IsoBack,
             "front" => View::Front,
             "back" => View::Back,
             "left" => View::Left,
@@ -46,15 +49,17 @@ impl View {
             _ => return None,
         })
     }
-    fn title(self) -> &'static str {
+    fn title(self) -> String {
         match self {
-            View::Iso => "ISO (FROM +X -Y +Z)",
-            View::Front => "FRONT (LOOKING FROM -Y)",
-            View::Back => "BACK (LOOKING FROM +Y)",
-            View::Left => "LEFT (LOOKING FROM -X)",
-            View::Right => "RIGHT (LOOKING FROM +X)",
-            View::Top => "TOP (LOOKING DOWN FROM +Z)",
-            View::Bottom => "BOTTOM (LOOKING UP FROM -Z)",
+            View::Iso => "ISO (FROM +X -Y +Z)".into(),
+            View::IsoBack => "ISO BACK (FROM -X +Y +Z)".into(),
+            View::Orbit(az, el) => format!("ORBIT (AZ {az} DEG, EL {el} DEG)"),
+            View::Front => "FRONT (LOOKING FROM -Y)".into(),
+            View::Back => "BACK (LOOKING FROM +Y)".into(),
+            View::Left => "LEFT (LOOKING FROM -X)".into(),
+            View::Right => "RIGHT (LOOKING FROM +X)".into(),
+            View::Top => "TOP (LOOKING DOWN FROM +Z)".into(),
+            View::Bottom => "BOTTOM (LOOKING UP FROM -Z)".into(),
         }
     }
     /// (right, up, direction the camera looks).
@@ -68,6 +73,20 @@ impl View {
                 let r = z.cross(-d).normalized();
                 (r, (-d).cross(r).normalized(), d)
             }
+            View::IsoBack => {
+                let d = v3(1.0, -1.4, -1.0).normalized();
+                let r = z.cross(-d).normalized();
+                (r, (-d).cross(r).normalized(), d)
+            }
+            View::Orbit(az_deg, el_deg) => {
+                let az = (az_deg as f64).to_radians();
+                let el = (el_deg.clamp(-85, 85) as f64).to_radians();
+                // Camera position: az=0 sits at -y (front), az=90 at +x (right), az=180 at +y (back).
+                let cam = v3(az.sin() * el.cos(), -az.cos() * el.cos(), el.sin());
+                let d = -cam;
+                let r = z.cross(cam).try_normalized().unwrap_or(x);
+                (r, cam.cross(r).normalized(), d)
+            }
             View::Front => (x, z, y),
             View::Back => (-x, z, -y),
             View::Left => (-y, z, x),
@@ -77,7 +96,7 @@ impl View {
         }
     }
     fn ortho(self) -> bool {
-        self != View::Iso
+        !matches!(self, View::Iso | View::IsoBack | View::Orbit(_, _))
     }
 }
 
@@ -499,7 +518,7 @@ fn panel(img: &mut Image, px: usize, py: usize, pw: usize, ph: usize, parts: &[P
         return;
     }
     // Labels.
-    text(img, px + 8, py + 7, view.title(), 2, INK);
+    text(img, px + 8, py + 7, &view.title(), 2, INK);
     if grid {
         let names = ["X", "Y", "Z"];
         let axis_name = |v: Vec3| {
@@ -524,16 +543,35 @@ fn panel(img: &mut Image, px: usize, py: usize, pw: usize, ph: usize, parts: &[P
         let vl = format!("UP: {} MM", axis_name(up));
         text(img, px + pw - 12 - vl.len() * 6, py + 20, &vl, 1, AXIS[2]);
     } else if parts.len() > 1 && opts.apart {
-        // Name each part under it.
+        // Name each part under it, staggering labels vertically so adjacent parts never collide.
+        let mut placed: Vec<(i64, i64, i64, i64)> = Vec::new();
+        let label_h = 18i64;
         for (p, pr) in parts.iter().zip(prep) {
             if let Some((a, c)) = p.body.bounds() {
                 let mid = (a + c) * 0.5 + pr.offset;
                 let (x, _, _) = to_px(mid);
                 let (_, y, _) = to_px(v3(mid.x, mid.y, a.z + pr.offset.z));
                 let s = p.name.to_uppercase();
-                let tx = (ox as f64 + x / ss as f64) as i64 - s.len() as i64 * 6;
-                let ty = (oy as f64 + y / ss as f64 + 12.0).min((py + ph - 18) as f64);
-                text(img, tx.max(px as i64 + 2) as usize, ty as usize, &s, 2, INK);
+                let lw = s.len() as i64 * 12;
+                let tx = ((ox as f64 + x / ss as f64) as i64 - lw / 2).clamp(px as i64 + 2, (px + pw) as i64 - lw - 2);
+                let mut ty = ((oy as f64 + y / ss as f64 + 12.0) as i64).clamp(py as i64 + 24, (py + ph) as i64 - label_h);
+                let collides = |y: i64, placed: &[(i64, i64, i64, i64)]| {
+                    let (x0, x1, y0, y1) = (tx - 4, tx + lw + 4, y - 2, y + label_h);
+                    placed.iter().any(|&(ax0, ay0, ax1, ay1)| x0 < ax1 && ax0 < x1 && y0 < ay1 && ay0 < y1)
+                };
+                for _ in 0..8 {
+                    if !collides(ty, &placed) {
+                        break;
+                    }
+                    let next = ty + label_h + 2;
+                    if next + label_h <= (py + ph) as i64 {
+                        ty = next;
+                    } else {
+                        ty = (ty - label_h - 2).max(py as i64 + 24);
+                    }
+                }
+                placed.push((tx, ty, tx + lw, ty + label_h));
+                text(img, tx as usize, ty as usize, &s, 2, INK);
             }
         }
     }
@@ -835,7 +873,7 @@ pub fn review(parts: &[Part]) -> Image {
     opts.style = Style::Silhouette;
     for (i, v) in [View::Front, View::Right].into_iter().enumerate() {
         panel(&mut img, 560, 200*i, 400, 200, product, &prep[..n], v, &opts, true);
-        text(&mut img, 574, 8+i*200, v.title(), 1, INK);
+        text(&mut img, 574, 8+i*200, &v.title(), 1, INK);
     }
     opts.style = Style::Engineering;
     panel(&mut img, 0, 400, 480, 304, &sorted, &prep, View::Front, &opts, true);

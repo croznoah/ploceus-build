@@ -97,6 +97,7 @@ pub struct ParamReport {
 pub struct PartModel {
     pub name: String,
     pub reference: bool,
+    pub fixed: bool,
     pub material: Option<String>,
     pub body: Option<Body>,
     pub features: Vec<FeatureReport>,
@@ -530,7 +531,16 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     // Charging or power said outright, or a cable or plug going to a port.
     let plugged = |l: &str| {
         let words: Vec<&str> = l.split(|c: char| !c.is_alphanumeric() && c != '-').collect();
-        ["charg", "usb-c", "usb c", "power cable", "power cord", "power plug", "power lead", "power jack"].iter().any(|w| l.contains(w))
+        // Passive cable clips/combs/organizers mention charging cables without holding a device socket.
+        let passive_cable = words.iter().any(|w| *w == "cable" || *w == "cables" || *w == "cord" || *w == "cords")
+            && words.iter().any(|w| matches!(*w, "clip" | "clips" | "organizer" | "organiser" | "comb" | "holder" | "guide" | "channel" | "channels" | "tray" | "clamp" | "route" | "routing"));
+        if passive_cable && !words.iter().any(|w| *w == "port" || *w == "ports" || *w == "socket" || *w == "dock") {
+            return false;
+        }
+        let has_cable_phrase = ["power cable", "power cord", "power plug", "power lead", "power jack"].iter().any(|w| l.contains(w));
+        let has_charge = l.contains("charg") && !passive_cable;
+        let has_usb = (l.contains("usb-c") || l.contains("usb c")) && !passive_cable;
+        has_charge || has_usb || has_cable_phrase
             || (words.iter().any(|w| *w == "port" || *w == "ports" || *w == "socket") && words.iter().any(|w| w.starts_with("cable") || w.starts_with("plug")))
     };
     let said = src.lines().map(str::trim_start).filter(|l| l.starts_with("//")).map(|l| l.to_lowercase()).find(|l| plugged(l));
@@ -1650,11 +1660,30 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
             let misses = found.iter().filter(|(t, _)| !t.is_finite()).count();
             let hits: Vec<&(f64, String)> = found.iter().filter(|(t, _)| t.is_finite()).collect();
             // The hole's own material: from the face to where the part ends, just outside the hole.
+            // Probe four directions around the hole so a corner bolt doesn't clip a rounded outer wall.
             let own = pm.body.as_ref().and_then(|b| {
                 let fr = frames.first()?;
-                let o = fr.origin + fr.x * (1.6 * d) - fr.z * 1e-3;
-                let ts: Vec<f64> = panda_kernel::ray_hits(b, o, -fr.z).into_iter().map(|(t, _)| t + 1e-3).filter(|t| *t > 2e-3).collect();
-                ts.into_iter().fold(None, |m: Option<f64>, t| Some(m.map_or(t, |m| m.min(t))))
+                let dir = -fr.z;
+                let mut best: Option<f64> = None;
+                for k in 0..4 {
+                    let a = std::f64::consts::FRAC_PI_2 * k as f64;
+                    let o = fr.origin + (fr.x * a.cos() + fr.y * a.sin()) * (1.6 * d) + dir * 1e-3;
+                    for (t, f) in panda_kernel::ray_hits(b, o, dir) {
+                        let depth = t + 1e-3;
+                        if depth <= 2e-3 {
+                            continue;
+                        }
+                        let s = b.surface_of(f);
+                        let uv = s.project(o + dir * t);
+                        let n = b.face_normal(f, uv.x, uv.y);
+                        // Only count exiting a face roughly square to the hole axis, not grazing a side wall.
+                        if n.dot(dir) > 0.5 {
+                            best = Some(best.map_or(depth, |m| m.max(depth)));
+                            break;
+                        }
+                    }
+                }
+                best
             });
             // A bought part's holes matter only where a screw through them reaches the design.
             if pm.reference && hits.iter().all(|(_, p)| ev.parts.iter().any(|q| q.name == *p && q.reference)) {

@@ -773,7 +773,7 @@ impl Ev {
             span: at,
         };
         let probe = Feature { name: Ident { name: "placed".into(), span: at }, op: FeatureOp::Shape { mode: Mode::Base, shape, clauses: clauses.to_vec() }, span: at };
-        let mut pm = PartModel { name: "include".into(), reference: true, material: None, body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new() };
+        let mut pm = PartModel { name: "include".into(), reference: true, fixed: false, material: None, body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new() };
         let mark = self.diags.len();
         self.run_feature(&mut pm, "include", &probe);
         let diags = self.diags.split_off(mark);

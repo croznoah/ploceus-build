@@ -96,6 +96,7 @@ impl Ev {
         let mut pm = PartModel {
             name: p.name.name.clone(),
             reference: p.modifiers.iter().any(|(k, _)| k.name == "reference"),
+            fixed: p.modifiers.iter().any(|(k, _)| k.name == "fixed"),
             material: p.modifiers.iter().find(|(k, _)| k.name == "material").and_then(|(_, v)| v.as_ref().map(|v| v.name.clone())),
             body: None,
             features: Vec::new(),
@@ -217,7 +218,9 @@ impl Ev {
         let comp_profile = comp.as_ref().and_then(|b| b.bounds()).map(|(lo, hi)| Profile::rounded_rect((hi.x - lo.x).max(1e-3), (hi.y - lo.y).max(1e-3), 0.0));
         let mut on: Option<(Value, Span)> = None;
         let mut at: Option<(Value, Span)> = None;
-        let mut through: Option<(bool, Span)> = None; // (wall only, span)
+        #[derive(Clone, Copy)]
+        enum Through { All, Wall, Depth(f64) }
+        let mut through: Option<(Through, Span)> = None;
         let mut up_to: Option<(Value, Span)> = None;
         let mut tilt: Option<(Value, Span)> = None;
         let mut spin: Option<(Value, Span)> = None;
@@ -264,14 +267,22 @@ impl Ev {
                     ));
                 }
                 "through" => {
-                    let wall = match &c.value {
-                        None => false,
-                        Some(e) if matches!(&e.kind, ExprKind::Name(n) if n == "wall") => true,
-                        Some(e) => {
-                            return Err(Fail::D(Diag::error("E0503", "`through` is written alone or as `through wall`", e.span)));
-                        }
+                    let kind = match &c.value {
+                        None => Through::All,
+                        Some(e) if matches!(&e.kind, ExprKind::Name(n) if n == "wall") => Through::Wall,
+                        Some(e) => match self.eval(e, Some(pm), false)? {
+                            Value::Num(d, unit) if unit.is_none() || unit == Some(panda_lang::units::Dim::LENGTH) => {
+                                if d <= 0.0 {
+                                    return Err(Fail::D(Diag::error("E0503", format!("`through` distance must be positive, got {}", trim(d)), e.span)));
+                                }
+                                Through::Depth(d)
+                            }
+                            _ => {
+                                return Err(Fail::D(Diag::error("E0503", "`through` is written alone, as `through wall`, or with a positive length like `through 12`", e.span)));
+                            }
+                        },
                     };
-                    through = Some((wall, c.kw.span));
+                    through = Some((kind, c.kw.span));
                 }
                 other => {
                     return Err(Fail::D(
@@ -282,7 +293,9 @@ impl Ev {
         }
 
         // A later feature with no placement at all stands at the origin: rarely meant.
-        if !matches!(mode, Mode::Base) && on.is_none() && at.is_none() && along.is_none() && !fit {
+        // A sweep carries its own 3D path, so it is already placed explicitly.
+        let path_placed = matches!(&sh.kind, ShapeKind::Freeform(spec) if matches!(spec.as_ref(), crate::freeform::Spec::Sweep { .. }));
+        if !matches!(mode, Mode::Base) && on.is_none() && at.is_none() && along.is_none() && !fit && !path_placed {
             self.diags.push(
                 Diag::warning("W0513", format!("`{name}` is not placed: it stands at the part's origin (0, 0, 0)"), span)
                     .path(format!("{}.{name}", pm.name))
@@ -418,7 +431,7 @@ impl Ev {
                 }
                 other => return Err(Fail::D(Diag::error("E0540", format!("`along` takes a direction like +x or -y, got {}", other.describe()), *ds))),
             };
-            if matches!(through, Some((true, _))) {
+            if matches!(through, Some((Through::Wall, _))) {
                 return Err(Fail::D(Diag::error("E0540", "`through wall` needs a face to measure the wall from", *ds).fix("give `depth:` or use plain `through`")));
             }
             if matches!(sh.kind, ShapeKind::Pocket { .. }) {
@@ -432,7 +445,7 @@ impl Ev {
                 None => vec![Vec3::ZERO],
                 Some((v, s)) => self.points(pm, v, *s, &Frame::WORLD)?,
             };
-            if cutting && matches!(through, Some((false, _))) {
+            if cutting && matches!(through, Some((Through::All, _))) {
                 // Through everything on the line: start far back, run twice as far.
                 // Far enough from every point to clear the whole body, wherever the point is.
                 free_through = pm.body.as_ref().and_then(|b| b.bounds()).map_or(1000.0, |(lo, hi)| {
@@ -701,7 +714,7 @@ impl Ev {
                 let beyond = |h: f64| {
                     pm.body.as_ref().is_some_and(|b| (0..12).any(|k| crate::inside_body(b, fr.origin - fr.z * (h + 0.5 + (across - h) * k as f64 / 11.0))))
                 };
-                if let (Some((false, ts)), Some(h), false) = (through, sh.h, revolved)
+                if let (Some((Through::All, ts)), Some(h), false) = (through, sh.h, revolved)
                     && h < across - 0.5
                     && beyond(h)
                 {
@@ -712,12 +725,13 @@ impl Ev {
                 }
                 let depth = match through {
                     _ if revolved => 0.0,
-                    Some((false, _)) if free => 2.0 * free_through,
-                    Some((false, _)) => {
+                    Some((Through::All, _)) if free => 2.0 * free_through,
+                    Some((Through::All, _)) => {
                         let b = pm.body.as_ref().and_then(|b| b.bounds());
                         b.map_or(1000.0, |(lo, hi)| (hi - lo).length() + 2.0 * MARGIN)
                     }
-                    Some((true, ts)) => self.wall(pm, &fr, profile_extent(&profile), sag, ts)?,
+                    Some((Through::Wall, ts)) => self.wall(pm, &fr, profile_extent(&profile), sag, ts)?,
+                    Some((Through::Depth(d), _)) => d + MARGIN,
                     None if let ShapeKind::Sized { x, y, z } = sh.kind => axis_size(x, y, z, fr.z, span)?,
                     None => sh.h.ok_or_else(|| {
                         Fail::D(Diag::error("E0507", "how deep? this cut has no depth", span).fix("add `depth: <length>` to the shape, or `through`"))
@@ -731,7 +745,7 @@ impl Ev {
                             // Not on a face: like an added shape, the cutter stands at its point
                             // and reaches up +z; `through` runs through everything up and down.
                             match through {
-                                Some((false, _)) => (Frame { origin: fr.origin - fr.z * depth, ..fr }, 2.0 * depth),
+                                Some((Through::All, _)) => (Frame { origin: fr.origin - fr.z * depth, ..fr }, 2.0 * depth),
                                 _ => (fr, depth),
                             }
                         } else {
@@ -1257,7 +1271,7 @@ impl Ev {
         // An opening through a wall: what stands close behind it inside (a post in front of
         // a port, a rib across a vent). Looked for along the opening's axis, across its middle.
         let mut behind = String::new();
-        if matches!(mode, Mode::Cut) && matches!(through, Some((true, _))) && !free {
+        if matches!(mode, Mode::Cut) && matches!(through, Some((Through::Wall, _))) && !free {
             let mut near: Option<(f64, String)> = None;
             for (fr, t) in &frames {
                 let Ok((profile, pf)) = profile_for(t, fr) else { continue };

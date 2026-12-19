@@ -38,6 +38,9 @@ pub struct Joint {
     pub label: Option<String>,
     /// Parts carried along (`fan with lid`): fixed to this one, they move as it moves.
     pub carries: Vec<String>,
+    /// Coupled joint (`wheel ... follows pinion ratio -0.5` or `follows pinion * -0.5`):
+    /// moves at `leader_value * ratio` whenever `leader` moves.
+    pub follows: Option<(String, f64)>,
 }
 
 impl Joint {
@@ -159,6 +162,8 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
     let mut axis: Option<Vec3> = None;
     let mut point: Option<Vec3> = None;
     let mut range: Option<(f64, f64)> = None;
+    let mut follows: Option<(String, f64)> = None;
+    let mut explicit_ratio: Option<(f64, Span)> = None;
     let val = |ev: &Ev, c: &panda_lang::ast::Clause| -> Result<(Value, Span), Diag> {
         let e = c.value.as_ref().ok_or_else(|| err("E0571", format!("`{}` needs a value", c.kw.name), c.kw.span))?;
         ev.eval(e, None, false).map(|v| (v, e.span)).map_err(|f| match f {
@@ -214,26 +219,74 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
                 }
                 range = Some((nums[0], nums[1]));
             }
+            "follows" => {
+                let e = c.value.as_ref().ok_or_else(|| err("E0575", "`follows` names the driving joint part, e.g. `follows pinion ratio -0.5` or `follows pinion * -0.5`", c.kw.span))?;
+                match &e.kind {
+                    ExprKind::Name(n) => {
+                        follows = Some((n.clone(), 1.0));
+                    }
+                    ExprKind::Binary { op: panda_lang::ast::BinOp::Mul, lhs, rhs } => {
+                        if let ExprKind::Name(n) = &lhs.kind {
+                            let rv = ev.eval(rhs, None, false).map_err(|f| match f {
+                                Fail::D(d) => d,
+                                _ => err("E0575", "ratio must be a number", rhs.span),
+                            })?;
+                            let Value::Num(k, None) = rv else {
+                                return Err(err("E0575", format!("`follows` ratio must be a plain number, got {}", rv.describe()), rhs.span));
+                            };
+                            follows = Some((n.clone(), k));
+                        } else if let ExprKind::Name(n) = &rhs.kind {
+                            let lv = ev.eval(lhs, None, false).map_err(|f| match f {
+                                Fail::D(d) => d,
+                                _ => err("E0575", "ratio must be a number", lhs.span),
+                            })?;
+                            let Value::Num(k, None) = lv else {
+                                return Err(err("E0575", format!("`follows` ratio must be a plain number, got {}", lv.describe()), lhs.span));
+                            };
+                            follows = Some((n.clone(), k));
+                        } else {
+                            return Err(err("E0575", "`follows` takes a part name times a ratio: `follows pinion * -0.5`", e.span));
+                        }
+                    }
+                    _ => {
+                        return Err(err("E0575", "`follows` takes a part name (and optional `ratio`), e.g. `follows pinion ratio -0.5` or `follows pinion * -0.5`", e.span));
+                    }
+                }
+            }
+            "ratio" => {
+                let (v, s) = val(ev, c)?;
+                let Value::Num(k, None) = v else {
+                    return Err(err("E0575", format!("`ratio` takes a plain number like -0.5 or 2, got {}", v.describe()), s));
+                };
+                explicit_ratio = Some((k, s));
+            }
             other => {
                 return Err(err("E0575", format!("`{other}` does not belong in an assembly line"), c.kw.span)
-                    .fix(format!("an assembly line is `{part} hinge +x at {{…}} range [0, 110]` or `{part} slide +y range [0, 50]`")));
+                    .fix(format!("an assembly line is `{part} hinge +x at {{…}} range [0, 110]` or `{part} slide +y range [0, 50]` (or coupled with `follows leader ratio -0.5`)")));
             }
+        }
+    }
+    if let Some((k, s)) = explicit_ratio {
+        match &mut follows {
+            Some((_, r)) => *r = k,
+            None => return Err(err("E0575", "`ratio` needs `follows <part>` on the same line", s).fix(format!("e.g. `{part} hinge +z at {{…}} follows pinion ratio {k}`"))),
         }
     }
     let Some(kind) = kind else {
         return Err(err("E0576", format!("how does `{part}` move?"), st.span).fix(format!("`{part} hinge +x at {{y: 30, z: 40}} range [0, 110]` or `{part} slide +y range [0, 50]`")));
     };
     let axis = axis.unwrap_or(Vec3::Z).normalized();
-    let range = match (range, &kind) {
-        (Some(r), _) => r,
-        (None, JointKind::Hinge) => (0.0, 360.0),
-        (None, JointKind::Slide) => return Err(err("E0574", "how far does it slide? add `range [from, to]` in mm", st.span)),
+    let range = match (range, &kind, &follows) {
+        (Some(r), _, _) => r,
+        (None, _, Some(_)) => (0.0, 0.0), // derived from leader in motion::check
+        (None, JointKind::Hinge, None) => (0.0, 360.0),
+        (None, JointKind::Slide, None) => return Err(err("E0574", "how far does it slide? add `range [from, to]` in mm", st.span)),
     };
     // Statement spans of subject lines; keep the point on the axis nearest the origin
     // tidy for a slide (it has none).
     let point = if kind == JointKind::Slide { Vec3::ZERO } else { point.unwrap_or(Vec3::ZERO) };
     let _ = ExprKind::Name(String::new());
-    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new() })
+    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new(), follows })
 }
 
 fn dir_vec(d: &str) -> Vec3 {
@@ -399,6 +452,15 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
     let mut snapped: Vec<(String, String)> = Vec::new();
     model.notes.extend(wheels_note(ev, joints));
     for (ji, j) in joints.iter().enumerate() {
+        // Coupled followers are swept together with their leader joint below.
+        if let Some((leader, _)) = &j.follows {
+            if !joints.iter().any(|x| x.part == *leader) {
+                let span = spans.iter().filter(|s| s.0 == j.part).map(|s| s.1).next().unwrap_or_default();
+                ev.diags.push(err("E0576", format!("`{leader}` does not move, so `{}` has nothing to follow", j.part), span)
+                    .fix(format!("give `{leader}` a joint line: `{leader} hinge +z at {{…}} range [0, 90]`")));
+            }
+            continue;
+        }
         let Some(&pi) = ev.part_index.get(&j.part) else { continue };
         let Some(mut body) = ev.parts.get(pi).and_then(|p| p.body.clone()) else { continue };
         // What it carries moves with it, as one piece.
@@ -409,11 +471,39 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
                 body = u;
             }
         }
+        // Coupled joints following this leader (e.g., meshing gears).
+        let followers: Vec<(&Joint, f64, Body)> = joints
+            .iter()
+            .filter_map(|f| {
+                let (leader, ratio) = f.follows.as_ref()?;
+                if *leader != j.part {
+                    return None;
+                }
+                let &fi = ev.part_index.get(&f.part)?;
+                let mut fb = ev.parts.get(fi)?.body.clone()?;
+                for c in &f.carries {
+                    if let Some(cb) = ev.part_index.get(c).and_then(|&k| ev.parts[k].body.as_ref())
+                        && let Ok(u) = boolean(&fb, cb, BoolOp::Union)
+                    {
+                        fb = u;
+                    }
+                }
+                Some((f, *ratio, fb))
+            })
+            .collect();
+        let follower_names: Vec<String> = followers
+            .iter()
+            .flat_map(|(f, _, _)| std::iter::once(f.part.clone()).chain(f.carries.iter().cloned()))
+            .collect();
         let span = spans.iter().filter(|s| s.0 == j.part).map(|s| s.1).next().unwrap_or_else(|| spans.get(ji).map(|s| s.1).unwrap_or_default());
-        // Parts that move with this one (another joint on the same part is a different
-        // motion; parts are checked against everything that stays put).
-        let others: Vec<(String, Body)> =
-            ev.parts.iter().enumerate().filter(|(k, p)| *k != pi && !j.carries.contains(&p.name)).filter_map(|(_, p)| Some((p.name.clone(), p.body.clone()?))).collect();
+        // Stationary parts checked against the leader (followers are checked at their coupled pose).
+        let others: Vec<(String, Body)> = ev
+            .parts
+            .iter()
+            .enumerate()
+            .filter(|(k, p)| *k != pi && !j.carries.contains(&p.name) && !follower_names.contains(&p.name))
+            .filter_map(|(_, p)| Some((p.name.clone(), p.body.clone()?)))
+            .collect();
         let steps = if j.kind == JointKind::Hinge { 36 } else { 24 };
         let (r0, r1) = j.range;
         let coarse = (r1 - r0) / steps as f64;
@@ -477,11 +567,68 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
                 hits.push((name.clone(), a, b, w, c, thin, at));
             }
         }
-        checked += 1;
+        // Check each coupled follower at its synchronized pose (`v * ratio`) against the leader
+        // and against all stationary parts.
+        for (fj, ratio, fbody) in &followers {
+            let mut open_leader: Option<(usize, usize, f64, Vec3, f64, String)> = None;
+            let mut runs_leader: Vec<(usize, usize, f64, Vec3, f64, String)> = Vec::new();
+            for (k, &v) in vals.iter().enumerate() {
+                let moved_l = body.placed(&j.pose(v));
+                let moved_f = fbody.placed(&fj.pose(v * ratio));
+                match overlap_moving(&moved_l, &moved_f, j) {
+                    Some((vol, c, thin, common)) => {
+                        let worse = open_leader.as_ref().is_none_or(|o| vol > o.2);
+                        let at = if worse { contacts(&common, &moved_l, &moved_f, &j.part, &fj.part) } else { String::new() };
+                        open_leader = Some(match open_leader {
+                            None => (k, k, vol, c, thin, at),
+                            Some((a, _, w, wc, t, wat)) => (a, k, w.max(vol), if worse { c } else { wc }, t.max(thin), if worse { at } else { wat }),
+                        });
+                    }
+                    None => runs_leader.extend(open_leader.take()),
+                }
+            }
+            runs_leader.extend(open_leader);
+            for (ka, kb, w, c, thin, at) in runs_leader {
+                hits.push((fj.part.clone(), vals[ka], vals[kb], w, c, thin, at));
+            }
+            for (name, ob) in &others {
+                let mut open_f: Option<(usize, usize, f64, Vec3, f64, String)> = None;
+                let mut runs_f: Vec<(usize, usize, f64, Vec3, f64, String)> = Vec::new();
+                for (k, &v) in vals.iter().enumerate() {
+                    let moved_f = fbody.placed(&fj.pose(v * ratio));
+                    match overlap_moving(&moved_f, ob, fj) {
+                        Some((vol, c, thin, common)) => {
+                            let worse = open_f.as_ref().is_none_or(|o| vol > o.2);
+                            let at = if worse { contacts(&common, &moved_f, ob, &fj.part, name) } else { String::new() };
+                            open_f = Some(match open_f {
+                                None => (k, k, vol, c, thin, at),
+                                Some((a, _, w, wc, t, wat)) => (a, k, w.max(vol), if worse { c } else { wc }, t.max(thin), if worse { at } else { wat }),
+                            });
+                        }
+                        None => runs_f.extend(open_f.take()),
+                    }
+                }
+                runs_f.extend(open_f);
+                for (ka, kb, w, c, thin, at) in runs_f {
+                    hits.push((format!("{} (following {})", name, fj.part), vals[ka], vals[kb], w, c, thin, at));
+                }
+            }
+        }
+        checked += 1 + followers.len();
         let u = j.unit();
+        let follow_note = if followers.is_empty() {
+            String::new()
+        } else {
+            let list = followers
+                .iter()
+                .map(|(f, r, _)| format!("`{}` following at {}x", f.part, trim(r2(*r))))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(" (with {list})")
+        };
         if hits.is_empty() {
             if !snapped.iter().any(|(p, _)| *p == j.part) {
-                model.notes.push(format!("motion: {}: moves freely, hits nothing", j.describe()));
+                model.notes.push(format!("motion: {}{follow_note}: moves freely, hits nothing", j.describe()));
             }
         } else {
             for (name, a, b, w, _, _, at) in hits {

@@ -141,6 +141,35 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                         last_end = last_end.max(z);
                     }
                 }
+                // Reference parts (like std.nema17()) often model threaded holes at the nominal
+                // screw diameter `d`, so `0.45 * d` stays inside the air bore. Check just outside
+                // `d` (`0.5 * d + 0.03`, matching `screws:`) when all 4 sides meet material.
+                if n <= 1e-6 && q.reference && k != pi {
+                    let mut all_hit = true;
+                    let mut min_bite = f64::INFINITY;
+                    let mut max_end = 0.0f64;
+                    for s_i in 0..4 {
+                        let a_rad = std::f64::consts::FRAC_PI_2 * s_i as f64 + 0.3;
+                        let off = (fr.x * a_rad.cos() + fr.y * a_rad.sin()) * (0.5 * d + 0.03);
+                        let mut sn = 0.0;
+                        for (a, z) in spans(b, start + off, dir) {
+                            let (a, z) = (a.max(0.0), z.min(tip));
+                            if z > a {
+                                sn += z - a;
+                                max_end = max_end.max(z);
+                            }
+                        }
+                        if sn <= 1e-6 {
+                            all_hit = false;
+                            break;
+                        }
+                        min_bite = min_bite.min(sn);
+                    }
+                    if all_hit && min_bite.is_finite() {
+                        n = min_bite;
+                        last_end = last_end.max(max_end);
+                    }
+                }
                 if n > 1e-6 && k != pi {
                     bites.push((names[k].clone(), n));
                 }

@@ -412,8 +412,136 @@ pub fn shell(b: &Body, thickness: f64, open: &[FaceId], feature: &str) -> Result
         f.tag = main;
         f.merged = also;
     }
-    let out = boolean(b, &inner, BoolOp::Subtract)?;
-    Ok(out)
+    match boolean(b, &inner, BoolOp::Subtract) {
+        Ok(out) => Ok(out),
+        Err(bool_err) => {
+            if filled.is_none() && sharp.is_none() && slim.is_none() && !open_now.is_empty()
+                && open_now.iter().all(|&f| matches!(base.surface_of(f), Surface::Plane { .. }) && base.faces[f.ix()].loops.len() == 1)
+            {
+                match offset_faces(base, |f| if open_now.contains(&f) { 0.0 } else { -thickness }) {
+                    Ok(inner0) => {
+                        if let Some(stitched) = stitch_hollow(base, &inner0, &open_now, feature) {
+                            return Ok(stitched);
+                        }
+                        if std::env::var_os("PANDA_OFFSET_DEBUG").is_some() {
+                            eprintln!("stitch_hollow returned None");
+                        }
+                    }
+                    Err(e) => {
+                        if std::env::var_os("PANDA_OFFSET_DEBUG").is_some() {
+                            eprintln!("inner0 failed: {}", e.message);
+                        }
+                    }
+                }
+            }
+            Err(bool_err)
+        }
+    }
+}
+
+/// Stitch an open-ended hollow body directly from `outer` and its flush inward offset `inner`
+/// (where faces in `open` stayed at offset 0.0 and are planar single-loop mouths), avoiding a
+/// fragile spline-spline boolean across extended cap seams.
+fn stitch_hollow(outer: &Body, inner: &Body, open: &[FaceId], feature: &str) -> Option<Body> {
+    if outer.faces.len() != inner.faces.len() || outer.shells.len() != 1 || inner.shells.len() != 1 {
+        return None;
+    }
+    let mut out = outer.clone();
+    let nv = out.vertices.len() as u32;
+    let ne = out.edges.len() as u32;
+    let ns = out.surfaces.len() as u32;
+
+    out.vertices.extend(inner.vertices.iter().cloned());
+    out.edges.extend(inner.edges.iter().map(|ed| crate::topo::Edge {
+        curve: ed.curve.clone(),
+        t0: ed.t0,
+        t1: ed.t1,
+        start: VertexId(ed.start.0 + nv),
+        end: VertexId(ed.end.0 + nv),
+        tol: ed.tol,
+    }));
+    out.surfaces.extend(inner.surfaces.iter().cloned());
+
+    // Keep outer rim faces; punch inner loops as holes into them.
+    let mut open_set = vec![false; outer.faces.len()];
+    for &of in open {
+        open_set[of.ix()] = true;
+    }
+
+    for (fi, inf) in inner.faces.iter().enumerate() {
+        if open_set[fi] {
+            // Re-orient the inner face's loop as a hole on the outer planar mouth face.
+            let hole_lid = crate::topo::LoopId(out.loops.len() as u32);
+            let outer_surf = out.surface_of(FaceId(fi as u32)).clone();
+            let in_loop = &inner.loops[inf.loops[0].ix()];
+            let mut co_ids = Vec::with_capacity(in_loop.coedges.len());
+            for &cid in in_loop.coedges.iter().rev() {
+                let co = &inner.coedges[cid.ix()];
+                let new_eid = EdgeId(co.edge.0 + ne);
+                let new_ed = &out.edges[new_eid.ix()];
+                let tm = (new_ed.t0 + new_ed.t1) * 0.5;
+                let hint = outer_surf.project(new_ed.curve.eval(tm));
+                let pc = pcurve_for(&new_ed.curve, &outer_surf, tm, hint)
+                    .or_else(|| crate::march::pcurve_projected(&new_ed.curve, &outer_surf, tm, hint))?;
+                let ncid = crate::topo::CoedgeId(out.coedges.len() as u32);
+                out.coedges.push(crate::topo::Coedge {
+                    edge: new_eid,
+                    forward: !co.forward,
+                    pcurve: pc,
+                    loop_: hole_lid,
+                });
+                co_ids.push(ncid);
+            }
+            out.loops.push(crate::topo::Loop { face: FaceId(fi as u32), coedges: co_ids });
+            out.faces[fi].loops.push(hole_lid);
+            continue;
+        }
+        // Non-open inner wall: flip sense and reverse each loop's coedges so normals point inward
+        // into the hollow (away from the solid plastic).
+        let new_fid = FaceId(out.faces.len() as u32);
+        let role = match inf.tag.role.as_str() {
+            "bottom" => "floor".to_string(),
+            "top" => "ceiling".to_string(),
+            r => r.to_string(),
+        };
+        let mut new_loops = Vec::with_capacity(inf.loops.len());
+        for &lid in &inf.loops {
+            let in_loop = &inner.loops[lid.ix()];
+            let new_lid = crate::topo::LoopId(out.loops.len() as u32);
+            let mut co_ids = Vec::with_capacity(in_loop.coedges.len());
+            for &cid in in_loop.coedges.iter().rev() {
+                let co = &inner.coedges[cid.ix()];
+                let ncid = crate::topo::CoedgeId(out.coedges.len() as u32);
+                out.coedges.push(crate::topo::Coedge {
+                    edge: EdgeId(co.edge.0 + ne),
+                    forward: !co.forward,
+                    pcurve: co.pcurve.clone(),
+                    loop_: new_lid,
+                });
+                co_ids.push(ncid);
+            }
+            out.loops.push(crate::topo::Loop { face: new_fid, coedges: co_ids });
+            new_loops.push(new_lid);
+        }
+        out.faces.push(crate::topo::Face {
+            surface: crate::topo::SurfId(inf.surface.0 + ns),
+            sense: !inf.sense,
+            loops: new_loops,
+            shell: crate::topo::ShellId(0),
+            tag: crate::topo::Tag { feature: feature.to_string(), role, instance: inf.tag.instance },
+            merged: Vec::new(),
+        });
+        out.shells[0].faces.push(new_fid);
+    }
+
+    // Remove the open outer faces? No — they became the rim rings (outer loop - inner hole loop)!
+    if !check(&out).is_valid() {
+        if std::env::var_os("PANDA_OFFSET_DEBUG").is_some() {
+            eprintln!("stitch_hollow invalid: {:?}", check(&out).problems);
+        }
+        return None;
+    }
+    Some(out)
 }
 
 /// The outline of planar face `f` in `fr` (whose xy plane it lies in), from its outer loop
@@ -1208,6 +1336,7 @@ pub fn offset_spline(sp: &panda_geom::SplineSurface, d: f64, ext: [f64; 4], tol:
         pts.insert(key, p);
         Ok(p)
     };
+    let mut prev_err = f64::INFINITY;
     for _round in 0..14 {
         if us.len() * vs.len() > 250_000 {
             return Err(SplineOffsetError::TooFine);
@@ -1230,7 +1359,16 @@ pub fn offset_spline(sp: &panda_geom::SplineSurface, d: f64, ext: [f64; 4], tol:
         let mut bad_u = vec![false; us.len() - 1];
         let mut bad_v = vec![false; vs.len() - 1];
         let mut any = false;
-        let mut off = |u: f64, v: f64| -> Result<bool, SplineOffsetError> { Ok(fit.eval(u, v).distance(at(u, v)?) > tol) };
+        let mut max_err = 0.0f64;
+        let mut max_at = (0.0f64, 0.0f64);
+        let mut off = |u: f64, v: f64| -> Result<bool, SplineOffsetError> {
+            let e = fit.eval(u, v).distance(at(u, v)?);
+            if e > max_err {
+                max_err = e;
+                max_at = (u, v);
+            }
+            Ok(e > tol)
+        };
         for i in 0..us.len() - 1 {
             let um = (us[i] + us[i + 1]) / 2.0;
             for j in 0..vs.len() - 1 {
@@ -1244,11 +1382,17 @@ pub fn offset_spline(sp: &panda_geom::SplineSurface, d: f64, ext: [f64; 4], tol:
             }
         }
         if std::env::var_os("PANDA_OFFSET_DEBUG").is_some() {
-            eprintln!("offset fit round {_round}: {} x {} nodes, bad {} u {} v", us.len(), vs.len(), bad_u.iter().filter(|b| **b).count(), bad_v.iter().filter(|b| **b).count());
+            eprintln!("offset fit round {_round}: {} x {} nodes, bad {} u {} v, max_err {:.3e} at ({:.4}, {:.4})", us.len(), vs.len(), bad_u.iter().filter(|b| **b).count(), bad_v.iter().filter(|b| **b).count(), max_err, max_at.0, max_at.1);
         }
         if !any {
             return Ok(fit);
         }
+        // If error stops shrinking across rounds (e.g., a tiny G1 normal jump at a loft knot),
+        // stop refining instead of looping to 250k nodes.
+        if _round >= 3 && max_err > 0.95 * prev_err {
+            return Err(SplineOffsetError::TooFine);
+        }
+        prev_err = max_err;
         refine(&mut us, &mut ubrk, &bad_u);
         refine(&mut vs, &mut vbrk, &bad_v);
     }
@@ -1439,14 +1583,27 @@ fn offset_spline_face(sp: &panda_geom::SplineSurface, along: f64, reach: f64) ->
         let span = if side < 2 { ub - ua } else { vb - va };
         (reach / speed.max(1e-9)).min(0.3 * span)
     };
-    let mut ext = [need(0), need(1), need(2), need(3)];
-    for _ in 0..4 {
-        match offset_spline(sp, along, ext, OFFSET_TOL) {
-            Err(SplineOffsetError::Past) => ext = ext.map(|e| e * 0.5),
-            r => return r,
+    // Try exact OFFSET_TOL (1e-6 mm) first; if a lofted spline hits a tiny G1 normal jump
+    // at an internal knot break (still well within manufacturing accuracy), retry at 0.05 mm.
+    for tol in [OFFSET_TOL, 0.05] {
+        let mut ext = [need(0), need(1), need(2), need(3)];
+        for _ in 0..4 {
+            match offset_spline(sp, along, ext, tol) {
+                Err(SplineOffsetError::Past) => ext = ext.map(|e| e * 0.5),
+                Err(SplineOffsetError::TooFine) => {
+                    if tol < 0.05 {
+                        break;
+                    }
+                    ext = ext.map(|e| e * 0.5);
+                }
+                r => return r,
+            }
+        }
+        if let Ok(fit) = offset_spline(sp, along, [0.0; 4], tol) {
+            return Ok(fit);
         }
     }
-    offset_spline(sp, along, [0.0; 4], OFFSET_TOL)
+    offset_spline(sp, along, [0.0; 4], 0.05)
 }
 
 fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
@@ -1755,6 +1912,8 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
         // Where the two moved faces meet, in the old edge's normal plane at t.
         let (da, db) = (ds[fa.ix()], ds[fb.ix()]);
         let (sa, sb) = (&moved[fa.ix()], &moved[fb.ix()]);
+        let both_spline = matches!(b.surface_of(fa), Surface::Spline(_)) && matches!(b.surface_of(fb), Surface::Spline(_));
+        let same_d = (da - db).abs() <= 1e-12;
         let g = |t: f64| -> Option<Vec3> {
             let (ua, ub) = (uv_on(ca, t), uv_on(cb, t));
             let (na, nbv) = (b.face_normal(fa, ua.x, ua.y), b.face_normal(fb, ub.x, ub.y));
@@ -1770,6 +1929,14 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
             let mut ss = [(sa, ua), (sb, ub)];
             settle_near(guess, &mut ss, &[(tan, q)]).map(|x| x.0)
         };
+        let g_miter = |t: f64| -> Option<Vec3> {
+            let (ua, ub) = (uv_on(ca, t), uv_on(cb, t));
+            let (na, nbv) = (b.face_normal(fa, ua.x, ua.y), b.face_normal(fb, ub.x, ub.y));
+            let q = ed.curve.eval(t);
+            let bis = (na + nbv).try_normalized().unwrap_or(na);
+            let cos_half = bis.dot(na).clamp(0.5, 1.0);
+            Some(q + bis * (da / cos_half))
+        };
         let lim = 0.25 * (ed.t1 - ed.t0);
         let ta = foot_on_curve(&ed.curve, ps, ed.t0, lim);
         let tb = if closed && ed.curve.is_periodic() { ta + (ed.t1 - ed.t0) } else { foot_on_curve(&ed.curve, pe, ed.t1, lim) };
@@ -1777,16 +1944,51 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
             return Err(refuse(format!("the faces {} and {} no longer meet along their edge once moved (one of them vanishes)", b.faces[fa.ix()].tag, b.faces[fb.ix()].tag)));
         }
         let brks = ed.curve.breaks(ta, tb);
-        let c = fit_curve5(&g, ta, tb, &brks, closed, EDGE_TOL).ok_or_else(|| {
-            refuse(format!("the moved faces {} and {} do not meet all along their edge near {}", b.faces[fa.ix()].tag, b.faces[fb.ix()].tag, show(ed.curve.eval((ed.t0 + ed.t1) / 2.0))))
-        })?;
+        let surf_tol = |s: &Surface| match s {
+            Surface::Spline(sp) => sp.tol,
+            _ => 0.0,
+        };
+        let edge_tol = EDGE_TOL.max(surf_tol(sa).max(surf_tol(sb)));
+        let mut used_miter = false;
+        let c = fit_curve5(&g, ta, tb, &brks, closed, edge_tol)
+            .or_else(|| {
+                if both_spline && same_d {
+                    used_miter = true;
+                    fit_curve5(&g_miter, ta, tb, &brks, closed, edge_tol)
+                } else {
+                    None
+                }
+            })
+            .ok_or_else(|| {
+                refuse(format!("the moved faces {} and {} do not meet all along their edge near {}", b.faces[fa.ix()].tag, b.faces[fb.ix()].tag, show(ed.curve.eval((ed.t0 + ed.t1) / 2.0))))
+            })?;
         let (a, z) = if closed { (0.0, TAU) } else { (ta, tb) };
         let tol = c.eval(a).distance(ps).max(c.eval(z).distance(pe));
+        let mut c = c;
         let ne = &mut nb.edges[e];
+        ne.tol = ne.tol.max(2.0 * tol);
+        if used_miter {
+            ne.tol = ne.tol.max(0.05);
+        } else if both_spline && same_d {
+            // Measure actual distance from the fitted curve to the two spline faces so a
+            // slightly loosened loft seam records its true geometric tolerance (capped at 0.05 mm).
+            let mut max_s = 0.0f64;
+            for k in 0..=16 {
+                let t = a + (z - a) * k as f64 / 16.0;
+                let p = c.eval(t);
+                let (ua, ub) = (uv_on(ca, t.clamp(ed.t0, ed.t1)), uv_on(cb, t.clamp(ed.t0, ed.t1)));
+                let fa_u = foot(sa, p, ua, 0.25);
+                let fb_u = foot(sb, p, ub, 0.25);
+                max_s = max_s.max(sa.eval(fa_u.x, fa_u.y).distance(p)).max(sb.eval(fb_u.x, fb_u.y).distance(p));
+            }
+            if max_s <= 0.05 {
+                ne.tol = ne.tol.max(max_s * 1.25);
+            }
+        }
+        c.tol = c.tol.max(ne.tol);
         ne.curve = Curve::Spline(Arc::new(c));
         ne.t0 = a;
         ne.t1 = z;
-        ne.tol = ne.tol.max(2.0 * tol);
     }
 
     // Pcurves on the moved surfaces.
@@ -1814,6 +2016,12 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
         }
         let hint: Vec2 = co.pcurve.eval(tm_old);
         let pc = pcurve_for(&new.curve, &s, tm, hint).or_else(|| crate::march::pcurve_projected(&new.curve, &s, tm, hint));
+        if pc.is_none() && std::env::var_os("PANDA_OFFSET_DEBUG").is_some() {
+            let p = new.curve.eval(tm);
+            let uv = foot(&s, p, hint, 0.25);
+            let d = s.eval(uv.x, uv.y).distance(p);
+            eprintln!("pcurve fail edge {} face {} tm={tm:.4} hint=({:.4},{:.4}) d={d:.4e} new.tol={:.4e}", co.edge.0, b.faces[face.ix()].tag, hint.x, hint.y, new.tol);
+        }
         nb.coedges[c].pcurve = pc.ok_or_else(|| refuse(format!("edge {} leaves face {}", co.edge.0, b.faces[face.ix()].tag)))?;
     }
 

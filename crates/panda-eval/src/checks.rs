@@ -640,10 +640,50 @@ impl Ev {
             }
             "gap" => {
                 let second = pos.get(1).ok_or("`gap` needs two parts: gap(lid, box)")?;
-                let (pb, _) = self.measure_target(second)?;
+                let (pb, feat_b) = self.measure_target(second)?;
                 let (a, b) = (body()?, pb.body.as_ref().ok_or_else(|| format!("`{}` did not build", pb.name))?);
                 let params = MeshParams { chord_tol: 0.02, max_angle: 0.25 };
-                let (ma, mb) = (panda_kernel::tessellate(a, &params), panda_kernel::tessellate(b, &params));
+                let (ma_full, mb_full) = (panda_kernel::tessellate(a, &params), panda_kernel::tessellate(b, &params));
+                let submesh = |body: &Body, mesh: panda_kernel::Mesh, part_name: &str, f: Option<&str>| -> Result<panda_kernel::Mesh, String> {
+                    let Some(fname) = f else { return Ok(mesh) };
+                    let keep: Vec<bool> = body
+                        .faces
+                        .iter()
+                        .map(|face| face.tag.feature == fname || face.merged.iter().any(|t| t.feature == fname))
+                        .collect();
+                    if !keep.iter().any(|&k| k) {
+                        return Err(format!("`{part_name}` has no faces left from `{fname}`"));
+                    }
+                    let mut remap = vec![u32::MAX; mesh.positions.len()];
+                    let mut positions = Vec::new();
+                    let mut triangles = Vec::new();
+                    let mut tri_face = Vec::new();
+                    for (i, &t) in mesh.triangles.iter().enumerate() {
+                        let fid = mesh.tri_face[i];
+                        if keep.get(fid.ix()).copied().unwrap_or(false) {
+                            let nt = t.map(|idx| {
+                                let slot = &mut remap[idx as usize];
+                                if *slot == u32::MAX {
+                                    *slot = positions.len() as u32;
+                                    positions.push(mesh.positions[idx as usize]);
+                                }
+                                *slot
+                            });
+                            triangles.push(nt);
+                            tri_face.push(fid);
+                        }
+                    }
+                    if triangles.is_empty() {
+                        return Err(format!("`{part_name}` has no faces left from `{fname}`"));
+                    }
+                    let mut out = mesh;
+                    out.positions = positions;
+                    out.triangles = triangles;
+                    out.tri_face = tri_face;
+                    Ok(out)
+                };
+                let ma = submesh(a, ma_full, &pm.name, feat.as_deref())?;
+                let mb = submesh(b, mb_full, &pb.name, feat_b.as_deref())?;
                 let reach = match (crate::mesh_box(&ma), crate::mesh_box(&mb)) {
                     (Some(x), Some(y)) => (x.1.max(y.1) - x.0.min(y.0)).length(),
                     _ => return Err("an empty part".into()),
@@ -807,10 +847,18 @@ pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<String>, Vec<Option<Mesh>>) {
         group.push((b, meshes[i].as_ref().unwrap(), m));
         for j in 0..n {
             let o = &ev.parts[j];
-            if j != i && o.reference && boxes[j].is_some_and(|ob| ob.0.z > floor + 0.5) && touching(i, j)
-                && let (Some(ob), Some((om, _))) = (o.body.as_ref(), crate::material::mass_of(o))
+            if j == i || !o.reference || o.fixed || !touching(i, j) {
+                continue;
+            }
+            let Some(ob) = boxes[j] else { continue };
+            let Some(pb) = boxes[i] else { continue };
+            // Skip if the reference part is below/clamped rather than resting on top:
+            // a clip wrapping a desk spans both below and above the desk.
+            let wraps = ob.0.z > floor + 0.5 && ob.1.z < pb.1.z - 0.5 && ((ob.1.x - ob.0.x) > (pb.1.x - pb.0.x) * 1.2 || (ob.1.y - ob.0.y) > (pb.1.y - pb.0.y) * 1.2);
+            if ob.0.z > floor + 0.5 && !wraps
+                && let (Some(obody), Some((om, _))) = (o.body.as_ref(), crate::material::mass_of(o))
             {
-                group.push((ob, meshes[j].as_ref().unwrap(), om));
+                group.push((obody, meshes[j].as_ref().unwrap(), om));
                 names.push(format!("`{}`", o.name));
             }
         }

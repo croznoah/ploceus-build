@@ -898,9 +898,21 @@ pub fn pcurve_projected_in(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2, rang
         Surface::Spline(sp) => 2.0 * sp.tol,
         _ => 0.0,
     };
+    let project_near = |p: Vec3, h: Vec2| match s {
+        Surface::Spline(sp) => {
+            let uv = s.project(p);
+            if s.eval(uv.x, uv.y).distance(p) <= tolr {
+                uv
+            } else {
+                let (u, v) = sp.newton_project_past(p, h.x, h.y, 0.25);
+                v2(u, v)
+            }
+        }
+        _ => s.project(p),
+    };
     let on = |t: f64| {
         let p = c.eval(t);
-        let uv = s.project(p);
+        let uv = project_near(p, hint);
         s.eval(uv.x, uv.y).distance(p) <= tolr
     };
     if !on(t_hint) {
@@ -966,7 +978,7 @@ pub fn pcurve_projected_in(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2, rang
             track = Some(samples);
         }
     }
-    let mut uv = s.project(c.eval(t_hint));
+    let mut uv = project_near(c.eval(t_hint), hint);
     if periodic.0 {
         uv.x += ((hint.x - uv.x) / TAU).round() * TAU;
     }
