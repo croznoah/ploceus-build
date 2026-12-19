@@ -155,7 +155,7 @@ struct Probe {
 
 struct Design {
     view: View,
-    fit_key: Option<[i32; 4]>,
+    fit_key: Option<[i32; 5]>,
     part: &'static str,
     label: &'static str,
     parts: Vec<(&'static str, &'static str, [f32; 3])>,
@@ -259,6 +259,8 @@ pub struct SimulationState {
     width: f32,
     drag: Option<(f32, f32)>,
     thumbs: HashMap<u32, (Target, Vec2)>,
+    /// Every part's render for the part menu, per design colour.
+    part_thumbs: HashMap<(ModelKind, u32, &'static str), (Target, Vec2)>,
     cube_drag: Option<(Pos2, bool)>,
     /// Passes of this tab, for telling inserted elements from kept ones.
     pass: u64,
@@ -270,7 +272,7 @@ pub struct SimulationState {
 
 impl Default for SimulationState {
     fn default() -> Self {
-        Self { designs: HashMap::new(), wire: false, section: None, cut: 0.5, width: 0.0, drag: None, thumbs: HashMap::new(), cube_drag: None, pass: 0, late: vec![], tris: HashMap::new() }
+        Self { designs: HashMap::new(), wire: false, section: None, cut: 0.5, width: 0.0, drag: None, thumbs: HashMap::new(), part_thumbs: HashMap::new(), cube_drag: None, pass: 0, late: vec![], tris: HashMap::new() }
     }
 }
 
@@ -421,6 +423,17 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             if !d.part.is_empty() {
                 let thumb = renderer.thumbnail_of(rs, project.model, project.theme, 46.0, ui.ctx().pixels_per_point(), Some(d.part));
                 st.thumbs.insert(project.id, thumb);
+            }
+        }
+        // The part menu's renders (`previews` in the old tab).
+        if let (Some(renderer), Some(rs)) = (app.renderer.as_mut(), app.rs.as_ref()) {
+            let theme = u32::from_be_bytes(project.theme.to_array());
+            for &(name, ..) in &st.designs[&project.id].parts {
+                let key = (project.model, theme, name);
+                if !name.is_empty() && !st.part_thumbs.contains_key(&key) {
+                    let thumb = renderer.thumbnail_of(rs, project.model, project.theme, 46.0, ui.ctx().pixels_per_point(), Some(name));
+                    st.part_thumbs.insert(key, thumb);
+                }
             }
         }
         let d = &st.designs[&project.id];
@@ -694,7 +707,8 @@ fn layout(app: &mut App, st: &mut SimulationState, ui: &mut Ui, rect: Rect, proj
             let rot = tr(ui, id.with("chev"), if part_open { std::f32::consts::PI } else { 0.0 }, 0.25, EASE);
             icons::paint_rotated(p, icons::CHEVRON_DOWN, pos2(r.right() - 11.0 - 7.0, r.center().y), 14.0, t.text, rot);
             if resp.clicked() {
-                let items = d.parts.iter().map(|p| MenuItem::new(icons::BOX, p.1).note(format!("{} mm", p.2.iter().map(|v| prec(*v, 4)).collect::<Vec<_>>().join(" × "))).checked(p.0 == d.part)).collect();
+                let theme = u32::from_be_bytes(project.theme.to_array());
+                let items = d.parts.iter().map(|p| MenuItem::new(icons::BOX, p.1).image(st.part_thumbs.get(&(project.model, theme, p.0)).and_then(|(tg, s)| tg.tex.map(|x| (x, *s)))).note(format!("{} mm", p.2.iter().map(|v| prec(*v, 4)).collect::<Vec<_>>().join(" × "))).checked(p.0 == d.part)).collect();
                 acts.push(Act::Menu("sim-part", items, pos2(r.left(), r.bottom() + 8.0), false));
             }
             resp.on_hover_cursor(CursorIcon::PointingHand);
@@ -2061,7 +2075,7 @@ fn sim_progress(ui: &mut Ui, p: &Painter, r: Rect, shown: Rect, pr: &Progress, o
 
 /// `ViewCube.svelte`: a 60px CSS cube turned with the camera; drag to orbit. Returns
 /// the face clicked (lowercase), which the caller turns to with `viewOrbit`'s tween.
-fn view_cube(ui: &mut Ui, cam: &mut Camera, c: Pos2, t: &Theme, drag: &mut Option<(Pos2, bool)>, tween: &mut Option<(f64, Camera, Camera)>) -> Option<&'static str> {
+pub(crate) fn view_cube(ui: &mut Ui, cam: &mut Camera, c: Pos2, t: &Theme, drag: &mut Option<(Pos2, bool)>, tween: &mut Option<(f64, Camera, Camera)>) -> Option<&'static str> {
     let dir = cam.dir();
     let fwd = -dir;
     let right = fwd.cross(Vec3::Z).normalize_or(Vec3::X);

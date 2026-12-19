@@ -145,16 +145,18 @@ impl Default for ChatState {
 
 struct Model {
     label: &'static str,
-    provider: &'static str,
+    /// The company's logo (`brands`) and whether it is in colour (painted
+    /// untinted) or a monochrome mark (tinted like text); none for Auto.
+    logo: Option<(&'static str, bool)>,
     note: Option<&'static str>,
     window: f32,
 }
 
 const MODELS: [Model; 4] = [
-    Model { label: "Auto", provider: "Mistral for edits, Sol for the rest", note: Some("Recommended"), window: 1_048_576.0 },
-    Model { label: "GPT-6.2 Sol", provider: "OpenAI", note: None, window: 400_000.0 },
-    Model { label: "Gemini Neon", provider: "Google", note: None, window: 1_048_576.0 },
-    Model { label: "Mistral 5 Flash", provider: "Mistral", note: Some("Low cost"), window: 1_048_576.0 },
+    Model { label: "Auto", logo: None, note: Some("Recommended"), window: 1_048_576.0 },
+    Model { label: "GPT-6.2 Sol", logo: Some((crate::brands::OPENAI, false)), note: None, window: 400_000.0 },
+    Model { label: "Gemini Neon", logo: Some((crate::brands::GOOGLE_COLOR, true)), note: None, window: 1_048_576.0 },
+    Model { label: "Mistral 5 Flash", logo: Some((crate::brands::MISTRAL_COLOR, true)), note: Some("Low cost"), window: 1_048_576.0 },
 ];
 const EFFORTS: [(&str, Option<&str>); 4] = [("Low", None), ("Medium", Some("Recommended")), ("High", None), ("Extra", None)];
 
@@ -999,13 +1001,10 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(col).id_salt(("chat-col", st.list)));
     cui.set_clip_rect(rect.intersect(ui.clip_rect()));
     cui.set_opacity(ui.opacity() * q.clamp(0.0, 1.0));
-    // `.bar`: height 46 → 54 and padding 12 → 18 (220ms --ease) in the overview,
-    // where its border fades out (160ms).
-    let bk = tb(&cui, gid("chat-bar"), st.list, 0.22, EASE);
-    let border = 1.0 - tb(&cui, gid("chat-bar-border"), st.list, 0.16, CSS_EASE);
-    // 56 tall, as the stage's tab bar, so the two rules line up.
+    // 56 tall with 12 padding, as the stage's tab bar, so the two rules line up.
+    let border = 1.0;
     let bar = Rect::from_min_size(col.min, vec2(col.width(), 56.0));
-    let pad = 12.0 + 6.0 * bk;
+    let pad = 12.0;
     if st.list {
         overview(st, &mut cui, col, bar, pad, border, design, now);
     } else {
@@ -1015,8 +1014,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
 }
 
-/// The chat's header: a breadcrumb, "Chats / title", as Claude Code shows
-/// "project / session". "Chats" goes back to the list.
+/// The chat's header, 56 tall like the stage's tab bar beside it (the two rules
+/// line up): a back arrow to the list of chats, the chat's title, and Panda's
+/// working dots on the right while it works in another chat of this design.
 #[allow(clippy::too_many_arguments)]
 fn thread_bar(st: &mut ChatState, ui: &mut Ui, bar: Rect, pad: f32, border: f32, design: u32, now: f64) {
     let t = theme(ui.ctx());
@@ -1026,26 +1026,17 @@ fn thread_bar(st: &mut ChatState, ui: &mut Ui, bar: Rect, pad: f32, border: f32,
     let d = st.design(design);
     let current = d.current;
     let title = current.and_then(|id| d.threads.iter().find(|t| t.id == id)).map(|t| t.title.clone()).unwrap_or_else(|| "New chat".into());
-    let font = sans(13.5, 520);
-    // "Chats": a quiet link with a pill behind it on hover.
-    let cg = galley(ui, "Chats", font.clone(), t.text2);
-    let crumb = Rect::from_min_size(pos2(bar.left() + pad - 8.0, cy - 13.0), vec2(cg.size().x + 16.0, 26.0));
-    let resp = widgets::click_area(ui, crumb, "chat-crumb").on_hover_text("All chats in this design");
-    let h = tb(ui, resp.id.with("hover"), resp.hovered(), 0.16, EASE);
-    let press = tween(ui.ctx(), resp.id.with("press"), if resp.is_pointer_button_down_on() { 0.95 } else { 1.0 }, 0.2, 0.0, SPRING);
-    let m = mark(ui);
-    p.rect_filled(crumb, cr(13.0), alpha(t.bg2, h));
-    put(&p, pos2(crumb.left() + 8.0, cy), Align2::LEFT_CENTER, galley(ui, "Chats", font.clone(), lerp_color(t.text2, t.text, h)));
-    transform_since(ui, m, crumb.center(), press, egui::Vec2::ZERO);
-    if resp.clicked() {
+
+    let back = widgets::IconBtn::new(ic(icons::ARROW_LEFT, 16.0)).ghost().size(30.0).icon_size(16.0).show(ui, pos2(bar.left() + pad + 15.0, cy), "chat-back").on_hover_text("All chats in this design");
+    if back.clicked() {
         st.list = true;
     }
-    let slash = put(&p, pos2(crumb.right() + 2.0, cy), Align2::LEFT_CENTER, galley(ui, "/", font, t.muted));
-    let mut right = bar.right() - pad;
+
+    // Right: the working dots when Panda works in another chat.
+    let mut right = bar.right() - pad - 4.0;
     let live = st.running_in(design, current);
     let others = !live && st.run.as_ref().is_some_and(|r| r.design == design);
     if let Some(born) = appear(&mut st.seen, "busy".into(), others, now) {
-        // Panda is working in another chat of this design.
         let (op, sc, _) = pop(played(ui.ctx(), born, 0.3, SPRING));
         let r = Rect::from_center_size(pos2(right - 5.5, cy), vec2(11.0, 11.0));
         let mut dp = p.clone();
@@ -1053,41 +1044,40 @@ fn thread_bar(st: &mut ChatState, ui: &mut Ui, bar: Rect, pad: f32, border: f32,
         let m = mark(ui);
         working_dots(ui, &dp, r.center(), 11.0, t.text, born);
         transform_since(ui, m, r.center(), sc, egui::Vec2::ZERO);
-        let _ = ui.interact(r, ui.scope_id().with("busy"), Sense::hover()).on_hover_text("Working in another chat");
-        right -= 11.0 + 8.0;
+        let _ = ui.interact(r.expand(4.0), ui.scope_id().with("busy"), Sense::hover()).on_hover_text("Working in another chat");
+        right -= 11.0 + 12.0;
     }
-    let x = slash.right() + 8.0;
+
     // The title cross-fades in when it changes (a new chat gets its name).
-    let tid = gid(("chat-title", design, current));
+    let x = bar.left() + pad + 30.0 + 8.0;
     let born = appear(&mut st.seen, format!("title-{title}"), true, now).unwrap_or(now);
     let q = played(ui.ctx(), born, 0.3, EASE);
     let mut tp = p.clone();
     tp.multiply_opacity(q.clamp(0.0, 1.0));
-    let g = galley_elide(ui, &title, sans(13.5, 600), t.text, (right - x).max(10.0));
+    let g = galley_elide(ui, &title, sans(14.5, 620), t.text, (right - x).max(20.0));
     let r = put(&tp, pos2(x + 4.0 * (1.0 - q), cy), Align2::LEFT_CENTER, g);
-    let _ = ui.interact(r, tid, Sense::hover()).on_hover_text(&title);
+    let _ = ui.interact(r, gid(("chat-title", design, current)), Sense::hover()).on_hover_text(&title);
 }
 
+/// The list of this design's chats, in the History panel's manner: a header
+/// ("Chats" and New chat), then rows grouped under day labels,
+/// each with its title and when it was last used. The open chat
+/// is highlighted; rows rise in on mount and show a delete button on hover.
 #[allow(clippy::too_many_arguments)]
 fn overview(st: &mut ChatState, ui: &mut Ui, rect: Rect, bar: Rect, pad: f32, border: f32, design: u32, now: f64) {
     let t = theme(ui.ctx());
     let p = ui.painter().clone();
     widgets::hline(&p, bar.left(), bar.right(), bar.bottom() - 0.5, alpha(t.line, border));
     let cy = bar.center().y;
-    put(&p, pos2(bar.left() + pad, cy), Align2::LEFT_CENTER, galley_ls(ui, "Chats", sans(19.0, 690), t.text, -0.65 / 19.0));
-    // New chat: a small ink pill. background-color 150ms; scale 150ms --ease, .96 pressed.
-    let font = sans(13.0, 630);
-    let w = 12.0 + 15.0 + 6.0 + widgets::text_width(ui, "New chat", font.clone()) + 12.0;
-    let nb = Rect::from_min_size(pos2(bar.right() - pad - w, cy - 15.0), vec2(w, 30.0));
-    let resp = widgets::click_area(ui, nb, "chat-new").on_hover_text("New chat in this design");
-    let bg = tc(ui, resp.id.with("bg"), if resp.hovered() { t.accent_hover } else { t.accent }, 0.15, CSS_EASE);
-    let sc = tween(ui.ctx(), resp.id.with("press"), if resp.is_pointer_button_down_on() { 0.96 } else { 1.0 }, 0.15, 0.0, EASE);
-    let m = mark(ui);
-    p.rect_filled(nb, cr(15.0), bg);
-    paint(&p, icons::SQUARE_PEN, pos2(nb.left() + 12.0 + 7.5, cy), 15.0, t.on_accent);
-    put(&p, pos2(nb.left() + 12.0 + 15.0 + 6.0, cy), Align2::LEFT_CENTER, galley(ui, "New chat", font, t.on_accent));
-    transform_since(ui, m, nb.center(), sc, egui::Vec2::ZERO);
-    if resp.clicked() {
+    let mut threads: Vec<Thread> = st.design(design).threads.iter().filter(|t| !t.items.is_empty()).cloned().collect();
+    threads.sort_by(|a, b| b.stamp.total_cmp(&a.stamp));
+    let current = st.design(design).current;
+
+    // Header: the title and New chat.
+    put(&p, pos2(bar.left() + pad + 6.0, cy), Align2::LEFT_CENTER, galley(ui, "Chats", sans(15.0, 650), t.text));
+    let nb = widgets::Pill::new("New chat").icon(ic(icons::SQUARE_PEN, 14.0)).icon_size(14.0).height(30.0).pad(12.0).font(sans(13.0, 600));
+    let nw = nb.width(ui);
+    if nb.show_in(ui, Rect::from_min_size(pos2(bar.right() - pad - nw, cy - 15.0), vec2(nw, 30.0))).on_hover_text("New chat in this design").clicked() {
         st.design(design).current = None;
         st.list = false;
     }
@@ -1095,9 +1085,8 @@ fn overview(st: &mut ChatState, ui: &mut Ui, rect: Rect, bar: Rect, pad: f32, bo
     let list = Rect::from_min_max(pos2(rect.left(), bar.bottom()), rect.max);
     let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list).id_salt("chat-list"));
     lui.set_clip_rect(list.intersect(ui.clip_rect()));
-    let mut threads: Vec<Thread> = st.design(design).threads.iter().filter(|t| !t.items.is_empty()).cloned().collect();
-    threads.sort_by(|a, b| b.stamp.total_cmp(&a.stamp));
     let running = st.run.as_ref().filter(|r| r.design == design).map(|r| r.thread);
+    let mounted = st.mounted_at;
     let mut pick = None;
     let mut delete = None;
     let seen = &mut st.seen;
@@ -1106,87 +1095,82 @@ fn overview(st: &mut ChatState, ui: &mut Ui, rect: Rect, bar: Rect, pad: f32, bo
         let x0 = list.left() + 10.0;
         let w = list.width() - 20.0;
         let p = ui.painter().clone();
-        let mut y = top;
+        let mut y = top + 6.0;
         if threads.is_empty() {
-            let g = widgets::galley_wrap(ui, "Send a message to start your first chat.", sans(13.0, 400), t.text2, w - 20.0);
-            put(&p, pos2(list.center().x, y + 24.0), Align2::CENTER_TOP, g);
-            y += 24.0 + 19.5 + 24.0;
+            let c = pos2(list.center().x, top + list.height() * 0.38);
+            p.circle_filled(c - vec2(0.0, 34.0), 22.0, t.bg2);
+            paint(&p, icons::MESSAGE_SQUARE_TEXT, c - vec2(0.0, 34.0), 20.0, t.text2);
+            put(&p, c + vec2(0.0, 6.0), Align2::CENTER_CENTER, galley(ui, "No chats yet", sans(14.0, 620), t.text));
+            put(&p, c + vec2(0.0, 28.0), Align2::CENTER_CENTER, galley(ui, "Send a message to start one.", sans(13.0, 450), t.text2));
+            y += 1.0;
         }
+        let tfont = sans(13.5, 560);
+        let mfont = sans(12.0, 500);
+        let tw = w - 12.0 - 40.0;
         let mut k = 0;
+        let mut n_row = 0usize;
         while k < threads.len() {
             let period = threads[k].period.clone();
             let group: Vec<&Thread> = threads[k..].iter().take_while(|t| t.period == period).collect();
             k += group.len();
-            // h3: 14.5px / 21.75, margin 7 10 8 (2 when first, 16 after a card).
-            y += if k == group.len() { 2.0 } else { 16.0 };
-            put(&p, pos2(x0 + 10.0, y + 10.875), Align2::LEFT_CENTER, galley(ui, &period, sans(14.5, 540), t.text2));
-            y += 21.75 + 8.0;
-            let tfont = sans(15.0, 640);
-            let mfont = sans(12.5, 480);
-            let tw = w - 2.0 - 24.0 - 22.0 - 9.0;
-            let layouts: Vec<(Arc<Galley>, f32)> = group
-                .iter()
-                .map(|th| {
-                    let g = widgets::galley_lh(ui, &th.title, tfont.clone(), t.text, tw, 20.25, 2);
-                    let h = 13.0 + g.size().y + 1.0 + 18.75 + 13.0;
-                    (g, h)
-                })
-                .collect();
-            let card_h = layouts.iter().map(|l| l.1).sum::<f32>() + (group.len() as f32 - 1.0) + 2.0;
-            let card = Rect::from_min_size(pos2(x0, y), vec2(w, card_h));
-            p.rect_filled(card, cr(16.0), t.bg1);
-            let mut ry = y + 1.0;
-            for (n, (th, (g, h))) in group.iter().zip(layouts).enumerate() {
-                if n > 0 {
-                    widgets::hline(&p, card.left() + 1.0, card.right() - 1.0, ry + 0.5, t.line2);
-                    ry += 1.0;
-                }
-                let row = Rect::from_min_size(pos2(card.left() + 1.0, ry), vec2(w - 2.0, h));
+            // Day labels as History's: 12 / 650 muted.
+            y += 12.0;
+            let rise = played(ui.ctx(), mounted + 0.03 * n_row as f64, 0.35, EASE);
+            let mut hp = p.clone();
+            hp.multiply_opacity(rise.clamp(0.0, 1.0));
+            put(&hp, pos2(x0 + 12.0, y + 9.0 + 6.0 * (1.0 - rise)), Align2::LEFT_CENTER, galley(ui, &period, sans(12.0, 650), t.muted));
+            y += 18.0 + 6.0;
+            for th in group {
+                let g = widgets::galley_lh(ui, &th.title, tfont.clone(), t.text, tw, 19.0, 2);
+                let h = 10.0 + g.size().y + 3.0 + 18.0 + 10.0;
+                let row = Rect::from_min_size(pos2(x0, y), vec2(w, h));
+                // Rows rise in one after another (`rise`: 8px, .35s --ease, 30ms apart).
+                let rise = played(ui.ctx(), mounted + 0.03 * (n_row + 1) as f64, 0.35, EASE);
+                n_row += 1;
+                let mut rp = p.clone();
+                rp.multiply_opacity(rise.clamp(0.0, 1.0));
+                let dy = 8.0 * (1.0 - rise);
                 let resp = ui.interact(row, ui.scope_id().with(("thread", th.id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
                 let over = ui.rect_contains_pointer(row);
-                // .row: background .16s; .delete: opacity .15s.
-                let hv = tb(ui, resp.id.with("hv"), over, 0.16, CSS_EASE);
-                if hv > 0.0 {
-                    p.rect_filled(row, corners(n == 0, n + 1 == group.len(), 15), alpha(mix(t.text, 0.05, t.bg1), hv));
+                let chosen = current == Some(th.id);
+                let target = if chosen { t.bg2 } else if over { t.bg1 } else { alpha(t.bg1, 0.0) };
+                let bg = tc(ui, resp.id.with("bg"), target, 0.2, EASE);
+                let rr = row.translate(vec2(0.0, dy));
+                if bg.a() > 0 {
+                    rp.rect_filled(rr, cr(14.0), bg);
                 }
-                let cy = row.center().y;
-                let sym = pos2(row.left() + 12.0 + 11.0, cy);
-                if let Some(born) = appear(seen, format!("dots-{}", th.id), running == Some(th.id), now) {
-                    working_dots(ui, &p, sym, 14.0, t.text, born);
-                } else {
-                    paint(&p, icons::MESSAGE_SQUARE_TEXT, sym, 18.0, t.text2);
-                }
-                let tx = row.left() + 12.0 + 22.0 + 9.0;
+                let tx = rr.left() + 12.0;
                 let gh = g.size().y;
-                put(&p, pos2(tx, ry + 13.0), Align2::LEFT_TOP, g);
-                let my = ry + 13.0 + gh + 1.0 + 9.375;
-                let mut mx = tx;
-                if running == Some(th.id) {
-                    let r = put(&p, pos2(mx, my), Align2::LEFT_CENTER, galley(ui, "Working", sans(12.5, 600), t.text));
-                    let r2 = put(&p, pos2(r.right() + 6.0, my), Align2::LEFT_CENTER, galley(ui, "·", mfont.clone(), t.text2));
-                    mx = r2.right() + 6.0;
-                }
-                put(&p, pos2(mx, my), Align2::LEFT_CENTER, galley(ui, &th.when, mfont.clone(), t.text2));
-                // Delete appears on hover.
-                let db = Rect::from_center_size(pos2(row.right() - 4.0 - 15.0, cy), vec2(30.0, 30.0));
+                put(&rp, pos2(tx, rr.top() + 10.0), Align2::LEFT_TOP, g);
+                let my = rr.top() + 10.0 + gh + 3.0 + 9.0;
+                let msgs = th.items.iter().filter(|i| matches!(i, Item::User { .. })).count();
+                let meta = format!("{} · {} message{}", th.when, msgs, if msgs == 1 { "" } else { "s" });
+                put(&rp, pos2(tx, my), Align2::LEFT_CENTER, galley(ui, &meta, mfont.clone(), t.muted));
+
+                // Right centre: Panda's working dots while it works in this chat;
+                // otherwise delete, on hover.
                 let busy = running == Some(th.id);
-                let dop = tb(ui, resp.id.with("del-op"), over, 0.15, CSS_EASE);
-                let mut on_delete = false;
+                let db = Rect::from_center_size(pos2(rr.right() - 8.0 - 14.0, rr.center().y), vec2(28.0, 28.0));
+                if let Some(born) = appear(seen, format!("dots-{}", th.id), busy, now) {
+                    working_dots(ui, &rp, db.center(), 12.0, t.text, born);
+                    let _ = ui.interact(db, ui.scope_id().with(("working", th.id)), Sense::hover()).on_hover_text("Panda is working in this chat");
+                }
+                let dop = if busy { 0.0 } else { tb(ui, resp.id.with("del-op"), over, 0.15, CSS_EASE) };
                 let dresp = ui.interact(db, ui.scope_id().with(("del", th.id)), if busy || !over { Sense::hover() } else { Sense::click() });
                 let dh = over && !busy && dresp.hovered();
-                // `.delete:disabled { cursor: default }`; otherwise a button's pointer.
                 if dh {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 } else if over && busy && dresp.hovered() {
                     ui.ctx().set_cursor_icon(CursorIcon::Default);
                 }
-                let dbg = tc(ui, dresp.id.with("bg"), if dh { bad_on(&t, t.bg) } else { t.bg }, 0.15, CSS_EASE);
+                let dbg = tc(ui, dresp.id.with("bg"), if dh { bad_on(&t, t.bg) } else { alpha(t.bg, 0.0) }, 0.15, CSS_EASE);
                 let dfg = tc(ui, dresp.id.with("fg"), if busy { t.muted } else if dh { t.bad } else { t.text2 }, 0.15, CSS_EASE);
                 if dop > 0.0 {
-                    p.circle_filled(db.center(), 15.0, alpha(dbg, dop));
-                    paint(&p, icons::TRASH2, db.center(), 15.0, alpha(dfg, dop));
+                    rp.circle_filled(db.center(), 14.0, alpha(dbg, dop));
+                    paint(&rp, icons::TRASH2, db.center(), 15.0, alpha(dfg, dop));
                 }
-                if over {
+                let mut on_delete = false;
+                if over && !busy {
                     let dresp = dresp.on_hover_text(if busy { "Stop Panda before deleting this chat" } else { "Delete" });
                     on_delete = dresp.hovered();
                     if dresp.clicked() && !busy {
@@ -1196,13 +1180,8 @@ fn overview(st: &mut ChatState, ui: &mut Ui, rect: Rect, bar: Rect, pad: f32, bo
                 if resp.clicked() && !on_delete {
                     pick = Some(th.id);
                 }
-                if !on_delete && resp.hovered() {
-                    let _ = resp.on_hover_text(&th.title);
-                }
-                ry += h;
+                y += h + 2.0;
             }
-            p.rect_stroke(card, cr(16.0), Stroke::new(1.0, t.line), StrokeKind::Inside);
-            y += card_h;
         }
         y += 14.0;
         ui.allocate_rect(Rect::from_min_max(pos2(list.left(), top), pos2(list.right(), y)), Sense::hover());
@@ -2667,31 +2646,15 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
             ui.set_opacity(op);
             let m = mark(ui);
             let font = sans(14.0, 400);
-            let pillf = sans(11.5, 400);
-            // Model rows: label over provider, a note pill, the check.
-            struct MRow {
-                h: f32,
-                text_w: f32,
-                lbl: Arc<Galley>,
-                sub: Arc<Galley>,
-                pill: Option<Arc<Galley>>,
-            }
-            let rows: Vec<MRow> = MODELS
-                .iter()
-                .map(|m| {
-                    let pill = m.note.map(|n| galley(ui, n, pillf.clone(), t.muted));
-                    let pw = pill.as_ref().map_or(0.0, |g| g.size().x + 16.0 + 8.0);
-                    let lbl = lh(ui, m.label, font.clone(), t.text, 400.0, 21.0);
-                    // The text column shrinks to what the pill and check leave.
-                    let room = inner_w - 24.0 - pw - 8.0 - 16.0;
-                    let sub = lh(ui, m.provider, sans(12.0, 400), t.muted, room, 15.6);
-                    let natural = lbl.size().x.max(widgets::text_width(ui, m.provider, sans(12.0, 400)));
-                    MRow { h: (21.0 + sub.size().y + 12.0).max(38.0), text_w: natural.min(room), lbl, sub, pill }
-                })
-                .collect();
-            let models_h: f32 = rows.iter().map(|r| r.h).sum::<f32>() + 11.0 + 38.0;
+            let subf = sans(12.0, 400);
+            // A row: its label, over a muted subtitle when it has a note
+            // ("Recommended", "Low cost"); otherwise just the label.
+            let row_h = |note: Option<&str>| if note.is_some() { 21.0 + 15.6 + 12.0 } else { 38.0 };
+            let rows: Vec<f32> = MODELS.iter().map(|m| row_h(m.note)).collect();
+            // Two dividers: under Auto (it picks among the rest) and above Effort.
+            let models_h: f32 = rows.iter().sum::<f32>() + 11.0 + 11.0 + 38.0;
             let desc = lh(ui, "Higher reasoning effort can take longer and cost more.", sans(12.5, 400), t.muted, inner_w - 24.0, 18.125);
-            let effort_h = 38.0 + 2.0 + desc.size().y + 6.0 + 38.0 * EFFORTS.len() as f32;
+            let effort_h = 38.0 + 2.0 + desc.size().y + 6.0 + EFFORTS.iter().map(|e| row_h(e.1)).sum::<f32>();
             let h = models_h + (effort_h - models_h) * hk;
             let (rect, _) = ui.allocate_exact_size(vec2(inner_w + 12.0 + 2.0, h + 12.0 + 2.0), Sense::click());
             let p0 = ui.painter().clone();
@@ -2719,25 +2682,38 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
                 p.multiply_opacity(op);
                 let x = rect.left() + 1.0 + 6.0 - 36.0 * ek;
                 let mut y = rect.top() + 1.0 + 6.0;
-                for (i, r) in rows.iter().enumerate() {
-                    let rr = Rect::from_min_size(pos2(x, y), vec2(inner_w, r.h));
+                for (i, (m, h)) in MODELS.iter().zip(&rows).enumerate() {
+                    let rr = Rect::from_min_size(pos2(x, y), vec2(inner_w, *h));
                     if row_hover(&mut cui, rr, gid(("picker-model", i)), !pk.effort, op) {
                         pick_model = Some(i);
                     }
                     let cy = rr.center().y;
-                    let ty = cy - (21.0 + r.sub.size().y) / 2.0;
-                    p.galley(pos2(rr.left() + 12.0, ty), r.lbl.clone(), t.text);
-                    p.galley(pos2(rr.left() + 12.0, ty + 21.0), r.sub.clone(), t.muted);
-                    let text_w = r.text_w;
-                    if let Some(pg) = &r.pill {
-                        let pr = Rect::from_min_size(pos2(rr.left() + 12.0 + text_w + 8.0, cy - 9.625), vec2(pg.size().x + 16.0, 19.25));
-                        p.rect_filled(pr, cr(9.6), t.bg2);
-                        put(&p, pr.center(), Align2::CENTER_CENTER, pg.clone());
+                    // The company's logo (Auto: Panda's sparkle), then the text.
+                    let lc = pos2(rr.left() + 12.0 + 8.0, cy);
+                    match m.logo {
+                        Some((l, colour)) => icons::paint(&p, icons::brand(l), lc, 16.0, if colour { Color32::WHITE } else { t.text }),
+                        None => paint(&p, icons::SPARKLE, lc, 16.0, t.text),
+                    }
+                    let tx = rr.left() + 12.0 + 16.0 + 11.0;
+                    let room = rr.right() - 12.0 - 16.0 - 8.0 - tx;
+                    match m.note {
+                        Some(n) => {
+                            let ty = cy - (21.0 + 15.6) / 2.0;
+                            put(&p, pos2(tx, ty + 10.5), Align2::LEFT_CENTER, galley_elide(ui, m.label, font.clone(), t.text, room));
+                            put(&p, pos2(tx, ty + 21.0 + 7.8), Align2::LEFT_CENTER, galley_elide(ui, n, subf.clone(), t.muted, room));
+                        }
+                        None => {
+                            put(&p, pos2(tx, cy), Align2::LEFT_CENTER, galley_elide(ui, m.label, font.clone(), t.text, room));
+                        }
                     }
                     if i == st.model {
                         paint(&p, icons::CHECK, pos2(rr.right() - 12.0 - 8.0, cy), 16.0, t.accent);
                     }
-                    y += r.h;
+                    y += h;
+                    if i == 0 {
+                        widgets::hline(&p, x + 8.0, x + inner_w - 8.0, y + 5.5, t.line);
+                        y += 11.0;
+                    }
                 }
                 widgets::hline(&p, x + 8.0, x + inner_w - 8.0, y + 5.5, t.line);
                 y += 11.0;
@@ -2768,22 +2744,26 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
                 p.galley(pos2(x + 12.0, y), desc.clone(), t.muted);
                 y += desc.size().y + 6.0;
                 for (i, (label, note)) in EFFORTS.iter().enumerate() {
-                    let rr = Rect::from_min_size(pos2(x, y), vec2(inner_w, 38.0));
+                    let h = row_h(*note);
+                    let rr = Rect::from_min_size(pos2(x, y), vec2(inner_w, h));
                     if row_hover(&mut cui, rr, gid(("picker-effort-opt", i)), pk.effort, op) {
                         pick_effort = Some(i);
                     }
                     let cy = rr.center().y;
-                    let lr = put(&p, pos2(rr.left() + 12.0, cy), Align2::LEFT_CENTER, galley(ui, *label, font.clone(), t.text));
-                    if let Some(n) = note {
-                        let pg = galley(ui, *n, pillf.clone(), t.muted);
-                        let pr = Rect::from_min_size(pos2(lr.right() + 8.0, cy - 9.625), vec2(pg.size().x + 16.0, 19.25));
-                        p.rect_filled(pr, cr(9.6), t.bg2);
-                        put(&p, pr.center(), Align2::CENTER_CENTER, pg);
+                    match note {
+                        Some(n) => {
+                            let ty = cy - (21.0 + 15.6) / 2.0;
+                            put(&p, pos2(rr.left() + 12.0, ty + 10.5), Align2::LEFT_CENTER, galley(ui, *label, font.clone(), t.text));
+                            put(&p, pos2(rr.left() + 12.0, ty + 21.0 + 7.8), Align2::LEFT_CENTER, galley(ui, *n, subf.clone(), t.muted));
+                        }
+                        None => {
+                            put(&p, pos2(rr.left() + 12.0, cy), Align2::LEFT_CENTER, galley(ui, *label, font.clone(), t.text));
+                        }
                     }
                     if i == st.effort {
                         paint(&p, icons::CHECK, pos2(rr.right() - 12.0 - 8.0, cy), 16.0, t.accent);
                     }
-                    y += 38.0;
+                    y += h;
                 }
             }
             p0.rect_stroke(rect, cr(16.0), Stroke::new(1.0, t.line2), StrokeKind::Inside);

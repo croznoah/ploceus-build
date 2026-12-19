@@ -1,26 +1,42 @@
-//! History side pane (`History.svelte`): the design's saved versions, newest
-//! first, grouped by day, each with its thumbnail, a rail connecting the dots,
-//! an optional simulation chip, and hover shortcuts (compare, open in chat).
-//! Dummy versions stand in for the version store.
+//! History stage tab: the design's 3D view, with the saved versions in a panel
+//! floating on the right (`History.svelte`: newest first, grouped by day, each
+//! with its thumbnail, a rail connecting the dots, an optional simulation chip,
+//! and hover shortcuts). Picking a version previews it in the view under a bar
+//! (the old `Panel.svelte` preview: this version, the current design, or both
+//! overlaid, and Restore). Dummy versions stand in for the version store.
 
-use egui::{Align2, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, Color32, CursorIcon, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::app::App;
 use crate::data::ModelKind;
 use crate::icons;
-use crate::theme::{Theme, mix, sans};
-use crate::widgets::{self, MenuItem, cr, galley, galley_lh, put, theme};
+use crate::theme::{Theme, hex, mix, sans};
+use crate::viewer::{Camera, RenderOpts, View};
+use crate::widgets::{self, MenuItem, SegOpt, cr, galley, galley_lh, put, theme};
 
 #[derive(Default)]
 pub struct HistoryState {
     /// The version picked for preview, per design (none: the current one).
     selected: Option<(u32, usize)>,
+    /// While previewing: 0 this version, 1 the current design, 2 both overlaid.
+    compare: usize,
+    /// The 3D view, and what its camera was framed for (design, model, view size and panel inset).
+    view: View,
+    fit_key: Option<(u32, ModelKind, [i32; 3])>,
+    /// View cube: its drag, and the turn to a face.
+    cube_drag: Option<(Pos2, bool)>,
+    tween: Option<(f64, Camera, Camera)>,
+    /// What the view showed last frame, and the frame before a change fading out over it.
+    shown: Option<(Option<usize>, usize, ModelKind, RenderOpts)>,
+    prev: Option<(View, ModelKind, RenderOpts, f64)>,
+    /// The version the preview bar shows (kept while it closes).
+    bar_for: Option<usize>,
     /// The version the open context menu is for, with its actions.
     menu_for: Option<(usize, Vec<Act>)>,
     /// When the version list (re)mounted, for the rise animation.
     enter_at: f64,
-    /// The design shown, and the pass it was last drawn in.
-    shown: Option<u32>,
+    /// The design the list shows, and the pass it was last drawn in.
+    list_for: Option<u32>,
     last_pass: u64,
     /// The thumbnail texture drawn, and since when (its fade-in).
     thumb: Option<(u32, Option<egui::TextureId>, f64)>,
@@ -151,7 +167,258 @@ struct Laid {
     linked: bool,
 }
 
+/// The ghost colour of the current design overlaid on a version.
+const GHOST: Color32 = hex(0x609aff);
+const COMPARE: [&str; 3] = ["This version", "Current", "Overlay"];
+
+/// End a version preview (leaving the History tab does).
+pub fn end_preview(app: &mut App) {
+    app.editor.history.selected = None;
+}
+
+/// Preview version `i` of design `id` (screenshot scenes).
+pub fn preview(app: &mut App, id: u32, i: usize, compare: usize) {
+    app.editor.history.selected = Some((id, i));
+    app.editor.history.compare = compare;
+}
+
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
+    let t = theme(ui.ctx());
+    let Some(project) = app.current().cloned() else { return };
+    let list = versions(project.model);
+    let now = widgets::now(ui);
+    let width = 372f32.min(rect.width() * 0.42).round();
+    let panel = widgets::floating_rect(rect, width);
+    let free = Rect::from_min_max(rect.min, pos2(panel.left() - widgets::FLOAT_GAP, rect.bottom()));
+    let right_inset = rect.right() - free.right();
+
+    // Keys while previewing: Escape ends it, the arrows flip what is compared.
+    let st = &mut app.editor.history;
+    let mut selected = st.selected.filter(|(id, i)| *id == project.id && *i < list.len()).map(|(_, i)| i);
+    let idle = app.menu.is_none() && app.settings.is_none() && ui.ctx().memory(|m| m.focused().is_none());
+    if selected.is_some() && idle {
+        let (esc, l, r) = ui.input(|i| (i.key_pressed(Key::Escape), i.key_pressed(Key::ArrowLeft), i.key_pressed(Key::ArrowRight)));
+        if esc {
+            st.selected = None;
+            selected = None;
+        } else if l || r {
+            st.compare = (st.compare + if r { 1 } else { 2 }) % 3;
+        }
+    }
+    if selected.is_none() {
+        st.compare = 0;
+    }
+    let compare = st.compare;
+
+    // ---- the 3D view, under the whole stage
+    // The starting point has no model yet; the overlay draws the current design as a ghost.
+    let initial = selected.is_some_and(|i| list[i].kind == Kind::Initial);
+    let kind = if initial && compare == 0 { ModelKind::Empty } else { project.model };
+    let ghost = selected.is_some() && compare == 2;
+    let bed = (project.canvas[0], project.canvas[1], project.canvas[2]);
+    let resp = ui.interact(rect, ui.scope_id().with("history-viewport"), Sense::click_and_drag());
+    if let (Some(renderer), Some(rs)) = (app.renderer.as_mut(), app.rs.clone()) {
+        let st = &mut app.editor.history;
+        renderer.model(&rs.device, kind, project.theme);
+        let names: Vec<&'static str> = renderer.parts_info(&rs.device, kind, project.theme).iter().map(|p| p.0).collect();
+        // Frame the design in the part of the view left of the panel.
+        let frame = |renderer: &crate::viewer::Renderer, view: &View, dir: glam::Vec3| {
+            let mut cam = view.framed(renderer, kind, project.theme, free.width() / free.height(), dir, bed);
+            cam.pan(-right_inset / 2.0, 0.0, rect.height());
+            cam
+        };
+        let key = (project.id, kind, [rect.width() as i32, rect.height() as i32, right_inset as i32]);
+        if st.fit_key != Some(key) {
+            let dir = if st.fit_key.is_some_and(|k| k.0 == project.id) { st.view.cam.dir() } else { Camera::iso().dir() };
+            st.view.cam = frame(renderer, &st.view, dir);
+            st.view.fitted = true;
+            st.fit_key = Some(key);
+            st.tween = None;
+        }
+        // View cube turns: 480 ms smoothstep to the face, ending framed.
+        if let Some((t0, from, to)) = st.tween {
+            let to = frame(renderer, &st.view, to.dir());
+            let k = ((now - t0) as f32 / 0.48).min(1.0);
+            let e = widgets::smoothstep(k);
+            let pi = std::f32::consts::PI;
+            let turn = (to.yaw - from.yaw + pi).rem_euclid(std::f32::consts::TAU) - pi;
+            let cam = &mut st.view.cam;
+            cam.yaw = from.yaw + turn * e;
+            cam.pitch = from.pitch + (to.pitch - from.pitch) * e;
+            cam.dist = from.dist + (to.dist - from.dist) * e;
+            cam.target = from.target.lerp(to.target, e);
+            if k >= 1.0 {
+                st.tween = None;
+            } else {
+                ui.ctx().request_repaint();
+            }
+        }
+        if resp.dragged() {
+            st.tween = None;
+        }
+        let o = RenderOpts {
+            background: Some((t.viewer_a, t.viewer_b)),
+            grid: project.bed || kind == ModelKind::Empty,
+            dark: t.dark,
+            edges: app.editor.edges,
+            tints: if ghost { names.iter().map(|n| (*n, GHOST, 0.45)).collect() } else { vec![] },
+            opacity: if ghost { names.iter().map(|n| (*n, 0.7)).collect() } else { vec![] },
+            bed,
+            ..Default::default()
+        };
+        // A new version or comparison: the old frame stays on top and fades out (260 ms).
+        if let Some((sel, cmp, k0, o0)) = st.shown.take()
+            && (sel, cmp) != (selected, compare)
+        {
+            let mut prev = View::default();
+            prev.cam = st.view.cam;
+            prev.fitted = true;
+            prev.backdrop = false;
+            st.prev = Some((prev, k0, o0, now));
+        }
+        st.shown = Some((selected, compare, kind, o.clone()));
+        st.view.show(ui, renderer, &rs, rect, &resp, kind, project.theme, o);
+        if let Some((prev, k0, o0, t0)) = &mut st.prev {
+            let k = ((now - *t0) as f32 / 0.26).min(1.0);
+            if k < 1.0 {
+                prev.cam = st.view.cam;
+                let mut fui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                fui.multiply_opacity(1.0 - widgets::smoothstep(k));
+                let none = fui.interact(Rect::NOTHING, fui.scope_id().with("history-prev"), Sense::hover());
+                prev.show(&mut fui, renderer, &rs, rect, &none, *k0, project.theme, o0.clone());
+                ui.ctx().request_repaint();
+            } else {
+                st.prev = None;
+            }
+        }
+        // `.canvas { animation: fade 0.5s }` as the tab opens.
+        let fade = widgets::play(ui.ctx(), app.editor.mounted_at, 0.0, 0.5, widgets::ease);
+        if fade < 1.0 {
+            ui.painter().rect_filled(rect, 0.0, t.bg.gamma_multiply(1.0 - fade));
+        }
+        // View cube, top right of the open part of the view.
+        let st = &mut app.editor.history;
+        let c = pos2(free.right() - 16.0 - 59.0, free.top() + 16.0 + 54.0);
+        if let Some(face) = crate::simulation::view_cube(ui, &mut st.view.cam, c, &t, &mut st.cube_drag, &mut st.tween) {
+            let mut to = st.view.cam;
+            to.face(face);
+            st.tween = Some((now, st.view.cam, to));
+        }
+    }
+
+    // ---- preview bar, floating at the bottom of the view
+    preview_bar(app, ui, free, &list, selected, &t);
+
+    // ---- the versions, in the floating panel
+    let mut pui = widgets::child(ui, panel, "history-panel");
+    widgets::floating_panel(&mut pui, panel, &t, "history-panel-card");
+    let inner = panel.shrink(1.0);
+    let head = Rect::from_min_size(inner.min, vec2(inner.width(), 54.0));
+    let p = pui.painter().clone();
+    widgets::text(&pui, &p, pos2(head.left() + 18.0, head.center().y), Align2::LEFT_CENTER, "History", sans(15.0, 650), t.text);
+    if !list.is_empty() {
+        let n = list.len();
+        let count = format!("{n} version{}", if n == 1 { "" } else { "s" });
+        widgets::text(&pui, &p, pos2(head.right() - 18.0, head.center().y), Align2::RIGHT_CENTER, &count, sans(12.5, 510), t.muted);
+    }
+    widgets::hline(&p, inner.left(), inner.right(), head.bottom() + 0.5, t.line);
+    let body = Rect::from_min_max(pos2(inner.left(), head.bottom() + 1.0), inner.max - vec2(0.0, 6.0));
+    versions_list(app, &mut pui, body);
+}
+
+/// The bar over the view while a version is previewed (`Panel.svelte .preview`):
+/// what is shown, the A/B/overlay switch, Restore and close. It floats at the
+/// bottom of the view (clear of the view cube), rising and fading in, and back
+/// out when the preview ends.
+fn preview_bar(app: &mut App, ui: &mut Ui, free: Rect, list: &[Version], selected: Option<usize>, t: &Theme) {
+    let st = &mut app.editor.history;
+    if selected.is_some() {
+        st.bar_for = selected;
+    }
+    let Some(k) = widgets::transition(ui.ctx(), ui.scope_id().with("history-bar"), selected.is_some(), 0.3, widgets::ease) else {
+        st.bar_for = None;
+        return;
+    };
+    let Some(i) = st.bar_for else { return };
+    let v = &list[i];
+    let time = v.time.split(" · ").next().unwrap_or(v.time);
+    let mut compare = st.compare;
+
+    let font = sans(13.0, 500);
+    let bold = sans(13.0, 650);
+    // Overlay names only the version: the swatch after it names the ghost.
+    let lead = ["Previewing", "Current design vs.", ""][compare];
+    let day = v.day.split(',').next().unwrap_or(v.day);
+    let when = if (day == "Today" || day == "Yesterday") && !lead.is_empty() { format!("{} {}", day.to_lowercase(), time) } else { format!("{day} {time}") };
+    let seg_font = sans(12.5, 560);
+    let seg_w: f32 = COMPARE.iter().map(|l| widgets::text_width(ui, l, seg_font.clone()) + 22.0).sum::<f32>() + 6.0;
+    let restore = widgets::Pill::new("Restore").primary().icon(icons::ROTATE_CCW).height(30.0).pad(13.0).font(sans(12.5, 600)).icon_size(13.0);
+    let restore_w = restore.width(ui);
+    let legend_w = if compare == 2 { 10.0 + 18.0 + widgets::text_width(ui, "Current design", sans(12.0, 510)) } else { 0.0 };
+    let fixed = 16.0 + 15.0 + 9.0 + 6.0 + 14.0 + seg_w + 8.0 + restore_w + 6.0 + 30.0 + 6.0 + legend_w;
+    let room = free.width() - 32.0;
+    let text_w = widgets::text_width(ui, lead, font.clone()) + 4.0 + widgets::text_width(ui, &when, bold.clone()) + 6.0;
+    let text_w = text_w.min((room - fixed).max(60.0));
+    let w = (fixed + text_w).min(room);
+    let h = 44.0;
+    let dy = 10.0 * (1.0 - k);
+    let bar = Rect::from_center_size(pos2(free.center().x, free.bottom() - 20.0 - h / 2.0 + dy), vec2(w, h));
+
+    let mut bui = widgets::child(ui, bar.expand(24.0), "history-bar-ui");
+    bui.multiply_opacity(k);
+    bui.interact(bar, bui.scope_id().with("bar-bg"), Sense::click_and_drag());
+    let p = bui.painter().clone();
+    widgets::card_blur(&p, bar, h / 2.0, t.bg.gamma_multiply(0.9), Some(t.line), &t.shadow(), 24.0);
+    let mut x = bar.left() + 16.0;
+    let cy = bar.center().y;
+    icons::paint(&p, icons::icon(icons::EYE).stroke(round_stroke(15.0)), pos2(x + 7.5, cy), 15.0, t.text2);
+    x += 15.0 + 9.0;
+    // "Previewing yesterday 4:25 PM", cut to fit.
+    let mut job = egui::text::LayoutJob::default();
+    job.append(lead, 0.0, egui::TextFormat::simple(font, t.text2));
+    job.append(&when, if lead.is_empty() { 0.0 } else { 4.0 }, egui::TextFormat::simple(bold, t.text));
+    job.wrap = egui::text::TextWrapping::truncate_at_width(text_w);
+    let g = bui.fonts_mut(|f| f.layout_job(job));
+    p.galley(pos2(x, cy - g.size().y / 2.0), g, t.text);
+    x += text_w;
+    if compare == 2 {
+        x += 10.0;
+        let sw = Rect::from_center_size(pos2(x + 5.0, cy), vec2(10.0, 10.0));
+        p.rect(sw, cr(3.0), GHOST.gamma_multiply(0.4), Stroke::new(1.0, GHOST), StrokeKind::Inside);
+        widgets::text(&bui, &p, pos2(x + 18.0, cy), Align2::LEFT_CENTER, "Current design", sans(12.0, 510), t.muted);
+    }
+    // Right to left: close, Restore, the switch.
+    let close = Rect::from_center_size(pos2(bar.right() - 7.0 - 15.0, cy), vec2(30.0, 30.0));
+    let cresp = bui.interact(close, bui.scope_id().with("bar-close"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("End preview (Esc)");
+    let hov = widgets::tween(bui.ctx(), cresp.id.with("h"), if cresp.hovered() { 1.0 } else { 0.0 }, 0.18, widgets::ease);
+    if hov > 0.0 {
+        p.circle_filled(close.center(), 15.0, t.bg2.gamma_multiply(hov));
+    }
+    icons::paint(&p, icons::icon(icons::X).stroke(round_stroke(15.0)), close.center(), 15.0, mix(t.muted, hov, t.text));
+    let rr = Rect::from_min_size(pos2(close.left() - 6.0 - restore_w, cy - 15.0), vec2(restore_w, 30.0));
+    let restored = restore.show_in(&mut bui, rr).clicked();
+    let opts: Vec<SegOpt> = COMPARE.iter().map(|l| SegOpt::label(l)).collect();
+    widgets::segmented(&mut bui, pos2(rr.left() - 8.0, cy), Align2::RIGHT_CENTER, "history-compare", &opts, &mut compare, true);
+
+    let st = &mut app.editor.history;
+    if selected.is_some() {
+        st.compare = compare;
+    }
+    if cresp.clicked() {
+        st.selected = None;
+    }
+    if restored && selected.is_some() {
+        st.selected = None;
+        app.notify(format!("Restoring isn't wired up yet: this build shows dummy data (the version from {when})."));
+    }
+}
+
+/// The 1.4-weight stroke used across the app's icons, for an icon drawn `size` points.
+fn round_stroke(size: f32) -> f32 {
+    ((1.4 * 24.0 / size) * 20.0).round() / 20.0
+}
+
+fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = theme(ui.ctx());
     let Some(project) = app.current().cloned() else { return };
     let list = versions(project.model);
@@ -164,7 +431,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let pass = ui.ctx().cumulative_pass_nr();
     let continuous = st.last_pass + 1 >= pass && st.last_pass != 0;
     let tab_fade = ui.opacity() < 0.999;
-    let entered = match st.shown {
+    let entered = match st.list_for {
         Some(id) if id == project.id => !continuous && !tab_fade,
         Some(_) => continuous || !tab_fade,
         None => !tab_fade,
@@ -172,7 +439,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if entered || motion::debug_enter(ui) {
         st.enter_at = now;
     }
-    st.shown = Some(project.id);
+    st.list_for = Some(project.id);
     st.last_pass = pass;
     let enter_at = st.enter_at;
 
@@ -284,23 +551,12 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             let r = Rect::from_min_size(pos2(left, l.top), vec2(vw, l.h));
             let top = r.top() + 10.0;
             let rail_c = r.left() + 8.0 + 7.0;
-            if sys {
-                let c = pos2(rail_c, top + 5.0 - 3.0 + 9.0);
-                p.circle(c, 8.5, t.bg2, Stroke::new(1.0, t.line2));
-                let ic = match v.kind {
-                    Kind::BeforeRestore => icons::ARCHIVE,
-                    Kind::Restore => icons::ROTATE_CCW,
-                    Kind::Initial => icons::FLAG,
-                    _ => icons::SLIDERS_HORIZONTAL,
-                };
-                icons::paint(&p, icons::icon(ic).stroke(2.4), c, 11.0, t.muted);
+            // A plain dot on the rail: filled for the current version, a ring for the rest.
+            let c = pos2(rail_c, top + 5.0 + 4.5);
+            if current {
+                p.circle_filled(c, 4.5, t.text);
             } else {
-                let c = pos2(rail_c, top + 5.0 + 4.5);
-                if current {
-                    p.circle_filled(c, 4.5, t.text);
-                } else {
-                    p.circle(c, 3.5, t.bg, Stroke::new(2.0, t.muted));
-                }
+                p.circle(c, 3.5, t.bg, Stroke::new(2.0, t.muted));
             }
 
             // Body.
@@ -425,8 +681,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         match act {
             None | Some(Act::Preview) => st.selected = if i == 0 { None } else { Some((project.id, i)) },
             Some(Act::Compare) => {
-                st.selected = Some((project.id, i));
-                app.notify("Comparing versions isn't wired up yet: this build shows dummy data.".into());
+                st.selected = if i == 0 { None } else { Some((project.id, i)) };
+                st.compare = 2;
             }
             Some(Act::OpenChat) => {
                 app.editor.side_open = true;
@@ -610,8 +866,15 @@ pub(crate) mod motion {
             _ => a,
         }
     }
+    /// Whether a debug freeze (`PANDA_ANIM_FREEZE`) holds this animation still.
+    /// (Comparing `age` with the f64 elapsed time instead misfired about half
+    /// the time from f32 rounding, so animations stopped asking for frames and
+    /// stalled mid-way until the next input.)
     fn frozen(now: f64, start: f64) -> bool {
-        (age(now, start) as f64) < now - start
+        match (freeze(), *EPOCH.lock().unwrap()) {
+            (Some(f), Some(e)) if start >= e => (now - start) as f32 >= f,
+            _ => false,
+        }
     }
     fn flag(name: &str) -> bool {
         std::env::var(name).is_ok()

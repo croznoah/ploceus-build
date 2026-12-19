@@ -8,6 +8,7 @@ mod app;
 mod assembly;
 mod backdrop;
 mod blur;
+mod brands;
 mod browser;
 mod browser_engine;
 #[path = "../browser/src/proto.rs"]

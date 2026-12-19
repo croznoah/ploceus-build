@@ -470,6 +470,10 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     let mut sel = tabs.iter().position(|x| x.id == app.editor.tab).unwrap_or(0);
     widgets::tabs(ui, pos2(bar.left() + 12.0, bar.center().y), "stage-tabs", &opts, &mut sel, stage.width() < tabs.len() as f32 * 122.0);
     app.editor.tab = tabs[sel].id;
+    // Leaving the History tab ends a version preview.
+    if app.editor.tab != "history" {
+        history::end_preview(app);
+    }
 
     // Panes cross-fade (`.pane`: opacity 0.22s `--ease`, the leaving one visible
     // until it has faded). Hardware mounts shown and unmounts at once; Simulation
@@ -504,17 +508,14 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
             "simulation" => simulation::show(app, &mut bui, body),
             "browser" => browser::show(app, &mut bui, body),
             "files" => files::show(app, &mut bui, body),
+            "history" => history::show(app, &mut bui, body),
             // Laid out for a narrow column: centred at a readable width.
-            "history" | "properties" => {
+            "properties" => {
                 let w = body.width().min(720.0);
                 let col = Rect::from_min_size(pos2(body.center().x - w / 2.0, body.top()), vec2(w, body.height()));
                 let mut cui = bui.new_child(egui::UiBuilder::new().max_rect(col).id_salt(("stage-col", id)));
                 cui.set_clip_rect(body.intersect(bui.clip_rect()));
-                if id == "history" {
-                    history::show(app, &mut cui, col);
-                } else {
-                    properties::show(app, &mut cui, col);
-                }
+                properties::show(app, &mut cui, col);
             }
             _ => model_view::show(app, &mut bui, body),
         }

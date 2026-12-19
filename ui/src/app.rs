@@ -222,6 +222,14 @@ impl App {
                         e.tab = k;
                     }
                 }
+                // editor-gearbox-history-preview[-current|-overlay]: a version previewed.
+                if s.contains("history-preview") {
+                    e.tab = "history";
+                    let cmp = if s.ends_with("current") { 1 } else if s.ends_with("overlay") { 2 } else { 0 };
+                    let id = if gear { 2 } else { 1 };
+                    crate::history::preview(self, id, if gear { 4 } else { 1 }, cmp);
+                }
+                let e = &mut self.editor;
                 if s.ends_with("nochat") {
                     e.side_open = false;
                 }

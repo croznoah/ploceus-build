@@ -423,6 +423,23 @@ pub fn card_blur(painter: &Painter, rect: Rect, radius: f32, fill: Color32, bord
     painter.rect(rect, cr(radius), fill, border.map(|c| Stroke::new(1.0, c)).unwrap_or(Stroke::NONE), StrokeKind::Inside);
 }
 
+/// Inset of a panel floating over a stage's 3D view (Simulation, History).
+pub const FLOAT_GAP: f32 = 12.0;
+pub const FLOAT_RADIUS: f32 = 16.0;
+
+/// Where a floating side panel `width` wide sits in a stage `rect`.
+pub fn floating_rect(rect: Rect, width: f32) -> Rect {
+    Rect::from_min_max(pos2(rect.right() - FLOAT_GAP - width, rect.top() + FLOAT_GAP), rect.max - Vec2::splat(FLOAT_GAP))
+}
+
+/// A side panel floating over a 3D view: shadow, the view blurred behind a
+/// slightly translucent fill, and a hairline border. It also takes the pointer,
+/// so drags and scrolls over its empty parts don't reach the view under it.
+pub fn floating_panel(ui: &mut Ui, rect: Rect, t: &Theme, id_salt: &str) {
+    ui.interact(rect, ui.scope_id().with(id_salt), Sense::click_and_drag());
+    card_blur(ui.painter(), rect, FLOAT_RADIUS, t.bg.gamma_multiply(0.9), Some(t.line), &t.shadow(), 24.0);
+}
+
 pub fn cr(r: f32) -> CornerRadius {
     CornerRadius::same(r.round().clamp(0.0, 255.0) as u8)
 }
@@ -1054,16 +1071,17 @@ pub fn field(ui: &mut Ui, rect: Rect, value: &mut String, hint: &str) -> Respons
 
 #[derive(Clone)]
 pub enum MenuItem {
-    Item { icon: Option<Icon>, label: String, note: Option<String>, shortcut: Option<String>, checked: bool, danger: bool, disabled: bool },
+    /// `image`: a picture (texture and its size) drawn in place of the icon, e.g. a part's render.
+    Item { icon: Option<Icon>, image: Option<(egui::TextureId, Vec2)>, label: String, note: Option<String>, shortcut: Option<String>, checked: bool, danger: bool, disabled: bool },
     Sep,
 }
 
 impl MenuItem {
     pub fn new(icon: impl Into<Icon>, label: impl Into<String>) -> Self {
-        MenuItem::Item { icon: Some(icon.into()), label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false }
+        MenuItem::Item { icon: Some(icon.into()), image: None, label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false }
     }
     pub fn plain(label: impl Into<String>) -> Self {
-        MenuItem::Item { icon: None, label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false }
+        MenuItem::Item { icon: None, image: None, label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false }
     }
     pub fn note(mut self, n: impl Into<String>) -> Self {
         if let MenuItem::Item { note, .. } = &mut self {
@@ -1075,6 +1093,15 @@ impl MenuItem {
     pub fn shortcut(mut self, n: impl Into<String>) -> Self {
         if let MenuItem::Item { shortcut, .. } = &mut self {
             *shortcut = Some(n.into());
+        }
+        self
+    }
+    /// Show a picture in place of the icon (none: keep the icon).
+    pub fn image(mut self, img: Option<(egui::TextureId, Vec2)>) -> Self {
+        if let MenuItem::Item { image, .. } = &mut self
+            && img.is_some()
+        {
+            *image = img;
         }
         self
     }
@@ -1131,12 +1158,14 @@ pub fn show_menu(ctx: &egui::Context, m: &MenuState) -> MenuOutcome {
         for it in &m.items {
             match it {
                 MenuItem::Sep => heights.push(11.0),
-                MenuItem::Item { icon, label, note, shortcut, checked, .. } => {
+                MenuItem::Item { icon, image, label, note, shortcut, checked, .. } => {
                     let mut iw = 24.0 + text_width(ui, label, font.clone());
                     if let Some(n) = note {
                         iw = iw.max(24.0 + text_width(ui, n, small.clone()));
                     }
-                    if icon.is_some() {
+                    if image.is_some() {
+                        iw += 42.0;
+                    } else if icon.is_some() {
                         iw += 25.0;
                     }
                     if let Some(s) = shortcut {
@@ -1164,7 +1193,7 @@ pub fn show_menu(ctx: &egui::Context, m: &MenuState) -> MenuOutcome {
                 MenuItem::Sep => {
                     p.hline(rect.left() + 12.0..=rect.right() - 12.0, y + 5.5, Stroke::new(1.0, t.line));
                 }
-                MenuItem::Item { icon, label, note, shortcut, checked, danger, disabled } => {
+                MenuItem::Item { icon, image, label, note, shortcut, checked, danger, disabled } => {
                     let r = Rect::from_min_size(pos2(rect.left() + 6.0, y), vec2(w, *h));
                     let resp = ui.interact(r, ui.scope_id().with(("mi", i)), if *disabled { Sense::hover() } else { Sense::click() });
                     // `transition: background 0.12s` (CSS `ease`).
@@ -1176,7 +1205,13 @@ pub fn show_menu(ctx: &egui::Context, m: &MenuState) -> MenuOutcome {
                     let fg = alpha(if *danger { t.bad } else { t.text }, op);
                     let ic = alpha(if *danger { t.bad } else { t.muted }, op);
                     let mut x = r.left() + 12.0;
-                    if let Some(icn) = icon {
+                    if let Some((tex, size)) = image {
+                        // The render keeps room for its shadow: fit it a little larger than its 32×30 box.
+                        let k = (32.0 / size.x).min(30.0 / size.y) * 1.28;
+                        let ir = Rect::from_center_size(pos2(x + 16.0, r.center().y), *size * k);
+                        p.image(*tex, ir, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(op));
+                        x += 42.0;
+                    } else if let Some(icn) = icon {
                         icons::paint(p, *icn, pos2(x + 7.5, r.center().y), 15.0, ic);
                         x += 25.0;
                     }

@@ -19,6 +19,11 @@ pub const fn icon(svg: &'static str) -> Icon {
     Icon { svg, stroke: 2.0, filled: false }
 }
 
+/// A filled company logo (`brands`): fill, no stroke.
+pub const fn brand(svg: &'static str) -> Icon {
+    Icon { svg, stroke: 0.0, filled: true }
+}
+
 impl Icon {
     pub const fn stroke(self, stroke: f32) -> Icon {
         Icon { stroke, ..self }
@@ -42,8 +47,10 @@ pub struct IconCache {
 
 fn rasterize(svg: &str, stroke: f32, filled: bool, px: u32) -> ColorImage {
     let fill = if filled { "#fff" } else { "none" };
+    // Stroke 0: a filled logo with no outline.
+    let stroke_c = if stroke > 0.0 { "#fff" } else { "none" };
     let doc = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="{fill}" stroke="#fff" stroke-width="{stroke}" stroke-linecap="round" stroke-linejoin="round">{svg}</svg>"##
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="{fill}" stroke="{stroke_c}" stroke-width="{stroke}" stroke-linecap="round" stroke-linejoin="round">{svg}</svg>"##
     );
     let tree = resvg::usvg::Tree::from_str(&doc, &resvg::usvg::Options::default(), &resvg::usvg::Resolvers::default()).expect("icon svg");
     let mut pixmap = resvg::tiny_skia::Pixmap::new(px, px).unwrap();
