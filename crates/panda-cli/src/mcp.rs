@@ -83,7 +83,7 @@ pub fn handle(line: &str, panda: &Path) -> Option<String> {
 
 fn tool() -> Json {
     let prop = |ty: &str, desc: &str| obj(vec![("type", s(ty)), ("description", s(desc))]);
-    let views = ["iso", "front", "back", "left", "right", "top", "bottom"].iter().map(|v| s(v)).collect();
+    let views = ["iso", "iso-back", "front", "back", "left", "right", "top", "bottom"].iter().map(|v| s(v)).collect();
     obj(vec![
         ("name", s("build")),
         (

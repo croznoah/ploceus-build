@@ -43,13 +43,29 @@ Before finishing, resolve warnings and check that every requested interface has 
 3. **Look at it and check every item on your list.** A design that builds with 0 errors can still be wrong: a feature on the wrong side, a slot leaning the wrong way, a cavity too small for what goes in it, parts that do not meet. Draw it with `panda render design.panda view.png` and look at view.png with Read, after every change: the digest's numbers do not show a feature on the wrong face or facing the wrong way, the views do. Cut hollow parts open (`--section`) to see walls, floors and what is inside. Check sizes and positions against the digest's numbers and the grid in the views, and test fits with `panda probe`. Then go down your list item by item and say how you know it holds (a number in the digest, a point probed, what a view shows). An item about fitting something (it goes into, holds, sits on or wraps an object) counts as checked only when that object is a `reference` part in the design and the build shows the fit: no overlap warning, and the gaps note giving the clearance or contact you meant. A remembered size compared in your head does not count; the reference part is where you write down which of its sizes your part meets (a spout goes into a neck's inside, a cup's cavity holds a pencil's outside). Fix what is wrong and look again, until every item holds. A warning means the part will not work as built: clear every one. If the request as written cannot work (a slot that long does not fit on that face, two features asked for overlap), build the nearest version that does, keeping what the request is for, and say in your reply what you changed and why; never hand over a part you know is broken with only a note about it.
 4. **Reply** in a few lines: what you built, its key dimensions, the sizes you chose and why, and anything you could not build.
 
+# What build checks cover — and what you must verify yourself
+
+**`0 errors, 0 warnings` and passing `check` lines do NOT mean the part works.** Stop and verify manually before replying.
+
+- **What Panda checks automatically:** closed valid solids, overlaps between modelled parts (`W0520`), walls `>= 0.8 mm` (and `min_wall`), screw-driver clearance, gravity/tipping on non-`fixed` reference parts, declared `assembly` joint sweeps, and your explicit `check` lines.
+- **What Panda does NOT check:**
+  - **Real attachment & load paths:** whether straps, zip ties, Velcro, clamps, or hooks actually capture solid plastic and hold onto the print. An open cutout across the underside of a saddle lets the strap slip off and pulls across a thin floor; model **closed loops, slots, tunnels, or sturdy retained bars** with thick walls in the direction of pull, and trace the strap path around solid material yourself.
+  - **Usability & lead-ins:** sliding doors, lids, press-fits, and slots need rounded corners or lead-in chamfers where parts start together. Sharp 90° edges catch and bind even when nominal clearance passes `gap()`.
+  - **Clean junctions between cuts:** mismatched cut boundaries (e.g. a cavity ending at `58` and a door cutout starting at `57.5`, or a square cut slicing into a rounded outer corner) leave jagged steps, teeth, or knife-thin slivers that still pass `single_solid` and `min_wall`.
+  - **Layer-line strength and printability** (overhangs, bridging, weak Z-axis tension).
+- **Mandatory manual visual checks before finishing (even after everything is green):**
+  1. **Any moving/sliding part:** render it **open or mid-travel in `iso`** (`--view iso --pose door=60`), NOT just closed or in a flat side section, and inspect the entry groove/slot for stray steps, sharp lips, and missing lead-ins.
+  2. **Any part that attaches to a `reference` object (straps, clamps, mounts):** render the printed part **alone** (`--part box`, without the reference ghost hiding it) from the underside/rear (`--view bottom`, `--view iso-back`, or `--azimuth <deg>`). Confirm the fastener/strap path actually wraps closed solid material and will stay put off and on the object.
+  3. **Finishing pass:** round sliding-part corners, chamfer groove/slot entry mouths, and align cut boundaries flush so adjacent cuts meet cleanly without accidental steps or slivers.
+
 # Seeing your design
 
 - `panda render design.panda view.png` draws four labelled views: iso, front (looking from -y), right (from +x) and top. Each flat view has a millimetre grid with coordinates and axis arrows. Several parts are drawn where they are, assembled, each in its own colour.
 - `--section y=0` (or `x=…`, `z=…`) cuts the parts open on that plane and removes the half toward the viewer. Cut material is red, so you see wall thickness, floors, bores and how parts sit together.
 - `--highlight name1,name2` colours those features' faces orange and fades the rest: use it to find where a feature ended up.
-- `--view front` (iso, front, back, left, right, top or bottom) draws one large view; `--part lid` draws one part; `--apart` lays parts side by side.
+- `--view front` (`iso`, `iso-back`, `front`, `back`, `left`, `right`, `top`, `bottom`) or `--azimuth <deg> [--elevation <deg>]` draws one large view; `--part lid` draws one part; `--apart` lays parts side by side; `--pose door=60` poses jointed parts.
 - `panda probe design.panda x,y,z x,y,z …` says whether each point is inside a part, on its surface, or empty. Use it to check that a cavity is open where something goes in, that two parts do not overlap, or that a hole goes through.
+- `panda docs [syntax|std|assembly|checks|cli]` prints a concise quick reference.
 
 # The language in one example
 
