@@ -28,6 +28,30 @@ fn free_run(ta: &Bvh, sa: &[Vec3], tb: &Bvh, sb: &[Vec3], v: Vec3, d: Vec3, limi
     best
 }
 
+/// Whether anything is in the way of `a` moving along `d` from where it is shifted by `v`. The
+/// sample that blocked last time (`hint`: index into `sa`, then `sb`) is tried first: from a
+/// nearby stop it usually blocks again.
+fn blocked_from(ta: &Bvh, sa: &[Vec3], tb: &Bvh, sb: &[Vec3], v: Vec3, d: Vec3, hint: &mut usize) -> bool {
+    let hit = |k: usize| {
+        if k < sa.len() {
+            tb.first_hit_before(sa[k] + v, d, TOL, f64::INFINITY).is_some()
+        } else {
+            ta.first_hit_before(sb[k - sa.len()] - v, -d, TOL, f64::INFINITY).is_some()
+        }
+    };
+    let n = sa.len() + sb.len();
+    if *hint < n && hit(*hint) {
+        return true;
+    }
+    for k in 0..n {
+        if hit(k) {
+            *hint = k;
+            return true;
+        }
+    }
+    false
+}
+
 /// A way `a` comes off `b` in two straight moves: along `d1` for `t` mm, then straight out
 /// along `d2`. Directions are from `tries`; `reach` bounds how far a move is looked along.
 pub(crate) fn two_step(ta: &Bvh, sa: &[Vec3], tb: &Bvh, sb: &[Vec3], tries: &[Vec3], reach: f64) -> Option<(Vec3, f64, Vec3)> {
@@ -38,16 +62,17 @@ pub(crate) fn two_step(ta: &Bvh, sa: &[Vec3], tb: &Bvh, sb: &[Vec3], tries: &[Ve
         if room < 0.2 {
             continue;
         }
-        // The far end first (most slides go all the way before turning), then points back.
-        let stops = 8;
-        for k in (1..=stops).rev() {
+        // The shortest slide that frees it: stops from near to far.
+        let stops = 16;
+        let mut hints = vec![usize::MAX; tries.len()];
+        for k in 1..=stops {
             let t = room * k as f64 / stops as f64;
             let v = d1 * t;
-            for &d2 in &tries {
+            for (i, &d2) in tries.iter().enumerate() {
                 if d2.dot(d1).abs() > 0.99 {
                     continue;
                 }
-                if free_run(ta, sa, tb, sb, v, d2, f64::INFINITY).is_none() {
+                if !blocked_from(ta, sa, tb, sb, v, d2, &mut hints[i]) {
                     return Some((d1, t, d2));
                 }
             }

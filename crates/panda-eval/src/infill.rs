@@ -240,9 +240,28 @@ pub fn core_of(pm: &PartModel) -> Option<Core> {
     let inside = inside_grid(&m, &g);
     let depth = depth_grid(&inside, &g);
     // Each point stands for a cell of h³; a smooth step across the skin's edge.
-    let core_volume: f64 = depth.iter().zip(&inside).filter(|(_, i)| **i).map(|(&dd, _)| ((dd - sp.skin) / h + 0.5).clamp(0.0, 1.0)).sum::<f64>() * h * h * h;
-    let fill = fill_fraction(sp);
-    Some(Core { solid_fraction: fill, core_volume, void_volume: core_volume * (1.0 - fill) })
+    let step = |x: f64| (x / h + 0.5).clamp(0.0, 1.0);
+    let (mut core, mut void) = (0.0, 0.0);
+    for k in 0..g.n[2] {
+        for j in 0..g.n[1] {
+            for i in 0..g.n[0] {
+                let ix = g.idx(i, j, k);
+                if !inside[ix] {
+                    continue;
+                }
+                let a = sp.skin - depth[ix];
+                core += step(-a);
+                // The void is the field the export meshes: in the core and empty in the pattern
+                // (the pattern lines up with the core's edge however it falls, so this is
+                // summed, not the core times the cell's emptiness).
+                if a < h {
+                    void += step(-a.max(pattern(sp, g.at(i, j, k))));
+                }
+            }
+        }
+    }
+    let cell = h * h * h;
+    Some(Core { solid_fraction: fill_fraction(sp), core_volume: core * cell, void_volume: void * cell })
 }
 
 fn spec_of(pm: &PartModel) -> Option<&InfillSpec> {

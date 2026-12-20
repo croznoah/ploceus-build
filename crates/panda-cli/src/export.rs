@@ -74,7 +74,7 @@ pub fn run(model: &Model, args: &[String]) -> Result<bool, String> {
         let params = MeshParams { chord_tol: 0.005, max_angle: 0.1 };
         // A part with a lattice or gyroid core carries it in its mesh (the B-rep keeps only
         // the outside).
-        let meshes: Vec<_> = parts.iter().map(|(_, b, _, p)| panda_eval::infill::with_core(p, tessellate(b, &params), 12_000_000)).collect();
+        let meshes: Vec<_> = parts.iter().map(|(_, b, _, p)| panda_eval::infill::with_core(p, tessellate(b, &params), 4_000_000)).collect();
         let mut tp: Vec<ThreeMfPart> = Vec::new();
         for (&(name, body, colour, _), mesh) in parts.iter().zip(&meshes) {
             match crate::gate::mesh_ok(name, body, mesh, allow) {

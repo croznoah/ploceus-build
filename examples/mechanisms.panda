@@ -1,0 +1,42 @@
+design mechanisms "A helical pair, a spring, a living-hinge lid, a captive nut and a gyroid core"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, clearance: 0.3 mm, material: PETG }
+
+// A helical pair on parallel shafts: opposite hands, centres m(z1 + z2)/2 / cos(helix) apart,
+// the second turned half a tooth so a tooth meets a space.
+part pinion {
+  g = gear(teeth: 20, module: 2, h: 8, helix: 15 deg)
+}
+part wheel {
+  g = gear(teeth: 30, module: 2, h: 8, helix: -15 deg) at {x: 51.76, y: 0, z: 0} spin 6
+}
+check meshes(pinion.g, wheel.g)
+
+// A return spring sized by the material; the note gives its rate and safe travel.
+part spring {
+  sp = spring(d: 12, wire: 1.6, turns: 5, l: 24, travel: 4) at {x: 0, y: 50, z: 0}
+}
+
+// A lid folding on a living hinge: the strip is two layers, its length from the material.
+part lid {
+  plate = box(60, 40, h: 2) at {x: 0, y: -60, z: 0}
+  hinge = cut living_hinge(w: 40, fold: 180) on plate.top
+}
+
+// A clamp block: the nut slides in from the side under a roof, the screw comes from the cap.
+part block {
+  b = box(30, 20, h: 12) at {x: 130, y: 0, z: 0}
+  hole = cut hole(M3 clearance) on b.top through
+  trap = cut nut_trap(M3, side_load: +x, roof: 4) on b.top
+}
+part cap {
+  plate = box(30, 20, h: 3) on block.b.top
+  screw = cut hole(M3 clearance) on plate.top through
+}
+hardware M3x12 socket x1 at cap.screw nut: block.trap
+
+// A light core: the inside 2 mm in from the skin is a gyroid.
+part brick {
+  b = box(30, 30, h: 30) at {x: 130, y: 50, z: 0}
+  core = cut gyroid(cell: 10, wall: 1, skin: 2)
+}

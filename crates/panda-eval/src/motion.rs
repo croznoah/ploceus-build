@@ -1154,7 +1154,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             if let Some((d1, t, d2)) = crate::removal::two_step(tb, sb, ta, sa, &tries, reach) {
                 notes.push(format!(
                     "comes apart: `{nb}` comes off `{na}` in two moves: {} {} mm, then {} (it goes on the other way round: {}, then {} {} mm)",
-                    crate::checks::heading(d1), trim(r2(t)), crate::checks::heading(d2), crate::checks::heading(-d2), crate::checks::heading(-d1), trim(r2(t))
+                    crate::checks::heading(d1), trim((t * 10.0).round() / 10.0), crate::checks::heading(d2), crate::checks::heading(-d2), crate::checks::heading(-d1), trim((t * 10.0).round() / 10.0)
                 ));
                 continue;
             }

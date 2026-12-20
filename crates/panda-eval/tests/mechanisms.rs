@@ -381,3 +381,106 @@ fn gyroid_core_volume() {
     eprintln!("gyroid core build {ms} ms: {n}");
     assert!(ms < 3000, "{ms} ms");
 }
+
+/// The exported mesh of a cored part: the exact skin with the core's void surface inside,
+/// closed (every edge shared by two triangles), and its volume the printed volume.
+#[test]
+fn cored_part_exports_a_closed_mesh() {
+    let src = "part brick {\n  b = box(30, 30, h: 30)\n  core = cut lattice(cell: 6, strut: 1.2, skin: 2)\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", shown(&m, src));
+    let pm = m.parts.iter().find(|p| p.name == "brick").unwrap();
+    let skin = panda_kernel::tessellate(pm.body.as_ref().unwrap(), &panda_kernel::MeshParams { chord_tol: 0.005, max_angle: 0.2 });
+    let t = Instant::now();
+    let mesh = panda_eval::infill::with_core(pm, skin.clone(), 2_000_000);
+    eprintln!("core meshed in {} ms, {} triangles", t.elapsed().as_millis(), mesh.triangles.len());
+    assert!(mesh.triangles.len() > skin.triangles.len() * 10);
+    let mut edges = std::collections::HashMap::new();
+    for t in &mesh.triangles {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            *edges.entry((a.min(b), a.max(b))).or_insert(0i32) += if a < b { 1 } else { -1 };
+        }
+    }
+    // Each edge once each way: closed and consistently oriented.
+    assert!(edges.values().all(|&v| v == 0), "{} open or flipped edges", edges.values().filter(|&&v| v != 0).count());
+    let c = panda_eval::infill::core_of(pm).unwrap();
+    let printed = panda_eval::infill::mesh_volume(&mesh);
+    let want = 27000.0 - c.void_volume;
+    assert!((printed - want).abs() < 0.04 * want, "{printed} vs {want}");
+    // The core is the inside 2 mm in from the skin: 26³.
+    assert!((c.core_volume - 26f64.powi(3)).abs() < 0.03 * 26f64.powi(3), "{}", c.core_volume);
+}
+
+// ----------------------------------------------------------------------------- captive nuts
+
+const NUT_SRC: &str = "part base {\n  b = box(30, 20, h: 12)\n  hole = cut hole(M3 clearance) on b.top through\n  trap = cut nut_trap(M3, side_load: +x, roof: 4) on b.top\n}\npart lid {\n  plate = box(30, 20, h: 3) on base.b.top\n  screw = cut hole(M3 clearance) on plate.top through\n}\nhardware M3x12 socket x1 at lid.screw nut: base.trap\n";
+
+/// `nut:` matches each screw with the trap on its axis and says where the nut sits; a screw
+/// too short to pass through it warns with a length that does.
+#[test]
+fn screws_into_captive_nuts() {
+    let m = evaluate(NUT_SRC);
+    assert_eq!(m.errors(), 0, "{}", shown(&m, NUT_SRC));
+    assert!(!codes(&m).contains(&"W0655"), "{}", shown(&m, NUT_SRC));
+    // Lid top at 15; the nut (2.4 + 0.3) sits under 4 of roof: middle at 8 - 1.35 = 6.65.
+    let n = note(&m, "hardware: M3x12 socket screws into captive nuts in `base.trap`");
+    assert!(n.contains("8.4 mm below") && n.contains("2.5 mm beyond"), "{n}");
+    // The base's hole is screwed from the lid's side: no driver comes to it.
+    assert!(m.notes.iter().any(|n| n.contains("through `base.hole`") && n.contains("driven through `lid.screw`")), "{:?}", m.notes);
+    assert!(!m.notes.iter().any(|n| n.contains("DRIVER BLOCKED")), "{:?}", m.notes);
+    let short = NUT_SRC.replace("M3x12", "M3x8");
+    let m = evaluate(&short);
+    let w = m.diags.iter().find(|d| d.code == "W0655").unwrap_or_else(|| panic!("{}", shown(&m, &short)));
+    let fix = w.fix.clone().unwrap();
+    assert!(fix.contains("M3x12"), "{fix}");
+    // A trap for another size.
+    let m = evaluate(&NUT_SRC.replace("nut_trap(M3", "nut_trap(M4"));
+    assert!(m.diags.iter().any(|d| d.code == "W0655" && d.message.contains("M4 nut")), "{:?}", codes(&m));
+    // A screw with no trap under it.
+    let m = evaluate(&NUT_SRC.replace("on b.top\n}", "on b.top at {x: 6, y: 0}\n}"));
+    assert!(m.diags.iter().any(|d| d.code == "W0655" && d.message.contains("no nut trap on their axis")), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+}
+
+/// A nut in a pocket open toward the screw's head is pulled out by tightening.
+#[test]
+fn nut_pocket_open_toward_the_head() {
+    let src = "part base {\n  b = box(30, 20, h: 12)\n  hole = cut hole(M3 clearance) on b.top through\n  nut = cut hex(M3 nut) on b.top\n}\npart lid {\n  plate = box(30, 20, h: 3) on base.b.top\n  screw = cut hole(M3 clearance) on plate.top through\n}\nhardware M3x16 socket x1 at lid.screw nut: base.nut\n";
+    let m = evaluate(src);
+    assert!(m.diags.iter().any(|d| d.code == "W0584" && d.message.contains("tightening pulls it out")), "{}", shown(&m, src));
+    // Opened on the far face, it holds.
+    let m = evaluate(&src.replace("nut = cut hex(M3 nut) on b.top", "nut = cut hex(M3 nut) on b.bottom").replace("M3x16", "M3x16"));
+    assert!(!m.diags.iter().any(|d| d.code == "W0584" && d.message.contains("tightening")), "{}", shown(&m, src));
+}
+
+// ------------------------------------------------------------------------- two-move removal
+
+/// A slider under a lip comes out by sliding to the mouth and lifting: not locked (W0577),
+/// and the note says the two moves.
+#[test]
+fn slides_then_lifts_out() {
+    let src = "part base {\n  b = box(40, 20, h: 10)\n  channel = cut box(x: 30, y: 12, z: 6) at {x: 0, y: 0, z: 2}\n  mouth = cut box(x: 12, y: 12, z: 3) at {x: 7, y: 0, z: 7}\n}\npart slider {\n  s = box(x: 6, y: 8, z: 4) at {x: -8, y: 0, z: 3}\n}\n";
+    let m = evaluate(src);
+    assert!(!codes(&m).contains(&"W0577"), "{}", shown(&m, src));
+    let n = note(&m, "comes apart: `slider` comes off `base` in two moves");
+    // From x -11..-5 it must reach x 1..13: 12 to 18 mm along +x.
+    let t: f64 = n.split("toward +x ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    assert!((12.0..=18.0).contains(&t) && n.contains("then up"), "{n}");
+    // With no mouth it is shut in: locked.
+    let shut = src.replace("  mouth = cut box(x: 12, y: 12, z: 3) at {x: 7, y: 0, z: 7}\n", "");
+    let m = evaluate(&shut);
+    assert!(codes(&m).contains(&"W0577"), "{}", shown(&m, &shut));
+}
+
+/// The example builds clean: every component, the meshes check passing, no warnings.
+#[test]
+fn mechanisms_example_builds_clean() {
+    let src = include_str!("../../../examples/mechanisms.panda");
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", shown(&m, src));
+    assert!(m.diags.is_empty(), "{}", shown(&m, src));
+    assert_eq!(check(&m, 0).0, Some(true), "{}", check(&m, 0).1);
+    for start in ["gears:", "springs:", "hinges:", "infill:", "hardware: M3x12 socket screws into captive nuts"] {
+        note(&m, start);
+    }
+}

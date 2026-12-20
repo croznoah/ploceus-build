@@ -225,7 +225,8 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                         let _ = writeln!(o, "skipped {} (reference part, not printed)", p.name);
                         continue;
                     }
-                    let mesh = panda_kernel::tessellate(b, &panda_kernel::MeshParams::default());
+                    // A lattice or gyroid core is carried in the mesh (the solid keeps the outside).
+                    let mesh = panda_eval::infill::with_core(p, panda_kernel::tessellate(b, &panda_kernel::MeshParams::default()), 4_000_000);
                     match gate::mesh_ok(&p.name, b, &mesh, gate::allowed(&args)) {
                         Ok(Some(w)) => {
                             let _ = writeln!(ew, "{w}");
@@ -684,7 +685,7 @@ CLI COMMANDS
   panda sweep <file.panda> --param name=start:end:step
   panda optimize <file.panda> --vary name,... --minimize volume [--require checks]
   panda inspire <keywords> out.png | panda search <keywords> | panda compare out.png a.panda b.panda
-  panda docs [syntax|std|assembly|checks|cli|codes]
+  panda docs [syntax|std|assembly|checks|mechanisms|cli|codes]
 ";
     const ALL: &str = "";
     let _ = ALL;
@@ -694,6 +695,7 @@ CLI COMMANDS
         "assembly" | "hardware" => ASSEMBLY,
         "checks" | "check" => CHECKS,
         "cli" => CLI,
+        "mechanisms" | "gears" | "springs" | "infill" => include_str!("../../../agent-eval/kit/skills/panda-mechanisms/SKILL.md"),
         _ => concat!(
             "PANDA QUICK REFERENCE (`panda docs syntax|std|assembly|checks|cli|codes|colours`)\n\n",
             "SYNTAX\n  design name \"desc\"\n  param p = 2.4 in 1.6..5 @user\n  let x = 2 * p\n  part p [reference] [fixed] [material PETG] [color \"galaxy black\"|\"#e8823a\"] [print: flipped] [dropped] { feat = [add|cut] shape(...) [on face] [at pt|row|grid|circle|corners|around] [through [wall|<len>]] }\n  shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone, hex, slot, pocket, hole, port, gear, polygon(..., spline(...)), revolve, loft, sweep(prof, along: path(..., r:)), fillet, chamfer, shell\n  note: `on <face> at {x, y}` uses world coordinates on that face plane.\n\n",
