@@ -169,12 +169,8 @@ def main():
     for name, shape in samples().items():
         path = os.path.join(out, name + ".step")
         write(shape, path)
-        # OCCT lofts a circle to an ellipse with a degree-14 surface; Panda's splines stop
-        # at degree 7.
-        if name == "loft":
-            with open(os.path.join(out, name + ".refuse"), "w") as f:
-                f.write("degree 14\n")
-            continue
+        # OCCT lofts a circle to an ellipse with a degree-14 surface: Panda refits it at
+        # degree 5 (its splines stop at degree 7).
         with open(os.path.join(out, name + ".vol"), "w") as f:
             f.write(repr(volume(shape)) + "\n")
     # The plate again, in inches.
@@ -182,11 +178,11 @@ def main():
     write(s, os.path.join(out, "plate_inch.step"), unit="INCH")
     with open(os.path.join(out, "plate_inch.vol"), "w") as f:
         f.write(repr(volume(s)) + "\n")
-    # A hemisphere: its face covers a pole, which Panda's faces cannot.
+    # A hemisphere: its face covers a pole, which Panda splits into pieces.
     dome = BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 0), 5.0, 0.0, math.pi / 2).Shape()
     write(dome, os.path.join(out, "dome.step"))
-    with open(os.path.join(out, "dome.refuse"), "w") as f:
-        f.write("pole\n")
+    with open(os.path.join(out, "dome.vol"), "w") as f:
+        f.write(repr(volume(dome)) + "\n")
     vol, bounds = assembly(os.path.join(out, "assembly.step"))
     with open(os.path.join(out, "assembly.vol"), "w") as f:
         f.write(repr(vol) + "\n")
