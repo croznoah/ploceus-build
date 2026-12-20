@@ -37,10 +37,10 @@ class WorkbenchTests(unittest.TestCase):
         self.assertIn("12 x 12 x 24", self.cli("inspect", "design.panda", "--set", "high=24"))
         self.cli("verify", "design.panda", "--set", "high=12", success=False)
         self.cli("verify", "design.panda")
-        rows = self.cli("sweep", "design.panda", "--param", "high=10:30:10")
+        rows = self.cli("sweep", "design.panda", "--param", "high=10:30:10", "--require", "checks")
         self.assertIn("reject high=10", rows)
         self.assertIn("pass high=20", rows)
-        self.assertIn("Best sampled volume: high=20", self.cli("optimize", "design.panda", "--vary", "high", "--require", "checks"))
+        self.assertIn("best: high=20", self.cli("optimize", "design.panda", "--vary", "high", "--require", "checks"))
         for value in ("high=10:30:0", "high=1:500:1", "unknown=1:3:1", "high=1:3:-1"):
             self.cli("sweep", "design.panda", "--param", value, success=False)
         self.assertEqual(BOX, self.s.path.read_text())

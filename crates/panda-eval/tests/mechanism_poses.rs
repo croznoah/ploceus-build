@@ -137,7 +137,7 @@ fn measures_take_a_pose_and_solve_the_loop() {
     assert!(check(&m, "gap(coupler, base").pass.is_some());
     // Arguments a measure does not take are refused, not ignored.
     let b = check(&m, "bottom(coupler.bar");
-    assert!(b.pass.is_none() && b.detail.contains("not `bogus:`"), "{}", b.detail);
+    assert!(b.pass.is_none() && b.detail.contains("no `bogus:`"), "{}", b.detail);
     // Two values on one loop that disagree: says what the loop gives.
     let t = check(&m, "top(coupler, pose: \"crank=30, rocker=10\")");
     assert!(t.pass.is_none() && t.detail.contains("puts `rocker` at"), "{}", t.detail);
