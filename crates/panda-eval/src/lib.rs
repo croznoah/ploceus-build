@@ -6,6 +6,7 @@
 // Diagnostics are the error type everywhere; they are built rarely and returned by value.
 #![allow(clippy::result_large_err)]
 
+pub mod accept;
 mod checks;
 mod hollows;
 pub mod codes;
@@ -119,6 +120,8 @@ pub struct Model {
     pub variants: Vec<variant::VariantReport>,
     /// Each made part as it prints: its side down, what it needs there, its mass.
     pub prints: Vec<printing::PartPrint>,
+    /// Warnings an `accept` line took out of the count, each with its reason (listed as notes).
+    pub accepted: Vec<accept::Accepted>,
 }
 
 impl Model {
@@ -438,6 +441,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         loads: Vec::new(),
         variants: Vec::new(),
         prints: Vec::new(),
+        accepted: Vec::new(),
     };
     // The printer is read first: the checks made while parts are built read it.
     let (pr, pd) = if syntax_errors { (printer::Printer::default(), Vec::new()) } else { printer::read(&ev, &file) };
@@ -486,6 +490,18 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
             }
         }
         model.diags.sort_by_key(|d| d.span.start);
+    }
+    // Warnings the designer accepted, with why: notes, out of the count (see `accept`).
+    let accepts = plan.units.iter().filter(|u| !u.broken).flat_map(|u| u.ast.items.iter());
+    if accepts.clone().any(|i| matches!(i, Item::Accept { .. })) {
+        // A variant reports only what the design does not: whether an `accept` matches anything
+        // is judged once, on the design itself.
+        accept::apply(accepts, &mut model, variant.is_none());
+        if plan.sources.files.is_empty() {
+            model.diags.sort_by_key(|d| d.span.start);
+        } else {
+            model.diags.sort_by_cached_key(|d| plan.sources.order(d.span));
+        }
     }
     model.elapsed_ms = t0.elapsed().as_secs_f64() * 1e3;
     if let Some(k) = whole {
@@ -2291,8 +2307,8 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             // Checked once every part is built (see `run`).
             Item::Hardware { .. } => {}
             // The printer is read before anything is built; variants after the design; loads
-            // once every part is built (see `build` and `run`).
-            Item::Settings { .. } | Item::Loads { .. } => {}
+            // once every part is built; `accept` lines last (see `build`, `run`, `accept`).
+            Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } => {}
             Item::Sketch { name, lines, .. } => sketch::solve(ev, name, lines, model),
             Item::Check { expr, .. } | Item::Require { expr, .. } => {
                 let r = ev.check(expr);

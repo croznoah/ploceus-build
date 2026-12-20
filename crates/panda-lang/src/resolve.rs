@@ -133,7 +133,7 @@ pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
             }
             // Names inside a sketch are its own points: checked when it is solved.
             Item::Sketch { name, .. } => define(&mut values, &globals, name, &mut diags, &used),
-            Item::Design { .. } => {}
+            Item::Design { .. } | Item::Accept { .. } => {}
             // A bare word is a value of its own (`material: PETG`); a variant's names are params,
             // checked against them when it is built.
             Item::Settings { fields, .. } => {
