@@ -201,3 +201,30 @@ fn motor_mount_hot_spot_feeds_the_softening_check() {
     assert_eq!(checks[0].verdict, Verdict::Fail);
     assert!(checks[0].message.contains("`mount` (PLA, lightly loaded)"));
 }
+
+#[test]
+fn fan_flow_from_the_airflow_network_cools_the_enclosed_air() {
+    // The airflow network gives the air exchange (W/K) of a fan-cooled box; the conduction
+    // solve takes it as the enclosed air's vent. Hotter without the fan, by the air's share.
+    use panda_sim::airflow::{self, BranchKind, Network};
+    let mut net = Network::default();
+    let room = net.room("room", 25.0);
+    let bx = net.inside("box", 1.0);
+    net.add("fan", room, bx, BranchKind::Fan { curve: vec![(0.0, 20.0), (6.0, 0.0)] }, 30.0);
+    net.add("grille", bx, room, BranchKind::Orifice { area_mm2: 150.0, cd: 0.61 }, 30.0);
+    let flow = airflow::solve(&net).unwrap();
+    let vent = flow.vent_w_per_k[bx];
+    assert!(vent > 0.3 && vent < 3.0, "{vent}");
+
+    let mesh = SolidMesh::from_voxels(Vec3::ZERO, 1.0, [60, 60, 60], |i, j, k| i < 2 || j < 2 || k < 2 || i >= 58 || j >= 58 || k >= 58);
+    let heater = SolidMesh::cuboid(v3(25.0, 25.0, 25.0), v3(35.0, 35.0, 35.0));
+    let mut s = ThermalSetup::new(vec![bare("box", mesh, 0.2), bare("heater", heater, 167.0)], 25.0);
+    s.sources.push(HeatSource { name: "driver".into(), part: 1, watts: 1.0, region: Region::Whole });
+    let sealed = solve(&s, &opts(1.0)).unwrap();
+    s.vent_w_per_k = vent;
+    let cooled = solve(&s, &opts(1.0)).unwrap();
+    // The air node now also passes heat straight out: its rise over the room falls.
+    let air_rise = |r: &ThermalResult| r.cavities[0].temp_c - 25.0;
+    assert!(air_rise(&cooled) < 0.5 * air_rise(&sealed), "{} vs {}", air_rise(&cooled), air_rise(&sealed));
+    assert!(near(cooled.watts_out, 1.0, 0.01));
+}
