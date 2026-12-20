@@ -951,7 +951,7 @@ impl Ev {
                     _ => BoolOp::Intersect,
                 };
                 let fast = if tools_n == 1 && text_at.len() == 1 { crate::text::imprint(&body, sh, &text_at[0], name, op) } else { None };
-                match fast.map_or_else(|| boolean(&body, &tool, op), Ok) {
+                match fast.map_or_else(|| panda_kernel::feature_boolean(&body, &tool, op), Ok) {
                     Ok(b) => {
                         if let Some(mp) = &tool_mp {
                             joint = crate::joint::barely_joined(mp, &body, &b, name);

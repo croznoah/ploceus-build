@@ -239,6 +239,20 @@ fn eaten_whole(b: &Body, edges: &[EdgeId], r: f64, feature: &str) -> Option<Body
     if faces.is_empty() {
         return None;
     }
+    // Three picked edges meeting at a corner of an eaten face (a post rounded on every edge,
+    // top and uprights) need a vertex blend there (a ball's patch, as on a capsule). Full
+    // rounds and mitres would leave creases where the rounds cross instead, a shape that is
+    // not the limit of smaller sizes: leave those to the ordinary blend, which says why.
+    for &f in &faces {
+        let own: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&x| b.edge_faces(x).contains(&f)).collect();
+        for &x in &own {
+            for v in [b.edges[x.ix()].start, b.edges[x.ix()].end] {
+                if edges.iter().filter(|&&y| b.edges[y.ix()].start == v || b.edges[y.ix()].end == v).count() >= 3 {
+                    return None;
+                }
+            }
+        }
+    }
     // Along the edges picked: a square face is as narrow both ways.
     let along: Vec<(FaceId, Option<Vec3>)> = faces.iter().zip(&dirs).map(|(&f, &d)| (f, Some(d))).collect();
     let (mid, _) = crate::fullround::full_round_along(b, &along, feature).ok()?;

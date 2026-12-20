@@ -67,5 +67,28 @@ fn round_after_an_earlier_round_ate_the_ends() {
     let ends = 30.0 * 6.0 * 10.0 - (36.0 - 9.0 * std::f64::consts::PI) * 10.0;
     assert!((sound(&a) - ends).abs() < 1e-6, "{} vs {ends}", mass_props(&a).volume);
     let r = blend(&a, &top_edges(&a), BlendKind::Fillet, 1.0, "r").unwrap();
-    assert!(sound(&r) < ends - 1.0);
+    // The round takes (1 - pi/4) r^2 of section along the 48 mm of straight edge, and (by
+    // Pappus) once round the half-cylinder ends at the radius of that section's centroid,
+    // (10 - 3 pi) / (12 - 3 pi) r in from the side.
+    use std::f64::consts::PI;
+    let rho = 3.0 - (10.0 - 3.0 * PI) / (12.0 - 3.0 * PI);
+    let want = ends - (1.0 - PI / 4.0) * (48.0 + 2.0 * PI * rho);
+    assert!((sound(&r) - want).abs() < 1e-6, "{} vs {want}", mass_props(&r).volume);
+}
+
+#[test]
+fn post_rounded_on_every_edge_is_not_a_mitre() {
+    // Every edge of a 4 x 4 (or 4 x 8) post at r 2: three rounds meet at each corner, which
+    // needs a ball there (the limit of smaller sizes is a capsule or a soap bar). Full rounds
+    // mitred into the upright rounds leave creases instead, 4 mm^3 too much: refused, or built
+    // as the limit of the sizes just under it.
+    for d in [4.0, 8.0] {
+        let b = Shape::Block { at: Vec3 { x: 0.0, y: 0.0, z: 0.0 }, w: 4.0, d, h: 20.0 }.body("post").unwrap();
+        let all: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).collect();
+        let near = blend(&b, &all, BlendKind::Fillet, 1.999, "r").map(|r| sound(&r));
+        if let Ok(r) = blend(&b, &all, BlendKind::Fillet, 2.0, "r") {
+            let near = near.expect("r 1.999 builds where r 2 does");
+            assert!((sound(&r) - near).abs() < 0.05, "d {d}: r 2 gives {}, r 1.999 {near}", mass_props(&r).volume);
+        }
+    }
 }

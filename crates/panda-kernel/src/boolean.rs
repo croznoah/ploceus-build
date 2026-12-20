@@ -32,21 +32,26 @@ pub enum BoolOp {
 }
 
 pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
-    let run_on = |a: &Body, b: &Body| -> Result<Body, KernelError> {
-        let r = Fuse::new(a, b)?.run(op)?;
-        match crate::near::inside_out(a, b, &r) {
-            Some(e) => Err(e),
-            None => Ok(r),
-        }
-    };
-    let run = |b: &Body| run_on(a, b);
     // Coaxial sides a hair apart in radius: snapped to one radius, they coincide exactly.
     let snapped = crate::snap::coaxial_cylinders(a, b);
-    run(snapped.as_ref().unwrap_or(b)).map_err(|e| {
-        let e = near_touch_or(e, a, b);
-        // A failure where the shapes touch awkwardly: refused with a small move that builds.
-        crate::touch::refusal(a, b, &e, &run).unwrap_or(e)
-    })
+    run_on(a, snapped.as_ref().unwrap_or(b), op).map_err(|e| near_touch_or(e, a, b))
+}
+
+/// `boolean` for a feature the user asked for (`b` is the feature's shape): a failure where
+/// the shapes touch awkwardly is refused with a small move of `b` that was tried and builds
+/// (`touch`). Speculative booleans (contact and motion checks, a blend's or shell's own
+/// tools) use plain `boolean`: their failures are expected and handled, a move of an inner
+/// tool is no fix anyone can make, and the retries would multiply their cost.
+pub fn feature_boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
+    boolean(a, b, op).map_err(|e| crate::touch::refusal(a, b, &e, &|b: &Body| run_on(a, b, op)).unwrap_or(e))
+}
+
+fn run_on(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
+    let r = Fuse::new(a, b)?.run(op)?;
+    match crate::near::inside_out(a, b, &r) {
+        Some(e) => Err(e),
+        None => Ok(r),
+    }
 }
 
 /// A kernel failure between faces a hair apart is reported as that (`near::refusal`).

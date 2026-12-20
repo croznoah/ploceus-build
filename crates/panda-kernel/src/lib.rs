@@ -44,7 +44,7 @@ pub mod validate;
 
 pub use blend::{BlendKind, blend, blend_sized, edge_is_sharp_outside, edge_is_smooth, rest_of_outline, without_end_caps};
 pub use rollball::Size;
-pub use boolean::{BoolOp, boolean, boolean_touching};
+pub use boolean::{BoolOp, boolean, boolean_touching, feature_boolean};
 pub use check::{CheckReport, check};
 pub use validate::{validate, validate_mesh};
 pub use draft::extrude_drafted;

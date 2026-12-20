@@ -385,7 +385,8 @@ pub fn plain_refusal(m: &str) -> bool {
 
 /// Volume of one operation's result (0 when empty), or the refusal.
 pub fn op_vol(a: &Body, b: &Body, op: BoolOp) -> Result<Result<f64, String>, String> {
-    match boolean(a, b, op) {
+    // As a feature's boolean: a failure at an awkward touch is refused with a move that builds.
+    match feature_boolean(a, b, op) {
         Ok(r) => {
             valid(&r).map_err(|e| format!("{op:?}: {e}"))?;
             Ok(Ok(mass_props(&r).volume))
