@@ -21,3 +21,5 @@ pub mod water;      // drainage, pooling, flow paths
 pub mod expansion;  // thermal expansion between parts
 pub mod dynamics;   // rigid bodies with momentum, contact
 pub mod kinematics; // mechanism kinematics, forces through mechanisms
+pub mod solidmesh;  // closed triangle meshes of parts in place, for the thermal and water solvers
+pub mod softening;  // glass-transition and heat-deflection checks, environment presets

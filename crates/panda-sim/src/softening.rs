@@ -1,0 +1,279 @@
+//! Will it soften? A part's highest temperature against its material's glass transition and
+//! heat-deflection temperatures, with the margin, why, and which printable materials would
+//! pass instead. Environments people put prints in (a parked car, near a heated bed, holding a
+//! hot drink) are presets, so a check can say "in a car" instead of a number.
+//!
+//! The thermal numbers here are typical printed values (datasheet HDT/Tg, ISO 75 at 0.45 and
+//! 1.8 MPa). They live here so thermal checks need no other module; the shared material
+//! table can take them over.
+
+/// Thermal properties of a material, as thermal checks read them.
+#[derive(Clone, Copy, Debug)]
+pub struct ThermalMaterial {
+    pub name: &'static str,
+    /// Conductivity, W/(m·K).
+    pub k: f64,
+    /// Glass transition, °C (`None` for metals).
+    pub tg_c: Option<f64>,
+    /// Heat-deflection temperature at 0.45 MPa and at 1.8 MPa, °C (`None` for metals).
+    pub hdt_045_c: Option<f64>,
+    pub hdt_18_c: Option<f64>,
+    /// Linear expansion, 1/K.
+    pub cte: f64,
+    /// Semi-crystalline (nylon, PP, TPU): stays usable above Tg, so heat deflection governs.
+    pub semi_crystalline: bool,
+    /// Young's modulus, MPa, and Poisson's ratio (for press fits).
+    pub e_mpa: f64,
+    pub poisson: f64,
+}
+
+const fn poly(name: &'static str, k: f64, tg: f64, h045: f64, h18: f64, cte_ppm: f64, semi: bool, e: f64, nu: f64) -> ThermalMaterial {
+    ThermalMaterial { name, k, tg_c: Some(tg), hdt_045_c: Some(h045), hdt_18_c: Some(h18), cte: cte_ppm * 1e-6, semi_crystalline: semi, e_mpa: e, poisson: nu }
+}
+
+const fn metal(name: &'static str, k: f64, cte_ppm: f64, e: f64, nu: f64) -> ThermalMaterial {
+    ThermalMaterial { name, k, tg_c: None, hdt_045_c: None, hdt_18_c: None, cte: cte_ppm * 1e-6, semi_crystalline: false, e_mpa: e, poisson: nu }
+}
+
+/// Printable plastics first (the ones alternatives are drawn from), then metals for hardware.
+pub const MATERIALS: &[ThermalMaterial] = &[
+    poly("PLA", 0.13, 60.0, 55.0, 52.0, 68.0, false, 3500.0, 0.36),
+    poly("PLA-CF", 0.2, 60.0, 58.0, 55.0, 40.0, false, 5000.0, 0.35),
+    poly("PETG", 0.2, 80.0, 70.0, 64.0, 60.0, false, 2000.0, 0.38),
+    poly("PETG-CF", 0.25, 80.0, 74.0, 68.0, 35.0, false, 3500.0, 0.37),
+    poly("ABS", 0.17, 105.0, 96.0, 88.0, 90.0, false, 2200.0, 0.35),
+    poly("ASA", 0.17, 100.0, 94.0, 85.0, 95.0, false, 2000.0, 0.35),
+    poly("PC", 0.2, 147.0, 138.0, 128.0, 68.0, false, 2300.0, 0.37),
+    poly("nylon", 0.25, 50.0, 140.0, 60.0, 100.0, true, 1500.0, 0.39),
+    poly("PA-CF", 0.3, 60.0, 170.0, 110.0, 30.0, true, 4500.0, 0.37),
+    poly("PP", 0.17, -10.0, 95.0, 55.0, 120.0, true, 1200.0, 0.42),
+    // TPU has no useful HDT; these are its upper service temperatures.
+    poly("TPU", 0.2, -35.0, 80.0, 60.0, 150.0, true, 26.0, 0.48),
+    metal("aluminium", 167.0, 23.0, 69_000.0, 0.33),
+    metal("steel", 50.0, 12.0, 200_000.0, 0.29),
+    metal("stainless", 16.0, 17.0, 193_000.0, 0.29),
+    metal("brass", 110.0, 19.0, 100_000.0, 0.34),
+];
+
+/// A material by name, any case; common spellings accepted (pla+, pa, pa12, aluminum, ...).
+pub fn material(name: &str) -> Option<&'static ThermalMaterial> {
+    let n = name.trim().to_ascii_lowercase().replace(['_', ' '], "-");
+    let n = match n.as_str() {
+        "pla+" | "pla-plus" | "tough-pla" => "pla",
+        "pa" | "pa12" | "pa6" | "pa-12" | "pa-6" | "nylon-12" => "nylon",
+        "nylon-cf" | "pa12-cf" | "pa6-cf" => "pa-cf",
+        "aluminum" | "al" => "aluminium",
+        "petg+" => "petg",
+        "polycarbonate" => "pc",
+        "polypropylene" => "pp",
+        "steel-stainless" | "ss" => "stainless",
+        other => other,
+    };
+    MATERIALS.iter().find(|m| m.name.to_ascii_lowercase() == n)
+}
+
+/// How hard the hot part is loaded while hot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Load {
+    /// Unloaded or only its own weight (a cover, a bezel).
+    None,
+    /// Light load, about 0.45 MPa (a clip, a cup holder holding a cup).
+    Light,
+    /// Heavy load, about 1.8 MPa (a bracket carrying a motor).
+    Heavy,
+    /// A known stress, MPa.
+    Stress(f64),
+}
+
+/// The temperature the material starts to give way at, for that load, and what it is.
+pub fn softening_limit(m: &ThermalMaterial, load: Load) -> Option<(f64, &'static str)> {
+    let (tg, h045, h18) = (m.tg_c?, m.hdt_045_c?, m.hdt_18_c?);
+    let stress = match load {
+        Load::None => 0.0,
+        Load::Light => 0.45,
+        Load::Heavy => 1.8,
+        Load::Stress(s) => s.max(0.0),
+    };
+    if stress <= 0.45 {
+        if m.semi_crystalline {
+            Some((h045, "heat-deflection temperature at 0.45 MPa"))
+        } else if load == Load::None {
+            // Printed amorphous parts carry frozen-in stress: they warp near Tg even unloaded.
+            Some((tg, "glass transition"))
+        } else {
+            Some((h045.min(tg), "heat-deflection temperature at 0.45 MPa"))
+        }
+    } else if stress <= 1.8 {
+        let f = (stress - 0.45) / (1.8 - 0.45);
+        let t = h045 + f * (h18 - h045);
+        Some((if m.semi_crystalline { t } else { t.min(tg) }, "heat-deflection temperature at that stress"))
+    } else {
+        Some((h18, "heat-deflection temperature at 1.8 MPa (the stress is higher: it gives way sooner)"))
+    }
+}
+
+/// Where prints end up getting hot, with a representative temperature for the part.
+#[derive(Clone, Copy, Debug)]
+pub struct Environment {
+    pub key: &'static str,
+    pub temp_c: f64,
+    pub what: &'static str,
+}
+
+pub const ENVIRONMENTS: &[Environment] = &[
+    Environment { key: "room", temp_c: 25.0, what: "indoors at room temperature" },
+    Environment { key: "sunny_window", temp_c: 50.0, what: "on a sunny windowsill" },
+    Environment { key: "outdoor_sun", temp_c: 65.0, what: "outdoors in summer sun (dark surface)" },
+    Environment { key: "car", temp_c: 70.0, what: "inside a parked car in summer (60–80 °C cabin)" },
+    Environment { key: "car_dashboard", temp_c: 90.0, what: "on a car dashboard in summer sun" },
+    Environment { key: "printer_enclosure", temp_c: 45.0, what: "inside a printer enclosure printing ABS" },
+    Environment { key: "heated_bed", temp_c: 60.0, what: "touching a heated bed set for PLA (60 °C)" },
+    Environment { key: "heated_bed_abs", temp_c: 100.0, what: "touching a heated bed set for ABS (100 °C)" },
+    Environment { key: "hot_drink", temp_c: 85.0, what: "holding a freshly poured hot drink" },
+    Environment { key: "dishwasher", temp_c: 70.0, what: "in a dishwasher's hot cycle" },
+    Environment { key: "boiling_water", temp_c: 100.0, what: "in boiling water" },
+    Environment { key: "engine_bay", temp_c: 110.0, what: "in a car's engine bay" },
+];
+
+pub fn environment(key: &str) -> Option<&'static Environment> {
+    let k = key.trim().to_ascii_lowercase().replace([' ', '-'], "_");
+    ENVIRONMENTS.iter().find(|e| e.key == k)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Verdict {
+    Pass,
+    /// Below the limit but inside the asked-for margin.
+    Marginal,
+    Fail,
+}
+
+#[derive(Clone, Debug)]
+pub struct SofteningCheck {
+    pub verdict: Verdict,
+    pub temp_c: f64,
+    pub limit_c: f64,
+    /// `limit - temp`: negative when over.
+    pub margin_c: f64,
+    pub required_margin_c: f64,
+    /// Printable materials that pass with the required margin, best margin first.
+    pub alternatives: Vec<(&'static str, f64)>,
+    /// One digest line.
+    pub message: String,
+}
+
+/// Below this modulus a material is a flexible (rubbery) one, MPa.
+const FLEXIBLE_MPA: f64 = 200.0;
+
+/// Check a part made of `m`, reaching `temp_c` at its hottest (`where_` says why, like "in a
+/// parked car" or "at the motor mount"), under `load`, needing `margin_c` below the limit.
+pub fn check(part: &str, m: &ThermalMaterial, temp_c: f64, where_: &str, load: Load, margin_c: f64) -> SofteningCheck {
+    let Some((limit, what)) = softening_limit(m, load) else {
+        return SofteningCheck {
+            verdict: Verdict::Pass,
+            temp_c,
+            limit_c: f64::INFINITY,
+            margin_c: f64::INFINITY,
+            required_margin_c: margin_c,
+            alternatives: Vec::new(),
+            message: format!("`{part}` ({}) at {temp_c:.0} °C {where_}: PASS, a metal does not soften at printed-part temperatures", m.name),
+        };
+    };
+    let margin = limit - temp_c;
+    let verdict = if margin >= margin_c { Verdict::Pass } else if margin >= 0.0 { Verdict::Marginal } else { Verdict::Fail };
+    let mut alternatives: Vec<(&'static str, f64)> = MATERIALS
+        .iter()
+        .filter(|a| a.tg_c.is_some() && a.name != m.name)
+        // Only like for like: a rigid part is never told to become a rubber (TPU), nor a
+        // flexible one to become rigid.
+        .filter(|a| (a.e_mpa < FLEXIBLE_MPA) == (m.e_mpa < FLEXIBLE_MPA))
+        .filter_map(|a| softening_limit(a, load).map(|(l, _)| (a.name, l - temp_c)))
+        .filter(|&(_, mg)| mg >= margin_c)
+        .collect();
+    alternatives.sort_by(|a, b| a.1.total_cmp(&b.1)); // the least change first: just enough margin
+    let alts = if alternatives.is_empty() {
+        "No printable material in the table has that margin: keep it cooler (vents, a heat shield, move the source) or use metal".to_string()
+    } else {
+        format!("Materials with {margin_c:.0} °C margin: {}", alternatives.iter().take(4).map(|(n, mg)| format!("{n} ({mg:.0} °C)")).collect::<Vec<_>>().join(", "))
+    };
+    let load_word = match load {
+        Load::None => "unloaded".to_string(),
+        Load::Light => "lightly loaded".to_string(),
+        Load::Heavy => "heavily loaded".to_string(),
+        Load::Stress(s) => format!("at {s} MPa"),
+    };
+    let message = match verdict {
+        Verdict::Pass => format!("`{part}` ({}, {load_word}) at {temp_c:.0} °C {where_}: PASS, {margin:.0} °C below its {what} ({limit:.0} °C)", m.name),
+        Verdict::Marginal => format!(
+            "`{part}` ({}, {load_word}) at {temp_c:.0} °C {where_}: MARGINAL, only {margin:.0} °C below its {what} ({limit:.0} °C), {margin_c:.0} °C asked; it will creep and may warp over time. {alts}",
+            m.name
+        ),
+        Verdict::Fail => format!(
+            "`{part}` ({}, {load_word}) at {temp_c:.0} °C {where_}: FAIL, {:.0} °C over its {what} ({limit:.0} °C); it {}. {alts}",
+            m.name,
+            -margin,
+            if load == Load::None { "softens and warps out of shape" } else { "softens and sags under its load" }
+        ),
+    };
+    SofteningCheck { verdict, temp_c, limit_c: limit, margin_c: margin, required_margin_c: margin_c, alternatives, message }
+}
+
+/// The same check with an environment preset: the part sits at the environment's
+/// temperature plus `rise_c` from its own heat (0 for a passive part).
+pub fn check_in(part: &str, m: &ThermalMaterial, env: &Environment, rise_c: f64, load: Load, margin_c: f64) -> SofteningCheck {
+    let where_ = if rise_c > 0.05 { format!("{} plus {rise_c:.0} °C of its own heat", env.what) } else { env.what.to_string() };
+    check(part, m, env.temp_c + rise_c, &where_, load, margin_c)
+}
+
+/// Every part of a heat solve against its material (`materials[i]` for part `i`), at its own
+/// hottest point.
+pub fn check_solved(r: &crate::thermal::ThermalResult, materials: &[&ThermalMaterial], load: Load, margin_c: f64) -> Vec<SofteningCheck> {
+    r.parts
+        .iter()
+        .zip(materials)
+        .map(|(p, m)| check(&p.name, m, p.max_c, &format!("at its hottest, {} mm", crate::solidmesh::fmt_point(p.at)), load, margin_c))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pla_in_a_car_fails_and_names_better_materials() {
+        let pla = material("pla+").unwrap();
+        let c = check_in("phone_mount", pla, environment("car").unwrap(), 0.0, Load::None, 10.0);
+        assert_eq!(c.verdict, Verdict::Fail);
+        assert_eq!(c.margin_c, -10.0);
+        assert!(c.message.contains("FAIL, 10 °C over its glass transition (60 °C)"), "{}", c.message);
+        // PETG (just), ASA, ABS and PC pass a parked car with 10 °C to spare; PLA-CF does not.
+        let names: Vec<_> = c.alternatives.iter().map(|a| a.0).collect();
+        assert!(names.contains(&"ASA") && names.contains(&"ABS") && names.contains(&"PC"), "{names:?}");
+        assert!(!names.contains(&"PLA-CF") && names[0] == "PETG");
+    }
+
+    #[test]
+    fn hdt_follows_load_and_semicrystalline_uses_hdt() {
+        let petg = material("PETG").unwrap();
+        assert_eq!(softening_limit(petg, Load::None).unwrap().0, 80.0);
+        assert_eq!(softening_limit(petg, Load::Light).unwrap().0, 70.0);
+        assert_eq!(softening_limit(petg, Load::Heavy).unwrap().0, 64.0);
+        let mid = softening_limit(petg, Load::Stress(1.125)).unwrap().0;
+        assert!((mid - 67.0).abs() < 1e-9);
+        // Nylon is past Tg at room temperature and still fine: HDT governs.
+        let ny = material("PA12").unwrap();
+        assert_eq!(softening_limit(ny, Load::None).unwrap().0, 140.0);
+        let c = check("bushing", ny, 85.0, "holding a hot drink", Load::Light, 10.0);
+        assert_eq!(c.verdict, Verdict::Pass);
+    }
+
+    #[test]
+    fn marginal_and_metal() {
+        let petg = material("petg").unwrap();
+        let c = check_in("cup", petg, environment("dishwasher").unwrap(), 0.0, Load::None, 15.0);
+        assert_eq!(c.verdict, Verdict::Marginal);
+        assert!(c.message.contains("MARGINAL, only 10 °C"), "{}", c.message);
+        let al = material("aluminum").unwrap();
+        assert_eq!(check("bracket", al, 150.0, "near the hotend", Load::Heavy, 10.0).verdict, Verdict::Pass);
+    }
+}
