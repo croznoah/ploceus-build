@@ -13,7 +13,9 @@
 //! `fuzz_families.rs`), and the shapes printed for a failure paste straight into
 //! `tests/fuzz_regressions.rs`, where every case that once failed is kept. `--history` appends
 //! the run's counts (refused% beside failed%) to the refusal history the corpus runner and
-//! the parameter sweep also write (`corpus/history.tsv`, runner `fuzz`). The run seed
+//! the parameter sweep also write (`corpus/history.tsv`, runner `fuzz`, scope `nightly:` and the
+//! families), first comparing it with the last line for the same families: exit status 1 when
+//! refused% or failed% rose more than 2 points over it. The run seed
 //! defaults to the date (a new set of cases each night). Exit status 1 when anything
 //! failed, crashed or hung.
 
@@ -216,6 +218,7 @@ fn main() {
     for f in &failures {
         println!("{f}");
     }
+    let mut refusals_rose = false;
     if let Some(path) = args.iter().position(|a| a == "--history").and_then(|i| args.get(i + 1)) {
         let mut all = history::Tally::default();
         for t in tally.values() {
@@ -226,7 +229,22 @@ fn main() {
             all.timeout += t.hung;
         }
         let root = std::path::Path::new(path).parent().and_then(|p| p.parent()).filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
-        let r = history::Record { date: history::today(), commit: history::commit(root), runner: "fuzz".into(), scope: format!("seed:{seed:#x}:per:{per_family}"), tally: all };
+        // One scope per family set, whatever the night's seed: each night's run is compared
+        // with the last one over the same families (thousands of cases, so the rates are
+        // stable from seed to seed).
+        let scope = format!("nightly:{}", families.iter().map(|f| f.name()).collect::<Vec<_>>().join("+"));
+        let records = history::parse(&std::fs::read_to_string(path).unwrap_or_default());
+        match history::baseline(&records, "fuzz", &scope) {
+            Some(b) => match history::judge(&b.tally, &all) {
+                Ok(line) => println!("baseline ({} {}): within {} points: {line}", b.date, b.commit, history::MARGIN_PCT),
+                Err(e) => {
+                    println!("baseline ({} {}): REFUSALS OR FAILURES ROSE: {e}", b.date, b.commit);
+                    refusals_rose = true;
+                }
+            },
+            None => println!("baseline: none recorded yet for fuzz ({scope}); this run becomes it"),
+        }
+        let r = history::Record { date: history::today(), commit: history::commit(root), runner: "fuzz".into(), scope, tally: all };
         match history::append(std::path::Path::new(path), &r) {
             Ok(()) => println!("recorded in {path}: {}", all.summary()),
             Err(e) => eprintln!("could not record in {path}: {e}"),
@@ -237,5 +255,5 @@ fn main() {
         std::fs::write(&path, text).unwrap_or_else(|e| eprintln!("could not write {path}: {e}"));
     }
     // Hung threads may still be running: leave without waiting for them.
-    std::process::exit(if failures.is_empty() { 0 } else { 1 });
+    std::process::exit(if failures.is_empty() && !refusals_rose { 0 } else { 1 });
 }

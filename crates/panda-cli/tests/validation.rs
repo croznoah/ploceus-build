@@ -38,6 +38,22 @@ fn the_parameter_sweep_over_the_sample_is_valid_and_explains_every_refusal() {
     assert!(text.contains("refused%") && text.contains("failed%"), "{text}");
 }
 
+/// The TODO's own target (1.9): every example swept across its parameter ranges stays above
+/// 99% valid with no failures (up to 8 points per example, ends first, to keep the suite fast;
+/// `panda sweep-all --only examples/` runs them all).
+#[test]
+fn every_example_swept_across_its_ranges_is_valid() {
+    let (ok, text) = panda(&["sweep-all", "--only", "examples/", "--max", "8", "--jobs", "3", "--quiet"]);
+    println!("{text}");
+    assert!(ok, "an example fell under 99% valid or failed somewhere across its ranges:\n{text}");
+    let summary = text.lines().find(|l| l.starts_with("panda sweep-all")).unwrap_or_default();
+    let designs: usize = summary.split(": ").nth(1).and_then(|s| s.split_whitespace().next()).and_then(|n| n.parse().ok()).unwrap_or(0);
+    assert!(designs >= 20, "the examples with ranged params are all swept: {summary}");
+    for l in text.lines().filter(|l| l.starts_with("refused ")) {
+        assert!(l.contains(": E") && l.contains("; fix: "), "a refusal without a code and a fix: {l}");
+    }
+}
+
 #[test]
 fn the_physical_coupons_still_predict_what_was_recorded() {
     let (ok, text) = panda(&["physical", "check"]);
@@ -49,6 +65,16 @@ fn the_physical_coupons_still_predict_what_was_recorded() {
     assert!(text.contains("agree     hook_load `check deflection(hook, at: hook.arm.top) <= 8 mm`: observed 6.1 mm"), "{text}");
     assert!(text.contains("DISAGREE  fits_04 `fit plate.loose`"), "{text}");
     assert!(text.contains("7 results: 6 agree, 1 disagree, 0 unknown"), "{text}");
+    // A deflection logged in cm is compared in mm; a line that is not a result is reported.
+    let dir = std::env::temp_dir().join(format!("panda-physical-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let log = dir.join("results.tsv");
+    std::fs::write(&log, "2027-01-10\thook_load\tcheck deflection(hook, at: hook.arm.top) <= 8 mm\t0.6 cm\t\n2027-01-10 hook_load oops\n").unwrap();
+    let (ok, text) = panda(&["physical", "compare", log.to_str().unwrap(), "--strict"]);
+    assert!(text.contains("agree     hook_load `check deflection(hook, at: hook.arm.top) <= 8 mm`: observed 6 mm"), "{text}");
+    assert!(text.contains("unreadable") && text.contains("results.tsv:2"), "{text}");
+    assert!(!ok, "--strict fails on an unreadable line");
+    let _ = std::fs::remove_dir_all(&dir);
     let (strict_ok, _) = panda(&["physical", "compare", example.to_str().unwrap(), "--strict"]);
     assert!(!strict_ok, "--strict fails on a disagreement");
 }

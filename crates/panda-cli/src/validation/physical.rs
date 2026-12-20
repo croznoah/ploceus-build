@@ -214,6 +214,48 @@ pub fn parse_results(text: &str) -> Vec<Logged> {
         .collect()
 }
 
+/// `v` (in `from`) in the unit `to`, for the units predictions use; an empty `from` is taken
+/// as already in `to`. `None` when the two cannot be converted.
+pub fn in_unit(v: f64, from: &str, to: &str) -> Option<f64> {
+    if from.is_empty() || from == to {
+        return Some(v);
+    }
+    // (dimension, factor to the dimension's base unit).
+    let of = |u: &str| -> Option<(&'static str, f64)> {
+        Some(match u {
+            "mm" => ("length", 1.0),
+            "cm" => ("length", 10.0),
+            "m" => ("length", 1000.0),
+            "um" | "µm" => ("length", 1e-3),
+            "in" | "inch" | "inches" => ("length", 25.4),
+            "N" => ("force", 1.0),
+            "kN" => ("force", 1000.0),
+            "kgf" => ("force", 9.806_65),
+            "MPa" => ("stress", 1.0),
+            "kPa" => ("stress", 1e-3),
+            "Pa" => ("stress", 1e-6),
+            "deg" | "°" => ("angle", 1.0),
+            "%" => ("ratio", 0.01),
+            "" => ("ratio", 1.0),
+            "g" => ("mass", 1.0),
+            "kg" => ("mass", 1000.0),
+            _ => return None,
+        })
+    };
+    let ((da, fa), (db, fb)) = (of(from)?, of(to)?);
+    (da == db).then(|| v * fa / fb)
+}
+
+/// Lines of a results log that are not results (fewer than four tab-separated fields), by
+/// line number: reported, never silently dropped.
+pub fn malformed_results(text: &str) -> Vec<usize> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty() && !l.starts_with('#') && l.split('\t').count() < 4)
+        .map(|(i, _)| i + 1)
+        .collect()
+}
+
 /// An observed word in the words predictions use.
 fn word(s: &str) -> String {
     let w = s.trim().to_lowercase();
@@ -241,7 +283,12 @@ pub enum Agreement {
 /// agree when they mean the same outcome.
 pub fn compare_one(p: Option<&Prediction>, l: &Logged, tol: f64) -> Agreement {
     let Some(p) = p else { return Agreement::Unknown(format!("no prediction `{}` for coupon {}", l.id, l.coupon)) };
-    if let (Some((obs, _)), Some((pred, unit))) = (lead_number(&l.observed), lead_number(&p.value)) {
+    if let (Some((obs, obs_unit)), Some((pred, unit))) = (lead_number(&l.observed), lead_number(&p.value)) {
+        // The observed number in the prediction's unit (`0.61 cm` against `5.3 mm`); a unit
+        // that cannot be turned into it is not compared rather than compared wrongly.
+        let Some(obs) = in_unit(obs, &obs_unit, &unit) else {
+            return Agreement::Unknown(format!("observed `{}` is not in a unit comparable with the prediction's `{}`: log it in {}", l.observed, p.value, if unit.is_empty() { "no unit (a plain number)".to_string() } else { unit.clone() }));
+        };
         let err = (obs - pred).abs() / pred.abs().max(1e-9);
         let what = format!("observed {obs} {unit}, predicted {pred} {unit} ({:+.0}%)", 100.0 * (obs - pred) / pred.abs().max(1e-9));
         return if err <= tol { Agreement::Agree(what) } else { Agreement::Disagree(what) };
@@ -304,14 +351,18 @@ pub fn run(args: &[String]) -> ExitCode {
             };
             let tol: f64 = flag(args, "--tol").and_then(|s| s.parse().ok()).unwrap_or(0.3);
             let preds = parse(&std::fs::read_to_string(root.join(PREDICTIONS)).unwrap_or_default());
-            let logged = match std::fs::read_to_string(file) {
-                Ok(t) => parse_results(&t),
+            let (logged, malformed) = match std::fs::read_to_string(file) {
+                Ok(t) => (parse_results(&t), malformed_results(&t)),
                 Err(e) => {
                     eprintln!("cannot read {file}: {e}");
                     return ExitCode::from(2);
                 }
             };
-            let (text, bad) = report(&preds, &logged, tol);
+            let (text, mut bad) = report(&preds, &logged, tol);
+            for n in &malformed {
+                println!("unreadable {file}:{n}: a result line needs four tab-separated fields: date, coupon, id, observed (then an optional note)");
+            }
+            bad += malformed.len();
             print!("{text}");
             if bad > 0 && args.iter().any(|a| a == "--strict") { ExitCode::FAILURE } else { ExitCode::SUCCESS }
         }
@@ -387,6 +438,14 @@ mod tests {
         assert!(matches!(compare_one(Some(&p), &l("held"), 0.3), Agreement::Agree(_)));
         assert!(matches!(compare_one(Some(&p), &l("cracked"), 0.3), Agreement::Disagree(_)));
         assert!(matches!(compare_one(None, &l("held"), 0.3), Agreement::Unknown(_)));
+        // Another unit for the same quantity is converted; one that is not comparable is not compared.
+        assert!(matches!(compare_one(Some(&p), &l("0.61 cm"), 0.3), Agreement::Agree(_)));
+        assert!(matches!(compare_one(Some(&p), &l("0.061 cm"), 0.3), Agreement::Disagree(_)));
+        assert!(matches!(compare_one(Some(&p), &l("0.21 in"), 0.3), Agreement::Agree(_)));
+        assert!(matches!(compare_one(Some(&p), &l("6 N"), 0.3), Agreement::Unknown(_)));
+        let strain = Prediction { value: "0.018".into(), ..p.clone() };
+        assert!(matches!(compare_one(Some(&strain), &l("1.9%"), 0.3), Agreement::Agree(_)));
+        assert_eq!(malformed_results("# c\nd\tc\tid\tobs\nbad line\n\nx\ty\n"), vec![3, 5]);
         let fit = Prediction { id: "fit plate.slide".into(), value: String::new(), outcome: "slide".into(), ..p.clone() };
         assert!(matches!(compare_one(Some(&fit), &l("slide"), 0.3), Agreement::Agree(_)));
         assert!(matches!(compare_one(Some(&fit), &l("rattles"), 0.3), Agreement::Disagree(_)));

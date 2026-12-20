@@ -37,7 +37,10 @@ a number), the predicted outcome, how to test it, and what the digest said. Comm
    `observed` is a number with its unit when the prediction has a value (a deflection in mm, a
    strain), else a word: `press`, `snug`, `slide`, `loose`; `pass` / `fail` (also `held`,
    `cracked`, `broke`); `no support` / `support` (also `clean`, `sagged`). Copy the `coupon` and
-   `id` columns from `predictions.tsv` exactly.
+   `id` columns from `predictions.tsv` exactly. A number in another unit of the same kind is
+   converted (`0.6 cm`, `0.24 in` against mm; `1.9%` against a strain of 0.018); one in a unit
+   that cannot be (`6 N` against mm) is reported `unknown`, and so is a line with fewer than four
+   tab-separated fields (both count against `--strict`).
 4. Compare:
 
        panda physical compare corpus/physical/results.tsv          # report

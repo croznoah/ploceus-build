@@ -21,7 +21,7 @@ part box material PETG {
   pilots = cut hole(M2 tap, depth: post_h + 1) on posts.top
   bosses = add cylinder(d: 4.5, h: height - floor_t) on cavity.floor at lid_holes   // lid screws thread in here
   taps   = cut hole(M2 tap, depth: 8) on bosses.top
-  cable  = cut slot(10, 5) on body.side(-x) at {z: floor_t + post_h + 4} through wall
+  cable  = cut slot(10, 5) on body.side(-x) at {z: min(floor_t + post_h + 4, height - 4)} through wall   // kept below the rim on a low box
   mount  = cut hole(M3 clearance) on cavity.floor at {x: 0, y: 0} through
 }
 
