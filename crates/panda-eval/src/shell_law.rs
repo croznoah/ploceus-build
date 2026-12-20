@@ -155,8 +155,10 @@ fn opposite_pairs(b: &Body) -> Vec<(FaceId, FaceId, f64)> {
     out
 }
 
-/// Round faces of `b` bulging outward (a cylinder's or cone's side, not a hole's bore): each
-/// with its narrowest diameter, as a pair with itself (its wall meets itself at the axis).
+/// Round faces of `b` bulging outward and going more than half way round their axis (a
+/// cylinder's or cone's side; not a hole's bore, not a fillet's quarter round, behind which
+/// the part is thicker than its radius): each with its narrowest diameter, as a pair with
+/// itself (its wall meets itself at the axis).
 fn round_widths(b: &Body) -> Vec<(FaceId, FaceId, f64)> {
     let mut out = Vec::new();
     for f in (0..b.faces.len() as u32).map(FaceId) {
@@ -168,6 +170,7 @@ fn round_widths(b: &Body) -> Vec<(FaceId, FaceId, f64)> {
         let sense = if b.faces[f.ix()].sense { 1.0 } else { -1.0 };
         let mut r_min = f64::INFINITY;
         let mut convex = true;
+        let mut angles: Vec<f64> = Vec::new();
         for &l in &b.faces[f.ix()].loops {
             for &c in &b.loops[l.ix()].coedges {
                 let e = &b.edges[b.coedges[c.ix()].edge.ix()];
@@ -184,10 +187,14 @@ fn round_widths(b: &Body) -> Vec<(FaceId, FaceId, f64)> {
                         convex = false;
                     }
                     r_min = r_min.min(r);
+                    angles.push(radial.dot(frame.y).atan2(radial.dot(frame.x)));
                 }
             }
         }
-        if convex && r_min.is_finite() {
+        // More than half way round: no gap between neighbouring sample angles of half a turn.
+        angles.sort_by(f64::total_cmp);
+        let widest_gap = angles.windows(2).map(|w| w[1] - w[0]).chain(angles.first().zip(angles.last()).map(|(a, z)| a + std::f64::consts::TAU - z)).fold(0.0f64, f64::max);
+        if convex && r_min.is_finite() && angles.len() >= 3 && widest_gap < std::f64::consts::PI {
             out.push((f, f, 2.0 * r_min));
         }
     }
