@@ -723,6 +723,8 @@ pub(crate) struct Model {
     /// Per constrained node: (support, held direction) pairs, for splitting reactions.
     pub node_dirs: Vec<Vec<(usize, P3)>>,
     pub f: Vec<f64>,
+    /// The load before projection (reactions need it).
+    pub f_full: Vec<f64>,
     /// Projected stiffness (constrained directions replaced by a scaled identity).
     pub k: BlockCsr,
     /// Original rows of constrained nodes: (node, row blocks as (col, block)).
@@ -1117,6 +1119,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid) -> Result<(Mode
     }
     let s = k.mean_diag();
     k.project_scaled(&proj, s);
+    let f_full = f.clone();
     // project the load
     for v in 0..n {
         let p = &proj[v];
@@ -1128,7 +1131,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid) -> Result<(Mode
             f[3 * v + a] = p[a * 3] * x[0] + p[a * 3 + 1] * x[1] + p[a * 3 + 2] * x[2];
         }
     }
-    Ok((Model { mesh, d, c, proj, node_support, node_dirs, f, k, k_rows, threads, applied_total }, lin))
+    Ok((Model { mesh, d, c, proj, node_support, node_dirs, f, f_full, k, k_rows, threads, applied_total }, lin))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1301,7 +1304,7 @@ impl FeaResult {
 }
 
 /// Element stresses at the 4 Gauss points, in parallel.
-fn element_stresses(mesh: &QuadMesh, d: &[[f64; 6]; 6], u: &[P3], threads: usize) -> Vec<[[f64; 6]; 4]> {
+pub(crate) fn element_stresses(mesh: &QuadMesh, d: &[[f64; 6]; 6], u: &[P3], threads: usize) -> Vec<[[f64; 6]; 4]> {
     let ne = mesh.tets.len();
     let mut out = vec![[[0.0; 6]; 4]; ne];
     let nt = sparse::threads_for(ne, threads);
@@ -1326,7 +1329,7 @@ fn element_stresses(mesh: &QuadMesh, d: &[[f64; 6]; 6], u: &[P3], threads: usize
 }
 
 /// Linear stress field value at a corner/mid node from the Gauss values.
-fn stress_at_bary(gs: &[[f64; 6]; 4], l: [f64; 4]) -> [f64; 6] {
+pub(crate) fn stress_at_bary(gs: &[[f64; 6]; 4], l: [f64; 4]) -> [f64; 6] {
     let (a, b) = (GAUSS4[0][0], GAUSS4[0][1]);
     let sum: [f64; 6] = std::array::from_fn(|k| (0..4).map(|j| gs[j][k]).sum());
     let mut s = [0.0; 6];
@@ -1410,7 +1413,8 @@ fn recover(mesh: &QuadMesh, es: &[[[f64; 6]; 4]]) -> Recovered {
     Recovered { stress, elem_err, total_err: total, norm2 }
 }
 
-fn reactions(model: &Model, problem: &FeaProblem, u: &[f64], f_full: &[f64]) -> Vec<Reaction> {
+fn reactions(model: &Model, problem: &FeaProblem, u: &[f64]) -> Vec<Reaction> {
+    let f_full = &model.f_full;
     let mut out: Vec<Reaction> = problem.supports.iter().map(|s| Reaction { support: s.name.clone(), force: [0.0; 3] }).collect();
     for (v, row) in &model.k_rows {
         let v = *v as usize;
@@ -1469,7 +1473,7 @@ pub fn auto_size(volume: f64, n: usize) -> f64 {
     (volume * 6.5 / n.max(1) as f64).cbrt()
 }
 
-fn bbox(v: &[P3]) -> (P3, P3) {
+pub(crate) fn bbox(v: &[P3]) -> (P3, P3) {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
     for p in v {
@@ -1549,7 +1553,6 @@ fn seg_dist(p: P3, a: P3, b: P3) -> f64 {
 pub(crate) struct StaticSolve {
     pub model: Model,
     pub u: Vec<f64>,
-    pub f_full: Vec<f64>,
     pub cg: sparse::CgReport,
     pub mesh_stats: tetmesh::MeshStats,
     pub mesh_time: Duration,
@@ -1565,9 +1568,7 @@ pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<I
     let mut u = vec![0.0; dim];
     let cg = solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, deadline);
     let solve_time = t1.elapsed();
-    // unprojected load for reactions: rebuild from f (projected) is lossy, so recompute
-    let f_full = full_load(problem, &model);
-    Ok(StaticSolve { model, u, f_full, cg, mesh_stats: lin.stats, mesh_time, solve_time })
+    Ok(StaticSolve { model, u, cg, mesh_stats: lin.stats, mesh_time, solve_time })
 }
 
 /// Solve K u = f with AMG-preconditioned CG (block-Jacobi CG as a fallback).
@@ -1593,89 +1594,6 @@ impl Model {
         let b = sparse::rigid_modes(&self.mesh.nodes, Some(&self.proj));
         sparse::Amg::new(&self.k, &b, self.threads)
     }
-}
-
-/// The unprojected load vector (needed for reactions at constrained nodes).
-fn full_load(problem: &FeaProblem, model: &Model) -> Vec<f64> {
-    // Rebuilding the loads is cheap relative to the solve; reuse build logic by a light copy.
-    let mesh = &model.mesh;
-    let n = mesh.nodes.len();
-    let ntri = problem.triangles.len();
-    let mut f = vec![0.0; 3 * n];
-    let mut tri_loads: Vec<Vec<usize>> = vec![Vec::new(); ntri];
-    for (li, l) in problem.loads.iter().enumerate() {
-        if let Load::Force { triangles, .. } | Load::Pressure { triangles, .. } = l {
-            for &t in triangles {
-                tri_loads[t as usize].push(li);
-            }
-        }
-    }
-    let mut load_area = vec![0.0; problem.loads.len()];
-    for face in &mesh.boundary {
-        let (a, _, _) = face_area_normal(face, &mesh.nodes);
-        for &li in &tri_loads[face.source_tri as usize] {
-            load_area[li] += a;
-        }
-    }
-    for (li, l) in problem.loads.iter().enumerate() {
-        match l {
-            Load::Force { force, .. } => {
-                let t = scale(*force, 1.0 / load_area[li]);
-                for face in &mesh.boundary {
-                    if tri_loads[face.source_tri as usize].contains(&li) {
-                        add_traction(&mut f, face, &mesh.nodes, t);
-                    }
-                }
-            }
-            Load::Pressure { pressure, .. } => {
-                for face in &mesh.boundary {
-                    if tri_loads[face.source_tri as usize].contains(&li) {
-                        let (_, nrm, _) = face_area_normal(face, &mesh.nodes);
-                        add_traction(&mut f, face, &mesh.nodes, scale(nrm, -pressure));
-                    }
-                }
-            }
-            Load::Point { point, force, radius, .. } => {
-                let mut best = (f64::INFINITY, 0usize);
-                let mut faces = Vec::new();
-                let mut edge_sum = 0.0;
-                for (fi, face) in mesh.boundary.iter().enumerate() {
-                    let (a, _, cen) = face_area_normal(face, &mesh.nodes);
-                    let d = dist(cen, *point);
-                    if d < best.0 {
-                        best = (d, fi);
-                    }
-                    faces.push((fi, a, d));
-                    edge_sum += a.sqrt();
-                }
-                let h_local = {
-                    let (a, _, _) = face_area_normal(&mesh.boundary[best.1], &mesh.nodes);
-                    (2.0 * a).sqrt().max(edge_sum / faces.len().max(1) as f64 * 0.5)
-                };
-                let r = radius.unwrap_or(1.5 * h_local).max(best.0 + 1e-12);
-                let chosen: Vec<(usize, f64)> = faces.iter().filter(|x| x.2 <= r).map(|x| (x.0, x.1)).collect();
-                let area: f64 = chosen.iter().map(|x| x.1).sum();
-                for (fi, _) in chosen {
-                    add_traction(&mut f, &mesh.boundary[fi], &mesh.nodes, scale(*force, 1.0 / area));
-                }
-            }
-            Load::Gravity { g } => {
-                let b = scale(*g, problem.material.density * 1e-9 * G0);
-                for e in 0..mesh.tets.len() {
-                    let p = mesh.corner_points(e);
-                    let vol = tetmesh::tet_volume(p[0], p[1], p[2], p[3]);
-                    let t = &mesh.tets[e];
-                    for a in 0..10 {
-                        let w = if a < 4 { -vol / 20.0 } else { vol / 5.0 };
-                        for dd in 0..3 {
-                            f[3 * t[a] as usize + dd] += w * b[dd];
-                        }
-                    }
-                }
-            }
-        }
-    }
-    f
 }
 
 fn peaks(mesh: &QuadMesh, u: &[f64], stress: &[[f64; 6]], axis: Option<P3>) -> (Peak, Peak, Peak, Peak, Option<Peak>, Vec<f64>) {
@@ -1783,7 +1701,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         let peak_change = history.last().map(|&(prev, _, _)| (tracked.value - prev).abs() / tracked.value.abs().max(1e-300));
         let raw_change = history.last().map(|&(_, _, prev)| (pv.value - prev) / prev.abs().max(1e-300));
         history.push((tracked.value, tracked.at, pv.value));
-        let reactions = reactions(&s.model, problem, &s.u, &s.f_full);
+        let reactions = reactions(&s.model, problem, &s.u);
         let stats = FeaStats {
             tets: mesh.tets.len(),
             nodes: n,
