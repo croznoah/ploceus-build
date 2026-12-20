@@ -260,6 +260,9 @@ fn measure(exe: &Path, root: &Path, design: &str, runs: usize, calibs: &mut Vec<
             .current_dir(&dir)
             .env("PANDA_THREADS", "1")
             .env("PANDA_NO_CACHE", "1")
+            // The build alone: trying the digest's fix lines is a separate step with its own
+            // time budget (`panda_eval::fixes`), run only when a problem offers code.
+            .env("PANDA_FIX_BUDGET_MS", "0")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()

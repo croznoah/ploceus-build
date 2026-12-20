@@ -386,7 +386,7 @@ pub(crate) fn resolve(ev: &mut Ev, file: &File, joints: &mut [Joint]) {
 
 /// The joints as a panda-sim mechanism, swept from each driving joint: each driven joint's
 /// range and dead points, and a driver that cannot go through its range (W0711).
-pub(crate) fn mechanism(ev: &Ev, joints: &[Joint], spans: &[(String, Span)]) -> (Vec<String>, Vec<Diag>) {
+pub(crate) fn mechanism(ev: &Ev, joints: &[Joint], spans: &[(String, Span)]) -> (Vec<crate::Note>, Vec<Diag>) {
     let mut notes = Vec::new();
     let mut diags = Vec::new();
     let interesting = joints.iter().any(|j| j.follows.is_some() || j.kind == JointKind::Screw);
@@ -495,7 +495,7 @@ pub(crate) fn mechanism(ev: &Ev, joints: &[Joint], spans: &[(String, Span)]) -> 
         if sw.mobility > 1 {
             parts.push(format!("{} motions stay free besides `{}` (joints driven by nothing)", sw.mobility - 1, j.part));
         }
-        notes.push(format!("mechanism: {}", parts.join("; ")));
+        notes.push(crate::Note::new("N0311", format!("mechanism: {}", parts.join("; "))));
     }
     (notes, diags)
 }

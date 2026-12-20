@@ -171,10 +171,11 @@ pub fn from_check(c: &CheckReport) -> Finding {
     Finding { code: check_code(&c.text), level, at: Where { part, feature, point: point_in(&c.detail), ..Where::default() }, message, fix }
 }
 
-/// A fact (a note) as a finding: its code by what it is about, and the point it names. (The
-/// part it is about is filled in by [`findings`], which knows the parts' names.)
-pub fn from_note(n: &str) -> Finding {
-    Finding { code: note_code(n), level: Level::Note, at: Where { point: point_in(n), ..Where::default() }, message: n.to_string(), fix: None }
+/// A fact (a note) as a finding: its code is the one it was given where it was found, and the
+/// point it names is picked out. (The part it is about is filled in by [`findings`], which knows
+/// the parts' names.)
+pub fn from_note(n: &crate::Note) -> Finding {
+    Finding { code: n.code, level: Level::Note, at: Where { point: point_in(n), ..Where::default() }, message: n.text.clone(), fix: None }
 }
 
 /// The names in backticks in a text.
@@ -234,48 +235,6 @@ pub fn check_code(text: &str) -> &'static str {
         "min" | "max" | "abs" | "sqrt" => "C0001",
         other => crate::physics::check_code(other).unwrap_or("C0999"),
     }
-}
-
-/// The code of a note, by the words it starts with.
-pub fn note_code(n: &str) -> &'static str {
-    const BY_START: &[(&str, &str)] = &[
-        ("checked:", "N0100"),
-        ("hollows with nothing modelled in them", "N0101"),
-        ("stands on the table", "N0102"),
-        ("printer:", "N0103"),
-        ("print:", "N0604"),
-        ("material:", "N0602"),
-        ("plates:", "N0603"),
-        ("gaps between parts:", "N0110"),
-        ("sharp outside edges", "N0111"),
-        ("screws:", "N0200"),
-        ("hardware:", "N0201"),
-        ("bill of materials:", "N0202"),
-        ("threads ", "N0203"),
-        ("motion:", "N0300"),
-        ("snaps:", "N0301"),
-        ("snap hooks:", "N0307"),
-        ("cable:", "N0308"),
-        ("print in place:", "N0302"),
-        ("gears:", "N0650"),
-        ("springs:", "N0651"),
-        ("hinges:", "N0652"),
-        ("flexures:", "N0653"),
-        ("infill:", "N0654"),
-        ("comes apart:", "N0655"),
-        ("drops:", "N0303"),
-        ("dropped:", "N0304"),
-        ("stability:", "N0305"),
-        ("wheels:", "N0306"),
-        ("mate:", "N0310"),
-        ("mechanism:", "N0311"),
-        ("sketch ", "N0400"),
-        ("downstream:", "N0500"),
-        ("recovery:", "N0501"),
-        ("structural:", "N0600"),
-        ("stress concentration:", "N0601"),
-    ];
-    BY_START.iter().find(|(s, _)| n.starts_with(s)).map(|(_, c)| *c).or_else(|| crate::physics::note_code(n)).unwrap_or("N0999")
 }
 
 /// A face the message names as one: "face `body.top`" (or "`body.top` was split").

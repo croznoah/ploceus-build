@@ -215,7 +215,11 @@ fn errors(src: &str, dir: Option<&Path>) -> usize {
 /// the new one that still builds. Builds the candidates (cached parts make each fast) until
 /// `budget` runs out, and says so if it stopped early. `None`: nothing to say (it builds, or
 /// nothing in this file changed).
-pub fn recover(model: &Model, src: &str, dir: Option<&Path>, good: &str, budget: Duration) -> Option<String> {
+pub fn recover(model: &Model, src: &str, dir: Option<&Path>, good: &str, budget: Duration) -> Option<crate::Note> {
+    recovery(model, src, dir, good, budget).map(|t| crate::Note::new("N0501", t))
+}
+
+fn recovery(model: &Model, src: &str, dir: Option<&Path>, good: &str, budget: Duration) -> Option<String> {
     if model.errors() == 0 || good == src {
         return None;
     }

@@ -1070,7 +1070,7 @@ fn undercut_teeth(g: &GearSpec) -> f64 {
     }
 }
 
-fn spring_facts(pm: &PartModel, r: &MechRec, sp: &SpringSpec, out: &mut Vec<String>, diags: &mut Vec<Diag>) {
+fn spring_facts(pm: &PartModel, r: &MechRec, sp: &SpringSpec, out: &mut Vec<crate::Note>, diags: &mut Vec<Diag>) {
     let path = format!("{}.{}", pm.name, r.feature);
     let (mat, assumed) = material(pm);
     let e = mat.e_xy;
@@ -1090,10 +1090,10 @@ fn spring_facts(pm: &PartModel, r: &MechRec, sp: &SpringSpec, out: &mut Vec<Stri
             // τ = K 8 F D / (π d³), F = k δ.
             let per_mm = wahl * 8.0 * k * d / (PI * w.powi(3));
             let safe = tau_ok / per_mm;
-            out.push(format!(
+            out.push(crate::Note::new("N0651", format!(
                 "springs: `{path}` compression spring in {matname}: rate {} N/mm, {} mm of travel to solid, safe to {} mm ({} N) at {}% strain repeated; spring index {} (wire {} on coils {} across), assumes round wire, G = E/2(1+ν), Wahl factor {}",
                 t2(k), t2(to_solid), t2(safe.min(to_solid)), t2(k * safe.min(to_solid)), t1(eps * 100.0), t1(c), trim(w), trim(d), t2(wahl)
-            ));
+            )));
             if let Some(tr) = sp.travel {
                 let solid_hit = tr > to_solid + 1e-9;
                 if solid_hit || tr > safe + 1e-9 {
@@ -1124,10 +1124,10 @@ fn spring_facts(pm: &PartModel, r: &MechRec, sp: &SpringSpec, out: &mut Vec<Stri
             let ki = (4.0 * c * c - c - 1.0) / (4.0 * c * (c - 1.0));
             let per_rad = ki * 32.0 * k / (PI * w.powi(3));
             let safe = sigma_ok / per_rad;
-            out.push(format!(
+            out.push(crate::Note::new("N0651", format!(
                 "springs: `{path}` torsion spring in {matname}: {} N·mm per degree, safe to {} deg ({} N·mm) at {}% strain repeated; legs {} long, assumes round wire and stiff legs",
                 t2(k * PI / 180.0), t1(safe.to_degrees()), t1(k * safe), t1(eps * 100.0), trim(sp.leg)
-            ));
+            )));
             if let Some(a) = sp.travel
                 && a > safe + 1e-9
             {
@@ -1151,10 +1151,10 @@ fn spring_facts(pm: &PartModel, r: &MechRec, sp: &SpringSpec, out: &mut Vec<Stri
             // Strain at the worst bend for 1 mm of pull.
             let per_mm = k * arm * (sp.t / 2.0) / ei;
             let safe = eps / per_mm;
-            out.push(format!(
+            out.push(crate::Note::new("N0651", format!(
                 "springs: `{path}` flat spring in {matname}: rate {} N/mm pulled end to end along x, safe to {} mm ({} N) at {}% strain repeated (beam model of its centre line, bending only; printed flat, bending in the layers)",
                 t2(k), t2(safe), t2(k * safe), t1(eps * 100.0)
-            ));
+            )));
             if let Some(tr) = sp.travel
                 && tr > safe + 1e-9
             {
@@ -1190,14 +1190,14 @@ fn flat_points(sp: &SpringSpec) -> Vec<Vec2> {
 
 /// Notes and warnings for every mechanism in the design.
 pub(crate) fn facts(ev: &mut Ev, model: &mut Model) {
-    let mut notes: Vec<String> = Vec::new();
+    let mut notes: Vec<crate::Note> = Vec::new();
     let mut diags: Vec<Diag> = Vec::new();
     for pm in &ev.parts {
         // Spur gears made by `gear(…)`, read from their lines.
         for f in &pm.features {
             if let Some(g) = spur_from_summary(&f.summary) {
                 let rec = MechRec { feature: f.name.clone(), spec: Arc::new(MechSpec::Gear(g.clone())), cutting: false, frame: Frame::WORLD, span: Span::default() };
-                notes.push(note_gear(pm, &rec, &g));
+                notes.push(crate::Note::new("N0650", note_gear(pm, &rec, &g)));
             }
         }
         let mut seen: Vec<&str> = Vec::new();
@@ -1211,7 +1211,7 @@ pub(crate) fn facts(ev: &mut Ev, model: &mut Model) {
                 continue;
             }
             match r.spec.as_ref() {
-                MechSpec::Gear(g) => notes.push(note_gear(pm, r, g)),
+                MechSpec::Gear(g) => notes.push(crate::Note::new("N0650", note_gear(pm, r, g))),
                 MechSpec::Spring(sp) => spring_facts(pm, r, sp, &mut notes, &mut diags),
                 MechSpec::Hinge(hs) => hinge_facts(pm, r, hs, &mut notes, &mut diags),
                 MechSpec::Flexure(fs) => flex_facts(pm, r, fs, &mut notes),
@@ -1221,11 +1221,11 @@ pub(crate) fn facts(ev: &mut Ev, model: &mut Model) {
                         let (mat, assumed) = material(pm);
                         let solid = pm.mass_props().map_or(0.0, |m| m.volume);
                         let printed = solid - c.void_volume;
-                        notes.push(format!(
+                        notes.push(crate::Note::new("N0654", format!(
                             "infill: `{}.{}` {} core, cell {}, {} {}, {} skin: {}% of the core is solid; the part is {} cm³ as modelled and {} cm³ printed ({}% lighter), {} g in {}{}. Exported meshes carry the core; the views show the outside",
                             pm.name, r.feature, if sp.kind == InfillKind::Gyroid { "gyroid" } else { "cubic lattice" }, trim(sp.cell), if sp.kind == InfillKind::Gyroid { "walls" } else { "struts" }, trim(sp.wall), trim(sp.skin),
                             t1(c.solid_fraction * 100.0), t2(solid / 1000.0), t2(printed / 1000.0), t1(c.void_volume / solid.max(1e-9) * 100.0), t1(printed / 1000.0 * mat.density), mat.name, if assumed { " (assumed)" } else { "" }
-                        ));
+                        )));
                         if c.core_volume <= 0.0 {
                             diags.push(
                                 Diag::warning("W0684", format!("`{}.{}` leaves no core: the part is nowhere thicker than twice its {} mm skin", pm.name, r.feature, trim(sp.skin)), r.span)
@@ -1255,7 +1255,7 @@ fn spur_from_summary(s: &str) -> Option<GearSpec> {
     Some(GearSpec { kind: GearKind::Spur, teeth, m, alpha: 20f64.to_radians(), helix: 0.0, h: 0.0, cone: 0.0, starts: 0, d: 0.0, rim: 0.0, back: 0.0 })
 }
 
-fn hinge_facts(pm: &PartModel, r: &MechRec, hs: &HingeSpec, out: &mut Vec<String>, diags: &mut Vec<Diag>) {
+fn hinge_facts(pm: &PartModel, r: &MechRec, hs: &HingeSpec, out: &mut Vec<crate::Note>, diags: &mut Vec<Diag>) {
     let path = format!("{}.{}", pm.name, r.feature);
     let (mat, assumed) = material(pm);
     let (t, l) = (hs.t.unwrap_or(0.4), hs.l.unwrap_or(4.0));
@@ -1265,11 +1265,11 @@ fn hinge_facts(pm: &PartModel, r: &MechRec, hs: &HingeSpec, out: &mut Vec<String
     let along = r.frame.x;
     match panda_sim::fasteners::living_hinge(&frame, along, t, l, hs.w, hs.fold.to_degrees(), hs.cycles) {
         Ok(h) => {
-            out.push(format!(
+            out.push(crate::Note::new("N0652", format!(
                 "hinges: `{path}` living hinge in {}{}: strip {} thick and {} across the fold, {} along it; folded {} deg it strains {}% (allowed {}% repeated), {} N·mm holds it folded{}. Assumes the strip bends to an even arc (ε = tθ/2L)",
                 mat.name, if assumed { " (assumed)" } else { "" }, trim(t), trim(l), trim(hs.w), t1(hs.fold.to_degrees()), t2(h.strain * 100.0), t2(h.allowed_strain * 100.0), t1(h.moment),
                 h.fatigue.as_ref().map(|f| format!(", lasts {}", f.cycles_text())).unwrap_or_default()
-            ));
+            )));
             let across = along.dot(up).abs();
             if across > 0.5 {
                 diags.push(
@@ -1287,11 +1287,11 @@ fn hinge_facts(pm: &PartModel, r: &MechRec, hs: &HingeSpec, out: &mut Vec<String
                 );
             }
         }
-        Err(e) => out.push(format!("hinges: `{path}`: {e}")),
+        Err(e) => out.push(crate::Note::new("N0652", format!("hinges: `{path}`: {e}"))),
     }
 }
 
-fn flex_facts(pm: &PartModel, r: &MechRec, fs: &FlexSpec, out: &mut Vec<String>) {
+fn flex_facts(pm: &PartModel, r: &MechRec, fs: &FlexSpec, out: &mut Vec<crate::Note>) {
     let path = format!("{}.{}", pm.name, r.feature);
     let (mat, assumed) = material(pm);
     let (t, l) = (fs.t.unwrap_or(1.0), fs.l.unwrap_or(10.0));
@@ -1313,11 +1313,11 @@ fn flex_facts(pm: &PartModel, r: &MechRec, fs: &FlexSpec, out: &mut Vec<String>)
         panda_sim::fasteners::prbm_force_for(l, ei, fs.travel)
     };
     let allowed = frame.strain_repeated_along(r.frame.z);
-    out.push(format!(
+    out.push(crate::Note::new("N0653", format!(
         "flexures: `{path}` {} blade in {}{}: {} thick, {} wide, {} long; stiffness {} N/mm, {} N to move it {} mm{}; strain {}% (allowed {}% repeated)",
         if fs.guided { "guided (parallel)" } else { "cantilever" }, mat.name, if assumed { " (assumed)" } else { "" }, trim(t), trim(fs.w), trim(l), t2(k), t2(k * fs.travel), trim(fs.travel),
         big.map(|f| format!(" (large-deflection model {} N)", t2(f))).unwrap_or_default(), t2(strain * 100.0), t2(allowed * 100.0)
-    ));
+    )));
 }
 
 /// Side-loaded nut traps whose slot runs through another trap's pocket: the nut loaded for the
@@ -1359,7 +1359,7 @@ fn nut_slots_cross(pm: &PartModel, diags: &mut Vec<Diag>) {
 }
 
 /// Print-in-place pins: each pin with the bore it turns in, and the gaps that must print open.
-fn pin_facts(ev: &Ev, pm: &PartModel, out: &mut Vec<String>, diags: &mut Vec<Diag>) {
+fn pin_facts(ev: &Ev, pm: &PartModel, out: &mut Vec<crate::Note>, diags: &mut Vec<Diag>) {
     let printer = crate::printer::current();
     for r in pm.mechs.iter().filter(|r| !r.cutting) {
         let MechSpec::Pin(ps) = r.spec.as_ref() else { continue };
@@ -1407,7 +1407,7 @@ fn pin_facts(ev: &Ev, pm: &PartModel, out: &mut Vec<String>, diags: &mut Vec<Dia
         }
         if faults.is_empty() {
             let vertical = r.frame.z.z.abs() > 0.99;
-            out.push(format!(
+            out.push(crate::Note::new("N0302", format!(
                 "print in place: pin `{path}` turns in `{}.{}`: {} mm clearance round it and {} mm above and below `{}`; the head's underside slopes 45 degrees{}",
                 q.name, b.feature, t2(radial), trim(ps.c), q.name,
                 if vertical {
@@ -1415,7 +1415,7 @@ fn pin_facts(ev: &Ev, pm: &PartModel, out: &mut Vec<String>, diags: &mut Vec<Dia
                 } else {
                     format!("; the pin lies along the bed, so print the pair side by side as modelled (the gaps between them stand upright); the bore's roof bridges {} mm over the pin: if it sags onto it, raise `clearance:` in the printer block", t1(bs.d + 2.0 * bs.c))
                 }
-            ));
+            )));
         } else {
             diags.push(
                 Diag::warning("W0683", format!("`{path}` in `{}.{}` fuses as it prints: {}", q.name, b.feature, faults.join("; ")), r.span)

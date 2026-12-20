@@ -68,9 +68,9 @@ Rewritten 2026-12-19 as the full list for a complete kernel and language. Earlie
 - [x] Recovery when an edit breaks later features: report the chain and suggest the smallest fix, and keep building everything not downstream
 - [ ] Configurations and variants (`variant small { width: 40 }`), built and checked together
 - [ ] Units and material on every quantity the simulations need (force, pressure, temperature, time)
-- [ ] An edit protocol by feature name in `panda mcp` (replace, insert after, delete) so agents never rewrite a file
-- [ ] Fix lines that fit the design: fillet and shell errors suggest a repair that was tried and builds, not a generic one
-- [ ] Language reference stays under ~4k tokens as features grow. Long tails move to `panda docs` topics.
+- [x] An edit protocol by feature name in `panda mcp` (replace, insert after, delete) so agents never rewrite a file (`panda edit`, MCP `edit`: replace, insert-after/before, append, delete, rename with references, set)
+- [x] Fix lines that fit the design: fillet and shell errors suggest a repair that was tried and builds, not a generic one (`panda_eval::fixes`: every applicable code fix is tried, marked `(tried: it builds)` or reworded)
+- [x] Language reference stays under ~4k tokens as features grow. Long tails move to `panda docs` topics. (budget test in `panda-cli` docs)
 
 ## 6. Assemblies
 
@@ -134,7 +134,7 @@ Every simulation reports in the digest (a number, where it peaks, pass or fail a
 
 ## 9. Agent loop
 
-- [x] Every check result, simulation and refusal in one digest format with stable codes, so agents learn one shape
+- [x] Every check result, simulation and refusal in one digest format with stable codes, so agents learn one shape (notes now get their code where they are found: `Note::new`, N0999 retired)
 - [x] Digest size budget: summarise past a limit and let the agent ask for detail by feature
 - [ ] Looks-driven prompts: a renderer good enough to judge looks (soft light, ground shadow, filament colours). Make `looks(...)` hard to skip on a vibe request without a reviewer model.
 - [ ] Replace the heuristics in W0549 and the requirement-comment keyword match with a better signal (a held device's own sockets)

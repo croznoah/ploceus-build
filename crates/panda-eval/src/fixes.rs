@@ -1,0 +1,467 @@
+//! Fix lines that fit the design: every code fix the digest offers is tried before it is
+//! offered.
+//!
+//! After a build, each refusal or warning whose fix holds code that can be applied to this
+//! design (a feature line, a part's header, a `check`, a "did you mean" name) is applied to a
+//! copy of the source and the copy is built. A fillet, chamfer or shell that could not be built
+//! also gets repairs of its own: the same line with a smaller size. The trial builds run in
+//! parallel (they share the rebuild cache, so parts the fix does not touch are not rebuilt) and
+//! stop at a time budget. Then the fix line says what happened:
+//!
+//! - `… (tried: it builds)`: applied as written, the problem is gone and nothing new is refused;
+//! - `… (tried: as written it does not build here, so adapt it)`: tried, and something new is
+//!   refused;
+//! - `… (tried: it builds but does not clear this, so adapt it)`: tried, and the problem stays;
+//! - `… (tried: it clears this; then … so fix that next)`: right, and the line then gets further
+//!   and is refused for something that was hidden behind this problem;
+//! - `… (not tried in time, so build it to check)`: the budget ran out first, or the build alone
+//!   took longer than the budget;
+//! - a fillet or shell refusal starts its fix with the smaller size that builds.
+//!
+//! Code with placeholders (`<face>`, `…`) is a pattern, not a fix for this design, and is left
+//! as it is.
+
+use crate::Model;
+use panda_lang::Severity;
+use panda_lang::Span;
+use panda_lang::ast::{Expr, ExprKind, FeatureOp, File, Item};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+/// What `verify` adds after a code fix that was tried and builds.
+pub const BUILDS: &str = " (tried: it builds)";
+/// What it adds after one that was tried and does not build.
+pub const DOES_NOT: &str = " (tried: as written it does not build here, so adapt it)";
+/// What it adds after one that builds but leaves the problem.
+pub const NOT_CURED: &str = " (tried: it builds but does not clear this, so adapt it)";
+/// What it adds after one that clears the problem but brings another: these around what.
+pub const NEW_PROBLEM_START: &str = " (tried: it builds, but then ";
+pub const NEW_PROBLEM_END: &str = ", so adapt it)";
+/// What it adds after one that clears the problem, where the build then gets further along the
+/// same line and refuses something there that could not be seen before: these around what.
+pub const REVEALS_START: &str = " (tried: it clears this; then ";
+pub const REVEALS_END: &str = ", so fix that next)";
+/// What it adds after one the time budget left untried.
+pub const NOT_TRIED: &str = " (not tried in time, so build it to check)";
+
+/// The time trial builds may take after a build of `model`: three times the build's own time, at
+/// least 0.6 s and at most 1.5 s (a trial rebuilds only what the fix changes, so most take far
+/// less than the build). `PANDA_FIX_BUDGET_MS` sets it instead.
+pub fn default_budget(model: &Model) -> Duration {
+    let ms = std::env::var("PANDA_FIX_BUDGET_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or_else(|| (3.0 * model.elapsed_ms).clamp(600.0, 1500.0) as u64);
+    Duration::from_millis(ms)
+}
+
+/// One fix to try: a change to the source for one problem.
+#[derive(Clone, Debug)]
+pub struct Candidate {
+    /// Which of the model's diagnostics it is for.
+    pub diag: usize,
+    /// Where its code is in that diagnostic's fix text (the backticks included), or `None` for
+    /// a repair made here (a smaller size).
+    pub snippet: Option<(usize, usize)>,
+    /// The source with the fix applied.
+    pub src: String,
+    /// The code as it is shown (for a repair: the new line).
+    pub shown: String,
+    /// For a smaller-size repair: its size as written, largest first within a diagnostic.
+    pub size: Option<String>,
+}
+
+/// Every candidate fix for the model's problems, in the order they are tried: refusals before
+/// warnings, a refused fillet's or shell's own repairs first.
+pub fn candidates(model: &Model, src: &str) -> Vec<Candidate> {
+    let (file, pdiags) = panda_lang::parser::parse(src);
+    let parsed = pdiags.is_empty();
+    let mut out = Vec::new();
+    let mut order: Vec<usize> = (0..model.diags.len()).collect();
+    order.sort_by_key(|&i| (model.diags[i].severity != Severity::Error) as u8);
+    for i in order {
+        let d = &model.diags[i];
+        // Problems in other files: their fixes are edits of those files.
+        if model.sources.file_of(d.span).is_some() || d.span.end as usize > src.len() {
+            continue;
+        }
+        if parsed && d.severity == Severity::Error {
+            out.extend(smaller(i, d, src, &file));
+        }
+        let Some(fix) = &d.fix else { continue };
+        for (a, b) in snippets(fix) {
+            let code = &fix[a + 1..b - 1];
+            if is_pattern(code) {
+                continue;
+            }
+            let before = &fix[..a];
+            if let Some(new) = apply_snippet(code, before, d, src, &file, parsed) {
+                if new != src {
+                    out.push(Candidate { diag: i, snippet: Some((a, b)), src: new, shown: code.to_string(), size: None });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The backticked spans of a text, as byte ranges including the backticks.
+pub fn snippets(t: &str) -> Vec<(usize, usize)> {
+    let ticks: Vec<usize> = t.match_indices('`').map(|(i, _)| i).collect();
+    ticks.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0], c[1] + 1)).collect()
+}
+
+/// Code with a placeholder in it: a pattern to follow, not a fix for this design.
+pub fn is_pattern(code: &str) -> bool {
+    code.contains('…') || code.contains("...") || code.contains('<') && code.split('<').skip(1).any(|r| r.chars().next().is_some_and(|c| c.is_ascii_alphabetic())) || code.trim().is_empty()
+}
+
+/// The source with one fix's code applied, when the code says where it goes: a corrected name
+/// ("did you mean `x`"), a part's header (`part hook print: -y {`), a new `check`, or a feature
+/// line (replacing the feature of that name in the part, or added as the part's last line).
+pub fn apply_snippet(code: &str, before: &str, d: &panda_lang::Diag, src: &str, file: &File, parsed: bool) -> Option<String> {
+    let code = code.trim();
+    let at = d.span.start as usize..d.span.end as usize;
+    // "did you mean `x`?": the misspelt name, put right.
+    if before.trim_end().ends_with("did you mean") {
+        let was = src.get(at.clone())?;
+        if was.contains('\n') || was.is_empty() {
+            return None;
+        }
+        let ident = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        let put = if ident(code) && was.contains('.') && !was.ends_with(')') {
+            // Only the last name of `body.topp`.
+            let cut = was.rfind('.').unwrap_or(0) + 1;
+            format!("{}{code}", &was[..cut])
+        } else {
+            code.to_string()
+        };
+        return Some(format!("{}{put}{}", &src[..at.start], &src[at.end..]));
+    }
+    if !parsed {
+        return None;
+    }
+    let part_named = |n: &str| file.items.iter().find_map(|it| if let Item::Part(p) = it && p.name.name == n { Some(p) } else { None });
+    // `part hook print: -y {`: the part's header.
+    if let Some(rest) = code.strip_prefix("part ")
+        && code.ends_with('{')
+    {
+        let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        let p = part_named(&name)?;
+        let text = &src[p.span.start as usize..p.span.end as usize];
+        let brace = p.span.start as usize + text.find('{')?;
+        return Some(format!("{}{}{}", &src[..p.span.start as usize], code, &src[brace + 1..]));
+    }
+    // `check width(tray.well) >= 30`: a new check line at the end.
+    if code.starts_with("check ") || code.starts_with("require ") {
+        if src.lines().any(|l| l.trim() == code) {
+            return None;
+        }
+        let sep = if src.ends_with('\n') { "" } else { "\n" };
+        return Some(format!("{src}{sep}{code}\n"));
+    }
+    // `name = …`: a feature line of the part the problem is in.
+    let id: String = code.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    let rest = code[id.len()..].trim_start();
+    if id.is_empty() || !rest.starts_with('=') || rest.starts_with("==") || !id.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let path = d.path.as_deref()?;
+    let part = part_named(path.split('.').next()?)?;
+    if let Some(f) = part.features.iter().find(|f| f.name.name == id) {
+        return Some(format!("{}{}{}", &src[..f.span.start as usize], code, &src[f.span.end as usize..]));
+    }
+    // A new feature: the part's last line, at its features' indentation.
+    let text = &src[part.span.start as usize..part.span.end as usize];
+    let close = part.span.start as usize + text.trim_end().len().checked_sub(1)?;
+    if src.as_bytes().get(close) != Some(&b'}') {
+        return None;
+    }
+    let last = part.features.last()?;
+    let line_start = src[..last.span.start as usize].rfind('\n').map_or(0, |i| i + 1);
+    let indent: String = src[line_start..].chars().take_while(|c| *c == ' ' || *c == '\t').collect();
+    let end = src[last.span.end as usize..].find('\n').map_or(src.len(), |i| last.span.end as usize + i);
+    if end > close {
+        return None;
+    }
+    Some(format!("{}\n{indent}{code}{}", &src[..end], &src[end..]))
+}
+
+/// Codes of refusals a smaller size may cure.
+const SIZED: &[&str] = &["E0520", "E0904", "E0597", "E0598"];
+
+/// A refused fillet, chamfer or shell: the same line at three smaller sizes.
+fn smaller(i: usize, d: &panda_lang::Diag, src: &str, file: &File) -> Vec<Candidate> {
+    if !SIZED.contains(&d.code) {
+        return Vec::new();
+    }
+    let Some((part, feat)) = d.path.as_deref().and_then(|p| p.split_once('.')) else { return Vec::new() };
+    let Some(f) = file.items.iter().find_map(|it| match it {
+        Item::Part(p) if p.name.name == part => p.features.iter().find(|f| f.name.name == feat),
+        _ => None,
+    }) else {
+        return Vec::new();
+    };
+    let FeatureOp::Dress { size, .. } = &f.op else { return Vec::new() };
+    let sizes: Vec<String> = match &size.kind {
+        ExprKind::Num { value, unit } if *value > 0.0 => {
+            let unit = unit.as_deref().map_or(String::new(), |u| format!(" {u}"));
+            let mut v: Vec<String> = [0.75, 0.5, 0.3]
+                .iter()
+                .map(|k| (value * k * 20.0).round() / 20.0)
+                .filter(|x| *x > 0.0 && *x < *value)
+                .map(|x| format!("{}{unit}", panda_lang::units::trim(x)))
+                .collect();
+            v.dedup();
+            v
+        }
+        ExprKind::Range { .. } => Vec::new(),
+        _ if !matches!(&size.kind, ExprKind::Words(_)) && !is_word(size) => ["0.75", "0.5", "0.3"].iter().map(|k| format!("({}) * {k}", &src[size.span.start as usize..size.span.end as usize])).collect(),
+        _ => Vec::new(),
+    };
+    sizes
+        .into_iter()
+        .map(|s| {
+            let line = format!("{}{}{}", &src[f.span.start as usize..size.span.start as usize], s, &src[size.span.end as usize..f.span.end as usize]);
+            let new = format!("{}{}{}", &src[..f.span.start as usize], line, &src[f.span.end as usize..]);
+            Candidate { diag: i, snippet: None, src: new, shown: line, size: Some(s) }
+        })
+        .collect()
+}
+
+/// `full` and other word sizes.
+fn is_word(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Name(n) if n == "full")
+}
+
+/// How a trial went.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    Builds,
+    DoesNot,
+    NotCured,
+    /// It cures this, but brings a problem that was not there (a check that now fails, a new
+    /// kind of warning): what.
+    NewProblem(String),
+    /// It cures this, and the line then gets further and is refused for something else that
+    /// was hidden behind it (`shell body.topp wal`: put `wall` right, then `topp` is
+    /// refused): what. The fix is right; the next problem is the next fix.
+    Reveals(String),
+    NotTried,
+}
+
+/// Whether `trial` cures diagnostic `d` of `before`: nothing new is refused, and that problem
+/// (its code where it was) is gone, or one fewer of them.
+pub fn cures(before: &Model, d: &panda_lang::Diag, trial: &Model) -> bool {
+    outcome(before, d, trial) == Outcome::Builds
+}
+
+/// How a trial build went for diagnostic `d` of `before` (built from `src`), the trial built
+/// from `trial_src`: as [`outcome`], but a fix that clears its problem and only lets the same
+/// line get further, to a refusal hidden behind it, is [`Outcome::Reveals`], not "does not build".
+pub fn outcome_at(before: &Model, d: &panda_lang::Diag, src: &str, trial: &Model, trial_src: &str) -> Outcome {
+    let o = outcome(before, d, trial);
+    if o != Outcome::DoesNot {
+        return o;
+    }
+    let line = |s: &str, at: u32| s.get(..at as usize).map(|p| p.matches('\n').count());
+    let Some(here) = line(src, d.span.start) else { return o };
+    let is_err = |x: &&panda_lang::Diag| x.severity == Severity::Error;
+    let known = |x: &panda_lang::Diag| before.diags.iter().any(|b| b.severity == Severity::Error && b.code == x.code && b.path == x.path && b.message == x.message);
+    let gone = !trial.diags.iter().filter(is_err).any(|x| x.code == d.code && x.path == d.path && x.message == d.message);
+    let new: Vec<&panda_lang::Diag> = trial.diags.iter().filter(is_err).filter(|x| !known(x)).collect();
+    let old = trial.diags.iter().filter(is_err).count() - new.len();
+    let before_errs = before.diags.iter().filter(is_err).count();
+    // Same-line refusals only, in this file, and every other refusal was there before.
+    let same_line = !new.is_empty() && new.iter().all(|x| trial.sources.file_of(x.span).is_none() && line(trial_src, x.span.start) == Some(here) && !(x.code == d.code && x.path == d.path));
+    if gone && same_line && old < before_errs {
+        let what: Vec<String> = new.iter().map(|x| format!("{} refuses {}", x.code, x.message.split(':').next().unwrap_or(&x.message).trim())).collect();
+        return Outcome::Reveals(what.join("; "));
+    }
+    o
+}
+
+/// How a trial build went for diagnostic `d` of `before`.
+pub fn outcome(before: &Model, d: &panda_lang::Diag, trial: &Model) -> Outcome {
+    let same = |m: &Model| m.diags.iter().filter(|x| x.code == d.code && x.path == d.path && x.severity == d.severity).count();
+    let errs = |m: &Model| m.diags.iter().filter(|x| x.severity == Severity::Error).count();
+    let fewer_errors = if d.severity == Severity::Error { errs(trial) < errs(before) } else { errs(trial) <= errs(before) };
+    // No refusal of a kind that was not there before.
+    let new_kind = trial.diags.iter().filter(|x| x.severity == Severity::Error).any(|x| !before.diags.iter().any(|b| b.severity == Severity::Error && b.code == x.code && b.path == x.path));
+    if !fewer_errors && d.severity == Severity::Error || new_kind || errs(trial) > errs(before) {
+        Outcome::DoesNot
+    } else if fewer_errors && same(trial) < same(before) {
+        // Nothing new goes wrong: no check fails that did not, no new kind of warning.
+        let failed = trial.checks.iter().find(|c| c.pass == Some(false) && !before.checks.iter().any(|b| b.text == c.text && b.pass == Some(false)));
+        let warned = trial.diags.iter().find(|x| x.severity == Severity::Warning && !before.diags.iter().any(|b| b.code == x.code && b.path == x.path));
+        // A refused feature that now builds may bring warnings of its own: still a cure.
+        let warned = warned.filter(|_| d.severity != Severity::Error);
+        match (failed, warned) {
+            (Some(c), _) => Outcome::NewProblem(format!("the check fails here ({})", c.text)),
+            (None, Some(w)) => Outcome::NewProblem(format!("{}{} warns", w.code, w.path.as_deref().map_or(String::new(), |p| format!(" on {p}")))),
+            (None, None) => Outcome::Builds,
+        }
+    } else {
+        Outcome::NotCured
+    }
+}
+
+/// Build each candidate (in parallel, until `budget` runs out) and say how each went.
+pub fn trial(model: &Model, src: &str, cands: &[Candidate], dir: Option<&Path>, budget: Duration) -> Vec<Outcome> {
+    let mut out = vec![Outcome::NotTried; cands.len()];
+    if cands.is_empty() {
+        return out;
+    }
+    let t0 = Instant::now();
+    let workers = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 4).min(cands.len());
+    let queue = std::sync::Arc::new(std::sync::Mutex::new((0..cands.len()).collect::<std::collections::VecDeque<usize>>()));
+    let srcs: std::sync::Arc<Vec<String>> = std::sync::Arc::new(cands.iter().map(|c| c.src.clone()).collect());
+    let dir: Option<PathBuf> = dir.map(Path::to_path_buf);
+    let deadline = t0 + budget;
+    let (tx, rx) = mpsc::channel::<(usize, Option<Model>)>();
+    for _ in 0..workers {
+        let (queue, srcs, dir, tx) = (queue.clone(), srcs.clone(), dir.clone(), tx.clone());
+        // Detached: a trial still running at the deadline finishes on its own (its parts land
+        // in the cache) while the digest goes out without it.
+        std::thread::spawn(move || {
+            loop {
+                if Instant::now() >= deadline {
+                    break;
+                }
+                let Some(k) = queue.lock().ok().and_then(|mut q| q.pop_front()) else { break };
+                let m = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::evaluate_in(&srcs[k], dir.as_deref()))).ok();
+                if tx.send((k, m)).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    drop(tx);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        match rx.recv_timeout(left) {
+            Ok((k, m)) => {
+                let d = &model.diags[cands[k].diag];
+                out[k] = match m {
+                    Some(m) => outcome_at(model, d, src, &m, &cands[k].src),
+                    None => Outcome::DoesNot,
+                };
+            }
+            Err(_) => break,
+        }
+    }
+    out
+}
+
+/// Try every code fix the model's problems offer, and say in each fix line how it went (see the
+/// module notes). The source is `src` (the design's own file), in folder `dir`.
+pub fn verify(model: &mut Model, src: &str, dir: Option<&Path>, budget: Duration) {
+    if budget.is_zero() {
+        return;
+    }
+    if !model.diags.iter().any(|d| d.fix.is_some() || SIZED.contains(&d.code)) {
+        return;
+    }
+    let cands = candidates(model, src);
+    if cands.is_empty() {
+        return;
+    }
+    // A trial rebuilds the design (only the parts the fix touches come from the cache, the
+    // checks and simulations all run again), so when the build alone took longer than the
+    // budget no trial can finish in it: say "not tried" at once instead of spending the budget
+    // for nothing (and keeping threads busy into the next build).
+    let outcomes = if model.elapsed_ms > budget.as_secs_f64() * 1000.0 { vec![Outcome::NotTried; cands.len()] } else { trial(model, src, &cands, dir, budget) };
+    // Marks to put into each fix text: (position, text), applied from the end.
+    let mut marks: Vec<Vec<(usize, String)>> = vec![Vec::new(); model.diags.len()];
+    // Smaller sizes: the largest that builds leads the fix.
+    let mut sized: Vec<Vec<(String, String, Outcome)>> = vec![Vec::new(); model.diags.len()];
+    for (c, o) in cands.iter().zip(&outcomes) {
+        match c.snippet {
+            Some((_, b)) => marks[c.diag].push((
+                b,
+                match o {
+                    Outcome::Builds => BUILDS.to_string(),
+                    Outcome::DoesNot => DOES_NOT.to_string(),
+                    Outcome::NotCured => NOT_CURED.to_string(),
+                    Outcome::NotTried => NOT_TRIED.to_string(),
+                    Outcome::NewProblem(w) => format!("{NEW_PROBLEM_START}{w}{NEW_PROBLEM_END}"),
+                    Outcome::Reveals(w) => format!("{REVEALS_START}{w}{REVEALS_END}"),
+                },
+            )),
+            None => sized[c.diag].push((c.size.clone().unwrap_or_default(), c.shown.clone(), o.clone())),
+        }
+    }
+    for (i, d) in model.diags.iter_mut().enumerate() {
+        let mut fix = d.fix.clone().unwrap_or_default();
+        let mut ms = std::mem::take(&mut marks[i]);
+        ms.sort_by_key(|m| std::cmp::Reverse(m.0));
+        ms.dedup_by_key(|m| m.0);
+        for (at, m) in ms {
+            fix.insert_str(at, &m);
+        }
+        let s = &sized[i];
+        if !s.is_empty() {
+            let all: Vec<&str> = s.iter().map(|x| x.0.as_str()).collect();
+            if let Some((size, line, _)) = s.iter().find(|x| x.2 == Outcome::Builds) {
+                let lead = format!("`{line}`{BUILDS}: the largest of {} that does", all.join(", "));
+                let _ = size;
+                fix = if fix.is_empty() { lead } else { format!("{lead}. Or: {fix}") };
+            } else if s.iter().all(|x| x.2 != Outcome::NotTried) {
+                let said = format!("smaller sizes tried ({}) do not build either", all.join(", "));
+                fix = if fix.is_empty() { said } else { format!("{fix} ({said})") };
+            }
+        }
+        if !fix.is_empty() {
+            d.fix = Some(fix);
+        }
+    }
+}
+
+/// The code fixes a fix line offers as tried and building: each snippet followed by
+/// [`BUILDS`]. Used by the tests that check them.
+pub fn offered(fix: &str) -> Vec<String> {
+    snippets(fix).into_iter().filter(|(_, b)| fix[*b..].starts_with(BUILDS)).map(|(a, b)| fix[a + 1..b - 1].to_string()).collect()
+}
+
+/// Every snippet of `d`'s fix that is code this module can apply to `src` and carries no verdict:
+/// after `verify`, there is none.
+pub fn unmarked(d: &panda_lang::Diag, src: &str) -> Vec<String> {
+    let Some(fix) = d.fix.as_deref() else { return Vec::new() };
+    let (file, pd) = panda_lang::parser::parse(src);
+    snippets(fix)
+        .into_iter()
+        .filter(|(a, b)| {
+            let code = &fix[a + 1..b - 1];
+            !is_pattern(code)
+                && ![BUILDS, DOES_NOT, NOT_CURED, NOT_TRIED, NEW_PROBLEM_START, REVEALS_START].iter().any(|m| fix[*b..].starts_with(m))
+                && apply_snippet(code, &fix[..*a], d, src, &file, pd.is_empty()).is_some_and(|n| n != src)
+        })
+        .map(|(a, b)| fix[a + 1..b - 1].to_string())
+        .collect()
+}
+
+/// For a tried fix (in `verify`'s output), the source with it applied; `None` when its code is
+/// not one this module knows where to put.
+pub fn apply_offered(model: &Model, d: &panda_lang::Diag, src: &str, code: &str) -> Option<String> {
+    let (file, pd) = panda_lang::parser::parse(src);
+    let fix = d.fix.as_deref()?;
+    let (a, _) = snippets(fix).into_iter().find(|(a, b)| &fix[a + 1..b - 1] == code)?;
+    // A repair line made here replaces its own feature.
+    if let Some((part, feat)) = d.path.as_deref().and_then(|p| p.split_once('.'))
+        && code.starts_with(&format!("{feat} ="))
+        && let Some(f) = file.items.iter().find_map(|it| match it {
+            Item::Part(p) if p.name.name == part => p.features.iter().find(|f| f.name.name == feat),
+            _ => None,
+        })
+    {
+        let _ = model;
+        return Some(format!("{}{}{}", &src[..f.span.start as usize], code, &src[f.span.end as usize..]));
+    }
+    apply_snippet(code, &fix[..a], d, src, &file, pd.is_empty())
+}
+
+/// A span's text, for messages.
+pub fn text_at(src: &str, s: Span) -> &str {
+    src.get(s.start as usize..s.end as usize).unwrap_or("")
+}

@@ -432,9 +432,9 @@ pub(crate) fn thin_walls(ev: &mut Ev, file: &File) {
 
 /// W0531 / W0532: threads on two parts that share an axis and overlap along it (a lid on a
 /// jar, a printed nut on a printed bolt) but will not screw together.
-pub(crate) fn thread_pairs(ev: &mut Ev, file: &File) -> Vec<String> {
+pub(crate) fn thread_pairs(ev: &mut Ev, file: &File) -> Vec<crate::Note> {
     let spans = part_spans(file);
-    let mut notes = Vec::new();
+    let mut notes: Vec<crate::Note> = Vec::new();
     let mut out = Vec::new();
     let all: Vec<(usize, ThreadRec)> = ev.parts.iter().enumerate().flat_map(|(i, p)| p.threads.iter().map(move |t| (i, t.clone()))).collect();
     for (x, (pi, a)) in all.iter().enumerate() {
@@ -480,7 +480,7 @@ pub(crate) fn thread_pairs(ev: &mut Ev, file: &File) -> Vec<String> {
                 continue;
             }
             if printed && !ext.1.real {
-                notes.push(format!("threads `{ne}` and `{ni}` are both cosmetic: they screw together only after the hole is tapped and the rod cut with a die"));
+                notes.push(crate::Note::new("N0203", format!("threads `{ne}` and `{ni}` are both cosmetic: they screw together only after the hole is tapped and the rod cut with a die")));
                 continue;
             }
             // Diametral clearance between the internal and external thread.
@@ -504,7 +504,7 @@ pub(crate) fn thread_pairs(ev: &mut Ev, file: &File) -> Vec<String> {
                         .fix(format!("keep the internal thread within about {} mm of the external one (d {})", trim(0.4 * p), trim(ext.1.d + 0.6f64.min(0.4 * p)))),
                 );
             } else {
-                notes.push(format!("threads `{ne}` and `{ni}` screw together: {} mm clearance on the diameter", trim(c)));
+                notes.push(crate::Note::new("N0203", format!("threads `{ne}` and `{ni}` screw together: {} mm clearance on the diameter", trim(c))));
             }
         }
     }
@@ -863,7 +863,7 @@ pub(crate) fn tip_meshes(bodies: &[(&Body, &Mesh, f64)]) -> Result<Tip, String> 
 /// Notes on how each printed part behaves in use, as modelled: water left standing on it
 /// after a rinse, and a part that stands on its own but tips over easily (with the reference
 /// objects that rest on it). Parts held up by another part (mounted, hung) are left out.
-pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<String>, Vec<Option<Mesh>>) {
+pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<crate::Note>, Vec<Option<Mesh>>) {
     let params = MeshParams { chord_tol: 0.05, max_angle: 0.3 };
     let n = ev.parts.len();
     let meshes: Vec<Option<Mesh>> = ev.parts.iter().map(|p| p.body.as_ref().map(|b| panda_kernel::tessellate(b, &params))).collect();
@@ -945,9 +945,9 @@ pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<String>, Vec<Option<Mesh>>) {
     for (i, ml, deep) in wet {
         ev.parts[i].water = Some((ml, deep));
     }
-    let mut notes = Vec::new();
+    let mut notes: Vec<crate::Note> = Vec::new();
     for t in tippy {
-        notes.push(format!("stability: {t}. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower"));
+        notes.push(crate::Note::new("N0305", format!("stability: {t}. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower")));
     }
     (notes, meshes)
 }

@@ -417,7 +417,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                 (Ok(r), None) => format!("structural: `{p}` case {}, {}: {}{lies}; FEA not run (a clean case; a check runs it when this is within 30% of its limit)", c.name, r.tier, facts(r)),
                 (Err(why), None) => format!("structural: `{p}` case {}: {why}, so no fast answer; FEA runs when a check reads it (`check stress({p}) <= {p}.material.yield / 2`){lies}", c.name),
             };
-            model.notes.push(text);
+            model.notes.push(crate::Note::new("N0600", text));
             // Inside corners that concentrate stress.
             if let Ok(r) = &red {
                 let yld = m.as_ref().map(|m| m.yield_along(r.stress_dir)).unwrap_or(0.0);
@@ -442,7 +442,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                         }
                         sim.diags.push(d);
                     } else {
-                        model.notes.push(format!("stress concentration: `{p}` case {}: {msg}", c.name));
+                        model.notes.push(crate::Note::new("N0601", format!("stress concentration: `{p}` case {}: {msg}", c.name)));
                     }
                 }
             }

@@ -11,16 +11,23 @@
 //!                                            build and draw four labelled views (or one)
 //!   panda split <design.panda> [--dry-run]   one file per part under parts/, shared definitions in
 //!                                            params.panda, the design the assembly; parts unchanged
+//!   panda edit <file.panda> <op> <target> [text] [--then <op> <target> [text]]... [--dry-run]
+//!                                            change lines by name (replace, insert-after, insert-before,
+//!                                            append, delete, rename, set), then build
 //!   panda mcp                                MCP server on stdio: the agent's `build` tool (digest and views)
 
 mod bench;
 mod design;
+mod docs;
 mod drawing;
+mod edit;
+mod edit_cmd;
 mod export;
 mod font;
 mod gate;
 mod history;
 mod mcp;
+mod mcp_edit;
 mod probe;
 mod split;
 mod explore;
@@ -93,22 +100,10 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
     if args.first().is_some_and(|a|a=="render") && args.iter().any(|a|a=="--studio"){
         args.extend(["--style".into(),"studio".into()]);
     }
-    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--as-modelled] [--with-reference] [--allow-partial] [--allow-invalid] [--json] [--sim fine]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|mechanisms|sim|printing|cli|codes|colours|features]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
+    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--as-modelled] [--with-reference] [--allow-partial] [--allow-invalid] [--json] [--sim fine]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|sims|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda edit <file.panda> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...] [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
     if args.first().is_some_and(|a| a == "docs") {
         let topic = args.get(1).map(String::as_str).unwrap_or("all");
-        if topic == "codes" || topic == "code" {
-            let _ = write!(o, "{}", panda_eval::codes::listing());
-            return ExitCode::SUCCESS;
-        }
-        if matches!(topic, "sim" | "simulation" | "heat" | "water" | "dynamics") {
-            let _ = write!(o, "{}", panda_eval::physics::docs());
-            return ExitCode::SUCCESS;
-        }
-        if matches!(topic, "colours" | "colors") {
-            let _ = write!(o, "{}", view::colours_doc());
-            return ExitCode::SUCCESS;
-        }
-        let _ = write!(o, "{}", docs_text(topic));
+        let _ = write!(o, "{}", docs::topic(topic));
         return ExitCode::SUCCESS;
     }
     let (Some(cmd), Some(path)) = (args.first(), args.get(1)) else {
@@ -124,6 +119,9 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                 ExitCode::FAILURE
             }
         };
+    }
+    if cmd == "edit" {
+        return edit_cmd::run(&args[1..], o, ew);
     }
     if cmd == "search" {
         for (name, src) in design::ranked(path) {let _=writeln!(o,"== {name}.panda\n{src}");}
@@ -199,6 +197,8 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                 panda_eval::sim::set_fine(true);
             }
             let mut model = panda_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
+            let budget = panda_eval::fixes::default_budget(&model);
+            panda_eval::fixes::verify(&mut model, &src, std::path::Path::new(path.as_str()).parent(), budget);
             if !args.iter().any(|a| a == "--set") {
                 history::after_build(path, &src, &mut model);
             }
@@ -295,6 +295,8 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
             }
             jobs.push(&args[start..]);
             let mut model = panda_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
+            let budget = panda_eval::fixes::default_budget(&model);
+            panda_eval::fixes::verify(&mut model, &src, std::path::Path::new(path.as_str()).parent(), budget);
             if !args.iter().any(|a| a == "--set") {
                 history::after_build(path, &src, &mut model);
             }
@@ -612,14 +614,11 @@ SYNTAX
   //         hole(M3 clearance|tap|d:,flat:), port(w,h) (30 mm straight clear room + 3 mm radius + 4 mm cable exit),
   //         gear, snap_hook(w:,overlap:,release:) on <face> toward +y [mirror y] (opts: t:,l:,lead:; flex room behind),
   //         text(\"HI\",size:,h:)
-  // Freeform:
-  //   polygon([x,y], [x,y], spline([x,y], [x,y]))                    // square brackets
-  //   revolve(polygon([0,0],[r,0],spline([r1,z1],[r2,z2]),[r3,z3],[0,z3])) // flat into axis r=0; add ... at {x:0,y:0,z:0}
-  //   sweep(circle(d:12)|rect(w,h,r:2), along: path([x,y,z],...,r:18))
-  //   loft(rect(40,24,r:6), circle(d:20), at: [[0,0,0],[0,10,48]])  // heights increase; add ... at {x:0,y:0,z:0}
-  //   curl = bend(90 deg, toward: +z, r: 5, at: 30) | twist(45 deg, along: +z) | bulge(4)|pinch(3, from:, to:) // own line, no verb
-  //   cut text(\"HI\", size: 8, depth: 0.6) on mug.side at {angle: 0, z: 40}   // wrapped round; outlines take `wrap`
-  //   cut knurl(pitch: 1.6, depth: 0.5) | cut dimples(d: 3, depth: 0.5) | add bumps(d: 2, h: 0.6) on <face>
+  // Freeform (`panda docs freeform`): polygon(..., spline(...)), revolve, sweep(..., along: path(...)),
+  //   loft(a, b, h:), draft, thread, bend/twist/bulge/pinch, wrapped text, knurl/dimples/bumps, blends
+  // Long tails, one topic each: `panda docs sims` (loads, supports, load cases, heat, water, motion),
+  //   `assembly` (joints, mates), `printing` (printer, print sides, fits), `params` (units, variants),
+  //   `freeform`, `features`, `mechanisms`, `edit` (changing lines by name), `codes`; `panda docs topics`
   // Rules:
   //   First feature in a part makes the body (no verb); later features MUST start with add|cut|intersect (bend/twist/bulge/pinch excepted).
   //   Keep all feature lines in a part at the same indent (extra indent = line continuation, E0106).
@@ -673,20 +672,13 @@ ASSEMBLY & HARDWARE
   hardware M3x12 countersunk x4 at lid.screws \"Lid bolts\"
   hardware M3 hex_nut x4 at box.nuts \"Nut traps\"
 
-  // Units: mm deg (bare), g kg, N kN, Pa kPa MPa GPa, s min h day year, degC K, W, rpm; N*mm, g/cm3, m/s2
-  printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
-  variant small { width: 40 }                     // built and checked with the design
-  fixed wall.back                                 // loads for the simulations (recorded, not solved)
-  load 20 N at hook.tip toward -z
-  pressure 0.2 MPa on tank.inside
-  torque 2 N*m on shaft.end around +z
-  gravity
-  loadcase drop { load 100 N on hook.top }
+  // Loads and supports for the simulations: `panda docs sims`; printer and print sides: `panda docs printing`;
+  // units and variants: `panda docs params`
 ";
     const CHECKS: &str = "\
 CHECKS & REQUIREMENTS
   check single_solid(box, lid)
-  check stress(bracket) <= bracket.material.yield / 2   (needs `load`/`fixed` lines; also deflection(p, at: …), safety_factor, buckling, fatigue(p, cycles: N), creep(p, for: 1 year), snap_strain(p.hook), hinge_strain(p.f, angle: …), pullout(p.screws), strip_torque, bearing(p.holes, load: …, toward: …); `case: name`, `fine: true`)
+  check stress(bracket) <= bracket.material.yield / 2   // needs `load`/`fixed` lines; the rest: `panda docs sims`
   check min_wall(box) >= 1.6
   check fits_bed(box, lid, bed: size(220, 220, 250))
   check gap(motor.shaft, bracket) >= 1.0          // supports part.feature selectors
@@ -721,7 +713,8 @@ CLI COMMANDS
   panda sweep <file.panda> --param name=start:end:step
   panda optimize <file.panda> --vary name,... --minimize volume [--require checks]
   panda inspire <keywords> out.png | panda search <keywords> | panda compare out.png a.panda b.panda
-  panda docs [syntax|std|assembly|checks|mechanisms|sim|printing|cli|codes|features]
+  panda edit <file.panda> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...]
+  panda docs [syntax|std|assembly|checks|sims|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]
 ";
     const FEATURES: &str = "\
 EVERYDAY FEATURES
@@ -770,7 +763,7 @@ EVERYDAY FEATURES
         "mechanisms" | "gears" | "springs" | "infill" => include_str!("../../../agent-eval/kit/skills/panda-mechanisms/SKILL.md"),
         "printing" | "print" | "fits" => panda_eval::printing::DOC,
         _ => concat!(
-            "PANDA QUICK REFERENCE (`panda docs syntax|std|assembly|checks|mechanisms|sim|printing|cli|codes|colours|features`)\n\n",
+            "PANDA QUICK REFERENCE (`panda docs syntax|std|assembly|checks|sims|printing|params|freeform|features|mechanisms|edit|cli|codes|colours`; `panda docs topics` lists them)\n\n",
             "SYNTAX\n  design name \"desc\"\n  param p = 2.4 in 1.6..5 @user\n  let x = 2 * p\n  part p [reference] [fixed] [material PETG] [color \"galaxy black\"|\"#e8823a\"] [print: flipped] [dropped] { feat = [add|cut] shape(...) [on face] [at pt|row|grid|circle|corners|around] [through [wall|<len>]] }\n  shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone, hex, slot, pocket, hole, port, gear, polygon(..., spline(...)), revolve, loft, sweep(prof, along: path(..., r:)), fillet, chamfer, shell\n  note: `on <face> at {x, y}` uses world coordinates on that face plane.\n\n",
             "STD LIBRARY\n  std.nema17([length:]), std.sg90(), std.mg90s(), std.bearing_608(), std.cell_18650(), std.fan_40x10(), std.fan_30x10(), std.socket_head_screw_m{2..5}(l), std.button_head_screw_m{3..5}(l), std.hex_nut_m{2..5}(), std.raspberry_pi_{4b,5,zero_2_w}(pcb_t), std.raspberry_pi_pico(), std.arduino_{uno_r3(pcb_t),nano()}\n\n",
             "ASSEMBLY & HARDWARE\n  assembly {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} range [0, 90]\n    cradle hinge +x at {x: 0, y: 0, z: 36} range [-45, 45] on pinion\n    wheel hinge +z at {x: 40.5, y: 0, z: 11} follows pinion ratio -0.5\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws   // or list: at [a.h1, b.h2], or M8 nut x1 at base.trap\n\n",

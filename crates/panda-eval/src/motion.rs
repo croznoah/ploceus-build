@@ -691,7 +691,7 @@ const FINE: f64 = 0.375;
 /// Wheels: parts turning on a level hinge axis that reach the floor (the design's lowest
 /// level). If a part that does not turn reaches it too, the thing rests on that part and
 /// slides; the wheels carry it only when they lift everything else clear.
-fn wheels_note(ev: &Ev, joints: &[Joint]) -> Option<String> {
+fn wheels_note(ev: &Ev, joints: &[Joint]) -> Option<crate::Note> {
     let low = |b: &Body| b.bounds().map(|x| x.0.z);
     let floor = ev.parts.iter().filter(|p| !p.reference).filter_map(|p| p.body.as_ref().and_then(low)).fold(f64::INFINITY, f64::min);
     if !floor.is_finite() {
@@ -705,12 +705,12 @@ fn wheels_note(ev: &Ev, joints: &[Joint]) -> Option<String> {
     let jointed: Vec<&str> = joints.iter().map(|j| j.part.as_str()).collect();
     let dragging: Vec<String> = ev.parts.iter().filter(|p| !p.reference && !jointed.contains(&p.name.as_str())).filter(|p| p.body.as_ref().and_then(low).is_some_and(|z| z <= floor + 0.3)).map(|p| format!("`{}`", p.name)).collect();
     if dragging.is_empty() {
-        return Some(format!("wheels: {} turn on level axes and carry it on the floor (z = {}); nothing else reaches it", wheels.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(", "), trim(r2(floor))));
+        return Some(crate::Note::new("N0306", format!("wheels: {} turn on level axes and carry it on the floor (z = {}); nothing else reaches it", wheels.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(", "), trim(r2(floor)))));
     }
-    Some(format!(
+    Some(crate::Note::new("N0306", format!(
         "wheels: {} turn on level axes and reach the floor (z = {}), but {} reaches it too: it rests on that and slides. To roll, the wheels must reach lower than everything else (axles higher than the wheel radius above the underside)",
         wheels.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(", "), trim(r2(floor)), dragging.join(", ")
-    ))
+    )))
 }
 
 /// Move each jointed part through its range and report what it runs into. Returns the number
@@ -850,10 +850,10 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
                 let straddles = free_sides && vals[ka - 1] < home && vals[kb + 1] > home;
                 let in_window = free_sides && near_end(vals[ka - 1]) && near_end(vals[kb + 1]);
                 if in_window && !straddles && thin <= SNAP_DEPTH {
-                    model.notes.push(format!(
+                    model.notes.push(crate::Note::new("N0300", format!(
                         "motion: {}: snaps past `{name}`: from {}{u} to {}{u} it passes through {} mm of it ({at}), free on both sides: something must bend that far each time it opens and closes (see Snap fits in panda-assembly: a 30 to 45 degree lead-in where they meet, an arm long enough to bend that far)",
                         j.describe(), trim(r2(a)), trim(r2(b)), trim(r2(thin)), u = j.unit()
-                    ));
+                    )));
                     snapped.push((j.part.clone(), name.clone()));
                     continue;
                 }
@@ -1010,7 +1010,7 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
                         if open.len() == 1 { "it" } else { "either" }
                     ),
                 };
-                model.notes.push(format!("motion: {}{follow_note}: moves freely, hits nothing{ends}", j.describe()));
+                model.notes.push(crate::Note::new("N0300", format!("motion: {}{follow_note}: moves freely, hits nothing{ends}", j.describe())));
             }
         } else {
             for (name, a, b, w, _, _, at) in hits {
@@ -1041,7 +1041,7 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
                 };
                 ev.diags.push(Diag::warning("W0570", msg, span).path(j.part.clone()).fix(fix));
             }
-            model.notes.push(format!("motion: {}: see W0570", j.describe()));
+            model.notes.push(crate::Note::new("N0300", format!("motion: {}: see W0570", j.describe())));
         }
     }
     (checked, snapped)
@@ -1302,8 +1302,8 @@ fn blocked(a: &crate::checks::Bvh, sa: &[Vec3], b: &crate::checks::Bvh, sb: &[Ve
 /// Parts that sit together but cannot be pulled apart in any straight line along x, y or z:
 /// printed separately they cannot be put together (a pin fused inside a closed bore, a lid
 /// trapped under a lip). Printed in place, every gap between them must print open.
-pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> Vec<String> {
-    let mut notes = Vec::new();
+pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> Vec<crate::Note> {
+    let mut notes: Vec<crate::Note> = Vec::new();
     let spans: Vec<Span> = file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(p.name.span) } else { None }).collect();
     // `print: -y`: the side each part lies on, on the bed (`-z`, as modelled, by default).
     let sides: Vec<String> = file
@@ -1366,10 +1366,10 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             // Two straight moves: slid along, then out (or, going in, dropped, then slid).
             let reach = (ba.1 - ba.0).length() + (bb.1 - bb.0).length();
             if let Some((d1, t, d2)) = crate::removal::two_step(tb, sb, ta, sa, &tries, reach) {
-                notes.push(format!(
+                notes.push(crate::Note::new("N0655", format!(
                     "comes apart: `{nb}` comes off `{na}` in two moves: {} {} mm, then {} (it goes on the other way round: {}, then {} {} mm)",
                     crate::checks::heading(d1), trim((t * 10.0).round() / 10.0), crate::checks::heading(d2), crate::checks::heading(-d2), crate::checks::heading(-d1), trim((t * 10.0).round() / 10.0)
-                ));
+                )));
                 continue;
             }
             // Pushed off in a straight line past only a thin catch (a cover's ridge in a
@@ -1384,10 +1384,10 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                         if k == 0 { &na } else { &nb }, trim(r1(t)), trim(r1(l)), trim(r2(depth)), trim((e * 100.0).round())
                     )
                 });
-                notes.push(format!(
+                notes.push(crate::Note::new("N0301", format!(
                     "snaps: `{nb}` comes off `{na}` {} past a catch {} mm deep: something must bend that far each time it goes on and comes off (see Snap fits in panda-assembly: a 30 to 45 degree lead-in where they meet, an arm long enough to bend that far){bend}",
                     crate::checks::heading(-d), trim(r2(depth))
-                ));
+                )));
                 if let Some((t, l, e, k)) = strain
                     && e > SNAP_STRAIN_MAX
                 {
@@ -1442,11 +1442,11 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                 }
             }
             if bought.is_none() && faults.is_empty() {
-                notes.push(format!(
+                notes.push(crate::Note::new("N0302", format!(
                     "print in place: `{nb}` and `{na}` interlock (around x {}..{}, y {}..{}, z {}..{}) and print together, already assembled{printed}: they are {} mm apart at the closest, each stands on the bed or on the other, and nothing flat lies over a thin gap. Printed as separate parts they could not be put together",
                     trim(r2(lo[0])), trim(r2(hi[0])), trim(r2(lo[1])), trim(r2(hi[1])), trim(r2(lo[2])), trim(r2(hi[2])),
                     if closest.is_finite() { trim(r2(closest)) } else { "over 2".into() }
-                ));
+                )));
                 continue;
             }
             // What stops it: the way out it gets furthest along, and the features it meets there.
