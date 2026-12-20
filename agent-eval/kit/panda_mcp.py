@@ -4,8 +4,9 @@ sees the views every time it builds, without having to decide to open them.
 
 Usage: python3 panda_mcp.py /path/to/panda
 
-run.py now starts `panda mcp`, the Rust port of this script (same tool, same result bytes);
-this file stays as the reference it was checked against.
+run.py now starts `panda mcp`, the Rust port of this script (same tools); this file stays as
+the reference it was checked against. Its second tool, `edit`, changes a design by feature name
+(`panda edit`) instead of rewriting the file, then builds it.
 """
 import base64
 import json
@@ -36,6 +37,61 @@ TOOL = {
         },
     },
 }
+
+EDIT_OPS = ["replace", "insert-after", "insert-before", "append", "delete", "rename", "set"]
+
+EDIT_TOOL = {
+    "name": "edit",
+    "description": (
+        "Change a .panda design by name instead of rewriting it, then build it: replace, insert-after, "
+        "insert-before, append (to a block), delete, rename (every reference follows) or set (a value). "
+        "Edits apply in order, all or none; comments and layout elsewhere stay as written. Returns what "
+        "changed, then the digest and picture as `build` does."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "file": {"type": "string", "description": "the design file (default design.panda)"},
+            "edits": {
+                "type": "array",
+                "description": "the edits, applied in order",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "op": {"type": "string", "enum": EDIT_OPS},
+                        "target": {"type": "string", "description": "`part.feature`, a param/let/part name, `check:<words>`, `line:<n>`; for set also `part.feature.arg`, `printer.nozzle`"},
+                        "text": {"type": "string", "description": "the new line(s), new name or value (not for delete)"},
+                    },
+                    "required": ["op", "target"],
+                },
+            },
+        },
+        "required": ["edits"],
+    },
+}
+
+
+def edit(args: dict) -> list[dict]:
+    f = args.get("file") or "design.panda"
+    if not Path(f).exists():
+        return [{"type": "text", "text": f"not edited: no file {f}: write it first"}]
+    edits = args.get("edits") or ([args] if args.get("op") else [])
+    if isinstance(edits, str):
+        edits = json.loads(edits)
+    cmd = [PANDA, "edit", f]
+    for i, e in enumerate(edits):
+        if i:
+            cmd.append("--then")
+        cmd += [str(e.get("op", "")), str(e.get("target", ""))]
+        text = e.get("text") or e.get("to") or e.get("value")
+        if text is not None:
+            cmd.append(str(text))
+    r = subprocess.run(cmd + ["--dry-run"], capture_output=True, text=True)
+    if r.returncode != 0:
+        return [{"type": "text", "text": (r.stdout + r.stderr).strip()}]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    said = "\n".join(l for l in r.stdout.splitlines() if l.startswith("edit: "))
+    return [{"type": "text", "text": said}] + build({"file": f})
 
 
 def build(args: dict) -> list[dict]:
@@ -87,9 +143,15 @@ for line in sys.stdin:
         reply(id_, {"protocolVersion": req.get("params", {}).get("protocolVersion", "2025-06-18"),
                     "capabilities": {"tools": {}}, "serverInfo": {"name": "panda", "version": "0.1"}})
     elif method == "tools/list":
-        reply(id_, {"tools": [TOOL]})
+        reply(id_, {"tools": [TOOL, EDIT_TOOL]})
     elif method == "tools/call":
         p = req.get("params", {})
+        if p.get("name") == "edit":
+            try:
+                reply(id_, {"content": edit(p.get("arguments") or {})})
+            except Exception as e:  # report, do not die
+                reply(id_, {"content": [{"type": "text", "text": f"edit failed: {e}"}], "isError": True})
+            continue
         if p.get("name") != "build":
             reply(id_, error={"code": -32602, "message": f"unknown tool {p.get('name')}"})
             continue

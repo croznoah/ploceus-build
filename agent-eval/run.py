@@ -132,6 +132,7 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         if not freehand:
             i = cmd.index("--allowedTools")
             cmd.insert(i + 1, "mcp__panda__build")
+            cmd.insert(i + 2, "mcp__panda__edit")
     if session and resume:
         cmd += ["--resume", session]
     elif session:

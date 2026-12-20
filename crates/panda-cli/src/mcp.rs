@@ -2,6 +2,8 @@
 //! one `build` tool whose result holds both the digest and a picture of the design, so the model
 //! sees the views every time it builds without having to decide to open them.
 //!
+//! A second tool, `edit` (`crate::mcp_edit`), changes a design by feature name and builds it.
+//!
 //! Builds and renders run in process to reuse the kernel cache. Reference
 //! and concept requests are read-only and do not change build history.
 
@@ -57,7 +59,12 @@ pub fn handle(line: &str, panda: &Path) -> Option<String> {
                 ("serverInfo", obj(vec![("name", s("panda")), ("version", s("0.1"))])),
             ]))
         }
-        "tools/list" => Ok(obj(vec![("tools", Json::Arr(vec![tool()]))])),
+        "tools/list" => Ok(obj(vec![("tools", Json::Arr(vec![tool(), crate::mcp_edit::tool()]))])),
+        "tools/call" if params.and_then(|p| p.get("name")).and_then(Json::as_str) == Some("edit") => {
+            let empty = obj(vec![]);
+            let args = params.and_then(|p| p.get("arguments")).filter(|a| a.truthy()).unwrap_or(&empty);
+            Ok(crate::mcp_edit::call(args, panda))
+        }
         "tools/call" => {
             let name = params.and_then(|p| p.get("name"));
             if name.and_then(Json::as_str) != Some("build") {
@@ -151,7 +158,7 @@ fn tool() -> Json {
 }
 
 /// The `build` tool: the digest as text, then the views as a PNG (or why there is none).
-fn build(args: &Json, panda: &Path) -> Result<Vec<Json>, String> {
+pub(crate) fn build(args: &Json, panda: &Path) -> Result<Vec<Json>, String> {
     // Models sometimes send `"null"`, an empty value, or the array as a JSON string.
     let given = |k: &str| args.get(k).filter(|v| v.truthy() && v.as_str() != Some("null"));
     let quoted = given("concepts").and_then(Json::as_str).and_then(Json::parse);
@@ -350,7 +357,7 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-fn s(v: &str) -> Json {
+pub(crate) fn s(v: &str) -> Json {
     Json::Str(v.to_string())
 }
 
@@ -358,11 +365,11 @@ fn picture(png: &[u8]) -> Json {
     obj(vec![("type", s("image")), ("data", Json::Str(base64(png))), ("mimeType", s("image/png"))])
 }
 
-fn text(t: &str) -> Json {
+pub(crate) fn text(t: &str) -> Json {
     obj(vec![("type", s("text")), ("text", s(t))])
 }
 
-fn obj(fields: Vec<(&str, Json)>) -> Json {
+pub(crate) fn obj(fields: Vec<(&str, Json)>) -> Json {
     Json::Obj(fields.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
 }
 
@@ -401,7 +408,7 @@ impl Json {
     }
 
     /// Python's truthiness.
-    fn truthy(&self) -> bool {
+    pub(crate) fn truthy(&self) -> bool {
         match self {
             Json::Null => false,
             Json::Bool(b) => *b,
@@ -413,7 +420,7 @@ impl Json {
     }
 
     /// Python's `str()` of the value, for the scalars a tool argument holds.
-    fn py_str(&self) -> String {
+    pub(crate) fn py_str(&self) -> String {
         match self {
             Json::Null => "None".into(),
             Json::Bool(b) => (if *b { "True" } else { "False" }).into(),
