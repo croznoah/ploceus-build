@@ -46,6 +46,10 @@ fn blends_that_eat_a_face_build_to_closed_forms() {
     let m = clean("part p {\n  base = box(40, 30, h: 3)\n  fin = add box(3, 30, h: 12) on base.top\n  roof = chamfer edges(fin.top, fin) 1.5\n}\n");
     let roof = 2.25 * 27.0 + 2.0 * (3.0 * 1.5 * 1.5 / 3.0);
     assert!((volume(&m, "p") - (3600.0 + 3.0 * 30.0 * 10.5 + roof)).abs() < 1e-5, "{}", volume(&m, "p"));
+    // A 5 mm pin on a plate chamfered 2.5 at its top: a pointed tip.
+    let m = clean("part p {\n  base = box(20, 20, h: 4)\n  pin = add cylinder(d: 5, h: 8) on base.top\n  tip = chamfer pin.top.edges 2.5\n}\n");
+    let pi = std::f64::consts::PI;
+    assert!((volume(&m, "p") - (1600.0 + pi * 6.25 * 5.5 + pi * 6.25 * 2.5 / 3.0)).abs() < 1e-5, "{}", volume(&m, "p"));
 }
 
 #[test]

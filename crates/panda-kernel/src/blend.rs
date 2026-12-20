@@ -1356,6 +1356,33 @@ fn edge_tool_span(b: &Body, e: EdgeId, ext: [f64; 2], span: Option<(f64, f64)>, 
             let flat = if matches!(b.surface_of(s1.face), Surface::Plane { .. }) { (s1.face, a2) } else { (s2.face, b2) };
             let room = if flat.1.x < -0.5 { Some((flat.0, radius)) } else { None };
             fits(b, e, kind, size, theta, room)?;
+            // A chamfer as big as the disc it rims eats the disc whole: the end becomes a
+            // pointed cone. The corner's triangle would end on the axis at a single point,
+            // which a revolve refuses; the tool is run out over the disc to the axis instead
+            // (along it above the disc), so it reaches the apex along a line.
+            if kind == BlendKind::Chamfer
+                && room.is_some()
+                && (size - radius).abs() <= 1e-9
+                && (edge.t1 - edge.t0 - TAU).abs() <= 1e-9
+                && span.is_none()
+            {
+                let (f2, g2) = if flat.0 == s1.face { (a2, b2) } else { (b2, a2) };
+                let corner = v2(radius, 0.0);
+                let apex = corner + f2 * radius;
+                let foot = corner + g2 * size;
+                let (out, up) = (v2(1.0, 0.0), g2 * -1.0);
+                let m = (0.25 * size).clamp(0.05, 1.0);
+                let mut pts = vec![v2(0.0, apex.y), foot, foot + out * m, corner + (out + up) * m, v2(0.0, apex.y) + up * m];
+                let area: f64 = (0..pts.len()).map(|i| pts[i].x * pts[(i + 1) % pts.len()].y - pts[(i + 1) % pts.len()].x * pts[i].y).sum();
+                if area < 0.0 {
+                    pts.reverse();
+                }
+                let segs = (0..pts.len()).map(|i| Seg::Line { a: pts[i], b: pts[(i + 1) % pts.len()], role: "face".into() }).collect();
+                let profile = Profile { outer: ProfileLoop { segs }, holes: vec![] };
+                let frame = Frame { origin: cf.origin, x: cf.x, y: cf.z.cross(cf.x), z: cf.z };
+                let tool = revolve(&frame, &profile, TAU, &RevolveNames { feature, start: "start", end: "end" })?;
+                return Ok((tool, convex));
+            }
             let x = a2;
             let y = v2(-a2.y, a2.x);
             let local = v2(b2.dot(x), b2.dot(y));

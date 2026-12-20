@@ -92,3 +92,23 @@ fn post_rounded_on_every_edge_is_not_a_mitre() {
         }
     }
 }
+
+#[test]
+fn cylinder_ends_chamfered_to_a_point() {
+    // A chamfer as big as the end's radius eats the disc: a pointed cone, r^2 h / 3 on top.
+    use std::f64::consts::PI;
+    let b = Shape::Cyl { at: Vec3 { x: 1.0, y: 2.0, z: 0.0 }, r: 3.0, h: 10.0 }.body("pin").unwrap();
+    let top = top_edges(&b);
+    assert_eq!(top.len(), 1);
+    let r = blend(&b, &top, BlendKind::Chamfer, 3.0, "c").unwrap();
+    let want = PI * 9.0 * 7.0 + PI * 9.0 * 3.0 / 3.0;
+    assert!((sound(&r) - want).abs() < 1e-6, "{} vs {want}", mass_props(&r).volume);
+    // Both ends.
+    let all: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&e| matches!(b.edges[e.ix()].curve, panda_geom::Curve::Circle { .. })).collect();
+    assert_eq!(all.len(), 2);
+    let r = blend(&b, &all, BlendKind::Chamfer, 3.0, "c").unwrap();
+    let want = PI * 9.0 * 4.0 + 2.0 * PI * 9.0 * 3.0 / 3.0;
+    assert!((sound(&r) - want).abs() < 1e-6, "{} vs {want}", mass_props(&r).volume);
+    // Past the radius it is still refused.
+    assert!(blend(&b, &top, BlendKind::Chamfer, 3.2, "c").is_err());
+}
