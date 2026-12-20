@@ -521,11 +521,11 @@ impl Parser {
                 if self.at_line_end() || matches!(self.peek(), Tok::Ident(w) if CLAUSE_WORDS.contains(&w.as_str())) {
                     let span = first.span;
                     let none = Expr { kind: ExprKind::List(vec![]), span };
-                    let clauses = self.clauses()?;
+                    let clauses = self.shell_clauses()?;
                     FeatureOp::Dress { kind, edges: none, size: first, clauses }
                 } else {
                     let size = self.additive()?;
-                    let clauses = self.clauses()?;
+                    let clauses = self.shell_clauses()?;
                     FeatureOp::Dress { kind, edges: first, size, clauses }
                 }
             }
@@ -549,6 +549,33 @@ impl Parser {
         let span = name.span.to(self.prev_span());
         self.end_statement("this feature")?;
         Ok(Feature { name, op, span })
+    }
+
+    /// A shell's clauses: `with body.bottom: 4, body.side(+x): 3` gives those faces' walls
+    /// their own thickness (a list of `[face, thickness]` pairs), then any others.
+    fn shell_clauses(&mut self) -> PResult<Vec<Clause>> {
+        let mut out = Vec::new();
+        if matches!(self.peek(), Tok::Ident(w) if w == "with") {
+            let kw = self.ident("with")?;
+            let mut pairs = Vec::new();
+            loop {
+                let face = self.postfix()?;
+                if !self.eat_sym(":") {
+                    let d = self.unexpected("`:` and the wall's thickness after the face");
+                    return Err(d.fix("write `walls = shell body.top 2 with body.bottom: 4` (the bottom wall 4 thick, the rest 2)"));
+                }
+                let t = self.additive()?;
+                let span = face.span.to(t.span);
+                pairs.push(Expr { kind: ExprKind::List(vec![face, t]), span });
+                if !self.eat_sym(",") {
+                    break;
+                }
+            }
+            let span = pairs[0].span.to(pairs[pairs.len() - 1].span);
+            out.push(Clause { kw, value: Some(Expr { kind: ExprKind::List(pairs), span }) });
+        }
+        out.extend(self.clauses()?);
+        Ok(out)
     }
 
     fn clauses(&mut self) -> PResult<Vec<Clause>> {

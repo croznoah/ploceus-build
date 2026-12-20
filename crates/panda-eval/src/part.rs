@@ -1440,6 +1440,28 @@ impl Ev {
             }
             return self.full_round(pm, name, edges, span);
         }
+        // `shell … with body.bottom: 4`: those faces' walls their own thickness.
+        let mut walls: Vec<(FaceSel, f64, Span)> = Vec::new();
+        let mut clauses = clauses;
+        if kind == "shell"
+            && let Some(c) = clauses.first().filter(|c| c.kw.name == "with")
+        {
+            let Some(panda_lang::ast::Expr { kind: ExprKind::List(pairs), .. }) = &c.value else { unreachable!("parsed as pairs") };
+            for pair in pairs {
+                let ExprKind::List(fv) = &pair.kind else { unreachable!("parsed as pairs") };
+                let t = as_len(&self.eval(&fv[1], Some(pm), false)?, fv[1].span)?;
+                if !(t > 0.0) {
+                    return Err(Fail::D(Diag::error("E0550", format!("a wall's thickness must be more than 0, got {}", trim(t)), fv[1].span)));
+                }
+                let mut sels = Vec::new();
+                face_sels(self.eval(&fv[0], Some(pm), false)?, fv[0].span, &mut sels)?;
+                for fs in sels {
+                    self.check_roles(pm, &fs, fv[0].span)?;
+                    walls.push((fs, t, fv[0].span));
+                }
+            }
+            clauses = &clauses[1..];
+        }
         // `lo..hi along x`: the size follows position (see `Size`).
         let mut along: Option<(Vec3, String, Span)> = None;
         for c in clauses {
@@ -1506,7 +1528,7 @@ impl Ev {
         }
         let size_mm = size_lo.max(size_hi);
         if kind == "shell" {
-            return self.shell(pm, name, edges, size_mm, span);
+            return self.shell(pm, name, edges, size_mm, &walls, span);
         }
         if matches!(&edges.kind, panda_lang::ast::ExprKind::Name(n) if n == "outside") {
             return self.round_outside(pm, name, kind, size_mm, span);
@@ -2296,27 +2318,10 @@ impl Ev {
     }
 
     /// `shell <open faces> <thickness>`: hollow the part, removing the open faces.
-    fn shell(&mut self, pm: &mut PartModel, name: &str, faces: &panda_lang::ast::Expr, t: f64, span: Span) -> R<String> {
+    fn shell(&mut self, pm: &mut PartModel, name: &str, faces: &panda_lang::ast::Expr, t: f64, walls: &[(FaceSel, f64, Span)], span: Span) -> R<String> {
         let fv = self.eval(faces, Some(pm), false)?;
         let mut sels: Vec<FaceSel> = Vec::new();
-        fn flat(v: Value, s: Span, out: &mut Vec<FaceSel>) -> R<()> {
-            match v {
-                Value::List(xs) => {
-                    for x in xs {
-                        flat(x, s, out)?;
-                    }
-                }
-                Value::Faces(PartRef::Current, n, r) => out.push(FaceSel::of(&n, Some(r))),
-                other => {
-                    return Err(Fail::D(
-                        Diag::error("E0541", format!("`shell` opens faces of the part, got {}", other.describe()), s)
-                            .fix("e.g. `box = shell body.top 2` (open at the top), or `shell 2` for a closed hollow"),
-                    ));
-                }
-            }
-            Ok(())
-        }
-        flat(fv, faces.span, &mut sels)?;
+        face_sels(fv, faces.span, &mut sels)?;
         for fs in &sels {
             self.check_roles(pm, fs, faces.span)?;
         }
@@ -2333,7 +2338,23 @@ impl Ev {
         if !sels.is_empty() && open.is_empty() {
             return Err(Fail::D(Diag::error("E0541", "the faces to open are not on the part any more", faces.span)));
         }
-        let new_body = panda_kernel::shell(body, t, &open, name).map_err(|e| kernel(e, span))?;
+        // Faces with a wall of their own: by the names on the body now.
+        let mut thick: Vec<(Tag, f64)> = Vec::new();
+        for (fs, tw, ws) in walls {
+            let tags: Vec<Tag> = body.faces.iter().flat_map(|f| std::iter::once(&f.tag).chain(f.merged.iter())).filter(|tg| fs.has(tg)).cloned().collect();
+            if tags.is_empty() {
+                return Err(Fail::D(Diag::error("E0550", format!("`{}` is not on the part any more, so it has no wall to thicken", fs.show()), *ws).fix("name a face the part still has")));
+            }
+            if open.iter().any(|&f| { let face = &body.faces[f.ix()]; tags.contains(&face.tag) }) {
+                return Err(Fail::D(Diag::error("E0550", format!("`{}` is opened by this shell, so it has no wall", fs.show()), *ws).fix("leave it out of `with`, or out of the faces opened")));
+            }
+            for tg in tags {
+                if !thick.iter().any(|(x, _)| *x == tg) {
+                    thick.push((tg, *tw));
+                }
+            }
+        }
+        let new_body = panda_kernel::shell_varied(body, t, &open, &thick, name).map_err(|e| kernel(e, span))?;
         let mut fs: Vec<(String, Option<FacePlace>)> = Vec::new();
         for (i, f) in new_body.faces.iter().enumerate() {
             if f.tag.feature == name && !fs.iter().any(|(r, _)| *r == f.tag.role) {
@@ -2346,7 +2367,8 @@ impl Ev {
         pm.body = Some(new_body);
         pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: fs, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z) }] });
         let what: Vec<String> = sels.iter().map(FaceSel::show).collect();
-        Ok(if what.is_empty() { format!("shell {} closed", trim(t)) } else { format!("shell {} open {}", trim(t), what.join(", ")) })
+        let with = if walls.is_empty() { String::new() } else { format!(" ({} thick)", walls.iter().map(|(fs, tw, _)| format!("{} {}", fs.show(), trim(*tw))).collect::<Vec<_>>().join(", ")) };
+        Ok(if what.is_empty() { format!("shell {} closed{with}", trim(t)) } else { format!("shell {} open {}{with}", trim(t), what.join(", ")) })
     }
 
     /// Roles named in a selector must exist on their feature.
@@ -2634,6 +2656,25 @@ fn axis_role_hint(role: &str, faces: &[(String, Option<FacePlace>)]) -> Option<(
     }
     let want = dir_of(dir_str);
     faces.iter().find(|(_, fp)| fp.as_ref().is_some_and(|p| p.frame.z.dot(want) > 0.99)).map(|(name, _)| (name.clone(), dir_str.to_string()))
+}
+
+/// Faces named by a value (a face, or a list of them) as selectors.
+fn face_sels(v: Value, s: Span, out: &mut Vec<FaceSel>) -> R<()> {
+    match v {
+        Value::List(xs) => {
+            for x in xs {
+                face_sels(x, s, out)?;
+            }
+        }
+        Value::Faces(PartRef::Current, n, r) => out.push(FaceSel::of(&n, Some(r))),
+        other => {
+            return Err(Fail::D(
+                Diag::error("E0541", format!("`shell` takes faces of the part, got {}", other.describe()), s)
+                    .fix("e.g. `box = shell body.top 2` (open at the top), or `shell 2` for a closed hollow"),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn role_hint(role: &str, known: &[&str]) -> Option<String> {
