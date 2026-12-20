@@ -6,7 +6,7 @@
 //! an inward offset larger than a convex rounding's radius (or a face narrower than the
 //! offset) collapses a face, and is refused. `shell` uses it to make the inside of a part.
 
-use crate::boolean::{BoolOp, boolean};
+use crate::boolean::{BoolOp, boolean_strict as boolean};
 use crate::check::check;
 use crate::intersect::{SectionExt, pcurve_for};
 use crate::topo::{Body, EdgeId, FaceId, VertexId};

@@ -231,7 +231,9 @@ pub fn sliver_loop(b: &Body) -> Option<String> {
         for (x, &ea) in es.iter().enumerate() {
             for &eb in &es[x + 1..] {
                 let (e1, e2) = (&b.edges[ea], &b.edges[eb]);
-                if ea == eb || e1.start == e1.end {
+                // Twins (one curve over one range, its own vertices): where solids touch along a
+                // line, each keeps its own copy of the edge (`boolean`); a face may use both.
+                if ea == eb || e1.start == e1.end || (e1.t0 == e2.t0 && e1.t1 == e2.t1 && e1.curve == e2.curve) {
                     continue;
                 }
                 let at = |v: crate::topo::VertexId| b.vertices[v.ix()].point;

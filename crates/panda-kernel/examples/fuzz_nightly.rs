@@ -162,8 +162,11 @@ fn main() {
                     }
                     Ok(None) => t.skipped += 1,
                     Ok(Some((Outcome::Ok, _))) => t.ok += 1,
-                    Ok(Some((Outcome::Refused(why), _))) => {
+                    Ok(Some((Outcome::Refused(why), what))) => {
                         t.refused += 1;
+                        if std::env::var_os("PANDA_FUZZ_WHY").is_some() {
+                            eprintln!("  refused {id}: {why}\n    ({what})");
+                        }
                         *refusals.entry(format!("{}: {}", family.name(), kind(&why))).or_default() += 1;
                     }
                     Ok(Some((Outcome::Failed(e), what))) => {

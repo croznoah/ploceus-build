@@ -16,7 +16,7 @@
 //! gives the same faces.
 
 use crate::KernelError;
-use crate::boolean::{BoolOp, boolean};
+use crate::boolean::{BoolOp, boolean_strict as boolean};
 use crate::profile::{Profile, ProfileLoop, Seg};
 use crate::sweep::{SweepNames, loft};
 use crate::topo::{Body, CoedgeId, EdgeId, FaceId, LoopId};

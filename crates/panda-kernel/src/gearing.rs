@@ -381,7 +381,7 @@ pub fn worm(frame: &Frame, m: f64, starts: usize, d: f64, alpha: f64, len: f64, 
         };
         let path = Path::hermite_fit(&f, 0.0, TAU * turns, ra, SWEEP_TOL).map_err(KernelError::new)?;
         let ridge = crate::sweep::sweep_unchecked(&prof, &path, &SweepNames { feature, start: "runout", end: "runout" })?;
-        body = crate::boolean::boolean(&body, &ridge, crate::boolean::BoolOp::Union)?;
+        body = crate::boolean::boolean_strict(&body, &ridge, crate::boolean::BoolOp::Union)?;
     }
     Ok(body)
 }

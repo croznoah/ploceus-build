@@ -12,7 +12,7 @@
 //! Tools along a tangent chain of edges meet on shared end planes and merge cleanly. Tools
 //! of edges meeting at a sharp corner overlap there, and the corner is what both cut.
 
-use crate::boolean::{BoolOp, boolean, boolean_touching};
+use crate::boolean::{BoolOp, boolean_strict as boolean, boolean_touching};
 use crate::rollball::Size;
 use crate::extrude::{ExtrudeNames, extrude};
 use crate::revolve::{RevolveNames, revolve};

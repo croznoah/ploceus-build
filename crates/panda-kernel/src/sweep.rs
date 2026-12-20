@@ -1289,7 +1289,7 @@ fn thread_uncached(axis: &Frame, d: f64, pitch: f64, core: (f64, f64), ridge: (f
     // Not a frame along the path (the outline stays in the axial half-plane), so build the
     // surfaces directly: P + x X + y Y with x the radius and y the height.
     let ridge = sweep_unchecked(&prof, &path, &SweepNames { feature, start: "runout", end: "runout" })?;
-    crate::boolean::boolean(&core, &ridge, crate::boolean::BoolOp::Union)
+    crate::boolean::boolean_strict(&core, &ridge, crate::boolean::BoolOp::Union)
 }
 
 /// `sweep` without the bend check (a screw motion is not a frame along its path).

@@ -103,6 +103,7 @@ pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
         .collect();
     // Shared edge samples: (t, mesh index) from t0 to t1 inclusive.
     let mut edge_ts: Vec<Vec<f64>> = b.edges.iter().map(|e| e.curve.sample_params(e.t0, e.t1, params.chord_tol, params.max_angle)).collect();
+    twin_samples(b, &mut edge_ts);
     match_cusp_samples(b, &mut edge_ts, params);
     crate::mesh_gap::refine_close_samples(b, &mut edge_ts, params);
     let edge_samples: Vec<Vec<(f64, u32)>> = b
@@ -149,6 +150,26 @@ pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
         }
     }
     mesh
+}
+
+/// Two edges between the same two vertices (where solids touch along a line, each keeps its
+/// own copy of the edge): a chord straight from one vertex to the other would be one mesh edge
+/// for both, shared by four triangles. Each gets a sample of its own in the middle.
+fn twin_samples(b: &Body, ts: &mut [Vec<f64>]) {
+    let mut ends: HashMap<(u32, u32), u32> = HashMap::new();
+    for e in &b.edges {
+        if e.start != e.end {
+            *ends.entry((e.start.0.min(e.end.0), e.start.0.max(e.end.0))).or_default() += 1;
+        }
+    }
+    if ends.values().all(|&n| n < 2) {
+        return;
+    }
+    for (e, t) in b.edges.iter().zip(ts.iter_mut()) {
+        if e.start != e.end && t.len() == 2 && ends[&(e.start.0.min(e.end.0), e.start.0.max(e.end.0))] > 1 {
+            t.insert(1, 0.5 * (t[0] + t[1]));
+        }
+    }
 }
 
 /// Where two edges of one face leave a vertex in the same direction (a cusp: curves tangent
