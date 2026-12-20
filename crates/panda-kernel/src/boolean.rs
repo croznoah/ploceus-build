@@ -1666,6 +1666,9 @@ fn boxes_meet(a: &(Vec3, Vec3), b: &(Vec3, Vec3)) -> bool {
 /// Intervals of curve `c` lying on both faces.
 fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
     let mut ts = Vec::new();
+    // Breaks where the curve grazes an edge: placed badly along the curve (a curve tangent
+    // to an edge meets it within round-off of the surfaces over a long stretch).
+    let mut grazing: Vec<f64> = Vec::new();
     let cbox = match c {
         Curve::Section(_) => Some(quick_box(c, 0.0, TAU)),
         Curve::Spline(sp) => {
@@ -1710,6 +1713,11 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
             for (s, t) in if along { Vec::new() } else { intersect::curves_near(c, ec, eb) } {
                 if rep_in(&ec, t, e0, e1, param_eps(&ec)).is_some() {
                     ts.push(s);
+                    // How squarely the curve crosses the edge there (0: grazing).
+                    let cross = c.deriv(s).try_normalized().zip(ec.deriv(t).try_normalized()).map_or(1.0, |(a, b)| a.cross(b).length());
+                    if cross < GRAZING {
+                        grazing.push(s);
+                    }
                 }
             }
             for p in [ec.eval(e0), ec.eval(e1)] {
@@ -1740,6 +1748,26 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
     ts.sort_by(f64::total_cmp);
     let eps = param_eps(c) * 0.01;
     ts.dedup_by(|a, b| (*a - *b).abs() <= eps);
+    // A grazing break next to a square one is the same point, badly placed: the square one
+    // stands (the piece between them would be a sliver of the march's error).
+    if !grazing.is_empty() && ts.len() > 1 {
+        let is_grazing = |t: f64| grazing.iter().any(|&g| (g - t).abs() <= eps);
+        let mut keep = vec![true; ts.len()];
+        for k in 0..ts.len() {
+            if !is_grazing(ts[k]) {
+                continue;
+            }
+            let near_square = [k.wrapping_sub(1), k + 1].iter().any(|&j| j < ts.len() && !is_grazing(ts[j]) && c.eval(ts[j]).distance(c.eval(ts[k])) <= GRAZING_GAP);
+            if near_square {
+                keep[k] = false;
+            }
+        }
+        let mut k = 0;
+        ts.retain(|_| {
+            k += 1;
+            keep[k - 1]
+        });
+    }
     if periodic && ts.len() > 1 && (ts[0] + TAU - ts[ts.len() - 1]).abs() <= eps {
         ts.pop();
     }
@@ -1789,6 +1817,11 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
         })
         .collect()
 }
+
+/// Sine of the angle below which a curve meeting an edge grazes it.
+const GRAZING: f64 = 0.05;
+/// A grazing break this close (mm) to a square one is taken for it.
+const GRAZING_GAP: f64 = 1e-3;
 
 /// Point-in-solid by ray parity against the faces of one body.
 fn point_inside(faces: &[FaceData], p: Vec3) -> Result<bool, KernelError> {
