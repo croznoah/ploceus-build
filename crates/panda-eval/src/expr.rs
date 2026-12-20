@@ -1247,10 +1247,14 @@ impl Args {
                 if v >= 1.0 && v.fract() == 0.0 && v <= 10_000.0 {
                     Ok(v as usize)
                 } else {
-                    Err(err("E0328", format!("`{name}` must be a whole number of at least 1 (got {})", trim(v)), s))
+                    Err(Fail::D(Diag::error("E0328", format!("`{name}` must be a whole number of at least 1 (got {})", trim(v)), s).fix(if v >= 1.0 && v <= 10_000.0 {
+                        format!("a count is not rounded for you: give it its own whole-number `param` (`param {name}_count = {} in 1..{}`) and work the spacing out from it, or make the length a whole multiple of the spacing", v.round().max(1.0), (v.round() * 2.0).max(2.0))
+                    } else {
+                        "give a whole number of at least 1 (and at most 10000)".to_string()
+                    })))
                 }
             }
-            Some((v, s)) => Err(err("E0328", format!("`{name}` is a count, got {}", v.describe()), s)),
+            Some((v, s)) => Err(Fail::D(Diag::error("E0328", format!("`{name}` is a count, got {}", v.describe()), s).fix(format!("give a plain whole number, e.g. `{name}: 4` (no unit)")))),
             None => Err(Fail::D(Diag::error("E0320", format!("`{f}` needs `{name}`"), self.span).fix(format!("e.g. {f}(6, 20) for 6 points 20 mm apart")))),
         }
     }

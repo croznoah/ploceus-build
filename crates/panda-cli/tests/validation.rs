@@ -22,7 +22,7 @@ fn the_corpus_sample_builds_as_its_manifest_says_and_refuses_no_more_than_its_ba
     let (ok, text) = panda(&["corpus", "--sample", "--baseline", "--jobs", "3", "--quiet"]);
     println!("{text}");
     assert!(ok, "the corpus sample changed (a design broke, got slow or refuses more):\n{text}");
-    assert!(text.contains(" 0 broken, slow or changed"), "{text}");
+    assert!(text.lines().any(|l| l == "0 broken, slow or changed"), "{text}");
     assert!(text.contains("refused%") && text.contains("failed%"), "refusals are printed beside failures: {text}");
 }
 

@@ -97,7 +97,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let root = PathBuf::from(flag(args, "--root").unwrap_or("."));
     let has = |a: &str| args.iter().any(|x| x == a);
     let entries = manifest::parse(&std::fs::read_to_string(root.join(manifest::FILE)).unwrap_or_default());
-    let sample_names: Vec<String> = std::fs::read_to_string(root.join("corpus/ci_sample.txt")).unwrap_or_default().lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_string).collect();
+    let sample_names = super::sample_names(&root, true);
     let max: usize = flag(args, "--max").and_then(|s| s.parse().ok()).unwrap_or(40);
     let mut designs: Vec<(String, PathBuf, Vec<Ranged>, f64)> = Vec::new();
     let mut no_ranges = 0usize;

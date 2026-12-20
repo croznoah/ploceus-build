@@ -4,7 +4,7 @@
 # name	path	source	params	expect	budget_ms	note
 refs/bracket	agent-eval/refs/bracket.panda	agent-eval reference	-	valid	1000	
 refs/crosshole	agent-eval/refs/crosshole.panda	agent-eval reference	-	valid	1000	
-refs/edit	agent-eval/refs/edit.panda	agent-eval reference	board_l=50:30..80,board_w=35:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1100	
+refs/edit	agent-eval/refs/edit.panda	agent-eval reference	board_l=50:30..80,board_w=35:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1000	
 refs/enclosure	agent-eval/refs/enclosure.panda	agent-eval reference	-	valid	1000	
 refs/fillet	agent-eval/refs/fillet.panda	agent-eval reference	-	valid	1000	
 refs/plate	agent-eval/refs/plate.panda	agent-eval reference	-	valid	1000	
@@ -16,14 +16,14 @@ refs/standoff	agent-eval/refs/standoff.panda	agent-eval reference	-	valid	1000
 refs/tower	agent-eval/refs/tower.panda	agent-eval reference	-	valid	1000	
 refs2/barmount	agent-eval/refs2/barmount/design.panda	agent-eval reference	-	valid	1000	
 refs2/dice	agent-eval/refs2/dice/design.panda	agent-eval reference	w=50:40..80,h=150:100..200,wall=2.5:1.6..4,slope=35:25..50	valid	1000	
-refs2/drawer	agent-eval/refs2/drawer/design.panda	agent-eval reference	-	valid	1100	
-refs2/enc	agent-eval/refs2/enc/design.panda	agent-eval reference	-	valid	3400	
-refs2/gearbox	agent-eval/refs2/gearbox/design.panda	agent-eval reference	-	valid	1600	
+refs2/drawer	agent-eval/refs2/drawer/design.panda	agent-eval reference	-	valid	1000	
+refs2/enc	agent-eval/refs2/enc/design.panda	agent-eval reference	-	valid	2200	
+refs2/gearbox	agent-eval/refs2/gearbox/design.panda	agent-eval reference	-	valid	2400	
 refs2/hook	agent-eval/refs2/hook/design.panda	agent-eval reference	-	valid	1000	
-refs2/junk	agent-eval/refs2/junk/design.panda	agent-eval reference	w=200:160..240,d=130:110..160,h=70:50..90	valid	6200	
+refs2/junk	agent-eval/refs2/junk/design.panda	agent-eval reference	w=200:160..240,d=130:110..160,h=70:50..90	valid	5600	
 refs2/rod	agent-eval/refs2/rod/design.panda	agent-eval reference	rod_d=25:10..40,reach=60:30..120	valid	1000	
 refs2/spice	agent-eval/refs2/spice/design.panda	agent-eval reference	width=200:150..300,depth=70:55..100,lip_h=12:8..20	valid	1000	
-refs2/toy	agent-eval/refs2/toy/design.panda	agent-eval reference	-	valid	3400	
+refs2/toy	agent-eval/refs2/toy/design.panda	agent-eval reference	-	valid	1000	
 refs2/tray	agent-eval/refs2/tray/design.panda	agent-eval reference	len=150:80..250,wid=90:50..150,ht=30:15..60,wall=2:1.2..4	valid	1000	
 new/bag_clip	corpus/new/bag_clip.panda	written for the corpus	l=80:50..120,jaw=6:4..9,t=8:6..12	valid	1000	
 new/battery_holder	corpus/new/battery_holder.panda	written for the corpus	cols=4:2..8,rows=2:1..4,cell_d=14.5:10.5..18.5,pitch=17:13..22	valid	1000	
@@ -48,7 +48,7 @@ new/gear_pair2	corpus/new/gear_pair2.panda	written for the corpus	m=1.5:1..2.5,z
 new/headphone_hook	corpus/new/headphone_hook.panda	written for the corpus	desk_t=25:15..40,w=30:20..40,depth=50:35..70	valid	1000	
 new/hex_key_holder	corpus/new/hex_key_holder.panda	written for the corpus	n=7:4..9,pitch=11:9..15,h=25:15..40	valid	1000	
 new/hinge_pin	corpus/new/hinge_pin.panda	written for the corpus	leaf_w=30:20..45,leaf_h=40:30..60,t=3:2..5,pin_d=3:2..5	valid	1000	
-new/hook_wall	corpus/new/hook_wall.panda	written for the corpus	plate_h=60:40..90,reach=35:20..60,arm_t=6:4..10,width=18:12..30	valid	4200	
+new/hook_wall	corpus/new/hook_wall.panda	written for the corpus	plate_h=60:40..90,reach=35:20..60,arm_t=6:4..10,width=18:12..30	valid	2300	
 new/hose_adapter	corpus/new/hose_adapter.panda	written for the corpus	d_big=35:25..50,d_small=25:15..35,wall=2:1.6..3.5,l=30:20..50	valid	1000	
 new/key_hook_rack	corpus/new/key_hook_rack.panda	written for the corpus	n=5:3..8,pitch=30:22..40	valid	1000	
 new/knob_d_shaft	corpus/new/knob_d_shaft.panda	written for the corpus	d=30:18..50,h=16:10..28,shaft_d=6:3..8	valid	1700	
@@ -67,39 +67,40 @@ new/pulley	corpus/new/pulley.panda	written for the corpus	d=40:25..70,bore=5:3..
 new/rod_end_cap	corpus/new/rod_end_cap.panda	written for the corpus	tube_id=22:12..40,depth=15:8..25	valid	1000	
 new/ruler	corpus/new/ruler.panda	written for the corpus	l=100:50..200,w=20:15..30,t=2.4:1.6..4	valid	1000	
 new/sd_card_box	corpus/new/sd_card_box.panda	written for the corpus	n=6:2..12,pitch=5:4..8	valid	1000	
-new/shelf_bracket	corpus/new/shelf_bracket.panda	written for the corpus	arm_l=120:80..200,plate_h=100:70..160,w=25:18..40,t=6:4..10	valid	18500	
+new/shelf_bracket	corpus/new/shelf_bracket.panda	written for the corpus	arm_l=120:80..200,plate_h=100:70..160,w=25:18..40,t=6:4..10	valid	16000	
 new/soap_holder	corpus/new/soap_holder.panda	written for the corpus	l=110:80..140,w=75:55..100	valid	1000	
 new/spool_holder	corpus/new/spool_holder.panda	written for the corpus	bore=8:6..12,axle_d=30:20..55,length=75:50..100,flange_d=70:50..90	valid	1000	
 new/spray_nozzle	corpus/new/spray_nozzle.panda	written for the corpus	d_in=16:12..20,d_out=4:2..8,l=50:35..80	valid	1000	
 new/standoff	corpus/new/standoff.panda	written for the corpus	h=12:5..30,af=6:5..8	valid	1000	
 new/tablet_stand	corpus/new/tablet_stand.panda	written for the corpus	width=120:80..200,angle=65:55..75,cheek=90:70..120	valid	1000	
+new/text_label_near_edge	corpus/new/text_label_near_edge.panda	written for the corpus	label_y=7:6..7.5	invalid	1000	not exported: `plate` has a broken mesh: not closed: 3 mesh edges with a triangle on one side only (a hole in the surface), the first near (5.11, 9.06, 6) (face
 new/tool_holder	corpus/new/tool_holder.panda	written for the corpus	n=6:3..10,pitch=22:16..30,hole_d=9:6..14	valid	1000	
 new/toothbrush_holder	corpus/new/toothbrush_holder.panda	written for the corpus	n=3:1..5,pitch=25:20..35,h=60:40..90	valid	1000	
 new/vent_grille	corpus/new/vent_grille.panda	written for the corpus	d=100:70..150,slots=6:3..10,t=3:2..5	valid	1000	
 new/washer_spacer	corpus/new/washer_spacer.panda	written for the corpus	id=5.3:3.2..10.5,od=12:8..24,t=3:1..10	valid	1000	
 new/zip_tie_mount	corpus/new/zip_tie_mount.panda	written for the corpus	pad=20:15..30,tie_w=4:2.5..6	valid	1000	
-physical/fits_04	corpus/physical/fits_04.panda	physical test coupon	-	valid	1400	
-physical/fits_06	corpus/physical/fits_06.panda	physical test coupon	-	invalid	1000	not exported: `plate` has a broken mesh: not closed: 3 mesh edges with a triangle on one side only (a hole in the surface), the first near (5.11, 9.06, 6) (face
+physical/fits_04	corpus/physical/fits_04.panda	physical test coupon	-	valid	1000	
+physical/fits_06	corpus/physical/fits_06.panda	physical test coupon	-	valid	1000	
 physical/hinge_coupon	corpus/physical/hinge_coupon.panda	physical test coupon	-	valid	1000	
 physical/hook_load	corpus/physical/hook_load.panda	physical test coupon	-	valid	1000	
 physical/overhangs	corpus/physical/overhangs.panda	physical test coupon	-	valid	1000	
 physical/snap_coupon	corpus/physical/snap_coupon.panda	physical test coupon	-	valid	1000	
 physical/snap_gentle	corpus/physical/snap_gentle.panda	physical test coupon	-	valid	1000	
 runs/asm1/a-drawer	corpus/runs/asm1/a-drawer.panda	agent-eval/runs/asm1/a-drawer.panda (claude-sonnet-5-5)	travel=65:60..75	valid	1000	
-runs/asm1/a-hinged-box	corpus/runs/asm1/a-hinged-box.panda	agent-eval/runs/asm1/a-hinged-box.panda (claude-sonnet-5-5)	-	valid	2000	
+runs/asm1/a-hinged-box	corpus/runs/asm1/a-hinged-box.panda	agent-eval/runs/asm1/a-hinged-box.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/asm1/a-remote-dock	corpus/runs/asm1/a-remote-dock.panda	agent-eval/runs/asm1/a-remote-dock.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/asm1/a-screwed-case	corpus/runs/asm1/a-screwed-case.panda	agent-eval/runs/asm1/a-screwed-case.panda (claude-sonnet-5-5)	wall_t=2:1.6..4	valid	1000	
 runs/asm2/a-hinged-box	corpus/runs/asm2/a-hinged-box.panda	agent-eval/runs/asm2/a-hinged-box.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/asm2/b-drawer-edit	corpus/runs/asm2/b-drawer-edit.panda	agent-eval/runs/asm2/b-drawer-edit.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/asm2/b-glasses-case	corpus/runs/asm2/b-glasses-case.panda	agent-eval/runs/asm2/b-glasses-case.panda (claude-sonnet-5-5)	-	valid	1200	
+runs/asm2/b-glasses-case	corpus/runs/asm2/b-glasses-case.panda	agent-eval/runs/asm2/b-glasses-case.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/asm2/b-sketch-bracket	corpus/runs/asm2/b-sketch-bracket.panda	agent-eval/runs/asm2/b-sketch-bracket.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/b1/h-edit-enclosure	corpus/runs/b1/h-edit-enclosure.panda	agent-eval/runs/b1/h-edit-enclosure.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:1..6,post_h=4:2..8	valid	1800	
+runs/b1/h-edit-enclosure	corpus/runs/b1/h-edit-enclosure.panda	agent-eval/runs/b1/h-edit-enclosure.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:1..6,post_h=4:2..8	valid	1000	
 runs/b1/h-mug	corpus/runs/b1/h-mug.panda	agent-eval/runs/b1/h-mug.panda (claude-sonnet-5-5)	d=80:70..95,h=95:80..120,wall=3:2..5	valid	1000	
 runs/b1/h-phonestand	corpus/runs/b1/h-phonestand.panda	agent-eval/runs/b1/h-phonestand.panda (claude-sonnet-5-5)	body_w=150:120..170,body_d=70:55..90,body_h=26:22..45,slot_t=14:9..18,slot_depth=18:15..30,lean=20:10..30	valid	1000	
 runs/b1/h-rpi	corpus/runs/b1/h-rpi.panda	agent-eval/runs/b1/h-rpi.panda (claude-sonnet-5-5)	wall=2:1.6..4,floor=2:1.6..4,standoff=5:3..8,body_h=26:16..30	valid	1000	
 runs/b1/h-soapdish	corpus/runs/b1/h-soapdish.panda	agent-eval/runs/b1/h-soapdish.panda (claude-sonnet-5-5)	len=110:90..140,wid=80:65..110,wall=4:2..6	valid	1000	
-runs/b2/h-edit-enclosure	corpus/runs/b2/h-edit-enclosure.panda	agent-eval/runs/b2/h-edit-enclosure.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1200	
-runs/b2/h-edit-organizer	corpus/runs/b2/h-edit-organizer.panda	agent-eval/runs/b2/h-edit-organizer.panda (claude-sonnet-5-5)	pitch=50:40..60,bore=28:20..32,depth=80:40..90	valid	1900	
+runs/b2/h-edit-enclosure	corpus/runs/b2/h-edit-enclosure.panda	agent-eval/runs/b2/h-edit-enclosure.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1000	
+runs/b2/h-edit-organizer	corpus/runs/b2/h-edit-organizer.panda	agent-eval/runs/b2/h-edit-organizer.panda (claude-sonnet-5-5)	pitch=50:40..60,bore=28:20..32,depth=80:40..90	valid	1000	
 runs/b2/h-hook	corpus/runs/b2/h-hook.panda	agent-eval/runs/b2/h-hook.panda (claude-sonnet-5-5)	width=30:20..50	valid	1000	
 runs/b2/h-phonestand	corpus/runs/b2/h-phonestand.panda	agent-eval/runs/b2/h-phonestand.panda (claude-sonnet-5-5)	width=100:80..140	valid	1000	
 runs/b2/h-rpi	corpus/runs/b2/h-rpi.panda	agent-eval/runs/b2/h-rpi.panda (claude-sonnet-5-5)	wall=2:1.6..4,floor_t=2:1.6..4,standoff=5:3..8,clr=0.5:0.2..1,wall_h=14:10..25	valid	1000	
@@ -109,17 +110,17 @@ runs/b3/h-hexkeys	corpus/runs/b3/h-hexkeys.panda	agent-eval/runs/b3/h-hexkeys.pa
 runs/b3/h-knob	corpus/runs/b3/h-knob.panda	agent-eval/runs/b3/h-knob.panda (claude-sonnet-5-5)	shaft_d=6:4..10,flat_to=5.2:4..6,h=18:12..30	valid	1000	
 runs/b3/h-sdbox	corpus/runs/b3/h-sdbox.panda	agent-eval/runs/b3/h-sdbox.panda (claude-sonnet-5-5)	wall=2:1.6..4,cav_w=33:30..60,cav_d=25:22..50,cav_h=11:9..30	valid	1000	
 runs/b4-opus/h-cableclip	corpus/runs/b4-opus/h-cableclip.panda	agent-eval/runs/b4-opus/h-cableclip.panda (claude-opus-5-5)	cable_d=5.5:3.5..8,mouth=3.6:2.5..6,pitch=10:8..16,plate_t=2.5:2..4,wall=1.5:1.2..2.5	valid	1000	
-runs/b4-opus/h-edit-enclosure	corpus/runs/b4-opus/h-edit-enclosure.panda	agent-eval/runs/b4-opus/h-edit-enclosure.panda (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=4:1..6,foot_r=2.5:0.5..3,lid_r=1.2:0.5..1.3,vent_w=2:1.5..3,vent_l=30:10..40,seam=0.6:0.2..1,post_h=4:2..8,ear_w=24:16..40,ear_l=12:10..20,ear_t=4:3..6	valid	1700	
-runs/b4-opus/h-knob	corpus/runs/b4-opus/h-knob.panda	agent-eval/runs/b4-opus/h-knob.panda (claude-opus-5-5)	knob_d=35:25..50,knob_h=20:14..30,engage=12:8..16,flutes=24:12..36,flute_d=3:2..4	valid	3100	
+runs/b4-opus/h-edit-enclosure	corpus/runs/b4-opus/h-edit-enclosure.panda	agent-eval/runs/b4-opus/h-edit-enclosure.panda (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=4:1..6,foot_r=2.5:0.5..3,lid_r=1.2:0.5..1.3,vent_w=2:1.5..3,vent_l=30:10..40,seam=0.6:0.2..1,post_h=4:2..8,ear_w=24:16..40,ear_l=12:10..20,ear_t=4:3..6	valid	1000	
+runs/b4-opus/h-knob	corpus/runs/b4-opus/h-knob.panda	agent-eval/runs/b4-opus/h-knob.panda (claude-opus-5-5)	knob_d=35:25..50,knob_h=20:14..30,engage=12:8..16,flutes=24:12..36,flute_d=3:2..4	valid	3300	
 runs/b4-opus/h-phonestand	corpus/runs/b4-opus/h-phonestand.panda	agent-eval/runs/b4-opus/h-phonestand.panda (claude-opus-5-5)	width=80:50..120,base_t=6:4..10	valid	1000	
 runs/b4-opus/h-rpi	corpus/runs/b4-opus/h-rpi.panda	agent-eval/runs/b4-opus/h-rpi.panda (claude-opus-5-5)	wall=2:1.6..4,clear=1:0.5..2,wall_h=18:12..30	valid	1000	
 runs/b5/h-funnel	corpus/runs/b5/h-funnel.panda	agent-eval/runs/b5/h-funnel.panda (claude-sonnet-5-5)	spout_d=28:15..40,top_d=90:50..140,wall=1.6:1.6..4	valid	1000	
 runs/b5/h-lego	corpus/runs/b5/h-lego.panda	agent-eval/runs/b5/h-lego.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/b5/h-mug	corpus/runs/b5/h-mug.panda	agent-eval/runs/b5/h-mug.panda (claude-sonnet-5-5)	od=80:70..95,h=95:80..110,wall=3:2..5,floor_t=5:3..8	valid	3200	
+runs/b5/h-mug	corpus/runs/b5/h-mug.panda	agent-eval/runs/b5/h-mug.panda (claude-sonnet-5-5)	od=80:70..95,h=95:80..110,wall=3:2..5,floor_t=5:3..8	valid	1000	
 runs/b5/h-pencilcup	corpus/runs/b5/h-pencilcup.panda	agent-eval/runs/b5/h-pencilcup.panda (claude-sonnet-5-5)	af=80:60..120,h=100:60..150,wall=3:1.6..6	valid	1000	
-runs/b5/h-planter	corpus/runs/b5/h-planter.panda	agent-eval/runs/b5/h-planter.panda (claude-sonnet-5-5)	pot_d=80:50..120,pot_h=70:40..120,wall=3:1.6..5	valid	1400	
-runs/b6/h-drawerpull	corpus/runs/b6/h-drawerpull.panda	agent-eval/runs/b6/h-drawerpull.panda (claude-sonnet-5-5)	spacing=96:64..192,post_h=32:28..50,bar_d=12:10..16	valid	1400	
-runs/b6/h-edit-organizer	corpus/runs/b6/h-edit-organizer.panda	agent-eval/runs/b6/h-edit-organizer.panda (claude-sonnet-5-5)	cw=37:25..60,cd=42:25..70,wall=2:1.6..4,floor_t=3:2..6,h=90:60..120	refused:E0520	5400	E0520 organizer.r: the result would have zero thickness along an edge near (0.000, -22.000, 90.000); fix: there, `body` and `mid_cell` are less than 3 mm apart
+runs/b5/h-planter	corpus/runs/b5/h-planter.panda	agent-eval/runs/b5/h-planter.panda (claude-sonnet-5-5)	pot_d=80:50..120,pot_h=70:40..120,wall=3:1.6..5	valid	1000	
+runs/b6/h-drawerpull	corpus/runs/b6/h-drawerpull.panda	agent-eval/runs/b6/h-drawerpull.panda (claude-sonnet-5-5)	spacing=96:64..192,post_h=32:28..50,bar_d=12:10..16	valid	1000	
+runs/b6/h-edit-organizer	corpus/runs/b6/h-edit-organizer.panda	agent-eval/runs/b6/h-edit-organizer.panda (claude-sonnet-5-5)	cw=37:25..60,cd=42:25..70,wall=2:1.6..4,floor_t=3:2..6,h=90:60..120	refused:E0520	3500	E0520 organizer.r: the result would have zero thickness along an edge near (0.000, -22.000, 90.000); fix: there, `body` and `mid_cell` are less than 3 mm apart
 runs/b6/h-funnel	corpus/runs/b6/h-funnel.panda	agent-eval/runs/b6/h-funnel.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/b6/h-hook	corpus/runs/b6/h-hook.panda	agent-eval/runs/b6/h-hook.panda (claude-sonnet-5-5)	plate_h=90:70..120,arm_len=55:40..80	valid	1000	
 runs/b6/h-pencilcup	corpus/runs/b6/h-pencilcup.panda	agent-eval/runs/b6/h-pencilcup.panda (claude-sonnet-5-5)	af=80:60..120,height=100:60..150,wall=3:1.6..6,floor_t=4:2..8	valid	1000	
@@ -127,26 +128,26 @@ runs/b6/h-soapdish	corpus/runs/b6/h-soapdish.panda	agent-eval/runs/b6/h-soapdish
 runs/b7/h-cableclip	corpus/runs/b7/h-cableclip.panda	agent-eval/runs/b7/h-cableclip.panda (claude-sonnet-5-5)	pitch=14:10..20,cable_d=5.2:4..7,mouth=3.8:3..5	valid	1000	
 runs/b7/h-edit-organizer	corpus/runs/b7/h-edit-organizer.panda	agent-eval/runs/b7/h-edit-organizer.panda (claude-sonnet-5-5)	cell_w=36:20..60,cell_d=44:20..80,wall=2.4:1.6..4,floor_t=3:2..6,height=90:50..150	valid	1000	
 runs/b7/h-phonestand	corpus/runs/b7/h-phonestand.panda	agent-eval/runs/b7/h-phonestand.panda (claude-sonnet-5-5)	width=120:100..160	valid	1000	
-runs/b7/h-rpi	corpus/runs/b7/h-rpi.panda	agent-eval/runs/b7/h-rpi.panda (claude-sonnet-5-5)	wall=2:1.6..4,stand=4:3..8,floor_t=2:1.6..4	valid	1100	
+runs/b7/h-rpi	corpus/runs/b7/h-rpi.panda	agent-eval/runs/b7/h-rpi.panda (claude-sonnet-5-5)	wall=2:1.6..4,stand=4:3..8,floor_t=2:1.6..4	valid	1000	
 runs/b8/h-edit-bracket	corpus/runs/b8/h-edit-bracket.panda	agent-eval/runs/b8/h-edit-bracket.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/b8/h-edit-enclosure	corpus/runs/b8/h-edit-enclosure.panda	agent-eval/runs/b8/h-edit-enclosure.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	2500	
+runs/b8/h-edit-enclosure	corpus/runs/b8/h-edit-enclosure.panda	agent-eval/runs/b8/h-edit-enclosure.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1600	
 runs/b8/h-edit-organizer	corpus/runs/b8/h-edit-organizer.panda	agent-eval/runs/b8/h-edit-organizer.panda (claude-sonnet-5-5)	cell_w=40:25..60,cell_d=50:25..70,wall=2.4:1.6..4,height=90:50..130	valid	1000	
-runs/bb0/n-bike-box	corpus/runs/bb0/n-bike-box.panda	agent-eval/runs/bb0/n-bike-box.panda (claude-sonnet-5-5)	-	valid	1600	
+runs/bb0/n-bike-box	corpus/runs/bb0/n-bike-box.panda	agent-eval/runs/bb0/n-bike-box.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bb1/n-bike-box	corpus/runs/bb1/n-bike-box.panda	agent-eval/runs/bb1/n-bike-box.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/bb2/n-bike-box.1	corpus/runs/bb2/n-bike-box.1.panda	agent-eval/runs/bb2/n-bike-box.1.panda (claude-sonnet-5-5)	-	valid	1100	
+runs/bb2/n-bike-box.1	corpus/runs/bb2/n-bike-box.1.panda	agent-eval/runs/bb2/n-bike-box.1.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bb2/n-bike-box.2	corpus/runs/bb2/n-bike-box.2.panda	agent-eval/runs/bb2/n-bike-box.2.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bb3/n-bike-box.1	corpus/runs/bb3/n-bike-box.1.panda	agent-eval/runs/bb3/n-bike-box.1.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/bb3/n-bike-box.2	corpus/runs/bb3/n-bike-box.2.panda	agent-eval/runs/bb3/n-bike-box.2.panda (claude-sonnet-5-5)	inner_x=40:38..50,inner_y=76:70..90	valid	1400	
+runs/bb3/n-bike-box.2	corpus/runs/bb3/n-bike-box.2.panda	agent-eval/runs/bb3/n-bike-box.2.panda (claude-sonnet-5-5)	inner_x=40:38..50,inner_y=76:70..90	valid	1000	
 runs/bench1-E/cellar	corpus/runs/bench1-E/cellar.panda	agent-eval/runs/bench1-E/cellar.panda (claude-sonnet-5-5)	w=66:50..100,d=60:50..100,h=34:30..100	valid	1000	
-runs/bench1-E/kettle	corpus/runs/bench1-E/kettle.panda	agent-eval/runs/bench1-E/kettle.panda (claude-sonnet-5-5)	-	valid	7800	
+runs/bench1-E/kettle	corpus/runs/bench1-E/kettle.panda	agent-eval/runs/bench1-E/kettle.panda (claude-sonnet-5-5)	-	valid	4500	
 runs/bench1-E/napkin	corpus/runs/bench1-E/napkin.panda	agent-eval/runs/bench1-E/napkin.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/bench1-E/ray	corpus/runs/bench1-E/ray.panda	agent-eval/runs/bench1-E/ray.panda (claude-sonnet-5-5)	span=150:120..180	valid	3200	
+runs/bench1-E/ray	corpus/runs/bench1-E/ray.panda	agent-eval/runs/bench1-E/ray.panda (claude-sonnet-5-5)	span=150:120..180	valid	1700	
 runs/bench1-E/reader	corpus/runs/bench1-E/reader.panda	agent-eval/runs/bench1-E/reader.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bench1-E/roller	corpus/runs/bench1-E/roller.panda	agent-eval/runs/bench1-E/roller.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bench1-E/sail	corpus/runs/bench1-E/sail.panda	agent-eval/runs/bench1-E/sail.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bench1-E/stopper	corpus/runs/bench1-E/stopper.panda	agent-eval/runs/bench1-E/stopper.panda (claude-sonnet-5-5)	height=34:30..40	valid	1000	
 runs/bench1-F/cellar	corpus/runs/bench1-F/cellar.panda	agent-eval/runs/bench1-F/cellar.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/bench1-F/kettle	corpus/runs/bench1-F/kettle.panda	agent-eval/runs/bench1-F/kettle.panda (claude-sonnet-5-5)	-	invalid	7100	not exported: `k` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (2.16, -33.5, 54.05) (by 0.02 mm) (faces of `bod
+runs/bench1-F/kettle	corpus/runs/bench1-F/kettle.panda	agent-eval/runs/bench1-F/kettle.panda (claude-sonnet-5-5)	-	invalid	2800	not exported: `k` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (2.16, -33.5, 54.05) (by 0.02 mm) (faces of `bod
 runs/bench1-F/napkin	corpus/runs/bench1-F/napkin.panda	agent-eval/runs/bench1-F/napkin.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bench1-F/ray	corpus/runs/bench1-F/ray.panda	agent-eval/runs/bench1-F/ray.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bench1-F/reader	corpus/runs/bench1-F/reader.panda	agent-eval/runs/bench1-F/reader.panda (claude-sonnet-5-5)	-	valid	1000	
@@ -154,44 +155,44 @@ runs/bench1-F/roller	corpus/runs/bench1-F/roller.panda	agent-eval/runs/bench1-F/
 runs/bench1-F/sail	corpus/runs/bench1-F/sail.panda	agent-eval/runs/bench1-F/sail.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bench1-F/stopper	corpus/runs/bench1-F/stopper.panda	agent-eval/runs/bench1-F/stopper.panda (claude-sonnet-5-5)	height=34:30..40	valid	1000	
 runs/bench2-E/cellar	corpus/runs/bench2-E/cellar.panda	agent-eval/runs/bench2-E/cellar.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/bench2-E/kettle	corpus/runs/bench2-E/kettle.panda	agent-eval/runs/bench2-E/kettle.panda (claude-sonnet-5-5)	-	valid	5900	
+runs/bench2-E/kettle	corpus/runs/bench2-E/kettle.panda	agent-eval/runs/bench2-E/kettle.panda (claude-sonnet-5-5)	-	valid	5400	
 runs/bench2-E/napkin	corpus/runs/bench2-E/napkin.panda	agent-eval/runs/bench2-E/napkin.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/bench2-E/ray	corpus/runs/bench2-E/ray.panda	agent-eval/runs/bench2-E/ray.panda (claude-sonnet-5-5)	-	valid	4600	
+runs/bench2-E/ray	corpus/runs/bench2-E/ray.panda	agent-eval/runs/bench2-E/ray.panda (claude-sonnet-5-5)	-	valid	2100	
 runs/bench2-E/reader	corpus/runs/bench2-E/reader.panda	agent-eval/runs/bench2-E/reader.panda (claude-sonnet-5-5)	hole_d=23:20..28	valid	1000	
 runs/bench2-E/roller	corpus/runs/bench2-E/roller.panda	agent-eval/runs/bench2-E/roller.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bench2-E/sail	corpus/runs/bench2-E/sail.panda	agent-eval/runs/bench2-E/sail.panda (claude-sonnet-5-5)	height=65:55..80	valid	1000	
 runs/bench2-E/stopper	corpus/runs/bench2-E/stopper.panda	agent-eval/runs/bench2-E/stopper.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bench2-F/cellar	corpus/runs/bench2-F/cellar.panda	agent-eval/runs/bench2-F/cellar.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/bench2-F/kettle	corpus/runs/bench2-F/kettle.panda	agent-eval/runs/bench2-F/kettle.panda (claude-sonnet-5-5)	-	valid	3400	
+runs/bench2-F/kettle	corpus/runs/bench2-F/kettle.panda	agent-eval/runs/bench2-F/kettle.panda (claude-sonnet-5-5)	-	valid	2400	
 runs/bench2-F/napkin	corpus/runs/bench2-F/napkin.panda	agent-eval/runs/bench2-F/napkin.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/bench2-F/ray	corpus/runs/bench2-F/ray.panda	agent-eval/runs/bench2-F/ray.panda (claude-sonnet-5-5)	-	valid	1500	
+runs/bench2-F/ray	corpus/runs/bench2-F/ray.panda	agent-eval/runs/bench2-F/ray.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bench2-F/reader	corpus/runs/bench2-F/reader.panda	agent-eval/runs/bench2-F/reader.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bench2-F/roller	corpus/runs/bench2-F/roller.panda	agent-eval/runs/bench2-F/roller.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bench2-F/sail	corpus/runs/bench2-F/sail.panda	agent-eval/runs/bench2-F/sail.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bench2-F/stopper	corpus/runs/bench2-F/stopper.panda	agent-eval/runs/bench2-F/stopper.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/big1/m-brackets	corpus/runs/big1/m-brackets.panda	agent-eval/runs/big1/m-brackets.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/big1/m-desk-system	corpus/runs/big1/m-desk-system.panda	agent-eval/runs/big1/m-desk-system.panda (claude-sonnet-5-5)	plug_d=14:10..20,plug_h=8:5..12,fit=0.3:0.2..0.5,base_t=10:8..16	valid	1800	
+runs/big1/m-desk-system	corpus/runs/big1/m-desk-system.panda	agent-eval/runs/big1/m-desk-system.panda (claude-sonnet-5-5)	plug_d=14:10..20,plug_h=8:5..12,fit=0.3:0.2..0.5,base_t=10:8..16	valid	1000	
 runs/big1/m-library	corpus/runs/big1/m-library/design.panda	agent-eval/runs/big1/m-library.panda (claude-sonnet-5-5)	board=50:30..80,wall=2:1.6..4,gap=11:8..20,depth=20:12..40	valid	1000	
-runs/big1/m-quad-frame	corpus/runs/big1/m-quad-frame.panda	agent-eval/runs/big1/m-quad-frame.panda (claude-sonnet-5-5)	-	valid	1600	
-runs/big1/m-two-boxes	corpus/runs/big1/m-two-boxes.panda	agent-eval/runs/big1/m-two-boxes.panda (claude-sonnet-5-5)	wall=2.4:1.6..4,floor_t=2.4:1.6..4,post_h=5:3..10,free=7:5..12,foot_h=1.5:1..3,cav_h=20:12..30,corner_r=3:2..6	valid	1800	
+runs/big1/m-quad-frame	corpus/runs/big1/m-quad-frame.panda	agent-eval/runs/big1/m-quad-frame.panda (claude-sonnet-5-5)	-	valid	1000	
+runs/big1/m-two-boxes	corpus/runs/big1/m-two-boxes.panda	agent-eval/runs/big1/m-two-boxes.panda (claude-sonnet-5-5)	wall=2.4:1.6..4,floor_t=2.4:1.6..4,post_h=5:3..10,free=7:5..12,foot_h=1.5:1..3,cav_h=20:12..30,corner_r=3:2..6	valid	1000	
 runs/big2/m-brackets	corpus/runs/big2/m-brackets.panda	agent-eval/runs/big2/m-brackets.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/big2/m-desk-system	corpus/runs/big2/m-desk-system.panda	agent-eval/runs/big2/m-desk-system.panda (claude-sonnet-5-5)	-	valid	1200	
-runs/big2/m-library	corpus/runs/big2/m-library/design.panda	agent-eval/runs/big2/m-library.panda (claude-sonnet-5-5)	wall=2:1.6..4,floor_t=2:1.6..4,post_h=5:3..10,boxh=22:18..40	valid	1300	
-runs/big2/m-quad-frame	corpus/runs/big2/m-quad-frame.panda	agent-eval/runs/big2/m-quad-frame.panda (claude-sonnet-5-5)	-	valid	1100	
-runs/big2/m-two-boxes	corpus/runs/big2/m-two-boxes.panda	agent-eval/runs/big2/m-two-boxes.panda (claude-sonnet-5-5)	wall=2.4:1.6..4,floor_t=2:1.6..4,foot_h=2:1..4,margin=6:5.5..10,standoff=5:3..10,cav_depth=16:10..30,corner_r=3:2..6	valid	1800	
+runs/big2/m-desk-system	corpus/runs/big2/m-desk-system.panda	agent-eval/runs/big2/m-desk-system.panda (claude-sonnet-5-5)	-	valid	1000	
+runs/big2/m-library	corpus/runs/big2/m-library/design.panda	agent-eval/runs/big2/m-library.panda (claude-sonnet-5-5)	wall=2:1.6..4,floor_t=2:1.6..4,post_h=5:3..10,boxh=22:18..40	valid	1000	
+runs/big2/m-quad-frame	corpus/runs/big2/m-quad-frame.panda	agent-eval/runs/big2/m-quad-frame.panda (claude-sonnet-5-5)	-	valid	1000	
+runs/big2/m-two-boxes	corpus/runs/big2/m-two-boxes.panda	agent-eval/runs/big2/m-two-boxes.panda (claude-sonnet-5-5)	wall=2.4:1.6..4,floor_t=2:1.6..4,foot_h=2:1..4,margin=6:5.5..10,standoff=5:3..10,cav_depth=16:10..30,corner_r=3:2..6	valid	1000	
 runs/big3/m-brackets	corpus/runs/big3/m-brackets.panda	agent-eval/runs/big3/m-brackets.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/big3/m-desk-system	corpus/runs/big3/m-desk-system.panda	agent-eval/runs/big3/m-desk-system.panda (claude-sonnet-5-5)	base_h=12:10..20,plug_d=20:12..24,plug_h=8:5..10	valid	2200	
+runs/big3/m-desk-system	corpus/runs/big3/m-desk-system.panda	agent-eval/runs/big3/m-desk-system.panda (claude-sonnet-5-5)	base_h=12:10..20,plug_d=20:12..24,plug_h=8:5..10	valid	1000	
 runs/big3/m-library	corpus/runs/big3/m-library/design.panda	agent-eval/runs/big3/m-library.panda (claude-sonnet-5-5)	wall=2:1.6..4,floor_t=2.5:2..4,height=20:15..40,post_h=5:3..10,lid_t=2:1.6..4	valid	1000	
 runs/big3/m-quad-frame	corpus/runs/big3/m-quad-frame.panda	agent-eval/runs/big3/m-quad-frame.panda (claude-sonnet-5-5)	t=4:3..6,diag=150:100..250,arm_w=10:8..14	valid	1000	
-runs/big3/m-two-boxes	corpus/runs/big3/m-two-boxes.panda	agent-eval/runs/big3/m-two-boxes.panda (claude-sonnet-5-5)	wall=2.4:1.6..4,floor_t=2.4:1.6..4,cav_h=14:10..30,lid_t=2.4:1.6..4,corner_r=4:2..8	valid	2000	
+runs/big3/m-two-boxes	corpus/runs/big3/m-two-boxes.panda	agent-eval/runs/big3/m-two-boxes.panda (claude-sonnet-5-5)	wall=2.4:1.6..4,floor_t=2.4:1.6..4,cav_h=14:10..30,lid_t=2.4:1.6..4,corner_r=4:2..8	valid	1000	
 runs/big4/m-brackets	corpus/runs/big4/m-brackets.panda	agent-eval/runs/big4/m-brackets.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/big4/m-desk-system	corpus/runs/big4/m-desk-system.panda	agent-eval/runs/big4/m-desk-system.panda (claude-sonnet-5-5)	tray_h=12:10..20,pitch=48:40..60,sock_d=20:15..30,sock_depth=8:5..10	valid	1400	
-runs/big4/m-library	corpus/runs/big4/m-library/design.panda	agent-eval/runs/big4/m-library.panda (claude-sonnet-5-5)	wall=2:1.6..4,floor_t=2.5:2..4,cav_h=18:12..30,post_h=5:3..8	valid	1100	
+runs/big4/m-desk-system	corpus/runs/big4/m-desk-system.panda	agent-eval/runs/big4/m-desk-system.panda (claude-sonnet-5-5)	tray_h=12:10..20,pitch=48:40..60,sock_d=20:15..30,sock_depth=8:5..10	valid	1500	
+runs/big4/m-library	corpus/runs/big4/m-library/design.panda	agent-eval/runs/big4/m-library.panda (claude-sonnet-5-5)	wall=2:1.6..4,floor_t=2.5:2..4,cav_h=18:12..30,post_h=5:3..8	valid	1000	
 runs/big4/m-quad-frame	corpus/runs/big4/m-quad-frame.panda	agent-eval/runs/big4/m-quad-frame.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/big4/m-two-boxes	corpus/runs/big4/m-two-boxes.panda	agent-eval/runs/big4/m-two-boxes.panda (claude-sonnet-5-5)	wall=2:1.6..4,gap=8:6..12,foot_h=3:2..5,standoff=5:3..8,corner_r=4:3..6,cav_depth=18:14..30	valid	1600	
+runs/big4/m-two-boxes	corpus/runs/big4/m-two-boxes.panda	agent-eval/runs/big4/m-two-boxes.panda (claude-sonnet-5-5)	wall=2:1.6..4,gap=8:6..12,foot_h=3:2..5,standoff=5:3..8,corner_r=4:3..6,cav_depth=18:14..30	valid	1500	
 runs/ck1/d-pen-cup	corpus/runs/ck1/d-pen-cup.panda	agent-eval/runs/ck1/d-pen-cup.panda (claude-sonnet-5-5)	af=80:60..120,height=100:60..160,wall=3:1.6..6,floor_t=3:2..8	valid	1000	
 runs/ck1/d-sd-tray	corpus/runs/ck1/d-sd-tray.panda	agent-eval/runs/ck1/d-sd-tray.panda (claude-sonnet-5-5)	n=12:1..24,wall=1.6:1.2..3	valid	1000	
-runs/ck1/d-spice-jar	corpus/runs/ck1/d-spice-jar.panda	agent-eval/runs/ck1/d-spice-jar.panda (claude-sonnet-5-5)	dia=45:40..60,height=65:40..90,wall=2:1.6..4	valid	31000	
+runs/ck1/d-spice-jar	corpus/runs/ck1/d-spice-jar.panda	agent-eval/runs/ck1/d-spice-jar.panda (claude-sonnet-5-5)	dia=45:40..60,height=65:40..90,wall=2:1.6..4	valid	8100	
 runs/ed1/e-bracket-slot	corpus/runs/ed1/e-bracket-slot.panda	agent-eval/runs/ed1/e-bracket-slot.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/ed1/e-plate-grid	corpus/runs/ed1/e-plate-grid.panda	agent-eval/runs/ed1/e-plate-grid.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/ed1/e-ports	corpus/runs/ed1/e-ports.panda	agent-eval/runs/ed1/e-ports.panda (claude-sonnet-5-5)	-	valid	1000	
@@ -205,179 +206,179 @@ runs/ed2/e-shelf	corpus/runs/ed2/e-shelf.panda	agent-eval/runs/ed2/e-shelf.panda
 runs/ed3/e-bracket-slot	corpus/runs/ed3/e-bracket-slot.panda	agent-eval/runs/ed3/e-bracket-slot.panda	-	valid	1000	
 runs/ed3/e-plate-grid	corpus/runs/ed3/e-plate-grid.panda	agent-eval/runs/ed3/e-plate-grid.panda	-	valid	1000	
 runs/ed3/e-ports	corpus/runs/ed3/e-ports.panda	agent-eval/runs/ed3/e-ports.panda	-	valid	1000	
-runs/ed3/e-sensor-rework	corpus/runs/ed3/e-sensor-rework.panda	agent-eval/runs/ed3/e-sensor-rework.panda	board_l=60:30..80,board_w=40:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1300	
+runs/ed3/e-sensor-rework	corpus/runs/ed3/e-sensor-rework.panda	agent-eval/runs/ed3/e-sensor-rework.panda	board_l=60:30..80,board_w=40:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1000	
 runs/ed3/e-shelf	corpus/runs/ed3/e-shelf.panda	agent-eval/runs/ed3/e-shelf.panda	-	valid	1000	
 runs/ed3/e-standoffs	corpus/runs/ed3/e-standoffs.panda	agent-eval/runs/ed3/e-standoffs.panda	af=7:5.5..12	valid	1000	
 runs/ed3/e-tower-strong	corpus/runs/ed3/e-tower-strong.panda	agent-eval/runs/ed3/e-tower-strong.panda	-	valid	1000	
 runs/ed4/e-bracket-slot	corpus/runs/ed4/e-bracket-slot.panda	agent-eval/runs/ed4/e-bracket-slot.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/ed4/e-plate-grid	corpus/runs/ed4/e-plate-grid.panda	agent-eval/runs/ed4/e-plate-grid.panda (claude-sonnet-5-5)	plate_x=100:50..200,plate_y=80:40..200,inset=5:3..20	valid	1000	
 runs/ed4/e-ports	corpus/runs/ed4/e-ports.panda	agent-eval/runs/ed4/e-ports.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/ed4/e-sensor-rework	corpus/runs/ed4/e-sensor-rework.panda	agent-eval/runs/ed4/e-sensor-rework.panda (claude-sonnet-5-5)	board_l=60:30..80,board_w=40:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1100	
+runs/ed4/e-sensor-rework	corpus/runs/ed4/e-sensor-rework.panda	agent-eval/runs/ed4/e-sensor-rework.panda (claude-sonnet-5-5)	board_l=60:30..80,board_w=40:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1000	
 runs/ed4/e-shelf	corpus/runs/ed4/e-shelf.panda	agent-eval/runs/ed4/e-shelf.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/ed4/e-standoffs	corpus/runs/ed4/e-standoffs.panda	agent-eval/runs/ed4/e-standoffs.panda (claude-sonnet-5-5)	af=7:5.5..12	valid	1000	
 runs/ed4/e-tower-strong	corpus/runs/ed4/e-tower-strong.panda	agent-eval/runs/ed4/e-tower-strong.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/ed5/e-bracket-slot	corpus/runs/ed5/e-bracket-slot.panda	agent-eval/runs/ed5/e-bracket-slot.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/ed5/e-plate-grid	corpus/runs/ed5/e-plate-grid.panda	agent-eval/runs/ed5/e-plate-grid.panda (claude-sonnet-5-5)	plate_l=100:40..200,plate_w=80:30..200,inset=5:3..15	valid	1000	
-runs/ed5/e-sensor-rework	corpus/runs/ed5/e-sensor-rework.panda	agent-eval/runs/ed5/e-sensor-rework.panda (claude-sonnet-5-5)	board_l=60:30..80,board_w=40:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1100	
+runs/ed5/e-sensor-rework	corpus/runs/ed5/e-sensor-rework.panda	agent-eval/runs/ed5/e-sensor-rework.panda (claude-sonnet-5-5)	board_l=60:30..80,board_w=40:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1000	
 runs/ed5/e-shelf	corpus/runs/ed5/e-shelf.panda	agent-eval/runs/ed5/e-shelf.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/ed5/e-standoffs	corpus/runs/ed5/e-standoffs.panda	agent-eval/runs/ed5/e-standoffs.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/ed5/e-tower-strong	corpus/runs/ed5/e-tower-strong.panda	agent-eval/runs/ed5/e-tower-strong.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/ff1/c-bottle	corpus/runs/ff1/c-bottle.panda	agent-eval/runs/ff1/c-bottle.panda (claude-sonnet-5-5)	base_w=40:30..60,wall=2:1.6..4	valid	5600	
-runs/ff1/c-mug	corpus/runs/ff1/c-mug.panda	agent-eval/runs/ff1/c-mug.panda (claude-sonnet-5-5)	od=86:70..100,h=80:60..100	valid	2300	
+runs/ff1/c-bottle	corpus/runs/ff1/c-bottle.panda	agent-eval/runs/ff1/c-bottle.panda (claude-sonnet-5-5)	base_w=40:30..60,wall=2:1.6..4	valid	2400	
+runs/ff1/c-mug	corpus/runs/ff1/c-mug.panda	agent-eval/runs/ff1/c-mug.panda (claude-sonnet-5-5)	od=86:70..100,h=80:60..100	valid	1000	
 runs/ff1/c-soap-edit	corpus/runs/ff1/c-soap-edit.panda	agent-eval/runs/ff1/c-soap-edit.panda (claude-sonnet-5-5)	wall=2.4:1.6..4,rib_h=5:3..8	valid	1000	
 runs/ff1/c-vase	corpus/runs/ff1/c-vase.panda	agent-eval/runs/ff1/c-vase.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/ff2/c-bottle	corpus/runs/ff2/c-bottle.panda	agent-eval/runs/ff2/c-bottle.panda (claude-sonnet-5-5)	base_w=40:30..60,wall=2:1.6..3	valid	11000	
-runs/ff2/c-jar-lid	corpus/runs/ff2/c-jar-lid.panda	agent-eval/runs/ff2/c-jar-lid.panda (claude-sonnet-5-5)	jar_d=60:50..80,body_h=38:25..60,neck_l=10:8..14,pitch=4:3..5	valid	13500	
+runs/ff2/c-bottle	corpus/runs/ff2/c-bottle.panda	agent-eval/runs/ff2/c-bottle.panda (claude-sonnet-5-5)	base_w=40:30..60,wall=2:1.6..3	valid	4800	
+runs/ff2/c-jar-lid	corpus/runs/ff2/c-jar-lid.panda	agent-eval/runs/ff2/c-jar-lid.panda (claude-sonnet-5-5)	jar_d=60:50..80,body_h=38:25..60,neck_l=10:8..14,pitch=4:3..5	valid	7900	
 runs/fi1/x-gears-edit	corpus/runs/fi1/x-gears-edit/design.panda	agent-eval/runs/fi1/x-gears-edit.panda (claude-sonnet-5-5)	z_small=14:12..60,z_large=40:12..120	valid	1000	
-runs/fi1/x-split-edit	corpus/runs/fi1/x-split-edit/design.panda	agent-eval/runs/fi1/x-split-edit.panda (claude-sonnet-5-5)	-	refused:E0904	3300	no fix line: E0904 box.tab_top: the chamfer would leave a step where a round's edge stops short (near (-37.50, -5.19, 3.60)): it is not built yet for these edge
+runs/fi1/x-split-edit	corpus/runs/fi1/x-split-edit/design.panda	agent-eval/runs/fi1/x-split-edit.panda (claude-sonnet-5-5)	-	refused:E0904	1700	no fix line: E0904 box.tab_top: the chamfer would leave a step where a round's edge stops short (near (-37.50, -5.19, 3.60)): it is not built yet for these edge
 runs/fi2/x-desk-files	corpus/runs/fi2/x-desk-files/design.panda	agent-eval/runs/fi2/x-desk-files.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/fi2/x-split-edit	corpus/runs/fi2/x-split-edit/design.panda	agent-eval/runs/fi2/x-split-edit.panda (claude-sonnet-5-5)	-	refused:E0904	2400	no fix line: E0904 box.tab_top: the chamfer would leave a step where a round's edge stops short (near (-37.50, -5.19, 3.60)): it is not built yet for these edge
-runs/fi3/x-desk-files	corpus/runs/fi3/x-desk-files/design.panda	agent-eval/runs/fi3/x-desk-files.panda (claude-sonnet-5-5)	-	valid	1700	
-runs/fi3/x-gears-edit	corpus/runs/fi3/x-gears-edit/design.panda	agent-eval/runs/fi3/x-gears-edit.panda (claude-sonnet-5-5)	z_small=14:12..60,z_large=40:20..120	valid	1200	
-runs/fi3/x-split-edit	corpus/runs/fi3/x-split-edit/design.panda	agent-eval/runs/fi3/x-split-edit.panda (claude-sonnet-5-5)	-	valid	4300	
-runs/fi4/x-split-edit	corpus/runs/fi4/x-split-edit/design.panda	agent-eval/runs/fi4/x-split-edit.panda (claude-sonnet-5-5)	-	refused:E0904	4600	no fix line: E0904 box.tab_top: the chamfer would leave a step where a round's edge stops short (near (-37.50, -5.19, 3.60)): it is not built yet for these edge
-runs/fi5/x-split-edit	corpus/runs/fi5/x-split-edit/design.panda	agent-eval/runs/fi5/x-split-edit.panda (claude-sonnet-5-5)	-	refused:E0904	1200	no fix line: E0904 box.tab_top: the chamfer would leave a step where a round's edge stops short (near (-37.50, -5.19, 3.60)): it is not built yet for these edge
-runs/fi6/x-desk-files	corpus/runs/fi6/x-desk-files/design.panda	agent-eval/runs/fi6/x-desk-files.panda (claude-sonnet-5-5)	-	valid	2100	
-runs/fi6/x-gears-edit	corpus/runs/fi6/x-gears-edit/design.panda	agent-eval/runs/fi6/x-gears-edit.panda (claude-sonnet-5-5)	z_small=14:12..60,z_large=40:12..120	valid	1400	
-runs/fi6/x-split-edit	corpus/runs/fi6/x-split-edit/design.panda	agent-eval/runs/fi6/x-split-edit.panda (claude-sonnet-5-5)	-	valid	3900	
+runs/fi2/x-split-edit	corpus/runs/fi2/x-split-edit/design.panda	agent-eval/runs/fi2/x-split-edit.panda (claude-sonnet-5-5)	-	refused:E0904	1700	no fix line: E0904 box.tab_top: the chamfer would leave a step where a round's edge stops short (near (-37.50, -5.19, 3.60)): it is not built yet for these edge
+runs/fi3/x-desk-files	corpus/runs/fi3/x-desk-files/design.panda	agent-eval/runs/fi3/x-desk-files.panda (claude-sonnet-5-5)	-	valid	1000	
+runs/fi3/x-gears-edit	corpus/runs/fi3/x-gears-edit/design.panda	agent-eval/runs/fi3/x-gears-edit.panda (claude-sonnet-5-5)	z_small=14:12..60,z_large=40:20..120	valid	1000	
+runs/fi3/x-split-edit	corpus/runs/fi3/x-split-edit/design.panda	agent-eval/runs/fi3/x-split-edit.panda (claude-sonnet-5-5)	-	valid	1800	
+runs/fi4/x-split-edit	corpus/runs/fi4/x-split-edit/design.panda	agent-eval/runs/fi4/x-split-edit.panda (claude-sonnet-5-5)	-	refused:E0904	1100	no fix line: E0904 box.tab_top: the chamfer would leave a step where a round's edge stops short (near (-37.50, -5.19, 3.60)): it is not built yet for these edge
+runs/fi5/x-split-edit	corpus/runs/fi5/x-split-edit/design.panda	agent-eval/runs/fi5/x-split-edit.panda (claude-sonnet-5-5)	-	refused:E0904	1700	no fix line: E0904 box.tab_top: the chamfer would leave a step where a round's edge stops short (near (-37.50, -5.19, 3.60)): it is not built yet for these edge
+runs/fi6/x-desk-files	corpus/runs/fi6/x-desk-files/design.panda	agent-eval/runs/fi6/x-desk-files.panda (claude-sonnet-5-5)	-	valid	1000	
+runs/fi6/x-gears-edit	corpus/runs/fi6/x-gears-edit/design.panda	agent-eval/runs/fi6/x-gears-edit.panda (claude-sonnet-5-5)	z_small=14:12..60,z_large=40:12..120	valid	1000	
+runs/fi6/x-split-edit	corpus/runs/fi6/x-split-edit/design.panda	agent-eval/runs/fi6/x-split-edit.panda (claude-sonnet-5-5)	-	valid	1600	
 runs/fl1/f-bracket-edit	corpus/runs/fl1/f-bracket-edit.panda	agent-eval/runs/fl1/f-bracket-edit.panda (claude-sonnet-5-5)	leg=60:40..100,w=30:20..60,t=5:3..8	valid	1000	
 runs/fl1/f-lamp-base	corpus/runs/fl1/f-lamp-base.panda	agent-eval/runs/fl1/f-lamp-base.panda (claude-sonnet-5-5)	bottom_d=90:60..120,top_d=40:20..80,height=60:30..100,cord_d=10:6..14	valid	1000	
-runs/fl1/f-soap-dish	corpus/runs/fl1/f-soap-dish.panda	agent-eval/runs/fl1/f-soap-dish.panda (claude-sonnet-5-5)	-	valid	12600	
+runs/fl1/f-soap-dish	corpus/runs/fl1/f-soap-dish.panda	agent-eval/runs/fl1/f-soap-dish.panda (claude-sonnet-5-5)	-	valid	3200	
 runs/fl2/f-bracket-edit	corpus/runs/fl2/f-bracket-edit.panda	agent-eval/runs/fl2/f-bracket-edit.panda (claude-sonnet-5-5)	leg=60:40..100,w=30:20..60,t=5:3..8	valid	1000	
 runs/fl2/f-lamp-base	corpus/runs/fl2/f-lamp-base.panda	agent-eval/runs/fl2/f-lamp-base.panda (claude-sonnet-5-5)	d_bottom=90:60..120,d_top=40:20..80,height=60:30..100,cord_d=10:6..14,rim_r=4:1..6	valid	1000	
-runs/fl2/f-soap-dish	corpus/runs/fl2/f-soap-dish.panda	agent-eval/runs/fl2/f-soap-dish.panda (claude-sonnet-5-5)	-	valid	2100	
+runs/fl2/f-soap-dish	corpus/runs/fl2/f-soap-dish.panda	agent-eval/runs/fl2/f-soap-dish.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/fl3/f-bracket-edit	corpus/runs/fl3/f-bracket-edit.panda	agent-eval/runs/fl3/f-bracket-edit.panda (claude-sonnet-5-5)	leg=60:40..100,w=30:20..50,t=5:3..8	valid	1000	
-runs/fl3/f-lamp-base	corpus/runs/fl3/f-lamp-base.panda	agent-eval/runs/fl3/f-lamp-base.panda (claude-sonnet-5-5)	d_bot=90:60..120,d_top=40:20..80,height=60:30..100,cord_d=10:6..16,rim_r=4:1..8	valid	1200	
-runs/fl3/f-soap-dish	corpus/runs/fl3/f-soap-dish.panda	agent-eval/runs/fl3/f-soap-dish.panda (claude-sonnet-5-5)	pocket_depth=5:3..8	valid	14500	
+runs/fl3/f-lamp-base	corpus/runs/fl3/f-lamp-base.panda	agent-eval/runs/fl3/f-lamp-base.panda (claude-sonnet-5-5)	d_bot=90:60..120,d_top=40:20..80,height=60:30..100,cord_d=10:6..16,rim_r=4:1..8	valid	1000	
+runs/fl3/f-soap-dish	corpus/runs/fl3/f-soap-dish.panda	agent-eval/runs/fl3/f-soap-dish.panda (claude-sonnet-5-5)	pocket_depth=5:3..8	valid	2500	
 runs/fl4/f-bracket-edit	corpus/runs/fl4/f-bracket-edit.panda	agent-eval/runs/fl4/f-bracket-edit.panda (claude-sonnet-5-5)	leg=60:40..100,w=30:20..50,t=5:3..8	valid	1000	
 runs/fl4/f-lamp-base	corpus/runs/fl4/f-lamp-base.panda	agent-eval/runs/fl4/f-lamp-base.panda (claude-sonnet-5-5)	d_bottom=90:60..120,d_top=40:20..80,height=60:30..100,cord_d=10:6..16,rim_r=4:1..8	valid	1000	
-runs/fl4/f-soap-dish	corpus/runs/fl4/f-soap-dish.panda	agent-eval/runs/fl4/f-soap-dish.panda (claude-sonnet-5-5)	depth=4:2..8	valid	4800	
+runs/fl4/f-soap-dish	corpus/runs/fl4/f-soap-dish.panda	agent-eval/runs/fl4/f-soap-dish.panda (claude-sonnet-5-5)	depth=4:2..8	valid	2700	
 runs/hb-pilot/h-edit-bracket	corpus/runs/hb-pilot/h-edit-bracket.panda	agent-eval/runs/hb-pilot/h-edit-bracket.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/hb0-opus/h-cableclip	corpus/runs/hb0-opus/h-cableclip.panda	agent-eval/runs/hb0-opus/h-cableclip.panda (claude-opus-5-5)	cable_d=4.5:3..7,mouth=3.6:2..6,pitch=14:9..25,clip_l=16:8..30,base_t=3:2..5,roof=2:1.2..4	valid	1400	
+runs/hb0-opus/h-cableclip	corpus/runs/hb0-opus/h-cableclip.panda	agent-eval/runs/hb0-opus/h-cableclip.panda (claude-opus-5-5)	cable_d=4.5:3..7,mouth=3.6:2..6,pitch=14:9..25,clip_l=16:8..30,base_t=3:2..5,roof=2:1.2..4	valid	1000	
 runs/hb0-opus/h-drawerpull	corpus/runs/hb0-opus/h-drawerpull.panda	agent-eval/runs/hb0-opus/h-drawerpull.panda (claude-opus-5-5)	spacing=96:64..192,grip_w=12:8..20,grip_t=10:6..16,overhang=12:4..30,post_d=12:8..20,clearance=25:18..40,screw_depth=10:6..20	valid	1000	
 runs/hb0-opus/h-edit-bracket	corpus/runs/hb0-opus/h-edit-bracket.panda	agent-eval/runs/hb0-opus/h-edit-bracket.panda (claude-opus-5-5)	t=4:3..6,gusset=3:2..5,g_leg=18:10..22,wall_pitch=30:20..40	valid	1000	
-runs/hb0-opus/h-edit-enclosure	corpus/runs/hb0-opus/h-edit-enclosure.panda	agent-eval/runs/hb0-opus/h-edit-enclosure.panda (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8,ear_l=12:10..20,ear_w=20:14..40,ear_t=4:3..6,vent_l=14:6..20,vent_w=3:2..5,vent_pitch=6:4..10,vent_x=19:14..24	refused:E0904	7400	no fix line: E0904 box.ear_blend: the fillet would leave a step where a round's edge stops short (near (38.31, 9.42, 4.00)): it is not built yet for these edges
-runs/hb0-opus/h-edit-organizer	corpus/runs/hb0-opus/h-edit-organizer.panda	agent-eval/runs/hb0-opus/h-edit-organizer.panda (claude-opus-5-5)	comp_w=55:40..80,comp_d=60:40..90,height=100:60..140,wall=3:2..5,floor_t=3:2..5,corner_r=6:2..10,ledge_d=30:20..50,ledge_h=22:15..40,phone_t=13:8..20,phone_len=100:60..200,phone_depth=14:8..20,phone_lean=15:0..30,edge_r=1.5:0.5..4,foot_r=1:0.5..3	valid	2700	
+runs/hb0-opus/h-edit-enclosure	corpus/runs/hb0-opus/h-edit-enclosure.panda	agent-eval/runs/hb0-opus/h-edit-enclosure.panda (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8,ear_l=12:10..20,ear_w=20:14..40,ear_t=4:3..6,vent_l=14:6..20,vent_w=3:2..5,vent_pitch=6:4..10,vent_x=19:14..24	refused:E0904	2800	no fix line: E0904 box.ear_blend: the fillet would leave a step where a round's edge stops short (near (38.31, 9.42, 4.00)): it is not built yet for these edges
+runs/hb0-opus/h-edit-organizer	corpus/runs/hb0-opus/h-edit-organizer.panda	agent-eval/runs/hb0-opus/h-edit-organizer.panda (claude-opus-5-5)	comp_w=55:40..80,comp_d=60:40..90,height=100:60..140,wall=3:2..5,floor_t=3:2..5,corner_r=6:2..10,ledge_d=30:20..50,ledge_h=22:15..40,phone_t=13:8..20,phone_len=100:60..200,phone_depth=14:8..20,phone_lean=15:0..30,edge_r=1.5:0.5..4,foot_r=1:0.5..3	valid	1200	
 runs/hb0-opus/h-funnel	corpus/runs/hb0-opus/h-funnel.panda	agent-eval/runs/hb0-opus/h-funnel.panda (claude-opus-5-5)	mouth_d=90:50..150,spout_d=16:10..24,spout_l=25:10..50,cone_h=35:20..80,rim_h=5:2..15,wall=1.5:1..3	valid	1000	
-runs/hb0-opus/h-gears	corpus/runs/hb0-opus/h-gears.panda	agent-eval/runs/hb0-opus/h-gears.panda (claude-opus-5-5)	module=1.5:0.5..4,pinion_teeth=20:12..60,ratio=2:1..6,face_width=8:3..30,bore_d=5:2..20	valid	2000	
+runs/hb0-opus/h-gears	corpus/runs/hb0-opus/h-gears.panda	agent-eval/runs/hb0-opus/h-gears.panda (claude-opus-5-5)	module=1.5:0.5..4,pinion_teeth=20:12..60,ratio=2:1..6,face_width=8:3..30,bore_d=5:2..20	valid	1000	
 runs/hb0-opus/h-hexkeys	corpus/runs/hb0-opus/h-hexkeys.panda	agent-eval/runs/hb0-opus/h-hexkeys.panda (claude-opus-5-5)	pitch=15:13..25,depth=25:12..40,fit=0.3:0.1..0.6,h=32:20..50,d=30:20..50	valid	1000	
 runs/hb0-opus/h-hook	corpus/runs/hb0-opus/h-hook.panda	agent-eval/runs/hb0-opus/h-hook.panda (claude-opus-5-5)	width=40:25..60,plate_h=100:70..150,plate_t=6:4..10,reach=50:30..80,arm_t=14:8..20,arm_w=24:15..40,arm_z=22:15..40,lip_h=18:8..30,lip_t=7:4..12	valid	1000	
-runs/hb0-opus/h-knob	corpus/runs/hb0-opus/h-knob.panda	agent-eval/runs/hb0-opus/h-knob.panda (claude-opus-5-5)	knob_d=35:25..50,knob_h=18:12..30,shaft_d=6.1:5.8..6.6,flat_w=4.6:4..5.5,bore_dep=13:8..16,ridges=20:12..36,flute_d=3.5:2..5	valid	1100	
+runs/hb0-opus/h-knob	corpus/runs/hb0-opus/h-knob.panda	agent-eval/runs/hb0-opus/h-knob.panda (claude-opus-5-5)	knob_d=35:25..50,knob_h=18:12..30,shaft_d=6.1:5.8..6.6,flat_w=4.6:4..5.5,bore_dep=13:8..16,ridges=20:12..36,flute_d=3.5:2..5	valid	1600	
 runs/hb0-opus/h-lego	corpus/runs/hb0-opus/h-lego.panda	agent-eval/runs/hb0-opus/h-lego.panda (claude-opus-5-5)	pitch=8:7.8..8.2,play=0.1:0..0.3,height=9.6:3.2..9.6,wall=1.2:1..2,top_t=1:0.8..2,stud_d=4.8:4.7..4.9,stud_h=1.7:1.6..1.9,tube_od=6.51:6.4..6.6,tube_id=4.8:4.6..5	valid	1000	
-runs/hb0-opus/h-mug	corpus/runs/hb0-opus/h-mug.panda	agent-eval/runs/hb0-opus/h-mug.panda (claude-opus-5-5)	mug_d=82:60..110,mug_h=95:60..140,wall=3.5:2.5..6,foot_r=6:4..12,grip_w=12:8..20,bar=8:6..12	valid	2100	
+runs/hb0-opus/h-mug	corpus/runs/hb0-opus/h-mug.panda	agent-eval/runs/hb0-opus/h-mug.panda (claude-opus-5-5)	mug_d=82:60..110,mug_h=95:60..140,wall=3.5:2.5..6,foot_r=6:4..12,grip_w=12:8..20,bar=8:6..12	valid	1000	
 runs/hb0-opus/h-pencilcup	corpus/runs/hb0-opus/h-pencilcup.panda	agent-eval/runs/hb0-opus/h-pencilcup.panda (claude-opus-5-5)	flats=75:50..120,height=100:60..150,wall=2.5:1.6..5,corner=4:1..10	valid	1000	
 runs/hb0-opus/h-phonestand	corpus/runs/hb0-opus/h-phonestand.panda	agent-eval/runs/hb0-opus/h-phonestand.panda (claude-opus-5-5)	angle=65:55..75,width=80:50..140,gap=14:8..20,lip_h=18:12..30,rest_len=100:60..140,t=6:4..10,base_l=100:70..140	valid	1000	
 runs/hb0-opus/h-planter	corpus/runs/hb0-opus/h-planter.panda	agent-eval/runs/hb0-opus/h-planter.panda (claude-opus-5-5)	base_d=70:40..150,rim_d=90:50..200,pot_h=80:40..200,wall=2.5:1.6..5,drain_d=10:5..25,saucer_gap=12:5..30,saucer_h=15:8..30,saucer_t=3:2..5	valid	1000	
-runs/hb0-opus/h-rpi	corpus/runs/hb0-opus/h-rpi.panda	agent-eval/runs/hb0-opus/h-rpi.panda (claude-opus-5-5)	gap=1:0.5..3,wall=2:1.6..4,floor_t=2:1.6..4,standoff=5:3..10,height=20:14..30,corner_r=3:1..6	valid	1100	
+runs/hb0-opus/h-rpi	corpus/runs/hb0-opus/h-rpi.panda	agent-eval/runs/hb0-opus/h-rpi.panda (claude-opus-5-5)	gap=1:0.5..3,wall=2:1.6..4,floor_t=2:1.6..4,standoff=5:3..10,height=20:14..30,corner_r=3:1..6	valid	1000	
 runs/hb0-opus/h-sdbox	corpus/runs/hb0-opus/h-sdbox.panda	agent-eval/runs/hb0-opus/h-sdbox.panda (claude-opus-5-5)	cards=5:1..10,wall=2:1.6..4,floor=1.6:1.2..3,gap=0.2:0.1..0.5	valid	1000	
 runs/hb0-opus/h-soapdish	corpus/runs/hb0-opus/h-soapdish.panda	agent-eval/runs/hb0-opus/h-soapdish.panda (claude-opus-5-5)	length=120:90..160,width=85:60..120,height=22:15..35,wall=4:2.5..6,floor_t=4:2.5..6,slot_w=5:3..8,pitch=12:9..16,rib_h=4:2..8,foot_h=3:0.5..6	valid	1000	
 runs/hb0-sonnet/h-cableclip	corpus/runs/hb0-sonnet/h-cableclip.panda	agent-eval/runs/hb0-sonnet/h-cableclip.panda (claude-sonnet-5-5)	cable_d=4.6:3..6,pitch=8:6..12,wall=2.5:2..4,depth=14:10..30,gap=3.6:2..5	valid	1000	
 runs/hb0-sonnet/h-drawerpull	corpus/runs/hb0-sonnet/h-drawerpull.panda	agent-eval/runs/hb0-sonnet/h-drawerpull.panda (claude-sonnet-5-5)	spacing=96:64..160,post_d=12:8..16,stand=25:20..40,bar_d=12:8..16	valid	1000	
 runs/hb0-sonnet/h-edit-bracket	corpus/runs/hb0-sonnet/h-edit-bracket.panda	agent-eval/runs/hb0-sonnet/h-edit-bracket.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/hb0-sonnet/h-edit-enclosure	corpus/runs/hb0-sonnet/h-edit-enclosure.panda	agent-eval/runs/hb0-sonnet/h-edit-enclosure.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	2200	
+runs/hb0-sonnet/h-edit-enclosure	corpus/runs/hb0-sonnet/h-edit-enclosure.panda	agent-eval/runs/hb0-sonnet/h-edit-enclosure.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1000	
 runs/hb0-sonnet/h-edit-organizer	corpus/runs/hb0-sonnet/h-edit-organizer.panda	agent-eval/runs/hb0-sonnet/h-edit-organizer.panda (claude-sonnet-5-5)	cell_w=30:20..50,mid_w=60:30..100,cell_d=36:20..60,wall=3:2..6,height=90:50..150,floor_t=4:2..8,rest_h=30:15..60,rest_d=20:15..40,phone_l=90:50..120,phone_t=13:8..20	valid	1000	
 runs/hb0-sonnet/h-funnel	corpus/runs/hb0-sonnet/h-funnel.panda	agent-eval/runs/hb0-sonnet/h-funnel.panda (claude-sonnet-5-5)	top_d=80:50..120,spout_d=18:10..28,wall=1.5:1..3	valid	1000	
-runs/hb0-sonnet/h-gears	corpus/runs/hb0-sonnet/h-gears.panda	agent-eval/runs/hb0-sonnet/h-gears.panda (claude-sonnet-5-5)	module_mm=1.5:0.5..4,pinion_teeth=20:8..60,ratio=2:1..5,face=8:3..20,bore=5:2..12	valid	1100	
+runs/hb0-sonnet/h-gears	corpus/runs/hb0-sonnet/h-gears.panda	agent-eval/runs/hb0-sonnet/h-gears.panda (claude-sonnet-5-5)	module_mm=1.5:0.5..4,pinion_teeth=20:8..60,ratio=2:1..5,face=8:3..20,bore=5:2..12	valid	1000	
 runs/hb0-sonnet/h-hexkeys	corpus/runs/hb0-sonnet/h-hexkeys.panda	agent-eval/runs/hb0-sonnet/h-hexkeys.panda (claude-sonnet-5-5)	height=30:20..50,depth=24:16..40,slack=0.3:0.1..0.6	valid	1000	
 runs/hb0-sonnet/h-hook	corpus/runs/hb0-sonnet/h-hook.panda	agent-eval/runs/hb0-sonnet/h-hook.panda (claude-sonnet-5-5)	width=30:20..50,height=90:60..140,plate_t=6:4..10,reach=40:25..70,arm_t=12:8..20,lip_h=20:10..40	valid	1000	
 runs/hb0-sonnet/h-knob	corpus/runs/hb0-sonnet/h-knob.panda	agent-eval/runs/hb0-sonnet/h-knob.panda (claude-sonnet-5-5)	knob_d=35:30..45,knob_h=18:12..25,shaft_d=6.1:5.9..6.6,flat_x=2.6:2..3,shaft_depth=14:8..16	valid	1000	
 runs/hb0-sonnet/h-lego	corpus/runs/hb0-sonnet/h-lego.panda	agent-eval/runs/hb0-sonnet/h-lego.panda (claude-sonnet-5-5)	pitch=8:7..9,wall=1.2:1..2	valid	1000	
-runs/hb0-sonnet/h-mug	corpus/runs/hb0-sonnet/h-mug.panda	agent-eval/runs/hb0-sonnet/h-mug.panda (claude-sonnet-5-5)	dia=80:60..100,height=95:70..120,wall=3:2..5,grip=10:8..14	valid	6000	
+runs/hb0-sonnet/h-mug	corpus/runs/hb0-sonnet/h-mug.panda	agent-eval/runs/hb0-sonnet/h-mug.panda (claude-sonnet-5-5)	dia=80:60..100,height=95:70..120,wall=3:2..5,grip=10:8..14	valid	1900	
 runs/hb0-sonnet/h-pencilcup	corpus/runs/hb0-sonnet/h-pencilcup.panda	agent-eval/runs/hb0-sonnet/h-pencilcup.panda (claude-sonnet-5-5)	r=40:25..60,h=100:60..150,wall=3:2..6	valid	1000	
 runs/hb0-sonnet/h-phonestand	corpus/runs/hb0-sonnet/h-phonestand.panda	agent-eval/runs/hb0-sonnet/h-phonestand.panda (claude-sonnet-5-5)	width=130:100..180,depth=70:50..100,base_t=6:4..10,slot_gap=14:10..20,lip_h=16:10..25,back_h=75:50..110,lean=20:10..35	valid	1000	
 runs/hb0-sonnet/h-planter	corpus/runs/hb0-sonnet/h-planter.panda	agent-eval/runs/hb0-sonnet/h-planter.panda (claude-sonnet-5-5)	top_d=80:50..120,bot_d=60:40..100,pot_h=70:40..120,wall=3:2..5,drain_d=8:4..15	valid	1000	
-runs/hb0-sonnet/h-rpi	corpus/runs/hb0-sonnet/h-rpi.panda	agent-eval/runs/hb0-sonnet/h-rpi.panda (claude-sonnet-5-5)	board_l=85:80..90,board_w=56:50..60,wall=2:1.6..4,gap=1:0.5..2,floor_t=2:1.6..4,post_h=4:3..8,case_h=14:10..20	valid	1100	
+runs/hb0-sonnet/h-rpi	corpus/runs/hb0-sonnet/h-rpi.panda	agent-eval/runs/hb0-sonnet/h-rpi.panda (claude-sonnet-5-5)	board_l=85:80..90,board_w=56:50..60,wall=2:1.6..4,gap=1:0.5..2,floor_t=2:1.6..4,post_h=4:3..8,case_h=14:10..20	valid	1000	
 runs/hb0-sonnet/h-sdbox	corpus/runs/hb0-sonnet/h-sdbox.panda	agent-eval/runs/hb0-sonnet/h-sdbox.panda (claude-sonnet-5-5)	cards=4:1..8,wall=2:1.6..4	valid	1000	
 runs/hb0-sonnet/h-soapdish	corpus/runs/hb0-sonnet/h-soapdish.panda	agent-eval/runs/hb0-sonnet/h-soapdish.panda (claude-sonnet-5-5)	dish_l=100:80..140,dish_w=70:60..100,height=20:15..30,wall=3:2..5,floor_t=4:3..6	valid	1000	
 runs/hb1-opus/h-cableclip	corpus/runs/hb1-opus/h-cableclip.panda	agent-eval/runs/hb1-opus/h-cableclip.panda (claude-opus-5-5)	cable_d=4.5:3..7,pitch=14:9..25,len=20:12..40,h=10:8..16	valid	1000	
 runs/hb1-opus/h-drawerpull	corpus/runs/hb1-opus/h-drawerpull.panda	agent-eval/runs/hb1-opus/h-drawerpull.panda (claude-opus-5-5)	pitch=96:64..192,grip_h=25:20..35,bar_t=10:8..14,bar_w=14:10..20,leg_d=13:10..18,overhang=12:0..30,front_t=18:12..25	valid	1000	
 runs/hb1-opus/h-edit-bracket	corpus/runs/hb1-opus/h-edit-bracket.panda	agent-eval/runs/hb1-opus/h-edit-bracket.panda (claude-opus-5-5)	t=5:3..8,gusset=4:2..6,root_r=4:1..6,wall_pitch=30:20..32	valid	1000	
-runs/hb1-opus/h-edit-enclosure	corpus/runs/hb1-opus/h-edit-enclosure.panda	agent-eval/runs/hb1-opus/h-edit-enclosure.panda (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=6:1..6,post_h=4:2..8,mount_s=40:20..44,vent_l=40:10..48,vent_w=2.5:1.5..3	valid	9100	
-runs/hb1-opus/h-edit-organizer	corpus/runs/hb1-opus/h-edit-organizer.panda	agent-eval/runs/hb1-opus/h-edit-organizer.panda (claude-opus-5-5)	comp_w=60:40..90,comp_d=60:40..90,height=100:70..140,wall=3:2..5,floor_t=3:2..5,phone_w=80:65..95,phone_t=10:7..14,phone_h=160:120..180,lean=15:8..25,ledge_h=25:18..40	refused:E0904	1800	no fix line: E0904 organizer.ledge_top: the fillet would leave a step where a round's edge stops short (near (124.81, -28.72, 25.00)): it is not built yet for t
+runs/hb1-opus/h-edit-enclosure	corpus/runs/hb1-opus/h-edit-enclosure.panda	agent-eval/runs/hb1-opus/h-edit-enclosure.panda (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=6:1..6,post_h=4:2..8,mount_s=40:20..44,vent_l=40:10..48,vent_w=2.5:1.5..3	valid	2700	
+runs/hb1-opus/h-edit-organizer	corpus/runs/hb1-opus/h-edit-organizer.panda	agent-eval/runs/hb1-opus/h-edit-organizer.panda (claude-opus-5-5)	comp_w=60:40..90,comp_d=60:40..90,height=100:70..140,wall=3:2..5,floor_t=3:2..5,phone_w=80:65..95,phone_t=10:7..14,phone_h=160:120..180,lean=15:8..25,ledge_h=25:18..40	refused:E0904	1100	no fix line: E0904 organizer.ledge_top: the fillet would leave a step where a round's edge stops short (near (124.81, -28.72, 25.00)): it is not built yet for t
 runs/hb1-opus/h-funnel	corpus/runs/hb1-opus/h-funnel.panda	agent-eval/runs/hb1-opus/h-funnel.panda (claude-opus-5-5)	mouth_d=80:50..120,spout_d=18:12..20,spout_l=25:15..40,cone_h=35:20..60,rim_h=6:3..12,wall=1.6:1.2..3	valid	1000	
 runs/hb1-opus/h-gears	corpus/runs/hb1-opus/h-gears.panda	agent-eval/runs/hb1-opus/h-gears.panda (claude-opus-5-5)	m=1.5:0.5..4,z_small=20:12..60,face=8:3..30,bore=5:2..20	valid	1000	
-runs/hb1-opus/h-hexkeys	corpus/runs/hb1-opus/h-hexkeys.panda	agent-eval/runs/hb1-opus/h-hexkeys.panda (claude-opus-5-5)	clear=0.3:0.1..0.6,depth=20:12..24,floor=5:3..8,stand_d=30:24..50	valid	15700	
+runs/hb1-opus/h-hexkeys	corpus/runs/hb1-opus/h-hexkeys.panda	agent-eval/runs/hb1-opus/h-hexkeys.panda (claude-opus-5-5)	clear=0.3:0.1..0.6,depth=20:12..24,floor=5:3..8,stand_d=30:24..50	valid	4200	
 runs/hb1-opus/h-hook	corpus/runs/hb1-opus/h-hook.panda	agent-eval/runs/hb1-opus/h-hook.panda (claude-opus-5-5)	width=40:30..60,plate_h=110:90..150,plate_t=6:5..10,reach=60:40..90,arm_t=14:10..20,lip_h=20:12..30,lip_t=8:6..12	valid	1000	
-runs/hb1-opus/h-knob	corpus/runs/hb1-opus/h-knob.panda	agent-eval/runs/hb1-opus/h-knob.panda (claude-opus-5-5)	knob_d=35:25..50,knob_h=22:15..35,shaft_d=6:4..10,flat_w=4.6:3..9,fit=0.2:0..0.5,bore_dp=14:8..25,ridges=18:8..40,flute_d=4:2..6	valid	1100	
+runs/hb1-opus/h-knob	corpus/runs/hb1-opus/h-knob.panda	agent-eval/runs/hb1-opus/h-knob.panda (claude-opus-5-5)	knob_d=35:25..50,knob_h=22:15..35,shaft_d=6:4..10,flat_w=4.6:3..9,fit=0.2:0..0.5,bore_dp=14:8..25,ridges=18:8..40,flute_d=4:2..6	valid	1000	
 runs/hb1-opus/h-lego	corpus/runs/hb1-opus/h-lego.panda	agent-eval/runs/hb1-opus/h-lego.panda (claude-opus-5-5)	pitch=8:7.9..8.1,play=0.1:0..0.2,height=9.6:3.2..9.6,wall=1.2:1..2,top_t=1:0.8..1.6,stud_d=4.8:4.7..4.9,stud_h=1.7:1.6..1.8,tube_od=6.51:6.4..6.6,tube_id=4.8:4.6..5	valid	1000	
 runs/hb1-opus/h-mug	corpus/runs/hb1-opus/h-mug.panda	agent-eval/runs/hb1-opus/h-mug.panda (claude-opus-5-5)	mug_d=82:70..100,mug_h=95:70..130,wall=3:2..5,grip_r=25:18..35,bar=12:8..16,handle_z=50:40..70	valid	1000	
 runs/hb1-opus/h-pencilcup	corpus/runs/hb1-opus/h-pencilcup.panda	agent-eval/runs/hb1-opus/h-pencilcup.panda (claude-opus-5-5)	flats=80:60..120,height=100:70..140,wall=2.5:1.6..4,corner=5:3..10	valid	1000	
 runs/hb1-opus/h-phonestand	corpus/runs/hb1-opus/h-phonestand.panda	agent-eval/runs/hb1-opus/h-phonestand.panda (claude-opus-5-5)	width=90:60..140,angle=65:55..75,ledge=15:11..20,rest=75:50..90,depth=110:90..140	valid	1000	
-runs/hb1-opus/h-planter	corpus/runs/hb1-opus/h-planter.panda	agent-eval/runs/hb1-opus/h-planter.panda (claude-opus-5-5)	top_d=100:60..200,base_d=75:40..160,pot_h=90:50..200,wall=2.5:1.6..4,drain_d=12:6..25,foot_h=3:2..6,gap=6:3..15,saucer_h=18:10..30,s_wall=2:1.6..4	valid	1500	
-runs/hb1-opus/h-rpi	corpus/runs/hb1-opus/h-rpi.panda	agent-eval/runs/hb1-opus/h-rpi.panda (claude-opus-5-5)	wall=2:1.6..4,floor_t=2:1.6..4,standoff=5:3..10,height=16:12..30,clear=1:0.5..2	valid	5500	
-runs/hb1-opus/h-sdbox	corpus/runs/hb1-opus/h-sdbox.panda	agent-eval/runs/hb1-opus/h-sdbox.panda (claude-opus-5-5)	cards=6:2..12,fit=0.35:0.2..0.6,pitch=5:4..8,wall=2:1.6..3,lid_gap=0.3:0.15..0.5,grip=10:6..14	valid	1100	
+runs/hb1-opus/h-planter	corpus/runs/hb1-opus/h-planter.panda	agent-eval/runs/hb1-opus/h-planter.panda (claude-opus-5-5)	top_d=100:60..200,base_d=75:40..160,pot_h=90:50..200,wall=2.5:1.6..4,drain_d=12:6..25,foot_h=3:2..6,gap=6:3..15,saucer_h=18:10..30,s_wall=2:1.6..4	valid	1000	
+runs/hb1-opus/h-rpi	corpus/runs/hb1-opus/h-rpi.panda	agent-eval/runs/hb1-opus/h-rpi.panda (claude-opus-5-5)	wall=2:1.6..4,floor_t=2:1.6..4,standoff=5:3..10,height=16:12..30,clear=1:0.5..2	valid	1000	
+runs/hb1-opus/h-sdbox	corpus/runs/hb1-opus/h-sdbox.panda	agent-eval/runs/hb1-opus/h-sdbox.panda (claude-opus-5-5)	cards=6:2..12,fit=0.35:0.2..0.6,pitch=5:4..8,wall=2:1.6..3,lid_gap=0.3:0.15..0.5,grip=10:6..14	valid	1000	
 runs/hb1-opus/h-soapdish	corpus/runs/hb1-opus/h-soapdish.panda	agent-eval/runs/hb1-opus/h-soapdish.panda (claude-opus-5-5)	soap_l=90:70..110,soap_w=60:45..75,wall=3:2..5,floor_t=3:2..5,height=20:14..30,foot_h=4:2..8	valid	1000	
 runs/hb1-sonnet/h-cableclip	corpus/runs/hb1-sonnet/h-cableclip.panda	agent-eval/runs/hb1-sonnet/h-cableclip.panda (claude-sonnet-5-5)	pitch=11:9..14,cable_d=5:3..7,snap=3.6:2.5..5,depth=16:10..30	valid	1000	
-runs/hb1-sonnet/h-drawerpull	corpus/runs/hb1-sonnet/h-drawerpull.panda	agent-eval/runs/hb1-sonnet/h-drawerpull.panda (claude-sonnet-5-5)	spacing=96:64..160,grip_d=12:8..20,height=25:18..40	valid	2400	
+runs/hb1-sonnet/h-drawerpull	corpus/runs/hb1-sonnet/h-drawerpull.panda	agent-eval/runs/hb1-sonnet/h-drawerpull.panda (claude-sonnet-5-5)	spacing=96:64..160,grip_d=12:8..20,height=25:18..40	valid	1000	
 runs/hb1-sonnet/h-edit-bracket	corpus/runs/hb1-sonnet/h-edit-bracket.panda	agent-eval/runs/hb1-sonnet/h-edit-bracket.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/hb1-sonnet/h-edit-enclosure	corpus/runs/hb1-sonnet/h-edit-enclosure.panda	agent-eval/runs/hb1-sonnet/h-edit-enclosure.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=6:1..8,post_h=4:2..8	valid	3400	
-runs/hb1-sonnet/h-edit-organizer	corpus/runs/hb1-sonnet/h-edit-organizer.panda	agent-eval/runs/hb1-sonnet/h-edit-organizer.panda (claude-sonnet-5-5)	cell=34:25..50,wall=3:2..5,depth=40:30..60,h=95:60..130,floor_t=6:3..10	refused:E0904	6900	no fix line: E0904 organizer.rest_top: the fillet would leave a step where a round's edge stops short (near (73.16, -18.22, 45.00)): it is not built yet for the
+runs/hb1-sonnet/h-edit-enclosure	corpus/runs/hb1-sonnet/h-edit-enclosure.panda	agent-eval/runs/hb1-sonnet/h-edit-enclosure.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=6:1..8,post_h=4:2..8	valid	1000	
+runs/hb1-sonnet/h-edit-organizer	corpus/runs/hb1-sonnet/h-edit-organizer.panda	agent-eval/runs/hb1-sonnet/h-edit-organizer.panda (claude-sonnet-5-5)	cell=34:25..50,wall=3:2..5,depth=40:30..60,h=95:60..130,floor_t=6:3..10	refused:E0904	1500	no fix line: E0904 organizer.rest_top: the fillet would leave a step where a round's edge stops short (near (73.16, -18.22, 45.00)): it is not built yet for the
 runs/hb1-sonnet/h-funnel	corpus/runs/hb1-sonnet/h-funnel.panda	agent-eval/runs/hb1-sonnet/h-funnel.panda (claude-sonnet-5-5)	top_d=90:60..120,spout_d=24:15..28,spout_l=25:15..40,cone_h=40:25..60,wall=1.5:1..3	valid	1000	
-runs/hb1-sonnet/h-gears	corpus/runs/hb1-sonnet/h-gears.panda	agent-eval/runs/hb1-sonnet/h-gears.panda (claude-sonnet-5-5)	module_mm=1.5:0.5..4,pinion_teeth=16:8..40,width=8:3..20,bore=5:2..10	valid	1600	
+runs/hb1-sonnet/h-gears	corpus/runs/hb1-sonnet/h-gears.panda	agent-eval/runs/hb1-sonnet/h-gears.panda (claude-sonnet-5-5)	module_mm=1.5:0.5..4,pinion_teeth=16:8..40,width=8:3..20,bore=5:2..10	valid	1000	
 runs/hb1-sonnet/h-hexkeys	corpus/runs/hb1-sonnet/h-hexkeys.panda	agent-eval/runs/hb1-sonnet/h-hexkeys.panda (claude-sonnet-5-5)	height=35:25..60,depth_y=25:20..40	valid	1000	
 runs/hb1-sonnet/h-hook	corpus/runs/hb1-sonnet/h-hook.panda	agent-eval/runs/hb1-sonnet/h-hook.panda (claude-sonnet-5-5)	plate_w=36:30..60,plate_h=100:80..150,plate_t=6:5..10,reach=55:40..80,arm_t=14:10..20,lip_h=28:15..40	valid	1000	
 runs/hb1-sonnet/h-knob	corpus/runs/hb1-sonnet/h-knob.panda	agent-eval/runs/hb1-sonnet/h-knob.panda (claude-sonnet-5-5)	body_d=32:25..40,height=18:12..30,ridge_h=1.5:1..3,ridges=16:8..24	valid	1000	
 runs/hb1-sonnet/h-lego	corpus/runs/hb1-sonnet/h-lego.panda	agent-eval/runs/hb1-sonnet/h-lego.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/hb1-sonnet/h-mug	corpus/runs/hb1-sonnet/h-mug.panda	agent-eval/runs/hb1-sonnet/h-mug.panda (claude-sonnet-5-5)	dia=80:60..100,ht=95:70..120,wall=3.5:2.5..6	valid	1600	
+runs/hb1-sonnet/h-mug	corpus/runs/hb1-sonnet/h-mug.panda	agent-eval/runs/hb1-sonnet/h-mug.panda (claude-sonnet-5-5)	dia=80:60..100,ht=95:70..120,wall=3.5:2.5..6	valid	1000	
 runs/hb1-sonnet/h-pencilcup	corpus/runs/hb1-sonnet/h-pencilcup.panda	agent-eval/runs/hb1-sonnet/h-pencilcup.panda (claude-sonnet-5-5)	radius=40:30..60,height=100:70..140,wall=3:2..5	valid	1000	
 runs/hb1-sonnet/h-phonestand	corpus/runs/hb1-sonnet/h-phonestand.panda	agent-eval/runs/hb1-sonnet/h-phonestand.panda (claude-sonnet-5-5)	width=110:80..150,depth=75:60..100,height=45:35..60,slot_t=13:9..18,slot_dep=30:15..40,lean=20:10..35	valid	1000	
-runs/hb1-sonnet/h-planter	corpus/runs/hb1-sonnet/h-planter.panda	agent-eval/runs/hb1-sonnet/h-planter.panda (claude-sonnet-5-5)	top_d=90:60..140,bot_d=64:40..120,pot_h=80:50..150,wall=3:2..5,drain_d=8:5..14,sau_floor=3:2..5	valid	2400	
+runs/hb1-sonnet/h-planter	corpus/runs/hb1-sonnet/h-planter.panda	agent-eval/runs/hb1-sonnet/h-planter.panda (claude-sonnet-5-5)	top_d=90:60..140,bot_d=64:40..120,pot_h=80:50..150,wall=3:2..5,drain_d=8:5..14,sau_floor=3:2..5	valid	1000	
 runs/hb1-sonnet/h-rpi	corpus/runs/hb1-sonnet/h-rpi.panda	agent-eval/runs/hb1-sonnet/h-rpi.panda (claude-sonnet-5-5)	wall=2:1.6..4,floor_t=2:1.5..4,stand_h=5:3..8,height=24:18..30	valid	1000	
 runs/hb1-sonnet/h-sdbox	corpus/runs/hb1-sonnet/h-sdbox.panda	agent-eval/runs/hb1-sonnet/h-sdbox.panda (claude-sonnet-5-5)	cards=4:1..8,wall=2:1.6..4,clr=0.5:0.3..1	valid	1000	
 runs/hb1-sonnet/h-soapdish	corpus/runs/hb1-sonnet/h-soapdish.panda	agent-eval/runs/hb1-sonnet/h-soapdish.panda (claude-sonnet-5-5)	length=110:90..140,width=80:65..110,wall=5:3..8,depth=16:10..25	valid	1000	
-runs/hb2-opus/h-cableclip	corpus/runs/hb2-opus/h-cableclip.panda	agent-eval/runs/hb2-opus/h-cableclip.panda (claude-opus-5-5)	cable_d=4:3..6,pitch=10:7..15,length=20:12..40,roof=2.2:1.6..4	valid	1700	
+runs/hb2-opus/h-cableclip	corpus/runs/hb2-opus/h-cableclip.panda	agent-eval/runs/hb2-opus/h-cableclip.panda (claude-opus-5-5)	cable_d=4:3..6,pitch=10:7..15,length=20:12..40,roof=2.2:1.6..4	valid	1000	
 runs/hb2-opus/h-drawerpull	corpus/runs/hb2-opus/h-drawerpull.panda	agent-eval/runs/hb2-opus/h-drawerpull.panda (claude-opus-5-5)	spacing=96:64..192,clearance=25:20..35,bar_t=9:6..14,bar_w=12:8..20,post_d=12:10..16,overhang=10:0..25	valid	1000	
 runs/hb2-opus/h-edit-bracket	corpus/runs/hb2-opus/h-edit-bracket.panda	agent-eval/runs/hb2-opus/h-edit-bracket.panda (claude-opus-5-5)	t=5:3..6,gusset_t=4:3..6,gusset_l=16:8..20,wall_hole_pitch=30:20..36	valid	1000	
-runs/hb2-opus/h-edit-enclosure	corpus/runs/hb2-opus/h-edit-enclosure.panda	agent-eval/runs/hb2-opus/h-edit-enclosure.panda (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:1..6,post_h=4:2..8,ear_l=14:10..20,ear_w=20:14..40,ear_t=4:3..6,vent_l=40:10..50,vent_w=2.5:1.5..4	refused:E0520	1000	E0520 box.base_r: could not rebuild face ear_r.face: section does not lie on the surface; fix: the fillet runs into `ear_r` there: fillet before adding `ear_r`,
-runs/hb2-opus/h-edit-organizer	corpus/runs/hb2-opus/h-edit-organizer.panda	agent-eval/runs/hb2-opus/h-edit-organizer.panda (claude-opus-5-5)	n_wall=3:2..5,floor_t=3:2..5,comp_w=66:40..90,comp_d=74:50..100,height=100:60..140,ledge_d=40:30..60,ledge_h=22:18..40,phone_gap=13:10..16,phone_len=180:90..250,slot_depth=15:10..20,lean=15:5..25	refused:E0904	1700	no fix line: E0904 organizer.ledge_e: the fillet would leave a step where a round's edge stops short (near (136.27, -38.27, 22.00)): it is not built yet for the
+runs/hb2-opus/h-edit-enclosure	corpus/runs/hb2-opus/h-edit-enclosure.panda	agent-eval/runs/hb2-opus/h-edit-enclosure.panda (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:1..6,post_h=4:2..8,ear_l=14:10..20,ear_w=20:14..40,ear_t=4:3..6,vent_l=40:10..50,vent_w=2.5:1.5..4	refused:E0520	1300	E0520 box.base_r: could not rebuild face ear_r.face: section does not lie on the surface; fix: the fillet runs into `ear_r` there: fillet before adding `ear_r`,
+runs/hb2-opus/h-edit-organizer	corpus/runs/hb2-opus/h-edit-organizer.panda	agent-eval/runs/hb2-opus/h-edit-organizer.panda (claude-opus-5-5)	n_wall=3:2..5,floor_t=3:2..5,comp_w=66:40..90,comp_d=74:50..100,height=100:60..140,ledge_d=40:30..60,ledge_h=22:18..40,phone_gap=13:10..16,phone_len=180:90..250,slot_depth=15:10..20,lean=15:5..25	refused:E0904	1000	no fix line: E0904 organizer.ledge_e: the fillet would leave a step where a round's edge stops short (near (136.27, -38.27, 22.00)): it is not built yet for the
 runs/hb2-opus/h-funnel	corpus/runs/hb2-opus/h-funnel.panda	agent-eval/runs/hb2-opus/h-funnel.panda (claude-opus-5-5)	mouth_d=75:50..120,spout_d=15:10..20,spout_l=25:15..40,cone_h=40:25..60,rim_h=6:3..12,wall=1.6:1.2..3	valid	1000	
-runs/hb2-opus/h-gears	corpus/runs/hb2-opus/h-gears.panda	agent-eval/runs/hb2-opus/h-gears.panda (claude-opus-5-5)	m=1.5:0.5..4,z_pinion=20:12..40,face=8:3..20,bore=5:2..12	valid	2000	
-runs/hb2-opus/h-hexkeys	corpus/runs/hb2-opus/h-hexkeys.panda	agent-eval/runs/hb2-opus/h-hexkeys.panda (claude-opus-5-5)	clr=0.4:0.2..1,depth=26:15..30,block_h=30:20..40,base_t=6:4..10	valid	1300	
+runs/hb2-opus/h-gears	corpus/runs/hb2-opus/h-gears.panda	agent-eval/runs/hb2-opus/h-gears.panda (claude-opus-5-5)	m=1.5:0.5..4,z_pinion=20:12..40,face=8:3..20,bore=5:2..12	valid	1000	
+runs/hb2-opus/h-hexkeys	corpus/runs/hb2-opus/h-hexkeys.panda	agent-eval/runs/hb2-opus/h-hexkeys.panda (claude-opus-5-5)	clr=0.4:0.2..1,depth=26:15..30,block_h=30:20..40,base_t=6:4..10	valid	1000	
 runs/hb2-opus/h-hook	corpus/runs/hb2-opus/h-hook.panda	agent-eval/runs/hb2-opus/h-hook.panda (claude-opus-5-5)	width=30:20..50,plate_h=110:80..150,plate_t=6:4..10,arm_len=45:30..70,arm_t=12:8..16,arm_z=40:30..60,arm_rise=15:0..30,lip_h=22:12..35,screw_off=12:8..20	valid	1000	
 runs/hb2-opus/h-knob	corpus/runs/hb2-opus/h-knob.panda	agent-eval/runs/hb2-opus/h-knob.panda (claude-opus-5-5)	knob_d=35:25..50,knob_h=20:14..30,shaft_d=6:5..8,flat_w=4.6:3.5..6,fit=0.15:0..0.4,bore_dp=13:8..18,ridges=30:12..48,skirt=3:2..5	valid	1000	
 runs/hb2-opus/h-lego	corpus/runs/hb2-opus/h-lego.panda	agent-eval/runs/hb2-opus/h-lego.panda (claude-opus-5-5)	pitch=8:7.8..8.2,play=0.1:0..0.2,wall=1.2:1..1.6,top_t=1:0.8..1.5,stud_d=4.8:4.7..4.9,stud_h=1.8:1.6..1.8,tube_od=6.51:6.4..6.6,tube_id=4.8:4.6..5	valid	1000	
-runs/hb2-opus/h-mug	corpus/runs/hb2-opus/h-mug.panda	agent-eval/runs/hb2-opus/h-mug.panda (claude-opus-5-5)	outer_d=84:70..100,height=95:70..120,wall=3.5:2.5..6,floor_t=6:4..10,grip_d=13:10..16,finger=26:20..35	valid	2100	
+runs/hb2-opus/h-mug	corpus/runs/hb2-opus/h-mug.panda	agent-eval/runs/hb2-opus/h-mug.panda (claude-opus-5-5)	outer_d=84:70..100,height=95:70..120,wall=3.5:2.5..6,floor_t=6:4..10,grip_d=13:10..16,finger=26:20..35	valid	1300	
 runs/hb2-opus/h-pencilcup	corpus/runs/hb2-opus/h-pencilcup.panda	agent-eval/runs/hb2-opus/h-pencilcup.panda (claude-opus-5-5)	across_flats=80:60..120,height=100:70..140,wall=2.5:1.6..4,corner_r=4:1..10,base_r=4:3..8	valid	1000	
 runs/hb2-opus/h-phonestand	corpus/runs/hb2-opus/h-phonestand.panda	agent-eval/runs/hb2-opus/h-phonestand.panda (claude-opus-5-5)	width=80:50..120	valid	1000	
-runs/hb2-opus/h-planter	corpus/runs/hb2-opus/h-planter.panda	agent-eval/runs/hb2-opus/h-planter.panda (claude-opus-5-5)	pot_top_d=100:60..160,pot_base_d=75:40..140,pot_h=90:50..160,wall=2.5:1.6..4,drain_d=12:6..25,foot_h=3:2..6,saucer_gap=8:4..20,saucer_h=18:10..30,saucer_wall=2:1.6..4	valid	1300	
-runs/hb2-opus/h-rpi	corpus/runs/hb2-opus/h-rpi.panda	agent-eval/runs/hb2-opus/h-rpi.panda (claude-opus-5-5)	wall=2:1.6..4,floor_t=2:1.6..4,gap=1:0.5..3,standoff=5:3..10,case_h=20:14..30	valid	3300	
+runs/hb2-opus/h-planter	corpus/runs/hb2-opus/h-planter.panda	agent-eval/runs/hb2-opus/h-planter.panda (claude-opus-5-5)	pot_top_d=100:60..160,pot_base_d=75:40..140,pot_h=90:50..160,wall=2.5:1.6..4,drain_d=12:6..25,foot_h=3:2..6,saucer_gap=8:4..20,saucer_h=18:10..30,saucer_wall=2:1.6..4	valid	1000	
+runs/hb2-opus/h-rpi	corpus/runs/hb2-opus/h-rpi.panda	agent-eval/runs/hb2-opus/h-rpi.panda (claude-opus-5-5)	wall=2:1.6..4,floor_t=2:1.6..4,gap=1:0.5..3,standoff=5:3..10,case_h=20:14..30	valid	1000	
 runs/hb2-opus/h-sdbox	corpus/runs/hb2-opus/h-sdbox.panda	agent-eval/runs/hb2-opus/h-sdbox.panda (claude-opus-5-5)	card_l=32:30..34,card_h=24:20..26,card_t=2.1:1.5..3,gap=0.3:0.1..0.6,pitch=5:4..8,wall=1.6:1.2..3,fit=0.2:0.1..0.4	valid	1000	
 runs/hb2-opus/h-soapdish	corpus/runs/hb2-opus/h-soapdish.panda	agent-eval/runs/hb2-opus/h-soapdish.panda (claude-opus-5-5)	len=120:100..150,wid=85:70..110,height=18:12..30,wall=3:2..5,floor_t=3:2..5,slot_w=4:3..6,slot_n=10:4..14,foot_h=4:2..8	valid	1000	
 runs/hb2-sonnet/h-cableclip	corpus/runs/hb2-sonnet/h-cableclip.panda	agent-eval/runs/hb2-sonnet/h-cableclip.panda (claude-sonnet-5-5)	cable_d=5.5:3..8,pitch=11:8..16,depth=14:10..30	valid	1000	
 runs/hb2-sonnet/h-drawerpull	corpus/runs/hb2-sonnet/h-drawerpull.panda	agent-eval/runs/hb2-sonnet/h-drawerpull.panda (claude-sonnet-5-5)	spacing=96:64..160,leg_h=26:20..40,bar_t=12:10..16	valid	1000	
 runs/hb2-sonnet/h-edit-bracket	corpus/runs/hb2-sonnet/h-edit-bracket.panda	agent-eval/runs/hb2-sonnet/h-edit-bracket.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/hb2-sonnet/h-edit-enclosure	corpus/runs/hb2-sonnet/h-edit-enclosure.panda	agent-eval/runs/hb2-sonnet/h-edit-enclosure.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:1..6,post_h=4:2..8	valid	2100	
-runs/hb2-sonnet/h-edit-organizer	corpus/runs/hb2-sonnet/h-edit-organizer.panda	agent-eval/runs/hb2-sonnet/h-edit-organizer.panda (claude-sonnet-5-5)	cell_w=40:25..60,mid_w=80:40..120,cell_d=46:25..70,wall=5:2..8,height=90:50..130,floor_t=5:2..10	valid	1100	
+runs/hb2-sonnet/h-edit-enclosure	corpus/runs/hb2-sonnet/h-edit-enclosure.panda	agent-eval/runs/hb2-sonnet/h-edit-enclosure.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:1..6,post_h=4:2..8	valid	1000	
+runs/hb2-sonnet/h-edit-organizer	corpus/runs/hb2-sonnet/h-edit-organizer.panda	agent-eval/runs/hb2-sonnet/h-edit-organizer.panda (claude-sonnet-5-5)	cell_w=40:25..60,mid_w=80:40..120,cell_d=46:25..70,wall=5:2..8,height=90:50..130,floor_t=5:2..10	valid	1000	
 runs/hb2-sonnet/h-funnel	corpus/runs/hb2-sonnet/h-funnel.panda	agent-eval/runs/hb2-sonnet/h-funnel.panda (claude-sonnet-5-5)	spout_d=20:12..24,top_d=80:50..120,wall=1.5:1..3	valid	1000	
 runs/hb2-sonnet/h-gears	corpus/runs/hb2-sonnet/h-gears.panda	agent-eval/runs/hb2-sonnet/h-gears.panda (claude-sonnet-5-5)	module_=1.5:1..3,t1=20:12..60,t2=10:8..30,bore=5:3..8,width=8:4..15	valid	1000	
-runs/hb2-sonnet/h-hexkeys	corpus/runs/hb2-sonnet/h-hexkeys.panda	agent-eval/runs/hb2-sonnet/h-hexkeys.panda (claude-sonnet-5-5)	-	valid	1500	
+runs/hb2-sonnet/h-hexkeys	corpus/runs/hb2-sonnet/h-hexkeys.panda	agent-eval/runs/hb2-sonnet/h-hexkeys.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/hb2-sonnet/h-hook	corpus/runs/hb2-sonnet/h-hook.panda	agent-eval/runs/hb2-sonnet/h-hook.panda (claude-sonnet-5-5)	plate_w=36:30..60,plate_h=100:80..140,plate_t=8:6..12,arm_len=60:40..100,arm_w=24:16..36,arm_t=14:10..20,tip_h=30:15..50	valid	1000	
 runs/hb2-sonnet/h-knob	corpus/runs/hb2-sonnet/h-knob.panda	agent-eval/runs/hb2-sonnet/h-knob.panda (claude-sonnet-5-5)	knob_d=35:30..45,knob_h=20:15..30,shaft_d=6:4..8,flat_x=2.4:1.5..2.9	valid	1000	
 runs/hb2-sonnet/h-lego	corpus/runs/hb2-sonnet/h-lego.panda	agent-eval/runs/hb2-sonnet/h-lego.panda (claude-sonnet-5-5)	pitch=8:7..9	valid	1000	
-runs/hb2-sonnet/h-mug	corpus/runs/hb2-sonnet/h-mug.panda	agent-eval/runs/hb2-sonnet/h-mug.panda (claude-sonnet-5-5)	od=80:70..95,h=95:70..120,wall=3.5:2.5..6,floor_t=6:4..10	valid	3200	
+runs/hb2-sonnet/h-mug	corpus/runs/hb2-sonnet/h-mug.panda	agent-eval/runs/hb2-sonnet/h-mug.panda (claude-sonnet-5-5)	od=80:70..95,h=95:70..120,wall=3.5:2.5..6,floor_t=6:4..10	valid	1000	
 runs/hb2-sonnet/h-pencilcup	corpus/runs/hb2-sonnet/h-pencilcup.panda	agent-eval/runs/hb2-sonnet/h-pencilcup.panda (claude-sonnet-5-5)	flats=80:60..110,height=100:70..130,wall=3:2..5	valid	1000	
 runs/hb2-sonnet/h-phonestand	corpus/runs/hb2-sonnet/h-phonestand.panda	agent-eval/runs/hb2-sonnet/h-phonestand.panda (claude-sonnet-5-5)	width=130:110..180,lean=18:10..30	valid	1000	
-runs/hb2-sonnet/h-planter	corpus/runs/hb2-sonnet/h-planter.panda	agent-eval/runs/hb2-sonnet/h-planter.panda (claude-sonnet-5-5)	top_d=90:60..140,bot_d=62:40..120,pot_h=80:40..150,wall=3:2..5	valid	1100	
-runs/hb2-sonnet/h-rpi	corpus/runs/hb2-sonnet/h-rpi.panda	agent-eval/runs/hb2-sonnet/h-rpi.panda (claude-sonnet-5-5)	wall=2:1.6..4,floor_t=2:1.5..4,standoff=5:3..8,wall_h=18:12..24	valid	1100	
+runs/hb2-sonnet/h-planter	corpus/runs/hb2-sonnet/h-planter.panda	agent-eval/runs/hb2-sonnet/h-planter.panda (claude-sonnet-5-5)	top_d=90:60..140,bot_d=62:40..120,pot_h=80:40..150,wall=3:2..5	valid	1000	
+runs/hb2-sonnet/h-rpi	corpus/runs/hb2-sonnet/h-rpi.panda	agent-eval/runs/hb2-sonnet/h-rpi.panda (claude-sonnet-5-5)	wall=2:1.6..4,floor_t=2:1.5..4,standoff=5:3..8,wall_h=18:12..24	valid	1000	
 runs/hb2-sonnet/h-sdbox	corpus/runs/hb2-sonnet/h-sdbox.panda	agent-eval/runs/hb2-sonnet/h-sdbox.panda (claude-sonnet-5-5)	wall=2:1.6..4,cards=4:1..8	valid	1000	
 runs/hb2-sonnet/h-soapdish	corpus/runs/hb2-sonnet/h-soapdish.panda	agent-eval/runs/hb2-sonnet/h-soapdish.panda (claude-sonnet-5-5)	len=110:80..140,wid=80:60..100,ht=20:15..30,wall=3:2..5,floor_t=4:3..6	valid	1000	
 runs/hb3-opus/h-cableclip	corpus/runs/hb3-opus/h-cableclip.panda	agent-eval/runs/hb3-opus/h-cableclip.panda (claude-opus-5-5)	cable_d=4:2.5..6,pitch=11:8..20,length=16:10..40,opening=3.4:2..5	valid	1000	
 runs/hb3-opus/h-drawerpull	corpus/runs/hb3-opus/h-drawerpull.panda	agent-eval/runs/hb3-opus/h-drawerpull.panda (claude-opus-5-5)	spacing=96:64..192,gap=28:25..40,post_d=12:10..16,bar_w=14:10..20,bar_t=10:8..14,overhang=10:4..20,screw_depth=12:8..16	valid	1000	
 runs/hb3-opus/h-edit-bracket	corpus/runs/hb3-opus/h-edit-bracket.panda	agent-eval/runs/hb3-opus/h-edit-bracket.panda (claude-opus-5-5)	t=5:3..6,rib_t=4:3..6,corner_r=4:1..6,wall_hole_sp=30:20..34	valid	1000	
-runs/hb3-opus/h-edit-enclosure	corpus/runs/hb3-opus/h-edit-enclosure.panda	agent-eval/runs/hb3-opus/h-edit-enclosure.panda (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:3..8,post_h=4:2..8,vent_l=40:10..48,edge_r=1.5:0.5..1.8,ear_t=4:3..6,ear_w=24:16..40,ear_out=12:10..20,wall_screw_d=4.5:3.5..5.5	valid	2600	
-runs/hb3-opus/h-edit-organizer	corpus/runs/hb3-opus/h-edit-organizer.panda	agent-eval/runs/hb3-opus/h-edit-organizer.panda (claude-opus-5-5)	cell_w=32:20..60,cell_d=39:25..60,height=100:60..140,wall=3:1.6..5,floor=4:2..8,phone_w=76:60..90,phone_t=8.5:6..12,phone_h=160:120..180,slot_len=86:70..110,slot_w=12:8..16,slot_dep=15:8..25,lean=15:0..30,ledge_h=20:12..40,ledge_w=120:90..140	valid	1700	
+runs/hb3-opus/h-edit-enclosure	corpus/runs/hb3-opus/h-edit-enclosure.panda	agent-eval/runs/hb3-opus/h-edit-enclosure.panda (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:3..8,post_h=4:2..8,vent_l=40:10..48,edge_r=1.5:0.5..1.8,ear_t=4:3..6,ear_w=24:16..40,ear_out=12:10..20,wall_screw_d=4.5:3.5..5.5	valid	1000	
+runs/hb3-opus/h-edit-organizer	corpus/runs/hb3-opus/h-edit-organizer.panda	agent-eval/runs/hb3-opus/h-edit-organizer.panda (claude-opus-5-5)	cell_w=32:20..60,cell_d=39:25..60,height=100:60..140,wall=3:1.6..5,floor=4:2..8,phone_w=76:60..90,phone_t=8.5:6..12,phone_h=160:120..180,slot_len=86:70..110,slot_w=12:8..16,slot_dep=15:8..25,lean=15:0..30,ledge_h=20:12..40,ledge_w=120:90..140	valid	1600	
 runs/hb3-opus/h-funnel	corpus/runs/hb3-opus/h-funnel.panda	agent-eval/runs/hb3-opus/h-funnel.panda (claude-opus-5-5)	mouth_d=80:50..120,spout_d=16:10..20,tip_d=14:8..20,spout_l=30:15..50,lip_h=6:2..15,wall=1.6:1.2..3	valid	1000	
-runs/hb3-opus/h-gears	corpus/runs/hb3-opus/h-gears.panda	agent-eval/runs/hb3-opus/h-gears.panda (claude-opus-5-5)	m=1.5:0.5..4,z_small=20:12..60,face=8:3..30,bore_d=5:2..12	valid	1300	
-runs/hb3-opus/h-hexkeys	corpus/runs/hb3-opus/h-hexkeys.panda	agent-eval/runs/hb3-opus/h-hexkeys.panda (claude-opus-5-5)	h=40:30..60,depth=45:35..70	valid	3300	
+runs/hb3-opus/h-gears	corpus/runs/hb3-opus/h-gears.panda	agent-eval/runs/hb3-opus/h-gears.panda (claude-opus-5-5)	m=1.5:0.5..4,z_small=20:12..60,face=8:3..30,bore_d=5:2..12	valid	1000	
+runs/hb3-opus/h-hexkeys	corpus/runs/hb3-opus/h-hexkeys.panda	agent-eval/runs/hb3-opus/h-hexkeys.panda (claude-opus-5-5)	h=40:30..60,depth=45:35..70	valid	1300	
 runs/hb3-opus/h-hook	corpus/runs/hb3-opus/h-hook.panda	agent-eval/runs/hb3-opus/h-hook.panda (claude-opus-5-5)	width=30:20..50,plate_t=8:6..12,plate_h=110:80..160,reach=55:40..80,arm_t=14:10..20,lip_t=10:6..15,lip_h=20:12..35,screw_lo=50:40..80,screw_hi=95:70..150	valid	1000	
-runs/hb3-opus/h-knob	corpus/runs/hb3-opus/h-knob.panda	agent-eval/runs/hb3-opus/h-knob.panda (claude-opus-5-5)	knob_d=35:25..50,knob_h=22:15..30,flat_to=4.5:4..5.5,engage=14:8..18,ridges=24:12..40	valid	4300	
+runs/hb3-opus/h-knob	corpus/runs/hb3-opus/h-knob.panda	agent-eval/runs/hb3-opus/h-knob.panda (claude-opus-5-5)	knob_d=35:25..50,knob_h=22:15..30,flat_to=4.5:4..5.5,engage=14:8..18,ridges=24:12..40	valid	1700	
 runs/hb3-opus/h-lego	corpus/runs/hb3-opus/h-lego.panda	agent-eval/runs/hb3-opus/h-lego.panda (claude-opus-5-5)	pitch=8:7.8..8.2,play=0.2:0..0.4,height=9.6:3.2..11.4,wall=1.2:1..2,top_t=1:0.8..2,stud_d=4.8:4.6..5,stud_h=1.7:1.5..1.9,tube_od=6.51:6.3..6.7,tube_id=4.8:4..5.2	valid	1000	
-runs/hb3-opus/h-mug	corpus/runs/hb3-opus/h-mug.panda	agent-eval/runs/hb3-opus/h-mug.panda (claude-opus-5-5)	outer_d=84:70..100,height=95:70..130,wall=3.5:2..6,bar=12:8..16,loop_r=28:18..40,handle_z=50:35..70	valid	2900	
+runs/hb3-opus/h-mug	corpus/runs/hb3-opus/h-mug.panda	agent-eval/runs/hb3-opus/h-mug.panda (claude-opus-5-5)	outer_d=84:70..100,height=95:70..130,wall=3.5:2..6,bar=12:8..16,loop_r=28:18..40,handle_z=50:35..70	valid	1000	
 runs/hb3-opus/h-pencilcup	corpus/runs/hb3-opus/h-pencilcup.panda	agent-eval/runs/hb3-opus/h-pencilcup.panda (claude-opus-5-5)	flats=80:50..120,height=100:60..140,wall=2.4:1.6..4,corner=3:0.5..8	valid	1000	
 runs/hb3-opus/h-phonestand	corpus/runs/hb3-opus/h-phonestand.panda	agent-eval/runs/hb3-opus/h-phonestand.panda (claude-opus-5-5)	width=100:70..160,ledge=14:9..20,lip_h=8:5..14	valid	1000	
 runs/hb3-opus/h-planter	corpus/runs/hb3-opus/h-planter.panda	agent-eval/runs/hb3-opus/h-planter.panda (claude-opus-5-5)	pot_bottom_d=80:50..150,pot_top_d=100:60..180,pot_h=90:50..200,wall=2:1.6..4,drain_d=12:6..20,foot_h=3:2..6,saucer_d=120:70..220,saucer_h=15:8..30,saucer_floor=2:1.6..4	valid	1000	
-runs/hb3-opus/h-rpi	corpus/runs/hb3-opus/h-rpi.panda	agent-eval/runs/hb3-opus/h-rpi.panda (claude-opus-5-5)	wall=2:1.6..4,floor=2:1.6..4,gap=1:0.5..3,stand=5:3..10,case_h=20:15..30	valid	4600	
-runs/hb3-opus/h-sdbox	corpus/runs/hb3-opus/h-sdbox.panda	agent-eval/runs/hb3-opus/h-sdbox.panda (claude-opus-5-5)	cards=6:2..10,pitch=5:4.4..8,slot_deep=14:8..18,wall=2:1.6..4	valid	2000	
+runs/hb3-opus/h-rpi	corpus/runs/hb3-opus/h-rpi.panda	agent-eval/runs/hb3-opus/h-rpi.panda (claude-opus-5-5)	wall=2:1.6..4,floor=2:1.6..4,gap=1:0.5..3,stand=5:3..10,case_h=20:15..30	valid	1000	
+runs/hb3-opus/h-sdbox	corpus/runs/hb3-opus/h-sdbox.panda	agent-eval/runs/hb3-opus/h-sdbox.panda (claude-opus-5-5)	cards=6:2..10,pitch=5:4.4..8,slot_deep=14:8..18,wall=2:1.6..4	valid	1000	
 runs/hb3-opus/h-soapdish	corpus/runs/hb3-opus/h-soapdish.panda	agent-eval/runs/hb3-opus/h-soapdish.panda (claude-opus-5-5)	len=125:100..160,wid=90:70..120,height=18:12..30,wall=3:1.6..5,floor=3:2..5,rib_h=4:2..8,foot_h=3:2..6	valid	1300	
 runs/hb3-sonnet/h-cableclip.1	corpus/runs/hb3-sonnet/h-cableclip.1.panda	agent-eval/runs/hb3-sonnet/h-cableclip.1.panda (claude-sonnet-5-5)	pitch=12:9..16,bore_d=5:4..7,slot_w=3.6:2.5..5	valid	1000	
 runs/hb3-sonnet/h-cableclip.2	corpus/runs/hb3-sonnet/h-cableclip.2.panda	agent-eval/runs/hb3-sonnet/h-cableclip.2.panda (claude-sonnet-5-5)	pitch=15:12..25,bore=4.8:3.5..6,mouth=3.4:2..4.5	valid	1000	
@@ -385,10 +386,10 @@ runs/hb3-sonnet/h-drawerpull.1	corpus/runs/hb3-sonnet/h-drawerpull.1.panda	agent
 runs/hb3-sonnet/h-drawerpull.2	corpus/runs/hb3-sonnet/h-drawerpull.2.panda	agent-eval/runs/hb3-sonnet/h-drawerpull.2.panda (claude-sonnet-5-5)	spacing=96:64..160,gap=30:25..40,bar_d=12:10..16	valid	1000	
 runs/hb3-sonnet/h-edit-bracket.1	corpus/runs/hb3-sonnet/h-edit-bracket.1.panda	agent-eval/runs/hb3-sonnet/h-edit-bracket.1.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/hb3-sonnet/h-edit-bracket.2	corpus/runs/hb3-sonnet/h-edit-bracket.2.panda	agent-eval/runs/hb3-sonnet/h-edit-bracket.2.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/hb3-sonnet/h-edit-enclosure.1	corpus/runs/hb3-sonnet/h-edit-enclosure.1.panda	agent-eval/runs/hb3-sonnet/h-edit-enclosure.1.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	3600	
-runs/hb3-sonnet/h-edit-enclosure.2	corpus/runs/hb3-sonnet/h-edit-enclosure.2.panda	agent-eval/runs/hb3-sonnet/h-edit-enclosure.2.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:1..6,post_h=4:2..8	valid	1200	
-runs/hb3-sonnet/h-edit-organizer.1	corpus/runs/hb3-sonnet/h-edit-organizer.1.panda	agent-eval/runs/hb3-sonnet/h-edit-organizer.1.panda (claude-sonnet-5-5)	bore=34:20..40,wall=6:3..10,h=90:60..120	valid	3600	
-runs/hb3-sonnet/h-edit-organizer.2	corpus/runs/hb3-sonnet/h-edit-organizer.2.panda	agent-eval/runs/hb3-sonnet/h-edit-organizer.2.panda (claude-sonnet-5-5)	cell_w=30:20..45,cell_d=36:20..60,wall=2.4:1.6..4,depth=85:40..120	valid	5600	
+runs/hb3-sonnet/h-edit-enclosure.1	corpus/runs/hb3-sonnet/h-edit-enclosure.1.panda	agent-eval/runs/hb3-sonnet/h-edit-enclosure.1.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1000	
+runs/hb3-sonnet/h-edit-enclosure.2	corpus/runs/hb3-sonnet/h-edit-enclosure.2.panda	agent-eval/runs/hb3-sonnet/h-edit-enclosure.2.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:1..6,post_h=4:2..8	valid	1100	
+runs/hb3-sonnet/h-edit-organizer.1	corpus/runs/hb3-sonnet/h-edit-organizer.1.panda	agent-eval/runs/hb3-sonnet/h-edit-organizer.1.panda (claude-sonnet-5-5)	bore=34:20..40,wall=6:3..10,h=90:60..120	valid	1000	
+runs/hb3-sonnet/h-edit-organizer.2	corpus/runs/hb3-sonnet/h-edit-organizer.2.panda	agent-eval/runs/hb3-sonnet/h-edit-organizer.2.panda (claude-sonnet-5-5)	cell_w=30:20..45,cell_d=36:20..60,wall=2.4:1.6..4,depth=85:40..120	valid	1600	
 runs/hb3-sonnet/h-funnel.1	corpus/runs/hb3-sonnet/h-funnel.1.panda	agent-eval/runs/hb3-sonnet/h-funnel.1.panda (claude-sonnet-5-5)	spout_d=19:12..21,mouth_d=80:40..120,wall=1.6:1.6..3	valid	1000	
 runs/hb3-sonnet/h-funnel.2	corpus/runs/hb3-sonnet/h-funnel.2.panda	agent-eval/runs/hb3-sonnet/h-funnel.2.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/hb3-sonnet/h-gears.1	corpus/runs/hb3-sonnet/h-gears.1.panda	agent-eval/runs/hb3-sonnet/h-gears.1.panda (claude-sonnet-5-5)	-	valid	1000	
@@ -402,14 +403,14 @@ runs/hb3-sonnet/h-knob.2	corpus/runs/hb3-sonnet/h-knob.2.panda	agent-eval/runs/h
 runs/hb3-sonnet/h-lego.1	corpus/runs/hb3-sonnet/h-lego.1.panda	agent-eval/runs/hb3-sonnet/h-lego.1.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/hb3-sonnet/h-lego.2	corpus/runs/hb3-sonnet/h-lego.2.panda	agent-eval/runs/hb3-sonnet/h-lego.2.panda (claude-sonnet-5-5)	pitch=8:7.9..8.1,wall=1.2:1.2..2	valid	1000	
 runs/hb3-sonnet/h-mug.1	corpus/runs/hb3-sonnet/h-mug.1.panda	agent-eval/runs/hb3-sonnet/h-mug.1.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/hb3-sonnet/h-mug.2	corpus/runs/hb3-sonnet/h-mug.2.panda	agent-eval/runs/hb3-sonnet/h-mug.2.panda (claude-sonnet-5-5)	d=82:70..95,h=95:80..120,wall=3.5:2..5	valid	2100	
+runs/hb3-sonnet/h-mug.2	corpus/runs/hb3-sonnet/h-mug.2.panda	agent-eval/runs/hb3-sonnet/h-mug.2.panda (claude-sonnet-5-5)	d=82:70..95,h=95:80..120,wall=3.5:2..5	valid	1000	
 runs/hb3-sonnet/h-pencilcup.1	corpus/runs/hb3-sonnet/h-pencilcup.1.panda	agent-eval/runs/hb3-sonnet/h-pencilcup.1.panda (claude-sonnet-5-5)	r_out=46:30..70,height=100:60..150,wall=3:1.6..5	valid	1000	
 runs/hb3-sonnet/h-pencilcup.2	corpus/runs/hb3-sonnet/h-pencilcup.2.panda	agent-eval/runs/hb3-sonnet/h-pencilcup.2.panda (claude-sonnet-5-5)	wall=3:1.6..6,h=100:60..150	valid	1000	
 runs/hb3-sonnet/h-phonestand.1	corpus/runs/hb3-sonnet/h-phonestand.1.panda	agent-eval/runs/hb3-sonnet/h-phonestand.1.panda (claude-sonnet-5-5)	slot_w=12:8..16,lean=25:10..40	valid	1000	
 runs/hb3-sonnet/h-phonestand.2	corpus/runs/hb3-sonnet/h-phonestand.2.panda	agent-eval/runs/hb3-sonnet/h-phonestand.2.panda (claude-sonnet-5-5)	width=150:120..180,depth=120:80..130,rest_tilt=25:15..40	valid	1000	
 runs/hb3-sonnet/h-planter.1	corpus/runs/hb3-sonnet/h-planter.1.panda	agent-eval/runs/hb3-sonnet/h-planter.1.panda (claude-sonnet-5-5)	top_d=90:60..140,bot_d=65:40..120,pot_h=80:40..150,wall=3:1.6..6,floor_t=3:2..6	valid	1000	
-runs/hb3-sonnet/h-planter.2	corpus/runs/hb3-sonnet/h-planter.2.panda	agent-eval/runs/hb3-sonnet/h-planter.2.panda (claude-sonnet-5-5)	pot_d=90:60..140,pot_h=80:50..120,wall=3:2..5,floor_t=5:3..8,foot_h=3:2..6,sauc_floor=3:2..5	valid	1200	
-runs/hb3-sonnet/h-rpi.1	corpus/runs/hb3-sonnet/h-rpi.1.panda	agent-eval/runs/hb3-sonnet/h-rpi.1.panda (claude-sonnet-5-5)	wall=2:1.6..4,floor=2:1.6..4,standoff=5:3..8,clr=0.5:0.2..1	valid	1200	
+runs/hb3-sonnet/h-planter.2	corpus/runs/hb3-sonnet/h-planter.2.panda	agent-eval/runs/hb3-sonnet/h-planter.2.panda (claude-sonnet-5-5)	pot_d=90:60..140,pot_h=80:50..120,wall=3:2..5,floor_t=5:3..8,foot_h=3:2..6,sauc_floor=3:2..5	valid	1000	
+runs/hb3-sonnet/h-rpi.1	corpus/runs/hb3-sonnet/h-rpi.1.panda	agent-eval/runs/hb3-sonnet/h-rpi.1.panda (claude-sonnet-5-5)	wall=2:1.6..4,floor=2:1.6..4,standoff=5:3..8,clr=0.5:0.2..1	valid	1000	
 runs/hb3-sonnet/h-rpi.2	corpus/runs/hb3-sonnet/h-rpi.2.panda	agent-eval/runs/hb3-sonnet/h-rpi.2.panda (claude-sonnet-5-5)	wall=2:1.6..4	valid	1000	
 runs/hb3-sonnet/h-sdbox.1	corpus/runs/hb3-sonnet/h-sdbox.1.panda	agent-eval/runs/hb3-sonnet/h-sdbox.1.panda (claude-sonnet-5-5)	wall=2:1.6..4,cards=4:1..8	valid	1000	
 runs/hb3-sonnet/h-sdbox.2	corpus/runs/hb3-sonnet/h-sdbox.2.panda	agent-eval/runs/hb3-sonnet/h-sdbox.2.panda (claude-sonnet-5-5)	wall=2:1.6..4	valid	1000	
@@ -417,14 +418,14 @@ runs/hb3-sonnet/h-soapdish.1	corpus/runs/hb3-sonnet/h-soapdish.1.panda	agent-eva
 runs/hb3-sonnet/h-soapdish.2	corpus/runs/hb3-sonnet/h-soapdish.2.panda	agent-eval/runs/hb3-sonnet/h-soapdish.2.panda (claude-sonnet-5-5)	length=110:90..150,width=80:65..110,wall=4:1.6..6,height=18:12..30	valid	1000	
 runs/hb4-sonnet-review/h-cableclip.1	corpus/runs/hb4-sonnet-review/h-cableclip.1.panda	agent-eval/runs/hb4-sonnet-review/h-cableclip.1.panda (claude-sonnet-5-5)	pitch=12:9..16,ch_d=4.6:4..6,mouth=3.6:3..5,height=11:8..16	valid	1000	
 runs/hb4-sonnet-review/h-cableclip.2	corpus/runs/hb4-sonnet-review/h-cableclip.2.panda	agent-eval/runs/hb4-sonnet-review/h-cableclip.2.panda (claude-sonnet-5-5)	pitch=12:9..16,chan_d=4.6:4..6,mouth=3.2:2.5..4.5,h=11:9..14	valid	1000	
-runs/hb4-sonnet-review/h-drawerpull.1	corpus/runs/hb4-sonnet-review/h-drawerpull.1.panda	agent-eval/runs/hb4-sonnet-review/h-drawerpull.1.panda (claude-sonnet-5-5)	spacing=96:64..160,d=12:10..16,standoff=32:28..45,screw_depth=14:8..20	valid	1300	
-runs/hb4-sonnet-review/h-drawerpull.2	corpus/runs/hb4-sonnet-review/h-drawerpull.2.panda	agent-eval/runs/hb4-sonnet-review/h-drawerpull.2.panda (claude-sonnet-5-5)	spacing=96:64..160,gap=25:20..40,bar_d=12:10..16	valid	1600	
+runs/hb4-sonnet-review/h-drawerpull.1	corpus/runs/hb4-sonnet-review/h-drawerpull.1.panda	agent-eval/runs/hb4-sonnet-review/h-drawerpull.1.panda (claude-sonnet-5-5)	spacing=96:64..160,d=12:10..16,standoff=32:28..45,screw_depth=14:8..20	valid	1000	
+runs/hb4-sonnet-review/h-drawerpull.2	corpus/runs/hb4-sonnet-review/h-drawerpull.2.panda	agent-eval/runs/hb4-sonnet-review/h-drawerpull.2.panda (claude-sonnet-5-5)	spacing=96:64..160,gap=25:20..40,bar_d=12:10..16	valid	1000	
 runs/hb4-sonnet-review/h-edit-bracket.1	corpus/runs/hb4-sonnet-review/h-edit-bracket.1.panda	agent-eval/runs/hb4-sonnet-review/h-edit-bracket.1.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/hb4-sonnet-review/h-edit-bracket.2	corpus/runs/hb4-sonnet-review/h-edit-bracket.2.panda	agent-eval/runs/hb4-sonnet-review/h-edit-bracket.2.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/hb4-sonnet-review/h-edit-enclosure.1	corpus/runs/hb4-sonnet-review/h-edit-enclosure.1.panda	agent-eval/runs/hb4-sonnet-review/h-edit-enclosure.1.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:1..6,post_h=4:2..8	valid	1700	
-runs/hb4-sonnet-review/h-edit-enclosure.2	corpus/runs/hb4-sonnet-review/h-edit-enclosure.2.panda	agent-eval/runs/hb4-sonnet-review/h-edit-enclosure.2.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8,board_t=1.6:0.8..2.4	valid	3500	
-runs/hb4-sonnet-review/h-edit-organizer.1	corpus/runs/hb4-sonnet-review/h-edit-organizer.1.panda	agent-eval/runs/hb4-sonnet-review/h-edit-organizer.1.panda (claude-sonnet-5-5)	bore=36:20..44,divider=4:2..8,end_wall=2:1.6..6,height=90:60..120,floor_t=4:2..8	valid	1600	
-runs/hb4-sonnet-review/h-edit-organizer.2	corpus/runs/hb4-sonnet-review/h-edit-organizer.2.panda	agent-eval/runs/hb4-sonnet-review/h-edit-organizer.2.panda (claude-sonnet-5-5)	side_w=30:22..40,wall=2.4:1.6..4,pocket_d=40:25..60,height=90:60..120	valid	1600	
+runs/hb4-sonnet-review/h-edit-enclosure.2	corpus/runs/hb4-sonnet-review/h-edit-enclosure.2.panda	agent-eval/runs/hb4-sonnet-review/h-edit-enclosure.2.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8,board_t=1.6:0.8..2.4	valid	1300	
+runs/hb4-sonnet-review/h-edit-organizer.1	corpus/runs/hb4-sonnet-review/h-edit-organizer.1.panda	agent-eval/runs/hb4-sonnet-review/h-edit-organizer.1.panda (claude-sonnet-5-5)	bore=36:20..44,divider=4:2..8,end_wall=2:1.6..6,height=90:60..120,floor_t=4:2..8	valid	1000	
+runs/hb4-sonnet-review/h-edit-organizer.2	corpus/runs/hb4-sonnet-review/h-edit-organizer.2.panda	agent-eval/runs/hb4-sonnet-review/h-edit-organizer.2.panda (claude-sonnet-5-5)	side_w=30:22..40,wall=2.4:1.6..4,pocket_d=40:25..60,height=90:60..120	valid	1000	
 runs/hb4-sonnet-review/h-funnel.1	corpus/runs/hb4-sonnet-review/h-funnel.1.panda	agent-eval/runs/hb4-sonnet-review/h-funnel.1.panda (claude-sonnet-5-5)	spout_d=20:12..21,mouth_d=80:40..120,wall=1.6:1.6..3	valid	1000	
 runs/hb4-sonnet-review/h-funnel.2	corpus/runs/hb4-sonnet-review/h-funnel.2.panda	agent-eval/runs/hb4-sonnet-review/h-funnel.2.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/hb4-sonnet-review/h-gears.1	corpus/runs/hb4-sonnet-review/h-gears.1.panda	agent-eval/runs/hb4-sonnet-review/h-gears.1.panda (claude-sonnet-5-5)	module_=1.5:1..3,pinion_teeth=12:10..30,width=8:4..15,bore=5:3..8	valid	1000	
@@ -437,14 +438,14 @@ runs/hb4-sonnet-review/h-knob.1	corpus/runs/hb4-sonnet-review/h-knob.1.panda	age
 runs/hb4-sonnet-review/h-knob.2	corpus/runs/hb4-sonnet-review/h-knob.2.panda	agent-eval/runs/hb4-sonnet-review/h-knob.2.panda (claude-sonnet-5-5)	body_d=32:25..40,ridge_h=1.5:1..3,height=20:15..30	valid	1000	
 runs/hb4-sonnet-review/h-lego.1	corpus/runs/hb4-sonnet-review/h-lego.1.panda	agent-eval/runs/hb4-sonnet-review/h-lego.1.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/hb4-sonnet-review/h-lego.2	corpus/runs/hb4-sonnet-review/h-lego.2.panda	agent-eval/runs/hb4-sonnet-review/h-lego.2.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/hb4-sonnet-review/h-mug.1	corpus/runs/hb4-sonnet-review/h-mug.1.panda	agent-eval/runs/hb4-sonnet-review/h-mug.1.panda (claude-sonnet-5-5)	d=80:60..100,h=95:70..120,wall=3:2..5	valid	1400	
-runs/hb4-sonnet-review/h-mug.2	corpus/runs/hb4-sonnet-review/h-mug.2.panda	agent-eval/runs/hb4-sonnet-review/h-mug.2.panda (claude-sonnet-5-5)	d=80:70..95,h=95:70..120,wall=3:1.6..5	valid	1600	
+runs/hb4-sonnet-review/h-mug.1	corpus/runs/hb4-sonnet-review/h-mug.1.panda	agent-eval/runs/hb4-sonnet-review/h-mug.1.panda (claude-sonnet-5-5)	d=80:60..100,h=95:70..120,wall=3:2..5	valid	1000	
+runs/hb4-sonnet-review/h-mug.2	corpus/runs/hb4-sonnet-review/h-mug.2.panda	agent-eval/runs/hb4-sonnet-review/h-mug.2.panda (claude-sonnet-5-5)	d=80:70..95,h=95:70..120,wall=3:1.6..5	valid	1000	
 runs/hb4-sonnet-review/h-pencilcup.1	corpus/runs/hb4-sonnet-review/h-pencilcup.1.panda	agent-eval/runs/hb4-sonnet-review/h-pencilcup.1.panda (claude-sonnet-5-5)	r_out=44:30..60,height=100:60..140,wall=3:1.6..5	valid	1000	
 runs/hb4-sonnet-review/h-pencilcup.2	corpus/runs/hb4-sonnet-review/h-pencilcup.2.panda	agent-eval/runs/hb4-sonnet-review/h-pencilcup.2.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/hb4-sonnet-review/h-phonestand.1	corpus/runs/hb4-sonnet-review/h-phonestand.1.panda	agent-eval/runs/hb4-sonnet-review/h-phonestand.1.panda (claude-sonnet-5-5)	width=170:120..200,depth=80:60..120,slot_w=14:10..20,lean=20:10..30	valid	1000	
 runs/hb4-sonnet-review/h-phonestand.2	corpus/runs/hb4-sonnet-review/h-phonestand.2.panda	agent-eval/runs/hb4-sonnet-review/h-phonestand.2.panda (claude-sonnet-5-5)	phone_l=165:140..180,phone_t=13:9..16,lean=25:10..40	valid	1000	
 runs/hb4-sonnet-review/h-planter.1	corpus/runs/hb4-sonnet-review/h-planter.1.panda	agent-eval/runs/hb4-sonnet-review/h-planter.1.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/hb4-sonnet-review/h-planter.2	corpus/runs/hb4-sonnet-review/h-planter.2.panda	agent-eval/runs/hb4-sonnet-review/h-planter.2.panda (claude-sonnet-5-5)	top_d=90:60..140,bot_d=65:40..120,pot_h=80:40..150,wall=3:1.6..6,floor_t=3:2..8,rib_h=3:2..6	valid	1300	
+runs/hb4-sonnet-review/h-planter.2	corpus/runs/hb4-sonnet-review/h-planter.2.panda	agent-eval/runs/hb4-sonnet-review/h-planter.2.panda (claude-sonnet-5-5)	top_d=90:60..140,bot_d=65:40..120,pot_h=80:40..150,wall=3:1.6..6,floor_t=3:2..8,rib_h=3:2..6	valid	1000	
 runs/hb4-sonnet-review/h-rpi.1	corpus/runs/hb4-sonnet-review/h-rpi.1.panda	agent-eval/runs/hb4-sonnet-review/h-rpi.1.panda (claude-sonnet-5-5)	wall=2:1.6..4,floor_t=2:1.6..4,gap=1:0.5..2,stand=5:3..8,h=14:10..20	valid	1000	
 runs/hb4-sonnet-review/h-rpi.2	corpus/runs/hb4-sonnet-review/h-rpi.2.panda	agent-eval/runs/hb4-sonnet-review/h-rpi.2.panda (claude-sonnet-5-5)	wall=2:1.6..4,clr=0.5:0.2..1,floor_t=2:1.6..4,standoff=5:3..8,wall_h=16:12..30	valid	1000	
 runs/hb4-sonnet-review/h-sdbox.1	corpus/runs/hb4-sonnet-review/h-sdbox.1.panda	agent-eval/runs/hb4-sonnet-review/h-sdbox.1.panda (claude-sonnet-5-5)	wall=2:1.6..4,cards=4:1..8	valid	1000	
@@ -452,10 +453,10 @@ runs/hb4-sonnet-review/h-sdbox.2	corpus/runs/hb4-sonnet-review/h-sdbox.2.panda	a
 runs/hb4-sonnet-review/h-soapdish.1	corpus/runs/hb4-sonnet-review/h-soapdish.1.panda	agent-eval/runs/hb4-sonnet-review/h-soapdish.1.panda (claude-sonnet-5-5)	wall=2.5:1.6..5,inner_l=100:80..130,inner_w=70:55..90	valid	1000	
 runs/hb4-sonnet-review/h-soapdish.2	corpus/runs/hb4-sonnet-review/h-soapdish.2.panda	agent-eval/runs/hb4-sonnet-review/h-soapdish.2.panda (claude-sonnet-5-5)	w=110:90..150,d=80:65..110,wall=3:1.6..5	valid	1000	
 runs/hb5-sonnet/h-cableclip	corpus/runs/hb5-sonnet/h-cableclip.panda	agent-eval/runs/hb5-sonnet/h-cableclip.panda (claude-sonnet-5-5)	pitch=12:10..16,bore=6.5:5..9,mouth=4:3..6	valid	1000	
-runs/hb5-sonnet/h-drawerpull	corpus/runs/hb5-sonnet/h-drawerpull.panda	agent-eval/runs/hb5-sonnet/h-drawerpull.panda (claude-sonnet-5-5)	spacing=96:64..160,leg_d=12:10..16,gap=28:25..40,screw_depth=14:8..20	valid	1100	
+runs/hb5-sonnet/h-drawerpull	corpus/runs/hb5-sonnet/h-drawerpull.panda	agent-eval/runs/hb5-sonnet/h-drawerpull.panda (claude-sonnet-5-5)	spacing=96:64..160,leg_d=12:10..16,gap=28:25..40,screw_depth=14:8..20	valid	1000	
 runs/hb5-sonnet/h-edit-bracket	corpus/runs/hb5-sonnet/h-edit-bracket.panda	agent-eval/runs/hb5-sonnet/h-edit-bracket.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/hb5-sonnet/h-edit-enclosure	corpus/runs/hb5-sonnet/h-edit-enclosure.panda	agent-eval/runs/hb5-sonnet/h-edit-enclosure.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=4:1..6,post_h=4:2..8,ear_t=3:2..5,ear_out=12:8..20	valid	2800	
-runs/hb5-sonnet/h-edit-organizer	corpus/runs/hb5-sonnet/h-edit-organizer.panda	agent-eval/runs/hb5-sonnet/h-edit-organizer.panda (claude-sonnet-5-5)	cell_w=29:20..40,cell_d=34:20..50,wall=3:1.6..5,height=85:50..120,floor_t=5:2..10,phone_w=78:60..90,phone_t=10:7..14,ledge_w=100:90..128,ledge_h=30:20..40,ledge_d=36:30..45	valid	1900	
+runs/hb5-sonnet/h-edit-enclosure	corpus/runs/hb5-sonnet/h-edit-enclosure.panda	agent-eval/runs/hb5-sonnet/h-edit-enclosure.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=4:1..6,post_h=4:2..8,ear_t=3:2..5,ear_out=12:8..20	valid	1000	
+runs/hb5-sonnet/h-edit-organizer	corpus/runs/hb5-sonnet/h-edit-organizer.panda	agent-eval/runs/hb5-sonnet/h-edit-organizer.panda (claude-sonnet-5-5)	cell_w=29:20..40,cell_d=34:20..50,wall=3:1.6..5,height=85:50..120,floor_t=5:2..10,phone_w=78:60..90,phone_t=10:7..14,ledge_w=100:90..128,ledge_h=30:20..40,ledge_d=36:30..45	valid	1100	
 runs/hb5-sonnet/h-funnel	corpus/runs/hb5-sonnet/h-funnel.panda	agent-eval/runs/hb5-sonnet/h-funnel.panda (claude-sonnet-5-5)	wall=1.6:1.6..3	valid	1000	
 runs/hb5-sonnet/h-gears	corpus/runs/hb5-sonnet/h-gears.panda	agent-eval/runs/hb5-sonnet/h-gears.panda (claude-sonnet-5-5)	module_=1.5:1..3,bore=5:3..8	valid	1000	
 runs/hb5-sonnet/h-hexkeys	corpus/runs/hb5-sonnet/h-hexkeys.panda	agent-eval/runs/hb5-sonnet/h-hexkeys.panda (claude-sonnet-5-5)	depth_y=22:16..40,height=30:25..50,sock=22:10..28	valid	1000	
@@ -465,17 +466,17 @@ runs/hb5-sonnet/h-lego	corpus/runs/hb5-sonnet/h-lego.panda	agent-eval/runs/hb5-s
 runs/hb5-sonnet/h-mug	corpus/runs/hb5-sonnet/h-mug.panda	agent-eval/runs/hb5-sonnet/h-mug.panda (claude-sonnet-5-5)	od=80:60..100,h=95:70..120,wall=3:2..5	valid	1000	
 runs/hb5-sonnet/h-pencilcup	corpus/runs/hb5-sonnet/h-pencilcup.panda	agent-eval/runs/hb5-sonnet/h-pencilcup.panda (claude-sonnet-5-5)	af=80:60..120,h=95:70..130,wall=3:1.6..6,floor_t=4:2..8	valid	1000	
 runs/hb5-sonnet/h-phonestand	corpus/runs/hb5-sonnet/h-phonestand.panda	agent-eval/runs/hb5-sonnet/h-phonestand.panda (claude-sonnet-5-5)	stand_w=110:90..160	valid	1000	
-runs/hb5-sonnet/h-planter	corpus/runs/hb5-sonnet/h-planter.panda	agent-eval/runs/hb5-sonnet/h-planter.panda (claude-sonnet-5-5)	pot_d=80:50..120,pot_h=70:40..120,wall=3:1.6..6,foot=3:2..6,rim=12:8..20	valid	1600	
+runs/hb5-sonnet/h-planter	corpus/runs/hb5-sonnet/h-planter.panda	agent-eval/runs/hb5-sonnet/h-planter.panda (claude-sonnet-5-5)	pot_d=80:50..120,pot_h=70:40..120,wall=3:1.6..6,foot=3:2..6,rim=12:8..20	valid	1000	
 runs/hb5-sonnet/h-rpi	corpus/runs/hb5-sonnet/h-rpi.panda	agent-eval/runs/hb5-sonnet/h-rpi.panda (claude-sonnet-5-5)	wall=2:1.6..4,clr=0.5:0.2..1,standoff=4:3..8	valid	1000	
 runs/hb5-sonnet/h-sdbox	corpus/runs/hb5-sonnet/h-sdbox.panda	agent-eval/runs/hb5-sonnet/h-sdbox.panda (claude-sonnet-5-5)	wall=2:1.6..4	valid	1000	
-runs/hb5-sonnet/h-soapdish	corpus/runs/hb5-sonnet/h-soapdish.panda	agent-eval/runs/hb5-sonnet/h-soapdish.panda (claude-sonnet-5-5)	len=100:80..140,wid=70:55..100,wall=3:1.6..5,depth=15:8..25	valid	1900	
+runs/hb5-sonnet/h-soapdish	corpus/runs/hb5-sonnet/h-soapdish.panda	agent-eval/runs/hb5-sonnet/h-soapdish.panda (claude-sonnet-5-5)	len=100:80..140,wid=70:55..100,wall=3:1.6..5,depth=15:8..25	valid	1000	
 runs/hb6-opus/h-cableclip	corpus/runs/hb6-opus/h-cableclip.panda	agent-eval/runs/hb6-opus/h-cableclip.panda (claude-opus-5-5)	cable_d=4.5:3..6,pitch=11:8..16,depth=25:15..40,tape_t=1:0.5..2	valid	1000	
 runs/hb6-opus/h-drawerpull	corpus/runs/hb6-opus/h-drawerpull.panda	agent-eval/runs/hb6-opus/h-drawerpull.panda (claude-opus-5-5)	spacing=96:64..192,gap=28:25..40,bar_t=10:8..14,bar_w=16:14..22,board=18:12..25,screw_l=25:20..35	valid	1000	
 runs/hb6-opus/h-edit-bracket	corpus/runs/hb6-opus/h-edit-bracket.panda	agent-eval/runs/hb6-opus/h-edit-bracket.panda (claude-opus-5-5)	t=5:3..8,rib=4:2.5..6,wall_pitch=30:20..32	valid	1000	
-runs/hb6-opus/h-edit-enclosure	corpus/runs/hb6-opus/h-edit-enclosure.panda	agent-eval/runs/hb6-opus/h-edit-enclosure.panda (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8,lid_t=3:2..5,lid_round=1.5:0..1.7,base_round=2.5:0..3,reveal=0.6:0..1,vent_w=2:1.5..3,vent_l=30:10..40,tab_out=12:10..20,tab_w=20:14..40,tab_t=4:3..6	valid	2800	
-runs/hb6-opus/h-edit-organizer	corpus/runs/hb6-opus/h-edit-organizer.panda	agent-eval/runs/hb6-opus/h-edit-organizer.panda (claude-opus-5-5)	comp_w=52:35..80,comp_d=62:40..90,height=95:60..130,wall=2.5:1.6..4,floor_t=3:2..5,phone_w=78:60..90,phone_t=12:7..14,phone_l=162:130..180,phone_lean=15:10..25	valid	5400	
-runs/hb6-opus/h-funnel	corpus/runs/hb6-opus/h-funnel.panda	agent-eval/runs/hb6-opus/h-funnel.panda (claude-opus-5-5)	bore=21.7:15..40,lip_od=27.4:20..50,spout_od=18:10..36,mouth_d=90:50..150,wall=2:1.6..3,vent_gap=3:2..6,spout_len=22:10..40	valid	1800	
-runs/hb6-opus/h-gears	corpus/runs/hb6-opus/h-gears.panda	agent-eval/runs/hb6-opus/h-gears.panda (claude-opus-5-5)	m=1.5:0.5..4,z_pin=20:12..40,face_w=8:3..20,bore_d=5:2..12	valid	1500	
+runs/hb6-opus/h-edit-enclosure	corpus/runs/hb6-opus/h-edit-enclosure.panda	agent-eval/runs/hb6-opus/h-edit-enclosure.panda (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8,lid_t=3:2..5,lid_round=1.5:0..1.7,base_round=2.5:0..3,reveal=0.6:0..1,vent_w=2:1.5..3,vent_l=30:10..40,tab_out=12:10..20,tab_w=20:14..40,tab_t=4:3..6	valid	1700	
+runs/hb6-opus/h-edit-organizer	corpus/runs/hb6-opus/h-edit-organizer.panda	agent-eval/runs/hb6-opus/h-edit-organizer.panda (claude-opus-5-5)	comp_w=52:35..80,comp_d=62:40..90,height=95:60..130,wall=2.5:1.6..4,floor_t=3:2..5,phone_w=78:60..90,phone_t=12:7..14,phone_l=162:130..180,phone_lean=15:10..25	valid	1600	
+runs/hb6-opus/h-funnel	corpus/runs/hb6-opus/h-funnel.panda	agent-eval/runs/hb6-opus/h-funnel.panda (claude-opus-5-5)	bore=21.7:15..40,lip_od=27.4:20..50,spout_od=18:10..36,mouth_d=90:50..150,wall=2:1.6..3,vent_gap=3:2..6,spout_len=22:10..40	valid	1000	
+runs/hb6-opus/h-gears	corpus/runs/hb6-opus/h-gears.panda	agent-eval/runs/hb6-opus/h-gears.panda (claude-opus-5-5)	m=1.5:0.5..4,z_pin=20:12..40,face_w=8:3..20,bore_d=5:2..12	valid	1000	
 runs/hb6-opus/h-hexkeys	corpus/runs/hb6-opus/h-hexkeys.panda	agent-eval/runs/hb6-opus/h-hexkeys.panda (claude-opus-5-5)	depth=25:15..35,floor_t=5:3..10,gap=7:4..15,margin=9:6..20,base_d=50:35..80,clear=0.6:0.3..1.2	valid	1000	
 runs/hb6-opus/h-hook	corpus/runs/hb6-opus/h-hook.panda	agent-eval/runs/hb6-opus/h-hook.panda (claude-opus-5-5)	width=30:20..50,plate_t=6:5..10,plate_h=110:80..150,reach=55:40..80,arm_t=14:10..20,lip_t=8:5..12,lip_h=32:25..45	valid	1000	
 runs/hb6-opus/h-knob	corpus/runs/hb6-opus/h-knob.panda	agent-eval/runs/hb6-opus/h-knob.panda (claude-opus-5-5)	knob_d=35:25..50,knob_h=18:12..30,ridges=20:8..36	valid	1000	
@@ -484,13 +485,13 @@ runs/hb6-opus/h-mug	corpus/runs/hb6-opus/h-mug.panda	agent-eval/runs/hb6-opus/h-
 runs/hb6-opus/h-pencilcup	corpus/runs/hb6-opus/h-pencilcup.panda	agent-eval/runs/hb6-opus/h-pencilcup.panda (claude-opus-5-5)	af=80:50..120,h=100:60..140,wall=2.5:1.6..5,floor_t=3:2..6	valid	1000	
 runs/hb6-opus/h-phonestand	corpus/runs/hb6-opus/h-phonestand.panda	agent-eval/runs/hb6-opus/h-phonestand.panda (claude-opus-5-5)	width=90:60..140,lean=25:10..40,rest_h=95:70..130,groove=14:10..20,lip_h=8:4..15,ledge_z=10:6..20,phone_t=9:6..13	valid	1000	
 runs/hb6-opus/h-planter	corpus/runs/hb6-opus/h-planter.panda	agent-eval/runs/hb6-opus/h-planter.panda (claude-opus-5-5)	pot_base=70:50..120,pot_rim=90:60..150,pot_h=85:50..150,wall=2.5:1.6..4,drain_d=10:6..20,foot_h=3:2..6,saucer_h=15:10..30,saucer_gap=12:8..25	valid	1000	
-runs/hb6-opus/h-rpi	corpus/runs/hb6-opus/h-rpi.panda	agent-eval/runs/hb6-opus/h-rpi.panda (claude-opus-5-5)	wall=2:1.6..4,floor=2:1.6..4,gap=1:0.5..2,stand=4:3..8,above=8.6:5..15	valid	2900	
+runs/hb6-opus/h-rpi	corpus/runs/hb6-opus/h-rpi.panda	agent-eval/runs/hb6-opus/h-rpi.panda (claude-opus-5-5)	wall=2:1.6..4,floor=2:1.6..4,gap=1:0.5..2,stand=4:3..8,above=8.6:5..15	valid	1000	
 runs/hb6-opus/h-sdbox	corpus/runs/hb6-opus/h-sdbox.panda	agent-eval/runs/hb6-opus/h-sdbox.panda (claude-opus-5-5)	cards=6:2..10,pitch=6:4.5..10	valid	1000	
 runs/hb6-opus/h-soapdish	corpus/runs/hb6-opus/h-soapdish.panda	agent-eval/runs/hb6-opus/h-soapdish.panda (claude-opus-5-5)	len=120:100..160,wid=85:70..110,wall=3:2..5,floor_t=3:2..4,height=16:12..25,foot_h=6:4..12,slot_w=4:3..6,slot_l=100:40..140	valid	1000	
 runs/hb6-sonnet/h-cableclip	corpus/runs/hb6-sonnet/h-cableclip.panda	agent-eval/runs/hb6-sonnet/h-cableclip.panda (claude-sonnet-5-5)	pitch=14:10..20,cable_d=4.6:3..6,mouth=3.4:2..5	valid	1000	
-runs/hb6-sonnet/h-drawerpull	corpus/runs/hb6-sonnet/h-drawerpull.panda	agent-eval/runs/hb6-sonnet/h-drawerpull.panda (claude-sonnet-5-5)	spacing=96:64..160,bar_z=35:30..50	valid	1200	
+runs/hb6-sonnet/h-drawerpull	corpus/runs/hb6-sonnet/h-drawerpull.panda	agent-eval/runs/hb6-sonnet/h-drawerpull.panda (claude-sonnet-5-5)	spacing=96:64..160,bar_z=35:30..50	valid	1000	
 runs/hb6-sonnet/h-edit-bracket	corpus/runs/hb6-sonnet/h-edit-bracket.panda	agent-eval/runs/hb6-sonnet/h-edit-bracket.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/hb6-sonnet/h-edit-enclosure	corpus/runs/hb6-sonnet/h-edit-enclosure.panda	agent-eval/runs/hb6-sonnet/h-edit-enclosure.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8,ear_t=3:2..5,ear_len=12:10..20	valid	2200	
+runs/hb6-sonnet/h-edit-enclosure	corpus/runs/hb6-sonnet/h-edit-enclosure.panda	agent-eval/runs/hb6-sonnet/h-edit-enclosure.panda (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8,ear_t=3:2..5,ear_len=12:10..20	valid	1000	
 runs/hb6-sonnet/h-edit-organizer	corpus/runs/hb6-sonnet/h-edit-organizer.panda	agent-eval/runs/hb6-sonnet/h-edit-organizer.panda (claude-sonnet-5-5)	cell_w=38:20..60,cell_d=44:20..70,wall=2:1.6..4,height=100:60..150,floor_t=8:3..15,phone_w=75:60..90,phone_t=9:6..14,deck_h=30:20..50,deck_d=30:25..40	refused:E0904	1000	no fix line: E0904 organizer.rim: the fillet would leave a step where a round's edge stops short (near (79.53, -22.62, 30.00)): it is not built yet for these ed
 runs/hb6-sonnet/h-funnel	corpus/runs/hb6-sonnet/h-funnel.panda	agent-eval/runs/hb6-sonnet/h-funnel.panda (claude-sonnet-5-5)	wall=1.6:1.6..4	valid	1000	
 runs/hb6-sonnet/h-gears	corpus/runs/hb6-sonnet/h-gears.panda	agent-eval/runs/hb6-sonnet/h-gears.panda (claude-sonnet-5-5)	-	valid	1000	
@@ -498,25 +499,25 @@ runs/hb6-sonnet/h-hexkeys	corpus/runs/hb6-sonnet/h-hexkeys.panda	agent-eval/runs
 runs/hb6-sonnet/h-hook	corpus/runs/hb6-sonnet/h-hook.panda	agent-eval/runs/hb6-sonnet/h-hook.panda (claude-sonnet-5-5)	width=40:30..60	valid	1000	
 runs/hb6-sonnet/h-knob	corpus/runs/hb6-sonnet/h-knob.panda	agent-eval/runs/hb6-sonnet/h-knob.panda (claude-sonnet-5-5)	dia=35:30..45,h=20:14..30,ridges=16:8..32	valid	1000	
 runs/hb6-sonnet/h-lego	corpus/runs/hb6-sonnet/h-lego.panda	agent-eval/runs/hb6-sonnet/h-lego.panda (claude-sonnet-5-5)	wall=1.2:1.2..2,top_t=1:1..2	valid	1000	
-runs/hb6-sonnet/h-mug	corpus/runs/hb6-sonnet/h-mug.panda	agent-eval/runs/hb6-sonnet/h-mug.panda (claude-sonnet-5-5)	od=80:70..95,wall=4:2..6,height=95:80..110	valid	2100	
+runs/hb6-sonnet/h-mug	corpus/runs/hb6-sonnet/h-mug.panda	agent-eval/runs/hb6-sonnet/h-mug.panda (claude-sonnet-5-5)	od=80:70..95,wall=4:2..6,height=95:80..110	valid	1000	
 runs/hb6-sonnet/h-pencilcup	corpus/runs/hb6-sonnet/h-pencilcup.panda	agent-eval/runs/hb6-sonnet/h-pencilcup.panda (claude-sonnet-5-5)	af=80:60..120,h=100:70..140,wall=3:1.6..6,floor_t=4:2..8	valid	1000	
 runs/hb6-sonnet/h-phonestand	corpus/runs/hb6-sonnet/h-phonestand.panda	agent-eval/runs/hb6-sonnet/h-phonestand.panda (claude-sonnet-5-5)	width=120:80..160	valid	1000	
-runs/hb6-sonnet/h-planter	corpus/runs/hb6-sonnet/h-planter.panda	agent-eval/runs/hb6-sonnet/h-planter.panda (claude-sonnet-5-5)	-	valid	1300	
+runs/hb6-sonnet/h-planter	corpus/runs/hb6-sonnet/h-planter.panda	agent-eval/runs/hb6-sonnet/h-planter.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/hb6-sonnet/h-rpi	corpus/runs/hb6-sonnet/h-rpi.panda	agent-eval/runs/hb6-sonnet/h-rpi.panda (claude-sonnet-5-5)	wall=2:1.6..4,floor_t=2:1.6..4,standoff=4:3..8,height=16:12..30	valid	1000	
 runs/hb6-sonnet/h-sdbox	corpus/runs/hb6-sonnet/h-sdbox.panda	agent-eval/runs/hb6-sonnet/h-sdbox.panda (claude-sonnet-5-5)	wall=2:1.6..4	valid	1000	
-runs/hb6-sonnet/h-soapdish	corpus/runs/hb6-sonnet/h-soapdish.panda	agent-eval/runs/hb6-sonnet/h-soapdish.panda (claude-sonnet-5-5)	len=105:90..140,wid=75:65..100	valid	1200	
+runs/hb6-sonnet/h-soapdish	corpus/runs/hb6-sonnet/h-soapdish.panda	agent-eval/runs/hb6-sonnet/h-soapdish.panda (claude-sonnet-5-5)	len=105:90..140,wid=75:65..100	valid	1000	
 runs/ho-opus/o-bookend	corpus/runs/ho-opus/o-bookend.panda	agent-eval/runs/ho-opus/o-bookend.panda (claude-opus-5-5)	height=150:100..220,width=120:80..160,reach=130:80..180,base_t=4:3..8,wall_t=6:4..10,tail=15:10..30	valid	1000	
 runs/ho-opus/o-dicetower	corpus/runs/ho-opus/o-dicetower.panda	agent-eval/runs/ho-opus/o-dicetower.panda (claude-opus-5-5)	inner=64:50..90,wall=3:2..5,tower_h=180:120..250,tray_l=70:50..120,tray_h=20:12..35,exit_h=40:35..60,baffle_l=40:30..50,baffle_a=35:25..45	valid	1000	
 runs/ho-opus/o-doorstop	corpus/runs/ho-opus/o-doorstop.panda	agent-eval/runs/ho-opus/o-doorstop.panda (claude-opus-5-5)	length=140:100..200,width=40:25..60,tip_h=3:2..6,heel_h=30:20..45,ramp_l=100:70..150,tab_h=64:50..80,finger=24:22..30	valid	1000	
-runs/ho-opus/o-edit-mug	corpus/runs/ho-opus/o-edit-mug.panda	agent-eval/runs/ho-opus/o-edit-mug.panda (claude-opus-5-5)	inner_d=78:60..95,depth=90:60..120,wall=3.5:2..6,floor_t=5:3..8,gap=30:25..40,finger_h=66:45..75,grip_w=14:10..20,grip_t=10:7..14,lid_t=3:2..5,lid_gap=0.5:0.2..1,lip_h=6:3..10,knob_d=22:16..30	refused:E0904	3100	no fix line: E0904 mug.arms_r: the fillet would leave a step where a round's edge stops short (near (42.06, 5.04, 80.50)): it is not built yet for these edges
+runs/ho-opus/o-edit-mug	corpus/runs/ho-opus/o-edit-mug.panda	agent-eval/runs/ho-opus/o-edit-mug.panda (claude-opus-5-5)	inner_d=78:60..95,depth=90:60..120,wall=3.5:2..6,floor_t=5:3..8,gap=30:25..40,finger_h=66:45..75,grip_w=14:10..20,grip_t=10:7..14,lid_t=3:2..5,lid_gap=0.5:0.2..1,lip_h=6:3..10,knob_d=22:16..30	refused:E0904	1500	no fix line: E0904 mug.arms_r: the fillet would leave a step where a round's edge stops short (near (42.06, 5.04, 80.50)): it is not built yet for these edges
 runs/ho-opus/o-headphones	corpus/runs/ho-opus/o-headphones.panda	agent-eval/runs/ho-opus/o-headphones.panda (claude-opus-5-5)	height=250:200..300,base_w=150:120..200,base_d=120:100..160,base_t=10:6..15,column=30:20..40,saddle_d=44:30..60,saddle_l=100:70..140	refused:E0904	1000	no fix line: E0904 stand.col_v: the fillet would leave a step where a round's edge stops short (near (15.00, -11.75, 210.68)): it is not built yet for these edg
-runs/ho-opus/o-pegboard	corpus/runs/ho-opus/o-pegboard.panda	agent-eval/runs/ho-opus/o-pegboard.panda (claude-opus-5-5)	pitch=25:25..25.4,hole_d=6:5..7,board_t=5:3..6.5,arm_d=9:7..12,arm_l=50:35..80,tip_h=12:8..20	valid	1600	
+runs/ho-opus/o-pegboard	corpus/runs/ho-opus/o-pegboard.panda	agent-eval/runs/ho-opus/o-pegboard.panda (claude-opus-5-5)	pitch=25:25..25.4,hole_d=6:5..7,board_t=5:3..6.5,arm_d=9:7..12,arm_l=50:35..80,tip_h=12:8..20	valid	1200	
 runs/ho-opus/o-router	corpus/runs/ho-opus/o-router.panda	agent-eval/runs/ho-opus/o-router.panda (claude-opus-5-5)	router_l=180:100..300,router_t=30:15..60,router_h=120:60..250,clear=0.5:0.2..1.5,wall=4:2.5..6,floor_t=4:2.5..6,cradle_l=160:60..300,back_h=60:30..150,lip_h=20:8..40	valid	1000	
-runs/ho-opus/o-toothbrush	corpus/runs/ho-opus/o-toothbrush.panda	agent-eval/runs/ho-opus/o-toothbrush.panda (claude-opus-5-5)	bore_d=20:16..26,pitch=30:24..40,height=75:50..110,floor_t=5:3..10,edge=8:4..15,drain_d=6:3..10	valid	1100	
+runs/ho-opus/o-toothbrush	corpus/runs/ho-opus/o-toothbrush.panda	agent-eval/runs/ho-opus/o-toothbrush.panda (claude-opus-5-5)	bore_d=20:16..26,pitch=30:24..40,height=75:50..110,floor_t=5:3..10,edge=8:4..15,drain_d=6:3..10	valid	1000	
 runs/ho-sonnet/o-bookend	corpus/runs/ho-sonnet/o-bookend.panda	agent-eval/runs/ho-sonnet/o-bookend.panda (claude-sonnet-5-5)	width=110:80..160,depth=100:70..150,height=120:80..180,t=4:3..8	valid	1000	
 runs/ho-sonnet/o-dicetower	corpus/runs/ho-sonnet/o-dicetower.panda	agent-eval/runs/ho-sonnet/o-dicetower.panda (claude-sonnet-5-5)	w=56:50..80,h=130:90..180,wall=2.4:1.6..4	valid	1000	
 runs/ho-sonnet/o-doorstop	corpus/runs/ho-sonnet/o-doorstop.panda	agent-eval/runs/ho-sonnet/o-doorstop.panda (claude-sonnet-5-5)	len=100:60..140,wid=40:25..60,hgt=30:15..45	valid	1000	
-runs/ho-sonnet/o-edit-mug	corpus/runs/ho-sonnet/o-edit-mug.panda	agent-eval/runs/ho-sonnet/o-edit-mug.panda (claude-sonnet-5-5)	od=84:70..95,wall=3:2..5,height=86:70..110	valid	4600	
+runs/ho-sonnet/o-edit-mug	corpus/runs/ho-sonnet/o-edit-mug.panda	agent-eval/runs/ho-sonnet/o-edit-mug.panda (claude-sonnet-5-5)	od=84:70..95,wall=3:2..5,height=86:70..110	valid	1700	
 runs/ho-sonnet/o-headphones	corpus/runs/ho-sonnet/o-headphones.panda	agent-eval/runs/ho-sonnet/o-headphones.panda (claude-sonnet-5-5)	base_w=130:100..180,base_d=160:120..220,post_h=250:200..300	valid	1000	
 runs/ho-sonnet/o-pegboard	corpus/runs/ho-sonnet/o-pegboard.panda	agent-eval/runs/ho-sonnet/o-pegboard.panda (claude-sonnet-5-5)	peg_d=5.6:5..5.9	valid	1000	
 runs/ho-sonnet/o-router	corpus/runs/ho-sonnet/o-router.panda	agent-eval/runs/ho-sonnet/o-router.panda (claude-sonnet-5-5)	-	valid	1000	
@@ -528,23 +529,23 @@ runs/holdout2/o-edit-mug	corpus/runs/holdout2/o-edit-mug.panda	agent-eval/runs/h
 runs/holdout2/o-headphones	corpus/runs/holdout2/o-headphones.panda	agent-eval/runs/holdout2/o-headphones.panda (claude-sonnet-5-5)	base_w=160:120..220,base_d=120:90..160,post_h=260:220..320,post_w=40:30..60	valid	1000	
 runs/holdout2/o-pegboard	corpus/runs/holdout2/o-pegboard.panda	agent-eval/runs/holdout2/o-pegboard.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/holdout2/o-router	corpus/runs/holdout2/o-router.panda	agent-eval/runs/holdout2/o-router.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/holdout2/o-toothbrush	corpus/runs/holdout2/o-toothbrush.panda	agent-eval/runs/holdout2/o-toothbrush.panda (claude-sonnet-5-5)	pitch=30:25..40,hole_d=17:15..22	valid	1800	
-runs/holdout3/o-bookend	corpus/runs/holdout3/o-bookend.panda	agent-eval/runs/holdout3/o-bookend.panda (claude-sonnet-5-5)	w=100:60..150,depth=110:70..160,height=120:80..180,t=4:3..8	valid	1100	
+runs/holdout2/o-toothbrush	corpus/runs/holdout2/o-toothbrush.panda	agent-eval/runs/holdout2/o-toothbrush.panda (claude-sonnet-5-5)	pitch=30:25..40,hole_d=17:15..22	valid	1000	
+runs/holdout3/o-bookend	corpus/runs/holdout3/o-bookend.panda	agent-eval/runs/holdout3/o-bookend.panda (claude-sonnet-5-5)	w=100:60..150,depth=110:70..160,height=120:80..180,t=4:3..8	valid	1000	
 runs/holdout3/o-dicetower	corpus/runs/holdout3/o-dicetower.panda	agent-eval/runs/holdout3/o-dicetower.panda (claude-sonnet-5-5)	w=70:50..100,h=150:100..220	valid	1000	
 runs/holdout3/o-doorstop	corpus/runs/holdout3/o-doorstop.panda	agent-eval/runs/holdout3/o-doorstop.panda (claude-sonnet-5-5)	width=40:30..60,length=100:70..140,height=35:25..45	valid	1000	
-runs/holdout3/o-edit-mug	corpus/runs/holdout3/o-edit-mug.panda	agent-eval/runs/holdout3/o-edit-mug.panda (claude-sonnet-5-5)	d=85:70..100,h=83:60..100,wall=3.5:2..5	valid	3600	
-runs/holdout3/o-headphones	corpus/runs/holdout3/o-headphones.panda	agent-eval/runs/holdout3/o-headphones.panda (claude-sonnet-5-5)	base_w=150:100..220,base_d=130:90..200,post_h=250:200..320	valid	2100	
+runs/holdout3/o-edit-mug	corpus/runs/holdout3/o-edit-mug.panda	agent-eval/runs/holdout3/o-edit-mug.panda (claude-sonnet-5-5)	d=85:70..100,h=83:60..100,wall=3.5:2..5	valid	1000	
+runs/holdout3/o-headphones	corpus/runs/holdout3/o-headphones.panda	agent-eval/runs/holdout3/o-headphones.panda (claude-sonnet-5-5)	base_w=150:100..220,base_d=130:90..200,post_h=250:200..320	valid	1300	
 runs/holdout3/o-pegboard	corpus/runs/holdout3/o-pegboard.panda	agent-eval/runs/holdout3/o-pegboard.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/holdout3/o-router	corpus/runs/holdout3/o-router.panda	agent-eval/runs/holdout3/o-router.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/holdout3/o-toothbrush	corpus/runs/holdout3/o-toothbrush.panda	agent-eval/runs/holdout3/o-toothbrush.panda (claude-sonnet-5-5)	hole_d=18:14..24,pitch=28:22..40,height=60:40..90,floor_t=8:4..15	valid	1000	
 runs/mcp1/e-shelf	corpus/runs/mcp1/e-shelf.panda	agent-eval/runs/mcp1/e-shelf.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/mf-X/mf-cabinet.1	corpus/runs/mf-X/mf-cabinet.1/design.panda	agent-eval/runs/mf-X/mf-cabinet.1.panda (claude-opus-5-5)	-	valid	29800	
-runs/mf-X/mf-cabinet.2	corpus/runs/mf-X/mf-cabinet.2/design.panda	agent-eval/runs/mf-X/mf-cabinet.2.panda (claude-opus-5-5)	-	valid	23900	
-runs/mf-X/mf-desk.1	corpus/runs/mf-X/mf-desk.1/design.panda	agent-eval/runs/mf-X/mf-desk.1.panda (claude-opus-5-5)	-	valid	41200	
-runs/mf-X/mf-desk.2	corpus/runs/mf-X/mf-desk.2/design.panda	agent-eval/runs/mf-X/mf-desk.2.panda (claude-opus-5-5)	-	refused:E0520	6700	E0520 clip_dish.rim: could not rebuild face rim.tool2: section does not lie on the surface; fix: the kernel lost track of two curves meeting almost tangentially
-runs/mf-X/mf-family.1	corpus/runs/mf-X/mf-family.1/design.panda	agent-eval/runs/mf-X/mf-family.1.panda (claude-opus-5-5)	-	valid	6500	
-runs/mf-X/mf-family.2	corpus/runs/mf-X/mf-family.2/design.panda	agent-eval/runs/mf-X/mf-family.2.panda (claude-opus-5-5)	-	valid	2900	
-runs/mf-X/mf-pillbox.1	corpus/runs/mf-X/mf-pillbox.1/design.panda	agent-eval/runs/mf-X/mf-pillbox.1.panda (claude-opus-5-5)	-	valid	2500	
+runs/mf-X/mf-cabinet.1	corpus/runs/mf-X/mf-cabinet.1/design.panda	agent-eval/runs/mf-X/mf-cabinet.1.panda (claude-opus-5-5)	-	valid	10400	
+runs/mf-X/mf-cabinet.2	corpus/runs/mf-X/mf-cabinet.2/design.panda	agent-eval/runs/mf-X/mf-cabinet.2.panda (claude-opus-5-5)	-	valid	8400	
+runs/mf-X/mf-desk.1	corpus/runs/mf-X/mf-desk.1/design.panda	agent-eval/runs/mf-X/mf-desk.1.panda (claude-opus-5-5)	-	valid	29300	
+runs/mf-X/mf-desk.2	corpus/runs/mf-X/mf-desk.2/design.panda	agent-eval/runs/mf-X/mf-desk.2.panda (claude-opus-5-5)	-	refused:E0520	4300	E0520 clip_dish.rim: could not rebuild face rim.tool2: section does not lie on the surface; fix: the kernel lost track of two curves meeting almost tangentially
+runs/mf-X/mf-family.1	corpus/runs/mf-X/mf-family.1/design.panda	agent-eval/runs/mf-X/mf-family.1.panda (claude-opus-5-5)	-	valid	2900	
+runs/mf-X/mf-family.2	corpus/runs/mf-X/mf-family.2/design.panda	agent-eval/runs/mf-X/mf-family.2.panda (claude-opus-5-5)	-	valid	1600	
+runs/mf-X/mf-pillbox.1	corpus/runs/mf-X/mf-pillbox.1/design.panda	agent-eval/runs/mf-X/mf-pillbox.1.panda (claude-opus-5-5)	-	valid	1000	
 runs/mf-X/mf-pillbox.2	corpus/runs/mf-X/mf-pillbox.2/design.panda	agent-eval/runs/mf-X/mf-pillbox.2.panda (claude-opus-5-5)	-	valid	1000	
 runs/mo1/m-dice-tower	corpus/runs/mo1/m-dice-tower.panda	agent-eval/runs/mo1/m-dice-tower.panda (claude-sonnet-5-5)	die=16:10..25	valid	1000	
 runs/mo1/m-pegboard-hook	corpus/runs/mo1/m-pegboard-hook.panda	agent-eval/runs/mo1/m-pegboard-hook.panda (claude-sonnet-5-5)	arm_len=85:60..120,width=32:25..45	valid	1000	
@@ -555,159 +556,159 @@ runs/mo2/m-tub-caddy	corpus/runs/mo2/m-tub-caddy.panda	agent-eval/runs/mo2/m-tub
 runs/mo2/u-soap-dish	corpus/runs/mo2/u-soap-dish.panda	agent-eval/runs/mo2/u-soap-dish.panda (claude-sonnet-5-5)	rim=25:15..40,w=90:70..120,dish_d=70:60..100	valid	1000	
 runs/mo2/u-sponge	corpus/runs/mo2/u-sponge.panda	agent-eval/runs/mo2/u-sponge.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/mo2/u-tablet-stand	corpus/runs/mo2/u-tablet-stand.panda	agent-eval/runs/mo2/u-tablet-stand.panda (claude-sonnet-5-5)	width=220:150..260	valid	1000	
-runs/nb1/n-fan-duct	corpus/runs/nb1/n-fan-duct.panda	agent-eval/runs/nb1/n-fan-duct.panda (claude-sonnet-5-5)	wall=2:1.6..4,hose_d=50:30..80,spigot_l=30:20..60	valid	46600	
+runs/nb1/n-fan-duct	corpus/runs/nb1/n-fan-duct.panda	agent-eval/runs/nb1/n-fan-duct.panda (claude-sonnet-5-5)	wall=2:1.6..4,hose_d=50:30..80,spigot_l=30:20..60	valid	15000	
 runs/nb1/n-rod-edit	corpus/runs/nb1/n-rod-edit.panda	agent-eval/runs/nb1/n-rod-edit.panda (claude-sonnet-5-5)	rod_d=32:10..40,reach=45:30..120	valid	1000	
 runs/nb1/n-spacer	corpus/runs/nb1/n-spacer.panda	agent-eval/runs/nb1/n-spacer.panda (claude-sonnet-5-5)	od=20:10..40,h=12:4..30,bore=8.5:3..15,ch=1:0.2..3	valid	1000	
-runs/nb1/n-vibe-succulent	corpus/runs/nb1/n-vibe-succulent.panda	agent-eval/runs/nb1/n-vibe-succulent.panda (claude-sonnet-5-5)	pot_d=50:40..60	valid	3900	
-runs/nb10/n-enc-hinge	corpus/runs/nb10/n-enc-hinge/design.panda	agent-eval/runs/nb10/n-enc-hinge.panda (claude-sonnet-5-5)	-	valid	7800	
-runs/nb10/n-enc-snap	corpus/runs/nb10/n-enc-snap/design.panda	agent-eval/runs/nb10/n-enc-snap.panda (claude-sonnet-5-5)	-	valid	4500	
+runs/nb1/n-vibe-succulent	corpus/runs/nb1/n-vibe-succulent.panda	agent-eval/runs/nb1/n-vibe-succulent.panda (claude-sonnet-5-5)	pot_d=50:40..60	valid	1400	
+runs/nb10/n-enc-hinge	corpus/runs/nb10/n-enc-hinge/design.panda	agent-eval/runs/nb10/n-enc-hinge.panda (claude-sonnet-5-5)	-	valid	2700	
+runs/nb10/n-enc-snap	corpus/runs/nb10/n-enc-snap/design.panda	agent-eval/runs/nb10/n-enc-snap.panda (claude-sonnet-5-5)	-	valid	3000	
 runs/nb10/n-magnet-box	corpus/runs/nb10/n-magnet-box.panda	agent-eval/runs/nb10/n-magnet-box.panda (claude-sonnet-5-5)	wall=2:1.6..4	valid	1000	
 runs/nb10/n-snap-cover	corpus/runs/nb10/n-snap-cover.panda	agent-eval/runs/nb10/n-snap-cover.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/nb10/n-vibe-toy	corpus/runs/nb10/n-vibe-toy.panda	agent-eval/runs/nb10/n-vibe-toy.panda (claude-sonnet-5-5)	-	valid	3100	
-runs/nb11/n-enc-snap	corpus/runs/nb11/n-enc-snap/design.panda	agent-eval/runs/nb11/n-enc-snap.panda (claude-sonnet-5-5)	-	valid	5200	
-runs/nb11/n-snap-cover	corpus/runs/nb11/n-snap-cover.panda	agent-eval/runs/nb11/n-snap-cover.panda (claude-sonnet-5-5)	-	valid	2000	
+runs/nb10/n-vibe-toy	corpus/runs/nb10/n-vibe-toy.panda	agent-eval/runs/nb10/n-vibe-toy.panda (claude-sonnet-5-5)	-	valid	1000	
+runs/nb11/n-enc-snap	corpus/runs/nb11/n-enc-snap/design.panda	agent-eval/runs/nb11/n-enc-snap.panda (claude-sonnet-5-5)	-	valid	3200	
+runs/nb11/n-snap-cover	corpus/runs/nb11/n-snap-cover.panda	agent-eval/runs/nb11/n-snap-cover.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/nb11/n-soap-dish	corpus/runs/nb11/n-soap-dish.panda	agent-eval/runs/nb11/n-soap-dish.panda (claude-sonnet-5-5)	w=110:90..130,d=80:60..100	valid	1000	
-runs/nb11/n-toy-roll-edit	corpus/runs/nb11/n-toy-roll-edit.panda	agent-eval/runs/nb11/n-toy-roll-edit.panda (claude-sonnet-5-5)	-	valid	2300	
-runs/nb11/n-vibe-rocket	corpus/runs/nb11/n-vibe-rocket.panda	agent-eval/runs/nb11/n-vibe-rocket.panda (claude-sonnet-5-5)	body_d=70:60..90,body_h=70:50..100,bore_d=46:40..80	valid	2200	
+runs/nb11/n-toy-roll-edit	corpus/runs/nb11/n-toy-roll-edit.panda	agent-eval/runs/nb11/n-toy-roll-edit.panda (claude-sonnet-5-5)	-	valid	1500	
+runs/nb11/n-vibe-rocket	corpus/runs/nb11/n-vibe-rocket.panda	agent-eval/runs/nb11/n-vibe-rocket.panda (claude-sonnet-5-5)	body_d=70:60..90,body_h=70:50..100,bore_d=46:40..80	valid	1500	
 runs/nb12/n-drawer-unit	corpus/runs/nb12/n-drawer-unit.panda	agent-eval/runs/nb12/n-drawer-unit.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/nb12/n-enc-fan	corpus/runs/nb12/n-enc-fan/design.panda	agent-eval/runs/nb12/n-enc-fan.panda (claude-sonnet-5-5)	-	valid	4800	
-runs/nb12/n-toy-roll-edit	corpus/runs/nb12/n-toy-roll-edit.panda	agent-eval/runs/nb12/n-toy-roll-edit.panda (claude-sonnet-5-5)	-	valid	4400	
-runs/nb12/n-vibe-feeder	corpus/runs/nb12/n-vibe-feeder.panda	agent-eval/runs/nb12/n-vibe-feeder.panda (claude-sonnet-5-5)	tray_d=110:80..140,post_h=46:35..60	valid	6600	
-runs/nb13/n-drawer-deeper	corpus/runs/nb13/n-drawer-deeper.panda	agent-eval/runs/nb13/n-drawer-deeper.panda (claude-sonnet-5-5)	-	valid	1500	
-runs/nb13/n-enc-fan	corpus/runs/nb13/n-enc-fan/design.panda	agent-eval/runs/nb13/n-enc-fan.panda (claude-sonnet-5-5)	-	valid	14100	
-runs/nb13/n-toy-roll-edit	corpus/runs/nb13/n-toy-roll-edit.panda	agent-eval/runs/nb13/n-toy-roll-edit.panda (claude-sonnet-5-5)	-	valid	5000	
+runs/nb12/n-enc-fan	corpus/runs/nb12/n-enc-fan/design.panda	agent-eval/runs/nb12/n-enc-fan.panda (claude-sonnet-5-5)	-	valid	1700	
+runs/nb12/n-toy-roll-edit	corpus/runs/nb12/n-toy-roll-edit.panda	agent-eval/runs/nb12/n-toy-roll-edit.panda (claude-sonnet-5-5)	-	valid	2000	
+runs/nb12/n-vibe-feeder	corpus/runs/nb12/n-vibe-feeder.panda	agent-eval/runs/nb12/n-vibe-feeder.panda (claude-sonnet-5-5)	tray_d=110:80..140,post_h=46:35..60	valid	1700	
+runs/nb13/n-drawer-deeper	corpus/runs/nb13/n-drawer-deeper.panda	agent-eval/runs/nb13/n-drawer-deeper.panda (claude-sonnet-5-5)	-	valid	1000	
+runs/nb13/n-enc-fan	corpus/runs/nb13/n-enc-fan/design.panda	agent-eval/runs/nb13/n-enc-fan.panda (claude-sonnet-5-5)	-	valid	3400	
+runs/nb13/n-toy-roll-edit	corpus/runs/nb13/n-toy-roll-edit.panda	agent-eval/runs/nb13/n-toy-roll-edit.panda (claude-sonnet-5-5)	-	valid	1200	
 runs/nb13/n-vibe-bookend	corpus/runs/nb13/n-vibe-bookend.panda	agent-eval/runs/nb13/n-vibe-bookend.panda (claude-sonnet-5-5)	thick=12:8..20,base_d=110:80..140	valid	1000	
 runs/nb14/n-bar-mount	corpus/runs/nb14/n-bar-mount.panda	agent-eval/runs/nb14/n-bar-mount.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/nb14/n-coat-hook	corpus/runs/nb14/n-coat-hook.panda	agent-eval/runs/nb14/n-coat-hook.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/nb14/n-enc-fan	corpus/runs/nb14/n-enc-fan/design.panda	agent-eval/runs/nb14/n-enc-fan.panda (claude-sonnet-5-5)	-	valid	10900	
-runs/nb14/n-vibe-cat-stand	corpus/runs/nb14/n-vibe-cat-stand.panda	agent-eval/runs/nb14/n-vibe-cat-stand.panda (claude-sonnet-5-5)	-	valid	1900	
-runs/nb15/n-cable-grommet	corpus/runs/nb15/n-cable-grommet.panda	agent-eval/runs/nb15/n-cable-grommet.panda (claude-sonnet-5-5)	hole_d=60:40..100,desk_t=25:10..50,wall=4.3:1.6..6	valid	3000	
+runs/nb14/n-enc-fan	corpus/runs/nb14/n-enc-fan/design.panda	agent-eval/runs/nb14/n-enc-fan.panda (claude-sonnet-5-5)	-	valid	2900	
+runs/nb14/n-vibe-cat-stand	corpus/runs/nb14/n-vibe-cat-stand.panda	agent-eval/runs/nb14/n-vibe-cat-stand.panda (claude-sonnet-5-5)	-	valid	1000	
+runs/nb15/n-cable-grommet	corpus/runs/nb15/n-cable-grommet.panda	agent-eval/runs/nb15/n-cable-grommet.panda (claude-sonnet-5-5)	hole_d=60:40..100,desk_t=25:10..50,wall=4.3:1.6..6	valid	1000	
 runs/nb15/n-hook-double	corpus/runs/nb15/n-hook-double.panda	agent-eval/runs/nb15/n-hook-double.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/nb15/n-vibe-cat-stand	corpus/runs/nb15/n-vibe-cat-stand.panda	agent-eval/runs/nb15/n-vibe-cat-stand.panda (claude-sonnet-5-5)	phone_w=80:60..95,phone_t=10:6..16,lean=22:10..35	valid	3400	
-runs/nb15/n-vibe-tablet	corpus/runs/nb15/n-vibe-tablet.panda	agent-eval/runs/nb15/n-vibe-tablet.panda (claude-sonnet-5-5)	width=220:150..280	valid	9500	
-runs/nb16/n-bar-shim	corpus/runs/nb16/n-bar-shim.panda	agent-eval/runs/nb16/n-bar-shim.panda (claude-sonnet-5-5)	bar_d=31.8:25..40,small_d=25:20..30	valid	1600	
+runs/nb15/n-vibe-cat-stand	corpus/runs/nb15/n-vibe-cat-stand.panda	agent-eval/runs/nb15/n-vibe-cat-stand.panda (claude-sonnet-5-5)	phone_w=80:60..95,phone_t=10:6..16,lean=22:10..35	valid	1000	
+runs/nb15/n-vibe-tablet	corpus/runs/nb15/n-vibe-tablet.panda	agent-eval/runs/nb15/n-vibe-tablet.panda (claude-sonnet-5-5)	width=220:150..280	valid	2000	
+runs/nb16/n-bar-shim	corpus/runs/nb16/n-bar-shim.panda	agent-eval/runs/nb16/n-bar-shim.panda (claude-sonnet-5-5)	bar_d=31.8:25..40,small_d=25:20..30	valid	1000	
 runs/nb16/n-spice-shelf	corpus/runs/nb16/n-spice-shelf.panda	agent-eval/runs/nb16/n-spice-shelf.panda (claude-sonnet-5-5)	width=200:150..300,depth=70:55..100,lip_h=12:8..20	valid	1000	
-runs/nb16/n-vibe-cat-stand	corpus/runs/nb16/n-vibe-cat-stand.panda	agent-eval/runs/nb16/n-vibe-cat-stand.panda (claude-sonnet-5-5)	slot_w=12:10..16,head_w=120:100..140	valid	1100	
-runs/nb16/n-vibe-planter	corpus/runs/nb16/n-vibe-planter.panda	agent-eval/runs/nb16/n-vibe-planter.panda (claude-sonnet-5-5)	res_d=120:100..140,wall=2.5:1.6..4,res_h=120:90..150,pot_d=96:80..105,overflow_z=42:20..60	valid	6000	
-runs/nb17/n-key-holder	corpus/runs/nb17/n-key-holder.panda	agent-eval/runs/nb17/n-key-holder.panda (claude-sonnet-5-5)	w=160:120..220,h=90:70..120,shelf_d=105:95..140	valid	5800	
+runs/nb16/n-vibe-cat-stand	corpus/runs/nb16/n-vibe-cat-stand.panda	agent-eval/runs/nb16/n-vibe-cat-stand.panda (claude-sonnet-5-5)	slot_w=12:10..16,head_w=120:100..140	valid	1000	
+runs/nb16/n-vibe-planter	corpus/runs/nb16/n-vibe-planter.panda	agent-eval/runs/nb16/n-vibe-planter.panda (claude-sonnet-5-5)	res_d=120:100..140,wall=2.5:1.6..4,res_h=120:90..150,pot_d=96:80..105,overflow_z=42:20..60	valid	2200	
+runs/nb17/n-key-holder	corpus/runs/nb17/n-key-holder.panda	agent-eval/runs/nb17/n-key-holder.panda (claude-sonnet-5-5)	w=160:120..220,h=90:70..120,shelf_d=105:95..140	valid	1300	
 runs/nb17/n-spice-rail-edit	corpus/runs/nb17/n-spice-rail-edit.panda	agent-eval/runs/nb17/n-spice-rail-edit.panda (claude-sonnet-5-5)	width=200:150..300,depth=115:100..140,lip_h=22:8..30	valid	1000	
-runs/nb17/n-vibe-cat-stand	corpus/runs/nb17/n-vibe-cat-stand.panda	agent-eval/runs/nb17/n-vibe-cat-stand.panda (claude-sonnet-5-5)	-	valid	2900	
-runs/nb17/n-vibe-junk	corpus/runs/nb17/n-vibe-junk.panda	agent-eval/runs/nb17/n-vibe-junk.panda (claude-sonnet-5-5)	len=180:150..220,dep=130:110..160,ht=60:50..80	valid	4800	
+runs/nb17/n-vibe-cat-stand	corpus/runs/nb17/n-vibe-cat-stand.panda	agent-eval/runs/nb17/n-vibe-cat-stand.panda (claude-sonnet-5-5)	-	valid	1000	
+runs/nb17/n-vibe-junk	corpus/runs/nb17/n-vibe-junk.panda	agent-eval/runs/nb17/n-vibe-junk.panda (claude-sonnet-5-5)	len=180:150..220,dep=130:110..160,ht=60:50..80	valid	2100	
 runs/nb18/n-charge-dock	corpus/runs/nb18/n-charge-dock.panda	agent-eval/runs/nb18/n-charge-dock.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/nb18/n-vibe-cat-stand	corpus/runs/nb18/n-vibe-cat-stand.panda	agent-eval/runs/nb18/n-vibe-cat-stand.panda (claude-sonnet-5-5)	-	valid	1200	
-runs/nb18/n-vibe-junk	corpus/runs/nb18/n-vibe-junk.panda	agent-eval/runs/nb18/n-vibe-junk.panda (claude-sonnet-5-5)	h=70:50..90	valid	3800	
+runs/nb18/n-vibe-cat-stand	corpus/runs/nb18/n-vibe-cat-stand.panda	agent-eval/runs/nb18/n-vibe-cat-stand.panda (claude-sonnet-5-5)	-	valid	1000	
+runs/nb18/n-vibe-junk	corpus/runs/nb18/n-vibe-junk.panda	agent-eval/runs/nb18/n-vibe-junk.panda (claude-sonnet-5-5)	h=70:50..90	valid	2400	
 runs/nb19/n-charge-dock	corpus/runs/nb19/n-charge-dock.panda	agent-eval/runs/nb19/n-charge-dock.panda (claude-sonnet-5-5)	base_w=190:170..220,base_d=90:70..110,base_h=40:36..50	valid	1000	
-runs/nb19/n-vibe-cat-stand	corpus/runs/nb19/n-vibe-cat-stand.panda	agent-eval/runs/nb19/n-vibe-cat-stand.panda (claude-sonnet-5-5)	-	valid	5200	
-runs/nb19/n-vibe-junk	corpus/runs/nb19/n-vibe-junk.panda	agent-eval/runs/nb19/n-vibe-junk.panda (claude-sonnet-5-5)	w=200:160..240,d=130:110..160,h=70:50..90	valid	10500	
+runs/nb19/n-vibe-cat-stand	corpus/runs/nb19/n-vibe-cat-stand.panda	agent-eval/runs/nb19/n-vibe-cat-stand.panda (claude-sonnet-5-5)	-	valid	1300	
+runs/nb19/n-vibe-junk	corpus/runs/nb19/n-vibe-junk.panda	agent-eval/runs/nb19/n-vibe-junk.panda (claude-sonnet-5-5)	w=200:160..240,d=130:110..160,h=70:50..90	valid	5600	
 runs/nb2/n-battery-box	corpus/runs/nb2/n-battery-box.panda	agent-eval/runs/nb2/n-battery-box.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/nb2/n-fan-duct	corpus/runs/nb2/n-fan-duct.panda	agent-eval/runs/nb2/n-fan-duct.panda (claude-sonnet-5-5)	-	valid	28000	
+runs/nb2/n-fan-duct	corpus/runs/nb2/n-fan-duct.panda	agent-eval/runs/nb2/n-fan-duct.panda (claude-sonnet-5-5)	-	valid	10500	
 runs/nb2/n-rod-edit	corpus/runs/nb2/n-rod-edit.panda	agent-eval/runs/nb2/n-rod-edit.panda (claude-sonnet-5-5)	rod_d=32:10..40,reach=45:30..120	valid	1000	
 runs/nb2/n-tray-edit	corpus/runs/nb2/n-tray-edit.panda	agent-eval/runs/nb2/n-tray-edit.panda (claude-sonnet-5-5)	len=150:80..250,wid=90:50..150,ht=30:15..60,wall=2:1.2..4,foot_h=3:2..6,fit=0.3:0.2..0.5	valid	1000	
-runs/nb2/n-vibe-desk	corpus/runs/nb2/n-vibe-desk.panda	agent-eval/runs/nb2/n-vibe-desk.panda (claude-sonnet-5-5)	pad=80:78..90,lean=12:5..30	valid	11900	
-runs/nb2/n-vibe-succulent	corpus/runs/nb2/n-vibe-succulent.panda	agent-eval/runs/nb2/n-vibe-succulent.panda (claude-sonnet-5-5)	-	valid	1800	
+runs/nb2/n-vibe-desk	corpus/runs/nb2/n-vibe-desk.panda	agent-eval/runs/nb2/n-vibe-desk.panda (claude-sonnet-5-5)	pad=80:78..90,lean=12:5..30	valid	2600	
+runs/nb2/n-vibe-succulent	corpus/runs/nb2/n-vibe-succulent.panda	agent-eval/runs/nb2/n-vibe-succulent.panda (claude-sonnet-5-5)	-	valid	1300	
 runs/nb2/n-wallplate	corpus/runs/nb2/n-wallplate.panda	agent-eval/runs/nb2/n-wallplate.panda (claude-sonnet-5-5)	w=120:60..200,d=80:40..150,t=3:2..6,spacing=100:40..110	valid	1000	
-runs/nb20/n-charge-dock	corpus/runs/nb20/n-charge-dock.panda	agent-eval/runs/nb20/n-charge-dock.panda (claude-sonnet-5-5)	base_w=170:150..200,base_d=76:60..100,base_h=40:30..50	valid	2400	
-runs/nb20/n-junk-phone-edit	corpus/runs/nb20/n-junk-phone-edit.panda	agent-eval/runs/nb20/n-junk-phone-edit.panda (claude-sonnet-5-5)	w=200:160..240,d=130:110..160,h=70:50..90	valid	8700	
-runs/nb20/n-vibe-cat-stand	corpus/runs/nb20/n-vibe-cat-stand.panda	agent-eval/runs/nb20/n-vibe-cat-stand.panda (claude-sonnet-5-5)	w=120:100..140,d=60:50..80,h=45:35..60,lean=20:10..30	refused:E0520	12800	E0520 stand.soft: no outside edge could be rounded with a fillet of 1.2; fix: edges not tried in the time budget are not refused, only not reached: round them i
+runs/nb20/n-charge-dock	corpus/runs/nb20/n-charge-dock.panda	agent-eval/runs/nb20/n-charge-dock.panda (claude-sonnet-5-5)	base_w=170:150..200,base_d=76:60..100,base_h=40:30..50	valid	1700	
+runs/nb20/n-junk-phone-edit	corpus/runs/nb20/n-junk-phone-edit.panda	agent-eval/runs/nb20/n-junk-phone-edit.panda (claude-sonnet-5-5)	w=200:160..240,d=130:110..160,h=70:50..90	valid	6500	
+runs/nb20/n-vibe-cat-stand	corpus/runs/nb20/n-vibe-cat-stand.panda	agent-eval/runs/nb20/n-vibe-cat-stand.panda (claude-sonnet-5-5)	w=120:100..140,d=60:50..80,h=45:35..60,lean=20:10..30	valid	9600	
 runs/nb21/n-charge-dock	corpus/runs/nb21/n-charge-dock.panda	agent-eval/runs/nb21/n-charge-dock.panda (claude-sonnet-5-5)	base_w=184:160..220,base_d=90:70..120,base_h=56:35..60,lean=12:5..20	valid	1000	
-runs/nb21/n-junk-phone-edit	corpus/runs/nb21/n-junk-phone-edit.panda	agent-eval/runs/nb21/n-junk-phone-edit.panda (claude-sonnet-5-5)	w=200:160..240,d=130:110..160,h=70:50..90	valid	10800	
-runs/nb21/n-vibe-cat-stand	corpus/runs/nb21/n-vibe-cat-stand.panda	agent-eval/runs/nb21/n-vibe-cat-stand.panda (claude-sonnet-5-5)	-	valid	6100	
-runs/nb22/n-vibe-cat-stand	corpus/runs/nb22/n-vibe-cat-stand.panda	agent-eval/runs/nb22/n-vibe-cat-stand.panda (claude-sonnet-5-5)	-	valid	1700	
-runs/nb22/n-vibe-rocket	corpus/runs/nb22/n-vibe-rocket.panda	agent-eval/runs/nb22/n-vibe-rocket.panda (claude-sonnet-5-5)	body_d=76:60..90,body_h=80:60..110,hole_d=9:8..12	valid	1300	
-runs/nb22/n-vibe-toy	corpus/runs/nb22/n-vibe-toy.panda	agent-eval/runs/nb22/n-vibe-toy.panda (claude-sonnet-5-5)	-	valid	9000	
+runs/nb21/n-junk-phone-edit	corpus/runs/nb21/n-junk-phone-edit.panda	agent-eval/runs/nb21/n-junk-phone-edit.panda (claude-sonnet-5-5)	w=200:160..240,d=130:110..160,h=70:50..90	valid	8400	
+runs/nb21/n-vibe-cat-stand	corpus/runs/nb21/n-vibe-cat-stand.panda	agent-eval/runs/nb21/n-vibe-cat-stand.panda (claude-sonnet-5-5)	-	valid	2600	
+runs/nb22/n-vibe-cat-stand	corpus/runs/nb22/n-vibe-cat-stand.panda	agent-eval/runs/nb22/n-vibe-cat-stand.panda (claude-sonnet-5-5)	-	valid	1000	
+runs/nb22/n-vibe-rocket	corpus/runs/nb22/n-vibe-rocket.panda	agent-eval/runs/nb22/n-vibe-rocket.panda (claude-sonnet-5-5)	body_d=76:60..90,body_h=80:60..110,hole_d=9:8..12	valid	1000	
+runs/nb22/n-vibe-toy	corpus/runs/nb22/n-vibe-toy.panda	agent-eval/runs/nb22/n-vibe-toy.panda (claude-sonnet-5-5)	-	valid	5800	
 runs/nb23/n-vibe-cat-stand	corpus/runs/nb23/n-vibe-cat-stand.panda	agent-eval/runs/nb23/n-vibe-cat-stand.panda (claude-sonnet-5-5)	slot_w=11:9..14	valid	1400	
-runs/nb23/n-vibe-lamp	corpus/runs/nb23/n-vibe-lamp.panda	agent-eval/runs/nb23/n-vibe-lamp.panda (claude-sonnet-5-5)	shade_d=100:80..140,shade_h=90:80..140,wall=2:1.6..4	valid	73000	
-runs/nb23/n-vibe-toy	corpus/runs/nb23/n-vibe-toy.panda	agent-eval/runs/nb23/n-vibe-toy.panda (claude-sonnet-5-5)	-	valid	3100	
+runs/nb23/n-vibe-lamp	corpus/runs/nb23/n-vibe-lamp.panda	agent-eval/runs/nb23/n-vibe-lamp.panda (claude-sonnet-5-5)	shade_d=100:80..140,shade_h=90:80..140,wall=2:1.6..4	valid	57500	
+runs/nb23/n-vibe-toy	corpus/runs/nb23/n-vibe-toy.panda	agent-eval/runs/nb23/n-vibe-toy.panda (claude-sonnet-5-5)	-	valid	1500	
 runs/nb24/n-vibe-cat-stand	corpus/runs/nb24/n-vibe-cat-stand.panda	agent-eval/runs/nb24/n-vibe-cat-stand.panda (claude-sonnet-5-5)	lift=8:6..12	valid	1000	
-runs/nb24/n-vibe-succulent	corpus/runs/nb24/n-vibe-succulent.panda	agent-eval/runs/nb24/n-vibe-succulent.panda (claude-sonnet-5-5)	pot_d=84:70..90,pot_h=62:50..80,cav_d=62:60..70	invalid	7300	not exported: `pot` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (18.82, -37.55, 42.91) (by 0.03 mm) (faces of
-runs/nb24/n-vibe-toy	corpus/runs/nb24/n-vibe-toy.panda	agent-eval/runs/nb24/n-vibe-toy.panda (claude-sonnet-5-5)	-	valid	6400	
+runs/nb24/n-vibe-succulent	corpus/runs/nb24/n-vibe-succulent.panda	agent-eval/runs/nb24/n-vibe-succulent.panda (claude-sonnet-5-5)	pot_d=84:70..90,pot_h=62:50..80,cav_d=62:60..70	invalid	3200	not exported: `pot` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (18.82, -37.55, 42.91) (by 0.03 mm) (faces of
+runs/nb24/n-vibe-toy	corpus/runs/nb24/n-vibe-toy.panda	agent-eval/runs/nb24/n-vibe-toy.panda (claude-sonnet-5-5)	-	valid	2600	
 runs/nb25/n-charge-dock	corpus/runs/nb25/n-charge-dock.panda	agent-eval/runs/nb25/n-charge-dock.panda (claude-sonnet-5-5)	lean=20:10..30	valid	1000	
-runs/nb25/n-vibe-cat-stand	corpus/runs/nb25/n-vibe-cat-stand.panda	agent-eval/runs/nb25/n-vibe-cat-stand.panda (claude-sonnet-5-5)	lean=20:10..30	valid	1500	
-runs/nb25/n-vibe-tablet	corpus/runs/nb25/n-vibe-tablet.panda	agent-eval/runs/nb25/n-vibe-tablet.panda (claude-sonnet-5-5)	width=200:120..260	valid	4500	
-runs/nb26/n-charge-dock	corpus/runs/nb26/n-charge-dock.panda	agent-eval/runs/nb26/n-charge-dock.panda (claude-sonnet-5-5)	base_h=38:30..50	refused:E0323	6000	E0323 phone.usb: `plug: 10` is shorter than a plug and the first bend of its cable (about 30 mm); fix: leave `plug:` out (30 mm), or give a longer one; make roo
+runs/nb25/n-vibe-cat-stand	corpus/runs/nb25/n-vibe-cat-stand.panda	agent-eval/runs/nb25/n-vibe-cat-stand.panda (claude-sonnet-5-5)	lean=20:10..30	valid	1000	
+runs/nb25/n-vibe-tablet	corpus/runs/nb25/n-vibe-tablet.panda	agent-eval/runs/nb25/n-vibe-tablet.panda (claude-sonnet-5-5)	width=200:120..260	valid	4000	
+runs/nb26/n-charge-dock	corpus/runs/nb26/n-charge-dock.panda	agent-eval/runs/nb26/n-charge-dock.panda (claude-sonnet-5-5)	base_h=38:30..50	refused:E0323	3100	E0323 phone.usb: `plug: 10` is shorter than a plug and the first bend of its cable (about 30 mm); fix: leave `plug:` out (30 mm), or give a longer one; make roo
 runs/nb26/n-vibe-cat-stand	corpus/runs/nb26/n-vibe-cat-stand.panda	agent-eval/runs/nb26/n-vibe-cat-stand.panda (claude-sonnet-5-5)	head_w=124:110..150,head_d=60:50..80,head_h=45:35..60,slot_w=80:78..90,slot_t=11.6:10..14,slot_depth=28:20..35,lean=15:5..30	valid	1000	
-runs/nb26/n-vibe-headphone	corpus/runs/nb26/n-vibe-headphone.panda	agent-eval/runs/nb26/n-vibe-headphone.panda (claude-sonnet-5-5)	width=32:24..50	valid	11400	
+runs/nb26/n-vibe-headphone	corpus/runs/nb26/n-vibe-headphone.panda	agent-eval/runs/nb26/n-vibe-headphone.panda (claude-sonnet-5-5)	width=32:24..50	valid	10800	
 runs/nb27/n-charge-dock	corpus/runs/nb27/n-charge-dock.panda	agent-eval/runs/nb27/n-charge-dock.panda (claude-sonnet-5-5)	base_w=150:130..180,base_d=90:70..110,base_h=66:60..90	valid	1000	
-runs/nb27/n-junk-phone-edit	corpus/runs/nb27/n-junk-phone-edit.panda	agent-eval/runs/nb27/n-junk-phone-edit.panda (claude-sonnet-5-5)	w=200:160..240,d=130:110..160,h=70:50..90	valid	10800	
+runs/nb27/n-junk-phone-edit	corpus/runs/nb27/n-junk-phone-edit.panda	agent-eval/runs/nb27/n-junk-phone-edit.panda (claude-sonnet-5-5)	w=200:160..240,d=130:110..160,h=70:50..90	valid	6800	
 runs/nb27/n-vibe-cat-stand	corpus/runs/nb27/n-vibe-cat-stand.panda	agent-eval/runs/nb27/n-vibe-cat-stand.panda (claude-sonnet-5-5)	width=104:90..130	valid	1000	
-runs/nb3/n-coasters	corpus/runs/nb3/n-coasters.panda	agent-eval/runs/nb3/n-coasters.panda (claude-sonnet-5-5)	coaster_d=90:60..120,coaster_t=5:3..8,clr=1:0.5..2,wall=2.5:1.6..4,floor_t=3:2..6	valid	1300	
-runs/nb3/n-holder-edit	corpus/runs/nb3/n-holder-edit.panda	agent-eval/runs/nb3/n-holder-edit.panda (claude-sonnet-5-5)	pitch=18:16..22,pocket_d=15.2:15..17,aaa_pitch=14:12..18,aaa_d=11.2:11..13,depth=30:20..45,floor_t=4:2..8,edge=3:2..6,plate_t=4:3..8,plate_h=50:45..70,screw_x=34:28..36	valid	2200	
-runs/nb3/n-pen-chain	corpus/runs/nb3/n-pen-chain.panda	agent-eval/runs/nb3/n-pen-chain.panda (claude-sonnet-5-5)	af=80:60..110,h=100:70..130,wall=2.4:1.6..4,base_h=26:22..40	valid	5000	
+runs/nb3/n-coasters	corpus/runs/nb3/n-coasters.panda	agent-eval/runs/nb3/n-coasters.panda (claude-sonnet-5-5)	coaster_d=90:60..120,coaster_t=5:3..8,clr=1:0.5..2,wall=2.5:1.6..4,floor_t=3:2..6	valid	1000	
+runs/nb3/n-holder-edit	corpus/runs/nb3/n-holder-edit.panda	agent-eval/runs/nb3/n-holder-edit.panda (claude-sonnet-5-5)	pitch=18:16..22,pocket_d=15.2:15..17,aaa_pitch=14:12..18,aaa_d=11.2:11..13,depth=30:20..45,floor_t=4:2..8,edge=3:2..6,plate_t=4:3..8,plate_h=50:45..70,screw_x=34:28..36	valid	1000	
+runs/nb3/n-pen-chain	corpus/runs/nb3/n-pen-chain.panda	agent-eval/runs/nb3/n-pen-chain.panda (claude-sonnet-5-5)	af=80:60..110,h=100:70..130,wall=2.4:1.6..4,base_h=26:22..40	valid	4500	
 runs/nb3/n-rod-strong	corpus/runs/nb3/n-rod-strong.panda	agent-eval/runs/nb3/n-rod-strong.panda (claude-sonnet-5-5)	rod_d=25:10..40,reach=60:30..120	valid	1000	
 runs/nb3/n-screwdriver-rack	corpus/runs/nb3/n-screwdriver-rack.panda	agent-eval/runs/nb3/n-screwdriver-rack.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/nb3/n-vent-mount	corpus/runs/nb3/n-vent-mount.panda	agent-eval/runs/nb3/n-vent-mount.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/nb3/n-vibe-coffee	corpus/runs/nb3/n-vibe-coffee.panda	agent-eval/runs/nb3/n-vibe-coffee.panda (claude-sonnet-5-5)	od=80:70..95,h=90:70..110,wall=3:2.4..5	valid	1100	
-runs/nb3/n-vibe-lamp	corpus/runs/nb3/n-vibe-lamp.panda	agent-eval/runs/nb3/n-vibe-lamp.panda (claude-sonnet-5-5)	shade_d=100:80..140,shade_h=100:80..140,wall=2:1.6..4	valid	32100	
+runs/nb3/n-vibe-coffee	corpus/runs/nb3/n-vibe-coffee.panda	agent-eval/runs/nb3/n-vibe-coffee.panda (claude-sonnet-5-5)	od=80:70..95,h=90:70..110,wall=3:2.4..5	valid	1000	
+runs/nb3/n-vibe-lamp	corpus/runs/nb3/n-vibe-lamp.panda	agent-eval/runs/nb3/n-vibe-lamp.panda (claude-sonnet-5-5)	shade_d=100:80..140,shade_h=100:80..140,wall=2:1.6..4	valid	15400	
 runs/nb4/n-dice-tall	corpus/runs/nb4/n-dice-tall.panda	agent-eval/runs/nb4/n-dice-tall.panda (claude-sonnet-5-5)	w=50:40..80,h=300:100..320,wall=2.5:1.6..4,slope=35:25..50	valid	1000	
-runs/nb4/n-enc-led	corpus/runs/nb4/n-enc-led/design.panda	agent-eval/runs/nb4/n-enc-led.panda (claude-sonnet-5-5)	-	valid	3000	
+runs/nb4/n-enc-led	corpus/runs/nb4/n-enc-led/design.panda	agent-eval/runs/nb4/n-enc-led.panda (claude-sonnet-5-5)	-	valid	2200	
 runs/nb4/n-fidget	corpus/runs/nb4/n-fidget.panda	agent-eval/runs/nb4/n-fidget.panda (claude-sonnet-5-5)	gap=0.35:0.2..0.5	valid	1000	
 runs/nb4/n-magnet-box	corpus/runs/nb4/n-magnet-box.panda	agent-eval/runs/nb4/n-magnet-box.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/nb4/n-marble-run	corpus/runs/nb4/n-marble-run.panda	agent-eval/runs/nb4/n-marble-run.panda (claude-sonnet-5-5)	-	valid	2600	
-runs/nb4/n-vibe-lamp	corpus/runs/nb4/n-vibe-lamp.panda	agent-eval/runs/nb4/n-vibe-lamp.panda (claude-sonnet-5-5)	od=100:80..140,h=110:90..160,wall=2:1.6..4	valid	81100	
-runs/nb5/n-fidget	corpus/runs/nb5/n-fidget.panda	agent-eval/runs/nb5/n-fidget.panda (claude-sonnet-5-5)	clr=0.4:0.3..0.6	valid	14600	
+runs/nb4/n-marble-run	corpus/runs/nb4/n-marble-run.panda	agent-eval/runs/nb4/n-marble-run.panda (claude-sonnet-5-5)	-	valid	2500	
+runs/nb4/n-vibe-lamp	corpus/runs/nb4/n-vibe-lamp.panda	agent-eval/runs/nb4/n-vibe-lamp.panda (claude-sonnet-5-5)	od=100:80..140,h=110:90..160,wall=2:1.6..4	valid	59100	
+runs/nb5/n-fidget	corpus/runs/nb5/n-fidget.panda	agent-eval/runs/nb5/n-fidget.panda (claude-sonnet-5-5)	clr=0.4:0.3..0.6	valid	4900	
 runs/nb5/n-magnet-box	corpus/runs/nb5/n-magnet-box.panda	agent-eval/runs/nb5/n-magnet-box.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/nb5/n-marble-run	corpus/runs/nb5/n-marble-run.panda	agent-eval/runs/nb5/n-marble-run.panda (claude-sonnet-5-5)	-	valid	2300	
+runs/nb5/n-marble-run	corpus/runs/nb5/n-marble-run.panda	agent-eval/runs/nb5/n-marble-run.panda (claude-sonnet-5-5)	-	valid	2100	
 runs/nb5/n-tray-drawer	corpus/runs/nb5/n-tray-drawer.panda	agent-eval/runs/nb5/n-tray-drawer.panda (claude-sonnet-5-5)	len=119:80..250,wid=79:50..150,ht=24:15..60,wall=2:1.2..4	valid	1000	
-runs/nb5/n-tray-lid	corpus/runs/nb5/n-tray-lid.panda	agent-eval/runs/nb5/n-tray-lid.panda (claude-sonnet-5-5)	len=150:80..250,wid=90:50..150,ht=30:15..60,wall=2:1.2..4	valid	1300	
-runs/nb5/n-vent-mount	corpus/runs/nb5/n-vent-mount.panda	agent-eval/runs/nb5/n-vent-mount.panda (claude-sonnet-5-5)	-	valid	99800	
-runs/nb6/n-desk-clamp	corpus/runs/nb6/n-desk-clamp.panda	agent-eval/runs/nb6/n-desk-clamp.panda (claude-sonnet-5-5)	width=40:30..60,gap=45:42..60	valid	2000	
-runs/nb6/n-enc-hinge	corpus/runs/nb6/n-enc-hinge/design.panda	agent-eval/runs/nb6/n-enc-hinge.panda (claude-sonnet-5-5)	-	valid	4500	
+runs/nb5/n-tray-lid	corpus/runs/nb5/n-tray-lid.panda	agent-eval/runs/nb5/n-tray-lid.panda (claude-sonnet-5-5)	len=150:80..250,wid=90:50..150,ht=30:15..60,wall=2:1.2..4	valid	1000	
+runs/nb5/n-vent-mount	corpus/runs/nb5/n-vent-mount.panda	agent-eval/runs/nb5/n-vent-mount.panda (claude-sonnet-5-5)	-	valid	71800	
+runs/nb6/n-desk-clamp	corpus/runs/nb6/n-desk-clamp.panda	agent-eval/runs/nb6/n-desk-clamp.panda (claude-sonnet-5-5)	width=40:30..60,gap=45:42..60	valid	1900	
+runs/nb6/n-enc-hinge	corpus/runs/nb6/n-enc-hinge/design.panda	agent-eval/runs/nb6/n-enc-hinge.panda (claude-sonnet-5-5)	-	valid	1700	
 runs/nb6/n-fidget	corpus/runs/nb6/n-fidget.panda	agent-eval/runs/nb6/n-fidget.panda (claude-sonnet-5-5)	post_d=8:6..12,clr=0.4:0.3..0.6,th=4:3..6	valid	1000	
-runs/nb6/n-gearbox	corpus/runs/nb6/n-gearbox.panda	agent-eval/runs/nb6/n-gearbox.panda (claude-sonnet-5-5)	-	valid	3100	
-runs/nb6/n-keys-chain	corpus/runs/nb6/n-keys-chain.panda	agent-eval/runs/nb6/n-keys-chain.panda (claude-sonnet-5-5)	-	valid	5600	
-runs/nb7/n-enc-hinge	corpus/runs/nb7/n-enc-hinge/design.panda	agent-eval/runs/nb7/n-enc-hinge.panda (claude-sonnet-5-5)	-	valid	3100	
-runs/nb7/n-fidget	corpus/runs/nb7/n-fidget.panda	agent-eval/runs/nb7/n-fidget.panda (claude-sonnet-5-5)	gap=0.4:0.3..0.6	valid	1800	
+runs/nb6/n-gearbox	corpus/runs/nb6/n-gearbox.panda	agent-eval/runs/nb6/n-gearbox.panda (claude-sonnet-5-5)	-	valid	1500	
+runs/nb6/n-keys-chain	corpus/runs/nb6/n-keys-chain.panda	agent-eval/runs/nb6/n-keys-chain.panda (claude-sonnet-5-5)	-	valid	7000	
+runs/nb7/n-enc-hinge	corpus/runs/nb7/n-enc-hinge/design.panda	agent-eval/runs/nb7/n-enc-hinge.panda (claude-sonnet-5-5)	-	valid	1600	
+runs/nb7/n-fidget	corpus/runs/nb7/n-fidget.panda	agent-eval/runs/nb7/n-fidget.panda (claude-sonnet-5-5)	gap=0.4:0.3..0.6	valid	1000	
 runs/nb7/n-snap-cover	corpus/runs/nb7/n-snap-cover.panda	agent-eval/runs/nb7/n-snap-cover.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/nb7/n-vibe-headphone	corpus/runs/nb7/n-vibe-headphone.panda	agent-eval/runs/nb7/n-vibe-headphone.panda (claude-sonnet-5-5)	blade_t=24:16..40,height=250:200..300	valid	3900	
+runs/nb7/n-vibe-headphone	corpus/runs/nb7/n-vibe-headphone.panda	agent-eval/runs/nb7/n-vibe-headphone.panda (claude-sonnet-5-5)	blade_t=24:16..40,height=250:200..300	valid	2100	
 runs/nb8/n-gear-ratio	corpus/runs/nb8/n-gear-ratio.panda	agent-eval/runs/nb8/n-gear-ratio.panda (claude-sonnet-5-5)	-	valid	1600	
-runs/nb8/n-pill-box	corpus/runs/nb8/n-pill-box.panda	agent-eval/runs/nb8/n-pill-box.panda (claude-sonnet-5-5)	-	valid	2300	
+runs/nb8/n-pill-box	corpus/runs/nb8/n-pill-box.panda	agent-eval/runs/nb8/n-pill-box.panda (claude-sonnet-5-5)	-	valid	2400	
 runs/nb8/n-snap-cover	corpus/runs/nb8/n-snap-cover.panda	agent-eval/runs/nb8/n-snap-cover.panda (claude-sonnet-5-5)	wall=2:1.6..4	valid	1000	
 runs/nb8/n-vibe-cables	corpus/runs/nb8/n-vibe-cables.panda	agent-eval/runs/nb8/n-vibe-cables.panda (claude-sonnet-5-5)	n_pitch=14:11..20,cable_d=8:5..12,neck=5.5:3..9	valid	1000	
-runs/nb9/n-enc-snap	corpus/runs/nb9/n-enc-snap/design.panda	agent-eval/runs/nb9/n-enc-snap.panda (claude-sonnet-5-5)	-	valid	3100	
-runs/nb9/n-pill-box	corpus/runs/nb9/n-pill-box.panda	agent-eval/runs/nb9/n-pill-box.panda (claude-sonnet-5-5)	-	valid	6500	
+runs/nb9/n-enc-snap	corpus/runs/nb9/n-enc-snap/design.panda	agent-eval/runs/nb9/n-enc-snap.panda (claude-sonnet-5-5)	-	valid	1700	
+runs/nb9/n-pill-box	corpus/runs/nb9/n-pill-box.panda	agent-eval/runs/nb9/n-pill-box.panda (claude-sonnet-5-5)	-	valid	4600	
 runs/nb9/n-snap-cover	corpus/runs/nb9/n-snap-cover.panda	agent-eval/runs/nb9/n-snap-cover.panda (claude-sonnet-5-5)	wall=2:1.6..3,cw=2.6:2..4	valid	1000	
 runs/nb9/n-tray-lid	corpus/runs/nb9/n-tray-lid.panda	agent-eval/runs/nb9/n-tray-lid.panda (claude-sonnet-5-5)	len=150:80..250,wid=90:50..150,ht=30:15..60,wall=2:1.2..4	valid	1000	
-runs/nb9/n-vibe-toy	corpus/runs/nb9/n-vibe-toy.panda	agent-eval/runs/nb9/n-vibe-toy.panda (claude-sonnet-5-5)	-	valid	1500	
+runs/nb9/n-vibe-toy	corpus/runs/nb9/n-vibe-toy.panda	agent-eval/runs/nb9/n-vibe-toy.panda (claude-sonnet-5-5)	-	valid	1400	
 runs/opus1-F/cellar	corpus/runs/opus1-F/cellar.panda	agent-eval/runs/opus1-F/cellar.panda (claude-opus-5-5)	-	valid	1000	
-runs/opus1-F/kettle	corpus/runs/opus1-F/kettle.panda	agent-eval/runs/opus1-F/kettle.panda (claude-opus-5-5)	belly_d=144:120..170,belly_h=70:55..85,rise=78:60..85	valid	9200	
-runs/opus1-F/napkin	corpus/runs/opus1-F/napkin.panda	agent-eval/runs/opus1-F/napkin.panda (claude-opus-5-5)	cloth_d=36:20..60,clear=1:0.5..3,len=24:10..50,wall=3.5:2..6,foot_w=24:10..30	valid	1700	
-runs/opus1-F/ray	corpus/runs/opus1-F/ray.panda	agent-eval/runs/opus1-F/ray.panda (claude-opus-5-5)	span=152:130..170,spine=17:12..24,wing_t=1.6:1.2..3	invalid	3000	not exported: `fairing` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (4, -50.39, 3.5) (by 0 mm) (faces of `plan
+runs/opus1-F/kettle	corpus/runs/opus1-F/kettle.panda	agent-eval/runs/opus1-F/kettle.panda (claude-opus-5-5)	belly_d=144:120..170,belly_h=70:55..85,rise=78:60..85	valid	8200	
+runs/opus1-F/napkin	corpus/runs/opus1-F/napkin.panda	agent-eval/runs/opus1-F/napkin.panda (claude-opus-5-5)	cloth_d=36:20..60,clear=1:0.5..3,len=24:10..50,wall=3.5:2..6,foot_w=24:10..30	valid	1300	
+runs/opus1-F/ray	corpus/runs/opus1-F/ray.panda	agent-eval/runs/opus1-F/ray.panda (claude-opus-5-5)	span=152:130..170,spine=17:12..24,wing_t=1.6:1.2..3	invalid	2800	not exported: `fairing` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (4, -50.39, 3.5) (by 0 mm) (faces of `plan
 runs/opus1-F/reader	corpus/runs/opus1-F/reader.panda	agent-eval/runs/opus1-F/reader.panda (claude-opus-5-5)	tip_to_tip=100:80..130,thumb_d=23:18..28,wing_t=4:3..6,collar_h=6:3..10	valid	2600	
-runs/opus1-F/roller	corpus/runs/opus1-F/roller.panda	agent-eval/runs/opus1-F/roller.panda (claude-opus-5-5)	grip_len=105:90..140	valid	4300	
+runs/opus1-F/roller	corpus/runs/opus1-F/roller.panda	agent-eval/runs/opus1-F/roller.panda (claude-opus-5-5)	grip_len=105:90..140	valid	2100	
 runs/opus1-F/sail	corpus/runs/opus1-F/sail.panda	agent-eval/runs/opus1-F/sail.panda (claude-opus-5-5)	height=65:50..90,sail_t=6:5..10,base_d=24:18..32,base_h=4:3..8	valid	1000	
 runs/opus1-F/stopper	corpus/runs/opus1-F/stopper.panda	agent-eval/runs/opus1-F/stopper.panda (claude-opus-5-5)	height=34:28..40,crown_r=16.5:13..19,waist_r=4:3..6,foot_r=10:8..12	valid	1000	
-runs/opus1-G/cellar	corpus/runs/opus1-G/cellar.panda	agent-eval/runs/opus1-G/cellar.panda (claude-opus-5-5)	-	valid	1400	
-runs/opus1-G/kettle	corpus/runs/opus1-G/kettle.panda	agent-eval/runs/opus1-G/kettle.panda (claude-opus-5-5)	belly_d=160:120..200,body_h=78:60..100,handle_rise=56:30..60	valid	8600	
-runs/opus1-G/napkin	corpus/runs/opus1-G/napkin.panda	agent-eval/runs/opus1-G/napkin.panda (claude-opus-5-5)	-	valid	1400	
-runs/opus1-G/ray	corpus/runs/opus1-G/ray.panda	agent-eval/runs/opus1-G/ray.panda (claude-opus-5-5)	span=150:120..200,spine_h=24:14..35	valid	4100	
-runs/opus1-G/reader	corpus/runs/opus1-G/reader.panda	agent-eval/runs/opus1-G/reader.panda (claude-opus-5-5)	span=100:80..130,hole_d=23:18..28,wing_t=3.5:2.5..5,ring_h=9:6..14,ring_w=4:3..6	valid	1000	
-runs/opus1-G/roller	corpus/runs/opus1-G/roller.panda	agent-eval/runs/opus1-G/roller.panda (claude-opus-5-5)	-	valid	2400	
+runs/opus1-G/cellar	corpus/runs/opus1-G/cellar.panda	agent-eval/runs/opus1-G/cellar.panda (claude-opus-5-5)	-	valid	1000	
+runs/opus1-G/kettle	corpus/runs/opus1-G/kettle.panda	agent-eval/runs/opus1-G/kettle.panda (claude-opus-5-5)	belly_d=160:120..200,body_h=78:60..100,handle_rise=56:30..60	valid	4800	
+runs/opus1-G/napkin	corpus/runs/opus1-G/napkin.panda	agent-eval/runs/opus1-G/napkin.panda (claude-opus-5-5)	-	valid	1000	
+runs/opus1-G/ray	corpus/runs/opus1-G/ray.panda	agent-eval/runs/opus1-G/ray.panda (claude-opus-5-5)	span=150:120..200,spine_h=24:14..35	valid	2400	
+runs/opus1-G/reader	corpus/runs/opus1-G/reader.panda	agent-eval/runs/opus1-G/reader.panda (claude-opus-5-5)	span=100:80..130,hole_d=23:18..28,wing_t=3.5:2.5..5,ring_h=9:6..14,ring_w=4:3..6	valid	1100	
+runs/opus1-G/roller	corpus/runs/opus1-G/roller.panda	agent-eval/runs/opus1-G/roller.panda (claude-opus-5-5)	-	valid	2300	
 runs/opus1-G/sail	corpus/runs/opus1-G/sail.panda	agent-eval/runs/opus1-G/sail.panda (claude-opus-5-5)	-	valid	1000	
 runs/opus1-G/stopper	corpus/runs/opus1-G/stopper.panda	agent-eval/runs/opus1-G/stopper.panda (claude-opus-5-5)	height=34:25..50,crown_r=15:10..20,waist_r=4:3..7,foot_r=9:6..12	valid	1000	
 runs/opus2-F/cellar	corpus/runs/opus2-F/cellar.panda	agent-eval/runs/opus2-F/cellar.panda (claude-opus-5-5)	L=90:80..105,W=70:60..105,H=40:30..105,wall=5:4..8	valid	1000	
-runs/opus2-F/kettle	corpus/runs/opus2-F/kettle.panda	agent-eval/runs/opus2-F/kettle.panda (claude-opus-5-5)	belly_d=152:130..180,belly_h=72:60..85,arch_rise=64:50..80,arch_span=80:60..100	valid	3100	
-runs/opus2-F/napkin	corpus/runs/opus2-F/napkin.panda	agent-eval/runs/opus2-F/napkin.panda (claude-opus-5-5)	cloth_d=36:20..60,clear=1:0.5..3,length=24:10..60,wall=5:3..8,flat_drop=2:1..4	valid	3300	
-runs/opus2-F/ray	corpus/runs/opus2-F/ray.panda	agent-eval/runs/opus2-F/ray.panda (claude-opus-5-5)	span_w=150:130..170,spine_h=20:14..28,wing_t=1.6:1.2..3	valid	8600	
-runs/opus2-F/reader	corpus/runs/opus2-F/reader.panda	agent-eval/runs/opus2-F/reader.panda (claude-opus-5-5)	span=100:80..130,thumb=23:18..28,t_mid=6:4..8,t_tip=3.5:2.5..5	valid	1300	
-runs/opus2-F/roller	corpus/runs/opus2-F/roller.panda	agent-eval/runs/opus2-F/roller.panda (claude-opus-5-5)	-	valid	3900	
+runs/opus2-F/kettle	corpus/runs/opus2-F/kettle.panda	agent-eval/runs/opus2-F/kettle.panda (claude-opus-5-5)	belly_d=152:130..180,belly_h=72:60..85,arch_rise=64:50..80,arch_span=80:60..100	valid	3700	
+runs/opus2-F/napkin	corpus/runs/opus2-F/napkin.panda	agent-eval/runs/opus2-F/napkin.panda (claude-opus-5-5)	cloth_d=36:20..60,clear=1:0.5..3,length=24:10..60,wall=5:3..8,flat_drop=2:1..4	valid	1800	
+runs/opus2-F/ray	corpus/runs/opus2-F/ray.panda	agent-eval/runs/opus2-F/ray.panda (claude-opus-5-5)	span_w=150:130..170,spine_h=20:14..28,wing_t=1.6:1.2..3	valid	4000	
+runs/opus2-F/reader	corpus/runs/opus2-F/reader.panda	agent-eval/runs/opus2-F/reader.panda (claude-opus-5-5)	span=100:80..130,thumb=23:18..28,t_mid=6:4..8,t_tip=3.5:2.5..5	valid	1100	
+runs/opus2-F/roller	corpus/runs/opus2-F/roller.panda	agent-eval/runs/opus2-F/roller.panda (claude-opus-5-5)	-	valid	3100	
 runs/opus2-F/sail	corpus/runs/opus2-F/sail.panda	agent-eval/runs/opus2-F/sail.panda (claude-opus-5-5)	height=65:50..90,base_d=22:16..30,base_h=6:4..10,t=5:4..8	valid	1000	
 runs/opus2-F/stopper	corpus/runs/opus2-F/stopper.panda	agent-eval/runs/opus2-F/stopper.panda (claude-opus-5-5)	crown_r=18:14..20,waist_r=4.5:3.5..6,foot_r=9:7..11	valid	1000	
 runs/opus2-G/cellar	corpus/runs/opus2-G/cellar.panda	agent-eval/runs/opus2-G/cellar.panda (claude-opus-5-5)	W=70:50..100,D=70:50..100,H=40:30..60	valid	1000	
-runs/opus2-G/kettle	corpus/runs/opus2-G/kettle.panda	agent-eval/runs/opus2-G/kettle.panda (claude-opus-5-5)	belly_r=72:55..85,body_h=78:60..90,top_z=124:110..135	valid	7900	
-runs/opus2-G/napkin	corpus/runs/opus2-G/napkin.panda	agent-eval/runs/opus2-G/napkin.panda (claude-opus-5-5)	cloth_d=36:20..60,clear=1:0.5..3,wall=5:3..8,len=24:10..60,flat_cut=2.5:1..4	valid	4000	
-runs/opus2-G/ray	corpus/runs/opus2-G/ray/design.panda	agent-eval/runs/opus2-G/ray.panda (claude-opus-5-5)	span=150:120..180,spine=22:14..30,wing_t=2.5:1.5..5	valid	14900	
-runs/opus2-G/reader	corpus/runs/opus2-G/reader.panda	agent-eval/runs/opus2-G/reader.panda (claude-opus-5-5)	-	valid	3900	
-runs/opus2-G/roller	corpus/runs/opus2-G/roller.panda	agent-eval/runs/opus2-G/roller.panda (claude-opus-5-5)	-	valid	4300	
+runs/opus2-G/kettle	corpus/runs/opus2-G/kettle.panda	agent-eval/runs/opus2-G/kettle.panda (claude-opus-5-5)	belly_r=72:55..85,body_h=78:60..90,top_z=124:110..135	valid	4500	
+runs/opus2-G/napkin	corpus/runs/opus2-G/napkin.panda	agent-eval/runs/opus2-G/napkin.panda (claude-opus-5-5)	cloth_d=36:20..60,clear=1:0.5..3,wall=5:3..8,len=24:10..60,flat_cut=2.5:1..4	valid	1100	
+runs/opus2-G/ray	corpus/runs/opus2-G/ray/design.panda	agent-eval/runs/opus2-G/ray.panda (claude-opus-5-5)	span=150:120..180,spine=22:14..30,wing_t=2.5:1.5..5	valid	7700	
+runs/opus2-G/reader	corpus/runs/opus2-G/reader.panda	agent-eval/runs/opus2-G/reader.panda (claude-opus-5-5)	-	valid	1100	
+runs/opus2-G/roller	corpus/runs/opus2-G/roller.panda	agent-eval/runs/opus2-G/roller.panda (claude-opus-5-5)	-	valid	2700	
 runs/opus2-G/sail	corpus/runs/opus2-G/sail.panda	agent-eval/runs/opus2-G/sail.panda (claude-opus-5-5)	blade_t=4:3..6	valid	1000	
-runs/opus2-G/stopper	corpus/runs/opus2-G/stopper.panda	agent-eval/runs/opus2-G/stopper.panda (claude-opus-5-5)	height=34:25..50,foot_r=9:6..12,waist_r=3.8:2.5..6,crown_r=14:10..18	valid	1300	
-runs/or-gemini-4-neon/n-bike-box	corpus/runs/or-gemini-4-neon/n-bike-box.panda	agent-eval/runs/or-gemini-4-neon/n-bike-box.panda (google/gemini-4-neon)	tube_d=31.8:25..45,wall=4.5:3.8..5.5,end_wall=3:2..5,cav_w=32:30..40,cav_l=124:110..150,cav_h=13.5:11..20,clearance=0.3:0.2..0.5	valid	4200	
-runs/or-gpt-6.2-sol/n-bike-box	corpus/runs/or-gpt-6.2-sol/n-bike-box.panda	agent-eval/runs/or-gpt-6.2-sol/n-bike-box.panda (openai/gpt-6.2-sol)	-	valid	2100	
-runs/or-mistral-5-flash/n-bike-box	corpus/runs/or-mistral-5-flash/n-bike-box.panda	agent-eval/runs/or-mistral-5-flash/n-bike-box.panda (mistralai/mistral-5-flash)	wall=2:1.6..4,fit_clearance=0.3:0.2..0.5,tube_d=31.8:25..40,board_l=52:45..60,board_w=28:24..36,battery_l=50:40..60,battery_w=30:25..40,battery_t=7:5..12,body_h=36:32..48	valid	266000	
+runs/opus2-G/stopper	corpus/runs/opus2-G/stopper.panda	agent-eval/runs/opus2-G/stopper.panda (claude-opus-5-5)	height=34:25..50,foot_r=9:6..12,waist_r=3.8:2.5..6,crown_r=14:10..18	valid	1000	
+runs/or-gemini-4-neon/n-bike-box	corpus/runs/or-gemini-4-neon/n-bike-box.panda	agent-eval/runs/or-gemini-4-neon/n-bike-box.panda (google/gemini-4-neon)	tube_d=31.8:25..45,wall=4.5:3.8..5.5,end_wall=3:2..5,cav_w=32:30..40,cav_l=124:110..150,cav_h=13.5:11..20,clearance=0.3:0.2..0.5	valid	1300	
+runs/or-gpt-6.2-sol/n-bike-box	corpus/runs/or-gpt-6.2-sol/n-bike-box.panda	agent-eval/runs/or-gpt-6.2-sol/n-bike-box.panda (openai/gpt-6.2-sol)	-	valid	1300	
+runs/or-mistral-5-flash/n-bike-box	corpus/runs/or-mistral-5-flash/n-bike-box.panda	agent-eval/runs/or-mistral-5-flash/n-bike-box.panda (mistralai/mistral-5-flash)	wall=2:1.6..4,fit_clearance=0.3:0.2..0.5,tube_d=31.8:25..40,board_l=52:45..60,board_w=28:24..36,battery_l=50:40..60,battery_w=30:25..40,battery_t=7:5..12,body_h=36:32..48	valid	163400	
 runs/pilot-F/sail	corpus/runs/pilot-F/sail.panda	agent-eval/runs/pilot-F/sail.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/pilot/plate	corpus/runs/pilot/plate.panda	agent-eval/runs/pilot/plate.panda (claude-sonnet-5-5)	plate_l=60:20..200,plate_w=40:20..200,thick=4:1..10,inset=5:3..15	valid	1000	
 runs/ref1/h-knob	corpus/runs/ref1/h-knob.panda	agent-eval/runs/ref1/h-knob.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/ref1/h-rpi	corpus/runs/ref1/h-rpi.panda	agent-eval/runs/ref1/h-rpi.panda (claude-sonnet-5-5)	wall=2:1.6..4	valid	1000	
-runs/ref1b/m-desk-system	corpus/runs/ref1b/m-desk-system.panda	agent-eval/runs/ref1b/m-desk-system.panda (claude-sonnet-5-5)	tray_h=12:8..20,sock_d=16:12..20,sock_depth=8:5..10,clr=0.2:0.1..0.4	valid	2800	
+runs/ref1b/m-desk-system	corpus/runs/ref1b/m-desk-system.panda	agent-eval/runs/ref1b/m-desk-system.panda (claude-sonnet-5-5)	tray_h=12:8..20,sock_d=16:12..20,sock_depth=8:5..10,clr=0.2:0.1..0.4	valid	1400	
 runs/use1/u-soap-dish	corpus/runs/use1/u-soap-dish.panda	agent-eval/runs/use1/u-soap-dish.panda (claude-sonnet-5-5)	w=100:80..140,rim=25:15..40	valid	1000	
 runs/use1/u-sponge	corpus/runs/use1/u-sponge.panda	agent-eval/runs/use1/u-sponge.panda (claude-sonnet-5-5)	wall=2.4:1.6..4	valid	1000	
 runs/use1/u-tablet-stand	corpus/runs/use1/u-tablet-stand.panda	agent-eval/runs/use1/u-tablet-stand.panda (claude-sonnet-5-5)	width=260:250..300	valid	1000	
@@ -730,7 +731,7 @@ runs/v11-full/bracket	corpus/runs/v11-full/bracket.panda	agent-eval/runs/v11-ful
 runs/v11-full/collar	corpus/runs/v11-full/collar.panda	agent-eval/runs/v11-full/collar.panda (claude-sonnet-5-5)	od=30:20..60,bore=12:4..25,len=12:6..30	valid	1000	
 runs/v11-full/cover	corpus/runs/v11-full/cover.panda	agent-eval/runs/v11-full/cover.panda (claude-sonnet-5-5)	len=70:30..150,wid=50:20..120,height=15:5..40,r=5:1..10	valid	1000	
 runs/v11-full/crosshole	corpus/runs/v11-full/crosshole.panda	agent-eval/runs/v11-full/crosshole.panda (claude-sonnet-5-5)	side=20:10..60,height=40:20..80,bore_d=6:2..12,bore_depth=30:5..60,cross_d=4:2..10,cross_z=20:5..60	valid	1000	
-runs/v11-full/dimples	corpus/runs/v11-full/dimples.panda	agent-eval/runs/v11-full/dimples.panda (claude-sonnet-5-5)	length=80:60..120,depth=40:20..80,height=12:8..30,dimple_d=12:6..14,pitch=15:13..20	valid	1100	
+runs/v11-full/dimples	corpus/runs/v11-full/dimples.panda	agent-eval/runs/v11-full/dimples.panda (claude-sonnet-5-5)	length=80:60..120,depth=40:20..80,height=12:8..30,dimple_d=12:6..14,pitch=15:13..20	valid	1000	
 runs/v11-full/enclosure	corpus/runs/v11-full/enclosure.panda	agent-eval/runs/v11-full/enclosure.panda (claude-sonnet-5-5)	len=80:60..120,dep=60:40..100,height=35:20..60,wall=2:1.6..4,corner=4:2..10	valid	1000	
 runs/v11-full/fillet	corpus/runs/v11-full/fillet.panda	agent-eval/runs/v11-full/fillet.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/v11-full/flange	corpus/runs/v11-full/flange.panda	agent-eval/runs/v11-full/flange.panda (claude-sonnet-5-5)	disc_d=80:50..200,disc_t=8:3..20,hub_d=30:20..60,hub_h=15:5..50,bore_d=16:6..28,bolt_pcd=60:40..150,blend=3:0.5..5	valid	1000	
@@ -759,7 +760,7 @@ runs/v13-full/collar	corpus/runs/v13-full/collar.panda	agent-eval/runs/v13-full/
 runs/v13-full/cover	corpus/runs/v13-full/cover.panda	agent-eval/runs/v13-full/cover.panda (claude-sonnet-5-5)	len=70:20..200,wid=50:20..200,height=15:6..60,r=5:1..8	valid	1000	
 runs/v13-full/crosshole	corpus/runs/v13-full/crosshole.panda	agent-eval/runs/v13-full/crosshole.panda (claude-sonnet-5-5)	size_w=20:10..50,height=40:20..80,bore_d=6:2..12,bore_depth=30:5..38,cross_d=4:2..10,cross_z=20:5..35	valid	1000	
 runs/v13-full/cup	corpus/runs/v13-full/cup.panda	agent-eval/runs/v13-full/cup.panda (claude-sonnet-5-5)	d=40:20..80,h=50:20..100,wall=1.5:1..4,bottom_r=5:2..10	valid	1000	
-runs/v13-full/dimples	corpus/runs/v13-full/dimples.panda	agent-eval/runs/v13-full/dimples.panda (claude-sonnet-5-5)	length=80:60..120,width=40:20..80,height=12:8..30,dimple_d=12:6..14,pitch=15:13..20	valid	1300	
+runs/v13-full/dimples	corpus/runs/v13-full/dimples.panda	agent-eval/runs/v13-full/dimples.panda (claude-sonnet-5-5)	length=80:60..120,width=40:20..80,height=12:8..30,dimple_d=12:6..14,pitch=15:13..20	valid	1000	
 runs/v13-full/enclosure	corpus/runs/v13-full/enclosure.panda	agent-eval/runs/v13-full/enclosure.panda (claude-sonnet-5-5)	len=80:60..120,wid=60:40..100,height=35:20..60,wall=2:1.6..4,corner=4:3..10	valid	1000	
 runs/v13-full/flange	corpus/runs/v13-full/flange.panda	agent-eval/runs/v13-full/flange.panda (claude-sonnet-5-5)	disc_d=80:50..200,disc_t=8:3..20,hub_d=30:20..60,hub_h=15:5..40,bore_d=16:6..28,bolt_d=60:40..150	valid	1000	
 runs/v13-full/knob	corpus/runs/v13-full/knob.panda	agent-eval/runs/v13-full/knob.panda (claude-sonnet-5-5)	knob_d=30:20..60,knob_h=15:8..30,top_r=3:0.5..5,shaft_d=6:3..10,shaft_depth=10:4..14,mouth_ch=0.5:0.1..1	valid	1000	
@@ -783,7 +784,7 @@ runs/v15-new/funnel	corpus/runs/v15-new/funnel.panda	agent-eval/runs/v15-new/fun
 runs/v15-new/hook	corpus/runs/v15-new/hook.panda	agent-eval/runs/v15-new/hook.panda (claude-sonnet-5-5)	plate_w=40:20..80,plate_t=4:2..10,plate_h=60:30..120,arm_w=10:5..30,arm_t=6:3..12,arm_len=35:15..80,lip_h=15:5..40	valid	1000	
 runs/v15-new/sharpbox	corpus/runs/v15-new/sharpbox.panda	agent-eval/runs/v15-new/sharpbox.panda (claude-sonnet-5-5)	length=60:20..200,width=40:20..200,height=25:10..100,corner_r=2:0.5..10,wall=2.5:1..5	valid	1000	
 runs/v15-new/spurgear	corpus/runs/v15-new/spurgear.panda	agent-eval/runs/v15-new/spurgear.panda (claude-sonnet-5-5)	teeth=20:8..60,module_mm=2:0.5..6,thick=8:2..30,bore=8:2..20	valid	1000	
-runs/v16-mug/mug	corpus/runs/v16-mug/mug.panda	agent-eval/runs/v16-mug/mug.panda (claude-sonnet-5-5)	dia=80:60..120,height=95:60..140,wall=3:2..6,bar_d=12:8..16,bend_r=19:12..30	valid	1600	
+runs/v16-mug/mug	corpus/runs/v16-mug/mug.panda	agent-eval/runs/v16-mug/mug.panda (claude-sonnet-5-5)	dia=80:60..120,height=95:60..140,wall=3:2..6,bar_d=12:8..16,bend_r=19:12..30	valid	1000	
 runs/v17-full/angle	corpus/runs/v17-full/angle.panda	agent-eval/runs/v17-full/angle.panda (claude-sonnet-5-5)	leg_a=50:20..100,leg_b=40:20..100,t=5:2..10,width=30:10..60,r_in=5:1..20	valid	1000	
 runs/v17-full/angled	corpus/runs/v17-full/angled.panda	agent-eval/runs/v17-full/angled.panda (claude-sonnet-5-5)	length=50:20..100,width=30:20..100,height=15:5..50,hole_d=5:1..10,angle=30:0..60	valid	1000	
 runs/v17-full/ballknob	corpus/runs/v17-full/ballknob.panda	agent-eval/runs/v17-full/ballknob.panda (claude-sonnet-5-5)	stem_d=10:6..16,stem_h=25:15..60,ball_d=20:12..30	valid	1000	
@@ -832,7 +833,7 @@ runs/v18-reg/funnel	corpus/runs/v18-reg/funnel.panda	agent-eval/runs/v18-reg/fun
 runs/v18-reg/hook	corpus/runs/v18-reg/hook.panda	agent-eval/runs/v18-reg/hook.panda (claude-sonnet-5-5)	plate_w=40:20..80,plate_t=4:2..8,plate_h=60:30..120,arm_w=10:5..30,arm_t=6:3..12,arm_l=35:15..80,lip_h=15:5..40	valid	1000	
 runs/v18-reg/knob	corpus/runs/v18-reg/knob.panda	agent-eval/runs/v18-reg/knob.panda (claude-sonnet-5-5)	dia=30:20..60,height=15:8..30,top_fillet=3:0.5..6,shaft_d=6:3..10,shaft_depth=10:4..12	valid	1000	
 runs/v18-reg/manifold	corpus/runs/v18-reg/manifold.panda	agent-eval/runs/v18-reg/manifold.panda (claude-sonnet-5-5)	port_gap=20:10..30	valid	1000	
-runs/v18-reg/mug	corpus/runs/v18-reg/mug.panda	agent-eval/runs/v18-reg/mug.panda (claude-sonnet-5-5)	d=80:60..120,h=95:60..140,wall=3:2..5	valid	1100	
+runs/v18-reg/mug	corpus/runs/v18-reg/mug.panda	agent-eval/runs/v18-reg/mug.panda (claude-sonnet-5-5)	d=80:60..120,h=95:60..140,wall=3:2..5	valid	1000	
 runs/v18-reg/penholder	corpus/runs/v18-reg/penholder.panda	agent-eval/runs/v18-reg/penholder.panda (claude-sonnet-5-5)	hole_d=12:8..14,hole_depth=30:10..38,offset=15:10..18,lean=15:0..20	valid	1000	
 runs/v18-reg/pinshaft	corpus/runs/v18-reg/pinshaft.panda	agent-eval/runs/v18-reg/pinshaft.panda (claude-sonnet-5-5)	shaft_d=10:6..20,shaft_l=60:30..120,cross_d=3:1..5,cross_off=5:3..15,flat_depth=1:0.2..3,flat_len=20:5..40,flat_mid=20:10..50	valid	1000	
 runs/v18-reg/plate	corpus/runs/v18-reg/plate.panda	agent-eval/runs/v18-reg/plate.panda (claude-sonnet-5-5)	len=60:20..200,wid=40:20..200,t=4:2..10,inset=5:4..10	valid	1000	
@@ -894,7 +895,7 @@ runs/v20-reg/angle	corpus/runs/v20-reg/angle.panda	agent-eval/runs/v20-reg/angle
 runs/v20-reg/angled	corpus/runs/v20-reg/angled.panda	agent-eval/runs/v20-reg/angled.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/v20-reg/ballknob	corpus/runs/v20-reg/ballknob.panda	agent-eval/runs/v20-reg/ballknob.panda (claude-sonnet-5-5)	stem_d=10:6..16,stem_h=25:15..60,ball_d=20:12..40	valid	1000	
 runs/v20-reg/bracket	corpus/runs/v20-reg/bracket.panda	agent-eval/runs/v20-reg/bracket.panda (claude-sonnet-5-5)	t=3:2..6,h=30:20..60	valid	1000	
-runs/v20-reg/collar	corpus/runs/v20-reg/collar.panda	agent-eval/runs/v20-reg/collar.panda (claude-sonnet-5-5)	od=30:20..60,bore=12:6..20,len=12:8..30	valid	1400	
+runs/v20-reg/collar	corpus/runs/v20-reg/collar.panda	agent-eval/runs/v20-reg/collar.panda (claude-sonnet-5-5)	od=30:20..60,bore=12:6..20,len=12:8..30	valid	1000	
 runs/v20-reg/cover	corpus/runs/v20-reg/cover.panda	agent-eval/runs/v20-reg/cover.panda (claude-sonnet-5-5)	r=5:1..10	valid	1000	
 runs/v20-reg/crosshole	corpus/runs/v20-reg/crosshole.panda	agent-eval/runs/v20-reg/crosshole.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/v20-reg/cup	corpus/runs/v20-reg/cup.panda	agent-eval/runs/v20-reg/cup.panda (claude-sonnet-5-5)	d=40:20..80,h=50:20..120,r=5:2..15,wall=1.5:1.2..4	valid	1000	
@@ -905,7 +906,7 @@ runs/v20-reg/funnel	corpus/runs/v20-reg/funnel.panda	agent-eval/runs/v20-reg/fun
 runs/v20-reg/hook	corpus/runs/v20-reg/hook.panda	agent-eval/runs/v20-reg/hook.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/v20-reg/knob	corpus/runs/v20-reg/knob.panda	agent-eval/runs/v20-reg/knob.panda (claude-sonnet-5-5)	d=30:20..60,h=15:8..30,shaft_d=6:3..10,shaft_depth=10:4..14	valid	1000	
 runs/v20-reg/manifold	corpus/runs/v20-reg/manifold.panda	agent-eval/runs/v20-reg/manifold.panda (claude-sonnet-5-5)	port_spacing=20:10..30	valid	1000	
-runs/v20-reg/mug	corpus/runs/v20-reg/mug.panda	agent-eval/runs/v20-reg/mug.panda (claude-sonnet-5-5)	-	valid	1700	
+runs/v20-reg/mug	corpus/runs/v20-reg/mug.panda	agent-eval/runs/v20-reg/mug.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/v20-reg/penholder	corpus/runs/v20-reg/penholder.panda	agent-eval/runs/v20-reg/penholder.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/v20-reg/pinshaft	corpus/runs/v20-reg/pinshaft.panda	agent-eval/runs/v20-reg/pinshaft.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/v20-reg/plate	corpus/runs/v20-reg/plate.panda	agent-eval/runs/v20-reg/plate.panda (claude-sonnet-5-5)	len=60:30..120,wid=40:20..80,t=4:2..10,inset=5:4..10	valid	1000	
@@ -916,7 +917,7 @@ runs/v20-reg/shaft	corpus/runs/v20-reg/shaft.panda	agent-eval/runs/v20-reg/shaft
 runs/v20-reg/sharpbox	corpus/runs/v20-reg/sharpbox.panda	agent-eval/runs/v20-reg/sharpbox.panda (claude-sonnet-5-5)	wall=2.5:1.6..5	valid	1000	
 runs/v20-reg/shelf	corpus/runs/v20-reg/shelf.panda	agent-eval/runs/v20-reg/shelf.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/v20-reg/shellcase	corpus/runs/v20-reg/shellcase.panda	agent-eval/runs/v20-reg/shellcase.panda (claude-sonnet-5-5)	wall=2:1.6..4	valid	1000	
-runs/v20-reg/shelllid	corpus/runs/v20-reg/shelllid.panda	agent-eval/runs/v20-reg/shelllid.panda (claude-sonnet-5-5)	wall=2:1.6..4,r=5:3..8	valid	1100	
+runs/v20-reg/shelllid	corpus/runs/v20-reg/shelllid.panda	agent-eval/runs/v20-reg/shelllid.panda (claude-sonnet-5-5)	wall=2:1.6..4,r=5:3..8	valid	1000	
 runs/v20-reg/spurgear	corpus/runs/v20-reg/spurgear.panda	agent-eval/runs/v20-reg/spurgear.panda (claude-sonnet-5-5)	teeth=20:8..60,module=2:0.5..5,thick=8:2..30,bore=8:2..20	valid	1000	
 runs/v20-reg/standoff	corpus/runs/v20-reg/standoff.panda	agent-eval/runs/v20-reg/standoff.panda (claude-sonnet-5-5)	od=8:6..12,height=15:5..40	valid	1000	
 runs/v20-reg/strip	corpus/runs/v20-reg/strip.panda	agent-eval/runs/v20-reg/strip.panda (claude-sonnet-5-5)	length=80:60..120,width=20:15..40,thick=5:3..10,pitch=30:20..40	valid	1000	
@@ -959,20 +960,20 @@ runs/v9-corners/enclosure	corpus/runs/v9-corners/enclosure.panda	agent-eval/runs
 runs/v9-corners/knob	corpus/runs/v9-corners/knob.panda	agent-eval/runs/v9-corners/knob.panda (claude-sonnet-5-5)	knob_d=30:20..60,knob_h=15:8..40,top_r=3:0.5..5,shaft_d=6:3..10,shaft_depth=10:3..14,mouth=0.5:0.2..1	valid	1000	
 runs/v9-corners/puck	corpus/runs/v9-corners/puck.panda	agent-eval/runs/v9-corners/puck.panda (claude-sonnet-5-5)	length=40:20..100,width=30:20..100,height=20:10..60,r=3:1..5	valid	1000	
 runs/x1/x-bracket	corpus/runs/x1/x-bracket.panda	agent-eval/runs/x1/x-bracket.panda (claude-sonnet-5-5)	t=5:3..10,base_len=60:40..100,leg_len=40:30..100,width=30:20..60,rib_len=30:10..30,corner_r=4:1..4,inner_r=3:1..6	valid	1000	
-runs/x1/x-enclosure	corpus/runs/x1/x-enclosure.panda	agent-eval/runs/x1/x-enclosure.panda (claude-sonnet-5-5)	pcb_l=70:40..120,pcb_w=45:30..90,wall=2:1.6..4,height=20:14..40,pad=7:5..10	valid	2100	
+runs/x1/x-enclosure	corpus/runs/x1/x-enclosure.panda	agent-eval/runs/x1/x-enclosure.panda (claude-sonnet-5-5)	pcb_l=70:40..120,pcb_w=45:30..90,wall=2:1.6..4,height=20:14..40,pad=7:5..10	valid	1000	
 runs/x1/x-gear-blank	corpus/runs/x1/x-gear-blank.panda	agent-eval/runs/x1/x-gear-blank.panda (claude-sonnet-5-5)	od=40:20..80,width=12:8..30,groove_d=4:2..6,groove_w=6:3..10,v_angle=40:20..60,bore_d=8:4..12,hub_d=18:12..30,hub_l=6:2..20	valid	1000	
-runs/x1/x-handle	corpus/runs/x1/x-handle.panda	agent-eval/runs/x1/x-handle.panda (claude-sonnet-5-5)	spacing=96:40..200,post_d=12:6..20,post_h=25:10..60,overhang=10:0..30	valid	2400	
+runs/x1/x-handle	corpus/runs/x1/x-handle.panda	agent-eval/runs/x1/x-handle.panda (claude-sonnet-5-5)	spacing=96:40..200,post_d=12:6..20,post_h=25:10..60,overhang=10:0..30	valid	1400	
 runs/x1/x-hinge	corpus/runs/x1/x-hinge.panda	agent-eval/runs/x1/x-hinge.panda (claude-sonnet-5-5)	length=40:30..80,width=25:15..40,t=3:2..6,knuckle_d=6:4..10,pin_d=2.2:1.5..4	valid	1000	
 runs/x2/x-gear-blank	corpus/runs/x2/x-gear-blank.panda	agent-eval/runs/x2/x-gear-blank.panda (claude-sonnet-5-5)	od=40:20..80,width=12:8..30,groove_d=4:2..8,groove_w=6:3..10,hub_d=18:12..30,hub_l=6:2..20,bore_d=8:4..12	valid	1000	
-runs/x2/x-handle	corpus/runs/x2/x-handle.panda	agent-eval/runs/x2/x-handle.panda (claude-sonnet-5-5)	spacing=96:40..200,post_d=12:8..20,post_h=25:15..50,overhang=10:0..30	valid	2700	
+runs/x2/x-handle	corpus/runs/x2/x-handle.panda	agent-eval/runs/x2/x-handle.panda (claude-sonnet-5-5)	spacing=96:40..200,post_d=12:8..20,post_h=25:15..50,overhang=10:0..30	valid	1000	
 runs/x2/x-hinge	corpus/runs/x2/x-hinge.panda	agent-eval/runs/x2/x-hinge.panda (claude-sonnet-5-5)	length=40:30..80,width=25:15..40,thick=3:2..6,knuckle_d=6:4..10,pin_d=2.2:1.5..4	valid	1000	
 runs/x3/x-bottle	corpus/runs/x3/x-bottle.panda	agent-eval/runs/x3/x-bottle.panda (claude-sonnet-5-5)	body_d=50:30..80,body_h=80:40..120,neck_d=22:12..30,neck_h=15:5..30,wall=1.6:1..3	valid	1000	
 runs/x3/x-flange	corpus/runs/x3/x-flange.panda	agent-eval/runs/x3/x-flange.panda (claude-sonnet-5-5)	disc_d=100:60..200,disc_t=12:6..30,hub_d=40:20..80,hub_h=30:10..80,bore_d=30:10..60,pcd=80:50..160	valid	1000	
 runs/x3/x-knob	corpus/runs/x3/x-knob.panda	agent-eval/runs/x3/x-knob.panda (claude-sonnet-5-5)	dia=30:20..50,height=18:12..30,dome_h=4:2..8,wall=1.5:1..3,rib_w=2:1..4,rib_out=1:0.5..2,shaft_d=6:3..10,flat_in=1.5:0.5..2,sock_depth=12:6..16	valid	1000	
 runs/x3/x-stand	corpus/runs/x3/x-stand.panda	agent-eval/runs/x3/x-stand.panda (claude-sonnet-5-5)	base_w=70:50..100,base_d=80:50..120,t=5:3..8,rise=90:40..150,lean=20:0..40,lip_h=10:5..20,slot_w=15:8..30	valid	1000	
 runs/x3/x-vent	corpus/runs/x3/x-vent.panda	agent-eval/runs/x3/x-vent.panda (claude-sonnet-5-5)	lid_l=100:60..160,lid_w=70:40..120,t=3:2..6,corner_r=5:1..10,lip_h=2:1..5,lip_t=1.5:1..3,lip_inset=2:1..5,screw_in=6:4..12	valid	1000	
-runs/x4/x-bottle	corpus/runs/x4/x-bottle.panda	agent-eval/runs/x4/x-bottle.panda (claude-sonnet-5-5)	body_d=50:30..80,body_h=80:40..120,neck_d=22:12..40,neck_h=15:8..30,wall=1.6:1..3	valid	1400	
-runs/x4/x-knob	corpus/runs/x4/x-knob.panda	agent-eval/runs/x4/x-knob.panda (claude-sonnet-5-5)	dia=30:20..50,side_h=14:8..30,dome_h=4:2..10,wall=1.5:1..3,rib_w=2:1..4,rib_out=1:0.5..3,shaft_d=6:3..10,flat_in=1.5:0.5..2.5,sock_dep=12:6..16	valid	1800	
+runs/x4/x-bottle	corpus/runs/x4/x-bottle.panda	agent-eval/runs/x4/x-bottle.panda (claude-sonnet-5-5)	body_d=50:30..80,body_h=80:40..120,neck_d=22:12..40,neck_h=15:8..30,wall=1.6:1..3	valid	1000	
+runs/x4/x-knob	corpus/runs/x4/x-knob.panda	agent-eval/runs/x4/x-knob.panda (claude-sonnet-5-5)	dia=30:20..50,side_h=14:8..30,dome_h=4:2..10,wall=1.5:1..3,rib_w=2:1..4,rib_out=1:0.5..3,shaft_d=6:3..10,flat_in=1.5:0.5..2.5,sock_dep=12:6..16	valid	1000	
 runs/x4/x-stand	corpus/runs/x4/x-stand.panda	agent-eval/runs/x4/x-stand.panda (claude-sonnet-5-5)	base_w=70:50..100,base_d=80:50..120,t=5:3..8,rise=90:50..130,lean=20:0..35,lip_h=10:5..20,slot_w=15:8..30	valid	1000	
 runs/x5/x-clip	corpus/runs/x5/x-clip.panda	agent-eval/runs/x5/x-clip.panda (claude-sonnet-5-5)	tab_l=30:20..60,tab_w=15:12..30,tab_t=3:2..6,cable_d=8:3..20,wall=2:1.5..4,ring_w=10:6..14	valid	1000	
 runs/x5/x-funnel	corpus/runs/x5/x-funnel.panda	agent-eval/runs/x5/x-funnel.panda (claude-sonnet-5-5)	top_d=80:40..120,spout_d=20:8..40,spout_l=30:10..60,cone_h=60:20..120,wall=1.5:1..3	valid	1000	
@@ -984,41 +985,41 @@ runs/x6/x-heatsink	corpus/runs/x6/x-heatsink.panda	agent-eval/runs/x6/x-heatsink
 runs/x6/x-hinge	corpus/runs/x6/x-hinge.panda	agent-eval/runs/x6/x-hinge.panda (claude-sonnet-5-5)	leaf_l=40:20..80,leaf_d=30:15..60,leaf_t=3:2..6,knuckle_d=6:5..12,gap=0.4:0.2..1,hole_d=3:2..5,pin_d=2.6:1.5..4	valid	1000	
 runs/x6/x-mug	corpus/runs/x6/x-mug.panda	agent-eval/runs/x6/x-mug.panda (claude-sonnet-5-5)	od=80:50..120,height=95:50..150,wall=3:2..6,bottom=5:3..10,bar_d=12:6..20,handle_h=50:30..80	valid	1000	
 runs/x6/x-pulley	corpus/runs/x6/x-pulley.panda	agent-eval/runs/x6/x-pulley.panda (claude-sonnet-5-5)	od=60:40..100,width=16:10..30,bore_d=8:4..12,flat_in=0.5:0.2..1.5,hub_d=20:12..30,hub_ext=8:4..20,groove_w=10:6..14,groove_d=8:4..12	valid	1000	
-runs/x7/x-mug	corpus/runs/x7/x-mug.panda	agent-eval/runs/x7/x-mug.panda (claude-sonnet-5-5)	dia=80:60..120,height=95:60..140,wall=3:2..6,bottom=5:3..10,bar=12:8..16,handle_h=50:30..70	valid	1900	
-runs/x7/x-pulley	corpus/runs/x7/x-pulley.panda	agent-eval/runs/x7/x-pulley.panda (claude-sonnet-5-5)	od=60:40..100,width=16:10..30,groove_d=8:4..12,bore=8:4..12,flat_in=0.5:0.2..1,hub_d=20:12..30,hub_h=8:2..20	valid	1100	
-examples/bent_strap	examples/bent_strap.panda	example	-	valid	11000	
+runs/x7/x-mug	corpus/runs/x7/x-mug.panda	agent-eval/runs/x7/x-mug.panda (claude-sonnet-5-5)	dia=80:60..120,height=95:60..140,wall=3:2..6,bottom=5:3..10,bar=12:8..16,handle_h=50:30..70	valid	1000	
+runs/x7/x-pulley	corpus/runs/x7/x-pulley.panda	agent-eval/runs/x7/x-pulley.panda (claude-sonnet-5-5)	od=60:40..100,width=16:10..30,groove_d=8:4..12,bore=8:4..12,flat_in=0.5:0.2..1,hub_d=20:12..30,hub_h=8:2..20	valid	1000	
+examples/bent_strap	examples/bent_strap.panda	example	-	valid	6800	
 examples/cantilever_hook	examples/cantilever_hook.panda	example	-	valid	1000	
 examples/clamped_plate	examples/clamped_plate.panda	example	-	valid	1000	
 examples/column	examples/column.panda	example	-	valid	1000	
 examples/designs/arc	examples/designs/arc.panda	example	width=28:20..45	valid	1000	
 examples/designs/bridge	examples/designs/bridge.panda	example	span=122:100..170	valid	1000	
-examples/designs/fin	examples/designs/fin.panda	example	depth=46:38..60	valid	1100	
-examples/designs/island	examples/designs/island.panda	example	rise=51:45..60	valid	1100	
-examples/designs/kitten	examples/designs/kitten.panda	example	phone_w=75:68..78	valid	7800	
-examples/designs/lantern	examples/designs/lantern.panda	example	waist=58:52..72	valid	3000	
-examples/designs/pebble	examples/designs/pebble.panda	example	lip=44:38..48	valid	1200	
+examples/designs/fin	examples/designs/fin.panda	example	depth=46:38..60	valid	1000	
+examples/designs/island	examples/designs/island.panda	example	rise=51:45..60	valid	1000	
+examples/designs/kitten	examples/designs/kitten.panda	example	phone_w=75:68..78	valid	3300	
+examples/designs/lantern	examples/designs/lantern.panda	example	waist=58:52..72	valid	2800	
+examples/designs/pebble	examples/designs/pebble.panda	example	lip=44:38..48	valid	1000	
 examples/designs/pod	examples/designs/pod.panda	example	width=88:76..110	valid	1000	
 examples/designs/ribbon	examples/designs/ribbon.panda	example	width=68:54..80	valid	1000	
 examples/designs/spool	examples/designs/spool.panda	example	radius=22:19..28	valid	1000	
 examples/designs/sprout	examples/designs/sprout.panda	example	depth=64:60..78	valid	1000	
-examples/designs/terrace	examples/designs/terrace.panda	example	ph_w=75:72..76	valid	6500	
+examples/designs/terrace	examples/designs/terrace.panda	example	ph_w=75:72..76	valid	1700	
 examples/designs/vent	examples/designs/vent.panda	example	length=44:30..52	valid	1000	
-examples/designs/vessel	examples/designs/vessel.panda	example	height=108:90..145	valid	15400	
-examples/dice_tower	examples/dice_tower.panda	example	w=50:40..80,h=150:100..200,wall=2.5:1.6..4,slope=35:25..50	valid	1200	
-examples/gear_pair/gear_pair	examples/gear_pair/gear_pair.panda	example	z_small=20:12..60	valid	1100	
-examples/hinged_box	examples/hinged_box.panda	example	-	valid	1700	
-examples/knurled_knob	examples/knurled_knob.panda	example	-	valid	20500	
+examples/designs/vessel	examples/designs/vessel.panda	example	height=108:90..145	valid	7800	
+examples/dice_tower	examples/dice_tower.panda	example	w=50:40..80,h=150:100..200,wall=2.5:1.6..4,slope=35:25..50	valid	1000	
+examples/gear_pair/gear_pair	examples/gear_pair/gear_pair.panda	example	z_small=20:12..60	valid	1000	
+examples/hinged_box	examples/hinged_box.panda	example	-	valid	1000	
+examples/knurled_knob	examples/knurled_knob.panda	example	-	valid	8700	
 examples/loaded_bracket	examples/loaded_bracket.panda	example	width=30:20..60,reach=60:40..120,plate_t=5:3..8	valid	1000	
-examples/mechanisms	examples/mechanisms.panda	example	-	invalid	17600	not exported: `spring` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (2.81, 54.89, 1.2) (by 0 mm) (faces of `sp`
-examples/name_mug	examples/name_mug.panda	example	-	valid	6700	
-examples/pcb_enclosure	examples/pcb_enclosure.panda	example	pcb_l=70:50..120,pcb_w=50:35..100,comp_h=20:12..40,wall=2.4:1.8..4,floor_t=2.4:1.8..4,lid_t=3.6:3.4..5.5,corner_r=4:2..6,standoff_h=6:3..10,clear_x=2.5:2.2..6,top_clear=2.6:1.5..8,boss=9.2:8.6..11,fit=0.3:0.25..0.5,vent_w=2.4:1.8..3.5,vent_pitch=6:4.5..9,side_vents=7:3..9,lid_vents=6:3..9,lip_t=1.8:1.2..3,lip_h=2:1.5..4,nut_roof=1.6:1.2..1.8	valid	3800	
-examples/pcb_enclosure/enclosure	examples/pcb_enclosure/enclosure.panda	example	-	valid	4900	
-examples/pegboard_hook	examples/pegboard_hook.panda	example	board_t=6:3..7,hole_d=6.35:5..7,pitch=25.4:25..26	valid	8400	
-examples/perforated_plate	examples/perforated_plate.panda	example	-	valid	1600	
+examples/mechanisms	examples/mechanisms.panda	example	-	invalid	4700	not exported: `spring` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (2.81, 54.89, 1.2) (by 0 mm) (faces of `sp`
+examples/name_mug	examples/name_mug.panda	example	-	valid	1900	
+examples/pcb_enclosure	examples/pcb_enclosure.panda	example	pcb_l=70:50..120,pcb_w=50:35..100,comp_h=20:12..40,wall=2.4:1.8..4,floor_t=2.4:1.8..4,lid_t=3.6:3.4..5.5,corner_r=4:2..6,standoff_h=6:3..10,clear_x=2.5:2.2..6,top_clear=2.6:1.5..8,boss=9.2:8.6..11,fit=0.3:0.25..0.5,vent_w=2.4:1.8..3.5,vent_pitch=6:4.5..9,side_vents=7:3..9,lid_vents=6:3..9,lip_t=1.8:1.2..3,lip_h=2:1.5..4,nut_roof=1.6:1.2..1.8	valid	2100	
+examples/pcb_enclosure/enclosure	examples/pcb_enclosure/enclosure.panda	example	-	valid	1900	
+examples/pegboard_hook	examples/pegboard_hook.panda	example	board_t=6:3..7,hole_d=6.35:5..7,pitch=25.4:25..26	valid	2200	
+examples/perforated_plate	examples/perforated_plate.panda	example	-	valid	2200	
 examples/pressure_tube	examples/pressure_tube.panda	example	-	valid	1000	
 examples/rib_bracket	examples/rib_bracket.panda	example	leg=60:40..100,width=30:20..60,t=5:3..8	valid	1000	
-examples/sensor_box	examples/sensor_box.panda	example	board_l=40:30..80,board_w=30:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1500	
+examples/sensor_box	examples/sensor_box.panda	example	board_l=40:30..80,board_w=30:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1000	
 examples/shaft_bracket	examples/shaft_bracket.panda	example	shaft=8:5..12	valid	1000	
-examples/soap_dish	examples/soap_dish.panda	example	hole_d=7:4..10	valid	1000	
+examples/soap_dish	examples/soap_dish.panda	example	hole_d=7:4..10	valid	1400	
 examples/vented_enclosure	examples/vented_enclosure.panda	example	wall=2.5:2..4,height=40:30..60	valid	1000	
-examples/wall_shelf	examples/wall_shelf.panda	example	pin_d=6:4..10,pin_l=35:20..60,span=120:60..200,depth=120:60..200	valid	3700	
+examples/wall_shelf	examples/wall_shelf.panda	example	pin_d=6:4..10,pin_l=35:20..60,span=120:60..200,depth=120:60..200	valid	1000	

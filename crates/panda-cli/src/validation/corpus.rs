@@ -143,7 +143,7 @@ fn group_of(source: &str) -> String {
 }
 
 fn sample(root: &Path) -> Vec<String> {
-    std::fs::read_to_string(root.join("corpus/ci_sample.txt")).unwrap_or_default().lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_string).collect()
+    super::sample_names(root, false)
 }
 
 pub fn run(args: &[String]) -> ExitCode {

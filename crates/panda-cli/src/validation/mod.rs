@@ -16,6 +16,18 @@ pub fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
 }
 
+/// The CI sample (`corpus/ci_sample.txt`): every name, or (`sweep`) those marked `sweep`.
+pub fn sample_names(root: &std::path::Path, sweep: bool) -> Vec<String> {
+    std::fs::read_to_string(root.join("corpus/ci_sample.txt"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter(|l| !sweep || l.split_whitespace().nth(1) == Some("sweep"))
+        .filter_map(|l| l.split_whitespace().next().map(str::to_string))
+        .collect()
+}
+
 /// `--baseline`: this run's counts against the latest line in `corpus/history.tsv` for the
 /// same runner and scope. Prints the verdict; `false` when refused% or failed% rose more than
 /// the margin, or there is no baseline to compare with.

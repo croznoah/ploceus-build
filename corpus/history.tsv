@@ -3,3 +3,5 @@
 # rises more than 2 points over the latest line for the same runner and scope.
 # date	commit	runner	scope	total	valid	refused	failed	timeout	refused%	failed%
 2026-12-20	1ed1c33+	fuzz	sample	96	92	4	0	0	4.17	0.00
+2026-12-20	249ca0a+	corpus	sample	67	61	5	1	0	7.46	1.49
+2026-12-20	249ca0a+	sweep	sample	198	198	0	0	0	0.00	0.00
