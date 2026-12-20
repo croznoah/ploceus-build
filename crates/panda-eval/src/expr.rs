@@ -143,7 +143,14 @@ impl Ev {
         match self.eval(e, None, false) {
             Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: String::new(), look: None },
             Ok(v) => CheckReport { text, pass: None, detail: format!("a check must be true/false, got {}", v.describe()), look: None },
-            Err(Fail::D(d)) => CheckReport { text, pass: None, detail: d.message, look: None },
+            // A misspelt name: the check says what was meant, as the error would.
+            Err(Fail::D(d)) => {
+                let detail = match d.fix.as_deref().filter(|f| f.starts_with("did you mean")) {
+                    Some(f) => format!("{}: {f}", d.message),
+                    None => d.message,
+                };
+                CheckReport { text, pass: None, detail, look: None }
+            }
             Err(Fail::Cascade(f)) => CheckReport { text, pass: None, detail: format!("depends on `{f}`, which failed"), look: None },
         }
     }
@@ -202,8 +209,12 @@ impl Ev {
                     if let Some((lo, hi)) = p.body.as_ref().and_then(|b| b.bounds()) {
                         let d = hi - lo;
                         // As it stands, or turned a quarter turn on the bed.
-                        if !crate::printer::fits(&[d.x, d.y, d.z], &bed) {
-                            worst.push(format!("{} is {} x {} x {} mm", p.name, trim(d.x), trim(d.y), trim(d.z)));
+                        // As it lies on the bed: `print: -y` stands it on its -y side.
+                        let side = crate::printer::current().side_of(&p.name).to_string();
+                        let pose = crate::printer::print_pose([d.x, d.y, d.z], &side);
+                        if !crate::printer::fits(&pose, &bed) {
+                            let how = if side == "-z" { String::new() } else { format!(" ({} x {} x {} mm with its {side} side down)", trim(pose[0]), trim(pose[1]), trim(pose[2])) };
+                            worst.push(format!("{} is {} x {} x {} mm{how}", p.name, trim(d.x), trim(d.y), trim(d.z)));
                         }
                     }
                 }
@@ -234,6 +245,8 @@ impl Ev {
             ExprKind::Words(w) => Value::Words(w.clone()),
             ExprKind::Name(n) => self.name(n, s, cur, arg)?,
             ExprKind::Neg(x) => match self.eval(x, cur, arg)? {
+                // A temperature is negated as it is written, in °C: `-t` of 20 °C is -20 °C.
+                Value::Num(v, Some(d)) if d == Dim::TEMPERATURE => Value::Num(2.0 * panda_lang::units::ZERO_C - v, Some(d)),
                 Value::Num(v, d) => Value::Num(-v, d),
                 Value::Dir(d) => Value::Dir(flip(&d)),
                 v => return Err(err("E0301", format!("cannot negate {}", v.describe()), s)),
@@ -681,6 +694,15 @@ impl Ev {
                 let mut best: Option<(f64, Option<Dim>)> = None;
                 for (v, sp) in a.pos.drain(..).flatten() {
                     let Value::Num(x, d) = v else { return Err(err("E0314", format!("`{n}` takes numbers, got {}", v.describe()), sp)) };
+                    // Compared as `<` compares them: the same kind, a bare number in its unit.
+                    let (x, d) = match best {
+                        None => (x, d),
+                        Some((b, bd)) => {
+                            let (b2, x2, d2) = unify(b, bd, x, d, BinOp::Lt, sp)?;
+                            best = Some((b2, d2));
+                            (x2, d2)
+                        }
+                    };
                     if best.is_none_or(|(b, _)| if n == "min" { x < b } else { x > b }) {
                         best = Some((x, d));
                     }
@@ -693,6 +715,7 @@ impl Ev {
                 a.finish(&[])?;
                 let Value::Num(x, d) = v else { return Err(err("E0314", format!("`{n}` takes a number"), sp)) };
                 match n {
+                    "abs" if d == Some(Dim::TEMPERATURE) => Value::Num(panda_lang::units::ZERO_C + (x - panda_lang::units::ZERO_C).abs(), d),
                     "abs" => Value::Num(x.abs(), d),
                     "sqrt" => {
                         if x < 0.0 {
@@ -865,11 +888,23 @@ pub(crate) fn render(e: &Expr) -> String {
                 let b = if op.symbol() == "-" { if let Some(r) = b.strip_prefix('-') { format!("+{r}") } else { format!("-{}", &b[1..]) } } else { b };
                 format!("{}{b}", render(lhs))
             } else {
-                format!("{} {} {}", render(lhs), op.symbol(), render(rhs))
+                // Brackets where the text would otherwise read another way: `(t - a) * 2`,
+                // `a - (b + c)`.
+                let prec = |o: BinOp| match o {
+                    BinOp::Mul | BinOp::Div => 3,
+                    BinOp::Add | BinOp::Sub => 2,
+                    _ => 1,
+                };
+                let side = |e: &Expr, right: bool| match &e.kind {
+                    ExprKind::Binary { op: o, .. } if prec(*o) < prec(*op) || (right && prec(*o) == prec(*op) && axis(e).is_none()) => format!("({})", render(e)),
+                    _ => render(e),
+                };
+                format!("{} {} {}", side(lhs, false), op.symbol(), side(rhs, true))
             }
         }
         ExprKind::Neg(x) => match &x.kind {
             ExprKind::Name(n) if matches!(n.as_str(), "x" | "y" | "z") => format!("-{n}"),
+            ExprKind::Binary { .. } => format!("-({})", render(x)),
             _ => format!("-{}", render(x)),
         },
         ExprKind::Words(w) => w.join(" "),
@@ -881,6 +916,11 @@ pub(crate) fn render(e: &Expr) -> String {
 fn binary(op: BinOp, a: Value, b: Value, s: Span) -> R<Value> {
     use BinOp::*;
     match (a, b) {
+        // A temperature on a scale is not an amount: twice 20 °C is not 40 °C (nor 586 K).
+        (Value::Num(_, dx), Value::Num(_, dy)) if matches!(op, Mul | Div) && (dx == Some(Dim::TEMPERATURE) || dy == Some(Dim::TEMPERATURE)) => Err(Fail::D(
+            Diag::error("E0319", format!("cannot use `{}` on a temperature (degC): a temperature is a point on a scale, not an amount", op.symbol()), s)
+                .fix("scale a difference instead: `(t - 20 degC) * 2` is in K, and `20 degC + (t - 20 degC) * 2` a temperature again"),
+        )),
         (Value::Num(x, dx), Value::Num(y, dy)) => match op {
             Add | Sub | Lt | Le | Gt | Ge | Eq | Ne => {
                 let (x, y, d) = unify(x, dx, y, dy, op, s)?;

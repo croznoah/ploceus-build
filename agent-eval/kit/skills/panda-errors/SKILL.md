@@ -35,11 +35,12 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 | E03xx | a wrong value: unknown or missing argument, wrong type, negative size, radius too big, a count that is not a whole number | follow the fix line; see `panda-shapes` for arguments |
 | E0304 | `posts[3]` when `posts` has fewer copies, or `[k]` on what is not a feature | copies count from 1 in the order written; the digest's `x3` says how many |
 | E0401 | param outside its range | change the value or widen the range |
+| E0402 | a param set (by a `variant`, `--set` or `use`) to another kind of quantity than its own value | give it in the param's own kind (a length for a length) |
 | E0110 | a word that does not go in a `load`/`pressure`/`torque`/`fixed`/`gravity` line or `loadcase` | `load 20 N at hook.tip toward -z`: `at`, `on`, `toward`, `around` |
 | E0620, E0621, W0621 | a `printer` key, unit, value or material it does not know; a second `printer`; a layer over 80% of the nozzle | follow the fix line: `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` |
 | W0620 | a made part larger than the printer's bed as it lies when printed | turn it with `print:`, split it, or a larger printer |
 | E0630, E0631 | a `variant` sets a name that is not a param (or is a `let`); two variants with one name | set params only; the error is on the variant's line. A variant value outside the range is E0401 |
-| E0640–E0643, W0640 | a load line with the wrong kind of amount (a pressure in `load`), a face the part does not have left, a point far from every part, a direction that is not one, a load case named twice; loads with nothing `fixed` | follow the fix line; faces are named as anywhere else, and the error says which way each points |
+| E0640–E0643, W0640 | a load line with the wrong kind of amount (a pressure in `load`), a face the part does not have left, a point far from every part, a direction that is not one, a load case named twice (or `main`, the name of the lines outside any `loadcase`), two `gravity` lines in one case; loads with nothing `fixed` | follow the fix line; faces are named as anywhere else, and the error says which way each points |
 | E0505 | `pocket` without `on` | pockets are cut into a face |
 | E0507 | cut without depth | add `depth:`, `through` or `through wall` |
 | E0509 | add without height | add `h:` or `up_to <face>` |

@@ -164,6 +164,31 @@ pub(crate) fn build_all(src: &str, dir: Option<&std::path::Path>, todo: &[Given]
         .collect()
 }
 
+/// Under the digest's first line: the variants that fail a check or do not build cleanly,
+/// so a design whose own checks pass is not read as done while one of its sizes fails.
+pub(crate) fn headline(m: &Model) -> String {
+    let bad: Vec<String> = m
+        .variants
+        .iter()
+        .filter_map(|v| {
+            let failed = v.failed().count();
+            let errs = v.diags.iter().filter(|d| d.severity == Severity::Error && !m.diags.iter().any(|x| x.code == d.code && x.message == d.message)).count();
+            let mut why = Vec::new();
+            if failed > 0 {
+                why.push(format!("{failed} check{} FAILED", if failed == 1 { "" } else { "s" }));
+            }
+            if errs > 0 {
+                why.push(format!("{errs} error{} of its own", if errs == 1 { "" } else { "s" }));
+            }
+            (!why.is_empty()).then(|| format!("`{}` {}", v.name, why.join(", ")))
+        })
+        .collect();
+    if bad.is_empty() {
+        return String::new();
+    }
+    format!("variants: {} (see variants below)\n", bad.join("; "))
+}
+
 /// The digest's `variants` block: one line per variant, then its failed checks and the
 /// problems the design itself does not have.
 pub(crate) fn digest_lines(m: &Model, src: &str) -> String {

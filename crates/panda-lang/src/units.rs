@@ -147,7 +147,7 @@ impl Dim {
         if self == o {
             Ok(())
         } else if self.same_kind(o) && self.temp == 1 {
-            Err("a temperature (degC) cannot be compared with a difference of temperatures (K): write both in degC, or subtract a temperature first".into())
+            Err("one is a point on the scale, the other a difference: write both in degC, or subtract a temperature first (`t - 20 degC <= 5 K`)".into())
         } else {
             Err(format!("{self} and {o} are different kinds of quantity"))
         }

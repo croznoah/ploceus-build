@@ -44,6 +44,7 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         }
         o.push('\n');
     }
+    o += &crate::variant::headline(m);
     if errors > 0 {
         o += &format!("partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error{} first\n", plural(errors));
     }

@@ -64,7 +64,7 @@ fn temperatures_and_differences() {
     let m = evaluate(src);
     let r = rendered(&m, src);
     assert!(r.contains("two temperatures cannot be added"), "{r}");
-    assert!(r.contains("cannot be compared with a difference of temperatures"), "{r}");
+    assert!(r.contains("cannot use `<` on a difference of temperatures (K) and a temperature (degC): one is a point on the scale, the other a difference"), "{r}");
 }
 
 #[test]

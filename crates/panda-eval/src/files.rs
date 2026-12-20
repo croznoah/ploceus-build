@@ -753,6 +753,19 @@ impl Ev {
         let Some(o) = over.iter_mut().find(|o| o.0 == p.name.name) else { return self.param(p) };
         o.3 = true;
         let (v, at) = (o.1.clone(), o.2);
+        // A value of another kind than the param's own (`w: 30 N` for `param w = 40 mm`): said
+        // where it is given, and the param keeps its own value.
+        if let Value::Num(_, Some(od)) = &v
+            && !od.is_none()
+            && let Ok(Value::Num(_, Some(pd))) = self.eval(&p.value, None, false)
+            && !pd.is_none()
+            && !pd.same_kind(*od)
+        {
+            self.diags.push(
+                Diag::error("E0402", format!("`{}` is {pd}, got {od}", p.name.name), at).fix(format!("give `{}` as {pd}, like its own value `{}`", p.name.name, crate::expr::render(&p.value))),
+            );
+            return self.param(p);
+        }
         if let (Some((lo, hi)), Value::Num(x, _)) = (&p.range, &v)
             && let (Ok(Value::Num(a, _)), Ok(Value::Num(b, _))) = (self.eval(lo, None, false), self.eval(hi, None, false))
             && (*x < a || *x > b)

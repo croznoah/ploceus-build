@@ -77,7 +77,8 @@ impl Load {
             LoadKind::Force => self.direction * self.magnitude,
             LoadKind::Torque => Vec3::ZERO,
             LoadKind::Pressure => match &self.faces {
-                Some(f) => f.triangles.iter().zip(&f.normals).fold(Vec3::ZERO, |acc, (t, n)| acc - *n * (tri_area(t) * self.magnitude)),
+                // Over the triangles, each by its share of the exact area.
+                Some(f) => f.areas.iter().zip(&f.normals).fold(Vec3::ZERO, |acc, (a, n)| acc - *n * (a * self.magnitude)),
                 None => Vec3::ZERO,
             },
         }
@@ -111,8 +112,15 @@ pub struct FacePatch {
     pub triangles: Vec<[Vec3; 3]>,
     /// Each triangle's outward unit normal.
     pub normals: Vec<Vec3>,
-    /// mm².
+    /// Each triangle's face (an index into the part body's faces).
+    pub face_of: Vec<usize>,
+    /// Each triangle's share of the area (mm²): its own area, scaled so the triangles of each
+    /// face add up to that face's exact area. Spread a load by these.
+    pub areas: Vec<f64>,
+    /// mm², exact (from the faces themselves; the triangles approximate curved faces, so their
+    /// areas add up to slightly less: [`FacePatch::mesh_area`]).
     pub area: f64,
+    /// The area centroid, exact like `area`.
     pub centroid: Vec3,
     /// Area-weighted mean outward normal (unit; zero when the faces face every way, like a
     /// whole cylinder's side).
@@ -124,6 +132,36 @@ fn tri_area(t: &[Vec3; 3]) -> f64 {
 }
 
 impl FacePatch {
+    /// What the triangles' areas add up to.
+    pub fn mesh_area(&self) -> f64 {
+        self.triangles.iter().map(tri_area).sum()
+    }
+
+    /// The same triangles, with the exact area and centroid of the faces `faces` of `b`.
+    fn exact(mut self, b: &panda_kernel::Body, faces: &[usize]) -> FacePatch {
+        let (mut a, mut c) = (0.0, Vec3::ZERO);
+        for &f in faces {
+            let (fa, fc) = panda_kernel::face_area_centroid(b, panda_kernel::FaceId(f as u32));
+            a += fa.abs();
+            c = c + fc * fa.abs();
+            // This face's triangles, scaled to its exact area.
+            let meshed: f64 = self.face_of.iter().zip(&self.areas).filter(|(x, _)| **x == f).map(|(_, a)| a).sum();
+            if meshed > 0.0 {
+                let k = fa.abs() / meshed;
+                for (x, ta) in self.face_of.iter().zip(self.areas.iter_mut()) {
+                    if *x == f {
+                        *ta *= k;
+                    }
+                }
+            }
+        }
+        if a > 0.0 && self.area > 0.0 {
+            self.area = a;
+            self.centroid = c * (1.0 / a);
+        }
+        self
+    }
+
     fn from_mesh(m: &Mesh, keep: impl Fn(usize) -> bool, names: Vec<String>) -> FacePatch {
         let mut p = FacePatch { names, ..FacePatch::default() };
         let mut c = Vec3::ZERO;
@@ -143,6 +181,8 @@ impl FacePatch {
             n = n + cr * 0.5;
             p.triangles.push(tri);
             p.normals.push(cr.normalized());
+            p.face_of.push(f.ix());
+            p.areas.push(a);
         }
         if p.area > 0.0 {
             p.centroid = c * (1.0 / p.area);
@@ -216,7 +256,7 @@ impl Resolver<'_> {
     fn mesh(&mut self, i: usize) -> Option<&Mesh> {
         if !self.meshes.contains_key(&i) {
             let b = self.ev.parts.get(i)?.body.as_ref()?;
-            self.meshes.insert(i, panda_kernel::tessellate(b, &MeshParams { chord_tol: 0.02, max_angle: 0.2 }));
+            self.meshes.insert(i, panda_kernel::tessellate(b, &MeshParams { chord_tol: 0.02, max_angle: 0.1 }));
         }
         self.meshes.get(&i)
     }
@@ -240,7 +280,9 @@ impl Resolver<'_> {
             Value::Part(i) => {
                 let m = self.mesh(i).ok_or_else(|| Some(located("E0641", format!("`{what}` did not build"), e.span, "fix the part first")))?;
                 let names = vec!["(every face)".to_string()];
-                Ok(Spot::Faces(i, FacePatch::from_mesh(m, |_| true, names)))
+                let p = FacePatch::from_mesh(m, |_| true, names);
+                let b = self.ev.parts[i].body.as_ref().expect("it has a mesh");
+                Ok(Spot::Faces(i, p.exact(b, &(0..b.faces.len()).collect::<Vec<_>>())))
             }
             Value::Point(p) => self.point(p, e.span),
             Value::Record(fs) => {
@@ -286,7 +328,7 @@ impl Resolver<'_> {
         let mut names: Vec<String> = picked.iter().map(|&k| format!("{}.{}", body.faces[k].tag.feature, body.faces[k].tag.role)).collect();
         names.dedup();
         let m = self.mesh(i).expect("the part has a body");
-        let p = FacePatch::from_mesh(m, |f| picked.contains(&f), names);
+        let p = FacePatch::from_mesh(m, |f| picked.contains(&f), names).exact(&body, &picked);
         if p.area <= 0.0 {
             return Err(Some(located("E0641", format!("`{what}` has no area"), span, "name a face, not an edge")));
         }
@@ -393,12 +435,25 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
         match case {
             None => shared.extend(lines.iter()),
             Some(c) => {
+                if c.name == "main" && lines_outside(file) {
+                    diags.push(
+                        Diag::error("E0643", "`main` is the load case of the lines outside any `loadcase`", c.span)
+                            .fix("give this case another name, or move the loads outside a `loadcase` into it"),
+                    );
+                    continue;
+                }
                 if named.iter().any(|(n, _, _)| *n == c.name) {
                     diags.push(Diag::error("E0643", format!("load case `{}` is defined twice", c.name), c.span).fix("rename one, or merge their lines"));
                     continue;
                 }
                 named.push((c.name.clone(), c.span, lines.iter().collect()));
             }
+        }
+    }
+    // Two `gravity` lines in the same place: one would be dropped without a word.
+    for ls in std::iter::once(&shared).chain(named.iter().map(|(_, _, ls)| ls)) {
+        for l in ls.iter().filter(|l| l.kind.name == "gravity").skip(1) {
+            diags.push(Diag::error("E0643", "a load case has one `gravity` line", l.kind.span).fix("keep one: `gravity 2 toward +x` is twice the weight toward +x"));
         }
     }
     if shared.is_empty() && named.is_empty() {
@@ -439,6 +494,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
             match resolved.get(&(l.span.start, l.span.end)).cloned().flatten() {
                 Some(Resolved::Load(x)) => case.loads.push(x),
                 Some(Resolved::Supports(s)) => case.supports.extend(s),
+                // A case's own `gravity` replaces the shared one.
                 Some(Resolved::Gravity(g)) => case.gravity = Some(g),
                 None => {}
             }
@@ -460,6 +516,12 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
         out.push(case);
     }
     (out, diags)
+}
+
+/// Whether the design has load lines outside any `loadcase` other than `fixed` and `gravity`
+/// (they make the case `main`).
+fn lines_outside(file: &File) -> bool {
+    file.items.iter().any(|it| matches!(it, Item::Loads { case: None, lines, .. } if lines.iter().any(|l| !matches!(l.kind.name.as_str(), "fixed" | "gravity"))))
 }
 
 #[derive(Clone)]

@@ -28,11 +28,14 @@ pub struct Printer {
     pub given: Vec<&'static str>,
     /// Where the block is.
     pub span: Option<Span>,
+    /// The side each part of this file lies on, on the bed (`part car print: -y`); parts not
+    /// listed lie as modelled (`-z`).
+    pub sides: Vec<(String, String)>,
 }
 
 impl Default for Printer {
     fn default() -> Printer {
-        Printer { nozzle: 0.4, layer: 0.2, bed: [220.0, 220.0, 250.0], material: "PLA".into(), written: false, given: Vec::new(), span: None }
+        Printer { nozzle: 0.4, layer: 0.2, bed: [220.0, 220.0, 250.0], material: "PLA".into(), written: false, given: Vec::new(), span: None, sides: Vec::new() }
     }
 }
 
@@ -46,6 +49,10 @@ impl Printer {
         3.0 * self.nozzle
     }
     /// The bed as the digest prints it.
+    /// The side `part` lies on, on the bed (`-z` unless its `print:` says otherwise).
+    pub fn side_of(&self, part: &str) -> &str {
+        self.sides.iter().find(|(p, _)| p == part).map_or("-z", |(_, s)| s.as_str())
+    }
     pub fn bed_text(&self) -> String {
         format!("{} x {} x {} mm", trim(self.bed[0]), trim(self.bed[1]), trim(self.bed[2]))
     }
@@ -84,6 +91,14 @@ const KEYS: &[&str] = &["nozzle", "layer", "bed", "material"];
 /// make sense are reported and left at their defaults.
 pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
     let mut p = Printer::default();
+    p.sides = file
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Part(q) => q.modifiers.iter().find(|(k, _)| k.name == "print").and_then(|(_, v)| v.as_ref()).map(|v| (q.name.name.clone(), v.name.clone())),
+            _ => None,
+        })
+        .collect();
     let mut diags = Vec::new();
     let blocks: Vec<(&Ident, &Vec<(Ident, Expr)>, Span)> = file
         .items
@@ -195,17 +210,27 @@ pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
         let Some((lo, hi)) = pm.body.as_ref().and_then(|b| b.bounds()) else { continue };
         let d = hi - lo;
         let part = file.items.iter().find_map(|i| if let Item::Part(q) = i && q.name.name == pm.name { Some(q) } else { None });
-        let side = part.and_then(|q| q.modifiers.iter().find(|(k, _)| k.name == "print").and_then(|(_, v)| v.as_ref()).map(|v| v.name.clone())).unwrap_or_else(|| "-z".into());
+        let side = p.side_of(&pm.name).to_string();
         let pose = print_pose([d.x, d.y, d.z], &side);
         if fits(&pose, &p.bed) {
             continue;
         }
         let span = part.map(|q| q.name.span).unwrap_or_default();
         let how = if side == "-z" { String::new() } else { format!(" (printed with its {side} side down: {} x {} x {} mm on the bed)", trim(pose[0]), trim(pose[1]), trim(pose[2])) };
+        // Laid on another side, it may fit: say which, and only if it does.
+        let other = ["-z", "-y", "-x"].into_iter().find(|s| s.trim_start_matches('-') != side.trim_start_matches(['+', '-']) && fits(&print_pose([d.x, d.y, d.z], s), &p.bed));
+        let fix = match other {
+            Some("-z") => format!("print it as modelled (remove `print: {side}`), where it fits, or make it smaller"),
+            Some(s) => {
+                let q = print_pose([d.x, d.y, d.z], s);
+                format!("print it on its side with `part {} print: {s} {{` ({} x {} x {} mm on the bed, which fits), or make it smaller", pm.name, trim(q[0]), trim(q[1]), trim(q[2]))
+            }
+            None => "make it smaller, or split it into parts that join (`panda split`, a joint, screws): it does not fit lying on any side".to_string(),
+        };
         out.push(
             Diag::warning("W0620", format!("`{}` is {} x {} x {} mm{how} and does not fit the {} bed, even turned a quarter turn", pm.name, trim(d.x), trim(d.y), trim(d.z), p.bed_text()), span)
                 .path(pm.name.clone())
-                .fix("make it smaller, split it into parts that join (`panda split`, a joint, screws), or print it on its side with `print: -y`"),
+                .fix(fix),
         );
     }
     out
