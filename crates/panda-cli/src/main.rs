@@ -40,6 +40,10 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(text) = help(&args) {
+        print!("{text}");
+        return ExitCode::SUCCESS;
+    }
     if args.first().is_some_and(|c| c == "mcp") {
         return mcp::serve();
     }
@@ -54,6 +58,35 @@ fn main() -> ExitCode {
     print!("{out}");
     eprint!("{err}");
     code
+}
+
+/// `panda --help`, `panda help [cmd]`, `panda <cmd> --help` / `-h`: the command's usage from
+/// `panda docs cli`, never a run (`panda corpus --help` used to start the whole corpus).
+fn help(args: &[String]) -> Option<String> {
+    let first = args.first().map(String::as_str);
+    let asked = matches!(first, Some("help" | "--help" | "-h")) || args.iter().any(|a| a == "--help" || a == "-h");
+    if !asked {
+        return None;
+    }
+    let cmd = args.iter().map(String::as_str).find(|a| !matches!(*a, "help" | "--help" | "-h"));
+    let all = docs_text("cli");
+    let Some(cmd) = cmd else { return Some(all.to_string()) };
+    // The command's lines: `  panda <cmd> ...` and the indented lines that continue it.
+    let mut out = String::new();
+    let mut inside = false;
+    for line in all.lines() {
+        let t = line.trim_start();
+        if t.starts_with("panda ") {
+            inside = t.split(['|', ' ']).nth(1) == Some(cmd) || t.contains(&format!("| panda {cmd} "));
+        } else if !line.starts_with("    ") {
+            inside = false;
+        }
+        if inside {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    Some(if out.is_empty() { format!("panda has no command `{cmd}`.\n{all}") } else { out })
 }
 
 /// `--pose lid=90,crank=max`: each part where those joint values put it (none for a part that
@@ -879,6 +912,7 @@ CLI COMMANDS
   panda corpus [--sample] [--record] [--baseline] [--update] [--jobs n]   build the corpus, valid/refused/failed/timeout
   panda sweep-all [--sample] [--record] [--baseline]   every ranged param of every corpus design, refusals with code + fix
   panda physical predict [--write] | check | compare <results.tsv>   test-coupon predictions against printed results
+  panda bench   every bench design timed against crates/panda-cli/bench/budget.tsv (20% regression gate)
 ";
     const FEATURES: &str = "\
 EVERYDAY FEATURES
