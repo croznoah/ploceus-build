@@ -131,7 +131,7 @@ pub struct CavityAir {
     pub temp_c: f64,
     /// Air volume, mm³.
     pub volume: f64,
-    /// A point inside it.
+    /// Its middle (the centroid of its air).
     pub at: Vec3,
 }
 
@@ -269,27 +269,72 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
     let idx = |i: usize, j: usize, k: usize| (k * ny + j) * nx + i;
     let centre = |i: usize, j: usize, k: usize| lo + v3((i as f64 + 0.5) * cell, (j as f64 + 0.5) * cell, (k as f64 + 0.5) * cell);
 
-    // Which part owns each cell (the first part listed wins where parts overlap).
+    // Which part owns each cell (the first part listed wins where parts overlap). Cells whose
+    // centre is inside are solid. A wall thinner than a cell that no centre falls in still
+    // gets the cell its middle is in, found by lines along all three axes, so thin enclosure
+    // walls stay sealed; such a cell conducts by the share of it the wall fills (`fill`).
     let mut owner = vec![EMPTY; nx * ny * nz];
+    let mut fill = vec![1.0f64; nx * ny * nz];
+    let mut thickened = vec![false; setup.parts.len()];
     for (pi, p) in setup.parts.iter().enumerate() {
-        let cols = p.mesh.column_crossings(lo.x + 0.5 * cell, lo.y + 0.5 * cell, cell, nx, ny);
-        for j in 0..ny {
-            for i in 0..nx {
-                for (za, zb) in solid_intervals(&cols[j * nx + i]) {
-                    let k0 = ((za - lo.z) / cell - 0.5).ceil().max(0.0) as usize;
-                    let k1 = ((zb - lo.z) / cell - 0.5).floor();
-                    if k1 < 0.0 {
-                        continue;
-                    }
-                    for k in k0..=(k1 as usize).min(nz - 1) {
-                        let c = idx(i, j, k);
+        // Axis 2 (z) with columns over (x, y), then axis 0 (x) over (y, z), then axis 1 (y)
+        // over (z, x): cyclic turns of the mesh, so it stays outward-facing.
+        for axis in [2usize, 0, 1] {
+            let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+            let comp = |v: Vec3, i: usize| [v.x, v.y, v.z][i];
+            let turned = SolidMesh::new(p.mesh.positions.iter().map(|&q| v3(comp(q, a), comp(q, b), comp(q, axis))).collect(), p.mesh.triangles.clone());
+            let (na, nb, nh) = (n[a], n[b], n[axis]);
+            let cols = turned.column_crossings(comp(lo, a) + 0.5 * cell, comp(lo, b) + 0.5 * cell, cell, na, nb);
+            let lo_h = comp(lo, axis);
+            for jb in 0..nb {
+                for ia in 0..na {
+                    for (za, zb) in solid_intervals(&cols[jb * na + ia]) {
+                        let at = |h: usize| {
+                            let mut g = [0usize; 3];
+                            g[a] = ia;
+                            g[b] = jb;
+                            g[axis] = h;
+                            idx(g[0], g[1], g[2])
+                        };
+                        let k0 = ((za - lo_h) / cell - 0.5).ceil().max(0.0);
+                        let k1 = ((zb - lo_h) / cell - 0.5).floor();
+                        if k1 >= k0 {
+                            if axis == 2 {
+                                for k in k0 as usize..=(k1 as usize).min(nh - 1) {
+                                    let c = at(k);
+                                    if owner[c] == EMPTY {
+                                        owner[c] = pi as u16;
+                                        fill[c] = 1.0;
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                        // No centre inside: the interval is thinner than a cell here.
+                        let k = (((za + zb) / 2.0 - lo_h) / cell).floor();
+                        if k < 0.0 || k as usize >= nh || zb - za <= 1e-9 {
+                            continue;
+                        }
+                        let c = at(k as usize);
                         if owner[c] == EMPTY {
                             owner[c] = pi as u16;
+                            fill[c] = ((zb - za) / cell).clamp(0.05, 1.0);
+                            thickened[pi] = true;
+                        } else if owner[c] == pi as u16 && fill[c] < 1.0 {
+                            fill[c] = fill[c].max(((zb - za) / cell).clamp(0.05, 1.0));
                         }
                     }
                 }
             }
         }
+    }
+    let thick_names: Vec<String> = setup.parts.iter().zip(&thickened).filter(|(_, t)| **t).map(|(p, _)| format!("`{}`", p.name)).collect();
+    if !thick_names.is_empty() {
+        notes.push(format!(
+            "{} have walls thinner than a {:.2} mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill",
+            thick_names.join(", "),
+            cell
+        ));
     }
     for (pi, p) in setup.parts.iter().enumerate() {
         if !owner.iter().any(|&o| o == pi as u16) {
@@ -340,10 +385,12 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
         if owner[c] == EMPTY && air[c] == UNSET {
             let id = cavities.len() as u32;
             let mut count = 0usize;
+            let mut sum = Vec3::ZERO;
             air[c] = id;
             stack.push(c);
             while let Some(a) = stack.pop() {
                 count += 1;
+                sum += centre(a % nx, (a / nx) % ny, a / (nx * ny));
                 for d in neighbours(a).into_iter().flatten() {
                     if owner[d] == EMPTY && air[d] == UNSET {
                         air[d] = id;
@@ -351,8 +398,7 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
                     }
                 }
             }
-            let (i, j, k) = (c % nx, (c / nx) % ny, c / (nx * ny));
-            cavities.push(CavityAir { temp_c: setup.ambient_c, volume: count as f64 * cell.powi(3), at: centre(i, j, k) });
+            cavities.push(CavityAir { temp_c: setup.ambient_c, volume: count as f64 * cell.powi(3), at: sum / count as f64 });
         }
     }
 
@@ -390,7 +436,7 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
     // Conductances. Lengths in metres from here.
     let dx = cell * 1e-3;
     let area = dx * dx;
-    let k_of = |u: usize| setup.parts[owner[cells_of[u]] as usize].k;
+    let k_of = |u: usize| setup.parts[owner[cells_of[u]] as usize].k * fill[cells_of[u]];
     let mut edges: Vec<(u32, u32, f64)> = Vec::new();
     // Outside faces: (unknown, face centre, half-cell resistance per area, emissivity).
     struct Face {
@@ -809,21 +855,9 @@ impl Multigrid {
         for i in 0..x.len() {
             x[i] += xc[agg[i] as usize];
         }
-        // Backward sweep then forward, so the cycle stays symmetric.
-        let n = a.n();
-        let row = |i: usize, x: &[f64]| {
-            let mut s = b[i];
-            for e in a.ptr[i]..a.ptr[i + 1] {
-                s -= a.val[e] * x[a.col[e] as usize];
-            }
-            s / a.diag[i]
-        };
-        for i in (0..n).rev() {
-            x[i] = row(i, x);
-        }
-        for i in 0..n {
-            x[i] = row(i, x);
-        }
+        // The pre-smoother (forward then backward) is self-adjoint, so the post-smoother is the
+        // same sweep: that keeps the whole cycle symmetric, as conjugate gradients needs.
+        a.sgs(b, x);
     }
 
     pub fn apply(&self, r: &[f64], z: &mut [f64]) {

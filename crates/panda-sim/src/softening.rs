@@ -162,6 +162,9 @@ pub struct SofteningCheck {
     pub message: String,
 }
 
+/// Below this modulus a material is a flexible (rubbery) one, MPa.
+const FLEXIBLE_MPA: f64 = 200.0;
+
 /// Check a part made of `m`, reaching `temp_c` at its hottest (`where_` says why, like "in a
 /// parked car" or "at the motor mount"), under `load`, needing `margin_c` below the limit.
 pub fn check(part: &str, m: &ThermalMaterial, temp_c: f64, where_: &str, load: Load, margin_c: f64) -> SofteningCheck {
@@ -181,6 +184,9 @@ pub fn check(part: &str, m: &ThermalMaterial, temp_c: f64, where_: &str, load: L
     let mut alternatives: Vec<(&'static str, f64)> = MATERIALS
         .iter()
         .filter(|a| a.tg_c.is_some() && a.name != m.name)
+        // Only like for like: a rigid part is never told to become a rubber (TPU), nor a
+        // flexible one to become rigid.
+        .filter(|a| (a.e_mpa < FLEXIBLE_MPA) == (m.e_mpa < FLEXIBLE_MPA))
         .filter_map(|a| softening_limit(a, load).map(|(l, _)| (a.name, l - temp_c)))
         .filter(|&(_, mg)| mg >= margin_c)
         .collect();
