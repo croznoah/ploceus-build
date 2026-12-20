@@ -580,13 +580,15 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
     let geo = if plugs.is_empty() { geo } else { geometry(cx, &plugs, CLOSE).unwrap_or(geo) };
     // A heat source or fan in no enclosure: look again closing openings up to 2 x `WIDE`, so an
     // uncovered opening over 16 mm (an open top, a big cut-out) is a vent, not "no enclosure".
-    let held = |g: &Geometry, p: Vec3| g.enclosures.iter().any(|e| inside(p, e.1, e.2));
-    let orphans: Vec<Vec3> = c.sources.iter().map(|s| source_at(cx, s)).chain(c.fans.iter().map(|f| f.at)).filter(|&p| !held(&geo, p)).collect();
+    // A fan sits on the wall's outside face, past the air inside by the wall: it is held by an
+    // enclosure it is within a wall's thickness (`CLOSE`) of.
+    let held = |g: &Geometry, p: Vec3, by: f64| g.enclosures.iter().any(|e| inside(p, e.1 - v3(by, by, by), e.2 + v3(by, by, by)));
+    let orphans: Vec<(Vec3, f64)> = c.sources.iter().map(|s| (source_at(cx, s), 0.0)).chain(c.fans.iter().map(|f| (f.at, CLOSE))).filter(|&(p, by)| !held(&geo, p, by)).collect();
     let geo = if orphans.is_empty() {
         geo
     } else {
         match geometry(cx, &plugs, WIDE) {
-            Some(w) if orphans.iter().any(|&p| held(&w, p)) => w,
+            Some(w) if orphans.iter().any(|&(p, by)| held(&w, p, by)) => w,
             _ => geo,
         }
     };
