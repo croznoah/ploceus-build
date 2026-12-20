@@ -1,0 +1,19 @@
+design clamped_plate "A 100 mm square lid 2 mm thick, clamped round its edge, with 0.01 MPa (1 m of water) on top"
+
+// Closed form (Roark, Table 11.4, clamped square plate, the test checks it): centre deflection
+// 0.00126 q a⁴ / D with D = E t³ / 12 (1 - ν²), edge stress 0.3078 q a² / t² = 7.7 MPa.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA }
+
+part lid {
+  p = box(100, 100, h: 2)
+}
+
+fixed lid.p.side(-x)
+fixed lid.p.side(+x)
+fixed lid.p.side(-y)
+fixed lid.p.side(+y)
+pressure 0.01 MPa on lid.p.top
+
+check deflection(lid) <= 1 mm
+check stress(lid) <= lid.material.yield / 3

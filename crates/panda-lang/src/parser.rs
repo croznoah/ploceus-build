@@ -9,7 +9,7 @@ use crate::lexer::{Tok, Token, lex};
 pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio"];
 const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "sketch", "assembly", "check", "require", "hardware", "printer", "variant", "load", "pressure", "torque", "fixed", "gravity", "loadcase"];
 /// Words after a load line's value: where it acts and which way.
-const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around"];
+const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around", "cycles", "for"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
 const UNBUILT: &[&str] = &["repeat", "align", "to", "joint", "nut"];
 
@@ -778,7 +778,7 @@ impl Parser {
                 let d = Diag::error("E0110", format!("`{w}` does not go in a load line"), span);
                 return Err(match suggest(&w, LOAD_WORDS.iter().copied()) {
                     Some(x) => d.fix(format!("did you mean `{x}`?")),
-                    None => d.fix("a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque)"),
+                    None => d.fix("a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10000` times it comes and goes, `for: 1 year` it stays on"),
                 });
             }
             let kw = self.ident("at, on, toward or around")?;

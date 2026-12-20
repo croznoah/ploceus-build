@@ -551,9 +551,9 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
     let allowed: &[&str] = match kind {
         "fixed" => &["on"],
         "gravity" => &["toward"],
-        "pressure" => &["on", "at"],
-        "torque" => &["on", "at", "around"],
-        _ => &["on", "at", "toward"],
+        "pressure" => &["on", "at", "cycles", "for"],
+        "torque" => &["on", "at", "around", "cycles", "for"],
+        _ => &["on", "at", "toward", "cycles", "for"],
     };
     if let Some(c) = l.clauses.iter().find(|c| !allowed.contains(&c.kw.name.as_str())) {
         return Err(vec![Diag::error("E0640", format!("`{kind}` does not take `{}`", c.kw.name), c.kw.span).fix(format!("`{kind}` takes {}", allowed.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")))]);
@@ -676,7 +676,7 @@ pub(crate) fn digest_lines(m: &crate::Model) -> String {
         return String::new();
     }
     let p = |v: Vec3| crate::checks::pt(v);
-    let mut o = String::from("\nloads (for the simulations; not solved yet)\n");
+    let mut o = String::from("\nloads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)\n");
     for c in &m.loads {
         let mut total = Vec3::ZERO;
         let mut lines = Vec::new();

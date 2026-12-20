@@ -45,6 +45,10 @@ impl Ev {
 
     pub fn check(&mut self, e: &Expr) -> CheckReport {
         let text = check_text(e);
+        // Structural checks wait for the loads, read after every part is built (`sim`).
+        if crate::sim::is_sim_check(e) {
+            return CheckReport { text, pass: None, detail: "worked out once the loads are read".into(), look: None };
+        }
         // Built-in checks on parts.
         if let ExprKind::Call { callee, args } = &e.kind
             && let ExprKind::Name(n) = &callee.kind {
@@ -870,7 +874,7 @@ fn flip(d: &str) -> String {
     if let Some(r) = d.strip_prefix('-') { format!("+{r}") } else { format!("-{}", d.trim_start_matches('+')) }
 }
 
-fn check_text(e: &Expr) -> String {
+pub(crate) fn check_text(e: &Expr) -> String {
     render(e)
 }
 
@@ -930,7 +934,7 @@ pub(crate) fn render(e: &Expr) -> String {
     }
 }
 
-fn binary(op: BinOp, a: Value, b: Value, s: Span) -> R<Value> {
+pub(crate) fn binary(op: BinOp, a: Value, b: Value, s: Span) -> R<Value> {
     use BinOp::*;
     match (a, b) {
         // A temperature on a scale is not an amount: twice 20 °C is not 40 °C (nor 586 K).
