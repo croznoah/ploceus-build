@@ -820,7 +820,9 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
         detail += &format!("; {n0}");
     }
     // A solve the budget stopped before its solver converged: the figures are approximate.
-    if a.fea && let Some(n0) = a.notes.iter().find(|x| x.contains("before converging")) {
+    // (A residual already near the solver's tolerance changes nothing the digest shows.)
+    let residual = |n: &str| n.split("residual ").nth(1).and_then(|r| r.split(')').next()).and_then(|r| r.parse::<f64>().ok()).unwrap_or(1.0);
+    if a.fea && let Some(n0) = a.notes.iter().find(|x| x.contains("before converging") && residual(x) > 1e-4) {
         detail += &format!("; {}", n0.trim_start_matches("warning: "));
     }
     if a.fea && let Some(n0) = a.notes.iter().find(|x| x.starts_with("at a sharp inside edge")) {

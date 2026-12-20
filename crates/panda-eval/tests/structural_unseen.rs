@@ -226,3 +226,17 @@ fn buckling_near_the_limit_never_reports_a_cut_short_eigen_solve() {
     let pcr = std::f64::consts::PI.powi(2) * e * (6f64.powi(4) / 12.0) / (240.0f64).powi(2);
     near(value(&m.checks[0]), pcr / 50.0, 0.06, "buckling factor");
 }
+
+#[test]
+fn a_part_too_thin_to_mesh_in_the_budget_is_refused_at_once() {
+    let _g = one();
+    panda_eval::sim::fea::clear_memo();
+    // A 2 mm plate 100 mm across held by its whole bottom: not a clean case, and its first mesh
+    // is far past what solves in 2 s. Refused before meshing, with `fine: true` to ask for it.
+    let src = "printer { material: PLA }\npart lid {\n  p = box(100, 100, h: 2)\n}\nfixed lid.p.bottom\npressure 0.01 MPa on lid.p.top\ncheck deflection(lid) <= 1 mm\n";
+    let t0 = std::time::Instant::now();
+    let m = evaluate(src);
+    assert!(t0.elapsed().as_secs_f64() < 1.5, "{:?}", t0.elapsed());
+    assert_eq!(m.checks[0].pass, None, "{}", m.checks[0].detail);
+    assert!(m.checks[0].detail.contains("tetrahedra") && m.checks[0].detail.contains("`fine: true`"), "{}", m.checks[0].detail);
+}

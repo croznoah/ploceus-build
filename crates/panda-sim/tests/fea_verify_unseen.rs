@@ -6,6 +6,10 @@ use panda_sim::fea::*;
 use panda_sim::tetmesh::{box_surface, prism_surface, P3};
 use std::time::{Duration, Instant};
 
+/// The timing test runs alone: every FEA here uses all cores, so a solve timed while the other
+/// tests of this binary solve beside it measures them, not the budget.
+static TIMED: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 fn tris_where(v: &[P3], t: &[[u32; 3]], f: impl Fn(P3) -> bool) -> Vec<u32> {
     t.iter().enumerate().filter(|(_, tri)| tri.iter().all(|&i| f(v[i as usize]))).map(|(i, _)| i as u32).collect()
 }
@@ -21,6 +25,7 @@ fn opts() -> FeaOptions {
 /// Cantilever under its own weight: delta = w L^4 / (8 E I) + w L^2 / (2 kappa G A).
 #[test]
 fn cantilever_under_self_weight() {
+    let _shared = TIMED.read().unwrap_or_else(|e| e.into_inner());
     let (l, b, h) = (100.0, 10.0, 10.0);
     let (e, nu, rho, gz) = (2000.0, 0.3, 1240.0, 200.0);
     let (v, t) = box_surface([0.0; 3], [l, b, h]);
@@ -55,6 +60,7 @@ fn cantilever_under_self_weight() {
 /// Cantilever along the material axis (printed upright): bending uses E_axis, shear g_axis.
 #[test]
 fn upright_printed_cantilever_uses_the_axis_modulus() {
+    let _shared = TIMED.read().unwrap_or_else(|e| e.into_inner());
     let (l, b) = (100.0, 10.0);
     let (ep, ea, ga, p) = (2000.0, 1200.0, 500.0, 5.0);
     let (v, t) = box_surface([0.0; 3], [b, b, l]);
@@ -93,6 +99,7 @@ fn rot(axis: P3, ang: f64, p: P3) -> P3 {
 /// Rotating the part, its loads and its material axis together rotates the answer.
 #[test]
 fn tilted_material_axis_is_frame_invariant() {
+    let _shared = TIMED.read().unwrap_or_else(|e| e.into_inner());
     let (l, b, h) = (60.0, 8.0, 6.0);
     let (ra, ang) = ([0.3, -0.7, 0.5], 0.9);
     let solve_in = |rotate: bool| {
@@ -139,6 +146,7 @@ fn tilted_material_axis_is_frame_invariant() {
 /// A point load at the tip does what the same force spread over the tip face does.
 #[test]
 fn point_load_matches_face_load_far_away() {
+    let _shared = TIMED.read().unwrap_or_else(|e| e.into_inner());
     let (l, b) = (80.0, 8.0);
     let (v, t) = box_surface([0.0; 3], [l, b, b]);
     let root = tris_where(&v, &t, |q| q[0] == 0.0);
@@ -162,6 +170,7 @@ fn point_load_matches_face_load_far_away() {
 /// Fixed base, top held sideways but free to turn: Pcr = pi^2 E I / (0.699 L)^2.
 #[test]
 fn fixed_pinned_column_buckling() {
+    let _shared = TIMED.read().unwrap_or_else(|e| e.into_inner());
     let (b, l, e, p) = (10.0, 250.0, 2000.0, 10.0);
     let (v, t) = box_surface([0.0; 3], [b, b, l]);
     let base = tris_where(&v, &t, |q| q[2] == 0.0);
@@ -188,6 +197,7 @@ fn fixed_pinned_column_buckling() {
 /// Default options on a many-faceted part keep to the 2 s budget and say so if cut short.
 #[test]
 fn default_budget_is_respected_on_a_detailed_part() {
+    let _alone = TIMED.write().unwrap_or_else(|e| e.into_inner());
     // splined shaft: 96-segment toothed outline, extruded
     let n = 96;
     let mut poly = Vec::new();
@@ -231,6 +241,7 @@ fn default_budget_is_respected_on_a_detailed_part() {
 /// Points outside the part have no value (not a nearest-element guess).
 #[test]
 fn queries_outside_the_part_are_none() {
+    let _shared = TIMED.read().unwrap_or_else(|e| e.into_inner());
     let (v, t) = box_surface([0.0; 3], [10.0, 10.0, 10.0]);
     let base = tris_where(&v, &t, |q| q[2] == 0.0);
     let top = tris_where(&v, &t, |q| q[2] == 10.0);
@@ -253,6 +264,7 @@ fn queries_outside_the_part_are_none() {
 /// not help); the digest says it is a clamp-rim spike and gives the peak away from it.
 #[test]
 fn clamp_rim_peak_is_not_blamed_on_a_far_sharp_edge() {
+    let _shared = TIMED.read().unwrap_or_else(|e| e.into_inner());
     let poly = [[0.0, 0.0], [100.0, 0.0], [100.0, 6.0], [95.0, 6.0], [95.0, 10.0], [0.0, 10.0]];
     let (v, t) = prism_surface(&poly, 0.0, 10.0);
     let root = tris_where(&v, &t, |q| q[0] == 0.0);
@@ -287,6 +299,7 @@ fn clamp_rim_peak_is_not_blamed_on_a_far_sharp_edge() {
 /// reference however many rounds it is allowed.
 #[test]
 fn adaptive_refinement_does_not_chase_tessellation_facets() {
+    let _shared = TIMED.read().unwrap_or_else(|e| e.into_inner());
     let (w, l, r, t, sigma) = (50.0, 100.0, 5.0, 2.0, 10.0);
     let seg = 24;
     let mut poly = vec![[r, 0.0], [w / 2.0, 0.0], [w / 2.0, l / 2.0], [0.0, l / 2.0], [0.0, r]];

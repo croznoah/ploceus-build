@@ -44,6 +44,9 @@ pub(crate) struct FeaOut {
 
 pub(crate) const NOT_CACHED: &str = "not in the cache";
 
+/// The most tetrahedra an FEA run in the build may mesh (about what solves in its 2 s).
+const BUILD_MAX_TETS: usize = 15_000;
+
 static MEMO: LazyLock<Mutex<HashMap<u128, FeaOut>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// The cache directory chosen by `set_cache_dir` (outer `None`: not chosen, use the default).
@@ -201,6 +204,9 @@ pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &Sim
         initial_tets: if eff.fine { 15_000 } else { 2_500 },
         adaptive: true,
         max_refinements: if eff.fine { 4 } else { 1 },
+        // A part so thin for its size that its first mesh is past this cannot be solved inside
+        // the build's budget (meshing alone would overrun it): refused, with `fine: true`.
+        max_tets: if eff.fine { FeaOptions::default().max_tets } else { BUILD_MAX_TETS },
         ..FeaOptions::default()
     };
     h.bytes(format!("{} {} {} {}", options.initial_tets, options.max_refinements, eff.fine, eff.buckling).as_bytes());
@@ -223,7 +229,14 @@ pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &Sim
     }
     let problem = FeaProblem { vertices, triangles, material, supports, loads, options };
     let t0 = std::time::Instant::now();
-    let r = panda_sim::fea::solve(&problem).map_err(|e| format!("FEA could not run: {e}"))?;
+    let r = panda_sim::fea::solve(&problem).map_err(|e| {
+        let e = e.to_string();
+        if !eff.fine && e.contains("tetrahedra") {
+            format!("FEA would need more than {} tetrahedra (the part is thin for its size), past what solves in the build's budget; ask for it with `fine: true` on the check ({e})", crate::digest::thousands(BUILD_MAX_TETS as f64))
+        } else {
+            format!("FEA could not run: {e}")
+        }
+    })?;
     let pv = |p: [f64; 3]| v3(p[0], p[1], p[2]);
     let (vm, vm_at, sharp) = match r.max_von_mises_away_from_sharp_edges {
         Some(a) if r.singular_peak || a.value < r.max_von_mises.value * 0.999 => (a.value, pv(a.at), Some((r.max_von_mises.value, pv(r.max_von_mises.at)))),
