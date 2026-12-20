@@ -686,7 +686,8 @@ pub fn pcurve_for(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2) -> Option<PCu
         if s.v_period().is_some() {
             uv.y += ((hint.y - uv.y) / TAU).round() * TAU;
         }
-        return Some(PCurve::OnSurface { curve: c.clone(), surf: s.clone(), t_c: t_hint, uv_c: uv, slope, vslope: 0.0, track: None });
+        let track = if slope == 0.0 && s.u_period().is_some() { crate::section_track::winding_track(sec, s, t_hint, uv) } else { None };
+        return Some(PCurve::OnSurface { curve: c.clone(), surf: s.clone(), t_c: t_hint, uv_c: uv, slope, vslope: 0.0, track });
     }
     match *s {
         Surface::Spline(_) => None,

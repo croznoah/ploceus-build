@@ -330,7 +330,13 @@ pub fn make_case(family: Family, seed: u64, index: u64) -> Option<Case> {
         Family::LoftLoft => {
             let off = g.coin();
             let a = Shape::loft(&mut g, off);
-            let b = Shape::loft(&mut g, true);
+            let mut b = Shape::loft(&mut g, true);
+            // Mostly overlapping: b starts near a.
+            if let (Shape::Loft { at: pa, .. }, Shape::Loft { at, .. }) = (a, &mut b)
+                && g.int(0, 3) != 0
+            {
+                *at = pa + v3(g.real(-8.0, 8.0), g.real(-8.0, 8.0), g.real(-6.0, 6.0));
+            }
             (a, b, format!("{a:?} with {b:?}"), None)
         }
     };

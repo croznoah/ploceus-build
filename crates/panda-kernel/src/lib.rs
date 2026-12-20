@@ -25,6 +25,7 @@ pub mod query;
 pub mod revolve;
 pub mod rollball;
 pub mod splines;
+mod section_track;
 mod straighten;
 pub mod step;
 pub mod step_read;
