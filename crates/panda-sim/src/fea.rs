@@ -1868,8 +1868,8 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         let (pd, pv, mut p1, mut p3, mut lt, vm) = peaks(mesh, &s.u, &rec.stress, axis, None);
         // A peak on a sharp inside edge has no finite value (it grows as the mesh refines): it
         // is one when it sits within about one element of such an edge and grew in the last
-        // refinement. Then the figures to judge strength by are the peaks away from every such
-        // edge, all taken over the same nodes (so none is set by the mesh). A peak under a
+        // refinement. Then the figures to judge strength by are the peaks two elements or more
+        // away from every such edge, all taken over the same nodes (so none is set by the mesh). A peak under a
         // point load is not an edge's: it stays the figure (the load is spread over about one
         // element, so it is the stress under that patch), and the note says to spread the load.
         let grew = history.last().is_none_or(|&(_, _, prev)| pv.value > prev);
@@ -1877,7 +1877,8 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         let under_load = in_point_load_zone(&load_zones, &size, pv.at).map(str::to_string);
         let mut away = None;
         if under_load.is_none() && grew && near_sharp(pv.at) {
-            let keep: Vec<bool> = mesh.nodes.iter().map(|&p| !near_sharp(p) && in_point_load_zone(&load_zones, &size, p).is_none()).collect();
+            // (two elements: the singular field pollutes the first ring of elements past one)
+            let keep: Vec<bool> = mesh.nodes.iter().map(|&p| !sharp.near(p, 2.0 * size.at(p)) && in_point_load_zone(&load_zones, &size, p).is_none()).collect();
             if keep.iter().any(|&k| k) {
                 let (_, a, ap1, ap3, alt, _) = peaks(mesh, &s.u, &rec.stress, axis, Some(&keep));
                 if pv.value > 1.15 * a.value {
