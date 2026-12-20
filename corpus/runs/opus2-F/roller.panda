@@ -1,0 +1,42 @@
+design seam_roller "Handheld wallpaper seam roller: 38x30 wheel on a removable 6 mm pin"
+// Form: a narrow fork hugs the wheel, closes in a crown behind it, and one round grip sweeps up and back so knuckles clear the wall.
+// Use: hand holds grip (>=90 mm usable, ~26 mm section) -> pushes along the seam -> wheel turns freely on a 6 mm steel pin.
+// Pin: removable, snug push fit in both fork arms (6.0 holes), tapped out with a punch; wheel bore 6.6 = 0.3 mm radial clearance.
+// Side clearance: arms' inner faces 0.6 mm from each wheel face (>= 0.5).
+// Printed: wheel + one-piece fork/grip only. The pin is bought (reference).
+
+param wheel_d = 38
+param wheel_w = 30
+param pin_d   = 6
+param side_gap = 0.6
+param arm_t   = 6
+param grip_d  = 26
+
+let ax_z  = wheel_d / 2                 // wheel rests on the wall at z = 0
+let arm_x = wheel_w / 2 + side_gap      // inner face of each arm
+
+part pin reference {
+  rod = cylinder(d: pin_d, h: wheel_w + 2*side_gap + 2*arm_t) at {x: -(arm_x + arm_t), y: 0, z: ax_z} along +x
+}
+
+part wheel material PETG {
+  tread = cylinder(d: wheel_d, h: wheel_w) at {x: -wheel_w/2, y: 0, z: ax_z} along +x
+  bore  = cut hole(d: pin_d + 0.6) on tread.top through
+  soft  = fillet edges(tread.top, tread) 1.5
+  soft2 = fillet edges(tread.bottom, tread) 1.5
+}
+
+part fork material PETG {
+  crown  = box(x: 2*(arm_x + arm_t), y: 12, z: 30) at {x: 0, y: -32, z: ax_z - 15}
+  arm_r  = add box(x: arm_t, y: 34, z: 16) at {x: arm_x + arm_t/2, y: -17, z: ax_z - 8}
+  arm_l  = add box(x: arm_t, y: 34, z: 16) at {x: -(arm_x + arm_t/2), y: -17, z: ax_z - 8}
+  boss_r = add cylinder(d: 16, h: arm_t) at {x: arm_x, y: 0, z: ax_z} along +x
+  boss_l = add cylinder(d: 16, h: arm_t) at {x: -arm_x, y: 0, z: ax_z} along -x
+  grip   = add sweep(circle(d: grip_d), along: path([0, -32, ax_z], [0, -44, ax_z], [0, -150, ax_z + 45], r: 30)) at {x: 0, y: 0, z: 0}
+  pin_hole = cut hole(d: pin_d) at {x: -(arm_x + arm_t), y: 0, z: ax_z} along +x through
+  soft   = fillet outside 1.5
+}
+
+check gap(wheel, fork) >= 0.5
+check gap(wheel, pin) >= 0.25
+check single_solid(wheel, fork)

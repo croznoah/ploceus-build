@@ -1,0 +1,21 @@
+design drawer_pull "Bar drawer pull, 96 mm hole spacing, screwed in from behind"
+
+param spacing   = 96 in 64..192     // screw centre distance
+param grip_w    = 12 in 8..20       // bar width (y)
+param grip_t    = 10 in 6..16       // bar thickness (z)
+param overhang  = 12 in 4..30       // bar length beyond each screw
+param post_d    = 12 in 8..20
+param clearance = 25 in 18..40      // finger gap between drawer and bar
+param screw_depth = 10 in 6..20
+
+let bar_l = spacing + 2*overhang
+let screws = [{x: -spacing/2, y: 0}, {x: spacing/2, y: 0}]
+
+part pull material PETG {
+  bar    = rounded_box(size(bar_l, grip_w), h: grip_t, r: 5)
+  bar_r  = fillet bar.top.edges 3
+  posts  = add cylinder(d: post_d, h: clearance) on bar.bottom at screws
+  taps   = cut hole(M4 tap, depth: screw_depth) on posts.top
+}
+
+check single_solid(pull)

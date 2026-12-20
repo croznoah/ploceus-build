@@ -1,0 +1,30 @@
+design sd_box "Box with separate lid for 4 SD cards"
+// Needs: 4 SD cards (24 x 32 x 2.1) stacked flat, 0.5 mm/side clearance,
+// room above stack, finger scoop to lift cards out, lid with lip (0.2 mm/side),
+// walls >= 1.6, prints as separate solids.
+
+param wall  = 2   in 1.6..4
+param cards = 4   in 1..8
+let pocket_w = 25
+let pocket_d = 33
+let lip_h = 3
+let pocket_h = cards * 2.1 + 1.5 + lip_h   // stack + clearance + lip depth
+let floor_t = 2
+let box_h = floor_t + pocket_h
+
+part card reference {
+  sd = plate(24, 32, t: cards * 2.1) at {x: 0, y: 0, z: floor_t}
+}
+
+part box material PETG {
+  body   = rounded_box(pocket_w + 2*wall, pocket_d + 2*wall, h: box_h, r: 2)
+  cavity = cut pocket(inset: wall, depth: pocket_h, r: 1) on body.top
+  scoop  = cut cylinder(d: 14, h: 6) on body.top at {y: pocket_d/2}
+}
+
+part lid material PETG {
+  plate = rounded_plate(pocket_w + 2*wall, pocket_d + 2*wall, t: 2, r: 2) at {x: 0, y: 0, z: box_h}
+  lip   = add rounded_box(pocket_w - 0.4, pocket_d - 0.4, h: lip_h, r: 1) on plate.bottom
+}
+
+check single_solid(box, lid)

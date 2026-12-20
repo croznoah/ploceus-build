@@ -1,0 +1,58 @@
+design bike_telemetry_box "Sensor box on a 31.8 mm downtube, sliding top door for the battery"
+
+// Requirements
+// - holds ESP32 board 52x28 (USB on its -x short end), LiPo 600 mAh (603450: 50x34x6), IMU board 21x16x3
+// - sits on a 31.8 mm tube (tube axis along x), cradle with 0.3 mm clearance, held by 2 straps through wing slots
+// - top door slides along +x to open the whole cavity: battery lifts out
+// - USB opening in the -x end wall; walls >= 2.4; one solid per part; door must not collide when sliding
+// - straps (cable tie / 20 mm velcro) run through the wing slots and under the tube, so nothing crosses the door
+
+param tube_d = 31.8
+param wall = 3
+let H = 36                 // box top
+let fz = 18.6              // cavity floor level: above tube top (15.9 + 0.3 clearance) + 2.4 floor
+let gz = H - 4.2           // groove floor (door slot)
+
+part tube reference {
+  pipe = cylinder(d: tube_d, h: 150) at {x: -75, y: 0, z: 0} along +x
+}
+
+part esp reference {
+  pcb = box(52, 28, h: 1.6) at {x: -28, y: 0, z: 24.6}
+  usb = add box(x: 7, y: 8, z: 2.7) at {x: -53, y: 0, z: 26.2}
+}
+
+part imu reference {
+  board = box(21, 16, h: 3) at {x: -28, y: 0, z: 18.6}
+}
+
+part battery reference {
+  cell = box(50, 34, h: 6) at {x: 27, y: 0, z: 18.6}
+}
+
+part body material PETG {
+  main   = box(116, 44, h: H - 4) at {x: 0, y: 0, z: 4}
+  wings  = add box(116, 9, h: 4) at [{x: 0, y: 26.5, z: 4}, {x: 0, y: -26.5, z: 4}]
+  cradle = cut cylinder(d: tube_d + 0.6, h: 140) at {x: -70, y: 0, z: 0} along +x
+  cavity = cut pocket(inset: wall, depth: H - fz) on main.top
+  groove = cut box(x: 118, y: 39, z: 2.6) at {x: 4, y: 0, z: gz}
+  rails  = add box(52, 2.5, h: 6) on cavity.floor at [{x: -28, y: 12.75}, {x: -28, y: -12.75}]
+  rib    = add box(2, 36, h: 8) on cavity.floor at {x: 0}
+  usb_open = cut box(x: 10, y: 11, z: 16) at {x: -56, y: 0, z: 25}   // notch open to the top so the board lifts out
+  straps = cut box(22, 3.5, h: 10) at [{x: -32, y: 26.5, z: 0}, {x: 32, y: 26.5, z: 0}, {x: -32, y: -26.5, z: 0}, {x: 32, y: -26.5, z: 0}]
+}
+
+part door material PETG {
+  plate = box(112.5, 38.6, h: 2.4) at {x: 1.55, y: 0, z: gz + 0.1}
+  tab   = add box(5, 24, h: 2.4) at {x: 60.3, y: 0, z: gz + 0.1}
+}
+
+assembly {
+  door slide +x range [0, 110]  "slides open toward the front end"
+}
+
+check single_solid(body, door)
+check min_wall(body) >= 1.6
+check gap(body, tube) >= 0.2
+check gap(door, body) >= 0.05
+check volume(body.cavity) >= 60 ml

@@ -1,0 +1,10 @@
+design doorstop "Wedge door stop with finger-hole grip"
+// Needs: wedge ~80 wide, 110 long, 40 tall heel; thin tip slides under door;
+// finger grip through heel (>=25 mm wide, 16 high); walls >=10 mm around hole.
+param width = 80 in 50..120
+param len = 110 in 80..160
+param heel = 40 in 30..60
+part stop material PETG {
+  body = polygon([0, 0], [len, 0], [len, heel], [0, 2, 0.5], h: width) at {x: width/2, y: 0, z: 0} along -x
+  grip = cut slot(30, 16) on body.side(+y) at {z: 20} through
+}

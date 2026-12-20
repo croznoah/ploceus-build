@@ -1,0 +1,23 @@
+design gear_pair "Two spur gears, 2:1 ratio, module 1.5"
+
+param module_mm = 1.5 in 0.5..4
+param pinion_teeth = 20 in 8..60
+param ratio = 2 in 1..5
+param face = 8 in 3..20
+param bore = 5 in 2..12
+
+let gear_teeth = pinion_teeth * ratio
+let center_distance = module_mm * (pinion_teeth + gear_teeth) / 2
+
+part pinion material PLA {
+  body = gear(teeth: pinion_teeth, module: module_mm, h: face)
+  shaft = cut hole(d: bore) on body.top through
+}
+
+part wheel material PLA {
+  body = gear(teeth: gear_teeth, module: module_mm, h: face)
+  shaft = cut hole(d: bore) on body.top through
+}
+
+check single_solid(pinion, wheel)
+require center_distance == 45

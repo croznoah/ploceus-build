@@ -1,0 +1,19 @@
+design toothbrush_holder "Holder for 4 toothbrushes"
+// Needs: 4 upright slots for handles (<=15 mm wide) w/ clearance; drain holes in floors;
+// feet lift base so water drains; stable wide base; prints as one solid.
+param pitch = 30 in 25..40
+param hole_d = 17 in 15..22
+let pts = [{x: -1.5*pitch, y: 0}, {x: -0.5*pitch, y: 0}, {x: 0.5*pitch, y: 0}, {x: 1.5*pitch, y: 0}]
+
+part brush reference {
+  handle = cylinder(d: 13, h: 150) at {x: -1.5*pitch, y: 0, z: 9}
+}
+
+part holder material PETG {
+  body = rounded_box(4*pitch, 42, h: 60, r: 6) at {x: 0, y: 0, z: 4}
+  slots = cut hole(d: hole_d, depth: 55) on body.top at pts
+  drains = cut hole(d: 5) on slots.floor through
+  feet = add cylinder(d: 10, h: 4) on body.bottom at corners(4*pitch - 20, 22)
+  r = fillet body.top.edges 1.5
+}
+check single_solid(holder)

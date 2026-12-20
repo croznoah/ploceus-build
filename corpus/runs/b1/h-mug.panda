@@ -1,0 +1,15 @@
+design mug "Coffee mug, ~350 ml"
+// Needs: ~80 mm dia x 95 tall, 3 mm wall, 6 mm floor, handle with >=25 mm finger gap,
+// stands flat, prints as one solid.
+param d = 80 in 70..95
+param h = 95 in 80..120
+param wall = 3 in 2..5
+
+part mug material PETG {
+  body   = cylinder(d: d, h: h)
+  handle = add tube(od: 60, id: 36, h: 12) at {x: d/2 + 8, y: -6, z: 50} along +y
+  cavity = cut pocket(inset: wall, depth: h - 6) on body.top
+  rim    = fillet body.top.edges 1
+}
+
+check single_solid(mug)

@@ -1,0 +1,16 @@
+design shelf_bracket "Shelf bracket: a wall plate and a shelf arm with a rib under it"
+param arm_l   = 120 in 80..200
+param plate_h = 100 in 70..160
+param w       = 25  in 18..40
+param t       = 6   in 4..10
+
+part bracket material PETG {
+  wall   = box(w, t, h: plate_h) at {x: 0, y: t / 2, z: 0}
+  arm    = add box(w, arm_l, h: t) at {x: 0, y: arm_l / 2, z: plate_h - t}
+  brace  = add rib(t: t) between arm.bottom and wall.side(+y)
+  screws = cut hole(M4 countersunk) on wall.side(+y) at [{x: 0, z: plate_h * 0.2}, {x: 0, z: plate_h * 0.5}] through
+}
+fixed bracket.wall.side(-y)
+load 100 N at bracket.arm.side(+y) toward -z
+check deflection(bracket, at: bracket.arm.side(+y)) <= 3 mm
+check safety_factor(bracket) >= 2

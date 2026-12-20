@@ -1,0 +1,17 @@
+design hinge_leaf "Printable hinge leaf with three knuckles"
+
+param length = 40 in 30..80
+param width  = 25 in 15..40
+param thick  = 3  in 2..6
+param knuckle_d = 6 in 4..10
+param pin_d = 2.2 in 1.5..4
+let seg = length / 5
+let axis_y = width/2 - knuckle_d/2
+let starts = [{x: -length/2, y: axis_y, z: knuckle_d/2}, {x: -seg/2, y: axis_y, z: knuckle_d/2}, {x: length/2 - seg, y: axis_y, z: knuckle_d/2}]
+
+part leaf material PETG {
+  plate    = plate(length, width, t: thick)
+  screws   = cut hole(M3 countersunk) on plate.top at [{x: -12, y: -3}, {x: 0, y: -3}, {x: 12, y: -3}] through
+  knuckles = add cylinder(d: knuckle_d, h: seg) at starts along +x
+  pin      = cut hole(d: pin_d, depth: seg) at starts along +x
+}

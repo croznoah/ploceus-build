@@ -1,0 +1,25 @@
+design lego_2x4 "LEGO-compatible 2 x 4 brick"
+
+param pitch    = 8    in 7.9..8.1     // stud spacing
+param play     = 0.1  in 0..0.2       // gap to the neighbour brick, each side
+param height   = 9.6  in 3.2..9.6     // brick body (9.6 brick, 3.2 plate)
+param wall     = 1.2  in 1..2
+param top_t    = 1.0  in 0.8..1.6
+param stud_d   = 4.8  in 4.7..4.9
+param stud_h   = 1.7  in 1.6..1.8
+param tube_od  = 6.51 in 6.4..6.6
+param tube_id  = 4.8  in 4.6..5
+
+let outer = size(4*pitch - 2*play, 2*pitch - 2*play)
+let stud_pts = [{x: -12, y: -4}, {x: -4, y: -4}, {x: 4, y: -4}, {x: 12, y: -4},
+                {x: -12, y: 4},  {x: -4, y: 4},  {x: 4, y: 4},  {x: 12, y: 4}]
+let tube_pts = [{x: -8, y: 0}, {x: 0, y: 0}, {x: 8, y: 0}]
+
+part brick material ABS {
+  body   = box(outer, h: height)
+  studs  = add cylinder(d: stud_d, h: stud_h) on body.top at stud_pts
+  cavity = cut pocket(inset: wall, depth: height - top_t, r: 0) on body.bottom
+  tubes  = add tube(od: tube_od, id: tube_id, h: height - top_t) on cavity.floor at tube_pts
+}
+
+check single_solid(brick)

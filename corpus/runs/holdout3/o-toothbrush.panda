@@ -1,0 +1,17 @@
+design toothbrush_holder "Holder for four toothbrushes"
+// Needs: 4 handle holes (~18 mm, handles are 10-15 mm), 28 mm pitch, drain holes in the floor,
+// raised underside channel so water drains out and the base does not sit in a puddle, stable, one solid.
+
+param hole_d = 18 in 14..24
+param pitch = 28 in 22..40
+param height = 60 in 40..90
+param floor_t = 8 in 4..15
+let xs = [{x: -1.5*pitch, y: 0}, {x: -0.5*pitch, y: 0}, {x: 0.5*pitch, y: 0}, {x: 1.5*pitch, y: 0}]
+
+part holder material PETG {
+  body    = rounded_box(size(3*pitch + hole_d + 22, 42), h: height, r: 6)
+  slots   = cut hole(d: hole_d, depth: height - floor_t) on body.top at xs
+  drains  = cut hole(d: 5, depth: floor_t + 1) on body.bottom at xs through
+  channel = cut box(3*pitch + hole_d + 24, 20, h: 3) on body.bottom
+}
+check single_solid(holder)

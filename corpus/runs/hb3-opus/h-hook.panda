@@ -1,0 +1,36 @@
+design backpack_hook "Wall hook for a backpack, two countersunk wood screws"
+
+// Requirements
+// - Back plate flat against the wall (wall is the +y face), mounted with 2 screws
+//   (4 mm / #8 countersunk wood screws, heads flush so the plate sits flat).
+// - Screws one above the other, above the arm, with a straight clear path
+//   for the screwdriver from the front (-y): the arm and lip must stay below them.
+// - Arm sticks out from the bottom of the plate; an upturned lip at the end keeps
+//   the backpack's grab loop (webbing ~25-40 mm wide, padded handle up to ~30 mm thick) on.
+// - Gap between plate and lip >= 35 mm so a padded handle drops in easily.
+// - Arm thick enough to hold a ~10 kg pack: 30 mm wide x 14 mm tall PETG, inner corner filleted.
+// - >= 2 mm material from screw holes to edges; prints as one solid lying on its side.
+
+param width   = 30  in 20..50     // across the hook (x)
+param plate_t = 8   in 6..12      // back plate thickness (y)
+param plate_h = 110 in 80..160    // back plate height (z)
+param reach   = 55  in 40..80     // arm length from the plate face
+param arm_t   = 14  in 10..20     // arm height
+param lip_t   = 10  in 6..15      // lip thickness (y)
+param lip_h   = 20  in 12..35     // lip height above the arm
+param screw_lo = 50 in 40..80     // lower screw height
+param screw_hi = 95 in 70..150    // upper screw height
+
+let front = -plate_t / 2          // plate front face (y)
+
+part hook material PETG {
+  body   = box(width, plate_t, plate_h)
+  arm    = add box(width, arm_t, h: reach) on body.side(-y) at {z: arm_t / 2}
+  lip    = add box(width, lip_t, h: lip_h) on arm.side(+z) at {y: front - reach + lip_t / 2}
+  screws = cut hole(M4 countersunk) on body.side(-y) at [{z: screw_lo}, {z: screw_hi}] through
+  inner  = fillet edges(body.side(-y), arm.side(+z)) 6
+  lip_in = fillet edges(arm.side(+z), lip.side(+y)) 3
+  round  = fillet [body.top.edges, lip.top.edges] 3
+}
+
+check single_solid(hook)

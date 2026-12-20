@@ -1,0 +1,11 @@
+design cup_holder "Clamp-on cup holder ring with a tab for a table edge"
+param cup_d = 80 in 60..100
+param wall  = 3  in 2..5
+param h     = 40 in 25..60
+
+part holder material PETG {
+  ring  = tube(od: cup_d * 0.85 + 2 * wall, id: cup_d * 0.85, h: h)
+  floor_ = add tube(od: cup_d * 0.85, id: cup_d * 0.5, h: wall) at {x: 0, y: 0, z: 0}
+  tab   = add box(30, 50, h: wall) at {x: 0, y: -(cup_d * 0.85 / 2 + 22), z: h - wall}
+}
+check single_solid(holder)

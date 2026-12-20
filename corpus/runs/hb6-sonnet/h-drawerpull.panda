@@ -1,0 +1,20 @@
+design drawer_pull "Drawer pull, screws 96 mm apart, fixed from behind"
+// Needs: 96 mm hole spacing; M4 screws from the back of the drawer front (18 mm thick, reference);
+// finger gap under bar >= 25 mm; bar comfortable to grip (d 14); prints as one solid, bar lying along x.
+param spacing = 96 in 64..160
+param post_d = 12
+param bar_d = 14
+param bar_z = 35 in 30..50     // bar axis height above drawer face
+
+part front reference {
+  panel = box(200, 120, h: 18) at {x: 0, y: 0, z: -18}
+  holes = cut hole(M4 clearance) on panel.top at [{x: -48, y: 0}, {x: 48, y: 0}] through
+}
+
+part pull material PETG {
+  posts = cylinder(d: post_d, h: bar_z) at [{x: -spacing/2, y: 0, z: 0}, {x: spacing/2, y: 0, z: 0}]
+  bar   = add cylinder(d: bar_d, h: spacing + bar_d) at {x: -spacing/2 - bar_d/2, y: 0, z: bar_z} along +x
+  taps  = cut hole(M4 tap, depth: 14) on posts.bottom
+}
+
+check single_solid(pull)

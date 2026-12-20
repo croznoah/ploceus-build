@@ -1,0 +1,14 @@
+design phone_stand "Desk stand for a phone in landscape"
+// Needs: phone up to ~165 x 80 x 10 mm (with case) held landscape (long edge along x)
+// Slot 13 mm thick (0.5 mm clearance a side + case), 168 mm long, leaning back 25 deg from vertical (~65 deg viewing)
+// Heavy wide base so it does not tip; wall >= 1.6; front lip lets screen be seen; cable hole under the phone's bottom edge
+param phone_l = 165 in 140..180
+param phone_t = 13 in 9..16
+param lean = 25 in 10..40
+let w = phone_l + 12
+
+part stand material PETG {
+  body   = rounded_box(size(w, 70), h: 40, r: 5)
+  top_r  = fillet body.top.edges 1.5
+  slot   = cut slot(phone_l + 3, phone_t, depth: 30) on body.top at {y: 8} tilt lean toward -y
+}

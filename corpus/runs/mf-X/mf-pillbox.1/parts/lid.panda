@@ -1,0 +1,13 @@
+design lid "lid (from pillbox)"
+use "../params.panda"
+include "box.panda"
+
+let lid_len = L - endw - clr + tongue        // lid stops in the groove run inside the -x end wall
+
+part lid material PETG {
+  plate   = box(x: L - endw - clr, y: inner_w - 2*clr, z: lid_t) at {x: (endw + clr)/2, y: 0, z: lid_z0}
+  tongues = add box(x: lid_len, y: groove_w - 2*clr, z: tongue_t) at {x: L/2 - lid_len/2, y: 0, z: lid_z0}
+  grip    = cut box(x: 1.2, y: 20, z: 0.8) on plate.top at [{x: L/2 - 12}, {x: L/2 - 9}, {x: L/2 - 6}]
+  edge_r  = fillet edges(plate.top, plate) 0.6
+  lead_in = chamfer tongues.side(-x).edges 0.4   // leading end enters the grooves easily
+}

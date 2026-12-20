@@ -1,0 +1,41 @@
+design stove_knob "Replacement stove knob for a 6 mm D-shaft"
+
+// Requirements
+// - fits a standard 6 mm D-shaft: 6.0 dia, 4.5 across the flat (flat 1.5 mm from axis)
+//   bore 6.2 dia (0.1 clearance a side), flat face 1.65 from axis -> snug push fit
+// - shaft engages ~14 mm (stove shafts stick out 15-20 mm)
+// - knob ~35 mm across, ~22 mm tall: room for a full-hand grip, fingers clear the panel
+// - ridges around the side for grip
+// - pointer line on top, on the side opposite the flat, to show the setting
+// - hollow underside with a central hub saves material; skirt wall 2.5 mm
+// - top outer edge rounded for comfort; prints top-down/bottom-up as one solid
+// - PETG/ASA for heat near a stove (not PLA)
+
+param knob_d  = 35  in 25..50
+param knob_h  = 22  in 15..30
+param shaft_d = 6
+param flat_to = 4.5 in 4..5.5      // across-flat size of the D
+param engage  = 14  in 8..18
+param ridges  = 24  in 12..40
+
+let bore_d = shaft_d + 0.2
+let flat_x = flat_to - shaft_d/2 + 0.15   // flat plane of the bore, from axis
+let fill_w = bore_d/2 - flat_x + 0.2
+
+part knob material PETG {
+  body    = cylinder(d: knob_d, h: knob_h)
+  top_r   = fillet body.top.edges 3
+  under   = cut pocket(inset: 2.5, depth: 12, r: 1) on body.bottom
+  hub     = add cylinder(d: 12, h: 12) on under.floor
+  bore    = cut hole(d: bore_d, depth: engage) on body.bottom
+  d_flat  = add box(fill_w, 8, h: engage) on bore.floor at {x: flat_x + fill_w/2}
+  grip    = cut box(2, 40, h: 1.2) on body.side at around(ridges, z: 9)
+  pointer = cut slot(12, 2, depth: 1) on body.top at {x: -10}
+}
+
+part shaft reference {
+  rod   = cylinder(d: shaft_d, h: 14)
+  flat  = cut box(3, 8, h: 14) on rod.bottom at {x: flat_to - shaft_d/2 + 1.5} through
+}
+
+check single_solid(knob)

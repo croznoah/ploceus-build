@@ -1,0 +1,11 @@
+design rod_end_cap "End cap for a round tube, with ribs that grip inside it"
+param tube_id = 22 in 12..40
+param depth   = 15 in 8..25
+
+part cap material TPU {
+  head  = cylinder(d: tube_id + 6, h: 4)
+  plug  = add cylinder(d: tube_id - 1, h: depth) on head.top
+  ribs  = add tube(od: tube_id + 0.6, id: tube_id - 2, h: 1.5) at [{x: 0, y: 0, z: 4 + depth * 0.3}, {x: 0, y: 0, z: 4 + depth * 0.7}]
+  hollow = cut hole(d: tube_id - 6, depth: depth) on plug.top
+}
+check single_solid(cap)

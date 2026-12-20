@@ -1,0 +1,17 @@
+design hook_wall "Screw-on wall hook for a coat or a bag"
+param plate_h = 60 in 40..90
+param reach   = 35 in 20..60
+param arm_t   = 6  in 4..10
+param width   = 18 in 12..30
+let arm_z = plate_h * 0.25
+
+part hook material PETG {
+  plate  = box(width, 5, h: plate_h) at {x: 0, y: 2.5, z: 0}
+  arm    = add box(width, reach, h: arm_t) at {x: 0, y: 5 + reach / 2 - 0.5, z: arm_z}
+  lip    = add box(width, arm_t, h: 14) at {x: 0, y: 5 + reach - arm_t / 2 - 0.5, z: arm_z + arm_t - 0.5}
+  screws = cut hole(M4 countersunk) on plate.side(+y) at {x: 0, z: plate_h * 0.75} through
+}
+fixed hook.plate.side(-y)
+load 50 N at hook.lip.top toward -z
+check deflection(hook, at: hook.lip.top) <= 2 mm
+check safety_factor(hook) >= 2

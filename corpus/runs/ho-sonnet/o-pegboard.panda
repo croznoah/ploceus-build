@@ -1,0 +1,14 @@
+design scissor_hook "Pegboard holder for a pair of scissors"
+// Needs: fits 6 mm holes at 25 mm pitch (pegs 5.6 mm, 25 apart vertically)
+// Pocket 32 x 14 mm takes closed blades (~25 x 10 mm) with clearance, 38 mm deep
+// Walls >= 5 mm, plate 5 mm, one solid; board face is y = 0, part grows toward +y
+
+param pitch = 25 in 25..25
+param peg_d = 5.6 in 5..5.9
+
+part hook material PETG {
+  plate  = box(50, 5, 80) at {x: 0, y: 2.5, z: 0}
+  pegs   = add cylinder(d: peg_d, h: 10) at [{x: 0, y: 0.5, z: 30}, {x: 0, y: 0.5, z: 30 + pitch}] along -y
+  holder = add box(44, 24, 45) at {x: 0, y: 16.5, z: 0}
+  pocket = cut box(32, 14, h: 38) on holder.top
+}

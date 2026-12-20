@@ -1,0 +1,12 @@
+design card_holder "Business card holder module"
+use "../params.panda"
+// Needs: standard plug; slot for 85.6 x 54 cards (up to ~10 mm stack) with clearance
+
+part card_holder material PETG {
+  body = box(92, 24, h: 36)
+  slot = cut box(88, 10, h: 28) on body.top
+  foot = add plug(d: plug_d, h: plug_h) on body.bottom
+}
+
+check single_solid(card_holder)
+check min_wall(card_holder) >= 1.6

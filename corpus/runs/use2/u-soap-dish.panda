@@ -1,0 +1,25 @@
+design soap_dish "Soap dish that hooks over a sink rim"
+// Needs: clip straddles a 25 mm rim with 0.5 mm play; dish hangs on the basin side (+y),
+// drains through floor slots into the sink; holds a ~80x55 soap bar; prints as one solid.
+
+param rim_t = 25 in 15..40
+param wall = 3 in 2..5
+let clip_w = rim_t + 1 + 2*wall      // outside width of the clip
+let tray_y0 = rim_t/2 + 0.5          // tray starts at the inner leg's inner face
+
+part sink reference {
+  rim = box(200, rim_t, h: 60) at {x: 0, y: 0, z: -60}
+}
+
+part dish material PETG {
+  bridge    = box(90, clip_w, h: wall) at {x: 0, y: 0, z: 0.5}
+  outer_leg = add box(90, wall, h: 40) at {x: 0, y: -(rim_t/2 + 0.5 + wall/2), z: -39.5}
+  inner_leg = add box(90, wall, h: 40) at {x: 0, y: rim_t/2 + 0.5 + wall/2, z: -39.5}
+  tray      = add rounded_box(size(90, 90), h: 20, r: 6) at {x: 0, y: tray_y0 + wall + 45 - 3, z: -39.5}
+  cavity    = cut pocket(inset: wall, depth: 17, r: 3) on tray.top
+  drains    = cut slot(22, 5) on cavity.floor at [{x: -25, y: 45}, {x: 0, y: 45}, {x: 25, y: 45}, {x: -25, y: 70}, {x: 0, y: 70}, {x: 25, y: 70}] through
+}
+
+check single_solid(dish)
+check gap(dish, sink) >= 0.4
+check volume(dish.cavity) >= 100 ml

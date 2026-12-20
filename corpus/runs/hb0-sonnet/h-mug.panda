@@ -1,0 +1,16 @@
+design coffee_mug "Coffee mug, about 300 ml"
+
+param dia    = 80 in 60..100
+param height = 95 in 70..120
+param wall   = 3  in 2..5
+param grip   = 10 in 8..14
+
+part mug material Ceramic {
+  body   = cylinder(d: dia, h: height)
+  cavity = cut pocket(inset: wall, depth: height - wall) on body.top
+  upper  = add cylinder(d: grip, h: 30) at {x: dia/2 - 4, y: 0, z: height - 20} along +x
+  lower  = add cylinder(d: grip, h: 30) at {x: dia/2 - 4, y: 0, z: 20} along +x
+  back   = add cylinder(d: grip, h: height - 40 + grip) at {x: dia/2 + 21, y: 0, z: 15} along +z
+}
+
+check single_solid(mug)

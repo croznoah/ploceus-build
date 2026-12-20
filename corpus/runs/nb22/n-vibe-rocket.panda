@@ -1,0 +1,20 @@
+design rocket_pencil_holder "Rocket pencil holder for a kid's desk"
+// Needs: holds 6 pencils (7-8 mm) upright in holes around the nose cone;
+// stable on a desk (wide fins); reads as a rocket (nose cone, porthole, fins);
+// prints as one solid.
+param body_d = 76 in 60..90
+param body_h = 80 in 60..110
+param hole_d = 9 in 8..12
+
+part rocket material PLA {
+  body   = cylinder(d: body_d, h: body_h)
+  nose   = add cone(40, 10, 40) on body.top
+  fin_x  = add box(x: 100, y: 3, z: 32) at {x: 0, y: 0, z: 0}
+  fin_y  = add box(x: 3, y: 100, z: 32) at {x: 0, y: 0, z: 0}
+  window = cut hole(d: 20, depth: 2) on body.side at {angle: -90, z: 52}
+  pencils = cut hole(d: hole_d, depth: 65) on body.top at [{x: 27, y: 0}, {x: 13.5, y: 23.4}, {x: -13.5, y: 23.4}, {x: -27, y: 0}, {x: -13.5, y: -23.4}, {x: 13.5, y: -23.4}]
+}
+
+check single_solid(rocket)
+check min_wall(rocket) >= 1.6
+check height(rocket) <= 150

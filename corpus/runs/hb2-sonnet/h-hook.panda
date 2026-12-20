@@ -1,0 +1,16 @@
+design wall_hook "Wall hook for a backpack, two screws"
+
+param plate_w = 36 in 30..60
+param plate_h = 100 in 80..140
+param plate_t = 8 in 6..12
+param arm_len = 60 in 40..100
+param arm_w = 24 in 16..36
+param arm_t = 14 in 10..20
+param tip_h = 30 in 15..50
+
+part hook material PETG {
+  plate = box(plate_w, plate_t, plate_h)
+  arm   = add box(arm_w, arm_t, arm_len) on plate.side(+y) at {z: 55}
+  tip   = add box(arm_w, 12, tip_h) on arm.side(+z) at {y: plate_t/2 + arm_len - 6}
+  screws = cut hole(M4 countersunk) on plate.side(+y) at [{z: 15}, {z: 90}] through
+}

@@ -1,0 +1,24 @@
+design bird_feeder "Hanging bird seed feeder: little round hut with a hat"
+// Needs: hangs from a branch by a loop (cord/wire through stem hole, d5)
+// seed tray holds >= 60 ml; drain holes so rain leaves; roof shelters seed
+// gap between tray and roof >= 30 mm so small birds can enter; one solid; soft rounded look
+
+param tray_d = 110 in 80..140
+param post_h = 46 in 35..60
+
+let pts = [{x: 38, y: 0}, {x: -19, y: 32.9}, {x: -19, y: -32.9}]
+
+part feeder material PETG {
+  tray   = cylinder(d: tray_d, h: 12)
+  cavity = cut pocket(inset: 6, depth: 9, r: 2) on tray.top
+  drains = cut hole(d: 3, depth: 8) on cavity.floor at [{x: 20, y: 20}, {x: -20, y: 20}, {x: 20, y: -20}, {x: -20, y: -20}, {x: 0, y: 0}]
+  posts  = add cylinder(d: 8, h: post_h) on cavity.floor at pts
+  roof   = add cone(d1: 120, d2: 30, h: 28) at {x: 0, y: 0, z: 3 + post_h + 0}
+  stem   = add cylinder(d: 14, h: 12) on roof.top
+  loop   = cut cylinder(d: 5, h: 30) at {x: -15, y: 0, z: 3 + post_h + 28 + 6} along +x
+  soft   = fillet outside 1.5
+}
+
+check single_solid(feeder)
+check volume(feeder.cavity) >= 60 ml
+check min_wall(feeder) >= 1.6

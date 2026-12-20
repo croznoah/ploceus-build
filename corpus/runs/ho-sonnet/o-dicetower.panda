@@ -1,0 +1,20 @@
+design dice_tower "Dice tower for d6 dice up to 20 mm"
+// Needs: dice (16-20 mm) drop in open top, tumble over baffles, exit through front window onto a tray.
+// Interior >= 45 mm wide, window >= 30 wide x 28 tall, walls 2.4, baffles leave >= 22 mm gap, prints as one solid.
+
+param w    = 56 in 50..80
+param h    = 130 in 90..180
+param wall = 2.4 in 1.6..4
+
+part tower material PLA {
+  body   = rounded_box(w, w, h: h, r: 4)
+  walls  = shell body.top wall
+  tray   = add rounded_plate(w + 20, 90, t: 4, r: 4) at {y: -17, z: 0}
+  rim    = add box(w + 20, 3, h: 8) at {y: -60.5, z: 0}
+  window = cut slot(34, 28, 8) on body.side(-y) at {z: 24} through wall
+  ramp_a = add box(48, 3, h: 30) on walls.side(+x) at {z: 105} tilt 20 toward -z
+  ramp_b = add box(48, 3, h: 30) on walls.side(-x) at {z: 75} tilt 20 toward -z
+  ramp_c = add box(48, 3, h: 30) on walls.side(+x) at {z: 55} tilt 20 toward -z
+}
+
+check single_solid(tower)

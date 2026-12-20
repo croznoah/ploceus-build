@@ -1,0 +1,14 @@
+design stove_knob "Stove knob for 6 mm D-shaft, 35 mm, ridged grip"
+
+param knob_d = 35 in 30..45
+param knob_h = 20 in 15..30
+param shaft_d = 6 in 4..8
+param flat_x = 2.4 in 1.5..2.9   // flat is 2.4 mm from the shaft axis (4.5.. 5.4 across)
+
+part knob material PETG {
+  body   = cylinder(d: knob_d, h: knob_h)
+  bore   = cut hole(d: shaft_d + 0.2, depth: 14) on body.bottom
+  flat   = add box(1.4, 6, 14) at {x: flat_x + 0.7, y: 0, z: 0}
+  ridges = add box(2.5, 14, 1.5) on body.side at around(16, z: 11)
+  top_r  = fillet body.top.edges 2
+}

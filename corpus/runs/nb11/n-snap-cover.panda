@@ -1,0 +1,29 @@
+design board_case "Case for a 40 x 25 x 8 mm board with a tool-free snap-on cover"
+// Needs: board 40x25x8 sits in cavity with clearance; cover snaps on/off by hand (hooks into
+// side windows, sloped release, pull lips); walls >= 1.6; prints as separate solids.
+param w = 45
+param d = 36
+param h = 14
+param wall = 2
+param c = 0.3
+let hook = snap_hook(w: 8, overlap: 0.8, release: 50)
+
+part board reference {
+  pcb = box(40, 25, h: 8) at {x: 0, y: 0, z: 2}
+}
+
+part box material PLA {
+  body   = box(w, d, h)
+  cavity = cut pocket(inset: wall, depth: h - wall) on body.top
+  window = cut box(9, wall + 2, h: 3) at {x: 0, y: d / 2 - wall / 2, z: h - 12} mirror y
+}
+
+part lid material PLA {
+  plate = box(w, d, h: 2) at {x: 0, y: 0, z: h}
+  hooks = add hook on plate.bottom at {x: 0, y: d / 2 - wall - c} toward +y mirror y
+  lip   = add box(12, 3, h: 2) at {x: 0, y: d / 2 + 1.5, z: h} mirror y
+}
+
+check single_solid(box, lid)
+check min_wall(box) >= 1.6
+check volume(box.cavity) >= 40 * 25 * 8 * 1 mm3

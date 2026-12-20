@@ -1,0 +1,19 @@
+// Under-desk clip for 3 USB cables, stuck up with double-sided tape.
+// - Tape flange on top (desk side) 52 x 30 mm, flat, for tape.
+// - 3 channels along y, 6.5 mm bore (USB cable 3.5-5.5 mm), pitch 12 mm.
+// - Each channel opens downward through a 4 mm snap-in mouth: press cable up into it.
+// - Walls >= 1.75 mm; prints upside down (flange on bed) as one solid.
+design cable_clip "Under-desk 3 USB cable clip"
+
+param pitch = 12 in 10..16
+param bore  = 6.5 in 5..9
+param mouth = 4 in 3..6
+
+part clip material PETG {
+  body    = box(40, 24, h: 12)
+  flange  = add plate(52, 30, t: 2) on body.top
+  bores   = cut cylinder(d: bore, h: 30) at [{x: -pitch, y: -15, z: 7}, {x: 0, y: -15, z: 7}, {x: pitch, y: -15, z: 7}] along +y
+  mouths  = cut box(mouth, 24, h: 7) on body.bottom at [{x: -pitch}, {x: 0}, {x: pitch}]
+}
+
+check single_solid(clip)

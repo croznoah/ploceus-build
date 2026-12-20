@@ -1,0 +1,33 @@
+design napkin_ring "Napkin ring with a flat foot"
+
+// Shape: a plain thick tube lying on its side, sliced flat underneath so it sits still;
+// mass is even all round, the flat is the only break in the circle.
+// Use: a rolled napkin (36 mm) slides straight through along y with 1 mm radial clearance,
+// ring rests on its flat on the table, one printed piece, 24 mm long along the opening.
+
+param cloth_d = 36 in 20..60
+param clear   = 1  in 0.5..3
+param wall    = 5  in 3..8
+param len     = 24 in 10..60
+param flat_cut = 2.5 in 1..4      // how much of the circle is sliced off for the foot
+
+let bore_d = cloth_d + 2*clear
+let od     = bore_d + 2*wall
+let cz     = od/2 - flat_cut       // axis height above the table
+
+part napkin reference {
+  roll = cylinder(d: cloth_d, h: 60) at {x: 0, y: -30, z: cz} along +y
+}
+
+part ring material PLA {
+  body = cylinder(d: od, h: len) at {x: 0, y: -len/2, z: cz} along +y
+  bore = cut cylinder(d: bore_d, h: len + 2) at {x: 0, y: -len/2 - 1, z: cz} along +y
+  flat = cut box(x: od + 10, y: len + 10, z: 10) at {x: 0, y: 0, z: -10}
+  soft = fillet outside 1
+}
+
+check single_solid(ring)
+check min_wall(ring) >= 1.6
+check gap(ring, napkin) >= 0.9
+check depth(ring) <= 24.01
+check width(ring.flat) >= 15     // foot wide enough to stop it rolling

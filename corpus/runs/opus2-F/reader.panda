@@ -1,0 +1,26 @@
+design thumb_spreader "One-handed paperback thumb page spreader"
+// Form: a peanut outline in plan, thick ring round the thumb thinning to flat wing tips that press the pages.
+// Use: thumb goes down through the 23 mm hole into the gutter; each wing rests across a page and holds it flat.
+// - hole 23 mm through, round, fully softened rim (touches skin)
+// - 100 mm tip to tip, wings ~18 mm wide, flat underside to lie on pages (prints flat, one solid)
+// - ring wall >= 7 mm round the hole so it does not snap; tips >= 2.5 mm thick
+// - all outside edges rounded against the hand
+param span   = 100 in 80..130
+param thumb  = 23  in 18..28
+param t_mid  = 6   in 4..8
+param t_tip  = 3.5  in 2.5..5
+let h = span/2
+
+part spreader material PETG {
+  plan  = spline([h,0],[h-6,9],[h-22,10],[h-33,16],[0,19],[-(h-33),16],[-(h-22),10],[-(h-6),9],
+                 [-h,0],[-(h-6),-9],[-(h-22),-10],[-(h-33),-16],[0,-19],[h-33,-16],[h-22,-10],[h-6,-9], h: t_tip)
+  ring  = add cylinder(d: 34, h: t_mid - t_tip) on plan.top   // the thumb ring stands proud and stiffens the centre
+  hole  = cut cylinder(d: thumb) on plan.bottom through
+  rims  = fillet hole.edges 1.2                 // the thumb rubs here: round both rims
+  soft  = fillet outside 1.2
+}
+
+check single_solid(spreader)
+check width(spreader) == span
+check height(spreader) <= 7
+check min_wall(spreader) >= 2.5

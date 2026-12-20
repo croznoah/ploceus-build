@@ -1,0 +1,13 @@
+design bookend "L-shaped bookend for paperbacks"
+// Needs: paperbacks ~110 x 180 mm; upright 140 tall holds them; base 100 deep slides under books;
+// 4 mm base, 5 mm upright; one solid; stable (books' weight on base).
+param width = 120 in 80..160
+param depth = 100 in 60..140
+param height = 140 in 100..200
+
+part bookend material PETG {
+  base = box(width, depth, h: 4)
+  wall = add box(width, 5, h: height) on base.top at {y: depth/2 - 2.5}
+}
+
+check single_solid(bookend)

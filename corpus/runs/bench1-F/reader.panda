@@ -1,0 +1,13 @@
+design page_spreader "Thumb page spreader"
+// Form: a stadium-shaped double-wing plate (100 mm tip to tip) with a raised soft collar around the thumb hole.
+// Needs: 23 mm thumb hole, 100 mm span, soft edges, one piece.
+param span = 100
+param hole_d = 23
+part spreader material PETG {
+  wings = rounded_box(size(span, 40), h: 3.5, r: 20)
+  collar = add cylinder(d: 34, h: 3) on wings.top
+  thumb = cut cylinder(d: hole_d) on collar.top through
+  soft = fillet outside 1.2
+}
+check single_solid(spreader)
+check width(spreader) <= 100.01

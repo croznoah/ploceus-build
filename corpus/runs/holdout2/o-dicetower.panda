@@ -1,0 +1,23 @@
+design dice_tower "Dice tower with baffles and catch tray"
+// Needs: 16 mm dice drop in the top (55 mm square channel), tumble down
+// alternating baffles (gaps >= 22 mm), leave via a front opening onto a sloped floor
+// into a tray in front. Walls 2.5 mm. Prints as one solid.
+param w = 60 in 50..80
+param h = 130 in 100..180
+param wall = 2.5 in 1.6..4
+let inner = w - 2*wall
+let i2 = inner/2
+
+part tower material PLA {
+  body   = box(w, w, h)
+  cavity = cut pocket(inset: wall, depth: h - wall) on body.top
+  floor_ramp = add polygon([i2, wall], [-i2, wall], [i2, 20], h: inner) at {x: -i2, y: 0, z: 0} along +x
+  baffle_a = add polygon([i2, 108], [i2, 100], [-5, 84], [-5, 92], h: inner) at {x: -i2, y: 0, z: 0} along +x
+  baffle_b = add polygon([-i2, 80], [-i2, 72], [5, 56], [5, 64], h: inner) at {x: -i2, y: 0, z: 0} along +x
+  baffle_c = add polygon([i2, 52], [i2, 44], [-5, 28], [-5, 36], h: inner) at {x: -i2, y: 0, z: 0} along +x
+  tray   = add box(w, 60, h: 8) at {x: 0, y: -w/2 - 27.5, z: 0}
+  tray_c = cut box(w - 2*wall, 60 - wall + wall, depth: 5.5) on tray.top at {y: -w/2 - 27.5 + wall}
+  exit   = cut box(40, 28, depth: 6) on body.side(-y) at {z: 17}
+}
+
+check single_solid(tower)

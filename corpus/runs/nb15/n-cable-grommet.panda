@@ -1,0 +1,30 @@
+design cable_grommet "Desk cable grommet for a 60 mm hole in a 25 mm desk"
+// Needs: fits 60 mm hole (0.7 mm clearance a side), sleeve as long as 25 mm desk,
+// flange rests on desk top, cap sits on flange with plug in the bore, slot for cables.
+param hole_d = 60 in 40..100
+param desk_t = 25 in 10..50
+param wall = 4.3 in 1.6..6
+let sleeve_od = hole_d - 1.4
+let sleeve_id = sleeve_od - 2*wall
+
+part desk reference {
+  top = box(160, 160, h: desk_t)
+  hole = cut hole(d: hole_d, depth: desk_t) on top.top
+}
+
+part grommet material PETG {
+  sleeve = tube(od: sleeve_od, id: sleeve_id, h: desk_t)
+  flange = add tube(od: hole_d + 16, id: sleeve_id, h: 3) on sleeve.top
+}
+
+part cap material PETG {
+  plate = cylinder(d: hole_d + 6, h: 3) at {x: 0, y: 0, z: desk_t + 3}
+  plug = add cylinder(d: sleeve_id - 0.6, h: 6) on plate.bottom
+  cables = cut slot(34, 14, h: 3) on plate.top through
+  soft = fillet plate.top.edges 1
+}
+
+check single_solid(grommet, cap)
+// cap rests on the flange (intended contact); plug is 0.3 mm a side inside the bore
+check height(grommet) <= 28
+check min_wall(grommet) >= 1.6

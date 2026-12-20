@@ -1,0 +1,39 @@
+design pattern_shade "Pendant lampshade for a small E14 bulb that throws a dot pattern on the walls"
+
+// Requirements
+// - Fits a G45 E14 bulb (45 mm dia, ~80 mm long incl. cap) with >= 10 mm clearance all round.
+// - Open bottom so light also goes down; perforated walls throw a dotted pattern on the room.
+// - Hangs from the socket: collar ring in the top, socket flange rests on it.
+// - Walls >= 1.6 mm, prints as one solid, holes staggered in rows.
+// - Looks: staggered rows of big/small round holes, soft rounded top edge.
+
+param shade_d = 100 in 80..140
+param shade_h = 90 in 80..140
+param wall = 2 in 1.6..4
+
+part fitting reference {
+  socket = cylinder(d: 31, h: 30) at {x: 0, y: 0, z: 88}
+  flange = add cylinder(d: 44, h: 4) at {x: 0, y: 0, z: 98}
+}
+
+part bulb reference {
+  glass = sphere(d: 45) at {x: 0, y: 0, z: 52}
+  cap   = add cylinder(d: 26, h: 20) at {x: 0, y: 0, z: 70}
+}
+
+part shade material PETG {
+  body   = cylinder(d: shade_d, h: shade_h)
+  collar = add tube(od: 50, id: 34, h: 8) on body.top
+  walls  = shell body.bottom wall
+  hole   = cut hole(d: 34) on collar.top through
+  r1 = cut hole(d: 8) on body.side at around(16, z: 15) through wall
+  r2 = cut hole(d: 5) on body.side at around(16, z: 28, start: 11.25) through wall
+  r3 = cut hole(d: 8) on body.side at around(16, z: 41) through wall
+  r4 = cut hole(d: 5) on body.side at around(16, z: 54, start: 11.25) through wall
+  r5 = cut hole(d: 8) on body.side at around(16, z: 67) through wall
+  r6 = cut hole(d: 4) on body.side at around(16, z: 79, start: 11.25) through wall
+}
+
+check min_wall(shade) >= 1.6
+check single_solid(shade)
+check looks("staggered rows of round holes of two sizes around a plain drum shade")

@@ -1,0 +1,25 @@
+design brick_2x4 "Stud-and-tube compatible 2x4 building brick"
+
+param pitch    = 8    in 7.8..8.2     // stud spacing
+param play     = 0.1  in 0..0.3       // clearance per side between bricks
+param height   = 9.6  in 3.2..9.6     // 9.6 brick, 3.2 plate
+param wall     = 1.2  in 1..2
+param top_t    = 1.0  in 0.8..2
+param stud_d   = 4.8  in 4.7..4.9
+param stud_h   = 1.7  in 1.6..1.9
+param tube_od  = 6.51 in 6.4..6.6
+param tube_id  = 4.8  in 4.6..5
+
+let len   = 4*pitch - 2*play     // 31.8
+let width = 2*pitch - 2*play     // 15.8
+let under = height - top_t       // 8.6
+
+part brick material ABS {
+  body   = box(len, width, h: height)
+  studs  = add cylinder(d: stud_d, h: stud_h) on body.top at grid(4, 2, pitch, pitch)
+  cavity = cut pocket(inset: wall, depth: under) on body.bottom
+  tubes  = add cylinder(d: tube_od, h: under) on cavity.floor at row(3, pitch)
+  bores  = cut hole(d: tube_id, depth: under) on tubes.top
+}
+
+check single_solid(brick)

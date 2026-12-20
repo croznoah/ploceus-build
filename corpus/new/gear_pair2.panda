@@ -1,0 +1,16 @@
+design gear_pair2 "Two spur gears on 5 mm shafts, 2:1, at their meshing distance"
+param m  = 1.5 in 1..2.5
+param z1 = 16  in 12..24
+param h  = 8   in 5..12
+let z2 = 2 * z1
+let c  = m * (z1 + z2) / 2
+
+part pinion material PETG {
+  g    = gear(teeth: z1, module: m, h: h)
+  bore = cut hole(d: 5.2) on g.top through
+}
+part wheel material PETG {
+  g    = gear(teeth: z2, module: m, h: h) at {x: c, y: 0, z: 0} spin 180 / z2
+  bore = cut hole(d: 5.2) on g.top through
+}
+check meshes(pinion.g, wheel.g)

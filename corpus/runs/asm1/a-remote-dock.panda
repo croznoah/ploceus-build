@@ -1,0 +1,22 @@
+design remote_dock "Upright desk dock for a 160 x 45 x 22 mm TV remote"
+// Needs: remote stands on its end, 45 wide (x) x 22 thick (y), 160 long (z);
+// 0.3 mm clearance per side; pocket deep enough to hold it steadily (55 mm);
+// wide base so it does not tip; finger notch at front to pull the remote out.
+
+param rl = 160
+param rw = 45
+param rt = 22
+param clr = 0.3
+param depth = 55
+
+part dock material PETG {
+  body = rounded_box(84, 64, h: 65, r: 6)
+  pocket = cut box(rw + 2*clr, rt + 2*clr, h: depth) on body.top
+  notch = cut slot(30, 20, 30) on body.side(-y) at {z: 45} through wall
+}
+
+part remote reference {
+  shape = box(rw, rt, h: rl) on dock.pocket.floor
+}
+
+check single_solid(dock)

@@ -1,0 +1,74 @@
+design bike_telemetry_box "Sensor box on a 31.8 mm downtube, sliding door to swap the LiPo"
+
+// Requirements
+// - holds ESP32 board 52x28 (+ parts ~5 mm tall, header pins below), LiPo 600 mAh (~50x34x6), IMU board ~21x16x3
+// - saddle on the underside fits a 31.8 mm tube (axis along x), two zip-tie tunnels hold it on
+// - door on top slides out toward +x in side grooves (battery swap); finger tab on its end
+// - USB opening in the +x end wall at the ESP32's USB end
+// - battery wire passes over a low divider to the board
+// - prints as one solid per part; walls >= 1.6
+// Not modelled: a detent for the door (use a zip tie / tape round the tab while riding).
+
+param tube_d = 31.8
+param wall_x = 2.4
+param wall_y = 3.6          // thick: carries the door grooves
+param floor_t = 2.5
+param inner_l = 116
+param inner_w = 38
+param inner_h = 18
+let lip = 1.6
+let gh = 2.8                // groove height (door 2.4 + 0.2 each side)
+let H = floor_t + inner_h + gh + lip
+let L = inner_l + 2*wall_x
+let W = inner_w + 2*wall_y
+let pad_t = 14
+let cr = tube_d/2 + 0.3
+let cdepth = 6
+let axis_z = -pad_t + cdepth - cr
+let gz = floor_t + inner_h          // groove bottom
+let gw = inner_w + 3.2              // groove width (1.6 each side)
+let dw = gw - 0.4
+
+part tube reference {
+  t = cylinder(d: tube_d, h: 160) at {x: -80, y: 0, z: axis_z} along +x
+}
+
+part battery reference {
+  cell = box(50, 34, h: 6) at {x: -32, y: 0, z: floor_t}
+}
+part board reference {
+  pcb  = box(52, 28, h: 1.6) at {x: 31, y: 0, z: floor_t + 9}
+  mod  = add box(26, 18, h: 3.2) on pcb.top at {x: -10}
+  usb  = add box(8, 8, h: 3) on pcb.top at {x: 22}
+}
+part imu reference {
+  chip = box(21, 16, h: 3) at {x: -32, y: 0, z: floor_t + 6}
+}
+
+part box material PETG {
+  body    = box(L, W, h: H)
+  cavity  = cut box(inner_l, inner_w, h: H) at {x: 0, y: 0, z: floor_t}
+  groove  = cut box(inner_l + wall_x + 8, gw, h: gh) at {x: (wall_x + 8)/2, y: 0, z: gz}
+  rail    = add box(52, 18, h: 9) on cavity.floor at {x: 31}
+  divider = add box(2, inner_w, h: 8) on cavity.floor at {x: -4.5}
+  usbcut  = cut slot(11, 5) on body.side(+x) at {z: floor_t + 9 + 2.2} through wall
+  pad     = add box(L, W, h: pad_t) on body.bottom
+  cradle  = cut cylinder(d: 2*cr, h: L + 10) at {x: -L/2 - 5, y: 0, z: axis_z} along +x
+  tunnels = cut box(5, W + 2, h: 3.2) at [{x: -35, y: 0, z: -pad_t + cdepth + 2.4}, {x: 35, y: 0, z: -pad_t + cdepth + 2.4}]
+}
+
+part door material PETG {
+  plate = box(122.8, dw, h: 2.4) at {x: 3.6, y: 0, z: gz + 0.2}
+  tab   = add box(2.4, dw, h: 7) at {x: 63.8, y: 0, z: gz + 0.2 + 2.4 - 7}
+}
+
+assembly {
+  door slide +x range [0, 60]   "slides out the +x end"
+}
+
+check single_solid(box, door)
+check min_wall(box) >= 1.6
+check gap(door, box) >= 0.15
+check volume(box.cavity) >= 80 ml
+check width(box.tunnels) >= 5          // zip tie 4.8 mm wide
+check gap(tube, box) <= 0.5            // saddle sits on the tube

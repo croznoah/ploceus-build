@@ -1,0 +1,13 @@
+design cover "Solid cover 70 x 50 x 15"
+
+// Needs: 70 x 50 x 15 solid; vertical corners r5; top outline r5; bottom edges sharp.
+
+param r = 5 in 1..10
+
+part cover material PETG {
+  body = box(70, 50, h: 15)
+  vert = fillet body.edges(along: z) r
+  top  = fillet body.top.edges r
+}
+
+check single_solid(cover)

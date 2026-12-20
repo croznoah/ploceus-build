@@ -1,0 +1,27 @@
+design desk_organizer "Desk organizer with three pen compartments, wide middle"
+
+param cell_w = 30 in 20..50
+param mid_w  = 60 in 30..100
+param cell_d = 36 in 20..60
+param wall   = 3  in 2..6
+param height = 90 in 50..150
+param floor_t = 4 in 2..8
+
+param rest_h  = 30 in 15..60
+param rest_d  = 20 in 15..40
+param phone_l = 90 in 50..120
+param phone_t = 13 in 8..20
+
+let side_x = mid_w/2 + wall + cell_w/2
+
+part organizer material PLA {
+  body  = rounded_box(2*cell_w + mid_w + 4*wall, cell_d + 2*wall, h: height, r: 4)
+  middle = cut box(mid_w, cell_d, h: height - floor_t) on body.top
+  sides = cut box(cell_w, cell_d, h: height - floor_t) on body.top at [{x: -side_x}, {x: side_x}]
+  front  = add box(2*cell_w + mid_w + 4*wall, rest_h, h: rest_d) on body.side(-y) at {z: rest_h/2}
+  phone  = cut slot(phone_l, phone_t, depth: rest_h - 5) on front.side(+z) tilt 10 toward +y
+  soft_top = fillet edges(body.top, [body]) 1.5
+  soft_front = fillet [edges(front.top, front.side(+x, -x, +z, -z)), edges(front.side(+z), front.side(+x, -x))] 1.5
+}
+
+check single_solid(organizer)

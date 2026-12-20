@@ -1,0 +1,20 @@
+design cable_clip "Desk cable clip for an 8 mm cable"
+
+param tab_l  = 30 in 20..60
+param tab_w  = 15 in 12..30
+param tab_t  = 3  in 2..6
+param cable_d = 8 in 3..20
+param wall   = 2  in 1.5..4
+param ring_w = 10 in 6..14
+param gap    = 5  in 2..cable_d
+
+let ring_od = cable_d + 2*wall
+let ring_x  = tab_l/2 - ring_od/2
+
+part clip material PETG {
+  tab   = box(tab_l, tab_w, h: tab_t)
+  ring  = add cylinder(d: ring_od, h: ring_w) at {x: ring_x, y: -ring_w/2, z: ring_od/2} along +y
+  bore  = cut hole(d: cable_d) at {x: ring_x, z: ring_od/2} along +y through
+  mouth = cut box(gap, ring_w + 2, h: wall + 2) at {x: ring_x, y: 0, z: ring_od/2 + cable_d/2 - 1} along +z
+  screw = cut hole(M3 countersunk) on tab.top at {x: -tab_l/2 + 6} through
+}

@@ -1,0 +1,11 @@
+design sail_finial "Windswept two-sail trophy finial, 65 mm tall"
+// Form: a tall main sail with a bellied trailing edge and swept tip, plus a shorter jib leaning the other way, standing on one flat round base.
+// Needs: 65 mm tall, single solid, flat underside (z=0) for later attachment; no trophy or fasteners.
+part finial material PETG {
+  base = cylinder(d: 38, h: 4)
+  main = add polygon([-6,0],[15,0],spline([17,25],[11,45],[-2,60]),[-10,65],[-12,30],h: 6) at {x: 0, y: 3, z: 0} along +y
+  jib = add polygon([-8,0],[-18,0],[-17,18],[-14,30],[-9,36],h: 6.5) at {x: 0, y: -3, z: 0} along +y
+}
+check single_solid(finial)
+check height(finial) >= 64.9
+check height(finial) <= 65.1

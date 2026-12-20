@@ -1,0 +1,42 @@
+design pi4_case_bottom "Bottom half of a Raspberry Pi 4 case"
+// Requirements:
+// - Pi 4B board 85 x 56 x 1.6, holes 3.5 from short edge/long edges, 58 x 49 apart (M2.5, d 2.7)
+// - standoffs under the holes, pilot holes for M2.5 screws
+// - 0.5 mm clearance a side around the board, walls 2 mm, floor 2 mm
+// - openings: -y side: USB-C, 2x micro HDMI, audio; +x side: Ethernet, 2x USB stacks
+// - plugs need hand room: openings larger than the connectors; tall ones open at the rim
+
+param wall = 2 in 1.6..4
+param floor = 2 in 1.6..4
+param standoff = 5 in 3..8
+param clr = 0.5 in 0.2..1
+let pcb_z = floor + standoff
+let top_z = pcb_z + 1.6
+let case_h = 20
+let outer = size(85 + 2*clr + 2*wall, 56 + 2*clr + 2*wall)
+
+part pi reference {
+  pcb   = plate(85, 56, t: 1.6) at {x: 0, y: 0, z: pcb_z}
+  holes = cut hole(d: 2.7) on pcb.top at [{x: -39, y: -24.5}, {x: 19, y: -24.5}, {x: -39, y: 24.5}, {x: 19, y: 24.5}] through
+  eth   = add box(23, 16, 13.5) at {x: 34, y: -17.75, z: top_z}
+  usb3  = add box(23, 13.5, 16) at {x: 34, y: 1, z: top_z}
+  usb2  = add box(23, 13.5, 16) at {x: 34, y: 19, z: top_z}
+  usbc  = add box(9, 12, 3.3) at {x: -31.3, y: -28 - 2, z: top_z}
+  hdmi1 = add box(7.5, 12, 3.5) at {x: -16.5, y: -28 - 2, z: top_z}
+  hdmi2 = add box(7.5, 12, 3.5) at {x: -3, y: -28 - 2, z: top_z}
+  audio = add box(7, 12, 6) at {x: 11, y: -28 - 2, z: top_z}
+}
+
+part case material PETG {
+  body   = rounded_box(outer, h: case_h, r: 3)
+  cavity = cut pocket(inset: wall, depth: case_h - floor, r: 1) on body.top
+  posts  = add cylinder(d: 6, h: standoff) on cavity.floor at pi.holes
+  pilots = cut hole(d: 2.2, depth: standoff) on posts.top
+  usbc_o  = cut box(11, 5.5, 4) on body.side(-y) at {x: -31.3, z: top_z + 1.65} through wall
+  hdmi_o  = cut box(9.5, 6, 4) on body.side(-y) at [{x: -16.5, z: top_z + 1.75}, {x: -3, z: top_z + 1.75}] through wall
+  audio_o = cut box(8.5, 8, 4) on body.side(-y) at {x: 11, z: top_z + 3} through wall
+  eth_o   = cut box(16.5, 15, 4) on body.side(+x) at {y: -17.75, z: top_z + 7.5} through wall
+  usb_o   = cut box(15, 17, 4) on body.side(+x) at [{y: 1, z: top_z + 8.5}, {y: 19, z: top_z + 8.5}] through wall
+}
+
+check single_solid(case)

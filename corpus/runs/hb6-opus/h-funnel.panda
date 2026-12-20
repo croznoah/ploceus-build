@@ -1,0 +1,47 @@
+design bottle_funnel "Small funnel for filling a water bottle"
+
+// Requirements
+// - Spout fits a standard PET bottle neck (PCO 28 mm: bore ~21.7 mm, lip OD ~27.4 mm), modelled as reference.
+// - Spout well inside the bore so air can get out: spout OD 18 -> 1.85 mm gap a side.
+// - Air path: the cone must NOT seal on the lip. Four ribs rest on the lip and hold the cone
+//   3 mm above it; air rises between spout and bore and leaves through that gap.
+// - Rib lower ends drop into the bore with 0.25 mm clearance a side so the funnel stays centred.
+// - Mouth ~90 mm wide, easy to pour into from a jug or tap; walls 2 mm.
+// - Spout reaches ~22 mm into the neck, above the shoulder.
+// - Prints as one solid, wide end down; cone wall 48 deg from horizontal, no supports.
+
+param bore      = 21.7 in 15..40   // bottle neck inside diameter
+param lip_od    = 27.4 in 20..50   // bottle neck outside diameter
+param spout_od  = 18   in 10..36
+param mouth_d   = 90   in 50..150
+param wall      = 2    in 1.6..3
+param vent_gap  = 3    in 2..6     // cone height above the lip
+param spout_len = 22   in 10..40   // length inside the neck
+
+let rs = spout_od / 2
+let rm = mouth_d / 2
+let cone_h = 40
+let rc = bore / 2 - 0.25            // centring rib outer radius inside the bore
+let ro = lip_od / 2 + 3             // rib outer radius, past the lip
+let zr = vent_gap + (ro - rs) * cone_h / (rm - rs) + 1   // rib top, 1 mm into the cone wall
+
+part bottle reference {
+  body = revolve(polygon([0, -220], [32.5, -220], [32.5, -60], [lip_od/2, -25], [lip_od/2, 0],
+                         [bore/2, 0], [bore/2, -40], [0, -40]))
+}
+
+part funnel material PETG {
+  body  = revolve(polygon([0, -spout_len], [rs, -spout_len], [rs, vent_gap], [rm, vent_gap + cone_h],
+                          [rm, vent_gap + cone_h + 6], [0, vent_gap + cone_h + 6]))
+  walls = shell body.top, body.bottom wall
+  rib_px = add polygon([rs - 0.5, -10], [rc, -10], [rc, 0], [ro, 0], [ro, zr], [rs - 0.5, vent_gap + 0.5], h: 2)
+             at {x: 0, y: -1, z: 0} along +y
+  rib_nx = add polygon([-(rs - 0.5), -10], [-rc, -10], [-rc, 0], [-ro, 0], [-ro, zr], [-(rs - 0.5), vent_gap + 0.5], h: 2)
+             at {x: 0, y: -1, z: 0} along +y
+  rib_py = add polygon([rs - 0.5, -10], [rc, -10], [rc, 0], [ro, 0], [ro, zr], [rs - 0.5, vent_gap + 0.5], h: 2)
+             at {x: -1, y: 0, z: 0} along +x
+  rib_ny = add polygon([-(rs - 0.5), -10], [-rc, -10], [-rc, 0], [-ro, 0], [-ro, zr], [-(rs - 0.5), vent_gap + 0.5], h: 2)
+             at {x: -1, y: 0, z: 0} along +x
+}
+
+check single_solid(funnel)

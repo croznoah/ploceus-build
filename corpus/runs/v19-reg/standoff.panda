@@ -1,0 +1,14 @@
+design standoff "Round standoff for M3 screws"
+
+// Requirements:
+// - 8 mm OD, 15 mm tall, round
+// - M3 clearance hole (3.4 mm) all the way through
+// - wall = (8 - 3.4)/2 = 2.3 mm, above 1.6 mm minimum
+
+param od = 8 in 6..12
+param height = 15 in 5..40
+
+part standoff material PETG {
+  body = cylinder(d: od, h: height)
+  bore = cut hole(M3 clearance) on body.top through
+}

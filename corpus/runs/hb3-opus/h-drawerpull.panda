@@ -1,0 +1,37 @@
+design drawer_pull "Bar pull handle, 96 mm hole centres, screwed from behind"
+
+// Requirements
+// - two mounting posts at 96 mm centres (standard cabinet pull spacing)
+// - screwed from behind: M4 machine screws (standard for pulls) through the
+//   drawer front into blind tap holes in the post feet; nothing visible on the front
+// - tap holes 12 mm deep: M4 x 25 screw through an 18 mm front engages ~7 mm, room to spare
+// - 2 mm+ material round each tap hole: post d 12 vs hole 3.3 -> 4.3 mm wall
+// - finger gap under the bar >= 25 mm: posts 28 mm tall
+// - grip length between posts 96 - 12 = 84 mm: fits four fingers
+// - bar comfortable to grip: 14 x 10 mm, rounded edges
+// - flat feet on the drawer face (z = 0) so it seats stably; prints as one solid
+// - drawer front modelled as reference: 18 mm board behind z = 0
+
+param spacing = 96 in 64..192
+param gap     = 28 in 25..40
+param post_d  = 12 in 10..16
+param bar_w   = 14 in 10..20
+param bar_t   = 10 in 8..14
+param overhang = 10 in 4..20
+param screw_depth = 12 in 8..16
+
+let bar_l = spacing + post_d + 2*overhang - 12
+let feet = [{x: -spacing/2, y: 0}, {x: spacing/2, y: 0}]
+
+part handle material PETG {
+  bar    = rounded_box(bar_l, bar_w, bar_t, r: bar_w/2 - 0.5) at {x: 0, y: 0, z: gap}
+  posts  = add cylinder(d: post_d, h: gap) on bar.bottom at feet
+  taps   = cut hole(M4 tap printed, depth: screw_depth) on posts.top
+  round  = fillet bar.top.edges 3
+}
+
+part drawer_front reference {
+  panel = box(200, 60, 18) at {x: 0, y: 0, z: -18}
+}
+
+check single_solid(handle)

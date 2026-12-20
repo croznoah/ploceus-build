@@ -1,0 +1,12 @@
+design crosshole "20x20x40 block with vertical and cross holes"
+
+// Requirements:
+// - block 20 x 20 x 40 tall
+// - 6 mm vertical hole, 30 mm deep from top, on the axis
+// - 4 mm hole through side to side (along x), 20 mm above bottom, crossing the vertical hole
+
+part block material PETG {
+  body     = box(20, 20, h: 40)
+  vertical = cut hole(d: 6, depth: 30) on body.top
+  cross    = cut hole(d: 4) on body.side(-x) at {y: 0, z: 20} through
+}

@@ -1,0 +1,7 @@
+design funnel "Small funnel for filling a water bottle"
+// Needs: spout fits a 22+ mm bottle neck (spout OD 20), wide top d80 for pouring,
+// walls 1.6 mm, open both ends, one solid, stands upright on z=0 spout end.
+part funnel material PETG {
+  body = revolve(polygon([0, 0], [10, 0], [10, 28], [40, 68], [40, 72], [0, 72]))
+  walls = shell body.top, body.bottom 1.6
+}

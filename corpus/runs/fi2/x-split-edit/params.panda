@@ -1,0 +1,27 @@
+// Shared sizes for the sensor box, its lid and the board.
+
+param board_l  = 65  in 30..80   @user
+param board_w  = 45  in 20..60   @user
+param wall     = 2   in 1.6..4
+param floor_t  = 2   in 1.6..4
+param height   = 18  in 10..40
+param corner_r = 3   in 1..6
+param post_h   = 4   in 2..8
+param lid_t    = 3.5 in 2..5
+param cable_d  = 12  in 4..20    // round cable hole in the -x wall
+let board_mid = floor_t + post_h + 0.8   // mid-height of the 1.6 mm board
+param lid_round  = 1.5 in 0..1.7   // top edge of the lid; the corner screw holes limit it to < 1.8
+param base_round = 2.5 in 0..3     // bottom edge of the box; keep the floor/wall corner >= 1.6 mm thick
+param reveal     = 0.6 in 0..1     // bevel on both sides of the lid joint
+
+let outer = size(board_l + 2*wall + 6, board_w + 2*wall + 6)
+let holes = corners(board_l - 6, board_w - 6)
+param vent_w = 2   in 1.5..3     // slot width: narrow enough to keep fingers and screws out
+param vent_l = 30  in 10..40     // slot length, along y
+let vent_pitch = vent_w + 2.5    // 2.5 mm bars between slots
+let vent_pts = [{x: -16}, {x: -16 - vent_pitch}, {x: -16 - 2*vent_pitch},
+                {x: 16},  {x: 16 + vent_pitch},  {x: 16 + 2*vent_pitch}]
+param tab_out = 12  in 10..20    // how far each mounting tab sticks out past the box end
+param tab_w   = 20  in 14..40    // tab width, along y
+param tab_t   = 4   in 3..6      // tab thickness: holds a 4 mm countersunk head (2.6 mm deep)
+let lid_holes = corners(outer.x - 2*wall - 2, outer.y - 2*wall - 2)   // in the cavity's corners

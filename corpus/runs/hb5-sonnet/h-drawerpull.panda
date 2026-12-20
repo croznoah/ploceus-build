@@ -1,0 +1,19 @@
+// Drawer pull, screws 96 mm apart, screwed in from behind (through the drawer front).
+// Needs: M4 screws at 96 mm; legs' bottom face sits on drawer front (z=0);
+// finger gap >= 25 mm under the bar; legs thick enough around M4 tap hole; one solid.
+design drawer_pull "Drawer pull handle, 96 mm centres"
+
+param spacing = 96 in 64..160
+param leg_d   = 12 in 10..16
+param gap     = 28 in 25..40      // finger room between drawer and bar
+param screw_depth = 14 in 8..20
+
+let xs = [{x: -spacing/2, y: 0}, {x: spacing/2, y: 0}]
+
+part pull material PETG {
+  legs   = cylinder(d: leg_d, h: gap + leg_d/2) at [{x: -spacing/2, y: 0, z: 0}, {x: spacing/2, y: 0, z: 0}]
+  bar    = add cylinder(d: leg_d, h: spacing + leg_d) at {x: -spacing/2 - leg_d/2, y: 0, z: gap + leg_d/2} along +x
+  screws = cut hole(M4 tap, depth: screw_depth) on legs.bottom
+}
+
+check single_solid(pull)

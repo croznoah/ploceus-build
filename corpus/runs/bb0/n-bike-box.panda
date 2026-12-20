@@ -1,0 +1,81 @@
+design bike_telemetry_box "Telemetry box for a 31.8 mm downtube: ESP32 + 600 mAh LiPo + IMU, sliding door"
+
+// Requirements
+// - Sits on a 31.8 mm downtube (axis along x here), cradle matches the tube, 2 cable-tie lugs per side.
+// - ESP32 devkit 52 x 28 (assumed: no header pins sticking out below, 3 mm under for solder), USB at the -x end, opening in wall.
+// - LiPo 603040 (600 mAh) ~ 6.5 x 31 x 41 mm envelope sits ON TOP of the ESP on side ledges, so it lifts straight out of the open top.
+// - IMU (GY-521, 21 x 16) screwed to 4 posts beside the ESP.
+// - Door slides out along +x in grooves to expose the whole cavity; pull riser; small detent bump holds it shut.
+// - Walls >= 1.6, prints without supports except the cradle (print upside down not required: cradle is a shallow arc).
+
+param tube_d = 31.8
+param wall   = 3.6
+let xi = 78
+let yi = 40
+let zb = 9.9                       // underside of box (6 mm into the tube arc)
+let zf = tube_d / 2 + 0.2 + 2.2    // cavity floor
+let zc = zf + 18.5                 // cavity ceiling = groove floor
+let zt = zc + 3 + 2.2            // top of box
+let xe = xi / 2 + 6                // +x end of box (6 mm end wall: the door screw bites into it)
+let ex = -11.5                     // ESP centre x
+let bx = -12.5                     // battery centre x
+
+part tube reference {
+  pipe = cylinder(d: tube_d, h: 200) at {x: -100, y: 0, z: 0} along +x
+}
+
+part esp reference {
+  pcb    = box(52, 28, h: 1.6) at {x: ex, y: 0, z: zf + 3}
+  module = add box(18, 25.5, h: 3.3) on pcb.top at {x: ex + 8, y: 0}
+  usb    = add box(8, 7.5, h: 2.5) on pcb.top at {x: ex - 26 + 3, y: 0}
+}
+
+part battery reference {
+  cell = box(41, 31, h: 6.5) at {x: bx, y: 0, z: zf + 10.5}
+}
+
+part imu reference {
+  pcb   = box(21, 16, h: 1.6) at {x: 28, y: 0, z: zf + 3}
+  chip  = add box(4, 4, h: 1) on pcb.top
+  holes = cut hole(d: 2.2) on pcb.top at [{x: 19.5, y: -6}, {x: 19.5, y: 6}, {x: 36.5, y: -6}, {x: 36.5, y: 6}] through
+}
+
+part body material PETG {
+  shell   = box(xi + wall + 6, yi + 2 * wall, h: zt - zb) at {x: (6 - wall) / 2, y: 0, z: zb}
+  cavity  = cut box(xi, yi, h: zc - zf) at {x: 0, y: 0, z: zf}
+  groove  = cut box(xi + 7, yi + 4, h: 3) at {x: (xe + 1 - xi / 2) / 2, y: 0, z: zc}
+  opening = cut box(xi + 7, yi, h: zt - zc) at {x: (xe + 1 - xi / 2) / 2, y: 0, z: zc + 2.5}
+  cradle  = cut cylinder(d: tube_d + 0.4, h: 200) at {x: -100, y: 0, z: 0} along +x
+  lugs    = add box(10, 7.6, h: 9) at [{x: -20, y: 27.3, z: zb}, {x: 20, y: 27.3, z: zb}, {x: -20, y: -27.3, z: zb}, {x: 20, y: -27.3, z: zb}]
+  ties    = cut box(5.6, 2.6, h: 12) at [{x: -20, y: 27.3, z: zb - 1}, {x: 20, y: 27.3, z: zb - 1}, {x: -20, y: -27.3, z: zb - 1}, {x: 20, y: -27.3, z: zb - 1}]
+  esp_posts = add cylinder(d: 5, h: 3) on cavity.floor at [{x: ex - 23.5, y: -10}, {x: ex - 23.5, y: 10}, {x: ex + 23.5, y: -10}, {x: ex + 23.5, y: 10}]
+  esp_guides = add box(6, 5.7, h: 5) on cavity.floor at [{x: ex - 15, y: 17.15}, {x: ex + 15, y: 17.15}, {x: ex - 15, y: -17.15}, {x: ex + 15, y: -17.15}]
+  esp_stop = add box(1.7, 16, h: 4) on cavity.floor at {x: 15.65, y: 0}
+  imu_posts = add cylinder(d: 4.8, h: 3) on cavity.floor at imu.holes
+  imu_pilots = cut hole(M2 tap, depth: 3) on imu_posts.top
+  ledges  = add box(45, 5.8, h: 2) at [{x: bx, y: 17.1, z: zf + 8.5}, {x: bx, y: -17.1, z: zf + 8.5}]
+  stops   = add box(1.7, 5.8, h: 3) at [{x: bx - 21.6, y: 17.1, z: zf + 10.5}, {x: bx + 21.6, y: 17.1, z: zf + 10.5}, {x: bx - 21.6, y: -17.1, z: zf + 10.5}, {x: bx + 21.6, y: -17.1, z: zf + 10.5}]
+  usb_port = cut box(x: wall + 2, y: 12, z: 7) at {x: -xi / 2 - wall / 2, y: 0, z: zf + 3 + 1.6 + 1.25 - 3.5}
+  screw_hole = cut hole(M2 tap, depth: 5.5) on groove.floor at {x: xe - 3, y: 0}
+}
+
+part door material PETG {
+  plate = box(xe + 3 - (-xi / 2 + 0.2), yi + 4 - 0.5, h: 2.4) at {x: (xe + 3 + (-xi / 2 + 0.2)) / 2, y: 0, z: zc + 0.3}
+  pull  = add box(2.4, 24, h: 9) at {x: xe + 3 - 1.2, y: 0, z: zc + 0.3}
+  screw = cut hole(M2 clearance) on plate.top at {x: xe - 3, y: 0} through
+}
+
+assembly {
+  door slide +x range [0, 75]  "slides out to open the battery bay"
+}
+
+hardware M2x8 x1 at door.screw "latches the door shut"
+
+check single_solid(body, door)
+check min_wall(body) >= 1.6
+check gap(body, door) >= 0.2
+check volume(body.cavity) >= 50 ml
+check width(body) <= 90
+check height(body.usb_port) >= 7
+check volume(battery.cell) >= 8 ml
+check looks("a compact rounded-rectangle box clamped on a tube with four tie lugs and a sliding door on top", seen: "plain rectangular box on the tube, two tie lugs each side, flat sliding door with pull tab at the +x end; boxy, not rounded")

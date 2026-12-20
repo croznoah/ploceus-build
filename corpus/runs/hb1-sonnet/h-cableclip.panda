@@ -1,0 +1,15 @@
+design cable_clip "Under-desk clip for three USB cables, taped on top"
+
+param pitch = 11 in 9..14
+param cable_d = 5 in 3..7
+param snap = 3.6 in 2.5..5
+param depth = 16 in 10..30
+
+let xs = [{x: -pitch}, {x: 0}, {x: pitch}]
+
+part clip material PETG {
+  body    = box(2*pitch + cable_d + 7, depth, h: 9)
+  flange  = add rounded_plate(2*pitch + cable_d + 19, depth + 8, t: 2, r: 3) on body.top
+  chan    = cut hole(d: cable_d) at [{x: -pitch, y: 0, z: 4.5}, {x: 0, y: 0, z: 4.5}, {x: pitch, y: 0, z: 4.5}] along +y through
+  opening = cut box(snap, depth, h: 4.5) on body.bottom at xs
+}

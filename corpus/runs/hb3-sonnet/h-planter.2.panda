@@ -1,0 +1,23 @@
+design planter "Small planter pot with saucer"
+// Needs: pot ~90 mm top dia, drainage hole, stands in saucer on feet so water can drain,
+// saucer clearance 2 mm per side, walls >= 2.4, prints as separate solids.
+param pot_d = 90 in 60..140
+param pot_h = 80 in 50..120
+param wall = 3 in 2..5
+param floor_t = 5 in 3..8
+param foot_h = 3 in 2..6
+param sauc_floor = 3 in 2..5
+
+part pot material PETG {
+  body = cylinder(d: pot_d, h: pot_h) at {x: 0, y: 0, z: sauc_floor + foot_h}
+  cavity = cut pocket(inset: wall, depth: pot_h - floor_t) on body.top
+  drain = cut hole(d: 10, depth: floor_t) on cavity.floor through
+  feet = add cylinder(d: 10, h: foot_h) on body.bottom at corners(50, 50)
+}
+
+part saucer material PETG {
+  base = cylinder(d: pot_d + 14, h: 14)
+  dish = cut pocket(inset: 3, depth: 14 - sauc_floor) on base.top
+}
+
+check single_solid(pot, saucer)

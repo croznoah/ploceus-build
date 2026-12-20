@@ -1,0 +1,12 @@
+design small_box "Open-top box 60 x 40 x 25"
+
+param length = 60 in 20..200
+param width  = 40 in 20..200
+param height = 25 in 10..100
+param corner_r = 2 in 0.5..10
+param wall = 2.5 in 1..5
+
+part box material PETG {
+  body  = rounded_box(size(length, width), h: height, r: corner_r)
+  walls = shell body.top wall
+}

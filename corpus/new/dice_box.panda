@@ -1,0 +1,16 @@
+design dice_box "Box for a set of dice with a sliding lid in grooves"
+param l = 80 in 60..120
+param w = 50 in 40..80
+param h = 30 in 22..45
+
+part box material PLA {
+  body   = box(l, w, h: h)
+  well   = cut pocket(inset: 2.4, depth: h - 2.4 - 3) on body.top
+  groove = cut box(l - 2.4, w - 2.4, h: 1.6) at {x: 1.2, y: 0, z: h - 2.6}
+  mouth  = cut box(2.4, w - 4.8, h: 3) at {x: l / 2 - 1.2, y: 0, z: h - 3}
+}
+part lid material PLA {
+  slide = box(l - 3, w - 3, h: 1.2) at {x: 1.5, y: 0, z: h - 2.4}
+}
+check single_solid(box, lid)
+check gap(box, lid) >= 0.15

@@ -1,0 +1,40 @@
+design sensor_box "Box for a 50 x 50 mm board, M3 holes on a 42 mm square, lid with vents"
+
+// Requirements:
+// - board 50x50x1.6, M3 holes on 42 mm square -> M3 posts under it, board rests on posts
+// - cavity wider along x so M2.5 lid-screw bosses sit beside the board (not under its corners)
+// - lid with vent slots over the board, screws from the top into M2.5 bosses
+// - rubber foot recesses under the box; walls >= 2; prints as separate solid parts
+
+use "lib/common.panda"
+
+param wall    = 2   in 1.6..4
+param floor_t = 2.5 in 2..4
+param height  = 20  in 15..40
+param post_h  = 5   in 3..10
+param lid_t   = 2   in 1.6..4
+let board = 50
+let hole_sq = 42
+let inner = size(62, 52)
+let outer = size(inner.x + 2*wall, inner.y + 2*wall)
+let lid_screws = [{x: -28.5, y: 0}, {x: 28.5, y: 0}]
+
+part board_ref reference {
+  pcb = box(board, board, h: 1.6) at {x: 0, y: 0, z: floor_t + post_h}
+}
+
+part box material PETG {
+  body   = rounded_box(outer, h: height, r: 3)
+  cavity = cut pocket(inset: wall, depth: height - floor_t, r: 1) on body.top
+  posts  = add boss_m3(h: post_h, d: 6.5, pilot: 6) on cavity.floor at corners(hole_sq, hole_sq)
+  bosses = add boss_m25(h: height - floor_t, d: 5.5, pilot: 8) on cavity.floor at lid_screws
+  feet   = cut foot_recess(d: 10, depth: 1) on body.bottom at corners(outer.x - 14, outer.y - 14)
+}
+
+part lid material PETG {
+  plate  = rounded_plate(outer, t: lid_t, r: 3) at {x: 0, y: 0, z: height}
+  screws = cut hole(M2.5 clearance) on plate.top at lid_screws through
+  vents  = cut vent_grille(n: 7, l: 24, w: 2.5, pitch: 5, t: lid_t) on plate.top
+}
+
+check single_solid(box, lid)

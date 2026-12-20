@@ -1,0 +1,40 @@
+design box "Enclosure base: posts under the board's holes, a cut for its USB plug, nuts for the lid screws"
+use "../params.panda"
+include "pcb.panda"          // the board it holds
+
+param side_vents = 7     in 3..9
+
+// Side vents run from 3.5 mm over the standoffs to 4.5 mm under the rim; the vent outline is
+// drawn about the side face's centre (half the box height), so it is moved up by vent_dz.
+let vent_lo = lift + 3.5
+let vent_hi = box_h - 4.5
+let vent_l  = vent_hi - vent_lo
+let vent_dz = (vent_lo + vent_hi)/2 - box_h/2
+
+part box material PLA {
+  body   = rounded_box(inner + 2*wall, h: box_h, r: corner_r)
+  cavity = cut pocket(inset: wall, depth: box_h - floor_t, r: corner_r - wall) on body.top
+  posts  = add cylinder(d: 7, h: standoff_h) on cavity.floor at pcb.mount
+  pilots = cut hole(M3 tap printed, depth: standoff_h + 0.6) on posts.top
+  usb    = cut slot(12.5, 7) on body.side(-x) at pcb.usb_c through wall
+  vents  = cut polygon([0, vent_dz - vent_l/2], [vent_w/2, vent_dz - vent_l/2 + vent_w/2],
+             [vent_w/2, vent_dz + vent_l/2 - vent_w/2], [0, vent_dz + vent_l/2],
+             [-vent_w/2, vent_dz + vent_l/2 - vent_w/2], [-vent_w/2, vent_dz - vent_l/2 + vent_w/2])
+             on body.side(+y) at row(side_vents, vent_pitch) through wall    // none at the front: the catch is there
+  // Hinge knuckles behind the back wall, on arms under the lid; the pin goes in from the end.
+  knuckles = add cylinder(d: 7, h: 12) at [{x: -out_x/2 + 4, y: hinge_y, z: hinge_z}, {x: out_x/2 - 16, y: hinge_y, z: hinge_z}] along +x
+  arms   = add box(12, 7, h: 2) at [{x: -out_x/2 + 10, y: out_y/2 + 3, z: box_h - 2}, {x: out_x/2 - 10, y: out_y/2 + 3, z: box_h - 2}]
+  bore   = cut hole(d: 3.4, depth: out_x) at {x: -out_x/2, y: hinge_y, z: hinge_z} along +x
+  // Catch ridge on the front wall: flat underside holds the hook, sloped top lets it ride up.
+  ridge  = add box(catch_w, 2, h: 1) on body.side(-y) at {x: 0, z: ridge_z + 1}
+  lead   = chamfer edges(ridge.side(+z), ridge) 0.9
+  foot   = chamfer body.bottom.edges 0.6
+}
+
+part pin material PLA {                       // printed separately, pushed in from the end
+  rod    = cylinder(d: 3, h: out_x - 8) at {x: -out_x/2 + 4, y: hinge_y, z: hinge_z} along +x
+}
+
+check single_solid(box)
+check min_wall(box) >= 1.6
+require top_clear >= 1.5 @user

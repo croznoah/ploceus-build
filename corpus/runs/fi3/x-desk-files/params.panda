@@ -1,0 +1,23 @@
+// Shared sizes: tray, sockets and the one plug every module uses
+param fit     = 0.25 in 0.2..0.5   // clearance per side, plug in socket
+param plug_d  = 16 in 10..24
+param plug_h  = 7 in 4..9
+param pitch_x = 60 in 40..70       // socket spacing along x
+param pitch_y = 60 in 40..70       // socket spacing along y
+let tray_l = 200
+let tray_w = pitch_y + 52          // 22 mm cup radius + margin beyond the outer socket row
+let tray_h = 12
+let sock_depth = 9
+let c1 = -1.5 * pitch_x
+let c2 = -0.5 * pitch_x
+let c3 = 0.5 * pitch_x
+let c4 = 1.5 * pitch_x
+let r1 = -0.5 * pitch_y
+let r2 = 0.5 * pitch_y
+let sock_pts = [{x: c1, y: r1}, {x: c2, y: r1}, {x: c3, y: r1}, {x: c4, y: r1}, {x: c1, y: r2}, {x: c2, y: r2}, {x: c3, y: r2}, {x: c4, y: r2}]
+
+// the plug: stands out of a face; modules put it on their bottom face
+component plug() {
+  stem = cylinder(d: plug_d, h: plug_h)
+  tip  = chamfer stem.top.edges 1
+}

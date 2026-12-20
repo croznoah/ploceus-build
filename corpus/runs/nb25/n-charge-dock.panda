@@ -1,0 +1,33 @@
+design charge_dock "Nightstand dock: phone (USB-C) and earbuds case (USB-C), cables out the back"
+
+// Requirements
+// - phone (75 x 9 x 150 incl. case) stands leaning back ~20 deg, screen facing the user (-y)
+// - phone USB-C at its bottom centre reachable by a cable coming up through the floor
+// - earbuds case (45 x 61 x 22) lies in a pocket beside it, its USB-C on the rear (+y) face
+// - both cables leave through the back; stable; walls >= 1.6
+
+param lean = 20 in 10..30
+
+part dock material PETG {
+  body   = rounded_box(150, 90, h: 56, r: 6)
+  slot   = cut box(80, 11, depth: 24) on body.top at {x: -30, y: 12} tilt lean toward -y
+  well   = cut box(18, 16, depth: 31) on slot.floor at {x: -30}
+  chan   = cut box(14, 9, depth: 62) on body.side(+y) at {x: -30, z: 9}
+  pocket = cut box(48, 64, depth: 14) on body.top at {x: 47, y: 0}
+  notch  = cut box(20, 14, depth: 14) on body.top at {x: 47, y: 38}
+}
+
+part phone reference {
+  ph  = box(75, 9, h: 150) on dock.slot.floor at {x: -30}
+  usb = cut port(9, 3.2) on ph.bottom
+}
+
+part buds reference {
+  case = box(45, 61, h: 22) at {x: 47, y: 0, z: 42}
+  usb2 = cut port(9, 3.2) on case.side(+y) at {z: 53}
+}
+
+check single_solid(dock)
+check min_wall(dock) >= 1.6
+check tip_angle(dock, with: phone) >= 10 deg
+check plugs_in(phone.usb)

@@ -1,0 +1,13 @@
+design shaft_collar "Shaft collar with M5 set screw"
+
+param od     = 30 in 20..60
+param bore_d = 12 in 4..25
+param len    = 12 in 8..30
+
+part collar material steel {
+  body      = cylinder(d: od, h: len)
+  bore      = cut hole(d: bore_d) on body.top through
+  set_screw = cut hole(M5 tap) on body.side at {angle: 0, z: len/2} through wall
+}
+
+check single_solid(collar)

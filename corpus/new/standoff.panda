@@ -1,0 +1,10 @@
+design standoff "Hex standoff for circuit boards with tapped ends"
+param h  = 12 in 5..30
+param af = 6  in 5..8
+
+part standoff material PETG {
+  body = hex(af: af, h: h)
+  top  = cut hole(M3 tap, depth: 5) on body.top
+  bot  = cut hole(M3 tap, depth: 5) on body.bottom
+}
+check single_solid(standoff)

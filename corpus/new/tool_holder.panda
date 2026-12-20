@@ -1,0 +1,12 @@
+design tool_holder "Wall strip for screwdrivers: holes through a shelf on a back plate"
+param n     = 6  in 3..10
+param pitch = 22 in 16..30
+param hole_d = 9 in 6..14
+
+part holder material PETG {
+  back   = box(n * pitch + 10, 5, h: 50) at {x: 0, y: 2.5, z: 0}
+  shelf  = add box(n * pitch + 10, 35, h: 8) at {x: 0, y: 5 + 17.5 - 0.5, z: 30}
+  holes  = cut hole(d: hole_d) on shelf.top at row(n, pitch, from: shelf.side(-x) + pitch / 2 + 5) through
+  screws = cut hole(M4 countersunk) on back.side(+y) at [{x: -n * pitch / 2, z: 12}, {x: n * pitch / 2, z: 12}] through
+}
+check single_solid(holder)

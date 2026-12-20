@@ -1,0 +1,14 @@
+design phone_stand "Landscape phone stand, 65 deg viewing angle"
+// Needs: phone ~160 x 78 x 10 mm (up to 12 with case) in landscape, long edge down
+// - leans back 65 deg from the desk; lip holds bottom edge; cable can pass (open sides)
+// - stable: base extends 45 mm in front and 60 behind; prints as one solid
+
+param width = 120 in 80..160
+
+part stand material PETG {
+  body = polygon([-45, 0], [60, 0], [60, 8], [8.8, 8], [43.2, 81.6], [36, 85], [0, 8], [-11, 8], [-11, 18, 1], [-16, 18, 1], [-16, 8], [-45, 8], h: width, r: 0.5) at {x: width/2, y: 0, z: 0} along -x
+}
+
+part phone reference {
+  ph = box(160, 78, h: 10) on stand.body.side(6) at {z: 43.6}
+}

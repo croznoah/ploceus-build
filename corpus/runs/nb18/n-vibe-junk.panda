@@ -1,0 +1,26 @@
+design desk_organizer "Desk organizer: notes, AirPods case, pens, cables, small items"
+
+// Requirements:
+// - sticky note pad (76x76) pocket, with finger room
+// - AirPods case (~54x46x21) pocket, snug with clearance
+// - pen cup, deep
+// - cable pocket with a notch so cables can pass over the front wall
+// - small-items pocket (clips, USB sticks)
+// - walls >= 1.6, one solid, stable on desk
+
+param h = 70 in 50..90
+
+part org material PETG {
+  body    = rounded_box(size(180, 120), h: h, r: 6)
+  notes   = cut box(82, 82, depth: h - 6) on body.top at {x: -45, y: -8}
+  airpods = cut box(56, 48, depth: 32) on body.top at {x: 28, y: -32}
+  cables  = cut box(28, 46, depth: h - 10) on body.top at {x: 72, y: -32}
+  notch   = cut box(14, 6, depth: 30) on body.top at {x: 72, y: -57}
+  pens    = cut box(40, 40, depth: h - 8) on body.top at {x: 62, y: 30}
+  small   = cut box(36, 40, depth: 40) on body.top at {x: 19, y: 30}
+  soft    = fillet outside 1
+}
+
+check min_wall(org) >= 1.6
+check single_solid(org)
+check height(org) <= 90

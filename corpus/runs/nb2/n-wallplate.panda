@@ -1,0 +1,17 @@
+design wall_plate "Cover plate 120 x 80 x 3 for a wall hole"
+
+// Needs: 120x80x3 plate, rounded corners, two countersunk screw holes 100 mm apart,
+// screws go in from the visible front (+z face); stays one solid.
+
+param w = 120 in 60..200
+param d = 80 in 40..150
+param t = 3 in 2..6
+param spacing = 100 in 40..110
+
+part plate material PETG {
+  body   = rounded_plate(w, d, t: t, r: 6)
+  screws = cut hole(M4 countersunk) on body.top at [{x: -spacing/2, y: 0}, {x: spacing/2, y: 0}] through
+}
+
+check single_solid(plate)
+check min_wall(plate) >= 1.6

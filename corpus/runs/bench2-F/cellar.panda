@@ -1,0 +1,27 @@
+design salt_cellar "Salt cellar with captured sliding lid"
+// Form: a plain soft box whose lid is a tongue-and-block slab riding in side-wall grooves; a ribbed tab beyond the open front is the thumb grip.
+// Needs: >=70 ml under lid; lid captured vertically by wall ledges; slides out +y fully; <105 mm; closed pose shown.
+let wall = 3.5
+let W = 60
+let D = 56
+let H = 42
+part box material PETG {
+  body = box(W, D, h: H)
+  cavity = cut pocket(inset: wall, depth: H - 2.5) on body.top
+  grooves = cut box(x: 1.8, y: 53.5, z: 2.8) at [{x: 27.4, y: 2.25, z: 36}, {x: -27.4, y: 2.25, z: 36}]
+  front = cut box(x: 53, y: 4.5, z: 7) at {x: 0, y: 26.5, z: 36}
+}
+part lid material PETG {
+  tongue = box(56.1, 60.3, h: 2.4) at {x: 0, y: 5.85, z: 36.2}
+  block = add box(52.5, 48.2, h: 3.4) on tongue.top at {y: 0}
+  rib1 = add box(30, 2, h: 2) on tongue.top at {y: 30}
+  rib2 = add box(30, 2, h: 2) on tongue.top at {y: 26}
+}
+assembly {
+  lid slide +y range [0, 70]
+}
+check single_solid(box)
+check single_solid(lid)
+check volume(box.cavity) >= 70 ml
+check gap(lid, box) >= 0.2
+check height(box) <= 105

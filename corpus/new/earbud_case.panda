@@ -1,0 +1,14 @@
+design earbud_case "Round pill case for earbuds: a base and a screw-free push lid"
+param d = 50 in 35..70
+param h = 25 in 18..35
+
+part base material PLA {
+  body   = cylinder(d: d, h: h)
+  well   = cut cylinder(d: d - 4, h: h - 2) on body.top
+}
+part lid material PLA {
+  cap    = cylinder(d: d, h: 2) at {x: 0, y: 0, z: h + 0.2}
+  plug   = add tube(od: d - 4.4, id: d - 7, h: 5) on cap.bottom
+}
+check single_solid(base, lid)
+check gap(base, lid) >= 0.15

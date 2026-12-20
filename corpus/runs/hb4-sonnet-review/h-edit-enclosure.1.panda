@@ -1,0 +1,58 @@
+// A two-part box for a 65 x 45 mm sensor board, using only features built today.
+
+design sensor_box "Box for a 65 x 45 mm sensor board"
+
+param board_l  = 65  in 30..80   @user
+param board_w  = 45  in 20..60   @user
+param wall     = 2   in 1.6..4
+param floor_t  = 2   in 1.6..4
+param height   = 18  in 10..40
+param corner_r = 5  in 1..6
+param post_h   = 4   in 2..8
+
+let outer = size(board_l + 2*wall + 10, board_w + 2*wall + 10)
+let holes = corners(board_l - 6, board_w - 6)       // board mounting holes, 3 mm in from its corners
+let lid_pts = corners(board_l + 5, board_w + 5)     // lid screws: corner bosses in the 5 mm gap beside the board
+let ear_x = board_l/2 + wall + 5 + 6.5               // wall-mount ear centre: 14 mm ear overlapping the wall by 0.5 mm
+let lip_t = 1.5                                     // locating lip thickness
+let lip_gap = 0.3                                    // lip clearance to the inner wall
+
+// Requirements:
+// - 65 x 45 mm board on 4 M2 posts (hole 3 mm in from each corner), 2.5 mm clearance round it.
+// - Lid is held by 4 M2 screws into full-height corner bosses (they end at the lid underside, z = 18).
+// - Lid has a lip on its underside that fits inside the walls (0.3 mm clearance) to locate it.
+// - Cable slot in the -x wall; M3 mounting hole in the floor.
+// - Lid window 20 x 10 mm over the board centre: for viewing/reaching a sensor or LED. Remove if not needed.
+// - Wall mounting: back (z = 0) against the wall; two 14 x 14 x 3 mm ears at the -x/+x sides take M4 countersunk screws from the front, in the open outside the box.
+// - Lid has 12 vent slots clear of window, screws and lip.
+// - Rounded corners and edges; prints as separate box and lid, each flat side down.
+
+part box material PETG {
+  body   = rounded_box(outer, h: height, r: corner_r)
+  foot   = fillet body.bottom.edges 1.5
+  rim    = fillet body.top.edges 0.8
+  cavity = cut pocket(inset: wall, depth: height - floor_t, r: corner_r - wall) on body.top
+  posts  = add cylinder(d: 6, h: post_h) on cavity.floor at holes
+  pilots = cut hole(M2 tap, depth: post_h + 1) on posts.top
+  bosses = add cylinder(d: 6, h: height - floor_t) on cavity.floor at lid_pts
+  lid_pilots = cut hole(M2 tap, depth: 8) on bosses.top
+  ears   = add box(14, 14, h: 3) at [{x: ear_x, y: 0, z: 0}, {x: -ear_x, y: 0, z: 0}]
+  wall_screws = cut hole(M4 countersunk) on ears.top through
+  cable  = cut slot(10, 5) on body.side(-x) at {z: floor_t + post_h + 4} through wall
+  mount  = cut hole(M3 clearance) on cavity.floor at {x: 0, y: 0} through
+}
+
+part lid material PETG {
+  plate  = rounded_plate(outer, t: 2, r: corner_r) at {x: 0, y: 0, z: height}
+  edge   = fillet plate.top.edges 0.8
+  lip_long  = add box(board_l - 15, lip_t, h: 2) on plate.bottom at [{y: board_w/2 + 5 - lip_gap - lip_t/2}, {y: -(board_w/2 + 5 - lip_gap - lip_t/2)}]
+  lip_short = add box(lip_t, board_w - 15, h: 2) on plate.bottom at [{x: board_l/2 + 5 - lip_gap - lip_t/2}, {x: -(board_l/2 + 5 - lip_gap - lip_t/2)}]
+  screws = cut hole(M2 clearance) on plate.top at lid_pts through
+  window = cut box(20, 10) on plate.top through
+  vents_in  = cut slot(14, 3) on plate.top at grid(3, 2, 22, 22) through
+  vents_out = cut slot(14, 3) on plate.top at grid(3, 2, 22, 32) through
+}
+
+check single_solid(box, lid)
+check fits_bed(box, lid, bed: size(220, 220, 250))
+require wall >= 1.6

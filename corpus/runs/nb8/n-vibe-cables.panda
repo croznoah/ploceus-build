@@ -1,0 +1,21 @@
+design cable_clip "Snap-in cable organiser for the back of a TV"
+// Needs: holds 5 cables (power 7 mm, HDMI 6-7 mm) in a row, cables run vertically
+// down the TV back; each snaps in through a narrower slot and stays;
+// back face (y = -7) is stuck to the TV/wall with tape; 2 screw holes as option;
+// walls >= 1.6 mm; prints as one solid.
+
+param n_pitch = 14 in 11..20
+param cable_d = 8 in 5..12
+param neck    = 5.5 in 3..9
+
+let xs = [{x: -2*n_pitch}, {x: -n_pitch}, {x: 0}, {x: n_pitch}, {x: 2*n_pitch}]
+
+part clip material PETG {
+  body  = rounded_box(size(5*n_pitch + 10, 16), h: 12, r: 3)
+  bores = cut cylinder(d: cable_d, h: 12) on body.top at xs through
+  necks = cut box(neck, 10, h: 12) on body.top at [{x: -2*n_pitch, y: 6}, {x: -n_pitch, y: 6}, {x: 0, y: 6}, {x: n_pitch, y: 6}, {x: 2*n_pitch, y: 6}] through
+}
+
+check single_solid(clip)
+check min_wall(clip) >= 1.6
+check neck < cable_d

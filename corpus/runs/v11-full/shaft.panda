@@ -1,0 +1,16 @@
+design shaft "Turned steel shaft, stepped 20/12 mm"
+
+param d_big   = 20 in 10..40
+param l_big   = 30 in 10..80
+param d_small = 12 in 6..18
+param l_small = 25 in 10..80
+
+let r1 = d_big / 2
+let r2 = d_small / 2
+
+part shaft material Steel {
+  body    = revolve(polygon([0, 0], [r1, 0], [r1, l_big], [r2, l_big], [r2, l_big + l_small], [0, l_big + l_small]))
+  bore    = cut hole(d: 5, depth: 8) on body.side(5)
+  end_big = chamfer edges(body.side(1), body.side(2)) 1
+  end_thin = chamfer edges(body.side(5), body.side(4)) 1
+}

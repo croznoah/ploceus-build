@@ -1,0 +1,39 @@
+design salt_cellar "Salt cellar with captured sliding lid (fit prototype)"
+// Form: a squat block; the lid is a T-section tongue running in grooves cut into the side walls,
+// so it cannot lift, and slides out the front (+y) through a notch. Thumb dent on lid, near the front.
+// Needs: >=70 ml below lid, <105 mm all round, lid captured vertically, removable, shown closed.
+
+param w = 66 in 50..100
+param d = 60 in 50..100
+param h = 34 in 30..100
+param wall = 4
+param floor_t = 4
+param c = 0.2
+let gz = h - 4            // groove bottom
+let iw = w - 2*wall       // inner width
+let ll = d - wall - c     // lid length
+
+part box material PETG {
+  body    = box(w, d, h)
+  cavity  = cut pocket(inset: wall, depth: h - floor_t) on body.top
+  grooves = cut box(x: iw + 3.2, y: d, z: 2.6) at {x: 0, y: 4, z: gz}
+  notch   = cut box(x: iw, y: wall + 2, z: 4) at {x: 0, y: d/2 - wall/2, z: gz}
+}
+
+part lid material PETG {
+  tongue = box(x: iw + 3.2 - 2*c, y: ll, z: 2.2) at {x: 0, y: (wall + c)/2, z: gz + c}
+  cap    = add box(x: iw - 2*c, y: ll, z: 1.6) at {x: 0, y: (wall + c)/2, z: gz + c + 2.2}
+  grip   = cut cylinder(d: 18, h: 1.2) on cap.top at {y: 16}
+}
+
+assembly {
+  lid slide +y range [0, 70]  "lid slides out the front"
+}
+
+check single_solid(box, lid)
+check volume(box.cavity) >= 70 ml
+check iw * (d - 2*wall) * (gz - floor_t) >= 70000 mm3   // room below the lid's underside
+check height(box) <= 105
+check depth(box) <= 105
+check width(box) <= 105
+check gap(box, lid) >= 0.1

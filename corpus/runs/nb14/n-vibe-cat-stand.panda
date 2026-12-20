@@ -1,0 +1,25 @@
+design cat_stand "Cat phone stand"
+// Needs: holds a phone (up to 78 x 10 mm incl. case) leaning back ~20 deg;
+// cat face on the front (eyes, nose, whiskers), ears and tail; charging cable passes through floor hole;
+// stable (heavy low body, phone leans over the middle); prints as one solid.
+
+part cat material PLA {
+  body  = rounded_box(110, 70, h: 35, r: 12)
+  slot  = cut slot(90, 19, depth: 20) on body.top at {y: 8}
+  cable = cut hole(d: 14, depth: 16) on body.bottom at {y: 8}
+  ear_l = add cone(24, 8, 22) on body.top at {x: -36, y: -22}
+  ear_r = add cone(24, 8, 22) on body.top at {x: 36, y: -22}
+  tail  = add cylinder(d: 12, h: 50) on body.top at {x: 46, y: 18}
+  tailtip = add sphere(d: 12) on tail.top
+  eyes  = cut hole(d: 8, depth: 1.5) on body.side(-y) at [{x: -22, z: 22}, {x: 22, z: 22}]
+  nose  = add sphere(d: 7) on body.side(-y) at {x: 0, z: 15}
+  whisk = cut slot(16, 1.6, depth: 1.2) on body.side(-y) at [{x: -34, z: 12}, {x: 34, z: 12}]
+}
+
+part phone reference {
+  ph = box(78, 10, h: 150) at {x: 0, y: 4.8, z: 18.9} tilt 20 toward +y
+}
+
+check height(cat) <= 120
+check single_solid(cat)
+check tip_angle(cat, with: phone) >= 10 deg

@@ -1,0 +1,13 @@
+design sail_finial "Windswept sail finial, 65 mm tall, flat base"
+// Shape: billowed mainsail with pointed peak leaning downwind plus a small jib, on a flat plinth.
+// Needs: 65 mm tall, single solid, flat underside for later attachment, asymmetric outline.
+part f material PETG {
+  base = rounded_box(size(46,16), h: 5, r: 3)
+  main = add polygon([-8,0],[16,0],spline([10,22],[6,42]),[2,60.5],spline([-5,40],[-8,20]),h: 6) at {y: -3, z: 4.5} along +y
+  jib = add polygon([-22,0],[-11,0],[-6,36],spline([-19,18]),h: 4) at {y: -2, z: 4.5} along +y
+}
+check single_solid(f)
+check height(f) <= 65.01
+check height(f) >= 64.9
+check min_wall(f) >= 1.6
+check looks("a windswept sail: peaked mainsail leaning downwind with a small jib, asymmetric", seen: "front: tall peaked sail with curved edges leaning right, shorter jib at left; right: thin plate on a plinth")

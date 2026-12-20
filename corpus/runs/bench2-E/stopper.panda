@@ -1,0 +1,12 @@
+design stopper_top "Sculpted perfume stopper top (mockup)"
+
+// Form brief: a turned part. Flat foot, rapid taper to a narrow waist, then a
+// flared crown that swells out and rounds over at the top. Height 34 mm.
+// Requirements: height 34, flat foot, waist narrower than foot and crown, one solid.
+
+part stopper material PETG {
+  body = revolve(polygon([0, 0], [11, 0, 1], [11, 3, 1], [6, 7], [5, 12], [8, 18], [14, 25], [15.5, 29, 3], [11, 34, 2], [0, 34]))
+}
+
+check height(stopper) == 34
+check single_solid(stopper)

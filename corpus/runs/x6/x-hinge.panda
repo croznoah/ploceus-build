@@ -1,0 +1,30 @@
+design hinge_pair "Print-in-place hinge: two 40 x 30 x 3 leaves sharing one knuckle axis"
+
+param leaf_l   = 40  in 20..80
+param leaf_d   = 30  in 15..60
+param leaf_t   = 3   in 2..6
+param knuckle_d = 6  in 5..12
+param gap      = 0.4 in 0.2..1
+param hole_d   = 3   in 2..5
+param pin_d    = 2.6 in 1.5..4
+
+let seg    = (leaf_l - 2*gap) / 3
+let axis_z = leaf_t
+let x_a2   = leaf_l/2 - seg
+
+// Leaf A: outer knuckles, plate on the -y side of the axis (y = 0)
+part leaf_a material PETG {
+  knuckle_1 = cylinder(d: knuckle_d, h: seg) at {x: -leaf_l/2, y: 0, z: axis_z} along +x
+  plate     = add box(leaf_l, leaf_d, leaf_t) at {y: -leaf_d/2}
+  knuckle_2 = add cylinder(d: knuckle_d, h: seg) at {x: x_a2, y: 0, z: axis_z} along +x
+  pin_hole  = cut hole(d: hole_d) at {y: 0, z: axis_z} along +x through
+}
+
+// Leaf B: middle knuckle with pin, plate on the +y side of the axis
+part leaf_b material PETG {
+  knuckle = cylinder(d: knuckle_d, h: seg) at {x: -seg/2, y: 0, z: axis_z} along +x
+  plate   = add box(leaf_l, leaf_d, leaf_t) at {y: leaf_d/2}
+  pin     = add cylinder(d: pin_d, h: leaf_l - 2) at {x: -leaf_l/2 + 1, y: 0, z: axis_z} along +x
+}
+
+check single_solid(leaf_a, leaf_b)

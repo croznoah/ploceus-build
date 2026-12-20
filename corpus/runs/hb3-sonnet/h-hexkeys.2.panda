@@ -1,0 +1,17 @@
+design hexkey_stand "Desk stand for hex keys 1.5-10 mm"
+// Needs: 9 keys (1.5,2,2.5,3,4,5,6,8,10 AF) held upright, short arm down in a hole.
+// Hole d = across-corners (AF*1.155) + 0.4 clearance. 3 mm webs between holes, 4 mm end margins.
+// Heavy wide block (84 x 24 x 30) so it stands stably; holes 24 deep, 6 mm floor.
+
+part stand material PETG {
+  body = rounded_box(84, 24, h: 30, r: 3)
+  k1_5 = cut hole(d: 2.2, depth: 24) on body.top at {x: -36.9}
+  k2   = cut hole(d: 2.7, depth: 24) on body.top at {x: -31.45}
+  k2_5 = cut hole(d: 3.3, depth: 24) on body.top at {x: -25.45}
+  k3   = cut hole(d: 3.9, depth: 24) on body.top at {x: -18.8}
+  k4   = cut hole(d: 5.0, depth: 24) on body.top at {x: -11.4}
+  k5   = cut hole(d: 6.2, depth: 24) on body.top at {x: -2.8}
+  k6   = cut hole(d: 7.3, depth: 24) on body.top at {x: 6.95}
+  k8   = cut hole(d: 9.6, depth: 24) on body.top at {x: 18.4}
+  k10  = cut hole(d: 11.9, depth: 24) on body.top at {x: 32.15}
+}

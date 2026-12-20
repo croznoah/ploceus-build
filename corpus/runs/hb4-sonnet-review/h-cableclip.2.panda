@@ -1,0 +1,15 @@
+design cable_clip "Under-desk clip for three USB cables, stuck on with tape"
+// Needs: 3 cables side by side (USB cable ~3.5-4.5 mm dia), tape on flat top face,
+// snap-in mouth narrower than channel so cables stay, walls >= 1.6 mm, prints as one solid.
+// Orientation: top face (40 x 16) is taped to desk underside; channels run along y.
+
+param pitch  = 12  in 9..16     // cable spacing
+param chan_d = 4.6 in 4..6      // channel diameter
+param mouth  = 3.2 in 2.5..4.5  // snap opening, narrower than channel
+param h      = 11  in 9..14
+
+part clip material PETG {
+  body    = rounded_box(40, 16, h: h, r: 2)
+  chan    = cut hole(d: chan_d) at [{x: -pitch, y: 0, z: h/2}, {x: 0, y: 0, z: h/2}, {x: pitch, y: 0, z: h/2}] along +y through
+  mouths  = cut box(mouth, 16, h/2) on body.bottom at [{x: -pitch}, {x: 0}, {x: pitch}]
+}

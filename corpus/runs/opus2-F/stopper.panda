@@ -1,0 +1,17 @@
+design stopper_top "Sculpted perfume stopper top (mockup, stem and bottle omitted)"
+// Form: a single turned S-profile: a flat foot pinches into a slender waist, then sweeps out into a wide flared crown with a flat table.
+// Needs: overall height 34 mm; flat foot to sit on the bottle neck; narrow waist; flared crown wider than the foot; one solid.
+param crown_r = 18  in 14..20
+param waist_r = 4.5 in 3.5..6
+param foot_r  = 9   in 7..11
+param height  = 34
+
+part stopper {
+  body = revolve(polygon([0,0],[foot_r,0],[foot_r,3],
+           spline([foot_r-3,5],[waist_r,12],[waist_r+1.5,18],[13,25],[crown_r,30]),
+           [crown_r,31.5],[crown_r-4,height],[0,height]))
+}
+
+check single_solid(stopper)
+check height(stopper) == 34
+check width(stopper) >= 2*foot_r + 10

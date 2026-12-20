@@ -1,0 +1,73 @@
+// A two-part box for a 65 x 45 mm sensor board, using only features built today.
+
+design sensor_box "Box for a 65 x 45 mm sensor board"
+
+param board_l  = 65  in 30..80   @user
+param board_w  = 45  in 20..60   @user
+param wall     = 2   in 1.6..4
+param floor_t  = 2   in 1.6..4
+param height   = 18  in 10..40
+param corner_r = 3   in 1..6
+param post_h   = 4   in 2..8
+
+let outer_x = board_l + 2*wall + 6
+let outer = size(outer_x, board_w + 2*wall + 6)
+
+// wall-mount tabs
+param ear_l = 12 in 10..20      // how far each tab sticks out
+param ear_w = 20 in 14..40
+param ear_t = 4  in 3..6
+let holes = corners(board_l - 6, board_w - 6)
+
+// lid ventilation: two banks of 5 slots, one each side of the window
+param vent_l     = 14 in 6..20
+param vent_w     = 3  in 2..5
+param vent_pitch = 6  in 4..10
+param vent_x     = 19 in 14..24
+let vent_pts = [
+  {x: -vent_x, y: -2*vent_pitch}, {x: -vent_x, y: -vent_pitch}, {x: -vent_x, y: 0},
+  {x: -vent_x, y: vent_pitch}, {x: -vent_x, y: 2*vent_pitch},
+  {x: vent_x, y: -2*vent_pitch}, {x: vent_x, y: -vent_pitch}, {x: vent_x, y: 0},
+  {x: vent_x, y: vent_pitch}, {x: vent_x, y: 2*vent_pitch}]
+
+part box material PETG {
+  body   = rounded_box(outer, h: height, r: corner_r)
+  cavity = cut pocket(inset: wall, depth: height - floor_t, r: corner_r - wall) on body.top
+  posts  = add cylinder(d: 6, h: post_h) on cavity.floor at holes
+  pilots = cut hole(M2 tap, depth: post_h + 1) on posts.top
+  cable  = cut slot(10, 5) on body.side(-x) at {z: floor_t + post_h + 4} through wall
+  mount  = cut hole(M3 clearance) on cavity.floor at {x: 0, y: 0} through
+
+  // finishing
+  base_round  = fillet edges(body.bottom, body) 2      // soft foot outline
+  rim_round   = fillet edges(body.top, body) 1         // rounded outer top rim
+  rim_inner   = chamfer cavity.opening.edges 0.4       // break the inner rim edge
+  floor_blend = fillet cavity.floor.edges 1            // floor corners, post feet, mount hole rim
+  cable_edge  = chamfer cable.opening.edges 0.5
+
+  // wall mounting: a tab on each end, flush with the back
+  ears      = add rounded_box(ear_l + wall, ear_w, h: ear_t, r: 3)
+                at [{x: -(outer_x/2 + ear_l/2 - wall/2)}, {x: outer_x/2 + ear_l/2 - wall/2}]
+  ear_round = fillet edges(ears.top, ears) 1
+  ear_blend = fillet edges(ears.top, body) 1.5
+  wall_screws = cut hole(M4 clearance) on ears.top
+                at [{x: -(outer_x/2 + ear_l/2)}, {x: outer_x/2 + ear_l/2}] through
+  wall_screw_edge = chamfer wall_screws.opening.edges 0.5
+}
+
+part lid material PETG {
+  plate  = rounded_plate(outer, t: 2, r: corner_r)
+  screws = cut hole(M2 clearance) on plate.top at holes through
+  window = cut box(20, 10) on plate.top through
+  vents  = cut slot(vent_l, vent_w) on plate.top at vent_pts through
+
+  // finishing
+  top_round   = fillet edges(plate.top, plate) 1       // rounded top outline
+  window_edge = chamfer window.opening.edges 0.4
+  screw_edge  = chamfer screws.opening.edges 0.3
+  vent_edge   = chamfer vents.opening.edges 0.3
+}
+
+check single_solid(box, lid)
+check fits_bed(box, lid, bed: size(220, 220, 250))
+require wall >= 1.6

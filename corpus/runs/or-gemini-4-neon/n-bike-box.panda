@@ -1,0 +1,126 @@
+// Requirements:
+// - Holds ESP32 board (52 x 28 mm) rigidly on standoffs with M2 pilot holes and USB-C access on +x end
+// - Holds 600 mAh LiPo (40 x 25 x 6.5 mm) in a dedicated -x battery bay separated by a divider with wire slot
+// - Holds IMU breakout (21 x 16 mm) rigidly on standoffs with M2 pilot holes next to the ESP32
+// - Sits on a 31.8 mm bike downtube via a concave saddle along the bottom, with two strap slots for zip ties / Velcro
+// - Sliding top door captured in side rail grooves, sliding +x by 50 mm to expose the entire battery bay while keeping electronics covered (or all the way off for assembly)
+// - Door has thumb grip ribs and rail-integrated snap-fit detent catches so it stays closed over bumps and opens by hand without tools
+// - Sliding clearances 0.3 mm, walls >= 1.6 mm, clean chamfered top edges, printable as two solids (box + door)
+
+design bike_telemetry_box "Downtube telemetry enclosure for ESP32, IMU, and swappable 600 mAh LiPo"
+
+param tube_d       = 31.8  in 25..45    // bicycle downtube diameter
+param wall         = 4.5   in 3.8..5.5  // side wall thickness (2 mm groove + 2.5 mm outer wall for detent pocket)
+param end_wall     = 3.0   in 2.0..5.0  // front/back end wall thickness
+param cav_w        = 32.0  in 30..40    // interior width (fits 28 mm ESP32 + 25 mm LiPo)
+param cav_l        = 124.0 in 110..150  // interior length (LiPo + divider + IMU + ESP32)
+param cav_h        = 13.5  in 11..20    // interior height from cavity floor to top of cavity
+param clearance    = 0.3   in 0.2..0.5  // sliding door clearance per side
+
+// Derived dimensions
+let outer_w        = cav_w + 2 * wall                 // 41 mm
+let outer_l        = cav_l + 2 * end_wall             // 130 mm
+let tube_r         = tube_d / 2                       // 15.9 mm
+let tube_z         = -10.0                            // downtube center z (crown at z = 5.9, wraps ~102 deg)
+let strap_z        = 7.8                              // strap slot bottom (1.8 mm solid wall above saddle crown)
+let strap_h        = 2.5                              // strap slot height (z = 7.8..10.3)
+let floor_t        = 2.0                              // cavity floor thickness above strap slots
+let floor_z        = strap_z + strap_h + floor_t      // 12.3 mm
+let cav_top_z      = floor_z + cav_h                  // 25.8 mm
+let groove_d       = 2.0                              // rail groove depth into each side wall
+let groove_z0      = cav_top_z + 0.2                  // 26.0 mm
+let groove_h       = 2.4                              // rail groove height (26.0..28.4)
+let top_lip_h      = 1.6                              // upper rail lip thickness
+let outer_h        = groove_z0 + groove_h + top_lip_h // 30.0 mm
+
+let standoff_h     = 3.0
+let pcb_z          = floor_z + standoff_h             // 15.3 mm
+
+// Component X positions (cavity spans x = -62..+62)
+// Battery at -x so sliding the door +x by 50 mm exposes the battery bay first while keeping electronics covered
+let lipo_x         = -38.0                            // 600 mAh LiPo (40 x 25 mm) spans -58..-18
+let div_x          = -13.0                            // 2 mm divider wall spans -14..-12
+let imu_x          = -2.0                             // IMU (16 x 21 mm) spans -10..+6
+let esp_x          = 34.5                             // ESP32 (52 x 28 mm) spans +8.5..+60.5
+
+let esp_holes      = [{x: esp_x - 23.5, y: -11.5}, {x: esp_x - 23.5, y: 11.5}, {x: esp_x + 23.5, y: -11.5}, {x: esp_x + 23.5, y: 11.5}]
+let imu_holes      = [{x: imu_x, y: -7.5}, {x: imu_x, y: 7.5}]
+
+// Reference parts: bicycle downtube and internal electronics/battery
+part downtube reference material aluminium {
+  tube = cylinder(d: tube_d, h: outer_l + 60) at {x: -(outer_l + 60) / 2, y: 0, z: tube_z} along +x
+}
+
+part esp32 reference {
+  pcb    = plate(52, 28, t: 1.6) at {x: esp_x, y: 0, z: pcb_z}
+  module = add box(18, 25, h: 3.2) on pcb.top at {x: esp_x - 15, y: 0}
+  usbc   = add box(8, 10, h: 4.0) on pcb.top at {x: esp_x + 22, y: 0}
+  usb    = cut port(9, 3.2) on usbc.side(+x) at {y: 0, z: pcb_z + 1.6 + 2.0}
+}
+
+part imu reference {
+  pcb  = plate(16, 21, t: 1.6) at {x: imu_x, y: 0, z: pcb_z}
+  chip = add box(4, 4, h: 1.5) on pcb.top at {x: imu_x, y: 0}
+}
+
+part lipo reference {
+  cell = box(40, 25, h: 6.5) at {x: lipo_x, y: 0, z: floor_z}
+}
+
+// Main enclosure body
+part box material PETG {
+  body         = rounded_box(outer_l, outer_w, h: outer_h, r: 3)
+  // Saddle cutout for 31.8 mm downtube
+  saddle       = cut cylinder(d: tube_d + 0.2, h: outer_l + 2) at {x: -outer_l / 2 - 1, y: 0, z: tube_z} along +x
+  // Transverse strap slots for zip ties or Velcro straps around downtube
+  straps       = cut box(14, outer_w + 2, h: strap_h) at [{x: -38, y: 0, z: strap_z}, {x: 38, y: 0, z: strap_z}]
+  // Main interior cavity
+  cavity       = cut box(cav_l, cav_w, h: outer_h - floor_z + 1) at {x: 0, y: 0, z: floor_z}
+  // Open the +x end wall above cav_top_z so the flat sliding door slides straight out
+  door_exit    = cut box(end_wall + 2, cav_w, h: outer_h - cav_top_z + 1) at {x: outer_l / 2 - end_wall / 2 + 0.5, y: 0, z: cav_top_z}
+  // Side rail grooves running from front cavity wall out through +x end wall
+  rail_grooves = cut box(cav_l + end_wall + 1, cav_w + 2 * groove_d, h: groove_h) at {x: end_wall / 2 + 0.5, y: 0, z: groove_z0}
+  // Detent notches in the outer wall of the rail grooves near +x for the door snap hooks
+  detent       = cut box(4.0, 0.8, h: groove_h) at {x: 47.0, y: cav_w / 2 + groove_d + 0.4, z: groove_z0} mirror y
+  // USB-C port access cutout on +x end wall (sized for plug overmolding: port + 6 mm)
+  usb_slot     = cut rounded_box(16, 10, h: end_wall + 2, r: 2) on body.side(+x) at {y: 0, z: pcb_z + 3.6}
+  // Internal divider wall separating battery bay (-x) from electronics (+x)
+  divider      = add box(2.0, cav_w, h: cav_h - 0.5) on cavity.floor at {x: div_x, y: 0}
+  wire_notch   = cut box(4.0, 10, h: 6) at {x: div_x, y: 0, z: cav_top_z - 6.5}
+  // Standoffs and M2 pilot holes for ESP32 and IMU
+  esp_posts    = add cylinder(d: 5.0, h: standoff_h) on cavity.floor at esp_holes
+  esp_pilots   = cut hole(M2 tap printed, depth: standoff_h + 1) on esp_posts.top
+  imu_posts    = add cylinder(d: 5.0, h: standoff_h) on cavity.floor at imu_holes
+  imu_pilots   = cut hole(M2 tap printed, depth: standoff_h + 1) on imu_posts.top
+  // Chamfer outer top rim for clean finish
+  top_bevel    = chamfer edges(body.top, body) 0.8
+}
+
+// Sliding battery/access door (flat bottom at door_z0, prints cleanly without supports)
+let door_l       = cav_l + end_wall - clearance       // 126.7 mm (x = -61.7..+65.0)
+let door_x       = (-cav_l / 2 + clearance + outer_l / 2) / 2   // +1.65 mm
+let door_w       = cav_w - 2 * clearance              // 31.4 mm
+let door_z0      = groove_z0 + clearance              // 26.3 mm
+let door_t       = outer_h - door_z0                  // 3.7 mm
+let tongue_w     = cav_w + 2 * (groove_d - clearance) // 35.4 mm
+let tongue_t     = groove_h - 2 * clearance           // 1.8 mm
+
+part door material PETG {
+  plate      = box(door_l, door_w, h: door_t) at {x: door_x, y: 0, z: door_z0}
+  tongues    = add box(door_l, tongue_w, h: tongue_t) at {x: door_x, y: 0, z: door_z0}
+  // Relief pockets in the side tongues to give space for the integrated rail snap hooks
+  hook_room  = cut box(15.0, 5.0, h: tongue_t + 0.2) at {x: 50.5, y: tongue_w / 2 - 2.5, z: door_z0 - 0.1} mirror y
+  // Integrated snap hooks in the rail plane engaging the rail groove detents
+  hooks      = add snap_hook(w: tongue_t, overlap: 0.7, t: 1.4, release: 50) on hook_room.side(-x) at {y: tongue_w / 2, z: door_z0 + tongue_t / 2} toward +y mirror y
+  // Thumb grip ribs near +x end
+  grips      = add box(2.0, 18, h: 1.0) on plate.top at [{x: 50}, {x: 55}, {x: 60}]
+}
+
+assembly {
+  door slide +x range [0, 55] "slides +x to expose the entire -x battery bay while keeping electronics covered"
+}
+
+check single_solid(box, door)
+check min_wall(box) >= 1.6
+check gap(box, door) >= 0.25
+check plugs_in(esp32.usb)

@@ -1,0 +1,13 @@
+design phone_stand "Landscape phone stand, 65 deg recline"
+// Needs: phone ~160x78x11 mm in landscape (fits cases up to 12 mm), slot 14 mm wide,
+// back rest leans 65 deg from horizontal, stable base, charging-cable notch in the front lip,
+// prints as one solid.
+param width = 120 in 100..160
+
+part stand material PETG {
+  // side profile (y, z), extruded along x
+  body = polygon([-30, 0], [55, 0], [55, 6], [49.6, 91], [39.6, 91], [0, 6], [-14, 6], [-14, 20], [-20, 20], [-20, 6], [-30, 6], h: width, r: 0.5) at {x: width/2, y: 0, z: 0} along -x
+  cable = cut box(24, 10, h: 30) at {x: 0, y: -17, z: 12}
+}
+
+check single_solid(stand)

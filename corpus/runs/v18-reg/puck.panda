@@ -1,0 +1,11 @@
+design soap_block "40 x 30 x 20 mm block with all edges rounded"
+
+param length = 40 in 20..80
+param width  = 30 in 20..60
+param height = 20 in 10..40
+param r      = 3  in 1..8
+
+part block material PETG {
+  body  = box(length, width, h: height)
+  round = fillet body.edges r
+}

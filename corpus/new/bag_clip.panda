@@ -1,0 +1,12 @@
+design bag_clip "Chip bag clip: two jaws joined by a flexing loop"
+param l    = 80 in 50..120
+param jaw  = 6  in 4..9
+param t    = 8  in 6..12
+
+part clip material PETG {
+  top    = box(l, jaw, h: t) at {x: 0, y: 4 + jaw / 2, z: 0}
+  bottom = add box(l, jaw, h: t) at {x: 0, y: -4 - jaw / 2, z: 0}
+  loop   = add tube(od: 8 + 2 * jaw, id: 8, h: t) at {x: -l / 2, y: 0, z: 0}
+  gap    = cut box(l, 7.4, h: t) at {x: 0, y: 0, z: 0}
+}
+check single_solid(clip)

@@ -1,0 +1,13 @@
+design lever_knob "Lever knob with ball head and tapped stem"
+
+param stem_d = 10 in 6..20
+param stem_h = 25 in 10..60
+param ball_d = 20 in 12..40
+
+part knob material PETG {
+  stem = cylinder(d: stem_d, h: stem_h)
+  ball = add sphere(d: ball_d) at {x: 0, y: 0, z: stem_h}
+  tap  = cut hole(M4 tap, depth: 12) on stem.bottom
+}
+
+check single_solid(knob)

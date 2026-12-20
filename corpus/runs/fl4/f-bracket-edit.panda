@@ -1,0 +1,20 @@
+design l_bracket "L bracket, 60 mm legs, 30 wide, 5 thick, 2x M5 per leg"
+
+// Needs: legs 60 outer, width 30, thick 5; two M5 clearance holes per leg,
+// 2 mm+ edge material; holes clear of the inner corner.
+
+param leg = 60 in 40..100
+param w = 30 in 20..50
+param t = 5 in 3..8
+
+part bracket material PETG {
+  base   = box(leg, w, h: t)
+  wall   = add box(t, w, h: leg - t) on base.top at {x: -(leg - t) / 2}
+  holes_base = cut hole(M5 clearance) on base.top at [{x: 10, y: -7}, {x: 10, y: 7}] through
+  holes_wall = cut hole(M5 clearance) on wall.side(+x) at [{y: -7, z: 30}, {y: 7, z: 30}] through
+  inner  = fillet edges(base.top, wall.side(+x)) 6
+  outer  = chamfer outside 1
+}
+
+check single_solid(bracket)
+check min_wall(bracket) >= 1.6

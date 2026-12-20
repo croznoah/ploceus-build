@@ -1,0 +1,6 @@
+design pens "pens (from desk_organizer)"
+use "../params.panda"
+
+part pens reference dropped {
+  pen    = cylinder(d: 10, h: 145) at {x: cup_x, y: cup_y, z: top + 3.2}
+}

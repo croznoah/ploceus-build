@@ -1,0 +1,23 @@
+design mug "Tea mug, about 350 ml"
+// Needs: ~350 ml (cavity brimful ~380 ml, 350 ml at ~73 mm of 79.5 mm depth), wall 3.5,
+// handle with finger gap >= 25 mm, flat base, prints as one solid.
+param d = 85 in 70..100
+param h = 83 in 60..100
+param wall = 3.5 in 2..5
+
+part mug material PETG {
+  body   = cylinder(d: d, h: h)
+  walls  = shell body.top wall
+  handle = add revolve(polygon([28, -5, 5], [38, -5, 5], [38, 5, 5], [28, 5, 5]), angle: 180, start: -90) at {x: d/2 - wall/2, y: 0, z: h/2} along -y
+}
+
+// Lid: disc rests on the rim, plug (0.3 mm clearance a side) locates it in the cavity.
+part lid material PETG {
+  plug  = cylinder(d: d - 2*wall - 0.6, h: 4) at {x: 0, y: 0, z: h - 4}
+  disc  = add cylinder(d: d, h: 3) on plug.top
+  stem  = add cylinder(d: 8, h: 5) on disc.top
+  knob  = add sphere(d: 18) on stem.top
+  vent  = cut hole(d: 3) on disc.top at {x: -25, y: 0} through
+}
+
+check single_solid(mug, lid)

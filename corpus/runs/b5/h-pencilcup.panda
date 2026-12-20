@@ -1,0 +1,11 @@
+design pencil_cup "Pencil cup with hexagonal outside"
+// Needs: hexagonal outside, open top, holds pencils (~8 mm dia, 175 mm long) upright,
+// wall >= 1.6 mm, solid floor, stands flat, prints as one solid.
+param af   = 80 in 60..120   // across flats
+param h    = 100 in 60..150
+param wall = 3 in 1.6..6
+
+part cup material PETG {
+  body  = hex(af: af, h: h)
+  hollow = shell body.top wall
+}

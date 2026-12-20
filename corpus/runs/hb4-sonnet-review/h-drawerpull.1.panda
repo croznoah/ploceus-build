@@ -1,0 +1,21 @@
+design drawer_pull "Drawer pull handle, 96 mm screw spacing, screwed from behind"
+
+// Needs: 96 mm hole centres; M4 screws (standard) entering from the drawer's back,
+// so each leg has a blind tapped hole in its mounting face (y = 0 = drawer front face);
+// grip stands off 32 mm centre (26 mm finger gap under a 12 mm grip); 12 mm round stock;
+// holes keep 2 mm+ wall; one solid.
+
+param spacing = 96 in 64..160
+param d = 12 in 10..16
+param standoff = 32 in 28..45
+param screw_depth = 14 in 8..20
+
+let r = d / 2
+
+part pull material PETG {
+  grip = cylinder(d: d, h: spacing + d) at {x: -spacing/2 - r, y: standoff, z: r} along +x
+  legs = add cylinder(d: d, h: standoff) at [{x: -spacing/2, y: 0, z: r}, {x: spacing/2, y: 0, z: r}] along +y
+  screws = cut hole(M4 tap, depth: screw_depth) at [{x: -spacing/2, y: 0, z: r}, {x: spacing/2, y: 0, z: r}] along +y
+}
+
+check single_solid(pull)

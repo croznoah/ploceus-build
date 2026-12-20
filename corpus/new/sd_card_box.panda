@@ -1,0 +1,9 @@
+design sd_card_box "SD card holder with a slot per card"
+param n      = 6  in 2..12
+param pitch  = 5  in 4..8
+
+part holder material PLA {
+  block = box(34, n * pitch + 6, h: 20)
+  slots = cut box(25, 2.6, h: 16) on block.top at row(n, pitch) spin 90
+}
+check single_solid(holder)

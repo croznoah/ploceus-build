@@ -1,0 +1,34 @@
+design snap_case "Case for a 40 x 25 x 8 mm board with a tool-free snap-on cover"
+// Needs: board 40x25x8 sits in a cavity with 0.3 mm clearance per side; floor under it;
+// cover pushes on/off by hand: ridges on the case's long sides click into grooves in the cover skirt;
+// walls >= 1.6; cover sits flush on the case rim; prints as separate solids.
+
+param wall = 2 in 1.6..3
+param cw = 2.6 in 2..4          // cover skirt thickness (groove is cut into it)
+param clr = 0.3
+let cav = size(40 + 2*clr, 25 + 2*clr)
+let outer = size(cav.x + 2*wall, cav.y + 2*wall)
+let case_h = 11
+let ry = outer.y/2          // case long-side face (y)
+
+part board reference {
+  pcb = box(40, 25, h: 8) at {x: 0, y: 0, z: 2}
+}
+
+part case material PETG {
+  body = rounded_box(outer, h: case_h, r: 3)
+  cavity = cut pocket(inset: wall, depth: case_h - 2, r: 0.5) on body.top
+  ridges = add box(30, 0.5, h: 2) at [{x: 0, y: ry + 0.25, z: 7}, {x: 0, y: -ry - 0.25, z: 7}]
+  leadin = chamfer ridges.top.edges 0.2
+}
+
+part cover material PETG {
+  shellb = rounded_box(outer.x + 0.4 + 2*cw, outer.y + 0.4 + 2*cw, h: 9, r: 4) at {x: 0, y: 0, z: case_h - 7}
+  inside = cut pocket(inset: cw, depth: 7, r: 1) on shellb.bottom
+  grooves = cut box(30, 0.8, h: 2.4) at [{x: 0, y: ry + 0.5, z: 7}, {x: 0, y: -ry - 0.5, z: 7}]
+}
+
+check single_solid(case)
+check single_solid(cover)
+check min_wall(case) >= 1.6
+check min_wall(cover) >= 1.6

@@ -1,0 +1,16 @@
+design stopper_top "Perfume bottle stopper top, 34 mm, mockup"
+
+// Form: turned profile. Mass sits in a flared crown, air at a narrow waist,
+// flat foot (disc) below. Revolved about z, one solid.
+// Needs: height 34, flat foot, flared crown, narrow waist, no stem.
+
+param height = 34 in 30..40
+
+part stopper material PETG {
+  body = revolve(polygon([0, 0], [11, 0], [11, 3, 1], [5, 6, 2], [4.5, 13], [6, 19, 3], [13, 25, 4], [15, 30, 4], [11, 34, 3], [0, 34]))
+  soft = fillet outside 0.5
+}
+
+check height(stopper) <= 34.01
+check height(stopper) >= 33.99
+check single_solid(stopper)

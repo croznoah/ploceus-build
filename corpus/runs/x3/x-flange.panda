@@ -1,0 +1,19 @@
+design pipe_flange "Pipe flange with hub and 6 bolt holes"
+
+param disc_d  = 100 in 60..200
+param disc_t  = 12  in 6..30
+param hub_d   = 40  in 20..80
+param hub_h   = 30  in 10..80
+param bore_d  = 30  in 10..60
+param pcd     = 80  in 50..160
+
+part flange material Steel {
+  disc   = cylinder(d: disc_d, h: disc_t)
+  hub    = add cylinder(d: hub_d, h: hub_h) on disc.top
+  bore   = cut hole(d: bore_d) on hub.top through
+  bolts  = cut hole(M8 clearance) on disc.top at circle(6, d: pcd) through
+  root   = fillet hub.bottom.edges 3
+  rim_t  = chamfer edges(disc.top, disc.side) 1
+  rim_b  = chamfer edges(disc.bottom, disc.side) 1
+  hub_t  = chamfer edges(hub.top, hub.side) 1
+}

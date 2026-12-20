@@ -1,0 +1,78 @@
+design pen_organizer "Desk organizer with three pen compartments and a phone slot at the front"
+
+// Requirements
+// - three separate compartments for pens and pencils, open at the top;
+//   the middle one twice as wide as the two side ones
+// - pens/pencils are ~150-190 mm long, up to ~12 mm thick (markers, highlighters):
+//   side compartments 32 x 39 mm, middle 64 x 39 mm; 96 mm deep holds them upright
+//   with ~55-90 mm sticking out to grab
+// - walls 3 mm (>= 1.6), floor 4 mm, solid floor so nothing falls through
+// - rounded corners outside and inside (comfortable, easy to clean, prints well);
+//   all exposed outside edges rounded: vertical corners r5, top edge r2, ledge top
+//   and slot rim r2, compartment mouths r1 (walls are only 3 mm). The bottom edges
+//   stay sharp so the part sits flat and sticks to the print bed.
+// - phone slot at the front (-y): a ledge in front of the organizer with a slot that
+//   holds a phone upright in portrait, leaning back 15 deg for viewing
+//   - phones are ~71-78 mm wide, 7.5-9 mm thick, 145-165 mm tall; with a slim case
+//     up to ~82 x 11 mm -> slot 86 mm long, 12 mm wide, 15 mm deep
+//   - the leaning phone must clear the organizer's top front edge (z = 100):
+//     slot set 23.5 mm in front of it; a phone that leans further rests on that edge
+//   - at least 2 mm of material around the slot (front lip 8 mm at the top,
+//     ~3.8 mm at the slot bottom; floor ~4 mm at its lowest)
+// - stands stably: 140 x 88 mm overall footprint, flat bottom; the ledge keeps
+//   the phone's weight inside the footprint
+// - prints as one solid, open top up, no supports (slot leans 15 deg, fine to print)
+
+param cell_w = 32  in 20..60     // compartment width along x
+param cell_d = 39  in 25..60     // compartment depth along y
+param height = 100 in 60..140
+param wall   = 3   in 1.6..5
+param floor  = 4   in 2..8
+
+param phone_w   = 76   in 60..90    // reference phone (Pixel / large iPhone size)
+param phone_t   = 8.5  in 6..12
+param phone_h   = 160  in 120..180
+param slot_len  = 86   in 70..110   // slot along x
+param slot_w    = 12   in 8..16     // slot across (phone thickness + case + play)
+param slot_dep  = 15   in 8..25     // along the slot's lean
+param lean      = 15   in 0..30
+param ledge_h   = 20   in 12..40
+param ledge_w   = 120  in 90..140   // narrower than the body to clear its rounded corners
+
+let outer_w = 4*cell_w + 4*wall            // two side cells + a double-width middle cell
+let outer_d = cell_d + 2*wall
+let side_x  = cell_w + wall + cell_w/2     // centre of each side cell
+
+let front_y   = -outer_d/2                                 // organizer front face
+let slot_back = front_y - (height - ledge_h)*tan(lean) - 1.5  // phone clears the top edge
+let slot_y    = slot_back - slot_w/2                       // slot centre where it enters the ledge
+let lip       = 8      // at the top; the lean takes ~4 mm off it at the slot bottom
+let ledge_d   = -(slot_back - slot_w - lip) + front_y      // from the front face to the lip
+// bottom of the slot, measured along its lean from the entry point
+let bot_y = slot_y - slot_dep*sin(lean)
+let bot_z = ledge_h - slot_dep*cos(lean)
+
+part organizer material PLA {
+  body   = rounded_box(size(outer_w, outer_d), h: height, r: 5)
+  middle = cut rounded_box(size(2*cell_w, cell_d), h: height - floor, r: 3) on body.top
+  cells  = cut rounded_box(size(cell_w, cell_d), h: height - floor, r: 3) on body.top
+             at [{x: -side_x}, {x: side_x}]
+  outer_rim = fillet edges(body.top, body) 2                // outside top edge
+  cell_rims = fillet edges(body.top, [middle, cells]) 1     // compartment mouths (3 mm walls)
+  ledge  = add box(ledge_w, ledge_h, h: ledge_d) on body.side(-y) at {z: ledge_h/2}
+  phone_slot = cut box(slot_len, slot_w, h: slot_dep) on ledge.side(+z) at {x: 0, y: slot_y}
+                 tilt lean toward -y
+  // ledge.top is its front face (the end away from the body)
+  ledge_corners = fillet edges(ledge.top, [ledge.side(+x), ledge.side(-x)]) 5   // front corners
+  ledge_top     = fillet edges(ledge.side(+z), [ledge, ledge_corners, phone_slot]) 2  // top outline and slot rim
+}
+
+// the phone standing in the slot, resting on the slot's back wall
+part phone reference {
+  foot = box(phone_w, phone_t, h: 1)
+           at {x: 0, y: bot_y + (slot_w - phone_t)/2 - 0.3, z: bot_z + 1.5}
+  slab = add box(phone_w, phone_t, h: phone_h - 1) on foot.top tilt lean toward +y
+}
+
+require ledge_d > 0
+check single_solid(organizer)

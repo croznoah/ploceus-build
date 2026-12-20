@@ -1,0 +1,16 @@
+design desk_bottle "Small desk bottle, 40 mm square base, M20 neck"
+// Needs: ~40 mm rounded square base blending to round neck; M20 neck for cap; hollow; open at neck top; walls 2 mm; stands flat.
+// (lofted shapes cannot be shelled, so the cavity is cut as its own loft)
+
+param base_w = 40 in 30..60
+param wall = 2 in 1.6..4
+
+part bottle material PETG {
+  body     = rounded_box(base_w, base_w, h: 30, r: 8)
+  shoulder = add loft(rect(base_w, base_w, r: 8), circle(d: 20), h: 14) on body.top
+  neck     = add thread(M20, l: 12) on shoulder.top
+  cavity   = cut loft(circle(d: 14), rect(base_w - 8, base_w - 8, r: 5), rect(base_w - 8, base_w - 8, r: 5), at: [12, 26, 54], ruled: true) on neck.top
+  mouth    = cut cylinder(d: 14, depth: 13) on neck.top
+}
+
+check single_solid(bottle)

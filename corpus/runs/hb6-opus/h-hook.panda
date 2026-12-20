@@ -1,0 +1,41 @@
+design backpack_hook "Wall hook for a backpack, two screws"
+
+// Requirements
+// - Hangs a backpack by its top grab loop (webbing loop ~25-40 mm wide, up to ~15 mm thick
+//   when bunched): the arm needs a clear throat (plate to lip) of ~40 mm and a lip ~18 mm
+//   high so the loop cannot slide off.
+// - Load (backpack up to ~10 kg) hangs on the arm and pulls the top of the plate off the
+//   wall: thick arm (14 mm), big inside fillet at the arm root, top screw far above the arm.
+// - Two screws: 4 mm countersunk wood screws (M4 sizes), heads flush on the front face,
+//   screwdriver goes in straight along -y: both screws above the lip top so the path is clear.
+// - 2 mm+ material round each hole; plate 6 mm thick (countersink ~2.5 mm deep).
+// - Back face flat on the wall (y = 0, hook grows toward +y); prints on its side as one solid.
+// - No sharp edges where the strap rubs: rounded corners on the arm and lip.
+
+param width  = 30  in 20..50
+param plate_t = 6  in 5..10
+param plate_h = 110 in 80..150
+param reach  = 55  in 40..80     // wall to front of lip
+param arm_t  = 14  in 10..20
+param lip_t  = 8   in 5..12
+param lip_h  = 32  in 25..45     // lip top above the bottom
+let screw_low  = lip_h + 15
+let screw_high = plate_h - 14
+
+part wall reference {
+  face = box(160, 20, h: 180) at {x: 0, y: -10, z: -30}
+}
+
+part hook material PETG {
+  // seen from the right: (y, z)
+  body = polygon([0, 0], [reach, 0, 6], [reach, lip_h, 3], [reach - lip_t, lip_h, 3],
+                 [reach - lip_t, arm_t, 4], [plate_t, arm_t, 10], [plate_t, plate_h, 4], [0, plate_h],
+                 h: width) at {x: width/2, y: 0, z: 0} along -x
+  screws = cut hole(M4 countersunk) on body.side(6) at [{x: 0, z: screw_low}, {x: 0, z: screw_high}] through
+}
+
+part strap reference {
+  loop = box(25, 25, h: 12) on hook.body.side(5) at {y: 30}
+}
+
+check single_solid(hook)

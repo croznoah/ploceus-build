@@ -1,0 +1,11 @@
+design magnet_holder "Fridge clip with a pocket for a round magnet pressed in from the back"
+param mag_d = 10 in 6..20
+param mag_t = 3  in 2..5
+param size_ = 30 in 22..45
+
+part clip material PLA {
+  plate  = rounded_box(size(size_, size_), h: mag_t + 2, r: 5)
+  pocket = cut hole(d: mag_d + 0.15, depth: mag_t + 0.1) on plate.bottom
+  grip   = chamfer plate.top.edges 1
+}
+check single_solid(clip)

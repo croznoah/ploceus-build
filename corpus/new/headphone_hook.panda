@@ -1,0 +1,13 @@
+design headphone_hook "Under-desk headphone hook with a curved cradle"
+param desk_t = 25 in 15..40
+param w      = 30 in 20..40
+param depth  = 50 in 35..70
+
+part hook material PETG {
+  top    = box(w, depth, h: 5) at {x: 0, y: 0, z: desk_t}
+  back   = add box(w, 5, h: desk_t + 30) at {x: 0, y: depth / 2 - 2.5, z: -30}
+  cradle = add box(w, depth, h: 5) at {x: 0, y: 0, z: -30}
+  lip    = add box(w, 5, h: 12) at {x: 0, y: -depth / 2 + 2.5, z: -30}
+  soft   = fillet edges(cradle.top, back) 4
+}
+check single_solid(hook)

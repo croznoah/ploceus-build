@@ -1,0 +1,11 @@
+design cord_wrap "Cable wrap: a flat H to wind a cord on, with a notch to tuck the end"
+param l = 70 in 50..100
+param w = 30 in 20..40
+param t = 3  in 2..5
+
+part wrap material PETG {
+  body   = rounded_box(size(l, w), h: t, r: 4)
+  waist  = cut box(l * 0.5, w * 0.35, h: t) at [{x: 0, y: w / 2}, {x: 0, y: -w / 2}]
+  notch  = cut slot(8, 2, depth: t) on body.top at {x: l / 2 - 8, y: 0} through
+}
+check single_solid(wrap)

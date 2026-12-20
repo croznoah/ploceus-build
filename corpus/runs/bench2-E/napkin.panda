@@ -1,0 +1,28 @@
+design napkin_ring "Napkin ring with a flat base"
+
+// Needs: 36 mm cloth slides through with 1 mm radial clearance -> bore 38 mm.
+// Lies with its axis along y, 24 mm long; flat on the bottom stops it rolling.
+// Form: simple round band, flat chord cut at the base, soft edges.
+
+param cloth_d = 36
+param clear = 1
+param wall = 4
+param len = 24
+
+let bore = cloth_d + 2*clear
+let od = bore + 2*wall
+let axis_z = od/2
+
+part cloth reference {
+  roll = cylinder(d: cloth_d, h: 40) at {x: 0, y: -8, z: axis_z} along +y
+}
+
+part ring material PETG {
+  band = tube(od: od, id: bore, h: len) at {x: 0, y: 0, z: axis_z} along +y
+  flat = cut box(x: 60, y: 40, z: 2.5) at {x: 0, y: 12, z: 0}
+}
+
+check single_solid(ring)
+check width(ring.flat) >= 15
+check min_wall(ring) >= 1.5
+check gap(cloth, ring) >= 1

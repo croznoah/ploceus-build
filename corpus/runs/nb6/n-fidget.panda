@@ -1,0 +1,23 @@
+design fidget_spinner "Print-in-place fidget spinner"
+// Needs: one print, no assembly; spinner turns freely on hub; captured by flanges;
+// clearance 0.3 mm per side; fits a thumb and finger grip; no support-needing overhangs.
+
+param post_d = 8 in 6..12
+param clr = 0.4 in 0.3..0.6
+param th = 4 in 3..6
+
+part hub material PLA {
+  base = cylinder(d: 18, h: 2)
+  post = add cylinder(d: post_d, h: th + 2*clr) on base.top
+  cap  = add cylinder(d: 18, h: 2) on post.top
+}
+
+part spinner material PLA {
+  body = cylinder(d: 22, h: th) at {x: 0, y: 0, z: 2 + clr}
+  l1 = add cylinder(d: 20, h: th) at {x: 18, y: 0, z: 2 + clr}
+  l2 = add cylinder(d: 20, h: th) at {x: -9, y: 15.59, z: 2 + clr}
+  l3 = add cylinder(d: 20, h: th) at {x: -9, y: -15.59, z: 2 + clr}
+  bore = cut hole(d: post_d + 2*clr) on body.top through
+}
+
+check gap(hub, spinner) >= 0.35

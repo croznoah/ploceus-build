@@ -1,0 +1,13 @@
+design toothbrush_holder "Holder for four toothbrushes"
+// Needs: 4 brushes standing upright, heads up; hole d22 fits brush handle/neck (~15 mm) with clearance;
+// drain holes in each well; stable wide base; 2 mm+ of material between wells and edges; one solid.
+param pitch = 30 in 26..40
+param hole_d = 22 in 18..26
+param h = 32 in 25..50
+let pts = [{x: -1.5*pitch, y: 0}, {x: -0.5*pitch, y: 0}, {x: 0.5*pitch, y: 0}, {x: 1.5*pitch, y: 0}]
+
+part holder material PETG {
+  body   = rounded_box(4*pitch + 6, hole_d + 12, h: h, r: 8)
+  wells  = cut hole(d: hole_d, depth: h - 4) on body.top at pts
+  drains = cut hole(d: 5) on wells.floor through
+}

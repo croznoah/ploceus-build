@@ -1,0 +1,22 @@
+design sd_box "SD card box with magnetic lid"
+// Needs: holds 4 SD cards (24 x 32 x 2.1) flat; lid closes with two 10 x 3 mm disc magnets
+// pressed into pockets in lid and box (front strip); lid located by a lip; walls >= 1.6.
+
+let mag_d = 10.2      // 10 mm magnet, press fit
+let mag_h = 3
+
+part box material PETG {
+  body   = rounded_box(size(32, 50), h: 14, r: 3)
+  cavity = cut box(26, 34, depth: 12) on body.top at {y: 6}
+  mags   = cut cylinder(d: mag_d, h: mag_h) on body.top at [{x: -8, y: -18}, {x: 8, y: -18}]
+}
+
+part lid material PETG {
+  plate = rounded_plate(size(32, 50), t: 5, r: 3) at {x: 0, y: 0, z: 14}
+  lip   = add box(25.4, 33.4, h: 1.5) on plate.bottom at {y: 6}
+  mags  = cut cylinder(d: mag_d, h: 3.2) on plate.bottom at [{x: -8, y: -18}, {x: 8, y: -18}]
+}
+
+check single_solid(box, lid)
+check min_wall(box) >= 1.6
+check volume(box.cavity) >= 8000

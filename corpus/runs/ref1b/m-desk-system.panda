@@ -1,0 +1,47 @@
+design desk_organizer "Modular desk organizer: tray with 5x2 sockets and 3 plug-in modules"
+
+// Needs: tray ~200x100; every module has the identical round plug (d 15.6, 7.6 long)
+// that drops into any 16 mm socket (0.2 mm/side clearance, 0.4 mm spare depth).
+// Pen cup holds pens (bore 28); card holder takes 85x54 cards (slot 5 wide);
+// phone stand slot 12 wide holds a phone leaning back ~15 deg.
+// Modules are shown plugged into sockets; they print upside down-free (flat bottoms).
+
+param tray_h = 12 in 8..20
+param sock_d = 16 in 12..20
+param sock_depth = 8 in 5..10
+param clr = 0.2 in 0.1..0.4
+let plug_d = sock_d - 2*clr
+let plug_h = sock_depth - 0.4
+
+component plug(d, h) {
+  stem = cylinder(d: d, h: h)
+}
+
+part tray material PETG {
+  base    = rounded_box(200, 100, h: tray_h, r: 6)
+  sockets = cut hole(d: sock_d, depth: sock_depth) on base.top at grid(5, 2, 40, 50)
+  soft    = fillet base.top.edges 1
+}
+
+// pen cup in socket (-80, +25)
+part pen_cup material PETG {
+  body  = cylinder(d: 34, h: 80) at {x: -80, y: 25, z: tray_h}
+  cup   = cut hole(d: 28, depth: 76) on body.top
+  stem  = add plug(d: plug_d, h: plug_h) on body.bottom
+}
+
+// card holder in socket (0, -25)
+part card_holder material PETG {
+  body  = rounded_box(96, 24, h: 30, r: 3) at {x: 0, y: -25, z: tray_h}
+  slot  = cut box(88, 5, h: 24) on body.top
+  stem  = add plug(d: plug_d, h: plug_h) on body.bottom
+}
+
+// phone stand in socket (40, +25)
+part phone_stand material PETG {
+  body  = rounded_box(64, 44, h: 24, r: 3) at {x: 40, y: 25, z: tray_h}
+  slot  = cut box(54, 12, h: 20) on body.top at {y: 25 + 6} tilt 15 toward -y
+  stem  = add plug(d: plug_d, h: plug_h) on body.bottom
+}
+
+check single_solid(tray, pen_cup, card_holder, phone_stand)

@@ -1,0 +1,10 @@
+design cable_comb "Cable comb to keep a bundle of wires in a row"
+param n      = 8   in 4..16
+param wire_d = 3.5 in 2..6
+param t      = 4   in 3..6
+
+part comb material PETG {
+  bar   = box(n * (wire_d + 2) + 4, wire_d + 6, h: t)
+  holes = cut hole(d: wire_d + 0.3) on bar.top at row(n, wire_d + 2) through
+}
+check single_solid(comb)

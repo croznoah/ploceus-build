@@ -1,0 +1,11 @@
+design ruler "A 100 mm ruler with tick marks every 10 mm"
+param l     = 100 in 50..200
+param w     = 20  in 15..30
+param t     = 2.4 in 1.6..4
+
+part ruler material PLA {
+  bar   = box(l + 10, w, h: t)
+  ticks = cut box(0.8, 6, h: 0.6) on bar.top at row(l / 10 + 1, 10, from: bar.side(-x) + 5) spin 0
+  bevel = chamfer edges(bar.top, bar.side(-y)) 1.2
+}
+check single_solid(ruler)

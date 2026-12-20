@@ -1,0 +1,21 @@
+design key_holder "Wall key holder, 4 hooks and wallet shelf"
+// Needs: 4 hooks that hold key rings (upturned tips), shelf for wallet (~115x95 mm) with front lip,
+// screws to wall through back plate (screwdriver access from front), prints as one solid.
+// Wall is at y = -4 (back of plate); plate stands in xz plane, +z up.
+
+param w = 160 in 120..220
+param h = 90 in 70..120
+param shelf_d = 105 in 95..140
+
+part holder material PETG {
+  body   = box(w, 8, h)
+  hooks  = add cylinder(d: 8, h: 34) on body.side(+y) at [{x: -45, z: 28}, {x: -15, z: 28}, {x: 15, z: 28}, {x: 45, z: 28}]
+  tips   = add cylinder(d: 8, h: 14) at [{x: -45, y: 34, z: 28}, {x: -15, y: 34, z: 28}, {x: 15, y: 34, z: 28}, {x: 45, y: 34, z: 28}] along +z
+  ball   = add sphere(d: 8) at [{x: -45, y: 34, z: 42}, {x: -15, y: 34, z: 42}, {x: 15, y: 34, z: 42}, {x: 45, y: 34, z: 42}]
+  shelf  = add box(w, shelf_d, h: 6) on body.top at {y: shelf_d/2 - 4}
+  lip    = add box(w, 4, h: 9) on shelf.top at {y: shelf_d - 6}
+  screws = cut hole(M4 counterbore) on body.side(+y) at [{x: -68, z: 14}, {x: 68, z: 14}, {x: -68, z: 66}, {x: 68, z: 66}] through wall
+}
+
+check single_solid(holder)
+check min_wall(holder) >= 1.6

@@ -1825,11 +1825,12 @@ impl Ev {
                     (Some(b), None) => Some(format!("`{b}` already rounded an edge that runs into this corner: {kind} these edges before `{b}`, or together with it in one {kind}")),
                     _ => e.hint,
                 };
-                let mut d = Diag::error("E0904", e.message, edges.span);
-                if let Some(h) = hint {
-                    d = d.fix(h);
-                }
-                Fail::D(d)
+                // Without a reorder to offer, still say what builds instead (the corpus
+                // counts a refusal with no fix as a failure).
+                let hint = hint.unwrap_or_else(|| {
+                    format!("leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one {kind} with the round they run into, or use `{kind} outside {}`, which rounds what it can and lists what it left sharp", trim(size_mm))
+                });
+                Fail::D(Diag::error("E0904", e.message, edges.span).fix(hint))
             } else if e.message.contains("zero thickness")
                 && let Some(other) = point_in(&e.message).and_then(|q| feature_near(body, q, 2.0 * size_mm, &mine))
             {

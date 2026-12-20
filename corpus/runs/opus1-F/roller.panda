@@ -1,0 +1,40 @@
+design seam_roller "Handheld wallpaper seam roller: 38x30 wheel on a removable 6 mm pin"
+// Form: one straight line from grip through a tapered neck into a squared yoke that hugs the wheel.
+// Use: hand holds the grip (>=90 mm usable), presses the wheel along the seam; wheel spins on a
+// 6 mm steel pin pushed through both fork arms (snug 6.0 holes; push out with a nail to remove).
+// Wheel bore 6.6 (0.3 mm radial), 0.5 mm side gap each side, arms 5 mm, pin protrudes 1.5 mm each side.
+param wheel_d = 38
+param wheel_w = 30
+param pin_d   = 6
+param side_gap = 0.5
+param arm_t   = 5
+param grip_len = 105 in 90..140
+let az = wheel_d / 2                       // axle height: wheel rests on z = 0
+let ax = wheel_w / 2 + side_gap + arm_t / 2 // arm centre
+let outer_x = wheel_w / 2 + side_gap + arm_t
+
+part pin reference {
+  rod = cylinder(d: pin_d, h: 2 * outer_x + 3) at {x: -(outer_x + 1.5), y: 0, z: az} along +x
+}
+
+part wheel material TPU {
+  tyre  = cylinder(d: wheel_d, h: wheel_w) at {x: -wheel_w / 2, y: 0, z: az} along +x
+  bore  = cut hole(d: pin_d + 0.6) on tyre.top through
+  soft  = chamfer edges(tyre.top, tyre) 1
+  soft2 = chamfer edges(tyre.bottom, tyre) 1
+}
+
+part fork material PETG {
+  bridge = box(x: 2 * outer_x, y: 8, z: 16) at {x: 0, y: -32, z: az - 8}
+  arm_l  = add box(x: arm_t, y: 34, z: 16) at {x: -ax, y: -11, z: az - 8}
+  arm_r  = add box(x: arm_t, y: 34, z: 16) at {x: ax, y: -11, z: az - 8}
+  neck   = add cone(d1: 18, d2: 26, h: 16) at {x: 0, y: -36, z: az} along -y
+  grip   = add cylinder(d: 26, h: grip_len) at {x: 0, y: -52, z: az} along -y
+  pin_holes = cut cylinder(d: pin_d, h: 2 * outer_x + 2) at {x: -(outer_x + 1), y: 0, z: az} along +x
+  soft   = fillet outside 1.5
+}
+
+check gap(wheel, fork) >= 0.5
+check single_solid(fork, wheel)
+check gap(pin, wheel) >= 0.3
+check grip_len >= 90

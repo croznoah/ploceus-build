@@ -1,0 +1,14 @@
+design fan_guard "Finger guard for a square fan: concentric rings, spokes and four corner holes"
+param fan   = 40 in 30..80
+param holes = 32 in 24..72
+
+part guard material PETG {
+  frame  = rounded_box(size(fan, fan), h: 2, r: 3)
+  open   = cut hole(d: fan - 4) on frame.top through
+  ring1  = add tube(od: fan * 0.6, id: fan * 0.6 - 3, h: 2) at {x: 0, y: 0, z: 0}
+  ring2  = add tube(od: fan * 0.3, id: fan * 0.3 - 3, h: 2) at {x: 0, y: 0, z: 0}
+  spoke1 = add box(fan - 4, 2, h: 2) at {x: 0, y: 0, z: 0}
+  spoke2 = add box(2, fan - 4, h: 2) at {x: 0, y: 0, z: 0}
+  screws = cut hole(M3 clearance) on frame.top at corners(holes, holes) through
+}
+check single_solid(guard)

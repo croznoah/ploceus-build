@@ -1,0 +1,15 @@
+design soap "40 x 30 x 20 mm block, all edges rounded R3"
+
+// Requirements:
+// - 40 x 30 x 20 mm (h = 20)
+// - every edge rounded to 3 mm, ball corners (soap bar)
+// - one solid
+
+param r = 3 in 0.5..10
+
+part bar material PETG {
+  body  = box(40, 30, h: 20)
+  round = fillet body.edges r
+}
+
+check single_solid(bar)

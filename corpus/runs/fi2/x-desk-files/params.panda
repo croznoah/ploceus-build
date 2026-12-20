@@ -1,0 +1,12 @@
+// Shared sizes and the ONE plug used by every module.
+param tray_t      = 10   in 8..14      // tray thickness
+param socket_d    = 16   in 12..24     // socket bore
+param socket_dp   = 8    in 5..12      // socket depth
+param fit         = 0.2  in 0.15..0.4  // clearance per side
+let plug_d = socket_d - 2*fit
+let plug_h = socket_dp - 0.4
+
+// The standard plug: stands on the module's underside face and grows downward.
+component plug(d, h) {
+  post = cylinder(d: d, h: h)
+}

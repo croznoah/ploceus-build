@@ -1,0 +1,11 @@
+design mug "Coffee mug, about 350 ml to the brim"
+// Needs: inner d 78 x 75 deep = ~358 ml; wall 4, floor 5; handle with >=25 mm finger gap, printable as one solid.
+param od = 86 in 70..100
+param h = 80 in 60..100
+
+part mug material PETG {
+  body   = cylinder(d: od, h: h)
+  cavity = cut cylinder(d: od - 8, depth: h - 5) on body.top
+  handle = add sweep(rect(10, 8, r: 3), along: path([0, 0, -2], [0, 0, 34], [0, -50, 34], [0, -50, -2], r: 12))
+             on body.side at {angle: 0, z: h - 12}
+}

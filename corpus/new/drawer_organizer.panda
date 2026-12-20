@@ -1,0 +1,14 @@
+design drawer_organizer "Drawer organizer tray with a grid of compartments"
+param cols  = 3  in 1..5
+param rows  = 2  in 1..4
+param cell  = 40 in 25..60
+param h     = 35 in 20..60
+param wall  = 1.6 in 1.2..3
+let l = cols * cell + wall
+let w = rows * cell + wall
+
+part tray material PLA {
+  body  = box(l, w, h: h)
+  cells = cut rounded_box(size(cell - wall, cell - wall), h: h - wall, r: 3) on body.top at grid(cols, rows, cell, cell)
+}
+check single_solid(tray)

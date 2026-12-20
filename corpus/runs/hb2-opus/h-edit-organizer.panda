@@ -1,0 +1,68 @@
+design desk_organizer "Desk organizer with three pen and pencil compartments and a phone slot"
+
+// Requirements
+// - three separate compartments, open at the top, for pens and pencils
+// - pens/pencils are ~140-175 mm long, ~8-12 mm across: compartments ~100 mm
+//   deep so they stand upright and stick out ~40-70 mm to be grabbed
+// - each side compartment holds a handful (~20 pens): about 64 x 70 mm inside;
+//   the middle compartment is twice as wide (132 x 74 mm inside)
+// - fingers reach in: openings far wider than 25 mm
+// - walls and dividers >= 1.6 mm (3 mm here for stiffness); floor 3 mm
+// - phone slot at the front: a low ledge in front of the compartments with a
+//   groove the phone's edge stands in, leaning back 15 deg so it stays put and
+//   the screen faces the user
+//   - phones are ~7.5-9 mm thick, up to ~12 mm in a case: groove 13 mm wide
+//   - landscape phone is up to ~165 mm long (~170 in a case): groove 180 long
+//   - groove 15 mm deep so the phone cannot tip out; >= 6 mm of ledge in front
+//   - the leaning phone must clear the front wall in landscape (~75 mm tall)
+// - wide footprint (276 x 120 mm) so it stands stably when loaded
+// - every outside edge rounded so it is nice to touch (fillets sized to fit
+//   the 3 mm walls: 2 mm outer rim + 0.8 mm inner rim)
+// - one solid, prints upright with no supports
+
+param n_wall  = 3   in 2..5
+param floor_t = 3   in 2..5
+param comp_w  = 66  in 40..90    // inside width of each compartment (x)
+param comp_d  = 74  in 50..100   // inside depth (y)
+param height  = 100 in 60..140
+
+param ledge_d    = 40  in 30..60   // how far the phone ledge sticks out in front
+param ledge_h    = 22  in 18..40   // height of the phone ledge
+param phone_gap  = 13  in 10..16   // groove width: phone in a case + clearance
+param phone_len  = 180 in 90..250  // groove length
+param slot_depth = 15  in 10..20   // along the leaning groove
+param lean       = 15  in 5..25    // phone leans back this many degrees
+
+let mid_w   = 2*comp_w                  // middle compartment is twice as wide
+let outer_w = 2*comp_w + mid_w + 4*n_wall
+let outer_d = comp_d + 2*n_wall
+let side_x  = mid_w/2 + n_wall + comp_w/2   // centre of each side compartment
+let front_y = -outer_d/2                    // front face of the compartments
+let slot_y  = front_y - 22                  // groove centre where it opens on the ledge
+
+part organizer material PLA {
+  body   = rounded_box(outer_w, outer_d + ledge_d, height, r: 6) at {y: -ledge_d/2}
+  ledge  = cut box(outer_w + 2, ledge_d, h: height - ledge_h) on body.top
+             at {y: front_y - ledge_d/2}
+  middle = cut rounded_box(mid_w, comp_d, h: height - floor_t, r: 4) on body.top
+             at {x: 0, y: 0}
+  sides  = cut rounded_box(comp_w, comp_d, h: height - floor_t, r: 4) on body.top
+             at [{x: -side_x, y: 0}, {x: side_x, y: 0}]
+  phone_slot = cut box(phone_len, phone_gap, h: slot_depth) on ledge.floor
+             at {y: slot_y} tilt lean toward -y
+  // round every outside edge so it is pleasant to touch
+  step_v  = fillet edges(ledge.side(+y), [body.side(+x), body.side(-x)]) 3   // vertical corners above the ledge
+  top_out = fillet edges(body.top, [body, ledge, step_v]) 2                 // outer top rim
+  ledge_e = fillet edges(ledge.floor, body) 3                    // front and ends of the ledge
+  rim_in  = fillet edges(body.top, [middle, sides]) 0.8                     // compartment rims (2 + 0.8 < 3 mm wall)
+  slot_e  = fillet edges(ledge.floor, phone_slot) 1                           // groove mouth
+  base_r  = fillet body.bottom.edges 2
+}
+
+// A phone in landscape (165 x 76 x 9 mm) standing in the groove, leaning back.
+part phone reference {
+  foot = box(165, 9, 0.5) at {y: slot_y - (slot_depth + 0.5) * sin(lean), z: ledge_h - (slot_depth - 0.5) * cos(lean) + 2.7}
+  body = add box(165, 9, h: 76) on foot.top tilt lean toward +y
+}
+
+check single_solid(organizer)

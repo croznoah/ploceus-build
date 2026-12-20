@@ -1,0 +1,13 @@
+design bookend "L-shaped bookend for paperbacks"
+// Needs: paperback ~110x180 mm; upright taller than half a book (120 mm); wide base under books
+// so their weight holds it; prints as one solid, flat on its base.
+param w = 100 in 60..150
+param depth = 110 in 70..160
+param height = 120 in 80..180
+param t = 4 in 3..8
+
+part bookend material PLA {
+  base = box(w, depth, h: t)
+  wall = add box(w, t, h: height - t) on base.top at {y: -depth/2 + t/2}
+  soft = fillet outside 1
+}

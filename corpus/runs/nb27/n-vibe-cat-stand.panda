@@ -1,0 +1,25 @@
+design cat_stand "Cat phone stand: face on the front, ears, phone leans back in the slot"
+// Needs: holds a phone ~75 x 9 x 160 (with case) leaning back ~20 deg from vertical;
+// screen stays visible; cable can reach bottom port; stable (tip >= 10 deg);
+// cute cat face + ears; single printable solid, walls >= 1.6.
+
+param width = 104 in 90..130
+param ear_w = 13
+
+part cat material PLA {
+  // side profile (y, z): front wall 26 high, slot floor z=14, leaning back wall
+  body = polygon([-30, 0], [35, 0], [35, 72], [23.1, 72], [2, 14], [-8.5, 14], [-8.5, 26], [-30, 26], h: width, r: 1) at {x: width/2, y: 0, z: 0} along -x
+  ear_l = add polygon([-ear_w/2, 0], [ear_w/2, 0], [0, 17, 1.5], h: 9) at {x: -width/2 + ear_w/2, y: -30, z: 26} along +y
+  ear_r = add polygon([-ear_w/2, 0], [ear_w/2, 0], [0, 17, 1.5], h: 9) at {x: width/2 - ear_w/2, y: -30, z: 26} along +y
+  eyes  = cut cylinder(d: 8, h: 2) on body.side(-y) at {x: -18, z: 16}, {x: 18, z: 16}
+  nose  = cut cylinder(d: 5, h: 2) on body.side(-y) at {x: 0, z: 9}
+}
+
+part phone reference dropped {
+  body = box(75, 9, h: 160) at {x: 0, y: -2, z: 19} tilt 20 toward +y
+}
+
+check single_solid(cat)
+check min_wall(cat) >= 1.6
+check tip_angle(cat, with: phone) >= 10 deg
+check looks("a cat's face from the front: round eyes, nose, two pointed ears", seen: "front: wide low block with two round eyes, a small round nose, two pointed ears at the upper corners; side: sloped back rest with the phone leaning in a slot")

@@ -1,0 +1,16 @@
+design shelf_brackets "Wall shelf brackets for 100, 150, 200 mm shelves"
+// Needs: same wall plate for all (50 wide, 70 high, 5 thick), two M4 countersunk
+// screws 40 mm apart (side by side, x = +-20, z = 35), heads on the room side, clear of the brace.
+// Arm (5 thick) on top carries the shelf; centre rib 6 wide is the diagonal brace.
+// The brace rib (x -3..3) sits between the two screws, so heads and driver stay clear.
+
+component bracket(depth) {
+  plate = box(50, 5, h: 70)
+  arm   = add box(50, depth, h: 5) at {x: 0, y: depth/2 - 2.5, z: 65}
+  brace = add polygon([4, 8], [4, 66], [depth - 10, 66], h: 6) at {x: -3, y: 0, z: 0} along +x
+  screws = cut hole(M4 countersunk) on plate.side(+y) at [{x: -20, z: 35}, {x: 20, z: 35}] through
+}
+
+part bracket_100 material PETG { body = bracket(depth: 100) }
+part bracket_150 material PETG { body = bracket(depth: 150) at {x: 70} }
+part bracket_200 material PETG { body = bracket(depth: 200) at {x: 140} }

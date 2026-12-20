@@ -1,0 +1,22 @@
+design sponge_holder "Sponge holder tray with raised ribs"
+// Needs: holds a 100x70x25 sponge with clearance; sponge lifted off the floor on ribs
+// so it drains and dries; water collects below ribs; front wall low for a hand to grab;
+// stands flat; prints as one solid.
+
+param wall = 2.4 in 1.6..4
+let cav = size(108, 78)
+let outer = size(cav.x + 2*wall, cav.y + 2*wall)
+
+part sponge reference {
+  s = box(100, 70, h: 25) at {x: 0, y: 0, z: 8}
+}
+
+part holder material PETG {
+  body   = rounded_box(outer, h: 32, r: 6)
+  cavity = cut pocket(inset: wall, depth: 29, r: 4) on body.top
+  ribs   = add box(cav.x - 8, 3, h: 5) on cavity.floor at [{y: -24}, {y: -8}, {y: 8}, {y: 24}]
+}
+
+check single_solid(holder)
+check min_wall(holder) >= 1.6
+check volume(holder.cavity) >= 200 ml

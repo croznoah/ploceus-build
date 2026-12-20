@@ -1,0 +1,18 @@
+design manifold_block "40 x 30 x 30 mm manifold block"
+
+param length   = 40 in 30..80
+param width    = 30 in 20..60
+param height   = 30 in 20..60
+param main_d   = 8  in 2..12
+param port_d   = 6  in 2..10
+param port_gap = 20 in 10..30
+param drain_d  = 5  in 2..10
+
+part block material Aluminum {
+  body    = box(length, width, height)
+  main    = cut hole(d: main_d) on body.side(-x) at {y: 0, z: height/2} through
+  ports   = cut hole(d: port_d, depth: height/2) on body.top at [{x: -port_gap/2, y: 0}, {x: port_gap/2, y: 0}]
+  drain   = cut hole(d: drain_d, depth: width/2) on body.side(-y) at {x: 0, z: height/2}
+}
+
+check single_solid(block)

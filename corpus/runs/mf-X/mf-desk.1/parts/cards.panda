@@ -1,0 +1,6 @@
+design cards "cards (from desk_organizer)"
+use "../params.panda"
+
+part cards reference dropped {
+  stack  = polygon([-11, 6.3], [7, 6.3], [7 + 51*0.2126, 6.3 + 51], [-11 + 51*0.2126, 6.3 + 51], h: 89) at {x: card_x - 44.5, y: card_y, z: top} along +x
+}

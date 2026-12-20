@@ -1,0 +1,6 @@
+design board "65 x 45 mm sensor board (reference)"
+use "../params.panda"
+
+part board reference {                       // the sensor board, resting on the posts
+  pcb = box(board_l, board_w, h: 1.6) at {x: 0, y: 0, z: floor_t + post_h}
+}

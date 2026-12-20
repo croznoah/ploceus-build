@@ -1,0 +1,48 @@
+design usb_cable_clip "Three-cable clip taped to the underside of a desk"
+
+// Requirements
+// - Flat top face (whole top of the clip) taped to the desk underside: one piece of
+//   1 mm double-sided foam tape (3M VHB / mounting tape, 25 mm wide) covers it.
+// - Holds three USB cables side by side, running front-to-back (along y).
+//   Typical USB cables are 3-4.5 mm thick: 5 mm channel, cables lie loose in it.
+// - Cables push in from below through a 3.4 mm mouth and snap past two thin lips,
+//   so they do not drop out when the desk is hanging over them. No tools, just fingers.
+// - Channels 11 mm apart: 6 mm between channels so fingers can press one cable in at a time.
+// - At least 2 mm of material between each channel and the taped face, ends open both ways.
+// - One solid, prints taped face down with no supports (channels are horizontal holes,
+//   5 mm, which bridge fine).
+
+param cable_d = 4.5 in 3..6     // thickest cable it must hold
+param pitch   = 11  in 8..16
+param depth   = 25  in 15..40   // along the cable, matches 25 mm tape
+param tape_t  = 1   in 0.5..2
+
+let chan_d  = cable_d + 0.5
+let mouth_w = cable_d * 0.75
+let width   = 2 * pitch + chan_d + 10
+let clip_h  = chan_d + 5
+let chan_z  = -tape_t - 2.5 - chan_d / 2      // channel centre, 2.5 mm below the taped face
+let xs      = [{x: -pitch}, {x: 0}, {x: pitch}]
+
+part desk reference {
+  board = box(160, 100, h: 25) at {x: 0, y: 0, z: 0}
+}
+
+part tape reference {
+  strip = box(width, depth, h: tape_t) at {x: 0, y: 0, z: -tape_t}
+}
+
+part cables reference {
+  c1 = cylinder(d: cable_d, h: 80) at {x: -pitch, y: -40, z: chan_z + (chan_d - cable_d) / 2} along +y
+  c2 = add cylinder(d: cable_d, h: 80) at {x: 0, y: -40, z: chan_z + (chan_d - cable_d) / 2} along +y
+  c3 = add cylinder(d: cable_d, h: 80) at {x: pitch, y: -40, z: chan_z + (chan_d - cable_d) / 2} along +y
+}
+
+part clip material PETG {
+  body     = box(width, depth, h: clip_h) at {x: 0, y: 0, z: -tape_t - clip_h}
+  channels = cut hole(d: chan_d) at [{x: -pitch, y: 0, z: chan_z}, {x: 0, y: 0, z: chan_z}, {x: pitch, y: 0, z: chan_z}] along +y through
+  mouths   = cut box(mouth_w, depth + 2, depth: clip_h - 2.5 - chan_d / 2) on body.bottom at xs
+  ends     = chamfer edges(body.bottom, body) 1
+}
+
+check single_solid(clip)

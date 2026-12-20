@@ -1,0 +1,22 @@
+design tray "Bits tray with three compartments"
+
+param len   = 150 in 80..250
+param wid   = 90  in 50..150
+param ht    = 30  in 15..60
+param wall  = 2   in 1.2..4
+param foot_h = 3 in 2..6   // stacking foot height
+param fit   = 0.3 in 0.2..0.5   // clearance per side
+
+part tray material PLA {
+  body  = rounded_box(size(len, wid), h: ht, r: 6) at {x: 0, y: 0, z: foot_h}
+  room  = cut pocket(inset: wall, depth: ht - wall, r: 4) on body.top
+  walls = add box(wall, wid - 2*wall, h: ht - wall - foot_h - 0.5) on room.floor at [{x: -len/6}, {x: len/6}]
+  split = add box(len/2 - wall - len/6, wall, h: ht - wall - foot_h - 0.5) on room.floor at {x: (len/6 + len/2 - wall)/2, y: 0}
+  // stacking foot: a ring that drops into the opening of the tray below
+  foot  = add rounded_box(len - 2*wall - 2*fit, wid - 2*wall - 2*fit, h: foot_h, r: 4 - fit) on body.bottom
+  hollow = cut pocket(inset: 1.6, depth: foot_h, r: 2) on foot.top
+  label = cut text("BITS", size: 10, depth: 0.6, bold: true) on body.side(-y)
+}
+
+check single_solid(tray)
+check height(tray) <= ht + foot_h

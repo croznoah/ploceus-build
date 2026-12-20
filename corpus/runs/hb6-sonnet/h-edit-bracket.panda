@@ -1,0 +1,9 @@
+design bracket
+part bracket {
+  base = box(50, 30, h: 3)
+  wall = add box(50, 3, h: 27) on base.top at {y: 13.5}
+  gusset_l = add polygon([13, 2.5], [-9, 2.5], [13, 24], h: 3) at {x: -23.5, y: 0, z: 0} along +x
+  gusset_r = add polygon([13, 2.5], [-9, 2.5], [13, 24], h: 3) at {x: 20.5, y: 0, z: 0} along +x
+  bh   = cut hole(M5 clearance) on base.top at [{x: -10, y: -1.5}, {x: 10, y: -1.5}] through
+  wh   = cut hole(M5 clearance) on wall.side(-y) at [{x: -15, z: 20}, {x: 15, z: 20}] through wall
+}

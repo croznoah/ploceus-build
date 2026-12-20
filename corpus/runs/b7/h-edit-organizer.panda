@@ -1,0 +1,35 @@
+// Desk organizer, three compartments for pens/pencils.
+// - pens ~8-12 mm dia, up to 150 mm long: each compartment 36 x 44 mm, 90 mm tall, holds them upright
+// - walls >= 1.6 mm (2.4), floor 3 mm, flat base so it stands stable, one solid
+design organizer "Desk organizer with three compartments"
+
+param cell_w = 36 in 20..60
+param cell_d = 44 in 20..80
+param wall   = 2.4 in 1.6..4
+param floor_t = 3 in 2..6
+param height = 90 in 50..150
+
+let mid_w = 2*cell_w          // middle compartment is twice as wide
+let total_w = 2*cell_w + mid_w + 4*wall
+let total_d = cell_d + 2*wall
+let pitch = mid_w/2 + wall + cell_w/2
+
+part organizer material PETG {
+  body  = rounded_box(total_w, total_d, h: height, r: 4)
+  sides = cut box(cell_w, cell_d, h: height - floor_t) on body.top at [{x: -pitch}, {x: pitch}]
+  mid   = cut box(mid_w, cell_d, h: height - floor_t) on body.top
+  // phone dock on the front (-y): block with a back-leaning slot, phone ~75 x 9 mm (12 mm slot fits a case)
+  dock  = add box(100, 30, h: 50) at {x: 0, y: -37.4, z: 0}
+  dock_vert = fillet dock.edges(along: z) 2
+  phone_slot =cut slot(85, 12, depth: 30) on dock.top at {y: -37} tilt 10 toward -y
+  // soften the outside: top rim of the walls, dock top and its corners, and the foot
+  rim   = fillet edges(body.top, body) 1
+  dock_top = fillet edges(dock.top, dock) 1
+  foot  = fillet body.bottom.edges 1.5
+}
+
+part phone reference {
+  ph = box(75, 9, h: 150) on organizer.phone_slot.floor
+}
+
+check single_solid(organizer)

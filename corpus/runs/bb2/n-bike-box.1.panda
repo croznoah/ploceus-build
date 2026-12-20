@@ -1,0 +1,66 @@
+design bike_telemetry_box "Telemetry box on a 31.8 mm downtube, sliding battery door"
+
+// Requirements
+// - Sits on a 31.8 mm tube (axis along x, at z=0) in a saddle; held by zip ties through 4 tab slots.
+// - ESP32 board 52 x 28 (envelope 10 high with headers) on a shelf, USB cable slot in -x end wall.
+// - LiPo 600 mAh (50 x 34 x 6.5) on the floor under the shelf, wire to the board through a shelf slot.
+// - IMU board (20 x 16 x 3.5) on the floor at the -x end, rigid with the frame.
+// - Door at +x end slides sideways (+y) in a slot to let the battery slide out along x.
+// - Lid screwed with 4 x M2 into bosses on the shelf. Walls >= 1.6 mm.
+
+param tube_d = 31.8
+param wall   = 2
+let floor_z  = 19          // cavity floor, 2.9 mm above the tube top
+let shelf_z  = 26.5
+let boss_pts = corners(72, 34)
+
+part tube reference {
+  body = cylinder(d: tube_d, h: 140) at {x: -70, y: 0, z: 0} along +x
+}
+
+part esp32 reference {
+  pcb = box(52, 28, h: 10) at {x: -10, y: 0, z: shelf_z + 2}
+  usb = cut port(9, 3.2) on pcb.side(-x) at {z: 31}
+}
+part battery reference {
+  cell = box(50, 34, h: 6.5) at {x: 12.5, y: 0, z: floor_z}
+}
+part imu reference {
+  chip = box(20, 16, h: 3.5) at {x: -27, y: 0, z: floor_z}
+}
+
+part box material PETG {
+  body    = rounded_box(80, 42, h: 32, r: 3) at {x: 0, y: 0, z: 8}
+  saddle  = cut cylinder(d: tube_d + 0.4, h: 120) at {x: -60, y: 0, z: 0} along +x
+  cavity  = cut pocket(inset: wall, depth: 40 - floor_z, r: 1) on body.top
+  shelf   = add box(76.4, 38.4, h: 2) at {x: 0, y: 0, z: shelf_z}
+  bosses  = add cylinder(d: 5.2, h: 40 - shelf_z - 2) on shelf.top at boss_pts
+  taps    = cut hole(M2 tap, depth: 8) on bosses.top
+  block   = add box(6.4, 42, h: 14.2) at {x: 41.2, y: 0, z: 16.4}
+  slot    = cut box(2.4, 60, h: 11) at {x: 41.2, y: 0, z: 18}
+  window  = cut box(6.6, 36, h: 7.5) at {x: 41.2, y: 0, z: floor_z}
+  usb     = cut box(6, 16, h: 11.5) at {x: -39, y: 0, z: 26}
+  wire    = cut box(10, 6, h: 3.5) at {x: -27, y: 0, z: shelf_z - 0.5}
+  tabs    = add box(9, 7, h: 3.5) at [{x: -25, y: 24, z: 8}, {x: 25, y: 24, z: 8}, {x: -25, y: -24, z: 8}, {x: 25, y: -24, z: 8}]
+  ties    = cut box(5, 3, h: 8) at [{x: -25, y: 24, z: 7}, {x: 25, y: 24, z: 7}, {x: -25, y: -24, z: 7}, {x: 25, y: -24, z: 7}]
+}
+
+part door material PETG {
+  plate = box(2, 44, h: 10.6) at {x: 41.2, y: 0, z: 18.2}
+}
+
+part lid material PETG {
+  plate  = rounded_box(80, 42, h: 2, r: 3) at {x: 0, y: 0, z: 40}
+  screws = cut hole(M2 clearance) on plate.top at boss_pts through
+}
+
+assembly {
+  door slide +y range [0, 40]  "slides sideways to open the battery bay"
+}
+
+check single_solid(box, door, lid)
+check min_wall(box) >= 1.6
+check gap(door, box) >= 0.2
+check plugs_in(esp32.usb)
+check width(box.usb) >= 4
+check volume(box.cavity) >= 60 ml

@@ -1,0 +1,46 @@
+design toy_bus "Print-in-place toy bus with four spinning wheels, for a 4 year old"
+// Needs: one print, no assembly; wheels really turn; nothing small that can come off
+// (wheels d30 captive on axles with heads d14, all > choke-tube size as a whole toy);
+// 0.4 mm gaps between moving parts; walls >= 1.6; rounded edges; sits on the bed as printed.
+param wr = 15       // wheel radius
+param c  = 0.4      // clearance
+let ax = 22         // axle x offset
+let bw = 36         // body width (y)
+
+part body material PLA {
+  shell_ = rounded_box(size(80, bw), h: 25, r: 6) at {x: 0, y: 0, z: 5}   // raised 5 mm so only the wheels touch the floor; top stays at 30
+  wind   = cut pocket(inset: 6, depth: 2, r: 2) on shell_.side(+x)
+  axles  = add cylinder(d: 8, h: 14.2) at [{x: -ax, y: bw/2 - 0.2, z: wr}, {x: ax, y: bw/2 - 0.2, z: wr}] along +y
+  axles2 = add cylinder(d: 8, h: 14.2) at [{x: -ax, y: -bw/2 - 14, z: wr}, {x: ax, y: -bw/2 - 14, z: wr}] along +y
+  heads  = add cylinder(d: 14, h: 3) at [{x: -ax, y: bw/2 + 10.8 + c*2, z: wr}, {x: ax, y: bw/2 + 10.8 + c*2, z: wr}] along +y
+  heads2 = add cylinder(d: 14, h: 3) at [{x: -ax, y: -bw/2 - 14, z: wr}, {x: ax, y: -bw/2 - 14, z: wr}] along +y
+}
+
+part w1 material PLA {
+  tyre = cylinder(d: 2*wr, h: 10) at {x: -ax, y: bw/2 + c, z: wr} along +y
+  bore = cut cylinder(d: 9, h: 10) at {x: -ax, y: bw/2 + c, z: wr} along +y
+}
+part w2 material PLA {
+  tyre = cylinder(d: 2*wr, h: 10) at {x: ax, y: bw/2 + c, z: wr} along +y
+  bore = cut cylinder(d: 9, h: 10) at {x: ax, y: bw/2 + c, z: wr} along +y
+}
+part w3 material PLA {
+  tyre = cylinder(d: 2*wr, h: 10) at {x: -ax, y: -bw/2 - c - 10, z: wr} along +y
+  bore = cut cylinder(d: 9, h: 10) at {x: -ax, y: -bw/2 - c - 10, z: wr} along +y
+}
+part w4 material PLA {
+  tyre = cylinder(d: 2*wr, h: 10) at {x: ax, y: -bw/2 - c - 10, z: wr} along +y
+  bore = cut cylinder(d: 9, h: 10) at {x: ax, y: -bw/2 - c - 10, z: wr} along +y
+}
+
+assembly {
+  w1 hinge +y at {x: -ax, z: wr}
+  w2 hinge +y at {x: ax, z: wr}
+  w3 hinge +y at {x: -ax, z: wr}
+  w4 hinge +y at {x: ax, z: wr}
+}
+
+check single_solid(body)
+check height(body) <= 30
+check gap(body, w1) >= 0.3
+check gap(body, w4) >= 0.3

@@ -1,0 +1,7 @@
+design angled_block "50 x 30 x 15 block with a 5 mm hole tilted 30 deg toward +x"
+
+// Requirements: block 50x30x15; 5 mm hole through, from top centre, 30 deg from vertical, leaning +x going down.
+part block material PETG {
+  body = box(50, 30, h: 15)
+  bore = cut hole(d: 5) on body.top tilt 30 toward +x through
+}

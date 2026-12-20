@@ -1,0 +1,29 @@
+design coffee_mug "Coffee mug, about 350 ml filled, with a loop handle"
+
+param outer_d  = 84 in 70..100     // mug outside diameter
+param height   = 95 in 70..120     // overall height
+param wall     = 3.5 in 2.5..6     // side wall
+param floor_t  = 6 in 4..10        // base thickness
+param grip_d   = 13 in 10..16      // handle cross-section
+param finger   = 26 in 20..35      // clear gap between mug and handle grip
+
+let inner_d = outer_d - 2*wall
+let r_out   = outer_d / 2
+let grip_x  = r_out + finger + grip_d / 2     // handle grip centre line
+let arm_lo  = 25                              // lower handle arm height
+let arm_hi  = height - 15                     // upper handle arm height
+
+part mug material ceramic {
+  body    = cylinder(d: outer_d, h: height)
+  cavity  = cut hole(d: inner_d, depth: height - floor_t) on body.top
+  base_r  = fillet body.bottom.edges 3
+  rim_r   = fillet body.top.edges 1
+
+  // handle: two arms out of the side wall, a vertical grip, ball joints at the corners
+  arms    = add cylinder(d: grip_d, h: grip_x - r_out + 2)
+              at [{x: r_out - 2, y: 0, z: arm_lo}, {x: r_out - 2, y: 0, z: arm_hi}] along +x
+  grip    = add cylinder(d: grip_d, h: arm_hi - arm_lo) at {x: grip_x, y: 0, z: arm_lo} along +z
+  knuckle = add sphere(d: grip_d) at [{x: grip_x, y: 0, z: arm_lo}, {x: grip_x, y: 0, z: arm_hi}]
+}
+
+check single_solid(mug)

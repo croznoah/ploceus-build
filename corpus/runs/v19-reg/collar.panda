@@ -1,0 +1,16 @@
+design shaft_collar "Shaft collar 30 OD, 12 bore, 12 long, M5 set screw"
+
+// Requirements:
+// - OD 30, bore 12, length 12 (wall 9 mm)
+// - M5 tapped set screw through the wall at mid-length (z = 6), radial, reaching the bore
+// - prints as one solid; screwdriver access straight from outside
+
+param od   = 30 in 20..50
+param bore = 12 in 4..20
+param len  = 12 in 8..30
+
+part collar material PETG {
+  body  = cylinder(d: od, h: len)
+  hole_ = cut hole(d: bore) on body.top through
+  set   = cut hole(M5 tap) on body.side at {angle: 90, z: len / 2} through wall
+}

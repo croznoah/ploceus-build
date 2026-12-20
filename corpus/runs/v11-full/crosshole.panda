@@ -1,0 +1,14 @@
+design crosshole "20 x 20 x 40 block with a blind vertical hole and a cross hole"
+
+param side   = 20 in 10..60
+param height = 40 in 20..80
+param bore_d = 6  in 2..12
+param bore_depth = 30 in 5..60
+param cross_d = 4 in 2..10
+param cross_z = 20 in 5..60
+
+part block material PETG {
+  body  = box(side, side, height)
+  bore  = cut hole(d: bore_d, depth: bore_depth) on body.top
+  cross = cut hole(d: cross_d) on body.side(+x) at {z: cross_z} through
+}

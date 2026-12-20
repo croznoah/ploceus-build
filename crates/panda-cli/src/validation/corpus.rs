@@ -1,0 +1,349 @@
+//! `panda corpus`: build every corpus design in parallel and report what each came to
+//! against what its manifest line expects (valid, within its time budget; or a known failure
+//! kept on record with its codes).
+//!
+//!     panda corpus [--root dir] [--jobs n] [--only text] [--sample] [--no-mesh] [--cap s]
+//!                  [--record] [--update] [--discover] [--quiet]
+//!
+//! - `--sample`: only the designs listed in `corpus/ci_sample.txt` (what the test runs).
+//! - `--record`: append the counts to `corpus/history.tsv` (scope `full` or `sample`).
+//! - `--update`: rewrite each line's expect, budget and params from this run (after a fix,
+//!   or for new designs). `--discover`: first add designs found on disk that have no line.
+//!
+//! Exit status 1 when a design expected valid is not, is over its budget, or a known
+//! failure got worse (another status or other codes).
+
+use super::history::{self, Tally};
+use super::manifest::{self, Entry};
+use super::outcome::{Outcome, Status};
+use super::{flag, pool};
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Duration;
+
+/// Heavy designs must still build in this long (ms): past it, a design is listed as heavy.
+pub const HEAVY_MS: f64 = 3000.0;
+
+/// The budget a design gets from a measured build time: twice it plus 100 ms (room for a
+/// loaded machine), rounded up to 100 ms, at least 1 s.
+pub fn budget_for(ms: f64) -> f64 {
+    (((2.0 * ms + 100.0) / 100.0).ceil() * 100.0).max(1000.0)
+}
+
+/// What a run of one design says against its line.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Verdict {
+    /// As expected (valid within budget, or the same known failure).
+    Ok,
+    /// Expected valid and it is, but slower than its budget.
+    OverBudget,
+    /// Expected valid, and it is not.
+    Broke,
+    /// A known failure that now builds valid: update the manifest.
+    Fixed,
+    /// A known failure that changed (another status or other codes).
+    Changed,
+}
+
+pub fn expect_of(o: &Outcome) -> String {
+    match o.status {
+        Status::Valid => "valid".into(),
+        s if o.codes.is_empty() => s.word().into(),
+        s => format!("{}:{}", s.word(), o.codes.join("+")),
+    }
+}
+
+pub fn verdict(e: &Entry, o: &Outcome) -> Verdict {
+    if e.expect == "valid" {
+        if o.status != Status::Valid {
+            Verdict::Broke
+        } else if o.ms > e.budget_ms {
+            Verdict::OverBudget
+        } else {
+            Verdict::Ok
+        }
+    } else if o.status == Status::Valid {
+        Verdict::Fixed
+    } else if expect_of(o) == e.expect {
+        Verdict::Ok
+    } else {
+        Verdict::Changed
+    }
+}
+
+/// Designs on disk: everything `panda bench` builds (examples and the edit-task starts), the
+/// second set of references, and every design under `corpus/`.
+pub fn discover(root: &Path) -> Vec<String> {
+    let mut out = crate::bench::corpus(root);
+    let refs2 = root.join("agent-eval/refs2");
+    if let Ok(rd) = std::fs::read_dir(&refs2) {
+        for e in rd.flatten() {
+            let d = e.path().join("design.panda");
+            if d.exists() {
+                out.push(format!("agent-eval/refs2/{}/design.panda", e.file_name().to_string_lossy()));
+            }
+        }
+    }
+    fn walk(dir: &Path, root: &Path, out: &mut Vec<String>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut items: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+        items.sort();
+        // A multi-file design: its folder has params.panda or parts/; its other files are not designs.
+        let multi = items.iter().any(|p| p.file_name().is_some_and(|n| n == "params.panda" || n == "parts" || n == "lib"));
+        // There, `design.panda` is the design when it is present (the others are its pieces).
+        let only_design = multi && items.iter().any(|p| p.file_name().is_some_and(|n| n == "design.panda"));
+        for p in items {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            if p.is_dir() {
+                // A multi-file design's folders are its own pieces (or its author's scratch).
+                if !multi && name != "tools" {
+                    walk(&p, root, out);
+                }
+            } else if name.ends_with(".panda") && name != "params.panda" && (!only_design || name == "design.panda") {
+                if let Ok(rel) = p.strip_prefix(root) {
+                    out.push(rel.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+    }
+    walk(&root.join("corpus"), root, &mut out);
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// A short name for a design path.
+pub fn name_of(path: &str) -> String {
+    let p = path.strip_suffix(".panda").unwrap_or(path);
+    let p = p.strip_prefix("corpus/").or_else(|| p.strip_prefix("agent-eval/")).unwrap_or(p);
+    p.strip_suffix("/design").unwrap_or(p).to_string()
+}
+
+pub fn source_of(path: &str) -> String {
+    if path.starts_with("examples/") {
+        "example".into()
+    } else if path.starts_with("agent-eval/refs") {
+        "agent-eval reference".into()
+    } else if path.starts_with("corpus/physical/") {
+        "physical test coupon".into()
+    } else if path.starts_with("corpus/new/") {
+        "written for the corpus".into()
+    } else {
+        "corpus".into()
+    }
+}
+
+/// The group a source is counted in: agent runs together, the rest by their own name.
+fn group_of(source: &str) -> String {
+    if source.starts_with("agent-eval/runs/") { "agent runs".into() } else { source.to_string() }
+}
+
+fn sample(root: &Path) -> Vec<String> {
+    std::fs::read_to_string(root.join("corpus/ci_sample.txt")).unwrap_or_default().lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_string).collect()
+}
+
+pub fn run(args: &[String]) -> ExitCode {
+    let root = PathBuf::from(flag(args, "--root").unwrap_or("."));
+    let mpath = root.join(manifest::FILE);
+    let mut entries = manifest::parse(&std::fs::read_to_string(&mpath).unwrap_or_default());
+    let has = |a: &str| args.iter().any(|x| x == a);
+    if has("--discover") {
+        for p in discover(&root) {
+            if !entries.iter().any(|e| e.path == p) {
+                entries.push(Entry { name: name_of(&p), path: p.clone(), source: source_of(&p), params: "-".into(), expect: "new".into(), budget_ms: 0.0, note: String::new() });
+            }
+        }
+        entries.sort_by(|a, b| a.path.cmp(&b.path));
+    }
+    if entries.is_empty() {
+        eprintln!("no corpus: {} is missing or empty (run with --discover to start one)", mpath.display());
+        return ExitCode::from(2);
+    }
+    let scope = if has("--sample") { "sample" } else { "full" };
+    let picked: Vec<usize> = (0..entries.len())
+        .filter(|&i| {
+            let e = &entries[i];
+            (!has("--sample") || sample(&root).contains(&e.name)) && flag(args, "--only").is_none_or(|o| e.path.contains(o) || e.name.contains(o))
+        })
+        .collect();
+    let meshes = !has("--no-mesh");
+    let cap_s: Option<f64> = flag(args, "--cap").and_then(|s| s.parse().ok());
+    let exe = pool::exe();
+    let jobs = pool::jobs(args);
+    let quiet = has("--quiet");
+    eprintln!("panda corpus: {} designs, {jobs} at a time", picked.len());
+    let mut results: Vec<(Outcome, f64)> = pool::map(
+        &picked,
+        jobs,
+        |&i| {
+            let e = &entries[i];
+            let cap = cap_s.unwrap_or_else(|| if e.budget_ms > 0.0 { (e.budget_ms * 4.0 / 1e3).max(30.0) } else { 120.0 });
+            pool::build(&exe, &root.join(&e.path), &[], meshes, Duration::from_secs_f64(cap))
+        },
+        |n, _, _| {
+            if !quiet && n % 50 == 0 {
+                eprintln!("  {n}/{} built", picked.len());
+            }
+        },
+    );
+    // A second look, alone on the machine, at each design that did not come out as its line
+    // expects (or, updating, that did not build valid): a line that keeps to a wall-clock
+    // budget (`fillet outside`, a feature's time limit) can run out of it only because other
+    // builds were sharing the processor. Such a design is counted by its quiet result and
+    // listed as load-sensitive.
+    let mut sensitive: Vec<usize> = Vec::new();
+    let again: Vec<usize> = (0..picked.len())
+        .filter(|&k| {
+            let (e, r) = (&entries[picked[k]], &results[k].0);
+            if e.expect == "new" || has("--update") { r.status != Status::Valid } else { verdict(e, r) != Verdict::Ok }
+        })
+        .collect();
+    if !again.is_empty() && jobs > 1 {
+        eprintln!("  {} designs again, one at a time", again.len());
+    }
+    for k in again.into_iter().filter(|_| jobs > 1) {
+        let e = &entries[picked[k]];
+        let cap = cap_s.unwrap_or_else(|| if e.budget_ms > 0.0 { (e.budget_ms * 4.0 / 1e3).max(30.0) } else { 120.0 });
+        let r = pool::build(&exe, &root.join(&e.path), &[], meshes, Duration::from_secs_f64(cap));
+        let better = if e.expect == "new" || has("--update") { r.0.status == Status::Valid } else { verdict(e, &r.0) == Verdict::Ok };
+        if better {
+            sensitive.push(picked[k]);
+            results[k] = r;
+        }
+    }
+    let mut o = String::new();
+    let mut tally = Tally::default();
+    let mut by_source: BTreeMap<String, Tally> = BTreeMap::new();
+    let mut codes: BTreeMap<String, usize> = BTreeMap::new();
+    let mut bad = 0usize;
+    let mut lines: Vec<String> = Vec::new();
+    for (&i, (out, _wall)) in picked.iter().zip(&results) {
+        let e = &entries[i];
+        let count = |t: &mut Tally| {
+            t.total += 1;
+            match out.status {
+                Status::Valid => t.valid += 1,
+                Status::Refused => t.refused += 1,
+                Status::Timeout => t.timeout += 1,
+                s => {
+                    debug_assert!(s.is_failure());
+                    t.failed += 1
+                }
+            }
+        };
+        count(&mut tally);
+        count(by_source.entry(group_of(&e.source)).or_default());
+        for c in &out.codes {
+            *codes.entry(c.clone()).or_default() += 1;
+        }
+        let v = if e.expect == "new" { Verdict::Ok } else { verdict(e, out) };
+        let what = match out.status {
+            Status::Valid => format!("valid in {:.0} ms", out.ms),
+            _ => format!("{} {}", expect_of(out), out.detail),
+        };
+        match v {
+            Verdict::Ok if e.expect != "valid" && e.expect != "new" => lines.push(format!("known    {}: {what}", e.name)),
+            Verdict::Ok => {}
+            Verdict::OverBudget => {
+                bad += 1;
+                lines.push(format!("SLOW     {}: {:.0} ms, over its {:.0} ms budget", e.name, out.ms, e.budget_ms));
+            }
+            Verdict::Broke => {
+                bad += 1;
+                lines.push(format!("BROKE    {}: {what}", e.name));
+            }
+            Verdict::Fixed => lines.push(format!("fixed    {}: was {}, now {what} (run --update)", e.name, e.expect)),
+            Verdict::Changed => {
+                bad += 1;
+                lines.push(format!("CHANGED  {}: was {}, now {what}", e.name, e.expect));
+            }
+        }
+    }
+    let _ = writeln!(o, "panda corpus ({scope}): {}", tally.summary());
+    let _ = writeln!(o, "  refused% {:.2}  failed% {:.2}  timeout% {:.2}  (refusals are tracked beside failures)", tally.refused_pct(), tally.failed_pct(), tally.timeout_pct());
+    for (s, t) in &by_source {
+        let _ = writeln!(o, "  {s:24} {:5} designs  valid {:6.2}%  refused {:5.2}%  failed {:5.2}%  timeout {:5.2}%", t.total, t.valid_pct(), t.refused_pct(), t.failed_pct(), t.timeout_pct());
+    }
+    if !codes.is_empty() {
+        let mut c: Vec<_> = codes.into_iter().collect();
+        c.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let _ = writeln!(o, "  error codes: {}", c.iter().map(|(k, n)| format!("{k} x{n}")).collect::<Vec<_>>().join(", "));
+    }
+    let mut times: Vec<(f64, &str)> = picked.iter().zip(&results).filter(|(_, (r, _))| r.status == Status::Valid).map(|(&i, (r, _))| (r.ms, entries[i].name.as_str())).collect();
+    times.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let heavy: Vec<_> = times.iter().filter(|t| t.0 > HEAVY_MS).collect();
+    let total_ms: f64 = times.iter().map(|t| t.0).sum();
+    let _ = writeln!(o, "  build time: {:.1} s in all, median {:.0} ms; {} designs over {:.0} s (the heavy limit){}", total_ms / 1e3, times.get(times.len() / 2).map_or(0.0, |t| t.0), heavy.len(), HEAVY_MS / 1e3, if heavy.is_empty() { String::new() } else { format!(": {}", heavy.iter().map(|t| format!("{} {:.1} s", t.1, t.0 / 1e3)).collect::<Vec<_>>().join(", ")) });
+    if !times.is_empty() {
+        let _ = writeln!(o, "  slowest: {}", times.iter().take(8).map(|t| format!("{} {:.0} ms", t.1, t.0)).collect::<Vec<_>>().join(", "));
+    }
+    for &i in &sensitive {
+        lines.push(format!("load-sensitive {}: as expected only when built alone (a wall-clock budget ran out while other builds shared the processor)", entries[i].name));
+    }
+    lines.sort();
+    for l in &lines {
+        let _ = writeln!(o, "{l}");
+    }
+    let _ = writeln!(o, "{bad} broken, slow or changed");
+    print!("{o}");
+    if has("--record") {
+        let r = history::Record { date: history::today(), commit: history::commit(&root), runner: "corpus".into(), scope: scope.into(), tally };
+        match history::append(&root.join(history::FILE), &r) {
+            Ok(()) => println!("recorded in {}", history::FILE),
+            Err(e) => eprintln!("cannot record in {}: {e}", history::FILE),
+        }
+    }
+    if has("--update") {
+        for (&i, (out, _)) in picked.iter().zip(&results) {
+            let e = &mut entries[i];
+            e.params = std::fs::read_to_string(root.join(&e.path)).map(|s| manifest::params_field(&manifest::ranged(&s))).unwrap_or_else(|_| "-".into());
+            e.expect = expect_of(out);
+            // A timeout keeps the cap it ran into as its budget.
+            e.budget_ms = budget_for(out.ms);
+            if out.status != Status::Valid && e.note.is_empty() {
+                e.note = out.detail.chars().take(160).collect();
+            } else if out.status == Status::Valid {
+                e.note.clear();
+            }
+        }
+        if let Err(e) = std::fs::write(&mpath, manifest::format(&entries)) {
+            eprintln!("cannot write {}: {e}", mpath.display());
+            return ExitCode::FAILURE;
+        }
+        println!("updated {}", manifest::FILE);
+        return ExitCode::SUCCESS;
+    }
+    if bad > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(expect: &str, budget: f64) -> Entry {
+        Entry { name: "x".into(), path: "x.panda".into(), source: "s".into(), params: "-".into(), expect: expect.into(), budget_ms: budget, note: String::new() }
+    }
+
+    #[test]
+    fn verdicts() {
+        let valid = Outcome { ms: 300.0, ..Outcome::new(Status::Valid, "") };
+        let refused = Outcome { codes: vec!["E0904".into()], ..Outcome::new(Status::Refused, "E0904 …") };
+        assert_eq!(verdict(&entry("valid", 1000.0), &valid), Verdict::Ok);
+        assert_eq!(verdict(&entry("valid", 200.0), &valid), Verdict::OverBudget);
+        assert_eq!(verdict(&entry("valid", 1000.0), &refused), Verdict::Broke);
+        assert_eq!(verdict(&entry("refused:E0904", 1000.0), &refused), Verdict::Ok);
+        assert_eq!(verdict(&entry("refused:E0520", 1000.0), &refused), Verdict::Changed);
+        assert_eq!(verdict(&entry("refused:E0904", 1000.0), &valid), Verdict::Fixed);
+        assert_eq!(budget_for(10.0), 1000.0);
+        assert_eq!(budget_for(1234.0), 2600.0);
+    }
+
+    #[test]
+    fn names() {
+        assert_eq!(name_of("corpus/runs/b6/h-hook.panda"), "runs/b6/h-hook");
+        assert_eq!(name_of("agent-eval/refs2/dice/design.panda"), "refs2/dice");
+        assert_eq!(name_of("examples/dice_tower.panda"), "examples/dice_tower");
+    }
+}

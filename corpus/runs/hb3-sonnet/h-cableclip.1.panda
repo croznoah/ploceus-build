@@ -1,0 +1,17 @@
+design cable_clip "Under-desk clip for three USB cables, stuck on with tape"
+// Needs: 3 cables side by side (USB cable ~3.5-4.5 mm, bore 5 mm, snap-in slot 3.6 mm),
+// flat tape pad on top (faces the desk underside), open side faces down,
+// 2 mm+ material above bores, one printable solid.
+
+param pitch = 12 in 9..16
+param bore_d = 5 in 4..7
+param slot_w = 3.6 in 2.5..5
+
+let xs = [{x: -pitch}, {x: 0}, {x: pitch}]
+
+part clip material PETG {
+  body   = box(2*pitch + 16, 16, h: 10)
+  pad    = add plate(2*pitch + 22, 26, t: 2) on body.top
+  bores  = cut hole(d: bore_d) at [{x: -pitch, y: -8, z: 5}, {x: 0, y: -8, z: 5}, {x: pitch, y: -8, z: 5}] along +y through
+  slots  = cut box(slot_w, 16, h: 5) on body.bottom at xs
+}

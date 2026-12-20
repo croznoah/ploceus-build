@@ -1,0 +1,21 @@
+design gusset_bracket "Corner bracket with gusset rib"
+
+param t        = 5  in 3..10
+param base_len = 60 in 40..100
+param leg_len  = 40 in 30..100
+param width    = 30 in 20..60
+param rib_len  = 30 in 10..30
+param corner_r = 4  in 1..4
+param inner_r  = 3  in 1..6
+
+part bracket material PETG {
+  base   = box(base_len, width, h: t)
+  leg    = add box(t, width, h: leg_len - t) on base.top at {x: -base_len/2 + t/2}
+  inside = fillet edges(base.top, leg.side(+x)) inner_r
+  tipA   = fillet edges(base.side(+x), [base.side(+y), base.side(-y)]) corner_r
+  tipB   = fillet leg.top.edges(along: x) corner_r
+  rib    = add box(rib_len, t, h: rib_len) on base.top at {x: -base_len/2 + t + rib_len/2}
+  trim   = cut polygon([rib_len/2, -rib_len/2], [rib_len/2, rib_len/2], [-rib_len/2, rib_len/2], depth: t) on rib.side(-y)
+  holes_base = cut hole(M5 clearance) on base.top at [{x: 15, y: -8}, {x: 15, y: 8}] through
+  holes_leg  = cut hole(M5 clearance) on leg.side(-x) at [{y: -8, z: 25}, {y: 8, z: 25}] through
+}

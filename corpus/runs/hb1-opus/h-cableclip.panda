@@ -1,0 +1,25 @@
+design desk_cable_clip "Under-desk clip for three USB cables, stuck on with double-sided tape"
+
+// Shown as mounted: the top face (z = h) is taped to the desk underside,
+// cables are pushed up into the channels from below.
+param cable_d = 4.5 in 3..7      // largest USB cable it takes
+param pitch   = 14  in 9..25     // cable spacing
+param len     = 20  in 12..40    // length along the cables (tape area depth)
+param h       = 10  in 8..16
+let chan_d   = cable_d + 0.7     // channel with clearance
+let throat   = cable_d * 0.78    // snap-in opening, narrower than the cable
+let chan_z   = 2 + chan_d / 2    // 2 mm lip under each channel
+let w        = 3 * pitch + 10
+
+part clip material PETG {
+  body    = rounded_box(w, len, h: h, r: 3)
+  chans   = cut hole(d: chan_d) at [{x: -pitch, y: -len/2, z: chan_z}, {x: 0, y: -len/2, z: chan_z}, {x: pitch, y: -len/2, z: chan_z}] along +y through
+  throats = cut box(throat, len, chan_z) on body.bottom at [{x: -pitch}, {x: 0}, {x: pitch}]
+  top_c   = chamfer body.top.edges 0.6
+}
+
+part cables reference {
+  c = cylinder(d: cable_d, h: 60) at [{x: -pitch, y: -30, z: chan_z}, {x: 0, y: -30, z: chan_z}, {x: pitch, y: -30, z: chan_z}] along +y
+}
+
+check single_solid(clip)

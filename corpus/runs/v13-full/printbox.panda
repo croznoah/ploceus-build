@@ -1,0 +1,11 @@
+design print_box "Open-top box 60 x 40 x 25, 2 mm walls"
+
+param wall = 2 in 1.2..4
+
+part box material PETG {
+  body   = box(60, 40, h: 25)
+  vert   = fillet body.edges(along: z) 5
+  walls  = shell body.top wall
+  base   = fillet edges(body.bottom, [body, vert]) 1
+  rim    = chamfer edges(body.top, [body, vert]) 0.5
+}

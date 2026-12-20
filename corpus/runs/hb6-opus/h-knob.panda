@@ -1,0 +1,32 @@
+design stove_knob "Replacement stove knob for a 6 mm D-shaft"
+
+// Requirements
+// - fits a standard 6 mm D-shaft (flat 4.5 mm across) snugly: bore 6.2, flat 4.7 (0.1 mm a side)
+// - the shaft sticks out ~17 mm from the panel; knob sits ~3 mm above the panel so it can be
+//   pushed in to turn (gas valves) and does not rub the panel
+// - bore deep enough for the shaft with ~1 mm spare, 3 mm closed top
+// - about 35 mm across, ridges round the rim for grip, a pointer mark on top lined up with the flat
+// - rounded top edge for the hand; prints top-down / bottom-down as one solid
+
+param knob_d  = 35 in 25..50
+param knob_h  = 18 in 12..30
+param shaft_d = 6
+param flat    = 4.5
+param fit     = 0.2           // added to diameter and across-flat
+param ridges  = 20 in 8..36
+param gap     = 3             // knob bottom above the panel
+
+part shaft reference {
+  rod      = cylinder(d: shaft_d, h: 17) at {x: 0, y: 0, z: -gap}
+  rod_flat = cut box(8, 2, h: 16) at {x: 0, y: -(flat - shaft_d / 2) - 1, z: -gap + 2}
+}
+
+part knob material PETG {
+  body    = cylinder(d: knob_d, h: knob_h)
+  bore    = cut hole(d: shaft_d + fit, flat: flat + fit, depth: knob_h - 3) on body.bottom
+  grip    = add box(2, knob_h - 4, h: 1.2) on body.side at around(ridges, z: (knob_h - 4) / 2 + 1)
+  pointer = cut box(2, knob_d / 2 - 8, h: 1) on body.top at {x: 0, y: -(knob_d / 4)}
+  top_r   = fillet edges(body.top, body) 1.5
+}
+
+check single_solid(knob)

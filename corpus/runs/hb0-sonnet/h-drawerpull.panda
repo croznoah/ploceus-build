@@ -1,0 +1,13 @@
+design drawer_pull "Drawer pull handle, 96 mm screw spacing, screwed from behind"
+
+param spacing = 96 in 64..160
+param post_d  = 12 in 8..16
+param stand   = 25 in 20..40
+param bar_d   = 12 in 8..16
+
+part pull material PETG {
+  post_l = cylinder(d: post_d, h: stand) at {x: -spacing/2}
+  bar    = add cylinder(d: bar_d, h: spacing + post_d) at {x: -spacing/2 - post_d/2, y: 0, z: stand - bar_d/2} along +x
+  post_r = add cylinder(d: post_d, h: stand) at {x: spacing/2, y: 0, z: 0} along +z
+  screws = cut hole(M4 tap, depth: 12) on post_l.bottom at [{x: -spacing/2}, {x: spacing/2}]
+}

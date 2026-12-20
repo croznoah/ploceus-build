@@ -1,0 +1,17 @@
+design headphone_stand "Desk stand for over-ear headphones"
+// Needs: headband (~40 mm wide) rests on a rounded top; cups hang ~200 mm free on both sides
+// of the post, so post is 260 mm tall and narrow (40 mm); heavy wide base (160x120) so it does not tip;
+// top arm leans slightly forward; all printed as one solid; edges rounded for the headband.
+param base_w = 160 in 120..220
+param base_d = 120 in 90..160
+param post_h = 260 in 220..320
+param post_w = 40 in 30..60
+
+part stand material PETG {
+  base = rounded_box(size(base_w, base_d), h: 12, r: 10)
+  post = add box(post_w, 16, h: post_h) on base.top
+  head = add box(post_w, 40, h: 14) on post.top at {y: 12}
+  head_r = fillet head.top.edges 5
+}
+
+check single_solid(stand)

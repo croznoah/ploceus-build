@@ -1,0 +1,21 @@
+design planter "Small planter pot with drainage hole and saucer"
+
+param top_d   = 90 in 60..140
+param bot_d   = 64 in 40..120
+param pot_h   = 80 in 50..150
+param wall    = 3  in 2..5
+param drain_d = 8  in 5..14
+param sau_floor = 3 in 2..5
+
+part pot material Ceramic {
+  body  = revolve(polygon([0, 0], [bot_d/2, 0], [top_d/2, pot_h], [0, pot_h])) at {x: 0, y: 0, z: sau_floor}
+  walls = shell body.top wall
+  drain = cut hole(d: drain_d) on body.bottom through
+}
+
+part saucer material Ceramic {
+  dish = cylinder(d: top_d + 14, h: 15)
+  well = cut pocket(inset: wall, depth: 15 - sau_floor) on dish.top
+}
+
+check single_solid(pot, saucer)

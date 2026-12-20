@@ -1,0 +1,24 @@
+design seam_roller "Wallpaper seam roller: 38x30 wheel on 6 mm pin in a one-piece fork with grip"
+// Requirements: wheel d38 w30; bore 6.6 (0.3 radial); side gap 0.6 each; pin d6 steel reference, removable;
+// usable handle >=90 (grip 110); printed parts: wheel + fork only.
+// Form: a fork whose two arms are bridged on top, the bridge flowing into a fat round grip set behind the wheel.
+param gap = 0.6
+param ax_z = 25
+part pin reference {
+  rod = cylinder(d: 6, h: 50) at {x: -25, y: 0, z: ax_z} along +x
+}
+part wheel material PETG {
+  tyre = cylinder(d: 38, h: 30) at {x: -15, y: 0, z: ax_z} along +x
+  bore = cut cylinder(d: 6.6, h: 30) at {x: -15, y: 0, z: ax_z} along +x
+}
+part fork material PETG {
+  armL = box(x: 8, y: 24, z: 52) at {x: -19.6, y: 0, z: 6}
+  armR = add box(x: 8, y: 24, z: 52) at {x: 19.6, y: 0, z: 6}
+  bridge = add box(x: 47.2, y: 54, z: 12) at {x: 0, y: 9, z: 46}
+  grip = add cylinder(d: 28, h: 112) at {x: 0, y: 24, z: 52} along +y
+  holes = cut cylinder(d: 6.2, h: 60) at {x: -30, y: 0, z: ax_z} along +x
+  soft = fillet grip.top.edges 5
+}
+check single_solid(fork)
+check gap(wheel, fork) >= 0.5
+check gap(wheel, pin) >= 0.3

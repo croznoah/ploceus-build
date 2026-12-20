@@ -1,0 +1,18 @@
+design wall_hook "Wall hook for a backpack, two screws"
+// Needs: wall side is the -y face; two screws (M4 countersunk) at top and bottom,
+// screwdriver path along y clear of the arm; arm 55 long to hold strap loops;
+// upturned tip stops the strap slipping; walls >= 6 mm for strength; one solid.
+
+param w = 30 in 24..50
+param plate_t = 6 in 5..10
+param arm_len = 55 in 40..80
+param arm_h = 14 in 10..20
+
+part hook material PETG {
+  plate = box(w, plate_t, 90)
+  arm   = add box(20, arm_h, arm_len) on plate.side(+y) at {z: 45}
+  tip   = add box(20, 12, 30) on arm.side(+z) at {y: plate_t / 2 + arm_len - 6}
+  screws = cut hole(M4 countersunk) on plate.side(+y) at [{z: 15}, {z: 78}] through
+}
+
+check single_solid(hook)

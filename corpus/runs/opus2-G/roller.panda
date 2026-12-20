@@ -1,0 +1,44 @@
+design seam_roller "Handheld wallpaper seam roller"
+// Shape: a straight round grip flowing into a narrow yoke and two thin fork cheeks that hug the wheel; mass in the grip, air around the wheel.
+// Use: hand holds grip (>=90 mm usable, ~26 mm dia), presses wheel along a seam; wheel spins on 6 mm steel pin.
+// Pin: smooth 6 mm steel, held by friction in 6.0 mm arm holes, pushed out to remove; ends stick out 2.5 mm to grip.
+// Wheel 38 x 30, bore 6.6 (0.3 radial clearance); arm gap 31 (0.5 a side); yoke 2 mm clear of the wheel rim.
+// Prints: wheel flat on a face; fork on its side (+x arm down).
+
+param wheel_d = 38
+param wheel_w = 30
+param pin_d   = 6
+param bore_c  = 0.3
+param side_c  = 0.5
+param arm_t   = 5
+param grip_l  = 115
+param grip_d  = 26
+
+let axle_z = wheel_d / 2
+let gap_w  = wheel_w + 2 * side_c
+let arm_x  = gap_w / 2 + arm_t / 2
+let outer_w = gap_w + 2 * arm_t
+let yoke_y = wheel_d / 2 + 2
+
+part pin reference {
+  rod = cylinder(d: pin_d, h: outer_w + 5) at {x: -(outer_w + 5) / 2, y: 0, z: axle_z} along +x
+}
+
+part wheel material PETG {
+  tyre = cylinder(d: wheel_d, h: wheel_w) at {x: -wheel_w / 2, y: 0, z: axle_z} along +x
+  bore = cut hole(d: pin_d + 2 * bore_c) on tyre.top through
+  rims = chamfer tyre.top.edges 0.8
+}
+
+part fork material PETG {
+  yoke  = rounded_box(size(outer_w, 12), h: grip_d + 8, r: 4) at {x: 0, y: yoke_y + 6, z: axle_z - grip_d / 2 - 2}
+  arm_l = add box(x: arm_t, y: yoke_y + 16, z: 16) at {x: -arm_x, y: (yoke_y + 7) / 2 - 7.5, z: axle_z - 8}
+  arm_r = add box(x: arm_t, y: yoke_y + 16, z: 16) at {x: arm_x, y: (yoke_y + 7) / 2 - 7.5, z: axle_z - 8}
+  grip  = add cylinder(d: grip_d, h: grip_l) on yoke.side(+y) at {z: axle_z + 4} tilt 20 toward +z
+  pin_holes = cut hole(d: pin_d) on arm_r.side(+x) at {y: 0, z: axle_z} through
+  soft  = fillet outside 1.5
+}
+
+check gap(wheel, fork) >= 0.5
+check gap(wheel, pin) >= 0.3
+check single_solid(fork, wheel)

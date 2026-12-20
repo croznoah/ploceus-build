@@ -1,0 +1,13 @@
+design pencil_cup "Round pencil cup with a weighted thick floor"
+param d     = 70 in 50..100
+param h     = 95 in 60..130
+param wall  = 2  in 1.6..4
+param floor = 4  in 2..8
+
+part cup material PLA {
+  body   = cylinder(d: d, h: h)
+  hollow = cut cylinder(d: d - 2 * wall, h: h - floor) on body.top
+  lip    = fillet body.top.edges 0.8
+}
+check single_solid(cup)
+check tip_angle(cup) >= 15 deg

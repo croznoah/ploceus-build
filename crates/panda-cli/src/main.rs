@@ -12,6 +12,7 @@
 //!   panda split <design.panda> [--dry-run]   one file per part under parts/, shared definitions in
 //!                                            params.panda, the design the assembly; parts unchanged
 //!   panda mcp                                MCP server on stdio: the agent's `build` tool (digest and views)
+//!   panda corpus | sweep-all | physical      validation at scale (see `validation`)
 
 mod bench;
 mod design;
@@ -24,6 +25,7 @@ mod mcp;
 mod probe;
 mod split;
 mod explore;
+mod validation;
 mod view;
 
 use std::path::{Path, PathBuf};
@@ -36,6 +38,9 @@ fn main() -> ExitCode {
     }
     if args.first().is_some_and(|c| c == "bench") {
         return bench::run(&args[1..]);
+    }
+    if let Some(code) = validation::dispatch(&args) {
+        return code;
     }
     let (mut out, mut err) = (String::new(), String::new());
     let code = cli(args, &mut out, &mut err);

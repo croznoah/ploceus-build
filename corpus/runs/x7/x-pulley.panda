@@ -1,0 +1,17 @@
+design vbelt_pulley "V-belt pulley 60 mm OD, 16 mm wide, D-bore"
+
+param od       = 60 in 40..100
+param width    = 16 in 10..30
+param groove_d = 8  in 4..12
+param bore     = 8  in 4..12
+param flat_in  = 0.5 in 0.2..1
+param hub_d    = 20 in 12..30
+param hub_h    = 8  in 2..20
+
+part pulley material Aluminium {
+  body   = revolve(polygon([0, 0], [od/2, 0], [od/2, width/2 - 5], [od/2 - groove_d, width/2 - 2.5], [od/2 - groove_d, width/2 + 2.5], [od/2, width/2 + 5], [od/2, width], [0, width]))
+  hub    = add cylinder(d: hub_d, h: hub_h) on body.top
+  shaft  = cut hole(d: bore, depth: width + hub_h) on body.bottom
+  dflat  = add box(1, 8, width + hub_h) at {x: bore/2 - flat_in + 0.5, y: 0, z: (width + hub_h)/2}
+  setscrew = cut hole(M3 tap, depth: 8) on hub.side at {angle: 90, z: width + hub_h/2}
+}

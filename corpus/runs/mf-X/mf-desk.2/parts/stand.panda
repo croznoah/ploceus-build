@@ -1,0 +1,9 @@
+design stand "stand (from desk_organizer)"
+use "../params.panda"
+
+part stand material PETG {
+  body = polygon([-20,0],[20,0],[27,74],[22,78],[-3,6],[-15,6],[-15,14],[-20,14], h: 80)
+         at {x: col_c - 40, y: row_b, z: tray_h} along +x
+  plug = add rounded_box(plug_s, plug_s, h: plug_h, r: 3) at {x: col_c, y: row_b, z: tray_h - plug_h}
+  lead = chamfer plug.bottom.edges 1
+}

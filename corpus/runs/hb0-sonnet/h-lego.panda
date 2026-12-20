@@ -1,0 +1,13 @@
+design lego_2x4 "LEGO-compatible 2x4 brick"
+
+param pitch = 8 in 7..9
+param wall  = 1.2 in 1..2
+let len = 4*pitch - 0.2
+let wid = 2*pitch - 0.2
+
+part brick material ABS {
+  body  = box(len, wid, 9.6)
+  walls = shell body.bottom wall
+  studs = add cylinder(d: 4.8, h: 1.7) on body.top at grid(4, 2, pitch, pitch)
+  tubes = add tube(od: 6.5, id: 4.8, h: 8.4) on walls.ceiling at row(3, pitch)
+}

@@ -1,0 +1,33 @@
+design router_bracket "Wall bracket for a 180 x 120 x 30 mm router standing on its long edge"
+
+// Needs: router 180 (x) x 30 (y, thickness) x 120 (z) stands on its 180x30 edge, back against the wall.
+// - back plate on the wall (wall at y=0), screws outside the router's footprint, reachable with it fitted
+// - floor shelf carries the weight, with a slot so cables at the bottom edge can pass
+// - end walls and a low front lip stop it tipping/sliding; the top and most of the front stay open for airflow and hands
+// - 0.3 mm clearance per side
+
+param rw = 180
+param rt = 30
+param rh = 120
+param cl = 0.3
+param wall = 4
+let slotw = rt + 2*cl
+let inner = rw + 2*cl
+let W = 224
+let D = 5 + slotw + wall
+
+part router reference {
+  body = box(rw, rt, h: rh) at {x: 0, y: 5 + cl + rt/2, z: wall}
+}
+
+part bracket material PETG {
+  floor = box(W, D, h: wall) at {x: 0, y: D/2, z: 0}
+  back  = add box(W, 5, h: 140) at {x: 0, y: 2.5, z: 0}
+  endl  = add box(wall, slotw + wall, h: 70) at {x: -(inner/2 + wall/2), y: 5 + (slotw + wall)/2, z: 0}
+  endr  = add box(wall, slotw + wall, h: 70) at {x: inner/2 + wall/2, y: 5 + (slotw + wall)/2, z: 0}
+  lip   = add box(inner, wall, h: 25) at {x: 0, y: 5 + slotw + wall/2, z: 0}
+  cable = cut box(100, 20, h: wall) at {x: 0, y: 5 + slotw/2 + 8, z: 0}
+  screws = cut hole(M4 countersunk) on back.side(+y) at [{x: -103, z: 20}, {x: 103, z: 20}, {x: -103, z: 120}, {x: 103, z: 120}] through
+}
+
+check single_solid(bracket)

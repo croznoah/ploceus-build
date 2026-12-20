@@ -1,0 +1,16 @@
+design mug "Coffee mug, about 350 ml"
+// Needs: ~80 mm dia x 95 high, 3 mm wall, 5 mm floor, watertight single solid,
+// handle with finger room (inner opening ~ 50 mm tall, >25 mm gap), stands flat.
+param od = 80 in 70..95
+param h = 95 in 80..110
+param wall = 3 in 2..5
+param floor_t = 5 in 3..8
+
+part mug material ceramic {
+  body   = cylinder(d: od, h: h)
+  cavity = cut hole(d: od - 2*wall, depth: h - floor_t) on body.top
+  h_top  = add cylinder(d: 10, h: 32) at {x: od/2 - 2, y: 0, z: h - 17} along +x
+  h_bot  = add cylinder(d: 10, h: 32) at {x: od/2 - 2, y: 0, z: 22} along +x
+  h_back = add cylinder(d: 10, h: h - 29) at {x: od/2 + 30, y: 0, z: 17} along +z
+  rim    = fillet body.top.edges 1
+}

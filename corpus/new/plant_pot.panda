@@ -1,0 +1,15 @@
+design plant_pot "Plant pot with drainage holes and a separate saucer"
+param d    = 90 in 60..140
+param h    = 80 in 50..120
+param wall = 2.4 in 1.6..4
+
+part pot material PETG {
+  body  = cone(d1: d * 0.8, d2: d, h: h) at {x: 0, y: 0, z: 6}
+  soil  = cut cone(d1: d * 0.8 - 2 * wall, d2: d - 2 * wall, h: h - wall) at {x: 0, y: 0, z: 6 + wall}
+  drain = cut hole(d: 6) on body.bottom at [{x: 0, y: 0}, {x: d * 0.2, y: 0}, {x: -d * 0.2, y: 0}, {x: 0, y: d * 0.2}, {x: 0, y: -d * 0.2}] through
+}
+part saucer material PETG {
+  dish  = cylinder(d: d * 0.8 + 20, h: 6)
+  well  = cut cylinder(d: d * 0.8 + 20 - 2 * wall, h: 6 - wall) on dish.top
+}
+check single_solid(pot, saucer)

@@ -1,0 +1,18 @@
+design stopper_top "Sculpted perfume stopper top (mockup, stem omitted)"
+// Form: a turned silhouette - flat disc foot, pinched waist, then a tulip-like crown
+// that flares wide and rolls back in to a small flat top. Mass high, air at the waist.
+// Needs: overall height 34 mm; flat foot to sit on the stem/collar; narrow waist; flared crown; one solid.
+
+param height = 34 in 25..50
+param foot_r = 9   in 6..12
+param waist_r = 3.8 in 2.5..6
+param crown_r = 14 in 10..18
+
+part stopper material resin {
+  body = revolve(polygon([0, 0], [foot_r, 0], [foot_r, 2.5], spline([foot_r - 2.5, 4.5], [waist_r + 0.6, 8], [waist_r, 11], [waist_r + 2.5, 16.5], [crown_r - 1.5, 22.5], [crown_r, 27.5]), [crown_r - 0.6, 29.5], [5.5, height], [0, height]))
+  soft = fillet outside 0.8
+}
+
+check height(stopper) == 34
+check single_solid(stopper)
+check looks("perfume stopper: flat disc foot, narrow waist, wide flared crown", seen: "front/right: thin 2.5 mm disc foot 18 wide, concave neck pinching to about 7.6 wide at z 11, bowl-like flare out to 28 wide at z 28, short bevelled roof to an 11 mm flat top; iso: turned, tulip-like knob with a soft rim")

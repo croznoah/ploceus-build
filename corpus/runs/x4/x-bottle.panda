@@ -1,0 +1,14 @@
+design bottle "Small bottle, 1.6 mm walls, open at the neck"
+
+param body_d = 50 in 30..80
+param body_h = 80 in 40..120
+param neck_d = 22 in 12..40
+param neck_h = 15 in 8..30
+param wall   = 1.6 in 1..3
+
+part bottle material PETG {
+  body  = revolve(polygon([0, 0], [body_d/2, 0, 6], [body_d/2, body_h, 10], [neck_d/2, body_h, 3], [neck_d/2, body_h + neck_h], [0, body_h + neck_h]))
+  walls = shell body.side(5) wall
+}
+
+check single_solid(bottle)

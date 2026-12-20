@@ -1,0 +1,12 @@
+design soap_dish "Soap dish with drain slots"
+
+param length = 110 in 90..140
+param width  = 80 in 65..110
+param wall   = 5 in 3..8
+param depth  = 16 in 10..25
+
+part dish material PETG {
+  body   = rounded_box(length, width, h: depth + 4, r: 12)
+  cavity = cut pocket(inset: wall, depth: depth, r: 8) on body.top
+  drains = cut slot(70, 6) on cavity.floor at grid(1, 5, 0, 12) through
+}

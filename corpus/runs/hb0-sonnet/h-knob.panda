@@ -1,0 +1,16 @@
+design d_shaft_knob "Stove knob for a 6 mm D-shaft"
+
+param knob_d = 35 in 30..45
+param knob_h = 18 in 12..25
+param shaft_d = 6.1 in 5.9..6.6
+param flat_x = 2.6 in 2..3
+param shaft_depth = 14 in 8..16
+
+part knob material PETG {
+  body    = cylinder(d: knob_d, h: knob_h)
+  grip    = cut cylinder(d: 3, h: knob_h) on body.top at circle(14, d: knob_d + 1) through
+  bore    = cut hole(d: shaft_d, depth: shaft_depth) on body.bottom
+  dflat   = add box(2, 3.2, shaft_depth) on bore.floor at {x: flat_x + 1}
+}
+
+check single_solid(knob)

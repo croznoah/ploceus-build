@@ -1,0 +1,10 @@
+design soap_holder "Soap dish with drainage slots and feet"
+param l = 110 in 80..140
+param w = 75  in 55..100
+
+part dish material PETG {
+  base  = rounded_box(size(l, w), h: 14, r: 10)
+  tray  = cut pocket(inset: 3, depth: 10, r: 7) on base.top
+  slots = cut slot(w * 0.55, 4, depth: 6) on tray.floor at row(6, l / 8) spin 90 through
+}
+check single_solid(dish)

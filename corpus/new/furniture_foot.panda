@@ -1,0 +1,11 @@
+design furniture_foot "Screw-on furniture foot: a tapered pad with a countersunk centre hole"
+param d    = 40 in 25..60
+param h    = 15 in 8..30
+param taper = 0.8 in 0.6..1
+
+part foot material TPU {
+  pad   = cone(d1: d * taper, d2: d, h: h)
+  hole  = cut hole(M4 countersunk) on pad.top through
+  base  = chamfer pad.bottom.edges 1
+}
+check single_solid(foot)

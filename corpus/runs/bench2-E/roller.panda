@@ -1,0 +1,36 @@
+design seam_roller "Wallpaper seam roller: 38x30 wheel on 6 mm pin in a printed fork with grip"
+
+// Form brief: a straight fork straddles the wheel, a bridge over the wheel runs
+// into a fat tapered-free round grip pointing back; mass at the grip, air round the wheel.
+// Needs: wheel d38 x 30 wide; bore radial clearance 0.3 (d6.6); side clearance >=0.5 each side;
+// 6 mm steel pin removable (reference); handle >= 90 mm usable; wheel clears bridge and grip.
+// Axle along x at y=0, z=19. Pin slides out through one arm hole (pin hole 6.1, light press fit).
+
+param wheel_d = 38
+param wheel_w = 30
+param side_gap = 0.6
+param arm_t = 6
+let cz = wheel_d / 2
+let arm_x = wheel_w / 2 + side_gap + arm_t / 2
+
+part fork material PETG {
+  bridge = box(x: 2 * (wheel_w / 2 + side_gap + arm_t), y: 20, z: 10) at {x: 0, y: 6, z: 41}
+  arm_r  = add box(x: arm_t, y: 20, z: 50) at {x: arm_x, y: 0, z: 0}
+  arm_l  = add box(x: arm_t, y: 20, z: 50) at {x: -arm_x, y: 0, z: 0}
+  grip   = add cylinder(d: 28, h: 115) at {x: 0, y: 16, z: 46} along +y
+  pinhole = cut hole(d: 6.1) at {y: 0, z: cz} along +x through
+}
+
+part wheel material PETG {
+  rim  = cylinder(d: wheel_d, h: wheel_w) at {x: -wheel_w / 2, y: 0, z: cz} along +x
+  bore = cut hole(d: 6.6) at {y: 0, z: cz} along +x through
+}
+
+part pin reference {
+  rod = cylinder(d: 6, h: 2 * arm_x + arm_t + 2) at {x: -arm_x - arm_t / 2 - 1, y: 0, z: cz} along +x
+}
+
+check gap(wheel, fork) >= 0.5
+check single_solid(fork)
+check single_solid(wheel)
+check height(wheel) <= 38

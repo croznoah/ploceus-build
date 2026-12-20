@@ -1,0 +1,17 @@
+design soap_dish "Sink-edge soap dish with ribs and drain slots"
+// Needs: ~110x80 mm; ribs lift the bar above water; slots drain water below;
+// walls >= 1.6; prints as one solid; stands flat on the sink edge.
+
+param w = 110 in 90..130
+param d = 80 in 60..100
+part dish material PETG {
+  body   = rounded_box(size(w, d), h: 14, r: 10) at {x: 0, y: 0, z: 4}
+  feet   = add cylinder(d: 10, h: 4) on body.bottom at corners(80, 50)    // raise it so the slots drain freely
+  cavity = cut pocket(inset: 3, depth: 11, r: 7) on body.top
+  ribs   = add box(w - 16, 4, h: 5) on cavity.floor at [{y: -24}, {y: -12}, {y: 0}, {y: 12}, {y: 24}]
+  drain  = cut slot(70, 6) on cavity.floor at [{y: -18}, {y: -6}, {y: 6}, {y: 18}] through
+}
+
+check single_solid(dish)
+check min_wall(dish) >= 1.6
+check water_held(dish) <= 20 ml

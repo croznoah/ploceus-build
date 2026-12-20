@@ -1,0 +1,12 @@
+design thumb_spreader "Thumb page spreader, 100 mm tip to tip"
+// Form: a thin flat wing pair swelling into a thicker thumb ring at the centre.
+// Needs: 23 mm round through hole; 100 mm long; soft edges; one piece; prints flat.
+part spreader material PETG {
+  wings = rounded_plate(size(100, 40), t: 2.5, r: 18)
+  ring  = add cylinder(d: 36, h: 5) on wings.top
+  thumb = cut hole(d: 23) on ring.top through
+  soft  = fillet outside 1.2
+  rim   = fillet edges(ring.top, thumb) 1.5
+}
+check single_solid(spreader)
+check width(spreader) >= 100

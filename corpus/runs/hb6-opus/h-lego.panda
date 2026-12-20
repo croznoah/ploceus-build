@@ -1,0 +1,39 @@
+design lego_2x4 "LEGO-compatible 2x4 brick"
+
+// Requirements:
+// - LEGO system: 8 mm pitch, 0.1 mm play per side -> 31.8 x 15.8 mm footprint
+// - brick height 9.6 mm (without studs); studs d 4.8, h 1.7, at 8 mm pitch (4 x 2)
+// - top 1.0 mm thick; side walls 1.5 mm so a stud below touches the inside wall (7.9 - 1.5 = 6.4 = 4 + 2.4)
+// - 3 underside tubes OD 6.51 / ID 4.8 between stud rows: each touches 4 studs of the brick below
+// - must stack: studs of a brick below fit the underside (reference part checks this)
+// - prints as one solid, studs up
+
+param pitch  = 8    in 7.9..8.1
+param play   = 0.1  in 0..0.2
+param height = 9.6  in 3.2..9.6
+param wall   = 1.5  in 1.2..1.6
+param top_t  = 1.0  in 0.8..1.6
+param stud_d = 4.8  in 4.7..4.9
+param stud_h = 1.7  in 1.6..1.8
+param tube_d = 6.51 in 6.4..6.6
+
+let len = 4*pitch - 2*play
+let wid = 2*pitch - 2*play
+let studs = [{x: -12, y: -4}, {x: -4, y: -4}, {x: 4, y: -4}, {x: 12, y: -4},
+             {x: -12, y: 4},  {x: -4, y: 4},  {x: 4, y: 4},  {x: 12, y: 4}]
+let tube_pts = [{x: -8, y: 0}, {x: 0, y: 0}, {x: 8, y: 0}]
+
+part brick material ABS {
+  body   = box(len, wid, h: height)
+  cavity = cut pocket(inset: wall, depth: height - top_t) on body.bottom
+  studs_ = add cylinder(d: stud_d, h: stud_h) on body.top at studs
+  tubes  = add cylinder(d: tube_d, h: height - top_t) on cavity.floor at tube_pts
+  bores  = cut hole(d: stud_d, depth: height - top_t) on tubes.top
+}
+
+// studs of an identical brick below, pushed into this brick's underside
+part below_studs reference {
+  s = cylinder(d: stud_d, h: stud_h) at studs
+}
+
+check single_solid(brick)

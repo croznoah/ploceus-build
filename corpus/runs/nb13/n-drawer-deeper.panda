@@ -1,0 +1,59 @@
+design drawer_organiser "Desk organiser, two drawers"
+// Needs: 120x100x90 body; two drawers sliding out toward -y; a pull on each;
+// a stop on each drawer: 4 separate pegs are pushed in from outside through the side walls
+//   (after the drawers are slid in) and ride in grooves in the drawer sides; the groove ends
+//   at y=30 so each drawer stops after 72 mm of travel (22 mm stays in);
+// 0.5 mm clearance around drawers; walls >= 2.5; peg holes flush with a counterbore.
+
+let ow = 115    // opening width (120 - 2*2.5 walls)
+
+part body material PLA {
+  shell_ = box(120, 120, h: 90) at {x: 0, y: 10, z: 0}
+  low    = cut box(ow, 117, h: 40) at {x: 0, y: 8.5, z: 3}
+  up     = cut box(ow, 117, h: 40) at {x: 0, y: 8.5, z: 47}
+  holes_r = cut cylinder(d: 4.2, h: 4) at [{x: 56, y: -44, z: 22.5}, {x: 56, y: -44, z: 66.5}] along +x
+  holes_l = cut cylinder(d: 4.2, h: 4) at [{x: -56, y: -44, z: 22.5}, {x: -56, y: -44, z: 66.5}] along -x
+}
+
+part peg1r material PLA {
+  shaft = cylinder(d: 4, h: 4.2) at {x: 56, y: -44, z: 22.5} along +x
+  head  = add cylinder(d: 7, h: 1.5) at {x: 60, y: -44, z: 22.5} along +x
+}
+part peg1l material PLA {
+  shaft = cylinder(d: 4, h: 4.2) at {x: -56, y: -44, z: 22.5} along -x
+  head  = add cylinder(d: 7, h: 1.5) at {x: -60, y: -44, z: 22.5} along -x
+}
+part peg2r material PLA {
+  shaft = cylinder(d: 4, h: 4.2) at {x: 56, y: -44, z: 66.5} along +x
+  head  = add cylinder(d: 7, h: 1.5) at {x: 60, y: -44, z: 66.5} along +x
+}
+part peg2l material PLA {
+  shaft = cylinder(d: 4, h: 4.2) at {x: -56, y: -44, z: 66.5} along -x
+  head  = add cylinder(d: 7, h: 1.5) at {x: -60, y: -44, z: 66.5} along -x
+}
+
+part drawer1 material PLA {
+  tray = box(114, 114, h: 38) at {x: 0, y: 7, z: 3.5}
+  cav  = cut pocket(inset: 3, depth: 35.5) on tray.top
+  label_slot = cut box(50, 0.8, h: 14) at {x: 0, y: -48.4, z: 28}
+  label_win  = cut box(44, 2, h: 8) at {x: 0, y: -49.2, z: 30}
+  groove = cut box(3, 80, h: 5) at [{x: 57, y: -10, z: 20}, {x: -57, y: -10, z: 20}]
+  pull = add cylinder(d: 10, h: 12) at {x: 0, y: -50, z: 22.5} along -y
+}
+
+part drawer2 material PLA {
+  tray = box(114, 114, h: 38) at {x: 0, y: 7, z: 47.5}
+  cav  = cut pocket(inset: 3, depth: 35.5) on tray.top
+  label_slot = cut box(50, 0.8, h: 14) at {x: 0, y: -48.4, z: 72}
+  label_win  = cut box(44, 2, h: 8) at {x: 0, y: -49.2, z: 74}
+  groove = cut box(3, 80, h: 5) at [{x: 57, y: -10, z: 64}, {x: -57, y: -10, z: 64}]
+  pull = add cylinder(d: 10, h: 12) at {x: 0, y: -50, z: 66.5} along -y
+}
+
+assembly {
+  drawer1 slide -y range [0, 72]
+  drawer2 slide -y range [0, 72]
+}
+
+check min_wall(body) >= 1.6
+check gap(drawer1, drawer2) >= 0.5

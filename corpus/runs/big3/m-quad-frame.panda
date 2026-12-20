@@ -1,0 +1,22 @@
+design quad_frame "Small X quadcopter frame, 150 mm motor diagonal, 4 mm thick"
+
+// Needs: one flat 4 mm piece; motors 150 mm diagonal (75 from centre);
+// motor mounts: M2 on 16 mm square + centre shaft hole; FC: M3 on 30.5 mm square;
+// light: slim arms and lightening holes; all holes >= 2 mm from edges.
+param t = 4 in 3..6
+param diag = 150 in 100..250
+param arm_w = 10 in 8..14
+let m = diag / 2 * 0.70711          // motor x/y offset
+let h = arm_w / 2 * 0.70711         // arm half width offset
+let motors = [{x: m, y: m}, {x: -m, y: m}, {x: m, y: -m}, {x: -m, y: -m}]
+
+part frame material PETG {
+  arm1 = polygon([-m - h, -m + h], [-m + h, -m - h], [m + h, m - h], [m - h, m + h], h: t)
+  arm2 = add polygon([-m - h, m - h], [-m + h, m + h], [m + h, -m + h], [m - h, -m - h], h: t) at {x: 0, y: 0, z: 0}
+  hub  = add rounded_box(size(40, 40), h: t, r: 4) at {x: 0, y: 0, z: 0}
+  pads = add cylinder(d: 30, h: t) at motors
+  shaft = cut hole(d: 8) on pads.top through
+  m2   = cut hole(M2 clearance) on pads.top at corners(16, 16) through
+  light = cut hole(d: 18) on hub.top through
+  fc   =cut hole(M3 clearance) on hub.top at corners(30.5, 30.5) through
+}

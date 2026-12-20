@@ -1,0 +1,28 @@
+design phone_stand "Desk stand holding a phone in landscape"
+
+// Requirements
+// - Holds a phone in landscape: phones are ~147-165 x 70-78 x 7-9 mm; with a case up to ~170 x 82 x 12 mm.
+// - Ledge ledge 14 mm wide (12 mm cased phone + clearance), lip 8 mm tall so it grips without covering the screen.
+// - Comfortable desk viewing angle: screen leaned back 25 deg from vertical (65 deg from the desk).
+// - Backrest supports the phone ~60 mm up its 70-80 mm height; sides open so the side charging port is free.
+// - Stable: base runs ~80 mm behind the ledge, well behind the phone's centre of gravity; 100 mm wide.
+// - One solid, prints lying on its side (profile flat on the bed), no supports; walls >= 4 mm.
+
+param width = 100 in 70..160
+param ledge  = 14  in 9..20    // ledge depth for phone + case
+param lip_h = 8   in 5..14
+
+part stand material PETG {
+  body = polygon([-48, 0], [50, 0, 2], [50, 4, 2], [1.6, 59.7, 2], [-3.8, 62.2, 2], [-30, 6, 1],
+                 [-30 - ledge, 6, 1], [-30 - ledge, 6 + lip_h, 1.5], [-34 - ledge, 6 + lip_h, 1.5],
+                 h: width) at {x: -width/2, y: 0, z: 0} along +x
+  window = cut polygon([15, 12], [-33, 12], [-1, 38], r: 3) on body.bottom at {y: 0, z: 0} through   // face x = -world y
+}
+
+// 160 x 76 x 9 mm phone resting on the ledge against the backrest (25 deg back)
+part phone reference {
+  body = polygon([-30.3, 6.3], [1.8, 75.2], [-6.4, 79.0], [-38.5, 10.1], h: 160)
+           at {x: -80, y: 0, z: 0} along +x
+}
+
+check single_solid(stand)

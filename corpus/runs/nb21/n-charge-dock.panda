@@ -1,0 +1,40 @@
+design charge_dock "Nightstand dock: phone stands in a leaning slot, earbud case beside it, cables exit at the back"
+
+// Requirements
+// - phone (77 x 11 x 150 incl. case) stands leaning back ~12 deg, USB-C at its bottom centre
+// - earbud case (60 x 48 x 24) lies in a pocket, USB-C on its back face
+// - both cables exit through the back wall; plugs have 20 mm of straight room
+// - stable (does not tip), walls >= 1.6, prints as one solid
+
+param base_w = 184 in 160..220
+param base_d = 90 in 70..120
+param base_h = 56 in 35..60
+param lean = 12 in 5..20
+let phone_x = -46
+let case_x = 52
+
+part dock material PETG {
+  body    = rounded_box(base_w, base_d, h: base_h, r: 8)
+  pslot   = cut box(80, 14, depth: 22) on body.top at {x: phone_x, y: -4} tilt lean toward -y
+  well    = cut box(18, 24, depth: 24) on pslot.floor at {x: phone_x}
+  cable1  = cut box(12, 9, h: 50) at {x: phone_x, y: -5, z: 12} along +y
+  cpocket = cut box(63, 51, depth: 16) on body.top at {x: case_x, y: -4}
+  cable2  = cut box(18, 10) on body.side(+y) at {x: case_x, z: base_h - 8} through wall
+  soft    = fillet edges(body.top, body) 2
+}
+
+part phone reference {
+  ph  = box(77, 11, h: 150) on dock.pslot.floor
+  usb = cut port(9, 3.2) on ph.bottom
+}
+
+part buds reference {
+  bc  = box(60, 48, h: 24) on dock.cpocket.floor
+  usb = cut port(9, 3.2) on bc.side(+y) at {z: base_h - 8}
+}
+
+check single_solid(dock)
+check min_wall(dock) >= 1.6
+check tip_angle(dock, with: phone) >= 10 deg
+check plugs_in(phone.usb)
+check plugs_in(buds.usb)

@@ -1,0 +1,42 @@
+design hex_key_stand "Desk stand holding metric hex keys 1.5-10 mm upright"
+
+param clear = 0.3 in 0.1..0.6     // added to each key's across-flats size
+param depth = 20  in 12..24       // how deep each key sits
+param floor = 5   in 3..8
+param stand_d = 30 in 24..50
+
+let h = depth + floor
+let k = 0.57735                   // 1/sqrt(3): circumradius per across-flats
+
+// hexagonal socket, across flats f, vertices on x
+let f15 = 1.5 + clear
+let f2  = 2 + clear
+let f25 = 2.5 + clear
+let f3  = 3 + clear
+let f4  = 4 + clear
+let f5  = 5 + clear
+let f6  = 6 + clear
+let f8  = 8 + clear
+let f10 = 10 + clear
+
+part stand material PETG {
+  body = rounded_box(120, stand_d, h: h, r: 4)
+  s15 = cut polygon([f15*k, 0], [f15*k/2, f15/2], [-f15*k/2, f15/2], [-f15*k, 0], [-f15*k/2, -f15/2], [f15*k/2, -f15/2], depth: depth) on body.top at {x: -48.9}
+  s2  = cut polygon([f2*k, 0], [f2*k/2, f2/2], [-f2*k/2, f2/2], [-f2*k, 0], [-f2*k/2, -f2/2], [f2*k/2, -f2/2], depth: depth) on body.top at {x: -40.5}
+  s25 = cut polygon([f25*k, 0], [f25*k/2, f25/2], [-f25*k/2, f25/2], [-f25*k, 0], [-f25*k/2, -f25/2], [f25*k/2, -f25/2], depth: depth) on body.top at {x: -31.5}
+  s3  = cut polygon([f3*k, 0], [f3*k/2, f3/2], [-f3*k/2, f3/2], [-f3*k, 0], [-f3*k/2, -f3/2], [f3*k/2, -f3/2], depth: depth) on body.top at {x: -22.0}
+  s4  = cut polygon([f4*k, 0], [f4*k/2, f4/2], [-f4*k/2, f4/2], [-f4*k, 0], [-f4*k/2, -f4/2], [f4*k/2, -f4/2], depth: depth) on body.top at {x: -11.6}
+  s5  = cut polygon([f5*k, 0], [f5*k/2, f5/2], [-f5*k/2, f5/2], [-f5*k, 0], [-f5*k/2, -f5/2], [f5*k/2, -f5/2], depth: depth) on body.top at {x: 0}
+  s6  = cut polygon([f6*k, 0], [f6*k/2, f6/2], [-f6*k/2, f6/2], [-f6*k, 0], [-f6*k/2, -f6/2], [f6*k/2, -f6/2], depth: depth) on body.top at {x: 12.7}
+  s8  = cut polygon([f8*k, 0], [f8*k/2, f8/2], [-f8*k/2, f8/2], [-f8*k, 0], [-f8*k/2, -f8/2], [f8*k/2, -f8/2], depth: depth) on body.top at {x: 27.1}
+  s10 = cut polygon([f10*k, 0], [f10*k/2, f10/2], [-f10*k/2, f10/2], [-f10*k, 0], [-f10*k/2, -f10/2], [f10*k/2, -f10/2], depth: depth) on body.top at {x: 43.8}
+  top_r = fillet body.top.edges 1.5
+}
+
+// longest key (10 mm, ISO 2936 long arm ~112 mm, short arm 40 mm) seated in its socket
+part key10 reference {
+  shank = polygon([10*k, 0], [5*k, 5], [-5*k, 5], [-10*k, 0], [-5*k, -5], [5*k, -5], h: 112) at {x: 43.8, z: 5}
+  arm   = add box(10, 10, 40) at {x: 43.8, y: 0, z: 112} along +y
+}
+
+check single_solid(stand)

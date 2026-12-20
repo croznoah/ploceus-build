@@ -1,0 +1,15 @@
+design wall_hook "Wall hook for a backpack, two screws"
+// Needs: hang a backpack strap (~10 kg), 2 screws into wall, load carried by upper screw in tension
+// - back plate against wall (y=0), 8 mm thick, 40 wide, 110 tall; screws 80 mm apart
+// - arm 12 mm thick sticks out 52 mm, tip rises 38 mm so the strap cannot slide off
+// - countersunk M4 holes from the front; screwdriver path is clear (lower screw below arm)
+param width = 40 in 30..60
+
+part hook material PETG {
+  // side profile (y, z), extruded along x
+  body = polygon([0, 0], [8, 0], [8, 40], [60, 40, 2], [60, 78, 2], [48, 78, 2], [48, 52, 4], [8, 52], [8, 110], [0, 110], h: width) at {x: -width/2, y: 0, z: 0} along +x
+  lower = cut hole(M4 countersunk) on body.side(2) at {x: 0, z: 20} through
+  upper = cut hole(M4 countersunk) on body.side(8) at {x: 0, z: 100} through
+}
+
+check single_solid(hook)

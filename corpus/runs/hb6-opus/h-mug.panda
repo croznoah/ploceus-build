@@ -1,0 +1,31 @@
+design coffee_mug "Coffee mug, about 390 ml filled to 1 cm below the rim (440 ml brim-full)"
+
+// Requirements
+// - Holds a normal mug of coffee: ~390 ml with 1 cm headroom -> inner d 77, inner depth 94.5.
+// - Open top, wide enough to drink from and to wash by hand (inner d > 70).
+// - Flat bottom, stands stably: base d 84 vs. height 98 (ratio well under 2).
+// - Walls and floor 3.5 mm: stiff, holds heat, prints watertight.
+// - Handle on +x: C loop whose ends sit inside the wall; finger gap between wall
+//   and handle >= 25 mm horizontally, ~54 mm tall for three fingers.
+// - Handle bar 12 mm round: comfortable to grip, strong enough for a full mug.
+// - Whole mug one solid; prints upright, handle as a vertical arc.
+
+param outer_d = 84 in 70..100
+param height  = 98 in 70..130
+param wall    = 3.5 in 2..5
+param bar     = 12 in 8..16
+param grip    = 25 in 22..35     // finger gap from wall to handle
+
+let ring_x  = outer_d/2 - wall/2               // handle ends sit in the middle of the wall
+let r_in    = grip + wall/2                    // inner radius of the handle loop
+let r_out   = r_in + bar
+
+part mug material PETG {
+  body   = cylinder(d: outer_d, h: height)
+  walls  = shell body.top wall
+  foot   = chamfer body.bottom.edges 1
+  handle = add revolve(polygon([r_in, -bar/2, bar/2], [r_out, -bar/2, bar/2], [r_out, bar/2, bar/2], [r_in, bar/2, bar/2]), angle: 180, start: -90)
+             at {x: ring_x, y: 0, z: height/2 + 3} along -y
+}
+
+check single_solid(mug)

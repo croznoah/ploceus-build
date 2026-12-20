@@ -1,0 +1,13 @@
+design rod_holder "Wall bracket for a 32 mm curtain rod. The plate's bottom (z = 0) sits flat on the wall; +y is up."
+
+param rod_d = 32 in 10..40
+param reach = 45 in 30..120
+
+part bracket material PETG {
+  plate  = rounded_box(size(40, 80), h: 5, r: 4)
+  arm    = add box(16, 20, h: reach) on plate.top
+  ring   = add cylinder(d: rod_d + 10, h: 16) at {x: -8, y: 0, z: 5 + reach + rod_d/2 - 2} along +x
+  bore   = cut cylinder(d: rod_d + 0.6, h: 18) at {x: -9, y: 0, z: 5 + reach + rod_d/2 - 2} along +x
+  opening = cut box(20, rod_d + 0.6, h: 25) at {x: 0, y: 0, z: 5 + reach + rod_d/2 - 2}
+  screws = cut hole(M4 countersunk) on plate.top at [{y: -30}, {y: 30}] through
+}

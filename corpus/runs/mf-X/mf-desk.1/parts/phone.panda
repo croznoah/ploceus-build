@@ -1,0 +1,9 @@
+design phone "phone (from desk_organizer)"
+use "../params.panda"
+
+param ph_w     = 75
+
+part phone reference {
+  body   = polygon([-26.15, 16.05], [-34.73, 18.76], [10.38, 161.82], [18.96, 159.11], h: ph_w) at {x: st_x - ph_w/2, y: st_y, z: top} along +x
+}
+check visible(phone.body) >= 40

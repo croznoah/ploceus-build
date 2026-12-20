@@ -1,0 +1,34 @@
+design thumb_spreader "Thumb page spreader for a paperback"
+// Shape: a raised ring for the thumb, flowing into two thin tapered wings that lie on the pages.
+// Use: thumb goes down through the 23 mm hole and rests in the gutter; each wing presses one page flat.
+// - 100 mm tip to tip, wings thin and wide enough to hold a page, tips round so they do not dig in
+// - ring tall enough to grip the thumb sideways, wall >= 3 mm around the hole
+// - every edge against the hand softened; one printed solid, flat bottom on the bed
+
+param span   = 100 in 80..130
+param hole_d = 23  in 18..28
+param wing_t = 3.5 in 2.5..5
+param ring_h = 9   in 6..14
+param ring_w = 4   in 3..6
+
+let ring_d = hole_d + 2*ring_w
+
+part thumb reference {
+  digit = cylinder(d: 21, h: 30) at {x: 0, y: 0, z: -5}
+}
+
+part spreader material PETG {
+  wings = polygon([-span/2, -8], [-10, -19], [10, -19], [span/2, -8],
+                  [span/2, 8], [10, 19], [-10, 19], [-span/2, 8], r: 7, h: wing_t)
+  ring  = add cylinder(d: ring_d, h: ring_h - wing_t) on wings.top
+  bore  = cut hole(d: hole_d) on ring.top through
+  ring_r = fillet ring.top.edges 1.8          // rounded rim where the thumb sits
+  wing_r = fillet edges(wings.top, wings) 1.5         // soft top edges of the wings
+  base_r = fillet edges(wings.bottom, wings) 0.6       // light break so pages are not scored
+  bore_r = fillet edges(wings.bottom, bore) 1        // soft rim under the thumb tip
+}
+
+check width(spreader) >= 99.5
+check width(spreader) <= 100.5
+check single_solid(spreader)
+check min_wall(spreader) >= 1.6

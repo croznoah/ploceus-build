@@ -1,0 +1,31 @@
+design glasses_case "Hinged glasses case"
+// Needs: inside ~ 155x60 x 36 for folded glasses; lid opens >= 95 deg; hinge at back;
+// knuckles clear of back wall; pin printed separately; finger notch at front.
+param w = 160
+param d = 65
+param bh = 24
+param lh = 16
+let ay = d/2 + 7
+let az = bh
+
+part base material PETG {
+  body = rounded_box(w, d, h: bh, r: 6)
+  hollow = shell body.top 2.4
+  knuckles = add cylinder(d: 7, h: 20) at [{x: -w/2 + 10, y: ay, z: az}, {x: w/2 - 30, y: ay, z: az}] along +x
+  arms = add box(20, 8, h: 2) at [{x: -w/2 + 20, y: d/2 + 3, z: az - 3.5}, {x: w/2 - 20, y: d/2 + 3, z: az - 3.5}]
+  bore = cut hole(d: 3.4, depth: w) at {x: -w/2, y: ay, z: az} along +x
+}
+part lid material PETG {
+  shellbody = rounded_box(w, d, h: lh, r: 6) at {x: 0, y: 0, z: bh}
+  hollow = shell shellbody.bottom 2.4
+  knuckle = add cylinder(d: 7, h: 40) at {x: -20, y: ay, z: az} along +x
+  arm = add box(40, 8, h: 2) at {x: 0, y: d/2 + 3, z: az + 1.5}
+  bore = cut hole(d: 3.4, depth: w) at {x: -w/2, y: ay, z: az} along +x
+}
+part pin material PETG {
+  body = cylinder(d: 3, h: w - 8) at {x: -w/2 + 4, y: ay, z: az} along +x
+}
+assembly {
+  lid hinge -x at {y: ay, z: az} range [0, 100]
+}
+check single_solid(base, lid, pin)

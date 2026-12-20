@@ -1,0 +1,50 @@
+design wheel_car "Chunky toy car for a 4 year old, wheels printed in place on captive axles"
+
+// Requirements
+// - one print, already assembled: 4 wheels spin freely on axles, held by flared heads
+// - nothing detachable or small: wheels 30 mm diameter, heads 12 mm and captive
+// - gap of 0.4 mm between moving parts; no thin walls; rounded soft edges
+// - rolls on a table: wheel bottoms are the lowest point
+// - a face (eyes) so it reads as a friendly car
+
+param c = 0.4
+let ax = 24        // axle distance from centre along x
+let az = 15        // axle height
+let wr = 15        // wheel radius
+
+part body material PLA {
+  base  = box(84, 36, h: 23) at {x: 0, y: 0, z: 0}
+  cab   = add box(36, 30, h: 14) on base.top at {x: -8}
+  eyes  = add cylinder(d: 9, h: 3) on base.side(+x) at {z: 8}
+  axles = add cylinder(d: 6, h: 61.6) at [{x: ax, y: -30.8, z: az}, {x: -ax, y: -30.8, z: az}] along +y
+  headp = add cone(d1: 6, d2: 12, h: 3) at [{x: ax, y: 26.8, z: az}, {x: -ax, y: 26.8, z: az}] along +y
+  headm = add cone(d1: 6, d2: 12, h: 3) at [{x: ax, y: -29.8, z: az}, {x: -ax, y: -29.8, z: az}] along -y
+  soft  = fillet base.edges(along: z) 4
+}
+
+part wheel_a material PETG {
+  tyre = cylinder(d: 2 * wr, h: 8) at {x: ax, y: 18 + c, z: az} along +y
+  bore = cut cylinder(d: 6 + 2 * c, h: 8) at {x: ax, y: 18 + c, z: az} along +y
+}
+part wheel_b material PETG {
+  tyre = cylinder(d: 2 * wr, h: 8) at {x: -ax, y: 18 + c, z: az} along +y
+  bore = cut cylinder(d: 6 + 2 * c, h: 8) at {x: -ax, y: 18 + c, z: az} along +y
+}
+part wheel_c material PETG {
+  tyre = cylinder(d: 2 * wr, h: 8) at {x: ax, y: -26 - c, z: az} along +y
+  bore = cut cylinder(d: 6 + 2 * c, h: 8) at {x: ax, y: -26 - c, z: az} along +y
+}
+part wheel_d material PETG {
+  tyre = cylinder(d: 2 * wr, h: 8) at {x: -ax, y: -26 - c, z: az} along +y
+  bore = cut cylinder(d: 6 + 2 * c, h: 8) at {x: -ax, y: -26 - c, z: az} along +y
+}
+
+assembly {
+  wheel_a hinge y at {x: ax, z: az}
+  wheel_b hinge y at {x: -ax, z: az}
+  wheel_c hinge y at {x: ax, z: az}
+  wheel_d hinge y at {x: -ax, z: az}
+}
+
+check gap(body, wheel_a) >= 0.3
+check single_solid(body)

@@ -1,0 +1,15 @@
+design cross_hole_block "20 x 20 x 40 block with crossing holes"
+
+param size_xy   = 20 in 10..60
+param height    = 40 in 20..80
+param vert_d    = 6  in 1..10
+param vert_depth = 30 in 5..38
+param cross_d   = 4  in 1..10
+param cross_z   = 20 in 5..35
+
+part block material PETG {
+  body     = box(size_xy, size_xy, h: height)
+  vertical = cut hole(d: vert_d, depth: vert_depth) on body.top
+  // Cross hole disabled: the kernel cannot yet intersect two crossing cylinders (E0520).
+  // cross = cut hole(d: cross_d) on body.side(-x) at {z: cross_z} through
+}

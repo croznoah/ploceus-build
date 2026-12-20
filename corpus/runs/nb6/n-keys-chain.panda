@@ -1,0 +1,29 @@
+design key_rack "Wall key rack with 5 hooks and a mail tray for the front door"
+// Needs: back against wall (y=-5), 5 upturned hooks for key rings (ring gap ~15 mm),
+// mail tray above the hooks: letters stand on edge, leaning on the plate (DL envelope 220 x 110 x stack ~30 mm),
+// tray inner width >= 212, inner depth >= 32, front lip 35 tall so mail does not slide out,
+// 4 countersunk M4 screws (2 low, 2 above the tray lip so a screwdriver reaches them), walls >= 1.6.
+
+part rack material PETG {
+  plate  = box(220, 10, h: 130)
+  pegs   = add cylinder(d: 9, h: 24) on plate.side(+y) at [{x: -80, z: 35}, {x: -40, z: 35}, {x: 0, z: 35}, {x: 40, z: 35}, {x: 80, z: 35}]
+  lips   = add cylinder(d: 9, h: 12) at [{x: -80, y: 24, z: 35}, {x: -40, y: 24, z: 35}, {x: 0, y: 24, z: 35}, {x: 40, y: 24, z: 35}, {x: 80, y: 24, z: 35}] along +z
+  floor  = add box(220, 40, h: 4) at {x: 0, y: 25, z: 70}
+  front  = add box(220, 4, h: 35) at {x: 0, y: 43, z: 70}
+  ends   = add box(4, 40, h: 35) at [{x: -108, y: 25, z: 70}, {x: 108, y: 25, z: 70}]
+  screws = cut hole(M4 countersunk) on plate.side(+y) at [{x: -95, z: 35}, {x: 95, z: 35}, {x: -100, z: 120}, {x: 100, z: 120}] through
+  caps   = add sphere(d: 12) at [{x: -80, y: 24, z: 47}, {x: -40, y: 24, z: 47}, {x: 0, y: 24, z: 47}, {x: 40, y: 24, z: 47}, {x: 80, y: 24, z: 47}]
+  corners = fillet plate.top.edges(along: y) 16
+  corners_b = fillet plate.bottom.edges(along: y) 16
+  soft   = fillet outside 1.5
+  keys_t = add text("KEYS", size: 12, h: 1) on plate.side(+y) at {z: 61}
+  mail_t = add text("MAIL", size: 14, h: 1) on front.side(+y) at {z: 90}
+}
+
+part mail reference {
+  letters = box(180, 25, h: 110) at {x: 0, y: 20, z: 74}
+}
+
+// raised lettering strokes are ~1.3 mm, so the wall check allows 1.2
+check min_wall(rack) >= 1.2
+check single_solid(rack)

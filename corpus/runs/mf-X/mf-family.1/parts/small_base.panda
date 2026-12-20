@@ -1,0 +1,7 @@
+design small_base "small_base (from board_box_family)"
+use "../params.panda"
+
+part small_base material PETG {
+  shell = base(65, 45, 3.5, 24, 2.05, 5.5) at {x: sx, y: 0, z: 0}
+}
+check min_wall(small_base) >= 1.6

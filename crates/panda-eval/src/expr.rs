@@ -490,7 +490,7 @@ impl Ev {
                 return self.field(Value::Size(v), a, s, cur);
             }
             Value::Size(v) if matches!(f, "x" | "y" | "z") => {
-                Value::Num(*v.get(axis(f)).ok_or_else(|| err("E0310", format!("this size has no {f}"), s))?, Some(Dim::LENGTH))
+                Value::Num(*v.get(axis(f)).ok_or_else(|| Fail::D(Diag::error("E0310", format!("this size has no {f}"), s).fix("a size written with two values has x and y (or w and d) only: give it a third, `size(w, d, h)`")))?, Some(Dim::LENGTH))
             }
             // A material's properties (`material(PETG).yield`), or any named values.
             Value::Record(fs) => match fs.iter().find(|(k, _)| k == f) {
@@ -503,7 +503,15 @@ impl Ev {
                     }));
                 }
             },
-            other => return Err(err("E0310", format!("{} has no `.{f}`", other.describe()), s)),
+            other => {
+                // A value, not a feature or part: faces and fields belong to those. A param or
+                // `let` with the same name as a feature hides the feature.
+                let fix = match &other {
+                    Value::Num(..) => format!("`.{f}` is read from a part, a feature or a face; this name is a number (a `param` or `let`): if a feature has the same name, rename one of them"),
+                    _ => format!("`.{f}` is read from a part, a feature, a face, a point (`.x`), a size or a material"),
+                };
+                return Err(Fail::D(Diag::error("E0310", format!("{} has no `.{f}`", other.describe()), s).fix(fix)));
+            }
         })
     }
 

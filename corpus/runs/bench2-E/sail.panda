@@ -1,0 +1,18 @@
+design sail_finial "Windswept sail finial, 65 mm tall, flat base"
+
+// Form brief: a tall mainsail whose tip streams back in the wind, with a small
+// jib at the leading side; mass is low at the base, air above. Asymmetric.
+// Needs: 65 mm tall, one solid, flat base underside for later attachment.
+
+param height = 65 in 55..80
+let sail_h = height - 3.04
+
+part finial material PETG {
+  base = rounded_box(38, 14, h: 4, r: 2)
+  main = add polygon([-12, 0], [15, 0], spline([13, 22], [3, 42], [-10, sail_h]), spline([-13, 40], [-13, 12]), h: 4) at {x: 0, y: -2, z: 3} along +y
+  jib = add polygon([-17, 0], [-9, 0], [-9, 32], spline([-13, 22], [-18, 8]), h: 3) at {x: 0, y: -1.5, z: 3} along +y
+}
+
+check single_solid(finial)
+check height(finial) <= 65.01
+check height(finial) >= 64.9

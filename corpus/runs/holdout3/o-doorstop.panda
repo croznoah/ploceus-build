@@ -1,0 +1,11 @@
+design doorstop "Wedge door stop with a finger-grip hole"
+// Needs: wedge tapering to a thin tip (fits under a door), flat base, thick end with a through finger hole (d 22 > finger), prints as one solid.
+param width = 40 in 30..60
+param length = 100 in 70..140
+param height = 35 in 25..45
+
+part stop material PETG {
+  // side view (y, z): tip at y=0, thick end at y=length
+  body = polygon([0, 0], [length, 0], [length, height], [0, 3], h: width) at {x: -width/2, y: 0, z: 0} along +x
+  grip = cut hole(d: 20, depth: width) at {x: -width/2, y: length - 18, z: 14.5} along +x
+}

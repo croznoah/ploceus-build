@@ -1,0 +1,13 @@
+design l_bracket "L bracket for a shelf: two flanges, gussets in the corner, countersunk screw holes"
+param w    = 30 in 20..60
+param leg  = 50 in 30..90
+param t    = 4  in 3..8
+
+part bracket material PETG {
+  base  = box(w, leg, h: t)
+  wall  = add box(w, t, h: leg) on base.top at {x: 0, y: -leg / 2 + t / 2}
+  gus   = add gusset(t: 3, n: 2) between base.top and wall.side(+y)
+  holes = cut hole(M4 countersunk) on base.top at {x: 0, y: leg / 4} through
+  wallh = cut hole(M4 countersunk) on wall.side(+y) at {x: 0, z: leg * 0.6} through
+}
+check single_solid(bracket)

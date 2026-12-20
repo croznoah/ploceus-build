@@ -1,0 +1,59 @@
+design pi4_case "Bottom half of a case for a Raspberry Pi 4 Model B"
+
+// Requirements
+// - Holds a Raspberry Pi 4 B: PCB 85 x 56 x 1.4, M2.5 holes 3.5 mm in from the
+//   left (-x) edge, 58 x 49 mm apart (datasheet). Board centred on the origin.
+// - 1 mm clearance round the board inside the walls; walls and floor 2 mm.
+// - Standoffs under the 4 holes, M2.5 tap holes (self-tapping / M2.5 screws from above).
+//   Standoffs 5 mm keep the underside parts (SD socket) clear of the floor.
+// - Openings: -y edge USB-C power, 2x micro-HDMI, 3.5 mm audio (room for plug bodies);
+//   +x edge 2x double USB, Ethernet (notched open to the top so they drop in);
+//   -x edge micro-SD slot under the board.
+// - Bottom half only: walls stop at z = 20 (above the low connectors); lid not made.
+// - Prints as one solid, flat floor down.
+
+param wall  = 2   in 1.6..4
+param floor = 2   in 1.6..4
+param gap   = 1   in 0.5..3     // board to inner wall
+param stand = 5   in 3..10      // standoff height
+param case_h = 20 in 15..30
+
+let board_l = 85
+let board_w = 56
+let pcb_t   = 1.4
+let board_z = floor + stand          // underside of PCB
+let top_z   = board_z + pcb_t        // top of PCB
+let bx = -board_l / 2                // board left edge
+let by = -board_w / 2                // board front edge
+let holes = [{x: bx + 3.5, y: by + 3.5}, {x: bx + 61.5, y: by + 3.5},
+             {x: bx + 3.5, y: by + 52.5}, {x: bx + 61.5, y: by + 52.5}]
+let outer = size(board_l + 2*gap + 2*wall, board_w + 2*gap + 2*wall)
+
+part case material PETG {
+  body      = rounded_box(outer, h: case_h, r: 3)
+  cavity    = cut pocket(inset: wall, depth: case_h - floor, r: 1) on body.top
+  standoffs = add cylinder(d: 6, h: stand) on cavity.floor at holes
+  pilots    = cut hole(d: 2.15, depth: stand) on standoffs.top   // M2.5 tap 2.05 + 0.1 for printing
+  // -y edge: power and video (centres from the board's left edge)
+  usb_c     = cut box(12, 7.5, 1) on body.side(-y) at {x: bx + 11.2, z: top_z + 1.6} through wall
+  hdmi      = cut box(11.5, 7.5, 1) on body.side(-y) at [{x: bx + 26, z: top_z + 1.5}, {x: bx + 39.5, z: top_z + 1.5}] through wall
+  audio     = cut hole(d: 8) on body.side(-y) at {x: bx + 54, z: top_z + 3} through wall
+  // +x edge: USB and Ethernet, open to the top of the wall
+  usb       = cut box(15, 14, 1) on body.side(+x) at [{y: by + 9, z: top_z + 6}, {y: by + 27, z: top_z + 6}] through wall
+  ethernet  = cut box(17, 14, 1) on body.side(+x) at {y: by + 45.75, z: top_z + 6} through wall
+  // -x edge: micro-SD card under the board
+  sd_slot   = cut box(14, 5, 1) on body.side(-x) at {y: 0, z: board_z - 1} through wall
+}
+
+part pi reference {
+  pcb    = plate(board_l, board_w, t: pcb_t) at {x: 0, y: 0, z: board_z}
+  mounts = cut hole(d: 2.7) on pcb.top at holes through
+  usbs   = add box(17.5, 13.1, 16) at [{x: 36.25, y: by + 9, z: top_z}, {x: 36.25, y: by + 27, z: top_z}]
+  eth    = add box(21, 16, 13.5) at {x: 34.5, y: by + 45.75, z: top_z}
+  usbc   = add box(9, 7.5, 3.2) at {x: bx + 11.2, y: by + 2.75, z: top_z}
+  hdmis  = add box(6.5, 7.5, 3) at [{x: bx + 26, y: by + 2.75, z: top_z}, {x: bx + 39.5, y: by + 2.75, z: top_z}]
+  jack   = add box(7, 12, 6) at {x: bx + 54, y: by + 6, z: top_z}
+  sd     = add box(12, 11, 1.4) at {x: bx + 2, y: 0, z: board_z - 1.4}
+}
+
+check single_solid(case)

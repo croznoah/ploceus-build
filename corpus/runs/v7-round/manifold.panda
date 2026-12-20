@@ -1,0 +1,18 @@
+design manifold_block "40 x 30 x 30 mm manifold block"
+
+param len        = 40 in 30..80
+param wid        = 30 in 20..60
+param height     = 30 in 20..60
+param main_d     = 8  in 4..12
+param port_d     = 6  in 3..10
+param port_pitch = 20 in 10..30
+param port_depth = 15 in 5..25
+param drain_d    = 5  in 3..8
+param drain_depth = 15 in 5..25
+
+part block material PETG {
+  body  = box(len, wid, height)
+  main  = cut hole(d: main_d) on body.side(-x) at {y: 0, z: 15} through
+  ports = cut hole(d: port_d, depth: port_depth) on body.top at [{x: -port_pitch/2, y: 0}, {x: port_pitch/2, y: 0}]
+  drain = cut hole(d: drain_d, depth: drain_depth) on body.side(-y) at {x: 0, z: 15}
+}

@@ -1,0 +1,37 @@
+design soap_dish "Soap dish with drain slots, ribs and feet"
+
+// Requirements
+// - holds a standard bath bar (about 90 x 60 x 25 mm) with room to grab it: inner tray 119 x 84
+// - soap rests on raised ribs, not in a puddle; water runs off the ribs into slots
+// - drain slots go right through the floor, between the ribs
+// - feet lift the floor off the counter so water can run out from under it
+// - fingers reach in round the soap: >= 12 mm gap each side, low rim
+// - walls >= 1.6 mm (3 mm used), slot ends >= 2 mm from the walls
+// - stands flat on 4 feet; one solid, prints without supports
+
+param len    = 125 in 100..160
+param wid    = 90  in 70..120
+param height = 18  in 12..30
+param wall   = 3   in 1.6..5
+param floor  = 3   in 2..5
+param rib_h  = 4   in 2..8
+param foot_h = 3   in 2..6
+
+let n_slots   = 9
+let pitch     = 12
+let slot_l    = wid - 2*wall - 22
+
+part dish material PETG {
+  body   = rounded_box(len, wid, h: height, r: 12) at {z: foot_h}
+  tray   = cut pocket(inset: wall, depth: height - floor, r: 9) on body.top
+  slots  = cut slot(slot_l, 5) on tray.floor at row(n_slots, pitch) spin 90 through
+  ribs   = add box(4, slot_l + 6, h: rib_h) on tray.floor at row(n_slots - 1, pitch)
+  feet   = add cylinder(d: 10, h: foot_h) on body.bottom at corners(len - 16, wid - 14)   // out at the corners, clear of the slot ends
+  rim    = fillet body.top.edges 1
+}
+
+part soap reference {
+  bar = rounded_box(90, 60, h: 25, r: 10) at {z: foot_h + floor + rib_h}
+}
+
+check single_solid(dish)

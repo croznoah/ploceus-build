@@ -1,0 +1,43 @@
+design junk_tray "Desk organizer: pens, cables, sticky notes, AirPods case"
+
+// Requirements
+// - pens/pencils: tall pocket, 68 x 56, 60 deep (pens stand upright)
+// - sticky notes: 80 x 80 pocket fits a 76 x 76 pad, 50 deep, finger notch at the front
+// - cables: 80 x 30 pocket, 40 deep, cable exit notch in the back wall
+// - AirPods case (Pro ~61 x 45 x 22): 68 x 52 pocket, 30 deep, finger scoop
+// - walls >= 2.4 mm, heavy flat base, soft rounded look, prints as one solid
+
+param w = 200 in 160..240
+param d = 130 in 110..160
+param h = 70 in 50..90
+
+part tray material PETG {
+  body   = rounded_box(w, d, h, r: 8)
+  notes  = cut rounded_box(80, 80, h: 50, r: 3) on body.top at {x: -52, y: -17}
+  cables = cut rounded_box(80, 30, h: 40, r: 3) on body.top at {x: -52, y: 47}
+  pens   = cut rounded_box(68, 56, h: 60, r: 6) on body.top at {x: 58, y: 32}
+  pods   = cut rounded_box(68, 52, h: 30, r: 6) on body.top at {x: 58, y: -32}
+  thumb  = cut cylinder(d: 30, h: 22) on body.side(-y) at {x: -52, z: 70}
+  scoop  = cut cylinder(d: 30, h: 12) on body.side(-y) at {x: 58, z: 70}
+  exit   = cut slot(24, 14, h: 8) on body.side(+y) at {x: -52, z: 52} through wall
+  dock   = add box(100, 65, h: 36) on body.side(+y) at {x: 15, z: 32.5}
+  slot   = cut box(84, 18, h: 34) on dock.side(+z) at {x: 15, y: 83} tilt 12 toward -y
+  cord   = cut box(24, 34, h: 30) on dock.top at {x: 15, z: 19}
+  soft   = fillet outside 1.5
+}
+
+// Phone dock (back of tray): slot 14 mm thick x 84 wide takes a phone (~72 x 9 mm, case up to 12 mm)
+// leaning back 12 deg; cord slot from the slot bottom out the back for a charging cable.
+part phone reference dropped {
+  body = box(72, 9, h: 150) at {x: 15, y: 80, z: 55}
+  usb  = cut port(9, 3.2) on body.bottom
+}
+
+check min_wall(tray) >= 1.6
+check single_solid(tray)
+check plugs_in(phone.usb)
+check width(tray.slot) >= 84
+check width(tray.notes) >= 78
+check width(tray.pods) >= 64
+check volume(tray.pens) >= 200 ml
+check volume(tray.cables) >= 90 ml

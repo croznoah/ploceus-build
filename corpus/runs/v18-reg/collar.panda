@@ -1,0 +1,10 @@
+design shaft_collar "Shaft collar 30 OD x 12 bore x 12 long with M5 set screw"
+
+param od   = 30 in 20..60
+param bore = 12 in 4..25
+param len  = 12 in 6..30
+
+part collar material steel {
+  body  = tube(od: od, id: bore, h: len)
+  screw = cut hole(M5 tap) on body.outside at {angle: 0, z: len/2} through wall
+}

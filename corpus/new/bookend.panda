@@ -1,0 +1,12 @@
+design bookend "Bookend: an L with a gusset, its foot slides under the books"
+param h = 140 in 100..180
+param foot = 100 in 70..140
+param w = 100 in 70..140
+
+part bookend material PLA {
+  foot_  = box(w, foot, h: 3)
+  upright = add box(w, 5, h: h) at {x: 0, y: -foot / 2 + 2.5, z: 3}
+  gus    = add gusset(t: 5, n: 2) between foot_.top and upright.side(+y)
+}
+check single_solid(bookend)
+check tip_angle(bookend) >= 10 deg
