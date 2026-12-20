@@ -198,8 +198,16 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0602", "text \"…\" is … mm high or deep, less than one layer: it will not show in the print"),
     ("W0620", "`…` does not fit the printer's bed, even turned a quarter turn"),
     ("W0621", "a layer more than 80% of the nozzle: layers that thick do not bond"),
+    ("W0650", "a part, lying the way it prints, has an island that starts in mid-air (nothing under it, no wall to grow from)"),
+    ("W0651", "a part, lying the way it prints, has faces that overhang past 45 degrees or ledges over nothing: they need support"),
+    ("W0652", "a part, lying the way it prints, has a flat underside bridging further than its material spans"),
+    ("W0653", "a part, lying the way it prints, has a round hole lying level too big to bridge its top"),
+    ("W0654", "a part, lying the way it prints, stands on too small a foot for its height to stay stuck to the bed"),
+    ("W0655", "a sharp bottom edge on the bed flares out in the first layer (elephant foot) beside another part: the fit binds"),
+    ("W0656", "a fit hole opens on the bed, where the first layer squeezes into it (elephant foot)"),
     ("W0640", "load case `…` has loads but nothing holding the parts still, so deflection and stress cannot be worked out"),
     // Added with the stable-references work.
+    ("E0650", "a fit that cannot be used: an unknown fit class, or a fit on a screw hole, head or flat"),
     ("E0545", "a face a feature is placed on was split by a later feature: pick one of its pieces"),
     // Check results: the code says which check, its level (pass, FAIL, skip, look) says how it went.
     ("C0001", "a comparison of values: `check top_clear >= 1.5`"),
@@ -221,6 +229,10 @@ pub const CODES: &[(&str, &str)] = &[
     ("C0211", "water_held: water left standing after a rinse"),
     ("C0212", "moves: how far a part moves under a load"),
     ("C0213", "mass: a part's weight from its volume and its material's density"),
+    ("C0106", "printable: each part prints lying as it is told, without support, islands or too long a bridge, and fits the bed"),
+    ("C0214", "overhang_area: the area that needs print support, lying the way the part prints"),
+    ("C0215", "printed_mass: a part's mass as printed, with walls and infill"),
+    ("C0216", "filament: the filament a part takes, as printed"),
     ("C0999", "a check whose measure has no code of its own yet"),
     // Facts: what the build measured, found or simulated.
     ("N0100", "checked: what the build tested, and what it did not"),
@@ -243,6 +255,9 @@ pub const CODES: &[(&str, &str)] = &[
     ("N0400", "sketch: points, constraints and freedom left"),
     ("N0500", "downstream: what a failed feature took with it (skipped features, parts and checks)"),
     ("N0501", "recovery: the smallest change from the last build that worked"),
+    ("N0600", "print: how a part lies on the bed (as modelled, `print:` or `print: auto`), its size and bed contact there, and the supports, bridges and islands it needs"),
+    ("N0602", "material: each part's mass solid and as printed (walls and infill), and the filament it takes"),
+    ("N0603", "plates: the parts laid out on the printer's bed, when they take more than one plate"),
     ("N0999", "a fact without a code of its own yet"),
 ];
 

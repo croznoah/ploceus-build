@@ -18,6 +18,20 @@ pub fn body_ok(part: &str, body: &Body, allow: bool) -> Result<Option<String>, S
     decide(part, "solid", &panda_kernel::validate(body), allow)
 }
 
+/// A printed part is one solid (`single_solid`): pieces that do not touch print as loose
+/// bits, or were meant to be joined. Checked before its mesh is written.
+pub fn single_ok(part: &str, solids: usize, allow: bool) -> Result<Option<String>, String> {
+    if solids == 1 {
+        return Ok(None);
+    }
+    let text = format!("it is {solids} separate solids (single_solid fails)");
+    if allow {
+        Ok(Some(format!("warning: `{part}` written as {solids} solids (--allow-invalid)")))
+    } else {
+        Err(format!("not exported: `{part}`: {text}. Join the pieces (they must overlap or touch over an area) or make each its own part, or add --allow-invalid to write it anyway"))
+    }
+}
+
 pub fn allowed(args: &[String]) -> bool {
     args.iter().any(|a| a == "--allow-invalid")
 }

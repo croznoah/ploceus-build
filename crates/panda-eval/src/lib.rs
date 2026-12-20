@@ -35,6 +35,7 @@ pub mod printer;
 pub mod loads;
 pub mod matprops;
 pub mod variant;
+pub mod printing;
 mod facing;
 
 use panda_geom::{Frame, Vec3};
@@ -76,6 +77,8 @@ pub struct Model {
     pub loads: Vec<loads::LoadCase>,
     /// Each `variant name { param: value }`, built and checked like the design.
     pub variants: Vec<variant::VariantReport>,
+    /// Each made part as it prints: its side down, what it needs there, its mass.
+    pub prints: Vec<printing::PartPrint>,
 }
 
 impl Model {
@@ -297,6 +300,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         cache::built_clear();
     }
     validate::reset();
+    printing::reset();
     let (file, mut diags) = panda_lang::parser::parse(src);
     let syntax_errors = diags.iter().any(|d| d.code.starts_with("E01"));
     // The other files are read (and every file checked) only when this one parses.
@@ -348,6 +352,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         printer: printer::Printer::default(),
         loads: Vec::new(),
         variants: Vec::new(),
+        prints: Vec::new(),
     };
     // The printer is read first: the checks made while parts are built read it.
     let (pr, pd) = if syntax_errors { (printer::Printer::default(), Vec::new()) } else { printer::read(&ev, &file) };
@@ -467,10 +472,11 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     }
     checked.push(format!("walls at least {} mm thick", panda_lang::units::trim(model.printer.min_wall())));
     checked.push("standing water and tipping over, as modelled".to_string());
+    checked.push("how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints)".to_string());
     if let_go > 0 {
         checked.push(format!("{let_go} part{} let go where modelled (held parts with what rests on them, dropped reference parts)", if let_go == 1 { "" } else { "s" }));
     }
-    let mut not = vec!["strength", "overhangs and supports (the slicer's job)", "whether it does its job (write measurable needs as `check` lines; render it and look)"];
+    let mut not = vec!["strength", "slicing and print time (the slicer's job)", "whether it does its job (write measurable needs as `check` lines; render it and look)"];
     if !has_ref {
         not.insert(0, "fit to anything not modelled (add the phone, board or shaft as a `reference` part)");
     }
@@ -645,6 +651,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     let (cases, load_diags) = loads::read(ev, file);
     ev.diags.extend(load_diags);
     model.loads = cases;
+    printing::finish(ev, file, model, &meshes);
     if ev.parts.iter().any(|p| p.body.is_some() && !p.reference) {
         model.notes.push(model.printer.summary());
     }

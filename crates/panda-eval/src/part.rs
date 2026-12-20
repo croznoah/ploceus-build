@@ -603,6 +603,9 @@ impl Ev {
             return Err(Fail::D(Diag::error("E0538", "`toward` goes with `tilt` (which way to lean) or a snap hook (which way it points)", *ds).fix("e.g. `tilt 20 toward +x`, or leave it out")));
         }
 
+        // A fit hole (`hole(d: 8, fit: slide)`) is cut for the way it lies on the bed.
+        let (fitted, fit_note) = crate::printing::fits::orient(sh, frames.first().map(|f| f.0.z), &pm.name, pm.material.as_deref());
+        let sh = fitted.as_ref().unwrap_or(sh);
         // An outline placed `along` a level direction is drawn as seen from the side: its
         // second coordinate is up (+z) whichever way it runs. Where the frame would point it
         // down, extrude the same slab from its far end instead (the outline then reads upright).
@@ -1390,7 +1393,7 @@ impl Ev {
             heads = format!(", screw heads on the {} side, screws pointing {}", dirs.join(" / "), dirs.iter().map(|d| lean_name(-dir_of(d))).collect::<Vec<_>>().join(" / "));
         }
         let drafted = draft.as_ref().and(taper).map(|t| format!(", draft {}°", trim(t.atan().to_degrees()))).unwrap_or_default();
-        Ok(format!("{placed}{extra}{drafted}{breaks}{heads}{behind}{joins}"))
+        Ok(format!("{placed}{fit_note}{extra}{drafted}{breaks}{heads}{behind}{joins}"))
     }
 
     /// `fillet <edges> <size>` / `chamfer <edges> <size>`.

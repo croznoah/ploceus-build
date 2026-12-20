@@ -31,11 +31,16 @@ pub struct Printer {
     /// The side each part of this file lies on, on the bed (`part car print: -y`); parts not
     /// listed lie as modelled (`-z`).
     pub sides: Vec<(String, String)>,
+    /// For the print-mass estimate: infill as a fraction, walls (lines round the sides) and
+    /// the filament's diameter, mm.
+    pub infill: f64,
+    pub walls: f64,
+    pub filament: f64,
 }
 
 impl Default for Printer {
     fn default() -> Printer {
-        Printer { nozzle: 0.4, layer: 0.2, bed: [220.0, 220.0, 250.0], material: "PLA".into(), written: false, given: Vec::new(), span: None, sides: Vec::new() }
+        Printer { nozzle: 0.4, layer: 0.2, bed: [220.0, 220.0, 250.0], material: "PLA".into(), written: false, given: Vec::new(), span: None, sides: Vec::new(), infill: 0.15, walls: 2.0, filament: 1.75 }
     }
 }
 
@@ -85,7 +90,7 @@ pub(crate) fn set(p: Printer) -> Printer {
     CURRENT.with(|c| std::mem::replace(&mut *c.borrow_mut(), p))
 }
 
-const KEYS: &[&str] = &["nozzle", "layer", "bed", "material"];
+const KEYS: &[&str] = &["nozzle", "layer", "bed", "material", "infill", "walls", "filament"];
 
 /// Read the design's `printer` block (the first; a second is an error). Values that do not
 /// make sense are reported and left at their defaults.
@@ -119,7 +124,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
             let d = Diag::error("E0620", format!("a printer has no `{}`", key.name), key.span);
             diags.push(match suggest(&key.name, KEYS.iter().copied()) {
                 Some(s) => d.fix(format!("did you mean `{s}:`?")),
-                None => d.fix("a printer takes nozzle, layer, bed and material: `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`"),
+                None => d.fix("a printer takes nozzle, layer, bed and material (and infill, walls and filament for the mass estimate): `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`"),
             });
             continue;
         };
@@ -149,6 +154,31 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
                 }
                 if k == "nozzle" { p.nozzle = x } else { p.layer = x }
                 p.given.push(k);
+            }
+            "infill" | "walls" | "filament" => {
+                let x = match (&v, k) {
+                    (Value::Num(x, None), _) => Some(*x),
+                    (Value::Num(x, Some(d)), "filament") if *d == Dim::LENGTH => Some(*x),
+                    (Value::Num(x, Some(d)), "infill" | "walls") if d.is_none() => Some(*x),
+                    _ => None,
+                };
+                let (ok, example) = match k {
+                    // Infill in percent (`infill: 15`); a fraction under 1 is read as one.
+                    "infill" => (x.is_some_and(|x| (0.0..=100.0).contains(&x)), "`infill: 15` (percent of the inside filled)"),
+                    "walls" => (x.is_some_and(|x| (1.0..=20.0).contains(&x) && x.fract() == 0.0), "`walls: 2` (lines round the sides, a whole number)"),
+                    _ => (x.is_some_and(|x| x == 1.75 || x == 2.85 || x == 3.0), "`filament: 1.75 mm` (or 2.85 mm)"),
+                };
+                match x.filter(|_| ok) {
+                    Some(x) => {
+                        match k {
+                            "infill" => p.infill = if x > 1.0 { x / 100.0 } else { x },
+                            "walls" => p.walls = x,
+                            _ => p.filament = x,
+                        }
+                        p.given.push(k);
+                    }
+                    None => diags.push(Diag::error("E0620", format!("`{k}` cannot be {}", v.describe()), e.span).fix(format!("e.g. {example}"))),
+                }
             }
             "bed" => {
                 let dims: Option<Vec<f64>> = match &v {
@@ -210,7 +240,7 @@ pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
         let Some((lo, hi)) = pm.body.as_ref().and_then(|b| b.bounds()) else { continue };
         let d = hi - lo;
         let part = file.items.iter().find_map(|i| if let Item::Part(q) = i && q.name.name == pm.name { Some(q) } else { None });
-        let side = p.side_of(&pm.name).to_string();
+        let side = crate::printing::side_for(pm, &[], None).0;
         let pose = print_pose([d.x, d.y, d.z], &side);
         if fits(&pose, &p.bed) {
             continue;

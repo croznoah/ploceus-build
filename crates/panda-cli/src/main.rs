@@ -1,7 +1,7 @@
 //! panda: build Panda designs from the command line.
 //!
 //!   panda build <file.panda> [--stl <dir>] [--json]   build, print the digest (or JSON), optionally write STL per part
-//!   panda build <file.panda> [--step out.step] [--3mf out.3mf] [--with-reference]   exact STEP / 3MF for printing
+//!   panda build <file.panda> [--step out.step] [--3mf out.3mf] [--as-modelled] [--with-reference]   exact STEP / 3MF laid out on the bed in print pose
 //!   panda build <file.panda> --look [out.png]  build, print the digest and draw the views (default look.png)
 //!   panda check <file.panda>                 parse and check only
 //!   panda probe <file.panda> x,y,z ...       say whether each point is inside a part
@@ -93,7 +93,7 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
     if args.first().is_some_and(|a|a=="render") && args.iter().any(|a|a=="--studio"){
         args.extend(["--style".into(),"studio".into()]);
     }
-    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--allow-invalid] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|cli|codes|colours]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
+    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--as-modelled] [--with-reference] [--allow-partial] [--allow-invalid] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|cli|codes|colours]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
     if args.first().is_some_and(|a| a == "docs") {
         let topic = args.get(1).map(String::as_str).unwrap_or("all");
         if topic == "codes" || topic == "code" {
@@ -226,6 +226,13 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                         continue;
                     }
                     let mesh = panda_kernel::tessellate(b, &panda_kernel::MeshParams::default());
+                    // In its print pose, on the bed (`--as-modelled`: where it is in the assembly).
+                    let solids = p.topology().map_or(1, |t| t.solids);
+                    if let Err(e) = gate::single_ok(&p.name, solids, gate::allowed(&args)) {
+                        let _ = writeln!(ew, "{e}");
+                        refused = true;
+                        continue;
+                    }
                     match gate::mesh_ok(&p.name, b, &mesh, gate::allowed(&args)) {
                         Ok(Some(w)) => {
                             let _ = writeln!(ew, "{w}");
@@ -237,6 +244,7 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                             continue;
                         }
                     }
+                    let mesh = if args.iter().any(|a| a == "--as-modelled") { mesh } else { export::alone(&model, p, &mesh) };
                     let out = dir.join(format!("{}.stl", p.name));
                     match std::fs::File::create(&out).and_then(|mut f| panda_kernel::stl::write_stl(&mesh, &p.name, &mut f)) {
                         Ok(()) => {

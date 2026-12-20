@@ -517,7 +517,7 @@ pub(crate) fn screwed(ev: &Ev, i: usize, j: usize) -> bool {
 // ---------------------------------------------------------------------------------------
 // Measures for `check`
 
-pub(crate) const MEASURES: &[&str] = &["visible", "min_wall", "volume", "width", "depth", "height", "bottom", "top", "gap", "tip_angle", "water_held", "moves", "mass"];
+pub(crate) const MEASURES: &[&str] = &["visible", "min_wall", "volume", "width", "depth", "height", "bottom", "top", "gap", "tip_angle", "water_held", "moves", "mass", "overhang_area", "printed_mass", "filament"];
 
 impl Ev {
     /// The material a `mass` check weighed, for its detail.
@@ -634,6 +634,13 @@ impl Ev {
         let pos: Vec<&Expr> = args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect();
         let first = pos.first().ok_or_else(|| format!("`{name}` needs a part"))?;
         let (pm, feat) = self.measure_target(first)?;
+        // As printed: the support it needs, its printed mass and filament (`printing`).
+        if crate::printing::MEASURES.contains(&name) {
+            if let Some(f) = &feat {
+                return Err(format!("`{name}` measures a whole part: write `{name}({})`, not `{name}({}.{f})`", pm.name, pm.name));
+            }
+            return crate::printing::measure(name, pm, &crate::printing::loads());
+        }
         let body = || pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name));
         // Use the same world extent as the digest. A cutter's extent is
         // clipped to the stock at that step, even if later edits remove it.
