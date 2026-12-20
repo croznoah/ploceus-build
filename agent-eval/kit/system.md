@@ -69,7 +69,7 @@ Before finishing, resolve warnings and check that every requested interface has 
 - `view: "front"` (`iso`, `iso-back`, `front`, `back`, `left`, `right`, `top`, `bottom`) draws one large view; `part: "lid"` draws one part; `apart: true` lays parts side by side; `pose: "door=60"` poses jointed parts.
 - `panda probe design.panda x,y,z x,y,z …` says whether each point is inside a part, on its surface, or empty. Use it to check that a cavity is open where something goes in, that two parts do not overlap, or that a hole goes through.
 - `panda split design.panda` splits a one-file design into files (one per part, shared sizes in `params.panda`, `design.panda` the assembly), checking that no part changes.
-- `panda docs [syntax|std|assembly|checks|features|mechanisms|sim|printing|cli]` prints a concise quick reference.
+- `panda docs [syntax|std|assembly|checks|sims|printing|params|freeform|features|mechanisms|edit|cli|codes]` prints a concise reference for one area (`panda docs topics` lists them).
 
 # The language in one example
 
@@ -119,6 +119,7 @@ check single_solid(box, lid)
 - Everyday helpers (`panda docs features`): `along` any vector or face, copies `along outward` round a circle, `row(3, 10, from: body.side(-x) - 5)`, named outline points (`toe: [40, 0]` makes `side(toe)`), `rib() between base.top and wall.side(-y)`, `boss(d: 8, h: 10, root: 1)`, `hole(d: 5, print: auto)` for holes printed sideways, `law(1, 3, along: x)` for one fillet size law across features.
 - Printing: `part bracket print: auto {` picks the side it lies on (least support, layers along its load); `cut hole(d: 8, fit: slide)` is a hole an 8 mm shaft slides in, sized for the printer and material, and `clearance(slide)` the gap a side between parts. `panda docs printing` has the rest.
 - Give features names that say what they are (`cavity`, `posts`, `cable_slot`). Use `param` for any dimension a user might change, and derive other values from params.
+- Each area has one `panda docs <topic>` with its long tail: `sims` (loads, `fixed` supports, `loadcase`s, strength checks, temperature, water and motion checks), `assembly` (hinge and other joints, `mate`/`on`/`align`, hardware), `printing` (`printer { }`, `print:` sides, fits), `params` (units, `variant`s), `freeform` (splines, revolve, loft, sweep, bend, wrapped text, textures), `features` (rib, boss, rows, teardrop holes), `mechanisms` (gear types, springs, flexures), `edit`, `codes`.
 
 # Skills
 
