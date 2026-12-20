@@ -131,6 +131,13 @@ pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size:
     {
         return Ok(out);
     }
+    // Chamfers likewise, setback half the strip's width: the bevels meet in a ridge.
+    if kind == BlendKind::Chamfer
+        && !size.varies()
+        && let Some(out) = bevelled_whole(b, edges, size.start, feature)
+    {
+        return Ok(out);
+    }
     blend_kept(b, edges, kind, size, feature).map_err(|e| {
         if std::env::var_os("PANDA_DEBUG_ROUND").is_some() {
             eprintln!("  blend raw err: {}", e.message);
@@ -186,6 +193,7 @@ pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size:
 /// ordinary blend then says why).
 fn eaten_whole(b: &Body, edges: &[EdgeId], r: f64, feature: &str) -> Option<Body> {
     let mut faces: Vec<FaceId> = Vec::new();
+    let mut dirs: Vec<Vec3> = Vec::new();
     let mut used: Vec<EdgeId> = Vec::new();
     for &e in edges {
         let Curve::Line { dir, .. } = b.edges[e.ix()].curve else { continue };
@@ -222,6 +230,7 @@ fn eaten_whole(b: &Body, edges: &[EdgeId], r: f64, feature: &str) -> Option<Body
                 });
                 if (w - 2.0 * r).abs() <= 1e-6 && short && flat_ends {
                     faces.push(f);
+                    dirs.push(dir);
                     used.extend([e, o]);
                 }
             }
@@ -230,7 +239,23 @@ fn eaten_whole(b: &Body, edges: &[EdgeId], r: f64, feature: &str) -> Option<Body
     if faces.is_empty() {
         return None;
     }
-    let (mid, _) = crate::fullround::full_round(b, &faces, feature).ok()?;
+    // Three picked edges meeting at a corner of an eaten face (a post rounded on every edge,
+    // top and uprights) need a vertex blend there (a ball's patch, as on a capsule). Full
+    // rounds and mitres would leave creases where the rounds cross instead, a shape that is
+    // not the limit of smaller sizes: leave those to the ordinary blend, which says why.
+    for &f in &faces {
+        let own: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&x| b.edge_faces(x).contains(&f)).collect();
+        for &x in &own {
+            for v in [b.edges[x.ix()].start, b.edges[x.ix()].end] {
+                if edges.iter().filter(|&&y| b.edges[y.ix()].start == v || b.edges[y.ix()].end == v).count() >= 3 {
+                    return None;
+                }
+            }
+        }
+    }
+    // Along the edges picked: a square face is as narrow both ways.
+    let along: Vec<(FaceId, Option<Vec3>)> = faces.iter().zip(&dirs).map(|(&f, &d)| (f, Some(d))).collect();
+    let (mid, _) = crate::fullround::full_round_along(b, &along, feature).ok()?;
     let eaten_tags: Vec<crate::topo::Tag> = faces.iter().map(|f| b.faces[f.ix()].tag.clone()).collect();
     let rest: Vec<EdgeId> = edges.iter().copied().filter(|e| !used.contains(e)).collect();
     if rest.is_empty() {
@@ -291,6 +316,80 @@ fn eaten_whole(b: &Body, edges: &[EdgeId], r: f64, feature: &str) -> Option<Body
         return None;
     }
     blend_sized(&mid, &next, BlendKind::Fillet, Size::constant(r), feature).ok()
+}
+
+/// As `eaten_whole` for chamfers of setback `s`, when the picked edges are just the long
+/// sides of such faces (exactly `2 s` across, flat ends): each face bevelled from both
+/// sides to a ridge along its middle. None otherwise.
+fn bevelled_whole(b: &Body, edges: &[EdgeId], s: f64, feature: &str) -> Option<Body> {
+    let (faces, dirs, used) = strips_across(b, edges, s);
+    if faces.is_empty() {
+        return None;
+    }
+    // The other edges may only be the outside edges across the eaten faces' ends: those
+    // bevels meet the ridge in a mitre (as on any wider strip), the bevelled strip cut by
+    // the same part with only its ends chamfered.
+    let rest: Vec<EdgeId> = edges.iter().copied().filter(|e| !used.contains(e)).collect();
+    if !rest.iter().all(|&e| b.edge_faces(e).iter().any(|f| faces.contains(f)) && edge_is_sharp_outside(b, e)) {
+        return None;
+    }
+    let along: Vec<(FaceId, Option<Vec3>)> = faces.iter().zip(&dirs).map(|(&f, &d)| (f, Some(d))).collect();
+    let (mid, _) = crate::fullround::full_chamfer_along(b, &along, feature).ok()?;
+    if rest.is_empty() {
+        return Some(mid);
+    }
+    let across = blend_sized(b, &rest, BlendKind::Chamfer, Size::constant(s), feature).ok()?;
+    let out = boolean(&mid, &across, BoolOp::Intersect).ok()?;
+    // Each takes material the other keeps: the mitre is smaller than both (else the
+    // intersection was not resolved).
+    let (vm, va, vo) = (crate::mass::mass_props(&mid).volume, crate::mass::mass_props(&across).volume, crate::mass::mass_props(&out).volume);
+    (vo < vm.min(va) - 1e-6 * (1.0 + vm.abs())).then_some(out)
+}
+
+/// The flat four-sided faces with both long sides among `edges`, exactly `2 r` across, the
+/// narrower way, ending on flat faces: (faces, the direction each runs, the edges used).
+fn strips_across(b: &Body, edges: &[EdgeId], r: f64) -> (Vec<FaceId>, Vec<Vec3>, Vec<EdgeId>) {
+    let mut faces: Vec<FaceId> = Vec::new();
+    let mut dirs: Vec<Vec3> = Vec::new();
+    let mut used: Vec<EdgeId> = Vec::new();
+    for &e in edges {
+        let Curve::Line { dir, .. } = b.edges[e.ix()].curve else { continue };
+        for f in b.edge_faces(e) {
+            if faces.contains(&f) || !matches!(b.surface_of(f), Surface::Plane { .. }) {
+                continue;
+            }
+            let own: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&x| b.edge_faces(x).contains(&f)).collect();
+            if own.len() != 4 || b.faces[f.ix()].loops.len() != 1 {
+                continue;
+            }
+            let ed = &b.edges[e.ix()];
+            let p = ed.curve.eval(ed.t0);
+            for &o in edges {
+                if o == e || !own.contains(&o) || faces.contains(&f) {
+                    continue;
+                }
+                let oe = &b.edges[o.ix()];
+                let Curve::Line { dir: od, .. } = oe.curve else { continue };
+                if dir.cross(od).length() > 1e-9 || [oe.start, oe.end].iter().any(|v| *v == ed.start || *v == ed.end) {
+                    continue;
+                }
+                let w = p.distance(oe.curve.eval(oe.curve.project(p)));
+                let short = own.iter().filter(|x| **x != e && **x != o).all(|&x| {
+                    let xe = &b.edges[x.ix()];
+                    xe.curve.eval(xe.t0).distance(xe.curve.eval(xe.t1)) <= w + 1e-6
+                });
+                let flat_ends = own.iter().filter(|x| **x != e && **x != o).all(|&x| {
+                    b.edge_faces(x).iter().filter(|&&g| g != f).all(|&g| matches!(b.surface_of(g), Surface::Plane { .. }))
+                });
+                if (w - 2.0 * r).abs() <= 1e-6 && short && flat_ends {
+                    faces.push(f);
+                    dirs.push(dir);
+                    used.extend([e, o]);
+                }
+            }
+        }
+    }
+    (faces, dirs, used)
 }
 
 /// The point an error names, "near (x, y, z)".
@@ -1240,6 +1339,33 @@ fn edge_tool_span(b: &Body, e: EdgeId, ext: [f64; 2], span: Option<(f64, f64)>, 
             let flat = if matches!(b.surface_of(s1.face), Surface::Plane { .. }) { (s1.face, a2) } else { (s2.face, b2) };
             let room = if flat.1.x < -0.5 { Some((flat.0, radius)) } else { None };
             fits(b, e, kind, size, theta, room)?;
+            // A chamfer as big as the disc it rims eats the disc whole: the end becomes a
+            // pointed cone. The corner's triangle would end on the axis at a single point,
+            // which a revolve refuses; the tool is run out over the disc to the axis instead
+            // (along it above the disc), so it reaches the apex along a line.
+            if kind == BlendKind::Chamfer
+                && room.is_some()
+                && (size - radius).abs() <= 1e-9
+                && (edge.t1 - edge.t0 - TAU).abs() <= 1e-9
+                && span.is_none()
+            {
+                let (f2, g2) = if flat.0 == s1.face { (a2, b2) } else { (b2, a2) };
+                let corner = v2(radius, 0.0);
+                let apex = corner + f2 * radius;
+                let foot = corner + g2 * size;
+                let (out, up) = (v2(1.0, 0.0), g2 * -1.0);
+                let m = (0.25 * size).clamp(0.05, 1.0);
+                let mut pts = vec![v2(0.0, apex.y), foot, foot + out * m, corner + (out + up) * m, v2(0.0, apex.y) + up * m];
+                let area: f64 = (0..pts.len()).map(|i| pts[i].x * pts[(i + 1) % pts.len()].y - pts[(i + 1) % pts.len()].x * pts[i].y).sum();
+                if area < 0.0 {
+                    pts.reverse();
+                }
+                let segs = (0..pts.len()).map(|i| Seg::Line { a: pts[i], b: pts[(i + 1) % pts.len()], role: "face".into() }).collect();
+                let profile = Profile { outer: ProfileLoop { segs }, holes: vec![] };
+                let frame = Frame { origin: cf.origin, x: cf.x, y: cf.z.cross(cf.x), z: cf.z };
+                let tool = revolve(&frame, &profile, TAU, &RevolveNames { feature, start: "start", end: "end" })?;
+                return Ok((tool, convex));
+            }
             let x = a2;
             let y = v2(-a2.y, a2.x);
             let local = v2(b2.dot(x), b2.dot(y));

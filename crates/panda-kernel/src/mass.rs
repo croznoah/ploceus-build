@@ -9,8 +9,11 @@
 
 use crate::topo::{Body, FaceId};
 use crate::memo::FaceMemo;
-use panda_geom::{PCurve, Surface, Vec3, gauss};
+use panda_geom::{PCurve, Surface, Vec2, Vec3, gauss};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
+
+/// Per face: [volume part, x, y, z moments, area, vector area x, y, z].
+const N: usize = 8;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MassProps {
@@ -23,17 +26,38 @@ pub struct MassProps {
 }
 
 pub fn mass_props(b: &Body) -> MassProps {
-    let mut acc = [0.0; 5];
+    let mut acc = [0.0; N];
     for r in all_face_integrals(b) {
-        for k in 0..5 {
+        for k in 0..N {
             acc[k] += r[k];
         }
     }
-    props_of(acc)
+    props_of(acc, reference_point(b))
 }
 
-fn props_of(acc: [f64; 5]) -> MassProps {
-    let volume = acc[0];
+/// The point volumes are measured from: the middle of the body's vertices. Faces meet along
+/// fitted (marched) edges only to within the fit tolerance, so the faces' trimmed boundaries
+/// leave a strip of gap a few 1e-8 mm wide; the divergence theorem then gives a volume that
+/// moves with the origin by (1/3) origin . (the gap's vector area). Measured from a point
+/// near the body that drift is as small as the body, not as its distance from the world
+/// origin (a 0.3 mm^3 lens 15 mm out was 4e-6 mm^3 off).
+fn reference_point(b: &Body) -> Vec3 {
+    let (mut lo, mut hi) = (Vec3 { x: f64::INFINITY, y: f64::INFINITY, z: f64::INFINITY }, Vec3 { x: f64::NEG_INFINITY, y: f64::NEG_INFINITY, z: f64::NEG_INFINITY });
+    for v in &b.vertices {
+        lo = lo.min(v.point);
+        hi = hi.max(v.point);
+    }
+    if lo.x.is_finite() { (lo + hi) * 0.5 } else { Vec3::ZERO }
+}
+
+/// The volume of faces with integrals `r` (summed), measured from `c`: exact for a closed
+/// boundary, whose vector area is zero, and the least moved by gaps along fitted edges.
+fn volume_from(r: &[f64; N], c: Vec3) -> f64 {
+    r[0] - c.dot(Vec3 { x: r[5], y: r[6], z: r[7] }) / 3.0
+}
+
+fn props_of(acc: [f64; N], c: Vec3) -> MassProps {
+    let volume = volume_from(&acc, c);
     let centroid = if volume.abs() > 0.0 {
         Vec3 {
             x: acc[1],
@@ -53,15 +77,16 @@ fn props_of(acc: [f64; 5]) -> MassProps {
 /// `mass_props` and `topology` together, from one pass over the faces (each face's
 /// integrals are the expensive part of both).
 pub fn mass_and_topology(b: &Body) -> (MassProps, Topology) {
-    let mut acc = [0.0; 5];
+    let mut acc = [0.0; N];
     let mut vol = vec![0.0; b.shells.len()];
+    let c = reference_point(b);
     for (f, r) in all_face_integrals(b).into_iter().enumerate() {
-        for k in 0..5 {
+        for k in 0..N {
             acc[k] += r[k];
         }
-        vol[b.faces[f].shell.ix()] += r[0];
+        vol[b.faces[f].shell.ix()] += volume_from(&r, c);
     }
-    (props_of(acc), topology_of(b, &vol))
+    (props_of(acc, reference_point(b)), topology_of(b, &vol))
 }
 
 pub fn face_area(b: &Body, f: FaceId) -> f64 {
@@ -72,7 +97,7 @@ pub fn face_area(b: &Body, f: FaceId) -> f64 {
 pub fn face_area_centroid(b: &Body, f: FaceId) -> (f64, Vec3) {
     let r = integrate_face(b, f, |p, n, sign| {
         let a = n.length() * sign;
-        [a, p.x * a, p.y * a, p.z * a, 0.0]
+        [a, p.x * a, p.y * a, p.z * a, 0.0, 0.0, 0.0, 0.0]
     });
     let c = if r[0].abs() > 0.0 {
         Vec3 {
@@ -89,23 +114,24 @@ pub fn face_area_centroid(b: &Body, f: FaceId) -> (f64, Vec3) {
 /// [volume part, x moment, y moment, z moment, area] contributed by one face.
 ///
 /// Remembered by the face's content (see `memo`).
-static FACE_INTEGRALS: FaceMemo<[f64; 5]> = FaceMemo::new(100_000);
+static FACE_INTEGRALS: FaceMemo<[f64; N]> = FaceMemo::new(100_000);
 
-fn face_integrals(b: &Body, f: FaceId) -> [f64; 5] {
+fn face_integrals(b: &Body, f: FaceId) -> [f64; N] {
     FACE_INTEGRALS.get(b, f, || integrate_face_integrals(b, f))
 }
 
 /// `face_integrals` of every face, in order (new faces integrated in parallel).
 /// Per face: [volume part, x, y, z moments, area] (memoised; for the validator).
 pub(crate) fn all_integrals(b: &Body) -> Vec<[f64; 5]> {
-    all_face_integrals(b)
+    let c = reference_point(b);
+    all_face_integrals(b).into_iter().map(|r| [volume_from(&r, c), r[1], r[2], r[3], r[4]]).collect()
 }
 
-fn all_face_integrals(b: &Body) -> Vec<[f64; 5]> {
+fn all_face_integrals(b: &Body) -> Vec<[f64; N]> {
     FACE_INTEGRALS.get_all(b, |f| integrate_face_integrals(b, f))
 }
 
-fn integrate_face_integrals(b: &Body, f: FaceId) -> [f64; 5] {
+fn integrate_face_integrals(b: &Body, f: FaceId) -> [f64; N] {
     integrate_face(b, f, |p, n, sign| {
         let pn = p.dot(n);
         [
@@ -114,16 +140,19 @@ fn integrate_face_integrals(b: &Body, f: FaceId) -> [f64; 5] {
             p.y * pn / 4.0,
             p.z * pn / 4.0,
             n.length() * sign,
+            n.x,
+            n.y,
+            n.z,
         ]
     })
 }
 
 /// Surface integral over a face of g(p, S_u x S_v, sense sign) du dv, via Green's theorem in (u, v).
-fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) -> [f64; 5] {
+fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) -> [f64; N] {
     let face = &b.faces[f.ix()];
     let s = b.surface_of(f).clone();
     let sign = if face.sense { 1.0 } else { -1.0 };
-    let integrand = |u: f64, v: f64| -> [f64; 5] {
+    let integrand = |u: f64, v: f64| -> [f64; N] {
         let (p, su, sv) = s.eval_derivs(u, v);
         g(p, su.cross(sv), sign)
     };
@@ -161,7 +190,7 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
         }
         _ => None,
     };
-    let q = |u: f64, v: f64| -> [f64; 5] {
+    let q = |u: f64, v: f64| -> [f64; N] {
         if let Surface::Spline(sp) = &s {
             // One rule (two on spans over a right angle) per knot span.
             let u0 = u_base;
@@ -177,14 +206,14 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
                 let (p, su, sv) = row.derivs1(x);
                 g(p, su.cross(sv), sign)
             };
-            let mut acc = [0.0; 5];
+            let mut acc = [0.0; N];
             for w in ts.windows(2) {
                 let n = (((w[1] - w[0]).abs() / FRAC_PI_2).ceil() as usize).clamp(1, 64);
                 let r = match poly_u {
                     Some(rule) => integrate5_rule(w[0], w[1], 1, rule, along_u),
                     None => integrate5(w[0], w[1], n, along_u),
                 };
-                for k in 0..5 {
+                for k in 0..N {
                     acc[k] += r[k];
                 }
             }
@@ -197,7 +226,7 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
         };
         integrate5(0.0, u, pieces, |s| integrand(s, v))
     };
-    let mut acc = [0.0; 5];
+    let mut acc = [0.0; N];
     for &l in &face.loops {
         // Green's theorem wants a closed loop. A fitted (marched) curve may end within
         // tolerance of its vertex rather than on it, where it runs into a tangency; the gap
@@ -226,7 +255,7 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
                     }
                     v
                 });
-                for i in 0..5 {
+                for i in 0..N {
                     acc[i] += r[i];
                 }
             }
@@ -262,13 +291,10 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
                 let mut ts = vec![t0];
                 let (lo, hi) = (t0.min(t1), t0.max(t1));
                 let mut inner = edge_curve.breaks(lo, hi);
-                // A marched curve has a knot every few tenths of a millimetre, and is smooth to
-                // within its fit across them (C1, with second derivatives jumping only by the
-                // fit's error): a few spans per Gauss rule keep the integral as exact.
-                if inner.len() > 48 && !matches!(pc, PCurve::Line { .. }) {
-                    let stride = inner.len().div_ceil(48);
-                    inner = inner.into_iter().skip(stride - 1).step_by(stride).collect();
-                }
+                // A marched curve has a knot every few tenths of a millimetre. It is only C1
+                // across them (its second derivative jumps), so a Gauss rule spanning several
+                // knots was 6e-5 mm^2 off round a torus: one shorter rule per span instead.
+                let many = inner.len() > 48 && !matches!(pc, PCurve::Line { .. });
                 if let Surface::Spline(sp) = &s {
                     // Where the pcurve crosses the face's knot lines, found on a sampling.
                     let n = 64;
@@ -304,7 +330,7 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
                 }
                 ts.extend(inner);
                 ts.push(t1);
-                let mut acc = [0.0; 5];
+                let mut acc = [0.0; N];
                 for w in ts.windows(2) {
                     // Long spans across a spline face (a circle over a NURBS sphere) turn a
                     // long way in (u, v): more rules there.
@@ -318,8 +344,8 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
                     } else {
                         1
                     };
-                    let r = integrate5(w[0], w[1], n, &along);
-                    for k in 0..5 {
+                    let r = if many && n == 1 { integrate5_rule(w[0], w[1], 1, gauss::rule8(), &along) } else { integrate5(w[0], w[1], n, &along) };
+                    for k in 0..N {
                         acc[k] += r[k];
                     }
                 }
@@ -327,30 +353,34 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
             } else if let PCurve::OnSurface { .. } = pc {
                 // Section curves can turn at their ends, where dv/dt grows like 1/sqrt(t - t0):
                 // substitute t = end + (mid - end) w^2 on each half to integrate them smoothly.
+                // An end a hair short of the turn (a vertex found on another curve, 3e-7 rad
+                // before it) has the same steep rise just past it: the substitution is then
+                // centred on the turn itself, w running from where the edge ends.
                 let tm = (t0 + t1) / 2.0;
-                let mut acc = [0.0; 5];
-                for (e, m) in [(t0, tm), (t1, tm)] {
+                let mut acc = [0.0; N];
+                for (e, m, sign) in [(t0, tm, 1.0), (t1, tm, -1.0)] {
+                    let turn = match edge_curve {
+                        panda_geom::Curve::Section(sec) => turn_beyond(sec, e, m),
+                        _ => None,
+                    };
+                    let centre = turn.unwrap_or(e);
+                    // Ends within tolerance of the turn are taken at the turn itself: the two
+                    // branches meeting there then start from one point, closing the loop (an
+                    // end 1e-15 rad short of it starts each branch 1e-7 mm apart).
+                    // So are ends a round-off in t from it, wherever round-off in the root put
+                    // their point (it moves as the square root of t there: 1e-15 rad is 2e-6
+                    // mm); the branches' other ends taken at the turn then meet them exactly.
+                    let at_turn = turn.is_some_and(|tt| (tt - e).abs() <= 1e-12 * (1.0 + e.abs()) || edge_curve.eval(tt).distance(edge_curve.eval(e)) <= 1e-6);
+                    let w0 = if turn.is_some() && !at_turn { ((e - centre) / (m - centre)).clamp(0.0, 1.0).sqrt() } else { 0.0 };
+                    let (e, m) = (centre, m);
                     let t_of = |w: f64| e + (m - e) * w * w;
-                    let half = integrate5(0.0, 1.0, pieces.max(8), |w| {
-                        let t = t_of(w);
-                        let (uv, d) = pc.eval_deriv(t);
-                        // dv/dw, from the curve's derivative; where two section branches cross
-                        // (equal cylinders) that derivative is ill-conditioned next to the
-                        // crossing, so it is checked against a difference quotient in w (smooth
-                        // after the substitution) and replaced by it when they disagree.
-                        let jac = 2.0 * (m - e) * w;
-                        let exact = d.y * jac;
-                        let h = 1e-5;
-                        let fd = (pc.eval(t_of(w + h)).y - pc.eval(t_of(w - h)).y) / (2.0 * h);
-                        let dv = if (exact - fd).abs() <= 1e-4 * (1.0 + fd.abs()) { exact } else { fd };
-                        let mut v = q(uv.x, uv.y);
-                        for x in &mut v {
-                            *x *= dv;
-                        }
-                        v
-                    });
-                    let sign = if e == t0 { 1.0 } else { -1.0 };
-                    for k in 0..5 {
+                    // dv/dw by differentiating the interpolating polynomial through the rule's
+                    // own nodes: v(w) is smooth after the substitution, while the curve's
+                    // derivative is ill-conditioned next to a turn (and where two branches
+                    // cross), and a difference quotient there picks up the root solves'
+                    // round-off.
+                    let half = integrate_spectral(w0, 1.0, pieces.max(8), &mut |w| pc.eval(t_of(w)), &q);
+                    for k in 0..N {
                         acc[k] += sign * half[k];
                     }
                 }
@@ -358,7 +388,7 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
             } else {
                 integrate5(t0, t1, pieces, along)
             };
-            for k in 0..5 {
+            for k in 0..N {
                 acc[k] += r[k];
             }
         }
@@ -413,21 +443,119 @@ fn crossing(mut l: f64, mut fl: f64, mut h: f64, mut fh: f64, f: impl Fn(f64) ->
     0.5 * (l + h)
 }
 
+/// The integral of Q(u, v) dv along w in [a, b] for a pcurve given by `uv(w)`, smooth in w:
+/// the 20-point rule on `pieces` equal parts, with dv/dw at each node from the derivative of
+/// the degree-19 polynomial through the 20 nodes (exact for polynomials, and not swayed by
+/// round-off in the points the way a difference quotient is).
+fn integrate_spectral(a: f64, b: f64, pieces: usize, uv: &mut dyn FnMut(f64) -> Vec2, q: &dyn Fn(f64, f64) -> [f64; N]) -> [f64; N] {
+    let (x, wts) = gauss::rule20();
+    let d = spectral_matrix();
+    let h = (b - a) / pieces as f64;
+    let mut sum = [0.0; N];
+    let n = x.len();
+    let mut pts = vec![Vec2 { x: 0.0, y: 0.0 }; n];
+    for k in 0..pieces {
+        let mid = a + h * (k as f64 + 0.5);
+        for i in 0..n {
+            pts[i] = uv(mid + x[i] * h / 2.0);
+        }
+        for i in 0..n {
+            // dv/dx on [-1, 1]; dx/dw = 2 / h and dw = h / 2 dx cancel.
+            let dv: f64 = (0..n).map(|j| d[i * n + j] * pts[j].y).sum();
+            let v = q(pts[i].x, pts[i].y);
+            for c in 0..N {
+                sum[c] += wts[i] * v[c] * dv;
+            }
+        }
+    }
+    sum
+}
+
+/// The differentiation matrix of the 20-point Gauss nodes: row i gives the derivative at
+/// node i of the polynomial through values at all nodes (barycentric form).
+fn spectral_matrix() -> &'static [f64] {
+    static M: std::sync::OnceLock<Vec<f64>> = std::sync::OnceLock::new();
+    M.get_or_init(|| {
+        let x = &gauss::rule20().0;
+        let n = x.len();
+        let lam: Vec<f64> = (0..n).map(|j| 1.0 / (0..n).filter(|&k| k != j).map(|k| x[j] - x[k]).product::<f64>()).collect();
+        let mut d = vec![0.0; n * n];
+        for i in 0..n {
+            let mut diag = 0.0;
+            for j in 0..n {
+                if i != j {
+                    d[i * n + j] = lam[j] / lam[i] / (x[i] - x[j]);
+                    diag -= d[i * n + j];
+                }
+            }
+            d[i * n + i] = diag;
+        }
+        d
+    })
+}
+
+/// Where section `sec` turns (its discriminant reaches zero) just past the end `e` of an
+/// edge running from `e` towards `m`: within the edge's own length beyond `e`, when the
+/// discriminant at `e` is already small next to its value at `m`. None when the end is on
+/// the turn itself or far from any.
+fn turn_beyond(sec: &panda_geom::Section, e: f64, m: f64) -> Option<f64> {
+    if sec.branch == 0 {
+        return None;
+    }
+    let (de, dm) = (sec.disc(e), sec.disc(m));
+    if !(dm > 0.0) || de > 1e-3 * dm {
+        return None;
+    }
+    let bisect = |mut lo: f64, mut hi: f64| {
+        // disc(lo) >= 0 > disc(hi)
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if sec.disc(mid) >= 0.0 { lo = mid } else { hi = mid }
+        }
+        lo
+    };
+    if de < 0.0 {
+        // Rounded past the turn: the turn is a hair inside the edge.
+        let mut outside = e;
+        for k in [1e-9, 1e-7, 1e-5, 1e-3, 1e-1, 0.5] {
+            let x = e + (m - e) * k;
+            if sec.disc(x) >= 0.0 {
+                return Some(bisect(x, outside));
+            }
+            outside = x;
+        }
+        return None;
+    }
+    if de == 0.0 {
+        return None;
+    }
+    let dir = e - m;
+    let mut inside = e;
+    for k in [1e-9, 1e-7, 1e-5, 1e-3, 1e-1, 1.0] {
+        let x = e + dir * k;
+        if sec.disc(x) < 0.0 {
+            return Some(bisect(inside, x));
+        }
+        inside = x;
+    }
+    None
+}
+
 /// 20-point Gauss–Legendre on `pieces` equal sub-intervals, for five integrands at once.
-fn integrate5(a: f64, b: f64, pieces: usize, f: impl FnMut(f64) -> [f64; 5]) -> [f64; 5] {
+fn integrate5(a: f64, b: f64, pieces: usize, f: impl FnMut(f64) -> [f64; N]) -> [f64; N] {
     integrate5_rule(a, b, pieces, gauss::rule20(), f)
 }
 
 /// As `integrate5`, with the given rule.
-fn integrate5_rule(a: f64, b: f64, pieces: usize, rule: &(Vec<f64>, Vec<f64>), mut f: impl FnMut(f64) -> [f64; 5]) -> [f64; 5] {
+fn integrate5_rule(a: f64, b: f64, pieces: usize, rule: &(Vec<f64>, Vec<f64>), mut f: impl FnMut(f64) -> [f64; N]) -> [f64; N] {
     let (x, w) = rule;
     let h = (b - a) / pieces as f64;
-    let mut sum = [0.0; 5];
+    let mut sum = [0.0; N];
     for k in 0..pieces {
         let mid = a + h * (k as f64 + 0.5);
         for (xi, wi) in x.iter().zip(w) {
             let v = f(mid + xi * h / 2.0);
-            for j in 0..5 {
+            for j in 0..N {
                 sum[j] += wi * v[j];
             }
         }
@@ -451,9 +579,10 @@ pub struct Topology {
 /// Each shell's enclosed volume: positive for a solid's outside, negative for a void.
 pub fn shell_volumes(b: &Body) -> Vec<f64> {
     let mut vol = vec![0.0; b.shells.len()];
+    let c = reference_point(b);
     for f in 0..b.faces.len() {
         let s = b.faces[f].shell.ix();
-        vol[s] += face_integrals(b, FaceId(f as u32))[0];
+        vol[s] += volume_from(&face_integrals(b, FaceId(f as u32)), c);
     }
     vol
 }

@@ -5,7 +5,7 @@ use crate::expr::{R, as_len};
 use crate::value::{EdgeSel, FaceSel, Head, PartRef, ShapeKind, Value};
 use crate::{Ev, FeatInfo, FeatureReport, Fail, Inst, PartModel, Status};
 use panda_geom::{Frame, Vec3, v2, v3};
-use panda_kernel::{BlendKind, BoolOp, Body, Size, blend_sized, EdgeId, ExtrudeNames, ProfileLoop, RevolveNames, RoundPlace, Seg, revolve, FaceId, FacePlace, Profile, Tag, blend, boolean, edge_is_smooth, extrude, face_place, mass_props, ray_hits, round_place};
+use panda_kernel::{BlendKind, BoolOp, Body, Size, blend_sized, EdgeId, ExtrudeNames, ProfileLoop, RevolveNames, RoundPlace, Seg, revolve, FaceId, FacePlace, Profile, Tag, blend, edge_is_smooth, extrude, face_place, mass_props, ray_hits, round_place};
 use panda_lang::Diag;
 use panda_lang::ast::{Clause, ExprKind, Feature, FeatureOp, Mode, Part};
 use panda_lang::diag::{Span, suggest};
@@ -949,7 +949,7 @@ impl Ev {
                     _ => BoolOp::Intersect,
                 };
                 let fast = if tools_n == 1 && text_at.len() == 1 { crate::text::imprint(&body, sh, &text_at[0], name, op) } else { None };
-                match fast.map_or_else(|| boolean(&body, &tool, op), Ok) {
+                match fast.map_or_else(|| panda_kernel::feature_boolean(&body, &tool, op), Ok) {
                     Ok(b) => {
                         if let Some(mp) = &tool_mp {
                             joint = crate::joint::barely_joined(mp, &body, &b, name);

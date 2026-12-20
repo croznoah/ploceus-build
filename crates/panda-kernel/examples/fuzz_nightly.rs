@@ -194,9 +194,12 @@ fn main() {
 
     let elapsed = t0.elapsed();
     println!("fuzz_nightly seed {seed:#x}: {done} cases, {} operations in {elapsed:.1?}", done * 3);
-    println!("{:10} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}", "family", "ok", "refused", "skipped", "failed", "crashed", "hung");
+    // Refusals are tracked alongside failures: each as a share of the cases that ran.
+    println!("{:10} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>9} {:>9}", "family", "ok", "refused", "skipped", "failed", "crashed", "hung", "refused%", "failed%");
+    let pct = |k: usize, n: usize| if n == 0 { 0.0 } else { 100.0 * k as f64 / n as f64 };
     for (f, t) in &tally {
-        println!("{f:10} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}", t.ok, t.refused, t.skipped, t.failed, t.crashed, t.hung);
+        let ran = t.ok + t.refused + t.failed + t.crashed + t.hung;
+        println!("{f:10} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8.2}% {:>8.3}%", t.ok, t.refused, t.skipped, t.failed, t.crashed, t.hung, pct(t.refused, ran), pct(t.failed + t.crashed + t.hung, ran));
     }
     if !refusals.is_empty() {
         println!("refusals by reason:");

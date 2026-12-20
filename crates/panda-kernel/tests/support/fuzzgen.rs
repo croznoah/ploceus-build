@@ -380,12 +380,13 @@ pub fn valid(b: &Body) -> Result<(), String> {
 /// A refusal the kernel gives in plain words for a request it cannot do (as opposed to
 /// failing at one it should).
 pub fn plain_refusal(m: &str) -> bool {
-    m == "the result is empty" || m.starts_with("cannot intersect") || m.starts_with("the result would have zero thickness") || m.starts_with("the shapes nearly touch")
+    m == "the result is empty" || m.starts_with("cannot intersect") || m.starts_with("the result would have zero thickness") || m.starts_with("the shapes nearly touch") || m.starts_with("the shapes touch")
 }
 
 /// Volume of one operation's result (0 when empty), or the refusal.
 pub fn op_vol(a: &Body, b: &Body, op: BoolOp) -> Result<Result<f64, String>, String> {
-    match boolean(a, b, op) {
+    // As a feature's boolean: a failure at an awkward touch is refused with a move that builds.
+    match feature_boolean(a, b, op) {
         Ok(r) => {
             valid(&r).map_err(|e| format!("{op:?}: {e}"))?;
             Ok(Ok(mass_props(&r).volume))

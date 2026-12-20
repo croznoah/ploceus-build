@@ -17,7 +17,8 @@ fn run(family: Family, div: u64, max_refused: f64) {
     let n = fuzz_count(div);
     let t = std::time::Instant::now();
     let (ok, refused, failures) = run_family(family, seed(), n);
-    eprintln!("{}: {ok} checked, {refused} refused, {} failed of {n} in {:?}", family.name(), failures.len(), t.elapsed());
+    let pct = |k: usize| 100.0 * k as f64 / (n as f64).max(1.0);
+    eprintln!("{}: {ok} checked, {refused} refused ({:.1}%), {} failed ({:.2}%) of {n} in {:?}", family.name(), pct(refused as usize), failures.len(), pct(failures.len()), t.elapsed());
     assert!(failures.is_empty(), "{} of {n} cases failed:\n{}", failures.len(), failures.join("\n"));
     // Refusals are tracked as closely as failures.
     assert!(refused as f64 <= max_refused * n as f64 + 1.0, "{refused} of {n} refused");
