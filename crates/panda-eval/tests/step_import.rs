@@ -134,3 +134,67 @@ fn corpus_round_trip() {
     println!("{} designs, {parts} parts, {bad_parts} differ", rs.len());
     assert_eq!(bad_parts, 0);
 }
+
+/// Panda's own files spoiled the ways sloppy exporters spoil theirs, read back healed to the
+/// same solid: random faces written turned inward (their flag and boundaries both reversed),
+/// random faces with a wrong flag only, and whole solids inside out. Each repair is reported.
+#[test]
+fn spoiled_files_heal_back() {
+    let src = "part a {\n  body = box(30, 20, h: 10)\n  hole = cut cylinder(d: 6, h: 10) at {x: 5}\n  round = fillet body.top.edges 2\n}\npart b {\n  body = cylinder(d: 20, h: 15)\n  cap = add sphere(d: 20) at {z: 15}\n}\npart c {\n  body = cone(d1: 20, d2: 8, h: 12)\n  dent = cut sphere(d: 10) at {z: 12}\n}\n";
+    let m = panda_eval::evaluate(src);
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    let mut seed: u64 = 0x5eed_1234;
+    let mut rnd = move |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n as u64) as usize
+    };
+    for p in &m.parts {
+        let body = p.body.as_ref().unwrap();
+        let want = mass_props(body).volume;
+        let text = step_string(&p.name, &[StepPart { name: &p.name, body, colour: None }]);
+        // Instances by number, and the faces.
+        let lines: Vec<String> = text.lines().map(str::to_string).collect();
+        let at: std::collections::HashMap<String, usize> = lines.iter().enumerate().filter_map(|(i, l)| l.split_once(" = ").map(|(id, _)| (id.trim().to_string(), i))).collect();
+        let faces: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| l.contains("= ADVANCED_FACE(")).map(|(i, _)| i).collect();
+        let flip_last = |l: &str| {
+            let k = l.rfind(".T.").max(l.rfind(".F.")).unwrap();
+            let v = if &l[k..k + 3] == ".T." { ".F." } else { ".T." };
+            format!("{}{}{}", &l[..k], v, &l[k + 3..])
+        };
+        for round in 0..6 {
+            let mut ls = lines.clone();
+            let (inward, flag_only, all) = match round % 3 {
+                0 => (vec![faces[rnd(faces.len())]], vec![], false),
+                1 => (vec![], vec![faces[rnd(faces.len())]], false),
+                _ => (vec![], vec![], true),
+            };
+            let chosen: Vec<usize> = if all { faces.clone() } else { inward.iter().chain(&flag_only).copied().collect() };
+            for &fi in &chosen {
+                ls[fi] = flip_last(&ls[fi]);
+                if flag_only.contains(&fi) {
+                    continue;
+                }
+                // Its boundaries reversed too.
+                let list = ls[fi].split_once("(#").unwrap().1.split_once(')').unwrap().0.to_string();
+                for b in list.split(",#") {
+                    let bi = at[&format!("#{b}")];
+                    ls[bi] = flip_last(&ls[bi]);
+                }
+            }
+            let spoiled = ls.join("\n");
+            let imp = read_step(&spoiled).unwrap_or_else(|e| panic!("{} round {round}: {e}", p.name));
+            let v = mass_props(&imp.body).volume;
+            assert!((v - want).abs() < 1e-6 * want, "{} round {round}: volume {v}, want {want}", p.name);
+            assert!(panda_kernel::check(&imp.body).is_valid(), "{} round {round}", p.name);
+            let said = imp.healed.join("; ");
+            let expect = match round % 3 {
+                0 => "turned over",
+                1 => "wound against",
+                _ => "inside out",
+            };
+            assert!(said.contains(expect), "{} round {round}: {said}", p.name);
+        }
+    }
+}

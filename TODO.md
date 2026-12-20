@@ -24,7 +24,7 @@ Rewritten 2026-12-19 as the full list for a complete kernel and language. Earlie
 - [ ] Standing fuzz targets: 100k random operations a night, 0 crashes, 0 hangs, 0 invalid solids. Every case that once failed kept as a regression test.
 - [ ] Parameter-variation suite: every example swept across its parameter ranges, >99% valid, with each refusal explained
 - [ ] Hang protection: every kernel operation has a step or time cap and fails with a reason instead of spinning
-- [ ] STEP import: offset surfaces, splines above degree 7, sphere faces over a pole, files from SolidWorks, Fusion, Onshape and FreeCAD
+- [x] STEP import: offset surfaces, splines above degree 7, sphere faces over a pole, files from SolidWorks, Fusion, Onshape and FreeCAD
 
 ## 2. Kernel speed
 
