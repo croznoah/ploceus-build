@@ -13,13 +13,16 @@ assembly {
   drawer slide -y range [0, 120]
   dial hinge +z                                     // turns all the way round
   arm hinge base.pin range [-30, 30]                // about the axis of a feature (a pin, a hole)
+  cradle hinge +x at {x: 0, y: 0, z: 36} range [-45, 45] on yoke  // nested joint: moves in yoke's frame
+  bolt slide [0, -0.2, 1] range [0, 30]             // tilted direction vector (normalized)
   fan with lid                                      // fixed to the lid: moves as the lid moves
 }
 ```
 
-- `hinge <axis>`: turns about the axis (+x, -y, z, or a feature whose axis it uses) through the point `at {x, y, z}`. `range [from, to]` in degrees from where the part is built; with no range, a full turn.
+- `hinge <axis>`: turns about the axis (+x, -y, z, a vector `[x, y, z]`, or a feature whose axis it uses) through the point `at {x, y, z}`. `range [from, to]` in degrees from where the part is built; with no range, a full turn.
 - Which way is positive: right-hand rule about the axis (thumb along it, fingers curl the positive way). A lid hinged along its back edge (back at +y) opens upward turning about **-x**. If the build reports the lid running into the box straight away, the axis points the other way.
-- `slide <axis> range [from, to]`: moves along the axis, in mm.
+- `slide <axis> range [from, to]`: moves along the axis (+x, `[x, y, z]`, or feature axis), in mm.
+- `on <parent>`: mounts a joint on another moving joint (e.g. a tilt cradle `on yoke` for a pan-tilt gimbal). `--pose yoke=45,cradle=30` composes both transforms.
 - `<part> with <other>`: fixed to `other` (screwed to it, sitting in it) and carried through its motion, so a lid lifts off with the fan screwed to it, and `pose` draws them moved together. They are checked as one piece against everything else.
 - The digest says `motion: … moves freely, hits nothing`, or warns W0570 with the part it hits, from which angle or distance, and where. Fix by making room (clearance, a rounded or chamfered edge where it swings past, the hinge axis further out) or by limiting the range.
 - A catch it passes near its closed position (a hook over a ridge) is a snap: the digest says `snaps past … passes through 0.6 mm of it`, and that much has to bend. For a joint, contact counts as a snap when it is free on both sides within 15 mm of travel from the modelled pose and at most 2 mm deep (otherwise it reports W0570 and says why). Size it as under Snap fits. A cover pushed on with no joint line is found the same way (at most 1 mm deep): `snaps: cover comes off case up past a catch about 0.4 mm deep`.

@@ -41,6 +41,48 @@ pub struct Joint {
     /// Coupled joint (`wheel ... follows pinion ratio -0.5` or `follows pinion * -0.5`):
     /// moves at `leader_value * ratio` whenever `leader` moves.
     pub follows: Option<(String, f64)>,
+    /// Parent joint (`cradle hinge +x at {…} range [-45, 45] on yoke`): moves in `yoke`'s frame.
+    pub parent: Option<String>,
+}
+
+/// World transform of `part`'s joint chain at the given joint values (defaulting unset joints to 0).
+pub fn world_pose(joints: &[Joint], part: &str, values: &std::collections::HashMap<&str, f64>) -> Frame {
+    let mut chain: Vec<&Joint> = Vec::new();
+    let mut cur = Some(part);
+    for _ in 0..joints.len() {
+        let Some(name) = cur else { break };
+        let Some(j) = joints.iter().find(|x| x.part == name) else { break };
+        chain.push(j);
+        cur = j.parent.as_deref();
+    }
+    let mut acc = Frame::WORLD;
+    for j in chain.into_iter().rev() {
+        let v = values.get(j.part.as_str()).copied().unwrap_or(0.0);
+        acc = acc.compose(&j.pose(v));
+    }
+    acc
+}
+
+/// Descendant joints (and their carried parts) mounted `on` `part`, recursively.
+fn descendants(joints: &[Joint], part: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut stack = vec![part.to_string()];
+    let mut seen = std::collections::HashSet::new();
+    seen.insert(part.to_string());
+    while let Some(cur) = stack.pop() {
+        for j in joints.iter().filter(|x| x.parent.as_deref() == Some(cur.as_str())) {
+            if seen.insert(j.part.clone()) {
+                out.push(j.part.clone());
+                stack.push(j.part.clone());
+                for c in &j.carries {
+                    if seen.insert(c.clone()) {
+                        out.push(c.clone());
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 impl Joint {
@@ -62,9 +104,10 @@ impl Joint {
     }
     pub fn describe(&self) -> String {
         let ax = dir_name(self.axis);
+        let on = self.parent.as_deref().map(|p| format!(" on `{p}`")).unwrap_or_default();
         match self.kind {
             JointKind::Hinge => format!(
-                "`{}` hinge about {ax} through ({}, {}, {}), {}..{}°",
+                "`{}` hinge about {ax} through ({}, {}, {}), {}..{}°{on}",
                 self.part,
                 trim(r2(self.point.x)),
                 trim(r2(self.point.y)),
@@ -72,7 +115,7 @@ impl Joint {
                 trim(self.range.0),
                 trim(self.range.1)
             ),
-            JointKind::Slide => format!("`{}` slide along {ax}, {}..{} mm", self.part, trim(self.range.0), trim(self.range.1)),
+            JointKind::Slide => format!("`{}` slide along {ax}, {}..{} mm{on}", self.part, trim(self.range.0), trim(self.range.1)),
         }
     }
 }
@@ -144,6 +187,31 @@ pub(crate) fn joints(ev: &mut Ev, file: &panda_lang::ast::File) -> Vec<Joint> {
             ev.diags.push(err("E0576", format!("`{carrier}` does not move, so `{part}` has nothing to move with"), span).fix(format!("give `{carrier}` a joint line: `{carrier} slide +z range [0, 40]`")));
         }
     }
+    // Validate nested joint parents (`on <parent>`) and reject cycles.
+    let joint_names: std::collections::HashSet<String> = out.iter().map(|j| j.part.clone()).collect();
+    let mut bad: Vec<(usize, String, &'static str)> = Vec::new();
+    for (i, j) in out.iter().enumerate() {
+        let Some(p) = &j.parent else { continue };
+        if !joint_names.contains(p) {
+            bad.push((i, format!("`{p}` does not move, so `{}` cannot be mounted `on {p}`", j.part), "E0576"));
+            continue;
+        }
+        let mut cur = Some(p.as_str());
+        for _ in 0..=out.len() {
+            match cur {
+                Some(n) if n == j.part => {
+                    bad.push((i, format!("nested joints form a cycle involving `{}`", j.part), "E0575"));
+                    break;
+                }
+                Some(n) => cur = out.iter().find(|x| x.part == n).and_then(|x| x.parent.as_deref()),
+                None => break,
+            }
+        }
+    }
+    for (i, msg, code) in bad {
+        ev.diags.push(err(code, msg, Span::default()));
+        out[i].parent = None;
+    }
     out
 }
 
@@ -164,6 +232,7 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
     let mut range: Option<(f64, f64)> = None;
     let mut follows: Option<(String, f64)> = None;
     let mut explicit_ratio: Option<(f64, Span)> = None;
+    let mut parent: Option<String> = None;
     let val = |ev: &Ev, c: &panda_lang::ast::Clause| -> Result<(Value, Span), Diag> {
         let e = c.value.as_ref().ok_or_else(|| err("E0571", format!("`{}` needs a value", c.kw.name), c.kw.span))?;
         ev.eval(e, None, false).map(|v| (v, e.span)).map_err(|f| match f {
@@ -178,6 +247,18 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
                 let (v, s) = val(ev, c)?;
                 match v {
                     Value::Dir(d) => axis = Some(dir_vec(&d)),
+                    Value::List(xs) => {
+                        let nums: Vec<f64> = xs.iter().filter_map(|x| if let Value::Num(n, _) = x { Some(*n) } else { None }).collect();
+                        if nums.len() != 3 || xs.len() != 3 {
+                            return Err(err("E0572", format!("a direction vector needs 3 numbers [x, y, z], got {}", Value::List(xs).describe()), s)
+                                .fix(format!("e.g. `{part} {k} [0, -0.2, 1] range [0, 50]`")));
+                        }
+                        let v = v3(nums[0], nums[1], nums[2]);
+                        if v.length() < 1e-9 {
+                            return Err(err("E0572", "direction vector cannot be zero", s));
+                        }
+                        axis = Some(v.normalized());
+                    }
                     // The axis of a feature: a pin, a hole, a boss.
                     Value::Feature(pr, f) | Value::Faces(pr, f, _) => {
                         let owner = match pr {
@@ -191,8 +272,8 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
                         point = point.or(Some(fr.origin));
                     }
                     other => {
-                        return Err(err("E0572", format!("`{k}` takes a direction (+x, -y, z) or a feature whose axis it turns about, got {}", other.describe()), s)
-                            .fix(format!("e.g. `{part} {k} +x at {{y: 30, z: 40}} range [0, 110]`")));
+                        return Err(err("E0572", format!("`{k}` takes a direction (+x, -y, z), a vector [x, y, z], or a feature whose axis it turns about, got {}", other.describe()), s)
+                            .fix(format!("e.g. `{part} {k} +x at {{y: 30, z: 40}} range [0, 110]` or `{part} {k} [0, -0.2, 1] range [0, 50]`")));
                     }
                 }
             }
@@ -253,6 +334,13 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
                     }
                 }
             }
+            "on" => {
+                let e = c.value.as_ref().ok_or_else(|| err("E0575", "`on` names the parent joint part, e.g. `cradle hinge +x at {…} range [-45, 45] on yoke`", c.kw.span))?;
+                match &e.kind {
+                    ExprKind::Name(n) => parent = Some(n.clone()),
+                    _ => return Err(err("E0575", "`on` names the parent joint part, like `on yoke`", e.span)),
+                }
+            }
             "ratio" => {
                 let (v, s) = val(ev, c)?;
                 let Value::Num(k, None) = v else {
@@ -286,7 +374,7 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
     // tidy for a slide (it has none).
     let point = if kind == JointKind::Slide { Vec3::ZERO } else { point.unwrap_or(Vec3::ZERO) };
     let _ = ExprKind::Name(String::new());
-    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new(), follows })
+    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new(), follows, parent })
 }
 
 fn dir_vec(d: &str) -> Vec3 {
@@ -466,9 +554,10 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
         }
         let Some(&pi) = ev.part_index.get(&j.part) else { continue };
         let Some(mut body) = ev.parts.get(pi).and_then(|p| p.body.clone()) else { continue };
-        // What it carries moves with it, as one piece.
+        // What it carries (and any nested child joints at home pose 0) moves with it, as one piece.
+        let desc = descendants(joints, &j.part);
         let mut body_carried = false;
-        for c in &j.carries {
+        for c in j.carries.iter().chain(&desc) {
             if let Some(cb) = ev.part_index.get(c).and_then(|&k| ev.parts[k].body.as_ref())
                 && let Ok(u) = boolean(&body, cb, BoolOp::Union)
             {
@@ -511,7 +600,7 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
             .parts
             .iter()
             .enumerate()
-            .filter(|(k, p)| *k != pi && !j.carries.contains(&p.name) && !follower_names.contains(&p.name))
+            .filter(|(k, p)| *k != pi && !j.carries.contains(&p.name) && !desc.contains(&p.name) && !follower_names.contains(&p.name))
             .filter_map(|(k, p)| Some((p.name.clone(), p.body.clone()?, part_bvhs[k].as_ref())))
             .collect();
         let steps = if j.kind == JointKind::Hinge { 36 } else { 24 };

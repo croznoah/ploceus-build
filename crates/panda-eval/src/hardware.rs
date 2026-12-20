@@ -43,6 +43,29 @@ fn screw_size(words: &[String]) -> Option<(f64, f64)> {
     })
 }
 
+/// `M8 nut` -> 8.
+fn nut_size(words: &[String]) -> Option<f64> {
+    if !words.iter().any(|w| w.eq_ignore_ascii_case("nut") || w.eq_ignore_ascii_case("nuts")) {
+        return None;
+    }
+    words.iter().find_map(|w| {
+        let w = w.strip_prefix('M').or_else(|| w.strip_prefix('m'))?;
+        (!w.contains(['x', 'X'])).then(|| w.parse().ok()).flatten()
+    })
+}
+
+fn axis_word(d: Vec3) -> String {
+    for (n, a) in [("x", Vec3::X), ("y", Vec3::Y), ("z", Vec3::Z)] {
+        if d.dot(a) > 0.99 {
+            return format!("+{n}");
+        }
+        if d.dot(a) < -0.99 {
+            return format!("-{n}");
+        }
+    }
+    format!("({}, {}, {})", trim(r1(d.x)), trim(r1(d.y)), trim(r1(d.z)))
+}
+
 /// Material spans along a ray, from each body's entries and exits.
 fn spans(b: &Body, o: Vec3, dir: Vec3) -> Vec<(f64, f64)> {
     let mut ts: Vec<f64> = ray_hits(b, o, dir).into_iter().map(|(t, _)| t).filter(|t| *t > 0.0).collect();
@@ -69,10 +92,28 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             model.notes.push(format!("hardware: {count}x {what} (not placed: add `at part.holes` to check it against the holes it goes in)"));
             continue;
         };
-        let (pi, feat) = match ev.eval(at, None, false) {
-            Ok(Value::Feature(PartRef::Other(i), f)) | Ok(Value::Faces(PartRef::Other(i), f, _)) => (i, f),
+        let targets: Vec<(usize, String)> = match ev.eval(at, None, false) {
+            Ok(Value::Feature(PartRef::Other(i), f)) | Ok(Value::Faces(PartRef::Other(i), f, _)) => vec![(i, f)],
+            Ok(Value::List(items)) if !items.is_empty() => {
+                let mut out = Vec::new();
+                let mut ok = true;
+                for it in items {
+                    match it {
+                        Value::Feature(PartRef::Other(i), f) | Value::Faces(PartRef::Other(i), f, _) => out.push((i, f)),
+                        other => {
+                            ev.diags.push(Diag::error("E0580", format!("`at` list elements must be features like `lid.screws`; got {}", other.describe()), at.span));
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if !ok {
+                    continue;
+                }
+                out
+            }
             Ok(v) => {
-                ev.diags.push(Diag::error("E0580", format!("`at` names the holes the hardware goes in, like `lid.screws`; got {}", v.describe()), at.span));
+                ev.diags.push(Diag::error("E0580", format!("`at` names the holes the hardware goes in, like `lid.screws` or `[yoke.tilt_r, yoke.tilt_l]`; got {}", v.describe()), at.span));
                 continue;
             }
             Err(Fail::D(d)) => {
@@ -81,30 +122,97 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             }
             Err(_) => continue,
         };
-        let pm = &ev.parts[pi];
-        let path = format!("{}.{feat}", pm.name);
-        // Screw holes know which way the screw runs; other features give their placements.
-        let (base, copy) = crate::value::split_copy(&feat);
-        let frames: Vec<Frame> = match pm.screws.iter().find(|s| s.0 == base) {
-            // One copy of the holes: the screw path of that copy.
-            Some(s) => match copy {
-                Some(k) => s.3.get(k as usize - 1).copied().into_iter().collect(),
-                None => s.3.clone(),
-            },
-            None => pm.feats.iter().find(|f| f.name == base).map(|f| f.copies(copy).map(|i| i.frame).collect()).unwrap_or_default(),
-        };
-        if frames.is_empty() {
-            ev.diags.push(Diag::warning("W0580", format!("`{path}` did not build, so the {what} were not checked"), *span));
+        let mut all_frames: Vec<(usize, String, Vec<Frame>)> = Vec::new();
+        let mut total_places = 0usize;
+        for (pi, feat) in targets {
+            let pm = &ev.parts[pi];
+            let path = format!("{}.{feat}", pm.name);
+            let (base, copy) = crate::value::split_copy(&feat);
+            let frames: Vec<Frame> = match pm.screws.iter().find(|s| s.0 == base) {
+                Some(s) => match copy {
+                    Some(k) => s.3.get(k as usize - 1).copied().into_iter().collect(),
+                    None => s.3.clone(),
+                },
+                None => pm.feats.iter().find(|f| f.name == base).map(|f| f.copies(copy).map(|i| i.frame).collect()).unwrap_or_default(),
+            };
+            if frames.is_empty() {
+                ev.diags.push(Diag::warning("W0580", format!("`{path}` did not build, so the {what} were not checked"), *span));
+                continue;
+            }
+            total_places += frames.len();
+            all_frames.push((pi, feat, frames));
+        }
+        if all_frames.is_empty() {
             continue;
         }
-        let mut text = format!("hardware: {count}x {what} at `{path}`");
-        if frames.len() as u32 != *count {
+        let path_list = all_frames.iter().map(|(pi, f, _)| format!("{}.{f}", ev.parts[*pi].name)).collect::<Vec<_>>().join("`, `");
+        if total_places as u32 != *count {
             ev.diags.push(
-                Diag::warning("W0580", format!("{count}x {what}, but `{path}` has {} place{}", frames.len(), if frames.len() == 1 { "" } else { "s" }), *span)
-                    .path(path.clone())
+                Diag::warning("W0580", format!("{count}x {what}, but `{path_list}` has {total_places} place{}", if total_places == 1 { "" } else { "s" }), *span)
+                    .path(format!("{}.{}", ev.parts[all_frames[0].0].name, all_frames[0].1))
                     .fix("make the count match the holes (or the holes match the count)"),
             );
         }
+        // Nuts: check target pocket shape and opening direction.
+        if let Some(d) = nut_size(words) {
+            for (pi, feat, frames) in &all_frames {
+                let pm = &ev.parts[*pi];
+                let path = format!("{}.{feat}", pm.name);
+                let (base, _) = crate::value::split_copy(feat);
+                let summary = pm.features.iter().find(|f| f.name == base).map(|f| f.summary.as_str()).unwrap_or("");
+                let is_trap = summary.contains("hex") || summary.contains("nut");
+                let fr = frames[0];
+                let open_dir = axis_word(fr.z);
+                if !is_trap {
+                    ev.diags.push(
+                        Diag::warning("W0584", format!("the {what} is placed at `{path}` ({summary}), which does not look like a hex nut trap"), *span)
+                            .path(path.clone())
+                            .fix(format!("cut a nut trap with `cut hex(M{} nut) on <face>`", trim(d))),
+                    );
+                    model.notes.push(format!("hardware: {count}x {what} at `{path}` (not a hex nut trap)"));
+                } else {
+                    // Check if any screw/bolt shares this axis and pushes toward the open side.
+                    let mut load_note = format!("pocket opens {open_dir}");
+                    let mut pulled_out = false;
+                    for (si, q) in ev.parts.iter().enumerate() {
+                        for (sf, _, _, sframes) in &q.screws {
+                            for sfr in sframes {
+                                let delta = sfr.origin - fr.origin;
+                                let perp = (delta - fr.z * delta.dot(fr.z)).length();
+                                if perp > 1.0 || sfr.z.dot(fr.z).abs() < 0.95 {
+                                    continue;
+                                }
+                                // A screw head entering from the same side as the nut trap pulls the nut OUT
+                                // when tightened (only valid if something else opposes it).
+                                if si == *pi && sf == base {
+                                    continue;
+                                }
+                                if sfr.z.dot(fr.z) > 0.95 {
+                                    pulled_out = true;
+                                    load_note += &format!("; screw `{}.{sf}` enters from the same ({open_dir}) side", q.name);
+                                } else {
+                                    load_note += &format!("; screw `{}.{sf}` enters from the opposite side (pulls nut into seat)", q.name);
+                                }
+                            }
+                        }
+                    }
+                    if pulled_out {
+                        ev.diags.push(
+                            Diag::warning("W0584", format!("the {what} pocket `{path}` opens {open_dir}, the same side a screw enters from: tightening a pulling screw can pull the nut toward its open side"), *span)
+                                .path(path.clone())
+                                .fix("open the nut pocket on the far face from the screw head, or trap the nut from the side (for a pushing clamp screw, open toward the pad/workpiece instead)"),
+                        );
+                    }
+                    model.notes.push(format!("hardware: {count}x {what} at `{path}`: {load_note}"));
+                }
+            }
+            continue;
+        }
+        let (pi, feat, frames) = all_frames.remove(0);
+        let pm = &ev.parts[pi];
+        let path = format!("{}.{feat}", pm.name);
+        let (base, _) = crate::value::split_copy(&feat);
+        let mut text = format!("hardware: {count}x {what} at `{path_list}`");
         // Screws: what is along the path of the first one.
         if let Some((d, len)) = screw_size(words)
             && pm.screws.iter().any(|s| s.0 == feat)

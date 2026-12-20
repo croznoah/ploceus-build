@@ -221,6 +221,43 @@ fn countersunk_hardware_warns_on_plain_hole() {
 }
 
 #[test]
+fn nested_joints_and_vector_slide() {
+    let src = "part base { b = box(60, 60, h: 6) }\n\
+part yoke {\n  d = cylinder(d: 30, h: 4) at {x: 0, y: 0, z: 8}\n  arm = add box(4, 10, h: 25) at [{x: -13, y: 0, z: 12}, {x: 13, y: 0, z: 12}]\n}\n\
+part cradle { c = box(20, 14, h: 14) at {x: 0, y: 0, z: 24} }\n\
+part slider { s = box(8, 8, h: 8) at {x: 0, y: 25, z: 10} }\n\
+assembly {\n  yoke hinge +z at {x: 0, y: 0, z: 8} range [0, 360]\n  cradle hinge +x at {x: 0, y: 0, z: 30} range [-45, 45] on yoke\n  slider slide [0, -0.2, 1] range [0, 20]\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    assert!(!m.diags.iter().any(|d| d.code.starts_with('W')), "{}", rendered(&m, src));
+    let cradle = m.joints.iter().find(|j| j.part == "cradle").unwrap();
+    assert_eq!(cradle.parent.as_deref(), Some("yoke"));
+    let mut vals = std::collections::HashMap::new();
+    vals.insert("yoke", 90.0);
+    vals.insert("cradle", 0.0);
+    let xf = panda_eval::motion::world_pose(&m.joints, "cradle", &vals);
+    assert!((xf.x.y - 1.0).abs() < 1e-6, "expected 90 deg z rotation, got {:?}", xf.x);
+}
+
+#[test]
+fn hardware_lists_and_nut_traps() {
+    let src = "part base {\n  b = box(60, 60, h: 8)\n  h1 = cut hole(M3 clearance) on b.top at {x: -20, y: 0} through\n  h2 = cut hole(M3 clearance) on b.top at {x: 20, y: 0} through\n  n1 = cut hex(M8 nut) on b.top at {x: 0, y: 0}\n  bad = cut hole(M8 clearance) on b.top at {x: 0, y: 20} through\n}\nhardware M3x10 socket x2 at [base.h1, base.h2]\nhardware M8 nut x1 at base.n1\nhardware M8 nut x1 at base.bad\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    assert!(m.notes.iter().any(|n| n.contains("base.h1") && n.contains("base.h2")), "notes: {:?}", m.notes);
+    assert!(m.notes.iter().any(|n| n.contains("1x M8 nut at `base.n1`: pocket opens +z")), "notes: {:?}", m.notes);
+    assert!(m.diags.iter().any(|d| d.code == "W0584"), "expected W0584 on round hole nut trap, got: {:?}", m.diags);
+}
+
+#[test]
+fn min_wall_ignores_engraved_text_strokes() {
+    let src = "part base {\n  b = box(40, 20, h: 5)\n  lbl = cut text(\"MON\", size: 6, depth: 0.5, bold: true) on b.top at {x: 0, y: 0}\n}\ncheck min_wall(base) >= 4\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    assert!(m.checks.iter().all(|c| c.pass == Some(true)), "checks: {:?}", m.checks);
+}
+
+#[test]
 fn polygon_mistakes_are_located() {
     let src = "part p {\n  a = polygon([0, 0], [10, 10], [10, 0], [0, 10], h: 5)\n  b = polygon([0, 0], [10, 0], [10, 2], [0, 2], h: 5, r: 3)\n}\n";
     let m = evaluate(src);

@@ -270,28 +270,30 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                 }
                 let only = opt("--part");
                 // `--pose lid=90,drawer=40`: jointed parts drawn moved to those joint values.
+                // Nested joints (`on <parent>`) compose in the parent's posed frame.
                 let mut posed: Vec<Option<panda_kernel::Body>> = vec![None; model.parts.len()];
                 if let Some(spec) = opt("--pose") {
+                    let mut values: std::collections::HashMap<&str, f64> = std::collections::HashMap::new();
                     for item in spec.split(',') {
                         let Some((pn, v)) = item.split_once('=') else { continue };
                         let (Some(j), Ok(v)) = (model.joints.iter().find(|j| j.part == pn.trim()), v.trim().parse::<f64>()) else {
                             let _ = writeln!(ew, "--pose {item}: no joint for that part in an `assembly` block, or not a number");
                             continue;
                         };
-                        for name in std::iter::once(&j.part).chain(&j.carries) {
-                            if let Some(k) = model.parts.iter().position(|p| p.name == *name)
-                                && let Some(b) = &model.parts[k].body
-                            {
-                                posed[k] = Some(b.placed(&j.pose(v)));
-                            }
-                        }
+                        values.insert(j.part.as_str(), v);
                         for fj in model.joints.iter().filter(|x| x.follows.as_ref().is_some_and(|(l, _)| l == &j.part)) {
                             let ratio = fj.follows.as_ref().unwrap().1;
-                            for name in std::iter::once(&fj.part).chain(&fj.carries) {
+                            values.insert(fj.part.as_str(), v * ratio);
+                        }
+                    }
+                    if !values.is_empty() {
+                        for j in &model.joints {
+                            let xf = panda_eval::motion::world_pose(&model.joints, &j.part, &values);
+                            for name in std::iter::once(&j.part).chain(&j.carries) {
                                 if let Some(k) = model.parts.iter().position(|p| p.name == *name)
                                     && let Some(b) = &model.parts[k].body
                                 {
-                                    posed[k] = Some(b.placed(&fj.pose(v * ratio)));
+                                    posed[k] = Some(b.placed(&xf));
                                 }
                             }
                         }
@@ -619,7 +621,7 @@ CLI COMMANDS
             "PANDA QUICK REFERENCE (`panda docs syntax|std|assembly|checks|cli`)\n\n",
             "SYNTAX\n  design name \"desc\"\n  param p = 2.4 in 1.6..5 @user\n  let x = 2 * p\n  part p [reference] [fixed] [material PETG] [color \"#e8823a\"] [print: flipped] [dropped] { feat = [add|cut] shape(...) [on face] [at pt|row|grid|circle|corners|around] [through [wall|<len>]] }\n  shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone, hex, slot, pocket, hole, port, gear, polygon(..., spline(...)), revolve, loft, sweep(prof, along: path(..., r:)), fillet, chamfer, shell\n  note: `on <face> at {x, y}` uses world coordinates on that face plane.\n\n",
             "STD LIBRARY\n  std.nema17([length:]), std.sg90(), std.mg90s(), std.bearing_608(), std.cell_18650(), std.fan_40x10(), std.fan_30x10(), std.socket_head_screw_m{2..5}(l), std.button_head_screw_m{3..5}(l), std.hex_nut_m{2..5}(), std.raspberry_pi_{4b,5,zero_2_w}(pcb_t), std.raspberry_pi_pico(), std.arduino_{uno_r3(pcb_t),nano()}\n\n",
-            "ASSEMBLY & HARDWARE\n  assembly {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} range [0, 90]\n    wheel hinge +z at {x: 40.5, y: 0, z: 11} follows pinion ratio -0.5\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws\n\n",
+            "ASSEMBLY & HARDWARE\n  assembly {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} range [0, 90]\n    cradle hinge +x at {x: 0, y: 0, z: 36} range [-45, 45] on pinion\n    wheel hinge +z at {x: 40.5, y: 0, z: 11} follows pinion ratio -0.5\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws   // or list: at [a.h1, b.h2], or M8 nut x1 at base.trap\n\n",
             "CHECKS\n  single_solid, min_wall, fits_bed, gap(a[.feat], b[.feat]), width/depth/height/top/bottom/volume, tip_angle, visible, plugs_in, moves, lands\n\n",
             "CLI\n  build [--look] [--stl] [--step] [--3mf] [--json] | check | render [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--apart] [--pose p=val] | drawing [--sheet A4|A3] [--png] | sweep | optimize | probe | docs\n"
         ),

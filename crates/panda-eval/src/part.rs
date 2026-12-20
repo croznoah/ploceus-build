@@ -2021,7 +2021,8 @@ impl Ev {
                         // aside on their own, and try the rest again. (Where there is no room,
                         // the outline takes a smaller size together.)
                         let room = e.message.contains(" is only ") || e.message.contains("zero thickness");
-                        let hit = if room { Vec::new() } else { locate(&body, &edges_here, &e.message) };
+                        let self_sliver = e.message.contains(&format!("{name}.")) && e.message.contains(" is only ");
+                        let hit = if room && !self_sliver { Vec::new() } else { locate(&body, &edges_here, &e.message) };
                         if f == 1.0 && !hit.is_empty() && hit.len() < edges_here.len() && splits < total.min(8) {
                             splits += 1;
                             aside.push(hit.iter().map(|&x| mid(&body, x)).collect());

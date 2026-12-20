@@ -647,7 +647,7 @@ impl Parser {
         let mut words = Vec::new();
         let mut count = None;
         while let Tok::Ident(w) = self.peek().clone() {
-            if CLAUSE_WORDS.contains(&w.as_str()) {
+            if w == "at" {
                 break;
             }
             self.bump();

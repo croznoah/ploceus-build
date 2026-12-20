@@ -352,6 +352,16 @@ pub(crate) fn walls(b: &Body, skip: &[String], under: f64) -> Vec<Wall> {
     groups
 }
 
+fn non_text_walls(pm: &PartModel, b: &Body, under: f64) -> Vec<Wall> {
+    let mut ws = walls(b, &thread_features(pm), under);
+    // Strokes of lettering and the gaps between them are W0600, said once per text.
+    let text: Vec<&str> = pm.features.iter().filter(|f| f.summary.starts_with("text \"")).map(|f| f.name.as_str()).collect();
+    if !text.is_empty() {
+        ws.retain(|w| !(text.contains(&b.faces[w.faces.0.ix()].tag.feature.as_str()) && text.contains(&b.faces[w.faces.1.ix()].tag.feature.as_str())));
+    }
+    ws
+}
+
 fn thread_features(pm: &PartModel) -> Vec<String> {
     pm.threads.iter().map(|t| t.feature.clone()).collect()
 }
@@ -376,12 +386,8 @@ pub(crate) fn thin_walls(ev: &mut Ev, file: &File) {
         .filter_map(|pm| Some((pm, pm.body.as_ref()?, spans.iter().find(|(n, _)| *n == pm.name)?.1)))
         .collect();
     // Each part's walls on its own thread; reported in part order.
-    let found = panda_kernel::par::map(&todo, |(pm, b, _)| walls(b, &thread_features(pm), MIN_WALL));
+    let found = panda_kernel::par::map(&todo, |(pm, b, _)| non_text_walls(pm, b, MIN_WALL));
     for (&(pm, b, span), ws) in todo.iter().zip(found) {
-        let mut ws = ws;
-        // Strokes of lettering and the gaps between them are W0600, said once per text.
-        let text: Vec<&str> = pm.features.iter().filter(|f| f.summary.starts_with("text \"")).map(|f| f.name.as_str()).collect();
-        ws.retain(|w| !(text.contains(&b.faces[w.faces.0.ix()].tag.feature.as_str()) && text.contains(&b.faces[w.faces.1.ix()].tag.feature.as_str())));
         for w in ws.iter().take(3) {
             let (fa, fb) = (&b.faces[w.faces.0.ix()].tag, &b.faces[w.faces.1.ix()].tag);
             let between = if fa == fb { format!("across `{fa}`") } else { format!("between `{fa}` and `{fb}`") };
@@ -522,7 +528,7 @@ impl Ev {
         let Some(first) = args.iter().find(|a| a.name.is_none()) else { return String::new() };
         let Ok((pm, _)) = self.measure_target(&first.value) else { return String::new() };
         let Some(b) = pm.body.as_ref() else { return String::new() };
-        let Some(w) = walls(b, &thread_features(pm), f64::INFINITY).into_iter().next() else { return String::new() };
+        let Some(w) = non_text_walls(pm, b, f64::INFINITY).into_iter().next() else { return String::new() };
         let (fa, fb) = (&b.faces[w.faces.0.ix()].tag, &b.faces[w.faces.1.ix()].tag);
         let between = if fa == fb { format!("across `{fa}`") } else { format!("between `{fa}` and `{fb}`") };
         format!(", {between} near {}", pt(w.at))
@@ -646,7 +652,7 @@ impl Ev {
                 ))
             }
             "min_wall" => {
-                let ws = walls(body()?, &thread_features(pm), f64::INFINITY);
+                let ws = non_text_walls(pm, body()?, f64::INFINITY);
                 ws.first().map(|w| (w.thick, Dim::LENGTH)).ok_or_else(|| format!("`{}` has no walls between opposite faces", pm.name))
             }
             "gap" => {

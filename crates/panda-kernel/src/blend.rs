@@ -116,6 +116,9 @@ pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
     let edges: &[EdgeId] = &kept;
     let size = law_reach(b, edges, size, kind)?;
     blend_kept(b, edges, kind, size, feature).map_err(|e| {
+        if std::env::var_os("PANDA_DEBUG_ROUND").is_some() {
+            eprintln!("  blend raw err: {}", e.message);
+        }
         // A size that is too big where a smaller one fits stays as it is; one that fits nowhere
         // near such a corner is the corner's fault.
         if e.message.contains("the largest") || e.hint.as_deref().is_some_and(|h| h.contains("the largest")) {
@@ -198,11 +201,13 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
     // when the crease would stand proud at its end.
     for &e in edges {
         let ed = &b.edges[e.ix()];
-        if matches!(ed.curve, Curve::Line { .. }) {
+        if matches!(ed.curve, Curve::Line { .. }) || ed.start == ed.end {
             continue;
         }
-        for v in [ed.start, ed.end] {
-            if let Some(o) = crease_at(b, e, v, edges) {
+        for (k, v) in [ed.start, ed.end].into_iter().enumerate() {
+            if let Some(o) = crease_at(b, e, v, edges)
+                && mitre_partner(b, e, k, v, edges, &[]).is_none()
+            {
                 let p = b.vertices[v.ix()].point;
                 let faces: Vec<String> = b.edge_faces(o).iter().map(|&f| b.faces[f.ix()].tag.to_string()).collect();
                 return Err(KernelError::new(format!(
@@ -565,17 +570,20 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
         // Where the next picked edge round a corner turns back across the tools' side (the
         // rim of a rectangular hole, the foot of a rectangular boss), the two tools meet in
         // a mitre: run each on past the corner and trim it on the plane halving the corner.
-        let reach = 4.0 * size + 1.0;
+        let is_circle = matches!(ed.curve, Curve::Circle { .. });
+        let reach = if is_circle { 1.2 * size } else { 4.0 * size + 1.0 };
         let mut ext = [0.0, 0.0];
         let mut trims: Vec<(Vec3, Vec3)> = Vec::new();
-        if matches!(ed.curve, Curve::Line { .. }) {
+        if matches!(ed.curve, Curve::Line { .. } | Curve::Circle { .. }) && ed.start != ed.end {
             for (k, v) in [ed.start, ed.end].into_iter().enumerate() {
                 if let Some((_, nb, extend)) = mitre_partner(b, e, k, v, picked, &general_edges) {
                     if extend {
                         ext[k] = reach;
                     }
                     trims.push((b.vertices[v.ix()].point, nb));
-                } else if let Some(run) = through_crease(b, e, v, picked, size) {
+                } else if matches!(ed.curve, Curve::Line { .. })
+                    && let Some(run) = through_crease(b, e, v, picked, size)
+                {
                     ext[k] = run;
                 }
             }
@@ -584,14 +592,34 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
         for (vp, nb) in trims {
             let x = nb.any_perpendicular().normalized();
             let hf = Frame { origin: vp, x, y: nb.cross(x), z: nb };
-            let big = 4.0 * (reach + size) + 2.0 * (ed.t1 - ed.t0);
-            let half = extrude(&hf, &Profile::rect(big, big), big, &ExtrudeNames::new("trim"))?;
-            tool = boolean(&tool, &half, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
+            let (side_len, depth) = if is_circle {
+                // Keep the trim box local to the corner so it never slices the far side of an arc.
+                let w = 3.0 * size + 0.6;
+                (w, 1.5 * size + 0.5)
+            } else {
+                let span = tool.bounds().map_or(1.0, |(lo, hi)| (hi - lo).length());
+                let big = 4.0 * (span + reach);
+                (big, big)
+            };
+            let half = extrude(&hf, &Profile::rect(side_len, side_len), depth, &ExtrudeNames::new("trim"))?;
+            match boolean(&tool, &half, BoolOp::Subtract) {
+                Ok(u) => tool = u,
+                Err(_) if is_circle && !convex => return Err(corner(KernelError::new("concave curved corner trim failed"), kind)),
+                Err(_) if is_circle => {}
+                Err(e) => return Err(corner(e, kind)),
+            }
         }
         let acc = if convex { &mut cut } else { &mut add };
         *acc = Some(match acc.take() {
             None => tool,
-            Some(t) => boolean_touching(&t, &tool, BoolOp::Union, &touching).map_err(|e| corner(e, kind))?,
+            Some(t) => match boolean_touching(&t, &tool, BoolOp::Union, &touching) {
+                Ok(u) => u,
+                Err(_) if convex && is_circle => {
+                    apart.push(tool);
+                    t
+                }
+                Err(e) => return Err(corner(e, kind)),
+            },
         });
     }
     let size = sz;
@@ -930,7 +958,8 @@ fn edge_tool(b: &Body, e: EdgeId, ext: [f64; 2], trimmed: bool, kind: BlendKind,
             let x = a2;
             let y = v2(-a2.y, a2.x);
             let local = v2(b2.dot(x), b2.dot(y));
-            let corner = corner_profile(kind, size, theta, local, 0.0)?;
+            let margin = if kind == BlendKind::Fillet && trimmed { (0.1 * size).min(0.1) } else { 0.0 };
+            let corner = corner_profile(kind, size, theta, local, margin)?;
             let rot = a2.y.atan2(a2.x);
             let place = |p: Vec2| v2(radius, 0.0) + x * p.x + y * p.y;
             let segs = corner
@@ -944,9 +973,18 @@ fn edge_tool(b: &Body, e: EdgeId, ext: [f64; 2], trimmed: bool, kind: BlendKind,
                 })
                 .collect();
             let profile = Profile { outer: ProfileLoop { segs }, holes: vec![] };
-            let x0 = cf.x * edge.t0.cos() + cf.y * edge.t0.sin();
+            let (d0, d1) = if radius > tol::LINEAR {
+                let cap = (TAU - 1e-4 - (edge.t1 - edge.t0)).max(0.0);
+                let a0 = (ext[0] / radius).min(0.45 * PI).min(cap * 0.5);
+                let a1 = (ext[1] / radius).min(0.45 * PI).min(cap - a0);
+                (a0, a1)
+            } else {
+                (0.0, 0.0)
+            };
+            let t_start = edge.t0 - d0;
+            let x0 = cf.x * t_start.cos() + cf.y * t_start.sin();
             let frame = Frame { origin: cf.origin, x: x0, y: cf.z.cross(x0), z: cf.z };
-            let tool = revolve(&frame, &profile, edge.t1 - edge.t0, &RevolveNames { feature, start: "start", end: "end" })?;
+            let tool = revolve(&frame, &profile, (edge.t1 - edge.t0) + d0 + d1, &RevolveNames { feature, start: "start", end: "end" })?;
             Ok((tool, convex))
         }
         _ => Err(not_built()),
@@ -962,12 +1000,17 @@ fn mitre_partner(b: &Body, e: EdgeId, k: usize, v: VertexId, picked: &[EdgeId], 
     let ed = &b.edges[e.ix()];
     let at = if k == 0 { ed.t0 } else { ed.t1 };
     let [s1, s2] = sides(b, e, at).ok()?;
-    if !matches!((b.surface_of(s1.face), b.surface_of(s2.face)), (Surface::Plane { .. }, Surface::Plane { .. })) {
+    let (sa, sb) = (b.surface_of(s1.face), b.surface_of(s2.face));
+    let is_line_pair = matches!((ed.curve.clone(), sa, sb), (Curve::Line { .. }, Surface::Plane { .. }, Surface::Plane { .. }));
+    let is_round = matches!(&ed.curve, Curve::Circle { frame: cf, radius } if round_pair(sa, sb, cf, *radius));
+    if !is_line_pair && !is_round {
         return None;
     }
     let dir = ed.curve.deriv(at).normalized();
     let out = if k == 0 { -dir } else { dir };
-    mitre_at(b, e, &[s1, s2], v, out, picked, |o| lax.contains(&o))
+    mitre_at(b, e, &[s1, s2], v, out, picked, |o| {
+        lax.contains(&o) || matches!(b.edges[o.ix()].curve, Curve::Circle { .. })
+    })
 }
 
 /// At a corner `v` where a blend along `e` (between the faces of `sd`) ends, heading `out`
