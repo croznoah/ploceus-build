@@ -40,9 +40,9 @@ fn opencascade_files_read_back() {
 fn unsupported_entities_are_named() {
     let text = "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n\
         #1=CARTESIAN_POINT('',(0.,0.,0.));\n#2=DIRECTION('',(0.,0.,1.));\n#3=DIRECTION('',(1.,0.,0.));\n\
-        #4=AXIS2_PLACEMENT_3D('',#1,#2,#3);\n#5=OFFSET_SURFACE('',#6,1.,.F.);\n#6=PLANE('',#4);\n\
+        #4=AXIS2_PLACEMENT_3D('',#1,#2,#3);\n#5=CURVE_BOUNDED_SURFACE('',#6,(),.F.);\n#6=PLANE('',#4);\n\
         #7=VERTEX_POINT('',#1);\n#8=VERTEX_LOOP('',#7);\n#9=FACE_BOUND('',#8,.T.);\n\
         #10=ADVANCED_FACE('',(#9),#5,.T.);\n#11=CLOSED_SHELL('',(#10));\n#12=MANIFOLD_SOLID_BREP('',#11);\nENDSEC;\nEND-ISO-10303-21;\n";
     let e = panda_kernel::step_read::read_step(text).err().expect("refused").to_string();
-    assert!(e.contains("OFFSET_SURFACE") && e.contains("#5"), "{e}");
+    assert!(e.contains("CURVE_BOUNDED_SURFACE") && e.contains("#5"), "{e}");
 }

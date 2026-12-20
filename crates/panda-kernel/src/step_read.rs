@@ -20,7 +20,18 @@ use crate::text::append;
 use crate::topo::{Body, EdgeId, ShellId, SurfId, Tag, VertexId};
 use panda_geom::nurbs::{arc_nurbs, clamped_knots};
 use panda_geom::{Curve, Frame, PCurve, SplineCurve, SplineSurface, Surface, Track, Vec2, Vec3, v2, v3};
+use std::cell::RefCell;
 use std::collections::HashMap;
+use crate::step_heal::{Heals, Kind};
+use crate::step_fit;
+
+/// The highest spline degree read (higher ones are refitted at degree 5 within `FIT_TOL`).
+const MAX_READ_DEG: usize = 25;
+/// How far a refitted spline may stray from the file's (mm).
+const FIT_TOL: f64 = 1e-6;
+/// The largest gap between an edge's curve and its vertices that is mended (mm): CAD
+/// exporters' own tolerances are far below this; a bigger gap is a broken file, refused.
+const MAX_GAP: f64 = 0.01;
 use crate::profile::{Profile, ProfileLoop, Seg};
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
@@ -258,6 +269,14 @@ pub struct Imported {
     pub solids: usize,
     /// The products' names, for the digest.
     pub names: Vec<String>,
+    /// What was mended on the way in, one line per kind of repair (empty when nothing was).
+    pub healed: Vec<String>,
+    /// Each solid's colour (red, green, blue in 0..1) when the file gives one.
+    pub colours: Vec<Option<[f64; 3]>>,
+}
+
+fn solid_kind(n: &str) -> bool {
+    matches!(n, "MANIFOLD_SOLID_BREP" | "BREP_WITH_VOIDS" | "FACETED_BREP" | "SHELL_BASED_SURFACE_MODEL")
 }
 
 /// Read a STEP file's solids into one body, in millimetres, each where the file's
@@ -265,7 +284,7 @@ pub struct Imported {
 pub fn read_step(text: &str) -> Result<Imported, KernelError> {
     crate::budget::guard("reading a STEP file")?;
     let ents = parse(text).map_err(|m| KernelError::new(format!("cannot read the STEP file: {m}")))?;
-    let mut r = Reader { e: &ents, len: 1.0, ang: 1.0, cache_s: HashMap::new() };
+    let mut r = Reader::new(&ents);
     // A malformed file (a missing argument, a list where a number goes) must not bring the
     // build down.
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| r.read())) {
@@ -280,6 +299,51 @@ struct Reader<'a, 'b> {
     len: f64,
     ang: f64,
     cache_s: HashMap<u32, Surface>,
+    /// What was mended on the way in.
+    heals: RefCell<Heals>,
+    /// The cuts each edge of a spherical face over a pole gets, where the face is split
+    /// (found on a first try at its solid).
+    cuts: HashMap<u32, Vec<Cut>>,
+    /// Split plans by face.
+    plans: HashMap<u32, Plan>,
+    /// Vertices of the file that are one vertex written twice (a gap in a face's boundary),
+    /// and edges written twice, once for each face: (the edge used, the same way round).
+    valias: HashMap<u32, u32>,
+    ealias: HashMap<u32, (u32, bool)>,
+    /// Faces round a cylinder or cone with no seam edge (Parasolid writes them so): the
+    /// half-plane through the axis a seam is added along.
+    seams: HashMap<u32, Cut>,
+    /// Spherical faces set up about another axis than the file's (a band round the ball).
+    turns: HashMap<u32, Vec3>,
+}
+
+/// A half-plane through a sphere's centre that a spherical face over a pole is split along.
+#[derive(Clone, Copy, Debug)]
+struct Cut {
+    face: u32,
+    k: usize,
+    o: Vec3,
+    dir: Vec3,
+    n: Vec3,
+}
+
+/// How a spherical face over a pole is split: about the axis through `c` (a unit direction
+/// from the centre `o`), along half-planes in the directions `dirs`.
+#[derive(Clone, Debug)]
+struct Plan {
+    o: Vec3,
+    r: f64,
+    c: Vec3,
+    dirs: Vec<Vec3>,
+}
+
+impl<'a, 'b> Reader<'a, 'b> {
+    fn new(e: &'b HashMap<u32, Ent<'a>>) -> Self {
+        Reader { e, len: 1.0, ang: 1.0, cache_s: HashMap::new(), heals: RefCell::new(Heals::default()), cuts: HashMap::new(), plans: HashMap::new(), valias: HashMap::new(), ealias: HashMap::new(), seams: HashMap::new(), turns: HashMap::new() }
+    }
+    fn heal(&self, k: Kind, id: u32, v: f64) {
+        self.heals.borrow_mut().add(k, id, v);
+    }
 }
 
 type R<T> = Result<T, KernelError>;
@@ -454,8 +518,8 @@ impl<'a, 'b> Reader<'a, 'b> {
             Some(a) => Self::list(&a[0])?.iter().map(Self::num).collect::<R<Vec<f64>>>()?,
             None => Vec::new(),
         };
-        if deg < 1 || deg > panda_geom::nurbs::MAX_DEG {
-            return err(format!("B-spline curve #{id} is of degree {deg}; Panda reads degrees 1 to {}", panda_geom::nurbs::MAX_DEG));
+        if deg < 1 || deg > MAX_READ_DEG {
+            return err(format!("B-spline curve #{id} is of degree {deg}; Panda reads degrees 1 to {MAX_READ_DEG}"));
         }
         if knots.len() != pts.len() + deg + 1 || (!w.is_empty() && w.len() != pts.len()) {
             return err(format!("B-spline curve #{id} has {} knots for {} poles of degree {deg}", knots.len(), pts.len()));
@@ -463,11 +527,70 @@ impl<'a, 'b> Reader<'a, 'b> {
         Ok((deg, knots, pts, w))
     }
 
+    /// A curve above the degree Panda's splines carry, refitted at degree 5 within
+    /// `FIT_TOL` (its ends kept exactly).
+    fn lower_curve(&self, id: u32, deg: usize, k: Vec<f64>, c: Vec<Vec3>, w: Vec<f64>) -> R<(usize, Vec<f64>, Vec<Vec3>, Vec<f64>)> {
+        if deg <= panda_geom::nurbs::MAX_DEG {
+            return Ok((deg, k, c, w));
+        }
+        let rational = !w.is_empty();
+        let h = step_fit::to_h(&c, &w);
+        let Some((k2, cols, dev)) = step_fit::refit(deg, &k, &[h], step_fit::FIT_DEG, FIT_TOL) else {
+            return err(format!("B-spline curve #{id} is of degree {deg}, and no spline of degree {} up to Panda's limit follows it within {FIT_TOL:.0e} mm", step_fit::FIT_DEG))
+                .map_err(|e: KernelError| e.hint("export the part again with splines of degree 7 or less (most CAD programs have a STEP option for it)"));
+        };
+        self.heal(Kind::Refit, id, dev);
+        let (c2, w2) = step_fit::from_h(&cols[0], rational);
+        Ok((step_fit::FIT_DEG, k2, c2, w2))
+    }
+
+    /// A surface above the degree Panda's splines carry in either direction, refitted at
+    /// degree 5 there (each direction within half of `FIT_TOL`).
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    fn lower_surface(&self, id: u32, du: usize, dv: usize, ku: Vec<f64>, kv: Vec<f64>, nu: usize, nv: usize, ctrl: Vec<Vec3>, w: Vec<f64>) -> R<(usize, usize, Vec<f64>, Vec<f64>, usize, usize, Vec<Vec3>, Vec<f64>)> {
+        let max = panda_geom::nurbs::MAX_DEG;
+        if du <= max && dv <= max {
+            return Ok((du, dv, ku, kv, nu, nv, ctrl, w));
+        }
+        let rational = !w.is_empty();
+        // Homogeneous poles, row i (along u) by column j (along v).
+        let mut h: Vec<Vec<step_fit::H>> = (0..nu).map(|i| step_fit::to_h(&ctrl[i * nv..(i + 1) * nv], if rational { &w[i * nv..(i + 1) * nv] } else { &[] })).collect();
+        let (mut du2, mut dv2, mut ku2, mut kv2) = (du, dv, ku, kv);
+        let mut worst: f64 = 0.0;
+        let fail = || {
+            KernelError::new(format!("B-spline surface #{id} is of degree {du} x {dv}, and no spline of degree {} up to Panda's limit follows it within {FIT_TOL:.0e} mm", step_fit::FIT_DEG))
+                .hint("export the part again with splines of degree 7 or less (most CAD programs have a STEP option for it)")
+        };
+        if du > max {
+            // Along u: one curve per column j.
+            let cols: Vec<Vec<step_fit::H>> = (0..h[0].len()).map(|j| h.iter().map(|r| r[j]).collect()).collect();
+            let (k2, f, dev) = step_fit::refit(du, &ku2, &cols, step_fit::FIT_DEG, FIT_TOL / 2.0).ok_or_else(fail)?;
+            let n2 = f[0].len();
+            h = (0..n2).map(|i| f.iter().map(|c| c[i]).collect()).collect();
+            ku2 = k2;
+            du2 = step_fit::FIT_DEG;
+            worst = worst.max(dev);
+        }
+        if dv > max {
+            let (k2, f, dev) = step_fit::refit(dv, &kv2, &h, step_fit::FIT_DEG, FIT_TOL / 2.0).ok_or_else(fail)?;
+            h = f;
+            kv2 = k2;
+            dv2 = step_fit::FIT_DEG;
+            worst = worst.max(dev);
+        }
+        self.heal(Kind::Refit, id, worst);
+        let (nu2, nv2) = (h.len(), h[0].len());
+        let flat: Vec<step_fit::H> = h.concat();
+        let (c2, w2) = step_fit::from_h(&flat, rational);
+        Ok((du2, dv2, ku2, kv2, nu2, nv2, c2, w2))
+    }
+
     fn curve(&self, id: u32) -> R<Curve> {
         let e = self.get(id)?;
         if e.has("B_SPLINE_CURVE_WITH_KNOTS") || e.has("B_SPLINE_CURVE") && e.has("RATIONAL_B_SPLINE_CURVE") {
             let (deg, k, c, w) = self.spline_parts(id)?;
             let (k, c, w) = clamp(deg, k, c, w);
+            let (deg, k, c, w) = self.lower_curve(id, deg, k, c, w)?;
             return Ok(Curve::Spline(Arc::new(SplineCurve::new(deg, k, c, w, false, 0.0))));
         }
         let (n, a) = (e.name(), e.parts[0].1.as_slice());
@@ -508,7 +631,7 @@ impl<'a, 'b> Reader<'a, 'b> {
                 let deg = Self::num(&a[1])? as usize;
                 let pts: Vec<Vec3> = Self::list(&a[2])?.iter().map(|p| self.point(Self::refp(p)?)).collect::<R<_>>()?;
                 let n = pts.len();
-                if deg < 1 || deg > panda_geom::nurbs::MAX_DEG || n <= deg {
+                if deg < 1 || deg > MAX_READ_DEG || n <= deg {
                     return self.unsupported(id, "a curve");
                 }
                 let k: Vec<f64> = match e.name() {
@@ -517,6 +640,7 @@ impl<'a, 'b> Reader<'a, 'b> {
                     _ => clamped_knots(deg, 0.0, (n - deg) as f64, &(1..n - deg).map(|i| i as f64).collect::<Vec<_>>()),
                 };
                 let (k, c, w) = clamp(deg, k, pts, Vec::new());
+                let (deg, k, c, w) = self.lower_curve(id, deg, k, c, w)?;
                 Ok(Curve::Spline(Arc::new(SplineCurve::new(deg, k, c, w, false, 0.0))))
             }
             _ => self.unsupported(id, "an edge's curve"),
@@ -549,10 +673,21 @@ impl<'a, 'b> Reader<'a, 'b> {
             return Ok(s.clone());
         }
         let s = self.surface_new(id, near)?;
-        if !matches!(self.get(id)?.name(), "SURFACE_OF_LINEAR_EXTRUSION") {
+        if !self.sized_by_face(id, 0) {
             self.cache_s.insert(id, s.clone());
         }
         Ok(s)
+    }
+
+    /// Does the surface's extent come from the face it bounds (an extrusion along a vector,
+    /// or a surface built on one)? Then it is not shared between faces.
+    fn sized_by_face(&self, id: u32, depth: u32) -> bool {
+        let Ok(e) = self.get(id) else { return false };
+        match e.name() {
+            "SURFACE_OF_LINEAR_EXTRUSION" => true,
+            "OFFSET_SURFACE" | "RECTANGULAR_TRIMMED_SURFACE" if depth < 8 => e.parts[0].1.get(1).and_then(|p| Self::refp(p).ok()).is_some_and(|b| self.sized_by_face(b, depth + 1)),
+            _ => false,
+        }
     }
 
     fn surface_new(&self, id: u32, near: &[Vec3]) -> R<Surface> {
@@ -632,6 +767,24 @@ impl<'a, 'b> Reader<'a, 'b> {
                 Ok(Surface::Spline(Arc::new(SplineSurface::new(2, dv, ku, kv, nu, nv, ctrl, w, true, false, 0.0))))
             }
             "RECTANGULAR_TRIMMED_SURFACE" => self.surface_new(Self::refp(&a[1])?, near),
+            "OFFSET_SURFACE" => {
+                // (name, basis, distance, self_intersect): the basis moved along its own
+                // normal. Exact for planes, cylinders, cones, spheres and tori; a B-spline
+                // basis gets a B-spline within the offset tolerance.
+                let base_id = Self::refp(&a[1])?;
+                let base = self.surface_new(base_id, near)?;
+                let d = Self::num(&a[2])? * self.len;
+                let s = crate::offset::offset_surface(&base, d).map_err(|e| {
+                    KernelError::new(format!("offset surface #{id} ({d:.3} mm from #{base_id}) cannot be made: {}", e.message))
+                        .hint("export the part again with offset faces converted to B-splines (or as a plain solid), or leave it out")
+                })?;
+                if matches!(base, Surface::Spline(_)) {
+                    self.heal(Kind::OffsetFit, id, crate::offset::OFFSET_TOL);
+                } else {
+                    self.heal(Kind::OffsetExact, id, 0.0);
+                }
+                Ok(s)
+            }
             _ => self.unsupported(id, "a face's surface"),
         }
     }
@@ -653,7 +806,7 @@ impl<'a, 'b> Reader<'a, 'b> {
             Some(a) => Self::list(&a[0])?.iter().map(|r| Self::list(r)?.iter().map(Self::num).collect::<R<Vec<_>>>()).collect::<R<Vec<_>>>()?.concat(),
             None => Vec::new(),
         };
-        let max = panda_geom::nurbs::MAX_DEG;
+        let max = MAX_READ_DEG;
         if du < 1 || dv < 1 || du > max || dv > max {
             return err(format!("B-spline surface #{id} is of degree {du} x {dv}; Panda reads degrees 1 to {max}"));
         }
@@ -662,6 +815,7 @@ impl<'a, 'b> Reader<'a, 'b> {
         }
         let ctrl: Vec<Vec3> = rows.concat();
         let (ku, kv, nu, nv, ctrl, w) = clamp_surface(du, dv, ku, kv, nu, nv, ctrl, w);
+        let (du, dv, ku, kv, nu, nv, ctrl, w) = self.lower_surface(id, du, dv, ku, kv, nu, nv, ctrl, w)?;
         // A surface that closes on itself (first and last rows the same) is made periodic
         // over [0, 2pi], so its seam edges get pcurves on either side.
         let same = |p: &dyn Fn(usize) -> Vec3, q: &dyn Fn(usize) -> Vec3, n: usize| (0..n).all(|k| p(k).distance(q(k)) < 1e-7);
@@ -682,7 +836,9 @@ impl<'a, 'b> Reader<'a, 'b> {
         // Representations, what they hold, and how they are placed in each other.
         let mut ids: Vec<u32> = self.e.keys().copied().collect();
         ids.sort_unstable();
-        let solid_kinds = ["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "FACETED_BREP"];
+        let solid_kinds = ["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "FACETED_BREP", "SHELL_BASED_SURFACE_MODEL"];
+        let colours = self.colours();
+        let mut solid_colours = Vec::new();
         let mut rep_items: HashMap<u32, (Vec<u32>, Option<u32>)> = HashMap::new();
         let mut up: HashMap<u32, Vec<(u32, Frame)>> = HashMap::new();
         let mut names = Vec::new();
@@ -773,7 +929,7 @@ impl<'a, 'b> Reader<'a, 'b> {
         let up = up_g;
         let mut body = Body::default();
         let mut solids = 0;
-        let mut done: Vec<(u32, [i64; 6])> = Vec::new();
+        let mut done: Vec<(u32, [i64; 9])> = Vec::new();
         let mut any = false;
         for &rid in &ids {
             let Some((items, ctx)) = rep_items.get(&rid).cloned() else { continue };
@@ -787,16 +943,22 @@ impl<'a, 'b> Reader<'a, 'b> {
                 self.units(c);
             }
             for &b in &breps {
-                let solid = self.solid(b)?;
+                let found = self.solids_of(b)?;
+                let colour = self.colour_of(b, &colours);
                 for p in &places {
-                    // The same solid at the same spot through two routes: once.
-                    let key = (b, [p.origin.x, p.origin.y, p.origin.z, p.x.x, p.x.y, p.z.z].map(|x| (x * 1e6).round() as i64));
+                    // The same solid at the same spot, turned the same way, through two
+                    // routes: once. (The whole frame: two instances at one origin turned
+                    // differently are two solids.)
+                    let key = (b, [p.origin.x, p.origin.y, p.origin.z, p.x.x, p.x.y, p.x.z, p.z.x, p.z.y, p.z.z].map(|x| (x * 1e6).round() as i64));
                     if done.contains(&key) {
                         continue;
                     }
                     done.push(key);
-                    append(&mut body, &solid.placed(p));
-                    solids += 1;
+                    for solid in &found {
+                        append(&mut body, &solid.placed(p));
+                        solids += 1;
+                        solid_colours.push(colour);
+                    }
                 }
             }
         }
@@ -804,8 +966,12 @@ impl<'a, 'b> Reader<'a, 'b> {
             // Solids not in any representation: read them where they are.
             for &id in &ids {
                 if solid_kinds.iter().any(|k| self.e[&id].has(k)) {
-                    append(&mut body, &self.solid(id)?);
-                    solids += 1;
+                    let colour = self.colour_of(id, &colours);
+                    for solid in self.solids_of(id)? {
+                        append(&mut body, &solid);
+                        solids += 1;
+                        solid_colours.push(colour);
+                    }
                 }
             }
         }
@@ -816,12 +982,110 @@ impl<'a, 'b> Reader<'a, 'b> {
                 KernelError::new("the STEP file has no solids in it").hint("export the part as a solid (B-rep) body")
             });
         }
-        Ok(Imported { body, solids, names })
+        Ok(Imported { body, solids, names, healed: self.heals.borrow().lines(), colours: solid_colours })
+    }
+
+    /// The solids of a B-rep, or of a surface model's closed shells.
+    fn solids_of(&mut self, id: u32) -> R<Vec<Body>> {
+        if self.get(id)?.has("SHELL_BASED_SURFACE_MODEL") {
+            return Ok(self.surface_model(id)?.0);
+        }
+        Ok(vec![self.solid(id)?])
+    }
+
+    /// Colours given to items by STYLED_ITEMs (a surface fill colour), by item.
+    fn colours(&self) -> HashMap<u32, [f64; 3]> {
+        let mut out = HashMap::new();
+        let mut ids: Vec<u32> = self.e.keys().copied().collect();
+        ids.sort_unstable();
+        for id in ids {
+            let e = &self.e[&id];
+            let Some(a) = e.parts.iter().find(|(n, a)| n.ends_with("STYLED_ITEM") && a.len() >= 3).map(|p| &p.1) else { continue };
+            let Ok(item) = Self::refp(&a[2]) else { continue };
+            let Ok(styles) = Self::list(&a[1]) else { continue };
+            for st in styles {
+                if let Some(c) = Self::refp(st).ok().and_then(|st| self.find_colour(st, 0)) {
+                    out.entry(item).or_insert(c);
+                    break;
+                }
+            }
+        }
+        out
+    }
+
+    /// The first surface colour under a presentation style (curve styles left out).
+    fn find_colour(&self, id: u32, depth: u32) -> Option<[f64; 3]> {
+        if depth > 10 {
+            return None;
+        }
+        let e = self.e.get(&id)?;
+        let (n, a) = (e.name(), e.parts[0].1.as_slice());
+        match n {
+            "COLOUR_RGB" => Some([Self::num(a.get(1)?).ok()?, Self::num(a.get(2)?).ok()?, Self::num(a.get(3)?).ok()?]),
+            "DRAUGHTING_PRE_DEFINED_COLOUR" => {
+                let P::Str(name) = a.first()? else { return None };
+                Some(match name.to_ascii_lowercase().as_str() {
+                    "red" => [1.0, 0.0, 0.0],
+                    "green" => [0.0, 1.0, 0.0],
+                    "blue" => [0.0, 0.0, 1.0],
+                    "yellow" => [1.0, 1.0, 0.0],
+                    "magenta" => [1.0, 0.0, 1.0],
+                    "cyan" => [0.0, 1.0, 1.0],
+                    "black" => [0.0, 0.0, 0.0],
+                    "white" => [1.0, 1.0, 1.0],
+                    _ => return None,
+                })
+            }
+            "CURVE_STYLE" | "POINT_STYLE" | "TEXT_STYLE" => None,
+            _ => {
+                let mut refs = Vec::new();
+                fn walk(p: &P, out: &mut Vec<u32>) {
+                    match p {
+                        P::Ref(r) => out.push(*r),
+                        P::List(l) | P::Typed(_, l) => l.iter().for_each(|x| walk(x, out)),
+                        _ => {}
+                    }
+                }
+                for (_, args) in &e.parts {
+                    args.iter().for_each(|x| walk(x, &mut refs));
+                }
+                refs.into_iter().find_map(|r| self.find_colour(r, depth + 1))
+            }
+        }
+    }
+
+    /// A solid's colour: its own, its shell's, or the one most of its faces have.
+    fn colour_of(&self, id: u32, colours: &HashMap<u32, [f64; 3]>) -> Option<[f64; 3]> {
+        if let Some(c) = colours.get(&id) {
+            return Some(*c);
+        }
+        let e = self.get(id).ok()?;
+        let shell = Self::refp(e.parts.iter().find(|(n, _)| solid_kind(n))?.1.get(1)?).ok()?;
+        if let Some(c) = colours.get(&shell) {
+            return Some(*c);
+        }
+        let shells: Vec<u32> = match self.get(shell).ok()?.part("CLOSED_SHELL").or(self.get(shell).ok()?.part("OPEN_SHELL")) {
+            Some(_) => vec![shell],
+            None => Self::list(e.parts[0].1.get(1)?).ok()?.iter().filter_map(|p| Self::refp(p).ok()).collect(),
+        };
+        let mut count: Vec<([f64; 3], usize)> = Vec::new();
+        for s in shells {
+            let Some(sa) = self.get(s).ok().and_then(|x| x.part("CLOSED_SHELL").or(x.part("OPEN_SHELL"))) else { continue };
+            for f in Self::list(&sa[1]).ok()? {
+                if let Some(c) = Self::refp(f).ok().and_then(|f| colours.get(&f)) {
+                    match count.iter_mut().find(|x| x.0 == *c) {
+                        Some(x) => x.1 += 1,
+                        None => count.push((*c, 1)),
+                    }
+                }
+            }
+        }
+        count.into_iter().max_by_key(|x| x.1).map(|x| x.0)
     }
 
     /// A placement for an assembly transform, in millimetres.
     fn placement(&self, id: u32, ctx: Option<u32>) -> R<Frame> {
-        let mut r = Reader { e: self.e, len: 1.0, ang: 1.0, cache_s: HashMap::new() };
+        let mut r = Reader::new(self.e);
         if let Some(c) = ctx {
             r.units(c);
         } else {
@@ -884,16 +1148,82 @@ impl<'a, 'b> Reader<'a, 'b> {
                 None => shells.push((sid, true)),
             }
         }
-        let mut b = Builder::default();
-        for (sid, sense) in shells {
+        self.shells_solid(id, &shells, false)
+    }
+
+    /// The shells of a surface model (SHELL_BASED_SURFACE_MODEL) that close up, each read as
+    /// a solid; and how many did not.
+    fn surface_model(&mut self, id: u32) -> R<(Vec<Body>, usize)> {
+        let (_, a) = self.args(id, &["SHELL_BASED_SURFACE_MODEL"])?;
+        let mut out = Vec::new();
+        let mut open = 0;
+        for s in Self::list(&a[1])? {
+            let sid = Self::refp(s)?;
+            let e = self.get(sid)?;
+            let (sid, sense) = match e.part("ORIENTED_CLOSED_SHELL").or(e.part("ORIENTED_OPEN_SHELL")) {
+                Some(o) => (Self::refp(&o[2])?, Self::logical(&o[3])),
+                None => (sid, true),
+            };
+            let saved = self.heals.borrow().clone();
+            match self.shells_solid(sid, &[(sid, sense)], true) {
+                Ok(b) => {
+                    self.heal(Kind::SurfaceModel, sid, 0.0);
+                    out.push(b);
+                }
+                Err(_) => {
+                    // Left out, but said: geometry is not dropped silently.
+                    *self.heals.borrow_mut() = saved;
+                    self.heal(Kind::OpenLeftOut, sid, 0.0);
+                    open += 1;
+                }
+            }
+        }
+        Ok((out, open))
+    }
+
+    /// Build a solid from its shells (the outer one first), splitting spherical faces over a
+    /// pole and building again when the first try finds one.
+    fn shells_solid(&mut self, id: u32, shells: &[(u32, bool)], open_ok: bool) -> R<Body> {
+        self.find_gaps(shells);
+        let saved = self.heals.borrow().clone();
+        let mut literal: Vec<u32> = Vec::new();
+        for _ in 0..64 {
+            let mut b = Builder { literal: literal.clone(), ..Builder::default() };
+            match self.build_shells(&mut b, id, shells, open_ok) {
+                // Spherical faces turned over because their boundary looked wound against
+                // them, and then the whole solid inside out: two repairs where none is
+                // needed. Such a face covers its sphere's poles (more than half a ball cut
+                // off to one side, a band round a bored ball): read it as written.
+                Ok(()) if !b.flipped_spheres.is_empty() && {
+                    let mut t = b.body.clone();
+                    crate::step_heal::orient_faces(&mut t);
+                    crate::step_heal::orient_shells(&mut t) > 0
+                } =>
+                {
+                    literal.extend(b.flipped_spheres.iter().copied());
+                    *self.heals.borrow_mut() = saved.clone();
+                }
+                Ok(()) => return b.finish(id, &self.heals),
+                Err(e) if b.retry => {
+                    let _ = e;
+                    *self.heals.borrow_mut() = saved.clone();
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        err(format!("solid #{id} has too many spherical faces over a pole to split"))
+    }
+
+    fn build_shells(&mut self, b: &mut Builder, id: u32, shells: &[(u32, bool)], open_ok: bool) -> R<()> {
+        for &(sid, sense) in shells {
             let (kind, a) = self.args(sid, &["CLOSED_SHELL", "OPEN_SHELL"])?;
-            if kind == "OPEN_SHELL" {
+            if kind == "OPEN_SHELL" && !open_ok {
                 return err(format!("solid #{id} is bounded by an open shell (#{sid}): it is not closed"));
             }
             let shell = b.body.add_shell();
             let faces = Self::list(&a[1])?;
             for f in faces {
-                if let Some((surf, face_sense)) = self.face(&mut b, shell, Self::refp(f)?, sense)? {
+                if let Some((surf, face_sense)) = self.face(b, shell, Self::refp(f)?, sense)? {
                     // A whole ball or ring, one face bounded only by its seams: Panda's
                     // spheres and tori are built in pieces, so build it as Panda would.
                     if faces.len() > 1 || !sense || !face_sense {
@@ -913,7 +1243,163 @@ impl<'a, 'b> Reader<'a, 'b> {
                 }
             }
         }
-        b.finish(id)
+        Ok(())
+    }
+
+    /// The vertex a vertex of the file stands for (itself unless it was found written twice).
+    fn root(&self, mut v: u32) -> u32 {
+        for _ in 0..64 {
+            match self.valias.get(&v) {
+                Some(&w) if w != v => v = w,
+                _ => break,
+            }
+        }
+        v
+    }
+
+    fn join_vertices(&mut self, a: u32, b: u32) {
+        let (ra, rb) = (self.root(a), self.root(b));
+        if ra != rb {
+            self.valias.insert(ra.max(rb), ra.min(rb));
+        }
+    }
+
+    /// Gaps in a solid's boundary, mended before it is built: a face boundary whose edges do
+    /// not meet at one vertex but at two a hair apart (joined as one), and an edge written
+    /// twice, once for each face, each used once (the second read as the first). A file
+    /// without gaps is left as it is: in it every boundary meets itself and every edge has
+    /// two faces.
+    fn find_gaps(&mut self, shells: &[(u32, bool)]) {
+        // Each face's loops as (edge, forward) uses, with each edge's vertices.
+        let mut loops: Vec<Vec<(u32, bool)>> = Vec::new();
+        let mut uses: HashMap<u32, usize> = HashMap::new();
+        for &(sid, _) in shells {
+            let Ok((_, a)) = self.args(sid, &["CLOSED_SHELL", "OPEN_SHELL"]) else { continue };
+            let Ok(faces) = Self::list(&a[1]) else { continue };
+            for f in faces {
+                let Ok(fid) = Self::refp(f) else { continue };
+                let Ok((_, fa)) = self.args(fid, &["ADVANCED_FACE", "FACE_SURFACE", "FACE"]) else { continue };
+                let Ok(bounds) = Self::list(&fa[1]) else { continue };
+                for bd in bounds {
+                    let Some((_, ba)) = Self::refp(bd).ok().and_then(|b| self.args(b, &["FACE_OUTER_BOUND", "FACE_BOUND"]).ok()) else { continue };
+                    let Some(le) = Self::refp(&ba[1]).ok().and_then(|l| self.get(l).ok()) else { continue };
+                    let Some(es) = le.part("EDGE_LOOP").and_then(|x| x.get(1)).and_then(|x| Self::list(x).ok()) else { continue };
+                    let mut lp = Vec::new();
+                    for oe in es {
+                        let Some((_, o)) = Self::refp(oe).ok().and_then(|o| self.args(o, &["ORIENTED_EDGE"]).ok()) else { continue };
+                        let Ok(ec) = Self::refp(&o[3]) else { continue };
+                        if self.degenerate(ec) {
+                            continue;
+                        }
+                        *uses.entry(ec).or_default() += 1;
+                        lp.push((ec, Self::logical(&o[4])));
+                    }
+                    loops.push(lp);
+                }
+            }
+        }
+        let ends = |r: &Self, ec: u32| -> Option<(u32, u32)> {
+            let (_, ea) = r.args(ec, &["EDGE_CURVE"]).ok()?;
+            Some((Self::refp(&ea[1]).ok()?, Self::refp(&ea[2]).ok()?))
+        };
+        // Boundaries that do not meet themselves.
+        for lp in &loops {
+            let n = lp.len();
+            for k in 0..n {
+                let (Some(e0), Some(e1)) = (ends(self, lp[k].0), ends(self, lp[(k + 1) % n].0)) else { continue };
+                let end = if lp[k].1 { e0.1 } else { e0.0 };
+                let start = if lp[(k + 1) % n].1 { e1.0 } else { e1.1 };
+                if self.root(end) == self.root(start) {
+                    continue;
+                }
+                let (Ok(p), Ok(q)) = (self.vertex_point(end), self.vertex_point(start)) else { continue };
+                let d = p.distance(q);
+                if d <= VERTEX_GAP {
+                    self.join_vertices(end, start);
+                    self.heal(Kind::VertexJoin, start.max(end), d);
+                }
+            }
+        }
+        // Edges used once, written twice.
+        let once: Vec<u32> = {
+            let mut v: Vec<u32> = uses.iter().filter(|(_, n)| **n == 1).map(|(e, _)| *e).collect();
+            v.sort_unstable();
+            v
+        };
+        if once.len() < 2 || once.len() > 4000 {
+            return;
+        }
+        let geo: Vec<Option<(Curve, f64, f64, bool, (u32, Vec3), (u32, Vec3))>> = once.iter().map(|&ec| self.edge_geom(ec).ok()).collect();
+        let mut taken = vec![false; once.len()];
+        for i in 0..once.len() {
+            if taken[i] {
+                continue;
+            }
+            let Some((ci, ti0, ti1, same_i, (ai, pai), (zi, pzi))) = &geo[i] else { continue };
+            // A short edge stays itself: its whole length is within the gap.
+            if pai.distance(*pzi) < 10.0 * VERTEX_GAP && ai != zi {
+                continue;
+            }
+            for j in i + 1..once.len() {
+                if taken[j] {
+                    continue;
+                }
+                let Some((cj, tj0, tj1, same_j, (aj, paj), (zj, pzj))) = &geo[j] else { continue };
+                // Same ends (either way round), within the gap.
+                let fwd = paj.distance(*pai) <= VERTEX_GAP && pzj.distance(*pzi) <= VERTEX_GAP;
+                let rev = paj.distance(*pzi) <= VERTEX_GAP && pzj.distance(*pai) <= VERTEX_GAP;
+                if !fwd && !rev {
+                    continue;
+                }
+                // Along the same curve: our points near theirs.
+                let mut worst: f64 = 0.0;
+                let on = (1..8).all(|k| {
+                    let f = k as f64 / 8.0;
+                    let p = cj.eval(tj0 + (tj1 - tj0) * f);
+                    let q = ci.eval(if fwd { ti0 + (ti1 - ti0) * f } else { ti1 - (ti1 - ti0) * f });
+                    let d = p.distance(q).min(on_edge(ci, *ti0, *ti1, p));
+                    worst = worst.max(d);
+                    d <= VERTEX_GAP
+                });
+                if !on || (ai == zi) != (aj == zj) {
+                    continue;
+                }
+                taken[i] = true;
+                taken[j] = true;
+                if fwd {
+                    self.join_vertices(*ai, *aj);
+                    self.join_vertices(*zi, *zj);
+                } else {
+                    self.join_vertices(*ai, *zj);
+                    self.join_vertices(*zi, *aj);
+                }
+                let gap = worst.max(paj.distance(if fwd { *pai } else { *pzi })).max(pzj.distance(if fwd { *pzi } else { *pai }));
+                // Edge j read as edge i: the same way round when both run (in their own
+                // STEP direction) the same way.
+                let dir_i = *same_i;
+                let dir_j = *same_j;
+                self.ealias.insert(once[j], (once[i], (dir_i == dir_j) == fwd));
+                self.heal(Kind::EdgeJoin, once[j], gap);
+                break;
+            }
+        }
+    }
+
+    /// Is this edge of no length (a pole or apex written as an edge from a vertex to itself)?
+    fn degenerate(&self, ec: u32) -> bool {
+        let Ok((_, ea)) = self.args(ec, &["EDGE_CURVE"]) else { return false };
+        let (Ok(v1), Ok(v2)) = (Self::refp(&ea[1]), Self::refp(&ea[2])) else { return false };
+        let (Ok(p1), Ok(p2)) = (self.vertex_point(v1), self.vertex_point(v2)) else { return false };
+        if p1.distance(p2) > 1e-7 {
+            return false;
+        }
+        let Ok(c) = Self::refp(&ea[3]).and_then(|c| self.curve(c)) else { return false };
+        match c {
+            Curve::Line { .. } => true,
+            Curve::Circle { radius, .. } => radius < 1e-7,
+            Curve::Spline(s) => s.ctrl.iter().all(|q| q.distance(p1) < 1e-7),
+            Curve::Section(_) => false,
+        }
     }
 
     /// Add a face to the shell; a whole sphere or torus (no edges but its seams) is
@@ -936,7 +1422,13 @@ impl<'a, 'b> Reader<'a, 'b> {
                     let mut uses = Vec::new();
                     for oe in Self::list(&le.parts[0].1[1])? {
                         let (_, o) = self.args(Self::refp(oe)?, &["ORIENTED_EDGE"])?;
-                        uses.push((Self::refp(&o[3])?, Self::logical(&o[4])));
+                        let ec = Self::refp(&o[3])?;
+                        // An edge of no length (a pole written as an edge): left out.
+                        if self.degenerate(ec) {
+                            self.heal(Kind::Degenerate, ec, 0.0);
+                            continue;
+                        }
+                        uses.push((ec, Self::logical(&o[4])));
                     }
                     if !orient {
                         uses.reverse();
@@ -944,7 +1436,9 @@ impl<'a, 'b> Reader<'a, 'b> {
                             u.1 = !u.1;
                         }
                     }
-                    loops.push((uses, kind == "FACE_OUTER_BOUND"));
+                    if !uses.is_empty() {
+                        loops.push((uses, kind == "FACE_OUTER_BOUND"));
+                    }
                 }
                 "POLY_LOOP" => {
                     let mut pts: Vec<Vec3> = Self::list(&le.parts[0].1[1])?.iter().map(|p| self.point(Self::refp(p)?)).collect::<R<_>>()?;
@@ -970,7 +1464,14 @@ impl<'a, 'b> Reader<'a, 'b> {
         }
         near.extend(poly_loops.iter().flatten());
         let sid_step = Self::refp(a.get(2).ok_or_else(|| KernelError::new(format!("face #{fid} has no surface")))?)?;
-        let surf = self.surface(sid_step, &near)?;
+        let mut surf = self.surface(sid_step, &near)?;
+        let turned = match (&surf, self.turns.get(&fid)) {
+            (Surface::Sphere { frame, radius }, Some(axis)) => {
+                surf = Surface::Sphere { frame: Frame::new(frame.origin, *axis, axis.any_perpendicular()), radius: *radius };
+                true
+            }
+            _ => false,
+        };
         // A whole sphere or torus bounded only by its seams: Panda's face with no loops.
         let all_seams = !loops.is_empty()
             && poly_loops.is_empty()
@@ -982,14 +1483,21 @@ impl<'a, 'b> Reader<'a, 'b> {
             }
             return Ok(Some((surf, sense)));
         }
-        let sid = *b.surfs.entry(sid_step).or_insert_with(|| b.body.add_surface(surf.clone()));
+        if self.plans.contains_key(&fid) {
+            self.split_face(b, shell, fid, sense, &loops)?;
+            return Ok(None);
+        }
+        let sid = if turned { b.body.add_surface(surf.clone()) } else { *b.surfs.entry(sid_step).or_insert_with(|| b.body.add_surface(surf.clone())) };
+        if self.seams.contains_key(&fid) {
+            self.seam_face(b, shell, sid, &surf, fid, sense, &loops)?;
+            return Ok(None);
+        }
         // Edges, made the first time a loop uses them.
         let mut uv_loops: Vec<(Vec<(EdgeId, bool)>, bool)> = Vec::new();
         for (uses, outer) in &loops {
             let mut lp = Vec::new();
             for &(ec, orient) in uses {
-                let (e, same) = self.edge(b, ec)?;
-                lp.push((e, orient == same));
+                lp.extend(self.edge_use(b, ec, orient)?);
             }
             uv_loops.push((lp, *outer));
         }
@@ -1002,8 +1510,388 @@ impl<'a, 'b> Reader<'a, 'b> {
             }
             uv_loops.push((lp, false));
         }
-        b.add_face(shell, sid, &surf, sense, fid, uv_loops)?;
-        Ok(None)
+        match b.add_face(shell, sid, &surf, sense, fid, uv_loops, &self.heals) {
+            Err(e) if b.pole && poly_loops.is_empty() => {
+                // A spherical face over a pole: plan how to split it, and build the solid
+                // again with its edges cut where the pieces meet them.
+                b.pole = false;
+                if let Some(plan) = self.plan_split(fid, &surf, sense, &loops) {
+                    let mut seen = Vec::new();
+                    for (uses, _) in &loops {
+                        for &(ec, _) in uses {
+                            if seen.contains(&ec) {
+                                continue;
+                            }
+                            seen.push(ec);
+                            for (k, d) in plan.dirs.iter().enumerate() {
+                                self.cuts.entry(ec).or_default().push(Cut { face: fid, k, o: plan.o, dir: *d, n: plan.c.cross(*d) });
+                            }
+                        }
+                    }
+                    self.plans.insert(fid, plan);
+                    b.retry = true;
+                } else if let Some(cut) = self.plan_seam(&surf, &loops) {
+                    // Not over a pole: a band round the ball with no seam edge.
+                    self.add_seam_plan(b, fid, cut, &loops);
+                } else if let Some(axis) = self.plan_turn(&surf, &loops).filter(|_| !self.turns.contains_key(&fid)) {
+                    // A band round the ball, seam and all, about another axis than the
+                    // sphere's: the sphere set up about the band's axis.
+                    self.turns.insert(fid, axis);
+                    b.retry = true;
+                }
+                Err(e)
+            }
+            Err(e) if b.seamless && poly_loops.is_empty() => {
+                // A face round a cylinder or cone with no seam edge: plan where the seam
+                // goes, and build the solid again with its two boundaries cut there.
+                b.seamless = false;
+                if let Some(cut) = self.plan_seam(&surf, &loops) {
+                    self.add_seam_plan(b, fid, cut, &loops);
+                }
+                Err(e)
+            }
+            r => r.map(|_| None),
+        }
+    }
+
+    /// The axis a band round a sphere goes round, when its boundaries (seams aside) are
+    /// circles about one axis through the centre.
+    fn plan_turn(&self, surf: &Surface, loops: &[(Vec<(u32, bool)>, bool)]) -> Option<Vec3> {
+        let Surface::Sphere { frame, radius } = surf else { return None };
+        let all: Vec<u32> = loops.iter().flat_map(|l| l.0.iter().map(|u| u.0)).collect();
+        let mut axis: Option<Vec3> = None;
+        for (uses, _) in loops {
+            let mut pts = Vec::new();
+            for &(ec, _) in uses {
+                if all.iter().filter(|x| **x == ec).count() > 1 {
+                    continue;
+                }
+                let (c, t0, t1, ..) = self.edge_geom(ec).ok()?;
+                pts.extend((0..32).map(|k| c.eval(t0 + (t1 - t0) * k as f64 / 32.0) - frame.origin));
+            }
+            if pts.is_empty() {
+                continue;
+            }
+            let mut area = Vec3::ZERO;
+            for k in 0..pts.len() {
+                area = area + pts[k].cross(pts[(k + 1) % pts.len()]);
+            }
+            let a = area.try_normalized().filter(|_| area.length() > 1e-9 * radius * radius)?;
+            match axis {
+                None => axis = Some(a),
+                Some(x) if x.cross(a).length() < 1e-6 => {}
+                _ => return None,
+            }
+        }
+        axis
+    }
+
+    /// Cut the face's two boundaries where its seam goes, and build again.
+    fn add_seam_plan(&mut self, b: &mut Builder, fid: u32, cut: Cut, loops: &[(Vec<(u32, bool)>, bool)]) {
+        for (k, (uses, _)) in loops.iter().enumerate() {
+            for &(ec, _) in uses {
+                self.cuts.entry(ec).or_default().push(Cut { face: fid, k, ..cut });
+            }
+        }
+        self.seams.insert(fid, Cut { face: fid, ..cut });
+        b.retry = true;
+    }
+
+    /// Where a seam goes on a face round a cylinder, cone or sphere that has none: a
+    /// half-plane through the axis that meets each of the face's two boundaries once, inside
+    /// an edge. None when the face is not two boundaries going round the axis.
+    fn plan_seam(&self, surf: &Surface, loops: &[(Vec<(u32, bool)>, bool)]) -> Option<Cut> {
+        if loops.len() != 2 {
+            return None;
+        }
+        let all: Vec<u32> = loops.iter().flat_map(|l| l.0.iter().map(|u| u.0)).collect();
+        if all.iter().any(|e| all.iter().filter(|x| *x == e).count() > 1) {
+            return None;
+        }
+        let geo: Vec<Vec<(Curve, f64, f64)>> = loops.iter().map(|(uses, _)| uses.iter().map(|&(ec, _)| self.edge_geom(ec).ok().map(|g| (g.0, g.1, g.2))).collect::<Option<Vec<_>>>()).collect::<Option<_>>()?;
+        // The axes the boundaries may go round: the surface's own, and (a sphere has every
+        // axis through its centre) the one the first boundary winds about.
+        let (o, mut axes) = match surf {
+            Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. } => (frame.origin, vec![frame.z]),
+            Surface::Sphere { frame, .. } => (frame.origin, vec![frame.z]),
+            _ => return None,
+        };
+        if matches!(surf, Surface::Sphere { .. }) {
+            let mut area = Vec3::ZERO;
+            let pts: Vec<Vec3> = geo[0].iter().flat_map(|(c, t0, t1)| (0..32).map(move |k| c.eval(t0 + (t1 - t0) * k as f64 / 32.0) - o)).collect();
+            for k in 0..pts.len() {
+                area = area + pts[k].cross(pts[(k + 1) % pts.len()]);
+            }
+            axes.extend(area.try_normalized());
+        }
+        let size = geo.iter().flatten().map(|(c, t0, _)| (c.eval(*t0) - o).length()).fold(1.0, f64::max);
+        for axis in axes {
+            if let Some(cut) = Self::seam_plane(&geo, o, axis, size) {
+                return Some(cut);
+            }
+        }
+        None
+    }
+
+    fn seam_plane(geo: &[Vec<(Curve, f64, f64)>], o: Vec3, axis: Vec3, size: f64) -> Option<Cut> {
+        let e1 = axis.any_perpendicular();
+        let e2 = axis.cross(e1);
+        'turn: for k0 in 0..24 {
+            let a = 0.17 + k0 as f64 * 0.261;
+            let dir = e1 * a.cos() + e2 * a.sin();
+            let n = axis.cross(dir);
+            for lp in geo {
+                let mut count = 0;
+                for (c, t0, t1) in lp {
+                    for p in [c.eval(*t0), c.eval(*t1)] {
+                        if (p - o).dot(n).abs() < 1e-6 * size && (p - o).dot(dir) > 0.0 {
+                            continue 'turn;
+                        }
+                    }
+                    count += crossings(c, *t0, *t1, o, dir, n).len();
+                }
+                if count != 1 {
+                    continue 'turn;
+                }
+            }
+            return Some(Cut { face: 0, k: 0, o, dir, n });
+        }
+        None
+    }
+
+    /// A face round a cylinder or cone with no seam edge, built with a straight seam along
+    /// its surface from where its first boundary meets the planned half-plane to where its
+    /// second does: one loop, the first boundary, up the seam, the second, back down.
+    #[allow(clippy::too_many_arguments)]
+    fn seam_face(&mut self, b: &mut Builder, shell: ShellId, sid: SurfId, surf_in: &Surface, fid: u32, sense: bool, loops: &[(Vec<(u32, bool)>, bool)]) -> R<()> {
+        let surf = surf_in;
+        let fail = || KernelError::new(format!("face #{fid} goes round its {} with no seam edge, and Panda could not add one", surf.kind())).hint("split the face in the CAD program before exporting (a round face into two halves), or leave the part out");
+        let mut lps = Vec::new();
+        for (uses, _) in loops {
+            let mut lp = Vec::new();
+            for &(ec, orient) in uses {
+                lp.extend(self.edge_use(b, ec, orient)?);
+            }
+            lps.push(lp);
+        }
+        let start = |b: &Builder, (e, f): (EdgeId, bool)| {
+            let ed = &b.body.edges[e.ix()];
+            if f { ed.start } else { ed.end }
+        };
+        let mut ends = Vec::new();
+        for (k, lp) in lps.iter_mut().enumerate() {
+            let x = *b.split_verts.get(&(fid, k)).ok_or_else(fail)?;
+            let i = lp.iter().position(|c| start(b, *c) == x).ok_or_else(fail)?;
+            lp.rotate_left(i);
+            ends.push(x);
+        }
+        let (pa, pb) = (b.body.vertices[ends[0].ix()].point, b.body.vertices[ends[1].ix()].point);
+        let cut = self.seams[&fid];
+        let (seam_curve, t0, t1, surf) = match surf {
+            // On a sphere: the meridian in the half-plane, the sphere set up about the axis
+            // the band goes round (its poles in the holes, off the face).
+            Surface::Sphere { frame, radius } => {
+                let axis = cut.dir.cross(cut.n);
+                let ang = |p: Vec3| ((p - frame.origin).dot(axis)).atan2((p - frame.origin).dot(cut.dir));
+                let (aa, ab) = (ang(pa), ang(pb));
+                let (z, t0, t1) = if ab > aa { (cut.dir.cross(axis), aa, ab) } else { (axis.cross(cut.dir), -aa, -ab) };
+                let c = Curve::Circle { frame: Frame::new(frame.origin, z, cut.dir), radius: *radius };
+                (c, t0, t1, Surface::Sphere { frame: Frame::new(frame.origin, axis, cut.dir), radius: *radius })
+            }
+            _ => {
+                let dir = (pb - pa).try_normalized().ok_or_else(fail)?;
+                (Curve::Line { origin: pa, dir }, 0.0, pa.distance(pb), surf.clone())
+            }
+        };
+        let sid = if &surf == surf_in { sid } else { b.body.add_surface(surf.clone()) };
+        let surf = &surf;
+        let seam = b.body.add_edge(seam_curve, t0, t1, ends[0], ends[1]);
+        let mut lp = lps[0].clone();
+        lp.push((seam, true));
+        lp.extend(lps[1].iter().copied());
+        lp.push((seam, false));
+        b.add_face(shell, sid, surf, sense, fid, vec![(lp, true)], &self.heals)?;
+        b.seamless = false;
+        self.heal(Kind::Seam, fid, 0.0);
+        Ok(())
+    }
+
+    /// The Panda edges a STEP edge use runs along, in the order the use runs.
+    fn edge_use(&mut self, b: &mut Builder, ec: u32, orient: bool) -> R<Vec<(EdgeId, bool)>> {
+        // An edge written twice: the copy made first.
+        if let Some(&(canon, same)) = self.ealias.get(&ec) {
+            return self.edge_use(b, canon, orient == same);
+        }
+        let chain = self.edge(b, ec)?;
+        Ok(if orient { chain } else { chain.into_iter().rev().map(|(e, f)| (e, !f)).collect() })
+    }
+
+    /// Where a spherical face over a pole is split: about the axis through the middle of the
+    /// face (from the way its boundary winds), along four half-planes 90 degrees apart, turned
+    /// so each meets the outer boundary once, inside an edge, and no hole. None when there is
+    /// no such split.
+    fn plan_split(&self, fid: u32, surf: &Surface, sense: bool, loops: &[(Vec<(u32, bool)>, bool)]) -> Option<Plan> {
+        let Surface::Sphere { frame, radius: r } = *surf else { return None };
+        let o = frame.origin;
+        let _ = fid;
+        // Seams (an edge used twice by the face) are not part of its boundary.
+        let all: Vec<u32> = loops.iter().flat_map(|l| l.0.iter().map(|u| u.0)).collect();
+        let mut geo: Vec<Vec<(Curve, f64, f64, bool)>> = Vec::new();
+        for (uses, _) in loops {
+            let mut lp = Vec::new();
+            for &(ec, orient) in uses {
+                if all.iter().filter(|x| **x == ec).count() > 1 {
+                    continue;
+                }
+                let (c, t0, t1, same, _, _) = self.edge_geom(ec).ok()?;
+                lp.push((c, t0, t1, orient == same));
+            }
+            if !lp.is_empty() {
+                geo.push(lp);
+            }
+        }
+        // The boundary's area vector: the face lies about it (or about its opposite, when
+        // the face's normal points into the ball).
+        let mut area = Vec3::ZERO;
+        for lp in &geo {
+            let mut pts = Vec::new();
+            for (c, t0, t1, fwd) in lp {
+                for k in 0..32 {
+                    let f = k as f64 / 32.0;
+                    let t = if *fwd { t0 + (t1 - t0) * f } else { t1 - (t1 - t0) * f };
+                    pts.push(c.eval(t) - o);
+                }
+            }
+            for k in 0..pts.len() {
+                area = area + pts[k].cross(pts[(k + 1) % pts.len()]);
+            }
+        }
+        let c = (if sense { area } else { -area }).try_normalized().filter(|_| area.length() > 1e-9 * r * r)?;
+        let e1 = c.any_perpendicular();
+        let e2 = c.cross(e1);
+        'turn: for k0 in 0..12 {
+            let phi0 = 0.13 + k0 as f64 * 0.127;
+            let dirs: Vec<Vec3> = (0..4).map(|k| {
+                let a = phi0 + k as f64 * PI / 2.0;
+                e1 * a.cos() + e2 * a.sin()
+            }).collect();
+            let mut outer: Option<usize> = None;
+            for (li, lp) in geo.iter().enumerate() {
+                let mut counts = [0usize; 4];
+                for (cv, t0, t1, _) in lp {
+                    for (k, d) in dirs.iter().enumerate() {
+                        let n = c.cross(*d);
+                        // Not through a vertex.
+                        for p in [cv.eval(*t0), cv.eval(*t1)] {
+                            if ((p - o).dot(n)).abs() < 1e-6 * r.max(1.0) && (p - o).dot(*d) > 0.0 {
+                                continue 'turn;
+                            }
+                        }
+                        counts[k] += crossings(cv, *t0, *t1, o, *d, n).len();
+                    }
+                }
+                if counts.iter().all(|n| *n == 1) && outer.is_none() {
+                    outer = Some(li);
+                } else if counts.iter().any(|n| *n > 0) {
+                    continue 'turn;
+                }
+            }
+            outer?;
+            return Some(Plan { o, r, c, dirs });
+        }
+        None
+    }
+
+    /// A spherical face over a pole, built as pieces between the half-planes of its plan,
+    /// meeting at a point in its middle: each piece is a sphere set up with its poles off it.
+    fn split_face(&mut self, b: &mut Builder, shell: ShellId, fid: u32, sense: bool, loops: &[(Vec<(u32, bool)>, bool)]) -> R<()> {
+        let plan = self.plans[&fid].clone();
+        let all: Vec<u32> = loops.iter().flat_map(|l| l.0.iter().map(|u| u.0)).collect();
+        let mut lps: Vec<Vec<(EdgeId, bool)>> = Vec::new();
+        for (uses, _) in loops {
+            let mut lp = Vec::new();
+            for &(ec, orient) in uses {
+                if all.iter().filter(|x| **x == ec).count() > 1 {
+                    continue;
+                }
+                lp.extend(self.edge_use(b, ec, orient)?);
+            }
+            if !lp.is_empty() {
+                lps.push(lp);
+            }
+        }
+        let fail = || KernelError::new(format!("face #{fid} is a spherical face over a pole of its sphere that Panda could not split into pieces")).hint("split such faces in the CAD program before exporting (a ball into halves split across their flat sides, or smaller), or leave the part out");
+        let n = plan.dirs.len();
+        let cross_vs: Vec<VertexId> = (0..n).map(|k| b.split_verts.get(&(fid, k)).copied().ok_or_else(fail)).collect::<R<_>>()?;
+        let end = |b: &Builder, (e, f): (EdgeId, bool)| {
+            let ed = &b.body.edges[e.ix()];
+            if f { ed.end } else { ed.start }
+        };
+        let oi = lps.iter().position(|lp| lp.iter().any(|c| cross_vs.contains(&end(b, *c)))).ok_or_else(fail)?;
+        let outer = lps[oi].clone();
+        // Where the outer loop meets each half-plane, in the loop's order.
+        let marks: Vec<(usize, usize)> = outer.iter().enumerate().filter_map(|(i, c)| cross_vs.iter().position(|v| *v == end(b, *c)).map(|k| (i, k))).collect();
+        if marks.len() != n {
+            return Err(fail());
+        }
+        let centre = *b.centres.entry(fid).or_insert_with(|| b.body.add_vertex(plan.o + plan.c * plan.r));
+        // The meridian from the centre to where half-plane k meets the boundary.
+        let meridian = |b: &mut Builder, k: usize| -> EdgeId {
+            if let Some(e) = b.meridians.get(&(fid, k)) {
+                return *e;
+            }
+            let x = cross_vs[k];
+            let q = (b.body.vertices[x.ix()].point - plan.o).normalized();
+            let theta = q.dot(plan.c).clamp(-1.0, 1.0).acos();
+            let fr = Frame::new(plan.o, plan.c.cross(plan.dirs[k]), plan.c);
+            let e = b.body.add_edge(Curve::Circle { frame: fr, radius: plan.r }, 0.0, theta, centre, x);
+            let gap = b.body.vertices[x.ix()].point.distance(Curve::Circle { frame: fr, radius: plan.r }.eval(theta));
+            b.body.edges[e.ix()].tol = panda_geom::tol::LINEAR.max(gap * 1.5);
+            b.meridians.insert((fid, k), e);
+            e
+        };
+        let holes: Vec<Vec<(EdgeId, bool)>> = lps.iter().enumerate().filter(|(i, _)| *i != oi).map(|(_, l)| l.clone()).collect();
+        let mut used = vec![false; holes.len()];
+        for m in 0..n {
+            let (i, ki) = marks[m];
+            let (j, kj) = marks[(m + 1) % n];
+            // The boundary from the crossing at i to the crossing at j.
+            let mut lp: Vec<(EdgeId, bool)> = Vec::new();
+            let mut p = (i + 1) % outer.len();
+            loop {
+                lp.push(outer[p]);
+                if p == j {
+                    break;
+                }
+                p = (p + 1) % outer.len();
+            }
+            let mj = meridian(b, kj);
+            let mi = meridian(b, ki);
+            lp.push((mj, false));
+            lp.push((mi, true));
+            let (di, dj) = (plan.dirs[ki], plan.dirs[kj]);
+            let bis = (di + dj).try_normalized().ok_or_else(fail)?;
+            let wedge = di.dot(dj).clamp(-1.0, 1.0).acos();
+            let mut piece = vec![(lp, true)];
+            for (h, hl) in holes.iter().enumerate() {
+                let q = b.body.vertices[end(b, hl[0]).ix()].point - plan.o;
+                let q = (q - plan.c * q.dot(plan.c)).try_normalized().ok_or_else(fail)?;
+                let ang = |a: Vec3, c: Vec3| a.dot(c).clamp(-1.0, 1.0).acos();
+                if !used[h] && (ang(di, q) + ang(q, dj) - wedge).abs() < 1e-6 {
+                    used[h] = true;
+                    piece.push((hl.clone(), false));
+                }
+            }
+            let surf = Surface::Sphere { frame: Frame::new(plan.o, plan.c.cross(bis), bis), radius: plan.r };
+            let sid = b.body.add_surface(surf.clone());
+            b.add_face(shell, sid, &surf, sense, fid, piece, &self.heals)?;
+            b.pole = false;
+        }
+        if used.iter().any(|u| !u) {
+            return Err(fail());
+        }
+        self.heal(Kind::PoleSplit, fid, n as f64);
+        Ok(())
     }
 
     fn vertex_point(&self, vid: u32) -> R<Vec3> {
@@ -1011,11 +1899,10 @@ impl<'a, 'b> Reader<'a, 'b> {
         self.point(Self::refp(&va[1])?)
     }
 
-    /// An edge (made once per STEP edge) and whether it runs the way the STEP edge does.
-    fn edge(&mut self, b: &mut Builder, ec: u32) -> R<(EdgeId, bool)> {
-        if let Some(&x) = b.edges.get(&ec) {
-            return Ok(x);
-        }
+    /// An edge's curve, run from the start to the end vertex: (curve, t0, t1, whether it
+    /// runs the way the STEP edge does, its start and end vertices with their points).
+    #[allow(clippy::type_complexity)]
+    fn edge_geom(&self, ec: u32) -> R<(Curve, f64, f64, bool, (u32, Vec3), (u32, Vec3))> {
         let (_, ea) = self.args(ec, &["EDGE_CURVE"])?;
         let (v1, v2) = (Self::refp(&ea[1])?, Self::refp(&ea[2])?);
         let curve = self.curve(Self::refp(&ea[3])?)?;
@@ -1025,18 +1912,112 @@ impl<'a, 'b> Reader<'a, 'b> {
         let (pa, pz) = if same { (p1, p2) } else { (p2, p1) };
         let closed = a == z;
         let (curve, t0, t1) = params(curve, pa, pz, closed).ok_or_else(|| KernelError::new(format!("edge #{ec} does not run along its curve from one vertex to the other")))?;
-        let va = b.vertex(a, pa);
-        let vz = b.vertex(z, pz);
-        let gap = curve.eval(t0).distance(pa).max(curve.eval(t1).distance(pz));
-        let e = b.body.add_edge(curve, t0, t1, va, vz);
-        b.body.edges[e.ix()].tol = panda_geom::tol::LINEAR.max(gap * 1.5);
+        Ok((curve, t0, t1, same, (a, pa), (z, pz)))
+    }
+
+    /// An edge (made once per STEP edge), as the Panda edges it runs along from its first
+    /// vertex to its second (more than one where a split face cuts it), each with whether it
+    /// runs that way.
+    fn edge(&mut self, b: &mut Builder, ec: u32) -> R<Vec<(EdgeId, bool)>> {
+        if let Some(x) = b.edges.get(&ec) {
+            return Ok(x.clone());
+        }
+        let (curve, t0, t1, same, (a, pa), (z, pz)) = self.edge_geom(ec)?;
+        let (ra, rz) = (self.root(a), self.root(z));
+        let va = b.vertex(ra, if ra == a { pa } else { self.vertex_point(ra)? });
+        let vz = b.vertex(rz, if rz == z { pz } else { self.vertex_point(rz)? });
+        // How far the curve's ends are from its vertices (as joined).
+        let (qa, qz) = (b.body.vertices[va.ix()].point, b.body.vertices[vz.ix()].point);
+        let gap = curve.eval(t0).distance(pa).max(curve.eval(t1).distance(pz)).max(curve.eval(t0).distance(qa)).max(curve.eval(t1).distance(qz));
+        if gap > MAX_GAP {
+            let at = if curve.eval(t0).distance(pa).max(curve.eval(t0).distance(qa)) >= curve.eval(t1).distance(pz).max(curve.eval(t1).distance(qz)) { a } else { z };
+            return Err(KernelError::new(format!("edge #{ec} in the STEP file ends {gap:.3} mm from its vertex #{at}: more than the {MAX_GAP} mm gap the reader mends"))
+                .hint("the file's edges do not meet at their corners; repair the part in its CAD program (or export it again with a finer tolerance)"));
+        }
+        if gap > panda_geom::tol::LINEAR {
+            self.heal(Kind::Tolerant, ec, gap);
+        }
+        // Where the pieces of a split face meet this edge.
+        let mut splits: Vec<(f64, (u32, usize))> = Vec::new();
+        for cut in self.cuts.get(&ec).into_iter().flatten() {
+            for t in crossings(&curve, t0, t1, cut.o, cut.dir, cut.n) {
+                splits.push((t, (cut.face, cut.k)));
+            }
+        }
+        splits.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let mut chain = Vec::new();
+        {
+            let mut ts = vec![t0];
+            let mut vs = vec![va];
+            for (t, key) in &splits {
+                let v = b.body.add_vertex(curve.eval(*t));
+                b.split_verts.insert(*key, v);
+                ts.push(*t);
+                vs.push(v);
+            }
+            ts.push(t1);
+            vs.push(vz);
+            for k in 0..ts.len() - 1 {
+                let e = b.body.add_edge(curve.clone(), ts[k], ts[k + 1], vs[k], vs[k + 1]);
+                b.body.edges[e.ix()].tol = panda_geom::tol::LINEAR.max(gap * 1.5);
+                chain.push((e, true));
+            }
+        }
         for v in [va, vz] {
             let vt = &mut b.body.vertices[v.ix()].tol;
             *vt = vt.max(gap * 1.5);
         }
-        b.edges.insert(ec, (e, same));
-        Ok((e, same))
+        // In the STEP edge's own direction.
+        let chain: Vec<(EdgeId, bool)> = if same { chain } else { chain.into_iter().rev().map(|(e, f)| (e, !f)).collect() };
+        b.edges.insert(ec, chain.clone());
+        Ok(chain)
     }
+}
+
+/// How far `p` is from the part of a curve over [t0, t1] (infinite when its nearest point
+/// on the whole curve is outside the range: two half circles share a circle, not a range).
+fn on_edge(c: &Curve, t0: f64, t1: f64, p: Vec3) -> f64 {
+    let mut t = c.project(p);
+    if c.is_periodic() {
+        while t < t0 - 1e-9 {
+            t += TAU;
+        }
+        while t > t0 + TAU {
+            t -= TAU;
+        }
+    }
+    if t >= t0 - 1e-9 && t <= t1 + 1e-9 { c.eval(t).distance(p) } else { f64::INFINITY }
+}
+
+/// Where a curve over [t0, t1] crosses the half-plane through `o` spanned by the unit
+/// directions `dir` and (normal) `n`: the parameters, inside the range.
+fn crossings(c: &Curve, t0: f64, t1: f64, o: Vec3, dir: Vec3, n: Vec3) -> Vec<f64> {
+    let m = 128;
+    let g = |t: f64| (c.eval(t) - o).dot(n);
+    let mut out = Vec::new();
+    let mut prev = (t0, g(t0));
+    for k in 1..=m {
+        let t = t0 + (t1 - t0) * k as f64 / m as f64;
+        let cur = (t, g(t));
+        if (prev.1 < 0.0) != (cur.1 < 0.0) && prev.1 != 0.0 && cur.1 != 0.0 {
+            let (mut lo, mut hi) = (prev.0, cur.0);
+            let neg_lo = prev.1 < 0.0;
+            for _ in 0..80 {
+                let mid = 0.5 * (lo + hi);
+                if (g(mid) < 0.0) == neg_lo {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            let t = 0.5 * (lo + hi);
+            if (c.eval(t) - o).dot(dir) > 0.0 && t > t0 + 1e-9 && t < t1 - 1e-9 {
+                out.push(t);
+            }
+        }
+        prev = cur;
+    }
+    out
 }
 
 /// A curve parameterised from `pa` to `pz` (the same point for a closed edge): the curve,
@@ -1212,15 +2193,37 @@ fn clamp_surface(du: usize, dv: usize, ku: Vec<f64>, kv: Vec<f64>, nu: usize, nv
 // ---------------------------------------------------------------------------------------
 // Building one solid
 
+/// How far apart two vertices of a file may be and still be joined as one (mm).
+const VERTEX_GAP: f64 = 1e-3;
+
 #[derive(Default)]
 struct Builder {
     body: Body,
     verts: HashMap<u32, VertexId>,
-    edges: HashMap<u32, (EdgeId, bool)>,
+    /// Each STEP edge as the Panda edges it runs along, from its first vertex to its second.
+    edges: HashMap<u32, Vec<(EdgeId, bool)>>,
     surfs: HashMap<u32, SurfId>,
     /// Straight edges of poly loops, by their end points.
     segs: Vec<(Vec3, Vec3, EdgeId)>,
     seg_verts: Vec<(Vec3, VertexId)>,
+    /// The STEP face each face came from.
+    face_ids: Vec<u32>,
+    /// A face just refused covers a pole of its sphere; build again (a split is planned).
+    pole: bool,
+    /// A face just refused goes round a cylinder or cone with no seam edge.
+    seamless: bool,
+    /// Spherical faces turned over because every boundary was wound against them; and
+    /// those to read as written instead (they cover their sphere's poles).
+    flipped_spheres: Vec<u32>,
+    literal: Vec<u32>,
+    retry: bool,
+    /// Split spherical faces: where each half-plane meets the boundary, the middle point,
+    /// and the meridian edges from it.
+    split_verts: HashMap<(u32, usize), VertexId>,
+    centres: HashMap<u32, VertexId>,
+    meridians: HashMap<(u32, usize), EdgeId>,
+    /// Faces with an edge off them by more than the kernel's tolerance, and by how much.
+    tolerant: Vec<(u32, f64)>,
 }
 
 impl Builder {
@@ -1259,7 +2262,8 @@ impl Builder {
 
     /// Add a face: pcurves for each loop, chained so periodic branches agree, the outer
     /// loop first.
-    fn add_face(&mut self, shell: ShellId, sid: SurfId, surf: &Surface, sense: bool, fid: u32, mut loops: Vec<(Vec<(EdgeId, bool)>, bool)>) -> R<()> {
+    #[allow(clippy::too_many_arguments)]
+    fn add_face(&mut self, shell: ShellId, sid: SurfId, surf: &Surface, mut sense: bool, fid: u32, mut loops: Vec<(Vec<(EdgeId, bool)>, bool)>, heals: &RefCell<Heals>) -> R<()> {
         // Two loops through the same vertex are one loop that touches itself there (STEP
         // writers split such a loop): join them back at that vertex.
         let ends = |b: &Body, (e, f): (EdgeId, bool)| {
@@ -1297,7 +2301,11 @@ impl Builder {
                     };
                     KernelError::new(format!("face #{fid} is {what}, which Panda cannot read yet")).hint("split such faces in the CAD program before exporting (a ball into halves split across their flat sides, or smaller), or leave the part out")
                 };
-                let Surface::Sphere { frame, radius } = *surf else { return Err(open()) };
+                let Surface::Sphere { frame, radius } = *surf else {
+                    self.seamless = matches!(surf, Surface::Cylinder { .. } | Surface::Cone { .. });
+                    return Err(open());
+                };
+                self.pole = true;
                 let mut dirs = Vec::new();
                 for (lp, _) in &loops {
                     for (e, _) in lp {
@@ -1314,7 +2322,10 @@ impl Builder {
                 let turned = Surface::Sphere { frame: Frame::new(frame.origin, m.any_perpendicular(), -m), radius };
                 let sid = self.body.add_surface(turned.clone());
                 match self.chain(&turned, fid, &loops)? {
-                    Some(u) => (turned, sid, u),
+                    Some(u) => {
+                        self.pole = false;
+                        (turned, sid, u)
+                    }
                     None => return Err(open()),
                 }
             }
@@ -1336,10 +2347,28 @@ impl Builder {
             loops_pc.push(lp.into_iter().map(|(e, f, pc)| (e, f, if d.x != 0.0 || d.y != 0.0 { pc.shifted(d.x, d.y) } else { pc })).collect());
         }
         let face = self.body.add_face(shell, sid, sense, Tag::new("import", "face"), loops_pc);
+        self.face_ids.push(fid);
         // The outer loop first: the one wound with the face in (u, v).
         let ls = self.body.faces[face.ix()].loops.clone();
         let areas: Vec<f64> = ls.iter().map(|&l| loop_uv_area(&self.body, l)).collect();
-        let want = if sense { 1.0 } else { -1.0 };
+        let mut want = if sense { 1.0 } else { -1.0 };
+        if !(0..ls.len()).any(|k| areas[k] * want > 0.0) && areas.iter().any(|a| a.abs() > 0.0) {
+            // Every loop wound against the face: its orientation flag disagrees with its
+            // boundary. Trust the boundary (its edges are shared with the neighbours, which
+            // settle the rest), and turn the face over. On a sphere it may instead cover
+            // the poles, which the parameters cannot show: read so when the solid says so.
+            if matches!(surf, Surface::Sphere { .. }) {
+                if self.literal.contains(&fid) {
+                    self.pole = true;
+                    return Err(KernelError::new(format!("face #{fid} is a spherical face that covers both poles of its sphere in a way Panda cannot read yet")).hint("split such faces in the CAD program before exporting (a ball into halves), or leave the part out"));
+                }
+                self.flipped_spheres.push(fid);
+            }
+            sense = !sense;
+            self.body.faces[face.ix()].sense = sense;
+            want = -want;
+            heals.borrow_mut().add(Kind::LoopFlip, fid, 0.0);
+        }
         let outers: Vec<usize> = (0..ls.len()).filter(|&k| areas[k] * want > 0.0).collect();
         match outers.as_slice() {
             [o] => {
@@ -1420,6 +2449,9 @@ impl Builder {
                 }
                 let et = &mut self.body.edges[e.ix()].tol;
                 *et = et.max(dev * 1.5);
+                if dev > panda_geom::tol::LINEAR {
+                    self.tolerant.push((fid, dev));
+                }
                 out.push((e, fwd, pc));
             }
             // The loop must close in (u, v): one that goes round the surface's axis has no
@@ -1435,8 +2467,19 @@ impl Builder {
         Ok(Some(uv_loops))
     }
 
-    fn finish(self, id: u32) -> R<Body> {
+    fn finish(self, id: u32, heals: &RefCell<Heals>) -> R<Body> {
         let mut b = self.body;
+        // Faces that disagree with their neighbours about which side is outside, and a solid
+        // written inside out: turned the right way.
+        for f in crate::step_heal::orient_faces(&mut b) {
+            heals.borrow_mut().add(Kind::FaceFlip, self.face_ids.get(f.ix()).copied().unwrap_or(0), 0.0);
+        }
+        if crate::step_heal::orient_shells(&mut b) > 0 {
+            heals.borrow_mut().add(Kind::InsideOut, id, 0.0);
+        }
+        for (f, d) in &self.tolerant {
+            heals.borrow_mut().add(Kind::Tolerant, *f, *d);
+        }
         for (i, f) in b.faces.iter_mut().enumerate() {
             f.tag = Tag::new("import", &format!("face({})", i + 1));
         }
@@ -1491,7 +2534,7 @@ mod tests {
         let e = parse(s).unwrap();
         assert_eq!(e.len(), 3);
         assert_eq!(e[&2].parts.len(), 3);
-        let r = Reader { e: &e, len: 1.0, ang: 1.0, cache_s: HashMap::new() };
+        let r = Reader::new(&e);
         assert_eq!(r.point(1).unwrap(), v3(1.0, 25.0, -3.0));
         assert!(matches!(e[&3].parts[0].1[4], P::Typed("LENGTH_MEASURE", _)));
     }

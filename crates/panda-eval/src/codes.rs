@@ -196,6 +196,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0600", "text \"…\" at size … has …: under … mm will not print cleanly"),
     ("W0601", "the font has no … : left out of \"…\""),
     ("W0602", "text \"…\" is … mm high or deep, less than one layer: it will not show in the print"),
+    ("W0614", "an imported file needed mending on the way in: what was healed (joined gaps, faces turned over, splines refitted, faces split), and by how much"),
     ("W0620", "`…` does not fit the printer's bed, even turned a quarter turn"),
     ("W0621", "a layer more than 80% of the nozzle: layers that thick do not bond"),
     ("W0640", "load case `…` has loads but nothing holding the parts still, so deflection and stress cannot be worked out"),

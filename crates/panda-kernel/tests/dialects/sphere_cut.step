@@ -1,0 +1,70 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION (( 'STEP AP214' ),
+    '1' );
+FILE_NAME ('ball.STEP',
+    '2024-03-11T10:22:31',
+    ( '' ),
+    ( '' ),
+    'SwSTEP 2.0',
+    'SolidWorks 2023',
+    '' );
+FILE_SCHEMA (( 'AUTOMOTIVE_DESIGN' ));
+ENDSEC;
+DATA;
+#1 = APPLICATION_CONTEXT ( 'core data for automotive mechanical design processes' ) ;
+#2 = APPLICATION_PROTOCOL_DEFINITION ( 'international standard', 'automotive_design', 2000, #1 ) ;
+#3 = PRODUCT_CONTEXT ( '', #1, 'mechanical' ) ;
+#4 = PRODUCT ( 'ball', 'ball', '', (#3) ) ;
+#5 = PRODUCT_DEFINITION_FORMATION ( '', '', #4 ) ;
+#6 = PRODUCT_DEFINITION_CONTEXT ( 'part definition', #1, 'design' ) ;
+#7 = PRODUCT_DEFINITION ( 'design', '', #5, #6 ) ;
+#8 = PRODUCT_DEFINITION_SHAPE ( '', '', #7 ) ;
+#9 = ( LENGTH_UNIT (  ) NAMED_UNIT ( * ) SI_UNIT ( .MILLI., .METRE. ) );
+#10 = ( NAMED_UNIT ( * ) PLANE_ANGLE_UNIT (  ) SI_UNIT ( $, .RADIAN. ) );
+#11 = ( NAMED_UNIT ( * ) SI_UNIT ( $, .STERADIAN. ) SOLID_ANGLE_UNIT (  ) );
+#12 = UNCERTAINTY_MEASURE_WITH_UNIT ( LENGTH_MEASURE(1.E-05), #9, 'distance_accuracy_value', 'confusion accuracy' ) ;
+#13 = ( GEOMETRIC_REPRESENTATION_CONTEXT ( 3 ) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT ( (#12) ) GLOBAL_UNIT_ASSIGNED_CONTEXT ( (#9,#10,#11) ) REPRESENTATION_CONTEXT ( 'Context #1', '3D Context with UNIT and UNCERTAINTY' ) );
+#14 = CARTESIAN_POINT ( 'NONE', (8.,0.,-6.) ) ;
+#15 = VERTEX_POINT ( 'NONE', #14 ) ;
+#16 = CARTESIAN_POINT ( 'NONE', (0.,0.,10.) ) ;
+#17 = VERTEX_POINT ( 'NONE', #16 ) ;
+#18 = CARTESIAN_POINT ( 'NONE', (0.,0.,0.) ) ;
+#19 = DIRECTION ( 'NONE', (0.,0.,1.) ) ;
+#20 = DIRECTION ( 'NONE', (1.,0.,0.) ) ;
+#21 = AXIS2_PLACEMENT_3D ( 'NONE', #18, #19, #20 ) ;
+#22 = SPHERICAL_SURFACE ( 'NONE', #21, 10. ) ;
+#23 = CARTESIAN_POINT ( 'NONE', (0.,0.,-6.) ) ;
+#24 = DIRECTION ( 'NONE', (0.,0.,-1.) ) ;
+#25 = DIRECTION ( 'NONE', (1.,0.,0.) ) ;
+#26 = AXIS2_PLACEMENT_3D ( 'NONE', #23, #24, #25 ) ;
+#27 = PLANE ( 'NONE', #26 ) ;
+#28 = DIRECTION ( 'NONE', (0.,0.,1.) ) ;
+#29 = DIRECTION ( 'NONE', (1.,0.,0.) ) ;
+#30 = AXIS2_PLACEMENT_3D ( 'NONE', #23, #28, #29 ) ;
+#31 = CIRCLE ( 'NONE', #30, 8. ) ;
+#32 = EDGE_CURVE ( 'NONE', #15, #15, #31, .T. ) ;
+#33 = DIRECTION ( 'NONE', (0.,-1.,0.) ) ;
+#34 = DIRECTION ( 'NONE', (1.,0.,0.) ) ;
+#35 = AXIS2_PLACEMENT_3D ( 'NONE', #18, #33, #34 ) ;
+#36 = CIRCLE ( 'NONE', #35, 10. ) ;
+#37 = EDGE_CURVE ( 'NONE', #15, #17, #36, .T. ) ;
+#38 = ORIENTED_EDGE ( 'NONE', *, *, #32, .T. ) ;
+#39 = ORIENTED_EDGE ( 'NONE', *, *, #37, .T. ) ;
+#40 = ORIENTED_EDGE ( 'NONE', *, *, #37, .F. ) ;
+#41 = EDGE_LOOP ( 'NONE', (#38,#39,#40) ) ;
+#42 = FACE_OUTER_BOUND ( 'NONE', #41, .T. ) ;
+#43 = ADVANCED_FACE ( 'NONE', (#42), #22, .T. ) ;
+#44 = ORIENTED_EDGE ( 'NONE', *, *, #32, .F. ) ;
+#45 = EDGE_LOOP ( 'NONE', (#44) ) ;
+#46 = FACE_OUTER_BOUND ( 'NONE', #45, .T. ) ;
+#47 = ADVANCED_FACE ( 'NONE', (#46), #27, .T. ) ;
+#48 = CLOSED_SHELL ( 'NONE', (#43,#47) ) ;
+#49 = MANIFOLD_SOLID_BREP ( 'NONE', #48 ) ;
+#50 = DIRECTION ( 'NONE', (0.,0.,1.) ) ;
+#51 = DIRECTION ( 'NONE', (1.,0.,0.) ) ;
+#52 = AXIS2_PLACEMENT_3D ( 'NONE', #18, #50, #51 ) ;
+#53 = ADVANCED_BREP_SHAPE_REPRESENTATION ( '', (#52,#49), #13 ) ;
+#54 = SHAPE_DEFINITION_REPRESENTATION ( #8, #53 ) ;
+ENDSEC;
+END-ISO-10303-21;

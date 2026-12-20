@@ -209,6 +209,7 @@ impl Ev {
                 let summary = sh.desc.clone();
                 let notes = crate::text::notes(&sh, &format!("{}.{name}", pm.name), shape.span);
                 self.diags.extend(notes);
+                self.diags.extend(crate::import::notes(&sh, &format!("{}.{name}", pm.name), shape.span));
                 let r = self.build_feature(pm, name, *mode, &sh, clauses, f.span);
                 match r {
                     Ok(extra) => Ok(format!("{summary}{extra}")),

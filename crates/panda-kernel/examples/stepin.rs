@@ -5,7 +5,15 @@ fn main() {
     match panda_kernel::step_read::read_step(&t) {
         Ok(b) => {
             let m = panda_kernel::mass_props(&b.body);
-            println!("{} solids, {} faces, volume {:.6}, {:?} ms {:.1}", b.solids, b.body.faces.len(), m.volume, b.body.bounds(), t0.elapsed().as_secs_f64() * 1e3);
+            println!("{} solids, {} faces, volume {:.9}, {:?} ms {:.1}", b.solids, b.body.faces.len(), m.volume, b.body.bounds(), t0.elapsed().as_secs_f64() * 1e3);
+            let r = panda_kernel::check::check(&b.body);
+            if !r.is_valid() {
+                println!("invalid: {:?}", r.problems);
+            }
+            for h in &b.healed {
+                println!("healed: {h}");
+            }
+            println!("colours: {:?}", b.colours);
         }
         Err(e) => println!("error: {e}"),
     }

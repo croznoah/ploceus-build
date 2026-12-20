@@ -36,6 +36,8 @@ mod snap;
 mod straighten;
 pub mod step;
 pub mod step_read;
+mod step_fit;
+pub mod step_heal;
 pub mod stl;
 pub mod sweep;
 pub mod text;
