@@ -182,3 +182,22 @@ fn enclosure_with_board_solves_fast_at_auto_resolution() {
     assert!(near(r.watts_out, 2.0, 0.01));
     assert!(ms < 3000, "{ms} ms");
 }
+
+#[test]
+fn motor_mount_hot_spot_feeds_the_softening_check() {
+    // A PLA plate with a 3 W motor face held against one end (motor case at 70 °C) and a
+    // regulator dissipating 0.5 W at the other: the check reads the plate's hottest point.
+    use panda_sim::softening::{self, Load, Verdict};
+    let plate = SolidMesh::cuboid(Vec3::ZERO, v3(60.0, 40.0, 4.0));
+    let mut s = ThermalSetup::new(vec![ThermalPart::new("mount", plate, 0.13)], 25.0);
+    s.boundaries.push(Boundary::Fixed { region: Region::Box { lo: v3(-1.0, 5.0, -1.0), hi: v3(0.01, 35.0, 5.0) }, temp_c: 70.0 });
+    s.sources.push(HeatSource { name: "regulator".into(), part: 0, watts: 0.5, region: Region::Sphere { center: v3(55.0, 20.0, 2.0), radius: 4.0 } });
+    let r = solve(&s, &ThermalOptions::default()).unwrap();
+    assert!(r.converged);
+    let pla = softening::material("PLA").unwrap();
+    let checks = softening::check_solved(&r, &[pla], Load::Light, 10.0);
+    eprintln!("{}\n{}", r.facts().join("\n"), checks[0].message);
+    assert!(r.max_c > 55.0, "{}", r.max_c);
+    assert_eq!(checks[0].verdict, Verdict::Fail);
+    assert!(checks[0].message.contains("`mount` (PLA, lightly loaded)"));
+}
