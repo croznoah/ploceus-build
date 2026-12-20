@@ -597,27 +597,39 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     recheck(ev, file, model);
 }
 
-/// The part a slide joint carries along through the cut whose roof `issue` is (a pin running in
-/// a slot): the cut feature and that part's name. Its box, swept over the joint's travel,
-/// passes through the cut's.
-fn slid_through(ev: &Ev, i: usize, issue: &analyse::Issue, joints: &[crate::motion::Joint], meshes: &[Option<Mesh>]) -> Option<(String, String)> {
+/// A slot (the cut whose roof `issue` is) that a slide joint runs another part along: a pin
+/// carried through a slot, or the part with the slot carried along a fixed rail or rod through
+/// it. The cut feature, the part that runs in the slot, and the part the joint moves. The other
+/// part's box, swept over the joint's travel relative to this one, passes through the cut's.
+fn slid_through(ev: &Ev, i: usize, issue: &analyse::Issue, joints: &[crate::motion::Joint], meshes: &[Option<Mesh>]) -> Option<(String, String, String)> {
     let feature = issue.face.split(['.', '[']).next()?;
     let pm = &ev.parts[i];
     let f = pm.features.iter().find(|f| f.name == feature)?;
     let (lo, hi) = f.extent?;
     for j in joints.iter().filter(|j| j.kind == crate::motion::JointKind::Slide) {
-        for c in std::iter::once(&j.part).chain(j.carries.iter()) {
-            if *c == pm.name {
+        // What the joint moves: its part, what it carries, and what is jointed on those.
+        let mut moving: Vec<&str> = std::iter::once(j.part.as_str()).chain(j.carries.iter().map(|c| c.as_str())).collect();
+        loop {
+            let more: Vec<&str> = joints.iter().filter(|x| x.parent.as_deref().is_some_and(|p| moving.contains(&p))).flat_map(|x| std::iter::once(x.part.as_str()).chain(x.carries.iter().map(|c| c.as_str()))).filter(|n| !moving.contains(n)).collect();
+            if more.is_empty() {
+                break;
+            }
+            moving.extend(more);
+        }
+        // Seen from this part, the others travel the other way when it is the one moved.
+        let moved = moving.contains(&pm.name.as_str());
+        let (r0, r1) = if moved { (-j.range.1, -j.range.0) } else { j.range };
+        for (k, other) in ev.parts.iter().enumerate() {
+            if k == i || moving.contains(&other.name.as_str()) == moved {
                 continue;
             }
-            let Some(k) = ev.parts.iter().position(|p| p.name == *c) else { continue };
             let Some(m) = meshes.get(k).and_then(|m| m.as_ref()) else { continue };
             let Some(first) = m.positions.first() else { continue };
             let (clo, chi) = m.positions.iter().fold((*first, *first), |(a, b), p| (a.min(*p), b.max(*p)));
-            let ends = [j.axis * j.range.0, j.axis * j.range.1];
+            let ends = [j.axis * r0, j.axis * r1];
             let (slo, shi) = (clo + ends[0].min(ends[1]), chi + ends[0].max(ends[1]));
             if (0..3).all(|a| slo[a] < hi[a] - 0.05 && lo[a] + 0.05 < shi[a]) && (0..3).all(|a| clo[a] < hi[a] + 0.5 && lo[a] - 0.5 < chi[a]) {
-                return Some((feature.to_string(), c.clone()));
+                return Some((feature.to_string(), other.name.clone(), j.part.clone()));
             }
         }
     }
@@ -629,7 +641,7 @@ fn slid_through(ev: &Ev, i: usize, issue: &analyse::Issue, joints: &[crate::moti
 /// its own lying that way), or give it a pointed roof; never narrow it or rib it.
 #[allow(clippy::too_many_arguments)]
 fn slot_bridge_fix(ev: &Ev, i: usize, pp: &PartPrint, issue: &analyse::Issue, joints: &[crate::motion::Joint], meshes: &[Option<Mesh>], s: &Settings) -> String {
-    let Some((feature, carried)) = slid_through(ev, i, issue, joints, meshes) else { return String::new() };
+    let Some((feature, carried, mover)) = slid_through(ev, i, issue, joints, meshes) else { return String::new() };
     let pm = &ev.parts[i];
     let span = if let Kind::Bridge { span } = issue.kind { span } else { 0.0 };
     // The sides the part could lie on where this roof is no bridge (and that need no more
@@ -646,7 +658,12 @@ fn slot_bridge_fix(ev: &Ev, i: usize, pp: &PartPrint, issue: &analyse::Issue, jo
     let (ilo, ihi) = (issue.lo, issue.hi);
     let wall = pm.features.iter().find(|f| f.name != feature && !f.summary.starts_with("cut") && !f.summary.contains(" cut ") && f.extent.is_some_and(|(lo, hi)| (0..3).all(|k| lo[k] <= ihi[k] + 0.5 && ilo[k] <= hi[k] + 0.5))).map(|f| f.name.clone());
     let through = pm.feats.iter().find(|x| x.name == feature).and_then(|x| x.instances.first()).map(|x| x.frame.z);
+    // Not where the wall is the part's own first shape (the part itself, so turning it is the
+    // split), or where the slot already stands upright through it lying as it does.
+    let base = pm.features.first().map(|f| f.name.clone());
     let split = match (wall, through) {
+        (Some(w), _) if Some(&w) == base.as_ref() => String::new(),
+        (Some(_), Some(z)) if { let k = (0..3).max_by(|a, b| z[*a].abs().total_cmp(&z[*b].abs())).unwrap_or(2); pp.side.ends_with(["x", "y", "z"][k]) } => String::new(),
         (Some(w), Some(z)) => {
             let k = (0..3).max_by(|a, b| z[*a].abs().total_cmp(&z[*b].abs())).unwrap_or(2);
             let side = format!("-{}", ["x", "y", "z"][k]);
@@ -655,16 +672,19 @@ fn slot_bridge_fix(ev: &Ev, i: usize, pp: &PartPrint, issue: &analyse::Issue, jo
         _ => "split the wall it is cut in into a part of its own lying so the slot is a vertical through-cut; or ".to_string(),
     };
     format!(
-        "`{feature}` is the slot `{carried}` slides along (its slide joint), so narrowing it or a rib across it would stop it: keep the slot and {turn}{split}give its roof a 45 degree point, which over {} mm rises {} mm; else support it in the slicer and clear the slot out for `{carried}` (the material spans {} mm)",
+        "`{feature}` is the slot `{carried}` {} (its slide joint), so narrowing it or a rib across it would stop it: keep the slot and {turn}{split}give its roof a 45 degree point, which over {} mm rises {} mm; else support it in the slicer and clear the slot out for `{carried}` (the material spans {} mm)",
+        if mover == pm.name || mover != carried { format!("runs along as `{mover}` slides") } else { "slides along".to_string() },
         r1(span),
         r1(span / 2.0),
         trim(s.max_bridge)
     )
 }
 
-/// The sharp edges of a body's bed outline lying `rot`: the face beside the bed face rises
-/// steeper than 60 degrees. Each as (end, end, the bed face, the feature of the face beside).
-fn sharp_bed_edges(body: &panda_kernel::Body, m: &Mesh, rot: Rot) -> Vec<(Vec3, Vec3, String, String)> {
+/// The edges of a body's bed outline lying `rot` where the face beside rises steeply: its
+/// normal's height under `steep` (0.5: steeper than 60 degrees, a sharp edge; 0.8: a 45 degree
+/// chamfer too, whose bed edge still flares, only further in). Each as (end, end, the bed face,
+/// the feature of the face beside).
+fn sharp_bed_edges(body: &panda_kernel::Body, m: &Mesh, rot: Rot, steep: f64) -> Vec<(Vec3, Vec3, String, String)> {
     let q: Vec<Vec3> = m.positions.iter().map(|&x| rot.apply(x)).collect();
     let bed = q.iter().map(|v| v.z).fold(f64::MAX, f64::min);
     let on_bed = |t: &[u32; 3]| t.iter().all(|&v| q[v as usize].z < bed + 1e-3);
@@ -690,7 +710,7 @@ fn sharp_bed_edges(body: &panda_kernel::Body, m: &Mesh, rot: Rot) -> Vec<(Vec3, 
             if on_bed(to) && normal(to).z < -0.999 {
                 continue;
             }
-            if normal(to).z.abs() < 0.5 {
+            if normal(to).z.abs() < steep {
                 let fa = &body.faces[m.tri_face[k].ix()].tag;
                 let fb = &body.faces[m.tri_face[o].ix()].tag;
                 sharp.push((m.positions[a as usize], m.positions[b as usize], fa.to_string(), fb.feature.clone()));
@@ -699,6 +719,10 @@ fn sharp_bed_edges(body: &panda_kernel::Body, m: &Mesh, rot: Rot) -> Vec<(Vec3, 
     }
     sharp
 }
+
+/// The bed edges W0755 measures from: the face beside rises steeper than about 37 degrees (a
+/// wall, or a chamfer, which moves the edge in but leaves it flaring).
+const FLARES: f64 = 0.8;
 
 /// One sharp bed edge with another part close beside it (W0755).
 #[derive(Clone, Debug)]
@@ -782,7 +806,7 @@ fn judge(pm: &PartModel, pp: &PartPrint, body: &panda_kernel::Body, trees: &[(us
         return Judged::No;
     }
     let rot = Rot::for_side(&side);
-    let after = foot_hits(&sharp_bed_edges(body, &prep.mesh, rot), trees, reach, rot.up(), &[]);
+    let after = foot_hits(&sharp_bed_edges(body, &prep.mesh, rot, FLARES), trees, reach, rot.up(), &[]);
     if after.is_empty() {
         return Judged::Clears;
     }
@@ -807,6 +831,9 @@ fn feature_line(part: &str, line: &str) -> Option<panda_lang::ast::Feature> {
 enum Foot {
     /// The line, and whether it replaces the line of that name (an earlier chamfer).
     Line(String, bool),
+    /// An earlier chamfer made bigger (the line in its place, and its size as written): its
+    /// own bed edge is left too close.
+    Bigger(String, String),
     /// Every candidate was tried and none clears it.
     None,
     /// The time ran out first.
@@ -827,39 +854,71 @@ fn foot_chamfer(ev: &mut Ev, i: usize, pp: &PartPrint, ast: Option<&panda_lang::
     // Trials are a chamfer on a copy and a fresh mesh, a few tens of ms each: a budget for all.
     let late = || t0.elapsed().as_millis() > 1000;
     let flat = |t: String| t.replace(' ', "");
+    // Chamfers already in the part: their bed edges are among `feats` where too small.
+    let chamfers: Vec<String> = ast.map(|ast| ast.features.iter().filter(|f| matches!(&f.op, panda_lang::ast::FeatureOp::Dress { kind, .. } if kind.name == "chamfer")).map(|f| f.name.name.clone()).collect()).unwrap_or_default();
     let earlier = ast.and_then(|ast| {
         ast.features.iter().enumerate().find_map(|(idx, f)| {
             let panda_lang::ast::FeatureOp::Dress { kind, edges, size, .. } = &f.op else { return None };
-            let ExprKind::Call { callee, args } = &edges.kind else { return None };
-            if kind.name != "chamfer" || crate::expr::render(callee) != "edges" || args.len() != 2 || flat(crate::expr::render(&args[0].value)) != flat(face.to_string()) {
+            if kind.name != "chamfer" {
                 return None;
             }
-            let mut sel: Vec<String> = match &args[1].value.kind {
-                ExprKind::List(v) => v.iter().map(crate::expr::render).collect(),
-                _ => vec![crate::expr::render(&args[1].value)],
+            let on_face = match &edges.kind {
+                ExprKind::Call { callee, args } => crate::expr::render(callee) == "edges" && args.len() == 2 && flat(crate::expr::render(&args[0].value)) == flat(face.to_string()),
+                _ => false,
             };
-            for x in feats {
-                if !sel.contains(x) {
-                    sel.push(x.clone());
-                }
+            let own = feats.contains(&f.name.name);
+            if !on_face && !own {
+                return None;
             }
-            Some((idx, format!("{} = chamfer edges({face}, {}) {}", f.name.name, list(&sel), crate::expr::render(size))))
+            let pick = match &edges.kind {
+                ExprKind::Call { args, .. } if on_face => {
+                    let mut sel: Vec<String> = match &args[1].value.kind {
+                        ExprKind::List(v) => v.iter().map(crate::expr::render).collect(),
+                        _ => vec![crate::expr::render(&args[1].value)],
+                    };
+                    for x in feats {
+                        if !sel.contains(x) && !chamfers.contains(x) {
+                            sel.push(x.clone());
+                        }
+                    }
+                    format!("edges({face}, {})", list(&sel))
+                }
+                _ => crate::expr::render(edges),
+            };
+            let size = crate::expr::render(size);
+            Some((idx, f.name.name.clone(), pick, size.parse::<f64>().ok(), size, own))
         })
     });
-    if let (Some(ast), Some((idx, line))) = (ast, earlier)
-        && let Some(feat) = feature_line(&pp.part, &line)
-    {
-        // The whole part rebuilt with that line in place of the earlier one.
-        let mut whole = ast.clone();
-        whole.features[idx] = feat;
-        let n = ev.diags.len();
-        let copy = ev.part(&whole);
-        ev.diags.truncate(n);
-        if let Some(body) = copy.body.as_ref().filter(|_| copy.failed.is_empty())
-            && panda_kernel::validate(body).is_valid()
-            && matches!(judge(&ev.parts[i], pp, body, trees, reach, &[face.to_string()], before, loads), Judged::Clears)
-        {
-            return Foot::Line(line, true);
+    if let (Some(ast), Some((idx, was, pick, at, size, own))) = (ast, earlier) {
+        // That line as it is taking the new edges, then (where its own edge is what binds, or
+        // that is not enough) bigger.
+        let mut tries: Vec<String> = Vec::new();
+        if !own {
+            tries.push(size.clone());
+        }
+        for x in sizes {
+            if at.is_none_or(|a| *x > a + 1e-9) {
+                tries.push(trim(*x));
+            }
+        }
+        for t in &tries {
+            if late() {
+                return Foot::Late;
+            }
+            let line = format!("{was} = chamfer {pick} {t}");
+            let Some(feat) = feature_line(&pp.part, &line) else { continue };
+            // The whole part rebuilt with that line in place of the earlier one.
+            let mut whole = ast.clone();
+            whole.features[idx] = feat;
+            let n = ev.diags.len();
+            let copy = ev.part(&whole);
+            ev.diags.truncate(n);
+            if let Some(body) = copy.body.as_ref().filter(|_| copy.failed.is_empty())
+                && panda_kernel::validate(body).is_valid()
+                && matches!(judge(&ev.parts[i], pp, body, trees, reach, &[face.to_string()], before, loads), Judged::Clears)
+            {
+                return if *t == size { Foot::Line(line, true) } else { Foot::Bigger(line, size) };
+            }
         }
     }
     let mut picks: Vec<(Vec<String>, String)> = vec![(vec![face.to_string()], format!("edges({face}, {})", list(feats))), (vec![face.to_string()], format!("{face}.edges"))];
@@ -917,8 +976,11 @@ fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>],
     let m = &prep.mesh;
     let rot = pp.rot();
     let up = rot.up();
-    let sharp = sharp_bed_edges(ev.parts[i].body.as_ref().unwrap(), m, rot);
-    if sharp.is_empty() {
+    let sharp = sharp_bed_edges(ev.parts[i].body.as_ref().unwrap(), m, rot, 0.5);
+    // Beside another part, a chamfered bed edge flares too, from where the chamfer leaves it:
+    // the gap is measured from there, so a chamfer too small to clear it still warns.
+    let flares = sharp_bed_edges(ev.parts[i].body.as_ref().unwrap(), m, rot, FLARES);
+    if flares.is_empty() {
         return out;
     }
     let size = (2.0 * p.layer).max(0.4);
@@ -972,7 +1034,7 @@ fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>],
         }
         trees.push((j, crate::TriTree::new(mj)));
     }
-    let hits = foot_hits(&sharp, &trees, reach, up, &done);
+    let hits = foot_hits(&flares, &trees, reach, up, &done);
     let mut faces: Vec<String> = Vec::new();
     for h in &hits {
         if !faces.contains(&h.face) {
@@ -1014,6 +1076,10 @@ fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>],
                     Foot::Line(line, true) => {
                         let was = line.split(" =").next().unwrap_or("");
                         format!("chamfer the bottom {edges} with the earlier chamfer on `{name}`, in one line (a second chamfer meets it at the corners): `{line}` in place of `{was}`'s line")
+                    }
+                    Foot::Bigger(line, size) => {
+                        let was = line.split(" =").next().unwrap_or("");
+                        format!("the earlier chamfer `{was}` ({size} mm) moves the bed edge in too little for this gap: make it bigger, `{line}` in place of `{was}`'s line")
                     }
                     Foot::Late => format!("chamfer the bottom {edges}, e.g. `{foot} = chamfer edges({name}, {}) {}` as the part's last line, or widen the gap to {} mm or more", if feats.len() == 1 { feats[0].clone() } else { format!("[{}]", feats.join(", ")) }, trim(size), mm(squash + margin)),
                     Foot::None => {

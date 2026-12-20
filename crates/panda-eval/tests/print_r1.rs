@@ -131,3 +131,30 @@ fn a_bridge_over_a_slot_a_pin_slides_in_is_not_told_to_narrow_it() {
     let w = m.diags.iter().find(|d| d.code == "W0752").unwrap_or_else(|| panic!("{}", digest(&m, &still, "t.panda")));
     assert!(w.fix.as_deref().unwrap().contains("ribs under it"), "{:?}", w.fix);
 }
+
+#[test]
+fn a_chamfer_too_small_for_the_gap_still_warns_and_is_made_bigger() {
+    // A 0.1 mm chamfer moves the bed edge 0.15 mm off the wall: the first layer still flares
+    // into it, so W0755 stays, and the fix makes that chamfer bigger in its own line.
+    let src = "part wall reference {\n  w = box(40, 10, h: 30) at {x: 0, y: 5, z: 0}\n}\npart clip material PLA print: -z {\n  c = box(40, 5, h: 10) at {x: 0, y: -2.55, z: 0}\n  f1 = chamfer edges(c.bottom, c) 0.1\n}\n";
+    let m = verified(src);
+    let w = m.diags.iter().find(|d| d.code == "W0755").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.panda")));
+    assert!(w.message.contains("`wall` is 0.15 mm beside it"), "{}", w.message);
+    let fix = w.fix.clone().unwrap();
+    assert!(fix.contains(&format!("`f1 = chamfer edges(c.bottom, c) 0.4`{BUILDS}")) && fix.contains("in place of `f1`'s line"), "{fix}");
+    offered_clears(&m, src, "W0755");
+}
+
+#[test]
+fn a_slot_carried_along_a_fixed_rail_is_not_told_to_narrow_it() {
+    // The slot is in the part that moves: the fixed rail runs through its channel, so a rib
+    // across the channel would stop it just the same.
+    let src = "part rail print: -z {\n  r = box(120, 24, h: 6)\n}\npart carriage print: -z {\n  block = box(30, 32, h: 14) at {x: 0, y: 0, z: -1}\n  channel = cut box(30, 24.8, h: 7) at {x: 0, y: 0, z: -1}\n}\nassembly {\n  carriage slide +x range [-30, 40]\n}\n";
+    let m = evaluate(src);
+    let w = m.diags.iter().find(|d| d.code == "W0752").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.panda")));
+    let fix = w.fix.clone().unwrap();
+    assert!(!fix.contains("narrow the opening") && !fix.contains("add a rib") && !fix.contains("ribs under it"), "{fix}");
+    assert!(fix.contains("`channel` is the slot `rail` runs along as `carriage` slides"), "{fix}");
+    // The part itself is the wall: no split of it into a part of its own.
+    assert!(!fix.contains("split `block`"), "{fix}");
+}
