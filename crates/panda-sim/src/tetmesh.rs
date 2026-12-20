@@ -59,6 +59,169 @@ pub fn insphere(a: P3, b: P3, c: P3, d: P3, e: P3) -> f64 {
     -m
 }
 
+/// Exact signs for the Delaunay predicates. A floating-point evaluation is trusted when its
+/// magnitude clears a forward error bound; otherwise the determinant is recomputed exactly
+/// with floating-point expansions (Shewchuk's arithmetic: sums of non-overlapping doubles),
+/// so near-degenerate inputs (coplanar facets, cospherical lattices) get the true sign.
+mod exact {
+    use super::P3;
+
+    #[inline]
+    fn two_sum(a: f64, b: f64) -> (f64, f64) {
+        let x = a + b;
+        let bv = x - a;
+        let av = x - bv;
+        (x, (a - av) + (b - bv))
+    }
+
+    #[inline]
+    fn two_prod(a: f64, b: f64) -> (f64, f64) {
+        let x = a * b;
+        (x, a.mul_add(b, -x))
+    }
+
+    /// Expansion: components non-overlapping, increasing magnitude, no zeros.
+    type E = Vec<f64>;
+
+    fn grow(e: &E, b: f64) -> E {
+        let mut out = Vec::with_capacity(e.len() + 1);
+        let mut q = b;
+        for &c in e {
+            let (x, y) = two_sum(q, c);
+            if y != 0.0 {
+                out.push(y);
+            }
+            q = x;
+        }
+        if q != 0.0 {
+            out.push(q);
+        }
+        out
+    }
+
+    fn add(a: &E, b: &E) -> E {
+        let mut out = a.clone();
+        for &c in b {
+            out = grow(&out, c);
+        }
+        out
+    }
+
+    fn neg(a: &E) -> E {
+        a.iter().map(|x| -x).collect()
+    }
+
+    fn scale(e: &E, b: f64) -> E {
+        let mut out = Vec::with_capacity(2 * e.len());
+        let mut q = 0.0;
+        let mut first = true;
+        for &c in e {
+            let (p1, p0) = two_prod(c, b);
+            if first {
+                if p0 != 0.0 {
+                    out.push(p0);
+                }
+                q = p1;
+                first = false;
+                continue;
+            }
+            let (s, h) = two_sum(q, p0);
+            if h != 0.0 {
+                out.push(h);
+            }
+            let (x, h2) = two_sum(p1, s);
+            if h2 != 0.0 {
+                out.push(h2);
+            }
+            q = x;
+        }
+        if q != 0.0 {
+            out.push(q);
+        }
+        out
+    }
+
+    fn mul(a: &E, b: &E) -> E {
+        let mut out: E = Vec::new();
+        for &c in b {
+            out = add(&out, &scale(a, c));
+        }
+        out
+    }
+
+    fn diff(a: f64, b: f64) -> E {
+        let (x, y) = two_sum(a, -b);
+        let mut e = Vec::with_capacity(2);
+        if y != 0.0 {
+            e.push(y);
+        }
+        if x != 0.0 {
+            e.push(x);
+        }
+        e
+    }
+
+    fn sign(e: &E) -> f64 {
+        e.last().map_or(0.0, |x| x.signum())
+    }
+
+    fn det3(u: &[E; 3], v: &[E; 3], w: &[E; 3]) -> E {
+        let c0 = add(&mul(&v[1], &w[2]), &neg(&mul(&v[2], &w[1])));
+        let c1 = add(&mul(&v[2], &w[0]), &neg(&mul(&v[0], &w[2])));
+        let c2 = add(&mul(&v[0], &w[1]), &neg(&mul(&v[1], &w[0])));
+        add(&add(&mul(&u[0], &c0), &mul(&u[1], &c1)), &mul(&u[2], &c2))
+    }
+
+    fn rel(p: P3, o: P3) -> [E; 3] {
+        [diff(p[0], o[0]), diff(p[1], o[1]), diff(p[2], o[2])]
+    }
+
+    /// Sign of orient(a, b, c, d), exactly.
+    pub fn orient_sign(a: P3, b: P3, c: P3, d: P3) -> f64 {
+        sign(&det3(&rel(b, a), &rel(c, a), &rel(d, a)))
+    }
+
+    /// Sign of insphere(a, b, c, d, e), exactly.
+    pub fn insphere_sign(a: P3, b: P3, c: P3, d: P3, e: P3) -> f64 {
+        let r = [rel(a, e), rel(b, e), rel(c, e), rel(d, e)];
+        let lift = |p: &[E; 3]| add(&add(&mul(&p[0], &p[0]), &mul(&p[1], &p[1])), &mul(&p[2], &p[2]));
+        let l: Vec<E> = r.iter().map(lift).collect();
+        let m = add(
+            &add(&neg(&mul(&l[0], &det3(&r[1], &r[2], &r[3]))), &mul(&l[1], &det3(&r[0], &r[2], &r[3]))),
+            &add(&neg(&mul(&l[2], &det3(&r[0], &r[1], &r[3]))), &mul(&l[3], &det3(&r[0], &r[1], &r[2]))),
+        );
+        -sign(&m)
+    }
+}
+
+/// orient() with a guaranteed sign: the float value when it is certain, otherwise the exact
+/// sign times the smallest positive double (or 0 for exactly coplanar points).
+pub fn orient_robust(a: P3, b: P3, c: P3, d: P3) -> f64 {
+    let (u, v, w) = (sub(b, a), sub(c, a), sub(d, a));
+    let det = orient(a, b, c, d);
+    let perm = u[0].abs() * (v[1] * w[2]).abs().max((v[2] * w[1]).abs()) * 2.0
+        + u[1].abs() * (v[0] * w[2]).abs().max((v[2] * w[0]).abs()) * 2.0
+        + u[2].abs() * (v[0] * w[1]).abs().max((v[1] * w[0]).abs()) * 2.0;
+    if det.abs() > 1e-14 * perm {
+        return det;
+    }
+    exact::orient_sign(a, b, c, d) * f64::MIN_POSITIVE
+}
+
+/// insphere() with a guaranteed sign, as orient_robust.
+pub fn insphere_robust(a: P3, b: P3, c: P3, d: P3, e: P3) -> f64 {
+    let det = insphere(a, b, c, d, e);
+    let (a1, b1, c1, d1) = (sub(a, e), sub(b, e), sub(c, e), sub(d, e));
+    let n = |p: P3| p[0].abs().max(p[1].abs()).max(p[2].abs());
+    let (na, nb, nc, nd) = (n(a1), n(b1), n(c1), n(d1));
+    // every term is a lifted length times a 3x3 determinant of the other three
+    let perm = 6.0 * 3.0 * (na * na * nb * nc * nd + nb * nb * na * nc * nd + nc * nc * na * nb * nd + nd * nd * na * nb * nc) * 6.0;
+    if det.abs() > 1e-13 * perm {
+        return det;
+    }
+    exact::insphere_sign(a, b, c, d, e) * f64::MIN_POSITIVE
+}
+
 /// Volume of a tetrahedron (signed).
 pub fn tet_volume(a: P3, b: P3, c: P3, d: P3) -> f64 {
     orient(a, b, c, d) / 6.0
@@ -255,7 +418,7 @@ pub struct TetMeshOptions {
 
 impl Default for TetMeshOptions {
     fn default() -> Self {
-        TetMeshOptions { max_tets: 2_000_000, max_rounds: 6 }
+        TetMeshOptions { max_tets: 2_000_000, max_rounds: 12 }
     }
 }
 
@@ -592,6 +755,11 @@ impl SurfMesh {
 
     /// Split edge (a, b) at its midpoint. Returns the new vertex.
     fn split(&mut self, a: u32, b: u32) -> Option<u32> {
+        self.split_at(a, b, 0.5)
+    }
+
+    /// Split edge a-b at the point a + s (b - a).
+    fn split_at(&mut self, a: u32, b: u32, s: f64) -> Option<u32> {
         let key = ekey(a, b);
         let [t0, t1] = *self.edges.get(&key)?;
         if t1 == u32::MAX {
@@ -602,7 +770,8 @@ impl SurfMesh {
         let c = self.apex(ta, a, b)?;
         let d = self.apex(tb, b, a)?;
         let m = self.pts.len() as u32;
-        self.pts.push(mid(self.pts[a as usize], self.pts[b as usize]));
+        let (pa, pb) = (self.pts[a as usize], self.pts[b as usize]);
+        self.pts.push(add(pa, scale(sub(pb, pa), s)));
         let t3 = self.tris.len() as u32;
         let t4 = t3 + 1;
         self.tris[ta as usize] = [a, m, c];
@@ -818,6 +987,142 @@ impl SurfMesh {
         *self = SurfMesh::new(pts2, tris);
     }
 
+    /// Move each vertex made by refinement a little within its facet (or along its crease),
+    /// deterministically. Refinement splits at midpoints, so parallel faces get mirror-image
+    /// vertex patterns; four such vertices are cospherical and Delaunay would join them into
+    /// a flat element through the interior. A shift of 4% of the shortest incident edge
+    /// breaks the symmetry without changing the surface.
+    fn jitter(&mut self, n_input: usize) {
+        let mut vt: Vec<Vec<u32>> = vec![Vec::new(); self.pts.len()];
+        for (t, f) in self.tris.iter().enumerate() {
+            for &x in f {
+                vt[x as usize].push(t as u32);
+            }
+        }
+        for x in n_input..self.pts.len() {
+            let inc = &vt[x];
+            if inc.is_empty() {
+                continue;
+            }
+            let normals: Vec<P3> = inc.iter().map(|&t| unit(self.normal(t))).collect();
+            let mut distinct: Vec<P3> = Vec::new();
+            for n in &normals {
+                if !distinct.iter().any(|m| dot3(*m, *n) > 1.0 - 1e-12) {
+                    distinct.push(*n);
+                }
+            }
+            let mut emin = f64::INFINITY;
+            for &t in inc {
+                for &y in &self.tris[t as usize] {
+                    if y as usize != x {
+                        emin = emin.min(dist(self.pts[y as usize], self.pts[x]));
+                    }
+                }
+            }
+            // a deterministic pseudo-random direction per vertex
+            let mut s = (x as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xd1b5_4a32_d192_ed03;
+            let mut r = [0.0; 3];
+            for k in 0..3 {
+                s ^= s >> 31;
+                s = s.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                s ^= s >> 27;
+                r[k] = (s >> 11) as f64 / (1u64 << 53) as f64 - 0.5;
+            }
+            let dir = match distinct.len() {
+                1 => {
+                    let n = distinct[0];
+                    sub(r, scale(n, dot3(r, n)))
+                }
+                2 => {
+                    let e = unit(cross(distinct[0], distinct[1]));
+                    scale(e, if dot3(r, e) >= 0.0 { 1.0 } else { -1.0 })
+                }
+                _ => continue,
+            };
+            let l = norm(dir);
+            if l == 0.0 || !emin.is_finite() {
+                continue;
+            }
+            let p0 = self.pts[x];
+            self.pts[x] = add(p0, scale(dir, 0.04 * emin / l));
+            // keep every incident triangle facing the same way and not much thinner
+            let ok = inc.iter().zip(&normals).all(|(&t, n0)| {
+                let n = self.normal(t);
+                dot3(unit(n), *n0) > 0.999
+            });
+            if !ok {
+                self.pts[x] = p0;
+            }
+        }
+    }
+
+    /// Split crease edges (between faces that are not coplanar) whose opposite angle in
+    /// either face is 90 degrees or more. Such an edge is not Gabriel: no empty sphere passes
+    /// through it, so the volume mesh could not contain it.
+    /// Each such edge is split at the foot of the perpendicular from the obtuse apex, which
+    /// leaves two right triangles there and makes the opposite angles across the crease only
+    /// smaller, so the process ends.
+    fn protect_creases(&mut self, cap: usize) {
+        let cap = cap.min(4 * self.pts.len() + 1000);
+        for _ in 0..30 {
+            let mut todo = Vec::new();
+            for (&(a, b), &[t0, t1]) in &self.edges {
+                if t1 == u32::MAX {
+                    continue;
+                }
+                let (n1, n2) = (self.normal(t0), self.normal(t1));
+                let (l1, l2) = (norm(n1), norm(n2));
+                if l1 == 0.0 || l2 == 0.0 || dot3(n1, n2) >= (1.0 - 1e-12) * l1 * l2 {
+                    continue;
+                }
+                let pa = self.pts[a as usize];
+                let pb = self.pts[b as usize];
+                let ab = sub(pb, pa);
+                let l2ab = dot3(ab, ab);
+                // the most obtuse apex decides where to cut
+                let apex: Vec<P3> = [t0, t1].iter().map(|&t| self.pts[*self.tris[t as usize].iter().find(|&&x| x != a && x != b).unwrap() as usize]).collect();
+                let mut best: Option<(f64, f64)> = None;
+                for &pc in &apex {
+                    let (ca, cb) = (sub(pa, pc), sub(pb, pc));
+                    let cosc = dot3(ca, cb) / (norm(ca) * norm(cb)).max(1e-300);
+                    if cosc < -1e-6 && best.map_or(true, |(bc, _)| cosc < bc) {
+                        let s = dot3(sub(pc, pa), ab) / l2ab;
+                        best = Some((cosc, s));
+                    }
+                }
+                if let Some((_, s)) = best {
+                    // the new point must stay clear of both apexes and both ends
+                    let clear = |s: f64| (0.1..=0.9).contains(&s) && apex.iter().all(|&q| {
+                        let d = dist(add(pa, scale(ab, s)), q);
+                        d * d >= 0.01 * l2ab
+                    });
+                    let s = if clear(s) { Some(s) } else if clear(0.5) { Some(0.5) } else { None };
+                    if let Some(s) = s {
+                        todo.push((l2ab, a, b, s));
+                    }
+                }
+            }
+            if todo.is_empty() || self.pts.len() > cap {
+                break;
+            }
+            todo.sort_by(|x, y| y.0.partial_cmp(&x.0).unwrap().then((x.1, x.2).cmp(&(y.1, y.2))));
+            // one split per triangle per pass: a split changes the apexes the others were
+            // computed with
+            let mut touched = vec![false; self.tris.len()];
+            for (_, a, b, s) in todo {
+                let Some(&[t0, t1]) = self.edges.get(&ekey(a, b)) else { continue };
+                if touched[t0 as usize] || touched[t1 as usize] {
+                    continue;
+                }
+                touched[t0 as usize] = true;
+                touched[t1 as usize] = true;
+                // orientation of s is relative to (a, b) as stored in the key
+                self.split_at(a, b, s);
+            }
+            self.flip_all();
+        }
+    }
+
     /// Split every edge longer than the size field allows, longest first.
     fn refine(&mut self, size: &SizeGrid, cap: usize) {
         loop {
@@ -919,7 +1224,7 @@ impl Delaunay {
         let v = self.tets[t as usize];
         let mut pp = [self.p(v[0]), self.p(v[1]), self.p(v[2]), self.p(v[3])];
         pp[i] = q;
-        orient(pp[0], pp[1], pp[2], pp[3])
+        orient_robust(pp[0], pp[1], pp[2], pp[3])
     }
 
     fn locate(&self, q: P3) -> u32 {
@@ -965,9 +1270,14 @@ impl Delaunay {
         best.0
     }
 
+    #[inline]
+    fn visible(&self, t: u32, i: usize, q: P3) -> bool {
+        self.orient_rep(t, i, q) > 0.0
+    }
+
     fn conflict(&self, t: u32, q: P3) -> bool {
         let v = self.tets[t as usize];
-        insphere(self.p(v[0]), self.p(v[1]), self.p(v[2]), self.p(v[3]), q) > 0.0
+        insphere_robust(self.p(v[0]), self.p(v[1]), self.p(v[2]), self.p(v[3]), q) > 0.0
     }
 
     fn alloc(&mut self, v: [u32; 4]) -> u32 {
@@ -995,6 +1305,16 @@ impl Delaunay {
                 return Some(vi);
             }
         }
+        // First try the usual repair (shrink the cavity until q sees every boundary face);
+        // if that fails, for instance because q landed in a flat tetrahedron, grow it across
+        // the faces q does not see instead.
+        if let Some(k) = self.insert_from(t0, q, false) {
+            return Some(k);
+        }
+        self.insert_from(t0, q, true)
+    }
+
+    fn insert_from(&mut self, t0: u32, q: P3, expand: bool) -> Option<u32> {
         // grow cavity
         self.cur = self.cur.wrapping_add(2);
         if self.cur < 2 {
@@ -1023,7 +1343,9 @@ impl Delaunay {
             }
         }
         // repair: every boundary face must see q
-        for _round in 0..50 {
+        // each round moves one tet in or out; allow enough for a big cavity
+        let max_rounds = 50 + 3 * self.cavity.len();
+        for _round in 0..max_rounds {
             let mut bad: Option<(u32, usize)> = None;
             'outer: for &t in &self.cavity {
                 if self.stamp[t as usize] != incav {
@@ -1032,14 +1354,14 @@ impl Delaunay {
                 for i in 0..4 {
                     let n = self.nbr[t as usize][i];
                     let inside = n != NONE && self.stamp[n as usize] == incav;
-                    if !inside && self.orient_rep(t, i, q) <= 0.0 {
+                    if !inside && !self.visible(t, i, q) {
                         bad = Some((t, i));
                         break 'outer;
                     }
                 }
             }
             let Some((t, i)) = bad else { break };
-            if t == t0 {
+            if t == t0 || expand {
                 // q on/over a face of its own tet: take the neighbour in
                 let n = self.nbr[t as usize][i];
                 if n == NONE {
@@ -1068,17 +1390,20 @@ impl Delaunay {
                 }
             }
             self.cavity.retain(|&c| self.stamp[c as usize] == incav);
-            if _round == 49 {
+            if _round + 1 == max_rounds {
                 return None;
             }
         }
         self.cavity.retain(|&c| self.stamp[c as usize] == incav);
+        if self.cavity.is_empty() {
+            return None;
+        }
         // final verification
         for &t in &self.cavity {
             for i in 0..4 {
                 let n = self.nbr[t as usize][i];
                 let inside = n != NONE && self.stamp[n as usize] == incav;
-                if !inside && self.orient_rep(t, i, q) <= 0.0 {
+                if !inside && !self.visible(t, i, q) {
                     return None;
                 }
             }
@@ -1285,7 +1610,7 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
         }
     }
     let scale_len = norm(sub(hi, lo));
-    let size = &surface_adapted(size, &vertices, &triangles, lo, hi);
+    let size = &surface_adapted(size, &vertices, &triangles, lo, hi, &index);
     let hmean2 = {
         let n = size.vals.len() as f64;
         (size.vals.iter().map(|h| 1.0 / (h * h * h)).sum::<f64>() / n).powf(-1.0 / 3.0)
@@ -1304,12 +1629,20 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
         surf.flip_all();
         surf.refine(size, cap);
     }
+    surf.protect_creases(cap);
+    surf.jitter(n_input);
     let mut interior = interior_points(&index, lo, hi, size, cap);
     let mut rounds = 0;
     loop {
         let res = build_once(&surf, &interior, &index, lo, hi, scale_len);
         let (mut mesh, uncovered, off_faces) = res;
         let done = uncovered.is_empty() && off_faces.is_empty();
+        if std::env::var_os("PANDA_SIM_DEBUG").is_some() {
+            eprintln!("  mesh round {rounds}: {} uncovered surface triangles, {} off-surface faces, {} tets", uncovered.len(), off_faces.len(), mesh.tets.len());
+            for c in off_faces.iter().take(3) {
+                eprintln!("    off face at {c:?}, surface distance {:.3e}", index.distance(*c));
+            }
+        }
         if done || rounds >= opts.max_rounds {
             let vol: f64 = mesh.tets.iter().map(|t| tet_volume(mesh.points[t[0] as usize], mesh.points[t[1] as usize], mesh.points[t[2] as usize], mesh.points[t[3] as usize])).sum();
             let verr = (vol - svol).abs() / svol;
@@ -1345,6 +1678,7 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
         }
         trouble.extend(off_faces.iter().copied());
         surf.flip_all();
+        surf.protect_creases(cap);
         if !trouble.is_empty() {
             interior.retain(|&q| {
                 let h = size.at(q);
@@ -1357,7 +1691,7 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
 /// The caller's size field, lowered near finely tessellated parts of the surface so surface
 /// triangles can be made near-equilateral (a 0.2 mm wide facet next to 2 mm elements would
 /// force flat tetrahedra), then graded smoothly.
-fn surface_adapted(size: &SizeGrid, v: &[P3], t: &[[u32; 3]], lo: P3, hi: P3) -> SizeGrid {
+fn surface_adapted(size: &SizeGrid, v: &[P3], t: &[[u32; 3]], lo: P3, hi: P3, index: &TriIndex) -> SizeGrid {
     let hmax = size.vals.iter().copied().fold(0.0f64, f64::max);
     let mut g = if size.vals.len() == 1 {
         let ext = sub(hi, lo);
@@ -1384,10 +1718,54 @@ fn surface_adapted(size: &SizeGrid, v: &[P3], t: &[[u32; 3]], lo: P3, hi: P3) ->
             changed = true;
         }
     }
+    // walls thinner than the size: at least about one element through the wall
+    let stride = (t.len() / 6000).max(1);
+    for f in t.iter().step_by(stride) {
+        let (a, b, c) = (v[f[0] as usize], v[f[1] as usize], v[f[2] as usize]);
+        let nrm = unit(cross(sub(b, a), sub(c, a)));
+        let cen = scale(add(add(a, b), c), 1.0 / 3.0);
+        let h = g.at(cen);
+        if let Some(th) = wall_thickness(index, cen, nrm, 1.5 * h) {
+            let target = th.max(floor);
+            if target < h {
+                g.refine_ball(cen, 0.5 * dist(a, b).max(dist(b, c)).max(dist(c, a)), target);
+                changed = true;
+            }
+        }
+    }
     if changed {
         g.limit_gradation(0.3);
     }
     g
+}
+
+/// Distance from surface point `p` (outward normal `n`) through the solid to the other side,
+/// if it is less than `limit`.
+fn wall_thickness(index: &TriIndex, p: P3, n: P3, limit: f64) -> Option<f64> {
+    let at = |s: f64| index.inside(sub(p, scale(n, s)));
+    let mut lo = limit * 1e-3;
+    if !at(lo) {
+        return None; // grazing a sharp edge: no reading
+    }
+    let mut hi = None;
+    for f in [0.125, 0.25, 0.5, 0.75, 1.0] {
+        let s = f * limit;
+        if !at(s) {
+            hi = Some(s);
+            break;
+        }
+        lo = s;
+    }
+    let mut hi = hi?;
+    for _ in 0..5 {
+        let m = 0.5 * (lo + hi);
+        if at(m) {
+            lo = m;
+        } else {
+            hi = m;
+        }
+    }
+    Some(0.5 * (lo + hi))
 }
 
 /// Merge vertices that are exactly equal, and drop degenerate triangles that result.
@@ -1415,17 +1793,45 @@ fn weld(v: &[P3], t: &[[u32; 3]]) -> (Vec<P3>, Vec<[u32; 3]>) {
 /// the boundary, and centroids of boundary faces that do not lie on the surface.
 fn build_once(surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3, scale_len: f64) -> (TetMesh, Vec<u32>, Vec<P3>) {
     let ns = surf.pts.len();
+    // Surface points go in creation order: every split point comes after the two ends of the
+    // edge it split, so no tetrahedron can join three points of one straight edge (which
+    // floating point would otherwise allow as a flat element). Interior points follow in
+    // Morton order.
     let mut all: Vec<(P3, u32)> = surf.pts.iter().copied().enumerate().map(|(i, p)| (p, i as u32)).collect();
-    all.extend(interior.iter().enumerate().map(|(i, &p)| (p, (ns + i) as u32)));
-    morton_sort(&mut all, lo, hi);
+    let mut inner: Vec<(P3, u32)> = interior.iter().enumerate().map(|(i, &p)| (p, (ns + i) as u32)).collect();
+    morton_sort(&mut inner, lo, hi);
+    all.extend(inner);
     let mut dt = Delaunay::new(lo, hi);
     dt.n_super_start = 0;
     let mut id_of = vec![NONE; ns + interior.len()];
     let dup = scale_len * 1e-10;
+    let mut failed = 0;
     for &(p, i) in &all {
         if let Some(k) = dt.insert(p, dup) {
             id_of[i as usize] = k;
+        } else if (i as usize) < ns {
+            // A surface point whose cavity could not be made valid in floating point (it sits
+            // exactly on a plane of cospherical or coplanar points). Move it off the
+            // degeneracy by far less than the conformity tolerance and try again.
+            let mut seed = 0x9e37_79b9_7f4a_7c15u64 ^ i as u64;
+            for attempt in 1..=8 {
+                let d = [0, 1, 2].map(|_| {
+                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    (seed >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+                });
+                let q = add(p, scale(d, scale_len * 1e-10 * attempt as f64));
+                if let Some(k) = dt.insert(q, dup * 1e-3) {
+                    id_of[i as usize] = k;
+                    break;
+                }
+            }
+            if id_of[i as usize] == NONE {
+                failed += 1;
+            }
         }
+    }
+    if failed > 0 && std::env::var_os("PANDA_SIM_DEBUG").is_some() {
+        eprintln!("    {failed} surface points could not be inserted");
     }
     let mut dt_is_surf = vec![false; dt.pts.len()];
     for &k in &id_of[..ns] {
@@ -1445,6 +1851,7 @@ fn build_once(surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3
         let c = scale(add(add(dt.p(v[0]), dt.p(v[1])), add(dt.p(v[2]), dt.p(v[3]))), 0.25);
         keep[t as usize] = index.inside(c);
     }
+    repair_classification(&dt, &mut keep, &dt_is_surf, index, scale_len);
     // compact
     let mut newid = vec![NONE; dt.pts.len()];
     let mut points = Vec::new();
@@ -1483,7 +1890,11 @@ fn build_once(surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3
             }
             let f = FACE[i].map(|k| v[k]);
             let (a, b, c) = (dt.p(f[0]), dt.p(f[1]), dt.p(f[2]));
-            let nrm = unit(cross(sub(b, a), sub(c, a)));
+            let cr = cross(sub(b, a), sub(c, a));
+            if norm(cr) <= 1e-9 * dot3(sub(b, a), sub(b, a)).max(dot3(sub(c, a), sub(c, a))) && index.distance(scale(add(add(a, b), c), 1.0 / 3.0)) <= tol {
+                continue; // zero-area face on the surface: carries no load, maps to nothing
+            }
+            let nrm = unit(cr);
             let cen = scale(add(add(a, b), c), 1.0 / 3.0);
             let pen = |ti: u32| (1.0 - dot3(index.normals[ti as usize], nrm)).max(0.0) * scale_len * 1e-3;
             let (src, d, _) = index.nearest_by(cen, &pen);
@@ -1512,7 +1923,10 @@ fn build_once(surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3
         let (a, b, c) = (surf.pts[f[0] as usize], surf.pts[f[1] as usize], surf.pts[f[2] as usize]);
         let cen = scale(add(add(a, b), c), 1.0 / 3.0);
         let nrm = unit(cross(sub(b, a), sub(c, a)));
-        if !bgrid.covers(cen, nrm, &boundary, &points, tol) {
+        // the triangle is not a face itself: it must be tiled by coplanar faces, so its
+        // centre and edge midpoints must all be covered
+        let samples = [cen, mid(a, b), mid(b, c), mid(c, a)];
+        if !samples.iter().all(|&q| bgrid.covers(q, nrm, &boundary, &points, tol)) {
             uncovered.push(ti as u32);
         }
     }
@@ -1528,6 +1942,118 @@ fn build_once(surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3
     let surface_points = (0..ns).filter(|&i| id_of[i] != NONE && newid[id_of[i] as usize] != NONE).count();
     let stats = MeshStats { tets: tets.len(), points: points.len(), surface_points, min_dihedral_deg: min_dih, poor_tets: poor, ..Default::default() };
     (TetMesh { points, tets, boundary, stats }, uncovered, off_faces)
+}
+
+/// Local fixes to the inside/outside split: a tetrahedron is moved to the other side when
+/// every face that would then be on the boundary lies on the input surface facing outward.
+/// This settles tetrahedra across concave facet creases (whose centroid sits a sagitta away
+/// from the surface) and flat tetrahedra lying on a facet. Each move strictly lowers the
+/// number of boundary faces off the surface, so it ends.
+fn repair_classification(dt: &Delaunay, keep: &mut [bool], is_surf: &[bool], index: &TriIndex, scale_len: f64) {
+    const FACE: [[usize; 3]; 4] = [[1, 2, 3], [0, 3, 2], [0, 1, 3], [0, 2, 1]];
+    let tol = scale_len * 1e-7;
+    let is_super = |t: u32| dt.tets[t as usize].iter().any(|&x| x < 4);
+    // face i of tet t, oriented outward from t
+    let face = |t: u32, i: usize| FACE[i].map(|k| dt.tets[t as usize][k]);
+    let good = |f: [u32; 3]| -> bool {
+        if !f.iter().all(|&x| is_surf[x as usize]) {
+            return false;
+        }
+        let (a, b, c) = (dt.p(f[0]), dt.p(f[1]), dt.p(f[2]));
+        let cr = cross(sub(b, a), sub(c, a));
+        let l2 = dot3(sub(b, a), sub(b, a)).max(dot3(sub(c, a), sub(c, a)));
+        let cen = scale(add(add(a, b), c), 1.0 / 3.0);
+        if norm(cr) <= 1e-9 * l2 {
+            // a zero-area face (three points on a line): harmless if it lies on the surface
+            return index.distance(cen) <= tol;
+        }
+        let nrm = unit(cr);
+        let pen = |ti: u32| (1.0 - dot3(index.normals[ti as usize], nrm)).max(0.0) * scale_len * 1e-3;
+        let (src, d, _) = index.nearest_by(cen, &pen);
+        d <= tol && dot3(index.normals[src as usize], nrm) > 0.0
+    };
+    let kept = |keep: &[bool], n: u32| n != NONE && keep[n as usize];
+    // Can tet t switch side, possibly together with a few same-side neighbours that block
+    // it? Every face that becomes boundary must be good from its new inside (the set itself
+    // for a fill, the kept neighbour for a peel). Returns the set to switch.
+    let toggle_set = |keep: &[bool], t: u32| -> Option<Vec<u32>> {
+        let filling = !keep[t as usize];
+        let mut set = vec![t];
+        'grow: loop {
+            if set.iter().any(|&s| dt.dead[s as usize] || is_super(s)) {
+                return None;
+            }
+            for si in 0..set.len() {
+                let s = set[si];
+                for i in 0..4 {
+                    let n = dt.nbr[s as usize][i];
+                    if n != NONE && set.contains(&n) {
+                        continue;
+                    }
+                    let ok = if filling {
+                        // n stays outside: the face of s toward n becomes boundary
+                        kept(keep, n) || good(face(s, i))
+                    } else if kept(keep, n) {
+                        let k = (0..4).find(|&k| dt.nbr[n as usize][k] == s).unwrap();
+                        good(face(n, k))
+                    } else {
+                        true
+                    };
+                    if !ok {
+                        // try taking the blocking neighbour along (same side as s)
+                        if n == NONE || set.len() >= 4 || kept(keep, n) == filling {
+                            return None;
+                        }
+                        set.push(n);
+                        continue 'grow;
+                    }
+                }
+            }
+            return Some(set);
+        }
+    };
+    for _round in 0..8 {
+        let mut changed = false;
+        let alive: Vec<u32> = dt.alive().collect();
+        for &t in &alive {
+            if is_super(t) {
+                continue;
+            }
+            // only look at tets touching a bad boundary face, or flat kept boundary tets
+            let mut bad_face = false;
+            for i in 0..4 {
+                let n = dt.nbr[t as usize][i];
+                let boundary = keep[t as usize] != kept(keep, n);
+                if !boundary {
+                    continue;
+                }
+                let f = if keep[t as usize] { face(t, i) } else {
+                    if n == NONE { continue; }
+                    let k = (0..4).find(|&k| dt.nbr[n as usize][k] == t).unwrap();
+                    face(n, k)
+                };
+                if !good(f) {
+                    bad_face = true;
+                    break;
+                }
+            }
+            let flat = keep[t as usize] && {
+                let v = dt.tets[t as usize];
+                tet_quality(dt.p(v[0]), dt.p(v[1]), dt.p(v[2]), dt.p(v[3])) < 1e-3 && v.iter().all(|&x| is_surf[x as usize])
+            };
+            if bad_face || flat {
+                if let Some(set) = toggle_set(keep, t) {
+                    for s in set {
+                        keep[s as usize] = !keep[s as usize];
+                    }
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
 }
 
 /// Hash grid over boundary faces for coverage tests.
@@ -2055,6 +2581,17 @@ mod tests {
         assert!(orient(a, b, c, d) > 0.0);
         assert!(insphere(a, b, c, d, [0.3, 0.3, 0.3]) > 0.0);
         assert!(insphere(a, b, c, d, [3.0, 3.0, 3.0]) < 0.0);
+        // exact signs on degenerate and nearly degenerate input
+        assert_eq!(orient_robust(a, b, c, [0.3, 0.7, 0.0]), 0.0);
+        assert!(orient_robust(a, b, c, [0.3, 0.7, 1e-300]) > 0.0);
+        assert!(orient_robust(a, b, c, [0.3, 0.7, -1e-300]) < 0.0);
+        // (1, 1, 0) lies exactly on the circumsphere of the unit corner tet (centre z = 0.5)
+        assert_eq!(insphere_robust(a, b, c, d, [1.0, 1.0, 0.0]), 0.0);
+        assert!(insphere_robust(a, b, c, d, [1.0, 1.0, 1e-200]) > 0.0);
+        assert!(insphere_robust(a, b, c, d, [1.0, 1.0, -1e-200]) < 0.0);
+        let x = 1.0 + 1e-15;
+        assert!(insphere_robust(a, b, c, d, [x, 0.0, 0.0]) < 0.0);
+        assert!(insphere_robust(a, b, c, d, [1.0 - 1e-16, 0.0, 0.0]) > 0.0);
     }
 
     fn mesh_box(h: f64) -> TetMesh {
@@ -2118,6 +2655,28 @@ mod tests {
         let near = m.points.iter().filter(|p| norm(**p) < 5.0).count();
         let far = m.points.iter().filter(|p| dist(**p, [20.0, 20.0, 0.0]) < 5.0).count();
         assert!(near > 3 * far, "near {near} far {far}");
+    }
+
+    #[test]
+    fn thin_walled_hollow_box_gets_elements_through_the_wall() {
+        // 30 mm cube with 1.5 mm walls: outer shell plus an inward-facing inner shell
+        let (mut v, mut t) = box_surface([0.0; 3], [30.0; 3]);
+        let (vi, ti) = box_surface([1.5; 3], [28.5; 3]);
+        let off = v.len() as u32;
+        v.extend(vi);
+        t.extend(ti.iter().map(|f| [f[0] + off, f[2] + off, f[1] + off]));
+        let m = tetrahedralize(&v, &t, &SizeGrid::constant(6.0), &TetMeshOptions::default()).unwrap();
+        let exact = 30f64.powi(3) - 27f64.powi(3);
+        assert!(m.stats.conforming && (m.stats.volume - exact).abs() < 1e-6 * exact, "{:?}", m.stats);
+        // elements are about the wall thickness, not the 6 mm asked for
+        let edges: Vec<f64> = m.tets.iter().flat_map(|tt| {
+            let p = tt.map(|x| m.points[x as usize]);
+            (0..4).flat_map(|i| (i + 1..4).map(move |j| (i, j))).map(move |(i, j)| dist(p[i], p[j]))
+        }).collect();
+        let mean = edges.iter().sum::<f64>() / edges.len() as f64;
+        eprintln!("hollow box: {:?}, mean edge {mean:.2}", m.stats);
+        assert!(mean < 2.2, "{mean}");
+        assert!(m.stats.min_dihedral_deg > 3.0, "{:?}", m.stats);
     }
 
     #[test]
