@@ -230,6 +230,8 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0585", "`…` snaps onto `…` past a … mm catch, but `…` is too stiff to bend that far: it is … mm thick there with … mm free …"),
     ("W0586", "the snap hook `….…` strains …% at its root going on, more than … takes even once: it cracks the first time it snaps in"),
     ("W0590", "sketch `…` is not fully constrained: … degree… of freedom left, … can still move"),
+    ("W0591", "`accept …` matches no warning this build reports, so it accepts nothing"),
+    ("W0592", "`accept …` names an error, note or check: only a warning can be accepted"),
     ("W0598", "`…` has a sliver after this line: a face or edge too small to print, left by the geometry"),
     ("W0599", "the requirements ask for a look, but no `check looks(…)` says what it is, so nothing holds the design to it"),
     ("W0600", "text \"…\" at size … has …: under … mm will not print cleanly"),
@@ -376,6 +378,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("N0604", "print: how a part lies on the bed (as modelled, `print:` or `print: auto`), its size and bed contact there, and the supports, bridges and islands it needs"),
     ("N0602", "material: each part's mass solid and as printed (walls and infill), and the filament it takes"),
     ("N0603", "plates: the parts laid out on the printer's bed, when they take more than one plate"),
+    ("N0590", "accepted: a warning an `accept` line keeps, with its reason (listed, not counted)"),
     ("N0999", "retired: a fact without a code of its own (every note now gets its code where it is found)"),
 ];
 

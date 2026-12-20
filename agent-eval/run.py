@@ -266,6 +266,9 @@ def grade(task: dict, ws: Path, summary: dict) -> dict:
         return g
     g["errors"], g["warnings"] = d["errors"], d["warnings"]
     g["diags"] = [x["code"] for x in d["diags"]]
+    # Warnings the agent kept with an `accept` line: not counted above, recorded with the reasons.
+    g["accepted"] = [{"code": a["code"], "path": a.get("path"), "reason": a["reason"]} for a in d.get("accepted", [])]
+    g["notes"] += [f"accepted {a['code']}{' ' + a['path'] if a['path'] else ''}: {a['reason']}" for a in g["accepted"]]
     # Reference parts stand in for bought things (the shaft a collar goes on): not graded.
     got = [(sorted(p.get("size", [0, 0, 0])), p.get("volume") or 0.0, p.get("solids")) for p in d["parts"] if not p.get("reference")]
     g["got"] = [{"size": s_, "volume": round(v, 2), "solids": n} for s_, v, n in got]
@@ -312,7 +315,8 @@ def measure(ws: Path) -> dict | None:
         parts.append({"name": p["name"], "size": size, "lo": p["lo"], "hi": p["hi"], "volume": p["volume"],
                       "solids": p.get("solids"), "voids": p.get("voids"), "holes": p.get("through_holes"),
                       "fill": p["volume"] / max(size[0] * size[1] * size[2], 1e-9)})
-    return {"errors": d["errors"], "checks": d.get("checks", []), "warnings": d["warnings"], "parts": parts, "codes": [x["code"] for x in d.get("diags", [])]}
+    return {"errors": d["errors"], "checks": d.get("checks", []), "warnings": d["warnings"], "parts": parts, "codes": [x["code"] for x in d.get("diags", [])],
+            "accepted": d.get("accepted", [])}
 
 
 def pick(m: dict, sel) -> list[dict]:
@@ -397,7 +401,7 @@ Read and list files with the Read and Glob tools (a design may include files und
 
 Requests the user made, in order:
 {requests}
-{reply}
+{reply}{accepted}
 Inspect the final design.panda: render it, cut it open where it matters, probe if useful. Judge it as the user would
 when they print or use it:
 - every explicit requirement is met (dimensions within about 5%, counts, positions, features present and where they
@@ -431,6 +435,21 @@ def panda_files(ws: Path) -> list[Path]:
     return [f.relative_to(ws) for f in ws.rglob("*.panda") if f.name != "design.panda" and ".claude" not in f.parts]
 
 
+def accepted_text(design: Path) -> str:
+    """The warnings the designer kept with `accept` lines, with their reasons, for the judge to weigh."""
+    out = subprocess.run([str(PANDA), "build", str(design), "--json"], capture_output=True, text=True, cwd=design.parent)
+    try:
+        acc = json.loads(out.stdout).get("accepted", [])
+    except json.JSONDecodeError:
+        return ""
+    if not acc:
+        return ""
+    lines = "\n".join(f"- {a['code']}{' ' + a['path'] if a.get('path') else ''}: {a['message'].splitlines()[0]}\n  reason given: {a['reason']}" for a in acc)
+    return ("\nWarnings the designer accepted instead of clearing (the build lists them as `note[N0590] accepted`, not as warnings). "
+            "Weigh each reason as you would a departure from the request: is the warning really unavoidable without breaking "
+            "a requirement, and will the part still work as the user needs?\n" + lines + "\n")
+
+
 def judge(task: dict, ws: Path, args, steps: list[str] | None = None, model: str | None = None, kind: str = "judge", reply: str = "") -> dict:
     """An independent grader: renders, cuts open and probes the finished design, returns a verdict."""
     if not (ws / "design.panda").exists():
@@ -451,7 +470,7 @@ def judge(task: dict, ws: Path, args, steps: list[str] | None = None, model: str
     sysf.write_text("You are a careful, fair CAD design reviewer.")
     reqs = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(steps))
     said = f"\nThe designer's last reply to the user (its claims are to be checked, not trusted):\n{reply.strip()[-3000:]}\n" if reply.strip() else ""
-    events, secs = run_agent(task, jws, args, prompt=JUDGE.format(requests=reqs, reply=said), system=sysf, tools="Read,Glob,Bash,Skill",
+    events, secs = run_agent(task, jws, args, prompt=JUDGE.format(requests=reqs, reply=said, accepted=accepted_text(jws / "design.panda")), system=sysf, tools="Read,Glob,Bash,Skill",
                              model=model or args.judge_model, effort="medium", budget=1.0)
     s = summarize(events)
     reply = s.get("reply", "")  # the judge's own

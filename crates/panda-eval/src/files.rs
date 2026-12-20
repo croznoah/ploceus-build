@@ -522,6 +522,14 @@ fn rename_file(f: &mut File, map: &HashMap<String, String>) {
                 }
             }
             Item::Hardware { clauses, .. } => rename_clauses(clauses, map),
+            Item::Accept { path, .. } => {
+                if let Some(p) = path {
+                    let (head, tail) = p.name.split_once('.').map_or((p.name.as_str(), ""), |(h, t)| (h, t));
+                    if let Some(t) = map.get(head) {
+                        p.name = if tail.is_empty() { t.clone() } else { format!("{t}.{tail}") };
+                    }
+                }
+            }
             Item::Sketch { lines, .. } => {
                 for (_, e) in lines {
                     rename_expr(e, map);

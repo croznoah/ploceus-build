@@ -700,6 +700,7 @@ CHECKS & REQUIREMENTS
   check assembly_order()                          // parts and screws in order, driver access
   check stackup(pcb, lid) >= 1.5                  // gap less tolerances (stackup_rss: statistical)
   require wall >= 1.6 @user
+  accept W0752 platform.track \"slot was asked for\"   // keep a warning that cannot clear without breaking a requirement: an accepted note, not counted
 ";
     const CLI: &str = "\
 CLI COMMANDS

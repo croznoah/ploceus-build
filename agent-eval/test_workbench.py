@@ -126,6 +126,68 @@ panda render design.panda a.png --view iso --max-dim 672x476 --then b.png --view
         self.s.path.write_text(BOX.replace(">= 20", ">= 30"))
         self.assertTrue(self.s.check())
 
+    def test_shell_limits_are_documented_and_named_when_hit(self):
+        desc = wb.SHELL_TOOL["description"]
+        self.assertIn(f"{wb.WALL_LIMIT} s wall clock", desc)
+        self.assertIn(f"{wb.CPU_LIMIT} s CPU", desc)
+        self.assertIn("background jobs", desc)
+        said = wb.limit_message("panda build design.panda & sleep 90", None, True)
+        self.assertTrue(said.startswith(f"Shell killed after {wb.WALL_LIMIT} s"), said)
+        self.assertIn("it was running: panda build design.panda & sleep 90", said)
+        self.assertIn("fine: true", said)
+        self.assertIn("Background jobs", said)
+        self.assertIn("CPU limit", wb.limit_message("panda sweep d.panda", 128 + 24, False))
+        self.assertIsNone(wb.limit_message("panda build a.panda 2>&1 && ls", 1, False))
+        self.assertNotIn("Background", wb.limit_message("panda build a.panda 2>&1 && ls", None, True))
+
+    @unittest.skipUnless(wb.available(str(run.PANDA)), "requires Linux and Bubblewrap")
+    def test_shell_timeout_returns_a_message(self):
+        old = wb.WALL_LIMIT
+        wb.WALL_LIMIT = 1
+        try:
+            out = self.b.shell({"command": "echo started; sleep 5"})
+        finally:
+            wb.WALL_LIMIT = old
+        txt = out[0]["text"]
+        self.assertTrue(txt.startswith("Shell killed after 1 s"), txt)
+        self.assertIn("it was running: echo started; sleep 5", txt)
+        self.assertIn("started", txt)
+
+    def test_clean_gate_keeps_the_request_binding_and_counts_no_accepted_warning(self):
+        self.s.path.write_text(SLOT)
+        said = self.s.check()[0]["text"]
+        self.assertIn("1 warnings", said)
+        self.assertIn("without removing anything the request asked for", said)
+        self.assertIn("accept it with the reason", said)
+        self.assertIn("say so in your reply", said)
+        self.s.path.write_text(SLOT + 'accept W0752 flipped.track "the slot was asked for; print with supports"\n')
+        self.assertEqual(self.s.check(), [])
+        acc = run.measure(self._ws(SLOT + 'accept W0752 flipped "kept"\n'))["accepted"]
+        self.assertEqual([(a["code"], a["path"], a["reason"]) for a in acc], [("W0752", "flipped", "kept")])
+
+    def test_judge_sees_accepted_warnings_with_reasons(self):
+        ws = self._ws(SLOT + 'accept W0752 flipped "the slot was asked for; print with supports"\n')
+        said = run.accepted_text(ws / "design.panda")
+        self.assertIn("W0752 flipped: `flipped` lying on its +z side bridges too far", said)
+        self.assertIn("reason given: the slot was asked for; print with supports", said)
+        prompt = run.JUDGE.format(requests="1. a slot", reply="", accepted=said)
+        self.assertIn("Warnings the designer accepted", prompt)
+        self.assertEqual(run.accepted_text(self._ws(BOX) / "design.panda"), "")
+
+    def _ws(self, src):
+        d = tempfile.mkdtemp(dir=self.root.parent)
+        (Path(d) / "design.panda").write_text(src)
+        return Path(d)
+
+
+SLOT = """design s "slot bridge"
+part flipped print: flipped {
+  plate  = box(78, 20, h: 3) at {x: 0, y: 40, z: 14.5}
+  cheek  = add box(67, 3, h: 8.5) at {x: 0, y: 45, z: 6}
+  track  = cut slot(42.6, 3.4) on cheek.side(+y) at {x: 7, z: 10} through
+}
+"""
+
 
 if __name__ == "__main__":
     unittest.main()

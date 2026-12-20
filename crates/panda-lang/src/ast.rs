@@ -41,6 +41,9 @@ pub enum Item {
     /// Loads and supports for the simulations: one line at the top level (in every load case),
     /// or the lines of `loadcase name { … }`.
     Loads { case: Option<Ident>, lines: Vec<LoadLine>, span: Span },
+    /// `accept W0752 platform.track "pin slides here; print with supports"`: a warning the
+    /// designer has weighed and keeps, with why. `path` (a part or `part.feature`) narrows it.
+    Accept { code: Ident, path: Option<Ident>, reason: String, span: Span },
 }
 
 /// `load 20 N at hook.tip toward -z`, `pressure 0.2 MPa on tank.inside`, `torque 2 N*m on
@@ -206,7 +209,8 @@ impl Item {
             | Item::Include { span, .. }
             | Item::Sketch { span, .. }
             | Item::Settings { span, .. }
-            | Item::Loads { span, .. } => *span,
+            | Item::Loads { span, .. }
+            | Item::Accept { span, .. } => *span,
             Item::Param(p) => p.span,
             Item::Part(p) => p.span,
             Item::Component(c) => c.span,

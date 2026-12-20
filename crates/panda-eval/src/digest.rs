@@ -15,14 +15,15 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         None => {}
     }
     o += &format!(
-        "built in {:.0} ms, {} part{}, {} error{}, {} warning{}\n",
+        "built in {:.0} ms, {} part{}, {} error{}, {} warning{}{}\n",
         m.elapsed_ms,
         m.parts.len(),
         plural(m.parts.len()),
         errors,
         plural(errors),
         warnings,
-        plural(warnings)
+        plural(warnings),
+        if m.accepted.is_empty() { String::new() } else { format!(" ({} accepted)", m.accepted.len()) }
     );
     // Whether the design does what its checks ask, in the line read first.
     let failed = m.checks.iter().filter(|c| c.pass == Some(false)).count();
@@ -264,13 +265,20 @@ pub fn json(m: &Model) -> String {
             )
         })
         .collect();
+    // Warnings an `accept` line took out of the count, with the reasons given.
+    let accepted: Vec<String> = m
+        .accepted
+        .iter()
+        .map(|a| format!("{{\"code\":{},\"path\":{},\"message\":{},\"reason\":{}}}", s(a.diag.code), a.diag.path.as_deref().map_or("null".into(), s), s(&a.diag.message), s(&a.reason)))
+        .collect();
     format!(
-        "{{\"errors\":{},\"warnings\":{},\"parts\":[{}],\"checks\":[{}],\"diags\":[{}]}}\n",
+        "{{\"errors\":{},\"warnings\":{},\"parts\":[{}],\"checks\":[{}],\"diags\":[{}],\"accepted\":[{}]}}\n",
         errors,
         m.diags.len() - errors,
         parts.join(","),
         checks.join(","),
-        diags.join(",")
+        diags.join(","),
+        accepted.join(",")
     )
 }
 

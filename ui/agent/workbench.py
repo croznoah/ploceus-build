@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -28,12 +29,19 @@ MAX_IMAGE = 6 << 20
 FREEHAND_MAX_DIM = (672, 476)
 INPUTS = {".panda", ".step", ".stp", ".ttf", ".otf"}
 
+# Per-call limits of the sandboxed shell (named in the tool description and the kill message).
+WALL_LIMIT = 100
+CPU_LIMIT = 90
+
 SHELL_TOOL = {
     "name": "shell",
     "description": (
         "Run Bash/Python in /work (private sandbox, no network). Only .panda files outside ideas/ are saved; "
         "other files persist as scratch. `panda` CLI is in PATH; topic docs are at /docs/panda-*/SKILL.md. "
-        "Pass `image` (relative PNG path, or array of up to 3) to inspect rendered images in the tool result."
+        "Pass `image` (relative PNG path, or array of up to 3) to inspect rendered images in the tool result. "
+        f"Each call is limited to {WALL_LIMIT} s wall clock and {CPU_LIMIT} s CPU (all threads of a process count), "
+        "and is killed past either; background jobs (`&`, `nohup`, `sleep` loops) are killed when the call returns, "
+        "so run long builds in the foreground, one per call."
     ),
     "inputSchema": {
         "type": "object",
@@ -294,6 +302,28 @@ def extract_counts(output):
     return int(m.group(1)), int(m.group(2)), fails, 1
 
 
+def limit_message(command, returncode, timed_out):
+    """What to say when a call was killed by a limit (None when it was not): which limit, what was
+    running, and what to do instead."""
+    if timed_out:
+        why = f"killed after {WALL_LIMIT} s (the per-call wall-clock limit)"
+    elif returncode in (-signal.SIGXCPU, -signal.SIGKILL, 128 + signal.SIGXCPU, 128 + signal.SIGKILL):
+        why = f"killed by a limit (exit {returncode}): most likely the {CPU_LIMIT} s CPU limit, which counts every thread"
+    else:
+        return None
+    running = " ".join(command.split())
+    if len(running) > 160:
+        running = running[:157] + "..."
+    advice = "Split the work into shorter calls, one command per call."
+    if re.search(r"\bpanda\s+(build|check|verify)\b", command):
+        advice = ("Build in the foreground with one design per call, and keep slow checks out of the loop until the end: "
+                  "use the fast checks first, then run any `fine: true` strength check or extra load case on its own.")
+    elif re.search(r"\bpanda\s+(sweep|optimize)\b", command):
+        advice = "Sample fewer values per call (a coarser step, or fewer params), then refine around the best."
+    bg = " Background jobs (`&`, `nohup`) do not outlive the call either." if re.search(r"(?<![&>|])&(?![&>])|\bnohup\b", command) else ""
+    return f"Shell {why}; it was running: {running}. Output so far is below. {advice}{bg}"
+
+
 # ------------------------------------------------------------ platform sandbox seam
 
 
@@ -379,8 +409,13 @@ class Session:
             return []
         if not self.path.is_file():
             return [text(f"No {self.file} to verify. If creating a model, finish the requested file.")]
-        r = subprocess.run([self.binary, "build", self.file, "--json"], cwd=self.root,
-                           text=True, capture_output=True, timeout=120)
+        try:
+            r = subprocess.run([self.binary, "build", self.file, "--json"], cwd=self.root,
+                               text=True, capture_output=True, timeout=120)
+        except subprocess.TimeoutExpired:
+            save(self.receipt, {"revision": now, "clean": False})
+            return [text(f"{self.file} took over 120 s to build, so it was not verified. Make the build faster "
+                         "(run slow `fine: true` checks or extra load cases only when needed) and verify before finishing.")]
         try:
             data = json.loads(r.stdout)
         except json.JSONDecodeError:
@@ -396,7 +431,9 @@ class Session:
         save(self.receipt, {"revision": now, "clean": False})
         return [text(
             f"{self.file} has {errs} errors, {warns} warnings, {len(failed)} failed checks ({codes}). "
-            "Fix them and verify before finishing."
+            "Fix them without removing anything the request asked for. If a warning cannot be cleared without "
+            "breaking a requirement, accept it with the reason (`accept W0752 part.feature \"why\"`) and say so in "
+            "your reply. Then build again to verify before finishing."
         )]
 
 
@@ -443,17 +480,22 @@ class Bridge:
         def limits():
             for key, n in [
                 (resource.RLIMIT_FSIZE, 64 << 20),
-                (resource.RLIMIT_CPU, 90),
+                (resource.RLIMIT_CPU, CPU_LIMIT),
                 (resource.RLIMIT_NOFILE, 256),
                 (resource.RLIMIT_AS, 4 << 30),
             ]:
                 resource.setrlimit(key, (n, n))
 
+        timed_out = False
         with tempfile.TemporaryFile() as log:
-            proc = subprocess.run(
-                cmd, env={}, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                preexec_fn=limits, timeout=100,
-            )
+            try:
+                returncode = subprocess.run(
+                    cmd, env={}, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    preexec_fn=limits, timeout=WALL_LIMIT,
+                ).returncode
+            except subprocess.TimeoutExpired:
+                timed_out, returncode = True, None
+            log.seek(0, 2)
             size = log.tell()
             log.seek(max(0, size - 14000))
             output = log.read().decode(errors="replace")
@@ -472,7 +514,9 @@ class Bridge:
         elif re.search(r"\bpanda\s+build\b", args.get("command", "")):
             self.last_stale = True
 
-        content = [text(f"Shell exit {proc.returncode}\n" + ("…truncated…\n" if size > 14000 else "") + output)]
+        killed = limit_message(args.get("command", ""), returncode, timed_out)
+        head = killed if killed else f"Shell exit {returncode}"
+        content = [text(head + "\n" + ("…truncated…\n" if size > 14000 else "") + output)]
 
         changes = []
         for f in files(s.mirror):

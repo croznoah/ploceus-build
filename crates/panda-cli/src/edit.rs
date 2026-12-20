@@ -783,7 +783,7 @@ fn each_expr<'a>(file: &'a File, f: &mut dyn FnMut(&'a Expr, &Scope<'a>)) {
                     clauses(&l.clauses, &s, f);
                 }
             }
-            Item::Design { .. } | Item::Use { .. } => {}
+            Item::Design { .. } | Item::Use { .. } | Item::Accept { .. } => {}
         }
     }
 }

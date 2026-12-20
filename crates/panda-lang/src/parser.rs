@@ -7,7 +7,7 @@ use crate::lexer::{Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
 pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio", "continuity", "wrap", "between"];
-const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "sketch", "assembly", "check", "require", "hardware", "printer", "variant", "load", "pressure", "torque", "fixed", "gravity", "loadcase", "heat", "ambient", "fan"];
+const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "sketch", "assembly", "check", "require", "hardware", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "gravity", "loadcase", "heat", "ambient", "fan"];
 /// Words after a load line's value: where it acts and which way.
 const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around", "cycles", "for", "in"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
@@ -265,6 +265,7 @@ impl Parser {
                 if kw == "check" { Item::Check { expr, source, span } } else { Item::Require { expr, source, span } }
             }
             "hardware" => self.hardware()?,
+            "accept" => self.accept()?,
             "printer" | "variant" => self.settings()?,
             // `heat`, `ambient` and `fan` are the thermal and airflow lines (panda-eval `sim`).
             "load" | "pressure" | "torque" | "fixed" | "gravity" | "heat" | "ambient" | "fan" => {
@@ -956,6 +957,34 @@ impl Parser {
         }
         self.stmt_indent = outer;
         Ok(Item::Loads { case: Some(name), lines, span: start.to(self.prev_span()) })
+    }
+
+    /// `accept W0752 platform.track "why"`: the code, an optional part or `part.feature`, the reason.
+    fn accept(&mut self) -> PResult<Item> {
+        let start = self.bump().span;
+        let code = self.ident("a warning's code, e.g. `accept W0752 platform.track \"pin slides here; print with supports\"`")?;
+        let path = if let Tok::Ident(_) = self.peek() {
+            let first = self.ident("a part or part.feature")?;
+            let mut name = first.name;
+            let mut span = first.span;
+            while self.is_sym(".") {
+                self.bump();
+                let next = self.ident("a name after `.`")?;
+                name = format!("{name}.{}", next.name);
+                span = span.to(next.span);
+            }
+            Some(Ident { name, span })
+        } else {
+            None
+        };
+        let Some(reason) = self.opt_str().filter(|r| !r.trim().is_empty()) else {
+            return Err(self.unexpected("the reason the warning is kept, in quotes").fix(format!(
+                "say why in quotes, e.g. `accept {}{} \"why this warning is right for the design\"`",
+                code.name,
+                path.as_ref().map(|p| format!(" {}", p.name)).unwrap_or_default()
+            )));
+        };
+        Ok(Item::Accept { code, path, reason, span: start.to(self.prev_span()) })
     }
 
     fn hardware(&mut self) -> PResult<Item> {
