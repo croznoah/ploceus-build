@@ -23,6 +23,20 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 - Each problem gives its line and column, and usually a `fix:` line. Apply the fix unless it contradicts the request.
 - Check that the volume changes on every feature line. If a cut leaves the volume unchanged, it missed the part.
 
+## One shape for every result
+
+Everything the build says has a stable code and the same shape: `level[CODE] where: message`, then `--> file:line:col`, the line with a caret, and `= fix:`.
+
+- Levels: `error` (not built), `warning` (built, but probably not what you meant), `FAIL` / `pass` / `skip` / `look` (a `check` line; its code ends the line, `[C0201]`), `note` (a fact the build measured or simulated, `note[N0200] screws: …`).
+- Letters: E refusals, W warnings, C checks, N facts. Codes never change number. `panda docs codes` lists every one; `--json` gives each result as `findings` with part, feature, face, file, line and the point it is at.
+- `= downstream:` under an error lists what it took with it (skipped features, parts standing on them, checks not run). Everything else was built: fix the error and they come back.
+- `note[N0501] recovery:` after an edit broke the build: which change since the last build that worked did it (a number: the value nearest yours that still builds; a line: its old and new text). Take the smallest of those changes.
+- A long digest is summarised past its budget (about 2,000 tokens): feature tables of parts with nothing wrong, long notes and warning excerpts are shortened, and it ends with `summarised: …`. Errors, failed checks and each part's size line are never cut. Ask for the rest by name: `detail: "box"` (`--detail box` on the command line), `box.vents`, a code like `W0530`, `notes`, or `all`.
+
+## Faces that split or merge
+
+A face keeps its name when later features trim it or merge it with a flush neighbour (the merged face answers to both names). When a later cut splits it into pieces, `on body.top at {x: 20}` still works (the point says which piece). `on body.top` alone is refused with E0545, naming the pieces with their extents: write `on body.top.piece(+x)` (the piece furthest toward +x) or `piece(2)` (the second along the way they spread). A face covered or cut away (E0515) names the face now over its middle: `write on riser.top`.
+
 # Codes
 
 | code | meaning | usual fix |
@@ -63,6 +77,7 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 | E0541 | `shell` given something other than faces of the part | `shell body.top 2` (open faces, then the wall thickness), or `shell 2` for a closed hollow |
 | E0329 | a `gear` that cannot be made (fewer than 6 teeth, module too big, pressure angle outside 5–35deg) | more teeth or a smaller module |
 | E0537 | the round-face spot gives no direction (a point on the axis), or both `angle` and across-axis coordinates | give one of them |
+| E0545 | a face was split by a later feature and named alone, so the feature would stand in the gap | `on body.top.piece(+x)` (the fix names each piece), or keep the name and give `at` a point on the piece you mean |
 | E0514 / E0532 in a fillet or chamfer | the edge selector names a missing face, or matches no sharp edges | see `panda-edges`; `body.top.edges`, `body.edges(along: z)`, `edges(a, b)` |
 | E0520 "does not fit" | a fillet or chamfer is bigger than the face beside the edge, or than the corner it runs round | use a size under the largest one the hint gives |
 | E0520 "the inside would fold over itself" | `shell` walls thicker than a curved (loft, sweep) side bends at some point; the message gives the point and the bend radius | walls thinner than that radius, or a gentler curve there |

@@ -2601,7 +2601,7 @@ fn role_hint(role: &str, known: &[&str]) -> Option<String> {
 /// The same round face with its axis turned to point along +x, +y or +z (whichever it is
 /// closest to) and its frame's x on the first part axis across it, so angles read the same
 /// way whichever way the feature was built.
-fn canonical(rp: RoundPlace) -> RoundPlace {
+pub(crate) fn canonical(rp: RoundPlace) -> RoundPlace {
     let a = rp.axis.z;
     let big = if a.x.abs() >= a.y.abs() && a.x.abs() >= a.z.abs() { a.x } else if a.y.abs() >= a.z.abs() { a.y } else { a.z };
     let flip = big < 0.0;

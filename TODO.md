@@ -63,9 +63,9 @@ Rewritten 2026-12-19 as the full list for a complete kernel and language. Earlie
 
 ## 5. Language and edit stability
 
-- [ ] Stable references through topology changes: a face that splits or merges keeps its name or fails with "was split into a and b, pick one"
+- [x] Stable references through topology changes: a face that splits or merges keeps its name or fails with "was split into a and b, pick one"
 - [ ] `top`/`bottom` follow the way a feature grows, not the world. At least every error about a face says which way it points.
-- [ ] Recovery when an edit breaks later features: report the chain and suggest the smallest fix, and keep building everything not downstream
+- [x] Recovery when an edit breaks later features: report the chain and suggest the smallest fix, and keep building everything not downstream
 - [ ] Configurations and variants (`variant small { width: 40 }`), built and checked together
 - [ ] Units and material on every quantity the simulations need (force, pressure, temperature, time)
 - [ ] An edit protocol by feature name in `panda mcp` (replace, insert after, delete) so agents never rewrite a file
@@ -134,8 +134,8 @@ Every simulation reports in the digest (a number, where it peaks, pass or fail a
 
 ## 9. Agent loop
 
-- [ ] Every check result, simulation and refusal in one digest format with stable codes, so agents learn one shape
-- [ ] Digest size budget: summarise past a limit and let the agent ask for detail by feature
+- [x] Every check result, simulation and refusal in one digest format with stable codes, so agents learn one shape
+- [x] Digest size budget: summarise past a limit and let the agent ask for detail by feature
 - [ ] Looks-driven prompts: a renderer good enough to judge looks (soft light, ground shadow, filament colours). Make `looks(...)` hard to skip on a vibe request without a reviewer model.
 - [ ] Replace the heuristics in W0549 and the requirement-comment keyword match with a better signal (a held device's own sockets)
 - [ ] Grommet-style judgment (a cap that must go on over cables): watch for a pattern before adding a check

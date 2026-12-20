@@ -166,7 +166,12 @@ impl Ev {
         let Some(fi) = pm.feats.iter().find(|f| f.name == base) else { return Ok(()) };
         for role in roles.iter().filter(|r| split_role(r).1.is_none()) {
             for inst in fi.copies(copy) {
-                let Some((_, Some(fp))) = inst.faces.iter().find(|(r, _)| r == role) else { continue };
+                let Some((_, fp)) = inst.faces.iter().find(|(r, _)| r == role) else { continue };
+                let Some(fp) = fp else {
+                    let tag = Tag { feature: base.to_string(), role: role.clone(), instance: inst.number };
+                    round_split(body, &tag, feat, s)?;
+                    continue;
+                };
                 let tag = Tag { feature: base.to_string(), role: role.clone(), instance: inst.number };
                 let ps = pieces(body, &tag, fp);
                 if ps.len() < 2 || ps.iter().any(|p| on_face(body, p.face, fp.frame.origin)) {
@@ -264,4 +269,51 @@ pub(crate) fn gone_fix(body: Option<&Body>, fp: Option<&FacePlace>) -> String {
         }
         None => general,
     }
+}
+
+/// The box round the edges of a face.
+fn face_box(body: &Body, f: FaceId) -> (Vec3, Vec3) {
+    let mut lo = Vec3 { x: f64::INFINITY, y: f64::INFINITY, z: f64::INFINITY };
+    let mut hi = -lo;
+    for &l in &body.faces[f.ix()].loops {
+        for &ce in &body.loops[l.ix()].coedges {
+            let e = &body.edges[body.coedges[ce.ix()].edge.ix()];
+            let (a, b) = e.curve.bounds(e.t0, e.t1);
+            lo = lo.min(a).min(b);
+            hi = hi.max(a).max(b);
+        }
+    }
+    (lo, hi)
+}
+
+/// A round face (a cylinder's or cone's side) used alone, split by a later feature so that
+/// the middle where the feature would go is on none of its pieces: refuse, naming the pieces by
+/// where they are; a point (`at {angle: …, z: …}`) picks one.
+fn round_split(body: &Body, tag: &Tag, written: &str, s: Span) -> Result<(), Fail> {
+    let ids: Vec<FaceId> = (0..body.faces.len()).map(|i| FaceId(i as u32)).filter(|&f| { let face = &body.faces[f.ix()]; face.tag == *tag || face.merged.contains(tag) }).collect();
+    if ids.len() < 2 {
+        return Ok(());
+    }
+    let Some(rp) = panda_kernel::round_place(body, &ids) else { return Ok(()) };
+    let rp = crate::part::canonical(rp);
+    let spot = rp.frame_at(rp.mid.dot(rp.axis.y).atan2(rp.mid.dot(rp.axis.x)), (rp.h0 + rp.h1) / 2.0).origin;
+    if ids.iter().any(|&f| on_face(body, f, spot)) {
+        return Ok(());
+    }
+    let r = |v: f64| trim((v * 10.0).round() / 10.0);
+    let list: Vec<String> = ids
+        .iter()
+        .map(|&f| {
+            let (lo, hi) = face_box(body, f);
+            format!("[x {}..{}, y {}..{}, z {}..{}]", r(lo.x), r(hi.x), r(lo.y), r(hi.y), r(lo.z), r(hi.z))
+        })
+        .collect();
+    Err(Fail::D(
+        Diag::error(
+            "E0545",
+            format!("`{written}.{}` was split into {} pieces, {}; its middle, ({}, {}, {}), is in the gap between them, so pick one", tag.role, ids.len(), list.join(" and "), r(spot.x), r(spot.y), r(spot.z)),
+            s,
+        )
+        .fix(format!("keep `on {written}.{}` and give `at` a spot on the piece you mean (`at {{angle: 90, z: 5}}`)", tag.role)),
+    ))
 }

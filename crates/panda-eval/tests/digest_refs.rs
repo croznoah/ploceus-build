@@ -381,3 +381,18 @@ fn split_faces_sweep_never_lands_in_the_gap() {
         }
     }
 }
+
+/// A round face split by a groove: used alone, the middle of the side is in the groove, so the
+/// build refuses and names the pieces; a spot on a piece builds there.
+#[test]
+fn a_split_round_face_is_refused_and_a_spot_picks_a_piece() {
+    let src = "part shaft {\n  body = cylinder(d: 20, h: 30)\n  groove = cut tube(od: 30, id: 16, h: 4) at {x: 0, y: 0, z: 13}\n  pin = cut hole(d: 3, depth: 4) on body.side\n}\n";
+    let m = evaluate(src);
+    let e = m.diags.iter().find(|d| d.code == "E0545").unwrap_or_else(|| panic!("{}", shown(&m, src)));
+    assert!(e.message.contains("`body.side` was split into 2 pieces, [x -10..10, y -10..10, z 0..13] and [x -10..10, y -10..10, z 17..30]"), "{}", e.message);
+    let fixed = src.replace("on body.side\n", "on body.side at {angle: 90, z: 5}\n");
+    let m = evaluate(&fixed);
+    assert_eq!(m.errors(), 0, "{}", shown(&m, &fixed));
+    let (lo, hi) = extent(&m, "shaft", "pin");
+    assert!(((lo.z + hi.z) / 2.0 - 5.0).abs() < 1e-6 && hi.y > 9.9, "{lo:?} {hi:?}");
+}
