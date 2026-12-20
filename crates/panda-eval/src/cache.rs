@@ -301,6 +301,10 @@ pub(crate) fn get_model(k: Key) -> Option<Model> {
 }
 
 pub(crate) fn put_model(k: Key, model: &Model) {
+    // A line refused for running out of time is not remembered: the next build tries again.
+    if crate::validate::timed_out() {
+        return;
+    }
     if let Ok(mut m) = MODELS.lock() {
         m.retain(|(mk, _)| *mk != k);
         if m.len() >= MAX_MODELS {
@@ -325,6 +329,10 @@ pub(crate) fn get_feature(k: Key) -> Option<(PartModel, Vec<Diag>)> {
 }
 
 pub(crate) fn put_feature(k: Key, pm: &PartModel, diags: &[Diag]) {
+    // A line refused for running out of time is not remembered: the next build tries again.
+    if crate::validate::timed_out() {
+        return;
+    }
     if let Ok(mut c) = FEATURES.lock() {
         if c.len() >= MAX_FEATURES {
             c.clear();
@@ -338,6 +346,10 @@ pub(crate) fn get(k: Key) -> Option<(PartModel, Vec<Diag>)> {
 }
 
 pub(crate) fn put(k: Key, pm: &PartModel, diags: &[Diag]) {
+    // A line refused for running out of time is not remembered: the next build tries again.
+    if crate::validate::timed_out() {
+        return;
+    }
     if let Ok(mut c) = CACHE.lock() {
         if c.len() >= MAX_PARTS {
             c.clear();

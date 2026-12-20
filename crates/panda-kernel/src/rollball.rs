@@ -684,6 +684,9 @@ fn stations(cx: &SegCx, first: St, last: St) -> Result<Fitted, String> {
 /// until the blend is within the fit tolerance at a quarter, half and three quarters of
 /// every span. `lo`, `hi`: the parameter range differences may sample.
 fn fit(cx: &SegCx, k: usize, first: St, last: St, lo: f64, hi: f64) -> Result<Fitted, String> {
+    if crate::budget::over("fitting a rolling-ball surface") {
+        return Err("stopped: out of time".into());
+    }
     let mut ts: Vec<f64> = Vec::new();
     // Start from the edge's own subdivision; its knots are kinks.
     let (a, b) = (first.t, last.t);
@@ -994,6 +997,7 @@ fn pc_on(c: &Curve, t0: f64, t1: f64, s: &Surface, hint: Vec2) -> Result<PCurve,
 /// the direction out of the chain past it, and its size. Balls past it keep that size, so
 /// the blends meeting there end alike (see `blend_pass`).
 pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature: &str, ext: [f64; 2], holds: &[(Vec3, Vec3, f64)]) -> Result<Vec<Tool>, KernelError> {
+    crate::budget::guard("rolling a ball along a chain of edges")?;
     let mut size = size;
     if size.varies() && !size.by_position() {
         let s0 = &chain.segs[0];

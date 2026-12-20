@@ -5,6 +5,7 @@
 
 pub mod blend;
 pub mod boolean;
+pub mod budget;
 pub mod check;
 pub mod draft;
 pub mod extrude;
@@ -31,11 +32,13 @@ pub mod text;
 pub mod threemf;
 pub mod topo;
 pub mod uvpoly;
+pub mod validate;
 
 pub use blend::{BlendKind, blend, blend_sized, edge_is_sharp_outside, edge_is_smooth, rest_of_outline, without_end_caps};
 pub use rollball::Size;
 pub use boolean::{BoolOp, boolean, boolean_touching};
 pub use check::{CheckReport, check};
+pub use validate::{validate, validate_mesh};
 pub use draft::extrude_drafted;
 pub use fullround::{FullRound, full_round};
 pub use extrude::{ExtrudeNames, extrude};

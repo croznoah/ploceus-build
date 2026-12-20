@@ -11,8 +11,9 @@ use panda_kernel::{MeshParams, tessellate};
 const DEFAULT: [f64; 3] = [0x4a as f64 / 255.0, 0x6f as f64 / 255.0, 0xa1 as f64 / 255.0];
 const GRAY: [f64; 3] = [0.60, 0.63, 0.67];
 
-/// Write the files the arguments ask for. Err is a usage or I/O problem.
-pub fn run(model: &Model, args: &[String]) -> Result<(), String> {
+/// Write the files the arguments ask for. Err is a usage or I/O problem; Ok(true) when a part
+/// was left out because its solid or mesh is broken (see `gate`).
+pub fn run(model: &Model, args: &[String]) -> Result<bool, String> {
     let opt = |flag: &str| -> Result<Option<String>, String> {
         match args.iter().position(|a| a == flag) {
             None => Ok(None),
@@ -21,8 +22,10 @@ pub fn run(model: &Model, args: &[String]) -> Result<(), String> {
     };
     let (step, three) = (opt("--step")?, opt("--3mf")?);
     if step.is_none() && three.is_none() {
-        return Ok(());
+        return Ok(false);
     }
+    let allow = crate::gate::allowed(args);
+    let mut left_out = false;
     let with_ref = args.iter().any(|a| a == "--with-reference");
     let mut parts = Vec::new();
     for p in &model.parts {
@@ -42,7 +45,24 @@ pub fn run(model: &Model, args: &[String]) -> Result<(), String> {
         return Err("no part built to export".into());
     }
     if let Some(path) = step {
-        let sp: Vec<StepPart> = parts.iter().map(|&(name, body, c)| StepPart { name, body, colour: Some(c) }).collect();
+        let mut sp: Vec<StepPart> = Vec::new();
+        for &(name, body, c) in &parts {
+            match crate::gate::body_ok(name, body, allow) {
+                Ok(w) => {
+                    if let Some(w) = w {
+                        eprintln!("{w}");
+                    }
+                    sp.push(StepPart { name, body, colour: Some(c) });
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    left_out = true;
+                }
+            }
+        }
+        if sp.is_empty() {
+            return Err(format!("{path} not written: no part could be exported"));
+        }
         let design = model.design.as_ref().map_or("assembly", |d| d.0.as_str());
         std::fs::File::create(&path).and_then(|mut f| write_step(design, &sp, &mut f)).map_err(|e| format!("cannot write {path}: {e}"))?;
         println!("wrote {path} (STEP, {} part{})", sp.len(), if sp.len() == 1 { "" } else { "s" });
@@ -51,12 +71,29 @@ pub fn run(model: &Model, args: &[String]) -> Result<(), String> {
         // Finer than the display mesh: what the printer gets.
         let params = MeshParams { chord_tol: 0.005, max_angle: 0.1 };
         let meshes: Vec<_> = parts.iter().map(|(_, b, _)| tessellate(b, &params)).collect();
-        let tp: Vec<ThreeMfPart> = parts.iter().zip(&meshes).map(|(&(name, _, colour), mesh)| ThreeMfPart { name, mesh, colour }).collect();
+        let mut tp: Vec<ThreeMfPart> = Vec::new();
+        for (&(name, body, colour), mesh) in parts.iter().zip(&meshes) {
+            match crate::gate::mesh_ok(name, body, mesh, allow) {
+                Ok(w) => {
+                    if let Some(w) = w {
+                        eprintln!("{w}");
+                    }
+                    tp.push(ThreeMfPart { name, mesh, colour });
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    left_out = true;
+                }
+            }
+        }
+        if tp.is_empty() {
+            return Err(format!("{path} not written: no part could be exported"));
+        }
         std::fs::File::create(&path).and_then(|mut f| write_3mf(&tp, &mut f)).map_err(|e| format!("cannot write {path}: {e}"))?;
-        let tris: usize = meshes.iter().map(|m| m.triangles.len()).sum();
+        let tris: usize = tp.iter().map(|p| p.mesh.triangles.len()).sum();
         println!("wrote {path} (3MF, {} part{}, {tris} triangles)", tp.len(), if tp.len() == 1 { "" } else { "s" });
     }
-    Ok(())
+    Ok(left_out)
 }
 
 /// `#rrggbb` as sRGB in 0..1.

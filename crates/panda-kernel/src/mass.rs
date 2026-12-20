@@ -96,6 +96,11 @@ fn face_integrals(b: &Body, f: FaceId) -> [f64; 5] {
 }
 
 /// `face_integrals` of every face, in order (new faces integrated in parallel).
+/// Per face: [volume part, x, y, z moments, area] (memoised; for the validator).
+pub(crate) fn all_integrals(b: &Body) -> Vec<[f64; 5]> {
+    all_face_integrals(b)
+}
+
 fn all_face_integrals(b: &Body) -> Vec<[f64; 5]> {
     FACE_INTEGRALS.get_all(b, |f| integrate_face_integrals(b, f))
 }

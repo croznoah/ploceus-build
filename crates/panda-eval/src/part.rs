@@ -137,7 +137,21 @@ impl Ev {
             let path = format!("{}.{}", part_name, f.name.name);
             pm.last_extent = None;
             pm.last_volume = None;
-            let (summary, status) = match self.feature(pm, f) {
+            // Hang protection: every line has a time budget; one that runs out is refused as a
+            // whole (the part is left as it was before the line), saying where it stopped.
+            let before = pm.clone();
+            let (res, stop) = panda_kernel::budget::within(panda_kernel::budget::feature_limit(), || self.feature(pm, f));
+            let res = match stop {
+                None => res,
+                Some(stop) => {
+                    *pm = before;
+                    pm.last_extent = None;
+                    pm.last_volume = None;
+                    let summary = match res { Ok(s) | Err((s, _)) => s };
+                    Err((summary, Fail::D(crate::validate::over_budget(&f.name.name, &stop, f.span))))
+                }
+            };
+            let (summary, status) = match res {
                 Ok(s) => (s, Status::Ok),
                 Err((summary, Fail::Cascade(dep))) => {
                     pm.failed.push(f.name.name.clone());

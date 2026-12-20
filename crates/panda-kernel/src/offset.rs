@@ -111,6 +111,7 @@ fn solve(mut m: Vec<Vec<f64>>) -> Option<Vec<f64>> {
 /// Offset every face of `b` by `dist(face)` along its outward normal (negative: into the
 /// solid). The faces, edges and vertices keep their identities and names.
 pub fn offset_faces(b: &Body, dist: impl Fn(FaceId) -> f64) -> Result<Body, KernelError> {
+    crate::budget::guard("offsetting faces")?;
     let ds: Vec<f64> = (0..b.faces.len() as u32).map(|f| dist(FaceId(f))).collect();
     let splines = b.surfaces.iter().any(|s| matches!(s, Surface::Spline(_))) || b.edges.iter().any(|e| matches!(e.curve, Curve::Spline(_)));
     if splines {
@@ -342,6 +343,7 @@ pub fn shell(b: &Body, thickness: f64, open: &[FaceId], feature: &str) -> Result
     let mut rounds = 0;
     let mut first_gone: Option<(crate::topo::Tag, Vec3)> = None;
     let mut inner = loop {
+        crate::budget::guard("hollowing (shell)")?;
         let cur = filled.as_ref().unwrap_or(base);
         let ds: Vec<f64> = (0..cur.faces.len() as u32).map(|f| if open_now.contains(&FaceId(f)) { 1.0 } else { -thickness }).collect();
         match offset_faces(cur, |f| ds[f.ix()]) {
