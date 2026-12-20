@@ -819,6 +819,10 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
     if let Some(n0) = a.notes.iter().find(|x| x.contains("linear theory is off")) {
         detail += &format!("; {n0}");
     }
+    // A solve the budget stopped before its solver converged: the figures are approximate.
+    if a.fea && let Some(n0) = a.notes.iter().find(|x| x.contains("before converging")) {
+        detail += &format!("; {}", n0.trim_start_matches("warning: "));
+    }
     if a.fea && let Some(n0) = a.notes.iter().find(|x| x.starts_with("at a sharp inside edge")) {
         detail += &format!("; {n0}");
     }
