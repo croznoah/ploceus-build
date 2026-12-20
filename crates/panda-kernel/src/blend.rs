@@ -454,6 +454,13 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
         return blend_pass(b, edges, kind, size, feature);
     }
     let size = size.start;
+    // A chamfer round a flat face's whole outline that turns sharp corners beside curved walls
+    // (a gear's bottom edges): one ruled loft (`outline_bevel`).
+    if kind == BlendKind::Chamfer
+        && let Some(r) = crate::outline_bevel::bevel(b, edges, size, feature)
+    {
+        return r;
+    }
     // An edge that runs into the sharp crease where two earlier blends meet (the mitre of a
     // rounded outline): its round runs on through them (below), unless the edge is curved,
     // when the crease would stand proud at its end.
@@ -746,11 +753,18 @@ fn g2_corner(b: &Body, edges: &[EdgeId], kind: BlendKind) -> Option<KernelError>
             let ed = &b.edges[sg.edge.ix()];
             let at_start = (sg.tb > sg.ta) == first;
             let v = if at_start { ed.start } else { ed.end };
-            let others = edges.iter().filter(|&&o| o != sg.edge && !ch.segs.iter().any(|s| s.edge == o)).any(|&o| b.edges[o.ix()].start == v || b.edges[o.ix()].end == v);
-            if others {
+            let others = edges.iter().filter(|&&o| o != sg.edge && !ch.segs.iter().any(|s| s.edge == o)).filter(|&&o| b.edges[o.ix()].start == v || b.edges[o.ix()].end == v).count();
+            if others >= 2 {
                 let p = b.vertices[v.ix()].point;
                 return Some(
-                    KernelError::new(format!("a G2 {} is not built yet where its edges meet in a sharp corner, near ({:.2}, {:.2}, {:.2})", kind.name(), p.x, p.y, p.z))
+                    KernelError::new(format!("a G2 {} is not built yet where three of its edges meet at a corner (a suitcase corner), near ({:.2}, {:.2}, {:.2})", kind.name(), p.x, p.y, p.z))
+                        .hint("leave one of the three edges out (two G2 rounds meet at a sharp corner in a mitre: `fillet body.top.edges 3 continuity: G2` builds), or round the edges standing at the corners first (`fillet body.edges(along: z) 4`), then the G2 fillet runs round them as one loop"),
+                );
+            }
+            if others == 1 {
+                let p = b.vertices[v.ix()].point;
+                return Some(
+                    KernelError::new(format!("a G2 {} is not built yet where its edges meet in a sharp corner between faces that are not flat, or that the two rounds leave at different angles, near ({:.2}, {:.2}, {:.2})", kind.name(), p.x, p.y, p.z))
                         .hint("round that corner first so the edges run on smoothly into each other (fillet the edges standing at the corners, e.g. `fillet body.edges(along: z) 4`, or start from a rounded_box), then the G2 fillet runs round them as one loop"),
                 );
             }
@@ -843,7 +857,10 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
         }
     }
     let mut apart: Vec<Body> = Vec::new();
+    // Corners where G2 rounds meet in a mitre already taken by a tool in `cut_tools`.
+    let mut g2_taken: Vec<VertexId> = Vec::new();
     for ch in &general {
+        let mut g2_mitres: Vec<VertexId> = Vec::new();
         // Chain ends meeting another picked edge in a mitre: run on past the corner (where
         // the edge and faces carry on) and trim on the plane halving the corner.
         let reach = 4.0 * size.start.max(size.end) + 1.0;
@@ -867,6 +884,12 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                         ext[k] = reach;
                     }
                     trims.push((b.vertices[v.ix()].point, nb));
+                } else if let Some(nb) = (crate::rollball::g2() && !size.varies() && matches!(ed.curve, Curve::Line { .. })).then(|| g2_outline_mitre(b, &sd, v, out, &others)).flatten() {
+                    // Past the corner the plane trims the whole tool away: run on only far
+                    // enough that its cap lies wholly beyond the plane.
+                    ext[k] = 0.25 * size.start.max(size.end) + 0.2;
+                    trims.push((b.vertices[v.ix()].point, nb));
+                    g2_mitres.push(v);
                 } else if let Some(run) = through_crease(b, sg.edge, v, picked, size.start.max(size.end)) {
                     ext[k] = run;
                 } else if let Some(h) = corner_hold(b, &sd, v, out, &others, size, kind) {
@@ -917,6 +940,14 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
             // Two cutting tools that cross where their contact lines on a common face meet
             // (the rounds of two edges into a sharp corner, run on past it) may not join; each
             // is cut from the part in turn instead.
+            // Two G2 rounds mitred at one corner meet along the same crease, made twice (once
+            // on each one's cut): joined, those two copies leave slivers between them. One of
+            // each such pair is cut from the part on its own, after the rest.
+            if tool.convex && g2_mitres.iter().any(|v| g2_taken.contains(v)) {
+                apart.push(tool.body);
+                continue;
+            }
+            g2_taken.extend(g2_mitres.iter().copied());
             let acc = if tool.convex { &mut cut_tools } else { &mut add_tools };
             acc.push(crate::blend_join::Piece { body: tool.body, apart_ok: tool.convex });
         }
@@ -1539,6 +1570,60 @@ fn mitre_at(b: &Body, e: EdgeId, sd: &[Side; 2], v: VertexId, out: Vec3, picked:
         let nb = if convex || turns_in { n_so - n_f } else { n_f - n_so };
         if (turns_back || turns_in) && nb.length() > 1e-9 {
             return Some((o, nb.normalized(), turns_back));
+        }
+    }
+    None
+}
+
+/// A G2 fillet's chain ending at `v`, a sharp outside corner where another picked edge
+/// runs on round it over a face the two share and the corner's third edge stays sharp (a
+/// box's top outline): the plane halving the corner between the two side faces, facing the
+/// other edge's side. The two rounds there are mirror images in that plane, so each is run on
+/// past the corner and cut on it, and the two meet in the plane exactly (a mitre). Their
+/// caps on each other's side faces would touch those faces to third order along their
+/// contact lines, which no boolean cuts cleanly.
+fn g2_outline_mitre(b: &Body, sd: &[Side; 2], v: VertexId, out: Vec3, others: &[EdgeId]) -> Option<Vec3> {
+    let [s1, s2] = sd;
+    if (s1.inward + s2.inward).dot(s1.normal) >= 0.0 {
+        return None;
+    }
+    let faces = [s1.face, s2.face];
+    let normals = [s1.normal, s2.normal];
+    let p = b.vertices[v.ix()].point;
+    for &o in others {
+        let oe = &b.edges[o.ix()];
+        if oe.start != v && oe.end != v || oe.start == oe.end {
+            continue;
+        }
+        let of = b.edge_faces(o);
+        if of.len() != 2 {
+            continue;
+        }
+        let common: Vec<usize> = (0..2).filter(|&i| of.contains(&faces[i])).collect();
+        if common.len() != 1 {
+            continue;
+        }
+        let Some(&f) = of.iter().find(|&&f| f != faces[common[0]]) else { continue };
+        let s = b.surface_of(f);
+        let uv = s.project(p);
+        let n_f = s.normal(uv.x, uv.y) * if b.faces[f.ix()].sense { 1.0 } else { -1.0 };
+        let n_so = normals[1 - common[0]];
+        // The other edge's side face carries on outward past the corner, square-ish to this
+        // edge (not turning back over it, which `mitre_at` handles).
+        if n_f.dot(out) <= 1e-6 {
+            continue;
+        }
+        // Mirror images only between flat faces, along straight edges, with the two rounds
+        // turning through the same angle (else the rounds do not meet in the plane).
+        let n_c = normals[common[0]];
+        let flat = |f: FaceId| matches!(b.surface_of(f), Surface::Plane { .. });
+        let straight = |e: EdgeId| matches!(b.edges[e.ix()].curve, Curve::Line { .. });
+        if !(flat(f) && flat(faces[0]) && flat(faces[1]) && straight(o)) || (n_f.dot(n_c) - n_so.dot(n_c)).abs() > 1e-9 {
+            continue;
+        }
+        let nb = n_f - n_so;
+        if nb.length() > 1e-9 {
+            return Some(nb.normalized());
         }
     }
     None

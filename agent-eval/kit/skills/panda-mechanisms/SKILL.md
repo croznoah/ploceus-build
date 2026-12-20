@@ -12,6 +12,7 @@ Each of these is a shape like `box`: `add` or `cut` it, place it `on` a face or 
 | shape | arguments |
 |---|---|
 | `gear(teeth: , module: , h: , helix: 20 deg)` | helical: `helix` is the tooth angle, + right hand, − left hand |
+| `gear(…, chamfer: 0.4)` | a plain or helical gear with its bottom outline chamfered at 45 degrees for the first layer (meshing gears printed on the bed otherwise flare into each other, W0755); up to a third of the module |
 | `bevel_gear(teeth: , module: , mate: , face: )` | `mate:` the other gear's teeth (90 deg shafts), or `cone:` its pitch cone angle; `shaft:` another shaft angle |
 | `rack(teeth: , module: , h: )` | pitch line along its x through the point it is placed at, teeth toward +y; `back:` the solid behind the roots |
 | `worm(module: , d: , l: )` | a screw along its z; `starts:` 1 to 6, `left: true`. Its note gives the wheel that runs with it (a helical gear) |

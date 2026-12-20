@@ -502,3 +502,46 @@ mod tests {
         assert!((e - 1.637).abs() < 0.01, "{e}");
     }
 }
+
+/// A helical (or, with `twist` 0, straight) gear of `profile` (counter-clockwise in `frame`'s
+/// x, y) whose bottom outline is chamfered by `c` at 45 degrees: the band from the bottom to
+/// `c` up is the outline there drafted out by 45 degrees (`extrude_drafted`: planes on the
+/// straight sides, cones on the round ones, the corners meeting as a chamfer's would), and the
+/// gear above it is built from there. The two join on their common outline without a boolean
+/// (`glue`). The band's sides are `<feature>.chamfer`.
+pub fn chamfered(frame: &Frame, profile: &Profile, h: f64, twist: f64, c: f64, feature: &str) -> Result<Body, KernelError> {
+    crate::budget::guard("chamfering a gear's bottom outline")?;
+    if !(c > 0.0 && c < h) {
+        return Err(KernelError::new(format!("a gear chamfer of {c} mm does not fit a face width of {h} mm")));
+    }
+    let p = profile.clone().normalized();
+    let role = |s: Seg| crate::outline_bevel::with_role(s, "chamfer".to_string());
+    // The outline at height c, turned with the teeth; the band below it does not turn.
+    let turn = twist * c / h;
+    let (sn, cs) = turn.sin_cos();
+    let rot = |q: Vec2| v2(cs * q.x - sn * q.y, sn * q.x + cs * q.y);
+    let turned = |l: &ProfileLoop| ProfileLoop { segs: l.segs.iter().map(|s| role(s.mapped(rot))).collect() };
+    let at_c = Profile { outer: turned(&p.outer), holes: p.holes.iter().map(turned).collect() };
+    let band = crate::draft::extrude_drafted(frame, &at_c, c, -1.0, c, &crate::extrude::ExtrudeNames { feature, top: "__joint", bottom: "bottom" })
+        .map_err(|e| KernelError::new(format!("a chamfer of {c} mm round the gear's bottom outline: {}", e.message)).hint("use a smaller chamfer (two or three layers: 0.4 mm)"))?;
+    let up = Frame { origin: frame.to_world(v3(0.0, 0.0, c)), ..*frame };
+    // The gear above, from c up, in a frame turned with the teeth.
+    let above_frame = Frame { origin: up.origin, x: frame.dir_to_world(v3(cs, sn, 0.0)), y: frame.dir_to_world(v3(-sn, cs, 0.0)), z: frame.z };
+    let rest = h - c;
+    let above = if twist.abs() < 1e-12 {
+        crate::extrude::extrude(&above_frame, &p, rest, &crate::extrude::ExtrudeNames { feature, top: "top", bottom: "__joint" })?
+    } else {
+        let mut b = helical(&above_frame, &p, rest, twist * rest / h, feature)?;
+        for f in &mut b.faces {
+            if f.tag.feature == feature && f.tag.role == "bottom" {
+                f.tag.role = "__joint".into();
+            }
+        }
+        b
+    };
+    let joint = |b: &Body| (0..b.faces.len()).map(|i| crate::topo::FaceId(i as u32)).find(|&f| b.faces[f.ix()].tag.feature == feature && b.faces[f.ix()].tag.role == "__joint");
+    let (Some(fa), Some(fb)) = (joint(&band), joint(&above)) else { return Err(KernelError::new("a chamfered gear's band and body have no common face")) };
+    // The gear's flanks keep their own edges (pcurves on a helical flank are costly to make
+    // and to evaluate); the band's planes and cones take pcurves for them.
+    crate::glue::glue(&above, fb, &band, fa)
+}

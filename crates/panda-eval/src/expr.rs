@@ -898,7 +898,7 @@ impl Ev {
                     }
                 }
             }
-            "gear" if a.has("helix") => crate::mech::call("helical_gear", &mut a, s)?,
+            "gear" if a.has("helix") || a.has("chamfer") => crate::mech::call("helical_gear", &mut a, s)?,
             _ if crate::mech::NAMES.contains(&n) => crate::mech::call(n, &mut a, s)?,
             _ if SHAPES.contains(&n) => {
                 if n == "polygon" {
@@ -1352,7 +1352,7 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         "revolve" => &["angle", "start"],
         "sphere" | "ball" => &["d", "r"],
         "dome" => &["d", "h", "depth"],
-        "gear" => &["teeth", "module", "h", "depth", "pressure"],
+        "gear" => &["teeth", "module", "h", "depth", "pressure", "helix", "chamfer"],
         "pocket" => &["inset", "depth", "r"],
         "fit" => &["clearance"],
         _ => &[],
@@ -1630,12 +1630,10 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         "boss" => {
             let d = positive(a.req_len("d", Some(0))?, "diameter")?;
             let h = a.len("h", Some(1))?;
-            let root = a.len("root", None)?.unwrap_or(0.0);
-            if root < 0.0 {
-                return Err(err("E0324", format!("root must be positive (got {} mm)", trim(root)), s));
-            }
+            let root = crate::roots::root_arg(a, s)?;
             a.finish(&["d", "h", "root"])?;
-            let desc = format!("boss d{}{}{}", trim(d), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default(), if root > 0.0 { format!(" root r{}", trim(root)) } else { String::new() });
+            let root_shown = if root == crate::roots::AUTO { format!(" root auto r{}", trim(crate::roots::boss_root(d, h))) } else { crate::roots::shown(root) };
+            let desc = format!("boss d{}{}{root_shown}", trim(d), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default());
             Shape { kind: ShapeKind::Everyday(std::sync::Arc::new(crate::everyday::Spec::Boss { d, root })), h, desc }
         }
         // A triangular rib in the corner between two faces (`between floor and wall`).
@@ -1656,10 +1654,7 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
                 Some(t) => Some(positive(t, "thickness")?),
                 None => None,
             };
-            let root = a.len("root", None)?.unwrap_or(0.0);
-            if root < 0.0 {
-                return Err(err("E0324", format!("root must be positive (got {} mm)", trim(root)), s));
-            }
+            let root = crate::roots::root_arg(a, s)?;
             let count = if a.has("n") { Some(a.count("n", None)?) } else { None };
             a.finish(&["size", "t", "root", "n"])?;
             let shown = match (legs, t) {
@@ -1670,7 +1665,7 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
                 (None, Some(t)) => format!("{n} t{}", trim(t)),
                 (None, None) => n.to_string(),
             };
-            let shown = if root > 0.0 { format!("{shown} root r{}", trim(root)) } else { shown };
+            let shown = format!("{shown}{}", crate::roots::shown(root));
             let g = crate::everyday::Gusset { legs, t, root, n: count, word: n.to_string() };
             Shape { kind: ShapeKind::Everyday(std::sync::Arc::new(crate::everyday::Spec::Gusset(g))), h: None, desc: shown }
         }

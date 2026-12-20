@@ -11,6 +11,7 @@
 //! (W0756) is always a warning: a fit says the part is printed.
 
 pub mod analyse;
+mod fixes;
 pub mod fits;
 pub mod layout;
 pub mod mass;
@@ -410,18 +411,28 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 diags.push(
                     Diag::warning("W0750", format!("`{}` lying on its {} side has {} that {} in mid-air and {} without support: {}", pp.part, pp.side, if islands.len() == 1 { "an island".to_string() } else { format!("{} islands", islands.len()) }, if islands.len() == 1 { "starts" } else { "start" }, if islands.len() == 1 { "fails" } else { "fail" }, list(&islands)), span)
                         .path(pp.part.clone())
-                        .fix(fix_for(pp, "join it to the part below (a rib or post under it), or give it a 45 degree slope down to a wall")),
+                        .fix(fix_for(pp, &{
+                            let mut taken: Vec<String> = ev.parts[*i].features.iter().map(|f| f.name.clone()).collect();
+                            let posts: Vec<String> = islands.iter().take(3).filter_map(|x| fixes::island_post(ev, *i, pp, x, &s, &mut taken)).collect();
+                            if posts.len() == islands.len().min(3) && !posts.is_empty() {
+                                format!("hold {} up with a post from below: {} as the part's last line{} (built and checked: it prints)", if posts.len() == 1 { "it" } else { "them" }, posts.iter().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", "), if posts.len() == 1 { "" } else { "s" })
+                            } else {
+                                "join it to the part below (a rib or post under it), or give it a 45 degree slope down to a wall".to_string()
+                            }
+                        })),
                 );
             }
             if !over.is_empty() {
                 let area: f64 = over.iter().map(|x| x.area).sum();
                 // Ledges: a 45 degree brace under each, as a line that was built and checked.
                 let mut taken: Vec<String> = ev.parts[*i].features.iter().map(|f| f.name.clone()).collect();
-                let braces: Vec<String> = over.iter().take(3).filter_map(|x| brace(ev, *i, pp, x, &s, &mut taken)).collect();
+                let braces: Vec<String> = over.iter().take(3).filter_map(|x| brace(ev, *i, pp, x, &s, &mut taken).or_else(|| fixes::rib_brace(ev, *i, pp, x, &s, &mut taken))).collect();
                 let shape = if braces.is_empty() {
                     "chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper".to_string()
                 } else {
-                    let (them, lines) = if braces.len() == 1 { ("it", "line") } else { ("them", "lines") };
+                    let them = if braces.len() == 1 { "it" } else { "them" };
+                    // A brace may be two lines (a rib each side of a T's stem).
+                    let lines = if braces.len() == 1 && !braces[0].contains("`, `") { "line" } else { "lines" };
                     format!("brace {them} with a 45 degree slope down to the wall: {} as the part's last {lines} (built and checked: the slope prints without support)", braces.iter().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", "))
                 };
                 diags.push(
@@ -434,14 +445,31 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 diags.push(
                     Diag::warning("W0752", format!("`{}` lying on its {} side bridges too far: {}", pp.part, pp.side, list(&long)), span)
                         .path(pp.part.clone())
-                        .fix(fix_for(pp, &format!("narrow the opening to {} mm or less, or add a rib across it", trim(s.max_bridge)))),
+                        .fix(fix_for(pp, &{
+                            let mut taken: Vec<String> = ev.parts[*i].features.iter().map(|f| f.name.clone()).collect();
+                            let ribs: Vec<String> = long.iter().take(3).filter_map(|x| fixes::bridge_ribs(ev, *i, pp, x, &s, &mut taken)).collect();
+                            if ribs.len() == long.len().min(3) && !ribs.is_empty() {
+                                format!("narrow the opening to {} mm or less, or split the span with ribs under it: {} as the part's last line{} (built and checked: the shorter bridges hold)", trim(s.max_bridge), ribs.iter().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", "), if ribs.len() == 1 { "" } else { "s" })
+                            } else {
+                                format!("narrow the opening to {} mm or less, or add a rib across it", trim(s.max_bridge))
+                            }
+                        })),
                 );
             }
             if !holes.is_empty() {
                 diags.push(
                     Diag::warning("W0753", format!("`{}` lying on its {} side has round holes lying level that are too big to bridge: {}", pp.part, pp.side, list(&holes)), span)
                         .path(pp.part.clone())
-                        .fix(fix_for(pp, &format!("turn the part so the hole stands upright, or make it {} mm or less", trim(s.max_hole)))),
+                        .fix(fix_for(pp, &{
+                            let drops: Vec<String> = holes.iter().filter_map(|x| fixes::teardrop(ev, *i, x)).collect();
+                            if drops.len() == holes.len() {
+                                let mut names = drops.clone();
+                                names.dedup();
+                                format!("give {} a 45 degree point on top: add `print: teardrop` to {} (no support under its roof), or turn the part so the hole stands upright", if names.len() == 1 { "the hole" } else { "the holes" }, names.iter().map(|n| format!("`{n} = cut hole(…)`")).collect::<Vec<_>>().join(", "))
+                            } else {
+                                format!("turn the part so the hole stands upright, or make it {} mm or less", trim(s.max_hole))
+                            }
+                        })),
                 );
             }
             // A small foot for its height: it comes off the bed part way up.
@@ -657,10 +685,17 @@ fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], spa
                 // The edge is between the bed face and a face of `feat` (the side beside it).
                 let feature = feat.as_str();
                 let name = face.split(['[']).next().unwrap_or(face);
+                // A gear's outline is chamfered by the gear itself (`chamfer:`), far faster
+                // than edge by edge round every tooth.
+                let gear = pm.features.iter().find(|f| f.name == feature && (f.summary.starts_with("gear ") || f.summary.starts_with("helical gear ")) && !f.summary.contains("bottom chamfered"));
+                let fix = match gear {
+                    Some(g) => format!("chamfer the gear's bottom outline: add `chamfer: {}` to `{feature} = gear(…)`", trim(crate::gear_chamfer::fitting(g, size))),
+                    None => format!("chamfer the bottom edge: `foot = chamfer edges({name}, {feature}) {}` as the part's last line", trim(size)),
+                };
                 out.push(
                     Diag::warning("W0755", format!("the sharp bottom edge of `{}` on the bed (`{name}`) flares out about {} mm in the first layer (elephant foot), and `{}` is {} mm beside it at ({}, {}, {}): the fit binds there", pm.name, trim(p.layer.max(0.1) / 2.0 + 0.1), ev.parts[*j].name, trim((d * 100.0).round() / 100.0), r1(pt.x), r1(pt.y), r1(pt.z)), span)
                         .path(pm.name.clone())
-                        .fix(format!("chamfer the bottom edge: `foot = chamfer edges({name}, {feature}) {}` as the part's last line", trim(size))),
+                        .fix(fix),
                 );
                 break;
             }
@@ -774,7 +809,10 @@ PRINTING (the design side; slicing and print time are the slicer's)
   W0750 island, W0751 overhang or ledge, W0752 bridge too long, W0753 level hole too big to bridge,
   W0754 too small a foot. Their fix turns the part where that helps, and keeps a loaded part's
   load path along the layers. A ledge's fix also gives a brace where one fits, built and checked
-  before it is offered: `cap_brace = chamfer edges(cap.bottom, shaft) 11` (a 45 degree slope).
+  before it is offered: `cap_brace = chamfer edges(cap.bottom, shaft) 11` (a 45 degree slope),
+  or where no chamfer fits a rib, `arm_rib = add rib(size: 25, t: 10) between stem.side(+x) and
+  arm.bottom` (a sloped underside too). An island's fix gives a post under it, a long bridge's
+  ribs splitting it, a level plain hole's `print: teardrop`; each line built and checked.
 FITS
   bore = cut hole(d: 8, fit: slide) on body.top through   // a hole an 8 mm shaft slides in
   fit classes: press, snug, slide, loose. The cut is larger by the class's clearance (scaled with

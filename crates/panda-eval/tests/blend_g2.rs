@@ -221,11 +221,48 @@ fn g2_round_a_rounded_outline() {
 }
 
 #[test]
-fn g2_at_a_sharp_corner_is_refused_with_a_fix_that_builds() {
-    // The top outline of a sharp box: the G2 rounds of two edges meeting at a corner are not
-    // built; the refusal names the corner and that the G1 round builds there.
-    let src = "part p {\n  body = box(60, 40, h: 10)\n  r = fillet body.top.edges 3 continuity: G2\n}\n";
-    fails_with(src, "E0904", "sharp corner, near (-30.00, -20.00, 10.00)");
+fn g2_rounds_meet_in_a_mitre_at_a_sharp_corner() {
+    // The top outline of a sharp box: the G2 rounds of the edges meeting at each corner run
+    // on past it and meet in the plane halving the corner (mirror images there), like the
+    // G1 rounds. Each edge's prism of section, cut square-on at 45 degrees at both ends, takes
+    // its section's area times the length of the line through its centroid between the cuts
+    // (Pappus for a mitred outline): the centroid lies c in from both faces, so the line runs
+    // 2c short of the edge.
+    for (w, d, h, r) in [(60.0, 40.0, 10.0, 3.0), (40.0, 30.0, 20.0, 2.0), (25.0, 25.0, 10.0, 4.5)] {
+        let src = format!("part p {{\n  body = box({w}, {d}, h: {h})\n  r = fillet body.top.edges {r} continuity: G2\n}}\n");
+        let t = std::time::Instant::now();
+        let m = clean(&src);
+        let took = t.elapsed().as_secs_f64();
+        let (a, c) = corner_cut(r);
+        let want = w * d * h - a * (2.0 * (w - 2.0 * c) + 2.0 * (d - 2.0 * c));
+        assert!((volume(&m) - want).abs() < 1e-6 * want, "{w}x{d} r {r}: {} != {want}", volume(&m));
+        // A box with its outline rounded: top, four sides, bottom, four rounds; no slivers.
+        let b = body(&m);
+        assert_eq!(b.faces.len(), 10, "{w}x{d} r {r}");
+        let v = panda_kernel::validate(b);
+        assert!(v.problems.is_empty(), "{w}x{d} r {r}: {:?}", v.problems.iter().map(|p| &p.message).collect::<Vec<_>>());
+        assert!(rendered(&m, &src).is_empty(), "{}", rendered(&m, &src));
+        assert!(took < 3.0, "{w}x{d} r {r}: {took:.2} s");
+        // The flats meet the rounds with no bend.
+        for sp in blend_faces(b, "r") {
+            for (k, p) in boundary_curvatures(sp) {
+                assert!(k < 1e-5, "curvature {k} at {p:?}");
+            }
+        }
+    }
+    // The bottom outline the same way.
+    let m = clean("part p {\n  body = box(40, 30, h: 20)\n  r = fillet body.bottom.edges 2 continuity: G2\n}\n");
+    let (a, c) = corner_cut(2.0);
+    let want = 40.0 * 30.0 * 20.0 - a * (140.0 - 8.0 * c);
+    assert!((volume(&m) - want).abs() < 1e-6 * want, "{} != {want}", volume(&m));
+}
+
+#[test]
+fn g2_where_three_edges_meet_is_refused_with_a_fix_that_builds() {
+    // All twelve edges of a box: three G2 rounds meet at each corner (a suitcase corner),
+    // which is not built; the refusal names the corner and that the G1 round builds there.
+    let src = "part p {\n  body = box(60, 40, h: 10)\n  r = fillet body.edges 3 continuity: G2\n}\n";
+    fails_with(src, "E0904", "three of its edges meet");
     let m = evaluate(src);
     let r = rendered(&m, src);
     assert!(r.contains("`continuity: G1` in place of G2 builds here"), "{r}");

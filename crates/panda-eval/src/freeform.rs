@@ -576,6 +576,7 @@ pub(crate) fn circle(a: &mut Args, s: Span) -> R<Value> {
 /// The tangent of a `draft` angle, for shapes that can take one.
 pub(crate) fn draft_taper(v: &Value, s: Span, kind: &ShapeKind) -> R<f64> {
     let a = match v {
+        Value::Words(w) if w.len() == 1 && w[0] == "auto" => crate::roots::AUTO_DRAFT_DEG.to_radians(),
         Value::Num(x, None) => x.to_radians(),
         Value::Num(x, Some(d)) if *d == Dim::ANGLE => *x,
         other => return Err(Fail::D(Diag::error("E0577", format!("`draft` is an angle, got {}", other.describe()), s).fix("e.g. draft 3"))),

@@ -214,6 +214,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0554", "the cable from `….…`… has no way out: past the end of its plug (… mm out) it is closed in"),
     ("W0650", "a teardrop or diamond hole stands upright as the part is printed: it is cut round"),
     ("W0651", "a rib's root round could not be built: it meets its faces with sharp inside corners"),
+    ("W0652", "a boss's root round is as tall as the boss: it is all round and no post"),
     ("W0556", "`…` is made, but modelled … mm above where it comes to rest on …: nothing holds it there, so its fit, gaps and screws are checked that far from where it will be"),
     ("W0558", "the cable from `….…` leaves through a closed passage a plug's cross-section fits, but a rigid plug cannot turn its corner"),
     ("W0563", "`…` has nothing to use"),
@@ -260,6 +261,8 @@ pub const CODES: &[(&str, &str)] = &[
     // Added with the stable-references work.
     ("E0750", "a fit that cannot be used: an unknown fit class, or a fit on a screw hole, head or flat, or with a `print:` shape"),
     ("E0545", "a face a feature is placed on was split by a later feature: pick one of its pieces"),
+    ("E0546", "a shell's walls are as thick as the part: they meet between two faces across it"),
+    ("E0547", "a shell whose wall follows position needs `along`, walls thicker than 0, and no `with`"),
     // Added with the freeform work (walls of their own, blends between bodies, loft rails).
     ("E0550", "a shell's `with` names a face that has no wall (not on the part, opened, or 0 thick)"),
     ("E0551", "a blend or `continuity` that cannot be: the features do not meet, G1/G2 misspelt, or on a shape or chamfer"),

@@ -97,11 +97,11 @@ A plain fillet is a rolling-ball round: tangent to both faces, but its curvature
 
 ```
 corners = fillet body.edges(along: z) 5
-soft  = fillet body.top.edges 3 continuity: G2   // round the corners first: see below
+soft  = fillet body.top.edges 3 continuity: G2   // after `corners`: one smooth loop; on a sharp box: mitred corners
 neck_in = blend head to neck 4                   // where `head` meets `neck`: G2 unless `continuity: G1`
 ```
 
-Not built yet (E0904): a G2 fillet where its edges meet in a sharp corner (a sharp box's top outline). Round the corners first so the outline runs on smoothly, as above, or use G1 there; the refusal says when the G1 round builds.
+On a sharp box's top outline the G2 rounds of two edges meet at each corner in a mitre (a crease in the plane halving the corner), as G1 rounds do; round the upright corners first for one smooth loop. Not built yet (E0904): three G2 rounds meeting at one corner (all twelve edges of a box), or a sharp corner between curved faces; the refusal says when the G1 round builds.
 
 `blend a to b <size>` fills the crease where two features meet (a head on a neck, a handle growing out of a body): the fillet of `edges(a, b)`, G2 by default, its section changing along the intersection as the two surfaces do. Ranges work as for fillets (`blend a to b 2..4`). The digest says `blend G2 4 where `head` meets `neck`, on 3 edges`. Refused with E0551: features that do not meet in a sharp edge, a feature blended into itself, `continuity` other than G1/G2, or on a chamfer or a shape. A G2 blend that cannot be built says whether the G1 one builds there.
 
@@ -139,6 +139,7 @@ Each of these gives E0904 or E0520 naming the edge; `fillet outside` leaves them
 - A loft or sweep outline with sharp corners where its sides are curved, in some cases (E0904: `an outline that turns a sharp corner between curved side faces`, naming the corner). Built: the square end of `loft(rect(40, 40), circle(d: 30), h: 25)` picked on its own (`fillet body.bottom.edges 2`): the rounds meet in a mitre at each corner and the creases up the sides stay sharp. Not built: `fillet outside` on such a loft (it cannot round the creases, and leaves the outline sharp with them, W0524); an outline whose corner is the tip of a cone-shaped side (`loft(rect(60, 40), rect(40, 30, r: 10), h: 25)` at its bottom corners); a smooth outline crossing such creases (the top of that loft); a handle swept from a plain `rect(12, 8)`. Pick the sharp-cornered outline on its own, or give the outline's corners a radius: `rect(40, 40, r: 4)` (on a convex outline at least twice the fillet), `rect(12, 8, r: 1)`. Sharp corners between flat sides, as in `loft(rect(40, 40), rect(30, 30), h: 20)`, round fine.
 - The edge where one band of a `ruled` loft through three or more outlines meets the next (the crease at the middle outline). Its top and bottom outlines round fine.
 - The top and bottom outlines of a smooth loft through three or more outlines that include a `circle` (`loft(rect(40, 40, r: 4), rect(36, 36, r: 6), circle(d: 30), h: 25)`): its sides crease slightly where they meet. Add `ruled: true`. Smooth lofts between rects only round fine.
+- A gear's bottom edges: `chamfer edges(g.bottom, g) 0.4` builds (slowly on a helical gear), but give the gear `chamfer: 0.4` instead: exact, fast, and it prints without support.
 - Chamfers along any of these loft and sweep outlines: use a fillet, or build a tapered box as `rounded_box(110, 80, h: 25, r: 12) draft 11`, whose edges take chamfers and fillets.
 - One fillet along an edge that turns from outside (convex) to inside (concave) part way along: round the two parts in two features.
 

@@ -62,12 +62,83 @@ fn closed_form(a: &Surface, b: &Surface) -> Ssi {
                     if let Some(r) = plane_revolution(frame, s) {
                         return r;
                     }
+                    if let Spline(sp) = s
+                        && let Some(c) = plane_translational(frame, sp)
+                    {
+                        return Ssi::Curves(vec![c]);
+                    }
                 }
                 _ => {}
             }
             Ssi::Unsupported(format!("a {} meets a {} off their common axis", a.kind(), b.kind()))
         }
     }
+}
+
+/// A plane across a spline surface that is one cross-section carried straight along a line
+/// (every row of control points along u the first row moved by a multiple of one vector,
+/// with the same weights): S(u, v) = R(v) + d(u) D. The plane meets it where
+/// n . (R(v) + d D) = c, so the curve is R mapped by the affine map p + D (c - n.p) / (n.D),
+/// exact on the same knots and weights. A G2 fillet along a straight edge between flat faces
+/// is such a surface; a corner's halving plane cuts it this way, and the two rounds meeting
+/// there are cut alike (their crease made twice agrees to round-off, not to a march's fit).
+/// The rows may stray from a pure translation by round-off in the fit (1e-9 of the size);
+/// the curve is then that close to the surface. None unless the curve lies within the
+/// surface's own u range all along.
+pub fn plane_translational(pf: &Frame, sp: &panda_geom::SplineSurface) -> Option<Curve> {
+    if sp.closed_u || sp.closed_v || sp.nu < 2 {
+        return None;
+    }
+    let (nu, nv) = (sp.nu, sp.nv);
+    let at = |i: usize, j: usize| sp.ctrl[i * nv + j];
+    let wt = |i: usize, j: usize| if sp.weights.is_empty() { 1.0 } else { sp.weights[i * nv + j] };
+    let scale = sp.ctrl.iter().fold(1.0f64, |m, p| m.max(p.length()));
+    let far = at(nu - 1, 0) - at(0, 0);
+    let dl = far.length();
+    if dl < 1e-6 * scale {
+        return None;
+    }
+    let d = far / dl;
+    let mut shift = Vec::with_capacity(nu);
+    for i in 0..nu {
+        let di = at(i, 0) - at(0, 0);
+        if di.cross(d).length() > 1e-9 * scale {
+            return None;
+        }
+        for j in 0..nv {
+            if (at(i, j) - at(0, j) - di).length() > 1e-9 * scale || (wt(i, j) - wt(0, j)).abs() > 1e-12 * wt(0, j).abs().max(1.0) {
+                return None;
+            }
+        }
+        shift.push(di.dot(d));
+    }
+    let n = pf.z;
+    let nd = n.dot(d);
+    if nd.abs() < 1e-6 {
+        return None;
+    }
+    let c = n.dot(pf.origin);
+    // d(u) is a convex combination of the shifts: the surface spans these along D.
+    let (lo, hi) = shift.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &x| (a.min(x), b.max(x)));
+    let row: Vec<Vec3> = (0..nv).map(|j| at(0, j)).collect();
+    let ws: Vec<f64> = if sp.weights.is_empty() { Vec::new() } else { (0..nv).map(|j| wt(0, j)).collect() };
+    let map = |p: Vec3| p + d * ((c - n.dot(p)) / nd);
+    let ctrl: Vec<Vec3> = row.iter().map(|&p| map(p)).collect();
+    let curve = panda_geom::SplineCurve::new(sp.dv, sp.kv.clone(), ctrl, ws, false, sp.tol);
+    // Along the whole section the plane must cross inside the surface (with a margin off
+    // its ends, where the march's trimming is the safer judge).
+    let base = panda_geom::SplineCurve::new(sp.dv, sp.kv.clone(), row, if sp.weights.is_empty() { Vec::new() } else { (0..nv).map(|j| wt(0, j)).collect() }, false, sp.tol);
+    let (v0, v1) = base.domain();
+    let margin = 1e-6 * (hi - lo);
+    for k in 0..=32 {
+        let v = v0 + (v1 - v0) * k as f64 / 32.0;
+        let q = base.eval(v);
+        let du = (c - n.dot(q)) / nd;
+        if du < lo + margin || du > hi - margin {
+            return None;
+        }
+    }
+    Some(Curve::Spline(std::sync::Arc::new(curve)))
 }
 
 // ---------------------------------------------------------------------------------------
