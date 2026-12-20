@@ -152,7 +152,7 @@ impl FacePoly {
         for poly in &self.polys {
             let hs: Vec<_> = poly
                 .iter()
-                .filter_map(|p| cdt.insert(Point2::new(p.x * su, p.y * sv)).ok())
+                .filter_map(|p| cdt.insert(Point2::new(flush(p.x * su), flush(p.y * sv))).ok())
                 .collect();
             for k in 0..hs.len() {
                 let (a, b) = (hs[k], hs[(k + 1) % hs.len()]);
@@ -367,7 +367,7 @@ impl FacePoly {
         for poly in &self.polys {
             let hs: Vec<_> = poly
                 .iter()
-                .filter_map(|p| cdt.insert(Point2::new(p.x * su, p.y * sv)).ok())
+                .filter_map(|p| cdt.insert(Point2::new(flush(p.x * su), flush(p.y * sv))).ok())
                 .collect();
             for k in 0..hs.len() {
                 let (a, b) = (hs[k], hs[(k + 1) % hs.len()]);
@@ -392,4 +392,10 @@ impl FacePoly {
         tris.sort_by(|a, b| b.0.total_cmp(&a.0));
         tris.into_iter().filter(|(_, c)| self.contains(*c)).take(n).map(|t| t.1).collect()
     }
+}
+
+/// Coordinates so tiny they are almost denormal (a seam at u = 1e-48) are refused by the
+/// triangulator, which would drop the point and break the outline: flush them to zero.
+fn flush(x: f64) -> f64 {
+    if x.abs() < 1e-30 { 0.0 } else { x }
 }

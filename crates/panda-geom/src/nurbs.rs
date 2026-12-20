@@ -964,6 +964,21 @@ impl SplineSurface {
                 }
                 ((-f * b22 + g * b12) / det2, (-g * b11 + f * b12) / det2)
             };
+            // On an open edge of the domain with the step pointing out of it, the closest
+            // point is along that edge: a one-dimensional step there. (The coupled step's
+            // other half assumes the parameter that is held could move, and can stall
+            // millimetres from the point, e.g. along a loft's top edge.)
+            let out_u = !self.closed_u && ((u <= ua && du < 0.0) || (u >= ub && du > 0.0));
+            let out_v = !self.closed_v && ((v <= va && dv < 0.0) || (v >= vb && dv > 0.0));
+            if out_u && out_v {
+                break;
+            } else if out_v {
+                dv = 0.0;
+                du = -f / if a11 > 0.0 { a11 } else { su.dot(su).max(1e-300) };
+            } else if out_u {
+                du = 0.0;
+                dv = -g / if a22 > 0.0 { a22 } else { sv.dot(sv).max(1e-300) };
+            }
             let (lu, lv) = ((ub - ua) * 0.25, (vb - va) * 0.25);
             du = du.clamp(-lu, lu);
             dv = dv.clamp(-lv, lv);
