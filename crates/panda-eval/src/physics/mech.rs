@@ -19,7 +19,7 @@ use panda_sim::kinematics::{JointSpec, Link, Load, Mechanism, SweepSettings};
 /// held where they are built: with `drive` given, every other joint that nothing couples is
 /// held at its built position (a free joint has no motion or load path of its own, and
 /// statics through a loose joint has no answer).
-fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<usize>, Vec<String>)> {
+pub(super) fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<usize>, Vec<String>)> {
     let joints = &cx.model.joints;
     if joints.is_empty() {
         return Err("the design has no joints: write them in an `assembly` block (`crank hinge +y at {…}`)".into());
@@ -121,7 +121,7 @@ fn held_text(held: &[String]) -> String {
 }
 
 /// The joint a check names (`cycle(crank)`), and its range in the solver's units (rad, mm).
-fn driven<'a>(cx: &'a Cx, args: &[Arg], what: &str) -> Res<(usize, &'a Joint, (f64, f64))> {
+pub(super) fn driven<'a>(cx: &'a Cx, args: &[Arg], what: &str) -> Res<(usize, &'a Joint, (f64, f64))> {
     let first = positional(args).into_iter().next().ok_or_else(|| format!("`{what}` needs the part whose joint drives: `{what}(crank)`"))?;
     let name = match &first.kind {
         ExprKind::Name(n) => n.clone(),
@@ -143,7 +143,7 @@ fn driven<'a>(cx: &'a Cx, args: &[Arg], what: &str) -> Res<(usize, &'a Joint, (f
 }
 
 /// A load case's forces on the moving links, and the links' weight.
-fn loads_for(cx: &Cx, args: &[Arg], mech: &Mechanism) -> Res<(Vec<Load>, String)> {
+pub(super) fn loads_for(cx: &Cx, args: &[Arg], mech: &Mechanism) -> Res<(Vec<Load>, String)> {
     let mut loads = vec![Load::Weight { g: v3(0.0, 0.0, -panda_lang::units::G_MM) }];
     let mut text = "the parts' weight".to_string();
     if named(args, "gravity").is_some_and(|e| matches!(e.kind, ExprKind::Bool(false))) {

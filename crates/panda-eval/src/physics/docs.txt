@@ -54,6 +54,12 @@ Mechanisms (from the `assembly` joints):
   check drive_torque(crank, case: lift) <= 200 N*mm    input effort for a load case + weight
   check holds_at(lid, 60, friction: 30 N*mm)   `spring: 2 N*mm/deg`, `rest: 0`
   check drive_time(lid, motor: 0.2 N*m, speed: 30 rpm) <= 2 s
+  check wear(crank, cycles: 100000, case: work) <= 0.2 mm   how deep each pin wears
+                                               (joint forces over the cycle, Archard with the
+                                               material's wear rate; nylon wears ~10x less
+                                               than PLA); also where parts rub without a joint
+  Linkages: a part's second joint line closes a loop (`coupler hinge +z at {…} on rocker`);
+  these checks drive the whole loop.
 
 Every build also notes:
   balance:  mass, centre of mass, inertia and gravity torque of each part on a hinge

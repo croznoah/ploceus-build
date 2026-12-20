@@ -324,6 +324,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("C0421", "cycle: a mechanism driven through its range without locking or collisions"),
     ("C0422", "holds_at: a jointed part stays where it is put"),
     ("C0423", "drive_time: how long a motor takes over a joint's range"),
+    ("C0425", "wear: how deep a mechanism's pins wear over a number of cycles (Archard, from the joint forces and the material's wear rate)"),
     ("C0108", "printable: each part prints lying as it is told, without support, islands or too long a bridge, and fits the bed"),
     ("C0218", "overhang_area: the area that needs print support, lying the way the part prints"),
     ("C0215", "printed_mass: a part's mass as printed, with walls and infill"),

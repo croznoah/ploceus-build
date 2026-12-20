@@ -324,6 +324,9 @@ pub struct Wear {
     pub peak_force: f64,
     /// Time in contact (s).
     pub contact_time: f64,
+    /// The normal force times the sliding, summed over the run (N·mm): what Archard wear reads
+    /// (`wear::volume(k, 1.0, force_slide)` is the volume worn).
+    pub force_slide: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -963,8 +966,9 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
         }
         for (k, (slide, f, at)) in cell_step {
             let other = if k.1 == FLOOR { "the floor".to_string() } else { format!("`{}`", bodies[k.1].name) };
-            let w = wear.entry(k).or_insert(Wear { body: bodies[k.0].name.clone(), other, at, sliding: 0.0, peak_force: 0.0, contact_time: 0.0 });
+            let w = wear.entry(k).or_insert(Wear { body: bodies[k.0].name.clone(), other, at, sliding: 0.0, peak_force: 0.0, contact_time: 0.0, force_slide: 0.0 });
             w.sliding += slide;
+            w.force_slide += f * slide;
             w.peak_force = w.peak_force.max(f);
             w.contact_time += dt;
         }
