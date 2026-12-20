@@ -21,12 +21,13 @@ const WORDS: &[&str] = &[
     "cute", "sleek", "pretty", "beautiful", "elegant", "stylish", "aesthetic", "aesthetically", "attractive", "adorable", "charming", "whimsical", "playful", "handsome",
     "gorgeous", "lovely", "minimalist", "decorative", "ornament", "ornamental", "gift", "appearance", "appealing", "vibe", "vibes", "cozy", "cosy", "cool-looking",
     "good-looking", "nice-looking", "friendly-looking", "eye-catching", "fancy", "retro", "futuristic", "sculptural", "kawaii", "chunky", "dainty",
-    "distinctive", "iconic", "standout",
+    "distinctive", "iconic", "standout", "fun", "funky", "cheerful", "organic", "boring", "steampunk", "low-poly", "lowpoly", "scandinavian", "nordic", "art-deco",
+    "stylised", "stylized",
 ];
 const PHRASES: &[&str] = &[
     "looks like", "look like", "looks nice", "look nice", "looks good", "look good", "looks great", "look great", "looks cool", "look cool", "shaped like", "in the shape of",
     "look and feel", "the look of", "a present", "as a present", "nice present", "birthday present",
-    "reads as", "read as", "stands out", "stand out", "light pattern", "pattern of light", "dots of light", "pattern on the wall", "pattern on the walls", "dotted pattern",
+    "art deco", "art nouveau", "low poly", "mid-century", "mid century", "reads as", "read as", "stands out", "stand out", "light pattern", "pattern of light", "dots of light", "pattern on the wall", "pattern on the walls", "dotted pattern",
 ];
 /// After "pretty", these make it "quite" ("pretty strong walls"), not a look.
 const PRETTY_AS_QUITE: &[&str] = &[
@@ -37,15 +38,26 @@ const PRETTY_AS_QUITE: &[&str] = &[
 
 /// Words that make a requirement about a look by naming one: "styled", "themed".
 const NOUNS: &[&str] = &["styled", "themed", "theme", "resembles", "resemble", "resembling", "figurine", "sculpture", "character", "mascot"];
+/// "<x>-shaped" asks for a look ("whale-shaped") unless x is a letter or a plain geometric
+/// shape ("L-shaped", "dome-shaped").
+const PLAIN_SHAPES: &[&str] = &[
+    "box", "cone", "dome", "wedge", "ring", "disc", "disk", "cylinder", "tube", "bowl", "cup", "funnel", "hook", "bar", "rod", "plate", "square", "round", "oval", "rectangle", "rectangular",
+    "triangle", "triangular", "hexagon", "hex", "octagon", "cross", "spiral", "helix", "saddle", "channel", "trough", "pyramid", "prism", "sphere", "ball", "egg", "tear", "teardrop", "kidney", "pear", "stadium", "pill", "capsule", "obround", "lozenge", "puck", "drum", "barrel", "arc", "arch", "fork", "fan", "comb", "mushroom",
+];
 /// Before "look", these make it a verb ("should look down onto the slots").
 const LOOK_VERB_BEFORE: &[&str] = &["should", "must", "will", "would", "could", "can", "to", "does", "do", "doesn't", "don't", "not", "may", "might", "and", "or", "i", "you", "we", "they", "it", "please"];
 /// After "look", these make it a verb with a direction ("look down at the floor").
-const LOOK_VERB_AFTER: &[&str] = &["down", "up", "at", "into", "onto", "through", "out", "over", "toward", "towards", "for", "inside", "under", "around", "straight", "back", "in"];
+const LOOK_VERB_AFTER: &[&str] = &["down", "up", "at", "into", "onto", "through", "out", "over", "toward", "towards", "for", "inside", "under", "around", "straight", "back", "in", "after", "forward", "it", "them", "here", "there", "closely", "carefully"];
 
-/// Names of the parts of a face or body: a design with two or more of these is a figure.
+/// Names of the parts of a face or body: a design with two or more of these, one of them in
+/// [`ONLY_ANATOMY`], is a figure.
 const ANATOMY: &[&str] = &[
     "ear", "eye", "nose", "tail", "whisker", "paw", "mouth", "horn", "beak", "snout", "muzzle", "mane", "cheek", "smile", "antenna", "wing", "porthole", "belly", "pupil", "eyebrow", "brow", "tooth", "teeth", "tusk", "trunk", "claw", "fang", "tongue", "nostril", "hoof", "fin_tail", "head_top",
 ];
+
+/// Anatomy words with no everyday mechanical meaning (a clip has a `mouth` and `teeth`, a
+/// drone a `wing` and an `antenna`, a bracket mounting `ears`, a joint a `tongue`).
+const ONLY_ANATOMY: &[&str] = &["eye", "nose", "tail", "whisker", "paw", "snout", "muzzle", "mane", "beak", "pupil", "eyebrow", "cheek", "nostril", "belly", "hoof", "tusk", "fang", "smile"];
 
 /// The anatomy word a feature or part name is, if any (`ear_l`, `eyes`, `left_ear2`).
 fn anatomy(name: &str) -> Option<&'static str> {
@@ -78,7 +90,7 @@ pub fn figure(file: &File) -> Option<(Vec<String>, Span)> {
             }
         }
     }
-    (found.len() >= 2).then(|| (found.iter().map(|(_, n, _)| n.clone()).collect(), found[0].2))
+    (found.len() >= 2 && found.iter().any(|(a, _, _)| ONLY_ANATOMY.contains(a))).then(|| (found.iter().map(|(_, n, _)| n.clone()).collect(), found[0].2))
 }
 
 /// The first words of `line` that ask for a look, if any.
@@ -110,6 +122,9 @@ pub fn asks_for_look(line: &str) -> Option<&'static str> {
     if let Some(n) = words.iter().find_map(|w| NOUNS.iter().find(|x| *x == w).copied()) {
         return Some(n);
     }
+    if words.iter().any(|w| w.strip_suffix("-shaped").is_some_and(|x| x.len() >= 3 && !PLAIN_SHAPES.contains(&x))) {
+        return Some("-shaped");
+    }
     // "look" as a noun: "cat look: ears, eyes", "a rocket look", "look: soft and round".
     words.iter().enumerate().find_map(|(i, w)| {
         if *w != "look" {
@@ -121,8 +136,12 @@ pub fn asks_for_look(line: &str) -> Option<&'static str> {
         if colon {
             return Some("look");
         }
-        if before.is_none_or(|b| LOOK_VERB_BEFORE.contains(&b)) || after.is_some_and(|a| LOOK_VERB_AFTER.contains(&a)) {
+        if after.is_some_and(|a| LOOK_VERB_AFTER.contains(&a)) {
             return None;
+        }
+        if before.is_none_or(|b| LOOK_VERB_BEFORE.contains(&b)) {
+            // "should look professional", "to look less boring": how it looks, said as a verb.
+            return (matches!(before, Some("should" | "must" | "to" | "will" | "would")) && after.is_some()).then_some("look");
         }
         Some("look")
     })
@@ -234,6 +253,13 @@ mod tests {
         assert_eq!(asks_for_look("the lid should look down onto the slots"), None);
         assert_eq!(asks_for_look("look at the clearance under the lid"), None);
         assert_eq!(asks_for_look("cameras look through the slot"), None);
+        // Unseen phrasings (verifier): styles, "-shaped", "fun", "should look <adjective>".
+        for l in ["a fun desk buddy for my kid", "modern Scandinavian style pen cup", "art deco lamp shade", "organic flowing shape", "a whale-shaped soap dish", "I want it to look less boring", "low-poly fox planter", "should look professional on my desk"] {
+            assert!(asks_for_look(l).is_some(), "{l}");
+        }
+        for l in ["an L-shaped bracket", "a dome-shaped lid", "a holder that looks after my keys", "you can look it up in the datasheet", "keep it compact; looks do not matter", "toothbrush holder for 4 brushes", "press-fit style pegs"] {
+            assert_eq!(asks_for_look(l), None, "{l}");
+        }
     }
 
     #[test]
@@ -244,5 +270,15 @@ mod tests {
         // One such name is not a figure (a "nose" on a pliers holder), nor are reference parts.
         let (f, _) = panda_lang::parser::parse("part holder {\n  body = box(40, 30, h: 20)\n  nose = cut box(10, 10, h: 5) on body.top\n}\npart cat reference {\n  ears = box(5, 5, h: 8)\n  tail = add box(5, 5, h: 8) on ears.top\n}\n");
         assert!(figure(&f).is_none());
+        // Mechanical names that are also anatomy: a clip's mouth and teeth, a drone's wing and
+        // antenna, a bracket's mounting ears and a tongue. Not figures.
+        for src in [
+            "part clip {\n  body = box(20, 12, h: 15)\n  mouth = cut box(6, 12, h: 8) on body.top\n  teeth = add box(1, 12, h: 1) on mouth.bottom\n}\n",
+            "part arm {\n  body = box(120, 14, h: 8)\n  wing = add box(30, 40, h: 3) on body.top\n  antenna = cut hole(d: 3, depth: 8) on body.top\n}\n",
+            "part mount {\n  body = box(60, 14, h: 8)\n  ears = add box(80, 14, h: 3)\n  tongue = add box(10, 4, h: 6) on body.top\n}\n",
+        ] {
+            let (f, _) = panda_lang::parser::parse(src);
+            assert!(figure(&f).is_none(), "{src}");
+        }
     }
 }
