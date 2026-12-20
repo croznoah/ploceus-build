@@ -69,6 +69,13 @@ fn time(t: f64) -> String {
 
 /// The basins of a part as digest text, each named by the face it stands on.
 pub(crate) fn describe(cx: &Cx, i: usize, r: &WaterResult) -> Vec<String> {
+    describe_posed(cx, i, r, &panda_geom::Frame::WORLD)
+}
+
+/// As `describe`, for a part moved to `pose` (its points shown where they are, its faces
+/// named from where they were built).
+pub(crate) fn describe_posed(cx: &Cx, i: usize, r: &WaterResult, pose: &panda_geom::Frame) -> Vec<String> {
+    let face_near = |cx: &Cx, i: usize, p: panda_geom::Vec3| face_near(cx, i, pose.to_local(p));
     let mut out = Vec::new();
     for (k, b) in r.basins.iter().enumerate() {
         let on = face_near(cx, i, b.lowest).map(|f| format!(" on `{f}`")).unwrap_or_default();

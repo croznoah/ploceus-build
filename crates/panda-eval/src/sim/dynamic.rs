@@ -105,10 +105,9 @@ pub(crate) fn stays_upright(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         return Ok(Answer::Verdict(false, format!("{} stands on a point or a line: any push tips it [tier: reduced (statics)]", g.names(cx))));
     }
     let at = match named(args, "at") {
-        Some(e) => {
-            let s = cx.spot(e)?;
-            s.point
-        }
+        // A height above the floor (`at: 90 mm`), over the centre of mass.
+        Some(e) if matches!(cx.eval(e), Ok(crate::Value::Num(_, Some(d))) if d == Dim::LENGTH) => v3(g.com.x, g.com.y, g.floor + cx.num(e, Dim::LENGTH, "at")?),
+        Some(e) => cx.spot(e).map_err(|m| format!("{m}; or a height: `at: 90 mm`"))?.point,
         None => v3(g.com.x, g.com.y, g.top),
     };
     let h = (at.z - g.floor).max(1e-6);
@@ -146,8 +145,17 @@ pub(crate) fn stays_upright(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         let hc = (g.com.z - g.floor).max(0.0);
         let lever = g.lever(d).max(0.0);
         let tip_sliding = if h > hc + 1e-6 { (w * lever - slide_f * hc) / (h - hc) } else { f64::INFINITY };
-        pass = f < tip_sliding;
-        detail += &if pass { "; it slides before it tips".to_string() } else { format!("; it slides, and pushed this hard this high it tips while sliding (from {})", show((tip_sliding * 100.0).round() / 100.0, Dim::FORCE)) };
+        // Pushed below its centre of mass, a hard shove knocks the foot out from under it: it
+        // falls back toward the push (moments about the back edge, the same terms).
+        let tip_back = if h < hc - 1e-6 { (w * g.lever(-d).max(0.0) + slide_f * hc) / (hc - h) } else { f64::INFINITY };
+        pass = f < tip_sliding && f < tip_back;
+        detail += &if f >= tip_back {
+            format!("; it slides, and pushed this hard below its centre of mass ({} mm up) its foot is knocked out: it falls back toward the push (from {})", r1(hc), show((tip_back * 100.0).round() / 100.0, Dim::FORCE))
+        } else if pass {
+            "; it slides before it tips".to_string()
+        } else {
+            format!("; it slides, and pushed this hard this high it tips while sliding (from {})", show((tip_sliding * 100.0).round() / 100.0, Dim::FORCE))
+        };
     }
     let near = ((f - tip_f) / tip_f).abs() < 0.3 || (slide_f < tip_f && ((f - slide_f) / slide_f).abs() < 0.3);
     let asked = named(args, "dynamic").is_some_and(|e| matches!(e.kind, ExprKind::Bool(true)));
@@ -166,7 +174,7 @@ pub(crate) fn stays_upright(cx: &Cx, args: &[Arg]) -> Res<Answer> {
             if tipped { "it TIPS OVER" } else if br.moved > 2.0 { "it slides but stays upright" } else { "it stays upright" },
             r1(br.tilt),
             r1(br.moved),
-            run_tier(&r)
+            format!("{}{}", run_tier(&r), super::even_mass_note(cx, &g.parts))
         );
     } else {
         detail += " [tier: reduced (statics on the footprint); a run with momentum was not needed (the push is not within 30% of a limit; `dynamic: true` runs it)]";
@@ -232,7 +240,7 @@ pub(crate) fn stays_put(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         "it stays put"
     };
     let pass = moved <= 2.0 && !(b.tipped || b.tilt > 25.0);
-    detail += &format!("; tilted {toward}: {how} (moved {} mm, turned {} deg in {} s) [tier: {}]", r1(moved), r1(b.spun), trim((r.simulated * 100.0).round() / 100.0), run_tier(&r));
+    detail += &format!("; tilted {toward}: {how} (moved {} mm, turned {} deg in {} s) [tier: {}]", r1(moved), r1(b.spun), trim((r.simulated * 100.0).round() / 100.0), format!("{}{}", run_tier(&r), super::even_mass_note(cx, &g.parts)));
     if !pass {
         detail += ". Give it a flat foot (round bottoms roll), more grip (a TPU pad) or a wider base";
     }
@@ -279,7 +287,7 @@ pub(crate) fn survives_drop(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let energy = g.mass * G * hgt; // N·mm
     let v = (2.0 * dynamics::G * hgt).sqrt();
     // Land it as modelled and on a corner; keep the hardest first contact.
-    let mut best: Option<(f64, Vec3, String)> = None;
+    let mut best: Option<(f64, Vec3, String, Vec3)> = None;
     let c = g.com;
     for (ax, ay) in [(0.0f64, 0.0f64), (35.0, 30.0), (-30.0, 40.0)] {
         let (sx, cxx) = ax.to_radians().sin_cos();
@@ -303,19 +311,22 @@ pub(crate) fn survives_drop(cx: &Cx, args: &[Arg]) -> Res<Answer> {
             let q = imp.point - c;
             let q = v3(q.x * c2 + q.z * s2, q.y, -q.x * s2 + q.z * c2);
             let q = v3(q.x, q.y * c1 - q.z * s1, q.y * s1 + q.z * c1) + c;
+            // Straight down in the landing, in the part's own coordinates.
+            let dn = v3(-s2, 0.0, -c2);
+            let dn = v3(dn.x, dn.y * c1 - dn.z * s1, dn.y * s1 + dn.z * c1);
             let how = if ax == 0.0 && ay == 0.0 { "as modelled".to_string() } else { "on a corner".to_string() };
             if best.as_ref().is_none_or(|b| imp.impulse > b.0) {
-                best = Some((imp.impulse, q, how));
+                best = Some((imp.impulse, q, how, dn));
             }
         }
     }
-    let (_, at, how) = best.unwrap_or((0.0, v3(c.x, c.y, g.floor), "as modelled".into()));
+    let (_, at, how, down) = best.unwrap_or((0.0, v3(c.x, c.y, g.floor), "as modelled".into(), v3(0.0, 0.0, -1.0)));
     let m = cx.mesh(i).ok_or("did not build")?;
     let near = volume_near(&m, at, 10.0);
     let u = props.yield_mpa * props.yield_mpa / (2.0 * props.e * 1000.0); // N·mm per mm³
     let can = u * near;
     let pass = energy <= can;
-    let face = super::face_near(cx, i, at).map(|f| format!(" (`{f}`)")).unwrap_or_default();
+    let face = super::face_toward(cx, i, at, down).map(|f| format!(" (`{f}`)")).unwrap_or_default();
     let mut detail = format!(
         "{} ({}) dropped {} lands hardest {how}, first at {}{face}, at {} m/s with {} J; the {} mm³ of {} within 10 mm of that point can take {} J elastically",
         g.names(cx),

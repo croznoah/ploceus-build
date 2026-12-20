@@ -15,7 +15,7 @@
 //! check drain_time(dish) <= 30 s            // water: basins, drains, where it pools
 //! check thermal_fit(axle, wheel, -20 degC..60 degC)
 //! check stays_upright(lamp, push: 5 N)      // dynamics
-//! check drive_torque(crank, load: 10 N at arm.tip toward -z) <= 0.5 N*m
+//! check drive_torque(crank, case: lift) <= 0.5 N*m
 //! ```
 //!
 //! Tiers (the agreed design): reduced models run on every build in milliseconds (centre of
@@ -416,6 +416,45 @@ pub(crate) fn face_near(cx: &Cx, i: usize, q: Vec3) -> Option<String> {
     let f = best.1?;
     let tag = &b.faces[f.ix()].tag;
     Some(format!("{}.{}.{}", cx.ev.parts[i].name, tag.feature, tag.role))
+}
+
+/// The outward face of a part near `q` that faces most along `dir` (the face a part lands on:
+/// the floor-facing one among those within 1.5 mm, not an inside face behind it).
+pub(crate) fn face_toward(cx: &Cx, i: usize, q: Vec3, dir: Vec3) -> Option<String> {
+    let m = cx.mesh(i)?;
+    let b = cx.ev.parts[i].body.as_ref()?;
+    let tris: Vec<([Vec3; 3], panda_kernel::FaceId)> = m.triangles.iter().zip(&m.tri_face).map(|(t, f)| (t.map(|k| m.positions[k as usize]), *f)).collect();
+    let near = tris.iter().map(|(t, _)| closest(q, *t).distance(q)).fold(f64::INFINITY, f64::min);
+    let mut best: Option<(f64, panda_kernel::FaceId)> = None;
+    for (t, f) in &tris {
+        if closest(q, *t).distance(q) > near + 1.5 {
+            continue;
+        }
+        let n = (t[1] - t[0]).cross(t[2] - t[0]);
+        if n.length() < 1e-12 {
+            continue;
+        }
+        let along = n.normalized().dot(dir);
+        if best.is_none_or(|x| along > x.0) {
+            best = Some((along, *f));
+        }
+    }
+    let tag = &b.faces[best?.1.ix()].tag;
+    Some(format!("{}.{}.{}", cx.ev.parts[i].name, tag.feature, tag.role))
+}
+
+/// Said of a rigid-body run over parts of different densities: the solver takes one density
+/// per body, so their mass is spread evenly (the statics before it use the true centre).
+pub(crate) fn even_mass_note(cx: &Cx, parts: &[usize]) -> &'static str {
+    let rho: Vec<f64> = parts
+        .iter()
+        .filter_map(|&k| {
+            let v = cx.ev.parts[k].mass_props()?.volume;
+            Some(cx.mass_g(k).ok()?.0 / v.max(1e-9))
+        })
+        .collect();
+    let (lo, hi) = rho.iter().fold((f64::INFINITY, 0.0f64), |a, &r| (a.0.min(r), a.1.max(r)));
+    if rho.len() > 1 && hi > 1.1 * lo { "; the run spreads the mass evenly over parts of different density, so its centre of mass is the shape's" } else { "" }
 }
 
 /// A part's mesh as the heat and water solvers take it.

@@ -354,7 +354,20 @@ pub(crate) fn keeps_shape(cx: &Cx, args: &[panda_lang::ast::Arg]) -> Res<Answer>
                     None => format!("`{key}` is not an environment Panda knows: {}", keys.join(", ")),
                 }
             })?;
-            softening::check_in(&name, m, env, rise.max(0.0), load, margin)
+            if c.held.is_empty() {
+                // Only heat sources: their rise above the room carries over to the environment.
+                softening::check_in(&name, m, env, rise.max(0.0), load, margin)
+            } else {
+                // A held face is a temperature, not a rise: solve again with the environment as
+                // the room, so a hot mug at 85 °C stays 85 °C in a 60 °C room.
+                let mut there = c.clone();
+                there.ambient = Some((env.temp_c, env.what.to_string()));
+                let run = run(cx, &format!("{case} in {key}"), &there);
+                let h = run.as_ref().as_ref().map_err(|e| e.clone())?;
+                let (t, _, _) = h.part(i).ok_or_else(|| format!("`{name}` is not in the heat solve"))?;
+                tier = format!("tier: reduced (heat-deflection table); temperature from the {} with the room at {} °C", h.tier().trim_start_matches("tier: "), trim(env.temp_c));
+                softening::check(&name, m, t, &format!("{} with {}", env.what, heat_list(&c)), load, margin)
+            }
         }
         None => {
             let amb = c.ambient.clone().unwrap_or((25.0, "in a 25 °C room".into()));
@@ -381,9 +394,9 @@ pub(crate) fn facts(cx: &Cx) -> Vec<String> {
             Err(e) => out.push(format!("heat{label}: not solved: {e}")),
             Ok(h) => {
                 let hot = h.r.parts.get(h.r.hottest).map_or("?".to_string(), |p| p.name.clone());
+                let given = if c.sources.is_empty() { heat_list(c) } else { format!("{} W", trim((h.r.watts_in * 100.0).round() / 100.0)) };
                 let mut s = format!(
-                    "heat{label}: {} W, {}; hottest {} °C in `{hot}` at {}",
-                    trim((h.r.watts_in * 100.0).round() / 100.0),
+                    "heat{label}: {given}, {}; hottest {} °C in `{hot}` at {}",
                     h.ambient.1,
                     r1(h.r.max_c),
                     pt(h.r.at)

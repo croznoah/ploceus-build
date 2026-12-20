@@ -53,14 +53,18 @@ pub(crate) fn tip_angle(cx: &Cx, args: &[panda_lang::ast::Arg]) -> Res<Answer> {
         Some(e) => pose_values(cx, e)?,
         None => Vec::new(),
     };
-    // A posed joint brings what moves with it.
+    // A posed joint brings what moves with it, and the joints it is mounted on (an arm posed
+    // at its elbow still has its upper arm).
     for (name, _) in &values {
-        if let Some(j) = cx.model.joints.iter().find(|j| &j.part == name) {
+        let mut cur = cx.model.joints.iter().find(|j| &j.part == name);
+        for _ in 0..cx.model.joints.len() {
+            let Some(j) = cur else { break };
             for k in super::mass::moving_set(cx, j) {
                 if !group.contains(&k) {
                     group.push(k);
                 }
             }
+            cur = j.parent.as_ref().and_then(|p| cx.model.joints.iter().find(|x| &x.part == p));
         }
     }
     // Weights.
@@ -180,7 +184,7 @@ pub(crate) fn water_held(cx: &Cx, args: &[panda_lang::ast::Arg]) -> Res<Answer> 
     let on_counter = !(0..cx.ev.parts.len()).any(|k| k != i && !cx.ev.parts[k].fixed && low(k).is_some_and(|z| z < mine - 0.1));
     let pools = crate::checks::water_held_mesh(m.clone(), on_counter);
     let r = super::water::analyse_mesh(&m, on_counter);
-    let basins = super::water::describe(cx, i, &r);
+    let basins = super::water::describe_posed(cx, i, &r, &pose_of(cx, &cx.ev.parts[i].name, &values));
     let posed = values.iter().map(|(k, v)| format!("{k}={}", trim(*v))).collect::<Vec<_>>().join(", ");
     Ok(Answer::Measure(
         pools.volume,

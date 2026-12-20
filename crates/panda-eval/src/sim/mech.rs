@@ -15,8 +15,11 @@ use panda_sim::dynamics::{self, BodySpec, JointFriction, JointSpring, Motor, Set
 use panda_sim::kinematics::{JointSpec, Link, Load, Mechanism, SweepSettings};
 
 /// The mechanism of the design's joints: one link per jointed part (with what it carries),
-/// the other parts as the ground. Returns it with each motion joint's index.
-fn mechanism(cx: &Cx) -> Res<(Mechanism, Vec<usize>)> {
+/// the other parts as the ground. Returns it with each motion joint's index and the joints
+/// held where they are built: with `drive` given, every other joint that nothing couples is
+/// held at its built position (a free joint has no motion or load path of its own, and
+/// statics through a loose joint has no answer).
+fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<usize>, Vec<String>)> {
     let joints = &cx.model.joints;
     if joints.is_empty() {
         return Err("the design has no joints: write them in an `assembly` block (`crank hinge +y at {…}`)".into());
@@ -39,7 +42,14 @@ fn mechanism(cx: &Cx) -> Res<(Mechanism, Vec<usize>)> {
             g += cx.mass_g(i).map(|x| x.0).unwrap_or(0.0);
             vol += cx.ev.parts[i].mass_props().map_or(0.0, |p| p.volume);
         }
-        let link = if mesh.triangles.is_empty() { Link::new(&j.part) } else { Link::with_mesh(&j.part, mesh, if vol > 0.0 { g / vol * 1000.0 } else { 1.24 }) };
+        let mut link = if mesh.triangles.is_empty() { Link::new(&j.part) } else { Link::with_mesh(&j.part, mesh, if vol > 0.0 { g / vol * 1000.0 } else { 1.24 }) };
+        // Parts of different materials: the weight acts at the true centre of mass, not the
+        // centre of the shape.
+        let ids: Vec<usize> = names.iter().filter_map(|n| cx.ev.part_index.get(n).copied()).collect();
+        if let Some((kg, com, _)) = super::mass::group_inertia(cx, &ids) {
+            link.mass = kg;
+            link.center = com;
+        }
         link_of.push(mech.add_link(link));
     }
     // The ground: every other part.
@@ -77,7 +87,22 @@ fn mechanism(cx: &Cx) -> Res<(Mechanism, Vec<usize>)> {
         };
         mech.add_joint(JointSpec::coupled(&format!("{} follows {leader}", j.part), index[l], index[k], r, 0.0));
     }
-    Ok((mech, index))
+    let mut held = Vec::new();
+    if let Some(d) = drive {
+        for (k, j) in joints.iter().enumerate() {
+            if k == d || j.follows.is_some() {
+                continue;
+            }
+            mech.add_joint(JointSpec::coupled(&format!("{} held", j.part), index[d], index[k], 0.0, 0.0));
+            held.push(format!("`{}`", j.part));
+        }
+    }
+    Ok((mech, index, held))
+}
+
+/// What the held joints mean, for the digest.
+fn held_text(held: &[String]) -> String {
+    if held.is_empty() { String::new() } else { format!("; {} held where built (drive one joint at a time)", held.join(", ")) }
 }
 
 /// The joint a check names (`cycle(crank)`), and its range in the solver's units (rad, mm).
@@ -145,18 +170,18 @@ fn sweep_settings() -> SweepSettings {
 
 /// `cycle(crank)`.
 pub(crate) fn cycle(cx: &Cx, args: &[Arg]) -> Res<Answer> {
-    let (mech, index) = mechanism(cx)?;
     let (k, _, (a, b)) = driven(cx, args, "cycle")?;
+    let (mech, index, held) = mechanism(cx, Some(k))?;
     let sw = mech.sweep(index[k], a, b, &sweep_settings());
     let pass = sw.lock.is_none() && sw.collisions.is_empty();
     let lines = sw.lines();
-    Ok(Answer::Verdict(pass, format!("{} [tier: kinematic sweep, {} steps (parts checked every 3rd)]", lines.join("; "), sw.samples.len())))
+    Ok(Answer::Verdict(pass, format!("{}{} [tier: kinematic sweep, {} steps (parts checked every 3rd)]", lines.join("; "), held_text(&held), sw.samples.len())))
 }
 
 /// `drive_torque(crank, case: lift)`: the most effort the driving joint needs over its range.
 pub(crate) fn drive_torque(cx: &Cx, args: &[Arg]) -> Res<Answer> {
-    let (mech, index) = mechanism(cx)?;
     let (k, j, (a, b)) = driven(cx, args, "drive_torque")?;
+    let (mech, index, held) = mechanism(cx, Some(k))?;
     let (loads, text) = loads_for(cx, args, &mech)?;
     let sw = mech.sweep(index[k], a, b, &SweepSettings { steps: 90, mesh_every: 1000, ..SweepSettings::default() });
     if sw.samples.is_empty() {
@@ -164,8 +189,10 @@ pub(crate) fn drive_torque(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     }
     let mut best = (0.0f64, 0.0f64, 0.0f64);
     let mut worst_reaction = (0.0f64, String::new());
+    let mut loose = 0.0f64;
     for smp in &sw.samples {
         let st = mech.statics(smp, index[k], &loads);
+        loose = loose.max(st.unbalanced);
         if st.drive_effort.abs() >= best.0.abs() {
             best = (st.drive_effort, smp.drive, st.friction_effort);
         }
@@ -175,6 +202,11 @@ pub(crate) fn drive_torque(cx: &Cx, args: &[Arg]) -> Res<Answer> {
             }
         }
     }
+    // Loads the joints cannot carry: the answer would be a least-squares guess, not statics.
+    let scale = best.0.abs().max(worst_reaction.0).max(1e-6);
+    if loose > 1e-3 * scale.max(1.0) {
+        return Err(format!("with `{}` driven the loads are not held: part of the mechanism is still free to move (unbalanced {}), so there is no input effort to give; couple the loose joint (`follows`) or check it on its own", j.part, trim((loose * 1000.0).round() / 1000.0)));
+    }
     let hinge = j.kind == JointKind::Hinge;
     let (dim, at) = if hinge { (Dim::TORQUE, format!("{}°", trim(best.1.to_degrees().round()))) } else { (Dim::FORCE, format!("{} mm", trim((best.1 * 10.0).round() / 10.0))) };
     let lock = sw.lock.as_ref().map(|l| format!("; it only reaches {} of its range (a dead point)", trim(if hinge { l.at.to_degrees().round() } else { l.at }))).unwrap_or_default();
@@ -182,10 +214,11 @@ pub(crate) fn drive_torque(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         best.0.abs(),
         dim,
         format!(
-            " at `{}` = {at} against {text}; the most a joint carries is {} at `{}`{lock} [tier: quasi-static through the mechanism (virtual work), {} positions]",
+            " at `{}` = {at} against {text}; the most a joint carries is {} at `{}`{lock}{} [tier: quasi-static through the mechanism (virtual work), {} positions]",
             j.part,
             show((worst_reaction.0 * 100.0).round() / 100.0, Dim::FORCE),
             worst_reaction.1,
+            held_text(&held),
             sw.samples.len()
         ),
     ))
@@ -294,12 +327,13 @@ pub(crate) fn holds_at(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let (end, top, _, _) = joint_run(cx, j, v, friction, spring, None, 2.0)?;
     let at_stop = (end - j.range.0).abs() < 1.0 || (end - j.range.1).abs() < 1.0;
     detail += &format!(
-        ": it does not hold; let go there it {} at {}{unit}{}, reaching {} m/s [tier: rigid-body run with the joint's friction{} and its range as stops; contact with other parts not modelled in this run]",
+        ": it does not hold; let go there it {} at {}{unit}{}, reaching {} m/s [tier: rigid-body run with the joint's friction{} and its range as stops; contact with other parts not modelled in this run{}]",
         if at_stop { "swings to its stop" } else { "moves and comes to rest" },
         trim(end.round()),
         if at_stop { " and hits it" } else { "" },
         trim((top * 100.0).round() / 100.0),
-        if spring.is_some() { " and spring" } else { "" }
+        if spring.is_some() { " and spring" } else { "" },
+        super::even_mass_note(cx, &set)
     );
     detail += &format!(". To hold it, the joint needs {} {fword} of friction there (a tighter pin, a friction washer) or a spring", trim((net.abs() * 1.2 * 10.0).round() / 10.0));
     Ok(Answer::Verdict(false, detail))
@@ -332,7 +366,7 @@ pub(crate) fn drive_time(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     }
     let unit = if hinge { "°" } else { " mm" };
     match reached {
-        Some(t) => Ok(Answer::Measure(t, Dim::TIME, format!(" from {} to {}{unit} (top speed {} m/s at its tip) [tier: rigid-body run with the motor's torque-speed line, gravity and joint friction]", trim(j.range.0), trim(j.range.1), trim((top * 100.0).round() / 100.0)))),
+        Some(t) => Ok(Answer::Measure(t, Dim::TIME, format!(" from {} to {}{unit} (top speed {} m/s at its tip) [tier: rigid-body run with the motor's torque-speed line, gravity and joint friction{}]", trim(j.range.0), trim(j.range.1), trim((top * 100.0).round() / 100.0), super::even_mass_note(cx, &super::mass::moving_set(cx, j))))),
         None => Ok(Answer::Measure(
             f64::INFINITY,
             Dim::TIME,

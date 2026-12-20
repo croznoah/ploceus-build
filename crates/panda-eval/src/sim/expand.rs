@@ -127,6 +127,19 @@ pub(crate) fn check(cx: &Cx, args: &[panda_lang::ast::Arg]) -> Res<Answer> {
         }
     }
     let assumed = if assumed.is_empty() { String::new() } else { format!("; assumes {}", assumed.join(", ")) };
+    // Past a plastic's glass transition the part itself goes soft: no fit holds its size there.
+    let mut soft = Vec::new();
+    for (m, i) in [(ma, a), (mb, b)] {
+        if let Some((lim, what)) = panda_sim::softening::softening_limit(m, panda_sim::softening::Load::None) {
+            if t_high > lim {
+                soft.push(format!(
+                    "`{}` ({}) goes soft at {} °C, its {what}, below the {} °C top of the range: it creeps and deforms, so the fit is not kept; keep the range under {} °C or make `{}` of a material that takes the heat (`check keeps_shape({}, in: …)` names some)",
+                    cx.ev.parts[i].name, m.name, trim(lim), trim(t_high), trim(lim), cx.ev.parts[i].name, cx.ev.parts[i].name
+                ));
+            }
+        }
+    }
+    let soft = if soft.is_empty() { None } else { Some(soft.join("; ")) };
     let found = fits(cx, a, b);
     let tier = "tier: closed form (linear expansion; Lamé thick cylinder for press fits), sizes as modelled at 20 °C";
     if found.is_empty() {
@@ -152,7 +165,8 @@ pub(crate) fn check(cx: &Cx, args: &[panda_lang::ast::Arg]) -> Res<Answer> {
             None => (0.1, "0.1 mm of play assumed (no screw holes)"),
         };
         let r = span(&format!("{} on {}", cx.ev.parts[a].name, cx.ev.parts[b].name), length, ma, mb, 20.0, t_low, t_high, slack);
-        return Ok(Answer::Verdict(r.ok, format!("no round fit between them; as a span fixed at both ends over {} mm with {play}: {} [{tier}{assumed}]", trim(length.round()), r.line)));
+        let line = match &soft { Some(w) => format!("{}; FAIL: {w}", r.line), None => r.line.clone() };
+        return Ok(Answer::Verdict(r.ok && soft.is_none(), format!("no round fit between them; as a span fixed at both ends over {} mm with {play}: {line} [{tier}{assumed}]", trim(length.round()))));
     }
     let mut pass = true;
     let mut lines = Vec::new();
@@ -169,5 +183,8 @@ pub(crate) fn check(cx: &Cx, args: &[panda_lang::ast::Arg]) -> Res<Answer> {
         lines.push(rep.lines.iter().map(|l| l.trim().to_string()).collect::<Vec<_>>().join("; "));
         let _ = (sp, hp);
     }
-    Ok(Answer::Verdict(pass, format!("{} [{tier}{assumed}]", lines.join(" | "))))
+    if let Some(w) = &soft {
+        lines.push(format!("FAIL: {w}"));
+    }
+    Ok(Answer::Verdict(pass && soft.is_none(), format!("{} [{tier}{assumed}]", lines.join(" | "))))
 }
