@@ -13,6 +13,7 @@ pub mod extrude;
 pub mod fit;
 pub mod font;
 pub mod fullround;
+pub mod gearing;
 mod junction;
 pub mod intersect;
 pub mod march;

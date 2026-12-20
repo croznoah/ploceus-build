@@ -1275,7 +1275,7 @@ pub fn thread(axis: &Frame, d: f64, pitch: f64, core: (f64, f64), ridge: (f64, f
 }
 
 /// `sweep` without the bend check (a screw motion is not a frame along its path).
-fn sweep_unchecked(profile: &Profile, path: &Path, names: &SweepNames) -> Result<Body, KernelError> {
+pub(crate) fn sweep_unchecked(profile: &Profile, path: &Path, names: &SweepNames) -> Result<Body, KernelError> {
     let nv = path.p.len();
     let mut loops = Vec::new();
     for lp in std::iter::once(&profile.outer).chain(&profile.holes) {
