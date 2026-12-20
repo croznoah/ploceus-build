@@ -116,7 +116,12 @@ pub fn findings(m: &Model, src: &str, file: &str) -> Vec<Finding> {
         }
     }
     out.extend(m.checks.iter().map(from_check));
-    out.extend(m.notes.iter().map(|n| from_note(n)));
+    let parts: Vec<&str> = m.parts.iter().map(|p| p.name.as_str()).collect();
+    out.extend(m.notes.iter().map(|n| {
+        let mut f = from_note(n);
+        f.at.part = ticks(n).find_map(|t| parts.iter().find(|p| **p == t.split('.').next().unwrap_or(t)).map(|p| p.to_string()));
+        f
+    }));
     out
 }
 
@@ -161,9 +166,15 @@ pub fn from_check(c: &CheckReport) -> Finding {
     Finding { code: check_code(&c.text), level, at: Where { part, feature, point: point_in(&c.detail), ..Where::default() }, message, fix: None }
 }
 
-/// A fact (a note) as a finding: its code by what it is about.
+/// A fact (a note) as a finding: its code by what it is about, and the point it names. (The
+/// part it is about is filled in by [`findings`], which knows the parts' names.)
 pub fn from_note(n: &str) -> Finding {
-    Finding { code: note_code(n), level: Level::Note, at: Where { part: first_tick(n).map(|t| t.split('.').next().unwrap_or(&t).to_string()), point: point_in(n), ..Where::default() }, message: n.to_string(), fix: None }
+    Finding { code: note_code(n), level: Level::Note, at: Where { point: point_in(n), ..Where::default() }, message: n.to_string(), fix: None }
+}
+
+/// The names in backticks in a text.
+fn ticks(s: &str) -> impl Iterator<Item = &str> {
+    s.split('`').skip(1).step_by(2)
 }
 
 /// The code of a `check` line, by the check or measure it uses.
@@ -221,14 +232,6 @@ pub fn note_code(n: &str) -> &'static str {
         ("recovery:", "N0501"),
     ];
     BY_START.iter().find(|(s, _)| n.starts_with(s)).map_or("N0999", |(_, c)| c)
-}
-
-/// The first `name` in backticks.
-fn first_tick(s: &str) -> Option<String> {
-    let a = s.find('`')?;
-    let b = s[a + 1..].find('`')?;
-    let t = &s[a + 1..a + 1 + b];
-    (!t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '[' | ']'))).then(|| t.to_string())
 }
 
 /// A face the message names as one: "face `body.top`" (or "`body.top` was split").

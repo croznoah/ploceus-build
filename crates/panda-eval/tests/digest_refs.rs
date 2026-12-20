@@ -86,6 +86,18 @@ fn examples_report_every_result_as_a_coded_finding() {
             assert!(codes::meaning(x.code).is_some(), "{f}: {} has no meaning", x.code);
             assert!(!x.code.ends_with("999"), "{f}: uncoded result: {}", x.message);
         }
+        // A note is about the first part it names, and only a part (`reference` is not one).
+        for x in fs.iter().filter(|x| x.level == Level::Note) {
+            if let Some(p) = &x.at.part {
+                assert!(m.parts.iter().any(|q| &q.name == p), "{f}: {p}");
+            }
+            if x.code == "N0100" {
+                assert_eq!(x.at.part, None, "{f}");
+            }
+        }
+        if f.contains("pcb_enclosure") {
+            assert!(fs.iter().any(|x| x.code == "N0200" && x.at.part.as_deref() == Some("pcb")), "{f}");
+        }
         // The digest shows each note and check with its code.
         let d = shown(&m, &src);
         for n in &m.notes {
