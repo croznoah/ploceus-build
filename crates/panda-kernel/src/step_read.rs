@@ -263,6 +263,7 @@ pub struct Imported {
 /// Read a STEP file's solids into one body, in millimetres, each where the file's
 /// assembly placements put it.
 pub fn read_step(text: &str) -> Result<Imported, KernelError> {
+    crate::budget::guard("reading a STEP file")?;
     let ents = parse(text).map_err(|m| KernelError::new(format!("cannot read the STEP file: {m}")))?;
     let mut r = Reader { e: &ents, len: 1.0, ang: 1.0, cache_s: HashMap::new() };
     // A malformed file (a missing argument, a list where a number goes) must not bring the

@@ -510,6 +510,7 @@ thread_local! {
 }
 
 fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, curved_creases: bool) -> Result<Body, KernelError> {
+    crate::budget::guard("rounding edges (a blend pass)")?;
     CURVED_CREASE_USED.with(|c| c.set(false));
     let mut cut: Option<Body> = None;
     let mut add: Option<Body> = None;

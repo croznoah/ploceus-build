@@ -210,6 +210,9 @@ impl Ctx<'_> {
         let mut h = self.hmax.min(0.05 * (self.hi - self.lo).length()).max(1e-4);
         let mut travelled = 0.0;
         for _ in 0..200_000 {
+            if crate::budget::over("marching an intersection curve") {
+                break;
+            }
             let mut next = None;
             let mut tries = 0;
             while tries < 40 {

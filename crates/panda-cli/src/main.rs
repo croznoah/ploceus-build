@@ -13,10 +13,12 @@
 //!                                            params.panda, the design the assembly; parts unchanged
 //!   panda mcp                                MCP server on stdio: the agent's `build` tool (digest and views)
 
+mod bench;
 mod design;
 mod drawing;
 mod export;
 mod font;
+mod gate;
 mod mcp;
 mod probe;
 mod split;
@@ -30,6 +32,9 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|c| c == "mcp") {
         return mcp::serve();
+    }
+    if args.first().is_some_and(|c| c == "bench") {
+        return bench::run(&args[1..]);
     }
     let (mut out, mut err) = (String::new(), String::new());
     let code = cli(args, &mut out, &mut err);
@@ -66,7 +71,7 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
     if args.first().is_some_and(|a|a=="render") && args.iter().any(|a|a=="--studio"){
         args.extend(["--style".into(),"studio".into()]);
     }
-    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|cli]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
+    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--allow-invalid] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|cli]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda bench [--update] [--profile] [--only text]\n       panda mcp";
     if args.first().is_some_and(|a| a == "docs") {
         let topic = args.get(1).map(String::as_str).unwrap_or("all");
         let _ = write!(o, "{}", docs_text(topic));
@@ -169,6 +174,8 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                 let _ = writeln!(ew, "not exported: the build has {} error{}, so what failed is missing from the files. Fix it, or add --allow-partial to export what was built", model.errors(), if model.errors() == 1 { "" } else { "s" });
                 return ExitCode::FAILURE;
             }
+            // Parts whose mesh or solid failed validation and were left out of the files.
+            let mut refused = false;
             if let Some(i) = args.iter().position(|a| a == "--stl") {
                 let Some(dir) = args.get(i + 1).map(PathBuf::from) else {
                     let _ = writeln!(ew, "--stl needs a directory");
@@ -186,6 +193,17 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                         continue;
                     }
                     let mesh = panda_kernel::tessellate(b, &panda_kernel::MeshParams::default());
+                    match gate::mesh_ok(&p.name, b, &mesh, gate::allowed(&args)) {
+                        Ok(Some(w)) => {
+                            let _ = writeln!(ew, "{w}");
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            let _ = writeln!(ew, "{e}");
+                            refused = true;
+                            continue;
+                        }
+                    }
                     let out = dir.join(format!("{}.stl", p.name));
                     match std::fs::File::create(&out).and_then(|mut f| panda_kernel::stl::write_stl(&mesh, &p.name, &mut f)) {
                         Ok(()) => {
@@ -197,9 +215,15 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                     }
                 }
             }
-            if let Err(e) = export::run(&model, &args) {
-                let _ = writeln!(ew, "{e}");
-                return ExitCode::from(2);
+            match export::run(&model, &args) {
+                Ok(left_out) => refused |= left_out,
+                Err(e) => {
+                    let _ = writeln!(ew, "{e}");
+                    return ExitCode::from(2);
+                }
+            }
+            if refused {
+                return ExitCode::FAILURE;
             }
             if model.errors() > 0 || model.checks.iter().any(|c| c.pass == Some(false)) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
         }
@@ -595,6 +619,7 @@ CHECKS & REQUIREMENTS
     const CLI: &str = "\
 CLI COMMANDS
   panda build <file.panda> [--look [out.png]] [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--json]
+               exports are validated: a part with a broken mesh or solid is left out (--allow-invalid writes it anyway)
   panda check <file.panda>
   panda render <file.panda> <out.png> [--style engineering|studio|silhouette]
                [--view iso|iso-back|front|back|left|right|top|bottom]  (comma-separated for up to 4)

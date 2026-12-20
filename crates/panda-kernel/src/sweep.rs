@@ -565,6 +565,7 @@ fn check_loops(profile: &Profile) -> Result<Profile, KernelError> {
 
 /// Sweep `profile` (in the path's frame: x, y across the path) along `path`.
 pub fn sweep(profile: &Profile, path: &Path, names: &SweepNames) -> Result<Body, KernelError> {
+    crate::budget::guard("sweeping an outline along a path")?;
     let profile = check_loops(profile)?;
     let r = reach(&profile);
     let bend = path.min_radius();
@@ -1077,6 +1078,7 @@ fn compatible(segs: &[&Seg], closed_loop: bool) -> Result<Vec<Planar>, KernelErr
 /// straight between neighbours (`smooth` false, or two sections), or a smooth cubic through
 /// all of them. Sections need the same number of sides each; a circle takes any count.
 pub fn loft(sections: &[(Profile, Frame)], smooth: bool, names: &SweepNames) -> Result<Body, KernelError> {
+    crate::budget::guard("lofting between outlines")?;
     let ns = sections.len();
     if ns < 2 {
         return Err(KernelError::new("a loft needs at least two outlines"));
@@ -1231,6 +1233,7 @@ pub fn thread_minor(d: f64, pitch: f64) -> f64 {
 /// internal one (cut).
 /// `tol`: how far the ridge's faces may stray from the exact screw surface.
 pub fn thread(axis: &Frame, d: f64, pitch: f64, core: (f64, f64), ridge: (f64, f64), tol: f64, feature: &str) -> Result<Body, KernelError> {
+    crate::budget::guard("modelling a thread")?;
     let len = core.1 - core.0;
     if !(pitch > 0.0 && d > 2.0 * pitch && len > 2.0 * pitch && ridge.1 - ridge.0 > 0.25 * pitch) {
         return Err(KernelError::new(format!("a thread of pitch {pitch} needs a diameter over {} and a length over {}", 2.0 * pitch, 2.0 * pitch)));

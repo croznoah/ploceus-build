@@ -46,6 +46,9 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 | E0517 | `at` got something that is not points | `{x: .., y: ..}`, `[..]`, `corners(w, d)` or a feature |
 | E0519 | `through wall` found no wall | use `through` or a depth |
 | E0520 | the geometry kernel could not build it | follow the hint. If it says the case is not built yet, leave that feature out and tell the user: reordering does not help. "zero thickness": a cut stops exactly on another surface; make it a little shorter, or longer so it breaks through |
+| E0597 | a line ran out of its time budget (60 s) and was not built; the part is as it was before it | give it less to do: fewer edges or copies, a larger size where faces nearly touch, or split it into several lines |
+| E0598 | the part is not a valid solid after that line: faces pass through each other (a helix pitch under its outline's size, a sweep or path folding on itself, a solid wholly inside another), or an open or tangled boundary | follow the fix: make the shape smaller or move it so it does not cross itself; for a broken boundary change a size there a little. A part with E0598 is not exported |
+| W0598 | a sliver: a face narrower or an edge shorter than 0.001 mm, where two faces nearly line up or graze | give them the same value so they meet exactly, or move one 0.05 mm or more |
 | E0600 | `text(…)`: missing words or `size`, no `h:`/`depth:`, a bad `align`, a font that cannot be read | follow the fix line; see `panda-shapes` |
 | W0600 | lettering with strokes or gaps under 0.8 mm (where, along the text) | a larger `size`, `bold: true`, or `spacing:` for gaps |
 | W0601 | characters the font does not have (left out) | other characters, or a `font:` that has them |

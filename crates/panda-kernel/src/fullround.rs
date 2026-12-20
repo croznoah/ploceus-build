@@ -28,6 +28,7 @@ pub struct FullRound {
 
 /// Round each of `faces` fully (see the module notes). New faces are `<feature>.face`.
 pub fn full_round(b: &Body, faces: &[FaceId], feature: &str) -> Result<(Body, Vec<FullRound>), KernelError> {
+    crate::budget::guard("making a full round")?;
     if faces.is_empty() {
         return Err(KernelError::new("no faces to round"));
     }

@@ -24,10 +24,13 @@ pub fn map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> 
         return items.iter().map(f).collect();
     }
     let next = AtomicUsize::new(0);
+    // Workers spend the caller's time budget (hang protection).
+    let budget = crate::budget::current();
     let mut parts: Vec<Vec<(usize, R)>> = std::thread::scope(|s| {
         let workers: Vec<_> = (0..n)
             .map(|_| {
                 s.spawn(|| {
+                    let _budget = crate::budget::Enter::new(budget.clone());
                     let mut out = Vec::new();
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);

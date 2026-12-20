@@ -581,6 +581,7 @@ impl Fuse {
     /// Where two faces meet: shared boundary points of coplanar faces, or the pieces of
     /// their intersection curves lying on both.
     fn intersect_pair(&self, fa: &FaceData, fb: &FaceData) -> Result<PairCut, KernelError> {
+        crate::budget::guard("intersecting face pairs in a boolean")?;
         let ts = std::time::Instant::now();
         let ssi = intersect::surfaces(&fa.surf, &fb.surf);
         intersect::prof_add(3, ts);
@@ -741,6 +742,7 @@ impl Fuse {
         pieces: &[Piece],
         src_pieces: &[Vec<(usize, bool)>],
     ) -> Result<Vec<SubFace>, KernelError> {
+        crate::budget::guard("rebuilding faces in a boolean")?;
         let f = &self.faces[gi];
         let fail = |m: String| KernelError::new(format!("could not rebuild face {}: {m}", f.tag));
         let mut boundary = Vec::new();
@@ -829,6 +831,7 @@ impl Fuse {
     // ---- step 4: classify ----
 
     fn classify(&self, s: &SubFace, pieces: &[Piece]) -> Result<Class, KernelError> {
+        crate::budget::guard("sorting faces inside and outside in a boolean")?;
         let f = &self.faces[s.gi];
         let loops: Vec<UvLoop> = s
             .loops

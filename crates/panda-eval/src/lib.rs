@@ -20,6 +20,7 @@ mod part;
 pub mod material;
 mod sketch;
 mod text;
+mod validate;
 pub mod hardware;
 pub mod motion;
 pub mod stdparts;
@@ -269,6 +270,7 @@ pub fn evaluate(src: &str) -> Model {
 pub fn evaluate_in(src: &str, dir: Option<&std::path::Path>) -> Model {
     let t0 = Instant::now();
     cache::built_clear();
+    validate::reset();
     let (file, mut diags) = panda_lang::parser::parse(src);
     let syntax_errors = diags.iter().any(|d| d.code.starts_with("E01"));
     // The other files are read (and every file checked) only when this one parses.
@@ -355,6 +357,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     let merged = (!plan.single()).then(|| plan.merged());
     let file = merged.as_ref().map_or(file, |m| &m.0);
     let units: Vec<usize> = merged.as_ref().map_or_else(Vec::new, |m| m.1.clone());
+    validate::parts(ev, file);
     let (pairs, clashes) = overlaps(ev, file);
     let joints = scoped(ev, file, &units, motion::joints);
     let (moving, snapped) = motion::check(ev, file, model, &joints);
@@ -385,7 +388,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     model.bom = bom;
     // Say what was checked, so a clean build is not read as "the design works".
     let has_ref = ev.parts.iter().any(|p| p.reference);
-    let mut checked = vec!["the solids are valid and closed".to_string()];
+    let mut checked = vec!["the solids are valid (closed, manifold, outward, no faces crossing, no slivers)".to_string()];
     if pairs > 0 {
         checked.push(format!("{pairs} pair{} of parts for overlap ({clashes} overlap)", if pairs == 1 { "" } else { "s" }));
     }

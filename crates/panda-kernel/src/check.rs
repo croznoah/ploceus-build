@@ -21,21 +21,51 @@ impl CheckReport {
 const SAMPLES: usize = 7;
 
 pub fn check(b: &Body) -> CheckReport {
-    let mut p = Vec::new();
+    let (found, genus) = check_located(b);
+    CheckReport { problems: found.into_iter().map(|f| f.message).collect(), genus }
+}
+
+/// What kind of defect a checker problem is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Defect {
+    /// A boundary does not close: a loop is broken or an edge has only one face.
+    Open,
+    /// An edge is shared by more than two faces.
+    NonManifold,
+    /// Faces disagree about which side is outside.
+    Orientation,
+    /// An edge's curves do not lie on its faces or vertices.
+    Geometry,
+    /// Bookkeeping: back references, empty loops, Euler–Poincaré.
+    Topology,
+}
+
+/// One checker problem, with the faces it is about (to say which feature made it).
+#[derive(Clone, Debug)]
+pub struct Located {
+    pub defect: Defect,
+    pub message: String,
+    pub faces: Vec<FaceId>,
+}
+
+/// [`check`], with each problem's kind and faces.
+pub fn check_located(b: &Body) -> (Vec<Located>, Option<i64>) {
+    let mut p: Vec<Located> = Vec::new();
+    let push = |p: &mut Vec<Located>, defect: Defect, message: String, faces: Vec<FaceId>| p.push(Located { defect, message, faces });
     let name = |f: FaceId| b.faces[f.ix()].tag.to_string();
 
     // 1. Back references.
     for (li, l) in b.loops.iter().enumerate() {
         if l.coedges.is_empty() {
-            p.push(format!("loop {li} of {} is empty", name(l.face)));
+            push(&mut p, Defect::Topology, format!("loop {li} of {} is empty", name(l.face)), vec![l.face]);
         }
         for &c in &l.coedges {
             if b.coedges[c.ix()].loop_ != LoopId(li as u32) {
-                p.push(format!("coedge {} does not point back to loop {li}", c.0));
+                push(&mut p, Defect::Topology, format!("coedge {} does not point back to loop {li}", c.0), vec![l.face]);
             }
         }
         if !b.faces[l.face.ix()].loops.contains(&LoopId(li as u32)) {
-            p.push(format!("loop {li} is not listed by its face"));
+            push(&mut p, Defect::Topology, format!("loop {li} is not listed by its face"), vec![l.face]);
         }
     }
 
@@ -45,12 +75,12 @@ pub fn check(b: &Body) -> CheckReport {
         for k in 0..n {
             let (a, c) = (l.coedges[k], l.coedges[(k + 1) % n]);
             if b.coedge_end(a) != b.coedge_start(c) {
-                p.push(format!(
+                push(&mut p, Defect::Open, format!(
                     "loop {li} of {} is broken between coedges {} and {}",
                     name(l.face),
                     a.0,
                     c.0
-                ));
+                ), vec![l.face]);
             }
         }
     }
@@ -60,28 +90,32 @@ pub fn check(b: &Body) -> CheckReport {
         match uses.as_slice() {
             [a, c] => {
                 if b.coedges[a.ix()].forward == b.coedges[c.ix()].forward {
-                    p.push(format!(
+                    push(&mut p, Defect::Orientation, format!(
                         "edge {ei} between {} and {} is used twice in the same direction (faces disagree on orientation)",
                         name(b.face_of_coedge(*a)),
                         name(b.face_of_coedge(*c))
-                    ));
+                    ), vec![b.face_of_coedge(*a), b.face_of_coedge(*c)]);
                 }
             }
-            _ => p.push(format!(
-                "edge {ei} is used by {} coedges (a closed solid needs 2)",
-                uses.len()
-            )),
+            _ => push(
+                &mut p,
+                if uses.len() > 2 { Defect::NonManifold } else { Defect::Open },
+                format!("edge {ei} is used by {} coedges (a closed solid needs 2)", uses.len()),
+                uses.iter().map(|c| b.face_of_coedge(*c)).collect(),
+            ),
         }
     }
 
     // 4. Geometry agrees: vertices on edges, edges on faces (through their pcurves).
+    let uses = b.edge_uses();
+    let edge_faces = |ei: usize| -> Vec<FaceId> { uses[ei].iter().map(|c| b.face_of_coedge(*c)).collect() };
     for (ei, e) in b.edges.iter().enumerate() {
         let tol = e.tol.max(b.vertices[e.start.ix()].tol);
         if e.curve.eval(e.t0).distance(b.vertices[e.start.ix()].point) > tol {
-            p.push(format!("edge {ei} does not start at its start vertex"));
+            push(&mut p, Defect::Geometry, format!("edge {ei} does not start at its start vertex"), edge_faces(ei));
         }
         if e.curve.eval(e.t1).distance(b.vertices[e.end.ix()].point) > tol {
-            p.push(format!("edge {ei} does not end at its end vertex"));
+            push(&mut p, Defect::Geometry, format!("edge {ei} does not end at its end vertex"), edge_faces(ei));
         }
     }
     for (ci, c) in b.coedges.iter().enumerate() {
@@ -103,11 +137,11 @@ pub fn check(b: &Body) -> CheckReport {
                     eprintln!("   t {t:.5} uv {uv:.4?} surf {:.4?} curve {:.4?}", s.eval(uv.x, uv.y), e.curve.eval(t));
                 }
             }
-            p.push(format!(
+            push(&mut p, Defect::Geometry, format!(
                 "edge {} strays {worst:.2e} mm from face {} (pcurve and 3D curve disagree)",
                 c.edge.0,
                 name(face)
-            ));
+            ), vec![face]);
         }
     }
 
@@ -117,10 +151,10 @@ pub fn check(b: &Body) -> CheckReport {
             let a = loop_uv_area(b, l);
             let expect_positive = f.sense == (k == 0);
             if a.abs() < 1e-14 || (a > 0.0) != expect_positive {
-                p.push(format!(
+                push(&mut p, Defect::Orientation, format!(
                     "{} loop {k} winds the wrong way in its surface's parameters (area {a:.3e})",
                     name(FaceId(fi as u32))
-                ));
+                ), vec![FaceId(fi as u32)]);
             }
         }
     }
@@ -135,12 +169,12 @@ pub fn check(b: &Body) -> CheckReport {
     };
     match genus {
         Some(g) if g >= 0 => {}
-        _ => p.push(format!(
+        _ => push(&mut p, Defect::Topology, format!(
             "Euler–Poincaré fails: V={v} E={e} F={f} L={l} S={s}"
-        )),
+        ), Vec::new()),
     }
 
-    CheckReport { problems: p, genus }
+    (p, genus)
 }
 
 /// Signed area enclosed by a loop in its face's (u, v) space (Green: 1/2 closed integral of u dv - v du).
