@@ -199,6 +199,11 @@ fn family_regressions() {
         ("splines 0xd1ce 74", Torus { at: Vec3 { x: -7.7, y: 3.8, z: -3.9 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: 0.276172385369497, y: 0.276172385369497, z: 0.9205746178983235 } }, Slot { at: Vec3 { x: -10.0, y: -2.5, z: -5.0 }, l: 20.0, w: 10.0, h: 5.0 }, Some((true, true))),
         ("splines 0xd1ce 84", Ball { at: Vec3 { x: 0.3, y: 7.8, z: -3.9 }, r: 8.0 }, Torus { at: Vec3 { x: 0.3, y: 7.8, z: -1.9 }, major: 10.0, minor: 1.5, tilt: Vec3 { x: -0.276172385369497, y: 0.276172385369497, z: 0.9205746178983235 } }, Some((true, false))),
         ("splines 0xd1ce 473", Torus { at: Vec3 { x: -3.7, y: -8.2, z: -3.9 }, major: 10.0, minor: 1.5, tilt: Vec3 { x: -0.14221363894199318, y: -0.28442727788398636, z: 0.9480909262799545 } }, Torus { at: Vec3 { x: 8.3, y: -4.2, z: -3.9 }, major: 6.0, minor: 3.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Some((false, true))),
+        // A ball 0.01 mm into a cylinder, its boundary circle 1.7e-3 mm outside the section
+        // loop: the circle bends sharply in the ball's (u, v), its chords there crossed the
+        // hole, and the gap test looked only inside each chord, not at the sample the hole
+        // passes closest to (seed 0x42, PANDA_FUZZ=3000 near case 2305).
+        ("near 0x42 2305", Cyl { at: Vec3 { x: 5.0, y: -2.5, z: 0.0 }, r: 3.0, h: 10.0 }, Ball { at: Vec3 { x: -0.9798175632887158, y: -2.8491158973518864, z: 5.0 }, r: 3.0 }, None),
     ];
     let failures = run_cases(&cases);
     assert!(failures.is_empty(), "{} failed:\n{}", failures.len(), failures.join("\n"));
@@ -246,8 +251,6 @@ fn run_cases(cases: &[TwinCase]) -> Vec<String> {
 ///   to a ruled loft along a whole ruling (a rect-to-circle loft whose circle touches the
 ///   rect's side line), and lying cylinders crossing a loft's ruling; edges used by one
 ///   coedge, or "edges cross without a shared vertex".
-/// - near 0x42 2305: a hole in a ball's mesh where its seam passes 2e-4 mm outside a small
-///   section loop.
 /// - loftloft 539: a hole in the mesh where a smooth loft's bottom cap meets the other loft's
 ///   side and a rounded corner (the B-rep is valid).
 /// - Cases from a nightly run at seed 0xd1ce: lofts and loft pairs (edges used once,
@@ -266,9 +269,6 @@ fn known_failures() {
         ("loft 2355", Slot { at: v(0.0, -2.5, 2.5), l: 30.0, w: 10.0, h: 20.0 }, loft(v(10.0, -5.0, 0.0), 15.0, (2, 15.0, 20.0), (1, 5.0, 15.0)), None),
         ("loft 2797", Rounded { at: v(-5.0, -2.5, 5.0), w: 15.0, d: 25.0, h: 10.0, r: 5.0 }, loft(v(-2.5, -5.0, 5.0), 15.0, (1, 20.0, 20.0), (2, 20.0, 20.0)), None),
         ("loft 3711", Lying { at: v(5.0, 7.5, 5.0), r: 5.0, l: 25.0, along_y: false }, loft(v(2.5, 2.5, -5.0), 15.0, (0, 30.0, 10.0), (2, 30.0, 25.0)), None),
-        // A ball 0.01 mm into a cylinder, its seam 2e-4 mm outside the section loop: a hole
-        // in the ball's mesh there (seed 0x42, PANDA_FUZZ=3000 near case 2305).
-        ("near 0x42 2305", Cyl { at: v(5.0, -2.5, 0.0), r: 3.0, h: 10.0 }, Ball { at: v(-0.9798175632887158, -2.8491158973518864, 5.0), r: 3.0 }, None),
         ("loft 3892", Lying { at: v(0.0, 0.0, 7.5), r: 7.5, l: 15.0, along_y: false }, loft(v(5.0, 7.5, -5.0), 15.0, (2, 25.0, 25.0), (1, 25.0, 5.0)), None),
         ("loftloft 539", Loft { at: Vec3 { x: -9.77550854627902, y: -1.7575369800298957, z: 14.021871883589947 }, h: 5.0, outlines: [(1, 20.0, 10.0), (2, 5.0, 30.0), (2, 20.0, 25.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: -6.422980147042443, y: 0.4039117128302807, z: 8.549415790401063 }, h: 10.0, outlines: [(2, 30.0, 30.0), (1, 25.0, 5.0), (1, 5.0, 10.0)], n: 3, smooth: true }, None),
         // From a fuzz_nightly run, --ops 9000 --seed 0xd1ce (replay with --case family:index).

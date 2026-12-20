@@ -54,6 +54,12 @@ fn boxes_meet(a: &(Vec3, Vec3), b: &(Vec3, Vec3)) -> bool {
 pub(crate) fn refine_close_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshParams) {
     let near = 2.0 * params.chord_tol;
     let mut edges_of: Vec<Vec<usize>> = vec![Vec::new(); b.faces.len()];
+    // Each edge's coedges, as (face, coedge index).
+    let mut uses: Vec<Vec<(usize, usize)>> = vec![Vec::new(); b.edges.len()];
+    for (ci, ce) in b.coedges.iter().enumerate() {
+        uses[ce.edge.ix()].push((b.loops[ce.loop_.ix()].face.ix(), ci));
+    }
+    let metric: Vec<(f64, f64)> = (0..b.faces.len()).map(|f| b.surfaces[b.faces[f].surface.ix()].metric_scale()).collect();
     for ce in &b.coedges {
         let f = b.loops[ce.loop_.ix()].face.ix();
         if !edges_of[f].contains(&ce.edge.ix()) {
@@ -81,6 +87,14 @@ pub(crate) fn refine_close_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshP
     // and the other edge's polyline bounds how close it can come).
     let mut pts: Vec<Vec<Vec3>> = b.edges.iter().zip(ts.iter()).map(|(e, t)| t.iter().map(|&t| e.curve.eval(t)).collect()).collect();
     for (ea, eb) in pairs {
+        // Edges that meet (one's end lying on the other: a cusp, or a shared vertex) close in
+        // on each other towards that point; only edges that pass by without meeting have
+        // their gap measured at sample points too.
+        let meet = {
+            let (x, y) = (&b.edges[ea], &b.edges[eb]);
+            let on = |p: Vec3, c: &crate::topo::Edge| dist_to_edge(&c.curve, c.t0, c.t1, p) <= 1e-5;
+            on(x.curve.eval(x.t0), y) || on(x.curve.eval(x.t1), y) || on(y.curve.eval(y.t0), x) || on(y.curve.eval(y.t1), x)
+        };
         for (i, other) in [(ea, eb), (eb, ea)] {
             let (e, o) = (&b.edges[i], &b.edges[other]);
             let mut k = 0;
@@ -93,7 +107,29 @@ pub(crate) fn refine_close_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshP
                 let d = z - a;
                 let l2 = d.dot(d);
                 let f = if l2 > 0.0 { ((m - a).dot(d) / l2).clamp(0.0, 1.0) } else { 0.0 };
-                let sag = m.distance(a + d * f);
+                let mut sag = m.distance(a + d * f);
+                // The triangulation works on each face's (u, v) polygon, where a curve can bend
+                // far more than in space (a circle across a sphere's parameter lines): its
+                // chords there sag by more, and can cross a hole a hair inside the face. Take
+                // the larger sag, in the faces both edges bound, scaled to millimetres.
+                if box_dist(&tight[other], m) <= near + 0.5 * l2.sqrt() + sag {
+                    for &(fa, ca) in &uses[i] {
+                        if !uses[other].iter().any(|&(fb, _)| fb == fa) {
+                            continue;
+                        }
+                        let pc = &b.coedges[ca].pcurve;
+                        let (ua, uz, um) = (pc.eval(t0), pc.eval(t1), pc.eval(tm));
+                        let (sx, sy) = metric[fa];
+                        let (dx, dy) = ((uz.x - ua.x) * sx, (uz.y - ua.y) * sy);
+                        let (mx, my) = ((um.x - ua.x) * sx, (um.y - ua.y) * sy);
+                        let ll = dx * dx + dy * dy;
+                        let g = if ll > 0.0 { ((mx * dx + my * dy) / ll).clamp(0.0, 1.0) } else { 0.0 };
+                        let uv_sag = (mx - dx * g).hypot(my - dy * g);
+                        if uv_sag.is_finite() {
+                            sag = sag.max(uv_sag);
+                        }
+                    }
+                }
                 // Splitting needs gap < 4 * sag and gap < near. The stretch lies within half
                 // its chord plus its sag of its middle point, and the other edge within the
                 // chord tolerance of its polyline, so if the stretch's ball stays farther than
@@ -103,8 +139,14 @@ pub(crate) fn refine_close_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshP
                     k += 1;
                     continue;
                 }
-                // The closest the other edge comes along this stretch.
-                let gap = [0.25, 0.5, 0.75].iter().map(|&f| dist_to_edge(&o.curve, o.t0, o.t1, e.curve.eval(t0 + (t1 - t0) * f))).fold(f64::INFINITY, f64::min);
+                // The closest the other edge comes along this stretch; for edges that do not
+                // meet, its ends included (a hole can pass closest to a sample, inside the
+                // wedge between the curve and the chords leaving it).
+                let mut probes: Vec<Vec3> = [0.25, 0.5, 0.75].iter().map(|&f| e.curve.eval(t0 + (t1 - t0) * f)).collect();
+                if !meet {
+                    probes.extend([a, z]);
+                }
+                let gap = probes.iter().map(|&p| dist_to_edge(&o.curve, o.t0, o.t1, p)).fold(f64::INFINITY, f64::min);
                 if gap < near && gap > MIN_GAP && sag > 0.25 * gap && l2 > MIN_CHORD * MIN_CHORD && added[i] < MAX_ADDED && (t1 - t0).abs() > 1e-12 * (1.0 + tm.abs()) {
                     ts[i].insert(k + 1, tm);
                     pts[i].insert(k + 1, m);
