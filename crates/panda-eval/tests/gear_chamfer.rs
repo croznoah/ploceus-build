@@ -80,3 +80,15 @@ fn a_spur_gear_bottom_chamfered_edge_by_edge_builds() {
     assert!((cut - want).abs() < 0.1 * want, "took {cut} mm³, L c²/2 = {want}");
     assert!(ms < 8000, "{ms} ms");
 }
+
+#[test]
+fn a_round_along_gear_teeth_points_to_the_gear_chamfer_and_that_builds() {
+    let src = "part pinion {\n  g = gear(teeth: 20, module: 2, h: 8)\n  foot = fillet edges(g.bottom, g) 0.4\n}\n";
+    let m = panda_eval::evaluate(src);
+    let d = m.diags.iter().find(|d| d.code == "E0904").unwrap_or_else(|| panic!("{}", panda_eval::digest(&m, src, "t.panda")));
+    let fix = d.fix.as_deref().unwrap();
+    assert!(fix.contains("`chamfer: 0.4`") && fix.contains("`g = gear(…)`"), "{fix}");
+    let fixed = "part pinion {\n  g = gear(teeth: 20, module: 2, h: 8, chamfer: 0.4)\n}\n";
+    let m = panda_eval::evaluate(fixed);
+    assert_eq!(m.errors(), 0, "{}", panda_eval::digest(&m, fixed, "t.panda"));
+}

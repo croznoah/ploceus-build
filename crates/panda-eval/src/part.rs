@@ -1830,6 +1830,12 @@ impl Ev {
                     (Some(b), None) => Some(format!("`{b}` already rounded an edge that runs into this corner: {kind} these edges before `{b}`, or together with it in one {kind}")),
                     _ => e.hint,
                 };
+                // Rounds round a gear's teeth are not built; its own `chamfer:` is the first-layer fix.
+                let gear = feats.iter().find_map(|f| pm.features.iter().find(|r| r.name == *f && (r.summary.starts_with("gear ") || r.summary.starts_with("helical gear ")) && !r.summary.contains("bottom chamfered")));
+                let hint = match gear {
+                    Some(g) if kind == "fillet" => Some(format!("rounds along a gear's teeth are not built; for the first layer give the gear a 45 degree chamfer instead: add `chamfer: 0.4` to `{} = gear(…)`", g.name)),
+                    _ => hint,
+                };
                 let mut d = Diag::error("E0904", e.message, edges.span);
                 if let Some(h) = hint {
                     d = d.fix(h);
