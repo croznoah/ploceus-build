@@ -122,12 +122,12 @@ check single_solid(box, lid)
 Before you write something you are unsure of, load the skill that covers it. Each is short.
 
 - `panda-shapes`: every shape and its arguments (including nut traps `hex(M3 nut)`, D-shaft bores `hole(d: 6, flat: 4.5)` and lettering `text("PANDA", size: 8, h: 0.6)`), screw hole sizes (M2–M10), and the faces each shape gets.
-- `panda-placement`: `on`, `at`, `through`, `up_to`, coordinates, point sets, features with several copies, features on round faces (`on shaft.side at {angle: 90, z: 10}`), angled features (`tilt 30 toward +x`), and shapes placed freely in space (`at {x, y, z} along +x`: pins, knuckles, bars).
+- `panda-placement`: `on`, `at`, `through`, `up_to`, coordinates, point sets, features with several copies, features on round and free-form faces (`on shaft.side at {angle: 90, z: 10}`; eyes on a revolved spline), angled features (`tilt 30 toward +x`), and shapes placed freely in space (`at {x, y, z} along +x`: pins, knuckles, bars).
 - `panda-params`: `param`, `let`, units, expressions, `check`/`require`, `fixed` reference parts (desk/wall), and designs with several parts.
 - `panda-outlines`: `polygon(…)` outlines with rounded corners, `revolve(…)` for turned parts, and constrained sketches (`sketch side { … length(a, b, 40) … }`).
-- `panda-freeform`: `sweep` along a path (handles, tubes, springs), `loft` between outlines (square to round, vases), smooth `spline` outlines, `draft` on sides, and `thread(M8, …)`.
+- `panda-freeform`: `sweep` along a path (handles, tubes, springs), `loft` between outlines (square to round, vases; along a path, guided by a rail), smooth `spline` outlines, `draft` on sides, and `thread(M8, …)`.
 - `panda-shell`: hollow a part with walls that follow its outside (enclosures, cases, cups, covers).
-- `panda-edges`: fillets and chamfers, and selecting edges (`body.top.edges`, `body.edges(along: z)`, `edges(plate.top, holes)`).
+- `panda-edges`: fillets and chamfers (also smooth G2 blends, `blend head to neck 3`), and selecting edges (`body.top.edges`, `body.edges(along: z)`, `edges(plate.top, holes)`).
 - `panda-components`: your own reusable shapes with parameters (`component standoff(h) { … }` then `add standoff(h: 8) on … at …`), part families, and component libraries shared between designs with `use "lib.panda"`.
 - `panda-files`: working in a design that is in several files (after `panda split`, or one you were given): what lives where, `include "parts/lid.panda"`, `include "gear.panda" (teeth: 40) as wheel at {x: 45}`, shared sizes in `params.panda`; building either kind.
 - `panda-parts`: ready-made reference parts with their makers' sizes and named holes and connectors: Raspberry Pi 4B, 5, Zero 2 W and Pico, Arduino UNO R3 and Nano, NEMA 17, SG90 and MG90S servos, a 608 bearing, an 18650 cell, 40 and 30 mm fans, M2–M5 screws and nuts (`board = std.raspberry_pi_4b(pcb_t: 1.4)`, then `at pi.holes`).

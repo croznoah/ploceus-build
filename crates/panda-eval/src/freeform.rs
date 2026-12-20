@@ -37,7 +37,10 @@ pub enum PathSpec {
 pub enum Spec {
     Path(PathSpec),
     Sweep { profile: Profile, path: PathSpec },
-    Loft { sections: Vec<(Profile, Vec3)>, smooth: bool },
+    /// `spine`: the path the outlines stand along (their origins' z then the distance along
+    /// it), see `panda_kernel::loft_along`.
+    /// `rail`: a guide curve the outline reaches all along (see `panda_kernel::loft_guided`).
+    Loft { sections: Vec<(Profile, Vec3)>, smooth: bool, spine: Option<PathSpec>, rail: Option<PathSpec> },
     Thread { d: f64, pitch: f64, len: f64, real: bool, size: String },
     /// `spline([x, y], …)` with one or two points: a smooth run inside a `polygon`.
     Run { pts: Vec<panda_geom::Vec2> },
@@ -166,7 +169,7 @@ fn outline(v: &Value, s: Span, what: &str) -> R<(Profile, String)> {
     }
 }
 
-fn path_of(v: &Value, s: Span) -> R<PathSpec> {
+pub(crate) fn path_of(v: &Value, s: Span) -> R<PathSpec> {
     match v {
         Value::Shape(sh) => match &sh.kind {
             ShapeKind::Freeform(f) => match &**f {
@@ -182,7 +185,7 @@ fn path_of(v: &Value, s: Span) -> R<PathSpec> {
     }
 }
 
-fn path_desc(p: &PathSpec) -> String {
+pub(crate) fn path_desc(p: &PathSpec) -> String {
     match p {
         PathSpec::Poly { pts, .. } => format!("path of {} points", pts.len()),
         PathSpec::Smooth { pts } => format!("spline path through {} points", pts.len()),
@@ -191,7 +194,7 @@ fn path_desc(p: &PathSpec) -> String {
     }
 }
 
-fn freeform(spec: Spec, h: Option<f64>, desc: String) -> Value {
+pub(crate) fn freeform(spec: Spec, h: Option<f64>, desc: String) -> Value {
     Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(spec)), h, desc }))
 }
 
@@ -365,12 +368,23 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                 Some((v, sp)) => return Err(err("E0575", format!("`ruled` is true or false, got {}", v.describe()), sp)),
                 None => None,
             };
+            let along = match a.take(Some("along"), None) {
+                Some((pv, ps)) => Some(path_of(&pv, ps)?),
+                None => None,
+            };
+            let rail = match a.take(Some("rail"), None) {
+                Some((pv, ps)) => Some(path_of(&pv, ps)?),
+                None => None,
+            };
             let items: Vec<(Value, Span)> = a.pos.drain(..).flatten().collect();
-            a.finish(&["h", "depth", "at", "ruled"])?;
+            a.finish(&["h", "depth", "at", "ruled", "along", "rail"])?;
             if items.len() < 2 {
                 return Err(Fail::D(Diag::error("E0575", "a loft needs at least two outlines", s).fix("e.g. loft(rect(40, 40), circle(d: 30), h: 25)")));
             }
             let profiles: Vec<(Profile, String)> = items.iter().map(|(v, sp)| outline(v, *sp, "`loft`")).collect::<R<_>>()?;
+            if along.is_some() || rail.is_some() {
+                return crate::spine_loft::parse(profiles, along, rail, at, total, ruled, s);
+            }
             let origins: Vec<Vec3> = match (at, total) {
                 (Some((Value::List(xs), sp)), _) => {
                     let offsets = matches!(xs.first(), Some(Value::List(_)));
@@ -403,7 +417,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                 format!(" h{}", trim(origins[origins.len() - 1].z - origins[0].z))
             );
             let sections = profiles.into_iter().map(|p| p.0).zip(origins).collect();
-            freeform(Spec::Loft { sections, smooth }, None, d)
+            freeform(Spec::Loft { sections, smooth, spine: None, rail: None }, None, d)
         }
         "thread" => {
             let (size, d0, p0) = match a.take(None, Some(0)) {
@@ -453,7 +467,7 @@ fn x_hint(t: Vec3) -> Vec3 {
     }
 }
 
-fn build_path(p: &PathSpec, reach: f64) -> Result<Path, String> {
+pub(crate) fn build_path(p: &PathSpec, reach: f64) -> Result<Path, String> {
     match p {
         PathSpec::Poly { pts, radii } => {
             let t = (pts[1] - pts[0]).normalized();
@@ -503,7 +517,8 @@ pub(crate) fn build(spec: &Spec, h: Option<f64>, feature: &str, cutting: bool, s
             })?;
             panda_kernel::sweep(profile, &p, &SweepNames::new(feature)).map_err(kernel)
         }
-        Spec::Loft { sections, smooth } => {
+        Spec::Loft { sections, smooth, spine: Some(path), rail } => crate::spine_loft::build(sections, *smooth, path, rail.as_ref(), feature).map_err(kernel),
+        Spec::Loft { sections, smooth, .. } => {
             let secs: Vec<(Profile, Frame)> = sections.iter().map(|(p, origin)| (p.clone(), Frame::WORLD.offset(*origin))).collect();
             panda_kernel::loft(&secs, *smooth, &SweepNames::new(feature)).map_err(kernel)
         }

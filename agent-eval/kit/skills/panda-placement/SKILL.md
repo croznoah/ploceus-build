@@ -87,6 +87,21 @@ top   = add dome(d: 30) on base.top
 pin   = cut hole(d: 3, depth: 5) on top.side                                 // the dome's crown
 ```
 
+## Free-form faces
+
+Smooth faces (a revolved `spline`, a smooth loft's or sweep's side, a fillet's `face`) take features too: eyes, ears and handles on organic bodies. The feature stands square to the surface at its spot (into it for a `cut`), its y up the face along the feature's axis, its x round it; an added shape sinks so it meets the surface all round.
+
+- `at {angle: 30, z: 45}`: `angle` round the feature's own axis (as on a cylinder: 0 toward +x for an upright revolve or loft), at that height.
+- `at {z: 45}`: the spot at that height on the angle-0 side; `at {x: 8, z: 40}`: where the line along the third coordinate meets the face (the outer meeting); `at {x: -10, y: -30, z: 10}`: the nearest point of the face to that point.
+- Without `at`: the middle of the face (half way up, angle 0, where it is not covered).
+- A spot off the face is refused (E0536 gives the face's extent).
+
+```
+body = revolve(polygon([0, 0], [20, 0], spline([28, 25], [16, 50]), [12, 70], [0, 70]))
+eyes = add sphere(d: 8) on body.side(2) at {angle: -20, z: 45}, {angle: 20, z: 45}
+ear  = add cone(d1: 10, d2: 2, h: 8) on body.side(2) at {angle: 0, z: 60}
+```
+
 ## Turned features
 
 `spin 30` turns a feature about its own axis by 30 degrees, counter-clockwise seen from outside the face (for a free feature, looking back down its `along` direction). Use it for a slot or box at an angle across a face, a hexagon turned flat-to-flat, or a gear turned half a tooth to mesh.

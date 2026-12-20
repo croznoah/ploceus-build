@@ -127,6 +127,7 @@ pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size:
     // whole face between them: that is the strip's full round.
     if kind == BlendKind::Fillet
         && !size.varies()
+        && !crate::rollball::g2()
         && let Some(out) = eaten_whole(b, edges, size.start, feature)
     {
         return Ok(out);
@@ -722,8 +723,75 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
                 e
             })
         }
+        Err(e) if crate::rollball::g2() => Err(crease_turns(b, edges, kind).or_else(|| g2_corner(b, edges, kind)).unwrap_or(e)),
+        Err(e) => Err(crease_turns(b, edges, kind).unwrap_or(e)),
         r => r,
     }
+}
+
+/// A G2 fillet that failed where its edges meet in a sharp corner (a box's top outline): the
+/// precise refusal. Its section leaves each face touching it to third order, and where the
+/// rounds of two edges meet past a corner their surfaces and faces cannot be cut cleanly.
+fn g2_corner(b: &Body, edges: &[EdgeId], kind: BlendKind) -> Option<KernelError> {
+    for ch in crate::rollball::chains(b, edges) {
+        if ch.closed {
+            continue;
+        }
+        let ends = [(&ch.segs[0], true), (ch.segs.last()?, false)];
+        for (sg, first) in ends {
+            let ed = &b.edges[sg.edge.ix()];
+            let at_start = (sg.tb > sg.ta) == first;
+            let v = if at_start { ed.start } else { ed.end };
+            let others = edges.iter().filter(|&&o| o != sg.edge && !ch.segs.iter().any(|s| s.edge == o)).any(|&o| b.edges[o.ix()].start == v || b.edges[o.ix()].end == v);
+            if others {
+                let p = b.vertices[v.ix()].point;
+                return Some(
+                    KernelError::new(format!("a G2 {} is not built yet where its edges meet in a sharp corner, near ({:.2}, {:.2}, {:.2})", kind.name(), p.x, p.y, p.z))
+                        .hint("round that corner first so the edges run on smoothly into each other (fillet the edges standing at the corners, e.g. `fillet body.edges(along: z) 4`, or start from a rounded_box), then the G2 fillet runs round them as one loop"),
+                );
+            }
+        }
+    }
+    None
+}
+
+/// A failed blend along a crease between two faces that the chains split at a vertex where
+/// the crease runs on between the same two faces (a turning point of the crease, as where a
+/// ball meets a cylinder, at which its parameter turns back): the precise refusal.
+fn crease_turns(b: &Body, edges: &[EdgeId], kind: BlendKind) -> Option<KernelError> {
+    for ch in crate::rollball::chains(b, edges) {
+        if ch.closed {
+            continue;
+        }
+        for (sg, first) in [(&ch.segs[0], true), (ch.segs.last()?, false)] {
+            let ed = &b.edges[sg.edge.ix()];
+            let v = if (sg.tb > sg.ta) == first { ed.start } else { ed.end };
+            let faces = b.edge_faces(sg.edge);
+            let same = edges.iter().any(|&o| {
+                o != sg.edge && (b.edges[o.ix()].start == v || b.edges[o.ix()].end == v) && {
+                    let of = b.edge_faces(o);
+                    of.len() == 2 && faces.len() == 2 && of.iter().all(|f| faces.contains(f))
+                }
+            });
+            if same {
+                let p = b.vertices[v.ix()].point;
+                let name = |f: FaceId| b.faces[f.ix()].tag.to_string();
+                return Some(
+                    KernelError::new(format!(
+                        "a {} along the crease between {} and {} is not built yet where the crease turns back on itself, near ({:.2}, {:.2}, {:.2}) (as where a ball meets a cylinder)",
+                        kind.name(),
+                        name(faces[0]),
+                        name(faces[1]),
+                        p.x,
+                        p.y,
+                        p.z
+                    ))
+                    .hint("a smaller size does not help here; leave this crease sharp, or place the shape so the crease runs round without turning back (a ball standing on a flat face, a cylinder standing square out of the body)"),
+                );
+            }
+        }
+    }
+    None
 }
 
 /// Keep of `spots` (past its first, the error's own place) only the run that `other` names in
@@ -748,7 +816,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
     let mut exact: Vec<EdgeId> = Vec::new();
     let mut general: Vec<crate::rollball::Chain> = Vec::new();
     for ch in crate::rollball::chains(b, edges) {
-        if size.varies() || ch.segs.iter().any(|s| !analytic(b, s.edge)) {
+        if size.varies() || crate::rollball::g2() || ch.segs.iter().any(|s| !analytic(b, s.edge)) {
             general.push(ch);
         } else {
             exact.extend(ch.segs.iter().map(|s| s.edge));

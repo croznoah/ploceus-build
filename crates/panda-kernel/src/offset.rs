@@ -309,9 +309,25 @@ fn offset_analytic(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
 /// The inside faces are tagged `<feature>.<role>` after the outside face they follow, with
 /// `bottom` named `floor` and `top` named `ceiling`.
 pub fn shell(b: &Body, thickness: f64, open: &[FaceId], feature: &str) -> Result<Body, KernelError> {
+    shell_varied(b, thickness, open, &[], feature)
+}
+
+/// As `shell`, with some faces' walls a thickness of their own: each `(tag, t)` gives the
+/// wall behind the faces carrying that name (directly or through a merge) the thickness `t`
+/// (a thicker floor, a thinner window). Where faces of different thickness meet, their
+/// inside faces meet where their offsets cross, as in any CAD tool's multi-thickness shell.
+pub fn shell_varied(b: &Body, thickness: f64, open: &[FaceId], thick: &[(crate::topo::Tag, f64)], feature: &str) -> Result<Body, KernelError> {
     if !(thickness > 1e-6) {
         return Err(KernelError::new(format!("shell thickness must be positive (got {thickness} mm)")));
     }
+    if let Some((tag, t)) = thick.iter().find(|(_, t)| !(*t > 1e-6)) {
+        return Err(KernelError::new(format!("the wall behind {tag} must be thicker than 0 (got {t} mm)")));
+    }
+    // The wall behind face `f` of body `x`.
+    let wall = |x: &Body, f: FaceId| -> f64 {
+        let face = &x.faces[f.ix()];
+        thick.iter().find(|(tg, _)| *tg == face.tag || face.merged.contains(tg)).map_or(thickness, |(_, t)| *t)
+    };
     // Roundings no bigger than the wall leave a sharp corner inside: offset the body with
     // those roundings filled back in.
     let open_tags: Vec<crate::topo::Tag> = open.iter().map(|&f| b.faces[f.ix()].tag.clone()).collect();
@@ -345,7 +361,7 @@ pub fn shell(b: &Body, thickness: f64, open: &[FaceId], feature: &str) -> Result
     let mut inner = loop {
         crate::budget::guard("hollowing (shell)")?;
         let cur = filled.as_ref().unwrap_or(base);
-        let ds: Vec<f64> = (0..cur.faces.len() as u32).map(|f| if open_now.contains(&FaceId(f)) { 1.0 } else { -thickness }).collect();
+        let ds: Vec<f64> = (0..cur.faces.len() as u32).map(|f| if open_now.contains(&FaceId(f)) { 1.0 } else { -wall(cur, FaceId(f)) }).collect();
         match offset_faces(cur, |f| ds[f.ix()]) {
             Ok(inner) => break inner,
             Err(e) => {
@@ -436,7 +452,7 @@ pub fn shell(b: &Body, thickness: f64, open: &[FaceId], feature: &str) -> Result
             if filled.is_none() && sharp.is_none() && slim.is_none() && !open_now.is_empty()
                 && open_now.iter().all(|&f| matches!(base.surface_of(f), Surface::Plane { .. }) && base.faces[f.ix()].loops.len() == 1)
             {
-                match offset_faces(base, |f| if open_now.contains(&f) { 0.0 } else { -thickness }) {
+                match offset_faces(base, |f| if open_now.contains(&f) { 0.0 } else { -wall(base, f) }) {
                     Ok(inner0) => {
                         if let Some(stitched) = stitch_hollow(base, &inner0, &open_now, feature) {
                             return Ok(stitched);

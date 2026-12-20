@@ -403,14 +403,20 @@ impl Body {
         let n = |k: usize| (8 * k).clamp(8, 64);
         let (nu, nv) = (n(sp.breaks(true, poly.umin, poly.umax).len() + 1), n(sp.breaks(false, poly.vmin, poly.vmax).len() + 1));
         let mut acc: Option<(Vec3, Vec3)> = None;
+        let mut uvs = Vec::new();
         for a in 0..=nu {
             for b in 0..=nv {
                 let uv = panda_geom::v2(poly.umin + (poly.umax - poly.umin) * a as f64 / nu as f64, poly.vmin + (poly.vmax - poly.vmin) * b as f64 / nv as f64);
                 if poly.contains(uv) {
                     let p = sp.eval(uv.x, uv.y);
                     acc = Some(acc.map_or((p, p), |(lo, hi)| (lo.min(p), hi.max(p))));
+                    uvs.push(uv);
                 }
             }
+        }
+        // The crests between the samples (see `bulge`).
+        for (lo, hi) in crate::bulge::crests(&s, &uvs, |uv| poly.contains(uv)) {
+            acc = acc.map(|(a, z)| (a.min(lo), z.max(hi)));
         }
         acc
     }

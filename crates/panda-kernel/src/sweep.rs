@@ -506,12 +506,12 @@ fn start_axes(t: Vec3, hint: Vec3) -> (Vec3, Vec3) {
 
 /// A profile segment as a plane B-spline: control points in the profile's (x, y).
 #[derive(Clone, Debug)]
-struct Planar {
-    degree: usize,
-    knots: Vec<f64>,
-    ctrl: Vec<Vec2>,
-    w: Vec<f64>,
-    closed: bool,
+pub(crate) struct Planar {
+    pub(crate) degree: usize,
+    pub(crate) knots: Vec<f64>,
+    pub(crate) ctrl: Vec<Vec2>,
+    pub(crate) w: Vec<f64>,
+    pub(crate) closed: bool,
 }
 
 fn planar(s: &Seg) -> Result<Planar, KernelError> {
@@ -529,7 +529,9 @@ fn planar(s: &Seg) -> Result<Planar, KernelError> {
         Seg::Spline { curve, t0, t1, .. } => {
             let (a, b) = curve.domain();
             if (a - t0).abs() > 1e-12 || (b - t1).abs() > 1e-12 {
-                return Err(KernelError::new("a piece of a spline outline cannot be swept yet"));
+                // A piece (a loft split it to match another outline): the same curve, cut.
+                let (degree, knots, ctrl, w) = crate::loftfit::piece(curve, *t0, *t1).ok_or_else(|| KernelError::new("a piece of a spline outline cannot be swept yet"))?;
+                return Ok(Planar { degree, knots, ctrl, w, closed: false });
             }
             let w = if curve.weights.is_empty() { vec![1.0; curve.ctrl.len()] } else { curve.weights.clone() };
             Ok(Planar { degree: curve.degree, knots: curve.knots.clone(), ctrl: curve.ctrl.iter().map(|p| v2(p.x, p.y)).collect(), w, closed: curve.closed })
@@ -555,7 +557,7 @@ impl<'a> SweepNames<'a> {
     }
 }
 
-fn check_loops(profile: &Profile) -> Result<Profile, KernelError> {
+pub(crate) fn check_loops(profile: &Profile) -> Result<Profile, KernelError> {
     let profile = profile.clone().normalized();
     for (i, l) in std::iter::once(&profile.outer).chain(&profile.holes).enumerate() {
         l.check_closed(panda_geom::tol::LINEAR).map_err(|m| KernelError::new(if i == 0 { m } else { format!("hole {i}: {m}") }))?;
@@ -611,7 +613,7 @@ fn tube(loops: Vec<Vec<(SplineSurface, String)>>, (v0, v1): (f64, f64), start: F
 /// A closed tube of side faces between two caps. Each side is a list of bands, band m over
 /// v in `vb[m]..vb[m + 1]` (a ruled loft through several outlines has a crease at each one,
 /// so each band is a face of its own); every band of a loop shares the u knots of its side.
-fn tube_bands(loops: Vec<Vec<(Vec<SplineSurface>, String)>>, vb: &[f64], start: Frame, end: Frame, names: &SweepNames) -> Result<Body, KernelError> {
+pub(crate) fn tube_bands(loops: Vec<Vec<(Vec<SplineSurface>, String)>>, vb: &[f64], start: Frame, end: Frame, names: &SweepNames) -> Result<Body, KernelError> {
     let mut b = Body::default();
     let shell = b.add_shell();
     let s_start = b.add_surface(Surface::Plane { frame: start });
@@ -674,7 +676,7 @@ fn tube_bands(loops: Vec<Vec<(Vec<SplineSurface>, String)>>, vb: &[f64], start: 
 
 /// A circle split into arcs at the angles (about its centre) of `like`'s vertices, so it can
 /// be lofted against that loop side for side.
-fn split_circle(circle: &Seg, like: &ProfileLoop) -> Option<Vec<Seg>> {
+pub(crate) fn split_circle(circle: &Seg, like: &ProfileLoop) -> Option<Vec<Seg>> {
     let Seg::Arc { c, r, sweep, role, .. } = circle else { return None };
     if !circle.is_full_circle() {
         return None;
@@ -737,7 +739,10 @@ fn seg_split(seg: &Seg, s: f64) -> Option<(Seg, Seg)> {
         Seg::Arc { c, r, a0, sweep, role } => {
             (Seg::Arc { c: *c, r: *r, a0: *a0, sweep: sweep * s, role: role.clone() }, Seg::Arc { c: *c, r: *r, a0: a0 + sweep * s, sweep: sweep * (1.0 - s), role: role.clone() })
         }
-        Seg::Spline { .. } => return None,
+        Seg::Spline { curve, t0, t1, role } => {
+            let tm = t0 + (t1 - t0) * s;
+            (Seg::Spline { curve: curve.clone(), t0: *t0, t1: tm, role: role.clone() }, Seg::Spline { curve: curve.clone(), t0: tm, t1: *t1, role: role.clone() })
+        }
     })
 }
 
@@ -830,7 +835,7 @@ impl Polar {
 /// (a dynamic-programming alignment, so near corners pair up), and where an outline has no
 /// corner to match it is split at the angle its neighbouring matches imply. Every outline
 /// then starts at the same matched point. Needs each outline star-shaped about its middle.
-fn match_loops(lps: &[&ProfileLoop]) -> Result<Vec<Vec<Seg>>, KernelError> {
+pub(crate) fn match_loops(lps: &[&ProfileLoop]) -> Result<Vec<Vec<Seg>>, KernelError> {
     let polar: Vec<Polar> = lps
         .iter()
         .enumerate()
@@ -1015,16 +1020,20 @@ fn match_loops(lps: &[&ProfileLoop]) -> Result<Vec<Vec<Seg>>, KernelError> {
 }
 
 /// One segment across all sections as compatible plane B-splines (same degree and knots).
-fn compatible(segs: &[&Seg], closed_loop: bool) -> Result<Vec<Planar>, KernelError> {
+pub(crate) fn compatible(segs: &[&Seg], closed_loop: bool) -> Result<Vec<Planar>, KernelError> {
     if segs.iter().all(|s| matches!(s, Seg::Spline { .. })) {
         let ps: Vec<Planar> = segs.iter().map(|s| planar(s)).collect::<Result<_, _>>()?;
         if ps.iter().all(|p| p.degree == ps[0].degree && p.knots.len() == ps[0].knots.len() && p.knots.iter().zip(&ps[0].knots).all(|(a, b)| (a - b).abs() < 1e-12)) {
             return Ok(ps);
         }
-        return Err(KernelError::new("lofting between spline outlines is built only for outlines through the same number of points"));
     }
     if segs.iter().any(|s| matches!(s, Seg::Spline { .. })) {
-        return Err(KernelError::new("a loft cannot join a spline outline to a straight or round one yet"));
+        // Splines through different numbers of points, or against lines and arcs: one degree
+        // and one knot vector for all (see `loftfit`).
+        let scale = if closed_loop { TAU } else { 1.0 };
+        let parts: Vec<crate::loftfit::Bsp> = segs.iter().map(|s| planar(s).map(|p| (p.degree, p.knots, p.ctrl, p.w))).collect::<Result<_, _>>()?;
+        let cm = crate::loftfit::common(&parts, scale).ok_or_else(|| KernelError::new("a loft could not bring these outlines to a common form"))?;
+        return Ok(cm.into_iter().map(|(degree, knots, ctrl, w)| Planar { degree, knots, ctrl, w, closed: closed_loop }).collect());
     }
     // Degree 2 with m equal pieces each.
     let m = segs

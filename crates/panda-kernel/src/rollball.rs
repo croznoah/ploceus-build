@@ -35,6 +35,29 @@ thread_local! {
     static PAST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+thread_local! {
+    /// Fillets made curvature-continuous (G2) with the faces they join: see `with_g2`.
+    static G2: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f` with fillets made curvature-continuous (G2) where they meet their faces: each
+/// cross-section is a quartic from contact to contact, through the same contact points as
+/// the ball of that radius and tangent to the faces there like it, but bending at each end
+/// exactly as the face it runs into bends across the blend (a flat face: not at all), so
+/// the faces run on into the blend with no jump in curvature (no visible line in a
+/// reflection). Chamfers are unchanged.
+pub fn with_g2<R>(f: impl FnOnce() -> R) -> R {
+    let old = G2.with(|c| c.replace(true));
+    let r = f();
+    G2.with(|c| c.set(old));
+    r
+}
+
+/// Are fillets being made G2 (inside `with_g2`)?
+pub fn g2() -> bool {
+    G2.with(|c| c.get())
+}
+
 fn fit_tol() -> f64 {
     FIT_NOW.with(|f| f.get())
 }
@@ -326,8 +349,9 @@ struct St {
     r: f64,
 }
 
-/// Homogeneous control points of a cross-section (3 for an arc, 2 for a line).
-type Row = [[f64; 4]; 3];
+/// Homogeneous control points of a cross-section (3 for an arc, 2 for a line, 5 for a G2
+/// fillet's quartic; unused ones zero).
+type Row = [[f64; 4]; 5];
 
 /// What one segment of a chain rolls on.
 struct SegCx {
@@ -354,6 +378,8 @@ struct SegCx {
     /// A segment of no length at a chain's end vertex (this one), where the ball rolls on
     /// the face across a leaning line from the chain's own: see `phantom`.
     vertex: Option<VertexId>,
+    /// A G2 fillet (see `with_g2`).
+    g2: bool,
 }
 
 impl SegCx {
@@ -518,20 +544,56 @@ impl SegCx {
 
     fn row(&self, s: &St) -> Row {
         let h = |p: Vec3, w: f64| [p.x * w, p.y * w, p.z * w, w];
+        let z = [0.0; 4];
         match self.kind {
             BlendKind::Fillet => {
                 let (a, b) = (s.p1 - s.c, s.p2 - s.c);
                 let phi = a.normalized().dot(b.normalized()).clamp(-1.0, 1.0).acos();
                 let w = (phi / 2.0).cos();
                 let m = s.c + (a + b).normalized() * (s.r / w);
-                [h(s.p1, 1.0), h(m, w), h(s.p2, 1.0)]
+                if self.g2 {
+                    let [p0, p1, p2, p3, p4] = self.g2_section(s, m);
+                    return [h(p0, 1.0), h(p1, 1.0), h(p2, 1.0), h(p3, 1.0), h(p4, 1.0)];
+                }
+                [h(s.p1, 1.0), h(m, w), h(s.p2, 1.0), z, z]
             }
-            BlendKind::Chamfer => [h(s.p1, 1.0), h(s.p2, 1.0), [0.0; 4]],
+            BlendKind::Chamfer => [h(s.p1, 1.0), h(s.p2, 1.0), z, z, z],
         }
+    }
+
+    /// A G2 fillet's cross-section at station `s`: the quartic Bezier from contact p1 to
+    /// contact p2 in the ball's plane, tangent to the faces there (its second points on the
+    /// arc's tangents, half way to `m`, where they cross), its middle point placed so that
+    /// its curvature at each end is the face's own across the blend. For a Bezier of degree
+    /// 4 the curvature vector at the start is (3/4) perp(P2 - P0) / |P1 - P0|^2, so P2's
+    /// offsets from the two tangent lines are (4/3) a^2 k, k each face's section curvature.
+    fn g2_section(&self, s: &St, m: Vec3) -> [Vec3; 5] {
+        const LAMBDA: f64 = 0.5;
+        let nrm = (s.p1 - s.c).cross(s.p2 - s.c).normalized();
+        let (d1, d2) = (m - s.p1, m - s.p2);
+        let (t1, t2) = (d1.normalized(), d2.normalized());
+        let (a1, a2) = (LAMBDA * d1.length(), LAMBDA * d2.length());
+        let (m1, m2) = (nrm.cross(t1), nrm.cross(t2));
+        // The contacts' own (u, v) (a cap's station may carry its seed's).
+        let uv_of = |sup: &Sup, uv: Vec2, p: Vec3| {
+            if sup.at(uv).distance(p) <= 1e-9 {
+                return uv;
+            }
+            let g = sup.seed(p);
+            sup.foot(p, g).unwrap_or(g)
+        };
+        let k1 = section_curvature(&self.s1.s, uv_of(&self.s1, s.uv1, s.p1), t1, m1);
+        let k2 = section_curvature(&self.s2.s, uv_of(&self.s2, s.uv2, s.p2), t2, m2);
+        // delta = P2 - m in the plane: delta . m1 = c1, delta . m2 = c2.
+        let (c1, c2) = (4.0 / 3.0 * a1 * a1 * k1, 4.0 / 3.0 * a2 * a2 * k2);
+        let (tm, mm) = (t1.dot(m2), m1.dot(m2));
+        let delta = if tm.abs() > 1e-9 { t1 * ((c2 - c1 * mm) / tm) + m1 * c1 } else { Vec3::ZERO };
+        [s.p1, s.p1 + t1 * a1, m + delta, s.p2 + t2 * a2, s.p2]
     }
 
     fn nv(&self) -> usize {
         match self.kind {
+            BlendKind::Fillet if self.g2 => 5,
             BlendKind::Fillet => 3,
             BlendKind::Chamfer => 2,
         }
@@ -539,9 +601,11 @@ impl SegCx {
 
     /// The point at v in [0, 1] of the cross-section with homogeneous points `h`.
     fn section_point(&self, h: &Row, v: f64) -> Vec3 {
+        let u = 1.0 - v;
         let bs: Vec<f64> = match self.kind {
-            BlendKind::Fillet => vec![(1.0 - v) * (1.0 - v), 2.0 * v * (1.0 - v), v * v],
-            BlendKind::Chamfer => vec![1.0 - v, v],
+            BlendKind::Fillet if self.g2 => vec![u * u * u * u, 4.0 * v * u * u * u, 6.0 * v * v * u * u, 4.0 * v * v * v * u, v * v * v * v],
+            BlendKind::Fillet => vec![u * u, 2.0 * v * u, v * v],
+            BlendKind::Chamfer => vec![u, v],
         };
         let mut a = [0.0; 4];
         for (j, bj) in bs.iter().enumerate() {
@@ -551,6 +615,30 @@ impl SegCx {
         }
         Vec3 { x: a[0] / a[3], y: a[1] / a[3], z: a[2] / a[3] }
     }
+}
+
+/// The curvature, along `m` (in the section's plane, square to `t`), of the section of
+/// surface `s` by that plane at (u, v), where `t` is tangent to the surface: Meusnier's
+/// theorem from the normal curvature in direction `t`, II(t, t), over m . n.
+fn section_curvature(s: &Surface, uv: Vec2, t: Vec3, m: Vec3) -> f64 {
+    if crate::blend::flat(s) {
+        return 0.0;
+    }
+    let (su, sv) = s.derivs(uv.x, uv.y);
+    let n = su.cross(sv);
+    let Some(n) = n.try_normalized() else { return 0.0 };
+    // t = alpha su + beta sv (least squares in the tangent plane).
+    let (e, f, g) = (su.dot(su), su.dot(sv), sv.dot(sv));
+    let det = e * g - f * f;
+    if det.abs() < 1e-300 {
+        return 0.0;
+    }
+    let (bu, bv) = (t.dot(su), t.dot(sv));
+    let (alpha, beta) = ((g * bu - f * bv) / det, (e * bv - f * bu) / det);
+    let (suu, suv, svv) = crate::bulge::second_derivs(s, uv);
+    let kn = alpha * alpha * suu.dot(n) + 2.0 * alpha * beta * suv.dot(n) + beta * beta * svv.dot(n);
+    let mn = m.dot(n);
+    if mn.abs() < 1e-6 { 0.0 } else { kn / mn }
 }
 
 /// The fitted blend of one segment: stations at increasing u, rows, and their first and
@@ -570,9 +658,9 @@ fn u_of(cx: &SegCx, k: usize, t: f64) -> f64 {
 
 /// Combine rows: sum of c_i * rows_i.
 fn comb(rs: &[(&Row, f64)]) -> Row {
-    let mut o = [[0.0; 4]; 3];
+    let mut o = [[0.0; 4]; 5];
     for (r, c) in rs {
-        for j in 0..3 {
+        for j in 0..5 {
             for k in 0..4 {
                 o[j][k] += c * r[j][k];
             }
@@ -955,6 +1043,15 @@ fn section_curve(s: &Surface, a: Vec3, b: Vec3, n: Vec3) -> Option<(Curve, f64, 
                 if k.abs() < 1e-9 * tg.length() {
                     return None;
                 }
+                // The ends are the given points exactly (an edge's point may lie a hair off
+                // a spline face, within the edge's own tolerance).
+                let p = if x == 0.0 && p.distance(a) < 1e-7 {
+                    a
+                } else if x == len && p.distance(b) < 1e-7 {
+                    b
+                } else {
+                    p
+                };
                 return Some((p, tg / k, uv));
             }
             let (a11, a12, a21, a22) = (su.dot(n), sv.dot(n), su.dot(dir), sv.dot(dir));
@@ -1134,7 +1231,7 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
         } else {
             Vec::new()
         };
-        cxs.push(SegCx { curve, dir, ta: s.ta, tb: s.tb, s1, s2, convex, kind, size: Box::new(f), hairs, vertex: None, law: size.by_position().then(|| (size, holds.to_vec())), bends });
+        cxs.push(SegCx { curve, dir, ta: s.ta, tb: s.tb, s1, s2, convex, kind, size: Box::new(f), hairs, vertex: None, law: size.by_position().then(|| (size, holds.to_vec())), bends, g2: g2() });
     }
     let name = |f: FaceId| b.faces[f.ix()].tag.to_string();
     if cxs.iter().any(|c| c.convex != cxs[0].convex) {
@@ -1239,6 +1336,7 @@ fn phantom(b: &Body, seg: &Seg, cx: &SegCx, end: bool) -> Option<(Seg, SegCx)> {
             vertex: Some(v),
             law: None,
             bends: Vec::new(),
+            g2: cx.g2,
         };
         let st = cap_station(&pcx, 0.0, vp, None)?;
         if !on_face(b, left, st.p1, tol) || !on_face(b, right, st.p2, tol) {
@@ -1531,6 +1629,30 @@ fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind:
                 let (sf, poly) = &polys[k];
                 if !point_on_face(sf, poly, p, 1e-6) {
                     let (fa, fb) = if k == 0 { (s.left, s.right) } else { (s.right, s.left) };
+                    // Past a smooth edge of the face onto the face it runs on into (a ball's
+                    // two halves): the blend would have to roll across it, which it does not
+                    // yet; a smaller size only helps if it keeps clear of that edge.
+                    let across = b.edges.iter().enumerate().find_map(|(i, _)| {
+                        let e = EdgeId(i as u32);
+                        let fs = b.edge_faces(e);
+                        if fs.len() != 2 || !fs.contains(&fa) || fs.contains(&fb) || !crate::blend::edge_is_smooth(b, e) {
+                            return None;
+                        }
+                        let g = if fs[0] == fa { fs[1] } else { fs[0] };
+                        on_face(b, g, p, 1e-6).then_some(g)
+                    });
+                    if let Some(g) = across {
+                        let (ta, tg) = (b.faces[fa.ix()].tag.to_string(), b.faces[g.ix()].tag.to_string());
+                        let seam = if ta == tg { format!("the smooth edge between the pieces of {ta}") } else { format!("the smooth edge between {ta} and {tg}") };
+                        return Err(KernelError::new(format!(
+                            "a {} along the edge between {} and {} is not built yet where it would roll across {seam}, near {}",
+                            kind_name(kind),
+                            b.faces[fa.ix()].tag,
+                            b.faces[fb.ix()].tag,
+                            show(p)
+                        ))
+                        .hint("a smaller size does not help where the crease itself crosses that edge; leave this edge sharp, or blend a shape whose face the crease stays on (a cylinder standing out of the body blends round its foot)"));
+                    }
                     return Err(KernelError::new(format!(
                         "a {} of {} mm does not fit on the edge between {} and {}: it would reach past the edge of {} near {}",
                         kind_name(kind),
@@ -1780,7 +1902,7 @@ fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cx
         c1: (Curve, f64, f64),
         c2: (Curve, f64, f64),
     }
-    let exact: Option<Vec<ExactSeg>> = if constant && jt.iter().all(|x| x.is_none()) {
+    let exact: Option<Vec<ExactSeg>> = if constant && !cxs.iter().any(|c| c.g2) && jt.iter().all(|x| x.is_none()) {
         (0..m)
             .map(|k| {
                 let cx = &cxs[k];

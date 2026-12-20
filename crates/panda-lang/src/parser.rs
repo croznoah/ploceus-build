@@ -6,7 +6,7 @@ use crate::diag::{Diag, Span, suggest};
 use crate::lexer::{Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
-pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio"];
+pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio", "continuity"];
 const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "sketch", "assembly", "check", "require", "hardware", "printer", "variant", "load", "pressure", "torque", "fixed", "gravity", "loadcase"];
 /// Words after a load line's value: where it acts and which way.
 const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around"];
@@ -504,6 +504,38 @@ impl Parser {
                 let clauses = self.clauses()?;
                 FeatureOp::Dress { kind, edges, size, clauses }
             }
+            Tok::Ident(w) if w == "blend" => {
+                // `blend head to neck 3` / `blend head to neck r: 3 continuity: G1`: a smooth
+                // blend along where two features meet: the fillet of `edges(head, neck)`.
+                let kind = self.ident("blend")?;
+                let a = self.postfix()?;
+                if !matches!(self.peek(), Tok::Ident(w) if w == "to") {
+                    let d = self.unexpected("`to` and the feature to blend into");
+                    return Err(d.fix(format!("write `{} = blend <feature> to <feature> <size>`, e.g. `blend head to neck 3`", name.name)));
+                }
+                self.bump();
+                let b = self.postfix()?;
+                let span = a.span.to(b.span);
+                let callee = Expr { kind: ExprKind::Name("edges".into()), span: a.span };
+                let edges = Expr { kind: ExprKind::Call { callee: Box::new(callee), args: vec![Arg { name: None, value: a }, Arg { name: None, value: b }] }, span };
+                // The size: `3`, `r: 3`, or a range `2..4`.
+                if matches!(self.peek(), Tok::Ident(w) if w == "r") && matches!(self.t.get(self.pos + 1).map(|t| &t.tok), Some(Tok::Sym(":"))) {
+                    self.bump();
+                    self.bump();
+                }
+                if self.at_line_end() || self.at_clause_word() {
+                    let d = self.unexpected("the blend's size");
+                    return Err(d.fix(format!("give its radius: `{} = blend … to … 3`", name.name)));
+                }
+                let mut size = self.additive()?;
+                if self.eat_sym("..") {
+                    let hi = self.additive()?;
+                    let span = size.span.to(hi.span);
+                    size = Expr { kind: ExprKind::Range { lo: Box::new(size), hi: Box::new(hi) }, span };
+                }
+                let clauses = self.clauses()?;
+                FeatureOp::Dress { kind, edges, size, clauses }
+            }
             Tok::Ident(w) if w == "shell" => {
                 // `shell <open faces> <thickness>`, or `shell <thickness>` for a closed void.
                 let kind = self.ident("shell")?;
@@ -521,11 +553,11 @@ impl Parser {
                 if self.at_line_end() || matches!(self.peek(), Tok::Ident(w) if CLAUSE_WORDS.contains(&w.as_str())) {
                     let span = first.span;
                     let none = Expr { kind: ExprKind::List(vec![]), span };
-                    let clauses = self.clauses()?;
+                    let clauses = self.shell_clauses()?;
                     FeatureOp::Dress { kind, edges: none, size: first, clauses }
                 } else {
                     let size = self.additive()?;
-                    let clauses = self.clauses()?;
+                    let clauses = self.shell_clauses()?;
                     FeatureOp::Dress { kind, edges: first, size, clauses }
                 }
             }
@@ -549,6 +581,33 @@ impl Parser {
         let span = name.span.to(self.prev_span());
         self.end_statement("this feature")?;
         Ok(Feature { name, op, span })
+    }
+
+    /// A shell's clauses: `with body.bottom: 4, body.side(+x): 3` gives those faces' walls
+    /// their own thickness (a list of `[face, thickness]` pairs), then any others.
+    fn shell_clauses(&mut self) -> PResult<Vec<Clause>> {
+        let mut out = Vec::new();
+        if matches!(self.peek(), Tok::Ident(w) if w == "with") {
+            let kw = self.ident("with")?;
+            let mut pairs = Vec::new();
+            loop {
+                let face = self.postfix()?;
+                if !self.eat_sym(":") {
+                    let d = self.unexpected("`:` and the wall's thickness after the face");
+                    return Err(d.fix("write `walls = shell body.top 2 with body.bottom: 4` (the bottom wall 4 thick, the rest 2)"));
+                }
+                let t = self.additive()?;
+                let span = face.span.to(t.span);
+                pairs.push(Expr { kind: ExprKind::List(vec![face, t]), span });
+                if !self.eat_sym(",") {
+                    break;
+                }
+            }
+            let span = pairs[0].span.to(pairs[pairs.len() - 1].span);
+            out.push(Clause { kw, value: Some(Expr { kind: ExprKind::List(pairs), span }) });
+        }
+        out.extend(self.clauses()?);
+        Ok(out)
     }
 
     fn clauses(&mut self) -> PResult<Vec<Clause>> {
@@ -575,6 +634,17 @@ impl Parser {
             }
             let kw = self.ident("a clause")?;
             self.eat_sym(":");
+            // `continuity: G2`: a word, not a value.
+            if kw.name == "continuity" {
+                let Tok::Ident(w) = self.peek().clone() else {
+                    let d = self.unexpected("G1 or G2 after `continuity:`");
+                    return Err(d.fix("write `continuity: G2` (curvature runs on smoothly into the faces) or `continuity: G1` (a round: tangent only)"));
+                };
+                let span = self.span();
+                self.bump();
+                out.push(Clause { kw, value: Some(Expr { kind: ExprKind::Words(vec![w]), span }) });
+                continue;
+            }
             let value = if self.at_line_end() || self.at_clause_word() || matches!(self.peek(), Tok::Str(_)) {
                 None
             } else {
