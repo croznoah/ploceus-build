@@ -232,6 +232,26 @@ pub fn core_of(pm: &PartModel) -> Option<Core> {
     let sp = spec_of(pm)?;
     let b = pm.body.as_ref()?;
     let (lo, hi) = b.bounds()?;
+    // Asked for by the note and the bill of materials: worked out once per part and pattern.
+    thread_local! {
+        static SEEN: std::cell::RefCell<Vec<(String, Core)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    let key = format!("{}|{:?}|{:?}|{:?}|{}|{}", pm.name, sp, lo, hi, b.faces.len(), pm.mass_props().map_or(0.0, |m| m.volume));
+    if let Some(c) = SEEN.with(|s| s.borrow().iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone())) {
+        return Some(c);
+    }
+    let c = core_measured(sp, b, lo, hi)?;
+    SEEN.with(|s| {
+        let mut s = s.borrow_mut();
+        if s.len() > 16 {
+            s.remove(0);
+        }
+        s.push((key, c.clone()));
+    });
+    Some(c)
+}
+
+fn core_measured(sp: &InfillSpec, b: &panda_kernel::Body, lo: Vec3, hi: Vec3) -> Option<Core> {
     let d = hi - lo;
     // About 1.2 million points over the part, and at least 3 across the skin.
     let h = (d.x * d.y * d.z / 1.2e6).cbrt().max(1e-3).min(sp.skin / 3.0).max((d.x * d.y * d.z / 8e6).cbrt());

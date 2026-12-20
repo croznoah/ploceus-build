@@ -361,8 +361,11 @@ pub(crate) fn part_lines(ev: &Ev) -> Vec<BomLine> {
             lines.push(BomLine { count: 1, what: p.name.clone(), kind: BomKind::Reference });
         } else {
             let v = p.mass_props().map_or(0.0, |m| m.volume) / 1000.0;
+            // A lattice or gyroid core prints lighter than the solid it is modelled as.
+            let kept = crate::infill::core_of(p).map_or(1.0, |c| 1.0 - c.void_volume / 1000.0 / v.max(1e-9));
+            let (v, cored) = (v * kept, if kept < 1.0 { " printed with its core" } else { "" });
             let what = match crate::material::mass_of(p) {
-                Some((g, mat)) => format!("{} ({} g {mat}, {} cm³)", p.name, trim(r1(g)), trim(r1(v))),
+                Some((g, mat)) => format!("{} ({} g {mat}, {} cm³{cored})", p.name, trim(r1(g * kept)), trim(r1(v))),
                 None => format!("{} ({} cm³ of {}, density unknown)", p.name, trim(r1(v)), p.material.clone().unwrap_or_default()),
             };
             lines.push(BomLine { count: 1, what, kind: BomKind::Made });
