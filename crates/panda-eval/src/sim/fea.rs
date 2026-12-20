@@ -195,8 +195,9 @@ pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &Sim
         Elastic::isotropic(m.e_xy, m.poisson, density)
     };
     h.bytes(format!("{material:?}").as_bytes());
+    // A buckling run shares the budget: the static solve first, the eigenvalues in what is left.
     let options = FeaOptions {
-        budget: eff.budget,
+        budget: if eff.buckling { eff.budget.mul_f64(0.4) } else { eff.budget },
         initial_tets: if eff.fine { 15_000 } else { 2_500 },
         adaptive: true,
         max_refinements: if eff.fine { 4 } else { 1 },
@@ -257,12 +258,16 @@ pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &Sim
         cached: false,
     };
     if eff.buckling {
-        let opts = panda_sim::buckling::BucklingOptions { budget: Some(eff.budget * 2), ..Default::default() };
+        let left = eff.budget.saturating_sub(t0.elapsed()).max(Duration::from_millis(200));
+        let opts = panda_sim::buckling::BucklingOptions { budget: Some(left), ..Default::default() };
         match panda_sim::buckling::buckling(&problem, &opts) {
-            Ok(b) => {
+            // An eigen solve cut short overestimates the factor (the unsafe side): only a
+            // converged one answers.
+            Ok(b) if b.converged => {
                 out.buckling = b.factors.first().copied().or(Some(f64::INFINITY));
                 out.notes.extend(b.notes);
             }
+            Ok(b) => out.notes.push(format!("FEA buckling did not converge within its {} s (Lanczos stopped after {} steps), so it gives no factor; ask for it with `fine: true` on the check", g(left.as_secs_f64()), b.lanczos_steps)),
             Err(e) => out.notes.push(format!("buckling could not run: {e}")),
         }
     }

@@ -639,6 +639,14 @@ fn decide(ev: &Ev, sim: &mut Sim, i: usize, case: &LoadCase, limit: Option<f64>,
         }
     }
     let f = sim.fea(ev, i, case, probes, fine, buckling);
+    // FEA that ran but could not give this measure (an eigen solve cut short): the reduced
+    // answer stands, and says why.
+    let f = match f {
+        Ok(a) if metric(&a).is_none() && red.as_ref().is_ok_and(|r| metric(r).is_some()) => {
+            Err(a.notes.iter().find(|n| n.starts_with("FEA buckling did not converge")).cloned().unwrap_or_else(|| "FEA gave no figure for this".into()))
+        }
+        o => o,
+    };
     match (f, red) {
         (Ok(f), Ok(r)) => {
             let why = if fine { "fine FEA, on request".to_string() } else { format!("the reduced model ({}) gave {} within 30% of the limit", r.tier.trim_start_matches("reduced: "), metric(&r).map(g).unwrap_or_default()) };

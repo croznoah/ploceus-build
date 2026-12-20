@@ -212,3 +212,17 @@ fn a_point_off_the_part_and_a_floppy_part_are_said_so() {
     assert_eq!(m.checks[1].pass, Some(false));
     assert!(m.checks[1].detail.contains("linear theory is off"), "{}", m.checks[1].detail);
 }
+
+#[test]
+fn buckling_near_the_limit_never_reports_a_cut_short_eigen_solve() {
+    let _g = one();
+    panda_eval::sim::fea::clear_memo();
+    // Euler gives 1.11 against a limit of 1: near, so FEA buckling is tried inside the build's
+    // budget. Whether or not it converges in time on this machine, the answer is Euler's or a
+    // converged FEA one, never the overestimate of an unfinished Lanczos run.
+    let src = "printer { material: PLA }\npart post print: -y {\n  c = box(6, 6, h: 120)\n}\nfixed post.c.bottom\nload 50 N at post.c.top toward -z\ncheck buckling(post) >= 1\n";
+    let m = evaluate(src);
+    let e = mat("PLA").e_xy;
+    let pcr = std::f64::consts::PI.powi(2) * e * (6f64.powi(4) / 12.0) / (240.0f64).powi(2);
+    near(value(&m.checks[0]), pcr / 50.0, 0.06, "buckling factor");
+}
