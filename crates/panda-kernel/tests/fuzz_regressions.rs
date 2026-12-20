@@ -208,7 +208,9 @@ fn family_regressions() {
         ("near 0x42 2305", Cyl { at: Vec3 { x: 5.0, y: -2.5, z: 0.0 }, r: 3.0, h: 10.0 }, Ball { at: Vec3 { x: -0.9798175632887158, y: -2.8491158973518864, z: 5.0 }, r: 3.0 }, None),
 
         // The fuzz.rs loft cases: a plane (or cylinder) face tangent to a ruled loft along a
-        // whole ruling. Refused with a 0.01 mm move that builds (`touch`), or as zero thickness.
+        // whole ruling. Refused with a 0.01 mm move that builds (`touch`), or built with the
+        // solids kept touching along the ruling; 3711 and 3892 (a section where a third face
+        // is tangent to both) build on all three ops (`tangent_rulings`).
         ("loft 1354", Rounded { at: v(10.0, 10.0, 0.0), w: 20.0, d: 25.0, h: 15.0, r: 2.5 }, loft(v(2.5, 7.5, 0.0), 5.0, (2, 30.0, 5.0), (0, 20.0, 30.0)), None),
         ("loft 2074", Rounded { at: v(-2.5, 2.5, -5.0), w: 15.0, d: 30.0, h: 20.0, r: 2.5 }, loft(v(2.5, 0.0, -5.0), 15.0, (2, 25.0, 10.0), (0, 10.0, 25.0)), None),
         ("loft 2104", Slot { at: v(-2.5, -2.5, 0.0), l: 20.0, w: 5.0, h: 20.0 }, loft(v(5.0, -7.5, -5.0), 10.0, (0, 15.0, 15.0), (2, 15.0, 30.0)), None),
