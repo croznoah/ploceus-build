@@ -313,8 +313,9 @@ pub(crate) fn holds_at(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let net = load + spring_t;
     let unit = if hinge { "°" } else { " mm" };
     let mut detail = format!(
-        "at {}{unit} gravity turns `{name}` ({}) with {}{}, against {} of friction",
+        "at {}{unit} gravity {} `{name}` ({}) with {}{}, against {} of friction",
         trim(v),
+        if hinge { "turns" } else { "pushes" },
         show(m * 1e-3, Dim::MASS),
         show((load.abs() * 100.0).round() / 100.0, fdim),
         if spring.is_some() { format!(" and the spring with {} (net {})", show((spring_t.abs() * 100.0).round() / 100.0, fdim), show((net.abs() * 100.0).round() / 100.0, fdim)) } else { String::new() },
