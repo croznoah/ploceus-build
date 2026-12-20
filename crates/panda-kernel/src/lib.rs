@@ -67,7 +67,7 @@ pub use draft::extrude_drafted;
 pub use fullround::{FullRound, full_round};
 pub use extrude::{ExtrudeNames, extrude};
 pub use mass::{MassProps, Topology, face_area_centroid, mass_and_topology, mass_props, shell_volumes, topology};
-pub use mesh::{Mesh, MeshParams, tessellate};
+pub use mesh::{Mesh, MeshParams, tessellate, tessellate_for_analysis};
 pub use offset::{offset_faces, shell, shell_varied};
 pub use profile::{Profile, ProfileLoop, Seg, circle_loop, polygon, polygon_smooth};
 pub use query::{FacePlace, RoundPlace, face_place, ray_hits, round_place};

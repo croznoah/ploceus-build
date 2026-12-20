@@ -91,6 +91,23 @@ impl HasPosition for V {
 }
 
 pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
+    tessellate_inner(b, params, None)
+}
+
+/// Tessellation for analysis meshing (FEA): each curved face in near-equilateral triangles
+/// whose sides turn by what `params` allow both ways (a round of radius r: about
+/// `max_angle` r), no longer than `max_edge`, so a 1 mm round comes out as triangles about
+/// 0.4 mm across along its whole length, not 0.15 mm by 80 mm strips (a tetrahedral mesher
+/// keeps every input vertex, so a strip's width would set the element size all along it).
+/// Faces curved only outward (convex rounds, which raise no stress) use `convex` instead,
+/// which may be coarser. Every edge is sampled no coarser than the faces on it need. Flat
+/// faces keep only their boundary samples: the analysis mesher fills them to its own size.
+/// Watertight and face-tagged like [`tessellate`].
+pub fn tessellate_for_analysis(b: &Body, params: &MeshParams, convex: &MeshParams, max_edge: f64) -> Mesh {
+    tessellate_inner(b, params, Some((*convex, max_edge.max(1e-3))))
+}
+
+fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams, f64)>) -> Mesh {
     let mut mesh = Mesh::default();
     // Shared vertices.
     let vert_ix: Vec<u32> = b
@@ -103,6 +120,51 @@ pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
         .collect();
     // Shared edge samples: (t, mesh index) from t0 to t1 inclusive.
     let mut edge_ts: Vec<Vec<f64>> = b.edges.iter().map(|e| e.curve.sample_params(e.t0, e.t1, params.chord_tol, params.max_angle)).collect();
+    // Analysis: the side length each face wants, and every edge sampled at least that finely
+    // (both faces on an edge share its samples, so the finer one sets them).
+    // Each face: its side length, and whether it is curved only outward (then `convex` sets
+    // its steps).
+    let face_h: Option<Vec<(f64, bool)>> = analysis.map(|(cx, h)| (0..b.faces.len()).map(|f| face_target_size(b, FaceId(f as u32), &edge_ts, params, &cx, h)).collect());
+    if let Some(fh) = &face_h
+        && std::env::var_os("PANDA_MESH_PROF").is_some()
+    {
+        for (f, x) in fh.iter().enumerate() {
+            eprintln!("analysis face {f} {}: side {:.3} mm{}", b.faces[f].tag, x.0, if x.1 { ", convex" } else { "" });
+        }
+    }
+    if let (Some(fh), Some((cx, _))) = (&face_h, analysis) {
+        let mut edge_h = vec![f64::INFINITY; b.edges.len()];
+        // edges whose faces are all flat or convex: sampled at the convex steps
+        let mut coarse = vec![true; b.edges.len()];
+        for ce in &b.coedges {
+            let f = b.loops[ce.loop_.ix()].face.ix();
+            edge_h[ce.edge.ix()] = edge_h[ce.edge.ix()].min(fh[f].0);
+            coarse[ce.edge.ix()] &= fh[f].1 || matches!(b.surface_of(FaceId(f as u32)), Surface::Plane { .. });
+        }
+        for (i, e) in b.edges.iter().enumerate() {
+            if coarse[i] {
+                edge_ts[i] = e.curve.sample_params(e.t0, e.t1, cx.chord_tol, cx.max_angle);
+            }
+            let h = edge_h[i];
+            if !h.is_finite() {
+                continue;
+            }
+            let ts = &edge_ts[i];
+            let mut out = Vec::with_capacity(ts.len());
+            for k in 0..ts.len() {
+                out.push(ts[k]);
+                if k + 1 < ts.len() {
+                    let (a, c) = (ts[k], ts[k + 1]);
+                    let l = e.curve.eval(a).distance(e.curve.eval(c));
+                    let n = ((l / h).ceil() as usize).clamp(1, 4096);
+                    for j in 1..n {
+                        out.push(a + (c - a) * j as f64 / n as f64);
+                    }
+                }
+            }
+            edge_ts[i] = out;
+        }
+    }
     match_cusp_samples(b, &mut edge_ts, params);
     crate::mesh_gap::refine_close_samples(b, &mut edge_ts, params);
     let edge_samples: Vec<Vec<(f64, u32)>> = b
@@ -137,9 +199,21 @@ pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
     for fi in 0..b.faces.len() {
         let t = std::time::Instant::now();
         let n0 = mesh.triangles.len();
-        tessellate_face(b, FaceId(fi as u32), &edge_samples, &edge_faces, params, &mut mesh);
+        let (fp, h) = match (&face_h, &analysis) {
+            (Some(fh), Some((cx, _))) => (if fh[fi].1 { cx } else { params }, Some(fh[fi].0)),
+            _ => (params, None),
+        };
+        tessellate_face(b, FaceId(fi as u32), &edge_samples, &edge_faces, fp, h, &mut mesh);
         if prof {
-            eprintln!("mesh face {} {}: {:?}, {} tris", fi, b.faces[fi].tag, t.elapsed(), mesh.triangles.len() - n0);
+            let mut lo = panda_geom::v3(f64::INFINITY, f64::INFINITY, f64::INFINITY);
+            let mut hi = -lo;
+            for tr in &mesh.triangles[n0..] {
+                for &k in tr {
+                    lo = lo.min(mesh.positions[k as usize]);
+                    hi = hi.max(mesh.positions[k as usize]);
+                }
+            }
+            eprintln!("mesh face {} {}: {:?}, {} tris, box {lo:?} {hi:?}", fi, b.faces[fi].tag, t.elapsed(), mesh.triangles.len() - n0);
         }
     }
     // A split can touch triangles of another crowded chord, which then waits a round.
@@ -321,6 +395,7 @@ fn tessellate_face(
     samples: &[Vec<(f64, u32)>],
     edge_faces: &[Vec<u32>],
     params: &MeshParams,
+    max_edge: Option<f64>,
     mesh: &mut Mesh,
 ) {
     let face = &b.faces[f.ix()];
@@ -379,10 +454,14 @@ fn tessellate_face(
         None
     } else {
         let (lo, hi) = uv_bounds(&polys);
-        let (step_u, step_v) = match &s {
+        let (mut step_u, mut step_v) = match &s {
             Surface::Spline(sp) => spline_steps(sp, params),
             _ => (grid_step(su, params), grid_step(sv, params)),
         };
+        if let Some(h) = max_edge {
+            step_u = step_u.min(h / su.max(1e-12));
+            step_v = step_v.min(h / sv.max(1e-12));
+        }
         // At most about a million points on one face, whatever a degenerate surface claims.
         const MAX_SIDE: f64 = 2048.0;
         let nu = (((hi.x - lo.x) / step_u).ceil().clamp(1.0, MAX_SIDE) as usize).max(1);
@@ -424,8 +503,11 @@ fn tessellate_face(
     // curved both ways needs a grid.
     if s.ruled_in_v() && s.u_period().is_some() {
         let (lo, hi) = uv_bounds(&polys);
-        let step_u = grid_step(su, params);
-        let nu = (((hi.x - lo.x) / step_u).ceil() as usize).max(1);
+        let step_u = match max_edge {
+            Some(h) => grid_step(su, params).min(h / su.max(1e-12)),
+            None => grid_step(su, params),
+        };
+        let nu = (((hi.x - lo.x) / step_u).ceil().min(4096.0) as usize).max(1);
         let mut levels: Vec<f64> = polys.iter().flatten().map(|p| p.0.y).collect();
         levels.sort_by(f64::total_cmp);
         levels.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
@@ -441,10 +523,21 @@ fn tessellate_face(
             }
             levels = kept;
         }
+        // Analysis: evenly spaced rows the side length apart instead (rows at every boundary
+        // height crowd where a boundary runs aslant: a mitre, a sloped end), each point kept
+        // a third of a side clear of the boundary, whose own samples are that far apart.
+        let clear = match max_edge {
+            Some(h) => {
+                let n = (((hi.y - lo.y) * sv / h).ceil() as usize).clamp(1, 4096);
+                levels = (1..n).map(|j| lo.y + (hi.y - lo.y) * j as f64 / n as f64).collect();
+                0.35 * h
+            }
+            None => 1e-3,
+        };
         for &v in &levels {
             for i in 1..nu {
                 let uv = v2(lo.x + (hi.x - lo.x) * i as f64 / nu as f64, v);
-                if bnd.inside(uv) && bnd.clear_by(uv, 1e-3) {
+                if bnd.inside(uv) && bnd.clear_by(uv, clear) {
                     mesh.positions.push(s.eval(uv.x, uv.y));
                     let id = mesh.positions.len() as u32 - 1;
                     let _ = cdt.insert(V {
@@ -462,7 +555,7 @@ fn tessellate_face(
                     lo.x + (hi.x - lo.x) * i as f64 / nu as f64,
                     lo.y + (hi.y - lo.y) * j as f64 / nv as f64,
                 );
-                if bnd.inside(uv) && bnd.clear_by(uv, 1e-3) {
+                if bnd.inside(uv) && bnd.clear_by(uv, max_edge.map_or(1e-3, |h| 0.35 * h)) {
                     mesh.positions.push(s.eval(uv.x, uv.y));
                     let id = mesh.positions.len() as u32 - 1;
                     let _ = cdt.insert(V {
@@ -525,6 +618,36 @@ fn tessellate_face(
                 let c = (vs[0].uv + vs[1].uv + vs[2].uv) / 3.0;
                 let g = (mesh.positions[vs[0].id as usize] + mesh.positions[vs[1].id as usize] + mesh.positions[vs[2].id as usize]) / 3.0;
                 if s.eval(c.x, c.y).distance(g) > params.chord_tol && bnd.inside(c) && bnd.clear_by(c, 1e-3) {
+                    adds.push(c);
+                }
+            }
+            if adds.is_empty() {
+                break;
+            }
+            for uv in adds {
+                mesh.positions.push(s.eval(uv.x, uv.y));
+                let id = mesh.positions.len() as u32 - 1;
+                let _ = cdt.insert(V { p: scale(uv), id, uv });
+            }
+        }
+    }
+
+    // Analysis: split what is still longer than the side length asked (cones, splines, grid
+    // cells the CDT joined across), at the triangle's middle in (u, v), for a few rounds.
+    if let Some(h) = max_edge
+        && !matches!(s, Surface::Plane { .. })
+    {
+        for _round in 0..6 {
+            let mut adds = Vec::new();
+            for tri in cdt.inner_faces() {
+                let vs = tri.vertices().map(|x| *x.data());
+                let p = vs.map(|v| mesh.positions[v.id as usize]);
+                let longest = p[0].distance(p[1]).max(p[1].distance(p[2])).max(p[2].distance(p[0]));
+                if longest <= 1.5 * h {
+                    continue;
+                }
+                let c = (vs[0].uv + vs[1].uv + vs[2].uv) / 3.0;
+                if bnd.inside(c) && bnd.clear_by(c, 0.25 * h) {
                     adds.push(c);
                 }
             }
@@ -625,6 +748,73 @@ fn tessellate_face(
             .push(if face.sense { [a, bb, cc] } else { [a, cc, bb] });
         mesh.tri_face.push(f);
     }
+}
+
+/// The side length analysis meshing wants on face `f`, and whether the face curves only
+/// outward (convex): the arc over which its most curved direction turns by what `params`
+/// allow (`convex` for a direction curving outward; a round of radius r: about `max_angle`
+/// r), at most `max_edge` (flat faces just that). The curvature is sampled from the change of
+/// the normal on a grid over the face's (u, v) box.
+fn face_target_size(b: &Body, f: FaceId, edge_ts: &[Vec<f64>], params: &MeshParams, convex: &MeshParams, max_edge: f64) -> (f64, bool) {
+    let s = b.surface_of(f);
+    if matches!(s, Surface::Plane { .. }) {
+        return (max_edge, false);
+    }
+    let out = if b.faces[f.ix()].sense { 1.0 } else { -1.0 };
+    let (mut lo, mut hi) = (v2(f64::INFINITY, f64::INFINITY), v2(f64::NEG_INFINITY, f64::NEG_INFINITY));
+    for &l in &b.faces[f.ix()].loops {
+        for &c in &b.loops[l.ix()].coedges {
+            let ce = &b.coedges[c.ix()];
+            for &t in &edge_ts[ce.edge.ix()] {
+                let uv = ce.pcurve.eval(t);
+                lo = v2(lo.x.min(uv.x), lo.y.min(uv.y));
+                hi = v2(hi.x.max(uv.x), hi.y.max(uv.y));
+            }
+        }
+    }
+    if !(lo.x.is_finite() && hi.x.is_finite() && lo.y.is_finite() && hi.y.is_finite()) {
+        return (max_edge, false);
+    }
+    // (largest outward curvature, largest inward curvature)
+    let (mut k_out, mut k_in) = (0.0f64, 0.0f64);
+    const N: usize = 6;
+    for i in 0..=N {
+        for j in 0..=N {
+            let u = lo.x + (hi.x - lo.x) * i as f64 / N as f64;
+            let v = lo.y + (hi.y - lo.y) * j as f64 / N as f64;
+            let (du, dv) = s.derivs(u, v);
+            let (p0, n0) = (s.eval(u, v), s.normal(u, v));
+            for (d, along_u) in [(du, true), (dv, false)] {
+                let l = d.length();
+                if !(l > 1e-9) {
+                    continue;
+                }
+                // about a micrometre along the surface, inward of the box's far side
+                let step = 1e-3 / l * if (along_u && u > 0.5 * (lo.x + hi.x)) || (!along_u && v > 0.5 * (lo.y + hi.y)) { -1.0 } else { 1.0 };
+                let (u1, v1) = if along_u { (u + step, v) } else { (u, v + step) };
+                let (p1, n1) = (s.eval(u1, v1), s.normal(u1, v1));
+                let ds = p1.distance(p0);
+                if !(ds > 1e-9) {
+                    continue;
+                }
+                let dn = n1 - n0;
+                let k = dn.length() / ds;
+                if !k.is_finite() || k <= 1e-9 {
+                    continue;
+                }
+                // the outward normal turns away from the step on a convex direction
+                if out * dn.dot(p1 - p0) > 0.0 {
+                    k_out = k_out.max(k);
+                } else {
+                    k_in = k_in.max(k);
+                }
+            }
+        }
+    }
+    let arc = |k: f64, p: &MeshParams| if k <= 1e-9 { f64::INFINITY } else { grid_step(1.0 / k, p) / k };
+    let is_convex = k_in <= 1e-9 && k_out > 1e-9;
+    let h = arc(k_out, if is_convex { convex } else { params }).min(arc(k_in, params));
+    (h.clamp(max_edge / 32.0, max_edge), is_convex)
 }
 
 /// Grid steps in (u, v) on a spline surface: the parameter step over which the surface

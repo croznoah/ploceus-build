@@ -308,7 +308,18 @@ fn spread_line(pm: &crate::PartModel, body: &Body, mesh: &panda_kernel::Mesh, pr
 
 #[allow(clippy::too_many_arguments)]
 fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, fine_facets: bool, start: f64, cap_frac: f64) -> Result<FeaOut, Failed> {
-    let mesh = panda_kernel::tessellate(body, &MeshParams { chord_tol: if fine_facets { 0.02 } else { 0.05 }, max_angle: if fine_facets { 0.2 } else { 0.35 } });
+    // Curved faces in near-equilateral triangles about a quarter of a quarter turn across
+    // (under the 25 degree a sharp edge is), no longer than the first mesh's elements: a small
+    // round then sets small elements only near it, not in strips all along it.
+    let initial_tets = ((if eff.fine { 15_000.0 } else { 2_500.0 }) * start) as usize;
+    let h0 = panda_sim::fea::auto_size(panda_kernel::mass::mass_props(body).volume.abs(), initial_tets);
+    // Convex rounds (outward only) raise no stress: two elements to a quarter turn there.
+    let mesh = panda_kernel::tessellate_for_analysis(
+        body,
+        &MeshParams { chord_tol: if fine_facets { 0.02 } else { 0.05 }, max_angle: 0.4 },
+        &MeshParams { chord_tol: 0.35, max_angle: 1.6 },
+        h0,
+    );
     let vertices: Vec<[f64; 3]> = mesh.positions.iter().map(|p| [p.x, p.y, p.z]).collect();
     let triangles = mesh.triangles.clone();
     let tris_of = |faces: &[usize]| -> Vec<u32> { mesh.tri_face.iter().enumerate().filter(|(_, f)| faces.contains(&f.ix())).map(|(i, _)| i as u32).collect() };
@@ -396,7 +407,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     // A buckling run shares the budget: the static solve first, the eigenvalues in what is left.
     let options = FeaOptions {
         budget: if eff.buckling { eff.budget.mul_f64(0.4) } else { eff.budget },
-        initial_tets: ((if eff.fine { 15_000.0 } else { 2_500.0 }) * start) as usize,
+        initial_tets,
         adaptive: true,
         max_refinements: if eff.fine { 4 } else { 1 },
         // A part so thin for its size that its first mesh is past this cannot be solved inside
@@ -411,6 +422,8 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     }
     // v2: a probe outside the material is NaN, not 0 (older cached runs said 0 there).
     h.bytes(b"probes v2");
+    // elements curved onto the exact faces; the p-multigrid solver
+    h.bytes(b"curved 1");
     for p in probes {
         h.bytes(b"probe");
         h.v(*p);
@@ -428,7 +441,12 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     if eff.cache_only {
         return Err(Failed::Msg(NOT_CACHED.into()));
     }
-    let problem = FeaProblem { vertices, triangles, material, supports, loads, options };
+    let mut problem = FeaProblem { vertices, triangles, material, supports, loads, options };
+    // Quadratic elements curved onto the part's exact faces.
+    problem.options.surface = Some(panda_sim::fea::SurfaceRef(std::sync::Arc::new(Faces {
+        tri_face: mesh.tri_face.iter().map(|f| f.0).collect(),
+        surfaces: body.faces.iter().enumerate().map(|(i, _)| body.surface_of(panda_kernel::topo::FaceId(i as u32)).clone()).collect(),
+    })));
     let t0 = std::time::Instant::now();
     // Fine runs take seconds: say on stderr what is running, so a build cut short by a time
     // limit still shows what was slow (`run` says how long it took).
@@ -537,6 +555,24 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         let _ = std::fs::write(&f, encode(&out));
     }
     Ok(out)
+}
+
+/// The part's faces behind its FEA tessellation, for curving elements onto them.
+struct Faces {
+    tri_face: Vec<u32>,
+    surfaces: Vec<panda_geom::Surface>,
+}
+
+impl panda_sim::fea::SurfaceSnap for Faces {
+    fn face_of(&self, tri: u32) -> u32 {
+        self.tri_face.get(tri as usize).copied().unwrap_or(u32::MAX)
+    }
+    fn project(&self, face: u32, p: [f64; 3]) -> Option<[f64; 3]> {
+        let s = self.surfaces.get(face as usize)?;
+        let uv = s.project(v3(p[0], p[1], p[2]));
+        let q = s.eval(uv.x, uv.y);
+        Some([q.x, q.y, q.z])
+    }
 }
 
 fn principal_dir(s: &[f64; 6]) -> Vec3 {

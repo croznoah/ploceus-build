@@ -1637,6 +1637,36 @@ pub fn estimate_tets(volume: f64, h: f64) -> usize {
     (volume / (h * h * h) * 12.5).max(1.0) as usize
 }
 
+/// Estimated tetrahedron count for the solid of volume `svol` (surface `index`) meshed to
+/// `size`: 12.5 / h^3 integrated over the solid. Grid nodes finer than the coarsest size
+/// count where they are inside the solid (a surface's fine band is half outside it); the
+/// rest of the volume counts at the coarsest size.
+pub fn estimate_tets_in(size: &SizeGrid, svol: f64, index: &TriIndex) -> usize {
+    let hmax = size.vals.iter().copied().fold(0.0f64, f64::max);
+    if size.vals.len() == 1 || hmax <= 0.0 {
+        return estimate_tets(svol, hmax.max(1e-12));
+    }
+    let cv = size.cell * size.cell * size.cell;
+    let (mut fine, mut fine_vol) = (0.0, 0.0);
+    for k in 0..size.dims[2] {
+        for j in 0..size.dims[1] {
+            for i in 0..size.dims[0] {
+                let h = size.vals[size.idx(i, j, k)];
+                if h >= hmax * 0.999 {
+                    continue;
+                }
+                let p = [size.origin[0] + i as f64 * size.cell, size.origin[1] + j as f64 * size.cell, size.origin[2] + k as f64 * size.cell];
+                if index.inside(p) {
+                    fine += cv / (h * h * h);
+                    fine_vol += cv;
+                }
+            }
+        }
+    }
+    let rest = (svol - fine_vol).max(0.0) / (hmax * hmax * hmax);
+    ((fine + rest) * 12.5).max(1.0) as usize
+}
+
 /// Build a tetrahedral mesh of the solid bounded by the closed, outward-facing triangle mesh
 /// (`vertices`, `triangles`), with element sizes following `size`.
 pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, opts: &TetMeshOptions) -> Result<TetMesh, MeshError> {
@@ -1650,17 +1680,14 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
     if svol < 0.0 {
         return Err(MeshError::InsideOut);
     }
-    // element-count guard (with the smallest size as a worst case on a fraction of the volume)
-    let hmean = {
-        let n = size.vals.len() as f64;
-        (size.vals.iter().map(|h| 1.0 / (h * h * h)).sum::<f64>() / n).powf(-1.0 / 3.0)
-    };
-    let est = estimate_tets(svol, hmean);
+    // element-count guard: the size field integrated over the solid
+    let index = TriIndex::new(&vertices, &triangles);
+    let est = estimate_tets_in(size, svol, &index);
+    let hmean = (svol * 12.5 / est.max(1) as f64).cbrt();
     if est > opts.max_tets {
         let suggested = hmean * (est as f64 / opts.max_tets as f64).cbrt();
         return Err(MeshError::TooManyElements { estimated: est, cap: opts.max_tets, suggested_size: suggested });
     }
-    let index = TriIndex::new(&vertices, &triangles);
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
     for p in &vertices {
@@ -1671,11 +1698,7 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
     }
     let scale_len = norm(sub(hi, lo));
     let size = &surface_adapted(size, &vertices, &triangles, lo, hi, &index);
-    let hmean2 = {
-        let n = size.vals.len() as f64;
-        (size.vals.iter().map(|h| 1.0 / (h * h * h)).sum::<f64>() / n).powf(-1.0 / 3.0)
-    };
-    let est = estimate_tets(svol, hmean2);
+    let est = estimate_tets_in(size, svol, &index);
     if std::env::var_os("PANDA_SIM_DEBUG").is_some() {
         eprintln!("  estimated {est} tets (cap {})", opts.max_tets);
     }
@@ -1730,6 +1753,11 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
             );
             for c in off_faces.iter().take(3) {
                 eprintln!("    off face at {c:?}, surface distance {:.3e}", index.distance(*c));
+            }
+            for &t in uncovered.iter().take(4) {
+                let f = surf.tris[t as usize];
+                let p = f.map(|k| surf.pts[k as usize]);
+                eprintln!("    uncovered {:?} sides {:.3} {:.3} {:.3}", p[0], dist(p[0], p[1]), dist(p[1], p[2]), dist(p[2], p[0]));
             }
         }
         let volume = |mesh: &TetMesh| -> f64 { mesh.tets.iter().map(|t| tet_volume(mesh.points[t[0] as usize], mesh.points[t[1] as usize], mesh.points[t[2] as usize], mesh.points[t[3] as usize])).sum() };
@@ -1825,6 +1853,14 @@ fn surface_adapted(size: &SizeGrid, v: &[P3], t: &[[u32; 3]], lo: P3, hi: P3, in
         }
     }
     let floor = hmax / 16.0;
+    if std::env::var_os("PANDA_SIM_DEBUG").is_some() {
+        let mut small: Vec<(f64, usize)> = emin.iter().enumerate().filter(|x| *x.1 < hmax / 4.0).map(|(i, &e)| (e, i)).collect();
+        small.sort_by(|a, b| a.0.total_cmp(&b.0));
+        eprintln!("  surface: {} of {} vertices with an edge under h/4 (h {hmax:.3})", small.len(), v.len());
+        for &(e, i) in small.iter().step_by((small.len() / 12).max(1)) {
+            eprintln!("    edge {e:.4} at {:?}", v[i]);
+        }
+    }
     let mut changed = false;
     for (i, p) in v.iter().enumerate() {
         let target = (1.5 * emin[i]).max(floor);

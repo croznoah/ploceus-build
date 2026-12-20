@@ -131,6 +131,8 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
     let size = SizeGrid::uniform(lo, hi, h0, ((longest / (h0 * 0.5)).ceil() as usize).clamp(4, 96));
     // static run on one mesh (no refinement: buckling is a global property)
     let mut sp = problem.clone();
+    // (the geometric stiffness is for straight-sided elements)
+    sp.options.surface = None;
     sp.options.adaptive = false;
     sp.options.size = Some(h0);
     sp.options.budget = budget / 3;
