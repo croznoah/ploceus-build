@@ -1,0 +1,5 @@
+# Refusal and failure rates over time (`panda corpus --record`, `panda sweep-all --record`,
+# `fuzz_nightly --history`). A test per runner fails when refused% or failed% on its CI sample
+# rises more than 2 points over the latest line for the same runner and scope.
+# date	commit	runner	scope	total	valid	refused	failed	timeout	refused%	failed%
+2026-12-20	1ed1c33+	fuzz	sample	96	92	4	0	0	4.17	0.00

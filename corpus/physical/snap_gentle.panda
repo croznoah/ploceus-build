@@ -1,0 +1,19 @@
+design snap_gentle "Snap coupon: the same lid and box with a longer, shallower hook (predicted to survive)"
+// Print the box open side up and the lid upside down (its plate on the bed, the hook arm
+// standing up), PETG. Click the lid on and off ten times.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }
+
+part box {
+  body   = box(40, 30, h: 18)
+  hollow = shell body.top 2
+  window = cut box(9, 4, h: 2.4) at {x: 0, y: 14, z: 4.0}
+}
+part lid print: +z {
+  plate = box(40, 30, h: 2) on box.body.top
+  clip  = add snap_hook(w: 8, overlap: 0.33, l: 12) on plate.bottom at {x: 0, y: 13} toward +y
+}
+// test: click the lid on and off ten times: pass = the hook neither cracks nor turns white at its root (pass predicted)
+check snap_strain(lid.clip) <= 0.011
+// test: with the lid clicked on, lift it by the plate: pass = it stays on until the hook is pressed in
+check latched(lid.clip, box)

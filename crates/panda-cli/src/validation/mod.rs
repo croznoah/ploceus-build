@@ -16,6 +16,29 @@ pub fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
 }
 
+/// `--baseline`: this run's counts against the latest line in `corpus/history.tsv` for the
+/// same runner and scope. Prints the verdict; `false` when refused% or failed% rose more than
+/// the margin, or there is no baseline to compare with.
+pub fn against_baseline(root: &std::path::Path, runner: &str, scope: &str, now: &history::Tally) -> bool {
+    let records = history::parse(&std::fs::read_to_string(root.join(history::FILE)).unwrap_or_default());
+    match history::baseline(&records, runner, scope) {
+        None => {
+            println!("baseline: none recorded for {runner} ({scope}) in {}: run with --record first", history::FILE);
+            false
+        }
+        Some(b) => match history::judge(&b.tally, &now) {
+            Ok(line) => {
+                println!("baseline ({} {}): within {} points: {line}", b.date, b.commit, history::MARGIN_PCT);
+                true
+            }
+            Err(e) => {
+                println!("baseline ({} {}): REFUSALS OR FAILURES ROSE: {e}", b.date, b.commit);
+                false
+            }
+        },
+    }
+}
+
 /// `panda corpus | sweep-all | physical | classify …`, or `None` for another command.
 pub fn dispatch(args: &[String]) -> Option<std::process::ExitCode> {
     let rest = args.get(1..).unwrap_or(&[]);

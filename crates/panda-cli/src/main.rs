@@ -727,6 +727,10 @@ CLI COMMANDS
   panda optimize <file.panda> --vary name,... --minimize volume [--require checks]
   panda inspire <keywords> out.png | panda search <keywords> | panda compare out.png a.panda b.panda
   panda docs [syntax|std|assembly|checks|mechanisms|sim|printing|cli|codes|features]
+  Validation (developers, not the design loop; corpus/README.md):
+  panda corpus [--sample] [--record] [--baseline] [--update] [--jobs n]   build the corpus, valid/refused/failed/timeout
+  panda sweep-all [--sample] [--record] [--baseline]   every ranged param of every corpus design, refusals with code + fix
+  panda physical predict [--write] | check | compare <results.tsv>   test-coupon predictions against printed results
 ";
     const FEATURES: &str = "\
 EVERYDAY FEATURES

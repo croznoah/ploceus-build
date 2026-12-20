@@ -3,7 +3,7 @@
 //!
 //!     cargo run --release -p panda-kernel --example fuzz_nightly -- [--ops 100000]
 //!         [--seed 0x1234] [--families pairs,round,loft,near,splines,loftloft]
-//!         [--threads N] [--timeout 30] [--out failures.txt]
+//!         [--threads N] [--timeout 30] [--out failures.txt] [--history corpus/history.tsv]
 //!     cargo run --release -p panda-kernel --example fuzz_nightly -- --seed 0x1234 --case loft:17
 //!
 //! Each case runs union, intersect and subtract on one pair of shapes (3 operations); the
@@ -11,12 +11,16 @@
 //! index) alone: `--seed <seed> --case <family>:<index>` replays one (for near, splines and
 //! loftloft also `PANDA_FUZZ_SEED=<seed> PANDA_FUZZ_CASE=<index>` through their test in
 //! `fuzz_families.rs`), and the shapes printed for a failure paste straight into
-//! `tests/fuzz_regressions.rs`, where every case that once failed is kept. The run seed
+//! `tests/fuzz_regressions.rs`, where every case that once failed is kept. `--history` appends
+//! the run's counts (refused% beside failed%) to the refusal history the corpus runner and
+//! the parameter sweep also write (`corpus/history.tsv`, runner `fuzz`). The run seed
 //! defaults to the date (a new set of cases each night). Exit status 1 when anything
 //! failed, crashed or hung.
 
 #[path = "../tests/support/fuzzgen.rs"]
 mod fuzzgen;
+#[path = "../../panda-cli/src/validation/history.rs"]
+mod history;
 
 use fuzzgen::*;
 use std::collections::BTreeMap;
@@ -211,6 +215,22 @@ fn main() {
     }
     for f in &failures {
         println!("{f}");
+    }
+    if let Some(path) = args.iter().position(|a| a == "--history").and_then(|i| args.get(i + 1)) {
+        let mut all = history::Tally::default();
+        for t in tally.values() {
+            all.total += t.ok + t.refused + t.failed + t.crashed + t.hung;
+            all.valid += t.ok;
+            all.refused += t.refused;
+            all.failed += t.failed + t.crashed;
+            all.timeout += t.hung;
+        }
+        let root = std::path::Path::new(path).parent().and_then(|p| p.parent()).filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+        let r = history::Record { date: history::today(), commit: history::commit(root), runner: "fuzz".into(), scope: format!("seed:{seed:#x}:per:{per_family}"), tally: all };
+        match history::append(std::path::Path::new(path), &r) {
+            Ok(()) => println!("recorded in {path}: {}", all.summary()),
+            Err(e) => eprintln!("could not record in {path}: {e}"),
+        }
     }
     if let Some(path) = out {
         let text: String = failures.iter().map(|f| format!("{f}\n")).collect();

@@ -60,7 +60,8 @@ impl Status {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outcome {
     pub status: Status,
-    /// Build time inside the process (ms), without starting the process or checking meshes.
+    /// Build time (ms): the CPU time of the build inside its process (without starting the
+    /// process or checking meshes), or its wall time where CPU time cannot be read.
     pub ms: f64,
     /// The error codes, sorted and unique.
     pub codes: Vec<String>,
@@ -181,9 +182,47 @@ pub fn run(args: &[String]) -> std::process::ExitCode {
             return std::process::ExitCode::SUCCESS;
         }
     };
+    let c0 = process_cpu_ms();
     let model = panda_eval::evaluate_in(&src, std::path::Path::new(path).parent());
-    println!("{}", classify(&model, !args.iter().any(|a| a == "--no-mesh")).line());
+    let c1 = process_cpu_ms();
+    let mut o = classify(&model, !args.iter().any(|a| a == "--no-mesh"));
+    // The build's CPU time, which other programs sharing the machine hardly change (the
+    // budgets compare it); the wall clock where it cannot be read.
+    if let (Some(a), Some(b)) = (c0, c1) {
+        o.ms = b - a;
+    }
+    println!("{}", o.line());
     std::process::ExitCode::SUCCESS
+}
+
+/// CPU time (user + system) this process has used so far, in ms, on every thread.
+#[cfg(unix)]
+pub fn process_cpu_ms() -> Option<f64> {
+    #[repr(C)]
+    struct Timeval {
+        sec: i64,
+        usec: i64,
+    }
+    #[repr(C)]
+    struct Rusage {
+        utime: Timeval,
+        stime: Timeval,
+        rest: [i64; 32],
+    }
+    unsafe extern "C" {
+        fn getrusage(who: i32, usage: *mut Rusage) -> i32;
+    }
+    let mut r = Rusage { utime: Timeval { sec: 0, usec: 0 }, stime: Timeval { sec: 0, usec: 0 }, rest: [0; 32] };
+    // RUSAGE_SELF = 0. SAFETY: getrusage writes one `struct rusage` (smaller than `Rusage`)
+    // into memory we own.
+    let ok = unsafe { getrusage(0, &mut r) } == 0;
+    let ms = |t: &Timeval| t.sec as f64 * 1e3 + t.usec as f64 * 1e-3;
+    ok.then(|| ms(&r.utime) + ms(&r.stime))
+}
+
+#[cfg(not(unix))]
+pub fn process_cpu_ms() -> Option<f64> {
+    None
 }
 
 #[cfg(test)]

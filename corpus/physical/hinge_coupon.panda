@@ -1,0 +1,11 @@
+design hinge_coupon "Living hinge coupon: a lid on a two-layer hinge strip, folded 180 degrees"
+// Print flat in PETG (the strip runs along the layers). Fold it fully 20 times.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }
+
+part lid material PETG print: -z {
+  plate = box(60, 40, h: 2)
+  hinge = cut living_hinge(w: 40, fold: 180) on plate.top
+}
+// test: fold the lid flat over (180 degrees) 20 times: pass = the strip does not crack or tear
+check hinge_strain(lid.hinge, angle: 180 deg) <= 0.2

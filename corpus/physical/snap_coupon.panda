@@ -1,0 +1,19 @@
+design snap_coupon "Snap coupon: a lid with one stiff snap hook (predicted to crack the first time) that clicks into a window in a box"
+// Print the box open side up and the lid upside down (its plate on the bed, the hook arm
+// standing up), PETG. Click the lid on and off ten times.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }
+
+part box {
+  body   = box(40, 30, h: 15)
+  hollow = shell body.top 2
+  window = cut box(9, 4, h: 2.4) at {x: 0, y: 14, z: 4.3}
+}
+part lid print: +z {
+  plate = box(40, 30, h: 2) on box.body.top
+  clip  = add snap_hook(w: 8, overlap: 0.6) on plate.bottom at {x: 0, y: 13} toward +y
+}
+// test: click the lid on and off ten times: pass = the hook neither cracks nor turns white at its root (fail predicted: 1.99% across the layers)
+check snap_strain(lid.clip) <= 0.011
+// test: with the lid clicked on, lift it by the plate: pass = it stays on until the hook is pressed in
+check latched(lid.clip, box)

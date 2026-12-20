@@ -2,7 +2,7 @@
 //! built across those ranges, and each result counted: valid, refused (each refusal printed
 //! with its code and fix), failed or out of time.
 //!
-//!     panda sweep-all [--root dir] [--jobs n] [--only text] [--sample] [--max n] [--record]
+//!     panda sweep-all [--root dir] [--jobs n] [--only text] [--sample] [--max n] [--record] [--baseline]
 //!
 //! Samples per design: each param alone at its low end, its high end and halfway from the
 //! default to each end (the others at their defaults), then all low, all high, and three
@@ -186,7 +186,8 @@ pub fn run(args: &[String]) -> ExitCode {
             println!("recorded in {}", history::FILE);
         }
     }
-    if tally.total > 0 && (tally.valid_pct() < MIN_VALID_PCT || tally.failed > 0) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+    let baseline_ok = !has("--baseline") || super::against_baseline(&root, "sweep", scope, &tally);
+    if !baseline_ok || (tally.total > 0 && (tally.valid_pct() < MIN_VALID_PCT || tally.failed > 0)) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
 #[cfg(test)]

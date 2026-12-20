@@ -3,10 +3,12 @@
 //! kept on record with its codes).
 //!
 //!     panda corpus [--root dir] [--jobs n] [--only text] [--sample] [--no-mesh] [--cap s]
-//!                  [--record] [--update] [--discover] [--quiet]
+//!                  [--record] [--baseline] [--update] [--discover] [--quiet]
 //!
 //! - `--sample`: only the designs listed in `corpus/ci_sample.txt` (what the test runs).
 //! - `--record`: append the counts to `corpus/history.tsv` (scope `full` or `sample`).
+//! - `--baseline`: fail when refused% or failed% rose more than 2 points over the latest
+//!   line recorded there for the same scope.
 //! - `--update`: rewrite each line's expect, budget and params from this run (after a fix,
 //!   or for new designs). `--discover`: first add designs found on disk that have no line.
 //!
@@ -295,6 +297,7 @@ pub fn run(args: &[String]) -> ExitCode {
             Err(e) => eprintln!("cannot record in {}: {e}", history::FILE),
         }
     }
+    let baseline_ok = !has("--baseline") || super::against_baseline(&root, "corpus", scope, &tally);
     if has("--update") {
         for (&i, (out, _)) in picked.iter().zip(&results) {
             let e = &mut entries[i];
@@ -315,7 +318,7 @@ pub fn run(args: &[String]) -> ExitCode {
         println!("updated {}", manifest::FILE);
         return ExitCode::SUCCESS;
     }
-    if bad > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+    if bad > 0 || !baseline_ok { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
 #[cfg(test)]

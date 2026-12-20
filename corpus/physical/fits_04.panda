@@ -1,0 +1,23 @@
+design fits_04 "Fit coupon, 0.4 mm nozzle: four 8 mm holes, one per fit class, and an 8 mm test peg"
+// Print the plate flat (holes upright) and the peg standing up, in the material named below.
+// Push the peg into each hole by hand.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }
+
+part plate print: -z {
+  body  = box(80, 20, h: 6)
+  // test: push the peg in by hand: press = needs a vice or a mallet, snug = firm push, slide = slides and turns freely, loose = rattles
+  press = cut hole(d: 8, fit: press) on body.top at {x: -27, y: 0} through
+  // test: as above
+  snug  = cut hole(d: 8, fit: snug) on body.top at {x: -9, y: 0} through
+  // test: as above
+  slide = cut hole(d: 8, fit: slide) on body.top at {x: 9, y: 0} through
+  // test: as above
+  loose = cut hole(d: 8, fit: loose) on body.top at {x: 27, y: 0} through
+  label = cut text("0.4", size: 5, depth: 0.6) on body.top at {x: 0, y: 5}
+}
+
+part peg print: -z {
+  rod  = cylinder(d: 8, h: 20) at {x: 0, y: 30, z: 0}
+  lead = chamfer rod.top.edges 0.5
+}
