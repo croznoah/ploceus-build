@@ -25,7 +25,7 @@ fn a_size_of_a_feature_made_several_times_is_its_smallest_copy() {
     assert_eq!(check(&m, "depth(p.slots)").pass, Some(true), "{}", check(&m, "depth(p.slots)").detail);
     let t = check(&m, "top(p.slots)");
     assert_eq!(t.pass, Some(true), "{}", t.detail);
-    assert!(t.detail.contains("highest of 3 copies"), "{}", t.detail);
+    assert!(t.detail.contains("all 3 copies"), "{}", t.detail);
     // Added copies too: one post, not the row of them.
     let m = evaluate("part a {\n  base = box(80, 20, h: 4)\n  posts = add cylinder(d: 5, h: 10) on base.top at [{x: -30}, {x: 0}, {x: 30}]\n}\ncheck width(a.posts) == 5\n");
     assert_eq!(check(&m, "width(a.posts)").pass, Some(true), "{}", check(&m, "width(a.posts)").detail);
@@ -161,4 +161,50 @@ fn a_grid_of_points_moves_by_a_coordinate() {
     let m = evaluate(&format!("{base}  holes = cut hole(d: 4) on base.top at grid(3, 2, 10, 10) * 2 through\n}}\n"));
     let d = m.diags.iter().find(|d| d.code == "E0318").unwrap_or_else(|| panic!("{:?}", msgs(&m)));
     assert!(d.fix.as_deref().is_some_and(|f| f.contains("+ {x: 10")), "{:?}", d.fix);
+}
+
+#[test]
+fn a_cup_with_a_drain_hole_is_still_a_cup() {
+    // A planter: a deep well with a small drain hole in the middle of its floor. Through its
+    // middle it is open top and bottom, but the floor round the hole holds what goes in.
+    let src = "part pot material PETG {\n  body  = box(80, 80, h: 70)\n  well  = cut box(70, 70, h: 70) at {x: 0, y: 0, z: 5}\n  drain = cut cylinder(d: 8, h: 20) at {x: 0, y: 0, z: -5}\n}\n";
+    let m = evaluate(src);
+    assert!(m.diags.iter().any(|d| d.code == "W0546" && d.message.contains("pot.well")), "{:?}", msgs(&m));
+    // Several pockets, each with its own small hole through the floor: still pockets.
+    let src = "part p material PETG {\n  base  = box(90, 40, h: 20)\n  cups  = cut box(24, 24, h: 20) at {x: -28, y: 0, z: 4}, {x: 28, y: 0, z: 4}\n  holes = cut cylinder(d: 3, h: 10) at {x: -28, y: 0, z: -2}, {x: 28, y: 0, z: -2}\n}\n";
+    let m = evaluate(src);
+    assert!(m.diags.iter().any(|d| d.code == "W0546" && d.message.contains("p.cups")), "{:?}", msgs(&m));
+}
+
+#[test]
+fn every_copy_must_pass_and_the_worst_is_shown() {
+    // The third slot runs off the edge (2.5 mm wide where it is cut), the third post stands
+    // lower: a check passes only if it holds for each copy.
+    let src = "part p material PETG {\n  base  = box(60, 20, h: 6)\n  slots = cut box(3, 8, h: 8) at {x: -15, y: 0, z: -1}, {x: 0, y: 0, z: -1}, {x: 29, y: 0, z: -1}\n}\npart a material PETG {\n  base  = box(80, 20, h: 4) at {x: 0, y: 40, z: 0}\n  posts = add cylinder(d: 5, h: 10) at {x: -30, y: 40, z: 4}, {x: 0, y: 40, z: 4}, {x: 30, y: 40, z: 0}\n}\n";
+    let m = evaluate(&format!("{src}check width(p.slots) <= 2.8\ncheck width(p.slots) >= 2.4\ncheck width(p.slots) == 3\ncheck top(a.posts) >= 12\ncheck 2.8 >= width(p.slots)\n"));
+    let c = check(&m, "width(p.slots) <= 2.8");
+    assert_eq!(c.pass, Some(false), "{}", c.detail);
+    assert!(c.detail.contains("is 3 mm (largest of 3 copies"), "{}", c.detail);
+    let c = check(&m, "width(p.slots) >= 2.4");
+    assert_eq!(c.pass, Some(true), "{}", c.detail);
+    assert!(c.detail.contains("is 2.5 mm (smallest of 3 copies, [3]"), "{}", c.detail);
+    let c = check(&m, "width(p.slots) == 3");
+    assert_eq!(c.pass, Some(false), "{}", c.detail);
+    assert!(c.detail.contains("copy [3] of 3"), "{}", c.detail);
+    let c = check(&m, "top(a.posts) >= 12");
+    assert_eq!(c.pass, Some(false), "{}", c.detail);
+    assert!(c.detail.contains("is 10 mm (lowest of 3 copies, [3]"), "{}", c.detail);
+    // The value written first is the same check turned round.
+    let c = check(&m, "2.8 >= width(p.slots)");
+    assert_eq!(c.pass, Some(false), "{}", c.detail);
+    assert!(c.detail.contains("largest of 3 copies"), "{}", c.detail);
+}
+
+#[test]
+fn a_grid_placed_two_ways_at_once_is_refused() {
+    let m = evaluate("part p {\n  base  = box(60, 40, h: 6)\n  holes = cut hole(d: 4) on base.top at grid(3, 2, 10, 10, center: {x: 5}, from: base.side(-x) - 5) through\n}\n");
+    let d = m.diags.iter().find(|d| d.code == "E0330").unwrap_or_else(|| panic!("{:?}", msgs(&m)));
+    assert!(d.fix.is_some(), "{}", d.message);
+    let m = evaluate("part p {\n  base  = box(60, 40, h: 6)\n  holes = cut hole(d: 4) on base.top at grid(3, 2, 10, 10, center: 5) through\n}\n");
+    assert!(codes(&m).contains(&"E0330"), "{:?}", msgs(&m));
 }

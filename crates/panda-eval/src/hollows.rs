@@ -41,9 +41,6 @@ pub(crate) fn find(ev: &Ev, file: &File, src: &str, moving: &[String]) -> (Vec<S
                 continue;
             }
             let boxes = crate::copy_boxes(pm, f);
-            // Open at both ends (a slot through a plate, a window through a wall, a channel
-            // out to the edges): not a cup, so not W0546; still listed as untested.
-            let through = pm.body.as_ref().is_some_and(|b| through(b, &boxes));
             let open: Vec<&(u32, Box3)> = boxes.iter().filter(|(_, bx)| !refs.iter().any(|r| overlaps(r, bx))).collect();
             if open.is_empty() {
                 continue;
@@ -68,7 +65,10 @@ pub(crate) fn find(ev: &Ev, file: &File, src: &str, moving: &[String]) -> (Vec<S
             let measured = on_it.iter().any(|(_, idle)| !idle) || checks.iter().any(|(c, idle)| !idle && c.replace(' ', "").contains(&format!("water_held({}", pm.name)));
             // A part that moves on a joint is not modelled the way it is used (a lid printed open).
             let moves = moving.iter().any(|m| *m == pm.name);
-            if up && !through && !measured && !moves {
+            // Open at both ends (a slot through a plate, a window through a wall, a channel
+            // out to the edges): not a cup, so not W0546; still listed as untested. Probed
+            // last, only when it decides the warning.
+            if up && !measured && !moves && !pm.body.as_ref().is_some_and(|b| through(b, &boxes)) {
                 let idle = on_it.iter().find(|(_, idle)| *idle).map_or(String::new(), |(c, _)| {
                     let c = c.trim().trim_start_matches("check ").trim_start_matches("require ").trim();
                     format!(" (`check {c}` is true whatever its size, so it tests nothing)")
@@ -82,7 +82,7 @@ pub(crate) fn find(ev: &Ev, file: &File, src: &str, moving: &[String]) -> (Vec<S
                         span,
                     )
                     .path(name.clone())
-                    .fix(suggest(&name, &open, n, removed, &refs_all)),
+                    .fix(suggest(&name, &boxes.iter().collect::<Vec<_>>(), n, removed, &refs_all)),
                 );
             } else {
                 empty.push(what);
@@ -130,8 +130,10 @@ fn overlaps(a: &Box3, b: &Box3) -> bool {
     (0..3).all(|k| a.0[k] < b.1[k] && a.1[k] > b.0[k])
 }
 
-/// Every copy opens out of the body at both ends along some axis (checked at its middle).
-/// Copies whose middle is solid (a ring groove) can't be told this way: not through.
+/// Every copy opens out of the body at both ends along some axis, across its whole section
+/// (its middle and four points round it, so a small drain hole in a cup's floor does not make the
+/// cup a through-cut). Copies whose middle is solid (a ring groove) can't be told this way: not
+/// through.
 fn through(b: &panda_kernel::Body, boxes: &[(u32, Box3)]) -> bool {
     if boxes.is_empty() {
         return false;
@@ -144,12 +146,17 @@ fn through(b: &panda_kernel::Body, boxes: &[(u32, Box3)]) -> bool {
             return false;
         }
         (0..3).any(|k| {
-            let at = |x: f64| match k {
-                0 => Vec3 { x, ..c },
-                1 => Vec3 { y: x, ..c },
-                _ => Vec3 { z: x, ..c },
+            let (u, v) = ((k + 1) % 3, (k + 2) % 3);
+            let set = |p: Vec3, i: usize, x: f64| match i {
+                0 => Vec3 { x, ..p },
+                1 => Vec3 { y: x, ..p },
+                _ => Vec3 { z: x, ..p },
             };
-            !crate::inside_body(b, at(lo[k] - 0.05)) && !crate::inside_body(b, at(hi[k] + 0.05))
+            [(0.5, 0.5), (0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)].into_iter().all(|(a, bb)| {
+                let p = set(set(c, u, lo[u] + (hi[u] - lo[u]) * a), v, lo[v] + (hi[v] - lo[v]) * bb);
+                let at = |x: f64| set(p, k, x);
+                !crate::inside_body(b, at(lo[k] - 0.05)) && !crate::inside_body(b, at(hi[k] + 0.05))
+            })
         })
     })
 }
@@ -179,9 +186,10 @@ fn below(x: f64) -> String {
 
 /// Checks to write on an untested hollow, with bounds that hold as it is: from a reference
 /// part that fits in it (what is likely meant to go in), else from its own size, said so.
-fn suggest(name: &str, open: &[&(u32, Box3)], n: usize, removed: f64, refs: &[(String, Box3)]) -> String {
-    // The smallest copy: a check on the feature measures each copy, and the smallest decides.
-    let least = |k: usize| open.iter().map(|(_, b)| dims(b)[k]).fold(f64::INFINITY, f64::min);
+fn suggest(name: &str, copies: &[&(u32, Box3)], n: usize, removed: f64, refs: &[(String, Box3)]) -> String {
+    // The smallest copy, filled or not: a check on the feature measures each copy, and the
+    // smallest decides.
+    let least = |k: usize| copies.iter().map(|(_, b)| dims(b)[k]).fold(f64::INFINITY, f64::min);
     let (w, d) = (least(0), least(1));
     let fits = refs.iter().filter(|(_, b)| {
         let s = dims(b);

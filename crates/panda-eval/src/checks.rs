@@ -13,7 +13,7 @@ use crate::value::Value;
 use crate::{Ev, PartModel};
 use panda_geom::{Frame, Vec3, v3};
 use panda_kernel::{Body, FaceId, Mesh, MeshParams};
-use panda_lang::ast::{Arg, Expr, ExprKind, File, Item};
+use panda_lang::ast::{Arg, BinOp, Expr, ExprKind, File, Item};
 use panda_lang::diag::{Diag, Span};
 use panda_lang::units::{Dim, trim};
 
@@ -649,16 +649,23 @@ impl Ev {
         Ok(out)
     }
 
-    /// A size, top or bottom of each copy of a feature made several times: the copy that
-    /// decides it (the smallest size, the highest top, the lowest bottom) and how many there
-    /// are. None for a part, one copy, or a feature made once.
-    fn copies_measured(&self, name: &str, args: &[Arg]) -> Option<(f64, u32, usize)> {
+    /// A size, top or bottom of each copy of a feature made several times (copy, value). None
+    /// for a part, one copy, or a feature made once.
+    pub(crate) fn copy_values(&self, name: &str, args: &[Arg]) -> Option<Vec<(u32, f64)>> {
         if !COPY_MEASURES.contains(&name) {
             return None;
         }
         let first = args.iter().find(|a| a.name.is_none())?;
         let (pm, feat, k) = self.measure_target_copy(&first.value).ok()?;
-        self.copies_measured_of(name, pm, feat.as_deref()?, k).ok()
+        let boxes = self.copy_boxes(pm, feat.as_deref()?, k).ok()?;
+        let of = |(lo, hi): &(Vec3, Vec3)| match name {
+            "width" => hi.x - lo.x,
+            "depth" => hi.y - lo.y,
+            "height" => hi.z - lo.z,
+            "top" => hi.z,
+            _ => lo.z,
+        };
+        (boxes.len() > 1).then(|| boxes.iter().map(|(n, b)| (*n, of(b))).collect())
     }
 
     fn copies_measured_of(&self, name: &str, pm: &PartModel, feat: &str, k: Option<u32>) -> Result<(f64, u32, usize), String> {
@@ -675,19 +682,28 @@ impl Ev {
         Ok((if name == "top" { -v } else { v }, *n, boxes.len()))
     }
 
-    /// What a check on a feature made several times measured: ` (smallest of 24 copies, [3])`.
-    pub(crate) fn measure_copies_note(&self, name: &str, args: &[Arg]) -> String {
-        match self.copies_measured(name, args) {
-            Some((_, n, count)) if count > 1 => {
-                let which = match name {
-                    "top" => "highest",
-                    "bottom" => "lowest",
-                    _ => "smallest",
-                };
-                format!(" ({which} of {count} copies, [{n}]; each copy is measured on its own)")
-            }
-            _ => String::new(),
-        }
+    /// A check on a feature made several times holds only if it holds for every copy: the
+    /// copy that decides it (the least for `>=`, the most for `<=`, else the first that fails)
+    /// and the words for it, ` (smallest of 24 copies, [3]; each copy must pass)`.
+    pub(crate) fn decisive_copy(name: &str, vals: &[(u32, f64)], fails: impl Fn(f64) -> bool, op: BinOp) -> (f64, String) {
+        let least = vals.iter().min_by(|a, b| a.1.total_cmp(&b.1)).copied().unwrap_or((0, 0.0));
+        let most = vals.iter().max_by(|a, b| a.1.total_cmp(&b.1)).copied().unwrap_or((0, 0.0));
+        let size = !matches!(name, "top" | "bottom");
+        let (pick, which) = match op {
+            BinOp::Ge | BinOp::Gt => (least, if size { "smallest" } else { "lowest" }),
+            BinOp::Le | BinOp::Lt => (most, if size { "largest" } else { "highest" }),
+            _ => match vals.iter().find(|(_, v)| fails(*v)) {
+                Some(&c) => (c, "off"),
+                None => (least, "all"),
+            },
+        };
+        let count = vals.len();
+        let words = match which {
+            "off" => format!(" (copy [{}] of {count}; each copy is measured on its own and must pass)", pick.0),
+            "all" => format!(" (all {count} copies; each copy is measured on its own)"),
+            w => format!(" ({w} of {count} copies, [{}]; each copy is measured on its own and must pass)", pick.0),
+        };
+        (pick.1, words)
     }
 
     /// `volume` of a feature made several times: all of them together.

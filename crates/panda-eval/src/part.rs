@@ -1437,7 +1437,8 @@ impl Ev {
         }
         // Where it landed: the faces it left in the part (exact for flat, cylindrical and
         // conical faces), else the cutter's box clipped to the part.
-        if let Some((mut lo, mut hi)) = feature_extent(&new_body, name) {
+        let (whole, each) = feature_extents(&new_body, name);
+        if let Some((mut lo, mut hi)) = whole {
             // A cut that left a single flat face is flat in one axis: say how far it reached
             // there from the cutter's box.
             if let Some((tlo, thi)) = pm.last_extent {
@@ -1453,7 +1454,7 @@ impl Ev {
             // cutter's box).
             if insts.len() > 1 {
                 for inst in insts.iter_mut() {
-                    let Some((mut lo, mut hi)) = feature_extent_of(&new_body, name, Some(inst.number)) else { continue };
+                    let Some(&(_, (mut lo, mut hi))) = each.iter().find(|(k, _)| *k == inst.number) else { continue };
                     if let Some((tlo, thi)) = inst.extent {
                         for i in 0..3 {
                             if hi[i] - lo[i] < 1e-6 {
@@ -3930,33 +3931,31 @@ fn world_dir_name(v: Vec3) -> String {
     format!("({}, {}, {})", trim((v.x * 1000.0).round() / 1000.0), trim((v.y * 1000.0).round() / 1000.0), trim((v.z * 1000.0).round() / 1000.0))
 }
 
-/// Bounds of the faces a feature left in a body.
-fn feature_extent(b: &Body, name: &str) -> Option<(Vec3, Vec3)> {
-    feature_extent_of(b, name, None)
-}
-
-/// `feature_extent` of one copy (its faces' instance number), or of all of them.
-fn feature_extent_of(b: &Body, name: &str, copy: Option<u32>) -> Option<(Vec3, Vec3)> {
-    let mut acc: Option<(Vec3, Vec3)> = None;
+/// Bounds of the faces a feature left in a body: of all its copies, and of each copy (its
+/// faces' instance number), in one pass over the faces.
+fn feature_extents(b: &Body, name: &str) -> (Option<(Vec3, Vec3)>, Vec<(u32, (Vec3, Vec3))>) {
+    let grow = |acc: &mut Option<(Vec3, Vec3)>, (lo, hi): (Vec3, Vec3)| *acc = Some(acc.map_or((lo, hi), |(a, bb)| (a.min(lo), bb.max(hi))));
+    let mut all: Option<(Vec3, Vec3)> = None;
+    let mut each: Vec<(u32, (Vec3, Vec3))> = Vec::new();
     for (i, f) in b.faces.iter().enumerate() {
-        if f.tag.feature != name || copy.is_some_and(|k| f.tag.instance != k) {
+        if f.tag.feature != name {
             continue;
         }
-        if let Some((lo, hi)) = b.bulge_bounds(panda_kernel::FaceId(i as u32)) {
-            acc = Some(acc.map_or((lo, hi), |(a, bb)| (a.min(lo), bb.max(hi))));
-        }
+        let mut acc: Option<(Vec3, Vec3)> = b.bulge_bounds(panda_kernel::FaceId(i as u32));
         for l in &f.loops {
             for c in &b.loops[l.ix()].coedges {
                 let e = &b.edges[b.coedges[c.ix()].edge.ix()];
-                let (lo, hi) = e.curve.bounds(e.t0, e.t1);
-                acc = Some(match acc {
-                    None => (lo, hi),
-                    Some((a, bb)) => (a.min(lo), bb.max(hi)),
-                });
+                grow(&mut acc, e.curve.bounds(e.t0, e.t1));
             }
         }
+        let Some(bx) = acc else { continue };
+        grow(&mut all, bx);
+        match each.iter_mut().find(|(k, _)| *k == f.tag.instance) {
+            Some((_, e)) => *e = (e.0.min(bx.0), e.1.max(bx.1)),
+            None => each.push((f.tag.instance, bx)),
+        }
     }
-    acc
+    (all, each)
 }
 
 /// The first point `Vec3 { x: …, y: …, z: … }` in a kernel message.

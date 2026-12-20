@@ -125,6 +125,22 @@ impl Ev {
                     return CheckReport { text, pass: None, detail: format!("`{n}` is not evaluated yet"), look: None };
                 }
             }
+        // The value first (`6 <= width(p.slot)`): the same check turned round.
+        if let ExprKind::Binary { op, lhs, rhs } = &e.kind
+            && matches!(&rhs.kind, ExprKind::Call { callee, .. } if matches!(&callee.kind, ExprKind::Name(n) if crate::checks::MEASURES.contains(&n.as_str())))
+            && !matches!(&lhs.kind, ExprKind::Call { .. })
+            && let Some(flip) = match op {
+                BinOp::Lt => Some(BinOp::Gt),
+                BinOp::Le => Some(BinOp::Ge),
+                BinOp::Gt => Some(BinOp::Lt),
+                BinOp::Ge => Some(BinOp::Le),
+                BinOp::Eq | BinOp::Ne => Some(*op),
+                _ => None,
+            }
+        {
+            let turned = Expr { kind: ExprKind::Binary { op: flip, lhs: rhs.clone(), rhs: lhs.clone() }, span: e.span };
+            return CheckReport { text, ..self.check(&turned) };
+        }
         // A measure compared with a value: `min_wall(box) >= 1.6`, `volume(mug.cavity) >= 350 ml`.
         if let ExprKind::Binary { op, lhs, rhs } = &e.kind
             && let ExprKind::Call { callee, args } = &lhs.kind
@@ -167,6 +183,18 @@ impl Ev {
                 Ok(m) => m,
                 Err(why) => return CheckReport { text, pass: None, detail: why, look: None },
             };
+            // A feature made several times: every copy must pass, the worst one is shown.
+            let mut copies_note = String::new();
+            let v = match self.copy_values(n, args).filter(|_| !posed) {
+                Some(vals) => {
+                    let r = self.eval(rhs, None, false).ok();
+                    let fails = |x: f64| r.clone().is_some_and(|r| matches!(binary(*op, Value::Num(x, Some(dim)), r, e.span), Ok(Value::Bool(false))));
+                    let (x, words) = Self::decisive_copy(n, &vals, fails, *op);
+                    copies_note = words;
+                    x
+                }
+                None => v,
+            };
             let shown = if posed {
                 format!("{} is {}{how}", check_text(lhs), panda_lang::units::show(v, dim))
             } else if n == "stackup" || n == "stackup_rss" {
@@ -196,7 +224,7 @@ impl Ev {
             } else if dim == Dim::VOLUME {
                 format!("{} is {} mm³ ({} ml){}", check_text(lhs), trim(v.round()), trim((v / 100.0).round() / 10.0), if n == "volume" { self.measure_volume_note(args) } else { String::new() })
             } else {
-                format!("{} is {}{}", check_text(lhs), panda_lang::units::show(v, dim), self.measure_copies_note(n, args))
+                format!("{} is {}{copies_note}", check_text(lhs), panda_lang::units::show(v, dim))
             };
             return match self.eval(rhs, None, false).and_then(|r| binary(*op, Value::Num(v, Some(dim)), r, e.span)) {
                 Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: shown, look: None },
