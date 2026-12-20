@@ -127,10 +127,14 @@ pub fn corpus(root: &Path) -> Vec<String> {
     out
 }
 
-/// CPU time (user + system) used so far by this process (`children: false`) or by the child
-/// processes it has waited for (`children: true`), in ms; `None` where it cannot be read.
+/// CPU time (user + system) used so far by this thread (`children: false`; Linux only) or by
+/// the child processes this process has waited for (`children: true`), in ms; `None` where it
+/// cannot be read.
 #[cfg(unix)]
 pub fn cpu_ms(children: bool) -> Option<f64> {
+    if !children && !cfg!(target_os = "linux") {
+        return None;
+    }
     #[repr(C)]
     struct Timeval {
         sec: i64,
@@ -146,10 +150,10 @@ pub fn cpu_ms(children: bool) -> Option<f64> {
         fn getrusage(who: i32, usage: *mut Rusage) -> i32;
     }
     let mut r = Rusage { utime: Timeval { sec: 0, usec: 0 }, stime: Timeval { sec: 0, usec: 0 }, rest: [0; 32] };
-    // RUSAGE_SELF = 0, RUSAGE_CHILDREN = -1.
+    // RUSAGE_CHILDREN = -1, RUSAGE_THREAD = 1 (Linux).
     // SAFETY: getrusage writes one `struct rusage` (two timevals then longs, smaller than
     // `Rusage`) into memory we own.
-    let ok = unsafe { getrusage(if children { -1 } else { 0 }, &mut r) } == 0;
+    let ok = unsafe { getrusage(if children { -1 } else { 1 }, &mut r) } == 0;
     let ms = |t: &Timeval| t.sec as f64 * 1e3 + t.usec as f64 * 1e-3;
     ok.then(|| ms(&r.utime) + ms(&r.stime))
 }
