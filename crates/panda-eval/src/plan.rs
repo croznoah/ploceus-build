@@ -46,6 +46,9 @@ pub(crate) struct Solid {
     /// The shell of each triangle, and the shells that are sealed hollows (facing inward).
     tri_shell: Vec<u32>,
     voids: Vec<u32>,
+    /// A reference that goes on past the model along this axis (`endless: y`): nothing comes
+    /// off its end that way.
+    pub endless: Option<usize>,
 }
 
 impl Solid {
@@ -116,7 +119,7 @@ impl Solid {
             *vol.entry(*sh).or_default() += a.dot(b2.cross(c)) / 6.0;
         }
         let voids: Vec<u32> = vol.into_iter().filter(|(_, v)| *v < 0.0).map(|(k, _)| k).collect();
-        Some(Solid { name: pm.name.clone(), bvh: Bvh::new(m), normals, samples, sample_tri, tri_feature, lo, hi, centre, axes, tri_shell, voids })
+        Some(Solid { name: pm.name.clone(), bvh: Bvh::new(m), normals, samples, sample_tri, tri_feature, lo, hi, centre, axes, tri_shell, voids, endless: None })
     }
 
     /// Whether point `p` is inside one of its sealed hollows (a ray from it crosses that
@@ -199,6 +202,14 @@ fn free_run_w(m: &Solid, p: &Pose, obs: &[&Solid], d: Vec3, work: &AtomicU64) ->
     let dl = mtv(&p.r, -d);
     for o in obs {
         let obox = (o.lo, o.hi);
+        // An endless reference: around it, the part slides along it no further than its
+        // modelled end, so it never comes off that end.
+        if let Some(t) = endless_end(o, mbox, d)
+            && t < best.t
+        {
+            let w = if d[o.endless.unwrap_or(0)] > 0.0 { o.hi } else { o.lo };
+            best = Stop { t, what: Some((format!("{} (endless along {})", o.name, AXES[o.endless.unwrap_or(0)]), w)), own: None };
+        }
         for (si, s) in m.samples.iter().enumerate() {
             let w = p.point(*s);
             if !reaches(w, d, obox, best.t) {
@@ -620,6 +631,93 @@ fn plan_with(m: &Solid, obs: &[&Solid], depth: usize, work: &AtomicU64, limit: f
     Plan { path: None, poses, ms: t0.elapsed().as_secs_f64() * 1e3, out_of_time: false, blocked, rays: work.load(Ordering::Relaxed) }
 }
 
+const AXES: [&str; 3] = ["x", "y", "z"];
+
+/// For an endless reference `o`: how far the box `mbox` can move along `d` (with a part along
+/// its axis) while around `o` (overlapping it across its axis): not at all, as it never comes
+/// off the end; none when it is not around it.
+fn endless_end(o: &Solid, mbox: (Vec3, Vec3), d: Vec3) -> Option<f64> {
+    let a = o.endless?;
+    if d[a].abs() < 1e-9 {
+        return None;
+    }
+    // Sideways: when the boxes stop overlapping across the axis.
+    let mut side = f64::INFINITY;
+    for k in (0..3).filter(|&k| k != a) {
+        if mbox.0[k] >= o.hi[k] - 1e-6 || mbox.1[k] <= o.lo[k] + 1e-6 {
+            return None;
+        }
+        let t = if d[k] > 1e-9 {
+            (o.hi[k] - mbox.0[k]) / d[k]
+        } else if d[k] < -1e-9 {
+            (o.lo[k] - mbox.1[k]) / d[k]
+        } else {
+            f64::INFINITY
+        };
+        side = side.min(t);
+    }
+    // Along it nothing changes (it is the same all the way along), so the search does not
+    // slide that way: only a move that leaves it sideways goes anywhere.
+    (side > 1e-6).then_some(0.0)
+}
+
+/// The pose after a move.
+fn after(p: &Pose, mv: &Move) -> Pose {
+    match mv {
+        Move::Slide { d, s } | Move::Out { d, s } => Pose { t: p.t + *d * *s, ..*p },
+        Move::Turn { k, pivot, angle } => turned(p, *k, *pivot, *angle),
+    }
+}
+
+/// A way out that goes off the end of a long reference (a cable bundle or a rod modelled as a
+/// finite stretch, its features running along the move) from around it: the reference, its
+/// length that way and the axis. Real ones usually go on, so the way is not there.
+fn off_the_end(m: &Solid, obs: &[&Solid], path: &[Move], refs: &[&PartModel]) -> Option<(String, f64, usize)> {
+    let mut pose = Pose::at(m.centre);
+    for mv in path {
+        let before = m.posed_box(&pose);
+        let next = after(&pose, mv);
+        if let Move::Slide { d, .. } | Move::Out { d, .. } = mv
+            && let Some(a) = (0..3).find(|&a| d[a].abs() > 1.0 - 1e-6)
+        {
+            let now = m.posed_box(&next);
+            for o in obs.iter().filter(|o| o.endless.is_none() && refs.iter().any(|r| r.name == o.name && (r.reference || r.fixed))) {
+                let along = o.axes.iter().any(|(_, ax)| ax.try_normalized().is_some_and(|ax| ax[a].abs() > 1.0 - 1e-6));
+                let around = (0..3).filter(|&k| k != a).all(|k| before.0[k] < o.hi[k] - 1e-6 && before.1[k] > o.lo[k] + 1e-6) && before.0[a] < o.hi[a] && before.1[a] > o.lo[a];
+                let past = if d[a] > 0.0 { now.0[a] >= o.hi[a] - 1e-3 } else { now.1[a] <= o.lo[a] + 1e-3 };
+                if along && around && past {
+                    return Some((o.name.clone(), o.hi[a] - o.lo[a], a));
+                }
+            }
+        }
+        pose = next;
+    }
+    None
+}
+
+/// `part cables reference endless: y`: the axis a reference goes on along past the model.
+pub(crate) fn read_endless(ev: &mut Ev, p: &panda_lang::ast::Part, pm: &PartModel) {
+    let Some((k, v)) = p.modifiers.iter().find(|(k, _)| k.name == "endless") else { return };
+    let name = &p.name.name;
+    let Some(a) = v.as_ref().and_then(|v| AXES.iter().position(|x| *x == v.name.trim_start_matches(['+', '-']))) else {
+        ev.diags.push(
+            panda_lang::Diag::error("E0584", "`endless` takes the axis the part goes on along past the model: `endless: y`", k.span)
+                .path(name.clone())
+                .fix(format!("`part {name} reference endless: y {{` (x, y or z: the way a cable bundle, pipe or rail runs on)")),
+        );
+        return;
+    };
+    if !pm.reference && !pm.fixed {
+        ev.diags.push(
+            panda_lang::Diag::error("E0585", format!("`{name}` is endless, but it is a made part: only a reference (or fixed) part stands for something that goes on past the model"), k.span)
+                .path(name.clone())
+                .fix(format!("`part {name} reference endless: {} {{`", AXES[a])),
+        );
+        return;
+    }
+    ev.endless.insert(name.clone(), a);
+}
+
 /// The time budget a check gives (`budget: 3 s`), in ms.
 pub(crate) fn budget_arg(ev: &Ev, args: &[Arg], default_ms: f64) -> Result<f64, String> {
     let Some(a) = args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "budget")) else { return Ok(default_ms) };
@@ -653,7 +751,14 @@ pub(crate) fn check_assembles(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, St
     let others: Vec<&PartModel> = if names.len() > 1 { names[1..].iter().map(|n| part(n)).collect::<Result<_, _>>()? } else { ev.parts.iter().filter(|p| p.name != *first && p.body.is_some()).collect() };
     let budget = budget_arg(ev, args, 1500.0)?;
     let m = Solid::new(mover).ok_or_else(|| format!("`{first}` did not build"))?;
-    let obs: Vec<Solid> = others.iter().filter_map(|p| Solid::new(p)).collect();
+    let obs: Vec<Solid> = others
+        .iter()
+        .filter_map(|p| {
+            let mut s = Solid::new(p)?;
+            s.endless = ev.endless.get(&p.name).copied();
+            Some(s)
+        })
+        .collect();
     if obs.is_empty() {
         return Ok((Some(true), format!("nothing else is modelled for `{first}` to go past")));
     }
@@ -667,7 +772,16 @@ pub(crate) fn check_assembles(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, St
     let stats = format!("{} poses in {} ms", p.poses, p.ms.round());
     if let (Some(w), Some(o)) = (p.way_in(), p.way_out()) {
         let n = p.path.as_ref().map_or(0, |x| x.len());
-        return Ok((Some(true), format!("`{first}` goes into place past {what} in {n} move{}: {w}. (Out: {o}; searched {stats})", if n == 1 { "" } else { "s" })));
+        // Off the end of a long reference: real bundles, pipes and rails usually go on.
+        let end = p.path.as_ref().and_then(|path| off_the_end(&m, &refs, path, &others)).map_or(String::new(), |(o, len, a)| {
+            format!(
+                " It gets there by going past the end of `{o}` ({} mm along {}). If `{o}` goes on past the model (a cable bundle, a pipe, a rail), mark it `part {o} reference endless: {}`: the check then needs a way on from the side",
+                trim(r2(len)),
+                AXES[a],
+                AXES[a]
+            )
+        });
+        return Ok((Some(true), format!("`{first}` goes into place past {what} in {n} move{}: {w}. (Out: {o}; searched {stats}){end}", if n == 1 { "" } else { "s" })));
     }
     // Every straight way out, and what stops it.
     let mut stops: Vec<String> = p.blocked.iter().take(6).map(|(d, s)| match &s.what {

@@ -346,9 +346,9 @@ impl Parser {
                     .fix(format!("write `part {} reference {{ body = std.nema17() at … }}`", name.name)));
             }
             let key = self.ident("`{` to start the part's features")?;
-            if !matches!(key.name.as_str(), "reference" | "fixed" | "material" | "print" | "dropped" | "color" | "colour") {
+            if !matches!(key.name.as_str(), "reference" | "fixed" | "material" | "print" | "dropped" | "color" | "colour" | "endless") {
                 return Err(Diag::error("E0108", format!("`{}` is not something a part can be", key.name), key.span)
-                    .fix("after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material PETG`, `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest) and `color \"#e8823a\"` (how it is drawn): `part phone reference dropped {`, `part box material PETG color \"#e8823a\" {`"));
+                    .fix("after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material PETG`, `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest) and `color \"#e8823a\"` (how it is drawn) and `endless: y` (a reference that goes on past the model along y, like a cable bundle or a rail): `part phone reference dropped {`, `part box material PETG color \"#e8823a\" {`"));
             }
             let value = if matches!(key.name.as_str(), "color" | "colour") {
                 // `color "#e8823a"`: how the part is drawn (and exported). Parts without one
