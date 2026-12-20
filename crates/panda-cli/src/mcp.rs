@@ -138,6 +138,7 @@ fn tool() -> Json {
                         ("view", obj(vec![("type", s("string")), ("enum", Json::Arr(views)), ("description", s("one large view instead of four"))])),
                         ("highlight", prop("string", "features to colour orange, comma separated, e.g. 'vents,posts'")),
                         ("part", prop("string", "draw only this part")),
+                        ("detail", prop("string", "a long digest is summarised to fit its budget: name what to show whole, comma separated: a part, part.feature, a code like W0530, 'notes', or 'all'")),
                         ("apart", prop("boolean", "lay the parts side by side instead of assembled")),
                         ("pose", prop("string", "draw jointed parts moved, e.g. \"lid=90,drawer=40\" (degrees for a hinge, mm for a slide)")),
                     ]),
@@ -184,6 +185,9 @@ fn build(args: &Json, panda: &Path) -> Result<Vec<Json>, String> {
     if args.get("apart").is_some_and(Json::truthy) {
         cmd.push("--apart".into());
     }
+    if let Some(v) = args.get("detail").filter(|v| v.truthy()) {
+        cmd.extend(["--detail".into(), v.py_str()]);
+    }
     if let Some(v) = args.get("pose").filter(|v| v.truthy()) {
         cmd.extend(["--pose".into(), v.py_str()]);
     }
@@ -225,7 +229,9 @@ fn key_of(file: &str) -> PathBuf {
 fn problem_key(line: &str) -> String {
     let mut out = String::new();
     let mut in_num = false;
-    for c in line.chars() {
+    // Only the start of the line: a digest over its budget cuts a late warning's line after
+    // about 180 characters (`panda_eval::budget`), and it is the same problem either way.
+    for c in line.chars().take(150) {
         if c.is_ascii_digit() || (in_num && c == '.') {
             if !in_num {
                 out.push('#');

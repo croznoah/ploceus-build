@@ -461,6 +461,20 @@ impl Ev {
             a.finish(&["along"])?;
             return Ok(Value::Edges(vec![EdgeSel { a: face_sel(&b, ms)?, b: None, along, planes: vec![] }]));
         }
+        // `body.top.piece(+x)`: one piece of a face that a later feature split (see `refs`).
+        if m == "piece"
+            && let Value::Faces(pr, name, roles) = &b
+        {
+            let label = match args {
+                [a] => match self.eval(&a.value, cur, false)? {
+                    Value::Dir(d) => d,
+                    Value::Num(i, None) if i >= 1.0 && i.fract() == 0.0 => format!("{i}"),
+                    v => return Err(err("E0545", format!("`piece(…)` takes a direction like +x or a piece number, got {}", v.describe()), a.value.span)),
+                },
+                _ => return Err(err("E0545", "`piece(…)` takes one direction like +x, or a piece number", ms)),
+            };
+            return Ok(Value::Faces(*pr, name.clone(), roles.iter().map(|r| crate::refs::piece_role(r, &label)).collect()));
+        }
         let Value::Feature(pr, name) = b else {
             return Err(err("E0311", format!("{} has no `.{m}(…)`", b.describe()), ms));
         };
@@ -802,6 +816,9 @@ impl Ev {
 fn face_sel(v: &Value, s: Span) -> R<Vec<FaceSel>> {
     match v {
         Value::Feature(PartRef::Current, n) => Ok(vec![FaceSel::of(n, None)]),
+        Value::Faces(PartRef::Current, n, r) if r.iter().any(|x| crate::refs::split_role(x).1.is_some()) => Err(Fail::D(
+            Diag::error("E0545", format!("`{n}.{}.piece(…)` picks where a feature stands; edges are picked from the whole face", crate::refs::split_role(&r[0]).0), s).fix(format!("write `{n}.{}.edges`", crate::refs::split_role(&r[0]).0)),
+        )),
         Value::Faces(PartRef::Current, n, r) => Ok(vec![FaceSel::of(n, Some(r.clone()))]),
         Value::List(xs) => {
             let mut out = Vec::new();

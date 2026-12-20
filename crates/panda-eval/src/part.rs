@@ -137,21 +137,35 @@ impl Ev {
             let path = format!("{}.{}", part_name, f.name.name);
             pm.last_extent = None;
             pm.last_volume = None;
-            // Hang protection: every line has a time budget; one that runs out is refused as a
-            // whole (the part is left as it was before the line), saying where it stopped.
-            let before = pm.clone();
-            let (res, stop) = panda_kernel::budget::within(panda_kernel::budget::feature_limit(), || self.feature(pm, f));
-            let res = match stop {
-                None => res,
-                Some(stop) => {
-                    *pm = before;
-                    pm.last_extent = None;
-                    pm.last_volume = None;
-                    let summary = match res { Ok(s) | Err((s, _)) => s };
-                    Err((summary, Fail::D(crate::validate::over_budget(&f.name.name, &stop, f.span))))
+            // The part's body failed: what cuts, rounds or shells it is downstream of that
+            // failure (skipped, not a second error); a shape added on its own still builds.
+            let orphan = pm.body.is_none() && !pm.failed.is_empty() && !matches!(&f.op, FeatureOp::Shape { mode: Mode::Base | Mode::Add, .. });
+            let result = if orphan {
+                let label = match &f.op {
+                    FeatureOp::Dress { kind, .. } => kind.name.clone(),
+                    FeatureOp::Shape { shape, .. } => match self.eval(shape, Some(pm), false) {
+                        Ok(Value::Shape(sh)) => sh.desc.clone(),
+                        _ => crate::expr::render(shape),
+                    },
+                };
+                Err((label, Fail::Cascade(pm.failed[0].clone())))
+            } else {
+                // Hang protection: every line has a time budget; one that runs out is refused as a
+                // whole (the part is left as it was before the line), saying where it stopped.
+                let before = pm.clone();
+                let (res, stop) = panda_kernel::budget::within(panda_kernel::budget::feature_limit(), || self.feature(pm, f));
+                match stop {
+                    None => res,
+                    Some(stop) => {
+                        *pm = before;
+                        pm.last_extent = None;
+                        pm.last_volume = None;
+                        let summary = match res { Ok(s) | Err((s, _)) => s };
+                        Err((summary, Fail::D(crate::validate::over_budget(&f.name.name, &stop, f.span))))
+                    }
                 }
             };
-            let (summary, status) = match res {
+            let (summary, status) = match result {
                 Ok(s) => (s, Status::Ok),
                 Err((summary, Fail::Cascade(dep))) => {
                     pm.failed.push(f.name.name.clone());
@@ -315,6 +329,10 @@ impl Ev {
                     .path(format!("{}.{name}", pm.name))
                     .fix("place it on a face with `on …` (and `at …`), or give its point with `at {x: …, y: …, z: …}`"),
             );
+        }
+        // A face split by a later feature, used with no point: refuse rather than stand in the gap.
+        if at.is_none() && let Some((v, s)) = &on {
+            self.split_refusal(pm, v, *s)?;
         }
         // Where: one placement per face instance named by `on` (or the part origin).
         let mut targets: Vec<Placed> = Vec::new();
@@ -2304,8 +2322,8 @@ impl Ev {
         let Some(roles) = &fs.roles else { return Ok(()) };
         let fi = pm.feats.iter().find(|f| f.name == fs.feature).expect("resolved feature");
         let known: Vec<&str> = fi.instances[0].faces.iter().map(|(r, _)| r.as_str()).collect();
-        for role in roles {
-            if !known.contains(&role.as_str()) {
+        for role in roles.iter().map(|r| crate::refs::split_role(r).0) {
+            if !known.contains(&role) {
                 let d = Diag::error("E0514", format!("`{}` has no face `{role}`", fs.feature), s);
                 return Err(Fail::D(match axis_role_hint(role, &fi.instances[0].faces) {
                     Some((x, dir)) => d.fix(format!("did you mean `{}.{x}`? (it faces {dir})", fs.feature)),
@@ -2364,7 +2382,10 @@ impl Ev {
         let fi = pm.feats.iter().find(|f| f.name == base).expect("resolved feature");
         let body = pm.body.as_ref();
         let mut out = Vec::new();
-        for role in roles {
+        for written_role in roles {
+            // `body.top.piece(+x)`: one piece of a face a later feature split (see `refs`).
+            let (role, piece) = crate::refs::split_role(written_role);
+            let role = &role.to_string();
             let known: Vec<&str> = fi.instances[0].faces.iter().map(|(r, _)| r.as_str()).collect();
             if !known.contains(&role.as_str()) {
                 let d = Diag::error("E0514", format!("`{feat}` has no face `{role}`"), s);
@@ -2386,11 +2407,17 @@ impl Ev {
                                 .fix(format!("`{feat}.top` is its far end; to work on the face below it, use the face `{feat}` was placed on")),
                         ));
                     }
-                    return Err(Fail::D(
-                        Diag::error("E0515", format!("face `{tag}` no longer exists"), s).fix("a later feature removed it; place this feature on a face that is still there"),
-                    ));
+                    let fp = inst.faces.iter().find(|(r, _)| r == role).and_then(|(_, p)| p.as_ref());
+                    return Err(Fail::D(Diag::error("E0515", format!("face `{tag}` no longer exists"), s).fix(crate::refs::gone_fix(body, fp))));
                 }
                 let (_, fp) = inst.faces.iter().find(|(r, _)| r == role).unwrap();
+                if let Some(label) = piece {
+                    let Some(fp) = fp else {
+                        return Err(Fail::D(Diag::error("E0545", format!("`{feat}.{role}` is curved: pieces are picked on flat faces"), s).fix(format!("write `on {feat}.{role}` with `at` a point on the part you mean"))));
+                    };
+                    out.push(Target::Flat(self.piece_target(body.expect("checked above"), &tag, fp, label, feat, s)?));
+                    continue;
+                }
                 match fp {
                     Some(fp) => out.push(Target::Flat(fp.clone())),
                     None => {
@@ -2595,7 +2622,7 @@ fn role_hint(role: &str, known: &[&str]) -> Option<String> {
 /// The same round face with its axis turned to point along +x, +y or +z (whichever it is
 /// closest to) and its frame's x on the first part axis across it, so angles read the same
 /// way whichever way the feature was built.
-fn canonical(rp: RoundPlace) -> RoundPlace {
+pub(crate) fn canonical(rp: RoundPlace) -> RoundPlace {
     let a = rp.axis.z;
     let big = if a.x.abs() >= a.y.abs() && a.x.abs() >= a.z.abs() { a.x } else if a.y.abs() >= a.z.abs() { a.y } else { a.z };
     let flip = big < 0.0;

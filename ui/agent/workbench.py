@@ -244,7 +244,7 @@ def _parse_parts(digest):
                 parts[cur] = "\n".join(buf)
             cur, buf = m.group(1), [line]
         elif cur is not None:
-            if re.match(r"^(checks|note:|warning\[|error\[|untested:|partial:|built in )", line):
+            if re.match(r"^(checks|note:|note\[|warning\[|error\[|untested:|partial:|built in )", line):
                 parts[cur] = "\n".join(buf)
                 cur, buf = None, []
             else:
@@ -274,11 +274,12 @@ def compact_digest(digest, prev_parts):
                 skip = False
             continue
         if in_part is not None:
-            if re.match(r"^(checks|note:|warning\[|error\[|untested:|partial:|built in )", line):
+            if re.match(r"^(checks|note:|note\[|warning\[|error\[|untested:|partial:|built in )", line):
                 in_part, skip = None, False
             elif skip:
                 continue
-        if line.startswith("note: checked: ") or line.startswith("note: bill of materials:") or line.startswith("Form (advisory)"):
+        # Notes read `note[N0100] checked: …` (older digests: `note: checked: …`).
+        if re.match(r"^note(\[N\d+\]|:) (checked|bill of materials):", line) or line.startswith("Form (advisory)"):
             continue
         out.append(line)
     return "\n".join(out), cur_parts
