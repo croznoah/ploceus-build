@@ -125,12 +125,12 @@ Every simulation reports in the digest (a number, where it peaks, pass or fail a
 ## 8. Printing, design side (no slicing)
 
 - [ ] `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` read by every check that depends on it (W0530 no longer assumes 0.4 mm)
-- [ ] Print orientation per part (`print: -y` or automatic, picked for supports, strength direction and bed area) and used by export
-- [ ] Overhang, bridge and unsupported-island analysis on the exact geometry, at the chosen orientation, with the faces named
-- [ ] Clearances and hole sizes from the printer and material (fits that work as printed)
-- [ ] First-layer checks: sharp bottom edges, elephant-foot-sensitive fits, small contact areas on the bed
-- [ ] Export: 3MF in print pose, parts laid out on one or more plates, per-part material and colour, the `single_solid` and manifold checks passing first
-- [ ] Material and mass estimate per part (no print-time estimate, which needs a slicer)
+- [x] Print orientation per part (`print: -y` or automatic, picked for supports, strength direction and bed area) and used by export
+- [ ] Overhang, bridge and unsupported-island analysis on the exact geometry, at the chosen orientation, with the faces named (done: analysis, faces named, a turn-the-part fix that builds; left: a concrete chamfer line for a ledge and a teardrop fix for level holes, which needs the teardrop shape from section 4)
+- [x] Clearances and hole sizes from the printer and material (fits that work as printed)
+- [x] First-layer checks: sharp bottom edges, elephant-foot-sensitive fits, small contact areas on the bed
+- [x] Export: 3MF in print pose, parts laid out on one or more plates, per-part material and colour, the `single_solid` and manifold checks passing first
+- [x] Material and mass estimate per part (no print-time estimate, which needs a slicer)
 
 ## 9. Agent loop
 
