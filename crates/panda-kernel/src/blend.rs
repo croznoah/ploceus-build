@@ -455,11 +455,13 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
     }
     let size = size.start;
     // A chamfer round a flat face's whole outline that turns sharp corners beside curved walls
-    // (a gear's bottom edges): one ruled loft (`outline_bevel`).
+    // (a gear's bottom edges): one ruled loft (`outline_bevel`). Where the loft cannot be built
+    // (a setback narrower than the size, as between a knurl's grooves), the edge-by-edge blend
+    // below may still build it, as it did before the loft existed.
     if kind == BlendKind::Chamfer
-        && let Some(r) = crate::outline_bevel::bevel(b, edges, size, feature)
+        && let Some(Ok(r)) = crate::outline_bevel::bevel(b, edges, size, feature)
     {
-        return r;
+        return Ok(r);
     }
     // An edge that runs into the sharp crease where two earlier blends meet (the mitre of a
     // rounded outline): its round runs on through them (below), unless the edge is curved,

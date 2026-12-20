@@ -74,7 +74,7 @@ new/spool_holder	corpus/new/spool_holder.panda	written for the corpus	bore=8:6..
 new/spray_nozzle	corpus/new/spray_nozzle.panda	written for the corpus	d_in=16:12..20,d_out=4:2..8,l=50:35..80	valid	1000	
 new/standoff	corpus/new/standoff.panda	written for the corpus	h=12:5..30,af=6:5..8	valid	1000	
 new/tablet_stand	corpus/new/tablet_stand.panda	written for the corpus	width=120:80..200,angle=65:55..75,cheek=90:70..120	valid	1000	
-new/text_label_near_edge	corpus/new/text_label_near_edge.panda	written for the corpus	label_y=7:6..7.5	invalid	1000	not exported: `plate` has a broken mesh: not closed: 3 mesh edges with a triangle on one side only (a hole in the surface), the first near (5.11, 9.06, 6) (face
+new/text_label_near_edge	corpus/new/text_label_near_edge.panda	written for the corpus	label_y=7:6..7.5	valid	1000	
 new/tool_holder	corpus/new/tool_holder.panda	written for the corpus	n=6:3..10,pitch=22:16..30,hole_d=9:6..14	valid	1000	
 new/toothbrush_holder	corpus/new/toothbrush_holder.panda	written for the corpus	n=3:1..5,pitch=25:20..35,h=60:40..90	valid	1000	
 new/vent_grille	corpus/new/vent_grille.panda	written for the corpus	d=100:70..150,slots=6:3..10,t=3:2..5	valid	1000	
@@ -605,7 +605,7 @@ runs/nb2/n-battery-box	corpus/runs/nb2/n-battery-box.panda	agent-eval/runs/nb2/n
 runs/nb2/n-fan-duct	corpus/runs/nb2/n-fan-duct.panda	agent-eval/runs/nb2/n-fan-duct.panda (claude-sonnet-5-5)	-	valid	10500	
 runs/nb2/n-rod-edit	corpus/runs/nb2/n-rod-edit.panda	agent-eval/runs/nb2/n-rod-edit.panda (claude-sonnet-5-5)	rod_d=32:10..40,reach=45:30..120	valid	1000	
 runs/nb2/n-tray-edit	corpus/runs/nb2/n-tray-edit.panda	agent-eval/runs/nb2/n-tray-edit.panda (claude-sonnet-5-5)	len=150:80..250,wid=90:50..150,ht=30:15..60,wall=2:1.2..4,foot_h=3:2..6,fit=0.3:0.2..0.5	valid	1000	
-runs/nb2/n-vibe-desk	corpus/runs/nb2/n-vibe-desk.panda	agent-eval/runs/nb2/n-vibe-desk.panda (claude-sonnet-5-5)	pad=80:78..90,lean=12:5..30	valid	2600	
+runs/nb2/n-vibe-desk	corpus/runs/nb2/n-vibe-desk.panda	agent-eval/runs/nb2/n-vibe-desk.panda (claude-sonnet-5-5)	pad=80:78..90,lean=12:5..30	valid	5600	
 runs/nb2/n-vibe-succulent	corpus/runs/nb2/n-vibe-succulent.panda	agent-eval/runs/nb2/n-vibe-succulent.panda (claude-sonnet-5-5)	-	valid	1300	
 runs/nb2/n-wallplate	corpus/runs/nb2/n-wallplate.panda	agent-eval/runs/nb2/n-wallplate.panda (claude-sonnet-5-5)	w=120:60..200,d=80:40..150,t=3:2..6,spacing=100:40..110	valid	1000	
 runs/nb20/n-charge-dock	corpus/runs/nb20/n-charge-dock.panda	agent-eval/runs/nb20/n-charge-dock.panda (claude-sonnet-5-5)	base_w=170:150..200,base_d=76:60..100,base_h=40:30..50	valid	1700	
@@ -1007,12 +1007,14 @@ examples/designs/terrace	examples/designs/terrace.panda	example	ph_w=75:72..76	v
 examples/designs/vent	examples/designs/vent.panda	example	length=44:30..52	valid	1000	
 examples/designs/vessel	examples/designs/vessel.panda	example	height=108:90..145	valid	7800	
 examples/dice_tower	examples/dice_tower.panda	example	w=50:40..80,h=150:100..200,wall=2.5:1.6..4,slope=35:25..50	valid	1000	
+examples/four_bar	examples/four_bar.panda	example	-	valid	1000	
 examples/gear_pair/gear_pair	examples/gear_pair/gear_pair.panda	example	z_small=20:12..60	valid	1000	
 examples/hinged_box	examples/hinged_box.panda	example	-	valid	1000	
 examples/knurled_knob	examples/knurled_knob.panda	example	-	valid	8700	
 examples/loaded_bracket	examples/loaded_bracket.panda	example	width=30:20..60,reach=60:40..120,plate_t=5:3..8	valid	1000	
-examples/mechanisms	examples/mechanisms.panda	example	-	invalid	4700	not exported: `spring` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (2.81, 54.89, 1.2) (by 0 mm) (faces of `sp`
+examples/mechanisms	examples/mechanisms.panda	example	-	valid	4000	
 examples/name_mug	examples/name_mug.panda	example	-	valid	1900	
+examples/optimize_hook	examples/optimize_hook.panda	example	arm_t=6:3..9,arm_w=10:6..14	valid	1000	
 examples/pcb_enclosure	examples/pcb_enclosure.panda	example	pcb_l=70:50..120,pcb_w=50:35..100,comp_h=20:12..40,wall=2.4:1.8..4,floor_t=2.4:1.8..4,lid_t=3.6:3.4..5.5,corner_r=4:2..6,standoff_h=6:3..10,clear_x=2.5:2.2..6,top_clear=2.6:1.5..8,boss=9.2:8.6..11,fit=0.3:0.25..0.5,vent_w=2.4:1.8..3.5,vent_pitch=6:4.5..9,side_vents=7:3..9,lid_vents=6:3..9,lip_t=1.8:1.2..3,lip_h=2:1.5..4,nut_roof=1.6:1.2..1.8	valid	2100	
 examples/pcb_enclosure/enclosure	examples/pcb_enclosure/enclosure.panda	example	-	valid	1900	
 examples/pegboard_hook	examples/pegboard_hook.panda	example	board_t=6:3..7,hole_d=6.35:5..7,pitch=25.4:25..26	valid	2200	

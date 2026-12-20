@@ -77,3 +77,14 @@ fn a_pocket_corner_radius_worked_out_to_zero_is_square() {
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
 }
+
+/// A chamfer round a knurled knob's top outline: the outline bevel (one ruled loft, for gear
+/// bottoms) takes outlines that turn sharp corners beside curved walls, and refused this one
+/// (the setback between 2 mm knurl grooves is narrower than twice the size). The edge-by-edge
+/// blend builds it, so a refusal from the loft falls back to it.
+#[test]
+fn a_knurled_knobs_top_chamfer_builds() {
+    let src = include_str!("../../../corpus/new/knob_d_shaft.panda");
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
+}

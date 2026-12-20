@@ -300,7 +300,7 @@ fn sharp_by_curved(b: &Body, f: FaceId, l: LoopId) -> bool {
 
 /// The chamfer of `size` round every loop of one flat face that `edges` take whole, where an
 /// outline turns a sharp corner beside a curved wall (else None: the edge-by-edge blend builds
-/// it). Some(Err) where this way does not build either.
+/// it). Some(Err) where this way does not build (the caller then tries the edge-by-edge blend).
 pub fn bevel(b: &Body, edges: &[EdgeId], size: f64, feature: &str) -> Option<Result<Body, KernelError>> {
     let (f, loops) = whole_loops(b, edges)?;
     if !loops.iter().any(|&l| sharp_by_curved(b, f, l)) {

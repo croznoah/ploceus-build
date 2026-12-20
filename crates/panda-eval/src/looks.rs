@@ -42,7 +42,7 @@ const NOUNS: &[&str] = &["styled", "themed", "theme", "resembles", "resemble", "
 /// shape ("L-shaped", "dome-shaped").
 const PLAIN_SHAPES: &[&str] = &[
     "box", "cone", "dome", "wedge", "ring", "disc", "disk", "cylinder", "tube", "bowl", "cup", "funnel", "hook", "bar", "rod", "plate", "square", "round", "oval", "rectangle", "rectangular",
-    "triangle", "triangular", "hexagon", "hex", "octagon", "cross", "spiral", "helix", "saddle", "channel", "trough", "pyramid", "prism", "sphere", "ball", "egg", "tear", "teardrop", "kidney", "pear", "stadium", "pill", "capsule", "obround", "lozenge", "puck", "drum", "barrel", "arc", "arch", "fork", "fan", "comb", "mushroom",
+    "triangle", "triangular", "hexagon", "hex", "octagon", "cross", "spiral", "helix", "saddle", "channel", "trough", "pyramid", "prism", "sphere", "ball", "egg", "tear", "teardrop", "kidney", "pear", "peanut", "bean", "stadium", "pill", "capsule", "obround", "lozenge", "puck", "drum", "barrel", "arc", "arch", "fork", "fan", "comb", "mushroom",
 ];
 /// Before "look", these make it a verb ("should look down onto the slots").
 const LOOK_VERB_BEFORE: &[&str] = &["should", "must", "will", "would", "could", "can", "to", "does", "do", "doesn't", "don't", "not", "may", "might", "and", "or", "i", "you", "we", "they", "it", "please"];
