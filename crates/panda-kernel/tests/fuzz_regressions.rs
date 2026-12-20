@@ -116,6 +116,8 @@ fn near_regressions() {
 /// spline form's curve flags for cases compared with their analytic twin.
 #[test]
 fn family_regressions() {
+    let v = |x, y, z| Vec3 { x, y, z };
+    let loft = |at: Vec3, h: f64, o0: (u8, f64, f64), o1: (u8, f64, f64)| Loft { at, h, outlines: [o0, o1, (0, 0.0, 0.0)], n: 2, smooth: false };
     let cases: Vec<TwinCase> = vec![
         ("splines 11", Blob { at: Vec3 { x: 1.6116818214603406, y: 2.88261940002727, z: 2.364840194818532 }, s: 1.4048793721144754, h: 12.993327577204047, k: 0 }, Blob { at: Vec3 { x: 5.451387282191966, y: -4.526154455889553, z: 3.981894544467454 }, s: 1.1630683513018263, h: 16.517563368550952, k: 0 }, None),
         ("splines 24", Blob { at: Vec3 { x: -2.597013968440582, y: 0.6848272567842395, z: -3.6692861499025753 }, s: 1.213257155909278, h: 12.55792730523405, k: 2 }, Blob { at: Vec3 { x: -4.518481058765929, y: -4.2583673670182325, z: -0.05895607413736936 }, s: 0.6195198514737738, h: 8.865752476871398, k: 0 }, None),
@@ -204,6 +206,17 @@ fn family_regressions() {
         // hole, and the gap test looked only inside each chord, not at the sample the hole
         // passes closest to (seed 0x42, PANDA_FUZZ=3000 near case 2305).
         ("near 0x42 2305", Cyl { at: Vec3 { x: 5.0, y: -2.5, z: 0.0 }, r: 3.0, h: 10.0 }, Ball { at: Vec3 { x: -0.9798175632887158, y: -2.8491158973518864, z: 5.0 }, r: 3.0 }, None),
+
+        // The fuzz.rs loft cases: a plane (or cylinder) face tangent to a ruled loft along a
+        // whole ruling. Refused with a 0.01 mm move that builds (`touch`), or as zero thickness.
+        ("loft 1354", Rounded { at: v(10.0, 10.0, 0.0), w: 20.0, d: 25.0, h: 15.0, r: 2.5 }, loft(v(2.5, 7.5, 0.0), 5.0, (2, 30.0, 5.0), (0, 20.0, 30.0)), None),
+        ("loft 2074", Rounded { at: v(-2.5, 2.5, -5.0), w: 15.0, d: 30.0, h: 20.0, r: 2.5 }, loft(v(2.5, 0.0, -5.0), 15.0, (2, 25.0, 10.0), (0, 10.0, 25.0)), None),
+        ("loft 2104", Slot { at: v(-2.5, -2.5, 0.0), l: 20.0, w: 5.0, h: 20.0 }, loft(v(5.0, -7.5, -5.0), 10.0, (0, 15.0, 15.0), (2, 15.0, 30.0)), None),
+        ("loft 2264", Rounded { at: v(-2.5, -7.5, 0.0), w: 10.0, d: 20.0, h: 20.0, r: 2.5 }, loft(v(-5.0, -2.5, 10.0), 10.0, (2, 10.0, 15.0), (1, 10.0, 10.0)), None),
+        ("loft 2355", Slot { at: v(0.0, -2.5, 2.5), l: 30.0, w: 10.0, h: 20.0 }, loft(v(10.0, -5.0, 0.0), 15.0, (2, 15.0, 20.0), (1, 5.0, 15.0)), None),
+        ("loft 2797", Rounded { at: v(-5.0, -2.5, 5.0), w: 15.0, d: 25.0, h: 10.0, r: 5.0 }, loft(v(-2.5, -5.0, 5.0), 15.0, (1, 20.0, 20.0), (2, 20.0, 20.0)), None),
+        ("loft 3711", Lying { at: v(5.0, 7.5, 5.0), r: 5.0, l: 25.0, along_y: false }, loft(v(2.5, 2.5, -5.0), 15.0, (0, 30.0, 10.0), (2, 30.0, 25.0)), None),
+        ("loft 3892", Lying { at: v(0.0, 0.0, 7.5), r: 7.5, l: 15.0, along_y: false }, loft(v(5.0, 7.5, -5.0), 15.0, (2, 25.0, 25.0), (1, 25.0, 5.0)), None),
     ];
     let failures = run_cases(&cases);
     assert!(failures.is_empty(), "{} failed:\n{}", failures.len(), failures.join("\n"));
@@ -247,10 +260,8 @@ fn run_cases(cases: &[TwinCase]) -> Vec<String> {
 
 /// Cases that still fail, kept so they are not lost: `cargo test --release -p panda-kernel
 /// --test fuzz_regressions -- --ignored`. Move each to the tests above once it passes.
-/// - The `fuzz.rs` loft cases (random_loft_booleans, PANDA_FUZZ=20000): a plane face tangent
-///   to a ruled loft along a whole ruling (a rect-to-circle loft whose circle touches the
-///   rect's side line), and lying cylinders crossing a loft's ruling; edges used by one
-///   coedge, or "edges cross without a shared vertex".
+/// - loft 768 (fuzz.rs random_loft_booleans, PANDA_FUZZ=20000): a hole in the union's mesh
+///   where a cylinder meets a rect-to-circle loft along a ruling.
 /// - loftloft 539: a hole in the mesh where a smooth loft's bottom cap meets the other loft's
 ///   side and a rounded corner (the B-rep is valid).
 /// - Cases from a nightly run at seed 0xd1ce: lofts and loft pairs (edges used once,
@@ -262,14 +273,6 @@ fn known_failures() {
     let loft = |at: Vec3, h: f64, o0: (u8, f64, f64), o1: (u8, f64, f64)| Loft { at, h, outlines: [o0, o1, (0, 0.0, 0.0)], n: 2, smooth: false };
     let cases: Vec<TwinCase> = vec![
         ("loft 768", Cyl { at: v(2.5, -5.0, 0.0), r: 5.0, h: 15.0 }, loft(v(2.5, -7.5, 5.0), 10.0, (2, 15.0, 20.0), (0, 5.0, 20.0)), None),
-        ("loft 1354", Rounded { at: v(10.0, 10.0, 0.0), w: 20.0, d: 25.0, h: 15.0, r: 2.5 }, loft(v(2.5, 7.5, 0.0), 5.0, (2, 30.0, 5.0), (0, 20.0, 30.0)), None),
-        ("loft 2074", Rounded { at: v(-2.5, 2.5, -5.0), w: 15.0, d: 30.0, h: 20.0, r: 2.5 }, loft(v(2.5, 0.0, -5.0), 15.0, (2, 25.0, 10.0), (0, 10.0, 25.0)), None),
-        ("loft 2104", Slot { at: v(-2.5, -2.5, 0.0), l: 20.0, w: 5.0, h: 20.0 }, loft(v(5.0, -7.5, -5.0), 10.0, (0, 15.0, 15.0), (2, 15.0, 30.0)), None),
-        ("loft 2264", Rounded { at: v(-2.5, -7.5, 0.0), w: 10.0, d: 20.0, h: 20.0, r: 2.5 }, loft(v(-5.0, -2.5, 10.0), 10.0, (2, 10.0, 15.0), (1, 10.0, 10.0)), None),
-        ("loft 2355", Slot { at: v(0.0, -2.5, 2.5), l: 30.0, w: 10.0, h: 20.0 }, loft(v(10.0, -5.0, 0.0), 15.0, (2, 15.0, 20.0), (1, 5.0, 15.0)), None),
-        ("loft 2797", Rounded { at: v(-5.0, -2.5, 5.0), w: 15.0, d: 25.0, h: 10.0, r: 5.0 }, loft(v(-2.5, -5.0, 5.0), 15.0, (1, 20.0, 20.0), (2, 20.0, 20.0)), None),
-        ("loft 3711", Lying { at: v(5.0, 7.5, 5.0), r: 5.0, l: 25.0, along_y: false }, loft(v(2.5, 2.5, -5.0), 15.0, (0, 30.0, 10.0), (2, 30.0, 25.0)), None),
-        ("loft 3892", Lying { at: v(0.0, 0.0, 7.5), r: 7.5, l: 15.0, along_y: false }, loft(v(5.0, 7.5, -5.0), 15.0, (2, 25.0, 25.0), (1, 25.0, 5.0)), None),
         ("loftloft 539", Loft { at: Vec3 { x: -9.77550854627902, y: -1.7575369800298957, z: 14.021871883589947 }, h: 5.0, outlines: [(1, 20.0, 10.0), (2, 5.0, 30.0), (2, 20.0, 25.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: -6.422980147042443, y: 0.4039117128302807, z: 8.549415790401063 }, h: 10.0, outlines: [(2, 30.0, 30.0), (1, 25.0, 5.0), (1, 5.0, 10.0)], n: 3, smooth: true }, None),
         // From a fuzz_nightly run, --ops 9000 --seed 0xd1ce (replay with --case family:index).
         // Union: could not rebuild face b.bottom: edges cross without a shared vertex near Vec3 { x: -2.878829252754432,

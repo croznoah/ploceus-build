@@ -37,6 +37,7 @@ pub mod sweep;
 pub mod text;
 pub mod threemf;
 pub mod topo;
+pub mod touch;
 pub mod uvpoly;
 pub mod validate;
 
