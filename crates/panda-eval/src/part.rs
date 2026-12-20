@@ -1889,14 +1889,22 @@ impl Ev {
                 ));
                 Fail::D(d)
             } else if let Some((face, wide)) = e.message.rsplit_once(": ").and_then(|(_, t)| t.strip_suffix(" mm wide there")).and_then(|t| t.split_once(" is only "))
-                && let Some(earlier) = narrowed_by(body, face, &ids, &blends_before, name, size_mm)
+                && let Some((earlier, corner)) = narrowed_by(body, face, &ids, &blends_before, name, size_mm)
             {
-                // An earlier blend at the same corner left the face narrow: one at a time, the
-                // second has no room; together they turn the corner as one.
                 let head = e.message.rsplit_once(": ").map_or(e.message.as_str(), |(h, _)| h);
-                Fail::D(Diag::error("E0520", format!("{head}: `{earlier}` already cut into {face} at this corner, leaving it only {wide} mm wide there"), span).fix(format!(
-                    "`{earlier}` and this {kind} meet at the corner, and made one after the other the second has no room: {kind} both sets of edges in one {kind}, {}", crate::fixes::BOTH_LINES
-                )))
+                if corner {
+                    // An earlier blend at the same corner left the face narrow: one at a time,
+                    // the second has no room; together they turn the corner as one.
+                    Fail::D(Diag::error("E0520", format!("{head}: `{earlier}` already cut into {face} at this corner, leaving it only {wide} mm wide there"), span).fix(format!(
+                        "`{earlier}` and this {kind} {MEET_AT_CORNER}: {kind} both sets of edges in one {kind}, at one size"
+                    )))
+                } else {
+                    // Along the same face from its other side: together they need more than
+                    // the face is wide, however they are made.
+                    Fail::D(Diag::error("E0520", format!("{head}: `{earlier}` already cut into {face} along this edge, leaving it only {wide} mm wide there"), span).fix(format!(
+                        "`{earlier}` and this {kind} both cut into {face} and together need more than it is wide: make one of them smaller, or make {face} wider"
+                    )))
+                }
             } else {
                 kernel(e, span)
             }
@@ -3994,7 +4002,40 @@ fn point_in(m: &str) -> Option<Vec3> {
 
 /// The earlier round or chamfer (one of `blends`, not `name`) whose faces border the face
 /// tagged `face` near the ends of the edges being blended: the one that narrowed it there.
-fn narrowed_by(b: &Body, face: &str, ids: &[panda_kernel::EdgeId], blends: &[String], name: &str, size: f64) -> Option<String> {
+/// With whether it meets them only at a corner (`true`), or runs along beside them too (a
+/// chamfer on the opposite edge of a thin face, `false`: then together they need more than
+/// the face has, and making both in one line does not help).
+fn narrowed_by(b: &Body, face: &str, ids: &[panda_kernel::EdgeId], blends: &[String], name: &str, size: f64) -> Option<(String, bool)> {
+    let found = narrowed_by_feature(b, face, ids, blends, name, size)?;
+    let reach = 2.0 * size + 0.5;
+    let seg = |p: Vec3, a: Vec3, q: Vec3| {
+        let ab = q - a;
+        let l2 = ab.dot(ab);
+        let t = if l2 > 1e-18 { ((p - a).dot(ab) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        p.distance(a + ab * t)
+    };
+    // The blended edges' middles, away from their ends.
+    let mids: Vec<Vec3> = ids
+        .iter()
+        .filter(|e| {
+            let e = &b.edges[e.ix()];
+            b.vertices[e.start.ix()].point.distance(b.vertices[e.end.ix()].point) > 2.0 * reach
+        })
+        .map(|e| {
+            let e = &b.edges[e.ix()];
+            (b.vertices[e.start.ix()].point + b.vertices[e.end.ix()].point) * 0.5
+        })
+        .collect();
+    let beside = b.edges.iter().enumerate().any(|(i, e)| {
+        let fs = b.edge_faces(panda_kernel::EdgeId(i as u32));
+        fs.iter().any(|f| b.faces[f.ix()].tag.to_string() == face)
+            && fs.iter().any(|f| b.faces[f.ix()].tag.feature == found)
+            && mids.iter().any(|m| seg(*m, b.vertices[e.start.ix()].point, b.vertices[e.end.ix()].point) <= reach)
+    });
+    Some((found, !beside))
+}
+
+fn narrowed_by_feature(b: &Body, face: &str, ids: &[panda_kernel::EdgeId], blends: &[String], name: &str, size: f64) -> Option<String> {
     let ends: Vec<Vec3> = ids.iter().flat_map(|e| [b.edges[e.ix()].start, b.edges[e.ix()].end]).map(|v| b.vertices[v.ix()].point).collect();
     let reach = 2.0 * size + 0.5;
     let mut best: Option<(f64, String)> = None;
@@ -4017,21 +4058,26 @@ fn narrowed_by(b: &Body, face: &str, ids: &[panda_kernel::EdgeId], blends: &[Str
     best.map(|(_, f)| f)
 }
 
-/// For an E0520 that `narrowed_by` blamed on an earlier blend (its fix ends with
-/// [`crate::fixes::BOTH_LINES`]): the one line that makes both, put after the fix, when both
-/// are the same kind and size with no clauses (`foot = chamfer edges(seat.side(-x), [seat, lip]) 0.4`).
+/// What an E0520 that `narrowed_by` blamed on an earlier blend at the same corner says.
+const MEET_AT_CORNER: &str = "meet at the corner, and made one after the other the second has no room";
+
+/// For an E0520 that `narrowed_by` blamed on an earlier blend at the same corner: the one line
+/// that makes both, put after the fix ([`crate::fixes::BOTH_LINES`]), when both are the same
+/// kind with no clauses (`foot = chamfer edges(seat.side(-x), [seat, lip]) 0.4`), at the
+/// earlier one's size. Otherwise the fix stays as it is, in words.
 fn merge_blend_fix(d: &mut Diag, p: &Part, i: usize) {
     use panda_lang::ast::Expr;
     let Some(fix) = d.fix.as_mut() else { return };
-    if d.code != "E0520" || !fix.ends_with(crate::fixes::BOTH_LINES) || d.path.as_deref() != Some(&format!("{}.{}", p.name.name, p.features[i].name.name)) {
+    if d.code != "E0520" || !fix.contains(MEET_AT_CORNER) || !fix.ends_with("at one size") || d.path.as_deref() != Some(&format!("{}.{}", p.name.name, p.features[i].name.name)) {
         return;
     }
     let Some(earlier) = fix.strip_prefix('`').and_then(|r| r.split_once('`')).map(|(n, _)| n.to_string()) else { return };
     let FeatureOp::Dress { kind: k2, edges: e2, size: s2, clauses: c2 } = &p.features[i].op else { return };
     let Some(FeatureOp::Dress { kind: k1, edges: e1, size: s1, clauses: c1 }) = p.features[..i].iter().find(|f| f.name.name == earlier).map(|f| &f.op) else { return };
-    if k1.name != k2.name || crate::expr::render(s1) != crate::expr::render(s2) || !c1.is_empty() || !c2.is_empty() {
+    if k1.name != k2.name || !c1.is_empty() || !c2.is_empty() {
         return;
     }
+    let same = crate::expr::render(s1) == crate::expr::render(s2);
     let items = |e: &Expr| -> Vec<String> {
         match &e.kind {
             ExprKind::List(v) => v.iter().map(crate::expr::render).collect(),
@@ -4054,7 +4100,8 @@ fn merge_blend_fix(d: &mut Diag, p: &Part, i: usize) {
             format!("[{}]", a.join(", "))
         }
     };
-    fix.push_str(&format!(": `{earlier} = {} {both} {}`", k1.name, crate::expr::render(s1)));
+    let whose = if same { String::new() } else { format!(" (`{earlier}`'s)") };
+    fix.push_str(&format!("{whose}, {}: `{earlier} = {} {both} {}`", crate::fixes::BOTH_LINES, k1.name, crate::expr::render(s1)));
 }
 
 /// A feature other than `mine` with an edge within `reach` of `q`: the nearest one.
