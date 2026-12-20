@@ -112,7 +112,9 @@ pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
             Item::Check { expr, .. } | Item::Require { expr, .. } => check_expr(expr, &values, &globals, &mut diags, None),
             Item::Assembly { lines, .. } => {
                 for l in lines {
-                    if !matches!(globals.get(&l.subject.name), Some((Kind::Part, _))) {
+                    // `mate a to b` / `align a to b`: the word is the line's, not a part.
+                    let mate_line = matches!(l.subject.name.as_str(), "mate" | "align") && l.clauses.first().is_some_and(|c| c.kw.name == l.subject.name);
+                    if !mate_line && !matches!(globals.get(&l.subject.name), Some((Kind::Part, _))) {
                         diags.push(unknown(&l.subject.name, l.subject.span, globals.iter().filter(|g| g.1.0 == Kind::Part).map(|g| g.0.as_str())));
                     }
                     for c in &l.clauses {

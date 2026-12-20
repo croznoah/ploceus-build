@@ -1,0 +1,510 @@
+//! Joints beyond hinge and slide, worked out from the geometry and traced as a mechanism.
+//!
+//! ```text
+//! assembly {
+//!   pinion hinge +z at {x: 0, y: 0, z: 0} range [0, 360]
+//!   wheel  gear pinion                 // axis from its gear, ratio from the teeth (−z1/z2)
+//!   pulley belt drive                  // same way round, ratio from the pulleys' radii
+//!   lifter cam camshaft roller: 3      // slides; its lift read off the cam's outline
+//!   nut    screw +z at {…} lead 1.5 range [0, 720]   // or `screw bolt.thread`: its pitch
+//!   head   ball at {…} range [0, 30]   // tilts up to 30° every way
+//! }
+//! ```
+//! Couplings become `follows` with the ratio worked out (gears: the teeth of each part's
+//! `gear` feature; belts: each pulley's largest round face); a cam follower's travel at every
+//! cam angle comes from the cam's outline where the follower meets it (panda-sim's
+//! `CamProfile`: flat or roller follower). Meshing gears are checked for their centre
+//! distance (W0710). The joints are then built into a panda-sim `Mechanism` and each driving
+//! joint is swept through its range: each joint's range, dead points, and a driver that cannot
+//! go on (W0711) are reported as `mechanism:` notes.
+
+use crate::Ev;
+use crate::motion::{Joint, JointKind};
+use panda_geom::{Surface, Vec2, Vec3, v2};
+use panda_kernel::FaceId;
+use panda_lang::ast::{File, Item};
+use panda_lang::units::trim;
+use panda_lang::{Diag, Span};
+use panda_sim::kinematics::{CamProfile, Follower, JointSpec, Link, Mechanism, SweepSettings};
+
+fn r2(x: f64) -> f64 {
+    let v = (x * 100.0).round() / 100.0;
+    if v == 0.0 { 0.0 } else { v }
+}
+
+/// A cam follower's travel at cam angle `deg` from its table (one turn, repeating).
+pub(crate) fn cam_at(t: &[(f64, f64)], deg: f64) -> f64 {
+    if t.is_empty() {
+        return 0.0;
+    }
+    let a = deg.rem_euclid(360.0);
+    let n = t.len();
+    for k in 0..n {
+        let (a0, l0) = t[k];
+        let (a1, l1) = if k + 1 < n { t[k + 1] } else { (t[0].0 + 360.0, t[0].1) };
+        if a >= a0 && a <= a1 {
+            let f = if a1 > a0 { (a - a0) / (a1 - a0) } else { 0.0 };
+            return l0 + (l1 - l0) * f;
+        }
+    }
+    t[0].1
+}
+
+/// A ball joint as tilts about four axes across its rest axis (0, 45, 90 and 135 degrees
+/// round), each over ± its range, and circling its rest axis tilted all the way and half way
+/// (so what stands between those eight directions is met too); any other joint as it is.
+pub(crate) fn ball_tilts(j: &Joint) -> Vec<Joint> {
+    if j.kind != JointKind::Ball || j.tilt.is_some() {
+        return vec![j.clone()];
+    }
+    let a = j.axis.normalized();
+    let u = a.any_perpendicular().normalized();
+    let v = a.cross(u);
+    let max = j.range.0.abs().max(j.range.1.abs());
+    let mut out: Vec<Joint> = (0..4)
+        .map(|k| {
+            let th = std::f64::consts::FRAC_PI_4 * k as f64;
+            let mut c = j.clone();
+            c.tilt = Some(u * th.cos() + v * th.sin());
+            c.range = (-max, max);
+            c
+        })
+        .collect();
+    if max > 1e-9 {
+        for cone in [max, max / 2.0] {
+            let mut c = j.clone();
+            c.tilt = Some(u);
+            c.cone = Some(cone);
+            c.range = (0.0, 360.0);
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The teeth and module of a part's `gear` feature, with the frame it was made in.
+fn gear_of(ev: &Ev, part: usize) -> Option<(u32, f64, panda_geom::Frame)> {
+    let pm = &ev.parts[part];
+    for f in &pm.features {
+        if f.status != crate::Status::Ok {
+            continue;
+        }
+        let Some(rest) = f.summary.strip_prefix("gear ") else { continue };
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        let teeth: u32 = words.first()?.parse().ok()?;
+        let m: f64 = words.iter().find_map(|w| w.strip_prefix('m').and_then(|x| x.parse().ok()))?;
+        let fr = pm.feats.iter().find(|x| x.name == f.name)?.instances.first()?.frame;
+        return Some((teeth, m, fr));
+    }
+    None
+}
+
+/// The radius of a part's largest round face about the axis through `p` along `d` (a
+/// pulley's rim), or of its furthest point from that axis.
+fn radius_about(ev: &Ev, part: usize, p: Vec3, d: Vec3) -> Option<f64> {
+    let b = ev.parts[part].body.as_ref()?;
+    let mut best: Option<f64> = None;
+    for i in 0..b.faces.len() {
+        if let Surface::Cylinder { frame, radius } = b.surface_of(FaceId(i as u32)) {
+            let q = frame.origin - p;
+            if frame.z.dot(d).abs() > 1.0 - 1e-6 && (q - d * q.dot(d)).length() < 1e-3 && best.is_none_or(|r| *radius > r) {
+                best = Some(*radius);
+            }
+        }
+    }
+    best.or_else(|| {
+        let m = panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.05, max_angle: 0.3 });
+        m.positions.iter().map(|x| {
+            let q = *x - p;
+            (q - d * q.dot(d)).length()
+        }).fold(None, |a: Option<f64>, r| Some(a.map_or(r, |a| a.max(r))))
+    })
+}
+
+/// Two gears at the right distance whose teeth overlap as built: the smallest turn of the
+/// driven one (degrees, about its axis) after which they do not, if one in a tooth's pitch does.
+/// `leader_turn`: the leader as it will be once its own advice is taken (turned that far about
+/// its axis), so the advice down a gear train holds when every line of it is taken.
+fn clashing_phase(ev: &Ev, driven: usize, leader: Option<usize>, j: &Joint, teeth: u32, leader_turn: Option<(&Joint, f64)>) -> Option<f64> {
+    let (Some(a), Some(b)) = (ev.parts[driven].body.as_ref(), leader.and_then(|l| ev.parts[l].body.as_ref())) else { return None };
+    let mp = panda_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 };
+    let tb = crate::checks::Bvh::new(panda_kernel::tessellate(b, &mp));
+    let ta = crate::checks::Bvh::new(panda_kernel::tessellate(a, &mp));
+    let hinge = Joint { kind: JointKind::Hinge, lead: 0.0, ..j.clone() };
+    let lpose = leader_turn.map_or(panda_geom::Frame::WORLD, |(lj, t)| Joint { kind: JointKind::Hinge, lead: 0.0, ..lj.clone() }.pose(t));
+    let clash = |deg: f64| crate::checks::meshes_may_overlap_posed(&ta, &hinge.pose(deg), &tb, &lpose);
+    if !clash(0.0) {
+        return None;
+    }
+    let pitch = 360.0 / teeth as f64;
+    (1..16).map(|i| pitch * i as f64 / 16.0).map(|d| if d > pitch / 2.0 { d - pitch } else { d }).filter(|d| !clash(*d)).min_by(|x, y| x.abs().total_cmp(&y.abs()))
+}
+
+/// The way a part is made to turn: the axis of its first feature (a gear's or a pulley's).
+fn own_axis(ev: &Ev, part: usize) -> Option<(Vec3, Vec3)> {
+    let f = ev.parts[part].feats.first()?.instances.first()?.frame;
+    Some((f.origin, f.z))
+}
+
+/// Convex hull of points in a plane (counter-clockwise).
+fn hull(mut pts: Vec<Vec2>) -> Vec<Vec2> {
+    pts.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    pts.dedup_by(|a, b| (a.x - b.x).abs() < 1e-9 && (a.y - b.y).abs() < 1e-9);
+    if pts.len() < 3 {
+        return pts;
+    }
+    let cross = |o: Vec2, a: Vec2, b: Vec2| (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    let mut lower: Vec<Vec2> = Vec::new();
+    for &p in &pts {
+        while lower.len() >= 2 && cross(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 0.0 {
+            lower.pop();
+        }
+        lower.push(p);
+    }
+    let mut upper: Vec<Vec2> = Vec::new();
+    for &p in pts.iter().rev() {
+        while upper.len() >= 2 && cross(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 0.0 {
+            upper.pop();
+        }
+        upper.push(p);
+    }
+    lower.pop();
+    upper.pop();
+    lower.extend(upper);
+    lower
+}
+
+/// What a cam's follower meets: the cam's outline in its plane (about its axis, at angle 0),
+/// over the band of the axis the follower spans; and the follower's line's direction there.
+struct CamSetup {
+    profile: CamProfile,
+    /// How far the follower's nearest point is from the cam at 0 (mm, + for a gap).
+    gap: f64,
+}
+
+fn cam_setup(ev: &Ev, cam: &Joint, follower: &Joint, roller: Option<f64>) -> Result<CamSetup, String> {
+    let ci = *ev.part_index.get(&cam.part).ok_or("no cam part")?;
+    let fi = *ev.part_index.get(&follower.part).ok_or("no follower part")?;
+    let (Some(cb), Some(fb)) = (ev.parts[ci].body.as_ref(), ev.parts[fi].body.as_ref()) else { return Err("the cam or its follower did not build".into()) };
+    let k = cam.axis.normalized();
+    let o = cam.point;
+    let d = follower.axis - k * follower.axis.dot(k);
+    let d = d.try_normalized().filter(|_| d.length() > 1e-6).ok_or_else(|| format!("`{}` slides along the cam's own axis: a cam pushes its follower across its axis", follower.part))?;
+    let mp = panda_kernel::MeshParams { chord_tol: 0.002, max_angle: 0.05 };
+    let (cm, fm) = (panda_kernel::tessellate(cb, &mp), panda_kernel::tessellate(fb, &mp));
+    // The band along the cam's axis where the follower is.
+    let (lo, hi) = fm.positions.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), p| ((*p - o).dot(k).min(l), (*p - o).dot(k).max(h)));
+    let u = d;
+    let v = k.cross(u);
+    let pts: Vec<Vec2> = cm.positions.iter().filter(|p| {
+        let a = (**p - o).dot(k);
+        a >= lo - 1e-6 && a <= hi + 1e-6
+    }).map(|p| {
+        let q = *p - o;
+        v2(q.dot(u), q.dot(v))
+    }).collect();
+    // A cam whose faces span the band (a flat disc) has no points inside it: take its outline from all.
+    let pts = if pts.len() < 3 { cm.positions.iter().map(|p| { let q = *p - o; v2(q.dot(u), q.dot(v)) }).collect() } else { pts };
+    let outline = hull(pts);
+    if outline.len() < 3 {
+        return Err(format!("`{}` has no outline round its axis to push with", cam.part));
+    }
+    let follower_kind = roller.map_or(Follower::Flat, Follower::Roller);
+    let profile = CamProfile::Outline { points: outline, follower: follower_kind, direction: 0.0 };
+    // The follower's nearest point to the cam along its line.
+    let near = fm.positions.iter().map(|p| (*p - o).dot(u)).fold(f64::INFINITY, f64::min);
+    let reach = profile.lift(0.0) - roller.unwrap_or(0.0);
+    Ok(CamSetup { profile, gap: near - reach })
+}
+
+/// Work out what the geometry says about each coupled joint: a gear's axis and ratio from its
+/// teeth, a belt's from the pulleys, a cam follower's travel from the cam's outline.
+pub(crate) fn resolve(ev: &mut Ev, file: &File, joints: &mut [Joint]) {
+    // Which joints had their axis written (`hinge +z at …`), so it is not taken from the part.
+    let written: Vec<String> = file
+        .items
+        .iter()
+        .filter_map(|i| if let Item::Assembly { lines, .. } = i { Some(lines) } else { None })
+        .flatten()
+        .filter(|s| s.clauses.iter().any(|c| matches!(c.kw.name.as_str(), "hinge" | "slide" | "screw") && c.value.is_some()))
+        .map(|s| s.subject.name.clone())
+        .collect();
+    let span_of = |name: &str| -> Span {
+        file.items
+            .iter()
+            .filter_map(|i| if let Item::Assembly { lines, .. } = i { Some(lines) } else { None })
+            .flatten()
+            .find(|s| s.subject.name == name)
+            .map_or(Span::default(), |s| s.span)
+    };
+    // The turn advised for each gear built tooth on tooth (its teeth into its leader's gaps).
+    let mut advised: Vec<(String, f64)> = Vec::new();
+    for k in 0..joints.len() {
+        let Some((word, leader)) = joints[k].coupling.clone() else { continue };
+        let part = joints[k].part.clone();
+        let span = span_of(&part);
+        let Some(&fi) = ev.part_index.get(&part) else { continue };
+        let lead_joint = joints.iter().find(|j| j.part == leader).cloned();
+        let li = ev.part_index.get(&leader).copied();
+        let explicit = joints[k].follows.as_ref().map(|f| f.1).filter(|r| r.is_finite());
+        let fail = |ev: &mut Ev, msg: String, fix: String| ev.diags.push(Diag::error("E0713", msg, span).path(part.clone()).fix(fix));
+        match word.as_str() {
+            "gear" => {
+                let mine = gear_of(ev, fi);
+                if !written.contains(&part)
+                    && let Some((_, _, fr)) = mine
+                {
+                    joints[k].axis = fr.z;
+                    joints[k].point = fr.origin;
+                }
+                let theirs = li.and_then(|i| gear_of(ev, i));
+                let ratio = match (explicit, mine, theirs) {
+                    (Some(r), _, _) => r,
+                    (None, Some((z2, _, _)), Some((z1, _, _))) => -(z1 as f64) / z2 as f64,
+                    (None, None, _) => {
+                        fail(ev, format!("`{part}` is not made with a `gear` feature, so its teeth are not known"), format!("make it with `gear(teeth: …, module: …)`, or give the ratio: `{part} gear {leader} ratio -0.5`"));
+                        1.0
+                    }
+                    (None, _, None) => {
+                        fail(ev, format!("`{leader}` is not made with a `gear` feature, so its teeth are not known"), format!("make it with `gear(teeth: …, module: …)`, or give the ratio: `{part} gear {leader} ratio -0.5`"));
+                        1.0
+                    }
+                };
+                joints[k].follows = Some((leader.clone(), ratio));
+                // Do they mesh? Parallel axes, as far apart as their pitch radii add up to.
+                if let (Some((z2, m2, _)), Some((z1, m1, _)), Some(lj)) = (mine, theirs, &lead_joint) {
+                    let (a, b) = (lj.axis.normalized(), joints[k].axis.normalized());
+                    let q = joints[k].point - lj.point;
+                    let dist = (q - a * q.dot(a)).length();
+                    let want = (m1 * z1 as f64 + m2 * z2 as f64) / 2.0;
+                    if (m1 - m2).abs() > 1e-9 {
+                        ev.diags.push(Diag::warning("W0710", format!("`{part}` (module {}) and `{leader}` (module {}) do not mesh: gears that mesh have one module", trim(m2), trim(m1)), span).path(part.clone()).fix(format!("make both module {}", trim(m1))));
+                    } else if a.dot(b).abs() < 1.0 - 1e-6 {
+                        ev.diags.push(Diag::warning("W0710", format!("`{part}` and `{leader}` turn about axes that are not parallel, so spur gears do not mesh"), span).path(part.clone()).fix("turn both about parallel axes"));
+                    } else if (dist - want).abs() > 0.05 * m1 {
+                        let toward = if q.length() > 1e-9 { (q - a * q.dot(a)).normalized() } else { a.any_perpendicular().normalized() };
+                        let at = lj.point + toward * want + a * q.dot(a);
+                        ev.diags.push(
+                            Diag::warning(
+                                "W0710",
+                                format!(
+                                    "`{part}` ({z2} teeth) and `{leader}` ({z1} teeth) do not mesh: their axes are {} mm apart, but module {} gears mesh at {} mm (half of {} x ({z1} + {z2})); {}",
+                                    trim(r2(dist)), trim(m1), trim(r2(want)), trim(m1),
+                                    if dist > want { "too far apart, the teeth do not reach" } else { "too close, the teeth run into each other" }
+                                ),
+                                span,
+                            )
+                            .path(part.clone())
+                            .fix(format!("put `{part}`'s axis at ({}, {}, {}): {} mm from `{leader}`'s", trim(r2(at.x)), trim(r2(at.y)), trim(r2(at.z)), trim(r2(want)))),
+                        );
+                    } else if let Some(turn) = clashing_phase(ev, fi, li, &joints[k], z2, advised.iter().find(|a| a.0 == leader).map(|a| (lj, a.1))) {
+                        advised.push((part.clone(), turn));
+                        // At the right distance, but tooth on tooth: turned part of a tooth, they mesh.
+                        ev.diags.push(
+                            Diag::warning("W0710", format!("`{part}` and `{leader}` are the right distance apart, but as built their teeth run into each other: `{part}` is turned so a tooth meets a tooth"), span)
+                                .path(part.clone())
+                                .fix(format!("turn `{part}` by {} degrees about its axis (add `spin {}` to its gear line, after its `at`), so its teeth sit in `{leader}`'s gaps", trim(r2(turn)), trim(r2(turn)))),
+                        );
+                    }
+                }
+            }
+            "belt" => {
+                if !written.contains(&part)
+                    && let Some((p, d)) = own_axis(ev, fi)
+                {
+                    joints[k].axis = d;
+                    joints[k].point = p;
+                }
+                let ratio = match (explicit, li, &lead_joint) {
+                    (Some(r), _, _) => r,
+                    (None, Some(li), Some(lj)) => {
+                        let r1 = radius_about(ev, li, lj.point, lj.axis);
+                        let r2 = radius_about(ev, fi, joints[k].point, joints[k].axis);
+                        match (r1, r2) {
+                            (Some(a), Some(b)) if b > 1e-9 => a / b,
+                            _ => 1.0,
+                        }
+                    }
+                    _ => 1.0,
+                };
+                joints[k].follows = Some((leader.clone(), ratio));
+            }
+            "cam" => {
+                if joints[k].kind != JointKind::Slide {
+                    fail(ev, format!("a cam pushes its follower along a line: `{part}` must slide"), format!("`{part} slide +z cam {leader}` (or leave the way out: it slides away from the cam's axis)"));
+                    joints[k].follows = Some((leader.clone(), 0.0));
+                    continue;
+                }
+                let Some(lj) = lead_joint.clone() else {
+                    joints[k].follows = Some((leader.clone(), 0.0));
+                    continue;
+                };
+                if lj.kind != JointKind::Hinge {
+                    fail(ev, format!("`{leader}` must turn to be a cam (a hinge)"), format!("`{leader} hinge +z at {{…}}`"));
+                    joints[k].follows = Some((leader.clone(), 0.0));
+                    continue;
+                }
+                // The follower slides away from the cam's axis unless the line says which way.
+                if !written.contains(&part)
+                    && let (Some(c), Some(fc)) = (li.and_then(|i| ev.parts[i].mass_props()), ev.parts[fi].mass_props())
+                {
+                    let a = lj.axis.normalized();
+                    let q = fc.centroid - lj.point;
+                    let _ = c;
+                    if let Some(d) = (q - a * q.dot(a)).try_normalized() {
+                        joints[k].axis = d;
+                    }
+                }
+                match cam_setup(ev, &lj, &joints[k], joints[k].roller) {
+                    Ok(cs) => {
+                        let l0 = cs.profile.lift(0.0);
+                        let table: Vec<(f64, f64)> = (0..180).map(|i| {
+                            let deg = 2.0 * i as f64;
+                            (deg, cs.profile.lift(deg.to_radians()) - l0)
+                        }).collect();
+                        joints[k].cam = Some(table);
+                        joints[k].follows = Some((leader.clone(), 0.0));
+                        if cs.gap.abs() > 0.05 {
+                            let what = if cs.gap > 0.0 { format!("{} mm clear of it", trim(r2(cs.gap))) } else { format!("{} mm into it", trim(r2(-cs.gap))) };
+                            ev.diags.push(
+                                Diag::warning("W0710", format!("`{part}` rests on the cam `{leader}`, but as built it is {what} at the cam's 0°: its travel is counted from touching"), span)
+                                    .path(part.clone())
+                                    .fix(format!("move `{part}` {} mm {} so it touches the cam", trim(r2(cs.gap.abs())), if cs.gap > 0.0 { "toward the cam" } else { "away from the cam" })),
+                            );
+                        }
+                    }
+                    Err(why) => {
+                        fail(ev, why, format!("a cam turns on a hinge and its follower slides across the cam's axis: `{leader} hinge +z at {{…}}`, `{part} slide +x cam {leader}`"));
+                        joints[k].follows = Some((leader.clone(), 0.0));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The joints as a panda-sim mechanism, swept from each driving joint: each driven joint's
+/// range and dead points, and a driver that cannot go through its range (W0711).
+pub(crate) fn mechanism(ev: &Ev, joints: &[Joint], spans: &[(String, Span)]) -> (Vec<String>, Vec<Diag>) {
+    let mut notes = Vec::new();
+    let mut diags = Vec::new();
+    let interesting = joints.iter().any(|j| j.follows.is_some() || j.kind == JointKind::Screw);
+    if !interesting {
+        return (notes, diags);
+    }
+    let mut m = Mechanism::new();
+    m.ground_name = "the frame".into();
+    let links: Vec<usize> = joints.iter().map(|j| m.add_link(Link::new(&j.part))).collect();
+    let link_of = |name: &str| joints.iter().position(|j| j.part == name).map(|i| links[i]);
+    let mut spec_of: Vec<Option<usize>> = vec![None; joints.len()];
+    for (i, j) in joints.iter().enumerate() {
+        let a = j.parent.as_deref().and_then(link_of);
+        let centre = ev.part_index.get(&j.part).and_then(|&k| ev.parts[k].mass_props()).map_or(j.point, |mp| mp.centroid);
+        let spec = match j.kind {
+            JointKind::Hinge => JointSpec::revolute(&j.part, a, links[i], j.point, j.axis),
+            JointKind::Slide => JointSpec::prismatic(&j.part, a, links[i], centre, j.axis),
+            JointKind::Screw => JointSpec::screw(&j.part, a, links[i], j.point, j.axis, j.lead),
+            JointKind::Ball => JointSpec::ball(&j.part, a, links[i], j.point),
+        };
+        spec_of[i] = Some(m.add_joint(spec));
+    }
+    for (i, j) in joints.iter().enumerate() {
+        let Some((leader, ratio)) = &j.follows else { continue };
+        let Some(li) = joints.iter().position(|x| x.part == *leader) else { continue };
+        let (Some(d), Some(f)) = (spec_of[li], spec_of[i]) else { continue };
+        let (lt, ft) = (joints[li].turns(), j.turns());
+        let name = format!("{} to {}", leader, j.part);
+        let spec = match (&j.cam, j.coupling.as_ref().map(|c| c.0.as_str())) {
+            (Some(t), _) => JointSpec::cam(&name, d, f, CamProfile::Table(t.iter().map(|(a, l)| (a.to_radians(), *l)).collect())),
+            (None, Some("gear")) if lt && ft => JointSpec::gear(&name, d, f, *ratio),
+            (None, Some("belt")) if lt && ft => JointSpec::belt(&name, d, f, *ratio),
+            _ => {
+                // Values in degrees and mm here, radians and mm in the mechanism.
+                let k = match (lt, ft) {
+                    (true, false) => ratio * 180.0 / std::f64::consts::PI,
+                    (false, true) => ratio * std::f64::consts::PI / 180.0,
+                    _ => *ratio,
+                };
+                JointSpec::coupled(&name, d, f, k, 0.0)
+            }
+        };
+        m.add_joint(spec);
+    }
+    for (i, j) in joints.iter().enumerate() {
+        if j.follows.is_some() || j.kind == JointKind::Ball {
+            continue;
+        }
+        // Everything it drives, down gear trains and belts (`c gear b`, `b gear a`).
+        let driven: Vec<&Joint> = joints.iter().filter(|x| crate::motion::follow_chain(joints, x, &j.part).is_some()).collect();
+        if driven.is_empty() && j.kind != JointKind::Screw {
+            continue;
+        }
+        let Some(d) = spec_of[i] else { continue };
+        let conv = |v: f64| if j.turns() { v.to_radians() } else { v };
+        let set = SweepSettings { steps: 90, ..SweepSettings::default() };
+        let sw = m.sweep(d, conv(j.range.0), conv(j.range.1), &set);
+        let lines = sw.lines();
+        let span = spans.iter().find(|s| s.0 == j.part).map_or(Span::default(), |s| s.1);
+        let mut parts: Vec<String> = Vec::new();
+        parts.push(format!("driven by `{}` from {}{u} to {}{u}", j.part, trim(r2(j.range.0)), trim(r2(j.range.1)), u = j.unit()));
+        if j.kind == JointKind::Screw {
+            parts.push(format!("`{}` advances {} mm along {} over that ({} mm a turn)", j.part, trim(r2(j.lead * (j.range.1 - j.range.0) / 360.0)), axis_word(j.axis), trim(r2(j.lead))));
+        }
+        for l in lines.iter().skip(1) {
+            if l.starts_with('`') && l.contains(" ranges ") {
+                parts.push(l.clone());
+            }
+        }
+        for f in &driven {
+            if let Some(t) = &f.cam {
+                let (mut lo, mut hi, mut alo, mut ahi) = (f64::INFINITY, f64::NEG_INFINITY, 0.0, 0.0);
+                for &(a, l) in t {
+                    if l < lo {
+                        lo = l;
+                        alo = a;
+                    }
+                    if l > hi {
+                        hi = l;
+                        ahi = a;
+                    }
+                }
+                parts.push(format!("cam `{}` lifts `{}` from {} mm (at {}°) to {} mm (at {}°) per turn", j.part, f.part, trim(r2(lo)), trim(r2(alo)), trim(r2(hi)), trim(r2(ahi))));
+            } else if let Some((_, r)) = &f.follows {
+                let how = match f.coupling.as_ref().map(|c| c.0.as_str()) {
+                    Some("gear") => "meshes with it",
+                    Some("belt") => "is belted to it",
+                    _ => "follows it",
+                };
+                let (lead, whose) = match &f.follows {
+                    Some((l, _)) if *l != j.part => (format!(" `{l}`"), format!("`{l}`'s")),
+                    _ => (" it".to_string(), "its".to_string()),
+                };
+                let how = how.replace(" it", &lead);
+                parts.push(format!("`{}` {how} at {} times {whose} motion ({})", f.part, trim((r * 1000.0).round() / 1000.0), if *r < 0.0 { "the other way round" } else { "the same way round" }));
+            }
+        }
+        if let Some(l) = &sw.lock {
+            let at = if j.turns() { format!("{}°", trim(r2(l.at.to_degrees()))) } else { format!("{} mm", trim(r2(l.at))) };
+            diags.push(
+                Diag::warning("W0711", format!("`{}` cannot go through its range: the mechanism locks at {at} ({})", j.part, lines.iter().find(|x| x.contains("can only go")).cloned().unwrap_or_default()), span)
+                    .path(j.part.clone())
+                    .fix(format!("limit `{}`'s `range` to what it reaches, or change the lengths that line up there", j.part)),
+            );
+        }
+        if sw.mobility > 1 {
+            parts.push(format!("{} motions stay free besides `{}` (joints driven by nothing)", sw.mobility - 1, j.part));
+        }
+        notes.push(format!("mechanism: {}", parts.join("; ")));
+    }
+    (notes, diags)
+}
+
+fn axis_word(d: Vec3) -> String {
+    for (s, e) in [("+x", Vec3::X), ("-x", -Vec3::X), ("+y", Vec3::Y), ("-y", -Vec3::Y), ("+z", Vec3::Z), ("-z", -Vec3::Z)] {
+        if d.dot(e) > 1.0 - 1e-6 {
+            return s.to_string();
+        }
+    }
+    format!("({}, {}, {})", trim(r2(d.x)), trim(r2(d.y)), trim(r2(d.z)))
+}

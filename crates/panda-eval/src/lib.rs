@@ -48,6 +48,11 @@ pub mod matprops;
 pub mod variant;
 mod facing;
 pub mod everyday;
+mod mate;
+mod kin;
+mod plan;
+mod order;
+mod stackup;
 
 use panda_geom::{Frame, Vec3};
 use panda_kernel::{Body, FacePlace};
@@ -217,6 +222,13 @@ impl PartModel {
     /// Move the whole part (its body and everything placed on it) by `f`.
     pub(crate) fn place(&mut self, f: &Frame) {
         self.body = self.body.take().map(|b| b.placed(f));
+        // Each feature's box in the digest, where it went (the box around its moved corners).
+        for r in &mut self.features {
+            if let Some((lo, hi)) = r.extent {
+                let corners = (0..8).map(|k| f.to_world(panda_geom::v3(if k & 1 == 0 { lo.x } else { hi.x }, if k & 2 == 0 { lo.y } else { hi.y }, if k & 4 == 0 { lo.z } else { hi.z })));
+                r.extent = Some(corners.fold((panda_geom::v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), panda_geom::v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY)), |(a, b), p| (a.min(p), b.max(p))));
+            }
+        }
         for fi in &mut self.feats {
             for i in &mut fi.instances {
                 i.frame = f.compose(&i.frame);
@@ -2105,6 +2117,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
     let named = if plan.single() { HashSet::new() } else { files::names_in(&unit.ast) };
     let mut uses_seen = Vec::new();
     let mut k = 0;
+    let mut mates_later = mate::Deferred::default();
     for item in &unit.ast.items {
         match item {
             Item::Design { name, title, .. } => {
@@ -2191,8 +2204,8 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             }
             // Registered before the items are run: built where they are used.
             Item::Component(_) => {}
-            // Joints are read once every part is built (see `run`).
-            Item::Assembly { .. } => {}
+            // Joints are read once every part is built (see `run`); mates place parts here.
+            Item::Assembly { .. } => mate::place(ev, &File { items: vec![item.clone()] }, (text, base), model, &mut mates_later),
             // Checked once every part is built (see `run`).
             Item::Hardware { .. } => {}
             // The printer is read before anything is built; variants after the design; loads
@@ -2213,6 +2226,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             },
         }
     }
+    mate::finish(ev, model, &mut mates_later);
     if !main {
         let path = unit.file.map(|i| plan.sources.files[i].path.clone()).unwrap_or_default();
         let d = files::unused_overrides(&over, &unit.args, unit, plan, &path);

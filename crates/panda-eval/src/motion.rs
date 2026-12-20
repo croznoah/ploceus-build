@@ -24,6 +24,11 @@ use panda_lang::{Diag, Span};
 pub enum JointKind {
     Hinge,
     Slide,
+    /// Turns about its axis and advances `lead` mm per turn (`nut screw +z at {…} lead 1.5`).
+    Screw,
+    /// Turns any way about a point (`head ball at {…} range [0, 30]`): the range is how far it
+    /// tilts from its rest axis, every way round.
+    Ball,
 }
 
 /// A part's motion: about (hinge) or along (slide) `axis`, through `point`, over `range`
@@ -43,6 +48,20 @@ pub struct Joint {
     pub follows: Option<(String, f64)>,
     /// Parent joint (`cradle hinge +x at {…} range [-45, 45] on yoke`): moves in `yoke`'s frame.
     pub parent: Option<String>,
+    /// A screw's advance per turn, mm (right-handed for > 0).
+    pub lead: f64,
+    /// A cam follower (`follower cam camshaft`): its travel, mm, at each angle of the cam
+    /// (degrees, over one turn, from the cam's outline), relative to where it is built.
+    pub cam: Option<Vec<(f64, f64)>>,
+    /// As written, before the geometry works it out: `gear pinion`, `belt drive`, `cam shaft`.
+    pub coupling: Option<(String, String)>,
+    /// A cam follower's roller radius (`roller: 4`); none for a flat follower.
+    pub roller: Option<f64>,
+    /// For a ball, checked as tilts about axes across its rest axis: the axis of this tilt.
+    pub tilt: Option<Vec3>,
+    /// For a ball, also checked circling its rest axis while tilted this far (degrees, about
+    /// `tilt`): what lies between the directions the tilts are checked in.
+    pub cone: Option<f64>,
 }
 
 /// World transform of `part`'s joint chain at the given joint values (defaulting unset joints to 0).
@@ -64,6 +83,34 @@ pub fn world_pose(joints: &[Joint], part: &str, values: &std::collections::HashM
 }
 
 /// Descendant joints (and their carried parts) mounted `on` `part`, recursively.
+/// The joints `f` follows, nearest first, up to and including `root`'s part (a gear train:
+/// `c gear b`, `b gear a` gives `[b, a]` for root `a`); none if it does not lead to `root`.
+pub fn follow_chain<'a>(joints: &'a [Joint], f: &Joint, root: &str) -> Option<Vec<&'a Joint>> {
+    let mut out: Vec<&Joint> = Vec::new();
+    let mut at = f;
+    for _ in 0..32 {
+        let (leader, _) = at.follows.as_ref()?;
+        let l = joints.iter().find(|x| x.part == *leader)?;
+        out.push(l);
+        if l.part == root {
+            return Some(out);
+        }
+        at = l;
+    }
+    None
+}
+
+/// The value of follower `f` when `root` (at the end of its chain) is at `v`.
+pub fn chained_value(joints: &[Joint], f: &Joint, root: &str, v: f64) -> f64 {
+    let Some(chain) = follow_chain(joints, f, root) else { return f.follower_value(v) };
+    // From the root down: each joint's value from its leader's.
+    let mut x = v;
+    for l in chain.iter().rev().skip(1) {
+        x = l.follower_value(x);
+    }
+    f.follower_value(x)
+}
+
 fn descendants(joints: &[Joint], part: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut stack = vec![part.to_string()];
@@ -88,19 +135,44 @@ fn descendants(joints: &[Joint], part: &str) -> Vec<String> {
 impl Joint {
     /// Where the part is at joint value `v`: the frame taking its built coordinates to world.
     pub fn pose(&self, v: f64) -> Frame {
+        let turn = |k: Vec3, v: f64| {
+            let (s, c) = v.to_radians().sin_cos();
+            let rot = |e: Vec3| e * c + k.cross(e) * s + k * (k.dot(e) * (1.0 - c));
+            let p = self.point;
+            Frame { origin: p - rot(p), x: rot(Vec3::X), y: rot(Vec3::Y), z: rot(Vec3::Z) }
+        };
         match self.kind {
             JointKind::Slide => Frame { origin: self.axis * v, ..Frame::WORLD },
-            JointKind::Hinge => {
-                let (s, c) = v.to_radians().sin_cos();
-                let k = self.axis;
-                let rot = |e: Vec3| e * c + k.cross(e) * s + k * (k.dot(e) * (1.0 - c));
-                let p = self.point;
-                Frame { origin: p - rot(p), x: rot(Vec3::X), y: rot(Vec3::Y), z: rot(Vec3::Z) }
+            JointKind::Hinge => turn(self.axis, v),
+            JointKind::Screw => {
+                let f = turn(self.axis, v);
+                Frame { origin: f.origin + self.axis * (self.lead * v / 360.0), ..f }
+            }
+            JointKind::Ball => {
+                let k = self.tilt.unwrap_or_else(|| self.axis.any_perpendicular().normalized());
+                match self.cone {
+                    // Tilted that far, then turned `v` round its rest axis.
+                    Some(c) => turn(self.axis, v).compose(&turn(k, c)),
+                    None => turn(k, v),
+                }
             }
         }
     }
+    /// Whether the joint turns (its values are degrees).
+    pub fn turns(&self) -> bool {
+        self.kind != JointKind::Slide
+    }
+    /// This joint's value when the joint it follows is at `v` (a coupling's ratio, or a cam's
+    /// lift); `v` itself for a joint that follows nothing.
+    pub fn follower_value(&self, v: f64) -> f64 {
+        match (&self.cam, &self.follows) {
+            (Some(t), _) => crate::kin::cam_at(t, v),
+            (None, Some((_, r))) => v * r,
+            (None, None) => v,
+        }
+    }
     pub fn unit(&self) -> &'static str {
-        if self.kind == JointKind::Hinge { "°" } else { " mm" }
+        if self.turns() { "°" } else { " mm" }
     }
     pub fn describe(&self) -> String {
         let ax = dir_name(self.axis);
@@ -116,6 +188,43 @@ impl Joint {
                 trim(self.range.1)
             ),
             JointKind::Slide => format!("`{}` slide along {ax}, {}..{} mm{on}", self.part, trim(self.range.0), trim(self.range.1)),
+            JointKind::Screw => format!(
+                "`{}` screw about {ax} through ({}, {}, {}), {}..{}° at {} mm a turn ({} mm along){on}",
+                self.part,
+                trim(r2(self.point.x)),
+                trim(r2(self.point.y)),
+                trim(r2(self.point.z)),
+                trim(self.range.0),
+                trim(self.range.1),
+                trim(r2(self.lead)),
+                trim(r2(self.lead * (self.range.1 - self.range.0) / 360.0))
+            ),
+            JointKind::Ball => {
+                let at = |p: Vec3| format!("({}, {}, {})", trim(r2(p.x)), trim(r2(p.y)), trim(r2(p.z)));
+                if let (Some(c), Some(t)) = (self.cone, self.tilt) {
+                    // Angles are counted round the rest axis from where it leans at the start.
+                    let lean = t.cross(self.axis);
+                    return format!(
+                        "`{}` ball at {}, tilted {}° from {ax} and swung all the way round it (its angle counted from leaning toward {}){on}",
+                        self.part,
+                        at(self.point),
+                        trim(r2(c)),
+                        dir_name(lean)
+                    );
+                }
+                let tilt = match self.tilt {
+                    Some(t) => format!(" (tilting about {})", dir_name(t)),
+                    None => String::new(),
+                };
+                format!(
+                    "`{}` ball at ({}, {}, {}), tilting up to {}° from {ax} every way{tilt}{on}",
+                    self.part,
+                    trim(r2(self.point.x)),
+                    trim(r2(self.point.y)),
+                    trim(r2(self.point.z)),
+                    trim(self.range.1.abs().max(self.range.0.abs()))
+                )
+            }
         }
     }
 }
@@ -151,6 +260,10 @@ pub(crate) fn joints(ev: &mut Ev, file: &panda_lang::ast::File) -> Vec<Joint> {
     for item in &file.items {
         let Item::Assembly { lines, .. } = item else { continue };
         for st in lines {
+            // `mate`, `align` and `pcb on box.posts.top` place parts (see `mate`).
+            if crate::mate::is_mate(st) {
+                continue;
+            }
             // `fan with lid`: the fan is fixed to the lid and moves with it.
             if let Some(c) = st.clauses.iter().find(|c| c.kw.name == "with") {
                 let carrier = match c.value.as_ref().map(|e| &e.kind) {
@@ -216,6 +329,7 @@ pub(crate) fn joints(ev: &mut Ev, file: &panda_lang::ast::File) -> Vec<Joint> {
         ev.diags.push(err(code, msg, Span::default()));
         out[i].parent = None;
     }
+    crate::kin::resolve(ev, file, &mut out);
     out
 }
 
@@ -237,6 +351,10 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
     let mut follows: Option<(String, f64)> = None;
     let mut explicit_ratio: Option<(f64, Span)> = None;
     let mut parent: Option<String> = None;
+    let mut lead: Option<f64> = None;
+    let mut thread_pitch: Option<f64> = None;
+    let mut roller: Option<f64> = None;
+    let mut coupling: Option<(String, String)> = None;
     let val = |ev: &Ev, c: &panda_lang::ast::Clause| -> Result<(Value, Span), Diag> {
         let e = c.value.as_ref().ok_or_else(|| err("E0571", format!("`{}` needs a value", c.kw.name), c.kw.span))?;
         ev.eval(e, None, false).map(|v| (v, e.span)).map_err(|f| match f {
@@ -246,8 +364,43 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
     };
     for c in &st.clauses {
         match c.kw.name.as_str() {
-            k @ ("hinge" | "slide") => {
-                kind = Some(if k == "hinge" { JointKind::Hinge } else { JointKind::Slide });
+            "ball" => {
+                kind = Some(JointKind::Ball);
+                if c.value.is_some() {
+                    let (v, s) = val(ev, c)?;
+                    match v {
+                        Value::Dir(d) => axis = Some(dir_vec(&d)),
+                        other => return Err(err("E0572", format!("`ball` takes the way it rests (+z), got {}", other.describe()), s).fix(format!("`{part} ball +z at {{x: 0, y: 0, z: 20}} range [0, 30]`"))),
+                    }
+                }
+            }
+            "lead" => {
+                let (v, s) = val(ev, c)?;
+                let Value::Num(l, _) = v else {
+                    return Err(err("E0713", format!("`lead` is how far it advances per turn, in mm, got {}", v.describe()), s));
+                };
+                lead = Some(l);
+            }
+            "roller" => {
+                let (v, s) = val(ev, c)?;
+                let Value::Num(r, _) = v else {
+                    return Err(err("E0713", format!("`roller` is the follower's roller radius, in mm, got {}", v.describe()), s));
+                };
+                roller = Some(r);
+            }
+            k @ ("gear" | "belt" | "cam") => {
+                let e = c.value.as_ref().ok_or_else(|| err("E0713", format!("`{k}` names the part it follows: `{part} {k} pinion`"), c.kw.span))?;
+                let ExprKind::Name(n) = &e.kind else {
+                    return Err(err("E0713", format!("`{k}` names the part it follows: `{part} {k} pinion`"), e.span));
+                };
+                coupling = Some((k.to_string(), n.clone()));
+            }
+            k @ ("hinge" | "slide" | "screw") => {
+                kind = Some(match k {
+                    "hinge" => JointKind::Hinge,
+                    "slide" => JointKind::Slide,
+                    _ => JointKind::Screw,
+                });
                 let (v, s) = val(ev, c)?;
                 match v {
                     Value::Dir(d) => axis = Some(dir_vec(&d)),
@@ -274,6 +427,10 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
                         let fr = fi.first(copy).frame;
                         axis = Some(fr.z);
                         point = point.or(Some(fr.origin));
+                        // A screw along a thread advances by its pitch.
+                        if let Some(t) = ev.parts[owner].threads.iter().find(|t| t.feature == base) {
+                            thread_pitch = Some(t.pitch);
+                        }
                     }
                     other => {
                         return Err(err("E0572", format!("`{k}` takes a direction (+x, -y, z), a vector [x, y, z], or a feature whose axis it turns about, got {}", other.describe()), s)
@@ -361,24 +518,46 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
     if let Some((k, s)) = explicit_ratio {
         match &mut follows {
             Some((_, r)) => *r = k,
+            None if coupling.is_some() => {}
             None => return Err(err("E0575", "`ratio` needs `follows <part>` on the same line", s).fix(format!("e.g. `{part} hinge +z at {{…}} follows pinion ratio {k}`"))),
         }
     }
-    let Some(kind) = kind else {
-        return Err(err("E0576", format!("how does `{part}` move?"), st.span).fix(format!("`{part} hinge +x at {{y: 30, z: 40}} range [0, 110]` or `{part} slide +y range [0, 50]`")));
+    // A gear or belt turns on a hinge, a cam's follower slides, unless the line says otherwise.
+    let kind = match (kind, &coupling) {
+        (Some(k), _) => k,
+        (None, Some((c, _))) if c == "cam" => JointKind::Slide,
+        (None, Some(_)) => JointKind::Hinge,
+        (None, None) => {
+            return Err(err("E0576", format!("how does `{part}` move?"), st.span).fix(format!("`{part} hinge +x at {{y: 30, z: 40}} range [0, 110]` or `{part} slide +y range [0, 50]`")));
+        }
+    };
+    if let Some((c, leader)) = &coupling {
+        if follows.is_some() {
+            return Err(err("E0713", format!("`{part}` follows one joint: `{c} {leader}` or `follows`, not both"), st.span));
+        }
+        // The ratio is worked out from the geometry once every joint is read (`kin::resolve`).
+        follows = Some((leader.clone(), explicit_ratio.map_or(f64::NAN, |r| r.0)));
+    }
+    let lead = match (kind == JointKind::Screw, lead.or(thread_pitch)) {
+        (true, Some(l)) => l,
+        (true, None) => {
+            return Err(err("E0713", format!("how far does `{part}` advance per turn? A screw needs its lead"), st.span).fix(format!("add `lead 1.5` (mm per turn; the pitch of a single-start thread), or turn it about a thread feature: `{part} screw bolt.thread`")));
+        }
+        (false, _) => 0.0,
     };
     let axis = axis.unwrap_or(Vec3::Z).normalized();
     let range = match (range, &kind, &follows) {
         (Some(r), _, _) => r,
         (None, _, Some(_)) => (0.0, 0.0), // derived from leader in motion::check
-        (None, JointKind::Hinge, None) => (0.0, 360.0),
+        (None, JointKind::Hinge | JointKind::Screw, None) => (0.0, 360.0),
+        (None, JointKind::Ball, None) => (0.0, 30.0),
         (None, JointKind::Slide, None) => return Err(err("E0574", "how far does it slide? add `range [from, to]` in mm", st.span)),
     };
     // Statement spans of subject lines; keep the point on the axis nearest the origin
     // tidy for a slide (it has none).
     let point = if kind == JointKind::Slide { Vec3::ZERO } else { point.unwrap_or(Vec3::ZERO) };
     let _ = ExprKind::Name(String::new());
-    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new(), follows, parent })
+    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new(), follows, parent, lead, cam: None, coupling, roller, tilt: None, cone: None })
 }
 
 fn dir_vec(d: &str) -> Vec3 {
@@ -409,6 +588,9 @@ fn overlap_moving(a: &Body, b: &Body, j: &Joint) -> Option<(f64, Vec3, f64, Body
     let d = match j.kind {
         JointKind::Slide => j.axis,
         JointKind::Hinge => j.axis.cross(c - j.point),
+        JointKind::Screw => j.axis.cross(c - j.point) + j.axis * (j.lead / std::f64::consts::TAU),
+        JointKind::Ball if j.cone.is_some() => j.axis.cross(c - j.point),
+        JointKind::Ball => j.tilt.unwrap_or(j.axis).cross(c - j.point),
     };
     let depth = if d.length() < 1e-9 { f64::INFINITY } else { catch_depth(&common, d.normalized(), SNAP_DEPTH) };
     Some((vol, c, depth, common))
@@ -481,9 +663,9 @@ pub(crate) fn contacts(common: &Body, a: &Body, b: &Body, an: &str, bn: &str) ->
 fn travel_per_unit(j: &Joint, body: &Body) -> f64 {
     match j.kind {
         JointKind::Slide => 1.0,
-        JointKind::Hinge => {
+        JointKind::Hinge | JointKind::Screw | JointKind::Ball => {
             let Some((lo, hi)) = body.bounds() else { return 1.0 };
-            let k = j.axis;
+            let k = if j.kind == JointKind::Ball && j.cone.is_none() { j.tilt.unwrap_or(j.axis) } else { j.axis };
             let r = (0..8)
                 .map(|c| v3(if c & 1 == 0 { lo.x } else { hi.x }, if c & 2 == 0 { lo.y } else { hi.y }, if c & 4 == 0 { lo.z } else { hi.z }))
                 .map(|q| {
@@ -491,7 +673,7 @@ fn travel_per_unit(j: &Joint, body: &Body) -> f64 {
                     (d - k * d.dot(k)).length()
                 })
                 .fold(0.0, f64::max);
-            (r * std::f64::consts::PI / 180.0).max(1e-6)
+            (r * std::f64::consts::PI / 180.0 + j.lead.abs() / 360.0).max(1e-6)
         }
     }
 }
@@ -548,6 +730,13 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
     let build_bvh = |b: &Body| crate::checks::Bvh::new(panda_kernel::tessellate(b, &mesh_params));
     let part_bvhs: Vec<Option<crate::checks::Bvh>> = ev.parts.iter().map(|p| p.body.as_ref().map(build_bvh)).collect();
     model.notes.extend(wheels_note(ev, joints));
+    // The mechanism as a whole, traced from each driving joint (couplings, cams, screws).
+    let (mech_notes, mech_diags) = crate::kin::mechanism(ev, joints, &spans);
+    model.notes.extend(mech_notes);
+    ev.diags.extend(mech_diags);
+    // A ball is checked as tilts about four axes across its rest axis.
+    let expanded: Vec<Joint> = joints.iter().flat_map(crate::kin::ball_tilts).collect();
+    let joints = &expanded[..];
     for (ji, j) in joints.iter().enumerate() {
         // Coupled followers are swept together with their leader joint below.
         if let Some((leader, _)) = &j.follows {
@@ -577,10 +766,9 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
         let followers: Vec<(&Joint, f64, Body, Option<crate::checks::Bvh>, usize)> = joints
             .iter()
             .filter_map(|f| {
-                let (leader, ratio) = f.follows.as_ref()?;
-                if *leader != j.part {
-                    return None;
-                }
+                let (_, ratio) = f.follows.as_ref()?;
+                // Followers of followers too (a gear train), each at its chained pose.
+                follow_chain(joints, f, &j.part)?;
                 let &fi = ev.part_index.get(&f.part)?;
                 let mut fb = ev.parts.get(fi)?.body.clone()?;
                 let mut f_carried = false;
@@ -609,7 +797,7 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
             .filter(|(k, p)| *k != pi && !j.carries.contains(&p.name) && !desc.contains(&p.name) && !follower_names.contains(&p.name))
             .filter_map(|(k, p)| Some((p.name.clone(), p.body.clone()?, part_bvhs[k].as_ref())))
             .collect();
-        let steps = if j.kind == JointKind::Hinge { 36 } else { 24 };
+        let steps = if j.turns() { 36 } else { 24 };
         let (r0, r1) = j.range;
         let coarse = (r1 - r0) / steps as f64;
         // The whole range in steps, and finely near the modelled pose (0, or the end of the
@@ -697,25 +885,36 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
         }
         // Check each coupled follower at its synchronized pose (`v * ratio`) against the leader
         // and against all stationary parts.
-        for (fj, ratio, fbody, fb_bvh_owned, fi) in &followers {
+        let follower_pose = |fj: &Joint, v: f64| fj.pose(chained_value(joints, fj, &j.part, v));
+        for (fj, _ratio, fbody, fb_bvh_owned, fi) in &followers {
             let fb_bvh = fb_bvh_owned.as_ref().or_else(|| part_bvhs[*fi].as_ref());
+            // What it follows: the driving joint itself, or (down a gear train) another follower.
+            let leader_name = fj.follows.as_ref().map_or(j.part.clone(), |f| f.0.clone());
+            let up = followers.iter().find(|x| x.0.part == leader_name && leader_name != j.part);
+            let (lbody, lbvh, lname) = match up {
+                Some((lj, _, lb, lbo, li)) => (lb, lbo.as_ref().or_else(|| part_bvhs[*li].as_ref()), lj.part.clone()),
+                None => (&body, body_bvh, j.part.clone()),
+            };
             let mut open_leader: Option<(usize, usize, f64, Vec3, f64, String)> = None;
             let mut runs_leader: Vec<(usize, usize, f64, Vec3, f64, String)> = Vec::new();
             for (k, &v) in vals.iter().enumerate() {
-                let pose_l = j.pose(v);
-                let pose_f = fj.pose(v * ratio);
-                if let (Some(ba), Some(bb)) = (body_bvh, fb_bvh)
+                let pose_l = match up {
+                    Some((lj, ..)) => follower_pose(lj, v),
+                    None => j.pose(v),
+                };
+                let pose_f = follower_pose(fj, v);
+                if let (Some(ba), Some(bb)) = (lbvh, fb_bvh)
                     && !crate::checks::meshes_may_overlap_posed(ba, &pose_l, bb, &pose_f)
                 {
                     runs_leader.extend(open_leader.take());
                     continue;
                 }
-                let moved_l = body.placed(&pose_l);
+                let moved_l = lbody.placed(&pose_l);
                 let moved_f = fbody.placed(&pose_f);
                 match overlap_moving(&moved_l, &moved_f, j) {
                     Some((vol, c, thin, common)) => {
                         let worse = open_leader.as_ref().is_none_or(|o| vol > o.2);
-                        let at = if worse { contacts(&common, &moved_l, &moved_f, &j.part, &fj.part) } else { String::new() };
+                        let at = if worse { contacts(&common, &moved_l, &moved_f, &lname, &fj.part) } else { String::new() };
                         open_leader = Some(match open_leader {
                             None => (k, k, vol, c, thin, at),
                             Some((a, _, w, wc, t, wat)) => (a, k, w.max(vol), if worse { c } else { wc }, t.max(thin), if worse { at } else { wat }),
@@ -725,14 +924,15 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
                 }
             }
             runs_leader.extend(open_leader);
+            let fname = if lname == j.part { fj.part.clone() } else { format!("{} (turned by {})", fj.part, lname) };
             for (ka, kb, w, c, thin, at) in runs_leader {
-                hits.push((fj.part.clone(), vals[ka], vals[kb], w, c, thin, at));
+                hits.push((fname.clone(), vals[ka], vals[kb], w, c, thin, at));
             }
             for (name, ob, ob_bvh) in &others {
                 let mut open_f: Option<(usize, usize, f64, Vec3, f64, String)> = None;
                 let mut runs_f: Vec<(usize, usize, f64, Vec3, f64, String)> = Vec::new();
                 for (k, &v) in vals.iter().enumerate() {
-                    let pose_f = fj.pose(v * ratio);
+                    let pose_f = follower_pose(fj, v);
                     if let (Some(ba), Some(bb)) = (fb_bvh, *ob_bvh)
                         && !crate::checks::meshes_may_overlap_posed(ba, &pose_f, bb, &Frame::WORLD)
                     {
@@ -765,7 +965,13 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
         } else {
             let list = followers
                 .iter()
-                .map(|(f, r, _, _, _)| format!("`{}` following at {}x", f.part, trim(r2(*r))))
+                .map(|(f, r, _, _, _)| match &f.cam {
+                    Some(t) => {
+                        let (lo, hi) = t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x.1), h.max(x.1)));
+                        format!("`{}` pushed by it as a cam, {}..{} mm", f.part, trim(r2(lo)), trim(r2(hi)))
+                    }
+                    None => format!("`{}` following at {}x", f.part, trim(r2(*r))),
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             format!(" (with {list})")
@@ -774,8 +980,8 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
             if !snapped.iter().any(|(p, _)| *p == j.part) {
                 // A part that moves over a range, not round and round: is it stopped at the
                 // ends, or does it carry on past them (nothing holds a folding crank folded)?
-                let partial = j.kind == JointKind::Slide || r1 - r0 < 359.0;
-                let past: &[f64] = if j.kind == JointKind::Hinge { &[2.0, 8.0, 20.0] } else { &[0.5, 2.0, 5.0] };
+                let partial = j.kind != JointKind::Ball && (j.kind == JointKind::Slide || r1 - r0 < 359.0);
+                let past: &[f64] = if j.turns() { &[2.0, 8.0, 20.0] } else { &[0.5, 2.0, 5.0] };
                 let free_past = |end: f64, sign: f64| {
                     past.iter().all(|&x| {
                         let pose = j.pose(end + sign * x);
@@ -792,7 +998,7 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
                     _ => format!(
                         "; nothing stops it at {}: it {} on past {}, so it stays at an end only if something holds it there (a face it comes to rest against, a detent bump it clicks over, a snug pin; free play does not)",
                         open.join(" or "),
-                        if j.kind == JointKind::Hinge { "swings" } else { "slides" },
+                        if j.turns() { "swings" } else { "slides" },
                         if open.len() == 1 { "it" } else { "either" }
                     ),
                 };
