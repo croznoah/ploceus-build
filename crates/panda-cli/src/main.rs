@@ -93,7 +93,7 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
     if args.first().is_some_and(|a|a=="render") && args.iter().any(|a|a=="--studio"){
         args.extend(["--style".into(),"studio".into()]);
     }
-    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--as-modelled] [--with-reference] [--allow-partial] [--allow-invalid] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|cli|codes|colours]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
+    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--as-modelled] [--with-reference] [--allow-partial] [--allow-invalid] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|cli|codes|colours|printing]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
     if args.first().is_some_and(|a| a == "docs") {
         let topic = args.get(1).map(String::as_str).unwrap_or("all");
         if topic == "codes" || topic == "code" {
@@ -672,6 +672,7 @@ CHECKS & REQUIREMENTS
   check moves(hook, load: 2 kg at hook.tip) <= 1 mm
   check lands(die, in: tray, against: [tower, tray])
   check mass(box) <= 80 g                         // in its material
+  check printable(box)                            // prints without support (`panda docs printing`)
   check material(PETG).softening - 10 K >= 60 degC
   require wall >= 1.6 @user
 ";
@@ -692,7 +693,7 @@ CLI COMMANDS
   panda sweep <file.panda> --param name=start:end:step
   panda optimize <file.panda> --vary name,... --minimize volume [--require checks]
   panda inspire <keywords> out.png | panda search <keywords> | panda compare out.png a.panda b.panda
-  panda docs [syntax|std|assembly|checks|cli|codes]
+  panda docs [syntax|std|assembly|checks|cli|codes|printing]
 ";
     const ALL: &str = "";
     let _ = ALL;
@@ -702,8 +703,9 @@ CLI COMMANDS
         "assembly" | "hardware" => ASSEMBLY,
         "checks" | "check" => CHECKS,
         "cli" => CLI,
+        "printing" | "print" | "fits" => panda_eval::printing::DOC,
         _ => concat!(
-            "PANDA QUICK REFERENCE (`panda docs syntax|std|assembly|checks|cli|codes|colours`)\n\n",
+            "PANDA QUICK REFERENCE (`panda docs syntax|std|assembly|checks|cli|codes|colours|printing`)\n\n",
             "SYNTAX\n  design name \"desc\"\n  param p = 2.4 in 1.6..5 @user\n  let x = 2 * p\n  part p [reference] [fixed] [material PETG] [color \"galaxy black\"|\"#e8823a\"] [print: flipped] [dropped] { feat = [add|cut] shape(...) [on face] [at pt|row|grid|circle|corners|around] [through [wall|<len>]] }\n  shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone, hex, slot, pocket, hole, port, gear, polygon(..., spline(...)), revolve, loft, sweep(prof, along: path(..., r:)), fillet, chamfer, shell\n  note: `on <face> at {x, y}` uses world coordinates on that face plane.\n\n",
             "STD LIBRARY\n  std.nema17([length:]), std.sg90(), std.mg90s(), std.bearing_608(), std.cell_18650(), std.fan_40x10(), std.fan_30x10(), std.socket_head_screw_m{2..5}(l), std.button_head_screw_m{3..5}(l), std.hex_nut_m{2..5}(), std.raspberry_pi_{4b,5,zero_2_w}(pcb_t), std.raspberry_pi_pico(), std.arduino_{uno_r3(pcb_t),nano()}\n\n",
             "ASSEMBLY & HARDWARE\n  assembly {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} range [0, 90]\n    cradle hinge +x at {x: 0, y: 0, z: 36} range [-45, 45] on pinion\n    wheel hinge +z at {x: 40.5, y: 0, z: 11} follows pinion ratio -0.5\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws   // or list: at [a.h1, b.h2], or M8 nut x1 at base.trap\n\n",

@@ -621,3 +621,37 @@ fn recheck(ev: &mut Ev, file: &File, model: &mut Model) {
         }
     }
 }
+
+/// `panda docs printing`.
+pub const DOC: &str = "\
+PRINTING (the design side; slicing and print time are the slicer's)
+  part bracket print: -y { … }     // the side on the bed: +x -x +y -y +z -z, or flipped (+z)
+  part bracket print: auto { … }   // picked: least support, load paths along the layers, bed contact
+  printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG,
+            infill: 15, walls: 2, filament: 1.75 mm }   // the last three only for the mass estimate
+  Every build: a `print:` note per made part (side, size, bed contact, each face that needs support
+  with where it is, bridges, islands, a side that needs less) and a `material:` note (mass solid and
+  as printed, filament). With a `printer` block, or `print:` on the part, they are warnings:
+  W0650 island, W0651 overhang or ledge, W0652 bridge too long, W0653 level hole too big to bridge,
+  W0654 too small a foot. Their fix turns the part where that helps, and keeps a loaded part's
+  load path along the layers.
+FITS
+  bore = cut hole(d: 8, fit: slide) on body.top through   // a hole an 8 mm shaft slides in
+  fit classes: press, snug, slide, loose. The cut is larger by the class's clearance (scaled with
+  the nozzle), by what a printed hole loses (more lying level than standing upright, as the part
+  prints), and by the material's shrink; the feature line says each.
+  clearance(slide)   // the gap a side for that fit: check gap(lid, box) >= clearance(slide)
+FIRST LAYER
+  W0655 a sharp bottom edge on the bed beside another part flares into it (elephant foot);
+  W0656 a fit hole opening on the bed is squeezed at its mouth. The fix line is the chamfer.
+CHECKS
+  check printable(bracket, lid)          // no support, islands or long bridges; fits the bed
+  check overhang_area(bracket) <= 50     // mm² that needs support, lying as it prints
+  check printed_mass(bracket) <= 20 g    // with walls and infill
+  check filament(bracket) <= 5000        // mm of filament
+EXPORT
+  panda build d.panda --3mf out.3mf      // each part in its print pose, laid out on the bed, one file
+                                         // per plate (out-plate2.3mf, …), material and colour per part
+  --stl <dir> writes each part in its print pose too; --as-modelled keeps assembly positions.
+  A part that is not one solid, or whose mesh is not closed and manifold, is not exported.
+";
