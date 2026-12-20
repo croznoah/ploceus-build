@@ -77,3 +77,28 @@ fn a_library_device_carries_its_socket_and_it_is_checked() {
     let m = panda_eval::evaluate(&format!("{stand}part phone reference {{\n  p = box(75, 9, h: 150) at {{x: 200, y: 0, z: 0}}\n}}\n"));
     assert!(!m.diags.iter().any(|d| d.code == "W0549"));
 }
+
+#[test]
+fn the_fix_keeps_the_way_the_device_is_held() {
+    // A tablet held landscape (250 wide, 175 tall), leaning back: the fix keeps it landscape
+    // (a portrait `std.tablet(w: 175, h: 250, …)` would change the design it replaces).
+    let src = "part stand {\n  base = box(200, 120, h: 8)\n  back = add box(200, 10, h: 110) on base.top at {y: 10} tilt 20 toward +y\n}\npart ipad reference {\n  slab = box(250, 7, h: 175) at {x: 0, y: -30, z: 8} tilt 20 toward +y\n}\n";
+    let m = panda_eval::evaluate(src);
+    let fix = m.diags.iter().find(|d| d.code == "W0549").and_then(|d| d.fix.clone()).expect("held tablet flagged");
+    assert!(fix.contains("std.tablet(w: 250, h: 17"), "{fix}");
+    // The fix applied builds, and the socket is then checked (the stand's lip is right there).
+    let fixed = src.replace("box(250, 7, h: 175)", "std.tablet(w: 250, h: 175, t: 7)");
+    let m = panda_eval::evaluate(&fixed);
+    assert!(m.diags.iter().all(|d| d.code != "W0549" && !d.code.starts_with('E')), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    // A phone lying flat on a charging pad: thickness upright, so `h` is its long side.
+    let src = "part pad {\n  disc = cylinder(d: 90, h: 10)\n}\npart phone reference {\n  p = box(75, 160, h: 8) at {x: 0, y: 0, z: 10}\n}\n";
+    let m = panda_eval::evaluate(src);
+    let fix = m.diags.iter().find(|d| d.code == "W0549").and_then(|d| d.fix.clone()).expect("phone on a pad flagged");
+    assert!(fix.contains("std.phone(w: 75, h: 160, t: 8)") && fix.contains("at {x: 0, y: -80, z: 14} along +y"), "{fix}");
+    // Applied, it builds lying where the hand-made one lay, and its socket is checked.
+    let fixed = src.replace("box(75, 160, h: 8) at {x: 0, y: 0, z: 10}", "std.phone(w: 75, h: 160, t: 8) at {x: 0, y: -80, z: 14} along +y");
+    let m = panda_eval::evaluate(&fixed);
+    assert!(m.diags.iter().all(|d| d.code != "W0549" && !d.code.starts_with('E')), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    let ph = m.parts.iter().find(|p| p.name == "phone").and_then(|p| p.body.as_ref()).and_then(|b| b.bounds()).unwrap();
+    assert!((ph.0.y + 80.0).abs() < 1e-6 && (ph.1.y - 80.0).abs() < 1e-6 && (ph.0.z - 10.0).abs() < 1e-6, "{ph:?}");
+}

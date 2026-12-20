@@ -72,7 +72,7 @@ fn gap(a: &(Vec3, Vec3), b: &(Vec3, Vec3)) -> f64 {
 
 /// A body's sizes along its own axes: square to its largest flat face and the largest flat face
 /// square to that (a box-like device, however it leans), else its points' principal axes.
-fn own_sizes(b: &panda_kernel::Body) -> [f64; 3] {
+fn own_sizes(b: &panda_kernel::Body) -> [(f64, Vec3); 3] {
     let m = panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.2, max_angle: 0.5 });
     let extent = |ax: Vec3| {
         let (lo, hi) = m.positions.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.dot(ax)), hi.max(p.dot(ax))));
@@ -90,7 +90,7 @@ fn own_sizes(b: &panda_kernel::Body) -> [f64; 3] {
         && let Some(&(_, n2)) = flats.iter().find(|(_, n)| n.dot(n1).abs() < 1e-3)
     {
         let n3 = n1.cross(n2).normalized();
-        return [extent(n1), extent(n2), extent(n3)];
+        return [(extent(n1), n1), (extent(n2), n2), (extent(n3), n3)];
     }
     let n = m.positions.len().max(1) as f64;
     let c = m.positions.iter().fold(Vec3::ZERO, |a, p| a + *p) * (1.0 / n);
@@ -129,7 +129,22 @@ fn own_sizes(b: &panda_kernel::Body) -> [f64; 3] {
             }
         }
     }
-    [0, 1, 2].map(|k| extent(panda_geom::v3(v[0][k], v[1][k], v[2][k])))
+    [0, 1, 2].map(|k| {
+        let ax = panda_geom::v3(v[0][k], v[1][k], v[2][k]);
+        (extent(ax), ax)
+    })
+}
+
+/// A device's own sizes as the library frame takes them, `[w, h, t]`, keeping the way the
+/// design holds it: `t` the thinnest; of the other two, `h` the one nearer upright (a tablet
+/// held landscape stays landscape), or the longer when the device lies flat (on a charging
+/// pad its thickness is upright, and `tilt` lays the upright library device down).
+fn library_sizes(mut s: [(f64, Vec3); 3]) -> ([f64; 3], Option<Vec3>) {
+    s.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (t, a, b) = (s[0], s[1], s[2]);
+    let up = |v: Vec3| v.dot(Vec3::Z).abs();
+    let (w, h) = if up(t.1) > 0.7 || (up(a.1) - up(b.1)).abs() < 1e-6 { (a, b) } else if up(a.1) > up(b.1) { (b, a) } else { (a, b) };
+    ([w.0, h.0, t.0], (up(t.1) > 0.7).then_some(h.1))
 }
 
 /// W0549 for each held device with no `port`.
@@ -147,12 +162,11 @@ pub(crate) fn unported(ev: &Ev, file: &File) -> Vec<Diag> {
         let Some((holder, _)) = made.iter().filter(|(_, b)| gap(b, &rb) <= 2.0).min_by(|a, b| gap(&a.1, &rb).total_cmp(&gap(&b.1, &rb))) else { continue };
         let span = file.items.iter().find_map(|i| if let Item::Part(p) = i && p.name.name == r.name { Some(p.name.span) } else { None }).unwrap_or_default();
         // Its own sizes, along its own axes (a phone leaning in a stand is not its world box).
-        let mut s = r.body.as_ref().map(own_sizes).unwrap_or([0.0; 3]);
-        s.sort_by(f64::total_cmp);
+        let (s, flat) = r.body.as_ref().map(own_sizes).map(library_sizes).unwrap_or(([0.0; 3], None));
         let t = |x: f64| panda_lang::units::trim((x * 10.0).round() / 10.0);
         let example = match lib {
-            "earbuds_case" => format!("std.earbuds_case(w: {}, d: {}, h: {})", t(s[2]), t(s[0]), t(s[1])),
-            _ => format!("std.{lib}(w: {}, h: {}, t: {})", t(s[1]), t(s[2]), t(s[0])),
+            "earbuds_case" => format!("std.earbuds_case(w: {}, d: {}, h: {})", t(s[0]), t(s[2]), t(s[1])),
+            _ => format!("std.{lib}(w: {}, h: {}, t: {})", t(s[0]), t(s[1]), t(s[2])),
         };
         out.push(
             Diag::warning(
@@ -171,8 +185,25 @@ pub(crate) fn unported(ev: &Ev, file: &File) -> Vec<Diag> {
             )
             .path(r.name.clone())
             .fix(format!(
-                "make it the library device, which carries its socket, as `{}`'s first line: `body = {example}` (then `on`/`at`/`tilt` as before; `port_x:` if the socket is off-centre); or cut its socket where it really is, `usb = cut port(8.34, 2.56) on <its face>`. The build then checks the plug and its cable every time",
-                r.name
+                "make it the library device, which carries its socket, as `{}`'s first line: `body = {example}` ({}; `port_x:` if the socket is off-centre); or cut its socket where it really is, `usb = cut port(8.34, 2.56) on <its face>`. The build then checks the plug and its cable every time",
+                r.name,
+                match flat {
+                    // Lying flat: the library device stands upright, so it is laid down by
+                    // growing it from its bottom edge along its length.
+                    Some(ax) => {
+                        let c = (rb.0 + rb.1) * 0.5;
+                        let ax = [Vec3::X, Vec3::Y].into_iter().max_by(|a, b| a.dot(ax).abs().total_cmp(&b.dot(ax).abs())).unwrap();
+                        let start = c - ax * (s[1] / 2.0);
+                        let word = if ax == Vec3::X { "+x" } else { "+y" };
+                        format!(
+                            "it stands upright in the library, so lay it down as it lies here: `at {{x: {}, y: {}, z: {}}} along {word}` in place of its placement",
+                            t(start.x),
+                            t(start.y),
+                            t(c.z)
+                        )
+                    }
+                    None => "then `on`/`at`/`tilt` as before".to_string(),
+                }
             )),
         );
     }
