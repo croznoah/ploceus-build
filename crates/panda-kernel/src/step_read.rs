@@ -313,6 +313,8 @@ struct Reader<'a, 'b> {
     /// Faces round a cylinder or cone with no seam edge (Parasolid writes them so): the
     /// half-plane through the axis a seam is added along.
     seams: HashMap<u32, Cut>,
+    /// Spherical faces set up about another axis than the file's (a band round the ball).
+    turns: HashMap<u32, Vec3>,
 }
 
 /// A half-plane through a sphere's centre that a spherical face over a pole is split along.
@@ -337,7 +339,7 @@ struct Plan {
 
 impl<'a, 'b> Reader<'a, 'b> {
     fn new(e: &'b HashMap<u32, Ent<'a>>) -> Self {
-        Reader { e, len: 1.0, ang: 1.0, cache_s: HashMap::new(), heals: RefCell::new(Heals::default()), cuts: HashMap::new(), plans: HashMap::new(), valias: HashMap::new(), ealias: HashMap::new(), seams: HashMap::new() }
+        Reader { e, len: 1.0, ang: 1.0, cache_s: HashMap::new(), heals: RefCell::new(Heals::default()), cuts: HashMap::new(), plans: HashMap::new(), valias: HashMap::new(), ealias: HashMap::new(), seams: HashMap::new(), turns: HashMap::new() }
     }
     fn heal(&self, k: Kind, id: u32, v: f64) {
         self.heals.borrow_mut().add(k, id, v);
@@ -1184,9 +1186,23 @@ impl<'a, 'b> Reader<'a, 'b> {
     fn shells_solid(&mut self, id: u32, shells: &[(u32, bool)], open_ok: bool) -> R<Body> {
         self.find_gaps(shells);
         let saved = self.heals.borrow().clone();
+        let mut literal: Vec<u32> = Vec::new();
         for _ in 0..64 {
-            let mut b = Builder::default();
+            let mut b = Builder { literal: literal.clone(), ..Builder::default() };
             match self.build_shells(&mut b, id, shells, open_ok) {
+                // Spherical faces turned over because their boundary looked wound against
+                // them, and then the whole solid inside out: two repairs where none is
+                // needed. Such a face covers its sphere's poles (more than half a ball cut
+                // off to one side, a band round a bored ball): read it as written.
+                Ok(()) if !b.flipped_spheres.is_empty() && {
+                    let mut t = b.body.clone();
+                    crate::step_heal::orient_faces(&mut t);
+                    crate::step_heal::orient_shells(&mut t) > 0
+                } =>
+                {
+                    literal.extend(b.flipped_spheres.iter().copied());
+                    *self.heals.borrow_mut() = saved.clone();
+                }
                 Ok(()) => return b.finish(id, &self.heals),
                 Err(e) if b.retry => {
                     let _ = e;
@@ -1448,7 +1464,14 @@ impl<'a, 'b> Reader<'a, 'b> {
         }
         near.extend(poly_loops.iter().flatten());
         let sid_step = Self::refp(a.get(2).ok_or_else(|| KernelError::new(format!("face #{fid} has no surface")))?)?;
-        let surf = self.surface(sid_step, &near)?;
+        let mut surf = self.surface(sid_step, &near)?;
+        let turned = match (&surf, self.turns.get(&fid)) {
+            (Surface::Sphere { frame, radius }, Some(axis)) => {
+                surf = Surface::Sphere { frame: Frame::new(frame.origin, *axis, axis.any_perpendicular()), radius: *radius };
+                true
+            }
+            _ => false,
+        };
         // A whole sphere or torus bounded only by its seams: Panda's face with no loops.
         let all_seams = !loops.is_empty()
             && poly_loops.is_empty()
@@ -1464,7 +1487,7 @@ impl<'a, 'b> Reader<'a, 'b> {
             self.split_face(b, shell, fid, sense, &loops)?;
             return Ok(None);
         }
-        let sid = *b.surfs.entry(sid_step).or_insert_with(|| b.body.add_surface(surf.clone()));
+        let sid = if turned { b.body.add_surface(surf.clone()) } else { *b.surfs.entry(sid_step).or_insert_with(|| b.body.add_surface(surf.clone())) };
         if self.seams.contains_key(&fid) {
             self.seam_face(b, shell, sid, &surf, fid, sense, &loops)?;
             return Ok(None);
@@ -1507,6 +1530,14 @@ impl<'a, 'b> Reader<'a, 'b> {
                     }
                     self.plans.insert(fid, plan);
                     b.retry = true;
+                } else if let Some(cut) = self.plan_seam(&surf, &loops) {
+                    // Not over a pole: a band round the ball with no seam edge.
+                    self.add_seam_plan(b, fid, cut, &loops);
+                } else if let Some(axis) = self.plan_turn(&surf, &loops).filter(|_| !self.turns.contains_key(&fid)) {
+                    // A band round the ball, seam and all, about another axis than the
+                    // sphere's: the sphere set up about the band's axis.
+                    self.turns.insert(fid, axis);
+                    b.retry = true;
                 }
                 Err(e)
             }
@@ -1515,13 +1546,7 @@ impl<'a, 'b> Reader<'a, 'b> {
                 // goes, and build the solid again with its two boundaries cut there.
                 b.seamless = false;
                 if let Some(cut) = self.plan_seam(&surf, &loops) {
-                    for (k, (uses, _)) in loops.iter().enumerate() {
-                        for &(ec, _) in uses {
-                            self.cuts.entry(ec).or_default().push(Cut { face: fid, k, ..cut });
-                        }
-                    }
-                    self.seams.insert(fid, Cut { face: fid, ..cut });
-                    b.retry = true;
+                    self.add_seam_plan(b, fid, cut, &loops);
                 }
                 Err(e)
             }
@@ -1529,14 +1554,53 @@ impl<'a, 'b> Reader<'a, 'b> {
         }
     }
 
-    /// Where a seam goes on a face round a cylinder or cone that has none: a half-plane
-    /// through the axis that meets each of the face's two boundaries once, inside an edge.
-    /// None when the face is not two boundaries going round the axis.
+    /// The axis a band round a sphere goes round, when its boundaries (seams aside) are
+    /// circles about one axis through the centre.
+    fn plan_turn(&self, surf: &Surface, loops: &[(Vec<(u32, bool)>, bool)]) -> Option<Vec3> {
+        let Surface::Sphere { frame, radius } = surf else { return None };
+        let all: Vec<u32> = loops.iter().flat_map(|l| l.0.iter().map(|u| u.0)).collect();
+        let mut axis: Option<Vec3> = None;
+        for (uses, _) in loops {
+            let mut pts = Vec::new();
+            for &(ec, _) in uses {
+                if all.iter().filter(|x| **x == ec).count() > 1 {
+                    continue;
+                }
+                let (c, t0, t1, ..) = self.edge_geom(ec).ok()?;
+                pts.extend((0..32).map(|k| c.eval(t0 + (t1 - t0) * k as f64 / 32.0) - frame.origin));
+            }
+            if pts.is_empty() {
+                continue;
+            }
+            let mut area = Vec3::ZERO;
+            for k in 0..pts.len() {
+                area = area + pts[k].cross(pts[(k + 1) % pts.len()]);
+            }
+            let a = area.try_normalized().filter(|_| area.length() > 1e-9 * radius * radius)?;
+            match axis {
+                None => axis = Some(a),
+                Some(x) if x.cross(a).length() < 1e-6 => {}
+                _ => return None,
+            }
+        }
+        axis
+    }
+
+    /// Cut the face's two boundaries where its seam goes, and build again.
+    fn add_seam_plan(&mut self, b: &mut Builder, fid: u32, cut: Cut, loops: &[(Vec<(u32, bool)>, bool)]) {
+        for (k, (uses, _)) in loops.iter().enumerate() {
+            for &(ec, _) in uses {
+                self.cuts.entry(ec).or_default().push(Cut { face: fid, k, ..cut });
+            }
+        }
+        self.seams.insert(fid, Cut { face: fid, ..cut });
+        b.retry = true;
+    }
+
+    /// Where a seam goes on a face round a cylinder, cone or sphere that has none: a
+    /// half-plane through the axis that meets each of the face's two boundaries once, inside
+    /// an edge. None when the face is not two boundaries going round the axis.
     fn plan_seam(&self, surf: &Surface, loops: &[(Vec<(u32, bool)>, bool)]) -> Option<Cut> {
-        let frame = match surf {
-            Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. } => *frame,
-            _ => return None,
-        };
         if loops.len() != 2 {
             return None;
         }
@@ -1545,13 +1609,38 @@ impl<'a, 'b> Reader<'a, 'b> {
             return None;
         }
         let geo: Vec<Vec<(Curve, f64, f64)>> = loops.iter().map(|(uses, _)| uses.iter().map(|&(ec, _)| self.edge_geom(ec).ok().map(|g| (g.0, g.1, g.2))).collect::<Option<Vec<_>>>()).collect::<Option<_>>()?;
-        let o = frame.origin;
+        // The axes the boundaries may go round: the surface's own, and (a sphere has every
+        // axis through its centre) the one the first boundary winds about.
+        let (o, mut axes) = match surf {
+            Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. } => (frame.origin, vec![frame.z]),
+            Surface::Sphere { frame, .. } => (frame.origin, vec![frame.z]),
+            _ => return None,
+        };
+        if matches!(surf, Surface::Sphere { .. }) {
+            let mut area = Vec3::ZERO;
+            let pts: Vec<Vec3> = geo[0].iter().flat_map(|(c, t0, t1)| (0..32).map(move |k| c.eval(t0 + (t1 - t0) * k as f64 / 32.0) - o)).collect();
+            for k in 0..pts.len() {
+                area = area + pts[k].cross(pts[(k + 1) % pts.len()]);
+            }
+            axes.extend(area.try_normalized());
+        }
         let size = geo.iter().flatten().map(|(c, t0, _)| (c.eval(*t0) - o).length()).fold(1.0, f64::max);
+        for axis in axes {
+            if let Some(cut) = Self::seam_plane(&geo, o, axis, size) {
+                return Some(cut);
+            }
+        }
+        None
+    }
+
+    fn seam_plane(geo: &[Vec<(Curve, f64, f64)>], o: Vec3, axis: Vec3, size: f64) -> Option<Cut> {
+        let e1 = axis.any_perpendicular();
+        let e2 = axis.cross(e1);
         'turn: for k0 in 0..24 {
             let a = 0.17 + k0 as f64 * 0.261;
-            let dir = frame.x * a.cos() + frame.y * a.sin();
-            let n = frame.z.cross(dir);
-            for lp in &geo {
+            let dir = e1 * a.cos() + e2 * a.sin();
+            let n = axis.cross(dir);
+            for lp in geo {
                 let mut count = 0;
                 for (c, t0, t1) in lp {
                     for p in [c.eval(*t0), c.eval(*t1)] {
@@ -1574,7 +1663,8 @@ impl<'a, 'b> Reader<'a, 'b> {
     /// its surface from where its first boundary meets the planned half-plane to where its
     /// second does: one loop, the first boundary, up the seam, the second, back down.
     #[allow(clippy::too_many_arguments)]
-    fn seam_face(&mut self, b: &mut Builder, shell: ShellId, sid: SurfId, surf: &Surface, fid: u32, sense: bool, loops: &[(Vec<(u32, bool)>, bool)]) -> R<()> {
+    fn seam_face(&mut self, b: &mut Builder, shell: ShellId, sid: SurfId, surf_in: &Surface, fid: u32, sense: bool, loops: &[(Vec<(u32, bool)>, bool)]) -> R<()> {
+        let surf = surf_in;
         let fail = || KernelError::new(format!("face #{fid} goes round its {} with no seam edge, and Panda could not add one", surf.kind())).hint("split the face in the CAD program before exporting (a round face into two halves), or leave the part out");
         let mut lps = Vec::new();
         for (uses, _) in loops {
@@ -1596,9 +1686,26 @@ impl<'a, 'b> Reader<'a, 'b> {
             ends.push(x);
         }
         let (pa, pb) = (b.body.vertices[ends[0].ix()].point, b.body.vertices[ends[1].ix()].point);
-        let len = pa.distance(pb);
-        let dir = (pb - pa).try_normalized().ok_or_else(fail)?;
-        let seam = b.body.add_edge(Curve::Line { origin: pa, dir }, 0.0, len, ends[0], ends[1]);
+        let cut = self.seams[&fid];
+        let (seam_curve, t0, t1, surf) = match surf {
+            // On a sphere: the meridian in the half-plane, the sphere set up about the axis
+            // the band goes round (its poles in the holes, off the face).
+            Surface::Sphere { frame, radius } => {
+                let axis = cut.dir.cross(cut.n);
+                let ang = |p: Vec3| ((p - frame.origin).dot(axis)).atan2((p - frame.origin).dot(cut.dir));
+                let (aa, ab) = (ang(pa), ang(pb));
+                let (z, t0, t1) = if ab > aa { (cut.dir.cross(axis), aa, ab) } else { (axis.cross(cut.dir), -aa, -ab) };
+                let c = Curve::Circle { frame: Frame::new(frame.origin, z, cut.dir), radius: *radius };
+                (c, t0, t1, Surface::Sphere { frame: Frame::new(frame.origin, axis, cut.dir), radius: *radius })
+            }
+            _ => {
+                let dir = (pb - pa).try_normalized().ok_or_else(fail)?;
+                (Curve::Line { origin: pa, dir }, 0.0, pa.distance(pb), surf.clone())
+            }
+        };
+        let sid = if &surf == surf_in { sid } else { b.body.add_surface(surf.clone()) };
+        let surf = &surf;
+        let seam = b.body.add_edge(seam_curve, t0, t1, ends[0], ends[1]);
         let mut lp = lps[0].clone();
         lp.push((seam, true));
         lp.extend(lps[1].iter().copied());
@@ -2105,6 +2212,10 @@ struct Builder {
     pole: bool,
     /// A face just refused goes round a cylinder or cone with no seam edge.
     seamless: bool,
+    /// Spherical faces turned over because every boundary was wound against them; and
+    /// those to read as written instead (they cover their sphere's poles).
+    flipped_spheres: Vec<u32>,
+    literal: Vec<u32>,
     retry: bool,
     /// Split spherical faces: where each half-plane meets the boundary, the middle point,
     /// and the meridian edges from it.
@@ -2244,7 +2355,15 @@ impl Builder {
         if !(0..ls.len()).any(|k| areas[k] * want > 0.0) && areas.iter().any(|a| a.abs() > 0.0) {
             // Every loop wound against the face: its orientation flag disagrees with its
             // boundary. Trust the boundary (its edges are shared with the neighbours, which
-            // settle the rest), and turn the face over.
+            // settle the rest), and turn the face over. On a sphere it may instead cover
+            // the poles, which the parameters cannot show: read so when the solid says so.
+            if matches!(surf, Surface::Sphere { .. }) {
+                if self.literal.contains(&fid) {
+                    self.pole = true;
+                    return Err(KernelError::new(format!("face #{fid} is a spherical face that covers both poles of its sphere in a way Panda cannot read yet")).hint("split such faces in the CAD program before exporting (a ball into halves), or leave the part out"));
+                }
+                self.flipped_spheres.push(fid);
+            }
             sense = !sense;
             self.body.faces[face.ix()].sense = sense;
             want = -want;

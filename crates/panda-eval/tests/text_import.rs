@@ -229,7 +229,7 @@ fn seamless_faces_mend_and_big_gaps_refuse() {
     assert!(m.errors() == 0, "{}", rendered(&m, src));
     close(volume(&m, "plate"), 20.0 * 20.0 * 5.0 - std::f64::consts::PI * 9.0 * 5.0, 1e-6);
     let w = m.diags.iter().find(|d| d.code == "W0614").unwrap_or_else(|| panic!("no W0614: {}", rendered(&m, src)));
-    assert!(w.message.contains("given a straight seam") && w.fix.is_some(), "{w:?}");
+    assert!(w.message.contains("written without a seam edge") && w.fix.is_some(), "{w:?}");
     let src = "part p reference {\n  body = import(\"../dialects/box_gap_2mm.step\")\n}\n";
     let m = evaluate_in(src, Some(&occ()));
     let d = m.diags.iter().find(|d| d.code == "E0613").unwrap_or_else(|| panic!("no E0613: {}", rendered(&m, src)));

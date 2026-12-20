@@ -14,6 +14,12 @@ set did not cover, each around a solid with a closed-form volume.
   asm_rot                one part placed twice at the same origin, turned +90 and -90 degrees
   frustum_deg            a cone whose semi-angle is in degrees (CONVERSION_BASED_UNIT)
   torus_sor_offaxis      a torus as a SURFACE_OF_REVOLUTION about an axis off the origin
+  bead_noseam            a ball with a bore along z, the sphere band and bore with no seams
+  bead_x_noseam          the same bored along x, so the band goes round an axis that is not the
+                         sphere's own
+  bead_x_seam            the x-bored ball with its seams written (a meridian about x)
+  ball_side_cut          a ball cut by the plane x = 5, the bigger part kept: the sphere face
+                         covers both poles of the sphere's own axis
   box_gap_2mm            a box with one corner written 2 mm off its edges: refused, not mended
 
 Writes NAME.step, NAME.vol (and NAME.heal, NAME.solids) into the folder given (default
@@ -276,13 +282,59 @@ out["plate_hole_noseam"]=(wrap(s,[sol]),20*20*5-PI*hr*hr*5)
 
 s = S(); b, _, _ = box(s, (0, 0, 0), (20, 20, 5))
 out["box_gap_2mm"] = (wrap(s, [b]).replace("CARTESIAN_POINT('',(20.0,20.0,5.0))", "CARTESIAN_POINT('',(22.0,20.0,5.0))", 1), 2000.0)
+def bead(axis):
+    # A ball R 10 with a bore r 3 along `axis` (z or x); the sphere's own frame is always z.
+    s = S(); R = 10.; rb = 3.; zc = math.sqrt(R * R - rb * rb)
+    if axis == "z":
+        at = lambda u, v, w: (u, v, w); za = (0, 0, 1); xa = (1, 0, 0)
+    else:
+        at = lambda u, v, w: (w, u, v); za = (1, 0, 0); xa = (0, 1, 0)
+    vt = s.v(at(rb, 0, zc)); vb = s.v(at(rb, 0, -zc))
+    ct = s.ec(vt, vt, s.a("CIRCLE('',%s,%r)" % (s.ax(at(0, 0, zc), za, xa), rb)))
+    cb = s.ec(vb, vb, s.a("CIRCLE('',%s,%r)" % (s.ax(at(0, 0, -zc), za, xa), rb)))
+    sph = s.a("SPHERICAL_SURFACE('',%s,%r)" % (s.ax((0, 0, 0)), R))
+    cyl = s.a("CYLINDRICAL_SURFACE('',%s,%r)" % (s.ax((0, 0, 0), za, xa), rb))
+    fs = s.face([(s.loop([s.oe(cb, True)]), True), (s.loop([s.oe(ct, False)]), False)], sph)
+    fc = s.face([(s.loop([s.oe(cb, False)]), True), (s.loop([s.oe(ct, True)]), False)], cyl, False)
+    sol = s.a("MANIFOLD_SOLID_BREP('',%s)" % s.a("CLOSED_SHELL('',(%s,%s))" % (fs, fc)))
+    return wrap(s, [sol]), 4 / 3 * PI * (R * R - rb * rb) ** 1.5
+out["bead_noseam"] = bead("z")
+out["bead_x_noseam"] = bead("x")
+def bead_x_seam():
+    s = S(); R = 10.; rb = 3.; zc = math.sqrt(R * R - rb * rb)
+    vt = s.v((zc, rb, 0)); vb = s.v((-zc, rb, 0))
+    ct = s.ec(vt, vt, s.a("CIRCLE('',%s,%r)" % (s.ax((zc, 0, 0), (1, 0, 0), (0, 1, 0)), rb)))
+    cb = s.ec(vb, vb, s.a("CIRCLE('',%s,%r)" % (s.ax((-zc, 0, 0), (1, 0, 0), (0, 1, 0)), rb)))
+    sph = s.a("SPHERICAL_SURFACE('',%s,%r)" % (s.ax((0, 0, 0)), R))
+    cyl = s.a("CYLINDRICAL_SURFACE('',%s,%r)" % (s.ax((0, 0, 0), (1, 0, 0), (0, 1, 0)), rb))
+    arc = s.ec(vb, vt, s.a("CIRCLE('',%s,%r)" % (s.ax((0, 0, 0), (0, 0, -1), (0, 1, 0)), R)))
+    ln = s.ec(vb, vt, s.line((-zc, rb, 0), (1, 0, 0)))
+    fs = s.face([(s.loop([s.oe(cb, True), s.oe(arc, True), s.oe(ct, False), s.oe(arc, False)]), True)], sph)
+    fc = s.face([(s.loop([s.oe(cb, False), s.oe(ln, True), s.oe(ct, True), s.oe(ln, False)]), True)], cyl, False)
+    sol = s.a("MANIFOLD_SOLID_BREP('',%s)" % s.a("CLOSED_SHELL('',(%s,%s))" % (fs, fc)))
+    return wrap(s, [sol]), 4 / 3 * PI * (R * R - rb * rb) ** 1.5
+def ball_side_cut(d):
+    s = S(); R = 10.; rho = math.sqrt(R * R - d * d)
+    vp = s.v((d, rho, 0))
+    e = s.ec(vp, vp, s.a("CIRCLE('',%s,%r)" % (s.ax((d, 0, 0), (1, 0, 0), (0, 1, 0)), rho)))
+    sph = s.a("SPHERICAL_SURFACE('',%s,%r)" % (s.ax((0, 0, 0)), R))
+    fs = s.face([(s.loop([s.oe(e, False)]), True)], sph)
+    fp = s.face([(s.loop([s.oe(e, True)]), True)], s.a("PLANE('',%s)" % s.ax((d, 0, 0), (1, 0, 0), (0, 1, 0))))
+    sol = s.a("MANIFOLD_SOLID_BREP('',%s)" % s.a("CLOSED_SHELL('',(%s,%s))" % (fs, fp)))
+    h = R - d
+    return wrap(s, [sol]), 4 / 3 * PI * R ** 3 - PI * h * h * (3 * R - h) / 3
+out["bead_x_seam"] = bead_x_seam()
+out["ball_side_cut"] = ball_side_cut(5.0)
 REFUSE = {"box_gap_2mm": "gap the reader mends"}
 HEAL = {
+    "ball_side_cut": "split into 4 pieces",
+    "bead_noseam": "2 round faces written without",
+    "bead_x_noseam": "2 round faces written without",
     "ball_tilt_noseam": "split into 4 pieces",
-    "cyl_noseam_in": "given a straight seam",
-    "tube_noseam": "2 round faces with no seam",
-    "frustum_noseam": "given a straight seam",
-    "plate_hole_noseam": "given a straight seam",
+    "cyl_noseam_in": "written without a seam edge",
+    "tube_noseam": "2 round faces written without",
+    "frustum_noseam": "written without a seam edge",
+    "plate_hole_noseam": "written without a seam edge",
     "tube_offset_bore": "read exactly",
     "surf_model_mixed": "read as solid|open shell of a surface model",
 }

@@ -107,7 +107,7 @@ impl Heals {
                 Kind::LoopFlip => format!("{n} face boundar{} wound against {} face read the other way{at}", if n == 1 { "y" } else { "ies" }, if n == 1 { "its" } else { "their" }),
                 Kind::InsideOut => format!("{n} solid{s} written inside out turned the right way{at}"),
                 Kind::SurfaceModel => format!("{n} closed shell{s} of a surface model read as solid{s}{at}"),
-                Kind::Seam => format!("{n} round face{s} with no seam edge given a straight seam{at}"),
+                Kind::Seam => format!("{n} round face{s} written without a seam edge given one{at}"),
                 Kind::OpenLeftOut => format!("{n} open shell{s} of a surface model (surfaces, not a closed solid) left out{at}"),
             });
         }
