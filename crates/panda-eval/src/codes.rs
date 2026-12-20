@@ -217,6 +217,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0652", "a living hinge that does not last the folds asked of it"),
     ("W0653", "a print-in-place pin with no bore, or one that fuses: a gap under the printer's clearance"),
     ("W0654", "a core that leaves nothing: the part is nowhere thicker than twice its skin"),
+    ("W0656", "side-loaded nut traps whose slot runs through another trap's pocket: the nuts slide past their places"),
     ("W0655", "screws and the captive nuts they go into (`nut:`): a screw with no trap on its axis, a trap for another size, or a screw too short to pass through its nut"),
     // Added with the stable-references work.
     ("E0545", "a face a feature is placed on was split by a later feature: pick one of its pieces"),

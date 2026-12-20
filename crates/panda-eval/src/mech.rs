@@ -905,6 +905,15 @@ fn spans(b: &Body, o: Vec3, dir: Vec3) -> Vec<(f64, f64)> {
     ts.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0], c[1])).collect()
 }
 
+/// How far along `dir` from `o` the ray leaves the body's material: the first exit when `o`
+/// is inside, else the exit of the first stretch of material it meets.
+fn exit_along(b: &Body, o: Vec3, dir: Vec3) -> Option<f64> {
+    let mut ts: Vec<f64> = panda_kernel::ray_hits(b, o, dir).into_iter().map(|(t, _)| t).filter(|t| *t > 1e-9).collect();
+    ts.sort_by(|a, b| a.total_cmp(b));
+    ts.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
+    if ts.len() % 2 == 1 { ts.first().copied() } else { ts.get(1).copied() }
+}
+
 /// Rebuild the tool for one placement where its size depends on the part there: a side-loaded
 /// nut trap's slot runs out to the nearest outside; a living hinge's groove leaves its strip
 /// above the far face. `fr` is the face frame (z out of the face).
@@ -913,10 +922,30 @@ pub(crate) fn refit(kind: &ShapeKind, body: Option<&Body>, fr: &Frame, feature: 
     let Some(b) = body else { return Ok(None) };
     match spec.as_ref() {
         MechSpec::NutTrap(ns) if ns.side.is_some() => {
-            let mid = ns.roof.max(0.0) + (ns.nh + ns.c) / 2.0;
+            let h = ns.nh + ns.c;
+            // The part's thickness under the pocket (beside the screw's hole, which may already
+            // run through on the axis): the pocket must stop short of the far face.
+            let r = (ns.af + ns.c) * 0.6;
+            let thick = [fr.x, -fr.x, fr.y, -fr.y]
+                .iter()
+                .filter_map(|&d| spans(b, fr.origin + d * r + fr.z * 0.01, -fr.z).first().map(|(_, z)| z - 0.01))
+                .fold(0.0f64, f64::max);
+            let floor = crate::printer::current().min_wall();
+            if thick > 0.0 && ns.roof + h > thick - floor + 1e-9 {
+                let fits = ((thick - h - floor) * 10.0).floor() / 10.0;
+                let fix = if fits >= floor {
+                    format!("`nut_trap({}, side_load: {}, roof: {})` keeps {} mm under it", ns.size, crate::part::lean_name(ns.side.unwrap_or(fr.x)), trim(fits), trim(floor))
+                } else {
+                    format!("put the nut where the part is at least {} mm thick ({} roof, the {} mm pocket, {} floor)", t1(2.0 * floor + h), trim(floor), t2(h), trim(floor))
+                };
+                return Err(Fail::D(
+                    Diag::error("E0661", format!("under a {} mm roof the {} mm nut pocket reaches the far face: the part is {} mm thick here", trim(ns.roof), t2(h), t2(thick)), span).fix(fix),
+                ));
+            }
+            let mid = ns.roof.max(0.0) + h / 2.0;
             let p = fr.origin - fr.z * mid;
             // Out of the material the pocket is in, along the slot: the first exit.
-            let first = spans(b, p - fr.x * 1e-3, fr.x).into_iter().find(|(_, z)| *z > 1e-3).map(|(_, z)| z);
+            let first = exit_along(b, p - fr.x * 1e-3, fr.x);
             let Some(exit) = first else { return Ok(None) };
             let n = NutSpec { slot: exit + 1.0, ..ns.clone() };
             Ok(Some(build(&MechSpec::NutTrap(n), feature, true, span)?))
@@ -928,7 +957,35 @@ pub(crate) fn refit(kind: &ShapeKind, body: Option<&Body>, fr: &Frame, feature: 
             if thick <= t + 0.2 {
                 return Err(Fail::D(Diag::error("E0657", format!("the plate is {} mm thick here, no more than the hinge's {} mm strip", t2(thick), trim(t)), span).fix("put the hinge on a thicker plate, or give a thinner strip with `t:`")));
             }
-            let h = HingeSpec { depth: thick - t, ..hs.clone() };
+            let l = hs.l.unwrap_or(4.0);
+            let depth = thick - t;
+            // A hinge goes across the broad face of a thin plate: under a part's side or end
+            // the groove would hollow out the whole part down to one strip.
+            if depth > l.max(5.0 * t).max(3.0) {
+                return Err(Fail::D(
+                    Diag::error("E0657", format!("the part is {} mm thick under this face: the groove would hollow it out {} mm deep to leave the hinge's {} mm strip", t2(thick), t2(depth), trim(t)), span)
+                        .fix("put the hinge on the broad face of the thin plate that folds (`on plate.top` or `on plate.bottom`), where the plate is a few millimetres thick"),
+                ));
+            }
+            // Across the fold the groove needs plate on both sides of it, or the strip joins
+            // nothing to nothing.
+            let mid = fr.origin - fr.z * (thick / 2.0);
+            let run = |d: Vec3| exit_along(b, mid, d).unwrap_or(0.0);
+            let side = run(fr.x).min(run(-fr.x));
+            if side < l / 2.0 + 1.0 {
+                let fits = 2.0 * (side - 1.0);
+                let fold = (hs.fold.to_degrees() * (fits - 0.5) / l).floor();
+                let less = if fold >= 10.0 {
+                    format!(", or fold it less: `living_hinge(w: {}, fold: {fold})` fits", trim(hs.w))
+                } else {
+                    String::new()
+                };
+                return Err(Fail::D(
+                    Diag::error("E0657", format!("the hinge's strip is {} mm across the fold, but the plate runs only {} mm from the hinge's middle to its nearer edge here: the groove would run off the plate", trim(l), t2(side)), span)
+                        .fix(format!("give the plate at least {} mm each side of the hinge's middle ({} mm across the fold; the strip's length comes from how far the material stretches over and over){less}", t1(l / 2.0 + 1.0), t1(l + 2.0))),
+                ));
+            }
+            let h = HingeSpec { depth, ..hs.clone() };
             Ok(Some(build(&MechSpec::Hinge(h), feature, true, span)?))
         }
         _ => Ok(None),
@@ -1181,6 +1238,7 @@ pub(crate) fn facts(ev: &mut Ev, model: &mut Model) {
             }
         }
         pin_facts(ev, pm, &mut notes, &mut diags);
+        nut_slots_cross(pm, &mut diags);
     }
     ev.diags.extend(diags);
     model.notes.extend(notes);
@@ -1256,10 +1314,48 @@ fn flex_facts(pm: &PartModel, r: &MechRec, fs: &FlexSpec, out: &mut Vec<String>)
     };
     let allowed = frame.strain_repeated_along(r.frame.z);
     out.push(format!(
-        "flexures: `{path}` {} blade in {}{}: {} thick, {} wide, {} long; stiffness {} N/mm, {} N to move it {} mm{} ; strain {}% (allowed {}% repeated)",
+        "flexures: `{path}` {} blade in {}{}: {} thick, {} wide, {} long; stiffness {} N/mm, {} N to move it {} mm{}; strain {}% (allowed {}% repeated)",
         if fs.guided { "guided (parallel)" } else { "cantilever" }, mat.name, if assumed { " (assumed)" } else { "" }, trim(t), trim(fs.w), trim(l), t2(k), t2(k * fs.travel), trim(fs.travel),
         big.map(|f| format!(" (large-deflection model {} N)", t2(f))).unwrap_or_default(), t2(strain * 100.0), t2(allowed * 100.0)
     ));
+}
+
+/// Side-loaded nut traps whose slot runs through another trap's pocket: the nut loaded for the
+/// far one slides past the near one, and the near one has no end to stop against.
+fn nut_slots_cross(pm: &PartModel, diags: &mut Vec<Diag>) {
+    let traps: Vec<(usize, &MechRec, &NutSpec)> = pm
+        .mechs
+        .iter()
+        .filter_map(|r| match r.spec.as_ref() {
+            MechSpec::NutTrap(n) if n.side.is_some() => Some((r, n)),
+            _ => None,
+        })
+        .enumerate()
+        .map(|(i, (r, n))| (i, r, n))
+        .collect();
+    for &(i, a, na) in &traps {
+        let h = na.nh + na.c;
+        let ca = a.frame.origin - a.frame.z * (na.roof + h / 2.0);
+        for &(j, b, nb) in &traps {
+            if i == j {
+                continue;
+            }
+            let cb = b.frame.origin - b.frame.z * (nb.roof + (nb.nh + nb.c) / 2.0);
+            let off = cb - ca;
+            let along = off.dot(a.frame.x);
+            // Its pocket inside this one's slot: further along the slot, within its width and height.
+            if along > 0.5 * na.af && off.dot(a.frame.y).abs() < (na.af + nb.af) / 2.0 && off.dot(a.frame.z).abs() < (h + nb.nh + nb.c) / 2.0 {
+                let at = |p: Vec3| format!("({}, {}, {})", t1(p.x), t1(p.y), t1(p.z));
+                let name = |r: &MechRec| if r.feature == a.feature && r.feature == b.feature { format!("`{}.{}` at {}", pm.name, r.feature, at(r.frame.origin)) } else { format!("`{}.{}`", pm.name, r.feature) };
+                diags.push(
+                    Diag::warning("W0656", format!("the side slot of {} runs {} through the pocket of {}: a nut slid in for one slides on past the other, so neither stays put", name(a), crate::part::lean_name(a.frame.x), name(b)), a.span)
+                        .path(format!("{}.{}", pm.name, a.feature))
+                        .fix(format!("load each nut from the side nearest it: give the traps on the far side their own line with `side_load: {}`, or load these along another direction", crate::part::lean_name(-a.frame.x))),
+                );
+                return;
+            }
+        }
+    }
 }
 
 /// Print-in-place pins: each pin with the bore it turns in, and the gaps that must print open.
@@ -1314,7 +1410,11 @@ fn pin_facts(ev: &Ev, pm: &PartModel, out: &mut Vec<String>, diags: &mut Vec<Dia
             out.push(format!(
                 "print in place: pin `{path}` turns in `{}.{}`: {} mm clearance round it and {} mm above and below `{}`; the head's underside slopes 45 degrees{}",
                 q.name, b.feature, t2(radial), trim(ps.c), q.name,
-                if vertical { ", so it prints without support standing up" } else { "; the pin lies on its side, so print it standing (axis up) or the bore's roof sags" }
+                if vertical {
+                    format!(", but with the pin's axis up `{}` lies {} mm over `{}` round the pin, a flat gap that fuses as it prints: print the pair side by side with the pin along the bed, or open that gap to 1 mm or more", q.name, trim(ps.c), pm.name)
+                } else {
+                    format!("; the pin lies along the bed, so print the pair side by side as modelled (the gaps between them stand upright); the bore's roof bridges {} mm over the pin: if it sags onto it, raise `clearance:` in the printer block", t1(bs.d + 2.0 * bs.c))
+                }
             ));
         } else {
             diags.push(
@@ -1399,10 +1499,14 @@ pub(crate) fn check_meshes(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Resul
             let a_got = (off - f1.z * off.dot(f1.z)).length();
             let a0 = if internal { g2.rp() - g1.rp() } else { g1.rp() + g2.rp() };
             let (mt, at) = g1.transverse();
-            if a_got < a0 - tol {
-                bad.push(format!("their axes are {} mm apart, {} closer than the {} mm they mesh at: the teeth jam", t2(a_got), t2(a0 - a_got), t2(a0)));
-            } else if a_got > a0 + 0.25 * g1.m {
-                bad.push(format!("their axes are {} mm apart, {} more than the {} mm they mesh at: the teeth barely touch", t2(a_got), t2(a_got - a0), t2(a0)));
+            // How much looser than standard: further apart outside, closer together in a ring
+            // (a pinion moved toward the ring's axis draws back from the ring's teeth).
+            let loose = if internal { a0 - a_got } else { a_got - a0 };
+            let (nearer, further) = if internal { ("further from the ring's axis", "closer to the ring's axis") } else { ("closer", "more") };
+            if loose < -tol {
+                bad.push(format!("their axes are {} mm apart, {} mm {nearer} than the {} mm they mesh at: the teeth jam", t2(a_got), t2(-loose), t2(a0)));
+            } else if loose > 0.25 * g1.m {
+                bad.push(format!("their axes are {} mm apart, {} mm {further} than the {} mm they mesh at: the teeth barely touch", t2(a_got), t2(loose), t2(a0)));
             }
             // Faces must overlap along the axis.
             let z1: (f64, f64) = (0.0, g1.h);
@@ -1413,10 +1517,13 @@ pub(crate) fn check_meshes(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Resul
             if overlap < 0.5 * g1.h.min(g2.h) {
                 bad.push(format!("their faces overlap {} mm along the axis (of {} and {})", t2(overlap.max(0.0)), t2(g1.h), t2(g2.h)));
             }
-            if bad.is_empty() || a_got >= a0 - tol {
+            if bad.is_empty() || loose >= -tol {
                 let e = gearing::contact_ratio(g1.ra(), g1.rb(), g2.ra(), g2.rb(), a_got.max(1e-9), at, mt, internal);
-                let backlash = 2.0 * (a_got - a0).max(0.0) * at.tan();
-                facts.push(format!("centre distance {} mm (standard {}), contact ratio {}{}, backlash about {} mm, ratio {}:{}", t2(a_got), t2(a0), t2(e), if g1.helix != 0.0 { format!(" plus {} from the helix", t2(g1.h.min(g2.h) * g1.helix.tan().abs() / (PI * g1.m))) } else { String::new() }, t2(backlash), g2.teeth, g1.teeth));
+                let backlash = 2.0 * loose.max(0.0) * at.tan();
+                facts.push(format!("centre distance {} mm (standard {}), contact ratio {}{}, backlash about {} mm{}, ratio {}:{}", t2(a_got), t2(a0), t2(e), if g1.helix != 0.0 { format!(" plus {} from the helix", t2(g1.h.min(g2.h) * g1.helix.tan().abs() / (PI * g1.m))) } else { String::new() }, t2(backlash),
+                    // Printed teeth are a little fat and rough: they want some play.
+                    if backlash < 0.1 { format!(" (printed teeth run freer with 0.1 to 0.2 mm: {} mm apart gives 0.15)", t2(a0 + if internal { -1.0 } else { 1.0 } * 0.15 / (2.0 * at.tan()))) } else { String::new() },
+                    g2.teeth, g1.teeth));
                 if e < 1.2 && g1.helix == 0.0 {
                     bad.push(format!("the contact ratio is {}: under 1.2 the teeth hand over roughly or not at all", t2(e)));
                 }
@@ -1493,7 +1600,13 @@ pub(crate) fn check_meshes(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Resul
             }
             let miss = apex1.distance(apex2);
             if miss > tol {
-                bad.push(format!("their pitch cones' apexes are {} mm apart (at ({}, {}, {}) and ({}, {}, {})): move one gear along its axis until they meet", t2(miss), t1(apex1.x), t1(apex1.y), t1(apex1.z), t1(apex2.x), t1(apex2.y), t1(apex2.z)));
+                // Moving the second gear by the apexes' difference puts its apex on the first's.
+                let mv = apex1 - apex2;
+                let to = f2.origin + mv;
+                bad.push(format!(
+                    "their pitch cones' apexes are {} mm apart (at ({}, {}, {}) and ({}, {}, {})): move `{p2}` by ({}, {}, {}) mm, to `at {{x: {}, y: {}, z: {}}}` when it is placed with `at`",
+                    t2(miss), t1(apex1.x), t1(apex1.y), t1(apex1.z), t1(apex2.x), t1(apex2.y), t1(apex2.z), t2(mv.x), t2(mv.y), t2(mv.z), t2(to.x), t2(to.y), t2(to.z)
+                ));
             } else {
                 facts.push(format!("apexes meet, shaft angle {} deg, ratio {}:{}", t1(shaft.to_degrees()), g2.teeth, g1.teeth));
             }

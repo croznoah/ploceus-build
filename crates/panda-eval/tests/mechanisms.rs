@@ -323,7 +323,7 @@ fn print_in_place_pin() {
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", shown(&m, src));
     let n = note(&m, "print in place: pin `base.pin` turns in `arm.bore`");
-    assert!(n.contains("0.3 mm clearance") && n.contains("print it standing"), "{n}");
+    assert!(n.contains("0.3 mm clearance") && n.contains("print the pair side by side as modelled"), "{n}");
     assert!(!codes(&m).contains(&"W0653") && !codes(&m).contains(&"W0577"), "{}", shown(&m, src));
     // The pin's head sits 0.3 mm past the arm and the arm turns on it, so the parts cannot be
     // pulled apart in a straight line: the build says they print together.
@@ -483,4 +483,113 @@ fn mechanisms_example_builds_clean() {
     for start in ["gears:", "springs:", "hinges:", "infill:", "hardware: M3x12 socket screws into captive nuts"] {
         note(&m, start);
     }
+}
+
+// ------------------------------------------------------------- verifier: unseen designs
+
+/// A hinge that would not fit is refused, not cut into nonsense: on a part's side (the groove
+/// would hollow the whole part) or wider than the plate across the fold. The fold-less fix builds.
+#[test]
+fn living_hinge_that_does_not_fit_is_refused() {
+    let side = "part lid material PETG {\n  plate = box(60, 40, h: 2)\n  hinge = cut living_hinge(w: 40, fold: 180) on plate.side(+x)\n}\n";
+    let m = evaluate(side);
+    let e = m.diags.iter().find(|d| d.code == "E0657").unwrap_or_else(|| panic!("{}", shown(&m, side)));
+    assert!(e.message.contains("60 mm thick under this face"), "{}", e.message);
+    let narrow = "part lid material PETG {\n  plate = box(30, 40, h: 2)\n  hinge = cut living_hinge(w: 40, fold: 180) on plate.top\n}\n";
+    let m = evaluate(narrow);
+    let e = m.diags.iter().find(|d| d.code == "E0657").unwrap_or_else(|| panic!("{}", shown(&m, narrow)));
+    assert!(e.message.contains("runs only 15 mm"), "{}", e.message);
+    let fix = e.fix.clone().unwrap();
+    assert!(fix.contains("18.5 mm each side"), "{fix}");
+    let line = fix.split('`').nth(1).unwrap().to_string();
+    let again = narrow.replace("living_hinge(w: 40, fold: 180)", &line);
+    let m2 = evaluate(&again);
+    assert_eq!(m2.errors(), 0, "{again}\n{}", shown(&m2, &again));
+    // What it leaves: plate on both sides of the groove.
+    let v = volume(&m2, "lid");
+    assert!(v > 30.0 * 40.0 * 0.4 + 100.0, "{v}");
+}
+
+/// Captive nuts are bought parts; the screw's note says they hold it; a screw with no trap on
+/// its axis leaves no empty note.
+#[test]
+fn captive_nuts_in_the_bill_and_notes() {
+    let m = evaluate(NUT_SRC);
+    let bom = note(&m, "bill of materials");
+    assert!(bom.contains("M3 nut (captive in `base.trap`)"), "{bom}");
+    assert!(m.notes.iter().any(|n| n.starts_with("hardware: 1x M3x12 socket at `lid.screw`") && n.contains("held by the captive nuts in `base.trap`")), "{:?}", m.notes);
+    let off = NUT_SRC.replace("on b.top\n}", "on b.top at {x: 6, y: 0}\n}");
+    let m = evaluate(&off);
+    assert!(!m.notes.iter().any(|n| n.starts_with("hardware: M3x12 socket screws into captive nuts")), "{:?}", m.notes);
+    assert!(!note(&m, "bill of materials").contains("nut"), "{:?}", m.notes);
+}
+
+/// A roof so deep the pocket breaks out of the far face is refused, with a roof that builds.
+#[test]
+fn nut_trap_roof_through_the_far_face_is_refused() {
+    let deep = NUT_SRC.replace("roof: 4", "roof: 11");
+    let m = evaluate(&deep);
+    let e = m.diags.iter().find(|d| d.code == "E0661").unwrap_or_else(|| panic!("{}", shown(&m, &deep)));
+    assert!(e.message.contains("reaches the far face"), "{}", e.message);
+    let line = e.fix.clone().unwrap().split('`').nth(1).unwrap().to_string();
+    let fixed = deep.replace("nut_trap(M3, side_load: +x, roof: 11)", &line);
+    let m2 = evaluate(&fixed);
+    assert_eq!(m2.errors(), 0, "{fixed}\n{}", shown(&m2, &fixed));
+    // A trap with no hole under it still runs its slot out to the edge.
+    let plain = "part block {\n  b = box(30, 20, h: 12)\n  trap = cut nut_trap(M3, side_load: -x, roof: 3) on b.top\n}\n";
+    let m = evaluate(plain);
+    let pm = m.parts.iter().find(|p| p.name == "block").unwrap();
+    let (lo, _) = pm.features.iter().find(|f| f.name == "trap").unwrap().extent.unwrap();
+    assert!((lo.x + 15.0).abs() < 1e-6, "{lo:?}");
+}
+
+/// Traps in a line loaded the same way: one's slot runs through the other's pocket (W0656);
+/// loaded from their own sides, no warning.
+#[test]
+fn nut_slots_through_each_other_warn() {
+    let src = "part base {\n  b = box(60, 40, h: 10)\n  traps = cut nut_trap(M3, side_load: +y, roof: 3) on b.top at [{x: 20, y: -12}, {x: 20, y: 12}]\n}\n";
+    let m = evaluate(src);
+    assert!(m.diags.iter().any(|d| d.code == "W0656" && d.fix.as_ref().unwrap().contains("side_load: -y")), "{}", shown(&m, src));
+    let split = "part base {\n  b = box(60, 40, h: 10)\n  near = cut nut_trap(M3, side_load: +y, roof: 3) on b.top at {x: 20, y: 12}\n  far = cut nut_trap(M3, side_load: -y, roof: 3) on b.top at {x: 20, y: -12}\n}\n";
+    let m = evaluate(split);
+    assert!(!codes(&m).contains(&"W0656"), "{}", shown(&m, split));
+}
+
+/// Bevel gears off their apex: the fix names the move that puts the apexes together, and with
+/// it the pair meshes.
+#[test]
+fn bevel_apex_fix_builds() {
+    let src = "part a {\n  g = bevel_gear(teeth: 15, module: 2, mate: 30, face: 6) spin 12\n}\npart b {\n  g = bevel_gear(teeth: 30, module: 2, mate: 15, face: 6) at {x: -30, y: 0, z: 15} along +x\n}\ncheck meshes(a.g, b.g)\n";
+    let m = evaluate(src);
+    let (p, d) = check(&m, 0);
+    assert_eq!(p, Some(false), "{d}");
+    let at = d.split("to `at ").nth(1).unwrap().split('`').next().unwrap().to_string();
+    let moved = src.replace("at {x: -30, y: 0, z: 15}", &format!("at {at}"));
+    let m = evaluate(&moved);
+    assert_eq!(check(&m, 0).0, Some(true), "{moved}\n{}", check(&m, 0).1);
+}
+
+/// In a ring the pinion jams when it moves away from the ring's axis and loosens toward it
+/// (the other way round from an outside pair); a pair with no play says the centres that give
+/// printed teeth some, and those centres pass.
+#[test]
+fn ring_pair_centre_distance_direction() {
+    let src = "part r {\n  g = ring_gear(teeth: 48, module: 1, h: 6)\n}\npart p {\n  g = gear(teeth: 12, module: 1, h: 6) at {x: 0, y: Y, z: 0}\n}\ncheck meshes(p.g, r.g)\n";
+    let m = evaluate(&src.replace("Y", "18.2"));
+    let (p, d) = check(&m, 0);
+    assert_eq!(p, Some(false), "{d}");
+    assert!(d.contains("the teeth jam"), "{d}");
+    let m = evaluate(&src.replace("Y", "17.8"));
+    let (p, d) = check(&m, 0);
+    assert_eq!(p, Some(true), "{d}");
+    assert!(d.contains("backlash about 0.15 mm"), "{d}");
+    assert!(!codes(&m).contains(&"W0520"));
+    let m = evaluate(&src.replace("Y", "18"));
+    let (p, d) = check(&m, 0);
+    assert_eq!(p, Some(true), "{d}");
+    let at = d.split("0.2 mm: ").nth(1).unwrap().split(' ').next().unwrap().to_string();
+    let m = evaluate(&src.replace("Y", &at));
+    let (p, d) = check(&m, 0);
+    assert_eq!(p, Some(true), "{d}");
+    assert!(d.contains("backlash about 0.15 mm"), "{d}");
 }

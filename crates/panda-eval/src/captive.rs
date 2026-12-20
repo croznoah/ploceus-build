@@ -62,13 +62,14 @@ fn nut_places(ev: &Ev, part: usize, feat: &str, screw_d: f64) -> Vec<NutAt> {
 }
 
 /// Check a screw line's `nut:` clause against its screws. `screws`: each placed screw's entry
-/// frame (the screw runs along −z), `d` and `len` its size.
+/// frame (the screw runs along −z), `d` and `len` its size. Returns how many screws found
+/// their nut and the traps' names (for the bill of materials and the screws' note).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64, clauses: &[Clause], screws: &[(usize, String, Vec<Frame>)], span: Span) {
-    let Some(c) = clauses.iter().find(|c| c.kw.name == "nut") else { return };
+pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64, clauses: &[Clause], screws: &[(usize, String, Vec<Frame>)], span: Span) -> Option<(usize, String)> {
+    let c = clauses.iter().find(|c| c.kw.name == "nut")?;
     let Some(e) = c.value.as_ref() else {
         ev.diags.push(Diag::error("E0580", "`nut:` names the nut traps the screws go into", c.kw.span).fix("e.g. `nut: base.traps`"));
-        return;
+        return None;
     };
     let targets: Vec<(usize, String)> = match ev.eval(e, None, false) {
         Ok(Value::Feature(PartRef::Other(i), f)) | Ok(Value::Faces(PartRef::Other(i), f, _)) => vec![(i, f)],
@@ -81,20 +82,20 @@ pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64
             .collect(),
         Ok(v) => {
             ev.diags.push(Diag::error("E0580", format!("`nut:` names the nut traps the screws go into, like `base.traps`; got {}", v.describe()), e.span));
-            return;
+            return None;
         }
         Err(Fail::D(dg)) => {
             ev.diags.push(dg);
-            return;
+            return None;
         }
-        Err(_) => return,
+        Err(_) => return None,
     };
     let nuts: Vec<NutAt> = targets.iter().flat_map(|(i, f)| nut_places(ev, *i, f, d)).collect();
     let trap_list = targets.iter().map(|(i, f)| format!("{}.{f}", ev.parts[*i].name)).collect::<Vec<_>>().join("`, `");
     let size = format!("M{}", trim(d));
     if nuts.is_empty() {
         ev.diags.push(Diag::warning("W0655", format!("`{trap_list}` did not build or is not a nut trap, so the {what} nuts were not checked"), span).fix(format!("cut the traps with `cut nut_trap({size}, …)` or `cut hex({size} nut)`")));
-        return;
+        return None;
     }
     let mut lines: Vec<String> = Vec::new();
     let mut short: Option<(f64, f64, String)> = None;
@@ -155,5 +156,10 @@ pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64
                 .fix(format!("use M{dd}x{ll} (`hardware M{dd}x{ll} …`)")),
         );
     }
+    let matched = total - unmatched;
+    if matched == 0 {
+        return None;
+    }
     model.notes.push(format!("hardware: {what} screws into captive nuts in `{trap_list}`: {}", lines.join("; ")));
+    Some((matched, trap_list))
 }
