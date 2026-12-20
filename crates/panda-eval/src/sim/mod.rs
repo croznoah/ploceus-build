@@ -670,6 +670,13 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
         Some(e) => Some(point_of(ev, e)?),
         None => None,
     };
+    // The point must be on the part: elsewhere its deflection is not this part's.
+    if let (Some(p), Some((lo, hi))) = (at, ev.parts[i].body.as_ref().and_then(|b| b.bounds())) {
+        let out = (0..3).map(|k| (lo[k] - p[k]).max(p[k] - hi[k]).max(0.0)).fold(0.0f64, f64::max);
+        if out > 0.5 {
+            return Err(format!("{} is {} mm outside `{pname}`: `at` names a point or face on the part (`at: {pname}.<feature>.<face>`)", fmt_pt(p), g(out)));
+        }
+    }
     let probes: Vec<Vec3> = at.into_iter().collect();
     let m = sim.mat(ev, i)?;
     // The value each case gives, by the tier the rule picks.
@@ -800,6 +807,10 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
         _ => Dim::NONE,
     };
     let mut detail = body;
+    // Past what linear theory covers: the figure is a sign, not a size.
+    if let Some(n0) = a.notes.iter().find(|x| x.contains("linear theory is off")) {
+        detail += &format!("; {n0}");
+    }
     if a.fea && let Some(n0) = a.notes.iter().find(|x| x.starts_with("at a sharp inside edge")) {
         detail += &format!("; {n0}");
     }

@@ -199,3 +199,16 @@ fn the_fea_budget_is_shared_so_every_part_gets_an_answer() {
     // Inside the build's budget (with slack for a loaded machine).
     assert!(took.as_secs_f64() < 6.0, "{took:?}");
 }
+
+#[test]
+fn a_point_off_the_part_and_a_floppy_part_are_said_so() {
+    let _g = one();
+    let src = "part a {\n  bar = box(80, 10, h: 4)\n}\npart b material: TPU {\n  bar = box(80, 10, h: 4) at {y: 30}\n}\nfixed a.bar.side(-x)\nfixed b.bar.side(-x)\nload 5 N at a.bar.side(+x) toward -z\nload 5 N at b.bar.side(+x) toward -z\ncheck deflection(a, at: b.bar.top) <= 1 mm\ncheck deflection(b) <= 10 mm\n";
+    let m = evaluate(src);
+    // Another part's face is not a place on `a`.
+    assert_eq!(m.checks[0].pass, None, "{}", m.checks[0].detail);
+    assert!(m.checks[0].detail.contains("outside `a`"), "{}", m.checks[0].detail);
+    // TPU bends far past what linear theory covers: the check fails and says the figure is rough.
+    assert_eq!(m.checks[1].pass, Some(false));
+    assert!(m.checks[1].detail.contains("linear theory is off"), "{}", m.checks[1].detail);
+}
