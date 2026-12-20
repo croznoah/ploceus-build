@@ -7,7 +7,11 @@
 //! filled that touch both that inside and the room are its openings, each measured across
 //! (its cells seen along the axis it runs through) and at its height (for the chimney effect).
 //! Openings wider than twice `CLOSE` are not closed, so a box with an open top is open, not
-//! an enclosure.
+//! an enclosure; but when a heat source or fan is then in no enclosure, a second pass closes
+//! openings up to twice `WIDE` in flat walls (lids, floors, sides) and takes them as vents.
+//! Spaces joined by openings between them (bays through an inner wall, a channel, a duct) are
+//! one network, an air node per space. `airflow(box, cfd: true)` adds a coarse potential-flow
+//! field of the air inside (panda-sim `airflow_cfd`): flow per opening and dead air.
 
 use super::{Answer, Climate, Cx, Res, named, positional, pt, r1};
 use panda_geom::{Vec3, v3};
@@ -18,6 +22,9 @@ use std::sync::{Mutex, OnceLock};
 
 /// Openings up to twice this across (mm) count as vents.
 const CLOSE: f64 = 8.0;
+/// Uncovered openings up to twice this across (mm) are taken as vents when a heat source or fan
+/// is in no enclosure at `CLOSE` (a box with an open top or a big cut-out).
+const WIDE: f64 = 24.0;
 /// Most cells in the vent-finding grid.
 const MAX_CELLS: f64 = 1.5e6;
 
@@ -32,6 +39,10 @@ pub(crate) struct Vent {
     pub face: Option<String>,
     /// A fan in it: size (mm), blowing in.
     pub fan: Option<(f64, bool, String)>,
+    /// The inside air cells it opens onto (for the CFD), and whether it is an uncovered opening
+    /// over 16 mm (found by the wide pass).
+    pub cells: Vec<usize>,
+    pub wide: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -51,11 +62,17 @@ pub(crate) struct Enclosure {
     pub wall_w: f64,
     pub wall_ua: f64,
     pub lines: Vec<String>,
+    /// Its air cells in the run's grid (for the CFD), and the other spaces it opens into.
+    pub cells: Vec<usize>,
+    pub joined: Vec<usize>,
 }
 
 pub(crate) struct AirRun {
     pub enclosures: Vec<Enclosure>,
     pub cell: f64,
+    /// The vent-finding grid (cells per axis, corner) the enclosures' cells are in.
+    pub n: [usize; 3],
+    pub lo: Vec3,
     pub ambient_c: f64,
     pub notes: Vec<String>,
 }
@@ -63,9 +80,16 @@ pub(crate) struct AirRun {
 /// The enclosures and vents of the made parts (no heat or fans yet), kept between builds by
 /// the meshes they were found from.
 #[derive(Clone)]
-struct Geometry {
+pub(crate) struct Geometry {
     enclosures: Vec<(usize, Vec3, Vec3, f64, Vec<Vent>)>,
     cell: f64,
+    /// Openings between two inside spaces (indices into `enclosures`): a duct or channel, a
+    /// wall with a hole between two bays.
+    inner: Vec<(usize, usize, Vent)>,
+    /// The voxel grid (cells per axis, corner) and each enclosure's air cells (for the CFD).
+    n: [usize; 3],
+    lo: Vec3,
+    cells: Vec<Vec<usize>>,
 }
 
 type GeoCache = Mutex<HashMap<u64, Geometry>>;
@@ -109,6 +133,50 @@ impl Grid {
     }
 }
 
+/// The wide pass: close big openings in walls only. A 3D closing that wide would fill the
+/// inside of any box under 2 x `WIDE` too, so each slice across x, y and z that is mostly solid
+/// (a lid, a floor, a side wall: at least 40% of the solid's outline seen along that axis) is
+/// closed in its own plane by `r` cells, which fills the holes in it and nothing behind it.
+fn close_walls(g: &Grid, solid: &[bool], r: usize) -> Vec<bool> {
+    let mut out = vec![false; g.len()];
+    for axis in 0..3 {
+        let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+        let at = |s: usize, ia: usize, jb: usize| {
+            let mut q = [0usize; 3];
+            q[axis] = s;
+            q[a] = ia;
+            q[b] = jb;
+            g.idx(q[0], q[1], q[2])
+        };
+        // The solid's outline seen along the axis.
+        let mut outline = 0usize;
+        for jb in 0..g.n[b] {
+            for ia in 0..g.n[a] {
+                if (0..g.n[axis]).any(|s| solid[at(s, ia, jb)]) {
+                    outline += 1;
+                }
+            }
+        }
+        let sg = Grid { n: { let mut n = [1usize; 3]; n[0] = g.n[a]; n[1] = g.n[b]; n }, lo: g.lo, cell: g.cell };
+        for s in 0..g.n[axis] {
+            let slice: Vec<bool> = (0..g.n[b]).flat_map(|jb| (0..g.n[a]).map(move |ia| (ia, jb))).map(|(ia, jb)| solid[at(s, ia, jb)]).collect();
+            let count = slice.iter().filter(|x| **x).count();
+            if (count as f64) < 0.4 * outline as f64 || count == 0 {
+                continue;
+            }
+            let closed = grow(&sg, &grow(&sg, &slice, r, true), r, false);
+            for jb in 0..g.n[b] {
+                for ia in 0..g.n[a] {
+                    if closed[jb * g.n[a] + ia] {
+                        out[at(s, ia, jb)] = true;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Dilate (or erode) a voxel set by `r` cells with a cube, axis by axis.
 fn grow(g: &Grid, set: &[bool], r: usize, dilate: bool) -> Vec<bool> {
     let mut cur = set.to_vec();
@@ -147,7 +215,7 @@ fn grow(g: &Grid, set: &[bool], r: usize, dilate: bool) -> Vec<bool> {
 /// `plugs`: boxes over openings a fan covers that are too wide for the closing (a 38 mm hole
 /// for a 40 mm fan): their empty cells are closed like a vent's, so the space behind them is
 /// still an enclosure, with that opening one vent.
-fn geometry(cx: &Cx, plugs: &[(Vec3, Vec3)]) -> Option<Geometry> {
+fn geometry(cx: &Cx, plugs: &[(Vec3, Vec3)], close: f64) -> Option<Geometry> {
     let made: Vec<usize> = (0..cx.ev.parts.len()).filter(|&i| !cx.ev.parts[i].reference && cx.ev.parts[i].body.is_some()).collect();
     if made.is_empty() {
         return None;
@@ -170,6 +238,7 @@ fn geometry(cx: &Cx, plugs: &[(Vec3, Vec3)]) -> Option<Geometry> {
                 x.to_bits().hash(&mut h);
             }
         }
+        close.to_bits().hash(&mut h);
         h.finish()
     };
     if let Some(g) = geo_cache().lock().ok().and_then(|c| c.get(&key).cloned()) {
@@ -185,14 +254,14 @@ fn geometry(cx: &Cx, plugs: &[(Vec3, Vec3)]) -> Option<Geometry> {
     let ext = hi - lo;
     let mut cell = 0.5f64;
     let cells = |c: f64| {
-        let r = (CLOSE / c).ceil() + 3.0;
+        let r = (close / c).ceil() + 3.0;
         (ext.x / c + 2.0 * r) * (ext.y / c + 2.0 * r) * (ext.z / c + 2.0 * r)
     };
     while cells(cell) > MAX_CELLS {
         cell *= 1.1;
     }
-    let r = (CLOSE / cell).ceil() as usize;
-    let pad = r + 3;
+    let r = (close.min(CLOSE) / cell).ceil() as usize;
+    let pad = (close / cell).ceil() as usize + 3;
     let g = Grid {
         n: [(ext.x / cell).ceil() as usize + 2 * pad, (ext.y / cell).ceil() as usize + 2 * pad, (ext.z / cell).ceil() as usize + 2 * pad],
         lo: lo - v3(pad as f64, pad as f64, pad as f64) * cell,
@@ -241,6 +310,11 @@ fn geometry(cx: &Cx, plugs: &[(Vec3, Vec3)]) -> Option<Geometry> {
     }
     let solid: Vec<bool> = owner.iter().map(|&o| o != u16::MAX).collect();
     let mut closed = grow(&g, &grow(&g, &solid, r, true), r, false);
+    if close > CLOSE {
+        for (c, w) in close_walls(&g, &solid, (close / cell).ceil() as usize).into_iter().enumerate() {
+            closed[c] |= w;
+        }
+    }
     for (l, u) in plugs {
         for c in 0..g.len() {
             if !closed[c] && inside(g.centre(c), *l, *u) {
@@ -300,6 +374,7 @@ fn geometry(cx: &Cx, plugs: &[(Vec3, Vec3)]) -> Option<Geometry> {
     let plug: Vec<bool> = (0..g.len()).map(|c| closed[c] && !solid[c]).collect();
     let mut seen = vec![false; g.len()];
     let mut vents: Vec<(u32, Vent)> = Vec::new();
+    let mut inner_raw: Vec<(u32, u32, Vent)> = Vec::new();
     for c in 0..g.len() {
         if !plug[c] || seen[c] {
             continue;
@@ -307,10 +382,12 @@ fn geometry(cx: &Cx, plugs: &[(Vec3, Vec3)]) -> Option<Geometry> {
         let mut comp = Vec::new();
         seen[c] = true;
         stack.push(c);
-        let mut inside: Option<u32> = None;
+        let mut insides: HashMap<u32, Vec<usize>> = HashMap::new();
         let mut room = false;
         let mut by_axis = [0usize; 3];
         let mut walls: HashMap<u16, usize> = HashMap::new();
+        // Cells of the opening next to the room (a wide opening's area is these, seen along it).
+        let mut at_room: Vec<usize> = Vec::new();
         while let Some(a) = stack.pop() {
             comp.push(a);
             for (d, ax) in g.neighbours(a).into_iter().flatten() {
@@ -324,22 +401,41 @@ fn geometry(cx: &Cx, plugs: &[(Vec3, Vec3)]) -> Option<Geometry> {
                 } else if air[d] == ROOM {
                     room = true;
                     by_axis[ax] += 1;
+                    at_room.push(a);
                 } else if air[d] != UNSET {
-                    inside = Some(air[d]);
+                    insides.entry(air[d]).or_default().push(d);
                     by_axis[ax] += 1;
                 }
             }
         }
-        let (Some(space), true) = (inside, room) else { continue };
+        // The inside spaces it touches, most touched first.
+        let mut ins: Vec<(u32, Vec<usize>)> = insides.into_iter().collect();
+        ins.sort_by(|x, y| y.1.len().cmp(&x.1.len()).then(x.0.cmp(&y.0)));
+        let between = !room && ins.len() >= 2;
+        if ins.is_empty() || !(room || between) {
+            continue;
+        }
+        let space = ins[0].0;
         let axis = (0..3).max_by_key(|&k| by_axis[k]).unwrap_or(2);
         let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
         let mut proj = std::collections::HashSet::new();
         let mut sum = Vec3::ZERO;
+        let wide = close > CLOSE;
         for &x in &comp {
-            let q = g.ijk(x);
-            proj.insert((q[a], q[b]));
             sum += g.centre(x);
         }
+        // A wide pass's closing also fills the inside corners near the opening: its area is the
+        // part of it next to the room.
+        let (mut ea, mut eb) = ((usize::MAX, 0usize), (usize::MAX, 0usize));
+        for &x in if wide && !between { &at_room } else { &comp } {
+            let q = g.ijk(x);
+            proj.insert((q[a], q[b]));
+            ea = (ea.0.min(q[a]), ea.1.max(q[a]));
+            eb = (eb.0.min(q[b]), eb.1.max(q[b]));
+        }
+        // Over 16 mm across both ways: only the wide pass would have found it.
+        let across = ((ea.1 + 1).saturating_sub(ea.0)).min((eb.1 + 1).saturating_sub(eb.0)) as f64 * cell;
+        let wide = wide && across > 2.0 * CLOSE + cell;
         let at = sum / comp.len() as f64;
         let wall = walls.into_iter().max_by_key(|x| x.1).map(|x| x.0).unwrap_or(0) as usize;
         let part = meshes.get(wall).map_or(made[0], |m| m.0);
@@ -348,15 +444,27 @@ fn geometry(cx: &Cx, plugs: &[(Vec3, Vec3)]) -> Option<Geometry> {
         if area < 2.0 * cell * cell {
             continue;
         }
-        vents.push((space, Vent { area, at, axis, part, face: super::face_near(cx, part, at), fan: None }));
+        let mut touch = ins[0].1.clone();
+        touch.sort_unstable();
+        touch.dedup();
+        let v = Vent { area, at, axis, part, face: super::face_near(cx, part, at), fan: None, cells: touch, wide: wide && !between };
+        if between {
+            inner_raw.push((ins[0].0, ins[1].0, v));
+        } else {
+            vents.push((space, v));
+        }
     }
     let mut enclosures = Vec::new();
+    let mut space_cells = Vec::new();
+    let mut index_of: HashMap<usize, usize> = HashMap::new();
     for (si, (cells, l, h)) in spaces.iter().enumerate() {
         let volume = cells.len() as f64 * cell.powi(3);
         // A crumb of air between two parts is not an enclosure.
         if volume < 2000.0 {
             continue;
         }
+        index_of.insert(si, enclosures.len());
+        space_cells.push(cells.clone());
         // The part whose walls hold it: the one owning most solid cells next to its air.
         let mut count: HashMap<u16, usize> = HashMap::new();
         for &a in cells {
@@ -371,7 +479,8 @@ fn geometry(cx: &Cx, plugs: &[(Vec3, Vec3)]) -> Option<Geometry> {
         let vs: Vec<Vent> = vents.iter().filter(|(s, _)| *s as usize == si).map(|(_, v)| v.clone()).collect();
         enclosures.push((part, *l, *h, volume, vs));
     }
-    let geo = Geometry { enclosures, cell };
+    let inner = inner_raw.into_iter().filter_map(|(a, b, v)| Some((*index_of.get(&(a as usize))?, *index_of.get(&(b as usize))?, v))).collect();
+    let geo = Geometry { enclosures, cell, inner, n: g.n, lo: g.lo, cells: space_cells };
     if let Ok(mut c) = geo_cache().lock() {
         if c.len() > 64 {
             c.clear();
@@ -432,9 +541,21 @@ fn fan_plugs(cx: &Cx, c: &Climate, geo: &Geometry) -> Vec<(Vec3, Vec3)> {
 }
 
 fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
-    let geo = geometry(cx, &[]).ok_or("no made parts")?;
+    let geo = geometry(cx, &[], CLOSE).ok_or("no made parts")?;
     let plugs = fan_plugs(cx, c, &geo);
-    let geo = if plugs.is_empty() { geo } else { geometry(cx, &plugs).unwrap_or(geo) };
+    let geo = if plugs.is_empty() { geo } else { geometry(cx, &plugs, CLOSE).unwrap_or(geo) };
+    // A heat source or fan in no enclosure: look again closing openings up to 2 x `WIDE`, so an
+    // uncovered opening over 16 mm (an open top, a big cut-out) is a vent, not "no enclosure".
+    let held = |g: &Geometry, p: Vec3| g.enclosures.iter().any(|e| inside(p, e.1, e.2));
+    let orphans: Vec<Vec3> = c.sources.iter().map(|s| source_at(cx, s)).chain(c.fans.iter().map(|f| f.at)).filter(|&p| !held(&geo, p)).collect();
+    let geo = if orphans.is_empty() {
+        geo
+    } else {
+        match geometry(cx, &plugs, WIDE) {
+            Some(w) if orphans.iter().any(|&p| held(&w, p)) => w,
+            _ => geo,
+        }
+    };
     let amb = c.ambient_c();
     let mut notes = Vec::new();
     let mut out = Vec::new();
@@ -459,7 +580,23 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
         }
     }
     let mut placed = vec![false; fans.len()];
-    for (part, lo, hi, volume, vents) in &geo.enclosures {
+    // Spaces joined by openings between them (a duct, a channel, bays through a wall) are one
+    // system of air nodes, solved together.
+    let mut sys: Vec<usize> = (0..geo.enclosures.len()).collect();
+    fn root(s: &mut [usize], mut i: usize) -> usize {
+        while s[i] != i {
+            s[i] = s[s[i]];
+            i = s[i];
+        }
+        i
+    }
+    for (a, b, _) in &geo.inner {
+        let (ra, rb) = (root(&mut sys, *a), root(&mut sys, *b));
+        sys[ra] = rb;
+    }
+    let roots: Vec<usize> = (0..geo.enclosures.len()).map(|i| root(&mut sys, i)).collect();
+    let mut deferred: Vec<usize> = Vec::new();
+    for (si, (part, lo, hi, volume, vents)) in geo.enclosures.iter().enumerate() {
         let mut vents = vents.clone();
         for (k, f) in fans.iter().enumerate() {
             if placed[k] {
@@ -472,6 +609,8 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
                 let (axis, plane) = (vents[j].axis, vents[j].at.to_array()[vents[j].axis]);
                 let under: Vec<usize> = (0..vents.len()).filter(|&q| q != j && vents[q].fan.is_none() && vents[q].axis == axis && (vents[q].at.to_array()[axis] - plane).abs() < 3.0 && vents[q].at.distance(vents[j].at) <= f.1 * 0.6).collect();
                 vents[j].area += under.iter().map(|&q| vents[q].area).sum::<f64>();
+                let more: Vec<usize> = under.iter().flat_map(|&q| vents[q].cells.clone()).collect();
+                vents[j].cells.extend(more);
                 vents[j].fan = Some((f.1, f.2, f.3.clone()));
                 for q in under.into_iter().rev() {
                     vents.remove(q);
@@ -481,7 +620,14 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
         }
         let heat_w: f64 = c.sources.iter().filter(|s| inside(source_at(cx, s), *lo, *hi)).map(|s| s.watts).sum();
         let nfans = vents.iter().filter(|v| v.fan.is_some()).count();
-        let mut e = Enclosure { part: *part, lo: *lo, hi: *hi, volume: *volume, vents, fans: nfans, heat_w, air_c: None, flow_m3h: 0.0, wall_w: 0.0, wall_ua: 0.0, lines: Vec::new() };
+        let joined: Vec<usize> = geo.inner.iter().filter_map(|(a, b, _)| if *a == si { Some(*b) } else if *b == si { Some(*a) } else { None }).collect();
+        let mut e = Enclosure { part: *part, lo: *lo, hi: *hi, volume: *volume, vents, fans: nfans, heat_w, air_c: None, flow_m3h: 0.0, wall_w: 0.0, wall_ua: 0.0, lines: Vec::new(), cells: geo.cells[si].clone(), joined };
+        if roots.iter().filter(|&&r| r == roots[si]).count() > 1 {
+            // Solved with the spaces it opens into, below.
+            deferred.push(out.len());
+            out.push(e);
+            continue;
+        }
         if e.vents.is_empty() {
             e.lines.push("sealed: no openings (the heat solve lumps its air)".into());
             out.push(e);
@@ -552,10 +698,7 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
                     } else {
                         "still"
                     };
-                    let what = match &v.fan {
-                        Some((size, blows_in, src)) => format!("{} mm fan ({src}, {})", trim(*size), if *blows_in { "in" } else { "out" }),
-                        None => format!("opening {} mm²", trim(v.area.round())),
-                    };
+                    let what = what(v);
                     let how = if v.fan.is_some() {
                         if b.fan_stalled { " (STALLED: too little opening for it)".to_string() } else { String::new() }
                     } else {
@@ -577,19 +720,144 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
         }
         out.push(e);
     }
+    // `out` holds the spaces in the geometry's order: index = space.
+    let mut done = std::collections::HashSet::new();
+    for &i in &deferred {
+        if done.insert(roots[i]) {
+            let members: Vec<usize> = deferred.iter().copied().filter(|&j| roots[j] == roots[i]).collect();
+            solve_system(cx, amb, &mut out, &members, &geo.inner, &mut notes);
+        }
+    }
     for (k, f) in fans.iter().enumerate() {
         if !placed[k] {
             notes.push(format!("{} is not over an opening of an enclosure: cut the opening it blows through (a grille `through wall`) where it sits, near {}", f.3, pt(f.0)));
         }
     }
-    Ok(AirRun { enclosures: out, cell: geo.cell, ambient_c: amb, notes })
+    Ok(AirRun { enclosures: out, cell: geo.cell, n: geo.n, lo: geo.lo, ambient_c: amb, notes })
+}
+
+/// What an opening is, for the lines: a fan, an uncovered opening over 16 mm, or a vent.
+fn what(v: &Vent) -> String {
+    match &v.fan {
+        Some((size, blows_in, src)) => format!("{} mm fan ({src}, {})", trim(*size), if *blows_in { "in" } else { "out" }),
+        None if v.wide => format!("uncovered opening {} mm² (over {} mm across: taken as a vent)", trim(v.area.round()), trim(2.0 * CLOSE)),
+        None => format!("opening {} mm²", trim(v.area.round())),
+    }
+}
+
+/// A space's name in a system's lines: its part, and where it is.
+fn space_name(cx: &Cx, e: &Enclosure) -> String {
+    format!("`{}` space at {}", cx.ev.parts[e.part].name, pt((e.lo + e.hi) * 0.5))
+}
+
+/// Spaces joined by openings between them: one network, an air node per space, the openings
+/// between them as orifices (an elongated space, a channel, is a node too, its flow reported).
+/// Wall losses per space by fixed-point (each node's heat less what its walls lose at its rise).
+fn solve_system(cx: &Cx, amb: f64, out: &mut [Enclosure], members: &[usize], inner: &[(usize, usize, Vent)], notes: &mut Vec<String>) {
+    let ua: Vec<f64> = members.iter().map(|&i| wall_ua(cx, out[i].part, out[i].lo, out[i].hi)).collect();
+    let heat: Vec<f64> = members.iter().map(|&i| out[i].heat_w).collect();
+    let links: Vec<&(usize, usize, Vent)> = inner.iter().filter(|(a, b, _)| members.contains(a) && members.contains(b)).collect();
+    let build = |q: &[f64]| {
+        let mut net = Network::default();
+        let room = net.room("room", amb);
+        let nodes: Vec<usize> = members.iter().enumerate().map(|(m, _)| net.inside(&format!("space{m}"), q[m])).collect();
+        for (m, &i) in members.iter().enumerate() {
+            for (k, v) in out[i].vents.iter().enumerate() {
+                match &v.fan {
+                    Some((size, blows_in, _)) => {
+                        let curve = super::heat::fan_curve(*size);
+                        let (a, b) = if *blows_in { (room, nodes[m]) } else { (nodes[m], room) };
+                        net.add(&format!("fan{m}_{k}"), a, b, BranchKind::Fan { curve }, v.at.z);
+                    }
+                    None => {
+                        net.add(&format!("vent{m}_{k}"), room, nodes[m], BranchKind::Orifice { area_mm2: v.area, cd: 0.61 }, v.at.z);
+                    }
+                }
+            }
+        }
+        for (l, (a, b, v)) in links.iter().enumerate() {
+            let (ma, mb) = (members.iter().position(|x| x == a).unwrap_or(0), members.iter().position(|x| x == b).unwrap_or(0));
+            net.add(&format!("link{l}"), nodes[ma], nodes[mb], BranchKind::Orifice { area_mm2: v.area, cd: 0.61 }, v.at.z);
+        }
+        net
+    };
+    let mut q = heat.clone();
+    let mut result = airflow::solve(&build(&q));
+    for _ in 0..30 {
+        let Ok(r) = result.as_ref() else { break };
+        let mut change = 0.0f64;
+        for m in 0..members.len() {
+            let rise = r.node(&format!("space{m}")).map_or(0.0, |n| n.temp_c - amb);
+            let want = (heat[m] - ua[m] * rise).max(0.0);
+            let next = 0.5 * (q[m] + want);
+            change = change.max((next - q[m]).abs());
+            q[m] = next;
+        }
+        result = airflow::solve(&build(&q));
+        if change < 1e-4 * heat.iter().sum::<f64>().max(1e-9) {
+            break;
+        }
+    }
+    let names: Vec<String> = members.iter().map(|&i| space_name(cx, &out[i])).collect();
+    match result {
+        Ok(r) => {
+            for (m, &i) in members.iter().enumerate() {
+                let e = &mut out[i];
+                e.wall_ua = ua[m];
+                e.wall_w = heat[m] - q[m];
+                if let Some(n) = r.node(&format!("space{m}")) {
+                    e.flow_m3h = n.inflow_m3h;
+                    if heat.iter().any(|&h| h > 0.0) || e.fans > 0 || members.iter().any(|&j| j != i) {
+                        e.air_c = Some(n.temp_c);
+                    }
+                }
+                e.lines.push(format!("one of {} air spaces joined by openings between them, solved together (an air node each)", members.len()));
+                if heat[m] > 0.0 {
+                    e.lines.push(format!("{} W leaves through its walls ({} W/K), {} W with the air", trim((e.wall_w * 100.0).round() / 100.0), trim((ua[m] * 1000.0).round() / 1000.0), trim((q[m] * 100.0).round() / 100.0)));
+                }
+                for (k, v) in e.vents.clone().iter().enumerate() {
+                    let name = if v.fan.is_some() { format!("fan{m}_{k}") } else { format!("vent{m}_{k}") };
+                    let Some(b) = r.branch(&name) else { continue };
+                    let dirn = if b.m3h > 1e-6 { "in" } else if b.m3h < -1e-6 { "out" } else { "still" };
+                    let speed = if v.fan.is_some() { String::new() } else { format!(" ({} m/s)", trim((b.speed * 100.0).round() / 100.0)) };
+                    e.lines.push(format!("{} at {} {dirn} {} m³/h{speed}", what(v), pt(v.at), trim((b.m3h.abs() * 100.0).round() / 100.0)));
+                }
+            }
+            for (l, (a, b, v)) in links.iter().enumerate() {
+                let Some(f) = r.branch(&format!("link{l}")) else { continue };
+                let (ma, mb) = (members.iter().position(|x| x == a).unwrap_or(0), members.iter().position(|x| x == b).unwrap_or(0));
+                let (from, to) = if f.m3h >= 0.0 { (ma, mb) } else { (mb, ma) };
+                let line = format!(
+                    "inner opening {} mm² at {} carries {} m³/h from the {} to the {} ({} m/s)",
+                    trim(v.area.round()),
+                    pt(v.at),
+                    trim((f.m3h.abs() * 100.0).round() / 100.0),
+                    names[from],
+                    names[to],
+                    trim((f.speed * 100.0).round() / 100.0)
+                );
+                out[*a].lines.push(line.clone());
+                out[*b].lines.push(line);
+            }
+            notes.extend(r.notes.iter().cloned());
+        }
+        Err(err) => {
+            for &i in members {
+                out[i].lines.push(match &err {
+                    airflow::AirflowError::Stagnant { .. } => "no way for air to flow through these joined spaces: an opening to the room at each end (or a fan)".to_string(),
+                    other => format!("not solved: {other}"),
+                });
+            }
+        }
+    }
 }
 
 fn tier(a: &AirRun) -> String {
     format!(
-        "tier: airflow network (each space one mixed air node; openings found on a {} mm grid, up to {} mm across (wider under a fan); sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K))",
+        "tier: airflow network (each space one mixed air node; openings found on a {} mm grid, up to {} mm across (wider under a fan, and up to {} mm in a flat wall when a heat source is otherwise in no enclosure); sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K))",
         trim((a.cell * 100.0).round() / 100.0),
-        trim(2.0 * CLOSE)
+        trim(2.0 * CLOSE),
+        trim(2.0 * WIDE)
     )
 }
 
@@ -606,11 +874,13 @@ pub(crate) fn wall_ua(cx: &Cx, part: usize, lo: Vec3, hi: Vec3) -> f64 {
 
 /// The enclosure of a part (its walls hold it).
 fn enclosure_of<'a>(a: &'a AirRun, cx: &Cx, i: usize) -> Res<&'a Enclosure> {
-    a.enclosures.iter().filter(|e| e.part == i).max_by(|x, y| x.volume.total_cmp(&y.volume)).ok_or_else(|| {
+    // Of a part's spaces, the one with the heat in it (then the biggest).
+    a.enclosures.iter().filter(|e| e.part == i).max_by(|x, y| x.heat_w.total_cmp(&y.heat_w).then(x.volume.total_cmp(&y.volume))).ok_or_else(|| {
         format!(
-            "`{}` holds no enclosed air: an opening wider than {} mm, or no inside space (an enclosure needs walls all round, with vents smaller than that)",
+            "`{}` holds no enclosed air: an opening wider than {} mm ({} mm in a flat wall round a heat source or fan), or no inside space (an enclosure needs walls all round, with vents smaller than that)",
             cx.ev.parts[i].name,
-            trim(2.0 * CLOSE)
+            trim(2.0 * CLOSE),
+            trim(2.0 * WIDE)
         )
     })
 }
@@ -623,8 +893,20 @@ pub(crate) fn check(cx: &Cx, name: &str, args: &[panda_lang::ast::Arg]) -> Res<A
     let run = run(cx, &case, &c);
     let a = run.as_ref().as_ref().map_err(|e| e.clone())?;
     let e = enclosure_of(a, cx, i)?;
-    let _ = named;
     let lines = if e.lines.is_empty() { String::new() } else { format!("; {}", e.lines.join("; ")) };
+    let cfd = match named(args, "cfd") {
+        None => false,
+        Some(x) => match cx.eval(x)? {
+            crate::Value::Bool(b) => b,
+            other => return Err(format!("`cfd:` is `true` (a coarse flow field inside, within its budget) or `false`, got {}", other.describe())),
+        },
+    };
+    if cfd {
+        let (q, text) = cfd_run(cx, a, e)?;
+        if name == "airflow" {
+            return Ok(Answer::Measure(q * 1e9 / 3600.0, Dim::FLOW, text));
+        }
+    }
     if name == "airflow" {
         return Ok(Answer::Measure(e.flow_m3h * 1e9 / 3600.0, Dim::FLOW, format!(" through {} opening(s) with {} W inside{lines} [{}]", e.vents.len(), trim(e.heat_w), tier(a))));
     }
@@ -644,6 +926,90 @@ pub(crate) fn check(cx: &Cx, name: &str, args: &[panda_lang::ast::Arg]) -> Res<A
         return Err(format!("no air flows through `{}`, so its air keeps warming: {}", cx.ev.parts[i].name, e.lines.join("; ")));
     }
     Ok(Answer::Measure(rise, Dim::TEMP_DELTA, format!(" ({} W inside, {} m³/h through it){lines} [{}]", trim(e.heat_w), trim((e.flow_m3h * 100.0).round() / 100.0), tier(a))))
+}
+
+/// The coarse CFD of an enclosure (`airflow(box, cfd: true)`): potential flow on its air cells
+/// (coarsened to at most `CFD_CELLS`), the openings by the network's laws, panda-sim
+/// `airflow_cfd`. Returns the flow through it (m³/h) and the text.
+fn cfd_run(cx: &Cx, a: &AirRun, e: &Enclosure) -> Res<(f64, String)> {
+    use panda_sim::airflow_cfd::{self as cfd, AirGrid, CfdSettings, Opening, OpeningKind};
+    const CFD_CELLS: usize = 40_000;
+    if !e.joined.is_empty() {
+        return Err("the coarse CFD runs on one air space; this one opens into others (the network gives their flows)".into());
+    }
+    if e.vents.is_empty() {
+        return Err(format!("`{}` is sealed: no openings, no flow for the CFD to find", cx.ev.parts[e.part].name));
+    }
+    // Coarsen by an integer factor until the air fits.
+    let mut f = 1usize;
+    while e.cells.len() / (f * f * f) > CFD_CELLS {
+        f += 1;
+    }
+    let n = [a.n[0].div_ceil(f), a.n[1].div_ceil(f), a.n[2].div_ceil(f)];
+    let coarse = |c: usize| {
+        let (i, j, k) = (c % a.n[0], (c / a.n[0]) % a.n[1], c / (a.n[0] * a.n[1]));
+        (k / f * n[1] + j / f) * n[0] + i / f
+    };
+    let mut air = vec![false; n[0] * n[1] * n[2]];
+    for &c in &e.cells {
+        air[coarse(c)] = true;
+    }
+    let g = AirGrid { n, lo: [a.lo.x, a.lo.y, a.lo.z], cell: a.cell * f as f64, air };
+    let op: Vec<Opening> = e
+        .vents
+        .iter()
+        .enumerate()
+        .map(|(k, v)| {
+            let mut cells: Vec<usize> = v.cells.iter().map(|&c| coarse(c)).filter(|&c| g.air[c]).collect();
+            cells.sort_unstable();
+            cells.dedup();
+            let kind = match &v.fan {
+                Some((size, blows_in, _)) => OpeningKind::Fan { curve: super::heat::fan_curve(*size), blows_in: *blows_in },
+                None => OpeningKind::Vent { area_mm2: v.area, cd: 0.61 },
+            };
+            Opening { name: format!("{k}"), kind, cells, z_mm: v.at.z }
+        })
+        .collect();
+    let set = CfdSettings { room_c: a.ambient_c, inside_c: e.air_c.unwrap_or(a.ambient_c), ..CfdSettings::default() };
+    let r = cfd::solve(&g, &op, &set).map_err(|w| format!("the coarse CFD did not run: {w}"))?;
+    let into: f64 = r.flows.iter().map(|x| x.1.max(0.0)).sum();
+    let mut parts: Vec<String> = e
+        .vents
+        .iter()
+        .zip(r.flows.iter().zip(&r.network))
+        .map(|(v, ((_, q), (_, w)))| {
+            format!(
+                "{} at {} {} {} m³/h (one-node network {})",
+                what(v),
+                pt(v.at),
+                if *q > 1e-6 { "in" } else if *q < -1e-6 { "out" } else { "still" },
+                trim((q.abs() * 100.0).round() / 100.0),
+                trim((w.abs() * 100.0).round() / 100.0)
+            )
+        })
+        .collect();
+    parts.push(format!("air speed inside {} m/s on average", trim((r.mean_speed * 1000.0).round() / 1000.0)));
+    match r.dead_zone {
+        Some((ml, at)) if r.dead_share > 0.02 => parts.push(format!(
+            "dead air (under a tenth of that): {}% of the volume, the biggest pocket {} ml around {}: move an opening toward it, or add one there, to sweep it",
+            trim((r.dead_share * 100.0).round()),
+            trim(ml.round()),
+            pt(v3(at[0], at[1], at[2]))
+        )),
+        _ => parts.push("no dead air (everywhere moves at a tenth of the mean speed or more)".into()),
+    }
+    let budget = if r.budget_hit || !r.converged { "; stopped at its budget, not fully converged: the flows are approximate" } else { "" };
+    Ok((
+        into,
+        format!(
+            " through {} opening(s): {} [tier: coarse CFD on request: potential flow (no jets, swirl or viscosity) on {} cells of {} mm, the openings by the network's orifice and fan laws with the approach speeds from the field, one air temperature, {} ms{budget}]",
+            e.vents.len(),
+            parts.join("; "),
+            g.air.iter().filter(|x| **x).count(),
+            trim((g.cell * 100.0).round() / 100.0),
+            r.elapsed.as_millis()
+        ),
+    ))
 }
 
 /// The `airflow:` facts: each enclosure with heat or a fan, its openings and flows.

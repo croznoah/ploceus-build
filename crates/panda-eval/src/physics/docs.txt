@@ -25,6 +25,12 @@ Heat (top level, or inside a `loadcase name { ... }`):
   check air_rise(case) <= 15 K                 air inside an enclosure over ambient
   check airflow(case) >= 2 m3/h                air through its vents (found as holes through
                                                the enclosure walls)
+  check airflow(case, cfd: true) >= 2 m3/h     adds a coarse flow field inside (on request,
+                                               about a second): flow per opening against the
+                                               network, and where the air is dead
+  Vents are holes up to 16 mm across (48 mm in a flat wall when the heat is otherwise in no
+  enclosure: "uncovered opening"). Bays joined by a hole in an inner wall, or a channel, are
+  solved together, an air node each; the digest gives what each inner opening carries.
 
 Water:
   check drain_time(tray) <= 30 s               every basin empties through its drains

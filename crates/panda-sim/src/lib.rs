@@ -17,6 +17,7 @@ pub mod creep;      // creep under constant load over time
 pub mod fasteners;  // pull-out, bearing, inserts, thread stripping, snap/hinge strain
 pub mod thermal;    // steady heat conduction
 pub mod airflow;    // network model of openings, ducts and fans
+pub mod airflow_cfd; // coarse potential-flow CFD of an enclosure's air, on request
 pub mod water;      // drainage, pooling, flow paths
 pub mod expansion;  // thermal expansion between parts
 pub mod dynamics;   // rigid bodies with momentum, contact
