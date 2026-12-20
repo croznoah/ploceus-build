@@ -36,6 +36,7 @@ The shape's own x and y lie in the face:
 - `at {x: 10, y: -5}` is in part coordinates. Coordinates you leave out are the face centre's, and the point is then moved onto the face. On `body.top`, give x and y. On `body.side(-x)`, give y and/or z.
 - `at [{x: -12}, {x: 12}]` (or `at {x: -12}, {x: 12}`) makes one copy per point.
 - `at row(6, 20)` gives 6 points 20 mm apart along the face's x, centred on the face. `at grid(5, 2, 10, 8)` gives 5 x 2 points, 10 mm apart along x and 8 mm along y. To move a row or grid off-centre, place the feature on a face of the right part, or use a list.
+- `at row(3, 10, from: body.side(-x) - 5)` measures the row from another face: the first point 5 mm into the part from that side, the rest going on away from it (`+ 3.5` is out of the face: `from: post.top + 3.5` starts 3.5 above the post's top, up the wall). `up_to lid.bottom - 0.5` stops 0.5 short of a face the same way.
 - `at circle(6, d: 40)` gives 6 points evenly around a 40 mm circle centred on the face (a bolt circle), the first on +x; `start: 30` turns the first to 30°.
 - `at corners(w, d)` gives 4 points: the corners of a w x d rectangle centred on the face, in the face's directions. Keep reusable point sets in a `let`: `let holes = corners(34, 24)`.
 - `at posts` gives one point per copy of the feature `posts`, so the new feature lines up with each post.
@@ -116,7 +117,8 @@ bar      = add cylinder(d: 12, h: 96) at {x: -48, z: 19} along +x  // a handle b
 rod      = cylinder(d: 10, h: 100) along +y                        // a first feature lying down: from the origin along +y
 ```
 
-- Directions: +x, -x, +y, -y, +z, -z. For a box, `h` runs along the direction; with `along ±x` its `w` is along y and `d` along z.
+- Directions: +x, -x, +y, -y, +z, -z, any vector (`along [1, 0, 1]`, `along {x: 1, y: 1}`), or a flat face, out of it (`along body.side(+x)`). For a box, `h` runs along the direction; with `along ±x` its `w` is along y and `d` along z.
+- `along outward` (or `inward`) points each copy away from (toward) the middle of all of them: `spokes = add cylinder(d: 4, h: 12) at circle(6, d: 16) along outward`. On a face, `spin outward` turns each copy so its length runs radially (slots round a disc).
 - `through` cuts the whole line, both ways from the point; or give `depth:`. Not with `on`, `through wall` or `pocket`.
 - Use it when no face of the part is where the feature starts. When there is one, `on` is shorter and its names stay valid.
 

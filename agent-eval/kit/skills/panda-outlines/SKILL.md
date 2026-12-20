@@ -15,6 +15,7 @@ bracket = polygon([0, 0], [40, 0], [40, 5], [5, 5, 3], [5, 30], [0, 30], h: 20, 
 - Points are in the placement face's own x and y (for the first feature: part x and y), and `h:` grows along the face normal like any shape. For `cut`, give `depth:` or use `through`.
 - Coordinates can be expressions: `[cos(30) * 20, sin(30) * 20]` (trig functions take degrees; also `tan`, `sqrt`, `abs`, `min`, `max`).
 - The outline must not cross itself, and each corner radius must fit on its two segments. Points can go either way round. A list works too: `polygon(pts, h: 5)` with `let pts = [[0, 0], [10, 0], [0, 10]]`.
+- Name a point to name its faces: `polygon([0, 0], toe: [40, 0], [40, 8], …)` makes the side from it `side(toe)` (and a rounded corner there `round(toe)`). A named face stays the same face when points are added before it later; `side(i)` numbers still work. A sketch's points are named already (`body.side(b)` is the side from its point `b`).
 - Faces: `top`, `bottom`, and `side(i)`, the face swept by the segment from point i to point i + 1 (counted from 1; the last segment closes back to point 1). A rounded corner at point i is `round(i)`. A `side(i)` face takes features like any side face: a shape's first size runs along it, its second up, `h` out of it (`add box(6, 2, h: 1) on body.side(2)` on the segment from [40, 0] to [40, 10] lands at x 40..41, y 2..8).
 
 

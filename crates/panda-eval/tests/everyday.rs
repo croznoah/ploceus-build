@@ -325,3 +325,18 @@ fn everyday_features_build_fast() {
     ok(&src);
     assert!(t.elapsed().as_secs_f64() < 2.0, "{:?}", t.elapsed());
 }
+
+#[test]
+fn the_rib_bracket_example_reads_as_intended() {
+    // Printed on its back (-x): the foot's holes lie sideways (teardrops pointing +x), the wall's
+    // stand upright (round); the ribs fill over the rounded inside corner, sized to it.
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rib_bracket.panda");
+    let src = std::fs::read_to_string(&path).unwrap();
+    let m = panda_eval::evaluate_in(&src, path.parent());
+    assert!(m.diags.is_empty(), "{}", rendered(&m, &src));
+    let d = digest(&m, &src, "rib_bracket.panda");
+    assert!(d.contains("(printed with +x up: 2 round)") && d.contains("(printed with +x up: 3 teardrop, point up)"), "{d}");
+    assert!(d.contains("rib sized to its corner: 27.5 x 27.5 mm, 4 mm thick"), "{d}");
+    let (_, hi) = extent(&m, 0, "shelf");
+    assert!(close(hi.x, 54.0 + 2.25 * 2f64.sqrt(), 1e-6), "{hi:?}");
+}

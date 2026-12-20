@@ -56,6 +56,14 @@ Write the screw size and the fit instead of `d`: `hole(M3 clearance)`, `hole(M3 
 
 Own sizes: `hole(d: 3.4, csk: 7)` or `hole(d: 3.4, cbore: 6, cbore_depth: 3)`. A countersink or counterbore is cut on the face the hole is placed on.
 
+## Holes printed sideways
+
+`hole(d: 5, print: teardrop)` gives the hole a 45-degree point on the side that is up as the part prints (`diamond`: a square on its corner), so its roof needs no support; `print: auto` does that only where the hole lies within 45 degrees of level, and keeps upright holes round. Up is +z, or away from the part's `print:` side. The digest line says what each copy became. Plain holes only (E0650).
+
+## Ribs, gussets and bosses
+
+`rib()` (or `gusset`) fills the inside corner between two faces, the one it stands on first: `ribs = add rib() between base.top and wall.side(-y)`. Left out, its size is worked out from the corner and printed in its digest line; or give `size: 12` (or `[along the floor, up the wall]`) and `t: 3`. `n: 3` spreads several along the corner, or `at {x: -12}, {x: 12}` / `at row(…)` places them; `root: 1` rounds its foot. Faces: `slope`, its flat sides `side(±x)` (by the way they face). `boss(d: 8, h: 10, root: 1.5)` is a post rounded into the face it stands on.
+
 ## Modes
 
 - First feature: no keyword; it makes the body.

@@ -1,0 +1,28 @@
+design rib_bracket "Angle bracket printed standing on its back, stiffened by ribs, with print-safe screw holes"
+
+// Requirements
+// - Screws to a wall through its upright leg (two M4 screws) and carries a shelf board on its
+//   foot (three M4 screws in a row from the wall side).
+// - Printed standing on its back (the face against the wall, -x), so the foot's screw holes
+//   lie sideways as printed: they are teardrops (`print: auto`); the wall holes, upright as
+//   printed, stay round.
+// - Two ribs fill the inside corner; their size is worked out from the corner.
+// - The foot's front edge is drawn as a named point (`nose`), so the edge keeps its name if
+//   the outline gets more points.
+
+param leg   = 60 in 40..100
+param width = 30 in 20..60
+param t     = 5  in 3..8
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }
+
+part bracket print: -x {
+  body  = polygon([0, 0], nose: [leg, 0], [leg, t], [t, t, 2], [t, leg], top: [0, leg], h: width) at {x: 0, y: width / 2, z: 0} along -y
+  ribs  = add rib(n: 2) between body.side(3) and body.side(4)
+  wall  = cut hole(M4 clearance, print: auto) on body.side(-x) at [{y: -8, z: 40}, {y: 8, z: 40}] through wall
+  shelf = cut hole(M4 clearance, print: auto) on body.side(3) at row(3, 16, from: body.side(-x) - 22) through wall
+  edge  = chamfer edges(body.side(nose), body.side(3)) 1
+}
+
+check single_solid(bracket)
+check min_wall(bracket) >= 1.6

@@ -81,7 +81,9 @@ impl Ev {
                     .fix("pick one copy (`posts[2].top`) or write one rib line per corner"),
             ));
         }
-        let geo = crate::everyday::gusset(g, &fa[0], &fb[0], (&show(&items[0]), &show(&items[1])), crate::printer::current().sturdy_wall(), *bs)?;
+        let body = pm.body.as_ref();
+        let solid = |p: Vec3| body.is_some_and(|b| crate::inside_body(b, p));
+        let geo = crate::everyday::gusset(g, &fa[0], &fb[0], (&show(&items[0]), &show(&items[1])), crate::printer::current().sturdy_wall(), &solid, *bs)?;
         let positions: Vec<f64> = match at {
             None => geo.spread(g.n.unwrap_or(1)),
             Some((v, s)) => {

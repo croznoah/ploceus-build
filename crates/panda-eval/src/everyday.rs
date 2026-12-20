@@ -398,7 +398,7 @@ impl GussetGeo {
 
 /// A rib in the inside corner between flat faces `fa` (it stands on, written first) and `fb`.
 /// `names` are the two faces as written (for messages).
-pub(crate) fn gusset(g: &Gusset, fa: &FacePlace, fb: &FacePlace, names: (&str, &str), sturdy: f64, s: Span) -> R<GussetGeo> {
+pub(crate) fn gusset(g: &Gusset, fa: &FacePlace, fb: &FacePlace, names: (&str, &str), sturdy: f64, solid: &dyn Fn(Vec3) -> bool, s: Span) -> R<GussetGeo> {
     let (na, nb) = (fa.frame.z, fb.frame.z);
     let e = na.cross(nb);
     if e.length() < 1e-6 {
@@ -430,10 +430,12 @@ pub(crate) fn gusset(g: &Gusset, fa: &FacePlace, fb: &FacePlace, names: (&str, &
                 .fix("name the floor and the face of the wall that stands on it facing the floor's open side (a wall's `side(-y)` when the floor runs off toward -y)"),
         ));
     }
-    // Each face must reach the line where they meet, or the rib stands in a gap.
+    // Each face must reach the line where they meet, or the rib stands in a gap. A rounded
+    // inside corner stops them short with material between: the rib fills over the round.
     for (cs, u, n) in [(&ca, ua, names.0), (&cb, ub, names.1)] {
         let gap = near(cs, u);
-        if gap > 1e-3 {
+        let rounded = gap < 0.5 * room_a.min(room_b) && solid(p0 + (ua + ub) * (0.25 * gap));
+        if gap > 1e-3 && !rounded {
             return Err(Fail::D(
                 Diag::error("E0652", format!("`{n}` stops {} mm short of the corner where the two faces' planes meet, so a {} there would not touch it", trim((gap * 100.0).round() / 100.0), g.word), s)
                     .fix("name two faces that meet along an edge: a floor and a wall standing on it"),

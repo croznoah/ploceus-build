@@ -84,7 +84,7 @@ soft = fillet outside 1                          // then the rest of the part
 
 - Edges that meet get the same size where they meet, so there are no steps: round corners, sharp corners and the slanted lines on loft sides alike. At a sharp corner (a box's top outline) the two rounds meet in an even mitre.
 - Directions: `along x`, `along -y`, `along z`, or a vector `along [1, 1, 0]`. `4..1 along -x` is the same as `1..4 along x`.
-- The size grows across the edges picked in this feature, so pick the whole outline in one fillet; two fillets with the same `along` over different edges spread their sizes differently.
+- The size grows across the edges picked in this feature, so pick the whole outline in one fillet; two fillets with the same `along` over different edges spread their sizes differently. To share one law between features, name it: `let taper = law(1, 3, along: x)` runs from 1 at the part's lowest x to 3 at its highest (or `from: -40, to: 40`, positions along x), whatever edges use it, so `a = fillet … taper` and `b = fillet … taper` agree where they meet.
 - Pick edges that spread along the direction: `along z` on a level top outline is refused (E0520). `along` needs a range (`1 along x` is refused, E0530).
 - Not built yet (E0904): the rim of a sharp-cornered hole or pocket, or the foot of a sharp-cornered boss, where the edges meet in a corner that turns back. Give those corners a radius (`pocket(inset: 10, depth: 8, r: 6)`), or one size.
 
