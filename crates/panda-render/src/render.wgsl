@@ -96,6 +96,42 @@ fn fs_flat(o: FlatOut) -> Targets {
     return Targets(vec4<f32>(o.color, 1.0), vec4<f32>(0.0));
 }
 
+// A line instance as a quad: half its thickness each side, lengthened by as much at each end.
+struct LineIn {
+    @location(0) a: vec3<f32>,
+    @location(1) b: vec3<f32>,
+    @location(2) color: vec3<f32>,
+    @location(3) tb: vec2<f32>,  // thickness, bias
+};
+
+@vertex
+fn vs_line(i: LineIn, @builtin(vertex_index) k: u32) -> FlatOut {
+    let d = i.b.xy - i.a.xy;
+    let len = length(d);
+    var u = vec2<f32>(1.0, 0.0);
+    if len > 1e-6 {
+        u = d / len;
+    }
+    let r = i.tb.x * 0.5;
+    let n = vec2<f32>(-u.y, u.x) * r;
+    // Corners: 0 a+n, 1 b+n, 2 b-n, 3 a+n, 4 b-n, 5 a-n.
+    var at_b = k == 1u || k == 2u || k == 4u;
+    var side = 1.0;
+    if k == 2u || k == 4u || k == 5u {
+        side = -1.0;
+    }
+    var p = i.a.xy - u * r;
+    var z = i.a.z;
+    if at_b {
+        p = i.b.xy + u * r;
+        z = i.b.z;
+    }
+    var o: FlatOut;
+    o.pos = ndc(vec3<f32>(p + n * side, z - i.tb.y));
+    o.color = i.color;
+    return o;
+}
+
 @fragment
 fn fs_mask(o: FlatOut) -> @location(0) vec4<f32> {
     return vec4<f32>(1.0, 0.0, 0.0, 0.0);

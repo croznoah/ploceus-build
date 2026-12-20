@@ -10,14 +10,15 @@
 //! 5. the `ss x ss` box filter down to the output size, read back as half floats.
 
 use crate::{Backend, Frame, Line, Rendered};
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 use wgpu::util::DeviceExt;
 
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const LIN: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const MASK: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-const OUT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const OUT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const FAR: f64 = 1e30;
 
 pub struct Gpu {
@@ -37,6 +38,9 @@ pub struct Gpu {
     contact: wgpu::RenderPipeline,
     down: wgpu::RenderPipeline,
     dummy: wgpu::TextureView,
+    /// Intermediate targets by (width, height, role), reused across frames and calls; held
+    /// while a batch is encoded and submitted.
+    pool: Mutex<HashMap<(usize, usize, &'static str), wgpu::TextureView>>,
 }
 
 /// The process's GPU, made on first use; `None` when there is no adapter (or `PANDA_RENDER=cpu`
@@ -47,31 +51,65 @@ pub fn shared() -> Option<&'static Gpu> {
 }
 
 impl Gpu {
-    /// A device of its own: the high-performance adapter, else any (a software one included).
+    /// A device of its own: the best adapter that can render every target format the
+    /// passes use (a discrete or integrated GPU first, a software one last).
     pub fn new() -> Option<Gpu> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() }))
-            .or_else(|_| pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { force_fallback_adapter: true, ..Default::default() })))
-            .ok()?;
-        let info = adapter.get_info();
-        let limits = adapter.limits();
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("panda-render"),
-            required_features: wgpu::Features::empty(),
-            required_limits: limits.clone(),
-            ..Default::default()
-        }))
-        .ok()?;
-        let mut g = Gpu::from_device(device, queue);
-        g.info = Some(info);
-        g.max_dim = limits.max_texture_dimension_2d;
-        Some(g)
+        // Vulkan, Metal or DX12 first; GL (slow to start, and downlevel) only when they have
+        // nothing usable.
+        let primary = Gpu::pick(wgpu::Backends::PRIMARY);
+        primary.or_else(|| Gpu::pick(wgpu::Backends::GL))
     }
 
-    /// Draw on a device someone else made (the app's): pipelines are built on it once.
-    pub fn from_device(device: wgpu::Device, queue: wgpu::Queue) -> Gpu {
-        // Errors become `Err` from `render_all` (error scopes); nothing else should panic.
-        device.on_uncaptured_error(std::sync::Arc::new(|e| eprintln!("note: GPU error: {e}")));
+    fn pick(backends: wgpu::Backends) -> Option<Gpu> {
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+        desc.backends &= backends;
+        if desc.backends.is_empty() {
+            return None;
+        }
+        let instance = wgpu::Instance::new(desc);
+        let mut adapters = pollster::block_on(instance.enumerate_adapters(backends));
+        let rank = |a: &wgpu::Adapter| {
+            let i = a.get_info();
+            let kind = match i.device_type {
+                wgpu::DeviceType::DiscreteGpu => 0,
+                wgpu::DeviceType::IntegratedGpu => 1,
+                wgpu::DeviceType::VirtualGpu => 2,
+                wgpu::DeviceType::Other => 3,
+                wgpu::DeviceType::Cpu => 4,
+            };
+            // Vulkan, Metal and DX12 before GL.
+            (kind, (i.backend == wgpu::Backend::Gl) as u8)
+        };
+        adapters.sort_by_key(rank);
+        for adapter in adapters {
+            let renders = |f: wgpu::TextureFormat| adapter.get_texture_format_features(f).allowed_usages.contains(wgpu::TextureUsages::RENDER_ATTACHMENT);
+            if ![COLOR, LIN, MASK, OUT, DEPTH].into_iter().all(renders) {
+                continue;
+            }
+            let info = adapter.get_info();
+            let limits = adapter.limits();
+            let Ok((device, queue)) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                label: Some("panda-render"),
+                required_features: wgpu::Features::empty(),
+                required_limits: limits.clone(),
+                ..Default::default()
+            })) else {
+                continue;
+            };
+            // Errors are caught by error scopes and become `Err`s; none may panic.
+            device.on_uncaptured_error(std::sync::Arc::new(|_| {}));
+            let Ok(mut g) = Gpu::from_device(device, queue) else { continue };
+            g.info = Some(info);
+            g.max_dim = limits.max_texture_dimension_2d;
+            return Some(g);
+        }
+        None
+    }
+
+    /// Draw on a device someone else made (the app's): pipelines are built on it once. Fails
+    /// when the device cannot build them (a downlevel adapter that cannot render to R32Float).
+    pub fn from_device(device: wgpu::Device, queue: wgpu::Queue) -> Result<Gpu, String> {
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let max_dim = device.limits().max_texture_dimension_2d;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("panda-render"), source: wgpu::ShaderSource::Wgsl(include_str!("render.wgsl").into()) });
         let uniform = |binding: u32| wgpu::BindGroupLayoutEntry {
@@ -94,6 +132,9 @@ impl Gpu {
         let flat_attrs = [f3(0, 0), f3(1, 12)];
         let tri_layout = wgpu::VertexBufferLayout { array_stride: 36, step_mode: wgpu::VertexStepMode::Vertex, attributes: &tri_attrs };
         let flat_layout = wgpu::VertexBufferLayout { array_stride: 24, step_mode: wgpu::VertexStepMode::Vertex, attributes: &flat_attrs };
+        // A line is one instance: both ends (x, y, depth), colour, thickness and bias.
+        let line_attrs = [f3(0, 0), f3(1, 12), f3(2, 24), wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 36, shader_location: 3 }];
+        let line_layout = wgpu::VertexBufferLayout { array_stride: 44, step_mode: wgpu::VertexStepMode::Instance, attributes: &line_attrs };
         let all = wgpu::ColorWrites::ALL;
         let none = wgpu::ColorWrites::empty();
         let target = |format, write_mask| Some(wgpu::ColorTargetState { format, blend: None, write_mask });
@@ -119,7 +160,7 @@ impl Gpu {
         use wgpu::CompareFunction as C;
         let tri = pipe("tri", "vs_tri", "fs_tri", &[Some(tri_layout)], &[target(COLOR, all), target(LIN, all)], Some((true, C::Less)));
         let grid = pipe("grid", "vs_flat", "fs_flat", &[Some(flat_layout.clone())], &[target(COLOR, all), target(LIN, none)], Some((false, C::Always)));
-        let line = pipe("line", "vs_flat", "fs_flat", &[Some(flat_layout.clone())], &[target(COLOR, all), target(LIN, none)], Some((false, C::LessEqual)));
+        let line = pipe("line", "vs_line", "fs_flat", &[Some(line_layout)], &[target(COLOR, all), target(LIN, none)], Some((false, C::LessEqual)));
         let mask = pipe("mask", "vs_flat", "fs_mask", &[Some(flat_layout)], &[target(MASK, all)], None);
         let blur = pipe("blur", "vs_full", "fs_blur", &[], &[target(MASK, all)], None);
         let bg = pipe("bg", "vs_full", "fs_bg", &[], &[target(COLOR, all), target(LIN, all)], Some((false, C::Always)));
@@ -138,7 +179,10 @@ impl Gpu {
                 view_formats: &[],
             })
             .create_view(&Default::default());
-        Gpu { device, queue, info: None, max_dim, bgl0, bgl1, tri, grid, line, mask, blur, bg, composite, contact, down, dummy }
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            return Err(e.to_string());
+        }
+        Ok(Gpu { device, queue, info: None, max_dim, bgl0, bgl1, tri, grid, line, mask, blur, bg, composite, contact, down, dummy, pool: Mutex::new(HashMap::new()) })
     }
 
     /// "name (backend, type)" of the adapter, when this made its own device.
@@ -166,10 +210,18 @@ impl Gpu {
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("panda-render") });
         let mut reads = Vec::new();
         let mut keep = Vec::new();
-        for f in frames {
-            reads.push(self.encode(&mut enc, f, &mut keep));
-        }
-        let index = self.queue.submit([enc.finish()]);
+        let index = {
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            // A few sizes at most (a sheet's panels share one): past that, start over.
+            let sizes: std::collections::HashSet<(usize, usize)> = pool.keys().map(|k| (k.0, k.1)).collect();
+            if sizes.len() > 3 {
+                pool.clear();
+            }
+            for f in frames {
+                reads.push(self.encode(&mut enc, f, &mut keep, &mut pool));
+            }
+            self.queue.submit([enc.finish()])
+        };
         for (buf, ..) in &reads {
             buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         }
@@ -181,23 +233,37 @@ impl Gpu {
             return Err(e.to_string());
         }
         drop(keep);
-        let mut out = Vec::with_capacity(frames.len());
+        // One copy each out of the mapped memory; the conversion to floats (and the page
+        // faults of its fresh buffers) is spread over threads, one per frame.
+        let mut raw = Vec::with_capacity(reads.len());
         for (buf, ow, oh, row) in reads {
             let data = buf.slice(..).get_mapped_range().map_err(|e| e.to_string())?;
-            let bytes: &[u8] = data.as_ref();
-            let mut rgb = vec![[0.0f32; 3]; ow * oh];
-            for y in 0..oh {
-                for x in 0..ow {
-                    let at = y * row + x * 8;
-                    let h = |k: usize| half(u16::from_le_bytes([bytes[at + 2 * k], bytes[at + 2 * k + 1]]));
-                    rgb[y * ow + x] = [h(0), h(1), h(2)];
-                }
-            }
+            let bytes: Vec<u8> = data.as_ref().to_vec();
             drop(data);
             buf.unmap();
-            out.push(Rendered { w: ow, h: oh, rgb, backend: Backend::Gpu });
+            raw.push((bytes, ow, oh, row));
         }
+        let convert = |(bytes, ow, oh, row): &(Vec<u8>, usize, usize, usize)| {
+            let mut rgb = Vec::with_capacity(ow * oh);
+            for line in bytes.chunks_exact(*row).take(*oh) {
+                rgb.extend(line[..ow * 4].chunks_exact(4).map(|p| [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0]));
+            }
+            Rendered { w: *ow, h: *oh, rgb, backend: Backend::Gpu }
+        };
+        let out: Vec<Rendered> = if raw.len() == 1 {
+            raw.iter().map(convert).collect()
+        } else {
+            std::thread::scope(|sc| {
+                let handles: Vec<_> = raw.iter().map(|r| sc.spawn(move || convert(r))).collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            })
+        };
         Ok(out)
+    }
+
+    /// A pooled intermediate target.
+    fn target(&self, pool: &mut HashMap<(usize, usize, &'static str), wgpu::TextureView>, label: &'static str, w: usize, h: usize, format: wgpu::TextureFormat) -> wgpu::TextureView {
+        pool.entry((w, h, label)).or_insert_with(|| self.texture(label, w, h, format, false)).clone()
     }
 
     fn texture(&self, label: &str, w: usize, h: usize, format: wgpu::TextureFormat, copy: bool) -> wgpu::TextureView {
@@ -234,19 +300,15 @@ impl Gpu {
     }
 
     fn params(&self, v: [i32; 4]) -> wgpu::Buffer {
-        let bytes: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
-        self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: &bytes, usage: wgpu::BufferUsages::UNIFORM })
+        self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::UNIFORM })
     }
 
     fn vertices(&self, data: &[f32]) -> Option<wgpu::Buffer> {
-        (!data.is_empty()).then(|| {
-            let bytes: Vec<u8> = data.iter().flat_map(|x| x.to_le_bytes()).collect();
-            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: &bytes, usage: wgpu::BufferUsages::VERTEX })
-        })
+        (!data.is_empty()).then(|| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(data), usage: wgpu::BufferUsages::VERTEX }))
     }
 
     /// Encode one frame's passes; returns the read-back buffer, the output size and its row pitch.
-    fn encode(&self, enc: &mut wgpu::CommandEncoder, f: &Frame, keep: &mut Vec<wgpu::BindGroup>) -> (wgpu::Buffer, usize, usize, usize) {
+    fn encode(&self, enc: &mut wgpu::CommandEncoder, f: &Frame, keep: &mut Vec<wgpu::BindGroup>, pool: &mut HashMap<(usize, usize, &'static str), wgpu::TextureView>) -> (wgpu::Buffer, usize, usize, usize) {
         let (w, h, ss) = (f.w.max(1), f.h.max(1), f.ss.max(1));
         let (ow, oh) = ((w / ss).max(1), (h / ss).max(1));
         // Depth range: every surface and every line (less its bias) maps into 0..1.
@@ -288,8 +350,7 @@ impl Gpu {
             if f.shadow.is_some() { 1.0 } else { 0.0 },
             0.0,
         ];
-        let ubytes: Vec<u8> = u.iter().flat_map(|x| x.to_le_bytes()).collect();
-        let ubuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("frame"), contents: &ubytes, usage: wgpu::BufferUsages::UNIFORM });
+        let ubuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("frame"), contents: bytemuck::cast_slice(&u), usage: wgpu::BufferUsages::UNIFORM });
         let g0 = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.bgl0, entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }] });
         let zero = self.params([0; 4]);
         let d = &self.dummy;
@@ -298,8 +359,8 @@ impl Gpu {
         // 1. Shadow mask.
         let mut mask_view = None;
         if let Some(s) = &f.shadow {
-            let a = self.texture("mask a", w, h, MASK, false);
-            let b = self.texture("mask b", w, h, MASK, false);
+            let a = self.target(pool, "mask a", w, h, MASK);
+            let b = self.target(pool, "mask b", w, h, MASK);
             let verts: Vec<f32> = s.tris.iter().flat_map(|t| t.iter().flat_map(|p| [p[0] as f32, p[1] as f32, dlo as f32, 0.0, 0.0, 0.0])).collect();
             {
                 let mut pass = begin(enc, &a, None, None, false);
@@ -332,9 +393,9 @@ impl Gpu {
         }
 
         // 2. Solid parts.
-        let color_a = self.texture("color a", w, h, COLOR, false);
-        let lin_a = self.texture("depth a", w, h, LIN, false);
-        let depth_a = self.texture("z a", w, h, DEPTH, false);
+        let color_a = self.target(pool, "color a", w, h, COLOR);
+        let lin_a = self.target(pool, "depth a", w, h, LIN);
+        let depth_a = self.target(pool, "z a", w, h, DEPTH);
         let grid: Vec<f32> = f
             .grid
             .iter()
@@ -350,7 +411,7 @@ impl Gpu {
             })
             .collect();
         let tris: Vec<f32> = tri_vertices(&f.solid);
-        let lines: Vec<f32> = f.solid_lines.iter().flat_map(line_quad).collect();
+        let lines: Vec<f32> = f.solid_lines.iter().flat_map(line_instance).collect();
         {
             let g1 = self.pass_group([mask_view.as_ref().unwrap_or(d), d, d, d], &zero);
             let empty = self.pass_group([d, d, d, d], &zero);
@@ -360,12 +421,17 @@ impl Gpu {
             pass.set_pipeline(&self.bg);
             pass.draw(0..3, 0..1);
             pass.set_bind_group(1, &empty, &[]);
-            for (pipe, data, stride) in [(&self.grid, &grid, 6), (&self.tri, &tris, 9), (&self.line, &lines, 6)] {
+            for (pipe, data, stride) in [(&self.grid, &grid, 6), (&self.tri, &tris, 9)] {
                 if let Some(vb) = self.vertices(data) {
                     pass.set_pipeline(pipe);
                     pass.set_vertex_buffer(0, vb.slice(..));
                     pass.draw(0..(data.len() / stride) as u32, 0..1);
                 }
+            }
+            if let Some(vb) = self.vertices(&lines) {
+                pass.set_pipeline(&self.line);
+                pass.set_vertex_buffer(0, vb.slice(..));
+                pass.draw(0..6, 0..(lines.len() / 11) as u32);
             }
             drop(pass);
             keep.push(g1);
@@ -375,9 +441,9 @@ impl Gpu {
 
         // 3. Ghosts.
         if !f.ghost.is_empty() {
-            let color_g = self.texture("color g", w, h, COLOR, false);
-            let lin_g = self.texture("depth g", w, h, LIN, false);
-            let depth_g = self.texture("z g", w, h, DEPTH, false);
+            let color_g = self.target(pool, "color g", w, h, COLOR);
+            let lin_g = self.target(pool, "depth g", w, h, LIN);
+            let depth_g = self.target(pool, "z g", w, h, DEPTH);
             let empty = self.pass_group([d, d, d, d], &zero);
             let gt = tri_vertices(&f.ghost);
             {
@@ -390,11 +456,11 @@ impl Gpu {
                     pass.draw(0..(gt.len() / 9) as u32, 0..1);
                 }
             }
-            let color_b = self.texture("color b", w, h, COLOR, false);
-            let lin_b = self.texture("depth b", w, h, LIN, false);
-            let depth_b = self.texture("z b", w, h, DEPTH, false);
+            let color_b = self.target(pool, "color b", w, h, COLOR);
+            let lin_b = self.target(pool, "depth b", w, h, LIN);
+            let depth_b = self.target(pool, "z b", w, h, DEPTH);
             let g1 = self.pass_group([&color_a, &lin_a, &color_g, &lin_g], &zero);
-            let gl: Vec<f32> = f.ghost_lines.iter().flat_map(line_quad).collect();
+            let gl: Vec<f32> = f.ghost_lines.iter().flat_map(line_instance).collect();
             {
                 let mut pass = begin(enc, &color_b, Some(&lin_b), Some(&depth_b), true);
                 pass.set_bind_group(0, &g0, &[]);
@@ -405,7 +471,7 @@ impl Gpu {
                 if let Some(vb) = self.vertices(&gl) {
                     pass.set_pipeline(&self.line);
                     pass.set_vertex_buffer(0, vb.slice(..));
-                    pass.draw(0..(gl.len() / 6) as u32, 0..1);
+                    pass.draw(0..6, 0..(gl.len() / 11) as u32);
                 }
             }
             keep.push(g1);
@@ -415,7 +481,7 @@ impl Gpu {
 
         // 4. Contact shading.
         if f.contact.is_some() {
-            let color_c = self.texture("color c", w, h, COLOR, false);
+            let color_c = self.target(pool, "color c", w, h, COLOR);
             let g1 = self.pass_group([&current, &lin_a, d, d], &zero);
             {
                 let mut pass = begin(enc, &color_c, None, None, false);
@@ -450,7 +516,7 @@ impl Gpu {
         }
         keep.push(g1);
         keep.push(g0);
-        let row = (ow * 8).div_ceil(256) * 256;
+        let row = (ow * 4).div_ceil(256) * 256;
         let buf = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("read back"), size: (row * oh) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
         enc.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo { texture: &out_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
@@ -494,7 +560,7 @@ fn tri_vertices(tris: &[crate::Tri]) -> Vec<f32> {
         for k in 0..3 {
             v.extend(t.px[k].map(|x| x as f32));
             v.extend(t.world[k].map(|x| x as f32));
-            v.extend(t.color);
+            v.extend(t.colors[k]);
         }
     }
     v
@@ -506,53 +572,9 @@ fn quad(a: [f32; 2], b: [f32; 2], c: [f32; 2], d: [f32; 2], da: f32, db: f32, co
     [v(a, da), v(b, db), v(c, db), v(a, da), v(c, db), v(d, da)].concat()
 }
 
-/// A line as a quad of its thickness, lengthened by half of it at each end (the CPU stamps
-/// discs along it), at its depth less its bias.
-fn line_quad(l: &Line) -> Vec<f32> {
-    let (ax, ay, bx, by) = (l.a[0], l.a[1], l.b[0], l.b[1]);
-    let len = ((bx - ax).powi(2) + (by - ay).powi(2)).sqrt();
-    let (ux, uy) = if len > 1e-9 { ((bx - ax) / len, (by - ay) / len) } else { (1.0, 0.0) };
-    let r = l.thick / 2.0;
-    let (nx, ny) = (-uy * r, ux * r);
-    let (ax, ay, bx, by) = (ax - ux * r, ay - uy * r, bx + ux * r, by + uy * r);
-    let p = |x: f64, y: f64| [x as f32, y as f32];
-    quad(p(ax + nx, ay + ny), p(bx + nx, by + ny), p(bx - nx, by - ny), p(ax - nx, ay - ny), (l.a[2] - l.bias) as f32, (l.b[2] - l.bias) as f32, l.color)
-}
-
-/// IEEE half to f32.
-fn half(h: u16) -> f32 {
-    let s = ((h >> 15) & 1) as u32;
-    let e = ((h >> 10) & 0x1f) as u32;
-    let m = (h & 0x3ff) as u32;
-    let bits = if e == 0 {
-        if m == 0 {
-            s << 31
-        } else {
-            // Subnormal: normalise.
-            let mut e = 127 - 15 + 1;
-            let mut m = m;
-            while m & 0x400 == 0 {
-                m <<= 1;
-                e -= 1;
-            }
-            (s << 31) | (e << 23) | ((m & 0x3ff) << 13)
-        }
-    } else if e == 31 {
-        (s << 31) | (0xff << 23) | (m << 13)
-    } else {
-        (s << 31) | ((e + 127 - 15) << 23) | (m << 13)
-    };
-    f32::from_bits(bits)
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn halves() {
-        assert_eq!(super::half(0x3c00), 1.0);
-        assert_eq!(super::half(0x0000), 0.0);
-        assert_eq!(super::half(0xc000), -2.0);
-        assert!((super::half(0x3555) - 0.333).abs() < 1e-3);
-        assert!((super::half(0x0001) - 5.96e-8).abs() < 1e-9);
-    }
+/// A line instance: the vertex shader makes it a quad of its thickness, lengthened by half of
+/// it at each end (the CPU stamps discs along it), at its depth less its bias.
+fn line_instance(l: &Line) -> [f32; 11] {
+    let (a, b) = (l.a.map(|x| x as f32), l.b.map(|x| x as f32));
+    [a[0], a[1], a[2], b[0], b[1], b[2], l.color[0], l.color[1], l.color[2], l.thick as f32, l.bias as f32]
 }

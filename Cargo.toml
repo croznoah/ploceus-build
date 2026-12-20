@@ -13,6 +13,7 @@ panda-kernel = { path = "crates/panda-kernel" }
 panda-lang = { path = "crates/panda-lang" }
 panda-eval = { path = "crates/panda-eval" }
 panda-sim = { path = "crates/panda-sim" }
+panda-render = { path = "crates/panda-render" }
 
 [profile.dev]
 opt-level = 1

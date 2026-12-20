@@ -208,6 +208,8 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                 let _ = writeln!(ew, "{usage}");
                 return ExitCode::from(2);
             }
+            // The GPU device starts while the model builds.
+            panda_render::warm_up();
             // Build the model ONCE; `--then <out2.png> [flags...]` emits extra renders from the same build.
             let mut jobs: Vec<&[String]> = Vec::new();
             let mut start = 2usize;
@@ -237,7 +239,7 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                     },
                 };
                 if jargs.iter().any(|a| a == "--review") {
-                    let parts: Vec<_> = model.parts.iter().filter_map(|p| Some(view::Part { name: &p.name, body: p.body.as_ref()?, reference: p.reference })).collect();
+                    let parts: Vec<_> = model.parts.iter().filter_map(|p| Some(view::Part { name: &p.name, body: p.body.as_ref()?, reference: p.reference, color: view::Part::rgb(p.color.as_deref()) })).collect();
                     if parts.is_empty() {
                         return ExitCode::FAILURE;
                     }
@@ -304,7 +306,7 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                     .iter()
                     .zip(&posed)
                     .filter(|(p, _)| only.as_ref().map_or(style == view::Style::Engineering || !p.reference, |o| *o == p.name))
-                    .filter_map(|(p, moved)| moved.as_ref().or(p.body.as_ref()).map(|b| view::Part { name: p.name.as_str(), body: b, reference: p.reference }))
+                    .filter_map(|(p, moved)| moved.as_ref().or(p.body.as_ref()).map(|b| view::Part { name: p.name.as_str(), body: b, reference: p.reference, color: view::Part::rgb(p.color.as_deref()) }))
                     .collect();
                 if parts.is_empty() {
                     let _ = writeln!(ew, "{}", if only.is_some() { "no such part (or it did not build)" } else { "nothing to render" });
@@ -449,7 +451,8 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                     return ExitCode::from(2);
                 }
                 let what = if views.len() == 1 { "1 view".to_string() } else { format!("{} views", views.len()) };
-                let _ = writeln!(o, "wrote {out} ({what})");
+                let took = view::last_render().map(|(b, ms)| format!(", drawn on the {} in {ms:.0} ms", b.to_uppercase())).unwrap_or_default();
+                let _ = writeln!(o, "wrote {out} ({what}{took})");
             }
             if model.errors() > 0 || model.checks.iter().any(|c| c.pass == Some(false)) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
         }

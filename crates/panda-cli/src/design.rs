@@ -94,7 +94,7 @@ fn sketch(source: &str) -> String {
 pub fn board(models: &[panda_eval::Model]) -> Vec<u8> {
     let cols: Vec<_> = models
         .iter()
-        .map(|m| m.parts.iter().filter(|p| !p.reference).filter_map(|p| Some(Part { name: &p.name, body: p.body.as_ref()?, reference: false })).collect())
+        .map(|m| m.parts.iter().filter(|p| !p.reference).filter_map(|p| Some(Part { name: &p.name, body: p.body.as_ref()?, reference: false, color: Part::rgb(p.color.as_deref()) })).collect())
         .collect();
     crate::view::board(&cols).to_png()
 }
@@ -143,7 +143,7 @@ mod tests {
         let src = sketch("part a { base = box(40,40,h: 6)\n rest = add cylinder(d: 15,h: 12) on base.top at {x: 4} }");
         let m = panda_eval::evaluate(&src);
         assert_eq!(m.errors(), 0, "{}", panda_eval::digest(&m, &src, "a"));
-        let part = Part { name: "a", body: m.parts[0].body.as_ref().unwrap(), reference: false };
+        let part = Part { name: "a", body: m.parts[0].body.as_ref().unwrap(), reference: false, color: None };
         assert!(observations(&part).contains("axis-aligned"));
         let png = board(&[panda_eval::evaluate(&src), m]);
         assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 920);
@@ -152,7 +152,7 @@ mod tests {
     #[test]
     fn occupancy_is_advisory() {
         let m = panda_eval::evaluate("part p {\n  base = box(10,20,h: 30)\n}\n");
-        let part = Part { name: "p", body: m.parts[0].body.as_ref().unwrap(), reference: false };
+        let part = Part { name: "p", body: m.parts[0].body.as_ref().unwrap(), reference: false, color: None };
         let obs = observations(&part);
         assert!(obs.contains("100.0%") && obs.contains("600 mm²") && obs.contains("100/100/100%") && obs.contains("50% up"), "{obs}");
         assert!(m.diags.is_empty());

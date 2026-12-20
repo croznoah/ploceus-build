@@ -27,13 +27,20 @@ pub mod gpu;
 pub const FAR: f64 = f64::INFINITY;
 
 /// A triangle in pixels: `px` is (x, y, depth) at each corner (depth grows away from the
-/// viewer, any unit), `world` its corners in the model (for the section cut), `color` linear
-/// RGB in 0..1.
+/// viewer, any unit), `world` its corners in the model (for the section cut), `colors` the
+/// linear RGB (0..1) at each corner, blended across it (smooth shading).
 #[derive(Clone, Copy, Debug)]
 pub struct Tri {
     pub px: [[f64; 3]; 3],
     pub world: [[f64; 3]; 3],
-    pub color: [f32; 3],
+    pub colors: [[f32; 3]; 3],
+}
+
+impl Tri {
+    /// One colour all over.
+    pub fn flat(px: [[f64; 3]; 3], world: [[f64; 3]; 3], color: [f32; 3]) -> Tri {
+        Tri { px, world, colors: [color; 3] }
+    }
 }
 
 /// A thick line in pixels, drawn where it is not behind a surface by more than `bias`.
@@ -145,6 +152,18 @@ pub fn adapter() -> Option<String> {
         return gpu::shared().map(|g| g.describe());
     }
     None
+}
+
+/// Start making the GPU device on another thread (it takes tens of milliseconds, mostly
+/// driver start-up), so it is ready by the time the first frame is drawn. Call it before
+/// slow work that comes first, like building the model.
+pub fn warm_up() {
+    #[cfg(feature = "gpu")]
+    if forced() != Some(Backend::Cpu) {
+        std::thread::spawn(|| {
+            let _ = gpu::shared();
+        });
+    }
 }
 
 fn forced() -> Option<Backend> {

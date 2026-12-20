@@ -111,7 +111,13 @@ pub fn fill_triangle(color: &mut [[f32; 3]], depth: &mut [f64], w: usize, h: usi
             let i = y * w + x;
             if d < depth[i] {
                 depth[i] = d;
-                color[i] = t.color;
+                let [c0, c1, c2] = t.colors;
+                color[i] = if c0 == c1 && c1 == c2 {
+                    c0
+                } else {
+                    let (w0, w1, w2) = (w0 as f32, w1 as f32, w2 as f32);
+                    [0, 1, 2].map(|k| c0[k] * w0 + c1[k] * w1 + c2[k] * w2)
+                };
             }
         }
     }

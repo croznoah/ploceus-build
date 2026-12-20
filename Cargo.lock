@@ -556,6 +556,7 @@ dependencies = [
  "panda-geom",
  "panda-kernel",
  "panda-lang",
+ "panda-render",
 ]
 
 [[package]]
@@ -588,6 +589,7 @@ version = "0.1.0"
 name = "panda-render"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "pollster",
  "wgpu",
 ]

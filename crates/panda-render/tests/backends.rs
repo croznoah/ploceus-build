@@ -6,7 +6,7 @@ use panda_render::{Backend, Clip, Frame, GridLine, Line, Shadow, Tri, cpu};
 const BG: [f32; 3] = [0.97, 0.97, 0.96];
 
 fn tri(px: [[f64; 3]; 3], color: [f32; 3]) -> Tri {
-    Tri { px, world: px, color }
+    Tri::flat(px, px, color)
 }
 
 /// Two squares (two triangles each) at different depths, overlapping.

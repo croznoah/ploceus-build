@@ -341,10 +341,15 @@ impl Parser {
                 self.eat_sym(":");
                 let at = self.span();
                 let Some(s) = self.opt_str() else {
-                    return Err(Diag::error("E0108", "`color` takes a hex colour in quotes", key.span).fix("`part lid color \"#e8823a\" {`"));
+                    return Err(Diag::error("E0108", "`color` takes a filament colour or a hex colour in quotes", key.span).fix("`part lid color \"galaxy black\" {` or `part lid color \"#e8823a\" {`"));
                 };
-                let Some(hex) = parse_hex(&s) else {
-                    return Err(Diag::error("E0108", format!("`\"{s}\"` is not a colour"), at).fix("a hex colour like `\"#e8823a\"` (6 digits, or 3 like `\"#e83\"`)"));
+                // A filament colour by name (`"galaxy black"`), or a hex colour.
+                let Some(hex) = parse_hex(&s).or_else(|| crate::filament::lookup(&s).map(String::from)) else {
+                    let fix = match crate::filament::closest(&s) {
+                        Some(near) => format!("did you mean `\"{near}\"`? A filament colour by name (`panda docs colours` lists them) or a hex colour like `\"#e8823a\"`"),
+                        None => "a filament colour by name, like `\"galaxy black\"`, `\"signal white\"`, `\"prusa orange\"` (`panda docs colours` lists them), or a hex colour like `\"#e8823a\"`".into(),
+                    };
+                    return Err(Diag::error("E0108", format!("`\"{s}\"` is not a colour"), at).fix(fix));
                 };
                 let key = Ident { name: "color".into(), span: key.span };
                 modifiers.push((key, Some(Ident { name: hex, span: at })));
