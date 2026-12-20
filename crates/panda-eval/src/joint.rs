@@ -133,3 +133,50 @@ pub(crate) fn barely_joined(mt: &MassProps, body: &Body, result: &Body, name: &s
     let r2 = |x: f64| (x * 100.0).round() / 100.0;
     Some(Joint { how: if width < 0.05 { "along an edge" } else { "over a sliver" }, width: r2(width), thick: r2(thick) })
 }
+
+/// Where feature `name` (its shape `tool`, combined with `body` by `op` into `result`)
+/// leaves solids of the part touching only along a line or at a point: zero thickness there
+/// (the kernel keeps the two as separate shells). The warning's message and its fix: a move of
+/// the shape that was tried and leaves no such contact.
+pub(crate) fn zero_thickness(body: &Body, tool: &Body, result: &Body, name: &str, part: &str, op: panda_kernel::BoolOp) -> Option<(String, String)> {
+    if result.shells.len() < 2 {
+        return None;
+    }
+    let ours = |c: &panda_kernel::Contact| c.faces.0.feature == name || c.faces.1.feature == name;
+    let cs: Vec<panda_kernel::Contact> = panda_kernel::contacts(result).into_iter().filter(|c| ours(c)).collect();
+    let c = cs.iter().find(|c| c.line).or(cs.first())?;
+    let r = |x: f64| if x.abs() < 5e-4 { 0.0 } else { (x * 1000.0).round() / 1000.0 };
+    let at = format!("({}, {}, {})", r(c.at.x), r(c.at.y), r(c.at.z));
+    let how = if c.line { "along a line" } else { "at a single point" };
+    let cutting = op == panda_kernel::BoolOp::Subtract;
+    let message = if cutting {
+        format!("`{name}` leaves `{part}` with solids touching only {how} near {at}: zero thickness there, so it prints as separate pieces or with a crack")
+    } else {
+        format!("`{name}` meets the rest of `{part}` only {how} near {at}: zero thickness there, so it prints as a separate piece or snaps off")
+    };
+    // A move of the shape that leaves no zero-thickness contact (tried here).
+    let dirs = [(Vec3::X, "+x"), (-Vec3::X, "-x"), (Vec3::Y, "+y"), (-Vec3::Y, "-y"), (Vec3::Z, "+z"), (-Vec3::Z, "-z")];
+    // Toward the contact first (into the part, for an added shape), then the rest.
+    let centre = tool.bounds().map(|(lo, hi)| (lo + hi) * 0.5).unwrap_or(c.at);
+    let mut order: Vec<(Vec3, &str)> = dirs.to_vec();
+    order.sort_by(|a, b| (b.0.dot(c.at - centre)).total_cmp(&a.0.dot(c.at - centre)));
+    for step in [0.2, 0.5] {
+        for &(d, dn) in &order {
+            if panda_kernel::budget::guard("trying a move that clears a zero-thickness contact").is_err() {
+                break;
+            }
+            let moved = tool.placed(&panda_geom::Frame::WORLD.offset(d * step));
+            let Ok(r) = panda_kernel::feature_boolean(body, &moved, op) else { continue };
+            if !panda_kernel::check(&r).is_valid() || panda_kernel::contacts(&r).iter().any(|c| ours(c)) {
+                continue;
+            }
+            // An added shape must then join the part (no more pieces than before).
+            if !cutting && r.shells.len() > body.shells.len() {
+                continue;
+            }
+            let then = if cutting { "no wall of zero thickness is left" } else { "it then joins the part as one solid" };
+            return Some((message, format!("move `{name}` {step} mm along {dn} (tried: {then}), or make it overlap what it touches by 0.2 mm or more, or stand clear by 0.2 mm or more")));
+        }
+    }
+    Some((message, if cutting { "make the cut smaller, or larger so it breaks through, by 0.2 mm or more" } else { "sink it 0.2 mm or more into what it should join, or leave a gap of 0.2 mm or more" }.to_string()))
+}

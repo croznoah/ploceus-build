@@ -11,7 +11,7 @@ use panda_lang::ast::File;
 
 /// Problems about where a feature went on the face it was placed on: they say which way that
 /// face points, since the feature's directions follow it.
-const PLACED: &[&str] = &["W0510", "W0511", "W0513", "W0514", "W0516", "E0538", "E0539", "E0540"];
+const PLACED: &[&str] = &["W0510", "W0511", "W0536", "W0513", "W0514", "W0516", "E0538", "E0539", "E0540"];
 
 /// Add "(`arm.top` faces +y)" to problems that name faces, and to suggested faces in fix lines.
 pub(crate) fn annotate(ev: &mut Ev, file: &File) {

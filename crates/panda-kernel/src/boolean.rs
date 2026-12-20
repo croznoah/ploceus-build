@@ -2839,10 +2839,66 @@ pub struct Contact {
     pub faces: (Tag, Tag),
 }
 
-/// The contacts between the separate shells of `b` (none for a single shell).
+/// The contacts of `b`: where its solids touch with zero thickness between them. Twin edges
+/// (one curve, each solid its own copy) and vertex copies at one point, within a shell (a cut
+/// leaving a wall of zero thickness) or between shells; and, between separate shells, an
+/// edge of one lying on a face of the other.
 pub fn contacts(b: &Body) -> Vec<Contact> {
+    let mut out: Vec<Contact> = Vec::new();
+    // Vertex copies: distinct vertices at one point.
+    let mut order: Vec<usize> = (0..b.vertices.len()).collect();
+    order.sort_by(|&x, &y| b.vertices[x].point.x.total_cmp(&b.vertices[y].point.x));
+    let mut same: Vec<usize> = (0..b.vertices.len()).collect();
+    let mut any = false;
+    for i in 0..order.len() {
+        for j in i + 1..order.len() {
+            let (p, q) = (b.vertices[order[i]].point, b.vertices[order[j]].point);
+            if q.x - p.x > TOL {
+                break;
+            }
+            if p.distance(q) <= TOL {
+                same[order[j]] = same[order[i]];
+                any = true;
+            }
+        }
+    }
+    let face_tag = |e: usize| b.edge_faces(EdgeId(e as u32)).first().map(|f| b.faces[f.ix()].tag.clone()).unwrap_or_else(|| Tag::new("", ""));
+    if any {
+        let key = |e: &crate::topo::Edge| {
+            let (s, t) = (same[e.start.ix()], same[e.end.ix()]);
+            (s.min(t), s.max(t))
+        };
+        let mut lines: Vec<usize> = Vec::new();
+        for (i, e) in b.edges.iter().enumerate() {
+            for (j, f) in b.edges.iter().enumerate().skip(i + 1) {
+                if key(e) == key(f) && e.t0 == f.t0 && e.t1 == f.t1 && e.curve == f.curve && (e.start != f.start || e.end != f.end) {
+                    let at = e.curve.eval(0.5 * (e.t0 + e.t1));
+                    if !out.iter().any(|c| c.at.distance(at) < 1e-6) {
+                        // Two faces of different features where there are.
+                        let tags: Vec<Tag> = [i, j].iter().flat_map(|&k| b.edge_faces(EdgeId(k as u32))).map(|f| b.faces[f.ix()].tag.clone()).collect();
+                        let first = tags.first().cloned().unwrap_or_else(|| face_tag(i));
+                        let other = tags.iter().find(|t| t.feature != first.feature).cloned().unwrap_or_else(|| face_tag(j));
+                        out.push(Contact { at, line: true, faces: (first, other) });
+                    }
+                    lines.extend([e.start.ix(), e.end.ix(), f.start.ix(), f.end.ix()]);
+                }
+            }
+        }
+        for v in 0..b.vertices.len() {
+            if same[v] != v || lines.iter().any(|&l| same[l] == v) {
+                continue;
+            }
+            if let Some(w) = (0..b.vertices.len()).find(|&w| w != v && same[w] == v) {
+                let e = |x: usize| (0..b.edges.len()).find(|&i| b.edges[i].start.ix() == x || b.edges[i].end.ix() == x);
+                let (fa, fb) = (e(v).map(face_tag), e(w).map(face_tag));
+                if let (Some(fa), Some(fb)) = (fa, fb) {
+                    out.push(Contact { at: b.vertices[v].point, line: false, faces: (fa, fb) });
+                }
+            }
+        }
+    }
     if b.shells.len() < 2 {
-        return Vec::new();
+        return out;
     }
     let ns = b.shells.len();
     let faces: Vec<FaceData> = (0..b.faces.len()).map(|i| FaceData::new(b, 0, FaceId(i as u32), 0)).collect();
@@ -2862,7 +2918,6 @@ pub fn contacts(b: &Body) -> Vec<Contact> {
             edges[s].push(c.edge.ix());
         }
     }
-    let mut out: Vec<Contact> = Vec::new();
     let on = |p: Vec3, s: usize| -> Option<usize> {
         (0..faces.len()).find(|&j| {
             let f = &faces[j];
@@ -2879,7 +2934,7 @@ pub fn contacts(b: &Body) -> Vec<Contact> {
                 let ed = &b.edges[e];
                 let ts = [0.0, 0.25, 0.5, 0.75, 1.0].map(|k| ed.t0 + (ed.t1 - ed.t0) * k);
                 let hits: Vec<Option<usize>> = ts.iter().map(|&t| on(ed.curve.eval(t), j)).collect();
-                let mine = b.edge_faces(EdgeId(e as u32)).first().map(|f| b.faces[f.ix()].tag.clone()).unwrap_or_else(|| Tag::new("", ""));
+                let mine = face_tag(e);
                 let line = hits.iter().all(|h| h.is_some());
                 let found: Vec<(Vec3, usize)> = if line {
                     vec![(ed.curve.eval(ts[2]), hits[2].unwrap())]

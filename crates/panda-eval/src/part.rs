@@ -1161,6 +1161,8 @@ impl Ev {
         // (Nor for a shape wrapped onto a face: it lies on the face along all of its outline.)
         let tool_mp = (matches!(mode, Mode::Add) && !pm.reference && text_at.is_empty() && wrap_at.is_empty() && pm.body.is_some() && crate::texture::spec(sh).is_none()).then(|| mass_props(&tool));
         let mut joint = None;
+        // Solids left touching only along a line or at a point (W0536).
+        let mut contact = None;
         let new_body = match (mode, pm.body.take()) {
             (Mode::Base, _) | (_, None) => tool,
             (m, Some(body)) => {
@@ -1180,6 +1182,10 @@ impl Ev {
                     Ok(b) => {
                         if let Some(mp) = &tool_mp {
                             joint = crate::joint::barely_joined(mp, &body, &b, name);
+                        }
+                        // (A part already in pieces is judged only where this feature adds one.)
+                        if !pm.reference && (b.shells.len() == 1 || b.shells.len() > body.shells.len()) {
+                            contact = crate::joint::zero_thickness(&body, &tool, &b, name, &pm.name, op);
                         }
                         b
                     }
@@ -1202,6 +1208,8 @@ impl Ev {
                         .path(format!("{}.{name}", pm.name))
                         .fix(if cutting { "the cutter misses the body: check `on`/`at` and the depth" } else { "the added shape lies inside the body" }),
                 );
+            } else if let Some((message, fix)) = contact {
+                self.diags.push(Diag::warning("W0536", message, span).path(format!("{}.{name}", pm.name)).fix(fix));
             } else if new_body.shells.len() > shells0 && !cutting && !pm.reference {
                 self.diags.push(
                     Diag::warning("W0511", format!("`{name}` is not connected to the rest of the part"), span)
