@@ -178,3 +178,24 @@ fn a_screw_fix_offers_an_insert_line_that_builds() {
     assert_eq!(m2.errors(), 0, "{}", rendered(&m2, &fixed));
     assert!(check(&m2, "pullout(box.pilot").detail.contains("heat-set insert"), "{}", check(&m2, "pullout(box.pilot").detail);
 }
+
+#[test]
+fn the_fea_budget_is_shared_so_every_part_gets_an_answer() {
+    let _g = one();
+    panda_eval::sim::fea::clear_memo();
+    // Three L brackets: none is a clean beam, so each stress check needs FEA. The first run must
+    // not take the whole 2 s and leave the others unanswered.
+    let l = |n: &str, x: f64| format!("part {n} {{\n  up = box(10, 6, h: 50) at {{x: {x}}}\n  out = add box(10, 6, h: 30) on up.side(+y) at {{z: 47}}\n}}\nfixed {n}.up.bottom\nload 10 N at {n}.out.top toward -z\ncheck stress({n}) <= 30 MPa\n");
+    let src = format!("printer {{ material: PETG }}\n{}{}{}", l("a", 0.0), l("b", 40.0), l("c", 80.0));
+    let t0 = std::time::Instant::now();
+    let m = evaluate(&src);
+    let took = t0.elapsed();
+    for c in &m.checks {
+        assert!(c.pass == Some(true) && c.detail.contains("[FEA: "), "{}", c.detail);
+    }
+    // The same bracket three times: the same answer (to the digest's rounding, within 2%).
+    let (a, c) = (value(&m.checks[0]), value(&m.checks[2]));
+    near(a, c, 0.02, "same bracket, same stress");
+    // Inside the build's budget (with slack for a loaded machine).
+    assert!(took.as_secs_f64() < 6.0, "{took:?}");
+}

@@ -44,6 +44,8 @@ pub(crate) const MEASURES: &[&str] = &["deflection", "stress", "safety_factor", 
 
 /// The build's FEA budget (all automatic FEA runs together).
 const BUDGET: Duration = Duration::from_secs(2);
+/// The least share of the budget one FEA run gets (when that much is left).
+const MIN_SHARE: Duration = Duration::from_millis(600);
 /// A fine run, on request.
 const FINE_BUDGET: Duration = Duration::from_secs(20);
 /// The reduced answer is "near" a check's limit within this fraction of it.
@@ -177,12 +179,15 @@ pub(crate) struct Sim {
     /// Every point any check asks about on each part (`at:`), so one FEA run per part and case
     /// answers all its checks.
     probes: HashMap<usize, Vec<Vec3>>,
+    /// FEA runs the checks still to come may ask for (part × case, not yet run): the budget left
+    /// is shared among them, so the first does not starve the rest.
+    pending: usize,
     pub diags: Vec<Diag>,
 }
 
 impl Sim {
     fn new(file: &File, ev: &Ev, cases: &[LoadCase]) -> Sim {
-        let mut s = Sim { mats: HashMap::new(), meshes: HashMap::new(), reduced: HashMap::new(), fea: HashMap::new(), fea_left: BUDGET, fea_used_by: Vec::new(), case_extra: HashMap::new(), variant: ev.sim_variant, hardware: file.items.iter().filter(|i| matches!(i, Item::Hardware { .. })).cloned().collect(), probes: HashMap::new(), diags: Vec::new() };
+        let mut s = Sim { mats: HashMap::new(), meshes: HashMap::new(), reduced: HashMap::new(), fea: HashMap::new(), fea_left: BUDGET, fea_used_by: Vec::new(), case_extra: HashMap::new(), variant: ev.sim_variant, hardware: file.items.iter().filter(|i| matches!(i, Item::Hardware { .. })).cloned().collect(), probes: HashMap::new(), pending: 1, diags: Vec::new() };
         // `cycles:` and `for:` on load lines, by the case each line is in.
         let mut lines: Vec<(Span, &panda_lang::ast::LoadLine)> = Vec::new();
         for it in &file.items {
@@ -276,7 +281,8 @@ impl Sim {
         if let Some(r) = self.fea.get(&key) {
             return r.clone();
         }
-        let budget = if fine { FINE_BUDGET } else { self.fea_left };
+        // A fair share of what is left, but never so little a run cannot finish its first mesh.
+        let budget = if fine { FINE_BUDGET } else { (self.fea_left / self.pending.max(1) as u32).max(self.fea_left.min(MIN_SHARE)) };
         let r = if budget < Duration::from_millis(150) && !self.variant {
             Err(format!("the build's {} s simulation budget was used by FEA of {}; ask for it with `fine: true` on the check, or build with `--sim fine`", trim(BUDGET.as_secs_f64()), self.fea_used_by.join(", ")))
         } else {
@@ -308,6 +314,14 @@ pub(crate) fn is_sim_check(e: &Expr) -> bool {
         k => k,
     };
     matches!(call, ExprKind::Call { callee, .. } if matches!(&callee.kind, ExprKind::Name(n) if MEASURES.contains(&n.as_str())))
+}
+
+/// The part a whole-part structural check reads (`stress(arm)`, not `snap_strain(lid.clip)`).
+fn structural_part(ev: &Ev, e: &Expr) -> Option<usize> {
+    let ExprKind::Binary { lhs, .. } = &e.kind else { return None };
+    let ExprKind::Call { args, .. } = &lhs.kind else { return None };
+    let ExprKind::Name(p) = &args.iter().find(|a| a.name.is_none())?.value.kind else { return None };
+    ev.part_index.get(p).copied()
 }
 
 /// The part and point a `deflection(part, at: …)` or `creep(part, at: …)` check asks about.
@@ -347,7 +361,21 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
             }
         }
     }
-    for d in deferred {
+    let parts_of: Vec<Option<usize>> = deferred.iter().map(|d| structural_part(ev, &d.expr)).collect();
+    for (k, d) in deferred.into_iter().enumerate() {
+        // The (part, case) pairs the checks from here on may need FEA for, not run yet.
+        let mut todo: Vec<(usize, String)> = Vec::new();
+        for i in parts_of[k..].iter().flatten() {
+            let name = &ev.parts[*i].name;
+            for c in &cases {
+                let loads = c.loads.iter().any(|l| &l.part == name) || c.gravity.as_ref().is_some_and(|gv| gv.parts.iter().any(|x| &x.0 == name));
+                let ran = sim.fea.keys().any(|key| key.starts_with(&format!("{i} {} ", c.name)));
+                if loads && c.supports.iter().any(|s| &s.part == name) && !ran && !todo.contains(&(*i, c.name.clone())) {
+                    todo.push((*i, c.name.clone()));
+                }
+            }
+        }
+        sim.pending = todo.len().max(1);
         ev.vars = d.vars;
         let r = check(ev, &mut sim, &cases, &d.expr);
         if let Some(slot) = model.checks.get_mut(d.index) {
