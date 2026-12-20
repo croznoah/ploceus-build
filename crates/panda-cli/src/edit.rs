@@ -149,6 +149,11 @@ pub fn apply(src: &str, ops: &[Op], dir: Option<&std::path::Path>) -> Result<App
         said.push(what);
         cur = next;
     }
+    // A file written with CRLF line ends keeps them on the lines the edits put in.
+    let n = src.matches('\n').count();
+    if n > 0 && src.matches("\r\n").count() == n {
+        cur = cur.replace("\r\n", "\n").replace('\n', "\r\n");
+    }
     Ok(Applied { src: cur, said })
 }
 
@@ -1212,5 +1217,13 @@ check gap(lid, box.cavity) >= 0
         // And back, byte for byte.
         let c = apply(&a.src, &[Op::Rename { target: "cover".into(), to: "lid".into() }], None).unwrap();
         assert_eq!(c.src, src);
+    }
+
+    #[test]
+    fn crlf_files_keep_crlf_on_new_lines() {
+        let src = "param w = 20\r\npart p {\r\n  body = box(w, 10, h: 5)   // base\r\n}\r\n";
+        let a = apply(src, &[Op::InsertAfter { target: "p.body".into(), text: "rim = add box(4, 4, h: 2) on body.top\ncap = add box(2, 2, h: 2) on rim.top".into() }, Op::Append { target: "p".into(), text: "ch = chamfer body.bottom.edges 0.4".into() }], None).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(a.src.matches('\n').count(), a.src.matches("\r\n").count(), "{:?}", a.src);
+        assert_eq!(a.src, "param w = 20\r\npart p {\r\n  body = box(w, 10, h: 5)   // base\r\n  rim = add box(4, 4, h: 2) on body.top\r\n  cap = add box(2, 2, h: 2) on rim.top\r\n  ch = chamfer body.bottom.edges 0.4\r\n}\r\n");
     }
 }
