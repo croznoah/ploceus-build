@@ -456,6 +456,13 @@ fn nightly_known_failures() {
         ("loftloft 0xc203 1142", Loft { at: Vec3 { x: 3.8528666398033207, y: 2.9092517241976315, z: 20.458606198425663 }, h: 15.0, outlines: [(1, 10.0, 30.0), (2, 20.0, 10.0), (2, 15.0, 10.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: 9.034473751804367, y: 4.476407429169978, z: 19.399469087410417 }, h: 15.0, outlines: [(0, 20.0, 30.0), (2, 5.0, 15.0), (0, 25.0, 10.0)], n: 3, smooth: false }, None),
         // FAIL Union: mesh not watertight
         ("splines 0xc203 1293", Blob { at: Vec3 { x: 3.366619924476282, y: 3.7873437511410692, z: -3.9421898069435146 }, s: 1.4479941778409766, h: 16.952480243811813, k: 1 }, Blob { at: Vec3 { x: 5.508757575564328, y: -1.5003613265794113, z: -3.6801156574491944 }, s: 0.7735364852085518, h: 16.73784560503327, k: 2 }, None),
+        // From the verifier's run at HEAD, --ops 12000 --seed 0xd00d1 (0 crashes, 0 hangs, 3 failed).
+        // FAIL Intersect: mesh not watertight
+        ("loft 0xd00d1 122", Block { at: Vec3 { x: 10.0, y: 10.0, z: 0.0 }, w: 25.0, d: 25.0, h: 15.0 }, Loft { at: Vec3 { x: 2.5, y: 10.0, z: 5.0 }, h: 15.0, outlines: [(1, 25.0, 20.0), (1, 20.0, 20.0), (1, 25.0, 15.0)], n: 2, smooth: false }, None),
+        // FAIL Subtract: could not rebuild face b.side(-x): edges cross without a shared vertex (three-surface tangency: the cylinder's top line lies in the loft's top plane and touches its top circle)
+        ("loft 0xd00d1 560", Lying { at: Vec3 { x: 0.0, y: -2.5, z: 2.5 }, r: 7.5, l: 30.0, along_y: true }, Loft { at: Vec3 { x: 10.0, y: -10.0, z: 0.0 }, h: 10.0, outlines: [(0, 30.0, 15.0), (2, 20.0, 20.0), (1, 5.0, 15.0)], n: 2, smooth: false }, None),
+        // FAIL Union: mesh not watertight
+        ("splines 0xd00d1 588", Blob { at: Vec3 { x: 4.058017246933385, y: 1.2839560178183742, z: -1.6440967780123756 }, s: 1.5335535192373597, h: 16.72628344362772, k: 0 }, Blob { at: Vec3 { x: 3.839457751716271, y: 4.614778699892993, z: 2.6408369154570996 }, s: 1.0017828817585244, h: 12.456151720325673, k: 2 }, None),
     ];
     let failures = run_cases(&cases);
     eprintln!("{} of {} still fail:\n{}", failures.len(), cases.len(), failures.join("\n"));
