@@ -494,8 +494,18 @@ impl SplineCurve {
     pub fn transformed(&self, f: impl Fn(Vec3) -> Vec3) -> SplineCurve {
         SplineCurve::new(self.degree, self.knots.clone(), self.ctrl.iter().map(|&p| f(p)).collect(), self.weights.clone(), self.closed, self.tol)
     }
+    /// The same curve placed by `fr`: control points and samples moved with it (a curve's
+    /// points move with its control points under any affine map), not sampled again.
     pub fn placed(&self, fr: &Frame) -> SplineCurve {
-        self.transformed(|p| fr.to_world(p))
+        SplineCurve {
+            degree: self.degree,
+            knots: self.knots.clone(),
+            ctrl: self.ctrl.iter().map(|&p| fr.to_world(p)).collect(),
+            weights: self.weights.clone(),
+            closed: self.closed,
+            tol: self.tol,
+            samples: self.samples.iter().map(|&(t, p)| (t, fr.to_world(p))).collect(),
+        }
     }
     pub fn mirrored(&self, m: &Mirror) -> SplineCurve {
         self.transformed(|p| m.point(p))
@@ -1039,6 +1049,31 @@ impl SplineSurface {
 
     pub fn transformed(&self, f: impl Fn(Vec3) -> Vec3) -> SplineSurface {
         SplineSurface::new(self.du, self.dv, self.ku.clone(), self.kv.clone(), self.nu, self.nv, self.ctrl.iter().map(|&p| f(p)).collect(), self.weights.clone(), self.closed_u, self.closed_v, self.tol)
+    }
+
+    /// The same surface moved rigidly by `fr` (orthonormal, right-handed): its control points
+    /// and its sample grid moved with it, not sampled again (a rigid motion keeps distances,
+    /// so the blocks keep their radii). Like `transformed`, the copy does not keep `base`.
+    pub fn placed_rigid(&self, fr: &Frame) -> SplineSurface {
+        SplineSurface {
+            du: self.du,
+            dv: self.dv,
+            ku: self.ku.clone(),
+            kv: self.kv.clone(),
+            nu: self.nu,
+            nv: self.nv,
+            ctrl: self.ctrl.iter().map(|&p| fr.to_world(p)).collect(),
+            weights: self.weights.clone(),
+            closed_u: self.closed_u,
+            closed_v: self.closed_v,
+            tol: self.tol,
+            grid: self.grid.iter().map(|&(u, v, p)| (u, v, fr.to_world(p))).collect(),
+            gnu: self.gnu,
+            gnv: self.gnv,
+            blocks: self.blocks.iter().map(|&(c, r, i, j)| (fr.to_world(c), r, i, j)).collect(),
+            base: None,
+            memo: ProjMemo::default(),
+        }
     }
 
     /// The same surface with u running backwards: S'(u, v) = S(a + b - u, v).

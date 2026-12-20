@@ -72,17 +72,17 @@ fn a_shelled_loft_measures_its_wall_against_area_and_a_fine_mesh() {
 
 #[test]
 fn a_thread_is_modelled_once_and_copied_with_its_new_name() {
-    use panda_kernel::thread_memo::threads_built;
     let (d, p, len) = (7.0, 1.0, 9.0);
+    let built = |l: f64| panda_kernel::thread_memo::times_built(d, p, (0.0, l), (p / 2.0, l - p / 2.0), 1e-7);
     let t = std::time::Instant::now();
-    let before = threads_built();
+    let before = built(len);
     let a = panda_kernel::sweep::thread(&Frame::WORLD, d, p, (0.0, len), (p / 2.0, len - p / 2.0), 1e-7, "bolt").unwrap();
     let first = t.elapsed();
-    assert_eq!(threads_built(), before + 1);
+    assert_eq!(built(len), before + 1);
     let t = std::time::Instant::now();
     let b = panda_kernel::sweep::thread(&Frame::WORLD, d, p, (0.0, len), (p / 2.0, len - p / 2.0), 1e-7, "screw").unwrap();
     let second = t.elapsed();
-    assert_eq!(threads_built(), before + 1, "the second thread of the same size was modelled again");
+    assert_eq!(built(len), before + 1, "the second thread of the same size was modelled again");
     assert!(second * 5 < first, "copy {second:?} against first build {first:?}");
     // The same solid, named for the feature that asked for it.
     assert!(check(&b).is_valid());
@@ -92,7 +92,47 @@ fn a_thread_is_modelled_once_and_copied_with_its_new_name() {
     assert!(a.faces.iter().all(|f| f.tag.feature == "bolt"));
     // Another length is another thread.
     let _ = panda_kernel::sweep::thread(&Frame::WORLD, d, p, (0.0, len + 1.0), (p / 2.0, len + 0.5), 1e-7, "bolt").unwrap();
-    assert_eq!(threads_built(), before + 2);
+    assert_eq!(built(len + 1.0), 1);
+    assert_eq!(built(len), before + 1);
+}
+
+#[test]
+fn a_thread_is_modelled_once_per_size_and_placed_anywhere() {
+    // A size no other test uses (the memo is shared by the whole test binary).
+    let (d, p, len) = (9.0, 1.25, 10.0);
+    let (core, ridge) = ((0.0, len), (p / 2.0, len - p / 2.0));
+    let threads_built = || panda_kernel::thread_memo::times_built(d, p, core, ridge, 1e-7);
+    let before = threads_built();
+    let here = panda_kernel::sweep::thread(&Frame::WORLD, d, p, core, ridge, 1e-7, "stud").unwrap();
+    assert_eq!(threads_built(), before + 1);
+    let mp = mass_props(&here);
+    // Moved along x, y (a grid of studs), and on a tilted, turned face (a side boss).
+    let moved = Frame::WORLD.offset(v3(30.0, -12.5, 4.0));
+    let tilted = Frame::new(v3(5.0, 7.0, 3.0), v3(1.0, 0.5, 0.3), v3(0.0, 0.0, 1.0));
+    for (axis, name) in [(moved, "studs"), (tilted, "side")] {
+        let t = std::time::Instant::now();
+        let b = panda_kernel::sweep::thread(&axis, d, p, core, ridge, 1e-7, name).unwrap();
+        let took = t.elapsed();
+        assert_eq!(threads_built(), before + 1, "the thread was modelled again at {axis:?}");
+        assert!(took.as_secs_f64() < 0.05, "placing a copy took {took:?}");
+        assert!(check(&b).is_valid(), "{:?}", check(&b));
+        assert!(b.faces.iter().all(|f| f.tag.feature == name));
+        let m = mass_props(&b);
+        assert!((m.volume - mp.volume).abs() < 1e-9 * mp.volume, "{} vs {}", m.volume, mp.volume);
+        // The centroid moves with the axis: the copy stands where it was asked for.
+        let want = axis.to_world(mp.centroid);
+        assert!(m.centroid.distance(want) < 1e-7, "centroid {:?} want {want:?}", m.centroid);
+    }
+    // And it is the thread built there from scratch: same volume and the same faces.
+    let fresh = {
+        let tilted = Frame::new(v3(5.0, 7.0, 3.0), v3(1.0, 0.5, 0.3), v3(0.0, 0.0, 1.0));
+        let other = (d, p, (0.0, len + 0.0001), (p / 2.0, len - p / 2.0));
+        let a = panda_kernel::sweep::thread(&tilted, other.0, other.1, other.2, other.3, 1e-7, "side").unwrap();
+        assert_eq!(panda_kernel::thread_memo::times_built(other.0, other.1, other.2, other.3, 1e-7), 1);
+        a
+    };
+    assert!((mass_props(&fresh).volume - mp.volume).abs() < 1e-3 * mp.volume);
+    assert_eq!(fresh.faces.len(), here.faces.len());
 }
 
 fn cyl(x: f64, y: f64, d: f64, h: f64, name: &str) -> Body {

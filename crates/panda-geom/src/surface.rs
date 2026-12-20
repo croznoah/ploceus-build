@@ -37,7 +37,7 @@ impl Surface {
             | Surface::Cone { frame, .. }
             | Surface::Sphere { frame, .. }
             | Surface::Torus { frame, .. } => *frame = p.compose(frame),
-            Surface::Spline(sp) => *sp = Arc::new(sp.transformed(|q| p.to_world(q))),
+            Surface::Spline(sp) => *sp = Arc::new(sp.placed_rigid(p)),
         }
         s
     }

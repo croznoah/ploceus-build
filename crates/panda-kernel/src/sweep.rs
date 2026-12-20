@@ -1233,9 +1233,10 @@ pub fn thread_minor(d: f64, pitch: f64) -> f64 {
 /// internal one (cut).
 /// `tol`: how far the ridge's faces may stray from the exact screw surface.
 ///
-/// A thread is built once per size, pitch, lengths and placement in a process and then
-/// copied (`thread_memo`): a design rebuilt after an edit, its variants, and a sweep over
-/// its parameters do not model the same helix again.
+/// A thread is built once per size, pitch and lengths in a process and then copied, moved
+/// rigidly to where it is asked for (`thread_memo`): a pattern of studs, a design rebuilt
+/// after an edit, its variants, and a sweep over its parameters do not model the same helix
+/// again.
 pub fn thread(axis: &Frame, d: f64, pitch: f64, core: (f64, f64), ridge: (f64, f64), tol: f64, feature: &str) -> Result<Body, KernelError> {
     crate::budget::guard("modelling a thread")?;
     crate::thread_memo::get_or_build(axis, d, pitch, core, ridge, tol, feature, || thread_uncached(axis, d, pitch, core, ridge, tol, feature))
