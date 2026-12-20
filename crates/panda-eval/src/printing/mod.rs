@@ -399,9 +399,11 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     // or `print:` on any of its parts (then every made part is printed, the ones without it
     // lying as modelled).
     let strict = p.written || prints.iter().any(|(_, pp)| pp.how != How::Modelled);
-    // The parts that need support lying as modelled with no word on how they print.
+    // The parts that need support lying as modelled with no word on how they print: said where
+    // that is not plain from a `printer { }` block (other parts' `print:` made them judged, or
+    // nothing says the design prints, so they are only notes).
     let unsaid: Vec<String> = prints.iter().filter(|(_, pp)| pp.how == How::Modelled && !pp.analysis.issues.is_empty()).map(|(_, pp)| format!("`{}` ({} mm²)", pp.part, r1(pp.analysis.support))).collect();
-    if !unsaid.is_empty() {
+    if !unsaid.is_empty() && !p.written {
         let n = unsaid.len();
         let names = if n > 6 { format!("{}; and {} more", unsaid[..6].join(", "), n - 6) } else { unsaid.join(", ") };
         let (them, have) = if n == 1 { ("it", "has") } else { ("each", "have") };
