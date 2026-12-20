@@ -151,6 +151,10 @@ pub(crate) fn joints(ev: &mut Ev, file: &panda_lang::ast::File) -> Vec<Joint> {
     for item in &file.items {
         let Item::Assembly { lines, .. } = item else { continue };
         for st in lines {
+            // `mate`, `align` and `pcb on box.posts.top` place parts (see `mate`).
+            if crate::mate::is_mate(st) {
+                continue;
+            }
             // `fan with lid`: the fan is fixed to the lid and moves with it.
             if let Some(c) = st.clauses.iter().find(|c| c.kw.name == "with") {
                 let carrier = match c.value.as_ref().map(|e| &e.kind) {

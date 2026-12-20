@@ -11,7 +11,11 @@ const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part"
 /// Words after a load line's value: where it acts and which way.
 const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
-const UNBUILT: &[&str] = &["repeat", "align", "to", "joint", "nut"];
+const UNBUILT: &[&str] = &["repeat", "joint", "nut"];
+/// Words that start a clause only in an `assembly` line: the joints beyond hinge and slide
+/// (`ball`, `screw … lead 1.5`, `gear pinion`, `belt pulley`, `cam camshaft`, `roller: 4`) and
+/// the mates (`mate lid.rim to base.rim`, `align pcb.mount to box.pilots`).
+pub const ASSEMBLY_WORDS: &[&str] = &["ball", "screw", "lead", "gear", "belt", "cam", "roller", "mate"];
 
 pub fn parse(src: &str) -> (File, Vec<Diag>) {
     parse_at(src, 0)
@@ -34,7 +38,7 @@ pub fn parse_at(src: &str, base: u32) -> (File, Vec<Diag>) {
             return (File { items: vec![] }, vec![d]);
         }
     };
-    let mut p = Parser { t: tokens, pos: 0, depth: 0, stmt_indent: 0, diags: vec![] };
+    let mut p = Parser { t: tokens, pos: 0, depth: 0, stmt_indent: 0, diags: vec![], in_assembly: false };
     let items = p.file();
     (File { items }, p.diags)
 }
@@ -47,6 +51,8 @@ struct Parser {
     /// Indentation of the statement being parsed: deeper lines continue it.
     stmt_indent: usize,
     diags: Vec<Diag>,
+    /// Inside an `assembly` block: its own clause words count too (`ASSEMBLY_WORDS`).
+    in_assembly: bool,
 }
 
 type PResult<T> = Result<T, Diag>;
@@ -554,7 +560,7 @@ impl Parser {
     fn clauses(&mut self) -> PResult<Vec<Clause>> {
         let mut out = Vec::new();
         while let Tok::Ident(w) = self.peek().clone() {
-            if !CLAUSE_WORDS.contains(&w.as_str()) {
+            if !self.is_clause_word(&w) {
                 let span = self.span();
                 // A new feature indented deeper than the line before reads as more of that line.
                 let starts_line = self.pos > 0 && matches!(self.t[self.pos - 1].tok, Tok::Newline { .. });
@@ -596,8 +602,12 @@ impl Parser {
         Ok(out)
     }
 
+    fn is_clause_word(&self, w: &str) -> bool {
+        CLAUSE_WORDS.contains(&w) || (self.in_assembly && ASSEMBLY_WORDS.contains(&w))
+    }
+
     fn at_clause_word(&mut self) -> bool {
-        matches!(self.peek(), Tok::Ident(w) if CLAUSE_WORDS.contains(&w.as_str()))
+        matches!(self.peek().clone(), Tok::Ident(w) if self.is_clause_word(&w))
     }
 
     fn assembly(&mut self) -> PResult<Item> {
@@ -615,14 +625,29 @@ impl Parser {
                 Tok::Eof => return Err(Diag::error("E0105", "assembly is not closed", self.t[self.pos].span).fix("add `}`")),
                 _ => {}
             }
+            self.in_assembly = true;
             let r = (|| {
                 let subject = self.ident("a part name")?;
-                let clauses = self.clauses()?;
+                // `mate lid.rim to base.rim`, `align pcb.mount to box.pilots`: the line's word is
+                // its first clause, with what moves as its value.
+                let mut clauses = Vec::new();
+                if (subject.name == "mate" || subject.name == "align") && !self.at_line_end() && !self.at_clause_word() {
+                    let value = self.expr()?;
+                    if let Tok::Ident(w) = self.peek().clone()
+                        && !self.is_clause_word(&w)
+                    {
+                        return Err(Diag::error("E0106", format!("`{}` needs `to` before `{w}`, what it goes to", subject.name), self.span())
+                            .fix(format!("`{} lid.rim to {w}.rim`: the first thing moves, the one after `to` stays", subject.name)));
+                    }
+                    clauses.push(Clause { kw: subject.clone(), value: Some(value) });
+                }
+                clauses.extend(self.clauses()?);
                 let label = self.opt_str();
                 let span = subject.span.to(self.prev_span());
                 self.end_statement("this assembly line")?;
                 Ok(Statement { subject, clauses, label, span })
             })();
+            self.in_assembly = false;
             match r {
                 Ok(s) => lines.push(s),
                 Err(d) => {

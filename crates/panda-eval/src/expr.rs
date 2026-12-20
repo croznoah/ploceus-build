@@ -870,7 +870,7 @@ fn flip(d: &str) -> String {
     if let Some(r) = d.strip_prefix('-') { format!("+{r}") } else { format!("-{}", d.trim_start_matches('+')) }
 }
 
-fn check_text(e: &Expr) -> String {
+pub(crate) fn check_text(e: &Expr) -> String {
     render(e)
 }
 
