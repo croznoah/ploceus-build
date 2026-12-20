@@ -163,3 +163,19 @@ fn copies_and_second_lines_wrapped_round_a_cylinder_or_a_ball_match_their_closed
     let exact = panda_kernel::text::outline(panda_kernel::text::bundled(false), "HI", &panda_kernel::text::TextStyle { size: 10.0, spacing: 0.0, align: panda_kernel::text::Align::Center }).unwrap().profiles.iter().map(|p| p.area()).sum::<f64>() * 0.8 * (1.0 - 0.8 / r + 0.64 / (3.0 * r * r));
     assert!((removed - exact).abs() < 1e-2 * exact, "{removed} {exact}");
 }
+
+#[test]
+fn a_knurl_too_fine_both_ways_says_both_and_the_fix_clears_it() {
+    // Too shallow and with ridges too thin: the digest keeps one warning per line and code,
+    // so both facts must be in it, and the fix it gives must build clean.
+    let src = "part plate {\n  body = box(30, 20, h: 4)\n  grip = cut knurl(pitch: 1, depth: 0.35, angle: 0) on body.top\n}\n";
+    let m = evaluate(src);
+    let w: Vec<_> = m.diags.iter().filter(|d| d.code == "W0661").collect();
+    assert_eq!(w.len(), 1, "{}", rendered(&m, src));
+    assert!(w[0].message.contains("deep") && w[0].message.contains("ridges"), "{}", w[0].message);
+    let fix = w[0].fix.clone().unwrap();
+    assert!(fix.contains("`depth: 0.4`") && fix.contains("`pitch: 1.6`"), "{fix}");
+    let fixed = src.replace("pitch: 1, depth: 0.35", "pitch: 1.6, depth: 0.4");
+    let m = evaluate(&fixed);
+    assert!(!m.diags.iter().any(|d| d.code == "W0661"), "{}", rendered(&m, &fixed));
+}

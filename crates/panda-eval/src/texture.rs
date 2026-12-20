@@ -130,22 +130,27 @@ pub(crate) fn notes(sh: &Shape, path: &str, span: Span) -> Vec<Diag> {
         TextureSpec::Dimples { d, depth, .. } => (depth, d, "dimples"),
         TextureSpec::Bumps { d, h, .. } => (h, d, "bumps"),
     };
-    let mut out = Vec::new();
+    // One warning (the digest keeps one per line and code), with each fact and its fix.
+    let (rel_arg, det_fix) = match *t {
+        // (With the depth it is to have, if that is raised too.)
+        TextureSpec::Knurl { depth, .. } => ("depth", format!("`pitch: {}` or more", trim(((pr.min_wall() + 2.0 * depth.max(2.0 * pr.layer)) * 100.0).ceil() / 100.0))),
+        TextureSpec::Dimples { .. } => ("depth", format!("`d: {}` or more", trim(pr.min_wall()))),
+        TextureSpec::Bumps { .. } => ("h", format!("`d: {}` or more", trim(pr.min_wall()))),
+    };
+    let mut facts = Vec::new();
+    let mut fixes = Vec::new();
     if relief < 2.0 * pr.layer - 1e-9 {
-        out.push(
-            Diag::warning("W0661", format!("the texture is {} mm deep, under two {} mm layers: it will barely show in the print", trim(relief), trim(pr.layer)), span)
-                .path(path.to_string())
-                .fix(format!("make it {} mm or more", trim(2.0 * pr.layer))),
-        );
+        facts.push(format!("the texture is {} mm deep, under two {} mm layers: it will barely show in the print", trim(relief), trim(pr.layer)));
+        fixes.push(format!("`{rel_arg}: {}` or more", trim(2.0 * pr.layer)));
     }
     if detail < pr.min_wall() - 1e-9 {
-        out.push(
-            Diag::warning("W0661", format!("the {what} are {} mm across, under the {} mm the nozzle draws cleanly", trim((detail * 100.0).round() / 100.0), trim(pr.min_wall())), span)
-                .path(path.to_string())
-                .fix("make the pattern coarser (a larger `pitch` or `d`)"),
-        );
+        facts.push(format!("the {what} are {} mm across, under the {} mm the nozzle draws cleanly", trim((detail * 100.0).round() / 100.0), trim(pr.min_wall())));
+        fixes.push(det_fix);
     }
-    out
+    if facts.is_empty() {
+        return Vec::new();
+    }
+    vec![Diag::warning("W0661", facts.join("; and "), span).path(path.to_string()).fix(format!("make it coarser: {}", fixes.join(" and ")))]
 }
 
 /// A spherical cap of radius `rho` with its pole at the origin, reaching `c` up +z (cut flat
