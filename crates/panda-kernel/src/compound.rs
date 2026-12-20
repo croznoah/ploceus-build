@@ -12,6 +12,18 @@ use crate::topo::{Body, CoedgeId, EdgeId, FaceId, LoopId, ShellId, SurfId, Verte
 use crate::{BoolOp, KernelError, boolean};
 use panda_geom::Vec3;
 
+thread_local! {
+    /// How many times `combine` on this thread fell back from the balanced joins to joining
+    /// one copy at a time (a join between partial unions failed). A safety net: tests check
+    /// it stays unused.
+    static FALLBACKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The number of fallbacks so far on this thread (see `FALLBACKS`).
+pub fn fallbacks() -> usize {
+    FALLBACKS.with(|f| f.get())
+}
+
 /// `b` added to `a` as separate shells (their points must not meet: see `combine`).
 pub fn append(a: &mut Body, b: &Body) {
     let (ns, nv, ne, nc, nl, nf, nsh) = (a.surfaces.len() as u32, a.vertices.len() as u32, a.edges.len() as u32, a.coedges.len() as u32, a.loops.len() as u32, a.faces.len() as u32, a.shells.len() as u32);
@@ -110,6 +122,7 @@ pub fn combine(tools: Vec<Body>) -> Result<Body, KernelError> {
             match balanced(group.clone()) {
                 Ok(b) => b,
                 Err(e) => {
+                    FALLBACKS.with(|f| f.set(f.get() + 1));
                     let mut it = group.into_iter();
                     let first = it.next().expect("a group has a tool");
                     it.try_fold(first, |a, b| boolean(&a, &b, BoolOp::Union)).map_err(|_| e)?

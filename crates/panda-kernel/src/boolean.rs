@@ -798,8 +798,9 @@ impl Fuse {
                 return Ok(PairCut::Curves(out));
             }
             Ssi::Curves(cs) => {
+                let cross = intersect::self_crossings(&fa.surf, &fb.surf);
                 for c in cs {
-                    for (t0, t1) in trim(&c, fa, fb) {
+                    for (t0, t1) in split_at(&c, trim(&c, fa, fb), &cross) {
                         if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
                             eprintln!("ssi {} x {}: {:?} t {t0}..{t1} -> {:?} {:?}", fa.tag, fb.tag, c, c.eval(t0), c.eval(t1));
                         }
@@ -1816,6 +1817,30 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
             fa.contains(m) && fb.contains(m)
         })
         .collect()
+}
+
+/// Pieces (t0, t1) of `c` split where they pass through any of `pts`.
+fn split_at(c: &Curve, pieces: Vec<(f64, f64)>, pts: &[Vec3]) -> Vec<(f64, f64)> {
+    if pts.is_empty() {
+        return pieces;
+    }
+    let eps = param_eps(c);
+    let mut out = Vec::new();
+    for (t0, t1) in pieces {
+        let mut ts = vec![t0, t1];
+        for &p in pts {
+            if let Some(t) = rep_in(c, c.project(p), t0, t1, eps)
+                && c.eval(t).distance(p) <= TOL
+                && (t - t0).abs() > eps
+                && (t - t1).abs() > eps
+            {
+                ts.push(t);
+            }
+        }
+        if t1 >= t0 { ts.sort_by(f64::total_cmp) } else { ts.sort_by(|x, y| y.total_cmp(x)) }
+        out.extend(ts.windows(2).map(|w| (w[0], w[1])));
+    }
+    out
 }
 
 /// Sine of the angle below which a curve meeting an edge grazes it.
