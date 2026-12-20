@@ -712,6 +712,9 @@ EVERYDAY FEATURES
   `root:` rounds its foot. Its faces: slope, side(..) (the flat sides), foot, heel:
     ribs = add rib() between base.top and wall.side(-y)
     gus  = add gusset(size: 12, t: 3, root: 1, n: 2) between base.top and wall.side(-y)
+  Between two walls facing each other it is a web across the gap, as tall as they share
+  (`size:` its height from the bottom):
+    web1 = add web(t: 2) between cavity.side(-x) and cavity.side(+x)
   Bosses: `boss(d: 8, h: 10, root: 1.5)` on a face, rounded into it (`draft 2` leans its side).
   Holes printed sideways: `hole(d: 5, print: teardrop)` (or diamond) puts a 45-degree point on the
   side that is up as the part prints (+z, or away from its `print:` side); `print: auto` does it

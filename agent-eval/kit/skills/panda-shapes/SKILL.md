@@ -62,7 +62,7 @@ Own sizes: `hole(d: 3.4, csk: 7)` or `hole(d: 3.4, cbore: 6, cbore_depth: 3)`. A
 
 ## Ribs, gussets and bosses
 
-`rib()` (or `gusset`) fills the inside corner between two faces, the one it stands on first: `ribs = add rib() between base.top and wall.side(-y)`. Left out, its size is worked out from the corner and printed in its digest line; or give `size: 12` (or `[along the floor, up the wall]`) and `t: 3`. `n: 3` spreads several along the corner, or `at {x: -12}, {x: 12}` / `at row(…)` places them; `root: 1` rounds its foot. Faces: `slope`, its flat sides `side(±x)` (by the way they face). `boss(d: 8, h: 10, root: 1.5)` is a post rounded into the face it stands on.
+`rib()` (or `gusset`) fills the inside corner between two faces, the one it stands on first: `ribs = add rib() between base.top and wall.side(-y)`. Left out, its size is worked out from the corner and printed in its digest line; or give `size: 12` (or `[along the floor, up the wall]`) and `t: 3`. `n: 3` spreads several along the corner, or `at {x: -12}, {x: 12}` / `at row(…)` places them; `root: 1` rounds its foot. Faces: `slope`, its flat sides `side(±x)` (by the way they face). Between two walls facing each other (`between cavity.side(-x) and cavity.side(+x)`) a `web` (or `rib`) spans the gap instead, as tall as the walls share (`size:` its height). `boss(d: 8, h: 10, root: 1.5)` is a post rounded into the face it stands on.
 
 ## Modes
 

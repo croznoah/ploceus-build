@@ -83,7 +83,7 @@ impl Ev {
         }
         let body = pm.body.as_ref();
         let solid = |p: Vec3| body.is_some_and(|b| crate::inside_body(b, p));
-        let geo = crate::everyday::gusset(g, &fa[0], &fb[0], (&show(&items[0]), &show(&items[1])), crate::printer::current().sturdy_wall(), &solid, *bs)?;
+        let geo = crate::everyday::gusset(g, &fa[0], &fb[0], (&show(&items[0]), &show(&items[1])), crate::printer::current().sturdy_wall(), &solid, body.and_then(|b| b.bounds()), *bs)?;
         let positions: Vec<f64> = match at {
             None => geo.spread(g.n.unwrap_or(1)),
             Some((v, s)) => {
@@ -135,7 +135,7 @@ impl Ev {
                 others.push(FaceSel::of(f, Some(r.clone())));
             }
         }
-        let sides: Vec<String> = insts.first().map(|i| i.faces.iter().map(|(r, _)| r.clone()).filter(|r| r.starts_with("side") || r == "slope").collect()).unwrap_or_default();
+        let sides: Vec<String> = insts.first().map(|i| i.faces.iter().map(|(r, _)| r.clone()).filter(|r| r.starts_with("side") || r == "slope" || r == "crest").collect()).unwrap_or_default();
         let sel = EdgeSel { a: vec![FaceSel { feature: name.to_string(), roles: Some(sides), copy: None }], b: Some(others), along: None, planes: vec![] };
         let ids = select_edges(&body, &[sel]);
         let res = if ids.is_empty() { Err("its sides meet neither face along an edge".to_string()) } else { blend_sized(&body, &ids, BlendKind::Fillet, Size::constant(root), name).map_err(|e| e.message) };
@@ -162,6 +162,9 @@ impl Ev {
                 return String::new();
             }
             let word = gusset_spec(sh).map_or("rib", |x| x.word.as_str());
+            if g.web {
+                return format!(" ({word} across a {} mm gap: {} mm tall, {} mm thick)", trim(r(g.legs.0)), trim(r(g.legs.1)), trim(r(g.t)));
+            }
             return format!(
                 " ({word} sized to its corner: {} x {} mm, {} mm thick)",
                 trim(r(g.legs.0)),

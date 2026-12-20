@@ -340,3 +340,26 @@ fn the_rib_bracket_example_reads_as_intended() {
     let (_, hi) = extent(&m, 0, "shelf");
     assert!(close(hi.x, 54.0 + 2.25 * 2f64.sqrt(), 1e-6), "{hi:?}");
 }
+
+#[test]
+fn a_web_spans_the_gap_between_facing_walls() {
+    // Across a pocket: as tall as the walls inside the part (not past its top), 2 thick.
+    let src = "part tray {\n  body = box(60, 40, h: 20)\n  cavity = cut pocket(inset: 2, depth: 18) on body.top\n  w1 = add web(t: 2) between cavity.side(-x) and cavity.side(+x)\n  w2 = add web(size: 10, t: 2, n: 2) between cavity.side(-y) and cavity.side(+y)\n}\n";
+    let m = ok(src);
+    assert!(close(delta(&m, 0, "w1"), 56.0 * 18.0 * 2.0, 1e-9), "{}", delta(&m, 0, "w1"));
+    let (lo, hi) = extent(&m, 0, "w1");
+    assert!(close(lo.z, 2.0, 1e-9) && close(hi.z, 20.0, 1e-9), "{lo:?} {hi:?}");
+    // Two short webs, each crossing the first: 36 x 10 x 2 less the 2 x 2 x 10 they share with it.
+    assert!(close(delta(&m, 0, "w2"), 2.0 * (36.0 * 10.0 * 2.0 - 2.0 * 2.0 * 10.0), 1e-9), "{}", delta(&m, 0, "w2"));
+    let d = digest(&m, src, "t.panda");
+    assert!(d.contains("web across a 56 mm gap: 18 mm tall, 2 mm thick"), "{d}");
+    // A rib between two walls standing on a base is a web too, rounded where it meets them.
+    let src = "part f {\n  base = box(60, 40, h: 4)\n  a = add box(4, 40, h: 30) on base.top at {x: -20}\n  b = add box(4, 40, h: 30) on base.top at {x: 20}\n  w = add rib(t: 3, root: 1) between a.side(+x) and b.side(-x)\n}\n";
+    let m = ok(src);
+    assert!(!m.diags.iter().any(|d| d.code == "W0651"), "{}", rendered(&m, src));
+    assert!(delta(&m, 0, "w") > 36.0 * 30.0 * 3.0);
+    // Faces back to back across nothing are refused.
+    let src = "part f {\n  base = box(60, 40, h: 4)\n  a = add box(4, 40, h: 30) on base.top at {x: -20}\n  b = add box(4, 40, h: 30) on base.top at {x: 20}\n  w = add rib() between a.side(-x) and b.side(+x)\n}\n";
+    let r = rendered(&evaluate(src), src);
+    assert!(r.contains("E0652") && r.contains("do not face each other"), "{r}");
+}

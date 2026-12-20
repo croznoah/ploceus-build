@@ -382,6 +382,8 @@ pub struct GussetGeo {
     /// The frame to extrude from for a rib centred `s` along the line from the corner's
     /// middle.
     base: Frame,
+    /// Spanning a gap between two facing walls, rather than filling a corner.
+    pub web: bool,
 }
 
 impl GussetGeo {
@@ -398,13 +400,17 @@ impl GussetGeo {
 
 /// A rib in the inside corner between flat faces `fa` (it stands on, written first) and `fb`.
 /// `names` are the two faces as written (for messages).
-pub(crate) fn gusset(g: &Gusset, fa: &FacePlace, fb: &FacePlace, names: (&str, &str), sturdy: f64, solid: &dyn Fn(Vec3) -> bool, s: Span) -> R<GussetGeo> {
+pub(crate) fn gusset(g: &Gusset, fa: &FacePlace, fb: &FacePlace, names: (&str, &str), sturdy: f64, solid: &dyn Fn(Vec3) -> bool, part: Option<(Vec3, Vec3)>, s: Span) -> R<GussetGeo> {
     let (na, nb) = (fa.frame.z, fb.frame.z);
     let e = na.cross(nb);
     if e.length() < 1e-6 {
+        // Two walls facing each other across a gap: a web spans it.
+        if na.dot(nb) < 0.0 && (fb.frame.origin - fa.frame.origin).dot(na) > 1e-6 {
+            return web(g, fa, fb, names, sturdy, part, s);
+        }
         return Err(Fail::D(
-            Diag::error("E0652", format!("`{}` and `{}` are parallel, so they make no corner for a {} to fill", names.0, names.1, g.word), s)
-                .fix("name two faces that meet at an inside corner, like a floor and a wall standing on it (`between base.top and wall.side(-y)`)"),
+            Diag::error("E0652", format!("`{}` and `{}` are parallel and do not face each other across a gap, so they make no corner for a {} to fill and no gap to span", names.0, names.1, g.word), s)
+                .fix("name two faces that meet at an inside corner, like a floor and a wall standing on it (`between base.top and wall.side(-y)`), or two walls facing each other (`between left.side(+x) and right.side(-x)`) for a web across the gap"),
         ));
     }
     // The line the two planes meet on.
@@ -501,7 +507,76 @@ pub(crate) fn gusset(g: &Gusset, fa: &FacePlace, fb: &FacePlace, names: (&str, &
     // Extruded `t` along z from half a thickness back.
     let base = Frame { origin: centre - z * (t / 2.0), x: ua, y, z };
     let corner = Frame { origin: centre, x: e, y: ua, z: e.cross(ua) };
-    Ok(GussetGeo { corner, profile, t, legs: (la, lb), line: (p0, e), reach: (lo - mid + t / 2.0, hi - mid - t / 2.0), base })
+    Ok(GussetGeo { corner, profile, t, legs: (la, lb), line: (p0, e), reach: (lo - mid + t / 2.0, hi - mid - t / 2.0), base, web: false })
+}
+
+/// A web across the gap between two parallel faces facing each other (`fa` faces `fb`): a
+/// plate square to both, as tall as they overlap (or `size:`, from the bottom), `t` thick.
+fn web(g: &Gusset, fa: &FacePlace, fb: &FacePlace, names: (&str, &str), sturdy: f64, part: Option<(Vec3, Vec3)>, s: Span) -> R<GussetGeo> {
+    let na = fa.frame.z;
+    let gap = (fb.frame.origin - fa.frame.origin).dot(na);
+    // Its height runs up where the walls stand upright; between a floor and a ceiling, along
+    // the faces' longer shared extent (found below).
+    let up = Vec3::Z - na * na.dot(Vec3::Z);
+    let corners = |f: &FacePlace| -> Vec<Vec3> { [v2(f.lo.x, f.lo.y), v2(f.hi.x, f.lo.y), v2(f.hi.x, f.hi.y), v2(f.lo.x, f.hi.y)].iter().map(|q| f.frame.to_world(panda_geom::v3(q.x, q.y, 0.0))).collect() };
+    let (ca, cb) = (corners(fa), corners(fb));
+    let range = |cs: &[Vec3], d: Vec3| {
+        let v: Vec<f64> = cs.iter().map(|c| c.dot(d)).collect();
+        (v.iter().cloned().fold(f64::INFINITY, f64::min), v.iter().cloned().fold(f64::NEG_INFINITY, f64::max))
+    };
+    // A cut's walls reach a little past the face it was cut into: keep to the part.
+    let boxed: Vec<Vec3> = part.map(|(lo, hi)| (0..8).map(|i| Vec3 { x: if i & 1 == 0 { lo.x } else { hi.x }, y: if i & 2 == 0 { lo.y } else { hi.y }, z: if i & 4 == 0 { lo.z } else { hi.z } }).collect()).unwrap_or_default();
+    let shared = |d: Vec3| {
+        let ((a0, a1), (b0, b1)) = (range(&ca, d), range(&cb, d));
+        let (p0, p1) = if boxed.is_empty() { (f64::NEG_INFINITY, f64::INFINITY) } else { range(&boxed, d) };
+        (a0.max(b0).max(p0), a1.min(b1).min(p1))
+    };
+    let v = if up.length() > 0.1 {
+        up.normalized()
+    } else {
+        let (x, y) = ((Vec3::X - na * na.dot(Vec3::X)).normalized(), (Vec3::Y - na * na.dot(Vec3::Y)).normalized());
+        let (lx, ly) = (shared(x), shared(y));
+        if lx.1 - lx.0 >= ly.1 - ly.0 { x } else { y }
+    };
+    let u = na.cross(v);
+    let ((v0, v1), (u0, u1)) = (shared(v), shared(u));
+    if v1 - v0 < 1e-3 || u1 - u0 < 1e-3 {
+        return Err(Fail::D(
+            Diag::error("E0652", format!("`{}` and `{}` face each other but do not overlap, so a {} between them would hang off one", names.0, names.1, g.word), s)
+                .fix("name two walls that stand opposite each other"),
+        ));
+    }
+    let room = v1 - v0;
+    let h = match g.legs {
+        Some((x, _)) if x > room + 1e-6 => {
+            return Err(Fail::D(
+                Diag::error("E0653", format!("the {} is {} mm tall, but the two faces share only {} mm", g.word, trim(x), trim((room * 100.0).round() / 100.0)), s)
+                    .fix(format!("give a size of {} or less, or leave it out for the full height", trim((room * 10.0).floor() / 10.0))),
+            ));
+        }
+        Some((x, _)) => x,
+        None => room,
+    };
+    let t = g.t.unwrap_or_else(|| (0.1 * gap.min(h)).clamp(sturdy.max(1.6), 4.0));
+    if t >= u1 - u0 + 1e-9 {
+        return Err(Fail::D(Diag::error("E0653", format!("the {} is {} mm thick, but the faces are only {} mm wide", g.word, trim(t), trim(((u1 - u0) * 100.0).round() / 100.0)), s).fix("give a smaller `t:`")));
+    }
+    // The section in the frame (x across the gap, y up the web), from the bottom of the shared
+    // stretch; z through its thickness.
+    let segs = vec![
+        Seg::Line { a: v2(0.0, 0.0), b: v2(gap, 0.0), role: "foot".into() },
+        Seg::Line { a: v2(gap, 0.0), b: v2(gap, h), role: "heel".into() },
+        Seg::Line { a: v2(gap, h), b: v2(0.0, h), role: "crest".into() },
+        Seg::Line { a: v2(0.0, h), b: v2(0.0, 0.0), role: "end".into() },
+    ];
+    let profile = Profile { outer: ProfileLoop { segs }, holes: vec![] }.normalized();
+    let mid = (u0 + u1) / 2.0;
+    // A point on face A at the bottom of the shared stretch, in the middle across.
+    let a0 = fa.frame.origin;
+    let p = a0 + v * (v0 - a0.dot(v)) + u * (mid - a0.dot(u));
+    let base = Frame { origin: p - u * (t / 2.0), x: na, y: v, z: u };
+    let corner = Frame { origin: p, x: u, y: na, z: v };
+    Ok(GussetGeo { corner, profile, t, legs: (gap, h), line: (p, u), reach: (u0 - mid + t / 2.0, u1 - mid - t / 2.0), base, web: true })
 }
 
 /// Name a rib's flat sides (the extrusion's ends) by the world direction they face when that

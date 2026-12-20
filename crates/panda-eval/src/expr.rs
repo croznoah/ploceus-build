@@ -10,7 +10,7 @@ use panda_lang::diag::{Span, suggest};
 use panda_lang::units::{Dim, trim};
 use std::f64::consts::PI;
 
-pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "port", "hole", "pocket", "polygon", "revolve", "gear", "sphere", "dome", "hex", "fit", "rib", "gusset", "boss"];
+pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "port", "hole", "pocket", "polygon", "revolve", "gear", "sphere", "dome", "hex", "fit", "rib", "gusset", "web", "boss"];
 const FUNCS: &[&str] = &["size", "corners", "row", "grid", "circle", "around", "edges", "min", "max", "abs", "sqrt", "sin", "cos", "tan", "material", "law"];
 
 pub(crate) type R<T> = Result<T, Fail>;
@@ -1244,7 +1244,7 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         "slot" => &["l", "w", "h", "depth"],
         "port" => &["w", "h", "depth", "plug"],
         "hole" => &["d", "depth", "csk", "cbore", "cbore_depth", "flat", "print"],
-        "rib" | "gusset" => &["size", "t", "root", "n"],
+        "rib" | "gusset" | "web" => &["size", "t", "root", "n"],
         "boss" => &["d", "h", "root"],
         "hex" => &["af", "h", "depth"],
         "cone" => &["d1", "d2", "h", "depth"],
@@ -1506,7 +1506,7 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
             Shape { kind: ShapeKind::Everyday(std::sync::Arc::new(crate::everyday::Spec::Boss { d, root })), h, desc }
         }
         // A triangular rib in the corner between two faces (`between floor and wall`).
-        "rib" | "gusset" => {
+        "rib" | "gusset" | "web" => {
             let legs = match a.take(Some("size"), Some(0)) {
                 None => None,
                 Some((Value::Num(x, dim), _)) if dim.is_none_or(|d| d == Dim::LENGTH) => Some((positive(x, "size")?, positive(x, "size")?)),
@@ -1530,6 +1530,8 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
             let count = if a.has("n") { Some(a.count("n", None)?) } else { None };
             a.finish(&["size", "t", "root", "n"])?;
             let shown = match (legs, t) {
+                (Some((x, _)), Some(t)) if n == "web" => format!("{n} h{} t{}", trim(x), trim(t)),
+                (Some((x, _)), None) if n == "web" => format!("{n} h{}", trim(x)),
                 (Some((x, y)), Some(t)) => format!("{n} {}x{} t{}", trim(x), trim(y), trim(t)),
                 (Some((x, y)), None) => format!("{n} {}x{}", trim(x), trim(y)),
                 (None, Some(t)) => format!("{n} t{}", trim(t)),
