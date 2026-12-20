@@ -1828,7 +1828,9 @@ pub(crate) struct SharpEdges {
 }
 
 impl SharpEdges {
-    pub(crate) fn find(v: &[P3], t: &[[u32; 3]]) -> SharpEdges {
+    /// `face_of`: the exact face each triangle lies on, when known: a crease between two
+    /// facets of one face is not an edge of the part (its elements are curved onto the face).
+    pub(crate) fn find(v: &[P3], t: &[[u32; 3]], face_of: Option<&dyn SurfaceSnap>) -> SharpEdges {
         let mut map: HashMap<(u32, u32), Vec<usize>> = HashMap::default();
         for (i, f) in t.iter().enumerate() {
             for k in 0..3 {
@@ -1840,6 +1842,9 @@ impl SharpEdges {
         let mut segs = Vec::new();
         for (&(a, b), ts) in &map {
             if ts.len() != 2 {
+                continue;
+            }
+            if face_of.is_some_and(|s| s.face_of(ts[0] as u32) == s.face_of(ts[1] as u32)) {
                 continue;
             }
             let (f1, f2) = (&t[ts[0]], &t[ts[1]]);
@@ -2071,7 +2076,9 @@ pub(crate) fn solve_system(model: &Model, f: &[f64], u: &mut [f64], tol: f64, de
     let t0 = Instant::now();
     let amg = model.amg();
     let t1 = Instant::now();
-    let opts = CgOptions { tol, max_iter: 2_000, deadline, threads: model.threads };
+    // (a quarter of the tolerance: the multigrid's last residual is smooth, so it adds up over
+    // a held face; this keeps the reactions balancing the loads as closely as before)
+    let opts = CgOptions { tol: tol * 0.25, max_iter: 2_000, deadline, threads: model.threads };
     let rep = sparse::pcg_prec(&model.k, f, u, &|r, z| amg.apply(r, z), &opts);
     if std::env::var_os("PANDA_SIM_DEBUG").is_some() {
         eprintln!("amg setup {:?} levels {:?}; pcg {:?} ({} it)", t1 - t0, amg.setup_levels, t1.elapsed(), rep.iterations);
@@ -2216,7 +2223,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     // (tracked peak, where, raw peak)
     let mut history: Vec<(f64, P3, f64)> = Vec::new();
     let mut last_raw_change: Option<f64> = None;
-    let sharp = SharpEdges::find(&problem.vertices, &problem.triangles);
+    let sharp = SharpEdges::find(&problem.vertices, &problem.triangles, problem.options.surface.as_ref().map(|s| s.0.as_ref()));
     let load_zones = point_load_zones(problem);
     // Curved onto the exact surface, the elements follow it below the facet size too.
     let curved = if problem.options.surface.is_some() { CurvedFacets::find(&[], &[]) } else { CurvedFacets::find(&problem.vertices, &problem.triangles) };
@@ -2423,12 +2430,18 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             new_size.refine_ball(c, he, target);
             refined += 1;
         }
-        // the peak region (away from sharp inside edges) always gets finer
+        // the peak region (away from sharp inside edges) always gets finer; a peak on a sharp
+        // inside edge (under a point load's patch, so not set aside above) once at most, as the
+        // elements there
         {
             let at = if clamp_note.is_some() { tracked.at } else { away.map(|a| a.at).unwrap_or(pv.at) };
             let hp = size.at(at);
             let target = (0.6 * hp).max(curved.facet_size_near(at, 1.5 * hp).unwrap_or(0.0));
-            if target < hp / 1.2 {
+            if iteration > 0 && sharp.near(at, 1.5 * hp) {
+                if refined == 0 {
+                    break;
+                }
+            } else if target < hp / 1.2 {
                 new_size.refine_ball(at, 1.5 * hp, target);
                 refined += 1;
             } else if refined == 0 {

@@ -163,7 +163,7 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
                 match run_with(pm, body, case, mat, probes, left, false, start, 0.6) {
                     Ok(mut o) => {
                         o.notes.push(format!(
-                            "fine FEA faceted the curved faces at the build's coarser tolerance (0.05 mm) and started from a coarser mesh: as asked, its first mesh would need about {} tetrahedra (small rounds faceted finely need small elements along them), more than mesh and solve in its {} s",
+                            "fine FEA meshed the inside rounds and holes as coarsely as the build does (two elements to a quarter turn, curved onto the exact faces) and started from a coarser mesh: as asked, its first mesh would need about {} tetrahedra, more than mesh and solve in its {} s",
                             crate::digest::thousands(n as f64),
                             g(eff.budget.as_secs_f64())
                         ));
@@ -308,15 +308,17 @@ fn spread_line(pm: &crate::PartModel, body: &Body, mesh: &panda_kernel::Mesh, pr
 
 #[allow(clippy::too_many_arguments)]
 fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, fine_facets: bool, start: f64, cap_frac: f64) -> Result<FeaOut, Failed> {
-    // Curved faces in near-equilateral triangles about a quarter of a quarter turn across
-    // (under the 25 degree a sharp edge is), no longer than the first mesh's elements: a small
-    // round then sets small elements only near it, not in strips all along it.
+    // Curved faces in near-equilateral triangles (fine: inside rounds and holes four to a
+    // quarter turn), no longer than the first mesh's elements: a small round then sets small
+    // elements only near it, not in strips all along it. The elements are curved onto the
+    // exact faces, so the facets' own chord error is not the model's: the build's coarse run
+    // takes inside rounds at two to a quarter turn, and convex rounds (outward only, no
+    // stress raisers) take one.
     let initial_tets = ((if eff.fine { 15_000.0 } else { 2_500.0 }) * start) as usize;
     let h0 = panda_sim::fea::auto_size(panda_kernel::mass::mass_props(body).volume.abs(), initial_tets);
-    // Convex rounds (outward only) raise no stress: two elements to a quarter turn there.
     let mesh = panda_kernel::tessellate_for_analysis(
         body,
-        &MeshParams { chord_tol: if fine_facets { 0.02 } else { 0.05 }, max_angle: 0.4 },
+        &if eff.fine && fine_facets { MeshParams { chord_tol: 0.02, max_angle: 0.4 } } else { MeshParams { chord_tol: 0.2, max_angle: 0.8 } },
         &MeshParams { chord_tol: 0.35, max_angle: 1.6 },
         h0,
     );
@@ -696,7 +698,7 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
         layer_tension: o.layer_tension,
         safety,
         safety_why: why,
-        assumptions: vec!["linear elastic, small deflection, quadratic tetrahedra on the exact surface; held faces fully fixed; each part on its own".into()],
+        assumptions: vec!["linear elastic, small deflection, quadratic tetrahedra curved onto the exact faces; held faces fully fixed; each part on its own".into()],
         notes,
         probe: Probe::Points(o.probes.clone()),
         buckling: o.buckling.map(|b| (b, "linear eigenvalue buckling (FEA)".into())),
