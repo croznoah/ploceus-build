@@ -60,3 +60,11 @@ Every build also notes:
             (unbalance for parts that spin all the way round)
   W0670     a heavy part that is mostly solid core: hollow it with `void = shell 3`, or say
             the weight is wanted with `check mass(part) >= ...`
+
+Sizing by simulation (`panda optimize`, `panda sweep`; any check constrains it):
+  panda optimize design.panda --vary arm_t,arm_w --minimize mass --require checks
+  panda optimize design.panda --vary arm_t --minimize mass --require "deflection(hook) <= 1 mm" --require "safety_factor(hook) >= 2"
+            samples are screened on the reduced models, the lightest confirmed with the full
+            tiered rule (FEA near a limit, cached); it bisects towards the lighter failing
+            neighbour, keeps to `--time 30s`, and prints the values to set and each constraint
+            ACTIVE (stops it getting lighter) or slack, with its value and tier.

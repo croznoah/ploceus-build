@@ -356,6 +356,8 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         Some(v) => cache::mix(k, &[], v.key().as_bytes()),
         None => k,
     });
+    // Screened on the reduced models only (`panda optimize`): not the same model as a full build.
+    let whole = whole.map(|k| if sim::reduced_only() { cache::mix(k, &[], b"reduced only") } else { k });
     if let Some(m) = whole.and_then(cache::get_model) {
         return Model { elapsed_ms: t0.elapsed().as_secs_f64() * 1e3, ..m };
     }

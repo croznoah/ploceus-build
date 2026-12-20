@@ -52,6 +52,19 @@ const FINE_BUDGET: Duration = Duration::from_secs(20);
 const NEAR: f64 = 0.3;
 
 static FINE: AtomicBool = AtomicBool::new(false);
+static REDUCED_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// Answer every structural check in this process from the reduced models and the FEA cache
+/// only, never solving FEA now (`panda optimize` screens its samples this way, then builds the
+/// candidates it picks with the full tiered rule).
+pub fn set_reduced_only(on: bool) {
+    REDUCED_ONLY.store(on, Ordering::Relaxed);
+}
+
+/// Whether [`set_reduced_only`] is on.
+pub fn reduced_only() -> bool {
+    REDUCED_ONLY.load(Ordering::Relaxed)
+}
 
 /// Make every structural check in this process ask for the fine tier (`panda build --sim fine`).
 pub fn set_fine(on: bool) {
@@ -283,16 +296,17 @@ impl Sim {
         }
         // A fair share of what is left, but never so little a run cannot finish its first mesh.
         let budget = if fine { FINE_BUDGET } else { (self.fea_left / self.pending.max(1) as u32).max(self.fea_left.min(MIN_SHARE)) };
-        let r = if budget < Duration::from_millis(150) && !self.variant {
+        let r = if budget < Duration::from_millis(150) && !self.variant && !reduced_only() {
             Err(format!("the build's {} s simulation budget was used by FEA of {}; ask for it with `fine: true` on the check, or build with `--sim fine`", trim(BUDGET.as_secs_f64()), self.fea_used_by.join(", ")))
         } else {
             let m = self.mat(ev, i)?;
             let pm = &ev.parts[i];
             let body = pm.body.clone().ok_or_else(|| format!("`{}` did not build", pm.name))?;
             let t0 = std::time::Instant::now();
-            let cache_only = self.variant && !fine;
+            let cache_only = (self.variant || reduced_only()) && !fine;
             let out = fea::run(pm, &body, case, &m, probes, fea::Effort { budget, fine, buckling, cache_only });
             let out = match out {
+                Err(e) if e == fea::NOT_CACHED && !self.variant => Err("screened on the reduced models (`panda optimize`): FEA runs when this candidate is confirmed".to_string()),
                 Err(e) if e == fea::NOT_CACHED => Err("variants answer with the reduced models (the build's FEA budget is the design's); make the variant's values the design's to run FEA on it, or ask with `fine: true`".to_string()),
                 o => o,
             };
