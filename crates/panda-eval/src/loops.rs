@@ -439,7 +439,7 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
             parts.push(format!("worst transmission angle at `{name}` {}° (at `{}` = {}{u}){low}", trim(r1(mu)), l.driver, trim(r1(back(at)))));
         }
         // The driver locks.
-        if let Some(lk) = &sw.lock {
+        if let Some(lk) = sw.lock.as_ref().filter(|_| sw.mobility != 0) {
             let at = back(lk.at);
             let why = match &lk.aligned {
                 Some((a, b, j)) => format!("`{a}` and `{b}` line up at `{j}` (a dead point)"),
@@ -500,26 +500,48 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
                 );
             }
         }
-        // Collisions over the cycle (the parts' meshes, every other step).
-        for c in sw.collisions.iter().take(4) {
+        // Collisions over the cycle (the parts' meshes, every other step): one warning per
+        // moving part, at its own joint line (a part that stands still is named by where the
+        // hit is).
+        let standing = |p: Vec3| -> String {
+            let hit = ev.parts.iter().filter(|q| !l.members.contains(&q.name) && !q.fixed).find(|q| {
+                q.body.as_ref().and_then(|b| b.bounds()).is_some_and(|(lo, hi)| p.x >= lo.x - 0.5 && p.y >= lo.y - 0.5 && p.z >= lo.z - 0.5 && p.x <= hi.x + 0.5 && p.y <= hi.y + 0.5 && p.z <= hi.z + 0.5)
+            });
+            hit.map_or("a part that stands still".to_string(), |q| format!("`{}` (it stands still)", q.name))
+        };
+        // Meshes are checked every `mesh_every` positions: a hit can start that far before it is seen.
+        let step = (dj.range.1 - dj.range.0).abs() / set.steps.max(1) as f64 * set.mesh_every.max(1) as f64;
+        let mut warned: Vec<String> = Vec::new();
+        for c in &sw.collisions {
+            // The moving part is the subject; the other is a moving part or one that stands still.
+            let (mover, other) = if c.a == built.mech.ground_name { (c.b.clone(), standing(c.point)) } else if c.b == built.mech.ground_name { (c.a.clone(), standing(c.point)) } else { (c.a.clone(), format!("`{}`", c.b)) };
+            if warned.contains(&mover) || warned.len() >= 4 {
+                continue;
+            }
+            warned.push(mover.clone());
+            let (first, last) = (back(c.first).min(back(c.last)), back(c.first).max(back(c.last)));
+            // A range that stops short of the hit: before it if there is room, else after it.
+            let range = if first - step > dj.range.0 + 1e-9 {
+                format!("range [{}, {}]", trim(r1(dj.range.0)), trim(r1(((first - step) * 10.0).floor() / 10.0)))
+            } else {
+                format!("range [{}, {}]", trim(r1(((last + step) * 10.0).ceil() / 10.0)), trim(r1(dj.range.1)))
+            };
             ev.diags.push(
                 Diag::warning(
                     "W0720",
                     format!(
-                        "over the cycle `{}` runs into {} from `{}` = {}{u} to {}{u}, up to {} mm deep near {} (deepest at {}{u})",
-                        c.a,
-                        if c.b == "the rest" { "a part that stands still".to_string() } else { format!("`{}`", c.b) },
+                        "over the cycle `{mover}` runs into {other} from `{}` = {}{u} to {}{u}, up to {} mm deep near {} (deepest at {}{u})",
                         l.driver,
-                        trim(r1(back(c.first))),
-                        trim(r1(back(c.last))),
+                        trim(r1(first)),
+                        trim(r1(last)),
                         trim(r2(c.depth)),
                         pt(c.point),
                         trim(r1(back(c.drive_at_deepest)))
                     ),
-                    span,
+                    if mover == l.driver { span } else { span_first(&mover) },
                 )
-                .path(c.a.clone())
-                .fix(format!("move `{}` out of the other's path near {} (another layer along the hinge axis, or a shorter link), or limit `{}`'s range to stop short of {}{u}", c.a, pt(c.point), l.driver, trim(r1(back(c.first))))),
+                .path(mover.clone())
+                .fix(format!("move `{mover}` out of the other's path near {} (another layer along the hinge axis, or a shorter link), or limit `{}` to `{range}`", pt(c.point), l.driver)),
             );
         }
         if sw.collisions.is_empty() {

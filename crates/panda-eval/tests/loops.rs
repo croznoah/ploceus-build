@@ -200,7 +200,37 @@ fn a_post_in_the_rockers_path_is_a_collision_over_the_cycle() {
     let m = evaluate(&src);
     let d = diag(&m, "W0720");
     assert!(d.message.contains("runs into") && d.message.contains("over the cycle"), "{}", d.message);
-    assert!(d.fix.as_deref().unwrap().contains("limit `crank`'s range"), "{:?}", d.fix);
+    assert!(d.fix.as_deref().unwrap().contains("limit `crank` to `range ["), "{:?}", d.fix);
+}
+
+/// A post on the base in the crank's path: both the crank and the coupler above it hit it. Each
+/// moving part gets its own warning (at its own line), naming the part that stands still, and
+/// the range in the fix builds without the warning.
+#[test]
+fn every_part_that_hits_a_standing_part_is_named_and_the_range_fix_builds() {
+    let src = four_bar("", "  post = add box(8, 8, h: 12) on plate.top at {x: -12, y: 0}\n").replace("box(70, 20, h: 3) at {x: 20, y: -14, z: -3}", "box(90, 70, h: 3) at {x: 20, y: 10, z: -3}");
+    let m = evaluate(&src);
+    let hits: Vec<&panda_lang::Diag> = m.diags.iter().filter(|d| d.code == "W0720").collect();
+    assert_eq!(hits.len(), 2, "{:#?}", m.diags);
+    for (part, d) in ["crank", "coupler"].iter().zip(&hits) {
+        assert!(d.message.contains(&format!("`{part}` runs into `base` (it stands still)")), "{}", d.message);
+        assert!(!d.message.contains("the rest"), "{}", d.message);
+    }
+    let fix = hits[0].fix.as_deref().unwrap();
+    let i = fix.find("`range [").unwrap() + 1;
+    let range = &fix[i..i + fix[i..].find('`').unwrap()];
+    let fixed = evaluate(&src.replace("range [0, 360]", range));
+    assert!(!codes(&fixed).contains(&"W0720"), "{range}: {:#?}", fixed.diags);
+}
+
+/// Hinges about crossed axes leave a four-bar no motion: one warning that says why, not a lock
+/// with a zero range to "fix" it.
+#[test]
+fn a_loop_with_crossed_hinge_axes_cannot_move() {
+    let src = four_bar("", "").replace("rocker hinge +z at {x: 40, y: 0}", "rocker hinge +x at {x: 40, y: 0}");
+    let m = evaluate(&src);
+    assert!(diag(&m, "W0722").message.contains("cannot move"), "{:#?}", m.diags);
+    assert!(!codes(&m).contains(&"W0711"), "{:#?}", m.diags);
 }
 
 #[test]
