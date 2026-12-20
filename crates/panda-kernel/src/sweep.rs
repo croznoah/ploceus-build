@@ -529,7 +529,9 @@ fn planar(s: &Seg) -> Result<Planar, KernelError> {
         Seg::Spline { curve, t0, t1, .. } => {
             let (a, b) = curve.domain();
             if (a - t0).abs() > 1e-12 || (b - t1).abs() > 1e-12 {
-                return Err(KernelError::new("a piece of a spline outline cannot be swept yet"));
+                // A piece (a loft split it to match another outline): the same curve, cut.
+                let (degree, knots, ctrl, w) = crate::loftfit::piece(curve, *t0, *t1).ok_or_else(|| KernelError::new("a piece of a spline outline cannot be swept yet"))?;
+                return Ok(Planar { degree, knots, ctrl, w, closed: false });
             }
             let w = if curve.weights.is_empty() { vec![1.0; curve.ctrl.len()] } else { curve.weights.clone() };
             Ok(Planar { degree: curve.degree, knots: curve.knots.clone(), ctrl: curve.ctrl.iter().map(|p| v2(p.x, p.y)).collect(), w, closed: curve.closed })
@@ -737,7 +739,10 @@ fn seg_split(seg: &Seg, s: f64) -> Option<(Seg, Seg)> {
         Seg::Arc { c, r, a0, sweep, role } => {
             (Seg::Arc { c: *c, r: *r, a0: *a0, sweep: sweep * s, role: role.clone() }, Seg::Arc { c: *c, r: *r, a0: a0 + sweep * s, sweep: sweep * (1.0 - s), role: role.clone() })
         }
-        Seg::Spline { .. } => return None,
+        Seg::Spline { curve, t0, t1, role } => {
+            let tm = t0 + (t1 - t0) * s;
+            (Seg::Spline { curve: curve.clone(), t0: *t0, t1: tm, role: role.clone() }, Seg::Spline { curve: curve.clone(), t0: tm, t1: *t1, role: role.clone() })
+        }
     })
 }
 
@@ -1021,10 +1026,14 @@ fn compatible(segs: &[&Seg], closed_loop: bool) -> Result<Vec<Planar>, KernelErr
         if ps.iter().all(|p| p.degree == ps[0].degree && p.knots.len() == ps[0].knots.len() && p.knots.iter().zip(&ps[0].knots).all(|(a, b)| (a - b).abs() < 1e-12)) {
             return Ok(ps);
         }
-        return Err(KernelError::new("lofting between spline outlines is built only for outlines through the same number of points"));
     }
     if segs.iter().any(|s| matches!(s, Seg::Spline { .. })) {
-        return Err(KernelError::new("a loft cannot join a spline outline to a straight or round one yet"));
+        // Splines through different numbers of points, or against lines and arcs: one degree
+        // and one knot vector for all (see `loftfit`).
+        let scale = if closed_loop { TAU } else { 1.0 };
+        let parts: Vec<crate::loftfit::Bsp> = segs.iter().map(|s| planar(s).map(|p| (p.degree, p.knots, p.ctrl, p.w))).collect::<Result<_, _>>()?;
+        let cm = crate::loftfit::common(&parts, scale).ok_or_else(|| KernelError::new("a loft could not bring these outlines to a common form"))?;
+        return Ok(cm.into_iter().map(|(degree, knots, ctrl, w)| Planar { degree, knots, ctrl, w, closed: closed_loop }).collect());
     }
     // Degree 2 with m equal pieces each.
     let m = segs

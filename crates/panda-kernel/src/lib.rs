@@ -6,6 +6,7 @@
 pub mod blend;
 pub mod boolean;
 mod bulge;
+mod loftfit;
 pub mod budget;
 pub mod check;
 pub mod display;
