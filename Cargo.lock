@@ -552,6 +552,7 @@ name = "panda-cli"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide",
+ "panda-cli-testmods",
  "panda-eval",
  "panda-geom",
  "panda-kernel",
@@ -560,9 +561,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "panda-cli-testmods"
+version = "0.1.0"
+
+[[package]]
 name = "panda-eval"
 version = "0.1.0"
 dependencies = [
+ "panda-eval-testmods",
  "panda-geom",
  "panda-kernel",
  "panda-lang",
@@ -571,7 +577,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "panda-eval-testmods"
+version = "0.1.0"
+
+[[package]]
 name = "panda-geom"
+version = "0.1.0"
+dependencies = [
+ "panda-geom-testmods",
+]
+
+[[package]]
+name = "panda-geom-testmods"
 version = "0.1.0"
 
 [[package]]
@@ -580,11 +597,23 @@ version = "0.1.0"
 dependencies = [
  "miniz_oxide",
  "panda-geom",
+ "panda-kernel-testmods",
  "spade",
 ]
 
 [[package]]
+name = "panda-kernel-testmods"
+version = "0.1.0"
+
+[[package]]
 name = "panda-lang"
+version = "0.1.0"
+dependencies = [
+ "panda-lang-testmods",
+]
+
+[[package]]
+name = "panda-lang-testmods"
 version = "0.1.0"
 
 [[package]]
@@ -592,16 +621,26 @@ name = "panda-render"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "panda-render-testmods",
  "pollster",
  "wgpu",
 ]
+
+[[package]]
+name = "panda-render-testmods"
+version = "0.1.0"
 
 [[package]]
 name = "panda-sim"
 version = "0.1.0"
 dependencies = [
  "panda-geom",
+ "panda-sim-testmods",
 ]
+
+[[package]]
+name = "panda-sim-testmods"
+version = "0.1.0"
 
 [[package]]
 name = "parking_lot"

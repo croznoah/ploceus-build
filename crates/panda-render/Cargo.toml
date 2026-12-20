@@ -5,6 +5,8 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 rust-version = "1.100"
+# One integration test binary (tests/harness/main.rs) instead of one per file: docs/agent-dev.md.
+autotests = false
 
 [features]
 default = ["gpu"]
@@ -15,3 +17,10 @@ gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
 wgpu = { version = "30", optional = true }
 pollster = { version = "1", optional = true }
 bytemuck = { version = "1", optional = true }
+
+[[test]]
+name = "integration"
+path = "tests/harness/main.rs"
+
+[dev-dependencies]
+panda-render-testmods = { path = "tests/harness" }

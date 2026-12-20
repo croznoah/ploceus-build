@@ -5,12 +5,9 @@
 //! named by thread alone.
 
 use panda_eval::{Model, evaluate};
-use std::sync::Mutex;
-
-static ONE: Mutex<()> = Mutex::new(());
 
 fn one() -> std::sync::MutexGuard<'static, ()> {
-    let g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let g = panda_eval::sim::fea::test_turn();
     panda_eval::sim::fea::set_cache_dir(None);
     g
 }

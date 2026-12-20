@@ -5,6 +5,8 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 rust-version = "1.100"
+# One integration test binary (tests/harness/main.rs) instead of one per file: docs/agent-dev.md.
+autotests = false
 
 [[bin]]
 name = "panda"
@@ -17,3 +19,16 @@ panda-lang.workspace = true
 panda-eval.workspace = true
 panda-render.workspace = true
 miniz_oxide = "0.8"
+
+[[test]]
+name = "integration"
+path = "tests/harness/main.rs"
+
+# Own binary: the speed budget times builds, so it runs with no other test competing
+# for the processor (scripts/check bench).
+[[test]]
+name = "bench_budget"
+path = "tests/bench_budget.rs"
+
+[dev-dependencies]
+panda-cli-testmods = { path = "tests/harness" }

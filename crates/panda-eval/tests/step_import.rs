@@ -3,7 +3,7 @@
 //!
 //! `corpus_round_trip` runs over every design in examples/ and agent-eval/runs/ (skipping
 //! `*.files/` libraries); it takes a few minutes, so it is ignored by default:
-//!     cargo test --release -p panda-eval --test step_import -- --ignored --nocapture
+//!     cargo test --release -p panda-eval step_import:: -- --ignored --nocapture
 
 use panda_kernel::step::{StepPart, step_string};
 use panda_kernel::step_read::read_step;

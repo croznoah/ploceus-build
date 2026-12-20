@@ -63,6 +63,13 @@ pub fn clear_memo() {
     MEMO.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
+/// Held by every test that calls [`set_cache_dir`] or [`clear_memo`], or times FEA against the
+/// build's budget: the integration tests share one process, so they take turns here.
+pub fn test_turn() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    TURN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn cache_dir() -> Option<PathBuf> {
     if let Some(d) = DIR.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         return d;

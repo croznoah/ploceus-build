@@ -1,0 +1,113 @@
+//! The test helper package of each crate (`panda_<crate>_testmods`):
+//! `test_modules!()` puts every integration test file of the crate in its one test binary (see
+//! tools/testmods/build.rs), and [`timing`] keeps wall-clock tests honest on a busy machine.
+//! See docs/agent-dev.md.
+
+include!(concat!(env!("OUT_DIR"), "/mods.rs"));
+
+pub mod timing {
+    //! Wall-clock assertions that hold the same bar in a quiet run and do not fail because
+    //! other tests (or other builds) are using the cores.
+    //!
+    //! All tests of a crate share one process and run in parallel, and agents' builds share
+    //! the machine: a test thread can get a fraction of a core while it times something.
+    //! [`starved`] measures that fraction directly (a fixed spin, wall time against this
+    //! thread's CPU time: 1.0 when the thread has a core to itself), and [`limit`] scales a
+    //! limit by it. In a quiet run the factor is 1 and the assertion is exactly the old one.
+
+    use std::time::{Duration, Instant};
+
+    /// This thread's CPU time (Linux; elsewhere `None`).
+    pub fn thread_cpu() -> Option<Duration> {
+        #[cfg(target_os = "linux")]
+        {
+            #[repr(C)]
+            struct Timespec {
+                sec: i64,
+                nsec: i64,
+            }
+            unsafe extern "C" {
+                fn clock_gettime(clock: i32, ts: *mut Timespec) -> i32;
+            }
+            const CLOCK_THREAD_CPUTIME_ID: i32 = 3;
+            let mut ts = Timespec { sec: 0, nsec: 0 };
+            // SAFETY: the call writes one timespec into memory we own.
+            if unsafe { clock_gettime(CLOCK_THREAD_CPUTIME_ID, &mut ts) } == 0 {
+                return Some(Duration::new(ts.sec as u64, ts.nsec as u32));
+            }
+        }
+        None
+    }
+
+    /// How much slower than a core of its own this thread runs right now: wall time over CPU
+    /// time of a short fixed spin (about 2 ms of work), at least 1. 1.0 where CPU time cannot
+    /// be read.
+    pub fn starved() -> f64 {
+        let (Some(c0), t0) = (thread_cpu(), Instant::now()) else { return 1.0 };
+        let mut x = 0x9e37_79b9_7f4a_7c15u64;
+        for _ in 0..2_000_000 {
+            x = std::hint::black_box(x.rotate_left(7) ^ x.wrapping_mul(0x2545_f491_4f6c_dd1d));
+        }
+        std::hint::black_box(x);
+        let wall = t0.elapsed().as_secs_f64();
+        let cpu = thread_cpu().map_or(wall, |c1| (c1 - c0).as_secs_f64());
+        if cpu <= 0.0 { 1.0 } else { (wall / cpu).max(1.0) }
+    }
+
+    /// `quiet` (the limit on a machine with a core free for this thread) scaled by how starved
+    /// this thread is now, measured before and after `took` was timed (the larger of the two).
+    pub fn limit(quiet: Duration, before: f64) -> Duration {
+        quiet.mul_f64(before.max(starved()))
+    }
+
+    /// Run `f` up to `n` times and keep the fastest: (its result, its wall time). Use it where
+    /// a repeat does the same work (a copy placed again, not a first build that fills a cache).
+    pub fn best_of<T>(n: usize, mut f: impl FnMut() -> T) -> (T, Duration) {
+        let mut best: Option<(T, Duration)> = None;
+        for _ in 0..n.max(1) {
+            let t = Instant::now();
+            let r = f();
+            let took = t.elapsed();
+            if best.as_ref().is_none_or(|(_, b)| took < *b) {
+                best = Some((r, took));
+            }
+        }
+        best.unwrap()
+    }
+
+    /// `f` timed against `quiet`: up to `n` tries (best of them), the limit scaled by
+    /// [`starved`]. Ok(result, time) when a try was within the limit; Err(message) otherwise.
+    pub fn within<T>(quiet: Duration, n: usize, mut f: impl FnMut() -> T) -> Result<(T, Duration), String> {
+        let mut last = None;
+        for _ in 0..n.max(1) {
+            let before = starved();
+            let t = Instant::now();
+            let r = f();
+            let took = t.elapsed();
+            let lim = limit(quiet, before);
+            if took <= lim {
+                return Ok((r, took));
+            }
+            last = Some((took, lim));
+        }
+        let (took, lim) = last.unwrap();
+        Err(format!("took {took:?} against {quiet:?} on a free core ({lim:?} with this thread's share of the machine), best of {n}"))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_free_core_is_not_starved_and_the_limit_is_kept() {
+            let s = starved();
+            assert!(s >= 1.0 && s.is_finite(), "{s}");
+            // Never looser than asked when the thread has its core.
+            assert!(limit(Duration::from_millis(10), 1.0) >= Duration::from_millis(10));
+            assert_eq!(best_of(3, || 7).0, 7);
+            assert!(within(Duration::from_secs(5), 2, || 1).is_ok());
+            let slow = within(Duration::from_nanos(1), 2, || std::thread::sleep(Duration::from_millis(2)));
+            assert!(slow.unwrap_err().contains("best of 2"));
+        }
+    }
+}

@@ -271,7 +271,7 @@ fn run_cases(cases: &[TwinCase]) -> Vec<String> {
 }
 
 /// Cases that still fail, kept so they are not lost: `cargo test --release -p panda-kernel
-/// --test fuzz_regressions -- --ignored`. Move each to the tests above once it passes.
+/// fuzz_regressions:: -- --ignored`. Move each to the tests above once it passes.
 /// - loftloft 539: a hole in the mesh where a smooth loft's bottom cap meets the other loft's
 ///   side and a rounded corner (the B-rep is valid).
 /// - Cases from a nightly run at seed 0xd1ce: lofts and loft pairs (edges used once,

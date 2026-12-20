@@ -6,10 +6,6 @@
 //! numbers compared with the textbook formulas they are named for.
 
 use panda_eval::{Model, evaluate};
-use std::sync::Mutex;
-
-/// FEA runs are timed against the build's budget: one at a time.
-static ONE: Mutex<()> = Mutex::new(());
 
 fn rendered(m: &Model, src: &str) -> String {
     m.diags.iter().map(|d| d.render(src, "t.panda")).collect()
@@ -37,7 +33,7 @@ fn near(got: f64, want: f64, rel: f64, what: &str) {
 
 /// No disk cache (the tests run one at a time: the cache directory is the process's).
 fn no_cache() -> std::sync::MutexGuard<'static, ()> {
-    let g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let g = panda_eval::sim::fea::test_turn();
     panda_eval::sim::fea::set_cache_dir(None);
     g
 }
@@ -113,7 +109,7 @@ fn the_column_matches_euler() {
 
 #[test]
 fn near_the_limit_fea_answers_and_agrees_and_is_cached() {
-    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let _one = panda_eval::sim::fea::test_turn();
     let dir = std::env::temp_dir().join(format!("panda-sim-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     panda_eval::sim::fea::set_cache_dir(Some(dir.clone()));

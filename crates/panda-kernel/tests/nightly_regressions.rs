@@ -2,7 +2,7 @@
 //! seeds 0xa001 and 0xa002, 33400 operations each at 0xc201, 0xc202 and 0xc203, and a 9000-operation run at 0x7e57; replay one with `--seed S --case family:index`), kept as a
 //! regression test. Those fixed since must stay fixed (a valid result or a plain refusal);
 //! the rest are listed, ignored, until they pass:
-//! `cargo test --release -p panda-kernel --test nightly_regressions -- --ignored`.
+//! `cargo test --release -p panda-kernel nightly_regressions:: -- --ignored`.
 //! `PANDA_CASE=name` runs only the cases whose name contains it.
 #[path = "support/fuzzgen.rs"]
 mod fuzzgen;

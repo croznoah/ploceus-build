@@ -88,7 +88,7 @@ checks.
 
 ```
 python3 tools/fea_reference/reference.py --fine
-cargo test --release -p panda-sim --test fea_reference -- --nocapture
+cargo test --release -p panda-sim fea_reference:: -- --nocapture
 ```
 
 `--fine` uses mesh levels 2 and 3 and takes about 24 minutes. Leaving it out uses levels 1

@@ -4,13 +4,10 @@
 //! between 79 and 1237 on near-identical geometry.
 
 use panda_eval::evaluate;
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-static ONE: Mutex<()> = Mutex::new(());
-
 fn one() -> std::sync::MutexGuard<'static, ()> {
-    let g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let g = panda_eval::sim::fea::test_turn();
     panda_eval::sim::fea::set_cache_dir(None);
     panda_eval::sim::fea::clear_memo();
     g
