@@ -26,7 +26,7 @@ pub(crate) fn winding_track(sec: &Section, s: &Surface, t_c: f64, uv_c: Vec2) ->
     // Walk out from t_c each way while the curve is defined, unwrapping u (and v, if
     // periodic) continuously.
     let half = (N / 2) as i64;
-    let mut walk = |dir: i64| -> Vec<Vec2> {
+    let walk = |dir: i64| -> Vec<Vec2> {
         let mut out = Vec::new();
         let mut prev = uv_c;
         for k in 1..=half {

@@ -47,6 +47,56 @@ fn onto_both(p: Vec3, sa: &Surface, sb: &Surface) -> Vec3 {
     if q.distance(p) < 10.0 * STRAIGHT { q } else { p }
 }
 
+/// Whether `c` over [lo, hi] runs along curve `e` (extended past its ends), to `STRAIGHT`.
+fn runs_along(c: &Curve, lo: f64, hi: f64, e: &Curve) -> bool {
+    (0..=SAMPLES).all(|k| {
+        let p = c.eval(lo + (hi - lo) * k as f64 / SAMPLES as f64);
+        e.eval(e.project(p)).distance(p) <= STRAIGHT
+    })
+}
+
+/// The parameter range on `e` of the run of `c` over [t0, t1] (which lies along `e`), low
+/// end first: followed along the run so a circle's parameter does not jump at its seam.
+fn range_on(c: &Curve, t0: f64, t1: f64, e: &Curve) -> (f64, f64) {
+    let mut s = e.project(c.eval(t0));
+    let s0 = s;
+    if e.is_periodic() {
+        for k in 1..=SAMPLES {
+            let x = e.project(c.eval(t0 + (t1 - t0) * k as f64 / SAMPLES as f64));
+            s = x + ((s - x) / std::f64::consts::TAU).round() * std::f64::consts::TAU;
+        }
+    } else {
+        s = e.project(c.eval(t1));
+    }
+    if s >= s0 { (s0, s) } else { (s, s0) }
+}
+
+/// Replace marched pieces that run along a curve already there, exactly: an edge of either
+/// face (a cap plane lying along a loft's bottom circle or top edge), whose own curve is
+/// then used; else a straight line (a plane through a ruled loft's ruling). Straight pieces
+/// of one curve that lie on one line share it, so pieces split along it stay one edge
+/// carrier. Other pieces are returned as they were.
+pub(crate) fn snap_marched(c: &Curve, pieces: Vec<(f64, f64)>, sa: &Surface, sb: &Surface, edges: &[&[(Curve, f64, f64)]]) -> Vec<(Curve, f64, f64)> {
+    if !matches!(c, Curve::Spline(_)) || pieces.is_empty() {
+        return pieces.into_iter().map(|(t0, t1)| (c.clone(), t0, t1)).collect();
+    }
+    let lo = pieces.iter().map(|p| p.0.min(p.1)).fold(f64::INFINITY, f64::min);
+    let hi = pieces.iter().map(|p| p.0.max(p.1)).fold(f64::NEG_INFINITY, f64::max);
+    // An analytic edge the whole run lies along. (A spline edge is left alone: it is no
+    // more exact than the march.)
+    let along = edges.iter().flat_map(|es| es.iter()).find(|(e, _, _)| matches!(e, Curve::Line { .. } | Curve::Circle { .. }) && runs_along(c, lo, hi, e));
+    if let Some((e, _, _)) = along {
+        return pieces
+            .into_iter()
+            .filter_map(|(t0, t1)| {
+                let (s0, s1) = range_on(c, t0, t1, e);
+                (s1 - s0 > 1e-12).then(|| (e.clone(), s0, s1))
+            })
+            .collect();
+    }
+    straighten(c, pieces, sa, sb)
+}
+
 /// Replace the straight pieces of marched curve `c` (on surfaces `sa` and `sb`) by exact
 /// lines. Pieces of one curve that are all straight and on one line share one line, so
 /// pieces split along it stay one edge carrier. Other pieces are returned as they were.
@@ -130,5 +180,35 @@ mod tests {
         let sa = Surface::Plane { frame: Frame::WORLD };
         let out = straighten(&c, vec![(0.0, 1.0)], &sa, &sa);
         assert!(matches!(out[0].0, Curve::Spline(_)));
+    }
+
+    #[test]
+    fn marched_piece_along_a_circle_edge_takes_the_circle() {
+        // Densely sampled tangents: the Hermite fit is on the circle to well under STRAIGHT.
+        let pts: Vec<Vec3> = (0..=100).map(|k| {
+            let a = 0.5 + k as f64 * 0.01;
+            v3(a.cos() * 5.0, a.sin() * 5.0, 0.0)
+        }).collect();
+        let ts: Vec<Vec3> = (0..=100).map(|k| {
+            let a = 0.5 + k as f64 * 0.01;
+            v3(-a.sin(), a.cos(), 0.0)
+        }).collect();
+        let params: Vec<f64> = (0..=100).map(|k| k as f64 * 0.05).collect();
+        let c = Curve::Spline(Arc::new(SplineCurve::hermite(&params, &pts, &ts, false, 1e-12)));
+        let circle = Curve::Circle { frame: Frame::WORLD, radius: 5.0 };
+        let line = Curve::Line { origin: v3(9.0, 0.0, 0.0), dir: v3(0.0, 1.0, 0.0) };
+        let edges = [(line, 0.0, 1.0), (circle.clone(), 0.0, std::f64::consts::TAU)];
+        let sa = Surface::Plane { frame: Frame::WORLD };
+        let out = snap_marched(&c, vec![(0.0, 2.0), (2.0, 5.0)], &sa, &sa, &[&edges[..]]);
+        assert_eq!(out.len(), 2);
+        for (k, (e, s0, s1)) in out.iter().enumerate() {
+            assert!(matches!(e, Curve::Circle { .. }), "piece {k} not on the circle");
+            assert!(s0 < s1);
+        }
+        assert!((out[0].1 - 0.5).abs() < 1e-6 && (out[0].2 - 0.9).abs() < 1e-6);
+        assert!((out[1].1 - 0.9).abs() < 1e-6 && (out[1].2 - 1.5).abs() < 1e-6);
+        // A curve off every edge is left to straighten.
+        let far = snap_marched(&c, vec![(0.0, 5.0)], &sa, &sa, &[&edges[..1]]);
+        assert!(matches!(far[0].0, Curve::Spline(_)));
     }
 }

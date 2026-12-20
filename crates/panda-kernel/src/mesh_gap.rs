@@ -11,6 +11,8 @@ use panda_geom::{Curve, Vec3};
 
 /// Gaps under this are a shared vertex or a cusp (`match_cusp_samples`), not a near pass.
 const MIN_GAP: f64 = 2e-6;
+/// Chords shorter than this (mm) are not split: their sag is far below any gap that matters.
+const MIN_CHORD: f64 = 1e-4;
 /// At most this many samples added to one edge.
 const MAX_ADDED: usize = 4000;
 
@@ -74,10 +76,15 @@ pub(crate) fn refine_close_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshP
                 let (t0, t1) = (ts[i][k], ts[i][k + 1]);
                 let tm = 0.5 * (t0 + t1);
                 let (a, z, m) = (e.curve.eval(t0), e.curve.eval(t1), e.curve.eval(tm));
-                let sag = m.distance((a + z) * 0.5);
+                // Off the chord, square to it (the middle parameter need not be the middle
+                // of the chord).
+                let d = z - a;
+                let l2 = d.dot(d);
+                let f = if l2 > 0.0 { ((m - a).dot(d) / l2).clamp(0.0, 1.0) } else { 0.0 };
+                let sag = m.distance(a + d * f);
                 // The closest the other edge comes along this stretch.
                 let gap = [0.25, 0.5, 0.75].iter().map(|&f| dist_to_edge(&o.curve, o.t0, o.t1, e.curve.eval(t0 + (t1 - t0) * f))).fold(f64::INFINITY, f64::min);
-                if gap < near && gap > MIN_GAP && sag > 0.25 * gap && added[i] < MAX_ADDED && (t1 - t0).abs() > 1e-12 * (1.0 + tm.abs()) {
+                if gap < near && gap > MIN_GAP && sag > 0.25 * gap && l2 > MIN_CHORD * MIN_CHORD && added[i] < MAX_ADDED && (t1 - t0).abs() > 1e-12 * (1.0 + tm.abs()) {
                     ts[i].insert(k + 1, tm);
                     added[i] += 1;
                     continue;

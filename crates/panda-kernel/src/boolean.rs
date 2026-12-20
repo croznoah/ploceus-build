@@ -650,8 +650,9 @@ impl Fuse {
                 for c in cs {
                     let kept = trim(&c, fa, fb);
                     found |= !kept.is_empty();
-                    // Straight pieces (a plane through a loft's ruling) become exact lines.
-                    for (c, t0, t1) in crate::straighten::straighten(&c, kept, &fa.surf, &fb.surf) {
+                    // Pieces along an edge already there, or straight (a plane through a
+                    // loft's ruling), become that edge's curve or an exact line.
+                    for (c, t0, t1) in crate::straighten::snap_marched(&c, kept, &fa.surf, &fb.surf, &[&fa.edges, &fb.edges]) {
                         if [0.25, 0.5, 0.75].iter().all(|k| {
                             let p = c.eval(t0 + (t1 - t0) * k);
                             on_edge(fa, p) && on_edge(fb, p)
@@ -1702,6 +1703,15 @@ fn point_inside(faces: &[FaceData], p: Vec3) -> Result<bool, KernelError> {
 // ---------------------------------------------------------------------------------------
 // Rebuilding faces in (u, v): trace cycles keeping the face on the left.
 
+/// How far a pcurve reaches over [ta, tb] in (u, v), for scaling the short chords that order
+/// pieces at a node: the chord between its ends, or for a loop that comes back to where it
+/// started (a section touching a seam), how far its middle is.
+fn uv_span(pc: &PCurve, ta: f64, tb: f64) -> f64 {
+    let (a, b) = (pc.eval(ta), pc.eval(tb));
+    let m = pc.eval(0.5 * (ta + tb));
+    (b - a).length().max((m - a).length().min((m - b).length())).max(1e-9)
+}
+
 fn trace(
     pieces: &[Piece],
     pool: &Pool,
@@ -1808,7 +1818,7 @@ fn trace(
             }
             (m(h.pc.eval(t + sgn * 0.5 * (lo + hi)) - p0), 0.5 * (lo + hi))
         };
-        let span = (h.pc.eval(tb) - h.pc.eval(ta)).length().max(1e-9);
+        let span = uv_span(&h.pc, ta, tb);
         let s = 1e-4 * span;
         let ((c1, dt1), (c2, _)) = (at(s), at(2.0 * s));
         if c1.length() < 0.5 * s {
@@ -1851,7 +1861,7 @@ fn trace(
             }
             m(h.pc.eval(t + sgn * 0.5 * (lo + hi)) - p0)
         };
-        let span = (h.pc.eval(tb) - h.pc.eval(ta)).length().max(1e-9);
+        let span = uv_span(&h.pc, ta, tb);
         let (c1, c3) = (at(1e-6 * span), at(0.05 * span));
         if c1.length() < 1e-300 {
             return 0.0;
@@ -1864,7 +1874,7 @@ fn trace(
     // so their order a short way out is their order at the node.
     let span_of = |h: &He| {
         let (ta, tb) = pieces[h.piece].range(h.fwd);
-        (h.pc.eval(tb) - h.pc.eval(ta)).length().max(1e-9)
+        uv_span(&h.pc, ta, tb)
     };
     let chord = |h: &He, at_start: bool, s: f64| -> f64 {
         let (ta, tb) = pieces[h.piece].range(h.fwd);
