@@ -62,6 +62,8 @@ pub struct Joint {
     /// For a ball, also checked circling its rest axis while tilted this far (degrees, about
     /// `tilt`): what lies between the directions the tilts are checked in.
     pub cone: Option<f64>,
+    /// The assembly line it was read from.
+    pub span: Span,
 }
 
 /// World transform of `part`'s joint chain at the given joint values (defaulting unset joints to 0).
@@ -301,36 +303,90 @@ pub(crate) fn joints(ev: &mut Ev, file: &panda_lang::ast::File) -> Vec<Joint> {
             found = true;
         }
         if !found {
-            ev.diags.push(err("E0576", format!("`{carrier}` does not move, so `{part}` has nothing to move with"), span).fix(format!("give `{carrier}` a joint line: `{carrier} slide +z range [0, 40]`")));
+            // A part without a joint already stands still with the frame: the line is not needed.
+            let line = format!("{part} with {carrier}");
+            ev.diags.push(err("E0576", format!("`{carrier}` does not move, so `{part}` has nothing to move with"), span).fix(format!(
+                "delete this line: `{line}` (a part without a joint stands still with the frame, so `{part}` stays where it is); only if `{carrier}` is meant to move, give it a joint line: `{carrier} slide +z range [0, 40]`"
+            )));
         }
     }
-    // Validate nested joint parents (`on <parent>`) and reject cycles.
+    // Validate nested joint parents (`on <parent>`) and reject cycles. Only each part's first
+    // line is its place in the tree: a second line closes a loop (`loops`), and `on` a part
+    // that does not move pins it to the frame there.
+    let mut first: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let tree: Vec<bool> = out.iter().map(|j| first.insert(j.part.clone())).collect();
     let joint_names: std::collections::HashSet<String> = out.iter().map(|j| j.part.clone()).collect();
-    let mut bad: Vec<(usize, String, &'static str)> = Vec::new();
+    let tree_parent = |out: &[Joint], n: &str| out.iter().zip(&tree).find(|(x, t)| **t && x.part == n).and_then(|(x, _)| x.parent.clone());
+    let mut bad: Vec<(usize, Diag)> = Vec::new();
+    let mut cycles: Vec<Vec<String>> = Vec::new();
     for (i, j) in out.iter().enumerate() {
         let Some(p) = &j.parent else { continue };
-        if !joint_names.contains(p) {
-            bad.push((i, format!("`{p}` does not move, so `{}` cannot be mounted `on {p}`", j.part), "E0576"));
+        if !tree[i] {
             continue;
         }
-        let mut cur = Some(p.as_str());
+        if !joint_names.contains(p) {
+            let d = err("E0576", format!("`{p}` does not move, so `{}` cannot be mounted `on {p}`", j.part), j.span)
+                .path(j.part.clone())
+                .fix(format!("drop `on {p}` from this line: a part that does not move is the frame, so `{}` turns on the frame there", j.part));
+            bad.push((i, d));
+            continue;
+        }
+        // Follow the tree lines up from `j`: back to `j` is a cycle.
+        let mut path = vec![j.part.clone()];
+        let mut cur = Some(p.clone());
         for _ in 0..=out.len() {
             match cur {
                 Some(n) if n == j.part => {
-                    bad.push((i, format!("nested joints form a cycle involving `{}`", j.part), "E0575"));
+                    path.push(n);
+                    let mut set: Vec<String> = path[..path.len() - 1].to_vec();
+                    set.sort();
+                    if !cycles.contains(&set) {
+                        cycles.push(set);
+                        bad.push(cycle_diag(&out, &tree, &path));
+                    }
                     break;
                 }
-                Some(n) => cur = out.iter().find(|x| x.part == n).and_then(|x| x.parent.as_deref()),
+                Some(n) => {
+                    if path.contains(&n) {
+                        break;
+                    }
+                    cur = tree_parent(&out, &n);
+                    path.push(n);
+                }
                 None => break,
             }
         }
     }
-    for (i, msg, code) in bad {
-        ev.diags.push(err(code, msg, Span::default()));
+    for (i, d) in bad {
+        ev.diags.push(d);
         out[i].parent = None;
     }
     crate::kin::resolve(ev, file, &mut out);
     out
+}
+
+/// A cycle of tree lines (`a` on `b`, `b` on `c`, `c` on `a`): reported at the last of its lines
+/// in the file, with the chain and the line that breaks it.
+fn cycle_diag(out: &[Joint], tree: &[bool], path: &[String]) -> (usize, Diag) {
+    let members = &path[..path.len() - 1];
+    let line_of = |n: &str| out.iter().enumerate().zip(tree).find(|((_, x), t)| **t && x.part == n).map(|(x, _)| x);
+    let (at, last) = members.iter().filter_map(|n| line_of(n)).max_by_key(|(_, j)| j.span.start).unwrap_or_else(|| line_of(&members[0]).unwrap());
+    // The chain from the reported part, each `on` the next.
+    let k = members.iter().position(|n| *n == last.part).unwrap_or(0);
+    let mut chain: Vec<String> = members[k..].iter().chain(&members[..k]).map(|n| format!("`{n}`")).collect();
+    chain.push(format!("`{}`", last.part));
+    let parent = last.parent.clone().unwrap_or_default();
+    let d = err(
+        "E0575",
+        format!("nested joints form a cycle: {} (each mounted `on` the next), so none of them has a place to start from", chain.join(" -> ")),
+        last.span,
+    )
+    .path(last.part.clone());
+    let d = d.fix(format!(
+        "drop `on {parent}` from this line (`{}` then turns on the frame); a part joined to two others keeps its first line in the chain and closes the loop with a second line written after it: `{} hinge +z at {{…}} on {parent}`",
+        last.part, last.part
+    ));
+    (at, d)
 }
 
 fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
@@ -557,7 +613,7 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
     // tidy for a slide (it has none).
     let point = if kind == JointKind::Slide { Vec3::ZERO } else { point.unwrap_or(Vec3::ZERO) };
     let _ = ExprKind::Name(String::new());
-    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new(), follows, parent, lead, cam: None, coupling, roller, tilt: None, cone: None })
+    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new(), follows, parent, lead, cam: None, coupling, roller, tilt: None, cone: None, span: st.span })
 }
 
 fn dir_vec(d: &str) -> Vec3 {

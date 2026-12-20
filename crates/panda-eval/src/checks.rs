@@ -701,60 +701,7 @@ impl Ev {
             "gap" => {
                 let second = pos.get(1).ok_or("`gap` needs two parts: gap(lid, box)")?;
                 let (pb, feat_b) = self.measure_target(second)?;
-                let (a, b) = (body()?, pb.body.as_ref().ok_or_else(|| format!("`{}` did not build", pb.name))?);
-                let params = MeshParams { chord_tol: 0.02, max_angle: 0.25 };
-                let (ma_full, mb_full) = (panda_kernel::tessellate(a, &params), panda_kernel::tessellate(b, &params));
-                let submesh = |body: &Body, mesh: panda_kernel::Mesh, part_name: &str, f: Option<&str>| -> Result<panda_kernel::Mesh, String> {
-                    let Some(fname) = f else { return Ok(mesh) };
-                    let keep: Vec<bool> = body
-                        .faces
-                        .iter()
-                        .map(|face| face.tag.feature == fname || face.merged.iter().any(|t| t.feature == fname))
-                        .collect();
-                    if !keep.iter().any(|&k| k) {
-                        return Err(format!("`{part_name}` has no faces left from `{fname}`"));
-                    }
-                    let mut remap = vec![u32::MAX; mesh.positions.len()];
-                    let mut positions = Vec::new();
-                    let mut triangles = Vec::new();
-                    let mut tri_face = Vec::new();
-                    for (i, &t) in mesh.triangles.iter().enumerate() {
-                        let fid = mesh.tri_face[i];
-                        if keep.get(fid.ix()).copied().unwrap_or(false) {
-                            let nt = t.map(|idx| {
-                                let slot = &mut remap[idx as usize];
-                                if *slot == u32::MAX {
-                                    *slot = positions.len() as u32;
-                                    positions.push(mesh.positions[idx as usize]);
-                                }
-                                *slot
-                            });
-                            triangles.push(nt);
-                            tri_face.push(fid);
-                        }
-                    }
-                    if triangles.is_empty() {
-                        return Err(format!("`{part_name}` has no faces left from `{fname}`"));
-                    }
-                    let mut out = mesh;
-                    out.positions = positions;
-                    out.triangles = triangles;
-                    out.tri_face = tri_face;
-                    Ok(out)
-                };
-                let ma = submesh(a, ma_full, &pm.name, feat.as_deref())?;
-                let mb = submesh(b, mb_full, &pb.name, feat_b.as_deref())?;
-                let reach = match (crate::mesh_box(&ma), crate::mesh_box(&mb)) {
-                    (Some(x), Some(y)) => (x.1.max(y.1) - x.0.min(y.0)).length(),
-                    _ => return Err("an empty part".into()),
-                };
-                let mut touch = Vec::new();
-                let (d1, m1) = crate::nearest(&ma, &mb, reach, &mut touch);
-                let (d2, m2) = crate::nearest(&mb, &ma, reach, &mut touch);
-                let (d, m) = if d1 <= d2 { (d1, m1) } else { (d2, m2) };
-                // The meshes' facets cut inside curves: settle it on the exact faces nearest
-                // there (a 0.4 mm gap round a pin measures 0.4, not 0.397).
-                Ok((crate::exact_gap(a, &ma, b, &mb, m, d), Dim::LENGTH))
+                gap_of(pm, feat.as_deref(), pb, feat_b.as_deref()).map(|g| (g, Dim::LENGTH))
             }
             "tip_angle" => {
                 let mut group = vec![pm];
@@ -782,6 +729,64 @@ impl Ev {
             _ => Err(format!("unknown measure `{name}`")),
         }
     }
+}
+
+/// The smallest gap between two parts (or their features' faces), as `gap(a, b)` measures it.
+pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b: Option<&str>) -> Result<f64, String> {
+    let (a, b) = (pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name))?, pb.body.as_ref().ok_or_else(|| format!("`{}` did not build", pb.name))?);
+    let params = MeshParams { chord_tol: 0.02, max_angle: 0.25 };
+    let (ma_full, mb_full) = (panda_kernel::tessellate(a, &params), panda_kernel::tessellate(b, &params));
+    let submesh = |body: &Body, mesh: panda_kernel::Mesh, part_name: &str, f: Option<&str>| -> Result<panda_kernel::Mesh, String> {
+        let Some(fname) = f else { return Ok(mesh) };
+        let keep: Vec<bool> = body
+            .faces
+            .iter()
+            .map(|face| face.tag.feature == fname || face.merged.iter().any(|t| t.feature == fname))
+            .collect();
+        if !keep.iter().any(|&k| k) {
+            return Err(format!("`{part_name}` has no faces left from `{fname}`"));
+        }
+        let mut remap = vec![u32::MAX; mesh.positions.len()];
+        let mut positions = Vec::new();
+        let mut triangles = Vec::new();
+        let mut tri_face = Vec::new();
+        for (i, &t) in mesh.triangles.iter().enumerate() {
+            let fid = mesh.tri_face[i];
+            if keep.get(fid.ix()).copied().unwrap_or(false) {
+                let nt = t.map(|idx| {
+                    let slot = &mut remap[idx as usize];
+                    if *slot == u32::MAX {
+                        *slot = positions.len() as u32;
+                        positions.push(mesh.positions[idx as usize]);
+                    }
+                    *slot
+                });
+                triangles.push(nt);
+                tri_face.push(fid);
+            }
+        }
+        if triangles.is_empty() {
+            return Err(format!("`{part_name}` has no faces left from `{fname}`"));
+        }
+        let mut out = mesh;
+        out.positions = positions;
+        out.triangles = triangles;
+        out.tri_face = tri_face;
+        Ok(out)
+    };
+    let ma = submesh(a, ma_full, &pm.name, feat)?;
+    let mb = submesh(b, mb_full, &pb.name, feat_b)?;
+    let reach = match (crate::mesh_box(&ma), crate::mesh_box(&mb)) {
+        (Some(x), Some(y)) => (x.1.max(y.1) - x.0.min(y.0)).length(),
+        _ => return Err("an empty part".into()),
+    };
+    let mut touch = Vec::new();
+    let (d1, m1) = crate::nearest(&ma, &mb, reach, &mut touch);
+    let (d2, m2) = crate::nearest(&mb, &ma, reach, &mut touch);
+    let (d, m) = if d1 <= d2 { (d1, m1) } else { (d2, m2) };
+    // The meshes' facets cut inside curves: settle it on the exact faces nearest
+    // there (a 0.4 mm gap round a pin measures 0.4, not 0.397).
+    Ok(crate::exact_gap(a, &ma, b, &mb, m, d))
 }
 
 // ---------------------------------------------------------------------------------------

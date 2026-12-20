@@ -66,7 +66,7 @@ mod plugturn;
 mod sockets;
 mod installs;
 pub use sockets::device_by_name;
-mod loops;
+pub mod loops;
 pub mod sim;
 pub mod physics;
 mod note;

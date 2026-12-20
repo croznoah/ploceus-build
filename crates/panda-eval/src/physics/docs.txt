@@ -54,6 +54,9 @@ Standing and falling:
   check water_held(dish, pose: "tray=20") <= 1 ml
 
 Mechanisms (from the `assembly` joints):
+  check top(lift.deck, pose: "arm=max") >= 70  measured posed (also bottom, width, depth, height,
+                                               gap, clearance): one joint of a closed loop sets
+                                               the rest; `min` / `max` are its range's ends
   check cycle(crank)                           drive one joint through its range: the others'
                                                ranges, dead points, collisions, rubbing
                                                (joints nothing couples are held where built)
