@@ -763,32 +763,44 @@ fn monotone_root(c: &[f64], d: &[f64], w0: f64, w1: f64, last: Option<f64>) -> O
         return None;
     }
     let neg = fa < 0.0;
-    // Bisection, two halvings per round: the midpoint and both midpoints the next halving
-    // may take are evaluated together (independent, so they overlap in the processor), and
-    // the steps taken and points evaluated are those of plain bisection.
-    let mut it = 0;
-    'bisect: while it < 200 {
-        let m = 0.5 * (a + b);
-        if m <= a || m >= b {
+    // Newton kept inside the bracket (the piece is monotone, so the root is its only zero):
+    // a step that would leave the bracket, or that shrinks |f| by less than half, is a
+    // halving instead. A handful of evaluations where halving down to round-off takes sixty.
+    let mut x = {
+        let s = a - fa * (b - a) / (fb - fa);
+        if s > a && s < b { s } else { 0.5 * (a + b) }
+    };
+    let mut f_prev = f64::INFINITY;
+    for _ in 0..200 {
+        let fx = f(x);
+        if fx == 0.0 {
+            return Some(x);
+        }
+        if (fx < 0.0) == neg {
+            a = x;
+        } else {
+            b = x;
+        }
+        let mid = 0.5 * (a + b);
+        if mid <= a || mid >= b {
             break;
         }
-        let (ml, mr) = (0.5 * (a + m), 0.5 * (m + b));
-        let [fm, fl, fr] = poly_eval3(c, [m, ml, mr]);
-        let left = (fm < 0.0) == neg;
-        it += 1;
-        // The halving taken: [m, b] when the root is right of m, its midpoint mr.
-        let (na, nb, m2, f2) = if left { (m, b, mr, fr) } else { (a, m, ml, fl) };
-        a = na;
-        b = nb;
-        if it >= 200 || m2 <= a || m2 >= b {
-            break 'bisect;
+        let dx = poly_eval(d, x);
+        let nx = if dx != 0.0 { x - fx / dx } else { f64::NAN };
+        let slow = fx.abs() > 0.5 * f_prev;
+        f_prev = fx.abs();
+        if nx > a && nx < b && !slow {
+            // Converged: the step is down at round-off.
+            if (nx - x).abs() <= 4.0 * f64::EPSILON * x.abs().max(1e-6 * (w1 - w0).abs()) {
+                x = nx;
+                break;
+            }
+            x = nx;
+        } else {
+            x = mid;
         }
-        let left2 = (f2 < 0.0) == neg;
-        it += 1;
-        a = if left2 { m2 } else { a };
-        b = if left2 { b } else { m2 };
     }
-    let mut x = 0.5 * (a + b);
+    let mut x = if x >= a && x <= b { x } else { 0.5 * (a + b) };
     // Newton polish, kept inside the bracket.
     for _ in 0..3 {
         let dx = poly_eval(d, x);

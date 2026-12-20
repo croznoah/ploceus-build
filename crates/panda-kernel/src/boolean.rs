@@ -688,7 +688,10 @@ impl Fuse {
                     return Err(KernelError::new(format!("cannot intersect {} with {}: {why} (no intersection curve found where they cross)", fa.tag, fb.tag))
                         .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user"));
                 }
-                crate::pair_cache::put(fa.key, fb.key, &out);
+                // Not a march the budget cut short: that one may have stopped part way along.
+                if !crate::budget::spent() {
+                    crate::pair_cache::put(fa.key, fb.key, &out);
+                }
                 return Ok(PairCut::Curves(out));
             }
             Ssi::Curves(cs) => {

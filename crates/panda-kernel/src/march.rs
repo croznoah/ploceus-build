@@ -346,9 +346,19 @@ fn fit(ctx: &Ctx, mut pts: Vec<Pt>, closed: bool) -> Option<Curve> {
             let c = SplineCurve::hermite(&params, &ps, &ts, closed, worst.max(1e-12));
             return Some(Curve::Spline(Arc::new(c)));
         }
-        for (k, p) in insert.into_iter().rev() {
-            pts.insert(k, p);
+        // Each new point goes in before point k (k rising, one each): one pass, not a shift
+        // of the whole run per point (a long trace refined in many places spent most of its
+        // time moving memory).
+        let mut merged = Vec::with_capacity(pts.len() + insert.len());
+        let mut extra = insert.into_iter().peekable();
+        for (i, p) in pts.into_iter().enumerate() {
+            while let Some((_, q)) = extra.next_if(|(k, _)| *k == i) {
+                merged.push(q);
+            }
+            merged.push(p);
         }
+        merged.extend(extra.map(|(_, q)| q));
+        pts = merged;
     }
     let ps: Vec<Vec3> = pts.iter().map(|p| p.p).collect();
     let ts: Vec<Vec3> = pts.iter().map(|p| p.t).collect();

@@ -642,8 +642,9 @@ thread_local! {
 fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, curved_creases: bool) -> Result<Body, KernelError> {
     crate::budget::guard("rounding edges (a blend pass)")?;
     CURVED_CREASE_USED.with(|c| c.set(false));
-    let mut cut: Option<Body> = None;
-    let mut add: Option<Body> = None;
+    // Each edge's tool, joined at the end (`blend_join`): cutting tools and adding ones.
+    let mut cut_tools: Vec<crate::blend_join::Piece> = Vec::new();
+    let mut add_tools: Vec<crate::blend_join::Piece> = Vec::new();
     let mut touching: Vec<(Surface, Surface)> = Vec::new();
     let mut exact: Vec<EdgeId> = Vec::new();
     let mut general: Vec<crate::rollball::Chain> = Vec::new();
@@ -742,21 +743,11 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 tool.body = boolean(&tool.body, &half, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
             }
             touching.extend(tool.touching.iter().cloned());
-            let acc = if tool.convex { &mut cut } else { &mut add };
-            *acc = Some(match acc.take() {
-                None => tool.body,
-                Some(t) => match boolean_touching(&t, &tool.body, BoolOp::Union, &touching) {
-                    Ok(u) => u,
-                    // Two cutting tools that cross where their contact lines on a common face
-                    // meet (the rounds of two edges into a sharp corner, run on past it) may
-                    // not join; each is cut from the part in turn instead.
-                    Err(_) if tool.convex => {
-                        apart.push(tool.body);
-                        t
-                    }
-                    Err(e) => return Err(corner(e, kind)),
-                },
-            });
+            // Two cutting tools that cross where their contact lines on a common face meet
+            // (the rounds of two edges into a sharp corner, run on past it) may not join; each
+            // is cut from the part in turn instead.
+            let acc = if tool.convex { &mut cut_tools } else { &mut add_tools };
+            acc.push(crate::blend_join::Piece { body: tool.body, apart_ok: tool.convex });
         }
     }
     // Sharp corners where two round edges' cutting tools would run on into each other (the
@@ -828,19 +819,11 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 Err(e) => return Err(corner(e, kind)),
             }
         }
-        let acc = if convex { &mut cut } else { &mut add };
-        *acc = Some(match acc.take() {
-            None => tool,
-            Some(t) => match boolean_touching(&t, &tool, BoolOp::Union, &touching) {
-                Ok(u) => u,
-                Err(_) if convex && is_circle => {
-                    apart.push(tool);
-                    t
-                }
-                Err(e) => return Err(corner(e, kind)),
-            },
-        });
+        let acc = if convex { &mut cut_tools } else { &mut add_tools };
+        acc.push(crate::blend_join::Piece { body: tool, apart_ok: convex && is_circle });
     }
+    let cut = crate::blend_join::join(cut_tools, &touching, &mut apart, |e| corner(e, kind))?;
+    let add = crate::blend_join::join(add_tools, &touching, &mut apart, |e| corner(e, kind))?;
     // At each such corner: the region both rounds would cut, carried on past it, is cut too.
     // Each round's surface keeps its own side of the crease where the two surfaces meet.
     type End = (EdgeId, usize, f64);

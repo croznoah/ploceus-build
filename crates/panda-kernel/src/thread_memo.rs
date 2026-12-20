@@ -55,6 +55,10 @@ pub(crate) fn get_or_build(axis: &Frame, d: f64, pitch: f64, core: (f64, f64), r
     }
     let b = build()?;
     BUILT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // A build the time budget cut into is not kept (a march in it may have stopped short).
+    if crate::budget::spent() {
+        return Ok(b);
+    }
     let mut t = TABLE.lock().unwrap();
     if t.len() >= MAX {
         t.clear();

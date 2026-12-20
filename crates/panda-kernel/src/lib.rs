@@ -4,6 +4,7 @@
 //! bounded by exact edge curves. Meshes are produced only for display and export.
 
 pub mod blend;
+mod blend_join;
 pub mod boolean;
 pub mod budget;
 pub mod check;
