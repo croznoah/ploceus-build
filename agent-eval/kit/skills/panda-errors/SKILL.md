@@ -21,6 +21,7 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 - The build keeps going past a failed feature, so one build shows every problem. Fix them all in one edit.
 - A feature marked `skipped` uses a failed one. Fix the failed feature first.
 - Each problem gives its line and column, and usually a `fix:` line. Apply the fix unless it contradicts the request.
+- Code in a fix line was tried on your design before it was shown: `(tried: it builds)` means that change, made as written, builds and clears the problem (a refused fillet, chamfer or shell leads with the largest smaller size that builds). `(tried: as written it does not build here …)`, `(tried: it builds but does not clear this …)` or `(tried: it builds, but then …)` mean it is an idea to adapt, not a fix; `(not tried)` means the time ran out. Code with `<face>` or `…` in it is a pattern to fill in.
 - Check that the volume changes on every feature line. If a cut leaves the volume unchanged, it missed the part.
 
 ## One shape for every result

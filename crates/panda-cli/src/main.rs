@@ -208,6 +208,8 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                 panda_eval::sim::set_fine(true);
             }
             let mut model = panda_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
+            let budget = panda_eval::fixes::default_budget(&model);
+            panda_eval::fixes::verify(&mut model, &src, std::path::Path::new(path.as_str()).parent(), budget);
             if !args.iter().any(|a| a == "--set") {
                 history::after_build(path, &src, &mut model);
             }
@@ -304,6 +306,8 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
             }
             jobs.push(&args[start..]);
             let mut model = panda_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
+            let budget = panda_eval::fixes::default_budget(&model);
+            panda_eval::fixes::verify(&mut model, &src, std::path::Path::new(path.as_str()).parent(), budget);
             if !args.iter().any(|a| a == "--set") {
                 history::after_build(path, &src, &mut model);
             }

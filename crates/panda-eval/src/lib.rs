@@ -63,6 +63,7 @@ mod plugturn;
 pub mod sim;
 pub mod physics;
 mod note;
+pub mod fixes;
 pub use note::Note;
 
 use panda_geom::{Frame, Vec3};
