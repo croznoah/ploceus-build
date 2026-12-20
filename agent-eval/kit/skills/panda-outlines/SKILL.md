@@ -70,7 +70,7 @@ The digest prints the solved points and says whether the sketch is fully constra
 
 # Revolve
 
-`revolve(polygon(…))` turns an outline about the placement normal: x is the distance from the axis (x >= 0), y the height. Points on the axis (x = 0) close the solid there.
+`revolve(polygon(…))` turns an outline about the placement normal: x is the distance from the axis (x >= 0), y the height. Points on the axis (x = 0) close the solid there; a slanted side may end on the axis (a pointed tip). Between two points on the axis, run the outline along it: a single corner touching the axis would pinch the solid to a point (refused).
 
 ```
 // A stepped shaft: d20 for 20 mm, a 4 mm taper, then d12 to 40 mm.

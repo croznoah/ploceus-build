@@ -156,9 +156,14 @@ pub fn loop_uv_area(b: &Body, l: LoopId) -> f64 {
         let (t0, _) = b.coedge_range(first);
         b.coedges[first.ix()].pcurve.eval(t0)
     };
+    let surf = b.surface_of(b.loops[l.ix()].face);
     let mut a = 0.0;
     let mut span = panda_geom::v2(0.0, 0.0);
-    for &c in cs {
+    // Gaps between one coedge's end and the next one's start at a point where the surface's
+    // (u, v) collapse (a cone's apex): the loop runs along that row, a chord in (u, v).
+    let mut chords = 0.0;
+    let n = cs.len();
+    for (k, &c) in cs.iter().enumerate() {
         let pc = &b.coedges[c.ix()].pcurve;
         let (t0, t1) = b.coedge_range(c);
         span = span + (pc.eval(t1) - pc.eval(t0));
@@ -166,6 +171,21 @@ pub fn loop_uv_area(b: &Body, l: LoopId) -> f64 {
             let (p, d): (Vec2, Vec2) = pc.eval_deriv(t);
             0.5 * (p - o).cross(d)
         });
+        let next = cs[(k + 1) % n];
+        let end = pc.eval(t1);
+        let start = {
+            let (s0, _) = b.coedge_range(next);
+            b.coedges[next.ix()].pcurve.eval(s0)
+        };
+        let gap = start - end;
+        if gap.length() > 1e-9 {
+            let (su, sv) = surf.derivs(end.x, end.y);
+            if su.length() < 1e-9 || sv.length() < 1e-9 {
+                // As a chord, instead of the shift the term below assumes for it.
+                span = span + gap;
+                chords += 0.5 * (end - o).cross(gap);
+            }
+        }
     }
-    a + 0.5 * o.cross(span)
+    a + chords + 0.5 * o.cross(span)
 }

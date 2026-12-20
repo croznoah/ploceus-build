@@ -15,7 +15,7 @@ Arguments are positional in the order shown, or named. A `size(w, d)` or `size(w
 | `rounded_box(w, d, h, r: )` | `r` rounds the four vertical edges; at most half the smaller side | box faces plus round `corner(+x+y)`, `corner(-x+y)`, `corner(-x-y)`, `corner(+x-y)` |
 | `rounded_plate(w, d, t: , r: )` | | as rounded_box |
 | `cylinder(d: , h: )` or `cylinder(r: , h: )` | `cylinder(6, 4)` means d 6, h 4 | `top`, `bottom`, round `side` |
-| `cone(d1, d2, h)` | round, diameter `d1` at the face it is placed on and `d2` at the far end; both above 0 (no pointed tip yet). For `cut`, `depth:` instead of `h` (a tapered hole) | `top`, `bottom`, round `side` |
+| `cone(d1, d2, h)` | round, diameter `d1` at the face it is placed on and `d2` at the far end; `d2: 0` makes a pointed tip, with no `top` (`d1: 0` stands it on its point); for a cut, `d2: 0` is a pointed pit and `d1` must be above 0. For `cut`, `depth:` instead of `h` (a tapered hole) | `top`, `bottom`, round `side` |
 | `tube(od: , id: , h: )` or `tube(od: , wall: , h: )` | | `top`, `bottom`, round `outside` and `bore` |
 | `slot(l, w, h)` | a stadium: length along x, width along y, round ends | `top`, `bottom`, `side(+y)`, `side(-y)`, round `end(+x)`, `end(-x)` |
 | `port(w, h, depth: 7)` | a socket a plug goes into from outside, cut into a reference part (`usb = cut port(9, 3.2) on ph.bottom`): a rounded slot `w` along the face, `h` up it. Every build checks that a plug and its cable can reach it straight out of the face (W0545) | `floor`, `side` |

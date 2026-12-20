@@ -3165,6 +3165,8 @@ fn turned(kind: &ShapeKind, cutting: bool, flip_revolve: bool, len: f64, span: S
         let n = pts.len();
         let segs = (0..n)
             .map(|i| Seg::Line { a: v2(pts[i].0, pts[i].1), b: v2(pts[(i + 1) % n].0, pts[(i + 1) % n].1), role: pts[i].2.to_string() })
+            // A pointed cone's tip has no flat: drop the zero-length side there.
+            .filter(|s| matches!(s, Seg::Line { a, b, .. } if a.distance(*b) > 1e-9))
             .collect();
         Profile { outer: ProfileLoop { segs }, holes: vec![] }
     };
@@ -3201,6 +3203,9 @@ fn turned(kind: &ShapeKind, cutting: bool, flip_revolve: bool, len: f64, span: S
         _ => {}
     }
     Ok(Some((match *kind {
+        ShapeKind::Cone { r0, .. } if cutting && r0 <= 0.0 => {
+            return Err(Fail::D(Diag::error("E0905", "a cone cut into a face needs an opening there: d1 (at the face) is 0", span).fix("give d1 the opening's diameter; d2 (the far end) may be 0 for a pointed pit")));
+        }
         ShapeKind::Cone { r0, r1 } if cutting => poly(&[(0.0, -len, "floor"), (r1, -len, "side"), (r0, 0.0, "rim"), (r0, MARGIN, "opening"), (0.0, MARGIN, "axis")]),
         ShapeKind::Cone { r0, r1 } => poly(&[(0.0, 0.0, "bottom"), (r0, 0.0, "side"), (r1, len, "top"), (0.0, len, "axis")]),
         ShapeKind::Hole { .. } if !cutting => {

@@ -1346,10 +1346,9 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
             let d2 = a.req_len("d2", Some(1))?;
             let h = a.len("h", Some(2))?.or(a.len("depth", None)?);
             a.finish(&["d1", "d2", "h", "depth"])?;
-            if d1 <= 0.0 || d2 <= 0.0 {
-                return Err(Fail::D(
-                    Diag::warning("E0905", "a cone with a pointed tip (diameter 0) is not built yet", s).fix("give the tip a small flat, e.g. d2: 0.5"),
-                ));
+            // One end may come to a point (diameter 0): a pointed tip.
+            if d1 < 0.0 || d2 < 0.0 || (d1 == 0.0 && d2 == 0.0) {
+                return Err(err("E0905", "a cone needs a positive diameter at one end at least (the other may be 0 for a point)", s));
             }
             Shape { kind: ShapeKind::Cone { r0: d1 / 2.0, r1: d2 / 2.0 }, h, desc: format!("cone d{}/{}{}", trim(d1), trim(d2), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()) }
         }
