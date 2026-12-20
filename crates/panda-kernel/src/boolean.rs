@@ -45,16 +45,16 @@ pub fn boolean_strict(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelErro
     boolean_with(a, b, op, false)
 }
 
-/// The operand `boolean` runs on in place of `b`: `b` with a coaxial side a hair (within the
+/// The operand `boolean` runs on in place of `b`: `b` with a coaxial side or concentric ball a hair (within the
 /// kernel's resolution, `tol::LINEAR`) off one of `a`'s snapped onto it (`snap`). The result
 /// is the boolean of `a` and this body exactly.
 pub fn boolean_operand(a: &Body, b: &Body) -> Body {
-    crate::snap::coaxial_cylinders(a, b).unwrap_or_else(|| b.clone())
+    crate::snap::snapped(a, b).unwrap_or_else(|| b.clone())
 }
 
 fn boolean_with(a: &Body, b: &Body, op: BoolOp, shells: bool) -> Result<Body, KernelError> {
     // Coaxial sides a hair apart in radius: snapped to one radius, they coincide exactly.
-    let snapped = crate::snap::coaxial_cylinders(a, b);
+    let snapped = crate::snap::snapped(a, b);
     let b0 = snapped.as_ref().unwrap_or(b);
     run_on(a, b0, op, shells).or_else(|e| {
         // Faces a hair apart: snapped to exact coincidence, contact or a clear gap.
