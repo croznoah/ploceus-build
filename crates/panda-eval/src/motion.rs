@@ -80,6 +80,34 @@ pub fn world_pose(joints: &[Joint], part: &str, values: &std::collections::HashM
 }
 
 /// Descendant joints (and their carried parts) mounted `on` `part`, recursively.
+/// The joints `f` follows, nearest first, up to and including `root`'s part (a gear train:
+/// `c gear b`, `b gear a` gives `[b, a]` for root `a`); none if it does not lead to `root`.
+pub fn follow_chain<'a>(joints: &'a [Joint], f: &Joint, root: &str) -> Option<Vec<&'a Joint>> {
+    let mut out: Vec<&Joint> = Vec::new();
+    let mut at = f;
+    for _ in 0..32 {
+        let (leader, _) = at.follows.as_ref()?;
+        let l = joints.iter().find(|x| x.part == *leader)?;
+        out.push(l);
+        if l.part == root {
+            return Some(out);
+        }
+        at = l;
+    }
+    None
+}
+
+/// The value of follower `f` when `root` (at the end of its chain) is at `v`.
+pub fn chained_value(joints: &[Joint], f: &Joint, root: &str, v: f64) -> f64 {
+    let Some(chain) = follow_chain(joints, f, root) else { return f.follower_value(v) };
+    // From the root down: each joint's value from its leader's.
+    let mut x = v;
+    for l in chain.iter().rev().skip(1) {
+        x = l.follower_value(x);
+    }
+    f.follower_value(x)
+}
+
 fn descendants(joints: &[Joint], part: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut stack = vec![part.to_string()];
@@ -712,10 +740,9 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
         let followers: Vec<(&Joint, f64, Body, Option<crate::checks::Bvh>, usize)> = joints
             .iter()
             .filter_map(|f| {
-                let (leader, ratio) = f.follows.as_ref()?;
-                if *leader != j.part {
-                    return None;
-                }
+                let (_, ratio) = f.follows.as_ref()?;
+                // Followers of followers too (a gear train), each at its chained pose.
+                follow_chain(joints, f, &j.part)?;
                 let &fi = ev.part_index.get(&f.part)?;
                 let mut fb = ev.parts.get(fi)?.body.clone()?;
                 let mut f_carried = false;
@@ -832,25 +859,36 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
         }
         // Check each coupled follower at its synchronized pose (`v * ratio`) against the leader
         // and against all stationary parts.
+        let follower_pose = |fj: &Joint, v: f64| fj.pose(chained_value(joints, fj, &j.part, v));
         for (fj, _ratio, fbody, fb_bvh_owned, fi) in &followers {
             let fb_bvh = fb_bvh_owned.as_ref().or_else(|| part_bvhs[*fi].as_ref());
+            // What it follows: the driving joint itself, or (down a gear train) another follower.
+            let leader_name = fj.follows.as_ref().map_or(j.part.clone(), |f| f.0.clone());
+            let up = followers.iter().find(|x| x.0.part == leader_name && leader_name != j.part);
+            let (lbody, lbvh, lname) = match up {
+                Some((lj, _, lb, lbo, li)) => (lb, lbo.as_ref().or_else(|| part_bvhs[*li].as_ref()), lj.part.clone()),
+                None => (&body, body_bvh, j.part.clone()),
+            };
             let mut open_leader: Option<(usize, usize, f64, Vec3, f64, String)> = None;
             let mut runs_leader: Vec<(usize, usize, f64, Vec3, f64, String)> = Vec::new();
             for (k, &v) in vals.iter().enumerate() {
-                let pose_l = j.pose(v);
-                let pose_f = fj.pose(fj.follower_value(v));
-                if let (Some(ba), Some(bb)) = (body_bvh, fb_bvh)
+                let pose_l = match up {
+                    Some((lj, ..)) => follower_pose(lj, v),
+                    None => j.pose(v),
+                };
+                let pose_f = follower_pose(fj, v);
+                if let (Some(ba), Some(bb)) = (lbvh, fb_bvh)
                     && !crate::checks::meshes_may_overlap_posed(ba, &pose_l, bb, &pose_f)
                 {
                     runs_leader.extend(open_leader.take());
                     continue;
                 }
-                let moved_l = body.placed(&pose_l);
+                let moved_l = lbody.placed(&pose_l);
                 let moved_f = fbody.placed(&pose_f);
                 match overlap_moving(&moved_l, &moved_f, j) {
                     Some((vol, c, thin, common)) => {
                         let worse = open_leader.as_ref().is_none_or(|o| vol > o.2);
-                        let at = if worse { contacts(&common, &moved_l, &moved_f, &j.part, &fj.part) } else { String::new() };
+                        let at = if worse { contacts(&common, &moved_l, &moved_f, &lname, &fj.part) } else { String::new() };
                         open_leader = Some(match open_leader {
                             None => (k, k, vol, c, thin, at),
                             Some((a, _, w, wc, t, wat)) => (a, k, w.max(vol), if worse { c } else { wc }, t.max(thin), if worse { at } else { wat }),
@@ -860,14 +898,15 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
                 }
             }
             runs_leader.extend(open_leader);
+            let fname = if lname == j.part { fj.part.clone() } else { format!("{} (turned by {})", fj.part, lname) };
             for (ka, kb, w, c, thin, at) in runs_leader {
-                hits.push((fj.part.clone(), vals[ka], vals[kb], w, c, thin, at));
+                hits.push((fname.clone(), vals[ka], vals[kb], w, c, thin, at));
             }
             for (name, ob, ob_bvh) in &others {
                 let mut open_f: Option<(usize, usize, f64, Vec3, f64, String)> = None;
                 let mut runs_f: Vec<(usize, usize, f64, Vec3, f64, String)> = Vec::new();
                 for (k, &v) in vals.iter().enumerate() {
-                    let pose_f = fj.pose(fj.follower_value(v));
+                    let pose_f = follower_pose(fj, v);
                     if let (Some(ba), Some(bb)) = (fb_bvh, *ob_bvh)
                         && !crate::checks::meshes_may_overlap_posed(ba, &pose_f, bb, &Frame::WORLD)
                     {

@@ -69,7 +69,8 @@ assembly {
   pcb on box.posts.top              // its flat underside down on those faces
   align pcb.mount to box.pilots     // its holes on the axes of those
   mate lid.plate to box.rim         // the faces that touch, facing each other
-  mate lid.top to box.top           // faces named that point the same way: flush (turns it over if needed)
+  mate lid.top to box.top           // faces that point the same way: the part is turned over so they touch
+  align lid.top to box.top          // faces in one plane, facing the same way (flush)
 }
 ```
 

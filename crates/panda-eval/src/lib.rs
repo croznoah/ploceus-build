@@ -208,6 +208,13 @@ impl PartModel {
     /// Move the whole part (its body and everything placed on it) by `f`.
     pub(crate) fn place(&mut self, f: &Frame) {
         self.body = self.body.take().map(|b| b.placed(f));
+        // Each feature's box in the digest, where it went (the box around its moved corners).
+        for r in &mut self.features {
+            if let Some((lo, hi)) = r.extent {
+                let corners = (0..8).map(|k| f.to_world(panda_geom::v3(if k & 1 == 0 { lo.x } else { hi.x }, if k & 2 == 0 { lo.y } else { hi.y }, if k & 4 == 0 { lo.z } else { hi.z })));
+                r.extent = Some(corners.fold((panda_geom::v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), panda_geom::v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY)), |(a, b), p| (a.min(p), b.max(p))));
+            }
+        }
         for fi in &mut self.feats {
             for i in &mut fi.instances {
                 i.frame = f.compose(&i.frame);

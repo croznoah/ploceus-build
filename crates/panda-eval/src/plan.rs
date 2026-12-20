@@ -20,6 +20,7 @@ use panda_geom::{Vec3, v3};
 use panda_lang::ast::{Arg, ExprKind};
 use panda_lang::units::trim;
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 fn r2(x: f64) -> f64 {
@@ -187,6 +188,12 @@ pub(crate) struct Stop {
 /// How far `m` (moved by `p`) can slide along `d` before it runs into any of `obs`; infinite
 /// if it never does (it is out that way).
 pub(crate) fn free_run(m: &Solid, p: &Pose, obs: &[&Solid], d: Vec3) -> Stop {
+    free_run_w(m, p, obs, d, &AtomicU64::new(0))
+}
+
+/// `free_run`, adding the rays it casts to `work`.
+fn free_run_w(m: &Solid, p: &Pose, obs: &[&Solid], d: Vec3, work: &AtomicU64) -> Stop {
+    let mut rays = 0u64;
     let mut best = Stop { t: f64::INFINITY, what: None, own: None };
     let mbox = m.posed_box(p);
     let dl = mtv(&p.r, -d);
@@ -197,6 +204,7 @@ pub(crate) fn free_run(m: &Solid, p: &Pose, obs: &[&Solid], d: Vec3) -> Stop {
             if !reaches(w, d, obox, best.t) {
                 continue;
             }
+            rays += 1;
             if let Some((t, tri)) = o.bvh.first_hit_where(w, d, 1e-7, best.t, |tri| o.normals[tri].dot(d) < 0.0) {
                 best = Stop { t, what: Some((o.tri_feature[tri].clone(), w + d * t)), own: Some(m.tri_feature[m.sample_tri[si]].clone()) };
             }
@@ -206,12 +214,14 @@ pub(crate) fn free_run(m: &Solid, p: &Pose, obs: &[&Solid], d: Vec3) -> Stop {
                 continue;
             }
             let ql = inverse_point(p, *q);
+            rays += 1;
             if let Some((t, tri)) = m.bvh.first_hit_where(ql, dl, 1e-7, best.t, |tri| m.normals[tri].dot(dl) < 0.0) {
                 // The feature of the obstacle the point is on.
                 best = Stop { t, what: nearest_feature(o, *q).map(|f| (f, *q)), own: Some(m.tri_feature[tri].clone()) };
             }
         }
     }
+    work.fetch_add(rays, Ordering::Relaxed);
     best
 }
 
@@ -248,7 +258,14 @@ pub(crate) fn turned(p: &Pose, k: Vec3, pivot: Vec3, angle: f64) -> Pose {
 
 /// How far `m` can turn about the axis through `pivot` along `k`, up to `max` radians, before
 /// it runs into `obs`: tested in chords short enough that no point moves more than 0.5 mm.
-fn free_turn(m: &Solid, p: &Pose, obs: &[&Solid], k: Vec3, pivot: Vec3, max: f64) -> Stop {
+fn free_turn(m: &Solid, p: &Pose, obs: &[&Solid], k: Vec3, pivot: Vec3, max: f64, work: &AtomicU64) -> Stop {
+    let mut rays = 0u64;
+    let stop = free_turn_n(m, p, obs, k, pivot, max, &mut rays);
+    work.fetch_add(rays, Ordering::Relaxed);
+    stop
+}
+
+fn free_turn_n(m: &Solid, p: &Pose, obs: &[&Solid], k: Vec3, pivot: Vec3, max: f64, rays: &mut u64) -> Stop {
     let (blo, bhi) = m.posed_box(p);
     let reach = (0..8)
         .map(|c| v3(if c & 1 == 0 { blo.x } else { bhi.x }, if c & 2 == 0 { blo.y } else { bhi.y }, if c & 4 == 0 { blo.z } else { bhi.z }) - pivot)
@@ -270,7 +287,10 @@ fn free_turn(m: &Solid, p: &Pose, obs: &[&Solid], k: Vec3, pivot: Vec3, max: f64
             if (0..3).any(|a| mbox.0[a] > obox.1[a] + 1e-6 || obox.0[a] > mbox.1[a] + 1e-6) {
                 continue;
             }
-            for s in &m.samples {
+            // Every eighth point first: a turn that is blocked is usually blocked at once, and
+            // a few points find that as surely as all of them.
+            let coarse_first = |n: usize| (0..n).step_by(8).chain((0..n).filter(|i| i % 8 != 0));
+            for s in coarse_first(m.samples.len()).map(|i| &m.samples[i]) {
                 let (a, b) = (prev.point(*s), next.point(*s));
                 let d = b - a;
                 let len = d.length();
@@ -278,11 +298,12 @@ fn free_turn(m: &Solid, p: &Pose, obs: &[&Solid], k: Vec3, pivot: Vec3, max: f64
                     continue;
                 }
                 let dir = d / len;
+                *rays += 1;
                 if let Some((_, tri)) = o.bvh.first_hit_where(a, dir, 1e-7, len, |tri| o.normals[tri].dot(dir) < 0.0) {
                     return Stop { t: step * (i - 1) as f64, what: Some((o.tri_feature[tri].clone(), a)), own: None };
                 }
             }
-            for q in &o.samples {
+            for q in coarse_first(o.samples.len()).map(|i| &o.samples[i]) {
                 if (0..3).any(|a| q[a] < mbox.0[a] - 1e-6 || q[a] > mbox.1[a] + 1e-6) {
                     continue;
                 }
@@ -293,6 +314,7 @@ fn free_turn(m: &Solid, p: &Pose, obs: &[&Solid], k: Vec3, pivot: Vec3, max: f64
                     continue;
                 }
                 let dir = d / len;
+                *rays += 1;
                 if m.bvh.first_hit_where(a, dir, 1e-7, len, |tri| m.normals[tri].dot(dir) < 0.0).is_some() {
                     return Stop { t: step * (i - 1) as f64, what: nearest_feature(o, *q).map(|f| (f, *q)), own: None };
                 }
@@ -339,6 +361,8 @@ impl Move {
         match self {
             Move::Slide { d, s } => format!("{} mm toward {}", trim(r2(*s)), dir_word(-*d)),
             Move::Turn { k, pivot, angle } => format!("turn {} degrees about {} through {}", trim(r2(-angle.to_degrees())), dir_word(*k), pt(*pivot)),
+            // Nothing to pass on the way: it is set on from that side.
+            Move::Out { d, s } if *s < 0.05 => format!("in from {} (set straight on)", dir_word(*d)),
             Move::Out { d, s } => format!("in from {} ({} mm along {})", dir_word(*d), trim(r2(*s)), dir_word(-*d)),
         }
     }
@@ -352,6 +376,8 @@ pub(crate) struct Plan {
     pub out_of_time: bool,
     /// Where it is blocked as assembled: each straight way out and what stops it.
     pub blocked: Vec<(Vec3, Stop)>,
+    /// The work it took, in rays cast (what the budget counts).
+    pub rays: u64,
 }
 
 impl Plan {
@@ -398,9 +424,64 @@ fn key(p: &Pose) -> (i64, i64, i64, [i64; 6]) {
     (q(p.t.x), q(p.t.y), q(p.t.z), [a(p.r[0][0]), a(p.r[0][1]), a(p.r[1][0]), a(p.r[1][1]), a(p.r[2][0]), a(p.r[2][2])])
 }
 
+/// Where along a slide of `s` mm toward `d` the part sits centred in an opening of what is
+/// around it: between two neighbouring corners of the others (along `d`) at least as far apart
+/// as the part is long that way. Stops at evenly spaced places miss a hatch a little wider
+/// than the part; these do not.
+fn opening_stops(m: &Solid, pose: &Pose, obs: &[&Solid], d: Vec3, s: f64) -> Vec<f64> {
+    let (blo, bhi) = m.posed_box(pose);
+    let (lo, hi) = (0..8)
+        .map(|c| v3(if c & 1 == 0 { blo.x } else { bhi.x }, if c & 2 == 0 { blo.y } else { bhi.y }, if c & 4 == 0 { blo.z } else { bhi.z }).dot(d))
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x), h.max(x)));
+    let len = hi - lo;
+    let mut cs: Vec<i64> = obs
+        .iter()
+        .flat_map(|o| o.bvh.m.positions.iter().map(|v| v.dot(d)))
+        .filter(|c| *c > lo - len && *c < hi + s + len)
+        .map(|c| (c / 0.05).round() as i64)
+        .collect();
+    cs.sort_unstable();
+    cs.dedup();
+    let mut out: Vec<f64> = Vec::new();
+    for w in cs.windows(2) {
+        let (a, b) = (w[0] as f64 * 0.05, w[1] as f64 * 0.05);
+        if b - a < len + 0.1 {
+            continue;
+        }
+        let sk = (a + b) / 2.0 - (lo + hi) / 2.0;
+        if sk > 0.2 && sk < s - 0.05 {
+            out.push(sk);
+        }
+    }
+    out.truncate(8);
+    out
+}
+
 /// Find a way for `m` out from among `obs`: up to `depth` moves and then straight out.
+/// Slides alone are searched first (they are cheap to test, and most ways in are slides);
+/// then slides and turns together, in what is left of the budget.
 pub(crate) fn plan(m: &Solid, obs: &[&Solid], depth: usize, budget_ms: f64) -> Plan {
     let t0 = Instant::now();
+    let work = AtomicU64::new(0);
+    let limit = budget_ms * RAYS_PER_MS;
+    let first = plan_with(m, obs, depth, &work, limit * 0.2, false);
+    if first.path.is_some() {
+        return first;
+    }
+    let mut p = plan_with(m, obs, depth, &work, limit, true);
+    p.poses += first.poses;
+    p.ms = t0.elapsed().as_secs_f64() * 1e3;
+    p.rays = work.load(Ordering::Relaxed);
+    p
+}
+
+/// Rays cast per millisecond of budget: about what one core casts against part meshes.
+pub(crate) const RAYS_PER_MS: f64 = 2500.0;
+
+/// The search itself, until `work` (shared by both searches) passes `limit` rays.
+fn plan_with(m: &Solid, obs: &[&Solid], depth: usize, work: &AtomicU64, limit: f64, with_turns: bool) -> Plan {
+    let t0 = Instant::now();
+    let budget_ms = limit / RAYS_PER_MS;
     let ob = union_box(obs);
     // Straight moves: the axes, and the axes of the parts' features.
     let mut dirs: Vec<Vec3> = vec![Vec3::Z, -Vec3::Z, Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y];
@@ -426,6 +507,9 @@ pub(crate) fn plan(m: &Solid, obs: &[&Solid], depth: usize, budget_ms: f64) -> P
             turns.push((a, Some(*p)));
         }
     }
+    if !with_turns {
+        turns.clear();
+    }
     // Turning a round part about its own axis changes nothing: those turns are not tried.
     turns.retain(|t| {
         let (k, q) = line_of(t);
@@ -437,34 +521,30 @@ pub(crate) fn plan(m: &Solid, obs: &[&Solid], depth: usize, budget_ms: f64) -> P
     let mut level: Vec<(Pose, Vec<Move>)> = vec![(start, Vec::new())];
     let mut poses = 0usize;
     let mut blocked: Vec<(Vec3, Stop)> = Vec::new();
-    let over = |t0: &Instant| t0.elapsed().as_secs_f64() * 1e3 > budget_ms;
+    // The budget is counted in rays cast, so the answer does not depend on how busy the
+    // machine is (the same design gives the same verdict); the clock only stops a search
+    // running far over (four times the budget).
+    let over = |t0: &Instant| work.load(Ordering::Relaxed) as f64 > limit || t0.elapsed().as_secs_f64() * 1e3 > 4.0 * budget_ms;
     for lv in 0..=depth {
         let mut next: Vec<(Pose, Vec<Move>)> = Vec::new();
         for (pose, moves) in &level {
             if over(&t0) {
-                return Plan { path: None, poses, ms: t0.elapsed().as_secs_f64() * 1e3, out_of_time: true, blocked };
+                return Plan { path: None, poses, ms: t0.elapsed().as_secs_f64() * 1e3, out_of_time: true, blocked, rays: work.load(Ordering::Relaxed) };
             }
             poses += 1;
             let last = moves.last();
-            let mut runs: Vec<(Vec3, Stop)> = Vec::new();
-            for &d in &dirs {
+            // The straight runs, on all cores (in order, so the answer is the same on one).
+            let todo: Vec<Vec3> = dirs
+                .iter()
+                .copied()
                 // Not straight back the way it came.
-                if let Some(Move::Slide { d: pd, .. }) = last
-                    && pd.dot(d) < -1.0 + 1e-6
-                {
-                    continue;
-                }
-                let tt = Instant::now();
-                let run = free_run(m, pose, obs, d);
-                if std::env::var("PANDA_PLAN_DEBUG").is_ok() {
-                    eprintln!("  run {} {:.2} in {:.1} ms", dir_word(d), run.t, tt.elapsed().as_secs_f64() * 1e3);
-                }
-                if run.t.is_infinite() {
-                    let mut path = moves.clone();
-                    path.push(Move::Out { d, s: clear_after(m.posed_box(pose), ob, d) });
-                    return Plan { path: Some(path), poses, ms: t0.elapsed().as_secs_f64() * 1e3, out_of_time: false, blocked };
-                }
-                runs.push((d, run));
+                .filter(|d| !matches!(last, Some(Move::Slide { d: pd, .. }) if pd.dot(*d) < -1.0 + 1e-6))
+                .collect();
+            let runs: Vec<(Vec3, Stop)> = todo.iter().copied().zip(panda_kernel::par::map(&todo, |&d| free_run_w(m, pose, obs, d, work))).collect();
+            if let Some((d, _)) = runs.iter().find(|(_, r)| r.t.is_infinite()) {
+                let mut path = moves.clone();
+                path.push(Move::Out { d: *d, s: clear_after(m.posed_box(pose), ob, *d) });
+                return Plan { path: Some(path), poses, ms: t0.elapsed().as_secs_f64() * 1e3, out_of_time: false, blocked, rays: work.load(Ordering::Relaxed) };
             }
             if lv == 0 {
                 blocked = runs.clone();
@@ -477,8 +557,10 @@ pub(crate) fn plan(m: &Solid, obs: &[&Solid], depth: usize, budget_ms: f64) -> P
                 if s < 0.2 {
                     continue;
                 }
-                for k in 1..=6 {
-                    let sk = s * k as f64 / 6.0;
+                // With turns: six even stops along the run. Slides alone (the quick first
+                // search): the end of the run and the openings passed on the way.
+                let stops: Vec<f64> = if with_turns { (1..=6).map(|k| s * k as f64 / 6.0).collect() } else { std::iter::once(s).chain(opening_stops(m, pose, obs, d, s)).collect() };
+                for sk in stops {
                     let p2 = Pose { t: pose.t + d * sk, ..*pose };
                     if seen.insert(key(&p2)) {
                         let mut mv2 = moves.clone();
@@ -487,6 +569,8 @@ pub(crate) fn plan(m: &Solid, obs: &[&Solid], depth: usize, budget_ms: f64) -> P
                     }
                 }
             }
+            // The turns, likewise on all cores.
+            let mut tries: Vec<(Vec3, Vec3, f64)> = Vec::new();
             for &(k, at) in &turns {
                 let pivot = at.unwrap_or_else(|| pose.point(m.centre));
                 let (k, pivot) = match at {
@@ -501,11 +585,12 @@ pub(crate) fn plan(m: &Solid, obs: &[&Solid], depth: usize, budget_ms: f64) -> P
                     {
                         continue;
                     }
-                    let tt = Instant::now();
-                    let st = free_turn(m, pose, obs, k, pivot, sg * std::f64::consts::FRAC_PI_2);
-                    if std::env::var("PANDA_PLAN_DEBUG").is_ok() {
-                        eprintln!("  turn {} {:.1} deg in {:.1} ms", dir_word(k), st.t.to_degrees(), tt.elapsed().as_secs_f64() * 1e3);
-                    }
+                    tries.push((k, pivot, sg));
+                }
+            }
+            let turned_runs = panda_kernel::par::map(&tries, |&(k, pivot, sg)| free_turn(m, pose, obs, k, pivot, sg * std::f64::consts::FRAC_PI_2, work));
+            for (&(k, pivot, sg), st) in tries.iter().zip(turned_runs) {
+                {
                     let a = st.t.abs();
                     if a < 3f64.to_radians() {
                         continue;
@@ -532,7 +617,7 @@ pub(crate) fn plan(m: &Solid, obs: &[&Solid], depth: usize, budget_ms: f64) -> P
             break;
         }
     }
-    Plan { path: None, poses, ms: t0.elapsed().as_secs_f64() * 1e3, out_of_time: false, blocked }
+    Plan { path: None, poses, ms: t0.elapsed().as_secs_f64() * 1e3, out_of_time: false, blocked, rays: work.load(Ordering::Relaxed) }
 }
 
 /// The time budget a check gives (`budget: 3 s`), in ms.
@@ -577,9 +662,6 @@ pub(crate) fn check_assembles(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, St
     // Shut inside a sealed hollow of another part: no way in at all.
     if let Some(o) = refs.iter().find(|o| o.sealed_around(m.centre)) {
         return Ok((Some(false), format!("`{first}` is sealed inside `{}`: it sits in a closed hollow of it, with no opening at all. Open the hollow to the outside (a lid, a slot to the edge), or print `{first}` in place", o.name)));
-    }
-    if std::env::var("PANDA_PLAN_DEBUG").is_ok() {
-        eprintln!("PLAN mover {} samples {} tris {}; obstacles {:?}", m.name, m.samples.len(), m.normals.len(), refs.iter().map(|o| (o.samples.len(), o.normals.len())).collect::<Vec<_>>());
     }
     let p = plan(&m, &refs, 4, budget);
     let stats = format!("{} poses in {} ms", p.poses, p.ms.round());

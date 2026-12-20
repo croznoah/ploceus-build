@@ -148,6 +148,9 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
     let mut out: Vec<Step> = Vec::new();
     let mut stuck: Option<String> = None;
     let per_part = (budget / parts.len() as f64).clamp(150.0, 1200.0);
+    // The budget is counted in the planner's work (rays cast), not the clock, so the verdict
+    // does not change with how busy the machine is.
+    let mut spent_ms = 0.0f64;
     loop {
         let movable: Vec<usize> = left.iter().copied().filter(|i| !fixed.contains(i) && Some(*i) != first).collect();
         let present: Vec<&Solid> = left.iter().filter_map(|&i| solids[i].as_ref()).collect();
@@ -183,10 +186,11 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
             }
             let Some(m) = solids[i].as_ref() else { continue };
             let obs: Vec<&Solid> = left.iter().filter(|&&j| j != i).filter_map(|&j| solids[j].as_ref()).collect();
-            if t0.elapsed().as_secs_f64() * 1e3 > budget {
+            if spent_ms > budget {
                 break;
             }
             let p = plan(m, &obs, 3, per_part);
+            spent_ms += p.rays as f64 / crate::plan::RAYS_PER_MS;
             match p.way_in() {
                 Some(w) => {
                     removed = Some((i, w));
@@ -201,7 +205,7 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
                 out.push(Step::Part { i, how });
             }
             None => {
-                let over = t0.elapsed().as_secs_f64() * 1e3 > budget;
+                let over = spent_ms > budget;
                 stuck = Some(format!("{}{}", reasons.join("; "), if over { " (the time budget ran out: try `budget: 8 s`)" } else { "" }));
                 break;
             }

@@ -373,6 +373,44 @@ fn free_motions(f: &dyn Fn(&Pose) -> Vec<f64>, p: &Pose, len: f64) -> Vec<[f64; 
     (0..6).filter(|&k| w[k] < 1e-7 * top).map(|k| std::array::from_fn(|i| v[i][k])).collect()
 }
 
+/// The pure slides within the free motions `free` (combinations with no turn), orthonormal.
+/// Centring a part on a face only ever slides it: a turn left free is kept as built.
+fn slides_within(free: &[[f64; 6]]) -> Vec<[f64; 6]> {
+    let k = free.len();
+    if k == 0 {
+        return Vec::new();
+    }
+    // Null space of the turning parts: W^T W (k x k), padded to 6 with ones.
+    let mut a = [[0.0; 6]; 6];
+    for (i, row) in a.iter_mut().enumerate() {
+        for (j, x) in row.iter_mut().enumerate() {
+            *x = if i < k && j < k { (0..3).map(|r| free[i][r] * free[j][r]).sum() } else if i == j { 1.0 } else { 0.0 };
+        }
+    }
+    let (w, v) = eigen6(&a);
+    let mut out: Vec<[f64; 6]> = Vec::new();
+    for c in 0..6 {
+        if w[c] > 1e-9 || (k..6).any(|i| v[i][c].abs() > 1e-6) {
+            continue;
+        }
+        let mut x: [f64; 6] = std::array::from_fn(|i| (0..k).map(|j| v[j][c] * free[j][i]).sum());
+        for r in 0..3 {
+            x[r] = 0.0;
+        }
+        for o in &out {
+            let d: f64 = (0..6).map(|i| x[i] * o[i]).sum();
+            for i in 0..6 {
+                x[i] -= d * o[i];
+            }
+        }
+        let l = (0..6).map(|i| x[i] * x[i]).sum::<f64>().sqrt();
+        if l > 1e-6 {
+            out.push(std::array::from_fn(|i| x[i] / l));
+        }
+    }
+    out
+}
+
 /// Within the free motions `n`, move to meet the soft goals as well as may be.
 fn soften(hard: &dyn Fn(&Pose) -> Vec<f64>, soft: &dyn Fn(&Pose) -> Vec<f64>, mut p: Pose, n: &[[f64; 6]], len: f64) -> Pose {
     let k = n.len();
@@ -487,6 +525,26 @@ fn planes(ev: &Ev, r: &Ref) -> Vec<Plane> {
             None => out.push(Plane { p: c, n, area, centroid: c, name }),
         }
     }
+    out
+}
+
+/// The flat faces of the feature a reference names, as they are written (`lid.plate.top`,
+/// `lid.plate.side(+x)`), for a fix line when the face named is not one of them.
+fn flat_face_names(ev: &Ev, r: &Ref) -> Vec<String> {
+    let pm = &ev.parts[r.part];
+    let (Some(b), Some(f)) = (&pm.body, &r.feature) else { return Vec::new() };
+    let sel = FaceSel::of(f, None);
+    let mut out: Vec<String> = Vec::new();
+    for (i, face) in b.faces.iter().enumerate() {
+        if !sel.has(&face.tag) || !matches!(b.surface_of(FaceId(i as u32)), Surface::Plane { .. }) {
+            continue;
+        }
+        let name = format!("{}.{}.{}", pm.name, face.tag.feature, face.tag.role);
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out.truncate(8);
     out
 }
 
@@ -806,9 +864,10 @@ fn solve_part(ev: &mut Ev, p: Pending, model: &mut Model) {
         r
     };
     let free = free_motions(&hard, &pose, len);
-    let free_text = describe_free(&free, &pose, len);
+    let mut free_text = describe_free(&free, &pose, len);
     let touches = used.iter().any(|&i| matches!(lines[i].rel, Rel::Touch { .. }));
     let mut settled = String::new();
+    let slides = slides_within(&free);
     if !free.is_empty() && touches {
         let soft = |q: &Pose| {
             let mut r = Vec::new();
@@ -818,7 +877,9 @@ fn solve_part(ev: &mut Ev, p: Pending, model: &mut Model) {
             r
         };
         let before = pose;
-        pose = soften(&hard, &soft, pose, &free, len);
+        pose = soften(&hard, &soft, pose, &slides, len);
+        // Where a free turn's axis runs is said at the pose the part ends at.
+        free_text = describe_free(&free_motions(&hard, &pose, len), &pose, len);
         let names: Vec<String> = used.iter().filter_map(|&i| if let Rel::Touch { b, .. } = &lines[i].rel { Some(format!("`{}`", b.name)) } else { None }).collect();
         let moved = (pose.t - before.t).length() > 1e-6;
         let spins = free_text.contains("turns");
@@ -1122,8 +1183,15 @@ fn read_line(ev: &Ev, mover: usize, c: &Clause, to: Option<&Clause>, span: Span,
                     return Ok(Line { rel: if flush { Rel::Flush { a, b } } else { Rel::Touch { a, b } }, span, text, src: src.to_string() });
                 }
                 if faces_named || c.kw.name == "align" {
-                    let which = if pa.is_empty() { &ra.shown } else { &rb.shown };
-                    return Err(err(format!("`{which}` has no flat face to {} with", c.kw.name), if pa.is_empty() { ea.span } else { eb.span }).fix("name flat faces (`lid.rim.bottom`), or use `align` for holes and pins"));
+                    let (which, r) = if pa.is_empty() { (&ra.shown, &ra) } else { (&rb.shown, &rb) };
+                    // A face name the feature does not have (`front`): say which flat faces it has.
+                    let flat = flat_face_names(ev, r);
+                    let fix = if flat.is_empty() {
+                        "name flat faces (`lid.rim.bottom`), or use `align` for holes and pins".to_string()
+                    } else {
+                        format!("its flat faces are {}", flat.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", "))
+                    };
+                    return Err(err(format!("`{which}` has no flat face to {} with", c.kw.name), if pa.is_empty() { ea.span } else { eb.span }).fix(fix));
                 }
             }
             let (aa, ab) = (axes(ev, &ra), axes(ev, &rb));

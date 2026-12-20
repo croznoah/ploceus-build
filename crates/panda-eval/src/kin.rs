@@ -112,13 +112,16 @@ fn radius_about(ev: &Ev, part: usize, p: Vec3, d: Vec3) -> Option<f64> {
 
 /// Two gears at the right distance whose teeth overlap as built: the smallest turn of the
 /// driven one (degrees, about its axis) after which they do not, if one in a tooth's pitch does.
-fn clashing_phase(ev: &Ev, driven: usize, leader: Option<usize>, j: &Joint, teeth: u32) -> Option<f64> {
+/// `leader_turn`: the leader as it will be once its own advice is taken (turned that far about
+/// its axis), so the advice down a gear train holds when every line of it is taken.
+fn clashing_phase(ev: &Ev, driven: usize, leader: Option<usize>, j: &Joint, teeth: u32, leader_turn: Option<(&Joint, f64)>) -> Option<f64> {
     let (Some(a), Some(b)) = (ev.parts[driven].body.as_ref(), leader.and_then(|l| ev.parts[l].body.as_ref())) else { return None };
     let mp = panda_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 };
     let tb = crate::checks::Bvh::new(panda_kernel::tessellate(b, &mp));
     let ta = crate::checks::Bvh::new(panda_kernel::tessellate(a, &mp));
     let hinge = Joint { kind: JointKind::Hinge, lead: 0.0, ..j.clone() };
-    let clash = |deg: f64| crate::checks::meshes_may_overlap_posed(&ta, &hinge.pose(deg), &tb, &panda_geom::Frame::WORLD);
+    let lpose = leader_turn.map_or(panda_geom::Frame::WORLD, |(lj, t)| Joint { kind: JointKind::Hinge, lead: 0.0, ..lj.clone() }.pose(t));
+    let clash = |deg: f64| crate::checks::meshes_may_overlap_posed(&ta, &hinge.pose(deg), &tb, &lpose);
     if !clash(0.0) {
         return None;
     }
@@ -223,6 +226,8 @@ pub(crate) fn resolve(ev: &mut Ev, file: &File, joints: &mut [Joint]) {
             .find(|s| s.subject.name == name)
             .map_or(Span::default(), |s| s.span)
     };
+    // The turn advised for each gear built tooth on tooth (its teeth into its leader's gaps).
+    let mut advised: Vec<(String, f64)> = Vec::new();
     for k in 0..joints.len() {
         let Some((word, leader)) = joints[k].coupling.clone() else { continue };
         let part = joints[k].part.clone();
@@ -281,7 +286,8 @@ pub(crate) fn resolve(ev: &mut Ev, file: &File, joints: &mut [Joint]) {
                             .path(part.clone())
                             .fix(format!("put `{part}`'s axis at ({}, {}, {}): {} mm from `{leader}`'s", trim(r2(at.x)), trim(r2(at.y)), trim(r2(at.z)), trim(r2(want)))),
                         );
-                    } else if let Some(turn) = clashing_phase(ev, fi, li, &joints[k], z2) {
+                    } else if let Some(turn) = clashing_phase(ev, fi, li, &joints[k], z2, advised.iter().find(|a| a.0 == leader).map(|a| (lj, a.1))) {
+                        advised.push((part.clone(), turn));
                         // At the right distance, but tooth on tooth: turned part of a tooth, they mesh.
                         ev.diags.push(
                             Diag::warning("W0710", format!("`{part}` and `{leader}` are the right distance apart, but as built their teeth run into each other: `{part}` is turned so a tooth meets a tooth"), span)
@@ -418,7 +424,8 @@ pub(crate) fn mechanism(ev: &Ev, joints: &[Joint], spans: &[(String, Span)]) -> 
         if j.follows.is_some() || j.kind == JointKind::Ball {
             continue;
         }
-        let driven: Vec<&Joint> = joints.iter().filter(|x| x.follows.as_ref().is_some_and(|f| f.0 == j.part)).collect();
+        // Everything it drives, down gear trains and belts (`c gear b`, `b gear a`).
+        let driven: Vec<&Joint> = joints.iter().filter(|x| crate::motion::follow_chain(joints, x, &j.part).is_some()).collect();
         if driven.is_empty() && j.kind != JointKind::Screw {
             continue;
         }
@@ -458,7 +465,12 @@ pub(crate) fn mechanism(ev: &Ev, joints: &[Joint], spans: &[(String, Span)]) -> 
                     Some("belt") => "is belted to it",
                     _ => "follows it",
                 };
-                parts.push(format!("`{}` {how} at {} times its motion ({})", f.part, trim((r * 1000.0).round() / 1000.0), if *r < 0.0 { "the other way round" } else { "the same way round" }));
+                let (lead, whose) = match &f.follows {
+                    Some((l, _)) if *l != j.part => (format!(" `{l}`"), format!("`{l}`'s")),
+                    _ => (" it".to_string(), "its".to_string()),
+                };
+                let how = how.replace(" it", &lead);
+                parts.push(format!("`{}` {how} at {} times {whose} motion ({})", f.part, trim((r * 1000.0).round() / 1000.0), if *r < 0.0 { "the other way round" } else { "the same way round" }));
             }
         }
         if let Some(l) = &sw.lock {

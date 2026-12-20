@@ -248,7 +248,9 @@ pub(crate) fn measure(ev: &Ev, args: &[Arg], rss: bool) -> Result<(f64, String),
         // What the length adds to the gap: from `a`'s side the gap closes as `a` grows.
         let len = to_h - from_h;
         let signed = if ci == 0 { -len } else { len };
-        let (tol, how) = tolerance(ev, pm, len, n, base);
+        // A length of nothing (its contact is the face the gap is to: a flat lid on a rim)
+        // is one face, not a size, so it adds no tolerance.
+        let (tol, how) = if len.abs() < 1e-3 { (0.0, "the same face, no size to be off".to_string()) } else { tolerance(ev, pm, len, n, base) };
         terms.push(Term { part: pm.name.clone(), signed, tol, from, to, how });
     }
     let nominal: f64 = terms.iter().map(|t| t.signed).sum();

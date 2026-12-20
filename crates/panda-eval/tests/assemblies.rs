@@ -322,15 +322,17 @@ fn a_stack_up_adds_each_length_s_tolerance_worst_case_and_statistically() {
     no_errors(&m);
     let (w, s) = (check(&m, "stackup(pcb, lid)"), check(&m, "stackup_rss(pcb, lid)"));
     // Gap 30 - 10.6 = 19.4 along +z, through pcb (1.6 bought, ±0.1), box (posts' tops at 9 to
-    // its rim at 30: 21 printed along the layers, ±(0.1 + 0.3% of 21)), lid (0 long, ±0.1).
-    let worst = 0.1 + (0.1 + 0.003 * 21.0) + 0.1;
-    let rss = (0.01f64 + (0.1 + 0.003 * 21.0f64).powi(2) + 0.01).sqrt();
+    // its rim at 30: 21 printed along the layers, ±(0.1 + 0.3% of 21)), lid (0 long: its
+    // underside is both its contact and the gap's face, one face with no size, so ±0).
+    let worst = 0.1 + (0.1 + 0.003 * 21.0);
+    let rss = (0.01f64 + (0.1 + 0.003 * 21.0f64).powi(2)).sqrt();
     assert!((shown_value(w) - (19.4 - worst)).abs() < 2e-3, "{w:?}");
     assert!((shown_value(s) - (19.4 - rss)).abs() < 2e-3, "{s:?}");
     assert_eq!(w.pass, Some(true), "{w:?}");
     assert_eq!(s.pass, Some(true), "{s:?}");
     assert!(w.detail.contains("nominal 19.4 mm along +z") && w.detail.contains("`pcb` -1.6 mm") && w.detail.contains("`box` 21 mm") && w.detail.contains("±0.1 bought"), "{w:?}");
     assert!(w.detail.contains("half a layer") && w.detail.contains("0.3% PLA shrink"), "{w:?}");
+    assert!(w.detail.contains("`lid` 0 mm (its contact to `lid.plate`, the same face, no size to be off)"), "{w:?}");
     // The same chain named in order gives the same answer.
     let m2 = build(&format!("{BOX}{STACK}check stackup(pcb, box, lid) >= 19\n"));
     assert!((shown_value(&m2.checks[0]) - shown_value(w)).abs() < 1e-9, "{:?}", m2.checks);
@@ -390,4 +392,95 @@ fn the_enclosure_example_goes_together_box_first_and_its_board_has_room_over_it(
     let s = check(&m, "stackup(pcb, lid)");
     assert_eq!(s.pass, Some(true), "{s:?}");
     assert!(s.detail.contains("nominal 2.6 mm along +z"), "{s:?}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Found by the verifier: designs an agent would write that went wrong.
+
+#[test]
+fn a_side_face_mate_slides_the_part_into_place_without_turning_it() {
+    // Faces that already face each other: the bracket only slides; the turn about the wall's
+    // normal is left free and kept as built (it was being turned 95 degrees by the centring).
+    let src = "part wall {\n  body = box(100, 10, h: 80)\n}\npart bracket {\n  plate = box(30, 4, h: 40) at {x: 200, y: 50, z: 10}\n  shelf = add box(30, 4, h: 20) on plate.top\n}\nassembly {\n  mate bracket.plate.side(+y) to wall.body.side(-y)\n}\n";
+    let m = build(src);
+    no_errors(&m);
+    let (lo, hi) = bounds(&m, "bracket");
+    assert!(near(lo[0], -15.0) && near(hi[0], 15.0), "{lo:?} {hi:?}");
+    assert!(near(lo[1], -9.0) && near(hi[1], -5.0), "{lo:?} {hi:?}");
+    // The plate's +y side and the shelf's are one face, z 10..70: already centred on the wall's.
+    assert!(near(lo[2], 10.0) && near(hi[2], 70.0), "{lo:?} {hi:?}");
+    let n = note(&m, "mate: `bracket`");
+    assert!(!n.contains("turned"), "{n}");
+    assert!(n.contains("still free: slides along x and z, turns about +y"), "{n}");
+    // The features' boxes in the digest are where the part went, not where it was built.
+    let p = m.parts.iter().find(|p| p.name == "bracket").unwrap();
+    let (flo, fhi) = p.features[0].extent.unwrap();
+    assert!(near(flo.x, -15.0) && near(fhi.y, -5.0) && near(flo.z, 10.0), "{flo:?} {fhi:?}");
+}
+
+const TRAIN: &str = "part a {\n  g = gear(teeth: 20, module: 2, h: 6)\n}\npart b {\n  g = gear(teeth: 30, module: 2, h: 6) at {x: 50, y: 0, z: 0}BSPIN\n}\npart c {\n  g = gear(teeth: 10, module: 2, h: 6) at {x: 90, y: 0, z: 0}\n}\nassembly {\n  a hinge +z at {x: 0, y: 0, z: 0} range [0, 180]\n  b gear a\n  c gear b\n}\n";
+
+#[test]
+fn a_gear_train_turns_each_gear_by_the_teeth_down_the_train() {
+    // a drives b drives c: c turns at -3 times b, which turns at -2/3 times a. Meshed, the
+    // train sweeps without c being treated as standing still against the turning b.
+    let m = build(&TRAIN.replace("BSPIN", " spin 6"));
+    let n = note(&m, "mechanism:");
+    assert!(n.contains("`c` meshes with `b` at -3 times `b`'s motion"), "{n}");
+    assert!(n.contains("`c` ranges 0° to 360°"), "{n}");
+    let big: Vec<_> = m.diags.iter().filter(|d| d.code == "W0570" && d.message.contains("over its whole")).collect();
+    assert!(big.is_empty(), "{big:#?}");
+    let c = m.joints.iter().find(|j| j.part == "c").unwrap();
+    assert!((panda_eval::motion::chained_value(&m.joints, c, "a", 90.0) - 180.0).abs() < 1e-9);
+}
+
+#[test]
+fn gear_train_phase_advice_holds_when_all_of_it_is_taken() {
+    // Built tooth on tooth: b is told to turn 6 degrees; c is judged against b as turned, so
+    // it is not also told to turn (taking both turns would put c tooth on tooth again).
+    let m = build(&TRAIN.replace("BSPIN", ""));
+    let w: Vec<_> = m.diags.iter().filter(|d| d.code == "W0710").collect();
+    assert_eq!(w.len(), 1, "{w:#?}");
+    assert!(w[0].fix.as_deref().unwrap().contains("turn `b` by 6 degrees"), "{:?}", w[0].fix);
+}
+
+#[test]
+fn a_block_under_a_roof_finds_a_hatch_round_a_corner_in_three_moves() {
+    // The hatch is 4 mm wider than the block, off in a corner: slide along x, along y, lift out.
+    let src = "part housing {\n  body = box(60, 60, h: 30)\n  inner = cut box(50, 50, h: 20) at {x: 0, y: 0, z: 5} along +z\n  hatch = cut box(14, 14, h: 10) at {x: 17, y: 17, z: 22} along +z\n}\npart block reference {\n  b = box(10, 10, h: 8) at {x: -15, y: -15, z: 5}\n}\ncheck assembles(block, housing)\n";
+    let m = build(src);
+    let c = check(&m, "assembles(block, housing)");
+    assert_eq!(c.pass, Some(true), "{c:?}");
+    assert!(c.detail.contains("in 3 moves: in from +z"), "{c:?}");
+}
+
+#[test]
+fn a_wheel_on_a_shaft_between_two_cheeks_goes_in_before_the_shaft() {
+    let src = "part frame {\n  base = box(60, 40, h: 4)\n  left = add box(4, 40, h: 40) on base.top at {x: -28, y: 0}\n  right = add box(4, 40, h: 40) on base.top at {x: 28, y: 0}\n  bore = cut hole(d: 8.4) on right.side(+x) at {y: 0, z: 25} through 70\n}\npart wheel {\n  w = cylinder(d: 30, h: 10) at {x: 0, y: 0, z: 25} along +x\n  hub = cut hole(d: 8.2) on w.top through\n}\npart shaft reference {\n  s = cylinder(d: 8, h: 70) at {x: -35, y: 0, z: 25} along +x\n}\ncheck assembly_order()\n";
+    let m = build(src);
+    let c = check(&m, "assembly_order()");
+    assert_eq!(c.pass, Some(true), "{c:?}");
+    assert!(c.detail.starts_with("1. start with `frame`; 2. `wheel`: in from +z") && c.detail.contains("3. `shaft`: in from +x"), "{c:?}");
+}
+
+#[test]
+fn a_stack_up_along_a_shaft_adds_each_part_s_length_from_the_printer() {
+    // Bearing, spacer and gear on a shaft between two cheeks: the gap to the far cheek is
+    // 70 - 7 - 20 - 12 = 31 mm, each printed length ±(0.15 + 0.4% of it) with a 0.6 nozzle in PETG.
+    let src = "printer { nozzle: 0.6 mm, layer: 0.3 mm, material: PETG }\npart frame {\n  base = box(80, 30, h: 4)\n  left = add box(5, 30, h: 30) on base.top at {x: -37.5, y: 0}\n  right = add box(5, 30, h: 30) on base.top at {x: 37.5, y: 0}\n}\npart bearing reference {\n  b = cylinder(d: 22, h: 7) at {x: -35, y: 0, z: 20} along +x\n}\npart spacer {\n  s = tube(od: 12, id: 8.2, h: 20) at {x: -28, y: 0, z: 20} along +x\n}\npart gear1 {\n  g = cylinder(d: 30, h: 12) at {x: -8, y: 0, z: 20} along +x\n}\ncheck stackup(gear1, frame, along: +x) >= 1\n";
+    let m = build(src);
+    let c = &m.checks[0];
+    let tol = |l: f64| 0.15 + 0.004 * l;
+    let worst = tol(12.0) + tol(20.0) + 0.1 + tol(70.0);
+    assert!((shown_value(c) - (31.0 - worst)).abs() < 2e-3, "{c:?}");
+    assert!(c.detail.contains("nominal 31 mm along +x"), "{c:?}");
+}
+
+#[test]
+fn a_face_name_the_feature_does_not_have_is_told_the_faces_it_has() {
+    let src = "part wall {\n  body = box(100, 10, h: 80)\n}\npart bracket {\n  plate = box(30, 4, h: 40) at {x: 200, y: 50, z: 10}\n}\nassembly {\n  mate bracket.plate.front to wall.body.side(-y)\n}\n";
+    let m = build(src);
+    let e = m.diags.iter().find(|d| d.code == "E0710").unwrap_or_else(|| panic!("{:#?}", m.diags));
+    let fix = e.fix.as_deref().unwrap_or("");
+    assert!(fix.contains("`bracket.plate.side(+y)`") && fix.contains("`bracket.plate.top`"), "{fix}");
 }
