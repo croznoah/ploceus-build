@@ -1,0 +1,77 @@
+//! A typical printed bracket: an L section, fixed on the back of its wall, loaded at the tip
+//! of its shelf. Checks the budget, equilibrium, the sharp-corner warning, and prints timing.
+
+use panda_sim::fea::*;
+use panda_sim::tetmesh::{prism_surface, P3};
+use std::time::{Duration, Instant};
+
+fn tris_where(v: &[P3], t: &[[u32; 3]], f: impl Fn(P3) -> bool) -> Vec<u32> {
+    t.iter().enumerate().filter(|(_, tri)| tri.iter().all(|&i| f(v[i as usize]))).map(|(i, _)| i as u32).collect()
+}
+
+fn bracket(options: FeaOptions) -> FeaProblem {
+    // L profile in xy (wall along y at x 0..5, shelf along x at y 0..5), extruded 30 in z
+    let l = [[0.0, 0.0], [40.0, 0.0], [40.0, 5.0], [5.0, 5.0], [5.0, 40.0], [0.0, 40.0]];
+    let (v, t) = prism_surface(&l, 0.0, 30.0);
+    let back = tris_where(&v, &t, |p| p[0] == 0.0);
+    let tip = tris_where(&v, &t, |p| p[0] == 40.0);
+    FeaProblem {
+        vertices: v,
+        triangles: t,
+        material: Elastic::isotropic(3500.0, 0.36, 1240.0),
+        supports: vec![Support::fixed("wall back", back)],
+        loads: vec![Load::force("shelf tip", tip, [0.0, -50.0, 0.0]), Load::gravity([0.0, -1.0, 0.0])],
+        options,
+    }
+}
+
+#[test]
+fn bracket_solves_within_budget() {
+    let p = bracket(FeaOptions::default());
+    let t = Instant::now();
+    let r = solve(&p).unwrap();
+    let el = t.elapsed();
+    for l in r.summary() {
+        eprintln!("  {l}");
+    }
+    eprintln!("  {:?}", r.stats);
+    // budget is honoured up to the last uninterruptible step
+    assert!(el < Duration::from_secs(6), "took {el:?}");
+    // equilibrium: reactions balance load + weight
+    let rsum = r.reactions.iter().fold([0.0; 3], |a, x| [a[0] + x.force[0], a[1] + x.force[1], a[2] + x.force[2]]);
+    for k in 0..3 {
+        assert!((rsum[k] + r.applied_total[k]).abs() < 1e-6 * 50.0, "{rsum:?} vs {:?}", r.applied_total);
+    }
+    // weight = rho V g: V = (40*5 + 35*5) * 30
+    let w = 1240.0e-9 * 9.80665 * 375.0 * 30.0;
+    assert!((r.applied_total[1] + 50.0 + w).abs() < 1e-9 * 50.0, "{:?}", r.applied_total);
+    // the peak is at the sharp inside corner (5, 5, z) or the clamped edge
+    assert!(r.max_von_mises.value > 0.0);
+}
+
+#[test]
+fn sharp_inside_corner_is_flagged_as_singular() {
+    let p = bracket(FeaOptions { budget: Duration::from_secs(60), max_refinements: 4, initial_tets: 3000, ..Default::default() });
+    let r = solve(&p).unwrap();
+    for l in r.summary() {
+        eprintln!("  {l}");
+    }
+    let text = r.summary().join("\n");
+    assert!(r.singular_peak, "{text}");
+    assert!(text.contains("sharp inside edge") && text.contains("fillet"), "{text}");
+    // the peak is at the inside corner line x = y = 5
+    let at = r.max_von_mises.at;
+    assert!((at[0] - 5.0).abs() < 1.0 && (at[1] - 5.0).abs() < 1.0, "{at:?}");
+    // and a finite peak away from it is reported, lower than the corner value
+    let away = r.max_von_mises_away_from_sharp_edges.unwrap();
+    assert!(away.value < r.max_von_mises.value);
+}
+
+#[test]
+fn tiny_budget_returns_partial_result_with_note() {
+    let p = bracket(FeaOptions { budget: Duration::from_millis(1), ..Default::default() });
+    let r = solve(&p).unwrap();
+    assert!(r.budget_exhausted);
+    let text = r.summary().join("\n");
+    assert!(text.contains("budget"), "{text}");
+}

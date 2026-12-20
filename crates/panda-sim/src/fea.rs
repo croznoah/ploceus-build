@@ -1,1 +1,2002 @@
-//! Placeholder: filled in by its workstream.
+//! Linear static finite element analysis on quadratic (10-node) tetrahedra.
+//!
+//! # API
+//!
+//! ```text
+//! let problem = FeaProblem {
+//!     vertices, triangles,               // closed outward triangle surface (kernel tessellation), mm
+//!     material: Elastic::isotropic(2300.0, 0.35, 1240.0),   // E MPa, Poisson, density kg/m^3
+//!     supports: vec![Support::fixed("base", base_tris)],    // sets of input triangle indices
+//!     loads: vec![Load::force("hook", hook_tris, [0.0, 0.0, -20.0]),   // N, spread over the faces
+//!                 Load::pressure("tank", inside_tris, 0.2),            // MPa, pushes into the face
+//!                 Load::point("tip", [x, y, z], [0.0, 0.0, -5.0]),    // N, over a small patch
+//!                 Load::gravity([0.0, 0.0, -1.0])],                    // multiples of g
+//!     options: FeaOptions::default(),    // 2 s budget, automatic size, adaptive refinement
+//! };
+//! let result: FeaResult = solve(&problem)?;   // or FeaError with a fix
+//! result.summary()   // agent-readable lines: peaks with locations, reactions, notes
+//! ```
+//!
+//! Units are mm, N, MPa throughout (displacements in mm, stresses in MPa).
+//!
+//! # Method
+//!
+//! The surface is meshed with [`crate::tetmesh`] at a size chosen from the volume (about
+//! `initial_tets` elements), corner tetrahedra are lifted to 10-node quadratic elements
+//! (straight sides), and the stiffness is assembled in parallel into a 3x3-block sparse
+//! matrix. Supports are nodal projections (fixed = all directions, slide = the face normal,
+//! or chosen directions), so CG solves the constrained system directly. Stresses are
+//! recovered by volume-weighted nodal averaging; the difference between the recovered and raw
+//! element stresses (Zienkiewicz-Zhu) estimates the error per element. While the budget
+//! allows, the size field is lowered where that error is high and the part is re-meshed and
+//! re-solved, until the peak stress settles. A run that hits its budget returns the last
+//! complete result with a note saying what was skipped. A peak that keeps rising under
+//! refinement is reported as a likely sharp inside corner (singular stress), not as a number
+//! to trust.
+//!
+//! Materials: isotropic, or transversely isotropic about any axis (printed parts: the layer
+//! stacking direction is the axis; strength and stiffness across layers differ from along
+//! them). For transversely isotropic materials the result also reports the largest tension
+//! across layers.
+
+use crate::sparse::{self, BlockCsr, CgOptions};
+use crate::tetmesh::{self, MeshError, P3, SizeGrid, TetMesh, TetMeshOptions, add, cross, dist, dot3, norm, scale, sub, unit};
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+/// Standard gravity, m/s^2.
+pub const G0: f64 = 9.80665;
+
+// ---------------------------------------------------------------------------------------
+// Material
+
+/// Linear elastic material. Moduli in MPa, density in kg/m^3.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Elastic {
+    pub kind: ElasticKind,
+    pub density: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ElasticKind {
+    Isotropic { e: f64, nu: f64 },
+    /// Transversely isotropic: isotropic in the plane normal to `axis` (the layer plane of a
+    /// print when `axis` is the build direction).
+    /// - `e_plane`, `nu_plane`: Young's modulus and Poisson's ratio within the plane;
+    /// - `e_axis`: Young's modulus along the axis;
+    /// - `nu_axis_plane`: in-plane contraction from stress along the axis
+    ///   (strain_plane = -nu_axis_plane * stress_axis / e_axis);
+    /// - `g_axis`: shear modulus in planes containing the axis.
+    TransverselyIsotropic { e_plane: f64, nu_plane: f64, e_axis: f64, nu_axis_plane: f64, g_axis: f64, axis: P3 },
+}
+
+impl Elastic {
+    pub fn isotropic(e: f64, nu: f64, density: f64) -> Elastic {
+        Elastic { kind: ElasticKind::Isotropic { e, nu }, density }
+    }
+
+    pub fn transversely_isotropic(e_plane: f64, nu_plane: f64, e_axis: f64, nu_axis_plane: f64, g_axis: f64, axis: P3, density: f64) -> Elastic {
+        Elastic { kind: ElasticKind::TransverselyIsotropic { e_plane, nu_plane, e_axis, nu_axis_plane, g_axis, axis }, density }
+    }
+
+    /// Check the constants describe a stable material; the error says which constant is off.
+    pub fn validate(&self) -> Result<(), String> {
+        match self.kind {
+            ElasticKind::Isotropic { e, nu } => {
+                if !(e > 0.0) {
+                    return Err(format!("Young's modulus must be positive (got {e} MPa)"));
+                }
+                if !(nu > -1.0 && nu < 0.5) {
+                    return Err(format!("Poisson's ratio must be between -1 and 0.5 (got {nu})"));
+                }
+            }
+            ElasticKind::TransverselyIsotropic { e_plane, nu_plane, e_axis, nu_axis_plane, g_axis, axis } => {
+                if !(e_plane > 0.0 && e_axis > 0.0 && g_axis > 0.0) {
+                    return Err("moduli must be positive".into());
+                }
+                if !(nu_plane.abs() < 1.0) {
+                    return Err(format!("in-plane Poisson's ratio must be between -1 and 1 (got {nu_plane})"));
+                }
+                if norm(axis) == 0.0 {
+                    return Err("material axis is zero".into());
+                }
+                let nu_pa = nu_axis_plane * e_plane / e_axis;
+                // positive definiteness of the compliance
+                if !(1.0 - nu_plane * nu_plane - 2.0 * nu_axis_plane * nu_pa - 2.0 * nu_plane * nu_axis_plane * nu_pa > 0.0) || !(nu_axis_plane * nu_pa < 1.0) {
+                    return Err("Poisson's ratios give an unstable material (compliance not positive definite)".into());
+                }
+            }
+        }
+        if !(self.density >= 0.0) {
+            return Err("density must not be negative".into());
+        }
+        Ok(())
+    }
+
+    /// 6x6 stiffness (Voigt order xx, yy, zz, yz, xz, xy; engineering shear strains).
+    pub fn stiffness(&self) -> [[f64; 6]; 6] {
+        match self.kind {
+            ElasticKind::Isotropic { e, nu } => {
+                let l = e * nu / ((1.0 + nu) * (1.0 - 2.0 * nu));
+                let m = e / (2.0 * (1.0 + nu));
+                let mut d = [[0.0; 6]; 6];
+                for i in 0..3 {
+                    for j in 0..3 {
+                        d[i][j] = l;
+                    }
+                    d[i][i] = l + 2.0 * m;
+                    d[i + 3][i + 3] = m;
+                }
+                d
+            }
+            ElasticKind::TransverselyIsotropic { e_plane, nu_plane, e_axis, nu_axis_plane, g_axis, axis } => {
+                // compliance in the local frame (3 = axis)
+                let mut s = [[0.0; 6]; 6];
+                s[0][0] = 1.0 / e_plane;
+                s[1][1] = 1.0 / e_plane;
+                s[2][2] = 1.0 / e_axis;
+                s[0][1] = -nu_plane / e_plane;
+                s[1][0] = s[0][1];
+                s[0][2] = -nu_axis_plane / e_axis;
+                s[2][0] = s[0][2];
+                s[1][2] = s[0][2];
+                s[2][1] = s[0][2];
+                s[3][3] = 1.0 / g_axis;
+                s[4][4] = 1.0 / g_axis;
+                s[5][5] = 2.0 * (1.0 + nu_plane) / e_plane;
+                let dl = invert6(&s).expect("material compliance not invertible");
+                rotate_stiffness(&dl, axis)
+            }
+        }
+    }
+
+    /// The layer axis for transversely isotropic materials.
+    pub fn axis(&self) -> Option<P3> {
+        match self.kind {
+            ElasticKind::TransverselyIsotropic { axis, .. } => Some(unit(axis)),
+            _ => None,
+        }
+    }
+}
+
+const VOIGT: [(usize, usize); 6] = [(0, 0), (1, 1), (2, 2), (1, 2), (0, 2), (0, 1)];
+
+fn voigt_index(i: usize, j: usize) -> usize {
+    match (i.min(j), i.max(j)) {
+        (0, 0) => 0,
+        (1, 1) => 1,
+        (2, 2) => 2,
+        (1, 2) => 3,
+        (0, 2) => 4,
+        _ => 5,
+    }
+}
+
+/// Full 4th-order tensor from Voigt stiffness (engineering shear strain convention).
+fn tensor_of(d: &[[f64; 6]; 6]) -> [[[[f64; 3]; 3]; 3]; 3] {
+    let mut c = [[[[0.0; 3]; 3]; 3]; 3];
+    for i in 0..3 {
+        for j in 0..3 {
+            for k in 0..3 {
+                for l in 0..3 {
+                    c[i][j][k][l] = d[voigt_index(i, j)][voigt_index(k, l)];
+                }
+            }
+        }
+    }
+    c
+}
+
+/// Rotate a stiffness given in a frame whose third axis is `axis` into world axes.
+fn rotate_stiffness(dl: &[[f64; 6]; 6], axis: P3) -> [[f64; 6]; 6] {
+    let e3 = unit(axis);
+    let helper = if e3[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+    let e1 = unit(cross(helper, e3));
+    let e2 = cross(e3, e1);
+    let q = [e1, e2, e3]; // q[a][i] = component i of local axis a
+    let c = tensor_of(dl);
+    // C'_ijkl = q_ai q_bj q_ck q_dl C_abcd, done one index at a time
+    let mut t1 = [[[[0.0; 3]; 3]; 3]; 3];
+    for i in 0..3 { for b in 0..3 { for cc in 0..3 { for d in 0..3 {
+        t1[i][b][cc][d] = (0..3).map(|a| q[a][i] * c[a][b][cc][d]).sum();
+    }}}}
+    let mut t2 = [[[[0.0; 3]; 3]; 3]; 3];
+    for i in 0..3 { for j in 0..3 { for cc in 0..3 { for d in 0..3 {
+        t2[i][j][cc][d] = (0..3).map(|b| q[b][j] * t1[i][b][cc][d]).sum();
+    }}}}
+    let mut t3 = [[[[0.0; 3]; 3]; 3]; 3];
+    for i in 0..3 { for j in 0..3 { for k in 0..3 { for d in 0..3 {
+        t3[i][j][k][d] = (0..3).map(|cc| q[cc][k] * t2[i][j][cc][d]).sum();
+    }}}}
+    let mut out = [[0.0; 6]; 6];
+    for (ii, &(i, j)) in VOIGT.iter().enumerate() {
+        for (kk, &(k, l)) in VOIGT.iter().enumerate() {
+            out[ii][kk] = (0..3).map(|d| q[d][l] * t3[i][j][k][d]).sum();
+        }
+    }
+    out
+}
+
+fn invert6(m: &[[f64; 6]; 6]) -> Option<[[f64; 6]; 6]> {
+    let mut a = *m;
+    let mut inv = [[0.0; 6]; 6];
+    for i in 0..6 {
+        inv[i][i] = 1.0;
+    }
+    for col in 0..6 {
+        let piv = (col..6).max_by(|&x, &y| a[x][col].abs().partial_cmp(&a[y][col].abs()).unwrap())?;
+        if a[piv][col].abs() < 1e-300 {
+            return None;
+        }
+        a.swap(col, piv);
+        inv.swap(col, piv);
+        let p = a[col][col];
+        for j in 0..6 {
+            a[col][j] /= p;
+            inv[col][j] /= p;
+        }
+        for r in 0..6 {
+            if r != col {
+                let f = a[r][col];
+                if f != 0.0 {
+                    for j in 0..6 {
+                        a[r][j] -= f * a[col][j];
+                        inv[r][j] -= f * inv[col][j];
+                    }
+                }
+            }
+        }
+    }
+    Some(inv)
+}
+
+// ---------------------------------------------------------------------------------------
+// Problem description
+
+/// How a support holds its faces.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SupportKind {
+    /// No movement at all (glued, clamped, bolted flat).
+    Fixed,
+    /// Held against the face normal, free to slide along the face (a symmetry plane, a part
+    /// resting on a smooth surface that it presses into).
+    Slide,
+    /// Held along the given world directions only.
+    Directions(Vec<P3>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Support {
+    pub name: String,
+    /// Indices into `FeaProblem::triangles`.
+    pub triangles: Vec<u32>,
+    pub kind: SupportKind,
+}
+
+impl Support {
+    pub fn fixed(name: &str, triangles: Vec<u32>) -> Support {
+        Support { name: name.into(), triangles, kind: SupportKind::Fixed }
+    }
+    pub fn slide(name: &str, triangles: Vec<u32>) -> Support {
+        Support { name: name.into(), triangles, kind: SupportKind::Slide }
+    }
+    pub fn directions(name: &str, triangles: Vec<u32>, dirs: Vec<P3>) -> Support {
+        Support { name: name.into(), triangles, kind: SupportKind::Directions(dirs) }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Load {
+    /// Total force (N) spread evenly over the faces (as a uniform traction).
+    Force { name: String, triangles: Vec<u32>, force: P3 },
+    /// Pressure (MPa) pushing into the faces (along minus the outward normal).
+    Pressure { name: String, triangles: Vec<u32>, pressure: f64 },
+    /// Force (N) at a point on the surface, spread over the surface within `radius` mm
+    /// (default: about one element), so it does not make a singular spike.
+    Point { name: String, point: P3, force: P3, radius: Option<f64> },
+    /// Self weight: acceleration in multiples of standard gravity (e.g. [0, 0, -1]).
+    Gravity { g: P3 },
+}
+
+impl Load {
+    pub fn force(name: &str, triangles: Vec<u32>, force: P3) -> Load {
+        Load::Force { name: name.into(), triangles, force }
+    }
+    pub fn pressure(name: &str, triangles: Vec<u32>, pressure: f64) -> Load {
+        Load::Pressure { name: name.into(), triangles, pressure }
+    }
+    pub fn point(name: &str, point: P3, force: P3) -> Load {
+        Load::Point { name: name.into(), point, force, radius: None }
+    }
+    pub fn gravity(g: P3) -> Load {
+        Load::Gravity { g }
+    }
+    fn name(&self) -> &str {
+        match self {
+            Load::Force { name, .. } | Load::Pressure { name, .. } | Load::Point { name, .. } => name,
+            Load::Gravity { .. } => "gravity",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FeaOptions {
+    /// Wall-clock budget for meshing, solving and refinement together.
+    pub budget: Duration,
+    /// Element size in mm. None = chosen from the volume to give about `initial_tets`.
+    pub size: Option<f64>,
+    pub initial_tets: usize,
+    /// Re-mesh where the estimated error is high until the peak settles (or the budget ends).
+    pub adaptive: bool,
+    pub max_refinements: usize,
+    /// Stop refining when the peak von Mises stress changes less than this (relative).
+    pub peak_tolerance: f64,
+    /// Worker threads (0 = all cores).
+    pub threads: usize,
+    /// Relative residual for the linear solver.
+    pub solver_tolerance: f64,
+    /// Refuse above this many tetrahedra.
+    pub max_tets: usize,
+}
+
+impl Default for FeaOptions {
+    fn default() -> Self {
+        FeaOptions {
+            budget: Duration::from_secs(2),
+            size: None,
+            initial_tets: 6000,
+            adaptive: true,
+            max_refinements: 4,
+            peak_tolerance: 0.03,
+            threads: 0,
+            solver_tolerance: 1e-8,
+            max_tets: 400_000,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FeaProblem {
+    pub vertices: Vec<P3>,
+    pub triangles: Vec<[u32; 3]>,
+    pub material: Elastic,
+    pub supports: Vec<Support>,
+    pub loads: Vec<Load>,
+    pub options: FeaOptions,
+}
+
+/// Why a problem could not be solved, each with what to change.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FeaError {
+    Mesh(MeshError),
+    Material(String),
+    NoSupports,
+    NoLoads,
+    /// A support or load names no faces (empty set, or indices out of range).
+    EmptySet { name: String },
+    /// The supports leave rigid motions free; each entry describes one ("slide along x").
+    NotHeld { free: Vec<String> },
+}
+
+impl std::fmt::Display for FeaError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            FeaError::Mesh(e) => write!(f, "meshing failed: {e}"),
+            FeaError::Material(m) => write!(f, "material: {m}"),
+            FeaError::NoSupports => write!(f, "nothing holds the part: add a support (fixed or slide) on the faces it is held by"),
+            FeaError::NoLoads => write!(f, "no loads: add a force, pressure, point load or gravity"),
+            FeaError::EmptySet { name } => write!(f, "'{name}' names no faces of the part"),
+            FeaError::NotHeld { free } => write!(f, "the supports leave the part free to move ({}); add a support that stops it", free.join(", ")),
+        }
+    }
+}
+
+impl From<MeshError> for FeaError {
+    fn from(e: MeshError) -> Self {
+        FeaError::Mesh(e)
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Quadratic mesh
+
+/// Local edge (corner pair) of each mid-side node 4..9.
+pub const TET10_EDGES: [(usize, usize); 6] = [(0, 1), (1, 2), (0, 2), (0, 3), (1, 3), (2, 3)];
+
+/// A quadratic boundary face: corners 0..3 then mid-sides (0,1), (1,2), (2,0).
+#[derive(Clone, Copy, Debug)]
+pub struct Face6 {
+    pub v: [u32; 6],
+    pub source_tri: u32,
+}
+
+/// 10-node tetrahedral mesh with straight sides.
+#[derive(Clone, Debug)]
+pub struct QuadMesh {
+    pub nodes: Vec<P3>,
+    pub tets: Vec<[u32; 10]>,
+    pub boundary: Vec<Face6>,
+    /// Number of corner nodes (they come first).
+    pub corners: usize,
+}
+
+impl QuadMesh {
+    /// Lift a linear mesh to quadratic and order nodes along a space-filling curve.
+    pub fn from_linear(m: &TetMesh) -> QuadMesh {
+        let mut nodes = m.points.clone();
+        let corners = nodes.len();
+        let mut emap: HashMap<(u32, u32), u32> = HashMap::with_capacity(m.tets.len() * 2);
+        let mut midnode = |a: u32, b: u32, nodes: &mut Vec<P3>| -> u32 {
+            let k = (a.min(b), a.max(b));
+            *emap.entry(k).or_insert_with(|| {
+                nodes.push(tetmesh::mid(nodes[a as usize], nodes[b as usize]));
+                (nodes.len() - 1) as u32
+            })
+        };
+        let mut tets = Vec::with_capacity(m.tets.len());
+        for t in &m.tets {
+            let mut q = [0u32; 10];
+            q[..4].copy_from_slice(t);
+            for (k, &(a, b)) in TET10_EDGES.iter().enumerate() {
+                q[4 + k] = midnode(t[a], t[b], &mut nodes);
+            }
+            tets.push(q);
+        }
+        let boundary = m
+            .boundary
+            .iter()
+            .map(|f| {
+                let [a, b, c] = f.v;
+                Face6 { v: [a, b, c, midnode(a, b, &mut nodes), midnode(b, c, &mut nodes), midnode(c, a, &mut nodes)], source_tri: f.source_tri }
+            })
+            .collect();
+        let mut qm = QuadMesh { nodes, tets, boundary, corners };
+        qm.reorder();
+        qm
+    }
+
+    /// Renumber nodes in Morton order for cache locality (corners stay first).
+    fn reorder(&mut self) {
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for p in &self.nodes {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        let s = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]).max(1e-12);
+        let spread = |mut x: u64| {
+            x &= 0x1fffff;
+            x = (x | x << 32) & 0x1f00000000ffff;
+            x = (x | x << 16) & 0x1f0000ff0000ff;
+            x = (x | x << 8) & 0x100f00f00f00f00f;
+            x = (x | x << 4) & 0x10c30c30c30c30c3;
+            x = (x | x << 2) & 0x1249249249249249;
+            x
+        };
+        let code = |p: P3| {
+            let q = |k: usize| (((p[k] - lo[k]) / s).clamp(0.0, 1.0) * 2097151.0) as u64;
+            spread(q(0)) | spread(q(1)) << 1 | spread(q(2)) << 2
+        };
+        let mut order: Vec<u32> = (0..self.nodes.len() as u32).collect();
+        order.sort_by_cached_key(|&i| code(self.nodes[i as usize]));
+        let mut newid = vec![0u32; self.nodes.len()];
+        for (n, &o) in order.iter().enumerate() {
+            newid[o as usize] = n as u32;
+        }
+        self.nodes = order.iter().map(|&o| self.nodes[o as usize]).collect();
+        for t in &mut self.tets {
+            for v in t.iter_mut() {
+                *v = newid[*v as usize];
+            }
+        }
+        for f in &mut self.boundary {
+            for v in f.v.iter_mut() {
+                *v = newid[*v as usize];
+            }
+        }
+        // sort elements by their first node too
+        self.tets.sort_by_key(|t| t[0]);
+        self.corners = usize::MAX; // corners no longer contiguous after reordering
+    }
+
+    pub fn corner_points(&self, t: usize) -> [P3; 4] {
+        let q = &self.tets[t];
+        [self.nodes[q[0] as usize], self.nodes[q[1] as usize], self.nodes[q[2] as usize], self.nodes[q[3] as usize]]
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Element routines
+
+/// Gradients of the barycentric coordinates and the volume of a linear tet.
+pub fn bary_gradients(p: &[P3; 4]) -> ([P3; 4], f64) {
+    let a = sub(p[1], p[0]);
+    let b = sub(p[2], p[0]);
+    let c = sub(p[3], p[0]);
+    let det = dot3(a, cross(b, c));
+    let inv = 1.0 / det;
+    let g1 = scale(cross(b, c), inv);
+    let g2 = scale(cross(c, a), inv);
+    let g3 = scale(cross(a, b), inv);
+    let g0 = scale(add(add(g1, g2), g3), -1.0);
+    ([g0, g1, g2, g3], det / 6.0)
+}
+
+/// Gradients of the 10 quadratic shape functions at barycentric point `l`.
+#[inline]
+pub fn shape_gradients(gl: &[P3; 4], l: [f64; 4]) -> [P3; 10] {
+    let mut g = [[0.0; 3]; 10];
+    for i in 0..4 {
+        g[i] = scale(gl[i], 4.0 * l[i] - 1.0);
+    }
+    for (k, &(i, j)) in TET10_EDGES.iter().enumerate() {
+        g[4 + k] = scale(add(scale(gl[j], l[i]), scale(gl[i], l[j])), 4.0);
+    }
+    g
+}
+
+/// Values of the 10 quadratic shape functions at barycentric point `l`.
+#[inline]
+pub fn shape_values(l: [f64; 4]) -> [f64; 10] {
+    let mut n = [0.0; 10];
+    for i in 0..4 {
+        n[i] = l[i] * (2.0 * l[i] - 1.0);
+    }
+    for (k, &(i, j)) in TET10_EDGES.iter().enumerate() {
+        n[4 + k] = 4.0 * l[i] * l[j];
+    }
+    n
+}
+
+/// 4-point degree-2 rule (exact for the stiffness of straight-sided quadratic tets).
+pub const GAUSS4: [[f64; 4]; 4] = {
+    let a = 0.585_410_196_624_968_5;
+    let b = 0.138_196_601_125_010_5;
+    [[a, b, b, b], [b, a, b, b], [b, b, a, b], [b, b, b, a]]
+};
+
+/// 11-point degree-4 rule (Keast), weights sum to 1.
+pub const GAUSS11: [([f64; 4], f64); 11] = {
+    let w0 = -0.013_155_555_555_555_6 * 6.0;
+    let w1 = 0.007_622_222_222_222_22 * 6.0;
+    let w2 = 0.024_888_888_888_888_9 * 6.0;
+    let a1 = 0.071_428_571_428_571_4;
+    let b1 = 0.785_714_285_714_285_7;
+    let a2 = 0.399_403_576_166_799_2;
+    let b2 = 0.100_596_423_833_200_8;
+    [
+        ([0.25, 0.25, 0.25, 0.25], w0),
+        ([b1, a1, a1, a1], w1),
+        ([a1, b1, a1, a1], w1),
+        ([a1, a1, b1, a1], w1),
+        ([a1, a1, a1, b1], w1),
+        ([a2, a2, b2, b2], w2),
+        ([a2, b2, a2, b2], w2),
+        ([a2, b2, b2, a2], w2),
+        ([b2, a2, a2, b2], w2),
+        ([b2, a2, b2, a2], w2),
+        ([b2, b2, a2, a2], w2),
+    ]
+};
+
+/// Element stiffness as 3x3 blocks, `k[a * 10 + b]`, for constitutive tensor `c`.
+pub fn tet10_stiffness(p: &[P3; 4], c: &[[[[f64; 3]; 3]; 3]; 3]) -> Box<[[f64; 9]; 100]> {
+    let (gl, vol) = bary_gradients(p);
+    let mut k = Box::new([[0.0; 9]; 100]);
+    let w = vol * 0.25;
+    for l in GAUSS4.iter() {
+        let g = shape_gradients(&gl, *l);
+        // cg[b][i][j][k'] = sum_l C_ijkl g_b,l   -> we need A_ab[i][k] = sum_jl g_a,j C_ijkl g_b,l
+        let mut cg = [[[[0.0; 3]; 3]; 3]; 10];
+        for b in 0..10 {
+            let gb = g[b];
+            for i in 0..3 {
+                for j in 0..3 {
+                    for kk in 0..3 {
+                        let cc = &c[i][j][kk];
+                        cg[b][i][j][kk] = cc[0] * gb[0] + cc[1] * gb[1] + cc[2] * gb[2];
+                    }
+                }
+            }
+        }
+        for a in 0..10 {
+            let ga = g[a];
+            for b in a..10 {
+                let blk = &mut k[a * 10 + b];
+                let m = &cg[b];
+                for i in 0..3 {
+                    for kk in 0..3 {
+                        blk[i * 3 + kk] += w * (ga[0] * m[i][0][kk] + ga[1] * m[i][1][kk] + ga[2] * m[i][2][kk]);
+                    }
+                }
+            }
+        }
+    }
+    for a in 0..10 {
+        for b in 0..a {
+            let src = k[b * 10 + a];
+            k[a * 10 + b] = [src[0], src[3], src[6], src[1], src[4], src[7], src[2], src[5], src[8]];
+        }
+    }
+    k
+}
+
+/// Strain (Voigt, engineering shear) at barycentric point `l` from nodal displacements.
+pub fn strain_at(gl: &[P3; 4], l: [f64; 4], u: &[P3; 10]) -> [f64; 6] {
+    let g = shape_gradients(gl, l);
+    let mut h = [[0.0; 3]; 3]; // du_i/dx_j
+    for a in 0..10 {
+        for i in 0..3 {
+            for j in 0..3 {
+                h[i][j] += u[a][i] * g[a][j];
+            }
+        }
+    }
+    [h[0][0], h[1][1], h[2][2], h[1][2] + h[2][1], h[0][2] + h[2][0], h[0][1] + h[1][0]]
+}
+
+pub fn mat6_vec(d: &[[f64; 6]; 6], e: &[f64; 6]) -> [f64; 6] {
+    let mut s = [0.0; 6];
+    for i in 0..6 {
+        s[i] = (0..6).map(|j| d[i][j] * e[j]).sum();
+    }
+    s
+}
+
+pub fn von_mises(s: &[f64; 6]) -> f64 {
+    let (a, b, c) = (s[0] - s[1], s[1] - s[2], s[2] - s[0]);
+    (0.5 * (a * a + b * b + c * c) + 3.0 * (s[3] * s[3] + s[4] * s[4] + s[5] * s[5])).sqrt()
+}
+
+/// Principal stresses (descending) of a Voigt stress.
+pub fn principal(s: &[f64; 6]) -> [f64; 3] {
+    let (vals, _) = sym_eigen(3, &[s[0], s[5], s[4], s[5], s[1], s[3], s[4], s[3], s[2]]);
+    [vals[2], vals[1], vals[0]]
+}
+
+/// Symmetric eigen decomposition (cyclic Jacobi) of an n x n row-major matrix. Eigenvalues
+/// ascending; `vecs[k]` is the k-th eigenvector.
+pub fn sym_eigen(n: usize, m: &[f64]) -> (Vec<f64>, Vec<Vec<f64>>) {
+    let mut a = m.to_vec();
+    let mut v = vec![0.0; n * n];
+    for i in 0..n {
+        v[i * n + i] = 1.0;
+    }
+    for _sweep in 0..60 {
+        let off: f64 = (0..n).flat_map(|i| (0..n).filter(move |&j| j != i).map(move |j| (i, j))).map(|(i, j)| a[i * n + j] * a[i * n + j]).sum();
+        let diag: f64 = (0..n).map(|i| a[i * n + i] * a[i * n + i]).sum();
+        if off <= 1e-30 * diag.max(1e-300) {
+            break;
+        }
+        for p in 0..n {
+            for q in p + 1..n {
+                let apq = a[p * n + q];
+                if apq.abs() < 1e-300 {
+                    continue;
+                }
+                let theta = (a[q * n + q] - a[p * n + p]) / (2.0 * apq);
+                let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
+                let t = if theta == 0.0 { 1.0 } else { t };
+                let c = 1.0 / (t * t + 1.0).sqrt();
+                let s = t * c;
+                for k in 0..n {
+                    let akp = a[k * n + p];
+                    let akq = a[k * n + q];
+                    a[k * n + p] = c * akp - s * akq;
+                    a[k * n + q] = s * akp + c * akq;
+                }
+                for k in 0..n {
+                    let apk = a[p * n + k];
+                    let aqk = a[q * n + k];
+                    a[p * n + k] = c * apk - s * aqk;
+                    a[q * n + k] = s * apk + c * aqk;
+                }
+                for k in 0..n {
+                    let vkp = v[k * n + p];
+                    let vkq = v[k * n + q];
+                    v[k * n + p] = c * vkp - s * vkq;
+                    v[k * n + q] = s * vkp + c * vkq;
+                }
+            }
+        }
+    }
+    let mut idx: Vec<usize> = (0..n).collect();
+    idx.sort_by(|&x, &y| a[x * n + x].partial_cmp(&a[y * n + y]).unwrap());
+    let vals = idx.iter().map(|&k| a[k * n + k]).collect();
+    let vecs = idx.iter().map(|&k| (0..n).map(|i| v[i * n + k]).collect()).collect();
+    (vals, vecs)
+}
+
+// ---------------------------------------------------------------------------------------
+// Model: mesh + constraints + assembled system (shared with buckling)
+
+pub(crate) struct Model {
+    pub mesh: QuadMesh,
+    pub d: [[f64; 6]; 6],
+    pub c: [[[[f64; 3]; 3]; 3]; 3],
+    /// Node projector onto free directions.
+    pub proj: Vec<[f64; 9]>,
+    /// Support index owning each constrained node (usize::MAX = free).
+    pub node_support: Vec<usize>,
+    /// Per constrained node: (support, held direction) pairs, for splitting reactions.
+    pub node_dirs: Vec<Vec<(usize, P3)>>,
+    pub f: Vec<f64>,
+    /// Projected stiffness (constrained directions replaced by a scaled identity).
+    pub k: BlockCsr,
+    /// Original rows of constrained nodes: (node, row blocks as (col, block)).
+    pub k_rows: Vec<(u32, Vec<(u32, [f64; 9])>)>,
+    pub threads: usize,
+    pub applied_total: P3,
+}
+
+fn node_elements(mesh: &QuadMesh) -> (Vec<usize>, Vec<u32>) {
+    let n = mesh.nodes.len();
+    let mut cnt = vec![0usize; n + 1];
+    for t in &mesh.tets {
+        for &v in t {
+            cnt[v as usize + 1] += 1;
+        }
+    }
+    for i in 0..n {
+        cnt[i + 1] += cnt[i];
+    }
+    let mut fill = cnt.clone();
+    let mut list = vec![0u32; cnt[n]];
+    for (e, t) in mesh.tets.iter().enumerate() {
+        for &v in t {
+            list[fill[v as usize]] = e as u32;
+            fill[v as usize] += 1;
+        }
+    }
+    (cnt, list)
+}
+
+/// Assemble a block matrix from element blocks computed by `elem(e) -> 100 blocks`,
+/// in parallel by row ranges.
+pub(crate) fn assemble<F>(mesh: &QuadMesh, threads: usize, elem: F) -> BlockCsr
+where
+    F: Fn(usize) -> Box<[[f64; 9]; 100]> + Sync,
+{
+    let n = mesh.nodes.len();
+    let (ptr, list) = node_elements(mesh);
+    // pattern
+    let adj: Vec<Vec<u32>> = (0..n)
+        .map(|i| {
+            let mut v: Vec<u32> = list[ptr[i]..ptr[i + 1]].iter().flat_map(|&e| mesh.tets[e as usize].iter().copied()).collect();
+            v.sort_unstable();
+            v.dedup();
+            v
+        })
+        .collect();
+    let mut k = BlockCsr::from_adjacency(&adj);
+    drop(adj);
+    let nt = sparse::threads_for(n, threads).max(1);
+    // split rows by non-zeros
+    let mut bounds = vec![0usize];
+    for t in 1..nt {
+        let target = k.nnz_blocks() * t / nt;
+        let r = k.row_ptr.partition_point(|&x| x < target).min(n);
+        bounds.push(r.max(*bounds.last().unwrap()));
+    }
+    bounds.push(n);
+    let row_ptr = k.row_ptr.clone();
+    let cols = k.cols.clone();
+    let mut rest: &mut [[f64; 9]] = &mut k.vals;
+    let mut chunks = Vec::new();
+    for t in 0..nt {
+        let (r0, r1) = (bounds[t], bounds[t + 1]);
+        let len = row_ptr[r1] - row_ptr[r0];
+        let (a, b) = rest.split_at_mut(len);
+        chunks.push((r0, r1, a));
+        rest = b;
+    }
+    std::thread::scope(|s| {
+        for (r0, r1, vals) in chunks {
+            let (ptr, list, row_ptr, cols, elem) = (&ptr, &list, &row_ptr, &cols, &elem);
+            s.spawn(move || {
+                let base = row_ptr[r0];
+                let mut elems: Vec<u32> = list[ptr[r0]..ptr[r1]].to_vec();
+                elems.sort_unstable();
+                elems.dedup();
+                for e in elems {
+                    let t = &mesh.tets[e as usize];
+                    let ke = elem(e as usize);
+                    for a in 0..10 {
+                        let i = t[a] as usize;
+                        if i < r0 || i >= r1 {
+                            continue;
+                        }
+                        let (lo, hi) = (row_ptr[i], row_ptr[i + 1]);
+                        for b in 0..10 {
+                            let j = t[b];
+                            let pos = lo + cols[lo..hi].binary_search(&j).unwrap();
+                            let dst = &mut vals[pos - base];
+                            let src = &ke[a * 10 + b];
+                            for q in 0..9 {
+                                dst[q] += src[q];
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    });
+    k
+}
+
+/// Uniform traction on a straight 6-node face: corners get nothing, mid-sides A/3 each.
+fn add_traction(f: &mut [f64], face: &Face6, nodes: &[P3], t: P3) {
+    let (a, b, c) = (nodes[face.v[0] as usize], nodes[face.v[1] as usize], nodes[face.v[2] as usize]);
+    let area = 0.5 * norm(cross(sub(b, a), sub(c, a)));
+    for k in 3..6 {
+        let n = face.v[k] as usize;
+        for d in 0..3 {
+            f[3 * n + d] += t[d] * area / 3.0;
+        }
+    }
+}
+
+fn face_area_normal(face: &Face6, nodes: &[P3]) -> (f64, P3, P3) {
+    let (a, b, c) = (nodes[face.v[0] as usize], nodes[face.v[1] as usize], nodes[face.v[2] as usize]);
+    let cr = cross(sub(b, a), sub(c, a));
+    let l = norm(cr);
+    (0.5 * l, if l > 0.0 { scale(cr, 1.0 / l) } else { cr }, scale(add(add(a, b), c), 1.0 / 3.0))
+}
+
+/// Rigid motions the constraints leave free, described in words.
+fn free_rigid_motions(nodes: &[P3], proj: &[[f64; 9]]) -> Vec<String> {
+    let n = nodes.len();
+    let mut cen = [0.0; 3];
+    for p in nodes {
+        cen = add(cen, *p);
+    }
+    cen = scale(cen, 1.0 / n.max(1) as f64);
+    let mut ext = 0.0f64;
+    for p in nodes {
+        ext = ext.max(dist(*p, cen));
+    }
+    let ext = ext.max(1e-12);
+    // rigid modes at node: translation e_k, rotation about axis e_k through cen (scaled by ext)
+    let mut g = vec![0.0; 36];
+    for (i, p) in nodes.iter().enumerate() {
+        let q = &proj[i];
+        if sparse::is_identity(q) {
+            continue;
+        }
+        let r = scale(sub(*p, cen), 1.0 / ext);
+        let mut modes = [[0.0; 3]; 6];
+        for k in 0..3 {
+            modes[k][k] = 1.0;
+            let mut ax = [0.0; 3];
+            ax[k] = 1.0;
+            modes[3 + k] = cross(ax, r);
+        }
+        // (I - P) applied
+        let cm: Vec<P3> = modes
+            .iter()
+            .map(|m| {
+                let pm = [q[0] * m[0] + q[1] * m[1] + q[2] * m[2], q[3] * m[0] + q[4] * m[1] + q[5] * m[2], q[6] * m[0] + q[7] * m[1] + q[8] * m[2]];
+                sub(*m, pm)
+            })
+            .collect();
+        for a in 0..6 {
+            for b in 0..6 {
+                g[a * 6 + b] += dot3(cm[a], cm[b]);
+            }
+        }
+    }
+    let (vals, vecs) = sym_eigen(6, &g);
+    let top = vals[5].max(1e-300);
+    let names = ["slide along x", "slide along y", "slide along z", "spin about x", "spin about y", "spin about z"];
+    let mut out = Vec::new();
+    for k in 0..6 {
+        if vals[k] <= 1e-9 * top || vals[5] <= 0.0 {
+            let v = &vecs[k];
+            let (mut bi, mut bv) = (0, 0.0);
+            for (i, x) in v.iter().enumerate() {
+                if x.abs() > bv {
+                    bv = x.abs();
+                    bi = i;
+                }
+            }
+            if !out.contains(&names[bi].to_string()) {
+                out.push(names[bi].to_string());
+            }
+        }
+    }
+    if vals[5] <= 0.0 {
+        return names.iter().map(|s| s.to_string()).collect();
+    }
+    out
+}
+
+pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid) -> Result<(Model, TetMesh), FeaError> {
+    problem.material.validate().map_err(FeaError::Material)?;
+    if problem.supports.is_empty() {
+        return Err(FeaError::NoSupports);
+    }
+    if problem.loads.is_empty() {
+        return Err(FeaError::NoLoads);
+    }
+    let ntri = problem.triangles.len();
+    for s in &problem.supports {
+        if s.triangles.is_empty() || s.triangles.iter().any(|&t| t as usize >= ntri) {
+            return Err(FeaError::EmptySet { name: s.name.clone() });
+        }
+    }
+    for l in &problem.loads {
+        if let Load::Force { name, triangles, .. } | Load::Pressure { name, triangles, .. } = l {
+            if triangles.is_empty() || triangles.iter().any(|&t| t as usize >= ntri) {
+                return Err(FeaError::EmptySet { name: name.clone() });
+            }
+        }
+    }
+    let lin = tetmesh::tetrahedralize(&problem.vertices, &problem.triangles, size, &TetMeshOptions { max_tets: problem.options.max_tets, ..Default::default() })?;
+    let mesh = QuadMesh::from_linear(&lin);
+    let n = mesh.nodes.len();
+    let d = problem.material.stiffness();
+    let c = tensor_of(&d);
+    let threads = problem.options.threads;
+
+    // triangle -> list of support / load ids
+    let mut tri_support: Vec<Vec<usize>> = vec![Vec::new(); ntri];
+    for (si, s) in problem.supports.iter().enumerate() {
+        for &t in &s.triangles {
+            tri_support[t as usize].push(si);
+        }
+    }
+    // constraints: accumulate direction outer products per node
+    let mut cdir: Vec<[f64; 9]> = vec![[0.0; 9]; n];
+    let mut node_support = vec![usize::MAX; n];
+    let mut node_dirs: Vec<Vec<(usize, P3)>> = vec![Vec::new(); n];
+    let mut support_faces = vec![0usize; problem.supports.len()];
+    for face in &mesh.boundary {
+        let (_, nrm, _) = face_area_normal(face, &mesh.nodes);
+        for &si in &tri_support[face.source_tri as usize] {
+            support_faces[si] += 1;
+            let dirs: Vec<P3> = match &problem.supports[si].kind {
+                SupportKind::Fixed => vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+                SupportKind::Slide => vec![nrm],
+                SupportKind::Directions(ds) => ds.iter().map(|d| unit(*d)).collect(),
+            };
+            for &v in &face.v {
+                let v = v as usize;
+                if node_support[v] == usize::MAX {
+                    node_support[v] = si;
+                }
+                for dd in &dirs {
+                    node_dirs[v].push((si, *dd));
+                    for a in 0..3 {
+                        for b in 0..3 {
+                            cdir[v][a * 3 + b] += dd[a] * dd[b];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (si, &cnt) in support_faces.iter().enumerate() {
+        if cnt == 0 {
+            return Err(FeaError::EmptySet { name: problem.supports[si].name.clone() });
+        }
+    }
+    let mut proj = vec![[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]; n];
+    for v in 0..n {
+        if node_support[v] == usize::MAX {
+            continue;
+        }
+        let (vals, vecs) = sym_eigen(3, &cdir[v]);
+        let top = vals[2].max(1e-300);
+        let mut p = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        for k in 0..3 {
+            // directions with a meaningful share of the constraint are held
+            if vals[k] > 1e-3 * top {
+                let e = &vecs[k];
+                for a in 0..3 {
+                    for b in 0..3 {
+                        p[a * 3 + b] -= e[a] * e[b];
+                    }
+                }
+            }
+        }
+        // clean tiny values
+        for x in p.iter_mut() {
+            if x.abs() < 1e-14 {
+                *x = 0.0;
+            }
+        }
+        proj[v] = p;
+    }
+    let free = free_rigid_motions(&mesh.nodes, &proj);
+    if !free.is_empty() {
+        return Err(FeaError::NotHeld { free });
+    }
+
+    // loads
+    let mut f = vec![0.0; 3 * n];
+    let mut applied_total = [0.0; 3];
+    let mut tri_loads: Vec<Vec<usize>> = vec![Vec::new(); ntri];
+    for (li, l) in problem.loads.iter().enumerate() {
+        if let Load::Force { triangles, .. } | Load::Pressure { triangles, .. } = l {
+            for &t in triangles {
+                tri_loads[t as usize].push(li);
+            }
+        }
+    }
+    let mut load_area = vec![0.0; problem.loads.len()];
+    for face in &mesh.boundary {
+        let (a, _, _) = face_area_normal(face, &mesh.nodes);
+        for &li in &tri_loads[face.source_tri as usize] {
+            load_area[li] += a;
+        }
+    }
+    for (li, l) in problem.loads.iter().enumerate() {
+        match l {
+            Load::Force { name, force, .. } => {
+                if load_area[li] <= 0.0 {
+                    return Err(FeaError::EmptySet { name: name.clone() });
+                }
+                let t = scale(*force, 1.0 / load_area[li]);
+                for face in &mesh.boundary {
+                    if tri_loads[face.source_tri as usize].contains(&li) {
+                        add_traction(&mut f, face, &mesh.nodes, t);
+                    }
+                }
+                applied_total = add(applied_total, *force);
+            }
+            Load::Pressure { name, pressure, .. } => {
+                if load_area[li] <= 0.0 {
+                    return Err(FeaError::EmptySet { name: name.clone() });
+                }
+                for face in &mesh.boundary {
+                    if tri_loads[face.source_tri as usize].contains(&li) {
+                        let (a, nrm, _) = face_area_normal(face, &mesh.nodes);
+                        let t = scale(nrm, -pressure);
+                        add_traction(&mut f, face, &mesh.nodes, t);
+                        applied_total = add(applied_total, scale(t, a));
+                    }
+                }
+            }
+            Load::Point { point, force, radius, .. } => {
+                // spread over boundary faces near the point
+                let mut best = (f64::INFINITY, 0usize);
+                let mut faces: Vec<(usize, f64, f64)> = Vec::new(); // (face, area, distance)
+                let mut edge_sum = 0.0;
+                for (fi, face) in mesh.boundary.iter().enumerate() {
+                    let (a, _, cen) = face_area_normal(face, &mesh.nodes);
+                    let d = dist(cen, *point);
+                    if d < best.0 {
+                        best = (d, fi);
+                    }
+                    faces.push((fi, a, d));
+                    edge_sum += a.sqrt();
+                }
+                let h_local = {
+                    let face = &mesh.boundary[best.1];
+                    let (a, _, _) = face_area_normal(face, &mesh.nodes);
+                    (2.0 * a).sqrt().max(edge_sum / faces.len().max(1) as f64 * 0.5)
+                };
+                let r = radius.unwrap_or(1.5 * h_local).max(best.0 + 1e-12);
+                let chosen: Vec<(usize, f64)> = faces.iter().filter(|x| x.2 <= r).map(|x| (x.0, x.1)).collect();
+                let area: f64 = chosen.iter().map(|x| x.1).sum();
+                let t = scale(*force, 1.0 / area);
+                for (fi, _) in chosen {
+                    add_traction(&mut f, &mesh.boundary[fi], &mesh.nodes, t);
+                }
+                applied_total = add(applied_total, *force);
+            }
+            Load::Gravity { g } => {
+                // body force per volume: rho [kg/m^3] * 1e-9 [m^3/mm^3] * g * G0 [m/s^2] = N/mm^3
+                let b = scale(*g, problem.material.density * 1e-9 * G0);
+                for e in 0..mesh.tets.len() {
+                    let p = mesh.corner_points(e);
+                    let vol = tetmesh::tet_volume(p[0], p[1], p[2], p[3]);
+                    let t = &mesh.tets[e];
+                    for a in 0..10 {
+                        let w = if a < 4 { -vol / 20.0 } else { vol / 5.0 };
+                        for dd in 0..3 {
+                            f[3 * t[a] as usize + dd] += w * b[dd];
+                        }
+                    }
+                    applied_total = add(applied_total, scale(b, vol));
+                }
+            }
+        }
+    }
+
+    // stiffness
+    let mut k = assemble(&mesh, threads, |e| tet10_stiffness(&mesh.corner_points(e), &c));
+    let mut k_rows = Vec::new();
+    for v in 0..n {
+        if node_support[v] != usize::MAX {
+            let row: Vec<(u32, [f64; 9])> = (k.row_ptr[v]..k.row_ptr[v + 1]).map(|q| (k.cols[q], k.vals[q])).collect();
+            k_rows.push((v as u32, row));
+        }
+    }
+    let s = k.mean_diag();
+    k.project_scaled(&proj, s);
+    // project the load
+    for v in 0..n {
+        let p = &proj[v];
+        if sparse::is_identity(p) {
+            continue;
+        }
+        let x = [f[3 * v], f[3 * v + 1], f[3 * v + 2]];
+        for a in 0..3 {
+            f[3 * v + a] = p[a * 3] * x[0] + p[a * 3 + 1] * x[1] + p[a * 3 + 2] * x[2];
+        }
+    }
+    Ok((Model { mesh, d, c, proj, node_support, node_dirs, f, k, k_rows, threads, applied_total }, lin))
+}
+
+// ---------------------------------------------------------------------------------------
+// Results
+
+/// A peak value and where it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Peak {
+    pub value: f64,
+    pub at: P3,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reaction {
+    pub support: String,
+    /// Force the support exerts on the part (N).
+    pub force: P3,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct FeaStats {
+    pub tets: usize,
+    pub nodes: usize,
+    pub dofs: usize,
+    pub cg_iterations: usize,
+    pub cg_residual: f64,
+    pub min_dihedral_deg: f64,
+    pub refinements: usize,
+    pub mesh_time: Duration,
+    pub solve_time: Duration,
+    pub total_time: Duration,
+}
+
+#[derive(Clone, Debug)]
+pub struct FeaResult {
+    pub mesh: QuadMesh,
+    /// Displacement per mesh node (mm).
+    pub displacement: Vec<P3>,
+    /// Recovered (nodal-averaged) stress per node, Voigt order xx, yy, zz, yz, xz, xy (MPa).
+    pub stress: Vec<[f64; 6]>,
+    pub von_mises: Vec<f64>,
+    pub max_displacement: Peak,
+    pub max_von_mises: Peak,
+    /// When the peak sits on a sharp inside edge (a singular point), the peak elsewhere; the
+    /// number to compare with a strength. None when the peak is not at such an edge.
+    pub max_von_mises_away_from_sharp_edges: Option<Peak>,
+    /// Largest tensile principal stress.
+    pub max_principal: Peak,
+    /// Most compressive principal stress (negative).
+    pub min_principal: Peak,
+    /// Transversely isotropic materials: largest tension across layers (normal stress along
+    /// the material axis).
+    pub max_layer_tension: Option<Peak>,
+    pub reactions: Vec<Reaction>,
+    /// Sum of all applied loads (N).
+    pub applied_total: P3,
+    /// Estimated relative error of the stress field (energy-like, 0..1).
+    pub error_estimate: f64,
+    /// Relative change of the peak von Mises stress in the last refinement, if any.
+    pub peak_change: Option<f64>,
+    /// The solve converged and (if adaptive) the peak settled within tolerance.
+    pub converged: bool,
+    /// The budget ran out before everything planned was done.
+    pub budget_exhausted: bool,
+    /// The peak keeps rising under refinement (likely a sharp inside corner).
+    pub singular_peak: bool,
+    pub notes: Vec<String>,
+    pub stats: FeaStats,
+    /// Per-element raw stress at the 4 Gauss points (used by buckling and refinement).
+    pub(crate) elem_stress: Vec<[[f64; 6]; 4]>,
+}
+
+fn fmt_p(p: P3) -> String {
+    format!("({:.1}, {:.1}, {:.1})", p[0], p[1], p[2])
+}
+
+impl FeaResult {
+    /// Agent-readable lines for the digest.
+    pub fn summary(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        out.push(format!(
+            "max von Mises stress {:.3} MPa at {}{}",
+            self.max_von_mises.value,
+            fmt_p(self.max_von_mises.at),
+            if self.singular_peak { " (on a sharp inside edge: no finite value, see warning)" } else { "" }
+        ));
+        out.push(format!("max displacement {:.4} mm at {}", self.max_displacement.value, fmt_p(self.max_displacement.at)));
+        out.push(format!(
+            "principal stress: tension {:.3} MPa at {}, compression {:.3} MPa at {}",
+            self.max_principal.value,
+            fmt_p(self.max_principal.at),
+            self.min_principal.value,
+            fmt_p(self.min_principal.at)
+        ));
+        if let Some(lt) = self.max_layer_tension {
+            out.push(format!("max tension across layers {:.3} MPa at {}", lt.value, fmt_p(lt.at)));
+        }
+        for r in &self.reactions {
+            out.push(format!("reaction at {}: ({:.3}, {:.3}, {:.3}) N", r.support, r.force[0], r.force[1], r.force[2]));
+        }
+        out.push(format!(
+            "mesh {} quadratic tets ({} nodes), {} refinement(s), estimated stress error {:.1}%{}, {:.0} ms",
+            self.stats.tets,
+            self.stats.nodes,
+            self.stats.refinements,
+            self.error_estimate * 100.0,
+            match self.peak_change {
+                Some(c) => format!(", peak changed {:.1}% in the last refinement", c * 100.0),
+                None => String::new(),
+            },
+            self.stats.total_time.as_secs_f64() * 1000.0
+        ));
+        out.extend(self.notes.iter().cloned());
+        out
+    }
+
+    /// Locate the element containing p and its barycentric coordinates.
+    fn locate(&self, p: P3) -> Option<(usize, [f64; 4])> {
+        let mut best: Option<(usize, [f64; 4], f64)> = None;
+        for (e, _) in self.mesh.tets.iter().enumerate() {
+            let c = self.mesh.corner_points(e);
+            let (gl, _) = bary_gradients(&c);
+            let mut l = [0.0; 4];
+            for i in 1..4 {
+                l[i] = dot3(gl[i], sub(p, c[0]));
+            }
+            l[0] = 1.0 - l[1] - l[2] - l[3];
+            let m = l.iter().copied().fold(f64::INFINITY, f64::min);
+            if m >= -1e-9 {
+                return Some((e, l));
+            }
+            if best.as_ref().is_none_or(|b| m > b.2) {
+                best = Some((e, l, m));
+            }
+        }
+        best.filter(|b| b.2 > -0.05).map(|b| (b.0, b.1))
+    }
+
+    /// Displacement at any point inside the part (quadratic interpolation).
+    pub fn displacement_at(&self, p: P3) -> Option<P3> {
+        let (e, l) = self.locate(p)?;
+        let n = shape_values(l);
+        let t = &self.mesh.tets[e];
+        let mut u = [0.0; 3];
+        for a in 0..10 {
+            u = add(u, scale(self.displacement[t[a] as usize], n[a]));
+        }
+        Some(u)
+    }
+
+    /// Recovered stress at any point inside the part (quadratic interpolation of nodal values).
+    pub fn stress_at(&self, p: P3) -> Option<[f64; 6]> {
+        let (e, l) = self.locate(p)?;
+        let n = shape_values(l);
+        let t = &self.mesh.tets[e];
+        let mut s = [0.0; 6];
+        for a in 0..10 {
+            for k in 0..6 {
+                s[k] += n[a] * self.stress[t[a] as usize][k];
+            }
+        }
+        Some(s)
+    }
+
+    /// Raw element stress (not averaged) at a point.
+    pub fn element_stress_at(&self, p: P3) -> Option<[f64; 6]> {
+        let (e, l) = self.locate(p)?;
+        Some(stress_at_bary(&self.elem_stress[e], l))
+    }
+}
+
+/// Element stresses at the 4 Gauss points, in parallel.
+fn element_stresses(mesh: &QuadMesh, d: &[[f64; 6]; 6], u: &[P3], threads: usize) -> Vec<[[f64; 6]; 4]> {
+    let ne = mesh.tets.len();
+    let mut out = vec![[[0.0; 6]; 4]; ne];
+    let nt = sparse::threads_for(ne, threads);
+    let chunk = ne.div_ceil(nt.max(1)).max(1);
+    std::thread::scope(|s| {
+        for (ci, part) in out.chunks_mut(chunk).enumerate() {
+            s.spawn(move || {
+                for (k, slot) in part.iter_mut().enumerate() {
+                    let e = ci * chunk + k;
+                    let c = mesh.corner_points(e);
+                    let (gl, _) = bary_gradients(&c);
+                    let t = &mesh.tets[e];
+                    let ue: [P3; 10] = std::array::from_fn(|a| u[t[a] as usize]);
+                    for (g, l) in GAUSS4.iter().enumerate() {
+                        slot[g] = mat6_vec(d, &strain_at(&gl, *l, &ue));
+                    }
+                }
+            });
+        }
+    });
+    out
+}
+
+/// Linear stress field value at a corner/mid node from the Gauss values.
+fn stress_at_bary(gs: &[[f64; 6]; 4], l: [f64; 4]) -> [f64; 6] {
+    let (a, b) = (GAUSS4[0][0], GAUSS4[0][1]);
+    let sum: [f64; 6] = std::array::from_fn(|k| (0..4).map(|j| gs[j][k]).sum());
+    let mut s = [0.0; 6];
+    for i in 0..4 {
+        for k in 0..6 {
+            let corner = (gs[i][k] - b * sum[k]) / (a - b);
+            s[k] += l[i] * corner;
+        }
+    }
+    s
+}
+
+fn node_bary(a: usize) -> [f64; 4] {
+    let mut l = [0.0; 4];
+    if a < 4 {
+        l[a] = 1.0;
+    } else {
+        let (i, j) = TET10_EDGES[a - 4];
+        l[i] = 0.5;
+        l[j] = 0.5;
+    }
+    l
+}
+
+struct Recovered {
+    stress: Vec<[f64; 6]>,
+    elem_err: Vec<f64>,
+    total_err: f64,
+    norm2: f64,
+}
+
+/// Volume-weighted nodal averaging (ZZ recovery) and the per-element error indicator.
+fn recover(mesh: &QuadMesh, es: &[[[f64; 6]; 4]]) -> Recovered {
+    let n = mesh.nodes.len();
+    let mut acc = vec![[0.0; 6]; n];
+    let mut wsum = vec![0.0; n];
+    let vols: Vec<f64> = (0..mesh.tets.len())
+        .map(|e| {
+            let p = mesh.corner_points(e);
+            tetmesh::tet_volume(p[0], p[1], p[2], p[3])
+        })
+        .collect();
+    for (e, t) in mesh.tets.iter().enumerate() {
+        for a in 0..10 {
+            let s = stress_at_bary(&es[e], node_bary(a));
+            let v = t[a] as usize;
+            for k in 0..6 {
+                acc[v][k] += vols[e] * s[k];
+            }
+            wsum[v] += vols[e];
+        }
+    }
+    let stress: Vec<[f64; 6]> = acc.iter().zip(&wsum).map(|(s, w)| s.map(|x| x / w.max(1e-300))).collect();
+    let mut elem_err = vec![0.0; mesh.tets.len()];
+    let mut total = 0.0;
+    let mut norm2 = 0.0;
+    for (e, t) in mesh.tets.iter().enumerate() {
+        let mut err = 0.0;
+        for (g, l) in GAUSS4.iter().enumerate() {
+            let nv = shape_values(*l);
+            let mut srec = [0.0; 6];
+            for a in 0..10 {
+                for k in 0..6 {
+                    srec[k] += nv[a] * stress[t[a] as usize][k];
+                }
+            }
+            let sh = &es[e][g];
+            let mut d2 = 0.0;
+            let mut s2 = 0.0;
+            for k in 0..6 {
+                let w = if k < 3 { 1.0 } else { 2.0 };
+                d2 += w * (srec[k] - sh[k]).powi(2);
+                s2 += w * sh[k] * sh[k];
+            }
+            err += 0.25 * vols[e] * d2;
+            norm2 += 0.25 * vols[e] * s2;
+        }
+        elem_err[e] = err;
+        total += err;
+    }
+    Recovered { stress, elem_err, total_err: total, norm2 }
+}
+
+fn reactions(model: &Model, problem: &FeaProblem, u: &[f64], f_full: &[f64]) -> Vec<Reaction> {
+    let mut out: Vec<Reaction> = problem.supports.iter().map(|s| Reaction { support: s.name.clone(), force: [0.0; 3] }).collect();
+    for (v, row) in &model.k_rows {
+        let v = *v as usize;
+        let mut r = [0.0; 3];
+        for (j, b) in row {
+            let j = *j as usize * 3;
+            for a in 0..3 {
+                r[a] += b[a * 3] * u[j] + b[a * 3 + 1] * u[j + 1] + b[a * 3 + 2] * u[j + 2];
+            }
+        }
+        for a in 0..3 {
+            r[a] -= f_full[3 * v + a];
+        }
+        // only the constrained part is a reaction
+        let p = &model.proj[v];
+        let pr = [p[0] * r[0] + p[1] * r[1] + p[2] * r[2], p[3] * r[0] + p[4] * r[1] + p[5] * r[2], p[6] * r[0] + p[7] * r[1] + p[8] * r[2]];
+        let mut rem = sub(r, pr);
+        // split among the supports at this node by the directions each holds; supports that
+        // hold fewer directions (slides) take their share first
+        let dirs = &model.node_dirs[v];
+        let mut sups: Vec<usize> = dirs.iter().map(|d| d.0).collect();
+        sups.sort_unstable();
+        sups.dedup();
+        sups.sort_by_key(|&si| dirs.iter().filter(|d| d.0 == si).count());
+        for &si in &sups {
+            let mut m = [0.0; 9];
+            for (s2, d) in dirs {
+                if *s2 == si {
+                    for a in 0..3 {
+                        for b in 0..3 {
+                            m[a * 3 + b] += d[a] * d[b];
+                        }
+                    }
+                }
+            }
+            let (vals, vecs) = sym_eigen(3, &m);
+            let top = vals[2].max(1e-300);
+            let mut part = [0.0; 3];
+            for k in 0..3 {
+                if vals[k] > 1e-3 * top {
+                    let e = [vecs[k][0], vecs[k][1], vecs[k][2]];
+                    part = add(part, scale(e, dot3(e, rem)));
+                }
+            }
+            out[si].force = add(out[si].force, part);
+            rem = sub(rem, part);
+        }
+        let si = model.node_support[v];
+        out[si].force = add(out[si].force, rem);
+    }
+    out
+}
+
+/// Automatic element size for about `n` tets in the given volume.
+pub fn auto_size(volume: f64, n: usize) -> f64 {
+    (volume * 6.5 / n.max(1) as f64).cbrt()
+}
+
+fn bbox(v: &[P3]) -> (P3, P3) {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for p in v {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    (lo, hi)
+}
+
+/// Sharp inside (re-entrant) edges of the input surface: where two faces meet at a concave
+/// angle of more than 25 degrees. Stress at such an edge is singular in linear elasticity.
+pub(crate) struct SharpEdges {
+    segs: Vec<(P3, P3)>,
+}
+
+impl SharpEdges {
+    pub(crate) fn find(v: &[P3], t: &[[u32; 3]]) -> SharpEdges {
+        let mut map: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
+        for (i, f) in t.iter().enumerate() {
+            for k in 0..3 {
+                let (a, b) = (f[k], f[(k + 1) % 3]);
+                map.entry((a.min(b), a.max(b))).or_default().push(i);
+            }
+        }
+        let nrm = |f: &[u32; 3]| unit(cross(sub(v[f[1] as usize], v[f[0] as usize]), sub(v[f[2] as usize], v[f[0] as usize])));
+        let mut segs = Vec::new();
+        for (&(a, b), ts) in &map {
+            if ts.len() != 2 {
+                continue;
+            }
+            let (f1, f2) = (&t[ts[0]], &t[ts[1]]);
+            let (n1, n2) = (nrm(f1), nrm(f2));
+            if dot3(n1, n2) > 25f64.to_radians().cos() {
+                continue;
+            }
+            // concave when the far vertex of face 2 is on the outer side of face 1
+            let far = *f2.iter().find(|&&x| x != a && x != b).unwrap();
+            if dot3(n1, sub(v[far as usize], v[a as usize])) > 0.0 {
+                segs.push((v[a as usize], v[b as usize]));
+            }
+        }
+        SharpEdges { segs }
+    }
+
+    pub(crate) fn near(&self, p: P3, r: f64) -> bool {
+        self.segs.iter().any(|&(a, b)| seg_dist(p, a, b) < r)
+    }
+
+    /// Peak von Mises over nodes farther than 2 local element sizes from sharp inside edges.
+    fn peak_away(&self, mesh: &QuadMesh, vm: &[f64], size: &SizeGrid) -> Option<Peak> {
+        if self.segs.is_empty() {
+            return None;
+        }
+        let mut best: Option<Peak> = None;
+        for (i, p) in mesh.nodes.iter().enumerate() {
+            if best.is_some_and(|b| vm[i] <= b.value) {
+                continue;
+            }
+            if self.near(*p, 2.0 * size.at(*p)) {
+                continue;
+            }
+            best = Some(Peak { value: vm[i], at: *p });
+        }
+        best
+    }
+}
+
+fn seg_dist(p: P3, a: P3, b: P3) -> f64 {
+    let ab = sub(b, a);
+    let t = (dot3(sub(p, a), ab) / dot3(ab, ab).max(1e-300)).clamp(0.0, 1.0);
+    dist(p, add(a, scale(ab, t)))
+}
+
+/// One complete static solve on a given size field.
+pub(crate) struct StaticSolve {
+    pub model: Model,
+    pub u: Vec<f64>,
+    pub f_full: Vec<f64>,
+    pub cg: sparse::CgReport,
+    pub mesh_stats: tetmesh::MeshStats,
+    pub mesh_time: Duration,
+    pub solve_time: Duration,
+}
+
+pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<Instant>) -> Result<StaticSolve, FeaError> {
+    let t0 = Instant::now();
+    let (model, lin) = build_model(problem, size)?;
+    let mesh_time = t0.elapsed();
+    let t1 = Instant::now();
+    let dim = 3 * model.mesh.nodes.len();
+    let mut u = vec![0.0; dim];
+    let cg = solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, deadline);
+    let solve_time = t1.elapsed();
+    // unprojected load for reactions: rebuild from f (projected) is lossy, so recompute
+    let f_full = full_load(problem, &model);
+    Ok(StaticSolve { model, u, f_full, cg, mesh_stats: lin.stats, mesh_time, solve_time })
+}
+
+/// Solve K u = f with AMG-preconditioned CG (block-Jacobi CG as a fallback).
+pub(crate) fn solve_system(model: &Model, f: &[f64], u: &mut [f64], tol: f64, deadline: Option<Instant>) -> sparse::CgReport {
+    let t0 = Instant::now();
+    let amg = model.amg();
+    let t1 = Instant::now();
+    let opts = CgOptions { tol, max_iter: 2_000, deadline, threads: model.threads };
+    let rep = sparse::pcg_prec(&model.k, f, u, &|r, z| amg.apply(r, z), &opts);
+    if std::env::var_os("PANDA_SIM_DEBUG").is_some() {
+        eprintln!("amg setup {:?} levels {:?}; pcg {:?} ({} it)", t1 - t0, amg.setup_levels, t1.elapsed(), rep.iterations);
+    }
+    if rep.converged || rep.timed_out {
+        return rep;
+    }
+    let mut r2 = sparse::pcg(&model.k, f, u, &CgOptions { tol, max_iter: 50_000, deadline, threads: model.threads });
+    r2.iterations += rep.iterations;
+    r2
+}
+
+impl Model {
+    pub(crate) fn amg(&self) -> sparse::Amg {
+        let b = sparse::rigid_modes(&self.mesh.nodes, Some(&self.proj));
+        sparse::Amg::new(&self.k, &b, self.threads)
+    }
+}
+
+/// The unprojected load vector (needed for reactions at constrained nodes).
+fn full_load(problem: &FeaProblem, model: &Model) -> Vec<f64> {
+    // Rebuilding the loads is cheap relative to the solve; reuse build logic by a light copy.
+    let mesh = &model.mesh;
+    let n = mesh.nodes.len();
+    let ntri = problem.triangles.len();
+    let mut f = vec![0.0; 3 * n];
+    let mut tri_loads: Vec<Vec<usize>> = vec![Vec::new(); ntri];
+    for (li, l) in problem.loads.iter().enumerate() {
+        if let Load::Force { triangles, .. } | Load::Pressure { triangles, .. } = l {
+            for &t in triangles {
+                tri_loads[t as usize].push(li);
+            }
+        }
+    }
+    let mut load_area = vec![0.0; problem.loads.len()];
+    for face in &mesh.boundary {
+        let (a, _, _) = face_area_normal(face, &mesh.nodes);
+        for &li in &tri_loads[face.source_tri as usize] {
+            load_area[li] += a;
+        }
+    }
+    for (li, l) in problem.loads.iter().enumerate() {
+        match l {
+            Load::Force { force, .. } => {
+                let t = scale(*force, 1.0 / load_area[li]);
+                for face in &mesh.boundary {
+                    if tri_loads[face.source_tri as usize].contains(&li) {
+                        add_traction(&mut f, face, &mesh.nodes, t);
+                    }
+                }
+            }
+            Load::Pressure { pressure, .. } => {
+                for face in &mesh.boundary {
+                    if tri_loads[face.source_tri as usize].contains(&li) {
+                        let (_, nrm, _) = face_area_normal(face, &mesh.nodes);
+                        add_traction(&mut f, face, &mesh.nodes, scale(nrm, -pressure));
+                    }
+                }
+            }
+            Load::Point { point, force, radius, .. } => {
+                let mut best = (f64::INFINITY, 0usize);
+                let mut faces = Vec::new();
+                let mut edge_sum = 0.0;
+                for (fi, face) in mesh.boundary.iter().enumerate() {
+                    let (a, _, cen) = face_area_normal(face, &mesh.nodes);
+                    let d = dist(cen, *point);
+                    if d < best.0 {
+                        best = (d, fi);
+                    }
+                    faces.push((fi, a, d));
+                    edge_sum += a.sqrt();
+                }
+                let h_local = {
+                    let (a, _, _) = face_area_normal(&mesh.boundary[best.1], &mesh.nodes);
+                    (2.0 * a).sqrt().max(edge_sum / faces.len().max(1) as f64 * 0.5)
+                };
+                let r = radius.unwrap_or(1.5 * h_local).max(best.0 + 1e-12);
+                let chosen: Vec<(usize, f64)> = faces.iter().filter(|x| x.2 <= r).map(|x| (x.0, x.1)).collect();
+                let area: f64 = chosen.iter().map(|x| x.1).sum();
+                for (fi, _) in chosen {
+                    add_traction(&mut f, &mesh.boundary[fi], &mesh.nodes, scale(*force, 1.0 / area));
+                }
+            }
+            Load::Gravity { g } => {
+                let b = scale(*g, problem.material.density * 1e-9 * G0);
+                for e in 0..mesh.tets.len() {
+                    let p = mesh.corner_points(e);
+                    let vol = tetmesh::tet_volume(p[0], p[1], p[2], p[3]);
+                    let t = &mesh.tets[e];
+                    for a in 0..10 {
+                        let w = if a < 4 { -vol / 20.0 } else { vol / 5.0 };
+                        for dd in 0..3 {
+                            f[3 * t[a] as usize + dd] += w * b[dd];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    f
+}
+
+fn peaks(mesh: &QuadMesh, u: &[f64], stress: &[[f64; 6]], axis: Option<P3>) -> (Peak, Peak, Peak, Peak, Option<Peak>, Vec<f64>) {
+    let n = mesh.nodes.len();
+    let mut vm = Vec::with_capacity(n);
+    let mut pd = Peak { value: 0.0, at: mesh.nodes[0] };
+    let mut pv = Peak { value: f64::NEG_INFINITY, at: mesh.nodes[0] };
+    let mut p1 = Peak { value: f64::NEG_INFINITY, at: mesh.nodes[0] };
+    let mut p3 = Peak { value: f64::INFINITY, at: mesh.nodes[0] };
+    let mut lt = axis.map(|_| Peak { value: f64::NEG_INFINITY, at: mesh.nodes[0] });
+    for i in 0..n {
+        let d = norm([u[3 * i], u[3 * i + 1], u[3 * i + 2]]);
+        if d > pd.value {
+            pd = Peak { value: d, at: mesh.nodes[i] };
+        }
+        let s = &stress[i];
+        let v = von_mises(s);
+        vm.push(v);
+        if v > pv.value {
+            pv = Peak { value: v, at: mesh.nodes[i] };
+        }
+        let pr = principal(s);
+        if pr[0] > p1.value {
+            p1 = Peak { value: pr[0], at: mesh.nodes[i] };
+        }
+        if pr[2] < p3.value {
+            p3 = Peak { value: pr[2], at: mesh.nodes[i] };
+        }
+        if let (Some(a), Some(l)) = (axis, lt.as_mut()) {
+            // n . sigma . n
+            let sn = [s[0] * a[0] + s[5] * a[1] + s[4] * a[2], s[5] * a[0] + s[1] * a[1] + s[3] * a[2], s[4] * a[0] + s[3] * a[1] + s[2] * a[2]];
+            let val = dot3(sn, a);
+            if val > l.value {
+                *l = Peak { value: val, at: mesh.nodes[i] };
+            }
+        }
+    }
+    (pd, pv, p1, p3, lt, vm)
+}
+
+/// Solve a linear static problem: mesh, assemble, solve, recover stresses, and refine where
+/// the estimated error is high while the budget allows. See the module docs.
+pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
+    let start = Instant::now();
+    let opts = &problem.options;
+    let deadline = start + opts.budget;
+    let (lo, hi) = bbox(&problem.vertices);
+    let volume = tetmesh::enclosed_volume(&problem.vertices, &problem.triangles).abs();
+    let h0 = opts.size.unwrap_or_else(|| auto_size(volume, opts.initial_tets));
+    let longest = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]);
+    let res = ((longest / (h0 * 0.5)).ceil() as usize).clamp(4, 96);
+    let mut size = SizeGrid::uniform(lo, hi, h0, res);
+    let axis = problem.material.axis();
+
+    let mut notes = Vec::new();
+    // (tracked peak, where, raw peak)
+    let mut history: Vec<(f64, P3, f64)> = Vec::new();
+    let mut last_raw_change: Option<f64> = None;
+    let sharp = SharpEdges::find(&problem.vertices, &problem.triangles);
+    let mut best: Option<FeaResult> = None;
+    let mut iteration = 0usize;
+    let mut last_cost = Duration::ZERO;
+    let mut last_tets = 0usize;
+    let mut budget_exhausted = false;
+    let mut mesh_total = Duration::ZERO;
+    let mut solve_total = Duration::ZERO;
+    loop {
+        let it_start = Instant::now();
+        let first = best.is_none();
+        let s = match solve_on(problem, &size, Some(deadline)) {
+            Ok(s) => s,
+            Err(e) => {
+                if first {
+                    return Err(e);
+                }
+                notes.push(format!("note: refinement {} failed ({e}); result is from the previous mesh", iteration));
+                break;
+            }
+        };
+        mesh_total += s.mesh_time;
+        solve_total += s.solve_time;
+        let mesh = &s.model.mesh;
+        let n = mesh.nodes.len();
+        let up: Vec<P3> = (0..n).map(|i| [s.u[3 * i], s.u[3 * i + 1], s.u[3 * i + 2]]).collect();
+        let es = element_stresses(mesh, &s.model.d, &up, s.model.threads);
+        let rec = recover(mesh, &es);
+        let (pd, pv, p1, p3, lt, vm) = peaks(mesh, &s.u, &rec.stress, axis);
+        let away = sharp.peak_away(mesh, &vm, &size);
+        let at_sharp = away.is_some_and(|a| pv.value > 1.15 * a.value);
+        // the peak that should settle: away from sharp inside edges when the overall peak
+        // sits on one
+        let tracked = if at_sharp { away.unwrap() } else { pv };
+        let eta = (rec.total_err / rec.norm2.max(1e-300)).sqrt();
+        let complete = s.cg.converged;
+        if !complete && !first {
+            // a refinement that did not finish is worse than the last complete one
+            budget_exhausted = true;
+            notes.push(format!(
+                "note: budget of {:.1} s ran out during refinement {}; reporting the previous mesh",
+                opts.budget.as_secs_f64(),
+                iteration
+            ));
+            break;
+        }
+        let peak_change = history.last().map(|&(prev, _, _)| (tracked.value - prev).abs() / tracked.value.abs().max(1e-300));
+        let raw_change = history.last().map(|&(_, _, prev)| (pv.value - prev) / prev.abs().max(1e-300));
+        history.push((tracked.value, tracked.at, pv.value));
+        let reactions = reactions(&s.model, problem, &s.u, &s.f_full);
+        let stats = FeaStats {
+            tets: mesh.tets.len(),
+            nodes: n,
+            dofs: 3 * n,
+            cg_iterations: s.cg.iterations,
+            cg_residual: s.cg.rel_residual,
+            min_dihedral_deg: s.mesh_stats.min_dihedral_deg,
+            refinements: iteration,
+            mesh_time: mesh_total,
+            solve_time: solve_total,
+            total_time: start.elapsed(),
+        };
+        let result = FeaResult {
+            mesh: s.model.mesh.clone(),
+            displacement: up,
+            stress: rec.stress.clone(),
+            von_mises: vm,
+            max_displacement: pd,
+            max_von_mises: pv,
+            max_von_mises_away_from_sharp_edges: if at_sharp { away } else { None },
+            max_principal: p1,
+            min_principal: p3,
+            max_layer_tension: lt,
+            reactions,
+            applied_total: s.model.applied_total,
+            error_estimate: eta,
+            peak_change,
+            converged: false,
+            budget_exhausted: false,
+            singular_peak: at_sharp,
+            notes: Vec::new(),
+            stats,
+            elem_stress: es.clone(),
+        };
+        if !complete {
+            // first solve itself ran out of budget: partial result
+            budget_exhausted = true;
+            notes.push(format!(
+                "warning: solver stopped at the {:.1} s budget before converging (residual {:.1e}); displacements and stresses are approximate, raise the budget or use a coarser size",
+                opts.budget.as_secs_f64(),
+                s.cg.rel_residual
+            ));
+            best = Some(result);
+            break;
+        }
+        best = Some(result);
+        last_raw_change = raw_change;
+        last_cost = it_start.elapsed();
+        last_tets = mesh.tets.len();
+
+        // stop?
+        if !opts.adaptive {
+            break;
+        }
+        if let Some(c) = peak_change
+            && c <= opts.peak_tolerance
+        {
+            break;
+        }
+        if iteration >= opts.max_refinements {
+            break;
+        }
+        // refine: mark the elements carrying half of the estimated error (Doerfler), halve
+        // their size; elements at sharp inside edges are refined once at most (their error
+        // never goes away: the stress there is singular)
+        let ne = mesh.tets.len();
+        let mut order: Vec<usize> = (0..ne).collect();
+        order.sort_by(|&a, &b| rec.elem_err[b].partial_cmp(&rec.elem_err[a]).unwrap());
+        let mut new_size = size.clone();
+        let mut refined = 0usize;
+        let mut acc = 0.0;
+        for &e in &order {
+            if acc >= 0.5 * rec.total_err {
+                break;
+            }
+            acc += rec.elem_err[e];
+            let p = mesh.corner_points(e);
+            let c = scale(add(add(p[0], p[1]), add(p[2], p[3])), 0.25);
+            let he = (0..4).flat_map(|i| (i + 1..4).map(move |j| (i, j))).map(|(i, j)| dist(p[i], p[j])).sum::<f64>() / 6.0;
+            if iteration > 0 && sharp.near(c, 1.5 * he) {
+                continue;
+            }
+            new_size.refine_ball(c, he, he * 0.55);
+            refined += 1;
+        }
+        // the peak region (away from sharp inside edges) always gets finer
+        {
+            let at = away.map(|a| a.at).unwrap_or(pv.at);
+            let hp = size.at(at);
+            new_size.refine_ball(at, 1.5 * hp, 0.6 * hp);
+        }
+        new_size.limit_gradation(0.35);
+        if refined == 0 && peak_change.is_none() && eta < 0.02 {
+            break;
+        }
+        // predicted cost of the next round: grows with the element count
+        let est_tets = estimate_next(&size, &new_size, last_tets);
+        let predicted = last_cost.mul_f64((est_tets as f64 / last_tets.max(1) as f64).powf(1.2));
+        if Instant::now() + predicted > deadline {
+            budget_exhausted = true;
+            notes.push(format!(
+                "note: stopped refining to stay inside the {:.1} s budget (next mesh ~{} tets would take ~{:.1} s); peak stress may still change",
+                opts.budget.as_secs_f64(),
+                est_tets,
+                predicted.as_secs_f64()
+            ));
+            break;
+        }
+        size = new_size;
+        iteration += 1;
+    }
+    let mut result = best.expect("at least one solve");
+    // convergence and singularity judgement
+    let settled = result.peak_change.is_some_and(|c| c <= opts.peak_tolerance);
+    result.converged = result.stats.cg_residual <= opts.solver_tolerance * 1.0001 && (!opts.adaptive || settled || result.error_estimate < 0.02);
+    if result.singular_peak {
+        let away = result.max_von_mises_away_from_sharp_edges.unwrap();
+        notes.push(format!(
+            "warning: the peak von Mises stress {:.3} MPa at {} is on a sharp inside edge, where stress has no finite value (it grows as the mesh is refined{}). Round that edge with a fillet. Away from sharp inside edges the peak is {:.3} MPa at {}",
+            result.max_von_mises.value,
+            fmt_p(result.max_von_mises.at),
+            match last_raw_change {
+                Some(c) => format!(": {:+.0}% in the last refinement", c * 100.0),
+                None => String::new(),
+            },
+            away.value,
+            fmt_p(away.at)
+        ));
+    }
+    if opts.adaptive && !settled && !budget_exhausted && !result.singular_peak && result.stats.refinements >= opts.max_refinements {
+        notes.push(format!("note: peak stress still changed {:.1}% at the last of {} refinements", result.peak_change.unwrap_or(0.0) * 100.0, opts.max_refinements));
+    }
+    if result.stats.min_dihedral_deg < 1.0 {
+        notes.push(format!("note: mesh has very flat elements (min dihedral {:.2} deg); results are still valid but the solve was slower", result.stats.min_dihedral_deg));
+    }
+    // equilibrium check: reactions balance loads
+    let rsum = result.reactions.iter().fold([0.0; 3], |a, r| add(a, r.force));
+    let imbalance = norm(add(rsum, result.applied_total)) / norm(result.applied_total).max(1e-300);
+    if imbalance > 1e-3 && result.stats.cg_residual <= opts.solver_tolerance * 10.0 {
+        notes.push(format!("warning: reactions do not balance the loads ({:.2}% off)", imbalance * 100.0));
+    }
+    result.budget_exhausted = budget_exhausted;
+    result.notes = notes;
+    result.stats.total_time = start.elapsed();
+    Ok(result)
+}
+
+fn estimate_next(old: &SizeGrid, new: &SizeGrid, last_tets: usize) -> usize {
+    // ratio of integrated 1/h^3 over the grid
+    let s = |g: &SizeGrid| g.vals.iter().map(|h| 1.0 / (h * h * h)).sum::<f64>();
+    (last_tets as f64 * s(new) / s(old).max(1e-300)) as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn element_stiffness_is_symmetric_with_rigid_null_space() {
+        let p = [[0.0, 0.0, 0.0], [1.0, 0.1, 0.0], [0.2, 1.1, 0.1], [0.1, 0.3, 0.9]];
+        let c = tensor_of(&Elastic::isotropic(1000.0, 0.3, 0.0).stiffness());
+        let k = tet10_stiffness(&p, &c);
+        // symmetry
+        for a in 0..10 {
+            for b in 0..10 {
+                for i in 0..3 {
+                    for j in 0..3 {
+                        assert!((k[a * 10 + b][i * 3 + j] - k[b * 10 + a][j * 3 + i]).abs() < 1e-9);
+                    }
+                }
+            }
+        }
+        // translation and rotation give zero force
+        let mut nodes = p.to_vec();
+        for &(i, j) in &TET10_EDGES {
+            nodes.push(tetmesh::mid(p[i], p[j]));
+        }
+        for mode in 0..6 {
+            let u: Vec<P3> = nodes.iter().map(|x| if mode < 3 { let mut v = [0.0; 3]; v[mode] = 1.0; v } else { let mut ax = [0.0; 3]; ax[mode - 3] = 1.0; cross(ax, *x) }).collect();
+            for a in 0..10 {
+                let mut f = [0.0; 3];
+                for b in 0..10 {
+                    for i in 0..3 {
+                        for j in 0..3 {
+                            f[i] += k[a * 10 + b][i * 3 + j] * u[b][j];
+                        }
+                    }
+                }
+                assert!(norm(f) < 1e-9, "mode {mode} node {a}: {f:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn transversely_isotropic_reduces_to_isotropic() {
+        let e = 2000.0;
+        let nu = 0.3;
+        let iso = Elastic::isotropic(e, nu, 0.0).stiffness();
+        let ti = Elastic::transversely_isotropic(e, nu, e, nu, e / (2.0 * (1.0 + nu)), [0.3, -0.5, 0.8], 0.0).stiffness();
+        for i in 0..6 {
+            for j in 0..6 {
+                assert!((iso[i][j] - ti[i][j]).abs() < 1e-8 * e, "{i}{j}: {} vs {}", iso[i][j], ti[i][j]);
+            }
+        }
+    }
+
+    #[test]
+    fn principal_and_von_mises() {
+        let s = [100.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        assert!((von_mises(&s) - 100.0).abs() < 1e-12);
+        let s = [0.0, 0.0, 0.0, 0.0, 0.0, 50.0]; // pure shear
+        assert!((von_mises(&s) - 50.0 * 3f64.sqrt()).abs() < 1e-9);
+        let p = principal(&s);
+        assert!((p[0] - 50.0).abs() < 1e-9 && (p[2] + 50.0).abs() < 1e-9 && p[1].abs() < 1e-9);
+    }
+}
