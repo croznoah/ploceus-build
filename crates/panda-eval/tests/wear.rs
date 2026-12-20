@@ -47,3 +47,23 @@ fn a_puck_sliding_down_a_slope_says_what_it_rubs_and_wears() {
     assert_eq!(c.pass, Some(false), "{}", c.detail);
     assert!(c.detail.contains("rubs the floor") && c.detail.contains("peak") && c.detail.contains("s in contact") && c.detail.contains("mm³"), "{}", c.detail);
 }
+
+/// A lever turning on a peg of the base (the peg longer than the lever's hub): the pin is the
+/// peg's 5 mm, the bearing length the hub's 6 mm where they overlap; volume k · F · s against
+/// the closed form.
+#[test]
+fn a_lever_on_a_peg_of_the_base_wears_on_the_peg() {
+    let src = "part plate material PETG {\n  p = box(40, 40, h: 4) at {z: -4}\n  pin = add cylinder(d: 5, h: 10) on p.top at {x: 0, y: 0}\n}\npart lever material PETG {\n  hub = cylinder(d: 12, h: 6) at {z: 1}\n  bar = add box(50, 8, h: 6) at {x: 25, y: 0, z: 1}\n  bore = cut hole(d: 5.4) on hub.top through\n}\nassembly {\n  lever hinge +z at {x: 0, y: 0} range [0, 45]\n}\nloadcase press {\n  load 15 N at {x: 48, y: 4, z: 4} toward -y\n}\ncheck wear(lever, case: press, cycles: 50000) <= 0.05 mm\n";
+    let m = evaluate(src);
+    let c = check(&m, "wear(lever");
+    assert_eq!(c.pass, Some(true), "{}", c.detail);
+    assert!(c.detail.contains("its 5 mm pin 6 mm long") && c.detail.contains("PETG"), "{}", c.detail);
+    let k = panda_sim::wear::wear_rate("PETG").unwrap();
+    let s = 2.5 * std::f64::consts::FRAC_PI_4 * 2.0;
+    let want_v = panda_sim::wear::volume(k, 15.0, s) * 5e4;
+    let got_v = num_after(&c.detail, "mm deep (");
+    assert!((got_v - want_v).abs() < 0.03 * want_v, "{got_v} vs {want_v}: {}", c.detail);
+    let want_d = panda_sim::wear::depth(k, 15.0 / 30.0, s) * 5e4;
+    let got_d = num_after(&c.detail, "wear is");
+    assert!((got_d - want_d).abs() < 0.03 * want_d, "{got_d} vs {want_d}");
+}

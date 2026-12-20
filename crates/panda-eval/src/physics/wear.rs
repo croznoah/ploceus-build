@@ -46,7 +46,8 @@ fn sci(x: f64) -> String {
 }
 
 /// The pin a hinge turns on: the smallest round face of either part about the hinge's axis (a
-/// pin or its hole), its diameter and its length along the axis; or None.
+/// pin or its hole), its diameter, and the shortest such face's length along the axis (where
+/// pin and hole overlap); or None.
 fn pin_of(cx: &Cx, parts: &[usize], point: Vec3, axis: Vec3) -> Option<(f64, f64)> {
     let a = axis.normalized();
     let mut best: Option<(f64, f64)> = None;
@@ -74,8 +75,13 @@ fn pin_of(cx: &Cx, parts: &[usize], point: Vec3, axis: Vec3) -> Option<(f64, f64
                 }
                 if hi > lo { hi - lo } else { 0.0 }
             });
-            if len > 1e-6 && best.is_none_or(|(d, _)| 2.0 * radius < d) {
-                best = Some((2.0 * radius, len));
+            // The pin's diameter (the smallest round face on the axis), and the bearing
+            // length (the shortest: a pin longer than its hole bears only in the hole).
+            if len > 1e-6 {
+                best = Some(match best {
+                    None => (2.0 * radius, len),
+                    Some((d, l)) => (d.min(2.0 * radius), l.min(len)),
+                });
             }
         }
     }
@@ -131,7 +137,13 @@ pub(crate) fn check(cx: &Cx, args: &[panda_lang::ast::Arg]) -> Res<Answer> {
         let pa = part_of(js.a);
         let pb = part_of(Some(js.b));
         let parts: Vec<usize> = [pa, pb].into_iter().flatten().collect();
-        let (pin, assumed) = match pin_of(cx, &parts, js.point, axis) {
+        // A hinge to the frame may turn on a pin of a part that stands still (a peg on the base).
+        let mut search = parts.clone();
+        if js.a.is_none() {
+            let links: Vec<usize> = mech.links.iter().filter_map(|l| cx.ev.part_index.get(&l.name).copied()).collect();
+            search.extend((0..cx.ev.parts.len()).filter(|i| !links.contains(i) && !cx.ev.parts[*i].fixed && !cx.model.joints.iter().any(|j| j.carries.iter().any(|c| cx.ev.part_index.get(c) == Some(i)))));
+        }
+        let (pin, assumed) = match pin_of(cx, &search, js.point, axis) {
             Some((d, l)) => (Journal { d, length: l }, false),
             None => (Journal { d: 3.0, length: overlap_along(cx, &parts, axis.normalized()).clamp(1.0, 20.0) }, true),
         };
