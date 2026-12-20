@@ -37,6 +37,10 @@ pub mod matprops;
 pub mod variant;
 mod facing;
 mod mate;
+mod kin;
+mod plan;
+mod order;
+mod stackup;
 
 use panda_geom::{Frame, Vec3};
 use panda_kernel::{Body, FacePlace};

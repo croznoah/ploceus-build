@@ -110,6 +110,11 @@ impl Bvh {
 
     /// As `first_hit`, for crossings before `tmax` only: boxes beyond it are not opened.
     pub(crate) fn first_hit_before(&self, o: Vec3, d: Vec3, tmin: f64, tmax: f64) -> Option<(f64, usize)> {
+        self.first_hit_where(o, d, tmin, tmax, |_| true)
+    }
+
+    /// As `first_hit_before`, for triangles `keep` accepts only (those the ray enters, say).
+    pub(crate) fn first_hit_where(&self, o: Vec3, d: Vec3, tmin: f64, tmax: f64, keep: impl Fn(usize) -> bool) -> Option<(f64, usize)> {
         let mut best: Option<(f64, usize)> = None;
         if self.nodes.is_empty() {
             return None;
@@ -133,6 +138,7 @@ impl Bvh {
                     && s > tmin
                     && s < tmax
                     && best.is_none_or(|b| s < b.0)
+                    && keep(t as usize)
                 {
                     best = Some((s, t as usize));
                 }
@@ -517,7 +523,7 @@ pub(crate) fn screwed(ev: &Ev, i: usize, j: usize) -> bool {
 // ---------------------------------------------------------------------------------------
 // Measures for `check`
 
-pub(crate) const MEASURES: &[&str] = &["visible", "min_wall", "volume", "width", "depth", "height", "bottom", "top", "gap", "tip_angle", "water_held", "moves", "mass"];
+pub(crate) const MEASURES: &[&str] = &["visible", "min_wall", "volume", "width", "depth", "height", "bottom", "top", "gap", "tip_angle", "water_held", "moves", "mass", "stackup", "stackup_rss"];
 
 impl Ev {
     /// The material a `mass` check weighed, for its detail.
@@ -761,6 +767,7 @@ impl Ev {
             }
             "water_held" => Ok((water_held(body()?).volume, Dim::VOLUME)),
             "moves" => self.measure_moves(args).map(|(v, _)| (v, Dim::LENGTH)),
+            "stackup" | "stackup_rss" => crate::stackup::measure(self, args, name == "stackup_rss").map(|(v, _)| (v, Dim::LENGTH)),
             _ => Err(format!("unknown measure `{name}`")),
         }
     }

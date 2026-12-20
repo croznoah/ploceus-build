@@ -143,3 +143,204 @@ fn a_mated_part_drives_parts_placed_from_it_below_the_assembly() {
     let (lo, _) = bounds(&m, "cap");
     assert!(near(lo[2], 25.0), "{lo:?}");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Joints beyond hinge and slide.
+
+fn joint<'a>(m: &'a Model, part: &str) -> &'a panda_eval::motion::Joint {
+    m.joints.iter().find(|j| j.part == part).unwrap_or_else(|| panic!("no joint for {part}: {:#?}", m.diags))
+}
+
+const GEARS: &str = "part pinion {\n  g = gear(teeth: 20, module: 1.5, h: 5)\n}\npart wheel {\n  g = gear(teeth: 40, module: 1.5, h: 5) at {x: WX, y: 0, z: 0} SPIN\n}\nassembly {\n  pinion hinge +z at {x: 0, y: 0, z: 0} range [0, 90]\n  wheel gear pinion\n}\n";
+
+#[test]
+fn a_gear_takes_its_axis_and_ratio_from_its_teeth() {
+    let m = build(&GEARS.replace("WX", "45").replace("SPIN", "spin 4.5"));
+    no_errors(&m);
+    let w = joint(&m, "wheel");
+    let (leader, ratio) = w.follows.clone().unwrap();
+    assert_eq!(leader, "pinion");
+    assert!((ratio + 0.5).abs() < 1e-12, "{ratio}");
+    assert!((w.point.x - 45.0).abs() < 1e-9 && w.axis.z > 0.999, "{w:?}");
+    // Meshed tooth in gap: they turn together without touching.
+    assert!(!m.diags.iter().any(|d| d.code == "W0710" || d.code == "W0570" || d.code == "W0520"), "{:#?}", m.diags);
+    let n = note(&m, "mechanism:");
+    assert!(n.contains("driven by `pinion` from 0° to 90°") && n.contains("`wheel` meshes with it at -0.5 times its motion (the other way round)"), "{n}");
+    // Traced by the mechanism solver: the wheel turns half as far, the other way.
+    assert!(n.contains("`wheel` ranges -45° to 0°") || n.contains("`wheel` ranges -45"), "{n}");
+}
+
+#[test]
+fn gears_built_tooth_on_tooth_are_told_how_far_to_turn() {
+    let m = build(&GEARS.replace("WX", "45").replace("SPIN", ""));
+    let w = m.diags.iter().find(|d| d.code == "W0710").unwrap_or_else(|| panic!("{:#?}", m.diags));
+    assert!(w.message.contains("their teeth run into each other"), "{}", w.message);
+    // Half a tooth of 40 (9 degrees) puts tooth in gap.
+    assert!(w.fix.as_deref().unwrap().contains("spin 4.5") || w.fix.as_deref().unwrap().contains("spin -4.5"), "{:?}", w.fix);
+}
+
+#[test]
+fn gears_too_far_apart_are_told_where_the_axis_goes() {
+    let m = build(&GEARS.replace("WX", "47").replace("SPIN", "spin 4.5"));
+    let w = m.diags.iter().find(|d| d.code == "W0710").unwrap_or_else(|| panic!("{:#?}", m.diags));
+    assert!(w.message.contains("their axes are 47 mm apart, but module 1.5 gears mesh at 45 mm"), "{}", w.message);
+    assert!(w.message.contains("too far apart"), "{}", w.message);
+    assert!(w.fix.as_deref().unwrap().contains("(45, 0, 0)"), "{:?}", w.fix);
+}
+
+#[test]
+fn a_belt_turns_the_driven_pulley_by_the_ratio_of_their_radii() {
+    let src = "part drive {\n  p = cylinder(d: 20, h: 8)\n}\npart big {\n  p = cylinder(d: 40, h: 8) at {x: 60, y: 0, z: 0}\n}\nassembly {\n  drive hinge +z at {x: 0, y: 0, z: 0} range [0, 360]\n  big belt drive\n}\n";
+    let m = build(src);
+    no_errors(&m);
+    let (_, ratio) = joint(&m, "big").follows.clone().unwrap();
+    assert!((ratio - 0.5).abs() < 1e-9, "{ratio}");
+    assert!(note(&m, "mechanism:").contains("`big` is belted to it at 0.5 times its motion (the same way round)"), "{}", note(&m, "mechanism:"));
+}
+
+#[test]
+fn a_cam_lifts_its_follower_by_its_outline() {
+    // An eccentric disc: 30 mm across, its centre 5 mm off the shaft. A flat follower above it
+    // rises by 5 sin(angle): +5 mm at 90 degrees, -5 mm at 270.
+    let src = "part shaft {\n  disc = cylinder(d: 30, h: 6) at {x: 5, y: 0, z: 0}\n}\npart lifter {\n  rod = box(8, 10, h: 6) at {x: 0, y: 20, z: 0}\n}\nassembly {\n  shaft hinge +z at {x: 0, y: 0, z: 0} range [0, 360]\n  lifter cam shaft\n}\n";
+    let m = build(src);
+    no_errors(&m);
+    let f = joint(&m, "lifter");
+    assert!(f.axis.y > 0.999, "slides away from the shaft: {:?}", f.axis);
+    for deg in [0.0f64, 30.0, 90.0, 180.0, 270.0, 333.0] {
+        let want = 5.0 * deg.to_radians().sin();
+        assert!((f.follower_value(deg) - want).abs() < 0.02, "{deg}: {} vs {want}", f.follower_value(deg));
+    }
+    let n = note(&m, "mechanism:");
+    assert!(n.contains("cam `shaft` lifts `lifter` from -5 mm (at 270°) to 5 mm (at 90°)"), "{n}");
+    // It rests on the cam as built: no gap warning, and it rides on it without running into it.
+    assert!(!m.diags.iter().any(|d| d.code == "W0710" || d.code == "W0570"), "{:#?}", m.diags);
+}
+
+#[test]
+fn a_cam_follower_clear_of_the_cam_says_how_far() {
+    let src = "part shaft {\n  disc = cylinder(d: 30, h: 6) at {x: 5, y: 0, z: 0}\n}\npart lifter {\n  rod = box(8, 10, h: 6) at {x: 0, y: 22, z: 0}\n}\nassembly {\n  shaft hinge +z at {x: 0, y: 0, z: 0}\n  lifter cam shaft\n}\n";
+    let m = build(src);
+    let w = m.diags.iter().find(|d| d.code == "W0710").unwrap_or_else(|| panic!("{:#?}", m.diags));
+    assert!(w.message.contains("2 mm clear of it"), "{}", w.message);
+}
+
+#[test]
+fn a_screw_advances_by_its_lead_as_it_turns() {
+    let src = "part bolt {\n  shank = cylinder(d: 6, h: 30)\n}\npart nut {\n  n = hex(af: 10, h: 5) at {x: 0, y: 0, z: 2}\n  bore = cut hole(d: 7) on n.top through\n}\nassembly {\n  nut screw +z at {x: 0, y: 0, z: 0} lead 1.5 range [0, 720]\n}\n";
+    let m = build(src);
+    no_errors(&m);
+    let j = joint(&m, "nut");
+    let f = j.pose(360.0);
+    assert!((f.origin.z - 1.5).abs() < 1e-9 && (f.x.x - 1.0).abs() < 1e-9, "{f:?}");
+    let n = note(&m, "mechanism:");
+    assert!(n.contains("`nut` advances 3 mm along +z over that (1.5 mm a turn)"), "{n}");
+    assert!(note(&m, "motion: `nut` screw about +z").contains("moves freely"), "{:#?}", m.notes);
+    // A screw with no lead says what to add.
+    let m = build(&src.replace(" lead 1.5", ""));
+    assert!(m.diags.iter().any(|d| d.code == "E0713" && d.fix.as_deref().unwrap_or("").contains("lead 1.5")), "{:#?}", m.diags);
+}
+
+#[test]
+fn a_ball_joint_is_checked_tilting_every_way() {
+    // An arm on a ball at z 20, with a post beside it toward +x: tilting toward +x it hits the post.
+    let src = "part base {\n  b = box(60, 60, h: 5) at {x: 0, y: 0, z: -5}\n  post = add box(4, 4, h: 40) on b.top at {x: 14, y: 0}\n}\npart arm {\n  a = cylinder(d: 6, h: 30) at {x: 0, y: 0, z: 20}\n}\nassembly {\n  arm ball at {x: 0, y: 0, z: 20} range [0, 40]\n}\n";
+    let m = build(src);
+    no_errors(&m);
+    let tilts: Vec<&String> = m.notes.iter().filter(|n| n.starts_with("motion: `arm` ball at (0, 0, 20), tilting up to 40° from +z every way")).collect();
+    assert_eq!(tilts.len(), 4, "{:#?}", m.notes);
+    assert!(m.diags.iter().any(|d| d.code == "W0570" && d.message.contains("`arm` runs into `base`")), "{:#?}", m.diags);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Insertion paths: `check assembles(a, b)`.
+
+fn check<'a>(m: &'a Model, start: &str) -> &'a panda_eval::CheckReport {
+    m.checks.iter().find(|c| c.text.starts_with(start)).unwrap_or_else(|| panic!("no check `{start}`: {:#?}", m.checks))
+}
+
+#[test]
+fn a_lid_resting_on_a_box_goes_on_from_above_in_one_move() {
+    let src = format!("{BASE}part lid {{\n  plate = box(40, 30, h: 3)\n}}\nassembly {{\n  mate lid.plate to base.rim\n}}\ncheck assembles(lid, base)\n");
+    let m = build(&src);
+    let c = check(&m, "assembles(lid, base)");
+    assert_eq!(c.pass, Some(true), "{c:?}");
+    assert!(c.detail.contains("in 1 move: in from +z"), "{c:?}");
+}
+
+const HOUSING: &str = "part housing {\n  body = box(60, 30, h: 30)\n  inner = cut box(50, 20, h: 20) at {x: 0, y: 0, z: 5} along +z\n  HATCH\n}\npart block reference {\n  b = box(10, 16, h: 8) at {x: -15, y: 0, z: 5}\n}\ncheck assembles(block, housing)\n";
+
+#[test]
+fn a_block_under_a_roof_slides_to_the_hatch_and_lifts_out() {
+    let src = HOUSING.replace("HATCH", "hatch = cut box(14, 20, h: 10) at {x: 18, y: 0, z: 22} along +z");
+    let m = build(&src);
+    let c = check(&m, "assembles(block, housing)");
+    assert_eq!(c.pass, Some(true), "{c:?}");
+    // In: down through the hatch, then along -x under the roof.
+    assert!(c.detail.contains("in 2 moves: in from +z") && c.detail.contains("mm toward -x"), "{c:?}");
+}
+
+#[test]
+fn a_block_sealed_in_has_no_way_in_and_says_what_stops_it() {
+    let src = HOUSING.replace("HATCH", "");
+    let m = build(&src);
+    let c = check(&m, "assembles(block, housing)");
+    assert_eq!(c.pass, Some(false), "{c:?}");
+    assert!(c.detail.contains("`block` is sealed inside `housing`"), "{c:?}");
+    // Not sealed, but closed in by a ring it cannot pass: the search finds no way and says what stops it.
+    let src = "part ring {\n  body = cylinder(d: 40, h: 10)\n  bore = cut hole(d: 20) on body.top through\n}\npart cap {\n  top = cylinder(d: 30, h: 3) at {x: 0, y: 0, z: 10}\n  stem = add cylinder(d: 16, h: 10) on top.bottom\n  foot = add cylinder(d: 26, h: 3) on stem.top\n}\ncheck assembles(cap, ring)\n";
+    let m = build(src);
+    let c = check(&m, "assembles(cap, ring)");
+    assert_eq!(c.pass, Some(false), "{c:?}");
+    assert!(c.detail.contains("cannot be put in place past `ring`") && c.detail.contains("by `ring."), "{c:?}");
+}
+
+#[test]
+fn a_bar_turns_to_pass_a_slot() {
+    // A bar across a slot in the roof of a cage: it has to be turned to get through.
+    let src = "part cage {\n  body = box(60, 60, h: 20)\n  inner = cut box(40, 40, h: 12) at {x: 0, y: 0, z: 3} along +z\n  slot = cut box(30, 6, h: 10) at {x: 0, y: 0, z: 12} along +z\n}\npart bar reference {\n  b = box(4, 20, h: 4) at {x: 0, y: 0, z: 5}\n}\ncheck assembles(bar, cage)\n";
+    let m = build(src);
+    let c = check(&m, "assembles(bar, cage)");
+    assert_eq!(c.pass, Some(true), "{c:?}");
+    assert!(c.detail.contains("turn ") && c.detail.contains("in from +z"), "{c:?}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tolerance stack-ups.
+
+/// The number a check printed after "is ".
+fn shown_value(c: &panda_eval::CheckReport) -> f64 {
+    c.detail.split(" is ").nth(1).and_then(|t| t.split(' ').next()).and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("no value in {c:?}"))
+}
+
+const STACK: &str = "part pcb reference {\n  board = plate(70, 50, t: 1.6) at {x: 0, y: 0, z: 40}\n  mount = cut hole(d: 3.2) on board.top at corners(60, 40) through\n}\npart lid {\n  plate = box(80, 60, h: 3) at {x: 0, y: 0, z: 60}\n}\nassembly {\n  pcb on box.posts.top\n  align pcb.mount to box.pilots\n  mate lid.plate to box.body\n}\n";
+
+#[test]
+fn a_stack_up_adds_each_length_s_tolerance_worst_case_and_statistically() {
+    let src = format!("{BOX}{STACK}check stackup(pcb, lid) >= 19\ncheck stackup_rss(pcb, lid) >= 19.1\n");
+    let m = build(&src);
+    no_errors(&m);
+    let (w, s) = (check(&m, "stackup(pcb, lid)"), check(&m, "stackup_rss(pcb, lid)"));
+    // Gap 30 - 10.6 = 19.4 along +z, through pcb (1.6 bought, ±0.1), box (posts' tops at 9 to
+    // its rim at 30: 21 printed along the layers, ±(0.1 + 0.3% of 21)), lid (0 long, ±0.1).
+    let worst = 0.1 + (0.1 + 0.003 * 21.0) + 0.1;
+    let rss = (0.01f64 + (0.1 + 0.003 * 21.0f64).powi(2) + 0.01).sqrt();
+    assert!((shown_value(w) - (19.4 - worst)).abs() < 2e-3, "{w:?}");
+    assert!((shown_value(s) - (19.4 - rss)).abs() < 2e-3, "{s:?}");
+    assert_eq!(w.pass, Some(true), "{w:?}");
+    assert_eq!(s.pass, Some(true), "{s:?}");
+    assert!(w.detail.contains("nominal 19.4 mm along +z") && w.detail.contains("`pcb` -1.6 mm") && w.detail.contains("`box` 21 mm") && w.detail.contains("±0.1 bought"), "{w:?}");
+    assert!(w.detail.contains("half a layer") && w.detail.contains("0.3% PLA shrink"), "{w:?}");
+    // The same chain named in order gives the same answer.
+    let m2 = build(&format!("{BOX}{STACK}check stackup(pcb, box, lid) >= 19\n"));
+    assert!((shown_value(&m2.checks[0]) - shown_value(w)).abs() < 1e-9, "{:?}", m2.checks);
+}
+
+#[test]
+fn a_stack_up_without_touching_parts_says_to_name_the_chain() {
+    let src = "part a {\n  b = box(10, 10, h: 10)\n}\npart b {\n  b = box(10, 10, h: 10) at {x: 0, y: 0, z: 15}\n}\ncheck stackup(a, b) >= 1\n";
+    let m = build(src);
+    let c = check(&m, "stackup(a, b)");
+    assert_eq!(c.pass, None, "{c:?}");
+    assert!(c.detail.contains("5 mm apart along +z") && c.detail.contains("name it in order"), "{c:?}");
+}

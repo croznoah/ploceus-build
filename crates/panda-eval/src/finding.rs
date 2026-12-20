@@ -204,7 +204,7 @@ pub fn check_code(text: &str) -> &'static str {
         "water_held" => "C0211",
         "moves" => "C0212",
         "mass" => "C0213",
-        "stackup" => "C0214",
+        "stackup" | "stackup_rss" => "C0214",
         "assembles" => "C0110",
         "assembly_order" => "C0111",
         "min" | "max" | "abs" | "sqrt" => "C0001",

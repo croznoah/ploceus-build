@@ -77,6 +77,14 @@ impl Ev {
                         Err(why) => CheckReport { text, pass: None, detail: why, look: None },
                     };
                 }
+                // Assemblies: an insertion path, and the order parts and screws go in.
+                if n == "assembles" || n == "assembly_order" {
+                    let r = if n == "assembles" { crate::plan::check_assembles(self, args) } else { crate::order::check_order(self, args) };
+                    return match r {
+                        Ok((pass, detail)) => CheckReport { text, pass, detail, look: None },
+                        Err(why) => CheckReport { text, pass: None, detail: why, look: None },
+                    };
+                }
                 if n == "lands" {
                     return match self.check_lands(args) {
                         Ok((pass, detail)) => CheckReport { text, pass: Some(pass), detail, look: None },
@@ -103,6 +111,11 @@ impl Ev {
                     how = t;
                     (v, Dim::LENGTH)
                 })
+            } else if n == "stackup" || n == "stackup_rss" {
+                crate::stackup::measure(self, args, n == "stackup_rss").map(|(v, t)| {
+                    how = t;
+                    (v, Dim::LENGTH)
+                })
             } else {
                 self.measure(n, args)
             };
@@ -110,7 +123,9 @@ impl Ev {
                 Ok(m) => m,
                 Err(why) => return CheckReport { text, pass: None, detail: why, look: None },
             };
-            let shown = if n == "moves" {
+            let shown = if n == "stackup" || n == "stackup_rss" {
+                format!("{} is {} mm{how}", check_text(lhs), trim((v * 1000.0).round() / 1000.0))
+            } else if n == "moves" {
                 format!("{} is {}{how}", check_text(lhs), panda_lang::units::show((v * 100.0).round() / 100.0, dim))
             } else if n == "water_held" && v > 0.0 {
                 let pools = self.measure_pools(args);

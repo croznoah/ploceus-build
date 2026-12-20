@@ -1,0 +1,600 @@
+//! Insertion paths: `check assembles(pcb, box)`. A motion planner over the moving part's
+//! rigid poses, with collisions tested by rays.
+//!
+//! The planner takes the part out (the way in is the same path backwards): from where it is
+//! assembled it tries straight moves along x, y, z and along the axes of both parts' features,
+//! and turns about x, y, z through its centre and about its features' axes, up to four moves
+//! (slide, then drop, then turn, then out). A move is tested exactly along its whole length,
+//! not by sampled poses: for a slide, points just inside each part's surface are cast along
+//! the move onto the other part's mesh (only faces the ray goes into count, so parts that
+//! touch as assembled slide along each other freely), giving how far it can go; a turn is
+//! cast in short chords. A part is out once a straight move along some direction meets nothing
+//! at all. The search goes by the number of moves, the part furthest out first, within a time
+//! budget; when the budget runs out first the check says so, with how far it searched
+//! (inconclusive, never a false fail).
+
+use crate::checks::Bvh;
+use crate::mate::{M3, Pose, mm, mtv, mv, rot};
+use crate::{Ev, PartModel};
+use panda_geom::{Vec3, v3};
+use panda_lang::ast::{Arg, ExprKind};
+use panda_lang::units::trim;
+use std::collections::HashSet;
+use std::time::Instant;
+
+fn r2(x: f64) -> f64 {
+    let v = (x * 100.0).round() / 100.0;
+    if v == 0.0 { 0.0 } else { v }
+}
+
+/// A part ready for rays: its mesh, outward normals, points just inside its surface, and the
+/// feature each triangle belongs to.
+pub(crate) struct Solid {
+    pub name: String,
+    pub bvh: Bvh,
+    normals: Vec<Vec3>,
+    samples: Vec<Vec3>,
+    /// The triangle each sample lies under.
+    sample_tri: Vec<usize>,
+    tri_feature: Vec<String>,
+    pub lo: Vec3,
+    pub hi: Vec3,
+    pub centre: Vec3,
+    /// Directions of its features (holes, pins, slots), unit.
+    pub axes: Vec<(Vec3, Vec3)>,
+    /// The shell of each triangle, and the shells that are sealed hollows (facing inward).
+    tri_shell: Vec<u32>,
+    voids: Vec<u32>,
+}
+
+impl Solid {
+    pub(crate) fn new(pm: &PartModel) -> Option<Solid> {
+        let b = pm.body.as_ref()?;
+        let m = panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.03, max_angle: 0.35 });
+        if m.triangles.is_empty() {
+            return None;
+        }
+        let mut normals = Vec::with_capacity(m.triangles.len());
+        let mut samples = Vec::new();
+        let mut sample_tri = Vec::new();
+        for (ti, t) in m.triangles.iter().enumerate() {
+            let [a, b, c] = t.map(|i| m.positions[i as usize]);
+            let n = (b - a).cross(c - a);
+            let len = n.length();
+            let n = if len > 1e-15 { n / len } else { Vec3::ZERO };
+            normals.push(n);
+            if len < 1e-12 {
+                continue;
+            }
+            let g = (a + b + c) / 3.0;
+            let inward = -n * 0.02;
+            samples.push(g + inward);
+            // Big triangles get more points (a long flat face).
+            let size = (b - a).length().max((c - b).length()).max((a - c).length());
+            if size > 4.0 {
+                for p in [(g + a) / 2.0, (g + b) / 2.0, (g + c) / 2.0] {
+                    samples.push(p + inward);
+                }
+            }
+            if size > 12.0 {
+                for p in [(a + b) / 2.0, (b + c) / 2.0, (c + a) / 2.0] {
+                    samples.push(p + (g - p) * 0.05 + inward);
+                }
+            }
+            sample_tri.resize(samples.len(), ti);
+        }
+        // The corners too, nudged in along their triangles' normals.
+        let mut vn = vec![Vec3::ZERO; m.positions.len()];
+        let mut vt = vec![0usize; m.positions.len()];
+        for (ti, (t, n)) in m.triangles.iter().zip(&normals).enumerate() {
+            for &i in t {
+                vn[i as usize] = vn[i as usize] + *n;
+                vt[i as usize] = ti;
+            }
+        }
+        for ((p, n), ti) in m.positions.iter().zip(&vn).zip(&vt) {
+            if let Some(n) = n.try_normalized() {
+                samples.push(*p - n * 0.02);
+                sample_tri.push(*ti);
+            }
+        }
+        let tri_feature: Vec<String> = m.tri_face.iter().map(|f| format!("{}.{}", pm.name, b.faces[f.ix()].tag.feature)).collect();
+        let (lo, hi) = m.positions.iter().fold((m.positions[0], m.positions[0]), |(l, h), p| (l.min(*p), h.max(*p)));
+        let centre = pm.mass_props().map_or((lo + hi) / 2.0, |mp| mp.centroid);
+        let mut axes: Vec<(Vec3, Vec3)> = Vec::new();
+        for f in &pm.feats {
+            for i in f.instances.iter().take(1) {
+                axes.push((i.frame.origin, i.frame.z));
+            }
+        }
+        let tri_shell: Vec<u32> = m.tri_face.iter().map(|f| b.faces[f.ix()].shell.0).collect();
+        // A shell enclosing negative volume faces inward: a sealed hollow.
+        let mut vol: std::collections::HashMap<u32, f64> = std::collections::HashMap::new();
+        for ((t, sh), _) in m.triangles.iter().zip(&tri_shell).zip(&normals) {
+            let [a, b2, c] = t.map(|i| m.positions[i as usize]);
+            *vol.entry(*sh).or_default() += a.dot(b2.cross(c)) / 6.0;
+        }
+        let voids: Vec<u32> = vol.into_iter().filter(|(_, v)| *v < 0.0).map(|(k, _)| k).collect();
+        Some(Solid { name: pm.name.clone(), bvh: Bvh::new(m), normals, samples, sample_tri, tri_feature, lo, hi, centre, axes, tri_shell, voids })
+    }
+
+    /// Whether point `p` is inside one of its sealed hollows (a ray from it crosses that
+    /// hollow's faces an odd number of times).
+    pub(crate) fn sealed_around(&self, p: Vec3) -> bool {
+        let d = v3(0.5773, 0.5774, 0.5775);
+        self.voids.iter().any(|&v| {
+            let mut n = 0;
+            let mut t = 0.0;
+            while let Some((h, _)) = self.bvh.first_hit_where(p + d * t, d, 1e-9, f64::INFINITY, |tri| self.tri_shell[tri] == v) {
+                n += 1;
+                t += h + 1e-7;
+                if n > 1000 {
+                    break;
+                }
+            }
+            n % 2 == 1
+        })
+    }
+
+    /// Its box when moved by `p`.
+    fn posed_box(&self, p: &Pose) -> (Vec3, Vec3) {
+        let mut lo = v3(f64::INFINITY, f64::INFINITY, f64::INFINITY);
+        let mut hi = -lo;
+        for c in 0..8 {
+            let q = v3(if c & 1 == 0 { self.lo.x } else { self.hi.x }, if c & 2 == 0 { self.lo.y } else { self.hi.y }, if c & 4 == 0 { self.lo.z } else { self.hi.z });
+            let w = p.point(q);
+            lo = lo.min(w);
+            hi = hi.max(w);
+        }
+        (lo, hi)
+    }
+}
+
+/// Where a ray o + t d (t ≥ 0, up to `tmax`) is inside a box: whether it reaches it at all.
+fn reaches(o: Vec3, d: Vec3, (lo, hi): (Vec3, Vec3), tmax: f64) -> bool {
+    let (mut t0, mut t1) = (0.0f64, tmax);
+    for k in 0..3 {
+        if d[k].abs() < 1e-12 {
+            if o[k] < lo[k] - 1e-6 || o[k] > hi[k] + 1e-6 {
+                return false;
+            }
+            continue;
+        }
+        let (a, b) = ((lo[k] - 1e-6 - o[k]) / d[k], (hi[k] + 1e-6 - o[k]) / d[k]);
+        let (a, b) = if a <= b { (a, b) } else { (b, a) };
+        t0 = t0.max(a);
+        t1 = t1.min(b);
+        if t0 > t1 {
+            return false;
+        }
+    }
+    true
+}
+
+fn inverse_point(p: &Pose, y: Vec3) -> Vec3 {
+    mtv(&p.r, y - p.c - p.t) + p.c
+}
+
+/// What stops a move: how far it got, the feature it ran into and the point.
+#[derive(Clone, Debug)]
+pub(crate) struct Stop {
+    pub t: f64,
+    pub what: Option<(String, Vec3)>,
+    /// The moving part's feature that meets it.
+    pub own: Option<String>,
+}
+
+/// How far `m` (moved by `p`) can slide along `d` before it runs into any of `obs`; infinite
+/// if it never does (it is out that way).
+pub(crate) fn free_run(m: &Solid, p: &Pose, obs: &[&Solid], d: Vec3) -> Stop {
+    let mut best = Stop { t: f64::INFINITY, what: None, own: None };
+    let mbox = m.posed_box(p);
+    let dl = mtv(&p.r, -d);
+    for o in obs {
+        let obox = (o.lo, o.hi);
+        for (si, s) in m.samples.iter().enumerate() {
+            let w = p.point(*s);
+            if !reaches(w, d, obox, best.t) {
+                continue;
+            }
+            if let Some((t, tri)) = o.bvh.first_hit_where(w, d, 1e-7, best.t, |tri| o.normals[tri].dot(d) < 0.0) {
+                best = Stop { t, what: Some((o.tri_feature[tri].clone(), w + d * t)), own: Some(m.tri_feature[m.sample_tri[si]].clone()) };
+            }
+        }
+        for q in &o.samples {
+            if !reaches(*q, -d, mbox, best.t) {
+                continue;
+            }
+            let ql = inverse_point(p, *q);
+            if let Some((t, tri)) = m.bvh.first_hit_where(ql, dl, 1e-7, best.t, |tri| m.normals[tri].dot(dl) < 0.0) {
+                // The feature of the obstacle the point is on.
+                best = Stop { t, what: nearest_feature(o, *q).map(|f| (f, *q)), own: Some(m.tri_feature[tri].clone()) };
+            }
+        }
+    }
+    best
+}
+
+/// The feature of the triangle a point just inside a solid lies under.
+fn nearest_feature(o: &Solid, q: Vec3) -> Option<String> {
+    let mut best: Option<(f64, usize)> = None;
+    for d in [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z] {
+        if let Some((t, tri)) = o.bvh.first_hit_before(q, d, 0.0, 0.1)
+            && best.is_none_or(|b| t < b.0)
+        {
+            best = Some((t, tri));
+        }
+    }
+    best.map(|(_, tri)| o.tri_feature[tri].clone())
+}
+
+/// Whether turning `m` about the line through `q` along `k` (a sixth of a turn) leaves it as
+/// it was: every sampled point of its surface lands on its surface again.
+fn symmetric(m: &Solid, k: Vec3, q: Vec3) -> bool {
+    let p = turned(&Pose::at(m.centre), k, q, 60f64.to_radians());
+    let n = m.samples.len();
+    let stride = (n / 96).max(1);
+    m.samples.iter().step_by(stride).all(|s| {
+        let w = p.point(*s);
+        [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z].iter().any(|d| m.bvh.first_hit_before(w, *d, 0.0, 0.06).is_some())
+    })
+}
+
+/// The pose `p` turned by `angle` (radians) about the axis through `pivot` along unit `k`.
+pub(crate) fn turned(p: &Pose, k: Vec3, pivot: Vec3, angle: f64) -> Pose {
+    let rk: M3 = rot(k * angle);
+    Pose { r: mm(&rk, &p.r), t: mv(&rk, p.c + p.t - pivot) + pivot - p.c, c: p.c }
+}
+
+/// How far `m` can turn about the axis through `pivot` along `k`, up to `max` radians, before
+/// it runs into `obs`: tested in chords short enough that no point moves more than 0.5 mm.
+fn free_turn(m: &Solid, p: &Pose, obs: &[&Solid], k: Vec3, pivot: Vec3, max: f64) -> Stop {
+    let (blo, bhi) = m.posed_box(p);
+    let reach = (0..8)
+        .map(|c| v3(if c & 1 == 0 { blo.x } else { bhi.x }, if c & 2 == 0 { blo.y } else { bhi.y }, if c & 4 == 0 { blo.z } else { bhi.z }) - pivot)
+        .map(|q| (q - k * q.dot(k)).length())
+        .fold(0.0, f64::max)
+        .max(1.0);
+    let step = (0.5 / reach).min(2f64.to_radians());
+    let n = (max.abs() / step).ceil().max(1.0) as usize;
+    let step = max / n as f64;
+    let mut prev = *p;
+    for i in 1..=n {
+        let next = turned(p, k, pivot, step * i as f64);
+        let (lo0, hi0) = m.posed_box(&prev);
+        let (lo1, hi1) = m.posed_box(&next);
+        let mbox = (lo0.min(lo1), hi0.max(hi1));
+        for o in obs {
+            let obox = (o.lo, o.hi);
+            // Boxes apart: nothing to test this step.
+            if (0..3).any(|a| mbox.0[a] > obox.1[a] + 1e-6 || obox.0[a] > mbox.1[a] + 1e-6) {
+                continue;
+            }
+            for s in &m.samples {
+                let (a, b) = (prev.point(*s), next.point(*s));
+                let d = b - a;
+                let len = d.length();
+                if len < 1e-12 || !reaches(a, d / len, obox, len) {
+                    continue;
+                }
+                let dir = d / len;
+                if let Some((_, tri)) = o.bvh.first_hit_where(a, dir, 1e-7, len, |tri| o.normals[tri].dot(dir) < 0.0) {
+                    return Stop { t: step * (i - 1) as f64, what: Some((o.tri_feature[tri].clone(), a)), own: None };
+                }
+            }
+            for q in &o.samples {
+                if (0..3).any(|a| q[a] < mbox.0[a] - 1e-6 || q[a] > mbox.1[a] + 1e-6) {
+                    continue;
+                }
+                let (a, b) = (inverse_point(&prev, *q), inverse_point(&next, *q));
+                let d = b - a;
+                let len = d.length();
+                if len < 1e-12 {
+                    continue;
+                }
+                let dir = d / len;
+                if m.bvh.first_hit_where(a, dir, 1e-7, len, |tri| m.normals[tri].dot(dir) < 0.0).is_some() {
+                    return Stop { t: step * (i - 1) as f64, what: nearest_feature(o, *q).map(|f| (f, *q)), own: None };
+                }
+            }
+        }
+        prev = next;
+    }
+    Stop { t: max, what: None, own: None }
+}
+
+/// One move of a path.
+#[derive(Clone, Debug)]
+pub(crate) enum Move {
+    Slide { d: Vec3, s: f64 },
+    Turn { k: Vec3, pivot: Vec3, angle: f64 },
+    /// Straight out along `d`: clear of everything after `s` mm.
+    Out { d: Vec3, s: f64 },
+}
+
+pub(crate) fn dir_word(d: Vec3) -> String {
+    for (s, e) in [("+x", Vec3::X), ("-x", -Vec3::X), ("+y", Vec3::Y), ("-y", -Vec3::Y), ("+z", Vec3::Z), ("-z", -Vec3::Z)] {
+        if d.dot(e) > 1.0 - 1e-6 {
+            return s.to_string();
+        }
+    }
+    format!("({}, {}, {})", trim(r2(d.x)), trim(r2(d.y)), trim(r2(d.z)))
+}
+
+fn pt(p: Vec3) -> String {
+    format!("({}, {}, {})", trim(r2(p.x)), trim(r2(p.y)), trim(r2(p.z)))
+}
+
+impl Move {
+    /// As a step of taking the part out.
+    fn out_text(&self) -> String {
+        match self {
+            Move::Slide { d, s } => format!("{} mm toward {}", trim(r2(*s)), dir_word(*d)),
+            Move::Turn { k, pivot, angle } => format!("turn {} degrees about {} through {}", trim(r2(angle.to_degrees())), dir_word(*k), pt(*pivot)),
+            Move::Out { d, s } => format!("out toward {} (clear after {} mm)", dir_word(*d), trim(r2(*s))),
+        }
+    }
+    /// The same move backwards, as a step of putting it in.
+    fn in_text(&self) -> String {
+        match self {
+            Move::Slide { d, s } => format!("{} mm toward {}", trim(r2(*s)), dir_word(-*d)),
+            Move::Turn { k, pivot, angle } => format!("turn {} degrees about {} through {}", trim(r2(-angle.to_degrees())), dir_word(*k), pt(*pivot)),
+            Move::Out { d, s } => format!("in from {} ({} mm along {})", dir_word(*d), trim(r2(*s)), dir_word(-*d)),
+        }
+    }
+}
+
+/// A path found, or how far the search got.
+pub(crate) struct Plan {
+    pub path: Option<Vec<Move>>,
+    pub poses: usize,
+    pub ms: f64,
+    pub out_of_time: bool,
+    /// Where it is blocked as assembled: each straight way out and what stops it.
+    pub blocked: Vec<(Vec3, Stop)>,
+}
+
+impl Plan {
+    pub(crate) fn way_in(&self) -> Option<String> {
+        let p = self.path.as_ref()?;
+        Some(p.iter().rev().map(|m| m.in_text()).collect::<Vec<_>>().join(", then "))
+    }
+    pub(crate) fn way_out(&self) -> Option<String> {
+        let p = self.path.as_ref()?;
+        Some(p.iter().map(|m| m.out_text()).collect::<Vec<_>>().join(", then "))
+    }
+}
+
+/// How far along `d` the box `m` must go to be clear of the box `o`.
+fn clear_after(m: (Vec3, Vec3), o: (Vec3, Vec3), d: Vec3) -> f64 {
+    let mut best = f64::INFINITY;
+    for k in 0..3 {
+        let t = if d[k] > 1e-9 {
+            (o.1[k] - m.0[k]) / d[k]
+        } else if d[k] < -1e-9 {
+            (o.0[k] - m.1[k]) / d[k]
+        } else if m.0[k] >= o.1[k] || m.1[k] <= o.0[k] {
+            0.0
+        } else {
+            f64::INFINITY
+        };
+        best = best.min(t.max(0.0));
+    }
+    if best.is_finite() { best } else { 0.0 }
+}
+
+fn union_box(obs: &[&Solid]) -> (Vec3, Vec3) {
+    obs.iter().fold((v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY)), |(l, h), o| (l.min(o.lo), h.max(o.hi)))
+}
+
+/// How much of the moving part's box is still inside the others' (0 when apart).
+fn inside(m: (Vec3, Vec3), o: (Vec3, Vec3)) -> f64 {
+    (0..3).map(|k| (m.1[k].min(o.1[k]) - m.0[k].max(o.0[k])).max(0.0)).product()
+}
+
+fn key(p: &Pose) -> (i64, i64, i64, [i64; 6]) {
+    let q = |x: f64| (x / 0.25).round() as i64;
+    let a = |x: f64| (x * 30.0).round() as i64;
+    (q(p.t.x), q(p.t.y), q(p.t.z), [a(p.r[0][0]), a(p.r[0][1]), a(p.r[1][0]), a(p.r[1][1]), a(p.r[2][0]), a(p.r[2][2])])
+}
+
+/// Find a way for `m` out from among `obs`: up to `depth` moves and then straight out.
+pub(crate) fn plan(m: &Solid, obs: &[&Solid], depth: usize, budget_ms: f64) -> Plan {
+    let t0 = Instant::now();
+    let ob = union_box(obs);
+    // Straight moves: the axes, and the axes of the parts' features.
+    let mut dirs: Vec<Vec3> = vec![Vec3::Z, -Vec3::Z, Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y];
+    let mut turns: Vec<(Vec3, Option<Vec3>)> = vec![(Vec3::X, None), (Vec3::Y, None), (Vec3::Z, None)];
+    for (p, a) in m.axes.iter().chain(obs.iter().flat_map(|o| o.axes.iter())) {
+        if let Some(a) = a.try_normalized() {
+            for d in [a, -a] {
+                if dirs.len() < 14 && !dirs.iter().any(|x| x.dot(d) > 1.0 - 1e-6) {
+                    dirs.push(d);
+                }
+            }
+        }
+        let _ = p;
+    }
+    // Turns about the part's own features' axes (a key in its slot, a bayonet), through them.
+    // An axis is a line: one through the centre already listed is not listed again.
+    let line_of = |(k, q): &(Vec3, Option<Vec3>)| (*k, q.unwrap_or(m.centre));
+    for (p, a) in &m.axes {
+        if turns.len() < 6
+            && let Some(a) = a.try_normalized()
+            && !turns.iter().map(line_of).any(|(k, q)| k.dot(a).abs() > 1.0 - 1e-6 && ((q - *p) - a * (q - *p).dot(a)).length() < 1e-6)
+        {
+            turns.push((a, Some(*p)));
+        }
+    }
+    // Turning a round part about its own axis changes nothing: those turns are not tried.
+    turns.retain(|t| {
+        let (k, q) = line_of(t);
+        !symmetric(m, k, q)
+    });
+    let start = Pose::at(m.centre);
+    let mut seen: HashSet<(i64, i64, i64, [i64; 6])> = HashSet::new();
+    seen.insert(key(&start));
+    let mut level: Vec<(Pose, Vec<Move>)> = vec![(start, Vec::new())];
+    let mut poses = 0usize;
+    let mut blocked: Vec<(Vec3, Stop)> = Vec::new();
+    let over = |t0: &Instant| t0.elapsed().as_secs_f64() * 1e3 > budget_ms;
+    for lv in 0..=depth {
+        let mut next: Vec<(Pose, Vec<Move>)> = Vec::new();
+        for (pose, moves) in &level {
+            if over(&t0) {
+                return Plan { path: None, poses, ms: t0.elapsed().as_secs_f64() * 1e3, out_of_time: true, blocked };
+            }
+            poses += 1;
+            let last = moves.last();
+            let mut runs: Vec<(Vec3, Stop)> = Vec::new();
+            for &d in &dirs {
+                // Not straight back the way it came.
+                if let Some(Move::Slide { d: pd, .. }) = last
+                    && pd.dot(d) < -1.0 + 1e-6
+                {
+                    continue;
+                }
+                let tt = Instant::now();
+                let run = free_run(m, pose, obs, d);
+                if std::env::var("PANDA_PLAN_DEBUG").is_ok() {
+                    eprintln!("  run {} {:.2} in {:.1} ms", dir_word(d), run.t, tt.elapsed().as_secs_f64() * 1e3);
+                }
+                if run.t.is_infinite() {
+                    let mut path = moves.clone();
+                    path.push(Move::Out { d, s: clear_after(m.posed_box(pose), ob, d) });
+                    return Plan { path: Some(path), poses, ms: t0.elapsed().as_secs_f64() * 1e3, out_of_time: false, blocked };
+                }
+                runs.push((d, run));
+            }
+            if lv == 0 {
+                blocked = runs.clone();
+            }
+            if lv == depth {
+                continue;
+            }
+            for (d, run) in runs {
+                let s = run.t - 0.05;
+                if s < 0.2 {
+                    continue;
+                }
+                for k in 1..=6 {
+                    let sk = s * k as f64 / 6.0;
+                    let p2 = Pose { t: pose.t + d * sk, ..*pose };
+                    if seen.insert(key(&p2)) {
+                        let mut mv2 = moves.clone();
+                        mv2.push(Move::Slide { d, s: sk });
+                        next.push((p2, mv2));
+                    }
+                }
+            }
+            for &(k, at) in &turns {
+                let pivot = at.unwrap_or_else(|| pose.point(m.centre));
+                let (k, pivot) = match at {
+                    // A feature's axis moves with the part.
+                    Some(p) => (pose.dir(k), pose.point(p)),
+                    None => (k, pivot),
+                };
+                for sg in [1.0, -1.0] {
+                    if let Some(Move::Turn { k: pk, angle, .. }) = last
+                        && pk.dot(k) > 1.0 - 1e-6
+                        && angle * sg < 0.0
+                    {
+                        continue;
+                    }
+                    let tt = Instant::now();
+                    let st = free_turn(m, pose, obs, k, pivot, sg * std::f64::consts::FRAC_PI_2);
+                    if std::env::var("PANDA_PLAN_DEBUG").is_ok() {
+                        eprintln!("  turn {} {:.1} deg in {:.1} ms", dir_word(k), st.t.to_degrees(), tt.elapsed().as_secs_f64() * 1e3);
+                    }
+                    let a = st.t.abs();
+                    if a < 3f64.to_radians() {
+                        continue;
+                    }
+                    let mut stops: Vec<f64> = vec![a];
+                    if a > 30f64.to_radians() {
+                        stops.insert(0, a / 2.0);
+                    }
+                    for ang in stops {
+                        let p2 = turned(pose, k, pivot, sg * ang);
+                        if seen.insert(key(&p2)) {
+                            let mut mv2 = moves.clone();
+                            mv2.push(Move::Turn { k: k * sg, pivot, angle: ang });
+                            next.push((p2, mv2));
+                        }
+                    }
+                }
+            }
+        }
+        // Furthest out first.
+        next.sort_by(|a, b| inside(m.posed_box(&a.0), ob).total_cmp(&inside(m.posed_box(&b.0), ob)));
+        level = next;
+        if level.is_empty() {
+            break;
+        }
+    }
+    Plan { path: None, poses, ms: t0.elapsed().as_secs_f64() * 1e3, out_of_time: false, blocked }
+}
+
+/// The time budget a check gives (`budget: 3 s`), in ms.
+pub(crate) fn budget_arg(ev: &Ev, args: &[Arg], default_ms: f64) -> Result<f64, String> {
+    let Some(a) = args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "budget")) else { return Ok(default_ms) };
+    match ev.eval(&a.value, None, false) {
+        Ok(crate::value::Value::Num(v, d)) => {
+            // Bare numbers are seconds.
+            let s = match d {
+                Some(dim) if dim == panda_lang::units::Dim::TIME => v,
+                _ => v,
+            };
+            if s > 0.0 && s <= 60.0 { Ok(s * 1e3) } else { Err("`budget` is a time up to 60 s, like `budget: 3 s`".into()) }
+        }
+        _ => Err("`budget` is a time, like `budget: 3 s`".into()),
+    }
+}
+
+/// `check assembles(pcb, box)`: `pcb` can be put in place past `box` (or past every other part,
+/// with one name); `budget: 3 s` searches longer.
+pub(crate) fn check_assembles(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String), String> {
+    let names: Vec<String> = args
+        .iter()
+        .filter(|a| a.name.is_none())
+        .map(|a| match &a.value.kind {
+            ExprKind::Name(n) => Ok(n.clone()),
+            _ => Err("`assembles` takes parts: `assembles(pcb, box)` (the part that goes in first)".to_string()),
+        })
+        .collect::<Result<_, _>>()?;
+    let Some(first) = names.first() else { return Err("`assembles` takes the part that goes in, and what it goes into: `assembles(pcb, box)`".into()) };
+    let part = |n: &str| ev.part_index.get(n).and_then(|&i| ev.parts.get(i)).ok_or_else(|| format!("no part `{n}` (write the check below the parts)"));
+    let mover = part(first)?;
+    let others: Vec<&PartModel> = if names.len() > 1 { names[1..].iter().map(|n| part(n)).collect::<Result<_, _>>()? } else { ev.parts.iter().filter(|p| p.name != *first && p.body.is_some()).collect() };
+    let budget = budget_arg(ev, args, 1500.0)?;
+    let m = Solid::new(mover).ok_or_else(|| format!("`{first}` did not build"))?;
+    let obs: Vec<Solid> = others.iter().filter_map(|p| Solid::new(p)).collect();
+    if obs.is_empty() {
+        return Ok((Some(true), format!("nothing else is modelled for `{first}` to go past")));
+    }
+    let refs: Vec<&Solid> = obs.iter().collect();
+    let what = if names.len() > 1 { names[1..].iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ") } else { "the other parts".into() };
+    // Shut inside a sealed hollow of another part: no way in at all.
+    if let Some(o) = refs.iter().find(|o| o.sealed_around(m.centre)) {
+        return Ok((Some(false), format!("`{first}` is sealed inside `{}`: it sits in a closed hollow of it, with no opening at all. Open the hollow to the outside (a lid, a slot to the edge), or print `{first}` in place", o.name)));
+    }
+    if std::env::var("PANDA_PLAN_DEBUG").is_ok() {
+        eprintln!("PLAN mover {} samples {} tris {}; obstacles {:?}", m.name, m.samples.len(), m.normals.len(), refs.iter().map(|o| (o.samples.len(), o.normals.len())).collect::<Vec<_>>());
+    }
+    let p = plan(&m, &refs, 4, budget);
+    let stats = format!("{} poses in {} ms", p.poses, p.ms.round());
+    if let (Some(w), Some(o)) = (p.way_in(), p.way_out()) {
+        let n = p.path.as_ref().map_or(0, |x| x.len());
+        return Ok((Some(true), format!("`{first}` goes into place past {what} in {n} move{}: {w}. (Out: {o}; searched {stats})", if n == 1 { "" } else { "s" })));
+    }
+    // Every straight way out, and what stops it.
+    let mut stops: Vec<String> = p.blocked.iter().take(6).map(|(d, s)| match &s.what {
+        Some((f, at)) => format!("{} after {} mm by `{f}` at {}", dir_word(*d), trim(r2(s.t)), pt(*at)),
+        None => format!("{} after {} mm", dir_word(*d), trim(r2(s.t))),
+    }).collect();
+    stops.dedup();
+    if p.out_of_time {
+        return Ok((None, format!("no way in found within the budget ({stats}), so this is not decided: straight out it stops {}. Give it longer (`budget: 5 s`) or make the way in plainer", stops.join("; "))));
+    }
+    Ok((Some(false), format!("`{first}` cannot be put in place past {what} by up to 4 slides and turns ({stats}): straight out it stops {}. Open a way in where it stops (a slot to the edge, a split part, a lead-in), or put it in before the part in its way", stops.join("; "))))
+}

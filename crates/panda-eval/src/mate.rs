@@ -518,17 +518,22 @@ fn underside(ev: &Ev, part: usize, n: Vec3) -> Option<Plane> {
     Some(Plane { p: low, n: -n, area: 0.0, centroid: c - n * (c - low).dot(n), name: format!("{}'s lowest point", ev.parts[part].name) })
 }
 
-/// The pair of planes, one from each side, that touch: facing each other as built if any do,
-/// the largest such pair.
+/// The pair of planes, one from each side, that touch. Preferred, in order: facing the way
+/// asked as built (opposite for a contact, the same way for flush); the other face facing up
+/// (parts rest on things); for a contact, the other face in front of this one (the part is on
+/// that side already); the larger pair.
 fn touching(a: &[Plane], b: &[Plane], flush: bool) -> Option<(Plane, Plane)> {
     let s = if flush { 1.0 } else { -1.0 };
-    let mut best: Option<(f64, f64, usize, usize)> = None;
+    let mut best: Option<([i32; 3], f64, usize, usize)> = None;
     for (i, pa) in a.iter().enumerate() {
         for (j, pb) in b.iter().enumerate() {
             let facing = pa.n.dot(pb.n) * s > 1.0 - 1e-6;
-            let score = (if facing { 1.0 } else { 0.0 }, pa.area.min(pb.area));
-            if best.is_none_or(|(f, ar, _, _)| score.0 > f || (score.0 == f && score.1 > ar + 1e-9)) {
-                best = Some((score.0, score.1, i, j));
+            let front = !flush && (pb.centroid - pa.centroid).dot(pa.n) > 1e-6;
+            let up = pb.n.z > 0.5;
+            let tier = [facing as i32, up as i32, front as i32];
+            let area = pa.area.min(pb.area);
+            if best.as_ref().is_none_or(|(t, ar, _, _)| tier > *t || (tier == *t && area > ar + 1e-9)) {
+                best = Some((tier, area, i, j));
             }
         }
     }
