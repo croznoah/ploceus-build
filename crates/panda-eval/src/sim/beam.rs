@@ -232,19 +232,23 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
     let g_mod = e_mod / (2.0 * (1.0 + mat.m.poisson));
     // Moment, axial force and shear at each section from forces beyond it (and unknowns at the
     // far end for a beam fixed at both).
-    let beyond = |k: usize, fs: &[PF]| -> (Vec3, f64, Vec3) {
-        let c = if slices[k].area > 0.0 { slices[k].centroid } else { origin + e * ss[k] };
-        let (mut m, mut nn, mut vv) = (Vec3::ZERO, 0.0, Vec3::ZERO);
-        for p in fs {
-            if proj(p.at) > ss[k] && (!both || proj(p.at) < length) {
-                m = m + (p.at - c).cross(p.f);
-                nn += p.f.dot(e);
-                vv = vv + (p.f - e * p.f.dot(e));
-            }
+    // Swept from the far end: the forces beyond section k add up to F and Σ p × f, and their
+    // moment about the section's centre c is Σ (p − c) × f = Σ p × f − c × F.
+    let mut order: Vec<(f64, PF)> = all.iter().map(|p| (proj(p.at), *p)).filter(|(s, _)| !both || *s < length).collect();
+    order.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut ext: Vec<(Vec3, f64, Vec3)> = vec![(Vec3::ZERO, 0.0, Vec3::ZERO); n + 1];
+    let (mut f_sum, mut pxf) = (Vec3::ZERO, Vec3::ZERO);
+    let mut next = 0;
+    for k in (0..=n).rev() {
+        while next < order.len() && order[next].0 > ss[k] {
+            let p = order[next].1;
+            f_sum = f_sum + p.f;
+            pxf = pxf + p.at.cross(p.f);
+            next += 1;
         }
-        (m, nn, vv)
-    };
-    let ext: Vec<(Vec3, f64, Vec3)> = (0..=n).map(|k| beyond(k, &all)).collect();
+        let c = if slices[k].area > 0.0 { slices[k].centroid } else { origin + e * ss[k] };
+        ext[k] = (pxf - c.cross(f_sum), f_sum.dot(e), f_sum - e * f_sum.dot(e));
+    }
     // Curvature and shear strain → slope and deflection (vectors across the line).
     let integrate = |mv: &[(Vec3, f64, Vec3)]| -> (Vec<Vec3>, Vec<Vec3>) {
         let mut kap = Vec::with_capacity(n + 1);

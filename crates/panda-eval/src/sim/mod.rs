@@ -229,7 +229,7 @@ impl Sim {
     fn mesh(&mut self, ev: &Ev, i: usize) -> Option<&panda_kernel::Mesh> {
         if !self.meshes.contains_key(&i) {
             let b = ev.parts.get(i)?.body.as_ref()?;
-            self.meshes.insert(i, panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.02, max_angle: 0.2 }));
+            self.meshes.insert(i, panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.05, max_angle: 0.35 }));
         }
         self.meshes.get(&i)
     }
