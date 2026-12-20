@@ -434,7 +434,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
         let Item::Loads { case, lines, .. } = it else { continue };
         // Thermal and airflow lines (`heat`, `ambient`, `fan`) are read by `sim`.
         let all_lines = lines;
-        let lines: Vec<&LoadLine> = lines.iter().filter(|l| !crate::sim::is_sim_line(&l.kind.name)).collect();
+        let lines: Vec<&LoadLine> = lines.iter().filter(|l| !crate::physics::is_sim_line(&l.kind.name)).collect();
         if lines.is_empty() && !all_lines.is_empty() {
             continue;
         }
@@ -527,7 +527,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
 /// Whether the design has load lines outside any `loadcase` other than `fixed` and `gravity`
 /// (they make the case `main`).
 fn lines_outside(file: &File) -> bool {
-    file.items.iter().any(|it| matches!(it, Item::Loads { case: None, lines, .. } if lines.iter().any(|l| !matches!(l.kind.name.as_str(), "fixed" | "gravity") && !crate::sim::is_sim_line(&l.kind.name))))
+    file.items.iter().any(|it| matches!(it, Item::Loads { case: None, lines, .. } if lines.iter().any(|l| !matches!(l.kind.name.as_str(), "fixed" | "gravity") && !crate::physics::is_sim_line(&l.kind.name))))
 }
 
 #[derive(Clone)]

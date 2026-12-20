@@ -367,7 +367,7 @@ fn simulated_results_are_coded_and_the_digest_is_repeatable() {
     assert!(d.contains("[C0400]") && d.contains("[C0421]"), "{d}");
     assert!(a.notes.iter().any(|n| n.starts_with("simulations: 2 checks")), "{:?}", a.notes);
     for s in ["temperature", "keeps_shape", "air_rise", "airflow", "drain_time", "water_left", "thermal_fit", "stays_upright", "stays_put", "survives_drop", "cycle", "drive_torque", "holds_at", "drive_time"] {
-        assert!(panda_eval::sim::docs().contains(s), "`panda docs sim` covers {s}");
+        assert!(panda_eval::physics::docs().contains(s), "`panda docs sim` covers {s}");
     }
 }
 

@@ -45,8 +45,8 @@ impl Ev {
 
     pub fn check(&mut self, e: &Expr) -> CheckReport {
         let text = check_text(e);
-        // Simulated checks run once every part, load and joint is read (`sim::run`).
-        if let Some(r) = crate::sim::defer(&text, e) {
+        // Simulated checks run once every part, load and joint is read (`physics::run`).
+        if let Some(r) = crate::physics::defer(&text, e) {
             return r;
         }
         // Built-in checks on parts.

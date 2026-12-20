@@ -101,7 +101,7 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
             return ExitCode::SUCCESS;
         }
         if matches!(topic, "sim" | "simulation" | "heat" | "water" | "dynamics") {
-            let _ = write!(o, "{}", panda_eval::sim::docs());
+            let _ = write!(o, "{}", panda_eval::physics::docs());
             return ExitCode::SUCCESS;
         }
         if matches!(topic, "colours" | "colors") {

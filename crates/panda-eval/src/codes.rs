@@ -201,7 +201,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0640", "load case `…` has loads but nothing holding the parts still, so deflection and stress cannot be worked out"),
     // Added with the stable-references work.
     ("E0545", "a face a feature is placed on was split by a later feature: pick one of its pieces"),
-    // Heat, air, water, expansion and motion simulations (sim/).
+    // Heat, air, water, expansion and motion simulations (physics/).
     ("E0670", "a `heat`, `ambient` or `fan` line that cannot be read, or one given twice"),
     ("E0671", "`ambient …` names no environment preset"),
     ("E0672", "a `fan` line with no fan of that size or no face to sit on"),
