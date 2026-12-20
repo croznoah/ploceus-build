@@ -112,3 +112,99 @@ part cables reference {
     let d = hook.diags.iter().find(|d| d.code == "W0541").expect("the stub hook comes loose");
     assert!(!d.fix.as_deref().unwrap_or("").contains("press or crush"), "{:?}", d.fix);
 }
+
+/// A screwdriver hanging through a wall rack's hole, its shaft far below the wall: a rod out
+/// past everything, but hanging, not a screw into a wall. Its handle thinner than the hole, it
+/// falls through, and that is said; one with a handle wider than the hole stays.
+#[test]
+fn a_rod_hanging_through_a_hole_is_still_dropped() {
+    let src = |handle: f64| {
+        format!(
+            r#"
+part wall reference {{
+  w = box(200, 10, h: 60) at {{x: 0, y: 30, z: -30}}
+}}
+part rack material PLA print: +y {{
+  shelf = box(80, 40, h: 6) at {{x: 0, y: 0, z: 0}}
+  back  = add box(80, 5, h: 30) at {{x: 0, y: 22.5, z: -24}}
+  holes = cut cylinder(d: 9, h: 10) at {{x: -20, y: -2, z: -2}}
+}}
+part driver reference {{
+  handle = cylinder(d: {handle}, h: 40) at {{x: -20, y: -2, z: 6}}
+  shaft  = add cylinder(d: 6, h: 200) at {{x: -20, y: -2, z: -194}}
+}}
+"#
+        )
+    };
+    let d = drops(&src(8.0));
+    assert!(d.iter().any(|n| n.contains("`driver`") && n.contains("does not stay")), "{d:?}");
+    let d = drops(&src(26.0));
+    assert!(!d.iter().any(|n| n.contains("`driver`") && n.contains("does not stay")), "{d:?}");
+}
+
+/// A made part touching a reference low on its side (a marker standing on the ramp against
+/// the marble) does not sit on it: the marble still rolls off and that is said.
+#[test]
+fn a_made_part_beside_a_reference_does_not_make_it_a_fixture() {
+    let src = r#"
+part ramp material PLA {
+  base  = box(120, 30, h: 4)
+  slope = add polygon([-60, 4], [60, 4], [-60, 24], h: 30) at {x: 0, y: -15, z: 0} along +y
+  stop  = add box(4, 30, h: 20) at {x: 58, y: 0, z: 4}
+}
+part marker material PLA {
+  m = box(4, 10, h: 20) at {x: -50, y: 0, z: 22.7}
+}
+part marble reference {
+  m = sphere(d: 16) at {x: -40, y: 0, z: 29}
+}
+"#;
+    let m = evaluate(src);
+    let d: Vec<String> = m.notes.iter().map(|n| n.to_string()).filter(|n| n.starts_with("drops:")).collect();
+    assert!(d.iter().any(|n| n.contains("`marble`") && n.contains("does not stay")), "{d:?}");
+}
+
+/// Headphones on a wall hook too short for them: nothing is below them, but the hook they
+/// hang from is held by the wall, so they are let go, and they fall off.
+#[test]
+fn headphones_hanging_off_a_wall_hook_are_still_dropped() {
+    let src = r#"
+part wall reference {
+  w = box(300, 10, h: 300) at {x: 0, y: 5, z: 0}
+}
+part hook material PLA print: +y {
+  plate = box(40, 5, h: 60) at {x: 0, y: -2.5, z: 200}
+  arm   = add box(16, 12, h: 10) at {x: 0, y: -11, z: 218}
+}
+part headphones reference {
+  band = box(80, 60, h: 6) at {x: 0, y: -46, z: 228}
+  cupl = add box(20, 40, h: 90) at {x: -30, y: -56, z: 140}
+  cupr = add box(20, 40, h: 90) at {x: 30, y: -56, z: 140}
+}
+"#;
+    let d = drops(src);
+    assert!(d.iter().any(|n| n.contains("`headphones`") && n.contains("does not stay")), "{d:?}");
+}
+
+/// A ball against a shelf's back plate, near the hole the shelf is screwed on by: beside the
+/// screw site, not in it, so it is still let go (and rolls off the sloping ledge). The wall the
+/// shelf is screwed into is the anchor, and is not.
+#[test]
+fn a_reference_beside_a_screw_hole_is_still_dropped_and_the_wall_it_goes_into_is_not() {
+    let src = r#"
+part wall reference {
+  w = box(300, 10, h: 300) at {x: 0, y: 5, z: 0}
+}
+part shelf material PLA print: +y {
+  back  = box(80, 3, h: 100) at {x: 0, y: -1.5, z: 60}
+  ledge = add polygon([-3, 100], [-60, 92], [-60, 88], [-3, 96], h: 80) at {x: -40, y: 0, z: 0} along +x
+  screw = cut hole(M3 clearance) at {x: 0, y: 0, z: 120} along +y through
+}
+part ball reference {
+  b = sphere(d: 40) at {x: 0, y: -23.1, z: 120.3}
+}
+"#;
+    let d = drops(src);
+    assert!(d.iter().any(|n| n.contains("`ball`") && n.contains("does not stay")), "{d:?}");
+    assert!(!d.iter().any(|n| n.contains("`wall`")), "{d:?}");
+}

@@ -62,8 +62,8 @@ fn walled_in(body: &panda_kernel::Body, p: Vec3) -> bool {
 }
 
 /// Reference parts held by something not modelled, so never dropped: hardware set where a
-/// `hardware … at` line or a screw hole puts it, or a rod (a screw, a dowel, a pin, three
-/// times as long as it is wide) whose centre is out past every other part, sideways or below:
+/// `hardware … at` line or a screw hole puts it, or a level rod (a screw, a dowel, a pin, three
+/// times as long as it is wide) whose centre is out past every other part along its length:
 /// a screw standing for one into a wall that is not modelled.
 fn mounted_refs(ev: &Ev, file: &File, boxes: &[Option<(Vec3, Vec3)>]) -> Vec<bool> {
     use panda_lang::ast::{ExprKind, Item};
@@ -99,21 +99,25 @@ fn mounted_refs(ev: &Ev, file: &File, boxes: &[Option<(Vec3, Vec3)>]) -> Vec<boo
     for pm in ev.parts.iter().filter(|p| !p.reference) {
         sites.extend(pm.screws.iter().filter_map(|(f, ..)| extent_of(&pm.name, f)));
     }
-    let meets = |a: (Vec3, Vec3), b: (Vec3, Vec3)| (0..3).all(|k| a.0[k] < b.1[k] + 0.5 && b.0[k] < a.1[k] + 0.5);
+    // In the hole, not beside it: the site's middle is inside the reference (a phone leaning
+    // on the plate a screw hole goes through is not held by the screw).
+    let meets = |a: (Vec3, Vec3), b: (Vec3, Vec3)| (0..3).all(|k| (b.0[k] + b.1[k]) * 0.5 > a.0[k] - 0.5 && (b.0[k] + b.1[k]) * 0.5 < a.1[k] + 0.5);
     (0..n)
         .map(|j| {
             let (Some(bj), true) = (boxes[j], ev.parts[j].reference) else { return false };
             if sites.iter().any(|s| meets(bj, *s)) {
                 return true;
             }
-            let mut size = [bj.1.x - bj.0.x, bj.1.y - bj.0.y, bj.1.z - bj.0.z];
-            size.sort_by(f64::total_cmp);
-            if size[2] < 3.0 * size[1] {
+            // Lying level: a rod hanging straight down past everything (a screwdriver through
+            // a rack's hole, a pencil in a cup) rests on what it hangs from and is let go.
+            let size = [bj.1.x - bj.0.x, bj.1.y - bj.0.y, bj.1.z - bj.0.z];
+            let long = if size[0] >= size[1] { 0 } else { 1 };
+            if size[long] < size[2] || size[long] < 3.0 * size[1 - long].max(size[2]) {
                 return false;
             }
             let Some(rest) = (0..n).filter(|&k| k != j).filter_map(|k| boxes[k]).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else { return false };
             let c = ev.parts[j].mass_props().map_or((bj.0 + bj.1) * 0.5, |m| m.centroid);
-            c.x < rest.0.x || c.x > rest.1.x || c.y < rest.0.y || c.y > rest.1.y || c.z < rest.0.z
+            c[long] < rest.0[long] || c[long] > rest.1[long]
         })
         .collect()
 }
@@ -138,8 +142,11 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         }
         let t = match (&boxes[i], &boxes[j]) {
             (Some(a), Some(b)) if !(0..3).any(|k| a.0[k] > b.1[k] + 1.0 || b.0[k] > a.1[k] + 1.0) => {
+                // Both ways: a big wall's corners are far from a small clip on it, and the
+                // answer must not hang on which was asked first.
                 let mut tmp = Vec::new();
-                crate::nearest(meshes[i].as_ref().unwrap(), meshes[j].as_ref().unwrap(), 1.0, &mut tmp).0 <= 0.8
+                let (a, b) = (meshes[i].as_ref().unwrap(), meshes[j].as_ref().unwrap());
+                crate::nearest(a, b, 1.0, &mut tmp).0 <= 0.8 || crate::nearest(b, a, 1.0, &mut tmp).0 <= 0.8
             }
             _ => false,
         };
@@ -283,8 +290,11 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         under
     };
     // A reference with nothing at all below it (a wall, a monitor a shelf clamps onto), or
-    // with a made part sitting on it, is the ground or a fixture the design hangs on, not
-    // something resting there: it is not let go.
+    // with a made part sitting on it (on its upper half: a part touching its side low down, a
+    // rail beside a marble, does not sit on it), is the ground or a fixture the design hangs
+    // on, not something resting there: it is not let go. Unless a made part it touches is held
+    // by something else (screwed, jointed, standing on the floor, against a bigger reference
+    // such as a wall): then it hangs there (headphones on a wall hook) and is let go.
     let below = |j: usize| -> bool {
         let Some(bj) = boxes[j] else { return false };
         (0..n).any(|k| k != j && boxes[k].is_some_and(|bk| bk.0.x < bj.1.x && bk.1.x > bj.0.x && bk.0.y < bj.1.y && bk.1.y > bj.0.y && bk.0.z < bj.0.z - 0.5))
@@ -292,12 +302,35 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     let propped: Vec<usize> = (0..n)
         .filter(|&j| {
             let pm = &ev.parts[j];
-            if !pm.reference || mounted[j] || floating.contains(&j) || fastened(&pm.name) || !below(j) {
+            if !pm.reference || mounted[j] || floating.contains(&j) || fastened(&pm.name) {
                 return false;
             }
             let Some(bj) = boxes[j] else { return false };
-            let carries_made = (0..n).any(|k| !ev.parts[k].reference && boxes[k].is_some_and(|bk| bk.0.z > bj.0.z + 0.5) && touching(j, k));
-            !carries_made && (0..n).any(|k| touching(j, k)) && (!stands(j) || !rests(j))
+            let vol = |b: (Vec3, Vec3)| (b.1.x - b.0.x) * (b.1.y - b.0.y) * (b.1.z - b.0.z);
+            let made: Vec<usize> = (0..n).filter(|&k| !ev.parts[k].reference && touching(j, k)).collect();
+            let carries_made = made.iter().any(|&k| boxes[k].is_some_and(|bk| bk.0.z > 0.5 * (bj.0.z + bj.1.z)));
+            if !below(j) || carries_made {
+                let anchored = made.iter().any(|&k| {
+                    let pk = &ev.parts[k];
+                    let Some(bk) = boxes[k] else { return false };
+                    // Screwed or jointed to something, or with screw holes, that is not this
+                    // reference: a shelf's holes going into the wall make the wall the anchor.
+                    let into_j = |f: &str| {
+                        let base = crate::value::split_copy(f).0;
+                        pk.features.iter().find(|x| x.name == base).and_then(|x| x.extent).is_none_or(|e| (0..3).all(|a| e.0[a] < bj.1[a] + 0.5 && bj.0[a] < e.1[a] + 0.5))
+                    };
+                    let jn = &ev.parts[j].name;
+                    screwed.iter().any(|(a, b)| a != b && ((a == &pk.name && b != jn) || (b == &pk.name && a != jn)))
+                        || model.joints.iter().any(|jt| jt.part == pk.name && !jt.carries.iter().any(|c| c == jn))
+                        || pk.screws.iter().any(|(f, ..)| !into_j(f))
+                        || (bk.0.z <= scene.0.z + 0.5 && bj.0.z > scene.0.z + 0.5)
+                        || (0..n).any(|m| m != j && m != k && ev.parts[m].reference && boxes[m].is_some_and(|bm| vol(bm) > vol(bj)) && touching(k, m))
+                });
+                if !anchored {
+                    return false;
+                }
+            }
+            (0..n).any(|k| touching(j, k)) && (!stands(j) || !rests(j))
         })
         .collect();
     let mut moved_notes: Vec<String> = Vec::new();
