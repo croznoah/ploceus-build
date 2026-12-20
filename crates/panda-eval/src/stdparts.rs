@@ -21,6 +21,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("std/parts.panda", include_str!("../std/parts.panda")),
     ("std/fasteners.panda", include_str!("../std/fasteners.panda")),
     ("std/connectors.panda", include_str!("../std/connectors.panda")),
+    ("std/devices.panda", include_str!("../std/devices.panda")),
 ];
 
 /// Parts made by size: `std.hex_nut(M3)` is the component `hex_nut_m3`.

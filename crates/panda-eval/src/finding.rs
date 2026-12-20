@@ -194,6 +194,7 @@ pub fn check_code(text: &str) -> &'static str {
         "single_solid" => "C0101",
         "fits_bed" => "C0102",
         "plugs_in" => "C0103",
+        "installs_over" => "C0120",
         "lands" => "C0104",
         "looks" => "C0105",
         "meshes" => "C0150",

@@ -60,6 +60,9 @@ mod snaps;
 mod screwpins;
 mod hover;
 mod plugturn;
+mod sockets;
+mod installs;
+pub use sockets::device_by_name;
 pub mod sim;
 pub mod physics;
 
@@ -657,35 +660,10 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
         }
     }
     ev.diags.extend(holders);
-    // The design's own requirements (its `//` comments) say something plugs in or charges, but
-    // no `port` is modelled: the plug is never checked.
-    // Charging or power said outright, or a cable or plug going to a port.
-    let plugged = |l: &str| {
-        let words: Vec<&str> = l.split(|c: char| !c.is_alphanumeric() && c != '-').collect();
-        // Passive cable clips/combs/organizers mention charging cables without holding a device socket.
-        let passive_cable = words.iter().any(|w| *w == "cable" || *w == "cables" || *w == "cord" || *w == "cords")
-            && words.iter().any(|w| matches!(*w, "clip" | "clips" | "organizer" | "organiser" | "comb" | "holder" | "guide" | "channel" | "channels" | "tray" | "clamp" | "route" | "routing"));
-        if passive_cable && !words.iter().any(|w| *w == "port" || *w == "ports" || *w == "socket" || *w == "dock") {
-            return false;
-        }
-        let has_cable_phrase = ["power cable", "power cord", "power plug", "power lead", "power jack"].iter().any(|w| l.contains(w));
-        let has_charge = l.contains("charg") && !passive_cable;
-        let has_usb = (l.contains("usb-c") || l.contains("usb c")) && !passive_cable;
-        has_charge || has_usb || has_cable_phrase
-            || (words.iter().any(|w| *w == "port" || *w == "ports" || *w == "socket") && words.iter().any(|w| w.starts_with("cable") || w.starts_with("plug")))
-    };
-    let said = src.lines().map(str::trim_start).filter(|l| l.starts_with("//")).map(|l| l.to_lowercase()).find(|l| plugged(l));
-    let ported = ev.parts.iter().any(|p| p.features.iter().any(|f| f.summary.starts_with("port ")));
-    if let Some(line) = said
-        && !ported
-        && ev.parts.iter().any(|p| p.reference)
-    {
-        let span = file.items.iter().find_map(|i| if let Item::Part(p) = i && p.modifiers.iter().any(|(k, _)| k.name == "reference") { Some(p.name.span) } else { None }).unwrap_or_default();
-        ev.diags.push(
-            Diag::warning("W0549", format!("the requirements say a plug goes in (\"{}\"), but no `port` is modelled: that requirement is untested, so do not claim it. Nothing checks that the plug fits, that the table or the stand is not in its way, or that its cable gets out", line.trim_start_matches('/').trim().chars().take(80).collect::<String>()), span)
-                .fix("give the device its socket where it really is, `usb = cut port(9, 3.2) on <its face>` in its reference part, and `check plugs_in(<part>.usb)`; the build then checks there is room for the plug and its cable"),
-        );
-    }
+    // A held device (a phone in a stand) whose socket is not modelled: charging in place is
+    // untested (`sockets`).
+    let unported = sockets::unported(ev, file);
+    ev.diags.extend(unported);
     if !empty.is_empty() {
         let n = empty.len();
         empty.truncate(6);

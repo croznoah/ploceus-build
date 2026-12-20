@@ -79,6 +79,12 @@ impl Ev {
                     };
                     return CheckReport { text, pass: None, detail, look: Some(goal) };
                 }
+                if n == "installs_over" {
+                    return match crate::installs::check(self, args) {
+                        Ok(r) => CheckReport { text, pass: Some(r.pass), detail: r.detail, look: None },
+                        Err(why) => CheckReport { text, pass: None, detail: why, look: None },
+                    };
+                }
                 if n == "plugs_in" {
                     return match self.check_plugs_in(args) {
                         Ok((pass, detail)) => CheckReport { text, pass: Some(pass), detail, look: None },
