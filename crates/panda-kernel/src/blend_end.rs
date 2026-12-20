@@ -48,6 +48,10 @@ pub(crate) struct Wall {
     /// faces, as a box's rounded corner from a ledge): the face itself is in the way from the
     /// end on, so the blend need not run on past it.
     pub tangent: bool,
+    /// Not in the way: the face runs on smoothly from this face of the blend's (a rounded
+    /// corner's side from a flat side). The tool's side on that face only touches it, along
+    /// the tool's end, which the boolean is told (`boolean_touching`); nothing is cut.
+    pub carries: Option<FaceId>,
 }
 
 /// The faces at vertex `v` (other than the blend's own two, `sup`) that a blend heading `out`
@@ -89,17 +93,18 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
         // A face running on smoothly from one of the blend's faces, on the material side of
         // the other (a rounded corner's side running on below a top the blend stops along):
         // not in the way, the blend just stops there.
-        let carries_on = at_v.iter().any(|&e| {
+        let carries_on = at_v.iter().find_map(|&e| {
             let fs = b.edge_faces(e);
-            let Some(i) = (0..2).find(|&i| fs.contains(&sup[i])) else { return false };
+            let i = (0..2).find(|&i| fs.contains(&sup[i]))?;
             if !fs.contains(&f) || normal_at(b, sup[i], p).dot(n) < 1.0 - 1e-6 {
-                return false;
+                return None;
             }
             let ed = &b.edges[e.ix()];
             let t = if ed.start == v { ed.curve.deriv(ed.t0) } else { -ed.curve.deriv(ed.t1) };
-            t.dot(normal_at(b, sup[1 - i], p)) < 0.0
+            (t.dot(normal_at(b, sup[1 - i], p)) < 0.0).then_some(sup[i])
         });
-        if carries_on {
+        if let Some(g) = carries_on {
+            out_walls.push(Wall { face: f, at: p, air: false, tangent: true, carries: Some(g) });
             continue;
         }
         let d = out.dot(n);
@@ -120,7 +125,7 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
             }
             side > 0.0
         };
-        out_walls.push(Wall { face: f, at: p, air, tangent: d.abs() < 0.05 });
+        out_walls.push(Wall { face: f, at: p, air, tangent: d.abs() < 0.05, carries: None });
     }
     // Walls rising from the blend's faces just short of the end.
     for e in (0..b.edges.len() as u32).map(EdgeId) {
@@ -136,21 +141,27 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
         if out_walls.iter().any(|w| w.face == f) || faces.contains(&f) {
             continue;
         }
+        // Within the strip the blend covers near its end: across its edge no further than
+        // its setback, along it no further than `near` either way.
         let (lo, hi) = (ed.t0.min(ed.t1), ed.t0.max(ed.t1));
         let mut t = ed.curve.project(p);
         if ed.curve.is_periodic() {
             t = lo + (t - lo).rem_euclid(TAU);
         }
-        let q = ed.curve.eval(t.clamp(lo, hi));
-        let gap = [q, ed.curve.eval(lo), ed.curve.eval(hi)].iter().map(|x| x.distance(p)).fold(f64::INFINITY, f64::min);
-        if gap > near || crate::blend::edge_is_smooth(b, e) || crate::blend::edge_is_sharp_outside(b, e) {
+        let in_strip = |x: Vec3| {
+            let along = (x - p).dot(out);
+            ((x - p) - out * along).length() <= 0.75 * near && along.abs() <= near
+        };
+        let pts: Vec<Vec3> = (0..=32).map(|k| ed.curve.eval(lo + (hi - lo) * k as f64 / 32.0)).chain([ed.curve.eval(t.clamp(lo, hi))]).collect();
+        let Some(&q) = pts.iter().filter(|&&x| in_strip(x)).min_by(|a, c| a.distance(p).total_cmp(&c.distance(p))) else { continue };
+        if crate::blend::edge_is_smooth(b, e) || crate::blend::edge_is_sharp_outside(b, e) {
             continue;
         }
         let s = b.surface_of(f);
         if matches!(s, Surface::Spline(_)) || sup.iter().any(|&g| b.surface_of(g).same_domain(s, 1e-6)) {
             continue;
         }
-        out_walls.push(Wall { face: f, at: q, air: !convex, tangent: true });
+        out_walls.push(Wall { face: f, at: q, air: !convex, tangent: true, carries: None });
     }
     out_walls
 }

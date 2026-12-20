@@ -978,6 +978,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 tool.body = boolean(&tool.body, &half, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
             }
             tool.body = cut_by_walls(b, tool.body, &walls, size.start.max(size.end), kind)?;
+            touching.extend(end_touching(b, &walls));
             touching.extend(tool.touching.iter().cloned());
             // Two cutting tools that cross where their contact lines on a common face meet
             // (the rounds of two edges into a sharp corner, run on past it) may not join; each
@@ -999,6 +1000,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
     // the corner its own tool stops).
     let mut round_corners: Vec<(VertexId, EdgeId, usize, f64)> = Vec::new();
 
+    let mut tool_surfaces: Vec<(EdgeId, Vec<Surface>)> = Vec::new();
     for e in chain_order(b, edges) {
         let size = sz;
         let ed = &b.edges[e.ix()];
@@ -1070,9 +1072,19 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
             }
         }
         let tool = cut_by_walls(b, tool, &walls, size, kind)?;
+        touching.extend(end_touching(b, &walls));
+        for (_, f) in end_touching(b, &walls) {
+            for g in &tool.faces {
+                if !matches!(g.tag.role.as_str(), "start" | "end") {
+                    touching.push((tool.surfaces[g.surface.ix()].clone(), f.clone()));
+                }
+            }
+        }
+        tool_surfaces.push((e, tool.faces.iter().filter(|g| !matches!(g.tag.role.as_str(), "start" | "end")).map(|g| tool.surfaces[g.surface.ix()].clone()).collect()));
         let acc = if convex { &mut cut_tools } else { &mut add_tools };
         acc.push(crate::blend_join::Piece { body: tool, apart_ok: convex && is_circle });
     }
+    touching.extend(smooth_joints(b, &tool_surfaces));
     let cut = crate::blend_join::join(cut_tools, &touching, &mut apart, |e| corner(e, kind))?;
     let add = crate::blend_join::join(add_tools, &touching, &mut apart, |e| corner(e, kind))?;
     // At each such corner: the region both rounds would cut, carried on past it, is cut too.
@@ -1177,7 +1189,17 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
             let message = format!("the result would have zero thickness along an edge near ({:.3}, {:.3}, {:.3})", m.x, m.y, m.z);
             if std::env::var_os("PANDA_DEBUG_ROUND").is_some() { eprintln!("  DBG zero: face {tag} e {:?} o {:?}", (ed.curve.eval(ed.t0), ed.curve.eval(ed.t1)), (b.edges[o.ix()].curve.eval(b.edges[o.ix()].t0), b.edges[o.ix()].curve.eval(b.edges[o.ix()].t1))); }
             if first.is_none() {
-                first = Some(KernelError::new(message.clone()).hint(format!("the {}s on either side of {tag} leave none of it: it is narrower than twice the {}", kind.name(), kind.name())));
+                // How far each blend reaches into the face per mm of its size: the largest
+                // size whose two reaches still leave some of the face.
+                let reach = |x: EdgeId| -> Option<f64> {
+                    let xe = &b.edges[x.ix()];
+                    let [s1, s2] = sides(b, x, (xe.t0 + xe.t1) / 2.0).ok()?;
+                    let theta = s1.inward.dot(s2.inward).clamp(-1.0, 1.0).acos();
+                    (theta > 1e-6 && theta < PI - 1e-6).then(|| if kind == BlendKind::Fillet { 1.0 / (theta / 2.0).tan() } else { 1.0 })
+                };
+                let largest = reach(e).zip(reach(o)).map(|(a, c)| p.distance(q) / (a + c)).filter(|l| *l > tol::LINEAR && *l < size);
+                let most = largest.map_or(String::new(), |l| format!("; the largest {} that fits there is just under {} mm", kind.name(), short(l)));
+                first = Some(KernelError::new(message.clone()).hint(format!("the {}s on either side of {tag} leave none of it: it is narrower than twice the {}{most}", kind.name(), kind.name())));
             }
             spots.push(Spot { message, face: f, tag: tag.clone(), edges: [e, o] });
         }
@@ -1201,7 +1223,7 @@ impl EndWalls {
     /// tangent: there the face is in the way from the end on, and a tool run on past it would
     /// cut whatever lies beyond.
     fn run_on(&self, size: f64) -> f64 {
-        if self.walls.iter().any(|w| !w.tangent) { 2.0 * size + 0.5 } else { 0.0 }
+        if self.walls.iter().any(|w| !w.tangent && w.carries.is_none()) { 2.0 * size + 0.5 } else { 0.0 }
     }
 }
 
@@ -1232,6 +1254,48 @@ fn end_on_walls(b: &Body, v: VertexId, sd: &[Side; 2], out: Vec3, picked: &[Edge
     Some(EndWalls { walls, keep })
 }
 
+/// Where two picked edges run on smoothly into each other (a straight edge into a round
+/// corner), their tools meet on a shared end plane and their other surfaces only touch there,
+/// tangent along it or at a point: each such pair (the boolean need not find where they meet,
+/// which a near-tangent intersection may get wrong).
+fn smooth_joints(b: &Body, tools: &[(EdgeId, Vec<Surface>)]) -> Vec<(Surface, Surface)> {
+    let mut out: Vec<(Surface, Surface)> = Vec::new();
+    for (i, (e, se)) in tools.iter().enumerate() {
+        for (o, so) in &tools[i + 1..] {
+            let (ee, oe) = (&b.edges[e.ix()], &b.edges[o.ix()]);
+            for (v, te) in [(ee.start, ee.t0), (ee.end, ee.t1)] {
+                let to = if oe.start == v {
+                    oe.t0
+                } else if oe.end == v {
+                    oe.t1
+                } else {
+                    continue;
+                };
+                if ee.start == ee.end || oe.start == oe.end || ee.curve.deriv(te).normalized().cross(oe.curve.deriv(to).normalized()).length() > 1e-9 {
+                    continue;
+                }
+                let (fe, fo) = (b.edge_faces(*e), b.edge_faces(*o));
+                if !fe.iter().any(|f| fo.contains(f)) {
+                    continue;
+                }
+                for a in se {
+                    for c in so {
+                        if !a.same_domain(c, 1e-6) {
+                            out.push((a.clone(), c.clone()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The surface pairs that only touch along a tool's end (`blend_end::Wall::carries`).
+fn end_touching(b: &Body, ends: &[EndWalls]) -> Vec<(Surface, Surface)> {
+    ends.iter().flat_map(|e| &e.walls).filter_map(|w| w.carries.map(|g| (b.surface_of(g).clone(), b.surface_of(w.face).clone()))).collect()
+}
+
 /// `tool` cut by the faces its open ends run into, within `half` of each end; refused where
 /// such a cut is not built or would take the tool's end itself away.
 fn cut_by_walls(b: &Body, tool: Body, ends: &[EndWalls], size: f64, kind: BlendKind) -> Result<Body, KernelError> {
@@ -1242,10 +1306,13 @@ fn cut_by_walls(b: &Body, tool: Body, ends: &[EndWalls], size: f64, kind: BlendK
     let half = 4.0 * size + 1.0;
     let keep: Vec<Vec3> = ends.iter().filter_map(|e| e.keep).filter(|&k| crate::blend_end::inside(&tool, k)).collect();
     let mut tool = tool;
-    for w in ends.iter().flat_map(|e| &e.walls) {
+    for w in ends.iter().flat_map(|e| &e.walls).filter(|w| w.carries.is_none()) {
         let not_built = || KernelError::new(format!("a {} that runs into {} is not built yet there", kind.name(), b.faces[w.face.ix()].tag));
         let h = crate::blend_end::side_solid(b, w, half).ok_or_else(not_built)?;
         tool = boolean(&tool, &h, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
+    }
+    if ends.iter().all(|e| e.walls.iter().all(|w| w.carries.is_some())) {
+        return Ok(tool);
     }
     if keep.iter().any(|&k| !crate::blend_end::inside(&tool, k)) {
         return Err(KernelError::new(format!("a {} cut by the faces it runs into would stop short of its end", kind.name())));
