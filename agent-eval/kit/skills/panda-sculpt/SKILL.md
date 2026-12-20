@@ -55,8 +55,8 @@ A shape longer than the way round the face would lap over itself, and is refused
 
 One line covers a whole face with copies, and builds them as one tool (one boolean, however many copies), so a few hundred dimples are quick.
 
-- `cut knurl(pitch:, depth:, angle:)`: V grooves `pitch` apart. On a flat face, a 30 degree diamond by default (`angle: 0` for straight grooves). On a cylinder or cone, straight grooves down its length, all the way round. Diamond knurling on a round face is not built yet.
-- `cut dimples(d:, depth:, pitch:)`: round hollows `d` across, in staggered rows `pitch` apart (default 1.5 d), on flat faces, whole cylinders and cones, and balls.
+- `cut knurl(pitch:, depth:, angle:)`: V grooves `pitch` apart. On a flat face, a 30 degree diamond by default (`angle: 0` for straight grooves). On a cylinder or cone, straight grooves down its length, all the way round or over the part of the way round the face goes (a D-shaped shaft, half a cylinder). Diamond knurling on a round face is not built yet (E0664: use straight grooves).
+- `cut dimples(d:, depth:, pitch:)`: round hollows `d` across, in staggered rows `pitch` apart (default 1.5 d), on flat faces, cylinders and cones (whole or part of the way round), and balls.
 - `add bumps(d:, h:, pitch:)`: round bumps, placed the same way.
 
 Copies go only where all of one fits on the face, clear of its edges, holes and other features. Knurl grooves run out over the face's rim and across holes, and stop short of anything standing on the face (a boss, a wall, a flange); the digest says how many groove ends stopped. A texture shallower than two layers, or with ridges or gaps narrower than the nozzle draws, is warned about.

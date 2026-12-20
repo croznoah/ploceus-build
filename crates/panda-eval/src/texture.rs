@@ -313,10 +313,9 @@ fn spots(geom: &FaceGeom, d: f64, pitch: f64, span: Span) -> R<Vec<Frame>> {
                 }
             }
         }
-        FaceGeom::Round { slope, h0, h1, full, radius, .. } => {
-            if !full {
-                return Err(Fail::D(err("textures go on round faces all the way round for now (this one is part of the way round)", span).fix("put it on a whole cylinder or cone face")));
-            }
+        // All the way round, or part of the way (a D-shaped shaft, half a cylinder): spots
+        // all round, and those off the face are dropped where they are kept (`build`).
+        FaceGeom::Round { slope, h0, h1, radius, .. } => {
             let gl = (1.0 + slope * slope).sqrt();
             let (a, b) = (h0.min(*h1) + edge / gl, h0.max(*h1) - edge / gl);
             if b < a {
@@ -432,6 +431,7 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, keep: 
         })
     };
     let signs: &[f64] = if angle == 0.0 { &[1.0] } else { &[1.0, -1.0] };
+    let mut partial = false;
     match geom {
         FaceGeom::Flat { frame, lo, hi, .. } => {
             let lift = 0.3;
@@ -491,10 +491,9 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, keep: 
                 sets.push(set);
             }
         }
+        // Part of the way round too: a groove goes only where the face is under all of it.
         FaceGeom::Round { radius, slope, h0, h1, full, .. } => {
-            if !full {
-                return Err(Fail::D(err("textures go on round faces all the way round for now (this one is part of the way round)", span).fix("put it on a whole cylinder or cone face")));
-            }
+            partial = !full;
             let (ha, hb) = (h0.min(*h1), h0.max(*h1));
             let rmin = (radius + slope * ha).abs().min((radius + slope * hb).abs());
             let gl = (1.0 + slope * slope).sqrt();
@@ -545,7 +544,7 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, keep: 
         tool = boolean(&tool, &s, BoolOp::Union).map_err(|e| kernel(format!("the crossing grooves could not be joined: {}", e.message)))?;
         booleans += 1;
     }
-    let kind = if angle == 0.0 { "straight".to_string() } else { format!("diamond at {} deg", trim((angle.to_degrees() * 10.0).round() / 10.0)) };
+    let kind = if angle == 0.0 && partial { "straight, part of the way round".to_string() } else if angle == 0.0 { "straight".to_string() } else { format!("diamond at {} deg", trim((angle.to_degrees() * 10.0).round() / 10.0)) };
     let short = if stopped > 0 { format!("; {stopped} groove end{} stopped short of features standing on the face", if stopped > 1 { "s" } else { "" }) } else { String::new() };
     Ok((tool, format!(": {count} grooves {kind}, {booleans} boolean{}{short}", if booleans > 1 { "s" } else { "" })))
 }
