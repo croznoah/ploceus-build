@@ -109,10 +109,18 @@ impl FaceData {
         }
         // Doubly curved faces can bulge past their edges.
         if !surf.ruled_in_v() {
-            for uv in grid_inside(&poly, &loops, 12) {
+            let grid = grid_inside(&poly, &loops, 12);
+            for uv in &grid {
                 let p = surf.eval(uv.x, uv.y);
                 lo = lo.min(p);
                 hi = hi.max(p);
+            }
+            // A grid misses the crest of a bulge between its points (a revolved spline's
+            // widest ring at 90 degrees, a sphere's pole): climb from the best sample each way
+            // to the crest itself, so the box holds the whole face.
+            for (a, b) in crate::bulge::crests(&surf, &grid, |uv| crate::uvpoly::loops_contain_cached(&loops, &cache, uv) == Some(true)) {
+                lo = lo.min(a);
+                hi = hi.max(b);
             }
         }
         let pad = v3(10.0 * TOL, 10.0 * TOL, 10.0 * TOL);
