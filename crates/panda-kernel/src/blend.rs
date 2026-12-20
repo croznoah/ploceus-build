@@ -624,7 +624,8 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
                 e
             })
         }
-        Err(e) if crate::rollball::g2() => Err(g2_corner(b, edges, kind).unwrap_or(e)),
+        Err(e) if crate::rollball::g2() => Err(crease_turns(b, edges, kind).or_else(|| g2_corner(b, edges, kind)).unwrap_or(e)),
+        Err(e) => Err(crease_turns(b, edges, kind).unwrap_or(e)),
         r => r,
     }
 }
@@ -648,6 +649,45 @@ fn g2_corner(b: &Body, edges: &[EdgeId], kind: BlendKind) -> Option<KernelError>
                 return Some(
                     KernelError::new(format!("a G2 {} is not built yet where its edges meet in a sharp corner, near ({:.2}, {:.2}, {:.2})", kind.name(), p.x, p.y, p.z))
                         .hint("round that corner first so the edges run on smoothly into each other (fillet the edges standing at the corners, e.g. `fillet body.edges(along: z) 4`, or start from a rounded_box), then the G2 fillet runs round them as one loop"),
+                );
+            }
+        }
+    }
+    None
+}
+
+/// A failed blend along a crease between two faces that the chains split at a vertex where
+/// the crease runs on between the same two faces (a turning point of the crease, as where a
+/// ball meets a cylinder, at which its parameter turns back): the precise refusal.
+fn crease_turns(b: &Body, edges: &[EdgeId], kind: BlendKind) -> Option<KernelError> {
+    for ch in crate::rollball::chains(b, edges) {
+        if ch.closed {
+            continue;
+        }
+        for (sg, first) in [(&ch.segs[0], true), (ch.segs.last()?, false)] {
+            let ed = &b.edges[sg.edge.ix()];
+            let v = if (sg.tb > sg.ta) == first { ed.start } else { ed.end };
+            let faces = b.edge_faces(sg.edge);
+            let same = edges.iter().any(|&o| {
+                o != sg.edge && (b.edges[o.ix()].start == v || b.edges[o.ix()].end == v) && {
+                    let of = b.edge_faces(o);
+                    of.len() == 2 && faces.len() == 2 && of.iter().all(|f| faces.contains(f))
+                }
+            });
+            if same {
+                let p = b.vertices[v.ix()].point;
+                let name = |f: FaceId| b.faces[f.ix()].tag.to_string();
+                return Some(
+                    KernelError::new(format!(
+                        "a {} along the crease between {} and {} is not built yet where the crease turns back on itself, near ({:.2}, {:.2}, {:.2}) (as where a ball meets a cylinder)",
+                        kind.name(),
+                        name(faces[0]),
+                        name(faces[1]),
+                        p.x,
+                        p.y,
+                        p.z
+                    ))
+                    .hint("a smaller size does not help here; leave this crease sharp, or place the shape so the crease runs round without turning back (a ball standing on a flat face, a cylinder standing square out of the body)"),
                 );
             }
         }

@@ -195,6 +195,11 @@ fn blends_that_cannot_be() {
     fails_with("part p {\n  body = box(20, 20, h: 10)\n  far = add box(5, 5, h: 5) at {x: 40}\n  s = blend body to far 2\n}\n", "E0551", "do not meet");
     fails_with("part p {\n  body = box(20, 20, h: 10)\n  hole = cut cylinder(d: 4, h: 10) continuity: G2\n}\n", "E0551", "fillet or a blend");
     fails_with(&format!("part p {{\n{FIGURE}  s = blend head neck 4\n}}\n"), "E01", "to");
+    // A ball on a cylinder's side: the crease turns back at its ends, where no ball is solved
+    // yet; said so, rather than asking for a smaller size that would not help.
+    for c in ["G1", "G2"] {
+        fails_with(&format!("part p {{\n  body = cylinder(d: 40, h: 70)\n  ball = add sphere(d: 16) at {{x: 18, y: 0, z: 40}}\n  s = blend ball to body 1 continuity: {c}\n}}\n"), "E0904", "turns back on itself");
+    }
 }
 
 #[test]
