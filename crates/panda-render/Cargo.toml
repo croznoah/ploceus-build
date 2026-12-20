@@ -1,0 +1,17 @@
+[package]
+name = "panda-render"
+description = "Headless renderer for Panda's pictures: wgpu on the GPU when there is one, the same picture on the CPU when there is not"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version = "1.100"
+
+[features]
+default = ["gpu"]
+# The wgpu backend. Without it every frame is drawn on the CPU.
+gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
+
+[dependencies]
+wgpu = { version = "30", optional = true }
+pollster = { version = "1", optional = true }
+bytemuck = { version = "1", optional = true }

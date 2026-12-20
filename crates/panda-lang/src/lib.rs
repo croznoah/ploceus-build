@@ -7,6 +7,7 @@
 
 pub mod ast;
 pub mod diag;
+pub mod filament;
 pub mod lexer;
 pub mod parser;
 pub mod resolve;

@@ -40,6 +40,7 @@ panda-eval = { path = "../crates/panda-eval" }
 panda-kernel = { path = "../crates/panda-kernel" }
 panda-geom = { path = "../crates/panda-geom" }
 panda-lang = { path = "../crates/panda-lang" }
+panda-render = { path = "../crates/panda-render" }
 gix = { version = "0.91.0", default-features = false, features = ["sha1", "index", "excludes"] }
 
 # The local time (chat timestamps, new design folders' dates).

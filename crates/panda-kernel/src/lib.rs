@@ -7,6 +7,7 @@ pub mod blend;
 pub mod boolean;
 pub mod budget;
 pub mod check;
+pub mod display;
 pub mod draft;
 pub mod extrude;
 pub mod fit;

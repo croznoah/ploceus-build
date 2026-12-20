@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 /// Serve requests from stdin until it closes.
 pub fn serve() -> std::process::ExitCode {
+    // Renders run in this process: the GPU device starts now and stays warm.
+    panda_render::warm_up();
     let panda = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("panda"));
     // The design as it is before anything changes it: its problems are what a later build is
     // compared with (and its parts are in the rebuild cache by the first build).
