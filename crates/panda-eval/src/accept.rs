@@ -35,11 +35,15 @@ fn covers(want: Option<&str>, d: &Diag) -> bool {
 }
 
 /// Apply the `accept` lines of `items` (the design's and the files it includes) to `model`.
-pub fn apply<'a>(items: impl IntoIterator<Item = &'a Item>, model: &mut Model) {
+/// `stale`: say when an `accept` matches nothing (not in a variant's build, where a warning the
+/// design has may rightly be absent).
+pub fn apply<'a>(items: impl IntoIterator<Item = &'a Item>, model: &mut Model, stale: bool) {
     let mut new = Vec::new();
     for it in items {
         let Item::Accept { code, path, reason, .. } = it else { continue };
-        let c = code.name.as_str();
+        // `w0752` is `W0752`: the digest writes codes in capitals.
+        let upper = code.name.to_ascii_uppercase();
+        let c = upper.as_str();
         let line = format!("accept {c}{}", path.as_ref().map(|p| format!(" {}", p.name)).unwrap_or_default());
         if !c.starts_with('W') {
             let what = match c.chars().next() {
@@ -57,7 +61,7 @@ pub fn apply<'a>(items: impl IntoIterator<Item = &'a Item>, model: &mut Model) {
         let before = model.accepted.iter().any(|a| a.diag.code == c && covers(want, &a.diag));
         if hit.is_empty() && !before {
             // A build with errors is partial: the warning may be behind the error.
-            if model.errors() > 0 {
+            if !stale || model.errors() > 0 {
                 continue;
             }
             new.push(unmatched(model, c, &line, code.span, path.as_ref()));

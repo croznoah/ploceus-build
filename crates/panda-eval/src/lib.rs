@@ -467,7 +467,9 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
     // Warnings the designer accepted, with why: notes, out of the count (see `accept`).
     let accepts = plan.units.iter().filter(|u| !u.broken).flat_map(|u| u.ast.items.iter());
     if accepts.clone().any(|i| matches!(i, Item::Accept { .. })) {
-        accept::apply(accepts, &mut model);
+        // A variant reports only what the design does not: whether an `accept` matches anything
+        // is judged once, on the design itself.
+        accept::apply(accepts, &mut model, variant.is_none());
         if plan.sources.files.is_empty() {
             model.diags.sort_by_key(|d| d.span.start);
         } else {

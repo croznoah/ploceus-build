@@ -32,6 +32,7 @@ INPUTS = {".panda", ".step", ".stp", ".ttf", ".otf"}
 # Per-call limits of the sandboxed shell (named in the tool description and the kill message).
 WALL_LIMIT = 100
 CPU_LIMIT = 90
+MEMORY_LIMIT_GB = 4
 
 SHELL_TOOL = {
     "name": "shell",
@@ -39,8 +40,8 @@ SHELL_TOOL = {
         "Run Bash/Python in /work (private sandbox, no network). Only .panda files outside ideas/ are saved; "
         "other files persist as scratch. `panda` CLI is in PATH; topic docs are at /docs/panda-*/SKILL.md. "
         "Pass `image` (relative PNG path, or array of up to 3) to inspect rendered images in the tool result. "
-        f"Each call is limited to {WALL_LIMIT} s wall clock and {CPU_LIMIT} s CPU (all threads of a process count), "
-        "and is killed past either; background jobs (`&`, `nohup`, `sleep` loops) are killed when the call returns, "
+        f"Each call is limited to {WALL_LIMIT} s wall clock, {CPU_LIMIT} s CPU (all threads of a process count) and {MEMORY_LIMIT_GB} GB of memory, "
+        "and is killed past any of them; background jobs (`&`, `nohup`, `sleep` loops) are killed when the call returns, "
         "so run long builds in the foreground, one per call."
     ),
     "inputSchema": {
@@ -302,11 +303,13 @@ def extract_counts(output):
     return int(m.group(1)), int(m.group(2)), fails, 1
 
 
-def limit_message(command, returncode, timed_out):
+def limit_message(command, returncode, timed_out, output=""):
     """What to say when a call was killed by a limit (None when it was not): which limit, what was
     running, and what to do instead."""
     if timed_out:
         why = f"killed after {WALL_LIMIT} s (the per-call wall-clock limit)"
+    elif returncode and re.search(r"memory allocation of \d+ bytes failed|MemoryError|Cannot allocate memory|std::bad_alloc", output or ""):
+        why = f"ran out of memory (exit {returncode}): the per-call limit is {MEMORY_LIMIT_GB} GB"
     elif returncode in (-signal.SIGXCPU, -signal.SIGKILL, 128 + signal.SIGXCPU, 128 + signal.SIGKILL):
         why = f"killed by a limit (exit {returncode}): most likely the {CPU_LIMIT} s CPU limit, which counts every thread"
     else:
@@ -482,7 +485,7 @@ class Bridge:
                 (resource.RLIMIT_FSIZE, 64 << 20),
                 (resource.RLIMIT_CPU, CPU_LIMIT),
                 (resource.RLIMIT_NOFILE, 256),
-                (resource.RLIMIT_AS, 4 << 30),
+                (resource.RLIMIT_AS, MEMORY_LIMIT_GB << 30),
             ]:
                 resource.setrlimit(key, (n, n))
 
@@ -514,7 +517,7 @@ class Bridge:
         elif re.search(r"\bpanda\s+build\b", args.get("command", "")):
             self.last_stale = True
 
-        killed = limit_message(args.get("command", ""), returncode, timed_out)
+        killed = limit_message(args.get("command", ""), returncode, timed_out, output)
         head = killed if killed else f"Shell exit {returncode}"
         content = [text(head + "\n" + ("…truncated…\n" if size > 14000 else "") + output)]
 

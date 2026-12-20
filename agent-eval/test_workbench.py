@@ -139,6 +139,11 @@ panda render design.panda a.png --view iso --max-dim 672x476 --then b.png --view
         self.assertIn("CPU limit", wb.limit_message("panda sweep d.panda", 128 + 24, False))
         self.assertIsNone(wb.limit_message("panda build a.panda 2>&1 && ls", 1, False))
         self.assertNotIn("Background", wb.limit_message("panda build a.panda 2>&1 && ls", None, True))
+        # The memory limit is named too, and a Rust allocation failure (an abort) is read as it.
+        self.assertIn(f"{wb.MEMORY_LIMIT_GB} GB of memory", desc)
+        said = wb.limit_message("panda build d.panda", 134, False, "memory allocation of 8589934592 bytes failed\n")
+        self.assertIn(f"ran out of memory (exit 134): the per-call limit is {wb.MEMORY_LIMIT_GB} GB", said)
+        self.assertIsNone(wb.limit_message("python3 a.py", 1, False, "ValueError: no\n"))
 
     @unittest.skipUnless(wb.available(str(run.PANDA)), "requires Linux and Bubblewrap")
     def test_shell_timeout_returns_a_message(self):

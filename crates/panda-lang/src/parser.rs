@@ -38,7 +38,7 @@ pub fn parse_at(src: &str, base: u32) -> (File, Vec<Diag>) {
             return (File { items: vec![] }, vec![d]);
         }
     };
-    let mut p = Parser { t: tokens, pos: 0, depth: 0, stmt_indent: 0, diags: vec![], in_assembly: false };
+    let mut p = Parser { t: tokens, pos: 0, depth: 0, stmt_indent: 0, diags: vec![], in_assembly: false, part_name: String::new() };
     let items = p.file();
     (File { items }, p.diags)
 }
@@ -53,6 +53,8 @@ struct Parser {
     diags: Vec<Diag>,
     /// Inside an `assembly` block: its own clause words count too (`ASSEMBLY_WORDS`).
     in_assembly: bool,
+    /// The part whose features are being read (for fix lines that name it).
+    part_name: String,
 }
 
 type PResult<T> = Result<T, Diag>;
@@ -399,8 +401,10 @@ impl Parser {
             };
             modifiers.push((key, value));
         }
-        let features = self.feature_block()?;
-        Ok(Part { name, modifiers, features, span: start.to(self.prev_span()) })
+        self.part_name = name.name.clone();
+        let features = self.feature_block();
+        self.part_name.clear();
+        Ok(Part { name, modifiers, features: features?, span: start.to(self.prev_span()) })
     }
 
     /// `sketch name { [name =] expr … }`: one definition or constraint per line.
@@ -498,6 +502,23 @@ impl Parser {
 
     fn feature(&mut self) -> PResult<Feature> {
         let name = self.ident("a feature name (`name = …`)")?;
+        if name.name == "accept" && matches!(self.peek(), Tok::Ident(_)) {
+            // `accept` inside a part: it is a line of the design, naming the part.
+            let line = match self.accept_rest(name.span) {
+                Ok(Item::Accept { code, path, reason, .. }) => {
+                    let at = match (path, self.part_name.as_str()) {
+                        (Some(p), "") => format!(" {}", p.name),
+                        (Some(p), part) => format!(" {part}.{}", p.name),
+                        (None, "") => String::new(),
+                        (None, part) => format!(" {part}"),
+                    };
+                    format!("accept {}{at} \"{reason}\"", code.name)
+                }
+                _ => "accept W0752 platform.track \"why\"".to_string(),
+            };
+            return Err(Diag::error("E0101", "an `accept` line goes outside the part, at the top level of the design", name.span)
+                .fix(format!("move it below the part's closing `}}`, naming the part: `{line}`")));
+        }
         if !self.is_sym("=") {
             let d = self.unexpected("`=` after the feature name");
             return Err(d.fix(format!("every feature line is `{} = <shape or operation> …`", name.name)));
@@ -960,18 +981,56 @@ impl Parser {
     }
 
     /// `accept W0752 platform.track "why"`: the code, an optional part or `part.feature`, the reason.
+    /// The code may be written as the digest shows it (`warning[W0752]`), and the feature with the
+    /// face a warning names (`platform.track.side(-z)`).
     fn accept(&mut self) -> PResult<Item> {
         let start = self.bump().span;
-        let code = self.ident("a warning's code, e.g. `accept W0752 platform.track \"pin slides here; print with supports\"`")?;
+        self.accept_rest(start)
+    }
+    /// The rest of an `accept` line after its first word.
+    fn accept_rest(&mut self, start: Span) -> PResult<Item> {
+        const FORM: &str = "accept W0752 platform.track \"pin slides here; print with supports\"";
+        let code = match self.peek().clone() {
+            Tok::Str(s) => {
+                return Err(self.unexpected("a warning's code, without quotes").fix(format!("`accept {} … \"why\"`, e.g. `{FORM}`", s.trim())));
+            }
+            Tok::Ident(w) if matches!(w.as_str(), "warning" | "error" | "note") && matches!(self.peek2(), Tok::Sym("[")) => {
+                self.bump();
+                self.bump();
+                let c = self.ident(&format!("a warning's code, e.g. `{FORM}`"))?;
+                self.expect_sym("]", "after the code")?;
+                c
+            }
+            _ => self.ident(&format!("a warning's code, e.g. `{FORM}`"))?,
+        };
+        // `accept W0752 at platform.track`: the place needs no word before it.
+        if matches!(self.peek(), Tok::Ident(w) if w == "at" || w == "on") && matches!(self.peek2(), Tok::Ident(_)) {
+            self.bump();
+        }
         let path = if let Tok::Ident(_) = self.peek() {
             let first = self.ident("a part or part.feature")?;
             let mut name = first.name;
             let mut span = first.span;
-            while self.is_sym(".") {
-                self.bump();
-                let next = self.ident("a name after `.`")?;
-                name = format!("{name}.{}", next.name);
-                span = span.to(next.span);
+            loop {
+                if self.is_sym(".") {
+                    self.bump();
+                    let next = self.ident("a name after `.`")?;
+                    name = format!("{name}.{}", next.name);
+                    span = span.to(next.span);
+                } else if self.is_sym("(") || self.is_sym("[") {
+                    // A face or an index, as the warning writes it: `side(-z)`, `holes[2]`.
+                    let close = if self.is_sym("(") { ")" } else { "]" };
+                    name.push_str(&describe_bare(&self.bump().tok));
+                    self.depth += 1;
+                    while !self.is_sym(close) && !matches!(self.peek(), Tok::Eof | Tok::Str(_)) {
+                        name.push_str(&describe_bare(&self.bump().tok));
+                    }
+                    self.depth -= 1;
+                    span = span.to(self.expect_sym(close, "to close it")?);
+                    name.push_str(close);
+                } else {
+                    break;
+                }
             }
             Some(Ident { name, span })
         } else {
@@ -1221,6 +1280,17 @@ impl Parser {
             }
             _ => Err(self.unexpected("a value")),
         }
+    }
+}
+
+/// A token as written, for names put back together from tokens (`side(-z)`).
+fn describe_bare(t: &Tok) -> String {
+    match t {
+        Tok::Ident(w) => w.clone(),
+        Tok::Num(v, Some(u)) => format!("{v}{u}"),
+        Tok::Num(v, None) => format!("{v}"),
+        Tok::Sym(s) => s.to_string(),
+        _ => String::new(),
     }
 }
 
