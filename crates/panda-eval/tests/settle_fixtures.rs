@@ -90,3 +90,25 @@ part marble reference {
     let d = drops(src);
     assert!(d.iter().any(|n| n.contains("`marble`") && n.contains("does not stay")), "{d:?}");
 }
+
+/// A comb on a vertical bundle slides down: the fix says a press fit gives no grip in the
+/// model and only shape under it holds it. A hook that levers off a board does not get that.
+#[test]
+fn a_part_sliding_down_a_vertical_bundle_is_told_only_shape_holds_it() {
+    let src = r#"
+part comb material PETG {
+  base  = box(40, 20, h: 6)
+  slots = cut cylinder(d: 6.5, h: 8) at {x: -9, y: 0, z: -1}, {x: 0, y: 0, z: -1}, {x: 9, y: 0, z: -1}
+}
+part cables reference {
+  runs = cylinder(d: 6, h: 80) at {x: -9, y: 0, z: -40}, {x: 0, y: 0, z: -40}, {x: 9, y: 0, z: -40}
+}
+"#;
+    let m = evaluate(src);
+    let d = m.diags.iter().find(|d| d.code == "W0541").unwrap_or_else(|| panic!("{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>()));
+    let fix = d.fix.clone().unwrap();
+    assert!(fix.contains("a press or crush fit gives no grip force") && fix.contains("only shape holds it: a lip, hook or shoulder"), "{fix}");
+    let hook = evaluate(include_str!("../../../examples/pegboard_hook.panda"));
+    let d = hook.diags.iter().find(|d| d.code == "W0541").expect("the stub hook comes loose");
+    assert!(!d.fix.as_deref().unwrap_or("").contains("press or crush"), "{:?}", d.fix);
+}

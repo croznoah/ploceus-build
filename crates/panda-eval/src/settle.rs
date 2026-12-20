@@ -413,9 +413,17 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                     },
                 };
                 let weight = if carried.is_empty() { "its own weight" } else { "its weight and theirs" };
+                // Straight down past what it touches (a comb on a vertical bundle, a ring on a
+                // post): only something under it can hold it, as nothing grips.
+                let down = !(o.pivot.is_some() && deg >= 3.0) && o.shift.z < -0.7 * o.shift.length();
+                let grip = if down {
+                    "nothing grips in the model: a press or crush fit gives no grip force, and friction counts only where its weight presses faces together, so on a vertical rod, post or bundle only shape holds it: a lip, hook or shoulder under it, or a face it sits on. "
+                } else {
+                    ""
+                };
                 warns.push(
                     Diag::warning("W0541", format!("`{}` comes loose{from}{with}: under {weight} {what}", pm.name), span_of(&pm.name))
-                        .fix("hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; `check moves(part, load: …)` gives how far it goes"),
+                        .fix(format!("{grip}hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; `check moves(part, load: …)` gives how far it goes")),
                 );
             }
             End::Overlaps => {}
