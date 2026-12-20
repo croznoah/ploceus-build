@@ -5,6 +5,7 @@
 
 use panda_eval::evaluate;
 use std::time::{Duration, Instant};
+use panda_eval_testmods::timing;
 
 fn one() -> std::sync::MutexGuard<'static, ()> {
     let g = panda_eval::sim::fea::test_turn();
@@ -129,12 +130,13 @@ fn mpa(detail: &str, what: &str) -> f64 {
 #[test]
 fn fine_fea_with_a_small_fillet_answers_or_refuses_inside_its_budget() {
     let _g = one();
+    let slow = timing::starved();
     let t0 = Instant::now();
     let m = evaluate(FILLET);
     let took = t0.elapsed();
     assert_eq!(m.errors(), 0);
     // 20 s of FEA, and what cannot be stopped mid-step (a solve's last iteration)
-    assert!(took < Duration::from_secs(30), "took {took:?}");
+    assert!(took < timing::limit(Duration::from_secs(30), slow), "took {took:?}");
     for start in ["deflection(shelf", "safety_factor(shelf"] {
         let c = check(&m, start);
         match c.pass {

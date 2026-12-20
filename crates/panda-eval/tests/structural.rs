@@ -6,6 +6,7 @@
 //! numbers compared with the textbook formulas they are named for.
 
 use panda_eval::{Model, evaluate};
+use panda_eval_testmods::timing;
 
 fn rendered(m: &Model, src: &str) -> String {
     m.diags.iter().map(|d| d.render(src, "t.panda")).collect()
@@ -116,6 +117,7 @@ fn near_the_limit_fea_answers_and_agrees_and_is_cached() {
     panda_eval::sim::fea::clear_memo();
     // 5.33 mm by beam theory against a 6 mm limit: within 30%, so FEA checks it.
     let src = "printer { material: PLA }\npart arm print: -z {\n  bar = box(80, 10, h: 4)\n}\nfixed arm.bar.side(-x)\nload 5 N at arm.bar.side(+x) toward -z\ncheck deflection(arm) <= 6 mm\n";
+    let slow = timing::starved();
     let t0 = std::time::Instant::now();
     let m = evaluate(src);
     let first = t0.elapsed();
@@ -126,7 +128,7 @@ fn near_the_limit_fea_answers_and_agrees_and_is_cached() {
     let beam = 5.0 * 80f64.powi(3) / (3.0 * pla().e_xy * i);
     near(value(c), beam, 0.08, "FEA tip deflection");
     // The build's budget holds (with slack for a loaded machine).
-    assert!(first.as_secs_f64() < 6.0, "{first:?}");
+    assert!(first.as_secs_f64() < timing::scale(6.0, slow), "{first:?}");
     // Once on disk, a fresh process (memo cleared) answers from the cache in no time.
     panda_eval::sim::fea::clear_memo();
     // (A comment, so the build is not served whole from the rebuild cache.)

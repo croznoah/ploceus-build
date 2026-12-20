@@ -4,6 +4,7 @@ use panda_geom::{v2, v3, Vec3};
 use panda_sim::material::lookup;
 use panda_sim::reduced::*;
 use std::f64::consts::PI;
+use panda_sim_testmods::timing;
 
 fn close(got: f64, want: f64, rel: f64) {
     assert!((got - want).abs() <= rel * want.abs().max(1e-12), "got {got}, want {want} (rel {rel})");
@@ -161,13 +162,14 @@ fn beam_safety_reads_print_orientation() {
 
 #[test]
 fn beam_is_fast() {
+    let slow = timing::starved();
     let t = std::time::Instant::now();
     for i in 0..200 {
         let b = Beam::new(50.0 + i as f64, rect(), E, Support::Propped).uniform(0.1).point(20.0, 3.0);
         b.solve().unwrap();
     }
     let per = t.elapsed().as_secs_f64() / 200.0;
-    assert!(per < 2e-3, "beam solve took {per} s");
+    assert!(per < timing::scale(2e-3, slow), "beam solve took {per} s");
 }
 
 #[test]

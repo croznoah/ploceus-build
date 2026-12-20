@@ -5,6 +5,7 @@
 
 use panda_eval::{Model, digest, evaluate};
 use std::f64::consts::PI;
+use panda_eval_testmods::timing;
 
 fn rendered(m: &Model, src: &str) -> String {
     m.diags.iter().map(|d| d.render(src, "t.panda")).collect()
@@ -321,9 +322,10 @@ fn everyday_features_build_fast() {
     let src = format!(
         "{L}  ribs = add gusset(n: 3) between base.top and wall.side(-y)\n  h = cut hole(d: 3, print: auto) on wall.side(-y) at row(3, 8, from: wall.side(-x) - 6) through wall\n  peg = add cylinder(d: 3, h: 4) at {{x: 0, y: -10, z: 1.5}} along [0, -1, 1]\n}}\n"
     );
+    let slow = timing::starved();
     let t = std::time::Instant::now();
     ok(&src);
-    assert!(t.elapsed().as_secs_f64() < 2.0, "{:?}", t.elapsed());
+    assert!(t.elapsed().as_secs_f64() < timing::scale(2.0, slow), "{:?}", t.elapsed());
 }
 
 #[test]

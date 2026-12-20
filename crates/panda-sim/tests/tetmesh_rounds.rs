@@ -5,6 +5,7 @@
 
 use panda_sim::tetmesh::*;
 use std::time::{Duration, Instant};
+use panda_sim_testmods::timing;
 
 /// An outline with every corner rounded by `r` in `seg` facets.
 fn rounded_outline(pts: &[[f64; 2]], r: f64, seg: usize) -> Vec<[f64; 2]> {
@@ -54,6 +55,7 @@ fn the_mesher_stops_at_its_deadline() {
     let (v, t) = shelf();
     let vol = enclosed_volume(&v, &t);
     let h = (vol * 12.5 / 200_000.0).cbrt();
+    let slow = timing::starved();
     let t0 = Instant::now();
     let r = tetrahedralize(&v, &t, &SizeGrid::constant(h), &TetMeshOptions { deadline: Some(Instant::now() + Duration::from_millis(150)), ..Default::default() });
     let took = t0.elapsed();
@@ -62,5 +64,5 @@ fn the_mesher_stops_at_its_deadline() {
         Ok(m) => panic!("a 200k-element mesh in 150 ms? {:?}", m.stats),
         Err(e) => panic!("{e}"),
     }
-    assert!(took < Duration::from_millis(1500), "{took:?}");
+    assert!(took < timing::limit(Duration::from_millis(1500), slow), "{took:?}");
 }

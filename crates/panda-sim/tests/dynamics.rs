@@ -6,6 +6,7 @@ use panda_geom::{Vec3, v3};
 use panda_sim::dynamics::*;
 use std::f64::consts::PI;
 use std::time::Duration;
+use panda_sim_testmods::timing;
 
 fn settings(duration: f64) -> Settings {
     Settings { duration, budget: Duration::from_secs(30), trace_every: 1, ..Settings::default() }
@@ -320,12 +321,13 @@ fn box_well_on_the_table_stays_and_run_stops_early() {
     let mut w = World::new().with_floor(0.0);
     w.add(BodySpec::new("table", TriMesh::cuboid(v3(100.0, 100.0, 50.0), v3(0.0, 0.0, 25.0))).fixed());
     w.add(BodySpec::new("box", TriMesh::cuboid(v3(40.0, 20.0, 20.0), v3(20.0, 0.0, 61.0))));
+    let slow = timing::starved();
     let rep = simulate(&w, &Settings { duration: 5.0, ..Settings::default() });
     let b = rep.body("box").unwrap();
     assert!(b.left.is_empty() && !b.tipped, "{b:?}");
     assert!((b.center.z - 60.0).abs() < 0.2, "{}", b.center.z);
     assert!(matches!(rep.stop, Stop::Settled(t) if t < 1.5), "{:?}", rep.stop);
-    assert!(rep.elapsed < Duration::from_secs(1), "{:?}", rep.elapsed);
+    assert!(rep.elapsed < timing::limit(Duration::from_secs(1), slow), "{:?}", rep.elapsed);
 }
 
 #[test]

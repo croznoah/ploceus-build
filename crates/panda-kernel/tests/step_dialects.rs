@@ -5,6 +5,7 @@
 //! repair they needed.
 
 use std::path::Path;
+use panda_kernel_testmods::timing;
 
 fn read(dir: &Path, n: &str, ext: &str) -> Option<String> {
     std::fs::read_to_string(dir.join(format!("{n}.{ext}"))).ok().map(|s| s.trim().to_string())
@@ -21,6 +22,7 @@ fn dialect_files_read_back() {
     assert!(names.len() >= 14, "only {} fixtures in {}", names.len(), dir.display());
     for n in &names {
         let text = read(&dir, n, "step").unwrap();
+        let slow = timing::starved();
         let t = std::time::Instant::now();
         let got = panda_kernel::step_read::read_step(&text);
         if let Some(word) = read(&dir, n, "refuse") {
@@ -29,7 +31,7 @@ fn dialect_files_read_back() {
             continue;
         }
         let imp = got.unwrap_or_else(|e| panic!("{n}: {e}"));
-        assert!(t.elapsed().as_secs_f64() < 2.0, "{n}: {:.2} s to read", t.elapsed().as_secs_f64());
+        assert!(t.elapsed().as_secs_f64() < timing::scale(2.0, slow), "{n}: {:.2} s to read", t.elapsed().as_secs_f64());
         let want: f64 = read(&dir, n, "vol").unwrap().parse().unwrap();
         let v = panda_kernel::mass_props(&imp.body).volume;
         assert!((v - want).abs() <= 1e-6 * want, "{n}: volume {v}, want {want}");

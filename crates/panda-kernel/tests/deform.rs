@@ -8,6 +8,7 @@ use panda_kernel::deform::{Bend, Bulge, FIT_TOL, Twist, Wrap, deform};
 use panda_kernel::validate::validate_mesh;
 use panda_kernel::*;
 use std::f64::consts::{FRAC_PI_2, PI};
+use panda_kernel_testmods::timing;
 
 fn block(name: &str, at: Vec3, w: f64, d: f64, h: f64) -> Body {
     extrude(&Frame::WORLD.offset(at), &Profile::rect(w, d), h, &ExtrudeNames::new(name)).unwrap()
@@ -31,6 +32,7 @@ fn bent_plate_with_holes_keeps_its_volume() {
     }
     let v0 = mass_props(&p).volume;
     let bend = Bend { along: Vec3::X, toward: Vec3::Z, start: v3(30.0, 0.0, 2.0), radius: 12.0, angle: FRAC_PI_2 };
+    let slow = timing::starved();
     let t = std::time::Instant::now();
     let (b, rep) = deform(&p, &bend, FIT_TOL).unwrap();
     let ms = t.elapsed().as_secs_f64() * 1e3;
@@ -41,7 +43,7 @@ fn bent_plate_with_holes_keeps_its_volume() {
     // The far end stands up: x of the outer face of the upright run is 30 + 12 + 2.
     let (_, hi) = b.bounds().unwrap();
     assert!((hi.x - 44.0).abs() < 1e-6, "{hi:?}");
-    assert!(ms < 3000.0, "{ms} ms");
+    assert!(ms < timing::scale(3000.0, slow), "{ms} ms");
     // The hole walls in the bend follow it (fitted), the layers are exact cylinders.
     assert!(b.surfaces.iter().filter(|s| matches!(s, panda_geom::Surface::Cylinder { radius, .. } if (*radius - 10.0).abs() < 1e-9 || (*radius - 14.0).abs() < 1e-9)).count() >= 2);
 }
@@ -99,6 +101,7 @@ fn text_wrapped_round_a_cylinder_engraves_it() {
     let place = Frame { origin: v3(20.0, 0.0, 20.0), x: Vec3::Y, y: Vec3::Z, z: Vec3::X };
     let flat = text::solid(&outline, &place, -0.6, 1.1, &ExtrudeNames { feature: "label", top: "opening", bottom: "floor" }).unwrap();
     let wr = Wrap::Cylinder { frame: place, axis: Frame::WORLD, radius: 20.0 };
+    let slow = timing::starved();
     let t = std::time::Instant::now();
     let (cutter, rep) = deform(&flat, &wr, FIT_TOL).unwrap();
     let cut = boolean(&body, &cutter, BoolOp::Subtract).unwrap();
@@ -118,7 +121,7 @@ fn text_wrapped_round_a_cylinder_engraves_it() {
     let removed = mass_props(&body).volume - mass_props(&cut).volume;
     let expect = area * 0.6 * (1.0 - 0.3 / 20.0);
     assert!((removed - expect).abs() < 1e-3 * expect, "{removed} {expect} {rep:?}");
-    assert!(ms < 3000.0, "{ms} ms");
+    assert!(ms < timing::scale(3000.0, slow), "{ms} ms");
 }
 
 #[test]

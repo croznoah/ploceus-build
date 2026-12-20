@@ -5,6 +5,7 @@
 //! named by thread alone.
 
 use panda_eval::{Model, evaluate};
+use panda_eval_testmods::timing;
 
 fn one() -> std::sync::MutexGuard<'static, ()> {
     let g = panda_eval::sim::fea::test_turn();
@@ -184,6 +185,7 @@ fn the_fea_budget_is_shared_so_every_part_gets_an_answer() {
     // not take the whole 2 s and leave the others unanswered.
     let l = |n: &str, x: f64| format!("part {n} {{\n  up = box(10, 6, h: 50) at {{x: {x}}}\n  out = add box(10, 6, h: 30) on up.side(+y) at {{z: 47}}\n}}\nfixed {n}.up.bottom\nload 10 N at {n}.out.top toward -z\ncheck stress({n}) <= 30 MPa\n");
     let src = format!("printer {{ material: PETG }}\n{}{}{}", l("a", 0.0), l("b", 40.0), l("c", 80.0));
+    let slow = timing::starved();
     let t0 = std::time::Instant::now();
     let m = evaluate(&src);
     let took = t0.elapsed();
@@ -194,7 +196,7 @@ fn the_fea_budget_is_shared_so_every_part_gets_an_answer() {
     let (a, c) = (value(&m.checks[0]), value(&m.checks[2]));
     near(a, c, 0.02, "same bracket, same stress");
     // Inside the build's budget (with slack for a loaded machine).
-    assert!(took.as_secs_f64() < 6.0, "{took:?}");
+    assert!(took.as_secs_f64() < timing::scale(6.0, slow), "{took:?}");
 }
 
 #[test]
@@ -231,9 +233,10 @@ fn a_part_too_thin_to_mesh_in_the_budget_is_refused_at_once() {
     // A 2 mm plate 100 mm across held by its whole bottom: not a clean case, and its first mesh
     // is far past what solves in 2 s. Refused before meshing, with `fine: true` to ask for it.
     let src = "printer { material: PLA }\npart lid {\n  p = box(100, 100, h: 2)\n}\nfixed lid.p.bottom\npressure 0.01 MPa on lid.p.top\ncheck deflection(lid) <= 1 mm\n";
+    let slow = timing::starved();
     let t0 = std::time::Instant::now();
     let m = evaluate(src);
-    assert!(t0.elapsed().as_secs_f64() < 1.5, "{:?}", t0.elapsed());
+    assert!(t0.elapsed().as_secs_f64() < timing::scale(1.5, slow), "{:?}", t0.elapsed());
     assert_eq!(m.checks[0].pass, None, "{}", m.checks[0].detail);
     assert!(m.checks[0].detail.contains("tetrahedra") && m.checks[0].detail.contains("`fine: true`"), "{}", m.checks[0].detail);
 }

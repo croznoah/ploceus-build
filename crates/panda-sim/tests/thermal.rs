@@ -5,6 +5,7 @@ use panda_geom::{Vec3, v3};
 use panda_sim::solidmesh::SolidMesh;
 use panda_sim::thermal::*;
 use std::time::Duration;
+use panda_sim_testmods::timing;
 
 fn opts(cell: f64) -> ThermalOptions {
     ThermalOptions { cell: Some(cell), max_cells: 2_000_000, budget: Duration::from_secs(20), tol: 1e-9 }
@@ -171,6 +172,7 @@ fn enclosure_with_board_solves_fast_at_auto_resolution() {
     ];
     let mut s = ThermalSetup::new(parts, 25.0);
     s.sources.push(HeatSource { name: "chip".into(), part: 2, watts: 2.0, region: Region::Box { lo: v3(45.0, 35.0, 8.0), hi: v3(55.0, 45.0, 9.6) } });
+    let slow = timing::starved();
     let t = std::time::Instant::now();
     let r = solve(&s, &ThermalOptions::default()).unwrap();
     let ms = t.elapsed().as_millis();
@@ -180,7 +182,7 @@ fn enclosure_with_board_solves_fast_at_auto_resolution() {
     assert!((r.at.x - 50.0).abs() < 6.0 && (r.at.y - 40.0).abs() < 6.0, "hot spot at the chip: {:?}", r.at);
     assert!(r.max_c > r.cavities[0].temp_c && r.cavities[0].temp_c > r.parts[0].mean_c && r.parts[0].mean_c > 25.0);
     assert!(near(r.watts_out, 2.0, 0.01));
-    assert!(ms < 3000, "{ms} ms");
+    assert!((ms as f64) < timing::scale(3000.0, slow), "{ms} ms");
 }
 
 #[test]

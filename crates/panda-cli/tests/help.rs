@@ -2,6 +2,7 @@
 //! (`panda corpus --help` once started a full corpus run).
 
 use std::process::Command;
+use panda_cli_testmods::timing;
 
 fn run(args: &[&str]) -> (i32, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_panda")).args(args).output().unwrap();
@@ -19,12 +20,13 @@ fn help_prints_usage_and_runs_nothing() {
         (&["search", "--help"][..], "panda search"),
         (&["--help"][..], "CLI COMMANDS"),
     ] {
+        let slow = timing::starved();
         let start = std::time::Instant::now();
         let (code, out) = run(args);
         assert_eq!(code, 0, "{args:?}: {out}");
         assert!(out.contains(want), "{args:?}: {out}");
         assert!(!out.contains("designs,"), "{args:?} ran instead of helping: {out}");
-        assert!(start.elapsed().as_secs() < 5, "{args:?} took {:?}", start.elapsed());
+        assert!(start.elapsed().as_secs_f64() < timing::scale(5.0, slow), "{args:?} took {:?}", start.elapsed());
     }
     let (code, out) = run(&["help", "nope"]);
     assert_eq!(code, 0);

@@ -9,6 +9,7 @@ use panda_sim::solidmesh::SolidMesh;
 use panda_sim::thermal::*;
 use panda_sim::water::{self, SpillTo, WaterOptions};
 use std::time::Duration;
+use panda_sim_testmods::timing;
 
 fn near(a: f64, b: f64, rel: f64) -> bool {
     (a - b).abs() <= rel * b.abs().max(1e-12)
@@ -59,6 +60,7 @@ fn thin_walled_triangle_mesh_enclosure_keeps_its_air_and_balances() {
     let block = SolidMesh::cuboid(v3(70.0, 50.0, 1.6), v3(90.0, 70.0, 11.6));
     let mut s = ThermalSetup::new(vec![ThermalPart::new("case", case, 0.2), ThermalPart::new("driver", block, 50.0)], 25.0);
     s.sources.push(HeatSource { name: "driver".into(), part: 1, watts: 3.0, region: Region::Whole });
+    let slow = timing::starved();
     let t = std::time::Instant::now();
     let r = solve(&s, &ThermalOptions::default()).unwrap();
     let ms = t.elapsed().as_millis();
@@ -68,7 +70,7 @@ fn thin_walled_triangle_mesh_enclosure_keeps_its_air_and_balances() {
     assert!(near(r.watts_out, 3.0, 0.02), "{}", r.watts_out);
     assert_eq!(r.parts[r.hottest].name, "driver");
     assert!(r.cavities[0].temp_c > 25.0 && r.cavities[0].temp_c < r.max_c);
-    assert!(ms < 3000, "{ms} ms");
+    assert!((ms as f64) < timing::scale(3000.0, slow), "{ms} ms");
 }
 
 #[test]

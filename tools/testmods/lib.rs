@@ -60,6 +60,12 @@ pub mod timing {
         quiet.mul_f64(before.max(starved()))
     }
 
+    /// A limit in any unit (ms, s) scaled like [`limit`]: `quiet` times the larger of
+    /// `before` (from [`starved`] just before the timing) and how starved the thread is now.
+    pub fn scale(quiet: f64, before: f64) -> f64 {
+        quiet * before.max(starved())
+    }
+
     /// Run `f` up to `n` times and keep the fastest: (its result, its wall time). Use it where
     /// a repeat does the same work (a copy placed again, not a first build that fills a cache).
     pub fn best_of<T>(n: usize, mut f: impl FnMut() -> T) -> (T, Duration) {
@@ -104,6 +110,7 @@ pub mod timing {
             assert!(s >= 1.0 && s.is_finite(), "{s}");
             // Never looser than asked when the thread has its core.
             assert!(limit(Duration::from_millis(10), 1.0) >= Duration::from_millis(10));
+            assert!(scale(3000.0, 1.0) >= 3000.0 && scale(3000.0, 2.0) >= 6000.0);
             assert_eq!(best_of(3, || 7).0, 7);
             assert!(within(Duration::from_secs(5), 2, || 1).is_ok());
             let slow = within(Duration::from_nanos(1), 2, || std::thread::sleep(Duration::from_millis(2)));

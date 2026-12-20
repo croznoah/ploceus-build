@@ -5,6 +5,7 @@
 use panda_eval::printing::analyse::Kind;
 use panda_eval::printing::{How, PartPrint};
 use panda_eval::{Model, digest, evaluate};
+use panda_eval_testmods::timing;
 
 fn print<'a>(m: &'a Model, part: &str) -> &'a PartPrint {
     m.prints.iter().find(|p| p.part == part).unwrap_or_else(|| panic!("no print for {part}"))
@@ -347,6 +348,7 @@ fn the_print_analysis_is_quick_on_a_real_design() {
     let m = panda_eval::evaluate_in(&src, path.parent());
     assert!(!m.prints.is_empty());
     // Every side again from scratch, from the parts' meshes.
+    let slow = timing::starved();
     let t = std::time::Instant::now();
     for p in m.parts.iter().filter(|p| !p.reference && p.body.is_some()) {
         let mesh = panda_kernel::tessellate(p.body.as_ref().unwrap(), &panda_eval::printing::MESH);
@@ -356,7 +358,7 @@ fn the_print_analysis_is_quick_on_a_real_design() {
         }
     }
     let ms = t.elapsed().as_secs_f64() * 1e3;
-    assert!(ms < 400.0, "{ms} ms");
+    assert!(ms < timing::scale(400.0, slow), "{ms} ms");
 }
 
 #[test]
