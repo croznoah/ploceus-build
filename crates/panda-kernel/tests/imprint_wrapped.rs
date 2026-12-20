@@ -46,6 +46,22 @@ fn a_wrapped_cut_and_boss_join_directly_and_match_the_boolean() {
 }
 
 #[test]
+fn a_shape_across_the_cylinders_seam_joins_once_the_seam_is_turned_away() {
+    // The extruded circle's seam runs up the side at angle 0: a shape there crosses it.
+    let (r, h) = (20.0, 40.0);
+    let body = cyl(r, h);
+    let v0 = mass_props(&body).volume;
+    let tool = wrapped_plate(r, 0.0, 20.0, 12.0, 6.0, -1.0, 1.0);
+    let cut = imprint_wrapped(&body, &tool, true).expect("joins directly");
+    assert!(validate(&cut).is_valid(), "{:?}", validate(&cut).problems);
+    let sector = 0.5 * (12.0 / r) * (r * r - 19.0 * 19.0) * 6.0;
+    assert!((v0 - mass_props(&cut).volume - sector).abs() < 1e-6 * sector);
+    // Still exported as a closed mesh.
+    let m = panda_kernel::validate::validate_mesh(&tessellate(&cut, &MeshParams { chord_tol: 0.005, max_angle: 0.1 }), Some(&cut));
+    assert!(m.is_valid(), "{:?}", m.problems);
+}
+
+#[test]
 fn it_refuses_where_it_cannot_be_sure() {
     let body = cyl(20.0, 40.0);
     // Over the top rim: off the face.

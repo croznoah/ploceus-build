@@ -96,8 +96,8 @@ fn a_part_bent_twice_keeps_its_volume() {
 #[test]
 fn text_wrapped_on_and_off_the_seam_gives_the_same_engraving() {
     // At angle 180 the lettering joins the face directly; at angle 0 it straddles the
-    // cylinder's seam and goes through the general boolean. Both remove area * depth narrowed
-    // by the curve, and both floors are the exact cylinder 0.8 in.
+    // cylinder's seam, which is turned out of its way first. Both remove area * depth
+    // narrowed by the curve, exactly, and both floors are the exact cylinder 0.8 in.
     let mut removed = Vec::new();
     for angle in [0, 180] {
         let src = format!("part mug {{\n  body = cylinder(d: 80, h: 95)\n  name = cut text(\"PANDA\", size: 12, depth: 0.8) on body.side at {{angle: {angle}, z: 50}}\n}}\n");
@@ -113,9 +113,10 @@ fn text_wrapped_on_and_off_the_seam_gives_the_same_engraving() {
     // Area * depth * (1 - depth / 2r), the ink area from the font's outline.
     let o = panda_kernel::text::outline(panda_kernel::text::bundled(false), "PANDA", &panda_kernel::text::TextStyle { size: 12.0, spacing: 0.0, align: panda_kernel::text::Align::Center }).unwrap();
     let exact = o.profiles.iter().map(|p| p.area()).sum::<f64>() * 0.8 * (1.0 - 0.4 / 40.0);
-    // Through the boolean, within its fitted intersections; joined directly, exact.
-    assert!((removed[0] - exact).abs() < 1e-5 * exact, "{removed:?} {exact}");
-    assert!((removed[1] - exact).abs() < 1e-8 * exact, "{removed:?} {exact}");
+    // (Through the general boolean it is off by about 1e-6, in its fitted intersections.)
+    for r in &removed {
+        assert!((r - exact).abs() < 1e-8 * exact, "{removed:?} {exact}");
+    }
     // Raised text and a wrapped badge on a ball, the same way.
     let src = "part cup {\n  body = cylinder(d: 60, h: 80)\n  name = add text(\"HELLO\", size: 8, h: 0.8) on body.side at {angle: 180, z: 40}\n}\n";
     let m = clean(src);

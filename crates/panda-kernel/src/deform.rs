@@ -384,6 +384,62 @@ pub fn deform(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport), 
 /// is not wholly inside one face, clear of its edges, or something else of `b` may be in its
 /// way): then use `boolean`.
 pub fn imprint_wrapped(b: &Body, tool: &Body, cut: bool) -> Option<Body> {
+    imprint_wrapped_in(b, tool, cut, true)
+}
+
+/// A whole cylinder face (two full circles joined by its seam line) with its seam turned to
+/// `phi` round the axis, out of a shape's way. None if the face is not that simple.
+fn move_seam(b: &Body, face: FaceId, phi: f64) -> Option<Body> {
+    let Surface::Cylinder { frame: axis, .. } = *b.surface_of(face) else { return None };
+    let fc = &b.faces[face.ix()];
+    if fc.loops.len() != 1 {
+        return None;
+    }
+    let cos = &b.loops[fc.loops[0].ix()].coedges;
+    if cos.len() != 4 {
+        return None;
+    }
+    let mut circles = Vec::new();
+    let mut seam = None;
+    for &c in cos {
+        let ei = b.coedges[c.ix()].edge;
+        let e = &b.edges[ei.ix()];
+        match e.curve {
+            Curve::Circle { frame, .. } if (e.t1 - e.t0 - TAU).abs() < 1e-12 && e.start == e.end && frame.z.cross(axis.z).length() < 1e-12 && frame.x.distance(axis.x) < 1e-12 => circles.push(ei),
+            Curve::Line { dir, .. } if dir.cross(axis.z).length() < 1e-12 => {
+                if seam.is_some_and(|s| s != ei) {
+                    return None;
+                }
+                seam = Some(ei);
+            }
+            _ => return None,
+        }
+    }
+    let seam = seam?;
+    if circles.len() != 2 || circles[0] == circles[1] {
+        return None;
+    }
+    let rot = |v: Vec3| v * phi.cos() + axis.z.cross(v) * phi.sin() + axis.z * (axis.z.dot(v) * (1.0 - phi.cos()));
+    let turn = Frame { origin: axis.origin - rot(axis.origin), x: rot(Vec3::X), y: rot(Vec3::Y), z: rot(Vec3::Z) };
+    let mut out = b.clone();
+    for &ei in &circles {
+        let e = &mut out.edges[ei.ix()];
+        e.t0 += phi;
+        e.t1 += phi;
+        let p = e.curve.eval(e.t0);
+        out.vertices[e.start.ix()].point = p;
+    }
+    let e = &mut out.edges[seam.ix()];
+    e.curve = e.curve.placed(&turn);
+    for &c in cos {
+        if out.coedges[c.ix()].edge == seam {
+            out.coedges[c.ix()].pcurve = out.coedges[c.ix()].pcurve.shifted(phi, 0.0);
+        }
+    }
+    crate::check::check(&out).is_valid().then_some(out)
+}
+
+fn imprint_wrapped_in(b: &Body, tool: &Body, cut: bool, may_move_seam: bool) -> Option<Body> {
     use crate::text::{append, drop_faces, face_box, reversed};
     use crate::uvpoly::{FacePoly, point_on_face};
     let tb = if cut { reversed(tool) } else { tool.clone() };
@@ -480,6 +536,13 @@ pub fn imprint_wrapped(b: &Body, tool: &Body, cut: bool) -> Option<Body> {
             for k in 0..=64 {
                 let p = e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 64.0);
                 if p.x > tlo.x - CLEAR && p.x < thi.x + CLEAR && p.y > tlo.y - CLEAR && p.y < thi.y + CLEAR && p.z > tlo.z - CLEAR && p.z < thi.z + CLEAR {
+                    // A whole cylinder's seam in the way: turned to the far side and tried again.
+                    if may_move_seam && !centre_only {
+                        let mid = (tlo + thi) * 0.5 - axis.origin;
+                        let phi = mid.dot(axis.y).atan2(mid.dot(axis.x)) + PI;
+                        let moved = move_seam(b, face, phi)?;
+                        return imprint_wrapped_in(&moved, tool, cut, false);
+                    }
                     return None;
                 }
             }
