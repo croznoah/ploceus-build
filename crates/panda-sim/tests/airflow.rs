@@ -146,3 +146,17 @@ fn stalled_fan_and_stagnant_box_are_reported() {
     assert_eq!(e, AirflowError::Stagnant { node: "sealed".into() });
     assert!(e.to_string().contains("one low, one high"));
 }
+
+/// A heated space with one opening alone has no flow through it, however big the opening: the
+/// solver's leftover in that one branch is not a draught (it used to give millions of kelvin
+/// for a 60 mm opening, the "flow" being whatever was left of the residual).
+#[test]
+fn one_opening_alone_is_stagnant_whatever_its_size() {
+    for (area, heat) in [(113.0, 3.0), (706.0, 2.0), (1254.0, 0.71), (2812.0, 1.42), (2812.0, 3.0), (20000.0, 5.0)] {
+        let mut net = Network::default();
+        let room = net.room("room", 25.0);
+        let inn = net.inside("inside", heat);
+        net.add("v", room, inn, BranchKind::Orifice { area_mm2: area, cd: 0.61 }, 34.2);
+        assert!(matches!(solve(&net), Err(AirflowError::Stagnant { .. })), "{area} mm², {heat} W: {:?}", solve(&net).map(|r| r.node("inside").map(|n| n.temp_c)));
+    }
+}

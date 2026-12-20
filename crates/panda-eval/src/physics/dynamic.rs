@@ -176,6 +176,7 @@ pub(crate) fn stays_upright(cx: &Cx, args: &[Arg]) -> Res<Answer> {
             r1(br.moved),
             format!("{}{}", run_tier(&r), super::even_mass_note(cx, &g.parts))
         );
+        detail += &super::wear::rubbing(cx, &r, &g.parts);
     } else {
         detail += " [tier: reduced (statics on the footprint); a run with momentum was not needed (the push is not within 30% of a limit; `dynamic: true` runs it)]";
     }
@@ -241,6 +242,7 @@ pub(crate) fn stays_put(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     };
     let pass = moved <= 2.0 && !(b.tipped || b.tilt > 25.0);
     detail += &format!("; tilted {toward}: {how} (moved {} mm, turned {} deg in {} s) [tier: {}]", r1(moved), r1(b.spun), trim((r.simulated * 100.0).round() / 100.0), format!("{}{}", run_tier(&r), super::even_mass_note(cx, &g.parts)));
+    detail += &super::wear::rubbing(cx, &r, &g.parts);
     if !pass {
         detail += ". Give it a flat foot (round bottoms roll), more grip (a TPU pad) or a wider base";
     }

@@ -385,7 +385,7 @@ pub fn solve(net: &Network) -> Result<AirflowResult, AirflowError> {
             let mut change: f64 = 0.0;
             for i in 0..n {
                 let NodeKind::Inside { heat_w } = net.nodes[i].kind else { continue };
-                let (mut mc, mut mct) = (0.0, 0.0);
+                let (mut mc, mut mct, mut net_in) = (0.0, 0.0, 0.0);
                 for (bi, b) in net.branches.iter().enumerate() {
                     let m = air_density(new_t[if q[bi] >= 0.0 { b.from } else { b.to }]) * q[bi];
                     let src = if b.to == i && m > 0.0 { Some(b.from) } else if b.from == i && m < 0.0 { Some(b.to) } else { None };
@@ -393,8 +393,15 @@ pub fn solve(net: &Network) -> Result<AirflowResult, AirflowError> {
                         mc += m.abs() * CP_AIR;
                         mct += m.abs() * CP_AIR * new_t[s];
                     }
+                    if b.to == i {
+                        net_in += m * CP_AIR;
+                    } else if b.from == i {
+                        net_in -= m * CP_AIR;
+                    }
                 }
-                let t = if mc > m_floor {
+                // Air that comes in and does not leave is the solver's leftover, not a draught
+                // (one opening alone: whatever "flows" in it is the residual): no flow through.
+                let t = if mc > m_floor && mc > 10.0 * net_in.abs() {
                     (mct + heat_w) / mc
                 } else if heat_w > 0.0 {
                     // No air through it yet: it keeps warming (which may start a draught).

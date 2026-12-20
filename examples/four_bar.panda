@@ -1,0 +1,22 @@
+design four_bar "A crank-rocker four-bar on a base: the crank turns, the rocker swings"
+
+// Pivots on the base at (0, 0) and (40, 0); links stacked in layers so they pass over each other.
+part base {
+  plate = box(70, 20, h: 3) at {x: 20, y: -14, z: -3}
+}
+part crank {
+  arm = box(6, 21, h: 4) at {x: 0, y: 7.5, z: 0}
+}
+part rocker {
+  arm = box(6, 41, h: 4) at {x: 40, y: 17.5, z: 0}
+}
+part coupler {
+  bar = polygon([-3, 13], [3, 12], [43, 32], [37, 38], h: 4) at {z: 4}
+}
+
+assembly {
+  crank hinge +z at {x: 0, y: 0} range [0, 360]
+  coupler hinge +z at {x: 0, y: 15} on crank
+  rocker hinge +z at {x: 40, y: 0}
+  coupler hinge +z at {x: 40, y: 35} on rocker
+}

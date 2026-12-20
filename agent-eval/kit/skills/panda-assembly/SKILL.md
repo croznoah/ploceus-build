@@ -92,6 +92,21 @@ assembly {
 
 The digest's `mechanism:` note says what each driven part does over the driver's range (`wheel` ranges -45° to 0°, the cam's lift and where), and W0710 says when a gear pair or cam is set up wrong, with the fix (`spin 4.5` to put teeth between teeth, where the axis goes).
 
+# Linkages (closed loops)
+
+A part joined to two others gets a second line: it closes the loop. Write each pin where it is as built.
+
+```
+assembly {
+  crank   hinge +z at {x: 0, y: 0} range [0, 360]     // the line with a range drives
+  coupler hinge +z at {x: 0, y: 15} on crank
+  rocker  hinge +z at {x: 40, y: 0}
+  coupler hinge +z at {x: 40, y: 35} on rocker        // second line: pinned to the rocker too
+}
+```
+
+A slider-crank closes on a slide: `slider slide +y range [-20, 20]` and `rod hinge +z at {…} on slider`. `on` a part that stands still (or no `on`) pins it to the frame. The `mechanism: closed loop …` note gives every joint's range from where it is built, dead points, a four-bar's Grashof type and the worst transmission angle; W0711 a driver that locks (with the range it reaches, or the crank length that turns fully), W0720 parts that hit each other over the cycle, W0721 a joint driven past its written range, W0722 a loop that cannot be put together or flops. `check cycle(crank)` and `check drive_torque(crank, case: …)` drive the whole loop. `check wear(crank, cycles: 100000, case: …) <= 0.2 mm` gives how deep each pin wears over that many cycles (joint forces over the cycle, the material's wear rate: nylon wears about ten times less than PLA) and where parts rub without a joint.
+
 # Putting it together
 
 - `check assembles(pcb, box)`: a way to get `pcb` into place past `box` (or past every other part, `assembles(lid)`), of up to four moves: slides, drops and turns, checked against the parts' real shapes. It says the way in (`in from +z (22.6 mm along -z)`), or what stops it straight out each way. `budget: 5 s` searches longer.

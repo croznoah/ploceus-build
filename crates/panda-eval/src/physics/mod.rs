@@ -34,6 +34,7 @@ mod mass;
 mod mech;
 mod poses;
 mod water;
+mod wear;
 
 use crate::value::{FaceSel, PartRef, Value};
 use crate::{CheckReport, Ev, Fail, Model};
@@ -68,6 +69,7 @@ const CHECKS: &[(&str, &str)] = &[
     ("cycle", "C0421"),
     ("holds_at", "C0422"),
     ("drive_time", "C0423"),
+    ("wear", "C0425"),
 ];
 
 /// The code of a simulated check (`finding::check_code` falls back to this).
@@ -641,6 +643,7 @@ fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
         "cycle" => mech::cycle(cx, args),
         "holds_at" => mech::holds_at(cx, args),
         "drive_time" => mech::drive_time(cx, args),
+        "wear" => wear::check(cx, args),
         "tip_angle" => poses::tip_angle(cx, args),
         "water_held" => poses::water_held(cx, args),
         _ => Err(format!("`{name}` is not simulated")),

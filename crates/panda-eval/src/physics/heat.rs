@@ -263,7 +263,10 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
                 // 5 W/m²K for plastics near room temperature), taken to the air temperature.
                 let h = if e.fans > 0 { 15.0 } else { setup.h_inside } + 5.0;
                 setup.boundaries.push(Boundary::Film { region: Region::Box { lo: e.lo, hi: e.hi }, h, air_c: t });
-                assumed.push(format!("air inside `{}` at {} °C from the airflow network, faces inside losing {} W/m²K to it (convection and radiation)", cx.ev.parts[e.part].name, r1(t), trim(h)));
+                let line = format!("air inside `{}` at {} °C from the airflow network, faces inside losing {} W/m²K to it (convection and radiation)", cx.ev.parts[e.part].name, r1(t), trim(h));
+                if !assumed.contains(&line) {
+                    assumed.push(line);
+                }
             }
         }
     }

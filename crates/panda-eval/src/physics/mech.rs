@@ -19,7 +19,7 @@ use panda_sim::kinematics::{JointSpec, Link, Load, Mechanism, SweepSettings};
 /// held where they are built: with `drive` given, every other joint that nothing couples is
 /// held at its built position (a free joint has no motion or load path of its own, and
 /// statics through a loose joint has no answer).
-fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<usize>, Vec<String>)> {
+pub(super) fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<usize>, Vec<String>)> {
     let joints = &cx.model.joints;
     if joints.is_empty() {
         return Err("the design has no joints: write them in an `assembly` block (`crank hinge +y at {…}`)".into());
@@ -89,10 +89,23 @@ fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<usize>, Vec<S
         };
         mech.add_joint(JointSpec::coupled(&format!("{} follows {leader}", j.part), index[l], index[k], r, 0.0));
     }
+    // A part's second joint line closes a loop: its parts move together, none is held.
+    let looped = crate::loops::looped(cx.model);
+    for c in &cx.model.loop_joints {
+        let Some(b) = joints.iter().position(|x| x.part == c.part) else { continue };
+        let a = c.parent.as_ref().and_then(|p| joints.iter().position(|x| &x.part == p)).map(|p| link_of[p]);
+        let name = format!("{} on {}", c.part, c.parent.as_deref().unwrap_or("the frame"));
+        let spec = match c.kind {
+            JointKind::Slide => JointSpec::prismatic(&name, a, link_of[b], c.point, c.axis),
+            JointKind::Ball => JointSpec::ball(&name, a, link_of[b], c.point),
+            _ => JointSpec::revolute(&name, a, link_of[b], c.point, c.axis),
+        };
+        mech.add_joint(spec);
+    }
     let mut held = Vec::new();
     if let Some(d) = drive {
         for (k, j) in joints.iter().enumerate() {
-            if k == d || j.follows.is_some() {
+            if k == d || j.follows.is_some() || (looped.contains(&j.part) && looped.contains(&joints[d].part)) {
                 continue;
             }
             mech.add_joint(JointSpec::coupled(&format!("{} held", j.part), index[d], index[k], 0.0, 0.0));
@@ -108,7 +121,7 @@ fn held_text(held: &[String]) -> String {
 }
 
 /// The joint a check names (`cycle(crank)`), and its range in the solver's units (rad, mm).
-fn driven<'a>(cx: &'a Cx, args: &[Arg], what: &str) -> Res<(usize, &'a Joint, (f64, f64))> {
+pub(super) fn driven<'a>(cx: &'a Cx, args: &[Arg], what: &str) -> Res<(usize, &'a Joint, (f64, f64))> {
     let first = positional(args).into_iter().next().ok_or_else(|| format!("`{what}` needs the part whose joint drives: `{what}(crank)`"))?;
     let name = match &first.kind {
         ExprKind::Name(n) => n.clone(),
@@ -130,7 +143,7 @@ fn driven<'a>(cx: &'a Cx, args: &[Arg], what: &str) -> Res<(usize, &'a Joint, (f
 }
 
 /// A load case's forces on the moving links, and the links' weight.
-fn loads_for(cx: &Cx, args: &[Arg], mech: &Mechanism) -> Res<(Vec<Load>, String)> {
+pub(super) fn loads_for(cx: &Cx, args: &[Arg], mech: &Mechanism) -> Res<(Vec<Load>, String)> {
     let mut loads = vec![Load::Weight { g: v3(0.0, 0.0, -panda_lang::units::G_MM) }];
     let mut text = "the parts' weight".to_string();
     if named(args, "gravity").is_some_and(|e| matches!(e.kind, ExprKind::Bool(false))) {

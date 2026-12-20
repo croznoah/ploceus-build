@@ -146,9 +146,13 @@ fn a_fan_over_a_round_hole_wider_than_a_vent_still_makes_an_enclosure() {
         // A 40 mm fan moves at most its free-air 10.2 m³/h.
         assert!(q > 1.0 && q <= 10.2, "{q}");
     }
-    // Without a fan the 38 mm hole is just an opening too wide to call it an enclosure.
+    // Without a fan the 38 mm hole is an uncovered opening over 16 mm: still an enclosure,
+    // the hole taken as a vent (the hot air leaves by it and the slots, by buoyancy alone).
     let m = evaluate(base);
-    assert_eq!(check(&m, "air_rise(case)").pass, None);
+    let c = check(&m, "air_rise(case)");
+    assert!(c.pass.is_some() && c.detail.contains("uncovered opening") && !c.detail.contains("mm fan"), "{}", c.detail);
+    let area = num_after(&c.detail[c.detail.find("uncovered opening").unwrap()..], "uncovered opening");
+    close(area, std::f64::consts::PI * 19.0 * 19.0, 0.12, "the 38 mm hole's area");
 }
 
 /// Heat near some faces or at a point, not through the whole part.
