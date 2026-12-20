@@ -101,3 +101,65 @@ fn walls_as_thick_as_the_part_name_the_faces_and_a_thickness_that_builds() {
     assert!(new.contains("along z"), "{new}");
     ok(&src.replace("s = shell b.top 6..12 along z", &new));
 }
+
+/// The fix line of the first `code` diagnostic, applied to `src` in place of `line`, builds
+/// clean and hollows the part.
+fn fix_builds(src: &str, line: &str, code: &str) -> String {
+    let m = evaluate(src);
+    let d = m.diags.iter().find(|d| d.code == code).unwrap_or_else(|| panic!("{line}: {}", digest(&m, src, "t.panda")));
+    let new = d.fix.as_deref().unwrap().split('`').nth(1).unwrap().to_string();
+    let before = {
+        let m0 = evaluate(&src.replace(&format!("  {line}\n"), ""));
+        volume(&m0)
+    };
+    let m = ok(&src.replace(line, &new));
+    valid(&m);
+    assert!(volume(&m) < before - 1.0, "{new}: hollowed nothing");
+    d.message.clone()
+}
+
+#[test]
+fn walls_that_fill_the_whole_part_are_refused_not_left_solid() {
+    // A 3 mm plate shelled 3 or 3.5 thick with its top open: the floor reaches the open top,
+    // so the kernel would keep it solid; that is E0546, not a shell that does nothing.
+    for line in ["s = shell b.top 3.5", "s = shell b.top 3", "s = shell b.top 3..2 along z"] {
+        let src = format!("part p {{\n  b = box(60, 40, h: 3)\n  {line}\n}}\n");
+        let msg = fix_builds(&src, line, "E0546");
+        assert!(msg.contains("3 mm apart"), "{line}: {msg}");
+    }
+}
+
+#[test]
+fn a_round_part_thinner_than_two_walls_is_e0546() {
+    // A 10 mm rod: walls of 6 meet at its axis.
+    for line in ["s = shell c.top 6", "s = shell c.top 2..6 along z"] {
+        let src = format!("part p {{\n  c = cylinder(d: 10, h: 40)\n  {line}\n}}\n");
+        let msg = fix_builds(&src, line, "E0546");
+        assert!(msg.contains("`c.side` is 10 mm across"), "{line}: {msg}");
+    }
+}
+
+#[test]
+fn a_hole_across_the_law_offers_one_thickness_that_builds() {
+    let src = "part p {\n  b = box(40, 20, h: 30)\n  h1 = cut hole(d: 6) on b.side(+x) through\n  s = shell b.top 2..3 along z\n}\n";
+    let m = evaluate(src);
+    let d = m.diags.iter().find(|d| d.code == "E0520").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.panda")));
+    let fix = d.fix.as_deref().unwrap();
+    assert!(fix.contains("move `h1` after the shell"), "{fix}");
+    let new = fix.split('`').nth(1).unwrap();
+    ok(&src.replace("s = shell b.top 2..3 along z", new));
+}
+
+#[test]
+fn law_shells_on_other_axes_match_closed_forms() {
+    // Along y: the ±y walls 2 and 3, the x walls and the floor t(y) = 2 + (y + 10) / 20.
+    let m = ok("part p {\n  b = box(40, 20, h: 30)\n  s = shell b.top 2..3 along y\n}\n");
+    valid(&m);
+    let t = |y: f64| 2.0 + (y + 10.0) / 20.0;
+    let want = 24000.0 - integral(|y| (40.0 - 2.0 * t(y)) * (30.0 - t(y)), -8.0, 7.0);
+    assert!((volume(&m) - want).abs() < 1e-6 * want, "{} against {want}", volume(&m));
+    // A cup thinning upward: 4 at the floor to 2 at the rim.
+    let m = ok("part p {\n  c = cylinder(d: 60, h: 80)\n  s = shell c.top 4..2 along z\n}\n");
+    let want = PI * 900.0 * 80.0 - integral(|z| PI * (26.0 + z / 40.0).powi(2), 4.0, 80.0);
+    assert!((volume(&m) - want).abs() < 1e-6 * want, "{} against {want}", volume(&m));
+}

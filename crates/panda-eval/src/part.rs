@@ -2725,15 +2725,19 @@ impl Ev {
             }
         }
         let new_body = match panda_kernel::shell_varied(body, t, &open, &thick, name) {
-            Ok(b) => b,
-            // Walls as thick as the part: say between which faces, with a thickness that builds.
-            Err(e) => {
+            Ok(b) if !crate::shell_law::hollowed_nothing(body, &b) => b,
+            // Walls as thick as the part (failing, or filling it all): say between which
+            // faces, with a thickness that builds.
+            r => {
                 if thick.is_empty()
-                    && let Some(d) = crate::shell_law::too_thick(body, &open, t, name, |c| panda_kernel::shell_varied(body, c, &open, &[], name).is_ok(), |c| trim(c), faces, span)
+                    && let Some(d) = crate::shell_law::too_thick(body, &open, t, name, |c| panda_kernel::shell_varied(body, c, &open, &[], name).is_ok_and(|nb| !crate::shell_law::hollowed_nothing(body, &nb)), |c| trim(c), faces, span)
                 {
                     return Err(Fail::D(d));
                 }
-                return Err(kernel(e, span));
+                return Err(match r {
+                    Err(e) => kernel(e, span),
+                    Ok(_) => Fail::D(crate::shell_law::nothing_hollow(span)),
+                });
             }
         };
         let mut fs: Vec<(String, Option<FacePlace>)> = Vec::new();

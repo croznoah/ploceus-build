@@ -53,21 +53,36 @@ pub(crate) fn shell(ev: &mut Ev, pm: &mut PartModel, name: &str, faces: &Expr, (
     let body = pm.body.clone().ok_or_else(|| Fail::D(Diag::error("E0531", "there is no body to shell yet", span)))?;
     let (sels, open) = open_faces(ev, pm, faces, &body)?;
     let law = panda_kernel::shell_law::Law::across(&body, dir, t0, t1).map_err(|e| crate::part::kernel(e, span))?;
-    let new_body = match panda_kernel::shell_law::shell_law(&body, &law, &open, name) {
-        Ok(b) => b,
-        Err(e) => {
-            if let Some(d) = too_thick(&body, &open, t0.max(t1), name, |t| {
-                let k = t / t0.max(t1);
-                panda_kernel::shell_law::Law::across(&body, dir, t0 * k, t1 * k).and_then(|l| panda_kernel::shell_law::shell_law(&body, &l, &open, name)).is_ok()
-            }, |t| {
-                let k = t / t0.max(t1);
-                format!("{}..{} along {dir_name}", trim(round_down(t0 * k)), trim(round_down(t1 * k)))
-            }, faces, span)
-            {
-                return Err(Fail::D(d));
+    let thick = |e: Option<panda_kernel::KernelError>| -> Fail {
+        let d = too_thick(&body, &open, t0.max(t1), name, |t| {
+            let k = t / t0.max(t1);
+            panda_kernel::shell_law::Law::across(&body, dir, round_down(t0 * k), round_down(t1 * k)).and_then(|l| panda_kernel::shell_law::shell_law(&body, &l, &open, name)).is_ok_and(|nb| !hollowed_nothing(&body, &nb))
+        }, |t| {
+            let k = t / t0.max(t1);
+            format!("{}..{} along {dir_name}", trim(round_down(t0 * k)), trim(round_down(t1 * k)))
+        }, faces, span);
+        match (d, e) {
+            (Some(d), _) => Fail::D(d),
+            // A round face across the law (a hole's bore): one thickness builds, or the
+            // feature that made it can come after the shell.
+            (None, Some(e)) if e.message.contains("does not run along the law") => {
+                let one = round_down(t0.max(t1));
+                let feat = e.message.rsplit_once('(').map(|(_, r)| r.trim_end_matches(')').split('.').next().unwrap_or("").to_string()).unwrap_or_default();
+                let after = if feat.is_empty() { String::new() } else { format!(", or move `{feat}` after the shell so it is cut through the walls") };
+                let line = format!("`{name} = shell {shown_faces}{}`", trim(one));
+                let builds = panda_kernel::shell_varied(&body, one, &open, &[], name).is_ok_and(|nb| !hollowed_nothing(&body, &nb));
+                let mut d = Diag::error("E0520", e.message.clone(), span);
+                d = d.fix(if builds { format!("{line} (one thickness, built and checked){after}") } else { format!("give the shell one thickness{after}") });
+                Fail::D(d)
             }
-            return Err(crate::part::kernel(e, span));
+            (None, Some(e)) => crate::part::kernel(e, span),
+            (None, None) => Fail::D(nothing_hollow(span)),
         }
+    };
+    let new_body = match panda_kernel::shell_law::shell_law(&body, &law, &open, name) {
+        Ok(b) if hollowed_nothing(&body, &b) => return Err(thick(None)),
+        Ok(b) => b,
+        Err(e) => return Err(thick(Some(e))),
     };
     let mut fs: Vec<(String, Option<panda_kernel::FacePlace>)> = Vec::new();
     for (i, f) in new_body.faces.iter().enumerate() {
@@ -82,6 +97,18 @@ pub(crate) fn shell(ev: &mut Ev, pm: &mut PartModel, name: &str, faces: &Expr, (
     let what: Vec<String> = sels.iter().map(FaceSel::show).collect();
     let law_text = format!("{}..{} along {dir_name}", trim(t0), trim(t1));
     Ok(if what.is_empty() { format!("shell {law_text} closed") } else { format!("shell {law_text} open {}", what.join(", ")) })
+}
+
+/// A shell that left the part as it was: its walls filled the whole part (the kernel keeps
+/// pieces thinner than two walls solid, and here that was all of it).
+pub(crate) fn hollowed_nothing(before: &Body, after: &Body) -> bool {
+    let (v0, v1) = (mass_props(before).volume, mass_props(after).volume);
+    (v0 - v1).abs() <= 1e-6 * v0.abs().max(1.0)
+}
+
+/// E0546 when no pair of faces says where (the walls filled the part some other way).
+pub(crate) fn nothing_hollow(span: Span) -> Diag {
+    Diag::error("E0546", "the walls are as thick as the part: they fill all of it, so nothing is left hollow", span).fix("make the walls thinner than half the part's narrowest width (or than its height, where a face is open)")
 }
 
 fn round_down(x: f64) -> f64 {
@@ -128,14 +155,55 @@ fn opposite_pairs(b: &Body) -> Vec<(FaceId, FaceId, f64)> {
     out
 }
 
+/// Round faces of `b` bulging outward (a cylinder's or cone's side, not a hole's bore): each
+/// with its narrowest diameter, as a pair with itself (its wall meets itself at the axis).
+fn round_widths(b: &Body) -> Vec<(FaceId, FaceId, f64)> {
+    let mut out = Vec::new();
+    for f in (0..b.faces.len() as u32).map(FaceId) {
+        let s = b.surface_of(f);
+        let frame = match s {
+            Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. } => *frame,
+            _ => continue,
+        };
+        let sense = if b.faces[f.ix()].sense { 1.0 } else { -1.0 };
+        let mut r_min = f64::INFINITY;
+        let mut convex = true;
+        for &l in &b.faces[f.ix()].loops {
+            for &c in &b.loops[l.ix()].coedges {
+                let e = &b.edges[b.coedges[c.ix()].edge.ix()];
+                for k in 0..=4 {
+                    let p = e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 4.0);
+                    let rel = p - frame.origin;
+                    let radial = rel - frame.z * rel.dot(frame.z);
+                    let r = radial.length();
+                    if r < 1e-9 {
+                        continue;
+                    }
+                    let uv = s.project(p);
+                    if (s.normal(uv.x, uv.y) * sense).dot(radial / r) <= 0.0 {
+                        convex = false;
+                    }
+                    r_min = r_min.min(r);
+                }
+            }
+        }
+        if convex && r_min.is_finite() {
+            out.push((f, f, 2.0 * r_min));
+        }
+    }
+    out
+}
+
 /// E0546 where walls `t` thick (at most) meet across the part: the two faces, how far apart
 /// they are, and the thickest wall (by `builds`, tried from just under the limit down) that
 /// does build, written by `show`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn too_thick(b: &Body, open: &[FaceId], t: f64, name: &str, builds: impl Fn(f64) -> bool, show: impl Fn(f64) -> String, faces: &Expr, span: Span) -> Option<Diag> {
-    // The tightest pair: walls on both faces need twice the wall; an open face, one.
+    // The tightest pair: walls on both faces need twice the wall; an open face, one. A round
+    // face paired with itself needs its wall twice across its diameter.
     let (fa, fb, gap, walls) = opposite_pairs(b)
         .into_iter()
+        .chain(round_widths(b).into_iter().filter(|(a, _, _)| !open.contains(a)))
         .filter(|(a, b2, _)| !(open.contains(a) && open.contains(b2)))
         .map(|(a, b2, g)| (a, b2, g, if open.contains(&a) || open.contains(&b2) { 1.0 } else { 2.0 }))
         .min_by(|x, y| (x.2 / x.3).total_cmp(&(y.2 / y.3)))?;
@@ -155,8 +223,14 @@ pub(crate) fn too_thick(b: &Body, open: &[FaceId], t: f64, name: &str, builds: i
     }
     let faces_text = crate::expr::render(faces);
     let line = |c: f64| if matches!(faces.kind, panda_lang::ast::ExprKind::List(ref xs) if xs.is_empty()) { format!("`{name} = shell {}`", show(c)) } else { format!("`{name} = shell {faces_text} {}`", show(c)) };
-    let what = if walls == 2.0 { format!("its walls on both, {} mm each, would meet in the middle", trim(t)) } else { format!("one is open, and the wall on the other, {} mm, would reach it", trim(t)) };
-    let d = Diag::error("E0546", format!("the walls are as thick as the part: `{ta}` and `{tb}` are {} mm apart, and {what} (walls under {} mm fit here)", trim((gap * 1000.0).round() / 1000.0), trim((limit * 100.0).floor() / 100.0)), span);
+    let gap_shown = trim((gap * 1000.0).round() / 1000.0);
+    let limit_shown = trim((limit * 100.0).floor() / 100.0);
+    let d = if fa == fb {
+        Diag::error("E0546", format!("the walls are as thick as the part: `{ta}` is {gap_shown} mm across at its narrowest, and its wall, {} mm, would meet itself in the middle (walls under {limit_shown} mm fit here)", trim(t)), span)
+    } else {
+        let what = if walls == 2.0 { format!("its walls on both, {} mm each, would meet in the middle", trim(t)) } else { format!("one is open, and the wall on the other, {} mm, would reach it", trim(t)) };
+        Diag::error("E0546", format!("the walls are as thick as the part: `{ta}` and `{tb}` are {gap_shown} mm apart, and {what} (walls under {limit_shown} mm fit here)"), span)
+    };
     Some(match fix {
         Some(c) => d.fix(format!("{} (built and checked), or make the part thicker there", line(c))),
         None => d.fix(format!("make the walls thinner than {} mm, or the part thicker there", trim((limit * 100.0).floor() / 100.0))),
