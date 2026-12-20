@@ -20,6 +20,8 @@ set did not cover, each around a solid with a closed-form volume.
   bead_x_seam            the x-bored ball with its seams written (a meridian about x)
   ball_side_cut          a ball cut by the plane x = 5, the bigger part kept: the sphere face
                          covers both poles of the sphere's own axis
+  cone_offset            a frustum whose side is an OFFSET_SURFACE of a narrower cone
+  torus_offset           a whole torus as an OFFSET_SURFACE of a thinner torus, no edges at all
   box_gap_2mm            a box with one corner written 2 mm off its edges: refused, not mended
 
 Writes NAME.step, NAME.vol (and NAME.heal, NAME.solids) into the folder given (default
@@ -325,8 +327,31 @@ def ball_side_cut(d):
     return wrap(s, [sol]), 4 / 3 * PI * R ** 3 - PI * h * h * (3 * R - h) / 3
 out["bead_x_seam"] = bead_x_seam()
 out["ball_side_cut"] = ball_side_cut(5.0)
+def cone_offset():
+    s = S(); r0 = 5.; hh = 6.; al = math.radians(20); r1 = r0 + hh * math.tan(al); d = 1.5
+    vb = s.v((r0, 0, 0)); vt = s.v((r1, 0, hh))
+    cb = s.ec(vb, vb, s.a("CIRCLE('',%s,%r)" % (s.ax((0, 0, 0)), r0)))
+    ct = s.ec(vt, vt, s.a("CIRCLE('',%s,%r)" % (s.ax((0, 0, hh)), r1)))
+    sl = math.hypot(r1 - r0, hh); seam = s.ec(vb, vt, s.line((r0, 0, 0), ((r1 - r0) / sl, 0, hh / sl)))
+    cone = s.a("CONICAL_SURFACE('',%s,%r,%r)" % (s.ax((0, 0, 0)), r0 - d / math.cos(al), al))
+    off = s.a("OFFSET_SURFACE('',%s,%r,.F.)" % (cone, d))
+    fc = s.face([(s.loop([s.oe(cb, True), s.oe(seam, True), s.oe(ct, False), s.oe(seam, False)]), True)], off)
+    f0 = s.face([(s.loop([s.oe(cb, False)]), True)], s.a("PLANE('',%s)" % s.ax((0, 0, 0), (0, 0, -1))))
+    f1 = s.face([(s.loop([s.oe(ct, True)]), True)], s.a("PLANE('',%s)" % s.ax((0, 0, hh))))
+    sol = s.a("MANIFOLD_SOLID_BREP('',%s)" % s.a("CLOSED_SHELL('',(%s,%s,%s))" % (fc, f0, f1)))
+    return wrap(s, [sol]), PI * hh / 3 * (r0 * r0 + r0 * r1 + r1 * r1)
+def torus_offset():
+    s = S(); R = 8.
+    off = s.a("OFFSET_SURFACE('',%s,1.,.F.)" % s.a("TOROIDAL_SURFACE('',%s,%r,%r)" % (s.ax((0, 0, 0)), R, 1.0)))
+    f = s.face([], off)
+    sol = s.a("MANIFOLD_SOLID_BREP('',%s)" % s.a("CLOSED_SHELL('',(%s))" % f))
+    return wrap(s, [sol]), 2 * PI * PI * R * 4
+out["cone_offset"] = cone_offset()
+out["torus_offset"] = torus_offset()
 REFUSE = {"box_gap_2mm": "gap the reader mends"}
 HEAL = {
+    "cone_offset": "read exactly",
+    "torus_offset": "read exactly",
     "ball_side_cut": "split into 4 pieces",
     "bead_noseam": "2 round faces written without",
     "bead_x_noseam": "2 round faces written without",
