@@ -328,3 +328,52 @@ fn a_rigid_part_in_a_car_is_never_told_to_use_tpu() {
     assert_eq!(t.verdict, Verdict::Fail);
     assert!(t.alternatives.is_empty() && t.message.contains("keep it cooler"), "{}", t.message);
 }
+
+#[test]
+fn chimney_through_very_large_openings_is_not_choked_by_the_solver() {
+    // 200 x 200 mm openings, 0.2 m apart, 2 W: pressure differences of millipascals. The
+    // solver's regularisation must not add resistance comparable to the openings'.
+    let (cd, area, h, p, t_room) = (0.61, 40_000e-6, 0.2, 2.0, 20.0);
+    let mut n = Network::default();
+    let room = n.room("room", t_room);
+    let bx = n.inside("hood", p);
+    n.add("low", room, bx, BranchKind::Orifice { area_mm2: 40_000.0, cd }, 0.0);
+    n.add("high", bx, room, BranchKind::Orifice { area_mm2: 40_000.0, cd }, h * 1000.0);
+    let r = airflow::solve(&n).unwrap();
+    assert!(r.converged, "{:?}", r.notes);
+    let tk = t_room + 273.15;
+    let rho = airflow::air_density(t_room);
+    let q = ((cd * area) * (cd * area) * airflow::G * h * p / (rho * airflow::CP_AIR * tk)).powf(1.0 / 3.0) * 3600.0;
+    let got = r.branch("low").unwrap().m3h;
+    assert!(near(got, q, 0.03), "{got} vs {q}");
+}
+
+#[test]
+fn a_network_with_a_dead_end_space_and_mixed_branches_still_converges() {
+    // Fan into a case, through a filter into a duct to a second chamber, out a grille; a
+    // battery bay hangs off the case by one slot (no throughflow, no heat): flow there is 0.
+    let mut n = Network::default();
+    let room = n.room("room", 25.0);
+    let case = n.inside("case", 8.0);
+    let ch = n.inside("chamber", 2.0);
+    let bay = n.inside("bay", 0.0);
+    n.add("fan", room, case, BranchKind::Fan { curve: vec![(0.0, 35.0), (8.0, 25.0), (16.0, 0.0)] }, 10.0);
+    n.add("filter", case, ch, BranchKind::PowerLaw { pa: 8.0, at_m3h: 10.0, n: 0.8 }, 30.0);
+    n.add("duct", case, ch, BranchKind::Duct { length_mm: 150.0, diameter_mm: 12.0, roughness_mm: 0.2, k_fittings: 1.2 }, 30.0);
+    n.add("grille", ch, room, BranchKind::Orifice { area_mm2: 300.0, cd: 0.61 }, 60.0);
+    n.add("slot", case, bay, BranchKind::Orifice { area_mm2: 40.0, cd: 0.61 }, 5.0);
+    let r = airflow::solve(&n).unwrap();
+    assert!(r.converged, "{:?}", r.notes);
+    // Mass is conserved (volume grows as the air warms): each flow at its upwind density.
+    let rho = |node: &str| airflow::air_density(r.node(node).unwrap().temp_c);
+    let fan = r.branch("fan").unwrap().m3h;
+    let grille = r.branch("grille").unwrap().m3h;
+    assert!(fan > 1.0 && near(rho("room") * fan, rho("chamber") * grille, 1e-6), "{fan} vs {grille}");
+    let inner = r.branch("filter").unwrap().m3h + r.branch("duct").unwrap().m3h;
+    assert!(near(rho("case") * inner, rho("room") * fan, 1e-6));
+    assert!(r.branch("slot").unwrap().m3h.abs() < 1e-3 * fan);
+    // Energy: all 10 W leave with the air through the grille.
+    let t_out = r.node("chamber").unwrap().temp_c;
+    let w = airflow::air_density(25.0) * fan / 3600.0 * airflow::CP_AIR * (t_out - 25.0);
+    assert!(near(w, 10.0, 0.01), "{w}");
+}

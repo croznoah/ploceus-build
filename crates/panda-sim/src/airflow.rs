@@ -142,8 +142,9 @@ impl std::fmt::Display for AirflowError {
 }
 
 /// Lowest slope of every branch law, Pa per m³/s: keeps the laws invertible at zero flow
-/// without changing any real flow (1 Pa at 3600 m³/h).
-const R_LIN: f64 = 1.0;
+/// without changing any real flow (0.1 mPa at 3600 m³/h: far below the resistance of even
+/// a 200 mm opening at a chimney's millipascal draughts).
+const R_LIN: f64 = 1e-4;
 
 impl BranchKind {
     fn check(&self) -> Result<(), String> {
@@ -304,6 +305,10 @@ pub fn solve(net: &Network) -> Result<AirflowResult, AirflowError> {
         };
         let up = |b: &Branch, qb: f64| if qb >= 0.0 { rho[b.from] } else { rho[b.to] };
         let mut newton_ok = false;
+        // Size of the last pressure step, Pa: a dead-end space (one opening, no heat) has a
+        // law as steep as √Δp at zero flow, where round-off in the pressures alone leaves a
+        // residual flow of ~1e-12; once the pressures stop moving that is converged.
+        let mut last_step = f64::INFINITY;
         for _it in 0..100 {
             iterations += 1;
             let mut res = vec![0.0; nu];
@@ -331,7 +336,8 @@ pub fn solve(net: &Network) -> Result<AirflowResult, AirflowError> {
             }
             let scale = q.iter().zip(&net.branches).map(|(qb, b)| (qb * up(b, *qb)).abs()).fold(1e-9, f64::max);
             let norm = res.iter().map(|r| r.abs()).fold(0.0, f64::max);
-            if norm <= 1e-10 * scale {
+            let p_mag = p.iter().map(|v| v.abs()).fold(1.0, f64::max);
+            if norm <= 1e-10 * scale || (norm <= 1e-8 * scale && last_step <= 1e-11 * p_mag) {
                 newton_ok = true;
                 break;
             }
@@ -367,10 +373,14 @@ pub fn solve(net: &Network) -> Result<AirflowResult, AirflowError> {
                 }
                 step *= 0.5;
             }
+            last_step = dx.iter().map(|d| (d * step).abs()).fold(0.0, f64::max);
         }
         // Temperatures: each inside node mixes the air flowing in and adds its heat.
         let mut new_t = temp.clone();
         stagnant = None;
+        // Air through a space counts when it is more than round-off next to the network's
+        // biggest flow (a dead-end bay sees solver noise of ~1e-8 of it, not a draught).
+        let m_floor = 1e-6 * q.iter().map(|v| v.abs()).fold(0.0, f64::max) * air_density(room_t) * CP_AIR + 1e-15;
         for _ in 0..500 {
             let mut change: f64 = 0.0;
             for i in 0..n {
@@ -384,7 +394,7 @@ pub fn solve(net: &Network) -> Result<AirflowResult, AirflowError> {
                         mct += m.abs() * CP_AIR * new_t[s];
                     }
                 }
-                let t = if mc > 1e-12 {
+                let t = if mc > m_floor {
                     (mct + heat_w) / mc
                 } else if heat_w > 0.0 {
                     // No air through it yet: it keeps warming (which may start a draught).
