@@ -122,8 +122,19 @@ impl Ev {
             Spec::Boss { root, d } => ("boss", *root, on.as_ref().map(|b| &b.0), d / 2.0),
             _ => return Ok(body),
         };
+        // `root: auto`: the usual proportion of the rib's thickness or the boss's diameter.
+        let root = match spec.as_ref() {
+            Spec::Gusset(_) if root == crate::roots::AUTO => crate::roots::rib_root(t.unwrap_or(2.0)),
+            Spec::Boss { d, .. } if root == crate::roots::AUTO => crate::roots::boss_root(*d, sh.h),
+            _ => root,
+        };
         if root <= 0.0 {
             return Ok(body);
+        }
+        if let (Spec::Boss { d, .. }, Some(h)) = (spec.as_ref(), sh.h)
+            && let Some(w) = crate::roots::boss_root_too_tall(name, &pm.name, *d, h, root, span)
+        {
+            self.diags.push(w);
         }
         let mut others: Vec<FaceSel> = Vec::new();
         let items: Vec<&Value> = match faces {

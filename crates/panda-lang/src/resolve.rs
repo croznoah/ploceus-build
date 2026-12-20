@@ -209,7 +209,9 @@ fn check_features(
                 for c in clauses {
                     let wall = c.kw.name == "through" && c.value.as_ref().is_some_and(|v| v.kind == ExprKind::Name("wall".into()))
                         // `along outward`, `spin inward`: each copy faces away from (toward) the middle.
-                        || (matches!(c.kw.name.as_str(), "along" | "spin") && c.value.as_ref().is_some_and(|v| matches!(&v.kind, ExprKind::Name(n) if n == "outward" || n == "inward")));
+                        || (matches!(c.kw.name.as_str(), "along" | "spin") && c.value.as_ref().is_some_and(|v| matches!(&v.kind, ExprKind::Name(n) if n == "outward" || n == "inward")))
+                        // `draft auto`: the usual moulding draft.
+                        || (c.kw.name == "draft" && c.value.as_ref().is_some_and(|v| matches!(&v.kind, ExprKind::Name(n) if n == "auto")));
                     if let (Some(v), false) = (&c.value, wall) {
                         check_expr(v, values, globals, diags, scope);
                     }

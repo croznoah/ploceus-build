@@ -753,6 +753,7 @@ EVERYDAY FEATURES
   (`size:` its height from the bottom):
     web1 = add web(t: 2) between cavity.side(-x) and cavity.side(+x)
   Bosses: `boss(d: 8, h: 10, root: 1.5)` on a face, rounded into it (`draft 2` leans its side).
+  `root: auto` (boss, rib, web) picks the usual root; `draft auto` the usual 1 degree.
   Holes printed sideways: `hole(d: 5, print: teardrop)` (or diamond) puts a 45-degree point on the
   side that is up as the part prints (+z, or away from its `print:` side); `print: auto` does it
   only for holes lying within 45 degrees of level, and leaves upright ones round. Plain holes only.

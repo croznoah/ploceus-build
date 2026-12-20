@@ -324,6 +324,8 @@ impl Ev {
                 "along" => along = Some(val(self)?),
                 "between" => between = Some(val(self)?),
                 "mirror" => mirror = Some(val(self)?),
+                // `draft auto`: the usual moulding draft (`crate::roots`).
+                "draft" if c.value.as_ref().is_some_and(|v| matches!(&v.kind, panda_lang::ast::ExprKind::Name(n) if n == "auto")) => draft = Some((Value::Words(vec!["auto".into()]), c.kw.span)),
                 "draft" => draft = Some(val(self)?),
                 "continuity" => return Err(crate::blendto::not_here(c.kw.span)),
                 "wrap" => wrap = Some(c.kw.span),
