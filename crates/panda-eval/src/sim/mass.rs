@@ -9,8 +9,9 @@ use panda_lang::ast::{File, Item};
 use panda_lang::units::{Dim, show, trim};
 use panda_lang::Diag;
 
-/// Below this mass (g) a solid part is not worth hollowing.
-const HEAVY_G: f64 = 300.0;
+/// Below this mass (g) as modelled a solid part is not worth hollowing (sliced with the usual
+/// infill it prints at about a quarter of that).
+const HEAVY_G: f64 = 500.0;
 /// Material deeper than this (mm) from any surface counts as core a wall would not need.
 const CORE_MM: f64 = 5.0;
 /// Share of the part that must be core to warn.
@@ -79,8 +80,12 @@ pub(crate) fn core_share(m: &panda_kernel::Mesh, depth: f64) -> Option<(f64, f64
         }
     }
     // A cell's distance is to the middle of the empty cell: the surface is half a cell nearer.
-    let core = d.iter().filter(|&&x| x > 0 && (x as f64 / 3.0 - 0.5) * cell > depth).count();
-    Some((core as f64 / solid as f64, cell))
+    // Each cell counts by the share of its depth span past `depth` (exact for flat faces).
+    let core: f64 = d.iter().filter(|&&x| x > 0).map(|&x| {
+        let mid = (x as f64 / 3.0 - 0.5) * cell;
+        ((mid + 0.5 * cell - depth) / cell).clamp(0.0, 1.0)
+    }).sum();
+    Some((core / solid as f64, cell))
 }
 
 /// W0670: a heavy part that is mostly solid core.

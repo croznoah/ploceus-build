@@ -341,11 +341,14 @@ fn tip_angle_follows_the_pose_and_the_load_case() {
 
 #[test]
 fn a_heavy_solid_block_is_told_to_hollow_out_unless_its_weight_is_wanted() {
-    let solid = "part block material PLA {\n  b = box(80, 80, h: 60)\n}\n";
+    let solid = "part block material PLA {\n  b = box(100, 100, h: 60)\n}\n";
     let m = evaluate(solid);
     let w = m.diags.iter().find(|d| d.code == "W0670").unwrap_or_else(|| panic!("{}", rendered(&m, solid)));
     assert!(w.render(solid, "t.panda").contains("void = shell 3"), "{}", w.render(solid, "t.panda"));
-    let hollow = "part block material PLA {\n  b = box(80, 80, h: 60)\n  void = shell 3\n}\n";
+    // Deeper than 5 mm in a 100 x 100 x 60 block: 90 x 90 x 50 of it, 67.5%.
+    let share = num_after(&w.message, "and");
+    assert!((share - 67.5).abs() <= 4.0, "core share {share}% vs 67.5%: {}", w.message);
+    let hollow = "part block material PLA {\n  b = box(100, 100, h: 60)\n  void = shell 3\n}\n";
     assert!(!evaluate(hollow).diags.iter().any(|d| d.code == "W0670"));
     let wanted = format!("{solid}check mass(block) >= 400 g\n");
     assert!(!evaluate(&wanted).diags.iter().any(|d| d.code == "W0670"));
