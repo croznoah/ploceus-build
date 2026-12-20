@@ -848,7 +848,7 @@ enum Foot {
 /// sizes. A part whose side is picked (`print: auto`) is picked again on the copy: where the
 /// chamfer turns it onto a side whose edges bind, those edges are chamfered with it.
 #[allow(clippy::too_many_arguments)]
-fn foot_chamfer(ev: &mut Ev, i: usize, pp: &PartPrint, ast: Option<&panda_lang::ast::Part>, name: &str, face: &str, feats: &[String], sizes: &[f64], trees: &[(usize, crate::TriTree)], reach: f64, before: &[FootHit], loads: &[LoadCase]) -> Foot {
+fn foot_chamfer(ev: &mut Ev, i: usize, pp: &PartPrint, ast: Option<&panda_lang::ast::Part>, name: &str, face: &str, names: &[String], feats: &[String], sizes: &[f64], trees: &[(usize, crate::TriTree)], reach: f64, before: &[FootHit], loads: &[LoadCase]) -> Foot {
     let list = |v: &[String]| if v.len() == 1 { v[0].clone() } else { format!("[{}]", v.join(", ")) };
     let t0 = std::time::Instant::now();
     // Trials are a chamfer on a copy and a fresh mesh, a few tens of ms each: a budget for all.
@@ -915,13 +915,16 @@ fn foot_chamfer(ev: &mut Ev, i: usize, pp: &PartPrint, ast: Option<&panda_lang::
             ev.diags.truncate(n);
             if let Some(body) = copy.body.as_ref().filter(|_| copy.failed.is_empty())
                 && panda_kernel::validate(body).is_valid()
-                && matches!(judge(&ev.parts[i], pp, body, trees, reach, &[face.to_string()], before, loads), Judged::Clears)
+                && matches!(judge(&ev.parts[i], pp, body, trees, reach, names, before, loads), Judged::Clears)
             {
                 return if *t == size { Foot::Line(line, true) } else { Foot::Bigger(line, size) };
             }
         }
     }
-    let mut picks: Vec<(Vec<String>, String)> = vec![(vec![face.to_string()], format!("edges({face}, {})", list(feats))), (vec![face.to_string()], format!("{face}.edges"))];
+    let mut picks: Vec<(Vec<String>, String)> = vec![(names.to_vec(), format!("edges({face}, {})", list(feats)))];
+    if names.len() == 1 {
+        picks.push((names.to_vec(), format!("{face}.edges")));
+    }
     let mut k = 0;
     while k < picks.len() {
         let (faces, pick) = picks[k].clone();
@@ -943,7 +946,7 @@ fn foot_chamfer(ev: &mut Ev, i: usize, pp: &PartPrint, ast: Option<&panda_lang::
             match judge(&ev.parts[i], pp, body, trees, reach, &faces, before, loads) {
                 Judged::Clears => return Foot::Line(line, false),
                 // Turned onto another side whose edges bind: chamfer those too (once).
-                Judged::Turned(after) if faces.len() == 1 => {
+                Judged::Turned(after) if faces.len() == names.len() => {
                     let mut fs = faces.clone();
                     let mut ft: Vec<String> = feats.to_vec();
                     for h in &after {
@@ -1044,15 +1047,25 @@ fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>],
     let mut taken: Vec<String> = pm.features.iter().map(|f| f.name.clone()).collect();
     let mm = |x: f64| trim((x * 100.0).round() / 100.0);
     let at = |pt: Vec3| format!("({}, {}, {})", r1(pt.x), r1(pt.y), r1(pt.z));
-    for name in &faces {
-        let here: Vec<&FootHit> = hits.iter().filter(|h| &h.face == name).collect();
-        let feats: Vec<String> = here.iter().map(|h| h.feat.clone()).collect();
+    // One warning for the part (one report per code and place): every bed face's binding
+    // edges, and one chamfer line for them all, so the fix tried clears the warning.
+    if !faces.is_empty() {
+        let name = &if faces.len() == 1 { faces[0].clone() } else { format!("[{}]", faces.join(", ")) };
+        let shown = faces.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", ");
+        let several = faces.len() > 1;
+        let here: Vec<&FootHit> = hits.iter().collect();
+        let mut feats: Vec<String> = Vec::new();
+        for h in &here {
+            if !feats.contains(&h.feat) {
+                feats.push(h.feat.clone());
+            }
+        }
         let worst = here.iter().copied().min_by(|a, b| a.d.total_cmp(&b.d)).unwrap();
         let left = |d: f64| if d > squash + 1e-3 { format!("the gap closes to about {} mm", mm(d - squash)) } else { "the flare closes the gap".to_string() };
         let (whom, edges) = if here.len() == 1 {
             (format!("and `{}` is {} mm beside it at {}: {} there, so the fit binds", ev.parts[worst.j].name, mm(worst.d), at(worst.pt), left(worst.d)), "edge")
         } else {
-            let each: Vec<String> = here.iter().map(|h| format!("`{}` edge {} mm from `{}` at {}", h.feat, mm(h.d), ev.parts[h.j].name, at(h.pt))).collect();
+            let each: Vec<String> = here.iter().map(|h| format!("`{}` edge{} {} mm from `{}` at {}", h.feat, if several { format!(" on `{}`", h.face) } else { String::new() }, mm(h.d), ev.parts[h.j].name, at(h.pt))).collect();
             (format!("and {} edges have another part beside them closer than {} mm: {}; at the nearest {}, so the fit binds", here.len(), mm(squash + margin), each.join(", "), left(worst.d)), "edges")
         };
         // A gear's outline is chamfered by the gear itself (`chamfer:`), far faster than edge
@@ -1068,14 +1081,14 @@ fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>],
                         sizes.push(s);
                     }
                 }
-                match foot_chamfer(ev, i, pp, ast, &foot, name, &feats, &sizes, &trees, reach, &hits, loads) {
+                match foot_chamfer(ev, i, pp, ast, &foot, name, &faces, &feats, &sizes, &trees, reach, &hits, loads) {
                     Foot::Line(line, false) => {
                         taken.push(foot);
                         format!("chamfer the bottom {edges}: `{line}` as the part's last line")
                     }
                     Foot::Line(line, true) => {
                         let was = line.split(" =").next().unwrap_or("");
-                        format!("chamfer the bottom {edges} with the earlier chamfer on `{name}`, in one line (a second chamfer meets it at the corners): `{line}` in place of `{was}`'s line")
+                        format!("chamfer the bottom {edges} with the earlier chamfer on {shown}, in one line (a second chamfer meets it at the corners): `{line}` in place of `{was}`'s line")
                     }
                     Foot::Bigger(line, size) => {
                         let was = line.split(" =").next().unwrap_or("");
@@ -1098,7 +1111,7 @@ fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>],
             }
         };
         out.push(
-            Diag::warning("W0755", format!("the sharp bottom {edges} of `{}` on the bed (`{name}`) flare{} out about {} mm in the first layer (elephant foot), {whom}", pm.name, if here.len() == 1 { "s" } else { "" }, trim(squash)), span)
+            Diag::warning("W0755", format!("the sharp bottom {edges} of `{}` on the bed ({shown}) flare{} out about {} mm in the first layer (elephant foot), {whom}", pm.name, if here.len() == 1 { "s" } else { "" }, trim(squash)), span)
                 .path(pm.name.clone())
                 .fix(fix),
         );

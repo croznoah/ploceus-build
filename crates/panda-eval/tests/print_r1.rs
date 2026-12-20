@@ -158,3 +158,17 @@ fn a_slot_carried_along_a_fixed_rail_is_not_told_to_narrow_it() {
     // The part itself is the wall: no split of it into a part of its own.
     assert!(!fix.contains("split `block`"), "{fix}");
 }
+
+#[test]
+fn binding_edges_on_two_bed_faces_are_one_warning_with_one_chamfer() {
+    // Two feet each beside the frame: one report per part and code is kept, so both faces'
+    // edges go in the one warning, and one line chamfers them all (tried: it clears it).
+    let src = "part frame reference {\n  w = box(100, 10, h: 30) at {x: 0, y: 10.1, z: 0}\n}\npart bracket print: -z {\n  a = box(20, 10, h: 10) at {x: -30, y: 0, z: 0}\n  b = add box(20, 10, h: 10) at {x: 30, y: 0, z: 0}\n  top = add box(80, 10, h: 3) at {x: 0, y: 0, z: 10}\n}\n".to_string();
+    let m = verified(&src);
+    let w: Vec<_> = m.diags.iter().filter(|d| d.code == "W0755").collect();
+    assert_eq!(w.len(), 1, "{}", digest(&m, &src, "t.panda"));
+    assert!(w[0].message.contains("`a.bottom`, `b.bottom`") && w[0].message.contains("`b` edge on `b.bottom`"), "{}", w[0].message);
+    let fix = w[0].fix.clone().unwrap();
+    assert!(fix.contains(&format!("`foot = chamfer edges([a.bottom, b.bottom], [a, b]) 0.4`{BUILDS}")), "{fix}");
+    offered_clears(&m, &src, "W0755");
+}
