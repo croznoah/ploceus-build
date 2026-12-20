@@ -36,6 +36,7 @@ new/cable_comb	corpus/new/cable_comb.panda	written for the corpus	n=8:4..16,wire
 new/coaster	corpus/new/coaster.panda	written for the corpus	d=95:70..120,t=4:3..6,rim=2:1..3	valid	1000	
 new/cord_wrap	corpus/new/cord_wrap.panda	written for the corpus	l=70:50..100,w=30:20..40,t=3:2..5	valid	1000	
 new/corner_protector	corpus/new/corner_protector.panda	written for the corpus	s=30:20..45,t=3:2..5,board=18:12..30	valid	1000	
+new/cross_hole_pin	corpus/new/cross_hole_pin.panda	written for the corpus	pin_d=8:8..8.2,pin_l=60:50..70,flat_depth=1:0.5..1.5	invalid	1000	not exported: `pin` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (-4, 0.01, 53.5) (by 0 mm) (faces of `body`, `
 new/cup_holder	corpus/new/cup_holder.panda	written for the corpus	cup_d=80:60..100,wall=3:2..5,h=40:25..60	valid	1000	
 new/dice_box	corpus/new/dice_box.panda	written for the corpus	l=80:60..120,w=50:40..80,h=30:22..45	valid	1000	
 new/door_wedge	corpus/new/door_wedge.panda	written for the corpus	l=110:80..150,w=40:30..60,h=25:15..35	valid	1000	
@@ -48,10 +49,10 @@ new/gear_pair2	corpus/new/gear_pair2.panda	written for the corpus	m=1.5:1..2.5,z
 new/headphone_hook	corpus/new/headphone_hook.panda	written for the corpus	desk_t=25:15..40,w=30:20..40,depth=50:35..70	valid	1000	
 new/hex_key_holder	corpus/new/hex_key_holder.panda	written for the corpus	n=7:4..9,pitch=11:9..15,h=25:15..40	valid	1000	
 new/hinge_pin	corpus/new/hinge_pin.panda	written for the corpus	leaf_w=30:20..45,leaf_h=40:30..60,t=3:2..5,pin_d=3:2..5	valid	1000	
-new/hook_wall	corpus/new/hook_wall.panda	written for the corpus	plate_h=60:40..90,reach=35:20..60,arm_t=6:4..10,width=18:12..30	valid	2300	
+new/hook_wall	corpus/new/hook_wall.panda	written for the corpus	plate_h=60:40..90,reach=35:20..60,arm_t=6:4..10,width=18:12..30	valid	2400	
 new/hose_adapter	corpus/new/hose_adapter.panda	written for the corpus	d_big=35:25..50,d_small=25:15..35,wall=2:1.6..3.5,l=30:20..50	valid	1000	
 new/key_hook_rack	corpus/new/key_hook_rack.panda	written for the corpus	n=5:3..8,pitch=30:22..40	valid	1000	
-new/knob_d_shaft	corpus/new/knob_d_shaft.panda	written for the corpus	d=30:18..50,h=16:10..28,shaft_d=6:3..8	valid	1700	
+new/knob_d_shaft	corpus/new/knob_d_shaft.panda	written for the corpus	d=30:18..50,h=16:10..28,shaft_d=6:3..8	valid	2200	
 new/l_bracket	corpus/new/l_bracket.panda	written for the corpus	w=30:20..60,leg=50:30..90,t=4:3..8	valid	1000	
 new/lens_cap	corpus/new/lens_cap.panda	written for the corpus	d=52:30..80,h=8:6..14,wall=1.6:1.2..2.5	valid	1000	
 new/light_switch_plate	corpus/new/light_switch_plate.panda	written for the corpus	w=86:70..120,h=86:70..120,t=3:2..5	valid	1000	
@@ -65,9 +66,9 @@ new/picture_hook	corpus/new/picture_hook.panda	written for the corpus	w=20:14..3
 new/plant_pot	corpus/new/plant_pot.panda	written for the corpus	d=90:60..140,h=80:50..120,wall=2.4:1.6..4	valid	1000	
 new/pulley	corpus/new/pulley.panda	written for the corpus	d=40:25..70,bore=5:3..8,groove=4:2..6,w=10:7..16	valid	1000	
 new/rod_end_cap	corpus/new/rod_end_cap.panda	written for the corpus	tube_id=22:12..40,depth=15:8..25	valid	1000	
-new/ruler	corpus/new/ruler.panda	written for the corpus	l=100:50..200,w=20:15..30,t=2.4:1.6..4	valid	1000	
+new/ruler	corpus/new/ruler.panda	written for the corpus	n_cm=10:5..20,w=20:15..30,t=2.4:1.6..4	valid	1000	
 new/sd_card_box	corpus/new/sd_card_box.panda	written for the corpus	n=6:2..12,pitch=5:4..8	valid	1000	
-new/shelf_bracket	corpus/new/shelf_bracket.panda	written for the corpus	arm_l=120:80..200,plate_h=100:70..160,w=25:18..40,t=6:4..10	valid	16000	
+new/shelf_bracket	corpus/new/shelf_bracket.panda	written for the corpus	arm_l=120:80..200,plate_h=100:70..160,w=25:18..40,t=6:4..10	valid	19100	
 new/soap_holder	corpus/new/soap_holder.panda	written for the corpus	l=110:80..140,w=75:55..100	valid	1000	
 new/spool_holder	corpus/new/spool_holder.panda	written for the corpus	bore=8:6..12,axle_d=30:20..55,length=75:50..100,flange_d=70:50..90	valid	1000	
 new/spray_nozzle	corpus/new/spray_nozzle.panda	written for the corpus	d_in=16:12..20,d_out=4:2..8,l=50:35..80	valid	1000	

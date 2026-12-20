@@ -618,7 +618,11 @@ impl Ev {
                 other => return Err(Fail::D(Diag::error("E0538", format!("`tilt` is an angle, got {}", other.describe()), *ts).fix("e.g. tilt 30 toward +x"))),
             };
             if !(theta > 0.0 && theta <= 75f64.to_radians()) {
-                return Err(Fail::D(Diag::error("E0538", format!("`tilt` must be more than 0 and at most 75 degrees (got {})", trim(theta.to_degrees())), *ts)));
+                return Err(Fail::D(Diag::error("E0538", format!("`tilt` must be more than 0 and at most 75 degrees (got {})", trim(theta.to_degrees())), *ts).fix(if theta <= 0.0 {
+                    "for no lean leave out `tilt ... toward ...` (a param that can be 0 can choose it: `tilt max(lean, 1) toward +x`, or start its range above 0)"
+                } else {
+                    "lean it at most 75 degrees, or turn it with `spin` and lean the other way"
+                })));
             }
             let Some((dv, ds)) = &toward else {
                 return Err(Fail::D(Diag::error("E0538", "`tilt` needs a direction to lean in", *ts).fix("add `toward +x` (or -x, +y, -y, +z, -z)")));

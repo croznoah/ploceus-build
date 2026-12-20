@@ -34,7 +34,8 @@ pub fn extrude(
     if !(h > panda_geom::tol::LINEAR) {
         return Err(KernelError::new(format!(
             "extrude height must be positive (got {h} mm)"
-        )));
+        ))
+        .hint("the height (or depth) works out at 0 or less for these values: change the params that set it, or keep it above 0 with `max(..., 0.4)`"));
     }
     let profile = profile.clone().normalized();
     for (i, l) in std::iter::once(&profile.outer)

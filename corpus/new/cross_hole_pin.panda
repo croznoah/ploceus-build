@@ -1,0 +1,14 @@
+design cross_hole_pin "A steel pin with a cross hole and a D-flat (known failure at pin 8)"
+
+// Known failure, kept so it shows when fixed: at pin 8 (hole 3, 5 mm below the top) the
+// exported mesh has triangles that cross by 0 mm where the hole meets the pin; pin 9 and up
+// is valid. Found by the parameter sweep (runs/*/pinshaft); the range covers only the failure.
+param pin_d      = 8  in 8..8.2
+param pin_l      = 60 in 50..70
+param flat_depth = 1  in 0.5..1.5
+
+part pin material Steel {
+  body  = cylinder(d: pin_d, h: pin_l)
+  cross = cut hole(d: 3) at {y: 0, z: pin_l - 5} along +x through
+  dflat = cut box(pin_d + 2, 4, 20) at {x: 0, y: pin_d/2 - flat_depth + 2, z: 10}
+}

@@ -38,3 +38,34 @@ fn a_blend_not_built_yet_has_a_fix() {
         assert!(d.fix.as_deref().is_some_and(|f| !f.trim().is_empty()), "{}: {:?}", d.message, d.fix);
     }
 }
+
+/// Errors the parameter sweep met without a fix line, each at a param's end: every one now
+/// says what to change.
+#[test]
+fn errors_met_at_the_ends_of_param_ranges_have_fixes() {
+    let cases: &[(&str, &str)] = &[
+        // A param for a lean that reaches 0.
+        ("E0538", "design t\nparam lean = 0 in 0..30\npart p {\n  base = box(30, 30, h: 20)\n  arm = add box(10, 4, h: 20) on base.side(-y) at {z: 10} tilt lean toward +z\n}\n"),
+        // Corner radii that outgrow the side between them.
+        ("E0341", "design t\npart p {\n  body = polygon([0, 0], [20, 0, 3], [20, 4, 3], [0, 4], h: 5)\n}\n"),
+        // A width worked out from params that goes below 0.
+        ("E0324", "design t\nparam d = 4 in 4..10\npart p {\n  body = box(d - 6, 10, h: 5)\n}\n"),
+        // A fillet param at 0.
+        ("E0520", "design t\nparam r = 0 in 0..2\npart p {\n  body = box(20, 20, h: 10)\n  round = fillet body.top.edges r\n}\n"),
+    ];
+    for (code, src) in cases {
+        let m = evaluate(src);
+        let d = m.diags.iter().find(|d| d.code == *code && d.severity == panda_lang::Severity::Error);
+        let Some(d) = d else { panic!("expected {code}: {:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>()) };
+        assert!(d.fix.as_deref().is_some_and(|f| !f.trim().is_empty()), "{code} {}: no fix", d.message);
+    }
+}
+
+/// A pocket whose corner radius is the box's corner radius less a wall of the same size
+/// (`r: corner_r - wall` at its end) is square-cornered, not "profile segment has zero length".
+#[test]
+fn a_pocket_corner_radius_worked_out_to_zero_is_square() {
+    let src = "design t\nparam wall = 3 in 2..3\nparam corner_r = 3 in 3..6\npart p {\n  body = rounded_box(60, 40, h: 20, r: corner_r)\n  cavity = cut pocket(inset: wall, depth: 16, r: corner_r - wall) on body.top\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
+}

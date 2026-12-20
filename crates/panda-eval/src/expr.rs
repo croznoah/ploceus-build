@@ -1380,7 +1380,11 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         Ok(None)
     };
     let positive = |x: f64, what: &str| -> R<f64> {
-        if x > 0.0 { Ok(x) } else { Err(err("E0324", format!("{what} must be positive (got {} mm)", trim(x)), s)) }
+        if x > 0.0 {
+            Ok(x)
+        } else {
+            Err(Fail::D(Diag::error("E0324", format!("{what} must be positive (got {} mm)", trim(x)), s).fix(format!("the {what} works out at {} for these values: change the params that set it, or keep it above 0 with `max(..., 0.4)`", trim(x)))))
+        }
     };
     let dims2 = |a: &mut Args| -> R<(f64, f64, Option<f64>)> {
         if let Some(v) = pos_size(a)? {
@@ -1743,7 +1747,10 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
                 }).collect();
                 panda_kernel::polygon_smooth(&given)
             }
-            .map_err(|m| Fail::D(Diag::error("E0341", m, s)))?;
+            .map_err(|m| {
+                let fix = crate::expr::polygon_fix(&m);
+                Fail::D(Diag::error("E0341", m, s).fix(fix))
+            })?;
             let mut p = p;
             crate::everyday::name_segments(&mut p, &names);
             let desc = if runs == 0 { format!("polygon {} points", pts.len()) } else { format!("polygon {} points ({runs} smooth)", pts.len()) };
@@ -1833,6 +1840,19 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         }
         _ => unreachable!(),
     })
+}
+
+/// What to change for a polygon outline that cannot be made (E0341), by what went wrong.
+pub(crate) fn polygon_fix(why: &str) -> &'static str {
+    if why.contains("do not fit") {
+        "make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / 2)` keeps a radius in step with a side a param sets"
+    } else if why.contains("are the same") {
+        "two points land on the same place for these values: move one apart, or leave it out (a param that can shrink a side to 0 can start its range above 0)"
+    } else if why.contains("crosses itself") {
+        "for these values one side runs across another: move the points so the outline goes round once without crossing (work each point out from the params in order round the outline, so a long side cannot pass a short one)"
+    } else {
+        "give at least 3 points that go round once without crossing, with corner radii that fit their sides"
+    }
 }
 
 /// ISO 273 medium clearance and ISO 2306 tap-drill diameters; countersinks for ISO 10642

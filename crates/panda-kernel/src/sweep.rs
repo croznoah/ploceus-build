@@ -1254,7 +1254,7 @@ pub fn thread(axis: &Frame, d: f64, pitch: f64, core: (f64, f64), ridge: (f64, f
 fn thread_uncached(axis: &Frame, d: f64, pitch: f64, core: (f64, f64), ridge: (f64, f64), tol: f64, feature: &str) -> Result<Body, KernelError> {
     let len = core.1 - core.0;
     if !(pitch > 0.0 && d > 2.0 * pitch && len > 2.0 * pitch && ridge.1 - ridge.0 > 0.25 * pitch) {
-        return Err(KernelError::new(format!("a thread of pitch {pitch} needs a diameter over {} and a length over {}", 2.0 * pitch, 2.0 * pitch)));
+        return Err(KernelError::new(format!("a thread of pitch {pitch} needs a diameter over {} and a length over {}", 2.0 * pitch, 2.0 * pitch)).hint(format!("use a finer pitch (under {:.2} mm) or a longer, wider thread", d.min(len) / 2.0)));
     }
     let h = 0.866_025_403_784_438_6 * pitch;
     let r_maj = d / 2.0;
