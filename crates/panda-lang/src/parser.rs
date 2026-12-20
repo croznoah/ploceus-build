@@ -7,9 +7,9 @@ use crate::lexer::{Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
 pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio", "continuity", "wrap", "between"];
-const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "sketch", "assembly", "check", "require", "hardware", "printer", "variant", "load", "pressure", "torque", "fixed", "gravity", "loadcase"];
+const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "sketch", "assembly", "check", "require", "hardware", "printer", "variant", "load", "pressure", "torque", "fixed", "gravity", "loadcase", "heat", "ambient", "fan"];
 /// Words after a load line's value: where it acts and which way.
-const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around", "cycles", "for"];
+const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around", "cycles", "for", "in"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
 const UNBUILT: &[&str] = &["repeat", "joint"];
 /// Words that start a clause only in an `assembly` line: the joints beyond hinge and slide
@@ -266,7 +266,8 @@ impl Parser {
             }
             "hardware" => self.hardware()?,
             "printer" | "variant" => self.settings()?,
-            "load" | "pressure" | "torque" | "fixed" | "gravity" => {
+            // `heat`, `ambient` and `fan` are the thermal and airflow lines (panda-eval `sim`).
+            "load" | "pressure" | "torque" | "fixed" | "gravity" | "heat" | "ambient" | "fan" => {
                 let line = self.load_line()?;
                 Item::Loads { case: None, span: line.span, lines: vec![line] }
             }
@@ -866,6 +867,9 @@ impl Parser {
                         "pressure" => "pressure 0.2 MPa on tank.inside",
                         "torque" => "torque 2 N*m on shaft.end around +z",
                         "gravity" => "gravity, or gravity toward -y",
+                        "heat" => "heat 2 W in board, or heat 60 degC on base.bottom",
+                        "ambient" => "ambient 35 degC, or ambient car",
+                        "fan" => "fan 40 mm on box.grille",
                         _ => "load 20 N at hook.tip toward -z",
                     };
                     return Err(self.unexpected("how much").fix(format!("e.g. `{ex}`")));
@@ -916,10 +920,10 @@ impl Parser {
                 _ => {}
             }
             let r = (|| {
-                if !matches!(self.peek(), Tok::Ident(w) if matches!(w.as_str(), "load" | "pressure" | "torque" | "fixed" | "gravity")) {
+                if !matches!(self.peek(), Tok::Ident(w) if matches!(w.as_str(), "load" | "pressure" | "torque" | "fixed" | "gravity" | "heat" | "ambient" | "fan")) {
                     let found = describe(self.peek());
                     let span = self.span();
-                    return Err(Diag::error("E0110", format!("a load case holds load lines, found {found}"), span).fix("each line is one of: load, pressure, torque, fixed, gravity"));
+                    return Err(Diag::error("E0110", format!("a load case holds load lines, found {found}"), span).fix("each line is one of: load, pressure, torque, fixed, gravity, heat, ambient, fan"));
                 }
                 let l = self.load_line()?;
                 self.end_statement("this load line")?;

@@ -49,6 +49,10 @@ impl Ev {
         if crate::sim::is_sim_check(e) {
             return CheckReport { text, pass: None, detail: "worked out once the loads are read".into(), look: None };
         }
+        // Simulated checks run once every part, load and joint is read (`physics::run`).
+        if let Some(r) = crate::physics::defer(&text, e) {
+            return r;
+        }
         // Built-in checks on parts.
         if let ExprKind::Call { callee, args } = &e.kind
             && let ExprKind::Name(n) = &callee.kind {

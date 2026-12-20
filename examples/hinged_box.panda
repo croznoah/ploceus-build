@@ -1,0 +1,39 @@
+design hinged_box "Trinket box with a lid on a steel pin hinge"
+
+// Needs: the lid opens to 110 degrees and stays open at 80 degrees by the friction of its
+// pin; a small servo may open it; the box must not tip over with the lid open or when lightly
+// bumped, and the steel pin must turn freely in its PLA knuckle from a cold car to a warm shelf.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PLA }
+
+part box material PLA {
+  b = box(70, 50, h: 30)
+  inside = cut pocket(inset: 2.5, depth: 27.5) on b.top
+}
+
+part lid material PLA {
+  l = box(70, 50, h: 4) at {x: 0, y: 0, z: 30}
+}
+
+part knuckle material PLA {
+  k = cylinder(d: 8, h: 8) at {x: 35, y: 29, z: 34} along +x
+  bore = cut cylinder(d: 3.15, h: 10) at {x: 34, y: 29, z: 34} along +x
+}
+
+part pin reference material steel {
+  p = cylinder(d: 3, h: 15) at {x: 30, y: 29, z: 34} along +x
+}
+
+assembly {
+  lid hinge -x at {x: 0, y: 29, z: 34} range [0, 110]
+}
+
+check cycle(lid)
+check holds_at(lid, 80, friction: 10 N*mm)
+check drive_torque(lid) <= 50 N*mm
+check drive_time(lid, motor: 150 N*mm, speed: 60 rpm) <= 1 s
+check tip_angle(box, pose: "lid=110") >= 15 deg
+check stays_upright(box, push: 0.2 N)
+check survives_drop(box, from: 0.8 m)
+check thermal_fit(pin, knuckle, -20 degC..50 degC)
+check volume(box.inside) >= 50 ml

@@ -145,7 +145,8 @@ pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
             }
             Item::Loads { lines, .. } => {
                 for l in lines {
-                    if let Some(v) = &l.value {
+                    // `ambient car`: a bare word is an environment preset, checked by the evaluator.
+                    if let Some(v) = l.value.as_ref().filter(|v| !(l.kind.name == "ambient" && matches!(v.kind, ExprKind::Name(_)))) {
                         check_expr(v, &values, &globals, &mut diags, None);
                     }
                     for c in &l.clauses {

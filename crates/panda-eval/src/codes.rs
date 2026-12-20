@@ -253,6 +253,11 @@ pub const CODES: &[(&str, &str)] = &[
     // Added with the freeform work (walls of their own, blends between bodies, loft rails).
     ("E0550", "a shell's `with` names a face that has no wall (not on the part, opened, or 0 thick)"),
     ("E0551", "a blend or `continuity` that cannot be: the features do not meet, G1/G2 misspelt, or on a shape or chamfer"),
+    // Heat, air, water, expansion and motion simulations (physics/).
+    ("E0670", "a `heat`, `ambient` or `fan` line that cannot be read, or one given twice"),
+    ("E0671", "`ambient …` names no environment preset"),
+    ("E0672", "a `fan` line with no fan of that size or no face to sit on"),
+    ("W0670", "`…` is … of solid …, and …% of it is more than … mm from any surface: weight no wall needs"),
     // Check results: the code says which check, its level (pass, FAIL, skip, look) says how it went.
     ("C0001", "a comparison of values: `check top_clear >= 1.5`"),
     ("C0101", "single_solid: each part is one solid"),
@@ -291,6 +296,20 @@ pub const CODES: &[(&str, &str)] = &[
     ("C0309", "pullout: the force that pulls the screws or inserts of a hardware line out of the plastic"),
     ("C0310", "strip_torque: the torque that strips a screw's thread in the plastic"),
     ("C0311", "bearing: the safety factor of a bolted plate (bearing, shear-out, net tension)"),
+    ("C0400", "temperature: the hottest point of a part, from a heat solve"),
+    ("C0401", "keeps_shape: a part stays below its softening limit in an environment"),
+    ("C0402", "air_rise: the air inside an enclosure over ambient"),
+    ("C0403", "airflow: air through an enclosure's vents"),
+    ("C0404", "drain_time: how long the water on a part takes to drain"),
+    ("C0405", "water_left: water left on a part after it drains"),
+    ("C0406", "thermal_fit: round fits and spans between parts across a temperature range"),
+    ("C0410", "stays_upright: a push at the top does not tip it"),
+    ("C0411", "stays_put: it does not slide, tip or roll on a slope"),
+    ("C0412", "survives_drop: a drop does not crack it where it lands"),
+    ("C0420", "drive_torque: the effort at a mechanism's input over its range"),
+    ("C0421", "cycle: a mechanism driven through its range without locking or collisions"),
+    ("C0422", "holds_at: a jointed part stays where it is put"),
+    ("C0423", "drive_time: how long a motor takes over a joint's range"),
     ("C0999", "a check whose measure has no code of its own yet"),
     // Facts: what the build measured, found or simulated.
     ("N0100", "checked: what the build tested, and what it did not"),
@@ -325,6 +344,11 @@ pub const CODES: &[(&str, &str)] = &[
     ("N0655", "comes apart: parts that separate in two straight moves (slid, then lifted or dropped)"),
     ("N0600", "structural: a loaded part's deflection, stress and safety factor in a load case, the tier that answered and its assumptions"),
     ("N0601", "stress concentration: a step in a loaded part's section, its Kt and the fillet that brings it down"),
+    ("N0700", "heat: the heat solve, part temperatures and softening margins"),
+    ("N0701", "airflow: enclosures, their vents and fans, flow and air temperature"),
+    ("N0702", "water: basins on a wet part, where they spill and how they drain"),
+    ("N0703", "balance: mass, centre of mass, inertia and gravity torque of parts on hinges"),
+    ("N0705", "simulations: checks that could not be simulated"),
     ("N0999", "a fact without a code of its own yet"),
 ];
 

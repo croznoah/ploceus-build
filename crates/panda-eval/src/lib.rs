@@ -60,6 +60,7 @@ mod screwpins;
 mod hover;
 mod plugturn;
 pub mod sim;
+pub mod physics;
 
 use panda_geom::{Frame, Vec3};
 use panda_kernel::{Body, FacePlace};
@@ -695,6 +696,8 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     model.loads = cases;
     // The structural simulations read the loads: the checks that waited for them, and facts.
     sim::run(ev, file, model);
+    // Heat, airflow, water, expansion, dynamics and mechanisms: deferred `check`s and facts.
+    physics::run(ev, file, model);
     if ev.parts.iter().any(|p| p.body.is_some() && !p.reference) {
         model.notes.push(model.printer.summary());
     }

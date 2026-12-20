@@ -74,6 +74,8 @@ impl Dim {
     pub const CONDUCTIVITY: Dim = d(1, 1, -3, -1, 0);
     /// J/(kg·K), stored as mm²/(s²·K): specific heat.
     pub const SPECIFIC_HEAT: Dim = d(2, 0, -2, -1, 0);
+    /// mm³/s: a volume flow (air through a vent, water through a drain).
+    pub const FLOW: Dim = d(3, 0, -1, 0, 0);
 
     fn exps(self) -> [i8; 5] {
         [self.length, self.mass, self.time, self.temp, self.angle]
@@ -186,6 +188,7 @@ const KINDS: &[(Dim, &str, &str)] = &[
     (Dim::PER_KELVIN, "a thermal expansion", "1/K"),
     (Dim::CONDUCTIVITY, "a thermal conductivity", "W/m/K"),
     (Dim::SPECIFIC_HEAT, "a specific heat", "J/kg/K"),
+    (Dim::FLOW, "a volume flow", "m3/h, ml/s"),
 ];
 
 impl fmt::Display for Dim {
@@ -344,6 +347,7 @@ fn display_unit(dim: Dim) -> (&'static str, f64) {
         _ if dim == Dim::PER_KELVIN => ("1/K", 1.0),
         _ if dim == Dim::CONDUCTIVITY => ("W/m/K", 1.0),
         _ if dim == Dim::SPECIFIC_HEAT => ("J/kg/K", 1e6),
+        _ if dim == Dim::FLOW => ("m³/h", 1e9 / 3600.0),
         _ => ("", 1.0),
     }
 }

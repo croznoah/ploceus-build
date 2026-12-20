@@ -228,7 +228,7 @@ pub fn check_code(text: &str) -> &'static str {
         "strip_torque" => "C0310",
         "bearing" => "C0311",
         "min" | "max" | "abs" | "sqrt" => "C0001",
-        _ => "C0999",
+        other => crate::physics::check_code(other).unwrap_or("C0999"),
     }
 }
 
@@ -268,7 +268,7 @@ pub fn note_code(n: &str) -> &'static str {
         ("structural:", "N0600"),
         ("stress concentration:", "N0601"),
     ];
-    BY_START.iter().find(|(s, _)| n.starts_with(s)).map_or("N0999", |(_, c)| c)
+    BY_START.iter().find(|(s, _)| n.starts_with(s)).map(|(_, c)| *c).or_else(|| crate::physics::note_code(n)).unwrap_or("N0999")
 }
 
 /// A face the message names as one: "face `body.top`" (or "`body.top` was split").

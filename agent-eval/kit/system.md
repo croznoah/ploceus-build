@@ -33,6 +33,7 @@ Before finishing, resolve warnings and check that every requested interface has 
    How it is used decides what to check (more in `panda-params`):
    - It stands on something: `check tip_angle(stand, with: phone) >= 10 deg`.
    - It gets wet: `check water_held(dish) <= 0.5 ml`.
+   - It gets hot, gets wet, gets dropped, or moves: heat (`heat 2 W in board`, `ambient car`), `check temperature(board) <= 70 degC`, `keeps_shape(case, in: car)`, `drain_time(dish)`, `stays_upright(lamp, push: 5 N)`, `survives_drop(case, from: 1 m)`, `cycle(crank)`, `holds_at(lid, 80, friction: 10 N*mm)`: `panda docs sim`.
    - It hangs, clips on, or sits on pins or pegs: with what it hangs on and what it carries modelled as `reference` parts, every build lets it go with them on it: its part line says what it `stays on`, or W0541 says it comes loose. For a load beyond what is modelled, `check moves(shelf, load: 3 kg at shelf.front) <= 1 mm`. Loose pegs lever out under a load that hangs off to one side.
    - Something drops, rolls or slides through it: modelled as a `reference` part where it starts, touching nothing, every build drops it and says where it comes to rest (`drops:` note; W0540 if it stops inside the part it was let go in); `check lands(coin, in: drawer)` makes it a check. It must slope all the way: a flat stretch stops it.
    - Something rests in or on it where its exact pose is hard to work out (leaning, wedged): write it `dropped` (`part x reference dropped { … }`) just above its place, and the build lets it fall and puts it where it comes to rest (panda-params).
@@ -68,7 +69,7 @@ Before finishing, resolve warnings and check that every requested interface has 
 - `view: "front"` (`iso`, `iso-back`, `front`, `back`, `left`, `right`, `top`, `bottom`) draws one large view; `part: "lid"` draws one part; `apart: true` lays parts side by side; `pose: "door=60"` poses jointed parts.
 - `panda probe design.panda x,y,z x,y,z …` says whether each point is inside a part, on its surface, or empty. Use it to check that a cavity is open where something goes in, that two parts do not overlap, or that a hole goes through.
 - `panda split design.panda` splits a one-file design into files (one per part, shared sizes in `params.panda`, `design.panda` the assembly), checking that no part changes.
-- `panda docs [syntax|std|assembly|checks|cli]` prints a concise quick reference.
+- `panda docs [syntax|std|assembly|checks|sim|cli]` prints a concise quick reference.
 
 # The language in one example
 
