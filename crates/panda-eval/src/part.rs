@@ -131,6 +131,11 @@ impl Ev {
         }
         for (i, f) in p.features.iter().enumerate().skip(start) {
             self.run_feature(&mut pm, &p.name.name, f);
+            if self.diags.len() > mark
+                && let Some(d) = self.diags.last_mut()
+            {
+                merge_blend_fix(d, p, i);
+            }
             if let Some(keys) = keys {
                 crate::cache::put_feature(keys[i], &pm, &self.diags[mark..]);
             }
@@ -1911,6 +1916,23 @@ impl Ev {
                     "the {kind} runs into `{other}` there: {kind} before adding `{other}`, leave out the edges next to it (`edges(face, feature)` picks them), or move `{other}` clear of the edge"
                 ));
                 Fail::D(d)
+            } else if let Some((face, wide)) = e.message.rsplit_once(": ").and_then(|(_, t)| t.strip_suffix(" mm wide there")).and_then(|t| t.split_once(" is only "))
+                && let Some((earlier, corner)) = narrowed_by(body, face, &ids, &blends_before, name, size_mm)
+            {
+                let head = e.message.rsplit_once(": ").map_or(e.message.as_str(), |(h, _)| h);
+                if corner {
+                    // An earlier blend at the same corner left the face narrow: one at a time,
+                    // the second has no room; together they turn the corner as one.
+                    Fail::D(Diag::error("E0520", format!("{head}: `{earlier}` already cut into {face} at this corner, leaving it only {wide} mm wide there"), span).fix(format!(
+                        "`{earlier}` and this {kind} {MEET_AT_CORNER}: {kind} both sets of edges in one {kind}, at one size"
+                    )))
+                } else {
+                    // Along the same face from its other side: together they need more than
+                    // the face is wide, however they are made.
+                    Fail::D(Diag::error("E0520", format!("{head}: `{earlier}` already cut into {face} along this edge, leaving it only {wide} mm wide there"), span).fix(format!(
+                        "`{earlier}` and this {kind} both cut into {face} and together need more than it is wide: make one of them smaller, or make {face} wider"
+                    )))
+                }
             } else {
                 kernel(e, span)
             }
@@ -2800,6 +2822,9 @@ impl Ev {
         let known: Vec<&str> = fi.instances[0].faces.iter().map(|(r, _)| r.as_str()).collect();
         for role in roles.iter().map(|r| crate::refs::split_role(r).0) {
             if !known.contains(&role) {
+                if let Some(d) = gone_side(pm.body.as_ref(), &fs.feature, role, &known, s) {
+                    return Err(Fail::D(d));
+                }
                 let d = Diag::error("E0514", format!("`{}` has no face `{role}`", fs.feature), s);
                 return Err(Fail::D(match axis_role_hint(role, &fi.instances[0].faces) {
                     Some((x, dir)) => d.fix(format!("did you mean `{}.{x}`? (it faces {dir})", fs.feature)),
@@ -2873,6 +2898,9 @@ impl Ev {
             let role = &role.to_string();
             let known: Vec<&str> = fi.instances[0].faces.iter().map(|(r, _)| r.as_str()).collect();
             if !known.contains(&role.as_str()) {
+                if let Some(d) = gone_side(body, base, role, &known, s) {
+                    return Err(Fail::D(d));
+                }
                 let d = Diag::error("E0514", format!("`{feat}` has no face `{role}`"), s);
                 return Err(Fail::D(match axis_role_hint(role, &fi.instances[0].faces) {
                     Some((x, dir)) => d.fix(format!("did you mean `{feat}.{x}`? (it faces {dir})")),
@@ -3121,6 +3149,51 @@ pub(crate) fn face_sels(v: Value, s: Span, out: &mut Vec<FaceSel>) -> R<()> {
         }
     }
     Ok(())
+}
+
+/// `side(k)` of an outline that its corner rounds used up (the round at point k and the one
+/// at point k + 1 together take its whole length, so no flat is left between them): said as
+/// such, with the radii and the length, and the rounds that took its place offered instead.
+fn gone_side(body: Option<&Body>, feat: &str, role: &str, known: &[&str], s: Span) -> Option<Diag> {
+    let index = |r: &str, w: &str| r.strip_prefix(w).and_then(|x| x.strip_prefix('(')).and_then(|x| x.strip_suffix(')')).and_then(|x| x.parse::<usize>().ok());
+    let k = index(role, "side")?;
+    let n = known.iter().filter_map(|r| index(r, "side").or_else(|| index(r, "round"))).max()?;
+    if k > n || k == 0 {
+        return None;
+    }
+    let next = if k == n { 1 } else { k + 1 };
+    let body = body?;
+    // A round's radius and how far it sets back along each side: r tan(turn / 2).
+    let round = |at: usize| -> Option<(f64, f64)> {
+        let want = format!("round({at})");
+        if !known.contains(&want.as_str()) {
+            return None;
+        }
+        body.edges.iter().enumerate().find_map(|(i, e)| {
+            let panda_geom::Curve::Circle { radius, .. } = e.curve else { return None };
+            let on = body.edge_faces(EdgeId(i as u32)).iter().any(|f| body.faces[f.ix()].tag.feature == feat && body.faces[f.ix()].tag.role == want);
+            (on && e.t1 - e.t0 < std::f64::consts::PI - 1e-6).then(|| (radius, radius * ((e.t1 - e.t0) / 2.0).tan()))
+        })
+    };
+    let (a, b) = (round(k), round(next));
+    if a.is_none() && b.is_none() {
+        return None;
+    }
+    let len = a.map_or(0.0, |x| x.1) + b.map_or(0.0, |x| x.1);
+    let r2 = |x: f64| trim((x * 100.0).round() / 100.0);
+    let (what, took) = match (a, b) {
+        (Some((ra, _)), Some((rb, _))) if (ra - rb).abs() < 1e-9 => (format!("the {} mm rounds at points {k} and {next} use all of it", r2(ra)), vec![k, next]),
+        (Some((ra, _)), Some((rb, _))) => (format!("the rounds at points {k} ({} mm) and {next} ({} mm) use all of it", r2(ra), r2(rb)), vec![k, next]),
+        (Some((ra, _)), None) => (format!("the {} mm round at point {k} uses all of it", r2(ra)), vec![k]),
+        (None, Some((rb, _))) => (format!("the {} mm round at point {next} uses all of it", r2(rb)), vec![next]),
+        (None, None) => unreachable!(),
+    };
+    let rounds: Vec<String> = took.iter().map(|i| format!("{feat}.round({i})")).collect();
+    let instead = if rounds.len() == 1 { rounds[0].clone() } else { format!("[{}]", rounds.join(", ")) };
+    Some(Diag::error("E0514", format!("`{feat}` has no face `{role}`: that side is gone: it is {} mm long and {what}, leaving no flat", r2(len)), s).fix(format!(
+        "make a radius at point {k} or {next} smaller so a flat stays (their set-backs must add up to less than {} mm), or move the points apart; or name the rounds that took its place: did you mean `{instead}`?",
+        r2(len)
+    )))
 }
 
 fn role_hint(role: &str, known: &[&str]) -> Option<String> {
@@ -3969,6 +4042,110 @@ fn point_in(m: &str) -> Option<Vec3> {
     let j = tail.find(close)?;
     let n: Vec<f64> = tail[..j].split([',', ':', '(']).filter_map(|t| t.trim().parse::<f64>().ok()).collect();
     (n.len() == 3).then(|| v3(n[0], n[1], n[2]))
+}
+
+/// The earlier round or chamfer (one of `blends`, not `name`) whose faces border the face
+/// tagged `face` near the ends of the edges being blended: the one that narrowed it there.
+/// With whether it meets them only at a corner (`true`), or runs along beside them too (a
+/// chamfer on the opposite edge of a thin face, `false`: then together they need more than
+/// the face has, and making both in one line does not help).
+fn narrowed_by(b: &Body, face: &str, ids: &[panda_kernel::EdgeId], blends: &[String], name: &str, size: f64) -> Option<(String, bool)> {
+    let found = narrowed_by_feature(b, face, ids, blends, name, size)?;
+    let reach = 2.0 * size + 0.5;
+    let seg = |p: Vec3, a: Vec3, q: Vec3| {
+        let ab = q - a;
+        let l2 = ab.dot(ab);
+        let t = if l2 > 1e-18 { ((p - a).dot(ab) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        p.distance(a + ab * t)
+    };
+    // The blended edges' middles, away from their ends.
+    let mids: Vec<Vec3> = ids
+        .iter()
+        .filter(|e| {
+            let e = &b.edges[e.ix()];
+            b.vertices[e.start.ix()].point.distance(b.vertices[e.end.ix()].point) > 2.0 * reach
+        })
+        .map(|e| {
+            let e = &b.edges[e.ix()];
+            (b.vertices[e.start.ix()].point + b.vertices[e.end.ix()].point) * 0.5
+        })
+        .collect();
+    let beside = b.edges.iter().enumerate().any(|(i, e)| {
+        let fs = b.edge_faces(panda_kernel::EdgeId(i as u32));
+        fs.iter().any(|f| b.faces[f.ix()].tag.to_string() == face)
+            && fs.iter().any(|f| b.faces[f.ix()].tag.feature == found)
+            && mids.iter().any(|m| seg(*m, b.vertices[e.start.ix()].point, b.vertices[e.end.ix()].point) <= reach)
+    });
+    Some((found, !beside))
+}
+
+fn narrowed_by_feature(b: &Body, face: &str, ids: &[panda_kernel::EdgeId], blends: &[String], name: &str, size: f64) -> Option<String> {
+    let ends: Vec<Vec3> = ids.iter().flat_map(|e| [b.edges[e.ix()].start, b.edges[e.ix()].end]).map(|v| b.vertices[v.ix()].point).collect();
+    let reach = 2.0 * size + 0.5;
+    let mut best: Option<(f64, String)> = None;
+    for (i, e) in b.edges.iter().enumerate() {
+        let fs = b.edge_faces(panda_kernel::EdgeId(i as u32));
+        if !fs.iter().any(|f| b.faces[f.ix()].tag.to_string() == face) {
+            continue;
+        }
+        let d = [e.start, e.end].iter().flat_map(|v| ends.iter().map(move |p| b.vertices[v.ix()].point.distance(*p))).fold(f64::INFINITY, f64::min);
+        if d > reach {
+            continue;
+        }
+        for f in fs {
+            let feat = &b.faces[f.ix()].tag.feature;
+            if feat != name && blends.contains(feat) && best.as_ref().is_none_or(|(bd, _)| d < *bd) {
+                best = Some((d, feat.clone()));
+            }
+        }
+    }
+    best.map(|(_, f)| f)
+}
+
+/// What an E0520 that `narrowed_by` blamed on an earlier blend at the same corner says.
+const MEET_AT_CORNER: &str = "meet at the corner, and made one after the other the second has no room";
+
+/// For an E0520 that `narrowed_by` blamed on an earlier blend at the same corner: the one line
+/// that makes both, put after the fix ([`crate::fixes::BOTH_LINES`]), when both are the same
+/// kind with no clauses (`foot = chamfer edges(seat.side(-x), [seat, lip]) 0.4`), at the
+/// earlier one's size. Otherwise the fix stays as it is, in words.
+fn merge_blend_fix(d: &mut Diag, p: &Part, i: usize) {
+    use panda_lang::ast::Expr;
+    let Some(fix) = d.fix.as_mut() else { return };
+    if d.code != "E0520" || !fix.contains(MEET_AT_CORNER) || !fix.ends_with("at one size") || d.path.as_deref() != Some(&format!("{}.{}", p.name.name, p.features[i].name.name)) {
+        return;
+    }
+    let Some(earlier) = fix.strip_prefix('`').and_then(|r| r.split_once('`')).map(|(n, _)| n.to_string()) else { return };
+    let FeatureOp::Dress { kind: k2, edges: e2, size: s2, clauses: c2 } = &p.features[i].op else { return };
+    let Some(FeatureOp::Dress { kind: k1, edges: e1, size: s1, clauses: c1 }) = p.features[..i].iter().find(|f| f.name.name == earlier).map(|f| &f.op) else { return };
+    if k1.name != k2.name || !c1.is_empty() || !c2.is_empty() {
+        return;
+    }
+    let same = crate::expr::render(s1) == crate::expr::render(s2);
+    let items = |e: &Expr| -> Vec<String> {
+        match &e.kind {
+            ExprKind::List(v) => v.iter().map(crate::expr::render).collect(),
+            _ => vec![crate::expr::render(e)],
+        }
+    };
+    // `edges(F, a)` and `edges(F, b)`: `edges(F, [a, b])`; otherwise a list of both selections.
+    let edges_of = |e: &Expr| match &e.kind {
+        ExprKind::Call { callee, args } if matches!(&callee.kind, ExprKind::Name(n) if n == "edges") && args.len() == 2 && args.iter().all(|a| a.name.is_none()) => Some((crate::expr::render(&args[0].value), items(&args[1].value))),
+        _ => None,
+    };
+    let both = match (edges_of(e1), edges_of(e2)) {
+        (Some((f1, mut a)), Some((f2, b))) if f1 == f2 => {
+            a.extend(b.into_iter().filter(|x| !a.contains(x)).collect::<Vec<_>>());
+            format!("edges({f1}, [{}])", a.join(", "))
+        }
+        _ => {
+            let mut a = items(e1);
+            a.extend(items(e2));
+            format!("[{}]", a.join(", "))
+        }
+    };
+    let whose = if same { String::new() } else { format!(" (`{earlier}`'s)") };
+    fix.push_str(&format!("{whose}, {}: `{earlier} = {} {both} {}`", crate::fixes::BOTH_LINES, k1.name, crate::expr::render(s1)));
 }
 
 /// A feature other than `mine` with an edge within `reach` of `q`: the nearest one.

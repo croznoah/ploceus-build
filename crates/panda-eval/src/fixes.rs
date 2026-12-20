@@ -42,6 +42,9 @@ pub const NEW_PROBLEM_END: &str = ", so adapt it)";
 /// same line and refuses something there that could not be seen before: these around what.
 pub const REVEALS_START: &str = " (tried: it clears this; then ";
 pub const REVEALS_END: &str = ", so fix that next)";
+/// A fix ending with this, then `: \`line\``, replaces an earlier feature with that line and
+/// drops the refused line: both made in one.
+pub const BOTH_LINES: &str = "in place of both lines";
 /// What it adds after one the time budget left untried.
 pub const NOT_TRIED: &str = " (not tried in time, so build it to check)";
 
@@ -127,7 +130,20 @@ pub fn apply_snippet(code: &str, before: &str, d: &panda_lang::Diag, src: &str, 
             return None;
         }
         let ident = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-        let put = if ident(code) && was.contains('.') && !was.ends_with(')') {
+        // `feet` has no face `side(3)`: only `feet.side(3)` put right, inside `edges(feet.side(3), feet)`.
+        let named = d.message.strip_prefix('`').and_then(|m| m.split_once("` has no face `")).and_then(|(f, r)| r.split_once('`').map(|(r, _)| format!("{f}.{r}")));
+        let put = if let Some(n) = named.filter(|n| d.code == "E0514" && was.contains(n.as_str()) && was != n && code.contains('.')) {
+            // A list in place of `feet.side(3).edges`: `[feet.round(3).edges, feet.round(4).edges]`.
+            let at = was.find(n.as_str()).unwrap_or(0) + n.len();
+            let field: String = was[at..].strip_prefix('.').map(|r| r.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect()).unwrap_or_default();
+            match code.strip_prefix('[').and_then(|c| c.strip_suffix(']')) {
+                Some(list) if !field.is_empty() && list.split(", ").all(|x| x.matches('(').count() == x.matches(')').count() && !x.contains('[')) => {
+                    let items: Vec<String> = list.split(", ").map(|x| format!("{x}.{field}")).collect();
+                    format!("{}[{}]{}", &was[..at - n.len()], items.join(", "), &was[at + 1 + field.len()..])
+                }
+                _ => was.replacen(&n, code, 1),
+            }
+        } else if ident(code) && was.contains('.') && !was.ends_with(')') {
             // Only the last name of `body.topp`.
             let cut = was.rfind('.').unwrap_or(0) + 1;
             format!("{}{code}", &was[..cut])
@@ -190,6 +206,18 @@ pub fn apply_snippet(code: &str, before: &str, d: &panda_lang::Diag, src: &str, 
     let path = d.path.as_deref()?;
     let part = part_named(path.split('.').next()?)?;
     if let Some(f) = part.features.iter().find(|f| f.name.name == id) {
+        // "… in place of both lines: `a = …`": `a`'s line replaced and the refused line, after
+        // it, left out.
+        if before.trim_end().strip_suffix(':').is_some_and(|b| b.ends_with(BOTH_LINES)) {
+            let own = d.path.as_deref()?.split_once('.')?.1;
+            let g = part.features.iter().find(|g| g.name.name == own)?;
+            if own == id || g.span.start < f.span.end {
+                return None;
+            }
+            let start = src[..g.span.start as usize].rfind('\n').map_or(0, |i| i + 1);
+            let end = src[g.span.end as usize..].find('\n').map_or(src.len(), |i| g.span.end as usize + i + 1);
+            return Some(format!("{}{}{}{}", &src[..f.span.start as usize], code, &src[f.span.end as usize..start], &src[end..]));
+        }
         return Some(format!("{}{}{}", &src[..f.span.start as usize], code, &src[f.span.end as usize..]));
     }
     // A new feature: the part's last line, at its features' indentation.
@@ -429,7 +457,15 @@ pub fn verify(model: &mut Model, src: &str, dir: Option<&Path>, budget: Duration
             if let Some((size, line, _)) = s.iter().find(|x| x.2 == Outcome::Builds) {
                 let lead = format!("`{line}`{BUILDS}: the largest of {} that does", all.join(", "));
                 let _ = size;
-                fix = if fix.is_empty() { lead } else { format!("{lead}. Or: {fix}") };
+                // Both blends made in one line, building, keeps the size asked for: it leads.
+                let whole = fix.find(BOTH_LINES).is_some_and(|at| offered(&fix[at..]).len() == 1);
+                fix = if fix.is_empty() {
+                    lead
+                } else if whole {
+                    format!("{fix}. Or, smaller: {lead}")
+                } else {
+                    format!("{lead}. Or: {fix}")
+                };
             } else if s.iter().all(|x| x.2 != Outcome::NotTried) {
                 let said = format!("smaller sizes tried ({}) do not build either", all.join(", "));
                 fix = if fix.is_empty() { said } else { format!("{fix} ({said})") };
