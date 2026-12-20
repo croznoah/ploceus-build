@@ -51,6 +51,36 @@ pub fn against_baseline(root: &std::path::Path, runner: &str, scope: &str, now: 
     }
 }
 
+/// `--baseline` and `--record` for one run, in that order: the run is judged against the line
+/// recorded before it (never against itself), and a run whose refused% or failed% rose more
+/// than the margin is not recorded as the new baseline unless `--accept-rise` says the rise is
+/// meant (so the baseline cannot creep up 2 points at a time). `false` when the baseline check
+/// failed or the record was refused.
+pub fn baseline_and_record(root: &std::path::Path, args: &[String], runner: &str, scope: &str, now: &history::Tally) -> bool {
+    let has = |a: &str| args.iter().any(|x| x == a);
+    let mut ok = true;
+    if has("--baseline") {
+        ok = against_baseline(root, runner, scope, now);
+    }
+    if has("--record") {
+        let records = history::parse(&std::fs::read_to_string(root.join(history::FILE)).unwrap_or_default());
+        let rose = history::baseline(&records, runner, scope).and_then(|b| history::judge(&b.tally, now).err());
+        if let (Some(why), false) = (&rose, has("--accept-rise")) {
+            println!("not recorded in {}: {why}; fix what refuses or fails more, or record it with --record --accept-rise if the rise is meant", history::FILE);
+            return false;
+        }
+        let r = history::Record { date: history::today(), commit: history::commit(root), runner: runner.into(), scope: scope.into(), tally: *now };
+        match history::append(&root.join(history::FILE), &r) {
+            Ok(()) => println!("recorded in {}", history::FILE),
+            Err(e) => {
+                eprintln!("cannot record in {}: {e}", history::FILE);
+                ok = false;
+            }
+        }
+    }
+    ok
+}
+
 /// `panda corpus | sweep-all | physical | classify …`, or `None` for another command.
 pub fn dispatch(args: &[String]) -> Option<std::process::ExitCode> {
     let rest = args.get(1..).unwrap_or(&[]);
@@ -61,4 +91,36 @@ pub fn dispatch(args: &[String]) -> Option<std::process::ExitCode> {
         "classify" => outcome::run(rest),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::history::{self, Tally};
+    use super::*;
+
+    #[test]
+    fn a_run_is_judged_before_it_is_recorded_and_a_rise_is_not_recorded_unasked() {
+        let root = std::env::temp_dir().join(format!("panda-baseline-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let lines = || history::parse(&std::fs::read_to_string(root.join(history::FILE)).unwrap_or_default()).len();
+        let good = Tally { total: 100, valid: 98, refused: 2, failed: 0, timeout: 0 };
+        let worse = Tally { total: 100, valid: 90, refused: 10, failed: 0, timeout: 0 };
+        // No baseline yet: --baseline fails, --record starts one.
+        assert!(!baseline_and_record(&root, &args(&["--baseline"]), "corpus", "sample", &good));
+        assert!(baseline_and_record(&root, &args(&["--record"]), "corpus", "sample", &good));
+        assert_eq!(lines(), 1);
+        // A worse run with both flags fails against the line before it, not against itself, and
+        // is not recorded as the new baseline.
+        assert!(!baseline_and_record(&root, &args(&["--record", "--baseline"]), "corpus", "sample", &worse));
+        assert_eq!(lines(), 1);
+        // Unless the rise is meant.
+        assert!(baseline_and_record(&root, &args(&["--record", "--accept-rise"]), "corpus", "sample", &worse));
+        assert_eq!(lines(), 2);
+        // Another scope has its own baseline.
+        assert!(baseline_and_record(&root, &args(&["--record", "--baseline"]), "corpus", "sample", &worse));
+        assert!(!baseline_and_record(&root, &args(&["--baseline"]), "sweep", "sample", &good));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

@@ -14,7 +14,7 @@
 //! Exit status 1 when fewer than 99% of the builds are valid, or any build failed (an
 //! unexplained refusal, an invalid solid or mesh, a crash).
 
-use super::history::{self, Tally};
+use super::history::Tally;
 use super::manifest::{self, Ranged};
 use super::outcome::{Outcome, Status};
 use super::{flag, pool};
@@ -178,15 +178,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let _ = writeln!(o, "panda sweep-all ({scope}): {} designs, {}", designs.len(), tally.summary());
     let _ = writeln!(o, "  refused% {:.2}  failed% {:.2}  timeout% {:.2}  (target: at least {MIN_VALID_PCT}% valid, no failures)", tally.refused_pct(), tally.failed_pct(), tally.timeout_pct());
     print!("{o}");
-    if has("--record") {
-        let r = history::Record { date: history::today(), commit: history::commit(&root), runner: "sweep".into(), scope: scope.into(), tally };
-        if let Err(e) = history::append(&root.join(history::FILE), &r) {
-            eprintln!("cannot record in {}: {e}", history::FILE);
-        } else {
-            println!("recorded in {}", history::FILE);
-        }
-    }
-    let baseline_ok = !has("--baseline") || super::against_baseline(&root, "sweep", scope, &tally);
+    let baseline_ok = super::baseline_and_record(&root, args, "sweep", scope, &tally);
     if !baseline_ok || (tally.total > 0 && (tally.valid_pct() < MIN_VALID_PCT || tally.failed > 0)) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 

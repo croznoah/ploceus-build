@@ -15,7 +15,7 @@
 //! Exit status 1 when a design expected valid is not, is over its budget, or a known
 //! failure got worse (another status or other codes).
 
-use super::history::{self, Tally};
+use super::history::Tally;
 use super::manifest::{self, Entry};
 use super::outcome::{Outcome, Status};
 use super::{flag, pool};
@@ -290,14 +290,7 @@ pub fn run(args: &[String]) -> ExitCode {
     }
     let _ = writeln!(o, "{bad} broken, slow or changed");
     print!("{o}");
-    if has("--record") {
-        let r = history::Record { date: history::today(), commit: history::commit(&root), runner: "corpus".into(), scope: scope.into(), tally };
-        match history::append(&root.join(history::FILE), &r) {
-            Ok(()) => println!("recorded in {}", history::FILE),
-            Err(e) => eprintln!("cannot record in {}: {e}", history::FILE),
-        }
-    }
-    let baseline_ok = !has("--baseline") || super::against_baseline(&root, "corpus", scope, &tally);
+    let baseline_ok = super::baseline_and_record(&root, args, "corpus", scope, &tally);
     if has("--update") {
         for (&i, (out, _)) in picked.iter().zip(&results) {
             let e = &mut entries[i];
