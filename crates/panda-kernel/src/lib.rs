@@ -28,6 +28,7 @@ mod memo;
 pub mod mesh;
 mod mesh_gap;
 pub mod near;
+mod near_snap;
 pub mod offset;
 pub mod pair_cache;
 pub mod par;

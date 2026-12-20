@@ -9,6 +9,11 @@ use panda_geom::{Curve, Frame, PCurve, Section, Surface, Vec2, Vec3, tol, v2, v3
 use std::f64::consts::TAU;
 
 const PAR: f64 = 1e-10; // |sin| below which directions count as parallel
+/// Surfaces that would touch tangentially but stand apart by more than this (mm) do not
+/// meet: exact separation. A gap of 1e-6 mm is far below what the kernel resolves for a
+/// crossing, but a gap is a gap, and treating it as a touch gave a line contact (a result
+/// of zero thickness along it) between shapes that are apart. Below it, round-off.
+pub(crate) const SEPARATE: f64 = 1e-8;
 
 #[derive(Debug, Clone)]
 pub enum Ssi {
@@ -311,7 +316,7 @@ fn plane_cylinder(p: &Frame, c: &Frame, r: f64) -> Ssi {
     if n.dot(a).abs() < PAR {
         // Parallel to the axis: 0, 1 or 2 lines.
         let delta = (c.origin - p.origin).dot(n);
-        if delta.abs() > r + tol::LINEAR {
+        if delta.abs() > r + SEPARATE {
             return Ssi::None;
         }
         let foot = c.origin - n * delta;
@@ -353,7 +358,7 @@ fn cyl_cyl(f1: &Frame, r1: f64, f2: &Frame, r2: f64) -> Ssi {
             Ssi::None
         };
     }
-    if dist > r1 + r2 + tol::LINEAR || dist < (r1 - r2).abs() - tol::LINEAR {
+    if dist > r1 + r2 + SEPARATE || dist < (r1 - r2).abs() - SEPARATE {
         return Ssi::None;
     }
     // Circle–circle in the cross-section.

@@ -34,7 +34,28 @@ pub enum BoolOp {
 pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
     // Coaxial sides a hair apart in radius: snapped to one radius, they coincide exactly.
     let snapped = crate::snap::coaxial_cylinders(a, b);
-    run_on(a, snapped.as_ref().unwrap_or(b), op).map_err(|e| near_touch_or(e, a, b))
+    let b0 = snapped.as_ref().unwrap_or(b);
+    run_on(a, b0, op).or_else(|e| {
+        // Faces a hair apart: snapped to exact coincidence, contact or a clear gap.
+        if near_failure(&e) {
+            for b1 in crate::near_snap::candidates(a, b0) {
+                match run_on(a, &b1, op) {
+                    Ok(r) => return Ok(r),
+                    // Snapped to touch: nothing in common is an answer too.
+                    Err(e) if e.message == "the result is empty" => return Err(e),
+                    Err(_) => {}
+                }
+            }
+        }
+        Err(near_touch_or(e, a, b))
+    })
+}
+
+/// A failure that faces a hair apart can cause: a kernel failure, or a contact of zero
+/// thickness where the faces may in fact stand apart.
+fn near_failure(e: &KernelError) -> bool {
+    let m = &e.message;
+    m.starts_with("could not ") || m.starts_with("boolean produced an invalid body") || m.starts_with("face ") || m.starts_with("the result would have zero thickness") || m.starts_with("the shapes nearly touch")
 }
 
 /// `boolean` for a feature the user asked for (`b` is the feature's shape): a failure where
