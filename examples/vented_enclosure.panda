@@ -1,0 +1,44 @@
+design vented_enclosure "Vented box for a 1 W board, with the heat and airflow it must handle"
+
+// Needs: a 50 x 40 mm board making 1 W, on posts; the board must stay under 85 °C on a 35 °C
+// day. Slots low on one side and high on the other let warm air rise out; a 40 mm fan over
+// the low slots is the summer option. Left in a parked car the PETG case is too close to its
+// glass transition: that check FAILS on purpose (ASA or PC would do).
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
+
+param wall = 2.5 in 2..4
+param height = 40 in 30..60
+
+part case material PETG {
+  body = box(80, 60, h: height)
+  inside = cut pocket(inset: wall, depth: height - wall) on body.top
+  posts = add cylinder(d: 6, h: 6) on inside.floor at corners(44, 34)
+  low = cut slot(30, 3) on body.side(-x) at {z: 10}, {z: 16} through wall
+  high = cut slot(30, 3) on body.side(+x) at {z: height - 10}, {z: height - 5} through wall
+}
+
+part lid material PETG {
+  plate = box(80, 60, h: 2.5) at {x: 0, y: 0, z: height}
+}
+
+part board reference {
+  pcb = box(50, 40, h: 1.6) at {x: 0, y: 0, z: wall + 6}
+}
+
+ambient 35 degC
+heat 1 W in board
+
+loadcase parked {
+  ambient car
+}
+
+loadcase summer {
+  fan 40 mm on case.body.side(-x) toward +x
+}
+
+check temperature(board) <= 85 degC
+check air_rise(case) <= 25 K
+check airflow(case) >= 0.01 m3/h
+check air_rise(case, case: summer) <= 10 K
+check keeps_shape(case, case: parked)   // FAILS: PETG with its own heat in a parked car

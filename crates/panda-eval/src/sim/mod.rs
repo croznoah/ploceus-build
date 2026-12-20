@@ -78,10 +78,11 @@ pub(crate) fn check_code(name: &str) -> Option<&'static str> {
 /// Notes this module writes, by the words they start with.
 const NOTES: &[(&str, &str)] = &[
     ("heat:", "N0700"),
+    ("heat (case ", "N0700"),
     ("airflow:", "N0701"),
+    ("airflow (case ", "N0701"),
     ("water:", "N0702"),
     ("balance:", "N0703"),
-    ("mechanism:", "N0704"),
     ("simulations:", "N0705"),
 ];
 

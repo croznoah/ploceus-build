@@ -266,7 +266,6 @@ pub const CODES: &[(&str, &str)] = &[
     ("N0701", "airflow: enclosures, their vents and fans, flow and air temperature"),
     ("N0702", "water: basins on a wet part, where they spill and how they drain"),
     ("N0703", "balance: mass, centre of mass, inertia and gravity torque of parts on hinges"),
-    ("N0704", "mechanism: a mechanism sweep"),
     ("N0705", "simulations: checks that could not be simulated"),
     ("N0999", "a fact without a code of its own yet"),
 ];

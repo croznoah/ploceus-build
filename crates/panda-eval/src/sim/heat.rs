@@ -73,11 +73,11 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
                     };
                     d
                 })?;
-                c.ambient = Some((env.temp_c, env.what.to_string()));
+                c.ambient = Some((env.temp_c, format!("{} ({} °C)", env.what, trim(env.temp_c))));
                 return Ok(());
             }
             let t = cx.num(value, Dim::TEMPERATURE, "ambient").map_err(|m| err(m, value.span, "e.g. `ambient 35 degC`, or a preset: `ambient car`"))?;
-            c.ambient = Some((t - ZERO_C, format!("{} °C", trim(t - ZERO_C))));
+            c.ambient = Some((t - ZERO_C, format!("in a {} °C room", trim(t - ZERO_C))));
             Ok(())
         }
         "heat" => {
@@ -245,7 +245,7 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
     if !ref_assumed.is_empty() {
         assumed.push(format!("{} conduct like a circuit board (0.3 W/m/K)", ref_assumed.join(", ")));
     }
-    let (amb_c, amb_what) = c.ambient.clone().unwrap_or((25.0, "25 °C (no `ambient` line)".into()));
+    let (amb_c, amb_what) = c.ambient.clone().unwrap_or((25.0, "in a 25 °C room (no `ambient` line)".into()));
     let mut setup = ThermalSetup::new(parts, amb_c);
     for s in &c.sources {
         let part = index.iter().position(|&i| i == s.part).ok_or_else(|| format!("`{}` puts heat into `{}`, which is not in the heat solve (a fixed reference part)", s.text, cx.ev.parts[s.part].name))?;
@@ -297,7 +297,7 @@ pub(crate) fn temperature(cx: &Cx, args: &[panda_lang::ast::Arg]) -> Res<Answer>
     Ok(Answer::Measure(
         t + ZERO_C,
         Dim::TEMPERATURE,
-        format!(" at {} (mean {} °C) with {} in {}{} [{}]", pt(at), r1(mean), heat_list(&c), h.ambient.1, if case == "main" { String::new() } else { format!(", case {case}") }, h.tier()),
+        format!(" at {} (mean {} °C) with {}, {}{} [{}]", pt(at), r1(mean), heat_list(&c), h.ambient.1, if case == "main" { String::new() } else { format!(", case {case}") }, h.tier()),
     ))
 }
 
@@ -382,7 +382,7 @@ pub(crate) fn facts(cx: &Cx) -> Vec<String> {
             Ok(h) => {
                 let hot = h.r.parts.get(h.r.hottest).map_or("?".to_string(), |p| p.name.clone());
                 let mut s = format!(
-                    "heat{label}: {} W in {}; hottest {} °C in `{hot}` at {}",
+                    "heat{label}: {} W, {}; hottest {} °C in `{hot}` at {}",
                     trim((h.r.watts_in * 100.0).round() / 100.0),
                     h.ambient.1,
                     r1(h.r.max_c),
