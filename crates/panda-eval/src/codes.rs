@@ -261,6 +261,8 @@ pub const CODES: &[(&str, &str)] = &[
     // Added with the stable-references work.
     ("E0750", "a fit that cannot be used: an unknown fit class, or a fit on a screw hole, head or flat, or with a `print:` shape"),
     ("E0545", "a face a feature is placed on was split by a later feature: pick one of its pieces"),
+    ("E0546", "a shell's walls are as thick as the part: they meet between two faces across it"),
+    ("E0547", "a shell whose wall follows position needs `along`, walls thicker than 0, and no `with`"),
     // Added with the freeform work (walls of their own, blends between bodies, loft rails).
     ("E0550", "a shell's `with` names a face that has no wall (not on the part, opened, or 0 thick)"),
     ("E0551", "a blend or `continuity` that cannot be: the features do not meet, G1/G2 misspelt, or on a shape or chamfer"),

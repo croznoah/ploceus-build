@@ -1656,7 +1656,7 @@ impl Ev {
         // `lo..hi along x`: the size follows position (see `Size`).
         let mut along: Option<(Vec3, String, Span)> = None;
         for c in clauses {
-            if c.kw.name != "along" || along.is_some() || kind == "shell" {
+            if c.kw.name != "along" || along.is_some() || (kind == "shell" && !matches!(size.kind, panda_lang::ast::ExprKind::Range { .. })) {
                 return Err(Fail::D(Diag::error("E0530", format!("`{kind}` takes no `{}`", c.kw.name), c.kw.span).fix(if kind == "shell" {
                     format!("write `{name} = {kind} <faces> <thickness>`")
                 } else {
@@ -1731,6 +1731,9 @@ impl Ev {
         }
         let size_mm = size_lo.max(size_hi);
         if kind == "shell" {
+            if size_lo != size_hi {
+                return crate::shell_law::shell(self, pm, name, edges, (size_lo, size_hi), along.map(|a| (a.0, a.1)), &walls, size.span, span);
+            }
             return self.shell(pm, name, edges, size_mm, &walls, span);
         }
         if matches!(&edges.kind, panda_lang::ast::ExprKind::Name(n) if n == "outside") {
@@ -2715,7 +2718,18 @@ impl Ev {
                 }
             }
         }
-        let new_body = panda_kernel::shell_varied(body, t, &open, &thick, name).map_err(|e| kernel(e, span))?;
+        let new_body = match panda_kernel::shell_varied(body, t, &open, &thick, name) {
+            Ok(b) => b,
+            // Walls as thick as the part: say between which faces, with a thickness that builds.
+            Err(e) => {
+                if thick.is_empty()
+                    && let Some(d) = crate::shell_law::too_thick(body, &open, t, name, |c| panda_kernel::shell_varied(body, c, &open, &[], name).is_ok(), |c| trim(c), faces, span)
+                {
+                    return Err(Fail::D(d));
+                }
+                return Err(kernel(e, span));
+            }
+        };
         let mut fs: Vec<(String, Option<FacePlace>)> = Vec::new();
         for (i, f) in new_body.faces.iter().enumerate() {
             if f.tag.feature == name && !fs.iter().any(|(r, _)| *r == f.tag.role) {
@@ -2733,7 +2747,7 @@ impl Ev {
     }
 
     /// Roles named in a selector must exist on their feature.
-    fn check_roles(&self, pm: &PartModel, fs: &FaceSel, s: Span) -> R<()> {
+    pub(crate) fn check_roles(&self, pm: &PartModel, fs: &FaceSel, s: Span) -> R<()> {
         let Some(roles) = &fs.roles else { return Ok(()) };
         let fi = pm.feats.iter().find(|f| f.name == fs.feature).expect("resolved feature");
         let known: Vec<&str> = fi.instances[0].faces.iter().map(|(r, _)| r.as_str()).collect();
@@ -3031,7 +3045,7 @@ fn axis_role_hint(role: &str, faces: &[(String, Option<FacePlace>)]) -> Option<(
 }
 
 /// Faces named by a value (a face, or a list of them) as selectors.
-fn face_sels(v: Value, s: Span, out: &mut Vec<FaceSel>) -> R<()> {
+pub(crate) fn face_sels(v: Value, s: Span, out: &mut Vec<FaceSel>) -> R<()> {
     match v {
         Value::List(xs) => {
             for x in xs {
@@ -3405,7 +3419,7 @@ fn instance_faces(tool: &Body, cutting: bool) -> Vec<(String, Option<FacePlace>)
     faces
 }
 
-fn kernel(e: panda_kernel::KernelError, span: Span) -> Fail {
+pub(crate) fn kernel(e: panda_kernel::KernelError, span: Span) -> Fail {
     let mut d = Diag::error("E0520", readable_points(&e.message), span);
     match e.hint {
         Some(h) => d = d.fix(h),

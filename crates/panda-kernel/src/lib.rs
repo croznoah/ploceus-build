@@ -9,6 +9,7 @@ pub mod boolean;
 mod bulge;
 mod outline_bevel;
 mod glue;
+pub mod shell_law;
 mod loftfit;
 pub mod spine;
 pub mod budget;

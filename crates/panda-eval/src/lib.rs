@@ -58,6 +58,7 @@ mod stackup;
 mod seat;
 mod gear_chamfer;
 mod roots;
+mod shell_law;
 mod snaps;
 mod screwpins;
 mod hover;

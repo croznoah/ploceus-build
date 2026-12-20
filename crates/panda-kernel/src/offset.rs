@@ -127,11 +127,6 @@ pub fn offset_faces(b: &Body, dist: impl Fn(FaceId) -> f64) -> Result<Body, Kern
 
 fn offset_analytic(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
     let dist = |f: FaceId| ds[f.ix()];
-    let refuse = |why: String| {
-        KernelError::new(format!("could not offset the faces: {why}"))
-            .hint("shell the main shape first and add ribs, bosses and other small outside details after the shell; the walls must also be thinner than half the narrowest part")
-    };
-    let mut nb = b.clone();
     // One moved surface per face (faces sharing a surface may move by different amounts).
     let mut moved: Vec<Surface> = Vec::with_capacity(b.faces.len());
     for (i, f) in b.faces.iter().enumerate() {
@@ -157,6 +152,18 @@ fn offset_analytic(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
             }
         })?);
     }
+    offset_onto(b, moved)
+}
+
+/// `b` with each face moved onto its surface in `moved` (one per face, in face order): the
+/// faces, edges and vertices keep their identities and names; vertices settle where the moved
+/// surfaces meet, and edges are rebuilt between them (lines, coaxial circles, sections).
+pub(crate) fn offset_onto(b: &Body, moved: Vec<Surface>) -> Result<Body, KernelError> {
+    let refuse = |why: String| {
+        KernelError::new(format!("could not offset the faces: {why}"))
+            .hint("shell the main shape first and add ribs, bosses and other small outside details after the shell; the walls must also be thinner than half the narrowest part")
+    };
+    let mut nb = b.clone();
     nb.surfaces = moved.clone();
     for (i, f) in nb.faces.iter_mut().enumerate() {
         f.surface = crate::topo::SurfId(i as u32);

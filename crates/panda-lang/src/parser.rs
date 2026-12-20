@@ -562,13 +562,25 @@ impl Parser {
                     let span = items[0].span.to(items[items.len() - 1].span);
                     first = Expr { kind: ExprKind::List(items), span };
                 }
-                if self.at_line_end() || matches!(self.peek(), Tok::Ident(w) if CLAUSE_WORDS.contains(&w.as_str())) {
+                // `shell 2..4 along z`: a wall that follows position.
+                let range = |p: &mut Self, lo: Expr| -> PResult<Expr> {
+                    if p.eat_sym("..") {
+                        let hi = p.additive()?;
+                        let span = lo.span.to(hi.span);
+                        Ok(Expr { kind: ExprKind::Range { lo: Box::new(lo), hi: Box::new(hi) }, span })
+                    } else {
+                        Ok(lo)
+                    }
+                };
+                let first = range(self, first)?;
+                if self.at_line_end() || matches!(first.kind, ExprKind::Range { .. }) || matches!(self.peek(), Tok::Ident(w) if CLAUSE_WORDS.contains(&w.as_str())) {
                     let span = first.span;
                     let none = Expr { kind: ExprKind::List(vec![]), span };
                     let clauses = self.shell_clauses()?;
                     FeatureOp::Dress { kind, edges: none, size: first, clauses }
                 } else {
                     let size = self.additive()?;
+                    let size = range(self, size)?;
                     let clauses = self.shell_clauses()?;
                     FeatureOp::Dress { kind, edges: first, size, clauses }
                 }
