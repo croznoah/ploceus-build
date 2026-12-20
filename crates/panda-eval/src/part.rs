@@ -117,6 +117,7 @@ impl Ev {
         water: None,
             settles: None,
             measured: std::sync::OnceLock::new(),
+            mechs: Vec::new(),
         };
         let mark = self.diags.len();
         let keys = keys.filter(|k| k.len() == p.features.len());
@@ -212,6 +213,15 @@ impl Ev {
                         "?".into(),
                         Fail::D(Diag::error("E0501", format!("expected a shape, got {}", shape_v.describe()), shape.span).fix("e.g. box(20, 10, h: 5)")),
                     ));
+                };
+                // Cores are kept as a field; mechanisms size themselves from the part.
+                if let Some(r) = crate::mech::infill_feature(pm, name, &sh, matches!(mode, Mode::Cut), shape.span) {
+                    return r;
+                }
+                let sh = match crate::mech::resolve(&sh, pm, shape.span) {
+                    Ok(Some(x)) => Box::new(x),
+                    Ok(None) => sh,
+                    Err(e) => return Err((sh.desc.clone(), e)),
                 };
                 let summary = sh.desc.clone();
                 if let Some(sc) = crate::sculpt::spec(&sh) {
@@ -655,7 +665,21 @@ impl Ev {
         let _ = cutting_mode;
         // A snap hook points its hook `toward` a direction along the face it stands on.
         let snap = matches!(&sh.kind, ShapeKind::Freeform(f) if matches!(f.as_ref(), crate::freeform::Spec::Snap(_)));
-        if snap {
+        // A side-loaded nut trap's slot, a flexure's bending: the same, from its arguments.
+        let mech_dir = crate::mech::toward(&sh.kind);
+        if let Some(dir) = mech_dir {
+            for (fr, _) in frames.iter_mut() {
+                let d = dir - fr.z * dir.dot(fr.z);
+                if d.length() < 1e-6 {
+                    return Err(Fail::D(
+                        Diag::error("E0538", format!("`{name}` points {} along the face it is on, but that is straight out of the face", world_dir_name(dir)), span)
+                            .fix(format!("pick a direction along the face (square to {})", world_dir_name(fr.z))),
+                    ));
+                }
+                let x = d.normalized();
+                *fr = Frame { origin: fr.origin, x, y: fr.z.cross(x), z: fr.z };
+            }
+        } else if snap {
             let Some((dv, ds)) = &toward else {
                 return Err(Fail::D(
                     Diag::error("E0577", "which way does the hook point? a snap hook needs `toward`", span)
@@ -873,6 +897,12 @@ impl Ev {
                 {
                     pm.threads.push(crate::checks::ThreadRec::new(name, size, *d, *pitch, *real, cutting, &fr, sh.h.unwrap_or(*len)));
                 }
+                if let Some(spec) = crate::mech::spec_of(&sh.kind) {
+                    pm.mechs.push(crate::mech::MechRec { feature: name.to_string(), spec: spec.clone(), cutting, frame: fr, span });
+                }
+                // Sized where it lands: a nut trap's slot out to the edge, a hinge's groove.
+                let refit = crate::mech::refit(&sh.kind, pm.body.as_ref(), &fr, name, span)?;
+                let cb = refit.as_ref().unwrap_or(cb);
                 // Not on a face and not `along`: like an added shape and like a plain cutter,
                 // it stands at its point and reaches up +z.
                 cb.placed(&if cutting && !fit && (on.is_some() || free) { fr.flipped() } else { sunk })

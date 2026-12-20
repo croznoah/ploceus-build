@@ -208,6 +208,14 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             }
             continue;
         }
+        let mut captive: Option<String> = None;
+        if let Some((d, len)) = screw_size(words)
+            && let Some((n, traps)) = crate::captive::check(ev, model, &what, d, len, clauses, &all_frames, *span)
+        {
+            // The nuts are bought too.
+            bom.push(BomLine { count: n as u32, what: format!("M{} nut (captive in `{traps}`)", trim(d)), kind: BomKind::Bought });
+            captive = Some(traps);
+        }
         let (pi, feat, frames) = all_frames.remove(0);
         let pm = &ev.parts[pi];
         let path = format!("{}.{feat}", pm.name);
@@ -311,7 +319,12 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 } else {
                     "under the head".to_string()
                 },
-                if held.is_empty() { "bites into nothing in the design".to_string() } else { format!("thread {held}") }
+                match (&captive, held.is_empty()) {
+                    (Some(t), true) => format!("held by the captive nuts in `{t}`"),
+                    (Some(t), false) => format!("thread {held}, then the captive nuts in `{t}`"),
+                    (None, true) => "bites into nothing in the design".to_string(),
+                    (None, false) => format!("thread {held}"),
+                }
             );
             if let Some((f, n)) = &floor
                 && *f < tip - 0.01
@@ -328,7 +341,9 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 ev.parts.iter().find(|p| p.name == n).and_then(|p| p.material.as_deref()).and_then(crate::material::lookup).is_some_and(|m| m.density > 2.5)
             };
             let in_metal = bites.iter().any(|(n, l)| metal(n) && *l >= 0.6 * d);
+            // A captive nut holds it: what it passes through on the way need not hold a thread.
             if !in_metal
+                && captive.is_none()
                 && let Some((n, l)) = bites.iter().filter(|(n, _)| !metal(n)).max_by(|a, b| a.1.total_cmp(&b.1))
                 && *l < 2.0 * d - 1e-6
             {
@@ -358,8 +373,11 @@ pub(crate) fn part_lines(ev: &Ev) -> Vec<BomLine> {
             lines.push(BomLine { count: 1, what: p.name.clone(), kind: BomKind::Reference });
         } else {
             let v = p.mass_props().map_or(0.0, |m| m.volume) / 1000.0;
+            // A lattice or gyroid core prints lighter than the solid it is modelled as.
+            let kept = crate::infill::core_of(p).map_or(1.0, |c| 1.0 - c.void_volume / 1000.0 / v.max(1e-9));
+            let (v, cored) = (v * kept, if kept < 1.0 { " printed with its core" } else { "" });
             let what = match crate::material::mass_of(p) {
-                Some((g, mat)) => format!("{} ({} g {mat}, {} cm³)", p.name, trim(r1(g)), trim(r1(v))),
+                Some((g, mat)) => format!("{} ({} g {mat}, {} cm³{cored})", p.name, trim(r1(g * kept)), trim(r1(v))),
                 None => format!("{} ({} cm³ of {}, density unknown)", p.name, trim(r1(v)), p.material.clone().unwrap_or_default()),
             };
             lines.push(BomLine { count: 1, what, kind: BomKind::Made });
