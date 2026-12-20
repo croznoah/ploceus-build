@@ -11,7 +11,7 @@ use panda_lang::units::{Dim, trim};
 use std::f64::consts::PI;
 
 pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "port", "hole", "pocket", "polygon", "revolve", "gear", "sphere", "dome", "hex", "fit", "rib", "gusset", "web", "boss"];
-const FUNCS: &[&str] = &["size", "corners", "row", "grid", "circle", "around", "edges", "min", "max", "abs", "sqrt", "sin", "cos", "tan", "material", "law"];
+const FUNCS: &[&str] = &["size", "corners", "row", "grid", "circle", "around", "edges", "min", "max", "abs", "sqrt", "sin", "cos", "tan", "material", "law", "clearance"];
 
 pub(crate) type R<T> = Result<T, Fail>;
 
@@ -124,6 +124,8 @@ impl Ev {
             && let ExprKind::Call { callee, args } = &lhs.kind
             && let ExprKind::Name(n) = &callee.kind
             && crate::checks::MEASURES.contains(&n.as_str())
+            // `clearance(slide)`, one fit class, is the printing value; `clearance(a, b)` measures.
+            && !(n == "clearance" && args.len() == 1)
         {
             // Motion is followed once, for its value and what holds it.
             let mut how = String::new();
@@ -162,6 +164,10 @@ impl Ev {
                 format!("{} is {}{}", check_text(lhs), panda_lang::units::show(v, dim), self.measure_wall(args))
             } else if n == "tip_angle" {
                 format!("{} is {} deg{}", check_text(lhs), trim((v.to_degrees() * 10.0).round() / 10.0), if v < 0.0 { " (its centre of mass is outside its footprint: it falls over as it stands)" } else { "" })
+            } else if crate::printing::MEASURES.contains(&n.as_str()) {
+                let note = args.iter().find(|a| a.name.is_none()).and_then(|a| self.measure_target(&a.value).ok()).map_or(String::new(), |(pm, _)| crate::printing::measure_note(n, pm));
+                let v = if dim == Dim::LENGTH || dim == Dim::AREA { v.round() } else { (v * 1e7).round() / 1e7 };
+                format!("{} is {}{note}", check_text(lhs), panda_lang::units::show(v, dim))
             } else if n == "mass" {
                 format!("{} is {}{}", check_text(lhs), panda_lang::units::show(v, dim), self.measure_mass_note(args))
             } else if n == "gap" && v <= crate::seat::CONTACT {
@@ -240,6 +246,7 @@ impl Ev {
                     .collect();
                 Some((bad.is_empty(), bad.join(", ")))
             }
+            "printable" => Some(crate::printing::check_printable(&parts, &crate::printing::loads())),
             "fits_bed" => {
                 // Without `bed:`, the printer's bed (`printer { bed: … }`, or the default).
                 let b = match args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "bed")) {
@@ -256,7 +263,7 @@ impl Ev {
                         let d = hi - lo;
                         // As it stands, or turned a quarter turn on the bed.
                         // As it lies on the bed: `print: -y` stands it on its -y side.
-                        let side = crate::printer::current().side_of(&p.name).to_string();
+                        let side = crate::printing::side_for(p, &crate::printing::loads(), None).0;
                         let pose = crate::printer::print_pose([d.x, d.y, d.z], &side);
                         if !crate::printer::fits(&pose, &bed) {
                             let how = if side == "-z" { String::new() } else { format!(" ({} x {} x {} mm with its {side} side down)", trim(pose[0]), trim(pose[1]), trim(pose[2])) };
@@ -605,6 +612,23 @@ impl Ev {
     }
 
     fn call(&self, n: &str, ns: Span, args: &[Arg], s: Span, cur: Option<&PartModel>) -> R<Value> {
+        // `clearance(slide)`: the gap a side for a fit class with this printer.
+        if n == "clearance" && !self.components.contains_key(n) {
+            let names: Vec<&str> = crate::printing::fits::CLASSES.iter().map(|c| c.0).collect();
+            let fix = format!("`clearance(slide)`: one of {}", names.join(", "));
+            let [a] = args else { return Err(Fail::D(Diag::error("E0750", "`clearance(…)` takes one fit class", s).fix(format!("{fix}; the gap between two parts is a check: `check clearance(a, b) >= 0.3`")))) };
+            let class = match self.eval(&a.value, cur, true)? {
+                Value::Words(w) => w.join(" "),
+                v => return Err(Fail::D(Diag::error("E0750", format!("`clearance(…)` takes a fit class, got {}", v.describe()), a.value.span).fix(fix))),
+            };
+            return match crate::printing::fits::clearance(&class) {
+                Some(c) => Ok(Value::Num(c, Some(Dim::LENGTH))),
+                None => Err(Fail::D(Diag::error("E0750", format!("`{class}` is not a fit class"), a.value.span).fix(match suggest(&class, names.iter().copied()) {
+                    Some(x) => format!("did you mean `{x}`?"),
+                    None => fix,
+                }))),
+            };
+        }
         // `material(PETG)`, `material(box)`: a material's properties.
         if n == "material" && !self.components.contains_key(n) {
             let [a] = args else {
@@ -1313,7 +1337,7 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         "tube" => &["od", "id", "wall", "h"],
         "slot" => &["l", "w", "h", "depth"],
         "port" => &["w", "h", "depth", "plug"],
-        "hole" => &["d", "depth", "csk", "cbore", "cbore_depth", "flat", "print"],
+        "hole" => &["d", "depth", "csk", "cbore", "cbore_depth", "flat", "print", "fit"],
         "rib" | "gusset" | "web" => &["size", "t", "root", "n"],
         "boss" => &["d", "h", "root"],
         "hex" => &["af", "h", "depth"],
@@ -1507,8 +1531,30 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
                     ));
                 }
             };
-            a.finish(&["d", "depth", "csk", "cbore", "cbore_depth", "flat", "print"])?;
+            // `fit: slide`: a hole a shaft of `d` fits, cut larger for the printer and material.
+            let fit = match a.take(Some("fit"), None) {
+                None => None,
+                Some((Value::Words(w), ws)) if w.len() == 1 => {
+                    let names: Vec<&str> = crate::printing::fits::CLASSES.iter().map(|c| c.0).collect();
+                    if crate::printing::fits::class(&w[0]).is_none() {
+                        let near = names.iter().find(|n| n.chars().zip(w[0].chars()).take_while(|(a, b)| a == b).count() >= 4).copied().or_else(|| suggest(&w[0], names.iter().copied()));
+                        return Err(Fail::D(Diag::error("E0750", format!("`{}` is not a fit class", w[0]), ws).fix(match near {
+                            Some(x) => format!("did you mean `fit: {x}`?"),
+                            None => format!("`fit: slide`: one of {}", names.join(", ")),
+                        })));
+                    }
+                    Some((w[0].clone(), ws))
+                }
+                Some((v, ws)) => return Err(Fail::D(Diag::error("E0750", format!("`fit` takes a fit class, got {}", v.describe()), ws).fix("`fit: slide` (press, snug, slide or loose)"))),
+            };
+            a.finish(&["d", "depth", "csk", "cbore", "cbore_depth", "flat", "print", "fit"])?;
             let d = positive(d, "diameter")?;
+            if let (Some(_), Some((_, ws))) = (&print, &fit) {
+                return Err(Fail::D(
+                    Diag::error("E0750", "a fit hole is cut round, sized for the way it prints: it takes no `print:` shape", *ws)
+                        .fix("keep `fit:` for a shaft or pin that must fit, or `print:` for a hole that only needs to print cleanly sideways"),
+                ));
+            }
             if let Some((form, ws)) = print {
                 if flat.is_some() || head.is_some() || csk.is_some() || cbore.is_some() {
                     return Err(Fail::D(
@@ -1519,6 +1565,17 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
                 let kind = ShapeKind::Everyday(std::sync::Arc::new(crate::everyday::Spec::PrintHole { r: d / 2.0, form }));
                 let label = if note.is_empty() { String::new() } else { note.clone() };
                 return Ok(Shape { kind, h: depth, desc: format!("hole d{}{label} print {}", trim(d), form.name()) });
+            }
+            if let Some((class, ws)) = fit {
+                if !note.is_empty() || head.is_some() || csk.is_some() || cbore.is_some() || flat.is_some() {
+                    return Err(Fail::D(
+                        Diag::error("E0750", "a fit hole is a plain round hole for a shaft or pin: no screw size, head or flat", ws)
+                            .fix(format!("give the shaft's diameter: `hole(d: {}, fit: {class})`; screw holes are sized by `hole(M3 clearance)`", trim(d))),
+                    ));
+                }
+                // Cut for a hole standing upright; turned to the way it lies once placed.
+                let k = crate::printing::fits::cut(d, crate::printing::fits::class(&class).unwrap_or(0.0), crate::printer::current().nozzle, crate::printer::current().layer, &crate::printer::current().material, true);
+                return Ok(Shape { kind: ShapeKind::Prism(Profile::circle(k.d / 2.0, "bore")), h: depth, desc: format!("hole d{} fit {class}", trim(d)) });
             }
             // A D-shaft bore: `flat` is across the flat, from the flat to the far side.
             if let Some(f) = flat {

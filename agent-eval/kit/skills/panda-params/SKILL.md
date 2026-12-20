@@ -71,7 +71,9 @@ Write items in this order: `design`, `printer`, `param`, `let`, `part`, then loa
 
 ## Printer
 
-`printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`, once per design (constants only). Walls under two nozzle lines warn (W0530), lettering thinner than that (W0600) or under one layer (W0602) warns, a made part larger than the bed warns (W0620, as it lies when printed, `print: -y` included), `fits_bed(part)` uses its bed, and parts with no `material` are made of its material. Without it the digest's `printer:` note says what was assumed (0.4 mm, 0.2 mm, 220 x 220 x 250 mm, PLA).
+`printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`, once per design (constants only). Walls under two nozzle lines warn (W0530), lettering thinner than that (W0600) or under one layer (W0602) warns, a made part larger than the bed warns (W0620, as it lies when printed, `print: -y` included), `fits_bed(part)` uses its bed, and parts with no `material` are made of its material. Without it the digest's `printer:` note says what was assumed (0.4 mm, 0.2 mm, 220 x 220 x 250 mm, PLA). `infill: 15, walls: 2, filament: 1.75 mm` set the printed-mass estimate (the `material:` note, `check printed_mass(box) <= 20 g`).
+
+How each part prints is a `print:` note: the side on the bed (as modelled, `part box print: -y {`, or `print: auto` to have it picked for least support and a load path along the layers), and the faces that need support, bridges and islands there. With a `printer` block, or `print:` on the part, those are warnings (W0750–W0754) whose fix turns the part or reshapes the face; `check printable(box)` makes it a check. Fits: `cut hole(d: 8, fit: slide)` (press, snug, slide, loose) is cut larger for the nozzle, the way the hole lies as printed and the material's shrink; `clearance(slide)` is the gap a side for parts that slide together. Exports (`--3mf`, `--stl`) are in print pose, laid out on the bed. `panda docs printing` lists it all.
 
 ## Variants
 

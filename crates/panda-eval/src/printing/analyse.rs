@@ -1,0 +1,542 @@
+//! What a part needs to print lying on one side: the faces that overhang past 45 degrees, the
+//! flat undersides that bridge between walls (and how far), the ledges that stick out over
+//! nothing, the islands that start in mid-air, and how much of it touches the bed.
+//!
+//! Worked on the part's mesh, whose vertices lie on its exact faces, with every triangle
+//! knowing its B-rep face: each finding names the face (`arm.bottom`) and where it is in the
+//! model's own coordinates.
+
+use super::pose::Rot;
+use panda_geom::{Surface, Vec3, v3};
+use panda_kernel::{Body, Mesh};
+use std::collections::HashMap;
+
+/// A face steeper than this from vertical, facing down, needs support (45 degrees: a chamfer
+/// at 45 prints, so a hair of tolerance is allowed).
+pub const OVERHANG_DEG: f64 = 45.0;
+
+/// What the analysis needs to know about the printer and material.
+#[derive(Clone, Copy, Debug)]
+pub struct Settings {
+    pub nozzle: f64,
+    pub layer: f64,
+    /// The longest flat bridge the material spans between two walls, mm.
+    pub max_bridge: f64,
+    /// The largest horizontal round hole that prints without support (its top arc sags but
+    /// holds), mm.
+    pub max_hole: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    /// A face steeper than 45 degrees from vertical, facing down (its steepest, degrees).
+    Overhang { deg: f64 },
+    /// A flat underside held by a wall on one side only, sticking out this far.
+    Ledge { reach: f64 },
+    /// A flat underside between walls: spans this far.
+    Bridge { span: f64 },
+    /// A flat underside or lowest point with nothing under it and no wall: it starts in air.
+    Island,
+    /// A horizontal round hole too big to bridge its top (diameter).
+    Hole { d: f64 },
+}
+
+#[derive(Clone, Debug)]
+pub struct Issue {
+    /// The face, as `feature.role` (with `[n]` for one copy of several).
+    pub face: String,
+    pub kind: Kind,
+    /// mm² that needs support (0 for a bridge that holds).
+    pub area: f64,
+    /// Where, in the model's coordinates.
+    pub lo: Vec3,
+    pub hi: Vec3,
+    /// How high above the bed it is, lying this way.
+    pub height: f64,
+    /// For a ledge: the feature whose wall holds it up (most of its held edge), for a brace.
+    pub wall: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Analysis {
+    pub side: String,
+    /// Size lying this way: across x, y on the bed and the height.
+    pub size: [f64; 3],
+    /// mm² of the part on the bed.
+    pub contact: f64,
+    /// The faces on the bed.
+    pub contact_faces: Vec<String>,
+    /// mm² the first layer holds on by: `contact` plus what of a curved bottom lies within the
+    /// first layer (squashed onto the bed, seen from below): a rod lying down holds by a strip.
+    pub foot: f64,
+    /// mm² that needs support.
+    pub support: f64,
+    /// Faces that need support (or bridge too far), largest first.
+    pub issues: Vec<Issue>,
+    /// Flat undersides that bridge and hold.
+    pub bridges: Vec<Issue>,
+    pub islands: usize,
+    /// mm² of faces within 45 degrees of level (tops and bottoms), for the print-mass model.
+    pub flat_area: f64,
+    /// mm², the whole surface.
+    pub area: f64,
+}
+
+/// The mesh with what every orientation needs worked out once: each edge's two triangles,
+/// each vertex's neighbours, each face's name.
+pub struct Prepared {
+    pub mesh: Mesh,
+    /// For each triangle and each of its three edges (v[k] to v[k+1]): the triangle across it.
+    across: Vec<[u32; 3]>,
+    /// Each vertex's neighbouring vertices, and the triangles round it.
+    nbrs: Vec<Vec<u32>>,
+    vtris: Vec<Vec<u32>>,
+    /// Each B-rep face's name.
+    names: Vec<String>,
+    /// Each B-rep face's surface, if it is a round hole (axis, radius) or round boss.
+    round: Vec<Option<(Vec3, Vec3, f64)>>,
+    /// Each B-rep face's exact surface, where its normal is worked out exactly.
+    exact: Vec<Option<Exact>>,
+}
+
+/// A curved surface whose normal at a point is known exactly (the mesh's flat triangles lean
+/// off it by up to a few degrees).
+#[derive(Clone, Copy)]
+enum Exact {
+    Cylinder { o: Vec3, axis: Vec3 },
+    Cone { o: Vec3, axis: Vec3, tan: f64 },
+    Sphere { o: Vec3 },
+}
+
+impl Exact {
+    /// The normal at `c` (model coordinates), pointing the same way as `approx`.
+    fn normal(&self, c: Vec3, approx: Vec3) -> Option<Vec3> {
+        let n = match *self {
+            Exact::Cylinder { o, axis } => {
+                let d = c - o;
+                (d - axis * axis.dot(d)).try_normalized()?
+            }
+            Exact::Cone { o, axis, tan } => {
+                let d = c - o;
+                let r = (d - axis * axis.dot(d)).try_normalized()?;
+                (r - axis * tan).try_normalized()?
+            }
+            Exact::Sphere { o } => (c - o).try_normalized()?,
+        };
+        Some(if n.dot(approx) < 0.0 { -n } else { n })
+    }
+}
+
+const NONE: u32 = u32::MAX;
+
+impl Prepared {
+    pub fn new(body: &Body, mesh: Mesh) -> Prepared {
+        let mut edge: HashMap<(u32, u32), u32> = HashMap::with_capacity(mesh.triangles.len() * 2);
+        for (i, t) in mesh.triangles.iter().enumerate() {
+            for k in 0..3 {
+                edge.insert((t[k], t[(k + 1) % 3]), i as u32);
+            }
+        }
+        let across = mesh.triangles.iter().map(|t| [0, 1, 2].map(|k| edge.get(&(t[(k + 1) % 3], t[k])).copied().unwrap_or(NONE))).collect();
+        let mut nbrs = vec![Vec::new(); mesh.positions.len()];
+        let mut vtris = vec![Vec::new(); mesh.positions.len()];
+        for (i, t) in mesh.triangles.iter().enumerate() {
+            for &v in t {
+                vtris[v as usize].push(i as u32);
+            }
+        }
+        for t in &mesh.triangles {
+            for k in 0..3 {
+                let (a, b) = (t[k] as usize, t[(k + 1) % 3]);
+                if !nbrs[a].contains(&b) {
+                    nbrs[a].push(b);
+                }
+                if !nbrs[b as usize].contains(&t[k]) {
+                    nbrs[b as usize].push(t[k]);
+                }
+            }
+        }
+        let names = body.faces.iter().map(|f| f.tag.to_string()).collect();
+        let round = (0..body.faces.len())
+            .map(|i| match body.surface_of(panda_kernel::FaceId(i as u32)) {
+                Surface::Cylinder { frame, radius } => Some((frame.origin, frame.z, *radius)),
+                _ => None,
+            })
+            .collect();
+        let exact = (0..body.faces.len())
+            .map(|i| match body.surface_of(panda_kernel::FaceId(i as u32)) {
+                Surface::Cylinder { frame, .. } => Some(Exact::Cylinder { o: frame.origin, axis: frame.z }),
+                Surface::Cone { frame, half_angle, .. } => Some(Exact::Cone { o: frame.origin, axis: frame.z, tan: half_angle.tan() }),
+                Surface::Sphere { frame, .. } => Some(Exact::Sphere { o: frame.origin }),
+                _ => None,
+            })
+            .collect();
+        Prepared { mesh, across, nbrs, vtris, names, round, exact }
+    }
+
+    fn name(&self, tri: usize) -> &str {
+        self.names.get(self.mesh.tri_face[tri].ix()).map_or("?", |s| s.as_str())
+    }
+}
+
+fn r1(x: f64) -> f64 {
+    (x * 10.0).round() / 10.0
+}
+
+/// The analysis of the part lying with `side` down.
+pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
+    let rot = Rot::for_side(side);
+    let m = &p.mesh;
+    let q: Vec<Vec3> = m.positions.iter().map(|&x| rot.apply(x)).collect();
+    let mut a = Analysis { side: side.to_string(), ..Analysis::default() };
+    if q.is_empty() {
+        return a;
+    }
+    let (mut lo, mut hi) = (q[0], q[0]);
+    for v in &q {
+        lo = v3(lo.x.min(v.x), lo.y.min(v.y), lo.z.min(v.z));
+        hi = v3(hi.x.max(v.x), hi.y.max(v.y), hi.z.max(v.z));
+    }
+    let r6 = |x: f64| (x * 1e6).round() / 1e6;
+    a.size = [r6(hi.x - lo.x), r6(hi.y - lo.y), r6(hi.z - lo.z)];
+    let bed = lo.z;
+    let n_tri = m.triangles.len();
+    let mut normal = Vec::with_capacity(n_tri);
+    let mut area = Vec::with_capacity(n_tri);
+    let inv = rot.inverse();
+    for (i, t) in m.triangles.iter().enumerate() {
+        let [x, y, z] = t.map(|i| q[i as usize]);
+        let c = (y - x).cross(z - x);
+        let l = c.length();
+        area.push(l / 2.0);
+        let flat = if l > 1e-15 { c / l } else { Vec3::ZERO };
+        // On a round face, the exact normal at the triangle's middle.
+        let exact = p.exact.get(m.tri_face[i].ix()).copied().flatten().and_then(|e| {
+            let mid = t.iter().fold(Vec3::ZERO, |s, &v| s + m.positions[v as usize]) / 3.0;
+            e.normal(mid, inv.apply(flat)).map(|n| rot.apply(n))
+        });
+        normal.push(exact.unwrap_or(flat));
+    }
+    a.area = area.iter().sum();
+    let limit = -(OVERHANG_DEG.to_radians().sin()) - 1e-4;
+    let level = |n: Vec3| n.z < -0.9995;
+    let first_layer = bed + 0.5 * s.layer.max(0.05);
+    let mut kind = vec![0u8; n_tri]; // 0 nothing, 1 bed, 2 overhang (sloped or curved), 3 level underside
+    for i in 0..n_tri {
+        let n = normal[i];
+        if n.z.abs() > 0.7071 {
+            a.flat_area += area[i];
+        }
+        if n.z >= limit || area[i] <= 0.0 {
+            continue;
+        }
+        let t = m.triangles[i];
+        let top = t.iter().map(|&v| q[v as usize].z).fold(f64::MIN, f64::max);
+        if level(n) && top < bed + 1e-3 {
+            kind[i] = 1;
+            a.contact += area[i];
+            let nm = p.name(i);
+            if !a.contact_faces.iter().any(|f| f == nm) {
+                a.contact_faces.push(nm.to_string());
+            }
+            continue;
+        }
+        // Within the first layer: squashed onto the bed, it prints.
+        if top < first_layer {
+            continue;
+        }
+        // Level regions are flat faces; a round face's lowest strip is part of its curve.
+        let round = p.exact.get(m.tri_face[i].ix()).is_some_and(|e| e.is_some());
+        kind[i] = if level(n) && !round { 3 } else { 2 };
+    }
+    // What the first layer holds on by: every downward face's part within it, seen from below
+    // (each triangle clipped at the first layer's height, so it does not hang on how the
+    // mesh's facets fall on a curved bottom).
+    for (i, t) in m.triangles.iter().enumerate() {
+        if normal[i].z >= 0.0 || t.iter().all(|&v| q[v as usize].z >= first_layer) {
+            continue;
+        }
+        a.foot += below_area(t.map(|v| q[v as usize]), first_layer);
+    }
+    let model_box = |tris: &[usize]| {
+        let mut lo = v3(f64::MAX, f64::MAX, f64::MAX);
+        let mut hi = -lo;
+        for &i in tris {
+            for &v in &m.triangles[i] {
+                let x = m.positions[v as usize];
+                lo = v3(lo.x.min(x.x), lo.y.min(x.y), lo.z.min(x.z));
+                hi = v3(hi.x.max(x.x), hi.y.max(x.y), hi.z.max(x.z));
+            }
+        }
+        (lo, hi)
+    };
+    // Level undersides: regions of touching level triangles at one height.
+    let mut seen = vec![false; n_tri];
+    let mut on_region = vec![false; m.positions.len()];
+    for start in 0..n_tri {
+        if kind[start] != 3 || seen[start] {
+            continue;
+        }
+        let h = q[m.triangles[start][0] as usize].z;
+        let mut region = vec![start];
+        seen[start] = true;
+        let mut k = 0;
+        while k < region.len() {
+            let i = region[k];
+            k += 1;
+            for &j in &p.across[i] {
+                if j != NONE && !seen[j as usize] && kind[j as usize] == 3 && (q[m.triangles[j as usize][0] as usize].z - h).abs() < 1e-3 {
+                    seen[j as usize] = true;
+                    region.push(j as usize);
+                }
+            }
+        }
+        // Its boundary: anchored where the triangle across goes down from it (a wall under the
+        // edge), free where it goes up.
+        let mut anchored: Vec<(Vec3, Vec3)> = Vec::new();
+        // The features of the walls under its held edges, by length.
+        let mut walls: HashMap<&str, f64> = HashMap::new();
+        let mut free = 0usize;
+        for &i in &region {
+            let t = m.triangles[i];
+            on_region[t[0] as usize] = true;
+            on_region[t[1] as usize] = true;
+            on_region[t[2] as usize] = true;
+            for e in 0..3 {
+                let j = p.across[i][e];
+                if j != NONE && seen[j as usize] && kind[j as usize] == 3 {
+                    continue;
+                }
+                let (va, vb) = (t[e], t[(e + 1) % 3]);
+                let down = j != NONE && {
+                    let tj = m.triangles[j as usize];
+                    let c = tj.iter().find(|&&v| v != va && v != vb).copied().unwrap_or(va);
+                    q[c as usize].z < h - 1e-3
+                };
+                if down {
+                    anchored.push((q[va as usize], q[vb as usize]));
+                    let feat = p.name(j as usize).split(['.', '[']).next().unwrap_or("");
+                    *walls.entry(feat).or_default() += (q[va as usize] - q[vb as usize]).length();
+                } else {
+                    free += 1;
+                }
+            }
+        }
+        let _ = free;
+        let ar: f64 = region.iter().map(|&i| area[i]).sum();
+        // Named after its largest face.
+        let mut by: HashMap<&str, f64> = HashMap::new();
+        for &i in &region {
+            *by.entry(p.name(i)).or_default() += area[i];
+        }
+        let face = by.iter().max_by(|x, y| x.1.total_cmp(y.1)).map_or("?".to_string(), |(n, _)| n.to_string());
+        let (blo, bhi) = model_box(&region);
+        let height = h - bed;
+        if anchored.is_empty() {
+            a.islands += 1;
+            a.support += ar;
+            a.issues.push(Issue { face, kind: Kind::Island, area: ar, lo: blo, hi: bhi, height, wall: None });
+            continue;
+        }
+        let samples = sample_points(&region, &m.triangles, &q, &area);
+        let near = |pt: Vec3| anchored.iter().map(|&(x, y)| seg_dist(pt, x, y)).fold(f64::MAX, f64::min);
+        let (far, r) = samples.iter().map(|&pt| (pt, near(pt))).max_by(|x, y| x.1.total_cmp(&y.1)).unwrap_or((Vec3::ZERO, 0.0));
+        // Held from the other side too: a wall straight across from the nearest one.
+        let other = if r > 1e-6 {
+            let (x, y) = anchored.iter().min_by(|u, w| seg_dist(far, u.0, u.1).total_cmp(&seg_dist(far, w.0, w.1))).copied().unwrap_or_default();
+            let to = closest_on_seg(far, x, y) - far;
+            let u = v3(to.x, to.y, 0.0).try_normalized().unwrap_or(Vec3::X);
+            anchored.iter().filter_map(|&(x, y)| ray_seg(far, -u, x, y)).fold(None, |b: Option<f64>, t| Some(b.map_or(t, |b| b.min(t))))
+        } else {
+            None
+        };
+        match other {
+            Some(t) if t <= 4.0 * r + 1.0 => {
+                let span = r + t;
+                if span > s.max_bridge {
+                    a.support += ar;
+                    a.issues.push(Issue { face, kind: Kind::Bridge { span: r1(span) }, area: ar, lo: blo, hi: bhi, height, wall: None });
+                } else {
+                    a.bridges.push(Issue { face, kind: Kind::Bridge { span: r1(span) }, area: 0.0, lo: blo, hi: bhi, height, wall: None });
+                }
+            }
+            _ => {
+                // A ledge a line or two wide prints out over the edge.
+                if r > s.nozzle.max(0.5) {
+                    a.support += ar;
+                    let wall = walls.iter().filter(|w| !w.0.is_empty()).max_by(|x, y| x.1.total_cmp(y.1).then_with(|| y.0.cmp(x.0))).map(|w| w.0.to_string());
+                    a.issues.push(Issue { face, kind: Kind::Ledge { reach: r1(r) }, area: ar, lo: blo, hi: bhi, height, wall });
+                }
+            }
+        }
+    }
+    // Sloped and curved overhangs, by face.
+    let up = rot.up();
+    let mut by_face: HashMap<u32, Vec<usize>> = HashMap::new();
+    for i in 0..n_tri {
+        if kind[i] == 2 {
+            by_face.entry(m.tri_face[i].0).or_default().push(i);
+        }
+    }
+    let mut faces: Vec<(u32, Vec<usize>)> = by_face.into_iter().collect();
+    faces.sort_by_key(|f| f.0);
+    for (f, tris) in faces {
+        let ar: f64 = tris.iter().map(|&i| area[i]).sum();
+        if ar < 0.5 {
+            continue;
+        }
+        let (blo, bhi) = model_box(&tris);
+        let height = tris.iter().flat_map(|&i| m.triangles[i]).map(|v| q[v as usize].z).fold(f64::MAX, f64::min) - bed;
+        let face = p.names.get(f as usize).cloned().unwrap_or_default();
+        // A round hole lying level: small ones bridge their top arc.
+        if let Some(Some((o, axis, r))) = p.round.get(f as usize)
+            && axis.dot(up).abs() < 0.1
+        {
+            let i = tris[0];
+            let c = m.triangles[i].iter().map(|&v| m.positions[v as usize]).fold(Vec3::ZERO, |s, x| s + x) / 3.0;
+            let radial = (c - *o) - *axis * axis.dot(c - *o);
+            let n_model = rot.inverse().apply(normal[i]);
+            let concave = n_model.dot(radial) < 0.0;
+            if concave {
+                if 2.0 * r <= s.max_hole + 1e-9 {
+                    continue;
+                }
+                a.support += ar;
+                a.issues.push(Issue { face, kind: Kind::Hole { d: r1(2.0 * r) }, area: ar, lo: blo, hi: bhi, height, wall: None });
+                continue;
+            }
+        }
+        let deg = tris.iter().map(|&i| (-normal[i].z).clamp(-1.0, 1.0).asin().to_degrees()).fold(0.0, f64::max);
+        a.support += ar;
+        a.issues.push(Issue { face, kind: Kind::Overhang { deg: deg.round() }, area: ar, lo: blo, hi: bhi, height, wall: None });
+    }
+    // Lowest points of curved undersides that start in air (the bottom of a ball held up).
+    for v in 0..q.len() {
+        if on_region[v] || q[v].z < first_layer || p.nbrs[v].is_empty() {
+            continue;
+        }
+        if !p.nbrs[v].iter().all(|&w| q[w as usize].z > q[v].z + 1e-6) {
+            continue;
+        }
+        // Facing down there (a dimple's floor faces up).
+        let tris: Vec<usize> = p.vtris[v].iter().map(|&i| i as usize).collect();
+        let nz: f64 = tris.iter().map(|&i| normal[i].z * area[i]).sum();
+        if nz >= 0.0 {
+            continue;
+        }
+        let i = *tris.iter().max_by(|x, y| area[**x].total_cmp(&area[**y])).unwrap();
+        let x = m.positions[v];
+        a.islands += 1;
+        a.issues.push(Issue { face: p.name(i).to_string(), kind: Kind::Island, area: 1.0, lo: x, hi: x, height: q[v].z - bed, wall: None });
+        a.support += 1.0;
+    }
+    // One finding per face and kind: the pieces of one face (both sides of a T) together.
+    let mut merged: Vec<Issue> = Vec::new();
+    for i in std::mem::take(&mut a.issues) {
+        let same = |x: &Issue| x.face == i.face && std::mem::discriminant(&x.kind) == std::mem::discriminant(&i.kind) && !matches!(i.kind, Kind::Island);
+        match merged.iter_mut().find(|x| same(x)) {
+            Some(x) => {
+                x.area += i.area;
+                x.lo = v3(x.lo.x.min(i.lo.x), x.lo.y.min(i.lo.y), x.lo.z.min(i.lo.z));
+                x.hi = v3(x.hi.x.max(i.hi.x), x.hi.y.max(i.hi.y), x.hi.z.max(i.hi.z));
+                x.height = x.height.min(i.height);
+                x.kind = match (&x.kind, &i.kind) {
+                    (Kind::Overhang { deg: a }, Kind::Overhang { deg: b }) => Kind::Overhang { deg: a.max(*b) },
+                    (Kind::Ledge { reach: a }, Kind::Ledge { reach: b }) => Kind::Ledge { reach: a.max(*b) },
+                    (Kind::Bridge { span: a }, Kind::Bridge { span: b }) => Kind::Bridge { span: a.max(*b) },
+                    (k, _) => k.clone(),
+                };
+            }
+            None => merged.push(i),
+        }
+    }
+    a.issues = merged;
+    a.issues.sort_by(|x, y| y.area.total_cmp(&x.area).then_with(|| x.face.cmp(&y.face)));
+    a
+}
+
+/// The area seen from above of the part of triangle `t` below height `h`.
+fn below_area(t: [Vec3; 3], h: f64) -> f64 {
+    let mut poly: Vec<Vec3> = Vec::with_capacity(4);
+    for k in 0..3 {
+        let (a, b) = (t[k], t[(k + 1) % 3]);
+        if a.z <= h {
+            poly.push(a);
+        }
+        if (a.z <= h) != (b.z <= h) {
+            let u = (h - a.z) / (b.z - a.z);
+            poly.push(a + (b - a) * u);
+        }
+    }
+    let n = poly.len();
+    if n < 3 {
+        return 0.0;
+    }
+    let twice: f64 = (0..n).map(|k| poly[k].x * poly[(k + 1) % n].y - poly[(k + 1) % n].x * poly[k].y).sum();
+    twice.abs() / 2.0
+}
+
+/// Points over a region (its vertices, edge middles and an even scatter inside each triangle),
+/// at most a few hundred.
+fn sample_points(region: &[usize], tris: &[[u32; 3]], q: &[Vec3], area: &[f64]) -> Vec<Vec3> {
+    let total: f64 = region.iter().map(|&i| area[i]).sum();
+    let step = (total / 300.0).sqrt().max(0.25);
+    let mut out = Vec::new();
+    for &i in region {
+        let [x, y, z] = tris[i].map(|v| q[v as usize]);
+        out.extend([x, y, z, (x + y) / 2.0, (y + z) / 2.0, (z + x) / 2.0, (x + y + z) / 3.0]);
+        let n = ((area[i].sqrt() / step).ceil() as usize).clamp(1, 24);
+        for a in 0..=n {
+            for b in 0..=(n - a) {
+                let (u, w) = (a as f64 / n as f64, b as f64 / n as f64);
+                out.push(x + (y - x) * u + (z - x) * w);
+            }
+        }
+        if out.len() > 1500 {
+            break;
+        }
+    }
+    out
+}
+
+fn closest_on_seg(p: Vec3, a: Vec3, b: Vec3) -> Vec3 {
+    let (p2, a2, b2) = (v3(p.x, p.y, 0.0), v3(a.x, a.y, 0.0), v3(b.x, b.y, 0.0));
+    let d = b2 - a2;
+    let l = d.length_sq();
+    let t = if l < 1e-18 { 0.0 } else { ((p2 - a2).dot(d) / l).clamp(0.0, 1.0) };
+    let c = a2 + d * t;
+    v3(c.x, c.y, p.z)
+}
+
+fn seg_dist(p: Vec3, a: Vec3, b: Vec3) -> f64 {
+    let c = closest_on_seg(p, a, b);
+    ((c.x - p.x).powi(2) + (c.y - p.y).powi(2)).sqrt()
+}
+
+/// Where a ray from `o` along `d` (in xy) crosses the segment a-b, if it does.
+fn ray_seg(o: Vec3, d: Vec3, a: Vec3, b: Vec3) -> Option<f64> {
+    let e = v3(b.x - a.x, b.y - a.y, 0.0);
+    let den = d.x * e.y - d.y * e.x;
+    if den.abs() < 1e-12 {
+        return None;
+    }
+    let w = v3(a.x - o.x, a.y - o.y, 0.0);
+    let t = (w.x * e.y - w.y * e.x) / den;
+    let u = (w.x * d.y - w.y * d.x) / den;
+    (t > 1e-6 && (-1e-9..=1.0 + 1e-9).contains(&u)).then_some(t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_part_of_a_triangle_below_a_height() {
+        // A right triangle 2 x 2 rising from z 0 at x 0 to z 1 at x 2: below z 0.5 is the
+        // strip x < 1, a trapezoid of area 2 - 0.5 = 1.5.
+        let t = [v3(0.0, 0.0, 0.0), v3(2.0, 0.0, 1.0), v3(0.0, 2.0, 0.0)];
+        assert!((below_area(t, 0.5) - 1.5).abs() < 1e-12);
+        assert!((below_area(t, 2.0) - 2.0).abs() < 1e-12);
+        assert_eq!(below_area(t, -1.0), 0.0);
+    }
+}

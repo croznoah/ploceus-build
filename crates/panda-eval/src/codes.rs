@@ -237,6 +237,15 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0661", "a texture's detail is finer than the printer draws: under two layers deep, or ridges and gaps under the nozzle's line width"),
     ("W0620", "`…` does not fit the printer's bed, even turned a quarter turn"),
     ("W0621", "a layer more than 80% of the nozzle: layers that thick do not bond"),
+    ("W0750", "a part, lying the way it prints, has an island that starts in mid-air (nothing under it, no wall to grow from)"),
+    ("W0751", "a part, lying the way it prints, has faces that overhang past 45 degrees or ledges over nothing: they need support"),
+    ("W0752", "a part, lying the way it prints, has a flat underside bridging further than its material spans"),
+    ("W0753", "a part, lying the way it prints, has a round hole lying level too big to bridge its top"),
+    ("W0754", "a part, lying the way it prints, stands on too small a foot for its height to stay stuck to the bed"),
+    ("W0755", "a sharp bottom edge on the bed flares out in the first layer (elephant foot) beside another part: the fit binds"),
+    ("W0756", "a fit hole opens on the bed, where the first layer squeezes into it (elephant foot)"),
+    ("W0757", "a fit hole in a part whose side is picked (`print: auto`) was sized for another way of lying: it prints the wrong size"),
+    ("W0758", "a teardrop or diamond hole in a part whose side is picked (`print: auto`) was pointed for lying as modelled: as it prints its point is not up"),
     ("W0640", "load case `…` has loads but nothing holding the parts still, so deflection and stress cannot be worked out"),
     ("W0680", "a spring asked to move further than it can: it goes solid, or its material sets"),
     ("W0681", "a living hinge that bends across the layers"),
@@ -249,6 +258,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0711", "a mechanism that locks: the driving joint cannot go through the range asked"),
     ("W0644", "a sharp inside corner where a loaded part's section steps concentrates stress (Kt): the fillet that brings it down"),
     // Added with the stable-references work.
+    ("E0750", "a fit that cannot be used: an unknown fit class, or a fit on a screw hole, head or flat, or with a `print:` shape"),
     ("E0545", "a face a feature is placed on was split by a later feature: pick one of its pieces"),
     // Added with the freeform work (walls of their own, blends between bodies, loft rails).
     ("E0550", "a shell's `with` names a face that has no wall (not on the part, opened, or 0 thick)"),
@@ -310,6 +320,10 @@ pub const CODES: &[(&str, &str)] = &[
     ("C0421", "cycle: a mechanism driven through its range without locking or collisions"),
     ("C0422", "holds_at: a jointed part stays where it is put"),
     ("C0423", "drive_time: how long a motor takes over a joint's range"),
+    ("C0108", "printable: each part prints lying as it is told, without support, islands or too long a bridge, and fits the bed"),
+    ("C0218", "overhang_area: the area that needs print support, lying the way the part prints"),
+    ("C0215", "printed_mass: a part's mass as printed, with walls and infill"),
+    ("C0216", "filament: the filament a part takes, as printed"),
     ("C0999", "a check whose measure has no code of its own yet"),
     // Facts: what the build measured, found or simulated.
     ("N0100", "checked: what the build tested, and what it did not"),
@@ -349,6 +363,9 @@ pub const CODES: &[(&str, &str)] = &[
     ("N0702", "water: basins on a wet part, where they spill and how they drain"),
     ("N0703", "balance: mass, centre of mass, inertia and gravity torque of parts on hinges"),
     ("N0705", "simulations: checks that could not be simulated"),
+    ("N0604", "print: how a part lies on the bed (as modelled, `print:` or `print: auto`), its size and bed contact there, and the supports, bridges and islands it needs"),
+    ("N0602", "material: each part's mass solid and as printed (walls and infill), and the filament it takes"),
+    ("N0603", "plates: the parts laid out on the printer's bed, when they take more than one plate"),
     ("N0999", "a fact without a code of its own yet"),
 ];
 

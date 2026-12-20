@@ -478,7 +478,15 @@ fn mechanisms_example_builds_clean() {
     let src = include_str!("../../../examples/mechanisms.panda");
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", shown(&m, src));
-    assert!(m.diags.is_empty(), "{}", shown(&m, src));
+    // The print analysis (printing work) says two true things about it as it prints, and
+    // nothing else may appear: the meshing gears' first layers flare into each other
+    // (elephant foot, W0755: their bottom edges cannot be chamfered yet, E0904), and the
+    // coil spring's wire overhangs (W0751: a printed coil needs support).
+    let mut got = codes(&m);
+    got.sort();
+    assert_eq!(got, ["W0751", "W0755", "W0755"], "{}", shown(&m, src));
+    assert!(m.diags.iter().filter(|d| d.code == "W0755").all(|d| d.message.contains("pinion") && d.message.contains("wheel")), "{}", shown(&m, src));
+    assert!(m.diags.iter().any(|d| d.code == "W0751" && d.message.contains("`spring`")), "{}", shown(&m, src));
     assert_eq!(check(&m, 0).0, Some(true), "{}", check(&m, 0).1);
     for start in ["gears:", "springs:", "hinges:", "infill:", "hardware: M3x12 socket screws into captive nuts"] {
         note(&m, start);

@@ -29,7 +29,13 @@ const RELS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 "#;
 
 pub fn write_3mf(parts: &[ThreeMfPart], out: &mut impl Write) -> io::Result<()> {
-    let model = model_xml(parts);
+    write_3mf_with(parts, &[], out)
+}
+
+/// The same, with each part's material named (`PETG`): in its base material's name, so a
+/// slicer shows it, and as the object's `panda:material` metadata.
+pub fn write_3mf_with(parts: &[ThreeMfPart], materials: &[&str], out: &mut impl Write) -> io::Result<()> {
+    let model = model_xml_with(parts, materials);
     let files: [(&str, &[u8]); 3] =
         [("[Content_Types].xml", CONTENT_TYPES.as_bytes()), ("_rels/.rels", RELS.as_bytes()), ("3D/3dmodel.model", model.as_bytes())];
     out.write_all(&zip(&files))
@@ -37,17 +43,33 @@ pub fn write_3mf(parts: &[ThreeMfPart], out: &mut impl Write) -> io::Result<()> 
 
 /// The 3D model part: base materials, one object per part, and a build item for each.
 pub fn model_xml(parts: &[ThreeMfPart]) -> String {
+    model_xml_with(parts, &[])
+}
+
+/// The 3D model part with each part's material (an empty list: none named).
+pub fn model_xml_with(parts: &[ThreeMfPart], materials: &[&str]) -> String {
     let mut s = String::new();
     s += "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
-    s += "<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n";
+    if materials.is_empty() {
+        s += "<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n";
+    } else {
+        s += "<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\" xmlns:panda=\"https://panda.build/3mf/2026\">\n";
+    }
     s += " <metadata name=\"Application\">Panda Build</metadata>\n <resources>\n  <basematerials id=\"1\">\n";
-    for p in parts {
+    for (k, p) in parts.iter().enumerate() {
         let [r, g, b] = p.colour.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
-        let _ = writeln!(s, "   <base name=\"{}\" displaycolor=\"#{r:02X}{g:02X}{b:02X}FF\"/>", xml(p.name));
+        let name = match materials.get(k) {
+            Some(m) => format!("{} {}", m, p.name),
+            None => p.name.to_string(),
+        };
+        let _ = writeln!(s, "   <base name=\"{}\" displaycolor=\"#{r:02X}{g:02X}{b:02X}FF\"/>", xml(&name));
     }
     s += "  </basematerials>\n";
     for (k, p) in parts.iter().enumerate() {
         let _ = writeln!(s, "  <object id=\"{}\" type=\"model\" name=\"{}\" pid=\"1\" pindex=\"{k}\">", k + 2, xml(p.name));
+        if let Some(m) = materials.get(k) {
+            let _ = writeln!(s, "   <metadatagroup>\n    <metadata name=\"panda:material\">{}</metadata>\n   </metadatagroup>", xml(m));
+        }
         s += "   <mesh>\n    <vertices>\n";
         for v in &p.mesh.positions {
             let _ = writeln!(s, "     <vertex x=\"{}\" y=\"{}\" z=\"{}\"/>", num(v.x), num(v.y), num(v.z));

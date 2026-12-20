@@ -382,8 +382,13 @@ impl Parser {
                     modifiers.push((key, Some(Ident { name: "+z".into(), span: axis.span })));
                     continue;
                 }
+                // `print: auto`: the side is picked for support, strength and bed contact.
+                if sign.is_empty() && axis.name == "auto" {
+                    modifiers.push((key, Some(Ident { name: "auto".into(), span: axis.span })));
+                    continue;
+                }
                 if sign.is_empty() || !matches!(axis.name.as_str(), "x" | "y" | "z") {
-                    return Err(Diag::error("E0108", format!("`print: {sign}{}` is not a side", axis.name), at.to(axis.span)).fix("`print: -y` (the -y side on the bed): one of +x, -x, +y, -y, +z, -z, or `flipped` (upside down)"));
+                    return Err(Diag::error("E0108", format!("`print: {sign}{}` is not a side", axis.name), at.to(axis.span)).fix("`print: -y` (the -y side on the bed): one of +x, -x, +y, -y, +z, -z, `flipped` (upside down), or `auto` (picked for support, strength and bed contact)"));
                 }
                 Some(Ident { name: format!("{sign}{}", axis.name), span: at.to(axis.span) })
             } else if self.eat_sym(":") || key.name == "material" {

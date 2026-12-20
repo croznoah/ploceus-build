@@ -1,0 +1,21 @@
+design shaft_bracket "A bracket for an 8 mm shaft, pushed sideways at the top, printed in PETG"
+
+// The shaft slides in its bore; the bracket screws down by its base; the load at the top
+// bends the upright, so it prints lying on its end with its layers along the upright.
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG, infill: 20 }
+
+param shaft = 8 in 5..12
+
+part bracket print: -x {
+  base    = box(50, 30, h: 6)
+  upright = add box(50, 10, h: 40) on base.top
+  bore    = cut hole(d: shaft, fit: slide) on upright.side(-y) at {z: 30} through
+  mounts  = cut hole(M4 clearance) on base.top at [{x: -18, y: 10}, {x: 18, y: 10}] through
+}
+
+fixed bracket.base.bottom
+load 30 N at bracket.upright.top toward -y
+
+check printable(bracket)
+check printed_mass(bracket) <= 25 g
+check overhang_area(bracket) <= 50

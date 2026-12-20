@@ -307,7 +307,12 @@ pub struct Gusset {
 /// The way up when `part` is printed: away from the side it lies on (`print: -y` lies on its
 /// -y side, so +y is up), +z unless the printer block says otherwise.
 pub fn print_up(part: &str) -> (Vec3, String) {
-    let side = crate::printer::current().side_of(part).to_string();
+    // `print: auto` is picked after the build: the holes are shaped lying as modelled, and
+    // the printing check says if the side it picks turns them (W0758).
+    let side = match crate::printer::current().side_of(part) {
+        "auto" => "-z".to_string(),
+        s => s.to_string(),
+    };
     let sign = if side.starts_with('-') { -1.0 } else { 1.0 };
     let axis = match side.trim_start_matches(['+', '-']) {
         "x" => Vec3::X,
