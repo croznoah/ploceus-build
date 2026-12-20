@@ -51,6 +51,8 @@ pub struct GearSpec {
     pub d: f64,
     pub rim: f64,
     pub back: f64,
+    /// A first-layer chamfer round the bottom outline (helical and spur gears; 0: none).
+    pub chamfer: f64,
 }
 
 impl GearSpec {
@@ -330,14 +332,18 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             if !(alpha > 10f64.to_radians() && alpha < 30f64.to_radians()) {
                 return Err(Fail::D(Diag::error("E0680", "`pressure` must be between 10 and 30 degrees", s).fix("20 is standard")));
             }
-            let mut g = GearSpec { kind: GearKind::Spur, teeth, m, alpha, helix: 0.0, h: 0.0, cone: 0.0, starts: 0, d: 0.0, rim: 0.0, back: 0.0 };
+            let mut g = GearSpec { kind: GearKind::Spur, teeth, m, alpha, helix: 0.0, h: 0.0, cone: 0.0, starts: 0, d: 0.0, rim: 0.0, back: 0.0, chamfer: 0.0 };
             match n {
                 "helical_gear" => {
                     g.kind = GearKind::Helical;
                     g.h = a.req_len("h", Some(2))?;
                     g.helix = angle_arg(a, "helix", None, s)?.unwrap_or(0.0);
-                    a.finish(&["teeth", "module", "h", "depth", "pressure", "helix"])?;
-                    if !(g.helix.abs() >= 1f64.to_radians() && g.helix.abs() <= 45f64.to_radians()) {
+                    g.chamfer = crate::gear_chamfer::arg(a, g.m, g.h, s)?;
+                    a.finish(&["teeth", "module", "h", "depth", "pressure", "helix", "chamfer"])?;
+                    if g.helix == 0.0 && g.chamfer > 0.0 {
+                        // A plain gear with its bottom outline chamfered.
+                        g.kind = GearKind::Spur;
+                    } else if !(g.helix.abs() >= 1f64.to_radians() && g.helix.abs() <= 45f64.to_radians()) {
                         return Err(Fail::D(Diag::error("E0681", format!("a helix angle of {} degrees: helical gears run between 1 and 45 degrees", t1(g.helix.to_degrees())), s).fix("`helix: 20 deg` (right hand) or `helix: -20 deg` (left hand); 0 is a plain `gear`")));
                     }
                 }
@@ -408,7 +414,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             let left = bool_arg(a, "left")?.unwrap_or(false);
             let alpha = angle_arg(a, "pressure", Some(20.0), s)?.unwrap();
             a.finish(&["module", "d", "l", "starts", "left", "pressure"])?;
-            let g = GearSpec { kind: GearKind::Worm, teeth: starts, m, alpha, helix: 0.0, h: l, cone: 0.0, starts, d, rim: 0.0, back: if left { -1.0 } else { 1.0 } };
+            let g = GearSpec { kind: GearKind::Worm, teeth: starts, m, alpha, helix: 0.0, h: l, cone: 0.0, starts, d, rim: 0.0, back: if left { -1.0 } else { 1.0 }, chamfer: 0.0 };
             let desc = gear_desc(&g);
             shape(MechSpec::Gear(g), Some(l), desc)
         }
@@ -584,14 +590,15 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
 }
 
 fn gear_desc(g: &GearSpec) -> String {
-    match g.kind {
+    let base = match g.kind {
         GearKind::Helical => format!("helical gear {} teeth m{} helix {} deg {} h{}", g.teeth, trim(g.m), t1(g.helix.abs().to_degrees()), if g.helix > 0.0 { "right" } else { "left" }, trim(g.h)),
         GearKind::Bevel => format!("bevel gear {} teeth m{} cone {} deg face {}", g.teeth, trim(g.m), t1(g.cone.to_degrees()), t1(g.h)),
         GearKind::Ring => format!("ring gear {} teeth m{} h{} (outside d{})", g.teeth, trim(g.m), trim(g.h), t1(g.rim)),
         GearKind::Rack => format!("rack {} teeth m{} h{}", g.teeth, trim(g.m), trim(g.h)),
         GearKind::Worm => format!("worm m{} d{} {} start{} {} l{}", trim(g.m), trim(g.d), g.starts, if g.starts == 1 { "" } else { "s" }, if g.back < 0.0 { "left" } else { "right" }, trim(g.h)),
         GearKind::Spur => format!("gear {} teeth m{}", g.teeth, trim(g.m)),
-    }
+    };
+    if g.chamfer > 0.0 { format!("{base}, bottom chamfered {}", trim(g.chamfer)) } else { base }
 }
 
 fn kernel_err(span: Span) -> impl Fn(panda_kernel::KernelError) -> Fail {
@@ -629,6 +636,9 @@ pub(crate) fn build(spec: &MechSpec, feature: &str, cutting: bool, span: Span) -
                     let form = ToothForm { z: g.teeth as f64, m: mt, alpha: at, add: g.m, ded: 1.25 * g.m };
                     let p = gearing::outline(g.teeth, &form).map_err(|e| err("E0680", e, span))?;
                     let twist = g.h * g.helix.tan() / g.rp();
+                    if g.chamfer > 0.0 {
+                        return gearing::chamfered(&Frame::WORLD, &p, g.h, twist, g.chamfer, feature).map_err(ke);
+                    }
                     gearing::helical(&Frame::WORLD, &p, g.h, twist, feature).map_err(ke)
                 }
                 GearKind::Bevel => gearing::bevel(&Frame::WORLD, g.teeth, g.m, g.alpha, g.cone, g.h, feature).map_err(ke),
@@ -1252,7 +1262,7 @@ fn spur_from_summary(s: &str) -> Option<GearSpec> {
         return None;
     }
     let m: f64 = w.next()?.strip_prefix('m')?.parse().ok()?;
-    Some(GearSpec { kind: GearKind::Spur, teeth, m, alpha: 20f64.to_radians(), helix: 0.0, h: 0.0, cone: 0.0, starts: 0, d: 0.0, rim: 0.0, back: 0.0 })
+    Some(GearSpec { kind: GearKind::Spur, teeth, m, alpha: 20f64.to_radians(), helix: 0.0, h: 0.0, cone: 0.0, starts: 0, d: 0.0, rim: 0.0, back: 0.0, chamfer: 0.0 })
 }
 
 fn hinge_facts(pm: &PartModel, r: &MechRec, hs: &HingeSpec, out: &mut Vec<String>, diags: &mut Vec<Diag>) {

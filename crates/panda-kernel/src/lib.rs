@@ -7,6 +7,8 @@ pub mod blend;
 mod blend_join;
 pub mod boolean;
 mod bulge;
+mod outline_bevel;
+mod glue;
 mod loftfit;
 pub mod spine;
 pub mod budget;

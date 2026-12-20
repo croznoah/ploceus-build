@@ -892,7 +892,7 @@ impl Ev {
                     }
                 }
             }
-            "gear" if a.has("helix") => crate::mech::call("helical_gear", &mut a, s)?,
+            "gear" if a.has("helix") || a.has("chamfer") => crate::mech::call("helical_gear", &mut a, s)?,
             _ if crate::mech::NAMES.contains(&n) => crate::mech::call(n, &mut a, s)?,
             _ if SHAPES.contains(&n) => {
                 if n == "polygon" {
@@ -1346,7 +1346,7 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         "revolve" => &["angle", "start"],
         "sphere" | "ball" => &["d", "r"],
         "dome" => &["d", "h", "depth"],
-        "gear" => &["teeth", "module", "h", "depth", "pressure"],
+        "gear" => &["teeth", "module", "h", "depth", "pressure", "helix", "chamfer"],
         "pocket" => &["inset", "depth", "r"],
         "fit" => &["clearance"],
         _ => &[],

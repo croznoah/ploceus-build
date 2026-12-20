@@ -2,7 +2,7 @@
 
 use crate::topo::{Body, FaceId};
 use crate::uvpoly::{FacePoly, face_loops, loops_contain};
-use panda_geom::{Frame, Surface, Vec2, Vec3, tol, v2};
+use panda_geom::{Curve, Frame, Surface, Vec2, Vec3, tol, v2, v3};
 
 /// A flat face as a placement target: frame at its area centroid with z along the outward
 /// normal (x/y as `Frame::from_normal`), and its extent in that frame's (x, y).
@@ -152,12 +152,56 @@ pub fn round_place(b: &Body, faces: &[FaceId]) -> Option<RoundPlace> {
 }
 
 /// Every crossing of the ray o + s d (s > 0) with the body's faces, nearest first.
+/// A box round a flat, cylindrical or conical face's boundary curves (lines by their ends,
+/// circles whole, splines by their control points): None for other faces, or a boundary
+/// curve of another kind.
+fn ruled_face_box(b: &Body, f: FaceId, s: &Surface) -> Option<(Vec3, Vec3)> {
+    if !matches!(s, Surface::Plane { .. } | Surface::Cylinder { .. } | Surface::Cone { .. }) {
+        return None;
+    }
+    let mut acc: Option<(Vec3, Vec3)> = None;
+    let mut add = |p: Vec3| acc = Some(acc.map_or((p, p), |(lo, hi): (Vec3, Vec3)| (lo.min(p), hi.max(p))));
+    for &l in &b.faces[f.ix()].loops {
+        for &c in &b.loops[l.ix()].coedges {
+            let e = &b.edges[b.coedges[c.ix()].edge.ix()];
+            match &e.curve {
+                Curve::Line { .. } => {
+                    add(e.curve.eval(e.t0));
+                    add(e.curve.eval(e.t1));
+                }
+                Curve::Circle { frame, radius } => {
+                    let r = v3(*radius, *radius, *radius);
+                    add(frame.origin - r);
+                    add(frame.origin + r);
+                }
+                Curve::Spline(sp) if sp.weights.iter().all(|&w| w > 0.0) => {
+                    for &q in &sp.ctrl {
+                        add(q);
+                    }
+                }
+                _ => return None,
+            }
+        }
+    }
+    acc
+}
+
 pub fn ray_hits(b: &Body, o: Vec3, d: Vec3) -> Vec<(f64, FaceId)> {
     let mut out = Vec::new();
     for fi in 0..b.faces.len() {
         let f = FaceId(fi as u32);
         let s = b.surface_of(f).clone();
-        let hits = crate::intersect::ray_surface(o, d, &s);
+        let mut hits = crate::intersect::ray_surface(o, d, &s);
+        // A flat, cylindrical or conical face lies inside its boundary's box (each of its
+        // points is on a ruling that leaves the face across the boundary both ways): hits
+        // outside that box miss without sampling the face's loops.
+        if let Some((lo, hi)) = ruled_face_box(b, f, &s) {
+            hits.retain(|&t| {
+                let p = o + d * t;
+                let m = 1e-5;
+                p.x >= lo.x - m && p.x <= hi.x + m && p.y >= lo.y - m && p.y <= hi.y + m && p.z >= lo.z - m && p.z <= hi.z + m
+            });
+        }
         if hits.iter().all(|&t| t <= tol::LINEAR) {
             continue;
         }

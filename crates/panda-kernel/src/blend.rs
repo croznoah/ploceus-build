@@ -454,6 +454,13 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
         return blend_pass(b, edges, kind, size, feature);
     }
     let size = size.start;
+    // A chamfer round a flat face's whole outline that turns sharp corners beside curved walls
+    // (a gear's bottom edges): one ruled loft (`outline_bevel`).
+    if kind == BlendKind::Chamfer
+        && let Some(r) = crate::outline_bevel::bevel(b, edges, size, feature)
+    {
+        return r;
+    }
     // An edge that runs into the sharp crease where two earlier blends meet (the mitre of a
     // rounded outline): its round runs on through them (below), unless the edge is curved,
     // when the crease would stand proud at its end.

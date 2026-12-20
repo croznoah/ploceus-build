@@ -1,0 +1,82 @@
+//! Gears chamfered for the first layer (E0904's gap): `gear(…, chamfer: 0.4)` builds the
+//! bottom outline's chamfer with the gear, W0755 on a gear names it, and the edge-by-edge
+//! `chamfer edges(g.bottom, g)` builds too.
+
+use panda_eval::{Model, digest, evaluate};
+use std::time::Instant;
+
+fn codes(m: &Model) -> Vec<&'static str> {
+    m.diags.iter().map(|d| d.code).collect()
+}
+fn volume(m: &Model, part: &str) -> f64 {
+    let p = m.parts.iter().find(|p| p.name == part).expect("part");
+    panda_kernel::mass_props(p.body.as_ref().expect("body")).volume
+}
+
+#[test]
+fn a_chamfered_gear_builds_valid_and_prints_without_support() {
+    for gear in ["gear(teeth: 20, module: 2, h: 8, chamfer: 0.4)", "gear(teeth: 24, module: 1.5, h: 6, helix: 20 deg, chamfer: 0.3)", "gear(teeth: 30, module: 2, h: 8, helix: -15 deg, chamfer: 0.4)"] {
+        let src = format!("printer {{ material: PETG }}\npart p {{\n  g = {gear}\n}}\n");
+        let plain = src.replace(", chamfer: 0.4", "").replace(", chamfer: 0.3", "");
+        let t = Instant::now();
+        let m = evaluate(&src);
+        let ms = t.elapsed().as_millis();
+        assert_eq!(m.errors(), 0, "{}", digest(&m, &src, "t.panda"));
+        assert!(codes(&m).is_empty(), "{}", digest(&m, &src, "t.panda"));
+        let p = &m.parts[0];
+        assert!(p.features[0].summary.contains("bottom chamfered"), "{}", p.features[0].summary);
+        let v = panda_kernel::validate(p.body.as_ref().unwrap());
+        assert!(v.problems.is_empty(), "{gear}: {:?}", v.problems);
+        // The chamfer takes about the outline's length times c²/2 (a few mm³).
+        let cut = volume(&evaluate(&plain), "p") - volume(&m, "p");
+        assert!(cut > 5.0 && cut < 40.0, "{gear}: took {cut} mm³");
+        assert!(ms < 8000, "{gear}: {ms} ms");
+    }
+}
+
+#[test]
+fn a_chamfer_too_big_for_the_teeth_is_refused_with_one_that_builds() {
+    let src = "part p {\n  g = gear(teeth: 20, module: 2, h: 8, chamfer: 1.5)\n}\n";
+    let m = evaluate(src);
+    let d = m.diags.iter().find(|d| d.code == "E0680").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.panda")));
+    let fix = d.fix.clone().unwrap();
+    let arg = fix.split('`').nth(1).unwrap();
+    let fixed = src.replace("chamfer: 1.5", arg);
+    let m = evaluate(&fixed);
+    assert_eq!(m.errors(), 0, "{}", digest(&m, &fixed, "t.panda"));
+}
+
+#[test]
+fn meshing_gears_on_the_bed_are_told_to_chamfer_and_the_fix_clears_it() {
+    let src = "printer { material: PETG }\npart a {\n  g = gear(teeth: 20, module: 2, h: 8, helix: 15 deg)\n}\npart b {\n  g = gear(teeth: 30, module: 2, h: 8, helix: -15 deg) at {x: 51.76, y: 0, z: 0} spin 6\n}\n";
+    let m = evaluate(src);
+    let w: Vec<_> = m.diags.iter().filter(|d| d.code == "W0755").collect();
+    assert!(!w.is_empty(), "{}", digest(&m, src, "t.panda"));
+    let fix = w[0].fix.clone().unwrap();
+    assert!(fix.contains("add `chamfer: 0.4` to `g = gear(…)`"), "{fix}");
+    let fixed = src.replace("helix: 15 deg)", "helix: 15 deg, chamfer: 0.4)").replace("helix: -15 deg)", "helix: -15 deg, chamfer: 0.4)");
+    let m = evaluate(&fixed);
+    assert_eq!(m.errors(), 0, "{}", digest(&m, &fixed, "t.panda"));
+    assert!(!codes(&m).contains(&"W0755"), "{}", digest(&m, &fixed, "t.panda"));
+}
+
+#[test]
+fn a_spur_gear_bottom_chamfered_edge_by_edge_builds() {
+    let src = "part p {\n  g = gear(teeth: 20, module: 2, h: 8)\n  foot = chamfer edges(g.bottom, g) 0.4\n}\n";
+    let t = Instant::now();
+    let m = evaluate(src);
+    let ms = t.elapsed().as_millis();
+    assert_eq!(m.errors(), 0, "{}", digest(&m, src, "t.panda"));
+    assert!(!codes(&m).contains(&"E0904"), "{}", digest(&m, src, "t.panda"));
+    let v = panda_kernel::validate(m.parts[0].body.as_ref().unwrap());
+    assert!(v.problems.is_empty(), "{:?}", v.problems);
+    // About the outline's length L times c²/2 (Steiner; the corners move it a little). L from
+    // the plain prism: its sides' area is L h.
+    let plain = evaluate("part p {\n  g = gear(teeth: 20, module: 2, h: 8)\n}\n");
+    let mp = panda_kernel::mass_props(plain.parts[0].body.as_ref().unwrap());
+    let len = (mp.area - 2.0 * mp.volume / 8.0) / 8.0;
+    let cut = mp.volume - volume(&m, "p");
+    let want = len * 0.4 * 0.4 / 2.0;
+    assert!((cut - want).abs() < 0.1 * want, "took {cut} mm³, L c²/2 = {want}");
+    assert!(ms < 8000, "{ms} ms");
+}

@@ -56,6 +56,7 @@ mod order;
 mod stackup;
 // Assemblies: seats, screw pins, snap hooks, plugs turning corners.
 mod seat;
+mod gear_chamfer;
 mod snaps;
 mod screwpins;
 mod hover;

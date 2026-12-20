@@ -5,16 +5,17 @@ printer { nozzle: 0.4 mm, layer: 0.2 mm, clearance: 0.3 mm, material: PETG }
 // A helical pair on parallel shafts: opposite hands, centres m(z1 + z2)/2 / cos(helix) apart,
 // the second turned half a tooth so a tooth meets a space.
 part pinion {
-  g = gear(teeth: 20, module: 2, h: 8, helix: 15 deg)
+  g = gear(teeth: 20, module: 2, h: 8, helix: 15 deg, chamfer: 0.4)
 }
 part wheel {
-  g = gear(teeth: 30, module: 2, h: 8, helix: -15 deg) at {x: 51.76, y: 0, z: 0} spin 6
+  g = gear(teeth: 30, module: 2, h: 8, helix: -15 deg, chamfer: 0.4) at {x: 51.76, y: 0, z: 0} spin 6
 }
 check meshes(pinion.g, wheel.g)
 
-// A return spring sized by the material; the note gives its rate and safe travel.
+// A return spring sized by the material; the note gives its rate and safe travel. A zig-zag
+// strip prints flat with nothing overhanging (a printed coil's wire needs support under it).
 part spring {
-  sp = spring(d: 12, wire: 1.6, turns: 5, l: 24, travel: 4) at {x: 0, y: 50, z: 0}
+  sp = flat_spring(l: 24, w: 16, t: 1.2, h: 6, legs: 6, travel: 4) at {x: 0, y: 50, z: 0}
 }
 
 // A lid folding on a living hinge: the strip is two layers, its length from the material.

@@ -1,0 +1,540 @@
+//! A chamfer round the whole outline of a flat face whose side walls stand square to it (the
+//! bottom of a gear or any prism on the bed), built as one ruled loft instead of one tool per
+//! edge.
+//!
+//! The setback line on the flat face is the outline offset into the face by the size (lines
+//! stay lines, arcs stay arcs about the same centre; neighbours are run on or cut back to where
+//! they meet, at outside and inside corners alike). The setback line on the walls is where the
+//! walls cross the plane the size in from the face (imprinted, so it is the walls' own curve
+//! even on a helical gear's twisted flanks). Each pair of setback lines bounds one ruled face
+//! (a plane between straight sides, a cone between round ones of the same angle); the faces of
+//! neighbouring edges meet in the straight line from the inner corner to the outline's corner.
+//!
+//! This is what the edge-by-edge blend cannot build where an outline turns a sharp corner
+//! between curved walls (a gear's flank meeting its tip or root): there the two edges' cones
+//! meet in a crease that is no plane. It is used only there; elsewhere the edge-by-edge blend
+//! gives the same faces.
+
+use crate::KernelError;
+use crate::boolean::{BoolOp, boolean};
+use crate::profile::{Profile, ProfileLoop, Seg};
+use crate::sweep::{SweepNames, loft};
+use crate::topo::{Body, CoedgeId, EdgeId, FaceId, LoopId};
+use panda_geom::{Curve, Frame, SplineCurve, Surface, Vec2, Vec3, v2, v3};
+use std::f64::consts::{PI, TAU};
+use std::sync::Arc;
+
+/// The loops of one flat face that `edges` take whole, if every edge is in one of them.
+fn whole_loops(b: &Body, edges: &[EdgeId]) -> Option<(FaceId, Vec<LoopId>)> {
+    let e0 = *edges.first()?;
+    for f in b.edge_faces(e0) {
+        if !matches!(b.surface_of(f), Surface::Plane { .. }) {
+            continue;
+        }
+        let mut loops = Vec::new();
+        let mut covered = 0;
+        let mut whole = true;
+        for &l in &b.faces[f.ix()].loops {
+            let es: Vec<EdgeId> = b.loops[l.ix()].coedges.iter().map(|&c| b.coedges[c.ix()].edge).collect();
+            let picked = es.iter().filter(|e| edges.contains(e)).count();
+            if picked == 0 {
+                continue;
+            }
+            whole &= picked == es.len();
+            covered += picked;
+            loops.push(l);
+        }
+        if !whole {
+            continue;
+        }
+        if covered == edges.len() && !loops.is_empty() {
+            return Some((f, loops));
+        }
+    }
+    None
+}
+
+/// The face across `e` from `f`.
+fn other_face(b: &Body, e: EdgeId, f: FaceId) -> Option<FaceId> {
+    let fs = b.edge_faces(e);
+    (fs.len() == 2).then(|| if fs[0] == f { fs[1] } else { fs[0] })
+}
+
+/// One coedge as a segment in `fr`'s (x, y), in its traversal direction.
+fn seg_of(b: &Body, c: CoedgeId, fr: &Frame) -> Option<Seg> {
+    let ce = &b.coedges[c.ix()];
+    let e = &b.edges[ce.edge.ix()];
+    if (0..=16).any(|k| fr.to_local(e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 16.0)).z.abs() > 1e-7) {
+        return None;
+    }
+    edge_seg(&e.curve, e.t0, e.t1, ce.forward, fr).map(recognised)
+}
+
+/// A spline segment that is exactly a line or a circular arc (a swept outline's cap carries
+/// its lines and arcs as rational splines) as that line or arc; anything else as it is.
+fn recognised(s: Seg) -> Seg {
+    let Seg::Spline { role, .. } = &s else { return s };
+    let pts = s.sample(24);
+    let (a, b) = (pts[0], pts[24]);
+    let chord = a.distance(b);
+    if chord < 1e-9 {
+        return s;
+    }
+    let ab = (b - a) * (1.0 / chord);
+    if pts.iter().all(|p| (*p - a).cross(ab).abs() < 1e-9) {
+        return Seg::Line { a, b, role: role.clone() };
+    }
+    // The circle through the ends and the middle.
+    let m = pts[12];
+    let (d1, d2) = (m - a, b - a);
+    let den = 2.0 * d1.cross(d2);
+    if den.abs() < 1e-12 {
+        return s;
+    }
+    let (l1, l2) = (d1.dot(d1), d2.dot(d2));
+    let c = a + v2(d2.y * l1 - d1.y * l2, d1.x * l2 - d2.x * l1) * (1.0 / den);
+    let r = c.distance(a);
+    if pts.iter().any(|p| (p.distance(c) - r).abs() > 1e-9) {
+        return s;
+    }
+    let ang = |p: Vec2| (p - c).y.atan2((p - c).x);
+    // Turning the way the samples go: sum the small turns.
+    let sweep: f64 = pts.windows(2).map(|w| (ang(w[1]) - ang(w[0]) + PI).rem_euclid(TAU) - PI).sum();
+    Seg::Arc { c, r, a0: ang(a), sweep, role: role.clone() }
+}
+
+/// Unit direction of travel at the start (`end` false) or end of a segment.
+fn heading(s: &Seg, end: bool) -> Vec2 {
+    match s {
+        Seg::Line { a, b, .. } => (*b - *a) * (1.0 / a.distance(*b).max(1e-300)),
+        Seg::Arc { a0, sweep, .. } => {
+            let t = if end { a0 + sweep } else { *a0 };
+            v2(-t.sin(), t.cos()) * sweep.signum()
+        }
+        Seg::Spline { curve, t0, t1, .. } => {
+            let t = if end { *t1 } else { *t0 };
+            let d = curve.deriv(t) * (t1 - t0).signum();
+            let l = (d.x * d.x + d.y * d.y).sqrt().max(1e-300);
+            v2(d.x / l, d.y / l)
+        }
+    }
+}
+
+/// The right-hand normal of a direction (the material's side: see `bevel`).
+fn right(d: Vec2) -> Vec2 {
+    v2(d.y, -d.x)
+}
+
+/// A segment's offset by `s` to its right, as the full line or circle it lies on.
+#[derive(Clone, Copy, Debug)]
+enum Carrier {
+    Line { p: Vec2, d: Vec2 },
+    Circle { c: Vec2, r: f64 },
+}
+
+fn carrier(seg: &Seg, s: f64) -> Option<Carrier> {
+    match seg {
+        Seg::Line { a, .. } => {
+            let d = heading(seg, false);
+            Some(Carrier::Line { p: *a + right(d) * s, d })
+        }
+        Seg::Arc { c, r, sweep, .. } => {
+            // Counter-clockwise, the right is away from the centre.
+            let r2 = if *sweep > 0.0 { r + s } else { r - s };
+            (r2 > 1e-6).then_some(Carrier::Circle { c: *c, r: r2 })
+        }
+        Seg::Spline { .. } => None,
+    }
+}
+
+/// Where two carriers meet, nearest to `near`.
+fn meet(a: Carrier, b: Carrier, near: Vec2) -> Option<Vec2> {
+    let line_circle = |p: Vec2, d: Vec2, c: Vec2, r: f64| -> Vec<Vec2> {
+        let f = p - c;
+        let bq = f.dot(d);
+        let disc = bq * bq - (f.dot(f) - r * r);
+        if disc < -1e-12 {
+            return Vec::new();
+        }
+        let h = disc.max(0.0).sqrt();
+        vec![p + d * (-bq - h), p + d * (-bq + h)]
+    };
+    let pts: Vec<Vec2> = match (a, b) {
+        (Carrier::Line { p: p1, d: d1 }, Carrier::Line { p: p2, d: d2 }) => {
+            let den = d1.cross(d2);
+            if den.abs() < 1e-12 {
+                return None;
+            }
+            let t = (p2 - p1).cross(d2) / den;
+            vec![p1 + d1 * t]
+        }
+        (Carrier::Line { p, d }, Carrier::Circle { c, r }) | (Carrier::Circle { c, r }, Carrier::Line { p, d }) => line_circle(p, d, c, r),
+        (Carrier::Circle { c: c1, r: r1 }, Carrier::Circle { c: c2, r: r2 }) => {
+            let dc = c2 - c1;
+            let l = dc.length();
+            if l < 1e-12 {
+                return None;
+            }
+            let x = (l * l + r1 * r1 - r2 * r2) / (2.0 * l);
+            let h2 = r1 * r1 - x * x;
+            if h2 < -1e-12 {
+                return Vec::new().into_iter().next();
+            }
+            let h = h2.max(0.0).sqrt();
+            let u = dc * (1.0 / l);
+            let m = c1 + u * x;
+            vec![m + v2(-u.y, u.x) * h, m - v2(-u.y, u.x) * h]
+        }
+    };
+    pts.into_iter().min_by(|p, q| p.distance(near).total_cmp(&q.distance(near)))
+}
+
+/// A segment cut to run from `p0` to `p1` on its carrier, turning the same way it did. None if
+/// it would turn back or vanish.
+fn trimmed(seg: &Seg, car: Carrier, p0: Vec2, p1: Vec2) -> Option<Seg> {
+    let role = seg.role().to_string();
+    match (seg, car) {
+        (Seg::Line { a, b, .. }, Carrier::Line { .. }) => ((p1 - p0).dot(*b - *a) > 1e-9).then(|| Seg::Line { a: p0, b: p1, role }),
+        (Seg::Arc { sweep, .. }, Carrier::Circle { c, r }) => {
+            let a0 = (p0 - c).y.atan2((p0 - c).x);
+            let a1 = (p1 - c).y.atan2((p1 - c).x);
+            let mut sw = (a1 - a0).rem_euclid(TAU);
+            if *sweep < 0.0 {
+                sw -= TAU;
+            }
+            if sw.abs() < 1e-9 || sw.abs() > TAU - 1e-9 || (sw - sweep).abs() > PI / 2.0 {
+                return None;
+            }
+            Some(Seg::Arc { c, r, a0, sweep: sw, role })
+        }
+        _ => None,
+    }
+}
+
+/// The loop offset by `s` to the right of travel, neighbours meeting where their offsets
+/// cross. A loop of one full circle is a circle. None where a segment would vanish or turn
+/// back, or the offset loop crosses itself.
+pub(crate) fn offset_loop(segs: &[Seg], s: f64) -> Option<Vec<Seg>> {
+    let n = segs.len();
+    if n == 1 {
+        let Seg::Arc { c, r, a0, sweep, role } = &segs[0] else { return None };
+        let r2 = if *sweep > 0.0 { r + s } else { r - s };
+        return (r2 > 1e-6).then(|| vec![Seg::Arc { c: *c, r: r2, a0: *a0, sweep: *sweep, role: role.clone() }]);
+    }
+    let cars: Vec<Carrier> = segs.iter().map(|g| carrier(g, s)).collect::<Option<_>>()?;
+    // Corner k: between segment k-1's end and segment k's start.
+    let mut joins = Vec::with_capacity(n);
+    for k in 0..n {
+        let (pa, pb) = (&segs[(k + n - 1) % n], &segs[k]);
+        let v = pb.start();
+        let (ha, hb) = (heading(pa, true), heading(pb, false));
+        let j = if ha.cross(hb).abs() < 1e-9 && ha.dot(hb) > 0.0 {
+            // Running on smoothly: both offsets pass through the same point.
+            v + right(hb) * s
+        } else {
+            let j = meet(cars[(k + n - 1) % n], cars[k], v)?;
+            // An offset corner further off than the outline's own turning allows is a miss.
+            if j.distance(v) > 50.0 * s {
+                return None;
+            }
+            j
+        };
+        joins.push(j);
+    }
+    let out: Vec<Seg> = (0..n).map(|k| trimmed(&segs[k], cars[k], joins[k], joins[(k + 1) % n])).collect::<Option<_>>()?;
+    // No two segments that are not neighbours may cross.
+    let pts: Vec<Vec<Vec2>> = out.iter().map(|g| g.sample(8)).collect();
+    let boxes: Vec<(Vec2, Vec2)> = pts
+        .iter()
+        .map(|p| p.iter().fold((v2(f64::INFINITY, f64::INFINITY), v2(f64::NEG_INFINITY, f64::NEG_INFINITY)), |(lo, hi), q| (v2(lo.x.min(q.x), lo.y.min(q.y)), v2(hi.x.max(q.x), hi.y.max(q.y)))))
+        .collect();
+    let cross = |a0: Vec2, a1: Vec2, b0: Vec2, b1: Vec2| {
+        let d1 = (a1 - a0).cross(b0 - a0) * (a1 - a0).cross(b1 - a0);
+        let d2 = (b1 - b0).cross(a0 - b0) * (b1 - b0).cross(a1 - b0);
+        d1 < 0.0 && d2 < 0.0
+    };
+    for i in 0..n {
+        for j in i + 2..n {
+            if i == 0 && j == n - 1 {
+                continue;
+            }
+            let (a, b) = (boxes[i], boxes[j]);
+            if a.1.x < b.0.x || b.1.x < a.0.x || a.1.y < b.0.y || b.1.y < a.0.y {
+                continue;
+            }
+            for w in pts[i].windows(2) {
+                for x in pts[j].windows(2) {
+                    if cross(w[0], w[1], x[0], x[1]) {
+                        return None;
+                    }
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Is the outline worth this path: does it turn a sharp corner next to a curved wall?
+fn sharp_by_curved(b: &Body, f: FaceId, l: LoopId) -> bool {
+    let cs = &b.loops[l.ix()].coedges;
+    let n = cs.len();
+    (0..n).any(|k| {
+        let (ca, cb) = (cs[(k + n - 1) % n], cs[k]);
+        let (ea, eb) = (b.coedges[ca.ix()].edge, b.coedges[cb.ix()].edge);
+        let (Some(wa), Some(wb)) = (other_face(b, ea, f), other_face(b, eb, f)) else { return false };
+        let curved = !matches!(b.surface_of(wa), Surface::Plane { .. }) || !matches!(b.surface_of(wb), Surface::Plane { .. });
+        if !curved {
+            return false;
+        }
+        let v = b.coedge_start(cb);
+        // The edge between the two walls at the corner, if sharp.
+        (0..b.edges.len() as u32).map(EdgeId).any(|o| {
+            let oe = &b.edges[o.ix()];
+            (oe.start == v || oe.end == v) && o != ea && o != eb && {
+                let fs = b.edge_faces(o);
+                fs.contains(&wa) && fs.contains(&wb) && wa != wb && !crate::blend::edge_is_smooth(b, o)
+            }
+        })
+    })
+}
+
+/// The chamfer of `size` round every loop of one flat face that `edges` take whole, where an
+/// outline turns a sharp corner beside a curved wall (else None: the edge-by-edge blend builds
+/// it). Some(Err) where this way does not build either.
+pub fn bevel(b: &Body, edges: &[EdgeId], size: f64, feature: &str) -> Option<Result<Body, KernelError>> {
+    let (f, loops) = whole_loops(b, edges)?;
+    if !loops.iter().any(|&l| sharp_by_curved(b, f, l)) {
+        return None;
+    }
+    Some(build(b, f, &loops, size, feature))
+}
+
+fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str) -> Result<Body, KernelError> {
+    let refuse = |why: &str| KernelError::new(format!("a chamfer of {s} mm round this outline is not built: {why}"));
+    let Surface::Plane { frame: pf } = b.surface_of(f) else { return Err(refuse("its face is not flat")) };
+    if loops.len() != b.faces[f.ix()].loops.len() {
+        return Err(refuse("only some of the face's outlines are picked (pick them all: `edges(<face>, <feature>)`)"));
+    }
+    let out_n = pf.z * if b.faces[f.ix()].sense { 1.0 } else { -1.0 };
+    // The frame the bevel is built in: on the face, z into the part. The face's loops run
+    // counter-clockwise about its outward normal, so clockwise here: the face (the
+    // material) lies to the right of travel, for holes as for the outer loop.
+    let fr = Frame::new(pf.origin, -out_n, pf.x);
+    let deep = Frame { origin: fr.origin + fr.z * s, ..fr };
+    let depth_of = |p: Vec3| (p - fr.origin).dot(fr.z);
+    // The walls must stand about square to the face, and nothing else of the part may reach
+    // nearer the face than the size (the band the size deep is the walls alone).
+    let mut walls: Vec<FaceId> = Vec::new();
+    for &l in loops {
+        for &c in &b.loops[l.ix()].coedges {
+            let e = b.coedges[c.ix()].edge;
+            let Some(w) = other_face(b, e, f) else { return Err(refuse("an edge of it is not between two faces")) };
+            let ed = &b.edges[e.ix()];
+            let p = ed.curve.eval(0.5 * (ed.t0 + ed.t1));
+            let uv = b.surface_of(w).project(p);
+            if b.face_normal(w, uv.x, uv.y).dot(out_n).abs() > 0.5 {
+                return Err(refuse("a side wall leans too far from square to the face"));
+            }
+            walls.push(w);
+        }
+    }
+    for i in 0..b.faces.len() {
+        let g = FaceId(i as u32);
+        if g == f || walls.contains(&g) {
+            continue;
+        }
+        let near = b.faces[i].loops.iter().flat_map(|&l| &b.loops[l.ix()].coedges).any(|&c| {
+            let e = &b.edges[b.coedges[c.ix()].edge.ix()];
+            (0..=8).any(|k| depth_of(e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 8.0)) < s - 1e-6)
+        }) || b.bulge_bounds(g).is_some_and(|(lo, hi)| {
+            let corners = [lo, hi, v3(lo.x, lo.y, hi.z), v3(lo.x, hi.y, lo.z), v3(hi.x, lo.y, lo.z), v3(hi.x, hi.y, lo.z), v3(hi.x, lo.y, hi.z), v3(lo.x, hi.y, hi.z)];
+            corners.iter().map(|&p| depth_of(p)).fold(f64::INFINITY, f64::min) < s - 1e-6
+        });
+        if near {
+            return Err(refuse(&format!("{} comes within the size of the face (chamfer before adding it, or use a smaller size)", b.faces[i].tag)));
+        }
+    }
+    // The part from the size in: cut on the plane there.
+    let (lo, hi) = b.bounds().ok_or_else(|| refuse("the part is empty"))?;
+    let span = (hi - lo).length() + 10.0;
+    let names = crate::extrude::ExtrudeNames { feature: "__bevel", top: "top", bottom: "cut" };
+    let above = crate::extrude::extrude(&deep, &Profile::rect(2.0 * span, 2.0 * span), 2.0 * span, &names)?;
+    let upper = boolean(b, &above, BoolOp::Intersect)?;
+    let cut_face = (0..upper.faces.len()).map(|i| FaceId(i as u32)).find(|&g| upper.faces[g.ix()].tag.feature == "__bevel").ok_or_else(|| refuse("the cut the size in left no face"))?;
+    let on_cut: Vec<EdgeId> = upper.faces[cut_face.ix()].loops.iter().flat_map(|&l| upper.loops[l.ix()].coedges.iter().map(|&c| upper.coedges[c.ix()].edge)).collect();
+    let mut inner = Profile { outer: ProfileLoop { segs: vec![] }, holes: vec![] };
+    let mut walls_at = Profile { outer: ProfileLoop { segs: vec![] }, holes: vec![] };
+    let mut index = 0usize;
+    for (li, &l) in loops.iter().enumerate() {
+        let cs = &b.loops[l.ix()].coedges;
+        let n = cs.len();
+        let tag = |k: usize| format!("bevel{}", index + k);
+        let segs: Vec<Seg> = cs.iter().map(|&c| seg_of(b, c, &fr)).collect::<Option<_>>().ok_or_else(|| refuse("an edge of it is not a line or an arc in the face"))?;
+        let off = offset_loop(&segs, s).ok_or_else(|| refuse("the setback outline would cross itself or lose a side (a detail narrower than twice the size)"))?;
+        let off: Vec<Seg> = off.into_iter().enumerate().map(|(k, g)| with_role(g, tag(k))).collect();
+        // Where each corner's wall edge crosses the plane.
+        let mut corner_at: Vec<Vec3> = Vec::with_capacity(n);
+        for &c in cs {
+            let v = b.coedge_start(c);
+            let p = b.vertices[v.ix()].point;
+            let up = (0..b.edges.len() as u32).map(EdgeId).find(|&o| {
+                let oe = &b.edges[o.ix()];
+                (oe.start == v || oe.end == v) && !b.edge_faces(o).contains(&f) && oe.start != oe.end
+            });
+            let q = match up {
+                Some(o) => {
+                    let oe = &b.edges[o.ix()];
+                    let (from, to) = if oe.start == v { (oe.t0, oe.t1) } else { (oe.t1, oe.t0) };
+                    let depth = |t: f64| depth_of(oe.curve.eval(t)) - s;
+                    if depth(to) < 0.0 {
+                        return Err(refuse("a wall is lower than the size"));
+                    }
+                    let (mut a, mut z) = (from, to);
+                    for _ in 0..200 {
+                        let m = 0.5 * (a + z);
+                        if depth(m) < 0.0 {
+                            a = m;
+                        } else {
+                            z = m;
+                        }
+                    }
+                    oe.curve.eval(0.5 * (a + z))
+                }
+                None if n == 1 => p + fr.z * s,
+                None => return Err(refuse("a corner of it has no wall edge")),
+            };
+            corner_at.push(q);
+        }
+        let mut at: Vec<Seg> = Vec::with_capacity(n);
+        for k in 0..n {
+            let (q0, q1) = (corner_at[k], corner_at[(k + 1) % n]);
+            let found = on_cut.iter().find_map(|&e| {
+                let ed = &upper.edges[e.ix()];
+                let (a, z) = (upper.vertices[ed.start.ix()].point, upper.vertices[ed.end.ix()].point);
+                if n == 1 {
+                    return (ed.start == ed.end && a.distance(q0) < 1e-5).then_some((e, true));
+                }
+                if a.distance(q0) < 1e-5 && z.distance(q1) < 1e-5 {
+                    Some((e, true))
+                } else if z.distance(q0) < 1e-5 && a.distance(q1) < 1e-5 {
+                    Some((e, false))
+                } else {
+                    None
+                }
+            });
+            let Some((e, fwd)) = found else { return Err(refuse("the walls' line the size in could not be traced")) };
+            let ed = &upper.edges[e.ix()];
+            let seg = edge_seg(&ed.curve, ed.t0, ed.t1, fwd, &deep).ok_or_else(|| refuse("a wall's line the size in is not a line, arc or spline in the plane"))?;
+            at.push(with_role(seg, tag(k)));
+        }
+        index += n;
+        if li == 0 && b.faces[f.ix()].loops.first() == Some(&l) {
+            inner.outer = ProfileLoop { segs: off };
+            walls_at.outer = ProfileLoop { segs: at };
+        } else {
+            inner.holes.push(ProfileLoop { segs: off });
+            walls_at.holes.push(ProfileLoop { segs: at });
+        }
+    }
+    if inner.outer.segs.is_empty() {
+        return Err(refuse("the face's outer outline is not picked"));
+    }
+    // The line the size in drafted out to the face at 45 degrees: planes and cones square to
+    // the outline, as the chamfer's faces are (a ruled loft from the set-back outline leans
+    // further where a corner's two sides set back by different spans). A loft where the
+    // draft does not build.
+    let dnames = crate::extrude::ExtrudeNames { feature, top: "bevel_top", bottom: "bevel_floor" };
+    let taper = match crate::draft::extrude_drafted(&fr, &walls_at, s, -1.0, s, &dnames) {
+        Ok(t) => t,
+        Err(_) => loft(&[(inner, fr), (walls_at, deep)], false, &SweepNames { feature, start: "bevel_floor", end: "bevel_top" })?,
+    };
+    // The taper meets the part above only along the line the size in, which both have as
+    // edges: its faces and the walls (and the cut) are not intersected.
+    let deep_plane = upper.surface_of(cut_face).clone();
+    let mut touching: Vec<(Surface, Surface)> = Vec::new();
+    let upper_walls: Vec<([Vec3; 3], Surface)> = on_cut
+        .iter()
+        .filter_map(|&e| {
+            let g = upper.edge_faces(e).into_iter().find(|&g| g != cut_face)?;
+            let ed = &upper.edges[e.ix()];
+            Some(([ed.curve.eval(ed.t0), ed.curve.eval(0.5 * (ed.t0 + ed.t1)), ed.curve.eval(ed.t1)], upper.surface_of(g).clone()))
+        })
+        .collect();
+    // The taper's top lies on the cut, which meets the walls only along that line too.
+    for (_, w) in &upper_walls {
+        touching.push((w.clone(), deep_plane.clone()));
+    }
+    for i in 0..taper.faces.len() {
+        let role = &taper.faces[i].tag.role;
+        if !role.starts_with("bevel") || role.starts_with("bevel_") {
+            continue;
+        }
+        let t = taper.surface_of(FaceId(i as u32)).clone();
+        touching.push((t.clone(), deep_plane.clone()));
+        // The wall its top edge runs along, and those at its ends.
+        let pts: Vec<Vec3> = taper.faces[i]
+            .loops
+            .iter()
+            .flat_map(|&l| &taper.loops[l.ix()].coedges)
+            .flat_map(|&c| {
+                let e = &taper.edges[taper.coedges[c.ix()].edge.ix()];
+                [e.curve.eval(e.t0), e.curve.eval(0.5 * (e.t0 + e.t1)), e.curve.eval(e.t1)]
+            })
+            .filter(|&p| (depth_of(p) - s).abs() < 1e-6)
+            .collect();
+        for (ends, w) in &upper_walls {
+            if ends.iter().any(|q| pts.iter().any(|p| p.distance(*q) < 1e-6)) {
+                touching.push((t.clone(), w.clone()));
+            }
+        }
+    }
+    let mut out = crate::boolean::boolean_touching(&upper, &taper, BoolOp::Union, &touching)?;
+    // The new faces are the chamfer's; its floor is the face it was cut from.
+    let floor = b.faces[f.ix()].tag.clone();
+    for face in &mut out.faces {
+        if face.tag.feature == feature && face.tag.role == "bevel_floor" {
+            face.tag = floor.clone();
+        } else if face.tag.feature == feature && face.tag.role.starts_with("bevel") {
+            face.tag.role = "face".into();
+        }
+    }
+    Ok(out)
+}
+
+pub(crate) fn with_role(s: Seg, role: String) -> Seg {
+    match s {
+        Seg::Line { a, b, .. } => Seg::Line { a, b, role },
+        Seg::Arc { c, r, a0, sweep, .. } => Seg::Arc { c, r, a0, sweep, role },
+        Seg::Spline { curve, t0, t1, .. } => Seg::Spline { curve, t0, t1, role },
+    }
+}
+
+/// An edge's curve over (t0, t1) as a segment in `fr`'s (x, y), forward or reversed.
+fn edge_seg(curve: &Curve, t0: f64, t1: f64, fwd: bool, fr: &Frame) -> Option<Seg> {
+    let (ta, tb) = if fwd { (t0, t1) } else { (t1, t0) };
+    let loc = |p: Vec3| {
+        let q = fr.to_local(p);
+        v2(q.x, q.y)
+    };
+    let role = "face".to_string();
+    match curve {
+        Curve::Line { .. } => Some(Seg::Line { a: loc(curve.eval(ta)), b: loc(curve.eval(tb)), role }),
+        Curve::Circle { frame, radius } => {
+            if frame.z.cross(fr.z).length() > 1e-9 {
+                return None;
+            }
+            let c2 = loc(frame.origin);
+            let p0 = loc(curve.eval(ta)) - c2;
+            Some(Seg::Arc { c: c2, r: *radius, a0: p0.y.atan2(p0.x), sweep: (tb - ta) * frame.z.dot(fr.z).signum(), role })
+        }
+        Curve::Spline(sp) => {
+            let flat: SplineCurve = sp.transformed(|p| {
+                let q = fr.to_local(p);
+                v3(q.x, q.y, 0.0)
+            });
+            let s = Seg::Spline { curve: Arc::new(flat), t0, t1, role };
+            Some(if fwd { s } else { s.reversed() })
+        }
+        _ => None,
+    }
+}

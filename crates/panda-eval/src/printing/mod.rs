@@ -657,10 +657,17 @@ fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], spa
                 // The edge is between the bed face and a face of `feat` (the side beside it).
                 let feature = feat.as_str();
                 let name = face.split(['[']).next().unwrap_or(face);
+                // A gear's outline is chamfered by the gear itself (`chamfer:`), far faster
+                // than edge by edge round every tooth.
+                let gear = pm.features.iter().find(|f| f.name == feature && (f.summary.starts_with("gear ") || f.summary.starts_with("helical gear ")) && !f.summary.contains("bottom chamfered"));
+                let fix = match gear {
+                    Some(_) => format!("chamfer the gear's bottom outline: add `chamfer: {}` to `{feature} = gear(…)`", trim(size)),
+                    None => format!("chamfer the bottom edge: `foot = chamfer edges({name}, {feature}) {}` as the part's last line", trim(size)),
+                };
                 out.push(
                     Diag::warning("W0755", format!("the sharp bottom edge of `{}` on the bed (`{name}`) flares out about {} mm in the first layer (elephant foot), and `{}` is {} mm beside it at ({}, {}, {}): the fit binds there", pm.name, trim(p.layer.max(0.1) / 2.0 + 0.1), ev.parts[*j].name, trim((d * 100.0).round() / 100.0), r1(pt.x), r1(pt.y), r1(pt.z)), span)
                         .path(pm.name.clone())
-                        .fix(format!("chamfer the bottom edge: `foot = chamfer edges({name}, {feature}) {}` as the part's last line", trim(size))),
+                        .fix(fix),
                 );
                 break;
             }
