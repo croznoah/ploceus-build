@@ -14,7 +14,7 @@ mod round_budget;
 mod refs;
 pub mod budget;
 mod joint;
-mod looks;
+pub mod looks;
 mod rigid;
 mod settle;
 mod cache;
@@ -494,7 +494,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     floor_openings(ev, file);
     lift_out(ev, file);
     model.notes.extend(port_reach(ev, file));
-    ev.diags.extend(looks::unstated(src, model));
+    ev.diags.extend(looks::unstated(src, model, file));
     model.notes.extend(on_the_table(ev, file));
     let let_go = settle::settle(ev, file, model, &meshes, &screwed);
     let bom = if units.is_empty() {

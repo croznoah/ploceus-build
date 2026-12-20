@@ -5,8 +5,15 @@
 //! requirement comments (or its `design` title) ask for a look and no `check looks(…)` states
 //! it, the build warns (W0599), with the line that asked. Once a `looks` check is there, W0553
 //! keeps it a warning until the views have been looked at and written down as `seen:`.
+//!
+//! Agents restate the request in their own words and drop the adjective ("cute" becomes "cat
+//! look: ears, eyes, tail"), so two more signals make it hard to skip: a requirement naming a
+//! look as a noun ("rocket look", "look: …", "styled", "themed", "resembles"), and the design's
+//! own structure: a figure, with two or more parts or features named for a face or body (ears,
+//! eyes, nose, tail, beak, …) that exist only to be seen.
 
 use crate::Model;
+use panda_lang::ast::{File, Item};
 use panda_lang::{Diag, Span};
 
 /// Words and phrases that ask for a look, matched as whole words in lower case.
@@ -14,10 +21,12 @@ const WORDS: &[&str] = &[
     "cute", "sleek", "pretty", "beautiful", "elegant", "stylish", "aesthetic", "aesthetically", "attractive", "adorable", "charming", "whimsical", "playful", "handsome",
     "gorgeous", "lovely", "minimalist", "decorative", "ornament", "ornamental", "gift", "appearance", "appealing", "vibe", "vibes", "cozy", "cosy", "cool-looking",
     "good-looking", "nice-looking", "friendly-looking", "eye-catching", "fancy", "retro", "futuristic", "sculptural", "kawaii", "chunky", "dainty",
+    "distinctive", "iconic", "standout",
 ];
 const PHRASES: &[&str] = &[
     "looks like", "look like", "looks nice", "look nice", "looks good", "look good", "looks great", "look great", "looks cool", "look cool", "shaped like", "in the shape of",
     "look and feel", "the look of", "a present", "as a present", "nice present", "birthday present",
+    "reads as", "read as", "stands out", "stand out", "light pattern", "pattern of light", "dots of light", "pattern on the wall", "pattern on the walls", "dotted pattern",
 ];
 /// After "pretty", these make it "quite" ("pretty strong walls"), not a look.
 const PRETTY_AS_QUITE: &[&str] = &[
@@ -25,6 +34,52 @@ const PRETTY_AS_QUITE: &[&str] = &[
     "tight", "loose", "fast", "quick", "slow", "simple", "easy", "hard", "good", "well", "close", "high", "low", "light", "heavy", "cheap", "standard", "basic", "accurate",
     "precise", "compact", "flat", "important", "common", "sure", "safe", "smooth", "quiet", "low-profile", "robust",
 ];
+
+/// Words that make a requirement about a look by naming one: "styled", "themed".
+const NOUNS: &[&str] = &["styled", "themed", "theme", "resembles", "resemble", "resembling", "figurine", "sculpture", "character", "mascot"];
+/// Before "look", these make it a verb ("should look down onto the slots").
+const LOOK_VERB_BEFORE: &[&str] = &["should", "must", "will", "would", "could", "can", "to", "does", "do", "doesn't", "don't", "not", "may", "might", "and", "or", "i", "you", "we", "they", "it", "please"];
+/// After "look", these make it a verb with a direction ("look down at the floor").
+const LOOK_VERB_AFTER: &[&str] = &["down", "up", "at", "into", "onto", "through", "out", "over", "toward", "towards", "for", "inside", "under", "around", "straight", "back", "in"];
+
+/// Names of the parts of a face or body: a design with two or more of these is a figure.
+const ANATOMY: &[&str] = &[
+    "ear", "eye", "nose", "tail", "whisker", "paw", "mouth", "horn", "beak", "snout", "muzzle", "mane", "cheek", "smile", "antenna", "wing", "porthole", "belly", "pupil", "eyebrow", "brow", "tooth", "teeth", "tusk", "trunk", "claw", "fang", "tongue", "nostril", "hoof", "fin_tail", "head_top",
+];
+
+/// The anatomy word a feature or part name is, if any (`ear_l`, `eyes`, `left_ear2`).
+fn anatomy(name: &str) -> Option<&'static str> {
+    let lower = name.to_lowercase();
+    for w in lower.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| !w.is_empty()) {
+        let sing = w.strip_suffix("es").filter(|s| ANATOMY.contains(s)).or_else(|| w.strip_suffix('s')).unwrap_or(w);
+        if let Some(a) = ANATOMY.iter().find(|a| **a == w || **a == sing) {
+            return Some(a);
+        }
+    }
+    None
+}
+
+/// The design is a figure: the distinct anatomy names among its parts and features, with the
+/// span of the first (two or more, else none).
+pub fn figure(file: &File) -> Option<(Vec<String>, Span)> {
+    let mut found: Vec<(&'static str, String, Span)> = Vec::new();
+    for i in &file.items {
+        let Item::Part(p) = i else { continue };
+        if p.modifiers.iter().any(|(k, _)| k.name == "reference") {
+            continue;
+        }
+        let names = std::iter::once((p.name.name.clone(), p.name.span)).chain(p.features.iter().map(|f| (format!("{}.{}", p.name.name, f.name.name), f.name.span)));
+        for (n, sp) in names {
+            let last = n.rsplit('.').next().unwrap_or(&n).to_string();
+            if let Some(a) = anatomy(&last)
+                && !found.iter().any(|(b, _, _)| *b == a)
+            {
+                found.push((a, n, sp));
+            }
+        }
+    }
+    (found.len() >= 2).then(|| (found.iter().map(|(_, n, _)| n.clone()).collect(), found[0].2))
+}
 
 /// The first words of `line` that ask for a look, if any.
 pub fn asks_for_look(line: &str) -> Option<&'static str> {
@@ -40,22 +95,63 @@ pub fn asks_for_look(line: &str) -> Option<&'static str> {
     if let Some(p) = PHRASES.iter().find(|p| bounded(p)) {
         return Some(p);
     }
-    let words: Vec<&str> = l.split(|c: char| !c.is_alphanumeric() && c != '-').filter(|w| !w.is_empty()).collect();
-    words.iter().enumerate().find_map(|(i, w)| {
+    let words: Vec<&str> = l.split(|c: char| !c.is_alphanumeric() && c != '-' && c != '\'').filter(|w| !w.is_empty()).collect();
+    let hit = words.iter().enumerate().find_map(|(i, w)| {
         let hit = WORDS.iter().find(|x| *x == w).copied()?;
         // "pretty strong walls" is about strength.
         if hit == "pretty" && words.get(i + 1).is_some_and(|n| PRETTY_AS_QUITE.contains(n)) {
             return None;
         }
         Some(hit)
+    });
+    if hit.is_some() {
+        return hit;
+    }
+    if let Some(n) = words.iter().find_map(|w| NOUNS.iter().find(|x| *x == w).copied()) {
+        return Some(n);
+    }
+    // "look" as a noun: "cat look: ears, eyes", "a rocket look", "look: soft and round".
+    words.iter().enumerate().find_map(|(i, w)| {
+        if *w != "look" {
+            return None;
+        }
+        let before = i.checked_sub(1).and_then(|k| words.get(k)).copied();
+        let after = words.get(i + 1).copied();
+        let colon = l.match_indices("look").any(|(j, _)| l[j + 4..].trim_start().starts_with(':'));
+        if colon {
+            return Some("look");
+        }
+        if before.is_none_or(|b| LOOK_VERB_BEFORE.contains(&b)) || after.is_some_and(|a| LOOK_VERB_AFTER.contains(&a)) {
+            return None;
+        }
+        Some("look")
     })
 }
 
 /// W0599: the requirements ask for a look, no `check looks(…)` says what it is.
-pub(crate) fn unstated(src: &str, model: &Model) -> Option<Diag> {
+pub(crate) fn unstated(src: &str, model: &Model, file: &File) -> Option<Diag> {
     if model.checks.iter().any(|c| c.look.is_some() || c.text.trim_start().starts_with("looks(")) {
         return None;
     }
+    asked(src, file).map(|(span, message)| {
+        Diag::warning("W0599", message, span)
+            .fix("write the look as the plain shapes someone would see in each view, `check looks(\"front: …; side: …\")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color \"galaxy black\" {`)")
+    })
+}
+
+/// Where the design asks for a look, and the message: a requirement line (or the title) that
+/// asks for one, else the figure its own parts make. Needs only the text and its parse, so it
+/// can be run over many designs.
+pub fn asked(src: &str, file: &File) -> Option<(Span, String)> {
+    if let Some(r) = said(src) {
+        return Some(r);
+    }
+    let (names, span) = figure(file)?;
+    let shown: Vec<String> = names.iter().take(4).map(|n| format!("`{n}`")).collect();
+    Some((span, format!("the design is a figure ({}): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it", shown.join(", "))))
+}
+
+fn said(src: &str) -> Option<(Span, String)> {
     let mut at = 0usize;
     for line in src.split_inclusive('\n') {
         let start = at;
@@ -78,14 +174,7 @@ pub(crate) fn unstated(src: &str, model: &Model) -> Option<Diag> {
         let lead = line.len() - t.len();
         let span = Span::new(start + lead, start + line.trim_end().len());
         let quoted: String = said.trim().trim_end_matches('"').chars().take(80).collect();
-        return Some(
-            Diag::warning(
-                "W0599",
-                format!("the requirements ask for a look (\"{quoted}\": \"{word}\"), but no `check looks(…)` says what it is, so nothing holds the design to it"),
-                span,
-            )
-            .fix("write the look as the plain shapes someone would see in each view, `check looks(\"front: …; side: …\")`; render it in studio style, and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color \"galaxy black\" {`)"),
-        );
+        return Some((span, format!("the requirements ask for a look (\"{quoted}\": \"{word}\"), but no `check looks(…)` says what it is, so nothing holds the design to it")));
     }
     None
 }
@@ -108,5 +197,25 @@ mod tests {
         assert_eq!(asks_for_look("a stand for a presentation clicker"), None);
         assert!(asks_for_look("a nice present for my sister").is_some());
         assert!(asks_for_look("give it as a present").is_some());
+        // A look named as a noun, restated by the agent.
+        assert_eq!(asks_for_look("cat look: ears, eyes, nose, tail"), Some("look"));
+        assert_eq!(asks_for_look("rocket look: tapered nose, 4 fins"), Some("look"));
+        assert_eq!(asks_for_look("soft rounded look"), Some("look"));
+        assert_eq!(asks_for_look("reads as a rocket (nose cone, porthole, fins)"), Some("reads as"));
+        assert_eq!(asks_for_look("distinctive: a sweeping swan-neck profile"), Some("distinctive"));
+        // "look" as a verb is not one.
+        assert_eq!(asks_for_look("the lid should look down onto the slots"), None);
+        assert_eq!(asks_for_look("look at the clearance under the lid"), None);
+        assert_eq!(asks_for_look("cameras look through the slot"), None);
+    }
+
+    #[test]
+    fn figures_by_their_parts() {
+        let (f, _) = panda_lang::parser::parse("part cat {\n  body = box(40, 30, h: 20)\n  ear_l = add box(5, 5, h: 8) on body.top\n  eyes = cut hole(d: 4, depth: 1) on body.side(-y) at [{x: -8, z: 12}, {x: 8, z: 12}]\n}\n");
+        let (names, _) = figure(&f).expect("a figure");
+        assert_eq!(names, ["cat.ear_l", "cat.eyes"]);
+        // One such name is not a figure (a "nose" on a pliers holder), nor are reference parts.
+        let (f, _) = panda_lang::parser::parse("part holder {\n  body = box(40, 30, h: 20)\n  nose = cut box(10, 10, h: 5) on body.top\n}\npart cat reference {\n  ears = box(5, 5, h: 8)\n  tail = add box(5, 5, h: 8) on ears.top\n}\n");
+        assert!(figure(&f).is_none());
     }
 }
