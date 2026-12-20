@@ -8,3 +8,4 @@ part sprout {
 }
 check single_solid(sprout)
 check volume(sprout.pot) >= 100 ml
+check looks("front: a round-cheeked head with two ears and a face", seen: "front: a broad head with two ears rising at the top corners and a notch between them, two small eyes and a nose")

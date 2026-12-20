@@ -249,6 +249,7 @@ pub fn note_code(n: &str) -> &'static str {
         ("plates:", "N0603"),
         ("gaps between parts:", "N0110"),
         ("sharp outside edges", "N0111"),
+        ("outline:", "N0112"),
         ("screws:", "N0200"),
         ("hardware:", "N0201"),
         ("bill of materials:", "N0202"),

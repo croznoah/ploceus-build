@@ -6,7 +6,7 @@
 //!    linear depth), their edges as quads tested against the depth with a bias;
 //! 3. ghosts: the reference parts on their own, blended over the solid parts where nearer;
 //!    their edges tested against the nearer surface;
-//! 4. contact shading from the solid parts' depth;
+//! 4. inner contours of a silhouette, then contact shading, from the solid parts' depth;
 //! 5. the `ss x ss` box filter down to the output size, read back as half floats.
 
 use crate::{Backend, Frame, Line, Rendered};
@@ -36,6 +36,7 @@ pub struct Gpu {
     bg: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
     contact: wgpu::RenderPipeline,
+    outline: wgpu::RenderPipeline,
     down: wgpu::RenderPipeline,
     dummy: wgpu::TextureView,
     /// Intermediate targets by (width, height, role), reused across frames and calls; held
@@ -173,6 +174,7 @@ impl Gpu {
         let bg = pipe("bg", "vs_full", "fs_bg", &[], &[target(COLOR, all), target(LIN, all)], Some((false, C::Always)));
         let composite = pipe("composite", "vs_full", "fs_composite", &[], &[target(COLOR, all), target(LIN, all)], Some((true, C::Always)));
         let contact = pipe("contact", "vs_full", "fs_contact", &[], &[target(COLOR, all)], None);
+        let outline = pipe("outline", "vs_full", "fs_outline", &[], &[target(COLOR, all)], None);
         let down = pipe("down", "vs_full", "fs_down", &[], &[target(OUT, all)], None);
         let dummy = device
             .create_texture(&wgpu::TextureDescriptor {
@@ -189,7 +191,7 @@ impl Gpu {
         if let Some(e) = pollster::block_on(scope.pop()) {
             return Err(e.to_string());
         }
-        Ok(Gpu { device, queue, info: None, max_dim, bgl0, bgl1, tri, grid, line, mask, blur, bg, composite, contact, down, dummy, pool: Mutex::new(HashMap::new()) })
+        Ok(Gpu { device, queue, info: None, max_dim, bgl0, bgl1, tri, grid, line, mask, blur, bg, composite, contact, outline, down, dummy, pool: Mutex::new(HashMap::new()) })
     }
 
     /// "name (backend, type)" of the adapter, when this made its own device.
@@ -339,7 +341,8 @@ impl Gpu {
         let (dlo, dhi) = (dlo - pad, dhi + pad);
         let clip = f.clip.map_or([-1.0, 0.0, 0.0], |c| [c.axis as f32, c.at as f32, if c.above { 1.0 } else { 0.0 }]);
         let strength = f.shadow.as_ref().map_or(0.0, |s| s.strength);
-        let u: [f32; 16] = [
+        let ol = f.outline.map_or([0.0; 4], |o| [o.color[0], o.color[1], o.color[2], o.scale as f32]);
+        let u: [f32; 20] = [
             w as f32,
             h as f32,
             dlo as f32,
@@ -356,6 +359,10 @@ impl Gpu {
             ss as f32,
             if f.shadow.is_some() { 1.0 } else { 0.0 },
             0.0,
+            ol[0],
+            ol[1],
+            ol[2],
+            ol[3],
         ];
         let ubuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("frame"), contents: bytemuck::cast_slice(&u), usage: wgpu::BufferUsages::UNIFORM });
         let g0 = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.bgl0, entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }] });
@@ -484,6 +491,21 @@ impl Gpu {
             keep.push(g1);
             keep.push(empty);
             current = color_b;
+        }
+
+        // 4a. Inner contours of a silhouette.
+        if f.outline.is_some() {
+            let color_o = self.target(pool, "color o", w, h, COLOR);
+            let g1 = self.pass_group([&current, &lin_a, d, d], &zero);
+            {
+                let mut pass = begin(enc, &color_o, None, None, false);
+                pass.set_bind_group(0, &g0, &[]);
+                pass.set_bind_group(1, &g1, &[]);
+                pass.set_pipeline(&self.outline);
+                pass.draw(0..3, 0..1);
+            }
+            keep.push(g1);
+            current = color_o;
         }
 
         // 4. Contact shading.

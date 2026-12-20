@@ -179,6 +179,33 @@ fn said(src: &str) -> Option<(Span, String)> {
     None
 }
 
+/// For a design with a look to meet (a `check looks`, or W0599): each made part's outline from
+/// the front, the right and the top as numbers, so the shape that reads at a glance is in the
+/// digest, not only in a picture. Up to three parts, the largest first.
+pub(crate) fn outline_notes(ev: &crate::Ev, model: &Model) -> Vec<String> {
+    let wanted = model.checks.iter().any(|c| c.look.is_some()) || ev.diags.iter().any(|d| d.code == "W0599");
+    if !wanted {
+        return vec![];
+    }
+    let mut parts: Vec<(&crate::PartModel, f64)> = ev.parts.iter().filter(|p| !p.reference).filter_map(|p| Some((p, p.body.as_ref()?.bounds().map(|(lo, hi)| (hi - lo).length())?))).collect();
+    parts.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mut out = Vec::new();
+    for (p, _) in parts.into_iter().take(3) {
+        let Some(b) = p.body.as_ref() else { continue };
+        let mesh = panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.08, max_angle: 0.2 });
+        let pos: Vec<[f64; 3]> = mesh.positions.iter().map(|q| [q.x, q.y, q.z]).collect();
+        let views = [("front", [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]), ("right", [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]), ("top", [1.0, 0.0, 0.0], [0.0, 1.0, 0.0])];
+        let said: Vec<String> = views
+            .iter()
+            .filter_map(|(name, r, u)| panda_render::outline::of_mesh(&pos, &mesh.triangles, *r, *u, 128).map(|s| format!("{name} {}", panda_render::outline::describe(&s))))
+            .collect();
+        if !said.is_empty() {
+            out.push(format!("outline: `{}` {}. The outline is what reads at a glance: compare it with the look (`panda render --style silhouette` draws it, with a light line where one shape passes in front of another)", p.name, said.join("; ")));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

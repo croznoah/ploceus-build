@@ -332,6 +332,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("N0102", "stands on the table: what the design rests on"),
     ("N0103", "printer: the nozzle, layer, bed and material the design is checked against, and which were assumed"),
     ("N0110", "gaps between parts: what touches, where, and how far apart near parts are"),
+    ("N0112", "outline: a made part's silhouette from the front, right and top as numbers (hull filled, notches and where, holes), for a design with a look to meet"),
     ("N0111", "sharp outside edges left where they run into rounds"),
     ("N0200", "screws: where a screw through a hole first bites, and whether a driver reaches it"),
     ("N0201", "hardware: a `hardware` line checked against its holes"),

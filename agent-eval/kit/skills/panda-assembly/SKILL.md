@@ -1,6 +1,6 @@
 ---
 name: panda-assembly
-description: Assemblies in Panda - parts that move (`assembly { lid hinge -x at {y: 20, z: 33} range [0, 110] }`, drawers that slide), checked for collisions over their whole motion and drawn moved with `pose`; cavities shaped like another part (`cut fit(phone, 0.3)`); bought parts read from STEP files (`import("pi4.step")`); bought hardware (`hardware M3x12 countersunk x4 at lid.screws`) checked against the holes and the material; the bill of materials; mirrored copies of a feature (`mirror x`); snap fits (catches that click shut) and parts printed in place (a hinge or spinner that comes off the bed moving), with a worked print-in-place hinged box. Load for anything with hinges, lids, snaps, clips, drawers, sliders, rotating parts, print-in-place mechanisms, screws you buy, or a part that holds another.
+description: Assemblies in Panda - parts that move (`assembly { lid hinge -x at {y: 20, z: 33} range [0, 110] }`, drawers that slide), checked for collisions over their whole motion and drawn moved with `pose`; cavities shaped like another part (`cut fit(meter, 0.3)`); bought parts read from STEP files (`import("pi4.step")`); bought hardware (`hardware M3x12 countersunk x4 at lid.screws`) checked against the holes and the material; the bill of materials; mirrored copies of a feature (`mirror x`); snap fits (catches that click shut) and parts printed in place (a hinge or spinner that comes off the bed moving), with a worked print-in-place hinged box. Load for anything with hinges, lids, snaps, clips, drawers, sliders, rotating parts, print-in-place mechanisms, screws you buy, or a part that holds another.
 ---
 
 # Assemblies
@@ -189,16 +189,16 @@ Each box knuckle is held by a web from the bed to its top (no thin slot between 
 # A cavity shaped like another part
 
 ```
-part phone reference {
-  body = rounded_box(75, 9, h: 150, r: 4) at {x: 0, y: 0, z: 10}
+part meter reference {
+  body = rounded_box(75, 30, h: 150, r: 4) at {x: 0, y: 0, z: 10}
 }
 part holder {
-  base = box(90, 30, h: 40)
-  slot = cut fit(phone, 0.4)      // the phone, 0.4 mm bigger all round, where it is
+  base = box(90, 50, h: 40)
+  slot = cut fit(meter, 0.4)      // the meter, 0.4 mm bigger all round, where it is
 }
 ```
 
-`fit(part, clearance)` is the other part grown by the clearance (default 0.3 mm), cut where that part is: no `on` or `at`. The part to fit must be written above. Its faces are named `slot.<face of the other part>`. To leave the cavity open (a phone slot open at the top), make sure the part sticks out of the holder there, or cut the opening with a separate feature.
+`fit(part, clearance)` is the other part grown by the clearance (default 0.3 mm), cut where that part is: no `on` or `at`. The part to fit must be written above. Its faces are named `slot.<face of the other part>`. To leave the cavity open (a meter slot open at the top), make sure the part sticks out of the holder there, or cut the opening with a separate feature.
 
 # A bought part from a STEP file
 

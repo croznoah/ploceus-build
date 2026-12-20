@@ -3,7 +3,8 @@
 //! A [`Frame`] is one picture panel, already projected to pixels: the triangles of the parts
 //! (screen x, y and depth, their world points for a section cut, and their shaded colour),
 //! the exact edges as thick lines, a millimetre grid, reference parts drawn as a see-through
-//! ghost, a soft ground shadow and screen-space contact shading. [`render`] draws it at its
+//! ghost, a soft ground shadow, screen-space contact shading and, for silhouettes, inner
+//! contours where one surface passes in front of another. [`render`] draws it at its
 //! supersampled size and box-filters it down by `ss`.
 //!
 //! Two backends draw the same frame:
@@ -21,6 +22,7 @@
 //! it already has: [`gpu::Gpu::from_device`].
 
 pub mod cpu;
+pub mod outline;
 #[cfg(feature = "gpu")]
 pub mod gpu;
 
@@ -110,6 +112,18 @@ pub struct Frame {
     /// Screen-space contact shading (creases darken, depth steps get a thin line), with the
     /// frame's pixels per depth unit.
     pub contact: Option<f64>,
+    /// Inner contours for a silhouette: where one surface passes in front of another (an ear
+    /// in front of a head, a leg in front of the body) a line of this colour is drawn on the
+    /// far side of the step, so overlapping shapes stay readable inside a solid fill.
+    pub outline: Option<Outline>,
+}
+
+/// The inner-contour pass of a silhouette (see [`Frame::outline`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Outline {
+    /// The frame's pixels per depth unit.
+    pub scale: f64,
+    pub color: [f32; 3],
 }
 
 /// A drawn panel: `w x h` linear RGB.

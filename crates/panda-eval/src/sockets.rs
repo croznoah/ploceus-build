@@ -70,6 +70,68 @@ fn gap(a: &(Vec3, Vec3), b: &(Vec3, Vec3)) -> f64 {
     (0..3).map(|k| (a.0[k] - b.1[k]).max(b.0[k] - a.1[k]).max(0.0)).fold(0.0, f64::max)
 }
 
+/// A body's sizes along its own axes: square to its largest flat face and the largest flat face
+/// square to that (a box-like device, however it leans), else its points' principal axes.
+fn own_sizes(b: &panda_kernel::Body) -> [f64; 3] {
+    let m = panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.2, max_angle: 0.5 });
+    let extent = |ax: Vec3| {
+        let (lo, hi) = m.positions.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.dot(ax)), hi.max(p.dot(ax))));
+        hi - lo
+    };
+    let mut flats: Vec<(f64, Vec3)> = (0..b.faces.len())
+        .map(|i| panda_kernel::FaceId(i as u32))
+        .filter_map(|f| match b.surface_of(f) {
+            panda_geom::Surface::Plane { frame } => Some((panda_kernel::face_area_centroid(b, f).0, frame.z)),
+            _ => None,
+        })
+        .collect();
+    flats.sort_by(|a, b| b.0.total_cmp(&a.0));
+    if let Some(&(_, n1)) = flats.first()
+        && let Some(&(_, n2)) = flats.iter().find(|(_, n)| n.dot(n1).abs() < 1e-3)
+    {
+        let n3 = n1.cross(n2).normalized();
+        return [extent(n1), extent(n2), extent(n3)];
+    }
+    let n = m.positions.len().max(1) as f64;
+    let c = m.positions.iter().fold(Vec3::ZERO, |a, p| a + *p) * (1.0 / n);
+    let mut a = [[0.0f64; 3]; 3];
+    for p in &m.positions {
+        let d = *p - c;
+        let d = [d.x, d.y, d.z];
+        for i in 0..3 {
+            for j in 0..3 {
+                a[i][j] += d[i] * d[j];
+            }
+        }
+    }
+    let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    for _ in 0..30 {
+        for (p, q) in [(0, 1), (0, 2), (1, 2)] {
+            if a[p][q].abs() < 1e-12 {
+                continue;
+            }
+            let th = 0.5 * (2.0 * a[p][q]).atan2(a[q][q] - a[p][p]);
+            let (cs, sn) = (th.cos(), th.sin());
+            for k in 0..3 {
+                let (akp, akq) = (a[k][p], a[k][q]);
+                a[k][p] = cs * akp - sn * akq;
+                a[k][q] = sn * akp + cs * akq;
+            }
+            for k in 0..3 {
+                let (apk, aqk) = (a[p][k], a[q][k]);
+                a[p][k] = cs * apk - sn * aqk;
+                a[q][k] = sn * apk + cs * aqk;
+            }
+            for row in v.iter_mut() {
+                let (vp, vq) = (row[p], row[q]);
+                row[p] = cs * vp - sn * vq;
+                row[q] = sn * vp + cs * vq;
+            }
+        }
+    }
+    [0, 1, 2].map(|k| extent(panda_geom::v3(v[0][k], v[1][k], v[2][k])))
+}
+
 /// W0549 for each held device with no `port`.
 pub(crate) fn unported(ev: &Ev, file: &File) -> Vec<Diag> {
     let made: Vec<(&str, (Vec3, Vec3))> = ev.parts.iter().filter(|p| !p.reference).filter_map(|p| Some((p.name.as_str(), p.body.as_ref()?.bounds()?))).collect();
@@ -84,8 +146,8 @@ pub(crate) fn unported(ev: &Ev, file: &File) -> Vec<Diag> {
         // own, holds nothing).
         let Some((holder, _)) = made.iter().filter(|(_, b)| gap(b, &rb) <= 2.0).min_by(|a, b| gap(&a.1, &rb).total_cmp(&gap(&b.1, &rb))) else { continue };
         let span = file.items.iter().find_map(|i| if let Item::Part(p) = i && p.name.name == r.name { Some(p.name.span) } else { None }).unwrap_or_default();
-        let d = rb.1 - rb.0;
-        let mut s = [d.x, d.y, d.z];
+        // Its own sizes, along its own axes (a phone leaning in a stand is not its world box).
+        let mut s = r.body.as_ref().map(own_sizes).unwrap_or([0.0; 3]);
         s.sort_by(f64::total_cmp);
         let t = |x: f64| panda_lang::units::trim((x * 10.0).round() / 10.0);
         let example = match lib {

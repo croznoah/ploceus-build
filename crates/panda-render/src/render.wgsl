@@ -8,6 +8,7 @@ struct U {
     bg: vec4<f32>,     // background rgb, shadow strength
     clip: vec4<f32>,   // axis (-1: none), at, above (1/0), ghost alpha
     misc: vec4<f32>,   // contact scale, ss, shadow on (1/0), unused
+    outline: vec4<f32>, // inner contour rgb, pixels per depth unit
 };
 @group(0) @binding(0) var<uniform> u: U;
 
@@ -254,6 +255,40 @@ fn fs_contact(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         }
     }
     return vec4<f32>(c * (1.0 - 0.035 * shade) * (1.0 - 0.22 * line), 1.0);
+}
+
+// A depth step (cpu.rs `step`): `a` much nearer, `b` carrying on as `z` does.
+fn is_step(z: f32, a: f32, b: f32, ss: i32, scale: f32) -> bool {
+    if a >= NEAR_FAR || b >= NEAR_FAR {
+        return false;
+    }
+    let near = (z - a) * scale;
+    let far = abs(b - z) * scale;
+    return near > 2.0 * f32(ss) && far < 0.25 * near;
+}
+
+// Inner contours of a silhouette (cpu.rs `inner_contours`): colour (t0), depth (t1).
+@fragment
+fn fs_outline(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let q = vec2<i32>(pos.xy);
+    let w = i32(u.size.x);
+    let h = i32(u.size.y);
+    let c = textureLoad(t0, q, 0).rgb;
+    let z = depth_at(q);
+    let ss = i32(u.misc.y);
+    if z >= NEAR_FAR || q.x < ss || q.y < ss || q.x >= w - ss || q.y >= h - ss {
+        return vec4<f32>(c, 1.0);
+    }
+    let scale = u.outline.w;
+    var ds = array<vec2<i32>, 4>(vec2<i32>(ss, 0), vec2<i32>(0, ss), vec2<i32>(ss, ss), vec2<i32>(-ss, ss));
+    for (var j = 0; j < 4; j++) {
+        let a = depth_at(q - ds[j]);
+        let b = depth_at(q + ds[j]);
+        if is_step(z, a, b, ss, scale) || is_step(z, b, a, ss, scale) {
+            return vec4<f32>(u.outline.rgb, 1.0);
+        }
+    }
+    return vec4<f32>(c, 1.0);
 }
 
 // Box-filter `ss x ss` supersamples (t0) into one output pixel.

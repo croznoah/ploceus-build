@@ -693,6 +693,11 @@ fn plan(parts: &[Part], prep: &[Prepared], j: &Job) -> (Frame, Camera, Area, (Ve
     if studio {
         f.contact = Some(cam.scale);
     }
+    // A silhouette keeps the shapes that overlap inside it readable: a light line where one
+    // surface passes in front of another (a leg in front of the body, an ear in front of the head).
+    if opts.style == Style::Silhouette {
+        f.outline = Some(panda_render::Outline { scale: cam.scale, color: SILHOUETTE_LINE });
+    }
     let _ = (right, up);
     (f, cam, a, ticks)
 }
@@ -1005,6 +1010,20 @@ pub fn coverage(body: &Body) -> [f64; 3] {
             panda_render::cpu::fill_triangle(&mut color, &mut depth, N, N, &t, None);
         }
         depth.iter().filter(|d| d.is_finite()).count() as f64 * 100.0 / (N * N) as f64
+    })
+}
+
+/// The inner contour lines drawn inside a silhouette's black fill.
+const SILHOUETTE_LINE: [f32; 3] = [0.78, 0.78, 0.78];
+
+/// The outline of a body seen from the front, the right and the top, as numbers
+/// ([`panda_render::outline`]): what it fills of its hull, its notches and holes.
+pub fn outlines(body: &Body) -> [Option<panda_render::outline::Stats>; 3] {
+    let mesh = tessellate(body, &MeshParams { chord_tol: 0.04, max_angle: 0.15 });
+    let pos: Vec<[f64; 3]> = mesh.positions.iter().map(|p| [p.x, p.y, p.z]).collect();
+    [View::Front, View::Right, View::Top].map(|view| {
+        let (right, up, _) = view.basis();
+        panda_render::outline::of_mesh(&pos, &mesh.triangles, [right.x, right.y, right.z], [up.x, up.y, up.z], 160)
     })
 }
 
