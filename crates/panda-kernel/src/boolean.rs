@@ -81,6 +81,8 @@ struct FaceData {
     hi: Vec3,
     /// `quick_box` of each of `edges`, made when first needed.
     edge_boxes: std::sync::OnceLock<Vec<(Vec3, Vec3)>>,
+    /// The face's content fingerprint (`memo::face_key`), for the pair cache (`pair_cache`).
+    key: crate::memo::FaceKey,
 }
 
 impl FaceData {
@@ -131,6 +133,7 @@ impl FaceData {
             lo: lo - pad,
             hi: hi + pad,
             edge_boxes: std::sync::OnceLock::new(),
+            key: crate::memo::face_key(body, f),
         }
     }
 
@@ -630,6 +633,9 @@ impl Fuse {
                 }
                 return Ok(PairCut::SameDomain(pts));
             }
+            // Marched before for faces with exactly this content (an earlier boolean of this
+            // build, or of the build before an edit): the same curves, without marching.
+            Ssi::Unsupported(_) if let Some(cs) = crate::pair_cache::get(fa.key, fb.key) => return Ok(PairCut::Curves(cs)),
             Ssi::Unsupported(why) => {
                 // No closed form: march along the intersection inside the faces.
                 fn dom(f: &FaceData) -> crate::march::FaceDomain<'_> {
@@ -682,6 +688,8 @@ impl Fuse {
                     return Err(KernelError::new(format!("cannot intersect {} with {}: {why} (no intersection curve found where they cross)", fa.tag, fb.tag))
                         .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user"));
                 }
+                crate::pair_cache::put(fa.key, fb.key, &out);
+                return Ok(PairCut::Curves(out));
             }
             Ssi::Curves(cs) => {
                 for c in cs {

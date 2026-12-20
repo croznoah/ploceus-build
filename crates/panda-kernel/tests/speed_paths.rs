@@ -69,3 +69,80 @@ fn a_shelled_loft_measures_its_wall_against_area_and_a_fine_mesh() {
     }).sum();
     assert!((mesh_vol - ms.volume).abs() < 2e-3 * ms.volume, "exact {} mesh {mesh_vol}", ms.volume);
 }
+
+#[test]
+fn a_thread_is_modelled_once_and_copied_with_its_new_name() {
+    use panda_kernel::thread_memo::threads_built;
+    let (d, p, len) = (7.0, 1.0, 9.0);
+    let t = std::time::Instant::now();
+    let before = threads_built();
+    let a = panda_kernel::sweep::thread(&Frame::WORLD, d, p, (0.0, len), (p / 2.0, len - p / 2.0), 1e-7, "bolt").unwrap();
+    let first = t.elapsed();
+    assert_eq!(threads_built(), before + 1);
+    let t = std::time::Instant::now();
+    let b = panda_kernel::sweep::thread(&Frame::WORLD, d, p, (0.0, len), (p / 2.0, len - p / 2.0), 1e-7, "screw").unwrap();
+    let second = t.elapsed();
+    assert_eq!(threads_built(), before + 1, "the second thread of the same size was modelled again");
+    assert!(second * 5 < first, "copy {second:?} against first build {first:?}");
+    // The same solid, named for the feature that asked for it.
+    assert!(check(&b).is_valid());
+    assert_eq!(a.faces.len(), b.faces.len());
+    assert!((mass_props(&a).volume - mass_props(&b).volume).abs() < 1e-9);
+    assert!(b.faces.iter().all(|f| f.tag.feature == "screw" && f.merged.iter().all(|m| m.feature != "bolt")));
+    assert!(a.faces.iter().all(|f| f.tag.feature == "bolt"));
+    // Another length is another thread.
+    let _ = panda_kernel::sweep::thread(&Frame::WORLD, d, p, (0.0, len + 1.0), (p / 2.0, len + 0.5), 1e-7, "bolt").unwrap();
+    assert_eq!(threads_built(), before + 2);
+}
+
+fn cyl(x: f64, y: f64, d: f64, h: f64, name: &str) -> Body {
+    extrude(&Frame::WORLD.offset(v3(x, y, -1.0)), &Profile::circle(d / 2.0, "side"), h, &ExtrudeNames::new(name)).unwrap()
+}
+
+#[test]
+fn a_pattern_is_one_tool_with_its_copies_side_by_side() {
+    use panda_kernel::compound::combine;
+    // A grid of 25 pins, apart: no boolean between them, one shell each.
+    let pins: Vec<Body> = (0..25).map(|k| cyl((k % 5) as f64 * 10.0, (k / 5) as f64 * 10.0, 4.0, 5.0, "pins")).collect();
+    let one = combine(pins.clone()).unwrap();
+    assert!(check(&one).is_valid());
+    assert_eq!(one.shells.len(), 25);
+    let v_each = mass_props(&pins[0]).volume;
+    assert!((mass_props(&one).volume - 25.0 * v_each).abs() < 1e-9 * v_each * 25.0);
+    // Joined one at a time, the old way: the same solid.
+    let mut seq = pins[0].clone();
+    for p in &pins[1..] {
+        seq = boolean(&seq, p, BoolOp::Union).unwrap();
+    }
+    assert_eq!(seq.faces.len(), one.faces.len());
+    // Cut from a plate in one boolean: the same as cutting with the sequential union.
+    let plate = extrude(&Frame::WORLD.offset(v3(-10.0, -10.0, 0.0)), &Profile::rect(60.0, 60.0), 3.0, &ExtrudeNames::new("plate")).unwrap();
+    let plate = plate.placed(&Frame::WORLD.offset(v3(30.0, 30.0, 0.0)));
+    let a = boolean(&plate, &one, BoolOp::Subtract).unwrap();
+    let b = boolean(&plate, &seq, BoolOp::Subtract).unwrap();
+    assert!(check(&a).is_valid());
+    assert!((mass_props(&a).volume - mass_props(&b).volume).abs() < 1e-9 * mass_props(&b).volume);
+    assert_eq!(a.faces.len(), b.faces.len());
+    assert_eq!(topology(&a).through_holes, 25);
+}
+
+#[test]
+fn overlapping_copies_are_joined_and_apart_ones_kept_apart() {
+    use panda_kernel::compound::combine;
+    // Two clusters of three overlapping discs, far apart.
+    let mut tools = Vec::new();
+    for (cx, n) in [(0.0, "a"), (100.0, "b")] {
+        for k in 0..3 {
+            tools.push(cyl(cx + k as f64 * 3.0, 0.0, 6.0, 4.0, n));
+        }
+    }
+    let one = combine(tools.clone()).unwrap();
+    assert!(check(&one).is_valid());
+    assert_eq!(one.shells.len(), 2);
+    let mut seq = tools[0].clone();
+    for t in &tools[1..] {
+        seq = boolean(&seq, t, BoolOp::Union).unwrap();
+    }
+    assert!((mass_props(&one).volume - mass_props(&seq).volume).abs() < 1e-9 * mass_props(&seq).volume);
+    assert_eq!(topology(&one).solids, 2);
+}

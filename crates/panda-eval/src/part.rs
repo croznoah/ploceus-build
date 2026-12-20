@@ -928,10 +928,8 @@ impl Ev {
         }
         // Combine tools, then apply to the body.
         let tools_n = tools.len();
-        let mut tool = tools.remove(0);
-        for t in tools {
-            tool = boolean(&tool, &t, BoolOp::Union).map_err(|e| kernel(e, span))?;
-        }
+        // One tool for the whole pattern: copies apart side by side, overlapping ones joined.
+        let tool = panda_kernel::compound::combine(tools).map_err(|e| kernel(e, span))?;
         // Where it lands: the tool's box, clipped to the part for cuts.
         pm.last_extent = tool.bounds().map(|(lo, hi)| match (cutting, pm.body.as_ref().and_then(|b| b.bounds())) {
             (true, Some((blo, bhi))) => (lo.max(blo), hi.min(bhi)),

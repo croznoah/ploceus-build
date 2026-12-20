@@ -1232,8 +1232,16 @@ pub fn thread_minor(d: f64, pitch: f64) -> f64 {
 /// either side). The same solid serves an external thread (added) and the cutter of an
 /// internal one (cut).
 /// `tol`: how far the ridge's faces may stray from the exact screw surface.
+///
+/// A thread is built once per size, pitch, lengths and placement in a process and then
+/// copied (`thread_memo`): a design rebuilt after an edit, its variants, and a sweep over
+/// its parameters do not model the same helix again.
 pub fn thread(axis: &Frame, d: f64, pitch: f64, core: (f64, f64), ridge: (f64, f64), tol: f64, feature: &str) -> Result<Body, KernelError> {
     crate::budget::guard("modelling a thread")?;
+    crate::thread_memo::get_or_build(axis, d, pitch, core, ridge, tol, feature, || thread_uncached(axis, d, pitch, core, ridge, tol, feature))
+}
+
+fn thread_uncached(axis: &Frame, d: f64, pitch: f64, core: (f64, f64), ridge: (f64, f64), tol: f64, feature: &str) -> Result<Body, KernelError> {
     let len = core.1 - core.0;
     if !(pitch > 0.0 && d > 2.0 * pitch && len > 2.0 * pitch && ridge.1 - ridge.0 > 0.25 * pitch) {
         return Err(KernelError::new(format!("a thread of pitch {pitch} needs a diameter over {} and a length over {}", 2.0 * pitch, 2.0 * pitch)));

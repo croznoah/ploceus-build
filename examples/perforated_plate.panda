@@ -1,0 +1,8 @@
+// A speaker grille plate: 144 holes and 36 standoffs, each a pattern of copies of one shape.
+// (Bench design for patterns: every pattern is one tool, met by the plate in one boolean.)
+part plate material PLA {
+  base    = box(200, 200, 3)
+  holes   = cut cylinder(d: 4, depth: 3) on base.top at grid(12, 12, 15)
+  bosses  = add cylinder(d: 6, h: 4) on base.bottom at grid(6, 6, 30)
+}
+check single_solid(plate)
