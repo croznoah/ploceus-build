@@ -1,0 +1,12 @@
+design drafted_rib_bracket "Moulded-style L bracket with drafted ribs and a drafted web"
+param w      = 60 in 40..90
+param wall_h = 35 in 25..50
+param t      = 3  in 2.4..4
+
+part bracket material PETG {
+  base  = box(w, 40, h: 4)
+  wall  = add box(w, 4, h: wall_h) on base.top at {y: 18}
+  ribs  = add rib(size: 14, t: t, n: 3, root: auto) between base.top and wall.side(-y) draft auto
+  holes = cut hole(d: 5) on base.top at {x: -w / 2 + 8, y: -10}, {x: w / 2 - 8, y: -10} through
+}
+check single_solid(bracket)

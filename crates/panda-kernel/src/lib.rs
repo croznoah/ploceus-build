@@ -63,7 +63,7 @@ pub use rollball::Size;
 pub use boolean::{BoolOp, boolean, boolean_touching, feature_boolean};
 pub use check::{CheckReport, check};
 pub use validate::{validate, validate_mesh};
-pub use draft::extrude_drafted;
+pub use draft::{extrude_drafted, extrude_tilted_caps};
 pub use fullround::{FullRound, full_round};
 pub use extrude::{ExtrudeNames, extrude};
 pub use mass::{MassProps, Topology, face_area_centroid, mass_and_topology, mass_props, shell_volumes, topology};

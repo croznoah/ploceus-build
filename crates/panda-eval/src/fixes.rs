@@ -197,6 +197,14 @@ pub fn apply_snippet(code: &str, before: &str, d: &panda_lang::Diag, src: &str, 
         let sep = if src.ends_with('\n') { "" } else { "\n" };
         return Some(format!("{src}{sep}{code}\n"));
     }
+    // `draft 1.4` for a rib's draft that is too steep: the angle as written (the problem's
+    // span) put right.
+    if let Some(angle) = code.strip_prefix("draft ")
+        && matches!(d.code, "E0657" | "W0653")
+        && src.get(at.clone()).is_some_and(|w| !w.is_empty() && !w.contains('\n'))
+    {
+        return Some(format!("{}{}{}", &src[..at.start], angle.trim(), &src[at.end..]));
+    }
     // `name = …`: a feature line of the part the problem is in.
     let id: String = code.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
     let rest = code[id.len()..].trim_start();

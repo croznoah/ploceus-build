@@ -512,3 +512,75 @@ fn conic(point: &dyn Fn(f64) -> Result<(Vec3, Vec3), KernelError>, h: f64, scale
     }
     Ok(Some(cv))
 }
+
+/// A rib with draft: `profile` (straight sides only) extruded along `frame.z`, its two caps
+/// leaning toward each other going up the outline's +y. The bottom cap is the plane
+/// z = y·taper, the top one z = h − y·taper, so the rib is `h` thick at y = 0 and
+/// h − 2·y·taper thick at height y. The sides stay the planes of the outline's segments and
+/// every edge is a line: exact, with the faces named as `extrude` names them.
+pub fn extrude_tilted_caps(frame: &Frame, profile: &Profile, h: f64, taper: f64, names: &ExtrudeNames) -> Result<Body, KernelError> {
+    if !(h > panda_geom::tol::LINEAR) {
+        return Err(KernelError::new(format!("extrude height must be positive (got {h} mm)")));
+    }
+    if taper.abs() < 1e-12 {
+        return crate::extrude::extrude(frame, profile, h, names);
+    }
+    let profile = profile.clone().normalized();
+    let lin = panda_geom::tol::LINEAR;
+    for (i, l) in std::iter::once(&profile.outer).chain(&profile.holes).enumerate() {
+        l.check_closed(lin).map_err(|m| KernelError::new(if i == 0 { m } else { format!("hole {i}: {m}") }))?;
+        if l.segs.iter().any(|s| !matches!(s, Seg::Line { .. })) {
+            return Err(KernelError::new("leaning caps take a straight-sided outline only"));
+        }
+        if l.segs.iter().any(|s| h - 2.0 * s.start().y * taper <= lin) {
+            return Err(too_steep());
+        }
+    }
+    let at = |p: Vec2, z: f64| frame.to_world(v3(p.x, p.y, z));
+    let mut b = Body::default();
+    let shell = b.add_shell();
+    let n = (1.0 + taper * taper).sqrt();
+    let bottom_frame = Frame { origin: frame.origin, x: frame.x, y: (frame.y + frame.z * taper) * (1.0 / n), z: (frame.z - frame.y * taper) * (1.0 / n) };
+    let top_frame = Frame { origin: frame.origin + frame.z * h, x: frame.x, y: (frame.y - frame.z * taper) * (1.0 / n), z: (frame.z + frame.y * taper) * (1.0 / n) };
+    let bottom_surf = b.add_surface(Surface::Plane { frame: bottom_frame });
+    let top_surf = b.add_surface(Surface::Plane { frame: top_frame });
+    let mut bottom_loops = Vec::new();
+    let mut top_loops = Vec::new();
+    for lp in std::iter::once(&profile.outer).chain(&profile.holes) {
+        let segs = &lp.segs;
+        let k = segs.len();
+        let zb = |p: Vec2| p.y * taper;
+        let zt = |p: Vec2| h - p.y * taper;
+        let vb: Vec<VertexId> = segs.iter().map(|s| b.add_vertex(at(s.start(), zb(s.start())))).collect();
+        let vt: Vec<VertexId> = segs.iter().map(|s| b.add_vertex(at(s.start(), zt(s.start())))).collect();
+        let line = |b: &mut Body, p: Vec3, q: Vec3, s: VertexId, e: VertexId| {
+            let len = p.distance(q);
+            b.add_edge(Curve::Line { origin: p, dir: (q - p) * (1.0 / len) }, 0.0, len, s, e)
+        };
+        let vert: Vec<EdgeId> = (0..k)
+            .map(|i| {
+                let p = segs[i].start();
+                line(&mut b, at(p, zb(p)), at(p, zt(p)), vb[i], vt[i])
+            })
+            .collect();
+        let mut ring: Vec<(EdgeId, EdgeId)> = Vec::with_capacity(k);
+        for (i, s) in segs.iter().enumerate() {
+            let j = (i + 1) % k;
+            let Seg::Line { a, b: bb, role } = s else { unreachable!() };
+            let bottom = line(&mut b, at(*a, zb(*a)), at(*bb, zb(*bb)), vb[i], vb[j]);
+            let top = line(&mut b, at(*a, zt(*a)), at(*bb, zt(*bb)), vt[i], vt[j]);
+            let dir = frame.dir_to_world(v3(bb.x - a.x, bb.y - a.y, 0.0)).normalized();
+            let plane = Frame { origin: at(*a, 0.0), x: dir, y: frame.z, z: dir.cross(frame.z) };
+            let surf = b.add_surface(Surface::Plane { frame: plane });
+            let pc = |b: &Body, e: EdgeId| pcurve_on_plane(&b.edges[e.ix()].curve, &plane);
+            let lp_ = vec![(bottom, true, pc(&b, bottom)), (vert[j], true, pc(&b, vert[j])), (top, false, pc(&b, top)), (vert[i], false, pc(&b, vert[i]))];
+            b.add_face(shell, surf, true, Tag::new(names.feature, role), vec![lp_]);
+            ring.push((bottom, top));
+        }
+        bottom_loops.push(ring.iter().rev().map(|r| (r.0, false, pcurve_on_plane(&b.edges[r.0.ix()].curve, &bottom_frame))).collect::<Vec<_>>());
+        top_loops.push(ring.iter().map(|r| (r.1, true, pcurve_on_plane(&b.edges[r.1.ix()].curve, &top_frame))).collect());
+    }
+    b.add_face(shell, bottom_surf, false, Tag::new(names.feature, names.bottom), bottom_loops);
+    b.add_face(shell, top_surf, true, Tag::new(names.feature, names.top), top_loops);
+    Ok(b)
+}

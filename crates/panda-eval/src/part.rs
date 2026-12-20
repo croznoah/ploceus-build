@@ -798,6 +798,20 @@ impl Ev {
             None => None,
             Some((v, ds)) => Some(crate::freeform::draft_taper(v, *ds, &sh.kind)?),
         };
+        // A rib's draft leans its two flat sides in going up from the floor (`t` is its
+        // thickness there): it thins toward its tip, which must stay printable.
+        let mut rib_note = String::new();
+        let taper = match (taper, &gusset_geo, &draft) {
+            (Some(tp), Some(g), Some((v, ds))) => {
+                let (tp, note) = crate::everyday::rib_draft(g, tp, matches!(v, Value::Words(w) if w.len() == 1 && w[0] == "auto"), crate::printer::current().min_wall(), name, &pm.name, *ds)?;
+                rib_note = note.0;
+                if let Some(w) = note.1 {
+                    self.diags.push(w);
+                }
+                tp
+            }
+            (t, _, _) => t,
+        };
         let mut tools: Vec<Body> = Vec::new();
         let mut insts: Vec<Inst> = Vec::new();
         // Where lettering stands, for joining it to its face without a general boolean.
@@ -1039,6 +1053,7 @@ impl Ev {
                             .map_err(|e| kernel(e, span))?
                         } else {
                             match taper {
+                                Some(t) if gusset_geo.is_some() => panda_kernel::extrude_tilted_caps(&start, &profile, h + sag, t, &ExtrudeNames::new(name)),
                                 Some(t) => panda_kernel::extrude_drafted(&start, &profile, h + sag, t, sag, &ExtrudeNames::new(name)),
                                 None => extrude(&start, &profile, h + sag, &ExtrudeNames::new(name)),
                             }
@@ -1050,7 +1065,7 @@ impl Ev {
             let mut tool = tool;
             crate::everyday::split_named_roles(&mut tool);
             if gusset_geo.is_some() {
-                crate::everyday::name_gusset_sides(&mut tool);
+                crate::everyday::name_gusset_sides_along(&mut tool, fr.z);
             }
             world_sides(&mut tool, cutting);
             if multi {
@@ -1069,6 +1084,7 @@ impl Ev {
             extra = format!(" x{}", frames.len());
         }
         extra.push_str(&self.everyday_note(pm, name, sh, &frames, print_up.clone(), gusset_geo.as_ref(), span));
+        extra.push_str(&rib_note);
 
         // `mirror x` (or `[x, y]`, or a flat face): each plane adds the mirror image of every
         // copy so far. Axis planes go through the middle of the part's first shape.
@@ -1637,7 +1653,7 @@ impl Ev {
             }
             heads = format!(", screw heads on the {} side, screws pointing {}", dirs.join(" / "), dirs.iter().map(|d| lean_name(-dir_of(d))).collect::<Vec<_>>().join(" / "));
         }
-        let drafted = draft.as_ref().and(taper).map(|t| format!(", draft {}°", trim(t.atan().to_degrees()))).unwrap_or_default();
+        let drafted = draft.as_ref().and(taper).filter(|_| rib_note.is_empty()).map(|t| format!(", draft {}°", trim(t.atan().to_degrees()))).unwrap_or_default();
         Ok(format!("{placed}{fit_note}{extra}{follows}{drafted}{breaks}{heads}{behind}{joins}"))
     }
 
