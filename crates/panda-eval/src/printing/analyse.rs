@@ -53,6 +53,8 @@ pub struct Issue {
     pub hi: Vec3,
     /// How high above the bed it is, lying this way.
     pub height: f64,
+    /// For a ledge: the feature whose wall holds it up (most of its held edge), for a brace.
+    pub wall: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -64,6 +66,9 @@ pub struct Analysis {
     pub contact: f64,
     /// The faces on the bed.
     pub contact_faces: Vec<String>,
+    /// mm² the first layer holds on by: `contact` plus what of a curved bottom lies within the
+    /// first layer (squashed onto the bed, seen from below): a rod lying down holds by a strip.
+    pub foot: f64,
     /// mm² that needs support.
     pub support: f64,
     /// Faces that need support (or bridge too far), largest first.
@@ -244,6 +249,15 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         let round = p.exact.get(m.tri_face[i].ix()).is_some_and(|e| e.is_some());
         kind[i] = if level(n) && !round { 3 } else { 2 };
     }
+    // What the first layer holds on by: every downward face's part within it, seen from below
+    // (each triangle clipped at the first layer's height, so it does not hang on how the
+    // mesh's facets fall on a curved bottom).
+    for (i, t) in m.triangles.iter().enumerate() {
+        if normal[i].z >= 0.0 || t.iter().all(|&v| q[v as usize].z >= first_layer) {
+            continue;
+        }
+        a.foot += below_area(t.map(|v| q[v as usize]), first_layer);
+    }
     let model_box = |tris: &[usize]| {
         let mut lo = v3(f64::MAX, f64::MAX, f64::MAX);
         let mut hi = -lo;
@@ -280,6 +294,8 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         // Its boundary: anchored where the triangle across goes down from it (a wall under the
         // edge), free where it goes up.
         let mut anchored: Vec<(Vec3, Vec3)> = Vec::new();
+        // The features of the walls under its held edges, by length.
+        let mut walls: HashMap<&str, f64> = HashMap::new();
         let mut free = 0usize;
         for &i in &region {
             let t = m.triangles[i];
@@ -299,6 +315,8 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
                 };
                 if down {
                     anchored.push((q[va as usize], q[vb as usize]));
+                    let feat = p.name(j as usize).split(['.', '[']).next().unwrap_or("");
+                    *walls.entry(feat).or_default() += (q[va as usize] - q[vb as usize]).length();
                 } else {
                     free += 1;
                 }
@@ -317,7 +335,7 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         if anchored.is_empty() {
             a.islands += 1;
             a.support += ar;
-            a.issues.push(Issue { face, kind: Kind::Island, area: ar, lo: blo, hi: bhi, height });
+            a.issues.push(Issue { face, kind: Kind::Island, area: ar, lo: blo, hi: bhi, height, wall: None });
             continue;
         }
         let samples = sample_points(&region, &m.triangles, &q, &area);
@@ -337,16 +355,17 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
                 let span = r + t;
                 if span > s.max_bridge {
                     a.support += ar;
-                    a.issues.push(Issue { face, kind: Kind::Bridge { span: r1(span) }, area: ar, lo: blo, hi: bhi, height });
+                    a.issues.push(Issue { face, kind: Kind::Bridge { span: r1(span) }, area: ar, lo: blo, hi: bhi, height, wall: None });
                 } else {
-                    a.bridges.push(Issue { face, kind: Kind::Bridge { span: r1(span) }, area: 0.0, lo: blo, hi: bhi, height });
+                    a.bridges.push(Issue { face, kind: Kind::Bridge { span: r1(span) }, area: 0.0, lo: blo, hi: bhi, height, wall: None });
                 }
             }
             _ => {
                 // A ledge a line or two wide prints out over the edge.
                 if r > s.nozzle.max(0.5) {
                     a.support += ar;
-                    a.issues.push(Issue { face, kind: Kind::Ledge { reach: r1(r) }, area: ar, lo: blo, hi: bhi, height });
+                    let wall = walls.iter().filter(|w| !w.0.is_empty()).max_by(|x, y| x.1.total_cmp(y.1).then_with(|| y.0.cmp(x.0))).map(|w| w.0.to_string());
+                    a.issues.push(Issue { face, kind: Kind::Ledge { reach: r1(r) }, area: ar, lo: blo, hi: bhi, height, wall });
                 }
             }
         }
@@ -383,13 +402,13 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
                     continue;
                 }
                 a.support += ar;
-                a.issues.push(Issue { face, kind: Kind::Hole { d: r1(2.0 * r) }, area: ar, lo: blo, hi: bhi, height });
+                a.issues.push(Issue { face, kind: Kind::Hole { d: r1(2.0 * r) }, area: ar, lo: blo, hi: bhi, height, wall: None });
                 continue;
             }
         }
         let deg = tris.iter().map(|&i| (-normal[i].z).clamp(-1.0, 1.0).asin().to_degrees()).fold(0.0, f64::max);
         a.support += ar;
-        a.issues.push(Issue { face, kind: Kind::Overhang { deg: deg.round() }, area: ar, lo: blo, hi: bhi, height });
+        a.issues.push(Issue { face, kind: Kind::Overhang { deg: deg.round() }, area: ar, lo: blo, hi: bhi, height, wall: None });
     }
     // Lowest points of curved undersides that start in air (the bottom of a ball held up).
     for v in 0..q.len() {
@@ -408,7 +427,7 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         let i = *tris.iter().max_by(|x, y| area[**x].total_cmp(&area[**y])).unwrap();
         let x = m.positions[v];
         a.islands += 1;
-        a.issues.push(Issue { face: p.name(i).to_string(), kind: Kind::Island, area: 1.0, lo: x, hi: x, height: q[v].z - bed });
+        a.issues.push(Issue { face: p.name(i).to_string(), kind: Kind::Island, area: 1.0, lo: x, hi: x, height: q[v].z - bed, wall: None });
         a.support += 1.0;
     }
     // One finding per face and kind: the pieces of one face (both sides of a T) together.
@@ -434,6 +453,27 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
     a.issues = merged;
     a.issues.sort_by(|x, y| y.area.total_cmp(&x.area).then_with(|| x.face.cmp(&y.face)));
     a
+}
+
+/// The area seen from above of the part of triangle `t` below height `h`.
+fn below_area(t: [Vec3; 3], h: f64) -> f64 {
+    let mut poly: Vec<Vec3> = Vec::with_capacity(4);
+    for k in 0..3 {
+        let (a, b) = (t[k], t[(k + 1) % 3]);
+        if a.z <= h {
+            poly.push(a);
+        }
+        if (a.z <= h) != (b.z <= h) {
+            let u = (h - a.z) / (b.z - a.z);
+            poly.push(a + (b - a) * u);
+        }
+    }
+    let n = poly.len();
+    if n < 3 {
+        return 0.0;
+    }
+    let twice: f64 = (0..n).map(|k| poly[k].x * poly[(k + 1) % n].y - poly[(k + 1) % n].x * poly[k].y).sum();
+    twice.abs() / 2.0
 }
 
 /// Points over a region (its vertices, edge middles and an even scatter inside each triangle),
@@ -484,4 +524,19 @@ fn ray_seg(o: Vec3, d: Vec3, a: Vec3, b: Vec3) -> Option<f64> {
     let t = (w.x * e.y - w.y * e.x) / den;
     let u = (w.x * d.y - w.y * d.x) / den;
     (t > 1e-6 && (-1e-9..=1.0 + 1e-9).contains(&u)).then_some(t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_part_of_a_triangle_below_a_height() {
+        // A right triangle 2 x 2 rising from z 0 at x 0 to z 1 at x 2: below z 0.5 is the
+        // strip x < 1, a trapezoid of area 2 - 0.5 = 1.5.
+        let t = [v3(0.0, 0.0, 0.0), v3(2.0, 0.0, 1.0), v3(0.0, 2.0, 0.0)];
+        assert!((below_area(t, 0.5) - 1.5).abs() < 1e-12);
+        assert!((below_area(t, 2.0) - 2.0).abs() < 1e-12);
+        assert_eq!(below_area(t, -1.0), 0.0);
+    }
 }

@@ -191,7 +191,7 @@ impl Ev {
     }
 
     /// Build one feature into the part. Returns the digest summary, or the summary and the failure.
-    fn feature(&mut self, pm: &mut PartModel, f: &Feature) -> Result<String, (String, Fail)> {
+    pub(crate) fn feature(&mut self, pm: &mut PartModel, f: &Feature) -> Result<String, (String, Fail)> {
         let name = f.name.name.as_str();
         match &f.op {
             FeatureOp::Dress { kind, edges, size, clauses } => {

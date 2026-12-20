@@ -441,3 +441,75 @@ fn random_blocks_give_consistent_numbers_on_every_side() {
     }
     assert!(built >= 30, "{built}");
 }
+
+// ---------------------------------------------------------------- verifier cases (unseen designs)
+
+/// A beam held at both ends and loaded in the middle carries its load out to each end, along
+/// the beam: flat on the bed its layers run along those paths, so `print: auto` keeps it flat
+/// and the note does not tell it to stand on edge.
+#[test]
+fn a_beam_held_at_both_ends_stays_flat() {
+    let src = "printer { material: PLA }\npart beam print: auto {\n  bar = box(120, 30, h: 6)\n}\nfixed beam.bar.side(-x)\nfixed beam.bar.side(+x)\nload 50 N at beam.bar.top toward -z\n";
+    let m = evaluate(src);
+    let pp = print(&m, "beam");
+    assert_eq!(pp.side, "-z", "{:?}", pp.strength);
+    assert!(pp.along.contains(&"-z".to_string()) && !pp.along.contains(&"-x".to_string()) && !pp.along.contains(&"+x".to_string()), "{:?}", pp.along);
+    let st = pp.strength.as_deref().unwrap();
+    assert!(st.contains("run along the layers") && st.contains("`beam.bar.side(-x)`, `beam.bar.side(+x)`"), "{st}");
+    // Stood on its end, both paths cross the layers, and the note says so.
+    let m = evaluate(&src.replace("print: auto", "print: -x"));
+    let st = print(&m, "beam").strength.clone().unwrap();
+    assert!(st.contains("crosses the layers"), "{st}");
+}
+
+/// The first layer squashes out about half a layer plus 0.1 mm: a loose fit keeps more
+/// clearance a side than that and still works at its mouth; a slide fit does not.
+#[test]
+fn a_loose_fit_on_the_bed_is_not_an_elephant_foot_problem() {
+    let src = |class: &str| format!("part plate {{\n  body = box(30, 30, h: 4)\n  peg = cut hole(d: 5, fit: {class}) on body.top through\n}}\n");
+    assert!(!codes(&evaluate(&src("loose"))).contains(&"W0656"));
+    for class in ["press", "snug", "slide"] {
+        assert!(codes(&evaluate(&src(class))).contains(&"W0656"), "{class}");
+    }
+}
+
+/// A round cap on a stem sticks out over nothing; the warning's fix includes a brace line (the
+/// inside edge chamfered as wide as the ledge reaches) that builds and clears it as modelled.
+#[test]
+fn a_ledge_fix_offers_a_brace_line_that_builds_and_clears_it() {
+    let src = "printer { material: PETG }\npart knob {\n  shaft = cylinder(d: 8, h: 20)\n  cap = add cylinder(d: 30, h: 8) on shaft.top\n}\n";
+    let m = evaluate(src);
+    let w = m.diags.iter().find(|d| d.code == "W0651").expect("W0651");
+    let fix = w.fix.clone().unwrap();
+    assert!(fix.contains("`cap_brace = chamfer edges(cap.bottom, shaft) 11`"), "{fix}");
+    let line = fix.split('`').find(|x| x.starts_with("cap_brace")).unwrap();
+    let fixed = src.replace("shaft.top\n}", &format!("shaft.top\n  {line}\n}}"));
+    let m = evaluate(&fixed);
+    assert_eq!(m.errors(), 0, "{:?}", m.diags);
+    assert!(!codes(&m).contains(&"W0651"), "{:?}", m.diags);
+    assert_eq!(print(&m, "knob").side, "-z");
+    assert!(print(&m, "knob").analysis.support < 1e-6, "{:?}", print(&m, "knob").analysis.issues);
+    // Where the chamfer does not fit (a tee's arm, flush with its stem), no brace line is
+    // offered: only the turn, and the shape advice.
+    let m = evaluate(&format!("printer {{ material: PLA }}\n{TEE}"));
+    let fix = m.diags.iter().find(|d| d.code == "W0651").unwrap().fix.clone().unwrap();
+    assert!(!fix.contains("_brace"), "{fix}");
+    assert!(fix.contains("`part tee print: -y {`"), "{fix}");
+}
+
+/// `print: auto` does not pick a side its own small-foot warning (W0654) condemns: a long thin
+/// rod stood on its end would come off the bed, so it lies down, and no fix turns it back up.
+#[test]
+fn auto_does_not_stand_a_rod_on_its_end() {
+    let src = "printer { material: PLA }\npart rod print: auto {\n  r = cylinder(d: 8, h: 150) along x\n}\n";
+    let m = evaluate(src);
+    let pp = print(&m, "rod");
+    assert!(pp.side != "-x" && pp.side != "+x", "{}", pp.side);
+    assert!(pp.small_feet.contains(&"-x".to_string()) && pp.small_feet.contains(&"+x".to_string()), "{:?}", pp.small_feet);
+    assert!(!codes(&m).contains(&"W0654"), "{:?}", m.diags);
+    for d in &m.diags {
+        assert!(!d.fix.as_deref().unwrap_or("").contains("print: -x") && !d.fix.as_deref().unwrap_or("").contains("print: +x"), "{:?}", d.fix);
+    }
+    let d = digest(&m, src, "t.panda");
+    assert!(!d.contains("`print: -x`") && !d.contains("`print: +x`"), "{d}");
+}

@@ -55,6 +55,8 @@ pub struct PartPrint {
     pub analysis: Analysis,
     /// Each side's support area and islands, in [`SIDES`] order (for the digest and tests).
     pub sides: Vec<(String, f64, usize, bool)>,
+    /// The sides it would stand on too small a foot for its height (W0654), in [`SIDES`] order.
+    pub small_feet: Vec<String>,
     /// What the load path does across the layers, if the part carries a load.
     pub strength: Option<String>,
     /// When the part carries a load: the sides it can lie on with the load path along the
@@ -130,19 +132,17 @@ fn prepared(pm: &PartModel) -> Option<Rc<Prepared>> {
     CACHE.with(|c| c.borrow().get(&pm.name).map(|e| e.0.clone()))
 }
 
-/// The load paths through `part`: from what holds it to where each load acts, unit vectors.
+/// The load paths through `part`: from each thing that holds it to where each load acts, unit
+/// vectors. Each support is its own path: a beam held at both ends carries its load out to
+/// each end (along the beam), not to the middle of the two ends.
 fn paths(part: &str, loads: &[LoadCase]) -> Vec<(Vec3, String, String)> {
     let mut out = Vec::new();
     for case in loads {
-        let held: Vec<_> = case.supports.iter().filter(|s| s.part == part).collect();
-        let area: f64 = held.iter().map(|s| s.faces.area).sum();
-        if held.is_empty() || area <= 0.0 {
-            continue;
-        }
-        let c = held.iter().fold(Vec3::ZERO, |acc, s| acc + s.faces.centroid * s.faces.area) / area;
-        for l in case.loads.iter().filter(|l| l.part == part && l.kind != crate::loads::LoadKind::Torque) {
-            if let Some(d) = (l.point - c).try_normalized() {
-                out.push((d, held.iter().map(|s| format!("`{}`", s.what)).collect::<Vec<_>>().join(", "), l.what.clone()));
+        for s in case.supports.iter().filter(|s| s.part == part && s.faces.area > 0.0) {
+            for l in case.loads.iter().filter(|l| l.part == part && l.kind != crate::loads::LoadKind::Torque) {
+                if let Some(d) = (l.point - s.faces.centroid).try_normalized() {
+                    out.push((d, format!("`{}`", s.what), l.what.clone()));
+                }
             }
         }
     }
@@ -157,9 +157,16 @@ fn across(paths: &[(Vec3, String, String)], side: &str) -> f64 {
 
 /// The cost of lying on a side: support, islands, load paths across layers, not fitting the
 /// bed, height, and (a little) bed contact.
+/// Whether lying this way it stands too tall on too little bed to stay stuck down (W0654).
+pub fn small_foot(a: &Analysis) -> bool {
+    a.size[2] > 0.0 && (a.foot < 20.0 || a.size[2] / a.foot.max(1e-9).sqrt() > 8.0)
+}
+
 fn score(a: &Analysis, paths: &[(Vec3, String, String)], bed: &[f64; 3]) -> f64 {
     let fits = crate::printer::fits(&a.size, bed);
-    a.support + 300.0 * a.islands as f64 + if paths.is_empty() { 0.0 } else { (200.0 + 0.1 * a.area) * across(paths, &a.side) } + if fits { 0.0 } else { 1e7 } + 0.2 * a.size[2]
+    // A part that comes off the bed part way up fails outright: worse than a lot of support.
+    let foot = if small_foot(a) { 1000.0 } else { 0.0 };
+    foot + a.support + 300.0 * a.islands as f64 + if paths.is_empty() { 0.0 } else { (200.0 + 0.1 * a.area) * across(paths, &a.side) } + if fits { 0.0 } else { 1e7 } + 0.2 * a.size[2]
         - 0.02 * a.contact.min(2000.0)
 }
 
@@ -189,8 +196,12 @@ pub(crate) fn part_print(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>
     let (side, how) = side_for(pm, loads, seed);
     let analysis = analysis(pm, &side, seed)?;
     let mut sides = Vec::new();
+    let mut small_feet = Vec::new();
     for s in SIDES {
         if let Some(a) = self::analysis(pm, s, seed) {
+            if small_foot(&a) {
+                small_feet.push(s.to_string());
+            }
             sides.push((s.to_string(), a.support, a.islands, crate::printer::fits(&a.size, &p.bed)));
         }
     }
@@ -198,10 +209,19 @@ pub(crate) fn part_print(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>
     let ps = paths(&pm.name, loads);
     let strength = (!ps.is_empty()).then(|| {
         let x = across(&ps, &side);
-        let (d, from, to) = &ps[0];
-        let _ = d;
+        // Named by the path that crosses the layers most.
+        let up = Rot::for_side(&side).up();
+        let (_, from, to) = ps.iter().max_by(|a, b| a.0.dot(up).powi(2).total_cmp(&b.0.dot(up).powi(2))).unwrap_or(&ps[0]);
         if x < 0.25 {
-            format!("the load path from {from} to `{to}` runs along the layers (the strong way)")
+            let mut froms: Vec<&str> = Vec::new();
+            for (_, f, _) in &ps {
+                if !froms.contains(&f.as_str()) {
+                    froms.push(f);
+                }
+            }
+            let paths = if ps.len() == 1 { "path" } else { "paths" };
+            let runs = if ps.len() == 1 { "runs" } else { "run" };
+            format!("the load {paths} from {} to `{to}` {runs} along the layers (the strong way)", froms.join(", "))
         } else {
             let better = SIDES.iter().filter(|s| across(&ps, s) < 0.25).min_by(|a, b| {
                 let sa = sides.iter().find(|x| x.0 == **a).map_or(f64::MAX, |x| x.1);
@@ -220,7 +240,7 @@ pub(crate) fn part_print(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>
         mass::estimate(mp.volume, flat, (mp.area - flat).max(0.0), p.nozzle, p.layer, m.density, &r)
     });
     let along = if ps.is_empty() { Vec::new() } else { SIDES.iter().filter(|s| across(&ps, s) < 0.25).map(|s| s.to_string()).collect() };
-    Some(PartPrint { part: pm.name.clone(), how, side, analysis, sides, strength, along, material, estimate })
+    Some(PartPrint { part: pm.name.clone(), how, side, analysis, sides, small_feet, strength, along, material, estimate })
 }
 
 /// The print-mass recipe the printer gives (or the defaults).
@@ -253,7 +273,8 @@ fn issue_text(i: &analyse::Issue, s: &Settings) -> String {
 fn better_side(pp: &PartPrint) -> Option<(String, f64)> {
     let cur = pp.sides.iter().find(|x| x.0 == pp.side)?;
     // A part that carries a load turns only to sides where its load path runs along the layers.
-    let best = pp.sides.iter().filter(|x| x.3 && x.0 != pp.side && (pp.along.is_empty() || pp.along.contains(&x.0))).min_by(|a, b| (a.1 + 300.0 * a.2 as f64).total_cmp(&(b.1 + 300.0 * b.2 as f64)))?;
+    // Nor to a side it would not stay stuck down on.
+    let best = pp.sides.iter().filter(|x| x.3 && x.0 != pp.side && !pp.small_feet.contains(&x.0) && (pp.along.is_empty() || pp.along.contains(&x.0))).min_by(|a, b| (a.1 + 300.0 * a.2 as f64).total_cmp(&(b.1 + 300.0 * b.2 as f64)))?;
     let (c, b) = (cur.1 + 300.0 * cur.2 as f64, best.1 + 300.0 * best.2 as f64);
     (c - b >= 20.0 && b <= 0.5 * c).then(|| (best.0.clone(), best.1))
 }
@@ -314,6 +335,49 @@ fn fix_for(pp: &PartPrint, shape: &str) -> String {
     }
 }
 
+/// A brace for a ledge: `arm_brace = chamfer edges(arm.bottom, stem) 15`, the chamfer of the
+/// inside edge where the ledge meets the wall under it, as wide as the ledge reaches, so the
+/// underside becomes a 45 degree slope. Offered only when it is built on a copy of the part
+/// and the ledge is gone lying the same way (a chamfer that does not fit is not offered).
+fn brace(ev: &mut Ev, i: usize, pp: &PartPrint, issue: &analyse::Issue, s: &Settings, taken: &mut Vec<String>) -> Option<String> {
+    let Kind::Ledge { reach } = issue.kind else { return None };
+    let wall = issue.wall.as_deref()?;
+    let feature = issue.face.split(['.', '[']).next()?;
+    if wall == feature || issue.face.contains('[') {
+        return None;
+    }
+    let size = trim((reach * 10.0).ceil() / 10.0);
+    let mut name = format!("{feature}_brace");
+    let mut k = 2;
+    while taken.contains(&name) {
+        name = format!("{feature}_brace{k}");
+        k += 1;
+    }
+    let line = format!("{name} = chamfer edges({}, {wall}) {size}", issue.face);
+    let (f, d) = panda_lang::parser::parse(&format!("part {} {{\n  {line}\n}}\n", pp.part));
+    if !d.is_empty() {
+        return None;
+    }
+    let feat = f.items.iter().find_map(|it| if let Item::Part(q) = it { q.features.first().cloned() } else { None })?;
+    let mut copy = ev.parts[i].clone();
+    let before = ev.diags.len();
+    let built = ev.feature(&mut copy, &feat).is_ok();
+    ev.diags.truncate(before);
+    let body = copy.body.as_ref().filter(|_| built)?;
+    if !panda_kernel::validate(body).is_valid() {
+        return None;
+    }
+    let prep = Prepared::new(body, panda_kernel::tessellate(body, &MESH));
+    let after = analyse::analyse(&prep, &pp.side, s);
+    // The ledge is gone, and nothing new needs support in its place.
+    let still = after.issues.iter().any(|x| x.face == issue.face && matches!(x.kind, Kind::Ledge { .. }));
+    if still || after.support > pp.analysis.support - issue.area + 1e-6 {
+        return None;
+    }
+    taken.push(name);
+    Some(line)
+}
+
 /// The printing notes and warnings, once every part is built and the loads are read. `meshes`
 /// are the parts' meshes (as `checks::use_notes` made them), in `ev.parts` order.
 pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Option<Mesh>]) {
@@ -351,10 +415,19 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
             }
             if !over.is_empty() {
                 let area: f64 = over.iter().map(|x| x.area).sum();
+                // Ledges: a 45 degree brace under each, as a line that was built and checked.
+                let mut taken: Vec<String> = ev.parts[*i].features.iter().map(|f| f.name.clone()).collect();
+                let braces: Vec<String> = over.iter().take(3).filter_map(|x| brace(ev, *i, pp, x, &s, &mut taken)).collect();
+                let shape = if braces.is_empty() {
+                    "chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper".to_string()
+                } else {
+                    let (them, lines) = if braces.len() == 1 { ("it", "line") } else { ("them", "lines") };
+                    format!("brace {them} with a 45 degree slope down to the wall: {} as the part's last {lines} (built and checked: the slope prints without support)", braces.iter().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", "))
+                };
                 diags.push(
                     Diag::warning("W0651", format!("`{}` lying on its {} side needs support under {} mm²: {}", pp.part, pp.side, r1(area), list(&over)), span)
                         .path(pp.part.clone())
-                        .fix(fix_for(pp, "chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper")),
+                        .fix(fix_for(pp, &shape)),
                 );
             }
             if !long.is_empty() {
@@ -372,14 +445,16 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 );
             }
             // A small foot for its height: it comes off the bed part way up.
-            if a.size[2] > 0.0 && (a.contact < 20.0 || a.size[2] / a.contact.max(1e-9).sqrt() > 8.0) {
-                let wide = pp.sides.iter().filter(|x| x.3 && x.0 != pp.side && (pp.along.is_empty() || pp.along.contains(&x.0))).filter_map(|x| analysis(&ev.parts[*i], &x.0, None).map(|b| (x.0.clone(), b.contact, b.support))).filter(|b| b.1 >= 3.0 * a.contact.max(1.0) && b.2 <= a.support + 20.0).max_by(|x, y| x.1.total_cmp(&y.1));
+            if small_foot(a) {
+                let wide = pp.sides.iter().filter(|x| x.3 && x.0 != pp.side && !pp.small_feet.contains(&x.0) && (pp.along.is_empty() || pp.along.contains(&x.0))).filter_map(|x| analysis(&ev.parts[*i], &x.0, None).map(|b| (x.0.clone(), b.foot, b.support))).filter(|b| b.1 >= 3.0 * a.foot.max(1.0) && b.2 <= a.support + 20.0)
+                    // On a tie the side earlier in `SIDES` (as modelled first): `max_by` keeps the last.
+                    .collect::<Vec<_>>().into_iter().rev().max_by(|x, y| x.1.total_cmp(&y.1));
                 let fix = match wide {
                     Some((side, c, _)) => format!("print it on its {side} side, `part {} print: {side} {{` ({} mm² on the bed), or widen its foot; a brim in the slicer also helps", pp.part, r1(c)),
                     None => "widen its foot (a flange or a flat on the bottom), or add a brim in the slicer".to_string(),
                 };
                 diags.push(
-                    Diag::warning("W0654", format!("`{}` lying on its {} side stands {} mm tall on {} mm² of bed: too small a foot to stay stuck down", pp.part, pp.side, r1(a.size[2]), r1(a.contact)), span)
+                    Diag::warning("W0654", format!("`{}` lying on its {} side stands {} mm tall on {} mm² of bed: too small a foot to stay stuck down", pp.part, pp.side, r1(a.size[2]), r1(a.foot)), span)
                         .path(pp.part.clone())
                         .fix(fix),
                 );
@@ -497,7 +572,14 @@ fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], spa
     // Fit holes whose bore meets the bed.
     let pm = &ev.parts[i];
     let mut done: Vec<String> = Vec::new();
+    let squash = p.layer.max(0.1) / 2.0 + 0.1;
     for f in pm.features.iter().filter(|f| f.summary.contains(" fit on a d")) {
+        // A fit with more clearance a side than the first layer squashes out keeps working.
+        let class = f.summary.split(" for a ").nth(1).and_then(|r| r.split(" fit on a d").next()).and_then(fits::class);
+        if class.is_some_and(|c| c * p.nozzle / 0.4 > squash + 1e-9) {
+            done.push(f.name.clone());
+            continue;
+        }
         if let Some((_, _, face, _)) = sharp.iter().find(|s| s.3 == f.name)
             && !done.contains(&f.name)
         {
@@ -623,7 +705,7 @@ pub(crate) fn measure_note(name: &str, pm: &PartModel) -> String {
 fn uses_printing(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Call { callee, args } => {
-            matches!(&callee.kind, ExprKind::Name(n) if n == "printable" || MEASURES.contains(&n.as_str())) || args.iter().any(|a| uses_printing(&a.value))
+            matches!(&callee.kind, ExprKind::Name(n) if n == "printable" || n == "fits_bed" || MEASURES.contains(&n.as_str())) || args.iter().any(|a| uses_printing(&a.value))
         }
         ExprKind::Binary { lhs, rhs, .. } => uses_printing(lhs) || uses_printing(rhs),
         _ => false,
@@ -662,7 +744,8 @@ PRINTING (the design side; slicing and print time are the slicer's)
   as printed, filament). With a `printer` block, or `print:` on the part, they are warnings:
   W0650 island, W0651 overhang or ledge, W0652 bridge too long, W0653 level hole too big to bridge,
   W0654 too small a foot. Their fix turns the part where that helps, and keeps a loaded part's
-  load path along the layers.
+  load path along the layers. A ledge's fix also gives a brace where one fits, built and checked
+  before it is offered: `cap_brace = chamfer edges(cap.bottom, shaft) 11` (a 45 degree slope).
 FITS
   bore = cut hole(d: 8, fit: slide) on body.top through   // a hole an 8 mm shaft slides in
   fit classes: press, snug, slide, loose. The cut is larger by the class's clearance (scaled with
