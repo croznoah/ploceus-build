@@ -78,3 +78,13 @@ fn refusals_say_what_to_write() {
     assert_eq!(c.pass, None);
     assert!(c.detail.contains("installs_over(cap, cables)"), "{}", c.detail);
 }
+
+#[test]
+fn a_part_off_to_one_side_is_not_said_to_go_on() {
+    // A spare cap modelled 150 mm away slides away from the cables in almost any direction;
+    // that says nothing about it going on over them, so the check asks for it to be placed.
+    let src = format!("part cap {{\n  disc = cylinder(d: 64, h: 3) at {{x: 150, z: 25}}\n}}\n{CABLES}check installs_over(cap, cables)\n");
+    let c = check(&src, "installs_over(cap, cables)");
+    assert_eq!(c.pass, None, "{}", c.detail);
+    assert!(c.detail.contains("not round `cables` as modelled") && c.detail.contains("Place `cap` where it sits"), "{}", c.detail);
+}

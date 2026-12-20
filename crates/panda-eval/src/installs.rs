@@ -233,6 +233,18 @@ pub(crate) fn check(ev: &Ev, args: &[Arg]) -> Result<Result_, String> {
     if rcells.is_empty() || pcells.is_empty() {
         return Err(format!("`{fixed}` or `{mover}` casts no shadow square to its length: is `along:` its length?"));
     }
+    // As modelled, the part sits where it is once on: round what is in place, or against it.
+    // Off to one side, sliding away from it proves nothing.
+    let bbox = |cells: &[(f64, f64)]| cells.iter().fold((f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY), |b, &(x, y)| (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y)));
+    let (pb, rb) = (bbox(&pcells), bbox(&rcells));
+    let apart = h * (pb.0 - rb.2).max(rb.0 - pb.2).max(pb.1 - rb.3).max(rb.1 - pb.3).max(0.0);
+    if apart > 2.0 + 2.0 * h {
+        return Err(format!(
+            "`{mover}` is not round `{fixed}` as modelled: seen along {}, it is {} mm off to one side, so going on over it is not what this tests. Place `{mover}` where it sits once installed (round or against `{fixed}`), then check it",
+            word(axis),
+            trim((apart * 10.0).round() / 10.0)
+        ));
+    }
     let overlap = rcells.iter().filter(|(x, y)| ps[*y as usize * g.w + *x as usize]).count();
     let opening = match named("opening") {
         Some(e) => {
