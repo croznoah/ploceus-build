@@ -208,6 +208,9 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             }
             continue;
         }
+        if let Some((d, len)) = screw_size(words) {
+            crate::captive::check(ev, model, &what, d, len, clauses, &all_frames, *span);
+        }
         let (pi, feat, frames) = all_frames.remove(0);
         let pm = &ev.parts[pi];
         let path = format!("{}.{feat}", pm.name);

@@ -39,14 +39,14 @@ pub fn run(model: &Model, args: &[String]) -> Result<bool, String> {
             println!("skipped {} (reference part; --with-reference includes it)", p.name);
             continue;
         }
-        parts.push((p.name.as_str(), b, colour));
+        parts.push((p.name.as_str(), b, colour, p));
     }
     if parts.is_empty() {
         return Err("no part built to export".into());
     }
     if let Some(path) = step {
         let mut sp: Vec<StepPart> = Vec::new();
-        for &(name, body, c) in &parts {
+        for &(name, body, c, _) in &parts {
             match crate::gate::body_ok(name, body, allow) {
                 Ok(w) => {
                     if let Some(w) = w {
@@ -72,9 +72,11 @@ pub fn run(model: &Model, args: &[String]) -> Result<bool, String> {
     if let Some(path) = three {
         // Finer than the display mesh: what the printer gets.
         let params = MeshParams { chord_tol: 0.005, max_angle: 0.1 };
-        let meshes: Vec<_> = parts.iter().map(|(_, b, _)| tessellate(b, &params)).collect();
+        // A part with a lattice or gyroid core carries it in its mesh (the B-rep keeps only
+        // the outside).
+        let meshes: Vec<_> = parts.iter().map(|(_, b, _, p)| panda_eval::infill::with_core(p, tessellate(b, &params), 12_000_000)).collect();
         let mut tp: Vec<ThreeMfPart> = Vec::new();
-        for (&(name, body, colour), mesh) in parts.iter().zip(&meshes) {
+        for (&(name, body, colour, _), mesh) in parts.iter().zip(&meshes) {
             match crate::gate::mesh_ok(name, body, mesh, allow) {
                 Ok(w) => {
                     if let Some(w) = w {

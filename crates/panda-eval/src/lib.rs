@@ -32,6 +32,10 @@ pub mod motion;
 pub mod stdparts;
 pub mod value;
 pub mod printer;
+pub mod mech;
+pub mod infill;
+mod captive;
+mod removal;
 pub mod loads;
 pub mod matprops;
 pub mod variant;
@@ -144,6 +148,8 @@ pub struct PartModel {
     /// Mass properties and topology of the finished body, worked out on first use (the
     /// digest, the bill of materials, the checks and the material all want them).
     pub(crate) measured: std::sync::OnceLock<(panda_kernel::MassProps, panda_kernel::Topology)>,
+    /// Gears, springs, hinges, pins, nut traps and cores placed in it (`mech`).
+    pub mechs: Vec<mech::MechRec>,
 }
 
 impl PartModel {
@@ -639,6 +645,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
             if n > 6 { format!(" and {} more", n - 6) } else { String::new() }
         ));
     }
+    mech::facts(ev, model);
     // The bed, the loads, and which way the faces named in problems point.
     let bed = printer::bed_fit(ev, file, &model.printer);
     ev.diags.extend(bed);
@@ -1873,7 +1880,14 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
             // The driver's path: straight out of the hole's face, as wide as the screw head.
             let head = 0.85 * d; // a socket or pan head's radius
             let mut blocked: Vec<(usize, f64, String)> = Vec::new();
+            let mut through: Option<String> = None;
             for (i, fr) in frames.iter().enumerate() {
+                // A screw driven through another part's hole on the same axis, further out,
+                // is not driven from this one: no driver comes here, so nothing blocks it.
+                if let Some(other) = mech_driven_through(ev, &pm.name, fr) {
+                    through.get_or_insert(other);
+                    continue;
+                }
                 let mut first: Option<(f64, String)> = None;
                 for k in 0..5 {
                     let o = if k == 0 { fr.origin } else {
@@ -1899,6 +1913,10 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 let (_, t0, q0) = &blocked[0];
                 format!("; DRIVER BLOCKED for {} of {n}: straight out of the hole, `{q0}` is in the way {} mm out", blocked.len(), t(*t0))
             };
+            let reach = match &through {
+                Some(o) => format!("{reach}; driven through `{o}`"),
+                None => reach,
+            };
             model.notes.push(format!("screws: {size} through `{}.{feat}`{side} x{n} {what}{reach}", pm.name));
             // Blocked by its own part: no assembly order gets a screwdriver in.
             if let Some((i, t0, _)) = blocked.iter().find(|(_, _, q)| *q == pm.name) {
@@ -1913,6 +1931,23 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
     }
     ev.diags.extend(warns);
     joined
+}
+
+/// The screw hole of another part on the same axis as `fr`, out past its face: the screw is
+/// driven through that one (`lid.screws` over `base.holes`).
+fn mech_driven_through(ev: &Ev, part: &str, fr: &Frame) -> Option<String> {
+    for q in ev.parts.iter().filter(|q| q.name != part) {
+        for (f, _, _, frames) in &q.screws {
+            for o in frames {
+                let off = o.origin - fr.origin;
+                let perp = (off - fr.z * off.dot(fr.z)).length();
+                if perp < 0.5 && o.z.dot(fr.z) > 0.99 && off.dot(fr.z) > 0.1 && off.dot(fr.z) < 150.0 {
+                    return Some(format!("{}.{f}", q.name));
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Parts share one coordinate system and are placed where they are assembled, so two parts
@@ -1948,14 +1983,23 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
             {
                 continue;
             }
-            let Ok(common) = panda_kernel::boolean(a, b, panda_kernel::BoolOp::Intersect) else { continue };
-            let mp = panda_kernel::mass_props(&common);
+            // Swept teeth and coils: measured on the meshes (the exact boolean is slow there).
+            let (vol, lo, hi) = if mech::curved_teeth(&ev.parts[i]) || mech::curved_teeth(&ev.parts[j]) {
+                let (Some(ma), Some(mb)) = (&meshes[i], &meshes[j]) else { continue };
+                let (lo, hi) = (alo.max(blo), ahi.min(bhi));
+                let Some(x) = mech::sampled_overlap(ma, mb, lo, hi) else { continue };
+                x
+            } else {
+                let Ok(common) = panda_kernel::boolean(a, b, panda_kernel::BoolOp::Intersect) else { continue };
+                let mp = panda_kernel::mass_props(&common);
+                let (lo, hi) = common.bounds().unwrap_or_default();
+                (mp.volume, lo, hi)
+            };
             // Below a hundredth of a cubic millimetre: tangent contact or rounding (meshed
             // gear teeth), far under any printing clearance.
-            if mp.volume <= 1e-2 {
+            if vol <= 1e-2 {
                 continue;
             }
-            let (lo, hi) = common.bounds().unwrap_or_default();
             let (na, nb) = (ev.parts[i].name.clone(), ev.parts[j].name.clone());
             clashes += 1;
             ev.diags.push(
@@ -1963,7 +2007,7 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
                     "W0520",
                     format!(
                         "parts `{na}` and `{nb}` overlap: {} mm³ of both, within x {}..{}, y {}..{}, z {}..{}",
-                        panda_lang::units::trim(mp.volume),
+                        panda_lang::units::trim(vol),
                         panda_lang::units::trim(lo.x),
                         panda_lang::units::trim(hi.x),
                         panda_lang::units::trim(lo.y),

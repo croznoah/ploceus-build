@@ -355,7 +355,10 @@ pub(crate) fn walls(b: &Body, skip: &[String], under: f64) -> Vec<Wall> {
 }
 
 fn non_text_walls(pm: &PartModel, b: &Body, under: f64) -> Vec<Wall> {
-    let mut ws = walls(b, &thread_features(pm), under);
+    // A living hinge's strip and a flexure's blade are thin on purpose (their own notes size them).
+    let mut skip = thread_features(pm);
+    skip.extend(crate::mech::thin_on_purpose(pm));
+    let mut ws = walls(b, &skip, under);
     // Strokes of lettering and the gaps between them are W0600, said once per text.
     let text: Vec<&str> = pm.features.iter().filter(|f| f.summary.starts_with("text \"")).map(|f| f.name.as_str()).collect();
     if !text.is_empty() {

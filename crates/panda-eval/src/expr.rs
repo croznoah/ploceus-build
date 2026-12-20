@@ -83,6 +83,12 @@ impl Ev {
                         Err(why) => CheckReport { text, pass: None, detail: why, look: None },
                     };
                 }
+                if n == "meshes" {
+                    return match crate::mech::check_meshes_args(self, args) {
+                        Ok((pass, detail)) => CheckReport { text, pass: Some(pass), detail, look: None },
+                        Err(why) => CheckReport { text, pass: None, detail: why, look: None },
+                    };
+                }
                 if let Some(r) = self.builtin_check(n, args) {
                     return CheckReport { text, pass: Some(r.0), detail: r.1, look: None };
                 }
@@ -754,6 +760,8 @@ impl Ev {
                     }
                 }
             }
+            "gear" if a.has("helix") => crate::mech::call("helical_gear", &mut a, s)?,
+            _ if crate::mech::NAMES.contains(&n) => crate::mech::call(n, &mut a, s)?,
             _ if SHAPES.contains(&n) => {
                 let mut sh = shape(n, &mut a, s)?;
                 if let crate::value::ShapeKind::Fit { part, clearance } = sh.kind
@@ -772,6 +780,7 @@ impl Ev {
                 cands.extend(crate::freeform::NAMES);
                 cands.extend(crate::text::NAMES);
                 cands.extend(crate::import::NAMES);
+                cands.extend(crate::mech::NAMES);
                 let d = Diag::error("E0316", format!("unknown shape or function `{n}`"), ns);
                 // Words from other CAD tools, said the way this language says them.
                 let other = match n {
@@ -788,7 +797,7 @@ impl Ev {
                     "circle" => Some("as a shape: `cylinder(d:, h:)`; `circle(n, d:)` is a pattern of points for `at`"),
                     _ => None,
                 };
-                let all: Vec<&str> = SHAPES.iter().chain(crate::freeform::NAMES).chain(crate::text::NAMES).chain(crate::import::NAMES).copied().collect();
+                let all: Vec<&str> = SHAPES.iter().chain(crate::freeform::NAMES).chain(crate::text::NAMES).chain(crate::import::NAMES).chain(crate::mech::NAMES).copied().collect();
                 return Err(Fail::D(match (other, suggest(n, cands)) {
                     (Some(t), _) => d.fix(t.to_string()),
                     (None, Some(x)) => d.fix(format!("did you mean `{x}`?")),

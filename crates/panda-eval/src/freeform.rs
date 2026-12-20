@@ -48,6 +48,8 @@ pub enum Spec {
     /// `snap_hook(w: 10, overlap: 0.8)`: a springy arm out of the face it stands on with a
     /// hook at its end, pointing along its frame's +x (`toward`): see `snap_profile`.
     Snap(SnapSpec),
+    /// Gears, springs, hinges, flexures, pin joints, nut traps and cores: see `crate::mech`.
+    Mech(Arc<crate::mech::MechSpec>),
 }
 
 /// A cantilever snap: arm `t` thick, bending over its free length `l` (face to hook), with a
@@ -481,6 +483,7 @@ pub(crate) fn build(spec: &Spec, h: Option<f64>, feature: &str, cutting: bool, s
     match spec {
         Spec::Text(t) => crate::text::build(t, h, feature, cutting, span),
         Spec::Import(t) => crate::import::build(t, feature, cutting),
+        Spec::Mech(m) => crate::mech::build(m, feature, cutting, span),
         Spec::Snap(sn) => {
             if cutting {
                 return Err(Fail::D(Diag::error("E0577", "a snap hook is added, not cut", span).fix("`add snap_hook(…)`; cut the window or ledge it catches on with a box")));

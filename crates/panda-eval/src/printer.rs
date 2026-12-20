@@ -31,11 +31,14 @@ pub struct Printer {
     /// The side each part of this file lies on, on the bed (`part car print: -y`); parts not
     /// listed lie as modelled (`-z`).
     pub sides: Vec<(String, String)>,
+    /// The gap parts printed together need so they do not fuse (print in place, coils of a
+    /// spring, a pin in its bore), mm.
+    pub clearance: f64,
 }
 
 impl Default for Printer {
     fn default() -> Printer {
-        Printer { nozzle: 0.4, layer: 0.2, bed: [220.0, 220.0, 250.0], material: "PLA".into(), written: false, given: Vec::new(), span: None, sides: Vec::new() }
+        Printer { nozzle: 0.4, layer: 0.2, bed: [220.0, 220.0, 250.0], material: "PLA".into(), written: false, given: Vec::new(), span: None, sides: Vec::new(), clearance: 0.3 }
     }
 }
 
@@ -63,6 +66,7 @@ impl Printer {
             return format!("printer: none given, so assumed {vals}; walls under {} mm are flagged. Write `printer {{ nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }}` for yours", trim(self.min_wall()));
         }
         let assumed: Vec<&str> = ["nozzle", "layer", "bed", "material"].into_iter().filter(|k| !self.given.contains(k)).collect();
+        let vals = if self.given.contains(&"clearance") { format!("{vals}, clearance {} mm between parts printed together", trim(self.clearance)) } else { vals };
         if assumed.is_empty() {
             format!("printer: {vals}; walls under {} mm are flagged", trim(self.min_wall()))
         } else {
@@ -85,7 +89,7 @@ pub(crate) fn set(p: Printer) -> Printer {
     CURRENT.with(|c| std::mem::replace(&mut *c.borrow_mut(), p))
 }
 
-const KEYS: &[&str] = &["nozzle", "layer", "bed", "material"];
+const KEYS: &[&str] = &["nozzle", "layer", "bed", "material", "clearance"];
 
 /// Read the design's `printer` block (the first; a second is an error). Values that do not
 /// make sense are reported and left at their defaults.
@@ -149,6 +153,15 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
                 }
                 if k == "nozzle" { p.nozzle = x } else { p.layer = x }
                 p.given.push(k);
+            }
+            "clearance" => {
+                match length(&v) {
+                    Some(x) if (0.05..=1.0).contains(&x) => {
+                        p.clearance = x;
+                        p.given.push("clearance");
+                    }
+                    _ => diags.push(Diag::error("E0620", format!("`clearance` is the gap parts printed together need, 0.05 to 1 mm, got {}", v.describe()), e.span).fix("e.g. `clearance: 0.3 mm`")),
+                }
             }
             "bed" => {
                 let dims: Option<Vec<f64>> = match &v {

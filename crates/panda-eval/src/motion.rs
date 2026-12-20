@@ -1149,6 +1149,15 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             if tries.iter().any(|&d| !blocked(ta, sa, tb, sb, d, ba, bb)) {
                 continue;
             }
+            // Two straight moves: slid along, then out (or, going in, dropped, then slid).
+            let reach = (ba.1 - ba.0).length() + (bb.1 - bb.0).length();
+            if let Some((d1, t, d2)) = crate::removal::two_step(tb, sb, ta, sa, &tries, reach) {
+                notes.push(format!(
+                    "comes apart: `{nb}` comes off `{na}` in two moves: {} {} mm, then {} (it goes on the other way round: {}, then {} {} mm)",
+                    crate::checks::heading(d1), trim(r2(t)), crate::checks::heading(d2), crate::checks::heading(-d2), crate::checks::heading(-d1), trim(r2(t))
+                ));
+                continue;
+            }
             // Pushed off in a straight line past only a thin catch (a cover's ridge in a
             // groove): a snap fit, which comes apart by bending.
             if let Some(snap) = push_snap(a, b, ba, bb) {

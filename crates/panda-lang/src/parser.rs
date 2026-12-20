@@ -11,7 +11,7 @@ const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part"
 /// Words after a load line's value: where it acts and which way.
 const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
-const UNBUILT: &[&str] = &["repeat", "align", "to", "joint", "nut"];
+const UNBUILT: &[&str] = &["repeat", "align", "to", "joint"];
 
 pub fn parse(src: &str) -> (File, Vec<Diag>) {
     parse_at(src, 0)
