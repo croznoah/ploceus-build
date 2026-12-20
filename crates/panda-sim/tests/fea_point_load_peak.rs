@@ -54,3 +54,65 @@ fn moving_the_load_a_millimetre_does_not_swing_the_peak() {
     let b = deck([21.0, 65.0, 4.0]).max_von_mises.value;
     assert!(a / b < 3.0 && b / a < 3.0, "{a} vs {b}");
 }
+
+/// A point load pressing on the middle of a block's top. Spread over one element of each new
+/// mesh, the stress under it grew with every refinement (refinement chases it: in the eval's
+/// wall hook it went 6.8, 25, 32, 41, 51 MPa and outgrew the arm's real bending stress ten
+/// times over, so a sound hook failed its safety factor). Spread over a patch of the first
+/// mesh's size it settles as the mesh refines, and the note gives the patch.
+fn block(refinements: usize) -> FeaResult {
+    let profile = [[-15.0, -15.0], [15.0, -15.0], [15.0, 15.0], [-15.0, 15.0]];
+    let (v, t) = prism_surface(&profile, 0.0, 10.0);
+    let bottom = tris_where(&v, &t, |p| p[2] == 0.0);
+    let problem = FeaProblem {
+        vertices: v,
+        triangles: t,
+        material: Elastic::isotropic(2100.0, 0.38, 1270.0),
+        supports: vec![Support::fixed("bottom", bottom)],
+        loads: vec![Load::point("press", [0.0, 0.0, 10.0], [0.0, 0.0, -50.0])],
+        options: FeaOptions { initial_tets: 1500, max_refinements: refinements, budget: Duration::from_secs(60), ..Default::default() },
+    };
+    solve(&problem).unwrap()
+}
+
+#[test]
+fn refining_does_not_chase_a_point_load_spike() {
+    let a = block(0);
+    let b = block(3);
+    let text = b.summary().join("\n");
+    assert!(b.stats.refinements >= 2, "{text}");
+    let (pa, pb) = (a.max_von_mises.value, b.max_von_mises.value);
+    assert!(pb < 1.6 * pa, "{pa} MPa under the load on the first mesh, {pb} MPa after {} refinements\n{text}", b.stats.refinements);
+    assert_eq!(b.peak_under_point_load.as_deref(), Some("press"), "{text}");
+    let r = b.point_load_radius.expect("the patch radius");
+    assert!(text.contains(&format!("{r:.1} mm in radius")), "{text}");
+}
+
+/// A fork of two 4.5 mm prongs 1 mm apart, a point load on one prong's top by the slot. The
+/// patch a point load is spread over (about one element of the first mesh, here wider than the
+/// slot) must stay on the surface it touches, not reach across the slot onto the other prong
+/// (it put nearly half the load there).
+#[test]
+fn a_point_load_patch_does_not_jump_a_slot() {
+    let fork = |radius: Option<f64>| {
+        let profile = [[-5.0, 0.0], [5.0, 0.0], [5.0, 30.0], [0.5, 30.0], [0.5, 6.0], [-0.5, 6.0], [-0.5, 30.0], [-5.0, 30.0]];
+        let (v, t) = prism_surface(&profile, 0.0, 4.0);
+        let root = tris_where(&v, &t, |p| p[1] == 0.0);
+        let problem = FeaProblem {
+            vertices: v,
+            triangles: t,
+            material: Elastic::isotropic(2100.0, 0.38, 1270.0),
+            supports: vec![Support::fixed("root", root)],
+            loads: vec![Load::Point { name: "press".into(), point: [-0.7, 29.0, 4.0], force: [0.0, 0.0, -5.0], radius }],
+            options: FeaOptions { initial_tets: 500, max_refinements: 0, budget: Duration::from_secs(60), ..Default::default() },
+        };
+        let r = solve(&problem).unwrap();
+        (r.displacement_at([-2.75, 29.5, 2.0]).unwrap()[2].abs(), r.displacement_at([2.75, 29.5, 2.0]).unwrap()[2].abs())
+    };
+    // the default patch, and one well inside the loaded prong (the base's twist moves the
+    // other prong a little either way)
+    let (loaded, other) = fork(None);
+    let (loaded_ref, other_ref) = fork(Some(0.6));
+    assert!(other < 1.5 * other_ref + 0.02 * loaded_ref, "the other prong moved {other} mm (with a small patch {other_ref} mm)");
+    assert!(loaded > 0.7 * loaded_ref, "the loaded prong moved {loaded} mm (with a small patch {loaded_ref} mm)");
+}

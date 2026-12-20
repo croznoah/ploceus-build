@@ -1084,7 +1084,31 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
                     (2.0 * a).sqrt().max(edge_sum / faces.len().max(1) as f64 * 0.5)
                 };
                 let r = radius.unwrap_or(1.5 * h_local).max(best.0 + 1e-12);
-                let chosen: Vec<(usize, f64)> = faces.iter().filter(|x| x.2 <= r).map(|x| (x.0, x.1)).collect();
+                // only the faces joined to the nearest one within the patch: a patch wider than a
+                // thin prong must not reach across a slot onto the next one
+                let near: Vec<(usize, f64)> = faces.iter().filter(|x| x.2 <= r).map(|x| (x.0, x.1)).collect();
+                let mut by_node: HashMap<u32, Vec<usize>> = HashMap::default();
+                for (k, &(fi, _)) in near.iter().enumerate() {
+                    for &v in &mesh.boundary[fi].v[..3] {
+                        by_node.entry(v).or_default().push(k);
+                    }
+                }
+                let mut joined = vec![false; near.len()];
+                let mut stack: Vec<usize> = near.iter().position(|x| x.0 == best.1).into_iter().collect();
+                for &k in &stack {
+                    joined[k] = true;
+                }
+                while let Some(k) = stack.pop() {
+                    for &v in &mesh.boundary[near[k].0].v[..3] {
+                        for &j in &by_node[&v] {
+                            if !joined[j] {
+                                joined[j] = true;
+                                stack.push(j);
+                            }
+                        }
+                    }
+                }
+                let chosen: Vec<(usize, f64)> = near.iter().zip(&joined).filter(|x| *x.1).map(|x| *x.0).collect();
                 let area: f64 = chosen.iter().map(|x| x.1).sum();
                 let t = scale(*force, 1.0 / area);
                 for (fi, _) in chosen {
@@ -1183,8 +1207,10 @@ pub struct FeaResult {
     /// The principal and layer-tension peaks are then taken over the same nodes.
     pub max_von_mises_away_from_sharp_edges: Option<Peak>,
     /// The point load the peak sits under (its name): the peak is then the stress under the
-    /// patch the load was spread over, which depends on the mesh.
+    /// patch the load was spread over (set by the patch's size, not by the part).
     pub peak_under_point_load: Option<String>,
+    /// The radius (mm) of the patch that point load was spread over.
+    pub point_load_radius: Option<f64>,
     /// Largest tensile principal stress.
     pub max_principal: Peak,
     /// Most compressive principal stress (negative).
@@ -1538,8 +1564,8 @@ impl SharpEdges {
 }
 
 /// Where point loads act and how far their stress spike reaches: a point load is spread over
-/// boundary faces within about 1.5 local element sizes, so the stress there is set by the mesh
-/// (it grows without limit as the mesh is refined), out to about twice that.
+/// boundary faces within its patch radius (`solve` sets it to about one element of the first
+/// mesh), so the stress there is set by that patch, out to about one local element past it.
 fn point_load_zones(problem: &FeaProblem) -> Vec<(String, P3, Option<f64>)> {
     problem
         .loads
@@ -1819,6 +1845,25 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     let longest = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]);
     let res = ((longest / (h0 * 0.5)).ceil() as usize).clamp(4, 96);
     let mut size = SizeGrid::uniform(lo, hi, h0, res);
+    // A point load is spread over a patch about one element of the first mesh across, and that
+    // patch stays as the mesh refines: spread over one element of each new mesh, the stress
+    // under it grows without limit (refinement chases it, and a small change of the part moved
+    // the answer many times over); over a fixed patch it settles.
+    let patched;
+    let problem = if problem.loads.iter().any(|l| matches!(l, Load::Point { radius: None, .. })) {
+        let loads = problem
+            .loads
+            .iter()
+            .map(|l| match l {
+                Load::Point { name, point, force, radius: None } => Load::Point { name: name.clone(), point: *point, force: *force, radius: Some(1.5 * h0) },
+                l => l.clone(),
+            })
+            .collect();
+        patched = FeaProblem { loads, ..problem.clone() };
+        &patched
+    } else {
+        problem
+    };
     let axis = problem.material.axis();
 
     let mut notes = Vec::new();
@@ -1937,6 +1982,12 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             max_von_mises: pv,
             max_von_mises_away_from_sharp_edges: if at_sharp { away } else { None },
             peak_under_point_load: under_load.clone(),
+            point_load_radius: under_load.as_ref().and_then(|n| {
+                problem.loads.iter().find_map(|l| match l {
+                    Load::Point { name, radius, .. } if name == n => *radius,
+                    _ => None,
+                })
+            }),
             max_principal: p1,
             min_principal: p3,
             max_layer_tension: lt,
@@ -2051,10 +2102,12 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     let settled = result.peak_change.is_some_and(|c| c <= opts.peak_tolerance);
     result.converged = result.stats.cg_residual <= opts.solver_tolerance * 1.0001 && (!opts.adaptive || settled || result.error_estimate < 0.02);
     if let Some(name) = &result.peak_under_point_load {
+        let r = result.point_load_radius;
         notes.push(format!(
-            "note: the peak von Mises stress {:.3} MPa at {} is under the point load '{name}': a point load is spread over a patch about one element across, so the stress there depends on the mesh (it grows as the mesh is refined). To judge the stress where the load bears, spread it over the face or patch it rests on",
+            "note: the peak von Mises stress {:.3} MPa at {} is under the point load '{name}': a point load is spread over a patch {} in radius (about one element of the first mesh), so the stress there is set by that patch, not by the part. To judge the stress where the load bears, spread it over the face or patch it rests on",
             result.max_von_mises.value,
             fmt_p(result.max_von_mises.at),
+            r.map(|r| format!("{r:.1} mm")).unwrap_or_else(|| "about one element".into()),
         ));
     }
     if result.singular_peak {

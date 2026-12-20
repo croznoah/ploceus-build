@@ -257,6 +257,55 @@ fn face_at(pm: &crate::PartModel, body: &Body, mesh: &panda_kernel::Mesh, p: [f6
     Some(format!("{}.{}.{}", pm.name, tag.feature, tag.role))
 }
 
+/// The line that spreads point load `l` over the face it rests on, when that face is local to
+/// the point: its middle no farther from the point than a fifth of the way to the nearest held
+/// face (else the line would move the load, and the bending it makes, a long way: then the
+/// note says to model the pad it rests on instead). Keeps the load's direction and the rest of
+/// its line.
+fn spread_line(pm: &crate::PartModel, body: &Body, mesh: &panda_kernel::Mesh, problem: &FeaProblem, l: &crate::loads::Load) -> Option<String> {
+    let p = l.point;
+    let face = face_at(pm, body, mesh, [p.x, p.y, p.z])?;
+    let fi = mesh.tri_face.iter().zip(&mesh.triangles).find_map(|(f, _)| {
+        let tag = &body.faces.get(f.ix())?.tag;
+        (format!("{}.{}.{}", pm.name, tag.feature, tag.role) == face).then_some(f.ix())
+    })?;
+    let corners = |t: &[u32; 3]| t.map(|k| mesh.positions[k as usize]);
+    let (mut area, mut mid) = (0.0, Vec3::ZERO);
+    for (t, f) in mesh.triangles.iter().zip(&mesh.tri_face) {
+        if f.ix() == fi {
+            let c = corners(t);
+            let a = (c[1] - c[0]).cross(c[2] - c[0]).length() / 2.0;
+            area += a;
+            mid += (c[0] + c[1] + c[2]) * (a / 3.0);
+        }
+    }
+    if area <= 0.0 {
+        return None;
+    }
+    let mid = mid * (1.0 / area);
+    let held = problem
+        .supports
+        .iter()
+        .flat_map(|s| s.triangles.iter())
+        .map(|&t| {
+            let c = problem.triangles[t as usize].map(|k| problem.vertices[k as usize]);
+            let q = panda_sim::tetmesh::closest_on_tri([p.x, p.y, p.z], c[0], c[1], c[2]);
+            (v3(q[0], q[1], q[2]) - p).length()
+        })
+        .fold(f64::INFINITY, f64::min);
+    if (mid - p).length() > 0.2 * held {
+        return Some(format!(
+            " (spreading it with `on {face}` would move it {} mm, to that face's middle: give the pad it rests on a face of its own and load that)",
+            g(((mid - p).length() * 10.0).round() / 10.0)
+        ));
+    }
+    // `load 300 g at {x: 1, y: 2, z: 3} toward -y` -> `load 300 g on <face> toward -y`
+    let (head, rest) = l.text.split_once(" at ")?;
+    let rest = rest.trim_start();
+    let tail = if rest.starts_with('{') { rest.find('}').map(|i| &rest[i + 1..])? } else { rest.find(' ').map(|i| &rest[i..]).unwrap_or("") };
+    Some(format!(": `{} on {face}{}`", head.trim(), tail.trim_end()))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, fine_facets: bool, start: f64, cap_frac: f64) -> Result<FeaOut, Failed> {
     let mesh = panda_kernel::tessellate(body, &MeshParams { chord_tol: if fine_facets { 0.02 } else { 0.05 }, max_angle: if fine_facets { 0.2 } else { 0.35 } });
@@ -265,7 +314,8 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     let tris_of = |faces: &[usize]| -> Vec<u32> { mesh.tri_face.iter().enumerate().filter(|(_, f)| faces.contains(&f.ix())).map(|(i, _)| i as u32).collect() };
     let mut h = Hash::new();
     // 2: peaks under point loads and within one element of sharp edges are filtered anew.
-    h.bytes(b"panda fea 2");
+    // 3: a point load keeps the patch of its first mesh as the mesh refines.
+    h.bytes(b"panda fea 3");
     for p in &mesh.positions {
         h.v(*p);
     }
@@ -422,14 +472,11 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     let mut load_note = None;
     if let Some(name) = &r.peak_under_point_load {
         let l = case.loads.iter().find(|l| l.part == pm.name && &l.what == name && !l.spread);
-        let spread = l.and_then(|l| {
-            let face = face_at(pm, body, &mesh, [l.point.x, l.point.y, l.point.z])?;
-            let head = l.text.split(" at ").next().filter(|h| *h != l.text)?;
-            Some(format!(": `{} on {face}`", head.trim()))
-        });
+        let spread = l.and_then(|l| spread_line(pm, body, &mesh, &problem, l));
         load_note = Some(format!(
-            "the peak is under the point load at {}: FEA spreads a point load over about one element, so the stress there ({} MPa) depends on the mesh; to judge the stress where the load bears, spread it over the face it rests on{}",
+            "the peak is under the point load at {}: FEA spreads a point load over a patch {} in radius (about one element of its first mesh), so the stress there ({} MPa) is set by that patch, not by the part; to judge the stress where the load bears, spread it over the face or pad it rests on{}",
             super::fmt_pt(l.map(|l| l.point).unwrap_or(vm_at)),
+            r.point_load_radius.map(|r| format!("{} mm", g((r * 10.0).round() / 10.0))).unwrap_or_else(|| "about one element".into()),
             g(r.max_von_mises.value),
             spread.unwrap_or_default()
         ));

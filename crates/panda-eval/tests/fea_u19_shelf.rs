@@ -161,14 +161,72 @@ fn the_shelf_point_load_gives_a_sensible_stable_safety_factor() {
         assert_eq!(c.pass, Some(true), "{}", c.detail);
         assert!(!c.detail.contains("sharp inside edge"), "{}", c.detail);
         assert!(c.detail.contains("under the point load") && c.detail.contains("spread it over the face"), "{}", c.detail);
+        // the face it rests on is the whole top: spreading it there would move it 77 mm, from
+        // over the brace to the shelf's middle, so no such line is offered as the fix
+        assert!(!c.detail.contains("`load 300 g on") && c.detail.contains("would move it"), "{}", c.detail);
         let n = m.notes.iter().map(|d| d.text.clone()).find(|t| t.starts_with("structural: `shelf`")).expect("structural note");
         // never a von Mises peak below a stress component of the same solution
         assert!(mpa(&n, "stress") >= mpa(&n, "pulls the layers apart at"), "{n}");
         sf.push(value(&c.detail));
     }
-    // 300 g on a 4 mm deck 1.2 mm from its end, 4 mm past the brace: about 0.2-0.6 MPa there
+    // `shelf.seat.bottom` is the whole underside (seat and deck are one face), so the 300 g
+    // presses straight into a held face: about 3 N on the ~7 mm patch the point load is spread
+    // over, 0.02-0.1 MPa under it, a safety factor in the hundreds (a 0.000 MPa peak once gave
+    // 890 to 1237, and a one-element spread 79 to 220, moving with the mesh)
     for s in &sf {
-        assert!((20.0..=600.0).contains(s), "{sf:?}");
+        assert!((100.0..=3000.0).contains(s), "{sf:?}");
     }
     assert!(sf[0] / sf[1] < 3.0 && sf[1] / sf[0] < 3.0, "{sf:?}");
+}
+
+/// A wall hook pulled sideways near its tip by a point load: refinement chased the stress
+/// spike under the load (51 MPa against the arm's 4 MPa bending) and the sound hook failed.
+const HOOK: &str = r#"design hook_side "wall hook: an arm out of a plate, a strap pulls sideways near the tip"
+part hook material PETG {
+  plate = box(40, 4, h: 50) at {x: 0, y: 2, z: 0}
+  arm   = add box(10, 40, h: 8) at {x: 0, y: 24, z: 0}
+}
+fixed hook.plate.side(-y)
+load 15 N at {x: 5, y: 40, z: 0} toward +x
+check safety_factor(hook, fine: true) >= 3
+"#;
+
+#[test]
+fn a_point_load_spike_does_not_fail_a_sound_hook() {
+    let _g = one();
+    let m = evaluate(HOOK);
+    let c = check(&m, "safety_factor(hook");
+    assert_eq!(c.pass, Some(true), "{}", c.detail);
+    // 15 N x 36 mm on the 8 x 10 arm: 4 MPa beam bending, a few times that at its root corner
+    let sf = value(&c.detail);
+    assert!((2.0..=20.0).contains(&sf), "{}", c.detail);
+}
+
+/// A block pressed on a small raised pad: the spread line keeps the load's direction and
+/// builds, and its answer is close to the point load's (the patch is about the pad's size).
+const PAD: &str = r#"design pad "a block with a small raised pad, pressed on the pad"
+part blk material PLA {
+  base = box(40, 40, h: 10) at {x: 0, y: 0, z: 0}
+  pad  = add cylinder(d: 6, h: 2) at {x: 0, y: 0, z: 10}
+}
+fixed blk.base.bottom
+load 50 N at {x: 0, y: 0, z: 12} toward -z
+check safety_factor(blk, fine: true) >= 3
+"#;
+
+#[test]
+fn the_spread_line_under_a_point_load_builds_and_agrees() {
+    let _g = one();
+    let m = evaluate(PAD);
+    let c = check(&m, "safety_factor(blk");
+    assert!(c.detail.contains("under the point load"), "{}", c.detail);
+    let line = c.detail.split(": `").last().and_then(|t| t.split('`').next()).unwrap_or_else(|| panic!("no line in {}", c.detail));
+    assert_eq!(line, "load 50 N on blk.pad.top toward -z", "{}", c.detail);
+    let fixed = PAD.replace("load 50 N at {x: 0, y: 0, z: 12} toward -z", line);
+    let m2 = evaluate(&fixed);
+    assert_eq!(m2.errors(), 0);
+    let c2 = check(&m2, "safety_factor(blk");
+    assert_eq!(c2.pass, Some(true), "{}", c2.detail);
+    let (a, b) = (value(&c.detail), value(&c2.detail));
+    assert!(a / b < 2.0 && b / a < 2.0, "{a} vs {b}");
 }
