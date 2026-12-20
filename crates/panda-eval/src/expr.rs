@@ -1210,7 +1210,7 @@ pub(crate) fn binary(op: BinOp, a: Value, b: Value, s: Span) -> R<Value> {
         (v, p) if op == Add && points_like(&p) && let Some(by) = shift_of(&v) => Ok(moved(p, by)),
         (a, b) if points_like(&a) || points_like(&b) => Err(Fail::D(
             Diag::error("E0318", format!("cannot use `{}` on {} and {}", op.symbol(), a.describe(), b.describe()), s)
-                .fix("move points by adding a coordinate, `grid(3, 2, 10, 10) + {x: 10, y: -5}`; or place them with `center: {x: 10}` (row, grid) or `from: body.side(-x) - 5` (row, grid)"),
+                .fix("move points by adding a coordinate in mm, `grid(…) + {x: 10, y: -5}`; or place a row or grid with `center: {x: 10}` (its middle there) or `from: <face> - 5` (measured from a face)"),
         )),
         (a, b) => Err(err("E0318", format!("cannot use `{}` on {} and {}", op.symbol(), a.describe(), b.describe()), s)),
     }
