@@ -29,6 +29,7 @@ pub mod revolve;
 pub mod rollball;
 pub mod splines;
 mod section_track;
+mod snap;
 mod straighten;
 pub mod step;
 pub mod step_read;

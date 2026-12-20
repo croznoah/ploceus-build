@@ -32,14 +32,17 @@ pub enum BoolOp {
 }
 
 pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
-    let run = |b: &Body| -> Result<Body, KernelError> {
+    let run_on = |a: &Body, b: &Body| -> Result<Body, KernelError> {
         let r = Fuse::new(a, b)?.run(op)?;
         match crate::near::inside_out(a, b, &r) {
             Some(e) => Err(e),
             None => Ok(r),
         }
     };
-    run(b).map_err(|e| {
+    let run = |b: &Body| run_on(a, b);
+    // Coaxial sides a hair apart in radius: snapped to one radius, they coincide exactly.
+    let snapped = crate::snap::coaxial_cylinders(a, b);
+    run(snapped.as_ref().unwrap_or(b)).map_err(|e| {
         let e = near_touch_or(e, a, b);
         // A failure where the shapes touch awkwardly: refused with a small move that builds.
         crate::touch::refusal(a, b, &e, &run).unwrap_or(e)
