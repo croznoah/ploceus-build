@@ -639,13 +639,72 @@ fn tessellate_face(
             kept.push(vs);
         }
     }
+    let pinches = pinch_corners(&polys, face.sense);
     for vs in kept {
         // CDT triangles are counter-clockwise in uv, so they face along the natural normal.
-        let [a, bb, cc] = vs.map(|v| v.id);
+        let [mut a, mut bb, mut cc] = vs.map(|v| v.id);
+        if !pinches.is_empty() {
+            let c = (vs[0].uv + vs[1].uv + vs[2].uv) / 3.0;
+            for (v, id) in vs.iter().zip([&mut a, &mut bb, &mut cc]) {
+                if let Some(x) = pinches.iter().find(|x| (x.0 - v.uv).length() <= 1e-9) {
+                    let d = c - v.uv;
+                    let th = d.y.atan2(d.x);
+                    if let Some(k) = x.1.iter().find(|k| (th - k.1).rem_euclid(std::f64::consts::TAU) < k.2) {
+                        *id = k.0;
+                    }
+                }
+            }
+        }
         mesh.triangles
             .push(if face.sense { [a, bb, cc] } else { [a, cc, bb] });
         mesh.tri_face.push(f);
     }
+}
+
+/// Points where a face's boundary passes one (u, v) position as two different vertices (a
+/// face pinched there: where solids touch at a point each keeps its own vertex). The
+/// triangulation holds one point there; each triangle at it takes the vertex of the corner
+/// whose wedge it lies in. Per point: its (u, v) and the corners there as (vertex, angle the
+/// boundary leaves at, angle of the wedge counter-clockwise from that).
+fn pinch_corners(polys: &[Vec<(Vec2, u32)>], sense: bool) -> Vec<(Vec2, Vec<(u32, f64, f64)>)> {
+    let mut all: Vec<(Vec2, u32, usize, usize)> = Vec::new();
+    for (pi, poly) in polys.iter().enumerate() {
+        for (k, &(uv, id)) in poly.iter().enumerate() {
+            all.push((uv, id, pi, k));
+        }
+    }
+    all.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+    let mut out: Vec<(Vec2, Vec<(u32, f64, f64)>)> = Vec::new();
+    for i in 0..all.len() {
+        for j in i + 1..all.len() {
+            if all[j].0.x - all[i].0.x > 1e-9 {
+                break;
+            }
+            if all[i].1 == all[j].1 || (all[i].0 - all[j].0).length() > 1e-9 || out.iter().any(|x| (x.0 - all[i].0).length() <= 1e-9) {
+                continue;
+            }
+            let x = all[i].0;
+            let mut corners = Vec::new();
+            for &(uv, id, pi, k) in &all {
+                if (uv - x).length() > 1e-9 {
+                    continue;
+                }
+                let poly = &polys[pi];
+                let n = poly.len();
+                let (mut prev, mut next) = (poly[(k + n - 1) % n].0, poly[(k + 1) % n].0);
+                // The face lies left of its boundary in (u, v) where its normal is the
+                // surface's, right of it where reversed.
+                if !sense {
+                    std::mem::swap(&mut prev, &mut next);
+                }
+                let (o, back) = (next - x, prev - x);
+                let a = o.y.atan2(o.x);
+                corners.push((id, a, (back.y.atan2(back.x) - a).rem_euclid(std::f64::consts::TAU)));
+            }
+            out.push((x, corners));
+        }
+    }
+    out
 }
 
 /// Grid steps in (u, v) on a spline surface: the parameter step over which the surface

@@ -4,7 +4,7 @@
 //! 5.000003 mm round standing on a 5 mm post) have sides that coincide as far as the
 //! tolerance can tell, but not exactly: the boolean sees their edges on the other face at
 //! one place and off it at the next, and fails. The shapes as meant have one radius, so
-//! the second shape's side is snapped to the first's (moving under half the tolerance)
+//! the second shape's side is snapped to the first's (moving at most the tolerance)
 //! before the boolean runs, on surfaces that then coincide exactly. Every operation on the
 //! pair snaps the same way, so union, intersection and difference stay consistent.
 //!
@@ -15,13 +15,12 @@
 use crate::topo::Body;
 use panda_geom::{Curve, Frame, PCurve, Surface, Vec3, tol};
 
-/// The largest radius difference snapped (mm): half the tolerance, so every point of either
-/// side is within tolerance of the other already.
-const MAX: f64 = 0.5 * tol::LINEAR;
-/// And at most this fraction of the radius: the volume the snap moves (side area times the
-/// difference) is then at most a millionth of the cylinder's, below what any volume check
-/// can see.
-const MAX_REL: f64 = 5e-7;
+/// The largest radius difference snapped (mm): the kernel's resolution, at which it already
+/// takes two points for one (Parasolid's session precision; `boolean` merges vertices this
+/// close). Surfaces this close are one surface as far as the kernel can tell. The result is
+/// exactly the boolean with the snapped operand (`boolean::boolean_operand`), which checks
+/// of the result compare against.
+const MAX: f64 = tol::LINEAR * (1.0 + 1e-9);
 
 /// Distance from `p` to the line through `f.origin` along `f.z`.
 fn off_axis(f: &Frame, p: Vec3) -> f64 {
@@ -132,7 +131,7 @@ pub fn coaxial_cylinders(a: &Body, b: &Body) -> Option<Body> {
         let Surface::Cylinder { frame, radius: ra } = s else { continue };
         for rb in radii(b, frame) {
             let d = (rb - ra).abs();
-            if d == 0.0 || d > MAX || d > MAX_REL * ra {
+            if d == 0.0 || d > MAX {
                 continue;
             }
             return with_radius(b, frame, rb, *ra);

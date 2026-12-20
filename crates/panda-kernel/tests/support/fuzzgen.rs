@@ -399,7 +399,9 @@ pub fn op_vol(a: &Body, b: &Body, op: BoolOp) -> Result<Result<f64, String>, Str
 
 pub fn check_case(c: &Case) -> Outcome {
     let run = || -> Result<Option<String>, String> {
-        let (va, vb) = (mass_props(&c.a).volume, mass_props(&c.b).volume);
+        // `b` as the kernel runs it (a coaxial side within its resolution snapped onto `a`'s):
+        // the results are exact for that operand.
+        let (va, vb) = (mass_props(&c.a).volume, mass_props(&panda_kernel::boolean_operand(&c.a, &c.b)).volume);
         let mut v = [0.0; 3];
         // Every operation runs even after one is refused: a refused union must not hide an
         // invalid intersection.
