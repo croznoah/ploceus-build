@@ -177,16 +177,19 @@ pub fn draw_line(color: &mut [[f32; 3]], depth: &[f64], w: usize, h: usize, l: &
     let (a, b) = (l.a, l.b);
     let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
     let steps = (len * 2.0).ceil().max(1.0) as usize;
-    let r = (l.thick / 2.0).ceil() as i64;
+    let half = l.thick / 2.0;
+    let r = half.ceil() as i64 + 1;
     for s in 0..=steps {
         let t = s as f64 / steps as f64;
         let (x, y, d) = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
         for dy in -r..=r {
             for dx in -r..=r {
-                if ((dx * dx + dy * dy) as f64).sqrt() > l.thick / 2.0 {
+                // A pixel is covered when its centre is within half the thickness of the
+                // line (as the GPU's quad covers it), not when its corner is.
+                let (px, py) = (x.floor() as i64 + dx, y.floor() as i64 + dy);
+                if ((px as f64 + 0.5 - x).powi(2) + (py as f64 + 0.5 - y).powi(2)).sqrt() > half {
                     continue;
                 }
-                let (px, py) = (x as i64 + dx, y as i64 + dy);
                 if px < 0 || py < 0 || px >= w as i64 || py >= h as i64 {
                     continue;
                 }

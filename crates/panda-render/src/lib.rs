@@ -204,8 +204,26 @@ pub fn render(frame: &Frame) -> Rendered {
     render_all(std::slice::from_ref(frame)).pop().unwrap()
 }
 
+thread_local! {
+    static USED: std::cell::Cell<Option<Backend>> = const { std::cell::Cell::new(None) };
+}
+
+/// The backend that actually drew this thread's last frames (the CPU when the GPU was chosen
+/// but failed), if it has drawn any.
+pub fn last_used() -> Option<Backend> {
+    USED.with(|c| c.get())
+}
+
 /// Draw several frames; on the GPU they go in one submission with one wait.
 pub fn render_all(frames: &[Frame]) -> Vec<Rendered> {
+    let out = draw_all(frames);
+    if let Some(r) = out.first() {
+        USED.with(|c| c.set(Some(r.backend)));
+    }
+    out
+}
+
+fn draw_all(frames: &[Frame]) -> Vec<Rendered> {
     #[cfg(feature = "gpu")]
     if backend() == Backend::Gpu
         && let Some(g) = gpu::shared()

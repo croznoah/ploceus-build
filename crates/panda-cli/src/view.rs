@@ -327,7 +327,7 @@ pub fn render(parts: &[Part], views: &[View], opts: &Options) -> Image {
 }
 
 fn note_time(t0: std::time::Instant) {
-    *LAST.lock().unwrap() = Some((panda_render::backend().name(), t0.elapsed().as_secs_f64() * 1e3));
+    *LAST.lock().unwrap() = Some((panda_render::last_used().unwrap_or_else(panda_render::backend).name(), t0.elapsed().as_secs_f64() * 1e3));
 }
 
 /// Where each part is drawn: several parts laid out along x with a gap (`apart`), else where
