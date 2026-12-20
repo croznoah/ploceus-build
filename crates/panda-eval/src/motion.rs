@@ -683,6 +683,7 @@ pub(crate) fn contacts(common: &Body, a: &Body, b: &Body, an: &str, bn: &str) ->
     let feats = |x: &Body| -> std::collections::BTreeSet<String> { x.faces.iter().map(|f| f.tag.feature.to_string()).collect() };
     let (fa, fb) = (feats(a), feats(b));
     let m = panda_kernel::tessellate(common, &panda_kernel::MeshParams { chord_tol: 0.1, max_angle: 0.6 });
+    let (boxes_a, boxes_b) = (feature_boxes(a), feature_boxes(b));
     let mut out: Vec<String> = Vec::new();
     for sh in &common.shells {
         let set: std::collections::HashSet<u32> = sh.faces.iter().map(|f| f.0).collect();
@@ -691,6 +692,18 @@ pub(crate) fn contacts(common: &Body, a: &Body, b: &Body, an: &str, bn: &str) ->
             continue;
         }
         let (lo, hi) = pts.iter().fold((pts[0], pts[0]), |(l, h), p| (l.min(*p), h.max(*p)));
+        // Each part's features that hold the contact: by where they are, part by part (a
+        // face merged across coplanar features carries one tag; names may repeat across parts).
+        let (by_a, by_b) = (holding(&boxes_a, lo, hi), holding(&boxes_b, lo, hi));
+        if !by_a.is_empty() || !by_b.is_empty() {
+            let name = |p: &str, v: &[String]| if v.is_empty() { format!("`{p}`") } else { v.iter().take(2).map(|f| format!("`{p}.{f}`")).collect::<Vec<_>>().join(", ") };
+            let sp = |a: f64, b: f64| {
+                let (a, b) = (trim(r2(a)), trim(r2(b)));
+                if a == b { a } else { format!("{a}..{b}") }
+            };
+            out.push(format!("{} against {} within [x {}, y {}, z {}]", name(an, &by_a), name(bn, &by_b), sp(lo.x, hi.x), sp(lo.y, hi.y), sp(lo.z, hi.z)));
+            continue;
+        }
         let mut mine: Vec<String> = Vec::new();
         let mut theirs: Vec<String> = Vec::new();
         for f in &sh.faces {
@@ -713,6 +726,54 @@ pub(crate) fn contacts(common: &Body, a: &Body, b: &Body, an: &str, bn: &str) ->
     out.truncate(3);
     let more = if n > 3 { format!(" and {} more", n - 3) } else { String::new() };
     format!("{}{more}", out.join("; "))
+}
+
+/// Where each feature of a body is: the box of the faces it made that were not merged with
+/// another feature's (a coplanar face carries one tag for both), or of every face naming it
+/// when all were merged.
+fn feature_boxes(x: &Body) -> Vec<(String, (Vec3, Vec3))> {
+    let m = panda_kernel::tessellate(x, &panda_kernel::MeshParams { chord_tol: 0.1, max_angle: 0.6 });
+    let mut face_box: Vec<Option<(Vec3, Vec3)>> = vec![None; x.faces.len()];
+    for (t, f) in m.triangles.iter().zip(&m.tri_face) {
+        for &i in t {
+            let p = m.positions[i as usize];
+            let b = &mut face_box[f.ix()];
+            *b = Some(b.map_or((p, p), |(l, h)| (l.min(p), h.max(p))));
+        }
+    }
+    let grow = |acc: &mut Option<(Vec3, Vec3)>, b: (Vec3, Vec3)| *acc = Some(acc.map_or(b, |(l, h)| (l.min(b.0), h.max(b.1))));
+    let mut own: Vec<(String, Option<(Vec3, Vec3)>, Option<(Vec3, Vec3)>)> = Vec::new();
+    for (f, b) in x.faces.iter().zip(&face_box) {
+        let Some(b) = *b else { continue };
+        for (k, tag) in std::iter::once(&f.tag).chain(&f.merged).enumerate() {
+            let i = match own.iter().position(|e| e.0 == tag.feature) {
+                Some(i) => i,
+                None => {
+                    own.push((tag.feature.clone(), None, None));
+                    own.len() - 1
+                }
+            };
+            if k == 0 && f.merged.iter().all(|t| t.feature == f.tag.feature) {
+                grow(&mut own[i].1, b);
+            }
+            grow(&mut own[i].2, b);
+        }
+    }
+    own.into_iter().filter_map(|(n, alone, all)| alone.or(all).map(|b| (n, b))).collect()
+}
+
+/// The features whose boxes reach the contact box, the most of each there first.
+fn holding(boxes: &[(String, (Vec3, Vec3))], lo: Vec3, hi: Vec3) -> Vec<String> {
+    let tol = 0.05;
+    let mut hit: Vec<(f64, &String)> = boxes
+        .iter()
+        // Material there: overlapping across the contact's thickness, not only touching it.
+        .filter(|(_, (l, h))| (0..3).all(|k| if hi[k] - lo[k] > 2.0 * tol { h[k].min(hi[k]) - l[k].max(lo[k]) > tol / 5.0 } else { l[k] <= hi[k] + tol && h[k] >= lo[k] - tol }))
+        // The most of itself there first: a bar over the contact before a chamfer all round.
+        .map(|(n, (l, h))| ((0..3).map(|k| ((h[k].min(hi[k]) - l[k].max(lo[k])).max(0.0) + 1e-3) / (h[k] - l[k] + 1e-3)).product::<f64>(), n))
+        .collect();
+    hit.sort_by(|x, y| y.0.total_cmp(&x.0));
+    hit.into_iter().map(|(_, n)| n.clone()).collect()
 }
 
 /// How far the part's furthest point travels per unit of the joint (mm per degree or per mm).
