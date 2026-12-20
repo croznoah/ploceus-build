@@ -35,6 +35,7 @@ pub mod profile;
 pub mod query;
 pub mod revolve;
 pub mod rollball;
+mod ruling;
 pub mod splines;
 mod section_track;
 mod snap;

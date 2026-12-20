@@ -740,6 +740,32 @@ impl Fuse {
                         out.push((c.clone(), t0, t1));
                     }
                 }
+                // An analytic face touching a ruled loft along a whole ruling: the march
+                // follows crossings, not touches, so the line is found directly.
+                for (an, sf) in [(fa, fb), (fb, fa)] {
+                    let Surface::Spline(sp) = &sf.surf else { continue };
+                    for (p0, p1) in crate::ruling::tangent_rulings(&an.surf, sp, sf.poly.umin, sf.poly.umax) {
+                        let (line, _, _) = crate::ruling::line_on(p0, p1, &[&fa.edges, &fb.edges]);
+                        for (t0, t1) in trim(&line, fa, fb) {
+                            let mid = line.eval(0.5 * (t0 + t1));
+                            // Already there: an edge of both faces, or a marched piece.
+                            if on_edge(fa, mid) && on_edge(fb, mid) {
+                                continue;
+                            }
+                            if out.iter().any(|(c, s0, s1): &(Curve, f64, f64)| {
+                                let s = c.project(mid);
+                                s >= s0.min(*s1) - 1e-9 && s <= s0.max(*s1) + 1e-9 && c.eval(s).distance(mid) <= TOL
+                            }) {
+                                continue;
+                            }
+                            if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
+                                eprintln!("ruling {} x {}: t {t0}..{t1} -> {:?} {:?}", fa.tag, fb.tag, line.eval(t0), line.eval(t1));
+                            }
+                            found = true;
+                            out.push((line.clone(), t0, t1));
+                        }
+                    }
+                }
                 if !found && faces_cross(fa, fb) {
                     return Err(KernelError::new(format!("cannot intersect {} with {}: {why} (no intersection curve found where they cross)", fa.tag, fb.tag))
                         .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user"));

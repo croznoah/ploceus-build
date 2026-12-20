@@ -545,6 +545,17 @@ fn tessellate_face(
     let (blo, bhi) = uv_bounds(&polys);
     let ext = v2((bhi.x - blo.x).max(1e-300), (bhi.y - blo.y).max(1e-300));
     let unit = |uv: Vec2| Point2::new((uv.x - blo.x) / ext.x, (uv.y - blo.y) / ext.y);
+    // Boundary sides in loop order, to tell a sliver of three consecutive boundary samples
+    // inside the face (a convex turn of the boundary, which must be kept or the face leaves
+    // a hole the face across does not) from one outside it (dropped).
+    let mut next_on_loop: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
+    for poly in &polys {
+        for k in 0..poly.len() {
+            next_on_loop.insert((poly[k].1, poly[(k + 1) % poly.len()].1));
+        }
+    }
+    let mut kept: Vec<[V; 3]> = Vec::new();
+    let mut slivers: Vec<[V; 3]> = Vec::new();
     for tri in cdt.inner_faces() {
         let vs = tri.vertices().map(|h| *h.data());
         // Collinear boundary points can leave a zero-area sliver whose centroid sits on the boundary.
@@ -555,18 +566,58 @@ fn tessellate_face(
             .max((p1.y - p0.y).abs())
             .max((p2.x - p0.x).abs())
             .max((p2.y - p0.y).abs());
-        if area2 <= 1e-12 * span * span {
+        if vs[0].id == vs[1].id || vs[1].id == vs[2].id || vs[0].id == vs[2].id {
+            continue;
+        }
+        let consecutive = (0..3).any(|i| {
+            let (x, y, z) = (vs[i].id, vs[(i + 1) % 3].id, vs[(i + 2) % 3].id);
+            (next_on_loop.contains(&(x, y)) && next_on_loop.contains(&(y, z))) || (next_on_loop.contains(&(z, y)) && next_on_loop.contains(&(y, x)))
+        });
+        // A thin triangle on three consecutive boundary samples: its centroid lies too near
+        // the boundary for the inside test, so the boundary's turn decides it below.
+        if area2 <= 1e-12 * span * span || (consecutive && area2 <= 1e-6 * span * span) {
+            slivers.push(vs);
             continue;
         }
         let c = (vs[0].uv + vs[1].uv + vs[2].uv) / 3.0;
         if !bnd.inside(c) {
             continue;
         }
+        kept.push(vs);
+    }
+    // Sides used by the real triangles.
+    let mut used: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
+    for vs in &kept {
+        for i in 0..3 {
+            let (a, b) = (vs[i].id, vs[(i + 1) % 3].id);
+            used.insert((a.min(b), a.max(b)));
+        }
+    }
+    let key = |a: u32, b: u32| (a.min(b), a.max(b));
+    for vs in slivers {
+        // Three consecutive boundary samples x -> y -> z, the sliver between the boundary
+        // and the chord x z. It is inside the face where the real triangles use the chord
+        // but neither boundary side (the boundary bends into the face there): without it the
+        // face would leave a hole the face across does not. Where they use a boundary side
+        // the sliver lies outside (a flat triangle across a straight run of the boundary).
+        let run = (0..3).find_map(|i| {
+            let (x, y, z) = (vs[i], vs[(i + 1) % 3], vs[(i + 2) % 3]);
+            if next_on_loop.contains(&(x.id, y.id)) && next_on_loop.contains(&(y.id, z.id)) {
+                Some((x, y, z))
+            } else if next_on_loop.contains(&(z.id, y.id)) && next_on_loop.contains(&(y.id, x.id)) {
+                Some((z, y, x))
+            } else {
+                None
+            }
+        });
+        let Some((x, y, z)) = run else { continue };
+        if used.contains(&key(x.id, z.id)) && !used.contains(&key(x.id, y.id)) && !used.contains(&key(y.id, z.id)) {
+            kept.push(vs);
+        }
+    }
+    for vs in kept {
         // CDT triangles are counter-clockwise in uv, so they face along the natural normal.
         let [a, bb, cc] = vs.map(|v| v.id);
-        if a == bb || bb == cc || a == cc {
-            continue;
-        }
         mesh.triangles
             .push(if face.sense { [a, bb, cc] } else { [a, cc, bb] });
         mesh.tri_face.push(f);
