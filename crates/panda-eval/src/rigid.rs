@@ -823,6 +823,132 @@ pub(crate) fn release_mesh(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixe
 mod tests {
     use super::*;
 
+    /// A bumpy closed sphere mesh of about `2 n^2` triangles.
+    fn bumpy(n: usize) -> Mesh {
+        let mut positions = Vec::new();
+        for i in 0..=n {
+            for j in 0..2 * n {
+                let (th, ph) = (std::f64::consts::PI * i as f64 / n as f64, std::f64::consts::PI * j as f64 / n as f64);
+                let r = 10.0 + 0.5 * (5.0 * th).sin() * (3.0 * ph).cos();
+                positions.push(v3(r * th.sin() * ph.cos(), r * th.sin() * ph.sin(), r * th.cos()));
+            }
+        }
+        let id = |i: usize, j: usize| (i * 2 * n + j % (2 * n)) as u32;
+        let mut triangles = Vec::new();
+        for i in 0..n {
+            for j in 0..2 * n {
+                triangles.push([id(i, j), id(i + 1, j), id(i + 1, j + 1)]);
+                triangles.push([id(i, j), id(i + 1, j + 1), id(i, j + 1)]);
+            }
+        }
+        let tri_face = vec![panda_kernel::FaceId(0); triangles.len()];
+        Mesh { positions, triangles, tri_face }
+    }
+
+    fn queries(k: usize) -> Vec<Vec3> {
+        // A fixed pseudo-random spread of points round and inside the mesh.
+        let mut x = 0x2545f4914f6cdd1du64;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 11) as f64 / (1u64 << 53) as f64
+        };
+        (0..k).map(|_| v3(30.0 * next() - 15.0, 30.0 * next() - 15.0, 30.0 * next() - 15.0)).collect()
+    }
+
+    #[test]
+    fn tri_tree_finds_the_nearest_point_as_brute_force_does() {
+        let m = bumpy(24);
+        let tree = crate::TriTree::new(&m);
+        for p in queries(400) {
+            let brute = m.triangles.iter().enumerate().map(|(k, t)| {
+                let [a, b, c] = t.map(|i| m.positions[i as usize]);
+                let q = crate::closest_on_triangle(p, a, b, c);
+                (p.distance(q), k)
+            }).min_by(|x, y| x.0.total_cmp(&y.0)).unwrap();
+            for limit in [f64::INFINITY, 3.0, 0.5] {
+                match tree.nearest_tri(p, limit) {
+                    Some((d, q, k)) => {
+                        assert!((d - brute.0).abs() < 1e-12 && d < limit, "{p:?}: {d} vs {}", brute.0);
+                        assert!((q.distance(p) - d).abs() < 1e-12);
+                        let [a, b, c] = m.triangles[k].map(|i| m.positions[i as usize]);
+                        assert!((crate::closest_on_triangle(p, a, b, c).distance(p) - d).abs() < 1e-12);
+                    }
+                    None => assert!(brute.0 >= limit, "{p:?}: missed {} under {limit}", brute.0),
+                }
+            }
+        }
+    }
+
+    /// The search as it was (children left first, no triangle boxes): the speed reference,
+    /// and the answer the new one must give exactly.
+    fn nearest_tri_scan(t: &crate::TriTree, p: Vec3, limit: f64) -> Option<(f64, Vec3, usize)> {
+        let mut best: Option<(f64, Vec3, usize)> = None;
+        let mut lim = limit;
+        let mut stack = vec![0usize];
+        while let Some(n) = stack.pop() {
+            let (lo, hi, c, cnt) = t.nodes[n];
+            let dx = (lo.x - p.x).max(p.x - hi.x).max(0.0);
+            let dy = (lo.y - p.y).max(p.y - hi.y).max(0.0);
+            let dz = (lo.z - p.z).max(p.z - hi.z).max(0.0);
+            if dx * dx + dy * dy + dz * dz >= lim * lim {
+                continue;
+            }
+            if c < 0 {
+                let a = (-c - 1) as usize;
+                for &k in &t.order[a..a + cnt] {
+                    let v = &t.tris[k];
+                    let q = crate::closest_on_triangle(p, v[0], v[1], v[2]);
+                    let d = p.distance(q);
+                    if d < lim {
+                        lim = d.max(1e-9);
+                        best = Some((d, q, k));
+                    }
+                }
+            } else {
+                stack.push(t.right[n]);
+                stack.push(c as usize);
+            }
+        }
+        best
+    }
+
+    #[test]
+    fn tri_tree_gives_the_answer_it_always_gave() {
+        let m = bumpy(40);
+        let tree = crate::TriTree::new(&m);
+        // Points near the surface, on it (mesh vertices and edge middles: ties), and far.
+        let mut ps = queries(3000);
+        ps.extend(m.positions.iter().copied());
+        ps.extend(m.triangles.iter().map(|t| (m.positions[t[0] as usize] + m.positions[t[1] as usize]) * 0.5));
+        for p in ps {
+            for limit in [f64::INFINITY, 2.0, 0.1, 1e-12] {
+                assert_eq!(tree.nearest_tri(p, limit), nearest_tri_scan(&tree, p, limit), "{p:?} within {limit}");
+            }
+        }
+    }
+
+    /// `cargo test --release -p panda-eval tri_tree_speed -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn tri_tree_speed() {
+        let m = bumpy(150);
+        let tree = crate::TriTree::new(&m);
+        // As the release search asks: sample points near the other mesh, within a reach.
+        let qs: Vec<Vec3> = queries(200_000).into_iter().map(|p| p.normalized() * (8.0 + 4.0 * (p.x.abs() / 15.0))).collect();
+        for limit in [2.0, f64::INFINITY] {
+            let t = std::time::Instant::now();
+            let a: f64 = qs.iter().map(|&p| tree.nearest_tri(p, limit).map_or(0.0, |r| r.0)).sum();
+            let new = t.elapsed();
+            let t = std::time::Instant::now();
+            let b: f64 = qs.iter().map(|&p| nearest_tri_scan(&tree, p, limit).map_or(0.0, |r| r.0)).sum();
+            let old = t.elapsed();
+            assert_eq!(a, b);
+            eprintln!("{} triangles, {} queries within {limit}: {new:?} against {old:?}", m.triangles.len(), qs.len());
+        }
+    }
+
     #[test]
     fn nnls_balances_and_projects() {
         // Two opposite unit columns along x: anything along x is balanced.
