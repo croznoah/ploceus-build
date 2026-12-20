@@ -1058,7 +1058,7 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
             }
             i
         }
-        let mut join = |p: &mut Vec<usize>, a: usize, b: usize| {
+        let join = |p: &mut Vec<usize>, a: usize, b: usize| {
             let (ra, rb) = (root(p, a), root(p, b));
             if ra != rb {
                 p[ra] = rb;
