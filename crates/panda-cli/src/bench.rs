@@ -4,12 +4,14 @@
 //! The corpus is every design under `examples/` (not files in `parts/` folders or
 //! `params.panda`) and the edit-task starts in `agent-eval/refs/`. Each design is built by a
 //! fresh `panda build` process, single-threaded (`PANDA_THREADS=1`) and without the rebuild
-//! cache, and timed on the wall clock: what a cold build costs.
+//! cache: what a cold build costs. It is timed in CPU time (user + system, from
+//! `getrusage`), which other programs competing for the processor hardly change; where that
+//! is not available, on the wall clock.
 //!
 //! Machine noise is handled three ways:
-//! - **Calibration.** Just before each design a fixed CPU workload (no Panda code in it) is
-//!   timed, and a design's cost is its time divided by that: a faster or slower machine, or a
-//!   CPU that has throttled, moves both alike. The budget file keeps costs, not milliseconds.
+//! - **Calibration.** A fixed CPU workload (no Panda code in it) is timed many times through
+//!   the session, and a design's cost is its time divided by the fastest of those: a faster
+//!   or slower machine moves both alike. The budget file keeps costs, not milliseconds.
 //! - **Minimum of several runs.** Noise only ever adds time, so the fastest of a few runs is
 //!   the closest to the true cost.
 //! - **A second look.** A design over budget is measured again with more runs (and a fresh
@@ -49,14 +51,14 @@ pub enum Verdict {
     Regressed,
 }
 
-/// The verdict for a design that took `ms` now, with the calibration at `calib_ms`, against
-/// its budgeted `cost`.
-pub fn judge(cost: f64, ms: f64, calib_ms: f64) -> (Verdict, f64) {
-    let expected = cost * calib_ms;
-    let ratio = ms / expected.max(1e-9);
-    let v = if ratio > LIMIT && ms - expected * LIMIT > SLACK_MS {
+/// The verdict for a design whose cost is `now` against its budgeted `cost` (both in
+/// calibration units; `calib_ms` turns them into milliseconds for the noise floor), and the
+/// ratio of the two.
+pub fn judge(cost: f64, now: f64, calib_ms: f64) -> (Verdict, f64) {
+    let ratio = now / cost.max(1e-9);
+    let v = if ratio > LIMIT && (now - cost * LIMIT) * calib_ms > SLACK_MS {
         Verdict::Regressed
-    } else if ratio < 1.0 / LIMIT && expected - ms > SLACK_MS {
+    } else if ratio < 1.0 / LIMIT && (cost - now) * calib_ms > SLACK_MS {
         Verdict::Faster
     } else {
         Verdict::Within
@@ -80,7 +82,7 @@ pub fn parse_budget(text: &str) -> Vec<Budget> {
 pub fn format_budget(b: &[Budget], calib_ms: f64) -> String {
     let mut s = String::new();
     s += "# Build-time budget per corpus design (`panda bench`; re-record with `panda bench --update`).\n";
-    s += "# cost = cold single-threaded `panda build` wall time / calibration workload time; a design\n";
+    s += "# cost = cold single-threaded `panda build` CPU time / calibration workload time; a design\n";
     s += &format!("# more than {:.0}% over its cost fails. ms = build time when recorded (calibration {calib_ms:.1} ms).\n", (LIMIT - 1.0) * 100.0);
     s += "# design\tcost\tms\n";
     for x in b {
@@ -125,12 +127,45 @@ pub fn corpus(root: &Path) -> Vec<String> {
     out
 }
 
+/// CPU time (user + system) used so far by this process (`children: false`) or by the child
+/// processes it has waited for (`children: true`), in ms; `None` where it cannot be read.
+#[cfg(unix)]
+pub fn cpu_ms(children: bool) -> Option<f64> {
+    #[repr(C)]
+    struct Timeval {
+        sec: i64,
+        usec: i64,
+    }
+    #[repr(C)]
+    struct Rusage {
+        utime: Timeval,
+        stime: Timeval,
+        rest: [i64; 32],
+    }
+    unsafe extern "C" {
+        fn getrusage(who: i32, usage: *mut Rusage) -> i32;
+    }
+    let mut r = Rusage { utime: Timeval { sec: 0, usec: 0 }, stime: Timeval { sec: 0, usec: 0 }, rest: [0; 32] };
+    // RUSAGE_SELF = 0, RUSAGE_CHILDREN = -1.
+    // SAFETY: getrusage writes one `struct rusage` (two timevals then longs, smaller than
+    // `Rusage`) into memory we own.
+    let ok = unsafe { getrusage(if children { -1 } else { 0 }, &mut r) } == 0;
+    let ms = |t: &Timeval| t.sec as f64 * 1e3 + t.usec as f64 * 1e-3;
+    ok.then(|| ms(&r.utime) + ms(&r.stime))
+}
+
+#[cfg(not(unix))]
+pub fn cpu_ms(_children: bool) -> Option<f64> {
+    None
+}
+
 /// A fixed CPU workload with no Panda code in it: floating point, branches and memory, about
-/// 20 ms on a desktop. Returns its time in ms (the fastest of `runs`).
+/// 8 ms on a desktop. Returns its time in ms (the fastest of `runs`).
 pub fn calibrate(runs: usize) -> f64 {
     let mut best = f64::INFINITY;
     for _ in 0..runs.max(1) {
         let t = Instant::now();
+        let c0 = cpu_ms(false);
         let mut x = 0x9e37_79b9_7f4a_7c15u64;
         let mut v: Vec<f64> = Vec::with_capacity(200_000);
         for _ in 0..200_000 {
@@ -150,19 +185,26 @@ pub fn calibrate(runs: usize) -> f64 {
             *m.entry((a * 1e6) as u64 % 40_000).or_default() += i as f64;
         }
         std::hint::black_box((acc, m.len(), v[v.len() / 2]));
-        best = best.min(t.elapsed().as_secs_f64() * 1e3);
+        let ms = match (c0, cpu_ms(false)) {
+            (Some(a), Some(b)) if b > a => b - a,
+            _ => t.elapsed().as_secs_f64() * 1e3,
+        };
+        best = best.min(ms);
     }
     best
 }
 
 /// The fastest of `runs` cold builds of `design` (ms), or why it could not be built.
-fn time_build(exe: &Path, root: &Path, design: &str, runs: usize) -> Result<f64, String> {
+/// Between runs the calibration is timed again (`calibs`), so the machine's best speed is
+/// known from samples spread over the whole session.
+fn measure(exe: &Path, root: &Path, design: &str, runs: usize, calibs: &mut Vec<f64>) -> Result<f64, String> {
     let path = root.join(design);
     let dir = path.parent().unwrap_or(root).to_path_buf();
     let file = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
     let mut best = f64::INFINITY;
     for _ in 0..runs.max(1) {
         let t = Instant::now();
+        let c0 = cpu_ms(true);
         let st = Command::new(exe)
             .arg("build")
             .arg(&file)
@@ -173,19 +215,28 @@ fn time_build(exe: &Path, root: &Path, design: &str, runs: usize) -> Result<f64,
             .stderr(Stdio::null())
             .status()
             .map_err(|e| format!("cannot run {}: {e}", exe.display()))?;
-        let ms = t.elapsed().as_secs_f64() * 1e3;
+        let ms = match (c0, cpu_ms(true)) {
+            (Some(a), Some(b)) if b > a => b - a,
+            _ => t.elapsed().as_secs_f64() * 1e3,
+        };
         // 0: built; 1: built with errors or failing checks (still a full build to time).
         if !matches!(st.code(), Some(0 | 1)) {
             return Err(format!("`panda build {design}` failed ({st})"));
         }
         best = best.min(ms);
+        calibs.push(calibrate(1));
     }
     Ok(best)
 }
 
-/// How many runs a design that takes `ms` gets on the first look: about 0.6 s of runs, 2 to 5.
+fn fastest(v: &[f64]) -> f64 {
+    v.iter().cloned().fold(f64::INFINITY, f64::min)
+}
+
+/// How many runs a design that takes `ms` gets on the first look: about 0.4 s of runs, 2 to 4
+/// (one over budget gets more, see `run`).
 fn runs_for(ms: f64) -> usize {
-    ((600.0 / ms.max(1.0)).ceil() as usize).clamp(2, 5)
+    ((400.0 / ms.max(1.0)).ceil() as usize).clamp(2, 4)
 }
 
 /// The slowest feature lines of a design, built in this process (for the report).
@@ -241,15 +292,18 @@ pub fn run(args: &[String]) -> ExitCode {
     let mut recorded: Vec<Budget> = Vec::new();
     let mut calibs: Vec<f64> = Vec::new();
     let (mut regressed, mut faster, mut missing, mut broken) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    println!("{:<48} {:>9} {:>9} {:>7}  verdict", "design", "ms", "budget", "ratio");
+    if !update {
+        println!("{:<48} {:>9} {:>9} {:>7}  verdict", "design", "ms", "budget", "ratio");
+    }
+    // Calibration first, over many runs: its fastest is the machine's speed.
+    calibs.push(calibrate(12));
+    let mut measured: Vec<(String, f64)> = Vec::new();
     for d in &designs {
         if !root.join(d).exists() {
             println!("{d:<48} (in the budget, but the file is gone)");
             continue;
         }
-        let calib = calibrate(3);
-        calibs.push(calib);
-        let probe = match time_build(&exe, &root, d, 1) {
+        let probe = match measure(&exe, &root, d, 1, &mut calibs) {
             Ok(ms) => ms,
             Err(e) => {
                 println!("{d:<48} {e}");
@@ -257,47 +311,56 @@ pub fn run(args: &[String]) -> ExitCode {
                 continue;
             }
         };
-        let mut ms = probe.min(time_build(&exe, &root, d, runs_for(probe) - 1).unwrap_or(probe));
-        let known = budget.iter().find(|b| &b.design == d);
+        let mut runs = runs_for(probe) - 1;
         if update {
             // Recording: more runs, so the budget is the true cost and not a noisy one.
-            ms = ms.min(time_build(&exe, &root, d, 3).unwrap_or(ms));
-            let calib = calib.min(calibrate(3));
-            recorded.push(Budget { design: d.clone(), cost: ms / calib, ms });
-            println!("{d:<48} {ms:>7.1}ms {:>9} {:>7}  recorded (cost {:.3})", "", "", ms / calib);
-            continue;
+            runs += 3;
         }
-        let Some(b) = known else {
-            println!("{d:<48} {ms:>7.1}ms {:>9} {:>7}  no budget (record it with `panda bench --update`)", "", "");
-            missing.push(d.clone());
-            continue;
-        };
-        let (mut verdict, mut ratio) = judge(b.cost, ms, calib);
-        let mut calib_used = calib;
-        if verdict == Verdict::Regressed {
-            // A second look: more runs, a fresh calibration either side.
-            std::thread::sleep(Duration::from_millis(200));
-            let c = calibrate(5);
-            let again = time_build(&exe, &root, d, 5).unwrap_or(ms);
-            let c = c.min(calibrate(5));
-            ms = ms.min(again);
-            calib_used = c.max(calib);
-            (verdict, ratio) = judge(b.cost, ms, calib_used);
+        let ms = probe.min(measure(&exe, &root, d, runs, &mut calibs).unwrap_or(probe));
+        measured.push((d.clone(), ms));
+        if update {
+            println!("{d:<48} {ms:>7.1}ms");
         }
-        let budget_ms = b.cost * calib_used;
-        let word = match verdict {
-            Verdict::Within => "ok",
-            Verdict::Faster => "faster (tighten with --update)",
-            Verdict::Regressed => "REGRESSED",
-        };
-        println!("{d:<48} {ms:>7.1}ms {budget_ms:>7.1}ms {ratio:>6.2}x  {word}");
-        if verdict == Verdict::Regressed || profile {
-            println!("    {}", slowest(&root, d));
-        }
-        match verdict {
-            Verdict::Regressed => regressed.push(format!("{d} ({ratio:.2}x its budget: {ms:.0} ms against {budget_ms:.0} ms)")),
-            Verdict::Faster => faster.push(d.clone()),
-            Verdict::Within => {}
+    }
+    if update {
+        let calib = fastest(&calibs);
+        recorded = measured.iter().map(|(d, ms)| Budget { design: d.clone(), cost: ms / calib, ms: *ms }).collect();
+    } else {
+        // Verdicts against the session's fastest calibration; a design over budget is
+        // measured again (twice at most, with more runs) before it counts.
+        for (d, ms) in &mut measured {
+            let Some(b) = budget.iter().find(|b| &b.design == d) else {
+                println!("{d:<48} {:>7.1}ms {:>9} {:>7}  no budget (record it with `panda bench --update`)", *ms, "", "");
+                missing.push(d.clone());
+                continue;
+            };
+            let mut calib = fastest(&calibs);
+            let (mut verdict, mut ratio) = judge(b.cost, *ms / calib, calib);
+            for round in 0..2 {
+                if verdict != Verdict::Regressed {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(300 * (round + 1)));
+                calibs.push(calibrate(3));
+                *ms = ms.min(measure(&exe, &root, d, 5, &mut calibs).unwrap_or(*ms));
+                calib = fastest(&calibs);
+                (verdict, ratio) = judge(b.cost, *ms / calib, calib);
+            }
+            let budget_ms = b.cost * calib;
+            let word = match verdict {
+                Verdict::Within => "ok",
+                Verdict::Faster => "faster (tighten with --update)",
+                Verdict::Regressed => "REGRESSED",
+            };
+            println!("{d:<48} {:>7.1}ms {budget_ms:>7.1}ms {ratio:>6.2}x  {word}", *ms);
+            if verdict == Verdict::Regressed || profile {
+                println!("    {}", slowest(&root, d));
+            }
+            match verdict {
+                Verdict::Regressed => regressed.push(format!("{d} ({ratio:.2}x its budget: {:.0} ms against {budget_ms:.0} ms)", *ms)),
+                Verdict::Faster => faster.push(d.clone()),
+                Verdict::Within => {}
+            }
         }
     }
     let calib = calibs.iter().cloned().fold(f64::INFINITY, f64::min);
@@ -340,15 +403,13 @@ mod tests {
 
     #[test]
     fn judging_allows_noise_and_catches_a_real_slowdown() {
-        // Budget: 10 calibration units; the calibration now takes 20 ms, so 200 ms expected.
-        assert_eq!(judge(10.0, 200.0, 20.0).0, Verdict::Within);
-        assert_eq!(judge(10.0, 239.0, 20.0).0, Verdict::Within);
-        assert_eq!(judge(10.0, 250.0, 20.0).0, Verdict::Regressed);
-        assert_eq!(judge(10.0, 150.0, 20.0).0, Verdict::Faster);
-        // A machine twice as slow: the calibration doubles too.
-        assert_eq!(judge(10.0, 420.0, 40.0).0, Verdict::Within);
+        // Budget: 10 calibration units (200 ms with a 20 ms calibration).
+        assert_eq!(judge(10.0, 10.0, 20.0).0, Verdict::Within);
+        assert_eq!(judge(10.0, 11.9, 20.0).0, Verdict::Within);
+        assert_eq!(judge(10.0, 12.5, 20.0), (Verdict::Regressed, 1.25));
+        assert_eq!(judge(10.0, 7.5, 20.0).0, Verdict::Faster);
         // Tiny designs: 2 ms more is noise even at 2x.
-        assert_eq!(judge(0.1, 4.0, 20.0).0, Verdict::Within);
+        assert_eq!(judge(0.1, 0.2, 20.0).0, Verdict::Within);
     }
 
     #[test]

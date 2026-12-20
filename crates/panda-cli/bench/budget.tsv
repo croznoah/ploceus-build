@@ -1,0 +1,37 @@
+# Build-time budget per corpus design (`panda bench`; re-record with `panda bench --update`).
+# cost = cold single-threaded `panda build` CPU time / calibration workload time; a design
+# more than 20% over its cost fails. ms = build time when recorded (calibration 7.8 ms).
+# design	cost	ms
+agent-eval/refs/bracket.panda	3.0342	23.5
+agent-eval/refs/crosshole.panda	6.8631	53.2
+agent-eval/refs/edit.panda	17.2563	133.8
+agent-eval/refs/enclosure.panda	8.7317	67.7
+agent-eval/refs/fillet.panda	3.0855	23.9
+agent-eval/refs/plate.panda	2.7014	20.9
+agent-eval/refs/rail.panda	4.4405	34.4
+agent-eval/refs/rework.panda	6.6160	51.3
+agent-eval/refs/sensor_box_start.panda	16.7771	130.1
+agent-eval/refs/shelf.panda	2.0579	16.0
+agent-eval/refs/standoff.panda	1.4011	10.9
+agent-eval/refs/tower.panda	3.9638	30.7
+examples/designs/arc.panda	1.9204	14.9
+examples/designs/bridge.panda	19.4361	150.7
+examples/designs/fin.panda	19.4140	150.5
+examples/designs/island.panda	16.8279	130.4
+examples/designs/kitten.panda	106.2331	823.5
+examples/designs/lantern.panda	107.9988	837.2
+examples/designs/pebble.panda	15.7802	122.3
+examples/designs/pod.panda	10.7398	83.3
+examples/designs/ribbon.panda	3.6574	28.4
+examples/designs/spool.panda	11.4938	89.1
+examples/designs/sprout.panda	6.3843	49.5
+examples/designs/terrace.panda	103.5329	802.6
+examples/designs/vent.panda	17.6436	136.8
+examples/designs/vessel.panda	394.3960	3057.4
+examples/dice_tower.panda	12.9253	100.2
+examples/gear_pair/gear_pair.panda	20.4293	158.4
+examples/pcb_enclosure.panda	74.6458	578.7
+examples/pcb_enclosure/enclosure.panda	75.2327	583.2
+examples/pegboard_hook.panda	104.7724	812.2
+examples/sensor_box.panda	17.2776	133.9
+examples/wall_shelf.panda	48.9954	379.8
