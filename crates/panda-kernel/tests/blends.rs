@@ -203,3 +203,22 @@ fn fillet_top_outline_of_a_box_mitres_the_corners() {
     let overlap = 2.0 * r.powi(3) - PI * r.powi(3) / 2.0 - r.powi(3) / 3.0;
     close(vol(&t), 24000.0 - (1.0 - PI / 4.0) * r * r * 140.0 + 4.0 * overlap);
 }
+
+#[test]
+fn fillets_that_eat_the_face_between_them_make_a_full_round() {
+    // A 4 mm strip with radius 2 on its top edges: the face between them is eaten whole, so
+    // the top becomes a half cylinder, and the rounds across the ends become quarter balls.
+    let b = block("bar", Vec3::ZERO, 30.0, 4.0, 10.0);
+    let r = blend(&b, &of_face(&b, "bar.top"), BlendKind::Fillet, 2.0, "round").unwrap();
+    valid(&r);
+    let quarter_ball = 4.0 / 3.0 * PI * 8.0 / 4.0;
+    close(vol(&r), 30.0 * 4.0 * 8.0 + PI * 2.0 * 26.0 + 2.0 * quarter_ball);
+    // Only the long edges: a half cylinder end to end.
+    let long: Vec<EdgeId> = [between(&b, "bar.top", "bar.side(+y)"), between(&b, "bar.top", "bar.side(-y)")].concat();
+    let r = blend(&b, &long, BlendKind::Fillet, 2.0, "round").unwrap();
+    valid(&r);
+    close(vol(&r), 30.0 * 4.0 * 8.0 + PI * 2.0 * 30.0);
+    // A little narrower: refused, not built as a wrong solid.
+    let b = block("bar", Vec3::ZERO, 30.0, 3.9, 10.0);
+    assert!(blend(&b, &of_face(&b, "bar.top"), BlendKind::Fillet, 2.0, "round").is_err());
+}

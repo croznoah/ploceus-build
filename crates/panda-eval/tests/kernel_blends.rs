@@ -115,3 +115,59 @@ fn thin_fins_and_webs_between_round_faces_stay_solid() {
     assert!(lo.x >= -20.0 - 1e-9 && hi.x <= 20.0 + 1e-9, "{lo:?} {hi:?}");
     assert!(volume(&m, "f") < PI * 400.0 * 30.0 - 2.0 * PI * 81.0 * 10.0);
 }
+
+#[test]
+fn fillets_that_eat_a_whole_face_round_it_fully() {
+    // A strip exactly twice the fillet wide: its two long rounds meet in a full round (a half
+    // cylinder of radius 2 along the top), and the rounds across its ends become quarter balls.
+    let src = "part eat {\n  a = box(30, 4, 10)\n  r = fillet a.top.edges 2\n}\n\
+               part long {\n  a = box(30, 4, 10) at {x: 50, y: 0, z: 0}\n  r = fillet a.top.edges(along: x) 2\n}\n";
+    let m = clean(src);
+    let half_cyl = |l: f64| PI * 4.0 / 2.0 * l;
+    close(volume(&m, "long"), 30.0 * 4.0 * 8.0 + half_cyl(30.0), 1e-9);
+    close(volume(&m, "eat"), 26.0 * 4.0 * 8.0 + 2.0 * (2.0 * 4.0 * 8.0) + half_cyl(26.0) + 2.0 * (4.0 / 3.0 * PI * 8.0 / 4.0), 1e-6);
+    // Narrower than twice the fillet: refused, with the full round (which builds) as the fix.
+    let src = "part thin {\n  a = box(30, 3.5, 10)\n  r = fillet a.top.edges(along: x) 2\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert_eq!(m.errors(), 1, "{r}");
+    assert!(r.contains("`r = fillet a.top full`") && r.contains("radius 1.75 mm"), "{r}");
+    let fixed = "part thin {\n  a = box(30, 3.5, 10)\n  r = fillet a.top full\n}\n";
+    let m = clean(fixed);
+    close(volume(&m, "thin"), 30.0 * 3.5 * (10.0 - 1.75) + 30.0 * PI * 1.75 * 1.75 / 2.0, 1e-9);
+}
+
+#[test]
+fn fillets_crossing_earlier_fillets_and_bosses() {
+    // A groove cut across a rounded top: its rim runs over the earlier rounds and is rounded
+    // all the way round. A boss on a plate with every edge of both rounded.
+    let src = "part groove {\n  a = box(40, 30, 10)\n  f1 = fillet a.top.edges 2\n  s = cut box(4, 40, 3) on a.top\n  f2 = fillet edges(s, [a, f1]) 0.5\n}\n\
+               part side {\n  a = box(40, 30, 10) at {x: 60, y: 0, z: 0}\n  f1 = fillet a.edges(along: y) 2\n  s = cut box(4, 40, 3) on a.top at {x: 72, y: 0}\n  f2 = fillet edges(s, [a, f1]) 0.5\n}\n\
+               part boss {\n  a = box(30, 30, 5) at {x: 0, y: 60, z: 0}\n  b = add box(10, 10, 8) on a.top\n  r = fillet [a.edges, b.edges] 1\n}\n\
+               part cross {\n  a = box(30, 10, 10) at {x: 60, y: 60, z: 0}\n  b = add box(10, 30, 10) at {x: 60, y: 60, z: 0}\n  r = fillet [a.edges, b.edges] 1.5\n}\n";
+    let m = clean(src);
+    for p in ["groove", "side"] {
+        let v = volume(&m, p);
+        // Rounding the groove's convex rim only takes material away, a little.
+        assert!(v < 12000.0 && v > 11400.0, "{p}: {v}");
+    }
+    for p in &m.parts {
+        assert_eq!(panda_kernel::check(p.body.as_ref().unwrap()).genus, Some(0), "{}", p.name);
+    }
+    // Fillets take away (convex) and add (the boss's foot): the boss stays within its box.
+    let v = volume(&m, "boss");
+    assert!(v > 30.0 * 30.0 * 5.0 + 800.0 - 100.0 && v < 30.0 * 30.0 * 5.0 + 800.0, "{v}");
+}
+
+#[test]
+fn corners_where_six_rounded_edges_meet_are_refused_with_a_fix_that_builds() {
+    // Three bars crossing at a point: at each inner corner three outside and three inside
+    // edges meet. Not built yet: refused (not a wrong solid), with a selection that builds.
+    let src = "part plus {\n  a = box(30, 10, 10)\n  b = add box(10, 30, 10) at {x: 0, y: 0, z: 0}\n  c = add box(10, 10, 20) at {x: 0, y: 0, z: 0}\n  r = fillet [a.edges, b.edges, c.edges] 1.5\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert_eq!(m.errors(), 1, "{r}");
+    assert!(r.contains("not built yet") && r.contains("6 of these edges meet") && r.contains("the fillet builds"), "{r}");
+    // The fillet left out, the part is still whole and right.
+    close(volume(&m, "plus"), 30.0 * 10.0 * 10.0 + 2.0 * 10.0 * 10.0 * 10.0 + 10.0 * 10.0 * 10.0, 1e-9);
+}

@@ -58,6 +58,9 @@ top   = fillet body.top.edges 4
 
 - The other order works too, but the corner is not smooth: rounding the top loop first and the vertical edges after runs each vertical round up through the crease where two top rounds meet. Round the vertical edges first for a smooth corner.
 - Different sizes in turn: `fillet body.top.edges(along: x) 4` then `fillet body.top.edges(along: y) 2` builds; a later round runs on into the earlier ones. A fillet bigger than the corner it runs round (vertical edges rounded 2, then the top loop 5) is refused with the largest size that fits.
+- A fillet exactly half as big as a strip is wide (`fillet rib.top.edges 2` on a 4 mm rib) eats the face between its two long edges: that is built as the strip's full round, and the rounds across its ends become quarter balls. On a narrower strip the error says so and gives the `fillet <face> full` line that builds.
+- Rounds crossing earlier rounds: a groove or slot cut across a rounded edge has a rim that runs over the round; `fillet edges(groove, [body, round]) 0.5` rounds it all the way round. A boss on a plate with `fillet [plate.edges, boss.edges] 1` (outside edges and the boss's foot together) builds too.
+- Not built yet: corners where three bars cross with every edge rounded (six rounded edges at an inside corner). The error (E0904) names the corner and says which edges to leave out for the rest to build; a fillet is never built as a solid that reaches outside the part, comes apart, or gains a hole.
 
 ## Sizes that vary along the edges
 

@@ -1545,10 +1545,18 @@ impl Ev {
                 )))
             } else if e.message.contains("zero thickness") {
                 // Blends on both sides of a thin wall (or rib) meet in the middle.
-                let fix = format!(
+                let mut fix = format!(
                     "a wall or rib there is no more than twice the {kind} ({} mm) thick, so the {kind}s on its two sides meet: use a {kind} under half the wall's thickness, or {kind} only the outer edges",
                     trim(size_mm)
                 );
+                // The face they eat, rounded whole instead (tried: it builds).
+                if kind == "fillet"
+                    && let Some(sp) = e.spots.first()
+                    && let Ok((_, done)) = panda_kernel::full_round(body, &[sp.face], name)
+                    && let Some(r) = done.first()
+                {
+                    fix.push_str(&format!("; or round `{}` fully, side to side (radius {} mm): `{name} = fillet {} full`", sp.tag, trim(r.radius), sp.tag));
+                }
                 Fail::D(Diag::error("E0520", e.message, span).fix(fix))
             } else if let Some(other) = e.message.strip_prefix("could not rebuild face ").and_then(|r| r.split(['.', ':']).next()).filter(|f| !adjacent.contains(f) && *f != name) {
                 // The blend runs into another feature's face: say so, rather than "smaller".
