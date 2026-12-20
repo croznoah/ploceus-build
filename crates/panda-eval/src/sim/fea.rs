@@ -210,6 +210,8 @@ pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &Sim
         ..FeaOptions::default()
     };
     h.bytes(format!("{} {} {} {}", options.initial_tets, options.max_refinements, eff.fine, eff.buckling).as_bytes());
+    // v2: a probe outside the material is NaN, not 0 (older cached runs said 0 there).
+    h.bytes(b"probes v2");
     for p in probes {
         h.bytes(b"probe");
         h.v(*p);
@@ -249,7 +251,9 @@ pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &Sim
         .unwrap_or(Vec3::X);
     let disp_at = pv(r.max_displacement.at);
     let disp_dir = r.displacement_at([disp_at.x, disp_at.y, disp_at.z]).map(pv).and_then(|d| d.try_normalized()).unwrap_or(Vec3::ZERO);
-    let probes_out = probes.iter().map(|p| (*p, r.displacement_at([p.x, p.y, p.z]).map(pv).unwrap_or(Vec3::ZERO))).collect();
+    // A point not in the material (a face's middle over a slot or a gap) has no displacement of
+    // its own: NaN, so the check answers with the peak and says why, never 0.
+    let probes_out = probes.iter().map(|p| (*p, r.displacement_at([p.x, p.y, p.z]).map(pv).unwrap_or(v3(f64::NAN, f64::NAN, f64::NAN)))).collect();
     let mut notes = r.notes.clone();
     notes.extend(skipped);
     let mut out = FeaOut {

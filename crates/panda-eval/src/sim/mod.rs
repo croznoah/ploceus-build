@@ -168,11 +168,16 @@ impl Answer {
                 ((a.1 + (b.1 - a.1) * t).length(), false)
             }
             Probe::Points(ps) => match ps.iter().find(|(q, _)| (*q - p).length() < 1e-6) {
-                Some((_, d)) => (d.length(), false),
-                None => (self.max_defl, true),
+                Some((_, d)) if d.x.is_finite() => (d.length(), false),
+                _ => (self.max_defl, true),
             },
             Probe::Max => (self.max_defl, true),
         }
+    }
+
+    /// Whether `p` was probed and is not in the part's material (no displacement of its own).
+    fn probe_outside(&self, p: Vec3) -> bool {
+        matches!(&self.probe, Probe::Points(ps) if ps.iter().any(|(q, d)| (*q - p).length() < 1e-6 && !d.x.is_finite()))
     }
 }
 
@@ -726,6 +731,11 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                 };
                 let whr = match (at, peak) {
                     (Some(p), false) => format!(" at {}", fmt_pt(p)),
+                    (Some(p), true) if a.probe_outside(p) => format!(
+                        " (its peak, at {}: {} is not in the part's material, a face's middle over a gap or slot, so it has no deflection of its own; name a point on it, `at: {{x: …, y: …, z: …}}`)",
+                        fmt_pt(a.defl_at),
+                        fmt_pt(p)
+                    ),
                     (Some(_), true) => format!(" (its peak, at {}: this tier gives only the peak)", fmt_pt(a.defl_at)),
                     (None, _) => format!(" at {}", fmt_pt(a.defl_at)),
                 };
