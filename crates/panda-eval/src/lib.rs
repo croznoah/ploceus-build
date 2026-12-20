@@ -506,7 +506,14 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     model.bom = bom;
     // Say what was checked, so a clean build is not read as "the design works".
     let has_ref = ev.parts.iter().any(|p| p.reference);
-    let mut checked = vec!["the solids are valid (closed, manifold, outward, no faces crossing, no slivers)".to_string()];
+    // Validation reported what it found (E0598, W0598): the note then says so, not "valid".
+    let invalid = ev.diags.iter().any(|d| d.code == "E0598");
+    let slivers = ev.diags.iter().any(|d| d.code == "W0598");
+    let mut checked = vec![match (invalid, slivers) {
+        (false, false) => "the solids are valid (closed, manifold, outward, no faces crossing, no slivers)".to_string(),
+        (false, true) => "the solids are valid (closed, manifold, outward, no faces crossing); slivers found, see W0598".to_string(),
+        _ => "whether the solids are valid (closed, manifold, outward, no faces crossing, no slivers): not all are, see E0598".to_string(),
+    }];
     if pairs > 0 {
         checked.push(format!("{pairs} pair{} of parts for overlap ({clashes} overlap)", if pairs == 1 { "" } else { "s" }));
     }
