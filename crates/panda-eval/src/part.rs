@@ -27,6 +27,8 @@ struct Placed {
     ball: Option<BallPlace>,
     /// A straight-sided flat face's corners, in `frame`'s x and y.
     outline: Option<Vec<panda_geom::Vec2>>,
+    /// Set for a free-form face (a spline surface): see `onfree`.
+    free: Option<crate::onfree::FreePlace>,
 }
 
 /// A face named by `on`: flat, round (a cylinder or cone), or a sphere or torus.
@@ -34,6 +36,7 @@ enum Target {
     Flat(FacePlace),
     Round(RoundPlace),
     Ball(BallPlace),
+    Free(crate::onfree::FreePlace),
 }
 
 /// A sphere or torus as a placement target: the points `axis.origin + radial(a) major +
@@ -337,18 +340,19 @@ impl Ev {
         // Where: one placement per face instance named by `on` (or the part origin).
         let mut targets: Vec<Placed> = Vec::new();
         match &on {
-            None => targets.push(Placed { frame: Frame::WORLD, lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: None, ball: None, outline: None }),
+            None => targets.push(Placed { frame: Frame::WORLD, lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: None, ball: None, outline: None, free: None }),
             Some((v, s)) => {
                 for t in self.targets(pm, v, *s)? {
                     targets.push(match t {
-                        Target::Flat(fp) => Placed { frame: fp.frame, lo: fp.lo, hi: fp.hi, area: fp.area, round: None, ball: None, outline: fp.outline.clone() },
+                        Target::Flat(fp) => Placed { frame: fp.frame, lo: fp.lo, hi: fp.hi, area: fp.area, round: None, ball: None, outline: fp.outline.clone(), free: None },
+                        Target::Free(fp) => Placed { frame: fp.mid, lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: None, ball: None, outline: None, free: Some(fp) },
                         Target::Ball(bp) => {
                             let (a, lat) = bp.default_spot();
-                            Placed { frame: bp.frame_at(a, lat), lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: None, ball: Some(bp), outline: None }
+                            Placed { frame: bp.frame_at(a, lat), lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: None, ball: Some(bp), outline: None, free: None }
                         }
                         Target::Round(rp) => {
                             let rp = canonical(rp);
-                            Placed { frame: rp.frame_at(rp.mid.dot(rp.axis.y).atan2(rp.mid.dot(rp.axis.x)), (rp.h0 + rp.h1) / 2.0), lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: Some(rp), ball: None, outline: None }
+                            Placed { frame: rp.frame_at(rp.mid.dot(rp.axis.y).atan2(rp.mid.dot(rp.axis.x)), (rp.h0 + rp.h1) / 2.0), lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: Some(rp), ball: None, outline: None, free: None }
                         }
                     });
                 }
@@ -365,7 +369,7 @@ impl Ev {
         if let Some((v, s)) = &at
             && on.is_some()
             && targets.len() > 1
-            && targets.iter().all(|t| t.ball.is_none() && t.round.is_none())
+            && targets.iter().all(|t| t.ball.is_none() && t.round.is_none() && t.free.is_none())
         {
             let mut per: Vec<Vec<bool>> = Vec::new();
             for t in &targets {
@@ -378,6 +382,19 @@ impl Ev {
         }
         let mut frames: Vec<(Frame, &Placed)> = Vec::new();
         for t in &targets {
+            if let Some(fp) = &t.free {
+                if matches!(sh.kind, ShapeKind::Pocket { .. }) {
+                    return Err(Fail::D(Diag::error("E0534", "a pocket follows a flat face; this face is curved", on.as_ref().unwrap().1).fix("cut a box or slot of the size you want instead")));
+                }
+                let spots = match &at {
+                    None => vec![t.frame],
+                    Some((v, s)) => fp.frames(pm.body.as_ref().expect("a free-form face is on the body"), v, *s)?,
+                };
+                for fr in spots {
+                    frames.push((fr, t));
+                }
+                continue;
+            }
             if let Some(bp) = &t.ball {
                 if matches!(sh.kind, ShapeKind::Pocket { .. }) {
                     return Err(Fail::D(Diag::error("E0534", "a pocket follows a flat face; this face is curved", on.as_ref().unwrap().1).fix("cut a box or slot of the size you want instead")));
@@ -678,6 +695,13 @@ impl Ev {
             // that much further (the inside of a bore curves the other way).
             let ext = profile_extent(&profile);
             let sag = match &t.round {
+                None if let Some(fp) = &t.free => {
+                    // Curved every way: the foot falls away by as much as the tightest bend
+                    // there over the feature's reach (on its tangent plane).
+                    let r = fp.bend(pm.body.as_ref().expect("a free-form face is on the body"), &fr);
+                    let w = ext.length();
+                    if !r.is_finite() { 1e-3 } else if w >= r - 1e-6 { r } else { r - (r * r - w * w).max(0.0).sqrt() + 1e-3 }
+                }
                 None if let Some(bp) = &t.ball => {
                     // Curved both ways: the foot falls away all round, by as much as the
                     // tightest bend there over the feature's reach.
@@ -713,7 +737,7 @@ impl Ev {
             };
             let sag = sag + if lean > 0.0 { reach * lean + 1e-3 } else { 0.0 };
             if crate::text::is_text(sh) {
-                if t.round.is_some() {
+                if t.round.is_some() || t.free.is_some() {
                     return Err(crate::text::round_face(span));
                 }
                 text_at.push(fr);
@@ -722,7 +746,7 @@ impl Ev {
                 // Added: stands on the face, its +z out of it. Cut: sunk into the face, its +z
                 // going in (turned over about its x axis).
                 // A sweep or loft on a round face starts that much lower, so it meets it.
-                let sunk = if matches!(sh.kind, ShapeKind::Freeform(_)) && (t.round.is_some() || t.ball.is_some()) && !cutting { Frame { origin: fr.origin - fr.z * sag, ..fr } } else { fr };
+                let sunk = if matches!(sh.kind, ShapeKind::Freeform(_)) && (t.round.is_some() || t.ball.is_some() || t.free.is_some()) && !cutting { Frame { origin: fr.origin - fr.z * sag, ..fr } } else { fr };
                 if let ShapeKind::Freeform(spec) = &sh.kind
                     && let crate::freeform::Spec::Thread { d, pitch, len, real, size } = spec.as_ref()
                 {
@@ -823,8 +847,16 @@ impl Ev {
                         return Err(Fail::D(Diag::error("E0509", "how tall? this shape has no height", span).fix("add `h: <length>` to the shape, or `up_to <face>`")));
                     }
                 };
-                match turned(&sh.kind, false, false, h, span)? {
-                    Some((p, angle)) => revolve(&turn_start(&fr, &sh.kind), &p, angle, &RevolveNames::new(name)).map_err(|e| kernel(e, span))?,
+                // A cone on a curved face starts that much lower, carried on along its own
+                // slope, so its foot meets the face all round.
+                let (kind_now, h_now, fr_now) = match sh.kind {
+                    ShapeKind::Cone { r0, r1 } if sag > 0.0 && h > 0.0 && (t.round.is_some() || t.ball.is_some() || t.free.is_some()) => {
+                        (ShapeKind::Cone { r0: r0 + (r0 - r1) / h * sag, r1 }, h + sag, Frame { origin: fr.origin - fr.z * sag, ..fr })
+                    }
+                    _ => (sh.kind.clone(), h, fr),
+                };
+                match turned(&kind_now, false, false, h_now, span)? {
+                    Some((p, angle)) => revolve(&turn_start(&fr_now, &sh.kind), &p, angle, &RevolveNames::new(name)).map_err(|e| kernel(e, span))?,
                     None => {
                         let start = Frame { origin: fr.origin - fr.z * sag, ..fr };
                         if flip_up(&fr) {
@@ -852,7 +884,7 @@ impl Ev {
                 }
             }
             let mut inst = instance(&tool, fr, cutting, if multi { k as u32 + 1 } else { 0 });
-            if t.round.is_none() && t.ball.is_none() && on.is_some() {
+            if t.round.is_none() && t.ball.is_none() && t.free.is_none() && on.is_some() {
                 inst.entry = (fr.origin, t.frame.z * if fr.z.dot(t.frame.z) < 0.0 { -1.0 } else { 1.0 });
             }
             insts.push(inst);
@@ -2343,7 +2375,7 @@ impl Ev {
             .into_iter()
             .map(|t| match t {
                 Target::Flat(fp) => Ok(fp),
-                Target::Round(_) | Target::Ball(_) => Err(Fail::D(Diag::error("E0516", "`up_to` needs a flat face; this one is round", s))),
+                Target::Round(_) | Target::Ball(_) | Target::Free(_) => Err(Fail::D(Diag::error("E0516", "`up_to` needs a flat face; this one is round", s))),
             })
             .collect()
     }
@@ -2428,9 +2460,14 @@ impl Ev {
                             .collect();
                         match round_place(b, &ids) {
                             Some(rp) => out.push(Target::Round(rp)),
-                            None => out.push(Target::Ball(ball_place(b, &ids).ok_or_else(|| {
-                                Fail::D(Diag::error("E0516", format!("`{feat}.{role}` is curved, and only flat faces, the sides of cylinders and cones, spheres and tori take features"), s))
-                            })?)),
+                            None => match ball_place(b, &ids) {
+                                Some(bp) => out.push(Target::Ball(bp)),
+                                // Free-form (a revolved spline, a smooth loft's side): spots
+                                // found on the surface from the coordinates given.
+                                None => out.push(Target::Free(crate::onfree::free_place(b, &ids, inst.frame).ok_or_else(|| {
+                                    Fail::D(Diag::error("E0516", format!("`{feat}.{role}` has no area left to stand a feature on"), s).fix("place it on another face"))
+                                })?)),
+                            },
                         }
                     }
                 }

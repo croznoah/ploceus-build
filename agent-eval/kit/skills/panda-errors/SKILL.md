@@ -62,7 +62,7 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | E0513 | face of another part | place features on faces of their own part |
 | E0514 | the feature has no face with that name | use the suggested name; see `panda-shapes` for face names |
 | E0515 | that face no longer exists | a later feature cut it away; or it is an added feature's `bottom`, the face it stands on, which is inside the part (use its `top`, or the face it was placed on) |
-| E0516 | curved face | place on a flat face |
+| E0516 | `up_to` a curved face (or one with no area left) | `up_to` a flat face |
 | E0517 | `at` got something that is not points | `{x: .., y: ..}`, `[..]`, `corners(w, d)` or a feature |
 | E0519 | `through wall` found no wall | use `through` or a depth |
 | E0520 | the geometry kernel could not build it | follow the hint. If it says the case is not built yet, leave that feature out and tell the user: reordering does not help. "zero thickness": a cut stops exactly on another surface; make it a little shorter, or longer so it breaks through |

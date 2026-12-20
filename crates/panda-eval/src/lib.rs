@@ -23,6 +23,7 @@ mod files;
 mod freeform;
 mod import;
 mod part;
+mod onfree;
 pub mod material;
 mod sketch;
 mod text;

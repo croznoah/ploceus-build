@@ -122,7 +122,7 @@ check single_solid(box, lid)
 Before you write something you are unsure of, load the skill that covers it. Each is short.
 
 - `panda-shapes`: every shape and its arguments (including nut traps `hex(M3 nut)`, D-shaft bores `hole(d: 6, flat: 4.5)` and lettering `text("PANDA", size: 8, h: 0.6)`), screw hole sizes (M2–M10), and the faces each shape gets.
-- `panda-placement`: `on`, `at`, `through`, `up_to`, coordinates, point sets, features with several copies, features on round faces (`on shaft.side at {angle: 90, z: 10}`), angled features (`tilt 30 toward +x`), and shapes placed freely in space (`at {x, y, z} along +x`: pins, knuckles, bars).
+- `panda-placement`: `on`, `at`, `through`, `up_to`, coordinates, point sets, features with several copies, features on round and free-form faces (`on shaft.side at {angle: 90, z: 10}`; eyes on a revolved spline), angled features (`tilt 30 toward +x`), and shapes placed freely in space (`at {x, y, z} along +x`: pins, knuckles, bars).
 - `panda-params`: `param`, `let`, units, expressions, `check`/`require`, `fixed` reference parts (desk/wall), and designs with several parts.
 - `panda-outlines`: `polygon(…)` outlines with rounded corners, `revolve(…)` for turned parts, and constrained sketches (`sketch side { … length(a, b, 40) … }`).
 - `panda-freeform`: `sweep` along a path (handles, tubes, springs), `loft` between outlines (square to round, vases), smooth `spline` outlines, `draft` on sides, and `thread(M8, …)`.

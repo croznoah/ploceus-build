@@ -170,7 +170,13 @@ pub fn ray_hits(b: &Body, o: Vec3, d: Vec3) -> Vec<(f64, FaceId)> {
             let uv = poly.unwrap_u(&s, s.project(o + d * t));
             // On a seam the point may sit at either end of the face's u range.
             let period = s.u_period().unwrap_or(0.0);
-            let cands = if period > 0.0 { vec![uv, v2(uv.x + period, uv.y), v2(uv.x - period, uv.y)] } else { vec![uv] };
+            // (Or exactly on the seam's line, where a cut across the seam leaves it inside the
+            // face: a hair either side too.)
+            let cands = if period > 0.0 {
+                [0.0, 1e-7, -1e-7].iter().flat_map(|du| [-1.0, 0.0, 1.0].map(|k| v2(uv.x + du + k * period, uv.y))).collect()
+            } else {
+                vec![uv]
+            };
             if cands.iter().any(|&q| loops_contain(&loops, q) != Some(false)) {
                 out.push((t, f));
             }
