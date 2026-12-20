@@ -7,6 +7,7 @@ pub mod blend;
 pub mod boolean;
 mod bulge;
 mod loftfit;
+mod spine;
 pub mod budget;
 pub mod check;
 pub mod display;
@@ -58,6 +59,7 @@ pub use query::{FacePlace, RoundPlace, face_place, ray_hits, round_place};
 pub use revolve::{RevolveNames, revolve};
 pub use splines::as_splines;
 pub use sweep::{Path, SweepNames, loft, sweep};
+pub use spine::loft_along;
 pub use topo::{Body, EdgeId, FaceId, Tag};
 
 /// A kernel operation that could not be done, with what to change.

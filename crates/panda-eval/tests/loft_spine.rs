@@ -1,0 +1,80 @@
+//! Lofts along a spine: `loft(a, b, along: path(…))`. The outlines stand square to the path
+//! and change with distance along it, so a round outline's tube has volume (Pappus, with the
+//! section's centroid on the path) the integral of its area along the path: equal circles
+//! give pi r^2 L, a circle shrinking linearly pi L (r0^2 + r0 r1 + r1^2) / 3. The end faces
+//! are the outlines, square to the path at its ends.
+
+use panda_eval::{Model, evaluate};
+use panda_geom::Surface;
+use panda_kernel::FaceId;
+use std::f64::consts::PI;
+
+const PATH: &str = "path([0, 0, 0], [0, 0, 40], [40, 0, 40], r: 20)";
+
+fn rendered(m: &Model, src: &str) -> String {
+    m.diags.iter().map(|d| d.render(src, "t.panda")).collect()
+}
+fn clean(src: &str) -> Model {
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    let b = m.parts[0].body.as_ref().expect("body");
+    assert!(panda_kernel::check(b).problems.is_empty(), "{:?}", panda_kernel::check(b).problems);
+    m
+}
+fn volume(m: &Model) -> f64 {
+    panda_kernel::mass_props(m.parts[0].body.as_ref().unwrap()).volume
+}
+fn fails_with(src: &str, code: &str, want: &str) {
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert!(m.errors() > 0 && r.contains(code) && r.contains(want), "wanted {code} {want:?}:\n{r}");
+}
+
+/// The path's length: two straight legs of 20 and a quarter turn of radius 20.
+fn length() -> f64 {
+    40.0 + PI * 10.0
+}
+
+#[test]
+fn equal_circles_along_a_bent_path_are_a_sweep() {
+    let m = clean(&format!("part p {{\n  tube = loft(circle(d: 20), circle(d: 20), along: {PATH})\n}}\n"));
+    let want = PI * 100.0 * length();
+    assert!((volume(&m) - want).abs() < 1e-5 * want, "{} != {want}", volume(&m));
+}
+
+#[test]
+fn a_circle_shrinking_along_the_path() {
+    let m = clean(&format!("part p {{\n  horn = loft(circle(d: 20), circle(d: 10), along: {PATH})\n}}\n"));
+    let want = PI * length() * (100.0 + 50.0 + 25.0) / 3.0;
+    assert!((volume(&m) - want).abs() < 1e-5 * want, "{} != {want}", volume(&m));
+    // The ends: the bottom flat on the face (normal -z) at the origin, the top square to the
+    // path's last leg (+x) at its end.
+    let b = m.parts[0].body.as_ref().unwrap();
+    for (role, n, at) in [("bottom", [0.0, 0.0, -1.0], [0.0, 0.0, 0.0]), ("top", [1.0, 0.0, 0.0], [40.0, 0.0, 40.0])] {
+        let f = (0..b.faces.len()).map(|i| FaceId(i as u32)).find(|&f| b.faces[f.ix()].tag.role == role).expect(role);
+        let Surface::Plane { frame } = b.surface_of(f) else { panic!("{role} is flat") };
+        let z = if b.faces[f.ix()].sense { frame.z } else { -frame.z };
+        assert!((z.x - n[0]).abs() + (z.y - n[1]).abs() + (z.z - n[2]).abs() < 1e-6, "{role}: {z:?}");
+        let o = frame.origin;
+        assert!((o.x - at[0]).abs() + (o.y - at[1]).abs() + (o.z - at[2]).abs() < 1e-6, "{role}: {o:?}");
+        let s = m.parts[0].features[0].summary.clone();
+        assert!(s.contains("along path of 3 points"), "{s}");
+    }
+}
+
+#[test]
+fn outlines_placed_along_the_path() {
+    // Square to round to hex, smooth through all three, the middle one at 30 mm along.
+    clean(&format!("part p {{\n  grip = loft(rect(20, 14, r: 3), circle(d: 16), hex(af: 12), along: {PATH}, at: [0, 30, {}])\n}}\n", length()));
+    // A square standing part way along, the rest of the path unused.
+    let m = clean("part p {\n  neck = loft(circle(d: 20), rect(10, 10), along: path([0, 0, 0], [0, 0, 30], [30, 0, 60], [30, 0, 90], r: 12), at: [0, 50])\n}\n");
+    assert!(volume(&m) > 50.0 * 100.0 && volume(&m) < 50.0 * PI * 100.0);
+}
+
+#[test]
+fn lofts_along_paths_that_cannot_be() {
+    fails_with(&format!("part p {{\n  t = loft(circle(d: 20), circle(d: 10), along: {PATH}, h: 30)\n}}\n"), "E0575", "not `h:`");
+    fails_with(&format!("part p {{\n  t = loft(circle(d: 20), circle(d: 10), along: {PATH}, at: [20, 10])\n}}\n"), "E0575", "must go up");
+    fails_with(&format!("part p {{\n  t = loft(circle(d: 20), circle(d: 10), along: {PATH}, at: [0, 500])\n}}\n"), "E0575", "its length");
+    fails_with("part p {\n  t = loft(circle(d: 50), circle(d: 10), along: path([0, 0, 0], [0, 0, 40], [40, 0, 40], r: 10))\n}\n", "E0520", "bends tighter");
+}

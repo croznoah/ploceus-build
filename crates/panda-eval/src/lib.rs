@@ -25,6 +25,7 @@ mod import;
 mod part;
 mod onfree;
 mod blendto;
+mod spine_loft;
 pub mod material;
 mod sketch;
 mod text;

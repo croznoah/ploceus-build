@@ -506,12 +506,12 @@ fn start_axes(t: Vec3, hint: Vec3) -> (Vec3, Vec3) {
 
 /// A profile segment as a plane B-spline: control points in the profile's (x, y).
 #[derive(Clone, Debug)]
-struct Planar {
-    degree: usize,
-    knots: Vec<f64>,
-    ctrl: Vec<Vec2>,
-    w: Vec<f64>,
-    closed: bool,
+pub(crate) struct Planar {
+    pub(crate) degree: usize,
+    pub(crate) knots: Vec<f64>,
+    pub(crate) ctrl: Vec<Vec2>,
+    pub(crate) w: Vec<f64>,
+    pub(crate) closed: bool,
 }
 
 fn planar(s: &Seg) -> Result<Planar, KernelError> {
@@ -557,7 +557,7 @@ impl<'a> SweepNames<'a> {
     }
 }
 
-fn check_loops(profile: &Profile) -> Result<Profile, KernelError> {
+pub(crate) fn check_loops(profile: &Profile) -> Result<Profile, KernelError> {
     let profile = profile.clone().normalized();
     for (i, l) in std::iter::once(&profile.outer).chain(&profile.holes).enumerate() {
         l.check_closed(panda_geom::tol::LINEAR).map_err(|m| KernelError::new(if i == 0 { m } else { format!("hole {i}: {m}") }))?;
@@ -613,7 +613,7 @@ fn tube(loops: Vec<Vec<(SplineSurface, String)>>, (v0, v1): (f64, f64), start: F
 /// A closed tube of side faces between two caps. Each side is a list of bands, band m over
 /// v in `vb[m]..vb[m + 1]` (a ruled loft through several outlines has a crease at each one,
 /// so each band is a face of its own); every band of a loop shares the u knots of its side.
-fn tube_bands(loops: Vec<Vec<(Vec<SplineSurface>, String)>>, vb: &[f64], start: Frame, end: Frame, names: &SweepNames) -> Result<Body, KernelError> {
+pub(crate) fn tube_bands(loops: Vec<Vec<(Vec<SplineSurface>, String)>>, vb: &[f64], start: Frame, end: Frame, names: &SweepNames) -> Result<Body, KernelError> {
     let mut b = Body::default();
     let shell = b.add_shell();
     let s_start = b.add_surface(Surface::Plane { frame: start });
@@ -676,7 +676,7 @@ fn tube_bands(loops: Vec<Vec<(Vec<SplineSurface>, String)>>, vb: &[f64], start: 
 
 /// A circle split into arcs at the angles (about its centre) of `like`'s vertices, so it can
 /// be lofted against that loop side for side.
-fn split_circle(circle: &Seg, like: &ProfileLoop) -> Option<Vec<Seg>> {
+pub(crate) fn split_circle(circle: &Seg, like: &ProfileLoop) -> Option<Vec<Seg>> {
     let Seg::Arc { c, r, sweep, role, .. } = circle else { return None };
     if !circle.is_full_circle() {
         return None;
@@ -835,7 +835,7 @@ impl Polar {
 /// (a dynamic-programming alignment, so near corners pair up), and where an outline has no
 /// corner to match it is split at the angle its neighbouring matches imply. Every outline
 /// then starts at the same matched point. Needs each outline star-shaped about its middle.
-fn match_loops(lps: &[&ProfileLoop]) -> Result<Vec<Vec<Seg>>, KernelError> {
+pub(crate) fn match_loops(lps: &[&ProfileLoop]) -> Result<Vec<Vec<Seg>>, KernelError> {
     let polar: Vec<Polar> = lps
         .iter()
         .enumerate()
@@ -1020,7 +1020,7 @@ fn match_loops(lps: &[&ProfileLoop]) -> Result<Vec<Vec<Seg>>, KernelError> {
 }
 
 /// One segment across all sections as compatible plane B-splines (same degree and knots).
-fn compatible(segs: &[&Seg], closed_loop: bool) -> Result<Vec<Planar>, KernelError> {
+pub(crate) fn compatible(segs: &[&Seg], closed_loop: bool) -> Result<Vec<Planar>, KernelError> {
     if segs.iter().all(|s| matches!(s, Seg::Spline { .. })) {
         let ps: Vec<Planar> = segs.iter().map(|s| planar(s)).collect::<Result<_, _>>()?;
         if ps.iter().all(|p| p.degree == ps[0].degree && p.knots.len() == ps[0].knots.len() && p.knots.iter().zip(&ps[0].knots).all(|(a, b)| (a - b).abs() < 1e-12)) {
