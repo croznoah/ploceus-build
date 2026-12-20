@@ -1,6 +1,6 @@
 ---
 name: panda-params
-description: Panda file structure - design line, param with ranges, let, units, arithmetic, size() and corners(), check and require, materials, and designs with several parts. Load when writing a new design file or adding parameters and checks.
+description: Panda file structure - design line, param with ranges, let, units (lengths to stresses, temperatures, times), arithmetic, size() and corners(), check and require, materials and their properties, the printer, variants, loads and supports, and designs with several parts. Load when writing a new design file or adding parameters, checks, a printer, variants or loads.
 ---
 
 # File structure
@@ -24,6 +24,7 @@ check volume(box.cavity) >= 30 ml           // measures, re-tested on every buil
 check min_wall(box) >= 1.6
 check moves(hook, load: 2 kg at hook.tip) <= 1 mm   // stays on its pegboard with a bag on it
 check lands(die, in: tray)                    // a dropped die reaches the tray
+check mass(box) <= 80 g                       // solid, in its material
 ```
 
 Measures for `check` lines (each prints its value, pass or fail):
@@ -33,6 +34,7 @@ Measures for `check` lines (each prints its value, pass or fail):
 - `min_wall(part)`: the thinnest wall between opposite faces (thread ridges are left out).
 - `gap(a, b)`: the closest distance between two parts (0 when they touch or overlap).
 - `tip_angle(part)`, `tip_angle(part, with: phone)` or `with: [a, b]`: how far it can be tilted before it falls over, standing as modelled on its lowest points, with what it holds (reference parts) counted in. Negative means it falls over by itself. `check tip_angle(stand, with: phone) >= 10 deg`. Model it in the pose it is used in, and give the held object its real size and place. Masses come from each part's material; a part with none is taken as PLA, so a heavy held object counts too light.
+- `mass(part)`: the solid part's mass in its material (its own `material`, else the printer's, else PLA, said in the detail). `check mass(box) <= 80 g`.
 - `water_held(part)`: the water left standing on it after rinsing from above, as it sits on a flat counter, and where it pools. Water in a through-hole stays when the part sits flat on the counter (it has nowhere to go); it runs away only through a gap under the part (feet, a raised base, a channel out to the edge). `check water_held(soap_dish) <= 0.5 ml`.
 
 - `moves(part)`, `moves(part, load: 2 kg at part.tip)`: let go where it is modelled, with the other parts held fixed, how far it moves (mm, the most any point of it goes) before something holds it. For anything hung, pinned or resting on another part: a hook on a pegboard, a shelf on pins, a bracket on pegs, a lid on a box. The detail says what holds it and where, or how it comes loose ("it turns 76 deg about `board.panel` near (…) and falls clear of everything"). `check moves(hook, load: 2 kg at hook.tip) <= 1 mm`.
@@ -52,11 +54,12 @@ Measures for `check` lines (each prints its value, pass or fail):
 
 Turn every measurable item of your requirements list into one of these, so an edit that breaks one shows as a FAIL line.
 
-Write items in this order: `design`, `param`, `let`, `part`, then `check`/`require`. `//` starts a comment.
+Write items in this order: `design`, `printer`, `param`, `let`, `part`, then loads, `variant`, `check`/`require`. `//` starts a comment.
 
 ## Values
 
-- Numbers: `40`, `2.5`, `-3`. A bare number is millimetres for a length and degrees for an angle. Units: `mm cm m inch deg rad`; loads `N`, or `kg` and `g` for the weight of a mass.
+- Numbers: `40`, `2.5`, `-3`. A bare number takes the unit the digest prints for what it is compared with or added to: mm for a length, degrees for an angle, g, °C, MPa, N, N·mm, W. Units: lengths `mm cm m inch`, angles `deg rad`, `mm2 cm2 mm3 cm3 ml`, mass `g kg`, force `N kN`, stress `Pa kPa MPa GPa`, time `s min h day year`, temperature `degC` (a difference: `K`), power `W kW`, energy `J`, angular speed `rpm`. Join units with `*` and `/`, no spaces: `N*mm`, `N*m` (torque), `g/cm3`, `m/s`, `m/s2`, `N/mm` (stiffness). Products and quotients carry their units (`20 N / 4 mm2` is 5 MPa) and mixing kinds is an error; a mass beside a force is its weight (`2 kg > 19 N`). `60 degC - 20 degC` is `40 K`.
+- Materials as values: `material(PETG).yield`, `box.material.softening`, or plain `material` (the printer's): `density`, `E`, `yield`, `poisson`, `softening` (heat-deflection temperature), `glass_transition`, `expansion`, `conductivity`, `specific_heat`. Typical datasheet values, along the layers. `check material.softening - 10 K >= 60 degC`.
 - Arithmetic: `+ - * /` and parentheses, e.g. `board_l + 2*wall + 6`.
 - Functions: `min(a, b)`, `max(a, b)`, `abs(x)`, `sqrt(x)`, `sin(x)`, `cos(x)`, `tan(x)`, `pi`.
 - `size(w, d)` / `size(w, d, h)`: a size; `outer.x` reads one value back.
@@ -64,6 +67,28 @@ Write items in this order: `design`, `param`, `let`, `part`, then `check`/`requi
 - `row(n, pitch)`: n points in a line along the face's x, centred. `grid(nx, ny, px, py)`: an nx x ny grid, centred (`py` defaults to `px`).
 - Points: `{x: 10, y: -5}`; lists of points: `[{x: -12}, {x: 12}]`.
 - Features: `body.top` (a face), `posts` (its copies' positions), `win.corners(inset: 1)`, `boss.center`.
+
+## Printer
+
+`printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`, once per design (constants only). Walls under two nozzle lines warn (W0530), lettering thinner than that (W0600) or under one layer (W0602) warns, a made part larger than the bed warns (W0620, as it lies when printed, `print: -y` included), `fits_bed(part)` uses its bed, and parts with no `material` are made of its material. Without it the digest's `printer:` note says what was assumed (0.4 mm, 0.2 mm, 220 x 220 x 250 mm, PLA).
+
+## Variants
+
+`variant small { width: 40, wall: 1.6 }`: the design with those params changed (values may use the design's: `width: width * 2`). Every build builds and checks each variant with the design; the digest's `variants` block gives each one's sizes, its failed checks and the problems the design itself does not have. A name that is not a param, or a value outside its range, is an error on the variant's line.
+
+## Loads and supports (for the simulations)
+
+```
+fixed bracket.plate.side(-y)                 // faces held still (several: a, b)
+load 20 N at hook.tip toward -z              // a force at a point or a face's middle
+load 2 kg on shelf.top                       // a weight, spread over the face, down
+pressure 0.2 MPa on tank.cavity.walls        // pushes into the faces
+torque 2 N*m on shaft.end around +z          // axis: the face's normal if left out
+gravity                                      // the made parts' own weight (`gravity toward -y`)
+loadcase lean { load 150 N on bracket.arm.side(+z) }
+```
+
+Faces are named as anywhere else (`part.feature.face`; `part.feature` is all its faces); a point `{x, y, z}` is put on the nearest part's surface. `fixed` and `gravity` lines outside a `loadcase` hold in every case; other lines outside one make the case `main`. The digest's `loads` block lists each case with each load's point or face area, its direction and what the loads add up to. Nothing is solved yet: they are recorded for the simulations.
 
 ## Parameters
 
