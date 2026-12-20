@@ -116,3 +116,21 @@ fn rails_that_cannot_be() {
     fails_with("part p {\n  t = loft(circle(d: 20), circle(d: 20), h: 60, rail: path([10, 0, 0], [10, 0, 20]))\n}\n", "E0520", "rail");
     fails_with("part p {\n  t = loft(circle(d: 20), circle(d: 20), at: [[0, 0, 0], [5, 0, 30]], rail: path([10, 0, 0], [10, 0, 30]))\n}\n", "E0575", "heights");
 }
+
+#[test]
+fn refusals_whose_fix_builds() {
+    // Distances that do not go up: the fix gives one per outline, and it builds.
+    let src = "part p {\n  body = loft(circle(d: 20), rect(10, 10), along: path([0, 0, 0], [0, 0, 40], [40, 0, 40], r: 20), at: [-5, 60])\n}\n";
+    fails_with(src, "E0575", "must go up");
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    let fix = r.lines().find(|l| l.contains("= fix:")).expect("fix");
+    let at = fix.split('`').nth(1).expect("the at to write");
+    clean(&src.replace("at: [-5, 60]", at));
+    // One rail per loft: a second is named as such.
+    fails_with(
+        "part p {\n  body = loft(circle(d: 40), circle(d: 20), h: 80, rail: path([20, 0, 0], [26, 0, 30], [10, 0, 80], smooth: true), rail: path([-20, 0, 0], [-26, 0, 30], [-10, 0, 80], smooth: true))\n}\n",
+        "E0321",
+        "takes `rail:` once",
+    );
+}

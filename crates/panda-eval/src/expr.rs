@@ -1118,6 +1118,10 @@ impl Args {
     /// Report arguments nobody used.
     pub fn finish(&mut self, allowed: &[&str]) -> R<()> {
         if let Some((n, _, _, ns)) = self.named.drain(..).flatten().next() {
+            if allowed.contains(&n.as_str()) {
+                // Given twice: the first was used.
+                return Err(Fail::D(Diag::error("E0321", format!("`{}` has no second argument `{n}`: it takes `{n}:` once", self.f), ns).fix(format!("keep one `{n}:`"))));
+            }
             let d = Diag::error("E0321", format!("`{}` has no argument `{n}`", self.f), ns);
             return Err(Fail::D(match suggest(&n, allowed.iter().copied()) {
                 Some(x) => d.fix(format!("did you mean `{x}:`?")),

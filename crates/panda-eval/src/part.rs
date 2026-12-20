@@ -2368,6 +2368,55 @@ impl Ev {
                 }
             }
         }
+        // Faces that run on smoothly into each other (a rounded corner into the sides) offset
+        // by different amounts no longer meet: the inside would step. Said here, naming both.
+        if !thick.is_empty() {
+            let wall_of = |f: panda_kernel::FaceId| {
+                let face = &body.faces[f.ix()];
+                thick.iter().find(|(tg, _)| *tg == face.tag || face.merged.contains(tg)).map(|x| x.1)
+            };
+            for e in 0..body.edges.len() as u32 {
+                let e = panda_kernel::EdgeId(e);
+                let fs = body.edge_faces(e);
+                if fs.len() != 2 || fs.iter().any(|f| open.contains(f)) || !panda_kernel::edge_is_smooth(body, e) {
+                    continue;
+                }
+                let (wa, wb) = (wall_of(fs[0]), wall_of(fs[1]));
+                if (wa.unwrap_or(t) - wb.unwrap_or(t)).abs() > 1e-9 {
+                    let (own, other, w_own, w_other) = if wa.is_some() { (fs[0], fs[1], wa.unwrap_or(t), wb.unwrap_or(t)) } else { (fs[1], fs[0], wb.unwrap_or(t), wa.unwrap_or(t)) };
+                    let (own_tag, other_tag) = (&body.faces[own.ix()].tag, &body.faces[other.ix()].tag);
+                    let ws = walls.iter().find(|(fs, _, _)| fs.has(own_tag) || body.faces[own.ix()].merged.iter().any(|m| fs.has(m))).map_or(span, |w| w.2);
+                    // The whole smooth run from `own`: every face of it not yet that thick.
+                    let mut run = vec![own];
+                    let mut k = 0;
+                    while k < run.len() {
+                        for e2 in 0..body.edges.len() as u32 {
+                            let e2 = panda_kernel::EdgeId(e2);
+                            let f2 = body.edge_faces(e2);
+                            if f2.len() == 2 && f2.contains(&run[k]) && !f2.iter().any(|f| open.contains(f)) && panda_kernel::edge_is_smooth(body, e2) {
+                                let o = if f2[0] == run[k] { f2[1] } else { f2[0] };
+                                if !run.contains(&o) {
+                                    run.push(o);
+                                }
+                            }
+                        }
+                        k += 1;
+                    }
+                    let mut add: Vec<String> = Vec::new();
+                    for f in run {
+                        let tg = body.faces[f.ix()].tag.to_string();
+                        if (wall_of(f).unwrap_or(t) - w_own).abs() > 1e-9 && !add.contains(&tg) {
+                            add.push(tg);
+                        }
+                    }
+                    let add: Vec<String> = add.iter().map(|tg| format!("{tg}: {}", trim(w_own))).collect();
+                    return Err(Fail::D(
+                        Diag::error("E0550", format!("`{own_tag}` ({} thick) runs on smoothly into `{other_tag}` ({} thick): walls of different thickness there would not meet inside", trim(w_own), trim(w_other)), ws)
+                            .fix(format!("give the whole smooth run one thickness: add `{}` to `with`; or thicken only faces that meet the rest at sharp edges", add.join(", "))),
+                    ));
+                }
+            }
+        }
         let new_body = panda_kernel::shell_varied(body, t, &open, &thick, name).map_err(|e| kernel(e, span))?;
         let mut fs: Vec<(String, Option<FacePlace>)> = Vec::new();
         for (i, f) in new_body.faces.iter().enumerate() {

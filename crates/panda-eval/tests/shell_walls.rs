@@ -70,3 +70,23 @@ fn a_fillet_that_grows_along_its_edge() {
     let removed = (1.0 - PI / 4.0) * 40.0 * (a * a + a * b + b * b) / 3.0;
     assert!((base - v - removed).abs() < 1e-5 * removed, "{} != {removed}", base - v);
 }
+
+#[test]
+fn a_smooth_run_takes_one_thickness() {
+    // A rounded corner thicker than the sides it runs into smoothly: the offsets would not
+    // meet inside. Refused naming both, with every face of the run in the fix; the fix builds.
+    let src = "part p {\n  body = box(80, 60, h: 40)\n  r = fillet body.edges(along: z) 8\n  w = shell body.top 2 with r.face: 4\n}\n";
+    fails_with(src, "E0550", "runs on smoothly into");
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    let fix = r.lines().find(|l| l.contains("= fix:")).expect("fix");
+    let add = fix.split('`').nth(1).expect("the faces to add");
+    for side in ["body.side(-y): 4", "body.side(+x): 4", "body.side(+y): 4", "body.side(-x): 4"] {
+        assert!(add.contains(side), "{fix}");
+    }
+    let v = volume(&src.replace("r.face: 4", &format!("r.face: 4, {add}")));
+    // Inside: a 72 x 52 rounded rectangle, corners 8 - 4 = 4, from the 2 mm floor up.
+    let outer = 80.0 * 60.0 * 40.0 - (4.0 - PI) * 64.0 * 40.0;
+    let inner = (72.0 * 52.0 - (4.0 - PI) * 16.0) * 38.0;
+    close(v, outer - inner);
+}

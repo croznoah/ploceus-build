@@ -69,10 +69,15 @@ pub(crate) fn parse(profiles: Vec<(Profile, String)>, spine: Option<PathSpec>, r
     if dists.len() != n {
         return Err(err(format!("`at` gives {} distances for {} outlines", dists.len(), n), s));
     }
+    // The path's length as written in a digest or fix (to 0.001 mm) reaches its end.
+    let mut dists = dists;
+    if straight.is_none() && dists[n - 1] > len && dists[n - 1] <= len + 1e-3 {
+        dists[n - 1] = len;
+    }
     if dists.windows(2).any(|w| w[1] <= w[0]) || dists[0] < -1e-9 || dists[n - 1] > len + 1e-6 {
         return Err(Fail::D(
             Diag::error("E0575", format!("the outlines' distances along the path must go up, from 0 to its length ({} mm)", trim(len)), s)
-                .fix(format!("e.g. `at: [0, {}, {}]`", trim(len / 2.0), trim(len))),
+                .fix(format!("e.g. `at: [{}]` (spread evenly from end to end)", (0..n).map(|k| trim(len * k as f64 / (n - 1) as f64)).collect::<Vec<_>>().join(", "))),
         ));
     }
     let smooth = !ruled.unwrap_or(n == 2);
