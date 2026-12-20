@@ -191,13 +191,6 @@ fn copies(base: &Body, frames: &[Frame]) -> Body {
     out
 }
 
-/// The rotation by `a` about `axis` as a frame (a placement of a body built in place).
-fn turn(axis: &Frame, a: f64) -> Frame {
-    let rot = |v: Vec3| v * a.cos() + axis.z.cross(v) * a.sin() + axis.z * (axis.z.dot(v) * (1.0 - a.cos()));
-    let o = axis.origin;
-    Frame { origin: o - rot(o), x: rot(Vec3::X), y: rot(Vec3::Y), z: rot(Vec3::Z) }
-}
-
 /// How much a face curves away from (convex) or up into (concave) its tangent plane over a
 /// half width `w`: how far a tool must reach past the face to clear it.
 fn sag(geom: &FaceGeom, w: f64) -> f64 {
@@ -211,7 +204,8 @@ fn sag(geom: &FaceGeom, w: f64) -> f64 {
 
 /// The texture's tool on one face, and what it is for the digest.
 /// `keep(p, n)`: whether the face is there at p (normal n), with material behind it.
-pub(crate) fn build(t: &TextureSpec, geom: &FaceGeom, cutting: bool, name: &str, keep: &dyn Fn(Vec3, Vec3) -> bool, span: Span) -> R<(Body, String)> {
+/// `body`: the part so far, for where grooves must stop short of other features.
+pub(crate) fn build(t: &TextureSpec, geom: &FaceGeom, cutting: bool, name: &str, keep: &dyn Fn(Vec3, Vec3) -> bool, body: &Body, span: Span) -> R<(Body, String)> {
     let kernel = |m: String| Fail::D(Diag::error("E0664", m, span));
     match *t {
         TextureSpec::Knurl { .. } | TextureSpec::Dimples { .. } if !cutting => {
@@ -269,7 +263,7 @@ pub(crate) fn build(t: &TextureSpec, geom: &FaceGeom, cutting: bool, name: &str,
                         .fix("leave out `angle` (or write `angle: 0`) for straight grooves round it"),
                 ));
             }
-            knurl(geom, pitch, depth, angle, name, span)
+            knurl(geom, pitch, depth, angle, name, keep, body, span)
         }
     }
 }
@@ -403,11 +397,35 @@ fn inside(poly: &[Vec2], p: Vec2) -> bool {
 
 /// Knurl grooves over a face: one set of parallel grooves (straight), or two crossing sets
 /// joined into one tool (diamond).
-fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, span: Span) -> R<(Body, String)> {
+///
+/// Each groove runs only where the face is under the whole of it. Where the face ends at an
+/// edge the part falls away from (its rim, a hole), the groove runs out past it; where
+/// something stands up from the face (a boss, a wall, a flange), it stops short of it.
+#[allow(clippy::too_many_arguments)]
+fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, keep: &dyn Fn(Vec3, Vec3) -> bool, body: &Body, span: Span) -> R<(Body, String)> {
     let kernel = |m: String| Fail::D(Diag::error("E0664", m, span));
     let run = depth + 0.5;
     let mut sets: Vec<Body> = Vec::new();
     let mut count = 0;
+    let mut stopped = 0;
+    // Is the face under a groove at this frame (z out of the face), the whole width `w`?
+    let under = |f: &Frame, w: f64| -> bool {
+        [0.0, -1.0, 1.0].iter().all(|&k| {
+            let q = if k == 0.0 { *f } else { geom.nearest(f.origin + f.x * (k * w)) };
+            keep(q.origin, q.z)
+        })
+    };
+    // Does something stand up from the face past a groove's end (at frame `f`, the groove
+    // running along `dir`), within `run` of it?
+    let standing = |f: &Frame, dir: Vec3, w: f64, lift: f64, reach: f64| -> bool {
+        let n = ((reach / 0.3).ceil() as usize).clamp(3, 400);
+        (0..=n).map(|k| 0.05 + (reach - 0.05).max(0.0) * k as f64 / n as f64).any(|t| {
+            [0.0, -1.0, 1.0].iter().any(|&k| {
+                let q = geom.nearest(f.origin + dir * t + f.x * (k * w));
+                crate::inside_body(body, q.origin + q.z * (0.5 * lift))
+            })
+        })
+    };
     let signs: &[f64] = if angle == 0.0 { &[1.0] } else { &[1.0, -1.0] };
     match geom {
         FaceGeom::Flat { frame, lo, hi, .. } => {
@@ -443,11 +461,18 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, span: 
                     if s1 - s0 < 1e-6 {
                         continue;
                     }
-                    let st = base + d * s0;
                     let x = frame.x * nrm.x + frame.y * nrm.y;
                     let y = frame.x * d.x + frame.y * d.y;
-                    let f = Frame { origin: frame.to_world(v3(st.x, st.y, 0.0)), x, y, z: frame.z };
-                    frames.push((f, s1 - s0));
+                    let at = |s: f64| {
+                        let p = base + d * s;
+                        Frame { origin: frame.to_world(v3(p.x, p.y, 0.0)), x, y, z: frame.z }
+                    };
+                    let w = depth + lift;
+                    let (pieces, n_stop) = clip_runs(s0, s1, &|s| under(&at(s), w), &|s, sg, r| standing(&at(s), y * sg, w, lift, r), run);
+                    stopped += n_stop;
+                    for (a, b) in pieces {
+                        frames.push((at(a), b - a));
+                    }
                 }
                 let mut set = Body::default();
                 for (k, (f, len)) in frames.iter().enumerate() {
@@ -461,7 +486,7 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, span: 
                 sets.push(set);
             }
         }
-        FaceGeom::Round { axis, radius, slope, h0, h1, full, .. } => {
+        FaceGeom::Round { radius, slope, h0, h1, full, .. } => {
             if !full {
                 return Err(Fail::D(err("textures go on round faces all the way round for now (this one is part of the way round)", span).fix("put it on a whole cylinder or cone face")));
             }
@@ -475,17 +500,29 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, span: 
                 if n < 3 {
                     return Err(Fail::D(err(format!("a round face {} across has room for fewer than 3 grooves {} apart", trim(2.0 * rmin), trim(pitch)), span).fix("make `pitch` smaller")));
                 }
-                // Straight down the generator, with run-out past both ends (straight only:
-                // see `build`).
-                let f0 = geom.frame_at(0.0, ha - run / gl);
-                let len = (hb - ha) * gl + 2.0 * run;
-                let base = groove(&f0, depth, lift, len, name).map_err(kernel)?;
-                let frames: Vec<Frame> = (0..n).map(|i| turn(axis, TAU * i as f64 / n as f64)).collect();
-                let mut set = copies(&base, &frames);
-                for face in &mut set.faces {
-                    face.tag.instance += count as u32;
+                // Straight down the generator (straight only: see `build`), each groove
+                // clipped to where the face is under it.
+                let w = depth + lift;
+                let mut set = Body::default();
+                let mut lines = 0;
+                for i in 0..n {
+                    let th = TAU * i as f64 / n as f64;
+                    let at = |s: f64| geom.frame_at(th, s / gl);
+                    let (pieces, n_stop) = clip_runs((ha - run / gl) * gl, (hb + run / gl) * gl, &|s| under(&at(s), w), &|s, sg, r| standing(&at(s), at(s).y * sg, w, lift, r), run);
+                    stopped += n_stop;
+                    lines += !pieces.is_empty() as usize;
+                    for (a, b) in pieces {
+                        let mut g = groove(&at(a), depth, lift, b - a, name).map_err(kernel)?;
+                        for face in &mut g.faces {
+                            face.tag.instance = (count + i) as u32 + 1;
+                        }
+                        panda_kernel::text::append(&mut set, &g);
+                    }
                 }
-                count += n;
+                if lines == 0 {
+                    return Err(Fail::D(err("no groove fits on the face: something stands up from it everywhere along it", span).fix("make `pitch` and `depth` smaller, or knurl a face with nothing standing on it")));
+                }
+                count += lines;
                 sets.push(set);
             }
         }
@@ -504,7 +541,78 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, span: 
         booleans += 1;
     }
     let kind = if angle == 0.0 { "straight".to_string() } else { format!("diamond at {} deg", trim((angle.to_degrees() * 10.0).round() / 10.0)) };
-    Ok((tool, format!(": {count} grooves {kind}, {booleans} boolean{}", if booleans > 1 { "s" } else { "" })))
+    let short = if stopped > 0 { format!("; {stopped} groove end{} stopped short of features standing on the face", if stopped > 1 { "s" } else { "" }) } else { String::new() };
+    Ok((tool, format!(": {count} grooves {kind}, {booleans} boolean{}{short}", if booleans > 1 { "s" } else { "" })))
+}
+
+/// The pieces of a line from `s0` to `s1` (lengths along it) a groove runs on: where `under(s)`
+/// holds, run out past an end unless `blocked(s, ±1, reach)` says something stands within
+/// `reach` of it,
+/// in which case it stops a hair short. Pieces that meet are joined. Also how many ends were
+/// stopped short.
+fn clip_runs(s0: f64, s1: f64, under: &dyn Fn(f64) -> bool, blocked: &dyn Fn(f64, f64, f64) -> bool, run: f64) -> (Vec<(f64, f64)>, usize) {
+    const MARGIN: f64 = 0.05;
+    let n = (((s1 - s0) / 0.25).ceil() as usize).clamp(8, 4000);
+    let at = |k: usize| s0 + (s1 - s0) * k as f64 / n as f64;
+    let good: Vec<bool> = (0..=n).map(|k| under(at(k))).collect();
+    // The boundary between a good sample and a bad one, to a micron.
+    let edge = |mut g: f64, mut b: f64| {
+        for _ in 0..40 {
+            if (g - b).abs() < 1e-4 {
+                break;
+            }
+            let m = 0.5 * (g + b);
+            if under(m) { g = m } else { b = m }
+        }
+        g
+    };
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    let mut stopped = 0;
+    let mut k = 0;
+    while k <= n {
+        if !good[k] {
+            k += 1;
+            continue;
+        }
+        let first = k;
+        while k < n && good[k + 1] {
+            k += 1;
+        }
+        let last = k;
+        k += 1;
+        let mut a = if first == 0 { s0 } else { edge(at(first), at(first - 1)) };
+        let mut b = if last == n { s1 } else { edge(at(last), at(last + 1)) };
+        // Past the last piece, a run-out goes on to the line's end (so crossing sets of
+        // grooves end together on the same lines); between pieces, `run` past.
+        let open_before = !good[..first].iter().any(|g| *g);
+        let open_after = !good[last + 1..].iter().any(|g| *g);
+        if first > 0 {
+            let reach = if open_before { a - s0 } else { run };
+            if blocked(a, -1.0, reach) {
+                a += MARGIN;
+                stopped += 1;
+            } else {
+                a = (a - reach).max(s0);
+            }
+        }
+        if last < n {
+            let reach = if open_after { s1 - b } else { run };
+            if blocked(b, 1.0, reach) {
+                b -= MARGIN;
+                stopped += 1;
+            } else {
+                b = (b + reach).min(s1);
+            }
+        }
+        if b - a < 2.0 * MARGIN {
+            continue;
+        }
+        match out.last_mut() {
+            Some(prev) if a <= prev.1 + 1e-6 => prev.1 = prev.1.max(b),
+            _ => out.push((a, b)),
+        }
+    }
+    (out, stopped)
 }
 
 /// Whether a point lies on one of the body's faces, with that face's outward normal along

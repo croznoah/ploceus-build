@@ -376,6 +376,192 @@ pub fn deform(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport), 
     Ok((out, report))
 }
 
+/// A wrapped tool (text or an outline carried onto a cylinder or sphere by a `Wrap`) joined to
+/// the face it was wrapped onto without a general boolean: `tool` stands out of the face from
+/// its layer on the face (or, `cut`, is sunk into it from there). The face gets a hole round
+/// each piece, islands (a letter's counters) stay as faces of their own on the same surface,
+/// and the tool's sides close the gap. None when that is not certain to be right (the tool
+/// is not wholly inside one face, clear of its edges, or something else of `b` may be in its
+/// way): then use `boolean`.
+pub fn imprint_wrapped(b: &Body, tool: &Body, cut: bool) -> Option<Body> {
+    use crate::text::{append, drop_faces, face_box, reversed};
+    use crate::uvpoly::{FacePoly, point_on_face};
+    let tb = if cut { reversed(tool) } else { tool.clone() };
+    let (tlo, thi) = tb.bounds()?;
+    // The same cylinder or sphere (any parameterisation).
+    let same = |a: &Surface, c: &Surface| match (a, c) {
+        (Surface::Cylinder { frame: f, radius: r }, Surface::Cylinder { frame: g, radius: q }) => {
+            let d = g.origin - f.origin;
+            (r - q).abs() < 1e-9 && f.z.cross(g.z).length() < 1e-12 && (d - f.z * d.dot(f.z)).length() < 1e-9
+        }
+        (Surface::Sphere { frame: f, radius: r }, Surface::Sphere { frame: g, radius: q }) => (r - q).abs() < 1e-9 && f.origin.distance(g.origin) < 1e-9,
+        _ => false,
+    };
+    let outward = |body: &Body, f: FaceId, p: Vec3| {
+        let s = body.surface_of(f);
+        let uv = s.project(p);
+        let n = s.normal(uv.x, uv.y);
+        if body.faces[f.ix()].sense { n } else { -n }
+    };
+    // The tool's faces on the face's surface, facing against it, and that face of `b`.
+    let mut target: Option<FaceId> = None;
+    let mut contact: Vec<usize> = Vec::new();
+    for (ti, tf) in tb.faces.iter().enumerate() {
+        let ts = &tb.surfaces[tf.surface.ix()];
+        if !matches!(ts, Surface::Cylinder { .. } | Surface::Sphere { .. }) {
+            continue;
+        }
+        let Some(fi) = (0..b.faces.len()).find(|&k| same(&b.surfaces[b.faces[k].surface.ix()], ts)) else { continue };
+        let f = FaceId(fi as u32);
+        if target.is_some_and(|t| t != f) {
+            return None;
+        }
+        // Facing against the face, at a point of the tool's face.
+        let p = tb.vertices[tb.edges[tb.coedges[tb.loops[tf.loops[0].ix()].coedges[0].ix()].edge.ix()].start.ix()].point;
+        if outward(&tb, FaceId(ti as u32), p).dot(outward(b, f, p)) > -1.0 + 1e-6 {
+            continue;
+        }
+        target = Some(f);
+        contact.push(ti);
+    }
+    let face = target?;
+    let fc = b.faces[face.ix()].clone();
+    let fs = b.surface_of(face).clone();
+    // Where the tool reaches: radially (from the axis, or the centre) and along the axis.
+    let mut pts: Vec<Vec3> = tb.vertices.iter().map(|v| v.point).collect();
+    for e in &tb.edges {
+        for k in 1..8 {
+            pts.push(e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 8.0));
+        }
+    }
+    let (axis, centre_only) = match &fs {
+        Surface::Cylinder { frame, .. } => (*frame, false),
+        Surface::Sphere { frame, .. } => (*frame, true),
+        _ => return None,
+    };
+    let radial = |p: Vec3| {
+        let d = p - axis.origin;
+        if centre_only { d.length() } else { (d - axis.z * d.dot(axis.z)).length() }
+    };
+    let (rlo, rhi) = pts.iter().map(|p| radial(*p)).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, c), x| (a.min(x), c.max(x)));
+    let (alo, ahi) = pts.iter().map(|p| (*p - axis.origin).dot(axis.z)).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, c), x| (a.min(x), c.max(x)));
+    const EPS: f64 = 1e-6;
+    let boxes_meet = |lo: Vec3, hi: Vec3| lo.x < thi.x + EPS && hi.x > tlo.x - EPS && lo.y < thi.y + EPS && hi.y > tlo.y - EPS && lo.z < thi.z + EPS && hi.z > tlo.z - EPS;
+    // Nothing else of `b` in the tool's way.
+    for (gi, g) in b.faces.iter().enumerate() {
+        if gi == face.ix() {
+            continue;
+        }
+        let clear = match &b.surfaces[g.surface.ix()] {
+            Surface::Cylinder { frame, radius } if !centre_only => {
+                let d = frame.origin - axis.origin;
+                frame.z.cross(axis.z).length() < 1e-12 && (d - axis.z * d.dot(axis.z)).length() < 1e-9 && (*radius < rlo - EPS || *radius > rhi + EPS)
+            }
+            Surface::Plane { frame } if !centre_only => frame.z.cross(axis.z).length() < 1e-12 && {
+                let a = (frame.origin - axis.origin).dot(axis.z);
+                a < alo - EPS || a > ahi + EPS
+            },
+            Surface::Sphere { frame, radius } if centre_only => frame.origin.distance(axis.origin) < 1e-9 && (*radius < rlo - EPS || *radius > rhi + EPS),
+            _ => false,
+        };
+        if clear {
+            continue;
+        }
+        match face_box(b, FaceId(gi as u32)) {
+            Some((lo, hi)) if !boxes_meet(lo, hi) => {}
+            _ => return None,
+        }
+    }
+    // The face's own edges well clear of the tool.
+    const CLEAR: f64 = 0.01;
+    for &l in &fc.loops {
+        for &c in &b.loops[l.ix()].coedges {
+            let e = &b.edges[b.coedges[c.ix()].edge.ix()];
+            for k in 0..=64 {
+                let p = e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 64.0);
+                if p.x > tlo.x - CLEAR && p.x < thi.x + CLEAR && p.y > tlo.y - CLEAR && p.y < thi.y + CLEAR && p.z > tlo.z - CLEAR && p.z < thi.z + CLEAR {
+                    return None;
+                }
+            }
+        }
+    }
+    // And the tool on the face, not off it.
+    let fp = FacePoly::new(&crate::uvpoly::face_loops(b, face), &fs);
+    for &ti in &contact {
+        let tf = &tb.faces[ti];
+        for &l in &tf.loops {
+            let c = tb.loops[l.ix()].coedges[0];
+            let p = tb.vertices[tb.edges[tb.coedges[c.ix()].edge.ix()].start.ix()].point;
+            if !point_on_face(&fs, &fp, p, 1e-7) {
+                return None;
+            }
+        }
+    }
+    // Where the face's parameters run (u from here round), so new loops sit in that period.
+    let u0 = crate::uvpoly::face_loops(b, face).iter().flat_map(crate::uvpoly::sample_loop).map(|uv| uv.x).fold(f64::INFINITY, f64::min);
+    let u0 = if u0.is_finite() { u0 } else { 0.0 };
+
+    let mut out = b.clone();
+    for f in &mut out.faces {
+        f.merged.clear();
+    }
+    let mut tb = tb;
+    for f in &mut tb.faces {
+        f.merged.clear();
+    }
+    let (nshells, nf0) = (out.shells.len(), out.faces.len());
+    append(&mut out, &tb);
+    let mut dead = Vec::new();
+    for ti in 0..tb.faces.len() {
+        let fi = nf0 + ti;
+        let id = FaceId(fi as u32);
+        out.faces[fi].shell = fc.shell;
+        if !contact.contains(&ti) {
+            out.shells[fc.shell.ix()].faces.push(id);
+            continue;
+        }
+        let loops = std::mem::take(&mut out.faces[fi].loops);
+        for (k, l) in loops.into_iter().enumerate() {
+            let owner = if k == 0 {
+                out.faces[face.ix()].loops.push(l);
+                face
+            } else {
+                let mut island = fc.clone();
+                island.loops = vec![l];
+                out.faces.push(island);
+                let nid = FaceId(out.faces.len() as u32 - 1);
+                out.shells[fc.shell.ix()].faces.push(nid);
+                nid
+            };
+            out.loops[l.ix()].face = owner;
+            // Pcurves on the face's surface, joined up round the loop in one period.
+            let mut prev: Option<Vec2> = None;
+            for c in out.loops[l.ix()].coedges.clone() {
+                let e = &out.edges[out.coedges[c.ix()].edge.ix()];
+                let pc = projected(&e.curve, e.t0, e.t1, &fs, None, &|_| None);
+                out.coedges[c.ix()].pcurve = pc;
+                let (from, to) = out.coedge_range(c);
+                let pc = &out.coedges[c.ix()].pcurve;
+                let start = pc.eval(from);
+                let du = match prev {
+                    Some(pv) => ((pv.x - start.x) / TAU).round() * TAU,
+                    None => {
+                        let shift = ((start.x - u0) / TAU).floor() * TAU;
+                        -shift
+                    }
+                };
+                let pc = if fs.u_period().is_some() && du != 0.0 { pc.shifted(du, 0.0) } else { pc.clone() };
+                prev = Some(pc.eval(to));
+                out.coedges[c.ix()].pcurve = pc;
+            }
+        }
+        dead.push(id);
+    }
+    out.shells.truncate(nshells);
+    drop_faces(&mut out, &dead);
+    crate::check::check(&out).is_valid().then_some(out)
+}
+
 fn fold_error(p: Vec3) -> KernelError {
     KernelError::new(format!("the deformation folds the part over itself near ({:.1}, {:.1}, {:.1})", p.x, p.y, p.z)).hint("make it gentler: a larger bend radius, a smaller pinch")
 }

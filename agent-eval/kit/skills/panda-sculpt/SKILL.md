@@ -57,7 +57,7 @@ One line covers a whole face with copies, and builds them as one tool (one boole
 - `cut dimples(d:, depth:, pitch:)`: round hollows `d` across, in staggered rows `pitch` apart (default 1.5 d), on flat faces, whole cylinders and cones, and balls.
 - `add bumps(d:, h:, pitch:)`: round bumps, placed the same way.
 
-Copies go only where all of one fits on the face, clear of its edges, holes and other features. A texture shallower than two layers, or with ridges or gaps narrower than the nozzle draws, is warned about.
+Copies go only where all of one fits on the face, clear of its edges, holes and other features. Knurl grooves run out over the face's rim and across holes, and stop short of anything standing on the face (a boss, a wall, a flange); the digest says how many groove ends stopped. A texture shallower than two layers, or with ridges or gaps narrower than the nozzle draws, is warned about.
 
 ```
 part knob material PLA {

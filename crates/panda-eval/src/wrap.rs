@@ -157,7 +157,13 @@ pub(crate) fn tool(sh: &Shape, profile: &Profile, geom: &FaceGeom, fr: &Frame, c
         if wide > limit {
             return Err(Fail::D(
                 Diag::error("E0663", format!("`{name}` is {} mm across, but the face goes only {} mm round there: wrapped, it would lap over itself", trim((wide * 10.0).round() / 10.0), trim((limit * 10.0).round() / 10.0)), span)
-                    .fix("make it smaller (a smaller `size:` for text), or put it on a larger face"),
+                    .fix(match &sh.kind {
+                        // Text scales with its size: the largest that goes round, a little under.
+                        ShapeKind::Freeform(spec) if let Spec::Text(t) = spec.as_ref() => {
+                            format!("make it smaller: `size: {}` goes round with room to spare; or put it on a larger face", trim(((t.size * limit / wide * 0.95) * 10.0).floor() / 10.0))
+                        }
+                        _ => format!("make it {} mm across or less, or put it on a larger face", trim((limit * 0.95 * 10.0).floor() / 10.0)),
+                    }),
             ));
         }
         let inward = if cutting { h } else { 0.0 };
@@ -169,6 +175,32 @@ pub(crate) fn tool(sh: &Shape, profile: &Profile, geom: &FaceGeom, fr: &Frame, c
     }
     let (body, _) = deform(&flat, &w, FIT_TOL).map_err(kernel)?;
     Ok(body)
+}
+
+/// The wrapped shape joined straight to a whole cylinder or ball face it lies inside, without
+/// a general boolean (`panda_kernel::deform::imprint_wrapped`): the tool is made from the face
+/// in (a cut) or out (added), so its layer on the face lands exactly on the face's surface.
+/// None when that does not apply; the boolean then does it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn imprint(body: &Body, sh: &Shape, profile: &Profile, geom: &FaceGeom, fr: &Frame, cutting: bool, name: &str) -> Option<Body> {
+    match geom {
+        FaceGeom::Round { slope, .. } if slope.abs() < 1e-12 => {}
+        FaceGeom::Ball { major, .. } if *major == 0.0 => {}
+        _ => return None,
+    }
+    let h = sh.h.filter(|h| *h > 0.0)?;
+    let (z0, len) = if cutting { (-h, h) } else { (0.0, h) };
+    let names = if cutting { ExtrudeNames { feature: name, top: "opening", bottom: "floor" } } else { ExtrudeNames::new(name) };
+    let flat = match &sh.kind {
+        ShapeKind::Freeform(spec) => match spec.as_ref() {
+            Spec::Text(t) => panda_kernel::text::solid(&t.outline, fr, z0, len, &names).ok()?,
+            _ => return None,
+        },
+        ShapeKind::Prism(_) | ShapeKind::Sized { .. } => panda_kernel::extrude(&fr.offset(panda_geom::v3(0.0, 0.0, z0)), profile, len, &names).ok()?,
+        _ => return None,
+    };
+    let (tool, _) = deform(&flat, &geom.wrap(fr)?, FIT_TOL).ok()?;
+    panda_kernel::deform::imprint_wrapped(body, &tool, cutting)
 }
 
 fn unwrappable(span: Span) -> Fail {

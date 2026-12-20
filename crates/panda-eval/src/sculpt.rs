@@ -166,6 +166,41 @@ fn samples(b: &Body) -> Vec<Vec3> {
     out
 }
 
+/// Points over the body's edges and faces, closely spaced: for the extent of the material in
+/// a slab across it.
+fn dense_samples(b: &Body) -> Vec<Vec3> {
+    use panda_kernel::uvpoly::{face_loops, loops_contain};
+    let mut out: Vec<Vec3> = b.vertices.iter().map(|v| v.point).collect();
+    for e in &b.edges {
+        for k in 1..64 {
+            out.push(e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 64.0));
+        }
+    }
+    for fi in 0..b.faces.len() {
+        let f = panda_kernel::FaceId(fi as u32);
+        let s = b.surface_of(f);
+        let loops = face_loops(b, f);
+        let uvs: Vec<panda_geom::Vec2> = loops.iter().flat_map(panda_kernel::uvpoly::sample_loop).collect();
+        let (mut lo, mut hi) = (panda_geom::v2(f64::INFINITY, f64::INFINITY), panda_geom::v2(f64::NEG_INFINITY, f64::NEG_INFINITY));
+        for uv in &uvs {
+            lo = panda_geom::v2(lo.x.min(uv.x), lo.y.min(uv.y));
+            hi = panda_geom::v2(hi.x.max(uv.x), hi.y.max(uv.y));
+        }
+        if !(hi.x >= lo.x && hi.y >= lo.y) {
+            continue;
+        }
+        for i in 0..=24 {
+            for j in 0..=24 {
+                let uv = panda_geom::v2(lo.x + (hi.x - lo.x) * i as f64 / 24.0, lo.y + (hi.y - lo.y) * j as f64 / 24.0);
+                if loops_contain(&loops, uv) == Some(true) {
+                    out.push(s.eval(uv.x, uv.y));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The longest way across the body's box.
 fn longest(lo: Vec3, hi: Vec3) -> Vec3 {
     let d = hi - lo;
@@ -204,17 +239,35 @@ pub(crate) fn apply(pm: &mut PartModel, name: &str, spec: &SculptSpec, span: Spa
             }
             // A negative angle bends the other way.
             let (angle, toward) = if angle < 0.0 { (-angle, -toward) } else { (angle, toward) };
-            let (n0, n1) = extent(toward);
-            let t = n1 - n0;
-            let r_in = r.unwrap_or(t.max(1.0));
-            // The middle layer keeps its length; the inside is the side the bend curls to.
-            let radius = r_in + t / 2.0;
-            let len = radius * angle;
+            // The thickness is that of the material the bend curls (not of the whole part:
+            // an end bent up before stands well clear of a second bend's layers).
             let (s0, s1) = extent(along);
-            let start_s = match at {
-                Some(c) => along_of(c, along),
-                None => (s0 + s1) / 2.0 - len / 2.0,
-            };
+            let dense = dense_samples(body);
+            let mut nn = extent(toward);
+            let mut geometry = (0.0, 0.0, 0.0, 0.0);
+            for _ in 0..3 {
+                let t = nn.1 - nn.0;
+                let r_in = r.unwrap_or(t.max(1.0));
+                // The middle layer keeps its length; the inside is the side the bend curls to.
+                let radius = r_in + t / 2.0;
+                let len = radius * angle;
+                let start_s = match at {
+                    Some(c) => along_of(c, along),
+                    None => (s0 + s1) / 2.0 - len / 2.0,
+                };
+                geometry = (r_in, radius, len, start_s);
+                let zone = dense.iter().filter(|p| {
+                    let s = p.dot(along);
+                    s >= start_s - 1e-9 && s <= start_s + len + 1e-9
+                });
+                let z = zone.map(|p| p.dot(toward)).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(x), b.max(x)));
+                if !(z.1 > z.0) || (z.0 - nn.0).abs() + (z.1 - nn.1).abs() < 1e-9 {
+                    break;
+                }
+                nn = z;
+            }
+            let (n0, n1) = nn;
+            let (r_in, radius, len, start_s) = geometry;
             if start_s + 1e-9 >= s1 || start_s + len <= s0 + 1e-9 {
                 return Err(Fail::D(err(format!("the bend starts at {} along {}, past the part (it runs {} to {})", trim(start_s), dname(along), trim(s0), trim(s1)), span).fix(format!("give `at:` between {} and {}", trim(s0.min(s1)), trim(s1.max(s0))))));
             }

@@ -678,6 +678,8 @@ impl Ev {
         let mut insts: Vec<Inst> = Vec::new();
         // Where lettering stands, for joining it to its face without a general boolean.
         let mut text_at: Vec<Frame> = Vec::new();
+        // Shapes wrapped onto a curved face: what the direct join needs (`crate::wrap::imprint`).
+        let mut wrap_at: Vec<(Profile, crate::wrap::FaceGeom, Frame)> = Vec::new();
         let multi = frames.len() > 1;
         let mut extra = String::new();
         // Textures and wrapped shapes, for the digest line.
@@ -695,9 +697,12 @@ impl Ev {
                 // and edges).
                 let empty = panda_kernel::Body::default();
                 let keep = crate::texture::on_face_of(pm.body.as_ref().unwrap_or(&empty));
-                let (tool, what) = crate::texture::build(tx, &face_geom(t), cutting, name, &keep, span)?;
+                let (tool, what) = crate::texture::build(tx, &face_geom(t), cutting, name, &keep, pm.body.as_ref().unwrap_or(&empty), span)?;
                 follows = what;
-                insts.push(instance(&tool, *fr, cutting, if multi { k as u32 + 1 } else { 0 }));
+                // (Its middle from its box: integrating hundreds of copies only to place a
+                // point is too slow, and the copies spread evenly over the face.)
+                let mid = tool.bounds().map(|(lo, hi)| (lo + hi) * 0.5);
+                insts.push(Inst { frame: *fr, faces: instance_faces(&tool, cutting), centroid: mid.unwrap_or(fr.origin), number: if multi { k as u32 + 1 } else { 0 }, entry: (fr.origin, fr.z) });
                 tools.push(tool);
                 continue;
             }
@@ -753,6 +758,7 @@ impl Ev {
                 }
                 follows = crate::wrap::describe(&geom).to_string();
                 insts.push(instance(&tool, fr, cutting, if multi { k as u32 + 1 } else { 0 }));
+                wrap_at.push((profile.clone(), geom, fr));
                 tools.push(tool);
                 continue;
             }
@@ -992,7 +998,14 @@ impl Ev {
                     Mode::Cut => BoolOp::Subtract,
                     _ => BoolOp::Intersect,
                 };
-                let fast = if tools_n == 1 && text_at.len() == 1 { crate::text::imprint(&body, sh, &text_at[0], name, op) } else { None };
+                let fast = if tools_n == 1 && text_at.len() == 1 {
+                    crate::text::imprint(&body, sh, &text_at[0], name, op)
+                } else if tools_n == 1 && wrap_at.len() == 1 && matches!(op, BoolOp::Union | BoolOp::Subtract) {
+                    let (p, g, f) = &wrap_at[0];
+                    crate::wrap::imprint(&body, sh, p, g, f, cutting, name)
+                } else {
+                    None
+                };
                 match fast.map_or_else(|| boolean(&body, &tool, op), Ok) {
                     Ok(b) => {
                         if let Some(mp) = &tool_mp {
@@ -2964,6 +2977,12 @@ fn round_frames(rp: &RoundPlace, v: &Value, s: Span) -> R<Vec<Frame>> {
 
 /// Placement data for the faces a tool creates; for cutters the faces end up reversed.
 fn instance(tool: &Body, frame: Frame, cutting: bool, number: u32) -> Inst {
+    let faces = instance_faces(tool, cutting);
+    Inst { frame, faces, centroid: mass_props(tool).centroid, number, entry: (frame.origin, frame.z) }
+}
+
+/// The named faces of a tool, where each is (one per role).
+fn instance_faces(tool: &Body, cutting: bool) -> Vec<(String, Option<FacePlace>)> {
     let mut faces: Vec<(String, Option<FacePlace>)> = Vec::new();
     for (i, f) in tool.faces.iter().enumerate() {
         if faces.iter().any(|(r, _)| *r == f.tag.role) {
@@ -2989,7 +3008,7 @@ fn instance(tool: &Body, frame: Frame, cutting: bool, number: u32) -> Inst {
         }
         faces.push((f.tag.role.clone(), fp));
     }
-    Inst { frame, faces, centroid: mass_props(tool).centroid, number, entry: (frame.origin, frame.z) }
+    faces
 }
 
 fn kernel(e: panda_kernel::KernelError, span: Span) -> Fail {
