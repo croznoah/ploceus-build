@@ -144,7 +144,10 @@ fn grow(g: &Grid, set: &[bool], r: usize, dilate: bool) -> Vec<bool> {
     cur
 }
 
-fn geometry(cx: &Cx) -> Option<Geometry> {
+/// `plugs`: boxes over openings a fan covers that are too wide for the closing (a 38 mm hole
+/// for a 40 mm fan): their empty cells are closed like a vent's, so the space behind them is
+/// still an enclosure, with that opening one vent.
+fn geometry(cx: &Cx, plugs: &[(Vec3, Vec3)]) -> Option<Geometry> {
     let made: Vec<usize> = (0..cx.ev.parts.len()).filter(|&i| !cx.ev.parts[i].reference && cx.ev.parts[i].body.is_some()).collect();
     if made.is_empty() {
         return None;
@@ -161,6 +164,11 @@ fn geometry(cx: &Cx) -> Option<Geometry> {
                 p.z.to_bits().hash(&mut h);
             }
             m.triangles.hash(&mut h);
+        }
+        for (l, u) in plugs {
+            for x in [l.x, l.y, l.z, u.x, u.y, u.z] {
+                x.to_bits().hash(&mut h);
+            }
         }
         h.finish()
     };
@@ -232,7 +240,14 @@ fn geometry(cx: &Cx) -> Option<Geometry> {
         }
     }
     let solid: Vec<bool> = owner.iter().map(|&o| o != u16::MAX).collect();
-    let closed = grow(&g, &grow(&g, &solid, r, true), r, false);
+    let mut closed = grow(&g, &grow(&g, &solid, r, true), r, false);
+    for (l, u) in plugs {
+        for c in 0..g.len() {
+            if !closed[c] && inside(g.centre(c), *l, *u) {
+                closed[c] = true;
+            }
+        }
+    }
     // The room: flood from the grid's edge through cells the closing left empty.
     const UNSET: u32 = u32::MAX;
     const ROOM: u32 = u32::MAX - 1;
@@ -389,8 +404,37 @@ pub(crate) fn run(cx: &Cx, case: &str, c: &Climate) -> std::rc::Rc<Res<AirRun>> 
     r
 }
 
+/// Fans (lines, or reference parts named like a fan) with no vent of an enclosure near them:
+/// the box over the opening each covers, to plug and look again.
+fn fan_plugs(cx: &Cx, c: &Climate, geo: &Geometry) -> Vec<(Vec3, Vec3)> {
+    let vents = || geo.enclosures.iter().flat_map(|e| e.4.iter());
+    let mut plugs = Vec::new();
+    for f in &c.fans {
+        if vents().any(|v| v.at.distance(f.at) <= f.size_mm * 0.75 + 5.0) {
+            continue;
+        }
+        // Across the wall: a cell and a half all round, and 4 mm each way along the faces'
+        // normal (a hole's own wall already spans the wall's thickness).
+        let n = v3(f.normal.x.abs(), f.normal.y.abs(), f.normal.z.abs());
+        let grow = v3(1.5, 1.5, 1.5) * geo.cell + n * 4.0;
+        plugs.push((f.lo - grow, f.hi + grow));
+    }
+    for p in cx.ev.parts.iter().filter(|p| p.reference && p.name.to_ascii_lowercase().contains("fan")) {
+        let Some((l, h)) = p.body.as_ref().and_then(|b| b.bounds()) else { continue };
+        let g = v3(3.0, 3.0, 3.0);
+        if vents().any(|v| inside(v.at, l - g, h + g)) {
+            continue;
+        }
+        let g = v3(4.0, 4.0, 4.0);
+        plugs.push((l - g, h + g));
+    }
+    plugs
+}
+
 fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
-    let geo = geometry(cx).ok_or("no made parts")?;
+    let geo = geometry(cx, &[]).ok_or("no made parts")?;
+    let plugs = fan_plugs(cx, c, &geo);
+    let geo = if plugs.is_empty() { geo } else { geometry(cx, &plugs).unwrap_or(geo) };
     let amb = c.ambient_c();
     let mut notes = Vec::new();
     let mut out = Vec::new();
@@ -543,7 +587,7 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
 
 fn tier(a: &AirRun) -> String {
     format!(
-        "tier: airflow network (each space one mixed air node; openings found on a {} mm grid, up to {} mm across; sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K))",
+        "tier: airflow network (each space one mixed air node; openings found on a {} mm grid, up to {} mm across (wider under a fan); sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K))",
         trim((a.cell * 100.0).round() / 100.0),
         trim(2.0 * CLOSE)
     )

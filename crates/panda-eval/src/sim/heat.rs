@@ -132,7 +132,7 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
                     normal.dot(d) <= 0.0
                 }
             };
-            c.fans.push(FanLine { size_mm: near, at: spot.point, blows_in, text });
+            c.fans.push(FanLine { size_mm: near, at: spot.point, blows_in, text, lo: spot.lo, hi: spot.hi, normal });
             Ok(())
         }
     }

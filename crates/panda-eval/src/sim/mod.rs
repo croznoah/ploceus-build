@@ -164,6 +164,10 @@ pub(crate) struct FanLine {
     pub at: Vec3,
     /// Blows into the part (against the faces' outward normal).
     pub blows_in: bool,
+    /// The box of the faces it is on, and their mean outward normal (zero for a hole's wall).
+    pub lo: Vec3,
+    pub hi: Vec3,
+    pub normal: Vec3,
     pub text: String,
 }
 

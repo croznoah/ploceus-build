@@ -124,3 +124,45 @@ fn a_push_at_a_height_tips_at_weight_times_lever_over_that_height() {
     assert!(hard.detail.contains("foot is knocked out"), "{}", hard.detail);
     close(num_after(&hard.detail, "falls back toward the push (from"), (w * 20.0 + 0.3 * w * 75.0) / 25.0, 0.05, "shove that knocks the foot out");
 }
+
+/// A 40 mm fan over a 38 mm round hole: the hole is far wider than a vent slot, but the fan
+/// covers it, so the box is still an enclosure with the fan as its inlet; the same with the
+/// fan modelled as a reference part. The heat the air carries is ρ cp Q ΔT.
+#[test]
+fn a_fan_over_a_round_hole_wider_than_a_vent_still_makes_an_enclosure() {
+    let base = "part case material PETG {\n  body = box(100, 80, h: 50)\n  void = shell 2.5\n  fanhole = cut hole(d: 38) on body.side(-x) at {z: 25} through wall\n  out = cut slot(40, 3) on body.side(+x) at {z: 15}, {z: 25}, {z: 35} through wall\n}\npart board reference {\n  pcb = box(60, 50, h: 2) at {x: 0, y: 0, z: 10}\n}\nheat 5 W in board\ncheck air_rise(case) <= 10 K\n";
+    for extra in ["fan 40 mm on case.fanhole toward +x\n", "part fan reference {\n  f = box(10, 40, h: 40) at {x: -55, y: 0, z: 5}\n}\n"] {
+        let src = format!("{base}{extra}");
+        let m = evaluate(&src);
+        assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
+        let c = check(&m, "air_rise(case)");
+        assert_eq!(c.pass, Some(true), "{extra}: {}", c.detail);
+        assert!(c.detail.contains("40 mm fan"), "{}", c.detail);
+        let dt = num_after(&c.detail, "air_rise is");
+        let q = num_after(&c.detail, "inside,");
+        let with_air = num_after(&c.detail, "W/K), ");
+        let rho = 101325.0 / (287.05 * (25.0 + dt + 273.15));
+        close(with_air, rho * 1005.0 * q / 3600.0 * dt, 0.15, "heat carried by the air");
+        // A 40 mm fan moves at most its free-air 10.2 m³/h.
+        assert!(q > 1.0 && q <= 10.2, "{q}");
+    }
+    // Without a fan the 38 mm hole is just an opening too wide to call it an enclosure.
+    let m = evaluate(base);
+    assert_eq!(check(&m, "air_rise(case)").pass, None);
+}
+
+/// Heat near some faces or at a point, not through the whole part.
+#[test]
+fn heat_on_faces_and_at_a_point_warm_that_spot_most() {
+    let base = "part bar material PETG {\n  b = box(120, 20, h: 10)\n}\nambient 20 degC\n";
+    for line in ["heat 1 W on bar.b.side(+x)\n", "heat 1 W at {x: 55, y: 0, z: 5}\n"] {
+        let src = format!("{base}{line}check temperature(bar) <= 200 degC\n");
+        let m = evaluate(&src);
+        assert_eq!(m.errors(), 0, "{}", rendered(&m, &src));
+        let c = check(&m, "temperature(bar)");
+        let hottest_x = num_after(&c.detail, " at (");
+        assert!(hottest_x > 40.0, "{line}: hottest near +x: {}", c.detail);
+        let (max, mean) = (num_after(&c.detail, "temperature is"), num_after(&c.detail, "(mean"));
+        assert!(max > mean + 1.0, "a spot source makes the part uneven: {}", c.detail);
+    }
+}
