@@ -192,12 +192,12 @@ pub(crate) fn outline_notes(ev: &crate::Ev, model: &Model) -> Vec<String> {
     let mut out = Vec::new();
     for (p, _) in parts.into_iter().take(3) {
         let Some(b) = p.body.as_ref() else { continue };
-        let mesh = panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.08, max_angle: 0.2 });
+        let mesh = panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.25, max_angle: 0.35 });
         let pos: Vec<[f64; 3]> = mesh.positions.iter().map(|q| [q.x, q.y, q.z]).collect();
         let views = [("front", [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]), ("right", [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]), ("top", [1.0, 0.0, 0.0], [0.0, 1.0, 0.0])];
         let said: Vec<String> = views
             .iter()
-            .filter_map(|(name, r, u)| panda_render::outline::of_mesh(&pos, &mesh.triangles, *r, *u, 128).map(|s| format!("{name} {}", panda_render::outline::describe(&s))))
+            .filter_map(|(name, r, u)| panda_render::outline::of_mesh(&pos, &mesh.triangles, *r, *u, 96).map(|s| format!("{name} {}", panda_render::outline::describe(&s))))
             .collect();
         if !said.is_empty() {
             out.push(format!("outline: `{}` {}. The outline is what reads at a glance: compare it with the look (`panda render --style silhouette` draws it, with a light line where one shape passes in front of another)", p.name, said.join("; ")));
