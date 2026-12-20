@@ -1,106 +1,150 @@
 # Panda Build: to do
 
-Updated 2026-12-19. Done work is recorded in PLAN.md ("Progress") and agent-eval/FINDINGS.md.
+Rewritten 2026-12-19 as the full list for a complete kernel and language. Earlier done work is in PLAN.md ("Progress"), agent-eval/FINDINGS.md and git history. Slicing and G-code are out of scope.
 
-## In progress
+## Rules every item follows
 
-- [x] **General fillets** merged (uncommitted): any edge between any two faces, chamfers, size ranges `1..4`, mitres, fuzz test, docs
-- [x] **Fillets, rounds 2–5** (merged): loft and sweep side edges where the lines between side faces lean (rect-to-circle and rect-to-rect loft outlines, swept handle roots); several general edges meeting at a corner on spline faces; the 0.02 mm sliver from a tapered fillet on a loft; clearer W0524 with a workaround that builds
-- [x] **Speed pass** (merged): corpus 160 s → 75 s with identical digests, STEP and 3MF; part measures cached, face integrals memoised by content, booleans and mass on all cores
-- [x] Speed round 2 merged (corpus 172 s → 122 s CPU, identical digests). Left: torus-section roots (~12%), triangulation incircle tests (~12%), mass integration (~10%), link-time optimisation untried
+- **Agent first.** Every feature is something an agent can write in one line and read back as text. Each result is a fact, number or warning in the digest, with where it happens and what to change. Pictures only add to that. A failure that only shows up in a picture is a missing check.
+- **Intent, not mechanics.** The agent says what it wants (`mate`, `printable`, `deflection(...) <= 1 mm`). The kernel works out the order, sizes and maths. The kit teaches tools and checks, never object recipes.
+- **Fast.** An edit-build-digest loop under 1 s for typical designs, and under 3 s for heavy ones. Every simulation has a time budget, is cached by the geometry it reads, and starts with a fast reduced model. Slower, finer runs only happen when asked or when the fast one is unsure. Nothing runs past its budget silently: it says what it skipped.
+- **Never wrong, rarely refused.** Valid geometry or a precise refusal with a fix that builds. Track refusals as closely as failures.
+- **Checked by checks, not reviewers.** No second-model reviewer. Every agent failure becomes a check, a clearer error or a tool. Interview the agent, and use unseen prompts in every eval round.
 
-## Next
+---
 
-- [x] **Kernel and agent in the native app** (merged, uncommitted): kernel branch merged into the newer UI; Python sidecar on `claude-agent-sdk`; `panda mcp` (Rust, byte-identical to the old Python server, now used by the harness); streaming chat with tool items, stop and steer; Sonnet/Opus with effort, the rest "Coming soon"
-- [x] App follow-ups: saved chats with session resume, steer (live-tested), local-time names, `ui/dist.sh` packaging, turn cost and model versions, grouped tool calls, tab title follows the `design` line
-- [x] Live GUI test of stopping a turn: Esc never stopped (egui drops focus in the frame that sees Esc; now uses the frame before); stop button and Esc tested against a slow fake sidecar and a real Sonnet turn ($0.004, design untouched); the footer says "Stopped after 5s"
-- [x] **Shells and offsets on curved freeform faces** (fitted offsets to 1e-6 mm, fold refusal names the spot)
-- [x] **Shells that change shape**: thin ribs and pins come out solid, pockets merge, vanishing faces filled
-- [x] Shell: chamfered cylinder rim with walls thicker than the chamfer (faces on one curved surface now merge)
-- [ ] Shell left: thin fins between curved faces
+## 1. Kernel robustness
 
-## Features
+- [ ] Validate on every build and export: closed, manifold, oriented, no self-intersections, no slivers under tolerance. Each problem says which feature made it. A broken mesh is never exported silently.
+- [ ] Loft fuzz case 422 (plane cutting a ruled loft along its seam needs an exact line) and g393 (marched curve end 3e-5 mm off)
+- [ ] Near-coincident and tangent geometry: a dedicated fuzz family (faces 1e-5 to 1e-2 mm apart, tangent cylinders and spheres, grazing cuts)
+- [ ] Spline against spline and loft against loft intersections: fuzz to 0 failures
+- [ ] Hard fillet junctions: 4+ edges meeting at a vertex, fillets crossing earlier fillets, fillets that eat a whole face
+- [ ] Shells: thin fins between curved faces; a shell of a loft plus a spigot ("offset of edge could not be fitted")
+- [ ] Pointed cone tips (`cone(d1: 12, d2: 0, h: 15)`) and any revolve whose slanted line reaches the axis
+- [ ] Standing fuzz targets: 100k random operations a night, 0 crashes, 0 hangs, 0 invalid solids. Every case that once failed kept as a regression test.
+- [ ] Parameter-variation suite: every example swept across its parameter ranges, >99% valid, with each refusal explained
+- [ ] Hang protection: every kernel operation has a step or time cap and fails with a reason instead of spinning
+- [ ] STEP import: offset surfaces, splines above degree 7, sphere faces over a pole, files from SolidWorks, Fusion, Onshape and FreeCAD
 
-- [x] Embossed and engraved text (`add text("…", size: 8, h: 0.6) on …`), thin-stroke warning W0600; not yet: wrapping round a cylinder
-- [x] STEP import (`import("pi4.step")`), round trip over the corpus exact, OpenCascade files checked; not yet: offset surfaces, splines above degree 7, sphere faces over a pole
-- [x] Verified standard parts library (merged): 28 parts (Pi 4B/5/Zero 2 W/Pico, UNO R3, Nano, NEMA 17, SG90, MG90S, 608, 18650, 40/30 mm fans, ISO screws and nuts), every size cited
-- [ ] Parts library gaps: connector sizes the drawings omit (1 mm markers now), 28BYJ-48 (no maker drawing), board thicknesses (`pcb_t` required). Blocked on published drawings: no unverified sizes
-- [x] Revolving a spline outline; smooth runs inside `polygon` (`spline([x, y], …)`)
-- [x] Lofts between outlines that do not match side for side (star-shaped outlines; not yet: split spline outlines)
-- [x] Draft on sharp straight-to-curved corners, spline outlines, and shapes placed `along`
-- [x] Placing features on spheres and tori (`at {angle, lat}`, `{angle, tube}`)
-- [x] Full rounds, false W0530 at varying-size box corners: fillet round 5 (merged)
-- [x] Incremental rebuilds: parts whose text and everything above them are unchanged come from a cache (also the whole design when nothing changed); `panda mcp` now builds in its own process, so the agent's build-then-picture is one evaluation. Jar and lid through MCP: 4.0 s → 2.1 s first, 0.2 s unchanged, 1.6 s with the last part edited
-- [x] Rebuild from the changed feature inside a part (the part as built after each line is kept; jar lid edited at its end: 1.6 s → 1.0 s)
+## 2. Kernel speed
 
-## Large designs
+- [ ] Profile budget per corpus design and fail CI when any design regresses by more than 20%
+- [ ] Left from speed round 2: torus-section roots (~12%), triangulation incircle tests (~12%), mass integration (~10%), link-time optimisation
+- [ ] `fillet outside`: 51–62 s today. Make it fast and partial: round what it can, skip thread faces, keep to a time budget, list what it skipped.
+- [ ] Modelled threads (~5 s): build once per size and pitch, then place copies
+- [ ] Patterns: one boolean against the whole pattern, not n booleans
+- [ ] Display meshing at view-dependent quality. Exact meshing only for export and checks.
+- [ ] Incremental work inside booleans: reuse the intersection curves of faces neither side changed
+- [ ] GPU (wgpu) renderer in the app and for agent pictures, so a picture costs milliseconds
 
-- [x] **Parts in their own files, placed by an assembly file** (merged): `include "parts/gear.panda" (teeth: 24) as pinion at {x: 30}`, `use` brings params and lets; each part file builds alone; errors at their own file and line; an edit to one file rebuilds only its parts; STEP/3MF/MCP/app work on either file; panda-files skill. Agent batch fi2: split an enclosure, edit gears across files, a 4-module desk system in files all handled
-- [x] A `through` cut that goes through separate pieces of material says so in the digest (an agent's `through` hole cut both walls unnoticed)
-- [x] Shared params keyed by value: an edit to `params.panda` rebuilds only the parts that read the changed value
-- [x] panda-files skill: what goes where (shared sizes only in params.panda; place by faces, not copied numbers)
-- [x] One copy of a repeated feature: `tray.sockets[2].floor`, `at posts[3]`, `fillet posts[1].top.edges`; also as an include's placement
-- [x] Rewrite examples/pcb_enclosure (single file and split) in the current language: 0 errors, 0 warnings, both forms
-- [ ] Captive nuts, from the pcb_enclosure rewrite: (done: W0582 counts a steel nut's thread; W0577 also tries each part's own axes) W0577 only tries straight-line removal (a nut slid in sideways then dropped reads as locked); `hardware … nut:` and `nut_trap(side_load:, roof:)` unbuilt; the "driver blocked" note fires on holes no screw is driven from
-- [ ] Mating parts in an assembly (`pcb on box.posts.top align pcb.mount to box.pilots`): today a part is placed by hand at the right height
-- [ ] `row(...)` centred only; offsets from a face (`from: posts.top + 3.5`)
-- [x] `through wall` stops at the wall when part of the cut runs along the floor (it cut the whole box length before)
-- [x] W0517: a blind cut that breaks into a boss, post or rib added on its own
-- [x] W0518: material added across an opening cut earlier (a tab over a cable hole, feet under drain slots)
-- [x] Fillet round 5 merged: no false W0530 at varying-size mitres; full rounds (`fillet rib.top full`); varying sizes refused at corners that turn back (was a hang); square loft ends round in mitres; spline meshes held to tolerance
-- [ ] One `along` law across several features (round 5 task 4, not attempted)
-- [x] Boolean robustness round merged: tangent stacks, mesh cusps, spindle tori, lofts leaning over the face below, faces on one curved surface merged (0 fuzz failures at 3000 in the old suites)
-- [ ] Loft fuzz case 422 (plane cutting a ruled loft along its seam needs an exact line) and loft g393 (marched curve end 3e-5 mm off)
-- [x] Motion round 2 merged: every build lets reference parts drop and loads held parts (W0540 never comes out, W0541 comes loose); W0516 barely joined features
+## 3. Modelling: freeform and organic
 
-## Robustness
+- [ ] Features on freeform faces: `on body.side(2)` of a spline revolve (E0516), and `add sphere` on a spline body (eyes, ears, handles on organic bodies)
+- [ ] Smooth blends between bodies (a head on a neck, a handle growing out of a curved body) with a G1/G2 choice
+- [ ] Loft guide rails and spine curves. Split spline outlines in lofts.
+- [ ] Variable fillets along an edge, and variable-thickness shells
+- [ ] Wrapping and projecting onto curved faces: text, outlines, patterns (text round a cylinder, a logo on a dome)
+- [ ] Patterns that follow a surface (scales, dimples, knurling, grip texture) without one boolean per copy
+- [ ] Sculpting by intent: `bulge`, `pinch`, `twist`, `bend` on a body, applied as exact deformations where possible
+- [ ] Organic tools first, then retest the cat phone stand and other looks-driven prompts
 
-- [x] The known failures in the general boolean fuzz (tangent stacks): robustness round, merged
-- [x] A fresh fuzz round once fillets land (blends 513 built, 0 failed)
-- [x] Loft whose cap just reaches the edge of the face below ("cannot intersect")
+## 4. Modelling: everyday features
 
-## Agent
+- [ ] Arbitrary directions: `along` takes any vector or face normal. Radial copies (`at circle`) can face outward.
+- [ ] Named points and segments in polygons and sketches, so faces don't shift when points are inserted
+- [ ] `row(...)` with offsets from a face (`from: posts.top + 3.5`), not only centred
+- [ ] One `along` law across several features
+- [ ] Ribs and gussets by intent (`rib between floor and wall`), webs and bosses with automatic drafts and roots
+- [ ] Teardrop and diamond holes for holes printed sideways
+- [ ] Captive nuts: `hardware … nut:`, `nut_trap(side_load:, roof:)`. W0577 trying removal paths that slide and then drop. The "driver blocked" note only on holes a screw is driven from.
+- [ ] Living hinges, compliant flexures and print-in-place joints as components with their rules built in
+- [ ] Springs (compression, torsion, flat) and gear types beyond spur: helical, bevel, rack, worm, internal
+- [ ] Lattice and gyroid fills as a feature (lightweight cores), meshed without huge B-reps
 
-- [ ] New cases (tasks_new.json: simple, complex, vague, edits) in small batches, tracing failures to root causes
-  - Done from nb8–nb15: `snap_hook`; catch depth across the push; snaps over long travel; `print: -y` sides for print in place; `bottom()`/`top()`; wheels note; `with` (carried parts); `dropped` (placed where it rests); new/gone problems marked per build in `panda mcp`; tilt on coordinate-placed cuts; `fan.body.holes`
-  - [ ] Grommet-style design judgment (a cap that must go on over cables): not a language problem, watch for a pattern
-  - nb1 (1/4): free `cut loft(…) at {z: 4}` went down while every other free cut goes up (fixed); W0529 screw holes leaving through a sloped face (fan duct); W0519 an opening that comes out flat against another part (a pot's drain on its saucer); W0518 no longer fires on a sliver over the edge of a wide mouth (an ear on a planter's rim pushed the agent to shrink the ears); system prompt: looks are requirements, +z is up as used
-  - nb2 (7/7, the three nb1 failures included). nb3 (7/8): the lamp had no cord way or socket seat (prompt: locate parts that sit on others, give powered things a cord path); a sphere's feature extent left out its bulge (fixed: curved faces count in feature extents); a sphere given a point was centred there only after the first feature (now always); the gaps note hid a bulb 25 mm inside its shade (nested parts now reported at any distance); W0526 fired on a clip's slot for a vent slat (skipped when a reference part fills the gap)
-  - Rebuild cache: a part placed on another part's face in the same file came back stale after a shared value changed (found by the new pcb_enclosure; parts now keyed on the parts they read)
-- [x] 108 small holes around a tube: 12.8 s → 4.7 s CPU (edges outside both faces' boxes skipped)
-- [ ] Pointed cone tips (`cone(d1: 12, d2: 0, h: 15)`): the revolve refuses a slanted line that reaches the axis; needed for ears, spikes, drill points
-- [ ] Shell of a loft plus a spigot fails ("offset of edge could not be fitted"): agent fell back to subtracting an inner loft by hand
+## 5. Language and edit stability
 
-- [x] Tip-over and standing water: `tip_angle`, `water_held`, digest facts and a stability note
-- [x] Pull-out under load and paths for falling objects: `moves(part, load: 2 kg at part.tip)` and `lands(die, in: tray)` (merged); quasi-static rigid motion with friction
-- [x] The build runs them itself (agents never wrote them in mo1/mo2): floating reference parts dropped, held parts carrying what rests on them, warnings when something comes loose or stops short; features joined only along an edge (merged)
-- [ ] Full re-run of the held-out and large multi-part sets on Sonnet and Opus, to catch regressions from this round
-- [x] Agent tests for the general fillets: fl4 3/3 (the dish passes with `1..4 along x`)
+- [ ] Stable references through topology changes: a face that splits or merges keeps its name or fails with "was split into a and b, pick one"
+- [ ] `top`/`bottom` follow the way a feature grows, not the world. At least every error about a face says which way it points.
+- [ ] Recovery when an edit breaks later features: report the chain and suggest the smallest fix, and keep building everything not downstream
+- [ ] Configurations and variants (`variant small { width: 40 }`), built and checked together
+- [ ] Units and material on every quantity the simulations need (force, pressure, temperature, time)
+- [ ] An edit protocol by feature name in `panda mcp` (replace, insert after, delete) so agents never rewrite a file
+- [ ] Fix lines that fit the design: fillet and shell errors suggest a repair that was tried and builds, not a generic one
+- [ ] Language reference stays under ~4k tokens as features grow. Long tails move to `panda docs` topics.
 
-## From the language audits (probe 2, Fable 5.2, Astra 6.3)
+## 6. Assemblies
 
-Done: failed checks in the headline and exit code; `panda check` says it runs no checks; partial builds refuse to export (`--allow-partial`) and renders say PARTIAL MODEL; `single_solid` with a sealed hollow; indented-line, `torus`/`rotate`/`extrude`/`union` errors; W0550 depth with `through`; W0551 `facing()` matching several faces; capacity documented as `water_held`; stale "mirror not built" line in system_cli.md.
+- [ ] Mating: `mate lid.rim to base.rim`, `align pcb.mount to box.pilots`, `pcb on box.posts.top`. Parts placed by their relation, not by hand.
+- [ ] Joint types beyond hinge and slide: ball, screw (lead), gear pairs, cams, belts, and coupled joints
+- [ ] `check assembles(a, b)`: an insertion path exists, with multi-step paths (slide, then drop, then rotate)
+- [ ] Assembly order: the sequence in which parts and fasteners go in, with tool access checked at each step
+- [ ] Tolerance stack-up along a chain of parts: worst case and statistical
+- [ ] `seated`/`clearance(featureA, featureB)` for parts meant to touch (a lid on a rim should not fail `gap >= 0.2`)
+- [ ] `check moves` and the automatic hold check agree on screwed parts ("`screw` with `desk` on it falls over")
+- [ ] A made part floating above what it should stand on gets a warning (W0548 covers reference parts only)
+- [ ] Snap fits: the hook's arm, catch and holding-face coordinates in the digest; `check latched(...)`; say why a contact counts as a collision (W0570) rather than a snap
+- [ ] Cable routing with a rigid plug that has to turn a corner (W0554 models only the passage's cross-section)
+- [ ] Parts library: connector sizes, 28BYJ-48, board thicknesses, all from published drawings only
 
-- [ ] Features on freeform faces: `on body.side(2)` of a spline revolve (E0516), and `add sphere` on a spline body. Eyes and handles on organic bodies need it.
-- [ ] `fillet outside` is slow (51 s, 62 s) and all-or-nothing: round what it can, skip thread faces, keep to a time budget.
-- [ ] Fillet and shell fix lines that fit the design (it suggested a rounded rectangle on cylinders); best, a repair that was tried and builds.
-- [ ] `top`/`bottom` follow the way a feature grows, not the world (cost the probe three mistakes). At least say which way the face points in every error about it.
-- [ ] Snap fits: give the hook's arm, catch and holding-face coordinates in the digest; `check latched(...)`; say why a contact counts as a collision (W0570) rather than a snap.
-- [ ] Polygon faces by index shift when points are inserted: named points or segments.
-- [ ] Arbitrary directions: `along` takes only ±x/y/z; radial copies (`at circle`) all face one way.
-- [ ] A heavy-solid warning (an 800 g solid head was visible only in the bill of materials).
-- [ ] `gap()` for parts meant to touch (a lid resting on a rim fails `gap >= 0.2`): a `seated`/`clearance(featureA, featureB)` measure.
-- [ ] `check moves` treats a screwed part as loose while the automatic check treats it as held; "`screw` with `desk` on it falls over".
-- [ ] A made part floating above what it should stand on gets no warning (W0548 covers reference parts only).
-- [ ] Rendering for looks (Astra): soft light, ground shadow, filament colours, so vibe designs can be judged.
+## 7. Simulation
 
-## Agent cases: left open (nb15–nb27)
+Every simulation reports in the digest (a number, where it peaks, pass or fail against a `check`). Each has a time budget and is cached by the geometry and loads it reads. The fast model runs first and says its assumptions.
 
-- [ ] Cat phone stand still fails on looks: the agent describes a plain block in `seen:` and calls it a cat. Organic tools first (features on freeform faces, above), then retest. No reviewer model (user's call).
-- [ ] An agent can still skip `looks(...)` on a vibe request (nb25); a prompt line has not been enough.
-- [ ] W0549 and the requirement-comment keyword match are a heuristic. Replace them if ports get a better signal (a held device's own sockets).
-- [ ] Cable route (W0554): a rigid plug turning a corner is not modelled, only the passage's cross-section.
+### Structural
+- [ ] Loads and supports in the language: `load 20 N at hook.tip toward -z`, `fixed wall.back`, `pressure 0.2 MPa on tank.inside`, plus self-weight
+- [ ] Fast reduced models: beams, plates and shells found from the geometry (arms, ribs, walls, hooks), deflection and stress in milliseconds
+- [ ] Linear static FEA: from-scratch tetrahedral mesher on the B-rep, quadratic tets, sparse solver on all cores, adaptive refinement where stress peaks. Default budget 2 s.
+- [ ] `check deflection(part, at: …) <= 1 mm`, `check stress(part) <= material.yield / 2`, `check safety_factor(part) >= 2`
+- [ ] Stress concentrations at sharp inside corners, with the fillet that brings them down
+- [ ] Printed-material behaviour: strength across layers lower than along them (orthotropic), set by the part's print orientation. Material table for PLA, PETG, ABS, ASA, TPU, nylon, CF blends.
+- [ ] Snap-fit strain and force (insert and release), living-hinge strain, compliant mechanism deflection
+- [ ] Fastener pull-out and bearing in plastic, heat-set inserts, thread stripping
+- [ ] Buckling of thin walls and columns (linear eigenvalue)
+- [ ] Fatigue for parts that flex repeatedly (cycles to failure from a material S-N table)
+- [ ] Creep under constant load (shelves, hooks, clamps) over a stated time
 
-## Later
+### Motion and dynamics
+- [ ] Dynamic rigid bodies with momentum (falls, bounces, tumbling, rolling), beyond the quasi-static engine
+- [ ] Mechanism kinematics: drive one joint and trace the rest (linkages, gears, cams), with ranges, dead points and collisions over the cycle
+- [ ] Forces through mechanisms: torque at the input for a load at the output, joint reaction forces
+- [ ] Springs, motors and friction in motion runs
+- [ ] Contact and wear points: where parts rub over a cycle and how far
 
-- [ ] Simulation
+### Thermal and fluids
+- [ ] Steady heat conduction: hot spots near motors, LEDs, boards in enclosures; `check temperature(part) <= material.softening - 10`
+- [ ] Glass-transition and heat-deflection checks against the material (a PLA part in a car, near a heated bed, holding a hot drink)
+- [ ] Airflow through enclosures and ducts: fast network model of openings and fans first, optional coarse CFD later
+- [ ] Water: flow paths, drainage time, where water pools, beyond `water_held`
+- [ ] Thermal expansion between parts of different materials (fits that bind or loosen)
+
+### Properties already partly there
+- [ ] Extend tip-over and standing water to moving parts and loaded states
+- [ ] Heavy-solid warning (an 800 g solid head was visible only in the bill of materials)
+- [ ] Centre of mass, inertia and balance reported for parts that spin or swing
+
+## 8. Printing, design side (no slicing)
+
+- [ ] `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` read by every check that depends on it (W0530 no longer assumes 0.4 mm)
+- [ ] Print orientation per part (`print: -y` or automatic, picked for supports, strength direction and bed area) and used by export
+- [ ] Overhang, bridge and unsupported-island analysis on the exact geometry, at the chosen orientation, with the faces named
+- [ ] Clearances and hole sizes from the printer and material (fits that work as printed)
+- [ ] First-layer checks: sharp bottom edges, elephant-foot-sensitive fits, small contact areas on the bed
+- [ ] Export: 3MF in print pose, parts laid out on one or more plates, per-part material and colour, the `single_solid` and manifold checks passing first
+- [ ] Material and mass estimate per part (no print-time estimate, which needs a slicer)
+
+## 9. Agent loop
+
+- [ ] Every check result, simulation and refusal in one digest format with stable codes, so agents learn one shape
+- [ ] Digest size budget: summarise past a limit and let the agent ask for detail by feature
+- [ ] Looks-driven prompts: a renderer good enough to judge looks (soft light, ground shadow, filament colours). Make `looks(...)` hard to skip on a vibe request without a reviewer model.
+- [ ] Replace the heuristics in W0549 and the requirement-comment keyword match with a better signal (a held device's own sockets)
+- [ ] Grommet-style judgment (a cap that must go on over cables): watch for a pattern before adding a check
+- [ ] `panda sweep` and `panda optimize` extended to simulation results (minimise mass with `deflection <= 1 mm`)
+
+## 10. Validation
+
+- [ ] Fresh unseen agent prompts each round, on Sonnet and Opus. Full re-run of the held-out and large multi-part sets after each kernel or language round.
+- [ ] 1,000+ real-world parametric designs as a corpus, all building, all valid, all within their time budget
+- [ ] Simulation checked against closed forms (beam, plate, pressure vessel, conduction) and against a reference FEA solver on a set of parts
+- [ ] Representative physical prints for the fits, snaps, hinges and loads the checks claim, with results logged against the predictions
+- [ ] Refusal-rate tracking next to failure rate, so robustness never comes from refusing more
