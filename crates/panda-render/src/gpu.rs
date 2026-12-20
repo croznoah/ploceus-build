@@ -52,7 +52,8 @@ pub fn shared() -> Option<&'static Gpu> {
 
 impl Gpu {
     /// A device of its own: the best adapter that can render every target format the
-    /// passes use (a discrete or integrated GPU first, a software one last).
+    /// passes use (a discrete or integrated GPU first; a software one only with
+    /// `PANDA_RENDER=gpu`).
     pub fn new() -> Option<Gpu> {
         // Vulkan, Metal or DX12 first; GL (slow to start, and downlevel) only when they have
         // nothing usable.
@@ -81,7 +82,13 @@ impl Gpu {
             (kind, (i.backend == wgpu::Backend::Gl) as u8)
         };
         adapters.sort_by_key(rank);
+        // A software rasteriser (llvmpipe, WARP) is slower than the CPU backend's own passes:
+        // only used when asked for (`PANDA_RENDER=gpu`).
+        let want_software = crate::forced() == Some(Backend::Gpu);
         for adapter in adapters {
+            if adapter.get_info().device_type == wgpu::DeviceType::Cpu && !want_software {
+                continue;
+            }
             let renders = |f: wgpu::TextureFormat| adapter.get_texture_format_features(f).allowed_usages.contains(wgpu::TextureUsages::RENDER_ATTACHMENT);
             if ![COLOR, LIN, MASK, OUT, DEPTH].into_iter().all(renders) {
                 continue;

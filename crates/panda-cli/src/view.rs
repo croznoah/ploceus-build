@@ -540,9 +540,12 @@ fn studio_shade(c: [f32; 3], n: Vec3, light: Vec3, dir: Vec3) -> [f32; 3] {
     let fill = 0.2 + 0.15 * hemi;
     let rim = (1.0 + n.dot(dir)).clamp(0.0, 1.0).powi(4);
     let gloss = n.dot((light - dir).normalized()).max(0.0).powi(14);
+    // The sky reflected in the surface: what lets a black part show its shape.
+    let r = dir - n * (2.0 * dir.dot(n));
+    let sheen = 0.03 + 0.07 * (0.5 + 0.5 * r.z);
     // Sky light is a touch cool, ground bounce a touch warm.
     let tint = [1.0 - 0.03 * hemi, 1.0, 1.0 + 0.04 * hemi - 0.02];
-    [0, 1, 2].map(|i| (c[i] as f64 * (fill + 0.7 * key) * tint[i] as f64 + 0.12 * rim + 0.16 * gloss) as f32)
+    [0, 1, 2].map(|i| (c[i] as f64 * (fill + 0.7 * key) * tint[i] as f64 + sheen + 0.12 * rim + 0.16 * gloss) as f32)
 }
 
 /// A dark filament colour lifted just enough that the black edges drawn on it still show.
@@ -568,7 +571,15 @@ fn plan(parts: &[Part], prep: &[Prepared], j: &Job) -> (Frame, Camera, Area, (Ve
     let offsets: Vec<Vec3> = prep.iter().map(|p| p.offset).collect();
     let cam = Camera::new(parts, &offsets, view, opts, w, h);
     let (right, up, dir) = (cam.right, cam.up, cam.dir);
-    let light = if studio { v3(-0.52, -0.72, 1.0).normalized() } else { v3(0.4, -0.5, 0.9).normalized() };
+    // The studio's product shot is lit from the front-left, above (its shadow falls that way);
+    // its flat views are each lit from the viewer's upper left, so no side is left in the dark.
+    let light = if studio && view.ortho() {
+        (right * -0.4 + up * 0.6 - dir * 0.7).normalized()
+    } else if studio {
+        v3(-0.52, -0.72, 1.0).normalized()
+    } else {
+        v3(0.4, -0.5, 0.9).normalized()
+    };
     let mut f = Frame { w, h, ss, background: BG, ghost_alpha: GHOST_ALPHA, ..Default::default() };
     let px3 = |p: Vec3| {
         let (x, y, d) = cam.to_px(p);
@@ -819,20 +830,27 @@ fn nice_step(raw: f64) -> f64 {
 
 pub const PART_COLOURS: [&str; 5] = ["BLUE", "ORANGE", "GREEN", "PURPLE", "TEAL"];
 
-/// What each part is drawn as, in order: a palette colour for the parts being made (counted
+/// What each part is drawn as, in order: its own colour by name when the design gives one
+/// (`GALAXY BLACK`, or `#E8823A`), else a palette colour for the parts being made (counted
 /// without the reference parts), "GRAY GHOST" for reference parts. When everything shown is a
 /// reference part it is drawn solid, in colour.
-pub fn colour_names(parts: &[Part]) -> Vec<&'static str> {
+pub fn colour_names(parts: &[Part]) -> Vec<String> {
     let ghosts = ghosted(parts);
     let mut k = 0;
     parts
         .iter()
         .map(|p| {
             if ghosts && p.reference {
-                "GRAY GHOST"
+                "GRAY GHOST".to_string()
             } else {
                 k += 1;
-                PART_COLOURS[(k - 1) % 5]
+                match p.color {
+                    Some(c) => {
+                        let hex = format!("#{:02x}{:02x}{:02x}", (c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8);
+                        panda_lang::filament::name_of(&hex).map_or(hex.clone(), str::to_string).to_uppercase()
+                    }
+                    None => PART_COLOURS[(k - 1) % 5].to_string(),
+                }
             }
         })
         .collect()
@@ -840,6 +858,15 @@ pub fn colour_names(parts: &[Part]) -> Vec<&'static str> {
 
 fn ghosted(parts: &[Part]) -> bool {
     parts.iter().any(|p| !p.reference)
+}
+
+/// `panda docs colours`: the filament colours a part can be drawn in.
+pub fn colours_doc() -> String {
+    let mut o = String::from("FILAMENT COLOURS\n  part body color \"galaxy black\" {     // by name, or a hex colour: color \"#e8823a\"\n  Renders draw the part in it (studio style shows it as printed: soft light, ground shadow).\n\n");
+    for (name, hex) in panda_lang::filament::FILAMENTS {
+        o += &format!("  {name:<18} {hex}\n");
+    }
+    o
 }
 
 pub fn num(x: f64) -> String {
@@ -1063,5 +1090,133 @@ mod tests {
             &Options { style: Style::Engineering, section: None, highlight: vec![], header: String::new(), looks: vec![], apart: false, focus: None, zoom: None },
         );
         assert!(img.rgb.iter().any(|c| (c[0] - c[1]).abs() < 0.04 && (c[1] - c[2]).abs() < 0.06 && c[0] > 0.55 && c[0] < 0.9), "no gray ghost pixels");
+    }
+
+    fn examples() -> Vec<std::path::PathBuf> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        let mut out = Vec::new();
+        let mut stack = vec![root];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "panda") {
+                    out.push(p);
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    fn opts(style: Style) -> Options {
+        Options { style, section: None, highlight: vec![], header: String::new(), looks: vec![], apart: false, focus: None, zoom: None }
+    }
+
+    fn compare(a: &Image, b: &Image) -> (f64, f64) {
+        assert_eq!((a.w, a.h), (b.w, b.h));
+        let (mut sum, mut far) = (0.0f64, 0usize);
+        for (p, q) in a.rgb.iter().zip(&b.rgb) {
+            let d = (0..3).map(|k| (p[k].clamp(0.0, 1.0) - q[k].clamp(0.0, 1.0)).abs()).fold(0.0f32, f32::max);
+            sum += d as f64;
+            if d > 0.15 {
+                far += 1;
+            }
+        }
+        (sum / a.rgb.len() as f64, far as f64 / a.rgb.len() as f64)
+    }
+
+    #[test]
+    fn gpu_and_cpu_draw_the_same_sheets() {
+        if panda_render::gpu::shared().is_none() {
+            eprintln!("no GPU adapter: only the CPU draws here");
+            return;
+        }
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/pcb_enclosure.panda");
+        let src = std::fs::read_to_string(&path).unwrap();
+        let m = panda_eval::evaluate_in(&src, path.parent());
+        let parts: Vec<Part> = m.parts.iter().filter_map(|p| Some(Part { name: &p.name, body: p.body.as_ref()?, reference: p.reference, color: Part::rgb(p.color.as_deref()) })).collect();
+        let sheet = [View::Iso, View::Front, View::Right, View::Top];
+        let mut cut = opts(Style::Engineering);
+        cut.section = Some(Section { axis: 1, at: 0.0 });
+        for (o, views) in [(opts(Style::Engineering), &sheet[..]), (opts(Style::Studio), &sheet[..]), (cut, &sheet[1..2]), (opts(Style::Silhouette), &sheet[..])] {
+            let t = std::time::Instant::now();
+            let cpu = panda_render::with_backend(panda_render::Backend::Cpu, || render(&parts, views, &o));
+            let tc = t.elapsed();
+            let t = std::time::Instant::now();
+            let gpu = panda_render::with_backend(panda_render::Backend::Gpu, || render(&parts, views, &o));
+            let tg = t.elapsed();
+            let (mean, share) = compare(&cpu, &gpu);
+            eprintln!("{:?}: cpu {tc:?}, gpu {tg:?}; mean difference {mean:.4}, {:.2}% of pixels off by more than 0.15", o.style as u8, share * 100.0);
+            assert!(mean < 0.006 && share < 0.02, "GPU and CPU pictures differ: mean {mean}, share {share}");
+        }
+        // Reviews and boards go through the same frames.
+        let a = panda_render::with_backend(panda_render::Backend::Cpu, || review(&parts));
+        let b = panda_render::with_backend(panda_render::Backend::Gpu, || review(&parts));
+        let (mean, share) = compare(&a, &b);
+        assert!(mean < 0.006 && share < 0.02, "review: mean {mean}, share {share}");
+    }
+
+    #[test]
+    fn filament_colours_are_drawn_and_named() {
+        let m = panda_eval::evaluate("part a color \"signal red\" {\n  b = box(30, 20, h: 10)\n}\npart b {\n  c = box(10, 10, h: 10) at {x: 40, y: 0, z: 0}\n}\n");
+        assert_eq!(m.errors(), 0);
+        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.reference, color: Part::rgb(p.color.as_deref()) }).collect();
+        assert_eq!(colour_names(&parts), ["SIGNAL RED", "ORANGE"]);
+        for style in [Style::Engineering, Style::Studio] {
+            let img = render(&parts, &[View::Front], &opts(style));
+            let red = img.rgb.iter().filter(|c| c[0] > 0.45 && c[0] > 2.0 * c[1] && c[0] > 2.0 * c[2]).count();
+            assert!(red > 2000, "{red} red pixels");
+        }
+    }
+
+    #[test]
+    fn studio_shot_reads_a_dark_filament_and_casts_a_shadow() {
+        let m = panda_eval::evaluate("part a color \"galaxy black\" {\n  b = rounded_box(size(40, 30), h: 20, r: 6)\n}\n");
+        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.reference, color: Part::rgb(p.color.as_deref()) }).collect();
+        let img = render(&parts, &[View::Iso], &opts(Style::Studio));
+        let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        // The part: dark but not a black hole, its faces told apart.
+        let dark: Vec<f32> = img.rgb.iter().map(|c| lum(*c)).filter(|l| *l < 0.4).collect();
+        assert!(dark.len() > 50_000, "{}", dark.len());
+        let lo = dark.iter().cloned().fold(1.0f32, f32::min);
+        let hi = dark.iter().cloned().fold(0.0f32, f32::max);
+        assert!(hi > 0.18 && hi - lo > 0.06, "faces not told apart: {lo}..{hi}");
+        // The shadow: background pixels darkened, softly (several levels between).
+        let bg = lum(BG);
+        let shaded = img.rgb.iter().map(|c| lum(*c)).filter(|l| *l < bg - 0.02 && *l > bg - 0.25).count();
+        assert!(shaded > 5_000, "{shaded} shadow pixels");
+    }
+
+    #[test]
+    fn display_meshes_follow_the_view() {
+        let m = panda_eval::evaluate("part a {\n  b = cylinder(d: 30, h: 10)\n  h = cut hole(d: 3) on b.top at {x: 8, y: 0} through\n}\n");
+        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: false, color: None }).collect();
+        let offsets = vec![v3(0.0, 0.0, 0.0)];
+        let job = |pw: usize, ph: usize, zoom: Option<f64>| Job { px: 0, py: 0, pw, ph, view: View::Iso, opts: Options { zoom, ..opts(Style::Engineering) }, single: true, parts: 0..1 };
+        let sheet = finest_pixel(&parts, &offsets, &[job(700, 500, None)]);
+        let big = finest_pixel(&parts, &offsets, &[job(1300, 860, None)]);
+        let zoomed = finest_pixel(&parts, &offsets, &[job(1300, 860, Some(8.0))]);
+        let thumb = finest_pixel(&parts, &offsets, &[job(160, 120, None)]);
+        assert!(thumb > sheet && sheet > big && big > zoomed, "{thumb} {sheet} {big} {zoomed}");
+        assert!((big / zoomed - 8.0).abs() < 0.01);
+        let tris = |px: f64| prepare(&parts, &offsets, px, &[])[0].mesh.triangles.len();
+        assert!(tris(thumb) < tris(sheet) && tris(sheet) <= tris(big) && tris(big) < tris(zoomed), "{} {} {} {}", tris(thumb), tris(sheet), tris(big), tris(zoomed));
+    }
+
+    #[test]
+    fn every_example_meshes_closed_at_every_view_quality() {
+        for path in examples() {
+            let src = std::fs::read_to_string(&path).unwrap();
+            let m = panda_eval::evaluate_in(&src, path.parent());
+            for p in &m.parts {
+                let Some(b) = &p.body else { continue };
+                for px in [0.01, 0.08, 0.5, 3.0] {
+                    let mesh = panda_kernel::display::display_mesh(b, px);
+                    assert!(mesh.is_watertight(), "{}: part {} open at {px} mm a pixel", path.display(), p.name);
+                }
+            }
+        }
     }
 }

@@ -224,7 +224,13 @@ fn floor_char(s: &str, mut i: usize) -> usize {
 
 fn part(pm: &panda_eval::PartModel, body: &panda_kernel::Body) -> Part {
     use panda_kernel::{EdgeId, FaceId};
-    let mesh = panda_kernel::tessellate(body, &panda_kernel::MeshParams { chord_tol: 0.02, max_angle: 0.15 });
+    // Display quality follows how big the part is on screen (half a pixel of chord error
+    // with the part filling a 2400 px view), never coarser than 0.05 mm so zooming in holds
+    // up. Export and the checks mesh at their own fixed tolerances.
+    let mut params = panda_kernel::display::preview_params(body, 2400.0);
+    params.chord_tol = params.chord_tol.min(0.05);
+    params.max_angle = params.max_angle.min(0.2);
+    let mesh = panda_kernel::tessellate(body, &params);
     let pos: Vec<Vec3> = mesh.positions.iter().map(|p| v(*p)).collect();
     let n_corners = body.vertices.len();
     // Group the triangles by face, so each face is one contiguous range.

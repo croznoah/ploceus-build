@@ -10,7 +10,8 @@
 //! - **GPU** (feature `gpu`, on by default): wgpu, offscreen, no window. One device per
 //!   process, made on first use; a frame is a handful of render passes and one read-back.
 //! - **CPU**: the same passes in plain Rust (threads for the contact shading). Used when
-//!   there is no adapter, when the GPU fails, or when `PANDA_RENDER=cpu`.
+//!   there is no hardware adapter (a software one, llvmpipe or WARP, is slower than this and
+//!   only used with `PANDA_RENDER=gpu`), when the GPU fails, or when `PANDA_RENDER=cpu`.
 //!
 //! The choice is automatic ([`backend`]); `PANDA_RENDER=cpu|gpu` forces one. Both give the
 //! same picture to within a few levels of 255 (rasterisation rules at triangle borders and
@@ -135,9 +136,33 @@ impl Backend {
     }
 }
 
+thread_local! {
+    static ON: std::cell::Cell<Option<Backend>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `f` with this thread's frames drawn on `backend` (the GPU only if there is one): for
+/// comparing the two, and for callers that know better than the automatic choice.
+pub fn with_backend<R>(backend: Backend, f: impl FnOnce() -> R) -> R {
+    let before = ON.with(|c| c.replace(Some(backend)));
+    let r = f();
+    ON.with(|c| c.set(before));
+    r
+}
+
 /// Which backend [`render`] uses: the GPU when an adapter was found (and `PANDA_RENDER` is not
 /// `cpu`), else the CPU.
 pub fn backend() -> Backend {
+    match ON.with(|c| c.get()) {
+        Some(Backend::Cpu) => return Backend::Cpu,
+        Some(Backend::Gpu) => {
+            #[cfg(feature = "gpu")]
+            if gpu::shared().is_some() {
+                return Backend::Gpu;
+            }
+            return Backend::Cpu;
+        }
+        None => {}
+    }
     #[cfg(feature = "gpu")]
     if forced() != Some(Backend::Cpu) && gpu::shared().is_some() {
         return Backend::Gpu;
@@ -166,7 +191,7 @@ pub fn warm_up() {
     }
 }
 
-fn forced() -> Option<Backend> {
+pub(crate) fn forced() -> Option<Backend> {
     match std::env::var("PANDA_RENDER").ok()?.to_ascii_lowercase().as_str() {
         "cpu" => Some(Backend::Cpu),
         "gpu" => Some(Backend::Gpu),

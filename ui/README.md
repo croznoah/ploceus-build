@@ -28,6 +28,16 @@ cargo run --release
 - An idle window doesn't redraw, and the viewer only re-renders when the camera,
   size or scene changes.
 - One codebase for all three platforms through winit; no system webview.
+- Agent pictures (`panda render`, the MCP `build`) are drawn by `crates/panda-render`:
+  headless wgpu on the same wgpu version as this app, with a CPU fallback that draws
+  the same frame. To draw them in the app on the device it already has, make one
+  renderer from the eframe render state,
+  `panda_render::gpu::Gpu::from_device(rs.device.clone(), rs.queue.clone())`, and
+  call its `render_all` with `panda_render::Frame`s. The frames of the agent's
+  sheets (projection, shading, edges, grid, labels) are built in
+  `crates/panda-cli/src/view.rs`; moving that file into a library crate is the
+  step left before the app can draw the very same sheets. The viewer's own meshes
+  use the kernel's view-dependent display quality (`panda_kernel::display`, see `real.rs`).
 
 ## Layout
 

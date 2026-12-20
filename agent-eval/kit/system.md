@@ -62,6 +62,7 @@ Before finishing, resolve warnings and check that every requested interface has 
 # Seeing your design
 
 - `build` draws four labelled views: iso, front (looking from -y), right (from +x) and top. Each flat view has a millimetre grid with coordinates and axis arrows. Several parts are drawn where they are, assembled, each in its own colour.
+- `style: "studio"` draws it as printed: soft light, a ground shadow, each part in its own colour. Give a part a real filament colour with `color "galaxy black"` after its name (`panda docs colours` lists them). When the `//` requirements or the title ask for a look ("cute", "sleek", "looks like …"), the build warns (W0599) until a `check looks(…)` states it.
 - `build` with `section: "y=0"` (or `x=…`, `z=…`) cuts the parts open on that plane and removes the half toward the viewer. Cut material is red, so you see wall thickness, floors, bores and how parts sit together.
 - `highlight: "name1,name2"` colours those features' faces orange and fades the rest: use it to find where a feature ended up.
 - `view: "front"` (`iso`, `iso-back`, `front`, `back`, `left`, `right`, `top`, `bottom`) draws one large view; `part: "lid"` draws one part; `apart: true` lays parts side by side; `pose: "door=60"` poses jointed parts.
