@@ -1,0 +1,190 @@
+//! Lettering, outlines and patterns that follow a curved face: drawn flat, then wrapped onto
+//! the face by `panda_kernel::deform::Wrap` (cylinders and cones unroll exactly, so lengths
+//! along them are kept; on a ball distances from the placement point are kept). The depth is
+//! measured along the face's normal everywhere: an engraving's floor and an embossing's top
+//! are exact copies of the face moved in or out.
+//!
+//! Text on a round face wraps by itself; any flat outline wraps with the `wrap` clause
+//! (`cut polygon(…, depth: 0.6) on cup.side wrap`).
+
+use crate::Fail;
+use crate::expr::R;
+use crate::freeform::Spec;
+use crate::value::{Shape, ShapeKind};
+use panda_geom::{Frame, Surface, Vec2, Vec3};
+use panda_kernel::deform::{FIT_TOL, Wrap, deform};
+use panda_kernel::{Body, ExtrudeNames, Profile};
+use panda_lang::Diag;
+use panda_lang::diag::Span;
+use panda_lang::units::trim;
+use std::f64::consts::PI;
+
+/// How far an engraving's cutter starts above the face.
+const LIFT: f64 = 0.5;
+
+/// The face a feature is placed on, as the wrapping and patterns need it.
+#[derive(Clone, Debug)]
+pub(crate) enum FaceGeom {
+    Flat { frame: Frame, lo: Vec2, hi: Vec2, area: f64, outline: Option<Vec<Vec2>> },
+    /// A cylinder (slope 0) or cone: its axis frame, the radius at the axis origin, dr/dh,
+    /// the face's height range along the axis, which side the material is on, and whether
+    /// the face goes all the way round.
+    Round { axis: Frame, radius: f64, slope: f64, h0: f64, h1: f64, convex: bool, full: bool },
+    /// A sphere (major 0) or torus: features stand out from its centre or tube.
+    Ball { axis: Frame, major: f64, minor: f64, convex: bool, lat: (f64, f64), full: bool },
+}
+
+impl FaceGeom {
+    /// The surface's frame at angle `a` round the axis and `h` (height on a round face,
+    /// latitude on a ball): z out of the face (away from the material), x round, y up.
+    pub fn frame_at(&self, a: f64, h: f64) -> Frame {
+        match *self {
+            FaceGeom::Flat { frame, .. } => frame,
+            FaceGeom::Round { axis: f, radius, slope, convex, .. } => {
+                let radial = f.x * a.cos() + f.y * a.sin();
+                let around = f.x * -a.sin() + f.y * a.cos();
+                let origin = f.origin + f.z * h + radial * (radius + slope * h);
+                let up = (f.z + radial * slope).normalized();
+                let n = (radial - f.z * slope).normalized();
+                if convex { Frame { origin, x: around, y: up, z: n } } else { Frame { origin, x: -around, y: up, z: -n } }
+            }
+            FaceGeom::Ball { axis: f, major, minor, convex, .. } => {
+                let radial = f.x * a.cos() + f.y * a.sin();
+                let east = f.x * -a.sin() + f.y * a.cos();
+                let n = radial * h.cos() + f.z * h.sin();
+                let north = f.z * h.cos() - radial * h.sin();
+                let origin = f.origin + radial * major + n * minor;
+                if convex { Frame { origin, x: east, y: north, z: n } } else { Frame { origin, x: -east, y: north, z: -n } }
+            }
+        }
+    }
+
+    /// The nearest point of the face's surface to p (near the face), and the frame there.
+    pub fn nearest(&self, p: Vec3) -> Frame {
+        match *self {
+            FaceGeom::Flat { frame, .. } => Frame { origin: p - frame.z * (p - frame.origin).dot(frame.z), ..frame },
+            FaceGeom::Round { axis: f, radius, slope, .. } => {
+                let l = f.to_local(p);
+                let a = l.y.atan2(l.x);
+                // On a cone, the nearest point along the generator through p.
+                let rho = (l.x * l.x + l.y * l.y).sqrt();
+                let h = (l.z + slope * (rho - radius)) / (1.0 + slope * slope);
+                self.frame_at(a, h)
+            }
+            FaceGeom::Ball { axis: f, major, .. } => {
+                let l = f.to_local(p);
+                let a = l.y.atan2(l.x);
+                let rho = (l.x * l.x + l.y * l.y).sqrt();
+                self.frame_at(a, l.z.atan2(rho - major))
+            }
+        }
+    }
+
+    /// The wrap for a feature placed at `fr` on this face (None on a flat face).
+    pub fn wrap(&self, fr: &Frame) -> Option<Wrap> {
+        match *self {
+            FaceGeom::Flat { .. } => None,
+            FaceGeom::Round { axis, radius, slope, .. } if slope.abs() < 1e-9 => Some(Wrap::Cylinder { frame: *fr, axis, radius }),
+            FaceGeom::Round { axis, radius, slope, .. } => Some(Wrap::Cone { frame: *fr, axis, radius, slope }),
+            FaceGeom::Ball { axis, major, minor, .. } if major == 0.0 => Some(Wrap::Sphere { frame: *fr, centre: axis.origin, radius: minor }),
+            FaceGeom::Ball { axis, major, minor, convex, .. } => Some(Wrap::Project { frame: *fr, surface: Surface::Torus { frame: axis, major, minor }, sense: convex }),
+        }
+    }
+
+    /// The radius of curvature across the face at a frame (for how far a flat shape may reach
+    /// round it before it laps over itself), and the distance round the face there.
+    fn round_trip(&self, fr: &Frame) -> Option<(f64, f64)> {
+        match *self {
+            FaceGeom::Flat { .. } => None,
+            FaceGeom::Round { axis, .. } => {
+                let o = fr.origin - axis.origin;
+                let r = (o - axis.z * o.dot(axis.z)).length();
+                Some((r, 2.0 * PI * r))
+            }
+            FaceGeom::Ball { minor, .. } => Some((minor, PI * minor)),
+        }
+    }
+}
+
+/// Should this shape be wrapped onto the face? Text on any curved face, and anything with a
+/// flat outline when the feature says `wrap`.
+pub(crate) fn wraps(sh: &Shape, curved: bool, clause: bool) -> bool {
+    curved && (clause || crate::text::is_text(sh))
+}
+
+/// The wrapped tool for one placement: the shape drawn flat in `fr` (z out of the face), from
+/// `z0` up `len`, carried onto the face.
+pub(crate) fn tool(sh: &Shape, profile: &Profile, geom: &FaceGeom, fr: &Frame, cutting: bool, name: &str, span: Span) -> R<Body> {
+    let h = sh.h.filter(|h| *h > 0.0).ok_or_else(|| {
+        Fail::D(
+            Diag::error("E0663", if cutting { "how deep? a wrapped cut needs `depth:` (measured in from the face)" } else { "how tall? a wrapped shape needs `h:` (measured out from the face)" }, span)
+                .fix(if cutting { "e.g. depth: 0.6" } else { "e.g. h: 0.8" }),
+        )
+    })?;
+    let (z0, len) = if cutting { (-h, h + LIFT) } else {
+        let sink = (0.5 * h).clamp(0.1, 1.0);
+        (-sink, h + sink)
+    };
+    let names = if cutting { ExtrudeNames { feature: name, top: "opening", bottom: "floor" } } else { ExtrudeNames::new(name) };
+    let kernel = |e: panda_kernel::KernelError| {
+        let d = Diag::error("E0663", e.message, span);
+        Fail::D(match e.hint {
+            Some(h) => d.fix(h),
+            None => d,
+        })
+    };
+    let flat = match &sh.kind {
+        ShapeKind::Freeform(spec) => match spec.as_ref() {
+            Spec::Text(t) => panda_kernel::text::solid(&t.outline, fr, z0, len, &names).map_err(kernel)?,
+            _ => return Err(unwrappable(span)),
+        },
+        ShapeKind::Prism(_) | ShapeKind::Sized { .. } => panda_kernel::extrude(&fr.offset(panda_geom::v3(0.0, 0.0, z0)), profile, len, &names).map_err(kernel)?,
+        _ => return Err(unwrappable(span)),
+    };
+    let Some(w) = geom.wrap(fr) else { return Ok(flat) };
+    // How far the flat shape reaches from its point, against how far round the face goes.
+    if let (Some((lo, hi)), Some((r, round))) = (flat.bounds(), geom.round_trip(fr)) {
+        let wide = {
+            let l0 = lo - fr.origin;
+            let l1 = hi - fr.origin;
+            let xs = [l0.dot(fr.x), l1.dot(fr.x)];
+            (xs[0] - xs[1]).abs()
+        };
+        let limit = match geom {
+            FaceGeom::Ball { .. } => round / 2.0,
+            _ => round * 0.98,
+        };
+        if wide > limit {
+            return Err(Fail::D(
+                Diag::error("E0663", format!("`{name}` is {} mm across, but the face goes only {} mm round there: wrapped, it would lap over itself", trim((wide * 10.0).round() / 10.0), trim((limit * 10.0).round() / 10.0)), span)
+                    .fix("make it smaller (a smaller `size:` for text), or put it on a larger face"),
+            ));
+        }
+        let inward = if cutting { h } else { 0.0 };
+        let outward = if cutting { 0.0 } else { h };
+        let concave = matches!(geom, FaceGeom::Round { convex: false, .. } | FaceGeom::Ball { convex: false, .. });
+        if (!concave && inward >= r * 0.9) || (concave && outward >= r * 0.9) {
+            return Err(Fail::D(Diag::error("E0663", format!("`{name}` goes {} mm in or out of a face curved round {} mm: too deep to follow it", trim(h), trim((r * 10.0).round() / 10.0)), span).fix("make it shallower")));
+        }
+    }
+    let (body, _) = deform(&flat, &w, FIT_TOL).map_err(kernel)?;
+    Ok(body)
+}
+
+fn unwrappable(span: Span) -> Fail {
+    Fail::D(
+        Diag::error("E0663", "only text and flat outlines (box, slot, polygon, spline outlines, plates) wrap onto a curved face", span)
+            .fix("use text(…), polygon(…), slot(…) or box(…) with `wrap`; leave out `wrap` to place the shape straight"),
+    )
+}
+
+/// Describe the wrap for the digest line.
+pub(crate) fn describe(geom: &FaceGeom) -> &'static str {
+    match geom {
+        FaceGeom::Flat { .. } => "",
+        FaceGeom::Round { slope, .. } if slope.abs() < 1e-9 => ", wrapped round the cylinder",
+        FaceGeom::Round { .. } => ", wrapped round the cone",
+        FaceGeom::Ball { major, .. } if *major == 0.0 => ", wrapped over the ball",
+        FaceGeom::Ball { .. } => ", projected onto the ring",
+    }
+}

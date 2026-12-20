@@ -48,6 +48,10 @@ pub enum Spec {
     /// `snap_hook(w: 10, overlap: 0.8)`: a springy arm out of the face it stands on with a
     /// hook at its end, pointing along its frame's +x (`toward`): see `snap_profile`.
     Snap(SnapSpec),
+    /// `bend(…)`, `twist(…)`, `bulge(…)`, `pinch(…)`: see `crate::sculpt`.
+    Sculpt(Arc<crate::sculpt::SculptSpec>),
+    /// `knurl(…)`, `dimples(…)`, `bumps(…)`: see `crate::texture`.
+    Texture(Arc<crate::texture::TextureSpec>),
 }
 
 /// A cantilever snap: arm `t` thick, bending over its free length `l` (face to hook), with a
@@ -481,6 +485,11 @@ pub(crate) fn build(spec: &Spec, h: Option<f64>, feature: &str, cutting: bool, s
     match spec {
         Spec::Text(t) => crate::text::build(t, h, feature, cutting, span),
         Spec::Import(t) => crate::import::build(t, feature, cutting),
+        Spec::Sculpt(_) => Err(Fail::D(
+            Diag::error("E0660", "a bend, twist, bulge or pinch changes the whole part: write it as its own line, with no `add`, `cut` or `on`", span)
+                .fix("e.g. `curl = bend(90 deg, toward: +z, r: 5)`, after the features it should bend"),
+        )),
+        Spec::Texture(_) => Err(Fail::D(Diag::error("E0664", "a texture covers a face: put it `on` one", span).fix("e.g. `grip = cut knurl(pitch: 1.2, depth: 0.4) on knob.side`"))),
         Spec::Snap(sn) => {
             if cutting {
                 return Err(Fail::D(Diag::error("E0577", "a snap hook is added, not cut", span).fix("`add snap_hook(…)`; cut the window or ledge it catches on with a box")));

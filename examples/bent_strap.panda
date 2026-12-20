@@ -1,0 +1,23 @@
+design bent_strap "A mounting strap bent up at one end, and a twisted, swelling vase"
+
+// Requirements
+// - The strap is drilled flat, then bent 90 degrees up round a 6 mm inside radius:
+//   its middle layer keeps its length, and the holes go with it.
+// - The vase is a rounded square turned a quarter turn over its height, swelling 6 mm
+//   at its middle: one line each, applied to the part as built so far.
+
+param t = 4
+
+part strap material PETG {
+  body  = box(80, 20, h: t)
+  holes = cut hole(d: 5) on body.top at {x: -25}, {x: -10} through
+  curl  = bend(90 deg, toward: +z, r: 6, at: 10)
+}
+
+check height(strap) >= 27
+
+part vase material PLA {
+  body  = polygon([-20, -20], [20, -20], [20, 20], [-20, 20], r: 6, h: 100) at {x: 80}
+  turn  = twist(90 deg, along: +z)
+  belly = bulge(6, along: +z, from: 10, to: 90)
+}

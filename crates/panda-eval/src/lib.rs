@@ -21,6 +21,9 @@ mod digest;
 mod expr;
 mod files;
 mod freeform;
+mod sculpt;
+mod texture;
+mod wrap;
 mod import;
 mod part;
 pub mod material;
@@ -567,7 +570,9 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
             };
             prev = v.or(prev);
             let Some((lo, hi)) = f.extent else { continue };
-            let blind = !f.summary.contains("through") && !f.summary.starts_with("hole") && !f.summary.starts_with("shell");
+            // A texture's grooves and hollows hold nothing, nor does a part pinched in.
+            let texture = ["knurl ", "dimples ", "pinch ", "bend ", "twist "].iter().any(|t| f.summary.starts_with(t));
+            let blind = !f.summary.contains("through") && !f.summary.starts_with("hole") && !f.summary.starts_with("shell") && !texture;
             if f.status != Status::Ok || removed < 300.0 || !blind {
                 continue;
             }

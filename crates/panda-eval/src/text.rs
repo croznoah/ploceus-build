@@ -189,14 +189,9 @@ pub(crate) fn notes(sh: &Shape, path: &str, span: Span) -> Vec<Diag> {
     out
 }
 
-/// Is this shape lettering? (Text is set on flat faces only for now.)
+/// Is this shape lettering? (On a curved face it is wrapped: `crate::wrap`.)
 pub(crate) fn is_text(sh: &Shape) -> bool {
     matches!(&sh.kind, ShapeKind::Freeform(spec) if matches!(spec.as_ref(), Spec::Text(_)))
-}
-
-/// Refusal for lettering on a round face.
-pub(crate) fn round_face(span: Span) -> Fail {
-    Fail::D(Diag::warning("E0920", "text on a round face (wrapped round a cylinder or cone) is not built yet", span).fix("put the text on a flat face, or cut a flat on the round face first (a shallow pocket) and put it there"))
 }
 
 /// Lettering joined to the flat face it stands on (or is cut into) directly, when it lies

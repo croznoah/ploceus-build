@@ -207,8 +207,15 @@ impl Ev {
                     ));
                 };
                 let summary = sh.desc.clone();
+                if let Some(sc) = crate::sculpt::spec(&sh) {
+                    if *mode != Mode::Base || !clauses.is_empty() {
+                        return Err((summary, Fail::D(Diag::error("E0660", "a bend, twist, bulge or pinch changes the whole part: write it as its own line, with no `add`, `cut`, `on` or `at`", f.span).fix(format!("`{name} = {}` after the features it should change; `from:`/`to:` (or `at:` for a bend) say where along the part", crate::expr::render(shape))))));
+                    }
+                    return crate::sculpt::apply(pm, name, sc, f.span).map_err(|e| (summary, e));
+                }
                 let notes = crate::text::notes(&sh, &format!("{}.{name}", pm.name), shape.span);
                 self.diags.extend(notes);
+                self.diags.extend(crate::texture::notes(&sh, &format!("{}.{name}", pm.name), shape.span));
                 let r = self.build_feature(pm, name, *mode, &sh, clauses, f.span);
                 match r {
                     Ok(extra) => Ok(format!("{summary}{extra}")),
@@ -239,7 +246,7 @@ impl Ev {
                 }
                 Some(g)
             }
-            ShapeKind::Freeform(spec) => Some(crate::freeform::build(spec, sh.h, name, matches!(mode, Mode::Cut | Mode::Intersect), span)?),
+            ShapeKind::Freeform(spec) if !matches!(spec.as_ref(), crate::freeform::Spec::Texture(_)) => Some(crate::freeform::build(spec, sh.h, name, matches!(mode, Mode::Cut | Mode::Intersect), span)?),
             _ => None,
         };
         // A component stands in for its footprint where the code below needs a profile.
@@ -256,6 +263,7 @@ impl Ev {
         let mut along: Option<(Value, Span)> = None;
         let mut mirror: Option<(Value, Span)> = None;
         let mut draft: Option<(Value, Span)> = None;
+        let mut wrap: Option<Span> = None;
         for c in clauses {
             let kw = c.kw.name.as_str();
             let val = |ev: &Ev| -> R<(Value, Span)> {
@@ -288,6 +296,7 @@ impl Ev {
                 "along" => along = Some(val(self)?),
                 "mirror" => mirror = Some(val(self)?),
                 "draft" => draft = Some(val(self)?),
+                "wrap" => wrap = Some(c.kw.span),
                 "repeat" => {
                     return Err(Fail::D(
                         Diag::error("E0541", "copies are placed with `at`: `at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, or on a round face `at around(8)`", c.kw.span)
@@ -671,7 +680,27 @@ impl Ev {
         let mut text_at: Vec<Frame> = Vec::new();
         let multi = frames.len() > 1;
         let mut extra = String::new();
+        // Textures and wrapped shapes, for the digest line.
+        let mut follows = String::new();
         for (k, (fr, t)) in frames.iter().enumerate() {
+            // A texture covers its whole face: one tool per face, however many copies.
+            if let Some(tx) = crate::texture::spec(sh) {
+                if on.is_none() {
+                    return Err(Fail::D(Diag::error("E0664", "a texture covers a face: put it `on` one", span).fix(format!("e.g. `{name} = cut knurl(pitch: 1.2, depth: 0.4) on knob.side`"))));
+                }
+                if let Some((_, s)) = &at {
+                    return Err(Fail::D(Diag::error("E0664", "a texture covers the whole face it is on: leave out `at`", *s)));
+                }
+                // Copies only where the whole of one lies on the face (clear of holes, grooves
+                // and edges).
+                let empty = panda_kernel::Body::default();
+                let keep = crate::texture::on_face_of(pm.body.as_ref().unwrap_or(&empty));
+                let (tool, what) = crate::texture::build(tx, &face_geom(t), cutting, name, &keep, span)?;
+                follows = what;
+                insts.push(instance(&tool, *fr, cutting, if multi { k as u32 + 1 } else { 0 }));
+                tools.push(tool);
+                continue;
+            }
             let (profile, fr) = profile_for(t, fr)?;
             // On a round face the surface falls away from the tangent plane at the feature's
             // sides: added shapes start that much lower so they meet it, cutters stick out
@@ -712,10 +741,22 @@ impl Ev {
                 None => ext.length(),
             };
             let sag = sag + if lean > 0.0 { reach * lean + 1e-3 } else { 0.0 };
-            if crate::text::is_text(sh) {
-                if t.round.is_some() {
-                    return Err(crate::text::round_face(span));
+            // Text on a curved face, or a flat outline told to `wrap`: drawn flat and wrapped
+            // onto the face, its depth along the face's normal everywhere.
+            if crate::wrap::wraps(sh, t.round.is_some() || t.ball.is_some(), wrap.is_some()) {
+                let geom = face_geom(t);
+                let mut tool = crate::wrap::tool(sh, &profile, &geom, &fr, cutting, name, span)?;
+                if multi {
+                    for face in &mut tool.faces {
+                        face.tag.instance = k as u32 + 1;
+                    }
                 }
+                follows = crate::wrap::describe(&geom).to_string();
+                insts.push(instance(&tool, fr, cutting, if multi { k as u32 + 1 } else { 0 }));
+                tools.push(tool);
+                continue;
+            }
+            if crate::text::is_text(sh) {
                 text_at.push(fr);
             }
             let tool = if let Some(cb) = &comp {
@@ -940,7 +981,8 @@ impl Ev {
         let known = pm.features.iter().rev().find(|f| matches!(f.status, Status::Ok)).and_then(|f| f.volume);
         let before = pm.body.as_ref().map(|b| (known.unwrap_or_else(|| mass_props(b).volume), b.shells.len()));
         // The added shape's size, to judge how well it joins (W0516).
-        let tool_mp = (matches!(mode, Mode::Add) && !pm.reference && text_at.is_empty() && pm.body.is_some()).then(|| mass_props(&tool));
+        // (Not for a texture: each bump stands on the face by construction.)
+        let tool_mp = (matches!(mode, Mode::Add) && !pm.reference && text_at.is_empty() && pm.body.is_some() && crate::texture::spec(sh).is_none()).then(|| mass_props(&tool));
         let mut joint = None;
         let new_body = match (mode, pm.body.take()) {
             (Mode::Base, _) | (_, None) => tool,
@@ -1370,7 +1412,8 @@ impl Ev {
             })
             .collect();
         let placed = if placed.is_empty() { String::new() } else { format!(" {}", placed.join(" ")) };
-        let breaks = if breaks.is_empty() {
+        let breaks = if breaks.is_empty() || crate::texture::spec(sh).is_some() {
+            // A texture runs out through the face's edges by design (knurl grooves).
             String::new()
         } else if through.is_some() {
             format!(", cuts {pieces} separate pieces of material (its faces meet {})", breaks.join(", "))
@@ -1390,7 +1433,7 @@ impl Ev {
             heads = format!(", screw heads on the {} side, screws pointing {}", dirs.join(" / "), dirs.iter().map(|d| lean_name(-dir_of(d))).collect::<Vec<_>>().join(" / "));
         }
         let drafted = draft.as_ref().and(taper).map(|t| format!(", draft {}°", trim(t.atan().to_degrees()))).unwrap_or_default();
-        Ok(format!("{placed}{extra}{drafted}{breaks}{heads}{behind}{joins}"))
+        Ok(format!("{placed}{extra}{follows}{drafted}{breaks}{heads}{behind}{joins}"))
     }
 
     /// `fillet <edges> <size>` / `chamfer <edges> <size>`.
@@ -2622,6 +2665,18 @@ fn role_hint(role: &str, known: &[&str]) -> Option<String> {
 /// The same round face with its axis turned to point along +x, +y or +z (whichever it is
 /// closest to) and its frame's x on the first part axis across it, so angles read the same
 /// way whichever way the feature was built.
+/// The face a feature is placed on, for wrapping and textures (`crate::wrap`).
+fn face_geom(t: &Placed) -> crate::wrap::FaceGeom {
+    if let Some(rp) = &t.round {
+        return crate::wrap::FaceGeom::Round { axis: rp.axis, radius: rp.radius, slope: rp.slope, h0: rp.h0, h1: rp.h1, convex: rp.convex, full: rp.mid.length() < 1e-12 };
+    }
+    if let Some(bp) = &t.ball {
+        let full = bp.mid.is_none();
+        return crate::wrap::FaceGeom::Ball { axis: bp.axis, major: bp.major, minor: bp.minor, convex: bp.convex, lat: bp.lat_range, full };
+    }
+    crate::wrap::FaceGeom::Flat { frame: t.frame, lo: t.lo, hi: t.hi, area: t.area, outline: t.outline.clone() }
+}
+
 pub(crate) fn canonical(rp: RoundPlace) -> RoundPlace {
     let a = rp.axis.z;
     let big = if a.x.abs() >= a.y.abs() && a.x.abs() >= a.z.abs() { a.x } else if a.y.abs() >= a.z.abs() { a.y } else { a.z };

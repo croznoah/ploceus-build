@@ -1,0 +1,19 @@
+design name_mug "A mug with a name engraved round it and a badge raised on a lid knob"
+
+// Requirements
+// - The name follows the mug's side: every letter keeps its size along the surface, and
+//   the engraving is 0.8 mm deep everywhere (its floors are a cylinder 0.8 mm in).
+// - The lid's dome carries a raised 16 x 10 badge that follows the ball.
+
+part mug material PLA {
+  body   = cylinder(d: 80, h: 95)
+  cavity = cut cylinder(d: 72, depth: 91) on body.top
+  name   = cut text("PANDA", size: 12, depth: 0.8) on body.side at {angle: 0, z: 50}
+}
+
+part knob material PLA {
+  body  = sphere(d: 50) at {x: 100, z: 25}
+  badge = add rect(16, 10, h: 1) on body.side wrap
+}
+
+check volume(mug.cavity) >= 350 ml

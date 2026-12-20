@@ -766,12 +766,16 @@ impl Ev {
             _ if crate::freeform::NAMES.contains(&n) => crate::freeform::call(n, &mut a, s)?,
             _ if crate::text::NAMES.contains(&n) => crate::text::call(self.base_dir.as_deref(), &mut a, s)?,
             _ if crate::import::NAMES.contains(&n) => crate::import::call(self.base_dir.as_deref(), &mut a, s)?,
+            _ if crate::sculpt::NAMES.contains(&n) => crate::sculpt::call(n, &mut a, s)?,
+            _ if crate::texture::NAMES.contains(&n) => crate::texture::call(n, &mut a, s)?,
             _ => {
                 let mut cands: Vec<&str> = SHAPES.to_vec();
                 cands.extend(FUNCS);
                 cands.extend(crate::freeform::NAMES);
                 cands.extend(crate::text::NAMES);
                 cands.extend(crate::import::NAMES);
+                cands.extend(crate::sculpt::NAMES);
+                cands.extend(crate::texture::NAMES);
                 let d = Diag::error("E0316", format!("unknown shape or function `{n}`"), ns);
                 // Words from other CAD tools, said the way this language says them.
                 let other = match n {
@@ -788,7 +792,7 @@ impl Ev {
                     "circle" => Some("as a shape: `cylinder(d:, h:)`; `circle(n, d:)` is a pattern of points for `at`"),
                     _ => None,
                 };
-                let all: Vec<&str> = SHAPES.iter().chain(crate::freeform::NAMES).chain(crate::text::NAMES).chain(crate::import::NAMES).copied().collect();
+                let all: Vec<&str> = SHAPES.iter().chain(crate::freeform::NAMES).chain(crate::text::NAMES).chain(crate::import::NAMES).chain(crate::sculpt::NAMES).chain(crate::texture::NAMES).copied().collect();
                 return Err(Fail::D(match (other, suggest(n, cands)) {
                     (Some(t), _) => d.fix(t.to_string()),
                     (None, Some(x)) => d.fix(format!("did you mean `{x}`?")),
