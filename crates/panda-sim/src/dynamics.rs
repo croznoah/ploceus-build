@@ -274,7 +274,7 @@ pub struct BodyReport {
     pub spun: f64,
     /// Tilt of the body's starting "up" from vertical at the end (degrees).
     pub tilt: f64,
-    /// Tilted over by more than 30°.
+    /// Tilted over by more than 30° (never for a ball-like body).
     pub tipped: bool,
     pub max_speed: f64,
     pub max_speed_at: f64,
@@ -1093,7 +1093,12 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
             turned: b.pose.rot.angle().to_degrees(),
             spun: b.spun.to_degrees(),
             tilt,
-            tipped: tilt > 30.0,
+            // A ball has no "upright" to tip from.
+            tipped: tilt > 30.0 && {
+                let (d, _) = b.i_local.sym_eigen();
+                let (lo, hi) = (d.x.min(d.y).min(d.z), d.x.max(d.y).max(d.z));
+                hi > 0.0 && (hi - lo) / hi > 0.05
+            },
             max_speed: b.max_speed,
             max_speed_at: b.max_speed_at,
             max_spin: b.max_spin,

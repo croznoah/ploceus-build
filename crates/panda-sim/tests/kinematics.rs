@@ -386,3 +386,76 @@ fn rubbing_distance_over_a_turn() {
     assert!((rub.at.x - r).abs() < 1e-9 && rub.at.y.abs() < 1e-9, "{:?}", rub.at);
     assert!(sw.lines().iter().any(|l| l.starts_with("rubbing: `brake` slides 62.8 mm against `wheel`")), "{:?}", sw.lines());
 }
+
+#[test]
+fn effort_over_the_cycle_peaks_where_the_closed_form_does() {
+    let (r, l, e) = (20.0, 60.0, 0.0);
+    let (m, x0) = slider_crank(r, l, e);
+    let sw = m.sweep(0, 0.0, TAU, &SweepSettings::default());
+    let loads = [Load::Force { link: 2, point: v3(x0, e, 0.0), force: v3(-100.0, 0.0, 0.0) }];
+    let x = |t: f64| r * t.cos() + (l * l - (r * t.sin()).powi(2)).sqrt();
+    let peak = (0..3600).map(|k| {
+        let t = TAU * k as f64 / 3600.0;
+        (100.0 * (x(t + 1e-6) - x(t - 1e-6)) / 2e-6).abs()
+    }).fold(0.0, f64::max);
+    let curve = m.effort_curve(&sw, &loads);
+    let got = curve.iter().map(|c| c.1.abs()).fold(0.0, f64::max);
+    assert!((got - peak).abs() / peak < 1e-3, "{got} vs {peak}");
+    let lines = m.effort_lines(&sw, &loads);
+    assert!(lines[0].starts_with("`crankshaft` needs up to ") && lines[0].contains("N·mm to hold the load"), "{lines:?}");
+}
+
+/// Small deterministic generator (xorshift).
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+#[test]
+fn fuzz_four_bars_against_closed_form() {
+    let mut rng = Rng(0x9e3779b97f4a7c15);
+    let mut checked = 0;
+    let mut full = 0;
+    let mut locked = 0;
+    for _ in 0..60 {
+        let fb = FourBar { ground: 40.0 + 80.0 * rng.next(), crank: 10.0 + 60.0 * rng.next(), coupler: 20.0 + 80.0 * rng.next(), rocker: 20.0 + 80.0 * rng.next() };
+        let t0 = TAU * rng.next();
+        if fb.rocker_angle(t0, true).is_none() || fb.classify() == Grashof::ChangePoint {
+            continue;
+        }
+        // Keep away from assembling right at a dead point.
+        if fb.transmission_angle(t0).is_some_and(|m| m.min(PI - m) < deg(5.0)) {
+            continue;
+        }
+        let (m, r0) = four_bar(&fb, t0);
+        let sw = m.sweep(0, 0.0, TAU, &SweepSettings { steps: 180, ..Default::default() });
+        for s in &sw.samples {
+            let t = t0 + s.values[0].unwrap();
+            let Some(want) = fb.rocker_angle(t, true) else {
+                // Only right at a dead point may the closed form round the other way.
+                assert!(fb.crank_limits().iter().any(|&a| ang_diff(t, a) < 1e-6 || ang_diff(t, -a) < 1e-6), "{fb:?} at {}", t.to_degrees());
+                continue;
+            };
+            assert!(ang_diff(r0 + s.values[3].unwrap(), want) < 1e-6, "{fb:?} crank {}", t.to_degrees());
+        }
+        let crank_turns = matches!(fb.classify(), Grashof::CrankRocker | Grashof::DoubleCrank);
+        assert_eq!(sw.full_turn, crank_turns, "{fb:?} {:?}", sw.lines());
+        if crank_turns {
+            assert!(sw.closes);
+            full += 1;
+        } else {
+            let lock = sw.lock.as_ref().unwrap();
+            let t = t0 + lock.at;
+            let lim = fb.crank_limits();
+            assert!(lim.iter().any(|&a| ang_diff(t, a) < deg(0.01) || ang_diff(t, -a) < deg(0.01)), "{fb:?} locks at {} not {:?}", t.to_degrees(), lim);
+            locked += 1;
+        }
+        checked += 1;
+    }
+    assert!(checked >= 30 && full >= 5 && locked >= 5, "{checked} {full} {locked}");
+}

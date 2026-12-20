@@ -1185,6 +1185,28 @@ impl Mechanism {
         -power
     }
 
+    /// The driver's effort over a sweep as digest lines: the peak holding effort and where,
+    /// and with joint friction the peak effort to keep it moving.
+    pub fn effort_lines(&self, sweep: &Sweep, loads: &[Load]) -> Vec<String> {
+        let curve = self.effort_curve(sweep, loads);
+        let Some(&(at, peak, _)) = curve.iter().max_by(|a, b| a.1.abs().total_cmp(&b.1.abs())) else { return vec![] };
+        let d = sweep.drive;
+        let unit = if sweep.angular[d] == Some(true) { "N·mm" } else { "N" };
+        let r2 = |x: f64| (x * 100.0).round() / 100.0;
+        let mut out = vec![format!(
+            "`{}` needs up to {} {unit} to hold the load (at `{}` = {}); mean {} {unit}",
+            sweep.name(d),
+            r2(peak.abs()),
+            sweep.name(d),
+            sweep.v(d, at),
+            r2(curve.iter().map(|c| c.1.abs()).sum::<f64>() / curve.len() as f64)
+        )];
+        if let Some(&(fat, fe, ff)) = curve.iter().filter(|c| c.2 > 0.0).max_by(|a, b| (a.1.abs() + a.2).total_cmp(&(b.1.abs() + b.2))) {
+            out.push(format!("with joint friction it needs up to {} {unit} to keep moving (at {}, of which friction {})", r2(fe.abs() + ff), sweep.v(d, fat), r2(ff)));
+        }
+        out
+    }
+
     /// The driver's effort over a sweep: (driver value, effort, friction effort) per sample.
     pub fn effort_curve(&self, sweep: &Sweep, loads: &[Load]) -> Vec<(f64, f64, f64)> {
         sweep.samples.iter().map(|smp| {

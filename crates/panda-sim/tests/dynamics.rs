@@ -40,6 +40,7 @@ fn ball_drop_bounce_heights_follow_restitution_squared() {
         let h0 = 100.0;
         w.add(BodySpec::new("ball", TriMesh::icosphere(r, v3(0.0, 0.0, r + h0), 3)).restitution(e).friction(0.0));
         let rep = simulate(&w, &settings(2.0));
+        assert!(!rep.body("ball").unwrap().tipped, "a ball never tips over");
         let pk = peaks(&rep.trace, 0);
         assert!(pk.len() >= 2, "no bounces: {pk:?}");
         // Mesh sphere: its lowest point is a bit above r below the centre; measure heights of
@@ -362,4 +363,58 @@ fn tumbling_die_comes_to_rest_flat() {
     let flat = [f.x, f.y, f.z].iter().any(|a| a.z.abs() > 0.999);
     assert!(flat, "not flat: {f:?}");
     assert!(b.spun > 90.0 && b.max_speed > 300.0);
+    let lines = rep.lines();
+    assert!(lines[0].starts_with("`die` (5.1 g): comes to rest at ") && lines[0].contains(" on the floor;"), "{lines:?}");
+    assert!(lines.iter().any(|l| l.starts_with("impact: `die` hits the floor at ")), "{lines:?}");
+    assert!(lines.last().unwrap().starts_with("dynamics: everything at rest after "), "{lines:?}");
+}
+
+#[test]
+fn motor_driven_four_bar_stays_closed() {
+    // Crank-rocker (ground 100, crank 30, coupler 90, rocker 70) of 6 x 6 mm bars in a plane,
+    // driven by a motor on the crank, with gravity across the plane.
+    let bar = |p: Vec3, q: Vec3| {
+        let d = q - p;
+        let len = d.length();
+        let ang = d.y.atan2(d.x);
+        TriMesh::cuboid(v3(len, 6.0, 6.0), v3(len / 2.0, 0.0, 0.0)).map(move |v| {
+            let (s, c) = ang.sin_cos();
+            p + v3(c * v.x - s * v.y, s * v.x + c * v.y, v.z)
+        })
+    };
+    let o2 = Vec3::ZERO;
+    let o4 = v3(100.0, 0.0, 0.0);
+    let a = v3(0.0, 30.0, 0.0);
+    // B: |B − A| = 90, |B − O4| = 70.
+    let f = (o4 - a).length();
+    let x = (90.0f64 * 90.0 - 70.0 * 70.0 + f * f) / (2.0 * f);
+    let y = (90.0f64 * 90.0 - x * x).sqrt();
+    let e = (o4 - a) / f;
+    let b = a + e * x + v3(-e.y, e.x, 0.0) * y;
+    let mut w = World::new();
+    w.gravity = v3(0.0, -G, 0.0);
+    let crank = w.add(BodySpec::new("crank", bar(o2, a)));
+    let coupler = w.add(BodySpec::new("coupler", bar(a, b)));
+    let rocker = w.add(BodySpec::new("rocker", bar(o4, b)));
+    let hinge = JointKind::Hinge { axis: Vec3::Z };
+    let mut drive = JointSpec::new("j0", crank, None, o2, hinge);
+    drive.motor = Some(Motor { stall: 500.0, free_speed: 6.0 });
+    w.joints.push(drive);
+    w.joints.push(JointSpec::new("j1", coupler, Some(crank), a, hinge));
+    w.joints.push(JointSpec::new("j2", rocker, Some(coupler), b, hinge));
+    w.joints.push(JointSpec::new("j3", rocker, None, o4, hinge));
+    let s = Settings { duration: 2.0, budget: Duration::from_secs(30), trace_every: 20, ..Settings::default() };
+    let rep = simulate(&w, &s);
+    // Pins stay together: compare where each body carries the shared points.
+    let (_, poses) = rep.trace.last().unwrap();
+    let c0: Vec<Vec3> = w.bodies.iter().map(|b| b.mesh.mass().centroid).collect();
+    let at = |i: usize, p: Vec3| poses[i].to_world(p - c0[i]);
+    assert!((at(crank, a) - at(coupler, a)).length() < 0.05, "crank pin opens {}", (at(crank, a) - at(coupler, a)).length());
+    assert!((at(coupler, b) - at(rocker, b)).length() < 0.05);
+    assert!((at(rocker, o4) - o4).length() < 0.05);
+    // It turned more than once round, near its free speed less the load.
+    let crank_rep = rep.body("crank").unwrap();
+    assert!(crank_rep.spun > 400.0, "crank turned {}°", crank_rep.spun);
+    // The rocker only swings: never past the closed-form extremes (about 46°).
+    assert!(rep.trace.iter().all(|(_, p)| p[rocker].rot.angle().to_degrees() < 50.0));
 }
