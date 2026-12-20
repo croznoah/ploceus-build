@@ -179,13 +179,13 @@ fn bevels_and_worms_mesh() {
 #[test]
 fn gear_refusals_have_fixes_that_build() {
     let m = evaluate("part a {\n  g = bevel_gear(teeth: 20, module: 2, face: 8)\n}\n");
-    let d = m.diags.iter().find(|d| d.code == "E0652").expect("E0652");
+    let d = m.diags.iter().find(|d| d.code == "E0682").expect("E0682");
     let fix = d.fix.clone().unwrap();
     let line = fix.split('`').nth(1).unwrap();
     let m2 = evaluate(&format!("part a {{\n  g = {line}\n}}\n"));
     assert_eq!(m2.errors(), 0, "{line}: {:?}", m2.diags);
     let m = evaluate("part a {\n  g = gear(teeth: 20, module: 2, h: 8, helix: 60 deg)\n}\n");
-    assert!(codes(&m).contains(&"E0651"), "{:?}", codes(&m));
+    assert!(codes(&m).contains(&"E0681"), "{:?}", codes(&m));
 }
 
 // ---------------------------------------------------------------------------------- springs
@@ -211,17 +211,17 @@ fn compression_spring_rate_and_travel() {
     // Too much travel: a warning whose fix builds and no longer warns.
     let far = src.replace("travel: 4", "travel: 14");
     let m = evaluate(&far);
-    let w = m.diags.iter().find(|d| d.code == "W0650").expect("W0650");
+    let w = m.diags.iter().find(|d| d.code == "W0680").expect("W0680");
     let fix = w.fix.clone().unwrap();
     let line = fix.trim_matches('`');
     let again = format!("part s material PETG {{\n  sp = {line}\n}}\n");
     let m2 = evaluate(&again);
     assert_eq!(m2.errors(), 0, "{again}\n{}", shown(&m2, &again));
-    assert!(!codes(&m2).contains(&"W0650"), "{again}\n{}", shown(&m2, &again));
+    assert!(!codes(&m2).contains(&"W0680"), "{again}\n{}", shown(&m2, &again));
     // Coils closer than the printer's clearance are refused, with a spring that prints.
     let tight = "part s {\n  sp = spring(d: 12, wire: 1.6, turns: 12, l: 20)\n}\n";
     let m = evaluate(tight);
-    let e = m.diags.iter().find(|d| d.code == "E0656").expect("E0656");
+    let e = m.diags.iter().find(|d| d.code == "E0686").expect("E0686");
     let line = e.fix.clone().unwrap().split('`').nth(1).unwrap().to_string();
     let m2 = evaluate(&format!("part s {{\n  sp = {line}\n}}\n"));
     assert_eq!(m2.errors(), 0, "{line}");
@@ -282,10 +282,10 @@ fn living_hinge_sized_by_material() {
     // Groove l × 40 down to 0.4 of the 2 mm plate.
     let v = volume(&m, "lid");
     assert!((v - (60.0 * 40.0 * 2.0 - l * 40.0 * 1.6)).abs() < 1e-6 * v, "{v}");
-    assert!(!codes(&m).contains(&"W0652"), "{:?}", codes(&m));
+    assert!(!codes(&m).contains(&"W0682"), "{:?}", codes(&m));
     let short = src.replace("fold: 180)", "fold: 180, l: 2)");
     let m = evaluate(&short);
-    let e = m.diags.iter().find(|d| d.code == "E0657").expect("E0657");
+    let e = m.diags.iter().find(|d| d.code == "E0687").expect("E0687");
     let line = e.fix.clone().unwrap().split('`').nth(1).unwrap().to_string();
     let m2 = evaluate(&src.replace("living_hinge(w: 40, fold: 180)", &line));
     assert_eq!(m2.errors(), 0, "{line}");
@@ -324,19 +324,19 @@ fn print_in_place_pin() {
     assert_eq!(m.errors(), 0, "{}", shown(&m, src));
     let n = note(&m, "print in place: pin `base.pin` turns in `arm.bore`");
     assert!(n.contains("0.3 mm clearance") && n.contains("print the pair side by side as modelled"), "{n}");
-    assert!(!codes(&m).contains(&"W0653") && !codes(&m).contains(&"W0577"), "{}", shown(&m, src));
+    assert!(!codes(&m).contains(&"W0683") && !codes(&m).contains(&"W0577"), "{}", shown(&m, src));
     // The pin's head sits 0.3 mm past the arm and the arm turns on it, so the parts cannot be
     // pulled apart in a straight line: the build says they print together.
     assert!(m.notes.iter().any(|n| n.starts_with("print in place: `arm` and `base` interlock")), "{:?}", m.notes);
     // An arm too thick for the pin fuses against its head.
     let thick = src.replace("x: 4, y: 12", "x: 4.5, y: 12").replace("x: 7.3", "x: 7.55");
     let m = evaluate(&thick);
-    let w = m.diags.iter().find(|d| d.code == "W0653").unwrap_or_else(|| panic!("{}", shown(&m, &thick)));
+    let w = m.diags.iter().find(|d| d.code == "W0683").unwrap_or_else(|| panic!("{}", shown(&m, &thick)));
     assert!(w.message.contains("4.5 mm thick"), "{}", w.message);
     assert!(w.fix.as_ref().unwrap().contains("l: 4.5"), "{:?}", w.fix);
     let fixed = thick.replace("l: 4)", "l: 4.5)");
     let m = evaluate(&fixed);
-    assert!(!codes(&m).contains(&"W0653") && !codes(&m).contains(&"W0577"), "{}", shown(&m, &fixed));
+    assert!(!codes(&m).contains(&"W0683") && !codes(&m).contains(&"W0577"), "{}", shown(&m, &fixed));
 }
 
 // -------------------------------------------------------------------------------- nut traps
@@ -354,7 +354,7 @@ fn side_loaded_nut_trap_runs_to_the_edge() {
     assert!((hi.y - lo.y - 5.8).abs() < 1e-6, "{lo:?} {hi:?}");
     // A roof with no way in is refused with a fix that builds.
     let m = evaluate("part block {\n  b = box(30, 20, h: 12)\n  trap = cut nut_trap(M3, roof: 3) on b.top\n}\n");
-    let e = m.diags.iter().find(|d| d.code == "E0661").expect("E0661");
+    let e = m.diags.iter().find(|d| d.code == "E0691").expect("E0691");
     let line = e.fix.clone().unwrap().split('`').nth(1).unwrap().to_string();
     let m2 = evaluate(&format!("part block {{\n  b = box(30, 20, h: 12)\n  trap = cut {line} on b.top\n}}\n"));
     assert_eq!(m2.errors(), 0, "{line}");
@@ -422,7 +422,7 @@ const NUT_SRC: &str = "part base {\n  b = box(30, 20, h: 12)\n  hole = cut hole(
 fn screws_into_captive_nuts() {
     let m = evaluate(NUT_SRC);
     assert_eq!(m.errors(), 0, "{}", shown(&m, NUT_SRC));
-    assert!(!codes(&m).contains(&"W0655"), "{}", shown(&m, NUT_SRC));
+    assert!(!codes(&m).contains(&"W0685"), "{}", shown(&m, NUT_SRC));
     // Lid top at 15; the nut (2.4 + 0.3) sits under 4 of roof: middle at 8 - 1.35 = 6.65.
     let n = note(&m, "hardware: M3x12 socket screws into captive nuts in `base.trap`");
     assert!(n.contains("8.4 mm below") && n.contains("2.5 mm beyond"), "{n}");
@@ -431,15 +431,15 @@ fn screws_into_captive_nuts() {
     assert!(!m.notes.iter().any(|n| n.contains("DRIVER BLOCKED")), "{:?}", m.notes);
     let short = NUT_SRC.replace("M3x12", "M3x8");
     let m = evaluate(&short);
-    let w = m.diags.iter().find(|d| d.code == "W0655").unwrap_or_else(|| panic!("{}", shown(&m, &short)));
+    let w = m.diags.iter().find(|d| d.code == "W0685").unwrap_or_else(|| panic!("{}", shown(&m, &short)));
     let fix = w.fix.clone().unwrap();
     assert!(fix.contains("M3x12"), "{fix}");
     // A trap for another size.
     let m = evaluate(&NUT_SRC.replace("nut_trap(M3", "nut_trap(M4"));
-    assert!(m.diags.iter().any(|d| d.code == "W0655" && d.message.contains("M4 nut")), "{:?}", codes(&m));
+    assert!(m.diags.iter().any(|d| d.code == "W0685" && d.message.contains("M4 nut")), "{:?}", codes(&m));
     // A screw with no trap under it.
     let m = evaluate(&NUT_SRC.replace("on b.top\n}", "on b.top at {x: 6, y: 0}\n}"));
-    assert!(m.diags.iter().any(|d| d.code == "W0655" && d.message.contains("no nut trap on their axis")), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    assert!(m.diags.iter().any(|d| d.code == "W0685" && d.message.contains("no nut trap on their axis")), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
 }
 
 /// A nut in a pocket open toward the screw's head is pulled out by tightening.
@@ -493,11 +493,11 @@ fn mechanisms_example_builds_clean() {
 fn living_hinge_that_does_not_fit_is_refused() {
     let side = "part lid material PETG {\n  plate = box(60, 40, h: 2)\n  hinge = cut living_hinge(w: 40, fold: 180) on plate.side(+x)\n}\n";
     let m = evaluate(side);
-    let e = m.diags.iter().find(|d| d.code == "E0657").unwrap_or_else(|| panic!("{}", shown(&m, side)));
+    let e = m.diags.iter().find(|d| d.code == "E0687").unwrap_or_else(|| panic!("{}", shown(&m, side)));
     assert!(e.message.contains("60 mm thick under this face"), "{}", e.message);
     let narrow = "part lid material PETG {\n  plate = box(30, 40, h: 2)\n  hinge = cut living_hinge(w: 40, fold: 180) on plate.top\n}\n";
     let m = evaluate(narrow);
-    let e = m.diags.iter().find(|d| d.code == "E0657").unwrap_or_else(|| panic!("{}", shown(&m, narrow)));
+    let e = m.diags.iter().find(|d| d.code == "E0687").unwrap_or_else(|| panic!("{}", shown(&m, narrow)));
     assert!(e.message.contains("runs only 15 mm"), "{}", e.message);
     let fix = e.fix.clone().unwrap();
     assert!(fix.contains("18.5 mm each side"), "{fix}");
@@ -529,7 +529,7 @@ fn captive_nuts_in_the_bill_and_notes() {
 fn nut_trap_roof_through_the_far_face_is_refused() {
     let deep = NUT_SRC.replace("roof: 4", "roof: 11");
     let m = evaluate(&deep);
-    let e = m.diags.iter().find(|d| d.code == "E0661").unwrap_or_else(|| panic!("{}", shown(&m, &deep)));
+    let e = m.diags.iter().find(|d| d.code == "E0691").unwrap_or_else(|| panic!("{}", shown(&m, &deep)));
     assert!(e.message.contains("reaches the far face"), "{}", e.message);
     let line = e.fix.clone().unwrap().split('`').nth(1).unwrap().to_string();
     let fixed = deep.replace("nut_trap(M3, side_load: +x, roof: 11)", &line);
@@ -543,16 +543,16 @@ fn nut_trap_roof_through_the_far_face_is_refused() {
     assert!((lo.x + 15.0).abs() < 1e-6, "{lo:?}");
 }
 
-/// Traps in a line loaded the same way: one's slot runs through the other's pocket (W0656);
+/// Traps in a line loaded the same way: one's slot runs through the other's pocket (W0686);
 /// loaded from their own sides, no warning.
 #[test]
 fn nut_slots_through_each_other_warn() {
     let src = "part base {\n  b = box(60, 40, h: 10)\n  traps = cut nut_trap(M3, side_load: +y, roof: 3) on b.top at [{x: 20, y: -12}, {x: 20, y: 12}]\n}\n";
     let m = evaluate(src);
-    assert!(m.diags.iter().any(|d| d.code == "W0656" && d.fix.as_ref().unwrap().contains("side_load: -y")), "{}", shown(&m, src));
+    assert!(m.diags.iter().any(|d| d.code == "W0686" && d.fix.as_ref().unwrap().contains("side_load: -y")), "{}", shown(&m, src));
     let split = "part base {\n  b = box(60, 40, h: 10)\n  near = cut nut_trap(M3, side_load: +y, roof: 3) on b.top at {x: 20, y: 12}\n  far = cut nut_trap(M3, side_load: -y, roof: 3) on b.top at {x: 20, y: -12}\n}\n";
     let m = evaluate(split);
-    assert!(!codes(&m).contains(&"W0656"), "{}", shown(&m, split));
+    assert!(!codes(&m).contains(&"W0686"), "{}", shown(&m, split));
 }
 
 /// Bevel gears off their apex: the fix names the move that puts the apexes together, and with

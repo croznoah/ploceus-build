@@ -248,7 +248,7 @@ fn angle_arg(a: &mut Args, name: &str, def_deg: Option<f64>, s: Span) -> R<Optio
         Some((Value::Num(x, Some(d)), _)) if d == Dim::ANGLE => Ok(Some(x)),
         Some((v, sp)) => {
             let _ = s;
-            Err(err("E0650", format!("`{name}` is an angle in degrees, got {}", v.describe()), sp))
+            Err(err("E0680", format!("`{name}` is an angle in degrees, got {}", v.describe()), sp))
         }
     }
 }
@@ -257,7 +257,7 @@ fn number_arg(a: &mut Args, name: &str) -> R<Option<f64>> {
     match a.take(Some(name), None) {
         None => Ok(None),
         Some((Value::Num(x, d), _)) if d.is_none_or(|d| d == Dim::NONE) => Ok(Some(x)),
-        Some((v, sp)) => Err(err("E0650", format!("`{name}` is a number, got {}", v.describe()), sp)),
+        Some((v, sp)) => Err(err("E0680", format!("`{name}` is a number, got {}", v.describe()), sp)),
     }
 }
 
@@ -265,7 +265,7 @@ fn bool_arg(a: &mut Args, name: &str) -> R<Option<bool>> {
     match a.take(Some(name), None) {
         None => Ok(None),
         Some((Value::Bool(b), _)) => Ok(Some(b)),
-        Some((v, sp)) => Err(err("E0650", format!("`{name}` is true or false, got {}", v.describe()), sp)),
+        Some((v, sp)) => Err(err("E0680", format!("`{name}` is true or false, got {}", v.describe()), sp)),
     }
 }
 
@@ -280,7 +280,7 @@ fn dir_arg(a: &mut Args, name: &str) -> R<Option<Vec3>> {
                 _ => Vec3::Z * sign,
             }))
         }
-        Some((v, sp)) => Err(err("E0650", format!("`{name}` takes a direction like +x or -y, got {}", v.describe()), sp)),
+        Some((v, sp)) => Err(err("E0680", format!("`{name}` takes a direction like +x or -y, got {}", v.describe()), sp)),
     }
 }
 
@@ -325,10 +325,10 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             let m = a.req_len("module", Some(1))?;
             let alpha = angle_arg(a, "pressure", Some(20.0), s)?.unwrap();
             if !(m > 0.0) {
-                return Err(err("E0650", "the module must be positive", s));
+                return Err(err("E0680", "the module must be positive", s));
             }
             if !(alpha > 10f64.to_radians() && alpha < 30f64.to_radians()) {
-                return Err(Fail::D(Diag::error("E0650", "`pressure` must be between 10 and 30 degrees", s).fix("20 is standard")));
+                return Err(Fail::D(Diag::error("E0680", "`pressure` must be between 10 and 30 degrees", s).fix("20 is standard")));
             }
             let mut g = GearSpec { kind: GearKind::Spur, teeth, m, alpha, helix: 0.0, h: 0.0, cone: 0.0, starts: 0, d: 0.0, rim: 0.0, back: 0.0 };
             match n {
@@ -338,7 +338,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                     g.helix = angle_arg(a, "helix", None, s)?.unwrap_or(0.0);
                     a.finish(&["teeth", "module", "h", "depth", "pressure", "helix"])?;
                     if !(g.helix.abs() >= 1f64.to_radians() && g.helix.abs() <= 45f64.to_radians()) {
-                        return Err(Fail::D(Diag::error("E0651", format!("a helix angle of {} degrees: helical gears run between 1 and 45 degrees", t1(g.helix.to_degrees())), s).fix("`helix: 20 deg` (right hand) or `helix: -20 deg` (left hand); 0 is a plain `gear`")));
+                        return Err(Fail::D(Diag::error("E0681", format!("a helix angle of {} degrees: helical gears run between 1 and 45 degrees", t1(g.helix.to_degrees())), s).fix("`helix: 20 deg` (right hand) or `helix: -20 deg` (left hand); 0 is a plain `gear`")));
                     }
                 }
                 "bevel_gear" => {
@@ -347,7 +347,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                     let mate = match a.take(Some("mate"), None) {
                         None => None,
                         Some((Value::Num(x, d), _)) if d.is_none_or(|d| d == Dim::NONE) && x >= 6.0 && x.fract() == 0.0 => Some(x),
-                        Some((v, sp)) => return Err(err("E0652", format!("`mate` is the other gear's number of teeth, got {}", v.describe()), sp)),
+                        Some((v, sp)) => return Err(err("E0682", format!("`mate` is the other gear's number of teeth, got {}", v.describe()), sp)),
                     };
                     let cone = angle_arg(a, "cone", None, s)?;
                     let shaft = angle_arg(a, "shaft", Some(90.0), s)?.unwrap();
@@ -357,7 +357,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                         (None, Some(c)) => c,
                         _ => {
                             return Err(Fail::D(
-                                Diag::error("E0652", "a bevel gear needs the gear it runs with: `mate:` (its teeth, shafts at 90 degrees or `shaft:`) or `cone:` (the pitch cone's half-angle)", s)
+                                Diag::error("E0682", "a bevel gear needs the gear it runs with: `mate:` (its teeth, shafts at 90 degrees or `shaft:`) or `cone:` (the pitch cone's half-angle)", s)
                                     .fix(format!("e.g. `bevel_gear(teeth: {teeth}, module: {}, mate: {teeth}, face: {})` for a 1:1 pair at right angles", trim(m), t1(m * teeth as f64 / 2.0 / 45f64.to_radians().sin() / 3.5))),
                             ));
                         }
@@ -373,7 +373,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                     let wall = rim.unwrap_or((2.5 * m).max(2.0));
                     g.rim = 2.0 * (g.rp() + 1.25 * m + wall);
                     if teeth < 20 {
-                        return Err(Fail::D(Diag::error("E0653", format!("a ring gear of {teeth} teeth leaves no room for a pinion inside it"), s).fix("use 20 teeth or more (a planetary ring has the sun's teeth plus twice a planet's)")));
+                        return Err(Fail::D(Diag::error("E0683", format!("a ring gear of {teeth} teeth leaves no room for a pinion inside it"), s).fix("use 20 teeth or more (a planetary ring has the sun's teeth plus twice a planet's)")));
                     }
                 }
                 _ => {
@@ -384,10 +384,10 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                 }
             }
             if !(g.h > 0.0) {
-                return Err(err("E0650", "a gear needs a positive face width (`h:`)", s));
+                return Err(err("E0680", "a gear needs a positive face width (`h:`)", s));
             }
             if g.kind != GearKind::Rack && teeth < 6 {
-                return Err(Fail::D(Diag::error("E0650", format!("a gear needs at least 6 teeth (got {teeth})"), s).fix("use more teeth or a smaller module")));
+                return Err(Fail::D(Diag::error("E0680", format!("a gear needs at least 6 teeth (got {teeth})"), s).fix("use more teeth or a smaller module")));
             }
             let desc = gear_desc(&g);
             let h = match g.kind {
@@ -403,7 +403,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             let starts = match number_arg(a, "starts")? {
                 None => 1,
                 Some(x) if x >= 1.0 && x <= 6.0 && x.fract() == 0.0 => x as usize,
-                Some(x) => return Err(err("E0654", format!("`starts` is a whole number from 1 to 6 (got {})", trim(x)), s)),
+                Some(x) => return Err(err("E0684", format!("`starts` is a whole number from 1 to 6 (got {})", trim(x)), s)),
             };
             let left = bool_arg(a, "left")?.unwrap_or(false);
             let alpha = angle_arg(a, "pressure", Some(20.0), s)?.unwrap();
@@ -429,10 +429,10 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                 (0.0, leg, ang)
             };
             if !(d > 0.0 && wire > 0.0 && turns >= 1.0) {
-                return Err(err("E0655", "a spring needs a positive diameter `d`, `wire` and at least 1 turn", s));
+                return Err(err("E0685", "a spring needs a positive diameter `d`, `wire` and at least 1 turn", s));
             }
             if d < 2.5 * wire {
-                return Err(Fail::D(Diag::error("E0655", format!("coils {} across of {} wire are wound too tight (under 2.5 wires across)", trim(d), trim(wire)), s).fix(format!("make `d` at least {}", t1(2.5 * wire)))));
+                return Err(Fail::D(Diag::error("E0685", format!("coils {} across of {} wire are wound too tight (under 2.5 wires across)", trim(d), trim(wire)), s).fix(format!("make `d` at least {}", t1(2.5 * wire)))));
             }
             let kind = if n == "spring" { SpringKind::Compression } else { SpringKind::Torsion };
             let mut sp = SpringSpec { kind, d, wire, turns, l, leg, w: 0.0, t: 0.0, h: 0.0, legs: 0, travel };
@@ -442,7 +442,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                     let need = 1.5 * wire + turns * (wire + c);
                     let fewer = ((l - 1.5 * wire) / (wire + c)).floor();
                     return Err(Fail::D(
-                        Diag::error("E0656", format!("{} turns of {} wire in {} leave {} mm between coils, under the printer's {} mm clearance: the coils fuse as they print", trim(turns), trim(wire), trim(l), t2((pitch - wire).max(0.0)), trim(c)), s)
+                        Diag::error("E0686", format!("{} turns of {} wire in {} leave {} mm between coils, under the printer's {} mm clearance: the coils fuse as they print", trim(turns), trim(wire), trim(l), t2((pitch - wire).max(0.0)), trim(c)), s)
                             .fix(if fewer >= 1.0 { format!("`spring(d: {}, wire: {}, turns: {}, l: {})`, or keep {} turns with `l: {}`", trim(d), trim(wire), trim(fewer), trim(l), trim(turns), t1(need + 0.05)) } else { format!("make it longer: `l: {}`", t1(need + 0.05)) }),
                     ));
                 }
@@ -464,21 +464,21 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             let legs = match number_arg(a, "legs")? {
                 None => 6,
                 Some(x) if x >= 2.0 && x <= 60.0 && x.fract() == 0.0 => x as usize,
-                Some(x) => return Err(err("E0655", format!("`legs` is a whole number from 2 to 60 (got {})", trim(x)), s)),
+                Some(x) => return Err(err("E0685", format!("`legs` is a whole number from 2 to 60 (got {})", trim(x)), s)),
             };
             let travel = a.len("travel", None)?;
             a.finish(&["l", "w", "t", "h", "legs", "travel"])?;
             let pitch = l / legs as f64;
             let c = printer.clearance;
             if !(t > 0.0 && h > 0.0 && w > 0.0 && l > 0.0) {
-                return Err(err("E0655", "a flat spring needs a positive `l`, `w`, `t` and `h`", s));
+                return Err(err("E0685", "a flat spring needs a positive `l`, `w`, `t` and `h`", s));
             }
             if pitch - t < c - 1e-9 {
                 let most = (l / (t + c)).floor().max(2.0);
-                return Err(Fail::D(Diag::error("E0656", format!("{legs} legs of {} strip in {} leave {} mm between them, under the printer's {} mm clearance: they fuse", trim(t), trim(l), t2((pitch - t).max(0.0)), trim(c)), s).fix(format!("use `legs: {}` or fewer, or make `l` at least {}", trim(most), t1(legs as f64 * (t + c) + 0.05)))));
+                return Err(Fail::D(Diag::error("E0686", format!("{legs} legs of {} strip in {} leave {} mm between them, under the printer's {} mm clearance: they fuse", trim(t), trim(l), t2((pitch - t).max(0.0)), trim(c)), s).fix(format!("use `legs: {}` or fewer, or make `l` at least {}", trim(most), t1(legs as f64 * (t + c) + 0.05)))));
             }
             if w < 2.0 * pitch + t {
-                return Err(Fail::D(Diag::error("E0655", format!("a flat spring {} across with legs {} apart has no straight legs", trim(w), t2(pitch)), s).fix(format!("make `w` at least {}", t1(2.0 * pitch + t + 1.0)))));
+                return Err(Fail::D(Diag::error("E0685", format!("a flat spring {} across with legs {} apart has no straight legs", trim(w), t2(pitch)), s).fix(format!("make `w` at least {}", t1(2.0 * pitch + t + 1.0)))));
             }
             let sp = SpringSpec { kind: SpringKind::Flat, d: 0.0, wire: 0.0, turns: 0.0, l, leg: 0.0, w, t, h, legs, travel };
             let desc = format!("flat spring {}x{} strip {} x{} legs h{}", trim(l), trim(w), trim(t), legs, trim(h));
@@ -492,7 +492,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             let cycles = number_arg(a, "cycles")?;
             a.finish(&["w", "fold", "t", "l", "cycles"])?;
             if !(w > 0.0) || !(fold > 0.0 && fold <= PI + 1e-9) {
-                return Err(Fail::D(Diag::error("E0657", "a living hinge needs a width `w` along its fold line and a `fold` of up to 180 degrees", s).fix("e.g. `living_hinge(w: 30, fold: 180)`")));
+                return Err(Fail::D(Diag::error("E0687", "a living hinge needs a width `w` along its fold line and a `fold` of up to 180 degrees", s).fix("e.g. `living_hinge(w: 30, fold: 180)`")));
             }
             let hs = HingeSpec { w, fold, t, l, cycles, depth: 1.0 };
             let desc = format!("living hinge w{} folds {} deg", trim(w), trim(r1(fold.to_degrees())));
@@ -507,7 +507,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             let dir = dir_arg(a, "bends")?;
             a.finish(&["w", "travel", "t", "l", "guided", "bends"])?;
             if !(w > 0.0 && travel > 0.0) {
-                return Err(err("E0658", "a flexure needs a positive width `w` and `travel`", s));
+                return Err(err("E0688", "a flexure needs a positive width `w` and `travel`", s));
             }
             let fs = FlexSpec { w, travel, t, l, guided, dir };
             let desc = format!("flexure w{} travel {}{}", trim(w), trim(travel), if guided { " (guided)" } else { " (cantilever)" });
@@ -521,11 +521,11 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             a.finish(&["d", "l", "clearance", "lip"])?;
             let c = c.unwrap_or(printer.clearance);
             if !(d > 0.0 && l > 0.0 && c > 0.0) {
-                return Err(err("E0659", "a pin joint needs a positive `d`, `l` and clearance", s));
+                return Err(err("E0689", "a pin joint needs a positive `d`, `l` and clearance", s));
             }
             let lip = lip.unwrap_or((0.25 * d).max(0.8).max(c + 0.5));
             if lip <= c + 0.2 {
-                return Err(Fail::D(Diag::error("E0659", format!("a head {} wider than the pin holds nothing in a bore {} wider", trim(lip), trim(c)), s).fix(format!("`lip: {}`", t1(c + 0.6)))));
+                return Err(Fail::D(Diag::error("E0689", format!("a head {} wider than the pin holds nothing in a bore {} wider", trim(lip), trim(c)), s).fix(format!("`lip: {}`", t1(c + 0.6)))));
             }
             let ps = PinSpec { d, l, c, lip };
             let desc = format!("pin joint d{} through {} ({} clearance)", trim(d), trim(l), trim(c));
@@ -534,7 +534,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
         "nut_trap" => {
             let size = match a.take(None, Some(0)) {
                 Some((Value::Words(w), _)) => w.first().cloned().unwrap_or_default(),
-                Some((v, vs)) => return Err(err("E0660", format!("`nut_trap` takes a nut size like M3, got {}", v.describe()), vs)),
+                Some((v, vs)) => return Err(err("E0690", format!("`nut_trap` takes a nut size like M3, got {}", v.describe()), vs)),
                 None => return Err(Fail::D(Diag::error("E0320", "`nut_trap` needs a nut size", s).fix("e.g. `nut_trap(M3, side_load: +x, roof: 1.5)`"))),
             };
             let roof = a.len("roof", None)?.unwrap_or(0.0);
@@ -542,19 +542,19 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             let c = a.len("clearance", None)?;
             a.finish(&["roof", "side_load", "clearance"])?;
             let Some(&(_, af, nh)) = NUTS.iter().find(|(n, ..)| n.eq_ignore_ascii_case(&size)) else {
-                return Err(Fail::D(Diag::error("E0660", format!("no nut size `{size}`"), s).fix(format!("ISO nut sizes: {}", NUTS.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")))));
+                return Err(Fail::D(Diag::error("E0690", format!("no nut size `{size}`"), s).fix(format!("ISO nut sizes: {}", NUTS.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")))));
             };
             if roof < 0.0 {
-                return Err(err("E0660", "`roof` is the material left over the nut: 0 or more", s));
+                return Err(err("E0690", "`roof` is the material left over the nut: 0 or more", s));
             }
             if roof > 0.0 && side.is_none() {
                 return Err(Fail::D(
-                    Diag::error("E0661", format!("a nut under a {} mm roof has no way in", trim(roof)), s)
+                    Diag::error("E0691", format!("a nut under a {} mm roof has no way in", trim(roof)), s)
                         .fix(format!("load it from the side: `nut_trap({size}, side_load: +x, roof: {})`, or leave out `roof` to open the pocket on the face", trim(roof))),
                 ));
             }
             if roof > 0.0 && roof < printer.min_wall() {
-                return Err(Fail::D(Diag::error("E0661", format!("a {} mm roof over the nut is thinner than the printer's thinnest wall ({} mm)", trim(roof), trim(printer.min_wall())), s).fix(format!("`roof: {}`", trim(printer.sturdy_wall())))));
+                return Err(Fail::D(Diag::error("E0691", format!("a {} mm roof over the nut is thinner than the printer's thinnest wall ({} mm)", trim(roof), trim(printer.min_wall())), s).fix(format!("`roof: {}`", trim(printer.sturdy_wall())))));
             }
             let c = c.unwrap_or(printer.clearance);
             let ns = NutSpec { size: size.clone(), af, nh, c, roof, side, slot: 3.0 * af };
@@ -567,13 +567,13 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             let skin = a.len("skin", None)?.unwrap_or(printer.sturdy_wall().max(1.2));
             a.finish(&["cell", "wall", "strut", "skin"])?;
             if !(cell > 0.0 && wall > 0.0 && skin > 0.0) {
-                return Err(err("E0662", "a core needs a positive `cell`, wall or strut, and `skin`", s));
+                return Err(err("E0692", "a core needs a positive `cell`, wall or strut, and `skin`", s));
             }
             if wall < printer.min_wall() {
-                return Err(Fail::D(Diag::error("E0662", format!("{} mm {} are thinner than the printer's thinnest wall ({} mm)", trim(wall), if n == "gyroid" { "walls" } else { "struts" }, trim(printer.min_wall())), s).fix(format!("`{}: {}`", if n == "gyroid" { "wall" } else { "strut" }, trim(printer.min_wall())))));
+                return Err(Fail::D(Diag::error("E0692", format!("{} mm {} are thinner than the printer's thinnest wall ({} mm)", trim(wall), if n == "gyroid" { "walls" } else { "struts" }, trim(printer.min_wall())), s).fix(format!("`{}: {}`", if n == "gyroid" { "wall" } else { "strut" }, trim(printer.min_wall())))));
             }
             if wall > 0.45 * cell {
-                return Err(Fail::D(Diag::error("E0662", format!("{} mm {} in a {} mm cell leave almost no space: the core would be nearly solid", trim(wall), if n == "gyroid" { "walls" } else { "struts" }, trim(cell)), s).fix(format!("`cell: {}` or more", t1(wall / 0.25)))));
+                return Err(Fail::D(Diag::error("E0692", format!("{} mm {} in a {} mm cell leave almost no space: the core would be nearly solid", trim(wall), if n == "gyroid" { "walls" } else { "struts" }, trim(cell)), s).fix(format!("`cell: {}` or more", t1(wall / 0.25)))));
             }
             let kind = if n == "gyroid" { InfillKind::Gyroid } else { InfillKind::Lattice };
             let desc = format!("{n} core cell {} {} {} inside a {} skin", trim(cell), if n == "gyroid" { "wall" } else { "strut" }, trim(wall), trim(skin));
@@ -627,17 +627,17 @@ pub(crate) fn build(spec: &MechSpec, feature: &str, cutting: bool, span: Span) -
             match g.kind {
                 GearKind::Helical | GearKind::Spur => {
                     let form = ToothForm { z: g.teeth as f64, m: mt, alpha: at, add: g.m, ded: 1.25 * g.m };
-                    let p = gearing::outline(g.teeth, &form).map_err(|e| err("E0650", e, span))?;
+                    let p = gearing::outline(g.teeth, &form).map_err(|e| err("E0680", e, span))?;
                     let twist = g.h * g.helix.tan() / g.rp();
                     gearing::helical(&Frame::WORLD, &p, g.h, twist, feature).map_err(ke)
                 }
                 GearKind::Bevel => gearing::bevel(&Frame::WORLD, g.teeth, g.m, g.alpha, g.cone, g.h, feature).map_err(ke),
                 GearKind::Ring => {
-                    let (p, _) = gearing::ring_outline(g.teeth, g.m, g.alpha, g.rim / 2.0).map_err(|e| err("E0653", e, span))?;
+                    let (p, _) = gearing::ring_outline(g.teeth, g.m, g.alpha, g.rim / 2.0).map_err(|e| err("E0683", e, span))?;
                     panda_kernel::extrude(&Frame::WORLD, &p, g.h, &names).map_err(ke)
                 }
                 GearKind::Rack => {
-                    let p = gearing::rack_outline(g.teeth, g.m, g.alpha, g.back).map_err(|e| err("E0650", e, span))?;
+                    let p = gearing::rack_outline(g.teeth, g.m, g.alpha, g.back).map_err(|e| err("E0680", e, span))?;
                     panda_kernel::extrude(&Frame::WORLD, &p, g.h, &names).map_err(ke)
                 }
                 GearKind::Worm => gearing::worm(&Frame::WORLD, g.m, g.starts, g.d, g.alpha, g.h, g.back, feature).map_err(ke),
@@ -646,14 +646,14 @@ pub(crate) fn build(spec: &MechSpec, feature: &str, cutting: bool, span: Span) -
         MechSpec::Spring(sp) => build_spring(sp, feature, span),
         MechSpec::Hinge(hs) => {
             if !cutting {
-                return Err(Fail::D(Diag::error("E0657", "a living hinge is cut into a plate, not added", span).fix("`cut living_hinge(w: 30) on plate.top`: the groove leaves the thin strip that folds")));
+                return Err(Fail::D(Diag::error("E0687", "a living hinge is cut into a plate, not added", span).fix("`cut living_hinge(w: 30) on plate.top`: the groove leaves the thin strip that folds")));
             }
             let l = hs.l.unwrap_or(4.0);
             panda_kernel::extrude(&Frame::WORLD.offset(v3(0.0, 0.0, -0.5)), &Profile::rect(l, hs.w), hs.depth + 0.5, &ExtrudeNames { feature, top: "floor", bottom: "opening" }).map_err(ke)
         }
         MechSpec::Flexure(fs) => {
             if cutting {
-                return Err(Fail::D(Diag::error("E0658", "a flexure is added, not cut", span).fix("`add flexure(w: 8, travel: 2) on base.top`")));
+                return Err(Fail::D(Diag::error("E0688", "a flexure is added, not cut", span).fix("`add flexure(w: 8, travel: 2) on base.top`")));
             }
             let (t, l) = (fs.t.unwrap_or(1.0), fs.l.unwrap_or(10.0));
             panda_kernel::extrude(&Frame::WORLD, &Profile::rect(t, fs.w), l, &ExtrudeNames { feature, top: "end", bottom: "root" }).map_err(ke)
@@ -675,7 +675,7 @@ pub(crate) fn build(spec: &MechSpec, feature: &str, cutting: bool, span: Span) -
         }
         MechSpec::NutTrap(ns) => {
             if !cutting {
-                return Err(Fail::D(Diag::error("E0660", "a nut trap is cut, not added", span).fix(format!("`cut nut_trap({}) on …`", ns.size))));
+                return Err(Fail::D(Diag::error("E0690", "a nut trap is cut, not added", span).fix(format!("`cut nut_trap({}) on …`", ns.size))));
             }
             let af = ns.af + ns.c;
             let h = ns.nh + ns.c;
@@ -692,7 +692,7 @@ pub(crate) fn build(spec: &MechSpec, feature: &str, cutting: bool, span: Span) -
             };
             panda_kernel::extrude(&Frame::WORLD.offset(v3(0.0, 0.0, z0)), &prof, hh, &ExtrudeNames { feature, top: "floor", bottom: "roof" }).map_err(ke)
         }
-        MechSpec::Infill(_) => Err(Fail::D(Diag::error("E0662", "a core is not a solid shape by itself", span).fix("`core = cut gyroid(cell: 10, wall: 0.8)` in the part it lightens"))),
+        MechSpec::Infill(_) => Err(Fail::D(Diag::error("E0692", "a core is not a solid shape by itself", span).fix("`core = cut gyroid(cell: 10, wall: 0.8)` in the part it lightens"))),
     }
 }
 
@@ -705,7 +705,7 @@ fn build_spring(sp: &SpringSpec, feature: &str, span: Span) -> R<Body> {
             let pad = 0.75 * w;
             let pitch = (sp.l - 2.0 * pad) / sp.turns;
             let r = sp.d / 2.0;
-            let path = panda_kernel::Path::helix(&Frame::WORLD.offset(v3(0.0, 0.0, pad)), r, pitch, sp.turns, w / 2.0).map_err(|e| err("E0655", e, span))?;
+            let path = panda_kernel::Path::helix(&Frame::WORLD.offset(v3(0.0, 0.0, pad)), r, pitch, sp.turns, w / 2.0).map_err(|e| err("E0685", e, span))?;
             let coil = panda_kernel::sweep(&Profile::circle(w / 2.0, "wire"), &path, &names).map_err(&ke)?;
             let ring = |z0: f64, role: &'static str| {
                 let p = Profile { outer: panda_kernel::circle_loop(Vec2::ZERO, r + 0.6 * w, "pad"), holes: vec![panda_kernel::circle_loop(Vec2::ZERO, r - 0.6 * w, "pad")] };
@@ -745,11 +745,11 @@ fn build_spring(sp: &SpringSpec, feature: &str, span: Span) -> R<Body> {
                     helix(t)
                 }
             };
-            let path = panda_kernel::Path::fitted_at(&f, &[-tl, -b, 0.0, tt, tt + b, tt + tl], Vec3::Z, w / 2.0, 1e-6).map_err(|e| err("E0655", e, span))?;
+            let path = panda_kernel::Path::fitted_at(&f, &[-tl, -b, 0.0, tt, tt + b, tt + tl], Vec3::Z, w / 2.0, 1e-6).map_err(|e| err("E0685", e, span))?;
             panda_kernel::sweep(&Profile::circle(w / 2.0, "wire"), &path, &names).map_err(ke)
         }
         SpringKind::Flat => {
-            let p = flat_outline(sp).map_err(|e| err("E0655", e, span))?;
+            let p = flat_outline(sp).map_err(|e| err("E0685", e, span))?;
             panda_kernel::extrude(&Frame::WORLD, &p, sp.h, &ExtrudeNames::new(feature)).map_err(ke)
         }
     }
@@ -840,7 +840,7 @@ pub(crate) fn resolve(sh: &Shape, pm: &PartModel, span: Span) -> R<Option<Shape>
         MechSpec::Hinge(hs) => {
             let t = hs.t.unwrap_or_else(|| ((0.4f64.max(2.0 * printer.layer)) / printer.layer).ceil() * printer.layer);
             if t < printer.layer * 2.0 - 1e-9 {
-                return Err(Fail::D(Diag::error("E0657", format!("a {} mm strip is under two layers ({} mm each): it will not print whole", trim(t), trim(printer.layer)), span).fix(format!("`t: {}`", trim(2.0 * printer.layer)))));
+                return Err(Fail::D(Diag::error("E0687", format!("a {} mm strip is under two layers ({} mm each): it will not print whole", trim(t), trim(printer.layer)), span).fix(format!("`t: {}`", trim(2.0 * printer.layer)))));
             }
             let allowed = frame.strain_repeated_along(Vec3::X);
             let need = t * hs.fold / (2.0 * allowed);
@@ -848,7 +848,7 @@ pub(crate) fn resolve(sh: &Shape, pm: &PartModel, span: Span) -> R<Option<Shape>
                 Some(l) if l + 1e-9 < need => {
                     let strain = t * hs.fold / (2.0 * l);
                     return Err(Fail::D(
-                        Diag::error("E0657", format!("a {} mm strip folded {} degrees over {} mm strains {}%, more than {} takes over and over ({}%)", trim(t), t1(hs.fold.to_degrees()), trim(l), t1(strain * 100.0), mat.name, t1(allowed * 100.0)), span)
+                        Diag::error("E0687", format!("a {} mm strip folded {} degrees over {} mm strains {}%, more than {} takes over and over ({}%)", trim(t), t1(hs.fold.to_degrees()), trim(l), t1(strain * 100.0), mat.name, t1(allowed * 100.0)), span)
                             .fix(format!("`living_hinge(w: {}, fold: {}, t: {}, l: {})`, or leave out `l` (it is worked out)", trim(hs.w), t1(hs.fold.to_degrees()), trim(t), t1((need * 1.05 * 10.0).ceil() / 10.0))),
                     ));
                 }
@@ -860,7 +860,7 @@ pub(crate) fn resolve(sh: &Shape, pm: &PartModel, span: Span) -> R<Option<Shape>
         MechSpec::Flexure(fs) => {
             let t = fs.t.unwrap_or(printer.min_wall());
             if t < printer.min_wall() - 1e-9 {
-                return Err(Fail::D(Diag::error("E0658", format!("a {} mm blade is thinner than the printer's thinnest wall ({} mm)", trim(t), trim(printer.min_wall())), span).fix(format!("`t: {}`", trim(printer.min_wall())))));
+                return Err(Fail::D(Diag::error("E0688", format!("a {} mm blade is thinner than the printer's thinnest wall ({} mm)", trim(t), trim(printer.min_wall())), span).fix(format!("`t: {}`", trim(printer.min_wall())))));
             }
             let allowed = frame.strain_repeated_along(Vec3::Z);
             // Guided: ε = 3 t δ / L²; free end: ε = 1.5 t δ / L².
@@ -869,7 +869,7 @@ pub(crate) fn resolve(sh: &Shape, pm: &PartModel, span: Span) -> R<Option<Shape>
             let l = match fs.l {
                 Some(l) if l + 1e-9 < need => {
                     return Err(Fail::D(
-                        Diag::error("E0658", format!("a {} mm blade {} mm long moving {} mm strains {}%, more than {} takes over and over ({}%)", trim(t), trim(l), trim(fs.travel), t1(k * t * fs.travel / (l * l) * 100.0), mat.name, t1(allowed * 100.0)), span)
+                        Diag::error("E0688", format!("a {} mm blade {} mm long moving {} mm strains {}%, more than {} takes over and over ({}%)", trim(t), trim(l), trim(fs.travel), t1(k * t * fs.travel / (l * l) * 100.0), mat.name, t1(allowed * 100.0)), span)
                             .fix(format!("`flexure(w: {}, travel: {}, t: {}, l: {})`, or leave out `l`", trim(fs.w), trim(fs.travel), trim(t), t1((need * 1.05 * 10.0).ceil() / 10.0))),
                     ));
                 }
@@ -939,7 +939,7 @@ pub(crate) fn refit(kind: &ShapeKind, body: Option<&Body>, fr: &Frame, feature: 
                     format!("put the nut where the part is at least {} mm thick ({} roof, the {} mm pocket, {} floor)", t1(2.0 * floor + h), trim(floor), t2(h), trim(floor))
                 };
                 return Err(Fail::D(
-                    Diag::error("E0661", format!("under a {} mm roof the {} mm nut pocket reaches the far face: the part is {} mm thick here", trim(ns.roof), t2(h), t2(thick)), span).fix(fix),
+                    Diag::error("E0691", format!("under a {} mm roof the {} mm nut pocket reaches the far face: the part is {} mm thick here", trim(ns.roof), t2(h), t2(thick)), span).fix(fix),
                 ));
             }
             let mid = ns.roof.max(0.0) + h / 2.0;
@@ -955,7 +955,7 @@ pub(crate) fn refit(kind: &ShapeKind, body: Option<&Body>, fr: &Frame, feature: 
             let thick = spans(b, fr.origin + fr.z * 0.01, -fr.z).first().map(|(_, z)| z - 0.01);
             let Some(thick) = thick else { return Ok(None) };
             if thick <= t + 0.2 {
-                return Err(Fail::D(Diag::error("E0657", format!("the plate is {} mm thick here, no more than the hinge's {} mm strip", t2(thick), trim(t)), span).fix("put the hinge on a thicker plate, or give a thinner strip with `t:`")));
+                return Err(Fail::D(Diag::error("E0687", format!("the plate is {} mm thick here, no more than the hinge's {} mm strip", t2(thick), trim(t)), span).fix("put the hinge on a thicker plate, or give a thinner strip with `t:`")));
             }
             let l = hs.l.unwrap_or(4.0);
             let depth = thick - t;
@@ -963,7 +963,7 @@ pub(crate) fn refit(kind: &ShapeKind, body: Option<&Body>, fr: &Frame, feature: 
             // the groove would hollow out the whole part down to one strip.
             if depth > l.max(5.0 * t).max(3.0) {
                 return Err(Fail::D(
-                    Diag::error("E0657", format!("the part is {} mm thick under this face: the groove would hollow it out {} mm deep to leave the hinge's {} mm strip", t2(thick), t2(depth), trim(t)), span)
+                    Diag::error("E0687", format!("the part is {} mm thick under this face: the groove would hollow it out {} mm deep to leave the hinge's {} mm strip", t2(thick), t2(depth), trim(t)), span)
                         .fix("put the hinge on the broad face of the thin plate that folds (`on plate.top` or `on plate.bottom`), where the plate is a few millimetres thick"),
                 ));
             }
@@ -981,7 +981,7 @@ pub(crate) fn refit(kind: &ShapeKind, body: Option<&Body>, fr: &Frame, feature: 
                     String::new()
                 };
                 return Err(Fail::D(
-                    Diag::error("E0657", format!("the hinge's strip is {} mm across the fold, but the plate runs only {} mm from the hinge's middle to its nearer edge here: the groove would run off the plate", trim(l), t2(side)), span)
+                    Diag::error("E0687", format!("the hinge's strip is {} mm across the fold, but the plate runs only {} mm from the hinge's middle to its nearer edge here: the groove would run off the plate", trim(l), t2(side)), span)
                         .fix(format!("give the plate at least {} mm each side of the hinge's middle ({} mm across the fold; the strip's length comes from how far the material stretches over and over){less}", t1(l / 2.0 + 1.0), t1(l + 2.0))),
                 ));
             }
@@ -1020,10 +1020,10 @@ pub(crate) fn infill_feature(pm: &mut PartModel, name: &str, sh: &Shape, cutting
     let spec = spec_of(&sh.kind)?;
     let MechSpec::Infill(_) = spec.as_ref() else { return None };
     if !cutting {
-        return Some(Err((sh.desc.clone(), Fail::D(Diag::error("E0662", "a core is cut into the part it lightens", span).fix(format!("`{name} = cut {}`", sh.desc.split(' ').next().unwrap_or("gyroid")))))));
+        return Some(Err((sh.desc.clone(), Fail::D(Diag::error("E0692", "a core is cut into the part it lightens", span).fix(format!("`{name} = cut {}`", sh.desc.split(' ').next().unwrap_or("gyroid")))))));
     }
     if pm.body.is_none() {
-        return Some(Err((sh.desc.clone(), Fail::D(Diag::error("E0662", "a core needs a part to fill: it comes after the part's shape", span)))));
+        return Some(Err((sh.desc.clone(), Fail::D(Diag::error("E0692", "a core needs a part to fill: it comes after the part's shape", span)))));
     }
     pm.mechs.push(MechRec { feature: name.to_string(), spec: spec.clone(), cutting: true, frame: Frame::WORLD, span });
     Some(Ok(format!("{} (kept as a field: the outside stays exact, the core is meshed for export)", sh.desc)))
@@ -1103,7 +1103,7 @@ fn spring_facts(pm: &PartModel, r: &MechRec, sp: &SpringSpec, out: &mut Vec<Stri
                     let need_l = (need_l * 2.0).ceil() / 2.0;
                     diags.push(
                         Diag::warning(
-                            "W0650",
+                            "W0680",
                             if solid_hit {
                                 format!("`{path}` must move {} mm but goes solid after {} mm", trim(tr), t2(to_solid))
                             } else {
@@ -1133,7 +1133,7 @@ fn spring_facts(pm: &PartModel, r: &MechRec, sp: &SpringSpec, out: &mut Vec<Stri
             {
                 let need_n = (n * a / safe * 1.05).ceil();
                 diags.push(
-                    Diag::warning("W0650", format!("`{path}` wound {} deg overstresses it: {matname} takes {} deg of this spring", t1(a.to_degrees()), t1(safe.to_degrees())), r.span)
+                    Diag::warning("W0680", format!("`{path}` wound {} deg overstresses it: {matname} takes {} deg of this spring", t1(a.to_degrees()), t1(safe.to_degrees())), r.span)
                         .path(path.clone())
                         .fix(format!("`torsion_spring(d: {}, wire: {}, turns: {}, leg: {}, angle: {})`", trim(d), trim(w), trim(need_n), trim(sp.leg), t1(a.to_degrees()))),
                 );
@@ -1162,7 +1162,7 @@ fn spring_facts(pm: &PartModel, r: &MechRec, sp: &SpringSpec, out: &mut Vec<Stri
                 let need = ((sp.legs as f64) * tr / safe * 1.1).ceil() as usize;
                 let need_l = r1(need as f64 * sp.l / sp.legs as f64);
                 diags.push(
-                    Diag::warning("W0650", format!("`{path}` stretched {} mm overstresses it: {matname} takes {} mm of this spring", trim(tr), t2(safe)), r.span)
+                    Diag::warning("W0680", format!("`{path}` stretched {} mm overstresses it: {matname} takes {} mm of this spring", trim(tr), t2(safe)), r.span)
                         .path(path.clone())
                         .fix(format!("`flat_spring(l: {}, w: {}, t: {}, h: {}, legs: {need}, travel: {})`", trim(need_l), trim(sp.w), trim(sp.t), trim(sp.h), trim(tr))),
                 );
@@ -1228,7 +1228,7 @@ pub(crate) fn facts(ev: &mut Ev, model: &mut Model) {
                         ));
                         if c.core_volume <= 0.0 {
                             diags.push(
-                                Diag::warning("W0654", format!("`{}.{}` leaves no core: the part is nowhere thicker than twice its {} mm skin", pm.name, r.feature, trim(sp.skin)), r.span)
+                                Diag::warning("W0684", format!("`{}.{}` leaves no core: the part is nowhere thicker than twice its {} mm skin", pm.name, r.feature, trim(sp.skin)), r.span)
                                     .path(format!("{}.{}", pm.name, r.feature))
                                     .fix(format!("give a thinner skin (`skin: {}`), or leave the core out", trim(crate::printer::current().sturdy_wall()))),
                             );
@@ -1273,7 +1273,7 @@ fn hinge_facts(pm: &PartModel, r: &MechRec, hs: &HingeSpec, out: &mut Vec<String
             let across = along.dot(up).abs();
             if across > 0.5 {
                 diags.push(
-                    Diag::warning("W0651", format!("`{path}` bends across the layers (its strip runs {}): printed hinges break along a layer line", crate::part::lean_name(along)), r.span)
+                    Diag::warning("W0681", format!("`{path}` bends across the layers (its strip runs {}): printed hinges break along a layer line", crate::part::lean_name(along)), r.span)
                         .path(path.clone())
                         .fix("print the part so the hinge strip lies flat on the bed (the fold line in the layers), or turn the hinge so its strip runs along the bed"),
                 );
@@ -1281,7 +1281,7 @@ fn hinge_facts(pm: &PartModel, r: &MechRec, hs: &HingeSpec, out: &mut Vec<String
             if !h.passes {
                 let need_l = t * hs.fold / (2.0 * h.allowed_strain) * 1.05;
                 diags.push(
-                    Diag::warning("W0652", format!("`{path}` does not last: {}", h.fix.clone().unwrap_or_default()), r.span)
+                    Diag::warning("W0682", format!("`{path}` does not last: {}", h.fix.clone().unwrap_or_default()), r.span)
                         .path(path.clone())
                         .fix(format!("`living_hinge(w: {}, fold: {}, t: {}, l: {})`", trim(hs.w), t1(hs.fold.to_degrees()), trim(t), t1((need_l.max(l * 1.2) * 10.0).ceil() / 10.0))),
                 );
@@ -1348,7 +1348,7 @@ fn nut_slots_cross(pm: &PartModel, diags: &mut Vec<Diag>) {
                 let at = |p: Vec3| format!("({}, {}, {})", t1(p.x), t1(p.y), t1(p.z));
                 let name = |r: &MechRec| if r.feature == a.feature && r.feature == b.feature { format!("`{}.{}` at {}", pm.name, r.feature, at(r.frame.origin)) } else { format!("`{}.{}`", pm.name, r.feature) };
                 diags.push(
-                    Diag::warning("W0656", format!("the side slot of {} runs {} through the pocket of {}: a nut slid in for one slides on past the other, so neither stays put", name(a), crate::part::lean_name(a.frame.x), name(b)), a.span)
+                    Diag::warning("W0686", format!("the side slot of {} runs {} through the pocket of {}: a nut slid in for one slides on past the other, so neither stays put", name(a), crate::part::lean_name(a.frame.x), name(b)), a.span)
                         .path(format!("{}.{}", pm.name, a.feature))
                         .fix(format!("load each nut from the side nearest it: give the traps on the far side their own line with `side_load: {}`, or load these along another direction", crate::part::lean_name(-a.frame.x))),
                 );
@@ -1378,7 +1378,7 @@ fn pin_facts(ev: &Ev, pm: &PartModel, out: &mut Vec<String>, diags: &mut Vec<Dia
         }
         let Some((q, b, bs)) = found else {
             diags.push(
-                Diag::warning("W0653", format!("`{path}` has no bore to turn in: no `cut pin_joint` on another part on its axis"), r.span)
+                Diag::warning("W0683", format!("`{path}` has no bore to turn in: no `cut pin_joint` on another part on its axis"), r.span)
                     .path(path.clone())
                     .fix(format!("cut the bore in the part that turns on it, at the same place: `cut pin_joint(d: {}, l: {}) on <its face facing this one>`", trim(ps.d), trim(ps.l))),
             );
@@ -1418,7 +1418,7 @@ fn pin_facts(ev: &Ev, pm: &PartModel, out: &mut Vec<String>, diags: &mut Vec<Dia
             ));
         } else {
             diags.push(
-                Diag::warning("W0653", format!("`{path}` in `{}.{}` fuses as it prints: {}", q.name, b.feature, faults.join("; ")), r.span)
+                Diag::warning("W0683", format!("`{path}` in `{}.{}` fuses as it prints: {}", q.name, b.feature, faults.join("; ")), r.span)
                     .path(path.clone())
                     .fix(format!("make `l` the turning part's thickness at the pin, on the pin and its bore: `pin_joint(d: {}, l: {})` on both lines, and leave `{}` {} mm clear of `{}`", trim(ps.d), t2(if lo.is_finite() { hi - lo } else { ps.l }), q.name, trim(printer.clearance), pm.name)),
             );

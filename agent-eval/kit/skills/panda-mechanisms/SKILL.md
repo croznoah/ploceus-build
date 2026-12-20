@@ -21,20 +21,20 @@ All take `pressure:` (default 20 deg). Write `check meshes(a.g, b.g)` for each p
 
 ## Springs
 
-- `spring(d: , wire: , turns: , l: , travel: )`: a compression coil, `d` across the coil centres, flat pads at both ends. The note gives its rate (G d⁴ / 8 D³ n in the part's material), travel to solid and the safe travel; `travel:` warns (W0650) when it is more, with a spring that takes it. Coils closer than the printer's clearance are refused (E0656).
+- `spring(d: , wire: , turns: , l: , travel: )`: a compression coil, `d` across the coil centres, flat pads at both ends. The note gives its rate (G d⁴ / 8 D³ n in the part's material), travel to solid and the safe travel; `travel:` warns (W0680) when it is more, with a spring that takes it. Coils closer than the printer's clearance are refused (E0686).
 - `torsion_spring(d: , wire: , turns: , leg: , angle: )`: a coil with straight legs; rate per degree and the safe wind.
 - `flat_spring(l: , w: , t: , h: , legs: , travel: )`: a zig-zag strip `l` long and `w` across, pulled end to end along x.
 
 ## Hinges, flexures, pins
 
-- `cut living_hinge(w: , fold: 180) on plate.top`: a groove across the plate that leaves a thin strip. The strip is two layers (or `t:`), its length across the fold comes from how far the material stretches over and over (`l:` to set it; too short is refused with one that works). It is thin on purpose, so the thin-wall check leaves it alone. It warns when it bends across the layers (W0651) or does not last `cycles:` (W0652). It goes on the broad face of a thin plate with plate left on both sides of the groove; when the strip is longer than the plate allows it is refused with the size needed (E0657).
+- `cut living_hinge(w: , fold: 180) on plate.top`: a groove across the plate that leaves a thin strip. The strip is two layers (or `t:`), its length across the fold comes from how far the material stretches over and over (`l:` to set it; too short is refused with one that works). It is thin on purpose, so the thin-wall check leaves it alone. It warns when it bends across the layers (W0681) or does not last `cycles:` (W0682). It goes on the broad face of a thin plate with plate left on both sides of the groove; when the strip is longer than the plate allows it is refused with the size needed (E0687).
 - `add flexure(w: , travel: , bends: +x)`: a blade out of the face that bends toward `bends`; `guided: true` for a parallel guide. Thickness and length from the printer and the material; the note gives stiffness and force.
-- `add pin_joint(d: , l: )` on one part and `cut pin_joint(d: , l: )` on the part that turns on it, at the same place: a pin with a 45 degree head through a bore with the printer's clearance all round. `l` is the turning part's thickness at the pin. Print the pair together, standing on the bed side by side; the build says whether the gaps print open (W0653).
+- `add pin_joint(d: , l: )` on one part and `cut pin_joint(d: , l: )` on the part that turns on it, at the same place: a pin with a 45 degree head through a bore with the printer's clearance all round. `l` is the turning part's thickness at the pin. Print the pair together, standing on the bed side by side; the build says whether the gaps print open (W0683).
 
 ## Nut traps and captive nuts
 
-- `cut nut_trap(M3, side_load: +x, roof: 1.6) on b.top`: a hex pocket under `roof` of material, with a slot out to the edge toward `side_load` to slide the nut in. Without `roof` it is a pocket open on the face. A roof so deep the pocket reaches the far face is refused with one that fits (E0661); traps whose slots run through each other warn (W0656): load each from its nearer side.
-- `hardware M3x16 socket x4 at lid.screws nut: base.traps`: screws into captive nuts. Each screw needs a trap on its axis; the build says where the nut sits and warns (W0655) when the screw is too short to pass through it (with the length that does), when the trap is for another size, or (W0584) when the pocket opens toward the head. The nuts go in the bill of materials.
+- `cut nut_trap(M3, side_load: +x, roof: 1.6) on b.top`: a hex pocket under `roof` of material, with a slot out to the edge toward `side_load` to slide the nut in. Without `roof` it is a pocket open on the face. A roof so deep the pocket reaches the far face is refused with one that fits (E0691); traps whose slots run through each other warn (W0686): load each from its nearer side.
+- `hardware M3x16 socket x4 at lid.screws nut: base.traps`: screws into captive nuts. Each screw needs a trap on its axis; the build says where the nut sits and warns (W0685) when the screw is too short to pass through it (with the length that does), when the trap is for another size, or (W0584) when the pocket opens toward the head. The nuts go in the bill of materials.
 
 ## Cores
 

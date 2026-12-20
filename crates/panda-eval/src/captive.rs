@@ -94,7 +94,7 @@ pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64
     let trap_list = targets.iter().map(|(i, f)| format!("{}.{f}", ev.parts[*i].name)).collect::<Vec<_>>().join("`, `");
     let size = format!("M{}", trim(d));
     if nuts.is_empty() {
-        ev.diags.push(Diag::warning("W0655", format!("`{trap_list}` did not build or is not a nut trap, so the {what} nuts were not checked"), span).fix(format!("cut the traps with `cut nut_trap({size}, …)` or `cut hex({size} nut)`")));
+        ev.diags.push(Diag::warning("W0685", format!("`{trap_list}` did not build or is not a nut trap, so the {what} nuts were not checked"), span).fix(format!("cut the traps with `cut nut_trap({size}, …)` or `cut hex({size} nut)`")));
         return None;
     }
     let mut lines: Vec<String> = Vec::new();
@@ -124,7 +124,7 @@ pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64
             if let Some(sz) = &n.size
                 && !sz.eq_ignore_ascii_case(&size)
             {
-                ev.diags.push(Diag::warning("W0655", format!("the {what} screws go into `{}`, a trap for an {sz} nut", n.path), span).path(n.path.clone()).fix(format!("make the trap `nut_trap({size}, …)`")));
+                ev.diags.push(Diag::warning("W0685", format!("the {what} screws go into `{}`, a trap for an {sz} nut", n.path), span).path(n.path.clone()).fix(format!("make the trap `nut_trap({size}, …)`")));
             }
             // Tightening draws the nut toward the head: an open pocket facing the head lets it out.
             if let Some(o) = n.open
@@ -144,14 +144,14 @@ pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64
     }
     if unmatched > 0 {
         ev.diags.push(
-            Diag::warning("W0655", format!("{unmatched} of {total} {what} screws have no nut trap on their axis in `{trap_list}`"), span)
+            Diag::warning("W0685", format!("{unmatched} of {total} {what} screws have no nut trap on their axis in `{trap_list}`"), span)
                 .fix("put a trap under each screw, at the same points (`at` the same point set)"),
         );
     }
     if let Some((_, need, path)) = &short {
         let (dd, ll) = (trim(d), trim(*need));
         ev.diags.push(
-            Diag::warning("W0655", format!("the {what} screws at `{path}` stop short of passing through their nuts in `{trap_list}`: the thread does not take the nut's whole height"), span)
+            Diag::warning("W0685", format!("the {what} screws at `{path}` stop short of passing through their nuts in `{trap_list}`: the thread does not take the nut's whole height"), span)
                 .path(path.clone())
                 .fix(format!("use M{dd}x{ll} (`hardware M{dd}x{ll} …`)")),
         );
