@@ -166,6 +166,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("E0711", "mates of one part that cannot all hold: the later line is not applied, with how far off it is"),
     ("E0712", "parts placed by mates to each other in a ring: one must stay where it is built"),
     ("E0713", "a joint that cannot be set up: a gear, belt or cam line without the part it follows, a cam follower that does not slide, a screw without its lead"),
+    ("E0720", "a second joint line that cannot close a loop: a coupling instead of a hinge, slide or ball, a closing hinge without its point, or a part joined to itself or twice the same way"),
     ("E0644", "`cycles` or `for` on a load line is not a count of times or a time"),
     ("E0903", "`…` is not built yet"),
     ("E0904", "this … … only part of …; the rest of the outline could not be … after it"),
@@ -256,6 +257,9 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0685", "screws and the captive nuts they go into (`nut:`): a screw with no trap on its axis, a trap for another size, or a screw too short to pass through its nut"),
     ("W0710", "gears that do not mesh: the distance between their axes is not the sum of their pitch radii"),
     ("W0711", "a mechanism that locks: the driving joint cannot go through the range asked"),
+    ("W0720", "parts of a closed loop (a four-bar, a slider-crank) that run into each other or into a part that stands still over the cycle"),
+    ("W0721", "a closed loop drives one of its joints past the range written for it: it jams at its stop"),
+    ("W0722", "a closed loop that cannot be put together as built, cannot move, or is left loose by its driver"),
     ("W0644", "a sharp inside corner where a loaded part's section steps concentrates stress (Kt): the fillet that brings it down"),
     // Added with the stable-references work.
     ("E0750", "a fit that cannot be used: an unknown fit class, or a fit on a screw hole, head or flat, or with a `print:` shape"),

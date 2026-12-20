@@ -207,7 +207,9 @@ pub(crate) fn gravity_torque(j: &Joint, m: f64, com: Vec3, deg: f64, g: Vec3) ->
 pub(crate) fn balance_facts(cx: &Cx) -> Vec<String> {
     let mut out = Vec::new();
     let g = v3(0.0, 0.0, -panda_lang::units::G_MM);
-    for j in cx.model.joints.iter().filter(|j| j.kind == JointKind::Hinge) {
+    // Parts on a closed loop move as the loop does, not one joint at a time.
+    let looped = crate::loops::looped(cx.model);
+    for j in cx.model.joints.iter().filter(|j| j.kind == JointKind::Hinge && !looped.contains(&j.part)) {
         let set = moving_set(cx, j);
         let Some((m, com, inertia)) = group_inertia(cx, &set) else { continue };
         let r = com - j.point;

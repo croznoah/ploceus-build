@@ -221,7 +221,7 @@ impl JointSpec {
         self.friction = Some((mu, radius));
         self
     }
-    fn is_coupling(&self) -> bool {
+    pub fn is_coupling(&self) -> bool {
         matches!(self.kind, JointKind::Gear { .. } | JointKind::Belt { .. } | JointKind::Coupled { .. } | JointKind::Cam { .. })
     }
     fn axis(&self) -> Option<Vec3> {

@@ -89,10 +89,23 @@ fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<usize>, Vec<S
         };
         mech.add_joint(JointSpec::coupled(&format!("{} follows {leader}", j.part), index[l], index[k], r, 0.0));
     }
+    // A part's second joint line closes a loop: its parts move together, none is held.
+    let looped = crate::loops::looped(cx.model);
+    for c in &cx.model.loop_joints {
+        let Some(b) = joints.iter().position(|x| x.part == c.part) else { continue };
+        let a = c.parent.as_ref().and_then(|p| joints.iter().position(|x| &x.part == p)).map(|p| link_of[p]);
+        let name = format!("{} on {}", c.part, c.parent.as_deref().unwrap_or("the frame"));
+        let spec = match c.kind {
+            JointKind::Slide => JointSpec::prismatic(&name, a, link_of[b], c.point, c.axis),
+            JointKind::Ball => JointSpec::ball(&name, a, link_of[b], c.point),
+            _ => JointSpec::revolute(&name, a, link_of[b], c.point, c.axis),
+        };
+        mech.add_joint(spec);
+    }
     let mut held = Vec::new();
     if let Some(d) = drive {
         for (k, j) in joints.iter().enumerate() {
-            if k == d || j.follows.is_some() {
+            if k == d || j.follows.is_some() || (looped.contains(&j.part) && looped.contains(&joints[d].part)) {
                 continue;
             }
             mech.add_joint(JointSpec::coupled(&format!("{} held", j.part), index[d], index[k], 0.0, 0.0));

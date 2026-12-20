@@ -60,6 +60,7 @@ mod snaps;
 mod screwpins;
 mod hover;
 mod plugturn;
+mod loops;
 pub mod sim;
 pub mod physics;
 
@@ -88,6 +89,9 @@ pub struct Model {
     pub elapsed_ms: f64,
     /// Joints from `assembly` blocks: how parts move.
     pub joints: Vec<motion::Joint>,
+    /// Joints that close kinematic loops: a part's second joint line (`coupler hinge +z at {…}
+    /// on rocker`), joining it to a second part.
+    pub loop_joints: Vec<motion::Joint>,
     /// Parts made, hardware bought, reference parts.
     pub bom: Vec<hardware::BomLine>,
     /// The files the design uses and includes besides its own: problems in them have spans
@@ -387,6 +391,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         diags: Vec::new(),
         elapsed_ms: 0.0,
         joints: Vec::new(),
+        loop_joints: Vec::new(),
         bom: Vec::new(),
         sources: plan.sources.clone(),
         part_files: Vec::new(),
@@ -475,7 +480,14 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     validate::parts(ev, file);
     let (pairs, clashes) = overlaps(ev, file);
     let joints = scoped(ev, file, &units, motion::joints);
-    let (moving, snapped) = motion::check(ev, file, model, &joints);
+    // A part's second joint line closes a loop: the loop's parts are traced together.
+    let (joints, closing) = loops::split(joints);
+    let found = loops::find(ev, file, &joints, closing);
+    let on_loops = loops::members(&found);
+    let free: Vec<motion::Joint> = joints.iter().filter(|j| !on_loops.contains(&j.part)).cloned().collect();
+    let (moving, snapped) = motion::check(ev, file, model, &free);
+    let moving = moving + loops::check(ev, file, model, &joints, &found);
+    model.loop_joints = found.iter().flat_map(|l| l.closing.iter().cloned()).collect();
     model.notes.extend(motion::locked(ev, file, &snapped));
     let hooks = snaps::facts(ev, file, model);
     model.notes.extend(hooks);
