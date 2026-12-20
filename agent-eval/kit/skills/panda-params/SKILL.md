@@ -77,7 +77,7 @@ Write items in this order: `design`, `printer`, `param`, `let`, `part`, then loa
 
 `variant small { width: 40, wall: 1.6 }`: the design with those params changed (values may use the design's: `width: width * 2`). Every build builds and checks each variant with the design; the digest's `variants` block gives each one's sizes, its failed checks and the problems the design itself does not have. A name that is not a param, or a value outside its range, is an error on the variant's line.
 
-## Loads and supports (for the simulations)
+## Loads, supports and strength checks
 
 ```
 fixed bracket.plate.side(-y)                 // faces held still (several: a, b)
@@ -87,9 +87,28 @@ pressure 0.2 MPa on tank.cavity.walls        // pushes into the faces
 torque 2 N*m on shaft.end around +z          // axis: the face's normal if left out
 gravity                                      // the made parts' own weight (`gravity toward -y`)
 loadcase lean { load 150 N on bracket.arm.side(+z) }
+load 5 N at clip.tip cycles: 10000 for: 1 year   // comes and goes; stays on (fatigue, creep)
 ```
 
-Faces are named as anywhere else (`part.feature.face`; `part.feature` is all its faces); a point `{x, y, z}` is put on the nearest part's surface. `fixed` and `gravity` lines outside a `loadcase` hold in every case; other lines outside one make the case `main`. The digest's `loads` block lists each case with each load's point or face area, its direction and what the loads add up to. Nothing is solved yet: they are recorded for the simulations.
+Faces are named as anywhere else (`part.feature.face`; `part.feature` is all its faces); a point `{x, y, z}` is put on the nearest part's surface. `fixed` and `gravity` lines outside a `loadcase` hold in every case; other lines outside one make the case `main`. The digest's `loads` block lists each case with each load's point or face area, its direction and what the loads add up to.
+
+Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety factor, which model answered (a beam, plate or pressure vessel found from the shape, in milliseconds; or FEA), its assumptions and the print orientation it read; a `stress concentration:` note or W0644 names a sharp inside corner where the section steps and the fillet that brings it down. Strength depends on how it is printed: `part hook print: -z { … }` says which side is down (default: its largest flat face), and pulling across the layers is weaker.
+
+```
+check deflection(bracket, at: bracket.lip.top) <= 1 mm
+check stress(bracket) <= bracket.material.yield / 2
+check safety_factor(bracket, case: lean) >= 2      // one case; otherwise the worst
+check buckling(post) >= 3
+check fatigue(clip, cycles: 10000) >= 1             // or `cycles:` on the load line
+check creep(shelf, for: 1 year) <= 2 mm             // or `for:` on the load line; `temp: 40 degC`
+check snap_strain(lid.clip) <= 0.02                 // a snap_hook as it passes its catch
+check hinge_strain(box.hinge, angle: 180 deg) <= 0.05
+check pullout(lid.screws) >= 200 N                  // the hardware line's screws or inserts
+check strip_torque(lid.screws) >= 0.5 N*m
+check bearing(strap.holes, load: 300 N, toward: +x) >= 2
+```
+
+Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, inside the build's 2 s budget, and is cached (the next build with the same shape and loads is instant); `fine: true` on a check asks for a fine run. A failed check carries a fix line.
 
 ## Parameters
 

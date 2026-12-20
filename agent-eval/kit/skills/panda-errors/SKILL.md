@@ -55,6 +55,7 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | W0620 | a made part larger than the printer's bed as it lies when printed | turn it with `print:`, split it, or a larger printer |
 | E0630, E0631 | a `variant` sets a name that is not a param (or is a `let`); two variants with one name | set params only; the error is on the variant's line. A variant value outside the range is E0401 |
 | E0640–E0643, W0640 | a load line with the wrong kind of amount (a pressure in `load`), a face the part does not have left, a point far from every part, a direction that is not one, a load case named twice (or `main`, the name of the lines outside any `loadcase`), two `gravity` lines in one case; loads with nothing `fixed` | follow the fix line; faces are named as anywhere else, and the error says which way each points |
+| E0644, W0644 | `cycles` that is not a count or `for` that is not a time on a load line; a sharp inside corner where a loaded part's section steps, raising the stress by Kt | `cycles: 10000`, `for: 1 year`; add the fillet line the fix gives as the part's last line |
 | E0505 | `pocket` without `on` | pockets are cut into a face |
 | E0507 | cut without depth | add `depth:`, `through` or `through wall` |
 | E0509 | add without height | add `h:` or `up_to <face>` |

@@ -166,6 +166,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("E0711", "mates of one part that cannot all hold: the later line is not applied, with how far off it is"),
     ("E0712", "parts placed by mates to each other in a ring: one must stay where it is built"),
     ("E0713", "a joint that cannot be set up: a gear, belt or cam line without the part it follows, a cam follower that does not slide, a screw without its lead"),
+    ("E0644", "`cycles` or `for` on a load line is not a count of times or a time"),
     ("E0903", "`…` is not built yet"),
     ("E0904", "this … … only part of …; the rest of the outline could not be … after it"),
     ("E0905", "a cone with a pointed tip (diameter 0) is not built yet"),
@@ -246,6 +247,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0685", "screws and the captive nuts they go into (`nut:`): a screw with no trap on its axis, a trap for another size, or a screw too short to pass through its nut"),
     ("W0710", "gears that do not mesh: the distance between their axes is not the sum of their pitch radii"),
     ("W0711", "a mechanism that locks: the driving joint cannot go through the range asked"),
+    ("W0644", "a sharp inside corner where a loaded part's section steps concentrates stress (Kt): the fillet that brings it down"),
     // Added with the stable-references work.
     ("E0545", "a face a feature is placed on was split by a later feature: pick one of its pieces"),
     // Added with the freeform work (walls of their own, blends between bodies, loft rails).
@@ -278,6 +280,17 @@ pub const CODES: &[(&str, &str)] = &[
     ("C0106", "seated: two parts or features touch over an area without overlapping"),
     ("C0107", "latched: a snap hook's catch is engaged behind what it holds"),
     ("C0217", "clearance: the smallest gap between faces that face each other, leaving out where the parts touch"),
+    ("C0301", "deflection: how far a part moves under its load cases (reduced model or FEA)"),
+    ("C0302", "stress: the peak stress under the load cases"),
+    ("C0303", "safety_factor: strength (as printed) over the peak stress"),
+    ("C0304", "buckling: the load factor at which a part in compression buckles"),
+    ("C0305", "fatigue: the stress amplitude the material allows for N cycles over the one it gets"),
+    ("C0306", "creep: deflection after a load stays on for a time"),
+    ("C0307", "snap_strain: the strain at a snap hook's root as it passes its catch"),
+    ("C0308", "hinge_strain: the strain in a living hinge folded by an angle"),
+    ("C0309", "pullout: the force that pulls the screws or inserts of a hardware line out of the plastic"),
+    ("C0310", "strip_torque: the torque that strips a screw's thread in the plastic"),
+    ("C0311", "bearing: the safety factor of a bolted plate (bearing, shear-out, net tension)"),
     ("C0999", "a check whose measure has no code of its own yet"),
     // Facts: what the build measured, found or simulated.
     ("N0100", "checked: what the build tested, and what it did not"),
@@ -310,6 +323,8 @@ pub const CODES: &[(&str, &str)] = &[
     ("N0653", "flexures: a flexure blade's stiffness, force and strain"),
     ("N0654", "infill: a lattice or gyroid core's fill, the part's printed volume and weight"),
     ("N0655", "comes apart: parts that separate in two straight moves (slid, then lifted or dropped)"),
+    ("N0600", "structural: a loaded part's deflection, stress and safety factor in a load case, the tier that answered and its assumptions"),
+    ("N0601", "stress concentration: a step in a loaded part's section, its Kt and the fillet that brings it down"),
     ("N0999", "a fact without a code of its own yet"),
 ];
 

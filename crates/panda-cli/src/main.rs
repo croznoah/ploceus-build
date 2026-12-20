@@ -93,7 +93,7 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
     if args.first().is_some_and(|a|a=="render") && args.iter().any(|a|a=="--studio"){
         args.extend(["--style".into(),"studio".into()]);
     }
-    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--allow-invalid] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|mechanisms|cli|codes|colours|features]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
+    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--allow-invalid] [--json] [--sim fine]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|mechanisms|cli|codes|colours|features]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
     if args.first().is_some_and(|a| a == "docs") {
         let topic = args.get(1).map(String::as_str).unwrap_or("all");
         if topic == "codes" || topic == "code" {
@@ -190,6 +190,10 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
             ExitCode::SUCCESS
         }
         "build" => {
+            // `--sim fine`: every structural check runs fine FEA (slow; cached like the rest).
+            if args.windows(2).any(|w| w[0] == "--sim" && w[1] == "fine") {
+                panda_eval::sim::set_fine(true);
+            }
             let mut model = panda_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
             if !args.iter().any(|a| a == "--set") {
                 history::after_build(path, &src, &mut model);
@@ -670,6 +674,7 @@ ASSEMBLY & HARDWARE
     const CHECKS: &str = "\
 CHECKS & REQUIREMENTS
   check single_solid(box, lid)
+  check stress(bracket) <= bracket.material.yield / 2   (needs `load`/`fixed` lines; also deflection(p, at: …), safety_factor, buckling, fatigue(p, cycles: N), creep(p, for: 1 year), snap_strain(p.hook), hinge_strain(p.f, angle: …), pullout(p.screws), strip_torque, bearing(p.holes, load: …, toward: …); `case: name`, `fine: true`)
   check min_wall(box) >= 1.6
   check fits_bed(box, lid, bed: size(220, 220, 250))
   check gap(motor.shaft, bracket) >= 1.0          // supports part.feature selectors

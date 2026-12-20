@@ -1,0 +1,21 @@
+design cantilever_hook "A coat hook: an 80 mm arm out of a wall plate with a lip at its tip, 5 N hanging on the lip"
+
+// Closed form (the test checks it): a cantilever 80 mm from the plate, 10 wide and 4 thick, printed
+// flat so the arm runs along the layers (PLA, E 3000 MPa): tip deflection F L³ / 3 E I = 5.33 mm
+// (plus 0.01 mm shear), root stress M c / I = 15 MPa.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA }
+
+part hook print: -z {
+  plate = box(4, 30, h: 30)
+  arm = add box(10, 4, h: 80) on plate.side(+x) at {z: 15}
+  lip = add box(10, 3, h: 6) on arm.side(+z) at {x: 82.5}
+}
+
+fixed hook.plate.side(-x)
+load 5 N at hook.arm.top toward -z
+
+check deflection(hook, at: hook.arm.top) <= 8 mm
+check stress(hook) <= hook.material.yield / 2
+check safety_factor(hook) >= 2
+check creep(hook, for: 1 year) <= 15 mm

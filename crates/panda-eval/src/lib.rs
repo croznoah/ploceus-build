@@ -59,6 +59,7 @@ mod snaps;
 mod screwpins;
 mod hover;
 mod plugturn;
+pub mod sim;
 
 use panda_geom::{Frame, Vec3};
 use panda_kernel::{Body, FacePlace};
@@ -311,6 +312,11 @@ pub(crate) struct Ev {
     pub final_keys: Vec<Option<cache::Key>>,
     /// The values and placement each included unit was built with.
     pub unit_built: HashMap<usize, (Vec<String>, Option<Frame>)>,
+    /// Structural checks waiting for the loads (`sim`).
+    pub sim_checks: Vec<sim::Deferred>,
+    /// Building a variant: automatic FEA is the design's alone (its 2 s budget), variants read
+    /// the reduced models and the FEA cache.
+    pub sim_variant: bool,
 }
 
 pub fn evaluate(src: &str) -> Model {
@@ -364,6 +370,8 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         part_unit: Vec::new(),
         final_keys: Vec::new(),
         unit_built: HashMap::new(),
+        sim_checks: Vec::new(),
+        sim_variant: variant.is_some(),
     };
     let mut model = Model {
         design: None,
@@ -504,7 +512,10 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     if let_go > 0 {
         checked.push(format!("{let_go} part{} let go where modelled (held parts with what rests on them, dropped reference parts)", if let_go == 1 { "" } else { "s" }));
     }
-    let mut not = vec!["strength", "overhangs and supports (the slicer's job)", "whether it does its job (write measurable needs as `check` lines; render it and look)"];
+    // Strength: solved for the load cases written (`sim`), not for loads nobody wrote.
+    let loaded = file.items.iter().any(|i| matches!(i, Item::Loads { .. }));
+    let strength = if loaded { "strength beyond the load cases written" } else { "strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them)" };
+    let mut not = vec![strength, "overhangs and supports (the slicer's job)", "whether it does its job (write measurable needs as `check` lines; render it and look)"];
     if !has_ref {
         not.insert(0, "fit to anything not modelled (add the phone, board or shaft as a `reference` part)");
     }
@@ -682,6 +693,8 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     let (cases, load_diags) = loads::read(ev, file);
     ev.diags.extend(load_diags);
     model.loads = cases;
+    // The structural simulations read the loads: the checks that waited for them, and facts.
+    sim::run(ev, file, model);
     if ev.parts.iter().any(|p| p.body.is_some() && !p.reference) {
         model.notes.push(model.printer.summary());
     }
@@ -2257,6 +2270,9 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             Item::Sketch { name, lines, .. } => sketch::solve(ev, name, lines, model),
             Item::Check { expr, .. } | Item::Require { expr, .. } => {
                 let r = ev.check(expr);
+                if sim::is_sim_check(expr) {
+                    ev.sim_checks.push(sim::Deferred { index: model.checks.len(), expr: expr.clone(), vars: ev.vars.clone() });
+                }
                 model.checks.push(r);
             }
             Item::Include { span, path, .. } => match unit.children.get(&span.start) {

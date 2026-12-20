@@ -90,7 +90,8 @@ pub fn hours_fmt(h: f64) -> String {
     } else if h >= 24.0 * 365.0 * 1000.0 {
         "over 1000 years".into()
     } else if h >= 24.0 * 365.0 {
-        format!("{} years", g(h / (24.0 * 365.0)))
+        let y = g(h / (24.0 * 365.0));
+        format!("{y} year{}", if y == "1" { "" } else { "s" })
     } else if h >= 48.0 {
         format!("{} days", g(h / 24.0))
     } else if h >= 1.0 {

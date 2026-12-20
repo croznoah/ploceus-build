@@ -1,0 +1,853 @@
+//! Structural simulation in the build: the solvers of `panda_sim` read the design's load cases
+//! (`load`, `pressure`, `fixed`, `gravity`, `loadcase`) and answer `check` lines and digest
+//! facts.
+//!
+//! Tiers (the agreed simulation design):
+//! - reduced models found from the geometry (a cantilever or fixed-fixed beam cut into
+//!   sections, a plate held round its edge, a pressure vessel) run on every build, for every
+//!   loaded part, in milliseconds: the `structural:` notes;
+//! - FEA runs when a check reads a part that is not a clean reduced case, or whose reduced
+//!   answer is within 30% of the check's limit, within the build's 2 s budget, cached by
+//!   everything it reads (`sim::fea`);
+//! - fine FEA and FEA buckling run on request: `fine: true` on a check, or `panda build
+//!   --sim fine`.
+//!
+//! Every answer says which tier gave it, its assumptions, and what was skipped.
+//!
+//! Checks: `deflection(part, at: …)`, `stress(part)`, `safety_factor(part)`, `buckling(part)`,
+//! `fatigue(part, cycles: N)`, `creep(part, at: …, for: 1 year)`, and for details:
+//! `snap_strain(part.hook)`, `hinge_strain(part.hinge, angle: 180 deg)`,
+//! `pullout(part.screws)`, `strip_torque(part.screws)`, `bearing(part.holes, load: 200 N,
+//! toward: +x)`. Each takes `case: name` to read one load case (otherwise the worst).
+
+mod beam;
+mod details;
+pub mod fea;
+pub(crate) mod mat;
+mod section;
+mod shapes;
+
+use crate::loads::LoadCase;
+use crate::value::{PartRef, Value};
+use crate::{CheckReport, Ev, Model};
+use mat::SimMat;
+use panda_geom::{Vec3, v3};
+use panda_lang::ast::{Arg, BinOp, Expr, ExprKind, File, Item};
+use panda_lang::diag::{Diag, Span};
+use panda_lang::units::{Dim, show, trim};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::HashMap;
+use std::time::Duration;
+
+/// The measures checks can use here.
+pub(crate) const MEASURES: &[&str] = &["deflection", "stress", "safety_factor", "buckling", "fatigue", "creep", "snap_strain", "hinge_strain", "pullout", "strip_torque", "bearing"];
+
+/// The build's FEA budget (all automatic FEA runs together).
+const BUDGET: Duration = Duration::from_secs(2);
+/// The least share of the budget one FEA run gets (when that much is left).
+const MIN_SHARE: Duration = Duration::from_millis(600);
+/// A fine run, on request.
+const FINE_BUDGET: Duration = Duration::from_secs(20);
+/// The reduced answer is "near" a check's limit within this fraction of it.
+const NEAR: f64 = 0.3;
+
+static FINE: AtomicBool = AtomicBool::new(false);
+
+/// Make every structural check in this process ask for the fine tier (`panda build --sim fine`).
+pub fn set_fine(on: bool) {
+    FINE.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn g(x: f64) -> String {
+    if !x.is_finite() {
+        return if x > 0.0 { "unbounded".into() } else { "-unbounded".into() };
+    }
+    let a = x.abs();
+    let r = if a >= 100.0 {
+        x.round()
+    } else if a >= 10.0 {
+        (x * 10.0).round() / 10.0
+    } else if a >= 1.0 {
+        (x * 100.0).round() / 100.0
+    } else {
+        let digits = (-(a.max(1e-12).log10().floor()) as i32 + 2).min(9);
+        let k = 10f64.powi(digits);
+        (x * k).round() / k
+    };
+    if a < 1.0 && a > 0.0 {
+        let s = format!("{r:.9}");
+        let s = s.trim_end_matches('0').trim_end_matches('.');
+        return s.to_string();
+    }
+    trim(r)
+}
+
+pub(crate) fn fmt_pt(p: Vec3) -> String {
+    crate::checks::pt(p)
+}
+
+/// How a tier answers a point asked about.
+#[derive(Clone, Debug)]
+pub(crate) enum Probe {
+    /// The beam's centreline deflection by distance along it.
+    Beam { origin: Vec3, e: Vec3, profile: Vec<(f64, Vec3)> },
+    /// Displacements FEA worked out at the points asked about.
+    Points(Vec<(Vec3, Vec3)>),
+    /// Only the peak is known.
+    Max,
+}
+
+/// An inside corner at a step in a beam's section (7.S5).
+#[derive(Clone, Debug)]
+pub(crate) struct Corner {
+    pub at: Vec3,
+    #[allow(dead_code)]
+    pub s: f64,
+    pub big: f64,
+    pub small: f64,
+    pub r: f64,
+    pub sharp: bool,
+    pub kt: f64,
+    pub at_least: bool,
+    pub nominal: f64,
+    pub shoulder: Option<String>,
+    pub member: Option<String>,
+    /// The fillet radius that brings Kt down, and the Kt it gives.
+    pub fix_r: Option<(f64, f64)>,
+}
+
+/// What one tier says about one part under one load case.
+#[derive(Clone, Debug)]
+pub(crate) struct Answer {
+    /// Which tier and model: "reduced: cantilever beam …", "FEA: 4,210 quadratic tets".
+    pub tier: String,
+    pub fea: bool,
+    pub max_defl: f64,
+    pub defl_at: Vec3,
+    pub defl_dir: Vec3,
+    /// Peak stress (MPa): bending + axial for a beam, von Mises for FEA.
+    pub stress: f64,
+    pub stress_at: Vec3,
+    /// The direction the peak stress pulls along (for the printed strength there).
+    pub stress_dir: Vec3,
+    pub layer_tension: Option<(f64, Vec3)>,
+    pub safety: f64,
+    pub safety_why: String,
+    pub assumptions: Vec<String>,
+    pub notes: Vec<String>,
+    pub probe: Probe,
+    pub buckling: Option<(f64, String)>,
+    pub corners: Vec<Corner>,
+}
+
+impl Answer {
+    /// Deflection at `p` (mm), and whether it is the peak instead (the tier knows no more).
+    fn deflection_at(&self, p: Vec3) -> (f64, bool) {
+        match &self.probe {
+            Probe::Beam { origin, e, profile } => {
+                let s = (p - *origin).dot(*e);
+                let k = profile.iter().position(|(x, _)| *x >= s).unwrap_or(profile.len() - 1);
+                if k == 0 {
+                    return (profile[0].1.length(), false);
+                }
+                let (a, b) = (profile[k - 1], profile[k]);
+                let t = ((s - a.0) / (b.0 - a.0).max(1e-12)).clamp(0.0, 1.0);
+                ((a.1 + (b.1 - a.1) * t).length(), false)
+            }
+            Probe::Points(ps) => match ps.iter().find(|(q, _)| (*q - p).length() < 1e-6) {
+                Some((_, d)) => (d.length(), false),
+                None => (self.max_defl, true),
+            },
+            Probe::Max => (self.max_defl, true),
+        }
+    }
+}
+
+/// The state of one build's simulations.
+pub(crate) struct Sim {
+    mats: HashMap<usize, Result<SimMat, String>>,
+    meshes: HashMap<usize, panda_kernel::Mesh>,
+    reduced: HashMap<(usize, String), Result<Answer, String>>,
+    fea: HashMap<String, Result<Answer, String>>,
+    fea_left: Duration,
+    fea_used_by: Vec<String>,
+    /// For each case: cycles and time on its load lines.
+    case_extra: HashMap<String, (Option<f64>, Option<f64>)>,
+    variant: bool,
+    /// The design's `hardware` lines.
+    hardware: Vec<Item>,
+    /// Every point any check asks about on each part (`at:`), so one FEA run per part and case
+    /// answers all its checks.
+    probes: HashMap<usize, Vec<Vec3>>,
+    /// FEA runs the checks still to come may ask for (part × case, not yet run): the budget left
+    /// is shared among them, so the first does not starve the rest.
+    pending: usize,
+    pub diags: Vec<Diag>,
+}
+
+impl Sim {
+    fn new(file: &File, ev: &Ev, cases: &[LoadCase]) -> Sim {
+        let mut s = Sim { mats: HashMap::new(), meshes: HashMap::new(), reduced: HashMap::new(), fea: HashMap::new(), fea_left: BUDGET, fea_used_by: Vec::new(), case_extra: HashMap::new(), variant: ev.sim_variant, hardware: file.items.iter().filter(|i| matches!(i, Item::Hardware { .. })).cloned().collect(), probes: HashMap::new(), pending: 1, diags: Vec::new() };
+        // `cycles:` and `for:` on load lines, by the case each line is in.
+        let mut lines: Vec<(Span, &panda_lang::ast::LoadLine)> = Vec::new();
+        for it in &file.items {
+            if let Item::Loads { lines: ls, .. } = it {
+                for l in ls {
+                    lines.push((l.span, l));
+                }
+            }
+        }
+        for c in cases {
+            let (mut cyc, mut hours) = (None, None);
+            for ld in &c.loads {
+                let Some((_, l)) = lines.iter().find(|(sp, _)| *sp == ld.span) else { continue };
+                for cl in &l.clauses {
+                    let Some(v) = &cl.value else { continue };
+                    match cl.kw.name.as_str() {
+                        "cycles" => match ev.eval(v, None, false) {
+                            Ok(Value::Num(x, d)) if d.is_none_or(|d| d.is_none()) && x >= 1.0 => cyc = Some(cyc.map_or(x, |c: f64| c.max(x))),
+                            Ok(o) => s.diags.push(Diag::error("E0644", format!("`cycles` is how many times the load comes and goes, a number of at least 1, got {}", o.describe()), v.span).fix("e.g. `cycles: 10000`")),
+                            Err(_) => {}
+                        },
+                        "for" => match ev.eval(v, None, false) {
+                            Ok(Value::Num(x, Some(d))) if d == Dim::TIME && x > 0.0 => hours = Some(hours.map_or(x / 3600.0, |h: f64| h.max(x / 3600.0))),
+                            Ok(o) => s.diags.push(Diag::error("E0644", format!("`for` is how long the load stays on, a time, got {}", o.describe()), v.span).fix("e.g. `for: 1 year`, `for: 500 h`")),
+                            Err(_) => {}
+                        },
+                        _ => {}
+                    }
+                }
+            }
+            s.case_extra.insert(c.name.clone(), (cyc, hours));
+        }
+        s
+    }
+
+    fn mat(&mut self, ev: &Ev, i: usize) -> Result<SimMat, String> {
+        if !self.mats.contains_key(&i) {
+            let m = mat::of(&ev.parts[i], &crate::printer::current());
+            self.mats.insert(i, m);
+        }
+        self.mats[&i].clone()
+    }
+
+    fn mesh(&mut self, ev: &Ev, i: usize) -> Option<&panda_kernel::Mesh> {
+        if !self.meshes.contains_key(&i) {
+            let b = ev.parts.get(i)?.body.as_ref()?;
+            self.meshes.insert(i, panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.05, max_angle: 0.35 }));
+        }
+        self.meshes.get(&i)
+    }
+
+    /// The reduced answer, or why the part is not a clean beam, plate or vessel.
+    fn reduced(&mut self, ev: &Ev, i: usize, case: &LoadCase) -> Result<Answer, String> {
+        let key = (i, case.name.clone());
+        if let Some(r) = self.reduced.get(&key) {
+            return r.clone();
+        }
+        let r = (|| {
+            let m = self.mat(ev, i)?;
+            let pm = &ev.parts[i];
+            let body = pm.body.clone().ok_or_else(|| format!("`{}` did not build", pm.name))?;
+            let mesh = self.mesh(ev, i).ok_or("no mesh")?.clone();
+            let b = beam::solve(pm, &body, &mesh, case, &m);
+            if b.is_ok() {
+                return b;
+            }
+            if let Ok(a) = shapes::vessel(pm, &body, case, &m) {
+                return Ok(a);
+            }
+            if let Ok(a) = shapes::plate(pm, &body, &mesh, case, &m) {
+                return Ok(a);
+            }
+            Err(format!("not a clean beam, plate or pressure vessel ({})", b.err().unwrap_or_default()))
+        })();
+        self.reduced.insert(key, r.clone());
+        r
+    }
+
+    /// The FEA answer within the budget (or the fine one), cached.
+    fn fea(&mut self, ev: &Ev, i: usize, case: &LoadCase, probes: &[Vec3], fine: bool, buckling: bool) -> Result<Answer, String> {
+        // One run per part, case and effort answers every check on the part: it is asked about
+        // all the points any check names (gathered before the checks run).
+        let mut all: Vec<Vec3> = self.probes.get(&i).cloned().unwrap_or_default();
+        for p in probes {
+            if !all.iter().any(|q| (*q - *p).length() < 1e-9) {
+                all.push(*p);
+            }
+        }
+        let probes = &all[..];
+        let key = format!("{i} {} {fine} {buckling}", case.name);
+        if let Some(r) = self.fea.get(&key) {
+            return r.clone();
+        }
+        // A fair share of what is left, but never so little a run cannot finish its first mesh.
+        let budget = if fine { FINE_BUDGET } else { (self.fea_left / self.pending.max(1) as u32).max(self.fea_left.min(MIN_SHARE)) };
+        let r = if budget < Duration::from_millis(150) && !self.variant {
+            Err(format!("the build's {} s simulation budget was used by FEA of {}; ask for it with `fine: true` on the check, or build with `--sim fine`", trim(BUDGET.as_secs_f64()), self.fea_used_by.join(", ")))
+        } else {
+            let m = self.mat(ev, i)?;
+            let pm = &ev.parts[i];
+            let body = pm.body.clone().ok_or_else(|| format!("`{}` did not build", pm.name))?;
+            let t0 = std::time::Instant::now();
+            let cache_only = self.variant && !fine;
+            let out = fea::run(pm, &body, case, &m, probes, fea::Effort { budget, fine, buckling, cache_only });
+            let out = match out {
+                Err(e) if e == fea::NOT_CACHED => Err("variants answer with the reduced models (the build's FEA budget is the design's); make the variant's values the design's to run FEA on it, or ask with `fine: true`".to_string()),
+                o => o,
+            };
+            if !fine && out.as_ref().is_ok_and(|o| !o.cached) {
+                self.fea_left = self.fea_left.saturating_sub(t0.elapsed());
+                self.fea_used_by.push(format!("`{}` (case {})", pm.name, case.name));
+            }
+            out.map(|o| fea::answer(&o, &m))
+        };
+        self.fea.insert(key, r.clone());
+        r
+    }
+}
+
+/// Whether a check line is one of these measures (it waits for the loads).
+pub(crate) fn is_sim_check(e: &Expr) -> bool {
+    let call = match &e.kind {
+        ExprKind::Binary { lhs, .. } => &lhs.kind,
+        k => k,
+    };
+    matches!(call, ExprKind::Call { callee, .. } if matches!(&callee.kind, ExprKind::Name(n) if MEASURES.contains(&n.as_str())))
+}
+
+/// The part a whole-part structural check reads (`stress(arm)`, not `snap_strain(lid.clip)`).
+fn structural_part(ev: &Ev, e: &Expr) -> Option<usize> {
+    let ExprKind::Binary { lhs, .. } = &e.kind else { return None };
+    let ExprKind::Call { args, .. } = &lhs.kind else { return None };
+    let ExprKind::Name(p) = &args.iter().find(|a| a.name.is_none())?.value.kind else { return None };
+    ev.part_index.get(p).copied()
+}
+
+/// The part and point a `deflection(part, at: …)` or `creep(part, at: …)` check asks about.
+fn probe_of(ev: &Ev, e: &Expr) -> Option<(usize, Vec3)> {
+    let ExprKind::Binary { lhs, .. } = &e.kind else { return None };
+    let ExprKind::Call { args, .. } = &lhs.kind else { return None };
+    let at = named(args, "at")?;
+    let ExprKind::Name(p) = &args.iter().find(|a| a.name.is_none())?.value.kind else { return None };
+    let i = *ev.part_index.get(p)?;
+    Some((i, point_of(ev, at).ok()?))
+}
+
+/// A check line waiting for the loads: where its report is, the line, and the values it is
+/// read with.
+pub(crate) struct Deferred {
+    pub index: usize,
+    pub expr: Expr,
+    pub vars: HashMap<String, Value>,
+}
+
+/// Run the simulations once the parts are built and the loads read: the checks that wait for
+/// them, the `structural:` facts, and the stress-concentration warnings.
+pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
+    let deferred = std::mem::take(&mut ev.sim_checks);
+    let cases = model.loads.clone();
+    if deferred.is_empty() && cases.is_empty() {
+        return;
+    }
+    let mut sim = Sim::new(file, ev, &cases);
+    let saved = ev.vars.clone();
+    for d in &deferred {
+        ev.vars = d.vars.clone();
+        if let Some((i, p)) = probe_of(ev, &d.expr) {
+            let v = sim.probes.entry(i).or_default();
+            if !v.iter().any(|q| (*q - p).length() < 1e-9) {
+                v.push(p);
+            }
+        }
+    }
+    let parts_of: Vec<Option<usize>> = deferred.iter().map(|d| structural_part(ev, &d.expr)).collect();
+    for (k, d) in deferred.into_iter().enumerate() {
+        // The (part, case) pairs the checks from here on may need FEA for, not run yet.
+        let mut todo: Vec<(usize, String)> = Vec::new();
+        for i in parts_of[k..].iter().flatten() {
+            let name = &ev.parts[*i].name;
+            for c in &cases {
+                let loads = c.loads.iter().any(|l| &l.part == name) || c.gravity.as_ref().is_some_and(|gv| gv.parts.iter().any(|x| &x.0 == name));
+                let ran = sim.fea.keys().any(|key| key.starts_with(&format!("{i} {} ", c.name)));
+                if loads && c.supports.iter().any(|s| &s.part == name) && !ran && !todo.contains(&(*i, c.name.clone())) {
+                    todo.push((*i, c.name.clone()));
+                }
+            }
+        }
+        sim.pending = todo.len().max(1);
+        ev.vars = d.vars;
+        let r = check(ev, &mut sim, &cases, &d.expr);
+        if let Some(slot) = model.checks.get_mut(d.index) {
+            *slot = r;
+        }
+    }
+    ev.vars = saved;
+    // Facts: every loaded, held part in every case, by the reduced model (and FEA when a check
+    // ran it).
+    let spans = crate::checks::part_spans(file);
+    let mut warned: Vec<String> = Vec::new();
+    for c in &cases {
+        let mut parts: Vec<String> = c.loads.iter().map(|l| l.part.clone()).collect();
+        if let Some(gv) = &c.gravity {
+            parts.extend(gv.parts.iter().map(|p| p.0.clone()));
+        }
+        parts.dedup();
+        let mut seen = Vec::new();
+        for p in parts {
+            if seen.contains(&p) || !c.supports.iter().any(|s| s.part == p) {
+                continue;
+            }
+            seen.push(p.clone());
+            let Some(&i) = ev.part_index.get(&p) else { continue };
+            if ev.parts.get(i).is_none_or(|pm| pm.body.is_none()) {
+                continue;
+            }
+            let red = sim.reduced(ev, i, c);
+            // The FEA a check ran on it (the same every build: a fine run before a coarse one,
+            // a plain solve before a buckling one).
+            let ran: Option<Answer> = [("true", "false"), ("false", "false"), ("true", "true"), ("false", "true")].iter().find_map(|(fine, buck)| sim.fea.get(&format!("{i} {} {fine} {buck}", c.name)).and_then(|v| v.clone().ok()));
+            let m = sim.mat(ev, i);
+            let lies = m.as_ref().map(|m| format!("; {} {}", m.name, m.lies)).unwrap_or_default();
+            let text = match (&red, &ran) {
+                (_, Some(f)) => format!("structural: `{p}` case {}, {}: {}{lies}{}", c.name, f.tier, facts(f), match &red {
+                    Ok(r) => format!("; the reduced model ({}) gave {} mm and {} MPa", r.tier.trim_start_matches("reduced: "), g(r.max_defl), g(r.stress)),
+                    Err(why) => format!("; FEA because it is {why}"),
+                }),
+                (Ok(r), None) => format!("structural: `{p}` case {}, {}: {}{lies}; FEA not run (a clean case; a check runs it when this is within 30% of its limit)", c.name, r.tier, facts(r)),
+                (Err(why), None) => format!("structural: `{p}` case {}: {why}, so no fast answer; FEA runs when a check reads it (`check stress({p}) <= {p}.material.yield / 2`){lies}", c.name),
+            };
+            model.notes.push(text);
+            // Inside corners that concentrate stress.
+            if let Ok(r) = &red {
+                let yld = m.as_ref().map(|m| m.yield_along(r.stress_dir)).unwrap_or(0.0);
+                for k in &r.corners {
+                    if k.kt < 1.3 || k.nominal <= 0.0 {
+                        continue;
+                    }
+                    let (msg, fix) = beam::corner_text(k, &p, yld);
+                    let key = format!("{p} {}", fmt_pt(k.at));
+                    if warned.contains(&key) {
+                        continue;
+                    }
+                    warned.push(key);
+                    if k.sharp && k.kt * k.nominal >= yld / 3.0 {
+                        let span = spans.iter().find(|(n, _)| *n == p).map(|x| x.1).unwrap_or_default();
+                        let mut d = Diag::warning("W0644", format!("`{p}` case {}: {msg}", c.name), span);
+                        if let Some(m) = &k.member {
+                            d = d.path(format!("{p}.{m}"));
+                        }
+                        if let Some(f) = fix {
+                            d = d.fix(f);
+                        }
+                        sim.diags.push(d);
+                    } else {
+                        model.notes.push(format!("stress concentration: `{p}` case {}: {msg}", c.name));
+                    }
+                }
+            }
+        }
+    }
+    ev.diags.append(&mut sim.diags);
+}
+
+fn facts(a: &Answer) -> String {
+    let dir = if a.defl_dir.length() > 0.5 { format!(" toward {}", crate::part::lean_name(a.defl_dir)) } else { String::new() };
+    let mut s = format!(
+        "deflection {} mm at {}{dir}; stress {} MPa at {}; safety factor {} {}",
+        g(a.max_defl),
+        fmt_pt(a.defl_at),
+        g(a.stress),
+        fmt_pt(a.stress_at),
+        g(a.safety),
+        a.safety_why
+    );
+    if let Some((b, why)) = &a.buckling {
+        s += &format!("; buckling factor {} ({why})", g(*b));
+    }
+    if let Some((t, at)) = a.layer_tension {
+        s += &format!("; pulls the layers apart at {} MPa near {}", g(t), fmt_pt(at));
+    }
+    for n in &a.notes {
+        s += &format!("; {n}");
+    }
+    s += &format!(". Assumes {}", a.assumptions.join("; "));
+    s
+}
+
+// ---------------------------------------------------------------------------------------------
+// Checks
+
+fn named<'a>(args: &'a [Arg], n: &str) -> Option<&'a Expr> {
+    args.iter().find(|a| a.name.as_ref().is_some_and(|k| k.name == n)).map(|a| &a.value)
+}
+
+/// What a measure found.
+struct Measured {
+    value: f64,
+    dim: Dim,
+    detail: String,
+    fix: Option<String>,
+}
+
+fn check(ev: &mut Ev, sim: &mut Sim, cases: &[LoadCase], e: &Expr) -> CheckReport {
+    let text = crate::expr::check_text(e);
+    let skip = |detail: String| CheckReport { text: text.clone(), pass: None, detail, look: None };
+    let ExprKind::Binary { op, lhs, rhs } = &e.kind else { return skip("compare it with a limit: `check stress(arm) <= 20 MPa`".into()) };
+    let ExprKind::Call { callee, args } = &lhs.kind else { return skip("not a measure".into()) };
+    let ExprKind::Name(n) = &callee.kind else { return skip("not a measure".into()) };
+    let limit_v = match ev.eval(rhs, None, false) {
+        Ok(v) => v,
+        Err(crate::Fail::D(d)) => return skip(d.message),
+        Err(crate::Fail::Cascade(f)) => return skip(format!("depends on `{f}`, which failed")),
+    };
+    let limit = match &limit_v {
+        Value::Num(x, _) => Some(*x),
+        _ => None,
+    };
+    let less = matches!(op, BinOp::Lt | BinOp::Le);
+    let got = match n.as_str() {
+        "snap_strain" | "hinge_strain" | "pullout" | "strip_torque" | "bearing" => details::measure(ev, sim, n, args),
+        _ => structural(ev, sim, cases, n, args, limit, less),
+    };
+    let m = match got {
+        Ok(m) => m,
+        Err(why) => return skip(why),
+    };
+    let shown = format!("{} is {}{}", crate::expr::check_text(lhs), show_value(m.value, m.dim), m.detail);
+    match crate::expr::binary(*op, Value::Num(m.value, Some(m.dim)), limit_v, e.span) {
+        Ok(Value::Bool(b)) => {
+            let detail = match (&m.fix, b) {
+                (Some(f), false) => format!("{shown}; fix: {f}"),
+                _ => shown,
+            };
+            CheckReport { text, pass: Some(b), detail, look: None }
+        }
+        Ok(_) => skip("a check compares with <, <=, >, >= or ==".into()),
+        Err(_) => skip(format!("{shown}; compare it with {}", m.dim)),
+    }
+}
+
+fn show_value(v: f64, d: Dim) -> String {
+    if !v.is_finite() {
+        return "unbounded".into();
+    }
+    if d.is_none() {
+        return g(v);
+    }
+    // Three significant figures, in the dimension's unit.
+    let r = g(v);
+    let r: f64 = r.parse().unwrap_or(v);
+    show(r, d)
+}
+
+/// The part a structural check reads.
+fn part_of(ev: &Ev, args: &[Arg], n: &str) -> Result<usize, String> {
+    let first = args.iter().find(|a| a.name.is_none()).ok_or_else(|| format!("`{n}` needs a part: `{n}(bracket)`"))?;
+    match &first.value.kind {
+        ExprKind::Name(p) => {
+            let i = *ev.part_index.get(p).ok_or_else(|| format!("no part `{p}` (write the check below the parts)"))?;
+            if ev.parts.get(i).is_none_or(|pm| pm.body.is_none()) {
+                return Err(format!("`{p}` did not build"));
+            }
+            Ok(i)
+        }
+        _ => Err(format!("`{n}` reads a whole part: `{n}(bracket)`")),
+    }
+}
+
+/// A point named by an expression: a point, or the middle of faces.
+pub(crate) fn point_of(ev: &Ev, e: &Expr) -> Result<Vec3, String> {
+    match ev.eval(e, None, false) {
+        Ok(Value::Point(p)) => Ok(p),
+        Ok(Value::Record(fs)) => {
+            let gt = |k: &str| fs.iter().find(|(n, _)| n == k).and_then(|(_, v)| if let Value::Num(x, _) = v { Some(*x) } else { None });
+            match (gt("x"), gt("y"), gt("z")) {
+                (Some(x), Some(y), Some(z)) => Ok(v3(x, y, z)),
+                _ => Err("a point needs x, y and z: `at: {x: 0, y: 60, z: 61}`, or name a face: `at: bracket.lip.top`".into()),
+            }
+        }
+        Ok(Value::Faces(PartRef::Other(i), feat, roles)) => faces_middle(ev, i, &feat, Some(roles)),
+        Ok(Value::Feature(PartRef::Other(i), feat)) => faces_middle(ev, i, &feat, None),
+        Ok(v) => Err(format!("`at` takes a point or a face, got {}", v.describe())),
+        Err(crate::Fail::D(d)) => Err(d.message),
+        Err(crate::Fail::Cascade(f)) => Err(format!("depends on `{f}`, which failed")),
+    }
+}
+
+fn faces_middle(ev: &Ev, i: usize, feat: &str, roles: Option<Vec<String>>) -> Result<Vec3, String> {
+    let pm = &ev.parts[i];
+    let b = pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name))?;
+    let sel = crate::value::FaceSel::of(feat, roles);
+    let (mut a, mut c) = (0.0, Vec3::ZERO);
+    for (k, f) in b.faces.iter().enumerate() {
+        if sel.has(&f.tag) {
+            let (fa, fc) = panda_kernel::face_area_centroid(b, panda_kernel::FaceId(k as u32));
+            a += fa.abs();
+            c = c + fc * fa.abs();
+        }
+    }
+    if a <= 0.0 {
+        return Err(format!("`{}.{feat}` has no faces left", pm.name));
+    }
+    Ok(c * (1.0 / a))
+}
+
+/// The cases that load and hold part `i` (or the one named by `case:`).
+fn cases_of<'a>(ev: &Ev, cases: &'a [LoadCase], i: usize, args: &[Arg]) -> Result<Vec<&'a LoadCase>, String> {
+    let p = &ev.parts[i].name;
+    let loads_it = |c: &LoadCase| c.loads.iter().any(|l| &l.part == p) || c.gravity.as_ref().is_some_and(|gv| gv.parts.iter().any(|x| &x.0 == p));
+    let held = |c: &LoadCase| c.supports.iter().any(|s| &s.part == p);
+    if let Some(e) = named(args, "case") {
+        let want = match &e.kind {
+            ExprKind::Name(n) => n.clone(),
+            ExprKind::Str(s) => s.clone(),
+            _ => return Err("`case` names a load case: `case: lean`".into()),
+        };
+        let c = cases.iter().find(|c| c.name == want).ok_or_else(|| format!("no load case `{want}`; the cases are {}", cases.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ")))?;
+        if !loads_it(c) || !held(c) {
+            return Err(format!("load case `{want}` does not both load and hold `{p}`"));
+        }
+        return Ok(vec![c]);
+    }
+    let v: Vec<&LoadCase> = cases.iter().filter(|c| loads_it(c) && held(c)).collect();
+    if v.is_empty() {
+        let half = cases.iter().any(|c| loads_it(c));
+        return Err(if half {
+            format!("nothing holds `{p}` where it is loaded: add the faces it is held by, `fixed {p}.<feature>.<face>`")
+        } else {
+            format!("nothing loads `{p}`: add what pushes on it and what holds it, `load 20 N at {p}.<feature>.top toward -z` and `fixed {p}.<feature>.<face>`")
+        });
+    }
+    Ok(v)
+}
+
+/// The tier that answers, by the agreed rule, and why it was that one.
+#[allow(clippy::too_many_arguments)]
+fn decide(ev: &Ev, sim: &mut Sim, i: usize, case: &LoadCase, limit: Option<f64>, metric: &dyn Fn(&Answer) -> Option<f64>, probes: &[Vec3], fine: bool, buckling: bool) -> Result<(Answer, String), String> {
+    let red = sim.reduced(ev, i, case);
+    if !fine && let Ok(r) = &red
+        && let Some(v) = metric(r)
+    {
+        let near = limit.is_some_and(|l| l != 0.0 && (v - l).abs() <= NEAR * l.abs());
+        if !near {
+            let why = match limit {
+                Some(l) if l != 0.0 => format!("clean case, {}% from the limit, so FEA was not needed", g((100.0 * (v - l).abs() / l.abs()).round())),
+                _ => "clean case".into(),
+            };
+            return Ok((r.clone(), why));
+        }
+    }
+    let f = sim.fea(ev, i, case, probes, fine, buckling);
+    // FEA that ran but could not give this measure (an eigen solve cut short): the reduced
+    // answer stands, and says why.
+    let f = match f {
+        Ok(a) if metric(&a).is_none() && red.as_ref().is_ok_and(|r| metric(r).is_some()) => {
+            Err(a.notes.iter().find(|n| n.starts_with("FEA buckling did not converge")).cloned().unwrap_or_else(|| "FEA gave no figure for this".into()))
+        }
+        o => o,
+    };
+    match (f, red) {
+        (Ok(f), Ok(r)) => {
+            let why = if fine { "fine FEA, on request".to_string() } else { format!("the reduced model ({}) gave {} within 30% of the limit", r.tier.trim_start_matches("reduced: "), metric(&r).map(g).unwrap_or_default()) };
+            Ok((f, why))
+        }
+        (Ok(f), Err(why)) => Ok((f, format!("{}it is {why}", if fine { "fine FEA on request; " } else { "" }))),
+        (Err(fe), Ok(r)) => Ok((r, format!("FEA did not run: {fe}"))),
+        (Err(fe), Err(why)) => Err(format!("it is {why}; and FEA did not run: {fe}")),
+    }
+}
+
+/// `deflection`, `stress`, `safety_factor`, `buckling`, `fatigue`, `creep`.
+fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg], limit: Option<f64>, less: bool) -> Result<Measured, String> {
+    let allowed: &[&str] = match n {
+        "deflection" => &["at", "case", "fine"],
+        "creep" => &["at", "case", "fine", "for", "temp"],
+        "fatigue" => &["case", "fine", "cycles", "reversed"],
+        _ => &["case", "fine"],
+    };
+    if let Some(a) = args.iter().find(|a| a.name.as_ref().is_some_and(|k| !allowed.contains(&k.name.as_str()))) {
+        let k = &a.name.as_ref().unwrap().name;
+        return Err(format!("`{n}` has no `{k}`; it takes {}", allowed.iter().map(|x| format!("`{x}:`")).collect::<Vec<_>>().join(", ")));
+    }
+    let i = part_of(ev, args, n)?;
+    let pname = ev.parts[i].name.clone();
+    let cs = cases_of(ev, cases, i, args)?;
+    let fine = FINE.load(Ordering::Relaxed) || named(args, "fine").is_some_and(|e| matches!(ev.eval(e, None, false), Ok(Value::Bool(true))));
+    let at = match named(args, "at") {
+        Some(e) => Some(point_of(ev, e)?),
+        None => None,
+    };
+    // The point must be on the part: elsewhere its deflection is not this part's.
+    if let (Some(p), Some((lo, hi))) = (at, ev.parts[i].body.as_ref().and_then(|b| b.bounds())) {
+        let out = (0..3).map(|k| (lo[k] - p[k]).max(p[k] - hi[k]).max(0.0)).fold(0.0f64, f64::max);
+        if out > 0.5 {
+            return Err(format!("{} is {} mm outside `{pname}`: `at` names a point or face on the part (`at: {pname}.<feature>.<face>`)", fmt_pt(p), g(out)));
+        }
+    }
+    let probes: Vec<Vec3> = at.into_iter().collect();
+    let m = sim.mat(ev, i)?;
+    // The value each case gives, by the tier the rule picks.
+    let mut worst: Option<(f64, String, Answer, String, Option<String>)> = None;
+    for c in cs {
+        let (cyc, hours) = sim.case_extra.get(&c.name).cloned().unwrap_or((None, None));
+        let metric: Box<dyn Fn(&Answer) -> Option<f64>> = match n {
+            "deflection" => Box::new(move |a: &Answer| Some(match at {
+                Some(p) => a.deflection_at(p).0,
+                None => a.max_defl,
+            })),
+            "stress" => Box::new(|a: &Answer| Some(a.stress)),
+            "safety_factor" => Box::new(|a: &Answer| Some(a.safety)),
+            "buckling" => Box::new(|a: &Answer| a.buckling.as_ref().map(|b| b.0)),
+            _ => Box::new(|a: &Answer| Some(a.stress)),
+        };
+        // Fatigue and creep decide the tier on the stress they read.
+        let lim = if matches!(n, "fatigue" | "creep") { None } else { limit };
+        let (a, why) = decide(ev, sim, i, c, lim, metric.as_ref(), &probes, fine, n == "buckling")?;
+        let (v, extra, fix): (f64, String, Option<String>) = match n {
+            "deflection" => {
+                let (v, peak) = match at {
+                    Some(p) => a.deflection_at(p),
+                    None => (a.max_defl, false),
+                };
+                let whr = match (at, peak) {
+                    (Some(p), false) => format!(" at {}", fmt_pt(p)),
+                    (Some(_), true) => format!(" (its peak, at {}: this tier gives only the peak)", fmt_pt(a.defl_at)),
+                    (None, _) => format!(" at {}", fmt_pt(a.defl_at)),
+                };
+                let fix = limit.filter(|l| *l > 0.0 && v > *l).map(|l| stiffen_fix(ev, i, &a, &m, v / l, 3.0, "deflection"));
+                (v, whr, fix)
+            }
+            "stress" => {
+                let fix = limit.filter(|l| *l > 0.0 && a.stress > *l).map(|l| stiffen_fix(ev, i, &a, &m, a.stress / l, 2.0, "stress"));
+                (a.stress, format!(" at {}", fmt_pt(a.stress_at)), fix)
+            }
+            "safety_factor" => {
+                let fix = limit.filter(|l| a.safety < *l).map(|l| stiffen_fix(ev, i, &a, &m, l / a.safety.max(1e-9), 2.0, "stress"));
+                (a.safety, format!(" ({}; peak {} MPa at {})", a.safety_why, g(a.stress), fmt_pt(a.stress_at)), fix)
+            }
+            "buckling" => match &a.buckling {
+                Some((b, how)) => {
+                    let fix = limit.filter(|l| *b < *l).map(|l| format!("make the column stiffer across its thinnest direction: buckling load goes as the least second moment (thickness³ × width) over length², so about {}× the least I, or a shorter or braced span", g(l / b)));
+                    (*b, format!(" ({how})"), fix)
+                }
+                None => return Err(format!("`{pname}` is not loaded in compression in case {}, so it does not buckle (nothing to work out)", c.name)),
+            },
+            "fatigue" => {
+                let cycles = match named(args, "cycles") {
+                    Some(e) => match ev.eval(e, None, false) {
+                        Ok(Value::Num(x, d)) if d.is_none_or(|d| d.is_none()) && x >= 1.0 => x,
+                        _ => return Err("`cycles` is a number of times, at least 1: `fatigue(arm, cycles: 10000)`".into()),
+                    },
+                    None => cyc.ok_or_else(|| format!("how many times does it flex? `fatigue({pname}, cycles: 10000)`, or `cycles: 10000` on the load line"))?,
+                };
+                if !m.printed {
+                    return Err(format!("Panda has no S-N data for {}", m.m.name));
+                }
+                let reversed = named(args, "reversed").is_some_and(|e| matches!(ev.eval(e, None, false), Ok(Value::Bool(true))));
+                let smax = a.stress;
+                let smin = if reversed { -smax } else { 0.0 };
+                let frame = m.frame();
+                let r = panda_sim::fatigue::fatigue_life(&frame, a.stress_dir, smin, smax, panda_sim::fatigue::MeanStress::Goodman);
+                let ratio = frame.strength_along(a.stress_dir) / m.m.tensile_xy;
+                let allowed = panda_sim::fatigue::allowed_amplitude(&m.m, cycles, 0.0) * ratio;
+                let f = if r.static_failure { 0.0 } else if r.equivalent_amplitude > 0.0 { allowed / r.equivalent_amplitude } else { f64::INFINITY };
+                let fix = limit.filter(|l| f < *l).map(|l| stiffen_fix(ev, i, &a, &m, l / f.max(1e-9), 2.0, "stress"));
+                (f, format!(" for {} cycles {} (fatigue factor: the amplitude {} allows over the {} MPa it gets; it lasts {}, {})", panda_sim::fatigue::cycles_fmt(cycles), if reversed { "fully reversed" } else { "from nothing to the full load" }, m.m.name, g(r.equivalent_amplitude), r.cycles_text(), m.m.sources.split(';').find(|s| s.contains("fatigue")).unwrap_or("fatigue data [LIT]").trim()), fix)
+            }
+            "creep" => {
+                let hours = match named(args, "for") {
+                    Some(e) => match ev.eval(e, None, false) {
+                        Ok(Value::Num(x, Some(d))) if d == Dim::TIME && x > 0.0 => x / 3600.0,
+                        _ => return Err("`for` is how long the load stays on: `creep(hook, for: 1 year)`".into()),
+                    },
+                    None => hours.ok_or_else(|| format!("for how long? `creep({pname}, for: 1 year)`, or `for: 1 year` on the load line"))?,
+                };
+                let temp = match named(args, "temp") {
+                    Some(e) => match ev.eval(e, None, false) {
+                        Ok(Value::Num(x, Some(d))) if d == Dim::TEMPERATURE => x - panda_lang::units::ZERO_C,
+                        _ => return Err("`temp` is a temperature: `temp: 40 degC`".into()),
+                    },
+                    None => 23.0,
+                };
+                if !m.printed {
+                    return Err(format!("Panda has no creep data for {}", m.m.name));
+                }
+                let initial = match at {
+                    Some(p) => a.deflection_at(p).0,
+                    None => a.max_defl,
+                };
+                // The creep law along the peak stress's direction in the print (across the
+                // layers the bond creeps and breaks first).
+                let frame = m.frame();
+                let r = panda_sim::creep::creep_along(&frame, a.stress_dir, a.stress, hours, temp);
+                let d = initial * r.growth;
+                let v = if r.fails { f64::INFINITY } else { d };
+                let mut ex = if r.above_hdt {
+                    format!(" after {} at {} °C (from {} mm at first; {} MPa peak)", panda_sim::creep::hours_fmt(hours), g(temp), g(initial), g(a.stress))
+                } else {
+                    format!(" after {} at {} °C (from {} mm at first; {} MPa peak, creep strain grows it {}×{})", panda_sim::creep::hours_fmt(hours), g(temp), g(initial), g(a.stress), g(r.growth), if r.fails { format!(", to {} mm, but it fails", g(d)) } else { String::new() })
+                };
+                // Why it fails, in the creep law's words: rupture before the time asked, strain
+                // past half the elongation at break, or at or above the heat deflection
+                // temperature.
+                for w in &r.warnings {
+                    ex += &format!("; {w}");
+                }
+                let fix = limit.filter(|l| v > *l).map(|l| if v.is_finite() { stiffen_fix(ev, i, &a, &m, v / l, 3.0, "deflection") } else { stiffen_fix(ev, i, &a, &m, 2.0, 2.0, "stress") });
+                (v, ex, fix)
+            }
+            _ => unreachable!(),
+        };
+        let worse = match &worst {
+            None => true,
+            Some((w, ..)) => if less { v > *w } else { v < *w },
+        };
+        let body = format!("{extra} in case {} [{}; {why}]", c.name, a.tier);
+        if worse {
+            worst = Some((v, body, a, c.name.clone(), fix));
+        }
+    }
+    let (v, body, a, _case, fix) = worst.ok_or("no load case")?;
+    let dim = match n {
+        "deflection" | "creep" => Dim::LENGTH,
+        "stress" => Dim::PRESSURE,
+        _ => Dim::NONE,
+    };
+    let mut detail = body;
+    // Past what linear theory covers: the figure is a sign, not a size.
+    if let Some(n0) = a.notes.iter().find(|x| x.contains("linear theory is off")) {
+        detail += &format!("; {n0}");
+    }
+    // A solve the budget stopped before its solver converged: the figures are approximate.
+    // (A residual already near the solver's tolerance changes nothing the digest shows.)
+    let residual = |n: &str| n.split("residual ").nth(1).and_then(|r| r.split(')').next()).and_then(|r| r.parse::<f64>().ok()).unwrap_or(1.0);
+    if a.fea && let Some(n0) = a.notes.iter().find(|x| x.contains("before converging") && residual(x) > 1e-4) {
+        detail += &format!("; {}", n0.trim_start_matches("warning: "));
+    }
+    if a.fea && let Some(n0) = a.notes.iter().find(|x| x.starts_with("at a sharp inside edge")) {
+        detail += &format!("; {n0}");
+    }
+    Ok(Measured { value: v, dim, detail, fix })
+}
+
+/// What to change when a part bends or strains too much: deepen the section where it peaks
+/// (stress goes as 1/depth², deflection as 1/depth³), and print it along the layers when the
+/// peak runs across them.
+fn stiffen_fix(ev: &Ev, i: usize, a: &Answer, m: &SimMat, over: f64, power: f64, what: &str) -> String {
+    let pm = &ev.parts[i];
+    let k = over.max(1.0).powf(1.0 / power);
+    let mut s = format!(
+        "make `{}` about {}× deeper in the direction it bends near {} ({what} goes as 1/depth{}), or shorten the span, or add a rib along it",
+        pm.name,
+        g((k * 100.0).ceil() / 100.0),
+        fmt_pt(if what == "stress" { a.stress_at } else { a.defl_at }),
+        if power == 2.0 { "²" } else { "³" }
+    );
+    if m.across_layers(a.stress_dir)
+        && let Some(side) = mat::side_along(pm, a.stress_dir)
+    {
+        s += &format!("; it is strained across the layers: print it on its side, `part {} print: {side}` (the layers then run along it, {} → {} MPa)", pm.name, g(m.m.tensile_z), g(m.m.tensile_xy));
+    }
+    s
+}

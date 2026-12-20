@@ -157,13 +157,18 @@ pub fn from_check(c: &CheckReport) -> Finding {
         Some(false) => Level::Fail,
         None => Level::Skip,
     };
-    let message = if c.detail.is_empty() { c.text.clone() } else { format!("{}  ({})", c.text, c.detail) };
+    // A failed check may end its detail with what to change (`…; fix: …`).
+    let (detail, fix) = match c.detail.split_once("; fix: ") {
+        Some((d, f)) if c.pass == Some(false) => (d.to_string(), Some(f.to_string())),
+        _ => (c.detail.clone(), None),
+    };
+    let message = if detail.is_empty() { c.text.clone() } else { format!("{}  ({})", c.text, detail) };
     let target = first_arg(&c.text);
     let (part, feature) = match target.as_deref().and_then(|t| t.split_once('.')) {
         Some((p, f)) => (Some(p.to_string()), Some(f.split('.').next().unwrap_or(f).to_string())),
         None => (target, None),
     };
-    Finding { code: check_code(&c.text), level, at: Where { part, feature, point: point_in(&c.detail), ..Where::default() }, message, fix: None }
+    Finding { code: check_code(&c.text), level, at: Where { part, feature, point: point_in(&c.detail), ..Where::default() }, message, fix }
 }
 
 /// A fact (a note) as a finding: its code by what it is about, and the point it names. (The
@@ -211,6 +216,17 @@ pub fn check_code(text: &str) -> &'static str {
         "clearance" => "C0217",
         "seated" => "C0106",
         "latched" => "C0107",
+        "deflection" => "C0301",
+        "stress" => "C0302",
+        "safety_factor" => "C0303",
+        "buckling" => "C0304",
+        "fatigue" => "C0305",
+        "creep" => "C0306",
+        "snap_strain" => "C0307",
+        "hinge_strain" => "C0308",
+        "pullout" => "C0309",
+        "strip_torque" => "C0310",
+        "bearing" => "C0311",
         "min" | "max" | "abs" | "sqrt" => "C0001",
         _ => "C0999",
     }
@@ -249,6 +265,8 @@ pub fn note_code(n: &str) -> &'static str {
         ("sketch ", "N0400"),
         ("downstream:", "N0500"),
         ("recovery:", "N0501"),
+        ("structural:", "N0600"),
+        ("stress concentration:", "N0601"),
     ];
     BY_START.iter().find(|(s, _)| n.starts_with(s)).map_or("N0999", |(_, c)| c)
 }

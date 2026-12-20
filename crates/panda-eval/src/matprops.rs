@@ -8,6 +8,7 @@ use crate::value::Value;
 use panda_lang::units::{Dim, ZERO_C};
 
 /// Typical properties, in plain units: g/cm³, GPa, MPa, °C, 1e-6/K, W/(m·K), J/(kg·K).
+#[derive(Clone, Copy)]
 pub struct Props {
     /// The material's plain name, as `material::MATERIALS` has it.
     pub name: &'static str,
@@ -30,15 +31,9 @@ pub struct Props {
     pub specific_heat: f64,
 }
 
-pub const PROPS: &[Props] = &[
-    Props { name: "PLA", density: 1.24, e: 3.5, yield_mpa: 50.0, poisson: 0.36, softening: Some(55.0), glass: Some(60.0), expansion: 68.0, conductivity: 0.13, specific_heat: 1800.0 },
-    Props { name: "PETG", density: 1.27, e: 2.0, yield_mpa: 45.0, poisson: 0.38, softening: Some(70.0), glass: Some(80.0), expansion: 60.0, conductivity: 0.20, specific_heat: 1200.0 },
-    Props { name: "ABS", density: 1.04, e: 2.2, yield_mpa: 40.0, poisson: 0.35, softening: Some(95.0), glass: Some(105.0), expansion: 90.0, conductivity: 0.17, specific_heat: 1400.0 },
-    Props { name: "ASA", density: 1.07, e: 2.0, yield_mpa: 42.0, poisson: 0.35, softening: Some(95.0), glass: Some(100.0), expansion: 95.0, conductivity: 0.17, specific_heat: 1300.0 },
+/// Materials with no row in the printed-material table: their typical properties here.
+const OTHERS: &[Props] = &[
     Props { name: "HIPS", density: 1.04, e: 1.9, yield_mpa: 26.0, poisson: 0.35, softening: Some(85.0), glass: Some(100.0), expansion: 80.0, conductivity: 0.17, specific_heat: 1400.0 },
-    Props { name: "TPU", density: 1.21, e: 0.026, yield_mpa: 26.0, poisson: 0.48, softening: Some(60.0), glass: None, expansion: 150.0, conductivity: 0.20, specific_heat: 1800.0 },
-    Props { name: "Nylon PA12", density: 1.01, e: 1.6, yield_mpa: 45.0, poisson: 0.40, softening: Some(130.0), glass: Some(45.0), expansion: 100.0, conductivity: 0.23, specific_heat: 1700.0 },
-    Props { name: "Nylon PA6", density: 1.14, e: 2.0, yield_mpa: 55.0, poisson: 0.40, softening: Some(150.0), glass: Some(55.0), expansion: 90.0, conductivity: 0.25, specific_heat: 1700.0 },
     Props { name: "Polycarbonate", density: 1.20, e: 2.3, yield_mpa: 60.0, poisson: 0.37, softening: Some(135.0), glass: Some(147.0), expansion: 68.0, conductivity: 0.20, specific_heat: 1200.0 },
     Props { name: "Polypropylene", density: 0.90, e: 1.3, yield_mpa: 30.0, poisson: 0.42, softening: Some(90.0), glass: None, expansion: 100.0, conductivity: 0.22, specific_heat: 1900.0 },
     Props { name: "Aluminium 6061", density: 2.70, e: 69.0, yield_mpa: 276.0, poisson: 0.33, softening: None, glass: None, expansion: 23.6, conductivity: 167.0, specific_heat: 896.0 },
@@ -46,6 +41,29 @@ pub const PROPS: &[Props] = &[
     Props { name: "Stainless 304", density: 8.00, e: 193.0, yield_mpa: 215.0, poisson: 0.29, softening: None, glass: None, expansion: 17.3, conductivity: 16.2, specific_heat: 500.0 },
     Props { name: "Brass", density: 8.50, e: 100.0, yield_mpa: 200.0, poisson: 0.34, softening: None, glass: None, expansion: 20.0, conductivity: 120.0, specific_heat: 380.0 },
 ];
+
+/// Every material with properties: the printed-material table's rows (`panda_sim::material`,
+/// the one table: E and yield along the layers, softening = its heat deflection temperature),
+/// then the others.
+pub static PROPS: std::sync::LazyLock<Vec<Props>> = std::sync::LazyLock::new(|| {
+    let mut v: Vec<Props> = panda_sim::material::MATERIALS
+        .iter()
+        .map(|m| Props {
+            name: m.name,
+            density: m.density,
+            e: m.e_xy / 1000.0,
+            yield_mpa: m.yield_xy,
+            poisson: m.poisson,
+            softening: Some(m.hdt),
+            glass: Some(m.glass_transition),
+            expansion: m.cte * 1e6,
+            conductivity: m.thermal_conductivity,
+            specific_heat: m.specific_heat,
+        })
+        .collect();
+    v.extend(OTHERS.iter().map(|p| Props { ..*p }));
+    v
+});
 
 /// The properties a material name stands for (any spelling `material::lookup` knows).
 pub fn props(name: &str) -> Option<&'static Props> {
@@ -85,7 +103,7 @@ mod tests {
 
     #[test]
     fn every_material_with_props_is_a_known_material() {
-        for p in PROPS {
+        for p in PROPS.iter() {
             assert_eq!(crate::material::lookup(p.name).map(|m| m.name), Some(p.name));
             // The density agrees with the mass table.
             assert_eq!(crate::material::lookup(p.name).unwrap().density, p.density, "{}", p.name);

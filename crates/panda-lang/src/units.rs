@@ -238,8 +238,9 @@ fn base(word: &str) -> Option<(f64, Dim)> {
         "s" => (1.0, Dim::TIME),
         "min" => (60.0, Dim::TIME),
         "h" => (3600.0, Dim::TIME),
-        "day" => (86400.0, Dim::TIME),
-        "year" => (365.25 * 86400.0, Dim::TIME),
+        // The digest writes times as "3 days", "2 years": what it writes reads back.
+        "day" | "days" => (86400.0, Dim::TIME),
+        "year" | "years" => (365.25 * 86400.0, Dim::TIME),
         "K" => (1.0, Dim::TEMP_DELTA),
         "rpm" => (2.0 * PI / 60.0, Dim::ANGULAR_VELOCITY),
         "Hz" => (1.0, Dim::FREQUENCY),
@@ -487,6 +488,9 @@ mod tests {
         assert_eq!(show(q(1.27, "g/cm3").0, Dim::DENSITY), "1.27 g/cm³");
         assert_eq!(show(q(30.0, "rpm").0, Dim::ANGULAR_VELOCITY), "30 rpm");
         assert_eq!(show(q(3.0, "day").0, Dim::TIME), "3 days");
+        // What the digest writes reads back.
+        assert_eq!(q(3.0, "days"), q(3.0, "day"));
+        assert_eq!(q(2.0, "years"), q(2.0, "year"));
         assert_eq!(show(q(90.0, "s").0, Dim::TIME), "90 s");
         // A bare number reads in the unit printed.
         for (v, u, dim) in [(5.0, "g", Dim::MASS), (2.0, "MPa", Dim::PRESSURE), (40.0, "W", Dim::POWER), (1.2, "g/cm3", Dim::DENSITY), (30.0, "rpm", Dim::ANGULAR_VELOCITY)] {

@@ -1,0 +1,462 @@
+//! FEA in the build (TODO 7.S3): the part's exact tessellation, a tetrahedral mesh, quadratic
+//! elements, the load case's supports, forces, pressures and weight, solved within a budget.
+//! Results are kept by a hash of everything the solve reads (the mesh, the loads, the material,
+//! the options and the points asked about): in this process, and on disk (`~/.cache/panda/sim`,
+//! or `PANDA_SIM_CACHE`; `off` turns it off), so an unchanged part under unchanged loads is
+//! never solved twice. A solve that runs out of budget keeps its last complete result and says
+//! so; one that cannot run says why.
+
+use super::{Answer, Probe, SimMat, g};
+use crate::loads::{LoadCase, LoadKind};
+use panda_geom::{Vec3, v3};
+use panda_kernel::{Body, MeshParams};
+use panda_sim::fea::{Elastic, FeaOptions, FeaProblem, Load, Support};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
+
+/// What a solve found, as kept in the cache.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FeaOut {
+    pub max_disp: f64,
+    pub disp_at: Vec3,
+    pub disp_dir: Vec3,
+    /// Peak von Mises away from sharp inside edges (where the linear stress has no finite value).
+    pub vm: f64,
+    pub vm_at: Vec3,
+    pub vm_dir: Vec3,
+    /// The peak at a sharp edge, when it is higher than `vm`.
+    pub sharp_peak: Option<(f64, Vec3)>,
+    pub layer_tension: Option<(f64, Vec3)>,
+    pub tets: usize,
+    pub ms: f64,
+    pub converged: bool,
+    pub budget_hit: bool,
+    pub notes: Vec<String>,
+    /// Displacement at each point asked about.
+    pub probes: Vec<(Vec3, Vec3)>,
+    /// First buckling factor, when asked.
+    pub buckling: Option<f64>,
+    /// From the cache (this process or disk), not solved now.
+    pub cached: bool,
+}
+
+pub(crate) const NOT_CACHED: &str = "not in the cache";
+
+/// The most tetrahedra an FEA run in the build may mesh (about what solves in its 2 s).
+const BUILD_MAX_TETS: usize = 15_000;
+
+static MEMO: LazyLock<Mutex<HashMap<u128, FeaOut>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// The cache directory chosen by `set_cache_dir` (outer `None`: not chosen, use the default).
+static DIR: Mutex<Option<Option<PathBuf>>> = Mutex::new(None);
+
+/// Use `dir` for the on-disk cache in this process (`None`: no disk cache), instead of the
+/// default; for tests.
+pub fn set_cache_dir(dir: Option<PathBuf>) {
+    *DIR.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir);
+}
+
+/// Forget the results kept in this process (the disk cache stays); for tests.
+pub fn clear_memo() {
+    MEMO.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+fn cache_dir() -> Option<PathBuf> {
+    if let Some(d) = DIR.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return d;
+    }
+    match std::env::var_os("PANDA_SIM_CACHE") {
+        Some(v) if v == "off" => None,
+        Some(v) => Some(PathBuf::from(v)),
+        None => {
+            let base = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
+            Some(base.join("panda").join("sim"))
+        }
+    }
+}
+
+/// A stable hash (FNV-1a, two seeds): the same on every run, so the disk cache finds it.
+struct Hash(u64, u64);
+impl Hash {
+    fn new() -> Hash {
+        Hash(0xcbf29ce484222325, 0x84222325cbf29ce4)
+    }
+    fn bytes(&mut self, b: &[u8]) {
+        for &x in b {
+            self.0 = (self.0 ^ x as u64).wrapping_mul(0x100000001b3);
+            self.1 = (self.1 ^ x as u64).wrapping_mul(0x1000193_0000_01b3);
+        }
+    }
+    fn f(&mut self, x: f64) {
+        // Rounded so that noise below a nanometre does not miss the cache.
+        self.bytes(&((x * 1e6).round() as i64).to_le_bytes());
+    }
+    fn v(&mut self, p: Vec3) {
+        self.f(p.x);
+        self.f(p.y);
+        self.f(p.z);
+    }
+    fn key(&self) -> u128 {
+        ((self.0 as u128) << 64) | self.1 as u128
+    }
+}
+
+/// How hard to try.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Effort {
+    pub budget: Duration,
+    pub fine: bool,
+    pub buckling: bool,
+    /// Answer from the cache only (never solve now).
+    pub cache_only: bool,
+}
+
+/// Solve part `pm` under `case`, or say why it cannot be solved.
+pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort) -> Result<FeaOut, String> {
+    let mesh = panda_kernel::tessellate(body, &MeshParams { chord_tol: if eff.fine { 0.02 } else { 0.05 }, max_angle: if eff.fine { 0.2 } else { 0.35 } });
+    let vertices: Vec<[f64; 3]> = mesh.positions.iter().map(|p| [p.x, p.y, p.z]).collect();
+    let triangles = mesh.triangles.clone();
+    let tris_of = |faces: &[usize]| -> Vec<u32> { mesh.tri_face.iter().enumerate().filter(|(_, f)| faces.contains(&f.ix())).map(|(i, _)| i as u32).collect() };
+    let mut h = Hash::new();
+    h.bytes(b"panda fea 1");
+    for p in &mesh.positions {
+        h.v(*p);
+    }
+    for t in &triangles {
+        for i in t {
+            h.bytes(&i.to_le_bytes());
+        }
+    }
+    let mut supports = Vec::new();
+    for s in case.supports.iter().filter(|s| s.part == pm.name) {
+        let mut faces = s.faces.face_of.clone();
+        faces.dedup();
+        let tris = tris_of(&faces);
+        h.bytes(b"fixed");
+        for t in &tris {
+            h.bytes(&t.to_le_bytes());
+        }
+        supports.push(Support::fixed(&s.what, tris));
+    }
+    if supports.is_empty() {
+        return Err(format!("nothing holds `{}` in case {}", pm.name, case.name));
+    }
+    let mut loads = Vec::new();
+    let mut skipped = Vec::new();
+    for l in case.loads.iter().filter(|l| l.part == pm.name) {
+        let p3 = |v: Vec3| [v.x, v.y, v.z];
+        match (l.kind, &l.faces) {
+            (LoadKind::Force, Some(f)) if l.spread => {
+                let mut faces = f.face_of.clone();
+                faces.dedup();
+                h.bytes(b"force");
+                h.v(l.direction * l.magnitude);
+                let tris = tris_of(&faces);
+                for t in &tris {
+                    h.bytes(&t.to_le_bytes());
+                }
+                loads.push(Load::force(&l.what, tris, p3(l.direction * l.magnitude)));
+            }
+            (LoadKind::Force, _) => {
+                h.bytes(b"point");
+                h.v(l.point);
+                h.v(l.direction * l.magnitude);
+                loads.push(Load::point(&l.what, p3(l.point), p3(l.direction * l.magnitude)));
+            }
+            (LoadKind::Pressure, Some(f)) => {
+                let mut faces = f.face_of.clone();
+                faces.dedup();
+                h.bytes(b"pressure");
+                h.f(l.magnitude);
+                let tris = tris_of(&faces);
+                for t in &tris {
+                    h.bytes(&t.to_le_bytes());
+                }
+                loads.push(Load::pressure(&l.what, tris, l.magnitude));
+            }
+            _ => skipped.push(format!("`{}` (a torque) is not applied in FEA yet", l.text)),
+        }
+    }
+    if let Some(gv) = &case.gravity
+        && gv.parts.iter().any(|p| p.0 == pm.name)
+    {
+        let a = gv.accel * (1.0 / panda_lang::units::G_MM);
+        h.bytes(b"gravity");
+        h.v(a);
+        loads.push(Load::gravity([a.x, a.y, a.z]));
+    }
+    if loads.is_empty() {
+        return Err(format!("nothing loads `{}` in case {}", pm.name, case.name));
+    }
+    let m = &mat.m;
+    let density = m.density * 1000.0;
+    let material = if mat.printed && (m.e_xy - m.e_z).abs() > 1e-9 {
+        Elastic::transversely_isotropic(m.e_xy, m.poisson, m.e_z, m.poisson * m.e_z / m.e_xy, m.g_z(), [mat.up.x, mat.up.y, mat.up.z], density)
+    } else {
+        Elastic::isotropic(m.e_xy, m.poisson, density)
+    };
+    h.bytes(format!("{material:?}").as_bytes());
+    // A buckling run shares the budget: the static solve first, the eigenvalues in what is left.
+    let options = FeaOptions {
+        budget: if eff.buckling { eff.budget.mul_f64(0.4) } else { eff.budget },
+        initial_tets: if eff.fine { 15_000 } else { 2_500 },
+        adaptive: true,
+        max_refinements: if eff.fine { 4 } else { 1 },
+        // A part so thin for its size that its first mesh is past this cannot be solved inside
+        // the build's budget (meshing alone would overrun it): refused, with `fine: true`.
+        max_tets: if eff.fine { FeaOptions::default().max_tets } else { BUILD_MAX_TETS },
+        ..FeaOptions::default()
+    };
+    h.bytes(format!("{} {} {} {}", options.initial_tets, options.max_refinements, eff.fine, eff.buckling).as_bytes());
+    for p in probes {
+        h.bytes(b"probe");
+        h.v(*p);
+    }
+    let key = h.key();
+    if let Some(mut o) = MEMO.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned() {
+        o.cached = true;
+        return Ok(o);
+    }
+    let file = cache_dir().map(|d| d.join(format!("{key:032x}.fea")));
+    if let Some(o) = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| decode(&t)) {
+        MEMO.lock().unwrap_or_else(|e| e.into_inner()).insert(key, o.clone());
+        return Ok(FeaOut { cached: true, ..o });
+    }
+    if eff.cache_only {
+        return Err(NOT_CACHED.into());
+    }
+    let problem = FeaProblem { vertices, triangles, material, supports, loads, options };
+    let t0 = std::time::Instant::now();
+    let r = panda_sim::fea::solve(&problem).map_err(|e| {
+        let e = e.to_string();
+        if !eff.fine && e.contains("tetrahedra") {
+            format!("FEA would need more than {} tetrahedra (the part is thin for its size), past what solves in the build's budget; ask for it with `fine: true` on the check ({e})", crate::digest::thousands(BUILD_MAX_TETS as f64))
+        } else {
+            format!("FEA could not run: {e}")
+        }
+    })?;
+    let pv = |p: [f64; 3]| v3(p[0], p[1], p[2]);
+    let (vm, vm_at, sharp) = match r.max_von_mises_away_from_sharp_edges {
+        Some(a) if r.singular_peak || a.value < r.max_von_mises.value * 0.999 => (a.value, pv(a.at), Some((r.max_von_mises.value, pv(r.max_von_mises.at)))),
+        _ => (r.max_von_mises.value, pv(r.max_von_mises.at), None),
+    };
+    // The direction of the largest principal stress near the peak, for its strength.
+    let vm_dir = r
+        .stress_at([vm_at.x, vm_at.y, vm_at.z])
+        .map(|s| principal_dir(&s))
+        .unwrap_or(Vec3::X);
+    let disp_at = pv(r.max_displacement.at);
+    let disp_dir = r.displacement_at([disp_at.x, disp_at.y, disp_at.z]).map(pv).and_then(|d| d.try_normalized()).unwrap_or(Vec3::ZERO);
+    let probes_out = probes.iter().map(|p| (*p, r.displacement_at([p.x, p.y, p.z]).map(pv).unwrap_or(Vec3::ZERO))).collect();
+    let mut notes = r.notes.clone();
+    notes.extend(skipped);
+    let mut out = FeaOut {
+        max_disp: r.max_displacement.value,
+        disp_at,
+        disp_dir,
+        vm,
+        vm_at,
+        vm_dir,
+        sharp_peak: sharp,
+        layer_tension: r.max_layer_tension.map(|p| (p.value, pv(p.at))),
+        tets: r.stats.tets,
+        ms: 0.0,
+        converged: r.converged,
+        budget_hit: r.budget_exhausted,
+        notes,
+        probes: probes_out,
+        buckling: None,
+        cached: false,
+    };
+    if eff.buckling {
+        let left = eff.budget.saturating_sub(t0.elapsed()).max(Duration::from_millis(200));
+        let opts = panda_sim::buckling::BucklingOptions { budget: Some(left), ..Default::default() };
+        match panda_sim::buckling::buckling(&problem, &opts) {
+            // An eigen solve cut short overestimates the factor (the unsafe side): only a
+            // converged one answers.
+            Ok(b) if b.converged => {
+                out.buckling = b.factors.first().copied().or(Some(f64::INFINITY));
+                out.notes.extend(b.notes);
+            }
+            Ok(b) => out.notes.push(format!("FEA buckling did not converge within its {} s (Lanczos stopped after {} steps), so it gives no factor; ask for it with `fine: true` on the check", g(left.as_secs_f64()), b.lanczos_steps)),
+            Err(e) => out.notes.push(format!("buckling could not run: {e}")),
+        }
+    }
+    out.ms = t0.elapsed().as_secs_f64() * 1e3;
+    MEMO.lock().unwrap_or_else(|e| e.into_inner()).insert(key, out.clone());
+    // A run the budget cut short is kept too (it says so): builds stay fast, and `fine: true`
+    // asks for the full run.
+    if let Some(f) = file {
+        if let Some(d) = f.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::write(&f, encode(&out));
+    }
+    Ok(out)
+}
+
+fn principal_dir(s: &[f64; 6]) -> Vec3 {
+    // Voigt [xx, yy, zz, yz, xz, xy]: power iteration on the stress tensor shifted to make the
+    // largest-magnitude principal stress dominant.
+    let m = [[s[0], s[5], s[4]], [s[5], s[1], s[3]], [s[4], s[3], s[2]]];
+    let mut x = v3(1.0, 0.7, 0.3);
+    for _ in 0..60 {
+        let y = v3(m[0][0] * x.x + m[0][1] * x.y + m[0][2] * x.z, m[1][0] * x.x + m[1][1] * x.y + m[1][2] * x.z, m[2][0] * x.x + m[2][1] * x.y + m[2][2] * x.z);
+        match y.try_normalized() {
+            Some(n) => x = n,
+            None => return Vec3::X,
+        }
+    }
+    x
+}
+
+fn encode(o: &FeaOut) -> String {
+    let v = |p: Vec3| format!("{} {} {}", p.x, p.y, p.z);
+    let mut s = String::from("panda-fea 1\n");
+    s += &format!("disp {} {} {}\n", o.max_disp, v(o.disp_at), v(o.disp_dir));
+    s += &format!("vm {} {} {}\n", o.vm, v(o.vm_at), v(o.vm_dir));
+    if let Some((x, p)) = o.sharp_peak {
+        s += &format!("sharp {x} {}\n", v(p));
+    }
+    if let Some((x, p)) = o.layer_tension {
+        s += &format!("layer {x} {}\n", v(p));
+    }
+    s += &format!("run {} {} {} {}\n", o.tets, o.ms, o.converged, o.budget_hit);
+    if let Some(b) = o.buckling {
+        s += &format!("buckling {b}\n");
+    }
+    for (p, d) in &o.probes {
+        s += &format!("probe {} {}\n", v(*p), v(*d));
+    }
+    for n in &o.notes {
+        s += &format!("note {}\n", n.replace('\n', " "));
+    }
+    s
+}
+
+fn decode(t: &str) -> Option<FeaOut> {
+    let mut lines = t.lines();
+    if lines.next()? != "panda-fea 1" {
+        return None;
+    }
+    let mut o = FeaOut::default();
+    let mut seen = 0;
+    for l in lines {
+        let (k, rest) = l.split_once(' ')?;
+        if k == "note" {
+            o.notes.push(rest.to_string());
+            continue;
+        }
+        let w: Vec<&str> = rest.split(' ').collect();
+        let f = |i: usize| w.get(i).and_then(|x| x.parse::<f64>().ok());
+        let p = |i: usize| Some(v3(f(i)?, f(i + 1)?, f(i + 2)?));
+        match k {
+            "disp" => {
+                o.max_disp = f(0)?;
+                o.disp_at = p(1)?;
+                o.disp_dir = p(4)?;
+                seen += 1;
+            }
+            "vm" => {
+                o.vm = f(0)?;
+                o.vm_at = p(1)?;
+                o.vm_dir = p(4)?;
+                seen += 1;
+            }
+            "sharp" => o.sharp_peak = Some((f(0)?, p(1)?)),
+            "layer" => o.layer_tension = Some((f(0)?, p(1)?)),
+            "run" => {
+                o.tets = w.first()?.parse().ok()?;
+                o.ms = f(1)?;
+                o.converged = *w.get(2)? == "true";
+                o.budget_hit = *w.get(3)? == "true";
+                seen += 1;
+            }
+            "buckling" => o.buckling = Some(f(0)?),
+            "probe" => o.probes.push((p(0)?, p(3)?)),
+            _ => {}
+        }
+    }
+    (seen == 3).then_some(o)
+}
+
+/// The FEA result as an answer for the checks and the digest.
+pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
+    let yld = mat.yield_along(o.vm_dir);
+    let mut safety = if o.vm > 0.0 { yld / o.vm } else { f64::INFINITY };
+    let mut why = format!("against {} yield {} MPa in the peak's direction", mat.m.name, g(yld));
+    if let Some((lt, _)) = o.layer_tension
+        && lt > 0.0
+        && mat.printed
+        && mat.m.tensile_z / lt < safety
+    {
+        safety = mat.m.tensile_z / lt;
+        why = format!("against the layer bond: {} MPa of tension across the layers, {} holds {} MPa", g(lt), mat.m.name, g(mat.m.tensile_z));
+    }
+    let mut notes = o.notes.clone();
+    if let Some((x, p)) = o.sharp_peak {
+        notes.push(format!("at a sharp inside edge near {} the linear stress has no finite value (FEA shows {} MPa and rising as the mesh refines): round that edge; the figures here are away from it", super::fmt_pt(p), g(x)));
+    }
+    if o.budget_hit {
+        notes.push("FEA used its whole budget: these are from its last complete mesh, coarser than asked".into());
+    }
+    Answer {
+        tier: format!(
+            "FEA: {} quadratic tets{}",
+            crate::digest::thousands(o.tets as f64),
+            if o.cached { ", from the cache".to_string() } else { format!(", {} ms", g(o.ms.round())) }
+        ),
+        fea: true,
+        max_defl: o.max_disp,
+        defl_at: o.disp_at,
+        defl_dir: o.disp_dir,
+        stress: o.vm,
+        stress_at: o.vm_at,
+        stress_dir: o.vm_dir,
+        layer_tension: o.layer_tension,
+        safety,
+        safety_why: why,
+        assumptions: vec!["linear elastic, small deflection, quadratic tetrahedra on the exact surface; held faces fully fixed; each part on its own".into()],
+        notes,
+        probe: Probe::Points(o.probes.clone()),
+        buckling: o.buckling.map(|b| (b, "linear eigenvalue buckling (FEA)".into())),
+        corners: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_result_survives_the_disk() {
+        let o = FeaOut {
+            max_disp: 0.25,
+            disp_at: v3(1.0, 2.0, 3.0),
+            disp_dir: v3(0.0, 0.0, -1.0),
+            vm: 12.5,
+            vm_at: v3(0.0, 1.0, 0.5),
+            vm_dir: Vec3::X,
+            sharp_peak: Some((40.0, v3(1.0, 1.0, 1.0))),
+            layer_tension: None,
+            tets: 4000,
+            ms: 300.0,
+            converged: true,
+            budget_hit: false,
+            notes: vec!["a note".into()],
+            probes: vec![(v3(5.0, 0.0, 0.0), v3(0.0, 0.0, -0.1))],
+            buckling: Some(3.5),
+            cached: false,
+        };
+        let d = decode(&encode(&o)).unwrap();
+        assert_eq!(d.tets, 4000);
+        assert_eq!(d.vm, 12.5);
+        assert_eq!(d.probes, o.probes);
+        assert_eq!(d.sharp_peak, o.sharp_peak);
+        assert_eq!(d.buckling, Some(3.5));
+        assert_eq!(d.notes, o.notes);
+        assert!(decode("panda-fea 1\nvm 1 2 3\n").is_none());
+    }
+}

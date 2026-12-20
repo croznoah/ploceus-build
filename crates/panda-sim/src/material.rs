@@ -98,7 +98,9 @@ pub struct PrintedMaterial {
 
 const SRC_STD: &str = "mechanical [DS]; thermal, Poisson, friction [HB]; fatigue and creep [LIT]; snap strains [DG]";
 
-/// The table. Printed at 100 % infill, room temperature, dry (nylon: conditioned at 50 % RH).
+/// The table: the one table of printed materials. `panda_eval::material` and `matprops` read
+/// their printed materials (densities, `material(PLA).yield`, …) from here, so a check and a
+/// simulation see the same numbers. Printed at 100 % infill, room temperature, dry (nylon: conditioned at 50 % RH).
 pub const MATERIALS: &[PrintedMaterial] = &[
     PrintedMaterial {
         name: "PLA",
@@ -109,7 +111,7 @@ pub const MATERIALS: &[PrintedMaterial] = &[
         poisson: 0.35,
         tensile_xy: 50.0,
         tensile_z: 30.0,
-        yield_xy: 45.0,
+        yield_xy: 50.0,
         elongation_xy: 0.04,
         elongation_z: 0.015,
         glass_transition: 60.0,
@@ -159,11 +161,11 @@ pub const MATERIALS: &[PrintedMaterial] = &[
         poisson: 0.35,
         tensile_xy: 40.0,
         tensile_z: 25.0,
-        yield_xy: 38.0,
+        yield_xy: 40.0,
         elongation_xy: 0.06,
         elongation_z: 0.02,
         glass_transition: 105.0,
-        hdt: 96.0,
+        hdt: 95.0,
         softening: 100.0,
         thermal_conductivity: 0.17,
         specific_heat: 1400.0,
