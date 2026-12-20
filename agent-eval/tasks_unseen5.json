@@ -1,0 +1,56 @@
+[
+  {
+    "id": "u19-monitor-shelf",
+    "kind": "unseen-load",
+    "judge": true,
+    "steps": [
+      "A small shelf that clamps onto the top edge of a monitor (the bezel is 22 mm thick at the top and the back slopes away) so I can rest my webcam and a 300 g speaker on it. The shelf is 160 x 70 mm. It must not sag more than 1 mm or crack with the 300 g speaker sitting at the far front edge, printed in PLA.",
+      "My monitor is actually 28 mm thick at the top. Also add a lip at the front so the speaker can't slide off."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  },
+  {
+    "id": "u20-owl-hook",
+    "kind": "unseen-looks",
+    "judge": true,
+    "steps": [
+      "A key hook for the wall that looks like a sleepy owl: round body, two closed-eye arcs, little ear tufts, and its feet curl forward to make the hook where the keys hang. Two screw holes hidden behind the eyes. Should read as an owl from across the room."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  },
+  {
+    "id": "u21-scissor-lift",
+    "kind": "unseen-motion",
+    "judge": true,
+    "steps": [
+      "A tiny desk scissor lift to raise a 60 x 60 mm platform from 20 mm to 70 mm above its base, using one pair of crossed arms on each side pinned at the middle, with one end of each arm on a fixed pivot and the other end sliding in a slot. Printed as separate parts with pins. Show me it actually reaches both heights without the arms hitting each other."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  },
+  {
+    "id": "u22-cable-comb",
+    "kind": "unseen-shape",
+    "judge": true,
+    "steps": [
+      "A cable comb for tidying a bundle of 24 network cables (each 6 mm across) in a 4 x 6 grid: each slot opens to one side through a narrower gap so a cable snaps in sideways and can't fall out, and the comb is thin enough to sit between other combs every 30 cm along the bundle.",
+      "Make it two halves that clip together around the bundle instead, so I don't have to push each cable in."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  }
+]

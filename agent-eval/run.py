@@ -482,6 +482,16 @@ def spent(events: list[dict]) -> float:
     return total
 
 
+def snapshot(ws: Path, dest: Path):
+    """Keep the design as it stood after one step, every .panda file in place, for review_pdf.py."""
+    for f in ws.rglob("*.panda"):
+        rel = f.relative_to(ws)
+        if rel.parts[0].startswith("."):
+            continue
+        (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(f, dest / rel)
+
+
 def run_one(task, rep, args, out_dir):
     tag = task["id"] if args.repeat == 1 else f"{task['id']}.{rep + 1}"
     ws = workspace(task, WORK / args.label / tag)
@@ -515,6 +525,7 @@ def run_one(task, rep, args, out_dir):
                              "unresolved": missing[0]["text"] if missing else "",
                              **json.loads(bench.receipt.read_text())})
         ms.append(measure(ws))
+        snapshot(ws, out_dir / f"{tag}.steps" / str(i + 1))
     (out_dir / f"{tag}.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
     s = summarize(events)
     results = [e for e in events if e.get("type") == "result"]
@@ -602,6 +613,8 @@ def main():
         tasks = [t for t in tasks if t["id"] in want]
     out_dir = ROOT / "runs" / args.label
     out_dir.mkdir(parents=True, exist_ok=True)
+    # The prompts as run, so review_pdf.py can show them beside each render.
+    (out_dir / "tasks.json").write_text(json.dumps(tasks, indent=1))
     jobs = [(task, rep) for rep in range(args.repeat) for task in tasks]
     print(f"{len(jobs)} tasks, {args.jobs} at a time", flush=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
