@@ -131,6 +131,11 @@ impl Ev {
         }
         for (i, f) in p.features.iter().enumerate().skip(start) {
             self.run_feature(&mut pm, &p.name.name, f);
+            if self.diags.len() > mark
+                && let Some(d) = self.diags.last_mut()
+            {
+                merge_blend_fix(d, p, i);
+            }
             if let Some(keys) = keys {
                 crate::cache::put_feature(keys[i], &pm, &self.diags[mark..]);
             }
@@ -1883,6 +1888,15 @@ impl Ev {
                     "the {kind} runs into `{other}` there: {kind} before adding `{other}`, leave out the edges next to it (`edges(face, feature)` picks them), or move `{other}` clear of the edge"
                 ));
                 Fail::D(d)
+            } else if let Some((face, wide)) = e.message.rsplit_once(": ").and_then(|(_, t)| t.strip_suffix(" mm wide there")).and_then(|t| t.split_once(" is only "))
+                && let Some(earlier) = narrowed_by(body, face, &ids, &blends_before, name, size_mm)
+            {
+                // An earlier blend at the same corner left the face narrow: one at a time, the
+                // second has no room; together they turn the corner as one.
+                let head = e.message.rsplit_once(": ").map_or(e.message.as_str(), |(h, _)| h);
+                Fail::D(Diag::error("E0520", format!("{head}: `{earlier}` already cut into {face} at this corner, leaving it only {wide} mm wide there"), span).fix(format!(
+                    "`{earlier}` and this {kind} meet at the corner, and made one after the other the second has no room: {kind} both sets of edges in one {kind}, {}", crate::fixes::BOTH_LINES
+                )))
             } else {
                 kernel(e, span)
             }
@@ -3925,6 +3939,71 @@ fn point_in(m: &str) -> Option<Vec3> {
     let j = tail.find(close)?;
     let n: Vec<f64> = tail[..j].split([',', ':', '(']).filter_map(|t| t.trim().parse::<f64>().ok()).collect();
     (n.len() == 3).then(|| v3(n[0], n[1], n[2]))
+}
+
+/// The earlier round or chamfer (one of `blends`, not `name`) whose faces border the face
+/// tagged `face` near the ends of the edges being blended: the one that narrowed it there.
+fn narrowed_by(b: &Body, face: &str, ids: &[panda_kernel::EdgeId], blends: &[String], name: &str, size: f64) -> Option<String> {
+    let ends: Vec<Vec3> = ids.iter().flat_map(|e| [b.edges[e.ix()].start, b.edges[e.ix()].end]).map(|v| b.vertices[v.ix()].point).collect();
+    let reach = 2.0 * size + 0.5;
+    let mut best: Option<(f64, String)> = None;
+    for (i, e) in b.edges.iter().enumerate() {
+        let fs = b.edge_faces(panda_kernel::EdgeId(i as u32));
+        if !fs.iter().any(|f| b.faces[f.ix()].tag.to_string() == face) {
+            continue;
+        }
+        let d = [e.start, e.end].iter().flat_map(|v| ends.iter().map(move |p| b.vertices[v.ix()].point.distance(*p))).fold(f64::INFINITY, f64::min);
+        if d > reach {
+            continue;
+        }
+        for f in fs {
+            let feat = &b.faces[f.ix()].tag.feature;
+            if feat != name && blends.contains(feat) && best.as_ref().is_none_or(|(bd, _)| d < *bd) {
+                best = Some((d, feat.clone()));
+            }
+        }
+    }
+    best.map(|(_, f)| f)
+}
+
+/// For an E0520 that `narrowed_by` blamed on an earlier blend (its fix ends with
+/// [`crate::fixes::BOTH_LINES`]): the one line that makes both, put after the fix, when both
+/// are the same kind and size with no clauses (`foot = chamfer edges(seat.side(-x), [seat, lip]) 0.4`).
+fn merge_blend_fix(d: &mut Diag, p: &Part, i: usize) {
+    use panda_lang::ast::Expr;
+    let Some(fix) = d.fix.as_mut() else { return };
+    if d.code != "E0520" || !fix.ends_with(crate::fixes::BOTH_LINES) || d.path.as_deref() != Some(&format!("{}.{}", p.name.name, p.features[i].name.name)) {
+        return;
+    }
+    let Some(earlier) = fix.strip_prefix('`').and_then(|r| r.split_once('`')).map(|(n, _)| n.to_string()) else { return };
+    let FeatureOp::Dress { kind: k2, edges: e2, size: s2, clauses: c2 } = &p.features[i].op else { return };
+    let Some(FeatureOp::Dress { kind: k1, edges: e1, size: s1, clauses: c1 }) = p.features[..i].iter().find(|f| f.name.name == earlier).map(|f| &f.op) else { return };
+    if k1.name != k2.name || crate::expr::render(s1) != crate::expr::render(s2) || !c1.is_empty() || !c2.is_empty() {
+        return;
+    }
+    let items = |e: &Expr| -> Vec<String> {
+        match &e.kind {
+            ExprKind::List(v) => v.iter().map(crate::expr::render).collect(),
+            _ => vec![crate::expr::render(e)],
+        }
+    };
+    // `edges(F, a)` and `edges(F, b)`: `edges(F, [a, b])`; otherwise a list of both selections.
+    let edges_of = |e: &Expr| match &e.kind {
+        ExprKind::Call { callee, args } if matches!(&callee.kind, ExprKind::Name(n) if n == "edges") && args.len() == 2 && args.iter().all(|a| a.name.is_none()) => Some((crate::expr::render(&args[0].value), items(&args[1].value))),
+        _ => None,
+    };
+    let both = match (edges_of(e1), edges_of(e2)) {
+        (Some((f1, mut a)), Some((f2, b))) if f1 == f2 => {
+            a.extend(b.into_iter().filter(|x| !a.contains(x)).collect::<Vec<_>>());
+            format!("edges({f1}, [{}])", a.join(", "))
+        }
+        _ => {
+            let mut a = items(e1);
+            a.extend(items(e2));
+            format!("[{}]", a.join(", "))
+        }
+    };
+    fix.push_str(&format!(": `{earlier} = {} {both} {}`", k1.name, crate::expr::render(s1)));
 }
 
 /// A feature other than `mine` with an edge within `reach` of `q`: the nearest one.

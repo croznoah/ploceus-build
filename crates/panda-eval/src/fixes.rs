@@ -42,6 +42,9 @@ pub const NEW_PROBLEM_END: &str = ", so adapt it)";
 /// same line and refuses something there that could not be seen before: these around what.
 pub const REVEALS_START: &str = " (tried: it clears this; then ";
 pub const REVEALS_END: &str = ", so fix that next)";
+/// A fix ending with this, then `: \`line\``, replaces an earlier feature with that line and
+/// drops the refused line: both made in one.
+pub const BOTH_LINES: &str = "in place of both lines";
 /// What it adds after one the time budget left untried.
 pub const NOT_TRIED: &str = " (not tried in time, so build it to check)";
 
@@ -167,6 +170,18 @@ pub fn apply_snippet(code: &str, before: &str, d: &panda_lang::Diag, src: &str, 
     let path = d.path.as_deref()?;
     let part = part_named(path.split('.').next()?)?;
     if let Some(f) = part.features.iter().find(|f| f.name.name == id) {
+        // "… in place of both lines: `a = …`": `a`'s line replaced and the refused line, after
+        // it, left out.
+        if before.trim_end().strip_suffix(':').is_some_and(|b| b.ends_with(BOTH_LINES)) {
+            let own = d.path.as_deref()?.split_once('.')?.1;
+            let g = part.features.iter().find(|g| g.name.name == own)?;
+            if own == id || g.span.start < f.span.end {
+                return None;
+            }
+            let start = src[..g.span.start as usize].rfind('\n').map_or(0, |i| i + 1);
+            let end = src[g.span.end as usize..].find('\n').map_or(src.len(), |i| g.span.end as usize + i + 1);
+            return Some(format!("{}{}{}{}", &src[..f.span.start as usize], code, &src[f.span.end as usize..start], &src[end..]));
+        }
         return Some(format!("{}{}{}", &src[..f.span.start as usize], code, &src[f.span.end as usize..]));
     }
     // A new feature: the part's last line, at its features' indentation.
