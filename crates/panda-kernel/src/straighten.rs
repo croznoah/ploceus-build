@@ -13,6 +13,9 @@ use panda_geom::{Curve, Surface, Vec3};
 /// a few fit tolerances, far below the modelling tolerance.
 const STRAIGHT: f64 = 1e-7;
 
+/// A marched piece along an edge ending this close to the edge's end (mm) ends there.
+const END_SNAP: f64 = 1e-4;
+
 /// Samples along each piece for the straightness test.
 const SAMPLES: usize = 24;
 
@@ -71,6 +74,22 @@ fn range_on(c: &Curve, t0: f64, t1: f64, e: &Curve) -> (f64, f64) {
     if s >= s0 { (s0, s) } else { (s, s0) }
 }
 
+/// Parameter ranges joined where they meet or overlap. A march breaks its curve where its
+/// steps fell, which means nothing on a line or an edge it runs along: kept, two marches
+/// along one edge (the plane through a loft's ruling, which both faces at the ruling meet)
+/// split it at different places, into pieces shorter than the tolerance.
+fn merged(mut ranges: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for (s0, s1) in ranges {
+        match out.last_mut() {
+            Some(last) if s0 <= last.1 + 1e-9 => last.1 = last.1.max(s1),
+            _ => out.push((s0, s1)),
+        }
+    }
+    out
+}
+
 /// Replace marched pieces that run along a curve already there, exactly: an edge of either
 /// face (a cap plane lying along a loft's bottom circle or top edge), whose own curve is
 /// then used; else a straight line (a plane through a ruled loft's ruling). Straight pieces
@@ -85,13 +104,17 @@ pub(crate) fn snap_marched(c: &Curve, pieces: Vec<(f64, f64)>, sa: &Surface, sb:
     // An analytic edge the whole run lies along. (A spline edge is left alone: it is no
     // more exact than the march.)
     let along = edges.iter().flat_map(|es| es.iter()).find(|(e, _, _)| matches!(e, Curve::Line { .. } | Curve::Circle { .. }) && runs_along(c, lo, hi, e));
-    if let Some((e, _, _)) = along {
-        return pieces
+    if let Some((e, e0, e1)) = along {
+        let ranges = pieces.into_iter().map(|(t0, t1)| range_on(c, t0, t1, e)).collect();
+        // A march stops a few tolerances short of the vertex it runs into (the edge's end,
+        // where other faces meet): the piece then ends there, at the vertex itself.
+        let (lo, hi) = (e0.min(*e1), e0.max(*e1));
+        let near_end = |s: f64, end: f64| !e.is_periodic() && e.eval(s).distance(e.eval(end)) <= END_SNAP;
+        return merged(ranges)
             .into_iter()
-            .filter_map(|(t0, t1)| {
-                let (s0, s1) = range_on(c, t0, t1, e);
-                (s1 - s0 > 1e-12).then(|| (e.clone(), s0, s1))
-            })
+            .map(|(s0, s1)| (if near_end(s0, lo) { lo } else { s0 }, if near_end(s1, hi) { hi } else { s1 }))
+            .filter(|(s0, s1)| s1 - s0 > 1e-12)
+            .map(|(s0, s1)| (e.clone(), s0, s1))
             .collect();
     }
     straighten(c, pieces, sa, sb)
@@ -116,10 +139,16 @@ pub(crate) fn straighten(c: &Curve, pieces: Vec<(f64, f64)>, sa: &Surface, sb: &
     let mut out = Vec::new();
     if whole.is_some() {
         let (line, _) = line_of(c.eval(lo), c.eval(hi));
-        for (t0, t1) in pieces {
-            let (s0, s1) = (line.project(c.eval(t0)), line.project(c.eval(t1)));
-            if (s1 - s0).abs() > 1e-9 {
-                out.push((line.clone(), s0.min(s1), s0.max(s1)));
+        let ranges = pieces
+            .into_iter()
+            .map(|(t0, t1)| {
+                let (s0, s1) = (line.project(c.eval(t0)), line.project(c.eval(t1)));
+                (s0.min(s1), s0.max(s1))
+            })
+            .collect();
+        for (s0, s1) in merged(ranges) {
+            if s1 - s0 > 1e-9 {
+                out.push((line.clone(), s0, s1));
             }
         }
         return out;

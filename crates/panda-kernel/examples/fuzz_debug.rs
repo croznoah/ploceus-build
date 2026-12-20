@@ -66,6 +66,23 @@ fn main() {
         make_case(Family::parse(f).unwrap(), seed, i.parse().unwrap()).expect("operands build")
     };
     println!("{}", c.what);
+    if args.iter().any(|a| a == "--dump") {
+        for (name, body) in [("a", &c.a), ("b", &c.b)] {
+            for (k, fc) in body.faces.iter().enumerate() {
+                let s = &body.surfaces[fc.surface.0 as usize];
+                print!("{name} face {k} {} {}", fc.tag, kind(s));
+                if let Surface::Spline(sp) = s {
+                    let (u0, u1) = sp.domain_u();
+                    let (v0, v1) = sp.domain_v();
+                    print!(" du {} dv {} nu {} nv {} rational {} u {u0}..{u1} v {v0}..{v1}", sp.du, sp.dv, sp.nu, sp.nv, !sp.weights.is_empty());
+                    for (u, v) in [(u0, v0), (u1, v0), (u0, v1), (u1, v1)] {
+                        print!(" S({u:.2},{v:.2})={:.4?}", sp.eval(u, v));
+                    }
+                }
+                println!();
+            }
+        }
+    }
     let ops: Vec<BoolOp> = match get("--op").as_deref() {
         Some("union") => vec![BoolOp::Union],
         Some("intersect") => vec![BoolOp::Intersect],
