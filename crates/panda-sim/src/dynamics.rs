@@ -87,7 +87,9 @@ impl BodySpec {
 }
 
 /// A motor on a joint: torque (N·mm, hinge) or force (N, slide) falling linearly from `stall`
-/// at rest to 0 at `free_speed` (rad/s or mm/s; its sign is the direction it drives).
+/// at rest to 0 at `free_speed` (rad/s or mm/s; its sign is the direction it drives), and
+/// braking along the same line when a load overdrives it past its free speed. A free speed of
+/// 0 makes it a brake that holds up to `stall`.
 #[derive(Clone, Copy, Debug)]
 pub struct Motor {
     pub stall: f64,
@@ -537,8 +539,6 @@ struct JointState {
     rel0: Quat,
     angle: f64,
     prev_raw: f64,
-    /// Joint rate at the start of the step (before forces).
-    qd0: f64,
 }
 
 fn solve_mass(bodies: &[Body], a: Option<usize>, b: usize, la: Vec3, aa: Vec3, lb: Vec3, ab: Vec3) -> f64 {
@@ -662,7 +662,6 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
                 rel0: Quat::IDENT,
                 angle: 0.0,
                 prev_raw: 0.0,
-                qd0: 0.0,
             }
         })
         .collect();
@@ -741,9 +740,8 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
         }
         // Joint springs and viscous friction (explicit), angle bookkeeping.
         for js in joints.iter_mut() {
-            let (q, qd, dir, lever) = joint_value(&bodies, js);
+            let (q, _, dir, lever) = joint_value(&bodies, js);
             let spec = &js.spec;
-            js.qd0 = qd;
             let mut torque = 0.0;
             if let Some(sp) = spec.spring {
                 torque -= sp.k * (q - sp.rest);
@@ -895,6 +893,8 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
                 r.acc = acc.clamp(r.lo, r.hi);
             }
         }
+        // Speeds before the contacts act (to name who hit whom).
+        let pre_speed: Vec<f64> = bodies.iter().map(|b| b.v.length()).collect();
         // Warm start.
         for c in &contacts {
             let p = c.n * c.ln + c.t1 * c.lt[0] + c.t2 * c.lt[1];
@@ -945,7 +945,7 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
         }
 
         // Impacts and wear.
-        record_impacts(&bodies, &contacts, t, s, dt, &mut impacts);
+        record_impacts(&bodies, &pre_speed, &contacts, t, s, dt, &mut impacts);
         let mut cell_step: HashMap<(usize, usize, [i64; 3]), (f64, f64, Vec3)> = HashMap::new();
         for c in &contacts {
             if c.ln <= 0.0 {
@@ -1018,10 +1018,14 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
             trace.push((t, bodies.iter().map(|b| b.pose).collect()));
         }
 
-        // 6. Sleep, fall-out.
-        let mut all_rest = true;
+        // 6. Sleep, fall-out. Bodies sleep in islands (bodies touching or tied to each other):
+        // an island sleeps only when every body in it has been slow for `sleep_time`, and a
+        // moving or driven body wakes the sleepers it touches, so a part never sleeps on a
+        // support that is still moving under it.
         let mut any_moving_body = false;
+        let mut moving = vec![false; bodies.len()];
         for i in 0..bodies.len() {
+            let driven = joints.iter().any(|j| j.spec.body == i && j.spec.motor.is_some());
             let b = &mut bodies[i];
             if b.fixed || b.fell_out {
                 continue;
@@ -1037,35 +1041,77 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
                 continue;
             }
             let ang = b.w.length() * b.collider.bounds.diagonal() * 0.5;
-            let driven = joints.iter().any(|j| j.spec.body == i && j.spec.motor.is_some());
             if s.sleep && !driven && b.v.length() < s.sleep_speed && ang < s.sleep_speed {
                 b.slow_for += dt;
-                if b.slow_for >= s.sleep_time {
-                    b.asleep = true;
-                    b.rest_at = Some(t - b.slow_for);
-                    b.v = Vec3::ZERO;
-                    b.w = Vec3::ZERO;
-                }
             } else {
                 b.slow_for = 0.0;
                 b.rest_at = None;
+                moving[i] = true;
+            }
+        }
+        let live = |b: &Body| !b.fixed && !b.fell_out;
+        let mut parent: Vec<usize> = (0..bodies.len()).collect();
+        fn root(p: &mut [usize], mut i: usize) -> usize {
+            while p[i] != i {
+                p[i] = p[p[i]];
+                i = p[i];
+            }
+            i
+        }
+        let mut join = |p: &mut Vec<usize>, a: usize, b: usize| {
+            let (ra, rb) = (root(p, a), root(p, b));
+            if ra != rb {
+                p[ra] = rb;
+            }
+        };
+        for (i, list) in touching.iter().enumerate() {
+            for &k in list {
+                if k != FLOOR && live(&bodies[i]) && live(&bodies[k]) {
+                    join(&mut parent, i, k);
+                }
+            }
+        }
+        for &(a, b) in &ties {
+            if let Some(b) = b {
+                if live(&bodies[a]) && live(&bodies[b]) {
+                    join(&mut parent, a, b);
+                }
+            }
+        }
+        let n = bodies.len();
+        let mut island_moving = vec![false; n];
+        let mut island_ready = vec![true; n];
+        for i in 0..n {
+            if !live(&bodies[i]) {
+                continue;
+            }
+            let r = root(&mut parent, i);
+            island_moving[r] |= moving[i];
+            if !bodies[i].asleep && bodies[i].slow_for < s.sleep_time {
+                island_ready[r] = false;
+            }
+        }
+        let mut all_rest = true;
+        for i in 0..n {
+            if !live(&bodies[i]) {
+                continue;
+            }
+            let r = root(&mut parent, i);
+            let b = &mut bodies[i];
+            if island_moving[r] {
+                if b.asleep {
+                    b.asleep = false;
+                    b.slow_for = 0.0;
+                    b.rest_at = None;
+                }
+            } else if island_ready[r] && s.sleep && !b.asleep {
+                b.asleep = true;
+                b.rest_at = Some(t - b.slow_for);
+                b.v = Vec3::ZERO;
+                b.w = Vec3::ZERO;
             }
             if !b.asleep {
                 all_rest = false;
-            }
-        }
-        // A sleeping body tied to a moving one wakes.
-        for &(a, b) in &ties {
-            if let Some(b) = b {
-                let (ma, mb) = (bodies[a].dynamic(), bodies[b].dynamic());
-                if ma && bodies[b].asleep && !bodies[b].fixed {
-                    bodies[b].asleep = false;
-                    bodies[b].slow_for = 0.0;
-                }
-                if mb && bodies[a].asleep && !bodies[a].fixed {
-                    bodies[a].asleep = false;
-                    bodies[a].slow_for = 0.0;
-                }
             }
         }
         if s.sleep && any_moving_body && all_rest {
@@ -1276,15 +1322,17 @@ fn find_pair(bodies: &[Body], i: usize, j: usize, margin: f64, out: &mut Vec<Con
     }
 }
 
-fn record_impacts(bodies: &[Body], contacts: &[Contact], t: f64, s: &Settings, dt: f64, impacts: &mut Vec<Impact>) {
-    // Per pair: the fastest approach this step, impulse-weighted point.
+fn record_impacts(bodies: &[Body], pre_speed: &[f64], contacts: &[Contact], t: f64, s: &Settings, dt: f64, impacts: &mut Vec<Impact>) {
+    // Per pair: the fastest approach this step, impulse-weighted point. Contacts are found from
+    // both sides of a pair; they are one impact, named from the faster-moving body.
     let mut per: HashMap<(usize, usize), (f64, f64, Vec3)> = HashMap::new();
     for c in contacts {
         if -c.approach < s.impact_speed || c.ln <= 0.0 || c.approach * dt + c.sep > 0.0 {
             continue;
         }
         let p = bodies[c.a].pose.pos + c.ra;
-        let e = per.entry((c.a, c.b)).or_insert((0.0, 0.0, Vec3::ZERO));
+        let key = if c.b == FLOOR || pre_speed[c.a] >= pre_speed[c.b] { (c.a, c.b) } else { (c.b, c.a) };
+        let e = per.entry(key).or_insert((0.0, 0.0, Vec3::ZERO));
         e.0 = e.0.max(-c.approach);
         e.1 += c.ln;
         e.2 += p * c.ln;
@@ -1415,10 +1463,21 @@ fn joint_rows(bodies: &[Body], joints: &mut [JointState], dt: f64) -> Vec<Row> {
         // Rows along the joint's own motion: q̇ = J v.
         let (la, aa, lb, ab) = motion_rows(bodies, js);
         if let Some(m) = spec.motor {
-            let avail = if m.free_speed != 0.0 { (m.stall * (1.0 - js.qd0 / m.free_speed)).clamp(0.0, m.stall.abs()) } else { m.stall.abs() };
-            let imp = avail * N * dt;
-            let (lo, hi) = if m.free_speed >= 0.0 { (0.0, imp) } else { (-imp, 0.0) };
-            add(&mut rows, la, aa, lb, ab, -m.free_speed, lo, hi);
+            if m.free_speed != 0.0 && m.stall != 0.0 {
+                // The whole torque-speed line, τ = stall·(1 − q̇/free_speed): it drives below its
+                // free speed and brakes above it (an overhauling load is held back, as a gear
+                // motor lowering a weight does). That line is a damper of c = stall/free_speed
+                // pulling toward free_speed, solved implicitly so it is stable at any mass.
+                let c = (m.stall / m.free_speed).abs();
+                add(&mut rows, la, aa, lb, ab, -m.free_speed, -inf, inf);
+                if let Some(r) = rows.last_mut() {
+                    r.soft = 1.0 / (c * N * dt);
+                }
+            } else {
+                // No free speed: a brake holding up to `stall`.
+                let imp = m.stall.abs() * N * dt;
+                add(&mut rows, la, aa, lb, ab, 0.0, -imp, imp);
+            }
         }
         // Viscous friction and spring damping: an implicit damper row.
         let c = spec.friction.viscous + spec.spring.map(|sp| sp.damping).unwrap_or(0.0);

@@ -258,7 +258,8 @@ pub struct Sample {
     pub values: Vec<Option<f64>>,
     /// Each joint's rate per unit of driver motion.
     pub rates: Vec<Option<f64>>,
-    /// Each link's motion per unit of driver motion: (velocity of its reference point, spin).
+    /// Each link's motion per unit of driver motion: (velocity of its pose origin, i.e. of the
+    /// world point that was at the origin at assembly, and spin).
     pub twists: Vec<(Vec3, Vec3)>,
 }
 
@@ -355,6 +356,7 @@ pub struct Sweep {
     pub warnings: Vec<String>,
     names: Vec<String>,
     angular: Vec<Option<bool>>,
+    notes: Vec<String>,
 }
 
 /// One load on the mechanism for force analysis.
@@ -399,6 +401,9 @@ enum Tag {
     Moment(usize),
     Couple(usize),
     Drive,
+    /// Holds a link's idle spin (about the line through its ball joints) at its start: not a
+    /// joint, so it carries no load.
+    Gauge,
 }
 
 struct Solver<'a> {
@@ -407,6 +412,17 @@ struct Solver<'a> {
     scale: f64,
     /// Perpendiculars to each joint's axis (at assembly), for alignment and angle.
     perp: Vec<(Vec3, Vec3)>,
+    /// Each link's own centre (link coordinates): the mean of its joint points. A link's
+    /// variables are the motion of this point and its turn about it, so the minimum-norm step
+    /// measures motion where the link is; a link free to spin about the line through its joints
+    /// (a coupler between two ball joints) then does not drift round as the mechanism moves.
+    centers: Vec<Vec3>,
+    /// Links joined only by ball joints whose centres lie on one line (a coupler between two
+    /// ball joints): (link, two points on the line in link coordinates). Such a link can spin
+    /// about that line without moving anything else; a gauge equation holds that spin at 0
+    /// (relative to the line's shortest turn from where it started), so it neither counts as a
+    /// loose motion nor drifts round over a cycle.
+    idle: Vec<(usize, Vec3, Vec3)>,
 }
 
 fn wrap(a: f64) -> f64 {
@@ -434,7 +450,34 @@ impl<'a> Solver<'a> {
                 (u, ax.cross(u))
             })
             .collect();
-        Solver { m, scale, perp }
+        let centers = (0..m.links.len())
+            .map(|i| {
+                let pts: Vec<Vec3> = m.joints.iter().filter(|j| !j.is_coupling() && (j.a == Some(i) || j.b == i)).map(|j| j.point).collect();
+                if pts.is_empty() { m.links[i].center } else { pts.iter().fold(Vec3::ZERO, |a, &p| a + p) / pts.len() as f64 }
+            })
+            .collect();
+        let mut idle = Vec::new();
+        for i in 0..m.links.len() {
+            let js: Vec<&JointSpec> = m.joints.iter().filter(|j| !j.is_coupling() && (j.a == Some(i) || j.b == i)).collect();
+            if js.len() < 2 || !js.iter().all(|j| matches!(j.kind, JointKind::Ball)) {
+                continue;
+            }
+            let p1 = js[0].point;
+            let Some(p2) = js.iter().map(|j| j.point).find(|p| (*p - p1).length() > 1e-6 * scale) else { continue };
+            let d = (p2 - p1).normalized();
+            if js.iter().all(|j| {
+                let v = j.point - p1;
+                (v - d * v.dot(d)).length() < 1e-6 * scale
+            }) {
+                idle.push((i, p1, p2));
+            }
+        }
+        Solver { m, scale, perp, centers, idle }
+    }
+
+    /// Link `i`'s centre in the world.
+    fn center(&self, poses: &[Pose], i: usize) -> Vec3 {
+        poses[i].to_world(self.centers[i])
     }
 
     fn pose(poses: &[Pose], l: Option<usize>) -> Pose {
@@ -538,6 +581,16 @@ impl<'a> Solver<'a> {
                 _ => {}
             }
         }
+        for &(i, p1, p2) in &self.idle {
+            let d0 = (p2 - p1).normalized();
+            let d = (poses[i].to_world(p2) - poses[i].to_world(p1)).normalized();
+            let c = d0.cross(d);
+            let arc = if c.length() > 1e-12 { Quat::from_rotvec(c.normalized() * c.length().atan2(d0.dot(d))) } else { Quat::IDENT };
+            // The link's turn less the line's own shortest turn: a pure roll about the line.
+            let roll = poses[i].rot.mul(&arc.conj()).to_rotvec();
+            out.push(roll.dot(d) * s);
+            tags.push(Tag::Gauge);
+        }
         if let Some((d, v)) = drive {
             let q = self.value(poses, d, hints[d]).unwrap_or(0.0);
             out.push((q - v) * self.unit(d));
@@ -557,7 +610,10 @@ impl<'a> Solver<'a> {
             .map(|(i, p)| {
                 let t = Vec3 { x: dx[6 * i], y: dx[6 * i + 1], z: dx[6 * i + 2] } * k;
                 let r = Vec3 { x: dx[6 * i + 3], y: dx[6 * i + 4], z: dx[6 * i + 5] } * (k / self.scale);
-                Pose { pos: p.pos + t, rot: Quat::from_rotvec(r).mul(&p.rot).normalized() }
+                // Move the link's centre by t and turn the link about it by r.
+                let q = Quat::from_rotvec(r);
+                let c = p.to_world(self.centers[i]);
+                Pose { pos: c + t + q.rotate(p.pos - c), rot: q.mul(&p.rot).normalized() }
             })
             .collect()
     }
@@ -592,8 +648,19 @@ impl<'a> Solver<'a> {
         let (mut r, mut tags) = (Vec::new(), Vec::new());
         self.residual(&cur, hints, drive, &mut r, &mut tags);
         let mut err = r.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+        let mut last_j: Option<Mat> = None;
         for _ in 0..40 {
             if err < tol {
+                // Polish with one more step on the last Jacobian (no new one): Newton is then
+                // well below the tolerance instead of just under it.
+                if let Some(jm) = &last_j {
+                    let (dx, _) = lstsq(jm, &r, 1e-9);
+                    let next = self.apply(&cur, &dx.iter().map(|x| -x).collect::<Vec<_>>(), 1.0);
+                    self.residual(&next, hints, drive, &mut r, &mut tags);
+                    if r.iter().fold(0.0f64, |a, x| a.max(x.abs())) < err {
+                        cur = next;
+                    }
+                }
                 return Some(cur);
             }
             let (jm, _) = self.jacobian(&cur, hints, drive);
@@ -620,6 +687,7 @@ impl<'a> Solver<'a> {
             if !improved {
                 break;
             }
+            last_j = Some(jm);
         }
         (err < tol * 10.0).then_some(cur)
     }
@@ -654,7 +722,10 @@ impl<'a> Solver<'a> {
                 }
             }
             for (i, tw) in twists.iter_mut().enumerate() {
-                *tw = (Vec3 { x: t[6 * i], y: t[6 * i + 1], z: t[6 * i + 2] }, Vec3 { x: t[6 * i + 3], y: t[6 * i + 4], z: t[6 * i + 5] } / self.scale);
+                // Variables move the link's centre; report the motion of its pose origin.
+                let w = Vec3 { x: t[6 * i + 3], y: t[6 * i + 4], z: t[6 * i + 5] } / self.scale;
+                let v = Vec3 { x: t[6 * i], y: t[6 * i + 1], z: t[6 * i + 2] } + w.cross(poses[i].pos - self.center(&poses, i));
+                *tw = (v, w);
             }
         }
         Sample { drive: at, poses, values, rates, twists }
@@ -781,6 +852,14 @@ impl Mechanism {
             warnings: vec![],
             names,
             angular,
+            notes: s
+                .idle
+                .iter()
+                .map(|&(i, _, _)| {
+                    let js: Vec<String> = self.joints.iter().filter(|j| !j.is_coupling() && (j.a == Some(i) || j.b == i)).map(|j| format!("`{}`", j.name)).collect();
+                    format!("note: `{}` can spin about the line through its ball joints {} without moving anything else; that spin is not counted and is held still here", self.links[i].name, js.join(" and "))
+                })
+                .collect(),
         };
         if self.joints[drive].value_kind().is_none() {
             out.warnings.push(format!("`{}` has no single value to drive (a ball joint or a coupling)", self.joints[drive].name));
@@ -1068,7 +1147,7 @@ impl Mechanism {
         // Generalised loads Q in variable space (force on translation, moment/scale on rotation).
         let mut q = vec![0.0; n];
         let add_force = |q: &mut Vec<f64>, l: usize, at: Vec3, f: Vec3| {
-            let r = at - poses[l].pos;
+            let r = at - s.center(poses, l);
             let m = r.cross(f);
             for (k, v) in [f.x, f.y, f.z, m.x / s.scale, m.y / s.scale, m.z / s.scale].into_iter().enumerate() {
                 q[6 * l + k] += v;
@@ -1104,6 +1183,16 @@ impl Mechanism {
                 }
             }
         }
+        // Gauge rows are bookkeeping, not joints: they carry nothing (a torque about a ball-ball
+        // coupler's own line is left unbalanced, as it is in the real part).
+        let mut jm = jm;
+        for (row, t) in tags.iter().enumerate() {
+            if *t == Tag::Gauge {
+                for k in 0..jm.cols {
+                    jm.set(row, k, 0.0);
+                }
+            }
+        }
         // Jᵀ λ = −Q.
         let jt = jm.t();
         let neg: Vec<f64> = q.iter().map(|x| -x).collect();
@@ -1117,6 +1206,7 @@ impl Mechanism {
             match t {
                 Tag::Drive => drive_effort = lam[row] * unit,
                 Tag::Force(j) | Tag::Moment(j) | Tag::Couple(j) => per_joint[*j].push(row),
+                Tag::Gauge => {}
             }
         }
         let mut reactions = Vec::new();
@@ -1143,7 +1233,7 @@ impl Mechanism {
             let f = Vec3 { x: g[0], y: g[1], z: g[2] };
             let m_ref = Vec3 { x: g[3], y: g[4], z: g[5] } * s.scale;
             let p = poses[b].to_world(js.point);
-            let m_p = m_ref - (p - poses[b].pos).cross(f);
+            let m_p = m_ref - (p - s.center(poses, b)).cross(f);
             // The joint's own free direction carries no moment (a pin's turn).
             let m_p = match js.axis() {
                 Some(ax) if matches!(js.kind, JointKind::Revolute { .. } | JointKind::Cylindrical { .. } | JointKind::Screw { .. }) => {
@@ -1289,6 +1379,7 @@ impl Sweep {
         if self.redundant > 0 {
             out.push(format!("note: {} joint equations repeat others (a planar linkage in 3D); forces across the plane are shared evenly", self.redundant));
         }
+        out.extend(self.notes.iter().cloned());
         out.extend(self.warnings.iter().map(|w| format!("warning: {w}")));
         out
     }
