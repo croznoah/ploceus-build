@@ -488,7 +488,15 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str) -> Result
             }
         }
     }
-    let mut out = crate::boolean::boolean_touching(&upper, &taper, BoolOp::Union, &touching)?;
+    // The taper's top is the cut face's outline, made from the same curves: joined on it
+    // without a boolean where it matches edge for edge (far faster on a helical gear's
+    // flanks), else by the boolean told what only touches.
+    let top = (0..taper.faces.len()).map(|i| FaceId(i as u32)).find(|&g| taper.faces[g.ix()].tag.feature == feature && taper.faces[g.ix()].tag.role == "bevel_top");
+    let glued = top.and_then(|t| crate::glue::glue(&upper, cut_face, &taper, t).ok()).filter(|g| crate::validate::validate(g).problems.is_empty());
+    let mut out = match glued {
+        Some(g) => g,
+        None => crate::boolean::boolean_touching(&upper, &taper, BoolOp::Union, &touching)?,
+    };
     // The new faces are the chamfer's; its floor is the face it was cut from.
     let floor = b.faces[f.ix()].tag.clone();
     for face in &mut out.faces {

@@ -125,3 +125,20 @@ fn a_gear_chamfered_edge_by_edge_after_its_bore_points_to_the_gear_chamfer() {
     let v = panda_kernel::validate(m.parts[0].body.as_ref().unwrap());
     assert!(v.problems.is_empty(), "{:?}", v.problems);
 }
+
+#[test]
+fn a_helical_gear_chamfered_edge_by_edge_is_quick_and_matches_the_gear_chamfer() {
+    // The band and the gear above meet on the cut's own outline: joined there without a
+    // boolean, so the twisted flanks are not intersected again (8 s before, about 1 s now).
+    let src = "part p {\n  g = gear(teeth: 12, module: 2, h: 8, helix: 20 deg)\n  ch = chamfer edges(g.bottom, g) 0.5\n}\n";
+    let t = Instant::now();
+    let m = evaluate(src);
+    let ms = t.elapsed().as_millis();
+    assert_eq!(m.errors(), 0, "{}", digest(&m, src, "t.panda"));
+    let v = panda_kernel::validate(m.parts[0].body.as_ref().unwrap());
+    assert!(v.problems.is_empty(), "{:?}", v.problems);
+    let own = evaluate("part p {\n  g = gear(teeth: 12, module: 2, h: 8, helix: 20 deg, chamfer: 0.5)\n}\n");
+    let (a, b) = (volume(&m, "p"), volume(&own, "p"));
+    assert!((a - b).abs() < 0.05, "edge by edge {a} against the gear's own {b}");
+    assert!(ms < 4000, "{ms} ms");
+}
