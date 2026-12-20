@@ -166,7 +166,7 @@ pub enum Style {
 pub struct Options {
     pub style: Style,
     pub section: Option<Section>,
-    /// Features whose faces are drawn orange; the rest fade.
+    /// Features whose faces are drawn orange (or `part#12`: face 12 of that part); the rest fade.
     pub highlight: Vec<String>,
     pub header: String,
     /// Lines under the header: the design's look goals, to judge the picture against.
@@ -358,7 +358,8 @@ fn prepare(parts: &[Part], offsets: &[Vec3], pixel_mm: f64, highlight: &[String]
             let hot = (0..p.body.faces.len())
                 .map(|i| {
                     let f = &p.body.faces[FaceId(i as u32).ix()];
-                    std::iter::once(&f.tag).chain(f.merged.iter()).any(|t| highlight.iter().any(|h| *h == t.feature))
+                    // A feature's faces, or (`part#12`) one face by its index (`panda explain`).
+                    std::iter::once(&f.tag).chain(f.merged.iter()).any(|t| highlight.iter().any(|h| *h == t.feature)) || highlight.iter().any(|h| h.strip_prefix(p.name).and_then(|r| r.strip_prefix('#')).is_some_and(|k| k == i.to_string()))
                 })
                 .collect();
             let normals = smooth_normals(&mesh);

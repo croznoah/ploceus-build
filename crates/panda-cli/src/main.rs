@@ -32,6 +32,8 @@ mod mcp_edit;
 mod probe;
 mod split;
 mod explore;
+mod explain;
+mod reduce;
 mod validation;
 mod view;
 
@@ -49,6 +51,12 @@ fn main() -> ExitCode {
     }
     if args.first().is_some_and(|c| c == "bench") {
         return bench::run(&args[1..]);
+    }
+    // Debugging tools (docs/agent-dev.md).
+    match args.first().map(String::as_str) {
+        Some("reduce") => return reduce::run(&args[1..]),
+        Some("explain") => return explain::run(&args[1..]),
+        _ => {}
     }
     if let Some(code) = validation::dispatch(&args) {
         return code;
@@ -913,6 +921,12 @@ CLI COMMANDS
   panda sweep-all [--sample] [--record] [--baseline]   every ranged param of every corpus design, refusals with code + fix
   panda physical predict [--write] | check | compare <results.tsv>   test-coupon predictions against printed results
   panda bench   every bench design timed against crates/panda-cli/bench/budget.tsv (20% regression gate)
+  Debugging the kernel and evaluator (docs/agent-dev.md):
+  panda explain <file.panda> [--feature part.feature] [--out dir] [--radius mm] [--no-render]
+               a refused feature: kernel call, operands, nearby faces/edges, B-rep dumps, pictures, a kernel test
+  panda reduce <file.panda> --keep CODE|panic|invalid|timeout|<regex> [-o out.panda] [--time 60s] [--jobs n]
+               the smallest design that still shows the problem
+  panda corpus --codes [--only <text|CODE>]   which designs give which codes (--only E0520: designs expecting it)
 ";
     const FEATURES: &str = "\
 EVERYDAY FEATURES

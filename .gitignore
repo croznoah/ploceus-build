@@ -2,3 +2,5 @@
 /out
 /dist
 .env
+.panda-explain/
+.scratch/

@@ -324,6 +324,11 @@ pub fn shell(b: &Body, thickness: f64, open: &[FaceId], feature: &str) -> Result
 /// (a thicker floor, a thinner window). Where faces of different thickness meet, their
 /// inside faces meet where their offsets cross, as in any CAD tool's multi-thickness shell.
 pub fn shell_varied(b: &Body, thickness: f64, open: &[FaceId], thick: &[(crate::topo::Tag, f64)], feature: &str) -> Result<Body, KernelError> {
+    let call = || crate::capture::Call::Shell { thickness, open: open.to_vec(), thick: thick.to_vec(), feature: feature.to_string() };
+    crate::capture::watch(&[b], call, || shell_varied_watched(b, thickness, open, thick, feature))
+}
+
+fn shell_varied_watched(b: &Body, thickness: f64, open: &[FaceId], thick: &[(crate::topo::Tag, f64)], feature: &str) -> Result<Body, KernelError> {
     if !(thickness > 1e-6) {
         return Err(KernelError::new(format!("shell thickness must be positive (got {thickness} mm)")));
     }
