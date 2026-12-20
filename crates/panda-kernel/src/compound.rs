@@ -99,24 +99,43 @@ pub fn combine(tools: Vec<Body>) -> Result<Body, KernelError> {
     let mut tools: Vec<Option<Body>> = tools.into_iter().map(Some).collect();
     let mut out: Option<Body> = None;
     for g in groups {
-        let mut level: Vec<Body> = g.iter().map(|&i| tools[i].take().expect("each tool used once")).collect();
-        // Balanced: join neighbours in pairs until one is left.
-        while level.len() > 1 {
-            let mut next = Vec::with_capacity(level.len().div_ceil(2));
-            let mut it = level.into_iter();
-            while let Some(a) = it.next() {
-                match it.next() {
-                    Some(b) => next.push(boolean(&a, &b, BoolOp::Union)?),
-                    None => next.push(a),
+        let group: Vec<Body> = g.iter().map(|&i| tools[i].take().expect("each tool used once")).collect();
+        // Balanced: join neighbours in pairs until one is left. Pairs of joined copies can
+        // meet along shared faces (opposite radial holes are coaxial): if a join between
+        // them fails, the copies are joined one at a time instead, each onto the growing body.
+        let joined = if group.len() <= 2 {
+            // The same join either way.
+            balanced(group)?
+        } else {
+            match balanced(group.clone()) {
+                Ok(b) => b,
+                Err(e) => {
+                    let mut it = group.into_iter();
+                    let first = it.next().expect("a group has a tool");
+                    it.try_fold(first, |a, b| boolean(&a, &b, BoolOp::Union)).map_err(|_| e)?
                 }
             }
-            level = next;
-        }
-        let joined = level.pop().expect("a group has a tool");
+        };
         match &mut out {
             None => out = Some(joined),
             Some(o) => append(o, &joined),
         }
     }
     Ok(out.expect("two or more tools"))
+}
+
+/// The tools joined in pairs, then pairs of pairs, until one is left.
+fn balanced(mut level: Vec<Body>) -> Result<Body, KernelError> {
+    while level.len() > 1 {
+        let mut next = Vec::with_capacity(level.len().div_ceil(2));
+        let mut it = level.into_iter();
+        while let Some(a) = it.next() {
+            match it.next() {
+                Some(b) => next.push(boolean(&a, &b, BoolOp::Union)?),
+                None => next.push(a),
+            }
+        }
+        level = next;
+    }
+    Ok(level.pop().expect("a group has a tool"))
 }

@@ -10,8 +10,8 @@ use panda_lang::diag::{Span, suggest};
 use panda_lang::units::{Dim, trim};
 use std::f64::consts::PI;
 
-pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "port", "hole", "pocket", "polygon", "revolve", "gear", "sphere", "dome", "hex", "fit"];
-const FUNCS: &[&str] = &["size", "corners", "row", "grid", "circle", "around", "edges", "min", "max", "abs", "sqrt", "sin", "cos", "tan", "material"];
+pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "port", "hole", "pocket", "polygon", "revolve", "gear", "sphere", "dome", "hex", "fit", "rib", "gusset", "web", "boss"];
+const FUNCS: &[&str] = &["size", "corners", "row", "grid", "circle", "around", "edges", "min", "max", "abs", "sqrt", "sin", "cos", "tan", "material", "law"];
 
 pub(crate) type R<T> = Result<T, Fail>;
 
@@ -482,8 +482,10 @@ impl Ev {
             "side" | "end" | "corner" | "round" => {
                 let mut roles = Vec::new();
                 for a in args {
-                    match self.eval(&a.value, cur, false)? {
+                    match self.eval(&a.value, cur, true)? {
                         Value::Dir(d) if m != "round" => roles.push(format!("{m}({d})")),
+                        // A named point of an outline: the side from it, the round at it.
+                        Value::Words(w) if (m == "side" || m == "round") && w.len() == 1 && crate::everyday::valid_point_name(&w[0]) => roles.push(format!("{m}({})", w[0])),
                         // Faces of an outline, by the number of the point their segment starts at.
                         Value::Num(i, None) if (m == "side" || m == "round") && i >= 1.0 && i.fract() == 0.0 => roles.push(format!("{m}({i})")),
                         v => {
@@ -622,6 +624,59 @@ impl Ev {
                 Value::LocalPoints(vec![v2(-x, -y), v2(x, -y), v2(x, y), v2(-x, y)])
             }
             // Rows and grids of points centred on the face, in the face's directions.
+            "row" if a.has("from") => {
+                let nx = a.count("n", Some(0))?;
+                let px = a.req_len("pitch", Some(1))?;
+                let (fv, fs) = a.take(Some("from"), None).expect("checked");
+                a.finish(&["n", "pitch", "from"])?;
+                let (face, offset) = match fv {
+                    f @ Value::Faces(..) => (f, 0.0),
+                    Value::Extra(x) if matches!(*x, crate::everyday::Extra::FaceOffset { .. }) => {
+                        let crate::everyday::Extra::FaceOffset { face, offset } = *x else { unreachable!() };
+                        (face, offset)
+                    }
+                    other => {
+                        return Err(Fail::D(
+                            Diag::error("E0656", format!("`from:` takes a face, or a face and a distance from it (`posts.top + 3.5`); got {}", other.describe()), fs)
+                                .fix("e.g. `at row(4, 20, from: body.side(-x) - 10)`: the first point 10 mm in from that side, the rest 20 mm apart going in"),
+                        ));
+                    }
+                };
+                Value::Extra(Box::new(crate::everyday::Extra::RowFrom { n: nx, pitch: px, face, offset }))
+            }
+            // `law(1, 4, along: x)`: a size from 1 to 4 along x, one law for several features.
+            "law" => {
+                let lo = a.req_len("lo", Some(0))?;
+                let hi = a.req_len("hi", Some(1))?;
+                let (dv, ds) = a.take(Some("along"), Some(2)).ok_or_else(|| {
+                    Fail::D(Diag::error("E0655", "a size law needs a direction to grow along", s).fix("e.g. law(1, 4, along: x): 1 mm at the part's lowest x, 4 at its highest"))
+                })?;
+                let (dir, name) = crate::everyday::vector(&dv).filter(|(d, _)| d.length() > 1e-9).ok_or_else(|| {
+                    Fail::D(Diag::error("E0655", format!("`along:` takes a direction like x, -y or [1, 1, 0], got {}", dv.describe()), ds))
+                })?;
+                let from = a.len("from", None)?;
+                let to = a.len("to", None)?;
+                a.finish(&["lo", "hi", "along", "from", "to"])?;
+                if lo < 0.0 || hi < 0.0 || lo.max(hi) <= 0.0 {
+                    return Err(err("E0655", format!("a size law's sizes must not be negative, and one must be more than 0 (got {} and {})", trim(lo), trim(hi)), s));
+                }
+                let span = match (from, to) {
+                    (None, None) => None,
+                    (Some(a), Some(b)) if (b - a).abs() > 1e-6 => Some(if a < b { (a, b) } else { (b, a) }),
+                    _ => {
+                        return Err(Fail::D(
+                            Diag::error("E0655", "a size law takes both `from:` and `to:` (different positions along its direction), or neither (then it runs over the whole part)", s)
+                                .fix("e.g. law(1, 4, along: x, from: -40, to: 40)"),
+                        ));
+                    }
+                };
+                // `from` larger than `to`: the sizes run the other way.
+                let (lo, hi) = match (from, to) {
+                    (Some(f), Some(t)) if f > t => (hi, lo),
+                    _ => (lo, hi),
+                };
+                Value::Extra(Box::new(crate::everyday::Extra::Law(crate::everyday::Law { lo, hi, dir: dir.normalized(), dir_name: name.trim_start_matches('+').to_string(), span, resolved: None })))
+            }
             "row" | "grid" => {
                 let grid = n == "grid";
                 let nx = a.count(if grid { "nx" } else { "n" }, Some(0))?;
@@ -667,11 +722,24 @@ impl Ev {
                     Some((Value::Num(x, Some(d)), _)) if d == Dim::ANGLE => x,
                     Some((v, sp)) => return Err(err("E0323", format!("`start` is an angle, got {}", v.describe()), sp)),
                 };
-                a.finish(&["n", "d", "r", "start"])?;
-                Value::LocalPoints((0..n).map(|i| {
+                // `centre: {x: 0, y: 0, z: 5}`: a level circle round that point (world
+                // coordinates), for copies placed `along outward` off any face.
+                let centre = match a.take(Some("centre"), None).or_else(|| a.take(Some("center"), None)) {
+                    None => None,
+                    Some((v, sp)) => match crate::everyday::vector(&v) {
+                        Some((c, _)) => Some(c),
+                        None => return Err(Fail::D(Diag::error("E0323", format!("`centre` is a point like {{x: 0, y: 0, z: 5}}, got {}", v.describe()), sp).fix("e.g. circle(8, d: 35, centre: {z: 5}): 8 points on a level 35 mm circle 5 mm up"))),
+                    },
+                };
+                a.finish(&["n", "d", "r", "start", "centre", "center"])?;
+                let pts = (0..n).map(|i| {
                     let t = start + std::f64::consts::TAU * i as f64 / n as f64;
                     v2(r * t.cos(), r * t.sin())
-                }).collect())
+                });
+                match centre {
+                    Some(c) => Value::Points(pts.map(|q| v3(c.x + q.x, c.y + q.y, c.z)).collect()),
+                    None => Value::LocalPoints(pts.collect()),
+                }
             }
             "around" => {
                 // Spots around a round face: n angles evenly spaced, plus any coordinates given.
@@ -755,6 +823,9 @@ impl Ev {
                 }
             }
             _ if SHAPES.contains(&n) => {
+                if n == "polygon" {
+                    a.named_points(&["h", "depth", "r"]);
+                }
                 let mut sh = shape(n, &mut a, s)?;
                 if let crate::value::ShapeKind::Fit { part, clearance } = sh.kind
                     && let Some(p) = self.parts.get(part)
@@ -1004,9 +1075,17 @@ fn binary(op: BinOp, a: Value, b: Value, s: Span) -> R<Value> {
             let b = if op == Sub { if let Some(r) = b.strip_prefix('-') { format!("+{r}") } else { format!("-{}", b.trim_start_matches('+')) } } else { b };
             Ok(Value::Dir(format!("{a}{b}")))
         }
+        // `posts.top + 3.5`: that face's plane moved 3.5 out of it (`- 2`: 2 into it).
+        (f @ Value::Faces(..), Value::Num(d, dim)) if matches!(op, Add | Sub) && dim.is_none_or(|d| d == Dim::LENGTH) => {
+            Ok(Value::Extra(Box::new(crate::everyday::Extra::FaceOffset { face: f, offset: if op == Sub { -d } else { d } })))
+        }
+        (Value::Extra(x), Value::Num(d, dim)) if matches!(op, Add | Sub) && dim.is_none_or(|d| d == Dim::LENGTH) && matches!(*x, crate::everyday::Extra::FaceOffset { .. }) => {
+            let crate::everyday::Extra::FaceOffset { face, offset } = *x else { unreachable!() };
+            Ok(Value::Extra(Box::new(crate::everyday::Extra::FaceOffset { face, offset: offset + if op == Sub { -d } else { d } })))
+        }
         (Value::Faces(_, n, r), Value::Num(..)) | (Value::Num(..), Value::Faces(_, n, r)) => Err(Fail::D(
-            Diag::error("E0318", format!("offsets from a face (`{n}.{} + …`) are not supported yet", r.join(",")), s)
-                .fix("compute the height from parameters instead"),
+            Diag::error("E0318", format!("offsets from a face are written face + length (`{n}.{} + 3`, a length in mm)", r.join(",")), s)
+                .fix("write the face first and add or take away a length: `posts.top + 3.5`; it is used by `row(…, from: …)` and `up_to`"),
         )),
         (a, b) => Err(err("E0318", format!("cannot use `{}` on {} and {}", op.symbol(), a.describe(), b.describe()), s)),
     }
@@ -1119,6 +1198,29 @@ impl Args {
         Ok(())
     }
 
+    /// `polygon(toe: [40, 0], …)`: named points become positional ones carrying their name
+    /// (a trailing text item, see `everyday::point_name`), in the order written.
+    pub fn named_points(&mut self, reserved: &[&str]) {
+        let mut moved: Vec<(Value, Span)> = Vec::new();
+        for slot in self.named.iter_mut() {
+            if let Some((n, Value::List(_), _, _)) = slot
+                && !reserved.contains(&n.as_str())
+            {
+                let (n, v, vs, ns) = slot.take().expect("checked");
+                let Value::List(mut xs) = v else { unreachable!() };
+                xs.push(Value::Str(n));
+                moved.push((Value::List(xs), Span { start: ns.start, end: vs.end }));
+            }
+        }
+        if moved.is_empty() {
+            return;
+        }
+        let mut all: Vec<(Value, Span)> = self.pos.drain(..).flatten().collect();
+        all.extend(moved);
+        all.sort_by_key(|x| x.1.start);
+        self.pos = all.into_iter().map(Some).collect();
+    }
+
     /// Report arguments nobody used.
     pub fn finish(&mut self, allowed: &[&str]) -> R<()> {
         if let Some((n, _, _, ns)) = self.named.drain(..).flatten().next() {
@@ -1162,7 +1264,9 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         "tube" => &["od", "id", "wall", "h"],
         "slot" => &["l", "w", "h", "depth"],
         "port" => &["w", "h", "depth", "plug"],
-        "hole" => &["d", "depth", "csk", "cbore", "cbore_depth", "flat"],
+        "hole" => &["d", "depth", "csk", "cbore", "cbore_depth", "flat", "print"],
+        "rib" | "gusset" | "web" => &["size", "t", "root", "n"],
+        "boss" => &["d", "h", "root"],
         "hex" => &["af", "h", "depth"],
         "cone" => &["d1", "d2", "h", "depth"],
         "polygon" => &["h", "depth", "r"],
@@ -1341,8 +1445,32 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
             let cbore = a.len("cbore", None)?;
             let cbore_depth = a.len("cbore_depth", None)?;
             let flat = a.len("flat", None)?;
-            a.finish(&["d", "depth", "csk", "cbore", "cbore_depth", "flat"])?;
+            // `print: teardrop | diamond | auto | round`: the section of a hole printed sideways.
+            let print = match a.take(Some("print"), None) {
+                None => None,
+                Some((Value::Words(w), ws)) if w.len() == 1 && crate::everyday::HoleForm::parse(&w[0]).is_some() => Some((crate::everyday::HoleForm::parse(&w[0]).expect("checked"), ws)),
+                // The word is also a feature's name (`auto = …`): the word is meant.
+                Some((Value::Feature(_, n), ws)) if crate::everyday::HoleForm::parse(&n).is_some() => Some((crate::everyday::HoleForm::parse(&n).expect("checked"), ws)),
+                Some((v, ws)) => {
+                    return Err(Fail::D(
+                        Diag::error("E0650", format!("`print:` takes teardrop, diamond, auto or round, got {}", v.describe()), ws)
+                            .fix("`print: auto` makes the holes that lie sideways as printed teardrops (point up) and leaves upright ones round"),
+                    ));
+                }
+            };
+            a.finish(&["d", "depth", "csk", "cbore", "cbore_depth", "flat", "print"])?;
             let d = positive(d, "diameter")?;
+            if let Some((form, ws)) = print {
+                if flat.is_some() || head.is_some() || csk.is_some() || cbore.is_some() {
+                    return Err(Fail::D(
+                        Diag::error("E0650", "`print:` shapes a plain hole; a D-flat, countersunk or counterbored hole keeps its own shape", ws)
+                            .fix("leave out `print:` here, or make the hole plain (`hole(d: 3.4, print: auto)`)"),
+                    ));
+                }
+                let kind = ShapeKind::Everyday(std::sync::Arc::new(crate::everyday::Spec::PrintHole { r: d / 2.0, form }));
+                let label = if note.is_empty() { String::new() } else { note.clone() };
+                return Ok(Shape { kind, h: depth, desc: format!("hole d{}{label} print {}", trim(d), form.name()) });
+            }
             // A D-shaft bore: `flat` is across the flat, from the flat to the far side.
             if let Some(f) = flat {
                 if head.is_some() || csk.is_some() || cbore.is_some() {
@@ -1386,6 +1514,54 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
             }
             Shape { kind, h: depth, desc: format!("hole d{}{note}", trim(d)) }
         }
+        // A round boss whose foot is rounded into the face it stands on (`root:`).
+        "boss" => {
+            let d = positive(a.req_len("d", Some(0))?, "diameter")?;
+            let h = a.len("h", Some(1))?;
+            let root = a.len("root", None)?.unwrap_or(0.0);
+            if root < 0.0 {
+                return Err(err("E0324", format!("root must be positive (got {} mm)", trim(root)), s));
+            }
+            a.finish(&["d", "h", "root"])?;
+            let desc = format!("boss d{}{}{}", trim(d), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default(), if root > 0.0 { format!(" root r{}", trim(root)) } else { String::new() });
+            Shape { kind: ShapeKind::Everyday(std::sync::Arc::new(crate::everyday::Spec::Boss { d, root })), h, desc }
+        }
+        // A triangular rib in the corner between two faces (`between floor and wall`).
+        "rib" | "gusset" | "web" => {
+            let legs = match a.take(Some("size"), Some(0)) {
+                None => None,
+                Some((Value::Num(x, dim), _)) if dim.is_none_or(|d| d == Dim::LENGTH) => Some((positive(x, "size")?, positive(x, "size")?)),
+                Some((Value::List(xs), sp)) if xs.len() == 2 => Some((positive(as_len(&xs[0], sp)?, "size")?, positive(as_len(&xs[1], sp)?, "size")?)),
+                Some((Value::Size(v), _)) if v.len() == 2 => Some((positive(v[0], "size")?, positive(v[1], "size")?)),
+                Some((v, sp)) => {
+                    return Err(Fail::D(
+                        Diag::error("E0320", format!("`{n}` size is a length (both legs) or [along the floor, up the wall]; got {}", v.describe()), sp)
+                            .fix(format!("e.g. {n}(size: 15) or {n}(size: [20, 12]); leave it out to size it to the faces")),
+                    ));
+                }
+            };
+            let t = match a.len("t", None)? {
+                Some(t) => Some(positive(t, "thickness")?),
+                None => None,
+            };
+            let root = a.len("root", None)?.unwrap_or(0.0);
+            if root < 0.0 {
+                return Err(err("E0324", format!("root must be positive (got {} mm)", trim(root)), s));
+            }
+            let count = if a.has("n") { Some(a.count("n", None)?) } else { None };
+            a.finish(&["size", "t", "root", "n"])?;
+            let shown = match (legs, t) {
+                (Some((x, _)), Some(t)) if n == "web" => format!("{n} h{} t{}", trim(x), trim(t)),
+                (Some((x, _)), None) if n == "web" => format!("{n} h{}", trim(x)),
+                (Some((x, y)), Some(t)) => format!("{n} {}x{} t{}", trim(x), trim(y), trim(t)),
+                (Some((x, y)), None) => format!("{n} {}x{}", trim(x), trim(y)),
+                (None, Some(t)) => format!("{n} t{}", trim(t)),
+                (None, None) => n.to_string(),
+            };
+            let shown = if root > 0.0 { format!("{shown} root r{}", trim(root)) } else { shown };
+            let g = crate::everyday::Gusset { legs, t, root, n: count, word: n.to_string() };
+            Shape { kind: ShapeKind::Everyday(std::sync::Arc::new(crate::everyday::Spec::Gusset(g))), h: None, desc: shown }
+        }
         "polygon" => {
             let h = a.len("h", None)?.or(a.len("depth", None)?);
             let r_all = a.len("r", None)?.unwrap_or(0.0);
@@ -1398,7 +1574,21 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
                 [(Value::List(xs), sp)] if xs.iter().all(|x| matches!(x, Value::List(_))) => xs.iter().map(|x| (x.clone(), *sp)).collect(),
                 _ => items,
             };
+            // Points named in the outline (`toe: [40, 0]`, a sketch's points): their sides and
+            // rounds answer to the name too, so later edits that insert points do not move them.
+            let mut names: Vec<(usize, String)> = Vec::new();
             for (k, (v, sp)) in items.iter().enumerate() {
+                let (v, pname) = crate::everyday::point_name(v);
+                let v = &v;
+                if let Some(nm) = pname {
+                    if !crate::everyday::valid_point_name(&nm) {
+                        return Err(Fail::D(Diag::error("E0340", format!("point {} of the polygon is named `{nm}`, which cannot name a face", k + 1), *sp).fix("name points with a word (letters, digits and _), like `toe: [40, 0]`")));
+                    }
+                    if names.iter().any(|(_, x)| *x == nm) {
+                        return Err(Fail::D(Diag::error("E0340", format!("two points of the polygon are named `{nm}`"), *sp).fix("give each point its own name")));
+                    }
+                    names.push((pts.len() + 1, nm));
+                }
                 if let Some(run) = crate::freeform::run_points(v) {
                     for p in run {
                         pts.push((p, 0.0));
@@ -1436,6 +1626,8 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
                 panda_kernel::polygon_smooth(&given)
             }
             .map_err(|m| Fail::D(Diag::error("E0341", m, s)))?;
+            let mut p = p;
+            crate::everyday::name_segments(&mut p, &names);
             let desc = if runs == 0 { format!("polygon {} points", pts.len()) } else { format!("polygon {} points ({runs} smooth)", pts.len()) };
             Shape { kind: ShapeKind::Prism(p), h, desc: format!("{desc}{}", h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()) }
         }

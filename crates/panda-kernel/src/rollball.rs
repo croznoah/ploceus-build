@@ -120,6 +120,12 @@ impl Size {
     pub fn along(start: f64, end: f64, dir: Vec3) -> Size {
         Size { start, end, along: Some((dir.normalized(), f64::NAN, f64::NAN)) }
     }
+    /// From `start` at position `lo` along the unit direction of `dir` (`p · dir`) to `end`
+    /// at `hi`, whatever edges it is used on (one law shared by several blends: they agree
+    /// where they meet).
+    pub fn along_span(start: f64, end: f64, dir: Vec3, lo: f64, hi: f64) -> Size {
+        Size { start, end, along: Some((dir.normalized(), lo, hi)) }
+    }
     pub fn varies(&self) -> bool {
         (self.start - self.end).abs() > 1e-12
     }

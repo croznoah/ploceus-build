@@ -29,6 +29,9 @@ pub enum Value {
     Shape(Box<Shape>),
     /// Edges of the current part, chosen by the faces they bound.
     Edges(Vec<EdgeSel>),
+    /// Values worked out where they are used: an offset from a face, a row measured from a
+    /// face, a size law shared by several features (see `everyday`).
+    Extra(Box<crate::everyday::Extra>),
 }
 
 /// Faces of one feature: all of them, or those with the given roles.
@@ -136,6 +139,9 @@ pub enum ShapeKind {
     /// A sweep, loft or thread (or a path, which only `sweep` uses): built in its own frame
     /// like a component.
     Freeform(std::sync::Arc<crate::freeform::Spec>),
+    /// Everyday features worked out from where they go: holes shaped for printing sideways,
+    /// ribs and gussets between two faces (see `everyday`).
+    Everyday(std::sync::Arc<crate::everyday::Spec>),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -165,6 +171,7 @@ impl Value {
             Value::Part(_) => "a part".into(),
             Value::Shape(_) => "a shape".into(),
             Value::Edges(_) => "edges".into(),
+            Value::Extra(x) => x.describe(),
         }
     }
 

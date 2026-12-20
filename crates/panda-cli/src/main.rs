@@ -93,7 +93,7 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
     if args.first().is_some_and(|a|a=="render") && args.iter().any(|a|a=="--studio"){
         args.extend(["--style".into(),"studio".into()]);
     }
-    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--allow-invalid] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|cli|codes|colours]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
+    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--allow-invalid] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|cli|codes|colours|features]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
     if args.first().is_some_and(|a| a == "docs") {
         let topic = args.get(1).map(String::as_str).unwrap_or("all");
         if topic == "codes" || topic == "code" {
@@ -687,7 +687,42 @@ CLI COMMANDS
   panda sweep <file.panda> --param name=start:end:step
   panda optimize <file.panda> --vary name,... --minimize volume [--require checks]
   panda inspire <keywords> out.png | panda search <keywords> | panda compare out.png a.panda b.panda
-  panda docs [syntax|std|assembly|checks|cli|codes]
+  panda docs [syntax|std|assembly|checks|cli|codes|features]
+";
+    const FEATURES: &str = "\
+EVERYDAY FEATURES
+  Directions: `along` takes +x, a vector [1, 1, 0] or {x: 1, z: 1}, or a flat face (out of it):
+    peg  = add cylinder(d: 4, h: 6) at {x: 20, y: 0, z: 5} along body.side(+x)
+    stay = add cylinder(d: 3, h: 30) at {x: -10, y: 0, z: 3} along [1, 0, 1]
+  Radial copies: `along outward` (or inward) points each copy away from the middle of them all;
+  `spin outward` turns copies on a face so their length runs radially:
+    spokes = add cylinder(d: 4, h: 12) at circle(6, d: 16, centre: {z: 5}) along outward
+    slots  = cut slot(10, 3, depth: 1) on disc.top at circle(4, d: 12) spin outward
+  Named outline points: a point's name names the side from it and the round at it, so inserting
+  points later does not move them (numbers still work). Sketch points are named already:
+    body = polygon([0, 0], toe: [40, 0], [40, 8], [5, 8], [5, 30], top: [0, 30], h: 20)
+    h1   = cut hole(d: 3, depth: 4) on body.side(toe)
+  Offsets from a face (face + length, out of the face; - goes in), for rows and `up_to`:
+    holes  = cut hole(d: 2) on body.top at row(3, 10, from: body.side(-x) - 5)   // x -15, -5, 5
+    vents  = cut hole(d: 2) on wall.side(-y) at row(3, 6, from: post.top + 3.5) through wall
+    pillar = add cylinder(d: 4) on base.top up_to lid_seat.top - 0.5
+  One size law for several rounds: fixed ends, so features agree where they meet:
+    let taper = law(1, 3, along: x)                 // over the part's first shape; or from: -40, to: 40
+    a = fillet edges(body.top, body.side(-y)) taper
+    b = fillet edges(step.floor, body.side(-y)) taper
+  Ribs and gussets by intent: in the inside corner of two faces (the one it stands on first),
+  sized to the corner unless given (`size: 10` or [along, up], `t:`), `n:` or `at` along it,
+  `root:` rounds its foot. Its faces: slope, side(..) (the flat sides), foot, heel:
+    ribs = add rib() between base.top and wall.side(-y)
+    gus  = add gusset(size: 12, t: 3, root: 1, n: 2) between base.top and wall.side(-y)
+  Between two walls facing each other it is a web across the gap, as tall as they share
+  (`size:` its height from the bottom):
+    web1 = add web(t: 2) between cavity.side(-x) and cavity.side(+x)
+  Bosses: `boss(d: 8, h: 10, root: 1.5)` on a face, rounded into it (`draft 2` leans its side).
+  Holes printed sideways: `hole(d: 5, print: teardrop)` (or diamond) puts a 45-degree point on the
+  side that is up as the part prints (+z, or away from its `print:` side); `print: auto` does it
+  only for holes lying within 45 degrees of level, and leaves upright ones round. Plain holes only.
+  Codes: E0650 print, E0651-E0653 ribs, E0654 directions, E0655 laws, E0656 rows, W0650, W0651.
 ";
     const ALL: &str = "";
     let _ = ALL;
@@ -697,8 +732,9 @@ CLI COMMANDS
         "assembly" | "hardware" => ASSEMBLY,
         "checks" | "check" => CHECKS,
         "cli" => CLI,
+        "features" | "ribs" | "holes" => FEATURES,
         _ => concat!(
-            "PANDA QUICK REFERENCE (`panda docs syntax|std|assembly|checks|cli|codes|colours`)\n\n",
+            "PANDA QUICK REFERENCE (`panda docs syntax|std|assembly|checks|cli|codes|colours|features`)\n\n",
             "SYNTAX\n  design name \"desc\"\n  param p = 2.4 in 1.6..5 @user\n  let x = 2 * p\n  part p [reference] [fixed] [material PETG] [color \"galaxy black\"|\"#e8823a\"] [print: flipped] [dropped] { feat = [add|cut] shape(...) [on face] [at pt|row|grid|circle|corners|around] [through [wall|<len>]] }\n  shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone, hex, slot, pocket, hole, port, gear, polygon(..., spline(...)), revolve, loft, sweep(prof, along: path(..., r:)), fillet, chamfer, shell\n  note: `on <face> at {x, y}` uses world coordinates on that face plane.\n\n",
             "STD LIBRARY\n  std.nema17([length:]), std.sg90(), std.mg90s(), std.bearing_608(), std.cell_18650(), std.fan_40x10(), std.fan_30x10(), std.socket_head_screw_m{2..5}(l), std.button_head_screw_m{3..5}(l), std.hex_nut_m{2..5}(), std.raspberry_pi_{4b,5,zero_2_w}(pcb_t), std.raspberry_pi_pico(), std.arduino_{uno_r3(pcb_t),nano()}\n\n",
             "ASSEMBLY & HARDWARE\n  assembly {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} range [0, 90]\n    cradle hinge +x at {x: 0, y: 0, z: 36} range [-45, 45] on pinion\n    wheel hinge +z at {x: 40.5, y: 0, z: 11} follows pinion ratio -0.5\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws   // or list: at [a.h1, b.h2], or M8 nut x1 at base.trap\n\n",

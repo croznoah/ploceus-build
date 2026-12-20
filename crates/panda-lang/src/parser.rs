@@ -6,7 +6,7 @@ use crate::diag::{Diag, Span, suggest};
 use crate::lexer::{Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
-pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio", "continuity", "wrap"];
+pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio", "continuity", "wrap", "between"];
 const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "sketch", "assembly", "check", "require", "hardware", "printer", "variant", "load", "pressure", "torque", "fixed", "gravity", "loadcase"];
 /// Words after a load line's value: where it acts and which way.
 const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around"];
@@ -650,7 +650,13 @@ impl Parser {
             } else {
                 let first = self.expr()?;
                 // `at {x: -12}, {x: 12}` is the same list as `at [{x: -12}, {x: 12}]`.
-                if kw.name == "at" && self.is_sym(",") {
+                // `between base.top and wall.side(-y)`: the two faces of a corner.
+                if kw.name == "between" && matches!(self.peek(), Tok::Ident(w) if w == "and") {
+                    self.bump();
+                    let second = self.expr()?;
+                    let span = first.span.to(second.span);
+                    Some(Expr { kind: ExprKind::List(vec![first, second]), span })
+                } else if kw.name == "at" && self.is_sym(",") {
                     let span = first.span;
                     let mut items = vec![first];
                     while self.eat_sym(",") {

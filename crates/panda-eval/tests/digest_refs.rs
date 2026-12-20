@@ -76,7 +76,7 @@ fn old_codes_keep_their_numbers() {
 /// in the examples has a code of its own (none falls through to the catch-all).
 #[test]
 fn examples_report_every_result_as_a_coded_finding() {
-    for f in ["examples/pcb_enclosure.panda", "examples/sensor_box.panda", "examples/pegboard_hook.panda", "examples/wall_shelf.panda", "examples/dice_tower.panda"] {
+    for f in ["examples/pcb_enclosure.panda", "examples/sensor_box.panda", "examples/pegboard_hook.panda", "examples/wall_shelf.panda", "examples/dice_tower.panda", "examples/rib_bracket.panda"] {
         let path = root().join(f);
         let src = std::fs::read_to_string(&path).unwrap();
         let m = evaluate_in(&src, path.parent());
