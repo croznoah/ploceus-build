@@ -1,0 +1,14 @@
+design snap_lid "Snap-on lid, 60 x 40 x 20, open at the bottom"
+
+param lid_l = 60 in 30..120
+param lid_w = 40 in 20..80
+param lid_h = 20 in 10..40
+param r     = 5  in 3..8
+param wall  = 2  in 1..4
+
+part lid material PETG {
+  body  = box(lid_l, lid_w, h: lid_h)
+  vert  = fillet body.edges(along: z) r
+  top   = fillet body.top.edges r
+  walls = shell body.bottom wall
+}

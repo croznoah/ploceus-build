@@ -1,0 +1,22 @@
+design sponge_holder "Sink-side kitchen sponge holder"
+// Needs: holds sponge 100x65x25 with clearance; water drains out through floor slots;
+// sponge rests on ribs above the floor so it dries; finger notch at front; stable; walls >= 1.6.
+
+param sl = 100 in 80..130
+param sw = 65 in 50..90
+let outer = size(sl + 10, sw + 10)
+
+part sponge reference {
+  body = box(sl, sw, h: 25) at {x: 0, y: 0, z: 5}
+}
+
+part holder material PETG {
+  body   = rounded_box(outer, h: 30, r: 6)
+  cavity = cut pocket(inset: 2.5, depth: 27, r: 4) on body.top
+  ribs   = add box(2, sw, h: 2) on cavity.floor at [{x: -30}, {x: 0}, {x: 30}]
+  drain  = cut slot(40, 5) on cavity.floor at [{y: -15}, {y: 0}, {y: 15}] through
+  notch  = cut box(40, 30, depth: 3) on body.side(-y) at {z: 18}
+}
+
+check single_solid(holder)
+check min_wall(holder) >= 1.6

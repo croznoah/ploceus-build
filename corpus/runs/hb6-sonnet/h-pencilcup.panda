@@ -1,0 +1,15 @@
+design pencil_cup "Hexagonal pencil cup"
+// Needs: hex outside, open top, holds pencils (~8 mm dia, 175 mm long) upright,
+// floor and walls >= 2 mm, stands flat, prints as one solid.
+
+param af   = 80 in 60..120   // across flats
+param h    = 100 in 70..140
+param wall = 3 in 1.6..6
+param floor_t = 4 in 2..8
+
+part cup material PLA {
+  body   = hex(af: af, h: h)
+  cavity = cut pocket(inset: wall, depth: h - floor_t) on body.top
+}
+
+check single_solid(cup)

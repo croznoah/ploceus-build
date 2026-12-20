@@ -1,0 +1,11 @@
+design small_box "Open box 60 x 40 x 25, 2.5 mm walls"
+
+param length = 60 in 20..120
+param width  = 40 in 20..120
+param height = 25 in 10..80
+param wall   = 2.5 in 1..5
+
+part box material PETG {
+  body  = rounded_box(size(length, width), h: height, r: 2)
+  walls = shell body.top wall
+}

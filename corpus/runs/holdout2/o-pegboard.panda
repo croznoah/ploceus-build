@@ -1,0 +1,16 @@
+design scissor_hook "Pegboard holder for scissors"
+// Needs: 2 pegs for 6 mm holes at 25 mm pitch (vertical), peg d 5.6 (0.2 clearance/side),
+// peg longer than board thickness (~5 mm), plate against board face (y=-3),
+// shelf with slot: blades hang through, handles rest on shelf top.
+param pitch = 25
+param peg_d = 5.6
+param peg_len = 12
+
+part hook material PETG {
+  plate = box(60, 6, h: 70)
+  pegs  = add cylinder(d: peg_d, h: peg_len) on plate.side(-y) at [{x: 0, z: 30}, {x: 0, z: 30 + pitch}]
+  shelf = add box(60, 5, h: 50) on plate.side(+y) at {z: 2.5}
+  slot  = cut slot(26, 12, depth: 5) on shelf.side(+z) at {y: 28} through
+}
+
+check single_solid(hook)

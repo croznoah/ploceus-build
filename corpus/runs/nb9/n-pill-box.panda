@@ -1,0 +1,94 @@
+design pill_organiser "Weekly pill organiser, 7 compartments, print-in-place hinged lids"
+// Needs: 7 compartments in a row, each 20 x 30 x 18 mm (fits big pills/vitamins);
+// each with its own lid on a print-in-place hinge (0.4 mm clearances, printed open, lid lying behind box);
+// lid has a lip locating it in the compartment and a tab to pry it open; walls >= 1.6.
+param c = 0.4
+let w = 168
+let d = 34
+let h = 20
+let t = 3
+let az = (h + t) / 2
+let ay = 4.5
+let kr = 4
+let seg = 8
+
+part box material PETG {
+  body = box(w, d, h) at {x: 0, y: -d / 2, z: 0}
+  cavities = cut box(20, 30, h: h - 2) on body.top at [{x: -72}, {x: -48}, {x: -24}, {x: 0}, {x: 24}, {x: 48}, {x: 72}]
+  webs = add box(seg - c, ay, h: az) at [{x: -80, y: 2.25, z: 0}, {x: -64, y: 2.25, z: 0}, {x: -56, y: 2.25, z: 0}, {x: -40, y: 2.25, z: 0}, {x: -32, y: 2.25, z: 0}, {x: -16, y: 2.25, z: 0}, {x: -8, y: 2.25, z: 0}, {x: 8, y: 2.25, z: 0}, {x: 16, y: 2.25, z: 0}, {x: 32, y: 2.25, z: 0}, {x: 40, y: 2.25, z: 0}, {x: 56, y: 2.25, z: 0}, {x: 64, y: 2.25, z: 0}, {x: 80, y: 2.25, z: 0}]
+  knuckles = add cylinder(d: 2 * kr, h: seg - c) at [{x: -83.8, y: ay, z: az}, {x: -67.8, y: ay, z: az}, {x: -59.8, y: ay, z: az}, {x: -43.8, y: ay, z: az}, {x: -35.8, y: ay, z: az}, {x: -19.8, y: ay, z: az}, {x: -11.8, y: ay, z: az}, {x: 4.2, y: ay, z: az}, {x: 12.2, y: ay, z: az}, {x: 28.2, y: ay, z: az}, {x: 36.2, y: ay, z: az}, {x: 52.2, y: ay, z: az}, {x: 60.2, y: ay, z: az}, {x: 76.2, y: ay, z: az}] along +x
+  pin = add cylinder(d: 3, h: w - c) at {x: -w / 2 + c / 2, y: ay, z: az} along +x
+  rim = chamfer edges(body.top, body) 1
+  mouths = chamfer cavities.opening.edges 0.8
+}
+
+part lid1 material PETG {
+  tray = box(24 - c, d, h: t) at {x: -72, y: 2 * ay + d / 2, z: 0}
+  lip = add box(19.4, 25.2, h: 1.5) on tray.top at {y: 28.1}
+  tab = add box(10, 4, h: t) at {x: -72, y: 2 * ay + d + 2, z: 0}
+  leaf = add box(seg - c, ay, h: az) at {x: -72, y: 6.75, z: 0}
+  knuckle = add cylinder(d: 2 * kr, h: seg - c) at {x: -75.8, y: ay, z: az} along +x
+  bore = cut cylinder(d: 3 + 2 * c, h: 24) at {x: -84, y: ay, z: az} along +x
+}
+part lid2 material PETG {
+  tray = box(24 - c, d, h: t) at {x: -48, y: 2 * ay + d / 2, z: 0}
+  lip = add box(19.4, 25.2, h: 1.5) on tray.top at {y: 28.1}
+  tab = add box(10, 4, h: t) at {x: -48, y: 2 * ay + d + 2, z: 0}
+  leaf = add box(seg - c, ay, h: az) at {x: -48, y: 6.75, z: 0}
+  knuckle = add cylinder(d: 2 * kr, h: seg - c) at {x: -51.8, y: ay, z: az} along +x
+  bore = cut cylinder(d: 3 + 2 * c, h: 24) at {x: -60, y: ay, z: az} along +x
+}
+part lid3 material PETG {
+  tray = box(24 - c, d, h: t) at {x: -24, y: 2 * ay + d / 2, z: 0}
+  lip = add box(19.4, 25.2, h: 1.5) on tray.top at {y: 28.1}
+  tab = add box(10, 4, h: t) at {x: -24, y: 2 * ay + d + 2, z: 0}
+  leaf = add box(seg - c, ay, h: az) at {x: -24, y: 6.75, z: 0}
+  knuckle = add cylinder(d: 2 * kr, h: seg - c) at {x: -27.8, y: ay, z: az} along +x
+  bore = cut cylinder(d: 3 + 2 * c, h: 24) at {x: -36, y: ay, z: az} along +x
+}
+part lid4 material PETG {
+  tray = box(24 - c, d, h: t) at {x: 0, y: 2 * ay + d / 2, z: 0}
+  lip = add box(19.4, 25.2, h: 1.5) on tray.top at {y: 28.1}
+  tab = add box(10, 4, h: t) at {x: 0, y: 2 * ay + d + 2, z: 0}
+  leaf = add box(seg - c, ay, h: az) at {x: 0, y: 6.75, z: 0}
+  knuckle = add cylinder(d: 2 * kr, h: seg - c) at {x: -3.8, y: ay, z: az} along +x
+  bore = cut cylinder(d: 3 + 2 * c, h: 24) at {x: -12, y: ay, z: az} along +x
+}
+part lid5 material PETG {
+  tray = box(24 - c, d, h: t) at {x: 24, y: 2 * ay + d / 2, z: 0}
+  lip = add box(19.4, 25.2, h: 1.5) on tray.top at {y: 28.1}
+  tab = add box(10, 4, h: t) at {x: 24, y: 2 * ay + d + 2, z: 0}
+  leaf = add box(seg - c, ay, h: az) at {x: 24, y: 6.75, z: 0}
+  knuckle = add cylinder(d: 2 * kr, h: seg - c) at {x: 20.2, y: ay, z: az} along +x
+  bore = cut cylinder(d: 3 + 2 * c, h: 24) at {x: 12, y: ay, z: az} along +x
+}
+part lid6 material PETG {
+  tray = box(24 - c, d, h: t) at {x: 48, y: 2 * ay + d / 2, z: 0}
+  lip = add box(19.4, 25.2, h: 1.5) on tray.top at {y: 28.1}
+  tab = add box(10, 4, h: t) at {x: 48, y: 2 * ay + d + 2, z: 0}
+  leaf = add box(seg - c, ay, h: az) at {x: 48, y: 6.75, z: 0}
+  knuckle = add cylinder(d: 2 * kr, h: seg - c) at {x: 44.2, y: ay, z: az} along +x
+  bore = cut cylinder(d: 3 + 2 * c, h: 24) at {x: 36, y: ay, z: az} along +x
+}
+part lid7 material PETG {
+  tray = box(24 - c, d, h: t) at {x: 72, y: 2 * ay + d / 2, z: 0}
+  lip = add box(19.4, 25.2, h: 1.5) on tray.top at {y: 28.1}
+  tab = add box(10, 4, h: t) at {x: 72, y: 2 * ay + d + 2, z: 0}
+  leaf = add box(seg - c, ay, h: az) at {x: 72, y: 6.75, z: 0}
+  knuckle = add cylinder(d: 2 * kr, h: seg - c) at {x: 68.2, y: ay, z: az} along +x
+  bore = cut cylinder(d: 3 + 2 * c, h: 24) at {x: 60, y: ay, z: az} along +x
+}
+
+assembly {
+  lid1 hinge +x at {y: ay, z: az} range [0, 180]
+  lid2 hinge +x at {y: ay, z: az} range [0, 180]
+  lid3 hinge +x at {y: ay, z: az} range [0, 180]
+  lid4 hinge +x at {y: ay, z: az} range [0, 180]
+  lid5 hinge +x at {y: ay, z: az} range [0, 180]
+  lid6 hinge +x at {y: ay, z: az} range [0, 180]
+  lid7 hinge +x at {y: ay, z: az} range [0, 180]
+}
+
+check single_solid(box)
+check min_wall(box) >= 1.6
+check gap(box, lid1) >= 0.2

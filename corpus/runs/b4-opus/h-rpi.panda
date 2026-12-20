@@ -1,0 +1,54 @@
+// Raspberry Pi 4 case, bottom half
+// Requirements:
+// - Board 85 x 56 x 1.4 mm, r3 corners; M2.5 holes (2.7 mm) at 3.5/61.5 x 3.5/52.5 from the SD-card corner
+// - 1 mm clearance round the board, walls 2 mm, floor 2 mm
+// - Standoffs lift board 4 mm off the floor (room for SD slot and solder pins underneath), M2.5 tap pilots
+// - Long edge (-y): USB-C power, 2x micro HDMI, audio jack -> openings sized for the plugs' overmoulds
+// - Short edge (+x): 2x USB stack, Ethernet (taller than the wall) -> U-notches open to the top
+// - Short edge (-x): microSD slot under the board -> notch with finger room
+// - Board centred on the origin: board corner at (-42.5, -28), top of PCB at z 7.4
+// - Prints as one solid, flat on its floor
+
+design rpi4_case_bottom "Bottom half of a Raspberry Pi 4 case"
+
+param wall  = 2   in 1.6..4
+param clear = 1   in 0.5..2
+param wall_h = 18 in 12..30
+let lift   = 4
+let floor_t = 2
+let pcb_z  = floor_t + lift          // underside of the board
+let pcb_top = pcb_z + 1.4
+let outer  = size(85 + 2*clear + 2*wall, 56 + 2*clear + 2*wall)
+let holes  = [{x: -39, y: -24.5}, {x: 19, y: -24.5}, {x: -39, y: 24.5}, {x: 19, y: 24.5}]
+
+part case material PETG {
+  body    = rounded_box(outer, h: wall_h, r: 4)
+  cavity  = cut pocket(inset: wall, depth: wall_h - floor_t, r: 1) on body.top
+  posts   = add cylinder(d: 6, h: lift) on cavity.floor at holes
+  pilots  = cut hole(M2.5 tap printed, depth: 5) on posts.top
+
+  // -y long edge, port centres measured from the board's left edge
+  usb_c   = cut box(12, 7) on body.side(-y) at {x: -31.3, z: pcb_top + 1.6} through wall
+  hdmi    = cut box(11, 7) on body.side(-y) at [{x: -16.5, z: pcb_top + 1.5}, {x: -3, z: pcb_top + 1.5}] through wall
+  audio   = cut hole(d: 8) on body.side(-y) at {x: 11.5, z: pcb_top + 3} through wall
+
+  // +x short edge: notches from just below the PCB top up through the rim
+  usb     = cut box(14.5, 12) on body.side(+x) at [{y: -19, z: 13}, {y: -1, z: 13}] through wall
+  eth     = cut box(17, 12) on body.side(+x) at {y: 17.75, z: 13} through wall
+
+  // -x short edge: microSD
+  sd      = cut box(16, 14) on body.side(-x) at {y: 0, z: 11} through wall
+}
+
+part pi reference {
+  board  = rounded_plate(85, 56, t: 1.4, r: 3) at {x: 0, y: 0, z: 6}
+  mh     = cut hole(d: 2.7) on board.top at holes through
+  usbc_j = add box(9, 7.3, h: 3.2) on board.top at {x: -31.3, y: -25.15}
+  hdmi_j = add box(6.5, 7.5, h: 3) on board.top at [{x: -16.5, y: -25}, {x: -3, y: -25}]
+  aud_j  = add box(7, 12, h: 6) on board.top at {x: 11.5, y: -22.5}
+  usb_j  = add box(17.5, 13.1, h: 16) on board.top at [{x: 35.95, y: -19}, {x: 35.95, y: -1}]
+  eth_j  = add box(21.5, 16, h: 13.5) on board.top at {x: 34.75, y: 17.75}
+  sd_j   = add box(12, 11, h: 1.4) on board.bottom at {x: -39.5, y: 0}
+}
+
+check single_solid(case)

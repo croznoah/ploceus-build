@@ -1,0 +1,23 @@
+design fan_adapter "120 mm fan to 50 mm hose adapter"
+// Needs: 120 mm fan square, holes 105 apart, M4 clearance; hose slips over 50 mm round spigot;
+// 2 mm walls; air path open end to end; prints as one solid.
+
+param wall = 2
+param hose_d = 50
+param flange_t = 3
+
+part fan reference {
+  frame = box(120, 120, h: 25) at {x: 0, y: 0, z: -28}
+}
+
+part adapter material PETG {
+  body   = loft(rect(100, 100, r: 10), circle(d: hose_d), h: 40)
+  spigot = add cylinder(d: hose_d, h: 30) on body.top
+  walls  = shell body.bottom, spigot.top wall
+  flange = add rounded_plate(120, 120, t: flange_t, r: 6) at {x: 0, y: 0, z: -flange_t}
+  bore   = cut rounded_box(96, 96, depth: flange_t, r: 4) on flange.bottom
+  screws = cut hole(M4 clearance) on flange.bottom at corners(105, 105) through
+}
+
+check single_solid(adapter)
+check min_wall(adapter) >= 1.6

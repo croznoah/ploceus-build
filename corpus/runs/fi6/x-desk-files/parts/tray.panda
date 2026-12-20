@@ -1,0 +1,13 @@
+design tray "Base tray, 4 x 2 sockets at 50 mm pitch"
+use "../params.panda"
+// Needs: 200 x 100 base, sockets that take plug_d with clearance, floor under sockets >= 2 mm
+
+param tray_h = 12 in 11..20
+
+part tray material PETG {
+  body    = rounded_box(200, 100, h: tray_h, r: 5)
+  sockets = cut hole(d: socket_d, depth: socket_depth) on body.top at [{x: -1.5*pitch, y: -pitch/2}, {x: -0.5*pitch, y: -pitch/2}, {x: 0.5*pitch, y: -pitch/2}, {x: 1.5*pitch, y: -pitch/2}, {x: -1.5*pitch, y: pitch/2}, {x: -0.5*pitch, y: pitch/2}, {x: 0.5*pitch, y: pitch/2}, {x: 1.5*pitch, y: pitch/2}]
+}
+
+check min_wall(tray) >= 1.6
+check single_solid(tray)

@@ -1,0 +1,12 @@
+design tablet_stand "Folding-free tablet stand: two side cheeks joined by a front bar and a back bar"
+param width = 120 in 80..200
+param angle = 65  in 55..75
+param cheek = 90  in 70..120
+
+part stand material PLA {
+  left  = polygon([0, 0], [cheek, 0], [cheek * 0.2, cheek * 0.9], [0, cheek * 0.9], h: 6) at {x: -width / 2, y: 0, z: 0} along +x
+  right = add polygon([0, 0], [cheek, 0], [cheek * 0.2, cheek * 0.9], [0, cheek * 0.9], h: 6) at {x: width / 2 - 6, y: 0, z: 0} along +x
+  front = add box(width, 12, h: 10) at {x: 0, y: cheek * 0.5, z: 0}
+  back  = add box(width, 8, h: cheek * 0.5) at {x: 0, y: 6, z: 0}
+}
+check single_solid(stand)

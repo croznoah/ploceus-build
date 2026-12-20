@@ -1,0 +1,24 @@
+design cat_stand "Cat phone stand"
+// Needs: holds a phone (up to 80 wide, 12 thick with case) leaning back ~20 deg, screen visible;
+// charging cable passes through floor; stable (doesn't tip); cat look: ears, eyes, nose, tail.
+param lean = 20 in 10..30
+
+part cat material PLA {
+  body = rounded_box(112, 60, h: 45, r: 14)
+  slot = cut slot(86, 12.5, depth: 30) on body.top at {y: 8} tilt lean toward -y
+  cable = cut slot(24, 10) on body.bottom at {y: -2} through
+  ear_l = add polygon([-9, 6], [9, 6], [4, 38], h: 8) on body.side(-y) at {x: -39}
+  ear_r = add polygon([-9, 6], [9, 6], [-4, 38], h: 8) on body.side(-y) at {x: 39}
+  eyes  = cut hole(d: 9, depth: 2) on body.side(-y) at [{x: -22, z: 26}, {x: 22, z: 26}]
+  nose  = cut hole(d: 5, depth: 2) on body.side(-y) at {x: 0, z: 14}
+  tail  = add cylinder(d: 10, h: 40) on body.side(+y) at {x: 40, z: 12}
+}
+
+part phone reference {
+  ph = box(78, 9, h: 160) on cat.slot.floor
+}
+
+check single_solid(cat)
+check tip_angle(cat, with: phone) >= 10 deg
+check visible(phone.ph.side(-y)) >= 70   // the lowest ~45 mm of the phone sits inside the cat
+check width(cat.slot) >= 12

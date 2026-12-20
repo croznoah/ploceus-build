@@ -1,0 +1,43 @@
+design cat_stand "Cat-head phone stand: phone sits in a slot between the ears, tail braces the back"
+
+// Requirements:
+// - phone up to 78 x 10 (in case) x 150 mm, leaning back 15 deg, screen visible
+// - cute: cat head with ears, eyes, nose, whiskers on the front; tail behind
+// - stable: tip_angle >= 15 deg with phone; slot gap for charging cable
+// - prints as one solid, walls >= 1.6
+
+param head_w = 124 in 110..150
+param head_d = 60 in 50..80
+param head_h = 45 in 35..60
+param slot_w = 80 in 78..90
+param slot_t = 11.6 in 10..14
+param slot_depth = 28 in 20..35
+param lean = 15 in 5..30
+
+let ph_t = 10
+let ph_l = 150
+let ph_w = 77
+let f = head_h - slot_depth + 1.5
+
+part cat material PLA {
+  head   = rounded_box(head_w, head_d, h: head_h, r: 10)
+  slot   = cut box(slot_w, slot_t, depth: slot_depth) on head.top at {y: 7.4} tilt lean toward -y
+  cable  = cut box(26, 8) on head.top at {y: 7.4} tilt lean toward -y through
+  ear_l  = add polygon([-62, 0], [-40, 0], [-56, 32, 2], h: 16) at {x: 0, y: -8, z: head_h - 2} along +y
+  ear_r  = add polygon([62, 0], [40, 0], [56, 32, 2], h: 16) at {x: 0, y: -8, z: head_h - 2} along +y
+  eye_l  = add cylinder(d: 10, h: 2) on head.side(-y) at {x: -26, z: 27}
+  eye_r  = add cylinder(d: 10, h: 2) on head.side(-y) at {x: 26, z: 27}
+  nose   = add cylinder(d: 8, h: 2) on head.side(-y) at {x: 0, z: 20}
+  wh_l1  = add box(20, 1.6, h: 1.6) on head.side(-y) at {x: -45, z: 20}
+  wh_r1  = add box(20, 1.6, h: 1.6) on head.side(-y) at {x: 45, z: 20}
+  tail   = add polygon([28, 0], [80, 0], [96, 12, 4], [96, 44, 5], [82, 44, 5], [82, 16], [28, 16], h: 14) at {x: 40, y: 0, z: 0} along +x
+}
+
+part phone reference {
+  body = polygon([-5 * cos(lean), f + 5 * sin(lean)], [5 * cos(lean), f - 5 * sin(lean)], [5 * cos(lean) + ph_l * sin(lean), f - 5 * sin(lean) + ph_l * cos(lean)], [-5 * cos(lean) + ph_l * sin(lean), f + 5 * sin(lean) + ph_l * cos(lean)], h: ph_w) at {x: ph_w / 2, y: 0, z: 0} along -x
+}
+
+check single_solid(cat)
+check min_wall(cat) >= 1.6
+check tip_angle(cat, with: phone) >= 15 deg
+check looks("a cat's face from the front: round head, pointed ears, two eyes, nose, whiskers, tail behind", seen: "front: wide rounded block head, two pointed ears either side of the phone, two round eyes, a round nose, a short whisker bar each side; side: tail loops back and up behind the head")

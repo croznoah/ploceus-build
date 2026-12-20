@@ -1,0 +1,268 @@
+//! What one build of one design came to, in the few words the corpus runner, the parameter
+//! sweep and the history file count: valid, refused (with a registered code and a fix),
+//! failed (an unexplained refusal, an invalid solid or mesh, nothing built, a crash) or out of
+//! time.
+//!
+//! The build itself runs in a child process (`panda classify <file> [--set name=value]…`), so
+//! a crash or a hang is caught and counted instead of taking the runner down. The child
+//! prints one line starting with [`TAG`]; [`Outcome::parse`] reads it back.
+
+use panda_eval::Model;
+use panda_lang::Severity;
+use std::fmt::Write as _;
+
+/// The first field of the child's one line.
+pub const TAG: &str = "PANDA-CLASSIFY";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Status {
+    /// Built, every part a valid solid with a valid mesh, no errors.
+    Valid,
+    /// Refused precisely: every error has a registered code and a fix line.
+    Refused,
+    /// An error with no fix line, or with a code the registry does not know.
+    Unexplained,
+    /// A part that is not a valid solid (E0598) or whose mesh is broken: a kernel bug.
+    Invalid,
+    /// No error, and yet no made part has a body.
+    Empty,
+    /// The build process died (a panic or a signal).
+    Crashed,
+    /// A feature ran out of its time budget (E0597) or the process was stopped at the cap.
+    Timeout,
+}
+
+impl Status {
+    pub const ALL: [Status; 7] = [Status::Valid, Status::Refused, Status::Unexplained, Status::Invalid, Status::Empty, Status::Crashed, Status::Timeout];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Status::Valid => "valid",
+            Status::Refused => "refused",
+            Status::Unexplained => "unexplained",
+            Status::Invalid => "invalid",
+            Status::Empty => "empty",
+            Status::Crashed => "crashed",
+            Status::Timeout => "timeout",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Status> {
+        Status::ALL.into_iter().find(|x| x.word() == s)
+    }
+
+    /// Counted as a failure (as opposed to valid, a precise refusal, or out of time).
+    pub fn is_failure(self) -> bool {
+        matches!(self, Status::Unexplained | Status::Invalid | Status::Empty | Status::Crashed)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outcome {
+    pub status: Status,
+    /// Build time (ms): the CPU time of the build inside its process (without starting the
+    /// process or checking meshes), or its wall time where CPU time cannot be read.
+    pub ms: f64,
+    /// The error codes, sorted and unique.
+    pub codes: Vec<String>,
+    /// `check` lines that did not pass (the design builds, but misses a stated need).
+    pub unmet: usize,
+    /// The first refusal (`code path: message; fix: …`) or what failed, on one line.
+    pub detail: String,
+}
+
+impl Outcome {
+    pub fn new(status: Status, detail: impl Into<String>) -> Outcome {
+        Outcome { status, ms: 0.0, codes: Vec::new(), unmet: 0, detail: detail.into() }
+    }
+
+    /// The child's line.
+    pub fn line(&self) -> String {
+        format!("{TAG}\t{}\t{:.1}\t{}\t{}\t{}", self.status.word(), self.ms, self.codes.join(","), self.unmet, one_line(&self.detail))
+    }
+
+    /// Reads [`Outcome::line`] back from the child's output (the last such line).
+    pub fn parse(out: &str) -> Option<Outcome> {
+        let l = out.lines().rev().find(|l| l.starts_with(TAG))?;
+        let f: Vec<&str> = l.splitn(6, '\t').collect();
+        if f.len() < 6 {
+            return None;
+        }
+        Some(Outcome {
+            status: Status::parse(f[1])?,
+            ms: f[2].parse().ok()?,
+            codes: f[3].split(',').filter(|c| !c.is_empty()).map(str::to_string).collect(),
+            unmet: f[4].parse().ok()?,
+            detail: f[5].to_string(),
+        })
+    }
+}
+
+/// Text on one line with no tabs, at most 400 characters.
+pub fn one_line(s: &str) -> String {
+    let t: String = s.chars().map(|c| if c == '\t' || c == '\n' || c == '\r' { ' ' } else { c }).collect();
+    if t.chars().count() > 400 { t.chars().take(397).collect::<String>() + "..." } else { t }
+}
+
+/// What a built model came to. `meshes`: also mesh every made part and validate the mesh, as
+/// export does (a broken mesh is never exported, so it counts as invalid here).
+pub fn classify(m: &Model, meshes: bool) -> Outcome {
+    let mut errs: Vec<&panda_lang::Diag> = m.diags.iter().filter(|d| d.severity == Severity::Error).collect();
+    // A variant that does not build is part of the design not building.
+    for v in &m.variants {
+        errs.extend(v.diags.iter().filter(|d| d.severity == Severity::Error));
+    }
+    let mut codes: Vec<String> = errs.iter().map(|d| d.code.to_string()).collect();
+    codes.sort();
+    codes.dedup();
+    let unmet = m.checks.iter().filter(|c| c.look.is_none() && c.pass == Some(false)).count();
+    let out = |status, detail: String| Outcome { status, ms: m.elapsed_ms, codes: codes.clone(), unmet, detail };
+    let describe = |d: &panda_lang::Diag| {
+        let mut s = format!("{}", d.code);
+        if let Some(p) = &d.path {
+            let _ = write!(s, " {p}");
+        }
+        let _ = write!(s, ": {}", d.message);
+        if let Some(f) = &d.fix {
+            let _ = write!(s, "; fix: {f}");
+        }
+        s
+    };
+    if let Some(d) = errs.iter().find(|d| d.code == "E0597") {
+        return out(Status::Timeout, describe(d));
+    }
+    if let Some(d) = errs.iter().find(|d| d.code == "E0598") {
+        return out(Status::Invalid, describe(d));
+    }
+    if let Some(d) = errs.iter().find(|d| panda_eval::codes::meaning(d.code).is_none()) {
+        return out(Status::Unexplained, format!("unregistered code: {}", describe(d)));
+    }
+    if let Some(d) = errs.iter().find(|d| d.fix.as_deref().is_none_or(|f| f.trim().is_empty())) {
+        return out(Status::Unexplained, format!("no fix line: {}", describe(d)));
+    }
+    if let Some(d) = errs.first() {
+        return out(Status::Refused, describe(d));
+    }
+    let made: Vec<&panda_eval::PartModel> = m.parts.iter().filter(|p| !p.reference && p.body.is_some()).collect();
+    if made.is_empty() {
+        return out(Status::Empty, "no error, and no made part has a body".into());
+    }
+    if meshes {
+        for p in made {
+            let b = p.body.as_ref().unwrap();
+            let mesh = panda_kernel::tessellate(b, &panda_kernel::MeshParams::default());
+            if let Err(e) = crate::gate::mesh_ok(&p.name, b, &mesh, false) {
+                return out(Status::Invalid, e);
+            }
+        }
+    }
+    out(Status::Valid, String::new())
+}
+
+/// `panda classify <file> [--set name=value]… [--no-mesh]`: build and print one line (what
+/// the runners read). Exit 0 whatever the outcome; a crash is a crash.
+pub fn run(args: &[String]) -> std::process::ExitCode {
+    let Some(path) = args.first() else {
+        eprintln!("usage: panda classify <file.panda> [--set name=value]... [--no-mesh]");
+        return std::process::ExitCode::from(2);
+    };
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => {
+            println!("{}", Outcome::new(Status::Crashed, format!("cannot read {path}: {e}")).line());
+            return std::process::ExitCode::SUCCESS;
+        }
+    };
+    let mut over = vec!["classify".to_string(), path.clone()];
+    over.extend(args[1..].iter().cloned());
+    let src = match crate::explore::overrides(&src, &over) {
+        Ok(s) => s,
+        Err(e) => {
+            println!("{}", Outcome::new(Status::Crashed, format!("cannot set the parameters: {e}")).line());
+            return std::process::ExitCode::SUCCESS;
+        }
+    };
+    let c0 = process_cpu_ms();
+    let model = panda_eval::evaluate_in(&src, std::path::Path::new(path).parent());
+    let c1 = process_cpu_ms();
+    let mut o = classify(&model, !args.iter().any(|a| a == "--no-mesh"));
+    // The build's CPU time, which other programs sharing the machine hardly change (the
+    // budgets compare it); the wall clock where it cannot be read.
+    if let (Some(a), Some(b)) = (c0, c1) {
+        o.ms = b - a;
+    }
+    println!("{}", o.line());
+    std::process::ExitCode::SUCCESS
+}
+
+/// CPU time (user + system) this process has used so far, in ms, on every thread.
+#[cfg(unix)]
+pub fn process_cpu_ms() -> Option<f64> {
+    #[repr(C)]
+    struct Timeval {
+        sec: i64,
+        usec: i64,
+    }
+    #[repr(C)]
+    struct Rusage {
+        utime: Timeval,
+        stime: Timeval,
+        rest: [i64; 32],
+    }
+    unsafe extern "C" {
+        fn getrusage(who: i32, usage: *mut Rusage) -> i32;
+    }
+    let mut r = Rusage { utime: Timeval { sec: 0, usec: 0 }, stime: Timeval { sec: 0, usec: 0 }, rest: [0; 32] };
+    // RUSAGE_SELF = 0. SAFETY: getrusage writes one `struct rusage` (smaller than `Rusage`)
+    // into memory we own.
+    let ok = unsafe { getrusage(0, &mut r) } == 0;
+    let ms = |t: &Timeval| t.sec as f64 * 1e3 + t.usec as f64 * 1e-3;
+    ok.then(|| ms(&r.utime) + ms(&r.stime))
+}
+
+#[cfg(not(unix))]
+pub fn process_cpu_ms() -> Option<f64> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn of(src: &str) -> Outcome {
+        classify(&panda_eval::evaluate(src), true)
+    }
+
+    #[test]
+    fn a_plain_block_is_valid() {
+        let o = of("design t\npart a {\n  b = box(10, 10, h: 5)\n}\n");
+        assert_eq!(o.status, Status::Valid, "{o:?}");
+        assert!(o.codes.is_empty());
+    }
+
+    #[test]
+    fn a_fillet_too_large_is_a_precise_refusal() {
+        let o = of("design t\npart a {\n  b = box(10, 10, h: 5)\n  c = fillet b.top.edges 30\n}\n");
+        assert_eq!(o.status, Status::Refused, "{o:?}");
+        assert_eq!(o.codes, vec!["E0520".to_string()]);
+        assert!(o.detail.contains("fix:"), "{o:?}");
+    }
+
+    #[test]
+    fn a_failed_check_is_still_valid_geometry_with_an_unmet_need() {
+        let o = of("design t\npart a {\n  b = box(10, 10, h: 5)\n}\ncheck width(a) >= 20\n");
+        assert_eq!(o.status, Status::Valid, "{o:?}");
+        assert_eq!(o.unmet, 1);
+    }
+
+    #[test]
+    fn the_line_reads_back() {
+        let o = Outcome { status: Status::Refused, ms: 12.5, codes: vec!["E0520".into(), "E0904".into()], unmet: 2, detail: "E0520 a.c: too big\tthere; fix: smaller".into() };
+        let back = Outcome::parse(&format!("noise\n{}\n", o.line())).unwrap();
+        assert_eq!(back.status, Status::Refused);
+        assert_eq!(back.codes, o.codes);
+        assert_eq!(back.unmet, 2);
+        assert_eq!(back.detail, "E0520 a.c: too big there; fix: smaller");
+        assert!(Outcome::parse("nothing here").is_none());
+    }
+}

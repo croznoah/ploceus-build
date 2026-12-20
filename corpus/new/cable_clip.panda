@@ -1,0 +1,14 @@
+design cable_clip "Desk cable clip: a C-shaped grip for a round cable at the end of a screw tab"
+param cable_d = 6  in 3..12
+param wall    = 2  in 1.6..3.5
+param tab_l   = 18 in 12..30
+let r  = cable_d / 2 + wall
+let cx = tab_l / 2
+
+part clip material PETG {
+  tab    = box(tab_l, 12, h: wall)
+  ring   = add tube(od: 2 * r, id: cable_d, h: 12) at {x: cx, y: 6, z: r} along -y
+  mouth  = cut box(cable_d * 0.7, 14, h: r) at {x: cx, y: 0, z: r + cable_d * 0.25}
+  screw  = cut hole(M3 countersunk) on tab.top at {x: -tab_l / 4, y: 0} through
+}
+check single_solid(clip)

@@ -1,0 +1,12 @@
+design funnel "Funnel, 80 mm mouth, 20 mm spout"
+
+param top_d    = 80 in 40..120
+param spout_d  = 20 in 10..40
+param spout_l  = 30 in 10..80
+param cone_l   = 60 in 20..120
+param wall     = 1.5 in 0.8..4
+
+part funnel material PETG {
+  body  = revolve(polygon([0, 0], [spout_d/2, 0], [spout_d/2, spout_l], [top_d/2, spout_l + cone_l], [0, spout_l + cone_l]))
+  walls = shell body.top, body.bottom wall
+}

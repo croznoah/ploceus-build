@@ -1,0 +1,11 @@
+design name_tag "Key tag with raised initials and a key ring hole"
+param l = 50 in 35..70
+param w = 22 in 16..30
+param t = 3  in 2..5
+
+part tag material PLA {
+  plate  = rounded_box(size(l, w), h: t, r: 5)
+  ring   = cut hole(d: 5) on plate.top at {x: -l / 2 + 6, y: 0} through
+  letters = add text("PB", size: w * 0.5, h: 1) on plate.top at {x: 4, y: 0}
+}
+check single_solid(tag)

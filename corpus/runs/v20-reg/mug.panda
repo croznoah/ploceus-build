@@ -1,0 +1,12 @@
+design mug "Mug 80 x 95 with C handle"
+// Needs: d80 x h95 cylinder on z=0, 3 mm walls and floor, open top,
+// C handle: 12 mm bar, centre-line radius 19, in x-z plane, bulging +x,
+// centre at (x 38.5, z 50), both ends inside the wall; one solid.
+
+part mug material ceramic {
+  body   = cylinder(d: 80, h: 95)
+  walls  = shell body.top 3
+  handle = add revolve(polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6]), angle: 180, start: -90) at {x: 38.5, y: 0, z: 50} along -y
+}
+
+check single_solid(mug)

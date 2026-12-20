@@ -1,0 +1,21 @@
+design enclosure "PETG enclosure 80 x 60 x 35 with lid"
+
+param len    = 80 in 50..150
+param wid    = 60 in 40..120
+param height = 35 in 20..80
+param wall   = 2  in 1.6..4
+param corner = 4  in 2..10
+
+part box material PETG {
+  body    = rounded_box(len, wid, h: height, r: corner)
+  cavity  = cut pocket(inset: wall, depth: height - wall, r: corner - wall) on body.top
+  posts   = add cylinder(d: 7, h: 5) on cavity.floor at corners(64, 44)
+  pilots  = cut hole(M3 tap, depth: 6) on posts.top
+  usb     = cut slot(10, 4) on body.side(+x) at {z: 9} through wall
+}
+
+part lid material PETG {
+  plate = rounded_plate(len, wid, t: 2, r: corner) at {x: 0, y: 0, z: height}
+}
+
+check single_solid(box, lid)

@@ -1,0 +1,14 @@
+design pulley "Round-belt pulley with a V groove and a set screw boss"
+param d      = 40 in 25..70
+param bore   = 5  in 3..8
+param groove = 4  in 2..6
+param w      = 10 in 7..16
+
+part pulley material PETG {
+  wheel  = cylinder(d: d, h: w)
+  vee    = cut tube(od: d + 2, id: d - 2 * groove, h: groove) at {x: 0, y: 0, z: (w - groove) / 2}
+  hub    = add cylinder(d: bore + 10, h: 8) on wheel.top
+  shaft  = cut hole(d: bore + 0.2) on hub.top through
+  set    = cut hole(M3 tap) on hub.side at {angle: 0, z: w + 4} through wall
+}
+check single_solid(pulley)

@@ -1,0 +1,23 @@
+// Hex key stand: 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10 mm keys stand short-arm-down in hex sockets.
+// Sockets = key AF + 0.3 clearance, 22 mm deep, >=3 mm material between neighbours, walls >=6 mm.
+design hexkey_stand "Desk stand for hex keys 1.5-10 mm"
+
+param depth_y = 22 in 16..40
+param height  = 30 in 25..50
+param sock    = 22 in 10..28
+
+part stand material PETG {
+  body = rounded_box(88, depth_y, h: height, r: 3)
+  k15 = cut hex(af: 1.8, h: sock) on body.top at {x: -36.8}
+  k2  = cut hex(af: 2.3, h: sock) on body.top at {x: -31.43}
+  k25 = cut hex(af: 2.8, h: sock) on body.top at {x: -25.48}
+  k3  = cut hex(af: 3.3, h: sock) on body.top at {x: -18.96}
+  k4  = cut hex(af: 4.3, h: sock) on body.top at {x: -11.57}
+  k5  = cut hex(af: 5.3, h: sock) on body.top at {x: -3.02}
+  k6  = cut hex(af: 6.3, h: sock) on body.top at {x: 6.67}
+  k8  = cut hex(af: 8.3, h: sock) on body.top at {x: 18.1}
+  k10 = cut hex(af: 10.3, h: sock) on body.top at {x: 31.84}
+  rim = chamfer edges(body.top, body) 1
+}
+
+check single_solid(stand)

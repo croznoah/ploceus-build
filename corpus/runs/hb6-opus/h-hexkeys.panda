@@ -1,0 +1,73 @@
+design hexkey_stand "Desk stand holding metric hex keys 1.5-10 mm upright"
+
+// Requirements
+// - Holds the standard metric L-key set: 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10 mm (across flats), one hole each.
+// - Use: pick a key up by its short arm (which sits above the block), pull it straight up,
+//   drop it back in point-first. Holes are round, across-corners + clearance, so a key
+//   drops in at any turn and the short arm can point any way.
+// - Across corners = AF / cos30 = 1.155 * AF; hole d = that + 0.6 (loose drop-in fit).
+// - Holes blind (floor under every key) so keys don't fall through or scratch the desk.
+// - 7 mm of material between neighbouring holes, 8 mm or more to the block's ends and sides.
+// - Long arms (ISO 2936): 1.5:46, 2:52, 2.5:58.5, 3:66, 4:74, 5:85, 6:96, 8:108, 10:122 mm;
+//   with 25 mm in the hole, the 10 mm key stands ~100 mm proud: base 50 mm deep for stability.
+// - Prints as one solid, flat bottom on the bed, no overhangs.
+
+param depth   = 25 in 15..35     // how far each key goes into its hole
+param floor_t = 5  in 3..10      // material under the holes
+param gap     = 7  in 4..15      // web between neighbouring holes
+param margin  = 9  in 6..20      // web from the end holes to the block ends
+param base_d  = 50 in 35..80     // block depth (y), sets how hard it is to tip
+param clear   = 0.6 in 0.3..1.2  // diametral clearance on each hole
+
+let k = 1.1547                   // across corners / across flats
+let d1  = 1.5 * k + clear
+let d2  = 2   * k + clear
+let d3  = 2.5 * k + clear
+let d4  = 3   * k + clear
+let d5  = 4   * k + clear
+let d6  = 5   * k + clear
+let d7  = 6   * k + clear
+let d8  = 8   * k + clear
+let d9  = 10  * k + clear
+
+// hole centres along x, measured from the 1.5 mm hole
+let x1 = 0
+let x2 = x1 + (d1 + d2) / 2 + gap
+let x3 = x2 + (d2 + d3) / 2 + gap
+let x4 = x3 + (d3 + d4) / 2 + gap
+let x5 = x4 + (d4 + d5) / 2 + gap
+let x6 = x5 + (d5 + d6) / 2 + gap
+let x7 = x6 + (d6 + d7) / 2 + gap
+let x8 = x7 + (d7 + d8) / 2 + gap
+let x9 = x8 + (d8 + d9) / 2 + gap
+
+let len = d1 / 2 + x9 + d9 / 2 + 2 * margin
+let x0  = -len / 2 + margin + d1 / 2      // world x of the 1.5 mm hole
+let height = depth + floor_t
+
+part stand material PLA {
+  body = rounded_box(len, base_d, h: height, r: 6)
+  h15  = cut hole(d: d1, depth: depth) on body.top at {x: x0 + x1, y: 0}
+  h20  = cut hole(d: d2, depth: depth) on body.top at {x: x0 + x2, y: 0}
+  h25  = cut hole(d: d3, depth: depth) on body.top at {x: x0 + x3, y: 0}
+  h30  = cut hole(d: d4, depth: depth) on body.top at {x: x0 + x4, y: 0}
+  h40  = cut hole(d: d5, depth: depth) on body.top at {x: x0 + x5, y: 0}
+  h50  = cut hole(d: d6, depth: depth) on body.top at {x: x0 + x6, y: 0}
+  h60  = cut hole(d: d7, depth: depth) on body.top at {x: x0 + x7, y: 0}
+  h80  = cut hole(d: d8, depth: depth) on body.top at {x: x0 + x8, y: 0}
+  h100 = cut hole(d: d9, depth: depth) on body.top at {x: x0 + x9, y: 0}
+  top_r = fillet edges(body.top, body) 2
+}
+
+// The keys' long arms standing in their holes (short arms left out)
+part key15  reference { arm = hex(af: 1.5, h: 46)   on stand.h15.floor }
+part key20  reference { arm = hex(af: 2,   h: 52)   on stand.h20.floor }
+part key25  reference { arm = hex(af: 2.5, h: 58.5) on stand.h25.floor }
+part key30  reference { arm = hex(af: 3,   h: 66)   on stand.h30.floor }
+part key40  reference { arm = hex(af: 4,   h: 74)   on stand.h40.floor }
+part key50  reference { arm = hex(af: 5,   h: 85)   on stand.h50.floor }
+part key60  reference { arm = hex(af: 6,   h: 96)   on stand.h60.floor }
+part key80  reference { arm = hex(af: 8,   h: 108)  on stand.h80.floor }
+part key100 reference { arm = hex(af: 10,  h: 122)  on stand.h100.floor }
+
+check single_solid(stand)

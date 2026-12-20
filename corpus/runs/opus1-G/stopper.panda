@@ -1,0 +1,23 @@
+design stopper_top "Sculpted perfume stopper top (mockup)"
+// Form: one turned silhouette - flat foot, pinched waist, then a long flare into a wide crown
+// with a softly domed top; the waist is where the eye (and fingers) catch it.
+// Needs: overall height 34 mm; flat foot to sit on the bottle neck; one solid; no stem.
+
+param height = 34 in 25..50
+param crown_r = 15 in 10..20
+param waist_r = 4 in 3..7
+param foot_r = 9 in 6..12
+
+part stopper material resin {
+  body = revolve(polygon([0, 0], [foot_r, 0], [foot_r, 2.5],
+            spline([waist_r, 8.5], [waist_r + 2.5, 15], [crown_r - 3, 22],
+                   [crown_r, 27.5], [crown_r - 3.5, height - 1], [6, height]),
+            [3, height],
+            [0, height]))
+  foot_r_edge = fillet body.bottom.edges 0.6
+}
+
+check single_solid(stopper)
+check height(stopper) >= height - 0.05
+check height(stopper) <= height + 0.05
+check looks("a perfume stopper: flat foot, narrow waist, flared crown wider than the foot", seen: "front and right: thin flat disc foot d18, pinched waist about d8 at z 9, long concave flare widening to a d30 crown at z 27, crown rolls over into a low dome with a small flat on top; iso: reads as a classic turned stopper, a bulb on a narrow neck")

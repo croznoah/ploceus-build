@@ -1935,7 +1935,8 @@ fn point_inside(faces: &[FaceData], p: Vec3) -> Result<bool, KernelError> {
     }
     Err(KernelError::new(
         "could not decide whether a face is inside the other body",
-    ))
+    )
+    .hint("two faces lie almost on each other here: move one shape at least 0.01 mm so they clearly meet or clearly overlap (often a size equal to another, such as a wall the same as a radius)"))
 }
 
 // ---------------------------------------------------------------------------------------

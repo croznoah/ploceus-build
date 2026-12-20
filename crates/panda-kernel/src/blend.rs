@@ -115,7 +115,7 @@ pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
 pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     let small = size.start.min(size.end);
     if !(small > tol::LINEAR) {
-        return Err(KernelError::new(format!("{} size must be positive (got {} mm)", kind.name(), short(small))));
+        return Err(KernelError::new(format!("{} size must be positive (got {} mm)", kind.name(), short(small))).hint(format!("for no {0} leave out the {0} line; a param that can be 0 needs its range to start above 0", kind.name())));
     }
     if edges.is_empty() {
         return Err(KernelError::new("no edges to blend"));

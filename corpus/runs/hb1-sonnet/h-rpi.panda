@@ -1,0 +1,21 @@
+design rpi4_case_bottom "Bottom half of a Raspberry Pi 4 case (board 85 x 56, long axis along x)"
+
+param wall    = 2   in 1.6..4
+param floor_t = 2   in 1.5..4
+param stand_h = 5   in 3..8
+param height  = 24  in 18..30
+let board_top = floor_t + stand_h + 1.6
+
+part case material PETG {
+  body   = rounded_box(85 + 2 + 2*wall, 56 + 2 + 2*wall, h: height, r: 3)
+  cavity = cut pocket(inset: wall, depth: height - floor_t, r: 1) on body.top
+  posts  = add cylinder(d: 6, h: stand_h) on cavity.floor at corners(58, 49)
+  pins   = cut hole(d: 2.05, depth: stand_h + 1) on posts.top
+  eth    = cut box(16, 15, h: 5) on body.side(+x) at {y: -17.75, z: board_top + 6.5} through wall
+  usb3   = cut box(14, 16, h: 5) on body.side(+x) at {y: 1, z: board_top + 7} through wall
+  usb2   = cut box(14, 16, h: 5) on body.side(+x) at {y: 19, z: board_top + 7} through wall
+  usbc   = cut box(10, 4.5, h: 5) on body.side(-y) at {x: -31.3, z: board_top + 1.5} through wall
+  hdmi   = cut box(8.5, 5, h: 5) on body.side(-y) at [{x: -16.5, z: board_top + 1.8}, {x: -3, z: board_top + 1.8}] through wall
+  audio  = cut hole(d: 7.5) on body.side(-y) at {x: 11, z: board_top + 3} through wall
+  sd     = cut box(13, 3, h: 5) on body.side(-x) at {y: 0, z: floor_t + stand_h - 1} through wall
+}

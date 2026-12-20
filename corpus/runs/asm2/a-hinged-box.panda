@@ -1,0 +1,28 @@
+design trinket_box "Trinket box 80 x 60 x 40 with printed pin hinge"
+// Needs: 80x60 footprint, 40 tall closed (37 box + 3 lid); hollow box 2 mm walls;
+// hinge axis behind back wall, lid opens >= 100 deg without hitting box; pin printed separately,
+// 0.4 mm bore clearance; lid knuckle between box knuckles with 4 mm gaps.
+param w = 80
+param d = 60
+param h = 37
+let ay = d/2 + 7
+let az = h + 1.5
+part box {
+  body = box(w, d, h)
+  hollow = shell body.top 2
+  knuckles = add cylinder(d: 7, h: 12) at [{x: -w/2 + 4, y: ay, z: az}, {x: w/2 - 16, y: ay, z: az}] along +x
+  arms = add box(12, 7, h: 2) at [{x: -w/2 + 10, y: d/2 + 3.5, z: h - 2}, {x: w/2 - 10, y: d/2 + 3.5, z: h - 2}]
+  bore = cut hole(d: 3.4, depth: w) at {x: -w/2, y: ay, z: az} along +x
+}
+part lid {
+  plate = box(w, d, h: 3) on box.body.top
+  knuckle = add cylinder(d: 7, h: 40) at {x: -20, y: ay, z: az} along +x
+  arm = add box(40, 7.5, h: 3) at {x: 0, y: d/2 + 3.25, z: h}
+  bore = cut hole(d: 3.4, depth: w) at {x: -w/2, y: ay, z: az} along +x
+}
+part pin {
+  body = cylinder(d: 3, h: w - 8) at {x: -w/2 + 4, y: ay, z: az} along +x
+}
+assembly {
+  lid hinge -x at {y: ay, z: az} range [0, 110]
+}

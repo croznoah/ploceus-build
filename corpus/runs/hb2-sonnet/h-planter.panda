@@ -1,0 +1,20 @@
+design planter "Small planter pot with drainage hole and saucer"
+
+param top_d = 90 in 60..140
+param bot_d = 62 in 40..120
+param pot_h = 80 in 40..150
+param wall  = 3 in 2..5
+
+part pot material PETG {
+  body  = revolve(polygon([0, 0], [bot_d / 2, 0], [top_d / 2, pot_h], [0, pot_h])) at {z: 5}
+  walls = shell body.top wall
+  drain = cut hole(d: 10) on body.bottom through
+}
+
+part saucer material PETG {
+  body  = revolve(polygon([0, 0], [bot_d / 2 + 3, 0], [top_d / 2 + 5, 14], [0, 14]))
+  walls = shell body.top wall
+  ridge = add tube(od: 58, id: 48, h: 2) on walls.floor
+}
+
+check single_solid(pot, saucer)

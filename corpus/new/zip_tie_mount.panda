@@ -1,0 +1,10 @@
+design zip_tie_mount "Adhesive zip-tie mount: a pad with a bridge for the tie"
+param pad = 20 in 15..30
+param tie_w = 4 in 2.5..6
+
+part mount material PETG {
+  base   = rounded_box(size(pad, pad), h: 2, r: 3)
+  bridge = add box(tie_w + 4, pad, h: 5) on base.top
+  slot   = cut box(tie_w + 4, tie_w + 0.4, h: 1.8) at {x: 0, y: 0, z: 2.6} along +x
+}
+check single_solid(mount)

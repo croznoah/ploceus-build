@@ -1,0 +1,20 @@
+design spice_jar "Screw-top spice jar, 45 mm across"
+// needs: 45 mm outer diameter, jar + lid printed, real screw thread, wall >= 1.6, lid grip, one solid each
+
+param dia = 45 in 40..60
+param height = 65 in 40..90
+param wall = 2 in 1.6..4
+
+part jar material PETG {
+  body   = cylinder(d: dia, h: height)
+  neck   = add thread(d: 36, pitch: 3, l: 10, real: true) on body.top
+  cavity = cut cylinder(d: 36 - 2*wall - 2, depth: height + 8) on neck.top
+}
+
+part lid material PETG {
+  cap  = cylinder(d: dia, h: 16) at {x: 0, y: 0, z: height}
+  bore = cut thread(d: 37.3, pitch: 3, depth: 11, real: true) on cap.bottom
+}
+
+check single_solid(jar, lid)
+check min_wall(jar) >= 1.6

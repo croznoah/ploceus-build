@@ -1,0 +1,31 @@
+design desk_clamp "C-clamp holding a 10 mm rod upright at a desk edge"
+// Needs: fits desk up to 40 mm thick (gap 45 mm); M8 bolt from underneath
+// in a threaded lower arm; vertical 10 mm rod bore beside the desk edge
+// with a set screw; prints as one solid; walls >= 1.6.
+
+param width = 40 in 30..60
+param gap = 45 in 42..60
+param rod_d = 10
+
+part desk reference {
+  top = box(200, 100, h: 40) at {x: 0, y: 66, z: 5}
+}
+
+part clamp material PETG {
+  body = polygon([0, -14], [60, -14], [60, 0], [16, 0], [16, gap], [60, gap], [60, gap + 12], [0, gap + 12], h: width) at {x: -width/2, y: 0, z: 0} along +x
+  tower = add cylinder(d: 26, h: gap + 26) at {x: 0, y: -8, z: -14}
+  rod_bore = cut hole(d: rod_d + 0.4) on tower.top through
+  set_screw = cut hole(M4 tap, depth: 14) on tower.side at {angle: -90, z: 30}
+  bolt_hole = cut hole(M8 tap, depth: 14) at {x: 0, y: 38, z: -14} along +z
+}
+
+part bolt reference {
+  m8 = cylinder(d: 6.6, h: 30) at {x: 0, y: 38, z: -24}
+}
+
+part rod reference {
+  r = cylinder(d: rod_d, h: 120) at {x: 0, y: -8, z: -10}
+}
+
+check single_solid(clamp)
+check min_wall(clamp) >= 1.6

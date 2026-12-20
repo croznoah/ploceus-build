@@ -1,0 +1,18 @@
+// Wall hook for a backpack (loop/strap hangs on the arm, tip keeps it from sliding off)
+// - two screws into the wall: M5 countersunk, 70 mm apart, screwdriver reaches from the front
+//   (upper screw sits above the tip, lower screw below the gusset)
+// - 40 mm wide, 8 mm back plate, arm 12 mm thick at root, gusset underneath for load (~10 kg)
+// - arm 52 mm out, 18 mm lip at tip
+// - prints on its back as one solid
+design wall_hook "Backpack wall hook"
+
+param width = 40 in 30..60
+
+part hook material PETG {
+  // side profile (y out of wall, z up); wall is the plane y = 0
+  body = polygon([0, 0], [8, 0], [8, 20], [52, 40], [60, 40], [60, 70], [52, 70], [52, 52], [8, 52], [8, 90], [0, 90], h: width, r: 0) at {x: -width/2, y: 0, z: 0} along +x
+  low  = cut hole(M5 countersunk) on body.side(2) at {z: 10} through
+  high = cut hole(M5 countersunk) on body.side(9) at {z: 80} through
+}
+
+check single_solid(hook)

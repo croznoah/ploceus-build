@@ -1,0 +1,12 @@
+design corner_protector "Soft corner protector for a table: three walls meeting at a corner"
+param s = 30 in 20..45
+param t = 3  in 2..5
+param board = 18 in 12..30
+
+part guard material TPU {
+  top    = box(s, s, h: t) at {x: s / 2, y: s / 2, z: board}
+  side_a = add box(s, t, h: board + 2 * t) at {x: s / 2, y: -t / 2, z: -t}
+  side_b = add box(t, s + t, h: board + 2 * t) at {x: -t / 2, y: s / 2 - t / 2, z: -t}
+  bottom = add box(s, s, h: t) at {x: s / 2, y: s / 2, z: -t}
+}
+check single_solid(guard)

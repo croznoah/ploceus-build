@@ -265,9 +265,10 @@ impl Profile {
         }
     }
 
-    /// Centered rectangle with vertical-corner radius r (r = 0 gives a plain rectangle).
+    /// Centered rectangle with vertical-corner radius r (r = 0 gives a plain rectangle; so does
+    /// a radius too small to tell from 0, such as a corner radius less a wall of the same size).
     pub fn rounded_rect(w: f64, d: f64, r: f64) -> Profile {
-        if r <= 0.0 {
+        if r <= panda_geom::tol::LINEAR {
             return Profile::rect(w, d);
         }
         let (x, y) = (w / 2.0, d / 2.0);

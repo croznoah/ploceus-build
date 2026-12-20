@@ -1,0 +1,19 @@
+design knob "Round knob with shaft bore"
+
+// Requirements:
+// - 30 mm diameter, 15 mm tall cylinder
+// - 3 mm fillet on the top edge
+// - 6 mm blind hole, 10 mm deep, centred in the bottom (shaft bore)
+// - 0.5 mm chamfer at the bore mouth
+
+param dia   = 30 in 20..50
+param h     = 15 in 10..30
+param bore  = 6  in 3..10
+param bore_depth = 10 in 5..14
+
+part knob material PLA {
+  body  = cylinder(d: dia, h: h)
+  shaft = cut hole(d: bore, depth: bore_depth) on body.bottom
+  top_r = fillet body.top.edges 3
+  mouth = chamfer shaft.opening.edges 0.5
+}

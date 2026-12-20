@@ -1,0 +1,18 @@
+design tablet_stand "Landscape stand for an 11 inch tablet (248 x 179 x ~8 mm, up to 12 mm in a case)"
+
+// Needs: tablet leans back ~65 deg from flat, bottom edge held by a front lip,
+// back rests on a plate; slot 15 mm wide fits a case; wide base so it does not tip;
+// prints as one solid, side profile extruded 260 mm wide.
+
+param width = 260 in 250..300
+
+part tablet reference {
+  body = polygon([20, 8], [95.7, 170], [88.5, 173.4], [12.75, 11.4], h: 248) at {x: 124, y: 0, z: 0} along -x
+}
+
+part stand material PETG {
+  body = polygon([-30, 0], [100, 0], [100, 8], [28.8, 8], [78, 113.3], [70.8, 116.7], [20, 8], [5, 8], [5, 22], [-3, 22], [-3, 8], [-30, 8], h: width) at {x: width/2, y: 0, z: 0} along -x
+}
+
+check single_solid(stand)
+check height(stand) <= 125

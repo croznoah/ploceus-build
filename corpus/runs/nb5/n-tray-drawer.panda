@@ -1,0 +1,18 @@
+design tray "Bits tray with three compartments"
+
+// Must fit a drawer 120 x 80 x 25 mm inside (0.5 mm clearance a side)
+param len   = 119 in 80..250
+param wid   = 79  in 50..150
+param ht    = 24  in 15..60
+param wall  = 2   in 1.2..4
+
+part tray material PLA {
+  body  = rounded_box(size(len, wid), h: ht, r: 6)
+  room  = cut pocket(inset: wall, depth: ht - wall, r: 4) on body.top
+  walls = add box(wall, wid - 2*wall, h: ht - wall) on room.floor at [{x: -(len - 2*wall)/6}, {x: (len - 2*wall)/6}]
+}
+
+check width(tray) <= 120
+check depth(tray) <= 80
+check height(tray) <= 25
+check single_solid(tray)

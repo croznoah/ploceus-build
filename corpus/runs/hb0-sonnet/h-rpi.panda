@@ -1,0 +1,29 @@
+design rpi4_case_bottom "Bottom half of a Raspberry Pi 4 case"
+
+param board_l = 85 in 80..90
+param board_w = 56 in 50..60
+param wall    = 2 in 1.6..4
+param gap     = 1 in 0.5..2
+param floor_t = 2 in 1.6..4
+param post_h  = 4 in 3..8
+param case_h  = 14 in 10..20
+
+let outer = size(board_l + 2*(wall + gap), board_w + 2*(wall + gap))
+let holes = [{x: -39, y: -24.5}, {x: -39, y: 24.5}, {x: 19, y: -24.5}, {x: 19, y: 24.5}]
+
+part bottom material PETG {
+  body   = rounded_box(outer, h: case_h, r: 3)
+  cavity = cut pocket(inset: wall, depth: case_h - floor_t, r: 1) on body.top
+  posts  = add cylinder(d: 6, h: post_h) on cavity.floor at holes
+  pilots = cut hole(d: 2.05,depth: post_h + 1) on posts.top
+  usbc   = cut slot(10, 5) on body.side(-y) at {x: -31.3, z: 10} through wall
+  hdmi_a = cut slot(8, 5) on body.side(-y) at {x: -16.5, z: 10} through wall
+  hdmi_b = cut slot(8, 5) on body.side(-y) at {x: -3, z: 10} through wall
+  audio  = cut slot(8, 5) on body.side(-y) at {x: 11, z: 10} through wall
+  eth    = cut slot(16, 8) on body.side(+x) at {y: -16.75, z: 11} through wall
+  usb    = cut slot(14, 8) on body.side(+x) at {y: 1, z: 11} through wall
+  usb2   = cut slot(14, 8) on body.side(+x) at {y: 19, z: 11} through wall
+  sd     = cut slot(13, 4) on body.side(-x) at {y: 0, z: 6} through wall
+}
+
+check single_solid(bottom)

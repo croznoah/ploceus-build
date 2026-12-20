@@ -1,0 +1,16 @@
+// Coffee mug: ~330 ml, 80 mm dia x 95 mm tall, 3 mm wall, 5 mm floor.
+// Handle: finger gap 28 mm (x) and 45 mm (z), all bars fused to the wall, prints as one solid.
+design mug "Coffee mug"
+
+param od   = 80 in 60..100
+param h    = 95 in 70..120
+param wall = 3  in 2..5
+
+part mug material PETG {
+  body   = cylinder(d: od, h: h)
+  cavity = cut pocket(inset: wall, depth: h - 5) on body.top
+  top_bar = add box(38, 10, h: 10) at {x: 57, y: 0, z: 70}
+  bot_bar = add box(38, 10, h: 10) at {x: 57, y: 0, z: 20}
+  grip    = add box(8, 10, h: 60) at {x: 72, y: 0, z: 20}
+}
+check single_solid(mug)

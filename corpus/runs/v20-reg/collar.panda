@@ -1,0 +1,23 @@
+design shaft_collar "Shaft collar 30 OD x 12 bore x 12 long, M5 set screw"
+
+// Requirements:
+// - OD 30, bore 12, length 12
+// - M5 tapped radial set-screw hole through the wall at mid-length (z = 6)
+// - Bore fits a 12 mm shaft (reference part); screw reaches the shaft
+// - Wall 9 mm, ample for M5 tap thread
+
+param od   = 30 in 20..60
+param bore = 12 in 6..20
+param len  = 12 in 8..30
+
+part shaft reference {
+  rod = cylinder(d: bore, h: len + 20) at {x: 0, y: 0, z: -10}
+}
+
+part collar material steel {
+  body = cylinder(d: od, h: len)
+  hole_bore = cut hole(d: bore) on body.top through
+  set_screw = cut hole(M5 tap) on body.side at {angle: 90, z: len / 2} through wall
+}
+
+check single_solid(collar)

@@ -1,0 +1,12 @@
+design pegboard_hook2 "Pegboard hook: two pegs that hook into 6 mm holes 25 mm apart and a straight arm"
+param arm_l  = 50 in 25..100
+param arm_d  = 6  in 5..9
+param pitch  = 25 in 25..25.4
+
+part hook material PETG {
+  back  = box(12, 4, h: pitch + 12) at {x: 0, y: 2, z: 0}
+  pegs  = add cylinder(d: 5.6, h: 10) at [{x: 0, y: 0, z: 6}, {x: 0, y: 0, z: 6 + pitch}] along -y
+  tips  = add cylinder(d: 5.6, h: 5) at {x: 0, y: -10 + 2.8, z: 6 + pitch} along +z
+  arm   = add cylinder(d: arm_d, h: arm_l) at {x: 0, y: 3, z: 6} along +y
+}
+check single_solid(hook)

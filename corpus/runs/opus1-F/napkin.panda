@@ -1,0 +1,33 @@
+design napkin_ring "Napkin ring with a flat foot so it won't roll"
+// Shape: a round band lying on its side, thickened into a flat foot at the bottom.
+// Requirements:
+// - rolled cloth 36 mm dia slides straight through along y, 1 mm radial clearance -> bore 38 mm
+// - ring 24 mm long along the opening (y)
+// - flat underside so it rests without rolling
+// - one piece, walls >= 1.6 mm, soft rounded edges for table use
+
+param cloth_d = 36 in 20..60
+param clear   = 1  in 0.5..3
+param len     = 24 in 10..50
+param wall    = 3.5 in 2..6
+param foot_w  = 24 in 10..30
+
+let bore_d = cloth_d + 2*clear
+let od     = bore_d + 2*wall
+let axis_z = od/2 + 1.5
+
+part cloth reference {
+  roll = cylinder(d: cloth_d, h: 60) at {x: 0, y: -30, z: axis_z} along +y
+}
+
+part ring material PETG {
+  band = cylinder(d: od, h: len) at {x: 0, y: -len/2, z: axis_z} along +y
+  foot = add box(x: foot_w, y: len, z: 8) at {x: 0, y: 0, z: 0}
+  bore = cut cylinder(d: bore_d, h: len + 2) at {x: 0, y: -len/2 - 1, z: axis_z} along +y
+  soft = fillet outside 1.2
+}
+
+check single_solid(ring)
+check min_wall(ring) >= 1.6
+check gap(ring, cloth) >= 0.9
+check tip_angle(ring) >= 15 deg

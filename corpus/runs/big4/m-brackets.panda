@@ -1,0 +1,32 @@
+design shelf_brackets "Wall shelf brackets for 100, 150, 200 mm shelves"
+// Needs: same wall plate for all (2x M4 countersunk, 40 mm apart, screwed from the front),
+// shelf arm = shelf depth, diagonal brace under the arm, prints as one solid.
+// Countersink is 9.4 mm, so the plate is 70 wide to leave >2 mm of edge.
+// Laid out side by side in x for viewing (offsets 0, 90, 180).
+
+param t = 5          // plate / arm thickness
+param w = 70         // bracket width
+param h = 70         // wall plate height
+
+part bracket_100 material PETG {
+  plate  = box(w, t, h: h) at {x: 0, y: 0, z: 0}
+  arm    = add box(w, 100, h: t) at {x: 0, y: t/2 + 50, z: h - t}
+  brace  = add polygon([t/2, h - t], [t/2, h - t - 60], [t/2 + 90, h - t], h: 8) at {x: 4, y: 0, z: 0} along -x
+  screws = cut hole(M4 countersunk) on plate.side(+y) at [{x: -20, z: 30}, {x: 20, z: 30}] through
+}
+
+part bracket_150 material PETG {
+  plate  = box(w, t, h: h) at {x: 90, y: 0, z: 0}
+  arm    = add box(w, 150, h: t) at {x: 90, y: t/2 + 75, z: h - t}
+  brace  = add polygon([t/2, h - t], [t/2, h - t - 60], [t/2 + 140, h - t], h: 8) at {x: 94, y: 0, z: 0} along -x
+  screws = cut hole(M4 countersunk) on plate.side(+y) at [{x: 70, z: 30}, {x: 110, z: 30}] through
+}
+
+part bracket_200 material PETG {
+  plate  = box(w, t, h: h) at {x: 180, y: 0, z: 0}
+  arm    = add box(w, 200, h: t) at {x: 180, y: t/2 + 100, z: h - t}
+  brace  = add polygon([t/2, h - t], [t/2, h - t - 60], [t/2 + 190, h - t], h: 8) at {x: 184, y: 0, z: 0} along -x
+  screws = cut hole(M4 countersunk) on plate.side(+y) at [{x: 160, z: 30}, {x: 200, z: 30}] through
+}
+
+check single_solid(bracket_100, bracket_150, bracket_200)

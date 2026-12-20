@@ -1,0 +1,15 @@
+design l_bracket "L bracket from 3 mm plate"
+
+param t      = 3  in 2..6
+param base_w = 50 in 20..100
+param base_d = 30 in 20..60
+param height = 30 in 15..80
+param hole_dx = 10 in 5..20
+param hole_z  = 20 in 8..28
+
+part bracket material Aluminium {
+  base  = box(base_w, base_d, h: t)
+  wall  = add box(base_w, t, h: height - t) on base.top at {y: base_d/2 - t/2}
+  base_holes = cut hole(M4 clearance) on base.top at [{x: -hole_dx, y: -t/2}, {x: hole_dx, y: -t/2}] through
+  wall_holes = cut hole(M4 clearance) on wall.side(-y) at [{x: -hole_dx, z: hole_z}, {x: hole_dx, z: hole_z}] through wall
+}

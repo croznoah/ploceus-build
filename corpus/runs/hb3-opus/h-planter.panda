@@ -1,0 +1,39 @@
+design planter "Small tapered planter pot with drainage hole, and a saucer"
+
+// Requirements
+// - Pot: small, tapered (wider at top), ~100 mm rim, ~90 mm tall, holds ~0.5 L of soil
+// - Walls 2 mm (>= 1.6), floor 2.5 mm, prints as one solid, open top
+// - Drainage hole 12 mm in the floor centre (big enough not to clog, small enough to hold soil)
+// - Three small feet lift the pot 3 mm so the water can leave the hole and spread in the saucer
+// - Saucer: wider than the pot base with room round it to catch run-off; rim tall
+//   enough to hold water (15 mm), walls 2 mm, floor 2 mm
+// - Pot stands in the saucer, centred, feet on the saucer floor; clear gap between
+//   pot side and saucer rim so it lifts out by the rim
+// - Both stand stably on flat bottoms
+
+param pot_bottom_d = 80 in 50..150
+param pot_top_d    = 100 in 60..180
+param pot_h        = 90 in 50..200
+param wall         = 2 in 1.6..4
+param drain_d      = 12 in 6..20
+param foot_h       = 3 in 2..6
+param saucer_d     = 120 in 70..220
+param saucer_h     = 15 in 8..30
+param saucer_floor = 2 in 1.6..4
+
+let pot_z = saucer_floor + foot_h       // pot base height when standing in the saucer
+
+part pot material PETG {
+  body   = cone(pot_bottom_d, pot_top_d, pot_h) at {x: 0, y: 0, z: pot_z}
+  walls  = shell body.top wall
+  drain  = cut hole(d: drain_d) on body.bottom through wall
+  feet   = add cylinder(d: 10, h: foot_h) on body.bottom at circle(3, d: pot_bottom_d - 20, start: 90)
+}
+
+part saucer material PETG {
+  base   = cylinder(d: saucer_d, h: saucer_h)
+  tray   = cut pocket(inset: wall, depth: saucer_h - saucer_floor, r: 1) on base.top
+  edge_r = fillet base.bottom.edges 2
+}
+
+check single_solid(pot, saucer)

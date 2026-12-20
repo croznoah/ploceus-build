@@ -1,0 +1,30 @@
+design pulley "V-groove pulley with hub, bore, keyway and set screw"
+
+param od        = 40 in 20..80
+param width     = 12 in 8..30
+param groove_d  = 4  in 2..6
+param groove_w  = 6  in 3..10
+param v_angle   = 40deg in 20deg..60deg
+param bore_d    = 8  in 4..12
+param hub_d     = 18 in 12..30
+param hub_l     = 6  in 2..20
+
+let r      = od / 2
+let half_t = groove_w / 2
+let half_b = half_t - groove_d * 0.36397
+let mid    = width / 2
+let rb     = r - groove_d
+let z1     = mid - half_t
+let z2     = mid - half_b
+let z3     = mid + half_b
+let z4     = mid + half_t
+
+part pulley material Aluminum {
+  body   = revolve(polygon([0, 0], [r, 0], [r, z1], [rb, z2], [rb, z3], [r, z4], [r, width], [0, width]))
+  hub    = add cylinder(d: hub_d, h: hub_l) on body.side(7)
+  bore   = cut hole(d: bore_d) on hub.top through
+  key    = cut box(1.2, 2, 18) on hub.top at {x: -bore_d / 2 - 0.4}
+  screw  = cut hole(M4 tap) on hub.side at {angle: 90, z: width + hub_l / 2} through wall
+}
+
+check single_solid(pulley)

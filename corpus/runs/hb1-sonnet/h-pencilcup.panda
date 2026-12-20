@@ -1,0 +1,13 @@
+design pencil_cup "Pencil cup with hexagonal outside"
+
+param radius = 40 in 30..60   // corner radius of the hexagon
+param height = 100 in 70..140
+param wall   = 3 in 2..5
+
+let hx = radius / 2
+let hy = radius * 0.8660254
+
+part cup material PLA {
+  body  = polygon([radius, 0], [hx, hy], [-hx, hy], [-radius, 0], [-hx, -hy], [hx, -hy], h: height)
+  walls = shell body.top wall
+}

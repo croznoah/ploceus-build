@@ -1,0 +1,17 @@
+design desk_organizer "Desk organizer, three pen compartments"
+// Needs: 3 compartments for pens/pencils (pen d ~12, marker ~20 -> 28 mm bores),
+// walls >= 5 mm, 10 mm floor, stable flat base, prints as one solid.
+param pitch = 50 in 40..60   // outer bores at +-pitch; middle one is 2x bore wide
+param bore = 28 in 20..32
+param depth = 80 in 40..90
+
+part organizer material PLA {
+  body = box(140, 50, 90)
+  cups = cut hole(d: bore, depth: depth) on body.top at [{x: -pitch}, {x: pitch}]
+  wide = cut slot(2 * bore, bore, depth) on body.top at {x: 0}
+  ledge = add box(140, 30, 34) on body.side(-y) at {z: 15}
+  phone = cut slot(84, 14, depth: 20) on ledge.side(+z) at {y: -42} tilt 15 toward -y
+  soft = fillet [body.edges, ledge.edges(along: x), ledge.edges(along: y), ledge.edges(along: z)] 2
+}
+
+check single_solid(organizer)

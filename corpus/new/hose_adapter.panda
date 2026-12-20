@@ -1,0 +1,13 @@
+design hose_adapter "Vacuum hose adapter between two tube sizes, with a taper between them"
+param d_big   = 35 in 25..50
+param d_small = 25 in 15..35
+param wall    = 2  in 1.6..3.5
+param l       = 30 in 20..50
+
+part adapter material PETG {
+  big   = tube(od: d_big + 2 * wall, id: d_big, h: l)
+  mid   = add cone(d1: d_big + 2 * wall, d2: d_small + 2 * wall, h: 20) on big.top
+  small = add tube(od: d_small + 2 * wall, id: d_small, h: l) on mid.top
+  bore  = cut cone(d1: d_big, d2: d_small, h: 20) at {x: 0, y: 0, z: l}
+}
+check single_solid(adapter)

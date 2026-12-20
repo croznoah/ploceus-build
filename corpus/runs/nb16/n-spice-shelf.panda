@@ -1,0 +1,19 @@
+design spice_shelf "Wall shelf for spice jars, 200 mm wide"
+// Needs: 200 wide; jars (~50 mm dia) sit on it; front lip stops sliding;
+// screws to wall through back plate (2x M4, countersunk from the front, clear of the shelf top);
+// prints as one solid, back against wall (y=0), up is +z.
+
+param width = 200 in 150..300
+param depth = 70 in 55..100
+param lip_h = 12 in 8..20
+
+part shelf material PETG {
+  board = box(width, depth, h: 4) at {x: 0, y: depth/2, z: 0}
+  back  = add box(width, 5, h: 45) on board.top at {y: 2.5}
+  lip   = add box(width, 3, h: lip_h) on board.top at {y: depth - 1.5}
+  screws = cut hole(M4 countersunk) on back.side(+y) at [{x: -70, z: 30}, {x: 70, z: 30}] through
+}
+
+check single_solid(shelf)
+check min_wall(shelf) >= 1.6
+check width(shelf) == 200

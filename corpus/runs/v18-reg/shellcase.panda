@@ -1,0 +1,9 @@
+design case "Electronics case 80 x 60 x 35"
+
+param wall = 2 in 1.6..4
+
+part case material PETG {
+  body  = rounded_box(80, 60, h: 35, r: 6)
+  walls = shell body.top wall
+  posts = add cylinder(d: 6, h: 5) on walls.floor at corners(62, 42)
+}

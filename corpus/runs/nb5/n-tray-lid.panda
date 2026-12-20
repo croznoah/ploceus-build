@@ -1,0 +1,34 @@
+design tray "Bits tray with three compartments"
+
+param len   = 150 in 80..250
+param wid   = 90  in 50..150
+param ht    = 30  in 15..60
+param wall  = 2   in 1.2..4
+let ay = wid/2 + 7     // hinge axis behind the back wall
+let az = ht + 1.5      // level with the middle of the lid
+
+part tray material PLA {
+  body  = rounded_box(size(len, wid), h: ht, r: 6)
+  room  = cut pocket(inset: wall, depth: ht - wall, r: 4) on body.top
+  walls = add box(wall, wid - 2*wall, h: ht - wall) on room.floor at [{x: -len/6}, {x: len/6}]
+  knuckles = add cylinder(d: 7, h: 12) at [{x: -len/2 + 4, y: ay, z: az}, {x: len/2 - 16, y: ay, z: az}] along +x
+  arms = add box(12, 7, h: 2) at [{x: -len/2 + 10, y: wid/2 + 3.5, z: ht - 2}, {x: len/2 - 10, y: wid/2 + 3.5, z: ht - 2}]
+  bore = cut hole(d: 3.4, depth: len) at {x: -len/2, y: ay, z: az} along +x
+}
+
+part lid material PLA {
+  plate  = rounded_plate(size(len, wid), t: 3, r: 6) at {x: 0, y: 0, z: ht}
+  knuckle = add cylinder(d: 7, h: len - 40) at {x: -(len - 40)/2, y: ay, z: az} along +x
+  arm = add box(len - 40, 7.5, h: 3) at {x: 0, y: wid/2 + 3.25, z: ht}
+  bore = cut hole(d: 3.4, depth: len) at {x: -len/2, y: ay, z: az} along +x
+}
+
+part pin material PLA {
+  body = cylinder(d: 3, h: len - 8) at {x: -len/2 + 4, y: ay, z: az} along +x
+}
+
+assembly {
+  lid hinge -x at {y: ay, z: az} range [0, 110]
+}
+
+check single_solid(tray, lid)

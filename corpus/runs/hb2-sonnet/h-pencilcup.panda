@@ -1,0 +1,13 @@
+design pencil_cup "Pencil cup with hexagonal outside"
+
+param flats = 80 in 60..110
+param height = 100 in 70..130
+param wall = 3 in 2..5
+let R = flats / 1.7320508
+
+part cup material PLA {
+  body = polygon([R, 0], [R/2, flats/2], [-R/2, flats/2], [-R, 0], [-R/2, -flats/2], [R/2, -flats/2], h: height)
+  hollow = shell body.top wall
+}
+
+check single_solid(cup)

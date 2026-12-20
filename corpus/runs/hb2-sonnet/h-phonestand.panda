@@ -1,0 +1,10 @@
+design phone_stand "Landscape phone stand, backrest leaning 18 deg"
+
+param width = 130 in 110..180
+param lean  = 18 in 10..30
+
+part stand material PETG {
+  base = rounded_box(size(width, 70), h: 8, r: 4)
+  lip  = add box(width, 6, h: 14) on base.top at {y: -25}
+  back = add box(width, 10, h: 75) on base.top at {y: 0} tilt lean toward +y
+}

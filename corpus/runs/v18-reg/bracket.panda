@@ -1,0 +1,13 @@
+design l_bracket "L bracket, 3 mm plate"
+
+param t = 3 in 2..6
+param w = 50 in 20..100
+param base_d = 30 in 20..60
+param height = 30 in 15..80
+
+part bracket material PETG {
+  base = box(w, base_d, h: t)
+  wall = add box(w, t, h: height - t) on base.top at {y: base_d/2 - t/2}
+  base_holes = cut hole(M4 clearance) on base.top at [{x: -10, y: -t/2}, {x: 10, y: -t/2}] through
+  wall_holes = cut hole(M4 clearance) on wall.side(-y) at [{x: -10, z: 20}, {x: 10, z: 20}] through wall
+}

@@ -1,0 +1,14 @@
+// Needs: hexagonal outside, open top, holds pencils (~8 mm dia, 175 mm long) upright,
+// stable (wide base), walls >= 1.6, floor 4, prints as one solid.
+design pencil_cup "Hexagonal pencil cup"
+
+param r_out = 46 in 30..70   // hexagon corner radius (about 80 mm across flats)
+param height = 100 in 60..150
+param wall = 3 in 1.6..5
+
+part cup material PETG {
+  body = polygon([r_out, 0], [r_out/2, r_out*0.866], [-r_out/2, r_out*0.866], [-r_out, 0], [-r_out/2, -r_out*0.866], [r_out/2, -r_out*0.866], h: height)
+  walls = shell body.top wall
+}
+
+check single_solid(cup)

@@ -1,0 +1,18 @@
+design manta_fairing "Upper fairing, manta-ray inspired underwater camera"
+
+// Form brief: a thin swept-back flat wing planform carries a raised, domed spine
+// that fades into a short tail; mass sits along the centreline, air at the wing tips.
+// Requirements: ~150 mm span, tips swept back, spine higher than wings, short tail,
+// exterior solid only, one solid, soft edges.
+param span = 150 in 120..180
+
+part fairing material PETG {
+  wing  = polygon([0,32],[75,-22],[62,-30],[30,-14],[9,-24],[0,-48],[-9,-24],[-30,-14],[-62,-30],[-75,-22], h: 3, r: 1)
+  edge  = fillet wing.top.edges 1
+  spine = add loft(rect(40,74,r: 19), rect(28,64,r: 13), rect(12,44,r: 6), at: [[0,-8,0],[0,-10,11],[0,-14,20]]) at {x: 0, y: 0, z: 0}
+}
+
+check single_solid(fairing)
+check width(fairing) >= 148
+check height(fairing) >= 20
+check looks("manta ray from above: swept-back wings, high rounded spine, short tail", seen: "top: wide delta with both tips swept back, rounded spine down the middle ending in a short blunt tail; front: thin flat wings with a domed centre 20 mm high; side: spine slopes down toward the tail")

@@ -1,0 +1,15 @@
+design tower "Tower with base, column, cap, feet"
+
+// Requirements: base 40x40x5; column d20 h40 centred; cap 30x30x4;
+// d8 hole through whole axis; four feet d6 h3 at corners of 30x30 under base.
+let feet_pts = corners(30, 30)
+
+part tower material PETG {
+  base   = box(40, 40, h: 5) at {x: 0, y: 0, z: 3}
+  column = add cylinder(d: 20, h: 40) on base.top
+  cap    = add box(30, 30, h: 4) on column.top
+  feet   = add cylinder(d: 6, h: 3) on base.bottom at feet_pts
+  bore   = cut hole(d: 8) on cap.top through
+}
+
+check single_solid(tower)

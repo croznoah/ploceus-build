@@ -1,0 +1,12 @@
+design bearing_block "Pillow block for a 608 bearing with two mounting holes"
+param base_l = 60 in 50..90
+param h      = 30 in 26..40
+
+part block material PETG {
+  base    = box(base_l, 22, h: 6)
+  tower   = add box(30, 22, h: h) on base.top
+  seat    = cut hole(d: 22.1, depth: 7) on tower.side(+y) at {x: 0, z: 6 + h / 2}
+  through = cut hole(d: 12) on tower.side(+y) at {x: 0, z: 6 + h / 2} through
+  bolts   = cut hole(M5 clearance) on base.top at [{x: -base_l / 2 + 8, y: 0}, {x: base_l / 2 - 8, y: 0}] through
+}
+check single_solid(block)

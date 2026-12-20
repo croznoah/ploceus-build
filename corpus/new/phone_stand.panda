@@ -1,0 +1,15 @@
+design phone_stand "Desk phone stand: a base, a leaning back and a lip to hold the phone"
+param width  = 70 in 50..100
+param depth  = 80 in 60..120
+param lean   = 65 in 55..75
+param lip_h  = 12 in 8..20
+param t      = 5  in 4..8
+
+part stand material PLA {
+  base  = box(width, depth, h: t)
+  back  = add box(width, t, h: 90) at {x: 0, y: 10, z: t} tilt (90 - lean) toward -y
+  lip   = add box(width, t, h: lip_h) on base.top at {x: 0, y: -depth / 2 + t / 2}
+  cable = cut slot(14, 8, depth: t) on lip.side(+y) at {x: 0, z: t} through
+}
+check single_solid(stand)
+check tip_angle(stand) >= 10 deg

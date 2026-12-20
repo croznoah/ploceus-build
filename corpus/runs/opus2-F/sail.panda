@@ -1,0 +1,22 @@
+design sail_finial "Windswept sail finial for a trophy top"
+// Shape: one billowed sail leaning downwind. The curved leech sweeps back to a high, offset peak, and a short round plinth sits under it.
+// Requirements:
+// - 65 mm overall height, one solid
+// - asymmetric silhouette (peak and belly offset to +x)
+// - flat base to glue or bolt to the trophy later (no holes, no fasteners)
+// - the sail is thick enough to print and survive handling (>= 4 mm)
+param height = 65 in 50..90
+param base_d = 22 in 16..30
+param base_h = 6 in 4..10
+param t      = 5 in 4..8
+
+part finial material PLA {
+  base = cylinder(d: base_d, h: base_h)
+  sail = add polygon([-6,0],[6,0],spline([14,18],[22,40],[18,59]),[4,height],spline([-2,48],[-8,26]),h: t) at {y: t/2} along -y
+  base_r = fillet edges(base.top, base) 1
+}
+
+check single_solid(finial)
+check height(finial) == 65
+check width(finial) <= 40
+check looks("a single sail swept by wind: curved bulging trailing edge, peak leaning to one side, on a small round plinth", seen: "front: one tall leaf-shaped sail, straight luff leaning left-to-right up to a sharp peak at x 4, bulging curved leech out to x 22, on a low disc; side: a thin 5 mm upright slab on the disc; iso: reads as a single wind-filled sail")

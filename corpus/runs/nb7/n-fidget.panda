@@ -1,0 +1,29 @@
+design fidget_spinner "Print-in-place 3-lobe fidget spinner"
+
+// Requirements:
+// - prints in one go: spinner + captive core, no assembly, no supports needed inside
+// - core spins freely: 0.4 mm clearance all round, heads captured in counterbores
+// - fits in a hand: ~80 mm across, 8 mm thick
+// - core heads are finger pads, wider than the bore so the core cannot fall out
+
+param gap = 0.4 in 0.3..0.6
+
+part spinner material PLA {
+  hub   = cylinder(d: 34, h: 8)
+  lobe1 = add cylinder(d: 26, h: 8) at {x: 27, y: 0, z: 0}
+  lobe2 = add cylinder(d: 26, h: 8) at {x: -13.5, y: 23.4, z: 0}
+  lobe3 = add cylinder(d: 26, h: 8) at {x: -13.5, y: -23.4, z: 0}
+  bore  = cut cylinder(d: 12, h: 8) at {x: 0, y: 0, z: 0} through
+  // 45 degree cones so every gap prints without bridging a flat span
+  cb_bot = cut cone(18, 12, depth: 3) on hub.bottom at {x: 0, y: 0}
+  cb_top = cut cone(18, 12, depth: 3) on hub.top at {x: 0, y: 0}
+}
+
+part core material PLA {
+  head_b = cone(16.86, 11.2, 2.83) at {x: 0, y: 0, z: 0}
+  shaft  = add cylinder(d: 11.2, h: 2.34) at {x: 0, y: 0, z: 2.83}
+  head_t = add cone(11.2, 16.86, 2.83) at {x: 0, y: 0, z: 5.17}
+}
+
+check height(spinner) <= 8
+check gap(core, spinner) >= 0.3

@@ -1,0 +1,21 @@
+design stove_knob "Stove knob for 6 mm D-shaft"
+// Needs: fits 6 mm D shaft (4.5 across flat) with ~0.1 mm clearance, 35 mm across incl. ridges,
+// ridged grip, bore deep enough to grip (14 mm), prints as one solid, stands on its face.
+param dia = 35 in 30..45
+param h = 20 in 14..30
+param ridges = 16 in 8..32
+let core = dia - 3
+
+part shaft reference {
+  rod = cylinder(d: 6, h: 13) at {x: 0, y: 0, z: 0}
+  flat = cut box(8, 3, h: 14) at {x: 0, y: 3, z: 0}
+}
+
+part knob material PETG {
+  body = cylinder(d: core, h: h)
+  ribs = add box(2.5, h - 4, h: 1.5) on body.side at around(ridges, z: h / 2)
+  bore = cut hole(d: 6.2, flat: 4.7, depth: 14) on body.bottom spin 180
+  top_r = fillet body.top.edges 1.5
+}
+
+check single_solid(knob)

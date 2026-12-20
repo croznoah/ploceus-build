@@ -1,0 +1,39 @@
+design toothbrush_holder "Block holder for four toothbrushes, 2 x 2 grid"
+
+// Requirements
+// - holds 4 manual toothbrushes upright, handle end down
+// - handle tail is ~12 x 9 mm, widest grip ~16 x 12 mm: bore d 20 lets any handle drop in freely
+// - bores deep enough (~65 mm) that a ~190 mm brush (heavy head up) leans but never tips out
+// - heads ~12-15 mm wide: bore spacing 30 mm keeps brushes from touching each other
+// - water drains: a drain hole through the floor of every bore
+// - stands stably: footprint 66 x 66 mm, low centre of gravity, height 75 mm
+// - >= 2 mm material between bores and outside / each other; walls >= 1.6 mm
+// - one solid, prints upright without supports; rounded edges for a bathroom object
+
+param bore_d   = 20 in 16..26
+param pitch    = 30 in 24..40
+param height   = 75 in 50..110
+param floor_t  = 5  in 3..10
+param edge     = 8  in 4..15     // material from bore to outside
+param drain_d  = 6  in 3..10
+
+let side  = pitch + bore_d + 2*edge
+let bores = corners(pitch, pitch)
+
+part holder material PETG {
+  body    = rounded_box(side, side, h: height, r: 12)
+  rim     = fillet body.top.edges 3
+  base_r  = chamfer body.bottom.edges 1
+  sockets = cut hole(d: bore_d, depth: height - floor_t) on body.top at bores
+  lip     = chamfer sockets.opening.edges 1.5
+  drains  = cut hole(d: drain_d) on sockets.floor through
+  // underside channels under each row of drains, open at both ends, so water runs out instead of pooling
+  runoff  = cut box(side + 2, 10, 2) on body.bottom at [{y: pitch/2}, {y: -pitch/2}]
+}
+
+part brush reference {
+  handle = box(12, 9, 190) at {x: 15, y: 15, z: 5}
+}
+
+check single_solid(holder)
+check min_wall(holder) >= 2

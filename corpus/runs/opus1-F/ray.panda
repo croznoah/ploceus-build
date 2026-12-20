@@ -1,0 +1,22 @@
+design manta_fairing "Styling model: upper fairing of a manta-ray underwater camera"
+// Form: a swept-back planform cut by two profiles: a front profile with a tall central spine
+// falling to thin wing tips, and a side profile that rises behind a low nose and runs down into a short tail.
+// Needs: ~150 mm span; both tips swept back; spine clearly higher than the thin wings;
+// spine blends into a short trailing tail; exterior mass only (no internals, lens or mounts); +y is forward.
+
+param span   = 152 in 130..170   // tip to tip
+param spine  = 17  in 12..24     // spine height
+param wing_t = 1.6 in 1.2..3     // thickness at the wing tips
+let s = span / 152
+
+part fairing {
+  plan  = spline([0,42],[30*s,35],[64*s,4],[76*s,-26],[48*s,-15],[14*s,-24],[0,-62],[-14*s,-24],[-48*s,-15],[-76*s,-26],[-64*s,4],[-30*s,35], h: spine + 3)
+  front = intersect polygon([-90,0],[-90,wing_t],spline([-45*s,wing_t+2],[-16,spine*0.58],[0,spine],[16,spine*0.58],[45*s,wing_t+2]),[90,wing_t],[90,0], h: 160) at {x: 0, y: 80, z: 0} along -y
+  side  = intersect polygon([-80,0],[-80,wing_t],spline([-48,4],[-20,spine*0.78],[8,spine],[32,spine*0.6]),[46,wing_t+1],[46,0], h: 200) at {x: 100, y: 0, z: 0} along -x
+}
+
+check single_solid(fairing)
+check width(fairing) >= 145
+check width(fairing) <= 160
+check height(fairing) <= 20
+check looks("a manta ray seen from above: broad wings swept back to points, a raised central spine, a short tail", seen: "iso: crescent planform, both wing tips pointing rearward, a ridge running nose to tail point; front: 17 mm bell-shaped spine falling to ~2 mm wings; right: low 5 mm nose rising to the crest near mid-body and tapering to a 2 mm tail at y -62")

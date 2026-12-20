@@ -1,0 +1,15 @@
+design cable_clip "Under-desk clip for three USB cables"
+// Needs: top face (z=12) is the flat taped face against desk underside, 50x24 = 1200 mm2 of tape.
+// Three open-bottom cable channels along y, pitch 15, bore 4.8 (USB cable 3-4.5 mm) with
+// a 3.4 mm snap-in mouth on the bottom; cables press in from below. Wall >= 3 mm everywhere.
+param pitch = 15 in 12..25
+param bore  = 4.8 in 3.5..6
+param mouth = 3.4 in 2..4.5
+
+part clip material PETG {
+  body  = box(50, 24, 12)
+  bores = cut hole(d: bore) at [{x: -pitch, y: 0, z: 6.5}, {x: 0, y: 0, z: 6.5}, {x: pitch, y: 0, z: 6.5}] along +y through
+  mouths = cut box(mouth, 30, 6.5) at [{x: -pitch, y: 0, z: 0}, {x: 0, y: 0, z: 0}, {x: pitch, y: 0, z: 0}]
+}
+
+check single_solid(clip)

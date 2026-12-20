@@ -1,0 +1,18 @@
+design drawer_pull "Drawer pull for 96 mm screw spacing, M4 screws from behind"
+// Needs: screws 96 mm apart (x), screwed in from behind (hole in post bottom, z=0 is drawer front face)
+// M4 machine screws from inside the drawer -> tapped/clearance blind holes in posts
+// Finger gap under bar >= 25 mm; grip d 12; posts d 14 leave >2 mm wall around M4 hole
+// Prints as one solid
+
+param spacing = 96 in 64..160
+param post_d = 14 in 10..20
+param grip_d = 12 in 10..16
+param gap = 26 in 25..40
+
+part pull material PETG {
+  posts = cylinder(d: post_d, h: gap + grip_d/2) at [{x: -spacing/2, y: 0}, {x: spacing/2, y: 0}]
+  grip  = add cylinder(d: grip_d, h: spacing + post_d) at {x: -spacing/2 - post_d/2, y: 0, z: gap + grip_d/2} along +x
+  screws = cut hole(M4 tap, depth: 16) on posts.bottom
+}
+
+check single_solid(pull)

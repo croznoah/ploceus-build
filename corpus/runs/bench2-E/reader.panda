@@ -1,0 +1,23 @@
+design page_spreader "Thumb page spreader, 100 mm tip to tip"
+
+// Form: a thin stadium-shaped wing plate with a thicker hub around the thumb hole;
+// wings stay thin to slip under pages, the hub gives a comfortable ring for the thumb.
+// Needs: 23 mm round through hole centred, 100 mm overall, soft edges, one piece.
+
+param span = 100
+param hole_d = 23 in 20..28
+param wing_w = 36
+param wing_t = 2.4
+param hub_d = 35
+param hub_h = 7
+
+part spreader material PETG {
+  wings = rounded_box(size(span, wing_w), h: wing_t, r: 12)
+  hub   = add cylinder(d: hub_d, h: hub_h - wing_t) on wings.top
+  thumb = cut hole(d: hole_d) on hub.top through
+  soft  = fillet outside 1
+  rim   = fillet thumb.edges 1.2
+}
+
+check width(spreader) == 100
+check single_solid(spreader)

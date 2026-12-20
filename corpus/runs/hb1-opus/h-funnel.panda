@@ -1,0 +1,27 @@
+design bottle_funnel "Small funnel for filling a water bottle (28 mm PCO neck)"
+
+param mouth_d  = 80 in 50..120     // top opening, outside
+param spout_d  = 18 in 12..20      // spout outside, fits a 21.7 mm bottle bore
+param spout_l  = 25 in 15..40
+param cone_h   = 35 in 20..60
+param rim_h    = 6  in 3..12
+param wall     = 1.6 in 1.2..3
+let insert = spout_l - 10          // spout depth in the neck: ribs land on the rim
+
+let total_h = spout_l + cone_h + rim_h
+
+// Standard 28 mm PCO 1881 neck: thread OD 27.4, bore 21.7
+part bottle_neck reference {
+  neck = tube(od: 27.4, id: 21.7, h: 20) at {x: 0, y: 0, z: insert - 20}
+}
+
+part funnel material PETG {
+  body  = revolve(polygon([0, 0], [spout_d/2, 0], [spout_d/2, spout_l],
+                          [mouth_d/2, spout_l + cone_h], [mouth_d/2, total_h], [0, total_h]))
+  walls = shell body.top, body.bottom wall
+  // air-vent ribs: keep the spout off the neck wall so air can escape
+  // 3 mm deep stand-off ribs rest on the neck rim, holding the cone 10 mm above it
+  vents = add box(2, 10, 3) on body.side(2) at [{angle: 0, z: 20}, {angle: 120, z: 20}, {angle: 240, z: 20}]
+}
+
+check single_solid(funnel)

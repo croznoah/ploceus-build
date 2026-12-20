@@ -1,0 +1,25 @@
+design snap_case "Case for 40 x 25 x 8 mm board with tool-free snap-on cover"
+// Needs: board 40x25x8 fits with clearance (cavity 41 x 26 x 10); cover pushes on/pulls off by hand
+// (0.2 mm snap ridges in grooves on the long sides, cover skirt flexes); walls >= 1.6;
+// cover is printed upside down; board sits on floor, headroom above.
+
+part board reference {
+  pcb = box(40, 25, h: 8) at {x: 0, y: 0, z: 2}
+}
+
+part case material PETG {
+  body   = box(46, 31, h: 12)
+  cavity = cut pocket(inset: 2.5, depth: 10) on body.top
+  gr_a   = cut box(30, 1, 1.2) at {x: 0, y: 15.4, z: 8.2}
+  gr_b   = cut box(30, 1, 1.2) at {x: 0, y: -15.4, z: 8.2}
+}
+
+part cover material PETG {
+  shellbody = box(50, 35, h: 6) at {x: 0, y: 0, z: 8}
+  inner     = cut pocket(inset: 1.8, depth: 4) on shellbody.bottom
+  ridge_a   = add box(28, 2, 0.8) at {x: 0, y: 16.3, z: 8.5}
+  ridge_b   = add box(28, 2, 0.8) at {x: 0, y: -16.3, z: 8.5}
+}
+
+check single_solid(case, cover)
+check min_wall(case) >= 1.6

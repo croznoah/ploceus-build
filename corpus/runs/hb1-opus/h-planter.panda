@@ -1,0 +1,33 @@
+design planter "Small tapered planter pot with drainage hole, and a matching saucer"
+
+param top_d    = 100 in 60..200   // pot outside diameter at the rim
+param base_d   = 75  in 40..160   // pot outside diameter at the base
+param pot_h    = 90  in 50..200
+param wall     = 2.5 in 1.6..4
+param drain_d  = 12  in 6..25
+param foot_h   = 3   in 2..6      // feet lift the pot so the drain hole stays clear of water
+
+param gap      = 6   in 3..15     // radial room between pot base and saucer wall
+param saucer_h = 18  in 10..30
+param s_wall   = 2   in 1.6..4
+
+let s_floor_top = s_wall
+let pot_z  = s_floor_top + foot_h
+let s_base_r = base_d / 2 + gap
+let foot_r = base_d / 2 - 9
+
+part pot material PETG {
+  body   = revolve(polygon([0, 0], [base_d / 2, 0, 5], [top_d / 2, pot_h], [0, pot_h]))
+           at {x: 0, y: 0, z: pot_z}
+  walls  = shell body.top wall
+  drain  = cut hole(d: drain_d) on body.bottom through
+  feet   = add cylinder(d: 8, h: foot_h) on body.bottom
+           at [{x: foot_r, y: 0}, {x: -foot_r / 2, y: foot_r * 0.866}, {x: -foot_r / 2, y: -foot_r * 0.866}]
+}
+
+part saucer material PETG {
+  dish   = revolve(polygon([0, 0], [s_base_r, 0, 4], [s_base_r + 10, saucer_h], [0, saucer_h]))
+  hollow = shell dish.top s_wall
+}
+
+check single_solid(pot, saucer)

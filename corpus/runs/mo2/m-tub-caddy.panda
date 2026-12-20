@@ -1,0 +1,33 @@
+design tub_caddy "Bathtub rim caddy for a phone and a paperback"
+// Needs: hooks over 20 mm rim (gap 21 mm), legs 40 mm deep, tray holds 110x175 paperback lying flat,
+// phone (75x8x160) stands edge-on in a slot, walls >= 1.6, single solid.
+// Layout: x across rim (outer leg -4..0, rim 0.5..20.5, inner leg 21..25), tray extends +x over the tub.
+
+param rim = 20 in 15..30
+let gap_w = rim + 1
+
+part rim_ref reference {
+  rim_body = box(rim, 120, h: 30) at {x: rim/2 + 0.5, y: 0, z: -30}
+}
+
+part caddy material PETG {
+  bridge    = box(gap_w + 8, 80, h: 4) at {x: gap_w/2, y: 0, z: 0}
+  outer_leg = add box(4, 80, h: 44) at {x: -2, y: 0, z: -40}
+  inner_leg = add box(4, 80, h: 44) at {x: gap_w + 2, y: 0, z: -40}
+  tray      = add box(135, 196, h: 4) at {x: gap_w + 4 + 67.5, y: 0, z: 0}
+  lip_a     = add box(113, 3, h: 12) at {x: gap_w + 4 + 56.5, y: 96.5, z: 4}
+  lip_b     = add box(113, 3, h: 12) at {x: gap_w + 4 + 56.5, y: -96.5, z: 4}
+  phone_blk = add box(20, 100, h: 30) at {x: gap_w + 4 + 125, y: 0, z: 4}
+  phone_slot = cut box(12, 86, h: 26) at {x: gap_w + 4 + 125, y: 0, z: 8}
+}
+
+part book reference {
+  paperback = box(110, 175, h: 30) at {x: gap_w + 4 + 57, y: 0, z: 4}
+}
+
+part phone reference {
+  handset = box(8, 76, h: 160) at {x: gap_w + 4 + 125, y: 0, z: 8}
+}
+
+check single_solid(caddy)
+check min_wall(caddy) >= 1.6

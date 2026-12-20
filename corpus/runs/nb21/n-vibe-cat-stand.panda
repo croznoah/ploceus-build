@@ -1,0 +1,27 @@
+design cat_stand "Cat phone stand"
+
+// Needs: holds a phone up to 78 x 10 mm (with case) leaning back ~15 deg
+// Cute: round cat-head body, two ears outside the screen width, eyes and nose on front
+// Usable: slot 11.5 mm for a cased phone; charging plug has a pocket under the phone's
+//   port and a cable exit at the back; heavy low body, tips only past 10 deg
+
+part stand material PETG {
+  body   = rounded_box(116, 70, h: 60, r: 16)
+  slot   = cut box(82, 11.5, depth: 30) on body.top at {y: 6} tilt 15 toward -y
+  plug   = cut box(26, 22, depth: 36) on body.bottom at {y: -3}
+  cable  = cut box(26, 12) on body.side(+y) at {z: 14} through wall
+  ears   = add cone(d1: 16, d2: 3, h: 16) on body.top at [{x: -50, y: 0}, {x: 50, y: 0}]
+  eyes   = cut hole(d: 8, depth: 1.5) on body.side(-y) at [{x: -22, z: 42}, {x: 22, z: 42}]
+  nose   = add cylinder(d: 6, h: 2) on body.side(-y) at {x: 0, z: 32}
+  soft   = fillet outside 1.2
+}
+
+part phone reference {
+  ph  = box(75, 9, h: 150) on stand.slot.floor
+  usb = cut port(9, 3.2) on ph.bottom
+}
+
+check single_solid(stand)
+check min_wall(stand) >= 1.6
+check tip_angle(stand, with: phone) >= 10 deg
+check plugs_in(phone.usb)

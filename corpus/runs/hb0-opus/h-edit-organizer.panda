@@ -1,0 +1,47 @@
+design desk_organizer "Desk organizer with three compartments for pens and pencils"
+
+param comp_w = 55  in 40..80     // compartment width (x)
+param comp_d = 60  in 40..90     // compartment depth (y)
+param height = 100 in 60..140    // overall height
+param wall   = 3   in 2..5       // wall thickness
+param floor_t = 3  in 2..5       // bottom thickness
+param corner_r = 6 in 2..10      // outer corner radius
+
+// phone stand at the front
+param ledge_d     = 30  in 20..50    // how far the ledge sticks out in front
+param ledge_h     = 22  in 15..40    // ledge height
+param phone_t     = 13  in 8..20     // slot width: phone thickness incl. case + clearance
+param phone_len   = 100 in 60..200   // slot length along x
+param phone_depth = 14  in 8..20     // slot depth along its axis
+param phone_lean  = 15  in 0..30     // how far the phone leans back, degrees
+
+param edge_r = 1.5  in 0.5..4     // rounding on the top edges, slot and ledge
+param foot_r = 1   in 0.5..3     // rounding on the bottom edges
+
+let mid_w  = 2*comp_w                    // middle compartment is twice as wide
+let outer_w = 2*comp_w + mid_w + 4*wall
+let outer_d = comp_d + 2*wall
+let side_x  = mid_w/2 + wall + comp_w/2     // centre of each side compartment
+
+part organizer material PLA {
+  body   = rounded_box(outer_w, outer_d, h: height, r: corner_r)
+  // ledge set in from the rounded corners so the two outlines meet cleanly
+  ledge  = add box(outer_w - 2*(corner_r + 4), ledge_h, h: ledge_d) on body.side(-y)
+             at {z: ledge_h/2}
+  front  = fillet edges(ledge.top, [ledge.side(-x), ledge.side(+x)]) corner_r
+  // ledge top outline (convex) and the joint to the body (concave), in one blend
+  shelf  = fillet [edges(ledge.side(+z), [ledge.top, ledge.side(-x), ledge.side(+x), front]),
+                   edges(body.side(-y), [ledge.side(-x), ledge.side(+x), ledge.side(+z)])] 3     // inside corners where the ledge meets the body
+  sides  = cut rounded_box(comp_w, comp_d, h: height - floor_t, r: corner_r - wall)
+             on body.top at [{x: -side_x}, {x: side_x}]
+  middle = cut rounded_box(mid_w, comp_d, h: height - floor_t, r: corner_r - wall)
+             on body.top
+  phone  = cut box(phone_len, phone_t, h: phone_depth) on ledge.side(+z)
+             at {y: -outer_d/2 - ledge_d/2} tilt phone_lean toward -y
+  rim    = fillet edges(body.top, body) edge_r                // top outline
+  lips   = fillet edges(body.top, [sides, middle]) 1          // compartment rims (3 mm walls)
+  mouth  = fillet edges(ledge.side(+z), phone) 1     // rim of the phone slot
+  foot   = fillet [body.bottom.edges, ledge.side(-z).edges] foot_r
+}
+
+check single_solid(organizer)

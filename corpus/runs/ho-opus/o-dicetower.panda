@@ -1,0 +1,42 @@
+design dice_tower "Dice tower with three baffles and a front tray"
+
+// Requirements
+// - Takes standard RPG dice: d6 16 mm, d20 ~22 mm; every passage >= 28 mm so a tumbling d20 never jams.
+// - Open top big enough to drop a handful of dice by hand (inner 64 x 64 mm).
+// - Inside: alternating sloped baffles so dice tumble, last one a ramp sending dice out the front.
+// - Exit opening at the bottom front, full inner width, >= 35 mm tall.
+// - Tray in front catches dice, low walls (20 mm) so fingers can pick dice out.
+// - Stands stably: base footprint 70 x 140 mm vs 180 mm height, tray adds the length.
+// - Walls 3 mm, prints as one solid.
+
+param inner  = 64  in 50..90     // inner width/depth of the tower shaft
+param wall   = 3   in 2..5
+param tower_h = 180 in 120..250
+param tray_l = 70  in 50..120
+param tray_h = 20  in 12..35
+param exit_h = 40  in 35..60
+param baffle_l = 40 in 30..50
+param baffle_a = 35 in 25..45
+
+let outer = inner + 2*wall
+let base_t = wall
+
+part tower material PLA {
+  base   = box(outer, outer + tray_l, h: base_t)
+  shaft  = add box(outer, outer, h: tower_h - base_t) on base.top at {y: tray_l/2}
+  bore   = cut box(inner, inner, h: tower_h - base_t) on shaft.top
+  exit   = cut box(inner, exit_h, h: wall) on shaft.side(-y) at {z: base_t + exit_h/2} through wall
+
+  // baffles, alternating back / front, sloping down
+  baffle_top = add box(inner, wall, h: baffle_l) on bore.side(+y) at {z: tower_h - 30} tilt baffle_a toward -z
+  baffle_mid = add box(inner, wall, h: baffle_l) on bore.side(-y) at {z: tower_h - 75} tilt baffle_a toward -z
+  // last ramp: from the back wall down to the exit
+  ramp   = add box(inner, wall, h: 72) on bore.side(+y) at {z: 42} tilt 30 toward -z
+
+  // tray walls
+  tray_l_wall = add box(wall, tray_l, h: tray_h) on base.top at {x: -(outer - wall)/2, y: -(outer + tray_l)/2 + tray_l/2}
+  tray_r_wall = add box(wall, tray_l, h: tray_h) on base.top at {x: (outer - wall)/2, y: -(outer + tray_l)/2 + tray_l/2}
+  tray_front  = add box(outer, wall, h: tray_h) on base.top at {y: -(outer + tray_l)/2 + wall/2}
+}
+
+check single_solid(tower)

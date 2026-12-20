@@ -1,0 +1,16 @@
+design electronics_case "Electronics case 80 x 60 x 35, open top"
+
+param len   = 80 in 40..200
+param wid   = 60 in 30..150
+param ht    = 35 in 15..100
+param wall  = 2  in 1..4
+param post_d = 6 in 3..10
+param post_h = 5 in 2..15
+
+part case material PETG {
+  body  = rounded_box(len, wid, h: ht, r: 6)
+  walls = shell body.top wall
+  posts = add cylinder(d: post_d, h: post_h) on walls.floor at corners(62, 42)
+}
+
+check single_solid(case)

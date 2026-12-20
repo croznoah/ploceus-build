@@ -1,0 +1,42 @@
+design marble_run "Tabletop/shelf marble run for 16 mm marbles"
+
+// Requirements:
+// - 16 mm marble, channel 20 mm wide between rails (2 mm clearance each side)
+// - 3 zig-zag ramps, ~7.6 deg slope, marble drops from one onto the next
+// - end stops where the marble must turn; back wall holds the ramps
+// - wide tray base (120 x 80) so it stands stably on a shelf and catches the marble
+// - total height under 160 mm so it fits a typical shelf
+// - prints as one solid
+
+part marble reference {
+  ball = sphere(d: 16) at {x: -40, y: 0, z: 135.4}
+}
+
+part run material PLA {
+  base   = rounded_box(size(120, 80), h: 12, r: 4) at {x: 0, y: -15, z: 0}
+  tray   = cut pocket(inset: 3, depth: 9, r: 2) on base.top
+  wall   = add box(100, 6, h: 150) on tray.floor at {y: 14}
+
+  // ramp 1: high at left, runs down to the right
+  r1     = add polygon([-47, 124], [35, 113], [35, 117], [-47, 128], h: 26) at {x: 0, y: -13, z: 0} along +y
+  r1a    = add polygon([-47, 124], [35, 113], [35, 127], [-47, 138], h: 3) at {x: 0, y: -13, z: 0} along +y
+  r1b    = add polygon([-47, 124], [35, 113], [35, 127], [-47, 138], h: 3) at {x: 0, y: 10, z: 0} along +y
+
+  // ramp 2: high at right, runs down to the left
+  r2     = add polygon([-35, 73], [47, 84], [47, 88], [-35, 77], h: 26) at {x: 0, y: -13, z: 0} along +y
+  r2a    = add polygon([-35, 73], [47, 84], [47, 98], [-35, 87], h: 3) at {x: 0, y: -13, z: 0} along +y
+  r2b    = add polygon([-35, 73], [47, 84], [47, 98], [-35, 87], h: 3) at {x: 0, y: 10, z: 0} along +y
+  stop2  = add box(3, 26, h: 16) at {x: 48.5, y: 0, z: 84}
+
+  // ramp 3: high at left, runs down to the right
+  r3     = add polygon([-47, 46], [35, 35], [35, 39], [-47, 50], h: 26) at {x: 0, y: -13, z: 0} along +y
+  r3a    = add polygon([-47, 46], [35, 35], [35, 49], [-47, 60], h: 3) at {x: 0, y: -13, z: 0} along +y
+  r3b    = add polygon([-47, 46], [35, 35], [35, 49], [-47, 60], h: 3) at {x: 0, y: 10, z: 0} along +y
+  stop3  = add box(3, 26, h: 16) at {x: -48.5, y: 0, z: 46}
+
+  soft   = fillet base.bottom.edges 1.5
+}
+
+check single_solid(run)
+check height(run) <= 160
+check min_wall(run) >= 1.6

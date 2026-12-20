@@ -1,0 +1,17 @@
+design stopper_top "Sculpted perfume stopper top, mockup"
+// Shape: one turned profile - flat foot disc, pinched waist, then a concave flare out to a wide crown with a low domed top.
+// Needs: overall height 34 mm; flat foot to sit on (stem/bottle omitted); one solid.
+param height = 34 in 28..40
+param crown_r = 16.5 in 13..19
+param waist_r = 4 in 3..6
+param foot_r = 10 in 8..12
+
+part stopper {
+  body = revolve(polygon([0,0],[foot_r,0],[foot_r,2.5],[foot_r-3,3.5],
+           spline([waist_r+0.5,8],[waist_r,12],[waist_r+3,19],[crown_r-2.5,26],[crown_r,height-4]),
+           [crown_r-1.5,height-1],[8,height],[0,height]))
+}
+
+check single_solid(stopper)
+check height(stopper) == 34
+check width(stopper) >= 30

@@ -1,0 +1,10 @@
+design manifold "40 x 30 x 30 mm manifold block"
+
+param port_gap = 20 in 10..30
+
+part block material Aluminum {
+  body  = box(40, 30, h: 30)
+  main  = cut hole(d: 8) on body.side(-x) at {y: 0, z: 15} through
+  ports = cut hole(d: 6, depth: 15) on body.top at [{x: -port_gap / 2, y: 0}, {x: port_gap / 2, y: 0}]
+  drain = cut hole(d: 5, depth: 15) on body.side(-y) at {x: 0, z: 15}
+}

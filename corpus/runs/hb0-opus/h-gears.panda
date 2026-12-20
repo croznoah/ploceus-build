@@ -1,0 +1,23 @@
+design gear_pair "2:1 spur gear pair, module 1.5, 5 mm bores"
+
+param module      = 1.5 in 0.5..4
+param pinion_teeth = 20 in 12..60
+param ratio       = 2 in 1..6
+param face_width  = 8 in 3..30
+param bore_d      = 5 in 2..20
+
+let wheel_teeth     = pinion_teeth * ratio
+let center_distance = module * (pinion_teeth + wheel_teeth) / 2   // 45 mm with defaults
+
+part pinion material PLA {
+  teeth = gear(teeth: pinion_teeth, module: module, h: face_width)
+  bore  = cut hole(d: bore_d) on teeth.top through
+}
+
+part wheel material PLA {
+  teeth = gear(teeth: wheel_teeth, module: module, h: face_width)
+  bore  = cut hole(d: bore_d) on teeth.top through
+}
+
+check single_solid(pinion, wheel)
+require bore_d < module * (pinion_teeth - 2.5) - 4   // leave material between bore and root

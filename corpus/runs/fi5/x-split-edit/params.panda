@@ -1,0 +1,14 @@
+// Shared sizes: read by two or more files.
+param board_l  = 65  in 30..80   @user
+param board_w  = 45  in 20..60   @user
+param wall     = 2   in 1.6..4
+param floor_t  = 2   in 1.6..4
+param height   = 18  in 10..40
+param corner_r = 3   in 1..6
+param post_h   = 4   in 2..8
+param reveal   = 0.6 in 0..1     // bevel on both sides of the lid joint
+
+let outer = size(board_l + 2*wall + 6, board_w + 2*wall + 6)
+let lid_holes = corners(outer.x - 2*wall - 2, outer.y - 2*wall - 2)   // in the cavity's corners
+
+require wall >= 1.6

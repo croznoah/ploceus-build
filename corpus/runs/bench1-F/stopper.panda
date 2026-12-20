@@ -1,0 +1,9 @@
+design stopper_top "Sculpted perfume stopper top, 34 mm, mockup only"
+// Form: one revolved profile - a flat disc foot, a narrow waist, and a crown that flares smoothly to a rolled rim.
+param height = 34 in 30..40
+part top material PETG {
+  body = revolve(polygon([0,0],[14,0],[14,2],[9,4],spline([6,10],[5.5,16]),[7,22],spline([13,28],[16,32]),[14,height],[0,height]))
+}
+check single_solid(top)
+check height(top) <= 34.01
+check height(top) >= 33.99

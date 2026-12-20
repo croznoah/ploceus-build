@@ -1,0 +1,11 @@
+design vent_grille "Round vent cover with a grid of slots and a flange"
+param d     = 100 in 70..150
+param slots = 6   in 3..10
+param t     = 3   in 2..5
+
+part grille material PETG {
+  flange = cylinder(d: d + 20, h: t)
+  spigot = add tube(od: d, id: d - 4, h: 15) on flange.bottom
+  cuts   = cut slot(d * 0.6, 5, depth: t) on flange.top at row(slots, d * 0.6 / slots) spin 90 through
+}
+check single_solid(grille)

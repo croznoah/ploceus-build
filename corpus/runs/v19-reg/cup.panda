@@ -1,0 +1,17 @@
+design cup "Cup 40 mm OD, 50 mm tall, open top"
+
+// Requirements:
+// - outside diameter 40, height 50, open at top
+// - outside bottom edge fillet r5
+// - wall and bottom 1.5 mm everywhere, inside follows the rounding
+
+param od   = 40 in 20..100
+param h    = 50 in 20..120
+param wall = 1.5 in 1.2..4
+param r    = 5 in 2..15
+
+part cup material PETG {
+  body  = cylinder(d: od, h: h)
+  round = fillet body.bottom.edges r
+  walls = shell body.top wall
+}

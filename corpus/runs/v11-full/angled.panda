@@ -1,0 +1,12 @@
+design angled_block "50 x 30 x 15 block with a 5 mm hole at 30 degrees"
+
+param len    = 50 in 20..100
+param depth  = 30 in 15..60
+param height = 15 in 5..40
+param hole_d = 5  in 1..10
+param angle  = 30 in 0..60
+
+part block material PETG {
+  body = box(len, depth, h: height)
+  bore = cut hole(d: hole_d) on body.top tilt angle toward +x through
+}

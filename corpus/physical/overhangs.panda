@@ -1,0 +1,32 @@
+design overhangs "Overhang and bridge coupon: ledges at 30, 45 and 60 degrees from upright, and bridges of 10, 30 and 60 mm"
+// Print every part as modelled, no supports, 0.4 mm nozzle, 0.2 mm layers, PLA.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA }
+
+// test: print without support: no support = the sloped underside prints clean, support = it sags or curls
+part slope30 {
+  body = polygon([0, 0], [10, 0], [10 + 25 * tan(30 deg), 25], [0, 25], h: 15) at {x: 0, y: 0, z: 0} along +y
+}
+// test: as above
+part slope45 {
+  body = polygon([0, 0], [10, 0], [10 + 25 * tan(45 deg), 25], [0, 25], h: 15) at {x: 0, y: 30, z: 0} along +y
+}
+// test: as above
+part slope60 {
+  body = polygon([0, 0], [10, 0], [10 + 25 * tan(60 deg), 25], [0, 25], h: 15) at {x: 0, y: 60, z: 0} along +y
+}
+// test: print without support: no support = the bridge spans flat, support = it sags more than a layer or fails
+part bridge10 {
+  legs = box(4, 10, h: 10) at [{x: 60, y: 0, z: 0}, {x: 74, y: 0, z: 0}]
+  top  = add box(18, 10, h: 2) at {x: 67, y: 0, z: 10}
+}
+// test: as above
+part bridge30 {
+  legs = box(4, 10, h: 10) at [{x: 60, y: 30, z: 0}, {x: 94, y: 30, z: 0}]
+  top  = add box(38, 10, h: 2) at {x: 77, y: 30, z: 10}
+}
+// test: as above
+part bridge60 {
+  legs = box(4, 10, h: 10) at [{x: 60, y: 60, z: 0}, {x: 124, y: 60, z: 0}]
+  top  = add box(68, 10, h: 2) at {x: 92, y: 60, z: 10}
+}

@@ -1,0 +1,18 @@
+design mug "Coffee mug, ~350 ml"
+// Needs: holds ~350 ml (inner d 72, depth 90), watertight floor 5 mm, wall 4 mm,
+// handle with finger gap 28 x 40 mm, stands flat, one solid.
+
+param od = 80 in 70..95
+param wall = 4 in 2..6
+param height = 95 in 80..110
+
+part mug material PETG {
+  body   = cylinder(d: od, h: height)
+  cavity = cut pocket(inset: wall, depth: height - 5) on body.top
+  arm_hi = add box(38, 10, h: 10) at {x: 57, y: 0, z: 70}
+  arm_lo = add box(38, 10, h: 10) at {x: 57, y: 0, z: 20}
+  grip   = add box(8, 10, h: 60) at {x: 72, y: 0, z: 20}
+  rim    = fillet edges(body.top, [body, cavity]) 1
+}
+
+check single_solid(mug)

@@ -1,0 +1,10 @@
+design box_hinged "Small box with a lid that folds on a living hinge, printed flat as one piece"
+param l    = 60 in 40..90
+param w    = 40 in 30..60
+param h    = 20 in 12..35
+param wall = 1.6 in 1.2..2.5
+
+part tray material PP {
+  body   = box(l, w, h: h)
+  cavity = cut pocket(inset: wall, depth: h - wall) on body.top
+}

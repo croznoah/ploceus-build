@@ -1,0 +1,17 @@
+design knob "Round knob with shaft hole"
+
+param knob_d   = 30 in 20..60
+param knob_h   = 15 in 8..30
+param top_r    = 3  in 0.5..5
+param shaft_d  = 6  in 3..10
+param shaft_depth = 10 in 4..14
+param mouth_ch = 0.5 in 0.1..1
+
+part knob material PLA {
+  body  = cylinder(d: knob_d, h: knob_h)
+  top   = fillet body.top.edges top_r
+  shaft = cut hole(d: shaft_d, depth: shaft_depth) on body.bottom
+  mouth = chamfer shaft.opening.edges mouth_ch
+}
+
+check single_solid(knob)

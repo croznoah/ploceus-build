@@ -19,8 +19,10 @@ printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PETG }
 part bracket print: -x {
   body  = polygon([0, 0], nose: [leg, 0], [leg, t], [t, t, 2], [t, leg], top: [0, leg], h: width) at {x: 0, y: width / 2, z: 0} along -y
   ribs  = add rib(n: 2) between body.side(3) and body.side(4)
-  wall  = cut hole(M4 clearance, print: auto) on body.side(-x) at [{y: -8, z: 40}, {y: 8, z: 40}] through wall
-  shelf = cut hole(M4 clearance, print: auto) on body.side(3) at row(3, 16, from: body.side(-x) - 22) through wall
+  // The holes follow the legs: the wall pair two thirds up, the shelf row from clear of the
+  // ribs to 6 mm short of the nose, whatever `leg` and `width` are.
+  wall  = cut hole(M4 clearance, print: auto) on body.side(-x) at [{y: -min(8, width / 2 - 4), z: leg * 2 / 3}, {y: min(8, width / 2 - 4), z: leg * 2 / 3}] through wall
+  shelf = cut hole(M4 clearance, print: auto) on body.side(3) at row(3, (leg * 0.7 - 10) / 2, from: body.side(-x) - (leg * 0.3 + 4)) through wall
   edge  = chamfer edges(body.side(nose), body.side(3)) 1
 }
 

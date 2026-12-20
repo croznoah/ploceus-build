@@ -1,0 +1,13 @@
+design spool_holder "Filament spool axle: a tube with a flange and a stop collar"
+param bore      = 8   in 6..12
+param axle_d    = 30  in 20..55
+param length    = 75  in 50..100
+param flange_d  = 70  in 50..90
+
+part axle material PETG {
+  flange = cylinder(d: flange_d, h: 4)
+  tube   = add tube(od: axle_d, id: bore + 0.4, h: length) on flange.top
+  hole   = cut hole(d: bore + 0.4) on flange.bottom through
+  lead   = chamfer tube.top.edges 1.5
+}
+check single_solid(axle)

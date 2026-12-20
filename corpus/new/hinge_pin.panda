@@ -1,0 +1,24 @@
+design hinge_pin "Two-leaf butt hinge printed as two leaves and a pin"
+param leaf_w = 30 in 20..45
+param leaf_h = 40 in 30..60
+param t      = 3  in 2..5
+param pin_d  = 3  in 2..5
+
+part leaf_a material PETG {
+  plate = box(leaf_w, t, h: leaf_h) at {x: -leaf_w / 2 - 3, y: 0, z: 0}
+  knuck = add cylinder(d: pin_d + 4, h: leaf_h / 2 - 0.3) at {x: 0, y: 0, z: 0}
+  pin   = cut hole(d: pin_d + 0.4) on knuck.top through
+  holes = cut hole(M3 countersunk) on plate.side(-y) at [{x: -leaf_w / 2 - 3, z: leaf_h * 0.25}, {x: -leaf_w / 2 - 3, z: leaf_h * 0.75}] through
+}
+part leaf_b material PETG {
+  plate = box(leaf_w, t, h: leaf_h) at {x: leaf_w / 2 + 3, y: 0, z: 0}
+  knuck = add cylinder(d: pin_d + 4, h: leaf_h / 2 - 0.3) at {x: 0, y: 0, z: leaf_h / 2 + 0.3}
+  pin   = cut hole(d: pin_d + 0.4) on knuck.top through
+}
+part pin material PETG {
+  rod = cylinder(d: pin_d, h: leaf_h) at {x: 0, y: 0, z: 0}
+}
+assembly {
+  leaf_b hinge +z at {x: 0, y: 0, z: 0} range [0, 90]
+}
+check gap(leaf_a, leaf_b) >= 0.2

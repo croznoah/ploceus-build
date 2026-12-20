@@ -1,0 +1,18 @@
+design knob "Knob 30 mm with 6 mm shaft bore"
+
+// Needs: 30 mm dia x 15 mm tall, 3 mm fillet on top edge,
+// 6 mm x 10 mm deep shaft hole in bottom centre, 0.5 mm chamfer at its mouth.
+
+param d = 30 in 20..60
+param h = 15 in 8..30
+param shaft_d = 6 in 3..10
+param shaft_depth = 10 in 4..14
+
+part knob material PETG {
+  body  = cylinder(d: d, h: h)
+  bore  = cut hole(d: shaft_d, depth: shaft_depth) on body.bottom
+  top_r = fillet body.top.edges 3
+  mouth = chamfer bore.opening.edges 0.5
+}
+
+check single_solid(knob)

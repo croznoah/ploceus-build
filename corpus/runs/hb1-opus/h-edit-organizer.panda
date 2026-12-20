@@ -1,0 +1,52 @@
+design pen_organizer "Desk organizer with three compartments for pens and pencils"
+
+param comp_w = 60  in 40..90     // each compartment's inside width (x)
+param comp_d = 60  in 40..90     // inside depth (y)
+param height = 100 in 70..140    // pens ~140-150 mm stick out ~45 mm to grab
+param wall   = 3   in 2..5
+param floor_t = 3  in 2..5
+
+let mid_w = 2*comp_w                     // middle compartment is twice as wide
+let outer_w = 2*comp_w + mid_w + 4*wall
+let outer_d = comp_d + 2*wall
+// phone stand at the front (-y)
+param phone_w = 80  in 65..95    // phone width in a case
+param phone_t = 10  in 7..14     // phone thickness in a case
+param phone_h = 160 in 120..180
+param lean    = 15  in 8..25     // how far the phone leans back
+param ledge_h = 25  in 18..40
+let slot_w = phone_t + 4
+let slot_l = phone_w + 8
+let slot_depth = 15
+// slot placed so the leaning phone rests on the organizer's top front edge
+let slot_y = -outer_d/2 - (height - ledge_h)*tan(lean) - slot_w/2 - 1
+let ledge_d = -slot_y - outer_d/2 + slot_w/2 + 10
+
+let side_x =mid_w/2 + wall + comp_w/2   // centre of each side compartment
+
+part organizer material PLA {
+  body  = box(outer_w, outer_d, h: height)
+  vert  = fillet body.edges(along: z) 6
+  rim_out = fillet edges(body.top, [body, vert]) 1.5     // outer top edge, rounded before the ledge joins the sides
+  // phone ledge along the front; it reaches 8 mm into the body to join solidly
+  ledge  = add box(outer_w, ledge_d + 8, h: ledge_h) at {x: 0, y: -outer_d/2 - ledge_d/2 + 4, z: 0}
+  middle = cut rounded_box(mid_w, comp_d, h: height - floor_t, r: 4) on body.top
+  sides  = cut rounded_box(comp_w, comp_d, h: height - floor_t, r: 4) on body.top
+             at [{x: -side_x, y: 0}, {x: side_x, y: 0}]
+  phone_slot = cut box(slot_l, slot_w, h: slot_depth) on ledge.top at {y: slot_y} tilt lean toward -y
+  cable  = cut box(14, 13, h: slot_depth) on ledge.top at {y: -outer_d/2 - ledge_d + 6}
+  // soften everything a hand touches
+  ledge_corners = fillet ledge.edges(along: z) 6
+  rim_in     = fillet edges(body.top, [middle, sides]) 1
+  ledge_top  = fillet edges(ledge.top, [ledge, ledge_corners]) 2
+  slot_rim   = fillet edges(ledge.top, [phone_slot, cable]) 1
+  foot       = fillet [edges(body.bottom, [body, vert]), edges(ledge.bottom, [ledge, ledge_corners])] 1
+}
+
+// a phone in a case, standing in the slot and leaning back on the organizer
+part phone reference {
+  slab = box(phone_w, phone_t, h: phone_h) at {x: 0, y: slot_y - slot_depth*sin(lean) + 1, z: ledge_h - slot_depth*cos(lean) + 3}
+           tilt lean toward +y
+}
+
+check single_solid(organizer)

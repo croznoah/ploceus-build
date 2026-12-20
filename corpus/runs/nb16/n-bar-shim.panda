@@ -1,0 +1,43 @@
+design bar_mount "31.8 mm handlebar clamp with a shim sleeve for 25 mm bars, two-prong action-camera mount"
+// Needs: clamp bore fits a 31.8 mm bar (0.1 mm/side clearance); separate split shim sleeve sits inside the bore
+// and reduces it to a 25 mm bar; clamp split at bottom closed by one M5 bolt + nut (bolt along x, head on -x,
+// nut trap on +x); two-prong mount on top (gap 3.3, 5 mm pivot hole along x); bar axis along y.
+// Shim is printed/used separately: its slit lines up with the clamp split at the bottom.
+
+param bar_d  = 31.8 in 25..40
+param small_d = 25 in 20..30
+param fit    = 0.2     // total diametral clearance
+let bore_d = bar_d + fit
+let ring_d = bar_d + 10
+let r = ring_d / 2
+let bz = 0 - r - 6     // bolt height below bar axis
+
+part bar reference {
+  tube1 = cylinder(d: small_d, h: 60) at {x: 0, y: -30, z: 0} along +y
+}
+
+part clamp material PETG {
+  ring  = cylinder(d: ring_d, h: 20) at {x: 0, y: -10, z: 0} along +y
+  ears  = add box(18, 20, 17) at {x: 0, y: 0, z: bz - 9}
+  pad   = add box(20, 20, 5) at {x: 0, y: 0, z: r - 3}
+  prong_l = add box(3, 15, 12) at {x: -3.15, y: 0, z: r + 2}
+  prong_r = add box(3, 15, 12) at {x: 3.15, y: 0, z: r + 2}
+  round_l = add cylinder(d: 15, h: 3) at {x: -4.65, y: 0, z: r + 14} along +x
+  round_r = add cylinder(d: 15, h: 3) at {x: 1.65, y: 0, z: r + 14} along +x
+  bore  = cut hole(d: bore_d) at {x: 0, y: -10, z: 0} along +y through
+  split = cut box(2, 24, 24) at {x: 0, y: 0, z: bz - 13}
+  bolt  = cut hole(M5 counterbore) on ears.side(-x) at {y: 0, z: bz} through
+  nut   = cut hex(M5 nut) on ears.side(+x) at {y: 0, z: bz}
+  pivot = cut hole(M5 clearance) at {y: 0, z: r + 14} along +x through
+}
+
+part shim material PETG {
+  sleeve = cylinder(d: bore_d - fit, h: 20) at {x: 0, y: -10, z: 0} along +y
+  hole   = cut hole(d: small_d + 0.1) at {x: 0, y: -10, z: 0} along +y through
+  slit   = cut box(1, 24, 10) at {x: 0, y: 0, z: 0 - bore_d / 2 - 2}
+}
+
+check single_solid(clamp)
+check single_solid(shim)
+check gap(shim, bar) >= 0.05
+check gap(clamp, shim) >= 0.05

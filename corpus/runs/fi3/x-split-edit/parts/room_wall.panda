@@ -1,0 +1,5 @@
+design room_wall "The wall the box is screwed to"
+
+part room_wall reference {                        // the wall the box's back is screwed to
+  surface = box(160, 120, h: 10) at {x: 0, y: 0, z: -10}
+}

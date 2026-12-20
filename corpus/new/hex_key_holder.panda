@@ -1,0 +1,11 @@
+design hex_key_holder "Stand for a set of hex keys in a row of holes, sized up from 1.5 to 6 mm"
+param n     = 7  in 4..9
+param pitch = 11 in 9..15
+param h     = 25 in 15..40
+
+part stand material PLA {
+  block = box(n * pitch + 6, 18, h: h)
+  holes = cut hole(d: 6.6, depth: h - 3) on block.top at row(n, pitch)
+  feet  = chamfer block.top.edges 1
+}
+check single_solid(stand)

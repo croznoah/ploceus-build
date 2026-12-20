@@ -1,0 +1,28 @@
+design bracket
+// Requirements:
+// - Same overall envelope as before: 50 x 30 x 30 mm (x -25..25, y -15..15, z 0..30).
+// - Much stiffer against the wall bending over the base: thicker legs (3 -> 5 mm),
+//   a 4 mm rounded inside corner, and three triangular gussets (both ends + middle).
+// - Four M5 clearance holes: base x ±10, y -1.5; wall 30 mm apart (x ±15), z 20.
+//   M5 heads (~8.5 mm) and washers (~10 mm) must
+//   clear the gussets, and each screw needs a straight driver path.
+// - Prints as one solid.
+
+param t      = 5 in 3..8      // leg thickness
+param rib    = 4 in 2.5..6    // gusset thickness
+param wall_pitch = 30 in 20..32   // centre distance of the two wall holes
+let   r_in   = 4              // inside corner radius
+
+part bracket material PETG {
+  // L seen from the right (y, z), 50 wide along +x
+  body  = polygon([-15, 0], [15, 0], [15, 30], [15 - t, 30], [15 - t, t, r_in], [-15, t], h: 50)
+            at {x: -25, y: 0, z: 0} along +x
+  // gussets: triangles from the base top up the inside of the wall
+  rib_l = add polygon([-12, t], [15 - t, t], [15 - t, 27], h: rib) at {x: -25, y: 0, z: 0} along +x
+  rib_r = add polygon([-12, t], [15 - t, t], [15 - t, 27], h: rib) at {x: 25 - rib, y: 0, z: 0} along +x
+  rib_m = add polygon([-12, t], [15 - t, t], [15 - t, 27], h: rib) at {x: -rib/2, y: 0, z: 0} along +x
+  bh    = cut hole(M5 clearance) on body.side(5) at [{x: -10, y: -1.5}, {x: 10, y: -1.5}] through
+  wh    = cut hole(M5 clearance) on body.side(4) at [{x: -wall_pitch/2, z: 20}, {x: wall_pitch/2, z: 20}] through
+}
+
+check single_solid(bracket)

@@ -1111,7 +1111,10 @@ impl SurfMesh {
             let mut touched = vec![false; self.tris.len()];
             for (_, a, b, s) in todo {
                 let Some(&[t0, t1]) = self.edges.get(&ekey(a, b)) else { continue };
-                if touched[t0 as usize] || touched[t1 as usize] {
+                // A triangle made by a split earlier in this pass (past the end of `touched`)
+                // counts as touched: its apexes are new too.
+                let seen = |t: u32| touched.get(t as usize).copied().unwrap_or(true);
+                if seen(t0) || seen(t1) {
                     continue;
                 }
                 touched[t0 as usize] = true;

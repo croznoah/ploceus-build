@@ -1,0 +1,36 @@
+design phone_stand "Desk stand holding a phone in landscape, leaning back at a comfortable angle"
+
+// The side profile is drawn in x (front -> back) and y (up); the stand is
+// extruded along z by its width, so it prints lying on its side with no supports.
+
+param angle     = 65deg in 55deg..75deg   // back rest angle from the desk
+param width     = 80  in 50..140          // stand width (along the phone's long edge)
+param gap       = 14  in 8..20            // ledge depth: phone + case thickness, with play
+param lip_h     = 18  in 12..30           // front lip height from the desk
+param rest_len  = 100 in 60..140          // length of the back rest face
+param t         = 6   in 4..10            // wall thickness
+param base_l    = 100 in 70..140          // footprint depth
+
+let lip_t   = 6
+let ledge_y = 8                            // ledge height the phone stands on
+let rx      = lip_t + gap                  // where the rest face meets the ledge
+let top_x   = rx + rest_len*cos(angle)
+let top_y   = ledge_y + rest_len*sin(angle)
+let back_x  = top_x + t*sin(angle)
+let back_y  = top_y - t*cos(angle)
+
+part stand material PETG {
+  body = polygon([0, 0], [base_l, 0], [base_l, t],
+                 [back_x, back_y, 2], [top_x, top_y, 2],
+                 [rx, ledge_y, 1], [lip_t, ledge_y, 1],
+                 [lip_t, lip_h, 2], [0, lip_h, 1],
+                 h: width, r: 0.5)
+  // lightening window through the wedge, leaving walls of thickness t
+  window = cut polygon([rx + 3*t, ledge_y + t],
+                       [base_l - 2.4*t, ledge_y + t],
+                       [top_x + t*sin(angle) - t*0.2, top_y - 3*t],
+                       h: 1, r: 4) on body.top at {x: 0, y: 0} through
+}
+
+check single_solid(stand)
+check fits_bed(stand, bed: size(220, 220, 250))

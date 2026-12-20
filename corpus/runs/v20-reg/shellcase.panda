@@ -1,0 +1,16 @@
+design case "Electronics case 80x60x35, open top"
+
+// Requirements:
+// - outside 80 x 60 x 35, vertical corners r6, open top
+// - walls and floor 2 mm, inside corners follow outside
+// - four 6 mm dia posts, 5 mm tall, on floor at corners of 62 x 42 centred rectangle
+
+param wall = 2 in 1.6..4
+
+part case material PETG {
+  body  = rounded_box(80, 60, h: 35, r: 6)
+  walls = shell body.top wall
+  posts = add cylinder(d: 6, h: 5) on walls.floor at corners(62, 42)
+}
+
+check single_solid(case)

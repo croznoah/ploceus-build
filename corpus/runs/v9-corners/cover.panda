@@ -1,0 +1,11 @@
+design cover "Solid cover with rounded top"
+
+param length = 70 in 20..200
+param width  = 50 in 20..200
+param height = 15 in 6..60
+param r      = 5 in 1..8
+
+part cover material PETG {
+  body = rounded_box(size(length, width), h: height, r: r)
+  top  = fillet body.top.edges r
+}

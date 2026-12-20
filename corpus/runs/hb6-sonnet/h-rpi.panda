@@ -1,0 +1,41 @@
+// Raspberry Pi 4 case, bottom half
+// - board 85x56x1.6 sits on 4 standoffs at its 2.7 mm holes (3.5 from edges, 58 x 49 apart)
+// - openings: long edge (-y): USB-C, 2x micro HDMI, audio; short edge (+x): 2x USB, ethernet
+// - 0.5 mm clearance round board, walls 2, floor 2, prints as one solid
+design pi4_case "Bottom half of a Raspberry Pi 4 case"
+
+param wall = 2 in 1.6..4
+param floor_t = 2 in 1.6..4
+param standoff = 4 in 3..8
+param height = 16 in 12..30
+let outer = size(85 + 1 + 2*wall, 56 + 1 + 2*wall)
+let pcb_z = floor_t + standoff
+let top_z = pcb_z + 1.6
+
+part board reference {
+  pcb   = box(85, 56, h: 1.6) at {x: 0, y: 0, z: pcb_z}
+  holes = cut hole(d: 2.7) on pcb.top at [{x: -39, y: -24.5}, {x: 19, y: -24.5}, {x: -39, y: 24.5}, {x: 19, y: 24.5}] through
+  usbc  = add box(9, 7.5, h: 3.3) on pcb.top at {x: -31.3, y: -25}
+  hdmi1 = add box(7, 6.5, h: 3.6) on pcb.top at {x: -16.5, y: -25}
+  hdmi2 = add box(7, 6.5, h: 3.6) on pcb.top at {x: -3, y: -25}
+  audio = add box(7, 15, h: 6) on pcb.top at {x: 11, y: -20.5}
+  usb1  = add box(17, 15, h: 16) on pcb.top at {x: 36, y: 1}
+  usb2  = add box(17, 15, h: 16) on pcb.top at {x: 36, y: 19}
+  eth   = add box(21, 16, h: 13.5) on pcb.top at {x: 34, y: -17.75}
+}
+
+part case material PETG {
+  body   = rounded_box(outer, h: height, r: 3)
+  cavity = cut pocket(inset: wall, depth: height - floor_t, r: 1) on body.top
+  posts  = add cylinder(d: 6, h: standoff) on cavity.floor at board.holes
+  pilots = cut hole(M2.5 tap, depth: 3.5) on posts.top
+  o_usbc  = cut box(11, 6, depth: 4) on body.side(-y) at board.usbc
+  o_hdmi1 = cut box(9, 5.5, depth: 4) on body.side(-y) at board.hdmi1
+  o_hdmi2 = cut box(9, 5.5, depth: 4) on body.side(-y) at board.hdmi2
+  o_audio = cut box(8, 8, depth: 4) on body.side(-y) at board.audio
+  o_usb1  = cut box(16, 17, depth: 4) on body.side(+x) at board.usb1
+  o_usb2  = cut box(16, 17, depth: 4) on body.side(+x) at board.usb2
+  o_eth   = cut box(17, 14.5, depth: 4) on body.side(+x) at board.eth
+}
+
+check single_solid(case)

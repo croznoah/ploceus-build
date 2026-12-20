@@ -1,0 +1,29 @@
+design tea_mug "Tea mug, about 350 ml"
+// Needs: ~350 ml working volume (about 8 mm below the rim, brimful ~385 ml)
+// Outer d 84, wall 3 -> inner d 78; floor 5; height 86 -> inner depth 81
+// Handle: finger gap >= 25 mm between wall and handle; one solid; flat base to stand on
+
+param od = 84 in 70..95
+param wall = 3 in 2..5
+param height = 86 in 70..110
+
+part mug material Ceramic {
+  body   = cylinder(d: od, h: height)
+  walls  = shell body.top 3
+  // three-finger handle: opening 64 mm tall (arms d 8 at z 7 and 79), 35 mm deep
+  upper  = add cylinder(d: 8, h: 49) at {x: 40, y: 0, z: 79} along +x
+  lower  = add cylinder(d: 8, h: 49) at {x: 40, y: 0, z: 7} along +x
+  grip   = add cylinder(d: 12, h: 80) at {x: 83, y: 0, z: 3}
+}
+
+// Lid: cap d 84 rests on the rim (z 86), plug 0.3 mm/side clearance inside the 78 mm bore
+part lid material Ceramic {
+  cap   = cylinder(d: od, h: 3) at {x: 0, y: 0, z: height}
+  plug  = add cylinder(d: od - 2*wall - 0.6, h: 4) on cap.bottom
+  stem  = add cylinder(d: 8, h: 8) on cap.top
+  knob  = add sphere(d: 18) on stem.top
+  vent  = cut hole(d: 2.5) on cap.top at {x: 25, y: 0} through
+}
+
+check single_solid(mug)
+check single_solid(lid)

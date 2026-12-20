@@ -1,0 +1,30 @@
+design cat_stand "Cat phone stand"
+// Needs: phone (up to 80 x 10 x 160, with case) leans back in a slot, screen toward the user;
+// slot has clearance 0.5 mm/side; cat reads at a glance: face + ears on the front, back and tail behind;
+// charger cable reaches the phone port through a hole in the back under the slot; stable (tips > 15 deg);
+// prints as one solid.
+
+param phone_w = 80 in 60..95
+param phone_t = 10 in 6..16
+param lean = 22 in 10..35
+
+part cat material PLA {
+  body  = rounded_box(104, 80, h: 34, r: 14)
+  back  = add rounded_box(104, 20, h: 72, r: 9) on body.top at {y: 30}
+  earl  = add cone(18, 3, h: 24) on body.top at {x: -38, y: -28}
+  earr  = add cone(18, 3, h: 24) on body.top at {x: 38, y: -28}
+  slot  = cut box(phone_w + 1, phone_t + 1, h: 26) on body.top at {y: -6} tilt lean toward -y
+  cable = cut hole(d: 10, depth: 50) on body.side(+y) at {x: 0, z: 18}
+  eyes  = cut hole(d: 8, depth: 1.5) on body.side(-y) at [{x: -22, z: 19}, {x: 22, z: 19}]
+  nose  = cut hole(d: 5, depth: 1.5) on body.side(-y) at {x: 0, z: 10}
+  tail  = add rounded_box(30, 12, h: 14, r: 5) on body.side(+x) at {y: 25, z: 8}
+  tailup = add rounded_box(12, 12, h: 40, r: 5) at {x: 57, y: 25, z: 6}
+}
+
+part phone reference dropped {
+  ph = box(phone_w, phone_t, h: 150) at {x: 0, y: -10, z: 60}
+}
+
+check single_solid(cat)
+check min_wall(cat) >= 1.6
+check tip_angle(cat, with: phone) >= 10 deg

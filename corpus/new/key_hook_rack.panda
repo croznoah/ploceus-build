@@ -1,0 +1,11 @@
+design key_hook_rack "Key rack: a board with a row of pegs and two keyhole slots to hang it"
+param n     = 5  in 3..8
+param pitch = 30 in 22..40
+
+part rack material PLA {
+  board = rounded_box(size(n * pitch + 10, 50), h: 8, r: 6)
+  pegs  = add cylinder(d: 6, h: 18) on board.top at row(n, pitch, from: board.side(-x) + pitch / 2 + 5)
+  heads = add cylinder(d: 10, h: 3) on pegs.top
+  hang  = cut slot(10, 5, depth: 4) on board.bottom at [{x: -n * pitch / 2 + 10, y: 10}, {x: n * pitch / 2 - 10, y: 10}] spin 90
+}
+check single_solid(rack)

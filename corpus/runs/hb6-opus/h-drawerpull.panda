@@ -1,0 +1,46 @@
+design drawer_pull "Bar drawer pull, 96 mm screw centres, screwed from behind"
+
+// Requirements
+// - Two mounting points exactly 96 mm apart (standard cabinet hole spacing).
+// - Screwed from behind: screw goes through the drawer front (18 mm board) from inside
+//   the drawer into a blind tapped hole in each leg; no screw seen from the front.
+//   M4 is the standard furniture-handle screw; M4 x 25 = 18 board + 7 into the leg,
+//   tapped hole 12 deep leaves spare so a longer screw does not bottom out.
+// - Fingers hook behind the bar: >= 25 mm clear between drawer face and bar underside.
+// - Bar comfortable to grip: ~16 x 10 mm section, rounded edges, overhangs legs ~10 mm.
+// - Legs sit flat on the drawer face (z = 0 here, handle points +z, away from the drawer).
+// - >= 2 mm material around the tap hole in the legs; prints as one solid.
+
+param spacing = 96 in 64..192
+param gap     = 28 in 25..40     // finger clearance under the bar
+param bar_t   = 10 in 8..14
+param bar_w   = 16 in 14..22
+param board   = 18 in 12..25     // drawer front thickness
+param screw_l = 25 in 20..35
+
+let bar_l = spacing + 32
+let legs  = [{x: -spacing/2, y: 0}, {x: spacing/2, y: 0}]
+
+part drawer reference {
+  front  = box(spacing + 104, 120, h: board) at {x: 0, y: 0, z: -board}
+  holes  = cut hole(M4 clearance) on front.top at legs through
+}
+
+part screws reference {
+  head   = cylinder(d: 8, h: 3) at {x: -spacing/2, y: 0, z: -board - 3}
+  head2  = add cylinder(d: 8, h: 3) at {x: spacing/2, y: 0, z: -board - 3}
+  shank  = add cylinder(d: 3.3, h: screw_l) on head.top
+  shank2 = add cylinder(d: 3.3, h: screw_l) on head2.top
+}
+
+part handle material PETG {
+  bar    = box(bar_l, bar_w, h: bar_t) at {x: 0, y: 0, z: gap}
+  leg    = add cylinder(d: 12, h: gap) on bar.bottom at legs
+  taps   = cut hole(M4 tap, depth: 12) on leg.top
+  vert   = fillet bar.edges(along: z) 6
+  top_r  = fillet edges(bar.top, [bar, vert]) 4
+  bot_r  = fillet edges(bar.bottom, [bar, vert]) 1.5
+  foot   = chamfer edges(leg.top, leg) 0.5
+}
+
+check single_solid(handle)

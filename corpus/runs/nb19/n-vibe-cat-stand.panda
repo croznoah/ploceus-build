@@ -1,0 +1,24 @@
+design cat_stand "Cat phone stand"
+// Needs: holds phone (up to 80 w x 12 thick incl. case) leaning back ~15 deg, portrait;
+// stable (tip angle), cable reaches charge port at the bottom, cat face on front, ears, tail; prints as one solid.
+
+part stand material PLA {
+  body   = rounded_box(110, 80, h: 60, r: 14)
+  cavity = cut box(92, 14, depth: 45) on body.top at {y: 12} tilt 15 toward -y
+  cable  = cut hole(d: 16) on cavity.floor through
+  ear_l  = add cone(24, 8, h: 16) on body.top at {x: -36, y: -24}
+  ear_r  = add cone(24, 8, h: 16) on body.top at {x: 36, y: -24}
+  eye_l  = add cylinder(d: 11, h: 1.5) on body.side(-y) at {x: -24, z: 36}
+  eye_r  = add cylinder(d: 11, h: 1.5) on body.side(-y) at {x: 24, z: 36}
+  nose   = add cylinder(d: 7, h: 1.5) on body.side(-y) at {x: 0, z: 24}
+  tail   = add cylinder(d: 14, h: 45) on body.side(+y) at {x: 36, z: 16} tilt 55 toward +z
+  soft   = fillet outside 1.5
+}
+
+part phone reference {
+  ph = box(78, 10, h: 160) on stand.cavity.floor
+}
+
+check single_solid(stand)
+check tip_angle(stand, with: phone) >= 10 deg
+check min_wall(stand) >= 1.6

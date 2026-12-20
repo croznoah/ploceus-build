@@ -1,0 +1,33 @@
+// Requirements
+// - 2x4 brick on the standard 8.0 mm stud pitch: 31.8 x 15.8 mm (pitch*n - 0.2 play), 9.6 mm tall
+// - 8 studs, d 4.8, h 1.7, centred on the 8 mm grid (x = ±4, ±12; y = ±4)
+// - open underside: outer walls 1.2 mm, top 1.0 mm thick
+// - 3 hollow tubes underneath (od 6.51, id 4.8) between the stud rows at x = -8, 0, 8,
+//   full height, so studs of a brick below grip between the tube and the walls
+// - bottom face flat so it stands, prints as one solid (print studs up)
+// - no logo on the studs
+
+design brick_2x4 "Interlocking 2x4 building brick, 8 mm stud pitch"
+
+param pitch   = 8    in 7.8..8.2
+param play    = 0.2  in 0..0.4
+param height  = 9.6  in 3.2..11.4
+param wall    = 1.2  in 1.0..2
+param top_t   = 1.0  in 0.8..2
+param stud_d  = 4.8  in 4.6..5.0
+param stud_h  = 1.7  in 1.5..1.9
+param tube_od = 6.51 in 6.3..6.7
+param tube_id = 4.8  in 4.0..5.2
+
+let studs = [{x: -12, y: -4}, {x: -4, y: -4}, {x: 4, y: -4}, {x: 12, y: -4},
+             {x: -12, y: 4},  {x: -4, y: 4},  {x: 4, y: 4},  {x: 12, y: 4}]
+let tubes = [{x: -8, y: 0}, {x: 0, y: 0}, {x: 8, y: 0}]
+
+part brick material ABS {
+  body    = box(4*pitch - play, 2*pitch - play, height)
+  cavity  = cut pocket(inset: wall, depth: height - top_t, r: 0) on body.bottom
+  studs_t = add cylinder(d: stud_d, h: stud_h) on body.top at studs
+  tubes_u = add tube(od: tube_od, id: tube_id, h: height - top_t) on cavity.floor at tubes
+}
+
+check single_solid(brick)

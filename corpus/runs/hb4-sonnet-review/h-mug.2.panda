@@ -1,0 +1,13 @@
+design mug "Coffee mug, about 300 ml"
+// Needs: ~300 ml capacity, open top, 3 mm walls and floor, rounded rim,
+// handle with 25 mm+ finger gap, ends fused into wall, prints as one solid, stands flat.
+
+param d = 80 in 70..95
+param h = 95 in 70..120
+param wall = 3 in 1.6..5
+
+part mug material PETG {
+  body   = cylinder(d: d, h: h)
+  walls  = shell body.top wall
+  handle = add revolve(polygon([20, -6, 6], [32, -6, 6], [32, 6, 6], [20, 6, 6]), angle: 180, start: -90) at {x: d/2 - wall/2, y: 0, z: 50} along -y
+}

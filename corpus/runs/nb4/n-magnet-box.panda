@@ -1,0 +1,34 @@
+design sd_box "SD card box with magnetic lid"
+// Needs: holds 4 SD cards (32 x 24 x 2.1) flat; lid closes with two 10 x 3 mm magnets
+// pressed into pockets in box and lid (d 10.1, 3 deep), magnets outside the card cavity.
+// Walls >= 2, magnet pockets keep >= 2 mm of material around.
+
+param wall = 2
+let outer = size(64, 29)
+let mag = [{x: -24.5, y: 0}, {x: 24.5, y: 0}]
+
+part cards reference {
+  stack = box(32, 24, h: 8.4) at {x: 0, y: 0, z: 2}
+}
+
+part box material PETG {
+  body   = rounded_box(outer, h: 14, r: 3)
+  cavity = cut rounded_box(size(33, 25), h: 12, r: 1) on body.top
+  pockets = cut hole(d: 10.1, depth: 3) on body.top at mag
+}
+
+part lid material PETG {
+  plate = rounded_plate(outer, t: 5, r: 3) at {x: 0, y: 0, z: 14}
+  pockets = cut hole(d: 10.1, depth: 3) on plate.bottom at mag
+}
+
+part magnets reference {
+  m1 = cylinder(d: 10, h: 3) at {x: -24.5, y: 0, z: 11}
+  m2 = add cylinder(d: 10, h: 3) at {x: 24.5, y: 0, z: 11}
+  m3 = add cylinder(d: 10, h: 3) at {x: -24.5, y: 0, z: 14}
+  m4 = add cylinder(d: 10, h: 3) at {x: 24.5, y: 0, z: 14}
+}
+
+check single_solid(box, lid)
+check min_wall(box) >= 1.6
+check volume(box.cavity) >= 6000 mm3

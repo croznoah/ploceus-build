@@ -1,0 +1,35 @@
+design usb_cable_clip "Under-desk clip holding three USB cables side by side, stuck on with tape"
+
+// Requirements
+// - Flat top face sticks to the desk underside (z = 0 here) with double-sided tape:
+//   at least 40 x 25 mm of flat area, which fits a common 19-25 mm wide foam/VHB pad.
+// - Three channels side by side, axis along y, for USB cables up to 5 mm thick
+//   (USB-A/C cables are 3-5 mm): 5.5 mm bore.
+// - Cables snap in from below through a 3.6 mm mouth, narrower than the cable, so they stay put;
+//   PETG walls around 1.5 mm flex enough to let them in.
+// - Channels 10 mm apart: 4.5 mm of material between bores, >= 2 mm to every outside edge.
+// - Hangs below the desk (model is shown as used: desk above, clip below z = 0).
+// - One solid, prints with the tape face on the bed (no supports: bores are short bridges along y).
+
+param cable_d  = 5.5 in 3.5..8     // bore for the cable, with clearance
+param mouth    = 3.6 in 2.5..6     // snap-in gap, narrower than the cable
+param pitch    = 10  in 8..16
+param plate_t  = 2.5 in 2..4
+param wall     = 1.5 in 1.2..2.5
+
+let block_h  = wall + cable_d + wall
+let block_w  = 2*pitch + cable_d + 2*3
+let axis_z   = -plate_t - wall - cable_d/2
+
+part desk reference {
+  top = plate(120, 80, t: 18)
+}
+
+part clip material PETG {
+  plate    = rounded_plate(block_w + 8, 25, t: plate_t, r: 3) at {x: 0, y: 0, z: -plate_t}
+  block    = add box(block_w, 15, h: block_h) on plate.bottom
+  channels = cut hole(d: cable_d) at [{x: -pitch, y: -10, z: axis_z}, {x: 0, y: -10, z: axis_z}, {x: pitch, y: -10, z: axis_z}] along +y through
+  mouths   = cut box(mouth, 15, h: wall + cable_d/2) on block.top at [{x: -pitch}, {x: 0}, {x: pitch}]
+}
+
+check single_solid(clip)

@@ -1,0 +1,24 @@
+design backpack_hook "Wall hook for a backpack, fixed with two screws"
+
+// Back plate stands upright; its -y face goes against the wall.
+param width     = 40 in 25..60    // hook width
+param plate_h   = 100 in 70..150  // back plate height
+param plate_t   = 6 in 4..10      // back plate thickness
+param reach     = 50 in 30..80    // how far the arm sticks out from the plate
+param arm_t     = 14 in 8..20     // arm thickness (vertical)
+param arm_w     = 24 in 15..40    // arm width
+param arm_z     = 22 in 15..40    // arm centre height above plate bottom
+param lip_h     = 18 in 8..30     // upturned lip that stops the strap sliding off
+param lip_t     = 7 in 4..12
+
+let arm_end  = plate_t / 2 + reach
+let screw_zs = [{z: plate_h - 15}, {z: plate_h - 42}]
+
+part hook material PETG {
+  plate  = rounded_box(width, plate_t, h: plate_h, r: 2)
+  arm    = add box(arm_w, arm_t, h: reach) on plate.side(+y) at {z: arm_z}
+  lip    = add box(arm_w, lip_t, h: lip_h) on arm.side(+z) at {y: arm_end - lip_t / 2}
+  screws = cut hole(M4 countersunk) on plate.side(+y) at screw_zs through
+}
+
+check single_solid(hook)

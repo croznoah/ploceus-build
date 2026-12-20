@@ -454,7 +454,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             };
             a.finish(&["d", "pitch", "l", "h", "depth", "real"])?;
             if !(pitch > 0.0 && d > 2.0 * pitch) {
-                return Err(err("E0576", format!("a thread of pitch {} needs a diameter over {}", trim(pitch), trim(2.0 * pitch)), s));
+                return Err(Fail::D(Diag::error("E0576", format!("a thread of pitch {} needs a diameter over {}", trim(pitch), trim(2.0 * pitch)), s).fix(format!("use a finer pitch (under {}) or a wider thread", trim(d / 2.0)))));
             }
             let size = if size.is_empty() { format!("d{} pitch {}", trim(d), trim(pitch)) } else { size };
             let desc = format!("thread {size}{}", if real { " (modelled helix)" } else { " (cosmetic: no helix)" });

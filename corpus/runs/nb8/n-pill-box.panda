@@ -1,0 +1,63 @@
+design pill_box "Weekly pill organiser, 7 lidded compartments, print-in-place hinges"
+// needs: 7 cavities in a row (18x34x18 = 11 ml each), each with its own lid,
+// hinge at the back (lid pin in a lug bore, 0.3 mm clearance), thumb tab at the front,
+// lids sit 0.3 mm above the box so everything prints as separate pieces.
+let ay = 23.5
+let az = 21.3
+
+part box material PETG {
+  body = box(172, 40, h: 20)
+  cav  = cut box(18, 34, depth: 18) on body.top at row(7, 24)
+  lugs = add box(3, 8, h: 12) at [{x: -84, y: 23, z: 14}, {x: -60, y: 23, z: 14}, {x: -36, y: 23, z: 14}, {x: -12, y: 23, z: 14}, {x: 12, y: 23, z: 14}, {x: 36, y: 23, z: 14}, {x: 60, y: 23, z: 14}, {x: 84, y: 23, z: 14}]
+  bore = cut hole(d: 3.6) at {y: ay, z: az} along +x through
+}
+
+part lid1 material PETG {
+  plate = box(20, 44, h: 2) at {x: -72, y: 2, z: 20.3}
+  tab   = add box(10, 2, h: 2) on plate.side(-y)
+  pin   = add cylinder(d: 3, h: 23.6) at {x: -83.8, y: ay, z: az} along +x
+}
+part lid2 material PETG {
+  plate = box(20, 44, h: 2) at {x: -48, y: 2, z: 20.3}
+  tab   = add box(10, 2, h: 2) on plate.side(-y)
+  pin   = add cylinder(d: 3, h: 23.6) at {x: -59.8, y: ay, z: az} along +x
+}
+part lid3 material PETG {
+  plate = box(20, 44, h: 2) at {x: -24, y: 2, z: 20.3}
+  tab   = add box(10, 2, h: 2) on plate.side(-y)
+  pin   = add cylinder(d: 3, h: 23.6) at {x: -35.8, y: ay, z: az} along +x
+}
+part lid4 material PETG {
+  plate = box(20, 44, h: 2) at {x: 0, y: 2, z: 20.3}
+  tab   = add box(10, 2, h: 2) on plate.side(-y)
+  pin   = add cylinder(d: 3, h: 23.6) at {x: -11.8, y: ay, z: az} along +x
+}
+part lid5 material PETG {
+  plate = box(20, 44, h: 2) at {x: 24, y: 2, z: 20.3}
+  tab   = add box(10, 2, h: 2) on plate.side(-y)
+  pin   = add cylinder(d: 3, h: 23.6) at {x: 12.2, y: ay, z: az} along +x
+}
+part lid6 material PETG {
+  plate = box(20, 44, h: 2) at {x: 48, y: 2, z: 20.3}
+  tab   = add box(10, 2, h: 2) on plate.side(-y)
+  pin   = add cylinder(d: 3, h: 23.6) at {x: 36.2, y: ay, z: az} along +x
+}
+part lid7 material PETG {
+  plate = box(20, 44, h: 2) at {x: 72, y: 2, z: 20.3}
+  tab   = add box(10, 2, h: 2) on plate.side(-y)
+  pin   = add cylinder(d: 3, h: 23.6) at {x: 60.2, y: ay, z: az} along +x
+}
+
+assembly {
+  lid1 hinge -x at {y: ay, z: az} range [0, 120]
+  lid2 hinge -x at {y: ay, z: az} range [0, 120]
+  lid3 hinge -x at {y: ay, z: az} range [0, 120]
+  lid4 hinge -x at {y: ay, z: az} range [0, 120]
+  lid5 hinge -x at {y: ay, z: az} range [0, 120]
+  lid6 hinge -x at {y: ay, z: az} range [0, 120]
+  lid7 hinge -x at {y: ay, z: az} range [0, 120]
+}
+
+check volume(box.cav) >= 70 ml
+check min_wall(box) >= 1.6
+check gap(lid4, box) >= 0.2

@@ -1,0 +1,32 @@
+design napkin_ring "Napkin ring with an anti-roll flat"
+// Shape: a plain thick-walled hoop whose one flat chord is the only break in the round — it rests on that.
+// Requirements:
+// - rolled cloth d36 slides straight through along y, 1 mm radial clearance -> bore d38, open both ends
+// - 24 mm long along the opening
+// - flat underneath so it sits still on the table, wall still >= 1.6 mm at the flat
+// - one piece; soft edges for hand and cloth
+
+param cloth_d = 36
+param clear   = 1
+param length  = 24
+param wall    = 4
+param flat_cut = 2            // depth of the flat below the round
+let bore_d = cloth_d + 2*clear
+let outer_d = bore_d + 2*wall
+let cz = outer_d/2 - flat_cut  // axis height so the flat sits on z = 0
+
+part cloth reference {
+  roll = cylinder(d: cloth_d, h: 60) at {x: 0, y: -30, z: cz} along +y
+}
+
+part ring material PETG {
+  body = cylinder(d: outer_d, h: length) at {x: 0, y: -length/2, z: cz} along +y
+  bore = cut cylinder(d: bore_d, h: length + 2) at {x: 0, y: -length/2 - 1, z: cz} along +y
+  soft = fillet outside 1      // round the hoop's rims first; the flat then cuts cleanly through them
+  flat = cut box(x: outer_d + 2, y: length + 2, z: 10) at {x: 0, y: 0, z: -10}
+}
+
+check single_solid(ring)
+check min_wall(ring) >= 1.6
+check gap(ring, cloth) >= 0.9
+check width(ring.flat) >= 15     // wide enough to stop it rolling

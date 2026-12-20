@@ -1,0 +1,13 @@
+design mug "Coffee mug, about 300 ml"
+
+param dia  = 80 in 60..100
+param ht   = 95 in 70..120
+param wall = 3.5 in 2.5..6
+
+part mug material Ceramic {
+  body   = cylinder(d: dia, h: ht)
+  handle = add tube(od: 60, id: 38, h: 12) at {x: 52, y: -6, z: 50} along +y
+  cavity = cut pocket(inset: wall, depth: ht - 6) on body.top
+}
+
+check single_solid(mug)

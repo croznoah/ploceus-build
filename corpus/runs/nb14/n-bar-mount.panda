@@ -1,0 +1,25 @@
+design bar_mount "25 mm handlebar clamp with two-prong action-camera mount"
+// Needs: ring fits 25 mm bar; split at bottom closed by one M5 bolt + nut (bolt along x, head on -x, nut trap on +x);
+// two-prong mount on top (3.3 mm prongs... gap 3.3, 5 mm pivot hole along x); bar axis along y.
+
+part bar reference {
+  tube1 = cylinder(d: 25, h: 60) at {x: 0, y: -30, z: 0} along +y
+}
+
+part clamp material PETG {
+  ring  = cylinder(d: 35, h: 20) at {x: 0, y: -10, z: 0} along +y
+  ears  = add box(18, 20, 17) at {x: 0, y: 0, z: -30}
+  pad   = add box(20, 20, 5) at {x: 0, y: 0, z: 14}
+  prong_l = add box(3, 15, 12) at {x: -3.15, y: 0, z: 19}
+  prong_r = add box(3, 15, 12) at {x: 3.15, y: 0, z: 19}
+  round_l = add cylinder(d: 15, h: 3) at {x: -4.65, y: 0, z: 31} along +x
+  round_r = add cylinder(d: 15, h: 3) at {x: 1.65, y: 0, z: 31} along +x
+  bore  = cut hole(d: 25.2) at {x: 0, y: -10, z: 0} along +y through
+  split = cut box(2, 24, 24) at {x: 0, y: 0, z: -34}
+  bolt  = cut hole(M5 counterbore) on ears.side(-x) at {y: 0, z: -21} through
+  nut   = cut hex(M5 nut) on ears.side(+x) at {y: 0, z: -21}
+  pivot = cut hole(M5 clearance) at {y: 0, z: 31} along +x through
+}
+
+check single_solid(clamp)
+check gap(clamp, bar) >= 0.05

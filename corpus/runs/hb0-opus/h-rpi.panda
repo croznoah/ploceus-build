@@ -1,0 +1,52 @@
+design rpi4_case_bottom "Bottom half of a Raspberry Pi 4 Model B case"
+
+// Raspberry Pi 4 board: 85 x 56 x 1.4, mounting holes 58 x 49, 3.5 in from the -x/-y corner
+param board_l   = 85
+param board_w   = 56
+param board_t   = 1.4
+param gap       = 1    in 0.5..3     // clearance between board and wall
+param wall      = 2    in 1.6..4
+param floor_t   = 2    in 1.6..4
+param standoff  = 5    in 3..10      // height of board above the floor
+param height    = 20   in 14..30     // overall height of the bottom half
+param corner_r  = 3    in 1..6
+
+let outer_l = board_l + 2*gap + 2*wall
+let outer_w = board_w + 2*gap + 2*wall
+// board corner (-x,-y) in part coordinates; the board is centred in the case
+let bx = -board_l/2
+let by = -board_w/2
+let board_bot = floor_t + standoff
+let board_top = board_bot + board_t
+
+let hx1 = bx + 3.5
+let hx2 = bx + 3.5 + 58
+let hy1 = by + 3.5
+let hy2 = by + 3.5 + 49
+
+part case material PETG {
+  body    = rounded_box(outer_l, outer_w, h: height, r: corner_r)
+  cavity  = cut pocket(inset: wall, depth: height - floor_t, r: 1) on body.top
+  posts   = add cylinder(d: 6, h: standoff) on cavity.floor
+              at [{x: hx1, y: hy1}, {x: hx2, y: hy1}, {x: hx1, y: hy2}, {x: hx2, y: hy2}]
+  pilots  = cut hole(d: 2.15, depth: standoff + 1) on posts.top
+
+  // long edge (-y): USB-C power, 2x micro HDMI, audio
+  usb_c   = cut box(10, 4.5) on body.side(-y) at {x: bx + 3.5 + 7.7, z: board_top + 1.6} through wall
+  hdmi    = cut box(8, 4.5) on body.side(-y)
+              at [{x: bx + 26, z: board_top + 1.6}, {x: bx + 39.5, z: board_top + 1.6}] through wall
+  audio   = cut hole(d: 7) on body.side(-y) at {x: bx + 53.5, z: board_top + 3} through wall
+
+  // short edge (+x): 2 USB stacks and Ethernet, open up to the rim
+  usb_a   = cut box(15, 17) on body.side(+x)
+              at [{y: by + 9, z: board_top + 8.5}, {y: by + 27, z: board_top + 8.5}] through wall
+  eth     = cut box(17, 15) on body.side(+x) at {y: by + 45.75, z: board_top + 7.5} through wall
+
+  // short edge (-x): microSD card under the board
+  sd_slot = cut box(14, 4) on body.side(-x) at {y: by + 28, z: board_bot - 1} through wall
+
+  // ventilation slots in the floor, under the SoC
+  vents   = cut slot(30, 3) on body.bottom at grid(1, 5, 0, 7) through wall
+}
+
+check single_solid(case)

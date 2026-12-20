@@ -1,0 +1,21 @@
+design lamp_base "Lamp base: tapered cone with cord hole"
+
+// Needs: 90 mm bottom dia, 40 mm top dia, 60 mm tall, 10 mm cord hole through,
+// rounded top and bottom rims, stable (wide bottom), one solid.
+
+param d_bot = 90 in 60..120
+param d_top = 40 in 20..80
+param height = 60 in 30..100
+param cord_d = 10 in 6..16
+param rim_r = 4 in 1..8
+
+part base material PETG {
+  body = cone(d_bot, d_top, height)
+  cord = cut hole(d: cord_d) on body.top through
+  top_r = fillet edges(body.top, body) rim_r
+  bot_r = fillet edges(body.bottom, body) rim_r
+}
+
+check single_solid(base)
+check height(base) <= 60.01
+check min_wall(base) >= 1.6

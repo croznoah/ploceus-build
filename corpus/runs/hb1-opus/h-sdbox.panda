@@ -1,0 +1,41 @@
+design sd_box "Box with lid holding SD cards upright in individual slots"
+
+// Standard SD card: 32 x 24 x 2.1 mm
+param cards   = 6    in 2..12
+param card_w  = 24
+param card_h  = 32
+param card_t  = 2.1
+param fit     = 0.35 in 0.2..0.6     // clearance around each card
+param pitch   = 5    in 4..8         // slot spacing (divider = pitch - slot)
+param wall    = 2    in 1.6..3
+param lid_gap = 0.3  in 0.15..0.5    // lid skirt to neck clearance
+param grip    = 10   in 6..14        // how far cards stand proud of the box
+
+let slot_w  = card_w + 2*fit
+let slot_t  = card_t + 2*fit
+let span    = (cards - 1)*pitch + slot_t
+let neck_w  = slot_w + 2*2.5
+let neck_d  = span + 2*2.5
+let out_w   = neck_w + 2*(lid_gap + wall)
+let out_d   = neck_d + 2*(lid_gap + wall)
+let floor_t = 2
+let slot_depth = card_h - grip
+let total_h = slot_depth + floor_t
+let neck_h  = 8
+let base_h  = total_h - neck_h
+let lid_h   = total_h + grip + 1 - base_h + wall
+
+part box material PLA {
+  body  = rounded_box(out_w, out_d, h: base_h, r: 4.3)
+  neck  = add rounded_box(neck_w, neck_d, h: neck_h, r: 2) on body.top
+  slots = cut box(slot_w, slot_t, h: slot_depth) on neck.top at grid(1, cards, 1, pitch)
+  foot  = chamfer body.bottom.edges 0.6
+}
+
+part lid material PLA {
+  cap   = rounded_box(out_w, out_d, h: lid_h, r: 4.3) at {z: base_h}
+  hollow = shell cap.bottom wall
+  edge  = chamfer cap.top.edges 0.8
+}
+
+check single_solid(box, lid)

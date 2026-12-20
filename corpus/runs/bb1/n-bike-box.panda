@@ -1,0 +1,49 @@
+design bike_telemetry_box "Sensor box clamped on a 31.8 mm downtube, sliding door on top"
+// Requirements:
+// - holds ESP32 board 52x28, LiPo 600 mAh (~50x34x6.5), IMU board (~20x16x3)
+// - sits on a 31.8 mm tube (tube axis along y), strapped with velcro/zip ties through ear slots
+// - door slides out along +y (rails in the side walls) to swap the battery
+// - walls >= 1.6, door has clearance, prints as solid pieces
+
+param tube_d = 31.8
+param wall = 3
+param height = 32
+let cav_x = 56
+let cav_y = 52
+let out_x = cav_x + 2*wall
+let out_y = cav_y + 2*wall
+let floor_z = 9
+let tube_z = -10
+
+part tube reference {
+  t = cylinder(d: tube_d, h: 90) at {x: 0, y: -45, z: tube_z} along +y
+}
+
+part box material PETG {
+  body   = box(out_x, out_y, h: height)
+  cavity = cut pocket(inset: wall, depth: height - floor_z) on body.top
+  ears   = add box(88, 16, h: 4) at [{x: 0, y: 17, z: 0}, {x: 0, y: -17, z: 0}]
+  slots  = cut box(3, 12, h: 8) at [{x: -35, y: 17, z: -1}, {x: 35, y: 17, z: -1}, {x: -35, y: -17, z: -1}, {x: 35, y: -17, z: -1}]
+  cradle = cut cylinder(d: tube_d + 0.6, h: 70) at {x: 0, y: -35, z: tube_z} along +y
+  groove = cut box(cav_x + 2.4, 56, h: 3) at {x: 0, y: 2, z: 27.3}
+}
+
+part door material PETG {
+  plate = box(cav_x + 1.8, 58.8, h: 2.3) at {x: 0, y: 3.6, z: 27.65}
+  tab   = add box(20, 3, h: 5) at {x: 0, y: 31.5, z: 27.65}
+}
+
+part battery reference {
+  b = box(50, 34, h: 6.5) at {x: 0, y: -9, z: floor_z}
+}
+part esp reference {
+  e = box(52, 28, h: 6) at {x: 0, y: -12, z: floor_z + 6.5}
+}
+part imu reference {
+  i = box(20, 16, h: 3) at {x: 0, y: 16.5, z: floor_z}
+}
+
+check single_solid(box, door)
+check gap(door, box) >= 0.2
+check min_wall(box) >= 1.6
+check volume(box.cavity) >= 60 ml

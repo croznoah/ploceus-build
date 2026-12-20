@@ -1,0 +1,21 @@
+design control_knob "Control knob with domed top, grip ribs and D-shaft socket"
+
+param dia      = 30 in 20..50
+param side_h   = 14 in 8..30
+param dome_h   = 4  in 2..10
+param wall     = 1.5 in 1..3
+param rib_w    = 2  in 1..4
+param rib_out  = 1  in 0.5..3
+param shaft_d  = 6  in 3..10
+param flat_in  = 1.5 in 0.5..2.5
+param sock_dep = 12 in 6..16
+
+part knob material PLA {
+  body   = cylinder(d: dia, h: side_h)
+  top    = add dome(d: dia, h: dome_h) on body.top
+  walls  = shell body.bottom wall
+  boss   = add cylinder(d: shaft_d + 4, h: side_h + dome_h - wall/2) at {x: 0, y: 0, z: 0} along +z
+  socket = cut hole(d: shaft_d, depth: sock_dep) at {x: 0, y: 0, z: 0} along +z
+  flat   = add box(rib_w, shaft_d, sock_dep) at {x: shaft_d/2 - flat_in + rib_w/2, y: 0, z: 0} along +z
+  ribs   = add box(rib_w, side_h, rib_out) on body.side at around(12, z: side_h/2)
+}

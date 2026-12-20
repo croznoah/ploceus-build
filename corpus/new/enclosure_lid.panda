@@ -1,0 +1,19 @@
+design enclosure_lid "Electronics box with screw posts and a lid held by four M3 screws"
+param in_l  = 70 in 40..120
+param in_w  = 50 in 30..90
+param in_h  = 25 in 15..50
+param wall  = 2  in 1.6..3.5
+let out = size(in_l + 2 * wall, in_w + 2 * wall)
+
+part box material PETG {
+  body   = rounded_box(out, h: in_h + wall, r: 4)
+  cavity = cut pocket(inset: wall, depth: in_h, r: 2) on body.top
+  posts  = add cylinder(d: 7, h: in_h) on cavity.floor at corners(in_l - 8, in_w - 8)
+  pilot  = cut hole(M3 tap, depth: 10) on posts.top
+}
+part lid material PETG {
+  plate  = rounded_box(out, h: 2.5, r: 4) on box.body.top
+  screws = cut hole(M3 countersunk) on plate.top at corners(in_l - 8, in_w - 8) through
+}
+hardware M3x8 countersunk x4 at lid.screws
+check single_solid(box, lid)

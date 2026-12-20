@@ -1,0 +1,71 @@
+# The designs `panda corpus --sample` and `panda sweep-all --sample` build (the test suite's
+# CI-sized sample): fast designs from every source, and known failures so their refusals stay
+# as recorded. Names as in manifest.tsv.
+# A line marked `sweep` is also in `panda sweep-all --sample`.
+runs/asm1/a-drawer
+runs/b7/h-edit-organizer
+runs/big1/m-desk-system
+runs/ed4/e-ports
+runs/hb0-opus/h-mug
+runs/hb1-opus/h-soapdish  sweep
+runs/hb2-sonnet/h-funnel
+runs/hb3-sonnet/h-gears.2
+runs/hb4-sonnet-review/h-hook.2
+runs/hb6-opus/h-edit-bracket
+runs/ho-sonnet/o-doorstop
+runs/nb11/n-soap-dish
+runs/nb4/n-fidget
+runs/v1/fillet
+runs/v13-full/collar
+runs/v17-full/edit
+runs/v18-reg/manifold
+runs/v19-reg/plate  sweep
+runs/v20-reg/pinshaft
+runs/v6-outlines/flange
+new/bag_clip
+new/bearing_block
+new/bottle_opener
+new/cable_clip  sweep
+new/coaster  sweep
+new/corner_protector
+new/dice_box
+new/drawer_organizer  sweep
+new/enclosure_lid
+new/furniture_foot
+new/headphone_hook
+new/hinge_pin
+new/key_hook_rack
+new/lens_cap
+new/magnet_holder  sweep
+new/nema17_mount
+new/pencil_cup  sweep
+new/picture_hook
+new/pulley  sweep
+new/ruler  sweep
+new/soap_holder
+new/spray_nozzle
+new/tablet_stand
+new/toothbrush_holder
+new/washer_spacer  sweep
+examples/cantilever_hook
+examples/clamped_plate
+examples/column
+examples/designs/arc  sweep
+examples/designs/bridge
+examples/designs/fin
+refs/bracket
+refs/crosshole
+refs/edit
+physical/fits_04
+physical/fits_06
+physical/hinge_coupon
+physical/hook_load
+physical/overhangs
+physical/snap_coupon
+physical/snap_gentle
+new/text_label_near_edge
+runs/fi4/x-split-edit
+runs/hb1-opus/h-edit-organizer
+runs/hb1-sonnet/h-edit-organizer
+runs/hb2-opus/h-edit-enclosure
+runs/x5/x-hook

@@ -1,0 +1,13 @@
+design pen_cup "Pen cup module"
+use "../params.panda"
+// Needs: standard plug underneath, holds pens (d ~12) 60 mm deep, closed bottom
+
+part pen_cup material PETG {
+  body   = cylinder(d: 38, h: 70)
+  bore   = cut hole(d: 32, depth: 66) on body.top
+  foot   = add plug(d: plug_d, h: plug_h) on body.bottom
+  soft   = fillet body.top.edges 1
+}
+
+check single_solid(pen_cup)
+check min_wall(pen_cup) >= 1.6

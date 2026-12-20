@@ -1,0 +1,20 @@
+design shaft "Turned steel stepped shaft"
+
+// Requirements:
+// - d20 x 30 mm, then d12 x 25 mm (55 mm overall), axis along z
+// - 1 mm chamfer on both end edges
+// - d5 x 8 mm deep hole centred in the thin (top) end
+
+param d_big   = 20 in 10..40
+param l_big   = 30 in 10..60
+param d_small = 12 in 6..20
+param l_small = 25 in 10..60
+param hole_d  = 5  in 2..8
+param hole_depth = 8 in 2..20
+
+part shaft material Steel {
+  body   = revolve(polygon([0, 0], [d_big/2, 0], [d_big/2, l_big], [d_small/2, l_big], [d_small/2, l_big + l_small], [0, l_big + l_small]))
+  bore   = cut hole(d: hole_d, depth: hole_depth) on body.top
+  end_top = chamfer edges(body.top, body) 1
+  end_bot = chamfer edges(body.bottom, body) 1
+}

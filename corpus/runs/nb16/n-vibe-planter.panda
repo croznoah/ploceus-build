@@ -1,0 +1,36 @@
+design self_watering_herb_pot "Self-watering herb pot with wick and fill port"
+
+// Requirements:
+// - windowsill size: ~126 mm round, 120 mm tall, stable
+// - reservoir below the soil pot holds >= 350 ml; overflow hole sets max level below the soil
+// - wick (cotton cord) runs from the water up through the soil pot floor
+// - fill port in the flange reaches the reservoir gap, fits a watering can spout
+// - soil pot hangs from the reservoir rim by its flange; walls >= 1.6
+
+param res_d = 120 in 100..140
+param wall = 2.5 in 1.6..4
+param res_h = 120 in 90..150
+param pot_d = 96 in 80..105
+param overflow_z = 42 in 20..60
+
+part reservoir material PETG {
+  body = cylinder(d: res_d, h: res_h)
+  cavity = cut cylinder(d: res_d - 2*wall, h: res_h - 3) on body.top
+  overflow = cut hole(d: 4) on body.side at {angle: 90, z: overflow_z} through wall
+  soft = fillet body.bottom.edges 3
+}
+
+part pot material PETG {
+  flange = cylinder(d: res_d + 6, h: 3) at {x: 0, y: 0, z: res_h}
+  shellpot = add cylinder(d: pot_d, h: 70) on flange.bottom
+  cavity = cut cylinder(d: pot_d - 2*wall, h: 70) on flange.top
+  wick = add cylinder(d: 14, h: 45) at {x: 0, y: 0, z: 8}
+  wick_hole = cut cylinder(d: 8, h: 60) at {x: 0, y: 0, z: 8}
+  fill = cut hole(d: 9) on flange.top at {x: 54} through
+}
+
+check single_solid(reservoir)
+check single_solid(pot)
+check volume(reservoir.cavity) >= 350 ml
+check min_wall(reservoir) >= 1.6
+check height(reservoir) <= 130

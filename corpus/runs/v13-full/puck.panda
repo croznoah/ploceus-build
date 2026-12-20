@@ -1,0 +1,11 @@
+design soap_bar "40 x 30 x 20 mm block with all edges rounded"
+
+param length = 40 in 10..100
+param width  = 30 in 10..100
+param height = 20 in 10..60
+param radius = 3  in 0.5..8
+
+part bar material PETG {
+  body  = box(length, width, h: height)
+  round = fillet body.edges radius
+}

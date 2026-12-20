@@ -1,0 +1,14 @@
+design mounting_rail "Mounting rail 120 x 20 x 6 with lip and notches"
+
+param len = 120 in 80..200
+param lip_t = 4 in 2..8
+param lip_h = 8 in 4..20
+param notch_l = 8 in 4..12
+param notch_d = 3 in 1..6
+
+part rail material PETG {
+  bar     = box(len, 20, h: 6)
+  holes   = cut hole(M4 clearance) on bar.top at row(6, 20) through
+  lip     = add box(len, lip_t, h: lip_h) on bar.top at {y: 10 - lip_t/2}
+  notches = cut box(notch_l, lip_t + 2, h: notch_d) on lip.top at [{x: -40}, {x: 0}, {x: 40}]
+}

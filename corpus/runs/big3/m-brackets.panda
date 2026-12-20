@@ -1,0 +1,30 @@
+design shelf_brackets "Wall shelf brackets for 100, 150, 200 mm shelves"
+// Needs: same 2x M4 countersunk screws 40 mm apart (horizontal) on every size;
+// diagonal brace each; screw heads reachable from the front (brace is a narrow centre rib,
+// holes at x=+-20 from centre clear of it); 5 mm plate/arm; one solid.
+// Wall plate y 0..5 (back against the wall at y=0), arm on top z 65..70 reaching out +y by the shelf depth.
+// Shown side by side 80 mm apart (centres x = 0, 80, 160).
+
+param w = 60
+param t = 5
+param hh = 70
+
+part b100 material PETG {
+  body  = polygon([0, 0], [t, 0], [t, hh - t], [100, hh - t], [100, hh], [0, hh], h: w) at {x: -30, y: 0, z: 0} along +x
+  brace = add polygon([t, 8], [t, 28], [72, hh - t + 1], [92, hh - t + 1], h: 8) at {x: -4, y: 0, z: 0} along +x
+  screws = cut hole(M4 countersunk) on body.side(2) at [{x: -20, z: 35}, {x: 20, z: 35}] through wall
+}
+
+part b150 material PETG {
+  body  = polygon([0, 0], [t, 0], [t, hh - t], [150, hh - t], [150, hh], [0, hh], h: w) at {x: 50, y: 0, z: 0} along +x
+  brace = add polygon([t, 8], [t, 28], [112, hh - t + 1], [142, hh - t + 1], h: 8) at {x: 76, y: 0, z: 0} along +x
+  screws = cut hole(M4 countersunk) on body.side(2) at [{x: 60, z: 35}, {x: 100, z: 35}] through wall
+}
+
+part b200 material PETG {
+  body  = polygon([0, 0], [t, 0], [t, hh - t], [200, hh - t], [200, hh], [0, hh], h: w) at {x: 130, y: 0, z: 0} along +x
+  brace = add polygon([t, 8], [t, 28], [152, hh - t + 1], [192, hh - t + 1], h: 8) at {x: 156, y: 0, z: 0} along +x
+  screws = cut hole(M4 countersunk) on body.side(2) at [{x: 140, z: 35}, {x: 180, z: 35}] through wall
+}
+
+check single_solid(b100, b150, b200)

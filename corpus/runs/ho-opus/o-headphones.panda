@@ -1,0 +1,34 @@
+// Requirements
+// - Hangs one pair of over-ear headphones by the headband; headband runs left-right (x) over the saddle.
+// - Saddle: rounded (cylinder) so the headband padding is not creased; 100 mm long, d 44 mm,
+//   wider than a typical 30-45 mm headband so it sits fully on it.
+// - Height: large over-ear headphones hang ~200-215 mm from headband inside to cup bottom;
+//   saddle top at 250 mm leaves ~35 mm clearance above the base. 250 mm also fits most printers' z.
+// - Column between the ear cups: 30 x 30 mm, well under the ~140 mm gap between cups.
+// - Stable: 150 x 120 x 10 mm base under the hanging load (load sits over the centre).
+// - Four 1.5 mm recesses under the base for 10 mm adhesive rubber bumpers (desk grip, no scratches).
+// - One solid; rounded edges everywhere a hand or headband touches.
+
+design headphone_stand "Desk stand for over-ear headphones"
+
+param height    = 250 in 200..300   // top of the saddle above the desk
+param base_w    = 150 in 120..200
+param base_d    = 120 in 100..160
+param base_t    = 10  in 6..15
+param column    = 30  in 20..40
+param saddle_d  = 44  in 30..60
+param saddle_l  = 100 in 70..140
+
+let saddle_z = height - saddle_d / 2
+
+part stand material PETG {
+  base    = rounded_box(size(base_w, base_d), h: base_t, r: 12)
+  col     = add box(column, column, h: saddle_z - base_t) on base.top
+  saddle  = add cylinder(d: saddle_d, h: saddle_l) at {x: -saddle_l / 2, y: 0, z: saddle_z} along +x
+  col_v   = fillet col.edges(along: z) 5
+  base_r  = fillet base.top.edges 3
+  ends    = fillet [saddle.top.edges, saddle.bottom.edges] 4
+  feet    = cut hole(d: 10.5, depth: 1.5) on base.bottom at corners(base_w - 30, base_d - 30)
+}
+
+check single_solid(stand)

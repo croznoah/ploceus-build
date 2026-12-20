@@ -1,0 +1,17 @@
+design napkin_ring "Napkin ring, 38 mm bore, flat base"
+// Shape: a plain round band whose bottom is trimmed flat so it rests without rolling.
+// Cloth 36 mm + 1 mm radial clearance -> bore 38; wall 3.5; length 24 along y.
+param bore = 38
+param wall = 3.5
+param len = 24
+let od = bore + 2*wall
+part ring material PETG {
+  band = tube(od: od, id: bore, h: len) at {x: 0, y: -12, z: od/2 - 1.5} along +y
+  flat = intersect box(x: 80, y: 40, z: 80) at {x: 0, y: 0, z: 0}
+}
+check single_solid(ring)
+check width(ring) <= 46
+part cloth reference {
+  roll = cylinder(d: 36, h: 60) at {x: 0, y: -30, z: 21} along +y
+}
+check height(ring) <= 46

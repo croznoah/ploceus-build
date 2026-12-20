@@ -1,0 +1,22 @@
+design desk_organizer "Desk organizer: sticky notes, pens, cables, AirPods case"
+
+// Needs: sticky-note pad 76x76 (pocket 80x80), pens (slot 80x35, deep),
+// cables/chargers (70x28 pocket), AirPods Pro case ~61x45x22 (pocket 66x50).
+// Walls >= 3 mm, floors 4 mm, one printable solid, soft edges, stands flat.
+
+param len = 180 in 150..220
+param dep = 130 in 110..160
+param ht  = 60 in 50..80
+
+part org material PETG {
+  body    = rounded_box(size(len, dep), h: ht, r: 6)
+  notes   = cut box(80, 80, depth: ht - 4) on body.top at {x: -42, y: 0}
+  pens    = cut box(80, 35, depth: ht - 4) on body.top at {x: 42, y: 43}
+  cables  = cut box(70, 28, depth: ht - 18) on body.top at {x: 42, y: 5.5}
+  airpods = cut box(66, 50, depth: 30) on body.top at {x: 42, y: -37}
+  soft    = fillet outside 1.5
+}
+
+check min_wall(org) >= 1.6
+check single_solid(org)
+check volume(org.notes) >= 250 ml

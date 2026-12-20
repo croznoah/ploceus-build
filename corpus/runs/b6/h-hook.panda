@@ -1,0 +1,15 @@
+// Wall hook for a backpack, two M4 countersunk screws into the wall.
+// - plate 30x90x8, wall side at y=-4; screws above and below the arm, clear for a driver
+// - arm 55 mm out, 14 mm thick, 20 wide; upturned lip so straps stay on
+// - walls >= 8 mm for load (~10 kg)
+design wall_hook "Backpack wall hook"
+
+param plate_h = 90 in 70..120
+param arm_len = 55 in 40..80
+
+part hook material PETG {
+  body   = box(30, 8, h: plate_h)
+  arm    = add box(20, 14, h: arm_len) on body.side(+y) at {z: 37}
+  lip    = add box(20, 14, h: 22) on arm.side(+z) at {y: 4 + arm_len - 7}
+  screws = cut hole(M4 countersunk) on body.side(+y) at [{z: 12}, {z: plate_h - 12}] through
+}

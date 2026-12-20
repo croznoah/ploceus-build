@@ -1,0 +1,12 @@
+design pencil_cup "Hexagonal pencil cup"
+// Needs: hexagonal outside, open top, holds pencils (~8 mm dia, up to 190 mm long, stands ~100 mm tall),
+// 76 mm across flats, walls >= 1.6 mm (3 mm), solid floor, flat base so it stands stable, one solid.
+
+param wall = 3 in 1.6..6
+param h = 100 in 60..150
+let R = 43.88   // circumradius for 76 mm across flats
+
+part cup material PETG {
+  body = polygon([R, 0], [R/2, 38], [-R/2, 38], [-R, 0], [-R/2, -38], [R/2, -38], h: h)
+  walls = shell body.top wall
+}

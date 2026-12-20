@@ -1,0 +1,24 @@
+design sail_finial "Windswept sail finial for a trophy top"
+// Shape: one curved sail blade bellying forward and whipping back to a high tip, rising from a low oval plinth.
+// Needs: 65 mm overall height; flat underside to glue/screw on later (no fasteners modelled);
+// asymmetric silhouette from the front; one printable solid; blade thick enough to survive handling (>= 3.5 mm).
+
+param height = 65
+param blade_t = 4 in 3..6
+param base_h = 5
+
+part finial material PETG {
+  base  = rounded_box(size(32, 14), h: base_h, r: 6) at {x: 2, y: 0, z: 0}
+  // front view outline (x, z): foot along the plinth, luff bowing forward, leech hollowed and swept back to the tip
+  sail  = add polygon([-10, 2], [15, 2],
+                      spline([9, 18], [12, 40], [19, 56]),
+                      [21, height],
+                      spline([10, 52], [-2, 38], [-9, 18]),
+                      h: blade_t) at {x: 0, y: -blade_t/2, z: 0} along +y
+  base_r = fillet edges(base.top, base) 0.8
+}
+
+check single_solid(finial)
+check height(finial) == 65
+check min_wall(finial) >= 1.6
+check looks("a windswept sail: blade leaning and curving to one side, tip off-centre over a small flat plinth", seen: "front: blade with a convex forward-bowing leading edge and a hollowed trailing edge, sweeping right to a sharp tip at x 21, well off the plinth centre; side: thin 4 mm upright blade on a wider low plinth with a flat underside; iso: reads as a wind-filled sail fin")

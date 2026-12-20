@@ -1,0 +1,25 @@
+design standoff "M3 standoffs in three heights"
+
+// Requirements: hex standoff, 7 mm across flats (wrench grip), M3 clearance bore through, heights 10, 15, 25 mm.
+// Three separate parts, spaced 12 mm apart along x so they do not overlap.
+
+param h_short  = 10 in 5..40
+param h_medium = 15 in 5..40
+param h_tall   = 25 in 5..40
+
+part standoff_10 material PETG {
+  body = hex(af: 7, h: h_short) at {x: -12, y: 0, z: 0}
+  bore = cut hole(M3 clearance) on body.top through
+}
+
+part standoff_15 material PETG {
+  body = hex(af: 7, h: h_medium) at {x: 0, y: 0, z: 0}
+  bore = cut hole(M3 clearance) on body.top through
+}
+
+part standoff_25 material PETG {
+  body = hex(af: 7, h: h_tall) at {x: 12, y: 0, z: 0}
+  bore = cut hole(M3 clearance) on body.top through
+}
+
+check single_solid(standoff_10, standoff_15, standoff_25)

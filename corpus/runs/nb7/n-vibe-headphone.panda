@@ -1,0 +1,19 @@
+design headphone_stand "Leaning-blade headphone stand with oval base"
+
+// Needs: headband rests on a rounded crest ~45 mm deep (headband width ~40);
+// cups hang either side of a slim blade with free air below the crest;
+// stable: wide oval base, blade leans back over the base; prints as one solid;
+// distinctive: swept-back blade with round crest; soft edges.
+
+param blade_t = 24 in 16..40
+param height = 250 in 200..300
+
+part stand material PETG {
+  base  = rounded_box(size(150, 110), h: 10, r: 40)
+  blade = add polygon([-30, 0], [30, 0], [50, 120], [45, height - 10, 20], [10, height, 22], [-5, height - 10, 12], [-10, 120], h: blade_t) at {x: blade_t/2, y: 0, z: 9} along -x
+  ports = cut cylinder(d: 26, h: 10) on blade.top at [{y: 15, z: 90}, {y: 20, z: 150}] through
+  soft  =fillet outside 1.5
+}
+
+check single_solid(stand)
+check height(stand) <= 270

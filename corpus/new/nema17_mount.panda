@@ -1,0 +1,15 @@
+design nema17_mount "NEMA 17 motor mount plate with an upright flange"
+param t  = 5  in 4..8
+param h  = 50 in 45..70
+
+part motor reference {
+  m = std.nema17() at {x: 0, y: 0, z: 30} along -y
+}
+part mount material PETG {
+  base   = box(70, 40, h: t)
+  face   = add box(50, t, h: h) at {x: 0, y: t / 2, z: t}
+  pilot  = cut hole(d: 22.5) on face.side(+y) at {x: 0, z: 30} through
+  bolts  = cut hole(M3 clearance) on face.side(+y) at [{x: -15.5, z: 14.5}, {x: 15.5, z: 14.5}, {x: -15.5, z: 45.5}, {x: 15.5, z: 45.5}] through
+  slots  = cut slot(10, 4.5, depth: t) on base.top at [{x: -27, y: -10}, {x: 27, y: -10}] through
+}
+check single_solid(mount)

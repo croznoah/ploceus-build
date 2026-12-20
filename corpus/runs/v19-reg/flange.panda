@@ -1,0 +1,22 @@
+design flange "Round flange with hub, bore and 6 bolt holes"
+
+// Requirements:
+// - disc d80 x 8 thick; hub d30 x 15 above disc, centred
+// - bore d16 through hub and disc
+// - 6x M6 clearance holes evenly on 60 mm bolt circle (outside hub + fillet, 2 mm+ from the rim)
+// - 3 mm fillet where hub meets disc
+
+param disc_d = 80 in 60..120
+param disc_t = 8 in 4..15
+param hub_d = 30 in 20..50
+param hub_h = 15 in 5..40
+param bore_d = 16 in 6..25
+param bolt_circle = 60 in 40..100
+
+part flange material PETG {
+  disc  = cylinder(d: disc_d, h: disc_t)
+  hub   = add cylinder(d: hub_d, h: hub_h) on disc.top
+  bore  = cut hole(d: bore_d) on hub.top through
+  bolts = cut hole(M6 clearance) on disc.top at circle(6, d: bolt_circle) through
+  root  = fillet hub.bottom.edges 3
+}

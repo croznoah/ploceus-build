@@ -1,0 +1,21 @@
+design hook_load "Hook coupon: an 80 mm arm out of a wall plate, 5 N (510 g) hung at its lip"
+// Print lying as given (-z down, the arm along the layers, support under the arm), PLA. Clamp the plate
+// to a table edge so the arm sticks out level. Hang 510 g (5 N) on the lip.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA }
+
+part hook print: -z {
+  plate = box(4, 30, h: 30)
+  arm   = add box(10, 4, h: 80) on plate.side(+x) at {z: 15}
+  lip   = add box(10, 3, h: 6) on arm.side(+z) at {x: 82.5}
+}
+
+fixed hook.plate.side(-x)
+load 5 N at hook.arm.top toward -z
+
+// test: measure how far the lip drops when the 510 g goes on (calipers or a ruler against a fixed edge), in mm
+check deflection(hook, at: hook.arm.top) <= 8 mm
+// test: leave the weight on: pass = nothing cracks or yields (it springs back when unloaded)
+check safety_factor(hook) >= 2
+// test: leave the weight hanging for a week, then measure the drop again (mm); scale the prediction to a year with care
+check creep(hook, for: 1 year) <= 15 mm

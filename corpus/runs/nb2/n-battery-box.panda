@@ -1,0 +1,23 @@
+design aa_box "Box for 4 AA cells with sliding lid"
+// Needs: 4 AA (14.5 x 50.5) side by side; lid slides in along grooves from +y; small wire hole.
+// Cavity 60 x 52 (cells 58.3 x 50.5), cells top at z 16.5, lid at z 17..19 in grooves z 16.8..19.2.
+// Cells are spaced 14.6 so the reference cylinders do not touch.
+
+part cells reference {
+  c = cylinder(d: 14.5, h: 50.5) at [{x: -21.9, y: -25.25, z: 9.25}, {x: -7.3, y: -25.25, z: 9.25}, {x: 7.3, y: -25.25, z: 9.25}, {x: 21.9, y: -25.25, z: 9.25}] along +y
+}
+
+part box material PETG {
+  body    = box(66, 58, h: 21)
+  cavity  = cut pocket(inset: 3, depth: 19) on body.top
+  grooves = cut box(62.4, 55, h: 2.4) at {x: 0, y: 1.5, z: 16.8}
+  wire    = cut hole(d: 4) on body.side(-y) at {x: 0, z: 9} through wall
+}
+
+part lid material PETG {
+  plate = box(61.8, 54.7, h: 2) at {x: 0, y: 1.65, z: 17}
+}
+
+check single_solid(box, lid)
+check min_wall(box) >= 1.6
+check gap(lid, box) >= 0.2

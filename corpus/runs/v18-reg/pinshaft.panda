@@ -1,0 +1,15 @@
+design pin_shaft "10 mm shaft with cross hole and D-flat"
+
+param shaft_d   = 10 in 6..20
+param shaft_l   = 60 in 30..120
+param cross_d   = 3  in 1..5
+param cross_off = 5  in 3..15      // cross hole below top end
+param flat_depth = 1 in 0.2..3
+param flat_len  = 20 in 5..40
+param flat_mid  = 20 in 10..50     // flat centre above bottom
+
+part shaft material Steel {
+  body  = cylinder(d: shaft_d, h: shaft_l)
+  cross = cut hole(d: cross_d) at {y: 0, z: shaft_l - cross_off} along +x through
+  dflat = cut box(shaft_d + 2, 4, flat_len) at {x: 0, y: shaft_d/2 - flat_depth + 2, z: flat_mid - flat_len/2}
+}

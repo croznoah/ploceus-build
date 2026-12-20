@@ -1,0 +1,63 @@
+design tea_mug "Tea mug, about 350 ml"
+
+// Requirements
+// - holds about 350 ml of tea filled to ~15 mm below the rim (room to carry without spilling)
+//   inner d 78: 350 ml needs pi*39^2*h = 350000 -> h = 73 mm; inner depth 90 -> ~430 ml to the brim
+// - wall 3.5 mm, floor 5 mm: sturdy, food-safe ceramic or thick print
+// - stands flat on a wide base (85 mm) - stable, centre of mass low
+// - handle on +x, opening fits three adult fingers: 3 x ~20 mm wide + room = 66 mm tall,
+//   30 mm deep (>= 25 mm finger gap), centred on the mug's height
+// - rounded rim and handle edges for lips and hands
+// - one solid
+// - lid: 85 mm disc resting on the rim, 6 mm lip inside the bore with 0.5 mm clearance a side
+//   so it cannot slide off; mushroom knob (d22 cap on a d10 stem, 8 mm under the cap to pinch);
+//   3 mm steam vent; lid clear of the handle (top arm ends 4.5 mm below the rim)
+
+param inner_d = 78 in 60..95
+param depth   = 90 in 60..120
+param wall    = 3.5 in 2..6
+param floor_t = 5 in 3..8
+param gap     = 30 in 25..40      // finger room between mug and grip
+param finger_h = 66 in 45..75     // height of the handle opening (three fingers)
+param grip_w  = 14 in 10..20      // handle width (along y)
+param grip_t  = 10 in 7..14       // handle bar thickness
+param lid_t   = 3 in 2..5         // lid disc thickness
+param lid_gap = 0.5 in 0.2..1     // clearance per side between the lid's lip and the mug's bore
+param lip_h   = 6 in 3..10        // locating lip that drops into the mug
+param knob_d  = 22 in 16..30      // knob cap diameter
+
+let outer_d = inner_d + 2*wall
+let height  = depth + floor_t
+let ro      = outer_d / 2
+let grip_x  = ro + gap            // inner face of the grip bar
+let arm_l   = grip_x + grip_t - (inner_d/2 + 1)
+let top_z   = height/2 + finger_h/2 + grip_t/2   // arm centre lines
+let bot_z   = height/2 - finger_h/2 - grip_t/2
+
+require top_z + grip_t/2 <= height - 3   // top arm stays below the rim
+require bot_z - grip_t/2 >= 3            // bottom arm stays above the table
+
+part mug material ceramic {
+  body   = cylinder(d: outer_d, h: height)
+  arm_up = add box(grip_w, grip_t, h: arm_l) at {x: inner_d/2 + 1, y: 0, z: top_z} along +x
+  arm_lo = add box(grip_w, grip_t, h: arm_l) at {x: inner_d/2 + 1, y: 0, z: bot_z} along +x
+  grip   = add box(grip_t, grip_w, h: top_z - bot_z + grip_t) at {x: grip_x + grip_t/2, y: 0, z: bot_z - grip_t/2}
+  cavity = cut pocket(inset: wall, depth: depth, r: 6) on body.top
+  rim    = fillet body.top.edges 1.5
+  foot   = fillet body.bottom.edges 2
+  arms_r = fillet arm_up.edges(along: x) 3     // all 8 long edges of both arms
+  grip_o = fillet grip.side(+x).edges 3
+  grip_i = fillet grip.side(-x).edges(along: z) 3
+}
+
+part lid material ceramic {
+  plate  = cylinder(d: outer_d, h: lid_t) at {x: 0, y: 0, z: height}   // rests on the rim
+  lip    = add tube(od: inner_d - 2*lid_gap, wall: 2, h: lip_h) on plate.bottom
+  edge_r = fillet plate.top.edges 1.5
+  stem   = add cylinder(d: 10, h: 8) on plate.top
+  knob   = add cylinder(d: knob_d, h: 7) on stem.top
+  knob_r = fillet knob.top.edges 2
+  vent   = cut hole(d: 3) on plate.top at {x: -25} through          // lets steam out, away from the handle
+}
+
+check single_solid(mug, lid)

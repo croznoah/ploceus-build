@@ -1,0 +1,7 @@
+design vase "150 mm vase, bulging middle, narrow neck, 2 mm walls, closed bottom"
+// Needs: 150 tall, belly wider than base and neck, open top, closed bottom, 2 mm walls, stands flat.
+
+part vase material PETG {
+  body = revolve(polygon([0, 0], [30, 0], [50, 50, 25], [20, 115, 20], [24, 150], [0, 150]))
+  wall = shell body.top 2
+}

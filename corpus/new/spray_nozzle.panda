@@ -1,0 +1,12 @@
+design spray_nozzle "Garden hose nozzle body: a tapered bore and a hex for a spanner"
+param d_in  = 16 in 12..20
+param d_out = 4  in 2..8
+param l     = 50 in 35..80
+
+part nozzle material PETG {
+  hexb  = hex(af: d_in + 8, h: 12)
+  body  = add cone(d1: d_in + 6, d2: d_out + 4, h: l) on hexb.top
+  inlet = cut hole(d: d_in, depth: 12) on hexb.bottom
+  bore  = cut cone(d1: d_in, d2: d_out, h: l) at {x: 0, y: 0, z: 12}
+}
+check single_solid(nozzle)

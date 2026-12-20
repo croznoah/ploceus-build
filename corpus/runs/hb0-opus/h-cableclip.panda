@@ -1,0 +1,22 @@
+design usb_cable_clip "Under-desk clip holding three USB cables side by side, fixed with tape"
+
+param cable_d = 4.5 in 3..7      // USB cable diameter (channel is this size)
+param mouth   = 3.6 in 2..6      // snap-in opening, narrower than the cable
+param pitch   = 14  in 9..25     // cable spacing
+param clip_l  = 16  in 8..30     // length along the cables
+param base_t  = 3   in 2..5      // tape pad thickness
+param roof    = 2   in 1.2..4    // material over each channel
+
+let ch_z    = base_t + 1.5 + cable_d/2           // channel centre height
+let block_h = 1.5 + cable_d + roof               // ridge height above base
+let cables  = [{x: -pitch}, {x: 0}, {x: pitch}]
+
+part clip material PETG {
+  base     = rounded_plate(3*pitch + 10, clip_l + 10, t: base_t, r: 4)   // flat side (bottom) takes the tape
+  ridge    = add box(3*pitch, clip_l, h: block_h) on base.top
+  channels = cut hole(d: cable_d) at [{x: -pitch, y: -clip_l, z: ch_z}, {x: 0, y: -clip_l, z: ch_z}, {x: pitch, y: -clip_l, z: ch_z}] along +y through
+  mouths   = cut box(mouth, clip_l, h: block_h + base_t - ch_z) on ridge.top at cables
+  ridge_r  = fillet ridge.top.edges 1
+}
+
+check single_solid(clip)

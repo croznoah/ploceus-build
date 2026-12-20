@@ -1,0 +1,32 @@
+design napkin_ring "Napkin ring with a flat foot"
+// Shape: a thick round band lying on its side, its bottom sliced flat so it sits still.
+// Use: a rolled 36 mm napkin slides straight through along y; ring rests on the table on its flat.
+// - bore = 36 + 2*1 mm = 38 mm, straight through, 24 mm long along the opening
+// - flat at the bottom, wide enough to resist rolling; wall >= 3 mm everywhere
+// - one solid, prints on the flat
+
+param cloth_d = 36 in 20..60
+param clear   = 1  in 0.5..3
+param length  = 24 in 10..60
+param wall    = 5  in 3..8
+param flat_drop = 2 in 1..4      // how much of the round is sliced off for the foot
+
+let bore_d = cloth_d + 2*clear
+let od = bore_d + 2*wall
+let cz = od/2 - flat_drop        // axis height above the table
+
+part cloth reference {
+  roll = cylinder(d: cloth_d, h: 60) at {x: 0, y: -30, z: cz} along +y
+}
+
+part ring material PLA {
+  band = cylinder(d: od, h: length) at {x: 0, y: -length/2, z: cz} along +y
+  bore = cut cylinder(d: bore_d, h: length + 2) at {x: 0, y: -length/2 - 1, z: cz} along +y
+  foot = cut box(x: od + 10, y: length + 10, z: 10) at {x: 0, y: 0, z: -10}
+  soft = fillet outside 1
+}
+
+check single_solid(ring)
+check gap(ring, cloth) >= 0.9
+check width(ring.foot) >= 16      // the flat it stands on, wide enough not to roll
+check height(ring) <= od

@@ -1,0 +1,34 @@
+design pi4_case_bottom "Bottom half of a Raspberry Pi 4 case"
+// Needs: Pi 4 board 85x56x1.6 with 4 holes (58x49 pattern, 3.5 from edges, d2.7) on standoffs;
+// openings: right end (+x): ethernet, 2x USB-A; front (-y) edge: USB-C, 2x micro HDMI, audio;
+// walls 2 mm, 0.5 mm clearance around board, one solid, standoffs 4 mm, M2.5 pilots.
+param wall = 2 in 1.6..4
+param floor = 2
+param standoff = 4
+param clr = 0.5
+let pcb_z = floor + standoff
+let top_z = pcb_z + 1.6
+
+part pi reference {
+  pcb   = plate(85, 56, t: 1.6) at {x: 0, y: 0, z: pcb_z}
+  holes = cut hole(d: 2.7) on pcb.top at [{x: -39, y: -24.5}, {x: 19, y: -24.5}, {x: -39, y: 24.5}, {x: 19, y: 24.5}] through
+  eth   = add box(21, 16, 13.5) on pcb.top at {x: 32, y: 17.75}
+  usb   = add box(17, 14.5, 16) on pcb.top at [{x: 33.5, y: -1}, {x: 33.5, y: -19}]
+  usbc  = add box(9, 7.5, 3.3) on pcb.top at {x: -31.3, y: -24.5}
+  hdmi  = add box(7, 7, 3.5) on pcb.top at [{x: -16.5, y: -24.5}, {x: -3, y: -24.5}]
+  audio = add box(7, 15, 6) on pcb.top at {x: 11, y: -20.5}
+}
+
+part case material PETG {
+  body   = rounded_box(85 + 2*clr + 2*wall, 56 + 2*clr + 2*wall, h: 18, r: 3)
+  cavity = cut pocket(inset: wall, depth: 18 - floor, r: 1) on body.top
+  posts  = add cylinder(d: 6, h: standoff) on cavity.floor at pi.holes
+  pilots = cut hole(d: 2.05, depth: standoff + 1) on posts.top
+  eth_o  = cut box(16.5, 20, 3) on body.side(+x) at {y: 17.75, z: top_z + 10} through wall
+  usb_o  = cut box(15, 20, 3) on body.side(+x) at [{y: -1, z: top_z + 10}, {y: -19, z: top_z + 10}] through wall
+  usbc_o = cut slot(10, 4) on body.side(-y) at {x: -31.3, z: top_z + 1.7} through wall
+  hdmi_o = cut slot(8, 4.5) on body.side(-y) at [{x: -16.5, z: top_z + 1.8}, {x: -3, z: top_z + 1.8}] through wall
+  audio_o = cut slot(8, 8) on body.side(-y) at {x: 11, z: top_z + 3} through wall
+}
+
+check single_solid(case)

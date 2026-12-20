@@ -1,0 +1,12 @@
+design board_enclosures "Family of two screw-lid enclosures: 100x70 (M3) and 65x45 (M2.5) boards"
+use "params.panda"
+
+include "parts/board1.panda"
+include "parts/box1.panda"
+include "parts/lid1.panda"
+include "parts/board2.panda"
+include "parts/box2.panda"
+include "parts/lid2.panda"
+check single_solid(box1, lid1, box2, lid2)
+check gap(board1, box1) >= 0
+check gap(board2, box2) >= 0

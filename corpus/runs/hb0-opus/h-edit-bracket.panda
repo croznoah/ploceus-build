@@ -1,0 +1,17 @@
+design bracket "L bracket, stiffened with thicker legs and three gussets"
+
+param t      = 4  in 3..6     // base and wall thickness (was 3)
+param gusset = 3  in 2..5     // gusset rib thickness
+param g_leg  = 18 in 10..22   // gusset leg length along base and up the wall
+param wall_pitch = 30 in 20..40   // spacing of the two wall holes
+
+part bracket {
+  base = box(50, 30, h: t)
+  wall = add box(50, t, h: 30 - t) on base.top at {y: 15 - t/2}
+  ribs = add polygon([0, 0], [-g_leg, 0], [0, g_leg], h: gusset)
+           at [{x: -25, y: 15 - t, z: t}, {x: -gusset/2, y: 15 - t, z: t}, {x: 25 - gusset, y: 15 - t, z: t}] along +x
+  bh   = cut hole(M5 clearance) on base.top at [{x: -10, y: -2}, {x: 10, y: -2}] through
+  wh   = cut hole(M5 clearance) on wall.side(-y) at [{x: -wall_pitch/2, z: 20}, {x: wall_pitch/2, z: 20}] through wall
+}
+
+check single_solid(bracket)

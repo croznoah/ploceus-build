@@ -1,0 +1,8 @@
+// Requirements: hexagonal outside, open top, holds pencils (d~8) and pens,
+// walls >= 1.6 mm, solid floor, flat base, one solid.
+design pencil_cup "Pencil cup with hexagonal outside"
+
+part cup material PETG {
+  body = polygon([40, 0, 2], [20, 34.641, 2], [-20, 34.641, 2], [-40, 0, 2], [-20, -34.641, 2], [20, -34.641, 2], h: 100)
+  hollow = shell body.top 4
+}

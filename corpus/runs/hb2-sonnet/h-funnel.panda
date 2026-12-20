@@ -1,0 +1,10 @@
+design funnel "Funnel for filling a water bottle (fits 28 mm PET neck)"
+
+param spout_d = 20 in 12..24
+param top_d   = 80 in 50..120
+param wall    = 1.5 in 1..3
+
+part funnel material PP {
+  body  = revolve(polygon([0, 0], [spout_d/2, 0], [spout_d/2, 30], [top_d/2, 60], [top_d/2, 70], [0, 70]))
+  walls = shell body.top, body.bottom wall
+}

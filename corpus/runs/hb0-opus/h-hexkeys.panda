@@ -1,0 +1,45 @@
+design hex_key_stand "Desk stand holding metric hex keys 1.5-10 mm upright"
+
+param pitch = 15  in 13..25     // spacing between sockets
+param depth = 25  in 12..40     // socket depth
+param fit   = 0.3 in 0.1..0.6   // clearance across flats
+param h     = 32  in 20..50     // block height
+param d     = 30  in 20..50     // block depth (y)
+
+let w  = 9 * pitch + 10
+let k  = 0.57735                // 1/sqrt(3): circumradius per mm across flats
+
+part stand material PLA {
+  body = rounded_box(w, d, h, r: 4)
+  top_r = fillet body.top.edges 2
+
+  s1_5 = cut polygon([(1.5+fit)*k, 0], [(1.5+fit)*k/2, (1.5+fit)/2], [-(1.5+fit)*k/2, (1.5+fit)/2],
+                     [-(1.5+fit)*k, 0], [-(1.5+fit)*k/2, -(1.5+fit)/2], [(1.5+fit)*k/2, -(1.5+fit)/2], h: depth)
+           on body.top at {x: -4*pitch}
+  s2   = cut polygon([(2+fit)*k, 0], [(2+fit)*k/2, (2+fit)/2], [-(2+fit)*k/2, (2+fit)/2],
+                     [-(2+fit)*k, 0], [-(2+fit)*k/2, -(2+fit)/2], [(2+fit)*k/2, -(2+fit)/2], h: depth)
+           on body.top at {x: -3*pitch}
+  s2_5 = cut polygon([(2.5+fit)*k, 0], [(2.5+fit)*k/2, (2.5+fit)/2], [-(2.5+fit)*k/2, (2.5+fit)/2],
+                     [-(2.5+fit)*k, 0], [-(2.5+fit)*k/2, -(2.5+fit)/2], [(2.5+fit)*k/2, -(2.5+fit)/2], h: depth)
+           on body.top at {x: -2*pitch}
+  s3   = cut polygon([(3+fit)*k, 0], [(3+fit)*k/2, (3+fit)/2], [-(3+fit)*k/2, (3+fit)/2],
+                     [-(3+fit)*k, 0], [-(3+fit)*k/2, -(3+fit)/2], [(3+fit)*k/2, -(3+fit)/2], h: depth)
+           on body.top at {x: -1*pitch}
+  s4   = cut polygon([(4+fit)*k, 0], [(4+fit)*k/2, (4+fit)/2], [-(4+fit)*k/2, (4+fit)/2],
+                     [-(4+fit)*k, 0], [-(4+fit)*k/2, -(4+fit)/2], [(4+fit)*k/2, -(4+fit)/2], h: depth)
+           on body.top at {x: 0}
+  s5   = cut polygon([(5+fit)*k, 0], [(5+fit)*k/2, (5+fit)/2], [-(5+fit)*k/2, (5+fit)/2],
+                     [-(5+fit)*k, 0], [-(5+fit)*k/2, -(5+fit)/2], [(5+fit)*k/2, -(5+fit)/2], h: depth)
+           on body.top at {x: 1*pitch}
+  s6   = cut polygon([(6+fit)*k, 0], [(6+fit)*k/2, (6+fit)/2], [-(6+fit)*k/2, (6+fit)/2],
+                     [-(6+fit)*k, 0], [-(6+fit)*k/2, -(6+fit)/2], [(6+fit)*k/2, -(6+fit)/2], h: depth)
+           on body.top at {x: 2*pitch}
+  s8   = cut polygon([(8+fit)*k, 0], [(8+fit)*k/2, (8+fit)/2], [-(8+fit)*k/2, (8+fit)/2],
+                     [-(8+fit)*k, 0], [-(8+fit)*k/2, -(8+fit)/2], [(8+fit)*k/2, -(8+fit)/2], h: depth)
+           on body.top at {x: 3*pitch}
+  s10  = cut polygon([(10+fit)*k, 0], [(10+fit)*k/2, (10+fit)/2], [-(10+fit)*k/2, (10+fit)/2],
+                     [-(10+fit)*k, 0], [-(10+fit)*k/2, -(10+fit)/2], [(10+fit)*k/2, -(10+fit)/2], h: depth)
+           on body.top at {x: 4*pitch}
+}
+
+check single_solid(stand)

@@ -1,0 +1,20 @@
+design pcb "The 70 x 50 mm circuit board (bought, not printed) and its USB-C cable's plug"
+use "../params.panda"
+
+part pcb reference {
+  board  = plate(pcb_l, pcb_w, t: 1.6) at {x: 0, y: 0, z: lift}
+  mount  = cut hole(M3 clearance) on board.top at corners(pcb_l - 8, pcb_w - 8) through
+  parts  = add block(pcb_l - 10, pcb_w - 10, h: comp_h - 1.6) on board.top
+  sd_room = cut box(16, comp_h - 1.6, depth: 11) on parts.side(+x) at {y: sd_y}   // the component block leaves room for the holder
+  sd_holder = add block(15, 12, h: 1.85) on board.top at {x: 27.5, y: sd_y}   // push-push micro SD holder, card enters from +x
+  usb_c  = add block(7.5, 9, h: 3.2) on board.top at {x: -pcb_l/2 + 3.5}
+  led    = add cylinder(d: 5, h: 8.6) on board.top at {x: led_x, y: led_y}   // 5 mm LED, lit end up
+}
+
+part card reference {                          // micro SD card (15 x 11 x 1), seated in the holder, 2 mm past the board edge
+  body   = block(15, 11, h: 1) at {x: 29.5, y: sd_y, z: lift + 1.6 + 0.4}
+}
+
+part plug reference {                          // the USB-C cable's plug, pushed in from -x
+  body   = slot(12, 6.5, h: 12) on pcb.usb_c.side(-x)
+}

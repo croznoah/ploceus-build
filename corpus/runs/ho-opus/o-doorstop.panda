@@ -1,0 +1,32 @@
+design door_wedge "Wedge door stop with a finger-loop grip"
+
+// Requirements
+// - Wedge slides under a door: thin tip (~3 mm) fits under any door, rises to ~30 mm
+//   so it jams gaps of roughly 5-28 mm (typical interior door gaps are 8-20 mm).
+// - Shallow slope (~15 deg) so it wedges instead of slipping out.
+// - Grip: a raised tab at the thick end with a finger hole >= 22 mm across, through the
+//   full width, so it can be pulled out and carried with one finger.
+// - Walls around the finger hole >= 4 mm; flat bottom stands stably; one solid, prints
+//   on its side (profile flat on the bed) with no supports needed except the hole.
+
+param length  = 140 in 100..200
+param width   = 40  in 25..60
+param tip_h   = 3   in 2..6
+param heel_h  = 30  in 20..45
+param ramp_l  = 100 in 70..150     // where the slope ends and the grip tab begins
+param tab_h   = 64  in 50..80
+param finger  = 24  in 22..30
+
+let hole_x = (ramp_l + length) / 2
+let hole_z = heel_h + 4 + finger / 2
+
+part wedge material PETG {
+  // side profile in x (length) / z (height), extruded across the width
+  body  = polygon([0, 0], [length, 0], [length, tab_h, 8], [ramp_l, tab_h, 8],
+                  [ramp_l, heel_h, 0], [0, tip_h], h: width)
+            at {x: 0, y: width / 2, z: 0} along -y
+  grip  = cut hole(d: finger) on body.top at {x: hole_x, z: hole_z} through
+  soft  = fillet grip.edges 1.5
+}
+
+check single_solid(wedge)

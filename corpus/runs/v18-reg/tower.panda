@@ -1,0 +1,11 @@
+design tower "Square base, round column, square cap, centre bore, four feet"
+
+param foot_h = 3 in 1..6
+
+part tower material PETG {
+  base   = box(40, 40, 5) at {x: 0, y: 0, z: foot_h}
+  column = add cylinder(d: 20, h: 40) on base.top
+  cap    = add box(30, 30, 4) on column.top
+  bore   = cut hole(d: 8) on cap.top through
+  feet   = add cylinder(d: 6, h: foot_h) on base.bottom at corners(30, 30)
+}

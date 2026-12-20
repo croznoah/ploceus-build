@@ -1,0 +1,32 @@
+design cat_stand "Cat phone stand"
+
+// Requirements:
+// - holds a phone (~78 x 9 x 160, with case up to 12 thick) leaning back ~20 deg, portrait
+// - screen faces front; cat face (eyes, nose) on the front, ears and tail
+// - charging cable passes through a hole under the phone's bottom edge
+// - stable (heavy low body), prints as one solid, walls >= 1.6
+
+param w = 120 in 100..140
+param d = 60 in 50..80
+param h = 45 in 35..60
+param lean = 20 in 10..30
+
+part stand material PETG {
+  body  = rounded_box(w, d, h, r: 12)
+  ears  = add cone(18, 5, 16) on body.top at [{x: -46, y: -16}, {x: 46, y: -16}]
+  slot  = cut slot(86, 13, depth: 30) on body.top at {y: 8} tilt lean toward -y
+  cable = cut hole(d: 12) on body.bottom at {y: -2} through
+  eyes  = cut hole(d: 8, depth: 1.5) on body.side(-y) at [{x: -22, z: 30}, {x: 22, z: 30}]
+  nose  = cut hole(d: 6, depth: 1.5) on body.side(-y) at {x: 0, z: 20}
+  whisk = cut slot(16, 1.6, depth: 1) on body.side(-y) at [{x: -36, z: 20}, {x: 36, z: 20}, {x: -36, z: 14}, {x: 36, z: 14}]
+  tail  = add cylinder(d: 12, h: 30) on body.side(+x) at {y: 10, z: 12} tilt 35 toward +z
+  soft  = fillet outside 1.2
+}
+
+part phone reference {
+  ph = box(78, 9, h: 160) on stand.slot.floor
+}
+
+check min_wall(stand) >= 1.6
+check single_solid(stand)
+check tip_angle(stand, with: phone) >= 10 deg

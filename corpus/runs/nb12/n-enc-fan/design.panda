@@ -1,0 +1,25 @@
+// The 70 x 50 mm PCB enclosure (examples/pcb_enclosure.panda) as an assembly of part files:
+// params.panda holds the shared sizes, parts/ one file per part. Each part file builds on
+// its own (`panda build parts/lid.panda` builds the lid with the box and board it fits).
+
+design pcb_enclosure "70 x 50 mm circuit board enclosure"
+use "params.panda"
+
+include "parts/pcb.panda"
+include "parts/box.panda"
+include "parts/lid.panda"
+
+assembly {
+  guard slide +z range [0, 40]  "Guard removal (the fan and lid then lift off in turn)"
+}
+
+hardware M3x8  socket_head  x4 at pcb.mount    "PCB to standoffs"
+hardware M3x16 countersunk  x4 at lid.screws   "Lid to box, into the nuts"
+hardware M3x18 countersunk  x4 at guard.screws "Guard and fan to the lid"
+hardware M3 hex_nut         x4 at box.nuts     "In the boss traps"
+
+check fits_bed(box, lid, bed: size(220, 220, 250))
+check gap(pcb, lid) >= 1.5            // the tallest parts clear the lid
+// Overlaps between parts are checked on every build (W0520), so no `no_overlap` line.
+// Support volume and board-to-cavity clearance have no check yet: the gaps note gives the
+// board's distance to the walls and bosses.

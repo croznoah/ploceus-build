@@ -1,0 +1,10 @@
+design plate
+param plate_x = 100 in 50..200
+param plate_y = 80 in 40..200
+param inset = 5 in 3..20
+
+part plate {
+  base  = plate(plate_x, plate_y, t: 4)
+  holes = cut hole(M3 clearance) on base.top at corners(plate_x - 2*inset, plate_y - 2*inset) through
+  grid  = cut hole(M4 clearance) on base.top at grid(4, 2, 20, 40) through
+}

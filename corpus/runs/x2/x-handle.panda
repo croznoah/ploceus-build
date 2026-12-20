@@ -1,0 +1,18 @@
+design drawer_pull "Drawer pull handle with two posts and a ball-ended bar"
+
+param spacing  = 96 in 40..200
+param post_d   = 12 in 8..20
+param post_h   = 25 in 15..50
+param overhang = 10 in 0..30
+
+let half = spacing / 2
+let bar_half = half + overhang
+
+part handle material PETG {
+  bar   = cylinder(d: post_d, h: 2*bar_half) at {x: -bar_half, y: 0, z: post_h - post_d/2} along +x
+  posts = add cylinder(d: post_d, h: post_h) at [{x: -half, y: 0, z: 0}, {x: half, y: 0, z: 0}]
+  balls = add sphere(d: post_d) at [{x: -bar_half, y: 0, z: post_h - post_d/2}, {x: bar_half, y: 0, z: post_h - post_d/2}]
+  taps  = cut hole(M4 tap, depth: 10) on posts.bottom
+}
+
+check single_solid(handle)

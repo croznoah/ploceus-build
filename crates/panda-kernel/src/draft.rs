@@ -170,7 +170,7 @@ pub fn offset_loop(lp: &ProfileLoop, d: f64) -> Result<ProfileLoop, KernelError>
 pub fn extrude_drafted(frame: &Frame, profile: &Profile, h: f64, taper: f64, at_zero: f64, names: &ExtrudeNames) -> Result<Body, KernelError> {
     crate::budget::guard("extruding with draft")?;
     if !(h > panda_geom::tol::LINEAR) {
-        return Err(KernelError::new(format!("extrude height must be positive (got {h} mm)")));
+        return Err(KernelError::new(format!("extrude height must be positive (got {h} mm)")).hint("the height (or depth) works out at 0 or less for these values: change the params that set it"));
     }
     if taper.abs() < 1e-12 {
         return crate::extrude::extrude(frame, profile, h, names);

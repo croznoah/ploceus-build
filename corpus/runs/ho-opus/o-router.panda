@@ -1,0 +1,40 @@
+design router_bracket "Wall cradle for a 180 x 120 x 30 mm router standing on its long edge"
+
+// Requirements
+// - Router 180 (x) x 30 (y, thickness) x 120 (z, height), stands on a 180 x 30 edge.
+// - Channel fits the router with clearance: 31 mm inside (0.5 mm a side), so it drops in and lifts out.
+// - Back plate sits flat against the wall (+y side); front is -y.
+// - Back plate tall enough (to z 60, half the router height) to stop it leaning back; front lip 20 mm stops it sliding out.
+// - Both ends open so cables and the router's ports at its ends stay free; cradle shorter than the router (160) so it can be gripped at the ends.
+// - 2 x M4 countersunk wall screws, heads flush on the channel side, reached by a straight screwdriver from the front before the router goes in.
+// - Vent slots in the floor so air can rise through the router's bottom edge.
+// - Walls 4 mm, one solid, prints lying on its back.
+
+param router_l = 180 in 100..300
+param router_t = 30  in 15..60
+param router_h = 120 in 60..250
+param clear    = 0.5 in 0.2..1.5
+param wall     = 4   in 2.5..6
+param floor_t  = 4   in 2.5..6
+param cradle_l = 160 in 60..300
+param back_h   = 60  in 30..150
+param lip_h    = 20  in 8..40
+
+let inner_d = router_t + 2*clear
+let depth   = inner_d + 2*wall
+let back_y  = depth/2 - wall/2
+let screw_z = floor_t + 38
+
+part bracket material PETG {
+  base   = box(size(cradle_l, depth), h: floor_t)
+  back   = add box(size(cradle_l, wall), h: back_h) on base.top at {y: back_y}
+  lip    = add box(size(cradle_l, wall), h: lip_h) on base.top at {y: -back_y}
+  screws = cut hole(M4 countersunk) on back.side(-y) at [{x: -55, z: screw_z}, {x: 55, z: screw_z}] through
+  vents  = cut slot(30, 8) on base.top at [{x: -50}, {x: 0}, {x: 50}] through
+}
+
+part router reference {
+  r = box(size(router_l, router_t), h: router_h) at {x: 0, y: 0, z: floor_t}
+}
+
+check single_solid(bracket)

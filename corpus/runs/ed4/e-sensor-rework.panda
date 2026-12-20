@@ -1,0 +1,35 @@
+// A two-part box for a 60 x 40 mm sensor board, cable out of a long (-y) side.
+
+design sensor_box "Box for a 60 x 40 mm sensor board"
+
+param board_l  = 60  in 30..80   @user
+param board_w  = 40  in 20..60   @user
+param wall     = 2   in 1.6..4
+param floor_t  = 2   in 1.6..4
+param height   = 18  in 10..40
+param corner_r = 3   in 1..6
+param post_h   = 4   in 2..8
+
+let outer = size(board_l + 2*wall + 6, board_w + 2*wall + 6)
+let holes = corners(board_l - 6, board_w - 6)
+let lid_holes = corners(outer.x - 2*wall - 2, outer.y - 2*wall - 2)   // in the cavity's corners
+
+part box material PETG {
+  body   = rounded_box(outer, h: height, r: corner_r)
+  cavity = cut pocket(inset: wall, depth: height - floor_t, r: corner_r - wall) on body.top
+  posts  = add cylinder(d: 6, h: post_h) on cavity.floor at holes
+  pilots = cut hole(M2 tap, depth: post_h + 1) on posts.top
+  bosses = add cylinder(d: 4.5, h: height - floor_t) on cavity.floor at lid_holes   // lid screws thread in here
+  taps   = cut hole(M2 tap, depth: 8) on bosses.top
+  cable  = cut slot(10, 5) on body.side(-y) at {z: floor_t + post_h + 4} through wall   // long side
+  vents  = cut slot(8, 2.5) on body.side(-y, +y) at [{x: -24, z: 15}, {x: -12, z: 15}, {x: 0, z: 15}, {x: 12, z: 15}, {x: 24, z: 15}] through wall   // near the top, both long sides
+}
+
+part lid material PETG {
+  plate  = rounded_plate(outer, t: 2, r: corner_r) at {x: 0, y: 0, z: height}
+  screws = cut hole(M2 clearance) on plate.top at lid_holes through
+}
+
+check single_solid(box, lid)
+check fits_bed(box, lid, bed: size(220, 220, 250))
+require wall >= 1.6

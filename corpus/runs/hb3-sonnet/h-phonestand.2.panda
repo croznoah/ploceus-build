@@ -1,0 +1,14 @@
+design phone_stand "Landscape phone stand, ~65 deg viewing angle"
+// Needs: holds phone (up to ~165 x 78 x 10 mm incl. case) in landscape,
+// rest leans back 25 deg from vertical (65 deg from desk), stable wide base,
+// front lip stops sliding, cable gap for charging, prints as one solid.
+param width = 150 in 120..180
+param depth = 120 in 80..130
+param rest_tilt = 25 in 15..40
+
+part stand material PETG {
+  base = rounded_box(size(width, depth), h: 6, r: 4)
+  rest = add box(width - 10, 8, h: 85) on base.top at {y: 6} tilt rest_tilt toward +y
+  lip  = add box(width - 10, 6, h: 14) on base.top at {y: -22}
+  cable = cut slot(24, 10) on base.top at {y: -8} through
+}

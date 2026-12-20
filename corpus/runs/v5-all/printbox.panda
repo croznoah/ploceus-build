@@ -1,0 +1,13 @@
+design printbox "Open-top box 60 x 40 x 25"
+
+param length = 60 in 30..120
+param width  = 40 in 20..100
+param height = 25 in 10..60
+param wall   = 2  in 1.2..4
+
+part box material PETG {
+  body   = rounded_box(length, width, h: height, r: 5)
+  cavity = cut pocket(inset: wall, depth: height - wall, r: 3) on body.top
+  base   = fillet body.bottom.edges 1
+  rim    = chamfer edges(body.top, body) 0.5
+}

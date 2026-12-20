@@ -1,0 +1,11 @@
+design lens_cap "Push-on lens cap with a grip ring"
+param d    = 52 in 30..80
+param h    = 8  in 6..14
+param wall = 1.6 in 1.2..2.5
+
+part cap material PLA {
+  shell_ = cylinder(d: d + 2 * wall, h: h)
+  inside = cut cylinder(d: d + 0.3, h: h - wall) on shell_.bottom
+  grip   = cut knurl(pitch: 2.5, depth: 0.4) on shell_.side
+}
+check single_solid(cap)

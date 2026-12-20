@@ -1,0 +1,26 @@
+design backpack_hook "Wall hook for a backpack, two countersunk wall screws"
+
+param width     = 30  in 20..50     // hook width (fits a 25-40 mm webbing handle)
+param plate_h   = 110 in 80..150    // backplate height
+param plate_t   = 6   in 4..10      // backplate thickness
+param arm_len   = 45  in 30..70     // reach of the arm from the wall face
+param arm_t     = 12  in 8..16      // arm thickness (strength)
+param arm_z     = 40  in 30..60     // arm centre height at the plate
+param arm_rise  = 15  in 0..30      // arm tilts up so the strap slides to the wall
+param lip_h     = 22  in 12..35     // upturned lip
+param screw_off = 12  in 8..20      // screw distance from plate ends
+
+// Wall is the plane y = 0; the hook stands in front of it (-y).
+let tip_y = -plate_t - arm_len * cos(arm_rise)
+let tip_z = arm_z + arm_len * sin(arm_rise)
+
+part hook material PETG {
+  plate   = box(width, plate_t, plate_h) at {x: 0, y: -plate_t / 2, z: 0}
+  corners = fillet plate.edges(along: y) 8
+  arm     = add box(width - 4, arm_t, h: arm_len) on plate.side(-y) at {z: arm_z} tilt arm_rise toward +z
+  lip     = add box(width - 4, arm_t, h: lip_h) at {x: 0, y: tip_y + arm_t / 2 - 2, z: tip_z - arm_t}
+  lip_top = add cylinder(d: arm_t, h: width - 4) at {x: -(width - 4) / 2, y: tip_y + arm_t / 2 - 2, z: tip_z - arm_t + lip_h} along +x
+  screws  = cut hole(M4 countersunk) on plate.side(-y) at [{z: screw_off}, {z: plate_h - screw_off}] through
+}
+
+check single_solid(hook)

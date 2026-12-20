@@ -1,0 +1,15 @@
+design wall_hook "Wall hook for a backpack, two screws"
+// Needs: two screws into wall, screw heads reachable from front (above/below arm),
+// strong enough for ~10 kg (thick arm, 30 wide), tip upturned so straps stay on,
+// walls >= 1.6, prints as one solid. Wall is the plane y=-4; hook points to +y.
+param w = 30 in 20..50
+param plate_h = 100 in 70..140
+param t = 8 in 5..12
+param reach = 55 in 40..80
+
+part hook material PETG {
+  body = box(w, t, plate_h)
+  arm  = add box(w, 12, h: reach) on body.side(+y) at {z: 36}
+  tip  = add box(w, 10, h: 40) at {x: 0, y: t/2 + reach - 5, z: 30}
+  screws = cut hole(M4 countersunk) on body.side(+y) at [{z: 12}, {z: plate_h - 12}] through
+}

@@ -1,0 +1,12 @@
+design toothbrush_holder "Toothbrush holder: a weighted block with slots and a drain hole under each"
+param n     = 3  in 1..5
+param pitch = 25 in 20..35
+param h     = 60 in 40..90
+
+part holder material PETG {
+  body   = rounded_box(size(n * pitch + 10, 30), h: h, r: 6)
+  slots  = cut hole(d: 16, depth: h - 4) on body.top at row(n, pitch)
+  drains = cut hole(d: 4) on body.bottom at row(n, pitch) through
+}
+check single_solid(holder)
+check tip_angle(holder) >= 10 deg

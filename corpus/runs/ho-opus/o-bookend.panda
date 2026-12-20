@@ -1,0 +1,31 @@
+// Requirements
+// - L-shaped bookend: books stand on the base plate (their weight holds it), upright stops them.
+// - Paperbacks: mass-market 106 x 175 mm, trade 140 x 216 mm. Upright 150 mm tall
+//   (well over half of either), 120 mm wide (covers mass-market depth, most of trade).
+// - Base under the books 130 mm long (room for ~4-5 books' weight on it), 4 mm thick.
+// - Upright 6 mm thick, stiff; 15 mm tail behind it with a 10 mm fillet to brace the joint.
+// - Inside corner fillet kept small (3 mm) so book bottoms sit flat against the upright.
+// - Shelf runs along x: books are on the +x side, upright faces +x. Flat bottom, prints as one solid
+//   lying on its back or standing on its base.
+
+design bookend "Bookend for paperbacks"
+
+param height   = 150 in 100..220
+param width    = 120 in 80..160
+param reach    = 130 in 80..180   // base length under the books
+param base_t   = 4   in 3..8
+param wall_t   = 6   in 4..10
+param tail     = 15  in 10..30
+
+let base_l = tail + wall_t + reach
+let up_x   = -base_l/2 + tail + wall_t/2
+
+part bookend material PLA {
+  body     = box(base_l, width, h: base_t)
+  upright  = add box(wall_t, width, h: height - base_t) on body.top at {x: up_x}
+  brace    = fillet edges(upright.side(-x), body.top) 10
+  inner    = fillet edges(upright.side(+x), body.top) 3
+  top_r    = fillet upright.top.edges 2
+}
+
+check single_solid(bookend)

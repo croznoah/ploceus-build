@@ -1,0 +1,40 @@
+design scissor_hook "Pegboard hook for a pair of scissors (6 mm holes, 25 mm pitch)"
+
+// Requirements
+// - Fits pegboard with 6 mm holes on a 25 mm grid; board ~5 mm thick (hardboard 3-6 mm).
+// - Two pegs in two holes one above the other (25 mm apart): the upper peg hooks down
+//   behind the board so the hook cannot pull out, the lower one stops it rotating.
+// - Pegs 5.4 mm dia: 0.3 mm a side clearance in a 6 mm hole.
+// - Scissors hang by one finger loop (inner opening >= ~18 mm) on a 9 mm arm:
+//   plenty of clearance; arm 50 mm long holds the loop well clear of the board.
+// - Upturned tip so the scissors cannot slide off the end.
+// - Backplate rests flat on the board face, wide enough to stand stable (30 mm).
+// - One solid, printed on its side (x = 0 plane is symmetric), walls >= 1.6 mm.
+
+param pitch   = 25  in 25..25.4
+param hole_d  = 6   in 5..7
+param board_t = 5   in 3..6.5
+param arm_d   = 9   in 7..12
+param arm_l   = 50  in 35..80
+param tip_h   = 12  in 8..20
+
+let peg_d   = hole_d - 0.6
+let plate_t = 4
+let z_low   = 12
+let z_up    = z_low + pitch
+
+part board reference {
+  panel = box(size(80, board_t), h: 70) at {x: 0, y: board_t / 2, z: -10}
+  holes = cut hole(d: hole_d) on panel.side(-y) at [{x: 0, z: z_low}, {x: 0, z: z_up}, {x: 25, z: z_low}, {x: 25, z: z_up}, {x: -25, z: z_low}, {x: -25, z: z_up}] through
+}
+
+part hook material PETG {
+  plate    = rounded_box(size(30, plate_t), h: z_up + 10, r: 1.5) at {x: 0, y: -plate_t / 2, z: 0}
+  peg_low  = add cylinder(d: peg_d, h: board_t - 1) on plate.side(+y) at {x: 0, z: z_low}
+  peg_up   = add cylinder(d: peg_d, h: board_t + peg_d / 2 + 0.3) on plate.side(+y) at {x: 0, z: z_up}
+  peg_leg  = add cylinder(d: peg_d, h: 8) at {x: 0, y: board_t + peg_d / 2 + 0.3, z: z_up} along -z
+  arm      = add cylinder(d: arm_d, h: arm_l) on plate.side(-y) at {x: 0, z: z_low}
+  tip      = add cylinder(d: arm_d, h: tip_h) at {x: 0, y: -plate_t - arm_l + arm_d / 2, z: z_low} along +z
+}
+
+check single_solid(hook)

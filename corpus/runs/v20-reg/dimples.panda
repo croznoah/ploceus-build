@@ -1,0 +1,14 @@
+design bead_tray "Bead tray with five half-ball dimples"
+
+// Requirements:
+// - block 80 x 40 x 12 mm
+// - five round half-ball dimples, d 12 (depth 6), 15 mm pitch along x, centred
+// - dimples fit in the block: span 4*15+12 = 72 < 80, 14 mm margin in y
+
+param pitch = 15 in 13..20
+param dia = 12 in 8..14
+
+part tray material PETG {
+  body = box(80, 40, h: 12)
+  dimples = cut dome(d: dia) on body.top at row(5, pitch)
+}

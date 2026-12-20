@@ -15,6 +15,7 @@
 //!                                            change lines by name (replace, insert-after, insert-before,
 //!                                            append, delete, rename, set), then build
 //!   panda mcp                                MCP server on stdio: the agent's `build` tool (digest and views)
+//!   panda corpus | sweep-all | physical      validation at scale (see `validation`)
 
 mod bench;
 mod design;
@@ -31,6 +32,7 @@ mod mcp_edit;
 mod probe;
 mod split;
 mod explore;
+mod validation;
 mod view;
 
 use std::path::{Path, PathBuf};
@@ -43,6 +45,9 @@ fn main() -> ExitCode {
     }
     if args.first().is_some_and(|c| c == "bench") {
         return bench::run(&args[1..]);
+    }
+    if let Some(code) = validation::dispatch(&args) {
+        return code;
     }
     let (mut out, mut err) = (String::new(), String::new());
     let code = cli(args, &mut out, &mut err);
@@ -717,6 +722,10 @@ CLI COMMANDS
   panda inspire <keywords> out.png | panda search <keywords> | panda compare out.png a.panda b.panda
   panda edit <file.panda> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...]
   panda docs [syntax|std|assembly|checks|sims|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]
+  Validation (developers, not the design loop; corpus/README.md):
+  panda corpus [--sample] [--record] [--baseline] [--update] [--jobs n]   build the corpus, valid/refused/failed/timeout
+  panda sweep-all [--sample] [--record] [--baseline]   every ranged param of every corpus design, refusals with code + fix
+  panda physical predict [--write] | check | compare <results.tsv>   test-coupon predictions against printed results
 ";
     const FEATURES: &str = "\
 EVERYDAY FEATURES

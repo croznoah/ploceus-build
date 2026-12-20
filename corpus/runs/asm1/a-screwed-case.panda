@@ -1,0 +1,30 @@
+design screwed_case "Case for a 50x50 board (M3 holes 4 mm in) with a 4-screw lid"
+// Needs: board 50x50x1.6 on 5 mm posts, M3 board screws into posts;
+// lid fixed by 4 M3 screws into the thick corner walls (outside the board's corners);
+// lid 2.5 mm thick + 7.5 mm engaged in plastic (>= 2x d) -> M3x10.
+param wall_t = 2 in 1.6..4
+let outer = size(63, 63)
+let board_holes = corners(42, 42)
+let lid_holes = corners(56, 56)
+
+part body_ref reference {
+  pcb = box(50, 50, h: 1.6) at {x: 0, y: 0, z: 8}
+}
+
+part case material PETG {
+  body   = rounded_box(outer, h: 18, r: 3)
+  cavity = cut pocket(inset: 6.2, depth: 16, r: 1) on body.top
+  posts  = add cylinder(d: 7, h: 6) on cavity.floor at board_holes
+  pilots = cut hole(M3 tap, depth: 7) on posts.top
+  taps   = cut hole(M3 tap, depth: 10) on body.top at lid_holes
+}
+
+part lid material PETG {
+  plate  = rounded_plate(outer, t: 2.5, r: 3) at {x: 0, y: 0, z: 18}
+  screws = cut hole(M3 clearance) on plate.top at lid_holes through
+}
+
+hardware M3x8 pan x4 at case.pilots "board to posts"
+hardware M3x10 pan x4 at lid.screws "lid to case"
+
+check single_solid(case, lid)

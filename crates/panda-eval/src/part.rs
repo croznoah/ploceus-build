@@ -620,7 +620,11 @@ impl Ev {
                 other => return Err(Fail::D(Diag::error("E0538", format!("`tilt` is an angle, got {}", other.describe()), *ts).fix("e.g. tilt 30 toward +x"))),
             };
             if !(theta > 0.0 && theta <= 75f64.to_radians()) {
-                return Err(Fail::D(Diag::error("E0538", format!("`tilt` must be more than 0 and at most 75 degrees (got {})", trim(theta.to_degrees())), *ts)));
+                return Err(Fail::D(Diag::error("E0538", format!("`tilt` must be more than 0 and at most 75 degrees (got {})", trim(theta.to_degrees())), *ts).fix(if theta <= 0.0 {
+                    "for no lean leave out `tilt ... toward ...` (a param that can be 0 can choose it: `tilt max(lean, 1) toward +x`, or start its range above 0)"
+                } else {
+                    "lean it at most 75 degrees, or turn it with `spin` and lean the other way"
+                })));
             }
             let Some((dv, ds)) = &toward else {
                 return Err(Fail::D(Diag::error("E0538", "`tilt` needs a direction to lean in", *ts).fix("add `toward +x` (or -x, +y, -y, +z, -z)")));
@@ -1840,11 +1844,12 @@ impl Ev {
                     Some(g) => Some(format!("chamfer the gear's bottom outline with the gear itself: add `chamfer: {}` to `{} = gear(…)` and leave out this line (or chamfer before cutting into the gear's bottom face)", trim(crate::gear_chamfer::fitting(g, size_mm.min(0.4).max(0.1))), g.name)),
                     _ => hint,
                 };
-                let mut d = Diag::error("E0904", e.message, edges.span);
-                if let Some(h) = hint {
-                    d = d.fix(h);
-                }
-                Fail::D(d)
+                // Without a reorder to offer, still say what builds instead (the corpus
+                // counts a refusal with no fix as a failure).
+                let hint = hint.unwrap_or_else(|| {
+                    format!("leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one {kind} with the round they run into, or use `{kind} outside {}`, which rounds what it can and lists what it left sharp", trim(size_mm))
+                });
+                Fail::D(Diag::error("E0904", e.message, edges.span).fix(hint))
             } else if e.message.contains("zero thickness")
                 && let Some(other) = point_in(&e.message).and_then(|q| feature_near(body, q, 2.0 * size_mm, &mine))
             {

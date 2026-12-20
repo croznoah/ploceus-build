@@ -1,0 +1,18 @@
+design cable_clip "Under-desk clip holding three USB cables"
+// Needs: stick to desk underside with tape (flat top 42x20 = tape area),
+// three snap-in channels side by side for ~3.5-4.5 mm USB cables (channel d 4.6, mouth 3.6),
+// walls >= 1.6 mm, prints as one solid, printed with flat top on bed.
+
+param pitch  = 12   in 9..16
+param ch_d   = 4.6  in 4..6
+param mouth  = 3.6  in 3..5
+param height = 11   in 8..16
+let cz = height / 2
+
+part clip material PETG {
+  body   = box(42, 20, height)
+  chans  = cut cylinder(d: ch_d, h: 30) at [{x: -pitch, y: -15, z: cz}, {x: 0, y: -15, z: cz}, {x: pitch, y: -15, z: cz}] along +y
+  mouths = cut box(mouth, 30, cz) at [{x: -pitch, y: 0, z: 0}, {x: 0, y: 0, z: 0}, {x: pitch, y: 0, z: 0}]
+}
+
+check single_solid(clip)

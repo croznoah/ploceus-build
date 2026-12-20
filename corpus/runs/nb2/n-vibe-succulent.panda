@@ -1,0 +1,30 @@
+design kitty_planter "Cute cat planter with drip saucer for a small succulent"
+// Needs: holds a ~60 mm nursery pot/succulent (cavity >= 62 mm square, 45 mm deep)
+// Drains through a floor hole into a saucer; saucer lip keeps water off the sill
+// Cute: soft rounded body, two ear stubs, round eyes, nose, blush cheeks facing front (-y)
+// Stable on a sill: wide base, low centre of gravity; walls >= 1.6; prints as separate solids
+
+part saucer material PETG {
+  plate  = rounded_plate(92, 92, t: 6, r: 14)
+  dish   = cut pocket(inset: 3, depth: 4, r: 12) on plate.top
+  feet   = add cylinder(d: 8, h: 2) on dish.floor at corners(46, 46)
+  soft   = fillet outside 1
+}
+
+part pot material PETG {
+  body   = rounded_box(80, 80, h: 60, r: 20) at {x: 0, y: 0, z: 4}
+  cavity = cut pocket(inset: 7, depth: 52, r: 13) on body.top
+  ear_l  = add cone(11, 5, 14) on body.top at {x: -28.4, y: 28.4}
+  ear_r  = add cone(11, 5, 14) on body.top at {x: 28.4, y: 28.4}
+  drain  = cut hole(d: 6, depth: 10) on cavity.floor through
+  eye_l  = add sphere(d: 9) on body.side(-y) at {x: -12, z: 42}
+  eye_r  = add sphere(d: 9) on body.side(-y) at {x: 12, z: 42}
+  nose   = add sphere(d: 6) on body.side(-y) at {x: 0, z: 33}
+  cheek_l = add dome(d: 7, h: 2) on body.side(-y) at {x: -15.5, z: 31}
+  cheek_r = add dome(d: 7, h: 2) on body.side(-y) at {x: 15.5, z: 31}
+  mouth  = cut slot(10, 1.6, 0.8) on body.side(-y) at {x: 0, z: 25}
+}
+
+check single_solid(saucer)
+check single_solid(pot)
+check volume(pot.cavity) >= 150 ml

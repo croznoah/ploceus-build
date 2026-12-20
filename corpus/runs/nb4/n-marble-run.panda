@@ -1,0 +1,38 @@
+design marble_run "Three-level marble run for 16 mm marbles, stands on a shelf"
+
+// Requirements:
+// - marble 16 mm; channel 19 mm wide, rails 10 mm high, ~5 deg slopes, zigzag in 3 levels
+// - >= 16 mm clear height above each ramp floor (levels 30 mm apart)
+// - back wall carries the ramps; wide base keeps it from tipping; ends catch the marble in a basin
+// - fits a shelf: under 200 mm tall and 170 mm wide
+
+param marble = 16
+
+part marble_ref reference {
+  m = sphere(d: marble) at {x: -52, y: 4.5, z: 107.7}
+}
+
+part run material PLA {
+  base  = box(170, 45, h: 6) at {x: 0, y: 2.5, z: 0}
+  wall  = add box(155, 4, h: 108) on base.top at {x: 7.5, y: 16}
+
+  // ramp floors seen from the front (x, z), 21 mm wide in y (-7..14)
+  floor1 = add polygon([-60, 97], [50, 87], [50, 90], [-60, 100], h: 21) at {x: 0, y: -7, z: 0} along +y
+  floor2 = add polygon([62, 63], [-50, 53], [-50, 56], [62, 66], h: 21) at {x: 0, y: -7, z: 0} along +y
+  floor3 = add polygon([-62, 29], [60, 19], [60, 22], [-62, 32], h: 21) at {x: 0, y: -7, z: 0} along +y
+
+  rail1 = add polygon([-60, 100], [50, 90], [50, 100], [-60, 110], h: 2) at {x: 0, y: -7, z: 0} along +y
+  rail2 = add polygon([62, 66], [-50, 56], [-50, 66], [62, 76], h: 2) at {x: 0, y: -7, z: 0} along +y
+  rail3 = add polygon([-62, 32], [60, 22], [60, 32], [-62, 42], h: 2) at {x: 0, y: -7, z: 0} along +y
+
+  stop1 = add polygon([-62, 97], [-60, 97], [-60, 110], [-62, 110], h: 21) at {x: 0, y: -7, z: 0} along +y
+  stop2 = add polygon([62, 63], [64, 63], [64, 76], [62, 76], h: 21) at {x: 0, y: -7, z: 0} along +y
+  stop3 = add polygon([-64, 29], [-62, 29], [-62, 42], [-64, 42], h: 21) at {x: 0, y: -7, z: 0} along +y
+
+  // catch basin at the end of the lowest ramp
+  bfront = add box(24, 2, h: 14) on base.top at {x: 72, y: -19}
+  bend   = add box(2, 45, h: 14) on base.top at {x: 84}
+}
+
+check single_solid(run)
+check height(run) <= 200

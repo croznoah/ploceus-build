@@ -1,0 +1,28 @@
+design headphone_hook "Pegboard hook for over-ear headphones (1/4 inch holes, 1 inch spacing)"
+
+// Needs:
+// - two pegs fit 6.35 mm holes, 25.4 mm apart vertically, long enough for 3-6 mm boards
+// - seat for headband: 46 mm deep (board to lip), 24 mm wide, lip stops it sliding off
+// - cups hang either side of the arm, clear of the board (seat centre ~27 mm out)
+// - walls >= 1.6, prints as one solid
+
+param peg_d = 5.9 in 5.5..6.2
+param peg_len = 10 in 6..14
+param width = 24 in 16..40
+param spacing = 25.4
+param arm_len = 56 in 40..80
+param lip_h = 30 in 20..45
+
+part hook material PETG {
+  // side view (y out of board, z up), extruded along x
+  body = polygon([0, 0, 1], [arm_len, 0, 2], [arm_len, lip_h, 2], [arm_len - 6, lip_h, 2], [arm_len - 6, 7], [4, 7, 3], [4, 54, 1], [0, 54, 1], h: width) at {x: -width/2, y: 0, z: 0} along +x
+  peg_low = add cylinder(d: peg_d, h: peg_len) at {x: 0, y: 0, z: 18} along -y
+  peg_up  = add cylinder(d: peg_d, h: peg_len) at {x: 0, y: 0, z: 18 + spacing} along -y
+}
+
+part board reference {
+  pb = box(80, 4, h: 100) at {x: 0, y: -4, z: -20}
+}
+
+check single_solid(hook)
+check min_wall(hook) >= 1.6

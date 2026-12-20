@@ -1,0 +1,12 @@
+design bottle_opener "Flat bottle opener with a hole to hang it"
+param l = 90 in 70..120
+param w = 32 in 26..40
+param t = 5  in 4..7
+
+part opener material PETG {
+  body   = rounded_box(size(l, w), h: t, r: 10)
+  mouth  = cut slot(24, 12, depth: t) on body.top at {x: l / 2 - 18, y: 0} through
+  hang   = cut hole(d: 6) on body.top at {x: -l / 2 + 10, y: 0} through
+  edge   = chamfer body.top.edges 0.6
+}
+check single_solid(opener)

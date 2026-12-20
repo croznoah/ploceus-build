@@ -1,0 +1,10 @@
+design door_wedge "Door stop wedge with a finger hole and grip ribs"
+param l     = 110 in 80..150
+param w     = 40  in 30..60
+param h     = 25  in 15..35
+
+part wedge material PETG {
+  body  = polygon([0, 0], [l, 0], [l, 4], [0, h], h: w) at {x: 0, y: 0, z: 0} along +y
+  hole  = cut hole(d: 14) on body.top at {x: 22, z: h * 0.45} through
+}
+check single_solid(wedge)

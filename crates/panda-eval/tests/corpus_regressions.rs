@@ -1,0 +1,79 @@
+//! Bugs the corpus runner (`panda corpus`, `panda sweep-all`) found, kept as tests.
+
+use panda_eval::evaluate;
+
+/// A shelf bracket loaded at its arm's tip went to FEA, and the tetrahedral mesher's crease
+/// protection indexed a triangle made by a split earlier in the same pass: a panic
+/// (index out of bounds in `tetmesh.rs`) instead of a result.
+#[test]
+fn a_loaded_bracket_with_a_rib_meshes_without_a_panic() {
+    let src = "design shelf_bracket \"Shelf bracket\"\nparam arm_l = 120 in 80..200\nparam plate_h = 100 in 70..160\nparam w = 25 in 18..40\nparam t = 6 in 4..10\n\npart bracket material PETG {\n  wall   = box(w, t, h: plate_h) at {x: 0, y: t / 2, z: 0}\n  arm    = add box(w, arm_l, h: t) at {x: 0, y: arm_l / 2, z: plate_h - t}\n  brace  = add rib(t: t) between arm.bottom and wall.side(+y)\n  screws = cut hole(M4 countersunk) on wall.side(+y) at [{x: 0, z: plate_h * 0.2}, {x: 0, z: plate_h * 0.5}] through\n}\nfixed bracket.wall.side(-y)\nload 100 N at bracket.arm.side(+y) toward -z\ncheck deflection(bracket, at: bracket.arm.side(+y)) <= 3 mm\ncheck safety_factor(bracket) >= 2\n";
+    // Cold: no FEA result from the disk cache.
+    panda_eval::sim::fea::set_cache_dir(None);
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
+    let d = m.checks.iter().find(|c| c.text.starts_with("deflection")).expect("the deflection check ran");
+    assert!(d.pass.is_some(), "the deflection check has an answer: {}", d.detail);
+}
+
+/// Every error carries a fix line: a feature name hidden by a param of the same name used to
+/// give "a number has no `.bottom`" with nothing to do about it.
+#[test]
+fn a_field_of_a_number_says_what_to_change() {
+    let src = "design t\nparam arm = 40 in 20..60\npart p {\n  base = box(40, 40, h: 4)\n  rib_ = add rib(t: 3) between arm.bottom and base.top\n}\n";
+    let m = evaluate(src);
+    let d = m.diags.iter().find(|d| d.code == "E0310").expect("E0310 for `arm.bottom`");
+    assert!(d.fix.as_deref().is_some_and(|f| f.contains("rename")), "{:?}", d.fix);
+}
+
+/// E0904 (a blend the kernel does not build yet) always says what builds instead, even when
+/// there is no earlier round to reorder.
+#[test]
+fn a_blend_not_built_yet_has_a_fix() {
+    // The corpus design that showed it: a chamfer around a tab whose outline meets a round.
+    // (A multi-file design: its assembly is `design.panda`, the box in `parts/box.panda`.)
+    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/runs/fi4/x-split-edit"));
+    let src = std::fs::read_to_string(dir.join("design.panda")).expect("the corpus design is there");
+    let m = panda_eval::evaluate_in(&src, Some(dir));
+    let e = m.diags.iter().filter(|d| d.code == "E0904").collect::<Vec<_>>();
+    assert!(!e.is_empty(), "the design still meets E0904 (if the kernel now builds it, move this test to another case): {:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
+    for d in e {
+        assert!(d.fix.as_deref().is_some_and(|f| f.contains("outside")), "{}: {:?}", d.message, d.fix);
+    }
+}
+
+/// Errors the parameter sweep met without a fix line, each at a param's end: every one now
+/// says what to change.
+#[test]
+fn errors_met_at_the_ends_of_param_ranges_have_fixes() {
+    let cases: &[(&str, &str)] = &[
+        // A param for a lean that reaches 0.
+        ("E0538", "design t\nparam lean = 0 in 0..30\npart p {\n  base = box(30, 30, h: 20)\n  arm = add box(10, 4, h: 20) on base.side(-y) at {z: 10} tilt lean toward +z\n}\n"),
+        // Corner radii that outgrow the side between them.
+        ("E0341", "design t\npart p {\n  body = polygon([0, 0], [20, 0, 3], [20, 4, 3], [0, 4], h: 5)\n}\n"),
+        // A width worked out from params that goes below 0.
+        ("E0324", "design t\nparam d = 4 in 4..10\npart p {\n  body = box(d - 6, 10, h: 5)\n}\n"),
+        // A fillet param at 0.
+        ("E0520", "design t\nparam r = 0 in 0..2\npart p {\n  body = box(20, 20, h: 10)\n  round = fillet body.top.edges r\n}\n"),
+    ];
+    for (code, src) in cases {
+        let m = evaluate(src);
+        let d = m.diags.iter().find(|d| d.code == *code && d.severity == panda_lang::Severity::Error);
+        let Some(d) = d else { panic!("expected {code}: {:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>()) };
+        assert!(d.fix.as_deref().is_some_and(|f| !f.trim().is_empty()), "{code} {}: no fix", d.message);
+    }
+}
+
+/// A pocket whose corner radius is the box's corner radius less a wall of the same size
+/// (`r: corner_r - wall` at its end) is square-cornered, not "profile segment has zero length".
+#[test]
+fn a_pocket_corner_radius_worked_out_to_zero_is_square() {
+    let src = "design t\nparam wall = 3 in 2..3\nparam corner_r = 3 in 3..6\npart p {\n  body = rounded_box(60, 40, h: 20, r: corner_r)\n  cavity = cut pocket(inset: wall, depth: 16, r: corner_r - wall) on body.top\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
+    // What the sweep met: the difference is not exactly 0 but a rounding error above it
+    // (1.1 + 2.2 is 3.3000000000000003), which made corner arcs of zero length.
+    let src = "design t\nparam wall = 3.3 in 2..4\nlet corner_r = 1.1 + 2.2\npart p {\n  body = rounded_box(60, 40, h: 20, r: corner_r)\n  cavity = cut pocket(inset: wall, depth: 16, r: corner_r - wall) on body.top\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
+}

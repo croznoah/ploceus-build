@@ -1,0 +1,16 @@
+// Drawer pull, 96 mm hole spacing, M4 screws from behind (through drawer front into handle posts)
+// - mounting faces at z=0 (against drawer front); handle grows +z
+// - finger gap under bar 25 mm; bar d12 is comfortable to grip
+// - posts d12 with M4 tapped holes 14 deep (screw M4 x ~30 for an 18 mm front)
+// - one solid, printable
+design drawer_pull "Bar drawer pull, 96 mm centres"
+
+param spacing = 96 in 64..160
+param gap     = 25 in 20..40
+param bar_d   = 12 in 10..16
+
+part pull material PETG {
+  bar   = cylinder(d: bar_d, h: spacing + bar_d) at {x: -(spacing + bar_d) / 2, y: 0, z: gap + bar_d / 2} along +x
+  posts = add cylinder(d: bar_d, h: gap + bar_d / 2) at [{x: -spacing / 2, y: 0, z: 0}, {x: spacing / 2, y: 0, z: 0}]
+  tap   = cut hole(M4 tap, depth: 14) on posts.bottom
+}

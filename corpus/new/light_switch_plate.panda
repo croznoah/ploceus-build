@@ -1,0 +1,12 @@
+design light_switch_plate "Light switch cover plate with a rocker opening and two screw holes"
+param w = 86 in 70..120
+param h = 86 in 70..120
+param t = 3  in 2..5
+
+part plate material PLA {
+  body   = rounded_box(size(w, h), h: t, r: 4)
+  rocker = cut box(24, 40, h: t) on body.top through
+  screws = cut hole(M3 countersunk) on body.top at [{x: 0, y: 30}, {x: 0, y: -30}] through
+  edge   = fillet body.top.edges 1.5
+}
+check single_solid(plate)

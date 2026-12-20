@@ -1,0 +1,12 @@
+design coaster "Drink coaster with a raised rim and a ring of grip grooves underneath"
+param d   = 95 in 70..120
+param t   = 4  in 3..6
+param rim = 2  in 1..3
+
+part coaster material PLA {
+  disc   = cylinder(d: d, h: t + rim)
+  dish   = cut cylinder(d: d - 6, h: rim) on disc.top
+  under  = cut tube(od: d * 0.7, id: d * 0.7 - 3, h: 0.6) at {x: 0, y: 0, z: 0}
+  edge   = fillet disc.top.edges 1
+}
+check single_solid(coaster)

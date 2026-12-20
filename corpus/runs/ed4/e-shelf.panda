@@ -1,0 +1,7 @@
+design shelf
+part shelf {
+  back   = box(60, 4, h: 50)
+  ledge  = add box(60, 4, h: 60) on back.side(-y) at {z: 22}
+  lip    = add box(60, 2, h: 6) at {x: 0, y: -61, z: 24}
+  holes  = cut hole(M4 countersunk) on back.side(-y) at [{x: -20, z: 40}, {x: 20, z: 40}] through wall
+}

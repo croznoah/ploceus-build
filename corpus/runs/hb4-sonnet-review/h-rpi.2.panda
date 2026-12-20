@@ -1,0 +1,41 @@
+design pi4_case_bottom "Bottom half of a Raspberry Pi 4 case"
+// Needs: Pi 4 board 85x56x1.6, holes M2.7 at 3.5 from the left edge, 58x49 apart
+// standoffs under holes, 0.5 mm clearance round board, 2 mm walls and floor
+// openings: right short edge = Ethernet + 2 USB stacks; front long edge = USB-C, 2 micro-HDMI, audio
+// sd card slot on the left short edge; GPIO side (+y) left open by a notch? kept closed (walls)
+// ports are notched through wall to the rim so the board can be lowered in
+
+param wall = 2 in 1.6..4
+param clr = 0.5 in 0.2..1
+param floor_t = 2 in 1.6..4
+param standoff = 5 in 3..8
+param wall_h = 16 in 12..30
+let pcb_z = floor_t + standoff
+let inner = size(85 + 2*clr, 56 + 2*clr)
+let outer = size(85 + 2*clr + 2*wall, 56 + 2*clr + 2*wall)
+
+part pi reference {
+  pcb   = plate(85, 56, t: 1.6) at {x: 0, y: 0, z: pcb_z}
+  holes = cut hole(d: 2.7) on pcb.top at [{x: -39, y: -24.5}, {x: 19, y: -24.5}, {x: -39, y: 24.5}, {x: 19, y: 24.5}] through
+  eth   = add box(21, 16, h: 13.5) on pcb.top at {x: 32, y: -17.75}
+  usb1  = add box(17, 14, h: 16) on pcb.top at {x: 33, y: 1}
+  usb2  = add box(17, 14, h: 16) on pcb.top at {x: 33, y: 19}
+  usbc  = add box(9, 10, h: 3.3) on pcb.top at {x: -31.3, y: -23}
+  hdmi1 = add box(7, 8, h: 3.6) on pcb.top at {x: -16.5, y: -24}
+  hdmi2 = add box(7, 8, h: 3.6) on pcb.top at {x: -3, y: -24}
+  audio = add box(7, 15, h: 6) on pcb.top at {x: 11, y: -21}
+}
+
+part case material PETG {
+  body   = rounded_box(outer, h: wall_h, r: 3)
+  cavity = cut pocket(inset: wall, depth: wall_h - floor_t, r: 1) on body.top
+  posts  = add cylinder(d: 6, h: standoff) on cavity.floor at pi.holes
+  pilots = cut hole(d: 2.2, depth: standoff + 1) on posts.top
+  eth_o  = cut box(17, 14, h: 4) on body.side(+x) at {y: -17.75, z: pcb_z + 8.6} through wall
+  usb_o  = cut box(15, 14, h: 4) on body.side(+x) at [{y: 1, z: pcb_z + 8.6}, {y: 19, z: pcb_z + 8.6}] through wall
+  usbc_o = cut box(10, 8, h: 4) on body.side(-y) at {x: -31.3, z: pcb_z + 5.6} through wall
+  hdmi_o = cut box(8, 8, h: 4) on body.side(-y) at [{x: -16.5, z: pcb_z + 5.6}, {x: -3, z: pcb_z + 5.6}] through wall
+  audio_o = cut box(8, 10, h: 4) on body.side(-y) at {x: 11, z: pcb_z + 6.6} through wall
+}
+
+check single_solid(case)

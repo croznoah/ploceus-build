@@ -1,0 +1,23 @@
+design desk_organizer "Three-compartment pen and pencil organizer"
+
+param cell  = 34 in 25..50
+param wall  = 3 in 2..5
+param depth = 40 in 30..60
+param h     = 95 in 60..130
+param floor_t = 6 in 3..10
+
+let mid = 2*cell
+let w = 2*cell + mid + 4*wall
+let pitch = mid/2 + wall + cell/2
+
+part organizer material PLA {
+  body = rounded_box(w, depth, h, r: 4)
+  side_cups = cut box(cell, depth - 2*wall, h - floor_t) on body.top at [{x: -pitch}, {x: pitch}]
+  mid_cup = cut box(mid, depth - 2*wall, h - floor_t) on body.top at {x: 0}
+  rest = add box(w, 32, 45) at {x: 0, y: -34, z: 0}
+  phone_slot = cut slot(85, 12, depth: 30) on rest.top at {y: -34} tilt 12 toward -y
+  rest_top = fillet edges(rest.top, [rest.side(-y), rest.side(+x), rest.side(-x)]) 1
+  body_top = fillet body.top.edges 1
+}
+
+check single_solid(organizer)

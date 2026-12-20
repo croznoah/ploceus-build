@@ -1,0 +1,21 @@
+design phone_stand "Desk stand holding a phone in landscape, leaning back 25 deg from vertical"
+
+param width = 80 in 50..120     // stand width along the phone's long edge
+
+// Side profile in (y, z): y toward the back, z up. The backrest leans 65 deg from
+// horizontal; the seat is square to it and 14 mm deep (phones up to ~12 mm in a case).
+part stand material PETG {
+  body = polygon([-28, 0, 2], [60, 0, 2], [60, 6, 2], [45.59, 95.56, 2.5], [40.15, 98.1, 2.5],
+                 [0, 12], [-12.69, 17.92, 1], [-9.31, 25.17, 2], [-13.84, 27.28, 2], [-28, 6, 2],
+                 h: width) at {x: -width/2, y: 0, z: 0} along +x
+  window = cut polygon([7.7, 12], [52, 12], [40.6, 82.5], r: 4)
+                 on body.top at {y: 0, z: 0} through
+}
+
+// A typical phone (160 x 75 x 8 mm) in landscape, resting on the seat against the backrest.
+part phone reference {
+  slab = polygon([0, 12], [-7.25, 15.38], [24.45, 83.35], [31.7, 79.97], h: 160)
+                 at {x: -80, y: 0, z: 0} along +x
+}
+
+check single_solid(stand)

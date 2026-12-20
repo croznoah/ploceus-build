@@ -1,0 +1,13 @@
+design board_box_family "Two matching screw-lid enclosures: 100x70 board (M3) and 65x45 board (M2.5)"
+use "params.panda"
+
+include "parts/big_base.panda"
+include "parts/big_lid.panda"
+include "parts/big_board.panda"
+include "parts/small_base.panda"
+include "parts/small_lid.panda"
+include "parts/small_board.panda"
+check single_solid(big_base, big_lid, small_base, small_lid)
+check gap(big_lid, big_base) >= 0      // lid rests on the rim, never overlaps
+check gap(small_lid, small_base) >= 0
+check looks("two enclosures of one family: same soft corner radius, crowned lid, V shadow-line seam, round feet", seen: "iso: two pebble boxes, 11 mm plan radius on both, lid top rounded 3 mm with four counterbored screws near the corners, a thin dark groove at the lid line, oval cable slot on the front; front/right: rounded crown, notch at the seam, four short round feet under each; the small one is the same box scaled down in plan")

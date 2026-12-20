@@ -1,0 +1,12 @@
+design battery_holder "Storage block for AA cells standing in a grid of holes"
+param cols = 4  in 2..8
+param rows = 2  in 1..4
+param cell_d = 14.5 in 10.5..18.5
+param pitch = 17 in 13..22
+
+part block material PLA {
+  body  = box(cols * pitch + 4, rows * pitch + 4, h: 30)
+  cells = cut hole(d: cell_d + 0.5, depth: 26) on body.top at grid(cols, rows, pitch, pitch)
+  lead  = chamfer edges(body.top, cells) 0.8
+}
+check single_solid(block)

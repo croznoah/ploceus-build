@@ -1,0 +1,23 @@
+design kettle "Tea kettle scale study - solid exterior mockup"
+// Form: a squat, full revolved belly (widest just below mid-height) carries the eye
+//   up a swan spout that rises past the shoulder; a round-bar arch closes the outline above.
+// Needs: ~130 mm overall; low full belly; spout rising from the lower belly to above the shoulder;
+//   overhead arch handle with clear daylight over the lid knob (hand room >= 25 mm);
+//   one solid, no cavity, no lid mechanism, no bore; stands flat on its base.
+param belly_d   = 152 in 130..180
+param belly_h   = 72  in 60..85
+param arch_rise = 64  in 50..80
+param arch_span = 80  in 60..100
+
+part kettle {
+  body   = revolve(polygon([0,0],[belly_d/2 - 18,0], spline([belly_d/2,20],[belly_d/2 - 6,50]), [32,belly_h],[0,belly_h]))
+  foot   = fillet body.bottom.edges 3
+  lid    = add cylinder(d: 56, h: 4) on body.top
+  knob   = add sphere(d: 16) on lid.top
+  spout  = add sweep(circle(d: 16), along: spline([0,0,0],[22,0,10],[36,0,36],[50,0,64])) at {x: 52, y: 0, z: 16}
+  handle = add sweep(circle(d: 12), along: path([0,0,0],[0,0,arch_rise],[arch_span,0,arch_rise],[arch_span,0,0], r: 26)) at {x: -arch_span/2, y: 0, z: 60}
+}
+check single_solid(kettle)
+check height(kettle) >= 125
+check height(kettle) <= 135
+check looks("a tea kettle: low full belly, swan spout rising above the shoulder, arched overhead handle with daylight beneath", seen: "front: squat oval belly 152 wide x 72 tall, spout leaves lower right belly and rises to tip at z 84 above the 72 shoulder, round-bar arch to 130 with open window over the lid knob; right: wide soft belly, single slim handle bar")

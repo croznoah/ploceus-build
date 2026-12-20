@@ -1,0 +1,12 @@
+design mounting_strip "Mounting strip with three M4 countersunk holes"
+
+param length  = 80 in 50..150
+param width   = 20 in 12..40
+param thick   = 5  in 3..10
+param spacing = 30 in 15..40
+param corner_r = 4 in 1..10
+
+part strip material PETG {
+  body   = rounded_box(length, width, h: thick, r: corner_r)
+  screws = cut hole(M4 countersunk) on body.top at [{x: -spacing, y: 0}, {x: 0, y: 0}, {x: spacing, y: 0}] through
+}
