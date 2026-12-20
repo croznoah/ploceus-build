@@ -129,7 +129,8 @@ pub(crate) fn downstream_line(m: &Model, d: &Diag) -> String {
 enum Change {
     /// A number given to a `param` or `let`: its name, the old and new values, and where the
     /// number is written in the new text.
-    Number { name: String, old: f64, new: f64, at: (usize, usize) },
+    /// `range`: the `param`'s declared range, if any.
+    Number { name: String, old: f64, new: f64, at: (usize, usize), range: Option<(f64, f64)> },
     /// A feature line whose text changed: `part.feature`, its old text, where it is now, and its line.
     Line { name: String, old: String, at: (usize, usize), line: usize },
 }
@@ -142,21 +143,24 @@ fn numeric(e: &panda_lang::ast::Expr) -> Option<f64> {
     }
 }
 
-/// The number at the start of `text[at]` (where a value is written), as a byte range.
+/// The number at the start of `text[at]` (where a value is written), its sign included, as a
+/// byte range: splicing another number there replaces the whole value (`-5` → `3`, not `-3`).
 fn number_span(src: &str, at: (usize, usize)) -> (usize, usize) {
     let t = &src[at.0..at.1];
-    let lead = t.len() - t.trim_start_matches(['-', ' ']).len();
-    let len = t[lead..].find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(t.len() - lead);
-    (at.0 + lead, at.0 + lead + len)
+    let lead = t.len() - t.trim_start().len();
+    let body = t[lead..].trim_start_matches(['-', ' ']);
+    let sign = t.len() - lead - body.len();
+    let len = body.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(body.len());
+    (at.0 + lead, at.0 + lead + sign + len)
 }
 
 fn changes(good: &str, gf: &File, now: &str, nf: &File) -> Vec<Change> {
-    let values = |f: &File| -> Vec<(String, panda_lang::ast::Expr)> {
+    let values = |f: &File| -> Vec<(String, panda_lang::ast::Expr, Option<(f64, f64)>)> {
         f.items
             .iter()
             .filter_map(|i| match i {
-                Item::Param(p) => Some((p.name.name.clone(), p.value.clone())),
-                Item::Let { name, value, .. } => Some((name.name.clone(), value.clone())),
+                Item::Param(p) => Some((p.name.name.clone(), p.value.clone(), p.range.as_ref().and_then(|(a, b)| Some((numeric(a)?, numeric(b)?))))),
+                Item::Let { name, value, .. } => Some((name.name.clone(), value.clone(), None)),
                 _ => None,
             })
             .collect()
@@ -171,12 +175,12 @@ fn changes(good: &str, gf: &File, now: &str, nf: &File) -> Vec<Change> {
     };
     let mut out = Vec::new();
     let old_values = values(gf);
-    for (name, e) in values(nf) {
-        let Some((_, oe)) = old_values.iter().find(|(n, _)| *n == name) else { continue };
+    for (name, e, range) in values(nf) {
+        let Some((_, oe, _)) = old_values.iter().find(|(n, ..)| *n == name) else { continue };
         match (numeric(oe), numeric(&e)) {
             (Some(o), Some(v)) if o != v => {
                 let at = number_span(now, (e.span.start as usize, e.span.end as usize));
-                out.push(Change::Number { name, old: o, new: v, at });
+                out.push(Change::Number { name, old: o, new: v, at, range });
             }
             _ => {}
         }
@@ -228,26 +232,60 @@ pub fn recover(model: &Model, src: &str, dir: Option<&Path>, good: &str, budget:
     let broken: Vec<String> = model.diags.iter().filter(|d| d.severity == Severity::Error).filter_map(|d| d.path.clone()).take(3).map(|p| format!("`{p}`")).collect();
     let broken = if broken.is_empty() { "the build".to_string() } else { broken.join(", ") };
     let mut tried = 0;
-    let out_of_time = |tried: usize| t0.elapsed() > budget && tried > 0;
+    // Stop before a trial build would run past the budget (judged by the slowest so far).
+    let slowest = std::cell::Cell::new(Duration::ZERO);
+    let errors = |s: &str| {
+        let t = Instant::now();
+        let n = errors(s, dir);
+        slowest.set(slowest.get().max(t.elapsed()));
+        n
+    };
+    let out_of_time = |tried: usize| tried > 0 && t0.elapsed() + slowest.get() > budget;
     for c in &all {
         if out_of_time(tried) {
             break;
         }
         match c {
-            Change::Number { name, old, new, at } => {
+            Change::Number { name, old, new, at, range } => {
+                // Within the param's declared range (a value outside it never builds): the end
+                // of the range nearest the new value, when that builds, is the answer, found in
+                // one trial build.
+                let target = match range {
+                    Some((lo, hi)) if lo <= hi => new.clamp(*lo, *hi),
+                    _ => *new,
+                };
+                if target != *new && target != *old && !out_of_time(tried) {
+                    tried += 1;
+                    if errors(&splice(src, *at, &number(target))) == 0 {
+                        let (lo, hi) = range.unwrap();
+                        return Some(format!(
+                            "recovery: {broken} broke when `{name}` went from {} to {}, outside its range {}..{}; {name} = {} builds (the nearest to {} that does; it was {})",
+                            number(*old),
+                            number(*new),
+                            number(lo),
+                            number(hi),
+                            number(target),
+                            number(*new),
+                            number(*old)
+                        ));
+                    }
+                }
+                if out_of_time(tried) {
+                    break;
+                }
                 tried += 1;
-                if errors(&splice(src, *at, &number(*old)), dir) != 0 {
+                if errors(&splice(src, *at, &number(*old))) != 0 {
                     continue;
                 }
                 // Undoing this number alone builds: find the value nearest the new one that
                 // still builds, on a 0.1 grid between them (bisection, while time allows).
-                let step = 0.1_f64.copysign(new - old);
-                let n = ((new - old) / step).round() as i64;
+                let step = 0.1_f64.copysign(target - old);
+                let n = ((target - old) / step).round() as i64;
                 let (mut lo, mut hi) = (0_i64, n);
                 while hi - lo > 1 && !out_of_time(tried) {
                     let mid = (lo + hi) / 2;
                     tried += 1;
-                    if errors(&splice(src, *at, &number(old + step * mid as f64)), dir) == 0 {
+                    if errors(&splice(src, *at, &number(old + step * mid as f64))) == 0 {
                         lo = mid;
                     } else {
                         hi = mid;
@@ -255,17 +293,17 @@ pub fn recover(model: &Model, src: &str, dir: Option<&Path>, good: &str, budget:
                 }
                 let near = old + step * lo as f64;
                 let exact = hi - lo <= 1;
-                let way = if new > old { "or less" } else { "or more" };
+                // Only the values actually built are claimed: `near` builds, one step on fails.
                 let bound = if lo == 0 || !exact {
                     format!("set it back to {}", number(*old))
                 } else {
-                    format!("{name} = {} {way} builds (the nearest to {} that does), or set it back to {}", number(near), number(*new), number(*old))
+                    format!("{name} = {} builds (the nearest to {} that does, to 0.1), or set it back to {}", number(near), number(*new), number(*old))
                 };
                 return Some(format!("recovery: {broken} broke when `{name}` went from {} to {}; {bound}. With that number as it was, everything builds", number(*old), number(*new)));
             }
             Change::Line { name, old, at, line } => {
                 tried += 1;
-                if errors(&splice(src, *at, old), dir) != 0 {
+                if errors(&splice(src, *at, old)) != 0 {
                     continue;
                 }
                 let new = &src[at.0..at.1];

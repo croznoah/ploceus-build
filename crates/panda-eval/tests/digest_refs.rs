@@ -408,3 +408,79 @@ fn a_split_round_face_is_refused_and_a_spot_picks_a_piece() {
     let (lo, hi) = extent(&m, "shaft", "pin");
     assert!(((lo.z + hi.z) / 2.0 - 5.0).abs() < 1e-6 && hi.y > 9.9, "{lo:?} {hi:?}");
 }
+
+// ---------------------------------------------------------------- verifier's unseen cases
+
+/// A number whose sign changed: undoing it puts the whole old value back (`-3` → `3`, not
+/// `-3` again), so the recovery finds the value and does not wrongly say nothing undoes it.
+#[test]
+fn recovery_undoes_a_negative_number_whole() {
+    let good = "param r = 3\npart box {\n  body = box(40, 30, 10)\n  soft = fillet body.top.edges r\n}\n";
+    let bad = good.replace("r = 3", "r = -3");
+    let m = evaluate(&bad);
+    assert!(m.errors() > 0);
+    let note = panda_eval::recover(&m, &bad, None, good, Duration::from_secs(20)).expect("a recovery");
+    assert!(note.contains("broke when `r` went from 3 to -3"), "{note}");
+    // And the other way: a negative value that built, made positive.
+    let good = "param dx = -10\npart p {\n  body = box(40, 30, 10)\n  peg = add cylinder(d: 4, h: 5) on body.top at {x: dx}\n  soft = fillet peg.top.edges 1\n}\n";
+    assert_eq!(evaluate(good).errors(), 0, "{}", shown(&evaluate(good), good));
+    let bad = good.replace("dx = -10", "dx = 10");
+    let m = evaluate(&bad);
+    if m.errors() > 0 {
+        let note = panda_eval::recover(&m, &bad, None, good, Duration::from_secs(20)).unwrap();
+        assert!(!note.contains("undoing any one alone"), "{note}");
+    }
+}
+
+/// A param pushed outside its declared range: the nearest value that builds is the end of the
+/// range, said at once, and it builds. No claim is made about values never built.
+#[test]
+fn recovery_stays_inside_a_params_range() {
+    let good = "param r = 2 in 1..4\npart box {\n  body = box(40, 30, 10)\n  soft = fillet body.top.edges r\n}\n";
+    let bad = good.replace("r = 2 in", "r = 9 in");
+    let m = evaluate(&bad);
+    assert!(m.errors() > 0);
+    let note = panda_eval::recover(&m, &bad, None, good, Duration::from_secs(20)).expect("a recovery");
+    assert!(note.contains("went from 2 to 9, outside its range 1..4; r = 4 builds (the nearest to 9 that does; it was 2)"), "{note}");
+    assert_eq!(evaluate(&good.replace("r = 2 in", "r = 4 in")).errors(), 0);
+    let bad = good.replace("param r = 2 in 1..4", "param r = 30");
+    let note = panda_eval::recover(&evaluate(&bad), &bad, None, &good.replace(" in 1..4", ""), Duration::from_secs(20)).unwrap();
+    assert!(!note.contains("or less") && note.contains(" builds (the nearest to 30 that does, to 0.1)"), "{note}");
+}
+
+/// A direction that does not single out one piece (`+y` on pieces side by side along x) is
+/// refused with the pieces' names, not answered with an arbitrary piece; a three-way split
+/// names the middle piece by number, and each name lands on its piece.
+#[test]
+fn a_piece_direction_must_pick_one_piece() {
+    let src = "part plate {\n  body = box(60, 30, 8)\n  s1 = cut box(6, 40, 4) on body.top at {x: -12}\n  s2 = cut box(6, 40, 4) on body.top at {x: 2}\n  boss = add cylinder(d: 2, h: 5) on body.top\n}\n";
+    let m = evaluate(src);
+    let e = m.diags.iter().find(|d| d.code == "E0545").unwrap_or_else(|| panic!("{}", shown(&m, src)));
+    assert!(e.message.contains("into 3 pieces") && e.message.contains("`body.top.piece(2)` (x -9..-1"), "{}", e.message);
+    for (pick, cx) in [("+x", 17.5), ("-x", -22.5), ("2", -5.0), ("1", -22.5), ("3", 17.5)] {
+        let s = src.replace("h: 5) on body.top", &format!("h: 5) on body.top.piece({pick})"));
+        let m = evaluate(&s);
+        assert_eq!(m.errors(), 0, "{pick}: {}", shown(&m, &s));
+        let (lo, hi) = extent(&m, "plate", "boss");
+        assert!(((lo.x + hi.x) / 2.0 - cx).abs() < 1e-6, "{pick}: {lo:?} {hi:?}");
+    }
+    for pick in ["+y", "-y", "+z"] {
+        let s = src.replace("h: 5) on body.top", &format!("h: 5) on body.top.piece({pick})"));
+        let m = evaluate(&s);
+        let e = m.diags.iter().find(|d| d.code == "E0545").unwrap_or_else(|| panic!("{pick}: {}", shown(&m, &s)));
+        assert!(e.message.contains(&format!("as far toward {pick}")), "{}", e.message);
+        assert!(e.fix.as_deref().unwrap().contains("`body.top.piece(2)`"), "{:?}", e.fix);
+    }
+}
+
+/// Edges of a piece are refused in words the agent can read, and the fix builds.
+#[test]
+fn edges_of_a_piece_are_refused_with_a_fix_that_builds() {
+    let src = "part plate {\n  body = box(60, 30, 8)\n  slot = cut box(10, 40, 4) on body.top\n  r = fillet body.top.piece(+x).edges 1\n}\n";
+    let m = evaluate(src);
+    let e = m.diags.iter().find(|d| d.code == "E0545").unwrap_or_else(|| panic!("{}", shown(&m, src)));
+    assert!(e.message.starts_with("`body.top.piece(…)` picks where a feature stands"), "{}", e.message);
+    let fix = e.fix.as_deref().unwrap().split('`').nth(1).unwrap().to_string();
+    let fixed = src.replace("body.top.piece(+x).edges", &fix);
+    assert_eq!(evaluate(&fixed).errors(), 0, "{}", shown(&evaluate(&fixed), &fixed));
+}

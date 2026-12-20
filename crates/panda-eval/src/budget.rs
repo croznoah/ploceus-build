@@ -161,7 +161,7 @@ pub fn summarise(text: &str, opts: &DigestOpts) -> String {
     // things, stand-ins) before the parts being made.
     let collapse = |bs: &mut Vec<Block>, did: &mut Vec<&str>, reference: bool| {
         let mut order: Vec<usize> = (0..bs.len())
-            .filter(|&i| matches!(&bs[i].kind, Kind::Part(p) if !bad.contains(p)) && bs[i].short.is_none() && bs[i].lines.len() > 1 && !named(&bs[i], terms) && bs[i].lines[0].contains("(reference") == reference)
+            .filter(|&i| matches!(&bs[i].kind, Kind::Part(p) if !bad.contains(p)) && bs[i].short.is_none() && bs[i].lines.len() > 2 && !named(&bs[i], terms) && bs[i].lines[0].contains("(reference") == reference)
             .collect();
         order.sort_by_key(|&i| std::cmp::Reverse(bs[i].lines.len()));
         for i in order {

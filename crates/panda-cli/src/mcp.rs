@@ -229,7 +229,9 @@ fn key_of(file: &str) -> PathBuf {
 fn problem_key(line: &str) -> String {
     let mut out = String::new();
     let mut in_num = false;
-    for c in line.chars() {
+    // Only the start of the line: a digest over its budget cuts a late warning's line after
+    // about 180 characters (`panda_eval::budget`), and it is the same problem either way.
+    for c in line.chars().take(150) {
         if c.is_ascii_digit() || (in_num && c == '.') {
             if !in_num {
                 out.push('#');

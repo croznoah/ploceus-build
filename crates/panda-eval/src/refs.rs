@@ -221,10 +221,16 @@ impl Ev {
         if let Some(i) = names.iter().position(|l| l == label) {
             return Ok(ps[i].place.clone());
         }
-        // A direction picks the piece furthest that way, named or not; a number counts along.
+        // A direction picks the piece furthest that way, named or not, when one alone is; when
+        // several are as far (`+y` on pieces side by side along x), it does not say which.
         if let Some((_, d)) = AXES.iter().find(|(n, _)| *n == label) {
-            let i = (0..ps.len()).max_by(|&a, &b| ps[a].place.frame.origin.dot(*d).total_cmp(&ps[b].place.frame.origin.dot(*d))).unwrap();
-            return Ok(ps[i].place.clone());
+            let v: Vec<f64> = ps.iter().map(|p| p.place.frame.origin.dot(*d)).collect();
+            let best = v.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let at: Vec<usize> = (0..v.len()).filter(|&i| v[i] > best - 1e-3).collect();
+            if let [i] = at[..] {
+                return Ok(ps[i].place.clone());
+            }
+            return Err(fail(format!("`{written}.{}` has {} pieces, and {} of them are as far toward {label}, so `piece({label})` does not pick one", tag.role, ps.len(), at.len())));
         }
         if let Ok(k) = label.parse::<usize>()
             && (1..=ps.len()).contains(&k)

@@ -745,7 +745,7 @@ fn face_sel(v: &Value, s: Span) -> R<Vec<FaceSel>> {
     match v {
         Value::Feature(PartRef::Current, n) => Ok(vec![FaceSel::of(n, None)]),
         Value::Faces(PartRef::Current, n, r) if r.iter().any(|x| crate::refs::split_role(x).1.is_some()) => Err(Fail::D(
-            Diag::error("E0545", format!("`{n}….piece(…)` picks where a feature stands; edges are picked from the whole face"), s).fix(format!("write `{n}.{}.edges`", crate::refs::split_role(&r[0]).0)),
+            Diag::error("E0545", format!("`{n}.{}.piece(…)` picks where a feature stands; edges are picked from the whole face", crate::refs::split_role(&r[0]).0), s).fix(format!("write `{n}.{}.edges`", crate::refs::split_role(&r[0]).0)),
         )),
         Value::Faces(PartRef::Current, n, r) => Ok(vec![FaceSel::of(n, Some(r.clone()))]),
         Value::List(xs) => {
