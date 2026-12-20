@@ -171,12 +171,18 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
                 ts[1..].reverse();
             }
             ts.push(u);
+            // Every point of this integral is at the same v: the v basis is summed once.
+            let row = sp.row_at_v(v);
+            let along_u = |x: f64| {
+                let (p, su, sv) = row.derivs1(x);
+                g(p, su.cross(sv), sign)
+            };
             let mut acc = [0.0; 5];
             for w in ts.windows(2) {
                 let n = (((w[1] - w[0]).abs() / FRAC_PI_2).ceil() as usize).clamp(1, 64);
                 let r = match poly_u {
-                    Some(rule) => integrate5_rule(w[0], w[1], 1, rule, |x| integrand(x, v)),
-                    None => integrate5(w[0], w[1], n, |x| integrand(x, v)),
+                    Some(rule) => integrate5_rule(w[0], w[1], 1, rule, along_u),
+                    None => integrate5(w[0], w[1], n, along_u),
                 };
                 for k in 0..5 {
                     acc[k] += r[k];
@@ -233,8 +239,15 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
                 PCurve::Line { .. } if flat => 1,
                 _ => (((t1 - t0).abs() / FRAC_PI_4).ceil() as usize).clamp(1, 64),
             };
+            // Points along an edge come in order: each projection onto a spline face starts
+            // from the last one's (u, v).
+            let last = std::cell::Cell::new(None::<panda_geom::Vec2>);
             let along = |t: f64| {
-                let (uv, d) = pc.eval_deriv(t);
+                let (uv, d) = match last.get() {
+                    Some(near) => pc.eval_deriv_near(t, near),
+                    None => pc.eval_deriv(t),
+                };
+                last.set(Some(uv));
                 let dv = d.y;
                 let mut v = q(uv.x, uv.y);
                 for x in &mut v {
@@ -270,18 +283,15 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
                     let mut prev = pc.eval(lo);
                     for k in 1..=n {
                         let t = lo + (hi - lo) * k as f64 / n as f64;
-                        let uv = pc.eval(t);
+                        let uv = pc.eval_near(t, prev);
                         for (ks, a, z) in [(&ku, prev.x, uv.x), (&kv, prev.y, uv.y)] {
                             for &x in ks.iter() {
                                 if (a - x) * (z - x) < 0.0 {
-                                    let (mut l, mut h) = (t - (hi - lo) / n as f64, t);
-                                    for _ in 0..50 {
-                                        let m = 0.5 * (l + h);
-                                        let w = pc.eval(m);
-                                        let wv = if std::ptr::eq(ks, &ku) { w.x } else { w.y };
-                                        if (a - x) * (wv - x) < 0.0 { h = m } else { l = m }
-                                    }
-                                    inner.push(0.5 * (l + h));
+                                    let at = |m: f64| {
+                                        let w = pc.eval_near(m, uv);
+                                        (if std::ptr::eq(ks, &ku) { w.x } else { w.y }) - x
+                                    };
+                                    inner.push(crossing(t - (hi - lo) / n as f64, a - x, t, z - x, at));
                                 }
                             }
                         }
@@ -356,6 +366,53 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; 5]) 
     acc
 }
 
+/// Where `f` (continuous, f(l) = fl and f(h) = fh of opposite signs) crosses zero in [l, h],
+/// to 1e-13 of the bracket: false position with the Illinois correction, falling back to
+/// halving when a step gains too little. A dozen or so evaluations where halving takes fifty.
+/// (Pieces of a Gauss rule split there: a split off by 1e-13 of a span costs nothing.)
+fn crossing(mut l: f64, mut fl: f64, mut h: f64, mut fh: f64, f: impl Fn(f64) -> f64) -> f64 {
+    // Which end the last step moved (-1: l, 1: h), and the last estimate.
+    let mut last = 0i8;
+    let mut prev = f64::NAN;
+    let tol = 1e-13 * (h - l).abs() + 4.0 * f64::EPSILON * l.abs().max(h.abs());
+    for _ in 0..80 {
+        if (h - l).abs() <= tol {
+            break;
+        }
+        let (lo, hi) = (l.min(h), l.max(h));
+        let mut m = if fh != fl { (l * fh - h * fl) / (fh - fl) } else { 0.5 * (l + h) };
+        if !(m > lo && m < hi) {
+            m = 0.5 * (l + h);
+        }
+        // Successive estimates agree: the steps have converged (superlinearly, so the
+        // root is closer still).
+        if (m - prev).abs() <= tol {
+            return m;
+        }
+        prev = m;
+        let fm = f(m);
+        if fm == 0.0 {
+            return m;
+        }
+        if (fm < 0.0) == (fl < 0.0) {
+            l = m;
+            fl = fm;
+            if last == -1 {
+                fh *= 0.5;
+            }
+            last = -1;
+        } else {
+            h = m;
+            fh = fm;
+            if last == 1 {
+                fl *= 0.5;
+            }
+            last = 1;
+        }
+    }
+    0.5 * (l + h)
+}
+
 /// 20-point Gauss–Legendre on `pieces` equal sub-intervals, for five integrands at once.
 fn integrate5(a: f64, b: f64, pieces: usize, f: impl FnMut(f64) -> [f64; 5]) -> [f64; 5] {
     integrate5_rule(a, b, pieces, gauss::rule20(), f)
@@ -421,4 +478,31 @@ fn topology_of(b: &Body, vol: &[f64]) -> Topology {
     }
     let through_holes = (2 * b.shells.len() as i64 - chi) / 2;
     Topology { solids, voids, through_holes }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::crossing;
+
+    #[test]
+    fn crossing_finds_roots_in_few_steps() {
+        let calls = std::cell::Cell::new(0);
+        for (f, root) in [
+            (Box::new(|x: f64| x * x * x - 2.0) as Box<dyn Fn(f64) -> f64>, 2f64.cbrt()),
+            (Box::new(|x: f64| (x - 0.3).tanh() * 5.0), 0.3),
+            (Box::new(|x: f64| x.exp() - 1.5), 1.5f64.ln()),
+        ] {
+            calls.set(0);
+            let g = |x: f64| {
+                calls.set(calls.get() + 1);
+                f(x)
+            };
+            let r = crossing(0.0, f(0.0), 2.0, f(2.0), g);
+            assert!((r - root).abs() < 2e-13, "{r} vs {root}");
+            assert!(calls.get() <= 16, "{} evaluations", calls.get());
+            // Either way round.
+            let r2 = crossing(2.0, f(2.0), 0.0, f(0.0), &f);
+            assert!((r2 - root).abs() < 2e-13);
+        }
+    }
 }

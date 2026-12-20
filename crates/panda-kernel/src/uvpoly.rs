@@ -26,8 +26,16 @@ fn sample_loop_fine(l: &UvLoop, fine: usize) -> Vec<Vec2> {
             PCurve::Circle { .. } => ((b - a).abs() / (TAU / 48.0)).ceil().max(2.0) as usize * fine,
             PCurve::OnSurface { .. } => ((b - a).abs() / (TAU / 96.0)).ceil().max(8.0) as usize * fine,
         };
+        // In order along the curve: each projection onto a spline face starts from the last.
+        let mut last: Option<Vec2> = None;
         for k in 0..n {
-            out.push(pc.eval(a + (b - a) * k as f64 / n as f64));
+            let t = a + (b - a) * k as f64 / n as f64;
+            let uv = match last {
+                Some(near) => pc.eval_near(t, near),
+                None => pc.eval(t),
+            };
+            last = Some(uv);
+            out.push(uv);
         }
     }
     out

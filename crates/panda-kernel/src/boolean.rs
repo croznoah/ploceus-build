@@ -220,8 +220,16 @@ fn grid_inside(poly: &FacePoly, loops: &[UvLoop], n: usize) -> Vec<Vec2> {
 /// samples on both sides of the other; the leaning face lies on one side of the other.
 fn faces_cross(a: &FaceData, b: &FaceData) -> bool {
     // Signed distance from p's point at `uv` to q, and q's point, where p's point lies over q.
+    // q's points all lie in its box (its sampled box, give or take a bulge between samples
+    // on a doubly curved face): a point further than `near` from that box has none of q
+    // over it, which is known without projecting.
+    let reach = |q: &FaceData| if q.sure_box().is_some() { 1e-4 } else { 1e-4 + 0.25 * (q.hi - q.lo).length() };
     let over = |p: &FaceData, q: &FaceData, uv: Vec2, near: f64| -> Option<(f64, Vec3)> {
         let x = p.surf.eval(uv.x, uv.y);
+        let out = (q.lo - x).max(x - q.hi).max(Vec3::ZERO);
+        if out.length() > near + reach(q) {
+            return None;
+        }
         let quv = q.uv(x);
         if crate::uvpoly::loops_contain_cached(&q.loops, &q.cache, quv) != Some(true) {
             return None;
