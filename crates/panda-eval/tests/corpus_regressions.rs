@@ -31,11 +31,14 @@ fn a_field_of_a_number_says_what_to_change() {
 #[test]
 fn a_blend_not_built_yet_has_a_fix() {
     // The corpus design that showed it: a chamfer around a tab whose outline meets a round.
-    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/runs/fi4/x-split-edit.panda"));
-    let Ok(src) = src else { return };
-    let m = panda_eval::evaluate_in(&src, Some(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/runs/fi4"))));
-    for d in m.diags.iter().filter(|d| d.code == "E0904") {
-        assert!(d.fix.as_deref().is_some_and(|f| !f.trim().is_empty()), "{}: {:?}", d.message, d.fix);
+    // (A multi-file design: its assembly is `design.panda`, the box in `parts/box.panda`.)
+    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/runs/fi4/x-split-edit"));
+    let src = std::fs::read_to_string(dir.join("design.panda")).expect("the corpus design is there");
+    let m = panda_eval::evaluate_in(&src, Some(dir));
+    let e = m.diags.iter().filter(|d| d.code == "E0904").collect::<Vec<_>>();
+    assert!(!e.is_empty(), "the design still meets E0904 (if the kernel now builds it, move this test to another case): {:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
+    for d in e {
+        assert!(d.fix.as_deref().is_some_and(|f| f.contains("outside")), "{}: {:?}", d.message, d.fix);
     }
 }
 
