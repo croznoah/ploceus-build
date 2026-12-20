@@ -10,3 +10,4 @@ rust-version = "1.100"
 panda-geom.workspace = true
 panda-kernel.workspace = true
 panda-lang.workspace = true
+panda-sim.workspace = true

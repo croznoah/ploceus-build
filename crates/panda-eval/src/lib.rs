@@ -36,6 +36,7 @@ pub mod loads;
 pub mod matprops;
 pub mod variant;
 mod facing;
+pub mod sim;
 
 use panda_geom::{Frame, Vec3};
 use panda_kernel::{Body, FacePlace};
@@ -645,6 +646,8 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     let (cases, load_diags) = loads::read(ev, file);
     ev.diags.extend(load_diags);
     model.loads = cases;
+    // Heat, airflow, water, expansion, dynamics and mechanisms: deferred `check`s and facts.
+    sim::run(ev, file, model);
     if ev.parts.iter().any(|p| p.body.is_some() && !p.reference) {
         model.notes.push(model.printer.summary());
     }

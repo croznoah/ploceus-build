@@ -201,6 +201,11 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0640", "load case `…` has loads but nothing holding the parts still, so deflection and stress cannot be worked out"),
     // Added with the stable-references work.
     ("E0545", "a face a feature is placed on was split by a later feature: pick one of its pieces"),
+    // Heat, air, water, expansion and motion simulations (sim/).
+    ("E0670", "a `heat`, `ambient` or `fan` line that cannot be read, or one given twice"),
+    ("E0671", "`ambient …` names no environment preset"),
+    ("E0672", "a `fan` line with no fan of that size or no face to sit on"),
+    ("W0670", "`…` is … of solid …, and …% of it is more than … mm from any surface: weight no wall needs"),
     // Check results: the code says which check, its level (pass, FAIL, skip, look) says how it went.
     ("C0001", "a comparison of values: `check top_clear >= 1.5`"),
     ("C0101", "single_solid: each part is one solid"),
@@ -221,6 +226,20 @@ pub const CODES: &[(&str, &str)] = &[
     ("C0211", "water_held: water left standing after a rinse"),
     ("C0212", "moves: how far a part moves under a load"),
     ("C0213", "mass: a part's weight from its volume and its material's density"),
+    ("C0400", "temperature: the hottest point of a part, from a heat solve"),
+    ("C0401", "keeps_shape: a part stays below its softening limit in an environment"),
+    ("C0402", "air_rise: the air inside an enclosure over ambient"),
+    ("C0403", "airflow: air through an enclosure's vents"),
+    ("C0404", "drain_time: how long the water on a part takes to drain"),
+    ("C0405", "water_left: water left on a part after it drains"),
+    ("C0406", "thermal_fit: round fits and spans between parts across a temperature range"),
+    ("C0410", "stays_upright: a push at the top does not tip it"),
+    ("C0411", "stays_put: it does not slide, tip or roll on a slope"),
+    ("C0412", "survives_drop: a drop does not crack it where it lands"),
+    ("C0420", "drive_torque: the effort at a mechanism's input over its range"),
+    ("C0421", "cycle: a mechanism driven through its range without locking or collisions"),
+    ("C0422", "holds_at: a jointed part stays where it is put"),
+    ("C0423", "drive_time: how long a motor takes over a joint's range"),
     ("C0999", "a check whose measure has no code of its own yet"),
     // Facts: what the build measured, found or simulated.
     ("N0100", "checked: what the build tested, and what it did not"),
@@ -243,6 +262,12 @@ pub const CODES: &[(&str, &str)] = &[
     ("N0400", "sketch: points, constraints and freedom left"),
     ("N0500", "downstream: what a failed feature took with it (skipped features, parts and checks)"),
     ("N0501", "recovery: the smallest change from the last build that worked"),
+    ("N0700", "heat: the heat solve, part temperatures and softening margins"),
+    ("N0701", "airflow: enclosures, their vents and fans, flow and air temperature"),
+    ("N0702", "water: basins on a wet part, where they spill and how they drain"),
+    ("N0703", "balance: mass, centre of mass, inertia and gravity torque of parts on hinges"),
+    ("N0704", "mechanism: a mechanism sweep"),
+    ("N0705", "simulations: checks that could not be simulated"),
     ("N0999", "a fact without a code of its own yet"),
 ];
 

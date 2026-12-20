@@ -1,0 +1,419 @@
+//! Heat: the `heat`, `ambient` and `fan` lines, the voxel conduction solve (cached by the
+//! geometry and lines it reads, inside its budget), `temperature(part)` and
+//! `keeps_shape(part, in: car)` against the material's glass transition and heat deflection.
+
+use super::{Answer, Climate, Cx, FanLine, Held, Res, Source, named, positional, pt, r1};
+use crate::value::Value;
+use panda_geom::Vec3;
+use panda_lang::ast::{ExprKind, LoadLine};
+use panda_lang::units::{Dim, ZERO_C, trim};
+use panda_lang::Diag;
+use panda_sim::softening::{self, Load};
+use panda_sim::thermal::{self, Boundary, HeatSource, Region, ThermalOptions, ThermalPart, ThermalResult, ThermalSetup};
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+/// Fans by frame size: free-air flow (m³/h) and shut-off pressure (Pa), typical 5 V / 12 V
+/// axial fans from makers' datasheets (Sunon, Noctua, Delta, GDStime).
+pub(crate) const FANS: &[(f64, f64, f64)] = &[
+    (25.0, 2.0, 15.0),
+    (30.0, 5.1, 20.0),
+    (40.0, 10.2, 25.0),
+    (50.0, 17.0, 30.0),
+    (60.0, 30.0, 35.0),
+    (70.0, 42.0, 35.0),
+    (80.0, 60.0, 30.0),
+    (92.0, 75.0, 35.0),
+    (120.0, 120.0, 40.0),
+    (140.0, 160.0, 40.0),
+];
+
+/// A fan's curve (flow m³/h, pressure Pa): straight from shut-off to free air through a knee.
+pub(crate) fn fan_curve(size: f64) -> Vec<(f64, f64)> {
+    let &(_, q, p) = FANS.iter().min_by(|a, b| (a.0 - size).abs().total_cmp(&(b.0 - size).abs())).expect("fans");
+    vec![(0.0, p), (0.5 * q, 0.65 * p), (0.85 * q, 0.25 * p), (q, 0.0)]
+}
+
+fn err(msg: impl Into<String>, span: panda_lang::Span, fix: impl Into<String>) -> Diag {
+    Diag::error("E0670", msg, span).fix(fix)
+}
+
+/// Read one `heat`, `ambient` or `fan` line into the case's climate.
+pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Diag> {
+    let kind = l.kind.name.as_str();
+    let clause = |k: &str| l.clauses.iter().find(|x| x.kw.name == k).and_then(|x| x.value.as_ref());
+    let allowed: &[&str] = match kind {
+        "ambient" => &[],
+        "heat" => &["in", "on", "at"],
+        _ => &["on", "toward"],
+    };
+    if let Some(x) = l.clauses.iter().find(|x| !allowed.contains(&x.kw.name.as_str())) {
+        let takes = if allowed.is_empty() { "nothing after the temperature".to_string() } else { allowed.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ") };
+        return Err(err(format!("`{kind}` does not take `{}`", x.kw.name), x.kw.span, format!("`{kind}` takes {takes}")));
+    }
+    let value = l.value.as_ref().expect("the parser gives these lines a value");
+    let text = {
+        let mut t = format!("{kind} {}", crate::expr::render(value));
+        for x in &l.clauses {
+            if let Some(v) = &x.value {
+                t += &format!(" {} {}", x.kw.name, crate::expr::render(v));
+            }
+        }
+        t
+    };
+    match kind {
+        "ambient" => {
+            if let ExprKind::Name(n) = &value.kind {
+                let env = softening::environment(n).ok_or_else(|| {
+                    let keys: Vec<&str> = softening::ENVIRONMENTS.iter().map(|e| e.key).collect();
+                    let mut d = Diag::error("E0671", format!("`{n}` is not an environment Panda knows"), value.span);
+                    d = match panda_lang::diag::suggest(n, keys.iter().copied()) {
+                        Some(s) => d.fix(format!("did you mean `ambient {s}`?")),
+                        None => d.fix(format!("give a temperature (`ambient 40 degC`) or one of: {}", keys.join(", "))),
+                    };
+                    d
+                })?;
+                c.ambient = Some((env.temp_c, env.what.to_string()));
+                return Ok(());
+            }
+            let t = cx.num(value, Dim::TEMPERATURE, "ambient").map_err(|m| err(m, value.span, "e.g. `ambient 35 degC`, or a preset: `ambient car`"))?;
+            c.ambient = Some((t - ZERO_C, format!("{} °C", trim(t - ZERO_C))));
+            Ok(())
+        }
+        "heat" => {
+            let v = cx.eval(value).map_err(|m| err(m, value.span, "e.g. `heat 2 W in board`"))?;
+            let (watts, held) = match v {
+                Value::Num(x, Some(d)) if d == Dim::POWER => (Some(x / 1000.0), None),
+                Value::Num(x, Some(d)) if d == Dim::TEMPERATURE => (None, Some(x - ZERO_C)),
+                Value::Num(x, None) => (Some(x), None),
+                other => return Err(err(format!("`heat` takes a power (W) given off, or a temperature (degC) a face is held at, got {}", other.describe()), value.span, "e.g. `heat 2 W in board` or `heat 60 degC on stand.base.bottom`")),
+            };
+            let target = match (clause("in"), clause("on"), clause("at")) {
+                (Some(e), None, None) | (None, Some(e), None) | (None, None, Some(e)) => e,
+                (None, None, None) => return Err(err("where does the heat go?", l.kind.span, "`heat 2 W in board` (the whole part), `on board.chip.top` (near faces) or `at {x: 0, y: 0, z: 5}`")),
+                _ => return Err(err("`heat` goes `in` a part, `on` faces or `at` a point: one of them", l.kind.span, "keep one")),
+            };
+            let in_part = clause("in").is_some();
+            let spot = cx.spot(target).map_err(|m| err(m, target.span, "name a part (`in board`), faces (`on board.chip.top`) or a point on a part"))?;
+            if let Some(t) = held {
+                if spot.tris.is_empty() || in_part {
+                    return Err(err("a held temperature is on faces", target.span, format!("`heat {} degC on <faces>`: the faces that touch the hot thing", trim(t))));
+                }
+                c.held.push(Held { region: spot.region(0.6), temp_c: t, text });
+                return Ok(());
+            }
+            let w = watts.expect("a power");
+            if !(w > 0.0) {
+                return Err(err("a heat source gives off more than 0 W", value.span, "e.g. `heat 2 W in board`"));
+            }
+            let region = if in_part { Region::Whole } else { spot.region(1.5) };
+            c.sources.push(Source { part: spot.part, watts: w, region, text });
+            Ok(())
+        }
+        _ => {
+            let size = cx.num(value, Dim::LENGTH, "fan").map_err(|m| Diag::error("E0672", m, value.span).fix("e.g. `fan 40 mm on box.grille`"))?;
+            let near = FANS.iter().map(|f| f.0).min_by(|a, b| (a - size).abs().total_cmp(&(b - size).abs())).unwrap_or(40.0);
+            if (near - size).abs() > 3.0 {
+                return Err(Diag::error("E0672", format!("there is no {} mm fan", trim(size)), value.span).fix(format!("fans come in {} mm", FANS.iter().map(|f| trim(f.0)).collect::<Vec<_>>().join(", "))));
+            }
+            let Some(on) = clause("on") else {
+                return Err(Diag::error("E0672", "which opening is the fan in?", l.kind.span).fix("`fan 40 mm on box.grille` (the faces of the opening or the grille it covers)"));
+            };
+            let spot = cx.spot(on).map_err(|m| Diag::error("E0672", m, on.span).fix("name the faces the fan sits on"))?;
+            let normal = if spot.normal.length() > 0.5 { spot.normal } else { Vec3::ZERO };
+            let blows_in = match clause("toward") {
+                None => true,
+                Some(e) => {
+                    let d = match cx.eval(e) {
+                        Ok(Value::Dir(s)) => dir(&s),
+                        _ => None,
+                    }
+                    .ok_or_else(|| Diag::error("E0672", "`toward` takes a direction like +x", e.span).fix("the way the fan blows: `toward -x`"))?;
+                    normal.dot(d) <= 0.0
+                }
+            };
+            c.fans.push(FanLine { size_mm: near, at: spot.point, blows_in, text });
+            Ok(())
+        }
+    }
+}
+
+pub(crate) fn dir(s: &str) -> Option<Vec3> {
+    let mut acc = Vec3::ZERO;
+    let mut sign = 1.0;
+    for ch in s.chars() {
+        match ch {
+            '+' => sign = 1.0,
+            '-' => sign = -1.0,
+            'x' => acc += Vec3::X * sign,
+            'y' => acc += Vec3::Y * sign,
+            'z' => acc += Vec3::Z * sign,
+            _ => return None,
+        }
+    }
+    (acc.length() > 0.0).then(|| acc.normalized())
+}
+
+/// One case's heat solve, and what it read.
+pub(crate) struct HeatRun {
+    pub r: ThermalResult,
+    /// Each solved part's index in the design.
+    pub parts: Vec<usize>,
+    pub assumed: Vec<String>,
+    pub ambient: (f64, String),
+}
+
+impl HeatRun {
+    /// Hottest temperature of a design part, and where (`None`: not in the solve).
+    pub fn part(&self, i: usize) -> Option<(f64, Vec3, f64)> {
+        let k = self.parts.iter().position(|&p| p == i)?;
+        let p = &self.r.parts[k];
+        Some((p.max_c, p.at, p.mean_c))
+    }
+
+    pub fn tier(&self) -> String {
+        format!(
+            "tier: steady conduction on {} cells of {} mm (cached by geometry and heat){}{}",
+            self.r.cells,
+            trim((self.r.cell * 100.0).round() / 100.0),
+            if self.r.converged { String::new() } else { ", STOPPED at its budget: may read low".into() },
+            if self.assumed.is_empty() { String::new() } else { format!("; assumes {}", self.assumed.join(", ")) }
+        )
+    }
+}
+
+type Cache = Mutex<HashMap<u64, (ThermalResult, Vec<usize>)>>;
+
+fn cache() -> &'static Cache {
+    static C: OnceLock<Cache> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn hash_setup(s: &ThermalSetup, opts: &ThermalOptions) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let f = |h: &mut std::collections::hash_map::DefaultHasher, x: f64| x.to_bits().hash(h);
+    for p in &s.parts {
+        p.name.hash(&mut h);
+        f(&mut h, p.k);
+        f(&mut h, p.emissivity);
+        for q in &p.mesh.positions {
+            f(&mut h, q.x);
+            f(&mut h, q.y);
+            f(&mut h, q.z);
+        }
+        p.mesh.triangles.hash(&mut h);
+    }
+    format!("{:?}{:?}{:?}", s.sources, s.boundaries, (s.ambient_c, s.h_outside, s.h_inside, s.vent_w_per_k)).hash(&mut h);
+    format!("{:?}", (opts.cell, opts.max_cells, opts.tol)).hash(&mut h);
+    h.finish()
+}
+
+/// The heat solve of a case (made once per build, kept between builds by what it reads).
+pub(crate) fn run(cx: &Cx, case: &str, c: &Climate) -> std::rc::Rc<Res<HeatRun>> {
+    if let Some(r) = cx.heat_runs.borrow().get(case) {
+        return r.clone();
+    }
+    let r = std::rc::Rc::new(solve(cx, case, c));
+    cx.heat_runs.borrow_mut().insert(case.to_string(), r.clone());
+    r
+}
+
+fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
+    let mut parts = Vec::new();
+    let mut index = Vec::new();
+    let mut assumed = Vec::new();
+    let mut ref_assumed = Vec::new();
+    for (i, p) in cx.ev.parts.iter().enumerate() {
+        if p.body.is_none() || p.fixed {
+            continue;
+        }
+        let Some(m) = cx.mesh(i) else { continue };
+        let k = if p.reference && p.material.is_none() {
+            ref_assumed.push(format!("`{}`", p.name));
+            0.3
+        } else {
+            let (tm, guessed) = super::thermal_material(cx, i);
+            if guessed {
+                assumed.push(format!("`{}` is PLA", p.name));
+            }
+            tm.k
+        };
+        parts.push(ThermalPart::new(&p.name, super::solid_mesh(&m), k));
+        index.push(i);
+    }
+    if !ref_assumed.is_empty() {
+        assumed.push(format!("{} conduct like a circuit board (0.3 W/m/K)", ref_assumed.join(", ")));
+    }
+    let (amb_c, amb_what) = c.ambient.clone().unwrap_or((25.0, "25 °C (no `ambient` line)".into()));
+    let mut setup = ThermalSetup::new(parts, amb_c);
+    for s in &c.sources {
+        let part = index.iter().position(|&i| i == s.part).ok_or_else(|| format!("`{}` puts heat into `{}`, which is not in the heat solve (a fixed reference part)", s.text, cx.ev.parts[s.part].name))?;
+        setup.sources.push(HeatSource { name: s.text.clone(), part, watts: s.watts, region: s.region });
+    }
+    for h in &c.held {
+        setup.boundaries.push(Boundary::Fixed { region: h.region, temp_c: h.temp_c });
+    }
+    // Vented enclosures: inside faces see the air the airflow network gives (all the heat in
+    // the air: a conservative bound); a fan stirs it.
+    if let Ok(air) = super::air::run(cx, case, c).as_ref() {
+        for e in &air.enclosures {
+            if let Some(t) = e.air_c {
+                // Convection (more with a fan) plus radiation to the walls round it (about
+                // 5 W/m²K for plastics near room temperature), taken to the air temperature.
+                let h = if e.fans > 0 { 15.0 } else { setup.h_inside } + 5.0;
+                setup.boundaries.push(Boundary::Film { region: Region::Box { lo: e.lo, hi: e.hi }, h, air_c: t });
+                assumed.push(format!("air inside `{}` at {} °C from the airflow network, faces inside losing {} W/m²K to it (convection and radiation)", cx.ev.parts[e.part].name, r1(t), trim(h)));
+            }
+        }
+    }
+    let opts = ThermalOptions { max_cells: 120_000, budget: std::time::Duration::from_millis(1500), ..ThermalOptions::default() };
+    let key = hash_setup(&setup, &opts);
+    if let Some((r, idx)) = cache().lock().ok().and_then(|m| m.get(&key).cloned()) {
+        return Ok(HeatRun { r, parts: idx, assumed, ambient: (amb_c, amb_what) });
+    }
+    let r = thermal::solve(&setup, &opts).map_err(|e| format!("the heat solve refused: {e}"))?;
+    if let Ok(mut m) = cache().lock() {
+        if m.len() > 64 {
+            m.clear();
+        }
+        m.insert(key, (r.clone(), index.clone()));
+    }
+    Ok(HeatRun { r, parts: index, assumed, ambient: (amb_c, amb_what) })
+}
+
+/// `temperature(part)`: its hottest point in the case's heat solve.
+pub(crate) fn temperature(cx: &Cx, args: &[panda_lang::ast::Arg]) -> Res<Answer> {
+    let first = positional(args).into_iter().next().ok_or("`temperature` needs a part: `temperature(box)`")?;
+    let i = cx.part_arg(first)?;
+    let (case, c) = cx.climate(args)?;
+    if c.sources.is_empty() && c.held.is_empty() {
+        let amb = c.ambient_c();
+        return Ok(Answer::Measure(amb + ZERO_C, Dim::TEMPERATURE, format!(" (nothing heats it: no `heat` line{}, so it sits at the room's {} °C; add `heat 2 W in board` for what gets warm)", if case == "main" { String::new() } else { format!(" in case {case}") }, trim(amb))));
+    }
+    let run = run(cx, &case, &c);
+    let h = run.as_ref().as_ref().map_err(|e| e.clone())?;
+    let (t, at, mean) = h.part(i).ok_or_else(|| format!("`{}` is not in the heat solve", cx.ev.parts[i].name))?;
+    Ok(Answer::Measure(
+        t + ZERO_C,
+        Dim::TEMPERATURE,
+        format!(" at {} (mean {} °C) with {} in {}{} [{}]", pt(at), r1(mean), heat_list(&c), h.ambient.1, if case == "main" { String::new() } else { format!(", case {case}") }, h.tier()),
+    ))
+}
+
+fn heat_list(c: &Climate) -> String {
+    let mut v: Vec<String> = c.sources.iter().map(|s| format!("`{}`", s.text)).collect();
+    v.extend(c.held.iter().map(|h| format!("`{}`", h.text)));
+    v.join(", ")
+}
+
+/// `keeps_shape(part, in: car, load: light, margin: 10)`: its hottest temperature (an
+/// environment preset plus its own heat, or the heat solve) against the glass transition or
+/// heat-deflection temperature for how it is loaded.
+pub(crate) fn keeps_shape(cx: &Cx, args: &[panda_lang::ast::Arg]) -> Res<Answer> {
+    let first = positional(args).into_iter().next().ok_or("`keeps_shape` needs a part: `keeps_shape(holder, in: car)`")?;
+    let i = cx.part_arg(first)?;
+    let name = cx.ev.parts[i].name.clone();
+    let (m, guessed) = super::thermal_material(cx, i);
+    let margin = match named(args, "margin") {
+        Some(e) => cx.num(e, Dim::TEMP_DELTA, "margin")?,
+        None => 10.0,
+    };
+    let loaded = cx.model.loads.iter().any(|lc| lc.loads.iter().any(|l| l.part == name));
+    let load = match named(args, "load") {
+        None => if loaded { Load::Light } else { Load::None },
+        Some(e) => match &e.kind {
+            ExprKind::Name(n) if n == "none" => Load::None,
+            ExprKind::Name(n) if n == "light" => Load::Light,
+            ExprKind::Name(n) if n == "heavy" => Load::Heavy,
+            _ => Load::Stress(cx.num(e, Dim::PRESSURE, "load").map_err(|_| "`load:` is none, light (a clip, a cup holder), heavy (a bracket carrying a motor) or a stress in MPa".to_string())?),
+        },
+    };
+    let (case, c) = cx.climate(args)?;
+    // Its own heat: how far the heat solve puts it above the room.
+    let mut tier = "tier: reduced (heat-deflection table)".to_string();
+    let rise = if c.sources.is_empty() && c.held.is_empty() {
+        0.0
+    } else {
+        let run = run(cx, &case, &c);
+        let h = run.as_ref().as_ref().map_err(|e| e.clone())?;
+        let (t, _, _) = h.part(i).ok_or_else(|| format!("`{name}` is not in the heat solve"))?;
+        tier = format!("{tier}; own heat from the {}", h.tier().trim_start_matches("tier: "));
+        t - h.ambient.0
+    };
+    let chk = match named(args, "in") {
+        Some(e) => {
+            let key = match &e.kind {
+                ExprKind::Name(n) | ExprKind::Str(n) => n.clone(),
+                _ => return Err("`in:` takes an environment: car, car_dashboard, sunny_window, outdoor_sun, heated_bed, hot_drink, dishwasher, …".into()),
+            };
+            let env = softening::environment(&key).ok_or_else(|| {
+                let keys: Vec<&str> = softening::ENVIRONMENTS.iter().map(|e| e.key).collect();
+                match panda_lang::diag::suggest(&key, keys.iter().copied()) {
+                    Some(s) => format!("`{key}` is not an environment Panda knows: did you mean `{s}`?"),
+                    None => format!("`{key}` is not an environment Panda knows: {}", keys.join(", ")),
+                }
+            })?;
+            softening::check_in(&name, m, env, rise.max(0.0), load, margin)
+        }
+        None => {
+            let amb = c.ambient.clone().unwrap_or((25.0, "in a 25 °C room".into()));
+            let where_ = if rise > 0.05 { format!("with its own heat, {}", amb.1) } else { amb.1.clone() };
+            softening::check(&name, m, amb.0 + rise, &where_, load, margin)
+        }
+    };
+    let pass = chk.verdict == softening::Verdict::Pass;
+    let assumed = if guessed { format!("; assumes `{name}` is PLA (no material given)") } else { String::new() };
+    let _ = case;
+    Ok(Answer::Verdict(pass, format!("{} [{tier}{assumed}]", chk.message)))
+}
+
+/// The `heat:` facts: each case's solve, once there is heat.
+pub(crate) fn facts(cx: &Cx) -> Vec<String> {
+    let mut out = Vec::new();
+    for (case, c) in &cx.climates {
+        if c.sources.is_empty() && c.held.is_empty() {
+            continue;
+        }
+        let run = run(cx, case, c);
+        let label = if case == "main" { String::new() } else { format!(" (case {case})") };
+        match run.as_ref() {
+            Err(e) => out.push(format!("heat{label}: not solved: {e}")),
+            Ok(h) => {
+                let hot = h.r.parts.get(h.r.hottest).map_or("?".to_string(), |p| p.name.clone());
+                let mut s = format!(
+                    "heat{label}: {} W in {}; hottest {} °C in `{hot}` at {}",
+                    trim((h.r.watts_in * 100.0).round() / 100.0),
+                    h.ambient.1,
+                    r1(h.r.max_c),
+                    pt(h.r.at)
+                );
+                let each: Vec<String> = h.r.parts.iter().filter(|p| p.max_c > h.ambient.0 + 0.5).map(|p| format!("`{}` up to {} °C", p.name, r1(p.max_c))).collect();
+                if !each.is_empty() {
+                    s += &format!(" ({})", each.join(", "));
+                }
+                for a in &h.r.cavities {
+                    s += &format!("; sealed air {} ml at {} °C", trim((a.volume / 1000.0).round()), r1(a.temp_c));
+                }
+                // Each made part against its material's softening point, unloaded.
+                for (k, &i) in h.parts.iter().enumerate() {
+                    let p = &cx.ev.parts[i];
+                    if p.reference {
+                        continue;
+                    }
+                    let (m, _) = super::thermal_material(cx, i);
+                    if let Some((lim, what)) = softening::softening_limit(m, Load::None) {
+                        let t = h.r.parts[k].max_c;
+                        if t > lim - 10.0 {
+                            s += &format!("; `{}` reaches {} °C, within 10 °C of its {what} ({} °C): `check keeps_shape({})`", p.name, r1(t), trim(lim), p.name);
+                        }
+                    }
+                }
+                s += &format!(" [{}]", h.tier());
+                out.push(s);
+                out.extend(h.r.notes.iter().map(|n| format!("heat{label}: note: {n}")));
+            }
+        }
+    }
+    out
+}

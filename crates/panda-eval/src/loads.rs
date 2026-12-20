@@ -432,8 +432,14 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
     let mut named: Vec<(String, Span, Vec<&LoadLine>)> = Vec::new();
     for it in &file.items {
         let Item::Loads { case, lines, .. } = it else { continue };
+        // Thermal and airflow lines (`heat`, `ambient`, `fan`) are read by `sim`.
+        let all_lines = lines;
+        let lines: Vec<&LoadLine> = lines.iter().filter(|l| !crate::sim::is_sim_line(&l.kind.name)).collect();
+        if lines.is_empty() && !all_lines.is_empty() {
+            continue;
+        }
         match case {
-            None => shared.extend(lines.iter()),
+            None => shared.extend(lines.iter().copied()),
             Some(c) => {
                 if c.name == "main" && lines_outside(file) {
                     diags.push(
@@ -446,7 +452,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
                     diags.push(Diag::error("E0643", format!("load case `{}` is defined twice", c.name), c.span).fix("rename one, or merge their lines"));
                     continue;
                 }
-                named.push((c.name.clone(), c.span, lines.iter().collect()));
+                named.push((c.name.clone(), c.span, lines));
             }
         }
     }
@@ -521,7 +527,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
 /// Whether the design has load lines outside any `loadcase` other than `fixed` and `gravity`
 /// (they make the case `main`).
 fn lines_outside(file: &File) -> bool {
-    file.items.iter().any(|it| matches!(it, Item::Loads { case: None, lines, .. } if lines.iter().any(|l| !matches!(l.kind.name.as_str(), "fixed" | "gravity"))))
+    file.items.iter().any(|it| matches!(it, Item::Loads { case: None, lines, .. } if lines.iter().any(|l| !matches!(l.kind.name.as_str(), "fixed" | "gravity") && !crate::sim::is_sim_line(&l.kind.name))))
 }
 
 #[derive(Clone)]
