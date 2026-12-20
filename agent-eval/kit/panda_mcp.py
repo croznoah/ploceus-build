@@ -71,10 +71,11 @@ EDIT_TOOL = {
 }
 
 
-def edit(args: dict) -> list[dict]:
+def edit(args: dict) -> tuple[list[dict], bool]:
+    """The content, and whether the edit was refused (the file unchanged)."""
     f = args.get("file") or "design.panda"
     if not Path(f).exists():
-        return [{"type": "text", "text": f"not edited: no file {f}: write it first"}]
+        return [{"type": "text", "text": f"not edited: no file {f}: write it first"}], True
     edits = args.get("edits") or ([args] if args.get("op") else [])
     if isinstance(edits, str):
         edits = json.loads(edits)
@@ -88,10 +89,10 @@ def edit(args: dict) -> list[dict]:
             cmd.append(str(text))
     r = subprocess.run(cmd + ["--dry-run"], capture_output=True, text=True)
     if r.returncode != 0:
-        return [{"type": "text", "text": (r.stdout + r.stderr).strip()}]
+        return [{"type": "text", "text": (r.stdout + r.stderr).strip()}], True
     r = subprocess.run(cmd, capture_output=True, text=True)
     said = "\n".join(l for l in r.stdout.splitlines() if l.startswith("edit: "))
-    return [{"type": "text", "text": said}] + build({"file": f})
+    return [{"type": "text", "text": said}] + build({"file": f}), False
 
 
 def build(args: dict) -> list[dict]:
@@ -148,7 +149,8 @@ for line in sys.stdin:
         p = req.get("params", {})
         if p.get("name") == "edit":
             try:
-                reply(id_, {"content": edit(p.get("arguments") or {})})
+                content, refused = edit(p.get("arguments") or {})
+                reply(id_, {"content": content, "isError": True} if refused else {"content": content})
             except Exception as e:  # report, do not die
                 reply(id_, {"content": [{"type": "text", "text": f"edit failed: {e}"}], "isError": True})
             continue
