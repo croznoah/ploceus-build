@@ -15,15 +15,40 @@ const WORDS: &[&str] = &[
     "gorgeous", "lovely", "minimalist", "decorative", "ornament", "ornamental", "gift", "appearance", "appealing", "vibe", "vibes", "cozy", "cosy", "cool-looking",
     "good-looking", "nice-looking", "friendly-looking", "eye-catching", "fancy", "retro", "futuristic", "sculptural", "kawaii", "chunky", "dainty",
 ];
-const PHRASES: &[&str] = &["looks like", "look like", "looks nice", "look nice", "looks good", "look good", "looks great", "look great", "looks cool", "look cool", "shaped like", "in the shape of", "look and feel", "the look of"];
+const PHRASES: &[&str] = &[
+    "looks like", "look like", "looks nice", "look nice", "looks good", "look good", "looks great", "look great", "looks cool", "look cool", "shaped like", "in the shape of",
+    "look and feel", "the look of", "a present", "as a present", "nice present", "birthday present",
+];
+/// After "pretty", these make it "quite" ("pretty strong walls"), not a look.
+const PRETTY_AS_QUITE: &[&str] = &[
+    "much", "strong", "sturdy", "stiff", "rigid", "solid", "tough", "small", "big", "large", "tall", "short", "long", "wide", "narrow", "thin", "thick", "deep", "shallow",
+    "tight", "loose", "fast", "quick", "slow", "simple", "easy", "hard", "good", "well", "close", "high", "low", "light", "heavy", "cheap", "standard", "basic", "accurate",
+    "precise", "compact", "flat", "important", "common", "sure", "safe", "smooth", "quiet", "low-profile", "robust",
+];
 
 /// The first words of `line` that ask for a look, if any.
 pub fn asks_for_look(line: &str) -> Option<&'static str> {
     let l = line.to_lowercase();
-    if let Some(p) = PHRASES.iter().find(|p| l.contains(*p)) {
+    // Whole words only: "a present" is not in "a presentation".
+    let bounded = |p: &str| {
+        l.match_indices(p).any(|(i, _)| {
+            let before = l[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
+            let after = l[i + p.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric());
+            before && after
+        })
+    };
+    if let Some(p) = PHRASES.iter().find(|p| bounded(p)) {
         return Some(p);
     }
-    l.split(|c: char| !c.is_alphanumeric() && c != '-').find_map(|w| WORDS.iter().find(|x| **x == w).copied())
+    let words: Vec<&str> = l.split(|c: char| !c.is_alphanumeric() && c != '-').filter(|w| !w.is_empty()).collect();
+    words.iter().enumerate().find_map(|(i, w)| {
+        let hit = WORDS.iter().find(|x| *x == w).copied()?;
+        // "pretty strong walls" is about strength.
+        if hit == "pretty" && words.get(i + 1).is_some_and(|n| PRETTY_AS_QUITE.contains(n)) {
+            return None;
+        }
+        Some(hit)
+    })
 }
 
 /// W0599: the requirements ask for a look, no `check looks(…)` says what it is.
@@ -36,6 +61,11 @@ pub(crate) fn unstated(src: &str, model: &Model) -> Option<Diag> {
         let start = at;
         at += line.len();
         let t = line.trim_start();
+        // The requirements are the list at the top: once the parts start, a comment is a note
+        // on the modelling ("looks like the lid needs more room"), not something asked for.
+        if t.starts_with("part ") {
+            break;
+        }
         let said = if let Some(c) = t.strip_prefix("//") {
             c
         } else if t.starts_with("design ") {
@@ -73,5 +103,10 @@ mod tests {
         assert_eq!(asks_for_look("holds a 75 mm phone, cable exits at the back"), None);
         assert_eq!(asks_for_look("the slot must look straight down at the floor"), None);
         assert_eq!(asks_for_look("screws: M3 countersunk"), None);
+        assert_eq!(asks_for_look("pretty strong walls please, it holds a kettle"), None);
+        assert_eq!(asks_for_look("a pretty little planter"), Some("pretty"));
+        assert_eq!(asks_for_look("a stand for a presentation clicker"), None);
+        assert!(asks_for_look("a nice present for my sister").is_some());
+        assert!(asks_for_look("give it as a present").is_some());
     }
 }

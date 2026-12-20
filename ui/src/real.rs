@@ -172,7 +172,10 @@ pub fn build(src: &str, path: &Path) -> Build {
     let eval_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let file = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| "design.panda".into());
     let digest = panda_eval::digest(&model, src, &file);
-    let parts = model.parts.iter().filter_map(|pm| pm.body.as_ref().map(|b| part(pm, b))).collect();
+    // The viewer fits the whole design, so a part's display quality follows the design's
+    // size on screen: a small part in a big assembly is small on screen too.
+    let scene = model.parts.iter().filter_map(|pm| pm.body.as_ref()?.bounds()).reduce(|(a, b), (c, d)| (a.min(c), b.max(d))).map_or(100.0, |(lo, hi)| (hi - lo).length());
+    let parts = model.parts.iter().filter_map(|pm| pm.body.as_ref().map(|b| part(pm, b, scene))).collect();
     let diags: Vec<Diag> = model
         .diags
         .iter()
@@ -222,12 +225,12 @@ fn floor_char(s: &str, mut i: usize) -> usize {
     i
 }
 
-fn part(pm: &panda_eval::PartModel, body: &panda_kernel::Body) -> Part {
+fn part(pm: &panda_eval::PartModel, body: &panda_kernel::Body, scene_mm: f64) -> Part {
     use panda_kernel::{EdgeId, FaceId};
-    // Display quality follows how big the part is on screen (half a pixel of chord error
-    // with the part filling a 2400 px view), never coarser than 0.05 mm so zooming in holds
-    // up. Export and the checks mesh at their own fixed tolerances.
-    let mut params = panda_kernel::display::preview_params(body, 2400.0);
+    // Display quality follows how big the design is on screen (half a pixel of chord error
+    // with the whole design filling a 2400 px view), never coarser than 0.05 mm so zooming
+    // in holds up. Export and the checks mesh at their own fixed tolerances.
+    let mut params = panda_kernel::display::params_for_pixel(panda_kernel::display::pixel_mm(scene_mm, 2400.0));
     params.chord_tol = params.chord_tol.min(0.05);
     params.max_angle = params.max_angle.min(0.2);
     let mesh = panda_kernel::tessellate(body, &params);
@@ -575,4 +578,11 @@ impl Doc {
             remove(id, rev);
         }
     }
+}
+
+/// The agent's picture renderer on the app's own GPU device: draws `panda_render::Frame`s
+/// (the same pipeline as `panda render` and the MCP pictures) without a second device.
+#[allow(dead_code)]
+pub fn agent_renderer(rs: &egui_wgpu::RenderState) -> Result<panda_render::gpu::Gpu, String> {
+    panda_render::gpu::Gpu::from_device(rs.device.clone(), rs.queue.clone())
 }

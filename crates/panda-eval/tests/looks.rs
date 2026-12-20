@@ -37,3 +37,19 @@ fn requirements_without_a_look_do_not_warn() {
     let m = panda_eval::evaluate(&src);
     assert!(codes(&m).is_empty(), "{:?}", codes(&m));
 }
+
+#[test]
+fn notes_inside_the_parts_are_not_requirements() {
+    // The list is at the top; a working note further down that happens to say "looks like" is
+    // not a look asked for.
+    let src = "design tray \"A tray for M3 screws\"\n// holds 20 screws\npart body {\n  // looks like the floor needs to be thicker here\n  b = rounded_box(size(40, 30), h: 20, r: 6)\n}\n";
+    let m = panda_eval::evaluate(src);
+    assert!(codes(&m).is_empty(), "{:?}", codes(&m));
+    // "pretty" meaning "quite" is not a look either; "a present" is.
+    let m = panda_eval::evaluate(&format!("design t \"A kettle stand\"\n// pretty strong, it holds a full kettle\n{BODY}"));
+    assert!(codes(&m).is_empty(), "{:?}", codes(&m));
+    let src = format!("design t \"A pen pot\"\n// holds 6 pens\n// a present for my sister\n{BODY}");
+    let m = panda_eval::evaluate(&src);
+    assert_eq!(codes(&m), ["W0599"]);
+    assert_eq!(&src[m.diags[0].span.start as usize..m.diags[0].span.end as usize], "// a present for my sister");
+}

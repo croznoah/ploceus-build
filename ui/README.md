@@ -32,7 +32,8 @@ cargo run --release
   headless wgpu on the same wgpu version as this app, with a CPU fallback that draws
   the same frame. To draw them in the app on the device it already has, make one
   renderer from the eframe render state,
-  `panda_render::gpu::Gpu::from_device(rs.device.clone(), rs.queue.clone())`, and
+  `real::agent_renderer(rs)` (which is
+  `panda_render::gpu::Gpu::from_device` on the eframe device and queue), and
   call its `render_all` with `panda_render::Frame`s. The frames of the agent's
   sheets (projection, shading, edges, grid, labels) are built in
   `crates/panda-cli/src/view.rs`; moving that file into a library crate is the

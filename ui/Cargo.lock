@@ -3668,6 +3668,15 @@ name = "panda-lang"
 version = "0.1.0"
 
 [[package]]
+name = "panda-render"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "pollster",
+ "wgpu",
+]
+
+[[package]]
 name = "panda-ui"
 version = "0.1.0"
 dependencies = [
@@ -3686,6 +3695,7 @@ dependencies = [
  "panda-geom",
  "panda-kernel",
  "panda-lang",
+ "panda-render",
  "resvg",
  "serde",
  "serde_json",
