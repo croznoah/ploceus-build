@@ -105,7 +105,7 @@ assembly {
 }
 ```
 
-A slider-crank closes on a slide: `slider slide +y range [-20, 20]` and `rod hinge +z at {…} on slider`. `on` a part that stands still (or no `on`) pins it to the frame. The `mechanism: closed loop …` note gives every joint's range from where it is built, dead points, a four-bar's Grashof type and the worst transmission angle; W0711 a driver that locks (with the range it reaches, or the crank length that turns fully), W0720 parts that hit each other over the cycle, W0721 a joint driven past its written range, W0722 a loop that cannot be put together or flops. `check cycle(crank)` and `check drive_torque(crank, case: …)` drive the whole loop.
+A slider-crank closes on a slide: `slider slide +y range [-20, 20]` and `rod hinge +z at {…} on slider`. `on` a part that stands still (or no `on`) pins it to the frame. The `mechanism: closed loop …` note gives every joint's range from where it is built, dead points, a four-bar's Grashof type and the worst transmission angle; W0711 a driver that locks (with the range it reaches, or the crank length that turns fully), W0720 parts that hit each other over the cycle, W0721 a joint driven past its written range, W0722 a loop that cannot be put together or flops. `check cycle(crank)` and `check drive_torque(crank, case: …)` drive the whole loop. `check wear(crank, cycles: 100000, case: …) <= 0.2 mm` gives how deep each pin wears over that many cycles (joint forces over the cycle, the material's wear rate: nylon wears about ten times less than PLA) and where parts rub without a joint.
 
 # Putting it together
 
