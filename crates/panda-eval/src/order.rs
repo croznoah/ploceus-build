@@ -25,7 +25,7 @@ struct Screws {
     size: String,
     part: usize,
     feature: String,
-    into: Option<usize>,
+    into: Vec<usize>,
     frames: Vec<Frame>,
     d: f64,
 }
@@ -35,14 +35,15 @@ struct Screws {
 const REACH: f64 = 80.0;
 
 fn driver_blocked(fr: &Frame, d: f64, present: &[&Solid]) -> Option<(String, f64)> {
-    // The shaft round the bit: a ring a bit wider than the screw's head.
-    let r = 0.5 * d + 0.5;
+    // The same probes as the screws note: the axis, and four points at the head's radius
+    // along the hole's own x and y (a socket or pan head's radius, 0.85 d).
+    let r = 0.85 * d;
     let mut best: Option<(String, f64)> = None;
-    for k in 0..9 {
+    for k in 0..5 {
         let off = if k == 0 {
             Vec3::ZERO
         } else {
-            let a = std::f64::consts::TAU * (k - 1) as f64 / 8.0;
+            let a = std::f64::consts::FRAC_PI_2 * k as f64;
             fr.x * (r * a.cos()) + fr.y * (r * a.sin())
         };
         let o = fr.origin + off + fr.z * 0.1;
@@ -105,13 +106,45 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
     for &i in &parts {
         let pm: &PartModel = &ev.parts[i];
         for (feat, size, d, frames) in &pm.screws {
-            let into = frames.first().and_then(|fr| bites(ev, i, fr, *d));
+            let mut into: Vec<usize> = Vec::new();
+            for fr in frames {
+                if let Some(j) = bites(ev, i, fr, *d)
+                    && !into.contains(&j)
+                {
+                    into.push(j);
+                }
+            }
             screws.push(Screws { size: size.clone(), part: i, feature: feat.clone(), into, frames: frames.clone(), d: *d });
         }
     }
+    // A clearance hole that carries on another part's screw (the lid's screw runs on through
+    // the box to its nut) is not a screw of its own: its head is in the other part.
+    let carried = |g: &Screws| {
+        g.frames.iter().all(|f| {
+            screws.iter().any(|h| {
+                h.part != g.part
+                    && h.frames.iter().any(|f2| {
+                        let dv = f2.origin - f.origin;
+                        f2.z.dot(f.z) > 0.999 && (dv - f.z * dv.dot(f.z)).length() < 0.3 && dv.dot(f.z) > 0.05
+                    })
+            })
+        })
+    };
+    let own: Vec<bool> = screws.iter().map(|g| !carried(g)).collect();
     let fixed: Vec<usize> = parts.iter().copied().filter(|&i| ev.parts[i].fixed).collect();
+    // The part it starts from: the one named, else the largest made part (the box, not the
+    // board that goes in it).
+    let vol = |i: usize| ev.parts[i].mass_props().map_or(0.0, |m| m.volume);
+    let first = first.or_else(|| {
+        if !fixed.is_empty() {
+            return None;
+        }
+        let made: Vec<usize> = parts.iter().copied().filter(|&i| !ev.parts[i].reference).collect();
+        let pool = if made.is_empty() { &parts } else { &made };
+        pool.iter().copied().max_by(|&a, &b| vol(a).total_cmp(&vol(b)))
+    });
     let mut left: Vec<usize> = parts.clone();
-    let mut screws_left: Vec<usize> = (0..screws.len()).filter(|&g| screws[g].into.is_some()).collect();
+    let mut screws_left: Vec<usize> = (0..screws.len()).filter(|&g| own[g] && !screws[g].into.is_empty()).collect();
     let mut out: Vec<Step> = Vec::new();
     let mut stuck: Option<String> = None;
     let per_part = (budget / parts.len() as f64).clamp(150.0, 1200.0);
@@ -125,7 +158,7 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
             out.push(Step::Screws { g, driver: format!("driver from {}, clear for {} mm", dir_word(fr.z), trim(REACH)) });
             continue;
         }
-        let base_only = movable.is_empty() || (left.len() - fixed.len() <= 1 && first.is_none() && fixed.is_empty()) || (left.len() == 1);
+        let base_only = movable.is_empty() || left.len() == 1;
         if base_only {
             break;
         }
@@ -135,7 +168,7 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
         let mut removed = None;
         let mut reasons: Vec<String> = Vec::new();
         for &i in &order {
-            if let Some(&g) = screws_left.iter().find(|&&g| screws[g].part == i || screws[g].into == Some(i)) {
+            if let Some(&g) = screws_left.iter().find(|&&g| screws[g].part == i || screws[g].into.contains(&i)) {
                 let s = &screws[g];
                 let blocker = s.frames.iter().find_map(|fr| driver_blocked(fr, s.d, &present));
                 reasons.push(format!(
@@ -193,11 +226,11 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
             Step::Part { i, how } => format!("{n}. `{}`: {how}", name(*i)),
             Step::Screws { g, driver } => {
                 let s = &screws[*g];
-                format!("{n}. {} x {} through `{}.{}` into `{}` ({driver})", s.frames.len(), s.size, name(s.part), s.feature, s.into.map(name).unwrap_or_default())
+                format!("{n}. {} x {} through `{}.{}` into `{}` ({driver})", s.frames.len(), s.size, name(s.part), s.feature, s.into.iter().map(|&j| name(j)).collect::<Vec<_>>().join("`, `"))
             }
         });
     }
-    let unheld = screws.iter().filter(|s| s.into.is_none()).count();
+    let unheld = screws.iter().zip(&own).filter(|(s, o)| **o && s.into.is_empty()).count();
     let tail = if unheld > 0 { format!("; {unheld} screw hole group{} bite into nothing modelled, so not in the order", if unheld == 1 { "" } else { "s" }) } else { String::new() };
     Ok((Some(true), format!("{} ({} ms{tail})", steps.join("; "), ms.round())))
 }

@@ -636,6 +636,14 @@ ASSEMBLY & HARDWARE
     pinion hinge +z at {x: 0, y: 0, z: 11} range [0, 90]     // driving gear
     wheel  hinge +z at {x: 40.5, y: 0, z: 11} follows pinion ratio -0.5
     // Also accepted: `follows pinion * -0.5`
+    gear2  gear pinion                                       // ratio and axis from the teeth
+    big    belt drive                                        // pulleys: ratio of radii
+    lifter cam shaft                                         // follower lifted by the cam outline
+    nut    screw +z at {x: 0, y: 0, z: 0} lead 1.5           // turns and advances
+    arm    ball at {x: 0, y: 0, z: 20} range [0, 40]         // tilts every way
+    pcb    on box.posts.top                                  // placed: rests on those faces
+    align  pcb.mount to box.pilots                           // placed: holes on those axes
+    mate   lid.plate to box.rim                              // placed: faces touch
   }
 
   hardware M3x12 countersunk x4 at lid.screws \"Lid bolts\"
@@ -665,6 +673,9 @@ CHECKS & REQUIREMENTS
   check lands(die, in: tray, against: [tower, tray])
   check mass(box) <= 80 g                         // in its material
   check material(PETG).softening - 10 K >= 60 degC
+  check assembles(pcb, box)                       // a way in: slides, drops, turns
+  check assembly_order()                          // parts and screws in order, driver access
+  check stackup(pcb, lid) >= 1.5                  // gap less tolerances (stackup_rss: statistical)
   require wall >= 1.6 @user
 ";
     const CLI: &str = "\

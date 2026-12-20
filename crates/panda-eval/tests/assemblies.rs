@@ -344,3 +344,50 @@ fn a_stack_up_without_touching_parts_says_to_name_the_chain() {
     assert_eq!(c.pass, None, "{c:?}");
     assert!(c.detail.contains("5 mm apart along +z") && c.detail.contains("name it in order"), "{c:?}");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Assembly order.
+
+const SCREWED: &str = "part pcb reference {\n  board = plate(70, 50, t: 1.6) at {x: 0, y: 0, z: 9}\n  mount = cut hole(M3 clearance) on board.top at corners(60, 40) through\n}\npart lid {\n  plate = box(80, 60, h: 3) at {x: 0, y: 0, z: 30}\n}\n";
+
+#[test]
+fn the_order_puts_the_screws_in_before_the_lid_that_covers_them() {
+    let src = format!("{BOX}{SCREWED}check assembly_order()\n");
+    let m = build(&src);
+    let c = check(&m, "assembly_order()");
+    assert_eq!(c.pass, Some(true), "{c:?}");
+    let d = &c.detail;
+    let at = |s: &str| d.find(s).unwrap_or_else(|| panic!("no `{s}` in {d}"));
+    assert!(d.starts_with("1. start with `box`"), "{d}");
+    // Board, then its screws (the driver comes from +z), then the lid over them.
+    assert!(at("`pcb`: in from +z") < at("4 x M3 through `pcb.mount` into `box`") && at("4 x M3 through `pcb.mount`") < at("`lid`: in from +z"), "{d}");
+    assert!(d.contains("driver from +z"), "{d}");
+}
+
+#[test]
+fn a_screw_the_driver_cannot_reach_leaves_the_parts_stuck_and_says_why() {
+    // A bridge across the box over two of the board's screws: no driver gets to them.
+    let src = format!("{}{SCREWED}check assembly_order()\n", BOX.replace("}\n", "  bridge = add box(80, 10, h: 3) at {x: 0, y: 20, z: 20}\n}\n"));
+    let m = build(&src);
+    let c = check(&m, "assembly_order()");
+    assert_eq!(c.pass, Some(false), "{c:?}");
+    assert!(c.detail.contains("`pcb` is held by the M3 screws through `pcb.mount`, and `box` blocks the driver"), "{c:?}");
+}
+
+#[test]
+fn the_enclosure_example_goes_together_box_first_and_its_board_has_room_over_it() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/pcb_enclosure.panda");
+    let src = std::fs::read_to_string(path).unwrap() + "check assembly_order()\ncheck assembles(pcb, box)\ncheck stackup(pcb, lid) >= 1.5\n";
+    let m = build(&src);
+    let c = check(&m, "assembly_order()");
+    assert_eq!(c.pass, Some(true), "{c:?}");
+    let d = &c.detail;
+    assert!(d.starts_with("1. start with `box`; 2. `pcb`: in from +z"), "{d}");
+    // The lid's screws run on through the box to the nuts: one group, after the lid and nuts.
+    assert!(!d.contains("`box.screws`") && d.contains("through `lid.screws` into `nuts_front`, `nuts_back`"), "{d}");
+    assert!(d.find("`lid`:").unwrap() < d.find("`lid.screws`").unwrap(), "{d}");
+    assert_eq!(check(&m, "assembles(pcb, box)").pass, Some(true));
+    let s = check(&m, "stackup(pcb, lid)");
+    assert_eq!(s.pass, Some(true), "{s:?}");
+    assert!(s.detail.contains("nominal 2.6 mm along +z"), "{s:?}");
+}

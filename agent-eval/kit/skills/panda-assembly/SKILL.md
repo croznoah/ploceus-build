@@ -60,6 +60,43 @@ assembly {
 
 Things that make it work: the hinge axis sits 7 mm behind the back wall (knuckles clear of it, not 0.5 mm short) and level with the middle of the lid; the box's arms stay below the lid (anything beside the lid's back edge gets hit as it opens); the lid's knuckle sits between the box's two with 4 mm gaps; the bores are 0.4 mm over the pin. Lid and box may touch where it closes: they are printed apart.
 
+# Placing parts by how they meet
+
+Instead of working out where a part goes, say what it rests on or lines up with in the `assembly` block, and the build moves it there (the part is built anywhere, then placed):
+
+```
+assembly {
+  pcb on box.posts.top              // its flat underside down on those faces
+  align pcb.mount to box.pilots     // its holes on the axes of those
+  mate lid.plate to box.rim         // the faces that touch, facing each other
+  mate lid.top to box.top           // faces named that point the same way: flush (turns it over if needed)
+}
+```
+
+- The digest says `mate: pcb placed by 2 lines: …; moved (…) mm, turned 90 degrees about +z; fully located`, or what it is still free to do (`still free: slides along x and y, turns about +z`), centred on the face it sits on. Add a line (`align`) to pin what is left free.
+- Lines that cannot all hold are refused (E0711, how far off and which line was left out); parts placed from each other in a ring are refused (E0712). Parts and checks below the block see the placed parts.
+
+# Joints that drive others
+
+```
+assembly {
+  pinion hinge +z at {x: 0, y: 0, z: 0} range [0, 90]
+  wheel gear pinion            // axis and ratio from the gears' teeth (-20/40); warns if the centres or phase are off
+  big belt drive               // pulleys: ratio of their radii, same way round
+  lifter cam shaft             // slides away from the shaft, lifted by the cam's outline (a roller: `roller 6`)
+  nut screw +z at {x: 0, y: 0, z: 0} lead 1.5 range [0, 720]   // turns and advances 1.5 mm a turn (or the thread's pitch)
+  arm ball at {x: 0, y: 0, z: 20} range [0, 40]                // tilts up to 40 degrees every way
+}
+```
+
+The digest's `mechanism:` note says what each driven part does over the driver's range (`wheel` ranges -45° to 0°, the cam's lift and where), and W0710 says when a gear pair or cam is set up wrong, with the fix (`spin 4.5` to put teeth between teeth, where the axis goes).
+
+# Putting it together
+
+- `check assembles(pcb, box)`: a way to get `pcb` into place past `box` (or past every other part, `assembles(lid)`), of up to four moves: slides, drops and turns, checked against the parts' real shapes. It says the way in (`in from +z (22.6 mm along -z)`), or what stops it straight out each way. `budget: 5 s` searches longer.
+- `check assembly_order()`: the order parts and screws go in, from the largest part (or `first: base`), with a screwdriver's straight way in to every screw when it goes in; when nothing fits it says what holds what.
+- `check stackup(pcb, lid) >= 1.5`: the gap from `pcb` to `lid` through the parts that rest on each other between them, less every length's tolerance (the printer's and the material's shrink; bought parts ±0.1): worst case. `stackup_rss(…)` is the statistical (RSS) gap. Name the chain if it is not found: `stackup(pcb, box, lid)`; `tolerance: 0.15` sets each length's base tolerance.
+
 # Snap fits
 
 A snap catch is a springy arm with a hook on its end that rides over a ridge or into a window and springs back. Make the arm and hook with `snap_hook`: it gets the parts that do not show in a render right (the lead-in ramp, the holding face, an arm long enough to bend that far without cracking).
