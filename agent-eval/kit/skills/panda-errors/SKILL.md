@@ -135,7 +135,7 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | E0570–E0576 | a `sweep`, `loft`, `spline`, `path`, `helix` or `thread` given the wrong things (a 3D point where a 2D one goes, a path that is not one, too few outlines or points, a sharp path corner, an unknown thread size) | follow the fix line; see `panda-freeform` |
 | E0577 | `draft` not an angle, or outside 0–30 degrees | `draft 3` |
 | W0602 | lettering shallower than one printed layer | make `h:` at least the layer height |
-| E0920 | warning: `text` on a round face (wrapped round a cylinder) | put it on a flat face, or cut a shallow flat pocket there first |
+| E0921 | warning: `text` on a free-form face (a spline side, a fillet's face) | put it on a flat, round or ball face (round and ball faces wrap it), or cut a shallow flat pocket there first |
 | E0907 | warning: `draft` on a shape that cannot take one yet (a revolve, sphere, hole, component, sweep; or placed `along`) | leave out the draft, or build the shape as a loft |
 | E09xx | warning: written correctly but not built yet | tell the user; the part is built without it |
 

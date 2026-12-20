@@ -6,7 +6,7 @@ use crate::diag::{Diag, Span, suggest};
 use crate::lexer::{Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
-pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio", "continuity"];
+pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio", "continuity", "wrap"];
 const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "sketch", "assembly", "check", "require", "hardware", "printer", "variant", "load", "pressure", "torque", "fixed", "gravity", "loadcase"];
 /// Words after a load line's value: where it acts and which way.
 const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around"];

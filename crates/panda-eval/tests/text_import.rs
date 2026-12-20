@@ -89,7 +89,6 @@ part tag {
 #[test]
 fn text_mistakes_are_explained() {
     let cases = [
-        ("add text(\"AB\", size: 5, h: 1) on rod.side", "E0920"),
         ("add text(\"A中B\", size: 5, h: 1) on rod.top", "W0601"),
         ("add text(\"AB\", size: 5) on rod.top", "E0600"),
         ("add text(\"AB\", size: 5, h: 1, align: up) on rod.top", "E0600"),
@@ -102,8 +101,13 @@ fn text_mistakes_are_explained() {
         assert!(codes(&m).contains(&code), "{line}: {}", rendered(&m, &src));
     }
     let src = "part p {\n  rod = cylinder(d: 30, h: 20)\n  t = add text(\"AB\", size: 5, h: 1) on rod.side\n}\n";
+    // Text on a round face is wrapped round it (it used to be refused with E0920): built,
+    // its letters standing 1 mm off the cylinder.
     let m = evaluate(src);
-    assert!(matches!(part(&m, "p").features[1].status, Status::Unsupported));
+    assert!(matches!(part(&m, "p").features[1].status, Status::Ok), "{}", rendered(&m, src));
+    let added = volume(&m, "p") - std::f64::consts::PI * 15.0 * 15.0 * 20.0;
+    // Area times height, the letters widening by (r + z)/r on average over their height.
+    close(added, ink_area("AB", 5.0, false) * 1.0 * (1.0 + 0.5 / 15.0), 2e-3);
 }
 
 /// A 20-character label is built and joined to its face quickly (the lettering goes on the

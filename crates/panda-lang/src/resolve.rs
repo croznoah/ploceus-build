@@ -194,7 +194,9 @@ fn check_features(
                             .fix("remove `add`/`cut` from the first feature"),
                     );
                 }
-                if i > 0 && *mode == Mode::Base {
+                // `bend(…)`, `twist(…)`, `bulge(…)`, `pinch(…)` change the whole part as it is.
+                let sculpt = matches!(&shape.kind, ExprKind::Call { callee, .. } if matches!(&callee.kind, ExprKind::Name(n) if SCULPT_WORDS.contains(&n.as_str())));
+                if i > 0 && *mode == Mode::Base && !sculpt {
                     diags.push(
                         Diag::error("E0204", format!("`{}` must say how it changes the body", f.name.name), f.name.span)
                             .fix(format!("write `{} = add …`, `cut …` or `intersect …`", f.name.name)),
@@ -290,6 +292,9 @@ fn check_expr(
         ExprKind::Num { .. } | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Words(_) => {}
     }
 }
+
+/// Whole-part operations written as a feature line without `add`/`cut`.
+pub const SCULPT_WORDS: &[&str] = &["bend", "twist", "bulge", "pinch"];
 
 fn unknown<'a>(name: &str, span: Span, cands: impl Iterator<Item = &'a str>) -> Diag {
     let d = Diag::error("E0206", format!("unknown name `{name}`"), span);

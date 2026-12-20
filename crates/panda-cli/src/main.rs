@@ -600,8 +600,11 @@ SYNTAX
   //   revolve(polygon([0,0],[r,0],spline([r1,z1],[r2,z2]),[r3,z3],[0,z3])) // flat into axis r=0; add ... at {x:0,y:0,z:0}
   //   sweep(circle(d:12)|rect(w,h,r:2), along: path([x,y,z],...,r:18))
   //   loft(rect(40,24,r:6), circle(d:20), at: [[0,0,0],[0,10,48]])  // heights increase; add ... at {x:0,y:0,z:0}
+  //   curl = bend(90 deg, toward: +z, r: 5, at: 30) | twist(45 deg, along: +z) | bulge(4)|pinch(3, from:, to:) // own line, no verb
+  //   cut text(\"HI\", size: 8, depth: 0.6) on mug.side at {angle: 0, z: 40}   // wrapped round; outlines take `wrap`
+  //   cut knurl(pitch: 1.6, depth: 0.5) | cut dimples(d: 3, depth: 0.5) | add bumps(d: 2, h: 0.6) on <face>
   // Rules:
-  //   First feature in a part makes the body (no verb); later features MUST start with add|cut|intersect.
+  //   First feature in a part makes the body (no verb); later features MUST start with add|cut|intersect (bend/twist/bulge/pinch excepted).
   //   Keep all feature lines in a part at the same indent (extra indent = line continuation, E0106).
   //   `on <face> at {x, y}` uses world coordinates on that face plane.
   //   `through` cuts all the way; `through wall` measures the local wall; `through <expr>` cuts exact length.

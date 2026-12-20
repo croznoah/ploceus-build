@@ -12,6 +12,7 @@ pub mod spine;
 pub mod budget;
 pub mod check;
 pub mod compound;
+pub mod deform;
 pub mod display;
 pub mod draft;
 pub mod extrude;

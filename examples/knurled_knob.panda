@@ -1,0 +1,19 @@
+design knurled_knob "A knurled knob with a dimpled top, and a diamond-knurled thumb pad"
+
+// Requirements
+// - Straight knurl round the knob: grooves 2 mm apart, 0.5 mm deep, one cut for all.
+// - Dimples on the top, staggered, clear of the edge.
+// - The pad's top is diamond knurled at 30 degrees, and its underside carries bumps.
+
+part knob material PLA {
+  body = cylinder(d: 30, h: 15)
+  bore = cut hole(d: 6, flat: 4.5, depth: 10) on body.bottom
+  grip = cut knurl(pitch: 2, depth: 0.5) on body.side
+  dots = cut dimples(d: 3, depth: 0.6) on body.top
+}
+
+part pad material PLA {
+  body = box(40, 30, h: 5) at {x: 50}
+  grip = cut knurl(pitch: 2, depth: 0.5) on body.top
+  feet = add bumps(d: 2.5, h: 0.8) on body.bottom
+}

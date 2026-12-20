@@ -780,7 +780,7 @@ fn inside_face(b: &Body, f: FaceId, pf: &Frame, frame: &Frame, polys: &[Vec<Vec2
 
 /// A box round a face: its edges', grown to the whole surface where it can bulge past them
 /// (spheres, tori; a spline's control points).
-fn face_box(b: &Body, f: FaceId) -> Option<(panda_geom::Vec3, panda_geom::Vec3)> {
+pub(crate) fn face_box(b: &Body, f: FaceId) -> Option<(panda_geom::Vec3, panda_geom::Vec3)> {
     use panda_geom::{Surface, Vec3};
     let mut acc: Option<(Vec3, Vec3)> = None;
     let mut grow = |lo: Vec3, hi: Vec3| acc = Some(acc.map_or((lo, hi), |(a, c)| (a.min(lo), c.max(hi))));
@@ -805,7 +805,7 @@ fn face_box(b: &Body, f: FaceId) -> Option<(panda_geom::Vec3, panda_geom::Vec3)>
 }
 
 /// The body turned inside out: every face's normal and every loop's direction reversed.
-fn reversed(b: &Body) -> Body {
+pub(crate) fn reversed(b: &Body) -> Body {
     let mut r = b.clone();
     for f in &mut r.faces {
         f.sense = !f.sense;
@@ -820,7 +820,7 @@ fn reversed(b: &Body) -> Body {
 }
 
 /// Remove faces (whose loops have been taken away), renumbering the rest.
-fn drop_faces(b: &mut Body, dead: &[FaceId]) {
+pub(crate) fn drop_faces(b: &mut Body, dead: &[FaceId]) {
     if dead.is_empty() {
         return;
     }
