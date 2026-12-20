@@ -111,8 +111,43 @@ pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
     crate::junction::guarded(b, edges, kind, size, feature)
 }
 
-/// `blend_sized` without the result checks.
+/// `blend_sized` without the result checks. Where the blend with flat caps at its open ends
+/// fails or comes out wrong, it is built again with those ends cut by the faces they run into
+/// (`blend_end`).
 pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
+    let first = blend_sized_once(b, edges, kind, size, feature);
+    if crate::blend_end::on() || std::env::var_os("PANDA_NO_END_ON_FACE").is_some() || first.as_ref().is_ok_and(|o| crate::junction::wrong(b, o).is_none()) || !ends_on_walls(b, edges, size) {
+        return first;
+    }
+    let again = crate::blend_end::with(|| blend_sized_once(b, edges, kind, size, feature));
+    if std::env::var_os("PANDA_DEBUG_ROUND").is_some() {
+        eprintln!("  ends on faces: {}", match &again { Ok(o) => crate::junction::wrong(b, o).unwrap_or_else(|| "right".into()), Err(e) => e.message.clone() });
+    }
+    match again {
+        Ok(o) if crate::junction::wrong(b, &o).is_none() => Ok(o),
+        Ok(_) | Err(_) => first,
+    }
+}
+
+/// Does some open end of `edges` (a vertex no other of them meets) run into a face its flat
+/// cap would not lie on (`blend_end::walls`)? Only then can ending on faces change anything.
+fn ends_on_walls(b: &Body, edges: &[EdgeId], size: Size) -> bool {
+    let s = size.start.min(size.end);
+    crate::blend_end::with(|| {
+        edges.iter().any(|&e| {
+            let ed = &b.edges[e.ix()];
+            if ed.start == ed.end {
+                return false;
+            }
+            [(ed.start, ed.t0, -1.0), (ed.end, ed.t1, 1.0)].into_iter().any(|(v, t, sgn)| {
+                let Ok(sd) = sides(b, e, t) else { return false };
+                end_on_walls(b, v, &sd, ed.curve.deriv(t).normalized() * sgn, edges, s, ed.curve.length(ed.t0, ed.t1)).is_some()
+            })
+        })
+    })
+}
+
+fn blend_sized_once(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     let small = size.start.min(size.end);
     if !(small > tol::LINEAR) {
         return Err(KernelError::new(format!("{} size must be positive (got {} mm)", kind.name(), short(small))).hint(format!("for no {0} leave out the {0} line; a param that can be 0 needs its range to start above 0", kind.name())));
@@ -869,6 +904,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
         let mut ext = [0.0, 0.0];
         let mut trims: Vec<(Vec3, Vec3)> = Vec::new();
         let mut holds: Vec<(Vec3, Vec3, f64)> = Vec::new();
+        let mut walls: Vec<EndWalls> = Vec::new();
         if !ch.closed {
             let m = ch.segs.len();
             for (k, sg) in [(0usize, &ch.segs[0]), (1, &ch.segs[m - 1])] {
@@ -896,6 +932,9 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                     ext[k] = run;
                 } else if let Some(h) = corner_hold(b, &sd, v, out, &others, size, kind) {
                     holds.push(h);
+                } else if let Some(w) = end_on_walls(b, v, &sd, out, &others, size.start.min(size.end), ed.curve.length(sg.ta.min(sg.tb), sg.ta.max(sg.tb))) {
+                    ext[k] = w.run_on(size.start.max(size.end));
+                    walls.push(w);
                 }
             }
         }
@@ -938,6 +977,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 let half = extrude(&hf, &Profile::rect(big, big), big, &ExtrudeNames::new("trim"))?;
                 tool.body = boolean(&tool.body, &half, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
             }
+            tool.body = cut_by_walls(b, tool.body, &walls, size.start.max(size.end), kind)?;
             touching.extend(tool.touching.iter().cloned());
             // Two cutting tools that cross where their contact lines on a common face meet
             // (the rounds of two edges into a sharp corner, run on past it) may not join; each
@@ -970,6 +1010,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
         let mut ext = [0.0, 0.0];
         let mut trims: Vec<(Vec3, Vec3)> = Vec::new();
         let mut filled_corner = false;
+        let mut walls: Vec<EndWalls> = Vec::new();
         if matches!(ed.curve, Curve::Line { .. } | Curve::Circle { .. }) && ed.start != ed.end {
             for (k, v) in [ed.start, ed.end].into_iter().enumerate() {
                 if let Some((o, nb, extend)) = mitre_partner(b, e, k, v, picked, &general_edges) {
@@ -998,11 +1039,16 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                     && let Some(run) = through_crease(b, e, v, picked, size)
                 {
                     ext[k] = run;
+                } else if let Ok(sd) = sides(b, e, if k == 0 { ed.t0 } else { ed.t1 })
+                    && let Some(w) = end_on_walls(b, v, &sd, ed.curve.deriv(if k == 0 { ed.t0 } else { ed.t1 }).normalized() * if k == 0 { -1.0 } else { 1.0 }, picked, size, ed.curve.length(ed.t0, ed.t1))
+                {
+                    ext[k] = w.run_on(size);
+                    walls.push(w);
                 }
             }
         }
         let at_round_corner = round_corners.iter().any(|c| c.1 == e);
-        let (mut tool, convex) = edge_tool_span(b, e, ext, None, !trims.is_empty() || at_round_corner || filled_corner, at_round_corner || filled_corner, None, kind, size, feature)?;
+        let (mut tool, convex) = edge_tool_span(b, e, ext, None, !trims.is_empty() || !walls.is_empty() || at_round_corner || filled_corner, at_round_corner || filled_corner, None, kind, size, feature)?;
         for (vp, nb) in trims {
             let x = nb.any_perpendicular().normalized();
             let hf = Frame { origin: vp, x, y: nb.cross(x), z: nb };
@@ -1023,6 +1069,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 Err(e) => return Err(corner(e, kind)),
             }
         }
+        let tool = cut_by_walls(b, tool, &walls, size, kind)?;
         let acc = if convex { &mut cut_tools } else { &mut add_tools };
         acc.push(crate::blend_join::Piece { body: tool, apart_ok: convex && is_circle });
     }
@@ -1128,6 +1175,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
             let Some((q, o)) = best else { continue };
             let m = (p + q) * 0.5;
             let message = format!("the result would have zero thickness along an edge near ({:.3}, {:.3}, {:.3})", m.x, m.y, m.z);
+            if std::env::var_os("PANDA_DEBUG_ROUND").is_some() { eprintln!("  DBG zero: face {tag} e {:?} o {:?}", (ed.curve.eval(ed.t0), ed.curve.eval(ed.t1)), (b.edges[o.ix()].curve.eval(b.edges[o.ix()].t0), b.edges[o.ix()].curve.eval(b.edges[o.ix()].t1))); }
             if first.is_none() {
                 first = Some(KernelError::new(message.clone()).hint(format!("the {}s on either side of {tag} leave none of it: it is narrower than twice the {}", kind.name(), kind.name())));
             }
@@ -1139,6 +1187,70 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
         return Err(err);
     }
     Ok(out)
+}
+
+/// An open end's faces it runs into (`blend_end`), with a point the tool must keep: just
+/// back from the end, in the corner between the edge's two faces.
+struct EndWalls {
+    walls: Vec<crate::blend_end::Wall>,
+    keep: Option<Vec3>,
+}
+
+impl EndWalls {
+    /// How far the tool runs on past the end to reach the faces: not at all where each meets the edge
+    /// tangent: there the face is in the way from the end on, and a tool run on past it would
+    /// cut whatever lies beyond.
+    fn run_on(&self, size: f64) -> f64 {
+        if self.walls.iter().any(|w| !w.tangent) { 2.0 * size + 0.5 } else { 0.0 }
+    }
+}
+
+/// While blends end on faces (`blend_end::on`): where the blend along an edge ends at `v`
+/// (heading `out` of its edge, between the faces of `sd`), no other picked edge meeting it
+/// there, the faces it runs into whose surface its flat cap would not lie on.
+fn end_on_walls(b: &Body, v: VertexId, sd: &[Side; 2], out: Vec3, picked: &[EdgeId], size: f64, room: f64) -> Option<EndWalls> {
+    if !crate::blend_end::on() {
+        return None;
+    }
+    let p = b.vertices[v.ix()].point;
+    let alone = picked.iter().filter(|&&o| b.edges[o.ix()].start == v || b.edges[o.ix()].end == v).count();
+    // The edge itself may be among `picked`.
+    let mine = picked.iter().any(|&o| (b.edges[o.ix()].start == v || b.edges[o.ix()].end == v) && b.edge_faces(o).iter().all(|f| *f == sd[0].face || *f == sd[1].face));
+    if alone > usize::from(mine) {
+        return None;
+    }
+    let into = (sd[0].inward + sd[1].inward) * (0.05 * size);
+    let walls = crate::blend_end::walls(b, v, [sd[0].face, sd[1].face], out, p + out * (0.3 * size) + into, 2.0 * size + 0.1, (sd[0].inward + sd[1].inward).dot(sd[0].normal) < 0.0);
+    if std::env::var_os("PANDA_DEBUG_ROUND").is_some() {
+        eprintln!("  end at {p:?} out {out:?} between {} and {}: faces {:?}", b.faces[sd[0].face.ix()].tag, b.faces[sd[1].face.ix()].tag, walls.iter().map(|w| (b.faces[w.face.ix()].tag.to_string(), b.surface_of(w.face).kind(), w.air)).collect::<Vec<_>>());
+    }
+    if walls.is_empty() {
+        return None;
+    }
+    let cos = sd[0].inward.dot(sd[1].inward).clamp(-1.0, 1.0);
+    let keep = (cos > -0.85).then(|| p - out * (2.0 * size).min(0.5 * room) + into);
+    Some(EndWalls { walls, keep })
+}
+
+/// `tool` cut by the faces its open ends run into, within `half` of each end; refused where
+/// such a cut is not built or would take the tool's end itself away.
+fn cut_by_walls(b: &Body, tool: Body, ends: &[EndWalls], size: f64, kind: BlendKind) -> Result<Body, KernelError> {
+    if ends.is_empty() {
+        return Ok(tool);
+    }
+    // Room round each end for the tool's run-on and its width.
+    let half = 4.0 * size + 1.0;
+    let keep: Vec<Vec3> = ends.iter().filter_map(|e| e.keep).filter(|&k| crate::blend_end::inside(&tool, k)).collect();
+    let mut tool = tool;
+    for w in ends.iter().flat_map(|e| &e.walls) {
+        let not_built = || KernelError::new(format!("a {} that runs into {} is not built yet there", kind.name(), b.faces[w.face.ix()].tag));
+        let h = crate::blend_end::side_solid(b, w, half).ok_or_else(not_built)?;
+        tool = boolean(&tool, &h, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
+    }
+    if keep.iter().any(|&k| !crate::blend_end::inside(&tool, k)) {
+        return Err(KernelError::new(format!("a {} cut by the faces it runs into would stop short of its end", kind.name())));
+    }
+    Ok(tool)
 }
 
 /// `edges` reordered so that, where possible, each one shares a vertex with one before it.
