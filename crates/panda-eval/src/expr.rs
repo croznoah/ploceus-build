@@ -566,14 +566,14 @@ impl Ev {
         if n == "clearance" && !self.components.contains_key(n) {
             let names: Vec<&str> = crate::printing::fits::CLASSES.iter().map(|c| c.0).collect();
             let fix = format!("`clearance(slide)`: one of {}", names.join(", "));
-            let [a] = args else { return Err(Fail::D(Diag::error("E0650", "`clearance(…)` takes one fit class", s).fix(fix))) };
+            let [a] = args else { return Err(Fail::D(Diag::error("E0750", "`clearance(…)` takes one fit class", s).fix(fix))) };
             let class = match self.eval(&a.value, cur, true)? {
                 Value::Words(w) => w.join(" "),
-                v => return Err(Fail::D(Diag::error("E0650", format!("`clearance(…)` takes a fit class, got {}", v.describe()), a.value.span).fix(fix))),
+                v => return Err(Fail::D(Diag::error("E0750", format!("`clearance(…)` takes a fit class, got {}", v.describe()), a.value.span).fix(fix))),
             };
             return match crate::printing::fits::clearance(&class) {
                 Some(c) => Ok(Value::Num(c, Some(Dim::LENGTH))),
-                None => Err(Fail::D(Diag::error("E0650", format!("`{class}` is not a fit class"), a.value.span).fix(match suggest(&class, names.iter().copied()) {
+                None => Err(Fail::D(Diag::error("E0750", format!("`{class}` is not a fit class"), a.value.span).fix(match suggest(&class, names.iter().copied()) {
                     Some(x) => format!("did you mean `{x}`?"),
                     None => fix,
                 }))),
@@ -1362,21 +1362,21 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
                     let names: Vec<&str> = crate::printing::fits::CLASSES.iter().map(|c| c.0).collect();
                     if crate::printing::fits::class(&w[0]).is_none() {
                         let near = names.iter().find(|n| n.chars().zip(w[0].chars()).take_while(|(a, b)| a == b).count() >= 4).copied().or_else(|| suggest(&w[0], names.iter().copied()));
-                        return Err(Fail::D(Diag::error("E0650", format!("`{}` is not a fit class", w[0]), ws).fix(match near {
+                        return Err(Fail::D(Diag::error("E0750", format!("`{}` is not a fit class", w[0]), ws).fix(match near {
                             Some(x) => format!("did you mean `fit: {x}`?"),
                             None => format!("`fit: slide`: one of {}", names.join(", ")),
                         })));
                     }
                     Some((w[0].clone(), ws))
                 }
-                Some((v, ws)) => return Err(Fail::D(Diag::error("E0650", format!("`fit` takes a fit class, got {}", v.describe()), ws).fix("`fit: slide` (press, snug, slide or loose)"))),
+                Some((v, ws)) => return Err(Fail::D(Diag::error("E0750", format!("`fit` takes a fit class, got {}", v.describe()), ws).fix("`fit: slide` (press, snug, slide or loose)"))),
             };
             a.finish(&["d", "depth", "csk", "cbore", "cbore_depth", "flat", "fit"])?;
             let d = positive(d, "diameter")?;
             if let Some((class, ws)) = fit {
                 if !note.is_empty() || head.is_some() || csk.is_some() || cbore.is_some() || flat.is_some() {
                     return Err(Fail::D(
-                        Diag::error("E0650", "a fit hole is a plain round hole for a shaft or pin: no screw size, head or flat", ws)
+                        Diag::error("E0750", "a fit hole is a plain round hole for a shaft or pin: no screw size, head or flat", ws)
                             .fix(format!("give the shaft's diameter: `hole(d: {}, fit: {class})`; screw holes are sized by `hole(M3 clearance)`", trim(d))),
                     ));
                 }

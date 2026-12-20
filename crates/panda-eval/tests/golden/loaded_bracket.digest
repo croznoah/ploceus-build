@@ -14,7 +14,7 @@ checks
   pass  material.softening - 15 K >= 50 degC  [C0001]
   pass  width(bracket) <= 100  (width(bracket) is 50 mm)  [C0204]
 note[N0200] screws: M4 through `bracket.screws` x2 go into nothing in the design (as screws into a wall should)
-note[N0600] print: `bracket` lies on its -z side as modelled: 50 x 65 x 61 mm, 250 mm² on the bed; needs support under 1 face (1800 mm²): `arm.side(-z)` a flat underside sticking out 60 mm over nothing, 1800 mm² at [x -15..15, y 2.5..62.5, z 39]; the load path from `bracket.plate.side(-y)` to `bracket.arm.side(+z)` crosses the layers, where a printed part is about half as strong: lying on its -x side (`print: -x`) the layers run along it, where it needs 760 mm² of support
+note[N0604] print: `bracket` lies on its -z side as modelled: 50 x 65 x 61 mm, 250 mm² on the bed; needs support under 1 face (1800 mm²): `arm.side(-z)` a flat underside sticking out 60 mm over nothing, 1800 mm² at [x -15..15, y 2.5..62.5, z 39]; the load path from `bracket.plate.side(-y)` to `bracket.arm.side(+z)` crosses the layers, where a printed part is about half as strong: lying on its -x side (`print: -x`) the layers run along it, where it needs 760 mm² of support
 note[N0602] material: `bracket` PETG 47.8 g solid, about 19.3 g printed, 6.3 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
 note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 256 x 256 x 256 mm, material PETG; walls under 0.8 mm are flagged
 note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength, slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
@@ -31,13 +31,13 @@ loads (for the simulations; not solved yet)
 
 variants (2 built and checked with the design)
   small (line 29: width 20, reach 45): bracket 40 x 50 x 61 mm; 4 checks pass; 1 problem the design does not have (0 errors)
-    warning[W0651] line 12: `bracket` lying on its -z side needs support under 900 mm²: `arm.side(-z)` a flat underside sticking out 45 mm over nothing, 900 mm² at [x -10..10, y 2.5..47.5, z 39]; fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+    warning[W0751] line 12: `bracket` lying on its -z side needs support under 900 mm²: `arm.side(-z)` a flat underside sticking out 45 mm over nothing, 900 mm² at [x -10..10, y 2.5..47.5, z 39]; fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
   long (line 30: reach 110): bracket 50 x 115 x 61 mm; 1 of 4 checks FAILED; 1 problem the design does not have (0 errors)
     FAIL  mass(bracket) <= 60 g  (mass(bracket) is 70.664 g (PETG, solid as modelled))  [C0213]
-    warning[W0651] line 12: `bracket` lying on its -z side needs support under 3300 mm²: `arm.side(-z)` a flat underside sticking out 110 mm over nothing, 3300 mm² at [x -15..15, y 2.5..112.5, z 39]; fix: print it on its -x side, `part bracket print: -x {` (1360 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+    warning[W0751] line 12: `bracket` lying on its -z side needs support under 3300 mm²: `arm.side(-z)` a flat underside sticking out 110 mm over nothing, 3300 mm² at [x -15..15, y 2.5..112.5, z 39]; fix: print it on its -x side, `part bracket print: -x {` (1360 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
 
 problems
-warning[W0651] bracket: `bracket` lying on its -z side needs support under 1800 mm²: `arm.side(-z)` a flat underside sticking out 60 mm over nothing, 1800 mm² at [x -15..15, y 2.5..62.5, z 39]
+warning[W0751] bracket: `bracket` lying on its -z side needs support under 1800 mm²: `arm.side(-z)` a flat underside sticking out 60 mm over nothing, 1800 mm² at [x -15..15, y 2.5..62.5, z 39]
   --> loaded_bracket.panda:12:6
    |  part bracket {
    |       ^^^^^^^

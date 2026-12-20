@@ -38,9 +38,9 @@ fn a_tee_needs_support_under_both_arms_as_modelled() {
     assert_eq!(pp.analysis.size, [40.0, 10.0, 35.0]);
     // Not a printing design yet (no printer, no `print:`): a note, no warning, and the note
     // says which side needs none.
-    assert!(!codes(&m).contains(&"W0651"), "{:?}", codes(&m));
+    assert!(!codes(&m).contains(&"W0751"), "{:?}", codes(&m));
     let d = digest(&m, TEE, "t.panda");
-    assert!(d.contains("note[N0600] print: `tee` lies on its -z side as modelled: 40 x 10 x 35 mm, 100 mm² on the bed; needs support under 1 face (300 mm²): `arm.bottom` a flat underside sticking out 15 mm over nothing"), "{d}");
+    assert!(d.contains("note[N0604] print: `tee` lies on its -z side as modelled: 40 x 10 x 35 mm, 100 mm² on the bed; needs support under 1 face (300 mm²): `arm.bottom` a flat underside sticking out 15 mm over nothing"), "{d}");
     assert!(d.contains("lying on its -y side it needs 0 mm² (`print: -y`, or `print: auto` to pick)"), "{d}");
 }
 
@@ -48,7 +48,7 @@ fn a_tee_needs_support_under_both_arms_as_modelled() {
 fn with_a_printer_the_overhang_is_a_warning_whose_fix_builds_clean() {
     let src = format!("printer {{ material: PLA }}\n{TEE}check printable(tee)\n");
     let m = evaluate(&src);
-    let w = m.diags.iter().find(|d| d.code == "W0651").expect("W0651");
+    let w = m.diags.iter().find(|d| d.code == "W0751").expect("W0751");
     assert!(w.message.contains("`arm.bottom`") && w.message.contains("300 mm²"), "{}", w.message);
     let fix = w.fix.clone().unwrap();
     assert!(fix.contains("`part tee print: -y {`"), "{fix}");
@@ -75,7 +75,7 @@ fn a_tunnel_ceiling_bridges_its_width() {
     let m = evaluate(&src(20.0));
     let pp = print(&m, "arch");
     assert_eq!(pp.analysis.issues[0].kind, Kind::Bridge { span: 20.0 });
-    let w = m.diags.iter().find(|d| d.code == "W0652").expect("W0652");
+    let w = m.diags.iter().find(|d| d.code == "W0752").expect("W0752");
     assert!(w.message.contains("bridging 20 mm, more than the 10 mm"), "{}", w.message);
     // Standing on its end the tunnel is a straight shaft up: nothing to bridge.
     // Turned so the tunnel's 10 mm height is the span, or standing on end: no long bridge.
@@ -83,7 +83,7 @@ fn a_tunnel_ceiling_bridges_its_width() {
     assert!(fix.contains("(0 mm² of support there)"), "{fix}");
     let side = fix.split("print: ").nth(1).unwrap().split(' ').next().unwrap();
     let m = evaluate(&src(20.0).replace("part arch {", &format!("part arch print: {side} {{")));
-    assert!(!codes(&m).contains(&"W0652"), "{:?}", m.diags);
+    assert!(!codes(&m).contains(&"W0752"), "{:?}", m.diags);
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn a_post_hanging_from_a_ceiling_is_an_island() {
     assert_eq!(island.face, "drip.top");
     // Its height: the tunnel's ceiling (z 15) less the 3 mm drip.
     assert!((island.height - 12.0).abs() < 1e-6, "{}", island.height);
-    let w = m.diags.iter().find(|d| d.code == "W0650").expect("W0650");
+    let w = m.diags.iter().find(|d| d.code == "W0750").expect("W0750");
     assert!(w.message.contains("an island that starts in mid-air"), "{}", w.message);
 }
 
@@ -109,7 +109,7 @@ fn a_ball_bottom_held_up_is_an_island_and_a_ball_on_the_bed_a_small_foot() {
     assert!(pp.analysis.islands >= 1, "{:?}", pp.analysis.issues);
     let src = "printer { material: PLA }\npart ball {\n  b = sphere(d: 20) at {x: 0, y: 0, z: 10}\n}\n";
     let m = evaluate(src);
-    assert!(codes(&m).contains(&"W0654"), "{:?}", m.diags);
+    assert!(codes(&m).contains(&"W0754"), "{:?}", m.diags);
     assert!(print(&m, "ball").analysis.contact < 1.0);
 }
 
@@ -136,7 +136,7 @@ fn a_big_level_hole_needs_turning_and_a_small_one_bridges() {
     let m = evaluate(&src(16.0));
     let i = &print(&m, "block").analysis.issues;
     assert_eq!(i[0].kind, Kind::Hole { d: 16.0 });
-    let w = m.diags.iter().find(|d| d.code == "W0653").expect("W0653");
+    let w = m.diags.iter().find(|d| d.code == "W0753").expect("W0753");
     assert!(w.fix.as_deref().unwrap().contains("print: -y {") || w.fix.as_deref().unwrap().contains("print: +y {"), "{:?}", w.fix);
 }
 
@@ -225,10 +225,10 @@ fn fit_holes_are_cut_for_the_way_they_lie() {
 #[test]
 fn fit_mistakes_are_refused_with_a_fix() {
     let m = evaluate("part b {\n  body = box(30, 30, h: 20)\n  h = cut hole(d: 8, fit: sliding) on body.top through\n}\n");
-    let e = m.diags.iter().find(|d| d.code == "E0650").expect("E0650");
+    let e = m.diags.iter().find(|d| d.code == "E0750").expect("E0750");
     assert_eq!(e.fix.as_deref(), Some("did you mean `fit: slide`?"));
     let m = evaluate("part b {\n  body = box(30, 30, h: 20)\n  h = cut hole(M3 clearance, fit: slide) on body.top through\n}\n");
-    let e = m.diags.iter().find(|d| d.code == "E0650").expect("E0650");
+    let e = m.diags.iter().find(|d| d.code == "E0750").expect("E0750");
     assert!(e.fix.as_deref().unwrap().contains("hole(d: 3.4, fit: slide)"), "{:?}", e.fix);
 }
 
@@ -241,7 +241,7 @@ fn clearance_gives_the_gap_a_side_for_this_printer() {
     let m = evaluate(&src("0.6 mm"));
     assert_eq!(m.params[0].value, "0.3 mm");
     let m = evaluate("param c = clearance(wobbly)\n");
-    assert!(m.diags.iter().any(|d| d.code == "E0650"), "{:?}", m.diags);
+    assert!(m.diags.iter().any(|d| d.code == "E0750"), "{:?}", m.diags);
 }
 
 // ---------------------------------------------------------------- 8.5 first layer
@@ -250,25 +250,25 @@ fn clearance_gives_the_gap_a_side_for_this_printer() {
 fn a_fit_hole_on_the_bed_is_flagged_and_its_chamfer_fix_clears_it() {
     let src = "part block {\n  body = box(30, 30, h: 20)\n  bore = cut hole(d: 8, fit: slide) on body.top through\n}\n";
     let m = evaluate(src);
-    let w = m.diags.iter().find(|d| d.code == "W0656").expect("W0656");
+    let w = m.diags.iter().find(|d| d.code == "W0756").expect("W0756");
     let fix = w.fix.clone().unwrap();
     assert!(fix.contains("`bore_mouth = chamfer edges(body.bottom, bore) 0.4`"), "{fix}");
     let line = fix.split('`').nth(1).unwrap();
     let fixed = src.replace("through\n}", &format!("through\n  {line}\n}}"));
     let m = evaluate(&fixed);
     assert_eq!(m.errors(), 0, "{:?}", m.diags);
-    assert!(!codes(&m).contains(&"W0656"), "{:?}", m.diags);
+    assert!(!codes(&m).contains(&"W0756"), "{:?}", m.diags);
 }
 
 #[test]
 fn a_lid_in_a_box_flares_into_it_and_a_chamfer_clears_it() {
     let src = "part box {\n  body = box(40, 40, h: 20)\n  cavity = cut pocket(inset: 2, depth: 18) on body.top\n}\npart lid {\n  plate = box(35.6, 35.6, h: 3) at {x: 0, y: 0, z: 18}\n}\n";
     // Drawn in its assembled place with no word on how it prints: not judged.
-    assert!(!codes(&evaluate(src)).contains(&"W0655"));
+    assert!(!codes(&evaluate(src)).contains(&"W0755"));
     let src = format!("printer {{ material: PLA }}\n{src}");
     let src = src.as_str();
     let m = evaluate(src);
-    let w = m.diags.iter().find(|d| d.code == "W0655").expect("W0655");
+    let w = m.diags.iter().find(|d| d.code == "W0755").expect("W0755");
     assert!(w.message.contains("`box` is 0.2 mm beside it"), "{}", w.message);
     let fix = w.fix.clone().unwrap();
     let line = fix.split('`').nth(1).unwrap();
@@ -276,14 +276,14 @@ fn a_lid_in_a_box_flares_into_it_and_a_chamfer_clears_it() {
     let fixed = src.replace("z: 18}\n}", &format!("z: 18}}\n  {line}\n}}"));
     let m = evaluate(&fixed);
     assert_eq!(m.errors(), 0, "{:?}", m.diags);
-    assert!(!codes(&m).contains(&"W0655"), "{:?}", m.diags);
+    assert!(!codes(&m).contains(&"W0755"), "{:?}", m.diags);
 }
 
 #[test]
 fn a_tall_thin_part_on_a_small_foot_is_told_to_lie_down() {
     let src = "printer { material: PLA }\npart pin {\n  p = box(3, 3, h: 40)\n}\n";
     let m = evaluate(src);
-    let w = m.diags.iter().find(|d| d.code == "W0654").expect("W0654");
+    let w = m.diags.iter().find(|d| d.code == "W0754").expect("W0754");
     assert!(w.message.contains("40 mm tall on 9 mm² of bed"), "{}", w.message);
     assert!(w.fix.as_deref().unwrap().contains("120 mm² on the bed"), "{:?}", w.fix);
 }
@@ -365,12 +365,12 @@ fn a_fit_hole_turned_by_auto_says_to_write_the_side() {
     let m = evaluate(src);
     let side = print(&m, "tee").side.clone();
     assert!(side == "-y" || side == "+y", "{side}");
-    let w = m.diags.iter().find(|d| d.code == "W0657").expect("W0657");
+    let w = m.diags.iter().find(|d| d.code == "W0757").expect("W0757");
     assert!(w.message.contains("was sized lying level (as modelled)") && w.message.contains("where it prints upright"), "{}", w.message);
     let fix = w.fix.clone().unwrap();
     assert!(fix.contains(&format!("`part tee print: {side} {{`")), "{fix}");
     let m = evaluate(&src.replace("print: auto", &format!("print: {side}")));
-    assert!(!codes(&m).contains(&"W0657"), "{:?}", m.diags);
+    assert!(!codes(&m).contains(&"W0757"), "{:?}", m.diags);
     assert!(summary(&m, "tee", "pin").contains("printed upright on the bed"), "{}", summary(&m, "tee", "pin"));
 }
 
@@ -467,9 +467,9 @@ fn a_beam_held_at_both_ends_stays_flat() {
 #[test]
 fn a_loose_fit_on_the_bed_is_not_an_elephant_foot_problem() {
     let src = |class: &str| format!("part plate {{\n  body = box(30, 30, h: 4)\n  peg = cut hole(d: 5, fit: {class}) on body.top through\n}}\n");
-    assert!(!codes(&evaluate(&src("loose"))).contains(&"W0656"));
+    assert!(!codes(&evaluate(&src("loose"))).contains(&"W0756"));
     for class in ["press", "snug", "slide"] {
-        assert!(codes(&evaluate(&src(class))).contains(&"W0656"), "{class}");
+        assert!(codes(&evaluate(&src(class))).contains(&"W0756"), "{class}");
     }
 }
 
@@ -479,25 +479,25 @@ fn a_loose_fit_on_the_bed_is_not_an_elephant_foot_problem() {
 fn a_ledge_fix_offers_a_brace_line_that_builds_and_clears_it() {
     let src = "printer { material: PETG }\npart knob {\n  shaft = cylinder(d: 8, h: 20)\n  cap = add cylinder(d: 30, h: 8) on shaft.top\n}\n";
     let m = evaluate(src);
-    let w = m.diags.iter().find(|d| d.code == "W0651").expect("W0651");
+    let w = m.diags.iter().find(|d| d.code == "W0751").expect("W0751");
     let fix = w.fix.clone().unwrap();
     assert!(fix.contains("`cap_brace = chamfer edges(cap.bottom, shaft) 11`"), "{fix}");
     let line = fix.split('`').find(|x| x.starts_with("cap_brace")).unwrap();
     let fixed = src.replace("shaft.top\n}", &format!("shaft.top\n  {line}\n}}"));
     let m = evaluate(&fixed);
     assert_eq!(m.errors(), 0, "{:?}", m.diags);
-    assert!(!codes(&m).contains(&"W0651"), "{:?}", m.diags);
+    assert!(!codes(&m).contains(&"W0751"), "{:?}", m.diags);
     assert_eq!(print(&m, "knob").side, "-z");
     assert!(print(&m, "knob").analysis.support < 1e-6, "{:?}", print(&m, "knob").analysis.issues);
     // Where the chamfer does not fit (a tee's arm, flush with its stem), no brace line is
     // offered: only the turn, and the shape advice.
     let m = evaluate(&format!("printer {{ material: PLA }}\n{TEE}"));
-    let fix = m.diags.iter().find(|d| d.code == "W0651").unwrap().fix.clone().unwrap();
+    let fix = m.diags.iter().find(|d| d.code == "W0751").unwrap().fix.clone().unwrap();
     assert!(!fix.contains("_brace"), "{fix}");
     assert!(fix.contains("`part tee print: -y {`"), "{fix}");
 }
 
-/// `print: auto` does not pick a side its own small-foot warning (W0654) condemns: a long thin
+/// `print: auto` does not pick a side its own small-foot warning (W0754) condemns: a long thin
 /// rod stood on its end would come off the bed, so it lies down, and no fix turns it back up.
 #[test]
 fn auto_does_not_stand_a_rod_on_its_end() {
@@ -506,7 +506,7 @@ fn auto_does_not_stand_a_rod_on_its_end() {
     let pp = print(&m, "rod");
     assert!(pp.side != "-x" && pp.side != "+x", "{}", pp.side);
     assert!(pp.small_feet.contains(&"-x".to_string()) && pp.small_feet.contains(&"+x".to_string()), "{:?}", pp.small_feet);
-    assert!(!codes(&m).contains(&"W0654"), "{:?}", m.diags);
+    assert!(!codes(&m).contains(&"W0754"), "{:?}", m.diags);
     for d in &m.diags {
         assert!(!d.fix.as_deref().unwrap_or("").contains("print: -x") && !d.fix.as_deref().unwrap_or("").contains("print: +x"), "{:?}", d.fix);
     }

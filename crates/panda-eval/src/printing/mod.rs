@@ -5,10 +5,10 @@
 //! fits, a small foot on the bed), its mass and filament, and the poses and plates export
 //! writes.
 //!
-//! Every part's pose is a note (N0600) and its mass a note (N0602). Printability problems are
-//! warnings (W0650–W0655) once the design says it is being printed: a `printer { }` block, or
+//! Every part's pose is a note (N0604) and its mass a note (N0602). Printability problems are
+//! warnings (W0750–W0755) once the design says it is being printed: a `printer { }` block, or
 //! `print:` on the part; until then they are in the note. A fit hole opening on the bed
-//! (W0656) is always a warning: a fit says the part is printed.
+//! (W0756) is always a warning: a fit says the part is printed.
 
 pub mod analyse;
 pub mod fits;
@@ -55,7 +55,7 @@ pub struct PartPrint {
     pub analysis: Analysis,
     /// Each side's support area and islands, in [`SIDES`] order (for the digest and tests).
     pub sides: Vec<(String, f64, usize, bool)>,
-    /// The sides it would stand on too small a foot for its height (W0654), in [`SIDES`] order.
+    /// The sides it would stand on too small a foot for its height (W0754), in [`SIDES`] order.
     pub small_feet: Vec<String>,
     /// What the load path does across the layers, if the part carries a load.
     pub strength: Option<String>,
@@ -157,7 +157,7 @@ fn across(paths: &[(Vec3, String, String)], side: &str) -> f64 {
 
 /// The cost of lying on a side: support, islands, load paths across layers, not fitting the
 /// bed, height, and (a little) bed contact.
-/// Whether lying this way it stands too tall on too little bed to stay stuck down (W0654).
+/// Whether lying this way it stands too tall on too little bed to stay stuck down (W0754).
 pub fn small_foot(a: &Analysis) -> bool {
     a.size[2] > 0.0 && (a.foot < 20.0 || a.size[2] / a.foot.max(1e-9).sqrt() > 8.0)
 }
@@ -279,7 +279,7 @@ fn better_side(pp: &PartPrint) -> Option<(String, f64)> {
     (c - b >= 20.0 && b <= 0.5 * c).then(|| (best.0.clone(), best.1))
 }
 
-/// The note for one part (N0600).
+/// The note for one part (N0604).
 fn note(pp: &PartPrint, p: &Printer) -> String {
     let a = &pp.analysis;
     let s = settings(p, &pp.material);
@@ -408,7 +408,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
             let list = |v: &[&analyse::Issue]| v.iter().take(3).map(|i| issue_text(i, &s)).collect::<Vec<_>>().join("; ");
             if !islands.is_empty() {
                 diags.push(
-                    Diag::warning("W0650", format!("`{}` lying on its {} side has {} that {} in mid-air and {} without support: {}", pp.part, pp.side, if islands.len() == 1 { "an island".to_string() } else { format!("{} islands", islands.len()) }, if islands.len() == 1 { "starts" } else { "start" }, if islands.len() == 1 { "fails" } else { "fail" }, list(&islands)), span)
+                    Diag::warning("W0750", format!("`{}` lying on its {} side has {} that {} in mid-air and {} without support: {}", pp.part, pp.side, if islands.len() == 1 { "an island".to_string() } else { format!("{} islands", islands.len()) }, if islands.len() == 1 { "starts" } else { "start" }, if islands.len() == 1 { "fails" } else { "fail" }, list(&islands)), span)
                         .path(pp.part.clone())
                         .fix(fix_for(pp, "join it to the part below (a rib or post under it), or give it a 45 degree slope down to a wall")),
                 );
@@ -425,21 +425,21 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                     format!("brace {them} with a 45 degree slope down to the wall: {} as the part's last {lines} (built and checked: the slope prints without support)", braces.iter().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", "))
                 };
                 diags.push(
-                    Diag::warning("W0651", format!("`{}` lying on its {} side needs support under {} mm²: {}", pp.part, pp.side, r1(area), list(&over)), span)
+                    Diag::warning("W0751", format!("`{}` lying on its {} side needs support under {} mm²: {}", pp.part, pp.side, r1(area), list(&over)), span)
                         .path(pp.part.clone())
                         .fix(fix_for(pp, &shape)),
                 );
             }
             if !long.is_empty() {
                 diags.push(
-                    Diag::warning("W0652", format!("`{}` lying on its {} side bridges too far: {}", pp.part, pp.side, list(&long)), span)
+                    Diag::warning("W0752", format!("`{}` lying on its {} side bridges too far: {}", pp.part, pp.side, list(&long)), span)
                         .path(pp.part.clone())
                         .fix(fix_for(pp, &format!("narrow the opening to {} mm or less, or add a rib across it", trim(s.max_bridge)))),
                 );
             }
             if !holes.is_empty() {
                 diags.push(
-                    Diag::warning("W0653", format!("`{}` lying on its {} side has round holes lying level that are too big to bridge: {}", pp.part, pp.side, list(&holes)), span)
+                    Diag::warning("W0753", format!("`{}` lying on its {} side has round holes lying level that are too big to bridge: {}", pp.part, pp.side, list(&holes)), span)
                         .path(pp.part.clone())
                         .fix(fix_for(pp, &format!("turn the part so the hole stands upright, or make it {} mm or less", trim(s.max_hole)))),
                 );
@@ -454,7 +454,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                     None => "widen its foot (a flange or a flat on the bottom), or add a brim in the slicer".to_string(),
                 };
                 diags.push(
-                    Diag::warning("W0654", format!("`{}` lying on its {} side stands {} mm tall on {} mm² of bed: too small a foot to stay stuck down", pp.part, pp.side, r1(a.size[2]), r1(a.foot)), span)
+                    Diag::warning("W0754", format!("`{}` lying on its {} side stands {} mm tall on {} mm² of bed: too small a foot to stay stuck down", pp.part, pp.side, r1(a.size[2]), r1(a.foot)), span)
                         .path(pp.part.clone())
                         .fix(fix),
                 );
@@ -472,7 +472,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 if was != now {
                     let word = |u: bool| if u { "upright" } else { "lying level" };
                     diags.push(
-                        Diag::warning("W0657", format!("fit hole `{}.{}` was sized {} (as modelled), but `print: auto` lays `{}` on its {} side, where it prints {}: it comes out the wrong size", pm.name, f.name, word(was), pm.name, pp.side, word(now)), span)
+                        Diag::warning("W0757", format!("fit hole `{}.{}` was sized {} (as modelled), but `print: auto` lays `{}` on its {} side, where it prints {}: it comes out the wrong size", pm.name, f.name, word(was), pm.name, pp.side, word(now)), span)
                             .path(format!("{}.{}", pm.name, f.name))
                             .fix(format!("write the side it picked, `part {} print: {} {{`, so the hole is sized for the way it prints", pm.name, pp.side)),
                     );
@@ -523,7 +523,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     recheck(ev, file, model);
 }
 
-/// W0655 and W0656: a sharp edge on the bed flares out by the first layer's squash (elephant
+/// W0755 and W0756: a sharp edge on the bed flares out by the first layer's squash (elephant
 /// foot); where it meets a fit (another part close beside it, or a fit hole) the fit binds.
 fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], span: Span, p: &Printer, strict: bool) -> Vec<Diag> {
     let mut out = Vec::new();
@@ -587,7 +587,7 @@ fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], spa
             let bottom_feature = face.split('.').next().unwrap_or("");
             let _ = bottom_feature;
             out.push(
-                Diag::warning("W0656", format!("fit hole `{}.{}` opens on the bed (`{face}`), where the first layer squashes out about {} mm into it (elephant foot): the fit binds at its mouth", pm.name, f.name, trim(p.layer.max(0.1) / 2.0 + 0.1)), span)
+                Diag::warning("W0756", format!("fit hole `{}.{}` opens on the bed (`{face}`), where the first layer squashes out about {} mm into it (elephant foot): the fit binds at its mouth", pm.name, f.name, trim(p.layer.max(0.1) / 2.0 + 0.1)), span)
                     .path(format!("{}.{}", pm.name, f.name))
                     .fix(format!("chamfer its mouth: `{}_mouth = chamfer edges({face}, {}) {}`", f.name, f.name, trim(size))),
             );
@@ -629,7 +629,7 @@ fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], spa
                 let feature = face.split('.').next().unwrap_or(face);
                 let name = face.split(['[']).next().unwrap_or(face);
                 out.push(
-                    Diag::warning("W0655", format!("the sharp bottom edge of `{}` on the bed (`{name}`) flares out about {} mm in the first layer (elephant foot), and `{}` is {} mm beside it at ({}, {}, {}): the fit binds there", pm.name, trim(p.layer.max(0.1) / 2.0 + 0.1), ev.parts[*j].name, trim((d * 100.0).round() / 100.0), r1(pt.x), r1(pt.y), r1(pt.z)), span)
+                    Diag::warning("W0755", format!("the sharp bottom edge of `{}` on the bed (`{name}`) flares out about {} mm in the first layer (elephant foot), and `{}` is {} mm beside it at ({}, {}, {}): the fit binds there", pm.name, trim(p.layer.max(0.1) / 2.0 + 0.1), ev.parts[*j].name, trim((d * 100.0).round() / 100.0), r1(pt.x), r1(pt.y), r1(pt.z)), span)
                         .path(pm.name.clone())
                         .fix(format!("chamfer the bottom edge: `foot = chamfer edges({name}, {feature}) {}` as the part's last line", trim(size))),
                 );
@@ -742,8 +742,8 @@ PRINTING (the design side; slicing and print time are the slicer's)
   Every build: a `print:` note per made part (side, size, bed contact, each face that needs support
   with where it is, bridges, islands, a side that needs less) and a `material:` note (mass solid and
   as printed, filament). With a `printer` block, or `print:` on the part, they are warnings:
-  W0650 island, W0651 overhang or ledge, W0652 bridge too long, W0653 level hole too big to bridge,
-  W0654 too small a foot. Their fix turns the part where that helps, and keeps a loaded part's
+  W0750 island, W0751 overhang or ledge, W0752 bridge too long, W0753 level hole too big to bridge,
+  W0754 too small a foot. Their fix turns the part where that helps, and keeps a loaded part's
   load path along the layers. A ledge's fix also gives a brace where one fits, built and checked
   before it is offered: `cap_brace = chamfer edges(cap.bottom, shaft) 11` (a 45 degree slope).
 FITS
@@ -753,8 +753,8 @@ FITS
   prints), and by the material's shrink; the feature line says each.
   clearance(slide)   // the gap a side for that fit: check gap(lid, box) >= clearance(slide)
 FIRST LAYER
-  W0655 a sharp bottom edge on the bed beside another part flares into it (elephant foot);
-  W0656 a fit hole opening on the bed is squeezed at its mouth. The fix line is the chamfer.
+  W0755 a sharp bottom edge on the bed beside another part flares into it (elephant foot);
+  W0756 a fit hole opening on the bed is squeezed at its mouth. The fix line is the chamfer.
 CHECKS
   check printable(bracket, lid)          // no support, islands or long bridges; fits the bed
   check overhang_area(bracket) <= 50     // mm² that needs support, lying as it prints
