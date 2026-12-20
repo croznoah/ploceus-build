@@ -190,6 +190,11 @@ fn pitch(d: f64) -> f64 {
     [(2.0, 0.4), (2.5, 0.45), (3.0, 0.5), (3.5, 0.6), (4.0, 0.7), (5.0, 0.8), (6.0, 1.0), (8.0, 1.25), (10.0, 1.5), (12.0, 1.75)].iter().find(|(x, _)| (*x - d).abs() < 0.01).map_or(0.15 * d, |x| x.1)
 }
 
+/// The common length of a heat-set insert for metric size `d` (mm).
+fn insert_len(d: f64) -> f64 {
+    [(2.0, 3.0), (2.5, 4.0), (3.0, 5.7), (4.0, 8.1), (5.0, 9.5), (6.0, 12.7)].iter().find(|(x, _)| (*x - d).abs() < 0.01).map_or(2.0 * d, |x| x.1)
+}
+
 /// The knurl diameter of a heat-set insert for metric size `d`.
 fn insert_od(d: f64) -> f64 {
     [(2.0, 3.6), (2.5, 4.0), (3.0, 4.6), (4.0, 6.3), (5.0, 7.1), (6.0, 8.7)].iter().find(|(x, _)| (*x - d).abs() < 0.01).map_or(1.5 * d, |x| x.1)
@@ -209,9 +214,12 @@ fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, Str
     let pm = &ev.parts[i];
     let (words, count, frames) = hardware_at(ev, sim, i, &f).ok_or_else(|| format!("no `hardware` line goes in `{}.{f}`: write what goes there, `hardware M3x12 x{} at {}.{f}`", pm.name, pm.feats.iter().find(|x| x.name == f).map_or(1, |x| x.instances.len()), pm.name))?;
     let what = words.join(" ");
-    let (d, len) = screw_size(&words).ok_or_else(|| format!("`{what}` is not a screw or insert size like M3x12"))?;
-    let fr = *frames.first().ok_or_else(|| format!("`{}.{f}` did not build", pm.name))?;
     let insert = words.iter().any(|w| w.eq_ignore_ascii_case("insert") || w.eq_ignore_ascii_case("inserts"));
+    // An insert named by its thread alone (`M3 insert`) is the common length for that thread.
+    let (d, len) = screw_size(&words)
+        .or_else(|| if insert { words.iter().find_map(|w| w.strip_prefix(['M', 'm'])?.parse::<f64>().ok()).map(|d| (d, insert_len(d))) } else { None })
+        .ok_or_else(|| format!("`{what}` is not a screw or insert size like M3x12 (or `M3 insert`)"))?;
+    let fr = *frames.first().ok_or_else(|| format!("`{}.{f}` did not build", pm.name))?;
     let through = pm.screws.iter().any(|s| s.0 == f);
     // What the thread bites: past a clearance hole, the next part along the screw; in a tapped,
     // pilot or insert hole, this part.
@@ -238,7 +246,21 @@ fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, Str
                 best = Some((k, l));
             }
         }
-        best.ok_or_else(|| format!("the {what} screws at `{}.{f}` bite into nothing in the design (into a wall or a nut not modelled), so there is no plastic thread to check", pm.name))?
+        best.ok_or_else(|| {
+            // Into a heat-set insert: the insert's own line says what holds it.
+            let inserts: Vec<String> = sim
+                .hardware
+                .iter()
+                .filter_map(|it| match it {
+                    Item::Hardware { words, clauses, .. } if words.iter().any(|w| w.eq_ignore_ascii_case("insert") || w.eq_ignore_ascii_case("inserts")) => clauses.iter().find(|c| c.kw.name == "at").and_then(|c| c.value.as_ref()).map(|v| crate::expr::render(v)),
+                    _ => None,
+                })
+                .collect();
+            match inserts.first() {
+                Some(at) => format!("the {what} screws at `{}.{f}` reach no plastic to thread (they go into metal: an insert or a nut); what holds an insert in the plastic is `pullout({at})`", pm.name),
+                None => format!("the {what} screws at `{}.{f}` bite into nothing in the design (into a wall or a nut not modelled), so there is no plastic thread to check", pm.name),
+            }
+        })?
     };
     let bp = &ev.parts[bitten];
     if crate::material::lookup(bp.material.as_deref().unwrap_or("PLA")).is_some_and(|m| m.density > 2.5) {
@@ -260,7 +282,9 @@ fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, Str
     let fix = if insert {
         "use a longer or larger insert, or more of them".to_string()
     } else {
-        format!("engage more thread: a deeper boss or hole under `{}.{f}` (at least {} mm, 2× the screw), a longer screw, more screws, or a heat-set insert (`hardware M{}x5.7 insert x{} at …`)", pm.name, g(2.0 * d), g(d), k)
+        // The insert goes in the hole the screw bites: this one, or the next part's under it.
+        let into = if bitten == i { format!("{}.{f}", pm.name) } else { format!("<the hole in {} under it>", bp.name) };
+        format!("engage more thread: a deeper boss or hole under `{}.{f}` (at least {} mm, 2× the screw), a longer screw, more screws, or a heat-set insert in a hole {} across: `hardware M{} insert x{} at {into}`", pm.name, g(2.0 * d), g(insert_od(d) - 0.4), g(d), k)
     };
     if n == "pullout" {
         Ok(Measured { value: hold.pullout * k, dim: Dim::FORCE, detail: format!(" ({base})"), fix: Some(fix) })

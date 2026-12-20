@@ -122,8 +122,8 @@ pub(crate) fn of(pm: &PartModel, pr: &crate::printer::Printer) -> Result<SimMat,
     Ok(SimMat { m, name: shown, assumed, printed, up, lies, side, stated: is_stated })
 }
 
-/// The outward normal of the part's largest flat face (by area), snapped to an axis when it
-/// is within a degree of one.
+/// The outward normal of the part's largest flat face it can rest on (by area, faces in one
+/// plane added up), snapped to an axis when it is within a degree of one.
 fn largest_flat_face(pm: &PartModel) -> Option<Vec3> {
     let b = pm.body.as_ref()?;
     // Faces facing the same way in one plane add up (a base split by a slot is still the base).
@@ -138,8 +138,27 @@ fn largest_flat_face(pm: &PartModel) -> Option<Vec3> {
             None => groups.push((a.abs(), n, h)),
         }
     }
+    // Only a face the part can rest on: the plane is the part's extreme the way it faces (no
+    // material sticks out past it). An arm's underside with a base below it is not on the bed.
+    let bounds = b.bounds();
+    let rests = |n: Vec3, h: f64| -> bool {
+        for (k, ax) in [Vec3::X, Vec3::Y, Vec3::Z].into_iter().enumerate() {
+            if let Some((lo, hi)) = bounds {
+                if n.dot(ax) > 0.9998 {
+                    return (hi[k] - h).abs() < 1e-4;
+                }
+                if n.dot(ax) < -0.9998 {
+                    return (lo[k] + h).abs() < 1e-4;
+                }
+            }
+        }
+        b.vertices.iter().all(|v| v.point.dot(n) <= h + 1e-4)
+    };
     let mut best: Option<(f64, Vec3)> = None;
-    for (a, n, _) in groups {
+    for (a, n, h) in groups {
+        if !rests(n, h) {
+            continue;
+        }
         if best.is_none_or(|(ba, _)| a > ba + 1e-9) {
             best = Some((a, n));
         }

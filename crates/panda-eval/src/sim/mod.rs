@@ -174,12 +174,15 @@ pub(crate) struct Sim {
     variant: bool,
     /// The design's `hardware` lines.
     hardware: Vec<Item>,
+    /// Every point any check asks about on each part (`at:`), so one FEA run per part and case
+    /// answers all its checks.
+    probes: HashMap<usize, Vec<Vec3>>,
     pub diags: Vec<Diag>,
 }
 
 impl Sim {
     fn new(file: &File, ev: &Ev, cases: &[LoadCase]) -> Sim {
-        let mut s = Sim { mats: HashMap::new(), meshes: HashMap::new(), reduced: HashMap::new(), fea: HashMap::new(), fea_left: BUDGET, fea_used_by: Vec::new(), case_extra: HashMap::new(), variant: ev.sim_variant, hardware: file.items.iter().filter(|i| matches!(i, Item::Hardware { .. })).cloned().collect(), diags: Vec::new() };
+        let mut s = Sim { mats: HashMap::new(), meshes: HashMap::new(), reduced: HashMap::new(), fea: HashMap::new(), fea_left: BUDGET, fea_used_by: Vec::new(), case_extra: HashMap::new(), variant: ev.sim_variant, hardware: file.items.iter().filter(|i| matches!(i, Item::Hardware { .. })).cloned().collect(), probes: HashMap::new(), diags: Vec::new() };
         // `cycles:` and `for:` on load lines, by the case each line is in.
         let mut lines: Vec<(Span, &panda_lang::ast::LoadLine)> = Vec::new();
         for it in &file.items {
@@ -260,7 +263,16 @@ impl Sim {
 
     /// The FEA answer within the budget (or the fine one), cached.
     fn fea(&mut self, ev: &Ev, i: usize, case: &LoadCase, probes: &[Vec3], fine: bool, buckling: bool) -> Result<Answer, String> {
-        let key = format!("{i} {} {probes:?} {fine} {buckling}", case.name);
+        // One run per part, case and effort answers every check on the part: it is asked about
+        // all the points any check names (gathered before the checks run).
+        let mut all: Vec<Vec3> = self.probes.get(&i).cloned().unwrap_or_default();
+        for p in probes {
+            if !all.iter().any(|q| (*q - *p).length() < 1e-9) {
+                all.push(*p);
+            }
+        }
+        let probes = &all[..];
+        let key = format!("{i} {} {fine} {buckling}", case.name);
         if let Some(r) = self.fea.get(&key) {
             return r.clone();
         }
@@ -298,6 +310,16 @@ pub(crate) fn is_sim_check(e: &Expr) -> bool {
     matches!(call, ExprKind::Call { callee, .. } if matches!(&callee.kind, ExprKind::Name(n) if MEASURES.contains(&n.as_str())))
 }
 
+/// The part and point a `deflection(part, at: …)` or `creep(part, at: …)` check asks about.
+fn probe_of(ev: &Ev, e: &Expr) -> Option<(usize, Vec3)> {
+    let ExprKind::Binary { lhs, .. } = &e.kind else { return None };
+    let ExprKind::Call { args, .. } = &lhs.kind else { return None };
+    let at = named(args, "at")?;
+    let ExprKind::Name(p) = &args.iter().find(|a| a.name.is_none())?.value.kind else { return None };
+    let i = *ev.part_index.get(p)?;
+    Some((i, point_of(ev, at).ok()?))
+}
+
 /// A check line waiting for the loads: where its report is, the line, and the values it is
 /// read with.
 pub(crate) struct Deferred {
@@ -316,6 +338,15 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
     }
     let mut sim = Sim::new(file, ev, &cases);
     let saved = ev.vars.clone();
+    for d in &deferred {
+        ev.vars = d.vars.clone();
+        if let Some((i, p)) = probe_of(ev, &d.expr) {
+            let v = sim.probes.entry(i).or_default();
+            if !v.iter().any(|q| (*q - p).length() < 1e-9) {
+                v.push(p);
+            }
+        }
+    }
     for d in deferred {
         ev.vars = d.vars;
         let r = check(ev, &mut sim, &cases, &d.expr);
@@ -345,7 +376,9 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                 continue;
             }
             let red = sim.reduced(ev, i, c);
-            let ran: Option<Answer> = sim.fea.iter().filter(|(k, _)| k.starts_with(&format!("{i} {} ", c.name))).find_map(|(_, v)| v.clone().ok());
+            // The FEA a check ran on it (the same every build: a fine run before a coarse one,
+            // a plain solve before a buckling one).
+            let ran: Option<Answer> = [("true", "false"), ("false", "false"), ("true", "true"), ("false", "true")].iter().find_map(|(fine, buck)| sim.fea.get(&format!("{i} {} {fine} {buck}", c.name)).and_then(|v| v.clone().ok()));
             let m = sim.mat(ev, i);
             let lies = m.as_ref().map(|m| format!("; {} {}", m.name, m.lies)).unwrap_or_default();
             let text = match (&red, &ran) {
@@ -701,14 +734,22 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                     Some(p) => a.deflection_at(p).0,
                     None => a.max_defl,
                 };
-                let (d, r) = panda_sim::creep::deflection_after(&m.m, initial, a.stress, hours, temp);
-                let v = if r.fails || r.above_hdt { f64::INFINITY } else { d };
-                let mut ex = format!(" after {} at {} °C (from {} mm at first; {} MPa peak, creep strain grows it {}×)", panda_sim::creep::hours_fmt(hours), g(temp), g(initial), g(a.stress), g(r.growth));
-                if r.fails {
-                    ex += &format!("; it breaks by creep rupture after about {}", panda_sim::creep::hours_fmt(r.rupture_hours));
-                }
-                if r.above_hdt {
-                    ex += &format!("; {} °C is at or above {}'s heat deflection temperature: it sags", g(temp), m.m.name);
+                // The creep law along the peak stress's direction in the print (across the
+                // layers the bond creeps and breaks first).
+                let frame = m.frame();
+                let r = panda_sim::creep::creep_along(&frame, a.stress_dir, a.stress, hours, temp);
+                let d = initial * r.growth;
+                let v = if r.fails { f64::INFINITY } else { d };
+                let mut ex = if r.above_hdt {
+                    format!(" after {} at {} °C (from {} mm at first; {} MPa peak)", panda_sim::creep::hours_fmt(hours), g(temp), g(initial), g(a.stress))
+                } else {
+                    format!(" after {} at {} °C (from {} mm at first; {} MPa peak, creep strain grows it {}×{})", panda_sim::creep::hours_fmt(hours), g(temp), g(initial), g(a.stress), g(r.growth), if r.fails { format!(", to {} mm, but it fails", g(d)) } else { String::new() })
+                };
+                // Why it fails, in the creep law's words: rupture before the time asked, strain
+                // past half the elongation at break, or at or above the heat deflection
+                // temperature.
+                for w in &r.warnings {
+                    ex += &format!("; {w}");
                 }
                 let fix = limit.filter(|l| v > *l).map(|l| if v.is_finite() { stiffen_fix(ev, i, &a, &m, v / l, 3.0, "deflection") } else { stiffen_fix(ev, i, &a, &m, 2.0, 2.0, "stress") });
                 (v, ex, fix)
