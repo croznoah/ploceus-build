@@ -215,5 +215,12 @@ pub fn render_all(frames: &[Frame]) -> Vec<Rendered> {
             Err(e) => eprintln!("note: GPU render failed ({e}); drawing on the CPU"),
         }
     }
-    frames.iter().map(cpu::render).collect()
+    // On the CPU the frames are drawn side by side, one thread each.
+    if frames.len() == 1 {
+        return vec![cpu::render(&frames[0])];
+    }
+    std::thread::scope(|sc| {
+        let handles: Vec<_> = frames.iter().map(|f| sc.spawn(move || cpu::render(f))).collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    })
 }
