@@ -1542,6 +1542,163 @@ impl SharpEdges {
     }
 }
 
+/// When the von Mises peak sits on the rim of a fixed support, the note saying so and the
+/// peak two element layers away from fixed faces. A clamp that holds every point of a face
+/// rigidly makes a stress spike at its rim that grows with refinement; a real mount (bolts,
+/// glue, a bed) spreads it, so the number away from the rim is the one to judge the part by.
+fn clamp_rim_peak(model: &Model, problem: &FeaProblem, vm: &[f64], pv: Peak, at_sharp: bool) -> Option<(String, Peak)> {
+    if at_sharp {
+        return None;
+    }
+    let mesh = &model.mesh;
+    let fixed = |i: usize| {
+        let s = model.node_support[i];
+        s != usize::MAX && matches!(problem.supports.get(s).map(|s| &s.kind), Some(SupportKind::Fixed))
+    };
+    let peak_node = mesh.nodes.iter().position(|&p| p == pv.at)?;
+    if !fixed(peak_node) {
+        return None;
+    }
+    // two element layers around fixed nodes
+    let mut near: Vec<bool> = (0..mesh.nodes.len()).map(fixed).collect();
+    for _ in 0..2 {
+        let mut next = near.clone();
+        for t in &mesh.tets {
+            if t.iter().any(|&v| near[v as usize]) {
+                for &v in t {
+                    next[v as usize] = true;
+                }
+            }
+        }
+        near = next;
+    }
+    let mut away: Option<Peak> = None;
+    for (i, &p) in mesh.nodes.iter().enumerate() {
+        if !near[i] && away.is_none_or(|a| vm[i] > a.value) {
+            away = Some(Peak { value: vm[i], at: p });
+        }
+    }
+    let away = away?;
+    if pv.value <= 1.15 * away.value {
+        return None;
+    }
+    let name = &problem.supports[model.node_support[peak_node]].name;
+    Some((format!(
+        "note: the peak von Mises stress {:.3} MPa at {} is on the rim of fixed support '{name}', where a perfectly rigid clamp makes a spike a real mount spreads out; away from that rim the peak is {:.3} MPa at {}. Judge strength by that, or model the mount as a slide support or a smaller fixed patch",
+        pv.value,
+        fmt_p(pv.at),
+        away.value,
+        fmt_p(away.at)
+    ), away))
+}
+
+/// Edges of the input surface between two facets of a curved surface (they meet at a small
+/// angle, under the 25 degree "sharp" limit). The tessellation approximates a smooth surface
+/// there, and each such edge is a slight re-entrant or convex crease that the solid model
+/// sees. Refining far below the facet size resolves those facet creases, not the real part:
+/// on a faceted hole the peak then creeps upward with every refinement (a weak singularity
+/// of the facets). Adaptive refinement therefore stops at about the facet size there.
+pub(crate) struct CurvedFacets {
+    segs: Vec<(P3, P3, f64)>,
+    grid: HashMap<(i64, i64, i64), Vec<u32>>,
+    cell: f64,
+}
+
+impl CurvedFacets {
+    pub(crate) fn find(v: &[P3], t: &[[u32; 3]]) -> CurvedFacets {
+        let mut map: HashMap<(u32, u32), Vec<usize>> = HashMap::default();
+        for (i, f) in t.iter().enumerate() {
+            for k in 0..3 {
+                let (a, b) = (f[k], f[(k + 1) % 3]);
+                map.entry((a.min(b), a.max(b))).or_default().push(i);
+            }
+        }
+        let nrm = |f: &[u32; 3]| unit(cross(sub(v[f[1] as usize], v[f[0] as usize]), sub(v[f[2] as usize], v[f[0] as usize])));
+        let (lo_c, hi_c) = (0.5f64.to_radians().cos(), 25f64.to_radians().cos());
+        let mut keys: Vec<(u32, u32)> = map.keys().copied().collect();
+        keys.sort_unstable();
+        let mut segs = Vec::new();
+        for (a, b) in keys {
+            let ts = &map[&(a, b)];
+            if ts.len() != 2 {
+                continue;
+            }
+            let c = dot3(nrm(&t[ts[0]]), nrm(&t[ts[1]]));
+            if c < lo_c && c >= hi_c {
+                let (pa, pb) = (v[a as usize], v[b as usize]);
+                segs.push((pa, pb, dist(pa, pb)));
+            }
+        }
+        let cell = if segs.is_empty() { 1.0 } else { (segs.iter().map(|s| s.2).sum::<f64>() / segs.len() as f64 * 2.0).max(1e-9) };
+        let mut grid: HashMap<(i64, i64, i64), Vec<u32>> = HashMap::default();
+        for (i, &(a, b, _)) in segs.iter().enumerate() {
+            let lo = [0, 1, 2].map(|k| (a[k].min(b[k]) / cell).floor() as i64);
+            let hi = [0, 1, 2].map(|k| (a[k].max(b[k]) / cell).floor() as i64);
+            for x in lo[0]..=hi[0] {
+                for y in lo[1]..=hi[1] {
+                    for z in lo[2]..=hi[2] {
+                        grid.entry((x, y, z)).or_default().push(i as u32);
+                    }
+                }
+            }
+        }
+        CurvedFacets { segs, grid, cell }
+    }
+
+    /// Where `new` lowers the size of `old` near curved facets, keep it at the facet size
+    /// (or the old size, if that was already finer). The size grid is coarser than the facets,
+    /// so refinement balls nearby would otherwise spill onto them.
+    pub(crate) fn floor_size(&self, old: &SizeGrid, new: &mut SizeGrid) {
+        if self.segs.is_empty() || new.vals.len() != old.vals.len() {
+            return;
+        }
+        let reach = new.cell * 3f64.sqrt();
+        for k in 0..new.dims[2] {
+            for j in 0..new.dims[1] {
+                for i in 0..new.dims[0] {
+                    let id = (k * new.dims[1] + j) * new.dims[0] + i;
+                    if new.vals[id] >= old.vals[id] {
+                        continue;
+                    }
+                    let p = [new.origin[0] + i as f64 * new.cell, new.origin[1] + j as f64 * new.cell, new.origin[2] + k as f64 * new.cell];
+                    if let Some(fs) = self.facet_size_near(p, reach) {
+                        new.vals[id] = new.vals[id].max(fs.min(old.vals[id]));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The shortest curved-facet edge within `r` of `p`, if any.
+    pub(crate) fn facet_size_near(&self, p: P3, r: f64) -> Option<f64> {
+        if self.segs.is_empty() {
+            return None;
+        }
+        let lo = [0, 1, 2].map(|k| ((p[k] - r) / self.cell).floor() as i64);
+        let hi = [0, 1, 2].map(|k| ((p[k] + r) / self.cell).floor() as i64);
+        if (0..3).map(|k| (hi[k] - lo[k] + 1) as f64).product::<f64>() > 4096.0 {
+            // a huge query (coarse element on a finely faceted surface): scan everything
+            return self.segs.iter().filter(|s| seg_dist(p, s.0, s.1) < r).map(|s| s.2).reduce(f64::min);
+        }
+        let mut best: Option<f64> = None;
+        for x in lo[0]..=hi[0] {
+            for y in lo[1]..=hi[1] {
+                for z in lo[2]..=hi[2] {
+                    if let Some(ids) = self.grid.get(&(x, y, z)) {
+                        for &i in ids {
+                            let (a, b, l) = self.segs[i as usize];
+                            if best.is_none_or(|bb| l < bb) && seg_dist(p, a, b) < r {
+                                best = Some(l);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        best
+    }
+}
+
 fn seg_dist(p: P3, a: P3, b: P3) -> f64 {
     let ab = sub(b, a);
     let t = (dot3(sub(p, a), ab) / dot3(ab, ab).max(1e-300)).clamp(0.0, 1.0);
@@ -1652,10 +1809,13 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     let mut history: Vec<(f64, P3, f64)> = Vec::new();
     let mut last_raw_change: Option<f64> = None;
     let sharp = SharpEdges::find(&problem.vertices, &problem.triangles);
+    let curved = CurvedFacets::find(&problem.vertices, &problem.triangles);
     let mut best: Option<FeaResult> = None;
     let mut iteration = 0usize;
     let mut last_cost;
     let mut last_tets;
+    let mut clamp_note: Option<String> = None;
+    let mut facet_limited = false;
     let mut budget_exhausted = false;
     let mut mesh_total = Duration::ZERO;
     let mut solve_total = Duration::ZERO;
@@ -1682,9 +1842,18 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         let (pd, pv, p1, p3, lt, vm) = peaks(mesh, &s.u, &rec.stress, axis);
         let away = sharp.peak_away(mesh, &vm, &size);
         let at_sharp = away.is_some_and(|a| pv.value > 1.15 * a.value);
+        // a peak on the rim of a fixed face never settles either (rigid-clamp spike): track
+        // the peak away from the rim instead
+        let rim = clamp_rim_peak(&s.model, problem, &vm, pv, at_sharp);
         // the peak that should settle: away from sharp inside edges when the overall peak
         // sits on one
-        let tracked = if at_sharp { away.unwrap() } else { pv };
+        let tracked = if at_sharp {
+            away.unwrap()
+        } else if let Some((_, a)) = &rim {
+            *a
+        } else {
+            pv
+        };
         let eta = (rec.total_err / rec.norm2.max(1e-300)).sqrt();
         let complete = s.cg.converged;
         if !complete && !first {
@@ -1717,7 +1886,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             mesh: s.model.mesh.clone(),
             displacement: up,
             stress: rec.stress.clone(),
-            von_mises: vm,
+            von_mises: vm.clone(),
             max_displacement: pd,
             max_von_mises: pv,
             max_von_mises_away_from_sharp_edges: if at_sharp { away } else { None },
@@ -1735,6 +1904,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             stats,
             elem_stress: es.clone(),
         };
+        clamp_note = rim.map(|(n, _)| n);
         if !complete {
             // first solve itself ran out of budget: partial result
             budget_exhausted = true;
@@ -1783,16 +1953,33 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             if iteration > 0 && sharp.near(c, 1.5 * he) {
                 continue;
             }
-            new_size.refine_ball(c, he, he * 0.55);
+            let mut target = he * 0.55;
+            if let Some(fs) = curved.facet_size_near(c, 1.5 * he) {
+                if he <= 1.2 * fs {
+                    continue;
+                }
+                target = target.max(fs);
+            }
+            new_size.refine_ball(c, he, target);
             refined += 1;
         }
         // the peak region (away from sharp inside edges) always gets finer
         {
-            let at = away.map(|a| a.at).unwrap_or(pv.at);
+            let at = if clamp_note.is_some() { tracked.at } else { away.map(|a| a.at).unwrap_or(pv.at) };
             let hp = size.at(at);
-            new_size.refine_ball(at, 1.5 * hp, 0.6 * hp);
+            let target = (0.6 * hp).max(curved.facet_size_near(at, 1.5 * hp).unwrap_or(0.0));
+            if target < hp / 1.2 {
+                new_size.refine_ball(at, 1.5 * hp, target);
+                refined += 1;
+            } else if refined == 0 {
+                // every element worth refining already matches the facets of the curved
+                // faces around it: a finer mesh would only resolve the tessellation
+                facet_limited = true;
+                break;
+            }
         }
         new_size.limit_gradation(0.35);
+        curved.floor_size(&size, &mut new_size);
         if refined == 0 && peak_change.is_none() && eta < 0.02 {
             break;
         }
@@ -1829,6 +2016,10 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             away.value,
             fmt_p(away.at)
         ));
+    }
+    notes.extend(clamp_note);
+    if facet_limited {
+        notes.push("note: refinement stopped where the mesh reached the facet size of curved faces; for a finer stress result there, tessellate those faces finer".into());
     }
     if opts.adaptive && !settled && !budget_exhausted && !result.singular_peak && result.stats.refinements >= opts.max_refinements {
         notes.push(format!("note: peak stress still changed {:.1}% at the last of {} refinements", result.peak_change.unwrap_or(0.0) * 100.0, opts.max_refinements));
