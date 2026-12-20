@@ -51,11 +51,11 @@ pub const LOADS: &str = "\
 LOADS, SUPPORTS AND STRENGTH (structural boundary conditions, not print supports)
   fixed bracket.plate.side(-y)                 // faces held still (several: a, b)
   load 20 N at hook.tip toward -z              // a force at a point or a face's middle
-  load 2 kg on shelf.top                       // a weight on a face, down
-  pressure 0.2 MPa on tank.cavity.walls        // pushes into the faces
+  load 2 kg on shelf.board.top                 // a weight on a face, down
+  pressure 0.2 MPa on tank.cavity              // pushes on a cut's faces (or one face)
   torque 2 N*m on shaft.end around +z
   gravity                                      // the made parts' own weight
-  loadcase lean { load 150 N on bracket.arm.side(+z) }   // a named case; lines outside one hold in every case
+  loadcase lean { load 150 N on bracket.arm.side(+y) }   // a named case; lines outside one hold in every case
   load 5 N at clip.tip cycles: 10000 for: 1 year         // comes and goes (fatigue), stays on (creep)
 
   check deflection(bracket, at: bracket.lip.top) <= 1 mm

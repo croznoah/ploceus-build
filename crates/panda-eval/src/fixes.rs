@@ -12,7 +12,10 @@
 //! - `… (tried: as written it does not build here, so adapt it)`: tried, and something new is
 //!   refused;
 //! - `… (tried: it builds but does not clear this, so adapt it)`: tried, and the problem stays;
-//! - `… (not tried)`: the budget ran out first;
+//! - `… (tried: it clears this; then … so fix that next)`: right, and the line then gets further
+//!   and is refused for something that was hidden behind this problem;
+//! - `… (not tried in time, so build it to check)`: the budget ran out first, or the build alone
+//!   took longer than the budget;
 //! - a fillet or shell refusal starts its fix with the smaller size that builds.
 //!
 //! Code with placeholders (`<face>`, `…`) is a pattern, not a fix for this design, and is left
@@ -35,8 +38,12 @@ pub const NOT_CURED: &str = " (tried: it builds but does not clear this, so adap
 /// What it adds after one that clears the problem but brings another: these around what.
 pub const NEW_PROBLEM_START: &str = " (tried: it builds, but then ";
 pub const NEW_PROBLEM_END: &str = ", so adapt it)";
+/// What it adds after one that clears the problem, where the build then gets further along the
+/// same line and refuses something there that could not be seen before: these around what.
+pub const REVEALS_START: &str = " (tried: it clears this; then ";
+pub const REVEALS_END: &str = ", so fix that next)";
 /// What it adds after one the time budget left untried.
-pub const NOT_TRIED: &str = " (not tried)";
+pub const NOT_TRIED: &str = " (not tried in time, so build it to check)";
 
 /// The time trial builds may take after a build of `model`: three times the build's own time, at
 /// least 0.6 s and at most 1.5 s (a trial rebuilds only what the fix changes, so most take far
@@ -234,6 +241,10 @@ pub enum Outcome {
     /// It cures this, but brings a problem that was not there (a check that now fails, a new
     /// kind of warning): what.
     NewProblem(String),
+    /// It cures this, and the line then gets further and is refused for something else that
+    /// was hidden behind it (`shell body.topp wal`: put `wall` right, then `topp` is
+    /// refused): what. The fix is right; the next problem is the next fix.
+    Reveals(String),
     NotTried,
 }
 
@@ -241,6 +252,31 @@ pub enum Outcome {
 /// (its code where it was) is gone, or one fewer of them.
 pub fn cures(before: &Model, d: &panda_lang::Diag, trial: &Model) -> bool {
     outcome(before, d, trial) == Outcome::Builds
+}
+
+/// How a trial build went for diagnostic `d` of `before` (built from `src`), the trial built
+/// from `trial_src`: as [`outcome`], but a fix that clears its problem and only lets the same
+/// line get further, to a refusal hidden behind it, is [`Outcome::Reveals`], not "does not build".
+pub fn outcome_at(before: &Model, d: &panda_lang::Diag, src: &str, trial: &Model, trial_src: &str) -> Outcome {
+    let o = outcome(before, d, trial);
+    if o != Outcome::DoesNot {
+        return o;
+    }
+    let line = |s: &str, at: u32| s.get(..at as usize).map(|p| p.matches('\n').count());
+    let Some(here) = line(src, d.span.start) else { return o };
+    let is_err = |x: &&panda_lang::Diag| x.severity == Severity::Error;
+    let known = |x: &panda_lang::Diag| before.diags.iter().any(|b| b.severity == Severity::Error && b.code == x.code && b.path == x.path && b.message == x.message);
+    let gone = !trial.diags.iter().filter(is_err).any(|x| x.code == d.code && x.path == d.path && x.message == d.message);
+    let new: Vec<&panda_lang::Diag> = trial.diags.iter().filter(is_err).filter(|x| !known(x)).collect();
+    let old = trial.diags.iter().filter(is_err).count() - new.len();
+    let before_errs = before.diags.iter().filter(is_err).count();
+    // Same-line refusals only, in this file, and every other refusal was there before.
+    let same_line = !new.is_empty() && new.iter().all(|x| trial.sources.file_of(x.span).is_none() && line(trial_src, x.span.start) == Some(here) && !(x.code == d.code && x.path == d.path));
+    if gone && same_line && old < before_errs {
+        let what: Vec<String> = new.iter().map(|x| format!("{} refuses {}", x.code, x.message.split(':').next().unwrap_or(&x.message).trim())).collect();
+        return Outcome::Reveals(what.join("; "));
+    }
+    o
 }
 
 /// How a trial build went for diagnostic `d` of `before`.
@@ -269,7 +305,7 @@ pub fn outcome(before: &Model, d: &panda_lang::Diag, trial: &Model) -> Outcome {
 }
 
 /// Build each candidate (in parallel, until `budget` runs out) and say how each went.
-pub fn trial(model: &Model, cands: &[Candidate], dir: Option<&Path>, budget: Duration) -> Vec<Outcome> {
+pub fn trial(model: &Model, src: &str, cands: &[Candidate], dir: Option<&Path>, budget: Duration) -> Vec<Outcome> {
     let mut out = vec![Outcome::NotTried; cands.len()];
     if cands.is_empty() {
         return out;
@@ -308,7 +344,7 @@ pub fn trial(model: &Model, cands: &[Candidate], dir: Option<&Path>, budget: Dur
             Ok((k, m)) => {
                 let d = &model.diags[cands[k].diag];
                 out[k] = match m {
-                    Some(m) => outcome(model, d, &m),
+                    Some(m) => outcome_at(model, d, src, &m, &cands[k].src),
                     None => Outcome::DoesNot,
                 };
             }
@@ -331,7 +367,11 @@ pub fn verify(model: &mut Model, src: &str, dir: Option<&Path>, budget: Duration
     if cands.is_empty() {
         return;
     }
-    let outcomes = trial(model, &cands, dir, budget);
+    // A trial rebuilds the design (only the parts the fix touches come from the cache, the
+    // checks and simulations all run again), so when the build alone took longer than the
+    // budget no trial can finish in it: say "not tried" at once instead of spending the budget
+    // for nothing (and keeping threads busy into the next build).
+    let outcomes = if model.elapsed_ms > budget.as_secs_f64() * 1000.0 { vec![Outcome::NotTried; cands.len()] } else { trial(model, src, &cands, dir, budget) };
     // Marks to put into each fix text: (position, text), applied from the end.
     let mut marks: Vec<Vec<(usize, String)>> = vec![Vec::new(); model.diags.len()];
     // Smaller sizes: the largest that builds leads the fix.
@@ -346,6 +386,7 @@ pub fn verify(model: &mut Model, src: &str, dir: Option<&Path>, budget: Duration
                     Outcome::NotCured => NOT_CURED.to_string(),
                     Outcome::NotTried => NOT_TRIED.to_string(),
                     Outcome::NewProblem(w) => format!("{NEW_PROBLEM_START}{w}{NEW_PROBLEM_END}"),
+                    Outcome::Reveals(w) => format!("{REVEALS_START}{w}{REVEALS_END}"),
                 },
             )),
             None => sized[c.diag].push((c.size.clone().unwrap_or_default(), c.shown.clone(), o.clone())),
@@ -393,7 +434,7 @@ pub fn unmarked(d: &panda_lang::Diag, src: &str) -> Vec<String> {
         .filter(|(a, b)| {
             let code = &fix[a + 1..b - 1];
             !is_pattern(code)
-                && ![BUILDS, DOES_NOT, NOT_CURED, NOT_TRIED, NEW_PROBLEM_START].iter().any(|m| fix[*b..].starts_with(m))
+                && ![BUILDS, DOES_NOT, NOT_CURED, NOT_TRIED, NEW_PROBLEM_START, REVEALS_START].iter().any(|m| fix[*b..].starts_with(m))
                 && apply_snippet(code, &fix[..*a], d, src, &file, pd.is_empty()).is_some_and(|n| n != src)
         })
         .map(|(a, b)| fix[a + 1..b - 1].to_string())

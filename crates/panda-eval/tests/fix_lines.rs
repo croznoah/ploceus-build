@@ -143,3 +143,25 @@ fn a_fix_that_does_not_build_says_so() {
     assert!(fix.contains(&format!("`soft = fillet body.top.edges 40`{}", fixes::DOES_NOT)), "{fix}");
     assert!(fixes::offered(&fix).is_empty(), "{fix}");
 }
+
+/// A right fix that lets its line get further, to a refusal that was hidden behind it, is not
+/// "does not build": `wal` put right as `wall`, then `body.topp` is refused on the same line.
+/// The agent is told the fix clears this and what to fix next, not to adapt a correct name.
+#[test]
+fn a_right_fix_that_uncovers_the_next_problem_says_so() {
+    let src = "param wall = 2\npart cup {\n  body = cylinder(d: 50, h: 60)\n  inner = shell body.topp wal\n}\n";
+    let m = built(src, None);
+    let d = m.diags.iter().find(|d| d.message.contains("`wal`")).unwrap_or_else(|| panic!("{:?}", m.diags));
+    let fix = d.fix.clone().unwrap();
+    assert!(fix.contains(&format!("`wall`{}", fixes::REVEALS_START)) && fix.contains("topp"), "{fix}");
+    assert!(!fix.contains(fixes::DOES_NOT), "{fix}");
+    // Both fixes together build.
+    let both = src.replace(" wal\n", " wall\n").replace("topp", "top");
+    assert_eq!(evaluate_in(&both, None).errors(), 0);
+    // A fix whose trial is refused on another line stays "does not build".
+    let other = "param wall = 2\npart cup {\n  body = cylinder(d: 50, h: 60)\n  inner = shell body.top wal\n  lip = add cylinder(d: 4, h: 2) on inner.topp\n}\n";
+    let m = built(other, None);
+    if let Some(d) = m.diags.iter().find(|d| d.message.contains("`wal`")) {
+        assert!(!d.fix.as_deref().unwrap_or("").contains(fixes::REVEALS_START), "{:?}", d.fix);
+    }
+}
