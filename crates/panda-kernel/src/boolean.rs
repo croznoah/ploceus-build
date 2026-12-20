@@ -39,6 +39,25 @@ pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
     }
 }
 
+/// `a` with its faces split where the plane through `origin` square to `normal` crosses
+/// them: the same solid, with new edges along the plane (an imprint). Each face then lies on
+/// one side of the plane. Used to give a piecewise map (a bend's straight and curved parts) a
+/// face per piece.
+pub fn split_by_plane(a: &Body, origin: Vec3, normal: Vec3) -> Result<Body, KernelError> {
+    let Some((lo, hi)) = a.bounds() else { return Ok(a.clone()) };
+    let n = normal.normalized();
+    let reach = (hi - lo).length() * 2.0 + 10.0;
+    let mid = (lo + hi) * 0.5;
+    // A block on the far side of the plane, its near face on the plane, wider than the body.
+    let base = origin + n * n.dot(mid - origin);
+    let fr = panda_geom::Frame::new(base - n * n.dot(base - origin), n, n.any_perpendicular());
+    let names = crate::extrude::ExtrudeNames { feature: "__split", top: "top", bottom: "bottom" };
+    let block = crate::extrude::extrude(&fr, &crate::profile::Profile::rect(2.0 * reach, 2.0 * reach), reach, &names)?;
+    let mut f = Fuse::new(a, &block)?;
+    f.imprint = true;
+    f.run(BoolOp::Union)
+}
+
 /// A kernel failure between faces a hair apart is reported as that (`near::refusal`).
 fn near_touch_or(e: KernelError, a: &Body, b: &Body) -> KernelError {
     let m = &e.message;
@@ -427,6 +446,8 @@ struct Fuse {
     surfaces: [Vec<Surface>; 2],
     /// Surface pairs that only touch along existing edges (see `boolean_touching`).
     touching: Vec<(Surface, Surface)>,
+    /// Keep every piece of the first body and none of the second (`split_by_plane`).
+    imprint: bool,
 }
 
 impl Fuse {
@@ -463,6 +484,7 @@ impl Fuse {
             same_domain: vec![Vec::new(); nf],
             surfaces: [a.surfaces.clone(), b.surfaces.clone()],
             touching: Vec::new(),
+            imprint: false,
         })
     }
 
@@ -484,6 +506,7 @@ impl Fuse {
             let side = self.faces[s.gi].side;
             let class = class?;
             let keep = match (op, side, class) {
+                _ if self.imprint => (side == 0).then_some(false),
                 (BoolOp::Union, _, Class::Out) => Some(false),
                 (BoolOp::Union, 0, Class::OnSame) => Some(false),
                 (BoolOp::Subtract, 0, Class::Out | Class::OnOpposite) => Some(false),
@@ -511,9 +534,11 @@ impl Fuse {
         }
         // Before merging: merging coplanar faces would hide an edge both of them touch.
         if prof { eprintln!("  classify {:?}", clock.elapsed()); }
-        self.refuse_zero_thickness(&kept, &pieces, op)?;
+        if !self.imprint {
+            self.refuse_zero_thickness(&kept, &pieces, op)?;
+        }
         if prof { eprintln!("  zero_thickness {:?}", clock.elapsed()); }
-        let kept = self.merge_coplanar(kept, &pieces)?;
+        let kept = if self.imprint { kept } else { self.merge_coplanar(kept, &pieces)? };
         let kept = merge_collinear(kept, &mut pieces, &self.faces, &self.pool);
         if prof { eprintln!("  merges {:?}", clock.elapsed()); }
         let body = self.build(&kept, &pieces);
