@@ -79,3 +79,23 @@ fn a_level_hole_too_big_to_bridge_takes_a_teardrop() {
     assert_eq!(m.errors(), 0, "{}", digest(&m, &fixed, "t.panda"));
     assert!(!codes(&m).contains(&"W0753") && !codes(&m).contains(&"W0751"), "{}", digest(&m, &fixed, "t.panda"));
 }
+
+#[test]
+fn arms_out_both_sides_of_a_stem_take_a_rib_each_side() {
+    // A T: the arms run through the stem's top and stick out 26 mm both ways, flush with it.
+    // No chamfer fits; one rib under each side, both lines offered and checked together.
+    let src = "printer { material: PETG }\npart tee {\n  stem = box(8, 12, h: 50)\n  arms = add box(60, 12, h: 6) at {x: 0, y: 0, z: 44}\n}\n";
+    let m = evaluate(src);
+    let w = m.diags.iter().find(|d| d.code == "W0751").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.panda")));
+    let fix = w.fix.clone().unwrap();
+    let rest = fix.split("brace it").nth(1).unwrap_or_else(|| panic!("{fix}"));
+    let lines: Vec<&str> = rest.split('`').skip(1).step_by(2).take(2).collect();
+    assert_eq!(lines.len(), 2, "{fix}");
+    assert!(lines[0].contains("between stem.side(+x) and arms.bottom") && lines[1].contains("between stem.side(-x) and arms.bottom"), "{fix}");
+    assert!(rest.contains("as the part's last lines"), "{fix}");
+    let k = src.rfind("}\n").unwrap();
+    let fixed = format!("{}  {}\n  {}\n{}", &src[..k], lines[0], lines[1], &src[k..]);
+    let m = evaluate(&fixed);
+    assert_eq!(m.errors(), 0, "{}", digest(&m, &fixed, "t.panda"));
+    assert!(!codes(&m).contains(&"W0751") && !codes(&m).contains(&"W0750"), "{}", digest(&m, &fixed, "t.panda"));
+}

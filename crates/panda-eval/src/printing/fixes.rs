@@ -25,14 +25,22 @@ fn fresh(base: &str, taken: &[String]) -> String {
 /// `line` built on a copy of part `i` and analysed lying on `pp.side`: None where it does not
 /// parse, build, or leave a valid solid.
 fn trial(ev: &mut Ev, i: usize, pp: &PartPrint, line: &str, s: &Settings) -> Option<Analysis> {
-    let (f, d) = panda_lang::parser::parse(&format!("part {} {{\n  {line}\n}}\n", pp.part));
+    trial_lines(ev, i, pp, &[line], s)
+}
+
+/// Several lines built in turn on one copy of part `i`, as `trial`.
+fn trial_lines(ev: &mut Ev, i: usize, pp: &PartPrint, lines: &[&str], s: &Settings) -> Option<Analysis> {
+    let (f, d) = panda_lang::parser::parse(&format!("part {} {{\n{}}}\n", pp.part, lines.iter().map(|l| format!("  {l}\n")).collect::<String>()));
     if !d.is_empty() {
         return None;
     }
-    let feat = f.items.iter().find_map(|it| if let Item::Part(q) = it { q.features.first().cloned() } else { None })?;
+    let feats = f.items.iter().find_map(|it| if let Item::Part(q) = it { Some(q.features.clone()) } else { None })?;
+    if feats.len() != lines.len() {
+        return None;
+    }
     let mut copy = ev.parts[i].clone();
     let before = ev.diags.len();
-    let built = ev.feature(&mut copy, &feat).is_ok();
+    let built = feats.iter().all(|feat| ev.feature(&mut copy, feat).is_ok());
     ev.diags.truncate(before);
     let body = copy.body.as_ref().filter(|_| built)?;
     if !panda_kernel::validate(body).is_valid() {
@@ -98,6 +106,31 @@ pub(super) fn rib_brace(ev: &mut Ev, i: usize, pp: &PartPrint, issue: &Issue, s:
                         taken.push(name);
                         return Some(line);
                     }
+                }
+            }
+        }
+    }
+    // A ledge sticking out on both sides of its wall (a T, arms through a stem): one rib
+    // under each side, as two lines built together.
+    if let Kind::Ledge { reach } = issue.kind {
+        let size = trim((reach * 10.0).ceil() / 10.0);
+        let second = fresh(&format!("{feature}_rib"), &[taken.clone(), vec![name.clone()]].concat());
+        for wall in &walls {
+            for (a, b) in [("+x", "-x"), ("+y", "-y")] {
+                // As thick as the underside is wide across the wall's side.
+                let k = if a == "+x" { 1 } else { 0 };
+                if e[k] <= 0.5 {
+                    continue;
+                }
+                let w = trim((e[k] * 100.0).round() / 100.0);
+                let l1 = format!("{name} = add rib(size: {size}, t: {w}) between {wall}.side({a}) and {}", issue.face);
+                let l2 = format!("{second} = add rib(size: {size}, t: {w}) between {wall}.side({b}) and {}", issue.face);
+                let Some(after) = trial_lines(ev, i, pp, &[&l1, &l2], s) else { continue };
+                if better(pp, issue, &after, same(issue)) {
+                    taken.push(name);
+                    taken.push(second);
+                    // Shown as two lines in backticks by the caller.
+                    return Some(format!("{l1}`, `{l2}"));
                 }
             }
         }

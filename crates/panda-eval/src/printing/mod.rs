@@ -430,7 +430,9 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 let shape = if braces.is_empty() {
                     "chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper".to_string()
                 } else {
-                    let (them, lines) = if braces.len() == 1 { ("it", "line") } else { ("them", "lines") };
+                    let them = if braces.len() == 1 { "it" } else { "them" };
+                    // A brace may be two lines (a rib each side of a T's stem).
+                    let lines = if braces.len() == 1 && !braces[0].contains("`, `") { "line" } else { "lines" };
                     format!("brace {them} with a 45 degree slope down to the wall: {} as the part's last {lines} (built and checked: the slope prints without support)", braces.iter().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", "))
                 };
                 diags.push(
