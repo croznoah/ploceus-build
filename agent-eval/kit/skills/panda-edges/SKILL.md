@@ -142,6 +142,7 @@ Each of these gives E0904 or E0520 naming the edge; `fillet outside` leaves them
 - A gear's bottom edges: `chamfer edges(g.bottom, g) 0.4` builds (slowly on a helical gear), but give the gear `chamfer: 0.4` instead: exact, fast, and it prints without support.
 - Chamfers along any of these loft and sweep outlines: use a fillet, or build a tapered box as `rounded_box(110, 80, h: 25, r: 12) draft 11`, whose edges take chamfers and fillets.
 - One fillet along an edge that turns from outside (convex) to inside (concave) part way along: round the two parts in two features.
+- Edges that end where they run into a loft or sweep side (a tab's top edges against a lofted body): E0904. Where they run into a flat, round or cone face (a rib against a cylinder, a chamfer ending in a hole's bore, a ledge into a rounded corner) the round is built, cut by that face.
 
 ## Rounding a part made of several blocks
 
