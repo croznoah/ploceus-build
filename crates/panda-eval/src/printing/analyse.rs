@@ -83,8 +83,9 @@ pub struct Prepared {
     pub mesh: Mesh,
     /// For each triangle and each of its three edges (v[k] to v[k+1]): the triangle across it.
     across: Vec<[u32; 3]>,
-    /// Each vertex's neighbouring vertices.
+    /// Each vertex's neighbouring vertices, and the triangles round it.
     nbrs: Vec<Vec<u32>>,
+    vtris: Vec<Vec<u32>>,
     /// Each B-rep face's name.
     names: Vec<String>,
     /// Each B-rep face's surface, if it is a round hole (axis, radius) or round boss.
@@ -133,6 +134,12 @@ impl Prepared {
         }
         let across = mesh.triangles.iter().map(|t| [0, 1, 2].map(|k| edge.get(&(t[(k + 1) % 3], t[k])).copied().unwrap_or(NONE))).collect();
         let mut nbrs = vec![Vec::new(); mesh.positions.len()];
+        let mut vtris = vec![Vec::new(); mesh.positions.len()];
+        for (i, t) in mesh.triangles.iter().enumerate() {
+            for &v in t {
+                vtris[v as usize].push(i as u32);
+            }
+        }
         for t in &mesh.triangles {
             for k in 0..3 {
                 let (a, b) = (t[k] as usize, t[(k + 1) % 3]);
@@ -159,7 +166,7 @@ impl Prepared {
                 _ => None,
             })
             .collect();
-        Prepared { mesh, across, nbrs, names, round, exact }
+        Prepared { mesh, across, nbrs, vtris, names, round, exact }
     }
 
     fn name(&self, tri: usize) -> &str {
@@ -393,7 +400,7 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
             continue;
         }
         // Facing down there (a dimple's floor faces up).
-        let tris: Vec<usize> = (0..n_tri).filter(|&i| m.triangles[i].contains(&(v as u32))).collect();
+        let tris: Vec<usize> = p.vtris[v].iter().map(|&i| i as usize).collect();
         let nz: f64 = tris.iter().map(|&i| normal[i].z * area[i]).sum();
         if nz >= 0.0 {
             continue;

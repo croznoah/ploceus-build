@@ -389,3 +389,55 @@ fn the_shaft_bracket_example_prints_clean() {
         assert!(panda_eval::codes::meaning(f.code).is_some() && !f.code.ends_with("999"), "{}: {}", f.code, f.message);
     }
 }
+
+/// Random blocks with a block added on a random face: whatever the shape, on every side the
+/// numbers hold together (support and contact within the surface, a block on the bed with
+/// nothing over air needs none, and a flipped plain block is as good as an upright one).
+#[test]
+fn random_blocks_give_consistent_numbers_on_every_side() {
+    let mut seed = 7u64;
+    let mut rnd = || {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((seed >> 33) as f64) / ((1u64 << 31) as f64)
+    };
+    let faces = ["top", "side(+x)", "side(-x)", "side(+y)", "side(-y)"];
+    let mut built = 0;
+    for round in 0..40 {
+        let (w, d, h) = (10.0 + (rnd() * 30.0).round(), 10.0 + (rnd() * 30.0).round(), 5.0 + (rnd() * 30.0).round());
+        let face = faces[(rnd() * 5.0) as usize % 5];
+        let (a, b, c) = (2.0 + (rnd() * 8.0).round(), 2.0 + (rnd() * 8.0).round(), 2.0 + (rnd() * 15.0).round());
+        let src = format!("part p {{\n  body = box({w}, {d}, h: {h})\n  bump = add box({a}, {b}, h: {c}) on body.{face}\n}}\n");
+        let m = evaluate(&src);
+        if m.errors() > 0 {
+            continue;
+        }
+        built += 1;
+        let pp = print(&m, "p");
+        assert_eq!(pp.sides.len(), 6, "{src}");
+        for (side, support, islands, _) in &pp.sides {
+            assert!(*support >= 0.0 && support.is_finite(), "round {round} {side}: {src}");
+            assert_eq!(*islands, 0, "round {round} {side}: a bump on a block has no island\n{src}");
+        }
+        let an = &pp.analysis;
+        assert!(an.contact > 0.0 && an.contact <= an.area + 1e-6 && an.support <= an.area + 1e-6, "{src}");
+        // Lying on the face opposite the bump's, the bump points up: nothing to support,
+        // except a bump wider than the block's face, which overhangs.
+        let opposite = match face {
+            "top" => "-z",
+            "side(+x)" => "-x",
+            "side(-x)" => "+x",
+            "side(+y)" => "-y",
+            _ => "+y",
+        };
+        let (fw, fd) = match face {
+            "top" => (w, d),
+            "side(+x)" | "side(-x)" => (d, h),
+            _ => (w, h),
+        };
+        let s = pp.sides.iter().find(|x| x.0 == opposite).unwrap();
+        if a <= fw && b <= fd {
+            assert!(s.1 < 1e-6, "round {round}: lying on {opposite} needs {} mm²\n{src}", s.1);
+        }
+    }
+    assert!(built >= 30, "{built}");
+}
