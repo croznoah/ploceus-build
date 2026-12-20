@@ -250,14 +250,15 @@ pub(crate) fn check_latched(ev: &Ev, args: &[Arg]) -> Result<(bool, String), Str
     let fi = pa.feats.iter().find(|x| x.name == feat).ok_or_else(|| format!("`{}.{feat}` did not build", pa.name))?;
     let mut bad: Vec<String> = Vec::new();
     let mut good: Vec<(f64, f64)> = Vec::new();
-    let mut place: Option<String> = None;
+    let mut place: Vec<String> = Vec::new();
     let hold = h.hold();
     let n = fi.instances.len();
     for inst in &fi.instances {
         let fr = true_frame(pa.body.as_ref(), &inst.frame, &h);
         let r = latch(&fr, &h, hold, b);
-        if !matches!(r, Latch::Engaged { .. }) && place.is_none() {
-            place = Some(where_it_catches(&fr, &h, b, &pb.name, if n > 1 { format!(" for copy [{}]", inst.number) } else { String::new() }));
+        if !matches!(r, Latch::Engaged { .. }) && place.len() < 4 {
+            let (which, cut) = if n > 1 { (format!(" copy [{}]", inst.number), format!("window_{}", inst.number)) } else { (String::new(), "window".to_string()) };
+            place.push(where_it_catches(&fr, &h, b, &pb.name, which, &cut));
         }
         let which = if n > 1 { format!(" [{}]", inst.number) } else { String::new() };
         match r {
@@ -271,7 +272,7 @@ pub(crate) fn check_latched(ev: &Ev, args: &[Arg]) -> Result<(bool, String), Str
     }
     let what = format!("`{}.{feat}`{}", pa.name, if n > 1 { format!(" x{n}") } else { String::new() });
     if !bad.is_empty() {
-        let fix = format!("; the holding face must rest against the far side of a ledge or window edge of `{}`: move the hook (or the ledge) so the ledge sits right behind it, between the catch and the root{}", pb.name, place.unwrap_or_default());
+        let fix = format!("; the holding face must rest against the far side of a ledge or window edge of `{}`: move the hook (or the ledge) so the ledge sits right behind it, between the catch and the root. Where it catches{}", pb.name, place.join(";"));
         return Ok((false, format!("{what} is not latched on `{}`: {}{fix}", pb.name, bad.join("; "))));
     }
     let gap = good.iter().map(|g| g.0).fold(0.0, f64::max);
@@ -353,7 +354,7 @@ fn latch(f: &Frame, h: &Hook, hold: f64, b: &panda_kernel::Body) -> Latch {
 /// Where the other part has to be for a hook to catch: its ledge right behind the holding face
 /// (toward the root, out over the catch), and the opening the hook's head sits in past it, in
 /// world coordinates, with a `cut` line that makes that opening (the hook square to the axes).
-fn where_it_catches(f: &Frame, h: &Hook, b: &panda_kernel::Body, other: &str, which: String) -> String {
+fn where_it_catches(f: &Frame, h: &Hook, b: &panda_kernel::Body, other: &str, which: String, cut: &str) -> String {
     let hold = h.hold();
     let reach = h.l + SNAP_LAND + h.overlap / h.lead.max(1.0).to_radians().tan();
     let c = 0.2;
@@ -383,7 +384,7 @@ fn where_it_catches(f: &Frame, h: &Hook, b: &panda_kernel::Body, other: &str, wh
         let (lo, hi) = open;
         let d = hi - lo;
         format!(
-            ": `window = cut box(x: {}, y: {}, z: {}) at {{x: {}, y: {}, z: {}}}` in `{other}`",
+            ": `{cut} = cut box(x: {}, y: {}, z: {}) at {{x: {}, y: {}, z: {}}}` in `{other}`",
             r2(d.x),
             r2(d.y),
             r2(d.z),
@@ -394,5 +395,5 @@ fn where_it_catches(f: &Frame, h: &Hook, b: &panda_kernel::Body, other: &str, wh
     } else {
         String::new()
     };
-    format!(". Where it catches{which}: material of `{other}` right behind the holding face at {} (its face at the holding face), and room for the hook's head past it at {}{line}", span(ledge), span(open))
+    format!("{which}: material of `{other}` right behind the holding face at {} (its face at the holding face), and room for the hook's head past it at {}{line}", span(ledge), span(open))
 }
