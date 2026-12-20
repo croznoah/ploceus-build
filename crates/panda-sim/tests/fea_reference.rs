@@ -7,7 +7,7 @@
 //! (`tests/reference/fea/<part>.surf`). Here panda meshes that surface with its own mesher,
 //! solves, and every probe must agree within a tolerance: 3% for displacements and 6% for
 //! stresses, plus twice the reference's own change between its two meshes (how far the
-//! reference itself may be from converged). The results table is in docs/fea-reference.md.
+//! reference itself may be from converged). The results table is in tools/fea_reference/RESULTS.md.
 
 use panda_sim::fea::*;
 use panda_sim::tetmesh::P3;
