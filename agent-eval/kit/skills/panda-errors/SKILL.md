@@ -76,6 +76,7 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | E0611 | the STEP file uses something Panda cannot read yet (named, with its `#` number) | export the part again as a solid; or model its outline with boxes |
 | E0612 | the STEP file has no solids (only surfaces, wires or a mesh) | export a solid body |
 | E0613 | a solid in the STEP file is not closed or its edges miss its faces | repair or re-export it in its CAD program |
+| W0614 | the STEP file needed mending on the way in: what (gaps joined, faces turned over, splines refitted, domes split) and by how much | nothing if the part measures right; else re-export it as a solid |
 | E0534 | `pocket` on a round face | cut a `box` or `slot` instead |
 | E0535 | `angle`, `lat` or `tube` on a flat face, or a bad key in a round-face `at` | `angle` is only for round faces, `lat` for spheres, `tube` for tori; use x, y, z |
 | E0536 | the spot is past the end of the round face | the hint gives the face's range along its axis |

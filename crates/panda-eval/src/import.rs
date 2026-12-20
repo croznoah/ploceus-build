@@ -20,6 +20,8 @@ pub const NAMES: &[&str] = &["import"];
 pub struct ImportSpec {
     pub file: String,
     pub body: Arc<Body>,
+    /// What the reader mended in the file, one line per kind of repair.
+    pub healed: Vec<String>,
 }
 
 /// `import("file.step")`, the path relative to the design's folder.
@@ -46,9 +48,9 @@ pub(crate) fn call(base_dir: Option<&std::path::Path>, a: &mut Args, s: Span) ->
     let imp = panda_kernel::step_read::read_step(&text).map_err(|e| {
         let code = if e.message.starts_with("cannot read") || e.message.starts_with("this is not") {
             "E0610"
-        } else if e.message.contains("cannot read yet") || e.message.contains("Panda reads") {
+        } else if e.message.contains("cannot read yet") || e.message.contains("Panda reads") || e.message.contains("no spline of degree") {
             "E0611"
-        } else if e.message.contains("no solids") {
+        } else if e.message.contains("no solids") || e.message.contains("only surfaces") {
             "E0612"
         } else {
             "E0613"
@@ -65,13 +67,21 @@ pub(crate) fn call(base_dir: Option<&std::path::Path>, a: &mut Args, s: Span) ->
     let more = names.len().saturating_sub(3);
     names.truncate(3);
     let names = if names.is_empty() { String::new() } else { format!(": {}{}", names.join(", "), if more > 0 { format!(" and {more} more") } else { String::new() }) };
+    // The file's colour, when every solid has the same one.
+    let colour = match imp.colours.first() {
+        Some(Some(c)) if imp.colours.iter().all(|x| x == &Some(*c)) => {
+            let h = |x: f64| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+            format!(", colour #{:02x}{:02x}{:02x}", h(c[0]), h(c[1]), h(c[2]))
+        }
+        _ => String::new(),
+    };
     let desc = format!(
-        "import \"{file}\" ({} solid{}, {} faces{names})",
+        "import \"{file}\" ({} solid{}, {} faces{names}{colour})",
         imp.solids,
         if imp.solids == 1 { "" } else { "s" },
         imp.body.faces.len()
     );
-    let spec = ImportSpec { file, body: Arc::new(imp.body) };
+    let spec = ImportSpec { file, body: Arc::new(imp.body), healed: imp.healed };
     Ok(Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Import(Arc::new(spec)))), h: None, desc })))
 }
 
@@ -84,4 +94,19 @@ pub(crate) fn build(t: &ImportSpec, feature: &str, cutting: bool) -> R<Body> {
         f.tag.feature = feature.to_string();
     }
     Ok(b)
+}
+
+/// W0614, given when the feature is built: what the reader mended in the file (joined gaps,
+/// faces turned over, splines refitted, faces split), so nothing is changed silently.
+pub(crate) fn notes(sh: &crate::value::Shape, path: &str, span: Span) -> Vec<Diag> {
+    let ShapeKind::Freeform(spec) = &sh.kind else { return Vec::new() };
+    let Spec::Import(t) = spec.as_ref() else { return Vec::new() };
+    if t.healed.is_empty() {
+        return Vec::new();
+    }
+    vec![
+        Diag::warning("W0614", format!("\"{}\" needed mending on the way in: {}", t.file, t.healed.join("; ")), span)
+            .path(path.to_string())
+            .fix("nothing to change if the part measures right (`panda inspect`); for an exact copy, export it again from its CAD program as a solid (STEP AP214 or AP242)"),
+    ]
 }

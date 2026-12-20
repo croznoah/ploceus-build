@@ -303,6 +303,10 @@ struct Reader<'a, 'b> {
     cuts: HashMap<u32, Vec<Cut>>,
     /// Split plans by face.
     plans: HashMap<u32, Plan>,
+    /// Vertices of the file that are one vertex written twice (a gap in a face's boundary),
+    /// and edges written twice, once for each face: (the edge used, the same way round).
+    valias: HashMap<u32, u32>,
+    ealias: HashMap<u32, (u32, bool)>,
 }
 
 /// A half-plane through a sphere's centre that a spherical face over a pole is split along.
@@ -327,7 +331,7 @@ struct Plan {
 
 impl<'a, 'b> Reader<'a, 'b> {
     fn new(e: &'b HashMap<u32, Ent<'a>>) -> Self {
-        Reader { e, len: 1.0, ang: 1.0, cache_s: HashMap::new(), heals: RefCell::new(Heals::default()), cuts: HashMap::new(), plans: HashMap::new() }
+        Reader { e, len: 1.0, ang: 1.0, cache_s: HashMap::new(), heals: RefCell::new(Heals::default()), cuts: HashMap::new(), plans: HashMap::new(), valias: HashMap::new(), ealias: HashMap::new() }
     }
     fn heal(&self, k: Kind, id: u32, v: f64) {
         self.heals.borrow_mut().add(k, id, v);
@@ -1168,6 +1172,7 @@ impl<'a, 'b> Reader<'a, 'b> {
     /// Build a solid from its shells (the outer one first), splitting spherical faces over a
     /// pole and building again when the first try finds one.
     fn shells_solid(&mut self, id: u32, shells: &[(u32, bool)], open_ok: bool) -> R<Body> {
+        self.find_gaps(shells);
         let saved = self.heals.borrow().clone();
         for _ in 0..64 {
             let mut b = Builder::default();
@@ -1213,6 +1218,145 @@ impl<'a, 'b> Reader<'a, 'b> {
             }
         }
         Ok(())
+    }
+
+    /// The vertex a vertex of the file stands for (itself unless it was found written twice).
+    fn root(&self, mut v: u32) -> u32 {
+        for _ in 0..64 {
+            match self.valias.get(&v) {
+                Some(&w) if w != v => v = w,
+                _ => break,
+            }
+        }
+        v
+    }
+
+    fn join_vertices(&mut self, a: u32, b: u32) {
+        let (ra, rb) = (self.root(a), self.root(b));
+        if ra != rb {
+            self.valias.insert(ra.max(rb), ra.min(rb));
+        }
+    }
+
+    /// Gaps in a solid's boundary, mended before it is built: a face boundary whose edges do
+    /// not meet at one vertex but at two a hair apart (joined as one), and an edge written
+    /// twice, once for each face, each used once (the second read as the first). A file
+    /// without gaps is left as it is: in it every boundary meets itself and every edge has
+    /// two faces.
+    fn find_gaps(&mut self, shells: &[(u32, bool)]) {
+        // Each face's loops as (edge, forward) uses, with each edge's vertices.
+        let mut loops: Vec<Vec<(u32, bool)>> = Vec::new();
+        let mut uses: HashMap<u32, usize> = HashMap::new();
+        for &(sid, _) in shells {
+            let Ok((_, a)) = self.args(sid, &["CLOSED_SHELL", "OPEN_SHELL"]) else { continue };
+            let Ok(faces) = Self::list(&a[1]) else { continue };
+            for f in faces {
+                let Ok(fid) = Self::refp(f) else { continue };
+                let Ok((_, fa)) = self.args(fid, &["ADVANCED_FACE", "FACE_SURFACE", "FACE"]) else { continue };
+                let Ok(bounds) = Self::list(&fa[1]) else { continue };
+                for bd in bounds {
+                    let Some((_, ba)) = Self::refp(bd).ok().and_then(|b| self.args(b, &["FACE_OUTER_BOUND", "FACE_BOUND"]).ok()) else { continue };
+                    let Some(le) = Self::refp(&ba[1]).ok().and_then(|l| self.get(l).ok()) else { continue };
+                    let Some(es) = le.part("EDGE_LOOP").and_then(|x| x.get(1)).and_then(|x| Self::list(x).ok()) else { continue };
+                    let mut lp = Vec::new();
+                    for oe in es {
+                        let Some((_, o)) = Self::refp(oe).ok().and_then(|o| self.args(o, &["ORIENTED_EDGE"]).ok()) else { continue };
+                        let Ok(ec) = Self::refp(&o[3]) else { continue };
+                        if self.degenerate(ec) {
+                            continue;
+                        }
+                        *uses.entry(ec).or_default() += 1;
+                        lp.push((ec, Self::logical(&o[4])));
+                    }
+                    loops.push(lp);
+                }
+            }
+        }
+        let ends = |r: &Self, ec: u32| -> Option<(u32, u32)> {
+            let (_, ea) = r.args(ec, &["EDGE_CURVE"]).ok()?;
+            Some((Self::refp(&ea[1]).ok()?, Self::refp(&ea[2]).ok()?))
+        };
+        // Boundaries that do not meet themselves.
+        for lp in &loops {
+            let n = lp.len();
+            for k in 0..n {
+                let (Some(e0), Some(e1)) = (ends(self, lp[k].0), ends(self, lp[(k + 1) % n].0)) else { continue };
+                let end = if lp[k].1 { e0.1 } else { e0.0 };
+                let start = if lp[(k + 1) % n].1 { e1.0 } else { e1.1 };
+                if self.root(end) == self.root(start) {
+                    continue;
+                }
+                let (Ok(p), Ok(q)) = (self.vertex_point(end), self.vertex_point(start)) else { continue };
+                let d = p.distance(q);
+                if d <= VERTEX_GAP {
+                    self.join_vertices(end, start);
+                    self.heal(Kind::VertexJoin, start.max(end), d);
+                }
+            }
+        }
+        // Edges used once, written twice.
+        let once: Vec<u32> = {
+            let mut v: Vec<u32> = uses.iter().filter(|(_, n)| **n == 1).map(|(e, _)| *e).collect();
+            v.sort_unstable();
+            v
+        };
+        if once.len() < 2 || once.len() > 4000 {
+            return;
+        }
+        let geo: Vec<Option<(Curve, f64, f64, bool, (u32, Vec3), (u32, Vec3))>> = once.iter().map(|&ec| self.edge_geom(ec).ok()).collect();
+        let mut taken = vec![false; once.len()];
+        for i in 0..once.len() {
+            if taken[i] {
+                continue;
+            }
+            let Some((ci, ti0, ti1, same_i, (ai, pai), (zi, pzi))) = &geo[i] else { continue };
+            // A short edge stays itself: its whole length is within the gap.
+            if pai.distance(*pzi) < 10.0 * VERTEX_GAP && ai != zi {
+                continue;
+            }
+            for j in i + 1..once.len() {
+                if taken[j] {
+                    continue;
+                }
+                let Some((cj, tj0, tj1, same_j, (aj, paj), (zj, pzj))) = &geo[j] else { continue };
+                // Same ends (either way round), within the gap.
+                let fwd = paj.distance(*pai) <= VERTEX_GAP && pzj.distance(*pzi) <= VERTEX_GAP;
+                let rev = paj.distance(*pzi) <= VERTEX_GAP && pzj.distance(*pai) <= VERTEX_GAP;
+                if !fwd && !rev {
+                    continue;
+                }
+                // Along the same curve: our points near theirs.
+                let mut worst: f64 = 0.0;
+                let on = (1..8).all(|k| {
+                    let f = k as f64 / 8.0;
+                    let p = cj.eval(tj0 + (tj1 - tj0) * f);
+                    let q = ci.eval(if fwd { ti0 + (ti1 - ti0) * f } else { ti1 - (ti1 - ti0) * f });
+                    let d = p.distance(q).min(on_edge(ci, *ti0, *ti1, p));
+                    worst = worst.max(d);
+                    d <= VERTEX_GAP
+                });
+                if !on || (ai == zi) != (aj == zj) {
+                    continue;
+                }
+                taken[i] = true;
+                taken[j] = true;
+                if fwd {
+                    self.join_vertices(*ai, *aj);
+                    self.join_vertices(*zi, *zj);
+                } else {
+                    self.join_vertices(*ai, *zj);
+                    self.join_vertices(*zi, *aj);
+                }
+                let gap = worst.max(paj.distance(if fwd { *pai } else { *pzi })).max(pzj.distance(if fwd { *pzi } else { *pai }));
+                // Edge j read as edge i: the same way round when both run (in their own
+                // STEP direction) the same way.
+                let dir_i = *same_i;
+                let dir_j = *same_j;
+                self.ealias.insert(once[j], (once[i], (dir_i == dir_j) == fwd));
+                self.heal(Kind::EdgeJoin, once[j], gap);
+                break;
+            }
+        }
     }
 
     /// Is this edge of no length (a pole or apex written as an edge from a vertex to itself)?
@@ -1358,6 +1502,10 @@ impl<'a, 'b> Reader<'a, 'b> {
 
     /// The Panda edges a STEP edge use runs along, in the order the use runs.
     fn edge_use(&mut self, b: &mut Builder, ec: u32, orient: bool) -> R<Vec<(EdgeId, bool)>> {
+        // An edge written twice: the copy made first.
+        if let Some(&(canon, same)) = self.ealias.get(&ec) {
+            return self.edge_use(b, canon, orient == same);
+        }
         let chain = self.edge(b, ec)?;
         Ok(if orient { chain } else { chain.into_iter().rev().map(|(e, f)| (e, !f)).collect() })
     }
@@ -1559,9 +1707,12 @@ impl<'a, 'b> Reader<'a, 'b> {
             return Ok(x.clone());
         }
         let (curve, t0, t1, same, (a, pa), (z, pz)) = self.edge_geom(ec)?;
-        let va = b.vertex(a, pa, &self.heals);
-        let vz = b.vertex(z, pz, &self.heals);
-        let gap = curve.eval(t0).distance(pa).max(curve.eval(t1).distance(pz));
+        let (ra, rz) = (self.root(a), self.root(z));
+        let va = b.vertex(ra, if ra == a { pa } else { self.vertex_point(ra)? });
+        let vz = b.vertex(rz, if rz == z { pz } else { self.vertex_point(rz)? });
+        // How far the curve's ends are from its vertices (as joined).
+        let (qa, qz) = (b.body.vertices[va.ix()].point, b.body.vertices[vz.ix()].point);
+        let gap = curve.eval(t0).distance(pa).max(curve.eval(t1).distance(pz)).max(curve.eval(t0).distance(qa)).max(curve.eval(t1).distance(qz));
         if gap > panda_geom::tol::LINEAR {
             self.heal(Kind::Tolerant, ec, gap);
         }
@@ -1574,21 +1725,7 @@ impl<'a, 'b> Reader<'a, 'b> {
         }
         splits.sort_by(|x, y| x.0.total_cmp(&y.0));
         let mut chain = Vec::new();
-        if splits.is_empty() {
-            // The same edge written twice, once for each face: one edge.
-            if let Some((e, fwd)) = b.twin(va, vz, &curve, t0, t1) {
-                let gap = {
-                    let ed = &b.body.edges[e.ix()];
-                    let m = curve.eval(0.5 * (t0 + t1));
-                    ed.curve.eval(ed.curve.project(m)).distance(m)
-                };
-                self.heal(Kind::EdgeJoin, ec, gap);
-                let et = &mut b.body.edges[e.ix()].tol;
-                *et = et.max(gap * 1.5);
-                chain.push((e, fwd));
-            }
-        }
-        if chain.is_empty() {
+        {
             let mut ts = vec![t0];
             let mut vs = vec![va];
             for (t, key) in &splits {
@@ -1604,9 +1741,6 @@ impl<'a, 'b> Reader<'a, 'b> {
                 b.body.edges[e.ix()].tol = panda_geom::tol::LINEAR.max(gap * 1.5);
                 chain.push((e, true));
             }
-            if splits.is_empty() {
-                b.ends.entry((va.min(vz), va.max(vz))).or_default().push(chain[0].0);
-            }
         }
         for v in [va, vz] {
             let vt = &mut b.body.vertices[v.ix()].tol;
@@ -1617,6 +1751,21 @@ impl<'a, 'b> Reader<'a, 'b> {
         b.edges.insert(ec, chain.clone());
         Ok(chain)
     }
+}
+
+/// How far `p` is from the part of a curve over [t0, t1] (infinite when its nearest point
+/// on the whole curve is outside the range: two half circles share a circle, not a range).
+fn on_edge(c: &Curve, t0: f64, t1: f64, p: Vec3) -> f64 {
+    let mut t = c.project(p);
+    if c.is_periodic() {
+        while t < t0 - 1e-9 {
+            t += TAU;
+        }
+        while t > t0 + TAU {
+            t -= TAU;
+        }
+    }
+    if t >= t0 - 1e-9 && t <= t1 + 1e-9 { c.eval(t).distance(p) } else { f64::INFINITY }
 }
 
 /// Where a curve over [t0, t1] crosses the half-plane through `o` spanned by the unit
@@ -1830,12 +1979,8 @@ const VERTEX_GAP: f64 = 1e-3;
 struct Builder {
     body: Body,
     verts: HashMap<u32, VertexId>,
-    /// STEP vertices' Panda vertices by a grid cell of VERTEX_GAP, to join near ones.
-    grid: HashMap<(i64, i64, i64), Vec<VertexId>>,
     /// Each STEP edge as the Panda edges it runs along, from its first vertex to its second.
     edges: HashMap<u32, Vec<(EdgeId, bool)>>,
-    /// Whole (unsplit) edges by their end vertices, to find an edge written twice.
-    ends: HashMap<(VertexId, VertexId), Vec<EdgeId>>,
     surfs: HashMap<u32, SurfId>,
     /// Straight edges of poly loops, by their end points.
     segs: Vec<(Vec3, Vec3, EdgeId)>,
@@ -1855,61 +2000,13 @@ struct Builder {
 }
 
 impl Builder {
-    fn vertex(&mut self, id: u32, p: Vec3, heals: &RefCell<Heals>) -> VertexId {
+    fn vertex(&mut self, id: u32, p: Vec3) -> VertexId {
         if let Some(&v) = self.verts.get(&id) {
-            return v;
-        }
-        // Another vertex of the file at (nearly) the same point: the same vertex.
-        let cell = |x: f64| (x / VERTEX_GAP).floor() as i64;
-        let (cx, cy, cz) = (cell(p.x), cell(p.y), cell(p.z));
-        let mut best: Option<(f64, VertexId)> = None;
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                for dz in -1..=1 {
-                    for &v in self.grid.get(&(cx + dx, cy + dy, cz + dz)).into_iter().flatten() {
-                        let d = self.body.vertices[v.ix()].point.distance(p);
-                        if d <= VERTEX_GAP && best.is_none_or(|b| d < b.0) {
-                            best = Some((d, v));
-                        }
-                    }
-                }
-            }
-        }
-        if let Some((d, v)) = best {
-            heals.borrow_mut().add(Kind::VertexJoin, id, d);
-            let vt = &mut self.body.vertices[v.ix()].tol;
-            *vt = vt.max(d * 1.5);
-            self.verts.insert(id, v);
             return v;
         }
         let v = self.body.add_vertex(p);
         self.verts.insert(id, v);
-        self.grid.entry((cx, cy, cz)).or_default().push(v);
         v
-    }
-
-    /// An edge already made between these vertices along the same curve (a file that gives
-    /// each face its own copy of an edge): it, and whether the new one runs the same way.
-    fn twin(&self, va: VertexId, vz: VertexId, c: &Curve, t0: f64, t1: f64) -> Option<(EdgeId, bool)> {
-        let key = (va.min(vz), va.max(vz));
-        for &e in self.ends.get(&key)? {
-            let ed = &self.body.edges[e.ix()];
-            let on = (1..4).all(|k| {
-                let m = c.eval(t0 + (t1 - t0) * k as f64 / 4.0);
-                ed.curve.eval(ed.curve.project(m)).distance(m) <= VERTEX_GAP
-            });
-            if !on {
-                continue;
-            }
-            if va == vz {
-                // A closed edge: the same way round, or the other.
-                let d0 = c.deriv(t0);
-                let d1 = ed.curve.deriv(ed.curve.project(c.eval(t0)));
-                return Some((e, d0.dot(d1) > 0.0));
-            }
-            return Some((e, ed.start == va));
-        }
-        None
     }
 
     /// A straight edge of a faceted solid, shared by the two faces either side.

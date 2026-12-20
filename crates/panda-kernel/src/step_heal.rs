@@ -182,7 +182,11 @@ pub fn orient_faces(b: &mut Body) -> Vec<FaceId> {
 /// Turn a solid that points inward the right way: its first shell (the outside) must enclose
 /// a positive volume, the others (voids) a negative one. Returns the shells turned.
 pub fn orient_shells(b: &mut Body) -> usize {
-    let vols = crate::mass::shell_volumes(b);
+    // Each face's share of its shell's volume (worked out in parallel).
+    let mut vols = vec![0.0; b.shells.len()];
+    for (f, r) in crate::mass::all_integrals(b).iter().enumerate() {
+        vols[b.faces[f].shell.ix()] += r[0];
+    }
     let mut n = 0;
     for (s, v) in vols.iter().enumerate() {
         let want_positive = s == 0;

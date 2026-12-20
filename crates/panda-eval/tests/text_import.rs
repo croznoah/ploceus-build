@@ -186,12 +186,35 @@ fn import_failures_are_plain() {
     for (call, code, word) in [
         ("import(\"missing.step\")", "E0610", "no such file"),
         ("import(\"rounded_box.vol\")", "E0610", "STEP"),
-        ("import(\"dome.step\")", "E0611", "pole"),
-        ("import(\"loft.step\")", "E0611", "degree"),
+        ("import(\"../dialects/unsupported_surface.step\")", "E0611", "CURVE_BOUNDED_SURFACE"),
+        ("import(\"../dialects/fusion_open_surface.step\")", "E0612", "only surfaces"),
     ] {
         let src = format!("part p reference {{\n  body = {call}\n}}\n");
         let m = evaluate_in(&src, Some(&occ()));
         let d = m.diags.iter().find(|d| d.code == code).unwrap_or_else(|| panic!("{call}: {}", rendered(&m, &src)));
         assert!(d.message.contains(word), "{call}: {}", d.message);
     }
+}
+
+/// Files that used to be refused: a hemisphere (its face covers a pole) and a degree-14 loft
+/// read with their closed-form volumes, and the digest says what was mended (W0614).
+#[test]
+fn imports_say_what_was_mended() {
+    let src = "part dome reference {\n  body = import(\"dome.step\")\n}\npart loft reference {\n  body = import(\"loft.step\") at {x: 40}\n}\npart sloppy reference {\n  body = import(\"../dialects/heal_box.step\") at {y: 40}\n}\npart plate reference {\n  body = import(\"../dialects/solidworks_block_inch.step\") at {y: -40}\n}\n";
+    let m = evaluate_in(src, Some(&occ()));
+    assert!(m.errors() == 0, "{}", rendered(&m, src));
+    close(volume(&m, "dome"), occ_volume("dome"), 1e-6);
+    close(volume(&m, "loft"), occ_volume("loft"), 1e-6);
+    close(volume(&m, "sloppy"), 1000.0, 1e-6);
+    let w: Vec<&panda_lang::Diag> = m.diags.iter().filter(|d| d.code == "W0614").collect();
+    let find = |what: &str| w.iter().find(|d| d.message.contains(what)).unwrap_or_else(|| panic!("no W0614 saying {what}: {}", rendered(&m, src)));
+    assert!(find("dome.step").message.contains("split into 4 pieces"));
+    assert!(find("loft.step").message.contains("refitted at degree 5"));
+    let sloppy = find("heal_box.step");
+    assert!(sloppy.message.contains("joined") && sloppy.message.contains("turned over"), "{}", sloppy.message);
+    assert!(sloppy.fix.is_some() && sloppy.path.as_deref() == Some("sloppy.body"), "{sloppy:?}");
+    // A clean file says nothing; its colour is in the feature's summary.
+    assert!(!w.iter().any(|d| d.message.contains("solidworks_block_inch")));
+    let f = part(&m, "plate").features.iter().find(|f| f.name == "body").unwrap();
+    assert!(f.summary.contains("colour #cad1ee"), "{}", f.summary);
 }

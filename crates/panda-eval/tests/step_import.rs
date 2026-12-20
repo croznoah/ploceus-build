@@ -29,18 +29,25 @@ fn designs(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// One part out and back: None when it matches, else what differs.
+/// One part out and back: None when it matches (volume, surface area and face count, and
+/// nothing needed healing), else what differs.
 fn round_trip(name: &str, body: &Body) -> Option<String> {
     let text = step_string(name, &[StepPart { name, body, colour: None }]);
-    let back = match read_step(&text) {
-        Ok(b) => b.body,
+    let imp = match read_step(&text) {
+        Ok(b) => b,
         Err(e) => return Some(format!("{name}: {e}")),
     };
-    let (v0, v1) = (mass_props(body).volume, mass_props(&back).volume);
+    let back = imp.body;
+    let (m0, m1) = (mass_props(body), mass_props(&back));
+    let (v0, v1) = (m0.volume, m1.volume);
     let (f0, f1) = (body.faces.len(), back.faces.len());
     let rel = (v1 - v0).abs() / v0.abs().max(1e-9);
-    if rel > 1e-6 || f0 != f1 {
-        return Some(format!("{name}: volume {v0:.4} -> {v1:.4} ({rel:.1e}), faces {f0} -> {f1}"));
+    let rel_a = (m1.area - m0.area).abs() / m0.area.abs().max(1e-9);
+    if rel > 1e-6 || rel_a > 1e-6 || f0 != f1 {
+        return Some(format!("{name}: volume {v0:.4} -> {v1:.4} ({rel:.1e}), area {:.4} -> {:.4} ({rel_a:.1e}), faces {f0} -> {f1}", m0.area, m1.area));
+    }
+    if !imp.healed.is_empty() {
+        return Some(format!("{name}: Panda's own file needed healing: {:?}", imp.healed));
     }
     None
 }
