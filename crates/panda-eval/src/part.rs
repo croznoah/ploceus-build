@@ -2786,6 +2786,9 @@ impl Ev {
         let known: Vec<&str> = fi.instances[0].faces.iter().map(|(r, _)| r.as_str()).collect();
         for role in roles.iter().map(|r| crate::refs::split_role(r).0) {
             if !known.contains(&role) {
+                if let Some(d) = gone_side(pm.body.as_ref(), &fs.feature, role, &known, s) {
+                    return Err(Fail::D(d));
+                }
                 let d = Diag::error("E0514", format!("`{}` has no face `{role}`", fs.feature), s);
                 return Err(Fail::D(match axis_role_hint(role, &fi.instances[0].faces) {
                     Some((x, dir)) => d.fix(format!("did you mean `{}.{x}`? (it faces {dir})", fs.feature)),
@@ -2859,6 +2862,9 @@ impl Ev {
             let role = &role.to_string();
             let known: Vec<&str> = fi.instances[0].faces.iter().map(|(r, _)| r.as_str()).collect();
             if !known.contains(&role.as_str()) {
+                if let Some(d) = gone_side(body, base, role, &known, s) {
+                    return Err(Fail::D(d));
+                }
                 let d = Diag::error("E0514", format!("`{feat}` has no face `{role}`"), s);
                 return Err(Fail::D(match axis_role_hint(role, &fi.instances[0].faces) {
                     Some((x, dir)) => d.fix(format!("did you mean `{feat}.{x}`? (it faces {dir})")),
@@ -3094,6 +3100,51 @@ pub(crate) fn face_sels(v: Value, s: Span, out: &mut Vec<FaceSel>) -> R<()> {
         }
     }
     Ok(())
+}
+
+/// `side(k)` of an outline that its corner rounds used up (the round at point k and the one
+/// at point k + 1 together take its whole length, so no flat is left between them): said as
+/// such, with the radii and the length, and the rounds that took its place offered instead.
+fn gone_side(body: Option<&Body>, feat: &str, role: &str, known: &[&str], s: Span) -> Option<Diag> {
+    let index = |r: &str, w: &str| r.strip_prefix(w).and_then(|x| x.strip_prefix('(')).and_then(|x| x.strip_suffix(')')).and_then(|x| x.parse::<usize>().ok());
+    let k = index(role, "side")?;
+    let n = known.iter().filter_map(|r| index(r, "side").or_else(|| index(r, "round"))).max()?;
+    if k > n || k == 0 {
+        return None;
+    }
+    let next = if k == n { 1 } else { k + 1 };
+    let body = body?;
+    // A round's radius and how far it sets back along each side: r tan(turn / 2).
+    let round = |at: usize| -> Option<(f64, f64)> {
+        let want = format!("round({at})");
+        if !known.contains(&want.as_str()) {
+            return None;
+        }
+        body.edges.iter().enumerate().find_map(|(i, e)| {
+            let panda_geom::Curve::Circle { radius, .. } = e.curve else { return None };
+            let on = body.edge_faces(EdgeId(i as u32)).iter().any(|f| body.faces[f.ix()].tag.feature == feat && body.faces[f.ix()].tag.role == want);
+            (on && e.t1 - e.t0 < std::f64::consts::PI - 1e-6).then(|| (radius, radius * ((e.t1 - e.t0) / 2.0).tan()))
+        })
+    };
+    let (a, b) = (round(k), round(next));
+    if a.is_none() && b.is_none() {
+        return None;
+    }
+    let len = a.map_or(0.0, |x| x.1) + b.map_or(0.0, |x| x.1);
+    let r2 = |x: f64| trim((x * 100.0).round() / 100.0);
+    let (what, took) = match (a, b) {
+        (Some((ra, _)), Some((rb, _))) if (ra - rb).abs() < 1e-9 => (format!("the {} mm rounds at points {k} and {next} use all of it", r2(ra)), vec![k, next]),
+        (Some((ra, _)), Some((rb, _))) => (format!("the rounds at points {k} ({} mm) and {next} ({} mm) use all of it", r2(ra), r2(rb)), vec![k, next]),
+        (Some((ra, _)), None) => (format!("the {} mm round at point {k} uses all of it", r2(ra)), vec![k]),
+        (None, Some((rb, _))) => (format!("the {} mm round at point {next} uses all of it", r2(rb)), vec![next]),
+        (None, None) => unreachable!(),
+    };
+    let rounds: Vec<String> = took.iter().map(|i| format!("{feat}.round({i})")).collect();
+    let instead = if rounds.len() == 1 { rounds[0].clone() } else { format!("[{}]", rounds.join(", ")) };
+    Some(Diag::error("E0514", format!("`{feat}` has no face `{role}`: that side is gone: it is {} mm long and {what}, leaving no flat", r2(len)), s).fix(format!(
+        "make a radius at point {k} or {next} smaller so a flat stays (their set-backs must add up to less than {} mm), or move the points apart; or name the rounds that took its place: did you mean `{instead}`?",
+        r2(len)
+    )))
 }
 
 fn role_hint(role: &str, known: &[&str]) -> Option<String> {

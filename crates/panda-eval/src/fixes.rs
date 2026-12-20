@@ -130,7 +130,11 @@ pub fn apply_snippet(code: &str, before: &str, d: &panda_lang::Diag, src: &str, 
             return None;
         }
         let ident = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-        let put = if ident(code) && was.contains('.') && !was.ends_with(')') {
+        // `feet` has no face `side(3)`: only `feet.side(3)` put right, inside `edges(feet.side(3), feet)`.
+        let named = d.message.strip_prefix('`').and_then(|m| m.split_once("` has no face `")).and_then(|(f, r)| r.split_once('`').map(|(r, _)| format!("{f}.{r}")));
+        let put = if let Some(n) = named.filter(|n| d.code == "E0514" && was.contains(n.as_str()) && was != n && code.contains('.')) {
+            was.replacen(&n, code, 1)
+        } else if ident(code) && was.contains('.') && !was.ends_with(')') {
             // Only the last name of `body.topp`.
             let cut = was.rfind('.').unwrap_or(0) + 1;
             format!("{}{code}", &was[..cut])

@@ -27,3 +27,25 @@ fn a_blend_narrowed_by_an_earlier_blend_says_so_and_offers_one_line() {
     assert!(!applied.contains("foot2"), "{applied}");
     assert_eq!(evaluate_in(&applied, None).errors(), 0, "{applied}");
 }
+
+/// A side of an outline used up by the rounds at its two ends: said as gone, with its length
+/// and the radii, and the rounds that took its place offered (tried) instead of an unrelated
+/// side.
+#[test]
+fn a_side_used_up_by_its_rounds_says_so() {
+    let src = "part p {\n  body = box(x: 40, y: 10, z: 40) at {x: 0, y: 5, z: 0}\n  feet = add polygon([-2, 9], [-40, 9, 7], [-40, 27, 3.5], [-33, 27, 3.5], [-33, 16, 2], [-10, 16], [-2, 16], h: 11) at {x: 0, y: 0, z: 0} along +x\n  soft = fillet edges(feet.side(3), feet) 1\n}\n";
+    let m = built(src);
+    let d = m.diags.iter().find(|d| d.code == "E0514").unwrap_or_else(|| panic!("{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>()));
+    assert!(d.message.contains("that side is gone: it is 7 mm long and the 3.5 mm rounds at points 3 and 4 use all of it"), "{}", d.message);
+    let fix = d.fix.clone().unwrap();
+    assert!(fix.contains("make a radius at point 3 or 4 smaller"), "{fix}");
+    assert!(!fix.contains("side(7)"), "{fix}");
+    let code = "[feet.round(3), feet.round(4)]";
+    assert!(fix.contains(&format!("`{code}`{BUILDS}")), "{fix}");
+    // Applied, only the face name is put right, inside `edges(…)`.
+    let applied = fixes::apply_offered(&m, d, src, code).expect("applies");
+    assert!(applied.contains("soft = fillet edges([feet.round(3), feet.round(4)], feet) 1"), "{applied}");
+    // A side with a flat left keeps its name.
+    let flat = src.replace("[-33, 27, 3.5]", "[-33, 27, 2]");
+    assert!(!evaluate_in(&flat, None).diags.iter().any(|d| d.code == "E0514"));
+}
