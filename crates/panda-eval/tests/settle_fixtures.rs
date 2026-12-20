@@ -1,0 +1,92 @@
+//! Reference parts that are the ground or a fixture (a wall, a monitor a shelf clamps onto) or
+//! hardware held by something not modelled (a screw into a wall) are not drop-tested; ones that
+//! really rest on something (a marble on a ramp) still are.
+
+use panda_eval::evaluate;
+
+fn drops(src: &str) -> Vec<String> {
+    let m = evaluate(src);
+    assert!(m.diags.iter().all(|d| d.severity != panda_lang::Severity::Error), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    m.notes.iter().map(|n| n.to_string()).filter(|n| n.starts_with("drops:")).collect()
+}
+
+#[test]
+fn a_wall_a_clip_presses_on_is_not_dropped() {
+    let src = r#"
+part wall reference {
+  w = box(40, 10, h: 30) at {x: 0, y: 5, z: 0}
+}
+part clip material PLA print: -x {
+  c = box(40, 5, h: 30) at {x: 0, y: -2.5 - 0.3, z: 0}
+}
+"#;
+    let d = drops(src);
+    assert!(d.is_empty(), "{d:?}");
+}
+
+#[test]
+fn a_monitor_a_shelf_clamps_onto_is_not_dropped() {
+    // The monitor's back slopes away; nothing is under it, and the shelf hangs on it.
+    let src = r#"
+part monitor reference {
+  bez = polygon([0, 0], [28, 0], [56, -60], [0, -60], h: 300) at {x: -150, y: 0, z: 0} along +x
+}
+part shelf material PLA {
+  seat = box(160, 34, h: 4) at {x: 0, y: 14, z: 0}
+  lip  = add box(160, 3, h: 9) at {x: 0, y: -1.8, z: -9}
+}
+"#;
+    let d = drops(src);
+    assert!(d.is_empty(), "{d:?}");
+}
+
+/// A wall plate with a keyhole slot; screws standing for the ones in the wall go through it
+/// out the back, into a wall that is not modelled.
+const KEYHOLE: &str = r#"
+part screws reference {
+  head  = cylinder(d: 8, h: 2.6) at {x: 0, y: -2.8, z: 25} along -y
+  shank = add cylinder(d: 4, h: 32) at {x: 0, y: -2.8, z: 25} along +y
+}
+part plate material PLA print: +y {
+  body  = box(x: 60, y: 10, z: 60) at {x: 0, y: -5, z: 0}
+  entry = cut cylinder(d: 9.5, h: 6) at {x: 0, y: 0, z: 16} along -y
+  slot  = cut box(x: 4.5, y: 2.6, z: 9) at {x: 0, y: -1.3, z: 16}
+  neck  = cut cylinder(d: 4.5, h: 2.6) at {x: 0, y: 0, z: 25} along -y
+  under = cut box(x: 9.5, y: 3.4, z: 9) at {x: 0, y: -4.3, z: 16}
+  head  = cut cylinder(d: 9.5, h: 3.4) at {x: 0, y: -2.6, z: 25} along -y
+}
+"#;
+
+#[test]
+fn screws_into_a_wall_that_is_not_modelled_are_not_dropped() {
+    let d = drops(KEYHOLE);
+    assert!(d.is_empty(), "{d:?}");
+}
+
+#[test]
+fn hardware_set_at_its_site_is_not_dropped() {
+    // A short screw, thinner than the slot, all inside the plate's box: let go, it drops onto
+    // the slot's floor. Stated as hardware at the slot, it is held there.
+    let short = KEYHOLE.replace("d: 8, h: 2.6) at {x: 0, y: -2.8", "d: 7, h: 1.4) at {x: 0, y: -3.6").replace("d: 4, h: 32) at {x: 0, y: -2.8", "d: 2.5, h: 2.6) at {x: 0, y: -3.6");
+    let loose = evaluate(&short);
+    let said = |m: &panda_eval::Model| m.notes.iter().any(|n| n.starts_with("drops: `screws`")) || m.diags.iter().any(|d| d.code == "W0548" || d.code == "W0540");
+    assert!(said(&loose), "{:?}", loose.notes.iter().map(|n| n.to_string()).collect::<Vec<_>>());
+    let held = evaluate(&(short + "hardware wood_screw_4x30 x1 at plate.neck\n"));
+    assert!(!said(&held), "{:?} {:?}", held.notes.iter().map(|n| n.to_string()).collect::<Vec<_>>(), held.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_marble_resting_on_a_ramp_is_still_dropped() {
+    let src = r#"
+part ramp material PLA {
+  base  = box(120, 30, h: 4)
+  slope = add polygon([-60, 4], [60, 4], [-60, 24], h: 30) at {x: 0, y: -15, z: 0} along +y
+  stop  = add box(4, 30, h: 20) at {x: 58, y: 0, z: 4}
+}
+part marble reference {
+  m = sphere(d: 16) at {x: -40, y: 0, z: 29}
+}
+"#;
+    let d = drops(src);
+    assert!(d.iter().any(|n| n.contains("`marble`") && n.contains("does not stay")), "{d:?}");
+}

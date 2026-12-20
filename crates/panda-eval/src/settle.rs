@@ -2,7 +2,9 @@
 //! quasi-static engine in `rigid` (the `moves` and `lands` checks ask the same on demand):
 //!
 //! - A reference part touching nothing, with something under it (a die modelled at the top of
-//!   a dice tower, a coin over a slot), is dropped against everything else. Where it comes to
+//!   a dice tower, a coin over a slot), is dropped against everything else. The ground and
+//!   fixtures (nothing under them, or a made part sitting on them) and hardware held by
+//!   something not modelled (a screw into a wall) are not. Where it comes to
 //!   rest is a note; stopping inside the part it was dropped into is a warning (W0540).
 //! - A made part held up by another (a hook on a pegboard, a shelf on pins, a caddy on a tub's
 //!   rim) is let go with the reference parts resting on it as loads (their weight at their
@@ -59,6 +61,63 @@ fn walled_in(body: &panda_kernel::Body, p: Vec3) -> bool {
     [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y].iter().all(|d| ray_hits(body, p, *d).iter().any(|(t, _)| *t > 1e-6))
 }
 
+/// Reference parts held by something not modelled, so never dropped: hardware set where a
+/// `hardware … at` line or a screw hole puts it, or a rod (a screw, a dowel, a pin, three
+/// times as long as it is wide) whose centre is out past every other part, sideways or below:
+/// a screw standing for one into a wall that is not modelled.
+fn mounted_refs(ev: &Ev, file: &File, boxes: &[Option<(Vec3, Vec3)>]) -> Vec<bool> {
+    use panda_lang::ast::{ExprKind, Item};
+    let n = ev.parts.len();
+    let extent_of = |part: &str, feat: &str| -> Option<(Vec3, Vec3)> {
+        let pm = ev.parts.iter().find(|p| p.name == part)?;
+        let base = crate::value::split_copy(feat).0;
+        pm.features.iter().find(|f| f.name == base).and_then(|f| f.extent)
+    };
+    let mut sites: Vec<(Vec3, Vec3)> = Vec::new();
+    fn walk(e: &panda_lang::ast::Expr, out: &mut Vec<(String, String)>) {
+        match &e.kind {
+            ExprKind::Field { base, field } => {
+                if let ExprKind::Name(p) = &base.kind {
+                    out.push((p.clone(), field.name.clone()));
+                }
+            }
+            ExprKind::Index { base, .. } => walk(base, out),
+            ExprKind::List(items) => items.iter().for_each(|i| walk(i, out)),
+            _ => {}
+        }
+    }
+    for item in &file.items {
+        let Item::Hardware { clauses, .. } = item else { continue };
+        let mut named = Vec::new();
+        for c in clauses.iter().filter(|c| c.kw.name == "at") {
+            if let Some(v) = c.value.as_ref() {
+                walk(v, &mut named);
+            }
+        }
+        sites.extend(named.iter().filter_map(|(p, f)| extent_of(p, f)));
+    }
+    for pm in ev.parts.iter().filter(|p| !p.reference) {
+        sites.extend(pm.screws.iter().filter_map(|(f, ..)| extent_of(&pm.name, f)));
+    }
+    let meets = |a: (Vec3, Vec3), b: (Vec3, Vec3)| (0..3).all(|k| a.0[k] < b.1[k] + 0.5 && b.0[k] < a.1[k] + 0.5);
+    (0..n)
+        .map(|j| {
+            let (Some(bj), true) = (boxes[j], ev.parts[j].reference) else { return false };
+            if sites.iter().any(|s| meets(bj, *s)) {
+                return true;
+            }
+            let mut size = [bj.1.x - bj.0.x, bj.1.y - bj.0.y, bj.1.z - bj.0.z];
+            size.sort_by(f64::total_cmp);
+            if size[2] < 3.0 * size[1] {
+                return false;
+            }
+            let Some(rest) = (0..n).filter(|&k| k != j).filter_map(|k| boxes[k]).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else { return false };
+            let c = ev.parts[j].mass_props().map_or((bj.0 + bj.1) * 0.5, |m| m.centroid);
+            c.x < rest.0.x || c.x > rest.1.x || c.y < rest.0.y || c.y > rest.1.y || c.z < rest.0.z
+        })
+        .collect()
+}
+
 /// Returns how many parts it let go.
 pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Option<Mesh>], screwed: &[(String, String)]) -> usize {
     let n = ev.parts.len();
@@ -92,12 +151,14 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     let scene = boxes.iter().flatten().fold(None, |acc: Option<(Vec3, Vec3)>, (lo, hi)| Some(acc.map_or((*lo, *hi), |(a, b)| (a.min(*lo), b.max(*hi)))));
     let Some(scene) = scene else { return 0 };
     let r1 = |x: f64| trim((x * 10.0).round() / 10.0);
+    let mounted = mounted_refs(ev, file, &boxes);
 
     // Reference parts touching nothing, over something: they fall.
     let floating: Vec<usize> = (0..n)
         .filter(|&j| {
             let Some(bj) = boxes[j] else { return false };
             ev.parts[j].reference
+                && !mounted[j]
                 && (0..n).any(|k| k != j && boxes[k].is_some_and(|bk| bk.0.x < bj.1.x && bk.1.x > bj.0.x && bk.0.y < bj.1.y && bk.1.y > bj.0.y && bk.0.z < bj.0.z))
                 && !(0..n).any(|k| touching(j, k))
         })
@@ -221,8 +282,23 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         }
         under
     };
+    // A reference with nothing at all below it (a wall, a monitor a shelf clamps onto), or
+    // with a made part sitting on it, is the ground or a fixture the design hangs on, not
+    // something resting there: it is not let go.
+    let below = |j: usize| -> bool {
+        let Some(bj) = boxes[j] else { return false };
+        (0..n).any(|k| k != j && boxes[k].is_some_and(|bk| bk.0.x < bj.1.x && bk.1.x > bj.0.x && bk.0.y < bj.1.y && bk.1.y > bj.0.y && bk.0.z < bj.0.z - 0.5))
+    };
     let propped: Vec<usize> = (0..n)
-        .filter(|&j| ev.parts[j].reference && !floating.contains(&j) && !fastened(&ev.parts[j].name) && (0..n).any(|k| touching(j, k)) && (!stands(j) || !rests(j)))
+        .filter(|&j| {
+            let pm = &ev.parts[j];
+            if !pm.reference || mounted[j] || floating.contains(&j) || fastened(&pm.name) || !below(j) {
+                return false;
+            }
+            let Some(bj) = boxes[j] else { return false };
+            let carries_made = (0..n).any(|k| !ev.parts[k].reference && boxes[k].is_some_and(|bk| bk.0.z > bj.0.z + 0.5) && touching(j, k));
+            !carries_made && (0..n).any(|k| touching(j, k)) && (!stands(j) || !rests(j))
+        })
         .collect();
     let mut moved_notes: Vec<String> = Vec::new();
     for &j in propped.iter().take(MAX_DROPS) {
