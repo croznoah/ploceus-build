@@ -455,68 +455,9 @@ pub fn curves_near(a: &Curve, b: &Curve, near: &(Vec3, Vec3)) -> Vec<(f64, f64)>
 
 fn curves_timed(a: &Curve, b: &Curve, near: Option<&(Vec3, Vec3)>) -> Vec<(f64, f64)> {
     let t0 = std::time::Instant::now();
-    let mut r = curves_inner(a, b, near);
-    if matches!(a, Curve::Spline(_)) || matches!(b, Curve::Spline(_)) {
-        for m in r.iter_mut() {
-            *m = refine_touch(a, b, *m);
-        }
-    }
+    let r = curves_inner(a, b, near);
     prof_add(if matches!(a, Curve::Spline(_)) || matches!(b, Curve::Spline(_)) { 1 } else { 0 }, t0);
     r
-}
-
-/// A meeting of two curves that touch (tangent there: a loft's outline circle against a
-/// rounded corner of the same tangent line) moved to the touching point. Found by distance
-/// alone it is placed only to the square root of round-off (2e-5 mm along a 15 mm circle),
-/// as the distance grows with the square of the step from it; but the distance's slope
-/// along `a` grows linearly and changes sign there, so a bisection on it places the point
-/// to round-off. Meetings at an angle are left as found.
-fn refine_touch(a: &Curve, b: &Curve, (s, t): (f64, f64)) -> (f64, f64) {
-    let (Some(da), Some(db)) = (a.deriv(s).try_normalized(), b.deriv(t).try_normalized()) else { return (s, t) };
-    if da.cross(db).length() > 0.05 {
-        return (s, t);
-    }
-    let speed = a.deriv(s).length();
-    let h = 1e-3 / speed;
-    // Only a touch inside both curves: a curve ending tangent on the other (a fillet's end
-    // arc on a face's edge) meets it at its end, which the search would step past.
-    let inside = |c: &Curve, x: f64, m: f64| match c {
-        Curve::Spline(sp) if !sp.closed => {
-            let (d0, d1) = sp.domain();
-            x - m > d0 && x + m < d1
-        }
-        _ => true,
-    };
-    let hb = 1e-3 / b.deriv(t).length().max(1e-12);
-    if !inside(a, s, h) || !inside(b, t, hb) {
-        return (s, t);
-    }
-    // The slope of the squared distance from a(x) to b, along a.
-    let slope = |x: f64| {
-        let p = a.eval(x);
-        let q = b.eval(b.project(p));
-        (p - q).dot(a.deriv(x))
-    };
-    let (mut lo, mut hi) = (s - h, s + h);
-    let (glo, ghi) = (slope(lo), slope(hi));
-    // A touch: the distance falls to its minimum and rises again.
-    if !(glo < 0.0 && ghi > 0.0) {
-        return (s, t);
-    }
-    for _ in 0..100 {
-        let m = 0.5 * (lo + hi);
-        if m <= lo || m >= hi {
-            break;
-        }
-        if slope(m) < 0.0 { lo = m } else { hi = m }
-    }
-    let x = 0.5 * (lo + hi);
-    let p = a.eval(x);
-    let tb = b.project(p);
-    if b.eval(tb).distance(p) > 1e-7 {
-        return (s, t);
-    }
-    (x, tb)
 }
 
 fn curves_inner(a: &Curve, b: &Curve, near: Option<&(Vec3, Vec3)>) -> Vec<(f64, f64)> {

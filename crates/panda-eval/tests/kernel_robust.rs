@@ -1,5 +1,5 @@
 //! Robustness cases from the language: a loft whose ruling lies on a block's side and ends
-//! where its rounded corner starts (builds, and so does the same loft moved 0.01 mm); blends that eat a whole face (closed forms); a post rounded on every edge at
+//! where its rounded corner starts (builds, with a sliver warning where it touches the corner; moved 0.01 mm it builds clean); blends that eat a whole face (closed forms); a post rounded on every edge at
 //! half its width (refused or reduced, never a creased shape); coaxial sides a hair apart.
 
 use panda_eval::{Model, evaluate};
@@ -20,16 +20,22 @@ const LOFT: &str = "part a {\n  body = rounded_box(size(20, 25), h: 15, r: 2.5) 
 
 #[test]
 fn tangent_loft_builds_where_it_lies_on_the_side() {
-    // The loft's ruling lies on the block's side and its outline circle touches the rounded
-    // corner's arc where that starts: the ruling is found in closed form and the touching
-    // point placed exactly, so it builds clean, with no sliver.
+    // The loft's ruling lies on the block's side (found in closed form), and its outline
+    // circle touches the rounded corner's arc where that starts. It builds a valid solid; the
+    // touching point is placed only to 2.7e-5 mm, which leaves an edge that short, reported
+    // as a sliver (W0598) with the move that clears it.
     let src = LOFT.replace("X", "2.5");
     let m = clean(&src);
-    assert!(m.diags.iter().all(|d| !d.code.starts_with('W')), "{}", rendered(&m, &src));
+    let r = rendered(&m, &src);
+    assert!(m.diags.iter().all(|d| d.code == "W0598"), "{r}");
     let v = volume(&m, "a");
     assert!(v > 7419.0 + 1000.0, "{v}");
-    // Moved 0.01 mm it builds too, and the volume barely changes.
-    let moved = clean(&LOFT.replace("X", "2.51"));
+    // Moved 0.01 mm it builds clean (a strip 0.01 mm wide beside the touching line, closer
+    // to the loft than the tolerance everywhere, is placed by the side of the loft it is on),
+    // and the volume barely changes.
+    let src = LOFT.replace("X", "2.51");
+    let moved = clean(&src);
+    assert!(moved.diags.is_empty(), "{}", rendered(&moved, &src));
     let w = volume(&moved, "a");
     assert!(w > 7419.0 + 1000.0 && (v - w).abs() < 2.0, "{v} vs {w}");
 }

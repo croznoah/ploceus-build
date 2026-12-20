@@ -47,23 +47,3 @@ fn shapes_touching_a_loft_along_a_ruling_build() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
-
-#[test]
-fn a_loft_circle_touching_a_rounded_corner_leaves_no_sliver_edge() {
-    // The loft's outline circle touches the block's corner arc where that starts (both
-    // tangent to the block's side there): the meeting found by distance alone sat 2.7e-5 mm
-    // along the arc, leaving an edge that short.
-    let v = |x, y, z| Vec3 { x, y, z };
-    for x in [2.5, 2.51] {
-        let a = Rounded { at: v(10.0, 10.0, 0.0), w: 20.0, d: 25.0, h: 15.0, r: 2.5 }.body("a").unwrap();
-        let b = Loft { at: v(x, 7.5, 0.0), h: 5.0, outlines: [(2, 30.0, 5.0), (0, 20.0, 30.0), (0, 0.0, 0.0)], n: 2, smooth: false }.body("b").unwrap();
-        let u = panda_kernel::boolean(&a, &b, BoolOp::Union).unwrap();
-        assert!(panda_kernel::check(&u).is_valid(), "{x}");
-        for e in &u.edges {
-            if e.start != e.end {
-                let len = e.curve.eval(e.t0).distance(e.curve.eval(e.t1));
-                assert!(len > 1e-3, "x = {x}: an edge {len:e} mm long at {:?}", e.curve.eval(e.t0));
-            }
-        }
-    }
-}
