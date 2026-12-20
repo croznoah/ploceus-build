@@ -337,6 +337,9 @@ pub struct FeaOptions {
     pub solver_tolerance: f64,
     /// Refuse above this many tetrahedra.
     pub max_tets: usize,
+    /// Refuse a first mesh above this many tetrahedra (what can be meshed and solved inside
+    /// the budget), before spending any of it: the caller can then try a coarser surface.
+    pub first_max_tets: Option<usize>,
 }
 
 impl Default for FeaOptions {
@@ -351,6 +354,7 @@ impl Default for FeaOptions {
             threads: 0,
             solver_tolerance: 1e-8,
             max_tets: 400_000,
+            first_max_tets: None,
         }
     }
 }
@@ -913,7 +917,7 @@ fn free_rigid_motions(nodes: &[P3], proj: &[[f64; 9]]) -> Vec<String> {
     out
 }
 
-pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid) -> Result<(Model, TetMesh), FeaError> {
+pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: Option<Instant>, max_tets: usize) -> Result<(Model, TetMesh), FeaError> {
     problem.material.validate().map_err(FeaError::Material)?;
     if problem.supports.is_empty() {
         return Err(FeaError::NoSupports);
@@ -934,7 +938,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid) -> Result<(Mode
             }
         }
     }
-    let lin = tetmesh::tetrahedralize(&problem.vertices, &problem.triangles, size, &TetMeshOptions { max_tets: problem.options.max_tets, ..Default::default() })?;
+    let lin = tetmesh::tetrahedralize(&problem.vertices, &problem.triangles, size, &TetMeshOptions { max_tets, deadline: mesh_deadline, ..Default::default() })?;
     let mesh = QuadMesh::from_linear(&lin);
     let n = mesh.nodes.len();
     let d = problem.material.stiffness();
@@ -1080,7 +1084,31 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid) -> Result<(Mode
                     (2.0 * a).sqrt().max(edge_sum / faces.len().max(1) as f64 * 0.5)
                 };
                 let r = radius.unwrap_or(1.5 * h_local).max(best.0 + 1e-12);
-                let chosen: Vec<(usize, f64)> = faces.iter().filter(|x| x.2 <= r).map(|x| (x.0, x.1)).collect();
+                // only the faces joined to the nearest one within the patch: a patch wider than a
+                // thin prong must not reach across a slot onto the next one
+                let near: Vec<(usize, f64)> = faces.iter().filter(|x| x.2 <= r).map(|x| (x.0, x.1)).collect();
+                let mut by_node: HashMap<u32, Vec<usize>> = HashMap::default();
+                for (k, &(fi, _)) in near.iter().enumerate() {
+                    for &v in &mesh.boundary[fi].v[..3] {
+                        by_node.entry(v).or_default().push(k);
+                    }
+                }
+                let mut joined = vec![false; near.len()];
+                let mut stack: Vec<usize> = near.iter().position(|x| x.0 == best.1).into_iter().collect();
+                for &k in &stack {
+                    joined[k] = true;
+                }
+                while let Some(k) = stack.pop() {
+                    for &v in &mesh.boundary[near[k].0].v[..3] {
+                        for &j in &by_node[&v] {
+                            if !joined[j] {
+                                joined[j] = true;
+                                stack.push(j);
+                            }
+                        }
+                    }
+                }
+                let chosen: Vec<(usize, f64)> = near.iter().zip(&joined).filter(|x| *x.1).map(|x| *x.0).collect();
                 let area: f64 = chosen.iter().map(|x| x.1).sum();
                 let t = scale(*force, 1.0 / area);
                 for (fi, _) in chosen {
@@ -1174,9 +1202,15 @@ pub struct FeaResult {
     pub von_mises: Vec<f64>,
     pub max_displacement: Peak,
     pub max_von_mises: Peak,
-    /// When the peak sits on a sharp inside edge (a singular point), the peak elsewhere; the
-    /// number to compare with a strength. None when the peak is not at such an edge.
+    /// When the peak sits on a sharp inside edge or under a point load (singular points), the
+    /// peak elsewhere; the number to compare with a strength. None when the peak is at neither.
+    /// The principal and layer-tension peaks are then taken over the same nodes.
     pub max_von_mises_away_from_sharp_edges: Option<Peak>,
+    /// The point load the peak sits under (its name): the peak is then the stress under the
+    /// patch the load was spread over (set by the patch's size, not by the part).
+    pub peak_under_point_load: Option<String>,
+    /// The radius (mm) of the patch that point load was spread over.
+    pub point_load_radius: Option<f64>,
     /// Largest tensile principal stress.
     pub max_principal: Peak,
     /// Most compressive principal stress (negative).
@@ -1215,7 +1249,11 @@ impl FeaResult {
             "max von Mises stress {:.3} MPa at {}{}",
             self.max_von_mises.value,
             fmt_p(self.max_von_mises.at),
-            if self.singular_peak { " (on a sharp inside edge: no finite value, see warning)" } else { "" }
+            match (self.singular_peak, &self.peak_under_point_load) {
+                (true, _) => " (on a sharp inside edge: no finite value, see warning)",
+                (false, Some(_)) => " (under a point load: set by how it is spread, see note)",
+                _ => "",
+            }
         ));
         out.push(format!("max displacement {:.4} mm at {}", self.max_displacement.value, fmt_p(self.max_displacement.at)));
         out.push(format!(
@@ -1523,23 +1561,25 @@ impl SharpEdges {
         self.segs.iter().any(|&(a, b)| seg_dist(p, a, b) < r)
     }
 
-    /// Peak von Mises over nodes farther than 2 local element sizes from sharp inside edges.
-    fn peak_away(&self, mesh: &QuadMesh, vm: &[f64], size: &SizeGrid) -> Option<Peak> {
-        if self.segs.is_empty() {
-            return None;
-        }
-        let mut best: Option<Peak> = None;
-        for (i, p) in mesh.nodes.iter().enumerate() {
-            if best.is_some_and(|b| vm[i] <= b.value) {
-                continue;
-            }
-            if self.near(*p, 2.0 * size.at(*p)) {
-                continue;
-            }
-            best = Some(Peak { value: vm[i], at: *p });
-        }
-        best
-    }
+}
+
+/// Where point loads act and how far their stress spike reaches: a point load is spread over
+/// boundary faces within its patch radius (`solve` sets it to about one element of the first
+/// mesh), so the stress there is set by that patch, out to about one local element past it.
+fn point_load_zones(problem: &FeaProblem) -> Vec<(String, P3, Option<f64>)> {
+    problem
+        .loads
+        .iter()
+        .filter_map(|l| match l {
+            Load::Point { name, point, radius, .. } => Some((name.clone(), *point, *radius)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The point load whose spike zone holds `p`, on the mesh of size field `size`.
+fn in_point_load_zone<'a>(zones: &'a [(String, P3, Option<f64>)], size: &SizeGrid, p: P3) -> Option<&'a str> {
+    zones.iter().find(|(_, c, r)| dist(p, *c) < r.unwrap_or(0.0).max(1.5 * size.at(*c)) + 1.5 * size.at(*c)).map(|z| z.0.as_str())
 }
 
 /// When the von Mises peak sits on the rim of a fixed support, the note saying so and the
@@ -1715,9 +1755,9 @@ pub(crate) struct StaticSolve {
     pub solve_time: Duration,
 }
 
-pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<Instant>) -> Result<StaticSolve, FeaError> {
+pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<Instant>, mesh_deadline: Option<Instant>, max_tets: usize) -> Result<StaticSolve, FeaError> {
     let t0 = Instant::now();
-    let (model, lin) = build_model(problem, size)?;
+    let (model, lin) = build_model(problem, size, mesh_deadline, max_tets)?;
     let mesh_time = t0.elapsed();
     let t1 = Instant::now();
     let dim = 3 * model.mesh.nodes.len();
@@ -1752,7 +1792,7 @@ impl Model {
     }
 }
 
-fn peaks(mesh: &QuadMesh, u: &[f64], stress: &[[f64; 6]], axis: Option<P3>) -> (Peak, Peak, Peak, Peak, Option<Peak>, Vec<f64>) {
+fn peaks(mesh: &QuadMesh, u: &[f64], stress: &[[f64; 6]], axis: Option<P3>, keep: Option<&[bool]>) -> (Peak, Peak, Peak, Peak, Option<Peak>, Vec<f64>) {
     let n = mesh.nodes.len();
     let mut vm = Vec::with_capacity(n);
     let mut pd = Peak { value: 0.0, at: mesh.nodes[0] };
@@ -1768,6 +1808,9 @@ fn peaks(mesh: &QuadMesh, u: &[f64], stress: &[[f64; 6]], axis: Option<P3>) -> (
         let s = &stress[i];
         let v = von_mises(s);
         vm.push(v);
+        if keep.is_some_and(|k| !k[i]) {
+            continue;
+        }
         if v > pv.value {
             pv = Peak { value: v, at: mesh.nodes[i] };
         }
@@ -1802,6 +1845,25 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     let longest = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]);
     let res = ((longest / (h0 * 0.5)).ceil() as usize).clamp(4, 96);
     let mut size = SizeGrid::uniform(lo, hi, h0, res);
+    // A point load is spread over a patch about one element of the first mesh across, and that
+    // patch stays as the mesh refines: spread over one element of each new mesh, the stress
+    // under it grows without limit (refinement chases it, and a small change of the part moved
+    // the answer many times over); over a fixed patch it settles.
+    let patched;
+    let problem = if problem.loads.iter().any(|l| matches!(l, Load::Point { radius: None, .. })) {
+        let loads = problem
+            .loads
+            .iter()
+            .map(|l| match l {
+                Load::Point { name, point, force, radius: None } => Load::Point { name: name.clone(), point: *point, force: *force, radius: Some(1.5 * h0) },
+                l => l.clone(),
+            })
+            .collect();
+        patched = FeaProblem { loads, ..problem.clone() };
+        &patched
+    } else {
+        problem
+    };
     let axis = problem.material.axis();
 
     let mut notes = Vec::new();
@@ -1809,6 +1871,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     let mut history: Vec<(f64, P3, f64)> = Vec::new();
     let mut last_raw_change: Option<f64> = None;
     let sharp = SharpEdges::find(&problem.vertices, &problem.triangles);
+    let load_zones = point_load_zones(problem);
     let curved = CurvedFacets::find(&problem.vertices, &problem.triangles);
     let mut best: Option<FeaResult> = None;
     let mut iteration = 0usize;
@@ -1822,7 +1885,15 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     loop {
         let it_start = Instant::now();
         let first = best.is_none();
-        let s = match solve_on(problem, &size, Some(deadline)) {
+        // The first mesh may use 60% of the budget (at least 2 s: a short budget is for the
+        // solve, and meshing used to have none), so the solve has time too; a refinement may
+        // use what is left (when it runs out, the previous mesh answers).
+        let mesh_deadline = if first { start + opts.budget.mul_f64(0.6).max(Duration::from_secs(2)) } else { deadline };
+        let max_tets = match opts.first_max_tets {
+            Some(m) if first => m.min(opts.max_tets),
+            _ => opts.max_tets,
+        };
+        let s = match solve_on(problem, &size, Some(deadline), Some(mesh_deadline), max_tets) {
             Ok(s) => s,
             Err(e) => {
                 if first {
@@ -1839,9 +1910,29 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         let up: Vec<P3> = (0..n).map(|i| [s.u[3 * i], s.u[3 * i + 1], s.u[3 * i + 2]]).collect();
         let es = element_stresses(mesh, &s.model.d, &up, s.model.threads);
         let rec = recover(mesh, &es);
-        let (pd, pv, p1, p3, lt, vm) = peaks(mesh, &s.u, &rec.stress, axis);
-        let away = sharp.peak_away(mesh, &vm, &size);
-        let at_sharp = away.is_some_and(|a| pv.value > 1.15 * a.value);
+        let (pd, pv, mut p1, mut p3, mut lt, vm) = peaks(mesh, &s.u, &rec.stress, axis, None);
+        // A peak on a sharp inside edge has no finite value (it grows as the mesh refines): it
+        // is one when it sits within about one element of such an edge and grew in the last
+        // refinement. Then the figures to judge strength by are the peaks two elements or more
+        // away from every such edge, all taken over the same nodes (so none is set by the mesh). A peak under a
+        // point load is not an edge's: it stays the figure (the load is spread over about one
+        // element, so it is the stress under that patch), and the note says to spread the load.
+        let grew = history.last().is_none_or(|&(_, _, prev)| pv.value > prev);
+        let near_sharp = |p: P3| sharp.near(p, size.at(p));
+        let under_load = in_point_load_zone(&load_zones, &size, pv.at).map(str::to_string);
+        let mut away = None;
+        if under_load.is_none() && grew && near_sharp(pv.at) {
+            // (two elements: the singular field pollutes the first ring of elements past one)
+            let keep: Vec<bool> = mesh.nodes.iter().map(|&p| !sharp.near(p, 2.0 * size.at(p)) && in_point_load_zone(&load_zones, &size, p).is_none()).collect();
+            if keep.iter().any(|&k| k) {
+                let (_, a, ap1, ap3, alt, _) = peaks(mesh, &s.u, &rec.stress, axis, Some(&keep));
+                if pv.value > 1.15 * a.value {
+                    away = Some(a);
+                    (p1, p3, lt) = (ap1, ap3, alt);
+                }
+            }
+        }
+        let at_sharp = away.is_some();
         // a peak on the rim of a fixed face never settles either (rigid-clamp spike): track
         // the peak away from the rim instead
         let rim = clamp_rim_peak(&s.model, problem, &vm, pv, at_sharp);
@@ -1890,6 +1981,13 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             max_displacement: pd,
             max_von_mises: pv,
             max_von_mises_away_from_sharp_edges: if at_sharp { away } else { None },
+            peak_under_point_load: under_load.clone(),
+            point_load_radius: under_load.as_ref().and_then(|n| {
+                problem.loads.iter().find_map(|l| match l {
+                    Load::Point { name, radius, .. } if name == n => *radius,
+                    _ => None,
+                })
+            }),
             max_principal: p1,
             min_principal: p3,
             max_layer_tension: lt,
@@ -2003,6 +2101,15 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     // convergence and singularity judgement
     let settled = result.peak_change.is_some_and(|c| c <= opts.peak_tolerance);
     result.converged = result.stats.cg_residual <= opts.solver_tolerance * 1.0001 && (!opts.adaptive || settled || result.error_estimate < 0.02);
+    if let Some(name) = &result.peak_under_point_load {
+        let r = result.point_load_radius;
+        notes.push(format!(
+            "note: the peak von Mises stress {:.3} MPa at {} is under the point load '{name}': a point load is spread over a patch {} in radius (about one element of the first mesh), so the stress there is set by that patch, not by the part. To judge the stress where the load bears, spread it over the face or patch it rests on",
+            result.max_von_mises.value,
+            fmt_p(result.max_von_mises.at),
+            r.map(|r| format!("{r:.1} mm")).unwrap_or_else(|| "about one element".into()),
+        ));
+    }
     if result.singular_peak {
         let away = result.max_von_mises_away_from_sharp_edges.unwrap();
         notes.push(format!(

@@ -383,6 +383,9 @@ pub enum MeshError {
     TooManyElements { estimated: usize, cap: usize, suggested_size: f64 },
     /// The surface could not be recovered in the tetrahedra.
     NotConforming { volume_error: f64, missing: usize },
+    /// The deadline passed before a mesh was ready: what it was doing, and where the surface
+    /// was not yet recovered (if it got that far).
+    Budget { stage: &'static str, missing: usize, at: Option<P3> },
 }
 
 impl std::fmt::Display for MeshError {
@@ -404,6 +407,13 @@ impl std::fmt::Display for MeshError {
                 "could not recover the surface in the volume mesh ({missing} surface triangles missing, volume off by {:.2}%)",
                 volume_error * 100.0
             ),
+            MeshError::Budget { stage, missing, at } => {
+                write!(f, "ran out of time {stage}")?;
+                if let Some(p) = at {
+                    write!(f, " ({missing} surface triangles still missing from the volume mesh, the first near ({:.1}, {:.1}, {:.1}))", p[0], p[1], p[2])?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -414,11 +424,16 @@ pub struct TetMeshOptions {
     pub max_tets: usize,
     /// Conformity repair rounds.
     pub max_rounds: usize,
+    /// Give up with `MeshError::Budget` at this time, instead of running on. When the time
+    /// left cannot fit another repair round, a mesh whose boundary differs from the input
+    /// only across the shallow creases between facets of a curved surface (by far less than
+    /// the tessellation's own error) is returned as it is, with `stats.conforming` false.
+    pub deadline: Option<std::time::Instant>,
 }
 
 impl Default for TetMeshOptions {
     fn default() -> Self {
-        TetMeshOptions { max_tets: 2_000_000, max_rounds: 12 }
+        TetMeshOptions { max_tets: 2_000_000, max_rounds: 12, deadline: None }
     }
 }
 
@@ -444,6 +459,8 @@ pub struct MeshStats {
     pub rounds: usize,
     /// True when every boundary face lies on the input surface and covers it.
     pub conforming: bool,
+    /// The farthest a boundary face lies from the input surface (0 when conforming).
+    pub surface_gap: f64,
 }
 
 /// A linear tetrahedral mesh: positively oriented tetrahedra over `points`.
@@ -717,6 +734,8 @@ struct SurfMesh {
     pts: Vec<P3>,
     tris: Vec<[u32; 3]>,
     edges: HashMap<(u32, u32), [u32; 2]>,
+    /// Stop refining, flipping and protecting at this time (the caller then gives up).
+    deadline: Option<std::time::Instant>,
 }
 
 #[inline]
@@ -733,7 +752,11 @@ impl SurfMesh {
                 if e[0] == u32::MAX { e[0] = ti as u32 } else { e[1] = ti as u32 }
             }
         }
-        SurfMesh { pts, tris, edges }
+        SurfMesh { pts, tris, edges, deadline: None }
+    }
+
+    fn late(&self) -> bool {
+        self.deadline.is_some_and(|d| std::time::Instant::now() > d)
     }
 
     fn replace_tri_on_edge(&mut self, key: (u32, u32), old: u32, new: u32) {
@@ -837,6 +860,9 @@ impl SurfMesh {
 
     fn flip_all(&mut self) {
         for _ in 0..20 {
+            if self.late() {
+                return;
+            }
             let keys: Vec<(u32, u32)> = self.edges.keys().copied().collect();
             let mut any = false;
             for (a, b) in keys {
@@ -854,6 +880,10 @@ impl SurfMesh {
     /// geometry: the vertex removed was made by refinement, and the vertex kept lies in the
     /// plane of every triangle that moves. Then compact.
     fn coarsen(&mut self, size: &SizeGrid, n_input: usize, scale_len: f64) {
+        if self.late() {
+            return;
+        }
+        let deadline = self.deadline;
         let n = self.pts.len();
         let mut vt: Vec<Vec<u32>> = vec![Vec::new(); n];
         for (t, f) in self.tris.iter().enumerate() {
@@ -985,6 +1015,7 @@ impl SurfMesh {
         };
         let tris = tris.into_iter().map(|f| f.map(|x| back[x as usize])).collect();
         *self = SurfMesh::new(pts2, tris);
+        self.deadline = deadline;
     }
 
     /// Move each vertex made by refinement a little within its facet (or along its crease),
@@ -1062,9 +1093,20 @@ impl SurfMesh {
     /// Each such edge is split at the foot of the perpendicular from the obtuse apex, which
     /// leaves two right triangles there and makes the opposite angles across the crease only
     /// smaller, so the process ends.
-    fn protect_creases(&mut self, cap: usize) {
+    ///
+    /// A shallow crease (under 25 degrees: between facets of a curved surface) is split only
+    /// when it is not locally Delaunay (its two opposite angles add up to more than 180
+    /// degrees). Facets of a curved surface meet at right angles all along a fillet strip,
+    /// and splitting each of those cascaded into ever smaller triangles (a fine FEA mesh of
+    /// a 0.8 mm fillet ran for minutes). Edges shorter than 1e-5 of the model are never split.
+    fn protect_creases(&mut self, cap: usize, scale_len: f64) {
         let cap = cap.min(4 * self.pts.len() + 1000);
+        let min_l2 = (1e-5 * scale_len).powi(2);
+        let shallow = 25f64.to_radians().cos();
         for _ in 0..30 {
+            if self.late() {
+                return;
+            }
             let mut todo = Vec::new();
             for (&(a, b), &[t0, t1]) in &self.edges {
                 if t1 == u32::MAX {
@@ -1079,8 +1121,20 @@ impl SurfMesh {
                 let pb = self.pts[b as usize];
                 let ab = sub(pb, pa);
                 let l2ab = dot3(ab, ab);
+                if l2ab < min_l2 {
+                    continue;
+                }
                 // the most obtuse apex decides where to cut
                 let apex: Vec<P3> = [t0, t1].iter().map(|&t| self.pts[*self.tris[t as usize].iter().find(|&&x| x != a && x != b).unwrap() as usize]).collect();
+                if dot3(n1, n2) > shallow * l1 * l2 {
+                    let ang = |pc: P3| {
+                        let (u, v) = (sub(pa, pc), sub(pb, pc));
+                        norm(cross(u, v)).atan2(dot3(u, v))
+                    };
+                    if ang(apex[0]) + ang(apex[1]) <= std::f64::consts::PI + 1e-9 {
+                        continue;
+                    }
+                }
                 let mut best: Option<(f64, f64)> = None;
                 for &pc in &apex {
                     let (ca, cb) = (sub(pa, pc), sub(pb, pc));
@@ -1129,6 +1183,9 @@ impl SurfMesh {
     /// Split every edge longer than the size field allows, longest first.
     fn refine(&mut self, size: &SizeGrid, cap: usize) {
         loop {
+            if self.late() {
+                return;
+            }
             let mut long: Vec<(f64, u32, u32)> = self
                 .edges
                 .keys()
@@ -1619,11 +1676,23 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
         (size.vals.iter().map(|h| 1.0 / (h * h * h)).sum::<f64>() / n).powf(-1.0 / 3.0)
     };
     let est = estimate_tets(svol, hmean2);
+    if std::env::var_os("PANDA_SIM_DEBUG").is_some() {
+        eprintln!("  estimated {est} tets (cap {})", opts.max_tets);
+    }
     if est > opts.max_tets {
         let suggested = hmean * (est as f64 / opts.max_tets as f64).cbrt();
         return Err(MeshError::TooManyElements { estimated: est, cap: opts.max_tets, suggested_size: suggested });
     }
     let mut surf = SurfMesh::new(vertices.clone(), triangles.clone());
+    surf.deadline = opts.deadline;
+    let late = |stage: &'static str| -> Result<(), MeshError> {
+        match opts.deadline {
+            Some(d) if std::time::Instant::now() > d => Err(MeshError::Budget { stage, missing: 0, at: None }),
+            _ => Ok(()),
+        }
+    };
+    let dbg = std::env::var_os("PANDA_SIM_DEBUG").is_some();
+    let t_start = std::time::Instant::now();
     let cap = opts.max_tets;
     let n_input = vertices.len();
     surf.refine(size, cap);
@@ -1632,27 +1701,69 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
         surf.flip_all();
         surf.refine(size, cap);
     }
-    surf.protect_creases(cap);
+    late("refining the surface")?;
+    surf.protect_creases(cap, scale_len);
+    late("protecting the surface's creases")?;
     surf.jitter(n_input);
     let mut interior = interior_points(&index, lo, hi, size, cap);
+    if dbg {
+        eprintln!("  surface {} points, interior {} points, {:?}", surf.pts.len(), interior.len(), t_start.elapsed());
+    }
+    late("placing the inside points")?;
     let mut rounds = 0;
     loop {
-        let res = build_once(&surf, &interior, &index, lo, hi, scale_len);
-        let (mut mesh, uncovered, off_faces) = res;
+        let round_start = std::time::Instant::now();
+        let Some((mut mesh, uncovered, off_faces)) = build_once(&surf, &interior, &index, lo, hi, scale_len, opts.deadline) else {
+            return Err(MeshError::Budget { stage: "building the volume mesh", missing: 0, at: None });
+        };
         let done = uncovered.is_empty() && off_faces.is_empty();
-        if std::env::var_os("PANDA_SIM_DEBUG").is_some() {
-            eprintln!("  mesh round {rounds}: {} uncovered surface triangles, {} off-surface faces, {} tets", uncovered.len(), off_faces.len(), mesh.tets.len());
+        if dbg {
+            let vol: f64 = mesh.tets.iter().map(|t| tet_volume(mesh.points[t[0] as usize], mesh.points[t[1] as usize], mesh.points[t[2] as usize], mesh.points[t[3] as usize])).sum();
+            let gap = off_faces.iter().map(|&c| index.distance(c)).fold(0.0, f64::max);
+            eprintln!(
+                "  mesh round {rounds}: {} uncovered surface triangles, {} off-surface faces (up to {gap:.2e} off), volume off {:.1e}, {} tets, {:?}",
+                uncovered.len(),
+                off_faces.len(),
+                (vol - svol).abs() / svol,
+                mesh.tets.len(),
+                t_start.elapsed()
+            );
             for c in off_faces.iter().take(3) {
                 eprintln!("    off face at {c:?}, surface distance {:.3e}", index.distance(*c));
             }
         }
+        let volume = |mesh: &TetMesh| -> f64 { mesh.tets.iter().map(|t| tet_volume(mesh.points[t[0] as usize], mesh.points[t[1] as usize], mesh.points[t[2] as usize], mesh.points[t[3] as usize])).sum() };
+        // Out of time for another round (the next costs about what this one did): a mesh
+        // whose boundary is off the input only across facet creases of a curved surface, by
+        // far less than the tessellation's own chord error, is as good for the solver.
+        let no_time = !done && opts.deadline.is_some_and(|d| std::time::Instant::now() + round_start.elapsed() > d);
+        if no_time {
+            let vol = volume(&mesh);
+            let verr = (vol - svol).abs() / svol;
+            let gap = off_faces.iter().map(|&c| index.distance(c)).fold(0.0, f64::max);
+            if verr <= 1e-4 && gap <= 1e-3 * scale_len {
+                mesh.stats.volume = vol;
+                mesh.stats.surface_volume = svol;
+                mesh.stats.rounds = rounds;
+                mesh.stats.conforming = false;
+                mesh.stats.surface_gap = gap;
+                improve(&mut mesh);
+                return Ok(mesh);
+            }
+            let at = uncovered.first().map(|&t| {
+                let f = surf.tris[t as usize];
+                scale(add(add(surf.pts[f[0] as usize], surf.pts[f[1] as usize]), surf.pts[f[2] as usize]), 1.0 / 3.0)
+            });
+            return Err(MeshError::Budget { stage: "recovering the surface in the volume mesh", missing: uncovered.len().max(off_faces.len()), at: at.or(off_faces.first().copied()) });
+        }
         if done || rounds >= opts.max_rounds {
-            let vol: f64 = mesh.tets.iter().map(|t| tet_volume(mesh.points[t[0] as usize], mesh.points[t[1] as usize], mesh.points[t[2] as usize], mesh.points[t[3] as usize])).sum();
+            let vol = volume(&mesh);
             let verr = (vol - svol).abs() / svol;
             mesh.stats.volume = vol;
             mesh.stats.surface_volume = svol;
             mesh.stats.rounds = rounds;
             mesh.stats.conforming = done;
+            mesh.stats.surface_gap = off_faces.iter().map(|&c| index.distance(c)).fold(0.0, f64::max);
             if !done && verr > 2e-3 {
                 return Err(MeshError::NotConforming { volume_error: verr, missing: uncovered.len() });
             }
@@ -1681,7 +1792,8 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
         }
         trouble.extend(off_faces.iter().copied());
         surf.flip_all();
-        surf.protect_creases(cap);
+        surf.protect_creases(cap, scale_len);
+        late("recovering the surface in the volume mesh")?;
         if !trouble.is_empty() {
             interior.retain(|&q| {
                 let h = size.at(q);
@@ -1794,7 +1906,7 @@ fn weld(v: &[P3], t: &[[u32; 3]]) -> (Vec<P3>, Vec<[u32; 3]>) {
 
 /// One Delaunay build + classification. Returns the mesh, surface triangles not covered by
 /// the boundary, and centroids of boundary faces that do not lie on the surface.
-fn build_once(surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3, scale_len: f64) -> (TetMesh, Vec<u32>, Vec<P3>) {
+fn build_once(surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3, scale_len: f64, deadline: Option<std::time::Instant>) -> Option<(TetMesh, Vec<u32>, Vec<P3>)> {
     let ns = surf.pts.len();
     // Surface points go in creation order: every split point comes after the two ends of the
     // edge it split, so no tetrahedron can join three points of one straight edge (which
@@ -1809,7 +1921,10 @@ fn build_once(surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3
     let mut id_of = vec![NONE; ns + interior.len()];
     let dup = scale_len * 1e-10;
     let mut failed = 0;
-    for &(p, i) in &all {
+    for (n, &(p, i)) in all.iter().enumerate() {
+        if n % 4096 == 4095 && deadline.is_some_and(|d| std::time::Instant::now() > d) {
+            return None;
+        }
         if let Some(k) = dt.insert(p, dup) {
             id_of[i as usize] = k;
         } else if (i as usize) < ns {
@@ -1944,7 +2059,7 @@ fn build_once(surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3
     }
     let surface_points = (0..ns).filter(|&i| id_of[i] != NONE && newid[id_of[i] as usize] != NONE).count();
     let stats = MeshStats { tets: tets.len(), points: points.len(), surface_points, min_dihedral_deg: min_dih, poor_tets: poor, ..Default::default() };
-    (TetMesh { points, tets, boundary, stats }, uncovered, off_faces)
+    Some((TetMesh { points, tets, boundary, stats }, uncovered, off_faces))
 }
 
 /// Local fixes to the inside/outside split: a tetrahedron is moved to the other side when

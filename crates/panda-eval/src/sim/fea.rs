@@ -113,14 +113,209 @@ pub(crate) struct Effort {
     pub cache_only: bool,
 }
 
+/// Tetrahedra per second of budget a fine run's first mesh may have (meshing, assembly, the
+/// multigrid setup and the solve of about this many quadratic elements fit the budget, with
+/// time left to refine).
+const FINE_TETS_PER_S: f64 = 5_000.0;
+
+/// Why a run gave no result: a message for the digest, or (fine FEA) a first mesh past what
+/// solves in the budget with this surface, so a coarser surface may be tried.
+enum Failed {
+    Msg(String),
+    /// The first mesh's estimated tetrahedra, the most that solve in the budget, and the
+    /// faces whose small facets need the small elements.
+    TooBig(usize, usize, Vec<String>),
+}
+
 /// Solve part `pm` under `case`, or say why it cannot be solved.
 pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort) -> Result<FeaOut, String> {
-    let mesh = panda_kernel::tessellate(body, &MeshParams { chord_tol: if eff.fine { 0.02 } else { 0.05 }, max_angle: if eff.fine { 0.2 } else { 0.35 } });
+    let t0 = std::time::Instant::now();
+    let r = run_fine_or_coarser(pm, body, case, mat, probes, eff, t0);
+    if eff.fine && !r.as_ref().is_ok_and(|o| o.cached) && !r.as_ref().is_err_and(|e| e == NOT_CACHED) {
+        let took = g((t0.elapsed().as_secs_f64() * 10.0).round() / 10.0);
+        match &r {
+            Ok(o) => eprintln!("panda: fine FEA of `{}` in case {} took {took} s ({} tetrahedra)", pm.name, case.name, crate::digest::thousands(o.tets as f64)),
+            Err(_) => eprintln!("panda: fine FEA of `{}` in case {} gave no result ({took} s)", pm.name, case.name),
+        }
+    }
+    r
+}
+
+fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, t0: std::time::Instant) -> Result<FeaOut, String> {
+    match run_with(pm, body, case, mat, probes, eff, eff.fine, 1.0, 1.0) {
+        Ok(o) => Ok(o),
+        Err(Failed::Msg(m)) => Err(m),
+        // Fine FEA on a part whose small rounds are faceted finely (a 0.8 mm fillet in 0.16 mm
+        // strips) needs a first mesh far past what solves in the budget: facet the curved
+        // faces as the build's FEA does instead, and say so.
+        Err(Failed::TooBig(n, cap, _)) => {
+            // The estimate falls with the starting element count (the small facets set a floor
+            // on the size that scales with it), more slowly than in proportion: start coarser
+            // until it fits (estimating is quick), and let the refinement add elements where
+            // the stress needs them. Such a mesh takes longer to recover its many small facets
+            // than its count says, so it must fit in 60% of what a plain one may have.
+            let mut start = 1.0;
+            let mut est = n;
+            let mut faces = Vec::new();
+            for _ in 0..4 {
+                start = (start * 0.5 * cap as f64 / est as f64).max(1.0 / 8.0);
+                let left = Effort { budget: eff.budget.saturating_sub(t0.elapsed()), ..eff };
+                match run_with(pm, body, case, mat, probes, left, false, start, 0.6) {
+                    Ok(mut o) => {
+                        o.notes.push(format!(
+                            "fine FEA faceted the curved faces at the build's coarser tolerance (0.05 mm) and started from a coarser mesh: as asked, its first mesh would need about {} tetrahedra (small rounds faceted finely need small elements along them), more than mesh and solve in its {} s",
+                            crate::digest::thousands(n as f64),
+                            g(eff.budget.as_secs_f64())
+                        ));
+                        return Ok(o);
+                    }
+                    Err(Failed::Msg(m)) => return Err(m),
+                    Err(Failed::TooBig(n2, _, f)) => {
+                        est = n2;
+                        faces = f;
+                    }
+                }
+                if start <= 1.0 / 8.0 {
+                    break;
+                }
+            }
+            let why = match faces.len() {
+                0 => String::new(),
+                _ => format!(
+                    ": the small facets of {} need elements about as small all along them",
+                    faces.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(" and ")
+                ),
+            };
+            Err(format!(
+                "FEA would need about {} tetrahedra for `{}` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the {} s fine budget{why}; a larger radius there (wider facets), or a chamfer, meshes far coarser",
+                crate::digest::thousands(est as f64),
+                pm.name,
+                g(eff.budget.as_secs_f64())
+            ))
+        }
+    }
+}
+
+/// The faces whose facets are narrowest, finer than `h` / 4 (they set the element size
+/// around them), as `part.feature.role`, most such facets first; at most two.
+fn fine_faces(pm: &crate::PartModel, body: &Body, mesh: &panda_kernel::Mesh, h: f64) -> Vec<String> {
+    // only curved faces (a flat face's long thin triangles are not what costs)
+    let mut normal: HashMap<usize, (Vec3, bool)> = HashMap::new();
+    for (t, f) in mesh.triangles.iter().zip(&mesh.tri_face) {
+        let p = t.map(|k| mesh.positions[k as usize]);
+        let Some(n) = (p[1] - p[0]).cross(p[2] - p[0]).try_normalized() else { continue };
+        let e = normal.entry(f.ix()).or_insert((n, false));
+        if e.0.dot(n) < 0.9998 {
+            e.1 = true;
+        }
+    }
+    let mut count: HashMap<usize, usize> = HashMap::new();
+    for (t, f) in mesh.triangles.iter().zip(&mesh.tri_face) {
+        if !normal.get(&f.ix()).is_some_and(|x| x.1) {
+            continue;
+        }
+        let p = t.map(|k| mesh.positions[k as usize]);
+        let l = (0..3).map(|k| (p[(k + 1) % 3] - p[k]).length()).fold(0.0, f64::max);
+        let width = (p[1] - p[0]).cross(p[2] - p[0]).length() / l.max(1e-300);
+        if width < h / 4.0 {
+            *count.entry(f.ix()).or_default() += 1;
+        }
+    }
+    let mut v: Vec<(usize, usize)> = count.into_iter().collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let mut out: Vec<String> = Vec::new();
+    for (f, _) in v {
+        if let Some(face) = body.faces.get(f) {
+            let name = format!("{}.{}.{}", pm.name, face.tag.feature, face.tag.role);
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+        if out.len() == 2 {
+            break;
+        }
+    }
+    out
+}
+
+/// The face of `body` nearest `p` on its tessellation, as `part.feature.role`.
+fn face_at(pm: &crate::PartModel, body: &Body, mesh: &panda_kernel::Mesh, p: [f64; 3]) -> Option<String> {
+    let q = v3(p[0], p[1], p[2]);
+    let mut best: Option<(f64, usize)> = None;
+    for (t, f) in mesh.triangles.iter().zip(&mesh.tri_face) {
+        let c = t.map(|k| {
+            let p = mesh.positions[k as usize];
+            [p.x, p.y, p.z]
+        });
+        let on = panda_sim::tetmesh::closest_on_tri(p, c[0], c[1], c[2]);
+        let d = (v3(on[0], on[1], on[2]) - q).length();
+        if best.is_none_or(|b| d < b.0) {
+            best = Some((d, f.ix()));
+        }
+    }
+    let tag = &body.faces.get(best?.1)?.tag;
+    Some(format!("{}.{}.{}", pm.name, tag.feature, tag.role))
+}
+
+/// The line that spreads point load `l` over the face it rests on, when that face is local to
+/// the point: its middle no farther from the point than a fifth of the way to the nearest held
+/// face (else the line would move the load, and the bending it makes, a long way: then the
+/// note says to model the pad it rests on instead). Keeps the load's direction and the rest of
+/// its line.
+fn spread_line(pm: &crate::PartModel, body: &Body, mesh: &panda_kernel::Mesh, problem: &FeaProblem, l: &crate::loads::Load) -> Option<String> {
+    let p = l.point;
+    let face = face_at(pm, body, mesh, [p.x, p.y, p.z])?;
+    let fi = mesh.tri_face.iter().zip(&mesh.triangles).find_map(|(f, _)| {
+        let tag = &body.faces.get(f.ix())?.tag;
+        (format!("{}.{}.{}", pm.name, tag.feature, tag.role) == face).then_some(f.ix())
+    })?;
+    let corners = |t: &[u32; 3]| t.map(|k| mesh.positions[k as usize]);
+    let (mut area, mut mid) = (0.0, Vec3::ZERO);
+    for (t, f) in mesh.triangles.iter().zip(&mesh.tri_face) {
+        if f.ix() == fi {
+            let c = corners(t);
+            let a = (c[1] - c[0]).cross(c[2] - c[0]).length() / 2.0;
+            area += a;
+            mid += (c[0] + c[1] + c[2]) * (a / 3.0);
+        }
+    }
+    if area <= 0.0 {
+        return None;
+    }
+    let mid = mid * (1.0 / area);
+    let held = problem
+        .supports
+        .iter()
+        .flat_map(|s| s.triangles.iter())
+        .map(|&t| {
+            let c = problem.triangles[t as usize].map(|k| problem.vertices[k as usize]);
+            let q = panda_sim::tetmesh::closest_on_tri([p.x, p.y, p.z], c[0], c[1], c[2]);
+            (v3(q[0], q[1], q[2]) - p).length()
+        })
+        .fold(f64::INFINITY, f64::min);
+    if (mid - p).length() > 0.2 * held {
+        return Some(format!(
+            " (spreading it with `on {face}` would move it {} mm, to that face's middle: give the pad it rests on a face of its own and load that)",
+            g(((mid - p).length() * 10.0).round() / 10.0)
+        ));
+    }
+    // `load 300 g at {x: 1, y: 2, z: 3} toward -y` -> `load 300 g on <face> toward -y`
+    let (head, rest) = l.text.split_once(" at ")?;
+    let rest = rest.trim_start();
+    let tail = if rest.starts_with('{') { rest.find('}').map(|i| &rest[i + 1..])? } else { rest.find(' ').map(|i| &rest[i..]).unwrap_or("") };
+    Some(format!(": `{} on {face}{}`", head.trim(), tail.trim_end()))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, fine_facets: bool, start: f64, cap_frac: f64) -> Result<FeaOut, Failed> {
+    let mesh = panda_kernel::tessellate(body, &MeshParams { chord_tol: if fine_facets { 0.02 } else { 0.05 }, max_angle: if fine_facets { 0.2 } else { 0.35 } });
     let vertices: Vec<[f64; 3]> = mesh.positions.iter().map(|p| [p.x, p.y, p.z]).collect();
     let triangles = mesh.triangles.clone();
     let tris_of = |faces: &[usize]| -> Vec<u32> { mesh.tri_face.iter().enumerate().filter(|(_, f)| faces.contains(&f.ix())).map(|(i, _)| i as u32).collect() };
     let mut h = Hash::new();
-    h.bytes(b"panda fea 1");
+    // 2: peaks under point loads and within one element of sharp edges are filtered anew.
+    // 3: a point load keeps the patch of its first mesh as the mesh refines.
+    h.bytes(b"panda fea 3");
     for p in &mesh.positions {
         h.v(*p);
     }
@@ -141,7 +336,7 @@ pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &Sim
         supports.push(Support::fixed(&s.what, tris));
     }
     if supports.is_empty() {
-        return Err(format!("nothing holds `{}` in case {}", pm.name, case.name));
+        return Err(Failed::Msg(format!("nothing holds `{}` in case {}", pm.name, case.name)));
     }
     let mut loads = Vec::new();
     let mut skipped = Vec::new();
@@ -188,7 +383,7 @@ pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &Sim
         loads.push(Load::gravity([a.x, a.y, a.z]));
     }
     if loads.is_empty() {
-        return Err(format!("nothing loads `{}` in case {}", pm.name, case.name));
+        return Err(Failed::Msg(format!("nothing loads `{}` in case {}", pm.name, case.name)));
     }
     let m = &mat.m;
     let density = m.density * 1000.0;
@@ -201,15 +396,19 @@ pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &Sim
     // A buckling run shares the budget: the static solve first, the eigenvalues in what is left.
     let options = FeaOptions {
         budget: if eff.buckling { eff.budget.mul_f64(0.4) } else { eff.budget },
-        initial_tets: if eff.fine { 15_000 } else { 2_500 },
+        initial_tets: ((if eff.fine { 15_000.0 } else { 2_500.0 }) * start) as usize,
         adaptive: true,
         max_refinements: if eff.fine { 4 } else { 1 },
         // A part so thin for its size that its first mesh is past this cannot be solved inside
         // the build's budget (meshing alone would overrun it): refused, with `fine: true`.
         max_tets: if eff.fine { FeaOptions::default().max_tets } else { BUILD_MAX_TETS },
+        first_max_tets: eff.fine.then(|| (cap_frac * eff.budget.as_secs_f64() * FINE_TETS_PER_S).max(BUILD_MAX_TETS as f64) as usize),
         ..FeaOptions::default()
     };
     h.bytes(format!("{} {} {} {}", options.initial_tets, options.max_refinements, eff.fine, eff.buckling).as_bytes());
+    if fine_facets != eff.fine {
+        h.bytes(b"coarse facets");
+    }
     // v2: a probe outside the material is NaN, not 0 (older cached runs said 0 there).
     h.bytes(b"probes v2");
     for p in probes {
@@ -227,23 +426,61 @@ pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &Sim
         return Ok(FeaOut { cached: true, ..o });
     }
     if eff.cache_only {
-        return Err(NOT_CACHED.into());
+        return Err(Failed::Msg(NOT_CACHED.into()));
     }
     let problem = FeaProblem { vertices, triangles, material, supports, loads, options };
     let t0 = std::time::Instant::now();
-    let r = panda_sim::fea::solve(&problem).map_err(|e| {
+    // Fine runs take seconds: say on stderr what is running, so a build cut short by a time
+    // limit still shows what was slow (`run` says how long it took).
+    if eff.fine && fine_facets {
+        eprintln!("panda: fine FEA of `{}` in case {} (up to {} s)...", pm.name, case.name, g(eff.budget.as_secs_f64()));
+    }
+    let r = panda_sim::fea::solve(&problem);
+    let r = r.map_err(|e| {
+        use panda_sim::fea::FeaError;
+        use panda_sim::tetmesh::MeshError;
+        match &e {
+            FeaError::Mesh(MeshError::TooManyElements { estimated, cap, .. }) if eff.fine => {
+                let h0 = panda_sim::fea::auto_size(panda_sim::tetmesh::enclosed_volume(&problem.vertices, &problem.triangles).abs(), problem.options.initial_tets);
+                return Failed::TooBig(*estimated, *cap, fine_faces(pm, body, &mesh, h0));
+            }
+            // Out of time on the surface: name the face the mesher was stuck on.
+            FeaError::Mesh(MeshError::Budget { at, .. }) => {
+                let face = at.and_then(|p| face_at(pm, body, &mesh, p));
+                return Failed::Msg(format!(
+                    "FEA could not mesh `{}` inside its {} s budget ({e}){}; check it without `fine: true` first, or round that edge with a larger radius",
+                    pm.name,
+                    g(eff.budget.as_secs_f64()),
+                    face.map(|f| format!(": the mesher was still fitting the facets of `{f}`")).unwrap_or_default()
+                ));
+            }
+            _ => {}
+        }
         let e = e.to_string();
-        if !eff.fine && e.contains("tetrahedra") {
+        Failed::Msg(if !eff.fine && e.contains("tetrahedra") {
             format!("FEA would need more than {} tetrahedra (the part is thin for its size), past what solves in the build's budget; ask for it with `fine: true` on the check ({e})", crate::digest::thousands(BUILD_MAX_TETS as f64))
         } else {
             format!("FEA could not run: {e}")
-        }
+        })
     })?;
     let pv = |p: [f64; 3]| v3(p[0], p[1], p[2]);
     let (vm, vm_at, sharp) = match r.max_von_mises_away_from_sharp_edges {
         Some(a) if r.singular_peak || a.value < r.max_von_mises.value * 0.999 => (a.value, pv(a.at), Some((r.max_von_mises.value, pv(r.max_von_mises.at)))),
         _ => (r.max_von_mises.value, pv(r.max_von_mises.at), None),
     };
+    // A peak under a point load is its own case: not an edge to round, a load to spread.
+    let mut load_note = None;
+    if let Some(name) = &r.peak_under_point_load {
+        let l = case.loads.iter().find(|l| l.part == pm.name && &l.what == name && !l.spread);
+        let spread = l.and_then(|l| spread_line(pm, body, &mesh, &problem, l));
+        load_note = Some(format!(
+            "the peak is under the point load at {}: FEA spreads a point load over a patch {} in radius (about one element of its first mesh), so the stress there ({} MPa) is set by that patch, not by the part; to judge the stress where the load bears, spread it over the face or pad it rests on{}",
+            super::fmt_pt(l.map(|l| l.point).unwrap_or(vm_at)),
+            r.point_load_radius.map(|r| format!("{} mm", g((r * 10.0).round() / 10.0))).unwrap_or_else(|| "about one element".into()),
+            g(r.max_von_mises.value),
+            spread.unwrap_or_default()
+        ));
+    }
     // The direction of the largest principal stress near the peak, for its strength.
     let vm_dir = r
         .stress_at([vm_at.x, vm_at.y, vm_at.z])
@@ -254,7 +491,8 @@ pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &Sim
     // A point not in the material (a face's middle over a slot or a gap) has no displacement of
     // its own: NaN, so the check answers with the peak and says why, never 0.
     let probes_out = probes.iter().map(|p| (*p, r.displacement_at([p.x, p.y, p.z]).map(pv).unwrap_or(v3(f64::NAN, f64::NAN, f64::NAN)))).collect();
-    let mut notes = r.notes.clone();
+    let mut notes: Vec<String> = r.notes.iter().filter(|n| !n.contains("is under the point load")).cloned().collect();
+    notes.extend(load_note);
     notes.extend(skipped);
     let mut out = FeaOut {
         max_disp: r.max_displacement.value,

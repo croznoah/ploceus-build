@@ -63,7 +63,9 @@ LOADS, SUPPORTS AND STRENGTH (structural boundary conditions, not print supports
   check safety_factor(bracket, case: lean) >= 2
   also buckling, fatigue(p, cycles: N), creep(p, for: 1 year), snap_strain(p.hook),
   hinge_strain(p.f, angle: …), pullout(p.screws), strip_torque, bearing(p.holes, load: …, toward: …)
-  `fine: true` on a check (or `panda build --sim fine`) runs fine FEA.
+  `fine: true` on a check (or `panda build --sim fine`) runs fine FEA: up to 20 s per part and
+  case, each run named on stderr. A load `at` a point is spread over a patch about one element
+  across (the note gives it): the stress right under it is that patch's; `on` a face is exact.
 
   Every build answers with a `structural:` note per loaded, held part and case: deflection, peak
   stress, safety factor, and the tier that answered (a beam, plate or vessel model in ms; FEA,

@@ -849,7 +849,7 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
     if a.fea && let Some(n0) = a.notes.iter().find(|x| x.contains("before converging") && residual(x) > 1e-4) {
         detail += &format!("; {}", n0.trim_start_matches("warning: "));
     }
-    if a.fea && let Some(n0) = a.notes.iter().find(|x| x.starts_with("at a sharp inside edge")) {
+    if a.fea && let Some(n0) = a.notes.iter().find(|x| x.starts_with("at a sharp inside edge") || x.starts_with("the peak is under the point load at")) {
         detail += &format!("; {n0}");
     }
     Ok(Measured { value: v, dim, detail, fix })
