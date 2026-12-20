@@ -45,11 +45,25 @@ pub struct CreepResult {
     pub fails: bool,
     pub warnings: Vec<String>,
     pub assumptions: Vec<String>,
+    /// At or above the heat deflection temperature: the strain figures are not meaningful.
+    pub above_hdt: bool,
     material: &'static str,
 }
 
 impl CreepResult {
     pub fn facts(&self) -> Vec<String> {
+        if self.above_hdt {
+            // No strain or rupture number here: past the HDT the model has none to give.
+            let mut v = vec![format!(
+                "creep ({} at {} MPa at {} °C): sags without limit, {} °C is at or above its heat deflection temperature",
+                self.material,
+                g(self.stress),
+                g(self.temperature),
+                g(self.temperature)
+            )];
+            v.extend(self.warnings.iter().map(|w| format!("warning: {w}")));
+            return v;
+        }
         let mut v = vec![format!(
             "creep ({} at {} MPa for {} at {} °C): strain grows from {}% to {}% ({}× the elastic strain, so deflections grow {}×), creep modulus {} MPa; rupture after about {}",
             self.material,
@@ -158,7 +172,8 @@ fn core(
     let rupture = rupture_hours(m, stress, uts, temp);
     let mut warnings = Vec::new();
     let mut fails = false;
-    if temp >= m.hdt {
+    let above_hdt = temp >= m.hdt;
+    if above_hdt {
         fails = true;
         warnings.push(format!(
             "{} °C is at or above {}'s heat deflection temperature ({} °C): a loaded part sags without limit; use a material with a higher HDT",
@@ -169,7 +184,7 @@ fn core(
     } else if temp >= m.glass_transition - 10.0 && m.glass_transition > T_REF {
         warnings.push(format!("{} °C is within 10 °C of the glass transition ({} °C): creep figures are rough", g(temp), g(m.glass_transition)));
     }
-    if rupture < hours {
+    if rupture < hours && !above_hdt {
         fails = true;
         warnings.push(format!(
             "creep rupture after about {} under {} MPa, before the {} asked: lower the stress below {} MPa",
@@ -179,12 +194,20 @@ fn core(
             g(stress_for_rupture(m, uts, hours, temp))
         ));
     }
-    if total > 0.5 * elong {
+    if total > 0.5 * elong && !above_hdt {
         fails = true;
+        // Strain rises steadily with stress, so bisect for the stress that keeps it at half the
+        // elongation over the same time.
+        let (mut lo, mut hi) = (0.0, stress.abs());
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if mid / e * growth(m, mid, t_eff) <= 0.5 * elong { lo = mid } else { hi = mid }
+        }
         warnings.push(format!(
-            "strain reaches {}%, over half the elongation at break ({}%): expect cracking",
+            "strain reaches {}%, over half the elongation at break ({}%): expect cracking; lower the stress below {} MPa",
             g(total * 100.0),
-            g(elong * 100.0)
+            g(elong * 100.0),
+            g(lo * 0.99)
         ));
     }
     if let Some(n) = orient_note {
@@ -203,6 +226,7 @@ fn core(
         rupture_hours: rupture,
         fails,
         warnings,
+        above_hdt,
         assumptions: vec![
             format!("Findley power-law creep for printed {} (a {}, n {})", m.name, m.creep.a, m.creep.n),
             "constant load, temperature shifted by time-temperature superposition".into(),

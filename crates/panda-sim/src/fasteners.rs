@@ -110,16 +110,27 @@ pub fn snap_fit(arm: &SnapArm, frame: &PrintFrame, arm_dir: Vec3) -> Result<Snap
     }
     let fix = (strain > allowed).then(|| {
         let r = strain / allowed;
+        // Strain goes as thickness / length² at a fixed undercut, so scaling the whole arm
+        // section (root and tip together, keeping the taper) by 1/r brings it to the limit.
+        let thickness = if (arm.tip_thickness - arm.root_thickness).abs() > 1e-9 * arm.root_thickness {
+            format!(
+                "{} mm thick at the root and {} mm at the tip (from {} and {})",
+                g(arm.root_thickness / r * 0.98),
+                g(arm.tip_thickness / r * 0.98),
+                g(arm.root_thickness),
+                g(arm.tip_thickness)
+            )
+        } else {
+            format!("{} mm thick (from {})", g(arm.root_thickness / r * 0.98), g(arm.root_thickness))
+        };
         format!(
-            "root strain {}% is over the {}% {} allows {}: make the arm {} mm long (from {}), or {} mm thick at the root (from {}), or cut the undercut to {} mm (from {})",
+            "root strain {}% is over the {}% {} allows {}: make the arm {} mm long (from {}), or {thickness}, or cut the undercut to {} mm (from {})",
             g(strain * 100.0),
             g(allowed * 100.0),
             m.name,
             if arm.repeated { "repeatedly" } else { "once" },
             g(arm.length * r.sqrt() * 1.02),
             g(arm.length),
-            g(arm.root_thickness / r * 0.98),
-            g(arm.root_thickness),
             g(arm.undercut / r * 0.98),
             g(arm.undercut)
         )
@@ -193,16 +204,59 @@ pub fn living_hinge(frame: &PrintFrame, along: Vec3, thickness: f64, length: f64
     };
     let passes = strain <= allowed && life_ok;
     let fix = (!passes).then(|| {
-        let need_l = thickness * theta / (2.0 * allowed);
+        // The strain the hinge may take: the repeated-strain limit, and when a life was asked,
+        // also the largest strain that still lasts that many folds (bisection on the S-N life).
+        let mut target = allowed;
+        let mut why = format!("allowed {}%", g(allowed * 100.0));
+        if let Some(n) = cycles
+            && !life_ok
+        {
+            let lasts = |e: f64| fatigue_from_strain(frame, along, 0.0, e, MeanStress::Goodman).cycles >= n;
+            let (mut lo, mut hi) = (0.0, strain.min(allowed));
+            for _ in 0..60 {
+                let mid = 0.5 * (lo + hi);
+                if lasts(mid) { lo = mid } else { hi = mid }
+            }
+            if lo < target {
+                target = lo;
+                why = format!("{}% lasts {} folds", g(lo * 100.0), crate::fatigue::cycles_fmt(n));
+            }
+        }
+        // ε = tθ/(2L): length and thickness for the target strain, with a 3 % margin so the
+        // rounded numbers still pass.
+        let need_l = thickness * theta / (2.0 * target) * 1.03;
+        let need_t = 2.0 * target * length / theta * 0.97;
         format!(
-            "hinge strain {}% (allowed {}%): lengthen the bending strip to {} mm or thin it to {} mm",
+            "hinge strain {}% ({why}): lengthen the bending strip to {} mm (from {}) or thin it to {} mm (from {})",
             g(strain * 100.0),
-            g(allowed * 100.0),
             g(need_l.max(length * 1.05)),
-            g((2.0 * allowed * length / theta).min(thickness * 0.95))
+            g(length),
+            g(need_t.min(thickness * 0.95)),
+            g(thickness)
         )
     });
     Ok(HingeResult { strain, allowed_strain: allowed, moment, fatigue, passes, fix })
+}
+
+impl HingeResult {
+    /// Digest lines: strain against the limit, holding moment, life if asked, and the fix.
+    pub fn facts(&self) -> Vec<String> {
+        let mut v = vec![format!(
+            "living hinge: strain {}% when folded (allowed {}% repeated), {} N·mm to hold it folded{}",
+            g(self.strain * 100.0),
+            g(self.allowed_strain * 100.0),
+            g(self.moment),
+            match &self.fatigue {
+                Some(f) => format!(", lasts {}", f.cycles_text()),
+                None => String::new(),
+            }
+        )];
+        if let Some(f) = &self.fix {
+            v.push(format!("fix: {f}"));
+        }
+        v.push("assumes the strip bends to a uniform arc (ε = tθ/2L), linear elastic, folding 0 → angle and back".into());
+        v
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -447,11 +501,16 @@ pub fn bolt_bearing(frame: &PrintFrame, load_dir: Vec3, hole_axis: Vec3, d: f64,
     // Every mode under a factor of 2 gets its own fix, so following all of them passes.
     let mut fixes = Vec::new();
     if bearing < 2.0 * load {
-        fixes.push(format!(
-            "crushes under the bolt: use a ⌀{} mm bolt or make the plate {} mm thick",
-            g(2.0 * load / (t * s_load)),
-            g(2.0 * load / (d * s_load))
-        ));
+        // A thicker plate helps every mode; a bigger bolt only when the edge distance and
+        // width left around it still carry the load.
+        let t_need = 2.0 * load / (d * s_load) * 1.01;
+        let d_need = 2.0 * load / (t * s_load) * 1.01;
+        let bolt_ok = 2.0 * t * (edge - d_need / 2.0) * tau >= 2.0 * load.max(0.0) && (width - d_need) * t * s_load >= 2.0 * load;
+        fixes.push(if bolt_ok {
+            format!("crushes under the bolt: use a ⌀{} mm bolt or make the plate {} mm thick", g(d_need), g(t_need))
+        } else {
+            format!("crushes under the bolt: make the plate {} mm thick (from {})", g(t_need), g(t))
+        });
     }
     if shear_out < 2.0 * load {
         fixes.push(format!(
@@ -465,6 +524,30 @@ pub fn bolt_bearing(frame: &PrintFrame, load_dir: Vec3, hole_axis: Vec3, d: f64,
     }
     let fix = (!fixes.is_empty()).then(|| fixes.join("; "));
     Ok(BearingResult { bearing, shear_out, net_tension: net, capacity, mode, safety, fix })
+}
+
+impl BearingResult {
+    /// Digest lines: the weakest mode and its load, the safety factor, then the fix.
+    pub fn facts(&self) -> Vec<String> {
+        let mode = match self.mode {
+            JointMode::Bearing => "crushing under the bolt (bearing)",
+            JointMode::ShearOut => "tearing out to the edge (shear-out)",
+            JointMode::NetTension => "breaking across the hole (net tension)",
+        };
+        let mut v = vec![format!(
+            "bolted joint: fails first by {mode} at about {} N (bearing {} N, shear-out {} N, net tension {} N), safety factor {}",
+            g(self.capacity),
+            g(self.bearing),
+            g(self.shear_out),
+            g(self.net_tension),
+            g(self.safety)
+        )];
+        if let Some(f) = &self.fix {
+            v.push(format!("fix: {f}"));
+        }
+        v.push("assumes printed strength by direction, bolt snug (no clamp friction), safety factor 2 wanted".into());
+        v
+    }
 }
 
 #[cfg(test)]

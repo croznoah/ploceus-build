@@ -1251,17 +1251,24 @@ pub fn classify(s: &ShapeDescriptor) -> Classification {
         );
     }
     let (lw, lt, wt) = (l / w, l / t, w / t);
-    if lw >= 4.0 && lt >= 4.0 {
-        if let Some(rc) = s.curvature_radius
-            && rc <= 2.0 * l
-        {
-            let note = if rc / w < 5.0 {
-                format!("radius {} mm is under 5× the section depth {} mm, so the inside fibre carries extra stress (curved-beam theory)", g(rc), g(w))
+    // A curved bar (hook, clip, C-spring) fills a box much fatter than its section, so its
+    // slenderness is judged against the section depth (sampled, else the smallest extent),
+    // not against the box.
+    if let Some(rc) = s.curvature_radius
+        && rc > 0.0
+        && rc <= 2.0 * l
+    {
+        let depth = s.section_depths.iter().cloned().filter(|d| *d > 0.0).reduce(f64::max).unwrap_or(t);
+        if l / depth >= 4.0 {
+            let note = if rc / depth < 5.0 {
+                format!("radius {} mm is under 5× the section depth {} mm, so the inside fibre carries extra stress (curved-beam theory)", g(rc), g(depth))
             } else {
-                format!("radius {} mm is over 5× the depth, so curvature barely changes the stress", g(rc))
+                format!("radius {} mm is over 5× the section depth {} mm, so curvature barely changes the stress", g(rc), g(depth))
             };
-            return mk(ModelKind::CurvedBeam, format!("long ({}× its width) and curved: {note}{taper_note}", g(lw)));
+            return mk(ModelKind::CurvedBeam, format!("curved bar {}× longer than its {} mm section: {note}{taper_note}", g(l / depth), g(depth)));
         }
+    }
+    if lw >= 4.0 && lt >= 4.0 {
         return mk(ModelKind::Beam, format!("{} mm long, {}× its width and {}× its thickness: slender beam{taper_note}", g(l), g(lw), g(lt)));
     }
     if lt >= 8.0 && wt >= 8.0 {
