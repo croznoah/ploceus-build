@@ -60,12 +60,14 @@ pub fn run(model: &Model, args: &[String]) -> Result<bool, String> {
                 }
             }
         }
+        // Nothing left to write: say so and go on to the other files (each is checked alone).
         if sp.is_empty() {
-            return Err(format!("{path} not written: no part could be exported"));
+            eprintln!("{path} not written: no part could be exported");
+        } else {
+            let design = model.design.as_ref().map_or("assembly", |d| d.0.as_str());
+            std::fs::File::create(&path).and_then(|mut f| write_step(design, &sp, &mut f)).map_err(|e| format!("cannot write {path}: {e}"))?;
+            println!("wrote {path} (STEP, {} part{})", sp.len(), if sp.len() == 1 { "" } else { "s" });
         }
-        let design = model.design.as_ref().map_or("assembly", |d| d.0.as_str());
-        std::fs::File::create(&path).and_then(|mut f| write_step(design, &sp, &mut f)).map_err(|e| format!("cannot write {path}: {e}"))?;
-        println!("wrote {path} (STEP, {} part{})", sp.len(), if sp.len() == 1 { "" } else { "s" });
     }
     if let Some(path) = three {
         // Finer than the display mesh: what the printer gets.
@@ -87,7 +89,8 @@ pub fn run(model: &Model, args: &[String]) -> Result<bool, String> {
             }
         }
         if tp.is_empty() {
-            return Err(format!("{path} not written: no part could be exported"));
+            eprintln!("{path} not written: no part could be exported");
+            return Ok(true);
         }
         std::fs::File::create(&path).and_then(|mut f| write_3mf(&tp, &mut f)).map_err(|e| format!("cannot write {path}: {e}"))?;
         let tris: usize = tp.iter().map(|p| p.mesh.triangles.len()).sum();
