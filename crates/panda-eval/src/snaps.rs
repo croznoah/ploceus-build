@@ -257,7 +257,13 @@ pub(crate) fn check_latched(ev: &Ev, args: &[Arg]) -> Result<(bool, String), Str
         let fr = true_frame(pa.body.as_ref(), &inst.frame, &h);
         let r = latch(&fr, &h, hold, b);
         if !matches!(r, Latch::Engaged { .. }) && place.len() < 4 {
-            let (which, cut) = if n > 1 { (format!(" copy [{}]", inst.number), format!("window_{}", inst.number)) } else { (String::new(), "window".to_string()) };
+            // A name `pb` does not use yet, so the line can be added as it is.
+            let name = |k: usize| {
+                let base = if k == 1 { "window".to_string() } else { format!("window{k}") };
+                if n > 1 { format!("{base}_{}", inst.number) } else { base }
+            };
+            let cut = (1..).map(name).find(|w| !pb.features.iter().any(|f| f.name == *w)).unwrap_or_default();
+            let which = if n > 1 { format!(" copy [{}]", inst.number) } else { String::new() };
             place.push(where_it_catches(&fr, &h, b, &pb.name, which, &cut));
         }
         let which = if n > 1 { format!(" [{}]", inst.number) } else { String::new() };

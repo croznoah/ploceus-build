@@ -376,15 +376,22 @@ fn cycle_diag(out: &[Joint], tree: &[bool], path: &[String]) -> (usize, Diag) {
     let mut chain: Vec<String> = members[k..].iter().chain(&members[..k]).map(|n| format!("`{n}`")).collect();
     chain.push(format!("`{}`", last.part));
     let parent = last.parent.clone().unwrap_or_default();
+    let part = &last.part;
+    if members.len() == 1 {
+        let d = err("E0575", format!("`{part}` is mounted `on` itself, so it has no place to start from"), last.span)
+            .path(part.clone())
+            .fix(format!("drop `on {part}` from this line (`{part}` then turns on the frame), or mount it `on` the part it rides on"));
+        return (at, d);
+    }
     let d = err(
         "E0575",
         format!("nested joints form a cycle: {} (each mounted `on` the next), so none of them has a place to start from", chain.join(" -> ")),
         last.span,
     )
-    .path(last.part.clone());
+    .path(part.clone());
+    // The loop pattern without repeating this line: the frame line first, this one after it.
     let d = d.fix(format!(
-        "drop `on {parent}` from this line (`{}` then turns on the frame); a part joined to two others keeps its first line in the chain and closes the loop with a second line written after it: `{} hinge +z at {{…}} on {parent}`",
-        last.part, last.part
+        "drop `on {parent}` from this line (`{part}` then turns on the frame); if `{part}` is joined both to the frame and to `{parent}` (a closed loop), write its frame line (no `on`) first and keep this line after it: a part's second line closes the loop"
     ));
     (at, d)
 }

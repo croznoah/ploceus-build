@@ -203,7 +203,7 @@ fn free_run_w(m: &Solid, p: &Pose, obs: &[&Solid], d: Vec3, work: &AtomicU64) ->
     for o in obs {
         let obox = (o.lo, o.hi);
         // An endless reference: around it, the part slides along it no further than its
-        // modelled end, so it never comes off that end.
+        // modelled end, so it never comes off that end (and is never out that way).
         if let Some(t) = endless_end(o, mbox, d)
             && t < best.t
         {
@@ -634,8 +634,10 @@ fn plan_with(m: &Solid, obs: &[&Solid], depth: usize, work: &AtomicU64, limit: f
 const AXES: [&str; 3] = ["x", "y", "z"];
 
 /// For an endless reference `o`: how far the box `mbox` can move along `d` (with a part along
-/// its axis) while around `o` (overlapping it across its axis): not at all, as it never comes
-/// off the end; none when it is not around it.
+/// its axis) while around `o` (overlapping it across its axis): to where its leading face meets
+/// the modelled end, as the reference is the same all along (so the part may slide along it to
+/// get past something else) but never comes off that end; none when it is not around it, or
+/// leaves it sideways first.
 fn endless_end(o: &Solid, mbox: (Vec3, Vec3), d: Vec3) -> Option<f64> {
     let a = o.endless?;
     if d[a].abs() < 1e-9 {
@@ -656,9 +658,10 @@ fn endless_end(o: &Solid, mbox: (Vec3, Vec3), d: Vec3) -> Option<f64> {
         };
         side = side.min(t);
     }
-    // Along it nothing changes (it is the same all the way along), so the search does not
-    // slide that way: only a move that leaves it sideways goes anywhere.
-    (side > 1e-6).then_some(0.0)
+    // Along it: up to the modelled end (none at all when already past it that way).
+    let end = if d[a] > 0.0 { (o.hi[a] - mbox.1[a]) / d[a] } else { (o.lo[a] - mbox.0[a]) / d[a] };
+    let end = end.max(0.0);
+    (side > end + 1e-6).then_some(end)
 }
 
 /// The pose after a move.
@@ -683,7 +686,9 @@ fn off_the_end(m: &Solid, obs: &[&Solid], path: &[Move], refs: &[&PartModel]) ->
             let now = m.posed_box(&next);
             for o in obs.iter().filter(|o| o.endless.is_none() && refs.iter().any(|r| r.name == o.name && (r.reference || r.fixed))) {
                 let along = o.axes.iter().any(|(_, ax)| ax.try_normalized().is_some_and(|ax| ax[a].abs() > 1.0 - 1e-6));
-                let around = (0..3).filter(|&k| k != a).all(|k| before.0[k] < o.hi[k] - 1e-6 && before.1[k] > o.lo[k] + 1e-6) && before.0[a] < o.hi[a] && before.1[a] > o.lo[a];
+                // Around it: across the axis the part spans the reference (a ring on a rod, a
+                // comb on a bundle), not a part inside it (a clip in a short sleeve).
+                let around = (0..3).filter(|&k| k != a).all(|k| before.0[k] <= o.lo[k] + 0.5 && before.1[k] >= o.hi[k] - 0.5) && before.0[a] < o.hi[a] && before.1[a] > o.lo[a];
                 let past = if d[a] > 0.0 { now.0[a] >= o.hi[a] - 1e-3 } else { now.1[a] <= o.lo[a] + 1e-3 };
                 if along && around && past {
                     return Some((o.name.clone(), o.hi[a] - o.lo[a], a));

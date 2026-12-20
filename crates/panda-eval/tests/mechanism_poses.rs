@@ -65,6 +65,28 @@ fn a_cycle_of_first_lines_names_the_chain_at_its_line_with_a_fix_that_builds() {
 }
 
 #[test]
+fn a_two_part_cycle_and_a_part_on_itself_get_fixes_that_do_not_repeat_the_line() {
+    // Each mounted on the other, and one on itself: the fix does not offer the same line back.
+    let lines = "  crank hinge +z at {x: 0, y: 0} range [0, 60] on coupler\n  coupler hinge +z at {x: 0, y: 15} on crank\n  rocker hinge +z at {x: 40, y: 0} on rocker\n";
+    let src = four_bar(lines, "");
+    let m = verified(&src);
+    let e: Vec<&panda_lang::Diag> = m.diags.iter().filter(|d| d.code == "E0575").collect();
+    assert_eq!(e.len(), 2, "{:#?}", msgs(&m));
+    for d in e {
+        let line = &src[d.span.start as usize..d.span.end as usize];
+        let fix = d.fix.clone().unwrap();
+        assert!(fix.starts_with("drop `on ") && fix.contains("(tried: it builds)"), "{fix}");
+        assert!(!fix.contains(line) && !fix.contains("{…}"), "{line}: {fix}");
+        if line.starts_with("rocker") {
+            assert!(d.message.contains("`rocker` is mounted `on` itself"), "{}", d.message);
+        } else {
+            assert!(d.message.contains("`coupler` -> `crank` -> `coupler`"), "{}", d.message);
+            assert!(fix.contains("write its frame line (no `on`) first"), "{fix}");
+        }
+    }
+}
+
+#[test]
 fn a_part_with_a_part_that_does_not_move_is_told_to_delete_the_line() {
     let src = four_bar(TREE, "part pin {\n  b = cylinder(d: 3, h: 5) at {x: 20, y: -14, z: 0}\n}\nassembly {\n  pin     with base\n}\n");
     let m = verified(&src);
@@ -163,6 +185,23 @@ fn assembles_says_when_it_slides_off_the_end_of_a_long_reference() {
 }
 
 #[test]
+fn an_endless_reference_lets_the_part_slide_along_it_to_get_past_something_else() {
+    // An open clip on an endless pole, down in a short sleeve: it slides up the pole out of
+    // the sleeve, then off the pole sideways through its mouth. The sleeve is not the pole:
+    // the clip sits inside it, so going past its end is not a hint to mark it endless.
+    let src = "part pole reference endless: z {\n  r = cylinder(d: 6, h: 80) at {x: 0, y: 0, z: -40}\n}\npart sleeve fixed {\n  s = cylinder(d: 26, h: 20) at {x: 0, y: 0, z: -10}\n  bore = cut cylinder(d: 17, h: 22) at {x: 0, y: 0, z: -11}\n}\npart clip {\n  c = cylinder(d: 14, h: 6) at {x: 0, y: 0, z: 0}\n  hole = cut cylinder(d: 6.6, h: 8) at {x: 0, y: 0, z: -1}\n  mouth = cut box(x: 8, y: 6.2, z: 10) at {x: 5, y: 0, z: -2}\n}\ncheck assembles(clip)\n";
+    let m = evaluate(src);
+    let c = check(&m, "assembles(clip)");
+    assert_eq!(c.pass, Some(true), "{}", c.detail);
+    assert!(c.detail.contains("toward -z") && c.detail.contains("in from -x"), "{}", c.detail);
+    assert!(!c.detail.contains("past the end"), "{}", c.detail);
+    // It still never comes off the pole's end: with the mouth closed it cannot go on.
+    let m = evaluate(&src.replace("  mouth = cut box(x: 8, y: 6.2, z: 10) at {x: 5, y: 0, z: -2}\n", ""));
+    let c = check(&m, "assembles(clip)");
+    assert_ne!(c.pass, Some(true), "{}", c.detail);
+}
+
+#[test]
 fn endless_takes_an_axis_and_is_for_reference_parts() {
     let m = verified(&rod_and(RING, false).replace("reference {", "reference endless {"));
     assert!(diag(&m, "E0584").fix.clone().unwrap().contains("endless: y"), "{:#?}", msgs(&m));
@@ -191,6 +230,21 @@ fn a_hook_that_does_not_catch_says_where_the_window_goes_and_that_window_latches
         assert_eq!(m.errors(), 0, "{:#?}", msgs(&m));
         assert_eq!(m.checks[0].pass, Some(true), "{fixed}\n{}", m.checks[0].detail);
     }
+}
+
+#[test]
+fn a_single_hooks_window_line_does_not_reuse_a_name_the_part_has() {
+    // One hook, and the other part already has a `window` (in the wrong place): the printed
+    // line can be added as it is, next to the old one.
+    let src = SNAP.replace("WZ", "7").replace(" mirror y\n}\npart lid", "\n}\npart lid").replace("toward +y mirror y", "toward +y");
+    let m = evaluate(&src);
+    let c = &m.checks[0];
+    assert_eq!(c.pass, Some(false), "{}", c.detail);
+    let cut = c.detail.split('`').find(|t| t.contains("= cut box(")).unwrap_or_else(|| panic!("{}", c.detail)).to_string();
+    assert!(cut.starts_with("window2 = "), "{cut}");
+    let fixed = src.replace("on body.top\n", &format!("on body.top\n  {cut}\n"));
+    let m = evaluate(&fixed);
+    assert_eq!(m.errors(), 0, "{:#?}", msgs(&m));
 }
 
 // ------------------------------------------------------------------ (h) contacts by feature

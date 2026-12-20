@@ -47,5 +47,25 @@ fn pose_solves_the_loop_and_unknown_options_are_refused() {
     // build --look takes the render options.
     let (code, _, err) = run(&dir, &["build", "fb.panda", "--look", "l.png", "--pose", "crank=30", "--view", "top"]);
     assert_eq!(code, 0, "{err}");
+    // `--pose=crank=max` is `--pose crank=max`, and the pose is said in numbers.
+    let (code, out, err) = run(&dir, &["probe", "fb.panda", "-14,0,2", "--pose=crank=max"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("posed crank=360; moved with it:"), "{out}");
+    // Single-dash options and arguments a command does not take are refused, not ignored.
+    let (code, _, err) = run(&dir, &["build", "fb.panda", "-o", "x"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("`panda build` has no option -o") && err.contains("--stl <dir>"), "{err}");
+    let (code, _, err) = run(&dir, &["build", "fb.panda", "out.stl"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("`out.stl` is not an option") && err.contains("--stl <dir>"), "{err}");
+    let (code, _, err) = run(&dir, &["render", "fb.panda", "-o", "v.png"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("second argument"), "{err}");
+    let (code, _, err) = run(&dir, &["render", "fb.panda", "a.png", "b.png"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("`b.png` is not an option") && err.contains("--then"), "{err}");
+    // Option values (a negative angle) and `--then` images are not strays.
+    let (code, _, err) = run(&dir, &["render", "fb.panda", "a.png", "--azimuth", "-30", "--then", "b.png", "--view", "top"]);
+    assert_eq!(code, 0, "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }

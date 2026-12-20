@@ -65,8 +65,9 @@ fn posed_bodies(model: &panda_eval::Model, spec: &str, o: &mut String) -> Result
     let all = panda_eval::loops::read_pose(model, spec).map_err(|e| format!("--pose {spec}: {e}"))?;
     let named = spec.split(',').filter(|i| i.contains('=')).count();
     if all.len() > named {
-        let solved: Vec<String> = all[named..].iter().map(|(k, v)| format!("{k}={}", panda_lang::units::trim((v * 100.0).round() / 100.0))).collect();
-        let _ = writeln!(o, "posed {spec}; moved with it: {}", solved.join(", "));
+        // As numbers (`min` / `max` read as the range's ends).
+        let show = |s: &[(String, f64)]| s.iter().map(|(k, v)| format!("{k}={}", panda_lang::units::trim((v * 100.0).round() / 100.0))).collect::<Vec<_>>().join(", ");
+        let _ = writeln!(o, "posed {}; moved with it: {}", show(&all[..named.min(all.len())]), show(&all[named..]));
     }
     let values: std::collections::HashMap<&str, f64> = all.iter().map(|(k, v)| (k.as_str(), *v)).collect();
     let mut posed: Vec<Option<panda_kernel::Body>> = vec![None; model.parts.len()];
@@ -119,11 +120,88 @@ fn unknown_flag(args: &[String]) -> Option<String> {
     })
 }
 
+/// The options that take a value (the next argument).
+const VALUE_FLAGS: &[&str] = &["--stl", "--step", "--3mf", "--sim", "--set", "--detail", "--budget", "--pose", "--view", "--azimuth", "--elevation", "--section", "--highlight", "--part", "--style", "--max-dim", "--at", "--zoom", "--sheet"];
+
+/// `--pose=crank=30`: the same as `--pose crank=30` (an option of the command's, split at its
+/// first `=`).
+fn split_eq(args: &mut Vec<String>) {
+    let Some((_, allowed)) = args.first().and_then(|c| COMMAND_FLAGS.iter().find(|(k, _)| k == c)) else { return };
+    let mut i = 1;
+    while i < args.len() {
+        if let Some((f, v)) = args[i].split_once('=')
+            && f.starts_with("--")
+            && (allowed.contains(&f) || RENDER_FLAGS.contains(&f))
+        {
+            let (f, v) = (f.to_string(), v.to_string());
+            args[i] = f;
+            args.insert(i + 1, v);
+            i += 1;
+        }
+        i += 1;
+    }
+}
+
+/// An argument that is neither an option, an option's value nor one the command takes in its
+/// place (`panda build a.panda out.stl`, `panda render a.panda -o v.png`): said, not ignored.
+fn stray_arg(args: &[String]) -> Option<String> {
+    let cmd = args.first()?.as_str();
+    let (_, allowed) = COMMAND_FLAGS.iter().find(|(c, _)| *c == cmd)?;
+    // The design file, and for render and drawing the image or drawing written.
+    let mut takes = match cmd {
+        "build" | "inspect" | "verify" | "check" => 1,
+        "render" | "drawing" => 2,
+        _ => return None,
+    };
+    let mut seen = 0;
+    let mut i = 1;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "--then" && (cmd == "render" || args.iter().any(|x| x == "--look")) {
+            // More views from the same build: each names its image.
+            takes += 1;
+        } else if VALUE_FLAGS.contains(&a) {
+            i += 1;
+        } else if a == "--look" {
+            if args.get(i + 1).is_some_and(|n| !n.starts_with("--") && n.ends_with(".png")) {
+                i += 1;
+            }
+        } else if a.starts_with("--") {
+        } else if a.len() > 1 && a.starts_with('-') && a[1..].starts_with(|c: char| c.is_ascii_alphabetic()) {
+            let hint = match (cmd, a) {
+                ("render" | "drawing", "-o") => format!(" (the file written is the second argument: `panda {cmd} <file.panda> <out>`)"),
+                (_, "-o") => " (files are written with --stl <dir>, --step <out.step>, --3mf <out.3mf>, --look <out.png>)".to_string(),
+                _ => panda_lang::diag::suggest(&format!("-{a}"), allowed.iter().copied()).map(|s| format!(" (did you mean {s}?)")).unwrap_or_default(),
+            };
+            return Some(format!("`panda {cmd}` has no option {a}{hint}: its options are {}", allowed.join(" ")));
+        } else {
+            seen += 1;
+            if seen > takes {
+                let hint = match a.rsplit('.').next().unwrap_or("") {
+                    _ if cmd == "render" => " (more views from the same build: `--then <out2.png> [options]`)".to_string(),
+                    _ if takes == 2 => String::new(),
+                    "stl" => " (STL files: `--stl <dir>`)".to_string(),
+                    "step" | "stp" => format!(" (STEP: `--step {a}`)"),
+                    "3mf" => format!(" (3MF: `--3mf {a}`)"),
+                    "png" => format!(" (build and draw the views: `--look {a}`)"),
+                    "panda" => " (one design per call)".to_string(),
+                    _ => String::new(),
+                };
+                let what = if takes == 2 { "the design and the file it writes" } else { "one design file" };
+                return Some(format!("`panda {cmd}` takes {what}: `{a}` is not an option or an option's value{hint}"));
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
 /// One command, its output written to `out` (stdout) and `err` (stderr). The MCP server
 /// calls this in its own process, so the rebuild cache carries over from build to build.
 pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
     use std::fmt::Write;
-    if let Some(e) = unknown_flag(&args) {
+    split_eq(&mut args);
+    if let Some(e) = unknown_flag(&args).or_else(|| stray_arg(&args)) {
         let _ = writeln!(ew, "{e}");
         return ExitCode::from(2);
     }
