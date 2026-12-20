@@ -30,15 +30,30 @@ fn a_field_of_a_number_says_what_to_change() {
 /// there is no earlier round to reorder.
 #[test]
 fn a_blend_not_built_yet_has_a_fix() {
-    // The corpus design that showed it: a chamfer around a tab whose outline meets a round.
-    // (A multi-file design: its assembly is `design.panda`, the box in `parts/box.panda`.)
-    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/runs/fi4/x-split-edit"));
-    let src = std::fs::read_to_string(dir.join("design.panda")).expect("the corpus design is there");
-    let m = panda_eval::evaluate_in(&src, Some(dir));
+    // A chamfer round a tab whose edges end on a lofted (spline) side: the end is not cut by
+    // a spline face yet. (The corpus design that first showed it, fi4's chamfer ending in a
+    // round, builds now: `chamfer_ending_in_a_round_builds` below.)
+    let src = "part p {\n  body = loft(circle(d: 40), circle(d: 30), circle(d: 38), at: [0, 30, 50])\n  tab = add box(6, 30, h: 8) at {x: 0, y: -25, z: 20}\n  ch = chamfer edges(tab.top, tab) 1\n}\n";
+    let m = evaluate(src);
     let e = m.diags.iter().filter(|d| d.code == "E0904").collect::<Vec<_>>();
     assert!(!e.is_empty(), "the design still meets E0904 (if the kernel now builds it, move this test to another case): {:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
     for d in e {
         assert!(d.fix.as_deref().is_some_and(|f| f.contains("outside")), "{}: {:?}", d.message, d.fix);
+    }
+}
+
+/// The corpus design above used to meet E0904: a chamfer round a tab whose outline runs into
+/// a hole's bore. Its edges now end on the bore, cut by it.
+#[test]
+fn chamfer_ending_in_a_round_builds() {
+    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/runs/fi4/x-split-edit"));
+    let src = std::fs::read_to_string(dir.join("design.panda")).expect("the corpus design is there");
+    let m = panda_eval::evaluate_in(&src, Some(dir));
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
+    for p in &m.parts {
+        if let Some(b) = &p.body {
+            assert!(panda_kernel::check(b).problems.is_empty(), "{}: {:?}", p.name, panda_kernel::check(b).problems);
+        }
     }
 }
 

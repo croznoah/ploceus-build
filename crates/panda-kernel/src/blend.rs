@@ -116,7 +116,10 @@ pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
 /// (`blend_end`).
 pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     let first = blend_sized_once(b, edges, kind, size, feature);
-    if crate::blend_end::on() || std::env::var_os("PANDA_NO_END_ON_FACE").is_some() || first.as_ref().is_ok_and(|o| crate::junction::wrong(b, o).is_none()) || !ends_on_walls(b, edges, size) {
+    // Ending on faces cannot widen a gap too narrow for the blend, and gets no time a budget
+    // has already spent.
+    let hopeless = first.as_ref().is_err_and(|e| e.message.contains("zero thickness") || e.message.contains("stopped after")) || crate::budget::over("ending blends on faces");
+    if crate::blend_end::on() || hopeless || first.as_ref().is_ok_and(|o| crate::junction::wrong(b, o).is_none()) || !ends_on_walls(b, edges, size) {
         return first;
     }
     let again = crate::blend_end::with(|| blend_sized_once(b, edges, kind, size, feature));
@@ -1196,7 +1199,6 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
             let Some((q, o)) = best else { continue };
             let m = (p + q) * 0.5;
             let message = format!("the result would have zero thickness along an edge near ({:.3}, {:.3}, {:.3})", m.x, m.y, m.z);
-            if std::env::var_os("PANDA_DEBUG_ROUND").is_some() { eprintln!("  DBG zero: face {tag} e {:?} o {:?}", (ed.curve.eval(ed.t0), ed.curve.eval(ed.t1)), (b.edges[o.ix()].curve.eval(b.edges[o.ix()].t0), b.edges[o.ix()].curve.eval(b.edges[o.ix()].t1))); }
             if first.is_none() {
                 // How far each blend reaches into the face per mm of its size: the largest
                 // size whose two reaches still leave some of the face.
