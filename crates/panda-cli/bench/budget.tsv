@@ -14,6 +14,9 @@ agent-eval/refs/sensor_box_start.panda	16.9992	107.2
 agent-eval/refs/shelf.panda	1.6107	10.2
 agent-eval/refs/standoff.panda	1.1135	7.0
 agent-eval/refs/tower.panda	3.2744	20.7
+examples/cantilever_hook.panda	0.7953	5.9
+examples/clamped_plate.panda	0.9980	7.7
+examples/column.panda	0.2562	2.1
 examples/designs/arc.panda	1.4560	9.2
 examples/designs/bridge.panda	19.4495	122.7
 examples/designs/fin.panda	12.4822	79.5
@@ -34,5 +37,6 @@ examples/loaded_bracket.panda	5.7685	36.5
 examples/pcb_enclosure.panda	77.6171	489.7
 examples/pcb_enclosure/enclosure.panda	79.6595	502.6
 examples/pegboard_hook.panda	107.6250	679.0
+examples/pressure_tube.panda	2.8951	21.8
 examples/sensor_box.panda	16.9941	107.2
 examples/wall_shelf.panda	48.3959	305.3
