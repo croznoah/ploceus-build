@@ -400,10 +400,16 @@ pub fn check_case(c: &Case) -> Outcome {
     let run = || -> Result<Option<String>, String> {
         let (va, vb) = (mass_props(&c.a).volume, mass_props(&c.b).volume);
         let mut v = [0.0; 3];
+        // Every operation runs even after one is refused: a refused union must not hide an
+        // invalid intersection.
+        let mut refused = None;
         for (k, op) in [BoolOp::Union, BoolOp::Intersect, BoolOp::Subtract].into_iter().enumerate() {
             match op_vol(&c.a, &c.b, op)? {
                 Ok(x) => v[k] = x,
-                Err(why) => return Ok(Some(why)),
+                Err(why) => {
+                    refused.get_or_insert(why);
+                    continue;
+                }
             }
             if let Some((ta, tb)) = &c.twin
                 && let Ok(Ok(want)) = op_vol(ta, tb, op)
@@ -411,6 +417,9 @@ pub fn check_case(c: &Case) -> Outcome {
             {
                 return Err(format!("{op:?}: spline {:.9} vs analytic {want:.9}", v[k]));
             }
+        }
+        if refused.is_some() {
+            return Ok(refused);
         }
         let [u, i, s] = v;
         let tol = 1e-6 * (va + vb);

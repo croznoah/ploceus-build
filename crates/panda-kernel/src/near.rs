@@ -93,9 +93,17 @@ fn face_box(b: &Body, f: FaceId) -> (Vec3, Vec3) {
 pub fn nearly_touching(a: &Body, b: &Body) -> Option<(FaceId, FaceId, f64)> {
     let boxes = |x: &Body| (0..x.faces.len() as u32).map(|i| face_box(x, FaceId(i))).collect::<Vec<_>>();
     let (ba, bb) = (boxes(a), boxes(b));
+    // Only faces reaching the other body's box can touch it.
+    let whole = |bx: &[(Vec3, Vec3)]| bx.iter().fold((Vec3 { x: f64::INFINITY, y: f64::INFINITY, z: f64::INFINITY }, Vec3 { x: -f64::INFINITY, y: -f64::INFINITY, z: -f64::INFINITY }), |acc, x| (acc.0.min(x.0), acc.1.max(x.1)));
+    let meets = |p: &(Vec3, Vec3), q: &(Vec3, Vec3)| p.0.x <= q.1.x && q.0.x <= p.1.x && p.0.y <= q.1.y && q.0.y <= p.1.y && p.0.z <= q.1.z && q.0.z <= p.1.z;
+    let (wa, wb) = (whole(&ba), whole(&bb));
+    let near_a: Vec<usize> = (0..ba.len()).filter(|&i| meets(&ba[i], &wb)).collect();
+    let near_b: Vec<usize> = (0..bb.len()).filter(|&j| meets(&bb[j], &wa)).collect();
     let mut best: Option<(FaceId, FaceId, f64)> = None;
-    for (i, pa) in ba.iter().enumerate() {
-        for (j, pb) in bb.iter().enumerate() {
+    for &i in &near_a {
+        let pa = &ba[i];
+        for &j in &near_b {
+            let pb = &bb[j];
             let meet = pa.0.x <= pb.1.x && pb.0.x <= pa.1.x && pa.0.y <= pb.1.y && pb.0.y <= pa.1.y && pa.0.z <= pb.1.z && pb.0.z <= pa.1.z;
             if !meet {
                 continue;
@@ -112,19 +120,93 @@ pub fn nearly_touching(a: &Body, b: &Body) -> Option<(FaceId, FaceId, f64)> {
 }
 
 
-/// The refusal for a boolean that failed between nearly touching faces, if that is what
-/// happened.
+/// How far a straight edge (through `o` along unit `d`) passes from a surface it nearly
+/// grazes: a cylinder parallel to it, a ball, or a plane parallel to it. None when it
+/// crosses or is far off.
+fn line_gap(o: Vec3, d: Vec3, s: &Surface) -> Option<f64> {
+    let off_line = |p: Vec3| {
+        let v = p - o;
+        (v - d * v.dot(d)).length()
+    };
+    let g = match s {
+        Surface::Cylinder { frame, radius } => {
+            if frame.z.cross(d).length() > 1e-9 {
+                return None;
+            }
+            (off_line(frame.origin) - radius).abs()
+        }
+        Surface::Sphere { frame, radius } => (off_line(frame.origin) - radius).abs(),
+        Surface::Plane { frame } => {
+            if frame.z.dot(d).abs() > 1e-9 {
+                return None;
+            }
+            (o - frame.origin).dot(frame.z).abs()
+        }
+        _ => return None,
+    };
+    (LO..=HI).contains(&g).then_some(g)
+}
+
+/// The closest straight edge of `x` that nearly grazes a face of `y` (a cylinder lying a
+/// hair off a block's edge): (edge's faces, face of y, gap).
+fn grazing_edge(x: &Body, y: &Body) -> Option<(String, FaceId, f64)> {
+    let mut best: Option<(String, FaceId, f64)> = None;
+    for (ei, e) in x.edges.iter().enumerate() {
+        let panda_geom::Curve::Line { origin, dir } = &e.curve else { continue };
+        let (p, q) = (e.curve.eval(e.t0), e.curve.eval(e.t1));
+        let pad = Vec3 { x: HI, y: HI, z: HI };
+        let (lo, hi) = (p.min(q) - pad, p.max(q) + pad);
+        for j in 0..y.faces.len() as u32 {
+            let f = FaceId(j);
+            let (flo, fhi) = face_box(y, f);
+            let meet = lo.x <= fhi.x && flo.x <= hi.x && lo.y <= fhi.y && flo.y <= hi.y && lo.z <= fhi.z && flo.z <= hi.z;
+            if !meet {
+                continue;
+            }
+            if let Some(g) = line_gap(*origin, *dir, y.surface_of(f))
+                && best.as_ref().is_none_or(|b| g < b.2)
+            {
+                let names: Vec<String> = x.edge_faces(crate::topo::EdgeId(ei as u32)).iter().map(|&f| x.faces[f.ix()].tag.to_string()).collect();
+                best = Some((format!("the edge between {}", names.join(" and ")), f, g));
+            }
+        }
+    }
+    best
+}
+
+/// The refusal for a boolean that failed between nearly touching faces, or an edge nearly
+/// grazing a face, if that is what happened.
 pub fn refusal(a: &Body, b: &Body) -> Option<KernelError> {
-    let (fa, fb, g) = nearly_touching(a, b)?;
+    let resolves = format!("too close to tell from touching (the kernel resolves {:.0e} mm)", tol::LINEAR);
+    if let Some((fa, fb, g)) = nearly_touching(a, b) {
+        return Some(
+            KernelError::new(format!("the shapes nearly touch: {} and {} are {g:.1e} mm apart, {resolves}", a.faces[fa.ix()].tag, b.faces[fb.ix()].tag))
+                .hint("make the two faces meet exactly (same size or position), or leave at least 0.01 mm between them"),
+        );
+    }
+    let ea = grazing_edge(a, b).map(|(e, f, g)| (e, b.faces[f.ix()].tag.to_string(), g));
+    let eb = grazing_edge(b, a).map(|(e, f, g)| (e, a.faces[f.ix()].tag.to_string(), g));
+    let (edge, face, g) = match (ea, eb) {
+        (Some(x), Some(y)) => if x.2 <= y.2 { x } else { y },
+        (Some(x), None) | (None, Some(x)) => x,
+        (None, None) => return None,
+    };
     Some(
-        KernelError::new(format!(
-            "the shapes nearly touch: {} and {} are {g:.1e} mm apart, too close to tell from touching (the kernel resolves {:.0e} mm)",
-            a.faces[fa.ix()].tag,
-            b.faces[fb.ix()].tag,
-            tol::LINEAR
-        ))
-        .hint("make the two faces meet exactly (same size or position), or leave at least 0.01 mm between them"),
+        KernelError::new(format!("the shapes nearly touch: {edge} is {g:.1e} mm from {face}, {resolves}"))
+            .hint("move the face onto the edge exactly, or clear it (or cut into it) by at least 0.01 mm"),
     )
+}
+
+/// A boolean result between shapes that nearly touch which came out inside out (a lens a
+/// hair thick, built with its faces' orientation flipped by round-off): the refusal for
+/// it. Only looked at when the operands nearly touch, so the volume is not computed for
+/// ordinary booleans.
+pub fn inside_out(a: &Body, b: &Body, r: &Body) -> Option<KernelError> {
+    nearly_touching(a, b)?;
+    if crate::mass_props(r).volume > 0.0 {
+        return None;
+    }
+    refusal(a, b)
 }
 
 /// Two edges of one loop with the same two ends that stay within this of each other (mm)
@@ -193,5 +275,10 @@ mod tests {
         let ball = Surface::Sphere { frame: Frame::WORLD.offset(v3(0.0, 0.0, 13.00003)), radius: 3.0 };
         let top = Surface::Plane { frame: Frame::WORLD.offset(v3(0.0, 0.0, 10.0)) };
         assert!((near_gap(&ball, &top).unwrap() - 3e-5).abs() < 1e-9);
+        // A straight edge grazing a cylinder parallel to it, 1e-5 inside.
+        let side = cyl(v3(0.0, 0.0, 0.0), 3.0);
+        assert!((line_gap(v3(2.99999, 0.0, 0.0), Vec3::Z, &side).unwrap() - 1e-5).abs() < 1e-12);
+        assert!(line_gap(v3(2.0, 0.0, 0.0), Vec3::Z, &side).is_none());
+        assert!(line_gap(v3(2.99999, 0.0, 0.0), Vec3::X, &side).is_none());
     }
 }

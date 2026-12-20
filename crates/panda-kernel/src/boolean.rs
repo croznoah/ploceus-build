@@ -32,7 +32,11 @@ pub enum BoolOp {
 }
 
 pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
-    Fuse::new(a, b)?.run(op).map_err(|e| near_touch_or(e, a, b))
+    let r = Fuse::new(a, b)?.run(op).map_err(|e| near_touch_or(e, a, b))?;
+    match crate::near::inside_out(a, b, &r) {
+        Some(e) => Err(e),
+        None => Ok(r),
+    }
 }
 
 /// A kernel failure between faces a hair apart is reported as that (`near::refusal`).

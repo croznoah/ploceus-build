@@ -4,11 +4,13 @@
 //!     cargo run --release -p panda-kernel --example fuzz_nightly -- [--ops 100000]
 //!         [--seed 0x1234] [--families pairs,round,loft,near,splines,loftloft]
 //!         [--threads N] [--timeout 30] [--out failures.txt]
+//!     cargo run --release -p panda-kernel --example fuzz_nightly -- --seed 0x1234 --case loft:17
 //!
 //! Each case runs union, intersect and subtract on one pair of shapes (3 operations); the
 //! operations are shared evenly over the families. A case is made from (family, seed,
-//! index) alone: `PANDA_FUZZ_SEED=<seed> PANDA_FUZZ_CASE=<index>` replays it through the
-//! family's test, and the shapes printed for a failure paste straight into
+//! index) alone: `--seed <seed> --case <family>:<index>` replays one (for near, splines and
+//! loftloft also `PANDA_FUZZ_SEED=<seed> PANDA_FUZZ_CASE=<index>` through their test in
+//! `fuzz_families.rs`), and the shapes printed for a failure paste straight into
 //! `tests/fuzz_regressions.rs`, where every case that once failed is kept. The run seed
 //! defaults to the date (a new set of cases each night). Exit status 1 when anything
 //! failed, crashed or hung.
@@ -68,6 +70,21 @@ fn main() {
     let timeout = Duration::from_secs_f64(arg(&args, "--timeout").unwrap_or(30.0));
     let out: Option<String> = args.iter().position(|a| a == "--out").and_then(|i| args.get(i + 1)).cloned();
     let per_family = (ops / 3 / families.len() as u64).max(1);
+
+    // One case, replayed: its shapes and what each operation gave.
+    if let Some(spec) = args.iter().position(|a| a == "--case").and_then(|i| args.get(i + 1)) {
+        let (f, i) = spec.split_once(':').expect("--case <family>:<index>");
+        let family = Family::parse(f).unwrap_or_else(|| panic!("unknown family {f}"));
+        let index: u64 = i.parse().expect("case index");
+        let Some(c) = make_case(family, seed, index) else {
+            println!("{f} {seed:#x} {index}: an operand does not build (skipped)");
+            return;
+        };
+        println!("{f} {seed:#x} {index}: {}", c.what);
+        let outcome = check_case(&c);
+        println!("{outcome:?}");
+        std::process::exit(if matches!(outcome, Outcome::Failed(_)) { 1 } else { 0 });
+    }
 
     // Panics are reported per case, not printed as they happen.
     let panic_msg: Arc<Mutex<std::collections::HashMap<std::thread::ThreadId, String>>> = Arc::default();
