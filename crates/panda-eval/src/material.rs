@@ -12,36 +12,49 @@ pub struct Material {
     pub density: f64,
     /// Spellings a design may use (compared without case, spaces, `-`, `_` or `+`).
     pub aliases: &'static [&'static str],
+    /// More spellings, besides the printed-material table's own.
+    pub more: &'static [&'static str],
+    /// Its row in the printed-material table (`panda_sim::material`), for a material printed
+    /// parts are made of: strength along and across the layers, S-N curve, creep. This is the
+    /// one table: the density above is that row's.
+    pub printed: Option<&'static panda_sim::material::PrintedMaterial>,
 }
 
-pub const MATERIALS: &[Material] = &[
-    Material { name: "PLA", density: 1.24, aliases: &["pla", "plaplus", "pla+"] },
-    Material { name: "PETG", density: 1.27, aliases: &["petg", "pet"] },
-    Material { name: "ABS", density: 1.04, aliases: &["abs"] },
-    Material { name: "ASA", density: 1.07, aliases: &["asa"] },
-    Material { name: "HIPS", density: 1.04, aliases: &["hips"] },
-    Material { name: "TPU", density: 1.21, aliases: &["tpu", "flex", "tpe"] },
-    Material { name: "Nylon PA12", density: 1.01, aliases: &["pa12", "nylon12", "nylon"] },
-    Material { name: "Nylon PA6", density: 1.14, aliases: &["pa6", "pa", "nylon6", "pa66", "nylon66"] },
-    Material { name: "Polycarbonate", density: 1.20, aliases: &["pc", "polycarbonate"] },
-    Material { name: "Polypropylene", density: 0.90, aliases: &["pp", "polypropylene"] },
-    Material { name: "HDPE", density: 0.95, aliases: &["hdpe", "pe", "polyethylene"] },
-    Material { name: "Acetal (POM)", density: 1.41, aliases: &["pom", "acetal", "delrin"] },
-    Material { name: "PEEK", density: 1.30, aliases: &["peek"] },
-    Material { name: "Acrylic (PMMA)", density: 1.18, aliases: &["acrylic", "pmma", "perspex", "plexiglass"] },
-    Material { name: "Photopolymer resin", density: 1.15, aliases: &["resin", "sla", "photopolymer", "standardresin"] },
-    Material { name: "Aluminium 6061", density: 2.70, aliases: &["aluminium", "aluminum", "al", "al6061", "aluminium6061", "aluminum6061", "alu", "6061"] },
-    Material { name: "Aluminium 7075", density: 2.81, aliases: &["al7075", "aluminium7075", "aluminum7075", "7075"] },
-    Material { name: "Steel", density: 7.85, aliases: &["steel", "mildsteel", "carbonsteel", "s235", "s355", "1018", "1045"] },
-    Material { name: "Stainless 304", density: 8.00, aliases: &["stainless", "stainlesssteel", "ss", "ss304", "304", "stainless304", "inox"] },
-    Material { name: "Stainless 316", density: 8.00, aliases: &["ss316", "316", "stainless316"] },
-    Material { name: "Brass", density: 8.50, aliases: &["brass", "c360"] },
-    Material { name: "Copper", density: 8.96, aliases: &["copper", "cu"] },
-    Material { name: "Titanium Ti-6Al-4V", density: 4.43, aliases: &["titanium", "ti", "ti64", "ti6al4v"] },
-    Material { name: "Birch plywood", density: 0.68, aliases: &["plywood", "ply", "birchplywood"] },
-    Material { name: "MDF", density: 0.75, aliases: &["mdf"] },
-    Material { name: "Pine", density: 0.50, aliases: &["wood", "pine", "softwood"] },
+/// Spellings this crate accepts for printed materials beyond the table's own.
+const MORE: &[(&str, &[&str])] = &[("TPU", &["flex", "tpe"])];
+
+/// Materials that are not in the printed-material table (no layer data): their density only.
+const OTHERS: &[(&str, f64, &[&str])] = &[
+    ("HIPS", 1.04, &["hips"]),
+    ("Polycarbonate", 1.20, &["pc", "polycarbonate"]),
+    ("Polypropylene", 0.90, &["pp", "polypropylene"]),
+    ("HDPE", 0.95, &["hdpe", "pe", "polyethylene"]),
+    ("Acetal (POM)", 1.41, &["pom", "acetal", "delrin"]),
+    ("PEEK", 1.30, &["peek"]),
+    ("Acrylic (PMMA)", 1.18, &["acrylic", "pmma", "perspex", "plexiglass"]),
+    ("Photopolymer resin", 1.15, &["resin", "sla", "photopolymer", "standardresin"]),
+    ("Aluminium 6061", 2.70, &["aluminium", "aluminum", "al", "al6061", "aluminium6061", "aluminum6061", "alu", "6061"]),
+    ("Aluminium 7075", 2.81, &["al7075", "aluminium7075", "aluminum7075", "7075"]),
+    ("Steel", 7.85, &["steel", "mildsteel", "carbonsteel", "s235", "s355", "1018", "1045"]),
+    ("Stainless 304", 8.00, &["stainless", "stainlesssteel", "ss", "ss304", "304", "stainless304", "inox"]),
+    ("Stainless 316", 8.00, &["ss316", "316", "stainless316"]),
+    ("Brass", 8.50, &["brass", "c360"]),
+    ("Copper", 8.96, &["copper", "cu"]),
+    ("Titanium Ti-6Al-4V", 4.43, &["titanium", "ti", "ti64", "ti6al4v"]),
+    ("Birch plywood", 0.68, &["plywood", "ply", "birchplywood"]),
+    ("MDF", 0.75, &["mdf"]),
+    ("Pine", 0.50, &["wood", "pine", "softwood"]),
 ];
+
+/// Every material: the printed-material table's rows first (in its order), then the others.
+pub static MATERIALS: std::sync::LazyLock<Vec<Material>> = std::sync::LazyLock::new(|| {
+    let mut v: Vec<Material> = panda_sim::material::MATERIALS
+        .iter()
+        .map(|m| Material { name: m.name, density: m.density, aliases: m.aliases, more: MORE.iter().find(|(n, _)| *n == m.name).map_or(&[], |x| x.1), printed: Some(m) })
+        .collect();
+    v.extend(OTHERS.iter().map(|&(name, density, aliases)| Material { name, density, aliases, more: &[], printed: None }));
+    v
+});
 
 fn key(s: &str) -> String {
     s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '+').map(|c| c.to_ascii_lowercase()).collect::<String>().replace('+', "plus")
@@ -50,7 +63,7 @@ fn key(s: &str) -> String {
 /// The material a name stands for, if it is one we know.
 pub fn lookup(name: &str) -> Option<&'static Material> {
     let k = key(name);
-    MATERIALS.iter().find(|m| key(m.name) == k || m.aliases.iter().any(|a| key(a) == k))
+    MATERIALS.iter().find(|m| key(m.name) == k || m.aliases.iter().chain(m.more).any(|a| key(a) == k))
 }
 
 /// The material used for mass when a part names none.
