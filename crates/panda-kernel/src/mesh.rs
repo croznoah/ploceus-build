@@ -569,13 +569,16 @@ fn tessellate_face(
         if vs[0].id == vs[1].id || vs[1].id == vs[2].id || vs[0].id == vs[2].id {
             continue;
         }
-        let consecutive = (0..3).any(|i| {
-            let (x, y, z) = (vs[i].id, vs[(i + 1) % 3].id, vs[(i + 2) % 3].id);
-            (next_on_loop.contains(&(x, y)) && next_on_loop.contains(&(y, z))) || (next_on_loop.contains(&(z, y)) && next_on_loop.contains(&(y, x)))
-        });
+        // (Looked up only for a thin triangle: most are not.)
+        let consecutive = || {
+            (0..3).any(|i| {
+                let (x, y, z) = (vs[i].id, vs[(i + 1) % 3].id, vs[(i + 2) % 3].id);
+                (next_on_loop.contains(&(x, y)) && next_on_loop.contains(&(y, z))) || (next_on_loop.contains(&(z, y)) && next_on_loop.contains(&(y, x)))
+            })
+        };
         // A thin triangle on three consecutive boundary samples: its centroid lies too near
         // the boundary for the inside test, so the boundary's turn decides it below.
-        if area2 <= 1e-12 * span * span || (consecutive && area2 <= 1e-6 * span * span) {
+        if area2 <= 1e-12 * span * span || (area2 <= 1e-6 * span * span && consecutive()) {
             slivers.push(vs);
             continue;
         }
@@ -585,9 +588,9 @@ fn tessellate_face(
         }
         kept.push(vs);
     }
-    // Sides used by the real triangles.
+    // Sides used by the real triangles (needed only to judge slivers).
     let mut used: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
-    for vs in &kept {
+    for vs in if slivers.is_empty() { &kept[..0] } else { &kept[..] } {
         for i in 0..3 {
             let (a, b) = (vs[i].id, vs[(i + 1) % 3].id);
             used.insert((a.min(b), a.max(b)));
