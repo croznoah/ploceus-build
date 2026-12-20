@@ -2197,9 +2197,12 @@ impl Ev {
         for role in roles {
             if !known.contains(&role.as_str()) {
                 let d = Diag::error("E0514", format!("`{}` has no face `{role}`", fs.feature), s);
-                return Err(Fail::D(match role_hint(role, &known) {
-                    Some(x) => d.fix(format!("did you mean `{}.{x}`?", fs.feature)),
-                    None => d.fix(format!("its faces are: {}", known.join(", "))),
+                return Err(Fail::D(match axis_role_hint(role, &fi.instances[0].faces) {
+                    Some((x, dir)) => d.fix(format!("did you mean `{}.{x}`? (it faces {dir})", fs.feature)),
+                    None => match role_hint(role, &known) {
+                        Some(x) => d.fix(format!("did you mean `{}.{x}`?", fs.feature)),
+                        None => d.fix(format!("its faces are: {}", known.join(", "))),
+                    },
                 }));
             }
         }
@@ -2255,9 +2258,12 @@ impl Ev {
             let known: Vec<&str> = fi.instances[0].faces.iter().map(|(r, _)| r.as_str()).collect();
             if !known.contains(&role.as_str()) {
                 let d = Diag::error("E0514", format!("`{feat}` has no face `{role}`"), s);
-                return Err(Fail::D(match role_hint(role, &known) {
-                    Some(x) => d.fix(format!("did you mean `{feat}.{x}`?")),
-                    None => d.fix(format!("its faces are: {}", known.join(", "))),
+                return Err(Fail::D(match axis_role_hint(role, &fi.instances[0].faces) {
+                    Some((x, dir)) => d.fix(format!("did you mean `{feat}.{x}`? (it faces {dir})")),
+                    None => match role_hint(role, &known) {
+                        Some(x) => d.fix(format!("did you mean `{feat}.{x}`?")),
+                        None => d.fix(format!("its faces are: {}", known.join(", "))),
+                    },
                 }));
             }
             for inst in fi.copies(copy) {
@@ -2445,6 +2451,17 @@ fn profile_extent(p: &Profile) -> panda_geom::Vec2 {
 
 /// A face role close to `role` among `known`: by spelling, or by meaning for the words models
 /// reach for (a tube's round outer face is `outside`, a hole's wall is `bore`).
+/// When `side(±x/±y/±z)` is missing (e.g. a feature extruded `along +y`), suggest `top`/`bottom`
+/// or another face whose outward normal actually points that way.
+fn axis_role_hint(role: &str, faces: &[(String, Option<FacePlace>)]) -> Option<(String, String)> {
+    let dir_str = role.strip_prefix("side(")?.strip_suffix(')')?;
+    if dir_str.len() != 2 || !matches!(dir_str, "+x" | "-x" | "+y" | "-y" | "+z" | "-z") {
+        return None;
+    }
+    let want = dir_of(dir_str);
+    faces.iter().find(|(_, fp)| fp.as_ref().is_some_and(|p| p.frame.z.dot(want) > 0.99)).map(|(name, _)| (name.clone(), dir_str.to_string()))
+}
+
 fn role_hint(role: &str, known: &[&str]) -> Option<String> {
     const SAME: &[(&str, &[&str])] = &[
         ("side", &["outside", "bore"]),

@@ -408,10 +408,12 @@ class Bridge:
         self.builds = 0
         self.last_err = 0
         self.last_warn = 0
+        self.last_stale = False
 
     def _meter(self):
         elapsed = time.monotonic() - self.t0
-        return text(f"[meter: call {self.calls} | {elapsed:.1f}s elapsed | {self.builds} builds | last: {self.last_err} err, {self.last_warn} warn]")
+        note = " (stale: piped build hid summary)" if self.last_stale else ""
+        return text(f"[meter: call {self.calls} | {elapsed:.1f}s elapsed | {self.builds} builds | last: {self.last_err} err, {self.last_warn} warn{note}]")
 
     def shell(self, args):
         import resource
@@ -460,11 +462,14 @@ class Bridge:
             self.builds += 1
             self.last_err = errs
             self.last_warn = warns
+            self.last_stale = False
             m_pos = re.search(r"^(?:[^\n]+\n)?built in [^\n]*", output, re.M)
             if m_pos:
                 pruned, cur_parts = compact_digest(output[m_pos.start():], self.prev_parts)
                 self.prev_parts = cur_parts
                 output = output[:m_pos.start()] + pruned
+        elif re.search(r"\bpanda\s+build\b", args.get("command", "")):
+            self.last_stale = True
 
         content = [text(f"Shell exit {proc.returncode}\n" + ("…truncated…\n" if size > 14000 else "") + output)]
 

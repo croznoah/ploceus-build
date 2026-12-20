@@ -224,13 +224,19 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
         && let Some((first, rest)) = corner_split(b, edges)
     {
         let sz = Size::constant(size);
-        let staged = blend_pass(b, &first, kind, sz, feature).and_then(|mid| {
-            let next = follow(b, &rest, &mid, feature);
-            if next.is_empty() { Ok(mid) } else { blend_pass(&mid, &next, kind, sz, feature) }
-        });
-        match staged {
-            Ok(out) => return Ok(out),
-            // A face too narrow or a corner tighter than `size` cannot fit unsplit either.
+        match blend_pass(b, &first, kind, sz, feature) {
+            Ok(mid) => {
+                let next = follow(b, &rest, &mid, feature);
+                if next.is_empty() {
+                    return Ok(mid);
+                }
+                if let Ok(out) = blend_pass(&mid, &next, kind, sz, feature) {
+                    return Ok(out);
+                }
+                // `next` may fail on a sliver face created by `first` (e.g. `round_.start`);
+                // fall through to try blending all original `edges` together on `b`.
+            }
+            // A face too narrow or a corner tighter than `size` in `b` cannot fit unsplit either.
             Err(e) if e.message.contains(" is only ") || e.message.contains("tighter than") => return Err(e),
             Err(_) => {}
         }
