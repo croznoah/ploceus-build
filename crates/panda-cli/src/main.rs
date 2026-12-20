@@ -627,6 +627,10 @@ STANDARD LIBRARY (std.*)
     std.hex_nut_m{2,2_5,3,4,5}()
     std.raspberry_pi_4b(pcb_t) / std.raspberry_pi_5(pcb_t) / std.raspberry_pi_zero_2_w(pcb_t)
     std.raspberry_pi_pico() / std.arduino_uno_r3(pcb_t) / std.arduino_nano()
+    std.usb_c_receptacle() / std.micro_usb_receptacle() / std.barrel_jack()   // `socket` is a port
+    std.jst_xh_header(n) / std.jst_ph_header(n) / std.pin_header_254(n)
+    std.stepper_28byj48()           // d28 x 19, holes d4.2 on 35, d5 shaft 8 off centre
+    std.pcb(w, d, t: 1.6)           // a bare board, t 0.4 to 2.0
 
   Reference features directly across parts:
     m3_h = cut hole(M3 clearance) on plate.top at motor.holes through

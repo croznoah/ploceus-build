@@ -175,6 +175,25 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
             (q.0 - a.0) * (c.1 - a.1) - (q.1 - a.1) * (c.0 - a.0) >= -1e-9
         })
     };
+    // Made parts too: one touching nothing, over another part, not screwed or jointed, modelled
+    // a little above where it would come to rest (a lid 2 mm over its box), is not where it
+    // will be, so its fit, gaps and screws are all checked off by that much (W0556).
+    for j in crate::hover::hovering(ev, &boxes, meshes, &floating, &fastened).into_iter().take(MAX_DROPS) {
+        let pm = &ev.parts[j];
+        let fixed: Vec<Fixed> = (0..n).filter(|k| *k != j && !floating.contains(k)).filter_map(|k| Some(Fixed { name: &ev.parts[k].name, body: ev.parts[k].body.as_ref()?, mesh: meshes[k].as_ref() })).collect();
+        let (Some(mesh), Some(mp)) = (meshes[j].as_ref(), pm.mass_props()) else { continue };
+        if fixed.is_empty() {
+            continue;
+        }
+        let mass = crate::material::mass_of(pm).map_or(1.0, |m| m.0);
+        let motion = Motion { friction: crate::checks::friction_for(pm), loads: Vec::new(), limit: 4.0 * (scene.1 - scene.0).length() + 100.0, within: None };
+        let o = release_mesh(mesh.clone(), mass, mp.centroid, &fixed, &motion);
+        count += usize::from(o.end != End::Overlaps);
+        let on = owners_of(&o, o.rests.iter().flat_map(|p| p.owners.iter().copied()));
+        if let Some(d) = crate::hover::warning(pm, &o, mp.centroid, boxes[j].map(|b| b.0.z), &list(&on, 3), span_of(&pm.name)) {
+            warns.push(d);
+        }
+    }
     // Reference parts that touch something but cannot stand where they are (a marble against
     // a wall or on a ramp, a phone leaning in a stand): let go too. Said only when they move:
     // one that stays is held as modelled.

@@ -105,6 +105,8 @@ A snap catch is a springy arm with a hook on its end that rides over a ridge or 
 - `snap_hook(w: 8, overlap: 0.8)`: an arm `w` wide out of the face it is placed on, with a hook at its far end reaching `overlap` past the arm's front. Options: `t:` arm thickness (1.6), `l:` free length from the face to the hook (worked out from `t` and `overlap` so the bend stays within what a printed part takes over and over; a shorter one is refused), `lead:` the ramp's angle to the arm (30; 45 is stiffer), `release:` the holding face's angle to the arm. 90 holds until the hook itself is pushed back, which needs a way to reach it: a slot a fingertip fits (15 mm wide or more) or a tool. To come off by hand without tools, use `release: 45` to `60`: pulling bends the arms.
 - Place it `on` a face, and say which way the hook points with `toward` (along that face): `add snap_hook(w: 8, overlap: 0.8) on plate.bottom at {x: 0, y: 12.7} toward +y`. A matching hook on the other side: add `mirror y`.
 - The digest line says what it made: `snap_hook w8 arm 1.6x10 overlap 0.8 (1.9% strain), reaches 11.79 out`. The catch it grips is yours: a window through the wall where the hook's holding face lands (`l` from the face), or the underside of a ledge.
+- Every build gives a `snap hooks:` note per hook: where its root and holding face are (per copy), which way it bends, its strain at the root against what its material takes once and over and over, and the force to push it on and pull it off. An arm standing up from a part printed flat runs across the layers, which take far less (PLA under 1%): W0586 warns when it would crack going on; lengthen it (`l:`), use PETG, or print the part so the arm lies along the layers (`print: -y`).
+- `check latched(lid.hooks, box)` passes when each copy's holding face has `box` right behind it (within 1 mm toward the root, over most of its catch): the catch is engaged, not in the air or sunk into the wall.
 - Overlap 0.5 to 1 mm, counted from where the arm stands: clearance between the arm and the wall it rides over takes away from it. The arm needs room behind it to bend that far (nothing within `overlap` of its back).
 - The build reports the snap: `snaps: lid comes off box up past a catch 0.5 mm deep` (or, for a joint, `snaps past … passes through 0.66 mm of it`). That depth is what actually bends: if it is much less than you meant, the clearance ate it. For a catch you shaped yourself (a ring clipping round an axle, a skirt over a ridge), the line also estimates the bend: `cover is 1.8 mm thick there and runs 4 mm along the push before it joins thicker material: ... strains it about 5%`. Printed PLA and PETG take 2 to 5%; past about 8% the build warns (W0585). Strain goes with thickness over length squared: thin the part that bends, lengthen it, or slot it so a tongue flexes alone.
 
@@ -116,24 +118,25 @@ param d = 30
 param h = 20
 param wall = 2
 param c = 0.3     // clearance between the arm and the wall
-let hook = snap_hook(w: 8, overlap: 0.8, release: 50)   // 50 degrees: pulling the lid bends the arms
+let hook = snap_hook(w: 8, overlap: 0.8, l: 14, release: 50)   // 50 degrees: pulling the lid bends the arms; 14 long: the arm runs across the layers
 
-part box material PLA {
+part box material PETG {
   body   = box(w, d, h)
   cavity = cut pocket(inset: wall, depth: h - wall) on body.top
-  window = cut box(9, wall + 2, h: 3) at {x: 0, y: d / 2 - wall / 2, z: h - 12} mirror y   // up past the sloped holding face
+  window = cut box(9, wall + 2, h: 3) at {x: 0, y: d / 2 - wall / 2, z: h - 16} mirror y   // up past the sloped holding face
 }
 
-part lid material PLA {
+part lid material PETG {
   plate = box(w, d, h: 2) at {x: 0, y: 0, z: h}
   hooks = add hook on plate.bottom at {x: 0, y: d / 2 - wall - c} toward +y mirror y
   lip   = add box(12, 3, h: 2) at {x: 0, y: d / 2 + 1.5, z: h} mirror y   // to pull on
 }
 
 check volume(box.cavity) >= 15 ml
+check latched(lid.hooks, box)
 ```
 
-The hook's holding face is `l` (10 here) below the lid, so the window runs from below the hook up past its holding face (a sloped one reaches overlap / tan(release) above `l`: 0.67 mm here). Its 50-degree holding face lets a firm pull on the lips bend the arms back and lift the lid off; with `release: 90` it would only open by pushing each hook in through its window, and a 9 x 2 mm window is too small for a finger. Drawn by hand instead (a ridge on a cover's skirt), the same rules hold: a 30 to 45 degree slope where they meet on closing, a square or sloped holding face, and a free length L ≥ √(75·t·y) for thickness t bending y.
+The hook's holding face is `l` (14 here) below the lid, so the window runs from below the hook up past its holding face (a sloped one reaches overlap / tan(release) above `l`: 0.67 mm here). Its 50-degree holding face lets a firm pull on the lips bend the arms back and lift the lid off; with `release: 90` it would only open by pushing each hook in through its window, and a 9 x 2 mm window is too small for a finger. Drawn by hand instead (a ridge on a cover's skirt), the same rules hold: a 30 to 45 degree slope where they meet on closing, a square or sloped holding face, and a free length L ≥ √(75·t·y) for thickness t bending y.
 
 # Printed in place
 

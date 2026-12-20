@@ -208,6 +208,9 @@ pub fn check_code(text: &str) -> &'static str {
         "stackup" | "stackup_rss" => "C0214",
         "assembles" => "C0110",
         "assembly_order" => "C0111",
+        "clearance" => "C0217",
+        "seated" => "C0106",
+        "latched" => "C0107",
         "min" | "max" | "abs" | "sqrt" => "C0001",
         _ => "C0999",
     }
@@ -228,6 +231,8 @@ pub fn note_code(n: &str) -> &'static str {
         ("threads ", "N0203"),
         ("motion:", "N0300"),
         ("snaps:", "N0301"),
+        ("snap hooks:", "N0307"),
+        ("cable:", "N0308"),
         ("print in place:", "N0302"),
         ("gears:", "N0650"),
         ("springs:", "N0651"),

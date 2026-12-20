@@ -58,6 +58,21 @@ make the opening the size of your connector. Holes on a board are exact.
 | `std.button_head_screw(M4, l: 10)` | M3, M4, M5 | as above; `shank` |
 | `std.hex_nut(M3)` | M2, M2.5, M3, M4, M5 | standing on the point, flats facing ±y; `bore` |
 
+## Connectors, a small stepper, boards
+
+Each stands on the board's top at the placed point, its mouth toward -y; sockets are `port`s, so `check plugs_in(…)` works on them. Sizes from the maker's drawing named in `std/connectors.panda`.
+
+| part | size | features |
+|---|---|---|
+| `std.usb_c_receptacle()` | 8.94 x 7.35 x 3.31 (GCT USB4105) | `socket` 8.34 x 2.56, centre 1.73 up |
+| `std.micro_usb_receptacle()` | 7.4 x 5.55 x 2.35 (GCT USB3076) | `socket` 6.9 x 1.85 |
+| `std.barrel_jack()` | 9 x 14.4 x 11 (CUI PJ-102AH, 5.5 mm plug) | `socket` dia 6.5, centre 6.5 up |
+| `std.jst_xh_header(n: 2)` | (2.5(n-1) + 4.9) x 5.75 x 7 | `pins` on 2.5 |
+| `std.jst_ph_header(n: 2)` | (2(n-1) + 3.9) x 4.5 x 6 | `pins` on 2 |
+| `std.pin_header_254(n: 1)` | 2.54n x 2.54 x 2.54, posts 6 above (the Dupont jumper header) | `pins` 0.64 square on 2.54 |
+| `std.stepper_28byj48()` | dia 28 x 19, mounting face at the point, body +z | `tabs`, `holes` (dia 4.2 on 35, along x), `shaft` (dia 5, 10 out along -z, 8 off centre toward +y), `cover` (wires, toward -y) |
+| `std.pcb(w, d, t: 1.6)` | a bare FR-4 board; `t` one of 0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0 | `board` |
+
 Screws and nuts are at their maximum sizes, to check that heads and nuts fit their pockets.
 
 ## Using a part's holes and connectors

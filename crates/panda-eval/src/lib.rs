@@ -53,6 +53,12 @@ mod kin;
 mod plan;
 mod order;
 mod stackup;
+// Assemblies: seats, screw pins, snap hooks, plugs turning corners.
+mod seat;
+mod snaps;
+mod screwpins;
+mod hover;
+mod plugturn;
 
 use panda_geom::{Frame, Vec3};
 use panda_kernel::{Body, FacePlace};
@@ -457,6 +463,8 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     let joints = scoped(ev, file, &units, motion::joints);
     let (moving, snapped) = motion::check(ev, file, model, &joints);
     model.notes.extend(motion::locked(ev, file, &snapped));
+    let hooks = snaps::facts(ev, file, model);
+    model.notes.extend(hooks);
     checks::thin_walls(ev, file);
     model.notes.extend(checks::thread_pairs(ev, file));
     let (uses, meshes) = checks::use_notes(ev);
@@ -466,7 +474,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     blocked_openings(ev, file);
     floor_openings(ev, file);
     lift_out(ev, file);
-    port_reach(ev, file);
+    model.notes.extend(port_reach(ev, file));
     ev.diags.extend(looks::unstated(src, model));
     model.notes.extend(on_the_table(ev, file));
     let let_go = settle::settle(ev, file, model, &meshes, &screwed);
@@ -1211,7 +1219,8 @@ impl Ev {
                     for j in 0..3 {
                         let v = (h / 2.0 + PLUG_ROUND) * (j as f64 - 1.0);
                         let q = f.origin + f.x * u + f.y * v + f.z * t;
-                        if q.z < table - 0.01 {
+                        // No made part: nothing stands on a table.
+                        if table.is_finite() && q.z < table - 0.01 {
                             out.push((inst.number, t, "the table".to_string()));
                             break 'out;
                         }
@@ -1319,7 +1328,7 @@ fn on_the_table(ev: &mut Ev, file: &File) -> Option<String> {
 /// box. `Ok(None)`: a way out a plug fits through too, or one open along its length so the cable
 /// is laid in. `Ok(Some((closed, at)))`: the only ways out run `closed` mm through a passage a
 /// plug does not fit, closed all round, near `at`. `Err(())`: no way out at all.
-fn cable_route(ev: &Ev, start: Vec3) -> Option<Result<Option<(f64, Vec3)>, ()>> {
+fn cable_route(ev: &Ev, start: Vec3, turn: &mut Option<plugturn::Turn>) -> Option<Result<Option<(f64, Vec3)>, ()>> {
     use panda_geom::v3;
     use std::collections::{HashMap, VecDeque};
     const H: f64 = 2.0;
@@ -1424,7 +1433,27 @@ fn cable_route(ev: &Ev, start: Vec3) -> Option<Result<Option<(f64, Vec3)>, ()>> 
     if dbg {
         eprintln!("closed {closed} at {worst_at:?}; plug fits: {}", search(PLUG).is_some());
     }
-    if closed < 8.0 || search(PLUG).is_some() {
+    if closed < 8.0 {
+        return Some(Ok(None));
+    }
+    if let Some(pp) = search(PLUG) {
+        // A plug-sized ball gets through; a rigid plug must also turn its corners (W0558).
+        // Tested at any point (not only cells), the same way as `free`.
+        // The sweep asks at points of a 0.25 mm lattice: each solid test is kept, as most of
+        // a point's seven are another point's too.
+        let mut inside: HashMap<[i64; 3], bool> = HashMap::new();
+        let mut f = |q: Vec3| {
+            let down = (q.z - table - 0.01).min(PLUG);
+            q.z >= table + PLUG * 0.5
+                && ![v3(0.0, 0.0, 0.0), v3(PLUG, 0.0, 0.0), v3(-PLUG, 0.0, 0.0), v3(0.0, PLUG, 0.0), v3(0.0, -PLUG, 0.0), v3(0.0, 0.0, PLUG), v3(0.0, 0.0, -down)].iter().any(|d| {
+                    let p = q + *d;
+                    *inside.entry([(p.x * 4.0).round() as i64, (p.y * 4.0).round() as i64, (p.z * 4.0).round() as i64]).or_insert_with(|| solid(p))
+                })
+        };
+        let out = |q: Vec3| q.z >= lo.z && (q.x <= lo.x + H || q.y <= lo.y + H || q.x >= hi.x - H || q.y >= hi.y - H || q.z >= hi.z - H);
+        let pts: Vec<Vec3> = pp.iter().map(|c| at(*c)).collect();
+        let mut g = plugturn::Space { free: &mut f, out: &out };
+        *turn = Some(plugturn::rigid(&pts, &mut g, plugturn::RIGID));
         return Some(Ok(None));
     }
     Some(Ok(Some((closed, worst_at))))
@@ -1432,8 +1461,9 @@ fn cable_route(ev: &Ev, start: Vec3) -> Option<Result<Option<(f64, Vec3)>, ()>> 
 
 /// A port (`cut port(9, 3.2) on phone.bottom`) is where a plug goes in from outside, square to
 /// its face. A made part in the plug's room stops the plug.
-fn port_reach(ev: &mut Ev, file: &File) {
+fn port_reach(ev: &mut Ev, file: &File) -> Vec<String> {
     let mut warns: Vec<Diag> = Vec::new();
+    let mut cable_notes: Vec<String> = Vec::new();
     for pm in ev.parts.iter() {
         for r in pm.features.iter().filter(|r| r.summary.starts_with("port ")) {
             let Some((n, hits, reach)) = ev.plug_blocked(pm, &r.name) else { continue };
@@ -1444,7 +1474,19 @@ fn port_reach(ev: &mut Ev, file: &File) {
                 for inst in &fi.instances {
                     let end = inst.frame.origin + inst.frame.z * reach;
                     let which = if n > 1 { format!(" [{}]", inst.number) } else { String::new() };
-                    match cable_route(ev, end) {
+                    let mut turn = None;
+                    let route = cable_route(ev, end, &mut turn);
+                    if let Some(plugturn::Turn::Unsure(n)) = turn {
+                        cable_notes.push(format!("cable: the sweep of a rigid plug out through the passage from `{}.{}`{which} stopped after {n} poses without finding a way out or a corner it jams at: it is not checked", pm.name, r.name));
+                    }
+                    if let Some(plugturn::Turn::Stuck(st)) = turn {
+                        warns.push(
+                            Diag::warning("W0558", format!("the cable from `{}.{}`{which} leaves through a passage closed all round that a plug's cross-section fits, but a rigid plug {} mm long cannot turn its corner near {} ({} mm along it): a cable is threaded through plug first", pm.name, r.name, trim1(plugturn::RIGID), crate::checks::pt(st.at), trim1(st.along)), feat_span(file, &pm.name, &r.name))
+                                .path(format!("{}.{}", pm.name, r.name))
+                                .fix("open that stretch on one side (a groove from below or behind, so the cable is pressed in), round the corner off with a wider bend, or widen it there so a plug turns (a square turn needs each leg about 18 mm across for a plug 9 mm across and 25 mm long)"),
+                        );
+                    }
+                    match route {
                         Some(Err(())) => warns.push(
                             Diag::warning("W0554", format!("the cable from `{}.{}`{which} has no way out: past the end of its plug ({} mm out) it is closed in", pm.name, r.name, trim1(reach)), feat_span(file, &pm.name, &r.name))
                                 .path(format!("{}.{}", pm.name, r.name))
@@ -1477,6 +1519,7 @@ fn port_reach(ev: &mut Ev, file: &File) {
         }
     }
     ev.diags.extend(warns);
+    cable_notes
 }
 
 /// A bought object set down in a hollow open above it (a case in a pocket, a pad in a tray):

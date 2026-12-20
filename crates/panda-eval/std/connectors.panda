@@ -1,0 +1,122 @@
+// Standard reference parts: board connectors, a small geared stepper and plain boards.
+//
+// Every number below was read from the drawing named above its component (each drawing was
+// opened and read for this library; where a drawing does not give a size the component says
+// so and what it uses instead). Connector frame, unless said otherwise: the board the
+// connector sits on is below z = 0 (the connector stands on z = 0), centred on x = 0,
+// y = 0, its mouth facing -y. A socket a plug goes into is a `port`, so `check plugs_in(…)`
+// and the plug-room warnings work on it.
+
+// ---------------------------------------------------------------------------------------
+// USB Type-C receptacle, USB 2.0, SMT, PCB top mount
+// Source: GCT (Global Connector Technology), drawing "USB4105" rev B4 (18/12/23), sheet 1, mm.
+//   https://gct.co/files/drawings/usb4105.pdf
+//   - shell 8.94 wide, 7.35 long, 3.31 tall above the board
+//   - mating opening 8.34 (+0.06/-0.02) x 2.56 (+/-0.04), its centre 1.73 above the board
+//   - "Plug and Receptacle Mating View": the plug's moulding is 6.5 max. thick
+// The shell is a solid envelope with the opening cut 7 deep; the board-edge stakes and pins
+// are left out.
+component usb_c_receptacle() {
+  shell  = box(8.94, 7.35, h: 3.31)
+  socket = cut port(w: 8.34, h: 2.56, depth: 7) on shell.side(-y) at {z: 1.73}
+}
+
+// ---------------------------------------------------------------------------------------
+// Micro-USB type B receptacle, SMT, horizontal, bottom mount
+// Source: GCT, drawing "USB3076" rev C6 (17/07/23), sheet 1, mm.
+//   https://gct.co/files/drawings/usb3076.pdf
+//   - shell 7.40 wide (top view), 5.55 long, 2.35 tall (side view)
+//   - mating opening 6.90 (+0.04/-0.02) x 1.85 (+0.04/-0.02)
+// The drawing does not dimension the opening's height above the board: it is modelled
+// centred in the shell's height. Solid envelope, the opening cut 5 deep.
+component micro_usb_receptacle() {
+  shell  = box(7.4, 5.55, h: 2.35)
+  socket = cut port(w: 6.9, h: 1.85, depth: 5) on shell.side(-y) at {z: 2.35 / 2}
+}
+
+// ---------------------------------------------------------------------------------------
+// DC barrel power jack, through hole, for a 5.5 mm plug
+// Source: CUI Inc, drawing "PJ-102AH DC POWER JACK" rev A (11/17/2005), mm.
+//   https://cdn-shop.adafruit.com/datasheets/21mmdcjackDatasheet.pdf
+//   - body 9.0 wide, 11.0 tall, 14.4 long
+//   - opening dia 6.50, centre pin dia 2.0, the opening's centre 6.50 above the board
+//   - pins 3.5 below the body (left out here: they go into the board)
+component barrel_jack() {
+  body   = box(9, 14.4, h: 11)
+  socket = cut port(w: 6.5, h: 6.5, depth: 9.5) on body.side(-y) at {z: 6.5}
+}
+
+// ---------------------------------------------------------------------------------------
+// JST XH wire-to-board header, top entry, 2.50 mm pitch, `n` circuits (2 to 16)
+// Source: JST, catalogue "XH CONNECTOR", page 4, "Header, Top entry type" (B#B-XH-A), mm.
+//   https://www.jst-mfg.com/product/pdf/eng/eXH.pdf
+//   - A (first to last pin) = 2.5 x (n - 1); B (body length) = A + 4.9
+//   - body 5.75 deep, 7.0 tall above the board; posts 0.64 square
+// The shroud is a solid envelope; `pins` marks each post's place (0.64 holes, 3 deep).
+component jst_xh_header(n: 2) {
+  body = box(2.5 * (n - 1) + 4.9, 5.75, h: 7)
+  pins = cut hole(d: 0.64, depth: 3) on body.top at row(n, 2.5)
+}
+
+// ---------------------------------------------------------------------------------------
+// JST PH wire-to-board header, top entry, 2.0 mm pitch, `n` circuits (2 to 16)
+// Source: JST, catalogue "PH CONNECTOR", "Header (Through-hole type), Top entry type"
+//   (B#B-PH-K-S), mm.
+//   https://www.jst-mfg.com/product/pdf/eng/ePH.pdf
+//   - A (first to last pin) = 2.0 x (n - 1); B (body length) = A + 3.9
+//   - body 4.5 deep, 6.0 tall above the board
+// Envelope as for the XH header; `pins` marks the posts (0.5 holes, 3 deep).
+component jst_ph_header(n: 2) {
+  body = box(2 * (n - 1) + 3.9, 4.5, h: 6)
+  pins = cut hole(d: 0.5, depth: 3) on body.top at row(n, 2)
+}
+
+// ---------------------------------------------------------------------------------------
+// 2.54 mm pin header, single row, `n` pins (the "Dupont" headers jumper wires plug onto)
+// Source: Würth Elektronik, datasheet "WR-PHD Pin Header 61300111121" (2023-08-15),
+//   "Dimensions", mm.
+//   https://www.we-online.com/components/products/datasheet/61300111121.pdf
+//   - pitch 2.54, posts 0.64 square, 11.54 long overall, 3.0 below the insulator,
+//     6.0 above it: the insulator is 11.54 - 3.0 - 6.0 = 2.54 tall, 2.54 wide, n x 2.54 long
+// The tails below the board's top are left out (they are in the board).
+component pin_header_254(n: 1) {
+  base = box(2.54 * n, 2.54, h: 2.54)
+  pins = add box(0.64, 0.64, h: 6) on base.top at row(n, 2.54)
+}
+
+// ---------------------------------------------------------------------------------------
+// 28BYJ-48 geared stepper motor (5 V and 12 V versions share the outline)
+// Source: Changzhou Fulling Motor Co., datasheet "BYJ series Geared Step Motor
+//   28BYJ48-12-300-01", "DIMENSIONS (mm)".
+//   https://www.raspberrypi-spy.co.uk/wp-content/uploads/2012/07/Stepper-Motor-28BJY-48-Datasheet.pdf
+//   - body dia 28, 19 long behind the mounting face
+//   - 2 mounting holes dia 4.2 +/-0.1, 35 +/-0.1 apart, in tabs 7 wide with R3.5 ends
+//   - output shaft dia 5 (0/-0.1), 10 +/-0.5 out from the mounting face, with two flats
+//     3 (0/-0.15) apart over its last 6 +/-0.2; its axis 8 +/-0.1 off the body's centre,
+//     across from the hole line
+//   - the wire cover 14.5 wide, reaching 17.5 from the body's centre on the far side
+// Not on the drawing: the tabs' thickness (1 mm used) and the boss under the shaft (the
+// "1.5" step; its diameter is not given, so it is left out); the cover is taken the body's
+// full length. Frame: the mounting face at z = 0, the body growing +z, the shaft pointing -z
+// at y = +8 (placed `on plate.bottom` the motor hangs under the plate, its shaft up
+// through it, as for the NEMA 17), the holes along x, the wire cover toward -y.
+component stepper_28byj48() {
+  body    = cylinder(d: 28, h: 19)
+  tabs    = add slot(42, 7, h: 1) at {x: 0, y: 0, z: 0}
+  holes   = cut hole(d: 4.2) on tabs.top at [{x: -17.5, y: 0}, {x: 17.5, y: 0}] through
+  cover   = add box(14.5, 17.5, h: 19) at {x: 0, y: -17.5 / 2, z: 0}
+  shaft   = add cylinder(d: 5, h: 10) on body.bottom at {x: 0, y: 8}
+  flat_a  = cut box(x: 6, y: 1, z: 6) at {x: 0, y: 8 + 1.5 + 0.5, z: -10}
+  flat_b  = cut box(x: 6, y: 1, z: 6) at {x: 0, y: 8 - 1.5 - 0.5, z: -10}
+}
+
+// ---------------------------------------------------------------------------------------
+// A plain printed-circuit board, FR-4, `w` x `d`, `t` thick
+// Source for the thicknesses: JLCPCB, "PCB Manufacturing & Assembly Capabilities", rigid
+//   FR-4 board thickness 0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0 mm; tolerance +/-10% from
+//   1.0 mm up, +/-0.1 mm below.
+//   https://jlcpcb.com/capabilities/pcb-capabilities
+// 1.6 mm is the default board; use one of those values.
+component pcb(w: 50, d: 30, t: 1.6) {
+  board = box(w, d, h: t)
+}
