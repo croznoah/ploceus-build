@@ -71,3 +71,53 @@ fn the_coarse_cfd_agrees_with_the_network_on_a_box_and_finds_dead_air() {
     let at = num_after(d, "ml around (");
     assert!(at > 0.0, "the dead pocket is at the far (+x) end: {d}");
 }
+
+/// The wide pass fills round openings up to 48 mm, not more (a square closing reaches 40%
+/// further along its diagonals: a 60 mm cut-out was taken as a vent), and a heated box whose
+/// only opening is a big one has no flow through it (it used to report millions of kelvin).
+#[test]
+fn the_wide_pass_stops_at_48_mm_and_one_big_opening_alone_is_stagnant() {
+    let lid = |d: f64, inlet: bool| {
+        format!(
+            "part shell material PLA {{\n  body = box(90, 90, h: 35)\n  void = shell 2\n  vent = cut hole(d: {d}) on body.top through wall\n{}}}\npart pcb reference {{\n  b = box(60, 60, h: 1.6) at {{z: 5}}\n}}\nheat 3 W in pcb\ncheck air_rise(shell) <= 200 K\n",
+            if inlet { "  inlet = cut slot(25, 5) on body.side(-x) at {z: 6} through wall\n" } else { "" }
+        )
+    };
+    let d46 = evaluate(&lid(46.0, true));
+    let c = check(&d46, "air_rise(shell)");
+    let i = c.detail.find("uncovered opening").unwrap_or_else(|| panic!("{}", c.detail));
+    let area = num_after(&c.detail[i..], "uncovered opening");
+    let want = std::f64::consts::PI / 4.0 * 46.0 * 46.0;
+    assert!((area - want).abs() < 0.08 * want, "{area} vs {want}: {}", c.detail);
+    for d in [52.0, 60.0] {
+        let m = evaluate(&lid(d, true));
+        let c = check(&m, "air_rise(shell)");
+        assert!(c.pass.is_none() && c.detail.contains("holds no enclosed air"), "{d} mm: {}", c.detail);
+    }
+    let one = evaluate(&lid(40.0, false));
+    let c = check(&one, "air_rise(shell)");
+    assert!(c.pass.is_none() && c.detail.contains("no way for air to flow through"), "{}", c.detail);
+}
+
+/// A heated bay whose only openings lead into the next bay (which has the vents to the room)
+/// is not sealed: the network solves it with its neighbour, the air loops in through the low
+/// inner opening and out through the high one.
+#[test]
+fn a_bay_open_only_to_its_neighbour_is_solved_with_it_not_as_sealed() {
+    let src = "part case material PETG {\n  body = box(140, 70, h: 50)\n  void = shell 2.5\n  wall = add box(2.5, 68, h: 48) at {x: 20, y: 0, z: 1}\n  lowpass = cut slot(24, 5) on wall.side(+x) at {z: 8} through wall\n  highpass = cut slot(24, 5) on wall.side(+x) at {z: 40} through wall\n  inlet = cut slot(30, 5) on body.side(+x) at {z: 8} through wall\n  outlet = cut slot(30, 5) on body.side(+x) at {z: 42} through wall\n}\npart board reference {\n  pcb = box(50, 50, h: 2) at {x: -30, y: 0, z: 12}\n}\nambient 25 degC\nheat 3 W in board\ncheck air_rise(case) <= 400 K\ncheck airflow(case) >= 0.001 m3/h\n";
+    let m = evaluate(src);
+    let r = check(&m, "air_rise(case)");
+    assert_eq!(r.pass, Some(true), "{}", r.detail);
+    assert!(r.detail.contains("one of 2 air spaces") && !r.detail.contains("sealed"), "{}", r.detail);
+    let f = check(&m, "airflow(case)");
+    assert!(f.detail.contains("0 opening(s) to the room and 2 into other spaces"), "{}", f.detail);
+    // In low, out high: the low inner opening carries air into the heated (-x) bay.
+    let segs: Vec<&str> = f.detail.split("; ").filter(|x| x.starts_with("inner opening")).collect();
+    assert_eq!(segs.len(), 2, "{}", f.detail);
+    let z = |s: &str| num_after(s.split(") carries").next().unwrap().rsplit(", ").next().unwrap(), "");
+    let (low, high) = if z(segs[0]) < z(segs[1]) { (segs[0], segs[1]) } else { (segs[1], segs[0]) };
+    assert!(low.contains("to the `case` space at (-") && high.contains("from the `case` space at (-"), "low: {low}\nhigh: {high}");
+    let q = num_after(&f.detail, "airflow is");
+    let inner = num_after(&f.detail, "carries");
+    assert!(q > 0.0 && (inner - q).abs() <= 0.011 + 0.1 * q, "{inner} vs {q}");
+}

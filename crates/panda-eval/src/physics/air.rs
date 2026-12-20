@@ -164,7 +164,7 @@ fn close_walls(g: &Grid, solid: &[bool], r: usize) -> Vec<bool> {
             if (count as f64) < 0.4 * outline as f64 || count == 0 {
                 continue;
             }
-            let closed = grow(&sg, &grow(&sg, &slice, r, true), r, false);
+            let closed = close_octagon(&sg, &slice, r);
             for jb in 0..g.n[b] {
                 for ia in 0..g.n[a] {
                     if closed[jb * g.n[a] + ia] {
@@ -175,6 +175,40 @@ fn close_walls(g: &Grid, solid: &[bool], r: usize) -> Vec<bool> {
         }
     }
     out
+}
+
+/// Close a flat (one cell thick) set in its plane with a near-round octagon of radius `r` cells:
+/// a round hole up to `2r` across fills, a slot up to about `1.85r` (a square would reach `r√2`
+/// along its diagonals and fill round holes 40% wider than asked). The octagon is a square of
+/// half-width `0.414 k` grown by a diamond of `0.586 k`, with its corners within `r`.
+fn close_octagon(g: &Grid, set: &[bool], r: usize) -> Vec<bool> {
+    // Its corners (a + b, a) lie at 1.082 k from the centre: keep them within `r`, so no round
+    // hole wider than 2r fills (a slot fills up to about 0.92 of that).
+    let k = (r as f64 / 1.0824).round() as usize;
+    let a = (0.414 * k as f64).round() as usize;
+    let b = k - a.min(k);
+    let diamond = |x: Vec<bool>, steps: usize, dilate: bool| -> Vec<bool> {
+        let mut cur = x;
+        for _ in 0..steps {
+            let mut next = cur.clone();
+            for j in 0..g.n[1] {
+                for i in 0..g.n[0] {
+                    let c = j * g.n[0] + i;
+                    if cur[c] == dilate {
+                        continue;
+                    }
+                    let nb = [(i > 0).then(|| c - 1), (i + 1 < g.n[0]).then(|| c + 1), (j > 0).then(|| c - g.n[0]), (j + 1 < g.n[1]).then(|| c + g.n[0])];
+                    if nb.into_iter().flatten().any(|d| cur[d] == dilate) {
+                        next[c] = dilate;
+                    }
+                }
+            }
+            cur = next;
+        }
+        cur
+    };
+    let dilated = diamond(grow(g, set, a, true), b, true);
+    grow(g, &diamond(dilated, b, false), a, false)
 }
 
 /// Dilate (or erode) a voxel set by `r` cells with a cube, axis by axis.
@@ -902,16 +936,19 @@ pub(crate) fn check(cx: &Cx, name: &str, args: &[panda_lang::ast::Arg]) -> Res<A
         },
     };
     if cfd {
-        let (q, text) = cfd_run(cx, a, e)?;
-        if name == "airflow" {
-            return Ok(Answer::Measure(q * 1e9 / 3600.0, Dim::FLOW, text));
+        if name != "airflow" {
+            return Err(format!("`cfd:` goes on `airflow(…)` (flow per opening and dead air): `check airflow({}, cfd: true) >= 1 m3/h`; `{name}` comes from the network", cx.ev.parts[e.part].name));
         }
+        let (q, text) = cfd_run(cx, a, e)?;
+        return Ok(Answer::Measure(q * 1e9 / 3600.0, Dim::FLOW, text));
     }
     if name == "airflow" {
-        return Ok(Answer::Measure(e.flow_m3h * 1e9 / 3600.0, Dim::FLOW, format!(" through {} opening(s) with {} W inside{lines} [{}]", e.vents.len(), trim(e.heat_w), tier(a))));
+        let inner = if e.joined.is_empty() { String::new() } else { format!(" to the room and {} into other spaces", e.joined.len()) };
+        return Ok(Answer::Measure(e.flow_m3h * 1e9 / 3600.0, Dim::FLOW, format!(" through {} opening(s){inner} with {} W inside{lines} [{}]", e.vents.len(), trim(e.heat_w), tier(a))));
     }
-    // Sealed: the heat solve's lumped air.
-    if e.vents.is_empty() {
+    // Sealed: the heat solve's lumped air (a space whose only openings lead into other spaces
+    // is not sealed: the network solved it with them).
+    if e.vents.is_empty() && e.joined.is_empty() {
         if c.sources.is_empty() {
             return Ok(Answer::Measure(0.0, Dim::TEMP_DELTA, format!(" (sealed, and nothing heats it: no `heat` line) [{}]", tier(a))));
         }
