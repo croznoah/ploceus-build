@@ -41,16 +41,29 @@ fn samples(m: &Mesh) -> Vec<Sample> {
             continue;
         }
         let n = cr * (1.0 / cr.length());
-        let longest = a.distance(b).max(b.distance(c)).max(c.distance(a));
-        let k = ((longest / STEP).ceil() as usize).clamp(1, 60);
-        let w = area / (k * k) as f64;
-        for u in 0..k {
-            for v in 0..k - u {
-                // Points of a triangular grid, each standing for a k² share of the triangle
-                // (the k(k+1)/2 points carry the area twice over on the upward ones).
-                let (fu, fv) = ((u as f64 + 1.0 / 3.0) / k as f64, (v as f64 + 1.0 / 3.0) / k as f64);
-                let wt = w * if u + v + 1 < k { 2.0 } else { 1.0 };
-                out.push(Sample { p: a + (b - a) * fu + (c - a) * fv, n, w: wt, face: f.ix() });
+        // Rows across the triangle from the corner opposite its longest edge, along the longer
+        // of the two edges there, each row as many points as its own length needs: about one
+        // point per STEP² of area, so a long sliver (a curved face's facets) costs its area,
+        // not its length squared.
+        let (la, lb, lc) = (b.distance(c), c.distance(a), a.distance(b));
+        let (o, p, q) = if la >= lb && la >= lc {
+            (a, b, c)
+        } else if lb >= lc {
+            (b, c, a)
+        } else {
+            (c, a, b)
+        };
+        let (e1, e2) = if o.distance(p) >= o.distance(q) { (p - o, q - o) } else { (q - o, p - o) };
+        let rows = ((e1.length() / STEP).ceil() as usize).clamp(1, 400);
+        for j in 0..rows {
+            let v = (j as f64 + 0.5) / rows as f64;
+            let width = 1.0 - v;
+            let k = ((width * e2.length() / STEP).ceil() as usize).clamp(1, 400);
+            // This row's share of the area (the strip's width falls off linearly with v).
+            let wt = area * 2.0 * width / rows as f64 / k as f64;
+            for i in 0..k {
+                let u = (i as f64 + 0.5) / k as f64 * width;
+                out.push(Sample { p: o + e1 * v + e2 * u, n, w: wt, face: f.ix() });
             }
         }
     }
@@ -90,6 +103,9 @@ fn mesh_of<'a>(pm: &'a PartModel, feat: Option<&str>) -> Result<(Mesh, &'a Body)
 struct Side {
     /// Area touching (mm²), its box, and the faces (this side's, the other's) that touch.
     contact: f64,
+    /// How much of this side's faces that touch at all is touching (1 when whole faces touch,
+    /// as a rim does: then the area is the faces' own, not a count of samples near an edge).
+    coverage: f64,
     lo: Option<(Vec3, Vec3)>,
     pairs: Vec<(String, String)>,
     /// The smallest facing gap: its size, the two points, the two faces.
@@ -115,6 +131,10 @@ fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, reach: f64) -> Side {
     };
     let mut s = Side::default();
     let cos45 = std::f64::consts::FRAC_1_SQRT_2;
+    let mut per_face: std::collections::HashMap<usize, (f64, f64)> = std::collections::HashMap::new();
+    for x in sa {
+        per_face.entry(x.face).or_default().0 += x.w;
+    }
     for x in sa {
         if x.n.z < -0.7
             && let Some((t, _)) = rays.first_hit(x.p, Vec3 { x: 0.0, y: 0.0, z: -1.0 }, 1e-6)
@@ -129,6 +149,7 @@ fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, reach: f64) -> Side {
         let fb = mb.tri_face[k].ix();
         if d <= CONTACT {
             s.contact += x.w;
+            per_face.entry(x.face).or_default().1 += x.w;
             s.lo = Some(match s.lo {
                 None => (x.p, x.p),
                 Some((l, h)) => (l.min(x.p), h.max(x.p)),
@@ -155,6 +176,10 @@ fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, reach: f64) -> Side {
             s.gap = Some((d, x.p, q, feature_of(ba, x.face), feature_of(bb, fb)));
         }
     }
+    // Each touching face's share touching, weighted by how much of it touches (a cavity wall
+    // whose top edge grazes the lid hardly counts).
+    let weighted: f64 = per_face.values().filter(|f| f.0 > 0.0).map(|f| f.1 * f.1 / f.0).sum();
+    s.coverage = if s.contact > 0.0 { weighted / s.contact } else { 0.0 };
     s
 }
 
@@ -177,9 +202,11 @@ fn seat(ma: &Mesh, ba: &Body, mb: &Mesh, bb: &Body) -> Seat {
     let (sa, sb) = (samples(ma), samples(mb));
     let ab = side(&sa, ba, mb, bb, reach);
     let ba_ = side(&sb, bb, ma, ba, reach);
-    // Touching area is the same seen from either side; the side that saw more of it saw it
-    // whole (the other's samples may lie where it is narrower).
-    let (contact, lo) = if ab.contact >= ba_.contact { (ab.contact, ab.lo) } else { (ba_.contact, ba_.lo) };
+    // Touching area is the same seen from either side. Counted on the side whose touching
+    // faces touch most nearly whole (a rim against a lid's underside: the rim), whose samples
+    // near the edge of the touching patch are fewest, so its count is nearest the area.
+    let first = if ab.contact > 0.0 && ba_.contact > 0.0 { ab.coverage >= ba_.coverage } else { ab.contact >= ba_.contact };
+    let (contact, lo) = if first { (ab.contact, ab.lo) } else { (ba_.contact, ba_.lo) };
     let mut pairs = ab.pairs.clone();
     for (x, y) in &ba_.pairs {
         let p = (y.clone(), x.clone());

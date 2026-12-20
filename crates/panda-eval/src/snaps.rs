@@ -311,6 +311,12 @@ fn latch(f: &Frame, h: &Hook, hold: f64, b: &panda_kernel::Body) -> Latch {
                 continue;
             }
             let o = p + nw * 1e-3;
+            // Resting right on it (the ledge's face is the holding face's plane): touching,
+            // not the far side of the ledge the ray would meet first from inside it.
+            if crate::inside_body(b, o) {
+                gaps.push(Some(0.0));
+                continue;
+            }
             let t = panda_kernel::ray_hits(b, o, nw).into_iter().map(|(t, _)| t).filter(|t| *t > 1e-6).fold(f64::INFINITY, f64::min);
             gaps.push(t.is_finite().then_some(t + 1e-3));
         }

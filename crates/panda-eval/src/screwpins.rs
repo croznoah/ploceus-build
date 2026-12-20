@@ -78,12 +78,92 @@ fn axis_end(pm: &PartModel, fr: &Frame, from: f64) -> Option<f64> {
     panda_kernel::ray_hits(b, fr.origin, -fr.z).into_iter().map(|(t, _)| t).filter(|t| *t > from + 1e-3).reduce(f64::min)
 }
 
+/// How a hole takes the screw's head, read from its feature line: a counterbore (`counterbore
+/// d8x4.4`, `cbore d8x4.4`: diameter and depth) or a 90 degree countersink (`countersunk, d9.4`,
+/// `csk d9.4`: diameter at the face).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Seat {
+    Face,
+    Cbore { d: f64, depth: f64 },
+    Csk { d: f64 },
+}
+
+pub(crate) fn seat_of(summary: &str) -> Seat {
+    let num = |s: &str| -> Option<f64> {
+        let end = s.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(s.len());
+        s[..end].parse().ok()
+    };
+    for key in ["counterbore d", "cbore d"] {
+        if let Some(i) = summary.find(key) {
+            let rest = &summary[i + key.len()..];
+            if let (Some(d), Some(x)) = (num(rest), rest.find('x'))
+                && let Some(depth) = num(&rest[x + 1..])
+            {
+                return Seat::Cbore { d, depth };
+            }
+        }
+    }
+    for key in ["countersunk, d", "csk d"] {
+        if let Some(i) = summary.find(key)
+            && let Some(d) = num(&summary[i + key.len()..])
+        {
+            return Seat::Csk { d };
+        }
+    }
+    Seat::Face
+}
+
+/// The screw's head as a pin on the part it goes through: where its underside sits along the
+/// hole's axis (from the frame's face, + outward), and its diameter. A plain hole's head sits
+/// where the part's material ends round the hole, outward (a hole cut `through` a part whose
+/// face is covered further out by more of it); a counterbore's on its floor; a countersunk
+/// head down in its cone, where the cone is as wide as the head. The head is made narrower
+/// where the part rises close round the hole (it is the screw's grip that counts, not its
+/// width), so the pin never starts inside the part.
+fn head(pm: &PartModel, fr: &Frame, d: f64, seat: Seat) -> (f64, f64) {
+    let Some(b) = pm.body.as_ref() else { return (0.0, 2.0 * d) };
+    let (z0, mut dh) = match seat {
+        Seat::Cbore { d: cd, depth } => (-depth, (2.0 * d).min(cd - 0.3)),
+        Seat::Csk { d: cd } => {
+            let dh = (2.0 * d).min(cd - 0.1);
+            (-(cd / 2.0 - dh / 2.0) + 0.01, dh)
+        }
+        Seat::Face => {
+            let mut out: f64 = 0.0;
+            for k in 0..4 {
+                let a = std::f64::consts::FRAC_PI_2 * k as f64 + 0.4;
+                let o = fr.origin + (fr.x * a.cos() + fr.y * a.sin()) * (0.9 * d) - fr.z * 0.01;
+                if crate::inside_body(b, o)
+                    && let Some(t) = panda_kernel::ray_hits(b, o, fr.z).into_iter().map(|(t, _)| t).filter(|t| *t > 1e-6).reduce(f64::min)
+                {
+                    out = out.max(t - 0.01);
+                }
+            }
+            (out, 2.0 * d)
+        }
+    };
+    // Narrower where the part closes in round the head.
+    while dh > 1.05 * d {
+        let clear = (0..8).all(|k| {
+            let a = std::f64::consts::FRAC_PI_4 * k as f64;
+            let r = fr.x * a.cos() + fr.y * a.sin();
+            [0.05, 0.3 * d, 0.6 * d - 0.05].iter().all(|h| !crate::inside_body(b, fr.origin + fr.z * (z0 + h) + r * (dh / 2.0 - 0.02)))
+        });
+        if clear {
+            break;
+        }
+        dh -= 0.1 * d;
+    }
+    (z0, dh)
+}
+
 /// The screws that hold `moving`: through its own holes, or from another part's holes into it.
 pub(crate) fn pins(ev: &Ev, moving: &str) -> Vec<Pins> {
     let mut out = Vec::new();
     for q in ev.parts.iter() {
         for (feat, size, d, frames) in &q.screws {
             let d = *d;
+            let seat = q.features.iter().find(|f| f.name == *feat).map_or(Seat::Face, |f| seat_of(&f.summary));
             let mut bodies = Vec::new();
             let mut involved = false;
             for fr in frames {
@@ -121,8 +201,11 @@ pub(crate) fn pins(ev: &Ev, moving: &str) -> Vec<Pins> {
                     bodies.push(b);
                 }
                 // The head holds the part it goes through against its face.
-                if through_moving && let Some(b) = cylinder(fr.origin, fr.z, 2.0 * d, 0.6 * d) {
-                    bodies.push(b);
+                if through_moving {
+                    let (z0, dh) = head(q, fr, d, seat);
+                    if let Some(b) = cylinder(fr.origin + fr.z * z0, fr.z, dh, 0.6 * d) {
+                        bodies.push(b);
+                    }
                 }
             }
             if involved && !bodies.is_empty() {

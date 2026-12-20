@@ -1410,9 +1410,16 @@ fn cable_route(ev: &Ev, start: Vec3, turn: &mut Option<plugturn::Turn>) -> Optio
     if let Some(pp) = search(PLUG) {
         // A plug-sized ball gets through; a rigid plug must also turn its corners (W0558).
         // Tested at any point (not only cells), the same way as `free`.
+        // The sweep asks at points of a 0.25 mm lattice: each solid test is kept, as most of
+        // a point's seven are another point's too.
+        let mut inside: HashMap<[i64; 3], bool> = HashMap::new();
         let mut f = |q: Vec3| {
             let down = (q.z - table - 0.01).min(PLUG);
-            q.z >= table + PLUG * 0.5 && ![v3(0.0, 0.0, 0.0), v3(PLUG, 0.0, 0.0), v3(-PLUG, 0.0, 0.0), v3(0.0, PLUG, 0.0), v3(0.0, -PLUG, 0.0), v3(0.0, 0.0, PLUG), v3(0.0, 0.0, -down)].iter().any(|d| solid(q + *d))
+            q.z >= table + PLUG * 0.5
+                && ![v3(0.0, 0.0, 0.0), v3(PLUG, 0.0, 0.0), v3(-PLUG, 0.0, 0.0), v3(0.0, PLUG, 0.0), v3(0.0, -PLUG, 0.0), v3(0.0, 0.0, PLUG), v3(0.0, 0.0, -down)].iter().any(|d| {
+                    let p = q + *d;
+                    *inside.entry([(p.x * 4.0).round() as i64, (p.y * 4.0).round() as i64, (p.z * 4.0).round() as i64]).or_insert_with(|| solid(p))
+                })
         };
         let out = |q: Vec3| q.z >= lo.z && (q.x <= lo.x + H || q.y <= lo.y + H || q.x >= hi.x - H || q.y >= hi.y - H || q.z >= hi.z - H);
         let pts: Vec<Vec3> = pp.iter().map(|c| at(*c)).collect();

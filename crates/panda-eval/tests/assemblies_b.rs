@@ -311,3 +311,73 @@ fn stepper_28byj48_has_its_drawings_sizes() {
     (close(b.x - a.x, 42.0), close(b.y - a.y, 7.0));
     close(ext(&m, "cover").0.y, -17.5);
 }
+
+// ------------------------------------------------------------------ found by the verifier
+
+/// A round cap whose skirt goes round the outside of a jar's neck: seated on the rim (an
+/// annulus 50 to 45 across), with the skirt's radial play exact. Curved faces are many long
+/// thin facets: sampled by their area, not their length squared (this took seconds before).
+#[test]
+fn a_cap_round_a_jar_is_seated_with_its_skirts_radial_play() {
+    let src = "part jar material PETG {\n  body = cylinder(d: 50, h: 60)\n  cavity = cut pocket(inset: 2.5, depth: 57) on body.top\n}\npart cap material PETG {\n  top = cylinder(d: 56, h: 3) at {x: 0, y: 0, z: 60}\n  skirt = add cylinder(d: 56, h: 10) on top.bottom\n  inner = cut hole(d: 50.6, depth: 10) on skirt.top\n}\ncheck seated(cap, jar)\ncheck clearance(cap, jar) >= 0.2\n";
+    let m = evaluate(src);
+    let s = check(&m, "seated(");
+    assert_eq!(s.pass, Some(true), "{}", s.detail);
+    let area: f64 = s.detail.split(" over ").nth(1).unwrap().split(" mm²").next().unwrap().parse().unwrap();
+    let ring = std::f64::consts::PI / 4.0 * (50.0f64.powi(2) - 45.0f64.powi(2));
+    assert!((area - ring).abs() < 0.08 * ring, "{area} vs {ring}: {}", s.detail);
+    let c = check(&m, "clearance(");
+    assert!((value(c) - 0.3).abs() < 0.011, "{}", c.detail);
+}
+
+/// A shelf screwed to a wall: the screw's head sits where the hole takes it. A countersunk head
+/// down in its cone and a socket head on its counterbore's floor hold it where it is (they
+/// let it drop 0.7 mm, or the counterbore's depth, before); a hole cut through a back the
+/// shelf's own front covers has its head on the outside, not inside the plastic (the check
+/// was refused as an overlap before).
+#[test]
+fn screw_heads_sit_in_their_countersinks_counterbores_and_on_the_outside() {
+    let src = |hole: &str, back_t: f64, front: &str| {
+        format!(
+            "part wall reference fixed {{\n  w = box(300, 20, h: 300) at {{x: 0, y: 10, z: 0}}\n}}\npart shelf material PETG {{\n  back = box(120, {back_t}, h: 60) at {{x: 0, y: {}, z: 150}}\n  {front}\n  screws = cut hole({hole}) on back.side(-y) at [{{x: -40, z: 180}}, {{x: 40, z: 180}}] through\n}}\ncheck moves(shelf, load: 3 kg) <= 0.05\n",
+            -back_t / 2.0
+        )
+    };
+    let top = "top = add box(x: 120, y: 80, z: 5) on back.side(-y) at {z: 207.5}";
+    for (hole, t, front) in [("M4 countersunk", 5.0, top), ("M3 counterbore", 10.0, top), ("M4 counterbore", 10.0, top), ("M4 clearance", 5.0, "front = add box(120, 80, h: 5) on back.side(-y) at {z: 207.5}")] {
+        let m = evaluate(&src(hole, t, front));
+        let c = check(&m, "moves(");
+        assert_eq!(c.pass, Some(true), "{hole}: {}", c.detail);
+        assert!(c.detail.contains("stays put") && c.detail.contains("through `shelf.screws`"), "{hole}: {}", c.detail);
+    }
+}
+
+/// A catch resting right on its ledge (the ledge's face in the holding face's plane) is
+/// latched: before, the ray from just inside the ledge met its far side and said 2 mm.
+#[test]
+fn a_catch_resting_right_on_its_ledge_is_latched() {
+    let src = |z: f64| format!("part case material PETG {{\n  body = box(60, 40, h: 25)\n  cavity = cut pocket(inset: 2, depth: 23) on body.top\n  ledge = add box(x: 2, y: 20, z: 2) at {{x: 27, y: 0, z: {z}}} mirror x\n}}\npart door material PETG {{\n  plate = box(60, 40, h: 2) at {{x: 0, y: 0, z: 25}}\n  hooks = add snap_hook(w: 10, overlap: 0.8, l: 13, release: 90) on plate.bottom at {{x: 25.7, y: 0}} toward +x mirror x\n}}\ncheck latched(door.hooks, case)\n");
+    let m = evaluate(&src(12.0));
+    assert_eq!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
+    assert!(m.checks[0].detail.contains("right behind it") && m.checks[0].detail.contains("over 0.48 mm of its 0.8 mm catch"), "{}", m.checks[0].detail);
+    // 1.5 mm further up: it rattles before it catches.
+    let m = evaluate(&src(13.5));
+    assert_eq!(m.checks[0].pass, Some(false), "{}", m.checks[0].detail);
+    assert!(m.checks[0].detail.contains("1.5 mm back"), "{}", m.checks[0].detail);
+}
+
+/// A big closed hollow on the cable's way (a cover over a wide pocket) would take every pose
+/// in it (8.6 s before): the sweep stops at fixed limits, the same on every machine, and says
+/// it did not check, never guessing a jam.
+#[test]
+fn a_rigid_plug_sweep_through_a_big_hollow_stops_without_guessing() {
+    let src = tunnel(16.8).replace("plug = cut box(16, 12, depth: 32)", "plug = cut box(70, 40, depth: 32)").replace("box(80, 12, depth: 15)", "box(80, 40, depth: 15)")
+        + "part cover material PLA {\n  c = box(100, 60, h: 3) at {x: 0, y: 0, z: 55}\n  gap = cut box(78, 11, depth: 3) on c.top\n}\n";
+    let t = std::time::Instant::now();
+    let m = evaluate(&src);
+    let secs = t.elapsed().as_secs_f64();
+    assert!(!codes(&m).contains(&"W0558"), "{:?}", msgs(&m));
+    assert!(m.notes.iter().any(|n| n.starts_with("cable: the sweep of a rigid plug") && n.contains("it is not checked")), "{:?}", m.notes);
+    // Generous for a loaded test machine: about 0.6 s alone.
+    assert!(secs < 6.0, "{secs} s");
+}
