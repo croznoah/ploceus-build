@@ -114,16 +114,33 @@ pub fn suggest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) ->
     best.map(|(c, _)| c)
 }
 
+/// Edits between two names, a swap of two neighbouring letters (`widht`) counting as one.
 fn edit_distance(a: &str, b: &str) -> usize {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut prev2: Vec<usize> = Vec::new();
     let mut prev: Vec<usize> = (0..=b.len()).collect();
     for i in 1..=a.len() {
         let mut cur = vec![i; b.len() + 1];
         for j in 1..=b.len() {
             let sub = prev[j - 1] + usize::from(a[i - 1] != b[j - 1]);
             cur[j] = sub.min(prev[j] + 1).min(cur[j - 1] + 1);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                cur[j] = cur[j].min(prev2[j - 2] + 1);
+            }
         }
-        prev = cur;
+        prev2 = std::mem::replace(&mut prev, cur);
     }
     prev[b.len()]
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn swapped_letters_are_one_edit() {
+        assert_eq!(super::edit_distance("widht", "width"), 1);
+        assert_eq!(super::edit_distance("yeild", "yield"), 1);
+        assert_eq!(super::edit_distance("abc", "abc"), 0);
+        assert_eq!(super::edit_distance("kitten", "sitting"), 3);
+        assert_eq!(super::suggest("widht", ["wall", "width"]), Some("width"));
+    }
 }

@@ -1,0 +1,35 @@
+design loaded_bracket "Wall bracket for a 2 kg planter, in three widths, with its loads for the simulations"
+
+// Needs: screws to a wall through its back plate; a 2 kg planter hangs at the arm's tip;
+// printed in PETG on a 0.4 mm nozzle; stays well below PETG's softening point on a sunny wall.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
+
+param width = 30 in 20..60 "Arm width"
+param reach = 60 in 40..120 "How far the arm sticks out"
+param plate_t = 5 in 3..8
+
+part bracket {
+  plate = box(width + 20, plate_t, h: 60)
+  arm = add box(width, 12, h: reach) on plate.side(+y) at {z: 45}
+  lip = add box(width, 4, h: 10) on arm.side(+z) at {y: reach}
+  screws = cut hole(M4 clearance) on plate.side(+y) at {x: 0, z: 15}, {x: 0, z: 30} through
+}
+
+// The planter's weight at the lip, the wall holding the back plate.
+fixed bracket.plate.side(-y)
+gravity
+load 2 kg at bracket.lip.top
+
+// A person leaning on it.
+loadcase lean {
+  load 150 N on bracket.arm.side(+z)
+}
+
+variant small { width: 20, reach: 45 }
+variant long { reach: 110 }
+
+check mass(bracket) <= 60 g
+check fits_bed(bracket)
+check material.softening - 15 K >= 50 degC
+check width(bracket) <= 100

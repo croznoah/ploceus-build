@@ -601,6 +601,16 @@ ASSEMBLY & HARDWARE
 
   hardware M3x12 countersunk x4 at lid.screws \"Lid bolts\"
   hardware M3 hex_nut x4 at box.nuts \"Nut traps\"
+
+  // Units: mm deg (bare), g kg, N kN, Pa kPa MPa GPa, s min h day year, degC K, W, rpm; N*mm, g/cm3, m/s2
+  printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
+  variant small { width: 40 }                     // built and checked with the design
+  fixed wall.back                                 // loads for the simulations (recorded, not solved)
+  load 20 N at hook.tip toward -z
+  pressure 0.2 MPa on tank.inside
+  torque 2 N*m on shaft.end around +z
+  gravity
+  loadcase drop { load 100 N on hook.top }
 ";
     const CHECKS: &str = "\
 CHECKS & REQUIREMENTS
@@ -614,6 +624,8 @@ CHECKS & REQUIREMENTS
   check plugs_in(phone.usb)
   check moves(hook, load: 2 kg at hook.tip) <= 1 mm
   check lands(die, in: tray, against: [tower, tray])
+  check mass(box) <= 80 g                         // in its material
+  check material(PETG).softening - 10 K >= 60 degC
   require wall >= 1.6 @user
 ";
     const CLI: &str = "\

@@ -23,8 +23,9 @@ pub struct Token {
 
 const SYMS: &[&str] = &["..", "<=", ">=", "==", "!=", "=", "(", ")", "{", "}", "[", "]", ",", ":", ".", "+", "-", "*", "/", "@", "<", ">"];
 
-/// Unit words that bind to a preceding number literal.
-pub const UNITS: &[&str] = &["mm", "cm", "m", "inch", "deg", "rad", "mm2", "cm2", "mm3", "cm3", "ml", "N", "kg", "g"];
+/// Unit words that bind to a preceding number literal (a few of them; every unit
+/// [`crate::units::is_unit`] reads binds, including compounds like `N*mm` and `g/cm3`).
+pub const UNITS: &[&str] = &["mm", "cm", "m", "inch", "deg", "rad", "mm2", "cm2", "mm3", "cm3", "ml", "N", "kg", "g", "MPa", "degC", "s", "h"];
 
 pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
     let b = src.as_bytes();
@@ -126,8 +127,26 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                 while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'_') {
                     j += 1;
                 }
+                // Units joined by `*` and `/` with no spaces are one unit: `N*mm`, `g/cm3`, `m/s2`.
+                if crate::units::is_unit_word(&src[ws..j]) {
+                    loop {
+                        let mut k = j;
+                        if k + 1 < b.len() && (b[k] == b'*' || b[k] == b'/') && (b[k + 1].is_ascii_alphanumeric()) {
+                            k += 1;
+                            let s0 = k;
+                            while k < b.len() && (b[k].is_ascii_alphanumeric() || b[k] == b'_') {
+                                k += 1;
+                            }
+                            if crate::units::is_unit_word(&src[s0..k]) && src[s0..k] != *"degC" && crate::units::is_unit(&src[ws..k]) {
+                                j = k;
+                                continue;
+                            }
+                        }
+                        break;
+                    }
+                }
                 let word = &src[ws..j];
-                if UNITS.contains(&word) {
+                if ws < j && crate::units::is_unit(word) {
                     out.push(Token { tok: Tok::Num(v, Some(word.to_string())), span: Span::new(start, j) });
                     i = j;
                 } else {

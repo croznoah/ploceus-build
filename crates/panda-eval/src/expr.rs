@@ -7,11 +7,11 @@ use panda_kernel::Profile;
 use panda_lang::Diag;
 use panda_lang::ast::{Arg, BinOp, Expr, ExprKind, Param};
 use panda_lang::diag::{Span, suggest};
-use panda_lang::units::{Dim, trim, unit};
+use panda_lang::units::{Dim, trim};
 use std::f64::consts::PI;
 
 pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "port", "hole", "pocket", "polygon", "revolve", "gear", "sphere", "dome", "hex", "fit"];
-const FUNCS: &[&str] = &["size", "corners", "row", "grid", "circle", "around", "edges", "min", "max", "abs", "sqrt", "sin", "cos", "tan"];
+const FUNCS: &[&str] = &["size", "corners", "row", "grid", "circle", "around", "edges", "min", "max", "abs", "sqrt", "sin", "cos", "tan", "material"];
 
 pub(crate) type R<T> = Result<T, Fail>;
 
@@ -121,6 +121,8 @@ impl Ev {
                 format!("{} is {}{}", check_text(lhs), panda_lang::units::show(v, dim), self.measure_wall(args))
             } else if n == "tip_angle" {
                 format!("{} is {} deg{}", check_text(lhs), trim((v.to_degrees() * 10.0).round() / 10.0), if v < 0.0 { " (its centre of mass is outside its footprint: it falls over as it stands)" } else { "" })
+            } else if n == "mass" {
+                format!("{} is {}{}", check_text(lhs), panda_lang::units::show(v, dim), self.measure_mass_note(args))
             } else if dim == Dim::VOLUME {
                 format!("{} is {} mm³ ({} ml)", check_text(lhs), trim(v.round()), trim((v / 100.0).round() / 10.0))
             } else {
@@ -129,7 +131,7 @@ impl Ev {
             return match self.eval(rhs, None, false).and_then(|r| binary(*op, Value::Num(v, Some(dim)), r, e.span)) {
                 Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: shown, look: None },
                 Ok(_) => CheckReport { text, pass: None, detail: "a check compares with <, <=, >, >= or ==".into(), look: None },
-                Err(_) => CheckReport { text, pass: None, detail: format!("{shown}; compare it with a value in the same unit (mm, mm3, ml)"), look: None },
+                Err(_) => CheckReport { text, pass: None, detail: format!("{shown}; compare it with {dim}"), look: None },
             };
         }
         if let ExprKind::Binary { lhs, .. } = &e.kind
@@ -141,7 +143,14 @@ impl Ev {
         match self.eval(e, None, false) {
             Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: String::new(), look: None },
             Ok(v) => CheckReport { text, pass: None, detail: format!("a check must be true/false, got {}", v.describe()), look: None },
-            Err(Fail::D(d)) => CheckReport { text, pass: None, detail: d.message, look: None },
+            // A misspelt name: the check says what was meant, as the error would.
+            Err(Fail::D(d)) => {
+                let detail = match d.fix.as_deref().filter(|f| f.starts_with("did you mean")) {
+                    Some(f) => format!("{}: {f}", d.message),
+                    None => d.message,
+                };
+                CheckReport { text, pass: None, detail, look: None }
+            }
             Err(Fail::Cascade(f)) => CheckReport { text, pass: None, detail: format!("depends on `{f}`, which failed"), look: None },
         }
     }
@@ -186,19 +195,36 @@ impl Ev {
                 Some((bad.is_empty(), bad.join(", ")))
             }
             "fits_bed" => {
-                let bed = args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "bed"))?;
-                let Ok(Value::Size(b)) = self.eval(&bed.value, None, false) else { return None };
+                // Without `bed:`, the printer's bed (`printer { bed: … }`, or the default).
+                let b = match args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "bed")) {
+                    Some(bed) => {
+                        let Ok(Value::Size(b)) = self.eval(&bed.value, None, false) else { return None };
+                        b
+                    }
+                    None => crate::printer::current().bed.to_vec(),
+                };
+                let bed = [b.first().copied().unwrap_or(f64::INFINITY), b.get(1).copied().unwrap_or(f64::INFINITY), b.get(2).copied().unwrap_or(f64::INFINITY)];
                 let mut worst = Vec::new();
                 for p in &parts {
                     if let Some((lo, hi)) = p.body.as_ref().and_then(|b| b.bounds()) {
                         let d = hi - lo;
-                        let fits = [d.x, d.y, d.z].iter().zip(b.iter().chain(std::iter::repeat(&f64::INFINITY))).all(|(x, l)| x <= l);
-                        if !fits {
-                            worst.push(format!("{} is {} x {} x {} mm", p.name, trim(d.x), trim(d.y), trim(d.z)));
+                        // As it stands, or turned a quarter turn on the bed.
+                        // As it lies on the bed: `print: -y` stands it on its -y side.
+                        let side = crate::printer::current().side_of(&p.name).to_string();
+                        let pose = crate::printer::print_pose([d.x, d.y, d.z], &side);
+                        if !crate::printer::fits(&pose, &bed) {
+                            let how = if side == "-z" { String::new() } else { format!(" ({} x {} x {} mm with its {side} side down)", trim(pose[0]), trim(pose[1]), trim(pose[2])) };
+                            worst.push(format!("{} is {} x {} x {} mm{how}", p.name, trim(d.x), trim(d.y), trim(d.z)));
                         }
                     }
                 }
-                Some((worst.is_empty(), worst.join(", ")))
+                let mut detail = worst.join(", ");
+                if !args.iter().any(|a| a.name.as_ref().is_some_and(|n| n.name == "bed")) {
+                    let pr = crate::printer::current();
+                    let on = format!("on the {}{} bed", pr.bed_text(), if pr.given.contains(&"bed") { " printer" } else { " assumed (no `printer { bed: … }`)" });
+                    detail = if detail.is_empty() { on } else { format!("{detail}, {on}") };
+                }
+                Some((worst.is_empty(), detail))
             }
             _ => None,
         }
@@ -211,14 +237,16 @@ impl Ev {
         Ok(match &e.kind {
             ExprKind::Num { value, unit: None } => Value::Num(*value, None),
             ExprKind::Num { value, unit: Some(u) } => {
-                let (k, d) = unit(u).expect("lexer only accepts known units");
-                Value::Num(value * k, Some(d))
+                let (v, d) = panda_lang::units::quantity(*value, u).expect("lexer only accepts known units");
+                Value::Num(v, Some(d))
             }
             ExprKind::Str(t) => Value::Str(t.clone()),
             ExprKind::Bool(b) => Value::Bool(*b),
             ExprKind::Words(w) => Value::Words(w.clone()),
             ExprKind::Name(n) => self.name(n, s, cur, arg)?,
             ExprKind::Neg(x) => match self.eval(x, cur, arg)? {
+                // A temperature is negated as it is written, in °C: `-t` of 20 °C is -20 °C.
+                Value::Num(v, Some(d)) if d == Dim::TEMPERATURE => Value::Num(2.0 * panda_lang::units::ZERO_C - v, Some(d)),
                 Value::Num(v, d) => Value::Num(-v, d),
                 Value::Dir(d) => Value::Dir(flip(&d)),
                 v => return Err(err("E0301", format!("cannot negate {}", v.describe()), s)),
@@ -285,6 +313,8 @@ impl Ev {
         match n {
             "x" | "y" | "z" => return Ok(Value::Dir(format!("+{n}"))),
             "pi" => return Ok(Value::Num(PI, Some(Dim::NONE))),
+            // The printer's material: `material.yield`, `material.softening`.
+            "material" => return crate::matprops::design_material(s),
             "std" => {
                 return Err(Fail::D(
                     Diag::error("E0581", "a standard part is a whole part: use it as a part's first line", s)
@@ -389,6 +419,9 @@ impl Ev {
                 }
                 if p.feats.iter().any(|x| x.name == f) {
                     Value::Feature(PartRef::Other(i), f.to_string())
+                } else if f == "material" {
+                    // `box.material.yield`: what the part is made of, with its properties.
+                    return crate::matprops::part_material(p, s);
                 } else {
                     let d = Diag::error("E0309", format!("part `{}` has no feature `{f}`", p.name), s);
                     return Err(Fail::D(match suggest(f, p.feats.iter().map(|x| x.name.as_str())) {
@@ -406,6 +439,17 @@ impl Ev {
             Value::Size(v) if matches!(f, "x" | "y" | "z") => {
                 Value::Num(*v.get(axis(f)).ok_or_else(|| err("E0310", format!("this size has no {f}"), s))?, Some(Dim::LENGTH))
             }
+            // A material's properties (`material(PETG).yield`), or any named values.
+            Value::Record(fs) => match fs.iter().find(|(k, _)| k == f) {
+                Some((_, v)) => v.clone(),
+                None => {
+                    let d = Diag::error("E0310", format!("this has no `.{f}`"), s);
+                    return Err(Fail::D(match suggest(f, fs.iter().map(|(k, _)| k.as_str())) {
+                        Some(x) => d.fix(format!("did you mean `.{x}`?")),
+                        None => d.fix(format!("it has {}", fs.iter().map(|(k, _)| format!("`.{k}`")).collect::<Vec<_>>().join(", "))),
+                    }));
+                }
+            },
             other => return Err(err("E0310", format!("{} has no `.{f}`", other.describe()), s)),
         })
     }
@@ -499,6 +543,18 @@ impl Ev {
     }
 
     fn call(&self, n: &str, ns: Span, args: &[Arg], s: Span, cur: Option<&PartModel>) -> R<Value> {
+        // `material(PETG)`, `material(box)`: a material's properties.
+        if n == "material" && !self.components.contains_key(n) {
+            let [a] = args else {
+                return Err(Fail::D(Diag::error("E0314", "`material(…)` takes one material, like `material(PETG)`", s).fix("e.g. `material(PETG).yield`")));
+            };
+            return match self.eval(&a.value, cur, true)? {
+                Value::Words(w) => crate::matprops::named(&w.join(" "), a.value.span),
+                Value::Str(t) => crate::matprops::named(&t, a.value.span),
+                Value::Part(i) => crate::matprops::part_material(&self.parts[i], a.value.span),
+                v => Err(err("E0314", format!("`material(…)` takes a material name or a part, got {}", v.describe()), a.value.span)),
+            };
+        }
         if let Some(c) = self.components.get(n) {
             // Arguments by name, or in the order of the component's parameters.
             let names: Vec<&str> = c.params.iter().map(|(p, _)| p.name.as_str()).collect();
@@ -638,6 +694,15 @@ impl Ev {
                 let mut best: Option<(f64, Option<Dim>)> = None;
                 for (v, sp) in a.pos.drain(..).flatten() {
                     let Value::Num(x, d) = v else { return Err(err("E0314", format!("`{n}` takes numbers, got {}", v.describe()), sp)) };
+                    // Compared as `<` compares them: the same kind, a bare number in its unit.
+                    let (x, d) = match best {
+                        None => (x, d),
+                        Some((b, bd)) => {
+                            let (b2, x2, d2) = unify(b, bd, x, d, BinOp::Lt, sp)?;
+                            best = Some((b2, d2));
+                            (x2, d2)
+                        }
+                    };
                     if best.is_none_or(|(b, _)| if n == "min" { x < b } else { x > b }) {
                         best = Some((x, d));
                     }
@@ -650,15 +715,22 @@ impl Ev {
                 a.finish(&[])?;
                 let Value::Num(x, d) = v else { return Err(err("E0314", format!("`{n}` takes a number"), sp)) };
                 match n {
+                    "abs" if d == Some(Dim::TEMPERATURE) => Value::Num(panda_lang::units::ZERO_C + (x - panda_lang::units::ZERO_C).abs(), d),
                     "abs" => Value::Num(x.abs(), d),
                     "sqrt" => {
                         if x < 0.0 {
                             return Err(err("E0315", "square root of a negative number", sp));
                         }
+                        if let Some(d) = d.filter(|d| !d.has_sqrt()) {
+                            return Err(Fail::D(Diag::error("E0315", format!("the square root of {d} is not a quantity"), sp).fix("take the root of a squared quantity (an area gives a length), or of a plain number")));
+                        }
                         Value::Num(x.sqrt(), d.map(|d| d.sqrt()))
                     }
                     _ => {
-                        let rad = if d.is_none() { x.to_radians() } else { x };
+                        if let Some(d) = d.filter(|d| *d != Dim::ANGLE && !d.is_none()) {
+                            return Err(Fail::D(Diag::error("E0314", format!("`{n}` takes an angle, got {d}"), sp).fix(format!("e.g. `{n}(30 deg)`"))));
+                        }
+                        let rad = if Option::is_none(&d) { x.to_radians() } else { x };
                         let r = match n {
                             "sin" => rad.sin(),
                             "cos" => rad.cos(),
@@ -816,11 +888,23 @@ pub(crate) fn render(e: &Expr) -> String {
                 let b = if op.symbol() == "-" { if let Some(r) = b.strip_prefix('-') { format!("+{r}") } else { format!("-{}", &b[1..]) } } else { b };
                 format!("{}{b}", render(lhs))
             } else {
-                format!("{} {} {}", render(lhs), op.symbol(), render(rhs))
+                // Brackets where the text would otherwise read another way: `(t - a) * 2`,
+                // `a - (b + c)`.
+                let prec = |o: BinOp| match o {
+                    BinOp::Mul | BinOp::Div => 3,
+                    BinOp::Add | BinOp::Sub => 2,
+                    _ => 1,
+                };
+                let side = |e: &Expr, right: bool| match &e.kind {
+                    ExprKind::Binary { op: o, .. } if prec(*o) < prec(*op) || (right && prec(*o) == prec(*op) && axis(e).is_none()) => format!("({})", render(e)),
+                    _ => render(e),
+                };
+                format!("{} {} {}", side(lhs, false), op.symbol(), side(rhs, true))
             }
         }
         ExprKind::Neg(x) => match &x.kind {
             ExprKind::Name(n) if matches!(n.as_str(), "x" | "y" | "z") => format!("-{n}"),
+            ExprKind::Binary { .. } => format!("-({})", render(x)),
             _ => format!("-{}", render(x)),
         },
         ExprKind::Words(w) => w.join(" "),
@@ -832,6 +916,11 @@ pub(crate) fn render(e: &Expr) -> String {
 fn binary(op: BinOp, a: Value, b: Value, s: Span) -> R<Value> {
     use BinOp::*;
     match (a, b) {
+        // A temperature on a scale is not an amount: twice 20 °C is not 40 °C (nor 586 K).
+        (Value::Num(_, dx), Value::Num(_, dy)) if matches!(op, Mul | Div) && (dx == Some(Dim::TEMPERATURE) || dy == Some(Dim::TEMPERATURE)) => Err(Fail::D(
+            Diag::error("E0319", format!("cannot use `{}` on a temperature (degC): a temperature is a point on a scale, not an amount", op.symbol()), s)
+                .fix("scale a difference instead: `(t - 20 degC) * 2` is in K, and `20 degC + (t - 20 degC) * 2` a temperature again"),
+        )),
         (Value::Num(x, dx), Value::Num(y, dy)) => match op {
             Add | Sub | Lt | Le | Gt | Ge | Eq | Ne => {
                 let (x, y, d) = unify(x, dx, y, dy, op, s)?;
@@ -903,15 +992,28 @@ fn binary(op: BinOp, a: Value, b: Value, s: Span) -> R<Value> {
 }
 
 /// Bring two numbers to a common dimension for + - and comparisons. A bare number takes the
-/// other side's unit (degrees for angles).
+/// other side's unit, the one the digest prints for it (degrees for angles, °C for
+/// temperatures, g for masses: see `units::bare`).
 fn unify(x: f64, dx: Option<Dim>, y: f64, dy: Option<Dim>, op: BinOp, s: Span) -> R<(f64, f64, Option<Dim>)> {
-    let bare = |v: f64, d: Dim| if d == Dim::ANGLE { v.to_radians() } else { v };
+    let bare = panda_lang::units::bare;
     match (dx, dy) {
         (None, None) => Ok((x, y, None)),
+        // A bare number added to a temperature is a difference (`20 degC + 5`), not a temperature.
+        (Some(d), None) if d == Dim::TEMPERATURE && matches!(op, BinOp::Add | BinOp::Sub) => Ok((x, y, Some(d))),
         (Some(d), None) => Ok((x, bare(y, d), Some(d))),
         (None, Some(d)) => Ok((bare(x, d), y, Some(d))),
-        (Some(a), Some(b)) if a == b => Ok((x, y, Some(a))),
-        (Some(a), Some(b)) => Err(err("E0319", format!("cannot use `{}` on {a} and {b}", op.symbol()), s)),
+        // A mass stands for its weight beside a force: `5 kg > 49 N`.
+        (Some(a), Some(b)) if a == Dim::MASS && b == Dim::FORCE => Ok((x * panda_lang::units::G_MM, y, Some(b))),
+        (Some(a), Some(b)) if a == Dim::FORCE && b == Dim::MASS => Ok((x, y * panda_lang::units::G_MM, Some(a))),
+        (Some(a), Some(b)) if !a.same_kind(b) => Err(err("E0319", format!("cannot use `{}` on {a} and {b}", op.symbol()), s)),
+        (Some(a), Some(b)) if matches!(op, BinOp::Add | BinOp::Sub) => match a.sum(b, op == BinOp::Sub) {
+            Ok(d) => Ok((x, y, Some(d))),
+            Err(why) => Err(err("E0319", format!("cannot use `{}` on {a} and {b}: {why}", op.symbol()), s)),
+        },
+        (Some(a), Some(b)) => match a.comparable(b) {
+            Ok(()) => Ok((x, y, Some(a))),
+            Err(why) => Err(err("E0319", format!("cannot use `{}` on {a} and {b}: {why}", op.symbol()), s)),
+        },
     }
 }
 

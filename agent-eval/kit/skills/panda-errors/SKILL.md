@@ -35,6 +35,12 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 | E03xx | a wrong value: unknown or missing argument, wrong type, negative size, radius too big, a count that is not a whole number | follow the fix line; see `panda-shapes` for arguments |
 | E0304 | `posts[3]` when `posts` has fewer copies, or `[k]` on what is not a feature | copies count from 1 in the order written; the digest's `x3` says how many |
 | E0401 | param outside its range | change the value or widen the range |
+| E0402 | a param set (by a `variant`, `--set` or `use`) to another kind of quantity than its own value | give it in the param's own kind (a length for a length) |
+| E0110 | a word that does not go in a `load`/`pressure`/`torque`/`fixed`/`gravity` line or `loadcase` | `load 20 N at hook.tip toward -z`: `at`, `on`, `toward`, `around` |
+| E0620, E0621, W0621 | a `printer` key, unit, value or material it does not know; a second `printer`; a layer over 80% of the nozzle | follow the fix line: `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` |
+| W0620 | a made part larger than the printer's bed as it lies when printed | turn it with `print:`, split it, or a larger printer |
+| E0630, E0631 | a `variant` sets a name that is not a param (or is a `let`); two variants with one name | set params only; the error is on the variant's line. A variant value outside the range is E0401 |
+| E0640–E0643, W0640 | a load line with the wrong kind of amount (a pressure in `load`), a face the part does not have left, a point far from every part, a direction that is not one, a load case named twice (or `main`, the name of the lines outside any `loadcase`), two `gravity` lines in one case; loads with nothing `fixed` | follow the fix line; faces are named as anywhere else, and the error says which way each points |
 | E0505 | `pocket` without `on` | pockets are cut into a face |
 | E0507 | cut without depth | add `depth:`, `through` or `through wall` |
 | E0509 | add without height | add `h:` or `up_to <face>` |
@@ -50,7 +56,7 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 | E0598 | the part is not a valid solid after that line: faces pass through each other (a helix pitch under its outline's size, a sweep or path folding on itself, a solid wholly inside another), or an open or tangled boundary | follow the fix: make the shape smaller or move it so it does not cross itself; for a broken boundary change a size there a little. A part with E0598 is not exported |
 | W0598 | a sliver: a face narrower or an edge shorter than 0.001 mm, where two faces nearly line up or graze | give them the same value so they meet exactly, or move one 0.05 mm or more |
 | E0600 | `text(…)`: missing words or `size`, no `h:`/`depth:`, a bad `align`, a font that cannot be read | follow the fix line; see `panda-shapes` |
-| W0600 | lettering with strokes or gaps under 0.8 mm (where, along the text) | a larger `size`, `bold: true`, or `spacing:` for gaps |
+| W0600 | lettering with strokes or gaps under two nozzle lines, 0.8 mm for 0.4 mm (where, along the text) | a larger `size`, `bold: true`, or `spacing:` for gaps |
 | W0601 | characters the font does not have (left out) | other characters, or a `font:` that has them |
 | E0610 | `import(…)`: the file is missing or is not a STEP file | the path is relative to the design; export as STEP (AP214/AP242) |
 | E0611 | the STEP file uses something Panda cannot read yet (named, with its `#` number) | export the part again as a solid; or model its outline with boxes |
@@ -103,12 +109,13 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 | W0521 | screws joining parts cross an air gap before they reach material to thread into | a post or boss under each hole, reaching the other part, with a tap hole |
 | W0540 | a reference part modelled touching nothing, let go inside a made part (a die in a tower), stops still inside it: on a flat stretch, or wedged in a gap | slope every floor it meets down to the way out, all the way; make gaps wider than its diagonal; then `check lands(die, in: tray)`. Meant to stay inside (a coin bank)? Model it resting where it ends up |
 | W0541 | a made part held up by another (on pegs, pins, a rim), let go with the reference parts resting on it, comes loose: it turns about an edge or slides off | a lip or hook behind the board (straight pegs lever out), pin holes as deep as the pins, a lip past the edge it clips on; or keep the load over its support. Screwed on? Model the screw holes so the build knows |
-| W0530 | a wall thinner than 0.8 mm (two lines of a 0.4 mm nozzle) between two opposite faces, with where and which faces | thicken it to 1.2 mm or more; often a hole or pocket placed too close to an outside face or too deep for the floor under it |
+| W0530 | a wall thinner than two lines of the printer's nozzle (0.8 mm for the assumed 0.4 mm) between two opposite faces, with where and which faces | thicken it to three lines (1.2 mm) or more; often a hole or pocket placed too close to an outside face or too deep for the floor under it |
 | W0531 | threads on two parts share an axis but will not screw together: different pitches, or one modelled and one cosmetic | same pitch on both; `real: true` on both when both are printed |
 | W0533 | a fillet meets an earlier one of another size in a visible step (the earlier one's flat end cap stays as a notch) | replace both with one fillet round the whole outline whose size follows position: `fillet body.top.edges 1..4 along x`; or give the later fillet the size it meets. Do not leave it: the step shows |
 | W0532 | mating threads with the wrong clearance: internal smaller than external, too tight to print (under 0.3 mm on the diameter), or so loose the flanks barely overlap | for printed threads make the internal one 0.4 to 0.8 mm larger in diameter |
 | E0570–E0576 | a `sweep`, `loft`, `spline`, `path`, `helix` or `thread` given the wrong things (a 3D point where a 2D one goes, a path that is not one, too few outlines or points, a sharp path corner, an unknown thread size) | follow the fix line; see `panda-freeform` |
 | E0577 | `draft` not an angle, or outside 0–30 degrees | `draft 3` |
+| W0602 | lettering shallower than one printed layer | make `h:` at least the layer height |
 | E0920 | warning: `text` on a round face (wrapped round a cylinder) | put it on a flat face, or cut a shallow flat pocket there first |
 | E0907 | warning: `draft` on a shape that cannot take one yet (a revolve, sphere, hole, component, sweep; or placed `along`) | leave out the draft, or build the shape as a loft |
 | E09xx | warning: written correctly but not built yet | tell the user; the part is built without it |

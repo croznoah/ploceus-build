@@ -18,6 +18,8 @@ use std::sync::Arc;
 pub const NAMES: &[&str] = &["text"];
 
 /// The narrowest stroke or gap a 0.4 mm nozzle prints: two lines.
+/// (The default: the check reads the printer, `printer::current().min_wall()`.)
+#[allow(dead_code)]
 pub const MIN_STROKE: f64 = 0.8;
 
 /// How far an engraving's cutter starts above the face, so nothing is left standing on it.
@@ -143,7 +145,9 @@ pub(crate) fn notes(sh: &Shape, path: &str, span: Span) -> Vec<Diag> {
     let ShapeKind::Freeform(spec) = &sh.kind else { return Vec::new() };
     let Spec::Text(t) = spec.as_ref() else { return Vec::new() };
     let mut out = Vec::new();
-    let (ink, gap) = panda_kernel::text::thin_spots(&t.outline, MIN_STROKE);
+    // Two lines of the printer's nozzle (`printer { nozzle: … }`).
+    let min_stroke = crate::printer::current().min_wall();
+    let (ink, gap) = panda_kernel::text::thin_spots(&t.outline, min_stroke);
     // Where, as a distance along the line from the left end of the ink.
     let at = |p: panda_geom::Vec2| format!("{} mm from its left end", trim(((p.x - t.outline.lo.x) * 10.0).round() / 10.0));
     if ink.is_some() || gap.is_some() {
@@ -156,11 +160,20 @@ pub(crate) fn notes(sh: &Shape, path: &str, span: Span) -> Vec<Diag> {
         }
         // Size at which the thinnest stroke reaches the limit.
         let thinnest = ink.map_or(f64::INFINITY, |x| x.0).min(gap.map_or(f64::INFINITY, |x| x.0));
-        let need = (t.size * MIN_STROKE / thinnest.max(1e-6) * 2.0).ceil() / 2.0;
+        let need = (t.size * min_stroke / thinnest.max(1e-6) * 2.0).ceil() / 2.0;
         out.push(
-            Diag::warning("W0600", format!("text \"{}\" at size {} has {}: under {} mm will not print cleanly", t.text, trim(t.size), parts.join("; "), trim(MIN_STROKE)), span)
+            Diag::warning("W0600", format!("text \"{}\" at size {} has {}: under {} mm will not print cleanly", t.text, trim(t.size), parts.join("; "), trim(min_stroke)), span)
                 .path(path.to_string())
                 .fix(format!("make it size: {} or more{}{}", trim(need), if t.bold { "" } else { ", or `bold: true` (thicker strokes)" }, if gap.is_some() { "; `spacing: 0.4` opens the gaps between letters" } else { "" })),
+        );
+    }
+    // Raised or sunk less than one layer, the lettering does not show in the print.
+    let printer = crate::printer::current();
+    if let Some(h) = sh.h.filter(|h| *h > 0.0 && *h < printer.layer - 1e-9) {
+        out.push(
+            Diag::warning("W0602", format!("text \"{}\" is {} mm high or deep, less than one {} mm layer{}: it will not show in the print", t.text, trim(h), trim(printer.layer), if printer.given.contains(&"layer") { "" } else { " (assumed: no `printer { layer: … }`)" }), span)
+                .path(path.to_string())
+                .fix(format!("make it {} mm or more (two layers)", trim(2.0 * printer.layer))),
         );
     }
     if !t.outline.missing.is_empty() {

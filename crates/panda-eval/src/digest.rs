@@ -44,6 +44,7 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         }
         o.push('\n');
     }
+    o += &crate::variant::headline(m);
     if errors > 0 {
         o += &format!("partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error{} first\n", plural(errors));
     }
@@ -148,6 +149,8 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
     for n in &m.notes {
         o += &format!("note: {n}\n");
     }
+    o += &crate::loads::digest_lines(m);
+    o += &crate::variant::digest_lines(m, src);
     if !m.diags.is_empty() {
         o += "\nproblems\n";
         for d in m.diags.iter().filter(|d| d.severity == Severity::Error).chain(m.diags.iter().filter(|d| d.severity == Severity::Warning)) {
