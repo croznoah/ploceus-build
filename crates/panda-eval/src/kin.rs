@@ -51,7 +51,8 @@ pub(crate) fn cam_at(t: &[(f64, f64)], deg: f64) -> f64 {
 }
 
 /// A ball joint as tilts about four axes across its rest axis (0, 45, 90 and 135 degrees
-/// round), each over ± its range; any other joint as it is.
+/// round), each over ± its range, and circling its rest axis tilted all the way and half way
+/// (so what stands between those eight directions is met too); any other joint as it is.
 pub(crate) fn ball_tilts(j: &Joint) -> Vec<Joint> {
     if j.kind != JointKind::Ball || j.tilt.is_some() {
         return vec![j.clone()];
@@ -60,7 +61,7 @@ pub(crate) fn ball_tilts(j: &Joint) -> Vec<Joint> {
     let u = a.any_perpendicular().normalized();
     let v = a.cross(u);
     let max = j.range.0.abs().max(j.range.1.abs());
-    (0..4)
+    let mut out: Vec<Joint> = (0..4)
         .map(|k| {
             let th = std::f64::consts::FRAC_PI_4 * k as f64;
             let mut c = j.clone();
@@ -68,7 +69,17 @@ pub(crate) fn ball_tilts(j: &Joint) -> Vec<Joint> {
             c.range = (-max, max);
             c
         })
-        .collect()
+        .collect();
+    if max > 1e-9 {
+        for cone in [max, max / 2.0] {
+            let mut c = j.clone();
+            c.tilt = Some(u);
+            c.cone = Some(cone);
+            c.range = (0.0, 360.0);
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// The teeth and module of a part's `gear` feature, with the frame it was made in.

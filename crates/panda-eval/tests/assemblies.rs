@@ -484,3 +484,13 @@ fn a_face_name_the_feature_does_not_have_is_told_the_faces_it_has() {
     let fix = e.fix.as_deref().unwrap_or("");
     assert!(fix.contains("`bracket.plate.side(+y)`") && fix.contains("`bracket.plate.top`"), "{fix}");
 }
+
+#[test]
+fn a_ball_joint_meets_a_post_between_the_directions_its_tilts_are_checked_in() {
+    // A thin post 22.5 degrees round from +x: the arm misses it tilting toward +x and toward
+    // the 45 degree diagonal, but hits it on the way between; swinging round tilted finds it.
+    let src = "part base {\n  b = box(60, 60, h: 5) at {x: 0, y: 0, z: -5}\n  post = add box(2, 2, h: 40) on b.top at {x: 12.93, y: 5.36}\n}\npart arm {\n  a = cylinder(d: 6, h: 30) at {x: 0, y: 0, z: 20}\n}\nassembly {\n  arm ball at {x: 0, y: 0, z: 20} range [0, 40]\n}\n";
+    let m = build(src);
+    assert!(m.diags.iter().any(|d| d.code == "W0570" && d.message.contains("`arm` runs into `base`") && d.message.contains("base.post")), "{:#?}", m.diags);
+    assert!(m.notes.iter().any(|n| n.contains("tilted 40° from +z and swung all the way round it")), "{:#?}", m.notes);
+}

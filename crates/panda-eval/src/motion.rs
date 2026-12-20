@@ -59,6 +59,9 @@ pub struct Joint {
     pub roller: Option<f64>,
     /// For a ball, checked as tilts about axes across its rest axis: the axis of this tilt.
     pub tilt: Option<Vec3>,
+    /// For a ball, also checked circling its rest axis while tilted this far (degrees, about
+    /// `tilt`): what lies between the directions the tilts are checked in.
+    pub cone: Option<f64>,
 }
 
 /// World transform of `part`'s joint chain at the given joint values (defaulting unset joints to 0).
@@ -145,7 +148,14 @@ impl Joint {
                 let f = turn(self.axis, v);
                 Frame { origin: f.origin + self.axis * (self.lead * v / 360.0), ..f }
             }
-            JointKind::Ball => turn(self.tilt.unwrap_or_else(|| self.axis.any_perpendicular().normalized()), v),
+            JointKind::Ball => {
+                let k = self.tilt.unwrap_or_else(|| self.axis.any_perpendicular().normalized());
+                match self.cone {
+                    // Tilted that far, then turned `v` round its rest axis.
+                    Some(c) => turn(self.axis, v).compose(&turn(k, c)),
+                    None => turn(k, v),
+                }
+            }
         }
     }
     /// Whether the joint turns (its values are degrees).
@@ -190,7 +200,22 @@ impl Joint {
                 trim(r2(self.lead * (self.range.1 - self.range.0) / 360.0))
             ),
             JointKind::Ball => {
-                let tilt = self.tilt.map(|t| format!(" (tilting about {})", dir_name(t))).unwrap_or_default();
+                let at = |p: Vec3| format!("({}, {}, {})", trim(r2(p.x)), trim(r2(p.y)), trim(r2(p.z)));
+                if let (Some(c), Some(t)) = (self.cone, self.tilt) {
+                    // Angles are counted round the rest axis from where it leans at the start.
+                    let lean = t.cross(self.axis);
+                    return format!(
+                        "`{}` ball at {}, tilted {}° from {ax} and swung all the way round it (its angle counted from leaning toward {}){on}",
+                        self.part,
+                        at(self.point),
+                        trim(r2(c)),
+                        dir_name(lean)
+                    );
+                }
+                let tilt = match self.tilt {
+                    Some(t) => format!(" (tilting about {})", dir_name(t)),
+                    None => String::new(),
+                };
                 format!(
                     "`{}` ball at ({}, {}, {}), tilting up to {}° from {ax} every way{tilt}{on}",
                     self.part,
@@ -532,7 +557,7 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
     // tidy for a slide (it has none).
     let point = if kind == JointKind::Slide { Vec3::ZERO } else { point.unwrap_or(Vec3::ZERO) };
     let _ = ExprKind::Name(String::new());
-    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new(), follows, parent, lead, cam: None, coupling, roller, tilt: None })
+    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new(), follows, parent, lead, cam: None, coupling, roller, tilt: None, cone: None })
 }
 
 fn dir_vec(d: &str) -> Vec3 {
@@ -564,6 +589,7 @@ fn overlap_moving(a: &Body, b: &Body, j: &Joint) -> Option<(f64, Vec3, f64, Body
         JointKind::Slide => j.axis,
         JointKind::Hinge => j.axis.cross(c - j.point),
         JointKind::Screw => j.axis.cross(c - j.point) + j.axis * (j.lead / std::f64::consts::TAU),
+        JointKind::Ball if j.cone.is_some() => j.axis.cross(c - j.point),
         JointKind::Ball => j.tilt.unwrap_or(j.axis).cross(c - j.point),
     };
     let depth = if d.length() < 1e-9 { f64::INFINITY } else { catch_depth(&common, d.normalized(), SNAP_DEPTH) };
@@ -639,7 +665,7 @@ fn travel_per_unit(j: &Joint, body: &Body) -> f64 {
         JointKind::Slide => 1.0,
         JointKind::Hinge | JointKind::Screw | JointKind::Ball => {
             let Some((lo, hi)) = body.bounds() else { return 1.0 };
-            let k = if j.kind == JointKind::Ball { j.tilt.unwrap_or(j.axis) } else { j.axis };
+            let k = if j.kind == JointKind::Ball && j.cone.is_none() { j.tilt.unwrap_or(j.axis) } else { j.axis };
             let r = (0..8)
                 .map(|c| v3(if c & 1 == 0 { lo.x } else { hi.x }, if c & 2 == 0 { lo.y } else { hi.y }, if c & 4 == 0 { lo.z } else { hi.z }))
                 .map(|q| {
