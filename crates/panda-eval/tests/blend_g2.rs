@@ -196,3 +196,50 @@ fn blends_that_cannot_be() {
     fails_with("part p {\n  body = box(20, 20, h: 10)\n  hole = cut cylinder(d: 4, h: 10) continuity: G2\n}\n", "E0551", "fillet or a blend");
     fails_with(&format!("part p {{\n{FIGURE}  s = blend head neck 4\n}}\n"), "E01", "to");
 }
+
+#[test]
+fn g2_round_a_rounded_outline() {
+    // A box's top outline once its upright corners are round: one tangent loop. Straight runs
+    // take the section's area per unit length; each quarter corner sweeps it round the
+    // corner's axis at the centroid's distance (Pappus).
+    let (w, d, h, rc, r) = (60.0, 40.0, 10.0, 5.0, 3.0);
+    let m = clean(&format!("part p {{\n  body = box({w}, {d}, h: {h})\n  v = fillet body.edges(along: z) {rc}\n  r = fillet body.top.edges {r} continuity: G2\n}}\n"));
+    let (a, c) = corner_cut(r);
+    let base = w * d * h - 4.0 * (1.0 - PI / 4.0) * rc * rc * h;
+    let straight = 2.0 * (w - 2.0 * rc) + 2.0 * (d - 2.0 * rc);
+    let want = base - straight * a - 2.0 * PI * (rc - c) * a;
+    assert!((volume(&m) - want).abs() < 1e-6 * want, "{} != {want}", volume(&m));
+}
+
+#[test]
+fn g2_at_a_sharp_corner_is_refused_with_a_fix_that_builds() {
+    // The top outline of a sharp box: the G2 rounds of two edges meeting at a corner are not
+    // built; the refusal names the corner and that the G1 round builds there.
+    let src = "part p {\n  body = box(60, 40, h: 10)\n  r = fillet body.top.edges 3 continuity: G2\n}\n";
+    fails_with(src, "E0904", "sharp corner, near (-30.00, -20.00, 10.00)");
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert!(r.contains("`continuity: G1` in place of G2 builds here"), "{r}");
+    clean(&src.replace("G2", "G1"));
+    // A single edge of it (no corner met) builds G2, as above.
+    clean("part p {\n  body = box(60, 40, h: 10)\n  r = fillet edges(body.top, body.side(+x)) 3 continuity: G2\n}\n");
+}
+
+#[test]
+fn a_spout_blended_into_a_revolved_spline() {
+    // A handle or spout standing on a free-form body: the blend runs round the crease with
+    // the spline side, at any angle round the body (not only clear of its seam).
+    let vase = "revolve(polygon([0, 0], [15, 0], spline([22, 20], [18, 45], [10, 60]), [8, 75], [0, 75]))";
+    for at in ["{angle: 130, z: 30}", "{angle: 0, z: 50}", "{angle: 300, z: 40}"] {
+        let bare = clean(&format!("part p {{\n  body = {vase}\n  spout = add cylinder(d: 8, h: 12) on body.side(2) at {at}\n}}\n"));
+        let mut added = Vec::new();
+        for c in ["G2", "G1"] {
+            let m = clean(&format!("part p {{\n  body = {vase}\n  spout = add cylinder(d: 8, h: 12) on body.side(2) at {at}\n  s = blend spout to body 2 continuity: {c}\n}}\n"));
+            let s = &m.parts[0].features[2].summary;
+            assert!(s.starts_with(&format!("blend {c} 2 where `spout` meets `body`")), "{s}");
+            added.push(volume(&m) - volume(&bare));
+        }
+        // Both fill the crease; the G2 blend hugs it closer.
+        assert!(added[0] > 1.0 && added[1] > added[0], "{at}: {added:?}");
+    }
+}

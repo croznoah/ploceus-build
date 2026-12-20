@@ -84,7 +84,12 @@ pub(crate) fn blend(ev: &mut Ev, pm: &mut PartModel, name: &str, edges: &Expr, s
             let g1 = run(ev, &mut trial, false).is_ok();
             ev.diags.truncate(n);
             *pm = before;
-            let d = if g1 { d.fix(format!("`{name} = blend {a} to {b} {} continuity: G1` builds here (a round: tangent to both, curvature jumps where it meets them)", crate::expr::render(size))) } else { d };
+            let d = if g1 {
+                let line = if clauses.is_empty() && !matches!(size.kind, ExprKind::Range { .. }) { format!("`{name} = blend {a} to {b} {} continuity: G1`", crate::expr::render(size)) } else { "the same line with `continuity: G1`".to_string() };
+                d.fix(format!("{line} builds here (a round: tangent to both, curvature jumps where it meets them)"))
+            } else {
+                d
+            };
             return Err(Fail::D(d));
         }
         Err(e) => return Err(e),
@@ -94,4 +99,29 @@ pub(crate) fn blend(ev: &mut Ev, pm: &mut PartModel, name: &str, edges: &Expr, s
     let rest = s.strip_prefix("fillet ").unwrap_or(&s);
     let (sz, tail) = rest.split_once(" on ").unwrap_or((rest, ""));
     Ok(format!("blend {tier} {sz} where `{a}` meets `{b}`, on {tail}"))
+}
+
+/// `fillet <edges> <size> continuity: G2`. When the G2 fillet cannot be built, the G1 round
+/// is tried on a copy of the part, and the refusal says if it builds there (its fix line is
+/// then that line).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fillet_g2(ev: &mut Ev, pm: &mut PartModel, name: &str, kind: &str, edges: &Expr, size: &Expr, clauses: &[Clause], span: Span) -> R<String> {
+    let before = pm.clone();
+    match panda_kernel::rollball::with_g2(|| ev.dress_inner(pm, name, kind, edges, size, clauses, span)) {
+        Ok(s) => Ok(s.replacen(&format!("{kind} "), &format!("{kind} G2 "), 1)),
+        Err(Fail::D(d)) => {
+            let mut trial = before.clone();
+            let n = ev.diags.len();
+            let g1 = ev.dress_inner(&mut trial, name, kind, edges, size, clauses, span).is_ok();
+            ev.diags.truncate(n);
+            *pm = before;
+            let mut d = d;
+            if g1 {
+                let was = d.fix.take().map(|f| format!("; or {f}")).unwrap_or_default();
+                d = d.fix(format!("the same line with `continuity: G1` in place of G2 builds here (a round: tangent to both faces, curvature jumps where it meets them){was}"));
+            }
+            Err(Fail::D(d))
+        }
+        Err(e) => Err(e),
+    }
 }

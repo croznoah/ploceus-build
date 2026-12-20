@@ -624,8 +624,35 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
                 e
             })
         }
+        Err(e) if crate::rollball::g2() => Err(g2_corner(b, edges, kind).unwrap_or(e)),
         r => r,
     }
+}
+
+/// A G2 fillet that failed where its edges meet in a sharp corner (a box's top outline): the
+/// precise refusal. Its section leaves each face touching it to third order, and where the
+/// rounds of two edges meet past a corner their surfaces and faces cannot be cut cleanly.
+fn g2_corner(b: &Body, edges: &[EdgeId], kind: BlendKind) -> Option<KernelError> {
+    for ch in crate::rollball::chains(b, edges) {
+        if ch.closed {
+            continue;
+        }
+        let ends = [(&ch.segs[0], true), (ch.segs.last()?, false)];
+        for (sg, first) in ends {
+            let ed = &b.edges[sg.edge.ix()];
+            let at_start = (sg.tb > sg.ta) == first;
+            let v = if at_start { ed.start } else { ed.end };
+            let others = edges.iter().filter(|&&o| o != sg.edge && !ch.segs.iter().any(|s| s.edge == o)).any(|&o| b.edges[o.ix()].start == v || b.edges[o.ix()].end == v);
+            if others {
+                let p = b.vertices[v.ix()].point;
+                return Some(
+                    KernelError::new(format!("a G2 {} is not built yet where its edges meet in a sharp corner, near ({:.2}, {:.2}, {:.2})", kind.name(), p.x, p.y, p.z))
+                        .hint("round that corner first so the edges run on smoothly into each other (fillet the edges standing at the corners, e.g. `fillet body.edges(along: z) 4`, or start from a rounded_box), then the G2 fillet runs round them as one loop"),
+                );
+            }
+        }
+    }
+    None
 }
 
 /// Keep of `spots` (past its first, the error's own place) only the run that `other` names in

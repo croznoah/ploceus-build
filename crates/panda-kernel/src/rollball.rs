@@ -1043,6 +1043,15 @@ fn section_curve(s: &Surface, a: Vec3, b: Vec3, n: Vec3) -> Option<(Curve, f64, 
                 if k.abs() < 1e-9 * tg.length() {
                     return None;
                 }
+                // The ends are the given points exactly (an edge's point may lie a hair off
+                // a spline face, within the edge's own tolerance).
+                let p = if x == 0.0 && p.distance(a) < 1e-7 {
+                    a
+                } else if x == len && p.distance(b) < 1e-7 {
+                    b
+                } else {
+                    p
+                };
                 return Some((p, tg / k, uv));
             }
             let (a11, a12, a21, a22) = (su.dot(n), sv.dot(n), su.dot(dir), sv.dot(dir));

@@ -1435,8 +1435,7 @@ impl Ev {
             return crate::blendto::blend(self, pm, name, edges, size, &rest, g2, span);
         }
         if g2 {
-            let s = panda_kernel::rollball::with_g2(|| self.dress_inner(pm, name, kind, edges, size, &rest, span))?;
-            return Ok(s.replacen(&format!("{kind} "), &format!("{kind} G2 "), 1));
+            return crate::blendto::fillet_g2(self, pm, name, kind, edges, size, &rest, span);
         }
         self.dress_inner(pm, name, kind, edges, size, &rest, span)
     }

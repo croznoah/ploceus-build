@@ -93,9 +93,12 @@ soft = fillet outside 1                          // then the rest of the part
 A plain fillet is a rolling-ball round: tangent to both faces, but its curvature jumps where it meets them (a line shows in a reflection). `continuity: G2` makes it curvature-continuous: its section leaves each face bending exactly as that face bends across it (a flat face: not at all), so the faces run on into the round. It takes a little less material than the round of the same size (on a square edge: r²/10 of section against 0.21 r²).
 
 ```
-soft  = fillet body.top.edges 3 continuity: G2
+corners = fillet body.edges(along: z) 5
+soft  = fillet body.top.edges 3 continuity: G2   // round the corners first: see below
 neck_in = blend head to neck 4                   // where `head` meets `neck`: G2 unless `continuity: G1`
 ```
+
+Not built yet (E0904): a G2 fillet where its edges meet in a sharp corner (a sharp box's top outline). Round the corners first so the outline runs on smoothly, as above, or use G1 there; the refusal says when the G1 round builds.
 
 `blend a to b <size>` fills the crease where two features meet (a head on a neck, a handle growing out of a body): the fillet of `edges(a, b)`, G2 by default, its section changing along the intersection as the two surfaces do. Ranges work as for fillets (`blend a to b 2..4`). The digest says `blend G2 4 where `head` meets `neck`, on 3 edges`. Refused with E0551: features that do not meet in a sharp edge, a feature blended into itself, `continuity` other than G1/G2, or on a chamfer or a shape. A G2 blend that cannot be built says whether the G1 one builds there.
 
