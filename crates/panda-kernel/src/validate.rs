@@ -206,7 +206,159 @@ pub fn validate_with(b: &Body, lim: &Limits) -> Validation {
         };
         out.problems.push(Problem { kind: Kind::SelfIntersection, message, faces: tags(&[fa, fb]), at: Some(x.at), size: Some(x.depth) });
     }
+    // 5. Separate shells nested the right way round: a shell inside an even number of others
+    // bounds material (outward), inside an odd number it bounds a void (inward). A solid
+    // wholly inside another (material counted twice) or a void turned outward is not a
+    // valid solid, though no faces cross.
+    if out.of_kind(Kind::SelfIntersection).next().is_none() && out.of_kind(Kind::InsideOut).next().is_none() {
+        out.problems.extend(nesting(b, &mesh, &integ, &tags));
+    }
     out
+}
+
+/// The faces of `b` in connected pieces (faces joined through shared edges).
+fn pieces(b: &Body) -> Vec<Vec<FaceId>> {
+    let n = b.faces.len();
+    let mut up: Vec<usize> = (0..n).collect();
+    fn root(up: &mut [usize], mut i: usize) -> usize {
+        while up[i] != i {
+            up[i] = up[up[i]];
+            i = up[i];
+        }
+        i
+    }
+    for ei in 0..b.edges.len() {
+        let fs = b.edge_faces(crate::topo::EdgeId(ei as u32));
+        for w in fs.windows(2) {
+            let (a, c) = (root(&mut up, w[0].ix()), root(&mut up, w[1].ix()));
+            if a != c {
+                up[a] = c;
+            }
+        }
+    }
+    let mut groups: HashMap<usize, Vec<FaceId>> = HashMap::new();
+    for i in 0..n {
+        let r = root(&mut up, i);
+        groups.entry(r).or_default().push(FaceId(i as u32));
+    }
+    let mut out: Vec<Vec<FaceId>> = groups.into_values().collect();
+    out.sort_by_key(|g| g[0].0);
+    out
+}
+
+/// Problems with how the body's separate shells sit inside one another (see `validate_with`).
+fn nesting(b: &Body, mesh: &Mesh, integ: &[[f64; 5]], tags: &dyn Fn(&[FaceId]) -> Vec<Tag>) -> Vec<Problem> {
+    let shells = pieces(b);
+    if shells.len() < 2 {
+        return Vec::new();
+    }
+    let mut shell_of = vec![0usize; b.faces.len()];
+    for (s, fs) in shells.iter().enumerate() {
+        for f in fs {
+            shell_of[f.ix()] = s;
+        }
+    }
+    let ns = shells.len();
+    let volume: Vec<f64> = shells.iter().map(|fs| fs.iter().map(|f| integ[f.ix()][0]).sum()).collect();
+    let mut tris: Vec<Vec<[Vec3; 3]>> = vec![Vec::new(); ns];
+    for (t, tri) in mesh.triangles.iter().enumerate() {
+        if let Some(f) = mesh.tri_face.get(t) {
+            tris[shell_of[f.ix()]].push(tri.map(|i| mesh.positions[i as usize]));
+        }
+    }
+    let bbox = |ts: &[[Vec3; 3]]| {
+        let (mut lo, mut hi) = (panda_geom::v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), panda_geom::v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
+        for t in ts {
+            for p in t {
+                lo = lo.min(*p);
+                hi = hi.max(*p);
+            }
+        }
+        (lo, hi)
+    };
+    let boxes: Vec<(Vec3, Vec3)> = tris.iter().map(|t| bbox(t)).collect();
+    // Probe points of each shell: centres of a few of its largest triangles.
+    let probes: Vec<Vec<Vec3>> = tris
+        .iter()
+        .map(|ts| {
+            let mut by: Vec<(f64, Vec3)> = ts.iter().map(|t| ((t[1] - t[0]).cross(t[2] - t[0]).length(), (t[0] + t[1] + t[2]) * (1.0 / 3.0))).collect();
+            by.sort_by(|a, c| c.0.total_cmp(&a.0));
+            by.iter().take(3).map(|x| x.1).collect()
+        })
+        .collect();
+    // `container[i]`: the shells i lies inside.
+    let mut container: Vec<Vec<usize>> = vec![Vec::new(); ns];
+    for i in 0..ns {
+        for j in 0..ns {
+            if i == j || probes[i].is_empty() || tris[j].is_empty() {
+                continue;
+            }
+            let ((li, hi_), (lj, hj)) = (boxes[i], boxes[j]);
+            if li.x < lj.x || li.y < lj.y || li.z < lj.z || hi_.x > hj.x || hi_.y > hj.y || hi_.z > hj.z {
+                continue;
+            }
+            let votes = probes[i].iter().filter(|&&p| ray_inside(&tris[j], p)).count();
+            if 2 * votes > probes[i].len() {
+                container[i].push(j);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for i in 0..ns {
+        let depth = container[i].len();
+        let outward = volume[i] > 0.0;
+        if outward == (depth % 2 == 0) {
+            continue;
+        }
+        // The innermost shell around it (the one inside the most others).
+        let around = container[i].iter().copied().max_by_key(|&j| container[j].len());
+        let mut fs = shells[i].clone();
+        if let Some(j) = around {
+            fs.extend(shells[j].iter().copied());
+        }
+        let own = tags(&shells[i]);
+        let names: Vec<String> = own.iter().take(3).map(|t| t.to_string()).collect();
+        let at = probes[i].first().copied();
+        let (kind, message) = if outward {
+            (Kind::SelfIntersection, format!("a separate solid (faces {}) lies wholly inside the rest of the part: its material is counted twice", names.join(", ")))
+        } else if depth == 0 {
+            (Kind::InsideOut, format!("a separate piece (faces {}) is inside out: it bounds a void with nothing round it", names.join(", ")))
+        } else {
+            (Kind::InsideOut, format!("a hollow inside the part (faces {}) is turned the wrong way: its faces point into the void", names.join(", ")))
+        };
+        out.push(Problem { kind, message, faces: tags(&fs), at, size: None });
+    }
+    out
+}
+
+/// Whether `p` is inside the closed triangle surface `tris` (crossings of a ray, odd = inside).
+fn ray_inside(tris: &[[Vec3; 3]], p: Vec3) -> bool {
+    // A direction unlikely to graze an edge of a modelled (axis-aligned, round) shape.
+    let d = panda_geom::v3(0.5773, 0.4174, 0.7016).normalized();
+    let mut n = 0;
+    for t in tris {
+        let (e1, e2) = (t[1] - t[0], t[2] - t[0]);
+        let h = d.cross(e2);
+        let a = e1.dot(h);
+        if a.abs() < 1e-14 {
+            continue;
+        }
+        let f = 1.0 / a;
+        let s = p - t[0];
+        let u = f * s.dot(h);
+        if !(0.0..=1.0).contains(&u) {
+            continue;
+        }
+        let q = s.cross(e1);
+        let v = f * d.dot(q);
+        if v < 0.0 || u + v > 1.0 {
+            continue;
+        }
+        if f * e2.dot(q) > 1e-9 {
+            n += 1;
+        }
+    }
+    n % 2 == 1
 }
 
 /// Validate a mesh before it is written. `b` (the body it was made from) names the faces.

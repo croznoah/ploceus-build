@@ -29,9 +29,9 @@ pub(crate) fn over_budget(name: &str, stop: &panda_kernel::budget::Stop, span: S
     Diag::error(
         "E0597",
         format!(
-            "`{name}` stopped after {:.1} s, its time budget ({:.0} s), while {}: it was not built (the part is as it was before this line)",
-            stop.elapsed.as_secs_f64(),
-            stop.limit.as_secs_f64(),
+            "`{name}` stopped after {}, its time budget ({}), while {}: it was not built (the part is as it was before this line)",
+            panda_kernel::budget::span(stop.elapsed),
+            panda_kernel::budget::span(stop.limit),
             stop.stage
         ),
         span,
@@ -88,7 +88,7 @@ pub(crate) fn parts(ev: &mut Ev, file: &File) {
 fn fix(kind: Kind, who: &str) -> String {
     match kind {
         Kind::SelfIntersection => format!(
-            "the shape runs through itself there: make {who} smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must bend wider than its outline, and a helix's pitch be larger than the outline it carries)"
+            "the shape runs through itself there: make {who} smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)"
         ),
         Kind::InsideOut => format!("{who} came out inside out: build it the other way round (swap `add` and `cut`, or reverse the outline's points)"),
         _ => format!(

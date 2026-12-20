@@ -197,3 +197,33 @@ fn random_booleans_validate_clean() {
     }
     assert_eq!(checked, 60);
 }
+
+#[test]
+fn shells_nested_the_right_way_are_valid_and_a_solid_inside_a_solid_is_not() {
+    // A sealed cavity (two shells: outward skin, inward void) is a valid solid.
+    let outer = block("body", Vec3::ZERO, 30.0, 30.0, 20.0);
+    let void = block("cavity", v3(0.0, 0.0, 5.0), 10.0, 10.0, 10.0);
+    let hollow = boolean(&outer, &void, BoolOp::Subtract).unwrap();
+    let v = validate(&hollow);
+    assert!(v.is_clean(), "{:?}", v.problems);
+    // An island floating in that cavity (three shells, depth 0, 1, 2) is valid too.
+    let island = block("island", v3(0.0, 0.0, 8.0), 4.0, 4.0, 4.0);
+    let with_island = boolean(&hollow, &island, BoolOp::Union).unwrap();
+    let v = validate(&with_island);
+    assert!(v.is_clean(), "{:?}", v.problems);
+    // A solid put inside another without a boolean: no faces cross, but the material is
+    // counted twice. It is found and names both features.
+    let mut doubled = block("body", Vec3::ZERO, 30.0, 30.0, 20.0);
+    panda_kernel::text::append(&mut doubled, &block("insert", v3(0.0, 0.0, 5.0), 10.0, 10.0, 10.0));
+    assert!(check(&doubled).is_valid(), "the checker alone does not see it");
+    let v = validate(&doubled);
+    assert!(!v.is_valid(), "{:?}", v.problems);
+    let p = v.of_kind(Kind::SelfIntersection).next().expect("nested solid reported");
+    assert!(p.message.contains("wholly inside"), "{}", p.message);
+    let fs = features(p);
+    assert!(fs.contains(&"insert") && fs.contains(&"body"), "{fs:?}");
+    // Side by side (not nested) the same two blocks are fine.
+    let mut apart = block("body", Vec3::ZERO, 30.0, 30.0, 20.0);
+    panda_kernel::text::append(&mut apart, &block("insert", v3(40.0, 0.0, 5.0), 10.0, 10.0, 10.0));
+    assert!(validate(&apart).is_clean());
+}

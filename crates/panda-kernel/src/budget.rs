@@ -41,12 +41,25 @@ impl Stop {
     /// A refusal that says what ran out of time and what to change.
     pub fn error(&self, what: &str) -> crate::KernelError {
         crate::KernelError::new(format!(
-            "{what} stopped after {:.1} s (its time budget is {:.0} s) while {}: it was not finished",
-            self.elapsed.as_secs_f64(),
-            self.limit.as_secs_f64(),
+            "{what} stopped after {} (its time budget is {}) while {}: it was not finished",
+            span(self.elapsed),
+            span(self.limit),
             self.stage
         ))
         .hint("simplify what this line works on (fewer edges or copies, a larger size where faces nearly touch), split it into several lines, or raise the budget with PANDA_FEATURE_BUDGET_S")
+    }
+}
+
+/// A duration in words: whole milliseconds under a second, else seconds ("40 ms", "60 s",
+/// "1.5 s").
+pub fn span(d: Duration) -> String {
+    let s = d.as_secs_f64();
+    if s < 1.0 {
+        format!("{:.0} ms", s * 1e3)
+    } else if (s - s.round()).abs() < 0.05 {
+        format!("{:.0} s", s)
+    } else {
+        format!("{s:.1} s")
     }
 }
 
@@ -216,6 +229,13 @@ mod tests {
             assert!(inner.is_some());
         });
         assert!(stop.is_some());
+    }
+
+    #[test]
+    fn spans_read_in_ms_or_s() {
+        assert_eq!(span(Duration::from_millis(2)), "2 ms");
+        assert_eq!(span(Duration::from_secs(60)), "60 s");
+        assert_eq!(span(Duration::from_millis(1500)), "1.5 s");
     }
 
     #[test]

@@ -86,3 +86,29 @@ fn a_line_out_of_time_is_refused_and_the_part_kept_as_it_was() {
     let m = evaluate(src);
     assert!(m.diags.iter().all(|d| d.code != "E0597"), "{}", rendered(&m, src));
 }
+
+#[test]
+fn a_sweep_whose_path_crosses_itself_is_an_error_saying_so() {
+    // The path doubles back across its own first leg: the tube runs through itself at (20, 0).
+    let src = "part p {\n  w = sweep(circle(d: 4), along: path([0,0,0],[40,0,0],[40,20,0],[20,20,0],[20,-20,0], r: 5))\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    let d = m.diags.iter().find(|d| d.code == "E0598").unwrap_or_else(|| panic!("{r}"));
+    assert_eq!(d.path.as_deref(), Some("p.w"), "{r}");
+    assert!(d.message.contains("passes through itself") || d.message.contains("pass through each other"), "{r}");
+    let fix = d.fix.as_ref().unwrap();
+    assert!(fix.contains("path must not cross itself"), "{fix}");
+    assert!(r.contains("t.panda:2:3"), "{r}");
+    // Lifted so the last leg passes over the first, it is a valid solid.
+    let ok = evaluate("part p {\n  w = sweep(circle(d: 4), along: path([0,0,0],[40,0,0],[40,20,0],[20,20,6],[20,-20,6], r: 5))\n}\n");
+    assert!(!ok.diags.iter().any(|d| d.code == "E0598"), "{:?}", ok.diags);
+}
+
+#[test]
+fn a_short_budget_reads_in_milliseconds() {
+    let src = "part p {\n  body = box(30, 30, h: 10)\n  h = cut hole(d: 3) on body.top at grid(4, 4, 5) through\n}\n";
+    let m = panda_kernel::budget::with_feature_limit(Duration::from_millis(1), || evaluate(src));
+    let d = m.diags.iter().find(|d| d.code == "E0597").unwrap_or_else(|| panic!("{}", rendered(&m, src)));
+    assert!(d.message.contains("its time budget (1 ms)"), "{}", d.message);
+    assert!(!d.message.contains("0.0 s"), "{}", d.message);
+}
