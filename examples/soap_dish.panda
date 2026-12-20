@@ -1,7 +1,8 @@
 design soap_dish "Soap dish on feet that drains through four holes"
 
-// Needs: the soap must not sit in water; the dish stands on the edge of a sink on 4 mm feet
-// so the water through its holes gets away underneath. Its floor is flat, so a shallow pool
+// Needs: the soap must not sit in water; the dish stands on the edge of a sink, and the water
+// through its holes gets away underneath along two grooves across its bottom (feet would
+// leave its flat underside bridging over nothing as it prints). Its floor is flat, so a shallow pool
 // stays over the holes (surface tension): ribs under the soap keep it out of that.
 
 printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
@@ -9,11 +10,11 @@ printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PET
 param hole_d = 7 in 4..10
 
 part dish material PETG {
-  base = rounded_box(size(110, 75), h: 14, r: 8) at {x: 0, y: 0, z: 4}
+  base = rounded_box(size(110, 75), h: 14, r: 8)
   well = cut pocket(inset: 3, depth: 11, r: 5) on base.top
   drains = cut hole(d: hole_d) on well.floor at corners(70, 40) through
   ribs = add box(90, 3, h: 6) on well.floor at {y: -15}, {y: 0}, {y: 15}
-  feet = add cylinder(d: 8, h: 4) on base.bottom at corners(90, 55)
+  grooves = cut box(110, 8, h: 3) on base.bottom at {y: -20}, {y: 20}
 }
 
 check drain_time(dish) <= 20 s

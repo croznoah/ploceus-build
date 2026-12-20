@@ -14,8 +14,9 @@ part case material PETG {
   body = box(80, 60, h: height)
   inside = cut pocket(inset: wall, depth: height - wall) on body.top
   posts = add cylinder(d: 6, h: 6) on inside.floor at corners(44, 34)
-  low = cut slot(30, 3) on body.side(-x) at {z: 10}, {z: 16} through wall
-  high = cut slot(30, 3) on body.side(+x) at {z: height - 10}, {z: height - 5} through wall
+  // Each row is three short slots: a 30 mm one bridges too far over its top as it prints.
+  low = cut slot(9, 3) on body.side(-x) at {y: -10.5, z: 10}, {y: 0, z: 10}, {y: 10.5, z: 10}, {y: -10.5, z: 16}, {y: 0, z: 16}, {y: 10.5, z: 16} through wall
+  high = cut slot(9, 3) on body.side(+x) at {y: -10.5, z: height - 10}, {y: 0, z: height - 10}, {y: 10.5, z: height - 10}, {y: -10.5, z: height - 5}, {y: 0, z: height - 5}, {y: 10.5, z: height - 5} through wall
 }
 
 part lid material PETG {

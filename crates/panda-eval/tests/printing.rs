@@ -536,3 +536,19 @@ fn a_teardrop_hole_in_a_part_whose_side_is_picked_says_when_it_is_turned() {
     let both = "part p {\n  b = box(20, 20, h: 10)\n  h = cut hole(d: 5, fit: slide, print: teardrop) on b.side(+x)\n}\n";
     assert!(codes(&evaluate(both)).contains(&"E0750"));
 }
+
+#[test]
+fn a_pin_in_a_bore_on_the_bed_is_cleared_by_the_chamfer_the_fix_names() {
+    // A knuckle stood on its end round a pin: the edge that flares into the pin is the bore's
+    // mouth, so the fix chamfers between the bed face and the bore, not the outside.
+    let src = "printer { material: PLA }\npart knuckle print: -x {\n  k = cylinder(d: 8, h: 8) at {x: 35, y: 29, z: 34} along +x\n  bore = cut cylinder(d: 3.15, h: 10) at {x: 34, y: 29, z: 34} along +x\n}\npart pin reference material steel {\n  p = cylinder(d: 3, h: 15) at {x: 30, y: 29, z: 34} along +x\n}\n";
+    let m = evaluate(src);
+    let w = m.diags.iter().find(|d| d.code == "W0755").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.panda")));
+    let fix = w.fix.clone().unwrap();
+    let line = fix.split('`').nth(1).unwrap();
+    assert_eq!(line, "foot = chamfer edges(k.bottom, bore) 0.4");
+    let fixed = src.replace("along +x\n}\npart pin", &format!("along +x\n  {line}\n}}\npart pin"));
+    let m = evaluate(&fixed);
+    assert_eq!(m.errors(), 0, "{:?}", m.diags);
+    assert!(!codes(&m).contains(&"W0755"), "{}", digest(&m, &fixed, "t.panda"));
+}

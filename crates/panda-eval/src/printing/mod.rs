@@ -619,11 +619,19 @@ fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], spa
         return out;
     }
     let mut trees: Vec<(usize, crate::TriTree)> = Vec::new();
+    // Boxes from the meshes: a B-rep's exact box is slow on curved faces (a gear's flanks, a
+    // spring's coil), and the 1 mm margin below covers the meshes' sag.
+    let mesh_box = |m: &Mesh| -> Option<(Vec3, Vec3)> {
+        let first = *m.positions.first()?;
+        Some(m.positions.iter().fold((first, first), |(lo, hi), p| (lo.min(*p), hi.max(*p))))
+    };
+    let bi = mesh_box(m);
     for (j, mj) in meshes.iter().enumerate() {
         if j == i {
             continue;
         }
-        let (Some(mj), Some(bj), Some(bi)) = (mj.as_ref(), ev.parts[j].body.as_ref().and_then(|b| b.bounds()), body.bounds()) else { continue };
+        let (Some(mj), Some(bi)) = (mj.as_ref(), bi) else { continue };
+        let Some(bj) = mesh_box(mj) else { continue };
         if (0..3).any(|k| bj.0[k] > bi.1[k] + 1.0 || bi.0[k] > bj.1[k] + 1.0) {
             continue;
         }
@@ -646,7 +654,8 @@ fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], spa
             });
             if let Some((d, pt)) = close {
                 reported.push(face.clone());
-                let feature = face.split('.').next().unwrap_or(face);
+                // The edge is between the bed face and a face of `feat` (the side beside it).
+                let feature = feat.as_str();
                 let name = face.split(['[']).next().unwrap_or(face);
                 out.push(
                     Diag::warning("W0755", format!("the sharp bottom edge of `{}` on the bed (`{name}`) flares out about {} mm in the first layer (elephant foot), and `{}` is {} mm beside it at ({}, {}, {}): the fit binds there", pm.name, trim(p.layer.max(0.1) / 2.0 + 0.1), ev.parts[*j].name, trim((d * 100.0).round() / 100.0), r1(pt.x), r1(pt.y), r1(pt.z)), span)

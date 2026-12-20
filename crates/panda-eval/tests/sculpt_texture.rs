@@ -134,10 +134,11 @@ fn ink_area(words: &str, size: f64) -> f64 {
 
 #[test]
 fn text_engraved_round_a_mug_removes_area_times_depth_narrowed_by_the_curve() {
-    let src = "part mug {\n  body = cylinder(d: 80, h: 95)\n  name = cut text(\"PANDA\", size: 12, depth: 0.8) on body.side at {angle: 0, z: 50}\n}\n";
+    let src = "part mug {\n  body = cylinder(d: 80, h: 95)\n  inside = cut cylinder(d: 72, depth: 90) on body.top\n  name = cut text(\"PANDA\", size: 12, depth: 0.8) on body.side at {angle: 0, z: 50}\n}\ncheck volume(mug.inside) >= 350 ml\n";
     let m = clean(src);
     // Each letter keeps its size at the face, and narrows by (r - z) / r going in.
-    let removed = PI * 40.0 * 40.0 * 95.0 - volume(&m, "mug");
+    // (Hollow, as a mug is: a solid one is flagged as weight no wall needs, W0670.)
+    let removed = PI * 40.0 * 40.0 * 95.0 - PI * 36.0 * 36.0 * 90.0 - volume(&m, "mug");
     close(removed, ink_area("PANDA", 12.0) * 0.8 * (1.0 - 0.4 / 40.0), 1e-4);
     assert!(summary(&m, "mug", "name").contains("wrapped round the cylinder"), "{}", summary(&m, "mug", "name"));
     // The floors are an exact cylinder 0.8 mm in.

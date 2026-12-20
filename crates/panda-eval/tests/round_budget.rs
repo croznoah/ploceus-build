@@ -19,7 +19,9 @@ fn thread_edges_are_left_as_modelled_and_the_budget_is_kept() {
     let r = panda_eval::digest(&m, KNOB, "knob.panda");
     assert_eq!(m.errors(), 0, "{r}");
     assert!(r.contains("fillet 1 on outside: 82 edges, 9 thread edges left as modelled"), "{r}");
-    assert!(!r.contains("stem.flank") && !r.contains("stem.runout"), "a thread edge was tried: {r}");
+    // (The print note names the thread's flanks for the support they need: not the fillet's.)
+    let fillet_said: String = r.lines().filter(|l| !l.starts_with("note[N0604] print:")).collect();
+    assert!(!fillet_said.contains("stem.flank") && !fillet_said.contains("stem.runout"), "a thread edge was tried: {r}");
     assert!(!r.contains("W0524"), "{r}");
     let whole = m.parts[0].body.clone().unwrap();
     // Nothing sharp is left outside but the thread's own edges.

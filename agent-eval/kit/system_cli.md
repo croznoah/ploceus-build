@@ -52,7 +52,7 @@ Before finishing, resolve warnings and check that every requested interface has 
   - **Real attachment & load paths:** whether straps, zip ties, Velcro, clamps, or hooks actually capture solid plastic and hold onto the print. An open cutout across the underside of a saddle lets the strap slip off and pulls across a thin floor; model **closed loops, slots, tunnels, or sturdy retained bars** with thick walls in the direction of pull, and trace the strap path around solid material yourself.
   - **Usability & lead-ins:** sliding doors, lids, press-fits, and slots need rounded corners or lead-in chamfers where parts start together. Sharp 90° edges catch and bind even when nominal clearance passes `gap()`.
   - **Clean junctions between cuts:** mismatched cut boundaries (e.g. a cavity ending at `58` and a door cutout starting at `57.5`, or a square cut slicing into a rounded outer corner) leave jagged steps, teeth, or knife-thin slivers that still pass `single_solid` and `min_wall`.
-  - **Whether the printed part is strong enough.** How it prints is checked (a `print:` note per part: faces that need support, bridges, islands, bed contact), what it carries is not.
+  - **Strength beyond the load cases you write.** How it prints is checked (a `print:` note per part: faces that need support, bridges, islands, bed contact); what it carries is solved only for the `load`, `pressure` and `fixed` lines you write (panda-params).
 - **Mandatory manual visual checks before finishing (even after everything is green):**
   1. **Any moving/sliding part:** render it **open or mid-travel in `iso`** (`--view iso --pose door=60`), NOT just closed or in a flat side section, and inspect the entry groove/slot for stray steps, sharp lips, and missing lead-ins.
   2. **Any part that attaches to a `reference` object (straps, clamps, mounts):** render the printed part **alone** (`--part box`, without the reference ghost hiding it) from the underside/rear (`--view bottom`, `--view iso-back`, or `--azimuth <deg>`). Confirm the fastener/strap path actually wraps closed solid material and will stay put off and on the object.
@@ -67,7 +67,7 @@ Before finishing, resolve warnings and check that every requested interface has 
 - `--view front` (`iso`, `iso-back`, `front`, `back`, `left`, `right`, `top`, `bottom`) or `--azimuth <deg> [--elevation <deg>]` draws one large view; `--part lid` draws one part; `--apart` lays parts side by side; `--pose door=60` poses jointed parts.
 - `panda probe design.panda x,y,z x,y,z …` says whether each point is inside a part, on its surface, or empty. Use it to check that a cavity is open where something goes in, that two parts do not overlap, or that a hole goes through.
 - `panda split design.panda` splits a one-file design into files (one per part, shared sizes in `params.panda`, `design.panda` the assembly), checking that no part changes.
-- `panda docs [syntax|std|assembly|checks|cli]` prints a concise quick reference.
+- `panda docs [syntax|std|assembly|checks|features|mechanisms|sim|printing|cli]` prints a concise quick reference.
 
 # The language in one example
 

@@ -36,8 +36,10 @@ Text placed on a round face (`on mug.side`, a cone, a ball) is wrapped onto it: 
 ```
 part mug material PLA {
   body = cylinder(d: 80, h: 95)
+  inside = cut cylinder(d: 72, depth: 90) on body.top
   name = cut text("PANDA", size: 12, depth: 0.8) on body.side at {angle: 0, z: 50}
 }
+check volume(mug.inside) >= 350 ml
 ```
 
 ```

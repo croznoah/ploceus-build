@@ -100,9 +100,9 @@ fn text_wrapped_on_and_off_the_seam_gives_the_same_engraving() {
     // narrowed by the curve, exactly, and both floors are the exact cylinder 0.8 in.
     let mut removed = Vec::new();
     for angle in [0, 180] {
-        let src = format!("part mug {{\n  body = cylinder(d: 80, h: 95)\n  name = cut text(\"PANDA\", size: 12, depth: 0.8) on body.side at {{angle: {angle}, z: 50}}\n}}\n");
+        let src = format!("part mug {{\n  body = cylinder(d: 80, h: 95)\n  inside = cut cylinder(d: 72, depth: 90) on body.top\n  name = cut text(\"PANDA\", size: 12, depth: 0.8) on body.side at {{angle: {angle}, z: 50}}\n}}\ncheck volume(mug.inside) >= 350 ml\n");
         let m = clean(&src);
-        removed.push(PI * 1600.0 * 95.0 - volume(&m, "mug"));
+        removed.push(PI * 1600.0 * 95.0 - PI * 1296.0 * 90.0 - volume(&m, "mug"));
         let b = body(&m, "mug");
         let floors: Vec<_> = b.faces.iter().filter(|f| f.tag.feature == "name" && f.tag.role == "floor").collect();
         assert!(!floors.is_empty());
