@@ -126,7 +126,7 @@ Before you write something you are unsure of, load the skill that covers it. Eac
 - `panda-outlines`: `polygon(…)` outlines with rounded corners, and `revolve(…)` for turned parts.
 - `panda-freeform`: `sweep` along a path (handles, tubes, springs), `loft` between outlines (square to round, vases), smooth `spline` outlines, `draft` on sides, and `thread(M8, …)`.
 - `panda-shell`: hollow a part with walls that follow its outside (enclosures, cases, cups, covers).
-- `panda-edges`: fillets and chamfers, and selecting edges (`body.top.edges`, `body.edges(along: z)`, `edges(plate.top, holes)`).
+- `panda-edges`: fillets and chamfers (also smooth G2 blends, `blend head to neck 3`), and selecting edges (`body.top.edges`, `body.edges(along: z)`, `edges(plate.top, holes)`).
 - `panda-components`: your own reusable shapes with parameters (`component standoff(h) { … }` then `add standoff(h: 8) on … at …`), part families, and component libraries shared between designs with `use "lib.panda"`.
 - `panda-files`: working in a design that is in several files (after `panda split`, or one you were given): what lives where, `include "parts/lid.panda"`, `include "gear.panda" (teeth: 40) as wheel at {x: 45}`, shared sizes in `params.panda`; building either kind.
 - `panda-parts`: ready-made reference parts with their makers' sizes and named holes and connectors: Raspberry Pi 4B, 5, Zero 2 W and Pico, Arduino UNO R3 and Nano, NEMA 17, SG90 and MG90S servos, a 608 bearing, an 18650 cell, 40 and 30 mm fans, M2–M5 screws and nuts (`board = std.raspberry_pi_4b(pcb_t: 1.4)`, then `at pi.holes`).

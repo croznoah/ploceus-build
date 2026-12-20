@@ -291,6 +291,7 @@ impl Ev {
                 "along" => along = Some(val(self)?),
                 "mirror" => mirror = Some(val(self)?),
                 "draft" => draft = Some(val(self)?),
+                "continuity" => return Err(crate::blendto::not_here(c.kw.span)),
                 "repeat" => {
                     return Err(Fail::D(
                         Diag::error("E0541", "copies are placed with `at`: `at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, or on a round face `at around(8)`", c.kw.span)
@@ -1428,6 +1429,20 @@ impl Ev {
     /// `fillet <edges> <size>` / `chamfer <edges> <size>`.
     #[allow(clippy::too_many_arguments)]
     fn dress(&mut self, pm: &mut PartModel, name: &str, kind: &str, edges: &panda_lang::ast::Expr, size: &panda_lang::ast::Expr, clauses: &[Clause], span: Span) -> R<String> {
+        // `continuity: G1 | G2` (fillets and blends) and `blend a to b` (see `crate::blendto`).
+        let (g2, rest) = crate::blendto::continuity(kind, name, clauses)?;
+        if kind == "blend" {
+            return crate::blendto::blend(self, pm, name, edges, size, &rest, g2, span);
+        }
+        if g2 {
+            let s = panda_kernel::rollball::with_g2(|| self.dress_inner(pm, name, kind, edges, size, &rest, span))?;
+            return Ok(s.replacen(&format!("{kind} "), &format!("{kind} G2 "), 1));
+        }
+        self.dress_inner(pm, name, kind, edges, size, &rest, span)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn dress_inner(&mut self, pm: &mut PartModel, name: &str, kind: &str, edges: &panda_lang::ast::Expr, size: &panda_lang::ast::Expr, clauses: &[Clause], span: Span) -> R<String> {
         // `fillet rib.top full`: the whole face, side to side.
         if matches!(&size.kind, panda_lang::ast::ExprKind::Name(n) if n == "full") && kind != "shell" {
             if kind != "fillet" {

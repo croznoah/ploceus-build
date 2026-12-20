@@ -671,6 +671,14 @@ fn spline_other(s: &SplineCurve, other: &Curve, near: Option<&(Vec3, Vec3)>) -> 
             m = m.rem_euclid(TAU);
         } else {
             m = m.clamp(d0, d1);
+            // A curve that leaves the other at its end touching it to high order (a G2
+            // blend's section leaving a flat face) is within round-off of it for a while:
+            // the meeting is the end itself.
+            for end in [d0, d1] {
+                if dist(end) <= 1e-12 && s.eval(end).distance(s.eval(m)) < 1e-3 {
+                    m = end;
+                }
+            }
         }
         let p = s.eval(m);
         let t_other = other.project(p);

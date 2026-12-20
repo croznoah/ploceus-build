@@ -65,9 +65,6 @@ fn line_hits(b: &Body, faces: &[FaceId], o: Vec3, d: Vec3) -> Vec<(f64, FaceId)>
     for &f in faces {
         let s = b.surface_of(f);
         let ts = panda_kernel::intersect::ray_surface(o, d, s);
-        if std::env::var_os("PANDA_FREE_DEBUG").is_some() {
-            eprintln!("face {f:?} {} ts {ts:?}", b.faces[f.ix()].tag);
-        }
         if ts.is_empty() {
             continue;
         }

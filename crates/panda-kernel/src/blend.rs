@@ -127,6 +127,7 @@ pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size:
     // whole face between them: that is the strip's full round.
     if kind == BlendKind::Fillet
         && !size.varies()
+        && !crate::rollball::g2()
         && let Some(out) = eaten_whole(b, edges, size.start, feature)
     {
         return Ok(out);
@@ -648,7 +649,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
     let mut exact: Vec<EdgeId> = Vec::new();
     let mut general: Vec<crate::rollball::Chain> = Vec::new();
     for ch in crate::rollball::chains(b, edges) {
-        if size.varies() || ch.segs.iter().any(|s| !analytic(b, s.edge)) {
+        if size.varies() || crate::rollball::g2() || ch.segs.iter().any(|s| !analytic(b, s.edge)) {
             general.push(ch);
         } else {
             exact.extend(ch.segs.iter().map(|s| s.edge));

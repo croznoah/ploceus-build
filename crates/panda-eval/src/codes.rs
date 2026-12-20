@@ -203,6 +203,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("E0545", "a face a feature is placed on was split by a later feature: pick one of its pieces"),
     // Added with the freeform work (walls of their own, blends between bodies, loft rails).
     ("E0550", "a shell's `with` names a face that has no wall (not on the part, opened, or 0 thick)"),
+    ("E0551", "a blend or `continuity` that cannot be: the features do not meet, G1/G2 misspelt, or on a shape or chamfer"),
     // Check results: the code says which check, its level (pass, FAIL, skip, look) says how it went.
     ("C0001", "a comparison of values: `check top_clear >= 1.5`"),
     ("C0101", "single_solid: each part is one solid"),

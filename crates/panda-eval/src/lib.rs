@@ -24,6 +24,7 @@ mod freeform;
 mod import;
 mod part;
 mod onfree;
+mod blendto;
 pub mod material;
 mod sketch;
 mod text;
