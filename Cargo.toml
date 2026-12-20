@@ -12,6 +12,7 @@ panda-geom = { path = "crates/panda-geom" }
 panda-kernel = { path = "crates/panda-kernel" }
 panda-lang = { path = "crates/panda-lang" }
 panda-eval = { path = "crates/panda-eval" }
+panda-sim = { path = "crates/panda-sim" }
 
 [profile.dev]
 opt-level = 1

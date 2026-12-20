@@ -1,0 +1,10 @@
+[package]
+name = "panda-sim"
+description = "Panda's simulations: reduced models, FEA, thermal, fluids, dynamics. Each has a time budget and reports facts for the digest."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version = "1.100"
+
+[dependencies]
+panda-geom.workspace = true
