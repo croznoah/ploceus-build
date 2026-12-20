@@ -160,6 +160,6 @@ pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64
     if matched == 0 {
         return None;
     }
-    model.notes.push(format!("hardware: {what} screws into captive nuts in `{trap_list}`: {}", lines.join("; ")));
+    model.notes.push(crate::Note::new("N0201", format!("hardware: {what} screws into captive nuts in `{trap_list}`: {}", lines.join("; "))));
     Some((matched, trap_list))
 }

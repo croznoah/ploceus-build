@@ -395,7 +395,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     let mut diags = Vec::new();
     for (i, pp) in &prints {
         let strict = p.written || pp.how != How::Modelled;
-        model.notes.push(note(pp, &p));
+        model.notes.push(crate::Note::new("N0604", note(pp, &p)));
         let span = span_of(&pp.part);
         let s = settings(&p, &pp.material);
         let a = &pp.analysis;
@@ -522,14 +522,14 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         lines.truncate(8);
         let more = if n > 8 { format!("; and {} more", n - 8) } else { String::new() };
         let total = if n > 1 { format!("; in all {}", by_mat.iter().map(|(m, g, l)| format!("{m} {} g, {} m", r1(*g), trim((l * 100.0).round() / 100.0))).collect::<Vec<_>>().join(", ")) } else { String::new() };
-        model.notes.push(format!(
+        model.notes.push(crate::Note::new("N0602", format!(
             "material: {}{more}{total} (printed with {} walls, {} top and bottom layers and {}% infill, {} mm filament: `printer {{ infill: 20, walls: 3 }}` to change; no print time, that needs a slicer)",
             lines.join("; "),
             trim(r.walls),
             trim(r.skins),
             trim(r.infill * 100.0),
             trim(r.filament)
-        ));
+        )));
     }
     // Plates, when they take more than one.
     let pps: Vec<PartPrint> = prints.into_iter().map(|x| x.1).collect();
@@ -537,7 +537,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     let plates = spots.iter().map(|s| s.plate + 1).max().unwrap_or(0);
     if plates > 1 {
         let each: Vec<String> = (0..plates).map(|k| format!("plate {}: {}", k + 1, spots.iter().filter(|s| s.plate == k).map(|s| format!("`{}`", pps[s.item].part)).collect::<Vec<_>>().join(", "))).collect();
-        model.notes.push(format!("plates: the parts take {plates} plates of the {} bed, each in its print pose ({}); export writes one 3MF per plate", p.bed_text(), each.join("; ")));
+        model.notes.push(crate::Note::new("N0603", format!("plates: the parts take {plates} plates of the {} bed, each in its print pose ({}); export writes one 3MF per plate", p.bed_text(), each.join("; "))));
     }
     model.prints = pps;
     recheck(ev, file, model);

@@ -147,7 +147,7 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         }
     }
     for n in &m.notes {
-        o += &format!("note[{}] {n}\n", crate::finding::note_code(n));
+        o += &format!("note[{}] {n}\n", n.code);
     }
     o += &crate::loads::digest_lines(m);
     o += &crate::variant::digest_lines(m, src);

@@ -89,7 +89,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
         let what = words.join(" ");
         bom.push(BomLine { count: *count, what: format!("{what}{}", note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default()), kind: BomKind::Bought });
         let Some(at) = clauses.iter().find(|c| c.kw.name == "at").and_then(|c| c.value.as_ref()) else {
-            model.notes.push(format!("hardware: {count}x {what} (not placed: add `at part.holes` to check it against the holes it goes in)"));
+            model.notes.push(crate::Note::new("N0201", format!("hardware: {count}x {what} (not placed: add `at part.holes` to check it against the holes it goes in)")));
             continue;
         };
         let targets: Vec<(usize, String)> = match ev.eval(at, None, false) {
@@ -169,7 +169,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                             .path(path.clone())
                             .fix(format!("cut a nut trap with `cut hex(M{} nut) on <face>`", trim(d))),
                     );
-                    model.notes.push(format!("hardware: {count}x {what} at `{path}` (not a hex nut trap)"));
+                    model.notes.push(crate::Note::new("N0201", format!("hardware: {count}x {what} at `{path}` (not a hex nut trap)")));
                 } else {
                     // Check if any screw/bolt shares this axis and pushes toward the open side.
                     let mut load_note = format!("pocket opens {open_dir}");
@@ -203,7 +203,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                                 .fix("open the nut pocket on the far face from the screw head, or trap the nut from the side (for a pushing clamp screw, open toward the pad/workpiece instead)"),
                         );
                     }
-                    model.notes.push(format!("hardware: {count}x {what} at `{path}`: {load_note}"));
+                    model.notes.push(crate::Note::new("N0201", format!("hardware: {count}x {what} at `{path}`: {load_note}")));
                 }
             }
             continue;
@@ -357,7 +357,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 text += &format!(", its tip {} mm out past the last material", trim(r1(tip - last_end)));
             }
         }
-        model.notes.push(text);
+        model.notes.push(crate::Note::new("N0201", text));
     }
     bom
 }
@@ -387,7 +387,7 @@ pub(crate) fn part_lines(ev: &Ev) -> Vec<BomLine> {
 }
 
 /// The bill of materials as one digest note.
-pub(crate) fn note(lines: &[BomLine]) -> Option<String> {
+pub(crate) fn note(lines: &[BomLine]) -> Option<crate::Note> {
     let group = |k: BomKind| lines.iter().filter(|l| l.kind == k).map(|l| if l.count > 1 { format!("{}x {}", l.count, l.what) } else { l.what.clone() }).collect::<Vec<_>>();
     let (made, bought, refs) = (group(BomKind::Made), group(BomKind::Bought), group(BomKind::Reference));
     if made.len() + bought.len() < 2 && refs.is_empty() {
@@ -400,5 +400,5 @@ pub(crate) fn note(lines: &[BomLine]) -> Option<String> {
     if !refs.is_empty() {
         s += &format!("; not made here (reference) {}", refs.join(", "));
     }
-    Some(s)
+    Some(crate::Note::new("N0202", s))
 }

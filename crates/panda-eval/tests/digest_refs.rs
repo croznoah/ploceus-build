@@ -101,7 +101,7 @@ fn examples_report_every_result_as_a_coded_finding() {
         // The digest shows each note and check with its code.
         let d = shown(&m, &src);
         for n in &m.notes {
-            assert!(d.contains(&format!("note[{}] {n}", panda_eval::finding::note_code(n))), "{f}: {n}");
+            assert!(d.contains(&format!("note[{}] {n}", n.code)), "{f}: {n}");
         }
         for c in &m.checks {
             assert!(d.contains(&format!("[{}]", panda_eval::finding::check_code(&c.text))), "{f}");
@@ -346,8 +346,8 @@ fn recovery_finds_the_nearest_number_that_builds() {
     assert_eq!(panda_finding_code(&note), "N0501");
 }
 
-fn panda_finding_code(note: &str) -> &'static str {
-    panda_eval::finding::note_code(note)
+fn panda_finding_code(note: &panda_eval::Note) -> &'static str {
+    note.code
 }
 
 /// An edited line that broke a later feature: the recovery names the edit, its old and new

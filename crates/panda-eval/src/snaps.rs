@@ -133,9 +133,9 @@ fn repeated(material: &str, up: Vec3, along: Vec3) -> f64 {
 }
 
 /// Every snap hook of every made part: a note each, and W0586 for one that cracks going on.
-pub(crate) fn facts(ev: &mut Ev, file: &File, model: &Model) -> Vec<String> {
+pub(crate) fn facts(ev: &mut Ev, file: &File, model: &Model) -> Vec<crate::Note> {
     let printer = crate::printer::current();
-    let mut notes = Vec::new();
+    let mut notes: Vec<crate::Note> = Vec::new();
     let mut warns = Vec::new();
     for pm in ev.parts.iter().filter(|p| !p.reference) {
         for f in pm.features.iter().filter(|f| f.status == crate::Status::Ok) {
@@ -175,7 +175,7 @@ pub(crate) fn facts(ev: &mut Ev, file: &File, model: &Model) -> Vec<String> {
                 Some(p) => format!("{} N to pull off", r1(p)),
                 None => format!("does not pull off: it comes off only by pushing the hook back {} mm {}", r2(h.overlap), dir_name(-fr.x)),
             };
-            notes.push(format!(
+            notes.push(crate::Note::new("N0307", format!(
                 "snap hooks: `{}.{}`{copies}: arm {} thick, {} wide, {} long out along {}, bending toward {} as it goes on; catch {} mm toward {}, its holding face {face_dir} ({}); {}{more}. {mat}, printed lying on its {side} side ({layers}): {}% strain at the root (it takes {}% once, {}% over and over), {} N to bend it clear, {} N to push on (lead-in {} deg), {off} (panda-sim cantilever snap)",
                 pm.name,
                 f.name,
@@ -194,7 +194,7 @@ pub(crate) fn facts(ev: &mut Ev, file: &File, model: &Model) -> Vec<String> {
                 r1(r.deflection_force),
                 if r.insert_force.is_finite() { r1(r.insert_force) } else { "it jams: no force".into() },
                 trim(h.lead),
-            ));
+            )));
             if r.strain > r.allowed_strain {
                 let k = r.strain / r.allowed_strain;
                 let need_l = ((h.l * k.sqrt() * 1.02) * 2.0).ceil() / 2.0;

@@ -53,7 +53,7 @@ pub(crate) fn solve(ev: &mut Ev, name: &Ident, lines: &[(Option<Ident>, Expr)], 
     match run(ev, name, lines) {
         Ok((v, note)) => {
             ev.vars.insert(name.name.clone(), v);
-            model.notes.push(note);
+            model.notes.push(crate::Note::new("N0400", note));
         }
         Err(d) => ev.diags.push(d),
     }

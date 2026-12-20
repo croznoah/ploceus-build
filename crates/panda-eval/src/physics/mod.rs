@@ -75,21 +75,6 @@ pub(crate) fn check_code(name: &str) -> Option<&'static str> {
     CHECKS.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
 }
 
-/// Notes this module writes, by the words they start with.
-const NOTES: &[(&str, &str)] = &[
-    ("heat:", "N0700"),
-    ("heat (case ", "N0700"),
-    ("airflow:", "N0701"),
-    ("airflow (case ", "N0701"),
-    ("water:", "N0702"),
-    ("balance:", "N0703"),
-    ("simulations:", "N0705"),
-];
-
-pub(crate) fn note_code(n: &str) -> Option<&'static str> {
-    NOTES.iter().find(|(s, _)| n.starts_with(s)).map(|(_, c)| *c)
-}
-
 /// The detail a deferred check carries until `run` answers it.
 const DEFERRED: &str = "(simulated after the build)";
 
@@ -614,10 +599,11 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
             ));
         }
         // Facts on every build (reduced tier) and the heat solve when there is heat.
-        notes.extend(heat::facts(&cx));
-        notes.extend(air::facts(&cx));
-        notes.extend(water::facts(&cx));
-        notes.extend(mass::balance_facts(&cx));
+        let mut notes = crate::Note::all("N0705", notes);
+        notes.extend(crate::Note::all("N0700", heat::facts(&cx)));
+        notes.extend(crate::Note::all("N0701", air::facts(&cx)));
+        notes.extend(crate::Note::all("N0702", water::facts(&cx)));
+        notes.extend(crate::Note::all("N0703", mass::balance_facts(&cx)));
         mass::heavy_solids(&cx, file);
         let mut diags = cx.diags.into_inner();
         diags.sort_by_key(|d| d.span.start);

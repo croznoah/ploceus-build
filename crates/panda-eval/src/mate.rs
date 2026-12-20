@@ -920,7 +920,7 @@ fn solve_part(ev: &mut Ev, p: Pending, model: &mut Model) {
         s
     };
     let located = if free.is_empty() { "fully located".to_string() } else { format!("still free: {free_text}{settled}. Add a line that fixes it (`align {name}.<holes> to <part>.<holes>`, or a second face) if that matters") };
-    model.notes.push(format!("mate: `{name}` placed by {} line{}: {}; {motion}; {located}", used.len(), if used.len() == 1 { "" } else { "s" }, how.join("; ")));
+    model.notes.push(crate::Note::new("N0310", format!("mate: `{name}` placed by {} line{}: {}; {motion}; {located}", used.len(), if used.len() == 1 { "" } else { "s" }, how.join("; "))));
 }
 
 /// The axis of a rotation matrix.

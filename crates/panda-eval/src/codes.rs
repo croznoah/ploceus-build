@@ -366,7 +366,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("N0604", "print: how a part lies on the bed (as modelled, `print:` or `print: auto`), its size and bed contact there, and the supports, bridges and islands it needs"),
     ("N0602", "material: each part's mass solid and as printed (walls and infill), and the filament it takes"),
     ("N0603", "plates: the parts laid out on the printer's bed, when they take more than one plate"),
-    ("N0999", "a fact without a code of its own yet"),
+    ("N0999", "retired: a fact without a code of its own (every note now gets its code where it is found)"),
 ];
 
 /// What a code means, if it is listed.

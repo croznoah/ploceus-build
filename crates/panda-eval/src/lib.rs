@@ -62,6 +62,8 @@ mod hover;
 mod plugturn;
 pub mod sim;
 pub mod physics;
+mod note;
+pub use note::Note;
 
 use panda_geom::{Frame, Vec3};
 use panda_kernel::{Body, FacePlace};
@@ -83,7 +85,8 @@ pub struct Model {
     pub params: Vec<ParamReport>,
     pub parts: Vec<PartModel>,
     pub checks: Vec<CheckReport>,
-    pub notes: Vec<String>,
+    /// Facts the build found, each with the code it was given where it was found.
+    pub notes: Vec<Note>,
     pub diags: Vec<Diag>,
     pub elapsed_ms: f64,
     /// Joints from `assembly` blocks: how parts move.
@@ -586,11 +589,11 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
                 }
             })
             .collect();
-        model.notes.push(format!("sharp outside edges running into the rounds on `{}`: {total} ({})", pm.name, text.join("; ")));
+        model.notes.push(Note::new("N0111", format!("sharp outside edges running into the rounds on `{}`: {total} ({})", pm.name, text.join("; "))));
     }
     let near = gaps(ev);
     if !near.is_empty() {
-        model.notes.push(format!("gaps between parts: {}", near.join("; ")));
+        model.notes.push(Note::new("N0110", format!("gaps between parts: {}", near.join("; "))));
     }
     // Hollows made to hold something (a slot, a pocket, a cup's cavity) with nothing modelled
     // in them: their fit is unchecked. Listed with their sizes, to compare with what goes in.
@@ -687,11 +690,11 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     if !empty.is_empty() {
         let n = empty.len();
         empty.truncate(6);
-        model.notes.push(format!(
+        model.notes.push(Note::new("N0101", format!(
             "hollows with nothing modelled in them: {}{}. If one holds something (a card, a phone, a pen, a board), compare its real size with these, or add it as a `reference` part there so the build checks the fit",
             empty.join(", "),
             if n > 6 { format!(" and {} more", n - 6) } else { String::new() }
-        ));
+        )));
     }
     mech::facts(ev, model);
     // The bed, the loads, and which way the faces named in problems point.
@@ -708,10 +711,10 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     // Heat, airflow, water, expansion, dynamics and mechanisms: deferred `check`s and facts.
     physics::run(ev, file, model);
     if ev.parts.iter().any(|p| p.body.is_some() && !p.reference) {
-        model.notes.push(model.printer.summary());
+        model.notes.push(Note::new("N0103", model.printer.summary()));
     }
     if ev.parts.iter().any(|p| p.body.is_some()) {
-        model.notes.push(format!("checked: {}. Not checked: {}", checked.join("; "), not.join(", ")));
+        model.notes.push(Note::new("N0100", format!("checked: {}. Not checked: {}", checked.join("; "), not.join(", "))));
     }
     facing::annotate(ev, file);
 }
@@ -1268,7 +1271,7 @@ impl Ev {
 /// What the design stands on the table with: the features of made parts at its lowest point.
 /// Said when more than one feature touches, so a toy whose body rests on the floor beside its
 /// wheels, or a stand rocking on two feet and a screw head, shows it.
-fn on_the_table(ev: &mut Ev, file: &File) -> Option<String> {
+fn on_the_table(ev: &mut Ev, file: &File) -> Option<Note> {
     let made: Vec<&PartModel> = ev.parts.iter().filter(|p| !p.reference && p.body.is_some()).collect();
     let ground = made.iter().filter_map(|p| p.body.as_ref()?.bounds()).map(|b| b.0.z).fold(f64::INFINITY, f64::min);
     if !ground.is_finite() {
@@ -1345,7 +1348,7 @@ fn on_the_table(ev: &mut Ev, file: &File) -> Option<String> {
             format!("{k}{n} within x {}..{}, y {}..{}", r(lo.x), r(hi.x), r(lo.y), r(hi.y))
         })
         .collect();
-    Some(format!("stands on the table (z {}) on: {}", r(ground), list.join("; ")))
+    Some(Note::new("N0102", format!("stands on the table (z {}) on: {}", r(ground), list.join("; "))))
 }
 
 /// The way a cable takes from the end of a plug out of the design: a cable (4 mm) moved on a
@@ -1486,9 +1489,9 @@ fn cable_route(ev: &Ev, start: Vec3, turn: &mut Option<plugturn::Turn>) -> Optio
 
 /// A port (`cut port(9, 3.2) on phone.bottom`) is where a plug goes in from outside, square to
 /// its face. A made part in the plug's room stops the plug.
-fn port_reach(ev: &mut Ev, file: &File) -> Vec<String> {
+fn port_reach(ev: &mut Ev, file: &File) -> Vec<Note> {
     let mut warns: Vec<Diag> = Vec::new();
-    let mut cable_notes: Vec<String> = Vec::new();
+    let mut cable_notes: Vec<Note> = Vec::new();
     for pm in ev.parts.iter() {
         for r in pm.features.iter().filter(|r| r.summary.starts_with("port ")) {
             let Some((n, hits, reach)) = ev.plug_blocked(pm, &r.name) else { continue };
@@ -1502,7 +1505,7 @@ fn port_reach(ev: &mut Ev, file: &File) -> Vec<String> {
                     let mut turn = None;
                     let route = cable_route(ev, end, &mut turn);
                     if let Some(plugturn::Turn::Unsure(n)) = turn {
-                        cable_notes.push(format!("cable: the sweep of a rigid plug out through the passage from `{}.{}`{which} stopped after {n} poses without finding a way out or a corner it jams at: it is not checked", pm.name, r.name));
+                        cable_notes.push(Note::new("N0308", format!("cable: the sweep of a rigid plug out through the passage from `{}.{}`{which} stopped after {n} poses without finding a way out or a corner it jams at: it is not checked", pm.name, r.name)));
                     }
                     if let Some(plugturn::Turn::Stuck(st)) = turn {
                         warns.push(
@@ -2007,7 +2010,7 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 Some(o) => format!("{reach}; driven through `{o}`"),
                 None => reach,
             };
-            model.notes.push(format!("screws: {size} through `{}.{feat}`{side} x{n} {what}{reach}", pm.name));
+            model.notes.push(Note::new("N0200", format!("screws: {size} through `{}.{feat}`{side} x{n} {what}{reach}", pm.name)));
             // Blocked by its own part: no assembly order gets a screwdriver in.
             if let Some((i, t0, _)) = blocked.iter().find(|(_, _, q)| *q == pm.name) {
                 warns.push(

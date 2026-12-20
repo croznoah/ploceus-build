@@ -247,7 +247,7 @@ fn a_ball_joint_is_checked_tilting_every_way() {
     let src = "part base {\n  b = box(60, 60, h: 5) at {x: 0, y: 0, z: -5}\n  post = add box(4, 4, h: 40) on b.top at {x: 14, y: 0}\n}\npart arm {\n  a = cylinder(d: 6, h: 30) at {x: 0, y: 0, z: 20}\n}\nassembly {\n  arm ball at {x: 0, y: 0, z: 20} range [0, 40]\n}\n";
     let m = build(src);
     no_errors(&m);
-    let tilts: Vec<&String> = m.notes.iter().filter(|n| n.starts_with("motion: `arm` ball at (0, 0, 20), tilting up to 40° from +z every way")).collect();
+    let tilts: Vec<&panda_eval::Note> = m.notes.iter().filter(|n| n.starts_with("motion: `arm` ball at (0, 0, 20), tilting up to 40° from +z every way")).collect();
     assert_eq!(tilts.len(), 4, "{:#?}", m.notes);
     assert!(m.diags.iter().any(|d| d.code == "W0570" && d.message.contains("`arm` runs into `base`")), "{:#?}", m.diags);
 }

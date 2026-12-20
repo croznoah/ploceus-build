@@ -151,12 +151,12 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                                 .fix(format!("model `{name}` resting where it really sits (stand its first feature on the face it rests on: `on {}.<face>`), or, if something should hold it up there, add that ledge or support", on.trim_matches('`').split(['`', ','].as_ref()).next().unwrap_or("it").split('.').next().unwrap_or("it"))),
                         );
                     } else {
-                        model.notes.push(format!("drops: `{name}`, let go where it is modelled, comes to rest on {on} with its centre at {}{via}", pt(o.center)));
+                        model.notes.push(crate::Note::new("N0303", format!("drops: `{name}`, let go where it is modelled, comes to rest on {on} with its centre at {}{via}", pt(o.center))));
                     }
                 }
             }
-            End::FellOut => model.notes.push(format!("drops: `{name}`, let go where it is modelled, falls clear of everything near x {}, y {}{via}", r1(o.center.x), r1(o.center.y))),
-            End::TooFar | End::Steps => model.notes.push(format!("drops: `{name}`, let go where it is modelled, is still moving at {} after {} steps{via}", pt(o.center), o.steps)),
+            End::FellOut => model.notes.push(crate::Note::new("N0303", format!("drops: `{name}`, let go where it is modelled, falls clear of everything near x {}, y {}{via}", r1(o.center.x), r1(o.center.y)))),
+            End::TooFar | End::Steps => model.notes.push(crate::Note::new("N0303", format!("drops: `{name}`, let go where it is modelled, is still moving at {} after {} steps{via}", pt(o.center), o.steps))),
             End::Overlaps => {}
         }
     }
@@ -349,7 +349,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         ev.parts[i].settles = Some(f);
     }
     ev.diags.extend(warns);
-    model.notes.extend(moved_notes);
+    model.notes.extend(crate::Note::all("N0303", moved_notes));
     count
 }
 
@@ -393,13 +393,13 @@ pub(crate) fn drop_in_place(ev: &mut Ev, pm: &mut crate::PartModel, p: &panda_la
             pm.place(&o.placed);
             let still = if o.end == End::Steps { " (still settling when the build stopped following it)" } else { "" };
             let foot = pm.body.as_ref().and_then(|b| b.bounds()).map_or(String::new(), |(lo, _)| format!(", its lowest point at z {}", trim((lo.z * 10.0).round() / 10.0)));
-            model.notes.push(format!(
+            model.notes.push(crate::Note::new("N0304", format!(
                 "dropped: `{name}` falls {} mm and turns {} degrees from where it is modelled, and rests on {} with its centre at {}{foot}{still}; it is checked there",
                 trim((o.moved * 10.0).round() / 10.0),
                 trim((o.turned.to_degrees() * 10.0).round() / 10.0),
                 on(&o),
                 pt(o.center)
-            ));
+            )));
         }
     }
 }
