@@ -12,7 +12,7 @@ use panda_lang::ast::Item;
 use panda_lang::units::trim;
 
 /// A name for a new feature: `base`, else `base2`, `base3`, …
-fn fresh(base: &str, taken: &[String]) -> String {
+pub(super) fn fresh(base: &str, taken: &[String]) -> String {
     let mut name = base.to_string();
     let mut k = 2;
     while taken.iter().any(|t| *t == name) {

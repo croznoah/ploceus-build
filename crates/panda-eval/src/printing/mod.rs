@@ -7,7 +7,8 @@
 //!
 //! Every part's pose is a note (N0604) and its mass a note (N0602). Printability problems are
 //! warnings (W0750–W0755) once the design says it is being printed: a `printer { }` block, or
-//! `print:` on the part; until then they are in the note. A fit hole opening on the bed
+//! `print:` on any of its parts (then every made part, a part without `print:` lying as
+//! modelled, and N0610 names those); until then they are in the note. A fit hole opening on the bed
 //! (W0756) is always a warning: a fit says the part is printed.
 
 pub mod analyse;
@@ -394,8 +395,23 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     }
     let span_of = |name: &str| file.items.iter().find_map(|it| if let Item::Part(q) = it && q.name.name == name { Some(q.name.span) } else { None }).unwrap_or_default();
     let mut diags = Vec::new();
+    // Printing problems are warnings once the design says it is printed: a `printer { }` block,
+    // or `print:` on any of its parts (then every made part is printed, the ones without it
+    // lying as modelled).
+    let strict = p.written || prints.iter().any(|(_, pp)| pp.how != How::Modelled);
+    // The parts that need support lying as modelled with no word on how they print.
+    let unsaid: Vec<String> = prints.iter().filter(|(_, pp)| pp.how == How::Modelled && !pp.analysis.issues.is_empty()).map(|(_, pp)| format!("`{}` ({} mm²)", pp.part, r1(pp.analysis.support))).collect();
+    if !unsaid.is_empty() {
+        let n = unsaid.len();
+        let names = if n > 6 { format!("{}; and {} more", unsaid[..6].join(", "), n - 6) } else { unsaid.join(", ") };
+        let (them, have) = if n == 1 { ("it", "has") } else { ("each", "have") };
+        model.notes.push(crate::Note::new("N0610", if strict {
+            format!("print: {names} {have} no `print:`, so {} judged lying as modelled (-z down), where {} support: add `print: auto` to {them} to have a side picked, or `print: <side>`", if n == 1 { "it is" } else { "they are" }, if n == 1 { "it needs" } else { "they need" })
+        } else {
+            format!("print: {names} need{} support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to {them} (or a `printer {{ }}` block) to have the printing checked", if n == 1 { "s" } else { "" })
+        }));
+    }
     for (i, pp) in &prints {
-        let strict = p.written || pp.how != How::Modelled;
         model.notes.push(crate::Note::new("N0604", note(pp, &p)));
         let span = span_of(&pp.part);
         let s = settings(&p, &pp.material);
@@ -442,18 +458,26 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 );
             }
             if !long.is_empty() {
+                // A bridge over a slot a sliding part runs along: narrowing it or a rib across it
+                // would stop the part, so those get their own advice.
+                // A loop's closing lines (`pin slide +x … on platform`) are joints too.
+                let joints: Vec<crate::motion::Joint> = model.joints.iter().chain(model.loop_joints.iter()).cloned().collect();
+                let (slots, plain): (Vec<&analyse::Issue>, Vec<&analyse::Issue>) = long.iter().partition(|x| slid_through(ev, *i, x, &joints, meshes).is_some());
+                let mut said: Vec<String> = slots.iter().take(3).map(|x| slot_bridge_fix(ev, *i, pp, x, &joints, meshes, &s)).collect();
+                if !plain.is_empty() {
+                    let mut taken: Vec<String> = ev.parts[*i].features.iter().map(|f| f.name.clone()).collect();
+                    let ribs: Vec<String> = plain.iter().take(3).filter_map(|x| fixes::bridge_ribs(ev, *i, pp, x, &s, &mut taken)).collect();
+                    let rest = if slots.is_empty() { "" } else { "for the other bridges: " };
+                    said.push(if ribs.len() == plain.len().min(3) && !ribs.is_empty() {
+                        format!("{rest}narrow the opening to {} mm or less, or split the span with ribs under it: {} as the part's last line{} (built and checked: the shorter bridges hold)", trim(s.max_bridge), ribs.iter().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", "), if ribs.len() == 1 { "" } else { "s" })
+                    } else {
+                        format!("{rest}narrow the opening to {} mm or less, or add a rib across it", trim(s.max_bridge))
+                    });
+                }
                 diags.push(
                     Diag::warning("W0752", format!("`{}` lying on its {} side bridges too far: {}", pp.part, pp.side, list(&long)), span)
                         .path(pp.part.clone())
-                        .fix(fix_for(pp, &{
-                            let mut taken: Vec<String> = ev.parts[*i].features.iter().map(|f| f.name.clone()).collect();
-                            let ribs: Vec<String> = long.iter().take(3).filter_map(|x| fixes::bridge_ribs(ev, *i, pp, x, &s, &mut taken)).collect();
-                            if ribs.len() == long.len().min(3) && !ribs.is_empty() {
-                                format!("narrow the opening to {} mm or less, or split the span with ribs under it: {} as the part's last line{} (built and checked: the shorter bridges hold)", trim(s.max_bridge), ribs.iter().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", "), if ribs.len() == 1 { "" } else { "s" })
-                            } else {
-                                format!("narrow the opening to {} mm or less, or add a rib across it", trim(s.max_bridge))
-                            }
-                        })),
+                        .fix(fix_for(pp, &said.join("; "))),
                 );
             }
             if !holes.is_empty() {
@@ -488,7 +512,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 );
             }
         }
-        diags.extend(elephant_foot(ev, *i, pp, meshes, span, &p, strict));
+        diags.extend(elephant_foot(ev, *i, pp, meshes, span, &p, strict, &model.loads, file.items.iter().find_map(|it| if let Item::Part(q) = it && q.name.name == pp.part { Some(q) } else { None })));
         // Fit holes in a part whose side is picked were sized lying as modelled: where the
         // picked side turns a hole from upright to level (or back), it prints the wrong size.
         if pp.how == How::Auto && pp.side != "-z" {
@@ -571,14 +595,74 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     recheck(ev, file, model);
 }
 
-/// W0755 and W0756: a sharp edge on the bed flares out by the first layer's squash (elephant
-/// foot); where it meets a fit (another part close beside it, or a fit hole) the fit binds.
-fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], span: Span, p: &Printer, strict: bool) -> Vec<Diag> {
-    let mut out = Vec::new();
-    let Some(prep) = prepared(&ev.parts[i]) else { return out };
-    let m = &prep.mesh;
-    let rot = pp.rot();
-    let up = rot.up();
+/// The part a slide joint carries along through the cut whose roof `issue` is (a pin running in
+/// a slot): the cut feature and that part's name. Its box, swept over the joint's travel,
+/// passes through the cut's.
+fn slid_through(ev: &Ev, i: usize, issue: &analyse::Issue, joints: &[crate::motion::Joint], meshes: &[Option<Mesh>]) -> Option<(String, String)> {
+    let feature = issue.face.split(['.', '[']).next()?;
+    let pm = &ev.parts[i];
+    let f = pm.features.iter().find(|f| f.name == feature)?;
+    let (lo, hi) = f.extent?;
+    for j in joints.iter().filter(|j| j.kind == crate::motion::JointKind::Slide) {
+        for c in std::iter::once(&j.part).chain(j.carries.iter()) {
+            if *c == pm.name {
+                continue;
+            }
+            let Some(k) = ev.parts.iter().position(|p| p.name == *c) else { continue };
+            let Some(m) = meshes.get(k).and_then(|m| m.as_ref()) else { continue };
+            let Some(first) = m.positions.first() else { continue };
+            let (clo, chi) = m.positions.iter().fold((*first, *first), |(a, b), p| (a.min(*p), b.max(*p)));
+            let ends = [j.axis * j.range.0, j.axis * j.range.1];
+            let (slo, shi) = (clo + ends[0].min(ends[1]), chi + ends[0].max(ends[1]));
+            if (0..3).all(|a| slo[a] < hi[a] - 0.05 && lo[a] + 0.05 < shi[a]) && (0..3).all(|a| clo[a] < hi[a] + 0.5 && lo[a] - 0.5 < chi[a]) {
+                return Some((feature.to_string(), c.clone()));
+            }
+        }
+    }
+    None
+}
+
+/// What to do about a bridge over a slot a part slides along: keep the slot and print it so
+/// its roof is not a bridge (a side where the slot stands upright, or its wall as a part of
+/// its own lying that way), or give it a pointed roof; never narrow it or rib it.
+#[allow(clippy::too_many_arguments)]
+fn slot_bridge_fix(ev: &Ev, i: usize, pp: &PartPrint, issue: &analyse::Issue, joints: &[crate::motion::Joint], meshes: &[Option<Mesh>], s: &Settings) -> String {
+    let Some((feature, carried)) = slid_through(ev, i, issue, joints, meshes) else { return String::new() };
+    let pm = &ev.parts[i];
+    let span = if let Kind::Bridge { span } = issue.kind { span } else { 0.0 };
+    // The sides the part could lie on where this roof is no bridge (and that need no more
+    // support, and keep it stuck down), least support first.
+    let gone = |side: &str| analysis(pm, side, None).filter(|a| !a.issues.iter().any(|x| x.face == issue.face && matches!(x.kind, Kind::Bridge { .. }))).map(|a| a.support);
+    let side = SIDES.iter().filter(|x| **x != pp.side && !pp.small_feet.iter().any(|f| f == **x)).filter_map(|x| gone(x).map(|sup| (*x, sup))).filter(|x| x.1 <= pp.analysis.support + 1e-6).min_by(|a, b| a.1.total_cmp(&b.1));
+    let turn = match side {
+        // Said already by the fix's start.
+        Some((x, _)) if better_side(pp).is_some_and(|b| b.0 == x) => format!("print the part on its {x} side as above, where `{feature}` stands upright; or "),
+        Some((x, sup)) => format!("print the part on its {x} side, where `{feature}` stands upright (`part {} print: {x} {{`, {} mm² of support there); or ", pm.name, r1(sup)),
+        None => String::new(),
+    };
+    // The wall the slot is cut in, and the side that stands the slot upright through it.
+    let (ilo, ihi) = (issue.lo, issue.hi);
+    let wall = pm.features.iter().find(|f| f.name != feature && !f.summary.starts_with("cut") && !f.summary.contains(" cut ") && f.extent.is_some_and(|(lo, hi)| (0..3).all(|k| lo[k] <= ihi[k] + 0.5 && ilo[k] <= hi[k] + 0.5))).map(|f| f.name.clone());
+    let through = pm.feats.iter().find(|x| x.name == feature).and_then(|x| x.instances.first()).map(|x| x.frame.z);
+    let split = match (wall, through) {
+        (Some(w), Some(z)) => {
+            let k = (0..3).max_by(|a, b| z[*a].abs().total_cmp(&z[*b].abs())).unwrap_or(2);
+            let side = format!("-{}", ["x", "y", "z"][k]);
+            format!("split `{w}` (with `{feature}`) into a part of its own lying on its {side} side, so `{feature}` is a vertical through-cut (`part {}_{w} print: {side} {{ … }}`, and `{}_{w} with {}` in the assembly); or ", pm.name, pm.name, pm.name)
+        }
+        _ => "split the wall it is cut in into a part of its own lying so the slot is a vertical through-cut; or ".to_string(),
+    };
+    format!(
+        "`{feature}` is the slot `{carried}` slides along (its slide joint), so narrowing it or a rib across it would stop it: keep the slot and {turn}{split}give its roof a 45 degree point, which over {} mm rises {} mm; else support it in the slicer and clear the slot out for `{carried}` (the material spans {} mm)",
+        r1(span),
+        r1(span / 2.0),
+        trim(s.max_bridge)
+    )
+}
+
+/// The sharp edges of a body's bed outline lying `rot`: the face beside the bed face rises
+/// steeper than 60 degrees. Each as (end, end, the bed face, the feature of the face beside).
+fn sharp_bed_edges(body: &panda_kernel::Body, m: &Mesh, rot: Rot) -> Vec<(Vec3, Vec3, String, String)> {
     let q: Vec<Vec3> = m.positions.iter().map(|&x| rot.apply(x)).collect();
     let bed = q.iter().map(|v| v.z).fold(f64::MAX, f64::min);
     let on_bed = |t: &[u32; 3]| t.iter().all(|&v| q[v as usize].z < bed + 1e-3);
@@ -586,15 +670,13 @@ fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], spa
         let [a, b, c] = t.map(|v| q[v as usize]);
         (b - a).cross(c - a).try_normalized().unwrap_or_default()
     };
-    // Sharp edges of the bed outline: the face beside rises steeper than 60 degrees.
     let mut edge_tri: HashMap<(u32, u32), usize> = HashMap::new();
     for (k, t) in m.triangles.iter().enumerate() {
         for e in 0..3 {
             edge_tri.insert((t[e], t[(e + 1) % 3]), k);
         }
     }
-    let body = ev.parts[i].body.as_ref().unwrap();
-    let mut sharp: Vec<(Vec3, Vec3, String, String)> = Vec::new();
+    let mut sharp = Vec::new();
     for (k, t) in m.triangles.iter().enumerate() {
         if !on_bed(t) || normal(t).z > -0.999 {
             continue;
@@ -613,12 +695,233 @@ fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], spa
             }
         }
     }
+    sharp
+}
+
+/// One sharp bed edge with another part close beside it (W0755).
+#[derive(Clone, Debug)]
+struct FootHit {
+    /// The bed face, as an edge selector takes it (`seat.side(-x)`, no `[n]`).
+    face: String,
+    /// The feature whose side meets the bed face there.
+    feat: String,
+    /// The gap to the other part (mm), the nearest point on the edge, and which part.
+    d: f64,
+    pt: Vec3,
+    j: usize,
+}
+
+/// The sharp bed edges with another part (one of `trees`) closer beside them than `reach`, the
+/// nearest point for each bed face and feature beside it, in the order first met.
+fn foot_hits(sharp: &[(Vec3, Vec3, String, String)], trees: &[(usize, crate::TriTree)], reach: f64, up: Vec3, skip: &[String]) -> Vec<FootHit> {
+    let mut out: Vec<FootHit> = Vec::new();
+    for (a, b, face, feat) in sharp {
+        if skip.contains(feat) {
+            continue;
+        }
+        let name = face.split('[').next().unwrap_or(face);
+        let len = (*b - *a).length();
+        let n = ((len / 1.0).ceil() as usize).clamp(1, 50);
+        for (j, tree) in trees {
+            for s in 0..=n {
+                let pt = *a + (*b - *a) * (s as f64 / n as f64);
+                let Some((d, qn, _)) = tree.nearest_tri(pt, reach) else { continue };
+                let dv = qn - pt;
+                let side = (dv - up * dv.dot(up)).length();
+                if !(side > 0.7 * d.max(1e-9) && d > 1e-4) {
+                    continue;
+                }
+                match out.iter_mut().find(|h| h.face == name && h.feat == *feat) {
+                    Some(h) if d < h.d - 1e-9 => {
+                        h.d = d;
+                        h.pt = pt;
+                        h.j = *j;
+                    }
+                    Some(_) => {}
+                    None => out.push(FootHit { face: name.to_string(), feat: feat.clone(), d, pt, j: *j }),
+                }
+            }
+        }
+    }
+    out
+}
+
+/// How a chamfered copy of a part does for W0755 on bed face(s) `faces`.
+enum Judged {
+    /// No sharp edge binds on a neighbour any more, and it needs no more support.
+    Clears,
+    /// Its side is picked (`print: auto`), and the chamfer turned it onto another side where
+    /// these edges bind.
+    Turned(Vec<FootHit>),
+    No,
+}
+
+/// Judge a chamfered copy (`body`) of part `pp`: lying as before (or, for `print: auto`, on the
+/// side picked again for the copy), its support, islands and binding edges.
+fn judge(pm: &PartModel, pp: &PartPrint, body: &panda_kernel::Body, trees: &[(usize, crate::TriTree)], reach: f64, faces: &[String], before: &[FootHit], loads: &[LoadCase]) -> Judged {
+    let p = crate::printer::current();
+    let s = settings(&p, &pp.material);
+    let prep = Prepared::new(body, panda_kernel::tessellate(body, &MESH));
+    let (side, a) = if pp.how == How::Auto {
+        let ps = paths(&pp.part, loads);
+        let bias = |x: &(&str, Analysis)| score(&x.1, &ps, &p.bed) - if x.0 == "-z" { 5.0 } else { 0.0 };
+        // Only the sides that came close for the part as it was: a chamfer this small moves
+        // a side's cost by its contact and a little support, not more.
+        let was: Vec<(&str, f64)> = SIDES.iter().filter_map(|x| analysis(pm, x, None).map(|a| (*x, bias(&(*x, a))))).collect();
+        let best = was.iter().map(|x| x.1).fold(f64::INFINITY, f64::min);
+        match was.iter().filter(|x| x.1 <= best + 20.0).map(|x| (x.0, analyse::analyse(&prep, x.0, &s))).min_by(|x, y| bias(x).total_cmp(&bias(y))) {
+            Some(b) => (b.0.to_string(), b.1),
+            None => return Judged::No,
+        }
+    } else {
+        (pp.side.clone(), analyse::analyse(&prep, &pp.side, &s))
+    };
+    if a.support > pp.analysis.support + 1e-6 || a.islands > pp.analysis.islands {
+        return Judged::No;
+    }
+    let rot = Rot::for_side(&side);
+    let after = foot_hits(&sharp_bed_edges(body, &prep.mesh, rot), trees, reach, rot.up(), &[]);
+    if after.is_empty() {
+        return Judged::Clears;
+    }
+    if side != pp.side {
+        return Judged::Turned(after);
+    }
+    // Other bed faces may still bind (their own warnings): none new, none on these faces.
+    let new = after.iter().any(|h| !before.iter().any(|b| b.face == h.face && b.feat == h.feat));
+    if !new && !after.iter().any(|h| faces.contains(&h.face)) { Judged::Clears } else { Judged::No }
+}
+
+/// A feature line parsed as part `part`'s.
+fn feature_line(part: &str, line: &str) -> Option<panda_lang::ast::Feature> {
+    let (f, d) = panda_lang::parser::parse(&format!("part {part} {{\n  {line}\n}}\n"));
+    if !d.is_empty() {
+        return None;
+    }
+    f.items.iter().find_map(|it| if let Item::Part(q) = it { q.features.first().cloned() } else { None })
+}
+
+/// What the search for a chamfer that clears W0755 found.
+enum Foot {
+    /// The line, and whether it replaces the line of that name (an earlier chamfer).
+    Line(String, bool),
+    /// Every candidate was tried and none clears it.
+    None,
+    /// The time ran out first.
+    Late,
+}
+
+/// The first chamfer line that, built on a copy of part `i`, leaves no sharp edge of bed face
+/// `face` binding on a neighbour, brings no new binding edge and needs no more support. Where
+/// an earlier `x = chamfer edges(<this face>, …)` is there (a second chamfer on the face would
+/// meet it at the corners), first that chamfer taking these edges too, in its place; then
+/// `name = chamfer edges(<face>, <features>) <size>`, then all the face's edges, each at the
+/// sizes. A part whose side is picked (`print: auto`) is picked again on the copy: where the
+/// chamfer turns it onto a side whose edges bind, those edges are chamfered with it.
+#[allow(clippy::too_many_arguments)]
+fn foot_chamfer(ev: &mut Ev, i: usize, pp: &PartPrint, ast: Option<&panda_lang::ast::Part>, name: &str, face: &str, feats: &[String], sizes: &[f64], trees: &[(usize, crate::TriTree)], reach: f64, before: &[FootHit], loads: &[LoadCase]) -> Foot {
+    let list = |v: &[String]| if v.len() == 1 { v[0].clone() } else { format!("[{}]", v.join(", ")) };
+    let t0 = std::time::Instant::now();
+    // Trials are a chamfer on a copy and a fresh mesh, a few tens of ms each: a budget for all.
+    let late = || t0.elapsed().as_millis() > 1000;
+    let flat = |t: String| t.replace(' ', "");
+    let earlier = ast.and_then(|ast| {
+        ast.features.iter().enumerate().find_map(|(idx, f)| {
+            let panda_lang::ast::FeatureOp::Dress { kind, edges, size, .. } = &f.op else { return None };
+            let ExprKind::Call { callee, args } = &edges.kind else { return None };
+            if kind.name != "chamfer" || crate::expr::render(callee) != "edges" || args.len() != 2 || flat(crate::expr::render(&args[0].value)) != flat(face.to_string()) {
+                return None;
+            }
+            let mut sel: Vec<String> = match &args[1].value.kind {
+                ExprKind::List(v) => v.iter().map(crate::expr::render).collect(),
+                _ => vec![crate::expr::render(&args[1].value)],
+            };
+            for x in feats {
+                if !sel.contains(x) {
+                    sel.push(x.clone());
+                }
+            }
+            Some((idx, format!("{} = chamfer edges({face}, {}) {}", f.name.name, list(&sel), crate::expr::render(size))))
+        })
+    });
+    if let (Some(ast), Some((idx, line))) = (ast, earlier)
+        && let Some(feat) = feature_line(&pp.part, &line)
+    {
+        // The whole part rebuilt with that line in place of the earlier one.
+        let mut whole = ast.clone();
+        whole.features[idx] = feat;
+        let n = ev.diags.len();
+        let copy = ev.part(&whole);
+        ev.diags.truncate(n);
+        if let Some(body) = copy.body.as_ref().filter(|_| copy.failed.is_empty())
+            && panda_kernel::validate(body).is_valid()
+            && matches!(judge(&ev.parts[i], pp, body, trees, reach, &[face.to_string()], before, loads), Judged::Clears)
+        {
+            return Foot::Line(line, true);
+        }
+    }
+    let mut picks: Vec<(Vec<String>, String)> = vec![(vec![face.to_string()], format!("edges({face}, {})", list(feats))), (vec![face.to_string()], format!("{face}.edges"))];
+    let mut k = 0;
+    while k < picks.len() {
+        let (faces, pick) = picks[k].clone();
+        k += 1;
+        for size in sizes {
+            if late() {
+                return Foot::Late;
+            }
+            let line = format!("{name} = chamfer {pick} {}", trim(*size));
+            let Some(feat) = feature_line(&pp.part, &line) else { continue };
+            let mut copy = ev.parts[i].clone();
+            let n = ev.diags.len();
+            let built = ev.feature(&mut copy, &feat).is_ok();
+            ev.diags.truncate(n);
+            let Some(body) = copy.body.as_ref().filter(|_| built) else { continue };
+            if !panda_kernel::validate(body).is_valid() {
+                continue;
+            }
+            match judge(&ev.parts[i], pp, body, trees, reach, &faces, before, loads) {
+                Judged::Clears => return Foot::Line(line, false),
+                // Turned onto another side whose edges bind: chamfer those too (once).
+                Judged::Turned(after) if faces.len() == 1 => {
+                    let mut fs = faces.clone();
+                    let mut ft: Vec<String> = feats.to_vec();
+                    for h in &after {
+                        if !fs.contains(&h.face) {
+                            fs.push(h.face.clone());
+                        }
+                        if !ft.contains(&h.feat) {
+                            ft.push(h.feat.clone());
+                        }
+                    }
+                    let pick = format!("edges({}, {})", list(&fs), list(&ft));
+                    if !picks.iter().any(|x| x.1 == pick) {
+                        picks.insert(k, (fs, pick));
+                    }
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+    Foot::None
+}
+
+/// W0755 and W0756: a sharp edge on the bed flares out by the first layer's squash (elephant
+/// foot); where it meets a fit (another part closer beside it than the flare and a working
+/// gap, or a fit hole) the fit binds.
+fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], span: Span, p: &Printer, strict: bool, loads: &[LoadCase], ast: Option<&panda_lang::ast::Part>) -> Vec<Diag> {
+    let mut out = Vec::new();
+    let Some(prep) = prepared(&ev.parts[i]) else { return out };
+    let m = &prep.mesh;
+    let rot = pp.rot();
+    let up = rot.up();
+    let sharp = sharp_bed_edges(ev.parts[i].body.as_ref().unwrap(), m, rot);
     if sharp.is_empty() {
         return out;
     }
     let size = (2.0 * p.layer).max(0.4);
     // Fit holes whose bore meets the bed.
-    let pm = &ev.parts[i];
+    let pm = ev.parts[i].clone();
     let mut done: Vec<String> = Vec::new();
     let squash = p.layer.max(0.1) / 2.0 + 0.1;
     for f in pm.features.iter().filter(|f| f.summary.contains(" fit on a d")) {
@@ -632,8 +935,6 @@ fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], spa
             && !done.contains(&f.name)
         {
             done.push(f.name.clone());
-            let bottom_feature = face.split('.').next().unwrap_or("");
-            let _ = bottom_feature;
             out.push(
                 Diag::warning("W0756", format!("fit hole `{}.{}` opens on the bed (`{face}`), where the first layer squashes out about {} mm into it (elephant foot): the fit binds at its mouth", pm.name, f.name, trim(p.layer.max(0.1) / 2.0 + 0.1)), span)
                     .path(format!("{}.{}", pm.name, f.name))
@@ -646,6 +947,10 @@ fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], spa
     if !strict {
         return out;
     }
+    // A gap wider than the flare plus a working clearance (0.1 mm at a 0.4 mm nozzle, between
+    // a snug and a sliding fit) still works once the first layer flares into it.
+    let margin = 0.1 * p.nozzle / 0.4;
+    let reach = squash + margin - 1e-3;
     let mut trees: Vec<(usize, crate::TriTree)> = Vec::new();
     // Boxes from the meshes: a B-rep's exact box is slow on curved faces (a gear's flanks, a
     // spring's coil), and the 1 mm margin below covers the meshes' sag.
@@ -665,41 +970,70 @@ fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], spa
         }
         trees.push((j, crate::TriTree::new(mj)));
     }
-    let mut reported: Vec<String> = Vec::new();
-    for (a, b, face, feat) in &sharp {
-        if done.contains(feat) || reported.contains(face) {
-            continue;
+    let hits = foot_hits(&sharp, &trees, reach, up, &done);
+    let mut faces: Vec<String> = Vec::new();
+    for h in &hits {
+        if !faces.contains(&h.face) {
+            faces.push(h.face.clone());
         }
-        let len = (*b - *a).length();
-        let n = ((len / 1.0).ceil() as usize).clamp(1, 50);
-        for (j, tree) in &trees {
-            let close = (0..=n).find_map(|s| {
-                let pt = *a + (*b - *a) * (s as f64 / n as f64);
-                let (d, qn, _) = tree.nearest_tri(pt, 0.6)?;
-                let dv = qn - pt;
-                let side = (dv - up * dv.dot(up)).length();
-                (side > 0.7 * d.max(1e-9) && d > 1e-4).then_some((d, pt))
-            });
-            if let Some((d, pt)) = close {
-                reported.push(face.clone());
-                // The edge is between the bed face and a face of `feat` (the side beside it).
-                let feature = feat.as_str();
-                let name = face.split(['[']).next().unwrap_or(face);
-                // A gear's outline is chamfered by the gear itself (`chamfer:`), far faster
-                // than edge by edge round every tooth.
-                let gear = pm.features.iter().find(|f| f.name == feature && (f.summary.starts_with("gear ") || f.summary.starts_with("helical gear ")) && !f.summary.contains("bottom chamfered"));
-                let fix = match gear {
-                    Some(g) => format!("chamfer the gear's bottom outline: add `chamfer: {}` to `{feature} = gear(…)`", trim(crate::gear_chamfer::fitting(g, size))),
-                    None => format!("chamfer the bottom edge: `foot = chamfer edges({name}, {feature}) {}` as the part's last line", trim(size)),
-                };
-                out.push(
-                    Diag::warning("W0755", format!("the sharp bottom edge of `{}` on the bed (`{name}`) flares out about {} mm in the first layer (elephant foot), and `{}` is {} mm beside it at ({}, {}, {}): the fit binds there", pm.name, trim(p.layer.max(0.1) / 2.0 + 0.1), ev.parts[*j].name, trim((d * 100.0).round() / 100.0), r1(pt.x), r1(pt.y), r1(pt.z)), span)
-                        .path(pm.name.clone())
-                        .fix(fix),
-                );
-                break;
+    }
+    let mut taken: Vec<String> = pm.features.iter().map(|f| f.name.clone()).collect();
+    let mm = |x: f64| trim((x * 100.0).round() / 100.0);
+    let at = |pt: Vec3| format!("({}, {}, {})", r1(pt.x), r1(pt.y), r1(pt.z));
+    for name in &faces {
+        let here: Vec<&FootHit> = hits.iter().filter(|h| &h.face == name).collect();
+        let feats: Vec<String> = here.iter().map(|h| h.feat.clone()).collect();
+        let worst = here.iter().copied().min_by(|a, b| a.d.total_cmp(&b.d)).unwrap();
+        let left = |d: f64| if d > squash + 1e-3 { format!("the gap closes to about {} mm", mm(d - squash)) } else { "the flare closes the gap".to_string() };
+        let (whom, edges) = if here.len() == 1 {
+            (format!("and `{}` is {} mm beside it at {}: {} there, so the fit binds", ev.parts[worst.j].name, mm(worst.d), at(worst.pt), left(worst.d)), "edge")
+        } else {
+            let each: Vec<String> = here.iter().map(|h| format!("`{}` edge {} mm from `{}` at {}", h.feat, mm(h.d), ev.parts[h.j].name, at(h.pt))).collect();
+            (format!("and {} edges have another part beside them closer than {} mm: {}; at the nearest {}, so the fit binds", here.len(), mm(squash + margin), each.join(", "), left(worst.d)), "edges")
+        };
+        // A gear's outline is chamfered by the gear itself (`chamfer:`), far faster than edge
+        // by edge round every tooth.
+        let gear = pm.features.iter().find(|f| feats.contains(&f.name) && (f.summary.starts_with("gear ") || f.summary.starts_with("helical gear ")) && !f.summary.contains("bottom chamfered"));
+        let fix = match gear {
+            Some(g) => format!("chamfer the gear's bottom outline: add `chamfer: {}` to `{} = gear(…)`", trim(crate::gear_chamfer::fitting(g, size)), g.name),
+            None => {
+                let foot = fixes::fresh("foot", &taken);
+                let mut sizes = vec![size];
+                for s in [0.5, 0.6] {
+                    if s > size + 1e-9 {
+                        sizes.push(s);
+                    }
+                }
+                match foot_chamfer(ev, i, pp, ast, &foot, name, &feats, &sizes, &trees, reach, &hits, loads) {
+                    Foot::Line(line, false) => {
+                        taken.push(foot);
+                        format!("chamfer the bottom {edges}: `{line}` as the part's last line")
+                    }
+                    Foot::Line(line, true) => {
+                        let was = line.split(" =").next().unwrap_or("");
+                        format!("chamfer the bottom {edges} with the earlier chamfer on `{name}`, in one line (a second chamfer meets it at the corners): `{line}` in place of `{was}`'s line")
+                    }
+                    Foot::Late => format!("chamfer the bottom {edges}, e.g. `{foot} = chamfer edges({name}, {}) {}` as the part's last line, or widen the gap to {} mm or more", if feats.len() == 1 { feats[0].clone() } else { format!("[{}]", feats.join(", ")) }, trim(size), mm(squash + margin)),
+                    Foot::None => {
+                        let more = squash + margin - worst.d;
+                        format!(
+                            "a {} to {} mm chamfer on these edges does not clear it (checked on a copy); widen the gap to {} mm or more: move `{}` about {} mm further off, or where it sits in a hole, open the hole by about {} mm across",
+                            trim(size),
+                            trim(*sizes.last().unwrap()),
+                            mm(squash + margin),
+                            ev.parts[worst.j].name,
+                            mm(more.max(0.05)),
+                            mm((2.0 * more).max(2.0 * squash))
+                        )
+                    }
+                }
             }
-        }
+        };
+        out.push(
+            Diag::warning("W0755", format!("the sharp bottom {edges} of `{}` on the bed (`{name}`) flare{} out about {} mm in the first layer (elephant foot), {whom}", pm.name, if here.len() == 1 { "s" } else { "" }, trim(squash)), span)
+                .path(pm.name.clone())
+                .fix(fix),
+        );
     }
     let _ = v3;
     out
