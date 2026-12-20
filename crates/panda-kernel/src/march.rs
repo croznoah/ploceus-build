@@ -819,12 +819,52 @@ fn spline_spline(a: &SplineCurve, b: &SplineCurve) -> Vec<(f64, f64)> {
             }
             let s = if a.closed { s.rem_euclid(TAU) } else { s.clamp(da0, da1) };
             let t = if b.closed { t.rem_euclid(TAU) } else { t.clamp(db0, db1) };
+            let (s, t) = touch_end(a, b, s, t);
             if !out.iter().any(|o| (o.0 - s).abs() < 1e-7) {
                 out.push((s, t));
             }
         }
     }
     out
+}
+
+/// A meeting of two splines found a short way from where one of them ends on the other,
+/// with the curves within round-off of each other all the way between: the end itself.
+/// Two curves leaving a common point touching to third order or more (the crease where two
+/// G2 blends meet, beside a blend's own edge, at the corner of a box whose third edge stays
+/// sharp) agree to well under the kernel's tolerance for a few hundredths of a millimetre,
+/// and a meeting is found anywhere along that.
+fn touch_end(a: &SplineCurve, b: &SplineCurve, s: f64, t: f64) -> (f64, f64) {
+    const REACH: f64 = 0.1;
+    const ON: f64 = 1e-6;
+    let p = a.eval(s);
+    let along = |x: &SplineCurve, y: &SplineCurve, from: f64, to: f64| {
+        [0.25, 0.5, 0.75].iter().all(|&f| {
+            let q = x.eval(from + (to - from) * f);
+            y.eval(y.project(q)).distance(q) < ON
+        })
+    };
+    if !a.closed {
+        let (d0, d1) = a.domain();
+        for end in [d0, d1] {
+            let pe = a.eval(end);
+            let te = b.project(pe);
+            if (end - s).abs() > 1e-12 && pe.distance(p) < REACH && b.eval(te).distance(pe) < 1e-9 && along(a, b, s, end) {
+                return (end, te);
+            }
+        }
+    }
+    if !b.closed {
+        let (d0, d1) = b.domain();
+        for end in [d0, d1] {
+            let pe = b.eval(end);
+            let se = a.project(pe);
+            if (end - t).abs() > 1e-12 && pe.distance(p) < REACH && a.eval(se).distance(pe) < 1e-9 && along(b, a, t, end) {
+                return (se, end);
+            }
+        }
+    }
+    (s, t)
 }
 
 // ---------------------------------------------------------------------------------------
