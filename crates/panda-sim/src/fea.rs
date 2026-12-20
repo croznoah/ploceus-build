@@ -311,7 +311,8 @@ impl Load {
     pub fn gravity(g: P3) -> Load {
         Load::Gravity { g }
     }
-    fn name(&self) -> &str {
+    /// The name the digest uses for this load.
+    pub fn name(&self) -> &str {
         match self {
             Load::Force { name, .. } | Load::Pressure { name, .. } | Load::Point { name, .. } => name,
             Load::Gravity { .. } => "gravity",
@@ -715,7 +716,6 @@ pub fn sym_eigen(n: usize, m: &[f64]) -> (Vec<f64>, Vec<Vec<f64>>) {
 pub(crate) struct Model {
     pub mesh: QuadMesh,
     pub d: [[f64; 6]; 6],
-    pub c: [[[[f64; 3]; 3]; 3]; 3],
     /// Node projector onto free directions.
     pub proj: Vec<[f64; 9]>,
     /// Support index owning each constrained node (usize::MAX = free).
@@ -1131,7 +1131,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid) -> Result<(Mode
             f[3 * v + a] = p[a * 3] * x[0] + p[a * 3 + 1] * x[1] + p[a * 3 + 2] * x[2];
         }
     }
-    Ok((Model { mesh, d, c, proj, node_support, node_dirs, f, f_full, k, k_rows, threads, applied_total }, lin))
+    Ok((Model { mesh, d, proj, node_support, node_dirs, f, f_full, k, k_rows, threads, applied_total }, lin))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1470,7 +1470,7 @@ fn reactions(model: &Model, problem: &FeaProblem, u: &[f64]) -> Vec<Reaction> {
 
 /// Automatic element size for about `n` tets in the given volume.
 pub fn auto_size(volume: f64, n: usize) -> f64 {
-    (volume * 6.5 / n.max(1) as f64).cbrt()
+    (volume * 12.5 / n.max(1) as f64).cbrt()
 }
 
 pub(crate) fn bbox(v: &[P3]) -> (P3, P3) {
@@ -1655,8 +1655,8 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     let sharp = SharpEdges::find(&problem.vertices, &problem.triangles);
     let mut best: Option<FeaResult> = None;
     let mut iteration = 0usize;
-    let mut last_cost = Duration::ZERO;
-    let mut last_tets = 0usize;
+    let mut last_cost;
+    let mut last_tets;
     let mut budget_exhausted = false;
     let mut mesh_total = Duration::ZERO;
     let mut solve_total = Duration::ZERO;

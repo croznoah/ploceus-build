@@ -147,3 +147,51 @@ fn thick_walled_cylinder_lame() {
     eprintln!("peak vm {} vs {vm}", r.max_von_mises.value);
     assert!(rel(r.max_von_mises.value, vm) < 0.04);
 }
+
+/// Quarter of a plate with a central hole (width w along x, length l along y, half the
+/// thickness), as a closed surface.
+fn holed_plate(w: f64, l: f64, r: f64, half_t: f64, seg: usize) -> (Vec<P3>, Vec<[u32; 3]>) {
+    let mut poly = vec![[r, 0.0], [w / 2.0, 0.0], [w / 2.0, l / 2.0], [0.0, l / 2.0], [0.0, r]];
+    for k in 1..seg {
+        let th = std::f64::consts::FRAC_PI_2 * (1.0 - k as f64 / seg as f64);
+        poly.push([r * th.cos(), r * th.sin()]);
+    }
+    panda_sim::tetmesh::prism_surface(&poly, 0.0, half_t)
+}
+
+#[test]
+fn hole_in_a_plate_stress_concentration() {
+    let (w, l, r, t, sigma) = (50.0, 100.0, 5.0, 2.0, 10.0);
+    let (v, tr) = holed_plate(w, l, r, t / 2.0, 24);
+    let sx = tris_where(&v, &tr, |q| q[0] == 0.0);
+    let sy = tris_where(&v, &tr, |q| q[1] == 0.0);
+    let sz = tris_where(&v, &tr, |q| q[2] == 0.0);
+    let end = tris_where(&v, &tr, |q| q[1] == l / 2.0);
+    let make = |adaptive: bool| FeaProblem {
+        vertices: v.clone(),
+        triangles: tr.clone(),
+        material: Elastic::isotropic(2000.0, 0.3, 0.0),
+        supports: vec![Support::slide("sym x", sx.clone()), Support::slide("sym y", sy.clone()), Support::slide("mid plane", sz.clone())],
+        loads: vec![Load::force("end", end.clone(), [0.0, sigma * (w / 2.0) * (t / 2.0), 0.0])],
+        options: FeaOptions { initial_tets: 1500, adaptive, budget: Duration::from_secs(60), max_refinements: 5, ..Default::default() },
+    };
+    // Heywood: Kt (net) = 2 + (1 - d/W)^3
+    let d = 2.0 * r;
+    let kt_net = 2.0 + (1.0 - d / w).powi(3);
+    let peak = kt_net * sigma * w / (w - d);
+    let coarse = solve(&make(false)).unwrap();
+    let fine = solve(&make(true)).unwrap();
+    show(&fine);
+    let e_coarse = rel(coarse.max_von_mises.value, peak);
+    let e_fine = rel(fine.max_von_mises.value, peak);
+    eprintln!("peak: coarse {} ({:.1}%), adaptive {} ({:.1}%), Heywood {peak}", coarse.max_von_mises.value, e_coarse * 100.0, fine.max_von_mises.value, e_fine * 100.0);
+    // the surface facets of the hole already make the first mesh fine there; the adaptive
+    // run must agree and say it converged
+    assert!(e_coarse < 0.05, "{e_coarse}");
+    assert!(e_fine < 0.03, "{e_fine}");
+    assert!(fine.converged, "{:?}", fine.summary());
+    // the peak is on the hole edge across the load
+    let at = fine.max_von_mises.at;
+    assert!((at[0] - r).abs() < 0.3 && at[1].abs() < 0.5, "{at:?}"); // within one hole facet
+    assert!(!fine.singular_peak);
+}

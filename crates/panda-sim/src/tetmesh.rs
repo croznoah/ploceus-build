@@ -1190,7 +1190,7 @@ fn interior_points(index: &TriIndex, lo: P3, hi: P3, size: &SizeGrid, cap: usize
     let unit = root / (1u64 << (maxdepth + 1)) as f64;
     let mut seen: HashMap<(i64, i64, i64), ()> = HashMap::new();
     let mut out = Vec::new();
-    let mut cand = |p: P3, h: f64, out: &mut Vec<P3>, seen: &mut HashMap<(i64, i64, i64), ()>| {
+    let cand = |p: P3, h: f64, out: &mut Vec<P3>, seen: &mut HashMap<(i64, i64, i64), ()>| {
         let key = (((p[0] - lo[0]) / unit).round() as i64, ((p[1] - lo[1]) / unit).round() as i64, ((p[2] - lo[2]) / unit).round() as i64);
         if seen.insert(key, ()).is_some() {
             return;
