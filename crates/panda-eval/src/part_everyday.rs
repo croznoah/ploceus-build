@@ -73,8 +73,9 @@ impl Ev {
             Value::Faces(_, f, r) => format!("{f}.{}", r.join(",")),
             other => other.describe(),
         };
-        let fa = self.faces(pm, &items[0], *bs)?;
-        let fb = self.faces(pm, &items[1], *bs)?;
+        let fix = "a rib goes in the corner of two flat faces (a floor and a wall standing on it); for a round post, use `boss(d:, h:, root:)` or a rib between flat faces";
+        let fa = self.flat_faces(pm, &items[0], *bs, "`between`", fix)?;
+        let fb = self.flat_faces(pm, &items[1], *bs, "`between`", fix)?;
         if fa.len() != 1 || fb.len() != 1 {
             return Err(Fail::D(
                 Diag::error("E0651", format!("`between` takes one face on each side; `{}` is {} faces and `{}` {}", show(&items[0]), fa.len(), show(&items[1]), fb.len()), *bs)
@@ -165,6 +166,10 @@ impl Ev {
             if g.web {
                 return format!(" ({word} across a {} mm gap: {} mm tall, {} mm thick)", trim(r(g.legs.0)), trim(r(g.legs.1)), trim(r(g.t)));
             }
+            // Sizes given, thickness worked out: say only the thickness.
+            if gusset_spec(sh).is_some_and(|x| x.legs.is_some()) {
+                return format!(" ({word} {} mm thick, worked out from its size)", trim(r(g.t)));
+            }
             return format!(
                 " ({word} sized to its corner: {} x {} mm, {} mm thick)",
                 trim(r(g.legs.0)),
@@ -196,7 +201,7 @@ impl Ev {
 
     /// `row(n, pitch, from: face + offset)` on a placement face.
     pub(super) fn row_from_points(&self, pm: &PartModel, n: usize, pitch: f64, face: &Value, offset: f64, fr: &Frame, s: Span) -> R<Vec<Vec3>> {
-        let fs = self.faces(pm, face, s)?;
+        let fs = self.flat_faces(pm, face, s, "a row's `from:`", "measure from a flat face (a side, a top), or give the points with `at {…}`")?;
         crate::everyday::row_from(n, pitch, &fs[0], offset, fr, s)
     }
 }

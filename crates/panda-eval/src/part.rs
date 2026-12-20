@@ -472,7 +472,7 @@ impl Ev {
             let law = match (dv, radial_along) {
                 (_, Some((out, _))) => crate::everyday::Along::Radial { out },
                 (Value::Faces(..), _) => {
-                    let fs = self.faces(pm, dv, *ds)?;
+                    let fs = self.flat_faces(pm, dv, *ds, "`along` a face", "a round face has no one direction: use `along outward` for copies round a centre, or give a vector (`along [1, 0, 1]`)")?;
                     let n = fs[0].frame.z;
                     if fs.iter().any(|f| f.frame.z.dot(n) < 1.0 - 1e-9) {
                         return Err(Fail::D(
@@ -515,11 +515,26 @@ impl Ev {
                     far + 2.0 * MARGIN
                 });
             }
+            // Radial copies cut `through` run from the middle out (or in to it), so opposite
+            // copies do not cut the same line twice.
+            let radial_from = match law {
+                crate::everyday::Along::Radial { out } if free_through > 0.0 => Some((crate::everyday::middle(&pts), out)),
+                _ => None,
+            };
             // Cutters sink along -z of their frame: point z back against the direction.
             frames = pts
                 .into_iter()
                 .zip(dirs)
-                .map(|(p, dir)| (crate::everyday::free_frame(p - dir * free_through, if cutting { -dir } else { dir }, dir), &targets[0]))
+                .map(|(p, dir)| {
+                    let start = match radial_from {
+                        Some((c, out)) => {
+                            let c = p - dir * (p - c).dot(dir);
+                            if out { c } else { c - dir * (2.0 * free_through) }
+                        }
+                        None => p - dir * free_through,
+                    };
+                    (crate::everyday::free_frame(start, if cutting { -dir } else { dir }, dir), &targets[0])
+                })
                 .collect();
         }
         // `rib between a and b`: copies along the corner of two faces (see `everyday`).
@@ -1250,7 +1265,9 @@ impl Ev {
         // Copies of a cut that removed nothing left no faces in the part (copies sitting on
         // other copies are reported on their own, W0515).
         if matches!(mode, Mode::Cut) && frames.len() > 1 && before.is_some() {
-            let same = |a: &Frame, b: &Frame| (a.origin - b.origin).length() < 1e-6 && a.z.dot(b.z) > 1.0 - 1e-9;
+            // Copies on one line (radial copies cut through from the middle, opposite each
+            // other) share their bore's surface, which keeps one copy's tag.
+            let same = |a: &Frame, b: &Frame| a.z.dot(b.z).abs() > 1.0 - 1e-9 && (a.origin - b.origin).cross(a.z).length() < 1e-6;
             let missed: Vec<usize> = (0..frames.len())
                 .filter(|&k| !(0..k).any(|j| same(&frames[k].0, &frames[j].0)))
                 .filter(|&k| !new_body.faces.iter().any(|f| f.tag.feature == name && f.tag.instance == k as u32 + 1))
@@ -1622,8 +1639,10 @@ impl Ev {
         let k = if kind == "fillet" { BlendKind::Fillet } else { BlendKind::Chamfer };
         // Rounds and chamfers already on the part, for saying which to reorder.
         let blends_before: Vec<String> = pm.features.iter().filter(|f| f.summary.starts_with("fillet") || f.summary.starts_with("chamfer")).map(|f| f.name.clone()).collect();
-        let law_size = match &law {
-            Some(l) => Some(l.size(body.bounds(), size.span)?),
+        // A law over the part runs over its first shape's extent: the same span for every
+        // feature that uses it, whatever was added in between (and shown in the digest).
+        let law_size = match &mut law {
+            Some(l) => Some(l.size(pm.features.first().and_then(|f| f.extent).or_else(|| body.bounds()), size.span)?),
             None => None,
         };
         let new_body = blend_sized(body, &ids, k, match (&along, law_size) {
@@ -2425,11 +2444,20 @@ impl Ev {
 
     /// Flat faces named by an `up_to` value, one per instance.
     fn faces(&self, pm: &PartModel, v: &Value, s: Span) -> R<Vec<FacePlace>> {
+        self.flat_faces(pm, v, s, "`up_to`", "")
+    }
+
+    /// Flat faces named for `what` (`along`, `between`, a row's `from:`); a round one is refused
+    /// with `fix`.
+    pub(crate) fn flat_faces(&self, pm: &PartModel, v: &Value, s: Span, what: &str, fix: &str) -> R<Vec<FacePlace>> {
         self.targets(pm, v, s)?
             .into_iter()
             .map(|t| match t {
                 Target::Flat(fp) => Ok(fp),
-                Target::Round(_) | Target::Ball(_) => Err(Fail::D(Diag::error("E0516", "`up_to` needs a flat face; this one is round", s))),
+                Target::Round(_) | Target::Ball(_) => {
+                    let d = Diag::error("E0516", format!("{what} needs a flat face; this one is round"), s);
+                    Err(Fail::D(if fix.is_empty() { d } else { d.fix(fix) }))
+                }
             })
             .collect()
     }

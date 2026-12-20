@@ -118,7 +118,7 @@ rod      = cylinder(d: 10, h: 100) along +y                        // a first fe
 ```
 
 - Directions: +x, -x, +y, -y, +z, -z, any vector (`along [1, 0, 1]`, `along {x: 1, y: 1}`), or a flat face, out of it (`along body.side(+x)`). For a box, `h` runs along the direction; with `along ±x` its `w` is along y and `d` along z.
-- `along outward` (or `inward`) points each copy away from (toward) the middle of all of them: `spokes = add cylinder(d: 4, h: 12) at circle(6, d: 16) along outward`. On a face, `spin outward` turns each copy so its length runs radially (slots round a disc).
+- `along outward` (or `inward`) points each copy away from (toward) the middle of all of them: `spokes = add cylinder(d: 4, h: 12) at circle(6, d: 16, centre: {z: 5}) along outward` (`centre:` puts the circle round that point; without it, round the origin at z 0). On a face, `spin outward` turns each copy so its length runs radially (slots round a disc).
 - `through` cuts the whole line, both ways from the point; or give `depth:`. Not with `on`, `through wall` or `pocket`.
 - Use it when no face of the part is where the feature starts. When there is one, `on` is shorter and its names stay valid.
 

@@ -675,7 +675,7 @@ impl Ev {
                     (Some(f), Some(t)) if f > t => (hi, lo),
                     _ => (lo, hi),
                 };
-                Value::Extra(Box::new(crate::everyday::Extra::Law(crate::everyday::Law { lo, hi, dir: dir.normalized(), dir_name: name.trim_start_matches('+').to_string(), span })))
+                Value::Extra(Box::new(crate::everyday::Extra::Law(crate::everyday::Law { lo, hi, dir: dir.normalized(), dir_name: name.trim_start_matches('+').to_string(), span, resolved: None })))
             }
             "row" | "grid" => {
                 let grid = n == "grid";
@@ -722,11 +722,24 @@ impl Ev {
                     Some((Value::Num(x, Some(d)), _)) if d == Dim::ANGLE => x,
                     Some((v, sp)) => return Err(err("E0323", format!("`start` is an angle, got {}", v.describe()), sp)),
                 };
-                a.finish(&["n", "d", "r", "start"])?;
-                Value::LocalPoints((0..n).map(|i| {
+                // `centre: {x: 0, y: 0, z: 5}`: a level circle round that point (world
+                // coordinates), for copies placed `along outward` off any face.
+                let centre = match a.take(Some("centre"), None).or_else(|| a.take(Some("center"), None)) {
+                    None => None,
+                    Some((v, sp)) => match crate::everyday::vector(&v) {
+                        Some((c, _)) => Some(c),
+                        None => return Err(Fail::D(Diag::error("E0323", format!("`centre` is a point like {{x: 0, y: 0, z: 5}}, got {}", v.describe()), sp).fix("e.g. circle(8, d: 35, centre: {z: 5}): 8 points on a level 35 mm circle 5 mm up"))),
+                    },
+                };
+                a.finish(&["n", "d", "r", "start", "centre", "center"])?;
+                let pts = (0..n).map(|i| {
                     let t = start + std::f64::consts::TAU * i as f64 / n as f64;
                     v2(r * t.cos(), r * t.sin())
-                }).collect())
+                });
+                match centre {
+                    Some(c) => Value::Points(pts.map(|q| v3(c.x + q.x, c.y + q.y, c.z)).collect()),
+                    None => Value::LocalPoints(pts.collect()),
+                }
             }
             "around" => {
                 // Spots around a round face: n angles evenly spaced, plus any coordinates given.

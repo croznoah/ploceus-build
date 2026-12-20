@@ -71,7 +71,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("E0513", "these faces belong to another part"),
     ("E0514", "`…` has no face `…`"),
     ("E0515", "`….bottom` is the face `…` stands on, so it is inside the part"),
-    ("E0516", "`up_to` needs a flat face; this one is round"),
+    ("E0516", "`up_to` (or `along` a face, `between`, a row's `from:`) needs a flat face; this one is round"),
     ("E0517", "`at` takes coordinates or points, got …"),
     ("E0518", "`through wall` needs a body to cut"),
     ("E0519", "no wall behind this point: going into the face at (…, …, …) meets no material, so the point is off the face"),

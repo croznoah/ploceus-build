@@ -93,7 +93,7 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
     if args.first().is_some_and(|a|a=="render") && args.iter().any(|a|a=="--studio"){
         args.extend(["--style".into(),"studio".into()]);
     }
-    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--allow-invalid] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|cli|codes|colours]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
+    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--allow-invalid] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|cli|codes|colours|features]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
     if args.first().is_some_and(|a| a == "docs") {
         let topic = args.get(1).map(String::as_str).unwrap_or("all");
         if topic == "codes" || topic == "code" {
@@ -693,7 +693,7 @@ EVERYDAY FEATURES
     stay = add cylinder(d: 3, h: 30) at {x: -10, y: 0, z: 3} along [1, 0, 1]
   Radial copies: `along outward` (or inward) points each copy away from the middle of them all;
   `spin outward` turns copies on a face so their length runs radially:
-    spokes = add cylinder(d: 4, h: 12) at circle(6, d: 16) along outward
+    spokes = add cylinder(d: 4, h: 12) at circle(6, d: 16, centre: {z: 5}) along outward
     slots  = cut slot(10, 3, depth: 1) on disc.top at circle(4, d: 12) spin outward
   Named outline points: a point's name names the side from it and the round at it, so inserting
   points later does not move them (numbers still work). Sketch points are named already:
@@ -704,7 +704,7 @@ EVERYDAY FEATURES
     vents  = cut hole(d: 2) on wall.side(-y) at row(3, 6, from: post.top + 3.5) through wall
     pillar = add cylinder(d: 4) on base.top up_to lid_seat.top - 0.5
   One size law for several rounds: fixed ends, so features agree where they meet:
-    let taper = law(1, 3, along: x)                 // over the whole part; or from: -40, to: 40
+    let taper = law(1, 3, along: x)                 // over the part's first shape; or from: -40, to: 40
     a = fillet edges(body.top, body.side(-y)) taper
     b = fillet edges(step.floor, body.side(-y)) taper
   Ribs and gussets by intent: in the inside corner of two faces (the one it stands on first),

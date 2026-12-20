@@ -53,11 +53,15 @@ pub struct Law {
     pub dir: Vec3,
     pub dir_name: String,
     pub span: Option<(f64, f64)>,
+    /// Where a law over the part was found to run when it was used (for the digest).
+    pub resolved: Option<(f64, f64)>,
 }
 
 impl Law {
     /// The kernel's size: fixed ends along the direction, whatever edges it rounds.
-    pub(crate) fn size(&self, part: Option<(Vec3, Vec3)>, s: Span) -> R<panda_kernel::Size> {
+    /// `part` is the box a law over the part runs across: the part's first shape, so every
+    /// feature of the part that uses the law gets the same span.
+    pub(crate) fn size(&mut self, part: Option<(Vec3, Vec3)>, s: Span) -> R<panda_kernel::Size> {
         let (a, b) = match self.span {
             Some(x) => x,
             None => {
@@ -77,15 +81,25 @@ impl Law {
                     .fix("give `from:` and `to:` further apart (positions along the direction), or a direction the part spreads along"),
             ));
         }
+        if self.span.is_none() {
+            self.resolved = Some((a, b));
+        }
         Ok(panda_kernel::Size::along_span(self.lo, self.hi, self.dir, a, b))
     }
 
     pub fn show(&self) -> String {
         match self.span {
             Some((a, b)) => format!("{}..{} along {} from {} to {}", trim(self.lo), trim(self.hi), self.dir_name, trim(a), trim(b)),
-            None => format!("{}..{} along {} over the part", trim(self.lo), trim(self.hi), self.dir_name),
+            None => match self.resolved {
+                Some((a, b)) => format!("{}..{} along {} over the part's first shape, from {} to {}", trim(self.lo), trim(self.hi), self.dir_name, trim(rd(a)), trim(rd(b))),
+                None => format!("{}..{} along {} over the part", trim(self.lo), trim(self.hi), self.dir_name),
+            },
         }
     }
+}
+
+fn rd(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
 }
 
 /// A direction written as a value: an axis (`+x`), a vector (`[1, 1, 0]`, `{x: 1, z: 1}`), or
@@ -218,7 +232,7 @@ pub(crate) fn spin_radial(frames: &mut [Frame], out: bool, s: Span) -> R<()> {
             *f = Frame { origin: f.origin, x, y: f.z.cross(x), z: f.z };
         } else {
             return Err(Fail::D(
-                Diag::error("E0654", format!("`spin {}` turns each copy to face away from the middle of all of them, but a copy is at that middle", if out { "outward" } else { "inward" }), s)
+                Diag::error("E0654", format!("`spin {}` turns each copy to face away from the middle of all of them, but {}", if out { "outward" } else { "inward" }, if frames_len_ok(&pts) { "a copy is at that middle" } else { "there is only one copy" }), s)
                     .fix("place copies round a centre (`at circle(6, d: 40)`), or give an angle (`spin 30`)"),
             ));
         }
