@@ -1934,6 +1934,8 @@ impl Ev {
             }
         }
         let mut body: Option<Body> = None;
+        // Where the groups of the time-budget fallback start in `aside`, when it was used.
+        let mut fallback_from: Option<usize> = None;
         for round in 0..40 {
             let c = cands(&body0, &flat_aside(&aside));
             if c.is_empty() {
@@ -1944,12 +1946,28 @@ impl Ev {
             let tried = blend(&body0, &c, k, size, name);
             share.set(1.0);
             if matches!(&tried, Err(e) if e.message == crate::round_budget::NOT_TRIED) {
-                // All at once takes too long: round the plain edges (straight or round, between
-                // flat and round faces) together, then each connected group of the others, in
-                // what is left, and list what is not reached.
-                for g in crate::round_budget::fallback_groups(&body0, &c) {
+                // All at once takes too long. The slow edges are the curved crossings: set them
+                // aside, each connected group to round on its own after, and round the plain
+                // edges (straight or round, between flat and round faces) as before, all at once
+                // in what is left of the budget. If even that runs out: the upright plain edges,
+                // then the other plain ones. What is not reached is listed.
+                aside_no_full.resize(aside.len(), false);
+                if fallback_from.is_none() {
+                    fallback_from = Some(aside.len());
+                }
+                let (easy, hard): (Vec<EdgeId>, Vec<EdgeId>) = c.iter().partition(|&&x| crate::round_budget::plain(&body0, x));
+                let mut groups = crate::round_budget::connected_groups(&body0, &hard);
+                let plain_only = !groups.is_empty() && !easy.is_empty();
+                if !plain_only {
+                    let halves = crate::round_budget::split_plain(&body0, &easy);
+                    groups = if halves.is_empty() && !easy.is_empty() { vec![easy] } else { halves };
+                }
+                for g in groups {
                     aside.push(g.iter().map(|&x| mid(&body0, x)).collect());
                     aside_no_full.push(false);
+                }
+                if plain_only {
+                    continue;
                 }
                 body = Some(body0.clone());
                 break;
@@ -2146,7 +2164,16 @@ impl Ev {
                     })
                     .collect()
             };
-            let edges_here = find(&body);
+            let mut edges_here = find(&body);
+            // A group of the fallback rounds what an earlier group's rounds left of its outline
+            // too: the new edges where those rounds end on its faces (an outline's corners,
+            // rounded upright first, leave short new edges between the outline's arcs).
+            if fallback_from.is_some_and(|f| gi - 1 >= f) && !edges_here.is_empty() {
+                edges_here.extend(crate::round_budget::continuations(&body, &cands(&body, &skipped), &edges_here, name));
+            }
+            if dbg {
+                eprintln!("aside group {} of {}: {} points, {} edges", gi, aside.len(), pts.len(), edges_here.len());
+            }
             if edges_here.is_empty() {
                 continue;
             }
@@ -2218,6 +2245,19 @@ impl Ev {
                 }
             }
         }
+        // The fallback rounded group by group: whatever new edge between this line's rounds and
+        // the part's faces is still sharp was reached by no group. Listed, never left silently.
+        if fallback_from.is_some() {
+            let why = if budget.saturating_sub(started.elapsed()).is_zero() {
+                crate::round_budget::why_not_tried(kind, budget)
+            } else {
+                crate::round_budget::WHY_SEAM.to_string()
+            };
+            for x in crate::round_budget::seams(&body, &cands(&body, &skipped), name) {
+                let faces: Vec<String> = body.edge_faces(x).iter().map(|f| body.faces[f.ix()].tag.to_string()).collect();
+                skipped.push((mid(&body, x), format!("between {} ({why})", faces.join(" and "))));
+            }
+        }
         let note_smaller = if smaller.is_empty() {
             String::new()
         } else {
@@ -2255,6 +2295,9 @@ impl Ev {
                         }
                         if skipped.iter().any(|(_, w)| w.contains(crate::round_budget::WHY_MARK)) {
                             fixes.push(crate::round_budget::fix_not_tried(kind));
+                        }
+                        if skipped.iter().any(|(_, w)| w.contains(crate::round_budget::WHY_SEAM)) {
+                            fixes.push(crate::round_budget::fix_seam(kind));
                         }
                         if skipped.iter().any(|(_, w)| w.contains("no room")) {
                             fixes.push(format!("where there is no room the part is thinner than two {kind}s: leave them sharp, use a smaller {kind} for the whole part, or make the wall thicker"));

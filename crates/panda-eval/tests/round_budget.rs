@@ -12,19 +12,41 @@ fn thread_edges_are_left_as_modelled_and_the_budget_is_kept() {
     // Each build below is made afresh, not taken from the build cache.
     unsafe { std::env::set_var("PANDA_NO_CACHE", "1") };
     // Within its budget: everything but the thread is rounded, and the summary says so.
+    // A generous budget: this half of the test is about what is rounded, not about time (a
+    // loaded machine must not send it down the fallback below).
+    unsafe { std::env::set_var("PANDA_ROUND_BUDGET_S", "50") };
     let m = evaluate(KNOB);
     let r = panda_eval::digest(&m, KNOB, "knob.panda");
     assert_eq!(m.errors(), 0, "{r}");
     assert!(r.contains("fillet 1 on outside: 82 edges, 9 thread edges left as modelled"), "{r}");
     assert!(!r.contains("stem.flank") && !r.contains("stem.runout"), "a thread edge was tried: {r}");
+    assert!(!r.contains("W0524"), "{r}");
+    let whole = m.parts[0].body.clone().unwrap();
+    // Nothing sharp is left outside but the thread's own edges.
+    let sharp = |b: &panda_kernel::Body| -> Vec<String> {
+        (0..b.edges.len() as u32)
+            .map(panda_kernel::EdgeId)
+            .filter(|&e| panda_kernel::edge_is_sharp_outside(b, e))
+            .map(|e| b.edge_faces(e).iter().map(|f| b.faces[f.ix()].tag.to_string()).collect::<Vec<_>>().join("/"))
+            .filter(|t| !t.contains("stem.") && !t.contains("round.face/round."))
+            .collect()
+    };
+    assert!(sharp(&whole).is_empty(), "{:?}", sharp(&whole));
 
-    // The first try (all at once) given no time: the edges are rounded in groups instead.
+    // The first try (all at once) given no time: the edges are rounded in groups instead, and
+    // the groups meet: the same solid as all at once, nothing left sharp where they meet.
     unsafe { std::env::set_var("PANDA_ROUND_FIRST_SHARE", "0") };
     let m = evaluate(KNOB);
     unsafe { std::env::remove_var("PANDA_ROUND_FIRST_SHARE") };
+    unsafe { std::env::remove_var("PANDA_ROUND_BUDGET_S") };
     let r = panda_eval::digest(&m, KNOB, "knob.panda");
     assert_eq!(m.errors(), 0, "{r}");
     assert!(r.contains("fillet 1 on outside: 82 edges, 9 thread edges left as modelled"), "{r}");
+    assert!(!r.contains("W0524"), "{r}");
+    let grouped = m.parts[0].body.clone().unwrap();
+    assert!(sharp(&grouped).is_empty(), "left sharp where the groups meet: {:?}", sharp(&grouped));
+    let (vw, vg) = (panda_kernel::mass_props(&whole).volume, panda_kernel::mass_props(&grouped).volume);
+    assert!((vw - vg).abs() < 0.5, "all at once {vw} mm3, in groups {vg} mm3");
 
     // No time at all: nothing is tried, and the error says why and what to do instead.
     unsafe { std::env::set_var("PANDA_ROUND_BUDGET_S", "0.000001") };

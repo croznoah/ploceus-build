@@ -643,18 +643,6 @@ pub fn angle_in_range(a: f64, t0: f64, t1: f64) -> Option<f64> {
     (t <= t1 + 1e-15).then_some(t)
 }
 
-/// `poly_eval` at three points at once (the same arithmetic for each).
-#[inline]
-fn poly_eval3(c: &[f64], x: [f64; 3]) -> [f64; 3] {
-    let mut acc = [0.0; 3];
-    for &k in c.iter().rev() {
-        for l in 0..3 {
-            acc[l] = acc[l] * x[l] + k;
-        }
-    }
-    acc
-}
-
 /// c[0] + c[1] x + c[2] x^2 + ...
 #[inline]
 fn poly_eval(c: &[f64], x: f64) -> f64 {
