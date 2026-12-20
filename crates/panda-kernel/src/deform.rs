@@ -384,7 +384,36 @@ pub fn deform(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport), 
 /// is not wholly inside one face, clear of its edges, or something else of `b` may be in its
 /// way): then use `boolean`.
 pub fn imprint_wrapped(b: &Body, tool: &Body, cut: bool) -> Option<Body> {
-    imprint_wrapped_in(b, tool, cut, true)
+    imprint_wrapped_all(b, std::slice::from_ref(tool), cut)
+}
+
+/// `imprint_wrapped` for several shapes side by side (copies round a face), one after
+/// another; a seam in the way is turned to where it is farthest from all of them.
+pub fn imprint_wrapped_all(b: &Body, tools: &[Body], cut: bool) -> Option<Body> {
+    let mut cur = b.clone();
+    for t in tools {
+        cur = imprint_wrapped_in(&cur, t, cut, Some(tools))?;
+    }
+    Some(cur)
+}
+
+/// The angle round `axis` farthest from every point of the tools (where a seam goes).
+fn clear_angle(axis: &Frame, tools: &[Body]) -> f64 {
+    let mut angles = Vec::new();
+    for t in tools {
+        let mut pts: Vec<Vec3> = t.vertices.iter().map(|v| v.point).collect();
+        for e in &t.edges {
+            for k in 1..8 {
+                pts.push(e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 8.0));
+            }
+        }
+        angles.extend(pts.iter().map(|p| {
+            let d = *p - axis.origin;
+            d.dot(axis.y).atan2(d.dot(axis.x))
+        }));
+    }
+    let gap = |a: f64| angles.iter().map(|&b| { let d = (a - b).rem_euclid(TAU); d.min(TAU - d) }).fold(f64::INFINITY, f64::min);
+    (0..720).map(|k| k as f64 * TAU / 720.0).max_by(|a, b| gap(*a).total_cmp(&gap(*b))).unwrap_or(0.0)
 }
 
 /// A whole cylinder face (two full circles joined by its seam line) with its seam turned to
@@ -439,7 +468,7 @@ fn move_seam(b: &Body, face: FaceId, phi: f64) -> Option<Body> {
     crate::check::check(&out).is_valid().then_some(out)
 }
 
-fn imprint_wrapped_in(b: &Body, tool: &Body, cut: bool, may_move_seam: bool) -> Option<Body> {
+fn imprint_wrapped_in(b: &Body, tool: &Body, cut: bool, may_move_seam: Option<&[Body]>) -> Option<Body> {
     use crate::text::{append, drop_faces, face_box, reversed};
     use crate::uvpoly::{FacePoly, point_on_face};
     let tb = if cut { reversed(tool) } else { tool.clone() };
@@ -467,13 +496,19 @@ fn imprint_wrapped_in(b: &Body, tool: &Body, cut: bool, may_move_seam: bool) -> 
         if !matches!(ts, Surface::Cylinder { .. } | Surface::Sphere { .. }) {
             continue;
         }
-        let Some(fi) = (0..b.faces.len()).find(|&k| same(&b.surfaces[b.faces[k].surface.ix()], ts)) else { continue };
+        // A point of the tool's face, and the face of `b` it lies on (of those on the same
+        // surface: an earlier shape's islands lie there too).
+        let p = tb.vertices[tb.edges[tb.coedges[tb.loops[tf.loops[0].ix()].coedges[0].ix()].edge.ix()].start.ix()].point;
+        let on = |k: usize| {
+            let s = &b.surfaces[b.faces[k].surface.ix()];
+            same(s, ts) && point_on_face(s, &FacePoly::new(&crate::uvpoly::face_loops(b, FaceId(k as u32)), s), p, 1e-7)
+        };
+        let Some(fi) = (0..b.faces.len()).find(|&k| on(k)) else { continue };
         let f = FaceId(fi as u32);
         if target.is_some_and(|t| t != f) {
             return None;
         }
-        // Facing against the face, at a point of the tool's face.
-        let p = tb.vertices[tb.edges[tb.coedges[tb.loops[tf.loops[0].ix()].coedges[0].ix()].edge.ix()].start.ix()].point;
+        // Facing against the face.
         if outward(&tb, FaceId(ti as u32), p).dot(outward(b, f, p)) > -1.0 + 1e-6 {
             continue;
         }
@@ -508,7 +543,10 @@ fn imprint_wrapped_in(b: &Body, tool: &Body, cut: bool, may_move_seam: bool) -> 
         if gi == face.ix() {
             continue;
         }
-        let clear = match &b.surfaces[g.surface.ix()] {
+        // On the face's own surface (another piece of the ball, an earlier shape's islands): the
+        // tool lies on this face only, whose edges are checked clear of it below.
+        let clear = same(&b.surfaces[g.surface.ix()], &fs)
+            || match &b.surfaces[g.surface.ix()] {
             Surface::Cylinder { frame, radius } if !centre_only => {
                 let d = frame.origin - axis.origin;
                 frame.z.cross(axis.z).length() < 1e-12 && (d - axis.z * d.dot(axis.z)).length() < 1e-9 && (*radius < rlo - EPS || *radius > rhi + EPS)
@@ -537,11 +575,11 @@ fn imprint_wrapped_in(b: &Body, tool: &Body, cut: bool, may_move_seam: bool) -> 
                 let p = e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 64.0);
                 if p.x > tlo.x - CLEAR && p.x < thi.x + CLEAR && p.y > tlo.y - CLEAR && p.y < thi.y + CLEAR && p.z > tlo.z - CLEAR && p.z < thi.z + CLEAR {
                     // A whole cylinder's seam in the way: turned to the far side and tried again.
-                    if may_move_seam && !centre_only {
-                        let mid = (tlo + thi) * 0.5 - axis.origin;
-                        let phi = mid.dot(axis.y).atan2(mid.dot(axis.x)) + PI;
-                        let moved = move_seam(b, face, phi)?;
-                        return imprint_wrapped_in(&moved, tool, cut, false);
+                    if let Some(all) = may_move_seam
+                        && !centre_only
+                    {
+                        let moved = move_seam(b, face, clear_angle(&axis, all))?;
+                        return imprint_wrapped_in(&moved, tool, cut, None);
                     }
                     return None;
                 }

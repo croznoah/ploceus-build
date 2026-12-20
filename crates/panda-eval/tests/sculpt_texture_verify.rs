@@ -135,3 +135,31 @@ fn text_too_long_for_the_way_round_gets_a_size_that_fits() {
     let m = evaluate(&fixed);
     assert!(!m.diags.iter().any(|d| d.code == "E0663"), "{}", rendered(&m, &fixed));
 }
+
+#[test]
+fn copies_and_second_lines_wrapped_round_a_cylinder_or_a_ball_match_their_closed_forms() {
+    // Eight 10 x 3 slots round a drum, 0.8 deep: each removes its area * depth * (1 - d/2r).
+    let src = "part drum {\n  body = cylinder(d: 50, h: 30)\n  marks = cut slot(10, 3, depth: 0.8) on body.side at around(8) wrap\n}\n";
+    let m = clean(src);
+    let slot = 7.0 * 3.0 + PI * 2.25;
+    let removed = PI * 625.0 * 30.0 - volume(&m, "drum");
+    let exact = 8.0 * slot * 0.8 * (1.0 - 0.4 / 25.0);
+    assert!((removed - exact).abs() < 1e-8 * exact, "{removed} {exact}");
+    assert_eq!(body(&m, "drum").faces.iter().filter(|f| f.tag.feature == "marks" && f.tag.role == "floor").map(|f| f.tag.instance).collect::<std::collections::BTreeSet<_>>().len(), 8);
+    // Two lines of raised text, one above the other: the second goes on the face the first
+    // left (with the first one's letter islands on the same cylinder).
+    let src = "part tag {\n  body = cylinder(d: 30, h: 20)\n  a = add text(\"ONE\", size: 5, h: 0.6) on body.side at {angle: 0, z: 6}\n  b = add text(\"TWO\", size: 5, h: 0.6) on body.side at {angle: 0, z: 14}\n}\n";
+    let m = evaluate(src);
+    let o = |w: &str| panda_kernel::text::outline(panda_kernel::text::bundled(false), w, &panda_kernel::text::TextStyle { size: 5.0, spacing: 0.0, align: panda_kernel::text::Align::Center }).unwrap().profiles.iter().map(|p| p.area()).sum::<f64>();
+    let added = volume(&m, "tag") - PI * 225.0 * 20.0;
+    let exact = (o("ONE") + o("TWO")) * 0.6 * (1.0 + 0.3 / 15.0);
+    assert!((added - exact).abs() < 1e-8 * exact, "{added} {exact}");
+    // Engraved on a ball, off its pole: area * depth * (1 - d/R + d^2/3R^2) less the
+    // azimuthal map's shrink, under 1%.
+    let src = "part dome {\n  body = sphere(d: 60)\n  logo = cut text(\"HI\", size: 10, depth: 0.8) on body.side at {angle: 90, z: 40}\n}\n";
+    let m = clean(src);
+    let removed = 4.0 / 3.0 * PI * 27000.0 - volume(&m, "dome");
+    let r: f64 = 30.0;
+    let exact = panda_kernel::text::outline(panda_kernel::text::bundled(false), "HI", &panda_kernel::text::TextStyle { size: 10.0, spacing: 0.0, align: panda_kernel::text::Align::Center }).unwrap().profiles.iter().map(|p| p.area()).sum::<f64>() * 0.8 * (1.0 - 0.8 / r + 0.64 / (3.0 * r * r));
+    assert!((removed - exact).abs() < 1e-2 * exact, "{removed} {exact}");
+}

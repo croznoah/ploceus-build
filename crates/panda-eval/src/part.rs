@@ -757,7 +757,9 @@ impl Ev {
                     }
                 }
                 follows = crate::wrap::describe(&geom).to_string();
-                insts.push(instance(&tool, fr, cutting, if multi { k as u32 + 1 } else { 0 }));
+                // (Its middle from its box: integrating fitted walls per copy is slow.)
+                let mid = tool.bounds().map_or(fr.origin, |(lo, hi)| (lo + hi) * 0.5);
+                insts.push(Inst { frame: fr, faces: instance_faces(&tool, cutting), centroid: mid, number: if multi { k as u32 + 1 } else { 0 }, entry: (fr.origin, fr.z) });
                 wrap_at.push((profile.clone(), geom, fr));
                 tools.push(tool);
                 continue;
@@ -975,9 +977,22 @@ impl Ev {
         }
         // Combine tools, then apply to the body.
         let tools_n = tools.len();
+        // Wrapped copies whose boxes do not meet (marks round a dial) are put side by side:
+        // a boolean between curved, fitted tools is slow and changes nothing.
+        let apart = tools_n == wrap_at.len()
+            && tools.iter().enumerate().all(|(i, a)| {
+                tools[i + 1..].iter().all(|b| match (a.bounds(), b.bounds()) {
+                    (Some((alo, ahi)), Some((blo, bhi))) => (0..3).any(|k| ahi[k] < blo[k] - 1e-6 || bhi[k] < alo[k] - 1e-6),
+                    _ => false,
+                })
+            });
         let mut tool = tools.remove(0);
         for t in tools {
-            tool = boolean(&tool, &t, BoolOp::Union).map_err(|e| kernel(e, span))?;
+            if apart {
+                panda_kernel::text::append(&mut tool, &t);
+            } else {
+                tool = boolean(&tool, &t, BoolOp::Union).map_err(|e| kernel(e, span))?;
+            }
         }
         // Where it lands: the tool's box, clipped to the part for cuts.
         pm.last_extent = tool.bounds().map(|(lo, hi)| match (cutting, pm.body.as_ref().and_then(|b| b.bounds())) {
@@ -988,7 +1003,8 @@ impl Ev {
         let before = pm.body.as_ref().map(|b| (known.unwrap_or_else(|| mass_props(b).volume), b.shells.len()));
         // The added shape's size, to judge how well it joins (W0516).
         // (Not for a texture: each bump stands on the face by construction.)
-        let tool_mp = (matches!(mode, Mode::Add) && !pm.reference && text_at.is_empty() && pm.body.is_some() && crate::texture::spec(sh).is_none()).then(|| mass_props(&tool));
+        // (Nor for a shape wrapped onto a face: it lies on the face along all of its outline.)
+        let tool_mp = (matches!(mode, Mode::Add) && !pm.reference && text_at.is_empty() && wrap_at.is_empty() && pm.body.is_some() && crate::texture::spec(sh).is_none()).then(|| mass_props(&tool));
         let mut joint = None;
         let new_body = match (mode, pm.body.take()) {
             (Mode::Base, _) | (_, None) => tool,
@@ -1000,9 +1016,8 @@ impl Ev {
                 };
                 let fast = if tools_n == 1 && text_at.len() == 1 {
                     crate::text::imprint(&body, sh, &text_at[0], name, op)
-                } else if tools_n == 1 && wrap_at.len() == 1 && matches!(op, BoolOp::Union | BoolOp::Subtract) {
-                    let (p, g, f) = &wrap_at[0];
-                    crate::wrap::imprint(&body, sh, p, g, f, cutting, name)
+                } else if tools_n == wrap_at.len() && tools_n > 0 && mirror.is_none() && matches!(op, BoolOp::Union | BoolOp::Subtract) {
+                    crate::wrap::imprint(&body, sh, &wrap_at, cutting, name)
                 } else {
                     None
                 };
