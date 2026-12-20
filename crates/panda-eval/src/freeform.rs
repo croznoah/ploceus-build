@@ -129,7 +129,9 @@ fn err(code: &'static str, msg: impl Into<String>, span: Span) -> Fail {
 }
 
 fn nums(v: &Value, s: Span) -> R<Vec<f64>> {
-    match v {
+    // A sketch's points carry their names; outlines here number their sides.
+    let (v, _) = crate::everyday::point_name(v);
+    match &v {
         Value::List(xs) => xs.iter().map(|x| as_len(x, s)).collect(),
         Value::Record(fs) => fs.iter().map(|(_, x)| as_len(x, s)).collect(),
         Value::Point(p) => Ok(vec![p.x, p.y, p.z]),
@@ -554,7 +556,9 @@ pub(crate) fn draft_taper(v: &Value, s: Span, kind: &ShapeKind) -> R<f64> {
     if !(a > 0.0 && a <= 30f64.to_radians()) {
         return Err(Fail::D(Diag::error("E0577", format!("`draft` must be more than 0 and at most 30 degrees (got {})", trim(a.to_degrees())), s).fix("moulding drafts are usually 1 to 5 degrees")));
     }
-    if !matches!(kind, ShapeKind::Prism(_)) {
+    // A boss is a round outline too.
+    let boss = matches!(kind, ShapeKind::Everyday(x) if matches!(x.as_ref(), crate::everyday::Spec::Boss { .. }));
+    if !matches!(kind, ShapeKind::Prism(_)) && !boss {
         return Err(Fail::D(Diag::warning("E0907", "only shapes with a flat outline (box, cylinder, slot, polygon, hex, rounded_box, spline) take a draft so far", s).fix("leave out `draft`, or build the shape as a loft between two outlines")));
     }
     Ok(a.tan())

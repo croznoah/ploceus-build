@@ -15,6 +15,10 @@ use std::time::Instant;
 /// How far a cutter starts outside the face it cuts into, so its top never lies in the face.
 const MARGIN: f64 = 0.25;
 
+/// Hooks for everyday features (ribs between faces, print-safe holes, rows from a face).
+#[path = "part_everyday.rs"]
+mod hooks;
+
 struct Placed {
     frame: Frame,
     lo: panda_geom::Vec2,
@@ -256,6 +260,11 @@ impl Ev {
         let mut along: Option<(Value, Span)> = None;
         let mut mirror: Option<(Value, Span)> = None;
         let mut draft: Option<(Value, Span)> = None;
+        // `between a and b`: a rib or gusset in the corner of two faces (see `everyday`).
+        let mut between: Option<(Value, Span)> = None;
+        // `along outward` / `spin outward`: each copy faces away from the middle of them all.
+        let mut radial_along: Option<(bool, Span)> = None;
+        let mut radial_spin: Option<(bool, Span)> = None;
         for c in clauses {
             let kw = c.kw.name.as_str();
             let val = |ev: &Ev| -> R<(Value, Span)> {
@@ -283,9 +292,15 @@ impl Ev {
                 "at" => at = Some(val(self)?),
                 "up_to" => up_to = Some(val(self)?),
                 "tilt" => tilt = Some(val(self)?),
+                "spin" if let Some(out) = c.value.as_ref().and_then(crate::everyday::radial_word) => radial_spin = Some((out, c.kw.span)),
                 "spin" => spin = Some(val(self)?),
                 "toward" => toward = Some(val(self)?),
+                "along" if let Some(out) = c.value.as_ref().and_then(crate::everyday::radial_word) => {
+                    radial_along = Some((out, c.kw.span));
+                    along = Some((Value::Words(vec![if out { "outward" } else { "inward" }.into()]), c.kw.span));
+                }
                 "along" => along = Some(val(self)?),
+                "between" => between = Some(val(self)?),
                 "mirror" => mirror = Some(val(self)?),
                 "draft" => draft = Some(val(self)?),
                 "repeat" => {
@@ -323,7 +338,7 @@ impl Ev {
         // A later feature with no placement at all stands at the origin: rarely meant.
         // A sweep carries its own 3D path, so it is already placed explicitly.
         let path_placed = matches!(&sh.kind, ShapeKind::Freeform(spec) if matches!(spec.as_ref(), crate::freeform::Spec::Sweep { .. }));
-        if !matches!(mode, Mode::Base) && on.is_none() && at.is_none() && along.is_none() && !fit && !path_placed {
+        if !matches!(mode, Mode::Base) && on.is_none() && at.is_none() && along.is_none() && between.is_none() && !fit && !path_placed {
             self.diags.push(
                 Diag::warning("W0513", format!("`{name}` is not placed: it stands at the part's origin (0, 0, 0)"), span)
                     .path(format!("{}.{name}", pm.name))
@@ -452,16 +467,33 @@ impl Ev {
                         .fix("leave out `on …` and give the start point with `at {x: …, y: …, z: …}`; to lean a feature on a face use `tilt`"),
                 ));
             }
-            let dir = match dv {
-                Value::Dir(d) => {
-                    let sign = if d.starts_with('-') { -1.0 } else { 1.0 };
-                    match d.trim_start_matches(['+', '-']) {
-                        "x" => Vec3::X * sign,
-                        "y" => Vec3::Y * sign,
-                        _ => Vec3::Z * sign,
+            // Any direction: an axis, a vector, a flat face's outward normal, or `outward` /
+            // `inward` (each copy away from / toward the middle of them all).
+            let law = match (dv, radial_along) {
+                (_, Some((out, _))) => crate::everyday::Along::Radial { out },
+                (Value::Faces(..), _) => {
+                    let fs = self.faces(pm, dv, *ds)?;
+                    let n = fs[0].frame.z;
+                    if fs.iter().any(|f| f.frame.z.dot(n) < 1.0 - 1e-9) {
+                        return Err(Fail::D(
+                            Diag::error("E0654", format!("`along {}` names faces that point different ways, so it gives no one direction", dv.describe()), *ds)
+                                .fix("name one face (`along posts[1].top`), or give the direction (`along [1, 0, 1]`)"),
+                        ));
                     }
+                    crate::everyday::Along::Fixed(n)
                 }
-                other => return Err(Fail::D(Diag::error("E0540", format!("`along` takes a direction like +x or -y, got {}", other.describe()), *ds))),
+                _ => match crate::everyday::vector(dv) {
+                    Some((d, shown)) if d.length() > 1e-9 => {
+                        let _ = shown;
+                        crate::everyday::Along::Fixed(d.normalized())
+                    }
+                    Some(_) => return Err(Fail::D(Diag::error("E0654", "`along` needs a direction with some length; this vector is all zeros", *ds).fix("e.g. along [1, 1, 0]"))),
+                    None => {
+                        return Err(Fail::D(
+                            Diag::error("E0540", format!("`along` takes a direction like +x or -y, a vector like [1, 0, 1], a flat face (out of it), or `outward`; got {}", dv.describe()), *ds),
+                        ));
+                    }
+                },
             };
             if matches!(through, Some((Through::Wall, _))) {
                 return Err(Fail::D(Diag::error("E0540", "`through wall` needs a face to measure the wall from", *ds).fix("give `depth:` or use plain `through`")));
@@ -470,13 +502,11 @@ impl Ev {
                 return Err(Fail::D(Diag::error("E0540", "a pocket follows a face: place it `on` one", *ds)));
             }
             let cutting = matches!(mode, Mode::Cut | Mode::Intersect);
-            // Cutters sink along -z of their frame: point z back against the direction.
-            let z = if cutting { -dir } else { dir };
-            let x_hint = if dir.x.abs() > 0.5 { Vec3::Y } else { Vec3::X };
             let pts = match &at {
                 None => vec![Vec3::ZERO],
                 Some((v, s)) => self.points(pm, v, *s, &Frame::WORLD)?,
             };
+            let dirs = law.dirs(&pts, *ds)?;
             if cutting && matches!(through, Some((Through::All, _))) {
                 // Through everything on the line: start far back, run twice as far.
                 // Far enough from every point to clear the whole body, wherever the point is.
@@ -485,13 +515,27 @@ impl Ev {
                     far + 2.0 * MARGIN
                 });
             }
+            // Cutters sink along -z of their frame: point z back against the direction.
             frames = pts
                 .into_iter()
-                .map(|p| (Frame::new(p - dir * free_through, z, x_hint), &targets[0]))
+                .zip(dirs)
+                .map(|(p, dir)| (crate::everyday::free_frame(p - dir * free_through, if cutting { -dir } else { dir }, dir), &targets[0]))
                 .collect();
+        }
+        // `rib between a and b`: copies along the corner of two faces (see `everyday`).
+        let gusset_geo = self.gusset_frames(pm, sh, &between, &at, on.is_some() || along.is_some(), &targets[0], &mut frames, span)?;
+        if gusset_geo.is_some() && !matches!(mode, Mode::Add) {
+            return Err(Fail::D(Diag::error("E0651", "a rib or gusset is added to a corner of the part: write `add rib() between …`", span).fix("start the line with `add`; a part's first feature makes its body, so a rib comes after the faces it joins")));
         }
         if frames.is_empty() {
             return Err(Fail::D(Diag::error("E0504", "this feature has no placement", span)));
+        }
+        if let Some((out, rs)) = radial_spin {
+            let mut fs: Vec<Frame> = frames.iter().map(|(f, _)| *f).collect();
+            crate::everyday::spin_radial(&mut fs, out, rs)?;
+            for ((f, _), g) in frames.iter_mut().zip(fs) {
+                *f = g;
+            }
         }
         // `spin <angle>`: turn the feature about its own axis, counter-clockwise seen from
         // outside the face (or looking back down its `along` direction).
@@ -609,6 +653,8 @@ impl Ev {
         let upright = free && spin.is_none() && tilt.is_none() && matches!(sh.kind, ShapeKind::Prism(_) | ShapeKind::Sized { .. });
         let flip_up = |fr: &Frame| upright && fr.y.dot(Vec3::Z) < -0.5;
         let flipped = |start: &Frame, len: f64| Frame { origin: start.origin + start.z * len, x: start.x, y: -start.y, z: -start.z };
+        // Which way is up when this part is printed (for holes printed sideways).
+        let print_up = crate::everyday::print_up(&pm.name);
         // Profile in each frame.
         let profile_for = |t: &Placed, fr: &Frame| -> R<(Profile, Frame)> {
             match &sh.kind {
@@ -621,6 +667,12 @@ impl Ev {
                 ShapeKind::Revolve { profile, .. } => Ok((profile.clone(), *fr)),
                 ShapeKind::Ball { r } => Ok((Profile::circle(*r, "side"), *fr)),
                 ShapeKind::Dome { a, .. } => Ok((Profile::circle(*a, "side"), *fr)),
+                // Holes shaped for the way the part prints; ribs sized to their corner.
+                ShapeKind::Everyday(spec) => match spec.as_ref() {
+                    crate::everyday::Spec::PrintHole { r, form } => Ok((crate::everyday::print_hole(*r, *form, fr, print_up.0).0, *fr)),
+                    crate::everyday::Spec::Gusset(_) => Ok((gusset_geo.as_ref().map(|g| g.profile.clone()).unwrap_or_else(|| Profile::circle(1.0, "side")), *fr)),
+                    crate::everyday::Spec::Boss { d, .. } => Ok((Profile::circle(d / 2.0, "side"), *fr)),
+                },
                 ShapeKind::Pocket { inset, r } => {
                     if on.is_none() {
                         return Err(Fail::D(Diag::error("E0505", "a pocket is cut into a face: add `on <face>`", span)));
@@ -804,14 +856,20 @@ impl Ev {
                 }
             } else {
                 let h = match (&up_to, sh.h) {
+                    _ if let Some(g) = &gusset_geo => g.t,
                     _ if matches!(sh.kind, ShapeKind::Revolve { .. } | ShapeKind::Dome { .. }) => 0.0,
                     // A first-feature ball with no point given stands on z = 0 (or on the face it is
                     // put on); a ball given a point (`at {x, y, z}`) is centred there, first or not.
                     _ if let ShapeKind::Ball { r } = sh.kind => if (matches!(mode, Mode::Base) || pm.body.is_none()) && !(on.is_none() && at.is_some()) { r } else { 0.0 },
                     (Some((v, s)), _) => {
+                        // `up_to lid.bottom - 0.5`: that face's plane moved out of it (into it).
+                        let (v, off) = match v {
+                            Value::Extra(x) if let crate::everyday::Extra::FaceOffset { face, offset } = x.as_ref() => (face, *offset),
+                            v => (v, 0.0),
+                        };
                         let target = self.faces(pm, v, *s)?;
                         let tp = target[0].frame;
-                        let h = (tp.origin - fr.origin).dot(fr.z);
+                        let h = (tp.origin + tp.z * off - fr.origin).dot(fr.z);
                         if h <= 0.0 {
                             return Err(Fail::D(Diag::error("E0508", format!("`up_to` face is {} mm below the start", trim(-h)), *s).fix("pick a face above the one this feature is on")));
                         }
@@ -845,6 +903,10 @@ impl Ev {
                 }
             };
             let mut tool = tool;
+            crate::everyday::split_named_roles(&mut tool);
+            if gusset_geo.is_some() {
+                crate::everyday::name_gusset_sides(&mut tool);
+            }
             world_sides(&mut tool, cutting);
             if multi {
                 for face in &mut tool.faces {
@@ -861,6 +923,7 @@ impl Ev {
         if multi {
             extra = format!(" x{}", frames.len());
         }
+        extra.push_str(&self.everyday_note(pm, name, sh, &frames, print_up.clone(), gusset_geo.as_ref(), span));
 
         // `mirror x` (or `[x, y]`, or a flat face): each plane adds the mirror image of every
         // copy so far. Axis planes go through the middle of the part's first shape.
@@ -965,6 +1028,8 @@ impl Ev {
                 }
             }
         };
+        // A rib's `root:` rounds where its sides meet the two faces.
+        let new_body = self.gusset_root(pm, name, sh, &between, &on, &insts, gusset_geo.as_ref().map(|g| g.t), new_body, span)?;
         if let Some((v0, shells0)) = before {
             let v1 = mass_props(&new_body).volume;
             pm.last_volume = Some(v1);
@@ -1446,6 +1511,7 @@ impl Ev {
             };
             along = Some((dir.0, dir.1, c.kw.span));
         }
+        let mut law: Option<crate::everyday::Law> = None;
         // `lo..hi`: from lo to hi along the edges.
         let (size_lo, size_hi) = match &size.kind {
             panda_lang::ast::ExprKind::Range { lo, hi } => {
@@ -1459,13 +1525,24 @@ impl Ev {
                 }
                 (a, z)
             }
-            _ => {
-                let v = as_len(&self.eval(size, Some(pm), false)?, size.span)?;
-                (v, v)
-            }
+            _ => match self.eval(size, Some(pm), false)? {
+                // `law(1, 4, along: x)`: one law shared by several features.
+                Value::Extra(ref x) if let crate::everyday::Extra::Law(l) = x.as_ref() => {
+                    if let Some((_, _, sp)) = &along {
+                        return Err(Fail::D(Diag::error("E0655", format!("a size law has its own direction (along {}): leave out `along`", l.dir_name), *sp)));
+                    }
+                    law = Some(l.clone());
+                    (l.lo, l.hi)
+                }
+                v => {
+                    let v = as_len(&v, size.span)?;
+                    (v, v)
+                }
+            },
         };
         if let Some((_, _, sp)) = &along
             && size_lo == size_hi
+            && law.is_none()
         {
             return Err(Fail::D(
                 Diag::error("E0530", format!("`along` sets which way a size range grows, but this {kind} has one size"), *sp)
@@ -1477,6 +1554,9 @@ impl Ev {
             return self.shell(pm, name, edges, size_mm, span);
         }
         if matches!(&edges.kind, panda_lang::ast::ExprKind::Name(n) if n == "outside") {
+            if law.is_some() {
+                return Err(Fail::D(Diag::error("E0655", format!("`{kind} outside` takes one size, not a size law"), size.span).fix(format!("pick the edges the law runs over (`{kind} body.top.edges taper`), or give one size"))));
+            }
             return self.round_outside(pm, name, kind, size_mm, span);
         }
         let ev = self.eval(edges, Some(pm), false)?;
@@ -1542,9 +1622,14 @@ impl Ev {
         let k = if kind == "fillet" { BlendKind::Fillet } else { BlendKind::Chamfer };
         // Rounds and chamfers already on the part, for saying which to reorder.
         let blends_before: Vec<String> = pm.features.iter().filter(|f| f.summary.starts_with("fillet") || f.summary.starts_with("chamfer")).map(|f| f.name.clone()).collect();
-        let new_body = blend_sized(body, &ids, k, match &along {
-            Some((d, _, _)) => Size::along(size_lo, size_hi, *d),
-            None => Size::range(size_lo, size_hi),
+        let law_size = match &law {
+            Some(l) => Some(l.size(body.bounds(), size.span)?),
+            None => None,
+        };
+        let new_body = blend_sized(body, &ids, k, match (&along, law_size) {
+            (_, Some(ls)) => ls,
+            (Some((d, _, _)), None) => Size::along(size_lo, size_hi, *d),
+            (None, None) => Size::range(size_lo, size_hi),
         }, name).map_err(|e| {
             if e.message.contains("not built yet") {
                 // Not built: the part lacks something asked for, so it counts as an error.
@@ -1637,6 +1722,7 @@ impl Ev {
         pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z) }] });
         let n = ids.len();
         let shown_size = match &along {
+            _ if let Some(l) = &law => l.show(),
             _ if size_lo == size_hi => trim(size_mm),
             Some((_, d, _)) => format!("{}..{} along {d}", trim(size_lo), trim(size_hi)),
             None => format!("{}..{}", trim(size_lo), trim(size_hi)),
@@ -2466,6 +2552,8 @@ impl Ev {
             Value::Point(p) => vec![*p],
             Value::Points(ps) => ps.clone(),
             Value::LocalPoints(ps) => ps.iter().map(|q| fr.to_world(v3(q.x, q.y, 0.0))).collect(),
+            // `row(4, 20, from: posts.top + 3.5)`: measured from a face, across this one.
+            Value::Extra(x) if let crate::everyday::Extra::RowFrom { n, pitch, face, offset } = x.as_ref() => self.row_from_points(pm, *n, *pitch, face, *offset, fr, s)?,
             Value::List(xs) => {
                 let mut out = Vec::new();
                 for x in xs {

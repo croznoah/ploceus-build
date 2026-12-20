@@ -202,7 +202,9 @@ fn check_features(
                 }
                 check_expr(shape, values, globals, diags, scope);
                 for c in clauses {
-                    let wall = c.kw.name == "through" && c.value.as_ref().is_some_and(|v| v.kind == ExprKind::Name("wall".into()));
+                    let wall = c.kw.name == "through" && c.value.as_ref().is_some_and(|v| v.kind == ExprKind::Name("wall".into()))
+                        // `along outward`, `spin inward`: each copy faces away from (toward) the middle.
+                        || (matches!(c.kw.name.as_str(), "along" | "spin") && c.value.as_ref().is_some_and(|v| matches!(&v.kind, ExprKind::Name(n) if n == "outward" || n == "inward")));
                     if let (Some(v), false) = (&c.value, wall) {
                         check_expr(v, values, globals, diags, scope);
                     }

@@ -36,6 +36,7 @@ pub mod loads;
 pub mod matprops;
 pub mod variant;
 mod facing;
+pub mod everyday;
 
 use panda_geom::{Frame, Vec3};
 use panda_kernel::{Body, FacePlace};

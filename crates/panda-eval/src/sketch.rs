@@ -382,6 +382,8 @@ fn run(ev: &mut Ev, name: &Ident, lines: &[(Option<Ident>, Expr)]) -> Result<(Va
             if r > 0.0 {
                 v.push(Value::Num(r, None));
             }
+            // The point's name goes with it: the polygon's side from it is `side(name)` too.
+            v.push(Value::Str(pts[i].0.clone()));
             Value::List(v)
         })
         .collect();

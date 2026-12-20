@@ -306,7 +306,11 @@ fn point_near(m: &str) -> Option<Vec3> {
 /// points have their centres (the start size at the least, the end size at the most); a
 /// chamfer's, by its edge point.
 fn law_reach(b: &Body, edges: &[EdgeId], size: Size, kind: BlendKind) -> Result<Size, KernelError> {
-    let Some((d, _, _)) = size.along.filter(|_| size.varies()) else { return Ok(size) };
+    let Some((d, l0, h0)) = size.along.filter(|_| size.varies()) else { return Ok(size) };
+    // Ends given (one law shared by several blends): keep them.
+    if l0.is_finite() && h0.is_finite() {
+        return Ok(size);
+    }
     let Some([lo, hi]) = Size::extremes(b, edges, d) else { return Ok(size) };
     let (l, h) = (lo[0].2, hi[0].2);
     if h - l < 1e-3 {
