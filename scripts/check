@@ -348,6 +348,7 @@ def main(argv):
         passed += sum(1 for r in results.values() if r == "ok")
         ignored += sum(1 for r in results.values() if r == "ignored")
         log.write(f"[{label}: {time.time() - t:.0f} s]\n")
+        bad = [n for n, r in results.items() if r == "FAILED"]
         if code is None:
             timeouts += 1
             # The tests that never finished: the binary's list less the ones it reported.
@@ -357,16 +358,19 @@ def main(argv):
             done = set(results)
             still = [s for s in dict.fromkeys(slow + names) if s not in done]
             report.append(f"TIMEOUT {label}: still running after {timeout} s: {', '.join(still[:5]) or '(no test named)'}; rerun: {rerun_cmd(profile, exe, still[0]) if still else 'cargo test -p ' + exe['package']}")
-            continue
-        bad = [n for n, r in results.items() if r == "FAILED"]
-        if code != 0 and not bad:
+            say(report[-1])
+        elif code != 0 and not bad:
             # The binary died (abort, signal, stack overflow) or did not start.
             tail = trim(" ".join((err or out).strip().splitlines()[-3:]), 300)
-            report.append(f"CRASH {label} (exit {code}): {tail}; rerun: cargo test {'--release' if profile == 'release' else '--profile ' + profile} -p {exe['package']} --{exe['kind'] if exe['kind'] != 'lib' else 'lib'}{'' if exe['kind'] == 'lib' else ' ' + exe['target']}")
+            sel = "--lib" if exe["kind"] == "lib" else f"--{exe['kind']} {exe['target']}"
+            report.append(f"CRASH {label} (exit {code}): {tail}; rerun: cargo test {'--release' if profile == 'release' else '--profile ' + profile} -p {exe['package']} {sel}")
+            say(report[-1])
             failed += 1
             continue
         for name in bad:
             loc, msg = panic_of(failures.get(name, ""))
+            if code is None and name not in failures:
+                msg = "failed (the binary timed out before printing why)"
             path = test_file(exe, name)
             where = loc or str(path)
             # The shared test binary includes its files by absolute path: show them from the root.
@@ -378,16 +382,12 @@ def main(argv):
                     flaky += 1
                     passed += 1
                     report.append(f"FLAKY under load (passed alone) {where} {name}: {trim(msg, 160)}; rerun: {cmd}")
+                    say(report[-1])
                     continue
             failed += 1
             report.append(f"FAIL {where} {name}: {trim(msg)}; rerun: {cmd}")
+            say(report[-1])
 
-    failing = [r for r in report if not r.startswith("FLAKY")]
-    for r in failing:
-        say(r)
-    for r in report:
-        if r.startswith("FLAKY"):
-            say(r)
     secs = time.time() - started
     ok = failed == 0 and timeouts == 0
     summary = f"check {mode} ({profile}, {len(packages)} crates, {len(exes)} test binaries): {'PASS' if ok else 'FAIL'} — {passed} passed, {failed} failed, {timeouts} timed out, {flaky} flaky under load, {ignored} ignored, in {secs:.0f} s (log: {log.f.name})"
