@@ -1,0 +1,175 @@
+//! Headless rendering of Panda's pictures.
+//!
+//! A [`Frame`] is one picture panel, already projected to pixels: the triangles of the parts
+//! (screen x, y and depth, their world points for a section cut, and their shaded colour),
+//! the exact edges as thick lines, a millimetre grid, reference parts drawn as a see-through
+//! ghost, a soft ground shadow and screen-space contact shading. [`render`] draws it at its
+//! supersampled size and box-filters it down by `ss`.
+//!
+//! Two backends draw the same frame:
+//! - **GPU** (feature `gpu`, on by default): wgpu, offscreen, no window. One device per
+//!   process, made on first use; a frame is a handful of render passes and one read-back.
+//! - **CPU**: the same passes in plain Rust (threads for the contact shading). Used when
+//!   there is no adapter, when the GPU fails, or when `PANDA_RENDER=cpu`.
+//!
+//! The choice is automatic ([`backend`]); `PANDA_RENDER=cpu|gpu` forces one. Both give the
+//! same picture to within a few levels of 255 (rasterisation rules at triangle borders and
+//! line caps differ slightly), which the tests check.
+//!
+//! The app (`ui/`, its own workspace on the same wgpu version) can draw frames on the device
+//! it already has: [`gpu::Gpu::from_device`].
+
+pub mod cpu;
+#[cfg(feature = "gpu")]
+pub mod gpu;
+
+/// Depth of a pixel nothing covers.
+pub const FAR: f64 = f64::INFINITY;
+
+/// A triangle in pixels: `px` is (x, y, depth) at each corner (depth grows away from the
+/// viewer, any unit), `world` its corners in the model (for the section cut), `color` linear
+/// RGB in 0..1.
+#[derive(Clone, Copy, Debug)]
+pub struct Tri {
+    pub px: [[f64; 3]; 3],
+    pub world: [[f64; 3]; 3],
+    pub color: [f32; 3],
+}
+
+/// A thick line in pixels, drawn where it is not behind a surface by more than `bias`.
+#[derive(Clone, Copy, Debug)]
+pub struct Line {
+    pub a: [f64; 3],
+    pub b: [f64; 3],
+    pub color: [f32; 3],
+    /// Width in (supersampled) pixels.
+    pub thick: f64,
+    pub bias: f64,
+}
+
+/// A one-pixel grid line across the whole frame, under everything else.
+#[derive(Clone, Copy, Debug)]
+pub struct GridLine {
+    /// A column (`true`) or a row.
+    pub vertical: bool,
+    pub at: usize,
+    pub color: [f32; 3],
+}
+
+/// A soft shadow on the ground: the parts' footprint (triangles in pixels), blurred three
+/// times by a box of `radius`, darkening the background by up to `strength`.
+#[derive(Clone, Debug)]
+pub struct Shadow {
+    pub tris: Vec<[[f64; 2]; 3]>,
+    pub radius: usize,
+    pub strength: f32,
+}
+
+/// The half of the model a section takes away: points whose coordinate `axis` is above `at`
+/// (or below, when `above` is false).
+#[derive(Clone, Copy, Debug)]
+pub struct Clip {
+    pub axis: usize,
+    pub at: f64,
+    pub above: bool,
+}
+
+impl Clip {
+    pub fn removed(&self, p: [f64; 3]) -> bool {
+        let c = p[self.axis];
+        if self.above { c > self.at } else { c < self.at }
+    }
+}
+
+/// One panel, before it is drawn.
+#[derive(Clone, Debug, Default)]
+pub struct Frame {
+    /// Supersampled size in pixels; the result is `w / ss` x `h / ss`.
+    pub w: usize,
+    pub h: usize,
+    pub ss: usize,
+    pub background: [f32; 3],
+    pub shadow: Option<Shadow>,
+    pub grid: Vec<GridLine>,
+    pub solid: Vec<Tri>,
+    pub solid_lines: Vec<Line>,
+    /// Reference parts: drawn on their own, blended over the solid parts where nearer.
+    pub ghost: Vec<Tri>,
+    pub ghost_alpha: f32,
+    /// The ghosts' edges, tested against the nearer of solid and ghost surfaces.
+    pub ghost_lines: Vec<Line>,
+    pub clip: Option<Clip>,
+    /// Screen-space contact shading (creases darken, depth steps get a thin line), with the
+    /// frame's pixels per depth unit.
+    pub contact: Option<f64>,
+}
+
+/// A drawn panel: `w x h` linear RGB.
+#[derive(Clone, Debug)]
+pub struct Rendered {
+    pub w: usize,
+    pub h: usize,
+    pub rgb: Vec<[f32; 3]>,
+    pub backend: Backend,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backend {
+    Gpu,
+    Cpu,
+}
+
+impl Backend {
+    pub fn name(self) -> &'static str {
+        match self {
+            Backend::Gpu => "gpu",
+            Backend::Cpu => "cpu",
+        }
+    }
+}
+
+/// Which backend [`render`] uses: the GPU when an adapter was found (and `PANDA_RENDER` is not
+/// `cpu`), else the CPU.
+pub fn backend() -> Backend {
+    #[cfg(feature = "gpu")]
+    if forced() != Some(Backend::Cpu) && gpu::shared().is_some() {
+        return Backend::Gpu;
+    }
+    Backend::Cpu
+}
+
+/// The GPU adapter in use, as "name (backend, type)", if any.
+pub fn adapter() -> Option<String> {
+    #[cfg(feature = "gpu")]
+    if forced() != Some(Backend::Cpu) {
+        return gpu::shared().map(|g| g.describe());
+    }
+    None
+}
+
+fn forced() -> Option<Backend> {
+    match std::env::var("PANDA_RENDER").ok()?.to_ascii_lowercase().as_str() {
+        "cpu" => Some(Backend::Cpu),
+        "gpu" => Some(Backend::Gpu),
+        _ => None,
+    }
+}
+
+/// Draw one frame on the chosen backend (falling back to the CPU if the GPU fails).
+pub fn render(frame: &Frame) -> Rendered {
+    render_all(std::slice::from_ref(frame)).pop().unwrap()
+}
+
+/// Draw several frames; on the GPU they go in one submission with one wait.
+pub fn render_all(frames: &[Frame]) -> Vec<Rendered> {
+    #[cfg(feature = "gpu")]
+    if backend() == Backend::Gpu
+        && let Some(g) = gpu::shared()
+    {
+        match g.render_all(frames) {
+            Ok(out) => return out,
+            Err(e) => eprintln!("note: GPU render failed ({e}); drawing on the CPU"),
+        }
+    }
+    frames.iter().map(cpu::render).collect()
+}
