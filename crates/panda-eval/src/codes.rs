@@ -226,7 +226,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("C0213", "mass: a part's weight from its volume and its material's density"),
     ("C0106", "seated: two parts or features touch over an area without overlapping"),
     ("C0107", "latched: a snap hook's catch is engaged behind what it holds"),
-    ("C0214", "clearance: the smallest gap between faces that face each other, leaving out where the parts touch"),
+    ("C0217", "clearance: the smallest gap between faces that face each other, leaving out where the parts touch"),
     ("C0999", "a check whose measure has no code of its own yet"),
     // Facts: what the build measured, found or simulated.
     ("N0100", "checked: what the build tested, and what it did not"),

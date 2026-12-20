@@ -204,7 +204,7 @@ pub fn check_code(text: &str) -> &'static str {
         "water_held" => "C0211",
         "moves" => "C0212",
         "mass" => "C0213",
-        "clearance" => "C0214",
+        "clearance" => "C0217",
         "seated" => "C0106",
         "latched" => "C0107",
         "min" | "max" | "abs" | "sqrt" => "C0001",
