@@ -104,6 +104,7 @@ pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
     // Shared edge samples: (t, mesh index) from t0 to t1 inclusive.
     let mut edge_ts: Vec<Vec<f64>> = b.edges.iter().map(|e| e.curve.sample_params(e.t0, e.t1, params.chord_tol, params.max_angle)).collect();
     match_cusp_samples(b, &mut edge_ts, params);
+    crate::mesh_gap::refine_close_samples(b, &mut edge_ts, params);
     let edge_samples: Vec<Vec<(f64, u32)>> = b
         .edges
         .iter()
@@ -141,7 +142,12 @@ pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
             eprintln!("mesh face {} {}: {:?}, {} tris", fi, b.faces[fi].tag, t.elapsed(), mesh.triangles.len() - n0);
         }
     }
-    split_shared_chords(b, &mut mesh);
+    // A split can touch triangles of another crowded chord, which then waits a round.
+    for _ in 0..6 {
+        if !split_shared_chords(b, &mut mesh) {
+            break;
+        }
+    }
     mesh
 }
 
@@ -239,7 +245,8 @@ fn match_cusp_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshParams) {
 /// with a thin wedge between their intersection curves) can each join the same two
 /// boundary samples by a chord across the wedge: four triangles on one edge. Each face's
 /// pair is split at a point of its own surface, so the faces part there.
-fn split_shared_chords(b: &Body, mesh: &mut Mesh) {
+/// Returns whether a crowded chord was left for another round.
+fn split_shared_chords(b: &Body, mesh: &mut Mesh) -> bool {
     let mut on: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
     for (k, t) in mesh.triangles.iter().enumerate() {
         for i in 0..3 {
@@ -249,12 +256,14 @@ fn split_shared_chords(b: &Body, mesh: &mut Mesh) {
     }
     let mut crowded: Vec<((u32, u32), Vec<usize>)> = on.into_iter().filter(|(_, ts)| ts.len() > 2).collect();
     if crowded.is_empty() {
-        return;
+        return false;
     }
     crowded.sort();
     let mut gone = vec![false; mesh.triangles.len()];
+    let mut left = false;
     for ((a, c), ts) in crowded {
         if ts.iter().any(|&k| gone[k]) {
+            left = true;
             continue;
         }
         let mut faces: Vec<FaceId> = ts.iter().map(|&k| mesh.tri_face[k]).collect();
@@ -287,6 +296,7 @@ fn split_shared_chords(b: &Body, mesh: &mut Mesh) {
             }
         }
     }
+    left
 }
 
 fn tessellate_face(

@@ -1,0 +1,39 @@
+//! Fuzz families for the hard cases: near-coincident and tangent geometry, spline surfaces
+//! against spline surfaces, and lofts against lofts. Each must have 0 failures: every
+//! boolean gives a valid solid obeying the volume identities, or a refusal in plain words.
+//!
+//! `PANDA_FUZZ=N` scales the counts; `PANDA_FUZZ_SEED` picks another seed;
+//! `PANDA_FUZZ_CASE=i` runs one case; `PANDA_FUZZ_WHY=1` prints refusals.
+
+#[path = "support/fuzzgen.rs"]
+mod fuzzgen;
+use fuzzgen::*;
+
+fn seed() -> u64 {
+    std::env::var("PANDA_FUZZ_SEED").ok().and_then(|s| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok()).unwrap_or(0x5eed_0001)
+}
+
+fn run(family: Family, div: u64, max_refused: f64) {
+    let n = fuzz_count(div);
+    let t = std::time::Instant::now();
+    let (ok, refused, failures) = run_family(family, seed(), n);
+    eprintln!("{}: {ok} checked, {refused} refused, {} failed of {n} in {:?}", family.name(), failures.len(), t.elapsed());
+    assert!(failures.is_empty(), "{} of {n} cases failed:\n{}", failures.len(), failures.join("\n"));
+    // Refusals are tracked as closely as failures.
+    assert!(refused as f64 <= max_refused * n as f64 + 1.0, "{refused} of {n} refused");
+}
+
+#[test]
+fn near_coincident_and_tangent() {
+    run(Family::Near, 1, 0.25);
+}
+
+#[test]
+fn spline_against_spline() {
+    run(Family::Splines, 10, 0.25);
+}
+
+#[test]
+fn loft_against_loft() {
+    run(Family::LoftLoft, 3, 0.25);
+}

@@ -32,7 +32,17 @@ pub enum BoolOp {
 }
 
 pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
-    Fuse::new(a, b)?.run(op)
+    Fuse::new(a, b)?.run(op).map_err(|e| near_touch_or(e, a, b))
+}
+
+/// A kernel failure between faces a hair apart is reported as that (`near::refusal`).
+fn near_touch_or(e: KernelError, a: &Body, b: &Body) -> KernelError {
+    let m = &e.message;
+    let failed = m.starts_with("could not ") || m.starts_with("boolean produced an invalid body") || m.starts_with("face ");
+    if failed && let Some(r) = crate::near::refusal(a, b) {
+        return r;
+    }
+    e
 }
 
 /// As `boolean`, where each pair in `touching` (a blend surface and a surface it rolls on)
@@ -42,7 +52,7 @@ pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
 pub fn boolean_touching(a: &Body, b: &Body, op: BoolOp, touching: &[(Surface, Surface)]) -> Result<Body, KernelError> {
     let mut f = Fuse::new(a, b)?;
     f.touching = touching.to_vec();
-    f.run(op)
+    f.run(op).map_err(|e| near_touch_or(e, a, b))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -504,6 +514,9 @@ impl Fuse {
         if prof { eprintln!("  merges {:?}", clock.elapsed()); }
         let body = self.build(&kept, &pieces);
         if prof { eprintln!("  build {:?}", clock.elapsed()); }
+        if let Some(m) = crate::near::sliver_loop(&body) {
+            return Err(KernelError::new(format!("boolean produced an invalid body: {m}")));
+        }
         let report = crate::check::check(&body);
         if !report.is_valid() && std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
             for (i, e) in body.edges.iter().enumerate() {
@@ -635,8 +648,10 @@ impl Fuse {
                     })
                 };
                 for c in cs {
-                    for (t0, t1) in trim(&c, fa, fb) {
-                        found = true;
+                    let kept = trim(&c, fa, fb);
+                    found |= !kept.is_empty();
+                    // Straight pieces (a plane through a loft's ruling) become exact lines.
+                    for (c, t0, t1) in crate::straighten::straighten(&c, kept, &fa.surf, &fb.surf) {
                         if [0.25, 0.5, 0.75].iter().all(|k| {
                             let p = c.eval(t0 + (t1 - t0) * k);
                             on_edge(fa, p) && on_edge(fb, p)
