@@ -139,7 +139,8 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
     // model for its matrices and reuse the static stresses
     let (model, _) = fea::build_model(&sp, &size)?;
     let n = model.mesh.nodes.len();
-    let (u, es) = if n == static_result.mesh.nodes.len() && model.mesh.tets.len() == static_result.elem_stress.len() {
+    let same_mesh = model.mesh.nodes == static_result.mesh.nodes && model.mesh.tets == static_result.mesh.tets;
+    let (u, es) = if same_mesh {
         let u: Vec<f64> = static_result.displacement.iter().flat_map(|d| d.iter().copied()).collect();
         (u, static_result.elem_stress.clone())
     } else {

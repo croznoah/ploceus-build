@@ -21,7 +21,12 @@
 //!    enclosed volume, and map every boundary face back to the input triangle it lies on, so
 //!    supports and loads given as input triangle sets find their faces.
 
-use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::BuildHasherDefault;
+
+/// Hash map with a fixed hasher: iteration order (and so the mesh) is the same on every run,
+/// so the same surface and sizes always give the same mesh and the same digest.
+pub type HashMap<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<DefaultHasher>>;
 
 pub type P3 = [f64; 3];
 
@@ -294,7 +299,7 @@ fn check_closed(v: &[P3], t: &[[u32; 3]]) -> Result<(), MeshError> {
     if t.len() < 4 {
         return Err(MeshError::Empty);
     }
-    let mut uses: HashMap<(u32, u32), (i32, usize)> = HashMap::with_capacity(t.len() * 2);
+    let mut uses: HashMap<(u32, u32), (i32, usize)> = HashMap::with_capacity_and_hasher(t.len() * 2, Default::default());
     for tri in t {
         for k in 0..3 {
             let (a, b) = (tri[k], tri[(k + 1) % 3]);
@@ -558,7 +563,7 @@ fn ekey(a: u32, b: u32) -> (u32, u32) {
 
 impl SurfMesh {
     fn new(pts: Vec<P3>, tris: Vec<[u32; 3]>) -> SurfMesh {
-        let mut edges: HashMap<(u32, u32), [u32; 2]> = HashMap::with_capacity(tris.len() * 2);
+        let mut edges: HashMap<(u32, u32), [u32; 2]> = HashMap::with_capacity_and_hasher(tris.len() * 2, Default::default());
         for (ti, t) in tris.iter().enumerate() {
             for k in 0..3 {
                 let e = edges.entry(ekey(t[k], t[(k + 1) % 3])).or_insert([u32::MAX; 2]);
@@ -1188,7 +1193,7 @@ fn interior_points(index: &TriIndex, lo: P3, hi: P3, size: &SizeGrid, cap: usize
     let hmin = size.min_value().max(root * 1e-5);
     let maxdepth = ((root / hmin).log2().ceil() as i32 + 1).clamp(1, 24) as u32;
     let unit = root / (1u64 << (maxdepth + 1)) as f64;
-    let mut seen: HashMap<(i64, i64, i64), ()> = HashMap::new();
+    let mut seen: HashMap<(i64, i64, i64), ()> = HashMap::default();
     let mut out = Vec::new();
     let cand = |p: P3, h: f64, out: &mut Vec<P3>, seen: &mut HashMap<(i64, i64, i64), ()>| {
         let key = (((p[0] - lo[0]) / unit).round() as i64, ((p[1] - lo[1]) / unit).round() as i64, ((p[2] - lo[2]) / unit).round() as i64);
@@ -1387,7 +1392,7 @@ fn surface_adapted(size: &SizeGrid, v: &[P3], t: &[[u32; 3]], lo: P3, hi: P3) ->
 
 /// Merge vertices that are exactly equal, and drop degenerate triangles that result.
 fn weld(v: &[P3], t: &[[u32; 3]]) -> (Vec<P3>, Vec<[u32; 3]>) {
-    let mut map: HashMap<[u64; 3], u32> = HashMap::with_capacity(v.len());
+    let mut map: HashMap<[u64; 3], u32> = HashMap::with_capacity_and_hasher(v.len(), Default::default());
     let mut remap = Vec::with_capacity(v.len());
     let mut out = Vec::with_capacity(v.len());
     for p in v {
@@ -1464,7 +1469,7 @@ fn build_once(surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3
     const FACE: [[usize; 3]; 4] = [[1, 2, 3], [0, 3, 2], [0, 1, 3], [0, 2, 1]];
     let mut boundary = Vec::new();
     let mut off_faces = Vec::new();
-    let mut bset: HashMap<[u32; 3], ()> = HashMap::new();
+    let mut bset: HashMap<[u32; 3], ()> = HashMap::default();
     let tol = scale_len * 1e-7;
     for &t in &alive {
         if !keep[t as usize] {
@@ -1540,7 +1545,7 @@ impl FaceGrid {
             area += 0.5 * norm(cross(sub(b, a), sub(c, a)));
         }
         let cell = ((area / n).sqrt() * 2.0).max(scale_len * 1e-4);
-        let mut map: HashMap<(i64, i64, i64), Vec<u32>> = HashMap::new();
+        let mut map: HashMap<(i64, i64, i64), Vec<u32>> = HashMap::default();
         for (i, f) in faces.iter().enumerate() {
             let p = f.v.map(|x| pts[x as usize]);
             let mut lo = [i64::MAX; 3];
@@ -1881,7 +1886,7 @@ pub fn improve(mesh: &mut TetMesh) {
     let Improver { tets, alive, .. } = im;
     mesh.tets = tets.into_iter().zip(alive).filter(|(_, a)| *a).map(|(t, _)| t).collect();
     // refresh boundary tet ids and stats
-    let mut face_tet: HashMap<[u32; 3], u32> = HashMap::with_capacity(mesh.boundary.len());
+    let mut face_tet: HashMap<[u32; 3], u32> = HashMap::with_capacity_and_hasher(mesh.boundary.len(), Default::default());
     for f in &mesh.boundary {
         let mut k = f.v;
         k.sort_unstable();
@@ -2113,6 +2118,16 @@ mod tests {
         let near = m.points.iter().filter(|p| norm(**p) < 5.0).count();
         let far = m.points.iter().filter(|p| dist(**p, [20.0, 20.0, 0.0]) < 5.0).count();
         assert!(near > 3 * far, "near {near} far {far}");
+    }
+
+    #[test]
+    fn same_input_gives_the_same_mesh() {
+        let l = [[0.0, 0.0], [30.0, 0.0], [30.0, 5.0], [5.0, 5.0], [5.0, 25.0], [0.0, 25.0]];
+        let (v, t) = prism_surface(&l, 0.0, 8.0);
+        let a = tetrahedralize(&v, &t, &SizeGrid::constant(1.7), &TetMeshOptions::default()).unwrap();
+        let b = tetrahedralize(&v, &t, &SizeGrid::constant(1.7), &TetMeshOptions::default()).unwrap();
+        assert_eq!(a.points, b.points);
+        assert_eq!(a.tets, b.tets);
     }
 
     #[test]

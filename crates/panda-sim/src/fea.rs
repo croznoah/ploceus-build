@@ -40,8 +40,7 @@
 //! across layers.
 
 use crate::sparse::{self, BlockCsr, CgOptions};
-use crate::tetmesh::{self, MeshError, P3, SizeGrid, TetMesh, TetMeshOptions, add, cross, dist, dot3, norm, scale, sub, unit};
-use std::collections::HashMap;
+use crate::tetmesh::{self, HashMap, MeshError, P3, SizeGrid, TetMesh, TetMeshOptions, add, cross, dist, dot3, norm, scale, sub, unit};
 use std::time::{Duration, Instant};
 
 /// Standard gravity, m/s^2.
@@ -426,7 +425,7 @@ impl QuadMesh {
     pub fn from_linear(m: &TetMesh) -> QuadMesh {
         let mut nodes = m.points.clone();
         let corners = nodes.len();
-        let mut emap: HashMap<(u32, u32), u32> = HashMap::with_capacity(m.tets.len() * 2);
+        let mut emap: HashMap<(u32, u32), u32> = HashMap::with_capacity_and_hasher(m.tets.len() * 2, Default::default());
         let mut midnode = |a: u32, b: u32, nodes: &mut Vec<P3>| -> u32 {
             let k = (a.min(b), a.max(b));
             *emap.entry(k).or_insert_with(|| {
@@ -1493,7 +1492,7 @@ pub(crate) struct SharpEdges {
 
 impl SharpEdges {
     pub(crate) fn find(v: &[P3], t: &[[u32; 3]]) -> SharpEdges {
-        let mut map: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
+        let mut map: HashMap<(u32, u32), Vec<usize>> = HashMap::default();
         for (i, f) in t.iter().enumerate() {
             for k in 0..3 {
                 let (a, b) = (f[k], f[(k + 1) % 3]);

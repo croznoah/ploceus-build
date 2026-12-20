@@ -664,6 +664,8 @@ pub struct Amg {
     pub setup_levels: Vec<usize>,
     /// Chebyshev degree on the finest level.
     pub fine_degree: usize,
+    /// Chebyshev degree on coarser levels.
+    pub coarse_degree: usize,
 }
 
 fn apply_dinv(dinv: &[f64], node_ptr: &[usize], r: &[f64], z: &mut [f64]) {
@@ -1066,7 +1068,7 @@ impl Amg {
         let maxd = (0..n).map(|i| dense[i * n + i].abs()).fold(0.0, f64::max);
         let chol = cholesky(&mut dense, n, maxd);
         let _ = chol;
-        Amg { levels, coarse_chol: dense, coarse_n: n, threads, setup_levels: sizes, fine_degree: 3 }
+        Amg { levels, coarse_chol: dense, coarse_n: n, threads, setup_levels: sizes, fine_degree: 3, coarse_degree: 1 }
     }
 
     fn coarse_solve(&self, b: &[f64], x: &mut [f64]) {
@@ -1141,7 +1143,7 @@ impl Amg {
         }
         let lv = &self.levels[lvl];
         let n = b.len();
-        let degree = if lvl == 0 { self.fine_degree } else { 2 };
+        let degree = if lvl == 0 { self.fine_degree } else { self.coarse_degree };
         self.smooth(lv, b, x, true, degree);
         let mut r = vec![0.0; n];
         lv.a.mul(x, &mut r, self.threads);
