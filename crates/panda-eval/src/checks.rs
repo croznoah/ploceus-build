@@ -175,26 +175,37 @@ impl Bvh {
 /// exact intersection need not be computed: that boolean is slow for parts that nest closely
 /// without touching (a lid's thread round a jar's).
 pub(crate) fn meshes_may_overlap(ta: &Bvh, tb: &Bvh) -> bool {
-    let (a, b) = (&ta.m, &tb.m);
-    let crosses = |m: &Mesh, other: &Bvh| {
+    meshes_may_overlap_posed(ta, &Frame::WORLD, tb, &Frame::WORLD)
+}
+
+/// As `meshes_may_overlap`, with `xf_a` and `xf_b` placing each mesh's local frame in world space.
+/// Avoids rebuilding BVHs or running exact B-rep booleans across motion sweeps where parts do not meet.
+pub(crate) fn meshes_may_overlap_posed(ta: &Bvh, xf_a: &Frame, tb: &Bvh, xf_b: &Frame) -> bool {
+    let a_to_b = |p: Vec3| xf_b.to_local(xf_a.to_world(p));
+    let b_to_a = |p: Vec3| xf_a.to_local(xf_b.to_world(p));
+    let crosses = |m: &Mesh, other: &Bvh, map: &dyn Fn(Vec3) -> Vec3| {
         m.triangles.iter().any(|t| {
             (0..3).any(|k| {
-                let (p, q) = (m.positions[t[k] as usize], m.positions[t[(k + 1) % 3] as usize]);
+                let (u, v) = (t[k], t[(k + 1) % 3]);
                 // Each edge is shared by two triangles: test it once.
-                t[k] < t[(k + 1) % 3] && other.first_hit_before(p, q - p, 1e-9, 1.0 - 1e-9).is_some()
+                if u >= v {
+                    return false;
+                }
+                let (p, q) = (map(m.positions[u as usize]), map(m.positions[v as usize]));
+                other.first_hit_before(p, q - p, 1e-9, 1.0 - 1e-9).is_some()
             })
         })
     };
     // A point just inside one, tested against the other by ray parity (an odd direction, so
     // the ray does not run along edges).
-    let inside = |m: &Mesh, other: &Bvh| {
+    let inside = |m: &Mesh, other: &Bvh, map: &dyn Fn(Vec3) -> Vec3| {
         let Some(t) = m.triangles.first() else { return false };
-        let [p, q, r] = t.map(|i| m.positions[i as usize]);
+        let [p, q, r] = t.map(|i| map(m.positions[i as usize]));
         let Some(n) = (q - p).cross(r - p).try_normalized() else { return false };
         let o = (p + q + r) / 3.0 - n * 1e-3;
         other.count_hits(o, v3(0.5773, 0.5774, 0.5775), 0.0) % 2 == 1
     };
-    crosses(a, &tb) || crosses(b, &ta) || inside(a, &tb) || inside(b, &ta)
+    crosses(&ta.m, tb, &a_to_b) || crosses(&tb.m, ta, &b_to_a) || inside(&ta.m, tb, &a_to_b) || inside(&tb.m, ta, &b_to_a)
 }
 
 fn slab(o: Vec3, inv: Vec3, lo: Vec3, hi: Vec3, limit: f64) -> bool {

@@ -192,6 +192,35 @@ fn polygons_revolves_and_bolt_circles() {
 }
 
 #[test]
+fn cut_revolve_without_on_measures_up_z() {
+    // Free-standing `cut revolve(...) at {x, y, z}` (no `on`, no `along`) measures y upward like
+    // every other free-standing cutter, rather than flipping y into -z.
+    let src = "part p {\n  outer = cylinder(d: 40, h: 16)\n  bore = cut revolve(polygon([0, -1], [10, -1], [12, 8], [10, 17], [0, 17])) at {x: 0, y: 0, z: 0}\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    let p = m.parts.iter().find(|p| p.name == "p").unwrap();
+    let bore = p.features.iter().find(|f| f.name == "bore").unwrap();
+    assert!(bore.volume.unwrap().abs() > 5000.0, "expected full-height bore, volume {:?}", bore.volume);
+    let (lo, hi) = bore.extent.unwrap();
+    assert!((lo.z - 0.0).abs() < 1e-3 && (hi.z - 16.0).abs() < 1e-3, "unexpected bore z span: {lo:?}..{hi:?}");
+}
+
+#[test]
+fn countersunk_hardware_warns_on_plain_hole() {
+    let src = "part plate {\n  body = box(40, 40, h: 6)\n  screw = cut hole(M3 clearance) on body.top at {x: 0, y: 0} through\n}\nhardware M3x10 countersunk x1 at plate.screw \"test\"\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{}", rendered(&m, src));
+    assert!(m.diags.iter().any(|d| d.code == "W0583"), "expected W0583 warning, got: {:?}", m.diags);
+    assert!(m.notes.iter().any(|n| n.contains("no countersink; head sits above")), "notes: {:?}", m.notes);
+
+    let ok_src = "part plate {\n  body = box(40, 40, h: 6)\n  screw = cut hole(M3 countersunk) on body.top at {x: 0, y: 0} through\n}\nhardware M3x10 countersunk x1 at plate.screw \"test\"\n";
+    let m_ok = evaluate(ok_src);
+    assert_eq!(m_ok.errors(), 0, "{}", rendered(&m_ok, ok_src));
+    assert!(!m_ok.diags.iter().any(|d| d.code == "W0583"), "unexpected W0583 on countersunk hole: {:?}", m_ok.diags);
+    assert!(m_ok.notes.iter().any(|n| n.contains("head sunk in")), "notes: {:?}", m_ok.notes);
+}
+
+#[test]
 fn polygon_mistakes_are_located() {
     let src = "part p {\n  a = polygon([0, 0], [10, 10], [10, 0], [0, 10], h: 5)\n  b = polygon([0, 0], [10, 0], [10, 2], [0, 2], h: 5, r: 3)\n}\n";
     let m = evaluate(src);

@@ -737,7 +737,7 @@ impl Ev {
                         Fail::D(Diag::error("E0507", "how deep? this cut has no depth", span).fix("add `depth: <length>` to the shape, or `through`"))
                     })?,
                 };
-                match turned(&sh.kind, true, depth, span)? {
+                match turned(&sh.kind, true, on.is_some() || free, depth, span)? {
                     Some((p, angle)) => revolve(&turn_start(&fr, &sh.kind), &p, angle, &RevolveNames::new(name)).map_err(|e| kernel(e, span))?,
                     None => {
                         let names = ExtrudeNames { feature: name, top: "opening", bottom: "floor" };
@@ -791,7 +791,7 @@ impl Ev {
                         return Err(Fail::D(Diag::error("E0509", "how tall? this shape has no height", span).fix("add `h: <length>` to the shape, or `up_to <face>`")));
                     }
                 };
-                match turned(&sh.kind, false, h, span)? {
+                match turned(&sh.kind, false, false, h, span)? {
                     Some((p, angle)) => revolve(&turn_start(&fr, &sh.kind), &p, angle, &RevolveNames::new(name)).map_err(|e| kernel(e, span))?,
                     None => {
                         let start = Frame { origin: fr.origin - fr.z * sag, ..fr };
@@ -3055,7 +3055,7 @@ fn select_edges(body: &Body, sels: &[EdgeSel]) -> Vec<EdgeId> {
 
 /// The (radius, height) profile of a revolved shape, heights measured from the placement face
 /// (negative into the part for cutters, which also stick out MARGIN above the face).
-fn turned(kind: &ShapeKind, cutting: bool, len: f64, span: Span) -> R<Option<(Profile, f64)>> {
+fn turned(kind: &ShapeKind, cutting: bool, flip_revolve: bool, len: f64, span: Span) -> R<Option<(Profile, f64)>> {
     let poly = |pts: &[(f64, f64, &str)]| {
         let n = pts.len();
         let segs = (0..n)
@@ -3064,7 +3064,7 @@ fn turned(kind: &ShapeKind, cutting: bool, len: f64, span: Span) -> R<Option<(Pr
         Profile { outer: ProfileLoop { segs }, holes: vec![] }
     };
     if let ShapeKind::Revolve { profile, angle, .. } = kind {
-        let p = if cutting { flip_y(profile) } else { profile.clone() };
+        let p = if cutting && flip_revolve { flip_y(profile) } else { profile.clone() };
         return Ok(Some((p, *angle)));
     }
     let arc = |c: panda_geom::Vec2, r: f64, a0: f64, a1: f64, role: &str| Seg::Arc { c, r, a0, sweep: a1 - a0, role: role.into() };

@@ -227,26 +227,51 @@ impl Image {
     }
 }
 
+fn wrap_header(s: &str, max_chars: usize) -> Vec<String> {
+    if s.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for w in s.split_whitespace() {
+        if !line.is_empty() && line.len() + 1 + w.len() > max_chars {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(w);
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
 /// One view, or the four-view sheet.
 pub fn render(parts: &[Part], views: &[View], opts: &Options) -> Image {
     let prepared = prepare(parts, opts);
     let single = parts.len() == 1 || !opts.apart;
     let technical = opts.style == Style::Engineering;
-    let header_h = if technical { 26 + 22 * opts.looks.len() } else { 0 };
-    let (cols, rows, pw, ph) = match views.len() {
+    let (cols, rows, pw, ph): (usize, usize, usize, usize) = match views.len() {
         1 => (1, 1, 1300, 860),
         2 => (2, 1, 700, 500),
         _ => (2, 2, 700, 500),
     };
+    let header_lines = if technical { wrap_header(&opts.header, ((cols * pw).saturating_sub(16) / 12).max(20)) } else { Vec::new() };
+    let header_rows = header_lines.len().max(1);
+    let header_h = if technical { 4 + 22 * (header_rows + opts.looks.len()) } else { 0 };
     let mut img = Image::new(cols * pw, rows * ph + header_h);
     if technical {
-        text(&mut img, 8, 7, &opts.header, 2, INK);
+        for (i, l) in header_lines.iter().enumerate() {
+            text(&mut img, 8, 7 + 22 * i, l, 2, INK);
+        }
         for (i, l) in opts.looks.iter().enumerate() {
             let shown = match l.strip_prefix("  ") {
                 Some(rest) => format!("          {rest}"),
                 None => format!("LOOK FOR: {l}"),
             };
-            text(&mut img, 8, 29 + 22 * i, &shown, 2, INK);
+            text(&mut img, 8, 7 + 22 * (header_rows + i), &shown, 2, INK);
         }
     }
     for (k, &v) in views.iter().enumerate() {
@@ -656,7 +681,7 @@ fn axes(img: &mut Image, x0: usize, y0: usize, right: Vec3, up: Vec3, dir: Vec3)
         text(img, lx.max(0.0) as usize, ly.max(0.0) as usize, names[i], 2, AXIS[i]);
     }
     for (k, s) in into.iter().enumerate() {
-        text(img, x0 + 40, y0 + 6 + k * 10, &format!("{s} PAGE"), 1, INK);
+        text(img, x0 + 48, y0 - 3 + k * 10, &format!("{s} PAGE"), 1, INK);
     }
 }
 

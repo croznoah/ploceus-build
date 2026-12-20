@@ -112,6 +112,15 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             let fr = frames[0];
             let dir = -fr.z;
             let countersunk = words.iter().any(|w| w.starts_with("countersunk") || w == "flat");
+            let has_csk = pm.features.iter().any(|f| f.name == base && f.summary.contains("countersunk"))
+                || pm.body.as_ref().is_some_and(|b| b.faces.iter().any(|f| f.tag.feature == base && f.tag.role == "countersink"));
+            if countersunk && !has_csk {
+                ev.diags.push(
+                    Diag::warning("W0583", format!("the {what} screws are countersunk, but `{path}` is not a countersunk hole: the screw head will sit above the face"), *span)
+                        .path(path.clone())
+                        .fix("make the hole countersunk (`cut hole(M3 countersunk) …`), or use a socket-head or pan-head screw"),
+                );
+            }
             // Under the head: a counterbore's floor, or the face itself.
             let seat = pm
                 .body
@@ -185,7 +194,15 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             text += &format!(
                 ": {} mm long from {}; {}",
                 trim(len),
-                if countersunk { "the face (head sunk in)".to_string() } else if seat > 0.0 { format!("the counterbore's floor {} mm down", trim(r1(seat))) } else { "under the head".to_string() },
+                if countersunk && has_csk {
+                    "the face (head sunk in)".to_string()
+                } else if countersunk {
+                    "the face (no countersink; head sits above)".to_string()
+                } else if seat > 0.0 {
+                    format!("the counterbore's floor {} mm down", trim(r1(seat)))
+                } else {
+                    "under the head".to_string()
+                },
                 if held.is_empty() { "bites into nothing in the design".to_string() } else { format!("thread {held}") }
             );
             if let Some((f, n)) = &floor

@@ -450,6 +450,9 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
         .collect();
     let mut checked = 0;
     let mut snapped: Vec<(String, String)> = Vec::new();
+    let mesh_params = panda_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 };
+    let build_bvh = |b: &Body| crate::checks::Bvh::new(panda_kernel::tessellate(b, &mesh_params));
+    let part_bvhs: Vec<Option<crate::checks::Bvh>> = ev.parts.iter().map(|p| p.body.as_ref().map(build_bvh)).collect();
     model.notes.extend(wheels_note(ev, joints));
     for (ji, j) in joints.iter().enumerate() {
         // Coupled followers are swept together with their leader joint below.
@@ -464,15 +467,19 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
         let Some(&pi) = ev.part_index.get(&j.part) else { continue };
         let Some(mut body) = ev.parts.get(pi).and_then(|p| p.body.clone()) else { continue };
         // What it carries moves with it, as one piece.
+        let mut body_carried = false;
         for c in &j.carries {
             if let Some(cb) = ev.part_index.get(c).and_then(|&k| ev.parts[k].body.as_ref())
                 && let Ok(u) = boolean(&body, cb, BoolOp::Union)
             {
                 body = u;
+                body_carried = true;
             }
         }
+        let body_bvh_owned = body_carried.then(|| build_bvh(&body));
+        let body_bvh = body_bvh_owned.as_ref().or_else(|| part_bvhs[pi].as_ref());
         // Coupled joints following this leader (e.g., meshing gears).
-        let followers: Vec<(&Joint, f64, Body)> = joints
+        let followers: Vec<(&Joint, f64, Body, Option<crate::checks::Bvh>, usize)> = joints
             .iter()
             .filter_map(|f| {
                 let (leader, ratio) = f.follows.as_ref()?;
@@ -481,28 +488,31 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
                 }
                 let &fi = ev.part_index.get(&f.part)?;
                 let mut fb = ev.parts.get(fi)?.body.clone()?;
+                let mut f_carried = false;
                 for c in &f.carries {
                     if let Some(cb) = ev.part_index.get(c).and_then(|&k| ev.parts[k].body.as_ref())
                         && let Ok(u) = boolean(&fb, cb, BoolOp::Union)
                     {
                         fb = u;
+                        f_carried = true;
                     }
                 }
-                Some((f, *ratio, fb))
+                let fb_bvh = f_carried.then(|| build_bvh(&fb));
+                Some((f, *ratio, fb, fb_bvh, fi))
             })
             .collect();
         let follower_names: Vec<String> = followers
             .iter()
-            .flat_map(|(f, _, _)| std::iter::once(f.part.clone()).chain(f.carries.iter().cloned()))
+            .flat_map(|(f, _, _, _, _)| std::iter::once(f.part.clone()).chain(f.carries.iter().cloned()))
             .collect();
         let span = spans.iter().filter(|s| s.0 == j.part).map(|s| s.1).next().unwrap_or_else(|| spans.get(ji).map(|s| s.1).unwrap_or_default());
         // Stationary parts checked against the leader (followers are checked at their coupled pose).
-        let others: Vec<(String, Body)> = ev
+        let others: Vec<(String, Body, Option<&crate::checks::Bvh>)> = ev
             .parts
             .iter()
             .enumerate()
             .filter(|(k, p)| *k != pi && !j.carries.contains(&p.name) && !follower_names.contains(&p.name))
-            .filter_map(|(_, p)| Some((p.name.clone(), p.body.clone()?)))
+            .filter_map(|(k, p)| Some((p.name.clone(), p.body.clone()?, part_bvhs[k].as_ref())))
             .collect();
         let steps = if j.kind == JointKind::Hinge { 36 } else { 24 };
         let (r0, r1) = j.range;
@@ -525,11 +535,18 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
         let near_end = |v: f64| (v - home).abs() <= du * n_fine as f64 + 1e-9;
         // Runs of steps where it overlaps: from, to, worst volume, where, thickest.
         let mut hits: Vec<(String, f64, f64, f64, Vec3, f64, String)> = Vec::new();
-        for (name, ob) in &others {
+        for (name, ob, ob_bvh) in &others {
             let mut runs: Vec<(usize, usize, f64, Vec3, f64, String)> = Vec::new();
             let mut open: Option<(usize, usize, f64, Vec3, f64, String)> = None;
             for (k, &v) in vals.iter().enumerate() {
-                let moved = body.placed(&j.pose(v));
+                let pose = j.pose(v);
+                if let (Some(ba), Some(bb)) = (body_bvh, *ob_bvh)
+                    && !crate::checks::meshes_may_overlap_posed(ba, &pose, bb, &Frame::WORLD)
+                {
+                    runs.extend(open.take());
+                    continue;
+                }
+                let moved = body.placed(&pose);
                 match overlap_moving(&moved, ob, j) {
                     Some((vol, c, thin, common)) => {
                         let worse = open.as_ref().is_none_or(|o| vol > o.2);
@@ -546,8 +563,10 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
             for (ka, kb, w, c, thin, at) in runs {
                 let (mut a, b) = (vals[ka], vals[kb]);
                 // A catch passed near the modelled pose, free on both sides of it: a snap.
-                let free_both = ka > 0 && kb + 1 < vals.len() && near_end(vals[ka - 1]) && near_end(vals[kb + 1]) && !(vals[ka - 1] < home && vals[kb + 1] > home);
-                if free_both && thin <= SNAP_DEPTH {
+                let free_sides = ka > 0 && kb + 1 < vals.len();
+                let straddles = free_sides && vals[ka - 1] < home && vals[kb + 1] > home;
+                let in_window = free_sides && near_end(vals[ka - 1]) && near_end(vals[kb + 1]);
+                if in_window && !straddles && thin <= SNAP_DEPTH {
                     model.notes.push(format!(
                         "motion: {}: snaps past `{name}`: from {}{u} to {}{u} it passes through {} mm of it ({at}), free on both sides: something must bend that far each time it opens and closes (see Snap fits in panda-assembly: a 30 to 45 degree lead-in where they meet, an arm long enough to bend that far)",
                         j.describe(), trim(r2(a)), trim(r2(b)), trim(r2(thin)), u = j.unit()
@@ -555,26 +574,49 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
                     snapped.push((j.part.clone(), name.clone()));
                     continue;
                 }
+                let why_not_snap = if free_sides && !straddles {
+                    if thin > SNAP_DEPTH {
+                        format!("; free on both sides, but {} mm deep exceeds the {} mm snap limit", trim(r2(thin)), trim(SNAP_DEPTH))
+                    } else {
+                        format!("; free on both sides, but contact extends past the {} mm snap window from the modelled pose", trim(NEAR))
+                    }
+                } else {
+                    String::new()
+                };
                 // Find where it first touches, between the last free step and the first hit.
                 if ka > 0 {
                     let (mut lo, mut hi) = (vals[ka - 1], a);
                     for _ in 0..6 {
                         let m = (lo + hi) / 2.0;
-                        if overlap(&body.placed(&j.pose(m)), ob).is_some() { hi = m } else { lo = m }
+                        let mp = j.pose(m);
+                        let may = match (body_bvh, *ob_bvh) {
+                            (Some(ba), Some(bb)) => crate::checks::meshes_may_overlap_posed(ba, &mp, bb, &Frame::WORLD),
+                            _ => true,
+                        };
+                        if may && overlap(&body.placed(&mp), ob).is_some() { hi = m } else { lo = m }
                     }
                     a = hi;
                 }
-                hits.push((name.clone(), a, b, w, c, thin, at));
+                hits.push((name.clone(), a, b, w, c, thin, format!("{at}{why_not_snap}")));
             }
         }
         // Check each coupled follower at its synchronized pose (`v * ratio`) against the leader
         // and against all stationary parts.
-        for (fj, ratio, fbody) in &followers {
+        for (fj, ratio, fbody, fb_bvh_owned, fi) in &followers {
+            let fb_bvh = fb_bvh_owned.as_ref().or_else(|| part_bvhs[*fi].as_ref());
             let mut open_leader: Option<(usize, usize, f64, Vec3, f64, String)> = None;
             let mut runs_leader: Vec<(usize, usize, f64, Vec3, f64, String)> = Vec::new();
             for (k, &v) in vals.iter().enumerate() {
-                let moved_l = body.placed(&j.pose(v));
-                let moved_f = fbody.placed(&fj.pose(v * ratio));
+                let pose_l = j.pose(v);
+                let pose_f = fj.pose(v * ratio);
+                if let (Some(ba), Some(bb)) = (body_bvh, fb_bvh)
+                    && !crate::checks::meshes_may_overlap_posed(ba, &pose_l, bb, &pose_f)
+                {
+                    runs_leader.extend(open_leader.take());
+                    continue;
+                }
+                let moved_l = body.placed(&pose_l);
+                let moved_f = fbody.placed(&pose_f);
                 match overlap_moving(&moved_l, &moved_f, j) {
                     Some((vol, c, thin, common)) => {
                         let worse = open_leader.as_ref().is_none_or(|o| vol > o.2);
@@ -591,11 +633,18 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
             for (ka, kb, w, c, thin, at) in runs_leader {
                 hits.push((fj.part.clone(), vals[ka], vals[kb], w, c, thin, at));
             }
-            for (name, ob) in &others {
+            for (name, ob, ob_bvh) in &others {
                 let mut open_f: Option<(usize, usize, f64, Vec3, f64, String)> = None;
                 let mut runs_f: Vec<(usize, usize, f64, Vec3, f64, String)> = Vec::new();
                 for (k, &v) in vals.iter().enumerate() {
-                    let moved_f = fbody.placed(&fj.pose(v * ratio));
+                    let pose_f = fj.pose(v * ratio);
+                    if let (Some(ba), Some(bb)) = (fb_bvh, *ob_bvh)
+                        && !crate::checks::meshes_may_overlap_posed(ba, &pose_f, bb, &Frame::WORLD)
+                    {
+                        runs_f.extend(open_f.take());
+                        continue;
+                    }
+                    let moved_f = fbody.placed(&pose_f);
                     match overlap_moving(&moved_f, ob, fj) {
                         Some((vol, c, thin, common)) => {
                             let worse = open_f.as_ref().is_none_or(|o| vol > o.2);
@@ -621,7 +670,7 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
         } else {
             let list = followers
                 .iter()
-                .map(|(f, r, _)| format!("`{}` following at {}x", f.part, trim(r2(*r))))
+                .map(|(f, r, _, _, _)| format!("`{}` following at {}x", f.part, trim(r2(*r))))
                 .collect::<Vec<_>>()
                 .join(", ");
             format!(" (with {list})")

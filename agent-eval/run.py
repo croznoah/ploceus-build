@@ -403,6 +403,8 @@ when they print or use it:
   would work);
 - it is recognisably the object asked for and would do its job (a handle can be held, a lid fits its box, holes go
   where screws would go, nothing floats unattached unless parts are separate on purpose);
+- trace the force path of every fastener, nut, strap, clamp or latch: when tightened or loaded, does a real bar,
+  wall or seat resist it, or can it lift off or slide out an open side?
 - loose requests ("a mug") may be met by any sensible design; do not fail it for choices the user left open;
 - parts marked `reference` stand in for bought objects (a board, a phone): they are not made, but the design must fit them;
 - where the designer departed from a request and told the user why, check the reason yourself: if the request as
@@ -508,9 +510,9 @@ def run_one(task, rep, args, out_dir):
                 events += ev
                 missing = bench.check()
             secs += time.monotonic() - start
-            workflow.append({"level":json.loads(bench.cfg.read_text())["level"], "retry":retry,
-                             "references":isinstance(prompt,list) and any(b["type"]=="image" for b in prompt),
-                             "unresolved": missing[0]["text"] if missing else "", **json.loads(bench.receipt.read_text())})
+            workflow.append({"retry": retry,
+                             "unresolved": missing[0]["text"] if missing else "",
+                             **json.loads(bench.receipt.read_text())})
         ms.append(measure(ws))
     (out_dir / f"{tag}.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
     s = summarize(events)
