@@ -65,7 +65,7 @@ enum Kind {
     Rigid(Frame),
     /// A new surface with its own parameters: pcurves are projected onto it.
     Analytic,
-    /// A fitted surface in the old parameters.
+    /// A fitted surface in the old parameters (quintic).
     Fitted,
 }
 
@@ -194,7 +194,12 @@ pub fn deform(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport), 
         let (cu, cv) = closed_dirs(s, g.lo, g.hi);
         let (u0, u1) = if cu { (0.0, TAU) } else { open_window(s, true, g.lo.x, g.hi.x) };
         let (v0, v1) = if cv { (0.0, TAU) } else { open_window(s, false, g.lo.y, g.hi.y) };
-        let (sp, err) = fit_surface(&f, (u0, u1), (v0, v1), cu, cv, tol);
+        // Where the face itself is only C1 (a spline's knots), the fit is pieced.
+        let (bu, bv) = match s {
+            Surface::Spline(sp) => (sp.breaks(true, u0, u1), sp.breaks(false, v0, v1)),
+            _ => (Vec::new(), Vec::new()),
+        };
+        let (sp, err) = fit_surface(&f, (u0, u1), (v0, v1), cu, cv, (&bu, &bv), tol);
         if err > FIT_LIMIT {
             return Err(KernelError::new(format!("could not follow a {} face through the deformation closer than {:.1e} mm", s.kind(), err)).hint("make the deformation gentler (a larger radius or a smaller angle), or apply it before the small details"));
         }
@@ -256,7 +261,7 @@ pub fn deform(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport), 
                     }).fold(0.0, f64::max);
                     (sc, err, a, z, true)
                 } else {
-                    let (sc, err) = fit_curve_hermite(&map, e.t0, e.t1, start, end, tol);
+                    let (sc, err) = fit_curve_in(&map, e.t0, e.t1, &e.curve.breaks(e.t0, e.t1), start, end, tol);
                     (sc, err, e.t0, e.t1, false)
                 };
                 if err > FIT_LIMIT {
@@ -582,134 +587,208 @@ fn projected(c: &Curve, t0: f64, t1: f64, s: &Surface, anchor: Option<Vec2>, see
 }
 
 // ---------------------------------------------------------------------------------------
-// Fitting in given parameters: cubic Hermite pieces, refined until within tolerance.
+// Fitting in given parameters: quintic B-splines through samples of the exact image, the
+// samples refined where a test between them is off. Degree 5 converges as h^6, so a face
+// needs few pieces even at 2e-7 mm (a cubic would need about four times as many each way).
 
-fn h00(s: f64) -> f64 {
-    2.0 * s * s * s - 3.0 * s * s + 1.0
-}
-fn h01(s: f64) -> f64 {
-    -2.0 * s * s * s + 3.0 * s * s
-}
-fn h10(s: f64) -> f64 {
-    s * s * s - 2.0 * s * s + s
-}
-fn h11(s: f64) -> f64 {
-    s * s * s - s * s
-}
+const DEG: usize = 5;
 
-/// The control list of a C1 cubic Hermite chain over nodes `x`: (node, factor of the
-/// derivative), and its knots.
-fn hermite_layout(x: &[f64]) -> (Vec<(usize, f64)>, Vec<f64>) {
+/// Knots for interpolating at `x` (clamped, interior knots averaged over the sites, so the
+/// collocation matrix is well conditioned).
+fn interp_knots(x: &[f64]) -> Vec<f64> {
     let m = x.len();
-    let mut ctl = vec![(0, 0.0)];
-    let mut interior = Vec::new();
-    for i in 0..m - 1 {
-        let h = x[i + 1] - x[i];
-        ctl.push((i, h / 3.0));
-        ctl.push((i + 1, -h / 3.0));
-        if i + 1 < m - 1 {
-            interior.push(x[i + 1]);
-            interior.push(x[i + 1]);
+    let mut k = vec![x[0]; DEG + 1];
+    for j in 1..m - DEG {
+        k.push(x[j..j + DEG].iter().sum::<f64>() / DEG as f64);
+    }
+    k.extend(std::iter::repeat_n(x[m - 1], DEG + 1));
+    k
+}
+
+/// Basis values of degree `DEG` at t: (first index, values).
+fn basis(knots: &[f64], n: usize, t: f64) -> (usize, [f64; DEG + 1]) {
+    let span = panda_geom::nurbs::find_span(DEG, knots, n, t);
+    let d = panda_geom::nurbs::ders_basis(span, t, DEG, 0, knots);
+    let mut out = [0.0; DEG + 1];
+    out.copy_from_slice(&d[0][..DEG + 1]);
+    (span - DEG, out)
+}
+
+/// The inverse of the collocation matrix N_k(x_i).
+fn collocation_inverse(x: &[f64], knots: &[f64]) -> Vec<Vec<f64>> {
+    let m = x.len();
+    let mut a = vec![vec![0.0; m]; m];
+    for (i, &t) in x.iter().enumerate() {
+        let (f, b) = basis(knots, m, t);
+        for (j, v) in b.iter().enumerate() {
+            a[i][f + j] = *v;
         }
     }
-    ctl.push((m - 1, 0.0));
-    let knots = panda_geom::nurbs::clamped_knots(3, x[0], x[m - 1], &interior);
-    (ctl, knots)
-}
-
-/// Fit `f` over [t0, t1] in its own parameter, ends pinned to `start` and `end`. Returns the
-/// curve and the largest error found.
-pub fn fit_curve_hermite(f: &dyn Fn(f64) -> Vec3, t0: f64, t1: f64, start: Vec3, end: Vec3, tol: f64) -> (SplineCurve, f64) {
-    const MAX: usize = 2049;
-    let mut ts: Vec<f64> = (0..=8).map(|k| t0 + (t1 - t0) * k as f64 / 8.0).collect();
-    let d = |t: f64| -> Vec3 {
-        let h = 1e-6 * (t1 - t0);
-        // One-sided at the ends: the curve need not be defined past them.
-        if t - h < t0 {
-            (f(t) * -3.0 + f(t + h) * 4.0 - f(t + 2.0 * h)) * (0.5 / h)
-        } else if t + h > t1 {
-            (f(t) * 3.0 - f(t - h) * 4.0 + f(t - 2.0 * h)) * (0.5 / h)
-        } else {
-            (f(t + h) - f(t - h)) * (0.5 / h)
+    // Gauss-Jordan with partial pivoting.
+    let mut inv: Vec<Vec<f64>> = (0..m).map(|i| (0..m).map(|j| if i == j { 1.0 } else { 0.0 }).collect()).collect();
+    for c in 0..m {
+        let piv = (c..m).max_by(|&i, &j| a[i][c].abs().total_cmp(&a[j][c].abs())).unwrap();
+        a.swap(c, piv);
+        inv.swap(c, piv);
+        let d = a[c][c];
+        if d.abs() < 1e-300 {
+            continue;
         }
-    };
-    loop {
-        let n = ts.len();
-        let mut ps: Vec<Vec3> = ts.iter().map(|&t| f(t)).collect();
-        ps[0] = start;
-        ps[n - 1] = end;
-        let ds: Vec<Vec3> = ts.iter().map(|&t| d(t)).collect();
-        let mut bad = vec![false; n - 1];
-        let mut err: f64 = 0.0;
-        for i in 0..n - 1 {
-            let h = ts[i + 1] - ts[i];
-            for s in [0.25, 0.5, 0.75] {
-                let g = ps[i] * h00(s) + ps[i + 1] * h01(s) + ds[i] * (h10(s) * h) + ds[i + 1] * (h11(s) * h);
-                let e = g.distance(f(ts[i] + h * s));
-                err = err.max(e);
-                if e > tol {
-                    bad[i] = true;
+        for j in 0..m {
+            a[c][j] /= d;
+            inv[c][j] /= d;
+        }
+        for r in 0..m {
+            if r != c && a[r][c] != 0.0 {
+                let f = a[r][c];
+                for j in 0..m {
+                    a[r][j] -= f * a[c][j];
+                    inv[r][j] -= f * inv[c][j];
                 }
             }
         }
-        if !bad.iter().any(|&b| b) || n >= MAX {
-            let (ctl, knots) = hermite_layout(&ts);
-            let ctrl: Vec<Vec3> = ctl.iter().map(|&(i, c)| ps[i] + ds[i] * c).collect();
-            return (SplineCurve::new(3, knots, ctrl, Vec::new(), false, tol.max(err)), err);
-        }
-        let mut nts = Vec::with_capacity(2 * n);
-        for i in 0..n - 1 {
-            nts.push(ts[i]);
-            if bad[i] {
-                nts.push(0.5 * (ts[i] + ts[i + 1]));
+    }
+    inv
+}
+
+fn apply_inv(inv: &[Vec<f64>], q: &[Vec3]) -> Vec<Vec3> {
+    inv.iter().map(|row| row.iter().zip(q).fold(Vec3::ZERO, |acc, (w, p)| acc + *p * *w)).collect()
+}
+
+/// Interpolation at sites, in pieces between the given breaks (where the map may be only
+/// C1, as at a spline's knots): each piece clamped, joined with a knot of multiplicity
+/// `DEG`, so the result is C0 there and as smooth as the map inside each piece.
+struct Interp {
+    knots: Vec<f64>,
+    /// Per piece: its first site's index and the inverse of its collocation matrix.
+    pieces: Vec<(usize, Vec<Vec<f64>>)>,
+    m: usize,
+}
+
+impl Interp {
+    fn new(x: &[f64], breaks: &[f64]) -> Interp {
+        let mut cuts = vec![0];
+        for (i, t) in x.iter().enumerate().take(x.len() - 1).skip(1) {
+            if breaks.iter().any(|b| (b - t).abs() < 1e-12) {
+                cuts.push(i);
             }
         }
-        nts.push(ts[n - 1]);
-        ts = nts;
+        cuts.push(x.len() - 1);
+        let mut knots: Vec<f64> = Vec::new();
+        let mut pieces = Vec::new();
+        for w in cuts.windows(2) {
+            let seg = &x[w[0]..=w[1]];
+            let k = interp_knots(seg);
+            if knots.is_empty() {
+                knots.extend_from_slice(&k[..k.len() - 1]);
+            } else {
+                knots.extend_from_slice(&k[DEG + 1..k.len() - 1]);
+            }
+            pieces.push((w[0], collocation_inverse(seg, &k)));
+        }
+        knots.push(x[x.len() - 1]);
+        Interp { knots, pieces, m: x.len() }
+    }
+
+    /// Control points from values at the sites (one per site).
+    fn solve(&self, q: &[Vec3]) -> Vec<Vec3> {
+        let mut out = vec![Vec3::ZERO; self.m];
+        for (first, inv) in &self.pieces {
+            let c = apply_inv(inv, &q[*first..*first + inv.len()]);
+            out[*first..*first + c.len()].copy_from_slice(&c);
+        }
+        out
     }
 }
 
-/// Fit `f` over [u0, u1] x [v0, v1] in its own parameters by bicubic Hermite patches.
-/// Returns the surface and the largest error found.
-pub fn fit_surface(f: &dyn Fn(f64, f64) -> Vec3, (u0, u1): (f64, f64), (v0, v1): (f64, f64), closed_u: bool, closed_v: bool, tol: f64) -> (SplineSurface, f64) {
-    const MAX: usize = 129;
-    let start = |a: f64, b: f64, closed: bool| -> Vec<f64> {
-        let n = if closed { 16 } else { 4 };
-        (0..=n).map(|k| a + (b - a) * k as f64 / n as f64).collect()
-    };
-    let mut us = start(u0, u1, closed_u);
-    let mut vs = start(v0, v1, closed_v);
-    let hu = 1e-5 * (u1 - u0);
-    let hv = 1e-5 * (v1 - v0);
-    let hu2 = 1e-4 * (u1 - u0);
-    let hv2 = 1e-4 * (v1 - v0);
+/// Sites to start from: `per` intervals in each piece between the breaks.
+fn start_sites_with(a: f64, b: f64, breaks: &[f64], per: usize) -> Vec<f64> {
+    let mut ends: Vec<f64> = vec![a];
+    ends.extend(breaks.iter().copied().filter(|t| *t > a + 1e-9 && *t < b - 1e-9));
+    ends.push(b);
+    let mut out = vec![a];
+    for w in ends.windows(2) {
+        for k in 1..=per {
+            out.push(w[0] + (w[1] - w[0]) * k as f64 / per as f64);
+        }
+    }
+    out
+}
+
+/// Sites split where they were found off: mid points of the marked intervals.
+fn refine(x: &[f64], bad: &[bool]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(2 * x.len());
+    for i in 0..x.len() - 1 {
+        out.push(x[i]);
+        if bad[i] {
+            out.push(0.5 * (x[i] + x[i + 1]));
+        }
+    }
+    out.push(x[x.len() - 1]);
+    out
+}
+
+fn start_sites(a: f64, b: f64, n: usize) -> Vec<f64> {
+    (0..=n).map(|k| a + (b - a) * k as f64 / n as f64).collect()
+}
+
+/// Fit `f` over [t0, t1] in its own parameter, through `start` and `end`. Returns the curve
+/// and the largest error found between the samples.
+pub fn fit_curve_in(f: &dyn Fn(f64) -> Vec3, t0: f64, t1: f64, breaks: &[f64], start: Vec3, end: Vec3, tol: f64) -> (SplineCurve, f64) {
+    const MAX: usize = 1025;
+    let mut ts = if breaks.is_empty() { start_sites(t0, t1, 8) } else { start_sites_with(t0, t1, breaks, DEG) };
     loop {
-        let (m, n) = (us.len(), vs.len());
-        let mut p = vec![Vec3::ZERO; m * n];
-        let mut pu = vec![Vec3::ZERO; m * n];
-        let mut pv = vec![Vec3::ZERO; m * n];
-        let mut puv = vec![Vec3::ZERO; m * n];
-        for i in 0..m {
-            for j in 0..n {
-                let (u, v) = (us[i], vs[j]);
-                p[i * n + j] = f(u, v);
-                pu[i * n + j] = (f(u + hu, v) - f(u - hu, v)) * (0.5 / hu);
-                pv[i * n + j] = (f(u, v + hv) - f(u, v - hv)) * (0.5 / hv);
-                puv[i * n + j] = (f(u + hu2, v + hv2) - f(u + hu2, v - hv2) - f(u - hu2, v + hv2) + f(u - hu2, v - hv2)) * (0.25 / (hu2 * hv2));
+        let m = ts.len();
+        let mut q: Vec<Vec3> = ts.iter().map(|&t| f(t)).collect();
+        q[0] = start;
+        q[m - 1] = end;
+        let ip = Interp::new(&ts, breaks);
+        let ctrl = ip.solve(&q);
+        let knots = ip.knots;
+        let eval = |t: f64| {
+            let (f0, b) = basis(&knots, m, t);
+            b.iter().enumerate().fold(Vec3::ZERO, |acc, (j, w)| acc + ctrl[f0 + j] * *w)
+        };
+        let mut bad = vec![false; m - 1];
+        let mut err: f64 = 0.0;
+        for i in 0..m - 1 {
+            for s in [0.25, 0.5, 0.75] {
+                let t = ts[i] + (ts[i + 1] - ts[i]) * s;
+                let e = eval(t).distance(f(t));
+                err = err.max(e);
+                bad[i] |= e > tol;
             }
         }
-        let eval = |i: usize, j: usize, s: f64, t: f64| -> Vec3 {
-            let du = us[i + 1] - us[i];
-            let dv = vs[j + 1] - vs[j];
-            let hs = [h00(s), h01(s)];
-            let gs = [h10(s) * du, h11(s) * du];
-            let ht = [h00(t), h01(t)];
-            let gt = [h10(t) * dv, h11(t) * dv];
+        if !bad.iter().any(|&b| b) || m >= MAX {
+            return (SplineCurve::new(DEG, knots, ctrl, Vec::new(), false, tol.max(err)), err);
+        }
+        ts = refine(&ts, &bad);
+    }
+}
+
+/// Fit `f` over [u0, u1] x [v0, v1] in its own parameters by a quintic tensor-product
+/// spline through samples. Returns the surface and the largest error found.
+pub fn fit_surface(f: &dyn Fn(f64, f64) -> Vec3, (u0, u1): (f64, f64), (v0, v1): (f64, f64), closed_u: bool, closed_v: bool, (bu, bv): (&[f64], &[f64]), tol: f64) -> (SplineSurface, f64) {
+    let mut us = if bu.is_empty() { start_sites(u0, u1, if closed_u { 12 } else { 6 }) } else { start_sites_with(u0, u1, bu, DEG) };
+    let mut vs = if bv.is_empty() { start_sites(v0, v1, if closed_v { 12 } else { 6 }) } else { start_sites_with(v0, v1, bv, DEG) };
+    // Sites allowed each way: room to refine every piece a few times.
+    let (max_u, max_v) = (129 + 4 * us.len(), 129 + 4 * vs.len());
+    loop {
+        let (m, n) = (us.len(), vs.len());
+        let q: Vec<Vec<Vec3>> = us.iter().map(|&u| vs.iter().map(|&v| f(u, v)).collect()).collect();
+        let (iu, iv) = (Interp::new(&us, bu), Interp::new(&vs, bv));
+        // Along u for each v site, then along v for each u control.
+        let cols: Vec<Vec<Vec3>> = (0..n).map(|j| iu.solve(&q.iter().map(|r| r[j]).collect::<Vec<_>>())).collect();
+        let ctrl: Vec<Vec<Vec3>> = (0..m).map(|i| iv.solve(&cols.iter().map(|c| c[i]).collect::<Vec<_>>())).collect();
+        let (ku, kv) = (&iu.knots, &iv.knots);
+        let eval = |u: f64, v: f64| {
+            let (fu, wus) = basis(ku, m, u);
+            let (fv, wvs) = basis(kv, n, v);
             let mut acc = Vec3::ZERO;
-            for a in 0..2 {
-                for c in 0..2 {
-                    let k = (i + a) * n + (j + c);
-                    acc += p[k] * (hs[a] * ht[c]) + pu[k] * (gs[a] * ht[c]) + pv[k] * (hs[a] * gt[c]) + puv[k] * (gs[a] * gt[c]);
+            for (a, wu) in wus.iter().enumerate() {
+                let row = &ctrl[fu + a];
+                for (c, wv) in wvs.iter().enumerate() {
+                    acc += row[fv + c] * (wu * wv);
                 }
             }
             acc
@@ -721,47 +800,51 @@ pub fn fit_surface(f: &dyn Fn(f64, f64) -> Vec3, (u0, u1): (f64, f64), (v0, v1):
             for j in 0..n - 1 {
                 let du = us[i + 1] - us[i];
                 let dv = vs[j + 1] - vs[j];
-                for (s, t, bu, bv) in [(0.5, 0.0, true, false), (0.0, 0.5, false, true), (0.5, 0.5, true, true), (0.25, 0.75, true, true), (0.75, 0.25, true, true)] {
-                    let e = eval(i, j, s, t).distance(f(us[i] + du * s, vs[j] + dv * t));
-                    err = err.max(e);
-                    if e > tol {
-                        bad_u[i] |= bu;
-                        bad_v[j] |= bv;
-                    }
+                // Errors along u (on the sites' lines), along v, and inside: an inside error
+                // goes to the direction whose lines are off too (both if neither is).
+                let e = |s: f64, t: f64| {
+                    let (u, v) = (us[i] + du * s, vs[j] + dv * t);
+                    eval(u, v).distance(f(u, v))
+                };
+                let eu = e(0.5, 0.0);
+                let ev = e(0.0, 0.5);
+                let ec = e(0.5, 0.5).max(e(0.25, 0.75)).max(e(0.75, 0.25));
+                err = err.max(eu).max(ev).max(ec);
+                bad_u[i] |= eu > tol;
+                bad_v[j] |= ev > tol;
+                if ec > tol {
+                    let (gu, gv) = (eu > tol / 8.0, ev > tol / 8.0);
+                    bad_u[i] |= gu || !gv;
+                    bad_v[j] |= gv || !gu;
                 }
             }
         }
-        let grow_u = bad_u.iter().any(|&b| b) && m < MAX;
-        let grow_v = bad_v.iter().any(|&b| b) && n < MAX;
+        // The last row and column of sites lie on the window's far edges.
+        for j in 0..n - 1 {
+            let v = 0.5 * (vs[j] + vs[j + 1]);
+            let e = eval(us[m - 1], v).distance(f(us[m - 1], v));
+            err = err.max(e);
+            bad_v[j] |= e > tol;
+        }
+        for i in 0..m - 1 {
+            let u = 0.5 * (us[i] + us[i + 1]);
+            let e = eval(u, vs[n - 1]).distance(f(u, vs[n - 1]));
+            err = err.max(e);
+            bad_u[i] |= e > tol;
+        }
+        let grow_u = bad_u.iter().any(|&b| b) && m < max_u;
+        let grow_v = bad_v.iter().any(|&b| b) && n < max_v;
         if !grow_u && !grow_v {
-            let (cu, ku) = hermite_layout(&us);
-            let (cv, kv) = hermite_layout(&vs);
-            let mut ctrl = Vec::with_capacity(cu.len() * cv.len());
-            for &(i, a) in &cu {
-                for &(j, c) in &cv {
-                    let k = i * n + j;
-                    ctrl.push(p[k] + pu[k] * a + pv[k] * c + puv[k] * (a * c));
-                }
-            }
-            let sp = SplineSurface::new(3, 3, ku, kv, cu.len(), cv.len(), ctrl, Vec::new(), closed_u, closed_v, tol.max(err));
+            let flat: Vec<Vec3> = ctrl.into_iter().flatten().collect();
+            let sp = SplineSurface::new(DEG, DEG, iu.knots, iv.knots, m, n, flat, Vec::new(), closed_u, closed_v, tol.max(err));
             return (sp, err);
         }
-        let refine = |x: &Vec<f64>, bad: &[bool], grow: bool| -> Vec<f64> {
-            if !grow {
-                return x.clone();
-            }
-            let mut out = Vec::with_capacity(2 * x.len());
-            for i in 0..x.len() - 1 {
-                out.push(x[i]);
-                if bad[i] {
-                    out.push(0.5 * (x[i] + x[i + 1]));
-                }
-            }
-            out.push(x[x.len() - 1]);
-            out
-        };
-        us = refine(&us, &bad_u, grow_u);
-        vs = refine(&vs, &bad_v, grow_v);
+        if grow_u {
+            us = refine(&us, &bad_u);
+        }
+        if grow_v {
+            vs = refine(&vs, &bad_v);
+        }
     }
 }
 
@@ -1082,10 +1165,10 @@ mod tests {
     }
 
     #[test]
-    fn hermite_surface_fits_a_sphere_patch() {
+    fn quintic_surface_fits_a_sphere_patch() {
         let s = Surface::Sphere { frame: Frame::WORLD, radius: 10.0 };
         let f = |u: f64, v: f64| s.eval(u, v);
-        let (sp, err) = fit_surface(&f, (0.2, 1.4), (-0.5, 0.7), false, false, 1e-7);
+        let (sp, err) = fit_surface(&f, (0.2, 1.4), (-0.5, 0.7), false, false, (&[], &[]), 1e-7);
         assert!(err <= 1e-7, "{err}");
         for (u, v) in [(0.3, 0.1), (1.0, -0.4), (0.77, 0.61)] {
             assert!(sp.eval(u, v).distance(s.eval(u, v)) < 2e-7);
