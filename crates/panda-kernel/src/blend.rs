@@ -145,7 +145,7 @@ pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size:
         }
         // A size that is too big where a smaller one fits stays as it is; one that fits nowhere
         // near such a corner is the corner's fault.
-        if e.message.contains("the largest") || e.hint.as_deref().is_some_and(|h| h.contains("the largest")) {
+        if e.message.contains("the largest") || e.hint.as_deref().is_some_and(|h| h.contains("the largest")) || round_too_big(&e) {
             return e;
         }
         // Failed where the outline turns a sharp corner between curved side faces: say so.
@@ -463,6 +463,48 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
     {
         return Ok(r);
     }
+    // A fillet likewise, where the walls stand square to the face: one rounded band
+    // (`outline_round`), each side's round meeting the next in the crease where their
+    // moved outlines meet. First where two curved walls meet at a sharp corner (a gear's
+    // flank and tip), which the edge-by-edge blend cannot end at; else where that fails.
+    // (Where the round does not fit the outline, that is the answer: the edges one by one
+    // fare no better.)
+    if kind == BlendKind::Fillet && !crate::rollball::g2() && crate::outline_bevel::curved_corner(b, edges) {
+        return match outline_round(b, edges, size, feature) {
+            Some(Ok(r)) => Ok(r),
+            Some(Err(e)) if round_too_big(&e) => Err(e),
+            _ => blend_edges(b, edges, kind, size, feature),
+        };
+    }
+    blend_edges(b, edges, kind, size, feature).or_else(|e| match kind {
+        BlendKind::Fillet if !crate::rollball::g2() => match outline_round(b, edges, size, feature) {
+            Some(Ok(r)) => Ok(r),
+            Some(Err(r)) if round_too_big(&r) => Err(r),
+            _ => Err(e),
+        },
+        _ => Err(e),
+    })
+}
+
+/// A round refused for its size (`outline_round`'s own refusal).
+fn round_too_big(e: &KernelError) -> bool {
+    e.message.contains("does not fit round this outline")
+}
+
+/// The fillet as one rounded band round a flat face's whole outline (`outline_round`), if
+/// it applies.
+fn outline_round(b: &Body, edges: &[EdgeId], size: f64, feature: &str) -> Option<Result<Body, KernelError>> {
+    let r = crate::outline_bevel::round(b, edges, size, feature)?;
+    if let Err(e) = &r
+        && std::env::var_os("PANDA_DEBUG_ROUND").is_some()
+    {
+        eprintln!("  outline round: {}", e.message);
+    }
+    Some(r)
+}
+
+/// `blend_kept` edge by edge (a chamfer's outline bevel aside).
+fn blend_edges(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: &str) -> Result<Body, KernelError> {
     // An edge that runs into the sharp crease where two earlier blends meet (the mitre of a
     // rounded outline): its round runs on through them (below), unless the edge is curved,
     // when the crease would stand proud at its end.

@@ -1021,6 +1021,7 @@ examples/pegboard_hook	examples/pegboard_hook.panda	example	board_t=6:3..7,hole_
 examples/perforated_plate	examples/perforated_plate.panda	example	-	valid	2200	
 examples/pressure_tube	examples/pressure_tube.panda	example	-	valid	1000	
 examples/rib_bracket	examples/rib_bracket.panda	example	leg=60:40..100,width=30:20..60,t=5:3..8	valid	1000	
+examples/rounded_gears	examples/rounded_gears.panda	example	-	valid	7900	
 examples/sensor_box	examples/sensor_box.panda	example	board_l=40:30..80,board_w=30:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1000	
 examples/shaft_bracket	examples/shaft_bracket.panda	example	shaft=8:5..12	valid	1000	
 examples/soap_dish	examples/soap_dish.panda	example	hole_d=7:4..10	valid	1400	

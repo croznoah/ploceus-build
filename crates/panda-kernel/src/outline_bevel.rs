@@ -278,8 +278,12 @@ pub(crate) fn offset_loop(segs: &[Seg], s: f64) -> Option<Vec<Seg>> {
 fn sharp_by_curved(b: &Body, f: FaceId, l: LoopId) -> bool {
     let cs = &b.loops[l.ix()].coedges;
     let n = cs.len();
-    (0..n).any(|k| {
-        let (ca, cb) = (cs[(k + n - 1) % n], cs[k]);
+    (0..n).any(|k| sharp_by_curved_at(b, f, cs[(k + n - 1) % n], cs[k]))
+}
+
+/// Is the corner between coedges `ca` and `cb` of `f`'s outline sharp, beside a curved wall?
+fn sharp_by_curved_at(b: &Body, f: FaceId, ca: CoedgeId, cb: CoedgeId) -> bool {
+    {
         let (ea, eb) = (b.coedges[ca.ix()].edge, b.coedges[cb.ix()].edge);
         let (Some(wa), Some(wb)) = (other_face(b, ea, f), other_face(b, eb, f)) else { return false };
         let curved = !matches!(b.surface_of(wa), Surface::Plane { .. }) || !matches!(b.surface_of(wb), Surface::Plane { .. });
@@ -295,6 +299,22 @@ fn sharp_by_curved(b: &Body, f: FaceId, l: LoopId) -> bool {
                 fs.contains(&wa) && fs.contains(&wb) && wa != wb && !crate::blend::edge_is_smooth(b, o)
             }
         })
+    }
+}
+
+/// Do `edges` take whole loops of a flat face, one of which turns a sharp corner between two
+/// curved walls (a gear's flank and tip)?
+pub fn curved_corner(b: &Body, edges: &[EdgeId]) -> bool {
+    let Some((f, loops)) = whole_loops(b, edges) else { return false };
+    loops.iter().any(|&l| {
+        let cs = &b.loops[l.ix()].coedges;
+        let n = cs.len();
+        (0..n).any(|k| {
+            let (ea, eb) = (b.coedges[cs[(k + n - 1) % n].ix()].edge, b.coedges[cs[k].ix()].edge);
+            let (Some(wa), Some(wb)) = (other_face(b, ea, f), other_face(b, eb, f)) else { return false };
+            let curved = |w: FaceId| !matches!(b.surface_of(w), Surface::Plane { .. });
+            wa != wb && curved(wa) && curved(wb) && sharp_by_curved_at(b, f, cs[(k + n - 1) % n], cs[k])
+        })
     })
 }
 
@@ -306,11 +326,23 @@ pub fn bevel(b: &Body, edges: &[EdgeId], size: f64, feature: &str) -> Option<Res
     if !loops.iter().any(|&l| sharp_by_curved(b, f, l)) {
         return None;
     }
-    Some(build(b, f, &loops, size, feature))
+    Some(build(b, f, &loops, size, feature, false))
 }
 
-fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str) -> Result<Body, KernelError> {
-    let refuse = |why: &str| KernelError::new(format!("a chamfer of {s} mm round this outline is not built: {why}"));
+/// The fillet of radius `r` round every loop of one flat face that `edges` take whole, where
+/// an outline turns a sharp corner beside a curved wall, the walls standing square to the
+/// face (`outline_round`): else None. Some(Err) where this way does not build.
+pub fn round(b: &Body, edges: &[EdgeId], r: f64, feature: &str) -> Option<Result<Body, KernelError>> {
+    let (f, loops) = whole_loops(b, edges)?;
+    if !loops.iter().any(|&l| sharp_by_curved(b, f, l)) {
+        return None;
+    }
+    Some(build(b, f, &loops, r, feature, true))
+}
+
+fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bool) -> Result<Body, KernelError> {
+    let what = if round { "fillet" } else { "chamfer" };
+    let refuse = |why: &str| KernelError::new(format!("a {what} of {s} mm round this outline is not built: {why}"));
     let Surface::Plane { frame: pf } = b.surface_of(f) else { return Err(refuse("its face is not flat")) };
     if loops.len() != b.faces[f.ix()].loops.len() {
         return Err(refuse("only some of the face's outlines are picked (pick them all: `edges(<face>, <feature>)`)"));
@@ -334,6 +366,19 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str) -> Result
             let uv = b.surface_of(w).project(p);
             if b.face_normal(w, uv.x, uv.y).dot(out_n).abs() > 0.5 {
                 return Err(refuse("a side wall leans too far from square to the face"));
+            }
+            // A round is built square to the face: its walls must stand exactly square over
+            // the radius (a helical gear's flanks lean).
+            if round {
+                for k in 0..=4 {
+                    let q = ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * k as f64 / 4.0);
+                    for depth in [0.0, 0.5 * s, s] {
+                        let uv = b.surface_of(w).project(q + fr.z * depth);
+                        if b.face_normal(w, uv.x, uv.y).dot(out_n).abs() > 1e-9 {
+                            return Err(refuse("a side wall leans from square to the face"));
+                        }
+                    }
+                }
             }
             walls.push(w);
         }
@@ -370,7 +415,10 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str) -> Result
         let n = cs.len();
         let tag = |k: usize| format!("bevel{}", index + k);
         let segs: Vec<Seg> = cs.iter().map(|&c| seg_of(b, c, &fr)).collect::<Option<_>>().ok_or_else(|| refuse("an edge of it is not a line or an arc in the face"))?;
-        let off = offset_loop(&segs, s).ok_or_else(|| refuse("the setback outline would cross itself or lose a side (a detail narrower than twice the size)"))?;
+        // (A round's band moves the sides itself, letting a side round away where its
+        // neighbours meet beyond it: `outline_round`.)
+        let off = if round { Some(Vec::new()) } else { offset_loop(&segs, s) };
+        let off = off.ok_or_else(|| refuse("the setback outline would cross itself or lose a side (a detail narrower than twice the size)"))?;
         let off: Vec<Seg> = off.into_iter().enumerate().map(|(k, g)| with_role(g, tag(k))).collect();
         // Where each corner's wall edge crosses the plane.
         let mut corner_at: Vec<Vec3> = Vec::with_capacity(n);
@@ -408,9 +456,19 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str) -> Result
         let mut at: Vec<Seg> = Vec::with_capacity(n);
         for k in 0..n {
             let (q0, q1) = (corner_at[k], corner_at[(k + 1) % n]);
+            // On this side's own wall (two sides between the same two corners, as round a D,
+            // are told apart by their middles).
+            let wall = other_face(b, b.coedges[cs[k].ix()].edge, f).map(|w| b.surface_of(w).clone());
             let found = on_cut.iter().find_map(|&e| {
                 let ed = &upper.edges[e.ix()];
                 let (a, z) = (upper.vertices[ed.start.ix()].point, upper.vertices[ed.end.ix()].point);
+                let m = ed.curve.eval(0.5 * (ed.t0 + ed.t1));
+                if wall.as_ref().is_some_and(|w| {
+                    let uv = w.project(m);
+                    w.eval(uv.x, uv.y).distance(m) > 1e-6
+                }) {
+                    return None;
+                }
                 if n == 1 {
                     return (ed.start == ed.end && a.distance(q0) < 1e-5).then_some((e, true));
                 }
@@ -436,7 +494,7 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str) -> Result
             walls_at.holes.push(ProfileLoop { segs: at });
         }
     }
-    if inner.outer.segs.is_empty() {
+    if walls_at.outer.segs.is_empty() {
         return Err(refuse("the face's outer outline is not picked"));
     }
     // The line the size in drafted out to the face at 45 degrees: planes and cones square to
@@ -444,9 +502,13 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str) -> Result
     // further where a corner's two sides set back by different spans). A loft where the
     // draft does not build.
     let dnames = crate::extrude::ExtrudeNames { feature, top: "bevel_top", bottom: "bevel_floor" };
-    let taper = match crate::draft::extrude_drafted(&fr, &walls_at, s, -1.0, s, &dnames) {
-        Ok(t) => t,
-        Err(_) => loft(&[(inner, fr), (walls_at, deep)], false, &SweepNames { feature, start: "bevel_floor", end: "bevel_top" })?,
+    let taper = if round {
+        crate::outline_round::round_band(&fr, &walls_at, s, &dnames)?
+    } else {
+        match crate::draft::extrude_drafted(&fr, &walls_at, s, -1.0, s, &dnames) {
+            Ok(t) => t,
+            Err(_) => loft(&[(inner, fr), (walls_at, deep)], false, &SweepNames { feature, start: "bevel_floor", end: "bevel_top" })?,
+        }
     };
     // The taper meets the part above only along the line the size in, which both have as
     // edges: its faces and the walls (and the cut) are not intersected.
@@ -492,7 +554,14 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str) -> Result
     // without a boolean where it matches edge for edge (far faster on a helical gear's
     // flanks), else by the boolean told what only touches.
     let top = (0..taper.faces.len()).map(|i| FaceId(i as u32)).find(|&g| taper.faces[g.ix()].tag.feature == feature && taper.faces[g.ix()].tag.role == "bevel_top");
-    let glued = top.and_then(|t| crate::glue::glue(&upper, cut_face, &taper, t).ok()).filter(|g| crate::validate::validate(g).problems.is_empty());
+    let glued = top.and_then(|t| crate::glue::glue(&upper, cut_face, &taper, t).ok());
+    // The band lies between the face and the cut, the part above it beyond the cut: they
+    // meet only on the cut, so for a round (whose band is built from the walls' own curves)
+    // the band is what is checked, not the whole part again.
+    let glued = glued.filter(|g| {
+        let v = if round && crate::check::check(g).is_valid() { crate::validate::validate(&taper) } else { crate::validate::validate(g) };
+        v.problems.is_empty()
+    });
     let mut out = match glued {
         Some(g) => g,
         None => crate::boolean::boolean_touching(&upper, &taper, BoolOp::Union, &touching)?,
