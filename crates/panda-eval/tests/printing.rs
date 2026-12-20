@@ -263,6 +263,10 @@ fn a_fit_hole_on_the_bed_is_flagged_and_its_chamfer_fix_clears_it() {
 #[test]
 fn a_lid_in_a_box_flares_into_it_and_a_chamfer_clears_it() {
     let src = "part box {\n  body = box(40, 40, h: 20)\n  cavity = cut pocket(inset: 2, depth: 18) on body.top\n}\npart lid {\n  plate = box(35.6, 35.6, h: 3) at {x: 0, y: 0, z: 18}\n}\n";
+    // Drawn in its assembled place with no word on how it prints: not judged.
+    assert!(!codes(&evaluate(src)).contains(&"W0655"));
+    let src = format!("printer {{ material: PLA }}\n{src}");
+    let src = src.as_str();
     let m = evaluate(src);
     let w = m.diags.iter().find(|d| d.code == "W0655").expect("W0655");
     assert!(w.message.contains("`box` is 0.2 mm beside it"), "{}", w.message);
@@ -353,4 +357,35 @@ fn the_print_analysis_is_quick_on_a_real_design() {
     }
     let ms = t.elapsed().as_secs_f64() * 1e3;
     assert!(ms < 400.0, "{ms} ms");
+}
+
+#[test]
+fn a_fit_hole_turned_by_auto_says_to_write_the_side() {
+    let src = "part tee print: auto {\n  stem = box(10, 10, h: 30)\n  arm = add box(40, 10, h: 5) on stem.top\n  pin = cut hole(d: 3, fit: snug) on arm.side(-y) at {x: 15} through\n}\n";
+    let m = evaluate(src);
+    let side = print(&m, "tee").side.clone();
+    assert!(side == "-y" || side == "+y", "{side}");
+    let w = m.diags.iter().find(|d| d.code == "W0657").expect("W0657");
+    assert!(w.message.contains("was sized lying level (as modelled)") && w.message.contains("where it prints upright"), "{}", w.message);
+    let fix = w.fix.clone().unwrap();
+    assert!(fix.contains(&format!("`part tee print: {side} {{`")), "{fix}");
+    let m = evaluate(&src.replace("print: auto", &format!("print: {side}")));
+    assert!(!codes(&m).contains(&"W0657"), "{:?}", m.diags);
+    assert!(summary(&m, "tee", "pin").contains("printed upright on the bed"), "{}", summary(&m, "tee", "pin"));
+}
+
+#[test]
+fn the_shaft_bracket_example_prints_clean() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let path = root.join("examples/shaft_bracket.panda");
+    let src = std::fs::read_to_string(&path).unwrap();
+    let m = panda_eval::evaluate_in(&src, path.parent());
+    assert!(m.diags.is_empty(), "{:?}", m.diags);
+    assert!(m.checks.iter().all(|c| c.pass == Some(true)), "{:?}", m.checks.iter().map(|c| &c.detail).collect::<Vec<_>>());
+    let pp = print(&m, "bracket");
+    assert_eq!(pp.side, "-x");
+    assert!(pp.strength.as_deref().unwrap().contains("along the layers"));
+    for f in panda_eval::finding::findings(&m, &src, "x.panda") {
+        assert!(panda_eval::codes::meaning(f.code).is_some() && !f.code.ends_with("999"), "{}: {}", f.code, f.message);
+    }
 }

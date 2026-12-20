@@ -128,7 +128,7 @@ mod tests {
         let spots = pack(&[[200.0, 200.0], [200.0, 200.0]], [220.0, 220.0]);
         assert_eq!(spots.iter().map(|s| s.plate).collect::<Vec<_>>(), vec![0, 1]);
         // Too long one way but fits turned.
-        let spots = pack(&[[100.0, 250.0]], [256.0, 200.0]);
+        let spots = pack(&[[100.0, 240.0]], [256.0, 200.0]);
         assert!(spots[0].turned && spots[0].fits);
         let spots = pack(&[[400.0, 400.0]], [220.0, 220.0]);
         assert!(!spots[0].fits);

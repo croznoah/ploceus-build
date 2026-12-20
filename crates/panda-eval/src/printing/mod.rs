@@ -6,9 +6,9 @@
 //! writes.
 //!
 //! Every part's pose is a note (N0600) and its mass a note (N0602). Printability problems are
-//! warnings (W0650–W0654) once the design says it is being printed: a `printer { }` block, or
-//! `print:` on the part; until then they are in the note. Elephant foot on a fit (W0655,
-//! W0656) is always a warning.
+//! warnings (W0650–W0655) once the design says it is being printed: a `printer { }` block, or
+//! `print:` on the part; until then they are in the note. A fit hole opening on the bed
+//! (W0656) is always a warning: a fit says the part is printed.
 
 pub mod analyse;
 pub mod fits;
@@ -295,7 +295,13 @@ fn note(pp: &PartPrint, p: &Printer) -> String {
     if pp.how != How::Auto
         && let Some((side, sup)) = better_side(pp)
     {
-        t += &format!("; lying on its {side} side it needs {} mm² (`print: {side}`, or `print: auto` to pick)", r1(sup));
+        // Said once when the strong way and the side with less support are the same.
+        let said = pp.strength.as_deref().is_some_and(|st| st.contains(&format!("(`print: {side}`)")));
+        if said {
+            t += &format!(", where it needs {} mm² of support", r1(sup));
+        } else {
+            t += &format!("; lying on its {side} side it needs {} mm² (`print: {side}`, or `print: auto` to pick)", r1(sup));
+        }
     }
     t
 }
@@ -379,7 +385,25 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 );
             }
         }
-        diags.extend(elephant_foot(ev, *i, pp, meshes, span, &p));
+        diags.extend(elephant_foot(ev, *i, pp, meshes, span, &p, strict));
+        // Fit holes in a part whose side is picked were sized lying as modelled: where the
+        // picked side turns a hole from upright to level (or back), it prints the wrong size.
+        if pp.how == How::Auto && pp.side != "-z" {
+            let pm = &ev.parts[*i];
+            let up = pp.rot().up();
+            for f in pm.features.iter().filter(|f| f.summary.contains(" fit on a d")) {
+                let Some(axis) = pm.feats.iter().find(|x| x.name == f.name).and_then(|x| x.instances.first()).map(|x| x.frame.z) else { continue };
+                let (was, now) = (axis.dot(Vec3::Z).abs() >= 0.9, axis.dot(up).abs() >= 0.9);
+                if was != now {
+                    let word = |u: bool| if u { "upright" } else { "lying level" };
+                    diags.push(
+                        Diag::warning("W0657", format!("fit hole `{}.{}` was sized {} (as modelled), but `print: auto` lays `{}` on its {} side, where it prints {}: it comes out the wrong size", pm.name, f.name, word(was), pm.name, pp.side, word(now)), span)
+                            .path(format!("{}.{}", pm.name, f.name))
+                            .fix(format!("write the side it picked, `part {} print: {} {{`, so the hole is sized for the way it prints", pm.name, pp.side)),
+                    );
+                }
+            }
+        }
     }
     ev.diags.extend(diags);
     // Mass and filament, all parts in one note.
@@ -426,7 +450,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
 
 /// W0655 and W0656: a sharp edge on the bed flares out by the first layer's squash (elephant
 /// foot); where it meets a fit (another part close beside it, or a fit hole) the fit binds.
-fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], span: Span, p: &Printer) -> Vec<Diag> {
+fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], span: Span, p: &Printer, strict: bool) -> Vec<Diag> {
     let mut out = Vec::new();
     let Some(prep) = prepared(&ev.parts[i]) else { return out };
     let m = &prep.mesh;
@@ -487,7 +511,11 @@ fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], spa
             );
         }
     }
-    // Another part close beside the bed outline.
+    // Another part close beside the bed outline: only once the design says how it prints (the
+    // side on the bed as modelled is a guess for a part drawn in its assembled place).
+    if !strict {
+        return out;
+    }
     let mut trees: Vec<(usize, crate::TriTree)> = Vec::new();
     for (j, mj) in meshes.iter().enumerate() {
         if j == i {
@@ -582,7 +610,7 @@ pub(crate) fn measure(name: &str, pm: &PartModel, loads: &[LoadCase]) -> Result<
 
 /// The words a printing measure's result adds.
 pub(crate) fn measure_note(name: &str, pm: &PartModel) -> String {
-    let Some(pp) = part_print(pm, &[], None) else { return String::new() };
+    let Some(pp) = part_print(pm, &loads(), None) else { return String::new() };
     match name {
         "overhang_area" => format!(" (lying on its {} side)", pp.side),
         _ => {

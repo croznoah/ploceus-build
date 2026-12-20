@@ -205,6 +205,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0654", "a part, lying the way it prints, stands on too small a foot for its height to stay stuck to the bed"),
     ("W0655", "a sharp bottom edge on the bed flares out in the first layer (elephant foot) beside another part: the fit binds"),
     ("W0656", "a fit hole opens on the bed, where the first layer squeezes into it (elephant foot)"),
+    ("W0657", "a fit hole in a part whose side is picked (`print: auto`) was sized for another way of lying: it prints the wrong size"),
     ("W0640", "load case `…` has loads but nothing holding the parts still, so deflection and stress cannot be worked out"),
     // Added with the stable-references work.
     ("E0650", "a fit that cannot be used: an unknown fit class, or a fit on a screw hole, head or flat"),

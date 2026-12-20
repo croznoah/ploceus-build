@@ -445,7 +445,7 @@ fn sample_points(region: &[usize], tris: &[[u32; 3]], q: &[Vec3], area: &[f64]) 
                 out.push(x + (y - x) * u + (z - x) * w);
             }
         }
-        if out.len() > 4000 {
+        if out.len() > 1500 {
             break;
         }
     }
