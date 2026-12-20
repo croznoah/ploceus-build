@@ -825,7 +825,8 @@ def cmd_status(full=None):
     pid = daemon_pid()
     cfp, tfps = current()
     fresh = is_current(state, cfp, tfps)
-    print(f"dev: {'watching (pid %d)' % pid if pid else 'not watching'}; {state.get('phase', 'never run')}; results {'current' if fresh else 'STALE (the tree changed since: dev wait)'}")
+    phase = state.get("phase", "never run") if pid or not state.get("phase", "idle").startswith(("building", "running")) else "idle (a run was cut off)"
+    print(f"dev: {'watching (pid %d)' % pid if pid else 'not watching'}; {phase}; results {'current' if fresh else 'STALE (the tree changed since: dev wait)'}")
     if not state.get("build"):
         print("no results yet: dev run, or dev watch then dev wait")
         return 1
