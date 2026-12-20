@@ -200,6 +200,10 @@ fn blends_that_cannot_be() {
     for c in ["G1", "G2"] {
         fails_with(&format!("part p {{\n  body = cylinder(d: 40, h: 70)\n  ball = add sphere(d: 16) at {{x: 18, y: 0, z: 40}}\n  s = blend ball to body 1 continuity: {c}\n}}\n"), "E0904", "turns back on itself");
     }
+    // A ball on a revolved spline whose crease crosses the smooth edge between the ball's
+    // pieces: said so, not 'use a smaller fillet'.
+    let vase = "revolve(polygon([0, 0], [15, 0], spline([22, 20], [18, 45], [10, 60]), [8, 75], [0, 75]))";
+    fails_with(&format!("part p {{\n  body = {vase}\n  ball = add sphere(d: 16) at {{x: 20, y: 0, z: 40}}\n  s = blend ball to body 2\n}}\n"), "E0904", "roll across the smooth edge");
 }
 
 #[test]

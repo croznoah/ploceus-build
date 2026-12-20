@@ -1629,6 +1629,30 @@ fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind:
                 let (sf, poly) = &polys[k];
                 if !point_on_face(sf, poly, p, 1e-6) {
                     let (fa, fb) = if k == 0 { (s.left, s.right) } else { (s.right, s.left) };
+                    // Past a smooth edge of the face onto the face it runs on into (a ball's
+                    // two halves): the blend would have to roll across it, which it does not
+                    // yet; a smaller size only helps if it keeps clear of that edge.
+                    let across = b.edges.iter().enumerate().find_map(|(i, _)| {
+                        let e = EdgeId(i as u32);
+                        let fs = b.edge_faces(e);
+                        if fs.len() != 2 || !fs.contains(&fa) || fs.contains(&fb) || !crate::blend::edge_is_smooth(b, e) {
+                            return None;
+                        }
+                        let g = if fs[0] == fa { fs[1] } else { fs[0] };
+                        on_face(b, g, p, 1e-6).then_some(g)
+                    });
+                    if let Some(g) = across {
+                        let (ta, tg) = (b.faces[fa.ix()].tag.to_string(), b.faces[g.ix()].tag.to_string());
+                        let seam = if ta == tg { format!("the smooth edge between the pieces of {ta}") } else { format!("the smooth edge between {ta} and {tg}") };
+                        return Err(KernelError::new(format!(
+                            "a {} along the edge between {} and {} is not built yet where it would roll across {seam}, near {}",
+                            kind_name(kind),
+                            b.faces[fa.ix()].tag,
+                            b.faces[fb.ix()].tag,
+                            show(p)
+                        ))
+                        .hint("a smaller size does not help where the crease itself crosses that edge; leave this edge sharp, or blend a shape whose face the crease stays on (a cylinder standing out of the body blends round its foot)"));
+                    }
                     return Err(KernelError::new(format!(
                         "a {} of {} mm does not fit on the edge between {} and {}: it would reach past the edge of {} near {}",
                         kind_name(kind),
