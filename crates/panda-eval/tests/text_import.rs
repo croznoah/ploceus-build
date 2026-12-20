@@ -218,3 +218,20 @@ fn imports_say_what_was_mended() {
     let f = part(&m, "plate").features.iter().find(|f| f.name == "body").unwrap();
     assert!(f.summary.contains("colour #cad1ee"), "{}", f.summary);
 }
+
+/// A plate whose hole has no seam edge (as Parasolid writes round faces) imports with its
+/// exact volume and the digest says a seam was added; a corner written 2 mm off its edges
+/// is refused (E0613), not mended into a wrong solid.
+#[test]
+fn seamless_faces_mend_and_big_gaps_refuse() {
+    let src = "part plate reference {\n  body = import(\"../dialects/plate_hole_noseam.step\")\n}\n";
+    let m = evaluate_in(src, Some(&occ()));
+    assert!(m.errors() == 0, "{}", rendered(&m, src));
+    close(volume(&m, "plate"), 20.0 * 20.0 * 5.0 - std::f64::consts::PI * 9.0 * 5.0, 1e-6);
+    let w = m.diags.iter().find(|d| d.code == "W0614").unwrap_or_else(|| panic!("no W0614: {}", rendered(&m, src)));
+    assert!(w.message.contains("given a straight seam") && w.fix.is_some(), "{w:?}");
+    let src = "part p reference {\n  body = import(\"../dialects/box_gap_2mm.step\")\n}\n";
+    let m = evaluate_in(src, Some(&occ()));
+    let d = m.diags.iter().find(|d| d.code == "E0613").unwrap_or_else(|| panic!("no E0613: {}", rendered(&m, src)));
+    assert!(d.message.contains("2.000 mm") && d.message.contains("gap the reader mends"), "{}", d.message);
+}

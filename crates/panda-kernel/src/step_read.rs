@@ -29,6 +29,9 @@ use crate::step_fit;
 const MAX_READ_DEG: usize = 25;
 /// How far a refitted spline may stray from the file's (mm).
 const FIT_TOL: f64 = 1e-6;
+/// The largest gap between an edge's curve and its vertices that is mended (mm): CAD
+/// exporters' own tolerances are far below this; a bigger gap is a broken file, refused.
+const MAX_GAP: f64 = 0.01;
 use crate::profile::{Profile, ProfileLoop, Seg};
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
@@ -307,6 +310,9 @@ struct Reader<'a, 'b> {
     /// and edges written twice, once for each face: (the edge used, the same way round).
     valias: HashMap<u32, u32>,
     ealias: HashMap<u32, (u32, bool)>,
+    /// Faces round a cylinder or cone with no seam edge (Parasolid writes them so): the
+    /// half-plane through the axis a seam is added along.
+    seams: HashMap<u32, Cut>,
 }
 
 /// A half-plane through a sphere's centre that a spherical face over a pole is split along.
@@ -331,7 +337,7 @@ struct Plan {
 
 impl<'a, 'b> Reader<'a, 'b> {
     fn new(e: &'b HashMap<u32, Ent<'a>>) -> Self {
-        Reader { e, len: 1.0, ang: 1.0, cache_s: HashMap::new(), heals: RefCell::new(Heals::default()), cuts: HashMap::new(), plans: HashMap::new(), valias: HashMap::new(), ealias: HashMap::new() }
+        Reader { e, len: 1.0, ang: 1.0, cache_s: HashMap::new(), heals: RefCell::new(Heals::default()), cuts: HashMap::new(), plans: HashMap::new(), valias: HashMap::new(), ealias: HashMap::new(), seams: HashMap::new() }
     }
     fn heal(&self, k: Kind, id: u32, v: f64) {
         self.heals.borrow_mut().add(k, id, v);
@@ -921,7 +927,7 @@ impl<'a, 'b> Reader<'a, 'b> {
         let up = up_g;
         let mut body = Body::default();
         let mut solids = 0;
-        let mut done: Vec<(u32, [i64; 6])> = Vec::new();
+        let mut done: Vec<(u32, [i64; 9])> = Vec::new();
         let mut any = false;
         for &rid in &ids {
             let Some((items, ctx)) = rep_items.get(&rid).cloned() else { continue };
@@ -938,8 +944,10 @@ impl<'a, 'b> Reader<'a, 'b> {
                 let found = self.solids_of(b)?;
                 let colour = self.colour_of(b, &colours);
                 for p in &places {
-                    // The same solid at the same spot through two routes: once.
-                    let key = (b, [p.origin.x, p.origin.y, p.origin.z, p.x.x, p.x.y, p.z.z].map(|x| (x * 1e6).round() as i64));
+                    // The same solid at the same spot, turned the same way, through two
+                    // routes: once. (The whole frame: two instances at one origin turned
+                    // differently are two solids.)
+                    let key = (b, [p.origin.x, p.origin.y, p.origin.z, p.x.x, p.x.y, p.x.z, p.z.x, p.z.y, p.z.z].map(|x| (x * 1e6).round() as i64));
                     if done.contains(&key) {
                         continue;
                     }
@@ -1161,7 +1169,9 @@ impl<'a, 'b> Reader<'a, 'b> {
                     out.push(b);
                 }
                 Err(_) => {
+                    // Left out, but said: geometry is not dropped silently.
                     *self.heals.borrow_mut() = saved;
+                    self.heal(Kind::OpenLeftOut, sid, 0.0);
                     open += 1;
                 }
             }
@@ -1455,6 +1465,10 @@ impl<'a, 'b> Reader<'a, 'b> {
             return Ok(None);
         }
         let sid = *b.surfs.entry(sid_step).or_insert_with(|| b.body.add_surface(surf.clone()));
+        if self.seams.contains_key(&fid) {
+            self.seam_face(b, shell, sid, &surf, fid, sense, &loops)?;
+            return Ok(None);
+        }
         // Edges, made the first time a loop uses them.
         let mut uv_loops: Vec<(Vec<(EdgeId, bool)>, bool)> = Vec::new();
         for (uses, outer) in &loops {
@@ -1496,8 +1510,103 @@ impl<'a, 'b> Reader<'a, 'b> {
                 }
                 Err(e)
             }
+            Err(e) if b.seamless && poly_loops.is_empty() => {
+                // A face round a cylinder or cone with no seam edge: plan where the seam
+                // goes, and build the solid again with its two boundaries cut there.
+                b.seamless = false;
+                if let Some(cut) = self.plan_seam(&surf, &loops) {
+                    for (k, (uses, _)) in loops.iter().enumerate() {
+                        for &(ec, _) in uses {
+                            self.cuts.entry(ec).or_default().push(Cut { face: fid, k, ..cut });
+                        }
+                    }
+                    self.seams.insert(fid, Cut { face: fid, ..cut });
+                    b.retry = true;
+                }
+                Err(e)
+            }
             r => r.map(|_| None),
         }
+    }
+
+    /// Where a seam goes on a face round a cylinder or cone that has none: a half-plane
+    /// through the axis that meets each of the face's two boundaries once, inside an edge.
+    /// None when the face is not two boundaries going round the axis.
+    fn plan_seam(&self, surf: &Surface, loops: &[(Vec<(u32, bool)>, bool)]) -> Option<Cut> {
+        let frame = match surf {
+            Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. } => *frame,
+            _ => return None,
+        };
+        if loops.len() != 2 {
+            return None;
+        }
+        let all: Vec<u32> = loops.iter().flat_map(|l| l.0.iter().map(|u| u.0)).collect();
+        if all.iter().any(|e| all.iter().filter(|x| *x == e).count() > 1) {
+            return None;
+        }
+        let geo: Vec<Vec<(Curve, f64, f64)>> = loops.iter().map(|(uses, _)| uses.iter().map(|&(ec, _)| self.edge_geom(ec).ok().map(|g| (g.0, g.1, g.2))).collect::<Option<Vec<_>>>()).collect::<Option<_>>()?;
+        let o = frame.origin;
+        let size = geo.iter().flatten().map(|(c, t0, _)| (c.eval(*t0) - o).length()).fold(1.0, f64::max);
+        'turn: for k0 in 0..24 {
+            let a = 0.17 + k0 as f64 * 0.261;
+            let dir = frame.x * a.cos() + frame.y * a.sin();
+            let n = frame.z.cross(dir);
+            for lp in &geo {
+                let mut count = 0;
+                for (c, t0, t1) in lp {
+                    for p in [c.eval(*t0), c.eval(*t1)] {
+                        if (p - o).dot(n).abs() < 1e-6 * size && (p - o).dot(dir) > 0.0 {
+                            continue 'turn;
+                        }
+                    }
+                    count += crossings(c, *t0, *t1, o, dir, n).len();
+                }
+                if count != 1 {
+                    continue 'turn;
+                }
+            }
+            return Some(Cut { face: 0, k: 0, o, dir, n });
+        }
+        None
+    }
+
+    /// A face round a cylinder or cone with no seam edge, built with a straight seam along
+    /// its surface from where its first boundary meets the planned half-plane to where its
+    /// second does: one loop, the first boundary, up the seam, the second, back down.
+    #[allow(clippy::too_many_arguments)]
+    fn seam_face(&mut self, b: &mut Builder, shell: ShellId, sid: SurfId, surf: &Surface, fid: u32, sense: bool, loops: &[(Vec<(u32, bool)>, bool)]) -> R<()> {
+        let fail = || KernelError::new(format!("face #{fid} goes round its {} with no seam edge, and Panda could not add one", surf.kind())).hint("split the face in the CAD program before exporting (a round face into two halves), or leave the part out");
+        let mut lps = Vec::new();
+        for (uses, _) in loops {
+            let mut lp = Vec::new();
+            for &(ec, orient) in uses {
+                lp.extend(self.edge_use(b, ec, orient)?);
+            }
+            lps.push(lp);
+        }
+        let start = |b: &Builder, (e, f): (EdgeId, bool)| {
+            let ed = &b.body.edges[e.ix()];
+            if f { ed.start } else { ed.end }
+        };
+        let mut ends = Vec::new();
+        for (k, lp) in lps.iter_mut().enumerate() {
+            let x = *b.split_verts.get(&(fid, k)).ok_or_else(fail)?;
+            let i = lp.iter().position(|c| start(b, *c) == x).ok_or_else(fail)?;
+            lp.rotate_left(i);
+            ends.push(x);
+        }
+        let (pa, pb) = (b.body.vertices[ends[0].ix()].point, b.body.vertices[ends[1].ix()].point);
+        let len = pa.distance(pb);
+        let dir = (pb - pa).try_normalized().ok_or_else(fail)?;
+        let seam = b.body.add_edge(Curve::Line { origin: pa, dir }, 0.0, len, ends[0], ends[1]);
+        let mut lp = lps[0].clone();
+        lp.push((seam, true));
+        lp.extend(lps[1].iter().copied());
+        lp.push((seam, false));
+        b.add_face(shell, sid, surf, sense, fid, vec![(lp, true)], &self.heals)?;
+        b.seamless = false;
+        self.heal(Kind::Seam, fid, 0.0);
+        Ok(())
     }
 
     /// The Panda edges a STEP edge use runs along, in the order the use runs.
@@ -1713,6 +1822,11 @@ impl<'a, 'b> Reader<'a, 'b> {
         // How far the curve's ends are from its vertices (as joined).
         let (qa, qz) = (b.body.vertices[va.ix()].point, b.body.vertices[vz.ix()].point);
         let gap = curve.eval(t0).distance(pa).max(curve.eval(t1).distance(pz)).max(curve.eval(t0).distance(qa)).max(curve.eval(t1).distance(qz));
+        if gap > MAX_GAP {
+            let at = if curve.eval(t0).distance(pa).max(curve.eval(t0).distance(qa)) >= curve.eval(t1).distance(pz).max(curve.eval(t1).distance(qz)) { a } else { z };
+            return Err(KernelError::new(format!("edge #{ec} in the STEP file ends {gap:.3} mm from its vertex #{at}: more than the {MAX_GAP} mm gap the reader mends"))
+                .hint("the file's edges do not meet at their corners; repair the part in its CAD program (or export it again with a finer tolerance)"));
+        }
         if gap > panda_geom::tol::LINEAR {
             self.heal(Kind::Tolerant, ec, gap);
         }
@@ -1989,6 +2103,8 @@ struct Builder {
     face_ids: Vec<u32>,
     /// A face just refused covers a pole of its sphere; build again (a split is planned).
     pole: bool,
+    /// A face just refused goes round a cylinder or cone with no seam edge.
+    seamless: bool,
     retry: bool,
     /// Split spherical faces: where each half-plane meets the boundary, the middle point,
     /// and the meridian edges from it.
@@ -2074,7 +2190,10 @@ impl Builder {
                     };
                     KernelError::new(format!("face #{fid} is {what}, which Panda cannot read yet")).hint("split such faces in the CAD program before exporting (a ball into halves split across their flat sides, or smaller), or leave the part out")
                 };
-                let Surface::Sphere { frame, radius } = *surf else { return Err(open()) };
+                let Surface::Sphere { frame, radius } = *surf else {
+                    self.seamless = matches!(surf, Surface::Cylinder { .. } | Surface::Cone { .. });
+                    return Err(open());
+                };
                 self.pole = true;
                 let mut dirs = Vec::new();
                 for (lp, _) in &loops {

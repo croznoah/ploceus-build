@@ -39,6 +39,11 @@ pub enum Kind {
     InsideOut,
     /// A closed shell of a surface model (SHELL_BASED_SURFACE_MODEL), read as a solid.
     SurfaceModel,
+    /// A face round a cylinder or cone with no seam edge (as Parasolid writes them), given a
+    /// straight seam.
+    Seam,
+    /// A shell of a surface model that does not close, left out: it is no solid.
+    OpenLeftOut,
 }
 
 impl Heals {
@@ -102,6 +107,8 @@ impl Heals {
                 Kind::LoopFlip => format!("{n} face boundar{} wound against {} face read the other way{at}", if n == 1 { "y" } else { "ies" }, if n == 1 { "its" } else { "their" }),
                 Kind::InsideOut => format!("{n} solid{s} written inside out turned the right way{at}"),
                 Kind::SurfaceModel => format!("{n} closed shell{s} of a surface model read as solid{s}{at}"),
+                Kind::Seam => format!("{n} round face{s} with no seam edge given a straight seam{at}"),
+                Kind::OpenLeftOut => format!("{n} open shell{s} of a surface model (surfaces, not a closed solid) left out{at}"),
             });
         }
         out
