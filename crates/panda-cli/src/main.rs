@@ -619,6 +619,7 @@ CHECKS & REQUIREMENTS
     const CLI: &str = "\
 CLI COMMANDS
   panda build <file.panda> [--look [out.png]] [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--json]
+               exports are validated: a part with a broken mesh or solid is left out (--allow-invalid writes it anyway)
   panda check <file.panda>
   panda render <file.panda> <out.png> [--style engineering|studio|silhouette]
                [--view iso|iso-back|front|back|left|right|top|bottom]  (comma-separated for up to 4)

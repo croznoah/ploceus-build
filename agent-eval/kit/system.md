@@ -48,7 +48,7 @@ Before finishing, resolve warnings and check that every requested interface has 
 
 **`0 errors, 0 warnings` and passing `check` lines do NOT mean the part works.** Stop and verify manually before replying.
 
-- **What Panda checks automatically:** closed valid solids, overlaps between modelled parts (`W0520`), walls `>= 0.8 mm` (and `min_wall`), screw-driver clearance, gravity/tipping on non-`fixed` reference parts, declared `assembly` joint sweeps, and your explicit `check` lines.
+- **What Panda checks automatically:** closed valid solids (no faces running through each other, no slivers: E0598/W0598 at the line that made them), overlaps between modelled parts (`W0520`), walls `>= 0.8 mm` (and `min_wall`), screw-driver clearance, gravity/tipping on non-`fixed` reference parts, declared `assembly` joint sweeps, and your explicit `check` lines.
 - **What Panda does NOT check:**
   - **Real attachment & load paths:** whether straps, zip ties, Velcro, clamps, or hooks actually capture solid plastic and hold onto the print. An open cutout across the underside of a saddle lets the strap slip off and pulls across a thin floor; model **closed loops, slots, tunnels, or sturdy retained bars** with thick walls in the direction of pull, and trace the strap path around solid material yourself.
   - **Usability & lead-ins:** sliding doors, lids, press-fits, and slots need rounded corners or lead-in chamfers where parts start together. Sharp 90° edges catch and bind even when nominal clearance passes `gap()`.
