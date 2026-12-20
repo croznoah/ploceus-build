@@ -30,7 +30,7 @@ pub enum BlendKind {
 }
 
 impl BlendKind {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             BlendKind::Fillet => "fillet",
             BlendKind::Chamfer => "chamfer",
@@ -104,7 +104,15 @@ pub fn blend(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: &s
 }
 
 /// As `blend`, with a size that may vary along each chain of edges (see `Size`).
+/// A result that could not be right (reaching outside the part, a new hole through it) is
+/// refused; where inside and outside edges meet at a corner, they are also tried in two
+/// passes (see `junction`).
 pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
+    crate::junction::guarded(b, edges, kind, size, feature)
+}
+
+/// `blend_sized` without the result checks.
+pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     let small = size.start.min(size.end);
     if !(small > tol::LINEAR) {
         return Err(KernelError::new(format!("{} size must be positive (got {} mm)", kind.name(), short(small))));
@@ -115,6 +123,14 @@ pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
     let kept = without_end_caps(b, edges);
     let edges: &[EdgeId] = &kept;
     let size = law_reach(b, edges, size, kind)?;
+    // Fillets on both long edges of a flat strip exactly twice their radius wide eat the
+    // whole face between them: that is the strip's full round.
+    if kind == BlendKind::Fillet
+        && !size.varies()
+        && let Some(out) = eaten_whole(b, edges, size.start, feature)
+    {
+        return Ok(out);
+    }
     blend_kept(b, edges, kind, size, feature).map_err(|e| {
         if std::env::var_os("PANDA_DEBUG_ROUND").is_some() {
             eprintln!("  blend raw err: {}", e.message);
@@ -161,6 +177,120 @@ pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
         }
         e
     })
+}
+
+/// Where `edges` include both long sides of a flat four-sided face exactly `r * 2` across
+/// (to 1e-6 mm), the face is rounded fully (`fullround`), and the rest of `edges` are rounded
+/// on the result: those that ran along an eaten face's ends become the arcs between its end
+/// faces and the round. None where there is no such face, or that way does not build (the
+/// ordinary blend then says why).
+fn eaten_whole(b: &Body, edges: &[EdgeId], r: f64, feature: &str) -> Option<Body> {
+    let mut faces: Vec<FaceId> = Vec::new();
+    let mut used: Vec<EdgeId> = Vec::new();
+    for &e in edges {
+        let Curve::Line { dir, .. } = b.edges[e.ix()].curve else { continue };
+        for f in b.edge_faces(e) {
+            if faces.contains(&f) || !matches!(b.surface_of(f), Surface::Plane { .. }) {
+                continue;
+            }
+            let own: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&x| b.edge_faces(x).contains(&f)).collect();
+            if own.len() != 4 || b.faces[f.ix()].loops.len() != 1 {
+                continue;
+            }
+            let ed = &b.edges[e.ix()];
+            let p = ed.curve.eval(ed.t0);
+            for &o in edges {
+                if o == e || !own.contains(&o) {
+                    continue;
+                }
+                let oe = &b.edges[o.ix()];
+                let Curve::Line { dir: od, .. } = oe.curve else { continue };
+                if dir.cross(od).length() > 1e-9 || [oe.start, oe.end].iter().any(|v| *v == ed.start || *v == ed.end) {
+                    continue;
+                }
+                let q = oe.curve.eval(oe.curve.project(p));
+                let w = p.distance(q);
+                // The narrower way across: the other two edges are at least as long.
+                let short = own.iter().filter(|x| **x != e && **x != o).all(|&x| {
+                    let xe = &b.edges[x.ix()];
+                    xe.curve.eval(xe.t0).distance(xe.curve.eval(xe.t1)) <= w + 1e-6
+                });
+                // Its ends stop on flat faces (a box's ends), so the round runs end to end; an
+                // end on an earlier round would leave a ledge where the full round stops.
+                let flat_ends = own.iter().filter(|x| **x != e && **x != o).all(|&x| {
+                    b.edge_faces(x).iter().filter(|&&g| g != f).all(|&g| matches!(b.surface_of(g), Surface::Plane { .. }))
+                });
+                if (w - 2.0 * r).abs() <= 1e-6 && short && flat_ends {
+                    faces.push(f);
+                    used.extend([e, o]);
+                }
+            }
+        }
+    }
+    if faces.is_empty() {
+        return None;
+    }
+    let (mid, _) = crate::fullround::full_round(b, &faces, feature).ok()?;
+    let eaten_tags: Vec<crate::topo::Tag> = faces.iter().map(|f| b.faces[f.ix()].tag.clone()).collect();
+    let rest: Vec<EdgeId> = edges.iter().copied().filter(|e| !used.contains(e)).collect();
+    if rest.is_empty() {
+        return Some(mid);
+    }
+    // Outside edges across an eaten face's ends meet the long rounds in a mitre, as they do
+    // on any wider strip (the rounds cross where the upright edges stay sharp): the full
+    // round, cut by the same part with only those end edges rounded. At w = 2r this is the
+    // limit of the mitred result, so the size does not jump as the strip narrows to 2r.
+    let (ends, rest): (Vec<EdgeId>, Vec<EdgeId>) =
+        rest.into_iter().partition(|&e| b.edge_faces(e).iter().any(|f| faces.contains(f)) && edge_is_sharp_outside(b, e));
+    let mid = if ends.is_empty() {
+        mid
+    } else {
+        let across = blend_sized(b, &ends, BlendKind::Fillet, Size::constant(r), feature).ok()?;
+        let out = boolean(&mid, &across, BoolOp::Intersect).ok()?;
+        // Each side rounds away material the other keeps (the full round keeps the corners
+        // the end rounds take, and the other way round), so the mitre is smaller than both.
+        // Where it is not (rounds tangent at a single point, as on a square post), the
+        // intersection was not resolved: refuse rather than return one of the two.
+        let (vm, va, vo) = (crate::mass::mass_props(&mid).volume, crate::mass::mass_props(&across).volume, crate::mass::mass_props(&out).volume);
+        if vo > vm.min(va) - 1e-6 * (1.0 + vm.abs()) {
+            return None;
+        }
+        out
+    };
+    if rest.is_empty() {
+        return Some(mid);
+    }
+    // Other edges across an eaten face's ends (inside corners): now between that end face
+    // and the round.
+    let mut next: Vec<EdgeId> = Vec::new();
+    let mut others: Vec<EdgeId> = Vec::new();
+    for &e in &rest {
+        let fs = b.edge_faces(e);
+        let eaten = fs.iter().any(|f| faces.contains(f));
+        if !eaten {
+            others.push(e);
+            continue;
+        }
+        let Some(&g) = fs.iter().find(|f| !faces.contains(f)) else { continue };
+        let gt = &b.faces[g.ix()].tag;
+        for x in (0..mid.edges.len() as u32).map(EdgeId) {
+            let xf = mid.edge_faces(x);
+            let on_g = xf.iter().any(|&h| mid.faces[h.ix()].tag == *gt || mid.faces[h.ix()].merged.contains(gt));
+            let on_round = xf.iter().any(|&h| mid.faces[h.ix()].tag.feature == feature && !eaten_tags.contains(&mid.faces[h.ix()].tag));
+            if on_g && on_round && !next.contains(&x) && !edge_is_smooth(&mid, x) {
+                next.push(x);
+            }
+        }
+    }
+    for x in follow(b, &others, &mid, feature) {
+        if !next.contains(&x) {
+            next.push(x);
+        }
+    }
+    if next.is_empty() {
+        return None;
+    }
+    blend_sized(&mid, &next, BlendKind::Fillet, Size::constant(r), feature).ok()
 }
 
 /// The point an error names, "near (x, y, z)".
@@ -389,7 +519,7 @@ fn corner_split(b: &Body, edges: &[EdgeId]) -> Option<(Vec<EdgeId>, Vec<EdgeId>)
 /// The edges of `new` (after a first blend pass) that carry on the `rest` of the selection
 /// from `old`: what is left of those edges, and the round corners the first pass made
 /// between two of them.
-fn follow(old: &Body, rest: &[EdgeId], new: &Body, feature: &str) -> Vec<EdgeId> {
+pub(crate) fn follow(old: &Body, rest: &[EdgeId], new: &Body, feature: &str) -> Vec<EdgeId> {
     let on_old = |p: Vec3| {
         rest.iter().any(|&e| {
             let ed = &old.edges[e.ix()];
@@ -988,6 +1118,17 @@ pub fn edge_is_smooth(b: &Body, e: EdgeId) -> bool {
     match sides(b, e, (ed.t0 + ed.t1) / 2.0) {
         Ok([s1, s2]) => s1.normal.dot(s2.normal) > 1.0 - 1e-6,
         Err(_) => true,
+    }
+}
+
+/// Is the edge a cusp: its two faces tangent back to back along it, with a gap between them
+/// that closes to nothing at the edge (a block standing on the flat where a round begins,
+/// overhanging the round)? No ball of any size touches both faces there.
+pub(crate) fn edge_is_cusp(b: &Body, e: EdgeId) -> bool {
+    let ed = &b.edges[e.ix()];
+    match sides(b, e, (ed.t0 + ed.t1) / 2.0) {
+        Ok([s1, s2]) => s1.normal.dot(s2.normal) < -1.0 + 1e-6,
+        Err(_) => false,
     }
 }
 

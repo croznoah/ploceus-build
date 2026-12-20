@@ -12,6 +12,7 @@ pub mod extrude;
 pub mod fit;
 pub mod font;
 pub mod fullround;
+mod junction;
 pub mod intersect;
 pub mod march;
 pub mod mass;

@@ -34,7 +34,7 @@ fn sample_loop_fine(l: &UvLoop, fine: usize) -> Vec<Vec2> {
 }
 
 pub fn face_loops(b: &Body, f: FaceId) -> Vec<UvLoop> {
-    b.faces[f.ix()]
+    let loops: Vec<UvLoop> = b.faces[f.ix()]
         .loops
         .iter()
         .map(|&l| {
@@ -46,6 +46,36 @@ pub fn face_loops(b: &Body, f: FaceId) -> Vec<UvLoop> {
                     (b.coedges[c.ix()].pcurve.clone(), t0, t1)
                 })
                 .collect()
+        })
+        .collect();
+    close_singular_gaps(loops, b.surface_of(f))
+}
+
+/// A loop that reaches a singular point of its surface (a cone's apex, where a whole row of
+/// (u, v) is one 3D point) is open in (u, v) there: it runs on from the point's other (u, v).
+/// For inside tests and polygons the gap is closed with the straight row between them, as a
+/// line piece with t over [0, 1]. Gaps elsewhere (a whole turn round a periodic surface) stay.
+pub fn close_singular_gaps(loops: Vec<UvLoop>, s: &Surface) -> Vec<UvLoop> {
+    loops
+        .into_iter()
+        .map(|l| {
+            let n = l.len();
+            let mut out = Vec::with_capacity(n + 1);
+            for k in 0..n {
+                let (pc, _, t1) = &l[k];
+                out.push(l[k].clone());
+                let end = pc.eval(*t1);
+                let (pn, s0, _) = &l[(k + 1) % n];
+                let start = pn.eval(*s0);
+                let gap = start - end;
+                if gap.length() > 1e-9 {
+                    let (su, sv) = s.derivs(end.x, end.y);
+                    if su.length() < 1e-9 || sv.length() < 1e-9 {
+                        out.push((PCurve::Line { origin: end, dir: gap }, 0.0, 1.0));
+                    }
+                }
+            }
+            out
         })
         .collect()
 }

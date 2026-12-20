@@ -12,8 +12,9 @@
 //!
 //! Segments lying on the axis sweep nothing. A segment may reach the axis at a right angle
 //! (a flat end) or as an arc centred on the axis (a dome: a sphere, set up so its poles stay
-//! off the face; a full turn is built as three sectors). A pointed tip (cone apex) is not
-//! built yet.
+//! off the face; a full turn is built as three sectors), or as a slanted line (a pointed
+//! tip: the cone's apex is a vertex of the face, whose loop is then open in (u, v) along the
+//! apex's row, a segment that maps to that single point).
 //! A full turn gives seamed faces; a partial turn adds flat caps named `start` and `end`.
 
 use crate::KernelError;
@@ -107,6 +108,19 @@ pub fn revolve(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveName
     let n = segs.len();
     let on_axis = |p: Vec2| p.x.abs() < T;
     let axis_seg = |s: &Seg| matches!(s, Seg::Line { a, b, .. } if on_axis(*a) && on_axis(*b));
+    // A cone's apex on the axis between two sides that leave it pinches the solid to a point.
+    let slanted_line = |s: &Seg| matches!(s, Seg::Line { a, b, .. } if (a.y - b.y).abs() >= T && (a.x - b.x).abs() >= T);
+    for k in 0..n {
+        let p = segs[k].start();
+        let (here, before) = (&segs[k], &segs[(k + n - 1) % n]);
+        if on_axis(p) && !axis_seg(here) && !axis_seg(before) && (slanted_line(here) || slanted_line(before)) {
+            return Err(KernelError::new(format!(
+                "the outline touches the axis at a single point (height {:.3}): the solid would pinch to a point there",
+                p.y
+            ))
+            .hint("run the outline along the axis between the two sides that meet it, or keep that corner off the axis (x > 0)"));
+        }
+    }
     let world = |p: Vec2, phi: f64| frame.origin + (frame.x * phi.cos() + frame.y * phi.sin()) * p.x + frame.z * p.y;
 
     let mut b = Body::default();
@@ -116,9 +130,13 @@ pub fn revolve(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveName
     let starts: Vec<Vec2> = segs.iter().map(|s| s.start()).collect();
     let mut v0: Vec<VertexId> = Vec::new();
     let mut v1: Vec<VertexId> = Vec::new();
-    for &p in &starts {
-        // On the axis in a full turn nothing uses the vertex: no circle, no meridian.
-        if full && on_axis(p) {
+    // A slanted line reaching the axis (a cone's apex) keeps its vertex there in a full turn:
+    // the seam meridian ends at it.
+    let slanted = |s: &Seg| matches!(s, Seg::Line { a, b, .. } if (a.y - b.y).abs() >= T && (a.x - b.x).abs() >= T);
+    for (k, &p) in starts.iter().enumerate() {
+        let apex = slanted(&segs[k]) || slanted(&segs[(k + n - 1) % n]);
+        // On the axis in a full turn nothing else uses the vertex: no circle, no meridian.
+        if full && on_axis(p) && !apex {
             v0.push(VertexId(u32::MAX));
             v1.push(VertexId(u32::MAX));
             continue;
@@ -368,10 +386,7 @@ fn surface_for(frame: &Frame, s: &Seg, angle: f64) -> Result<Surface, KernelErro
             } else if (a.x - b.x).abs() < T {
                 Surface::Cylinder { frame: *frame, radius: a.x }
             } else {
-                if a.x.abs() < T || b.x.abs() < T {
-                    return Err(KernelError::new("a slanted line that reaches the axis (a pointed tip) is not built yet")
-                        .hint("end the profile with a short flat at the tip, or a straight line square to the axis"));
-                }
+                // A slanted line may reach the axis: the apex is a vertex of the cone face.
                 let slope = (b.x - a.x) / (b.y - a.y); // d rho / d h
                 Surface::Cone { frame: *frame, radius: a.x - a.y * slope, half_angle: slope.atan() }
             }

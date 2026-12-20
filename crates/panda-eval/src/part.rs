@@ -1559,10 +1559,18 @@ impl Ev {
                 )))
             } else if e.message.contains("zero thickness") {
                 // Blends on both sides of a thin wall (or rib) meet in the middle.
-                let fix = format!(
+                let mut fix = format!(
                     "a wall or rib there is no more than twice the {kind} ({} mm) thick, so the {kind}s on its two sides meet: use a {kind} under half the wall's thickness, or {kind} only the outer edges",
                     trim(size_mm)
                 );
+                // The face they eat, rounded whole instead (tried: it builds).
+                if kind == "fillet"
+                    && let Some(sp) = e.spots.first()
+                    && let Ok((_, done)) = panda_kernel::full_round(body, &[sp.face], name)
+                    && let Some(r) = done.first()
+                {
+                    fix.push_str(&format!("; or round `{}` fully, side to side (radius {} mm): `{name} = fillet {} full`", sp.tag, trim(r.radius), sp.tag));
+                }
                 Fail::D(Diag::error("E0520", e.message, span).fix(fix))
             } else if let Some(other) = e.message.strip_prefix("could not rebuild face ").and_then(|r| r.split(['.', ':']).next()).filter(|f| !adjacent.contains(f) && *f != name) {
                 // The blend runs into another feature's face: say so, rather than "smaller".
@@ -3179,6 +3187,8 @@ fn turned(kind: &ShapeKind, cutting: bool, flip_revolve: bool, len: f64, span: S
         let n = pts.len();
         let segs = (0..n)
             .map(|i| Seg::Line { a: v2(pts[i].0, pts[i].1), b: v2(pts[(i + 1) % n].0, pts[(i + 1) % n].1), role: pts[i].2.to_string() })
+            // A pointed cone's tip has no flat: drop the zero-length side there.
+            .filter(|s| matches!(s, Seg::Line { a, b, .. } if a.distance(*b) > 1e-9))
             .collect();
         Profile { outer: ProfileLoop { segs }, holes: vec![] }
     };
@@ -3215,6 +3225,9 @@ fn turned(kind: &ShapeKind, cutting: bool, flip_revolve: bool, len: f64, span: S
         _ => {}
     }
     Ok(Some((match *kind {
+        ShapeKind::Cone { r0, .. } if cutting && r0 <= 0.0 => {
+            return Err(Fail::D(Diag::error("E0905", "a cone cut into a face needs an opening there: d1 (at the face) is 0", span).fix("give d1 the opening's diameter; d2 (the far end) may be 0 for a pointed pit")));
+        }
         ShapeKind::Cone { r0, r1 } if cutting => poly(&[(0.0, -len, "floor"), (r1, -len, "side"), (r0, 0.0, "rim"), (r0, MARGIN, "opening"), (0.0, MARGIN, "axis")]),
         ShapeKind::Cone { r0, r1 } => poly(&[(0.0, 0.0, "bottom"), (r0, 0.0, "side"), (r1, len, "top"), (0.0, len, "axis")]),
         ShapeKind::Hole { .. } if !cutting => {

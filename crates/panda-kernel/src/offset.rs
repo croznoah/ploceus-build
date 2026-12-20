@@ -415,7 +415,23 @@ pub fn shell(b: &Body, thickness: f64, open: &[FaceId], feature: &str) -> Result
         f.merged = also;
     }
     match boolean(b, &inner, BoolOp::Subtract) {
-        Ok(out) => Ok(out),
+        Ok(out) => {
+            // Never more than the part: an inside that crossed itself (walls thicker than a
+            // detail the shell did not see as thin) shows up as a result outside the part.
+            if let (Some((lo, hi)), Some((olo, ohi))) = (b.bounds(), out.bounds()) {
+                let past = (lo - olo).max(ohi - hi);
+                if past.x.max(past.y).max(past.z) > 1e-4 {
+                    let at = if (lo - olo).max(Vec3::ZERO).length() > (ohi - hi).max(Vec3::ZERO).length() { olo } else { ohi };
+                    return Err(KernelError::new(format!(
+                        "the walls ({} mm) are thicker than half of a wall of the part somewhere: its inside would cross itself (seen near {})",
+                        mm(thickness),
+                        show(at)
+                    ))
+                    .hint("make the walls thinner than half the thinnest wall, or shell first and cut the pockets and holes that come close to the outside after the shell"));
+                }
+            }
+            Ok(out)
+        }
         Err(bool_err) => {
             if filled.is_none() && sharp.is_none() && slim.is_none() && !open_now.is_empty()
                 && open_now.iter().all(|&f| matches!(base.surface_of(f), Surface::Plane { .. }) && base.faces[f.ix()].loops.len() == 1)
@@ -677,7 +693,12 @@ fn without_thin_parts(b: &Body, t: f64, open: &[FaceId]) -> Result<Option<Body>,
                             continue;
                         }
                         let Surface::Plane { frame: gf } = *b.surface_of(g) else {
-                            clipped = false;
+                            // A curved foot (a fin on a round side): keep it outside the
+                            // solid that face bounds.
+                            match clip_outside_face(&r, b, g) {
+                                Some(x) => r = x,
+                                None => clipped = false,
+                            }
                             continue;
                         };
                         let ng = b.face_normal(g, 0.0, 0.0);
@@ -736,6 +757,7 @@ fn without_thin_parts(b: &Body, t: f64, open: &[FaceId]) -> Result<Option<Body>,
         }
         parts.push(r);
     }
+    parts.extend(thin_round_webs(b, t, open));
     if parts.is_empty() {
         return Ok(None);
     }
@@ -754,6 +776,171 @@ fn without_thin_parts(b: &Body, t: f64, open: &[FaceId]) -> Result<Option<Body>,
         return Err(KernelError::new(format!("the part is thinner than two walls ({} mm) everywhere, so it has no inside to hollow", mm(2.0 * t))).hint("make the walls thinner than half the part's thickness"));
     }
     Ok(Some(out))
+}
+
+/// Webs thinner than two walls between round faces on parallel axes: between two holes or
+/// pockets (the material between them, inside the outline that wraps both), and between a
+/// hole and the round outside it is close to (the strip of material in front of the hole,
+/// out to the outside). Each is the body's material there, over the height both faces share.
+fn thin_round_webs(b: &Body, t: f64, open: &[FaceId]) -> Vec<Body> {
+    let cyls: Vec<(Frame, f64, bool, f64, f64)> = (0..b.faces.len() as u32)
+        .map(FaceId)
+        .filter(|f| !open.contains(f))
+        .filter_map(|f| {
+            let Surface::Cylinder { frame, radius } = *b.surface_of(f) else { return None };
+            let (mut z0, mut z1) = (f64::INFINITY, f64::NEG_INFINITY);
+            for &l in &b.faces[f.ix()].loops {
+                for &c in &b.loops[l.ix()].coedges {
+                    let ed = &b.edges[b.coedges[c.ix()].edge.ix()];
+                    for k in 0..=8 {
+                        let h = (ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * k as f64 / 8.0) - frame.origin).dot(frame.z);
+                        z0 = z0.min(h);
+                        z1 = z1.max(h);
+                    }
+                }
+            }
+            Some((frame, radius, b.faces[f.ix()].sense, z0, z1))
+        })
+        .collect();
+    let names = crate::extrude::ExtrudeNames::new("thin");
+    let mut out = Vec::new();
+    for i in 0..cyls.len() {
+        for j in 0..cyls.len() {
+            if i == j {
+                continue;
+            }
+            let (fa, ra, conv_a, a0, a1) = cyls[i];
+            let (fb, rb, conv_b, b0, b1) = cyls[j];
+            if fa.z.cross(fb.z).length() > 1e-9 {
+                continue;
+            }
+            // Heights along a's axis that both faces cover.
+            let off = (fb.origin - fa.origin).dot(fa.z);
+            let sgn = fa.z.dot(fb.z).signum();
+            let (bl, bh) = ((b0 * sgn + off).min(b1 * sgn + off), (b0 * sgn + off).max(b1 * sgn + off));
+            let (z0, z1) = (a0.max(bl), a1.min(bh));
+            if z1 - z0 < 1e-6 {
+                continue;
+            }
+            let q = fb.origin - fa.origin;
+            let cb = fa.x * q.dot(fa.x) + fa.y * q.dot(fa.y);
+            let dist = cb.length();
+            // The outline wrapping two circles (centres in a's plane), counter-clockwise: its
+            // sides touch both, so the hollow left beside it has no sharp horns.
+            let hull = |c1: Vec2, r1: f64, c2: Vec2, r2: f64| -> Option<crate::profile::Profile> {
+                use crate::profile::{Profile, ProfileLoop, Seg};
+                let d = c2 - c1;
+                let l = d.length();
+                if l <= (r1 - r2).abs() + 1e-6 {
+                    return None;
+                }
+                let e = d / l;
+                let n = v2(-e.y, e.x);
+                let k = (r1 - r2) / l;
+                let s = (1.0 - k * k).max(0.0).sqrt();
+                let (m, m2) = (e * k + n * s, e * k - n * s);
+                let ang = |v: Vec2| v.y.atan2(v.x);
+                let segs = vec![
+                    Seg::Line { a: c1 + m2 * r1, b: c2 + m2 * r2, role: "web".into() },
+                    Seg::Arc { c: c2, r: r2, a0: ang(m2), sweep: (ang(m) - ang(m2)).rem_euclid(TAU), role: "web".into() },
+                    Seg::Line { a: c2 + m * r2, b: c1 + m * r1, role: "web".into() },
+                    Seg::Arc { c: c1, r: r1, a0: ang(m), sweep: (ang(m2) - ang(m)).rem_euclid(TAU), role: "web".into() },
+                ];
+                Some(Profile { outer: ProfileLoop { segs }, holes: vec![] })
+            };
+            let c2 = v2(cb.dot(fa.x), cb.dot(fa.y));
+            let prof = match (conv_a, conv_b) {
+                // Two holes (each pair once): the material between them.
+                (false, false) if i < j => {
+                    let w = dist - ra - rb;
+                    if !(w > 1e-6 && w < 2.0 * t - 1e-9) {
+                        continue;
+                    }
+                    hull(v2(0.0, 0.0), ra, c2, rb)
+                }
+                // a the round outside, b a hole on the same axis: the whole ring between.
+                (true, false) if dist <= 1e-6 => {
+                    let w = ra - rb;
+                    if !(w > 1e-6 && w < 2.0 * t - 1e-9) {
+                        continue;
+                    }
+                    use crate::profile::{Profile, ProfileLoop, Seg};
+                    let circle = |r: f64, sweep: f64| ProfileLoop { segs: vec![Seg::Arc { c: v2(0.0, 0.0), r, a0: 0.0, sweep, role: "web".into() }] };
+                    Some(Profile { outer: circle(ra + 1.0, TAU), holes: vec![circle(rb, -TAU)] })
+                }
+                // a the round outside, b a hole inside it near its wall: the strip of
+                // material in front of the hole, out past the outside.
+                (true, false) => {
+                    let w = ra - dist - rb;
+                    if !(dist > 1e-6 && w > 1e-6 && w < 2.0 * t - 1e-9) {
+                        continue;
+                    }
+                    let u = c2 / dist;
+                    hull(c2, rb, c2 + u * (ra - dist + rb + 1.0), rb)
+                }
+                _ => continue,
+            };
+            let Some(prof) = prof else { continue };
+            let fr = Frame { origin: fa.origin + fa.z * z0, ..fa };
+            let region = crate::extrude::extrude(&fr, &prof, z1 - z0, &names).ok();
+            let Some(region) = region else { continue };
+            let Ok(r) = boolean(&region, b, BoolOp::Intersect) else { continue };
+            if crate::mass::mass_props(&r).volume > 1e-9 {
+                out.push(r);
+            }
+        }
+    }
+    out
+}
+
+/// `r` without what lies on the material side of curved face `g` of `b` (a cylinder, cone or
+/// sphere, taken whole): the part of a fin standing out of that face. None where the face is
+/// of another kind or the boolean fails.
+fn clip_outside_face(r: &Body, b: &Body, g: FaceId) -> Option<Body> {
+    use crate::profile::{Profile, ProfileLoop, Seg};
+    let (lo, hi) = r.bounds()?;
+    let (blo, bhi) = b.bounds()?;
+    let big = 2.0 * ((hi - lo).length() + (bhi - blo).length()) + 10.0;
+    let mid = (lo + hi) * 0.5;
+    let names = crate::revolve::RevolveNames::new("thin");
+    let line_profile = |pts: &[(f64, f64)]| {
+        let n = pts.len();
+        Profile { outer: ProfileLoop { segs: (0..n).map(|i| Seg::Line { a: v2(pts[i].0, pts[i].1), b: v2(pts[(i + 1) % n].0, pts[(i + 1) % n].1), role: "s".into() }).collect() }, holes: vec![] }
+    };
+    let solid = match *b.surface_of(g) {
+        Surface::Cylinder { frame, radius } => {
+            let h = (mid - frame.origin).dot(frame.z);
+            let fr = Frame { origin: frame.origin + frame.z * (h - big), ..frame };
+            crate::extrude::extrude(&fr, &crate::profile::Profile::circle(radius, "side"), 2.0 * big, &crate::extrude::ExtrudeNames::new("thin")).ok()?
+        }
+        Surface::Sphere { frame, radius } => {
+            let arc = Seg::Arc { c: v2(0.0, 0.0), r: radius, a0: -PI / 2.0, sweep: PI, role: "s".into() };
+            let axis = Seg::Line { a: v2(0.0, radius), b: v2(0.0, -radius), role: "a".into() };
+            crate::revolve::revolve(&frame, &Profile { outer: ProfileLoop { segs: vec![arc, axis] }, holes: vec![] }, TAU, &names).ok()?
+        }
+        Surface::Cone { frame, radius, half_angle } => {
+            // From the apex (radius 0) to far past the fin, on the side the face is on.
+            let t = half_angle.tan();
+            if t.abs() < 1e-9 {
+                return None;
+            }
+            let h_apex = -radius / t;
+            let h = (mid - frame.origin).dot(frame.z);
+            let far = if h > h_apex { h + big } else { h - big };
+            let r_far = (radius + far * t).abs();
+            let prof = line_profile(&[(0.0, h_apex), (r_far, far), (0.0, far)]);
+            crate::revolve::revolve(&frame, &prof, TAU, &names).ok()?
+        }
+        _ => return None,
+    };
+    // The face's material is inside the solid where its outward normal points out of it.
+    let convex = b.faces[g.ix()].sense;
+    let op = if convex { BoolOp::Subtract } else { BoolOp::Intersect };
+    match boolean(r, &solid, op) {
+        Ok(x) => Some(x),
+        Err(e) if e.message == "the result is empty" => None,
+        Err(_) => None,
+    }
 }
 
 /// A point on face `f`'s boundary (the middle of its first edge): where to point at it.
@@ -1710,7 +1897,15 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
             return co.pcurve.eval(t);
         }
         let tc = t.clamp(ed.t0, ed.t1);
-        foot(b.surface_of(face_of(c)), ed.curve.eval(t), co.pcurve.eval(tc), 0.3)
+        // Start from the pcurve carried on straight past its end (exact along a line of
+        // constant u or v): projecting from the end itself can run off to another part of
+        // a strongly curved spline face. Keep whichever lies nearer the curve.
+        let s = b.surface_of(face_of(c));
+        let p = ed.curve.eval(t);
+        let (e, d) = co.pcurve.eval_deriv(tc);
+        let straight = e + d * (t - tc);
+        let projected = foot(s, p, straight, 0.3);
+        if s.eval(projected.x, projected.y).distance(p) <= s.eval(straight.x, straight.y).distance(p) { projected } else { straight }
     };
     // The outward normal of coedge c's old face at the edge's t.
     let normal_on = |c: crate::topo::CoedgeId, t: f64| -> Vec3 {
@@ -1789,6 +1984,7 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
     // Vertices: where a smooth edge's offset meets the other faces there, else where all
     // the moved faces meet.
     let mut vparam: std::collections::HashMap<(usize, usize), f64> = std::collections::HashMap::new();
+    let mut splits: Vec<CornerSplit> = Vec::new();
     for (v, vx) in b.vertices.iter().enumerate() {
         let es = &vert_edges[v];
         if es.is_empty() {
@@ -1802,6 +1998,14 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
                     fs.push((f, b.coedges[c.ix()].pcurve.eval(t_at(e, v))));
                 }
             }
+        }
+        // Two pairs of faces that are each tangent along an edge, meeting at a sharp corner
+        // (an added shape standing on a face of the same outline): once moved, the two smooth
+        // edges cross the other pair's faces at two points, not one, and a short new edge
+        // joins them.
+        if let Some(sp) = split_corner(b, &moved, &smooth, &smooth_curve, &smap, &uses, es, v) {
+            splits.push(sp);
+            continue;
         }
         let mut done = false;
         for &e in es {
@@ -1873,16 +2077,40 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
         nb.vertices[v].tol = nb.vertices[v].tol.max(4.0 * w);
     }
 
+    // Split corners: the old vertex stays at the first point, a new one at the second, and the
+    // edges that end at the second are moved onto it.
+    for sp in &splits {
+        nb.vertices[sp.v].point = sp.p1;
+        let v2 = nb.add_vertex(sp.p2);
+        for &(e, s_new) in &sp.at1 {
+            if let Some(s_new) = s_new {
+                vparam.insert((e, sp.v), s_new);
+            }
+        }
+        for &(e, s_new) in &sp.at2 {
+            let ne = &mut nb.edges[e];
+            if ne.start.ix() == sp.v {
+                ne.start = v2;
+            }
+            if ne.end.ix() == sp.v {
+                ne.end = v2;
+            }
+            if let Some(s_new) = s_new {
+                vparam.insert((e, sp.v), s_new);
+            }
+        }
+    }
     // Edges.
     for (e, ed) in b.edges.iter().enumerate() {
-        let (ps, pe) = (nb.vertices[ed.start.ix()].point, nb.vertices[ed.end.ix()].point);
+        let (ps, pe) = (nb.vertices[nb.edges[e].start.ix()].point, nb.vertices[nb.edges[e].end.ix()].point);
         let closed = ed.start == ed.end;
         if let Some((ref c, _, _)) = smooth_curve[e] {
             let near = |v: usize, t: f64| -> f64 {
                 match vparam.get(&(e, v)) {
                     Some(s) => *s,
                     None => {
-                        let p = nb.vertices[v].point;
+                        let nv = if v == ed.start.ix() { nb.edges[e].start } else { nb.edges[e].end };
+                        let p = nb.vertices[nv.ix()].point;
                         foot_on_curve(c, p, s_of(e, t), 0.25 * (ed.t1 - ed.t0))
                     }
                 }
@@ -2027,6 +2255,77 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
         nb.coedges[c].pcurve = pc.ok_or_else(|| refuse(format!("edge {} leaves face {}", co.edge.0, b.faces[face.ix()].tag)))?;
     }
 
+    // The short edges that join split corners, between the two faces that did not meet there.
+    for sp in &splits {
+        let v1 = crate::topo::VertexId(sp.v as u32);
+        let v2 = crate::topo::VertexId(
+            nb.vertices.iter().enumerate().rev().find(|(_, x)| x.point == sp.p2).map(|(i, _)| i as u32).expect("added above"),
+        );
+        let (fa, fb) = sp.joins;
+        let (sa, sb) = (&moved[fa.ix()], &moved[fb.ix()]);
+        let len = sp.p1.distance(sp.p2);
+        let dir = (sp.p2 - sp.p1) * (1.0 / len);
+        let hints = |f: FaceId| -> Vec2 {
+            let c = b.loops.iter().flat_map(|l| l.coedges.iter()).find(|&&c| face_of(c) == f && {
+                let ed = &b.edges[b.coedges[c.ix()].edge.ix()];
+                ed.start.ix() == sp.v || ed.end.ix() == sp.v
+            });
+            match c {
+                Some(&c) => {
+                    let ed = &b.edges[b.coedges[c.ix()].edge.ix()];
+                    b.coedges[c.ix()].pcurve.eval(if ed.start.ix() == sp.v { ed.t0 } else { ed.t1 })
+                }
+                None => Vec2::default(),
+            }
+        };
+        let (ha, hb) = (hints(fa), hints(fb));
+        let g = |t: f64| -> Option<Vec3> {
+            let q = sp.p1 + dir * t;
+            let mut ss = [(sa, foot(sa, q, ha, 0.3)), (sb, foot(sb, q, hb, 0.3))];
+            settle_near(q, &mut ss, &[(dir, q)]).map(|x| x.0)
+        };
+        let curve = if len < 1e-3 {
+            Curve::line_through(sp.p1, sp.p2)
+        } else {
+            let mut c = fit_curve5(&g, 0.0, len, &[], false, EDGE_TOL).ok_or_else(|| refuse(format!("the faces at the corner {} no longer meet once moved", show(sp.old))))?;
+            c.tol = c.tol.max(EDGE_TOL);
+            Curve::Spline(Arc::new(c))
+        };
+        let (t0, t1) = if matches!(curve, Curve::Line { .. }) { (0.0, len) } else { (0.0, len) };
+        let e = nb.add_edge(curve.clone(), t0, t1, v1, v2);
+        nb.edges[e.ix()].tol = nb.edges[e.ix()].tol.max(2.0 * curve.eval(t1).distance(sp.p2)).max(1e-6);
+        // Into each face's loop, between the two edges that meet at the corner there.
+        for (f, h) in [(fa, ha), (fb, hb)] {
+            let li = nb.faces[f.ix()].loops.iter().copied().find(|&l| {
+                nb.loops[l.ix()].coedges.iter().any(|&c| {
+                    let ed = &nb.edges[nb.coedges[c.ix()].edge.ix()];
+                    [ed.start, ed.end].contains(&v1) || [ed.start, ed.end].contains(&v2)
+                })
+            });
+            let Some(li) = li else { return Err(refuse(format!("the faces at the corner {} no longer meet once moved", show(sp.old)))) };
+            let cs = nb.loops[li.ix()].coedges.clone();
+            let n = cs.len();
+            let mut at = None;
+            for k in 0..n {
+                let end = nb.coedge_end(cs[k]);
+                let start = nb.coedge_start(cs[(k + 1) % n]);
+                if end != start && ((end == v1 && start == v2) || (end == v2 && start == v1)) {
+                    at = Some((k, end == v1));
+                }
+            }
+            let Some((k, fwd)) = at else { return Err(refuse(format!("the faces at the corner {} no longer meet once moved", show(sp.old)))) };
+            let s = moved[f.ix()].clone();
+            let tm = 0.5 * (t0 + t1);
+            let hint = foot(&s, curve.eval(tm), h, 0.3);
+            let pc = pcurve_for(&curve, &s, tm, hint)
+                .or_else(|| crate::march::pcurve_projected(&curve, &s, tm, hint))
+                .ok_or_else(|| refuse(format!("the faces at the corner {} no longer meet once moved", show(sp.old))))?;
+            nb.coedges.push(crate::topo::Coedge { edge: e, forward: fwd, pcurve: pc, loop_: li });
+            let id = crate::topo::CoedgeId(nb.coedges.len() as u32 - 1);
+            nb.loops[li.ix()].coedges.insert(k + 1, id);
+        }
+    }
+
     let r = check(&nb);
     if !r.is_valid() {
         if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
@@ -2035,6 +2334,145 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
         return Err(refuse("a face turns inside out or vanishes".into()));
     }
     Ok(nb)
+}
+
+/// A corner that splits in two once its faces move: see `split_corner`.
+struct CornerSplit {
+    /// The old vertex, kept at `p1`; a new one goes at `p2`.
+    v: usize,
+    old: Vec3,
+    p1: Vec3,
+    p2: Vec3,
+    /// Edges staying at p1 and moved to p2, with their smooth offset curve's parameter there.
+    at1: Vec<(usize, Option<f64>)>,
+    at2: Vec<(usize, Option<f64>)>,
+    /// The two faces the new edge runs between.
+    joins: (FaceId, FaceId),
+}
+
+/// At a vertex with four edges, two smooth (faces F1|F2 and F3|F4 tangent) and two sharp (A:
+/// F1|F4, B: F2|F3), the moved faces do not meet at one point: the moved smooth edge S1 meets
+/// the moved F3 or F4, and S2 meets F1 or F2, at two different points. A short edge joins
+/// them, between F1 and F3 (S1 then ends on F3 and S2 on F1) or between F2 and F4. The side
+/// is the one the points themselves are on: going from S1's point to S2's point must lead
+/// into F1 (away from F2) for the F1|F3 edge.
+#[allow(clippy::too_many_arguments)]
+fn split_corner(
+    b: &Body,
+    moved: &[Surface],
+    smooth: &[bool],
+    smooth_curve: &[Option<(Curve, f64, f64)>],
+    smap: &[(f64, f64)],
+    uses: &[Vec<crate::topo::CoedgeId>],
+    es: &[EdgeId],
+    v: usize,
+) -> Option<CornerSplit> {
+    if es.len() != 4 {
+        return None;
+    }
+    let face_of = |c: crate::topo::CoedgeId| b.face_of_coedge(c);
+    let faces = |e: EdgeId| (face_of(uses[e.ix()][0]), face_of(uses[e.ix()][1]));
+    let sm: Vec<EdgeId> = es.iter().copied().filter(|e| smooth[e.ix()]).collect();
+    let sh: Vec<EdgeId> = es.iter().copied().filter(|e| !smooth[e.ix()]).collect();
+    if sm.len() != 2 || sh.len() != 2 || es.iter().any(|e| b.edges[e.ix()].start == b.edges[e.ix()].end) {
+        return None;
+    }
+    let (s1, s2) = (sm[0], sm[1]);
+    let (p, q) = (faces(s1), faces(s2));
+    let all = [p.0, p.1, q.0, q.1];
+    if (0..4).any(|i| (i + 1..4).any(|j| all[i] == all[j])) {
+        return None;
+    }
+    // A joins F1 (of S1) and F4 (of S2); B joins F2 and F3.
+    let pair_of = |e: EdgeId| -> Option<(FaceId, FaceId)> {
+        let (x, y) = faces(e);
+        if (x == p.0 || x == p.1) && (y == q.0 || y == q.1) {
+            Some((x, y))
+        } else if (y == p.0 || y == p.1) && (x == q.0 || x == q.1) {
+            Some((y, x))
+        } else {
+            None
+        }
+    };
+    let (a, bb) = (sh[0], sh[1]);
+    let (f1, f4) = pair_of(a)?;
+    let (f2, f3) = pair_of(bb)?;
+    if f1 == f2 || f3 == f4 {
+        return None;
+    }
+    let t_at = |e: EdgeId| {
+        let ed = &b.edges[e.ix()];
+        if ed.start.ix() == v { ed.t0 } else { ed.t1 }
+    };
+    let s_of = |e: EdgeId, t: f64| smap[e.ix()].0 + smap[e.ix()].1 * t;
+    let uv_at = |f: FaceId, e: EdgeId| -> Option<Vec2> {
+        uses[e.ix()].iter().find(|&&c| face_of(c) == f).map(|&c| b.coedges[c.ix()].pcurve.eval(t_at(e)))
+    };
+    // Where smooth edge e's moved curve crosses moved face f.
+    let cross = |e: EdgeId, f: FaceId, hint_e: EdgeId| -> Option<(f64, Vec3)> {
+        let (c, c0, c1) = smooth_curve[e.ix()].as_ref()?;
+        let os = &moved[f.ix()];
+        let mut uv = uv_at(f, hint_e)?;
+        let r = |s: f64, uv: &mut Vec2| -> f64 {
+            let p = c.eval(s);
+            *uv = foot(os, p, *uv, 0.3);
+            os.normal(uv.x, uv.y).dot(p - os.eval(uv.x, uv.y))
+        };
+        let mut s = s_of(e, t_at(e));
+        let h = 1e-7 * (c1 - c0).max(1e-9);
+        for _ in 0..60 {
+            let f0 = r(s, &mut uv);
+            if f0.abs() < 1e-12 {
+                return Some((s, c.eval(s)));
+            }
+            let mut uv2 = uv;
+            let df = (r(s + h, &mut uv2) - f0) / h;
+            if df.abs() < 1e-300 {
+                return None;
+            }
+            let step = (-f0 / df).clamp(-(c1 - c0) * 0.25, (c1 - c0) * 0.25);
+            s = (s + step).clamp(*c0, *c1);
+            if step.abs() < 1e-15 * (1.0 + s.abs()) {
+                break;
+            }
+        }
+        let mut uv3 = uv;
+        (r(s, &mut uv3).abs() < 1e-9).then(|| (s, c.eval(s)))
+    };
+    // Into F1 from S1, at the old corner: along A, square to S1.
+    let pt = b.vertices[v].point;
+    let along = |e: EdgeId| -> Vec3 {
+        let ed = &b.edges[e.ix()];
+        let t = t_at(e);
+        let d = ed.curve.deriv(t).normalized();
+        if ed.start.ix() == v { d } else { -d }
+    };
+    let ts1 = along(s1);
+    let da = along(a);
+    let w1 = (da - ts1 * da.dot(ts1)).try_normalized()?;
+    let _ = pt;
+    // S1 on F3 and S2 on F1 (new edge F1|F3), or S1 on F4 and S2 on F2 (new edge F2|F4).
+    let x = (|| {
+        let (r1, p1) = cross(s1, f3, bb)?;
+        let (r2, p2) = cross(s2, f1, a)?;
+        ((p2 - p1).dot(w1) > 0.0).then_some((r1, p1, r2, p2))
+    })();
+    let y = (|| {
+        let (r1, p1) = cross(s1, f4, a)?;
+        let (r2, p2) = cross(s2, f2, bb)?;
+        ((p2 - p1).dot(w1) < 0.0).then_some((r1, p1, r2, p2))
+    })();
+    let (r1, p1, r2, p2, joins, at1, at2) = match (x, y) {
+        (Some((r1, p1, r2, p2)), None) => (r1, p1, r2, p2, (f1, f3), vec![(s1.ix(), Some(r1)), (bb.ix(), None)], vec![(s2.ix(), Some(r2)), (a.ix(), None)]),
+        (None, Some((r1, p1, r2, p2))) => (r1, p1, r2, p2, (f2, f4), vec![(s1.ix(), Some(r1)), (a.ix(), None)], vec![(s2.ix(), Some(r2)), (bb.ix(), None)]),
+        _ => return None,
+    };
+    let _ = (r1, r2);
+    // Points that coincide need no edge between them.
+    if p1.distance(p2) < 1e-7 {
+        return None;
+    }
+    Some(CornerSplit { v, old: b.vertices[v].point, p1, p2, at1, at2, joins })
 }
 
 /// True if face `f` joins `fa` or `fb` smoothly (along a smooth edge between them).

@@ -708,11 +708,17 @@ pub fn pcurve_for(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2) -> Option<PCu
                     if (q.length() - rho.abs()).abs() > 1e-6 {
                         return None;
                     }
-                    let e = match q.try_normalized() {
-                        Some(e) if q.length() > 1e-9 => e,
-                        _ => (dir - frame.z * dir.dot(frame.z)).try_normalized()?,
+                    let radial = match q.try_normalized() {
+                        Some(e) if q.length() > 1e-9 => {
+                            if rho < 0.0 { -e } else { e }
+                        }
+                        _ => {
+                            // From a cone's apex: the generator's own way out says which
+                            // side of the axis it runs on (dir = +-(radial tan a + z)).
+                            let e = (dir - frame.z * dir.dot(frame.z)).try_normalized()?;
+                            if dir.dot(frame.z) * ta < 0.0 { -e } else { e }
+                        }
                     };
-                    let radial = if rho < 0.0 { -e } else { e };
                     let g = (radial * ta + frame.z).normalized();
                     if dir.cross(g).length() > 1e-9 {
                         return None;

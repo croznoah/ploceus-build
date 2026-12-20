@@ -836,7 +836,8 @@ impl Fuse {
                 );
             }
         }
-        let faces = trace(pieces, &self.pool, &boundary, &inner, f.sense).map_err(fail)?;
+        let singular = |uv: Vec2| surface_singular_at(&f.surf, uv);
+        let faces = trace(pieces, &self.pool, &boundary, &inner, f.sense, &singular).map_err(fail)?;
         Ok(faces
             .into_iter()
             .map(|loops| SubFace {
@@ -865,6 +866,7 @@ impl Fuse {
                     .collect()
             })
             .collect();
+        let loops = crate::uvpoly::close_singular_gaps(loops, &f.surf);
         let cache = crate::uvpoly::contain_cache(&loops);
         // Points inside the sampled polygon, kept where they are inside the exact loops. A
         // face narrower than the polygon's chords sag (a strip along a big arc, a tool's
@@ -1055,7 +1057,7 @@ impl Fuse {
                     }
                 }
                 // Senses are relative to each member's own plane frame; re-express on the rep's.
-                trace(pieces, &self.pool, &boundary, &[], sense).map_err(|m| {
+                trace(pieces, &self.pool, &boundary, &[], sense, &|_| false).map_err(|m| {
                     KernelError::new(format!(
                         "could not merge faces of {}: {m}",
                         self.faces[rep_gi].tag
@@ -1109,7 +1111,7 @@ impl Fuse {
                         at.iter().enumerate().all(|(i, a)| at[i + 1..].iter().all(|b| a.0 != b.0 || (a.1 - b.1).length() > 1e-6))
                     })
                 };
-                match boundary.map(|b| trace(pieces, &self.pool, &b, &[], sense)) {
+                match boundary.map(|b| trace(pieces, &self.pool, &b, &[], sense, &|uv| surface_singular_at(&rep.surf, uv))) {
                     Some(Ok(faces)) if simple(&faces) => faces,
                     _ => {
                         for &m in &members {
@@ -1239,6 +1241,7 @@ impl Fuse {
                         .collect()
                 })
                 .collect();
+            let loops = crate::uvpoly::close_singular_gaps(loops, &f.surf);
             let poly = FacePoly::new(&loops, &f.surf);
             let cache = std::cell::OnceCell::new();
             let (mut lo, mut hi) = (
@@ -1725,6 +1728,7 @@ fn trace(
     boundary: &[He],
     interior: &[He],
     sense: bool,
+    singular: &dyn Fn(Vec2) -> bool,
 ) -> Result<Vec<Vec<Vec<He>>>, String> {
     let sigma = if sense { 1.0 } else { -1.0 };
     let m = |v: Vec2| v2(sigma * v.x, v.y);
@@ -1764,10 +1768,19 @@ fn trace(
         }
     }
     let nn = nodes.len();
+    // A node at a singular point of the surface with another copy of its vertex along the
+    // same row is joined to it through the row (no edge): it is not a dangling end.
+    let pole_deg: Vec<usize> = (0..nn)
+        .map(|i| {
+            let (v, q) = nodes[i];
+            let row = |r: Vec2| (r.y - q.y).abs() < 1e-6 || (r.x - q.x).abs() < 1e-6;
+            usize::from(singular(q) && nodes.iter().enumerate().any(|(k, &(w, r))| k != i && w == v && row(r) && singular(r)))
+        })
+        .collect();
     // Prune dangling interior edges.
     let mut alive = vec![true; hes.len()];
     loop {
-        let mut deg = vec![0usize; nn];
+        let mut deg = pole_deg.clone();
         for (i, &(a, b)) in ends.iter().enumerate() {
             if alive[i] && twin[i].is_none_or(|t| t > i) {
                 deg[a] += 1;
@@ -1963,6 +1976,25 @@ fn trace(
                     best = Some((key, o));
                 }
             }
+            // Along the row of a singular point (a cone's apex) to another copy of the vertex,
+            // if that turns less far than every edge here; then on from that copy, turning as
+            // far clockwise as possible from the way back along the row.
+            if let Some((pn, row_a)) = pole_jump(&nodes, &out_of, n, &hes[cur], &pieces[hes[cur].piece], &m, singular) {
+                let cw = (reference - row_a).rem_euclid(TAU);
+                if best.is_none_or(|(b, _)| cw < b.0 - 1e-9) {
+                    let back = row_a + PI;
+                    let pick = out_of[pn]
+                        .iter()
+                        .map(|&o| {
+                            let c = (back - dir(&hes[o], true).0).rem_euclid(TAU);
+                            (if c < 1e-9 { TAU } else { c }, o)
+                        })
+                        .min_by(|x, y| x.0.total_cmp(&y.0));
+                    if let Some((_, o)) = pick {
+                        best = Some(((cw, 0.0, 0.0, 0.0), o));
+                    }
+                }
+            }
             let Some((_, next)) = best else {
                 return Err(format!("open boundary at {:?}", pool.pts[nodes[n].0]));
             };
@@ -2071,6 +2103,58 @@ fn trace(
         faces[k].push(c.iter().map(|&i| hes[i].clone()).collect());
     }
     Ok(faces)
+}
+
+/// True where the surface's (u, v) collapse: a whole row maps to one point (a cone's apex).
+fn surface_singular_at(s: &Surface, uv: Vec2) -> bool {
+    let (su, sv) = s.derivs(uv.x, uv.y);
+    su.length() < 1e-9 || sv.length() < 1e-9
+}
+
+/// Where a boundary reaches a point at which the surface is singular (a cone's apex: one 3D
+/// point along a whole row of (u, v)), the loop runs on from that vertex's other (u, v) along
+/// the row, with no edge (the loop is open in (u, v) there, as the face's own loop is). The
+/// face lies on the side of the row the boundary came from, so the loop goes along the row the
+/// way that keeps it on the left, to the nearest copy of the vertex that way.
+fn pole_jump(
+    nodes: &[(usize, Vec2)],
+    out_of: &[Vec<usize>],
+    n: usize,
+    arrived: &He,
+    piece: &Piece,
+    m: &dyn Fn(Vec2) -> Vec2,
+    singular: &dyn Fn(Vec2) -> bool,
+) -> Option<(usize, f64)> {
+    let (vid, at) = nodes[n];
+    if !singular(at) {
+        return None;
+    }
+    let (ta, tb) = piece.range(arrived.fwd);
+    let from = m(arrived.pc.eval(0.5 * (ta + tb)));
+    let here = m(at);
+    let mut best: Option<(f64, usize)> = None;
+    for (k, &(v, q)) in nodes.iter().enumerate() {
+        if k == n || v != vid || out_of[k].is_empty() || !singular(q) {
+            continue;
+        }
+        let q = m(q);
+        // Along a row of constant v (singular in u), or of constant u (singular in v).
+        let ahead = if (q.y - here.y).abs() < 1e-6 {
+            (q.x - here.x) * (from.y - here.y).signum()
+        } else if (q.x - here.x).abs() < 1e-6 {
+            -(q.y - here.y) * (from.x - here.x).signum()
+        } else {
+            continue;
+        };
+        if ahead > 1e-9 && best.is_none_or(|(d, _)| ahead < d) {
+            best = Some((ahead, k));
+        }
+    }
+    let (_, k) = best?;
+    let q = m(nodes[k].1);
+    // The way along the row, as an angle in the mirrored (u, v) the trace turns in.
+    let row = if (q.y - here.y).abs() < 1e-6 { v2(q.x - here.x, 0.0) } else { v2(0.0, q.y - here.y) };
+    Some((k, row.y.atan2(row.x)))
 }
 
 fn poly_contains(poly: &[Vec2], p: Vec2) -> bool {
