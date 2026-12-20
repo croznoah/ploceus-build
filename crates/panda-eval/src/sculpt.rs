@@ -346,7 +346,7 @@ pub(crate) fn apply(pm: &mut PartModel, name: &str, spec: &SculptSpec, span: Spa
     pm.last_extent = new_body.bounds();
     pm.body = Some(new_body);
     carry_feats(pm, warp.as_ref());
-    pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: Vec::new(), centroid: mp.centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z) }] });
+    pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: Vec::new(), centroid: mp.centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }] });
     Ok(format!("{what}; {}", exactness(&rep)))
 }
 

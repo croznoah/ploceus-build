@@ -108,6 +108,9 @@ fn positional(args: &[Arg]) -> Vec<&Expr> {
 pub(crate) fn defer(text: &str, e: &Expr) -> Option<CheckReport> {
     let (name, args, _) = call_of(e)?;
     let ours = check_code(name).is_some() || (matches!(name, "tip_angle" | "water_held") && (named(args, "pose").is_some() || named(args, "case").is_some()));
+    if ours && matches!(name, "tip_angle" | "water_held") && let Err(why) = crate::checks::check_measure_args(name, args) {
+        return Some(CheckReport { text: text.to_string(), pass: None, detail: why, look: None });
+    }
     ours.then(|| CheckReport { text: text.to_string(), pass: None, detail: DEFERRED.into(), look: None })
 }
 

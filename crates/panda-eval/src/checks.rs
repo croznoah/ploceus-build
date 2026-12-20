@@ -13,7 +13,7 @@ use crate::value::Value;
 use crate::{Ev, PartModel};
 use panda_geom::{Frame, Vec3, v3};
 use panda_kernel::{Body, FaceId, Mesh, MeshParams};
-use panda_lang::ast::{Arg, Expr, ExprKind, File, Item};
+use panda_lang::ast::{Arg, BinOp, Expr, ExprKind, File, Item};
 use panda_lang::diag::{Diag, Span};
 use panda_lang::units::{Dim, trim};
 
@@ -526,6 +526,45 @@ pub(crate) fn screwed(ev: &Ev, i: usize, j: usize) -> bool {
 // ---------------------------------------------------------------------------------------
 // Measures for `check`
 
+/// Measures that take one copy of a feature made several times (`width(comb.slots[2])`), and
+/// measure each copy on its own when given the whole feature.
+pub(crate) const COPY_MEASURES: &[&str] = &["width", "depth", "height", "top", "bottom"];
+
+/// Measures that take `pose:`, measured in that pose of the mechanism (`measure_posed`).
+pub(crate) const POSED_MEASURES: &[&str] = &["width", "depth", "height", "top", "bottom", "gap", "clearance"];
+
+/// The named arguments a measure takes.
+fn measure_named(name: &str) -> &'static [&'static str] {
+    match name {
+        "width" | "depth" | "height" | "top" | "bottom" | "gap" => &["pose"],
+        "clearance" => &["on", "in", "to", "pose"],
+        "tip_angle" => &["with", "pose", "case"],
+        "water_held" => &["pose", "case"],
+        "moves" => &["load", "at", "toward", "friction", "against"],
+        "stackup" | "stackup_rss" => &["tolerance", "along"],
+        _ => &[],
+    }
+}
+
+/// A named argument the measure does not take: what it does take, and the nearest name.
+pub(crate) fn check_measure_args(name: &str, args: &[Arg]) -> Result<(), String> {
+    let known = measure_named(name);
+    for a in args {
+        let Some(n) = &a.name else { continue };
+        if known.contains(&n.name.as_str()) {
+            continue;
+        }
+        let near = panda_lang::diag::suggest(&n.name, known.iter().copied()).map_or(String::new(), |k| format!(" (did you mean `{k}:`?)"));
+        let takes = if known.is_empty() {
+            format!("`{name}` takes no named arguments, only what it measures (`{name}(part)` or `{name}(part.feature)`)")
+        } else {
+            format!("`{name}` takes {}", known.iter().map(|k| format!("`{k}:`")).collect::<Vec<_>>().join(", "))
+        };
+        return Err(format!("`{name}` has no `{}:` argument{near}; {takes}", n.name));
+    }
+    Ok(())
+}
+
 pub(crate) const MEASURES: &[&str] = &["visible", "min_wall", "volume", "width", "depth", "height", "bottom", "top", "gap", "tip_angle", "water_held", "moves", "mass", "stackup", "stackup_rss", "clearance", "overhang_area", "printed_mass", "filament"];
 
 impl Ev {
@@ -562,6 +601,10 @@ impl Ev {
     }
 
     pub(crate) fn measure_target(&self, e: &Expr) -> Result<(&PartModel, Option<String>), String> {
+        if let ExprKind::Index { base, .. } = &e.kind {
+            let whole = crate::expr::render(base);
+            return Err(format!("this measure takes the whole feature, `{whole}`: one copy (`{}`) is measured by {}", crate::expr::render(e), COPY_MEASURES.join(", ")));
+        }
         let (part, feat) = match &e.kind {
             ExprKind::Name(n) => (n.clone(), None),
             ExprKind::Field { base, field } => match &base.kind {
@@ -572,6 +615,113 @@ impl Ev {
         };
         let pm = self.part_index.get(&part).and_then(|&i| self.parts.get(i)).ok_or_else(|| format!("no part `{part}` (write the check below the parts)"))?;
         Ok((pm, feat))
+    }
+
+    /// `part`, `part.feature`, or `part.feature[k]`: one copy of a feature made several times
+    /// (counted from 1 in the order its places were written).
+    pub(crate) fn measure_target_copy(&self, e: &Expr) -> Result<(&PartModel, Option<String>, Option<u32>), String> {
+        let ExprKind::Index { base, index } = &e.kind else {
+            return self.measure_target(e).map(|(pm, f)| (pm, f, None));
+        };
+        let (pm, feat) = self.measure_target(base)?;
+        let Some(f) = feat else {
+            return Err(format!("`{}` is a whole part: pick a copy of one of its features, like `{}.slots[2]`", pm.name, pm.name));
+        };
+        let n = pm.feats.iter().find(|x| x.name == f).map_or(1, |x| x.instances.len());
+        match self.eval(index, None, false) {
+            Ok(Value::Num(v, None)) if v.fract() == 0.0 && v >= 1.0 && v <= n as f64 => Ok((pm, Some(f), Some(v as u32))),
+            _ => Err(format!("`{}.{f}` is made {n} time{}: pick a copy from [1] to [{n}]", pm.name, if n == 1 { "" } else { "s" })),
+        }
+    }
+
+    /// Each copy's world box of `part.feature` (copy number, box): one box per place it was
+    /// made, only copy `k` when one is picked.
+    pub(crate) fn copy_boxes(&self, pm: &PartModel, f: &str, k: Option<u32>) -> Result<Vec<(u32, (Vec3, Vec3))>, String> {
+        let r = pm.features.iter().find(|r| r.name == f).ok_or_else(|| format!("`{}` has no feature `{f}`", pm.name))?;
+        let all = crate::copy_boxes(pm, r);
+        if all.is_empty() {
+            return Err(format!("`{}.{f}` has no measured extent", pm.name));
+        }
+        let out: Vec<_> = all.into_iter().filter(|(n, _)| crate::value::is_copy(*n, k)).collect();
+        if out.is_empty() {
+            return Err(format!("`{}.{f}[{}]` has no measured extent of its own", pm.name, k.unwrap_or(0)));
+        }
+        Ok(out)
+    }
+
+    /// A size, top or bottom of each copy of a feature made several times (copy, value). None
+    /// for a part, one copy, or a feature made once.
+    pub(crate) fn copy_values(&self, name: &str, args: &[Arg]) -> Option<Vec<(u32, f64)>> {
+        if !COPY_MEASURES.contains(&name) {
+            return None;
+        }
+        let first = args.iter().find(|a| a.name.is_none())?;
+        let (pm, feat, k) = self.measure_target_copy(&first.value).ok()?;
+        let boxes = self.copy_boxes(pm, feat.as_deref()?, k).ok()?;
+        let of = |(lo, hi): &(Vec3, Vec3)| match name {
+            "width" => hi.x - lo.x,
+            "depth" => hi.y - lo.y,
+            "height" => hi.z - lo.z,
+            "top" => hi.z,
+            _ => lo.z,
+        };
+        (boxes.len() > 1).then(|| boxes.iter().map(|(n, b)| (*n, of(b))).collect())
+    }
+
+    fn copies_measured_of(&self, name: &str, pm: &PartModel, feat: &str, k: Option<u32>) -> Result<(f64, u32, usize), String> {
+        let boxes = self.copy_boxes(pm, feat, k)?;
+        let of = |(lo, hi): &(Vec3, Vec3)| match name {
+            "width" => hi.x - lo.x,
+            "depth" => hi.y - lo.y,
+            "height" => hi.z - lo.z,
+            "top" => -hi.z,
+            _ => lo.z,
+        };
+        let (n, b) = boxes.iter().min_by(|a, b| of(&a.1).total_cmp(&of(&b.1))).expect("copy_boxes gives at least one");
+        let v = of(b);
+        Ok((if name == "top" { -v } else { v }, *n, boxes.len()))
+    }
+
+    /// A check on a feature made several times holds only if it holds for every copy: the
+    /// copy that decides it (the least for `>=`, the most for `<=`, else the first that fails)
+    /// and the words for it, ` (smallest of 24 copies, [3]; each copy must pass)`.
+    pub(crate) fn decisive_copy(name: &str, vals: &[(u32, f64)], fails: impl Fn(f64) -> bool, op: BinOp) -> (f64, String) {
+        let least = vals.iter().min_by(|a, b| a.1.total_cmp(&b.1)).copied().unwrap_or((0, 0.0));
+        let most = vals.iter().max_by(|a, b| a.1.total_cmp(&b.1)).copied().unwrap_or((0, 0.0));
+        let size = !matches!(name, "top" | "bottom");
+        let (pick, which) = match op {
+            BinOp::Ge | BinOp::Gt => (least, if size { "smallest" } else { "lowest" }),
+            BinOp::Le | BinOp::Lt => (most, if size { "largest" } else { "highest" }),
+            _ => match vals.iter().find(|(_, v)| fails(*v)) {
+                Some(&c) => (c, "off"),
+                None => (least, "all"),
+            },
+        };
+        let count = vals.len();
+        let words = match which {
+            "off" => format!(" (copy [{}] of {count}; each copy is measured on its own and must pass)", pick.0),
+            "all" => format!(" (all {count} copies; each copy is measured on its own)"),
+            w => format!(" ({w} of {count} copies, [{}]; each copy is measured on its own and must pass)", pick.0),
+        };
+        (pick.1, words)
+    }
+
+    /// `volume` of a feature made several times: all of them together.
+    pub(crate) fn measure_volume_note(&self, args: &[Arg]) -> String {
+        let Some(first) = args.iter().find(|a| a.name.is_none()) else { return String::new() };
+        let Ok((pm, Some(f))) = self.measure_target(&first.value) else { return String::new() };
+        match pm.feats.iter().find(|x| x.name == f).map_or(1, |x| x.instances.len()) {
+            n if n > 1 => format!(", all {n} copies together"),
+            _ => String::new(),
+        }
+    }
+
+    /// A measure of a part in a pose of its mechanism (`top(deck, pose: "arm=40")`).
+    /// Hook for posed measures: the measures in `POSED_MEASURES` accept `pose:`, and this
+    /// works out the value (with its unit and the words for the check). Until poses are
+    /// solved here, it says so rather than measuring as modelled.
+    pub(crate) fn measure_posed(&self, name: &str, _args: &[Arg]) -> Result<(f64, Dim, String), String> {
+        Err(format!("`{name}` in a pose (`pose:`) is not measured yet: leave out `pose:` to measure it as modelled, or set the joints in the design to that pose and measure it there"))
     }
 
     /// `visible(phone.ph.side(-y))` or `visible(phone.screen)`: the percent of those faces'
@@ -640,8 +790,17 @@ impl Ev {
         if name == "visible" {
             return self.measure_visible(args).map(|(v, _)| (v, Dim::NONE));
         }
+        check_measure_args(name, args)?;
         let pos: Vec<&Expr> = args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect();
         let first = pos.first().ok_or_else(|| format!("`{name}` needs a part"))?;
+        // Each copy of a feature made several times on its own (or the one picked).
+        if COPY_MEASURES.contains(&name) && matches!(first.kind, ExprKind::Index { .. } | ExprKind::Field { .. }) {
+            let (pm, feat, k) = self.measure_target_copy(first)?;
+            if let Some(f) = feat {
+                let (v, _, _) = self.copies_measured_of(name, pm, &f, k)?;
+                return Ok((v, Dim::LENGTH));
+            }
+        }
         let (pm, feat) = self.measure_target(first)?;
         // As printed: the support it needs, its printed mass and filament (`printing`).
         if crate::printing::MEASURES.contains(&name) {
