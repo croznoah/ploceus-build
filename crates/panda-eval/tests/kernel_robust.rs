@@ -1,6 +1,5 @@
 //! Robustness cases from the language: a loft whose ruling lies on a block's side and ends
-//! where its rounded corner starts (refused with a move that was tried, and the move then
-//! builds); blends that eat a whole face (closed forms); a post rounded on every edge at
+//! where its rounded corner starts (builds, and so does the same loft moved 0.01 mm); blends that eat a whole face (closed forms); a post rounded on every edge at
 //! half its width (refused or reduced, never a creased shape); coaxial sides a hair apart.
 
 use panda_eval::{Model, evaluate};
@@ -20,18 +19,19 @@ fn clean(src: &str) -> Model {
 const LOFT: &str = "part a {\n  body = rounded_box(size(20, 25), h: 15, r: 2.5) at {x: 10, y: 10, z: 0}\n  neck = add loft(circle(d: 30), rect(20, 30), h: 5) at {x: X, y: 7.5, z: 0}\n}\n";
 
 #[test]
-fn tangent_loft_is_refused_with_a_move_that_builds() {
+fn tangent_loft_builds_where_it_lies_on_the_side() {
+    // The loft's ruling lies on the block's side and its outline circle touches the rounded
+    // corner's arc where that starts: the ruling is found in closed form and the touching
+    // point placed exactly, so it builds clean, with no sliver.
     let src = LOFT.replace("X", "2.5");
-    let m = evaluate(&src);
-    let r = rendered(&m, &src);
-    assert_eq!(m.errors(), 1, "{r}");
-    assert!(r.contains("error[E0520]") && r.contains("the shapes touch near"), "{r}");
-    // The fix names the feature, the distance and the axis, and says it was tried.
-    let fix = r.lines().find(|l| l.contains("= fix:")).expect("a fix line");
-    assert!(fix.contains("move `neck` 0.01 mm along +x (tried: it then builds)"), "{fix}");
-    // Applying it builds.
-    let m = clean(&LOFT.replace("X", "2.51"));
-    assert!(volume(&m, "a") > 7419.0 + 1000.0);
+    let m = clean(&src);
+    assert!(m.diags.iter().all(|d| !d.code.starts_with('W')), "{}", rendered(&m, &src));
+    let v = volume(&m, "a");
+    assert!(v > 7419.0 + 1000.0, "{v}");
+    // Moved 0.01 mm it builds too, and the volume barely changes.
+    let moved = clean(&LOFT.replace("X", "2.51"));
+    let w = volume(&moved, "a");
+    assert!(w > 7419.0 + 1000.0 && (v - w).abs() < 2.0, "{v} vs {w}");
 }
 
 #[test]

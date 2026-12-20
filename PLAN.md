@@ -358,6 +358,12 @@ The pipeline follows OpenCascade's General Fuse design, which its documentation 
 
    A failed check is a located error on the feature that caused it.
 
+Special cases with exact answers, so the marcher is not asked to trace a degenerate curve:
+- A plane or round face tangent to a ruled loft along a whole ruling: the ruling, found in closed form (`ruling.rs`).
+- Two cylinders of one radius with crossing axes (cross-drilled holes of one size, radial holes through a tube): two plane sections, split where the cylinders touch (`intersect.rs`).
+- Shapes a hair from coincidence or contact (1e-8 to 1e-4 mm): when the plain boolean fails, the second shape is snapped onto exact coincidence, tangency, or a clear 1e-4 mm gap, and the first of those that builds answers (`near_snap.rs`). Otherwise the refusal says the shapes nearly touch.
+- Marched curves ending at a face boundary are snapped onto exact boundary points close by, and a grazing break next to a square one gives way to it (`march.rs`, `boolean.rs`).
+
 #### 5.2.3 Intent-carrying geometry: where the language makes the kernel's job easier
 
 Coincident and tangent geometry is a leading cause of boolean failures in every kernel. SolveSpace documents failures with tangent surfaces, ANSYS tells users to avoid coincident boundaries, and brepkit falls back to meshes. LLM-written models create these configurations *constantly*:

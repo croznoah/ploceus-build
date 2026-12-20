@@ -250,6 +250,12 @@ fn nightly_cases_fixed() {
         ("splines 0xa002 3006", Blob { at: Vec3 { x: -2.1923208186004186, y: 2.8697086834047916, z: -3.080217873138647 }, s: 1.5265129789467031, h: 16.278079551710647, k: 0 }, Blob { at: Vec3 { x: 1.0096132123386212, y: 5.02251075171748, z: -2.866973895444235 }, s: 0.6825925234821858, h: 16.16869419940783, k: 0 }, None),
         // Subtract: mesh not watertight
         ("round 0x7e57 487", Ball { at: Vec3 { x: -1.7, y: -4.2, z: 0.1 }, r: 4.5 }, Torus { at: Vec3 { x: 2.3, y: 3.8, z: -3.9 }, major: 8.0, minor: 3.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, None),
+        // Fixed since: curves touching tangentially meet at the exact touching point.
+        // Intersect: mesh not watertight
+        ("loft 0xa002 2538", Cyl { at: Vec3 { x: -10.0, y: 2.5, z: -2.5 }, r: 7.5, h: 20.0 }, Loft { at: Vec3 { x: -10.0, y: -7.5, z: 15.0 }, h: 10.0, outlines: [(1, 15.0, 30.0), (1, 15.0, 5.0), (1, 30.0, 25.0)], n: 2, smooth: false }, None),
+        // From a verifying run, --ops 9000 --seed 0x7e57.
+        // Intersect: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 1 is u
+        ("splines 0x7e57 55", Torus { at: Vec3 { x: -1.7, y: -8.2, z: 2.1 }, major: 8.0, minor: 1.5, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Torus { at: Vec3 { x: 2.3, y: -8.2, z: 0.1 }, major: 8.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Some((true, false))),
     ];
     let failures = run_cases(&cases);
     assert!(failures.is_empty(), "{} of {} failed:\n{}", failures.len(), cases.len(), failures.join("\n"));
@@ -272,8 +278,6 @@ fn nightly_known_failures() {
         ("loft 0xa001 4192", Slot { at: Vec3 { x: 0.0, y: -5.0, z: 2.5 }, l: 20.0, w: 5.0, h: 20.0 }, Loft { at: Vec3 { x: -10.0, y: 10.0, z: 5.0 }, h: 15.0, outlines: [(2, 30.0, 15.0), (0, 25.0, 25.0), (2, 25.0, 25.0)], n: 2, smooth: false }, None),
         // Intersect: boolean produced an invalid body: edge 8 is used by 1 coedges (a closed solid needs 2); edge 9 is u
         ("loft 0xa002 1178", Lying { at: Vec3 { x: -5.0, y: -2.5, z: 5.0 }, r: 7.5, l: 20.0, along_y: false }, Loft { at: Vec3 { x: -7.5, y: 5.0, z: -5.0 }, h: 15.0, outlines: [(2, 30.0, 20.0), (1, 10.0, 30.0), (0, 20.0, 5.0)], n: 2, smooth: false }, None),
-        // Intersect: mesh not watertight
-        ("loft 0xa002 2538", Cyl { at: Vec3 { x: -10.0, y: 2.5, z: -2.5 }, r: 7.5, h: 20.0 }, Loft { at: Vec3 { x: -10.0, y: -7.5, z: 15.0 }, h: 10.0, outlines: [(1, 15.0, 30.0), (1, 15.0, 5.0), (1, 30.0, 25.0)], n: 2, smooth: false }, None),
         // Intersect: boolean produced an invalid body: edge 2 is used by 1 coedges (a closed solid needs 2); edge 4 is u
         ("loft 0xa002 3868", Lying { at: Vec3 { x: -2.5, y: 2.5, z: 10.0 }, r: 2.5, l: 30.0, along_y: false }, Loft { at: Vec3 { x: 2.5, y: -5.0, z: 10.0 }, h: 15.0, outlines: [(0, 15.0, 20.0), (2, 20.0, 5.0), (1, 30.0, 20.0)], n: 2, smooth: false }, None),
         // Intersect: mesh not watertight
@@ -376,9 +380,6 @@ fn nightly_known_failures() {
         ("splines 0xa002 5438", Blob { at: Vec3 { x: 5.10334272436817, y: -2.1322962229394853, z: 3.731887684776498 }, s: 1.5817368949017145, h: 12.215567963743048, k: 0 }, Blob { at: Vec3 { x: 4.586346396767059, y: -4.22156137999, z: 3.5195040829858932 }, s: 1.4070004952715933, h: 12.436629021576543, k: 2 }, None),
         // Intersect: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 3 is u
         ("splines 0xa002 675", Blob { at: Vec3 { x: -2.1880531008569504, y: -2.8333368431898713, z: 3.6059828586600515 }, s: 1.4835807927162166, h: 16.094724015198796, k: 0 }, Blob { at: Vec3 { x: 1.8958709943418883, y: 2.327688023790497, z: 3.800902236138815 }, s: 0.8488655086362136, h: 16.951188841908177, k: 2 }, None),
-        // From a verifying run, --ops 9000 --seed 0x7e57.
-        // Intersect: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 1 is u
-        ("splines 0x7e57 55", Torus { at: Vec3 { x: -1.7, y: -8.2, z: 2.1 }, major: 8.0, minor: 1.5, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Torus { at: Vec3 { x: 2.3, y: -8.2, z: 0.1 }, major: 8.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Some((true, false))),
         // Union: mesh not watertight
         ("loftloft 0x7e57 281", Loft { at: Vec3 { x: 5.0, y: -5.0, z: 5.0 }, h: 5.0, outlines: [(1, 15.0, 30.0), (1, 15.0, 30.0), (0, 10.0, 15.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 7.034268935531493, y: -9.11743764684239, z: 3.325706228359202 }, h: 15.0, outlines: [(1, 10.0, 15.0), (1, 20.0, 15.0), (0, 15.0, 5.0)], n: 2, smooth: false }, None),
         // Union: could not rebuild face b.top: edges cross without a shared vertex near Vec3 { x: -6.066660804536856, y:

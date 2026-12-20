@@ -1040,7 +1040,27 @@ impl Fuse {
                     }
                     return Ok(if inside { Class::In } else { Class::Out });
                 }
-                Err(e) => last = Some(e),
+                Err(e) => {
+                    if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
+                        let ps: Vec<usize> = s.loops.iter().flatten().map(|h| h.piece).collect();
+                        eprintln!("classify {} at {p:?}: undecided; pieces {ps:?}", f.tag);
+                    }
+                    last = Some(e)
+                }
+            }
+        }
+        // Every probe lies within tolerance of the other body (a strip beside a line where
+        // the other body touches this face tangentially, everywhere closer to it than the
+        // tolerance): which side of the nearest face of the other body it is on decides,
+        // where that is clear of round-off.
+        let other = if f.side == 0 { &self.faces[self.n_a..] } else { &self.faces[..self.n_a] };
+        for uv in FacePoly::new_fine(&loops, &f.surf, 8).interior_candidates(8) {
+            if crate::uvpoly::loops_contain_cached(&loops, &cache, uv) != Some(true) {
+                continue;
+            }
+            let p = f.surf.eval(uv.x, uv.y);
+            if let Some(inside) = side_of_nearest(other, p) {
+                return Ok(if inside { Class::In } else { Class::Out });
             }
         }
         Err(last.unwrap())
@@ -1817,6 +1837,26 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
             fa.contains(m) && fb.contains(m)
         })
         .collect()
+}
+
+/// Whether `p` is inside the body of `faces` by the side of its nearest face it lies on:
+/// only where that face's nearest point is well inside it and `p` is off its surface by
+/// more than round-off but within tolerance (the only case the ray test cannot decide).
+fn side_of_nearest(faces: &[FaceData], p: Vec3) -> Option<bool> {
+    let mut best: Option<(f64, Vec3, &FaceData)> = None;
+    for g in faces {
+        let uv = g.surf.project(p);
+        let q = g.surf.eval(uv.x, uv.y);
+        let d = q.distance(p);
+        if best.is_none_or(|b| d < b.0) {
+            best = Some((d, q, g));
+        }
+    }
+    let (d, q, g) = best?;
+    if d > TOL || d < 1e-10 || !g.contains(q) || g.boundary_distance(q) <= 10.0 * TOL {
+        return None;
+    }
+    Some((p - q).dot(g.outward_normal(q)) < 0.0)
 }
 
 /// Pieces (t0, t1) of `c` split where they pass through any of `pts`.
