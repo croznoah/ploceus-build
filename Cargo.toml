@@ -20,3 +20,11 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# The edit-compile-test loop: optimised like release (timing tests stay meaningful) but
+# incremental and split into many codegen units, so a one-line change rebuilds in seconds.
+# `cargo build --profile iter` / `cargo test --profile iter`; release stays the shipped build.
+[profile.iter]
+inherits = "release"
+incremental = true
+codegen-units = 256
