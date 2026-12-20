@@ -357,7 +357,10 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
                     // Ends within tolerance of the turn are taken at the turn itself: the two
                     // branches meeting there then start from one point, closing the loop (an
                     // end 1e-15 rad short of it starts each branch 1e-7 mm apart).
-                    let at_turn = turn.is_some_and(|tt| edge_curve.eval(tt).distance(edge_curve.eval(e)) <= 1e-6);
+                    // So are ends a round-off in t from it, wherever round-off in the root put
+                    // their point (it moves as the square root of t there: 1e-15 rad is 2e-6
+                    // mm); the branches' other ends taken at the turn then meet them exactly.
+                    let at_turn = turn.is_some_and(|tt| (tt - e).abs() <= 1e-12 * (1.0 + e.abs()) || edge_curve.eval(tt).distance(edge_curve.eval(e)) <= 1e-6);
                     let w0 = if turn.is_some() && !at_turn { ((e - centre) / (m - centre)).clamp(0.0, 1.0).sqrt() } else { 0.0 };
                     let (e, m) = (centre, m);
                     let t_of = |w: f64| e + (m - e) * w * w;
