@@ -71,4 +71,9 @@ fn a_pocket_corner_radius_worked_out_to_zero_is_square() {
     let src = "design t\nparam wall = 3 in 2..3\nparam corner_r = 3 in 3..6\npart p {\n  body = rounded_box(60, 40, h: 20, r: corner_r)\n  cavity = cut pocket(inset: wall, depth: 16, r: corner_r - wall) on body.top\n}\n";
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
+    // What the sweep met: the difference is not exactly 0 but a rounding error above it
+    // (1.1 + 2.2 is 3.3000000000000003), which made corner arcs of zero length.
+    let src = "design t\nparam wall = 3.3 in 2..4\nlet corner_r = 1.1 + 2.2\npart p {\n  body = rounded_box(60, 40, h: 20, r: corner_r)\n  cavity = cut pocket(inset: wall, depth: 16, r: corner_r - wall) on body.top\n}\n";
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
 }
