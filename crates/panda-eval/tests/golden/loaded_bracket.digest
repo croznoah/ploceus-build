@@ -1,0 +1,32 @@
+loaded_bracket: Wall bracket for a 2 kg planter, in three widths, with its loads for the simulations
+built in N ms, 1 part, 0 errors, 0 warnings; 4 checks pass
+
+part bracket (PETG): 50 x 65 x 61 mm (x -25..25, y -2.5..62.5, z 0..61), 37,641 mm³, 17 faces, 2 holes or loops through
+  plate   box 50x5x60                                          +15,000 mm³  [x -25..25, y -2.5..2.5, z 0..60]
+  arm     box 30x12x60 on plate.side(+y) at …                  +21,600 mm³  [x -15..15, y 2.5..62.5, z 39..51]
+  lip     box 30x4x10 on arm.side(+z) at …                      +1,200 mm³  [x -15..15, y 58..62, z 51..61]
+  screws  hole d4.5 (M4 clearance) on plate.side(+y) through x2        −159 mm³  [x -2.25..2.25, y -2.5..2.5, z 12.75..32.25]
+
+checks
+  pass  mass(bracket) <= 60 g  (mass(bracket) is 47.804 g (PETG, solid as modelled))
+  pass  fits_bed(bracket)  (on the 256 x 256 x 256 mm printer bed)
+  pass  material.softening - 15 K >= 50 degC
+  pass  width(bracket) <= 100  (width(bracket) is 50 mm)
+note: screws: M4 through `bracket.screws` x2 go into nothing in the design (as screws into a wall should)
+note: printer: nozzle 0.4 mm, layer 0.2 mm, bed 256 x 256 x 256 mm, material PETG; walls under 0.8 mm are flagged
+note: checked: the solids are valid and closed; walls at least 0.8 mm thick; standing water and tipping over, as modelled. Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength, overhangs and supports (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+loads (for the simulations; not solved yet)
+  case main: 1 load, 1 support; the loads add up to 20.082 N toward -z
+    force 19.613 N at bracket.lip.top (0, 60, 61) toward -z on `bracket`
+    fixed bracket.plate.side(-y) on `bracket` (2,968.4 mm², 1 face, facing -y)
+    self-weight toward -z (1 g): `bracket` 47.804 g PETG at (0, 20.6, 39.5)
+  case lean: 1 load, 1 support; the loads add up to 150.469 N toward -z
+    force 150 N over bracket.arm.side(+z) (1,680 mm², 1 face) toward -z on `bracket`
+    fixed bracket.plate.side(-y) on `bracket` (2,968.4 mm², 1 face, facing -y)
+    self-weight toward -z (1 g): `bracket` 47.804 g PETG at (0, 20.6, 39.5)
+
+variants (2 built and checked with the design)
+  small (line 29: width 20, reach 45): bracket 40 x 50 x 61 mm; 4 checks pass; no problems the design does not have
+  long (line 30: reach 110): bracket 50 x 115 x 61 mm; 1 of 4 checks FAILED; no problems the design does not have
+    FAIL  mass(bracket) <= 60 g  (mass(bracket) is 70.664 g (PETG, solid as modelled))

@@ -157,7 +157,7 @@ fn load_cases_share_the_supports() {
 fn bad_references_and_amounts_are_located_with_a_fix() {
     let cases: &[(&str, &[&str])] = &[
         ("load 20 N at br.arn toward -z\nfixed br.base.bottom\n", &["E0309", "did you mean `arm`?"]),
-        ("load 20 N at br.arm.topp toward -z\nfixed br.base.bottom\n", &["E0641", "`br.arm` has no face `topp`", "did you mean `br.arm.top` (facing +x)?"]),
+        ("load 20 N at br.arm.topp toward -z\nfixed br.base.bottom\n", &["E0641", "`br.arm` has no face `topp`", "did you mean `br.arm.top`? (`br.arm.top` faces +x)"]),
         ("load 0.2 MPa on br.arm.top\nfixed br.base.bottom\n", &["E0640", "`load` takes a force", "a pressure: `pressure 0.2 MPa on tank.inside`"]),
         ("pressure 20 N on br.arm.top\nfixed br.base.bottom\n", &["E0640", "`pressure` takes a pressure", "spread"]),
         ("load 20 N at br.arm.top toward 5 mm\nfixed br.base.bottom\n", &["E0642", "`toward` takes a direction"]),

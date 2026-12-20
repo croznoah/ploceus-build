@@ -266,7 +266,7 @@ fn powered(word: &str) -> Option<(f64, Dim)> {
 /// Whether `word` is a unit the language reads after a number: one unit (`mm`, `MPa`,
 /// `degC`), or units joined by `*` and `/` without spaces (`N*mm`, `g/cm3`, `m/s2`, `W/m/K`).
 pub fn is_unit(word: &str) -> bool {
-    quantity(1.0, word).is_some()
+    word.split(['*', '/']).next().is_some_and(is_unit_word) && quantity(1.0, word).is_some()
 }
 
 /// Whether `word` can start a unit after a number (the lexer reads compounds from here).

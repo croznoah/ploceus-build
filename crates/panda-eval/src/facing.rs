@@ -45,17 +45,22 @@ pub(crate) fn annotate(ev: &mut Ev, file: &File) {
         if !notes.is_empty() {
             d.message = format!("{} ({})", d.message, notes.join(", "));
         }
-        // `did you mean `arm.top`?`: which way the face it offers points.
+        // `did you mean `arm.top`?`: which way the face it offers points, said after the fix
+        // so the fix itself reads (and is copied) as written.
         if let Some(fix) = d.fix.clone()
             && !fix.contains(" faces ")
         {
-            let mut out = fix.clone();
+            let mut ways: Vec<String> = Vec::new();
             for r in quoted(&fix).into_iter().take(3) {
-                if let Some(w) = way(ev, &r, part_of_path.as_deref()) {
-                    out = out.replacen(&format!("`{r}`"), &format!("`{r}` (facing {w})"), 1);
+                if let Some(w) = way(ev, &r, part_of_path.as_deref())
+                    && !ways.iter().any(|n| n.starts_with(&format!("`{r}`")))
+                {
+                    ways.push(format!("`{r}` faces {w}"));
                 }
             }
-            d.fix = Some(out);
+            if !ways.is_empty() {
+                d.fix = Some(format!("{fix} ({})", ways.join(", ")));
+            }
         }
     }
     ev.diags = diags;
