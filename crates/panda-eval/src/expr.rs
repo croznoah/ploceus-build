@@ -83,6 +83,13 @@ impl Ev {
                         Err(why) => CheckReport { text, pass: None, detail: why, look: None },
                     };
                 }
+                if n == "seated" || n == "latched" {
+                    let r = if n == "seated" { crate::seat::check_seated(self, args) } else { crate::snaps::check_latched(self, args) };
+                    return match r {
+                        Ok((pass, detail)) => CheckReport { text, pass: Some(pass), detail, look: None },
+                        Err(why) => CheckReport { text, pass: None, detail: why, look: None },
+                    };
+                }
                 if let Some(r) = self.builtin_check(n, args) {
                     return CheckReport { text, pass: Some(r.0), detail: r.1, look: None };
                 }
@@ -103,6 +110,11 @@ impl Ev {
                     how = t;
                     (v, Dim::LENGTH)
                 })
+            } else if n == "clearance" {
+                crate::seat::clearance(self, args).map(|(v, t)| {
+                    how = t;
+                    (v, Dim::LENGTH)
+                })
             } else {
                 self.measure(n, args)
             };
@@ -110,7 +122,7 @@ impl Ev {
                 Ok(m) => m,
                 Err(why) => return CheckReport { text, pass: None, detail: why, look: None },
             };
-            let shown = if n == "moves" {
+            let shown = if n == "moves" || n == "clearance" {
                 format!("{} is {}{how}", check_text(lhs), panda_lang::units::show((v * 100.0).round() / 100.0, dim))
             } else if n == "water_held" && v > 0.0 {
                 let pools = self.measure_pools(args);
@@ -123,6 +135,11 @@ impl Ev {
                 format!("{} is {} deg{}", check_text(lhs), trim((v.to_degrees() * 10.0).round() / 10.0), if v < 0.0 { " (its centre of mass is outside its footprint: it falls over as it stands)" } else { "" })
             } else if n == "mass" {
                 format!("{} is {}{}", check_text(lhs), panda_lang::units::show(v, dim), self.measure_mass_note(args))
+            } else if n == "gap" && v <= crate::seat::CONTACT {
+                // Touching: often a lid on its rim, meant to touch there.
+                let ab: Vec<String> = args.iter().filter(|a| a.name.is_none()).take(2).map(|a| check_text(&a.value)).collect();
+                let ab = ab.join(", ");
+                format!("{} is {} (they touch): if they are meant to touch there (a lid on its rim), check `seated({ab})`, and the play where they should not touch with `clearance({ab}) >= …`", check_text(lhs), panda_lang::units::show(v, dim))
             } else if dim == Dim::VOLUME {
                 format!("{} is {} mm³ ({} ml)", check_text(lhs), trim(v.round()), trim((v / 100.0).round() / 10.0))
             } else {

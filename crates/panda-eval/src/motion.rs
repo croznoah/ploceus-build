@@ -669,14 +669,22 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
                     snapped.push((j.part.clone(), name.clone()));
                     continue;
                 }
+                // Why this is a collision and not a snap (a snap is a catch passed on the way:
+                // free before and after it, near the modelled pose, shallow enough to bend past).
                 let why_not_snap = if free_sides && !straddles {
                     if thin > SNAP_DEPTH {
                         format!("; free on both sides, but {} mm deep exceeds the {} mm snap limit", trim(r2(thin)), trim(SNAP_DEPTH))
                     } else {
                         format!("; free on both sides, but contact extends past the {} mm snap window from the modelled pose", trim(NEAR))
                     }
+                } else if straddles {
+                    "; not a snap: the contact covers the modelled pose itself (they overlap as modelled), not a catch passed on the way".to_string()
+                } else if ka == 0 && kb + 1 >= vals.len() {
+                    "; not a snap: they are in contact over the whole range, never free on either side of a catch".to_string()
+                } else if ka == 0 {
+                    format!("; not a snap: they are in contact from the start of its range ({}{u}), so there is no free side before a catch", trim(r2(vals[0])), u = j.unit())
                 } else {
-                    String::new()
+                    format!("; not a snap: they are still in contact at the end of its range ({}{u}), so it never comes free past a catch", trim(r2(vals[vals.len() - 1])), u = j.unit())
                 };
                 // Find where it first touches, between the last free step and the first hit.
                 if ka > 0 {

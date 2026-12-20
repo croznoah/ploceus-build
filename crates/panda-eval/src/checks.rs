@@ -517,7 +517,7 @@ pub(crate) fn screwed(ev: &Ev, i: usize, j: usize) -> bool {
 // ---------------------------------------------------------------------------------------
 // Measures for `check`
 
-pub(crate) const MEASURES: &[&str] = &["visible", "min_wall", "volume", "width", "depth", "height", "bottom", "top", "gap", "tip_angle", "water_held", "moves", "mass"];
+pub(crate) const MEASURES: &[&str] = &["visible", "min_wall", "volume", "width", "depth", "height", "bottom", "top", "gap", "tip_angle", "water_held", "moves", "mass", "clearance"];
 
 impl Ev {
     /// The material a `mass` check weighed, for its detail.
@@ -761,6 +761,7 @@ impl Ev {
             }
             "water_held" => Ok((water_held(body()?).volume, Dim::VOLUME)),
             "moves" => self.measure_moves(args).map(|(v, _)| (v, Dim::LENGTH)),
+            "clearance" => crate::seat::clearance(self, args).map(|(v, _)| (v, Dim::LENGTH)),
             _ => Err(format!("unknown measure `{name}`")),
         }
     }
@@ -1248,7 +1249,10 @@ impl Ev {
         let body = s.moving.body.as_ref().ok_or_else(|| format!("`{}` did not build", s.moving.name))?;
         let (mass, _) = crate::material::mass_of(s.moving).ok_or_else(|| format!("`{}`: unknown material, so no weight", s.moving.name))?;
         let com = s.moving.mass_props().map(|m| m.centroid).unwrap_or_default();
-        let fixed: Vec<crate::rigid::Fixed> = s.fixed.iter().map(|p| crate::rigid::Fixed { name: &p.name, body: p.body.as_ref().unwrap(), mesh: None }).collect();
+        let mut fixed: Vec<crate::rigid::Fixed> = s.fixed.iter().map(|p| crate::rigid::Fixed { name: &p.name, body: p.body.as_ref().unwrap(), mesh: None }).collect();
+        // Its screws hold it, as they do on every build (`screwpins`).
+        let pins = crate::screwpins::pins(self, &s.moving.name);
+        fixed.extend(pins.iter().flat_map(|p| p.bodies.iter().map(|b| crate::rigid::Fixed { name: &p.label, body: b, mesh: None })));
         if fixed.is_empty() {
             return Err(format!("nothing else is modelled for `{}` to rest on", s.moving.name));
         }
@@ -1271,6 +1275,7 @@ impl Ev {
         use crate::rigid::End;
         let s = self.motion_setup("moves", args, &[])?;
         let o = self.release(&s)?;
+        let screws = crate::screwpins::said(&crate::screwpins::pins(self, &s.moving.name));
         let r1 = |x: f64| trim((x * 10.0).round() / 10.0);
         let deg = o.turned.to_degrees();
         let turn = if deg >= 0.5 { format!(", turning {} deg", r1(deg)) } else { String::new() };
@@ -1300,7 +1305,7 @@ impl Ev {
             }
             End::Overlaps => unreachable!("reported above"),
         };
-        Ok((o.moved, text))
+        Ok((o.moved, format!("{text}{screws}")))
     }
 
     /// `lands(part, in: tray)`: let go where it is modelled, does it come to rest on (or in)
