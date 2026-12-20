@@ -1796,6 +1796,34 @@ impl Ev {
         let k = if kind == "fillet" { BlendKind::Fillet } else { BlendKind::Chamfer };
         // Holes keep sharp rims: a screw seats on them, a pin slides in them.
         let holes: Vec<String> = pm.features.iter().filter(|f| f.summary.starts_with("hole")).map(|f| f.name.clone()).collect();
+        // Modelled threads keep their edges as modelled: the helix's flanks, crest and run-out
+        // are the thread's shape, and rounding along them is slow and mostly not buildable.
+        let threads: Vec<String> = pm.threads.iter().filter(|t| t.real).map(|t| t.feature.clone()).collect();
+        let on_thread = |b: &Body, e: EdgeId| b.edge_faces(e).iter().any(|f| threads.contains(&b.faces[f.ix()].tag.feature));
+        let thread_edges = (0..body0.edges.len() as u32).map(EdgeId).filter(|&e| on_thread(&body0, e) && panda_kernel::edge_is_sharp_outside(&body0, e)).count();
+        // The whole line keeps to a time budget (`round_outside_budget`): each blend gets what is
+        // left of it (the first, all edges at once, half of that), and once it is spent the
+        // edges not yet rounded are listed as not tried, not left to run on.
+        let budget = crate::round_budget::round_outside_budget();
+        let started = Instant::now();
+        let out_of_time = std::cell::Cell::new(false);
+        let share = std::cell::Cell::new(1.0f64);
+        let blend = |b: &Body, edges: &[EdgeId], k: BlendKind, s: f64, name: &str| -> Result<Body, panda_kernel::KernelError> {
+            let rest = budget.saturating_sub(started.elapsed());
+            let left = rest.mul_f64(share.get());
+            if out_of_time.get() || left.is_zero() {
+                out_of_time.set(out_of_time.get() || rest.is_zero());
+                return Err(panda_kernel::KernelError::new(crate::round_budget::NOT_TRIED));
+            }
+            let (r, stop) = panda_kernel::budget::within(left, || blend(b, edges, k, s, name));
+            if stop.is_some() {
+                // Only the share given to this try is spent, not the line's budget, unless
+                // nothing is left after it.
+                out_of_time.set(budget.saturating_sub(started.elapsed()).is_zero());
+                return Err(panda_kernel::KernelError::new(crate::round_budget::NOT_TRIED));
+            }
+            r
+        };
         let mid = |b: &Body, e: EdgeId| {
             let ed = &b.edges[e.ix()];
             ed.curve.eval((ed.t0 + ed.t1) / 2.0)
@@ -1807,6 +1835,7 @@ impl Ev {
                 .map(EdgeId)
                 .filter(|&e| panda_kernel::edge_is_sharp_outside(b, e))
                 .filter(|&e| !b.edge_faces(e).iter().any(|f| holes.contains(&b.faces[f.ix()].tag.feature)))
+                .filter(|&e| !on_thread(b, e))
                 .filter(|&e| {
                     let ed = &b.edges[e.ix()];
                     !skipped.iter().any(|(p, _)| ed.curve.eval(ed.curve.project(*p)).distance(*p) < 1e-4 && {
@@ -1905,13 +1934,27 @@ impl Ev {
             }
         }
         let mut body: Option<Body> = None;
-        for _ in 0..40 {
+        for round in 0..40 {
             let c = cands(&body0, &flat_aside(&aside));
             if c.is_empty() {
                 body = Some(body0.clone());
                 break;
             }
-            match blend(&body0, &c, k, size, name) {
+            share.set(if round == 0 { crate::round_budget::first_share() } else { 1.0 });
+            let tried = blend(&body0, &c, k, size, name);
+            share.set(1.0);
+            if matches!(&tried, Err(e) if e.message == crate::round_budget::NOT_TRIED) {
+                // All at once takes too long: round the plain edges (straight or round, between
+                // flat and round faces) together, then each connected group of the others, in
+                // what is left, and list what is not reached.
+                for g in crate::round_budget::fallback_groups(&body0, &c) {
+                    aside.push(g.iter().map(|&x| mid(&body0, x)).collect());
+                    aside_no_full.push(false);
+                }
+                body = Some(body0.clone());
+                break;
+            }
+            match tried {
                 Ok(b) => {
                     // A face rounded away from both its outline and an inner rim (the top of a
                     // thin wall): the rounds met in a ridge. Round the rim on its own, smaller.
@@ -2128,6 +2171,10 @@ impl Ev {
                         ok = true;
                         break;
                     }
+                    Err(e) if e.message == crate::round_budget::NOT_TRIED => {
+                        why = crate::round_budget::why_not_tried(kind, budget);
+                        break;
+                    }
                     Err(e) => {
                         if dbg {
                             eprintln!("aside {} at {s2}: {}", edges_here.len(), e.message);
@@ -2206,6 +2253,9 @@ impl Ev {
                         if skipped.iter().any(|(_, w)| w.split(" is only ").nth(1).and_then(|t| t.split(' ').next()?.parse::<f64>().ok()).is_some_and(|x| x < 0.5)) {
                             fixes.push("a face under 0.5 mm wide is a sliver, left where a feature overhangs or almost lines up with another face (it sticks past a rounded corner, or sits a hair off flush): move that feature to line up exactly or to sit well inside, and the round fits".to_string());
                         }
+                        if skipped.iter().any(|(_, w)| w.contains(crate::round_budget::WHY_MARK)) {
+                            fixes.push(crate::round_budget::fix_not_tried(kind));
+                        }
                         if skipped.iter().any(|(_, w)| w.contains("no room")) {
                             fixes.push(format!("where there is no room the part is thinner than two {kind}s: leave them sharp, use a smaller {kind} for the whole part, or make the wall thicker"));
                         }
@@ -2239,7 +2289,9 @@ impl Ev {
             }
         }
         if !body.faces.iter().any(|f| f.tag.feature == name) {
-            let fix = if !skipped.is_empty() && skipped.iter().all(|(_, why)| !why.contains("no room")) {
+            let fix = if !skipped.is_empty() && skipped.iter().all(|(_, why)| why.contains(crate::round_budget::WHY_MARK)) {
+                crate::round_budget::fix_not_tried(kind)
+            } else if !skipped.is_empty() && skipped.iter().all(|(_, why)| !why.contains("no room")) {
                 format!("the kernel cannot round these edges yet (see the warning): leave the {kind} out, or pick other edges")
             } else {
                 format!("try a smaller {kind}")
@@ -2256,7 +2308,10 @@ impl Ev {
         let steps = steps_note(&found).map(|s| format!(", {s}")).unwrap_or_default();
         pm.body = Some(body);
         pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z) }] });
-        let holes_note = if holes.is_empty() { String::new() } else { ", hole rims left sharp".to_string() };
+        let mut holes_note = if holes.is_empty() { String::new() } else { ", hole rims left sharp".to_string() };
+        if thread_edges > 0 {
+            holes_note += &format!(", {thread_edges} thread edge{} left as modelled", if thread_edges == 1 { "" } else { "s" });
+        }
         let holes_note = format!("{holes_note}{steps}");
         Ok(format!("{kind} {} on outside: {} edges{d_extra}{holes_note}", trim(size), total))
     }
