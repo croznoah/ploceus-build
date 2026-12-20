@@ -9,13 +9,13 @@ part bracket (PETG): 50 x 65 x 61 mm (x -25..25, y -2.5..62.5, z 0..61), 37,641 
   screws  hole d4.5 (M4 clearance) on plate.side(+y) through x2        −159 mm³  [x -2.25..2.25, y -2.5..2.5, z 12.75..32.25]
 
 checks
-  pass  mass(bracket) <= 60 g  (mass(bracket) is 47.804 g (PETG, solid as modelled))
-  pass  fits_bed(bracket)  (on the 256 x 256 x 256 mm printer bed)
-  pass  material.softening - 15 K >= 50 degC
-  pass  width(bracket) <= 100  (width(bracket) is 50 mm)
-note: screws: M4 through `bracket.screws` x2 go into nothing in the design (as screws into a wall should)
-note: printer: nozzle 0.4 mm, layer 0.2 mm, bed 256 x 256 x 256 mm, material PETG; walls under 0.8 mm are flagged
-note: checked: the solids are valid and closed; walls at least 0.8 mm thick; standing water and tipping over, as modelled. Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength, overhangs and supports (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+  pass  mass(bracket) <= 60 g  (mass(bracket) is 47.804 g (PETG, solid as modelled))  [C0213]
+  pass  fits_bed(bracket)  (on the 256 x 256 x 256 mm printer bed)  [C0102]
+  pass  material.softening - 15 K >= 50 degC  [C0001]
+  pass  width(bracket) <= 100  (width(bracket) is 50 mm)  [C0204]
+note[N0200] screws: M4 through `bracket.screws` x2 go into nothing in the design (as screws into a wall should)
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 256 x 256 x 256 mm, material PETG; walls under 0.8 mm are flagged
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled. Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength, overhangs and supports (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
 
 loads (for the simulations; not solved yet)
   case main: 1 load, 1 support; the loads add up to 20.082 N toward -z
@@ -30,4 +30,4 @@ loads (for the simulations; not solved yet)
 variants (2 built and checked with the design)
   small (line 29: width 20, reach 45): bracket 40 x 50 x 61 mm; 4 checks pass; no problems the design does not have
   long (line 30: reach 110): bracket 50 x 115 x 61 mm; 1 of 4 checks FAILED; no problems the design does not have
-    FAIL  mass(bracket) <= 60 g  (mass(bracket) is 70.664 g (PETG, solid as modelled))
+    FAIL  mass(bracket) <= 60 g  (mass(bracket) is 70.664 g (PETG, solid as modelled))  [C0213]

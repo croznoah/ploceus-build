@@ -14,6 +14,11 @@
 //!   or slower machine moves both alike. The budget file keeps costs, not milliseconds.
 //! - **Minimum of several runs.** Noise only ever adds time, so the fastest of a few runs is
 //!   the closest to the true cost.
+//! - **One core.** On a processor with fast and slow cores (Intel's P and E cores, Arm's
+//!   big.LITTLE) the calibration and a build can land on different kinds of core and differ
+//!   by a third whatever the code does. On Linux the bench pins itself, its calibration and
+//!   every build it starts to one of the fastest cores (`PANDA_BENCH_CPU=n` picks core n,
+//!   `PANDA_BENCH_CPU=any` leaves the scheduler free).
 //! - **A second look.** A design over budget is measured again with more runs (and a fresh
 //!   calibration) before it counts, and differences under 3 ms are ignored.
 //!
@@ -163,6 +168,46 @@ pub fn cpu_ms(_children: bool) -> Option<f64> {
     None
 }
 
+/// Pin this process (and so the builds it starts) to one core: `PANDA_BENCH_CPU`, else one of
+/// the cores it may run on with the highest top clock (the first such). Returns the core, or
+/// `None` where it cannot pin (not Linux, or the call failed).
+#[cfg(target_os = "linux")]
+pub fn pin_one_core() -> Option<usize> {
+    // cpu_set_t: 1024 bits.
+    type CpuSet = [u64; 16];
+    unsafe extern "C" {
+        fn sched_getaffinity(pid: i32, size: usize, mask: *mut CpuSet) -> i32;
+        fn sched_setaffinity(pid: i32, size: usize, mask: *const CpuSet) -> i32;
+    }
+    let want = std::env::var("PANDA_BENCH_CPU").ok();
+    if want.as_deref() == Some("any") {
+        return None;
+    }
+    let mut allowed: CpuSet = [0; 16];
+    // SAFETY: the kernel writes at most `size` bytes of mask into memory we own.
+    if unsafe { sched_getaffinity(0, std::mem::size_of::<CpuSet>(), &mut allowed) } != 0 {
+        return None;
+    }
+    let cpus: Vec<usize> = (0..1024).filter(|&c| allowed[c / 64] >> (c % 64) & 1 == 1).collect();
+    let top = |c: usize| std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{c}/cpufreq/cpuinfo_max_freq")).ok().and_then(|t| t.trim().parse::<u64>().ok()).unwrap_or(0);
+    let cpu = match want.and_then(|w| w.parse::<usize>().ok()) {
+        Some(c) if cpus.contains(&c) => c,
+        _ => {
+            let best = cpus.iter().map(|&c| top(c)).max()?;
+            *cpus.iter().find(|&&c| top(c) == best)?
+        }
+    };
+    let mut one: CpuSet = [0; 16];
+    one[cpu / 64] |= 1 << (cpu % 64);
+    // SAFETY: reads `size` bytes of a mask we own.
+    (unsafe { sched_setaffinity(0, std::mem::size_of::<CpuSet>(), &one) } == 0).then_some(cpu)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn pin_one_core() -> Option<usize> {
+    None
+}
+
 /// A fixed CPU workload with no Panda code in it: floating point, branches and memory, about
 /// 8 ms on a desktop. Returns its time in ms (the fastest of `runs`).
 pub fn calibrate(runs: usize) -> f64 {
@@ -299,6 +344,8 @@ pub fn run(args: &[String]) -> ExitCode {
     if !update {
         println!("{:<48} {:>9} {:>9} {:>7}  verdict", "design", "ms", "budget", "ratio");
     }
+    // Calibration and builds on one core, so both run at the same speed.
+    let core = pin_one_core();
     // Calibration first, over many runs: its fastest is the machine's speed.
     calibs.push(calibrate(12));
     let mut measured: Vec<(String, f64)> = Vec::new();
@@ -387,9 +434,10 @@ pub fn run(args: &[String]) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     println!(
-        "{} designs in {:.1} s (calibration {calib:.1} ms): {} regressed, {} faster, {} without a budget, {} failed to build",
+        "{} designs in {:.1} s (calibration {calib:.1} ms{}): {} regressed, {} faster, {} without a budget, {} failed to build",
         designs.len(),
         started.elapsed().as_secs_f64(),
+        core.map(|c| format!(", on core {c}")).unwrap_or_default(),
         regressed.len(),
         faster.len(),
         missing.len(),

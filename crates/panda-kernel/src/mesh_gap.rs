@@ -39,6 +39,12 @@ fn sample_box(c: &Curve, ts: &[f64], pad: f64) -> (Vec3, Vec3) {
     (lo - g, hi + g)
 }
 
+fn box_dist(bx: &(Vec3, Vec3), p: Vec3) -> f64 {
+    let d = |v: f64, lo: f64, hi: f64| (lo - v).max(0.0).max(v - hi);
+    let (dx, dy, dz) = (d(p.x, bx.0.x, bx.1.x), d(p.y, bx.0.y, bx.1.y), d(p.z, bx.0.z, bx.1.z));
+    (dx * dx + dy * dy + dz * dz).sqrt()
+}
+
 fn boxes_meet(a: &(Vec3, Vec3), b: &(Vec3, Vec3)) -> bool {
     a.0.x <= b.1.x && b.0.x <= a.1.x && a.0.y <= b.1.y && b.0.y <= a.1.y && a.0.z <= b.1.z && b.0.z <= a.1.z
 }
@@ -55,6 +61,9 @@ pub(crate) fn refine_close_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshP
         }
     }
     let boxes: Vec<(Vec3, Vec3)> = b.edges.iter().zip(ts.iter()).map(|(e, t)| sample_box(&e.curve, t, near)).collect();
+    // Unpadded sample boxes widened by the chord sag only, for a cheap reject per stretch
+    // before projecting onto the other edge (projection onto splines is costly).
+    let tight: Vec<(Vec3, Vec3)> = b.edges.iter().zip(ts.iter()).map(|(e, t)| sample_box(&e.curve, t, params.chord_tol)).collect();
     let mut pairs: Vec<(usize, usize)> = Vec::new();
     for es in &edges_of {
         for (x, &ea) in es.iter().enumerate() {
@@ -68,6 +77,9 @@ pub(crate) fn refine_close_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshP
     pairs.sort_unstable();
     pairs.dedup();
     let mut added = vec![0usize; b.edges.len()];
+    // Each edge's sample points, kept in step with `ts` (a stretch's ends are read from here,
+    // and the other edge's polyline bounds how close it can come).
+    let mut pts: Vec<Vec<Vec3>> = b.edges.iter().zip(ts.iter()).map(|(e, t)| t.iter().map(|&t| e.curve.eval(t)).collect()).collect();
     for (ea, eb) in pairs {
         for (i, other) in [(ea, eb), (eb, ea)] {
             let (e, o) = (&b.edges[i], &b.edges[other]);
@@ -75,17 +87,27 @@ pub(crate) fn refine_close_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshP
             while k + 1 < ts[i].len() {
                 let (t0, t1) = (ts[i][k], ts[i][k + 1]);
                 let tm = 0.5 * (t0 + t1);
-                let (a, z, m) = (e.curve.eval(t0), e.curve.eval(t1), e.curve.eval(tm));
+                let (a, z, m) = (pts[i][k], pts[i][k + 1], e.curve.eval(tm));
                 // Off the chord, square to it (the middle parameter need not be the middle
                 // of the chord).
                 let d = z - a;
                 let l2 = d.dot(d);
                 let f = if l2 > 0.0 { ((m - a).dot(d) / l2).clamp(0.0, 1.0) } else { 0.0 };
                 let sag = m.distance(a + d * f);
+                // Splitting needs gap < 4 * sag and gap < near. The stretch lies within half
+                // its chord plus its sag of its middle point, and the other edge within the
+                // chord tolerance of its polyline, so if the stretch's ball stays farther than
+                // this from the other's sample box (cheap) or polyline, it cannot qualify.
+                let reach = (4.0 * sag).min(near) + 0.5 * l2.sqrt() + sag;
+                if sag <= 0.25 * MIN_GAP || box_dist(&tight[other], m) > reach || poly_dist(&pts[other], m, reach + params.chord_tol) > reach + params.chord_tol {
+                    k += 1;
+                    continue;
+                }
                 // The closest the other edge comes along this stretch.
                 let gap = [0.25, 0.5, 0.75].iter().map(|&f| dist_to_edge(&o.curve, o.t0, o.t1, e.curve.eval(t0 + (t1 - t0) * f))).fold(f64::INFINITY, f64::min);
                 if gap < near && gap > MIN_GAP && sag > 0.25 * gap && l2 > MIN_CHORD * MIN_CHORD && added[i] < MAX_ADDED && (t1 - t0).abs() > 1e-12 * (1.0 + tm.abs()) {
                     ts[i].insert(k + 1, tm);
+                    pts[i].insert(k + 1, m);
                     added[i] += 1;
                     continue;
                 }
@@ -93,4 +115,20 @@ pub(crate) fn refine_close_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshP
             }
         }
     }
+}
+
+/// The distance from `p` to the polyline through `pts`, or anything over `stop` once it is
+/// clear the polyline stays farther than that.
+fn poly_dist(pts: &[Vec3], p: Vec3, stop: f64) -> f64 {
+    let mut best = f64::INFINITY;
+    for w in pts.windows(2) {
+        let (a, d) = (w[0], w[1] - w[0]);
+        let l2 = d.dot(d);
+        let f = if l2 > 0.0 { ((p - a).dot(d) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        best = best.min(p.distance(a + d * f));
+        if best <= stop {
+            return best;
+        }
+    }
+    best
 }

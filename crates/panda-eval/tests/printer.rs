@@ -31,11 +31,11 @@ fn the_thinnest_wall_follows_the_nozzle() {
 fn defaults_are_stated_in_the_digest() {
     let m = evaluate(FIN);
     let d = digest(&m, FIN, "t.panda");
-    assert!(d.contains("note: printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA"), "{d}");
+    assert!(d.contains("note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA"), "{d}");
     let src = format!("printer {{ nozzle: 0.4 mm, layer: 0.2 mm }}\n{FIN}");
     let m = evaluate(&src);
     let d = digest(&m, &src, "t.panda");
-    assert!(d.contains("note: printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA (bed, material assumed)"), "{d}");
+    assert!(d.contains("note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA (bed, material assumed)"), "{d}");
     // A block over several lines reads the same.
     let src = format!("printer {{\n  nozzle: 0.4 mm\n  layer: 0.12 mm\n  bed: size(256, 256, 256)\n  material: PETG\n}}\n{FIN}");
     let m = evaluate(&src);

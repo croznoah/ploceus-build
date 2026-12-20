@@ -235,7 +235,7 @@ pub(crate) fn digest_lines(m: &Model, src: &str) -> String {
         o += &format!("  {} (line {line}: {}): {}; {verdict}; {probs}\n", v.name, given.join(", "), sizes.join(", "));
         for c in v.failed() {
             let detail = if c.detail.is_empty() { String::new() } else { format!("  ({})", c.detail) };
-            o += &format!("    FAIL  {}{detail}\n", c.text);
+            o += &format!("    FAIL  {}{detail}  [{}]\n", c.text, crate::finding::check_code(&c.text));
         }
         for d in new.iter().take(6) {
             let kind = if d.severity == Severity::Error { "error" } else { "warning" };

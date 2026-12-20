@@ -247,18 +247,34 @@ fn match_cusp_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshParams) {
 /// pair is split at a point of its own surface, so the faces part there.
 /// Returns whether a crowded chord was left for another round.
 fn split_shared_chords(b: &Body, mesh: &mut Mesh) -> bool {
-    let mut on: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
+    // Every side of every triangle as (its two ends, the triangle), sorted: the sides a chord
+    // is shared by are then a run (a flat sort is several times cheaper than a map of lists,
+    // and this runs over every triangle of every mesh).
+    let mut sides: Vec<(u64, u32)> = Vec::with_capacity(3 * mesh.triangles.len());
     for (k, t) in mesh.triangles.iter().enumerate() {
         for i in 0..3 {
             let (a, c) = (t[i], t[(i + 1) % 3]);
-            on.entry((a.min(c), a.max(c))).or_default().push(k);
+            sides.push(((u64::from(a.min(c)) << 32) | u64::from(a.max(c)), k as u32));
         }
     }
-    let mut crowded: Vec<((u32, u32), Vec<usize>)> = on.into_iter().filter(|(_, ts)| ts.len() > 2).collect();
+    sides.sort_unstable();
+    // Chords on more than two triangles, in chord order, each with its triangles in order.
+    let mut crowded: Vec<((u32, u32), Vec<usize>)> = Vec::new();
+    let mut i = 0;
+    while i < sides.len() {
+        let key = sides[i].0;
+        let mut j = i + 1;
+        while j < sides.len() && sides[j].0 == key {
+            j += 1;
+        }
+        if j - i > 2 {
+            crowded.push((((key >> 32) as u32, key as u32), sides[i..j].iter().map(|s| s.1 as usize).collect()));
+        }
+        i = j;
+    }
     if crowded.is_empty() {
         return false;
     }
-    crowded.sort();
     let mut gone = vec![false; mesh.triangles.len()];
     let mut left = false;
     for ((a, c), ts) in crowded {

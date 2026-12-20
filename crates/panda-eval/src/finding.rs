@@ -203,6 +203,7 @@ pub fn check_code(text: &str) -> &'static str {
         "tip_angle" => "C0210",
         "water_held" => "C0211",
         "moves" => "C0212",
+        "mass" => "C0213",
         "min" | "max" | "abs" | "sqrt" => "C0001",
         _ => "C0999",
     }
@@ -214,6 +215,7 @@ pub fn note_code(n: &str) -> &'static str {
         ("checked:", "N0100"),
         ("hollows with nothing modelled in them", "N0101"),
         ("stands on the table", "N0102"),
+        ("printer:", "N0103"),
         ("gaps between parts:", "N0110"),
         ("sharp outside edges", "N0111"),
         ("screws:", "N0200"),
