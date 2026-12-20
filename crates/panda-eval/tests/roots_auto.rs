@@ -80,3 +80,22 @@ fn a_boss_whose_root_is_its_height_is_warned_with_a_fix_that_builds() {
     let m = ok(&src.replace("h: 2", "h: 6"));
     assert!(!codes(&m).contains(&"W0652"));
 }
+
+#[test]
+fn an_automatic_root_shrinks_to_fit_beside_a_wall() {
+    // Bosses 1 mm from a pocket's walls: the usual r1.5 does not fit there, so `root: auto`
+    // takes the largest smaller round that does, and says so; no W0651.
+    let src = "part e {\n  body = box(60, 40, h: 20)\n  cav = cut pocket(inset: 2, depth: 18) on body.top\n  b = add boss(d: 6, h: 8, root: auto) on cav.floor at corners(48, 28)\n}\n";
+    let m = ok(src);
+    assert!(!codes(&m).contains(&"W0651"), "{}", digest(&m, src, "t.panda"));
+    let line = &m.parts[0].features.iter().find(|f| f.name == "b").unwrap().summary;
+    assert!(line.contains("where r1.5 does not fit"), "{line}");
+    let r: f64 = line.split("(root r").nth(1).unwrap().split_whitespace().next().unwrap().parse().unwrap();
+    assert!(r > 0.0 && r < 1.0, "{line}");
+    // Rounded at that size: more than the plain bosses, less than four whole r1 roots in the open.
+    let plain = ok(&src.replace(", root: auto", ""));
+    assert!(delta(&m, "b") > delta(&plain, "b") + 1.0, "{} against {}", delta(&m, "b"), delta(&plain, "b"));
+    // An explicit root that does not fit is still a warning (the agent chose that size).
+    let m = ok(&src.replace("root: auto", "root: 1.5"));
+    assert!(codes(&m).contains(&"W0651"), "{}", digest(&m, src, "t.panda"));
+}

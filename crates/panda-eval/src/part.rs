@@ -1171,7 +1171,8 @@ impl Ev {
             }
         };
         // A rib's `root:` rounds where its sides meet the two faces.
-        let new_body = self.gusset_root(pm, name, sh, &between, &on, &insts, gusset_geo.as_ref().map(|g| g.t), new_body, span)?;
+        let (new_body, root_note) = self.gusset_root(pm, name, sh, &between, &on, &insts, gusset_geo.as_ref().map(|g| g.t), new_body, span)?;
+        extra.push_str(&root_note);
         if let Some((v0, shells0)) = before {
             let v1 = mass_props(&new_body).volume;
             pm.last_volume = Some(v1);

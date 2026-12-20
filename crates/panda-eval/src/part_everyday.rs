@@ -115,13 +115,16 @@ impl Ev {
     /// `root:` on a rib or boss: round where its sides meet the faces it stands on. A round
     /// that cannot be built is left out with a warning (the rib or boss itself stands).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn gusset_root(&mut self, pm: &PartModel, name: &str, sh: &Shape, between: &Option<(Value, Span)>, on: &Option<(Value, Span)>, insts: &[Inst], t: Option<f64>, body: Body, span: Span) -> R<Body> {
-        let ShapeKind::Everyday(spec) = &sh.kind else { return Ok(body) };
+    /// With `root: auto` the round is made smaller where the usual one does not fit (a boss
+    /// close to a wall); the words for the digest line say so.
+    pub(super) fn gusset_root(&mut self, pm: &PartModel, name: &str, sh: &Shape, between: &Option<(Value, Span)>, on: &Option<(Value, Span)>, insts: &[Inst], t: Option<f64>, body: Body, span: Span) -> R<(Body, String)> {
+        let ShapeKind::Everyday(spec) = &sh.kind else { return Ok((body, String::new())) };
         let (word, root, faces, half) = match spec.as_ref() {
             Spec::Gusset(g) => (g.word.as_str(), g.root, between.as_ref().map(|b| &b.0), t.unwrap_or(0.0) / 2.0),
             Spec::Boss { root, d } => ("boss", *root, on.as_ref().map(|b| &b.0), d / 2.0),
-            _ => return Ok(body),
+            _ => return Ok((body, String::new())),
         };
+        let auto = root == crate::roots::AUTO;
         // `root: auto`: the usual proportion of the rib's thickness or the boss's diameter.
         let root = match spec.as_ref() {
             Spec::Gusset(_) if root == crate::roots::AUTO => crate::roots::rib_root(t.unwrap_or(2.0)),
@@ -129,7 +132,7 @@ impl Ev {
             _ => root,
         };
         if root <= 0.0 {
-            return Ok(body);
+            return Ok((body, String::new()));
         }
         if let (Spec::Boss { d, .. }, Some(h)) = (spec.as_ref(), sh.h)
             && let Some(w) = crate::roots::boss_root_too_tall(name, &pm.name, *d, h, root, span)
@@ -151,15 +154,27 @@ impl Ev {
         let sel = EdgeSel { a: vec![FaceSel { feature: name.to_string(), roles: Some(sides), copy: None }], b: Some(others), along: None, planes: vec![] };
         let ids = select_edges(&body, &[sel]);
         let res = if ids.is_empty() { Err("its sides meet neither face along an edge".to_string()) } else { blend_sized(&body, &ids, BlendKind::Fillet, Size::constant(root), name).map_err(|e| e.message) };
+        // `root: auto` where the usual round does not fit: the largest smaller one that does.
+        if res.is_err() && auto && !ids.is_empty() {
+            for k in [0.75, 0.5, 0.35, 0.25] {
+                let smaller = (root * k * 10.0).floor() / 10.0;
+                if smaller < 0.2 {
+                    break;
+                }
+                if let Ok(b) = blend_sized(&body, &ids, BlendKind::Fillet, Size::constant(smaller), name) {
+                    return Ok((b, format!(" (root r{} where r{} does not fit)", trim(smaller), trim(root))));
+                }
+            }
+        }
         match res {
-            Ok(b) => Ok(b),
+            Ok(b) => Ok((b, String::new())),
             Err(why) => {
                 self.diags.push(
                     Diag::warning("W0651", format!("the {word}'s root round ({} mm) could not be built, so `{name}` meets its faces with sharp inside corners: {why}", trim(root)), span)
                         .path(format!("{}.{name}", pm.name))
                         .fix(format!("try a smaller `root:` (under {} mm), or leave it out", trim(half))),
                 );
-                Ok(body)
+                Ok((body, String::new()))
             }
         }
     }
