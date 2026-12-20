@@ -62,6 +62,8 @@ pub struct Joint {
     /// For a ball, also checked circling its rest axis while tilted this far (degrees, about
     /// `tilt`): what lies between the directions the tilts are checked in.
     pub cone: Option<f64>,
+    /// The assembly line it was read from.
+    pub span: Span,
 }
 
 /// World transform of `part`'s joint chain at the given joint values (defaulting unset joints to 0).
@@ -301,36 +303,97 @@ pub(crate) fn joints(ev: &mut Ev, file: &panda_lang::ast::File) -> Vec<Joint> {
             found = true;
         }
         if !found {
-            ev.diags.push(err("E0576", format!("`{carrier}` does not move, so `{part}` has nothing to move with"), span).fix(format!("give `{carrier}` a joint line: `{carrier} slide +z range [0, 40]`")));
+            // A part without a joint already stands still with the frame: the line is not needed.
+            let line = format!("{part} with {carrier}");
+            ev.diags.push(err("E0576", format!("`{carrier}` does not move, so `{part}` has nothing to move with"), span).fix(format!(
+                "delete this line: `{line}` (a part without a joint stands still with the frame, so `{part}` stays where it is); only if `{carrier}` is meant to move, give it a joint line: `{carrier} slide +z range [0, 40]`"
+            )));
         }
     }
-    // Validate nested joint parents (`on <parent>`) and reject cycles.
+    // Validate nested joint parents (`on <parent>`) and reject cycles. Only each part's first
+    // line is its place in the tree: a second line closes a loop (`loops`), and `on` a part
+    // that does not move pins it to the frame there.
+    let mut first: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let tree: Vec<bool> = out.iter().map(|j| first.insert(j.part.clone())).collect();
     let joint_names: std::collections::HashSet<String> = out.iter().map(|j| j.part.clone()).collect();
-    let mut bad: Vec<(usize, String, &'static str)> = Vec::new();
+    let tree_parent = |out: &[Joint], n: &str| out.iter().zip(&tree).find(|(x, t)| **t && x.part == n).and_then(|(x, _)| x.parent.clone());
+    let mut bad: Vec<(usize, Diag)> = Vec::new();
+    let mut cycles: Vec<Vec<String>> = Vec::new();
     for (i, j) in out.iter().enumerate() {
         let Some(p) = &j.parent else { continue };
-        if !joint_names.contains(p) {
-            bad.push((i, format!("`{p}` does not move, so `{}` cannot be mounted `on {p}`", j.part), "E0576"));
+        if !tree[i] {
             continue;
         }
-        let mut cur = Some(p.as_str());
+        if !joint_names.contains(p) {
+            let d = err("E0576", format!("`{p}` does not move, so `{}` cannot be mounted `on {p}`", j.part), j.span)
+                .path(j.part.clone())
+                .fix(format!("drop `on {p}` from this line: a part that does not move is the frame, so `{}` turns on the frame there", j.part));
+            bad.push((i, d));
+            continue;
+        }
+        // Follow the tree lines up from `j`: back to `j` is a cycle.
+        let mut path = vec![j.part.clone()];
+        let mut cur = Some(p.clone());
         for _ in 0..=out.len() {
             match cur {
                 Some(n) if n == j.part => {
-                    bad.push((i, format!("nested joints form a cycle involving `{}`", j.part), "E0575"));
+                    path.push(n);
+                    let mut set: Vec<String> = path[..path.len() - 1].to_vec();
+                    set.sort();
+                    if !cycles.contains(&set) {
+                        cycles.push(set);
+                        bad.push(cycle_diag(&out, &tree, &path));
+                    }
                     break;
                 }
-                Some(n) => cur = out.iter().find(|x| x.part == n).and_then(|x| x.parent.as_deref()),
+                Some(n) => {
+                    if path.contains(&n) {
+                        break;
+                    }
+                    cur = tree_parent(&out, &n);
+                    path.push(n);
+                }
                 None => break,
             }
         }
     }
-    for (i, msg, code) in bad {
-        ev.diags.push(err(code, msg, Span::default()));
+    for (i, d) in bad {
+        ev.diags.push(d);
         out[i].parent = None;
     }
     crate::kin::resolve(ev, file, &mut out);
     out
+}
+
+/// A cycle of tree lines (`a` on `b`, `b` on `c`, `c` on `a`): reported at the last of its lines
+/// in the file, with the chain and the line that breaks it.
+fn cycle_diag(out: &[Joint], tree: &[bool], path: &[String]) -> (usize, Diag) {
+    let members = &path[..path.len() - 1];
+    let line_of = |n: &str| out.iter().enumerate().zip(tree).find(|((_, x), t)| **t && x.part == n).map(|(x, _)| x);
+    let (at, last) = members.iter().filter_map(|n| line_of(n)).max_by_key(|(_, j)| j.span.start).unwrap_or_else(|| line_of(&members[0]).unwrap());
+    // The chain from the reported part, each `on` the next.
+    let k = members.iter().position(|n| *n == last.part).unwrap_or(0);
+    let mut chain: Vec<String> = members[k..].iter().chain(&members[..k]).map(|n| format!("`{n}`")).collect();
+    chain.push(format!("`{}`", last.part));
+    let parent = last.parent.clone().unwrap_or_default();
+    let part = &last.part;
+    if members.len() == 1 {
+        let d = err("E0575", format!("`{part}` is mounted `on` itself, so it has no place to start from"), last.span)
+            .path(part.clone())
+            .fix(format!("drop `on {part}` from this line (`{part}` then turns on the frame), or mount it `on` the part it rides on"));
+        return (at, d);
+    }
+    let d = err(
+        "E0575",
+        format!("nested joints form a cycle: {} (each mounted `on` the next), so none of them has a place to start from", chain.join(" -> ")),
+        last.span,
+    )
+    .path(part.clone());
+    // The loop pattern without repeating this line: the frame line first, this one after it.
+    let d = d.fix(format!(
+        "drop `on {parent}` from this line (`{part}` then turns on the frame); if `{part}` is joined both to the frame and to `{parent}` (a closed loop), write its frame line (no `on`) first and keep this line after it: a part's second line closes the loop"
+    ));
+    (at, d)
 }
 
 fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
@@ -557,7 +620,7 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
     // tidy for a slide (it has none).
     let point = if kind == JointKind::Slide { Vec3::ZERO } else { point.unwrap_or(Vec3::ZERO) };
     let _ = ExprKind::Name(String::new());
-    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new(), follows, parent, lead, cam: None, coupling, roller, tilt: None, cone: None })
+    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new(), follows, parent, lead, cam: None, coupling, roller, tilt: None, cone: None, span: st.span })
 }
 
 fn dir_vec(d: &str) -> Vec3 {
@@ -627,6 +690,7 @@ pub(crate) fn contacts(common: &Body, a: &Body, b: &Body, an: &str, bn: &str) ->
     let feats = |x: &Body| -> std::collections::BTreeSet<String> { x.faces.iter().map(|f| f.tag.feature.to_string()).collect() };
     let (fa, fb) = (feats(a), feats(b));
     let m = panda_kernel::tessellate(common, &panda_kernel::MeshParams { chord_tol: 0.1, max_angle: 0.6 });
+    let (boxes_a, boxes_b) = (feature_boxes(a), feature_boxes(b));
     let mut out: Vec<String> = Vec::new();
     for sh in &common.shells {
         let set: std::collections::HashSet<u32> = sh.faces.iter().map(|f| f.0).collect();
@@ -635,6 +699,18 @@ pub(crate) fn contacts(common: &Body, a: &Body, b: &Body, an: &str, bn: &str) ->
             continue;
         }
         let (lo, hi) = pts.iter().fold((pts[0], pts[0]), |(l, h), p| (l.min(*p), h.max(*p)));
+        // Each part's features that hold the contact: by where they are, part by part (a
+        // face merged across coplanar features carries one tag; names may repeat across parts).
+        let (by_a, by_b) = (holding(&boxes_a, lo, hi), holding(&boxes_b, lo, hi));
+        if !by_a.is_empty() || !by_b.is_empty() {
+            let name = |p: &str, v: &[String]| if v.is_empty() { format!("`{p}`") } else { v.iter().take(2).map(|f| format!("`{p}.{f}`")).collect::<Vec<_>>().join(", ") };
+            let sp = |a: f64, b: f64| {
+                let (a, b) = (trim(r2(a)), trim(r2(b)));
+                if a == b { a } else { format!("{a}..{b}") }
+            };
+            out.push(format!("{} against {} within [x {}, y {}, z {}]", name(an, &by_a), name(bn, &by_b), sp(lo.x, hi.x), sp(lo.y, hi.y), sp(lo.z, hi.z)));
+            continue;
+        }
         let mut mine: Vec<String> = Vec::new();
         let mut theirs: Vec<String> = Vec::new();
         for f in &sh.faces {
@@ -657,6 +733,60 @@ pub(crate) fn contacts(common: &Body, a: &Body, b: &Body, an: &str, bn: &str) ->
     out.truncate(3);
     let more = if n > 3 { format!(" and {} more", n - 3) } else { String::new() };
     format!("{}{more}", out.join("; "))
+}
+
+/// Where each feature of a body is: the box of the faces it made that were not merged with
+/// another feature's (a coplanar face carries one tag for both), or of every face naming it
+/// when all were merged.
+fn feature_boxes(x: &Body) -> Vec<(String, (Vec3, Vec3))> {
+    // Each face's box from its edges (and where a curved face bulges past them).
+    let mut face_box: Vec<Option<(Vec3, Vec3)>> = vec![None; x.faces.len()];
+    for (i, f) in x.faces.iter().enumerate() {
+        let b = &mut face_box[i];
+        let mut add = |(lo, hi): (Vec3, Vec3)| *b = Some(b.map_or((lo, hi), |(l, h)| (l.min(lo), h.max(hi))));
+        for l in &f.loops {
+            for c in &x.loops[l.ix()].coedges {
+                let e = &x.edges[x.coedges[c.ix()].edge.ix()];
+                add(e.curve.bounds(e.t0, e.t1));
+            }
+        }
+        if let Some(bb) = x.bulge_bounds(panda_kernel::FaceId(i as u32)) {
+            add(bb);
+        }
+    }
+    let grow = |acc: &mut Option<(Vec3, Vec3)>, b: (Vec3, Vec3)| *acc = Some(acc.map_or(b, |(l, h)| (l.min(b.0), h.max(b.1))));
+    let mut own: Vec<(String, Option<(Vec3, Vec3)>, Option<(Vec3, Vec3)>)> = Vec::new();
+    for (f, b) in x.faces.iter().zip(&face_box) {
+        let Some(b) = *b else { continue };
+        for (k, tag) in std::iter::once(&f.tag).chain(&f.merged).enumerate() {
+            let i = match own.iter().position(|e| e.0 == tag.feature) {
+                Some(i) => i,
+                None => {
+                    own.push((tag.feature.clone(), None, None));
+                    own.len() - 1
+                }
+            };
+            if k == 0 && f.merged.iter().all(|t| t.feature == f.tag.feature) {
+                grow(&mut own[i].1, b);
+            }
+            grow(&mut own[i].2, b);
+        }
+    }
+    own.into_iter().filter_map(|(n, alone, all)| alone.or(all).map(|b| (n, b))).collect()
+}
+
+/// The features whose boxes reach the contact box, the most of each there first.
+fn holding(boxes: &[(String, (Vec3, Vec3))], lo: Vec3, hi: Vec3) -> Vec<String> {
+    let tol = 0.05;
+    let mut hit: Vec<(f64, &String)> = boxes
+        .iter()
+        // Material there: overlapping across the contact's thickness, not only touching it.
+        .filter(|(_, (l, h))| (0..3).all(|k| if hi[k] - lo[k] > 2.0 * tol { h[k].min(hi[k]) - l[k].max(lo[k]) > tol / 5.0 } else { l[k] <= hi[k] + tol && h[k] >= lo[k] - tol }))
+        // The most of itself there first: a bar over the contact before a chamfer all round.
+        .map(|(n, (l, h))| ((0..3).map(|k| ((h[k].min(hi[k]) - l[k].max(lo[k])).max(0.0) + 1e-3) / (h[k] - l[k] + 1e-3)).product::<f64>(), n))
+        .collect();
+    hit.sort_by(|x, y| y.0.total_cmp(&x.0));
+    hit.into_iter().map(|(_, n)| n.clone()).collect()
 }
 
 /// How far the part's furthest point travels per unit of the joint (mm per degree or per mm).

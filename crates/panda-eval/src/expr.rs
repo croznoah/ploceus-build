@@ -155,13 +155,8 @@ impl Ev {
             }
             // Motion is followed once, for its value and what holds it.
             let mut how = String::new();
-            let posed = crate::checks::POSED_MEASURES.contains(&n.as_str()) && args.iter().any(|a| a.name.as_ref().is_some_and(|k| k.name == "pose"));
-            let got = if posed {
-                self.measure_posed(n, args).map(|(v, d, t)| {
-                    how = t;
-                    (v, d)
-                })
-            } else if n == "moves" {
+            // (Posed measures, `pose:`, are answered by `physics::defer` before this.)
+            let got = if n == "moves" {
                 self.measure_moves(args).map(|(v, t)| {
                     how = t;
                     (v, Dim::LENGTH)
@@ -185,7 +180,7 @@ impl Ev {
             };
             // A feature made several times: every copy must pass, the worst one is shown.
             let mut copies_note = String::new();
-            let v = match self.copy_values(n, args).filter(|_| !posed) {
+            let v = match self.copy_values(n, args) {
                 Some(vals) => {
                     let r = self.eval(rhs, None, false).ok();
                     let fails = |x: f64| r.clone().is_some_and(|r| matches!(binary(*op, Value::Num(x, Some(dim)), r, e.span), Ok(Value::Bool(false))));
@@ -195,9 +190,7 @@ impl Ev {
                 }
                 None => v,
             };
-            let shown = if posed {
-                format!("{} is {}{how}", check_text(lhs), panda_lang::units::show(v, dim))
-            } else if n == "stackup" || n == "stackup_rss" {
+            let shown = if n == "stackup" || n == "stackup_rss" {
                 format!("{} is {} mm{how}", check_text(lhs), trim((v * 1000.0).round() / 1000.0))
             } else if n == "moves" || n == "clearance" {
                 format!("{} is {}{how}", check_text(lhs), panda_lang::units::show((v * 100.0).round() / 100.0, dim))

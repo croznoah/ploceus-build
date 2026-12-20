@@ -67,7 +67,7 @@ mod plugturn;
 mod sockets;
 mod installs;
 pub use sockets::device_by_name;
-mod loops;
+pub mod loops;
 pub mod sim;
 pub mod physics;
 mod note;
@@ -358,6 +358,9 @@ pub(crate) struct Ev {
     /// Building a variant: automatic FEA is the design's alone (its 2 s budget), variants read
     /// the reduced models and the FEA cache.
     pub sim_variant: bool,
+    /// Reference parts that go on past the model (`part cables reference endless: y`): the
+    /// axis (0, 1, 2) along which they do not end.
+    pub endless: HashMap<String, usize>,
 }
 
 pub fn evaluate(src: &str) -> Model {
@@ -415,6 +418,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         final_keys: Vec::new(),
         unit_built: HashMap::new(),
         sim_checks: Vec::new(),
+        endless: HashMap::new(),
         sim_variant: variant.is_some(),
     };
     let mut model = Model {
@@ -2275,6 +2279,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
                 if p.modifiers.iter().any(|(k, _)| k.name == "dropped") {
                     settle::drop_in_place(ev, &mut pm, p, model);
                 }
+                plan::read_endless(ev, p, &pm);
                 ev.parts.push(pm);
                 ev.part_unit.push(u);
                 ev.final_keys.push(keys.map(|k| k.whole));

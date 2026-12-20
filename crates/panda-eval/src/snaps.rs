@@ -250,10 +250,22 @@ pub(crate) fn check_latched(ev: &Ev, args: &[Arg]) -> Result<(bool, String), Str
     let fi = pa.feats.iter().find(|x| x.name == feat).ok_or_else(|| format!("`{}.{feat}` did not build", pa.name))?;
     let mut bad: Vec<String> = Vec::new();
     let mut good: Vec<(f64, f64)> = Vec::new();
+    let mut place: Vec<String> = Vec::new();
     let hold = h.hold();
     let n = fi.instances.len();
     for inst in &fi.instances {
-        let r = latch(&true_frame(pa.body.as_ref(), &inst.frame, &h), &h, hold, b);
+        let fr = true_frame(pa.body.as_ref(), &inst.frame, &h);
+        let r = latch(&fr, &h, hold, b);
+        if !matches!(r, Latch::Engaged { .. }) && place.len() < 4 {
+            // A name `pb` does not use yet, so the line can be added as it is.
+            let name = |k: usize| {
+                let base = if k == 1 { "window".to_string() } else { format!("window{k}") };
+                if n > 1 { format!("{base}_{}", inst.number) } else { base }
+            };
+            let cut = (1..).map(name).find(|w| !pb.features.iter().any(|f| f.name == *w)).unwrap_or_default();
+            let which = if n > 1 { format!(" copy [{}]", inst.number) } else { String::new() };
+            place.push(where_it_catches(&fr, &h, b, &pb.name, which, &cut));
+        }
         let which = if n > 1 { format!(" [{}]", inst.number) } else { String::new() };
         match r {
             Latch::Engaged { gap, over } => good.push((gap, over)),
@@ -266,7 +278,7 @@ pub(crate) fn check_latched(ev: &Ev, args: &[Arg]) -> Result<(bool, String), Str
     }
     let what = format!("`{}.{feat}`{}", pa.name, if n > 1 { format!(" x{n}") } else { String::new() });
     if !bad.is_empty() {
-        let fix = format!("; the holding face must rest against the far side of a ledge or window edge of `{}`: move the hook (or the ledge) so the ledge sits right behind it, between the catch and the root", pb.name);
+        let fix = format!("; the holding face must rest against the far side of a ledge or window edge of `{}`: move the hook (or the ledge) so the ledge sits right behind it, between the catch and the root. Where it catches{}", pb.name, place.join(";"));
         return Ok((false, format!("{what} is not latched on `{}`: {}{fix}", pb.name, bad.join("; "))));
     }
     let gap = good.iter().map(|g| g.0).fold(0.0, f64::max);
@@ -343,4 +355,51 @@ fn latch(f: &Frame, h: &Hook, hold: f64, b: &panda_kernel::Body) -> Latch {
     }
     let nearest = gaps.iter().flatten().copied().fold(f64::INFINITY, f64::min);
     Latch::Free { at: mid, nearest: nearest.is_finite().then_some(nearest) }
+}
+
+/// Where the other part has to be for a hook to catch: its ledge right behind the holding face
+/// (toward the root, out over the catch), and the opening the hook's head sits in past it, in
+/// world coordinates, with a `cut` line that makes that opening (the hook square to the axes).
+fn where_it_catches(f: &Frame, h: &Hook, b: &panda_kernel::Body, other: &str, which: String, cut: &str) -> String {
+    let hold = h.hold();
+    let reach = h.l + SNAP_LAND + h.overlap / h.lead.max(1.0).to_radians().tan();
+    let c = 0.2;
+    // How far past the catch the other part's wall goes on, along the hook: the opening goes
+    // through it.
+    let xw = f.dir_to_world(Vec3::X);
+    let start = f.to_world(v3(0.0, 0.0, (h.l + reach) * 0.5));
+    let mut hits: Vec<f64> = panda_kernel::ray_hits(b, start, xw).into_iter().map(|(t, _)| t).filter(|t| *t > 1e-6).collect();
+    hits.sort_by(f64::total_cmp);
+    // The far side of the first wall met: its exit (the first hit when it starts inside one).
+    let exit = if crate::inside_body(b, start) { hits.first() } else { hits.get(1) };
+    let through = exit.copied().unwrap_or(h.overlap).clamp(h.overlap, h.overlap + 20.0);
+    let world = |lo: Vec3, hi: Vec3| -> (Vec3, Vec3) {
+        let mut out = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
+        for k in 0..8 {
+            let p = f.to_world(v3(if k & 1 == 0 { lo.x } else { hi.x }, if k & 2 == 0 { lo.y } else { hi.y }, if k & 4 == 0 { lo.z } else { hi.z }));
+            out = (out.0.min(p), out.1.max(p));
+        }
+        out
+    };
+    let span = |(lo, hi): (Vec3, Vec3)| format!("x {}..{}, y {}..{}, z {}..{}", r2(lo.x), r2(hi.x), r2(lo.y), r2(hi.y), r2(lo.z), r2(hi.z));
+    let ledge = world(v3(0.0, -h.w / 2.0, h.l - hold - 1.0), v3(h.overlap, h.w / 2.0, h.l - hold));
+    // Its edge just behind the holding face (a little play, so the faces are not one plane).
+    let open = world(v3(-c, -h.w / 2.0 - c, h.l - hold - 0.1), v3(through + c, h.w / 2.0 + c, reach + c));
+    let square = [f.x, f.y, f.z].iter().all(|d| [Vec3::X, Vec3::Y, Vec3::Z].iter().any(|a| d.dot(*a).abs() > 1.0 - 1e-6));
+    let line = if square {
+        let (lo, hi) = open;
+        let d = hi - lo;
+        format!(
+            ": `{cut} = cut box(x: {}, y: {}, z: {}) at {{x: {}, y: {}, z: {}}}` in `{other}`",
+            r2(d.x),
+            r2(d.y),
+            r2(d.z),
+            r2((lo.x + hi.x) / 2.0),
+            r2((lo.y + hi.y) / 2.0),
+            r2(lo.z)
+        )
+    } else {
+        String::new()
+    };
+    format!("{which}: material of `{other}` right behind the holding face at {} (its face at the holding face), and room for the hook's head past it at {}{line}", span(ledge), span(open))
 }

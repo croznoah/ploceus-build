@@ -61,10 +61,10 @@ fn a_named_argument_a_measure_does_not_take_is_refused() {
     let c = check(&m, "min_wall(p, at");
     assert_eq!(c.pass, None);
     assert!(c.detail.contains("takes no named arguments"), "{}", c.detail);
-    // `pose:` is taken (its own hook says what it does), not silently ignored.
+    // `pose:` is taken and solved: here there is no joint `a` to pose.
     let c = check(&m, "top(p.base, pose");
     assert_eq!(c.pass, None, "{}", c.detail);
-    assert!(c.detail.contains("pose"), "{}", c.detail);
+    assert!(c.detail.contains("`a` has no joint"), "{}", c.detail);
 }
 
 /// Two 9.5 mm blind pockets 32 mm apart on the back of a plate (an owl's keyholes).

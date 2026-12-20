@@ -139,6 +139,29 @@ pub fn apply_snippet(code: &str, before: &str, d: &panda_lang::Diag, src: &str, 
     if !parsed {
         return None;
     }
+    // "replace this line with `…`" / "delete this line: `…`": the assembly line the problem is on.
+    let lead = before.trim_end();
+    // "drop `on base`": that clause of the assembly line.
+    let drop = lead.ends_with("drop") && code.starts_with("on ");
+    if drop || lead.ends_with("replace this line with") || lead.ends_with("delete this line:") {
+        let st = file.items.iter().filter_map(|i| if let Item::Assembly { lines, .. } = i { Some(lines) } else { None }).flatten().find(|s| s.span == d.span)?;
+        let (s0, e0) = (st.span.start as usize, st.span.end as usize);
+        if drop {
+            let c = st.clauses.iter().find(|c| c.kw.name == "on" && c.value.as_ref().is_some_and(|v| src.get(v.span.start as usize..v.span.end as usize) == Some(code[3..].trim())))?;
+            let (a, b) = (c.kw.span.start as usize, c.value.as_ref()?.span.end as usize);
+            let a = a - (src[..a].len() - src[..a].trim_end().len());
+            return Some(format!("{}{}", &src[..a], &src[b..]));
+        }
+        if lead.ends_with("replace this line with") {
+            return Some(format!("{}{}{}", &src[..s0], code, &src[e0..]));
+        }
+        let ls = src[..s0].rfind('\n').map_or(0, |i| i + 1);
+        let le = src[e0..].find('\n').map_or(src.len(), |i| e0 + i + 1);
+        if !src[ls..s0].trim().is_empty() || !src[e0..le].trim().is_empty() {
+            return Some(format!("{}{}", &src[..s0], &src[e0..]));
+        }
+        return Some(format!("{}{}", &src[..ls], &src[le..]));
+    }
     let part_named = |n: &str| file.items.iter().find_map(|it| if let Item::Part(p) = it && p.name.name == n { Some(p) } else { None });
     // `part hook print: -y {`: the part's header.
     if let Some(rest) = code.strip_prefix("part ")

@@ -4,7 +4,7 @@
 //!   panda build <file.panda> [--step out.step] [--3mf out.3mf] [--as-modelled] [--with-reference]   exact STEP / 3MF laid out on the bed in print pose
 //!   panda build <file.panda> --look [out.png]  build, print the digest and draw the views (default look.png)
 //!   panda check <file.panda>                 parse and check only
-//!   panda probe <file.panda> x,y,z ...       say whether each point is inside a part
+//!   panda probe <file.panda> x,y,z ... [--pose p=v]  say whether each point is inside a part
 //!   panda drawing <file.panda> <out.svg> [--part p] [--sheet A4|A3] [--png]
 //!                                            2D engineering drawing per part (out-<part>.svg if several)
 //!   panda render <file.panda> <out.png> [--view v] [--section x=0] [--highlight f,g] [--part p]
@@ -56,10 +56,155 @@ fn main() -> ExitCode {
     code
 }
 
+/// `--pose lid=90,crank=max`: each part where those joint values put it (none for a part that
+/// does not move). Nested joints compose in their parent's posed frame, each closed loop is
+/// solved from the one of its joints named, and followers follow; the joints moved besides
+/// those named are written to `o`.
+fn posed_bodies(model: &panda_eval::Model, spec: &str, o: &mut String) -> Result<Vec<Option<panda_kernel::Body>>, String> {
+    use std::fmt::Write;
+    let all = panda_eval::loops::read_pose(model, spec).map_err(|e| format!("--pose {spec}: {e}"))?;
+    let named = spec.split(',').filter(|i| i.contains('=')).count();
+    if all.len() > named {
+        // As numbers (`min` / `max` read as the range's ends).
+        let show = |s: &[(String, f64)]| s.iter().map(|(k, v)| format!("{k}={}", panda_lang::units::trim((v * 100.0).round() / 100.0))).collect::<Vec<_>>().join(", ");
+        let _ = writeln!(o, "posed {}; moved with it: {}", show(&all[..named.min(all.len())]), show(&all[named..]));
+    }
+    let values: std::collections::HashMap<&str, f64> = all.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    let mut posed: Vec<Option<panda_kernel::Body>> = vec![None; model.parts.len()];
+    if !values.is_empty() {
+        for j in &model.joints {
+            let xf = panda_eval::motion::world_pose(&model.joints, &j.part, &values);
+            for name in std::iter::once(&j.part).chain(&j.carries) {
+                if let Some(k) = model.parts.iter().position(|p| p.name == *name)
+                    && let Some(b) = &model.parts[k].body
+                {
+                    posed[k] = Some(b.placed(&xf));
+                }
+            }
+        }
+    }
+    Ok(posed)
+}
+
+/// The options each command takes. A flag another command takes is named with those commands,
+/// so `probe --pose` or `build --pose` is not silently ignored.
+const BUILD_FLAGS: &[&str] = &["--stl", "--step", "--3mf", "--as-modelled", "--with-reference", "--allow-partial", "--allow-invalid", "--json", "--sim", "--look", "--set", "--detail", "--budget", "--strict"];
+const RENDER_FLAGS: &[&str] = &["--view", "--azimuth", "--elevation", "--section", "--highlight", "--part", "--apart", "--pose", "--style", "--studio", "--top", "--review", "--max-dim", "--at", "--zoom", "--then", "--set", "--detail", "--budget"];
+const COMMAND_FLAGS: &[(&str, &[&str])] = &[
+    ("build", BUILD_FLAGS),
+    ("inspect", BUILD_FLAGS),
+    ("verify", BUILD_FLAGS),
+    ("check", &["--set"]),
+    ("probe", &["--set", "--pose"]),
+    ("render", RENDER_FLAGS),
+    ("drawing", &["--part", "--sheet", "--png", "--set"]),
+];
+
+/// An option the command does not take: the message saying so and which commands take it.
+fn unknown_flag(args: &[String]) -> Option<String> {
+    let cmd = args.first()?;
+    let (_, allowed) = COMMAND_FLAGS.iter().find(|(c, _)| c == cmd)?;
+    // `build --look` takes the render options too.
+    let look = matches!(cmd.as_str(), "build" | "inspect" | "verify") && args.iter().any(|a| a == "--look");
+    let bad = args.iter().skip(1).find(|a| a.starts_with("--") && a.len() > 2 && !allowed.contains(&a.as_str()) && !(look && RENDER_FLAGS.contains(&a.as_str())))?;
+    let takers: Vec<&str> = COMMAND_FLAGS.iter().filter(|(c, f)| f.contains(&bad.as_str()) && !matches!(*c, "inspect" | "verify")).map(|(c, _)| *c).collect();
+    let mut list: Vec<&str> = allowed.to_vec();
+    if look {
+        list.extend(RENDER_FLAGS.iter().filter(|f| !allowed.contains(f)));
+    }
+    Some(if takers.is_empty() {
+        let hint = panda_lang::diag::suggest(bad, list.iter().copied()).map(|s| format!("did you mean {s}? ")).unwrap_or_default();
+        format!("`panda {cmd}` has no option {bad}: {hint}its options are {}", list.join(" "))
+    } else {
+        format!("`panda {cmd}` does not take {bad}: {bad} is an option of `panda {}`", takers.join("` and `panda "))
+    })
+}
+
+/// The options that take a value (the next argument).
+const VALUE_FLAGS: &[&str] = &["--stl", "--step", "--3mf", "--sim", "--set", "--detail", "--budget", "--pose", "--view", "--azimuth", "--elevation", "--section", "--highlight", "--part", "--style", "--max-dim", "--at", "--zoom", "--sheet"];
+
+/// `--pose=crank=30`: the same as `--pose crank=30` (an option of the command's, split at its
+/// first `=`).
+fn split_eq(args: &mut Vec<String>) {
+    let Some((_, allowed)) = args.first().and_then(|c| COMMAND_FLAGS.iter().find(|(k, _)| k == c)) else { return };
+    let mut i = 1;
+    while i < args.len() {
+        if let Some((f, v)) = args[i].split_once('=')
+            && f.starts_with("--")
+            && (allowed.contains(&f) || RENDER_FLAGS.contains(&f))
+        {
+            let (f, v) = (f.to_string(), v.to_string());
+            args[i] = f;
+            args.insert(i + 1, v);
+            i += 1;
+        }
+        i += 1;
+    }
+}
+
+/// An argument that is neither an option, an option's value nor one the command takes in its
+/// place (`panda build a.panda out.stl`, `panda render a.panda -o v.png`): said, not ignored.
+fn stray_arg(args: &[String]) -> Option<String> {
+    let cmd = args.first()?.as_str();
+    let (_, allowed) = COMMAND_FLAGS.iter().find(|(c, _)| *c == cmd)?;
+    // The design file, and for render and drawing the image or drawing written.
+    let mut takes = match cmd {
+        "build" | "inspect" | "verify" | "check" => 1,
+        "render" | "drawing" => 2,
+        _ => return None,
+    };
+    let mut seen = 0;
+    let mut i = 1;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "--then" && (cmd == "render" || args.iter().any(|x| x == "--look")) {
+            // More views from the same build: each names its image.
+            takes += 1;
+        } else if VALUE_FLAGS.contains(&a) {
+            i += 1;
+        } else if a == "--look" {
+            if args.get(i + 1).is_some_and(|n| !n.starts_with("--") && n.ends_with(".png")) {
+                i += 1;
+            }
+        } else if a.starts_with("--") {
+        } else if a.len() > 1 && a.starts_with('-') && a[1..].starts_with(|c: char| c.is_ascii_alphabetic()) {
+            let hint = match (cmd, a) {
+                ("render" | "drawing", "-o") => format!(" (the file written is the second argument: `panda {cmd} <file.panda> <out>`)"),
+                (_, "-o") => " (files are written with --stl <dir>, --step <out.step>, --3mf <out.3mf>, --look <out.png>)".to_string(),
+                _ => panda_lang::diag::suggest(&format!("-{a}"), allowed.iter().copied()).map(|s| format!(" (did you mean {s}?)")).unwrap_or_default(),
+            };
+            return Some(format!("`panda {cmd}` has no option {a}{hint}: its options are {}", allowed.join(" ")));
+        } else {
+            seen += 1;
+            if seen > takes {
+                let hint = match a.rsplit('.').next().unwrap_or("") {
+                    _ if cmd == "render" => " (more views from the same build: `--then <out2.png> [options]`)".to_string(),
+                    _ if takes == 2 => String::new(),
+                    "stl" => " (STL files: `--stl <dir>`)".to_string(),
+                    "step" | "stp" => format!(" (STEP: `--step {a}`)"),
+                    "3mf" => format!(" (3MF: `--3mf {a}`)"),
+                    "png" => format!(" (build and draw the views: `--look {a}`)"),
+                    "panda" => " (one design per call)".to_string(),
+                    _ => String::new(),
+                };
+                let what = if takes == 2 { "the design and the file it writes" } else { "one design file" };
+                return Some(format!("`panda {cmd}` takes {what}: `{a}` is not an option or an option's value{hint}"));
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
 /// One command, its output written to `out` (stdout) and `err` (stderr). The MCP server
 /// calls this in its own process, so the rebuild cache carries over from build to build.
 pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
     use std::fmt::Write;
+    split_eq(&mut args);
+    if let Some(e) = unknown_flag(&args).or_else(|| stray_arg(&args)) {
+        let _ = writeln!(ew, "{e}");
+        return ExitCode::from(2);
+    }
     // `build --look [out.png]`: build, print the digest and draw the views in one call (the
     // check an agent runs after every change), the same as `render` to look.png.
     if args.first().is_some_and(|c| c == "build")
@@ -105,7 +250,7 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
     if args.first().is_some_and(|a|a=="render") && args.iter().any(|a|a=="--studio"){
         args.extend(["--style".into(),"studio".into()]);
     }
-    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--as-modelled] [--with-reference] [--allow-partial] [--allow-invalid] [--json] [--sim fine]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|sims|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda edit <file.panda> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...] [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume|mass [--require checks] [--require \"<check>\"] [--time 30s]\n       panda mcp";
+    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--as-modelled] [--with-reference] [--allow-partial] [--allow-invalid] [--json] [--sim fine]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...] [--pose part=value,...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|sims|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda edit <file.panda> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...] [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume|mass [--require checks] [--require \"<check>\"] [--time 30s]\n       panda mcp";
     if args.first().is_some_and(|a| a == "docs") {
         let topic = args.get(1).map(String::as_str).unwrap_or("all");
         let _ = write!(o, "{}", docs::topic(topic));
@@ -357,34 +502,16 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                 let only = opt("--part");
                 // `--pose lid=90,drawer=40`: jointed parts drawn moved to those joint values.
                 // Nested joints (`on <parent>`) compose in the parent's posed frame.
-                let mut posed: Vec<Option<panda_kernel::Body>> = vec![None; model.parts.len()];
-                if let Some(spec) = opt("--pose") {
-                    let mut values: std::collections::HashMap<&str, f64> = std::collections::HashMap::new();
-                    for item in spec.split(',') {
-                        let Some((pn, v)) = item.split_once('=') else { continue };
-                        let (Some(j), Ok(v)) = (model.joints.iter().find(|j| j.part == pn.trim()), v.trim().parse::<f64>()) else {
-                            let _ = writeln!(ew, "--pose {item}: no joint for that part in an `assembly` block, or not a number");
-                            continue;
-                        };
-                        values.insert(j.part.as_str(), v);
-                        for fj in model.joints.iter().filter(|x| x.follows.as_ref().is_some_and(|(l, _)| l == &j.part)) {
-                            let ratio = fj.follows.as_ref().unwrap().1;
-                            values.insert(fj.part.as_str(), v * ratio);
+                let posed = match opt("--pose") {
+                    None => vec![None; model.parts.len()],
+                    Some(spec) => match posed_bodies(&model, &spec, o) {
+                        Ok(p) => p,
+                        Err(e) => {
+                            let _ = writeln!(ew, "{e}");
+                            return ExitCode::from(2);
                         }
-                    }
-                    if !values.is_empty() {
-                        for j in &model.joints {
-                            let xf = panda_eval::motion::world_pose(&model.joints, &j.part, &values);
-                            for name in std::iter::once(&j.part).chain(&j.carries) {
-                                if let Some(k) = model.parts.iter().position(|p| p.name == *name)
-                                    && let Some(b) = &model.parts[k].body
-                                {
-                                    posed[k] = Some(b.placed(&xf));
-                                }
-                            }
-                        }
-                    }
-                }
+                    },
+                };
                 let parts: Vec<view::Part> = model
                     .parts
                     .iter()
@@ -547,22 +674,47 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
             if model.errors() > 0 {
                 let _ = writeln!(o, "note: the design has errors; probing what was built");
             }
-            let pts: Vec<(String, panda_geom::Vec3)> = args[2..]
-                .iter()
-                .filter(|a| !a.starts_with("--"))
-                .filter_map(|a| {
-                    let v: Vec<f64> = a.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-                    (v.len() == 3).then(|| (a.clone(), panda_geom::v3(v[0], v[1], v[2])))
-                })
-                .collect();
+            // Points, and the values of `--set` and `--pose`; anything else is said, not dropped.
+            let mut pts: Vec<(String, panda_geom::Vec3)> = Vec::new();
+            let mut pose: Option<String> = None;
+            let mut i = 2;
+            while i < args.len() {
+                let a = &args[i];
+                if a == "--set" || a == "--pose" {
+                    if a == "--pose" {
+                        pose = args.get(i + 1).cloned();
+                    }
+                    i += 2;
+                    continue;
+                }
+                let v: Vec<Option<f64>> = a.split(',').map(|x| x.trim().parse().ok()).collect();
+                if v.len() != 3 || v.iter().any(Option::is_none) {
+                    let hint = if a.contains('=') { " (a joint value goes after --pose: `--pose arm=60`)" } else { "" };
+                    let _ = writeln!(ew, "`{a}` is not a point: write x,y,z in mm (e.g. 0,12.5,20){hint}");
+                    return ExitCode::from(2);
+                }
+                pts.push((a.clone(), panda_geom::v3(v[0].unwrap(), v[1].unwrap(), v[2].unwrap())));
+                i += 1;
+            }
             if pts.is_empty() {
-                let _ = writeln!(ew, "usage: panda probe <file.panda> x,y,z [x,y,z ...]");
+                let _ = writeln!(ew, "usage: panda probe <file.panda> x,y,z [x,y,z ...] [--pose part=value,...]");
                 return ExitCode::from(2);
             }
+            let posed = match &pose {
+                None => vec![None; model.parts.len()],
+                Some(spec) => match posed_bodies(&model, spec, o) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        let _ = writeln!(ew, "{e}");
+                        return ExitCode::from(2);
+                    }
+                },
+            };
             let meshes: Vec<(&str, panda_kernel::Mesh)> = model
                 .parts
                 .iter()
-                .filter_map(|p| p.body.as_ref().map(|b| (p.name.as_str(), panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.002, max_angle: 0.05 }))))
+                .zip(&posed)
+                .filter_map(|(p, moved)| moved.as_ref().or(p.body.as_ref()).map(|b| (p.name.as_str(), panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.002, max_angle: 0.05 }))))
                 .collect();
             for (text, p) in &pts {
                 let mut hits = Vec::new();
@@ -713,7 +865,7 @@ CLI COMMANDS
                [--section x=0] [--highlight f1,f2] [--part name] [--apart] [--pose p=val,...] [--review]
                [--at x,y,z] [--zoom <factor>] [--max-dim WxH] [--then <out2.png> ...]  (reuses the same build for extra renders)
   panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]
-  panda probe <file.panda> x,y,z [...]
+  panda probe <file.panda> x,y,z [...] [--pose p=val,...]  (each point inside a part, or empty; posed: closed loops solved)
   panda split <design.panda> [--dry-run]   one file per part in parts/, shared sizes in params.panda; parts unchanged
   panda sweep <file.panda> --param name=start:end:step [--require \"<check>\"] [--time 30s]
   panda optimize <file.panda> --vary name,... --minimize volume|mass [--require checks] [--require \"<check>\" ...]

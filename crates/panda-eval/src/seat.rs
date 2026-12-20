@@ -308,7 +308,14 @@ pub(crate) fn check_seated(ev: &Ev, args: &[Arg]) -> Result<(bool, String), Stri
 /// `clearance(lid, box)`: the smallest gap between faces that look at each other, leaving out
 /// where they touch.
 pub(crate) fn clearance(ev: &Ev, args: &[Arg]) -> Result<(f64, String), String> {
+    clearance_with(ev, args, &|_| None)
+}
+
+/// `clearance` with the parts moved first (`posed` gives a part where it is, or none to leave it).
+pub(crate) fn clearance_with(ev: &Ev, args: &[Arg], posed: &dyn Fn(&PartModel) -> Option<PartModel>) -> Result<(f64, String), String> {
     let ((pa, fa), (pb, fb)) = targets(ev, "clearance", args)?;
+    let (qa, qb) = (posed(pa), posed(pb));
+    let (pa, pb) = (qa.as_ref().unwrap_or(pa), qb.as_ref().unwrap_or(pb));
     let (ma, ba) = mesh_of(pa, fa.as_deref())?;
     let (mb, bb) = mesh_of(pb, fb.as_deref())?;
     let s = seat(&ma, ba, &mb, bb);

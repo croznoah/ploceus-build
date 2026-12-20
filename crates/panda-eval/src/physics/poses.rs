@@ -192,3 +192,100 @@ pub(crate) fn water_held(cx: &Cx, args: &[panda_lang::ast::Arg]) -> Res<Answer> 
         format!(" ({} ml) posed {posed}{} [tier: water columns on the posed part]", trim((pools.volume / 100.0).round() / 10.0), if basins.is_empty() { String::new() } else { format!(": {}", basins.join("; ")) }),
     ))
 }
+
+/// The measures that take a `pose:` (`top(platform.deck, pose: "arm=max")`): read with the
+/// parts moved by their joints, closed loops solved.
+pub(crate) const POSED: &[&str] = &["top", "bottom", "width", "depth", "height", "gap", "clearance"];
+
+/// A part moved to where `values` put it (none when it does not move).
+fn posed_part(cx: &Cx, pm: &crate::PartModel, values: &[(String, f64)]) -> Option<crate::PartModel> {
+    let f = pose_of(cx, &pm.name, values);
+    if (f.origin.length() < 1e-12) && (f.x - Vec3::X).length() < 1e-12 && (f.y - Vec3::Y).length() < 1e-12 {
+        return None;
+    }
+    let mut out = pm.clone();
+    out.body = pm.body.as_ref().map(|b| b.placed(&f));
+    Some(out)
+}
+
+/// `top(part, pose: "…")` and the other posed measures.
+pub(crate) fn posed_measure(cx: &Cx, name: &str, args: &[panda_lang::ast::Arg]) -> Res<Answer> {
+    let values = pose_values(cx, named(args, "pose").ok_or("no pose")?)?;
+    let rest: Vec<panda_lang::ast::Arg> = args.iter().filter(|a| a.name.as_ref().is_none_or(|n| n.name != "pose")).cloned().collect();
+    let posed = values.iter().map(|(k, v)| format!("{k}={}", trim((v * 100.0).round() / 100.0))).collect::<Vec<_>>().join(", ");
+    // Only `pose:` (and `to:` for a clearance) besides the parts.
+    if let Some(n) = rest.iter().filter_map(|a| a.name.as_ref()).find(|n| !(name == "clearance" && matches!(n.name.as_str(), "on" | "in" | "to"))) {
+        return Err(format!("`{name}` takes the part{} and `pose:`, not `{}:`", if matches!(name, "gap" | "clearance") { "s" } else { "" }, n.name));
+    }
+    // The digest rounds to 3 figures: give the value closer when that hides a difference.
+    let exact = |v: f64| {
+        let r = (v * 1000.0).round() / 1000.0;
+        if (super::round_sig(v, Dim::LENGTH) - v).abs() > 5e-4 { format!(" ({} mm)", trim(r)) } else { String::new() }
+    };
+    let (v, how) = match name {
+        "gap" => {
+            let pos = positional(&rest);
+            let (Some(a), Some(b)) = (pos.first(), pos.get(1)) else { return Err("`gap` needs two parts: gap(lid, box, pose: \"…\")".into()) };
+            let ((pa, fa), (pb, fb)) = (cx.ev.measure_target(a)?, cx.ev.measure_target(b)?);
+            let (qa, qb) = (posed_part(cx, pa, &values), posed_part(cx, pb, &values));
+            (crate::checks::gap_of(qa.as_ref().unwrap_or(pa), fa.as_deref(), qb.as_ref().unwrap_or(pb), fb.as_deref())?, String::new())
+        }
+        "clearance" => crate::seat::clearance_with(cx.ev, &rest, &|p| posed_part(cx, p, &values))?,
+        _ => {
+            let first = positional(&rest).into_iter().next().ok_or_else(|| format!("`{name}` needs a part"))?;
+            let (pm, feat) = cx.ev.measure_target(first)?;
+            let f = pose_of(cx, &pm.name, &values);
+            let turned = (f.x - Vec3::X).length() > 1e-9 || (f.y - Vec3::Y).length() > 1e-9;
+            let corners = |lo: Vec3, hi: Vec3| -> (Vec3, Vec3) {
+                let mut b = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
+                for k in 0..8 {
+                    let p = f.to_world(v3(if k & 1 == 0 { lo.x } else { hi.x }, if k & 2 == 0 { lo.y } else { hi.y }, if k & 4 == 0 { lo.z } else { hi.z }));
+                    b = (b.0.min(p), b.1.max(p));
+                }
+                b
+            };
+            let (lo, hi) = match feat.as_deref() {
+                None => {
+                    let b = pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name))?;
+                    b.placed(&f).bounds().ok_or_else(|| format!("`{}` is empty", pm.name))?
+                }
+                Some(fname) => {
+                    let ext = pm.features.iter().find(|r| r.name == fname).ok_or_else(|| format!("`{}` has no feature `{fname}`", pm.name))?.extent;
+                    // Turned: the feature's own faces, moved (a turned box's corners overstate it).
+                    let faces = turned.then(|| pm.body.as_ref()).flatten().and_then(|b| {
+                        let m = panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.02, max_angle: 0.25 });
+                        let mut bb: Option<(Vec3, Vec3)> = None;
+                        for (t, fid) in m.triangles.iter().zip(&m.tri_face) {
+                            let face = &b.faces[fid.ix()];
+                            if face.tag.feature != fname && !face.merged.iter().any(|x| x.feature == fname) {
+                                continue;
+                            }
+                            for &i in t {
+                                let p = f.to_world(m.positions[i as usize]);
+                                bb = Some(bb.map_or((p, p), |(l, h)| (l.min(p), h.max(p))));
+                            }
+                        }
+                        bb
+                    });
+                    match (faces, ext) {
+                        (Some(b), _) => b,
+                        (None, Some((l, h))) => corners(l, h),
+                        (None, None) => return Err(format!("`{}.{fname}` has no measured extent", pm.name)),
+                    }
+                }
+            };
+            let d = hi - lo;
+            (
+                match name {
+                    "top" => hi.z,
+                    "bottom" => lo.z,
+                    "width" => d.x,
+                    "depth" => d.y,
+                    _ => d.z,
+                },
+                String::new(),
+            )
+        }
+    };
+    Ok(Answer::Measure(v, Dim::LENGTH, format!("{}{how} posed {posed} [tier: joints posed, closed loops solved]", exact(v))))
+}

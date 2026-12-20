@@ -107,8 +107,11 @@ fn positional(args: &[Arg]) -> Vec<&Expr> {
 /// or under a load case.
 pub(crate) fn defer(text: &str, e: &Expr) -> Option<CheckReport> {
     let (name, args, _) = call_of(e)?;
-    let ours = check_code(name).is_some() || (matches!(name, "tip_angle" | "water_held") && (named(args, "pose").is_some() || named(args, "case").is_some()));
-    if ours && matches!(name, "tip_angle" | "water_held") && let Err(why) = crate::checks::check_measure_args(name, args) {
+    let ours = check_code(name).is_some()
+        || (matches!(name, "tip_angle" | "water_held") && (named(args, "pose").is_some() || named(args, "case").is_some()))
+        || (poses::POSED.contains(&name) && named(args, "pose").is_some());
+    // A named argument the measure does not take is an error, not deferred.
+    if ours && (matches!(name, "tip_angle" | "water_held") || poses::POSED.contains(&name)) && let Err(why) = crate::checks::check_measure_args(name, args) {
         return Some(CheckReport { text: text.to_string(), pass: None, detail: why, look: None });
     }
     ours.then(|| CheckReport { text: text.to_string(), pass: None, detail: DEFERRED.into(), look: None })
@@ -491,21 +494,7 @@ pub(crate) fn pose_values(cx: &Cx, e: &Expr) -> Res<Vec<(String, f64)>> {
         ExprKind::Str(s) => s.clone(),
         _ => return Err("`pose:` takes joint values in quotes: `pose: \"lid=60, arm=90\"`".into()),
     };
-    let mut out = Vec::new();
-    for item in s.split(',').map(str::trim).filter(|x| !x.is_empty()) {
-        let (k, v) = item.split_once('=').ok_or_else(|| format!("`{item}`: write a joint value as `part=value` (degrees for a hinge, mm for a slide)"))?;
-        let (k, v) = (k.trim(), v.trim().trim_end_matches("deg").trim_end_matches("mm").trim());
-        let j = cx.model.joints.iter().find(|j| j.part == k).ok_or_else(|| {
-            let names: Vec<String> = cx.model.joints.iter().map(|j| format!("`{}`", j.part)).collect();
-            format!("`{k}` has no joint in an `assembly` block{}", if names.is_empty() { String::new() } else { format!(" (the jointed parts are {})", names.join(", ")) })
-        })?;
-        let x: f64 = v.parse().map_err(|_| format!("`{item}`: the value is a number"))?;
-        if x < j.range.0 - 1e-9 || x > j.range.1 + 1e-9 {
-            return Err(format!("`{k}={x}` is outside its range {}..{}{}", trim(j.range.0), trim(j.range.1), j.unit()));
-        }
-        out.push((k.to_string(), x));
-    }
-    Ok(out)
+    crate::loops::read_pose(cx.model, &s)
 }
 
 /// Read the thermal and airflow lines: by case, with problems located.
@@ -649,6 +638,7 @@ fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
         "wear" => wear::check(cx, args),
         "tip_angle" => poses::tip_angle(cx, args),
         "water_held" => poses::water_held(cx, args),
+        _ if poses::POSED.contains(&name) => poses::posed_measure(cx, name, args),
         _ => Err(format!("`{name}` is not simulated")),
     };
     match (got, cmp) {
@@ -677,7 +667,7 @@ fn shown(v: f64, dim: Dim) -> String {
 }
 
 /// A value rounded for showing (a temperature to 0.1 °C, others to 3 significant figures).
-fn round_sig(v: f64, dim: Dim) -> f64 {
+pub(crate) fn round_sig(v: f64, dim: Dim) -> f64 {
     if dim == Dim::TEMPERATURE {
         let c = v - panda_lang::units::ZERO_C;
         return (c * 10.0).round() / 10.0 + panda_lang::units::ZERO_C;
