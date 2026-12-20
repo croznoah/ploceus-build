@@ -28,13 +28,30 @@ pub struct FullRound {
 
 /// Round each of `faces` fully (see the module notes). New faces are `<feature>.face`.
 pub fn full_round(b: &Body, faces: &[FaceId], feature: &str) -> Result<(Body, Vec<FullRound>), KernelError> {
+    full_round_along(b, &faces.iter().map(|&f| (f, None)).collect::<Vec<_>>(), feature)
+}
+
+/// As `full_round`, each face with the direction its round should run along when the face
+/// is as wide one way as the other (a square post's top, rounded from the edges picked).
+pub(crate) fn full_round_along(b: &Body, faces: &[(FaceId, Option<Vec3>)], feature: &str) -> Result<(Body, Vec<FullRound>), KernelError> {
+    across_whole(b, faces, false, feature)
+}
+
+/// As `full_round_along` with chamfers: both long edges of each face bevelled by half its
+/// width, so the face is eaten whole and the bevels meet in a ridge along its middle (a
+/// gable on a rib's top, a V at a slot's end).
+pub(crate) fn full_chamfer_along(b: &Body, faces: &[(FaceId, Option<Vec3>)], feature: &str) -> Result<(Body, Vec<FullRound>), KernelError> {
+    across_whole(b, faces, true, feature)
+}
+
+fn across_whole(b: &Body, faces: &[(FaceId, Option<Vec3>)], chamfer: bool, feature: &str) -> Result<(Body, Vec<FullRound>), KernelError> {
     crate::budget::guard("making a full round")?;
     if faces.is_empty() {
         return Err(KernelError::new("no faces to round"));
     }
     let mut tools = Vec::new();
-    for &f in faces {
-        tools.push(tool_for(b, f, feature)?);
+    for &(f, along) in faces {
+        tools.push(tool_for(b, f, along, chamfer, feature)?);
     }
     let mut out = b.clone();
     let mut done = Vec::new();
@@ -49,7 +66,7 @@ pub fn full_round(b: &Body, faces: &[FaceId], feature: &str) -> Result<(Body, Ve
     Ok((out, done))
 }
 
-fn tool_for(b: &Body, f: FaceId, feature: &str) -> Result<(Body, Vec<(Surface, Surface)>, FullRound), KernelError> {
+fn tool_for(b: &Body, f: FaceId, along: Option<Vec3>, chamfer: bool, feature: &str) -> Result<(Body, Vec<(Surface, Surface)>, FullRound), KernelError> {
     let name = b.faces[f.ix()].tag.to_string();
     let outward = |g: FaceId, p: Vec3| {
         let s = b.surface_of(g);
@@ -92,9 +109,16 @@ fn tool_for(b: &Body, f: FaceId, feature: &str) -> Result<(Body, Vec<(Surface, S
         return Err(four());
     }
     pairs.sort_by(|a, c| a.2.total_cmp(&c.2));
+    // As wide both ways: the round runs along the direction asked for, if any.
+    if let Some(d) = along
+        && (pairs[0].2 - pairs[1].2).abs() <= 1e-9
+        && pairs[1].0.cross(d).length() < pairs[0].0.cross(d).length()
+    {
+        pairs.swap(0, 1);
+    }
     let mut why: Option<KernelError> = None;
     for (d, [i, j], w) in pairs {
-        match section(b, f, &name, nf, d, &lines[i], &lines[j], w, feature, &outward) {
+        match section(b, f, &name, nf, d, &lines[i], &lines[j], w, chamfer, feature, &outward) {
             Ok(t) => return Ok(t),
             Err(e) => {
                 why.get_or_insert(e);
@@ -114,6 +138,7 @@ fn section(
     l1: &(EdgeId, Vec3, Vec3, Vec3),
     l2: &(EdgeId, Vec3, Vec3, Vec3),
     w: f64,
+    chamfer: bool,
     feature: &str,
     outward: &dyn Fn(FaceId, Vec3) -> Vec3,
 ) -> Result<(Body, Vec<(Surface, Surface)>, FullRound), KernelError> {
@@ -173,6 +198,9 @@ fn section(
     if outside != (t2.y < 0.0) {
         return Err(KernelError::new(format!("a full round of {name} needs both its sides on the same side of it; one rises and one falls"))
             .hint("round each edge with its own fillet"));
+    }
+    if chamfer {
+        return bevel_tool(b, f, name, (p1, t1, len1, s1), (p2, t2, len2, s2), w, outside, (o, x, y, z), [l1.2, l1.3, l2.2, l2.3], feature);
     }
     // The circle touching the three lines: centre a radius behind them (outside corners)
     // or in front of them (inside ones): n . c + s r = n . p, with s = 1 behind.
@@ -265,6 +293,66 @@ fn section(
         .map(|g| (tool.surface_of(g).clone(), b.surface_of(f).clone()))
         .collect();
     Ok((tool, touching, FullRound { face: name.to_string(), radius: r, width: w, outside }))
+}
+
+/// The tool for `full_chamfer_along`: in the section, the polygon above the face down to
+/// the two bevels, which meet on the face's middle line; run along the face.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn bevel_tool(
+    b: &Body,
+    f: FaceId,
+    name: &str,
+    (p1, t1, len1, s1): (Vec2, Vec2, f64, FaceId),
+    (p2, t2, len2, s2): (Vec2, Vec2, f64, FaceId),
+    w: f64,
+    outside: bool,
+    (o, x, y, z): (Vec3, Vec3, Vec3, Vec3),
+    verts: [Vec3; 4],
+    feature: &str,
+) -> Result<(Body, Vec<(Surface, Surface)>, FullRound), KernelError> {
+    let s = 0.5 * w;
+    for (len, side) in [(len1, s1), (len2, s2)] {
+        if len < s - 1e-6 {
+            return Err(KernelError::new(format!(
+                "a chamfer across all of {name} ({} mm each way) would run past the end of {}, which is only {} mm deep",
+                short(s),
+                b.faces[side.ix()].tag,
+                short(len)
+            ))
+            .hint("make the sides deeper, or use a chamfer under half the face's width"));
+        }
+    }
+    let (q1, q2) = (p1 + t1 * s, p2 + t2 * s);
+    let ridge = v2(s, 0.0);
+    let margin = (0.25 * s).clamp(0.05, 1.0);
+    let out1 = p1 + (p1 - q1).normalized() * margin;
+    let out2 = p2 + (p2 - q2).normalized() * margin;
+    let pts: Vec<Vec2> = vec![out1, out2, p2, q2, ridge, q1, p1];
+    let roles = ["cap", "tool2", "tool2", "face", "face", "tool1", "tool1"];
+    let area: f64 = (0..pts.len()).map(|i| pts[i].x * pts[(i + 1) % pts.len()].y - pts[(i + 1) % pts.len()].x * pts[i].y).sum();
+    let mut segs: Vec<Seg> = (0..pts.len()).map(|i| Seg::Line { a: pts[i], b: pts[(i + 1) % pts.len()], role: roles[i].into() }).collect();
+    if area < 0.0 {
+        segs = segs
+            .into_iter()
+            .rev()
+            .map(|sg| match sg {
+                Seg::Line { a, b: bb, role } => Seg::Line { a: bb, b: a, role },
+                other => other,
+            })
+            .collect();
+    }
+    let lo = verts.iter().map(|&v| (v - o).dot(z)).fold(f64::INFINITY, f64::min);
+    let hi = verts.iter().map(|&v| (v - o).dot(z)).fold(f64::NEG_INFINITY, f64::max);
+    let frame = Frame { origin: o + z * lo, x, y, z };
+    let profile = Profile { outer: ProfileLoop { segs }, holes: vec![] };
+    let tool = extrude(&frame, &profile, hi - lo, &ExtrudeNames { feature, top: "end", bottom: "start" })?;
+    // The bevels meet the face only along the ridge, which needs no intersecting.
+    let touching: Vec<(Surface, Surface)> = (0..tool.faces.len() as u32)
+        .map(FaceId)
+        .filter(|&g| tool.faces[g.ix()].tag.role == "face")
+        .map(|g| (tool.surface_of(g).clone(), b.surface_of(f).clone()))
+        .collect();
+    Ok((tool, touching, FullRound { face: name.to_string(), radius: s, width: w, outside }))
 }
 
 pub(crate) fn short(x: f64) -> String {
