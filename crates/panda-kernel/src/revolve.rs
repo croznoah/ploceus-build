@@ -42,6 +42,7 @@ const DOME_MAX: f64 = 170.0 * PI / 180.0;
 /// Revolve `profile` (x = distance from the axis, y = height) about `frame.z`, starting in
 /// the half-plane of `frame.x` and turning counter-clockwise by `angle` in (0, 2pi].
 pub fn revolve(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNames) -> Result<Body, KernelError> {
+    crate::budget::guard("revolving an outline")?;
     if !(angle > 1e-9 && angle <= TAU + 1e-12) {
         return Err(KernelError::new(format!("revolve angle must be in (0, 360] degrees (got {:.3})", angle.to_degrees())));
     }

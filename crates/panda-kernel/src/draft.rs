@@ -168,6 +168,7 @@ pub fn offset_loop(lp: &ProfileLoop, d: f64) -> Result<ProfileLoop, KernelError>
 /// height, measured from height `at_zero` (where the outline is as given). `taper` = tan of
 /// the draft angle shrinks the shape going up; a negative one widens it.
 pub fn extrude_drafted(frame: &Frame, profile: &Profile, h: f64, taper: f64, at_zero: f64, names: &ExtrudeNames) -> Result<Body, KernelError> {
+    crate::budget::guard("extruding with draft")?;
     if !(h > panda_geom::tol::LINEAR) {
         return Err(KernelError::new(format!("extrude height must be positive (got {h} mm)")));
     }
