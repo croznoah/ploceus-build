@@ -537,6 +537,16 @@ fn references(src: &str, file: &File, t: &Target) -> Vec<(Span, String)> {
                 }
             }
             if t.kind == Kind::Part {
+                // `pose: "lid=110, arm=45"`: joint values by part name, inside a string.
+                each_expr(file, &mut |e, scope| {
+                    if let ExprKind::Call { args, .. } = &e.kind {
+                        for a in args.iter().filter(|a| a.name.as_ref().is_some_and(|n| n.name == "pose")) {
+                            if matches!(a.value.kind, ExprKind::Str(_)) {
+                                out.extend(pose_keys(src, a.value.span, name).into_iter().map(|s| (s, scope.who())));
+                            }
+                        }
+                    }
+                });
                 for it in &file.items {
                     if let Item::Assembly { lines, .. } = it {
                         for l in lines.iter().filter(|l| l.subject.name == name) {
@@ -563,6 +573,13 @@ fn references(src: &str, file: &File, t: &Target) -> Vec<(Span, String)> {
                         if matches!(&a.value.kind, ExprKind::Name(n) if n == name) {
                             out.push((a.value.span, scope.who()));
                         }
+                        // `case: "drop"` (the evaluator reads a quoted name too): inside the quotes.
+                        if matches!(&a.value.kind, ExprKind::Str(n) if n == name) {
+                            let (s, e) = (a.value.span.start as usize, a.value.span.end as usize);
+                            if let Some(i) = src.get(s..e).and_then(|t| t.find(name)) {
+                                out.push((Span::new(s + i, s + i + name.len()), scope.who()));
+                            }
+                        }
                     }
                 }
             });
@@ -576,6 +593,26 @@ fn references(src: &str, file: &File, t: &Target) -> Vec<(Span, String)> {
     out.sort_by_key(|(s, _)| s.start);
     out.dedup_by_key(|(s, _)| s.start);
     let _ = src;
+    out
+}
+
+/// The spans of `name` used as a joint's key in a `pose: "lid=110, arm=45"` string whose literal
+/// (quotes included) is at `lit`.
+fn pose_keys(src: &str, lit: Span, name: &str) -> Vec<Span> {
+    let (s, e) = (lit.start as usize, lit.end as usize);
+    let Some(text) = src.get(s..e) else { return Vec::new() };
+    let mut out = Vec::new();
+    let mut at = 0;
+    for item in text.split(',') {
+        if let Some(eq) = item.find('=') {
+            let key = &item[..eq];
+            let lead = key.len() - key.trim_start_matches(|c: char| c.is_whitespace() || c == '"').len();
+            if key[lead..].trim_end() == name {
+                out.push(Span::new(s + at + lead, s + at + lead + name.len()));
+            }
+        }
+        at += item.len() + 1;
+    }
     out
 }
 
@@ -1161,5 +1198,19 @@ check gap(lid, box.cavity) >= 0
             let vols = |m: &panda_eval::Model| m.parts.iter().map(|p| p.mass_props().map_or(0.0, |x| (x.volume * 1e3).round())).collect::<Vec<_>>();
             assert_eq!(vols(&m0), vols(&m1), "{f}");
         }
+    }
+
+    #[test]
+    fn rename_follows_names_inside_strings() {
+        // A joint's part named in a `pose:` string, a load case quoted in `case:`.
+        let src = "part box {\n  b = box(70, 50, h: 30)\n}\npart lid {\n  l = box(70, 50, h: 4) at {x: 0, y: 0, z: 30}\n}\nassembly {\n  lid hinge -x at {x: 0, y: 25, z: 34} range [0, 110]\n}\nloadcase drop {\n  load 10 N on lid.l.top toward -z\n}\ncheck tip_angle(box, pose: \"lid=110\") >= 15 deg\ncheck tip_angle(box, pose: \"lid = 60\", case: \"drop\") >= 10 deg\n";
+        let a = apply(src, &[Op::Rename { target: "lid".into(), to: "cover".into() }], None).unwrap_or_else(|e| panic!("{e}"));
+        assert!(a.src.contains("pose: \"cover=110\"") && a.src.contains("pose: \"cover = 60\""), "{}", a.src);
+        assert!(!a.src.contains("lid"), "{}", a.src);
+        let b = apply(src, &[Op::Rename { target: "drop".into(), to: "fall".into() }], None).unwrap_or_else(|e| panic!("{e}"));
+        assert!(b.src.contains("case: \"fall\"") && b.src.contains("loadcase fall"), "{}", b.src);
+        // And back, byte for byte.
+        let c = apply(&a.src, &[Op::Rename { target: "cover".into(), to: "lid".into() }], None).unwrap();
+        assert_eq!(c.src, src);
     }
 }
