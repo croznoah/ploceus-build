@@ -34,7 +34,28 @@ pub enum BoolOp {
 pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
     // Coaxial sides a hair apart in radius: snapped to one radius, they coincide exactly.
     let snapped = crate::snap::coaxial_cylinders(a, b);
-    run_on(a, snapped.as_ref().unwrap_or(b), op).map_err(|e| near_touch_or(e, a, b))
+    let b0 = snapped.as_ref().unwrap_or(b);
+    run_on(a, b0, op).or_else(|e| {
+        // Faces a hair apart: snapped to exact coincidence, contact or a clear gap.
+        if near_failure(&e) {
+            for b1 in crate::near_snap::candidates(a, b0) {
+                match run_on(a, &b1, op) {
+                    Ok(r) => return Ok(r),
+                    // Snapped to touch: nothing in common is an answer too.
+                    Err(e) if e.message == "the result is empty" => return Err(e),
+                    Err(_) => {}
+                }
+            }
+        }
+        Err(near_touch_or(e, a, b))
+    })
+}
+
+/// A failure that faces a hair apart can cause: a kernel failure, or a contact of zero
+/// thickness where the faces may in fact stand apart.
+fn near_failure(e: &KernelError) -> bool {
+    let m = &e.message;
+    m.starts_with("could not ") || m.starts_with("boolean produced an invalid body") || m.starts_with("face ") || m.starts_with("the result would have zero thickness") || m.starts_with("the shapes nearly touch")
 }
 
 /// `boolean` for a feature the user asked for (`b` is the feature's shape): a failure where
@@ -740,6 +761,32 @@ impl Fuse {
                         out.push((c.clone(), t0, t1));
                     }
                 }
+                // An analytic face touching a ruled loft along a whole ruling: the march
+                // follows crossings, not touches, so the line is found directly.
+                for (an, sf) in [(fa, fb), (fb, fa)] {
+                    let Surface::Spline(sp) = &sf.surf else { continue };
+                    for (p0, p1) in crate::ruling::tangent_rulings(&an.surf, sp, sf.poly.umin, sf.poly.umax) {
+                        let (line, _, _) = crate::ruling::line_on(p0, p1, &[&fa.edges, &fb.edges]);
+                        for (t0, t1) in trim(&line, fa, fb) {
+                            let mid = line.eval(0.5 * (t0 + t1));
+                            // Already there: an edge of both faces, or a marched piece.
+                            if on_edge(fa, mid) && on_edge(fb, mid) {
+                                continue;
+                            }
+                            if out.iter().any(|(c, s0, s1): &(Curve, f64, f64)| {
+                                let s = c.project(mid);
+                                s >= s0.min(*s1) - 1e-9 && s <= s0.max(*s1) + 1e-9 && c.eval(s).distance(mid) <= TOL
+                            }) {
+                                continue;
+                            }
+                            if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
+                                eprintln!("ruling {} x {}: t {t0}..{t1} -> {:?} {:?}", fa.tag, fb.tag, line.eval(t0), line.eval(t1));
+                            }
+                            found = true;
+                            out.push((line.clone(), t0, t1));
+                        }
+                    }
+                }
                 if !found && faces_cross(fa, fb) {
                     return Err(KernelError::new(format!("cannot intersect {} with {}: {why} (no intersection curve found where they cross)", fa.tag, fb.tag))
                         .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user"));
@@ -751,8 +798,9 @@ impl Fuse {
                 return Ok(PairCut::Curves(out));
             }
             Ssi::Curves(cs) => {
+                let cross = intersect::self_crossings(&fa.surf, &fb.surf);
                 for c in cs {
-                    for (t0, t1) in trim(&c, fa, fb) {
+                    for (t0, t1) in split_at(&c, trim(&c, fa, fb), &cross) {
                         if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
                             eprintln!("ssi {} x {}: {:?} t {t0}..{t1} -> {:?} {:?}", fa.tag, fb.tag, c, c.eval(t0), c.eval(t1));
                         }
@@ -992,7 +1040,27 @@ impl Fuse {
                     }
                     return Ok(if inside { Class::In } else { Class::Out });
                 }
-                Err(e) => last = Some(e),
+                Err(e) => {
+                    if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
+                        let ps: Vec<usize> = s.loops.iter().flatten().map(|h| h.piece).collect();
+                        eprintln!("classify {} at {p:?}: undecided; pieces {ps:?}", f.tag);
+                    }
+                    last = Some(e)
+                }
+            }
+        }
+        // Every probe lies within tolerance of the other body (a strip beside a line where
+        // the other body touches this face tangentially, everywhere closer to it than the
+        // tolerance): which side of the nearest face of the other body it is on decides,
+        // where that is clear of round-off.
+        let other = if f.side == 0 { &self.faces[self.n_a..] } else { &self.faces[..self.n_a] };
+        for uv in FacePoly::new_fine(&loops, &f.surf, 8).interior_candidates(8) {
+            if crate::uvpoly::loops_contain_cached(&loops, &cache, uv) != Some(true) {
+                continue;
+            }
+            let p = f.surf.eval(uv.x, uv.y);
+            if let Some(inside) = side_of_nearest(other, p) {
+                return Ok(if inside { Class::In } else { Class::Out });
             }
         }
         Err(last.unwrap())
@@ -1619,6 +1687,9 @@ fn boxes_meet(a: &(Vec3, Vec3), b: &(Vec3, Vec3)) -> bool {
 /// Intervals of curve `c` lying on both faces.
 fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
     let mut ts = Vec::new();
+    // Breaks where the curve grazes an edge: placed badly along the curve (a curve tangent
+    // to an edge meets it within round-off of the surfaces over a long stretch).
+    let mut grazing: Vec<f64> = Vec::new();
     let cbox = match c {
         Curve::Section(_) => Some(quick_box(c, 0.0, TAU)),
         Curve::Spline(sp) => {
@@ -1663,6 +1734,11 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
             for (s, t) in if along { Vec::new() } else { intersect::curves_near(c, ec, eb) } {
                 if rep_in(&ec, t, e0, e1, param_eps(&ec)).is_some() {
                     ts.push(s);
+                    // How squarely the curve crosses the edge there (0: grazing).
+                    let cross = c.deriv(s).try_normalized().zip(ec.deriv(t).try_normalized()).map_or(1.0, |(a, b)| a.cross(b).length());
+                    if cross < GRAZING {
+                        grazing.push(s);
+                    }
                 }
             }
             for p in [ec.eval(e0), ec.eval(e1)] {
@@ -1693,6 +1769,26 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
     ts.sort_by(f64::total_cmp);
     let eps = param_eps(c) * 0.01;
     ts.dedup_by(|a, b| (*a - *b).abs() <= eps);
+    // A grazing break next to a square one is the same point, badly placed: the square one
+    // stands (the piece between them would be a sliver of the march's error).
+    if !grazing.is_empty() && ts.len() > 1 {
+        let is_grazing = |t: f64| grazing.iter().any(|&g| (g - t).abs() <= eps);
+        let mut keep = vec![true; ts.len()];
+        for k in 0..ts.len() {
+            if !is_grazing(ts[k]) {
+                continue;
+            }
+            let near_square = [k.wrapping_sub(1), k + 1].iter().any(|&j| j < ts.len() && !is_grazing(ts[j]) && c.eval(ts[j]).distance(c.eval(ts[k])) <= GRAZING_GAP);
+            if near_square {
+                keep[k] = false;
+            }
+        }
+        let mut k = 0;
+        ts.retain(|_| {
+            k += 1;
+            keep[k - 1]
+        });
+    }
     if periodic && ts.len() > 1 && (ts[0] + TAU - ts[ts.len() - 1]).abs() <= eps {
         ts.pop();
     }
@@ -1742,6 +1838,55 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
         })
         .collect()
 }
+
+/// Whether `p` is inside the body of `faces` by the side of its nearest face it lies on:
+/// only where that face's nearest point is well inside it and `p` is off its surface by
+/// more than round-off but within tolerance (the only case the ray test cannot decide).
+fn side_of_nearest(faces: &[FaceData], p: Vec3) -> Option<bool> {
+    let mut best: Option<(f64, Vec3, &FaceData)> = None;
+    for g in faces {
+        let uv = g.surf.project(p);
+        let q = g.surf.eval(uv.x, uv.y);
+        let d = q.distance(p);
+        if best.is_none_or(|b| d < b.0) {
+            best = Some((d, q, g));
+        }
+    }
+    let (d, q, g) = best?;
+    if d > TOL || d < 1e-10 || !g.contains(q) || g.boundary_distance(q) <= 10.0 * TOL {
+        return None;
+    }
+    Some((p - q).dot(g.outward_normal(q)) < 0.0)
+}
+
+/// Pieces (t0, t1) of `c` split where they pass through any of `pts`.
+fn split_at(c: &Curve, pieces: Vec<(f64, f64)>, pts: &[Vec3]) -> Vec<(f64, f64)> {
+    if pts.is_empty() {
+        return pieces;
+    }
+    let eps = param_eps(c);
+    let mut out = Vec::new();
+    for (t0, t1) in pieces {
+        let mut ts = vec![t0, t1];
+        for &p in pts {
+            if let Some(t) = rep_in(c, c.project(p), t0, t1, eps)
+                && c.eval(t).distance(p) <= TOL
+                && (t - t0).abs() > eps
+                && (t - t1).abs() > eps
+            {
+                ts.push(t);
+            }
+        }
+        if t1 >= t0 { ts.sort_by(f64::total_cmp) } else { ts.sort_by(|x, y| y.total_cmp(x)) }
+        out.extend(ts.windows(2).map(|w| (w[0], w[1])));
+    }
+    out
+}
+
+/// Sine of the angle below which a curve meeting an edge grazes it.
+const GRAZING: f64 = 0.05;
+/// A grazing break this close (mm) to a square one is taken for it.
+const GRAZING_GAP: f64 = 1e-3;
 
 /// Point-in-solid by ray parity against the faces of one body.
 fn point_inside(faces: &[FaceData], p: Vec3) -> Result<bool, KernelError> {

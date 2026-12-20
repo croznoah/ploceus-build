@@ -366,6 +366,60 @@ fn fit(ctx: &Ctx, mut pts: Vec<Pt>, closed: bool) -> Option<Curve> {
     Some(Curve::Spline(Arc::new(SplineCurve::hermite(&params, &ps, &ts, closed, worst.max(FIT_TOL)))))
 }
 
+/// An open trace's ends moved onto the exact boundary points next to them. A trace stops
+/// where it leaves a face, found by bisecting its step; where the curve meets that edge at
+/// a grazing angle (a cylinder tangent to a loft's top edge) the point is badly placed
+/// along the edge (1e-4 mm off for a distance of 1e-9 to both surfaces), while the
+/// crossing of an edge with the other surface (a seed found along that edge), or of an
+/// edge of one face with an edge of the other, at the same place is exact.
+fn snap_ends(ctx: &Ctx, fa: &FaceDomain, fb: &FaceDomain, pts: &mut [Pt], boundary: &[Pt], near: f64) {
+    let n = pts.len();
+    for k in [0, n - 1] {
+        let p = pts[k].p;
+        let mut cands: Vec<Pt> = boundary.iter().filter(|b| b.p.distance(p) < near).copied().collect();
+        // Edges of each face passing near the end, and where an edge of one meets one of the other.
+        let close = |f: &FaceDomain| -> Vec<(Curve, f64, f64)> {
+            f.edges
+                .iter()
+                .filter(|(c, t0, t1)| {
+                    let t = c.project(p);
+                    let (lo, hi) = (t0.min(*t1), t0.max(*t1));
+                    (c.is_periodic() || (t >= lo - 1e-9 && t <= hi + 1e-9)) && c.eval(t).distance(p) < near
+                })
+                .cloned()
+                .collect()
+        };
+        let (ea, eb) = (close(fa), close(fb));
+        let bx = (p - v3(near, near, near), p + v3(near, near, near));
+        for (c1, a0, a1) in &ea {
+            for (c2, b0, b1) in &eb {
+                for (s1, s2) in crate::intersect::curves_near(c1, c2, &bx) {
+                    let q = c1.eval(s1);
+                    let within = |c: &Curve, t: f64, t0: f64, t1: f64| c.is_periodic() || (t >= t0.min(t1) - 1e-9 && t <= t0.max(t1) + 1e-9);
+                    if q.distance(p) < near && q.distance(c2.eval(s2)) < 1e-7 && within(c1, s1, *a0, *a1) && within(c2, s2, *b0, *b1) {
+                        let unwrap = |s: &Surface, uv: Vec2, hint: Vec2| {
+                            let w = |x: f64, h: f64, per: Option<f64>| per.map_or(x, |pp| x + ((h - x) / pp).round() * pp);
+                            v2(w(uv.x, hint.x, s.u_period()), w(uv.y, hint.y, s.v_period()))
+                        };
+                        let a = unwrap(ctx.sa, ctx.sa.project(q), pts[k].a);
+                        let b = unwrap(ctx.sb, ctx.sb.project(q), pts[k].b);
+                        cands.push(Pt { a, b, p: q, t: pts[k].t });
+                    }
+                }
+            }
+        }
+        let best = cands.into_iter().min_by(|x, y| x.p.distance(p).total_cmp(&y.p.distance(p)));
+        if let Some(b) = best {
+            // Not past the neighbour: the snapped end keeps the trace's order.
+            let other = pts[if k == 0 { 1 } else { n - 2 }].p;
+            if b.p.distance(other) > 0.5 * p.distance(other) {
+                let t = if b.t.dot(pts[k].t) < 0.0 { -b.t } else { b.t };
+                pts[k] = Pt { t, ..b };
+            }
+        }
+    }
+}
+
 /// Points of the curves traced so far, for skipping seeds already on one.
 fn near_traced(traced: &[Vec<Vec3>], p: Vec3, tol: f64) -> bool {
     traced.iter().any(|poly| {
@@ -443,6 +497,9 @@ pub fn intersect_faces(fa: &FaceDomain, fb: &FaceDomain) -> Result<Vec<Curve>, S
             }
         }
     }
+    // Where curves cross the faces' boundaries, found exactly (a sign change along an
+    // edge): a trace ending next to one ends there.
+    let boundary: Vec<Pt> = seeds.clone();
     // Grids over each face's (u, v) window, for loops inside both faces.
     for (me, other, mine_is_a) in [(fa, fb, true), (fb, fa, false)] {
         const N: usize = 24;
@@ -518,6 +575,10 @@ pub fn intersect_faces(fa: &FaceDomain, fb: &FaceDomain) -> Result<Vec<Curve>, S
         };
         if pts.len() < 2 {
             continue;
+        }
+        let mut pts = pts;
+        if !closed {
+            snap_ends(&ctx, fa, fb, &mut pts, &boundary, skip_tol);
         }
         let raw: Vec<Vec3> = pts.iter().map(|p| p.p).collect();
         // A trace that stopped short of the faces' edge leaves the rest of its curve to a

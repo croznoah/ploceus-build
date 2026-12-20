@@ -12,8 +12,8 @@ use panda_geom::{Frame, Surface, Vec3, tol};
 
 /// Gaps in this band (mm) are "nearly touching": above round-off, below what the kernel can
 /// separate reliably.
-const LO: f64 = 1e-8;
-const HI: f64 = 5.0 * tol::LINEAR;
+pub(crate) const LO: f64 = 1e-8;
+pub(crate) const HI: f64 = 5.0 * tol::LINEAR;
 
 /// The distance between the axes of two parallel frames (None when not parallel).
 fn axis_gap(a: &Frame, b: &Frame) -> Option<f64> {
@@ -91,6 +91,11 @@ fn face_box(b: &Body, f: FaceId) -> (Vec3, Vec3) {
 /// The closest nearly-touching pair of faces, one from each body, whose boxes meet:
 /// (face of a, face of b, gap).
 pub fn nearly_touching(a: &Body, b: &Body) -> Option<(FaceId, FaceId, f64)> {
+    near_pairs(a, b).into_iter().min_by(|x, y| x.2.total_cmp(&y.2))
+}
+
+/// Every nearly-touching pair of faces, one from each body, whose boxes meet.
+pub(crate) fn near_pairs(a: &Body, b: &Body) -> Vec<(FaceId, FaceId, f64)> {
     let boxes = |x: &Body| (0..x.faces.len() as u32).map(|i| face_box(x, FaceId(i))).collect::<Vec<_>>();
     let (ba, bb) = (boxes(a), boxes(b));
     // Only faces reaching the other body's box can touch it.
@@ -99,7 +104,7 @@ pub fn nearly_touching(a: &Body, b: &Body) -> Option<(FaceId, FaceId, f64)> {
     let (wa, wb) = (whole(&ba), whole(&bb));
     let near_a: Vec<usize> = (0..ba.len()).filter(|&i| meets(&ba[i], &wb)).collect();
     let near_b: Vec<usize> = (0..bb.len()).filter(|&j| meets(&bb[j], &wa)).collect();
-    let mut best: Option<(FaceId, FaceId, f64)> = None;
+    let mut out = Vec::new();
     for &i in &near_a {
         let pa = &ba[i];
         for &j in &near_b {
@@ -109,14 +114,12 @@ pub fn nearly_touching(a: &Body, b: &Body) -> Option<(FaceId, FaceId, f64)> {
                 continue;
             }
             let (fa, fb) = (FaceId(i as u32), FaceId(j as u32));
-            if let Some(g) = near_gap(a.surface_of(fa), b.surface_of(fb))
-                && best.is_none_or(|x| g < x.2)
-            {
-                best = Some((fa, fb, g));
+            if let Some(g) = near_gap(a.surface_of(fa), b.surface_of(fb)) {
+                out.push((fa, fb, g));
             }
         }
     }
-    best
+    out
 }
 
 
@@ -150,7 +153,15 @@ fn line_gap(o: Vec3, d: Vec3, s: &Surface) -> Option<f64> {
 /// The closest straight edge of `x` that nearly grazes a face of `y` (a cylinder lying a
 /// hair off a block's edge): (edge's faces, face of y, gap).
 fn grazing_edge(x: &Body, y: &Body) -> Option<(String, FaceId, f64)> {
-    let mut best: Option<(String, FaceId, f64)> = None;
+    grazing_edges(x, y).into_iter().min_by(|p, q| p.2.total_cmp(&q.2)).map(|(ei, f, g)| {
+        let names: Vec<String> = x.edge_faces(ei).iter().map(|&f| x.faces[f.ix()].tag.to_string()).collect();
+        (format!("the edge between {}", names.join(" and ")), f, g)
+    })
+}
+
+/// Every straight edge of `x` nearly grazing a face of `y`: (edge, face of y, gap).
+pub(crate) fn grazing_edges(x: &Body, y: &Body) -> Vec<(crate::topo::EdgeId, FaceId, f64)> {
+    let mut out = Vec::new();
     for (ei, e) in x.edges.iter().enumerate() {
         let panda_geom::Curve::Line { origin, dir } = &e.curve else { continue };
         let (p, q) = (e.curve.eval(e.t0), e.curve.eval(e.t1));
@@ -163,15 +174,12 @@ fn grazing_edge(x: &Body, y: &Body) -> Option<(String, FaceId, f64)> {
             if !meet {
                 continue;
             }
-            if let Some(g) = line_gap(*origin, *dir, y.surface_of(f))
-                && best.as_ref().is_none_or(|b| g < b.2)
-            {
-                let names: Vec<String> = x.edge_faces(crate::topo::EdgeId(ei as u32)).iter().map(|&f| x.faces[f.ix()].tag.to_string()).collect();
-                best = Some((format!("the edge between {}", names.join(" and ")), f, g));
+            if let Some(g) = line_gap(*origin, *dir, y.surface_of(f)) {
+                out.push((crate::topo::EdgeId(ei as u32), f, g));
             }
         }
     }
-    best
+    out
 }
 
 /// The refusal for a boolean that failed between nearly touching faces, or an edge nearly

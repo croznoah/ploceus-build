@@ -26,7 +26,9 @@ fn run(family: Family, div: u64, max_refused: f64) {
 
 #[test]
 fn near_coincident_and_tangent() {
-    run(Family::Near, 1, 0.25);
+    // About 4.5% refused at 1000 cases (seeds 0x5eed0001, 0xc0ffee): overlaps by a hair along
+    // an edge (zero thickness, correct) and coaxial sides 1e-6 to 1e-5 mm apart.
+    run(Family::Near, 1, 0.10);
 }
 
 #[test]

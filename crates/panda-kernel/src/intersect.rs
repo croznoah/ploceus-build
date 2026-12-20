@@ -9,6 +9,11 @@ use panda_geom::{Curve, Frame, PCurve, Section, Surface, Vec2, Vec3, tol, v2, v3
 use std::f64::consts::TAU;
 
 const PAR: f64 = 1e-10; // |sin| below which directions count as parallel
+/// Surfaces that would touch tangentially but stand apart by more than this (mm) do not
+/// meet: exact separation. A gap of 1e-6 mm is far below what the kernel resolves for a
+/// crossing, but a gap is a gap, and treating it as a touch gave a line contact (a result
+/// of zero thickness along it) between shapes that are apart. Below it, round-off.
+pub(crate) const SEPARATE: f64 = 1e-8;
 
 #[derive(Debug, Clone)]
 pub enum Ssi {
@@ -311,7 +316,7 @@ fn plane_cylinder(p: &Frame, c: &Frame, r: f64) -> Ssi {
     if n.dot(a).abs() < PAR {
         // Parallel to the axis: 0, 1 or 2 lines.
         let delta = (c.origin - p.origin).dot(n);
-        if delta.abs() > r + tol::LINEAR {
+        if delta.abs() > r + SEPARATE {
             return Ssi::None;
         }
         let foot = c.origin - n * delta;
@@ -339,6 +344,13 @@ fn plane_cylinder(p: &Frame, c: &Frame, r: f64) -> Ssi {
 
 fn cyl_cyl(f1: &Frame, r1: f64, f2: &Frame, r2: f64) -> Ssi {
     if f1.z.cross(f2.z).length() > PAR {
+        if let Some((o, _)) = equal_crossing(f1, r1, f2, r2) {
+            let cut = |n: Vec3| {
+                let plane = Surface::Plane { frame: Frame::from_normal(o, n.normalized()) };
+                Curve::Section(Section::new(*f1, r1, 0.0, plane, 0, 0.0))
+            };
+            return Ssi::Curves(vec![cut(f1.z - f2.z), cut(f1.z + f2.z)]);
+        }
         return Ssi::Unsupported(
             "two round features cross each other, like cross-drilled holes".into(),
         );
@@ -353,7 +365,7 @@ fn cyl_cyl(f1: &Frame, r1: f64, f2: &Frame, r2: f64) -> Ssi {
             Ssi::None
         };
     }
-    if dist > r1 + r2 + tol::LINEAR || dist < (r1 - r2).abs() - tol::LINEAR {
+    if dist > r1 + r2 + SEPARATE || dist < (r1 - r2).abs() - SEPARATE {
         return Ssi::None;
     }
     // Circle–circle in the cross-section.
@@ -378,6 +390,49 @@ fn cyl_cyl(f1: &Frame, r1: f64, f2: &Frame, r2: f64) -> Ssi {
             dir: f1.z,
         },
     ])
+}
+
+/// Two cylinders of one radius whose axes cross (cross-drilled holes of one size, radial
+/// holes through a tube): every point at distance r from both axes has (p.a1)^2 = (p.a2)^2
+/// about the crossing point o, so the intersection is two ellipses, each the first cylinder
+/// cut by a plane through o (normals a1 - a2 and a1 + a2). A plane section has one height
+/// per angle round the cylinder, so the curves are exact and well placed through the two
+/// points where the cylinders touch (o +- r (a1 x a2)), where the ellipses cross; the general
+/// section's two branches meet there with a square-root turn, placed only to 1e-7 mm.
+/// Returns o and those two points.
+fn equal_crossing(f1: &Frame, r1: f64, f2: &Frame, r2: f64) -> Option<(Vec3, [Vec3; 2])> {
+    if (r1 - r2).abs() > 1e-12 * r1.max(r2) {
+        return None;
+    }
+    // Closest points of the two axes; they must meet.
+    let (a1, a2) = (f1.z, f2.z);
+    let w = f1.origin - f2.origin;
+    let (b, d, e) = (a1.dot(a2), a1.dot(w), a2.dot(w));
+    let den = 1.0 - b * b;
+    if den < 1e-12 {
+        return None;
+    }
+    let (s, t) = ((b * e - d) / den, (e - b * d) / den);
+    let (p1, p2) = (f1.origin + a1 * s, f2.origin + a2 * t);
+    if p1.distance(p2) > 1e-9 {
+        return None;
+    }
+    let o = (p1 + p2) * 0.5;
+    let n = a1.cross(a2).normalized() * r1;
+    Some((o, [o + n, o - n]))
+}
+
+/// Points where the curves of one surface pair cross each other, which the pieces of those
+/// curves must be split at (they are vertices of the result): the touching points of two
+/// crossing cylinders of one radius (`equal_crossing`).
+pub fn self_crossings(a: &Surface, b: &Surface) -> Vec<Vec3> {
+    if let (Surface::Cylinder { frame: f1, radius: r1 }, Surface::Cylinder { frame: f2, radius: r2 }) = (a, b)
+        && f1.z.cross(f2.z).length() > PAR
+        && let Some((_, pts)) = equal_crossing(f1, *r1, f2, *r2)
+    {
+        return pts.to_vec();
+    }
+    Vec::new()
 }
 
 /// Points where two curves meet, as (t on a, t on b). Overlapping curves return no points:

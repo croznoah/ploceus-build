@@ -135,6 +135,7 @@ fn main() {
     let mut done = 0usize;
     let total = jobs.len();
     let mut last_note = Instant::now();
+    let mut noted = 0usize;
     while done < total {
         match rx.recv_timeout(Duration::from_millis(200)) {
             Ok(Report::Started { worker, family, index }) => {
@@ -181,6 +182,11 @@ fn main() {
                 spawn(next_worker);
                 next_worker += 1;
             }
+        }
+        // Each failure on stderr as it comes, so a run stopped early still says what it found.
+        while noted < failures.len() {
+            eprintln!("  {}", failures[noted].lines().next().unwrap_or(""));
+            noted += 1;
         }
         if last_note.elapsed() > Duration::from_secs(60) {
             last_note = Instant::now();

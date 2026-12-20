@@ -217,6 +217,18 @@ fn family_regressions() {
         ("loft 2797", Rounded { at: v(-5.0, -2.5, 5.0), w: 15.0, d: 25.0, h: 10.0, r: 5.0 }, loft(v(-2.5, -5.0, 5.0), 15.0, (1, 20.0, 20.0), (2, 20.0, 20.0)), None),
         ("loft 3711", Lying { at: v(5.0, 7.5, 5.0), r: 5.0, l: 25.0, along_y: false }, loft(v(2.5, 2.5, -5.0), 15.0, (0, 30.0, 10.0), (2, 30.0, 25.0)), None),
         ("loft 3892", Lying { at: v(0.0, 0.0, 7.5), r: 7.5, l: 15.0, along_y: false }, loft(v(5.0, 7.5, -5.0), 15.0, (2, 25.0, 25.0), (1, 25.0, 5.0)), None),
+        // Once known failures, fixed: mesh slivers on boundary runs decided by topology; marched runs along an edge joined; march ends on exact boundary points.
+        ("loft 768", Cyl { at: v(2.5, -5.0, 0.0), r: 5.0, h: 15.0 }, loft(v(2.5, -7.5, 5.0), 10.0, (2, 15.0, 20.0), (0, 5.0, 20.0)), None),
+        // Intersect: mesh not watertight
+        ("loft 0xd1ce 74", Block { at: Vec3 { x: 2.5, y: -10.0, z: 5.0 }, w: 15.0, d: 25.0, h: 15.0 }, Loft { at: Vec3 { x: -10.0, y: 2.5, z: 10.0 }, h: 15.0, outlines: [(1, 30.0, 30.0), (1, 25.0, 25.0), (0, 20.0, 20.0)], n: 2, smooth: false }, None),
+        // Intersect: boolean produced an invalid body: edge 1 is used by 1 coedges (a closed solid needs 2); edge 3 is u
+        ("loft 0xd1ce 205", Block { at: Vec3 { x: 0.0, y: -7.5, z: 2.5 }, w: 10.0, d: 10.0, h: 20.0 }, Loft { at: Vec3 { x: 10.0, y: -2.5, z: 20.0 }, h: 10.0, outlines: [(1, 10.0, 20.0), (0, 25.0, 15.0), (2, 10.0, 20.0)], n: 2, smooth: false }, None),
+        // Intersect: mesh not watertight
+        ("loftloft 0xd1ce 235", Loft { at: Vec3 { x: 5.0, y: 10.0, z: 0.0 }, h: 10.0, outlines: [(1, 15.0, 30.0), (2, 25.0, 30.0), (0, 15.0, 5.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 10.522839717713541, y: 3.0475432102646156, z: 2.495055776496102 }, h: 15.0, outlines: [(0, 5.0, 25.0), (1, 25.0, 15.0), (1, 15.0, 15.0)], n: 3, smooth: false }, None),
+        // Intersect: boolean produced an invalid body: edge 4 is used by 1 coedges (a closed solid needs 2); edge 34 is 
+        ("loft 0xd1ce 306", Rounded { at: Vec3 { x: 2.5, y: -2.5, z: -5.0 }, w: 10.0, d: 10.0, h: 10.0, r: 5.0 }, Loft { at: Vec3 { x: -7.5, y: -10.0, z: -5.0 }, h: 5.0, outlines: [(2, 30.0, 20.0), (0, 25.0, 5.0), (0, 10.0, 25.0)], n: 2, smooth: false }, None),
+        // Union: mesh not watertight
+        ("loftloft 0xd1ce 488", Loft { at: Vec3 { x: 0.0, y: 10.0, z: 0.0 }, h: 10.0, outlines: [(2, 30.0, 30.0), (2, 15.0, 30.0), (2, 20.0, 25.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 0.9928310341721023, y: 12.51684534083161, z: 2.794212503157322 }, h: 10.0, outlines: [(1, 25.0, 10.0), (1, 10.0, 10.0), (0, 25.0, 30.0)], n: 2, smooth: false }, None),
     ];
     let failures = run_cases(&cases);
     assert!(failures.is_empty(), "{} failed:\n{}", failures.len(), failures.join("\n"));
@@ -260,8 +272,6 @@ fn run_cases(cases: &[TwinCase]) -> Vec<String> {
 
 /// Cases that still fail, kept so they are not lost: `cargo test --release -p panda-kernel
 /// --test fuzz_regressions -- --ignored`. Move each to the tests above once it passes.
-/// - loft 768 (fuzz.rs random_loft_booleans, PANDA_FUZZ=20000): a hole in the union's mesh
-///   where a cylinder meets a rect-to-circle loft along a ruling.
 /// - loftloft 539: a hole in the mesh where a smooth loft's bottom cap meets the other loft's
 ///   side and a rounded corner (the B-rep is valid).
 /// - Cases from a nightly run at seed 0xd1ce: lofts and loft pairs (edges used once,
@@ -272,25 +282,14 @@ fn known_failures() {
     let v = |x, y, z| Vec3 { x, y, z };
     let loft = |at: Vec3, h: f64, o0: (u8, f64, f64), o1: (u8, f64, f64)| Loft { at, h, outlines: [o0, o1, (0, 0.0, 0.0)], n: 2, smooth: false };
     let cases: Vec<TwinCase> = vec![
-        ("loft 768", Cyl { at: v(2.5, -5.0, 0.0), r: 5.0, h: 15.0 }, loft(v(2.5, -7.5, 5.0), 10.0, (2, 15.0, 20.0), (0, 5.0, 20.0)), None),
         ("loftloft 539", Loft { at: Vec3 { x: -9.77550854627902, y: -1.7575369800298957, z: 14.021871883589947 }, h: 5.0, outlines: [(1, 20.0, 10.0), (2, 5.0, 30.0), (2, 20.0, 25.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: -6.422980147042443, y: 0.4039117128302807, z: 8.549415790401063 }, h: 10.0, outlines: [(2, 30.0, 30.0), (1, 25.0, 5.0), (1, 5.0, 10.0)], n: 3, smooth: true }, None),
         // From a fuzz_nightly run, --ops 9000 --seed 0xd1ce (replay with --case family:index).
         // Union: could not rebuild face b.bottom: edges cross without a shared vertex near Vec3 { x: -2.878829252754432,
         ("splines 0xd1ce 42", Blob { at: Vec3 { x: -1.1919227650329107, y: 2.811208632726137, z: 0.48129889412135274 }, s: 0.7339480930182571, h: 8.081441750524403, k: 1 }, Blob { at: Vec3 { x: 4.583991038721777, y: 5.0185701995869465, z: 1.374854293159359 }, s: 1.2767469296485277, h: 16.80753855062665, k: 2 }, None),
-        // Intersect: mesh not watertight
-        ("loft 0xd1ce 74", Block { at: Vec3 { x: 2.5, y: -10.0, z: 5.0 }, w: 15.0, d: 25.0, h: 15.0 }, Loft { at: Vec3 { x: -10.0, y: 2.5, z: 10.0 }, h: 15.0, outlines: [(1, 30.0, 30.0), (1, 25.0, 25.0), (0, 20.0, 20.0)], n: 2, smooth: false }, None),
-        // Intersect: boolean produced an invalid body: edge 1 is used by 1 coedges (a closed solid needs 2); edge 3 is u
-        ("loft 0xd1ce 205", Block { at: Vec3 { x: 0.0, y: -7.5, z: 2.5 }, w: 10.0, d: 10.0, h: 20.0 }, Loft { at: Vec3 { x: 10.0, y: -2.5, z: 20.0 }, h: 10.0, outlines: [(1, 10.0, 20.0), (0, 25.0, 15.0), (2, 10.0, 20.0)], n: 2, smooth: false }, None),
         // Intersect: boolean produced an invalid body: edge 1 is used by 1 coedges (a closed solid needs 2); edge 2 is u
         ("loftloft 0xd1ce 224", Loft { at: Vec3 { x: 0.6065561399227146, y: -2.224549748951244, z: 21.0645824754374 }, h: 15.0, outlines: [(2, 25.0, 15.0), (2, 5.0, 15.0), (2, 20.0, 5.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: 2.4166782628747576, y: -8.606494658518352, z: 16.654394968791294 }, h: 10.0, outlines: [(2, 20.0, 20.0), (2, 25.0, 5.0), (1, 5.0, 10.0)], n: 3, smooth: false }, None),
-        // Intersect: mesh not watertight
-        ("loftloft 0xd1ce 235", Loft { at: Vec3 { x: 5.0, y: 10.0, z: 0.0 }, h: 10.0, outlines: [(1, 15.0, 30.0), (2, 25.0, 30.0), (0, 15.0, 5.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 10.522839717713541, y: 3.0475432102646156, z: 2.495055776496102 }, h: 15.0, outlines: [(0, 5.0, 25.0), (1, 25.0, 15.0), (1, 15.0, 15.0)], n: 3, smooth: false }, None),
-        // Intersect: boolean produced an invalid body: edge 4 is used by 1 coedges (a closed solid needs 2); edge 34 is 
-        ("loft 0xd1ce 306", Rounded { at: Vec3 { x: 2.5, y: -2.5, z: -5.0 }, w: 10.0, d: 10.0, h: 10.0, r: 5.0 }, Loft { at: Vec3 { x: -7.5, y: -10.0, z: -5.0 }, h: 5.0, outlines: [(2, 30.0, 20.0), (0, 25.0, 5.0), (0, 10.0, 25.0)], n: 2, smooth: false }, None),
         // Union: mesh not watertight
         ("loftloft 0xd1ce 474", Loft { at: Vec3 { x: 9.097884156428304, y: 10.425863710755563, z: 0.8131747176904114 }, h: 10.0, outlines: [(1, 5.0, 15.0), (0, 30.0, 15.0), (2, 30.0, 30.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: 4.855317371828562, y: 17.400109638379654, z: -0.3472126727129152 }, h: 15.0, outlines: [(2, 5.0, 25.0), (1, 25.0, 20.0), (2, 30.0, 10.0)], n: 3, smooth: false }, None),
-        // Union: mesh not watertight
-        ("loftloft 0xd1ce 488", Loft { at: Vec3 { x: 0.0, y: 10.0, z: 0.0 }, h: 10.0, outlines: [(2, 30.0, 30.0), (2, 15.0, 30.0), (2, 20.0, 25.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 0.9928310341721023, y: 12.51684534083161, z: 2.794212503157322 }, h: 10.0, outlines: [(1, 25.0, 10.0), (1, 10.0, 10.0), (0, 25.0, 30.0)], n: 2, smooth: false }, None),
     ];
     let failures = run_cases(&cases);
     assert!(failures.is_empty(), "{} of {} still fail:\n{}", failures.len(), cases.len(), failures.join("\n"));

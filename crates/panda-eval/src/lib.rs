@@ -506,7 +506,14 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     model.bom = bom;
     // Say what was checked, so a clean build is not read as "the design works".
     let has_ref = ev.parts.iter().any(|p| p.reference);
-    let mut checked = vec!["the solids are valid (closed, manifold, outward, no faces crossing, no slivers)".to_string()];
+    // Validation reported what it found (E0598, W0598): the note then says so, not "valid".
+    let invalid = ev.diags.iter().any(|d| d.code == "E0598");
+    let slivers = ev.diags.iter().any(|d| d.code == "W0598");
+    let mut checked = vec![match (invalid, slivers) {
+        (false, false) => "the solids are valid (closed, manifold, outward, no faces crossing, no slivers)".to_string(),
+        (false, true) => "the solids are valid (closed, manifold, outward, no faces crossing); slivers found, see W0598".to_string(),
+        _ => "whether the solids are valid (closed, manifold, outward, no faces crossing, no slivers): not all are, see E0598".to_string(),
+    }];
     if pairs > 0 {
         checked.push(format!("{pairs} pair{} of parts for overlap ({clashes} overlap)", if pairs == 1 { "" } else { "s" }));
     }
@@ -1093,38 +1100,74 @@ impl TriTree {
     }
 
     /// The nearest point of the mesh to `p`, if closer than `limit`, and its triangle.
+    /// Of triangles equally near, the first in the tree's order; of those within 1e-9 (the
+    /// point on the mesh), the last. Nearer children are searched first, so the bound
+    /// tightens early.
     pub(crate) fn nearest_tri(&self, p: Vec3, limit: f64) -> Option<(f64, Vec3, usize)> {
         if self.nodes.is_empty() {
             return None;
         }
-        let mut best: Option<(f64, Vec3, usize)> = None;
-        let mut lim = limit;
-        let mut stack = vec![0usize];
-        while let Some(n) = stack.pop() {
-            let (lo, hi, c, cnt) = self.nodes[n];
+        let box_d2 = |n: usize| {
+            let (lo, hi, _, _) = self.nodes[n];
             let dx = (lo.x - p.x).max(p.x - hi.x).max(0.0);
             let dy = (lo.y - p.y).max(p.y - hi.y).max(0.0);
             let dz = (lo.z - p.z).max(p.z - hi.z).max(0.0);
-            if dx * dx + dy * dy + dz * dz >= lim * lim {
+            dx * dx + dy * dy + dz * dz
+        };
+        // (distance, point, triangle, its place in `order`)
+        let mut best: Option<(f64, Vec3, usize, usize)> = None;
+        let mut lim = limit;
+        let mut stack = [(0usize, 0.0f64); 128];
+        let mut top = 1;
+        stack[0] = (0, box_d2(0));
+        while top > 0 {
+            top -= 1;
+            let (n, d2) = stack[top];
+            if d2 > lim * lim || (best.is_none() && d2 >= lim * lim) {
                 continue;
             }
+            let (_, _, c, cnt) = self.nodes[n];
             if c < 0 {
                 let a = (-c - 1) as usize;
-                for &k in &self.order[a..a + cnt] {
+                for (at, &k) in self.order[a..a + cnt].iter().enumerate() {
+                    let at = a + at;
                     let v = &self.tris[k];
+                    // The triangle's box first: no nearer than that.
+                    let lo = v[0].min(v[1]).min(v[2]);
+                    let hi = v[0].max(v[1]).max(v[2]);
+                    let dx = (lo.x - p.x).max(p.x - hi.x).max(0.0);
+                    let dy = (lo.y - p.y).max(p.y - hi.y).max(0.0);
+                    let dz = (lo.z - p.z).max(p.z - hi.z).max(0.0);
+                    if dx * dx + dy * dy + dz * dz > lim * lim {
+                        continue;
+                    }
                     let q = closest_on_triangle(p, v[0], v[1], v[2]);
                     let d = p.distance(q);
-                    if d < lim {
+                    let take = match best {
+                        None => d < lim,
+                        Some((_, _, _, bat)) if d < 1e-9 && lim <= 1e-9 => at > bat,
+                        Some((bd, _, _, bat)) => d < bd || (d == bd && at < bat),
+                    };
+                    if take {
                         lim = d.max(1e-9);
-                        best = Some((d, q, k));
+                        best = Some((d, q, k, at));
                     }
                 }
             } else {
-                stack.push(self.right[n]);
-                stack.push(c as usize);
+                let (l, r) = (c as usize, self.right[n]);
+                let (dl, dr) = (box_d2(l), box_d2(r));
+                // The nearer child on top of the stack.
+                if dl <= dr {
+                    stack[top] = (r, dr);
+                    stack[top + 1] = (l, dl);
+                } else {
+                    stack[top] = (l, dl);
+                    stack[top + 1] = (r, dr);
+                }
+                top += 2;
             }
         }
-        best
+        best.map(|(d, q, k, _)| (d, q, k))
     }
 }
 

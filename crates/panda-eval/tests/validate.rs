@@ -34,6 +34,9 @@ fn near_coincident_cuts_warn_of_a_sliver_at_the_second_cut() {
     assert!(d.message.contains("sliver only 4.0e-4 mm wide"), "{r}");
     assert!(r.contains("t.panda:4:3"), "{r}");
     assert_eq!(m.errors(), 0, "a sliver is a warning: {r}");
+    // The checked note does not contradict the warning.
+    let digest = panda_eval::digest(&m, src, "t.panda");
+    assert!(!digest.contains("no slivers)") && digest.contains("slivers found, see W0598"), "{digest}");
     // Flush cuts make no sliver.
     let flush = evaluate(&src.replace("15.0004", "15"));
     assert!(!flush.diags.iter().any(|d| d.code == "W0598"));
