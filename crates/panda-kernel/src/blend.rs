@@ -236,7 +236,32 @@ fn eaten_whole(b: &Body, edges: &[EdgeId], r: f64, feature: &str) -> Option<Body
     if rest.is_empty() {
         return Some(mid);
     }
-    // Edges across an eaten face's ends: now between that end face and the round.
+    // Outside edges across an eaten face's ends meet the long rounds in a mitre, as they do
+    // on any wider strip (the rounds cross where the upright edges stay sharp): the full
+    // round, cut by the same part with only those end edges rounded. At w = 2r this is the
+    // limit of the mitred result, so the size does not jump as the strip narrows to 2r.
+    let (ends, rest): (Vec<EdgeId>, Vec<EdgeId>) =
+        rest.into_iter().partition(|&e| b.edge_faces(e).iter().any(|f| faces.contains(f)) && edge_is_sharp_outside(b, e));
+    let mid = if ends.is_empty() {
+        mid
+    } else {
+        let across = blend_sized(b, &ends, BlendKind::Fillet, Size::constant(r), feature).ok()?;
+        let out = boolean(&mid, &across, BoolOp::Intersect).ok()?;
+        // Each side rounds away material the other keeps (the full round keeps the corners
+        // the end rounds take, and the other way round), so the mitre is smaller than both.
+        // Where it is not (rounds tangent at a single point, as on a square post), the
+        // intersection was not resolved: refuse rather than return one of the two.
+        let (vm, va, vo) = (crate::mass::mass_props(&mid).volume, crate::mass::mass_props(&across).volume, crate::mass::mass_props(&out).volume);
+        if vo > vm.min(va) - 1e-6 * (1.0 + vm.abs()) {
+            return None;
+        }
+        out
+    };
+    if rest.is_empty() {
+        return Some(mid);
+    }
+    // Other edges across an eaten face's ends (inside corners): now between that end face
+    // and the round.
     let mut next: Vec<EdgeId> = Vec::new();
     let mut others: Vec<EdgeId> = Vec::new();
     for &e in &rest {
@@ -1092,6 +1117,17 @@ pub fn edge_is_smooth(b: &Body, e: EdgeId) -> bool {
     match sides(b, e, (ed.t0 + ed.t1) / 2.0) {
         Ok([s1, s2]) => s1.normal.dot(s2.normal) > 1.0 - 1e-6,
         Err(_) => true,
+    }
+}
+
+/// Is the edge a cusp: its two faces tangent back to back along it, with a gap between them
+/// that closes to nothing at the edge (a block standing on the flat where a round begins,
+/// overhanging the round)? No ball of any size touches both faces there.
+pub(crate) fn edge_is_cusp(b: &Body, e: EdgeId) -> bool {
+    let ed = &b.edges[e.ix()];
+    match sides(b, e, (ed.t0 + ed.t1) / 2.0) {
+        Ok([s1, s2]) => s1.normal.dot(s2.normal) < -1.0 + 1e-6,
+        Err(_) => false,
     }
 }
 

@@ -119,13 +119,14 @@ fn thin_fins_and_webs_between_round_faces_stay_solid() {
 #[test]
 fn fillets_that_eat_a_whole_face_round_it_fully() {
     // A strip exactly twice the fillet wide: its two long rounds meet in a full round (a half
-    // cylinder of radius 2 along the top), and the rounds across its ends become quarter balls.
+    // cylinder of radius 2 along the top), and the rounds across its ends mitre into it (over
+    // each end a quarter of a bicylinder, 4 r^3 / 3), as on a wider strip.
     let src = "part eat {\n  a = box(30, 4, 10)\n  r = fillet a.top.edges 2\n}\n\
                part long {\n  a = box(30, 4, 10) at {x: 50, y: 0, z: 0}\n  r = fillet a.top.edges(along: x) 2\n}\n";
     let m = clean(src);
     let half_cyl = |l: f64| PI * 4.0 / 2.0 * l;
     close(volume(&m, "long"), 30.0 * 4.0 * 8.0 + half_cyl(30.0), 1e-9);
-    close(volume(&m, "eat"), 26.0 * 4.0 * 8.0 + 2.0 * (2.0 * 4.0 * 8.0) + half_cyl(26.0) + 2.0 * (4.0 / 3.0 * PI * 8.0 / 4.0), 1e-6);
+    close(volume(&m, "eat"), 26.0 * 4.0 * 8.0 + 2.0 * (2.0 * 4.0 * 8.0) + half_cyl(26.0) + 2.0 * (4.0 * 8.0 / 3.0), 1e-6);
     // Narrower than twice the fillet: refused, with the full round (which builds) as the fix.
     let src = "part thin {\n  a = box(30, 3.5, 10)\n  r = fillet a.top.edges(along: x) 2\n}\n";
     let m = evaluate(src);
@@ -170,4 +171,22 @@ fn corners_where_six_rounded_edges_meet_are_refused_with_a_fix_that_builds() {
     assert!(r.contains("not built yet") && r.contains("6 of these edges meet") && r.contains("the fillet builds"), "{r}");
     // The fillet left out, the part is still whole and right.
     close(volume(&m, "plus"), 30.0 * 10.0 * 10.0 + 2.0 * 10.0 * 10.0 * 10.0 + 10.0 * 10.0 * 10.0, 1e-9);
+}
+
+/// A bar added across a rounded top overhangs the rounds: its underside touches each round
+/// tangent along a line, with a gap closing to nothing. No size fits there, so the error says
+/// that (not "use a smaller fillet"), and leaving those edges out builds.
+#[test]
+fn edges_where_faces_touch_tangent_are_refused_as_no_size_fits() {
+    let src = "part c {\n  a = box(40, 30, 10)\n  f1 = fillet a.top.edges 3\n  b = add box(6, 28, 4) on a.top\n  f2 = fillet edges(b, [a, f1]) 1\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert_eq!(m.errors(), 1, "{r}");
+    assert!(r.contains("no fillet of any size fits") && r.contains("`b.bottom`") && r.contains("the rest builds"), "{r}");
+    assert!(!r.contains("smaller"), "{r}");
+    // The fix: the edges of the bar's sides only. Each is 24 mm of concave round, radius 1.
+    let fixed = "part c {\n  a = box(40, 30, 10)\n  f1 = fillet a.top.edges 3\n  b = add box(6, 28, 4) on a.top\n  f2 = fillet edges([b.side(+x), b.side(-x), b.side(+y), b.side(-y)], [a, f1]) 1\n}\n";
+    let m = clean(fixed);
+    let before = volume(&clean("part c {\n  a = box(40, 30, 10)\n  f1 = fillet a.top.edges 3\n  b = add box(6, 28, 4) on a.top\n}\n"), "c");
+    close(volume(&m, "c") - before, 2.0 * 24.0 * (1.0 - PI / 4.0), 1e-6);
 }

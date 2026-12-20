@@ -207,12 +207,25 @@ fn fillet_top_outline_of_a_box_mitres_the_corners() {
 #[test]
 fn fillets_that_eat_the_face_between_them_make_a_full_round() {
     // A 4 mm strip with radius 2 on its top edges: the face between them is eaten whole, so
-    // the top becomes a half cylinder, and the rounds across the ends become quarter balls.
+    // the top becomes a half cylinder, and the rounds across the ends mitre into it as on a
+    // wider strip (the upright edges stay sharp): over each end, the quarter of a bicylinder
+    // of radius 2 (16 r^3 / 3 / 4), the limit of the mitred result as the strip narrows to 2r.
     let b = block("bar", Vec3::ZERO, 30.0, 4.0, 10.0);
     let r = blend(&b, &of_face(&b, "bar.top"), BlendKind::Fillet, 2.0, "round").unwrap();
     valid(&r);
-    let quarter_ball = 4.0 / 3.0 * PI * 8.0 / 4.0;
-    close(vol(&r), 30.0 * 4.0 * 8.0 + PI * 2.0 * 26.0 + 2.0 * quarter_ball);
+    let mitre_end = 4.0 * 8.0 / 3.0;
+    close(vol(&r), 30.0 * 4.0 * 8.0 + PI * 2.0 * 26.0 + 2.0 * mitre_end);
+    // No jump from a strip a hair wider, built the ordinary way.
+    let wide = block("bar", Vec3::ZERO, 30.0, 4.002, 10.0);
+    let rw = blend(&wide, &of_face(&wide, "bar.top"), BlendKind::Fillet, 2.0, "round").unwrap();
+    assert!((vol(&rw) - vol(&r)).abs() < 30.0 * 0.002 * 10.0, "{} vs {}", vol(&rw), vol(&r));
+    // A square post 2r across: the rounds of both directions touch at a single point at the
+    // top. Not resolved yet: refused, never one direction's round passed off as both.
+    let post = block("bar", Vec3::ZERO, 4.0, 4.0, 10.0);
+    match blend(&post, &of_face(&post, "bar.top"), BlendKind::Fillet, 2.0, "round") {
+        Ok(p) => close(vol(&p), 160.0 - 32.0 + 16.0 * 8.0 / 3.0 / 2.0),
+        Err(e) => assert!(e.message.contains("zero thickness"), "{}", e.message),
+    }
     // Only the long edges: a half cylinder end to end.
     let long: Vec<EdgeId> = [between(&b, "bar.top", "bar.side(+y)"), between(&b, "bar.top", "bar.side(-y)")].concat();
     let r = blend(&b, &long, BlendKind::Fillet, 2.0, "round").unwrap();

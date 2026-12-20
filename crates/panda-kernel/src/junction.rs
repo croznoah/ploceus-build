@@ -35,7 +35,7 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
         }
     }
     match (first, why) {
-        (Err(e), _) => Err(e),
+        (Err(e), _) => Err(cusps(b, edges, kind, size, feature).unwrap_or(e)),
         (Ok(_), w) => {
             let w = w.unwrap_or_default();
             let at = corner.map(|(v, _)| b.vertices[v.ix()].point).or_else(|| busiest_corner(b, edges).map(|v| b.vertices[v.ix()].point));
@@ -105,6 +105,35 @@ pub(crate) fn wrong(before: &Body, after: &Body) -> Option<String> {
         (Some(_), None) => Some("not be a closed solid".into()),
         _ => None,
     }
+}
+
+/// Picked edges where two faces touch tangent back to back (a block on the flat where a round
+/// begins, overhanging it): no size fits there, so "a smaller size" is no fix. Says which
+/// faces, and whether the rest of the selection builds.
+fn cusps(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Option<KernelError> {
+    let cusp: Vec<EdgeId> = edges.iter().copied().filter(|&e| crate::blend::edge_is_cusp(b, e)).collect();
+    let first = *cusp.first()?;
+    let names: Vec<String> = b.edge_faces(first).iter().map(|f| format!("`{}`", b.faces[f.ix()].tag)).collect();
+    let ed = &b.edges[first.ix()];
+    let at = ed.curve.eval((ed.t0 + ed.t1) / 2.0);
+    let k = kind.name();
+    let e = KernelError::new(format!(
+        "{} of these edges ({} near {}) are where two faces touch tangent with a gap between them that closes to nothing: no {k} of any size fits there",
+        cusp.len(),
+        names.join(" and "),
+        show(at)
+    ));
+    let rest: Vec<EdgeId> = edges.iter().copied().filter(|e| !cusp.contains(e)).collect();
+    let builds = !rest.is_empty() && guarded(b, &rest, kind, size, feature).is_ok();
+    Some(if builds {
+        e.hint(format!(
+            "leave those {} edges out and the rest builds: select by the faces you mean (`edges([face, face], feature)`), not including {}",
+            cusp.len(),
+            names.join(" or ")
+        ))
+    } else {
+        e.hint(format!("leave those {} edges out of the selection, or fill the gap under the overhang first", cusp.len()))
+    })
 }
 
 /// The picked edges that end at `v`.
