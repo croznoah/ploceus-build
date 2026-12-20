@@ -732,13 +732,19 @@ pub(crate) fn contacts(common: &Body, a: &Body, b: &Body, an: &str, bn: &str) ->
 /// another feature's (a coplanar face carries one tag for both), or of every face naming it
 /// when all were merged.
 fn feature_boxes(x: &Body) -> Vec<(String, (Vec3, Vec3))> {
-    let m = panda_kernel::tessellate(x, &panda_kernel::MeshParams { chord_tol: 0.1, max_angle: 0.6 });
+    // Each face's box from its edges (and where a curved face bulges past them).
     let mut face_box: Vec<Option<(Vec3, Vec3)>> = vec![None; x.faces.len()];
-    for (t, f) in m.triangles.iter().zip(&m.tri_face) {
-        for &i in t {
-            let p = m.positions[i as usize];
-            let b = &mut face_box[f.ix()];
-            *b = Some(b.map_or((p, p), |(l, h)| (l.min(p), h.max(p))));
+    for (i, f) in x.faces.iter().enumerate() {
+        let b = &mut face_box[i];
+        let mut add = |(lo, hi): (Vec3, Vec3)| *b = Some(b.map_or((lo, hi), |(l, h)| (l.min(lo), h.max(hi))));
+        for l in &f.loops {
+            for c in &x.loops[l.ix()].coedges {
+                let e = &x.edges[x.coedges[c.ix()].edge.ix()];
+                add(e.curve.bounds(e.t0, e.t1));
+            }
+        }
+        if let Some(bb) = x.bulge_bounds(panda_kernel::FaceId(i as u32)) {
+            add(bb);
         }
     }
     let grow = |acc: &mut Option<(Vec3, Vec3)>, b: (Vec3, Vec3)| *acc = Some(acc.map_or(b, |(l, h)| (l.min(b.0), h.max(b.1))));
