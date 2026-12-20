@@ -19,7 +19,7 @@ use crate::revolve::{RevolveNames, revolve};
 use crate::uvpoly::{FacePoly, face_loops, point_on_face};
 use crate::profile::{Profile, ProfileLoop, Seg};
 use crate::topo::{Body, EdgeId, FaceId, VertexId};
-use crate::KernelError;
+use crate::{KernelError, Spot};
 use panda_geom::{Curve, Frame, Surface, Vec2, Vec3, tol, v2, v3};
 use std::f64::consts::{PI, TAU};
 
@@ -125,26 +125,50 @@ pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
             return e;
         }
         // Failed where the outline turns a sharp corner between curved side faces: say so.
+        // A failure that names somewhere else is about that place, not the corner.
+        let reach = 4.0 * small + 1.0;
+        let mut corners: Vec<(Vec3, EdgeId)> = Vec::new();
         for &x in edges {
             let ed = &b.edges[x.ix()];
             for v in [ed.start, ed.end] {
                 if let Some(o) = side_corner(b, x, v, edges) {
-                    let p = b.vertices[v.ix()].point;
-                    let faces: Vec<String> = b.edge_faces(o).iter().map(|&f| b.faces[f.ix()].tag.to_string()).collect();
-                    return KernelError::new(format!(
-                        "a {} along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at ({:.2}, {:.2}, {:.2}), where {} meet",
-                        kind.name(),
-                        p.x,
-                        p.y,
-                        p.z,
-                        faces.join(" and ")
-                    ))
-                    .hint("give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp");
+                    corners.push((b.vertices[v.ix()].point, o));
                 }
             }
         }
+        let side_corner_near = |at: Option<Vec3>| -> Option<KernelError> {
+            let &(p, o) = corners.iter().find(|(p, _)| at.is_none_or(|q| q.distance(*p) <= reach))?;
+            let faces: Vec<String> = b.edge_faces(o).iter().map(|&f| b.faces[f.ix()].tag.to_string()).collect();
+            Some(
+                KernelError::new(format!(
+                    "a {} along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at ({:.2}, {:.2}, {:.2}), where {} meet",
+                    kind.name(),
+                    p.x,
+                    p.y,
+                    p.z,
+                    faces.join(" and ")
+                ))
+                .hint("give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp"),
+            )
+        };
+        if let Some(c) = side_corner_near(point_near(&e.message)) {
+            return c;
+        }
+        // The other places it failed, up to the first that this would say is such a corner.
+        let mut e = e;
+        if let Some(k) = e.spots.iter().skip(1).position(|s| side_corner_near(point_near(&s.message)).is_some()) {
+            e.spots.truncate(k + 1);
+        }
         e
     })
+}
+
+/// The point an error names, "near (x, y, z)".
+fn point_near(m: &str) -> Option<Vec3> {
+    let i = m.find("near (")? + 6;
+    let j = m[i..].find(')')? + i;
+    let n: Vec<f64> = m[i..j].split(',').filter_map(|t| t.trim().parse().ok()).collect();
+    (n.len() == 3).then(|| Vec3 { x: n[0], y: n[1], z: n[2] })
 }
 
 /// A size that follows position: how far along its direction it reaches. A fillet's size is
@@ -225,6 +249,7 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
     // Corners where three selected edges meet: round one edge of each corner first; the other
     // two then run on through the new round corner as one smooth chain, and a fillet of the
     // same radius round a corner of that radius is a sphere: the rolling-ball corner.
+    let mut split_spots: Option<Vec<Spot>> = None;
     if kind == BlendKind::Fillet
         && let Some((first, rest)) = corner_split(b, edges)
     {
@@ -235,18 +260,24 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
                 if next.is_empty() {
                     return Ok(mid);
                 }
-                if let Ok(out) = blend_pass(&mid, &next, kind, sz, feature) {
-                    return Ok(out);
+                match blend_pass(&mid, &next, kind, sz, feature) {
+                    Ok(out) => return Ok(out),
+                    // `next` may fail on a sliver face created by `first` (e.g. `round_.start`);
+                    // fall through to try blending all original `edges` together on `b`.
+                    Err(_) => split_spots = Some(Vec::new()),
                 }
-                // `next` may fail on a sliver face created by `first` (e.g. `round_.start`);
-                // fall through to try blending all original `edges` together on `b`.
             }
             // A face too narrow or a corner tighter than `size` in `b` cannot fit unsplit either.
             Err(e) if e.message.contains(" is only ") || e.message.contains("tighter than") => return Err(e),
-            Err(_) => {}
+            Err(e) => split_spots = Some(e.spots),
         }
     }
-    blend_pass(b, edges, kind, Size::constant(size), feature).map_err(|e| {
+    // The whole pass runs only where the split one fails: say where that was.
+    let r = blend_pass(b, edges, kind, Size::constant(size), feature).map_err(|mut e| {
+        e.split_spots = split_spots;
+        e
+    });
+    r.map_err(|e| {
         // A picked edge ending at a corner with an unpicked sharp edge (the floor of a
         // sharp-cornered pocket): the blend has to stop on that edge's faces.
         let open_corner = edges.iter().any(|&e| {
@@ -447,6 +478,39 @@ fn analytic(b: &Body, e: EdgeId) -> bool {
 /// One pass: a tool per edge, all cut (convex edges) or added (concave) at once. Chains of
 /// edges with any edge outside the exact cases get one general (rolling-ball) tool each.
 fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
+    match blend_pass_with(b, edges, kind, size, feature, true) {
+        // Where the rounds' own crease would not build, the plane halving the corner may (exact
+        // where the two rounds mirror each other there).
+        Err(e) if CURVED_CREASE_USED.with(|c| c.replace(false)) => {
+            if std::env::var_os("PANDA_DEBUG_ROUND").is_some() {
+                eprintln!("  curved creases failed ({}); halving planes instead", e.message);
+            }
+            // The places this pass names besides its first are ones a pass without the first
+            // would fail at next only where the halving planes fail there too.
+            blend_pass_with(b, edges, kind, size, feature, false).map_err(|e2| {
+                let mut e = e;
+                agree(&mut e.spots, &e2.spots);
+                e
+            })
+        }
+        r => r,
+    }
+}
+
+/// Keep of `spots` (past its first, the error's own place) only the run that `other` names in
+/// the same order.
+fn agree(spots: &mut Vec<Spot>, other: &[Spot]) {
+    let n = spots.iter().zip(other).take_while(|(a, o)| a.tag == o.tag).count().max(1);
+    spots.truncate(n);
+}
+
+thread_local! {
+    /// Set by a pass that met a corner it built with `curved_creases`.
+    static CURVED_CREASE_USED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, curved_creases: bool) -> Result<Body, KernelError> {
+    CURVED_CREASE_USED.with(|c| c.set(false));
     let mut cut: Option<Body> = None;
     let mut add: Option<Body> = None;
     let mut touching: Vec<(Surface, Surface)> = Vec::new();
@@ -564,6 +628,11 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
             });
         }
     }
+    // Sharp corners where two round edges' cutting tools would run on into each other (the
+    // outline of two overlapping cylinders): (corner, edge, which end of it, how far short of
+    // the corner its own tool stops).
+    let mut round_corners: Vec<(VertexId, EdgeId, usize, f64)> = Vec::new();
+
     for e in chain_order(b, edges) {
         let size = sz;
         let ed = &b.edges[e.ix()];
@@ -574,9 +643,27 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
         let reach = if is_circle { 1.2 * size } else { 4.0 * size + 1.0 };
         let mut ext = [0.0, 0.0];
         let mut trims: Vec<(Vec3, Vec3)> = Vec::new();
+        let mut filled_corner = false;
         if matches!(ed.curve, Curve::Line { .. } | Curve::Circle { .. }) && ed.start != ed.end {
             for (k, v) in [ed.start, ed.end].into_iter().enumerate() {
-                if let Some((_, nb, extend)) = mitre_partner(b, e, k, v, picked, &general_edges) {
+                if let Some((o, nb, extend)) = mitre_partner(b, e, k, v, picked, &general_edges) {
+                    if curved_creases && !extend && round_meets_round(b, e, o, edges, false) {
+                        // Filling rounds into a corner: each fill stands where it is the
+                        // higher, so their union alone has the true (curved) crease.
+                        filled_corner = true;
+                        CURVED_CREASE_USED.with(|c| c.set(true));
+                        continue;
+                    }
+                    if curved_creases && extend && round_meets_round(b, e, o, edges, true) {
+                        // The two rounds' true crease is not flat (a plane halving the corner
+                        // leaves a sliver between them): each tool stops at the corner and
+                        // what both would cut past it is added below.
+                        let gap = clear_of_partner(b, e, k, o, if kind == BlendKind::Fillet { WIDE } else { 0.0 });
+                        ext[k] = -gap;
+                        round_corners.push((v, e, k, gap));
+                        CURVED_CREASE_USED.with(|c| c.set(true));
+                        continue;
+                    }
                     if extend {
                         ext[k] = reach;
                     }
@@ -588,7 +675,8 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
                 }
             }
         }
-        let (mut tool, convex) = edge_tool(b, e, ext, !trims.is_empty(), kind, size, feature)?;
+        let at_round_corner = round_corners.iter().any(|c| c.1 == e);
+        let (mut tool, convex) = edge_tool_span(b, e, ext, None, !trims.is_empty() || at_round_corner || filled_corner, at_round_corner || filled_corner, None, kind, size, feature)?;
         for (vp, nb) in trims {
             let x = nb.any_perpendicular().normalized();
             let hf = Frame { origin: vp, x, y: nb.cross(x), z: nb };
@@ -622,8 +710,59 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
             },
         });
     }
+    // At each such corner: the region both rounds would cut, carried on past it, is cut too.
+    // Each round's surface keeps its own side of the crease where the two surfaces meet.
+    type End = (EdgeId, usize, f64);
+    let pairs: Vec<(End, End)> = round_corners
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &(v, e, k, s))| round_corners[i + 1..].iter().find(|c| c.0 == v).map(|&(_, o, ko, so)| ((e, k, s), (o, ko, so))))
+        .collect();
+    let corner_cut = |&((e, k, s), (o, ko, so)): &(End, End)| -> Result<Body, KernelError> {
+        let common: Vec<FaceId> = b.edge_faces(e).into_iter().filter(|f| b.edge_faces(o).contains(f)).collect();
+        let piece = |e: EdgeId, k: usize, gap: f64| -> Result<Body, KernelError> {
+            let ed = &b.edges[e.ix()];
+            // Along the edge's parameter (angle on a round edge, length on a straight one): on
+            // past the corner far enough to hold the crease; back over the edge's own tool
+            // (which stops `gap` short of the corner) only a hair: a long stretch of the two tools
+            // sharing one round surface does not cut cleanly, nor do their ends meeting flush.
+            let back = gap + 0.02;
+            let (ahead, back) = match ed.curve {
+                Curve::Circle { radius, .. } => (((2.0 * sz + 0.5) / radius).min(0.45 * PI), (back / radius).min(0.25 * (ed.t1 - ed.t0))),
+                _ => (2.0 * sz + 0.5, back.min(0.25 * (ed.t1 - ed.t0))),
+            };
+            let span = if k == 1 { (ed.t1 - back, back + ahead) } else { (ed.t0 - ahead, ahead + back) };
+            // Past the corner, beyond its own side face the round has nothing left to rest on:
+            // there its part is air, so it cuts wherever the other round does. Run it out past
+            // that face as far as it runs on past the corner.
+            let side_run = 2.0 * sz + 0.5;
+            let side = b.edge_faces(e).into_iter().find(|f| !common.contains(f)).map(|f| (f, side_run));
+            Ok(edge_tool_span(b, e, [0.0, 0.0], Some(span), true, true, side, kind, sz, feature)?.0)
+        };
+        boolean(&piece(e, k, s)?, &piece(o, ko, so)?, BoolOp::Intersect).map_err(|err| corner(err, kind))
+    };
+    // What both rounds cut past each corner is cut from the part on its own (joined to the
+    // other tools, it shares their surfaces along slivers).
+    let mut corner_cuts: Vec<Body> = Vec::new();
+    for r in crate::par::map(&pairs, corner_cut) {
+        let both = r?;
+        if !both.faces.is_empty() {
+            corner_cuts.push(both);
+        }
+    }
     let size = sz;
     let mut out = b.clone();
+    // Corners apart from each other join cheaply into one cut, made once on the part.
+    let mut joined: Vec<Body> = Vec::new();
+    for t in corner_cuts {
+        match joined.last().map(|j| boolean(j, &t, BoolOp::Union)) {
+            Some(Ok(u)) => *joined.last_mut().unwrap() = u,
+            _ => joined.push(t),
+        }
+    }
+    for t in &joined {
+        out = boolean_touching(&out, t, BoolOp::Subtract, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
+    }
     for t in &apart {
         out = boolean_touching(&out, t, BoolOp::Subtract, &touching).map_err(|e| too_big(corner(e, kind), kind, size))?;
     }
@@ -635,17 +774,23 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
     }
     // Blends on two edges of a face narrower than both together eat the face between them:
     // the rounds then meet in a sharp ridge instead of running into the face. Refuse that,
-    // naming a point between the two edges.
+    // naming a point between the two edges. Every such face is named (in `spots`), in the order
+    // they are met, so a caller setting them aside need not blend again to find each one.
     let edges = picked;
+    let mut first: Option<KernelError> = None;
+    let mut spots: Vec<Spot> = Vec::new();
     for &e in edges {
         for f in b.edge_faces(e) {
+            if spots.iter().any(|s| s.face == f) {
+                continue;
+            }
             let tag = &b.faces[f.ix()].tag;
             if out.faces.iter().any(|g| g.tag == *tag || g.merged.contains(tag)) {
                 continue;
             }
             let ed = &b.edges[e.ix()];
             let p = ed.curve.eval((ed.t0 + ed.t1) / 2.0);
-            let mut best: Option<Vec3> = None;
+            let mut best: Option<(Vec3, EdgeId)> = None;
             for &o in edges {
                 if o == e || !b.edge_faces(o).contains(&f) {
                     continue;
@@ -658,18 +803,22 @@ fn blend_pass(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
                 }
                 let t = oe.curve.project(p).clamp(oe.t0.min(oe.t1), oe.t0.max(oe.t1));
                 let q = oe.curve.eval(t);
-                if best.is_none_or(|b| b.distance(p) > q.distance(p)) {
-                    best = Some(q);
+                if best.is_none_or(|(b, _)| b.distance(p) > q.distance(p)) {
+                    best = Some((q, o));
                 }
             }
-            let Some(q) = best else { continue };
+            let Some((q, o)) = best else { continue };
             let m = (p + q) * 0.5;
-            return Err(KernelError::new(format!(
-                "the result would have zero thickness along an edge near ({:.3}, {:.3}, {:.3})",
-                m.x, m.y, m.z
-            ))
-            .hint(format!("the {}s on either side of {tag} leave none of it: it is narrower than twice the {}", kind.name(), kind.name())));
+            let message = format!("the result would have zero thickness along an edge near ({:.3}, {:.3}, {:.3})", m.x, m.y, m.z);
+            if first.is_none() {
+                first = Some(KernelError::new(message.clone()).hint(format!("the {}s on either side of {tag} leave none of it: it is narrower than twice the {}", kind.name(), kind.name())));
+            }
+            spots.push(Spot { message, face: f, tag: tag.clone(), edges: [e, o] });
         }
+    }
+    if let Some(mut err) = first {
+        err.spots = spots;
+        return Err(err);
     }
     Ok(out)
 }
@@ -903,7 +1052,13 @@ fn sides(b: &Body, e: EdgeId, at: f64) -> Result<[Side; 2], KernelError> {
 }
 
 /// The tool for one edge; a straight edge's tool runs on `ext` past its start and end.
-fn edge_tool(b: &Body, e: EdgeId, ext: [f64; 2], trimmed: bool, kind: BlendKind, size: f64, feature: &str) -> Result<(Body, bool), KernelError> {
+/// A tool for edge `e`; a round edge's tool is revolved over `span` (start angle, sweep) about its
+/// axis in place of the edge's own arc carried on by `ext`. `wide`: run out past the faces
+/// by 0.1 mm whatever the size (where two rounds' tools are cut and joined at a corner, a
+/// thinner run-out leaves the joined tool's faces too small to place). `side`: a face of the
+/// edge to run out past by a given (smaller) margin instead.
+#[allow(clippy::too_many_arguments)]
+fn edge_tool_span(b: &Body, e: EdgeId, ext: [f64; 2], span: Option<(f64, f64)>, trimmed: bool, wide: bool, side: Option<(FaceId, f64)>, kind: BlendKind, size: f64, feature: &str) -> Result<(Body, bool), KernelError> {
     let edge = &b.edges[e.ix()];
     let [s1, s2] = sides(b, e, (edge.t0 + edge.t1) / 2.0)?;
     let tag = |f: FaceId| b.faces[f.ix()].tag.to_string();
@@ -933,10 +1088,15 @@ fn edge_tool(b: &Body, e: EdgeId, ext: [f64; 2], trimmed: bool, kind: BlendKind,
             // Section frame: x into face 1, z along the edge.
             let frame = Frame { origin: p0, x: s1.inward, y: d.cross(s1.inward), z: d };
             let t2 = v2(s2.inward.dot(frame.x), s2.inward.dot(frame.y));
-            let margin = if kind == BlendKind::Fillet && trimmed { (0.1 * size).min(0.1) } else { 0.0 };
-            let profile = corner_profile(kind, size, theta, t2, margin)?;
-            let frame = Frame { origin: frame.origin - d * ext[0], ..frame };
-            let tool = extrude(&frame, &profile, len + ext[0] + ext[1], &ExtrudeNames { feature, top: "end", bottom: "start" })?;
+            let margin = if kind != BlendKind::Fillet || !trimmed { 0.0 } else if wide { WIDE } else { (0.1 * size).min(0.1) };
+            let m = |f: FaceId| match side {
+                Some((sf, sm)) if sf == f && margin > 0.0 => sm,
+                _ => margin,
+            };
+            let profile = corner_profile(kind, size, theta, t2, (m(s1.face), m(s2.face)))?;
+            let (t_start, run) = span.unwrap_or((edge.t0 - ext[0], len + ext[0] + ext[1]));
+            let frame = Frame { origin: edge.curve.eval(t_start), ..frame };
+            let tool = extrude(&frame, &profile, run, &ExtrudeNames { feature, top: "end", bottom: "start" })?;
             Ok((tool, convex))
         }
         (Curve::Circle { frame: cf, radius }, a, c) if round_pair(a, c, &cf, radius) => {
@@ -958,8 +1118,12 @@ fn edge_tool(b: &Body, e: EdgeId, ext: [f64; 2], trimmed: bool, kind: BlendKind,
             let x = a2;
             let y = v2(-a2.y, a2.x);
             let local = v2(b2.dot(x), b2.dot(y));
-            let margin = if kind == BlendKind::Fillet && trimmed { (0.1 * size).min(0.1) } else { 0.0 };
-            let corner = corner_profile(kind, size, theta, local, margin)?;
+            let margin = if kind != BlendKind::Fillet || !trimmed { 0.0 } else if wide { WIDE } else { (0.1 * size).min(0.1) };
+            let m = |f: FaceId| match side {
+                Some((sf, sm)) if sf == f && margin > 0.0 => sm,
+                _ => margin,
+            };
+            let corner = corner_profile(kind, size, theta, local, (m(s1.face), m(s2.face)))?;
             let rot = a2.y.atan2(a2.x);
             let place = |p: Vec2| v2(radius, 0.0) + x * p.x + y * p.y;
             let segs = corner
@@ -981,10 +1145,10 @@ fn edge_tool(b: &Body, e: EdgeId, ext: [f64; 2], trimmed: bool, kind: BlendKind,
             } else {
                 (0.0, 0.0)
             };
-            let t_start = edge.t0 - d0;
+            let (t_start, sweep) = span.unwrap_or((edge.t0 - d0, (edge.t1 - edge.t0) + d0 + d1));
             let x0 = cf.x * t_start.cos() + cf.y * t_start.sin();
             let frame = Frame { origin: cf.origin, x: x0, y: cf.z.cross(x0), z: cf.z };
-            let tool = revolve(&frame, &profile, (edge.t1 - edge.t0) + d0 + d1, &RevolveNames { feature, start: "start", end: "end" })?;
+            let tool = revolve(&frame, &profile, sweep, &RevolveNames { feature, start: "start", end: "end" })?;
             Ok((tool, convex))
         }
         _ => Err(not_built()),
@@ -1113,9 +1277,87 @@ fn round_pair(a: &Surface, b: &Surface, cf: &Frame, radius: f64) -> bool {
     (flat(a) && round(b)) || (round(a) && flat(b))
 }
 
+/// A fillet tool's run-out past its faces where it is `wide` (see `edge_tool_span`).
+const WIDE: f64 = 0.1;
+
+/// How far short of corner `k` (0 start, 1 end) edge `e`'s tool must stop for its run-out
+/// `margin` past its side face (the face it does not share with `o`) to stay clear of the
+/// material behind `o`'s side face. Where those faces meet wider than square (a small round
+/// ear on a big disc), the side faces' normals lean toward each other and a run-out carried
+/// right up to the corner would dig a thin wedge out of the other wall: wrong there, and a
+/// sliver the boolean cannot place. The corner's own cut covers the stretch left.
+fn clear_of_partner(b: &Body, e: EdgeId, k: usize, o: EdgeId, margin: f64) -> f64 {
+    let ed = &b.edges[e.ix()];
+    let (fe, fo) = (b.edge_faces(e), b.edge_faces(o));
+    let (Some(&side), Some(&other)) = (fe.iter().find(|f| !fo.contains(f)), fo.iter().find(|f| !fe.contains(f))) else { return 0.0 };
+    if margin <= 0.0 || ed.start == ed.end {
+        return 0.0;
+    }
+    let out = |f: FaceId, p: Vec3| {
+        let s = b.surface_of(f);
+        let uv = s.project(p);
+        (s.eval(uv.x, uv.y), s.normal(uv.x, uv.y) * if b.faces[f.ix()].sense { 1.0 } else { -1.0 })
+    };
+    // Per millimetre along the edge, in its parameter.
+    let rate = match ed.curve {
+        Curve::Circle { radius, .. } if radius > tol::LINEAR => 1.0 / radius,
+        _ => 1.0,
+    };
+    let len = (ed.t1 - ed.t0).abs() / rate;
+    // Does the run-out's outer rim, `d` mm back from the corner, lie behind the other wall?
+    let digs = |d: f64| {
+        let t = if k == 1 { ed.t1 - d * rate } else { ed.t0 + d * rate };
+        let p = ed.curve.eval(t);
+        let (_, n) = out(side, p);
+        let q = p + n * margin;
+        let (foot, m) = out(other, q);
+        (q - foot).dot(m) < 0.0
+    };
+    if !digs(1e-9) {
+        return 0.0;
+    }
+    // At most a fifth of the edge: the corner's cut reaches back a quarter.
+    let most = 0.2 * len;
+    let (mut lo, mut hi) = (0.0, most);
+    if digs(hi) {
+        return most;
+    }
+    for _ in 0..50 {
+        let mid = 0.5 * (lo + hi);
+        if digs(mid) { lo = mid } else { hi = mid }
+    }
+    // Clear of the other wall by as much again, so the tool's end does not graze it.
+    (2.0 * hi).min(most)
+}
+
+/// Do `e` and picked edge `o` meet at a corner where their cutting tools run on into each
+/// other, at least one of them round (square between a flat face and a cylinder), the other
+/// round or straight between flat faces, both cutting (`convex`) or both filling? There the
+/// rounds' crease is curved.
+fn round_meets_round(b: &Body, e: EdgeId, o: EdgeId, picked: &[EdgeId], convex: bool) -> bool {
+    // Some(true) round, Some(false) straight, None neither (or not cutting).
+    let cut_kind = |x: EdgeId| -> Option<bool> {
+        let ed = &b.edges[x.ix()];
+        if ed.start == ed.end {
+            return None;
+        }
+        let [s1, s2] = sides(b, x, (ed.t0 + ed.t1) / 2.0).ok()?;
+        if ((s1.inward + s2.inward).dot(s1.normal) < 0.0) != convex {
+            return None;
+        }
+        let (a, c) = (b.surface_of(s1.face), b.surface_of(s2.face));
+        match &ed.curve {
+            Curve::Circle { frame, radius } if round_pair(a, c, frame, *radius) => Some(true),
+            Curve::Line { .. } if matches!((a, c), (Surface::Plane { .. }, Surface::Plane { .. })) => Some(false),
+            _ => None,
+        }
+    };
+    picked.contains(&o) && matches!((cut_kind(e), cut_kind(o)), (Some(x), Some(y)) if x || y)
+}
+
 /// The corner region in the section plane: from the edge (origin) along face 1 (+x) and
 /// face 2 (direction `t2`), closed by the blend. The wedge opening is `theta` < pi.
-fn corner_profile(kind: BlendKind, size: f64, theta: f64, t2: Vec2, margin: f64) -> Result<Profile, KernelError> {
+fn corner_profile(kind: BlendKind, size: f64, theta: f64, t2: Vec2, margin: (f64, f64)) -> Result<Profile, KernelError> {
     let x = v2(1.0, 0.0);
     let line = |a: Vec2, b: Vec2, role: &str| Seg::Line { a, b, role: role.into() };
     let segs = match kind {
@@ -1136,20 +1378,21 @@ fn corner_profile(kind: BlendKind, size: f64, theta: f64, t2: Vec2, margin: f64)
             if v2(mid.cos(), mid.sin()).dot(bis) > 0.0 {
                 sweep -= TAU;
             }
-            if margin > 0.0 {
-                // Run out past both faces by `margin`, so the arc ends square to the tool's
-                // sides instead of tangent to them.
+            let (m1, m2) = margin;
+            if m1 > 0.0 && m2 > 0.0 {
+                // Run out past both faces by their margins, so the arc ends square to the
+                // tool's sides instead of tangent to them.
                 let o1 = v2(0.0, -t2.y.signum());
                 let mut o2 = v2(-t2.y, t2.x);
                 if o2.dot(x) > 0.0 {
                     o2 = -o2;
                 }
-                let (a, bb) = (p1 + o1 * margin, p2 + o2 * margin);
-                // Corner: o1*m + s*x = o2*m + u*t2.
-                let rhs = (o2 - o1) * margin;
+                let (a, bb) = (p1 + o1 * m1, p2 + o2 * m2);
+                // Corner: o1*m1 + s*x = o2*m2 + u*t2.
+                let rhs = o2 * m2 - o1 * m1;
                 let det = x.x * (-t2.y) - x.y * (-t2.x);
                 let sx = (rhs.x * (-t2.y) - rhs.y * (-t2.x)) / det;
-                let corner = o1 * margin + x * sx;
+                let corner = o1 * m1 + x * sx;
                 vec![
                     line(corner, a, "tool1"),
                     line(a, p1, "tool1"),

@@ -1508,14 +1508,28 @@ impl Ev {
             }
         }
         let k = if kind == "fillet" { BlendKind::Fillet } else { BlendKind::Chamfer };
+        // Rounds and chamfers already on the part, for saying which to reorder.
+        let blends_before: Vec<String> = pm.features.iter().filter(|f| f.summary.starts_with("fillet") || f.summary.starts_with("chamfer")).map(|f| f.name.clone()).collect();
         let new_body = blend_sized(body, &ids, k, match &along {
             Some((d, _, _)) => Size::along(size_lo, size_hi, *d),
             None => Size::range(size_lo, size_hi),
         }, name).map_err(|e| {
             if e.message.contains("not built yet") {
                 // Not built: the part lacks something asked for, so it counts as an error.
+                // One of the rounded edges at the corner is an earlier round: say how to reorder.
+                let between = e.message.rsplit_once(", between ").or_else(|| e.message.rsplit_once(" between ")).map(|(_, t)| t.to_string()).unwrap_or_default();
+                let feats: Vec<&str> = between.split(" and ").filter_map(|t| t.split('.').next()).collect();
+                let earlier = feats.iter().find(|f| blends_before.iter().any(|b| b == *f));
+                let other = feats.iter().find(|f| Some(*f) != earlier && **f != name);
+                let hint = match (earlier, other) {
+                    (Some(b), Some(o)) => Some(format!(
+                        "`{b}` already rounded an edge that runs into this corner: make `{o}` before `{b}` and round these edges together with `{b}`'s (one {kind} with both selections, or `{kind} outside <size>` for every outside edge), or {kind} these edges before `{b}`"
+                    )),
+                    (Some(b), None) => Some(format!("`{b}` already rounded an edge that runs into this corner: {kind} these edges before `{b}`, or together with it in one {kind}")),
+                    _ => e.hint,
+                };
                 let mut d = Diag::error("E0904", e.message, edges.span);
-                if let Some(h) = e.hint {
+                if let Some(h) = hint {
                     d = d.fix(h);
                 }
                 Fail::D(d)
@@ -1536,7 +1550,7 @@ impl Ev {
                     trim(size_mm)
                 );
                 Fail::D(Diag::error("E0520", e.message, span).fix(fix))
-            } else if let Some(other) = e.message.strip_prefix("could not rebuild face ").and_then(|r| r.split(['.', ':']).next()).filter(|f| !adjacent.contains(f)) {
+            } else if let Some(other) = e.message.strip_prefix("could not rebuild face ").and_then(|r| r.split(['.', ':']).next()).filter(|f| !adjacent.contains(f) && *f != name) {
                 // The blend runs into another feature's face: say so, rather than "smaller".
                 let other = other.to_string();
                 let mut d = Diag::error("E0520", readable_points(&e.message), span);
@@ -1939,35 +1953,98 @@ impl Ev {
                     // The outline the failing edges belong to: of the two faces each lies on,
                     // the loop through it with the most edges to round (a cavity's rim is an
                     // inner loop of the top face; the outer outline is another).
-                    let mut g: Vec<EdgeId> = Vec::new();
-                    for &h in &hit {
-                        let mut best: Vec<EdgeId> = vec![h];
-                        // "body.top is only 2.5 mm wide": that face's loop is the one with no room.
-                        let narrow = e.message.split(" is only ").next().and_then(|a| a.rsplit(' ').next()).map(str::to_string);
-                        let fs = body0.edge_faces(h);
-                        let fs: Vec<FaceId> = match fs.iter().find(|f| narrow.as_deref() == Some(body0.faces[f.ix()].tag.to_string().as_str())) {
-                            Some(f) => vec![*f],
-                            None => fs,
-                        };
-                        for f in fs {
-                            for &l in &body0.faces[f.ix()].loops {
-                                let es: Vec<EdgeId> = body0.loops[l.ix()].coedges.iter().map(|ce| body0.coedges[ce.ix()].edge).collect();
-                                if !es.contains(&h) {
-                                    continue;
+                    let outline = |pool: &[EdgeId], hit: &[EdgeId], msg: &str| -> Vec<EdgeId> {
+                        let mut g: Vec<EdgeId> = Vec::new();
+                        for &h in hit {
+                            let mut best: Vec<EdgeId> = vec![h];
+                            // "body.top is only 2.5 mm wide": that face's loop is the one with no room.
+                            let narrow = msg.split(" is only ").next().and_then(|a| a.rsplit(' ').next()).map(str::to_string);
+                            let fs = body0.edge_faces(h);
+                            let fs: Vec<FaceId> = match fs.iter().find(|f| narrow.as_deref() == Some(body0.faces[f.ix()].tag.to_string().as_str())) {
+                                Some(f) => vec![*f],
+                                None => fs,
+                            };
+                            for f in fs {
+                                for &l in &body0.faces[f.ix()].loops {
+                                    let es: Vec<EdgeId> = body0.loops[l.ix()].coedges.iter().map(|ce| body0.coedges[ce.ix()].edge).collect();
+                                    if !es.contains(&h) {
+                                        continue;
+                                    }
+                                    let inter: Vec<EdgeId> = es.into_iter().filter(|x| pool.contains(x)).collect();
+                                    if inter.len() > best.len() {
+                                        best = inter;
+                                    }
                                 }
-                                let inter: Vec<EdgeId> = es.into_iter().filter(|x| c.contains(x)).collect();
-                                if inter.len() > best.len() {
-                                    best = inter;
+                            }
+                            for x in best {
+                                if !g.contains(&x) {
+                                    g.push(x);
                                 }
                             }
                         }
-                        for x in best {
-                            if !g.contains(&x) {
-                                g.push(x);
-                            }
-                        }
-                    }
+                        g
+                    };
+                    let g = outline(&c, &hit, &e.message);
                     aside.push(g.iter().map(|&x| mid(&body0, x)).collect());
+                    // The same pass found the same failure at other places too (two rounds eating
+                    // the face between them at the end of each of several thin ribs): set each
+                    // aside as the next blend would, without blending again to find it. Only
+                    // while each is untouched by what is already set aside, so the next blend
+                    // would have met it first in the same way.
+                    let face_edges = |f: FaceId| -> Vec<EdgeId> {
+                        body0.faces[f.ix()].loops.iter().flat_map(|l| body0.loops[l.ix()].coedges.iter().map(|ce| body0.coedges[ce.ix()].edge)).collect()
+                    };
+                    let ends = |x: EdgeId| [body0.edges[x.ix()].start, body0.edges[x.ix()].end];
+                    let mut pool: Vec<EdgeId> = c.iter().copied().filter(|x| !g.contains(x)).collect();
+                    let mut done: Vec<FaceId> = e.spots.first().map(|s| vec![s.face]).unwrap_or_default();
+                    let mut removed: Vec<EdgeId> = g;
+                    for sp in e.spots.iter().skip(1) {
+                        // The places already set aside cannot fail again: no two edges still to
+                        // round lie across one of their faces (apart, not meeting at a corner).
+                        let again = |f: FaceId| {
+                            let es: Vec<EdgeId> = face_edges(f).into_iter().filter(|x| pool.contains(x)).collect();
+                            es.iter().any(|&a| es.iter().any(|&o| a != o && !ends(a).iter().any(|v| ends(o).contains(v))))
+                        };
+                        // This place is untouched by what is set aside: its two edges are still
+                        // to round, and nothing set aside meets its face even at a corner.
+                        let touched = |f: FaceId| {
+                            let near: Vec<_> = face_edges(f).into_iter().flat_map(ends).collect();
+                            removed.iter().any(|&x| ends(x).iter().any(|v| near.contains(v)))
+                        };
+                        // A place no two edges still to round lie across is not met again.
+                        if !again(sp.face) {
+                            continue;
+                        }
+                        let hit = locate(&body0, &pool, &sp.message);
+                        let stop = if done.iter().any(|&f| again(f)) {
+                            "a place set aside could fail again"
+                        } else if !sp.edges.iter().all(|x| pool.contains(x)) {
+                            "its edges are set aside"
+                        } else if touched(sp.face) {
+                            "what is set aside meets its face"
+                        } else if hit.is_empty() || hit.len() == pool.len() {
+                            "not placeable"
+                        } else if e.split_spots.as_ref().is_some_and(|p| !p.iter().any(|p| p.edges.iter().all(|x| pool.contains(x)) && !touched(p.face))) {
+                            // That blend is tried only once a split one fails, which it then may not.
+                            "the split blend may round the rest"
+                        } else {
+                            ""
+                        };
+                        if !stop.is_empty() {
+                            if dbg {
+                                eprintln!("  (the same blend also failed near {:?}; not set aside with these: {stop})", point_in(&sp.message));
+                            }
+                            break;
+                        }
+                        let g = outline(&pool, &hit, &sp.message);
+                        if dbg {
+                            eprintln!("round {}: {} (found by the same blend)", pool.len(), sp.message);
+                        }
+                        aside.push(g.iter().map(|&x| mid(&body0, x)).collect());
+                        pool.retain(|x| !g.contains(x));
+                        removed.extend(g);
+                        done.push(sp.face);
+                    }
                 }
             }
         }
@@ -2034,6 +2111,8 @@ impl Ev {
                             format!("no room: {}", w.trim_end_matches(" there"))
                         } else if e.message.contains("zero thickness") {
                             "no room: the rounds on either side would meet".to_string()
+                        } else if let Some(face) = e.message.split("would reach past the edge of ").nth(1).and_then(|t| t.split(' ').next()) {
+                            format!("no room: {face} is narrower than the {kind} there")
                         } else if e.message.contains("leans away from the edge") {
                             "not built yet: the line between the faces beside it leans away from it".to_string()
                         } else if e.message.contains("sharp corner between curved side faces") {
@@ -2106,6 +2185,14 @@ impl Ev {
             d_extra = format!(", {left} left sharp");
         }
         let d_extra = format!("{note_smaller}{d_extra}");
+        if dbg {
+            let mut sk: Vec<String> = skipped.iter().map(|(p, w)| format!("({:.2}, {:.2}, {:.2}) {w}", p.x, p.y, p.z)).collect();
+            sk.sort();
+            eprintln!("round result: {name} {total} candidates{d_extra}; faces {}, volume {:.4}", body.faces.len(), mass_props(&body).volume);
+            for s in sk {
+                eprintln!("round result sharp: {s}");
+            }
+        }
         // The new faces, as targets for later features.
         let mut faces: Vec<(String, Option<FacePlace>)> = Vec::new();
         for (i, f) in body.faces.iter().enumerate() {
@@ -3276,7 +3363,8 @@ fn feature_extent(b: &Body, name: &str) -> Option<(Vec3, Vec3)> {
 fn point_in(m: &str) -> Option<Vec3> {
     let (i, close) = match m.find("Vec3 { x: ") {
         Some(i) => (i, '}'),
-        None => (m.find("near (")? + 5, ')'),
+        // "near (x, y, z)", or "the corner is at (x, y, z)".
+        None => (m.find("near (").map(|i| i + 5).or_else(|| m.find(" at (").map(|i| i + 4))?, ')'),
     };
     let tail = &m[i..];
     let j = tail.find(close)?;

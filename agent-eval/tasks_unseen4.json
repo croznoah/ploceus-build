@@ -1,0 +1,54 @@
+[
+  {
+    "id": "u15-toothbrush-cup",
+    "kind": "unseen-shape",
+    "judge": true,
+    "steps": [
+      "A toothbrush holder for a bathroom counter: a 90 mm tall body whose footprint is three overlapping 40 mm circles (a clover shape, one lobe per brush), each lobe with its own 18 mm brush hole down to a floor, and a raised drip-dry floor so water drains out instead of pooling. Every outside edge rounded, including where the lobes meet. It must not tip over with three brushes leaning in it."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  },
+  {
+    "id": "u16-tablet-kickstand",
+    "kind": "unseen-motion",
+    "judge": true,
+    "steps": [
+      "A stand for a 10 inch tablet (250 x 170 x 8 mm) that folds flat: a back plate the tablet rests against with a lip along the bottom edge, and a kickstand hinged to the back plate that swings out and holds the tablet at about 65 degrees from the desk without sliding shut under the tablet's weight, then folds back flush for carrying. Separate parts are fine."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  },
+  {
+    "id": "u17-battery-door",
+    "kind": "unseen-assembly",
+    "judge": true,
+    "steps": [
+      "A small battery box for two AA cells side by side (each 14.5 mm across, 50.5 mm long) with a door on top that clicks shut with a snap catch you release with a fingernail, plus a hinge or tab at the other end so the door can't get lost. Leave room for the spring contacts at both ends of the cells (3 mm each)."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  },
+  {
+    "id": "u18-spice-shaker",
+    "kind": "unseen-assembly",
+    "judge": true,
+    "steps": [
+      "A shaker lid that screws onto a spice jar with a 48 mm threaded neck: a top with a ring of 3 mm sifter holes on one half and a wide pour opening on the other half, covered by a flip cap that snaps shut over both and stays open when flipped back. Rounded, food-safe looking, easy to grip."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  }
+]

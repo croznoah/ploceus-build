@@ -962,11 +962,9 @@ pub(crate) fn water_held_mesh(m: Mesh, on_counter: bool) -> Pools {
     // Cell centres a little off round numbers, so they do not fall exactly on a wall.
     let at = |i: usize, j: usize| (lo.x + (i as f64 - 1.5 + 0.0371) * cell, lo.y + (j as f64 - 1.5 + 0.0619) * cell);
     let floor = lo.z;
-    // Height maps from above and from below: each triangle drawn onto the cell centres it
-    // covers (the highest and the lowest surface over each cell, as rays straight down and
-    // straight up would find them).
-    let mut top = vec![f64::NEG_INFINITY; nx * ny];
-    let mut bottom = vec![f64::INFINITY; nx * ny];
+    // Every surface over each cell centre, as a ray straight down would cross them: the part's
+    // solid and the air between, column by column.
+    let mut hits: Vec<Vec<f64>> = vec![Vec::new(); nx * ny];
     for t in &m.triangles {
         let [a, b, c] = t.map(|i| m.positions[i as usize]);
         let det = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
@@ -985,78 +983,83 @@ pub(crate) fn water_held_mesh(m: Mesh, on_counter: bool) -> Pools {
                 if u < -1e-9 || v < -1e-9 || u + v > 1.0 + 1e-9 {
                     continue;
                 }
-                let z = a.z + u * (b.z - a.z) + v * (c.z - a.z);
-                let k = j * nx + i;
-                top[k] = top[k].max(z);
-                bottom[k] = bottom[k].min(z);
+                hits[j * nx + i].push(a.z + u * (b.z - a.z) + v * (c.z - a.z));
             }
         }
     }
-    let covered: Vec<bool> = top.iter().map(|z| z.is_finite()).collect();
-    for z in top.iter_mut() {
-        if !z.is_finite() {
-            *z = floor;
+    // The air in each column, bottom up: (floor of it, ceiling). The lowest runs down to the
+    // counter (or away, for a part held up); the highest is open to the sky, where rain falls.
+    // A column whose crossings do not pair up (a ray through an edge) keeps only its lowest
+    // and highest surface, as if solid between.
+    const SKY: f64 = f64::INFINITY;
+    let under = if on_counter { floor } else { f64::NEG_INFINITY };
+    let mut air: Vec<Vec<(f64, f64)>> = Vec::with_capacity(nx * ny);
+    for h in hits.iter_mut() {
+        h.sort_by(f64::total_cmp);
+        h.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
+        if h.is_empty() {
+            air.push(vec![(under, SKY)]);
+            continue;
         }
-    }
-    // Where water at counter level can run out: empty cells and gaps under the part joined to
-    // the outside.
-    let mut drains = vec![false; nx * ny];
-    let mut stack: Vec<usize> = (0..nx * ny).filter(|&k| k % nx == 0 || k / nx == 0 || k % nx == nx - 1 || k / nx == ny - 1).collect();
-    // Is there room under it to run out?
-    let open = |k: usize| !covered[k] || top[k] <= floor + 1e-6 || on_counter && bottom[k] > floor + 0.3;
-    for &k in &stack {
-        drains[k] = true;
-    }
-    while let Some(k) = stack.pop() {
-        let (i, j) = (k % nx, k / nx);
-        for (di, dj) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
-            let (a, c) = (i as i64 + di, j as i64 + dj);
-            if a < 0 || c < 0 || a >= nx as i64 || c >= ny as i64 {
-                continue;
-            }
-            let q = c as usize * nx + a as usize;
-            if !drains[q] && open(q) {
-                drains[q] = true;
-                stack.push(q);
-            }
+        let zs: Vec<f64> = if h.len() % 2 == 0 { h.clone() } else { vec![h[0], h[h.len() - 1]] };
+        let mut col = vec![(under, zs[0])];
+        for p in zs[1..zs.len() - 1].chunks(2) {
+            col.push((p[0], p[1]));
         }
+        col.push((zs[zs.len() - 1], SKY));
+        air.push(col);
     }
-    // Priority flood from every way out.
-    let key = |v: f64| Reverse((v * 1e6) as i64);
-    let mut level = vec![f64::INFINITY; nx * ny];
+    // Priority flood from every way out, through air the columns share: water stays wherever
+    // every way out climbs over something. Gaps under 0.3 mm do not let it through.
+    let start: Vec<usize> = air.iter().scan(0, |n, c| { let s = *n; *n += c.len(); Some(s) }).collect();
+    let nodes = start.last().map_or(0, |s| s + air.last().map_or(0, |c| c.len()));
+    let key = |v: f64| Reverse((v.max(-1e9) * 1e6) as i64);
+    let mut level = vec![f64::NAN; nodes];
     let mut heap = BinaryHeap::new();
     for k in 0..nx * ny {
-        // Empty cells that drain, or the rim of the map.
-        if (drains[k] || !on_counter) && !covered[k] || k % nx == 0 || k / nx == 0 || k % nx == nx - 1 || k / nx == ny - 1 {
-            level[k] = top[k];
-            heap.push((key(top[k]), k));
+        let rim = k % nx == 0 || k / nx == 0 || k % nx == nx - 1 || k / nx == ny - 1;
+        for (n, &(base, _)) in air[k].iter().enumerate() {
+            // The rim of the map, and air open below a part held up.
+            if rim || base == f64::NEG_INFINITY {
+                level[start[k] + n] = base;
+                heap.push((key(base), start[k] + n));
+            }
         }
     }
-    while let Some((_, k)) = heap.pop() {
+    let cell_of = |node: usize| start.partition_point(|&s| s <= node) - 1;
+    while let Some((_, a)) = heap.pop() {
+        let k = cell_of(a);
+        let (ba, ca) = air[k][a - start[k]];
         let (i, j) = (k % nx, k / nx);
         for (di, dj) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
-            let (a, c) = (i as i64 + di, j as i64 + dj);
-            if a < 0 || c < 0 || a >= nx as i64 || c >= ny as i64 {
+            let (x, y) = (i as i64 + di, j as i64 + dj);
+            if x < 0 || y < 0 || x >= nx as i64 || y >= ny as i64 {
                 continue;
             }
-            let q = c as usize * nx + a as usize;
-            if level[q].is_finite() {
-                continue;
+            let q = y as usize * nx + x as usize;
+            for (n, &(bb, cb)) in air[q].iter().enumerate() {
+                let b = start[q] + n;
+                if !level[b].is_nan() || ca.min(cb) - ba.max(bb) < 0.3 {
+                    continue;
+                }
+                level[b] = level[a].max(ba.max(bb)).max(bb).min(cb);
+                heap.push((key(level[b]), b));
             }
-            level[q] = top[q].max(level[k]);
-            heap.push((key(level[q]), q));
         }
     }
-    // Shallower than a fifth of a millimetre is a film, not a pool (and facet noise).
+    // Water held where rain falls, the air open to the sky. Shallower than a fifth of a
+    // millimetre is a film, not a pool (and facet noise).
     let mut out = Pools { volume: 0.0, deepest: 0.0, lo: v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), hi: v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY) };
     for k in 0..nx * ny {
-        let d = level[k] - top[k];
+        let n = start[k] + air[k].len() - 1;
+        let base = air[k][air[k].len() - 1].0;
+        let d = if level[n].is_nan() { 0.0 } else { level[n] - base };
         if d > 0.2 {
             let (x, y) = at(k % nx, k / nx);
             out.volume += d * cell * cell;
             out.deepest = out.deepest.max(d);
-            out.lo = v3(out.lo.x.min(x), out.lo.y.min(y), out.lo.z.min(top[k]));
-            out.hi = v3(out.hi.x.max(x), out.hi.y.max(y), out.hi.z.max(level[k]));
+            out.lo = v3(out.lo.x.min(x), out.lo.y.min(y), out.lo.z.min(base));
+            out.hi = v3(out.hi.x.max(x), out.hi.y.max(y), out.hi.z.max(level[n]));
         }
     }
     if out.volume == 0.0 { none } else { out }

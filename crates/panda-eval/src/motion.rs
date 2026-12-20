@@ -120,6 +120,10 @@ impl Joint {
     }
 }
 
+fn r1(x: f64) -> f64 {
+    (x * 10.0).round() / 10.0
+}
+
 fn r2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
@@ -496,6 +500,8 @@ fn travel_per_unit(j: &Joint, body: &Body) -> f64 {
 const SNAP_DEPTH: f64 = 2.0;
 /// The same for a straight push past a catch all round (a cover's ridge): stiffer, so shallower.
 const PUSH_SNAP_DEPTH: f64 = 1.0;
+/// Past this, bending a printed snap past its catch cracks it or will not go on.
+const SNAP_STRAIN_MAX: f64 = 0.08;
 /// Travel near the modelled pose sampled finely (a catch engages there), mm, and the step.
 const NEAR: f64 = 15.0;
 const FINE: f64 = 0.375;
@@ -766,7 +772,31 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
         };
         if hits.is_empty() {
             if !snapped.iter().any(|(p, _)| *p == j.part) {
-                model.notes.push(format!("motion: {}{follow_note}: moves freely, hits nothing", j.describe()));
+                // A part that moves over a range, not round and round: is it stopped at the
+                // ends, or does it carry on past them (nothing holds a folding crank folded)?
+                let partial = j.kind == JointKind::Slide || r1 - r0 < 359.0;
+                let past: &[f64] = if j.kind == JointKind::Hinge { &[2.0, 8.0, 20.0] } else { &[0.5, 2.0, 5.0] };
+                let free_past = |end: f64, sign: f64| {
+                    past.iter().all(|&x| {
+                        let pose = j.pose(end + sign * x);
+                        others.iter().all(|(_, ob, _)| overlap(&body.placed(&pose), ob).is_none())
+                    })
+                };
+                let open: Vec<String> = if partial {
+                    [(r0, -1.0), (r1, 1.0)].into_iter().filter(|&(e, sg)| free_past(e, sg)).map(|(e, _)| format!("{}{u}", trim(r2(e)))).collect()
+                } else {
+                    Vec::new()
+                };
+                let ends = match open.len() {
+                    0 => String::new(),
+                    _ => format!(
+                        "; nothing stops it at {}: it {} on past {}, so it stays at an end only if something holds it there (a face it comes to rest against, a detent bump it clicks over, a snug pin; free play does not)",
+                        open.join(" or "),
+                        if j.kind == JointKind::Hinge { "swings" } else { "slides" },
+                        if open.len() == 1 { "it" } else { "either" }
+                    ),
+                };
+                model.notes.push(format!("motion: {}{follow_note}: moves freely, hits nothing{ends}", j.describe()));
             }
         } else {
             for (name, a, b, w, _, _, at) in hits {
@@ -807,9 +837,19 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
 /// nudged in from the surface so rays from them do not graze the faces they lie on.
 /// A straight pull along x, y or z that takes `a` off `b` past nothing thicker than a snap's
 /// catch: the direction and how deep the catch is (`catch_depth`).
-fn push_snap(a: &Body, b: &Body, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> Option<(Vec3, f64)> {
+/// A snap: the push off, the catch's depth, a point inside the catch (where `b` is, and `a`
+/// once moved by the offset given) and the axis across the push it reaches along.
+struct PushSnap {
+    d: Vec3,
+    depth: f64,
+    at: Vec3,
+    offset: Vec3,
+    across: Vec3,
+}
+
+fn push_snap(a: &Body, b: &Body, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> Option<PushSnap> {
     let dirs = [v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0), v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, -1.0, 0.0)];
-    let mut best: Option<(Vec3, f64)> = None;
+    let mut best: Option<PushSnap> = None;
     'dir: for d in dirs {
         let k = if d.x != 0.0 { 0 } else if d.y != 0.0 { 1 } else { 2 };
         let len = if d[k] > 0.0 { bb.1[k] - ba.0[k] } else { ba.1[k] - bb.0[k] } + 0.1;
@@ -819,21 +859,75 @@ fn push_snap(a: &Body, b: &Body, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> Option<(
         let n = ((len / 0.5).ceil() as usize).clamp(1, 40);
         let step = len / n as f64;
         let mut deepest: f64 = 0.0;
+        let mut here: Option<(Vec3, Vec3, Vec3)> = None;
         for i in 1..=n {
             let moved = a.placed(&Frame { origin: d * (step * i as f64), ..Frame::WORLD });
             if let Some(common) = (|| {
                 let c = boolean(&moved, b, BoolOp::Intersect).ok()?;
                 (mass_props(&c).volume > 1e-2).then_some(c)
             })() {
-                let t = catch_depth(&common, d, PUSH_SNAP_DEPTH);
-                deepest = deepest.max(t);
+                let (t, at, across) = catch_at(&common, d, PUSH_SNAP_DEPTH);
+                if t > deepest {
+                    deepest = t;
+                    here = Some((at, d * (step * i as f64), across));
+                }
                 if deepest > PUSH_SNAP_DEPTH {
                     continue 'dir;
                 }
             }
         }
-        if deepest > 0.0 && best.is_none_or(|(_, bd)| deepest < bd) {
-            best = Some((d, deepest));
+        if let Some((at, offset, across)) = here
+            && deepest > 0.0
+            && best.as_ref().is_none_or(|bs| deepest < bs.depth)
+        {
+            best = Some(PushSnap { d, depth: deepest, at, offset, across });
+        }
+    }
+    best
+}
+
+/// How hard bending past a catch strains the part that gives: at the catch, the wall's
+/// thickness `t` across the push and how far it runs on along the push, thin, before it
+/// joins thicker material (its free length `l`); a cantilever bent `depth` at its end strains
+/// about 1.5 t depth / l². Of the two parts, the one that gives more. (thickness, length,
+/// strain, which part: 0 for `a`, 1 for `b`.)
+fn snap_strain(a: &Body, b: &Body, s: &PushSnap) -> Option<(f64, f64, f64, usize)> {
+    // The solid run through `q` along `e` in `body`: (back, forward) distances to its faces.
+    let run = |body: &Body, q: Vec3, e: Vec3| -> Option<(f64, f64)> {
+        let hits = |dir: Vec3| panda_kernel::ray_hits(body, q, dir).into_iter().map(|(t, _)| t).filter(|t| *t > 1e-6).collect::<Vec<f64>>();
+        let (f, k) = (hits(e), hits(-e));
+        if f.len() % 2 == 0 || k.len() % 2 == 0 {
+            return None;
+        }
+        Some((k.iter().copied().fold(f64::INFINITY, f64::min), f.iter().copied().fold(f64::INFINITY, f64::min)))
+    };
+    let mut best: Option<(f64, f64, f64, usize)> = None;
+    for (which, body, p) in [(0, a, s.at - s.offset), (1, b, s.at)] {
+        let Some((back, fwd)) = run(body, p, s.across) else { continue };
+        let t = back + fwd;
+        // Along the wall's middle, both ways along the push: where it thickens (held there)
+        // or ends (its free tip).
+        let mid = p + s.across * (0.5 * (fwd - back));
+        let step = 0.25;
+        let mut held: Option<f64> = None;
+        let mut reach = [0.0f64; 2];
+        for (k, dir) in [s.d, -s.d].into_iter().enumerate() {
+            for i in 1..=200 {
+                let x = step * i as f64;
+                match run(body, mid + dir * x, s.across) {
+                    Some((bk, fw)) if bk + fw > 2.0 * t => {
+                        held = Some(held.map_or(x, |h: f64| h.min(x)));
+                        break;
+                    }
+                    Some(_) => reach[k] = x,
+                    None => break,
+                }
+            }
+        }
+        let l = held.unwrap_or(reach[0] + reach[1]).max(0.5);
+        let strain = 1.5 * t * s.depth / (l * l);
+        if best.is_none_or(|bs| strain < bs.2) {
+            best = Some((t, l, strain, which));
         }
     }
     best
@@ -845,6 +939,12 @@ fn push_snap(a: &Body, b: &Body, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> Option<(
 /// round a lid is as deep as the ridge, a hook as deep as it reaches past the wall.
 /// Stops once past `limit` (then too deep to bend past: no snap), so a big overlap costs little.
 fn catch_depth(common: &Body, d: Vec3, limit: f64) -> f64 {
+    catch_at(common, d, limit).0
+}
+
+/// `catch_depth`, with where it is deepest: a point inside the catch and the axis across the
+/// push it reaches along.
+fn catch_at(common: &Body, d: Vec3, limit: f64) -> (f64, Vec3, Vec3) {
     let m = panda_kernel::tessellate(common, &panda_kernel::MeshParams { chord_tol: 0.05, max_angle: 0.4 });
     let axes: Vec<Vec3> = [Vec3::X, Vec3::Y, Vec3::Z].into_iter().filter(|e| e.dot(d).abs() < 0.5).collect();
     // Through a point inside the shared solid: from it to the faces on either side. A point
@@ -859,6 +959,7 @@ fn catch_depth(common: &Body, d: Vec3, limit: f64) -> f64 {
         fwd.iter().copied().fold(f64::INFINITY, f64::min) + back.iter().copied().fold(f64::INFINITY, f64::min)
     };
     let mut depth: f64 = 0.0;
+    let (mut at, mut across) = (Vec3::ZERO, axes.first().copied().unwrap_or(Vec3::X));
     let stride = (m.triangles.len() / 120).max(1);
     for t in m.triangles.iter().step_by(stride) {
         let [a, b, c] = t.map(|i| m.positions[i as usize]);
@@ -867,15 +968,15 @@ fn catch_depth(common: &Body, d: Vec3, limit: f64) -> f64 {
             continue;
         }
         let p = (a + b + c) / 3.0 - n.normalized() * 0.01;
-        let local = axes.iter().map(|&e| chord(p, e)).fold(f64::INFINITY, f64::min);
-        if local.is_finite() {
-            depth = depth.max(local);
+        let Some((local, e)) = axes.iter().map(|&e| (chord(p, e), e)).min_by(|x, y| x.0.total_cmp(&y.0)) else { continue };
+        if local.is_finite() && local > depth {
+            (depth, at, across) = (local, p, e);
             if depth > limit {
-                return depth;
+                return (depth, at, across);
             }
         }
     }
-    depth
+    (depth, at, across)
 }
 
 /// Turns a part so its `side` (`-y`, …) faces down onto the bed.
@@ -1050,11 +1151,39 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             }
             // Pushed off in a straight line past only a thin catch (a cover's ridge in a
             // groove): a snap fit, which comes apart by bending.
-            if let Some((d, depth)) = push_snap(a, b, ba, bb) {
+            if let Some(snap) = push_snap(a, b, ba, bb) {
+                let (d, depth) = (snap.d, snap.depth);
+                // How hard that bend is, on the part that gives more.
+                let strain = snap_strain(a, b, &snap);
+                let bend = strain.map_or(String::new(), |(t, l, e, k)| {
+                    format!(
+                        "; the likelier part to give, `{}`, is {} mm thick there and runs {} mm along the push before it joins thicker material: bending it {} mm strains it about {}% (printed PLA and PETG take 2 to 5% each time; thinner or longer bends easier: strain goes with thickness over length squared)",
+                        if k == 0 { &na } else { &nb }, trim(r1(t)), trim(r1(l)), trim(r2(depth)), trim((e * 100.0).round())
+                    )
+                });
                 notes.push(format!(
-                    "snaps: `{nb}` comes off `{na}` {} past a catch {} mm deep: something must bend that far each time it goes on and comes off (see Snap fits in panda-assembly: a 30 to 45 degree lead-in where they meet, an arm long enough to bend that far)",
+                    "snaps: `{nb}` comes off `{na}` {} past a catch {} mm deep: something must bend that far each time it goes on and comes off (see Snap fits in panda-assembly: a 30 to 45 degree lead-in where they meet, an arm long enough to bend that far){bend}",
                     crate::checks::heading(-d), trim(r2(depth))
                 ));
+                if let Some((t, l, e, k)) = strain
+                    && e > SNAP_STRAIN_MAX
+                {
+                    let (who, span) = if k == 0 { (&na, spans[i]) } else { (&nb, spans[j]) };
+                    ev.diags.push(
+                        Diag::warning(
+                            "W0585",
+                            format!(
+                                "`{nb}` snaps onto `{na}` past a {} mm catch, but `{who}` is too stiff to bend that far: it is {} mm thick there with {} mm free to bend, so it strains about {}% (printed plastic cracks or will not go on past about 5%)",
+                                trim(r2(depth)), trim(r1(t)), trim(r1(l)), trim((e * 100.0).round())
+                            ),
+                            span,
+                        )
+                        .fix(format!(
+                            "make what bends thinner and longer (strain goes with thickness / length²: about {} mm thick over {} mm free gives under 4% for this catch), split it with a slot so a tongue flexes on its own, or make the catch shallower",
+                            trim(r1((0.04 * l * l / (1.5 * depth)).min(t))), trim(r1(l))
+                        )),
+                    );
+                }
                 continue;
             }
             let (lo, hi) = ((0..3).map(|k| ba.0[k].max(bb.0[k])).collect::<Vec<_>>(), (0..3).map(|k| ba.1[k].min(bb.1[k])).collect::<Vec<_>>());

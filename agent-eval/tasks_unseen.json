@@ -1,0 +1,70 @@
+[
+  {
+    "id": "u1-whistle",
+    "kind": "unseen-organic",
+    "judge": true,
+    "steps": [
+      "A flat-sided pea-less emergency whistle that prints cleanly without supports: rounded comfort mouthpiece, narrow windway blowing across a sharp labium edge into a hollow resonance chamber (about 20-24 mm across), and a closed lanyard loop at the tail for 4 mm paracord. Around 55-65 mm long overall."
+    ],
+    "checks": [
+      { "what": "errors" },
+      { "what": "solids", "range": [1, 1] }
+    ]
+  },
+  {
+    "id": "u2-clip-rack",
+    "kind": "unseen-compliant",
+    "judge": true,
+    "steps": [
+      "A wall-mounted snap-in tool rack holding 4 cylindrical handles (14, 16, 18, and 20 mm diameter) side by side vertically. Each holder is a C-shaped spring clip that grips its handle from the front with rounded lead-in lips, leaving 10 mm between neighboring handles. Mounts to a wall with two countersunk M4 screws that a screwdriver can reach straight on."
+    ],
+    "checks": [
+      { "what": "errors" },
+      { "what": "solids", "range": [1, 1] }
+    ]
+  },
+  {
+    "id": "u3-sliding-latch",
+    "kind": "unseen-motion",
+    "judge": true,
+    "steps": [
+      "A printable sliding bolt latch for a cabinet door: a flat mounting plate with 4 countersunk M3 holes, two guide bridges creating closed tunnels over the plate, and a sliding bolt bar with a comfortable thumb knob that slides 25 mm smoothly between retracted and extended (at least 18 mm sticking past the plate edge). Add a physical stop so the bolt cannot slide all the way out of the front guide."
+    ],
+    "checks": [
+      { "what": "errors" }
+    ]
+  },
+  {
+    "id": "u4-pan-tilt",
+    "kind": "unseen-motion",
+    "judge": true,
+    "steps": [
+      "A compact two-axis pan-tilt mount for a small camera module (35 x 35 x 20 mm reference block): a flat base plate with four M3 mounting holes, a U-shaped pan yoke rotating 360 degrees around a vertical pivot axis, and a tilt cradle inside the yoke that holds the camera and swings +/-45 degrees horizontally without hitting the yoke arms or base. Include M3 pivot bolts or printed pins so it can actually be assembled."
+    ],
+    "checks": [
+      { "what": "errors" }
+    ]
+  },
+  {
+    "id": "u5-flip-spout",
+    "kind": "unseen-fluid",
+    "judge": true,
+    "steps": [
+      "A pouring spout with a hinged flip-cap for a round bottle neck (28 mm outer diameter, 18 mm tall neck modeled as a reference cylinder). Include a tight collar wrapping the neck, a tapered pouring spout angled up and forward, a small air vent hole behind the spout, and a hinged flip-cap that swings open at least 120 degrees and has a sealing plug that drops cleanly into the spout opening when closed."
+    ],
+    "checks": [
+      { "what": "errors" }
+    ]
+  },
+  {
+    "id": "u6-tape-dispenser",
+    "kind": "unseen-force",
+    "judge": true,
+    "steps": [
+      "A compact desktop masking-tape dispenser for a 25 mm wide tape roll (76 mm core ID, 110 mm max OD; model the roll as a reference part). Give it a stable weighted-looking base/side frame, a removable axle spool that rests in open cradles designed so pulling tape forward keeps the axle seated, and a front tear-off ledge with a recessed pocket holding a 30 mm strip of steel cutter blade fastened with two M3 screws."
+    ],
+    "checks": [
+      { "what": "errors" }
+    ]
+  }
+]

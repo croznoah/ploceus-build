@@ -568,11 +568,19 @@ pub fn intersect_faces(fa: &FaceDomain, fb: &FaceDomain) -> Result<Vec<Curve>, S
 
 /// Where two curves meet (at least one a spline), as (t on a, t on b).
 pub fn curve_meets(a: &Curve, b: &Curve) -> Vec<(f64, f64)> {
+    curve_meets_near(a, b, None)
+}
+
+/// `curve_meets`, for a caller that keeps only meetings inside the box `near`.
+pub fn curve_meets_near(a: &Curve, b: &Curve, near: Option<&(Vec3, Vec3)>) -> Vec<(f64, f64)> {
     match (a, b) {
         (Curve::Spline(sa), Curve::Spline(sb)) => spline_spline(sa, sb),
-        (Curve::Spline(sa), _) => spline_other(sa, b),
-        (_, Curve::Spline(sb)) => spline_other(sb, a).into_iter().map(|(s, t)| (t, s)).collect(),
-        _ => crate::intersect::curves(a, b),
+        (Curve::Spline(sa), _) => spline_other(sa, b, near),
+        (_, Curve::Spline(sb)) => spline_other(sb, a, near).into_iter().map(|(s, t)| (t, s)).collect(),
+        _ => match near {
+            Some(n) => crate::intersect::curves_near(a, b, n),
+            None => crate::intersect::curves(a, b),
+        },
     }
 }
 
@@ -598,7 +606,7 @@ fn dist_to(c: &Curve, p: Vec3) -> f64 {
     }
 }
 
-fn spline_other(s: &SplineCurve, other: &Curve) -> Vec<(f64, f64)> {
+fn spline_other(s: &SplineCurve, other: &Curve, near: Option<&(Vec3, Vec3)>) -> Vec<(f64, f64)> {
     let (d0, d1) = s.domain();
     let mut ts = Vec::new();
     for (a, b) in s.spans() {
@@ -624,6 +632,17 @@ fn spline_other(s: &SplineCurve, other: &Curve) -> Vec<(f64, f64)> {
         let reach = pts[k].distance(pts[ka]) + pts[k].distance(pts[kb]);
         if cur > 2.0 * reach + 1e-6 {
             continue;
+        }
+        // The search stays between the neighbouring samples (round the wrap on a closed
+        // curve): its find is in their box, grown by twice the chords. Outside the box the
+        // caller looks in, it is not wanted.
+        if let Some(nb) = near {
+            let (pa, pb) = (if k == 0 && s.closed { pts[n - 2] } else { pts[ka] }, if k == n - 1 && s.closed { pts[1] } else { pts[kb] });
+            let g = 2.0 * (pts[k].distance(pa) + pts[k].distance(pb)) + 1e-6;
+            let (lo, hi) = (pa.min(pb).min(pts[k]) - v3(g, g, g), pa.max(pb).max(pts[k]) + v3(g, g, g));
+            if lo.x > nb.1.x || nb.0.x > hi.x || lo.y > nb.1.y || nb.0.y > hi.y || lo.z > nb.1.z || nb.0.z > hi.z {
+                continue;
+            }
         }
         let (mut x0, mut x1) = (ts[ka], ts[kb]);
         if k == 0 && s.closed {

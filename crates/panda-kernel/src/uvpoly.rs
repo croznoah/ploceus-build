@@ -13,13 +13,18 @@ use std::sync::{LazyLock, Mutex};
 pub type UvLoop = Vec<(PCurve, f64, f64)>;
 
 pub fn sample_loop(l: &UvLoop) -> Vec<Vec2> {
+    sample_loop_fine(l, 1)
+}
+
+/// `sample_loop` with `fine` times as many points along each curve.
+fn sample_loop_fine(l: &UvLoop, fine: usize) -> Vec<Vec2> {
     let mut out = Vec::new();
     for (pc, a, b) in l {
         let (pc, a, b) = (pc, *a, *b);
         let n = match pc {
             PCurve::Line { .. } => 1,
-            PCurve::Circle { .. } => ((b - a).abs() / (TAU / 48.0)).ceil().max(2.0) as usize,
-            PCurve::OnSurface { .. } => ((b - a).abs() / (TAU / 96.0)).ceil().max(8.0) as usize,
+            PCurve::Circle { .. } => ((b - a).abs() / (TAU / 48.0)).ceil().max(2.0) as usize * fine,
+            PCurve::OnSurface { .. } => ((b - a).abs() / (TAU / 96.0)).ceil().max(8.0) as usize * fine,
         };
         for k in 0..n {
             out.push(pc.eval(a + (b - a) * k as f64 / n as f64));
@@ -54,11 +59,22 @@ pub struct FacePoly {
     pub vmin: f64,
     pub vmax: f64,
     pub scale: (f64, f64),
+    /// The loops themselves where they hold an arc and no sampled curve: the polygon's chords
+    /// sag inside a big arc (0.2% of its radius), more than a small step off the edge, so
+    /// `point_on_face` decides such faces exactly.
+    pub exact: Option<Vec<UvLoop>>,
 }
 
 impl FacePoly {
     pub fn new(loops: &[UvLoop], s: &Surface) -> FacePoly {
-        let polys: Vec<Vec<Vec2>> = loops.iter().map(sample_loop).collect();
+        Self::new_fine(loops, s, 1)
+    }
+
+    /// As `new`, with `fine` times as many points along each curve: where a face is narrower
+    /// than its polygon's chords sag (a thin strip along a big arc), the coarse polygon's
+    /// triangles may all lie off the true face.
+    pub fn new_fine(loops: &[UvLoop], s: &Surface, fine: usize) -> FacePoly {
+        let polys: Vec<Vec<Vec2>> = loops.iter().map(|l| sample_loop_fine(l, fine)).collect();
         let (mut umin, mut umax) = (f64::INFINITY, f64::NEG_INFINITY);
         let (mut vmin, mut vmax) = (f64::INFINITY, f64::NEG_INFINITY);
         for p in polys.iter().flatten() {
@@ -74,6 +90,10 @@ impl FacePoly {
             vmin,
             vmax,
             scale: s.metric_scale(),
+            exact: {
+                let pcs = || loops.iter().flatten().map(|x| &x.0);
+                (pcs().any(|pc| matches!(pc, PCurve::Circle { .. })) && !pcs().any(|pc| matches!(pc, PCurve::OnSurface { .. }))).then(|| loops.to_vec())
+            },
         }
     }
 
@@ -168,7 +188,15 @@ fn seg_dist(p: Vec2, a: Vec2, b: Vec2) -> f64 {
 /// Is a 3D point on this face (within `tol` of the surface and inside its loops)?
 pub fn point_on_face(s: &Surface, fp: &FacePoly, p: Vec3, tol: f64) -> bool {
     let uv = fp.unwrap_u(s, s.project(p));
-    s.eval(uv.x, uv.y).distance(p) <= tol && (fp.contains(uv) || fp.boundary_distance(uv) <= tol)
+    if s.eval(uv.x, uv.y).distance(p) > tol {
+        return false;
+    }
+    if let Some(loops) = &fp.exact
+        && let Some(inside) = loops_contain(loops, uv)
+    {
+        return inside || fp.boundary_distance(uv) <= tol;
+    }
+    fp.contains(uv) || fp.boundary_distance(uv) <= tol
 }
 
 /// Exact even–odd containment against pcurve loops (no sampling). Probe rays that pass

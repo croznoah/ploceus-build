@@ -257,6 +257,53 @@ fn min_wall_ignores_engraved_text_strokes() {
     assert!(m.checks.iter().all(|c| c.pass == Some(true)), "checks: {:?}", m.checks);
 }
 
+/// A small round on a big arc that is not a whole circle: the room check walks a fraction of
+/// a millimetre in from the edge, closer than the sampled outline's chords sag inside the arc.
+#[test]
+fn small_fillet_on_big_partial_arcs_has_room() {
+    let src = "part p {\n  a = cylinder(d: 140, h: 6)\n  c = cut cylinder(d: 120, h: 6) at {x: 70, y: 0, z: 0}\n  f = fillet outside 0.4\n}\n";
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert_eq!(m.errors(), 0, "{r}");
+    assert!(!r.contains("left sharp"), "{r}");
+}
+
+/// Rounds along outlines that turn sharp corners between round sides (overlapping cylinders
+/// of different sizes, a cylinder merged with a box), rounding off and filling in: built
+/// whole, each pair of rounds meeting in their own crease.
+#[test]
+fn rounds_meet_at_sharp_corners_between_round_sides() {
+    // Nothing left sharp (W0524) and nothing refused.
+    for src in [
+        "part p {\n  a = cylinder(d: 30, h: 12)\n  b = add cylinder(d: 20, h: 12) at {x: 15, y: 0, z: 0}\n  f = fillet outside 1\n}\n",
+        "part p {\n  a = cylinder(d: 30, h: 10)\n  b = add cylinder(d: 20, h: 10) at {x: 16, y: 0, z: 0}\n  c = add cylinder(d: 14, h: 10) at {x: 0, y: 16, z: 0}\n  f = fillet outside 0.6\n}\n",
+        "part p {\n  a = cylinder(d: 30, h: 10)\n  b = add box(30, 12, h: 10) at {x: 15, y: 0, z: 0}\n  f = fillet outside 2\n}\n",
+        "part p {\n  plate = box(80, 60, h: 4)\n  a = add cylinder(d: 24, h: 10) on plate.top at {x: -5, y: 0}\n  b = add cylinder(d: 16, h: 10) on plate.top at {x: 11, y: 0}\n  f = fillet edges(plate.top, [a, b]) 3\n}\n",
+    ] {
+        let m = evaluate(src);
+        let r = rendered(&m, src);
+        assert_eq!(m.errors(), 0, "{r}");
+        assert!(!m.diags.iter().any(|d| d.severity == panda_lang::Severity::Warning), "{r}");
+    }
+}
+
+/// A small round ear far out on a bigger disc: the outline's corners open wider than square,
+/// so each round's run-out leans into the other wall, and at a large size the corner's cut
+/// ends on a plane running close to the disc's axis.
+#[test]
+fn rounds_into_a_small_ear_build() {
+    for (x, d) in [(22, 12), (23, 12), (22, 10)] {
+        for size in ["0.2", "1", "3"] {
+            for pick in ["outside", "a.top.edges"] {
+                let src = format!("part p {{\n  a = cylinder(d: 40, h: 10)\n  b = add cylinder(d: {d}, h: 10) at {{x: {x}, y: 0, z: 0}}\n  f = fillet {pick} {size}\n}}\n");
+                let m = evaluate(&src);
+                let r = rendered(&m, &src);
+                assert_eq!(m.diags.len(), 0, "x {x} d {d} {pick} {size}: {r}");
+            }
+        }
+    }
+}
+
 #[test]
 fn polygon_mistakes_are_located() {
     let src = "part p {\n  a = polygon([0, 0], [10, 10], [10, 0], [0, 10], h: 5)\n  b = polygon([0, 0], [10, 0], [10, 2], [0, 2], h: 5, r: 3)\n}\n";
@@ -990,6 +1037,13 @@ fn tipping_and_standing_water() {
     assert_eq!(flat.checks[0].pass, Some(false), "{:?}", flat.checks[0]);
     let raised = evaluate(&dish("  under = cut pocket(inset: 8, depth: 3) on base.bottom\n  vent = cut box(10, 60, 3) at {x: 0, y: 0, z: 0}\n"));
     assert_eq!(raised.checks[0].pass, Some(true), "{:?}", raised.checks[0]);
+    // A drain through the wall at the well's floor, roofed over by the wall above it: the
+    // water runs out under the roof; one that stops short of the floor leaves what is below it.
+    let drain = |z: &str| format!("part dish {{\n  base = box(60, 40, 10)\n  well = cut pocket(inset: 5, depth: 6) on base.top\n  drain = cut box(12, 8, 3) at {{x: 27, y: 0, z: {z}}}\n}}\ncheck water_held(dish) <= 1 ml\n");
+    let level = evaluate(&drain("4"));
+    assert_eq!(level.checks[0].pass, Some(true), "{:?}", level.checks[0]);
+    let high = evaluate(&drain("6"));
+    assert!(high.checks[0].pass == Some(false) && high.checks[0].detail.contains("up to 2 mm deep"), "{:?}", high.checks[0]);
     // A wall-backed phone stand: the phone leans its weight back over the footprint's edge.
     // Exact: centre of mass of a lone 80 x 70 x 5 plate is over its middle, 2.5 mm up.
     let plate = evaluate("part p {\n  b = box(80, 70, 5)\n}\ncheck tip_angle(p) >= 80 deg\n");

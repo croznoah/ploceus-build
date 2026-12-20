@@ -33,6 +33,14 @@ fn a_cover_that_snaps_on_is_a_snap_not_locked() {
     let m = evaluate(SNAP_COVER);
     assert!(!codes(&m).contains(&"W0577"), "{:?}\n{}", codes(&m), notes(&m));
     assert!(notes(&m).contains("snaps: `cover` comes off `case` up past a catch"), "{}", notes(&m));
+    // Its 1.4 mm skirt (1.8 at the bead) bends 0.3 mm over 4 mm: about 5%, fine.
+    assert!(notes(&m).contains("`cover`, is 1.8 mm thick there and runs 4 mm along the push") && notes(&m).contains("strains it about 5%"), "{}", notes(&m));
+    assert!(!codes(&m).contains(&"W0585"), "{:?}", codes(&m));
+    // The same catch on a skirt 4.4 mm thick: too stiff to bend past it.
+    let stiff = SNAP_COVER.replace("top   = box(44, 34, h: 2)", "top   = box(50, 40, h: 2)").replace("skirt = add box(44, 34, h: 5)", "skirt = add box(50, 40, h: 5)");
+    let m = evaluate(&stiff);
+    let w = m.diags.iter().find(|d| d.code == "W0585").expect("too stiff");
+    assert!(w.message.contains("`cover` is too stiff") && w.message.contains("4.8 mm thick"), "{}", w.message);
 }
 
 #[test]
@@ -338,4 +346,24 @@ fn visible_measures_what_covers_a_face() {
     // 15 mm of the 150 mm tall front is down in the slot, behind the stand's front wall.
     assert_eq!(m.checks[0].pass, Some(true), "{:?}", m.checks[0]);
     assert!(m.checks[0].detail.contains("`stand` covers 9%") || m.checks[0].detail.contains("`stand` covers 10%"), "{:?}", m.checks[0]);
+}
+
+/// A flap hinged on a block's edge, lying on its top at 0° and opened to 90°: it rests on the
+/// block at 0°, but nothing stops it at 90°, where it swings on.
+#[test]
+fn a_hinge_with_nothing_at_one_end_says_so() {
+    let src = r#"
+part block material PLA {
+  body = box(40, 40, h: 10)
+}
+part flap material PLA {
+  plate = box(40, 40, h: 2) at {x: 0, y: 0, z: 10}
+}
+assembly {
+  flap hinge -x at {y: 20, z: 10} range [0, 90]
+}
+"#;
+    let m = evaluate(src);
+    let n = notes(&m);
+    assert!(n.contains("moves freely, hits nothing; nothing stops it at 90°: it swings on past it"), "{n}");
 }

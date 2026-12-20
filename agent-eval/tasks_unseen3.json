@@ -1,0 +1,38 @@
+[
+  {
+    "id": "u11-cable-reel",
+    "kind": "unseen-motion",
+    "judge": true,
+    "steps": [
+      "A hand-crank cable reel for winding up to 5 m of 6 mm USB cable: two round 80 mm side flanges joined by a 30 mm drum with a slot that grips the cable end, a folding crank handle on one flange that hinges flat against it for storage, and a C-shaped stand the reel axle snaps into so it spins freely. Print-in-place is not required; use separate parts."
+    ],
+    "checks": [{ "what": "errors" }]
+  },
+  {
+    "id": "u12-soap-dish",
+    "kind": "unseen-organic",
+    "judge": true,
+    "steps": [
+      "A draining soap dish shaped like a rounded lozenge (two overlapping circles of 70 mm and 50 mm diameter merged into one soft outline, about 120 mm long), 15 mm tall with fully rounded upper edges, a raised grid of drainage ribs inside so the soap sits clear of water, and a drain slot through the low end. It should look smooth and soft, with no sharp outside edges."
+    ],
+    "checks": [{ "what": "errors" }]
+  },
+  {
+    "id": "u13-desk-grommet",
+    "kind": "unseen-fit",
+    "judge": true,
+    "steps": [
+      "A two-piece desk cable grommet for a 60 mm hole in a 25 mm thick desktop: a flanged sleeve that press-fits into the hole (0.2 mm interference), and a rotating round cap that sits in the flange's recess, with a quarter-circle notch so cables pass when the cap is turned one way and the opening closes when turned 90 degrees. The cap must not fall through and should turn by finger."
+    ],
+    "checks": [{ "what": "errors" }]
+  },
+  {
+    "id": "u14-gear-cover",
+    "kind": "unseen-structural",
+    "judge": true,
+    "steps": [
+      "A protective cover for a pair of meshing spur gears on a motor plate: gear A is 48 mm diameter on a shaft at the origin, gear B is 30 mm diameter on a shaft 39 mm away along +x, both 10 mm thick. Make a snug 2 mm-walled shroud whose outline follows the two gear circles with 3 mm clearance (a figure-eight/peanut shape, not a rectangle), closed on top with shaft clearance holes, open at the bottom, and with three screw tabs (M3) around the outside for mounting to the plate. Include the gears as reference parts."
+    ],
+    "checks": [{ "what": "errors" }]
+  }
+]

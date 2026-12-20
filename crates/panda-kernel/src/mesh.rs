@@ -302,7 +302,6 @@ fn tessellate_face(
     let (su, sv) = s.metric_scale();
     // (spade refuses coordinates so tiny they are almost denormal: flush them.)
     let flush = |x: f64| if x.abs() < 1e-30 { 0.0 } else { x };
-    let scale = |p: Vec2| Point2::new(flush(p.x * su), flush(p.y * sv));
 
     // Boundary polygons in uv, each point tagged with its mesh vertex.
     let mut polys: Vec<Vec<(Vec2, u32)>> = Vec::new();
@@ -342,6 +341,37 @@ fn tessellate_face(
     }
 
     let bnd = Boundary::new(&polys, su, sv);
+    let metric = (su, sv);
+    // A surface curved both ways gets a grid of interior points, its steps set per direction
+    // by the tolerance and the angle limit, so a cell can be several times longer one way
+    // than the other (a fillet torus: chord-limited round the axis, angle-limited round the
+    // tube). Delaunay over such cells joins boundary points to grid points rows away: thin
+    // triangles across a wide turn of the surface, which shade as a sawtooth. Triangulate
+    // with the grid's cells square instead (u kept in mm, v stretched to match), so each
+    // triangle spans about one cell; the cells themselves already meet the tolerance.
+    let grid = if s.ruled_in_v() {
+        None
+    } else {
+        let (lo, hi) = uv_bounds(&polys);
+        let (step_u, step_v) = match &s {
+            Surface::Spline(sp) => spline_steps(sp, params),
+            _ => (grid_step(su, params), grid_step(sv, params)),
+        };
+        // At most about a million points on one face, whatever a degenerate surface claims.
+        const MAX_SIDE: f64 = 2048.0;
+        let nu = (((hi.x - lo.x) / step_u).ceil().clamp(1.0, MAX_SIDE) as usize).max(1);
+        let nv = (((hi.y - lo.y) / step_v).ceil().clamp(1.0, MAX_SIDE) as usize).max(1);
+        Some((lo, hi, nu, nv))
+    };
+    let (su, sv) = match grid {
+        Some((lo, hi, nu, nv)) => {
+            let (du, dv) = ((hi.x - lo.x) / nu as f64, (hi.y - lo.y) / nv as f64);
+            let k = su * du / dv;
+            if du > 0.0 && dv > 0.0 && k.is_finite() && k > 0.0 { (su, k) } else { (su, sv) }
+        }
+        None => (su, sv),
+    };
+    let scale = |p: Vec2| Point2::new(flush(p.x * su), flush(p.y * sv));
     let mut cdt: ConstrainedDelaunayTriangulation<V> = ConstrainedDelaunayTriangulation::new();
     for poly in &polys {
         let handles: Vec<_> = poly
@@ -399,14 +429,7 @@ fn tessellate_face(
                 }
             }
         }
-    } else if !s.ruled_in_v() {
-        let (lo, hi) = uv_bounds(&polys);
-        let (step_u, step_v) = match &s {
-            Surface::Spline(sp) => spline_steps(sp, params),
-            _ => (grid_step(su, params), grid_step(sv, params)),
-        };
-        let nu = (((hi.x - lo.x) / step_u).ceil() as usize).max(1);
-        let nv = (((hi.y - lo.y) / step_v).ceil() as usize).max(1);
+    } else if let Some((lo, hi, nu, nv)) = grid {
         for i in 1..nu {
             for j in 1..nv {
                 let uv = v2(
@@ -447,7 +470,7 @@ fn tessellate_face(
                 }
                 let uv = (va.uv + vb.uv) * 0.5;
                 // Not a chord across samples in a straight row (a sliver, dropped later).
-                let len = (va.p.x - vb.p.x).hypot(va.p.y - vb.p.y);
+                let len = ((va.uv.x - vb.uv.x) * metric.0).hypot((va.uv.y - vb.uv.y) * metric.1);
                 if bnd.inside(uv) && bnd.clear_by(uv, 1e-4 * len + 1e-9) {
                     mids.push(uv);
                 }
@@ -533,18 +556,23 @@ fn spline_steps(sp: &panda_geom::SplineSurface, params: &MeshParams) -> (f64, f6
     // Twist off the tangent plane: a patch straight both ways (a ruled loft between two
     // lines that are not parallel) still bends away from its flat triangles.
     let mut twist = 0.0f64;
-    for i in 0..gu {
-        for j in 0..gv {
-            let (u, v, _) = sp.grid_point(i, j);
-            let d = sp.derivs(u, v);
+    // Where the patch pinches to a point (a round's end tapering to nothing) its tangent there
+    // all but vanishes and its turn per unit parameter blows up: those points set no step.
+    let derivs: Vec<_> = (0..gu).flat_map(|i| (0..gv).map(move |j| (i, j))).map(|(i, j)| {
+        let (u, v, _) = sp.grid_point(i, j);
+        sp.derivs(u, v)
+    }).collect();
+    let (top_u, top_v) = derivs.iter().fold((0.0f64, 0.0f64), |(a, b), d| (a.max(d[1][0].length()), b.max(d[0][1].length())));
+    for d in &derivs {
+        {
             lu = lu.max(d[1][0].length());
             lv = lv.max(d[0][1].length());
             if let Some(n) = d[1][0].cross(d[0][1]).try_normalized() {
                 twist = twist.max(d[1][1].dot(n).abs());
             }
-            for (t, tt, step) in [(d[1][0], d[2][0], &mut su), (d[0][1], d[0][2], &mut sv)] {
+            for (t, tt, step, top) in [(d[1][0], d[2][0], &mut su, top_u), (d[0][1], d[0][2], &mut sv, top_v)] {
                 let l = t.length();
-                if l < 1e-12 {
+                if l < 1e-12 || l < 1e-3 * top {
                     continue;
                 }
                 let turn = t.cross(tt).length() / (l * l); // radians per unit parameter
@@ -736,4 +764,29 @@ fn seg_dist(a: Vec2, c: Vec2, ps: Vec2) -> f64 {
     let l2 = d.dot(d);
     let t = if l2 > 0.0 { ((ps - a).dot(d) / l2).clamp(0.0, 1.0) } else { 0.0 };
     (a + d * t - ps).length()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use panda_geom::v3;
+
+    /// A round's face that tapers to nothing at one end: there its tangent all but vanishes
+    /// and turns sharply per unit parameter. That end must not set the grid's step (it made
+    /// the grid billions of points across, and meshing never finished).
+    #[test]
+    fn pinched_spline_face_keeps_a_sane_grid() {
+        let arc = |r: f64| [v3(r, 0.0, 0.0), v3(r, r, 0.0), v3(0.0, r, 0.0)];
+        let (thin, wide) = (arc(1e-7), arc(2.0));
+        // u: around the arc (degree 2); v: from the pinched end to the full one (degree 1).
+        let mut ctrl = Vec::new();
+        for i in 0..3 {
+            ctrl.push(thin[i]);
+            ctrl.push(wide[i] + v3(0.0, 0.0, 5.0));
+        }
+        let w = vec![1.0, 1.0, std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2, 1.0, 1.0];
+        let sp = panda_geom::SplineSurface::new(2, 1, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0], vec![0.0, 0.0, 1.0, 1.0], 3, 2, ctrl, w, false, false, 0.0);
+        let (su, sv) = spline_steps(&sp, &MeshParams { chord_tol: 0.02, max_angle: 0.25 });
+        assert!(su > 1e-3 && sv > 1e-3, "steps {su} {sv}");
+    }
 }

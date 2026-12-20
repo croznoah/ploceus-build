@@ -54,6 +54,25 @@ pub use topo::{Body, EdgeId, FaceId, Tag};
 pub struct KernelError {
     pub message: String,
     pub hint: Option<String>,
+    /// Where one blend pass found the same kind of failure at several places: each place, in
+    /// the order a pass checks them (the first is this error's own message). A caller that sets
+    /// a place aside can set the next ones aside too instead of blending again to find each.
+    pub spots: Vec<Spot>,
+    /// Where `spots` come from a pass tried only because a first, split attempt failed: that
+    /// attempt's places, on the same body (empty: it failed some other way). The same blend
+    /// without the places set aside meets the next of `spots` only while one of these still fails.
+    pub split_spots: Option<Vec<Spot>>,
+}
+
+/// One place a blend failed: its message (as `KernelError::message` would say it), the face the
+/// blends ate (and its tag, which names it in other bodies too), and the two blended edges
+/// either side of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spot {
+    pub message: String,
+    pub face: FaceId,
+    pub tag: Tag,
+    pub edges: [EdgeId; 2],
 }
 
 impl KernelError {
@@ -61,6 +80,8 @@ impl KernelError {
         KernelError {
             message: message.into(),
             hint: None,
+            spots: Vec::new(),
+            split_spots: None,
         }
     }
     pub fn hint(mut self, hint: impl Into<String>) -> Self {

@@ -388,18 +388,29 @@ pub fn prof_add(i: usize, t: std::time::Instant) {
 }
 
 pub fn curves(a: &Curve, b: &Curve) -> Vec<(f64, f64)> {
+    curves_timed(a, b, None)
+}
+
+/// `curves`, for a caller that keeps only the meetings inside the box `near` (each lo..hi):
+/// meetings elsewhere may be left out, and searching for them is skipped where that is
+/// what costs (along a section or a spline). The meetings inside are the same.
+pub fn curves_near(a: &Curve, b: &Curve, near: &(Vec3, Vec3)) -> Vec<(f64, f64)> {
+    curves_timed(a, b, Some(near))
+}
+
+fn curves_timed(a: &Curve, b: &Curve, near: Option<&(Vec3, Vec3)>) -> Vec<(f64, f64)> {
     let t0 = std::time::Instant::now();
-    let r = curves_inner(a, b);
+    let r = curves_inner(a, b, near);
     prof_add(if matches!(a, Curve::Spline(_)) || matches!(b, Curve::Spline(_)) { 1 } else { 0 }, t0);
     r
 }
 
-fn curves_inner(a: &Curve, b: &Curve) -> Vec<(f64, f64)> {
+fn curves_inner(a: &Curve, b: &Curve, near: Option<&(Vec3, Vec3)>) -> Vec<(f64, f64)> {
     let mut out = Vec::new();
     match (a, b) {
-        (Curve::Spline(_), _) | (_, Curve::Spline(_)) => return crate::march::curve_meets(a, b),
-        (Curve::Section(sa), _) => return section_meets(sa, b),
-        (_, Curve::Section(sb)) => return section_meets(sb, a).into_iter().map(|(s, t)| (t, s)).collect(),
+        (Curve::Spline(_), _) | (_, Curve::Spline(_)) => return crate::march::curve_meets_near(a, b, near),
+        (Curve::Section(sa), _) => return section_meets(sa, b, near),
+        (_, Curve::Section(sb)) => return section_meets(sb, a, near).into_iter().map(|(s, t)| (t, s)).collect(),
         (
             &Curve::Line {
                 origin: o1,
@@ -886,6 +897,33 @@ mod tests {
         assert_eq!(hits.len(), 1);
     }
 
+    /// The exact window of a plane across a torus's tube circles matches the sampled
+    /// discriminant of its section, slanted or along the axis.
+    #[test]
+    fn tube_window_matches_samples() {
+        let tf = Frame::new(v3(0.0, 0.0, 7.0), Vec3::Z, Vec3::X);
+        for (o, n) in [
+            (v3(22.0, 0.0, 0.0), v3(0.2, 0.98, 0.0)),
+            (v3(3.0, 1.0, 7.5), v3(0.6, 0.1, 0.5)),
+            (v3(18.0, 0.0, 0.0), v3(1.0, 0.3, 0.2)),
+        ] {
+            let n = n.normalized();
+            let pf = Frame::from_normal(o, n);
+            let w = tube_window(&tf, 17.0, 3.0, &pf).unwrap_or_else(|| panic!("no window for {o:?} {n:?}"));
+            let sec = Section::new(tf, 17.0, 0.0, Surface::Plane { frame: pf }, 1, 3.0);
+            const M: usize = 400_000;
+            let defined: Vec<bool> = (0..M).map(|k| sec.disc(TAU * k as f64 / M as f64) >= 0.0).collect();
+            // The shortest run of defined samples, round the circle.
+            let start = defined.iter().position(|d| !d).unwrap();
+            let (mut run, mut best) = (0usize, usize::MAX);
+            for k in 0..=M {
+                if defined[(start + k) % M] { run += 1 } else if run > 0 { best = best.min(run); run = 0 }
+            }
+            let sampled = best as f64 * TAU / M as f64;
+            assert!((sampled - w).abs() < 1e-4, "window {w} sampled {sampled}");
+        }
+    }
+
     #[test]
     fn pcurves_on_cylinder_follow_hint() {
         let f = Frame::WORLD;
@@ -919,8 +957,17 @@ fn section(a: &Surface, b: &Surface) -> Option<Ssi> {
     // plane cuts at two tube angles, in closed form.
     if let (Surface::Torus { frame, major, minor }, Surface::Plane { .. }) | (Surface::Plane { .. }, Surface::Torus { frame, major, minor }) = (a, b) {
         let other = if matches!(a, Surface::Plane { .. }) { a.clone() } else { b.clone() };
-        let mk = |branch: i8| Section::new(*frame, *major, 0.0, other.clone(), branch, *minor);
         const N: usize = 1440;
+        if let Surface::Plane { frame: pf } = &other
+            && tube_window(frame, *major, *minor, pf).is_some_and(|w| w < 8.0 * TAU / N as f64)
+        {
+            // The curve runs round the tube while the angle about the axis hardly moves (a
+            // plane along the axis, close to it): a graph over that angle is too steep for
+            // the samplers that place its ends and meetings (`section_breaks`, `curves`,
+            // steps of TAU / 1440 and finer). March it instead.
+            return None;
+        }
+        let mk = |branch: i8| Section::new(*frame, *major, 0.0, other.clone(), branch, *minor);
         let up = mk(1);
         if (0..N).all(|k| up.disc(TAU * k as f64 / N as f64) < 0.0) {
             return Some(Ssi::None);
@@ -962,6 +1009,39 @@ fn section(a: &Surface, b: &Surface) -> Option<Ssi> {
         return Some(Ssi::None);
     }
     Some(Ssi::Curves(vec![Curve::Section(hi), Curve::Section(mk(-1))]))
+}
+
+/// The narrowest window of angles about a torus's axis over which plane `pf` cuts its tube
+/// circles (each window holds one loop of the section), exactly; None where it cuts none or
+/// cuts every one. On the tube circle at angle t, with u = n . e(t) the plane normal's part
+/// along the radial direction, the plane meets the circle where
+/// (r u)^2 + (r n.z)^2 >= (K - R u)^2, K = n . (plane point - centre): a concave quadratic
+/// in u, so an interval of u, and u = A cos(t - tau).
+fn tube_window(frame: &Frame, major: f64, minor: f64, pf: &Frame) -> Option<f64> {
+    let n = pf.z;
+    let nz = n.dot(frame.z);
+    let a = (n - frame.z * nz).length();
+    if a < 1e-12 {
+        return None;
+    }
+    let k = n.dot(pf.origin - frame.origin);
+    // f(u) = (r^2 - R^2) u^2 + 2 K R u + r^2 nz^2 - K^2 >= 0.
+    let (qa, qb, qc) = (minor * minor - major * major, 2.0 * k * major, minor * minor * nz * nz - k * k);
+    let disc = qb * qb - 4.0 * qa * qc;
+    if !(qa < 0.0) || disc <= 0.0 {
+        return None;
+    }
+    let (r1, r2) = ((-qb + disc.sqrt()) / (2.0 * qa), (-qb - disc.sqrt()) / (2.0 * qa));
+    let (c1, c2) = ((r1.min(r2) / a).max(-1.0), (r1.max(r2) / a).min(1.0));
+    if c1 >= c2 {
+        return None;
+    }
+    Some(match (c1 <= -1.0, c2 >= 1.0) {
+        (true, true) => return None,
+        (false, true) => 2.0 * c1.acos(),
+        (true, false) => 2.0 * (std::f64::consts::PI - c2.acos()),
+        (false, false) => c1.acos() - c2.acos(),
+    })
 }
 
 impl SectionExt for Section {
@@ -1101,45 +1181,118 @@ pub fn section_breaks(sec: &Section) -> Vec<f64> {
 /// the distance between them that reach zero, found on a fine sampling and refined.
 pub static MEETS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-thread_local! {
-    static SAMPLES: std::cell::RefCell<Vec<(Section, usize, std::rc::Rc<Vec<Option<Vec3>>>)>> = const { std::cell::RefCell::new(Vec::new()) };
+/// Samples per period in `section_meets`, worked out a chunk at a time as needed.
+const MEET_N: usize = 2048;
+const MEET_CHUNK: usize = 32;
+
+/// What `section_meets` needs of a section whichever curve it is tested against, each a
+/// chain of root solves: its points at `MEET_N` even steps of its angle (None where the
+/// branch is undefined), and where the branch ends between a defined sample and its
+/// undefined neighbour (forward or back), with the point there.
+struct Sampled {
+    chunks: Vec<std::sync::OnceLock<Vec<Option<Vec3>>>>,
+    ends: std::sync::Mutex<Vec<(usize, bool, f64, Vec3)>>,
 }
 
-/// Points of a section at n even steps of its angle (None where the branch is undefined).
-fn section_samples(sec: &Section, n: usize) -> std::rc::Rc<Vec<Option<Vec3>>> {
-    if let Some(hit) = SAMPLES.with(|c| c.borrow().iter().find(|(s, k, _)| s == sec && *k == n).map(|(_, _, v)| v.clone())) {
-        return hit;
+impl Sampled {
+    fn pt(&self, sec: &Section, k: usize) -> Option<Vec3> {
+        let k = k % MEET_N;
+        let c = k / MEET_CHUNK;
+        self.chunks[c].get_or_init(|| (c * MEET_CHUNK..(c + 1) * MEET_CHUNK).map(|j| sec.eval_defined(TAU * j as f64 / MEET_N as f64)).collect())[k % MEET_CHUNK]
     }
-    let v: Vec<Option<Vec3>> = (0..n)
-        .map(|k| {
-            let t = TAU * k as f64 / n as f64;
-            sec.eval_defined(t)
-        })
-        .collect();
-    let v = std::rc::Rc::new(v);
-    SAMPLES.with(|c| {
-        let mut c = c.borrow_mut();
-        if c.len() >= 32 {
-            c.remove(0);
+
+    fn end(&self, sec: &Section, k: usize, forward: bool) -> (f64, Vec3) {
+        if let Some(hit) = self.ends.lock().ok().and_then(|e| e.iter().find(|e| e.0 == k && e.1 == forward).map(|e| (e.2, e.3))) {
+            return hit;
         }
-        c.push((sec.clone(), n, v.clone()));
-    });
+        let (a, p) = branch_end(sec, k, forward);
+        if let Ok(mut e) = self.ends.lock() {
+            e.push((k, forward, a, p));
+        }
+        (a, p)
+    }
+}
+
+/// The branch end between sample k (defined) and its neighbour one step forward or back,
+/// found by bisection, and the point there.
+fn branch_end(sec: &Section, k: usize, forward: bool) -> (f64, Vec3) {
+    let n = MEET_N;
+    let t = |k: usize| TAU * k as f64 / n as f64;
+    let defined = |t: f64| sec.branch == 0 || sec.disc(t) >= 0.0;
+    let (mut a, mut b) = (t(k), if forward { t(k + 1) } else { t(k) - TAU / n as f64 });
+    for _ in 0..60 {
+        let m = (a + b) / 2.0;
+        if defined(m) { a = m } else { b = m }
+    }
+    (a, sec.eval(a))
+}
+
+/// A section's samples, shared by all threads: one section meets many edges, in many face
+/// pairs, boolean after boolean. Kept by value (equal sections share), a few hundred.
+fn section_sampling(sec: &Section) -> std::sync::Arc<Sampled> {
+    use std::hash::{BuildHasher, Hasher};
+    use std::sync::{Arc, LazyLock, Mutex};
+    type Table = Vec<(u64, Section, Arc<Sampled>)>;
+    static TABLE: LazyLock<Mutex<Table>> = LazyLock::new(|| Mutex::new(Vec::new()));
+    const KEEP: usize = 256;
+    let key = {
+        let mut h = std::hash::BuildHasherDefault::<std::collections::hash_map::DefaultHasher>::default().build_hasher();
+        let f = &sec.base;
+        for x in [sec.radius, sec.slope, sec.tube, f.origin.x, f.origin.y, f.origin.z, f.z.x, f.z.y, f.z.z, f.x.x, f.x.y, f.x.z] {
+            h.write_u64(x.to_bits());
+        }
+        h.write_i8(sec.branch);
+        h.finish()
+    };
+    let Ok(mut t) = TABLE.lock() else {
+        return Arc::new(Sampled { chunks: (0..MEET_N / MEET_CHUNK).map(|_| Default::default()).collect(), ends: Mutex::new(Vec::new()) });
+    };
+    if let Some((_, _, v)) = t.iter().find(|(k, s, _)| *k == key && s == sec) {
+        return v.clone();
+    }
+    let v = Arc::new(Sampled { chunks: (0..MEET_N / MEET_CHUNK).map(|_| Default::default()).collect(), ends: Mutex::new(Vec::new()) });
+    if t.len() >= KEEP {
+        t.remove(0);
+    }
+    t.push((key, sec.clone(), v.clone()));
     v
+}
+
+/// Whether the section can come within `r` of `c` at an angle in [t0, t1], from where its
+/// point at each angle must lie without solving for it: on the base's line there (a
+/// cylinder's generator, or a cone's, through its apex), or on the tube circle there (a
+/// torus base). The distance to that line or circle changes no faster than it turns.
+fn section_may_reach(sec: &Section, c: Vec3, r: f64, t0: f64, t1: f64) -> bool {
+    let f = &sec.base;
+    let (tm, h) = (0.5 * (t0 + t1), 0.5 * (t1 - t0));
+    let (sn, cs) = tm.sin_cos();
+    let e = f.x * cs + f.y * sn;
+    let lower = if sec.tube > 0.0 {
+        c.distance(f.origin + e * sec.radius) - sec.radius * h - sec.tube
+    } else if sec.slope == 0.0 {
+        let q = c - f.origin;
+        (q - f.z * q.dot(f.z) - e * sec.radius).length() - sec.radius * h
+    } else {
+        let w = c - (f.origin - f.z * (sec.radius / sec.slope));
+        let b = e * sec.slope + f.z;
+        let k = (1.0 + sec.slope * sec.slope).sqrt();
+        w.cross(b).length() / b.length() - w.length() * sec.slope.abs() / k * h
+    };
+    !(lower > r)
 }
 
 /// The samples round `k` where the distances stay below `close`, as (first, last) sample
 /// indices offset by one period (so the range never wraps), when the run ends on both sides
 /// at samples where the curves are apart; `None` when it reaches where the section is
 /// undefined or goes on for an eighth of the period (the curves coincide).
-fn touch_run(ds: &[f64], k: usize, close: f64) -> Option<(usize, usize)> {
-    let n = ds.len();
+fn touch_run(ds: &dyn Fn(usize) -> f64, n: usize, k: usize, close: f64) -> Option<(usize, usize)> {
     let end = |dir: isize| -> Option<usize> {
         for step in 1..n / 8 {
             let j = (k as isize + n as isize + dir * step as isize) as usize % n;
-            if !ds[j].is_finite() {
+            if !ds(j).is_finite() {
                 return None;
             }
-            if ds[j] >= close {
+            if ds(j) >= close {
                 return Some(step);
             }
         }
@@ -1149,7 +1302,7 @@ fn touch_run(ds: &[f64], k: usize, close: f64) -> Option<(usize, usize)> {
     Some((k + n - a, k + n + b))
 }
 
-fn section_meets(sec: &Section, other: &Curve) -> Vec<(f64, f64)> {
+fn section_meets(sec: &Section, other: &Curve, near: Option<&(Vec3, Vec3)>) -> Vec<(f64, f64)> {
     MEETS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let c = Curve::Section(sec.clone());
     let dist_at = |p: Vec3| -> f64 {
@@ -1182,23 +1335,70 @@ fn section_meets(sec: &Section, other: &Curve) -> Vec<(f64, f64)> {
         }
     };
     let dist = |t: f64| dist_at(sec.eval(t));
-    let defined = |t: f64| sec.branch == 0 || sec.disc(t) >= 0.0;
-    const N: usize = 2048;
+    const N: usize = MEET_N;
     let t = |k: usize| TAU * k as f64 / N as f64;
     // The section's sample points (each a root solve) are the same whichever curve it is
-    // tested against, and one section meets many edges: keep the last few.
-    let pts = section_samples(sec, N);
-    let ds: Vec<f64> = pts.iter().map(|p| match p { Some(p) => dist_at(*p), None => f64::INFINITY }).collect();
+    // tested against, and one section meets many edges: kept.
+    let sampled = section_sampling(sec);
+    // Only where the section can reach the box the caller looks in are the samples worked
+    // out (each chunk's, a few samples either side included: a stretch searched round a
+    // sample reaches two samples on).
+    const CH: usize = MEET_CHUNK;
+    let live: Vec<bool> = (0..N / CH)
+        .map(|ci| match near {
+            None => true,
+            Some(nb) => {
+                let (c, r) = ((nb.0 + nb.1) * 0.5, (nb.1 - nb.0).length() * 0.5 + 1e-6 * (1.0 + sec.radius));
+                section_may_reach(sec, c, r, TAU * (ci * CH) as f64 / N as f64 - 3.0 * TAU / N as f64, TAU * ((ci + 1) * CH - 1) as f64 / N as f64 + 3.0 * TAU / N as f64)
+            }
+        })
+        .collect();
+    let pt = |k: usize| sampled.pt(sec, k);
+    let dcache = std::cell::RefCell::new(vec![f64::NAN; N]);
+    let ds = |k: usize| -> f64 {
+        let k = k % N;
+        let v = dcache.borrow()[k];
+        if !v.is_nan() {
+            return v;
+        }
+        let v = match pt(k) { Some(p) => dist_at(p), None => f64::INFINITY };
+        dcache.borrow_mut()[k] = v;
+        v
+    };
     let mut out: Vec<(f64, f64)> = Vec::new();
     // Around each sampled minimum of the distance, the sample intervals on either side are
     // searched for their own closest points: two meeting points less than a sample apart
     // (where the curves cross at a small angle) make one dip in the sampled distances.
     let close = 1e-6 * (1.0 + sec.radius);
-    let at = |j: usize| pts[j % N].unwrap_or_else(|| sec.eval(t(j)));
+    let at = |j: usize| pt(j).unwrap_or_else(|| sec.eval(t(j)));
     let mut todo: Vec<(f64, f64)> = Vec::new();
     let mut ends: Vec<f64> = Vec::new();
-    for k in 0..N {
-        let (p, cur, n) = (ds[(k + N - 1) % N], ds[k], ds[(k + 1) % N]);
+    // With a box to look in, a box round each searched stretch (from the samples on it,
+    // grown by the longest chord there, twice over: the curve bows out between samples by
+    // far less): a stretch whose box misses `near` has no meeting the caller keeps.
+    let mut reach_boxes: Vec<(Vec3, Vec3)> = Vec::new();
+    let span_box = |j0: usize, j1: usize, extra: Option<Vec3>| -> (Vec3, Vec3) {
+        let mut lo = at(j0);
+        let mut hi = lo;
+        let mut chord: f64 = 0.0;
+        let mut prev = lo;
+        for j in j0 + 1..=j1 {
+            let p = at(j);
+            lo = lo.min(p);
+            hi = hi.max(p);
+            chord = chord.max(p.distance(prev));
+            prev = p;
+        }
+        if let Some(e) = extra {
+            lo = lo.min(e);
+            hi = hi.max(e);
+            chord = chord.max(e.distance(prev));
+        }
+        let g = 2.0 * chord + 1e-6;
+        (lo - v3(g, g, g), hi + v3(g, g, g))
+    };
+    for k in (0..N).filter(|k| live[k / CH]) {
+        let (p, cur, n) = (ds(k + N - 1), ds(k), ds(k + 1));
         if !(cur <= p && cur <= n) || !cur.is_finite() {
             continue;
         }
@@ -1211,10 +1411,13 @@ fn section_meets(sec: &Section, other: &Curve) -> Vec<(f64, f64)> {
             // whole branch, so a run that ends on both sides with the curves apart is a touch:
             // its minimum is searched for over the run.
             if !matches!(other, Curve::Spline(_))
-                && let Some(run) = touch_run(&ds, k, close)
+                && let Some(run) = touch_run(&ds, N, k, close)
                 && !todo.contains(&(t(run.0), t(run.1)))
             {
                 todo.push((t(run.0), t(run.1)));
+                if near.is_some() {
+                    reach_boxes.push(span_box(run.0, run.1, None));
+                }
             }
             continue;
         }
@@ -1227,28 +1430,33 @@ fn section_meets(sec: &Section, other: &Curve) -> Vec<(f64, f64)> {
         }
         for j in [k + N - 2, k + N - 1, k, k + 1] {
             let j = j % N;
-            let (a, b) = (ds[j], ds[(j + 1) % N]);
+            let (a, b) = (ds(j), ds(j + 1));
             // A meeting point inside an interval is within a chord of both its ends.
             if a.is_finite() && b.is_finite() && a.max(b) <= 1.5 * at(j).distance(at(j + 1)) + 1e-6 && !todo.contains(&(t(j), t(j + 1))) {
                 todo.push((t(j), t(j + 1)));
+                if near.is_some() {
+                    reach_boxes.push(span_box(j, j + 1, None));
+                }
             }
         }
     }
     // Where a branch ends between two samples (the curve turns back there, moving fast in
     // t), search from the last sample to the end itself.
-    for k in 0..N {
+    for k in (0..N).filter(|k| live[k / CH]) {
         for step in [1usize, N - 1] {
             let k2 = (k + step) % N;
-            if !(ds[k].is_finite() && ds[k2] == f64::INFINITY) {
+            if !(ds(k).is_finite() && ds(k2) == f64::INFINITY) {
                 continue;
             }
-            let (mut a, mut b) = (t(k), if step == 1 { t(k + 1) } else { t(k) - TAU / N as f64 });
-            for _ in 0..60 {
-                let m = (a + b) / 2.0;
-                if defined(m) { a = m } else { b = m }
-            }
-            if ds[k] <= 1.5 * at(k).distance(sec.eval(a)) + 1e-6 {
+            let forward = step == 1;
+            let (a, pe) = if pt(k2).is_none() { sampled.end(sec, k, forward) } else { branch_end(sec, k, forward) };
+            if ds(k) <= 1.5 * at(k).distance(pe) + 1e-6 {
                 todo.push(if step == 1 { (t(k), a) } else { (a, t(k)) });
+                if near.is_some() {
+                    // The sample before as well: the curve runs fast towards its end.
+                    let k0 = if step == 1 { k + N - 1 } else { k + N };
+                    reach_boxes.push(span_box(k0, k0 + 1, Some(pe)));
+                }
             }
             ends.push(a);
         }
@@ -1259,18 +1467,39 @@ fn section_meets(sec: &Section, other: &Curve) -> Vec<(f64, f64)> {
     // to the root of round-off, and the branches, moving as the square root of t, end up
     // far apart. The end itself, found by bisection, is exact.
     let thr = 1e-7 * (1.0 + sec.radius);
+    let lipschitz = matches!(other, Curve::Line { .. } | Curve::Circle { .. });
     let end_near = |m: f64| -> Option<f64> {
         ends.iter().copied().find(|&e| {
             let d = (e - m).rem_euclid(TAU);
             d.min(TAU - d) < 1e-5 && dist(e) < thr
         })
     };
-    for (x0, x1) in todo {
+    for (i, (x0, x1)) in todo.into_iter().enumerate() {
+        if let (Some(nb), Some(rb)) = (near, reach_boxes.get(i))
+            && !(rb.0.x <= nb.1.x && nb.0.x <= rb.1.x && rb.0.y <= nb.1.y && nb.0.y <= rb.1.y && rb.0.z <= nb.1.z && nb.0.z <= rb.1.z)
+        {
+            continue;
+        }
         let (mut x0, mut x1) = (x0, x1);
-        for _ in 0..60 {
+        let mut apart = false;
+        for it in 0..60 {
             let m1 = x0 + (x1 - x0) * 0.382;
             let m2 = x0 + (x1 - x0) * 0.618;
-            if dist(m1) < dist(m2) { x1 = m2 } else { x0 = m1 }
+            let (p1, p2) = (sec.eval(m1), sec.eval(m2));
+            let (d1, d2) = (dist_at(p1), dist_at(p2));
+            let w = x1 - x0;
+            if d1 < d2 { x1 = m2 } else { x0 = m1 }
+            // To a line or circle the distance is the true one, which changes no faster than
+            // the point moves: over the bracket it stays above the smaller of the two found
+            // less the bracket's arc length, here twice its length at the speed between the
+            // two points. Above the threshold the search cannot end at a meeting: stop.
+            if lipschitz && it >= 3 && d1.min(d2) - 2.0 * p1.distance(p2) / (m2 - m1) * w > 2.0 * thr {
+                apart = true;
+                break;
+            }
+        }
+        if apart {
+            continue;
         }
         let mut m = (x0 + x1) / 2.0;
         if !sec.eval_defined(m).is_some_and(|p| dist_at(p) < thr) || !exact(m) {

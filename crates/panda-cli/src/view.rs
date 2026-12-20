@@ -549,9 +549,16 @@ fn panel(img: &mut Image, px: usize, py: usize, pw: usize, ph: usize, parts: &[P
 
     if studio {
         // Screen-space contact shading. Opposed samples cancel the slope
-        // of flat surfaces, leaving creases and recessed details.
-        for y in 0..h {
-            for x in 0..w {
+        // of flat surfaces, leaving creases and recessed details. A pair reaching across a
+        // depth step much deeper than its radius (a silhouette in front of a far surface)
+        // is not a crease: its weight fades to nothing, or each silhouette would darken
+        // bands offset by each radius, ghost copies of its outline. Such a step instead gets
+        // a thin line on its far side, right against the silhouette, which keeps a flat top
+        // apart from a flat floor behind it.
+        // Rows are independent (depth is only read): split them over the cores.
+        let depth = &depth;
+        let shade_row = |y: usize, row: &mut [[f32; 3]]| {
+            for (x, c) in row.iter_mut().enumerate() {
                 let i = y * w + x;
                 let z = depth[i];
                 if !z.is_finite() {
@@ -566,13 +573,37 @@ fn panel(img: &mut Image, px: usize, py: usize, pw: usize, ph: usize, parts: &[P
                         let a = depth[i - delta];
                         let b = depth[i + delta];
                         if a.is_finite() && b.is_finite() {
-                            shade += ((2.0 * z - a - b) * scale / r as f64).clamp(0.0, 1.0);
+                            let reach = (z - a).max(z - b) * scale / r as f64;
+                            let fade = (2.0 - reach).clamp(0.0, 1.0);
+                            shade += ((2.0 * z - a - b) * scale / r as f64).clamp(0.0, 1.0) * fade;
                         }
                     }
                 }
-                color[i] = color[i].map(|v| v * (1.0 - 0.035 * shade as f32));
+                let mut line = 0.0f64;
+                if x >= ss && y >= ss && x + ss < w && y + ss < h {
+                    for delta in [ss, ss * w, ss * (w + 1), ss * (w - 1)] {
+                        for q in [depth[i - delta], depth[i + delta]] {
+                            if q.is_finite() {
+                                line = line.max(((z - q) * scale / (4 * ss) as f64 - 1.0).clamp(0.0, 1.0));
+                            }
+                        }
+                    }
+                }
+                *c = c.map(|v| v * (1.0 - 0.035 * shade as f32) * (1.0 - 0.22 * line as f32));
             }
-        }
+        };
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 16);
+        let band = h.div_ceil(threads).max(1);
+        std::thread::scope(|sc| {
+            for (k, chunk) in color.chunks_mut(band * w).enumerate() {
+                let shade_row = &shade_row;
+                sc.spawn(move || {
+                    for (j, row) in chunk.chunks_mut(w).enumerate() {
+                        shade_row(k * band + j, row);
+                    }
+                });
+            }
+        });
     }
     // Downsample into the panel.
     let (ox, oy) = (px + ml, py + mt);

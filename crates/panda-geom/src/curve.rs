@@ -205,7 +205,7 @@ impl Section {
             return amp * amp - k * k;
         }
         if self.is_quartic() {
-            return self.quartic_pair(t).0;
+            return self.quartic_disc(t);
         }
         let (c0, c1, c2) = self.coeffs(t);
         if self.branch == 0 { c1.abs() } else { c1 * c1 - 4.0 * c0 * c2 }
@@ -244,7 +244,21 @@ impl Section {
         self.memo.put(&key, t, r);
         r
     }
-    fn quartic_pair_solve(&self, t: f64) -> (f64, f64, f64) {
+    /// `quartic_pair`'s discriminant alone: the same value, without the root solve for the
+    /// pair itself (most of the work), unless its answer is kept already.
+    fn quartic_disc(&self, t: f64) -> f64 {
+        if let Some(r) = self.memo.get(&self.pair_key(), t) {
+            return r.0;
+        }
+        match self.quartic_well(t) {
+            Ok(w) => w.0,
+            Err(done) => done.0,
+        }
+    }
+    /// The first steps of `quartic_pair`: the pair's well and its depth, with the quartic's
+    /// coefficients and the range the pair lies in; or the whole answer where the pair does
+    /// not exist (`Err`).
+    fn quartic_well(&self, t: f64) -> Result<(f64, [f64; 5], f64, f64, f64), (f64, f64, f64)> {
         let c = self.quartic(t);
         let p = |v: f64| poly_eval(&c, v);
         let d1 = [c[1], 2.0 * c[2], 3.0 * c[3], 4.0 * c[4]];
@@ -258,7 +272,7 @@ impl Section {
         } else if self.branch.abs() == 1 {
             (-bound, bound)
         } else {
-            return (-1.0, 0.0, 0.0);
+            return Err((-1.0, 0.0, 0.0));
         };
         // The well: the local minimum in (lo, hi).
         let well = crit.iter().copied().filter(|&x| x > lo && x < hi && poly_eval(&d2, x) > 0.0).next().unwrap_or((lo + hi) / 2.0);
@@ -274,13 +288,21 @@ impl Section {
                 depth = top;
                 if depth < 0.0 {
                     // Gone through the middle: it stays at the meeting point.
-                    return (depth, mid, mid);
+                    return Err((depth, mid, mid));
                 }
             }
         }
         if depth < 0.0 {
-            return (depth, well, well);
+            return Err((depth, well, well));
         }
+        Ok((depth, c, lo, hi, well))
+    }
+    fn quartic_pair_solve(&self, t: f64) -> (f64, f64, f64) {
+        let (depth, c, lo, hi, well) = match self.quartic_well(t) {
+            Ok(w) => w,
+            Err(done) => return done,
+        };
+        let p = |v: f64| poly_eval(&c, v);
         let roots = real_roots(&c, lo, hi);
         let lo_r = roots.iter().copied().filter(|&r| r <= well).fold(f64::NAN, f64::max);
         let hi_r = roots.iter().copied().filter(|&r| r >= well).fold(f64::NAN, f64::min);

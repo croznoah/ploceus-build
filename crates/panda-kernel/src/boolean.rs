@@ -842,13 +842,21 @@ impl Fuse {
                     .collect()
             })
             .collect();
-        let poly = FacePoly::new(&loops, &f.surf);
         let cache = crate::uvpoly::contain_cache(&loops);
-        let candidates: Vec<Vec2> = poly
-            .interior_candidates(8)
-            .into_iter()
-            .filter(|uv| crate::uvpoly::loops_contain_cached(&loops, &cache, *uv) == Some(true))
-            .collect();
+        // Points inside the sampled polygon, kept where they are inside the exact loops. A
+        // face narrower than the polygon's chords sag (a strip along a big arc, a tool's
+        // run-out) may have none: sample its curves finer until it does.
+        let mut candidates: Vec<Vec2> = Vec::new();
+        for fine in [1, 8, 64] {
+            candidates = FacePoly::new_fine(&loops, &f.surf, fine)
+                .interior_candidates(8)
+                .into_iter()
+                .filter(|uv| crate::uvpoly::loops_contain_cached(&loops, &cache, *uv) == Some(true))
+                .collect();
+            if !candidates.is_empty() {
+                break;
+            }
+        }
         if candidates.is_empty() {
             return Err(KernelError::new(format!(
                 "face {} has no interior (sliver)",
@@ -1455,13 +1463,29 @@ fn iso_pcurve(p: &Piece, s: &Surface, hint: Vec2) -> Option<PCurve> {
 /// longest chord), with a little room.
 fn quick_box(c: &Curve, t0: f64, t1: f64) -> (Vec3, Vec3) {
     let (mut lo, mut hi) = match c {
-        Curve::Section(_) => {
+        Curve::Section(sec) => {
             const N: usize = 96;
             let (mut lo, mut hi) = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
             let mut prev: Option<Vec3> = None;
             let mut chord: f64 = 0.0;
-            for k in 0..=N {
-                let p = c.eval(t0 + (t1 - t0) * k as f64 / N as f64);
+            let mut ts: Vec<f64> = (0..=N).map(|k| t0 + (t1 - t0) * k as f64 / N as f64).collect();
+            // A plane's section of a torus defined over a window of angles narrower than the
+            // steps (the plane along the axis, near it: the curve runs round the tube while
+            // the angle hardly moves) would show only its ends: sample between them too.
+            if sec.tube > 0.0 {
+                let step = (t1 - t0).abs() / N as f64;
+                let (a, b) = (t0.min(t1), t0.max(t1));
+                let mut br: Vec<f64> = intersect::section_breaks(sec).into_iter().flat_map(|x| [x - TAU, x, x + TAU]).filter(|x| *x >= a && *x <= b).collect();
+                br.sort_by(f64::total_cmp);
+                for w in br.windows(2) {
+                    if w[1] - w[0] < 4.0 * step && sec.disc(0.5 * (w[0] + w[1])) >= 0.0 {
+                        ts.extend((1..16).map(|k| w[0] + (w[1] - w[0]) * k as f64 / 16.0));
+                    }
+                }
+                if t1 >= t0 { ts.sort_by(f64::total_cmp) } else { ts.sort_by(|x, y| y.total_cmp(x)) }
+            }
+            for t in ts {
+                let p = c.eval(t);
                 if !(p.x.is_finite() && p.y.is_finite() && p.z.is_finite()) {
                     prev = None;
                     continue;
@@ -1535,7 +1559,7 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
                     let p = ec.eval(e0 + (e1 - e0) * k);
                     c.eval(c.project(p)).distance(p) <= TOL
                 });
-            for (s, t) in if along { Vec::new() } else { intersect::curves(c, &ec) } {
+            for (s, t) in if along { Vec::new() } else { intersect::curves_near(c, ec, eb) } {
                 if rep_in(&ec, t, e0, e1, param_eps(&ec)).is_some() {
                     ts.push(s);
                 }

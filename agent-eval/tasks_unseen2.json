@@ -1,0 +1,46 @@
+[
+  {
+    "id": "u7-dovetail-qr",
+    "kind": "unseen-motion",
+    "judge": true,
+    "steps": [
+      "A quick-release sliding dovetail camera/sensor mount: a flat base with 4 countersunk M3 holes and a female 60-degree dovetail channel with a back end-stop; a mating male dovetail slide plate (0.25 mm clearance per face) carrying a 1/4-20 (6.5 mm) mounting hole and a spring-arm snap latch or locking pin so the plate cannot slide back out forward until released."
+    ],
+    "checks": [
+      { "what": "errors" }
+    ]
+  },
+  {
+    "id": "u8-pill-wheel",
+    "kind": "unseen-mechanism",
+    "judge": true,
+    "steps": [
+      "A round 7-day pill carousel (around 85-95 mm diameter, 22 mm tall): a base divided into 7 radial pie compartments around a central hub, and a rotating top lid with one sector-shaped dispensing opening matching one compartment. Hold the lid on with a captive central pin or snap ring so it rotates smoothly 360 degrees without lifting off."
+    ],
+    "checks": [
+      { "what": "errors" }
+    ]
+  },
+  {
+    "id": "u9-bag-clip",
+    "kind": "unseen-hinge-latch",
+    "judge": true,
+    "steps": [
+      "A two-piece hinged chip-bag clip, about 110 mm long, with a pin hinge at one end, interlocking zig-zag or rib clamping jaws along the inside (leaving a thin ~0.5-1 mm gap for folded plastic), and a snap-catch latch at the free end that clicks closed and releases by thumb pressure. Model the hinge pin as a separate printable or steel rod."
+    ],
+    "checks": [
+      { "what": "errors" }
+    ]
+  },
+  {
+    "id": "u10-spool-holder",
+    "kind": "unseen-structural",
+    "judge": true,
+    "steps": [
+      "A heavy-duty wall-mounted filament spool holder for a standard 1 kg spool (200 mm OD, 52 mm bore, 68 mm wide; model the spool as a reference part): wall flange with 4 countersunk M4 screw holes fully reachable straight on by a screwdriver, gusseted cantilever arm holding a ~30-35 mm spindle (with clearance inside the 52 mm bore), and a raised front lip or removable end cap keeping the spool from walking off."
+    ],
+    "checks": [
+      { "what": "errors" }
+    ]
+  }
+]
