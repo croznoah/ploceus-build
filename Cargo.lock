@@ -566,6 +566,7 @@ dependencies = [
  "panda-geom",
  "panda-kernel",
  "panda-lang",
+ "panda-render",
  "panda-sim",
 ]
 

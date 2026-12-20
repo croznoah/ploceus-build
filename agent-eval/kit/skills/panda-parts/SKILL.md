@@ -68,6 +68,16 @@ Each stands on the board's top at the placed point, its mouth toward -y; sockets
 | `std.micro_usb_receptacle()` | 7.4 x 5.55 x 2.35 (GCT USB3076) | `socket` 6.9 x 1.85 |
 | `std.barrel_jack()` | 9 x 14.4 x 11 (CUI PJ-102AH, 5.5 mm plug) | `socket` dia 6.5, centre 6.5 up |
 | `std.jst_xh_header(n: 2)` | (2.5(n-1) + 4.9) x 5.75 x 7 | `pins` on 2.5 |
+
+## Held devices
+
+Your own device's sizes (measure it); the library adds its USB-C socket as a `port` (8.34 x 2.56, the middle of the bottom edge; `port_x:` moves it), so every build checks the plug and its cable. Upright: bottom edge on z = 0, width along x, screen facing -y.
+
+| part | features |
+|---|---|
+| `std.phone(w: 75, h: 160, t: 9)` | `body`, `usb` |
+| `std.tablet(w: 250, h: 175, t: 7)` | `body`, `usb` |
+| `std.earbuds_case(w: 60, d: 25, h: 48)` | `body`, `usb` (underneath) |
 | `std.jst_ph_header(n: 2)` | (2(n-1) + 3.9) x 4.5 x 6 | `pins` on 2 |
 | `std.pin_header_254(n: 1)` | 2.54n x 2.54 x 2.54, posts 6 above (the Dupont jumper header) | `pins` 0.64 square on 2.54 |
 | `std.stepper_28byj48()` | dia 28 x 19, mounting face at the point, body +z | `tabs`, `holes` (dia 4.2 on 35, along x), `shaft` (dia 5, 10 out along -z, 8 off centre toward +y), `cover` (wires, toward -y) |

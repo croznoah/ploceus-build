@@ -1,7 +1,7 @@
 //! The CPU backend: the frame's passes in plain Rust. It is the reference the GPU backend is
 //! compared with, and what draws when there is no GPU.
 
-use crate::{Backend, Clip, Frame, Line, Rendered, Tri};
+use crate::{Backend, Clip, Frame, Line, Outline, Rendered, Tri};
 
 pub fn render(f: &Frame) -> Rendered {
     let (w, h, ss) = (f.w, f.h, f.ss.max(1));
@@ -51,6 +51,9 @@ pub fn render(f: &Frame) -> Rendered {
         for l in &f.ghost_lines {
             draw_line(&mut color, &front, w, h, l);
         }
+    }
+    if let Some(o) = &f.outline {
+        inner_contours(&mut color, &depth, w, h, ss, o);
     }
     if let Some(scale) = f.contact {
         contact(&mut color, &depth, w, h, ss, scale);
@@ -257,4 +260,41 @@ pub fn contact(color: &mut [[f32; 3]], depth: &[f64], w: usize, h: usize, ss: us
             });
         }
     });
+}
+
+/// A depth step at `z` between its neighbours `a` and `b` (one each side, `ss` pixels away):
+/// `a` much nearer (a surface in front) while `b` carries on as `z` does (the far surface), so
+/// a steep but smooth surface (a sphere near its rim, where both sides slope alike) is not one.
+pub fn step(z: f64, a: f64, b: f64, ss: usize, scale: f64) -> bool {
+    if !(a.is_finite() && b.is_finite()) {
+        return false;
+    }
+    let near = (z - a) * scale;
+    let far = (b - z).abs() * scale;
+    near > 2.0 * ss as f64 && far < 0.25 * near
+}
+
+/// Inner contours: a pixel of a surface right behind a step to a nearer one gets the line
+/// colour. Pixels nothing covers, and the outer edge, are left: the fill is the outline.
+pub fn inner_contours(color: &mut [[f32; 3]], depth: &[f64], w: usize, h: usize, ss: usize, o: &Outline) {
+    if w <= 2 * ss || h <= 2 * ss {
+        return;
+    }
+    let mut out = Vec::new();
+    for y in ss..h - ss {
+        for x in ss..w - ss {
+            let i = y * w + x;
+            let z = depth[i];
+            if !z.is_finite() {
+                continue;
+            }
+            let hit = [ss, ss * w, ss * (w + 1), ss * (w - 1)].iter().any(|&d| step(z, depth[i - d], depth[i + d], ss, o.scale) || step(z, depth[i + d], depth[i - d], ss, o.scale));
+            if hit {
+                out.push(i);
+            }
+        }
+    }
+    for i in out {
+        color[i] = o.color;
+    }
 }

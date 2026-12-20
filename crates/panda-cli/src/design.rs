@@ -14,9 +14,12 @@ pub fn observations(part: &Part) -> String {
         .fold(0.0, f64::max);
     let centre = 100.0 * (mass.centroid.z - lo.z) / span.z.max(1e-12);
     let [front, right, top] = crate::view::coverage(b);
+    let [of, or, ot] = crate::view::outlines(b);
+    let outline = |s: Option<panda_render::outline::Stats>| s.map_or("nothing".to_string(), |s| panda_render::outline::describe(&s));
+    let shape = format!(" Outline (the silhouette's shape): front {}; right {}; top {}.", outline(of), outline(or), outline(ot));
     let question = if fill > 75.0 { " Does the entire footprint need that height? Consider local supports or underside relief where fit allows." } else { "" };
     format!(
-        "Form (advisory) {}: {:.1} cm³ solid, {:.1}% of axis-aligned box, volume centroid {:.0}% up, largest planar face {:.0} mm². Approx. silhouette fill front/right/top {front:.0}/{right:.0}/{top:.0}%.{}",
+        "Form (advisory) {}: {:.1} cm³ solid, {:.1}% of axis-aligned box, volume centroid {:.0}% up, largest planar face {:.0} mm². Approx. silhouette fill front/right/top {front:.0}/{right:.0}/{top:.0}%.{shape}{}",
         part.name,
         mass.volume / 1000.0,
         fill,
@@ -131,7 +134,7 @@ mod tests {
     fn catalog_builds_cleanly() {
         for &(name, _, src) in STUDIES {
             let m = panda_eval::evaluate(src);
-            assert!(m.diags.is_empty() && m.parts.iter().filter(|p| !p.reference).count() == 1 && m.checks.iter().all(|c| c.pass == Some(true)), "{}", panda_eval::digest(&m, src, name));
+            assert!(m.diags.is_empty() && m.parts.iter().filter(|p| !p.reference).count() == 1 && m.checks.iter().all(|c| c.pass == Some(true) || c.look.is_some()), "{}", panda_eval::digest(&m, src, name));
         }
         assert!(references("cute cat planter")[0].contains("part sprout"));
         assert!(references("cat phone stand")[0].contains("part kitten"));

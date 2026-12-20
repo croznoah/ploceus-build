@@ -21,3 +21,4 @@ check plugs_in(phone.usb)
 check tip_angle(kitten, with: phone) >= 10 deg
 check min_wall(kitten) >= 1.6
 check width(kitten.arch) >= 16
+check looks("front: a cat's face, two ears at the top corners, eyes, nose and whiskers", seen: "front: wide face with two pointed ears at its top corners and a notch between them, two round eyes, a small nose and four whisker slots; side: a tapered rest behind the face")
