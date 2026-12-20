@@ -125,7 +125,7 @@ Before you write something you are unsure of, load the skill that covers it. Eac
 - `panda-placement`: `on`, `at`, `through`, `up_to`, coordinates, point sets, features with several copies, features on round and free-form faces (`on shaft.side at {angle: 90, z: 10}`; eyes on a revolved spline), angled features (`tilt 30 toward +x`), and shapes placed freely in space (`at {x, y, z} along +x`: pins, knuckles, bars).
 - `panda-params`: `param`, `let`, units, expressions, `check`/`require`, `fixed` reference parts (desk/wall), and designs with several parts.
 - `panda-outlines`: `polygon(…)` outlines with rounded corners, `revolve(…)` for turned parts, and constrained sketches (`sketch side { … length(a, b, 40) … }`).
-- `panda-freeform`: `sweep` along a path (handles, tubes, springs), `loft` between outlines (square to round, vases), smooth `spline` outlines, `draft` on sides, and `thread(M8, …)`.
+- `panda-freeform`: `sweep` along a path (handles, tubes, springs), `loft` between outlines (square to round, vases; along a path, guided by a rail), smooth `spline` outlines, `draft` on sides, and `thread(M8, …)`.
 - `panda-shell`: hollow a part with walls that follow its outside (enclosures, cases, cups, covers).
 - `panda-edges`: fillets and chamfers (also smooth G2 blends, `blend head to neck 3`), and selecting edges (`body.top.edges`, `body.edges(along: z)`, `edges(plate.top, holes)`).
 - `panda-components`: your own reusable shapes with parameters (`component standoff(h) { … }` then `add standoff(h: 8) on … at …`), part families, and component libraries shared between designs with `use "lib.panda"`.

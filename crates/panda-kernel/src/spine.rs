@@ -56,6 +56,27 @@ impl C2 {
 /// `vs[k]` (increasing). `smooth`: one smooth curve through all the outlines (else straight
 /// from each to the next, the loft creasing at each).
 pub fn loft_along(profiles: &[Profile], path: &Path, vs: &[f64], smooth: bool, names: &SweepNames) -> Result<Body, KernelError> {
+    loft_guided(profiles, path, vs, smooth, None, names)
+}
+
+/// One side of a loop: its plane control points per outline, interpolated along the path.
+struct Col {
+    knots: Vec<f64>,
+    degree: usize,
+    nu: usize,
+    closed: bool,
+    role: String,
+    /// Homogeneous (x w, y w, w) per outline, per control point.
+    local: Vec<Vec<Vec3>>,
+    curves: Vec<C2>,
+}
+
+/// `loft_along`, and with a guide `rail`: a curve the loft's outline reaches at every
+/// section. At each section the interpolated outline is scaled about the path (uniformly)
+/// so that, in the direction of the rail's crossing of the section's plane, it reaches the
+/// rail exactly; so the rail lies on the loft's side (within the fit tolerance) and shapes
+/// its profile along the way (a bottle's shoulder, a bulging handle).
+pub fn loft_guided(profiles: &[Profile], path: &Path, vs: &[f64], smooth: bool, rail: Option<&panda_geom::SplineCurve>, names: &SweepNames) -> Result<Body, KernelError> {
     crate::budget::guard("lofting along a path")?;
     let ns = profiles.len();
     if ns < 2 || vs.len() != ns {
@@ -83,45 +104,129 @@ pub fn loft_along(profiles: &[Profile], path: &Path, vs: &[f64], smooth: bool, n
     let ss: Vec<f64> = vs.iter().map(|&v| dist(v)).collect();
     // Bands: one over the whole run (smooth), or one per pair of outlines.
     let bands: Vec<(usize, usize)> = if smooth { vec![(0, ns - 1)] } else { (0..ns - 1).map(|m| (m, m + 1)).collect() };
-    let mut loops = Vec::new();
+    let mut all: Vec<Vec<Col>> = Vec::new();
     for li in 0..nl {
         let lps: Vec<&ProfileLoop> = profiles.iter().map(|p| if li == 0 { &p.outer } else { &p.holes[li - 1] }).collect();
         let segs = matched(&lps)?;
         let nseg = segs[0].len();
         let closed = nseg == 1;
-        let mut faces = Vec::new();
+        let mut cols = Vec::new();
         for si in 0..nseg {
             let col: Vec<&Seg> = segs.iter().map(|s| &s[si]).collect();
             let pls = compatible(&col, closed)?;
             let nu = pls[0].ctrl.len();
-            // Local homogeneous control points per outline, and their interpolation in v.
             let local: Vec<Vec<Vec3>> = (0..ns).map(|k| (0..nu).map(|i| v3(pls[k].ctrl[i].x * pls[k].w[i], pls[k].ctrl[i].y * pls[k].w[i], pls[k].w[i])).collect()).collect();
             let curves: Vec<C2> = (0..nu).map(|i| C2::new(&ss, (0..ns).map(|k| local[k][i]).collect())).collect();
-            let section = |v: f64| -> Vec<Hp> {
-                // Within a ruled band, straight from one outline to the next.
-                let d = dist(v);
-                let local_at = |i: usize| -> Vec3 {
-                    if smooth {
-                        return curves[i].at(d);
-                    }
-                    let k = ss.windows(2).position(|w| d <= w[1]).unwrap_or(ns - 2);
-                    let f = (d - ss[k]) / (ss[k + 1] - ss[k]);
-                    local[k][i] + (local[k + 1][i] - local[k][i]) * f
-                };
-                let fr = path.frame_at(v);
-                (0..nu)
-                    .map(|i| {
-                        let h = local_at(i);
-                        let wgt = h.z;
-                        (fr.to_world(v3(h.x / wgt, h.y / wgt, 0.0)) * wgt, wgt)
-                    })
-                    .collect()
+            cols.push(Col { knots: pls[0].knots.clone(), degree: pls[0].degree, nu, closed, role: segs[0][si].role().to_string(), local, curves });
+        }
+        all.push(cols);
+    }
+    // A side's local homogeneous control points at distance d.
+    let interp = |c: &Col, d: f64| -> Vec<Vec3> {
+        (0..c.nu)
+            .map(|i| {
+                if smooth {
+                    return c.curves[i].at(d);
+                }
+                let k = ss.windows(2).position(|w| d <= w[1]).unwrap_or(ns - 2);
+                let f = (d - ss[k]) / (ss[k + 1] - ss[k]);
+                c.local[k][i] + (c.local[k + 1][i] - c.local[k][i]) * f
+            })
+            .collect()
+    };
+    // The rail's scale at v: the rail's distance from the path in the section's plane over
+    // the outline's reach the same way.
+    let rail_samples: Vec<(f64, Vec3)> = match rail {
+        Some(rc) => {
+            let (a, b) = rc.domain();
+            (0..=1024).map(|k| a + (b - a) * k as f64 / 1024.0).map(|t| (t, rc.eval(t))).collect()
+        }
+        None => Vec::new(),
+    };
+    let scale = |v: f64, d: f64| -> Result<f64, KernelError> {
+        let Some(rc) = rail else { return Ok(1.0) };
+        let fr = path.frame_at(v);
+        let side = |p: Vec3| (p - fr.origin).dot(fr.z);
+        let k = rail_samples.windows(2).position(|w| side(w[0].1) * side(w[1].1) <= 0.0).ok_or_else(|| {
+            KernelError::new(format!("the rail does not cross the loft's section {d:.3} mm along")).hint("run the rail from the first outline to the last, beside the path all the way")
+        })?;
+        let (mut lo, mut hi) = (rail_samples[k].0, rail_samples[k + 1].0);
+        let slo = side(rc.eval(lo));
+        for _ in 0..80 {
+            let m = 0.5 * (lo + hi);
+            if (side(rc.eval(m)) > 0.0) == (slo > 0.0) { lo = m } else { hi = m }
+        }
+        let q = fr.to_local(rc.eval(0.5 * (lo + hi)));
+        let rho = (q.x * q.x + q.y * q.y).sqrt();
+        if rho < 1e-6 {
+            return Err(KernelError::new(format!("the rail runs into the path {d:.3} mm along")).hint("keep the rail beside the path, on the outline"));
+        }
+        let dir = panda_geom::v2(q.x / rho, q.y / rho);
+        // The outline's reach toward the rail: where its sides cross that ray (outermost).
+        let mut reach_out: f64 = 0.0;
+        for c in &all[0] {
+            let h = interp(c, d);
+            let ctrl: Vec<Vec3> = h.iter().map(|p| v3(p.x / p.z, p.y / p.z, 0.0)).collect();
+            let w: Vec<f64> = h.iter().map(|p| p.z).collect();
+            let cv = panda_geom::SplineCurve::new(c.degree, c.knots.clone(), ctrl, w, false, 0.0);
+            let (a, b) = cv.domain();
+            let across = |t: f64| {
+                let p = cv.eval(t);
+                (dir.x * p.y - dir.y * p.x, dir.x * p.x + dir.y * p.y)
             };
-            let mut sps = Vec::new();
-            for &(a, b) in &bands {
-                sps.push(band(&section, vs[a], vs[b], &vs[a..=b], &pls[0].knots, pls[0].degree, nu, closed)?);
+            let n = 64;
+            for j in 0..n {
+                let (t0, t1) = (a + (b - a) * j as f64 / n as f64, a + (b - a) * (j + 1) as f64 / n as f64);
+                let (c0, c1) = (across(t0).0, across(t1).0);
+                if c0 * c1 > 0.0 {
+                    continue;
+                }
+                let (mut lo, mut hi) = (t0, t1);
+                for _ in 0..80 {
+                    let m = 0.5 * (lo + hi);
+                    if (across(m).0 > 0.0) == (c0 > 0.0) { lo = m } else { hi = m }
+                }
+                let along = across(0.5 * (lo + hi)).1;
+                if along > 0.0 {
+                    reach_out = reach_out.max(along);
+                }
             }
-            faces.push((sps, segs[0][si].role().to_string()));
+        }
+        if reach_out < 1e-9 {
+            return Err(KernelError::new(format!("the outline does not reach toward the rail {d:.3} mm along")));
+        }
+        Ok(rho / reach_out)
+    };
+    // Say where the rail fails before fitting.
+    for &v in vs {
+        scale(v, dist(v))?;
+    }
+    let flat: Vec<&Col> = all.iter().flatten().collect();
+    let section = |v: f64| -> Vec<Hp> {
+        let d = dist(v);
+        let k = scale(v, d).unwrap_or(f64::NAN);
+        let fr = path.frame_at(v);
+        flat.iter()
+            .flat_map(|c| interp(c, d))
+            .map(|h| {
+                let wgt = h.z;
+                (fr.to_world(v3(h.x / wgt * k, h.y / wgt * k, 0.0)) * wgt, wgt)
+            })
+            .collect()
+    };
+    // Per band, every side's surface.
+    let mut per_band: Vec<Vec<SplineSurface>> = Vec::new();
+    for &(a, b) in &bands {
+        per_band.push(band(&section, vs[a], vs[b], &vs[a..=b], &flat)?);
+    }
+    let mut loops = Vec::new();
+    let mut idx = 0;
+    for cols in &all {
+        let mut faces = Vec::new();
+        for c in cols {
+            let sps: Vec<SplineSurface> = per_band.iter().map(|sp| sp[idx].clone()).collect();
+            faces.push((sps, c.role.clone()));
+            idx += 1;
         }
         loops.push(faces);
     }
@@ -149,10 +254,12 @@ fn matched(lps: &[&ProfileLoop]) -> Result<Vec<Vec<Seg>>, KernelError> {
     Ok(segs)
 }
 
-/// One band of a side over v in [a, b]: the C2 cubic in v through true sections at stations
-/// (the outlines inside it among them), refined until within `TOL` at every span's middle.
-#[allow(clippy::too_many_arguments)]
-fn band(section: &dyn Fn(f64) -> Vec<Hp>, a: f64, b: f64, must: &[f64], ku: &[f64], du: usize, nu: usize, closed: bool) -> Result<SplineSurface, KernelError> {
+/// One band of every side over v in [a, b]: the C2 cubic in v through true sections at
+/// stations (the outlines inside it among them), refined until within `TOL` at every span's
+/// middle. All sides share the stations (`section` gives all their control points, side
+/// after side), so neighbouring sides' shared edges are the same curve.
+fn band(section: &dyn Fn(f64) -> Vec<Hp>, a: f64, b: f64, must: &[f64], cols: &[&Col]) -> Result<Vec<SplineSurface>, KernelError> {
+    let nu: usize = cols.iter().map(|c| c.nu).sum();
     let mut ts: Vec<f64> = Vec::new();
     for w in must.windows(2) {
         for j in 0..4 {
@@ -160,13 +267,21 @@ fn band(section: &dyn Fn(f64) -> Vec<Hp>, a: f64, b: f64, must: &[f64], ku: &[f6
         }
     }
     ts.push(b);
+    let bad = |s: &[Hp]| s.iter().any(|h| !(h.0.x.is_finite() && h.0.y.is_finite() && h.0.z.is_finite() && h.1.is_finite()));
+    let lost = || KernelError::new("the rail does not reach the loft's outline everywhere along it").hint("run the rail beside the path from the first outline to the last, crossing each section once");
     let mut secs: Vec<Vec<Hp>> = ts.iter().map(|&t| section(t)).collect();
+    if secs.iter().any(|s| bad(s)) {
+        return Err(lost());
+    }
     loop {
         let fit = fitted(&ts, &secs, nu);
         let mut insert = Vec::new();
         for k in 0..ts.len() - 1 {
             let m = 0.5 * (ts[k] + ts[k + 1]);
             let truth = section(m);
+            if bad(&truth) {
+                return Err(lost());
+            }
             let err = (0..nu).map(|i| {
                 let h = fit[i].at(m);
                 let w = truth[i].1;
@@ -189,7 +304,7 @@ fn band(section: &dyn Fn(f64) -> Vec<Hp>, a: f64, b: f64, must: &[f64], ku: &[f6
     }
     // The cubic in v as B-spline control points: double knots at the stations.
     let n = ts.len();
-    let fit = fitted(&ts, &secs, nu);
+    let all_fit = fitted(&ts, &secs, nu);
     let mut interior = Vec::new();
     for &t in &ts[1..n - 1] {
         interior.push(t);
@@ -197,10 +312,14 @@ fn band(section: &dyn Fn(f64) -> Vec<Hp>, a: f64, b: f64, must: &[f64], ku: &[f6
     }
     let kv = clamped_knots(3, a, b, &interior);
     let nv = 2 * n;
-    let mut ctrl = vec![Vec3::ZERO; nu * nv];
-    let mut w = vec![0.0; nu * nv];
-    for i in 0..nu {
-        let (xc, wc) = (&fit[i], &fit[nu + i]);
+    let mut out = Vec::new();
+    let mut off = 0;
+    for c in cols {
+    let cnu = c.nu;
+    let mut ctrl = vec![Vec3::ZERO; cnu * nv];
+    let mut w = vec![0.0; cnu * nv];
+    for i in 0..cnu {
+        let (xc, wc) = (&all_fit[off + i], &all_fit[nu + off + i]);
         let mut put = |j: usize, p: Vec3, ww: f64| -> Result<(), KernelError> {
             if ww <= 1e-9 {
                 return Err(KernelError::new("the loft along this path is degenerate; try `ruled: true`"));
@@ -217,7 +336,10 @@ fn band(section: &dyn Fn(f64) -> Vec<Hp>, a: f64, b: f64, must: &[f64], ku: &[f6
         }
         put(nv - 1, xc.xs[n - 1], wc.xs[n - 1].x)?;
     }
-    Ok(SplineSurface::new(du, 3, ku.to_vec(), kv, nu, nv, ctrl, w, closed, false, TOL))
+    out.push(SplineSurface::new(c.degree, 3, c.knots.clone(), kv.clone(), cnu, nv, ctrl, w, c.closed, false, TOL));
+    off += cnu;
+    }
+    Ok(out)
 }
 
 /// Per control point i: the C2 cubic of its homogeneous xyz (index i) and of its weight

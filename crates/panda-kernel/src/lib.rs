@@ -7,7 +7,7 @@ pub mod blend;
 pub mod boolean;
 mod bulge;
 mod loftfit;
-mod spine;
+pub mod spine;
 pub mod budget;
 pub mod check;
 pub mod display;

@@ -1,6 +1,8 @@
 //! `loft(a, b, c, along: path(…))`: a loft whose outlines stand square to a path at distances
 //! along it (`at: [0, 30, 80]`, else spread evenly over its length), bending with the path
-//! (see `panda_kernel::loft_along`).
+//! (see `panda_kernel::loft_along`). `rail: path(…)` (with or without `along`): a guide curve
+//! the outline is scaled to reach all along (see `panda_kernel::loft_guided`); without
+//! `along` the loft runs straight up, its outlines at heights as usual.
 
 use crate::Fail;
 use crate::expr::{R, as_len};
@@ -22,8 +24,29 @@ fn reach(sections: &[Profile]) -> f64 {
 }
 
 /// The loft's value: outlines, the path, where along it each stands.
-pub(crate) fn parse(profiles: Vec<(Profile, String)>, spine: PathSpec, at: Option<(Value, Span)>, total: Option<f64>, ruled: Option<bool>, s: Span) -> R<Value> {
-    if total.is_some() {
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn parse(profiles: Vec<(Profile, String)>, spine: Option<PathSpec>, rail: Option<PathSpec>, at: Option<(Value, Span)>, total: Option<f64>, ruled: Option<bool>, s: Span) -> R<Value> {
+    let n = profiles.len();
+    let (spine, straight) = match spine {
+        Some(p) => (p, None),
+        None => {
+            // A rail on a straight loft: the spine runs straight up through the heights.
+            let hs: Vec<f64> = match (&at, total) {
+                (Some((Value::List(xs), sp)), _) => xs.iter().map(|x| match x {
+                    Value::List(_) => Err(err("a loft with a `rail` stands its outlines at heights: `at: [0, 20, 50]` (no [x, y, z] origins)", *sp)),
+                    _ => as_len(x, *sp),
+                }).collect::<R<_>>()?,
+                (Some((v, sp)), _) => return Err(err(format!("`at` takes a height per outline, got {}", v.describe()), *sp)),
+                (None, Some(h)) => (0..n).map(|k| h * k as f64 / (n - 1) as f64).collect(),
+                (None, None) => return Err(err("how tall? a loft needs `h:` (outlines spread evenly) or `at: [0, 10, 30]` (a height per outline)", s)),
+            };
+            if hs.len() != n || hs.windows(2).any(|w| w[1] <= w[0]) {
+                return Err(err("loft heights must go up, one per outline in order", s));
+            }
+            (PathSpec::Poly { pts: vec![v3(0.0, 0.0, hs[0]), v3(0.0, 0.0, hs[n - 1])], radii: vec![0.0, 0.0] }, Some(hs))
+        }
+    };
+    if straight.is_none() && total.is_some() {
         return Err(Fail::D(
             Diag::error("E0575", "a loft `along` a path takes its length from the path, not `h:`", s)
                 .fix("leave out `h:`; give each outline's distance along the path with `at: [0, 30, 80]`, or none to spread them evenly"),
@@ -32,14 +55,16 @@ pub(crate) fn parse(profiles: Vec<(Profile, String)>, spine: PathSpec, at: Optio
     let ps: Vec<Profile> = profiles.iter().map(|p| p.0.clone()).collect();
     let path = build_path(&spine, reach(&ps)).map_err(|m| Fail::D(Diag::error("E0574", m, s).fix("e.g. path([0, 0, 0], [0, 0, 40], [30, 0, 40], r: 15): corners rounded wider than the outlines reach")))?;
     let len = path.length();
-    let n = profiles.len();
-    let dists: Vec<f64> = match at {
+    let dists: Vec<f64> = match (at, &straight) {
+        (_, Some(hs)) => hs.iter().map(|h| h - hs[0]).collect(),
+        (at, None) => match at {
         Some((Value::List(xs), sp)) => xs.iter().map(|x| match x {
             Value::List(_) => Err(err("along a path, `at` gives each outline's distance along it: `at: [0, 30, 80]`", sp)),
             _ => as_len(x, sp),
         }).collect::<R<_>>()?,
         Some((v, sp)) => return Err(err(format!("`at` takes a distance along the path per outline, got {}", v.describe()), sp)),
         None => (0..n).map(|k| len * k as f64 / (n - 1) as f64).collect(),
+        },
     };
     if dists.len() != n {
         return Err(err(format!("`at` gives {} distances for {} outlines", dists.len(), n), s));
@@ -51,14 +76,16 @@ pub(crate) fn parse(profiles: Vec<(Profile, String)>, spine: PathSpec, at: Optio
         ));
     }
     let smooth = !ruled.unwrap_or(n == 2);
-    let d = format!(
-        "loft {} ({}) along {}",
-        profiles.iter().map(|p| p.1.clone()).collect::<Vec<_>>().join(" to "),
-        if smooth { "smooth" } else { "ruled" },
-        path_desc(&spine)
-    );
+    let mut d = format!("loft {} ({})", profiles.iter().map(|p| p.1.clone()).collect::<Vec<_>>().join(" to "), if smooth { "smooth" } else { "ruled" });
+    match &straight {
+        Some(hs) => d.push_str(&format!(" h{}", trim(hs[n - 1] - hs[0]))),
+        None => d.push_str(&format!(" along {}", path_desc(&spine))),
+    }
+    if let Some(r) = &rail {
+        d.push_str(&format!(" guided by a rail ({})", path_desc(r)));
+    }
     let sections = ps.into_iter().zip(dists.into_iter().map(|z| v3(0.0, 0.0, z))).collect();
-    Ok(freeform(Spec::Loft { sections, smooth, spine: Some(spine) }, None, d))
+    Ok(freeform(Spec::Loft { sections, smooth, spine: Some(spine), rail }, None, d))
 }
 
 /// The parameter on `path` at distance `d` along it.
@@ -77,7 +104,7 @@ fn param_at(path: &panda_kernel::Path, d: f64) -> f64 {
     0.5 * (lo + hi)
 }
 
-pub(crate) fn build(sections: &[(Profile, Vec3)], smooth: bool, spine: &PathSpec, feature: &str) -> Result<Body, KernelError> {
+pub(crate) fn build(sections: &[(Profile, Vec3)], smooth: bool, spine: &PathSpec, rail: Option<&PathSpec>, feature: &str) -> Result<Body, KernelError> {
     let ps: Vec<Profile> = sections.iter().map(|s| s.0.clone()).collect();
     let path = build_path(spine, reach(&ps)).map_err(KernelError::new)?;
     let (a, b) = path.domain();
@@ -86,5 +113,9 @@ pub(crate) fn build(sections: &[(Profile, Vec3)], smooth: bool, spine: &PathSpec
         .iter()
         .map(|s| if s.1.z <= 1e-9 { a } else if s.1.z >= len - 1e-9 { b } else { param_at(&path, s.1.z) })
         .collect();
-    panda_kernel::loft_along(&ps, &path, &vs, smooth, &SweepNames::new(feature))
+    let rail = match rail {
+        Some(r) => Some(build_path(r, 0.0).map_err(KernelError::new)?.spine()),
+        None => None,
+    };
+    panda_kernel::spine::loft_guided(&ps, &path, &vs, smooth, rail.as_ref(), &SweepNames::new(feature))
 }

@@ -173,7 +173,10 @@ pub fn ray_hits(b: &Body, o: Vec3, d: Vec3) -> Vec<(f64, FaceId)> {
             // (Or exactly on the seam's line, where a cut across the seam leaves it inside the
             // face: a hair either side too.)
             let cands = if period > 0.0 {
-                [0.0, 1e-7, -1e-7].iter().flat_map(|du| [-1.0, 0.0, 1.0].map(|k| v2(uv.x + du + k * period, uv.y))).collect()
+                let w = uv.x.rem_euclid(period);
+                let near_seam = w < 1e-6 || w > period - 1e-6;
+                let dus: &[f64] = if near_seam { &[0.0, 1e-7, -1e-7] } else { &[0.0] };
+                dus.iter().flat_map(|du| [-1.0, 0.0, 1.0].map(|k| v2(uv.x + du + k * period, uv.y))).collect()
             } else {
                 vec![uv]
             };
