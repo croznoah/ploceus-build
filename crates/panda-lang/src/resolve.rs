@@ -17,6 +17,8 @@ pub const BUILTINS: &[&str] = &[
     "x", "y", "z",
     // the standard parts library: `body = std.raspberry_pi_4b(pcb_t: 1.4)`
     "std",
+    // the design's material and its properties: `material.yield`, `material(PETG).softening`
+    "material",
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -130,6 +132,27 @@ pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
             // Names inside a sketch are its own points: checked when it is solved.
             Item::Sketch { name, .. } => define(&mut values, &globals, name, &mut diags, &used),
             Item::Design { .. } => {}
+            // A bare word is a value of its own (`material: PETG`); a variant's names are params,
+            // checked against them when it is built.
+            Item::Settings { fields, .. } => {
+                for (_, v) in fields {
+                    if !matches!(v.kind, ExprKind::Name(_)) {
+                        check_expr(v, &values, &globals, &mut diags, None);
+                    }
+                }
+            }
+            Item::Loads { lines, .. } => {
+                for l in lines {
+                    if let Some(v) = &l.value {
+                        check_expr(v, &values, &globals, &mut diags, None);
+                    }
+                    for c in &l.clauses {
+                        if let Some(v) = &c.value {
+                            check_expr(v, &values, &globals, &mut diags, None);
+                        }
+                    }
+                }
+            }
         }
     }
     diags

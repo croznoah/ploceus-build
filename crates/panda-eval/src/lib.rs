@@ -24,6 +24,11 @@ pub mod hardware;
 pub mod motion;
 pub mod stdparts;
 pub mod value;
+pub mod printer;
+pub mod loads;
+pub mod matprops;
+pub mod variant;
+mod facing;
 
 use panda_geom::{Frame, Vec3};
 use panda_kernel::{Body, FacePlace};
@@ -56,6 +61,12 @@ pub struct Model {
     /// For each part: the file it is from, as an index into `sources.files` (`None`: the
     /// design's own file).
     pub part_files: Vec<Option<usize>>,
+    /// The printer the design is made on (`printer { … }`, or the defaults when absent).
+    pub printer: printer::Printer,
+    /// Loads and supports, by load case (`load …`, `fixed …`, `loadcase name { … }`).
+    pub loads: Vec<loads::LoadCase>,
+    /// Each `variant name { param: value }`, built and checked like the design.
+    pub variants: Vec<variant::VariantReport>,
 }
 
 impl Model {
@@ -267,8 +278,15 @@ pub fn evaluate(src: &str) -> Model {
 
 /// Evaluate a design whose file is in `dir` (where `use "…"` and `include "…"` find other files).
 pub fn evaluate_in(src: &str, dir: Option<&std::path::Path>) -> Model {
+    build(src, dir, None)
+}
+
+/// Build a design, or one of its variants (`variant`: its name and param values).
+pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&variant::Given>) -> Model {
     let t0 = Instant::now();
-    cache::built_clear();
+    if variant.is_none() {
+        cache::built_clear();
+    }
     let (file, mut diags) = panda_lang::parser::parse(src);
     let syntax_errors = diags.iter().any(|d| d.code.starts_with("E01"));
     // The other files are read (and every file checked) only when this one parses.
@@ -281,6 +299,10 @@ pub fn evaluate_in(src: &str, dir: Option<&std::path::Path>) -> Model {
     };
     // The same text and folder as a build earlier in this process: that build's model.
     let whole = if syntax_errors { None } else { cache::design_key(src, &file, dir, &plan.sources, &plan.dirs()) };
+    let whole = whole.map(|k| match variant {
+        Some(v) => cache::mix(k, &[], v.key().as_bytes()),
+        None => k,
+    });
     if let Some(m) = whole.and_then(cache::get_model) {
         return Model { elapsed_ms: t0.elapsed().as_secs_f64() * 1e3, ..m };
     }
@@ -313,10 +335,24 @@ pub fn evaluate_in(src: &str, dir: Option<&std::path::Path>) -> Model {
         bom: Vec::new(),
         sources: plan.sources.clone(),
         part_files: Vec::new(),
+        printer: printer::Printer::default(),
+        loads: Vec::new(),
+        variants: Vec::new(),
     };
+    // The printer is read first: the checks made while parts are built read it.
+    let (pr, pd) = if syntax_errors { (printer::Printer::default(), Vec::new()) } else { printer::read(&ev, &file) };
+    ev.diags.extend(pd);
+    let saved_printer = printer::set(pr.clone());
+    model.printer = pr;
+    let mut todo = Vec::new();
     if !syntax_errors {
-        run(&mut ev, src, &file, &plan, &mut model);
+        let over = variant.map(|v| v.overrides()).unwrap_or_default();
+        run(&mut ev, src, &file, &plan, &mut model, over);
+        if variant.is_none() {
+            todo = variant::read(&mut ev, &file);
+        }
     }
+    printer::set(saved_printer);
     // One report per location and code.
     let mut seen = Vec::new();
     ev.diags.retain(|d| {
@@ -337,6 +373,20 @@ pub fn evaluate_in(src: &str, dir: Option<&std::path::Path>) -> Model {
     model.diags = ev.diags;
     model.part_files = ev.part_unit.iter().map(|&u| plan.units[u].file).collect();
     model.parts = ev.parts;
+    // Every variant, built and checked like the design (each on its own thread).
+    if !todo.is_empty() {
+        model.variants = variant::build_all(src, dir, &todo, &model);
+        // A variant's own lines that do not work (a name that is no param, a value outside its
+        // range) are errors of the design, where they are written.
+        for v in &model.variants {
+            for d in v.diags.iter().filter(|d| d.severity == Severity::Error && d.span.start >= v.span.start && d.span.end <= v.span.end) {
+                if !model.diags.iter().any(|x| x.code == d.code && x.span == d.span) {
+                    model.diags.push(d.clone().path(format!("variant {}", v.name)));
+                }
+            }
+        }
+        model.diags.sort_by_key(|d| d.span.start);
+    }
     model.elapsed_ms = t0.elapsed().as_secs_f64() * 1e3;
     if let Some(k) = whole {
         cache::put_model(k, &model);
@@ -344,12 +394,23 @@ pub fn evaluate_in(src: &str, dir: Option<&std::path::Path>) -> Model {
     model
 }
 
-fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Model) {
+fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Model, over: files::Overrides) {
     for (i, (name, _)) in plan.part_order().into_iter().enumerate() {
         ev.part_index.insert(name, i);
     }
     ev.scopes = vec![HashMap::new(); plan.units.len()];
-    run_unit(ev, src, plan, 0, Vec::new(), model);
+    let given = over.clone();
+    run_unit(ev, src, plan, 0, over, model);
+    if !given.is_empty() {
+        let d = variant::unused(&given, file, plan);
+        ev.diags.extend(d);
+    }
+    // Made parts that name no material are made of the printer's (`printer { material: … }`).
+    if model.printer.given.contains(&"material") {
+        for p in ev.parts.iter_mut().filter(|p| !p.reference && !p.fixed && p.material.is_none()) {
+            p.material = Some(model.printer.material.clone());
+        }
+    }
     // The checks after the build read every file's parts, assembly and hardware lines; each
     // line's values are those of its own file.
     let merged = (!plan.single()).then(|| plan.merged());
@@ -392,7 +453,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     if moving > 0 {
         checked.push(format!("{moving} joint{} through {} range of motion", if moving == 1 { "" } else { "s" }, if moving == 1 { "its" } else { "their" }));
     }
-    checked.push("walls at least 0.8 mm thick".to_string());
+    checked.push(format!("walls at least {} mm thick", panda_lang::units::trim(model.printer.min_wall())));
     checked.push("standing water and tipping over, as modelled".to_string());
     if let_go > 0 {
         checked.push(format!("{let_go} part{} let go where modelled (held parts with what rests on them, dropped reference parts)", if let_go == 1 { "" } else { "s" }));
@@ -566,9 +627,19 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
             if n > 6 { format!(" and {} more", n - 6) } else { String::new() }
         ));
     }
+    // The bed, the loads, and which way the faces named in problems point.
+    let bed = printer::bed_fit(ev, file, &model.printer);
+    ev.diags.extend(bed);
+    let (cases, load_diags) = loads::read(ev, file);
+    ev.diags.extend(load_diags);
+    model.loads = cases;
+    if ev.parts.iter().any(|p| p.body.is_some() && !p.reference) {
+        model.notes.push(model.printer.summary());
+    }
     if ev.parts.iter().any(|p| p.body.is_some()) {
         model.notes.push(format!("checked: {}. Not checked: {}", checked.join("; "), not.join(", ")));
     }
+    facing::annotate(ev, file);
 }
 
 /// How close each pair of parts comes, for pairs within `REACH` of each other that do not
@@ -2058,6 +2129,9 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             Item::Assembly { .. } => {}
             // Checked once every part is built (see `run`).
             Item::Hardware { .. } => {}
+            // The printer is read before anything is built; variants after the design; loads
+            // once every part is built (see `build` and `run`).
+            Item::Settings { .. } | Item::Loads { .. } => {}
             Item::Sketch { name, lines, .. } => sketch::solve(ev, name, lines, model),
             Item::Check { expr, .. } | Item::Require { expr, .. } => {
                 let r = ev.check(expr);

@@ -1,0 +1,666 @@
+//! Loads and supports in the language, for the simulations:
+//!
+//! ```text
+//! load 20 N at hook.tip toward -z        // a force at a point (or a face's middle)
+//! load 5 kg on shelf.top                 // a weight spread over a face (down, as a mass)
+//! pressure 0.2 MPa on tank.inside        // pushes on each bit of the faces, into the material
+//! torque 2 N*m on shaft.end around +z    // a twist about an axis (default: the face's normal)
+//! fixed wall.back, wall.side(-x)         // faces held still
+//! gravity                                // every made part's own weight (`gravity toward -y`)
+//! loadcase hang { load 30 N at hook.tip toward -z }
+//! ```
+//!
+//! `fixed` and `gravity` lines outside a `loadcase` block hold in every case; the other lines
+//! outside a block make the case `main`. Each line is resolved against the built geometry: a face reference becomes
+//! the triangles of those faces (their area, centroid and outward normals), a point is put on
+//! the nearest part's surface. Bad references are located errors with a "did you mean".
+//! Nothing is solved here: the simulations read [`crate::Model::loads`]. All values are in the
+//! internal units of `panda_lang::units`: mm, N, MPa, N·mm, t, s.
+
+use crate::value::{FaceSel, PartRef, Value};
+use crate::{Ev, Fail};
+use panda_geom::{Vec3, v3};
+use panda_kernel::{Mesh, MeshParams};
+use panda_lang::ast::{Expr, ExprKind, File, Item, LoadLine};
+use panda_lang::diag::{Diag, Span, suggest};
+use panda_lang::units::{Dim, G_MM, show, trim};
+use std::collections::HashMap;
+
+/// One load case: what pushes, what holds, and whether the parts' own weight counts.
+#[derive(Clone, Debug)]
+pub struct LoadCase {
+    pub name: String,
+    pub loads: Vec<Load>,
+    pub supports: Vec<Support>,
+    /// Self-weight, when the case has a `gravity` line.
+    pub gravity: Option<Gravity>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoadKind {
+    /// A force (N): at a point, or spread evenly over faces by area.
+    Force,
+    /// A pressure (MPa) on faces, acting against each face's outward normal (into the
+    /// material). Negative is suction.
+    Pressure,
+    /// A torque (N·mm) about `direction` (right hand), carried by the faces it is on.
+    Torque,
+}
+
+#[derive(Clone, Debug)]
+pub struct Load {
+    pub kind: LoadKind,
+    /// The part it acts on.
+    pub part: String,
+    /// Where, as written (`hook.tip`).
+    pub what: String,
+    /// The point it acts at: the given point, or the middle of the faces (on their surface).
+    pub point: Vec3,
+    /// The faces it acts on, when it was given faces.
+    pub faces: Option<FacePatch>,
+    /// `on` faces: spread over them; `at`: concentrated at `point`.
+    pub spread: bool,
+    /// Unit vector: the force's direction, or the torque's axis. For a pressure, the mean
+    /// direction it pushes (each triangle's own is against its normal).
+    pub direction: Vec3,
+    /// N for a force, MPa for a pressure, N·mm for a torque.
+    pub magnitude: f64,
+    /// The line as written.
+    pub text: String,
+    pub span: Span,
+}
+
+impl Load {
+    /// The net force it puts on the part (N).
+    pub fn resultant(&self) -> Vec3 {
+        match self.kind {
+            LoadKind::Force => self.direction * self.magnitude,
+            LoadKind::Torque => Vec3::ZERO,
+            LoadKind::Pressure => match &self.faces {
+                Some(f) => f.triangles.iter().zip(&f.normals).fold(Vec3::ZERO, |acc, (t, n)| acc - *n * (tri_area(t) * self.magnitude)),
+                None => Vec3::ZERO,
+            },
+        }
+    }
+}
+
+/// Faces held still.
+#[derive(Clone, Debug)]
+pub struct Support {
+    pub part: String,
+    pub what: String,
+    pub faces: FacePatch,
+    pub span: Span,
+}
+
+/// Self-weight: the acceleration and every made part's mass and centre of mass.
+#[derive(Clone, Debug)]
+pub struct Gravity {
+    /// mm/s² (standard gravity is 9806.65 down).
+    pub accel: Vec3,
+    /// Part, mass (t), centre of mass, material.
+    pub parts: Vec<(String, f64, Vec3, String)>,
+    pub span: Span,
+}
+
+/// Some faces of a part as triangles.
+#[derive(Clone, Debug, Default)]
+pub struct FacePatch {
+    /// The faces, as `feature.role` (with `[copy]` for one of several).
+    pub names: Vec<String>,
+    pub triangles: Vec<[Vec3; 3]>,
+    /// Each triangle's outward unit normal.
+    pub normals: Vec<Vec3>,
+    /// mm².
+    pub area: f64,
+    pub centroid: Vec3,
+    /// Area-weighted mean outward normal (unit; zero when the faces face every way, like a
+    /// whole cylinder's side).
+    pub normal: Vec3,
+}
+
+fn tri_area(t: &[Vec3; 3]) -> f64 {
+    (t[1] - t[0]).cross(t[2] - t[0]).length() * 0.5
+}
+
+impl FacePatch {
+    fn from_mesh(m: &Mesh, keep: impl Fn(usize) -> bool, names: Vec<String>) -> FacePatch {
+        let mut p = FacePatch { names, ..FacePatch::default() };
+        let mut c = Vec3::ZERO;
+        let mut n = Vec3::ZERO;
+        for (t, f) in m.triangles.iter().zip(&m.tri_face) {
+            if !keep(f.ix()) {
+                continue;
+            }
+            let tri = [m.positions[t[0] as usize], m.positions[t[1] as usize], m.positions[t[2] as usize]];
+            let cr = (tri[1] - tri[0]).cross(tri[2] - tri[0]);
+            let a = cr.length() * 0.5;
+            if a <= 1e-14 {
+                continue;
+            }
+            p.area += a;
+            c = c + (tri[0] + tri[1] + tri[2]) * (a / 3.0);
+            n = n + cr * 0.5;
+            p.triangles.push(tri);
+            p.normals.push(cr.normalized());
+        }
+        if p.area > 0.0 {
+            p.centroid = c * (1.0 / p.area);
+            p.normal = if n.length() > 1e-6 * p.area { n.normalized() } else { Vec3::ZERO };
+        }
+        p
+    }
+
+    /// The point of the patch nearest `q`.
+    pub fn nearest(&self, q: Vec3) -> Vec3 {
+        let mut best = (f64::INFINITY, q);
+        for t in &self.triangles {
+            let p = closest_on_triangle(q, t[0], t[1], t[2]);
+            let d = (p - q).length();
+            if d < best.0 {
+                best = (d, p);
+            }
+        }
+        best.1
+    }
+}
+
+fn closest_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
+    let (ab, ac, ap) = (b - a, c - a, p - a);
+    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return a;
+    }
+    let bp = p - b;
+    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return b;
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        return a + ab * (d1 / (d1 - d3));
+    }
+    let cp = p - c;
+    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return c;
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        return a + ac * (d2 / (d2 - d6));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    }
+    let denom = 1.0 / (va + vb + vc);
+    a + ab * (vb * denom) + ac * (vc * denom)
+}
+
+/// Where a line acts: on faces of a part, or at a point on one.
+enum Spot {
+    Faces(usize, FacePatch),
+    Point(usize, Vec3),
+}
+
+struct Resolver<'a> {
+    ev: &'a Ev,
+    meshes: HashMap<usize, Mesh>,
+}
+
+fn located(code: &'static str, msg: impl Into<String>, span: Span, fix: impl Into<String>) -> Diag {
+    Diag::error(code, msg, span).fix(fix)
+}
+
+impl Resolver<'_> {
+    fn mesh(&mut self, i: usize) -> Option<&Mesh> {
+        if !self.meshes.contains_key(&i) {
+            let b = self.ev.parts.get(i)?.body.as_ref()?;
+            self.meshes.insert(i, panda_kernel::tessellate(b, &MeshParams { chord_tol: 0.02, max_angle: 0.2 }));
+        }
+        self.meshes.get(&i)
+    }
+
+    fn eval(&self, e: &Expr) -> Result<Value, Option<Diag>> {
+        match self.ev.eval(e, None, false) {
+            Ok(v) => Ok(v),
+            Err(Fail::D(d)) => Err(Some(d)),
+            Err(Fail::Cascade(_)) => Err(None),
+        }
+    }
+
+    /// The faces or point an expression names. `None`: it depends on something that failed
+    /// (reported there).
+    fn spot(&mut self, e: &Expr) -> Result<Spot, Option<Diag>> {
+        let v = self.eval(e)?;
+        let what = crate::expr::render(e);
+        match v {
+            Value::Faces(PartRef::Other(i), feat, roles) => self.faces(i, &feat, Some(roles), e.span, &what).map(|p| Spot::Faces(i, p)),
+            Value::Feature(PartRef::Other(i), feat) => self.faces(i, &feat, None, e.span, &what).map(|p| Spot::Faces(i, p)),
+            Value::Part(i) => {
+                let m = self.mesh(i).ok_or_else(|| Some(located("E0641", format!("`{what}` did not build"), e.span, "fix the part first")))?;
+                let names = vec!["(every face)".to_string()];
+                Ok(Spot::Faces(i, FacePatch::from_mesh(m, |_| true, names)))
+            }
+            Value::Point(p) => self.point(p, e.span),
+            Value::Record(fs) => {
+                let g = |n: &str| fs.iter().find(|(k, _)| k == n).and_then(|(_, v)| if let Value::Num(x, _) = v { Some(*x) } else { None });
+                match (g("x"), g("y"), g("z")) {
+                    (Some(x), Some(y), Some(z)) => self.point(v3(x, y, z), e.span),
+                    _ => Err(Some(located("E0641", "a point needs all of x, y and z", e.span, "e.g. `at {x: 0, y: -40, z: 30}`, or name a face: `at hook.tip`"))),
+                }
+            }
+            other => Err(Some(located("E0641", format!("a load acts on a part's faces or at a point, got {}", other.describe()), e.span, "name faces (`hook.tip`, `wall.body.side(-y)`) or a point `{x: 0, y: 0, z: 40}`"))),
+        }
+    }
+
+    fn faces(&mut self, i: usize, feat: &str, roles: Option<Vec<String>>, span: Span, what: &str) -> Result<FacePatch, Option<Diag>> {
+        let part = self.ev.parts[i].name.clone();
+        let Some(body) = self.ev.parts[i].body.clone() else {
+            return Err(Some(located("E0641", format!("`{part}` did not build, so `{what}` has no faces"), span, "fix the part first")));
+        };
+        let sel = FaceSel::of(feat, roles.clone());
+        let picked: Vec<usize> = body.faces.iter().enumerate().filter(|(_, f)| sel.has(&f.tag)).map(|(k, _)| k).collect();
+        if picked.is_empty() {
+            let base = sel.feature.clone();
+            let mut present: Vec<String> = body.faces.iter().filter(|f| f.tag.feature == base).map(|f| f.tag.role.clone()).collect();
+            present.sort();
+            present.dedup();
+            // A face the feature made that a later feature removed, or one it never had.
+            let made = self.ev.parts[i].feats.iter().find(|f| f.name == base).is_some_and(|f| f.instances.iter().any(|inst| inst.faces.iter().any(|(r, _)| roles.as_ref().is_some_and(|rs| rs.contains(r)))));
+            let msg = match &roles {
+                Some(r) if !made => format!("`{what}`: `{part}.{}` has no face `{}`", sel.feature, r.join(",")),
+                Some(r) => format!("`{what}`: `{part}.{}` has no face `{}` left in the finished part (a later feature removed it)", sel.feature, r.join(",")),
+                None => format!("`{what}`: `{part}.{}` has no faces left in the finished part (a later feature removed them)", sel.feature),
+            };
+            let fix = match (&roles, present.is_empty()) {
+                (_, true) => "name a face that is still there (the digest lists each feature)".to_string(),
+                (Some(r), false) => match r.first().and_then(|r| suggest(r, present.iter().map(String::as_str))) {
+                    Some(s) => format!("did you mean `{part}.{}.{s}`?", sel.feature),
+                    None => format!("its faces are: {}", present.iter().map(|r| format!("{part}.{}.{r}", sel.feature)).collect::<Vec<_>>().join(", ")),
+                },
+                (None, false) => format!("its faces are: {}", present.join(", ")),
+            };
+            return Err(Some(located("E0641", msg, span, fix)));
+        }
+        let mut names: Vec<String> = picked.iter().map(|&k| format!("{}.{}", body.faces[k].tag.feature, body.faces[k].tag.role)).collect();
+        names.dedup();
+        let m = self.mesh(i).expect("the part has a body");
+        let p = FacePatch::from_mesh(m, |f| picked.contains(&f), names);
+        if p.area <= 0.0 {
+            return Err(Some(located("E0641", format!("`{what}` has no area"), span, "name a face, not an edge")));
+        }
+        Ok(p)
+    }
+
+    /// A point, put on the surface of the nearest made part.
+    fn point(&mut self, q: Vec3, span: Span) -> Result<Spot, Option<Diag>> {
+        let mut best: Option<(f64, usize, Vec3)> = None;
+        for i in 0..self.ev.parts.len() {
+            if self.ev.parts[i].reference {
+                continue;
+            }
+            let Some(m) = self.mesh(i) else { continue };
+            let patch = FacePatch::from_mesh(m, |_| true, Vec::new());
+            let p = patch.nearest(q);
+            let d = (p - q).length();
+            if best.is_none_or(|b| d < b.0) {
+                best = Some((d, i, p));
+            }
+        }
+        match best {
+            Some((d, i, p)) if d <= 1.0 => Ok(Spot::Point(i, p)),
+            Some((d, i, p)) => Err(Some(located(
+                "E0641",
+                format!("the point {} is {} mm from the nearest part, `{}` (its surface is nearest at {})", crate::checks::pt(q), trim((d * 10.0).round() / 10.0), self.ev.parts[i].name, crate::checks::pt(p)),
+                span,
+                format!("a load acts on a part: put the point on its surface, or name a face (`{}.<feature>.<face>`)", self.ev.parts[i].name),
+            ))),
+            None => Err(Some(located("E0641", "there is no made part for the point to be on", span, "loads act on made parts"))),
+        }
+    }
+}
+
+/// A direction: `-z`, `+x+y`, `{x: 1, z: -1}`.
+fn direction(v: &Value) -> Option<Vec3> {
+    let d = match v {
+        Value::Dir(s) => {
+            let mut acc = Vec3::ZERO;
+            let mut sign = 1.0;
+            for c in s.chars() {
+                match c {
+                    '+' => sign = 1.0,
+                    '-' => sign = -1.0,
+                    'x' => acc = acc + Vec3::X * sign,
+                    'y' => acc = acc + Vec3::Y * sign,
+                    'z' => acc = acc + Vec3::Z * sign,
+                    _ => return None,
+                }
+            }
+            acc
+        }
+        Value::Record(fs) => {
+            let g = |n: &str| fs.iter().find(|(k, _)| k == n).and_then(|(_, v)| if let Value::Num(x, _) = v { Some(*x) } else { None }).unwrap_or(0.0);
+            v3(g("x"), g("y"), g("z"))
+        }
+        Value::Point(p) => *p,
+        _ => return None,
+    };
+    (d.length() > 1e-12).then(|| d.normalized())
+}
+
+/// A direction as the digest prints it.
+fn dir_text(d: Vec3) -> String {
+    crate::part::lean_name(d)
+}
+
+/// The magnitude of a line, in internal units, or why it is the wrong kind.
+fn magnitude(kind: &str, v: &Value) -> Result<(f64, bool), String> {
+    let Value::Num(x, d) = v else { return Err(format!("`{kind}` needs an amount, got {}", v.describe())) };
+    let other = |d: Dim| match d {
+        _ if d == Dim::PRESSURE => " (a pressure: `pressure 0.2 MPa on tank.inside`)",
+        _ if d == Dim::TORQUE => " (a torque: `torque 2 N*m on shaft.end around +z`)",
+        _ if d == Dim::FORCE || d == Dim::MASS => " (a force: `load 20 N at hook.tip toward -z`)",
+        _ => "",
+    };
+    match kind {
+        "load" => match panda_lang::units::as_force(*x, *d) {
+            Some(f) => Ok((f, *d == Some(Dim::MASS))),
+            None => Err(format!("`load` takes a force (N, kN) or a weight (g, kg), got {}{}", d.unwrap(), other(d.unwrap()))),
+        },
+        "pressure" => match d {
+            None => Ok((*x, false)),
+            Some(dd) if *dd == Dim::PRESSURE => Ok((*x, false)),
+            Some(dd) if *dd == Dim::FORCE || *dd == Dim::MASS => Err(format!("`pressure` takes a pressure (Pa, kPa, MPa), got {dd} (a force spread over faces is `load 20 N on <faces>`)")),
+            Some(dd) => Err(format!("`pressure` takes a pressure (Pa, kPa, MPa), got {dd}{}", other(*dd))),
+        },
+        _ => match d {
+            None => Ok((*x, false)),
+            Some(dd) if *dd == Dim::TORQUE => Ok((*x, false)),
+            Some(dd) => Err(format!("`torque` takes a torque (N*mm, N*m), got {dd}{}", other(*dd))),
+        },
+    }
+}
+
+/// Read every load line of the design against the built parts: the load cases, and the
+/// problems with them.
+pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
+    let mut diags = Vec::new();
+    let mut shared: Vec<&LoadLine> = Vec::new();
+    let mut named: Vec<(String, Span, Vec<&LoadLine>)> = Vec::new();
+    for it in &file.items {
+        let Item::Loads { case, lines, .. } = it else { continue };
+        match case {
+            None => shared.extend(lines.iter()),
+            Some(c) => {
+                if named.iter().any(|(n, _, _)| *n == c.name) {
+                    diags.push(Diag::error("E0643", format!("load case `{}` is defined twice", c.name), c.span).fix("rename one, or merge their lines"));
+                    continue;
+                }
+                named.push((c.name.clone(), c.span, lines.iter().collect()));
+            }
+        }
+    }
+    if shared.is_empty() && named.is_empty() {
+        return (Vec::new(), diags);
+    }
+    let mut r = Resolver { ev, meshes: HashMap::new() };
+    // Each line once: a shared line is in every case, but reported once.
+    let mut resolved: HashMap<(u32, u32), Option<Resolved>> = HashMap::new();
+    let mut all: Vec<&LoadLine> = shared.clone();
+    for (_, _, ls) in &named {
+        all.extend(ls.iter().copied());
+    }
+    for l in &all {
+        let k = (l.span.start, l.span.end);
+        if resolved.contains_key(&k) {
+            continue;
+        }
+        let res = match resolve_line(&mut r, l) {
+            Ok(x) => Some(x),
+            Err(d) => {
+                diags.extend(d);
+                None
+            }
+        };
+        resolved.insert(k, res);
+    }
+    // Top-level supports and gravity hold in every case; top-level loads are the case `main`.
+    let common: Vec<&LoadLine> = shared.iter().copied().filter(|l| matches!(l.kind.name.as_str(), "fixed" | "gravity")).collect();
+    let mut cases: Vec<(String, Vec<&LoadLine>)> = Vec::new();
+    if named.is_empty() || shared.len() > common.len() {
+        cases.push(("main".to_string(), shared.clone()));
+    }
+    cases.extend(named.iter().map(|(n, _, ls)| (n.clone(), common.iter().copied().chain(ls.iter().copied()).collect())));
+    let mut out = Vec::new();
+    for (name, lines) in cases {
+        let mut case = LoadCase { name: name.clone(), loads: Vec::new(), supports: Vec::new(), gravity: None };
+        for l in lines {
+            match resolved.get(&(l.span.start, l.span.end)).cloned().flatten() {
+                Some(Resolved::Load(x)) => case.loads.push(x),
+                Some(Resolved::Supports(s)) => case.supports.extend(s),
+                Some(Resolved::Gravity(g)) => case.gravity = Some(g),
+                None => {}
+            }
+        }
+        // Nothing holds the parts: a solver has nothing to push against.
+        if case.supports.is_empty() && (!case.loads.is_empty() || case.gravity.is_some()) {
+            let span = named.iter().find(|(n, _, _)| *n == name).map(|x| x.1).or_else(|| shared.first().map(|l| l.span)).unwrap_or_default();
+            let parts: Vec<String> = {
+                let mut v: Vec<String> = case.loads.iter().map(|l| l.part.clone()).collect();
+                v.dedup();
+                v
+            };
+            let on = parts.first().cloned().unwrap_or_else(|| "part".into());
+            diags.push(
+                Diag::warning("W0640", format!("load case `{name}` has loads but nothing holding the parts still, so deflection and stress cannot be worked out"), span)
+                    .fix(format!("add the faces it is held by: `fixed {on}.<feature>.<face>` (where it is screwed, clamped or stands)")),
+            );
+        }
+        out.push(case);
+    }
+    (out, diags)
+}
+
+#[derive(Clone)]
+enum Resolved {
+    Load(Load),
+    Supports(Vec<Support>),
+    Gravity(Gravity),
+}
+
+fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
+    let kind = l.kind.name.as_str();
+    let clause = |k: &str| l.clauses.iter().find(|c| c.kw.name == k).and_then(|c| c.value.as_ref());
+    let text = {
+        let mut t = kind.to_string();
+        if let Some(v) = &l.value {
+            t += &format!(" {}", crate::expr::render(v));
+        }
+        for c in &l.clauses {
+            if let Some(v) = &c.value {
+                t += &format!(" {} {}", c.kw.name, crate::expr::render(v));
+            }
+        }
+        t
+    };
+    let err1 = |d: Option<Diag>| d.into_iter().collect::<Vec<_>>();
+    // Clauses a kind of line does not take.
+    let allowed: &[&str] = match kind {
+        "fixed" => &["on"],
+        "gravity" => &["toward"],
+        "pressure" => &["on", "at"],
+        "torque" => &["on", "at", "around"],
+        _ => &["on", "at", "toward"],
+    };
+    if let Some(c) = l.clauses.iter().find(|c| !allowed.contains(&c.kw.name.as_str())) {
+        return Err(vec![Diag::error("E0640", format!("`{kind}` does not take `{}`", c.kw.name), c.kw.span).fix(format!("`{kind}` takes {}", allowed.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")))]);
+    }
+    match kind {
+        "fixed" => {
+            let target = clause("on").expect("the parser gives `fixed` its faces");
+            let items: Vec<&Expr> = match &target.kind {
+                ExprKind::List(v) => v.iter().collect(),
+                _ => vec![target],
+            };
+            let mut out = Vec::new();
+            let mut errs = Vec::new();
+            for e in items {
+                match r.spot(e) {
+                    Ok(Spot::Faces(i, faces)) => out.push(Support { part: r.ev.parts[i].name.clone(), what: crate::expr::render(e), faces, span: e.span }),
+                    Ok(Spot::Point(..)) => errs.push(Diag::error("E0641", "`fixed` holds faces, not a point", e.span).fix("name the faces it is held by: `fixed wall.back`")),
+                    Err(d) => errs.extend(d),
+                }
+            }
+            if errs.is_empty() { Ok(Resolved::Supports(out)) } else { Err(errs) }
+        }
+        "gravity" => {
+            let mut g = 1.0;
+            if let Some(v) = &l.value {
+                match r.eval(v).map_err(err1)? {
+                    Value::Num(x, None) => g = x,
+                    Value::Num(x, Some(d)) if d.is_none() => g = x,
+                    Value::Num(x, Some(d)) if d == Dim::ACCELERATION => g = x / G_MM,
+                    other => return Err(vec![Diag::error("E0640", format!("`gravity` takes how many g, or an acceleration (m/s2), got {}", other.describe()), v.span).fix("write `gravity` for the parts' own weight, or `gravity 2` for twice it")]),
+                }
+            }
+            let dir = match clause("toward") {
+                None => -Vec3::Z,
+                Some(e) => {
+                    let v = r.eval(e).map_err(err1)?;
+                    direction(&v).ok_or_else(|| vec![Diag::error("E0642", format!("`toward` takes a direction like -z or {{x: 1, z: -1}}, got {}", v.describe()), e.span).fix("e.g. `gravity toward -y` for a part used on its side")])?
+                }
+            };
+            let mut parts = Vec::new();
+            for p in r.ev.parts.iter().filter(|p| !p.reference && p.body.is_some()) {
+                if let (Some((m, mat, _)), Some(mp)) = (crate::matprops::mass(p), p.mass_props()) {
+                    parts.push((p.name.clone(), m, mp.centroid, mat));
+                }
+            }
+            Ok(Resolved::Gravity(Gravity { accel: dir * (g * G_MM), parts, span: l.span }))
+        }
+        _ => {
+            let value = l.value.as_ref().expect("the parser gives a load its amount");
+            let v = r.eval(value).map_err(err1)?;
+            let (mag, is_mass) = magnitude(kind, &v).map_err(|m| vec![Diag::error("E0640", m, value.span).fix(match kind {
+                "pressure" => "e.g. `pressure 0.2 MPa on tank.inside`",
+                "torque" => "e.g. `torque 2 N*m on shaft.end around +z`",
+                _ => "e.g. `load 20 N at hook.tip toward -z`, or a weight: `load 2 kg on shelf.top`",
+            })])?;
+            let (target, spread) = match (clause("on"), clause("at")) {
+                (Some(e), None) => (e, true),
+                (None, Some(e)) => (e, false),
+                (Some(_), Some(e)) => return Err(vec![Diag::error("E0640", format!("`{kind}` acts `on` faces or `at` a point, not both"), e.span).fix("keep one")]),
+                (None, None) => {
+                    let ex = match kind {
+                        "pressure" => "pressure 0.2 MPa on tank.inside",
+                        "torque" => "torque 2 N*m on shaft.end around +z",
+                        _ => "load 20 N at hook.tip toward -z",
+                    };
+                    return Err(vec![Diag::error("E0640", format!("`{kind}` needs where it acts"), l.kind.span).fix(format!("e.g. `{ex}`"))]);
+                }
+            };
+            let spot = r.spot(target).map_err(err1)?;
+            let (part, point, faces) = match spot {
+                Spot::Faces(i, f) => {
+                    let at = f.nearest(f.centroid);
+                    (i, at, Some(f))
+                }
+                Spot::Point(i, p) => (i, p, None),
+            };
+            if kind == "pressure" && faces.is_none() {
+                return Err(vec![Diag::error("E0641", "a pressure acts on faces, not at a point", target.span).fix("name the faces it pushes on: `pressure 0.2 MPa on tank.inside`")]);
+            }
+            let axis_word = if kind == "torque" { "around" } else { "toward" };
+            let given = match clause(axis_word) {
+                None => None,
+                Some(e) => {
+                    let v = r.eval(e).map_err(err1)?;
+                    Some(direction(&v).ok_or_else(|| vec![Diag::error("E0642", format!("`{axis_word}` takes a direction like -z or {{x: 1, z: -1}}, got {}", v.describe()), e.span).fix(format!("e.g. `{axis_word} -z`"))])?)
+                }
+            };
+            let normal = faces.as_ref().map(|f| f.normal).filter(|n| n.length() > 0.5);
+            let direction = match (kind, given) {
+                (_, Some(d)) => d,
+                // A pressure pushes into the faces; its mean direction is for the digest.
+                ("pressure", None) => normal.map(|n| -n).unwrap_or(Vec3::ZERO),
+                // A weight hangs down.
+                ("load", None) if is_mass => -Vec3::Z,
+                // A force on faces pushes into them.
+                ("load", None) => match normal {
+                    Some(n) => -n,
+                    None => return Err(vec![Diag::error("E0642", "which way does it push?", target.span).fix("add `toward -z` (or another direction) after where it acts")]),
+                },
+                // A torque on a flat end turns about its normal.
+                (_, None) => match normal {
+                    Some(n) => n,
+                    None => return Err(vec![Diag::error("E0642", "about which axis?", target.span).fix("add `around +z` (or another axis)")]),
+                },
+            };
+            let kind = match kind {
+                "pressure" => LoadKind::Pressure,
+                "torque" => LoadKind::Torque,
+                _ => LoadKind::Force,
+            };
+            Ok(Resolved::Load(Load { kind, part: r.ev.parts[part].name.clone(), what: crate::expr::render(target), point, faces, spread, direction, magnitude: mag, text, span: l.span }))
+        }
+    }
+}
+
+/// The digest's `loads` block: each case, each load with where it acts and its total, each
+/// support, the self-weight, and what the loads add up to.
+pub(crate) fn digest_lines(m: &crate::Model) -> String {
+    if m.loads.is_empty() {
+        return String::new();
+    }
+    let p = |v: Vec3| crate::checks::pt(v);
+    let mut o = String::from("\nloads (for the simulations; not solved yet)\n");
+    for c in &m.loads {
+        let mut total = Vec3::ZERO;
+        let mut lines = Vec::new();
+        for l in &c.loads {
+            let on = match &l.faces {
+                Some(f) if l.spread => format!("over {} ({} mm², {} face{})", l.what, thousands(f.area), f.names.len(), if f.names.len() == 1 { "" } else { "s" }),
+                Some(_) => format!("at {} {}", l.what, p(l.point)),
+                None => format!("at {}", p(l.point)),
+            };
+            let what = match l.kind {
+                LoadKind::Force => {
+                    total = total + l.resultant();
+                    format!("force {} {on} toward {} on `{}`", show(l.magnitude, Dim::FORCE), dir_text(l.direction), l.part)
+                }
+                LoadKind::Pressure => {
+                    let r = l.resultant();
+                    total = total + r;
+                    format!("pressure {} {on} on `{}`, net {} toward {}", show(l.magnitude, Dim::PRESSURE), l.part, show(r.length(), Dim::FORCE), if r.length() > 1e-9 { dir_text(r.normalized()) } else { "nowhere (it balances)".into() })
+                }
+                LoadKind::Torque => format!("torque {} {on} around {} on `{}`", show(l.magnitude, Dim::TORQUE), dir_text(l.direction), l.part),
+            };
+            lines.push(what);
+        }
+        for s in &c.supports {
+            lines.push(format!("fixed {} on `{}` ({} mm², {} face{}, facing {})", s.what, s.part, thousands(s.faces.area), s.faces.names.len(), if s.faces.names.len() == 1 { "" } else { "s" }, if s.faces.normal.length() > 0.5 { dir_text(s.faces.normal) } else { "several ways".into() }));
+        }
+        if let Some(g) = &c.gravity {
+            let w: Vec<String> = g
+                .parts
+                .iter()
+                .map(|(n, mass, at, mat)| {
+                    total = total + g.accel * *mass;
+                    format!("`{n}` {} {mat} at {}", show(*mass, Dim::MASS), p(*at))
+                })
+                .collect();
+            lines.push(format!("self-weight toward {} ({} g): {}", dir_text(g.accel.normalized()), trim(g.accel.length() / G_MM), if w.is_empty() { "no made parts".into() } else { w.join(", ") }));
+        }
+        let sum = if total.length() > 1e-9 { format!("; the loads add up to {} toward {}", show(total.length(), Dim::FORCE), dir_text(total.normalized())) } else { String::new() };
+        o += &format!("  case {}: {} load{}, {} support{}{}\n", c.name, c.loads.len(), if c.loads.len() == 1 { "" } else { "s" }, c.supports.len(), if c.supports.len() == 1 { "" } else { "s" }, sum);
+        for l in lines {
+            o += &format!("    {l}\n");
+        }
+    }
+    o
+}
+
+fn thousands(v: f64) -> String {
+    crate::digest::thousands(v)
+}

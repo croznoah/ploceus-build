@@ -533,6 +533,16 @@ fn rename_file(f: &mut File, map: &HashMap<String, String>) {
                 }
                 rename_clauses(clauses, map);
             }
+            Item::Settings { fields, .. } => {
+                for (_, e) in fields {
+                    rename_expr(e, map);
+                }
+            }
+            Item::Loads { lines, .. } => {
+                for l in lines {
+                    rename_clauses(&mut l.clauses, map);
+                }
+            }
         }
     }
 }

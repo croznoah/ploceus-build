@@ -148,6 +148,8 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
     for n in &m.notes {
         o += &format!("note: {n}\n");
     }
+    o += &crate::loads::digest_lines(m);
+    o += &crate::variant::digest_lines(m, src);
     if !m.diags.is_empty() {
         o += "\nproblems\n";
         for d in m.diags.iter().filter(|d| d.severity == Severity::Error).chain(m.diags.iter().filter(|d| d.severity == Severity::Warning)) {

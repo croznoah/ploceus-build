@@ -7,7 +7,9 @@ use crate::lexer::{Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
 pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio"];
-const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "sketch", "assembly", "check", "require", "hardware"];
+const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "sketch", "assembly", "check", "require", "hardware", "printer", "variant", "load", "pressure", "torque", "fixed", "gravity", "loadcase"];
+/// Words after a load line's value: where it acts and which way.
+const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
 const UNBUILT: &[&str] = &["repeat", "align", "to", "joint", "nut"];
 
@@ -257,6 +259,12 @@ impl Parser {
                 if kw == "check" { Item::Check { expr, source, span } } else { Item::Require { expr, source, span } }
             }
             "hardware" => self.hardware()?,
+            "printer" | "variant" => self.settings()?,
+            "load" | "pressure" | "torque" | "fixed" | "gravity" => {
+                let line = self.load_line()?;
+                Item::Loads { case: None, span: line.span, lines: vec![line] }
+            }
+            "loadcase" => self.load_case()?,
             other => {
                 let mut d = Diag::error("E0103", format!("`{other}` does not start an item"), start);
                 if let Tok::Sym("=") = self.peek2() {
@@ -640,6 +648,187 @@ impl Parser {
         };
         let clauses = self.clauses()?;
         Ok(Item::Include { path, args, name, clauses, span: start.to(self.prev_span()) })
+    }
+
+    /// `printer { nozzle: 0.4 mm, layer: 0.2 mm }` or `variant small { width: 40 }`: `key: value`
+    /// pairs, separated by commas or line breaks.
+    fn settings(&mut self) -> PResult<Item> {
+        let kw = self.ident("printer or variant")?;
+        let start = kw.span;
+        let name = if kw.name == "variant" {
+            Some(self.ident("a variant name, like `variant small { width: 40 }`")?)
+        } else {
+            None
+        };
+        if !self.is_sym("{") {
+            let ex = if kw.name == "variant" { "`variant small { width: 40, wall: 2 }`" } else { "`printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`" };
+            return Err(self.unexpected("`{`").fix(format!("write {ex}")));
+        }
+        self.bump();
+        let outer = self.stmt_indent;
+        let mut fields: Vec<(Ident, Expr)> = Vec::new();
+        loop {
+            self.skip_newlines();
+            match &self.t[self.pos].tok {
+                Tok::Sym("}") => {
+                    self.pos += 1;
+                    break;
+                }
+                Tok::Eof => {
+                    self.stmt_indent = outer;
+                    return Err(Diag::error("E0105", format!("`{}` is not closed", kw.name), self.t[self.pos].span).fix("add `}` after the last value"));
+                }
+                _ => {}
+            }
+            let r = (|| {
+                let key = self.ident("a name, like `nozzle: 0.4 mm`")?;
+                if !self.eat_sym(":") {
+                    return Err(self.unexpected("`:` after the name").fix(format!("write `{}: <value>`", key.name)));
+                }
+                let value = self.expr()?;
+                if let Some((k, _)) = fields.iter().find(|(k, _)| k.name == key.name) {
+                    let _ = k;
+                    return Err(Diag::error("E0201", format!("`{}` is given twice", key.name), key.span).fix("keep one of them"));
+                }
+                fields.push((key, value));
+                // Commas between values, or one per line.
+                while self.eat_sym(",") {
+                    self.skip_newlines();
+                    if self.is_sym("}") {
+                        break;
+                    }
+                    let key = self.ident("a name, like `nozzle: 0.4 mm`")?;
+                    if !self.eat_sym(":") {
+                        return Err(self.unexpected("`:` after the name").fix(format!("write `{}: <value>`", key.name)));
+                    }
+                    let value = self.expr()?;
+                    if fields.iter().any(|(k, _)| k.name == key.name) {
+                        return Err(Diag::error("E0201", format!("`{}` is given twice", key.name), key.span).fix("keep one of them"));
+                    }
+                    fields.push((key, value));
+                }
+                if !self.at_line_end() && !self.is_sym("}") {
+                    let span = self.span();
+                    return Err(Diag::error("E0102", format!("unexpected {} after a value", describe(self.peek())), span).fix("separate values with commas or put one per line"));
+                }
+                Ok(())
+            })();
+            if let Err(d) = r {
+                self.diags.push(d);
+                self.recover();
+            }
+            // `{ a: 1, b: 2 }` on one line: the `}` follows the last value.
+            if self.is_sym("}") && !matches!(self.t[self.pos].tok, Tok::Newline { .. }) {
+                self.pos += 1;
+                break;
+            }
+        }
+        self.stmt_indent = outer;
+        Ok(Item::Settings { kind: kw, name, fields, span: start.to(self.prev_span()) })
+    }
+
+    /// One load or support line: `load 20 N at hook.tip toward -z`, `pressure 0.2 MPa on
+    /// tank.inside`, `torque 2 N*m on shaft.end around +z`, `fixed wall.back, wall.side(-x)`,
+    /// `gravity [toward -y]`.
+    fn load_line(&mut self) -> PResult<LoadLine> {
+        let kind = self.ident("load, pressure, torque, fixed or gravity")?;
+        let mut clauses = Vec::new();
+        let value = match kind.name.as_str() {
+            "fixed" => {
+                let at = self.span();
+                if self.at_line_end() {
+                    return Err(Diag::error("E0110", "`fixed` needs the faces that are held", at).fix("e.g. `fixed wall.back` or `fixed base.bottom, base.side(-x)`"));
+                }
+                let first = self.additive()?;
+                let mut items = vec![first];
+                while self.eat_sym(",") {
+                    items.push(self.additive()?);
+                }
+                let target = if items.len() == 1 {
+                    items.pop().unwrap()
+                } else {
+                    let span = items[0].span.to(items[items.len() - 1].span);
+                    Expr { kind: ExprKind::List(items), span }
+                };
+                clauses.push(Clause { kw: Ident { name: "on".into(), span: at }, value: Some(target) });
+                None
+            }
+            "gravity" if self.at_line_end() || matches!(self.peek(), Tok::Ident(w) if LOAD_WORDS.contains(&w.as_str())) || matches!(self.peek(), Tok::Str(_)) => None,
+            _ => {
+                if self.at_line_end() {
+                    let ex = match kind.name.as_str() {
+                        "pressure" => "pressure 0.2 MPa on tank.inside",
+                        "torque" => "torque 2 N*m on shaft.end around +z",
+                        "gravity" => "gravity, or gravity toward -y",
+                        _ => "load 20 N at hook.tip toward -z",
+                    };
+                    return Err(self.unexpected("how much").fix(format!("e.g. `{ex}`")));
+                }
+                Some(self.additive()?)
+            }
+        };
+        while let Tok::Ident(w) = self.peek().clone() {
+            if !LOAD_WORDS.contains(&w.as_str()) {
+                let span = self.span();
+                let d = Diag::error("E0110", format!("`{w}` does not go in a load line"), span);
+                return Err(match suggest(&w, LOAD_WORDS.iter().copied()) {
+                    Some(x) => d.fix(format!("did you mean `{x}`?")),
+                    None => d.fix("a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque)"),
+                });
+            }
+            let kw = self.ident("at, on, toward or around")?;
+            self.eat_sym(":");
+            if self.at_line_end() {
+                return Err(self.unexpected(&format!("a value after `{}`", kw.name)));
+            }
+            let value = self.additive()?;
+            clauses.push(Clause { kw, value: Some(value) });
+        }
+        let label = self.opt_str();
+        let span = kind.span.to(self.prev_span());
+        Ok(LoadLine { kind, value, clauses, label, span })
+    }
+
+    /// `loadcase hang { load 20 N at hook.tip toward -z \n fixed wall.back }`
+    fn load_case(&mut self) -> PResult<Item> {
+        let start = self.bump().span;
+        let name = self.ident("a load case name, like `loadcase hang { … }`")?;
+        self.expect_sym("{", "to start the load case")?;
+        let outer = self.stmt_indent;
+        let mut lines = Vec::new();
+        loop {
+            self.skip_newlines();
+            match &self.t[self.pos].tok {
+                Tok::Sym("}") => {
+                    self.pos += 1;
+                    break;
+                }
+                Tok::Eof => {
+                    self.stmt_indent = outer;
+                    return Err(Diag::error("E0105", "load case is not closed", self.t[self.pos].span).fix("add `}` after the last line"));
+                }
+                _ => {}
+            }
+            let r = (|| {
+                if !matches!(self.peek(), Tok::Ident(w) if matches!(w.as_str(), "load" | "pressure" | "torque" | "fixed" | "gravity")) {
+                    let found = describe(self.peek());
+                    let span = self.span();
+                    return Err(Diag::error("E0110", format!("a load case holds load lines, found {found}"), span).fix("each line is one of: load, pressure, torque, fixed, gravity"));
+                }
+                let l = self.load_line()?;
+                self.end_statement("this load line")?;
+                Ok(l)
+            })();
+            match r {
+                Ok(l) => lines.push(l),
+                Err(d) => {
+                    self.diags.push(d);
+                    self.recover();
+                }
+            }
+        }
+        self.stmt_indent = outer;
+        Ok(Item::Loads { case: Some(name), lines, span: start.to(self.prev_span()) })
     }
 
     fn hardware(&mut self) -> PResult<Item> {

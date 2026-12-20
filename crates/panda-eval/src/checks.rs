@@ -17,7 +17,9 @@ use panda_lang::ast::{Arg, Expr, ExprKind, File, Item};
 use panda_lang::diag::{Diag, Span};
 use panda_lang::units::{Dim, trim};
 
-/// Thinner than this does not print as a wall: two lines of a 0.4 mm nozzle.
+/// Thinner than this does not print as a wall: two lines of a 0.4 mm nozzle. (The checks read
+/// the design's printer: `printer::current().min_wall()`; this is its default.)
+#[allow(dead_code)]
 pub(crate) const MIN_WALL: f64 = 0.8;
 /// A thin patch smaller than this (mm²) is a detail, not a wall.
 const MIN_AREA: f64 = 0.5;
@@ -385,8 +387,11 @@ pub(crate) fn thin_walls(ev: &mut Ev, file: &File) {
         .filter(|p| !p.reference)
         .filter_map(|pm| Some((pm, pm.body.as_ref()?, spans.iter().find(|(n, _)| *n == pm.name)?.1)))
         .collect();
-    // Each part's walls on its own thread; reported in part order.
-    let found = panda_kernel::par::map(&todo, |(pm, b, _)| non_text_walls(pm, b, MIN_WALL));
+    // Each part's walls on its own thread; reported in part order. Two lines of the printer's
+    // nozzle (`printer { nozzle: … }`, 0.4 mm when none is given).
+    let printer = crate::printer::current();
+    let min_wall = printer.min_wall();
+    let found = panda_kernel::par::map(&todo, |(pm, b, _)| non_text_walls(pm, b, min_wall));
     for (&(pm, b, span), ws) in todo.iter().zip(found) {
         for w in ws.iter().take(3) {
             let (fa, fb) = (&b.faces[w.faces.0.ix()].tag, &b.faces[w.faces.1.ix()].tag);
@@ -395,16 +400,18 @@ pub(crate) fn thin_walls(ev: &mut Ev, file: &File) {
                 Diag::warning(
                     "W0530",
                     format!(
-                        "`{}` has a wall {} mm thick {between} near {} ({} mm² of it under {} mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all",
+                        "`{}` has a wall {} mm thick {between} near {} ({} mm² of it under {} mm): thinner than two lines of a {} mm nozzle{}, it prints weak, with gaps, or not at all",
                         pm.name,
                         trim((w.thick * 100.0).round() / 100.0),
                         pt(w.at),
                         trim(w.area.round().max(1.0)),
-                        trim(MIN_WALL)
+                        trim(min_wall),
+                        trim(printer.nozzle),
+                        if printer.given.contains(&"nozzle") { "" } else { " (assumed: no `printer { nozzle: … }`)" }
                     ),
                     span,
                 )
-                .fix("make it 1.2 mm or more (three lines), or solid if it need not be a wall"),
+                .fix(format!("make it {} mm or more (three lines), or solid if it need not be a wall", trim(printer.sturdy_wall()))),
             );
         }
     }
@@ -510,9 +517,20 @@ pub(crate) fn screwed(ev: &Ev, i: usize, j: usize) -> bool {
 // ---------------------------------------------------------------------------------------
 // Measures for `check`
 
-pub(crate) const MEASURES: &[&str] = &["visible", "min_wall", "volume", "width", "depth", "height", "bottom", "top", "gap", "tip_angle", "water_held", "moves"];
+pub(crate) const MEASURES: &[&str] = &["visible", "min_wall", "volume", "width", "depth", "height", "bottom", "top", "gap", "tip_angle", "water_held", "moves", "mass"];
 
 impl Ev {
+    /// The material a `mass` check weighed, for its detail.
+    pub(crate) fn measure_mass_note(&self, args: &[Arg]) -> String {
+        let Some(first) = args.iter().find(|a| a.name.is_none()) else { return String::new() };
+        let Ok((pm, _)) = self.measure_target(&first.value) else { return String::new() };
+        match crate::matprops::mass(pm) {
+            Some((_, name, true)) => format!(" ({name} assumed: name the material, `part {} material PETG`, or give `printer {{ material: … }}`; solid, as modelled)", pm.name),
+            Some((_, name, false)) => format!(" ({name}, solid as modelled)"),
+            None => String::new(),
+        }
+    }
+
     /// Where the water stands, for the detail of a `water_held` check.
     pub(crate) fn measure_pools(&self, args: &[Arg]) -> String {
         let Some(first) = args.iter().find(|a| a.name.is_none()) else { return String::new() };
@@ -626,6 +644,15 @@ impl Ev {
             None => body().and_then(|b| b.bounds().ok_or_else(|| format!("`{}` is empty", pm.name))),
         };
         match name {
+            // Solid volume times the density of its material (its own, else the printer's).
+            "mass" => {
+                if let Some(f) = &feat {
+                    return Err(format!("`mass` weighs a whole part: write `mass({})`, not `mass({}.{f})`", pm.name, pm.name));
+                }
+                body()?;
+                let (m, _, _) = crate::matprops::mass(pm).ok_or_else(|| format!("`{}` is made of `{}`, whose density Panda does not know: give a material it knows (PLA, PETG, ABS, …)", pm.name, pm.material.clone().unwrap_or_default()))?;
+                Ok((m, Dim::MASS))
+            }
             "volume" => match feat {
                 None => Ok((body().map(|_| pm.mass_props().unwrap_or_default().volume)?, Dim::VOLUME)),
                 Some(f) => {
@@ -1146,7 +1173,7 @@ impl Ev {
         let force = match named("load") {
             None => 0.0,
             Some(a) => match ev(&a.value)? {
-                Value::Num(x, d) if d.is_none() || d == Some(Dim::FORCE) => x,
+                Value::Num(x, d) if panda_lang::units::as_force(x, d).is_some() => panda_lang::units::as_force(x, d).unwrap_or(x),
                 v => return Err(format!("`load:` takes a force like 50 N, or a weight like 5 kg, got {}", v.describe())),
             },
         };

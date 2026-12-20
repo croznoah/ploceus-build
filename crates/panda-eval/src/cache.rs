@@ -150,6 +150,8 @@ fn common(src: &str, base: u32, file: &File, dir: Option<&std::path::Path>) -> O
             // Parts are known by name before any is built (a part may name a later one).
             Item::Part(p) => common.write(p.name.name.as_bytes()),
             Item::Component(_) | Item::Sketch { .. } => common.write(text(it).as_bytes()),
+            // The printer: lettering is checked against its nozzle and layer as it is built.
+            Item::Settings { kind, .. } if kind.name == "printer" => common.write(text(it).as_bytes()),
             Item::Use { path, .. } => {
                 common.write(text(it).as_bytes());
                 let p = dir.map(|d| d.join(path)).unwrap_or_else(|| path.into());

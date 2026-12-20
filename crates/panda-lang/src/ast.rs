@@ -34,6 +34,27 @@ pub enum Item {
     /// `sketch name { a = point(0, 0) … horizontal(a, b) … outline(a, b, c) }`: points
     /// placed by constraints, solved into an outline.
     Sketch { name: Ident, lines: Vec<(Option<Ident>, Expr)>, span: Span },
+    /// Named values in braces: `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256,
+    /// 256), material: PETG }` (`kind` printer, no name) and `variant small { width: 40 }`
+    /// (`kind` variant, named).
+    Settings { kind: Ident, name: Option<Ident>, fields: Vec<(Ident, Expr)>, span: Span },
+    /// Loads and supports for the simulations: one line at the top level (in every load case),
+    /// or the lines of `loadcase name { … }`.
+    Loads { case: Option<Ident>, lines: Vec<LoadLine>, span: Span },
+}
+
+/// `load 20 N at hook.tip toward -z`, `pressure 0.2 MPa on tank.inside`, `torque 2 N*m on
+/// shaft.end around +z`, `fixed wall.back`, `gravity`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LoadLine {
+    /// load, pressure, torque, fixed or gravity.
+    pub kind: Ident,
+    /// How much (none for `fixed` and plain `gravity`).
+    pub value: Option<Expr>,
+    /// `at`, `on`, `toward`, `around`; `fixed a, b` is `on [a, b]`.
+    pub clauses: Vec<Clause>,
+    pub label: Option<String>,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -183,7 +204,9 @@ impl Item {
             | Item::Hardware { span, .. }
             | Item::Use { span, .. }
             | Item::Include { span, .. }
-            | Item::Sketch { span, .. } => *span,
+            | Item::Sketch { span, .. }
+            | Item::Settings { span, .. }
+            | Item::Loads { span, .. } => *span,
             Item::Param(p) => p.span,
             Item::Part(p) => p.span,
             Item::Component(c) => c.span,
