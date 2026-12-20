@@ -92,3 +92,36 @@ fn a_round_along_gear_teeth_points_to_the_gear_chamfer_and_that_builds() {
     let m = panda_eval::evaluate(fixed);
     assert_eq!(m.errors(), 0, "{}", panda_eval::digest(&m, fixed, "t.panda"));
 }
+
+#[test]
+fn fine_gears_are_offered_a_chamfer_they_take() {
+    // Module 1 takes at most 0.3 mm: W0755 offers that, not the usual 0.4 (which E0680 refuses).
+    let src = "printer { nozzle: 0.4 mm, layer: 0.2 mm, material: PLA }\npart a {\n  g = gear(teeth: 12, module: 1, h: 4)\n}\npart b {\n  g = gear(teeth: 24, module: 1, h: 4) at {x: 18, y: 0, z: 0} spin -7.5\n}\n";
+    let m = evaluate(src);
+    let w: Vec<_> = m.diags.iter().filter(|d| d.code == "W0755").collect();
+    assert!(!w.is_empty(), "{}", digest(&m, src, "t.panda"));
+    let fix = w[0].fix.clone().unwrap();
+    let arg = fix.split('`').nth(1).unwrap().to_string();
+    assert_eq!(arg, "chamfer: 0.3", "{fix}");
+    let fixed = src.replace("h: 4)", &format!("h: 4, {arg})"));
+    let m = evaluate(&fixed);
+    assert_eq!(m.errors(), 0, "{}", digest(&m, &fixed, "t.panda"));
+    assert!(!codes(&m).contains(&"W0755"), "{}", digest(&m, &fixed, "t.panda"));
+}
+
+#[test]
+fn a_gear_chamfered_edge_by_edge_after_its_bore_points_to_the_gear_chamfer() {
+    // The bore's rim on the bottom face is not picked, so the outline bevel does not take it;
+    // the refusal offers the gear's own chamfer, which builds with the bore.
+    let src = "part pinion {\n  g = gear(teeth: 15, module: 1.5, h: 6)\n  bore = cut hole(d: 5) on g.top through\n  ch = chamfer edges(g.bottom, g) 0.4\n}\n";
+    let m = evaluate(src);
+    let d = m.diags.iter().find(|d| d.code == "E0904").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.panda")));
+    let fix = d.fix.as_deref().unwrap();
+    assert!(fix.contains("add `chamfer: 0.4` to `g = gear(…)` and leave out this line"), "{fix}");
+    let fixed = src.replace("h: 6)", "h: 6, chamfer: 0.4)").replace("  ch = chamfer edges(g.bottom, g) 0.4\n", "");
+    let m = evaluate(&fixed);
+    assert_eq!(m.errors(), 0, "{}", digest(&m, &fixed, "t.panda"));
+    assert!(m.parts[0].features[0].summary.contains("bottom chamfered 0.4"));
+    let v = panda_kernel::validate(m.parts[0].body.as_ref().unwrap());
+    assert!(v.problems.is_empty(), "{:?}", v.problems);
+}

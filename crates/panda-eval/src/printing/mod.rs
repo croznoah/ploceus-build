@@ -687,7 +687,7 @@ fn elephant_foot(ev: &Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], spa
                 // than edge by edge round every tooth.
                 let gear = pm.features.iter().find(|f| f.name == feature && (f.summary.starts_with("gear ") || f.summary.starts_with("helical gear ")) && !f.summary.contains("bottom chamfered"));
                 let fix = match gear {
-                    Some(_) => format!("chamfer the gear's bottom outline: add `chamfer: {}` to `{feature} = gear(…)`", trim(size)),
+                    Some(g) => format!("chamfer the gear's bottom outline: add `chamfer: {}` to `{feature} = gear(…)`", trim(crate::gear_chamfer::fitting(g, size))),
                     None => format!("chamfer the bottom edge: `foot = chamfer edges({name}, {feature}) {}` as the part's last line", trim(size)),
                 };
                 out.push(
