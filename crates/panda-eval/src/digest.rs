@@ -142,16 +142,17 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
                 None => "skip",
             };
             let detail = if c.detail.is_empty() { String::new() } else { format!("  ({})", c.detail) };
-            o += &format!("  {mark}  {}{detail}\n", c.text);
+            o += &format!("  {mark}  {}{detail}  [{}]\n", c.text, crate::finding::check_code(&c.text));
         }
     }
     for n in &m.notes {
-        o += &format!("note: {n}\n");
+        o += &format!("note[{}] {n}\n", crate::finding::note_code(n));
     }
     if !m.diags.is_empty() {
         o += "\nproblems\n";
         for d in m.diags.iter().filter(|d| d.severity == Severity::Error).chain(m.diags.iter().filter(|d| d.severity == Severity::Warning)) {
             o += &m.render(d, src, file);
+            o += &crate::recover::downstream_line(m, d);
         }
     }
     o
@@ -268,4 +269,13 @@ pub fn json(m: &Model) -> String {
         checks.join(","),
         diags.join(",")
     )
+}
+
+/// [`json`] with every result in the one finding shape as well (`"findings"`: code, level,
+/// part, feature, face, file, line, col, at, message, fix), located in `src` (the design's file,
+/// called `file`).
+pub fn json_with(m: &Model, src: &str, file: &str) -> String {
+    let base = json(m);
+    let body = base.trim_end().strip_suffix('}').unwrap_or(&base);
+    format!("{body},\"findings\":{}}}\n", crate::finding::json(&crate::finding::findings(m, src, file)))
 }

@@ -1,0 +1,272 @@
+//! The digest's size budget. A big design's digest (many parts, long notes, many warnings)
+//! costs the agent tokens on every build; past the budget the digest is summarised, part by
+//! part, and says what it left out and how to ask for it (`--detail <part|part.feature|code|notes|all>`).
+//!
+//! What is never shortened: the first lines (counts, failed checks, partial builds), each part's
+//! size line, the checks, and every error. What is shortened, in this order, until it fits: the
+//! feature tables of parts with nothing wrong, long notes, the source excerpts of warnings, the
+//! remaining feature tables (lines that failed or were skipped stay), then warnings past the
+//! first few (their first line stays). Anything named with `detail` stays whole.
+//!
+//! It works on the digest's text, block by block, so whatever the digest gains later is kept
+//! (unknown lines are never dropped).
+
+use crate::Model;
+
+/// The default budget, in characters (about 2,000 tokens).
+pub const DEFAULT_BUDGET: usize = 8000;
+
+#[derive(Clone, Debug)]
+pub struct DigestOpts {
+    /// Characters the digest may take before it is summarised (0: no limit).
+    pub budget: usize,
+    /// What to keep whole: part names, `part.feature`, codes (`W0530`), `notes`, or `all`.
+    pub detail: Vec<String>,
+}
+
+impl Default for DigestOpts {
+    fn default() -> Self {
+        DigestOpts { budget: DEFAULT_BUDGET, detail: Vec::new() }
+    }
+}
+
+/// The digest, summarised to fit `opts.budget` (see the module notes).
+pub fn digest_with(m: &Model, src: &str, file: &str, opts: &DigestOpts) -> String {
+    summarise(&crate::digest(m, src, file), opts)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Kind {
+    Head,
+    /// A part: its name.
+    Part(String),
+    Checks,
+    Note,
+    ProblemsHead,
+    /// A problem: its level (`error`/`warning`), code and path.
+    Problem(String, String, String),
+    Other,
+}
+
+#[derive(Clone, Debug)]
+struct Block {
+    kind: Kind,
+    lines: Vec<String>,
+    /// Shortened text, when shortened.
+    short: Option<Vec<String>>,
+}
+
+impl Block {
+    fn text(&self) -> usize {
+        self.short.as_ref().unwrap_or(&self.lines).iter().map(|l| l.chars().count() + 1).sum()
+    }
+}
+
+fn blocks(text: &str) -> Vec<Block> {
+    let mut out: Vec<Block> = Vec::new();
+    let mut in_head = true;
+    let mut in_problems = false;
+    for line in text.lines() {
+        let l = line.to_string();
+        let push = |out: &mut Vec<Block>, kind: Kind| out.push(Block { kind, lines: vec![l.clone()], short: None });
+        if in_head && !line.is_empty() && !line.starts_with("part ") {
+            push(&mut out, Kind::Head);
+            continue;
+        }
+        in_head = false;
+        if line.starts_with("part ") {
+            let name: String = line[5..].chars().take_while(|c| !matches!(c, ' ' | ':' | '(')).collect();
+            push(&mut out, Kind::Part(name));
+        } else if line == "checks" {
+            push(&mut out, Kind::Checks);
+        } else if line == "problems" {
+            in_problems = true;
+            push(&mut out, Kind::ProblemsHead);
+        } else if line.starts_with("note[") || line.starts_with("note: ") {
+            push(&mut out, Kind::Note);
+        } else if in_problems && (line.starts_with("error[") || line.starts_with("warning[")) {
+            let level = line.split('[').next().unwrap_or("").to_string();
+            let code: String = line[level.len() + 1..].chars().take_while(|c| *c != ']').collect();
+            let rest = &line[level.len() + code.len() + 2..];
+            let path = rest.trim_start().split_once(": ").map(|(p, _)| p).filter(|p| !p.contains(' ')).unwrap_or("").to_string();
+            push(&mut out, Kind::Problem(level, code, path));
+        } else if line.starts_with(' ') && !out.is_empty() && matches!(out.last().unwrap().kind, Kind::Part(_) | Kind::Checks | Kind::Problem(..) | Kind::Head) {
+            out.last_mut().unwrap().lines.push(l);
+        } else {
+            push(&mut out, Kind::Other);
+        }
+    }
+    out
+}
+
+/// Does a `detail` term name this block?
+fn named(b: &Block, terms: &[String]) -> bool {
+    terms.iter().any(|t| match &b.kind {
+        Kind::Part(p) => t == p || t.starts_with(&format!("{p}.")),
+        Kind::Problem(_, code, path) => t == code || (!path.is_empty() && (path == t || path.starts_with(&format!("{t}.")) || t.starts_with(&format!("{path}.")))),
+        Kind::Note => t == "notes" || b.lines[0].contains(&format!("[{t}]")) || b.lines[0].contains(&format!("`{t}`")) || b.lines[0].contains(&format!("`{t}.")),
+        _ => false,
+    })
+}
+
+/// Parts something is wrong with: an error or warning on them, a failed check naming them, or a
+/// feature line that failed or was skipped.
+fn troubled(bs: &[Block]) -> Vec<String> {
+    let mut out = Vec::new();
+    for b in bs {
+        match &b.kind {
+            Kind::Problem(_, _, path) if !path.is_empty() => out.push(path.split('.').next().unwrap_or(path).to_string()),
+            Kind::Part(p) if b.lines.iter().any(|l| l.contains("FAILED") || l.contains("skipped:") || l.contains("not built yet")) => out.push(p.clone()),
+            Kind::Checks => {
+                for l in b.lines.iter().filter(|l| l.trim_start().starts_with("FAIL")) {
+                    let args = l.split_once('(').map(|x| x.1).unwrap_or("");
+                    out.extend(args.split([',', ')']).map(|a| a.trim().split('.').next().unwrap_or("").to_string()).filter(|a| !a.is_empty()));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn total(bs: &[Block]) -> usize {
+    bs.iter().map(Block::text).sum()
+}
+
+/// Cut a line to about `n` characters at a word, ending with a pointer to the rest.
+fn cut(line: &str, n: usize, ask: &str) -> String {
+    if line.chars().count() <= n + 20 {
+        return line.to_string();
+    }
+    let mut end = line.char_indices().nth(n).map_or(line.len(), |(i, _)| i);
+    if let Some(sp) = line[..end].rfind(' ') {
+        end = sp;
+    }
+    format!("{} … [more: --detail {ask}]", &line[..end])
+}
+
+/// The digest text summarised to fit `opts.budget`.
+pub fn summarise(text: &str, opts: &DigestOpts) -> String {
+    let full = text.chars().count();
+    if opts.budget == 0 || full <= opts.budget || opts.detail.iter().any(|d| d == "all") {
+        return text.to_string();
+    }
+    let terms = &opts.detail;
+    let mut bs = blocks(text);
+    let bad = troubled(&bs);
+    let mut did: Vec<&str> = Vec::new();
+    let fits = |bs: &[Block]| total(bs) + 400 <= opts.budget;
+
+    // Feature tables of parts with nothing wrong, the longest first: reference parts (bought
+    // things, stand-ins) before the parts being made.
+    let collapse = |bs: &mut Vec<Block>, did: &mut Vec<&str>, reference: bool| {
+        let mut order: Vec<usize> = (0..bs.len())
+            .filter(|&i| matches!(&bs[i].kind, Kind::Part(p) if !bad.contains(p)) && bs[i].short.is_none() && bs[i].lines.len() > 1 && !named(&bs[i], terms) && bs[i].lines[0].contains("(reference") == reference)
+            .collect();
+        order.sort_by_key(|&i| std::cmp::Reverse(bs[i].lines.len()));
+        for i in order {
+            if fits(bs) {
+                break;
+            }
+            let Kind::Part(p) = &bs[i].kind else { continue };
+            let n = bs[i].lines.len() - 1;
+            bs[i].short = Some(vec![bs[i].lines[0].clone(), format!("  ({n} feature{} built; --detail {p} lists them)", if n == 1 { "" } else { "s" })]);
+            if !did.contains(&"feature tables") {
+                did.push("feature tables");
+            }
+        }
+    };
+    // 1. Reference parts' feature tables.
+    collapse(&mut bs, &mut did, true);
+    // 2. Long notes, longest first.
+    if !fits(&bs) {
+        let mut notes: Vec<usize> = (0..bs.len()).filter(|&i| bs[i].kind == Kind::Note && !named(&bs[i], terms) && bs[i].lines[0].len() > 220).collect();
+        notes.sort_by_key(|&i| std::cmp::Reverse(bs[i].lines[0].len()));
+        for i in notes {
+            if fits(&bs) {
+                break;
+            }
+            let code: String = bs[i].lines[0].split_once('[').map(|x| x.1.chars().take_while(|c| *c != ']').collect()).unwrap_or_else(|| "notes".into());
+            bs[i].short = Some(vec![cut(&bs[i].lines[0], 160, &code)]);
+            if !did.contains(&"long notes") {
+                did.push("long notes");
+            }
+        }
+    }
+    // 3. Made parts' feature tables (parts with nothing wrong).
+    if !fits(&bs) {
+        collapse(&mut bs, &mut did, false);
+    }
+    // 4. The source excerpts of warnings (the line and its caret): the location and fix stay.
+    if !fits(&bs) {
+        for i in 0..bs.len() {
+            if fits(&bs) {
+                break;
+            }
+            let b = &mut bs[i];
+            if !matches!(&b.kind, Kind::Problem(l, ..) if l == "warning") || named(b, terms) {
+                continue;
+            }
+            let kept: Vec<String> = b.lines.iter().filter(|l| !l.starts_with("   |")).cloned().collect();
+            if kept.len() < b.lines.len() {
+                b.short = Some(kept);
+                if !did.contains(&"warning excerpts") {
+                    did.push("warning excerpts");
+                }
+            }
+        }
+    }
+    // 5. The rest of the feature tables: lines that failed or were skipped stay.
+    if !fits(&bs) {
+        for i in 0..bs.len() {
+            if fits(&bs) {
+                break;
+            }
+            let Kind::Part(p) = bs[i].kind.clone() else { continue };
+            if bs[i].short.is_some() || named(&bs[i], terms) || bs[i].lines.len() < 3 {
+                continue;
+            }
+            let keep: Vec<String> = bs[i].lines[1..].iter().filter(|l| l.contains("FAILED") || l.contains("skipped:") || l.contains("not built yet")).cloned().collect();
+            let n = bs[i].lines.len() - 1 - keep.len();
+            let mut short = vec![bs[i].lines[0].clone()];
+            short.extend(keep);
+            short.push(format!("  ({n} more feature{} built; --detail {p} lists them)", if n == 1 { "" } else { "s" }));
+            bs[i].short = Some(short);
+            if !did.contains(&"feature tables") {
+                did.push("feature tables");
+            }
+        }
+    }
+    // 6. Warnings past the first eight: their first line.
+    if !fits(&bs) {
+        let mut k = 0;
+        for b in bs.iter_mut().filter(|b| matches!(&b.kind, Kind::Problem(l, ..) if l == "warning")) {
+            k += 1;
+            if k <= 8 || named(b, terms) {
+                continue;
+            }
+            let Kind::Problem(_, code, path) = &b.kind else { continue };
+            let ask = if path.is_empty() { code.clone() } else { path.clone() };
+            b.short = Some(vec![cut(&b.lines[0], 180, &ask)]);
+            if !did.contains(&"later warnings") {
+                did.push("later warnings");
+            }
+        }
+    }
+    let mut o = String::new();
+    for b in &bs {
+        for l in b.short.as_ref().unwrap_or(&b.lines) {
+            o += l;
+            o.push('\n');
+        }
+    }
+    if !did.is_empty() {
+        o += &format!(
+            "summarised: the full digest is {} characters, over the budget of {}; shortened: {}. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)\n",
+            full,
+            opts.budget,
+            did.join(", ")
+        );
+    }
+    o
+}

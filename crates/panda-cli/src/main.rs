@@ -17,6 +17,7 @@ mod design;
 mod drawing;
 mod export;
 mod font;
+mod history;
 mod mcp;
 mod probe;
 mod split;
@@ -59,6 +60,27 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
         args[0] = "render".into();
         args.insert(2, out);
     }
+    // `--detail <part|part.feature|code|notes|all>` (repeatable, or comma separated) and
+    // `--budget <chars>`: how much of the digest to show (see `panda_eval::budget`).
+    let mut digest_opts = panda_eval::DigestOpts::default();
+    while let Some(i) = args.iter().position(|a| a == "--detail" || a == "--budget") {
+        let flag = args.remove(i);
+        let Some(v) = (i < args.len()).then(|| args.remove(i)) else {
+            let _ = writeln!(ew, "{flag} needs a value");
+            return ExitCode::from(2);
+        };
+        if flag == "--detail" {
+            digest_opts.detail.extend(v.split(',').map(|d| d.trim().to_string()).filter(|d| !d.is_empty()));
+        } else {
+            match v.parse::<usize>() {
+                Ok(n) => digest_opts.budget = n,
+                Err(_) => {
+                    let _ = writeln!(ew, "--budget takes a number of characters (0: no limit)");
+                    return ExitCode::from(2);
+                }
+            }
+        }
+    }
     if args.first().is_some_and(|a| a == "inspect" || a == "verify") {
         if args[0] == "verify" { args.push("--strict".into()); }
         args[0] = "build".into();
@@ -66,9 +88,13 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
     if args.first().is_some_and(|a|a=="render") && args.iter().any(|a|a=="--studio"){
         args.extend(["--style".into(),"studio".into()]);
     }
-    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|cli]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
+    let usage = "usage: panda build <file.panda> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--with-reference] [--allow-partial] [--json]\n       panda build <file.panda> --look [out.png] [render options]\n       panda check <file.panda>\n       panda probe <file.panda> x,y,z [x,y,z ...]\n       panda render <file.panda> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       panda drawing <file.panda> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       panda docs [syntax|std|assembly|checks|cli|codes]\n       panda inspire <keywords> out.png\n       panda compare out.png a.panda b.panda [c.panda]\n       panda split <design.panda> [--dry-run]\n       panda search <keywords>\n       panda inspect|verify <file.panda> [--json] [--set name=value]\n       panda sweep <file.panda> --param name=start:end:step\n       panda optimize <file.panda> --vary name,... --minimize volume [--require checks]\n       panda mcp";
     if args.first().is_some_and(|a| a == "docs") {
         let topic = args.get(1).map(String::as_str).unwrap_or("all");
+        if topic == "codes" || topic == "code" {
+            let _ = write!(o, "{}", panda_eval::codes::listing());
+            return ExitCode::SUCCESS;
+        }
         let _ = write!(o, "{}", docs_text(topic));
         return ExitCode::SUCCESS;
     }
@@ -155,11 +181,14 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
             ExitCode::SUCCESS
         }
         "build" => {
-            let model = panda_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
+            let mut model = panda_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
+            if !args.iter().any(|a| a == "--set") {
+                history::after_build(path, &src, &mut model);
+            }
             if args.iter().any(|a| a == "--json") {
-                let _ = write!(o, "{}", panda_eval::json(&model));
+                let _ = write!(o, "{}", panda_eval::json_with(&model, &src, &name));
             } else {
-                let _ = write!(o, "{}", panda_eval::digest(&model, &src, &name));
+                let _ = write!(o, "{}", panda_eval::digest_with(&model, &src, &name, &digest_opts));
             }
             if args.iter().any(|a| a=="--strict") && !explore::valid(&model) {
                 return ExitCode::FAILURE;
@@ -218,8 +247,11 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                 }
             }
             jobs.push(&args[start..]);
-            let model = panda_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
-            let _ = write!(o, "{}", panda_eval::digest(&model, &src, &name));
+            let mut model = panda_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
+            if !args.iter().any(|a| a == "--set") {
+                history::after_build(path, &src, &mut model);
+            }
+            let _ = write!(o, "{}", panda_eval::digest_with(&model, &src, &name, &digest_opts));
             for jargs in jobs {
                 let Some(out) = jargs.first().filter(|a| !a.starts_with("--")) else {
                     let _ = writeln!(ew, "{usage}");
@@ -595,6 +627,7 @@ CHECKS & REQUIREMENTS
     const CLI: &str = "\
 CLI COMMANDS
   panda build <file.panda> [--look [out.png]] [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--json]
+               [--detail part|part.feature|code|notes|all] [--budget chars]  (a long digest is summarised; ask for detail)
   panda check <file.panda>
   panda render <file.panda> <out.png> [--style engineering|studio|silhouette]
                [--view iso|iso-back|front|back|left|right|top|bottom]  (comma-separated for up to 4)
@@ -607,7 +640,7 @@ CLI COMMANDS
   panda sweep <file.panda> --param name=start:end:step
   panda optimize <file.panda> --vary name,... --minimize volume [--require checks]
   panda inspire <keywords> out.png | panda search <keywords> | panda compare out.png a.panda b.panda
-  panda docs [syntax|std|assembly|checks|cli]
+  panda docs [syntax|std|assembly|checks|cli|codes]
 ";
     const ALL: &str = "";
     let _ = ALL;
@@ -618,7 +651,7 @@ CLI COMMANDS
         "checks" | "check" => CHECKS,
         "cli" => CLI,
         _ => concat!(
-            "PANDA QUICK REFERENCE (`panda docs syntax|std|assembly|checks|cli`)\n\n",
+            "PANDA QUICK REFERENCE (`panda docs syntax|std|assembly|checks|cli|codes`)\n\n",
             "SYNTAX\n  design name \"desc\"\n  param p = 2.4 in 1.6..5 @user\n  let x = 2 * p\n  part p [reference] [fixed] [material PETG] [color \"#e8823a\"] [print: flipped] [dropped] { feat = [add|cut] shape(...) [on face] [at pt|row|grid|circle|corners|around] [through [wall|<len>]] }\n  shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone, hex, slot, pocket, hole, port, gear, polygon(..., spline(...)), revolve, loft, sweep(prof, along: path(..., r:)), fillet, chamfer, shell\n  note: `on <face> at {x, y}` uses world coordinates on that face plane.\n\n",
             "STD LIBRARY\n  std.nema17([length:]), std.sg90(), std.mg90s(), std.bearing_608(), std.cell_18650(), std.fan_40x10(), std.fan_30x10(), std.socket_head_screw_m{2..5}(l), std.button_head_screw_m{3..5}(l), std.hex_nut_m{2..5}(), std.raspberry_pi_{4b,5,zero_2_w}(pcb_t), std.raspberry_pi_pico(), std.arduino_{uno_r3(pcb_t),nano()}\n\n",
             "ASSEMBLY & HARDWARE\n  assembly {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} range [0, 90]\n    cradle hinge +x at {x: 0, y: 0, z: 36} range [-45, 45] on pinion\n    wheel hinge +z at {x: 40.5, y: 0, z: 11} follows pinion ratio -0.5\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws   // or list: at [a.h1, b.h2], or M8 nut x1 at base.trap\n\n",

@@ -7,6 +7,11 @@
 #![allow(clippy::result_large_err)]
 
 mod checks;
+pub mod codes;
+pub mod finding;
+mod recover;
+mod refs;
+pub mod budget;
 mod joint;
 mod rigid;
 mod settle;
@@ -33,7 +38,9 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 pub use value::Value;
 
-pub use digest::{digest, json};
+pub use digest::{digest, json, json_with};
+pub use budget::{DigestOpts, digest_with};
+pub use recover::{chains, recover};
 pub use files::{SourceFile, Sources};
 pub use cache::last_built;
 
