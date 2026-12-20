@@ -92,7 +92,12 @@ fn snap(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
             None => p,
         });
     }
-    let fix = fix.map(|f| format!("{f} (`snap_hook(w: …, overlap: …, t: …, l: …)`)"));
+    // The line with the longer arm written out (strain goes as t·y / l², so l grows as the
+    // square root of how far over it is), rounded up to half a millimetre.
+    let fix = fix.map(|f| {
+        let l_new = (l * (r.strain / r.allowed_strain.max(1e-9)).sqrt().max(1.0) * 2.0).ceil() / 2.0;
+        format!("{f}; the longer arm: `{f_name} = add snap_hook(w: {}, overlap: {}, t: {}, l: {}) …` (keep its `on`, `at` and `toward`)", g(width), g(undercut), g(t), g(l_new), f_name = fr.name)
+    });
     Ok(Measured { value: r.strain, dim: Dim::NONE, detail, fix })
 }
 

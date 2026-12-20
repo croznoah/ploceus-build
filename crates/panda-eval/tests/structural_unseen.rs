@@ -240,3 +240,20 @@ fn a_part_too_thin_to_mesh_in_the_budget_is_refused_at_once() {
     assert_eq!(m.checks[0].pass, None, "{}", m.checks[0].detail);
     assert!(m.checks[0].detail.contains("tetrahedra") && m.checks[0].detail.contains("`fine: true`"), "{}", m.checks[0].detail);
 }
+
+#[test]
+fn a_snap_fix_writes_the_longer_arm_and_it_passes() {
+    let _g = one();
+    let src = "printer { material: PETG }\npart cover {\n  plate = box(70, 40, h: 2)\n  catch = add snap_hook(w: 6, overlap: 1) on plate.bottom at {x: 0, y: 16} toward +y\n}\ncheck snap_strain(cover.catch) <= 0.0075\n";
+    let m = evaluate(src);
+    let c = &m.checks[0];
+    assert_eq!(c.pass, Some(false), "{}", c.detail);
+    let fix = panda_eval::finding::from_check(c).fix.expect("a fix");
+    // `catch = add snap_hook(w: 6, overlap: 1, t: 1.6, l: 18) …`: its arguments go in the line.
+    let args = fix.split("snap_hook(").last().and_then(|r| r.split(')').next()).expect("a snap_hook line");
+    assert!(args.contains("l: "), "{fix}");
+    let fixed = src.replace("snap_hook(w: 6, overlap: 1)", &format!("snap_hook({args})"));
+    let m2 = evaluate(&fixed);
+    assert_eq!(m2.errors(), 0, "{}", rendered(&m2, &fixed));
+    assert_eq!(m2.checks[0].pass, Some(true), "{}", m2.checks[0].detail);
+}
