@@ -27,7 +27,10 @@ pub enum Extra {
     FaceOffset { face: Value, offset: f64 },
     /// `row(4, 20, from: posts.top + 3.5)`: a row whose first point lies `offset` out of a
     /// face's plane, running on away from it.
-    RowFrom { n: usize, pitch: f64, face: Value, offset: f64 },
+    RowFrom { n: usize, pitch: f64, face: Value, offset: f64, across: Vec<f64> },
+    /// `grid(3, 2, 10, 10) + {x: 5}`, `grid(…, center: {x: 10})`: points moved by `by` (part
+    /// coordinates), after their middle is put at the coordinates in `centre`.
+    Moved { points: Value, by: Vec3, centre: Vec<(String, f64)> },
     /// `law(1, 4, along: x)`: a size that follows position, the same for every feature that
     /// uses it.
     Law(Law),
@@ -37,7 +40,9 @@ impl Extra {
     pub fn describe(&self) -> String {
         match self {
             Extra::FaceOffset { face, offset } => format!("an offset of {} mm from {}", trim(*offset), face.describe()),
+            Extra::RowFrom { n, across, .. } if across.len() > 1 => format!("a grid of {} points measured from a face", n * across.len()),
             Extra::RowFrom { n, .. } => format!("a row of {n} points measured from a face"),
+            Extra::Moved { points, .. } => format!("{} moved", points.describe()),
             Extra::Law(l) => format!("a size law ({}..{} along {})", trim(l.lo), trim(l.hi), l.dir_name),
         }
     }
@@ -684,7 +689,7 @@ pub fn valid_point_name(n: &str) -> bool {
 /// runs across the placement face away from the `from` face's plane (the way the offset
 /// goes: out of the face for a positive offset, into it for a negative or zero one), centred
 /// across, its first point `offset` from that plane.
-pub(crate) fn row_from(n: usize, pitch: f64, from: &FacePlace, offset: f64, on: &Frame, s: Span) -> R<Vec<Vec3>> {
+pub(crate) fn row_from(n: usize, pitch: f64, from: &FacePlace, offset: f64, across: &[f64], on: &Frame, s: Span) -> R<Vec<Vec3>> {
     let nf = from.frame.z;
     let d = nf - on.z * nf.dot(on.z);
     if d.length() < 1e-6 {
@@ -698,5 +703,8 @@ pub(crate) fn row_from(n: usize, pitch: f64, from: &FacePlace, offset: f64, on: 
     let o = on.origin;
     let den = nf.dot(dir);
     let t0 = (offset - nf.dot(o - from.frame.origin)) / den;
-    Ok((0..n).map(|i| o + dir * (t0 + i as f64 * pitch)).collect())
+    // A grid: rows side by side across the way it runs, centred on the placement point.
+    let side = on.z.cross(dir);
+    let across: &[f64] = if across.is_empty() { &[0.0] } else { across };
+    Ok(across.iter().flat_map(|a| (0..n).map(move |i| o + dir * (t0 + i as f64 * pitch) + side * *a)).collect())
 }

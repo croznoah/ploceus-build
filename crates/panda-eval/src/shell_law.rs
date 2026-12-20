@@ -93,7 +93,7 @@ pub(crate) fn shell(ev: &mut Ev, pm: &mut PartModel, name: &str, faces: &Expr, (
     let mp = mass_props(&new_body);
     pm.last_volume = Some(mp.volume);
     pm.body = Some(new_body);
-    pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: fs, centroid: mp.centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z) }] });
+    pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: fs, centroid: mp.centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }] });
     let what: Vec<String> = sels.iter().map(FaceSel::show).collect();
     let law_text = format!("{}..{} along {dir_name}", trim(t0), trim(t1));
     Ok(if what.is_empty() { format!("shell {law_text} closed") } else { format!("shell {law_text} open {}", what.join(", ")) })

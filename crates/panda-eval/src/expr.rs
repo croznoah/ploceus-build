@@ -133,9 +133,19 @@ impl Ev {
             // `clearance(slide)`, one fit class, is the printing value; `clearance(a, b)` measures.
             && !(n == "clearance" && args.len() == 1)
         {
+            // A named argument the measure does not take is an error, not ignored.
+            if let Err(why) = crate::checks::check_measure_args(n, args) {
+                return CheckReport { text, pass: None, detail: why, look: None };
+            }
             // Motion is followed once, for its value and what holds it.
             let mut how = String::new();
-            let got = if n == "moves" {
+            let posed = crate::checks::POSED_MEASURES.contains(&n.as_str()) && args.iter().any(|a| a.name.as_ref().is_some_and(|k| k.name == "pose"));
+            let got = if posed {
+                self.measure_posed(n, args).map(|(v, d, t)| {
+                    how = t;
+                    (v, d)
+                })
+            } else if n == "moves" {
                 self.measure_moves(args).map(|(v, t)| {
                     how = t;
                     (v, Dim::LENGTH)
@@ -157,7 +167,9 @@ impl Ev {
                 Ok(m) => m,
                 Err(why) => return CheckReport { text, pass: None, detail: why, look: None },
             };
-            let shown = if n == "stackup" || n == "stackup_rss" {
+            let shown = if posed {
+                format!("{} is {}{how}", check_text(lhs), panda_lang::units::show(v, dim))
+            } else if n == "stackup" || n == "stackup_rss" {
                 format!("{} is {} mm{how}", check_text(lhs), trim((v * 1000.0).round() / 1000.0))
             } else if n == "moves" || n == "clearance" {
                 format!("{} is {}{how}", check_text(lhs), panda_lang::units::show((v * 100.0).round() / 100.0, dim))
@@ -182,9 +194,9 @@ impl Ev {
                 let ab = ab.join(", ");
                 format!("{} is {} (they touch): if they are meant to touch there (a lid on its rim), check `seated({ab})`, and the play where they should not touch with `clearance({ab}) >= …`", check_text(lhs), panda_lang::units::show(v, dim))
             } else if dim == Dim::VOLUME {
-                format!("{} is {} mm³ ({} ml)", check_text(lhs), trim(v.round()), trim((v / 100.0).round() / 10.0))
+                format!("{} is {} mm³ ({} ml){}", check_text(lhs), trim(v.round()), trim((v / 100.0).round() / 10.0), if n == "volume" { self.measure_volume_note(args) } else { String::new() })
             } else {
-                format!("{} is {}", check_text(lhs), panda_lang::units::show(v, dim))
+                format!("{} is {}{}", check_text(lhs), panda_lang::units::show(v, dim), self.measure_copies_note(n, args))
             };
             return match self.eval(rhs, None, false).and_then(|r| binary(*op, Value::Num(v, Some(dim)), r, e.span)) {
                 Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: shown, look: None },
@@ -712,21 +724,12 @@ impl Ev {
                 let nx = a.count("n", Some(0))?;
                 let px = a.req_len("pitch", Some(1))?;
                 let (fv, fs) = a.take(Some("from"), None).expect("checked");
+                if a.has("center") || a.has("centre") {
+                    return Err(Fail::D(Diag::error("E0330", "a row is placed `from:` a face or by its `center:`, not both", s).fix("keep `from:` to measure from a face, or `center:` to put its middle at a point")));
+                }
                 a.finish(&["n", "pitch", "from"])?;
-                let (face, offset) = match fv {
-                    f @ Value::Faces(..) => (f, 0.0),
-                    Value::Extra(x) if matches!(*x, crate::everyday::Extra::FaceOffset { .. }) => {
-                        let crate::everyday::Extra::FaceOffset { face, offset } = *x else { unreachable!() };
-                        (face, offset)
-                    }
-                    other => {
-                        return Err(Fail::D(
-                            Diag::error("E0656", format!("`from:` takes a face, or a face and a distance from it (`posts.top + 3.5`); got {}", other.describe()), fs)
-                                .fix("e.g. `at row(4, 20, from: body.side(-x) - 10)`: the first point 10 mm in from that side, the rest 20 mm apart going in"),
-                        ));
-                    }
-                };
-                Value::Extra(Box::new(crate::everyday::Extra::RowFrom { n: nx, pitch: px, face, offset }))
+                let (face, offset) = row_from_face(fv, fs)?;
+                Value::Extra(Box::new(crate::everyday::Extra::RowFrom { n: nx, pitch: px, face, offset, across: Vec::new() }))
             }
             // `law(1, 4, along: x)`: a size from 1 to 4 along x, one law for several features.
             "law" => {
@@ -767,14 +770,42 @@ impl Ev {
                 let ny = if grid { a.count("ny", Some(1))? } else { 1 };
                 let px = a.req_len(if grid { "px" } else { "pitch" }, Some(if grid { 2 } else { 1 }))?;
                 let py = if grid { a.len("py", Some(3))?.unwrap_or(px) } else { 0.0 };
-                a.finish(if grid { &["nx", "ny", "px", "py"] } else { &["n", "pitch"] })?;
-                let mut pts = Vec::new();
-                for j in 0..ny {
-                    for i in 0..nx {
-                        pts.push(v2((i as f64 - (nx - 1) as f64 / 2.0) * px, (j as f64 - (ny - 1) as f64 / 2.0) * py));
+                // `center: {x: 10, y: 5}`: its middle there (part coordinates) instead of the
+                // face's middle; `from: body.side(-x) - 5` (a grid): measured from a face.
+                let centre = a.take(Some("center"), None).or_else(|| a.take(Some("centre"), None));
+                let from = if grid { a.take(Some("from"), None) } else { None };
+                a.finish(if grid { &["nx", "ny", "px", "py", "center", "centre", "from"] } else { &["n", "pitch", "center", "centre"] })?;
+                if let Some((fv, fs)) = from {
+                    if centre.is_some() {
+                        return Err(Fail::D(Diag::error("E0330", "a grid is placed `from:` a face or by its `center:`, not both", s).fix("keep `from:` to measure from a face, or `center:` to put its middle at a point")));
+                    }
+                    let (face, offset) = row_from_face(fv, fs)?;
+                    let across = (0..ny).map(|j| (j as f64 - (ny - 1) as f64 / 2.0) * py).collect();
+                    Value::Extra(Box::new(crate::everyday::Extra::RowFrom { n: nx, pitch: px, face, offset, across }))
+                } else {
+                    let mut pts = Vec::new();
+                    for j in 0..ny {
+                        for i in 0..nx {
+                            pts.push(v2((i as f64 - (nx - 1) as f64 / 2.0) * px, (j as f64 - (ny - 1) as f64 / 2.0) * py));
+                        }
+                    }
+                    match centre {
+                        None => Value::LocalPoints(pts),
+                        Some((Value::Record(fs), sp)) => {
+                            let mut at = Vec::new();
+                            for (k, v) in fs {
+                                match (k.as_str(), &v) {
+                                    ("x" | "y" | "z", Value::Num(x, d)) if d.is_none_or(|d| d == Dim::LENGTH) => at.push((k, *x)),
+                                    _ => return Err(Fail::D(Diag::error("E0330", format!("`center:` takes x, y and z lengths; `{k}` is {}", v.describe()), sp).fix(format!("e.g. {n}(…, center: {{x: 10, y: 5}})")))),
+                                }
+                            }
+                            Value::Extra(Box::new(crate::everyday::Extra::Moved { points: Value::LocalPoints(pts), by: panda_geom::Vec3::ZERO, centre: at }))
+                        }
+                        Some((v, sp)) => {
+                            return Err(Fail::D(Diag::error("E0330", format!("`center:` is a point like {{x: 10, y: 5}}, got {}", v.describe()), sp).fix(format!("e.g. {n}(…, center: {{x: 10, y: 5}}): its middle at x 10, y 5"))));
+                        }
                     }
                 }
-                Value::LocalPoints(pts)
             }
             // Edges where faces of two features (or named faces) meet.
             "edges" => {
@@ -1174,7 +1205,64 @@ pub(crate) fn binary(op: BinOp, a: Value, b: Value, s: Span) -> R<Value> {
             Diag::error("E0318", format!("offsets from a face are written face + length (`{n}.{} + 3`, a length in mm)", r.join(",")), s)
                 .fix("write the face first and add or take away a length: `posts.top + 3.5`; it is used by `row(…, from: …)` and `up_to`"),
         )),
+        // `grid(3, 2, 10, 10) + {x: 10}`: the points moved (part coordinates).
+        (p, v) if matches!(op, Add | Sub) && points_like(&p) && let Some(by) = shift_of(&v) => Ok(moved(p, if op == Sub { by * -1.0 } else { by })),
+        (v, p) if op == Add && points_like(&p) && let Some(by) = shift_of(&v) => Ok(moved(p, by)),
+        (a, b) if points_like(&a) || points_like(&b) => Err(Fail::D(
+            Diag::error("E0318", format!("cannot use `{}` on {} and {}", op.symbol(), a.describe(), b.describe()), s)
+                .fix("move points by adding a coordinate, `grid(3, 2, 10, 10) + {x: 10, y: -5}`; or place them with `center: {x: 10}` (row, grid) or `from: body.side(-x) - 5` (row, grid)"),
+        )),
         (a, b) => Err(err("E0318", format!("cannot use `{}` on {} and {}", op.symbol(), a.describe(), b.describe()), s)),
+    }
+}
+
+/// Points moved by `by` (part coordinates).
+fn moved(p: Value, by: panda_geom::Vec3) -> Value {
+    match p {
+        Value::Points(ps) => Value::Points(ps.into_iter().map(|q| q + by).collect()),
+        Value::Extra(mut x) if matches!(*x, crate::everyday::Extra::Moved { .. }) => {
+            if let crate::everyday::Extra::Moved { by: b0, .. } = x.as_mut() {
+                *b0 = *b0 + by;
+            }
+            Value::Extra(x)
+        }
+        p => Value::Extra(Box::new(crate::everyday::Extra::Moved { points: p, by, centre: Vec::new() })),
+    }
+}
+
+/// Points placed as a set: a row, a grid, corners, a circle, or those moved.
+fn points_like(v: &Value) -> bool {
+    match v {
+        Value::Points(_) | Value::LocalPoints(_) => true,
+        Value::Extra(x) => matches!(**x, crate::everyday::Extra::RowFrom { .. } | crate::everyday::Extra::Moved { .. }),
+        _ => false,
+    }
+}
+
+/// How far a coordinate moves points: `{x: 10, z: -1}` or [10, 0, -1], in mm.
+fn shift_of(v: &Value) -> Option<panda_geom::Vec3> {
+    let len = |x: &Value| matches!(x, Value::Num(_, d) if d.is_none_or(|d| d == Dim::LENGTH));
+    match v {
+        Value::Record(fs) if fs.iter().all(|(k, x)| matches!(k.as_str(), "x" | "y" | "z") && len(x)) => crate::everyday::vector(v).map(|x| x.0),
+        Value::List(xs) if xs.len() == 3 && xs.iter().all(len) => crate::everyday::vector(v).map(|x| x.0),
+        Value::Point(p) => Some(*p),
+        _ => None,
+    }
+}
+
+/// `from: body.side(-x) - 10`: the face a row or grid is measured from, and how far out of it
+/// (into it, when negative) the first point is.
+fn row_from_face(fv: Value, fs: Span) -> R<(Value, f64)> {
+    match fv {
+        f @ Value::Faces(..) => Ok((f, 0.0)),
+        Value::Extra(x) if matches!(*x, crate::everyday::Extra::FaceOffset { .. }) => {
+            let crate::everyday::Extra::FaceOffset { face, offset } = *x else { unreachable!() };
+            Ok((face, offset))
+        }
+        other => Err(Fail::D(
+            Diag::error("E0656", format!("`from:` takes a face, or a face and a distance from it (`posts.top + 3.5`); got {}", other.describe()), fs)
+                .fix("e.g. `at row(4, 20, from: body.side(-x) - 10)`: the first point 10 mm in from that side, the rest 20 mm apart going in"),
+        )),
     }
 }
 

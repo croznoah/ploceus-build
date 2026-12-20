@@ -7,6 +7,7 @@
 #![allow(clippy::result_large_err)]
 
 mod checks;
+mod hollows;
 pub mod codes;
 pub mod finding;
 mod recover;
@@ -259,6 +260,7 @@ impl PartModel {
                 i.frame = f.compose(&i.frame);
                 i.centroid = f.to_world(i.centroid);
                 i.entry = (f.to_world(i.entry.0), f.dir_to_world(i.entry.1));
+                i.extent = i.extent.map(|e| placed_box(f, e));
                 for (_, fp) in &mut i.faces {
                     if let Some(fp) = fp {
                         fp.frame = f.compose(&fp.frame);
@@ -302,6 +304,27 @@ pub(crate) struct Inst {
     /// The plane the feature was placed on (a point and its normal): where its rim is, even
     /// when the feature leans (`tilt`).
     pub entry: (Vec3, Vec3),
+    /// World box this copy occupies (for a cut: the cutter clipped to the part at that step),
+    /// when it was measured.
+    pub extent: Option<(Vec3, Vec3)>,
+}
+
+/// Each copy's world box of a feature (copy number, box): one per place it was made when it
+/// was made several times and each copy was measured, else its own box (copy 0).
+pub(crate) fn copy_boxes(pm: &PartModel, f: &FeatureReport) -> Vec<(u32, (Vec3, Vec3))> {
+    if let Some(fi) = pm.feats.iter().find(|x| x.name == f.name)
+        && fi.instances.len() > 1
+        && let Some(v) = fi.instances.iter().map(|i| i.extent.map(|e| (i.number, e))).collect::<Option<Vec<_>>>()
+    {
+        return v;
+    }
+    f.extent.map(|e| vec![(0, e)]).unwrap_or_default()
+}
+
+/// The box round the eight corners of `lo..hi` moved by `f`.
+pub(crate) fn placed_box(f: &Frame, (lo, hi): (Vec3, Vec3)) -> (Vec3, Vec3) {
+    let corners = (0..8).map(|k| f.to_world(panda_geom::v3(if k & 1 == 0 { lo.x } else { hi.x }, if k & 2 == 0 { lo.y } else { hi.y }, if k & 4 == 0 { lo.z } else { hi.z })));
+    corners.fold((panda_geom::v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), panda_geom::v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY)), |(a, b), p| (a.min(p), b.max(p)))
 }
 
 pub(crate) struct Ev {
@@ -626,66 +649,9 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     }
     // Hollows made to hold something (a slot, a pocket, a cup's cavity) with nothing modelled
     // in them: their fit is unchecked. Listed with their sizes, to compare with what goes in.
-    // Filled by any other part: a bought one, or a made one (a lid in its groove).
-    let all: Vec<(String, (Vec3, Vec3))> = ev.parts.iter().filter_map(|p| Some((p.name.clone(), p.body.as_ref()?.bounds()?))).collect();
-    let mut empty: Vec<String> = Vec::new();
-    let mut holders: Vec<Diag> = Vec::new();
-    // The text of every check: a hollow a check measures (`check volume(mug.cavity) >= 350 ml`)
-    // is accounted for.
-    let checks: Vec<String> = file
-        .items
-        .iter()
-        .filter_map(|i| match i {
-            Item::Check { source, span, .. } | Item::Require { source, span, .. } => Some(source.clone().unwrap_or_else(|| src.get(span.start as usize..span.end as usize).unwrap_or("").to_string())),
-            _ => None,
-        })
-        .collect();
-    for pm in ev.parts.iter().filter(|p| !p.reference) {
-        let refs: Vec<(Vec3, Vec3)> = all.iter().filter(|(n, _)| *n != pm.name).map(|x| x.1).collect();
-        let mut prev: Option<f64> = None;
-        for f in &pm.features {
-            let v = f.volume;
-            let removed = match (prev, v) {
-                (Some(a), Some(b)) => a - b,
-                _ => 0.0,
-            };
-            prev = v.or(prev);
-            let Some((lo, hi)) = f.extent else { continue };
-            // A texture's grooves and hollows hold nothing, nor does a part pinched in.
-            let texture = ["knurl ", "dimples ", "pinch ", "bend ", "twist "].iter().any(|t| f.summary.starts_with(t));
-            let blind = !f.summary.contains("through") && !f.summary.starts_with("hole") && !f.summary.starts_with("shell") && !texture;
-            if f.status != Status::Ok || removed < 300.0 || !blind {
-                continue;
-            }
-            let held = refs.iter().any(|(rl, rh)| rl.x < hi.x && rh.x > lo.x && rl.y < hi.y && rh.y > lo.y && rl.z < hi.z && rh.z > lo.z);
-            if !held {
-                let d = hi - lo;
-                let size = format!("{} x {} x {} mm", panda_lang::units::trim((d.x * 10.0).round() / 10.0), panda_lang::units::trim((d.y * 10.0).round() / 10.0), panda_lang::units::trim((d.z * 10.0).round() / 10.0));
-                // Open upward, it is a place to put something (a pocket, a slot, a cup); a
-                // hollow open to the side or below is more often saving material.
-                let up = pm.feats.iter().find(|x| x.name == f.name).is_some_and(|x| x.instances.iter().any(|i| i.frame.z.z > 0.5));
-                // Checked by name, or what the part holds as liquid (`water_held(mug)`).
-                let measured = checks.iter().any(|c| c.contains(&format!("{}.{}", pm.name, f.name)) || c.replace(' ', "").contains(&format!("water_held({}", pm.name)));
-                // A part that moves on a joint is not modelled the way it is used (a lid printed open).
-                let moves = model.joints.iter().any(|j| j.part == pm.name);
-                let up = up && !measured && !moves;
-                if up {
-                    let span = feat_span(file, &pm.name, &f.name);
-                    holders.push(
-                        Diag::warning(
-                            "W0546",
-                            format!("`{}.{}` ({size}) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out", pm.name, f.name),
-                            span,
-                        )
-                        .path(format!("{}.{}", pm.name, f.name))
-                        .fix(format!("check what it must take: `check width({}.{}) >= 30`, `check volume({}.{}) >= 350 ml`; or, where the fit matters, model what goes in as a `reference` part where it sits", pm.name, f.name, pm.name, f.name)),
-                    );
-                } else {
-                    empty.push(format!("`{}.{}` {size}", pm.name, f.name));
-                }
-            }
-        }
-    }
+    // A part that moves on a joint is not modelled the way it is used (a lid printed open).
+    let moving: Vec<String> = model.joints.iter().map(|j| j.part.clone()).collect();
+    let (mut empty, holders) = hollows::find(ev, file, src, &moving);
     ev.diags.extend(holders);
     // A held device (a phone in a stand) whose socket is not modelled: charging in place is
     // untested (`sockets`).

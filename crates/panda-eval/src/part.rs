@@ -821,7 +821,7 @@ impl Ev {
                 // (Its middle from its box: integrating hundreds of copies only to place a
                 // point is too slow, and the copies spread evenly over the face.)
                 let mid = tool.bounds().map(|(lo, hi)| (lo + hi) * 0.5);
-                insts.push(Inst { frame: *fr, faces: instance_faces(&tool, cutting), centroid: mid.unwrap_or(fr.origin), number: if multi { k as u32 + 1 } else { 0 }, entry: (fr.origin, fr.z) });
+                insts.push(Inst { frame: *fr, faces: instance_faces(&tool, cutting), centroid: mid.unwrap_or(fr.origin), number: if multi { k as u32 + 1 } else { 0 }, entry: (fr.origin, fr.z), extent: None });
                 tools.push(tool);
                 continue;
             }
@@ -885,7 +885,7 @@ impl Ev {
                 follows = crate::wrap::describe(&geom).to_string();
                 // (Its middle from its box: integrating fitted walls per copy is slow.)
                 let mid = tool.bounds().map_or(fr.origin, |(lo, hi)| (lo + hi) * 0.5);
-                insts.push(Inst { frame: fr, faces: instance_faces(&tool, cutting), centroid: mid, number: if multi { k as u32 + 1 } else { 0 }, entry: (fr.origin, fr.z) });
+                insts.push(Inst { frame: fr, faces: instance_faces(&tool, cutting), centroid: mid, number: if multi { k as u32 + 1 } else { 0 }, entry: (fr.origin, fr.z), extent: None });
                 wrap_at.push((profile.clone(), geom, fr));
                 tools.push(tool);
                 continue;
@@ -1127,6 +1127,17 @@ impl Ev {
                         .path(format!("{}.{name}", pm.name))
                         .fix("points you write are used on every face the feature is placed on; to put one at the middle of each face leave out `at`, or write a feature per face"),
                 );
+            }
+        }
+        // Where each copy lands (clipped to the part for cuts), for measuring one copy.
+        let stock = pm.body.as_ref().and_then(|b| b.bounds());
+        let clip = |(lo, hi): (Vec3, Vec3)| match (cutting, stock) {
+            (true, Some((blo, bhi))) => (lo.max(blo), hi.min(bhi)),
+            _ => (lo, hi),
+        };
+        if insts.len() == tools.len() {
+            for (i, t) in insts.iter_mut().zip(&tools) {
+                i.extent = t.bounds().map(clip);
             }
         }
         // Combine tools, then apply to the body.
@@ -1438,6 +1449,22 @@ impl Ev {
                 }
             }
             pm.last_extent = Some((lo, hi));
+            // Each copy likewise, from the faces it left (a copy that left none keeps its
+            // cutter's box).
+            if insts.len() > 1 {
+                for inst in insts.iter_mut() {
+                    let Some((mut lo, mut hi)) = feature_extent_of(&new_body, name, Some(inst.number)) else { continue };
+                    if let Some((tlo, thi)) = inst.extent {
+                        for i in 0..3 {
+                            if hi[i] - lo[i] < 1e-6 {
+                                lo = v3(if i == 0 { tlo.x } else { lo.x }, if i == 1 { tlo.y } else { lo.y }, if i == 2 { tlo.z } else { lo.z });
+                                hi = v3(if i == 0 { thi.x } else { hi.x }, if i == 1 { thi.y } else { hi.y }, if i == 2 { thi.z } else { hi.z });
+                            }
+                        }
+                    }
+                    inst.extent = Some((lo, hi));
+                }
+            }
         }
         // An added shape placed by coordinates (not on a face) that stops just short of
         // another feature: usually an off-by-half in a hand-worked coordinate (a brace 1.5 mm
@@ -1919,7 +1946,7 @@ impl Ev {
             self.diags.push(w);
         }
         pm.body = Some(new_body);
-        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z) }] });
+        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }] });
         let n = ids.len();
         let shown_size = match &along {
             _ if let Some(l) = &law => l.show(),
@@ -1987,7 +2014,7 @@ impl Ev {
         let centroid = mp.centroid;
         pm.last_volume = Some(mp.volume);
         pm.body = Some(new_body);
-        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: fs, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z) }] });
+        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: fs, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }] });
         let mut radii: Vec<String> = done.iter().map(|d| trim(d.radius)).collect();
         radii.dedup();
         let n = done.len();
@@ -2638,7 +2665,7 @@ impl Ev {
         }
         let steps = steps_note(&found).map(|s| format!(", {s}")).unwrap_or_default();
         pm.body = Some(body);
-        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z) }] });
+        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }] });
         let mut holes_note = if holes.is_empty() { String::new() } else { ", hole rims left sharp".to_string() };
         if thread_edges > 0 {
             holes_note += &format!(", {thread_edges} thread edge{} left as modelled", if thread_edges == 1 { "" } else { "s" });
@@ -2759,7 +2786,7 @@ impl Ev {
         let centroid = mp.centroid;
         pm.last_volume = Some(mp.volume);
         pm.body = Some(new_body);
-        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: fs, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z) }] });
+        pm.feats.push(FeatInfo { name: name.to_string(), instances: vec![Inst { frame: Frame::WORLD, faces: fs, centroid, number: 0, entry: (Vec3::ZERO, Vec3::Z), extent: None }] });
         let what: Vec<String> = sels.iter().map(FaceSel::show).collect();
         let with = if walls.is_empty() { String::new() } else { format!(" ({} thick)", walls.iter().map(|(fs, tw, _)| format!("{} {}", fs.show(), trim(*tw))).collect::<Vec<_>>().join(", ")) };
         Ok(if what.is_empty() { format!("shell {} closed{with}", trim(t)) } else { format!("shell {} open {}{with}", trim(t), what.join(", ")) })
@@ -2929,7 +2956,20 @@ impl Ev {
             Value::Points(ps) => ps.clone(),
             Value::LocalPoints(ps) => ps.iter().map(|q| fr.to_world(v3(q.x, q.y, 0.0))).collect(),
             // `row(4, 20, from: posts.top + 3.5)`: measured from a face, across this one.
-            Value::Extra(x) if let crate::everyday::Extra::RowFrom { n, pitch, face, offset } = x.as_ref() => self.row_from_points(pm, *n, *pitch, face, *offset, fr, s)?,
+            Value::Extra(x) if let crate::everyday::Extra::RowFrom { n, pitch, face, offset, across } = x.as_ref() => self.row_from_points(pm, *n, *pitch, face, *offset, across, fr, s)?,
+            // `grid(…) + {x: 5}`, `grid(…, center: {x: 10})`: the points moved.
+            Value::Extra(x) if let crate::everyday::Extra::Moved { points, by, centre } = x.as_ref() => {
+                let mut mid = fr.origin;
+                for (k, v) in centre {
+                    match k.as_str() {
+                        "x" => mid.x = *v,
+                        "y" => mid.y = *v,
+                        _ => mid.z = *v,
+                    }
+                }
+                let d = *by + (mid - fr.origin);
+                self.points(pm, points, s, fr)?.into_iter().map(|p| p + d).collect()
+            }
             Value::List(xs) => {
                 let mut out = Vec::new();
                 for x in xs {
@@ -3405,7 +3445,7 @@ fn round_frames(rp: &RoundPlace, v: &Value, s: Span) -> R<Vec<Frame>> {
 /// Placement data for the faces a tool creates; for cutters the faces end up reversed.
 fn instance(tool: &Body, frame: Frame, cutting: bool, number: u32) -> Inst {
     let faces = instance_faces(tool, cutting);
-    Inst { frame, faces, centroid: mass_props(tool).centroid, number, entry: (frame.origin, frame.z) }
+    Inst { frame, faces, centroid: mass_props(tool).centroid, number, entry: (frame.origin, frame.z), extent: None }
 }
 
 /// The named faces of a tool, where each is (one per role).
@@ -3892,9 +3932,14 @@ fn world_dir_name(v: Vec3) -> String {
 
 /// Bounds of the faces a feature left in a body.
 fn feature_extent(b: &Body, name: &str) -> Option<(Vec3, Vec3)> {
+    feature_extent_of(b, name, None)
+}
+
+/// `feature_extent` of one copy (its faces' instance number), or of all of them.
+fn feature_extent_of(b: &Body, name: &str, copy: Option<u32>) -> Option<(Vec3, Vec3)> {
     let mut acc: Option<(Vec3, Vec3)> = None;
     for (i, f) in b.faces.iter().enumerate() {
-        if f.tag.feature != name {
+        if f.tag.feature != name || copy.is_some_and(|k| f.tag.instance != k) {
             continue;
         }
         if let Some((lo, hi)) = b.bulge_bounds(panda_kernel::FaceId(i as u32)) {

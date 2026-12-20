@@ -226,9 +226,9 @@ impl Ev {
     }
 
     /// `row(n, pitch, from: face + offset)` on a placement face.
-    pub(super) fn row_from_points(&self, pm: &PartModel, n: usize, pitch: f64, face: &Value, offset: f64, fr: &Frame, s: Span) -> R<Vec<Vec3>> {
+    pub(super) fn row_from_points(&self, pm: &PartModel, n: usize, pitch: f64, face: &Value, offset: f64, across: &[f64], fr: &Frame, s: Span) -> R<Vec<Vec3>> {
         let fs = self.flat_faces(pm, face, s, "a row's `from:`", "measure from a flat face (a side, a top), or give the points with `at {…}`")?;
-        crate::everyday::row_from(n, pitch, &fs[0], offset, fr, s)
+        crate::everyday::row_from(n, pitch, &fs[0], offset, across, fr, s)
     }
 }
 

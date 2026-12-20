@@ -53,6 +53,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("E0327", "unknown nut `…`"),
     ("E0328", "`…` must be a whole number of at least 1 (got …)"),
     ("E0329", "expected a feature or face like `body.top`, got …"),
+    ("E0330", "a row or grid of points placed wrongly: `center:` that is not a point like {x: 10, y: 5}, or both `center:` and `from:`"),
     ("E0340", "point … of the polygon is …, not [x, y]"),
     ("E0341", "a polygon outline that cannot be made"),
     ("E0342", "`revolve` turns an outline like polygon(…), got …"),
