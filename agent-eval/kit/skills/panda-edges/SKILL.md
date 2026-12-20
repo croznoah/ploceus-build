@@ -19,6 +19,8 @@ soft = fillet outside 2      // last line of the part
 
 `outside` is every sharp convex edge of the part except hole rims. The kernel finds an order that builds (corners before outlines), and where a wall is thinner than two rounds it rounds that outline smaller (the digest says `12 where there is less room at 0.5`). Edges it cannot round at all stay sharp and are listed in W0524 with where and why. Use it whenever the request is about the feel of the part ("round it off", "no sharp edges", "softer"); select edges yourself, below, only when particular edges must be rounded and others kept sharp. Put it after everything else: features added after it bring new sharp edges.
 
+A modelled thread (`thread(…, real: true)`) keeps its edges as modelled: the digest says `9 thread edges left as modelled`. The line keeps to a time budget (5 s; `PANDA_ROUND_BUDGET_S` sets another): on a slow part it rounds the plain edges first, then the rest group by group, and lists the edges it did not reach in W0524 as `not tried in the time budget`. Those are not refused: round them in a line of their own after it.
+
 A fillet line is `name = fillet <edges> <radius>`; a chamfer line is `name = chamfer <edges> <size>` (equal setback on both faces). Each is its own feature line, after the features that made the edges. Convex edges lose material, inside (concave) edges gain it.
 
 ## Selecting edges
