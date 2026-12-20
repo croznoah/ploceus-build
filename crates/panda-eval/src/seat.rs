@@ -21,7 +21,7 @@ use panda_lang::units::trim;
 /// Closer than this (mm) is touching: printed fits have 0.1 mm of play or more.
 pub(crate) const CONTACT: f64 = 0.02;
 /// Sample spacing on the faces, mm.
-const STEP: f64 = 0.6;
+const STEP: f64 = 0.8;
 
 /// A surface sample: where, its outward normal, the area it stands for, and its face.
 struct Sample {
@@ -98,6 +98,8 @@ struct Side {
     nearest: Option<(f64, Vec3, Vec3)>,
     /// The deepest point of this side inside the other: depth and where.
     inside: Option<(f64, Vec3)>,
+    /// How far this side's downward faces are above the other (straight down), and where.
+    below: Option<(f64, Vec3)>,
 }
 
 fn feature_of(b: &Body, face: usize) -> String {
@@ -114,6 +116,12 @@ fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, reach: f64) -> Side {
     let mut s = Side::default();
     let cos45 = std::f64::consts::FRAC_1_SQRT_2;
     for x in sa {
+        if x.n.z < -0.7
+            && let Some((t, _)) = rays.first_hit(x.p, Vec3 { x: 0.0, y: 0.0, z: -1.0 }, 1e-6)
+            && s.below.is_none_or(|(b, _)| t < b)
+        {
+            s.below = Some((t, x.p));
+        }
         let Some((d, q, k)) = tree.nearest_tri(x.p, reach) else { continue };
         if s.nearest.as_ref().is_none_or(|n| d < n.0) {
             s.nearest = Some((d, x.p, q));
@@ -131,8 +139,12 @@ fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, reach: f64) -> Side {
             }
             continue;
         }
-        // Points inside the other part (an overlap) are not a gap.
-        if d < 3.0 && inside(x.p) {
+        // Points inside the other part (an overlap) are not a gap: behind the nearest face
+        // (confirmed by rays, since at an edge the nearest face's side is not enough).
+        let t = &mb.triangles[k];
+        let [ta, tb, tc] = t.map(|i| mb.positions[i as usize]);
+        let behind = (x.p - q).dot((tb - ta).cross(tc - ta)) < 0.0;
+        if behind && inside(x.p) {
             if s.inside.is_none_or(|(t, _)| d > t) {
                 s.inside = Some((d, x.p));
             }
@@ -154,6 +166,7 @@ struct Seat {
     gap: Option<(f64, Vec3, Vec3, String, String)>,
     nearest: Option<(f64, Vec3, Vec3)>,
     inside: Option<(f64, Vec3)>,
+    below: Option<(f64, Vec3)>,
 }
 
 fn seat(ma: &Mesh, ba: &Body, mb: &Mesh, bb: &Body) -> Seat {
@@ -188,7 +201,7 @@ fn seat(ma: &Mesh, ba: &Body, mb: &Mesh, bb: &Body) -> Seat {
         (Some(g), Some(h)) => Some(if g.0 >= h.0 { g } else { h }),
         (g, h) => g.or(h),
     };
-    Seat { contact, lo, pairs, gap, nearest, inside }
+    Seat { contact, lo, pairs, gap, nearest, inside, below: ab.below }
 }
 
 fn r2(x: f64) -> String {
@@ -249,6 +262,11 @@ pub(crate) fn check_seated(ev: &Ev, args: &[Arg]) -> Result<(bool, String), Stri
             None => String::new(),
         };
         return Ok((true, format!("{na} sits on {nb} over {}{rest}", touching_text(&s, pa, pb))));
+    }
+    // Over it: how far it is to come down (the usual slip: a lid modelled above its rim).
+    if let Some((t, at)) = s.below {
+        let near = s.nearest.map_or(String::new(), |(d, p, q)| if d < t - 0.01 { format!("; elsewhere it comes within {} mm of it, near {}", r2(d), pt((p + q) * 0.5)) } else { String::new() });
+        return Ok((false, format!("{na} does not touch {nb}: it is {} mm above it, near {}; move {na} down {} mm to seat it{near}", r2(t), pt(at), r2(t))));
     }
     match s.nearest {
         Some((d, p, q)) => {

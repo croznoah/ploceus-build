@@ -1190,7 +1190,8 @@ impl Ev {
                     for j in 0..3 {
                         let v = (h / 2.0 + PLUG_ROUND) * (j as f64 - 1.0);
                         let q = f.origin + f.x * u + f.y * v + f.z * t;
-                        if q.z < table - 0.01 {
+                        // No made part: nothing stands on a table.
+                        if table.is_finite() && q.z < table - 0.01 {
                             out.push((inst.number, t, "the table".to_string()));
                             break 'out;
                         }

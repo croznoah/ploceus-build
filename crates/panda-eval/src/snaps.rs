@@ -7,7 +7,7 @@
 //!   arm's direction against the print's layers;
 //! - W0586 when the arm strains past what its material takes once (it cracks going on);
 //! - `check latched(lid.hooks, box)`: each copy's holding face has the other part right behind
-//!   it (within 0.5 mm, over its catch), so the catch is engaged, not in the air or sunk in.
+//!   it (within 1 mm along the arm, over most of its catch), so the catch is engaged, not in the air or sunk in.
 //!
 //! A hook's geometry, in its own frame (see `freeform::SnapSpec`): the arm is x in [−t, 0]
 //! (its front at 0, the hook toward +x), y across its width, z out of the face it stands on;
@@ -21,7 +21,7 @@ use panda_lang::ast::{Arg, File};
 use panda_lang::units::trim;
 
 /// How far behind the holding face the part it holds may be and still be latched, mm.
-pub(crate) const LATCH_PLAY: f64 = 0.5;
+pub(crate) const LATCH_PLAY: f64 = 1.0;
 /// The land at the hook's tip (as `freeform`).
 const SNAP_LAND: f64 = 0.4;
 
@@ -60,6 +60,18 @@ impl Hook {
     fn hold(&self) -> f64 {
         if self.release >= 89.999 { 0.0 } else { self.overlap / self.release.to_radians().tan() }
     }
+}
+
+/// A copy's frame as built: a mirrored copy keeps its placement frame's axes, but its hook
+/// points the other way; found by where the hook's material is.
+pub(crate) fn true_frame(body: Option<&panda_kernel::Body>, f: &Frame, h: &Hook) -> Frame {
+    let Some(b) = body else { return *f };
+    let probe = |fr: &Frame| crate::inside_body(b, fr.to_world(v3(-h.t * 0.5, 0.0, h.l * 0.5))) && crate::inside_body(b, fr.to_world(v3(h.overlap * 0.5, 0.0, h.l + 0.2)));
+    if probe(f) {
+        return *f;
+    }
+    let flipped = Frame { origin: f.origin, x: -f.x, y: -f.y, z: f.z };
+    if probe(&flipped) { flipped } else { *f }
 }
 
 fn r1(x: f64) -> String {
@@ -133,7 +145,7 @@ pub(crate) fn facts(ev: &mut Ev, file: &File, model: &Model) -> Vec<String> {
             let material = pm.material.clone().or_else(|| model.printer.given.contains(&"material").then(|| model.printer.material.clone()));
             let side = printer.side_of(&pm.name).to_string();
             let up = print_up(&side);
-            let fr = first.frame;
+            let fr = true_frame(pm.body.as_ref(), &first.frame, &h);
             let (r, mname, assumed) = sim(&h, &fr, material.as_deref(), up);
             let rep = repeated(mname, up, fr.z);
             let across = fr.z.dot(up).abs() > 0.7;
@@ -146,7 +158,7 @@ pub(crate) fn facts(ev: &mut Ev, file: &File, model: &Model) -> Vec<String> {
                 .iter()
                 .take(4)
                 .map(|i| {
-                    let f = &i.frame;
+                    let f = &true_frame(pm.body.as_ref(), &i.frame, &h);
                     let root = f.to_world(v3(-h.t / 2.0, 0.0, 0.0));
                     let a = f.to_world(v3(0.0, 0.0, h.l - hold));
                     let b = f.to_world(v3(h.overlap, 0.0, h.l));
@@ -241,13 +253,13 @@ pub(crate) fn check_latched(ev: &Ev, args: &[Arg]) -> Result<(bool, String), Str
     let hold = h.hold();
     let n = fi.instances.len();
     for inst in &fi.instances {
-        let r = latch(&inst.frame, &h, hold, b);
+        let r = latch(&true_frame(pa.body.as_ref(), &inst.frame, &h), &h, hold, b);
         let which = if n > 1 { format!(" [{}]", inst.number) } else { String::new() };
         match r {
             Latch::Engaged { gap, over } => good.push((gap, over)),
             Latch::Sunk { at, depth } => bad.push(format!("copy{which} sinks {} mm into `{}` near {}: the catch is inside it, not behind it", r2(depth), pb.name, pt(at))),
             Latch::Free { at, nearest } => bad.push(match nearest {
-                Some(d) => format!("copy{which}: nothing of `{}` is within {} mm behind its holding face at {} (the nearest is {} mm back): the catch is not engaged", pb.name, trim(LATCH_PLAY), pt(at), r2(d)),
+                Some(d) => format!("copy{which}: nothing of `{}` is within {} mm of its holding face toward the root at {} (the nearest is {} mm back): the catch is not engaged", pb.name, trim(LATCH_PLAY), pt(at), r2(d)),
                 None => format!("copy{which}: nothing of `{}` is behind its holding face at {}: the catch is in the air", pb.name, pt(at)),
             }),
         }
@@ -259,8 +271,8 @@ pub(crate) fn check_latched(ev: &Ev, args: &[Arg]) -> Result<(bool, String), Str
     }
     let gap = good.iter().map(|g| g.0).fold(0.0, f64::max);
     let over = good.iter().map(|g| g.1).fold(f64::INFINITY, f64::min);
-    let off = if h.release >= 89.999 { format!("it comes off only by pushing the hook back {} mm toward {}", r2(h.overlap), dir_name(-fi.instances[0].frame.x)) } else { format!("its {} deg holding face lets it pull off", trim(h.release)) };
-    Ok((true, format!("{what} latched on `{}`: each holding face has `{}` {} behind it over {} mm of its {} mm catch; {off}", pb.name, pb.name, if gap < 0.01 { "right".to_string() } else { format!("{} mm", r2(gap)) }, r2(over), r2(h.overlap))))
+    let off = if h.release >= 89.999 { format!("it comes off only by pushing the hook back {} mm toward {}", r2(h.overlap), dir_name(-true_frame(pa.body.as_ref(), &fi.instances[0].frame, &h).x)) } else { format!("its {} deg holding face lets it pull off", trim(h.release)) };
+    Ok((true, format!("{what} latched on `{}`: each holding face has `{}` {} behind it, toward the root, over {} mm of its {} mm catch; {off}", pb.name, pb.name, if gap < 0.01 { "right".to_string() } else { format!("{} mm", r2(gap)) }, r2(over), r2(h.overlap))))
 }
 
 enum Latch {
@@ -271,12 +283,10 @@ enum Latch {
 
 /// One copy: rays from just off its holding face, back toward the root, into the other part.
 fn latch(f: &Frame, h: &Hook, hold: f64, b: &panda_kernel::Body) -> Latch {
-    // The holding face from (0, l − hold) to (overlap, l), in x and z; its normal (pointing
-    // out of the hook, back toward the root) in the frame.
+    // The holding face from (0, l − hold) to (overlap, l), in x and z.
     let (a, c) = (v3(0.0, 0.0, h.l - hold), v3(h.overlap, 0.0, h.l));
-    let along = (c - a).normalized();
-    let normal = v3(along.z, 0.0, -along.x).normalized();
-    let normal = if normal.z > 0.0 { -normal } else { normal };
+    // Pulled off, the hook moves along its arm toward the root: what stops it is there.
+    let normal = v3(0.0, 0.0, -1.0);
     let nw = f.dir_to_world(normal);
     let mut gaps: Vec<Option<f64>> = Vec::new();
     let mut deepest: Option<(f64, Vec3)> = None;
