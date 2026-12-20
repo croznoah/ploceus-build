@@ -178,7 +178,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("E0906", "tilted cones, countersinks, counterbores, revolves and pockets are not built yet"),
     ("E0907", "only shapes with a flat outline (box, cylinder, slot, polygon, hex, rounded_box, spline), bosses and ribs take a draft so far"),
     ("E0920", "text on a round face (wrapped round a cylinder or cone) is not built yet (retired: text on a round face is now wrapped onto it)"),
-    ("E0921", "text on a free-form face (a spline side, a fillet's face) is not built yet: flat, round and ball faces take it"),
+    ("E0921", "retired: text on a free-form face (a spline side, a fillet's face) is built now, projected onto the face"),
     ("W0510", "`…` does not change the part"),
     ("W0511", "`…` is not connected to the rest of the part"),
     ("W0512", "`at` puts this point … mm off the face it is placed on (it faces …); the feature starts on the face instead"),

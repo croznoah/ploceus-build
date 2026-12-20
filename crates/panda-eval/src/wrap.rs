@@ -32,6 +32,10 @@ pub(crate) enum FaceGeom {
     Round { axis: Frame, radius: f64, slope: f64, h0: f64, h1: f64, convex: bool, full: bool },
     /// A sphere (major 0) or torus: features stand out from its centre or tube.
     Ball { axis: Frame, major: f64, minor: f64, convex: bool, lat: (f64, f64), full: bool },
+    /// A free-form face (a spline side, a fillet's face): the surface under the placement,
+    /// whether the face's outward normal is the surface's own, and the tightest radius it
+    /// bends with under the feature (infinite where it is flat).
+    Free { surface: Surface, sense: bool, bend: f64 },
 }
 
 impl FaceGeom {
@@ -56,6 +60,8 @@ impl FaceGeom {
                 let origin = f.origin + radial * major + n * minor;
                 if convex { Frame { origin, x: east, y: north, z: n } } else { Frame { origin, x: -east, y: north, z: -n } }
             }
+            // No angle and height on a free-form face: placements come from `onfree`.
+            FaceGeom::Free { .. } => self.nearest(Vec3::ZERO),
         }
     }
 
@@ -77,6 +83,13 @@ impl FaceGeom {
                 let rho = (l.x * l.x + l.y * l.y).sqrt();
                 self.frame_at(a, l.z.atan2(rho - major))
             }
+            FaceGeom::Free { ref surface, sense, .. } => {
+                let uv = surface.project(p);
+                let n = surface.normal(uv.x, uv.y) * if sense { 1.0 } else { -1.0 };
+                let x = if n.x.abs() < 0.9 { Vec3::X } else { Vec3::Y };
+                let x = (x - n * x.dot(n)).normalized();
+                Frame { origin: surface.eval(uv.x, uv.y), x, y: n.cross(x), z: n }
+            }
         }
     }
 
@@ -88,6 +101,7 @@ impl FaceGeom {
             FaceGeom::Round { axis, radius, slope, .. } => Some(Wrap::Cone { frame: *fr, axis, radius, slope }),
             FaceGeom::Ball { axis, major, minor, .. } if major == 0.0 => Some(Wrap::Sphere { frame: *fr, centre: axis.origin, radius: minor }),
             FaceGeom::Ball { axis, major, minor, convex, .. } => Some(Wrap::Project { frame: *fr, surface: Surface::Torus { frame: axis, major, minor }, sense: convex }),
+            FaceGeom::Free { ref surface, sense, .. } => Some(Wrap::chart(*fr, surface.clone(), sense)),
         }
     }
 
@@ -102,6 +116,9 @@ impl FaceGeom {
                 Some((r, 2.0 * PI * r))
             }
             FaceGeom::Ball { minor, .. } => Some((minor, PI * minor)),
+            // Projected, not rolled round: it cannot lap over itself, only fold where the face
+            // bends tighter than the feature is deep (checked after the wrap).
+            FaceGeom::Free { bend, .. } => Some((bend, f64::INFINITY)),
         }
     }
 }
@@ -169,11 +186,43 @@ pub(crate) fn tool(sh: &Shape, profile: &Profile, geom: &FaceGeom, fr: &Frame, c
         let inward = if cutting { h } else { 0.0 };
         let outward = if cutting { 0.0 } else { h };
         let concave = matches!(geom, FaceGeom::Round { convex: false, .. } | FaceGeom::Ball { convex: false, .. });
-        if (!concave && inward >= r * 0.9) || (concave && outward >= r * 0.9) {
+        // (A free-form face may bend either way under the feature: both count.)
+        let free = matches!(geom, FaceGeom::Free { .. });
+        if (!concave && inward >= r * 0.9) || ((concave || free) && outward >= r * 0.9) {
             return Err(Fail::D(Diag::error("E0663", format!("`{name}` goes {} mm in or out of a face curved round {} mm: too deep to follow it", trim(h), trim((r * 10.0).round() / 10.0)), span).fix("make it shallower")));
         }
     }
-    let (body, _) = deform(&flat, &w, FIT_TOL).map_err(kernel)?;
+    // Lengths are kept out from the placement point by the face's bend there: past about 70
+    // degrees round it the chart no longer holds.
+    if let (Some((lo, hi)), true) = (flat.bounds(), matches!(geom, FaceGeom::Free { .. })) {
+        let reach = [lo, hi, panda_geom::v3(lo.x, hi.y, lo.z), panda_geom::v3(hi.x, lo.y, hi.z)]
+            .iter()
+            .map(|p| {
+                let d = *p - fr.origin;
+                (d - fr.z * d.dot(fr.z)).length()
+            })
+            .fold(0.0, f64::max);
+        let k = w.max_curvature();
+        if reach * k > 1.2 {
+            let limit = 1.2 / k;
+            return Err(Fail::D(
+                Diag::error("E0663", format!("`{name}` reaches {} mm from its point, but the face bends round {} mm there: projected, it would not follow the face", trim((reach * 10.0).round() / 10.0), trim((1.0 / k * 10.0).round() / 10.0)), span).fix(match &sh.kind {
+                    ShapeKind::Freeform(spec) if let Spec::Text(t) = spec.as_ref() => format!("make it smaller: `size: {}` fits; or put it where the face is gentler", trim(((t.size * limit / reach * 0.95) * 10.0).floor() / 10.0)),
+                    _ => format!("make it reach {} mm or less from its point, or put it where the face is gentler", trim((limit * 0.95 * 10.0).floor() / 10.0)),
+                }),
+            ));
+        }
+    }
+    let (body, report) = deform(&flat, &w, FIT_TOL).map_err(kernel)?;
+    // Projected onto a face that bends hard under it, the shape can fold over itself.
+    if matches!(geom, FaceGeom::Free { .. }) && !(report.min_stretch > 0.05) {
+        return Err(Fail::D(
+            Diag::error("E0663", format!("`{name}` folds over itself projected onto this face: the face bends too hard under it"), span).fix(match &sh.kind {
+                ShapeKind::Freeform(spec) if let Spec::Text(t) = spec.as_ref() => format!("make it smaller (`size: {}`), or put it where the face is gentler", trim((t.size * 0.5 * 10.0).floor() / 10.0)),
+                _ => "make it smaller, or put it where the face is gentler".to_string(),
+            }),
+        ));
+    }
     Ok(body)
 }
 
@@ -202,6 +251,7 @@ fn contact_tool(sh: &Shape, profile: &Profile, geom: &FaceGeom, fr: &Frame, cutt
     match geom {
         FaceGeom::Round { slope, .. } if slope.abs() < 1e-12 => {}
         FaceGeom::Ball { major, .. } if *major == 0.0 => {}
+        FaceGeom::Free { surface: Surface::Spline(_), .. } => {}
         _ => return None,
     }
     let h = sh.h.filter(|h| *h > 0.0)?;
@@ -233,5 +283,6 @@ pub(crate) fn describe(geom: &FaceGeom) -> &'static str {
         FaceGeom::Round { .. } => ", wrapped round the cone",
         FaceGeom::Ball { major, .. } if *major == 0.0 => ", wrapped over the ball",
         FaceGeom::Ball { .. } => ", projected onto the ring",
+        FaceGeom::Free { .. } => ", projected onto the free-form face",
     }
 }

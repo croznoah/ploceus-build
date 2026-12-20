@@ -893,8 +893,15 @@ impl Ev {
             let sag = sag + if lean > 0.0 { reach * lean + 1e-3 } else { 0.0 };
             // Text on a curved face, or a flat outline told to `wrap`: drawn flat and wrapped
             // onto the face, its depth along the face's normal everywhere.
-            if crate::wrap::wraps(sh, t.round.is_some() || t.ball.is_some(), wrap.is_some()) {
-                let geom = face_geom(t);
+            if crate::wrap::wraps(sh, t.round.is_some() || t.ball.is_some() || t.free.is_some(), wrap.is_some()) {
+                let geom = match (&t.free, pm.body.as_ref()) {
+                    // A free-form face: the surface under the placement, projected onto.
+                    (Some(fp), Some(b)) if t.round.is_none() && t.ball.is_none() => {
+                        let f = fp.nearest_face(b, fr.origin);
+                        crate::wrap::FaceGeom::Free { surface: b.surface_of(f).clone(), sense: b.faces[f.ix()].sense, bend: fp.bend(b, &fr) }
+                    }
+                    _ => face_geom(t),
+                };
                 let mut tool = crate::wrap::tool(sh, &profile, &geom, &fr, cutting, name, span)?;
                 if multi {
                     for face in &mut tool.faces {
@@ -910,9 +917,6 @@ impl Ev {
                 continue;
             }
             if crate::text::is_text(sh) {
-                if t.free.is_some() {
-                    return Err(crate::text::free_face(span));
-                }
                 text_at.push(fr);
             }
             let tool = if let Some(cb) = &comp {
@@ -1320,7 +1324,15 @@ impl Ev {
                                 continue;
                             }
                             // The face it was cut into holds the start point of some instance.
-                            let entry = starts.iter().any(|p| b.surface_of(g).implicit(*p).is_some_and(|(v, gr)| v.abs() <= 1e-6 * gr.length().max(1.0)));
+                            // (A free-form surface has no implicit form: the point's distance to it.)
+                            let entry = starts.iter().any(|p| match b.surface_of(g).implicit(*p) {
+                                Some((v, gr)) => v.abs() <= 1e-6 * gr.length().max(1.0),
+                                None => {
+                                    let s = b.surface_of(g);
+                                    let uv = s.project(*p);
+                                    s.eval(uv.x, uv.y).distance(*p) <= 1e-6
+                                }
+                            });
                             let label = gf.tag.to_string();
                             if entry {
                                 if !entered.contains(&gf.tag.feature) {

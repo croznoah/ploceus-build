@@ -203,6 +203,7 @@ fn sag(geom: &FaceGeom, w: f64) -> f64 {
         FaceGeom::Flat { .. } => return 0.0,
         FaceGeom::Round { radius, slope, h0, h1, .. } => (radius + slope * h0).abs().min((radius + slope * h1).abs()).max(1e-3),
         FaceGeom::Ball { minor, .. } => minor,
+        FaceGeom::Free { bend, .. } => bend,
     };
     if w >= r { r } else { r - (r * r - w * w).sqrt() }
 }
@@ -337,6 +338,7 @@ fn spots(geom: &FaceGeom, d: f64, pitch: f64, span: Span) -> R<Vec<Frame>> {
                 }
             }
         }
+        FaceGeom::Free { .. } => return Err(Fail::D(err("textures go on flat, cylinder, cone and ball faces", span))),
         FaceGeom::Ball { major, minor, lat, full, .. } => {
             let torus = *major > 0.0;
             let (mut a, mut b) = if torus && *full { (-PI, PI) } else { *lat };
@@ -533,6 +535,7 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, keep: 
         FaceGeom::Ball { .. } => {
             return Err(Fail::D(err("knurling goes on flat, cylinder and cone faces", span).fix("on a ball or ring use `dimples` or `bumps`")));
         }
+        FaceGeom::Free { .. } => return Err(Fail::D(err("textures go on flat, cylinder, cone and ball faces", span))),
     }
     if count > MAX_COPIES {
         return Err(Fail::D(err(format!("that is {count} grooves, more than {MAX_COPIES}"), span).fix("make `pitch` larger")));
