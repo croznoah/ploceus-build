@@ -6,7 +6,9 @@
 //!                  [--record] [--baseline] [--update] [--discover] [--quiet]
 //!
 //! - `--sample`: only the designs listed in `corpus/ci_sample.txt` (what the test runs).
-//! - `--record`: append the counts to `corpus/history.tsv` (scope `full` or `sample`).
+//! - `--record`: append the counts to `corpus/history.tsv` (scope `full` or `sample`); a run
+//!   that refuses or fails more than 2 points over the last line is not recorded without
+//!   `--accept-rise`, and `--baseline` judges against the line before this run.
 //! - `--baseline`: fail when refused% or failed% rose more than 2 points over the latest
 //!   line recorded there for the same scope.
 //! - `--update`: rewrite each line's expect, budget and params from this run (after a fix,

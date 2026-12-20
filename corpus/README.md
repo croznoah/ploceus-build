@@ -26,7 +26,7 @@ refusing more.
 
     panda corpus                     # build every design, many at once; report against the manifest
     panda corpus --sample            # only the CI sample
-    panda corpus --record            # also append the counts to history.tsv
+    panda corpus --record            # also append the counts to history.tsv (not if refused% or failed% rose > 2 points; --accept-rise records a meant rise)
     panda corpus --baseline          # fail if refused% or failed% rose more than 2 points over history
     panda corpus --discover --update # add new designs on disk, re-record expect / budget / params
     panda corpus --only enclosure    # designs whose path or name contains the text
