@@ -433,7 +433,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                     warned.push(key);
                     if k.sharp && k.kt * k.nominal >= yld / 3.0 {
                         let span = spans.iter().find(|(n, _)| *n == p).map(|x| x.1).unwrap_or_default();
-                        let mut d = Diag::warning("W0650", format!("`{p}` case {}: {msg}", c.name), span);
+                        let mut d = Diag::warning("W0644", format!("`{p}` case {}: {msg}", c.name), span);
                         if let Some(m) = &k.member {
                             d = d.path(format!("{p}.{m}"));
                         }

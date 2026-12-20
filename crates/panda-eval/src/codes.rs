@@ -200,7 +200,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0620", "`…` does not fit the printer's bed, even turned a quarter turn"),
     ("W0621", "a layer more than 80% of the nozzle: layers that thick do not bond"),
     ("W0640", "load case `…` has loads but nothing holding the parts still, so deflection and stress cannot be worked out"),
-    ("W0650", "a sharp inside corner where a loaded part's section steps concentrates stress (Kt): the fillet that brings it down"),
+    ("W0644", "a sharp inside corner where a loaded part's section steps concentrates stress (Kt): the fillet that brings it down"),
     // Added with the stable-references work.
     ("E0545", "a face a feature is placed on was split by a later feature: pick one of its pieces"),
     // Check results: the code says which check, its level (pass, FAIL, skip, look) says how it went.

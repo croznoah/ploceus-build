@@ -91,7 +91,7 @@ load 5 N at clip.tip cycles: 10000 for: 1 year   // comes and goes; stays on (fa
 
 Faces are named as anywhere else (`part.feature.face`; `part.feature` is all its faces); a point `{x, y, z}` is put on the nearest part's surface. `fixed` and `gravity` lines outside a `loadcase` hold in every case; other lines outside one make the case `main`. The digest's `loads` block lists each case with each load's point or face area, its direction and what the loads add up to.
 
-Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety factor, which model answered (a beam, plate or pressure vessel found from the shape, in milliseconds; or FEA), its assumptions and the print orientation it read; a `stress concentration:` note or W0650 names a sharp inside corner where the section steps and the fillet that brings it down. Strength depends on how it is printed: `part hook print: -z { … }` says which side is down (default: its largest flat face), and pulling across the layers is weaker.
+Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety factor, which model answered (a beam, plate or pressure vessel found from the shape, in milliseconds; or FEA), its assumptions and the print orientation it read; a `stress concentration:` note or W0644 names a sharp inside corner where the section steps and the fillet that brings it down. Strength depends on how it is printed: `part hook print: -z { … }` says which side is down (default: its largest flat face), and pulling across the layers is weaker.
 
 ```
 check deflection(bracket, at: bracket.lip.top) <= 1 mm

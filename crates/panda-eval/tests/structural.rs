@@ -193,7 +193,7 @@ fn a_sharp_step_warns_with_the_fillet_that_fixes_it() {
     let _one = no_cache();
     let src = example("cantilever_hook.panda");
     let m = evaluate(&src);
-    let w = m.diags.iter().find(|d| d.code == "W0650").unwrap_or_else(|| panic!("no W0650: {}", rendered(&m, &src)));
+    let w = m.diags.iter().find(|d| d.code == "W0644").unwrap_or_else(|| panic!("no W0644: {}", rendered(&m, &src)));
     assert!(w.message.contains("Kt") && w.message.contains("MPa"), "{}", w.message);
     let fix = w.fix.clone().expect("a fix");
     let line = fix.split('`').nth(1).expect("a line in backticks").to_string();
@@ -202,7 +202,7 @@ fn a_sharp_step_warns_with_the_fillet_that_fixes_it() {
     let fixed = src.replacen("  lip = add", &format!("  {line}\n  lip = add"), 1);
     let m2 = evaluate(&fixed);
     assert_eq!(m2.errors(), 0, "{}", rendered(&m2, &fixed));
-    assert!(!m2.diags.iter().any(|d| d.code == "W0650"), "{}", rendered(&m2, &fixed));
+    assert!(!m2.diags.iter().any(|d| d.code == "W0644"), "{}", rendered(&m2, &fixed));
     assert!(m2.notes.iter().any(|n| n.starts_with("stress concentration:") && n.contains("mm round")), "{:?}", m2.notes);
 }
 
