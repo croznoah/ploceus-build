@@ -101,6 +101,10 @@ pub(crate) fn corner(prev: &Seg, cur: &Seg, d: f64) -> Result<(f64, f64, Vec2), 
 pub(crate) fn corner_rate(prev: &Seg, cur: &Seg, sp: f64, sc: f64, d: f64) -> Vec2 {
     let (_, da, na, _) = off(prev, sp, d);
     let (_, db, nb, _) = off(cur, sc, d);
+    // A smooth joint (the sides run on in one direction) moves along its normal.
+    if da.normalized().cross(db.normalized()).abs() < 1e-9 && da.dot(db) > 0.0 {
+        return nb;
+    }
     match solve2(da, db * -1.0, nb - na) {
         Some((_, y)) => db * y + nb,
         None => nb,

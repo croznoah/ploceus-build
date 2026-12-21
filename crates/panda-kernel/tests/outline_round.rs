@@ -231,3 +231,135 @@ fn a_round_too_big_for_the_teeth_is_refused_for_its_size() {
     assert!(e.message.contains("does not fit round this outline"), "{}", e.message);
     assert_eq!(e.hint.as_deref(), Some("use a smaller radius"));
 }
+
+#[test]
+fn a_polygon_with_a_spline_run_rounds_by_the_law_in_few_pieces() {
+    // Two corners and a spline run with a tight bend: the round's canal face is fitted where
+    // it needs it, not in hundreds of pieces everywhere (it took 1.5 s to build and check).
+    let p = polygon_smooth(&[(v2(0.0, 0.0), 0.0, false), (v2(10.0, -6.0), 0.0, true), (v2(20.0, 0.0), 0.0, true), (v2(30.0, 6.0), 0.0, true), (v2(40.0, 0.0), 0.0, false), (v2(40.0, 20.0), 0.0, false), (v2(0.0, 20.0), 0.0, false)]).unwrap();
+    let out = check_round_any(&p, 10.0, 1.0, "top", "spline run");
+    let pieces: usize = (0..out.faces.len()).filter_map(|i| match out.surface_of(FaceId(i as u32)) {
+        Surface::Spline(s) => Some(s.nu),
+        _ => None,
+    }).sum();
+    assert!(pieces < 1500, "{pieces} control columns in the canal faces");
+}
+
+#[test]
+fn a_teardrop_of_one_spline_run_rounds_by_the_law() {
+    // One corner and one smooth run back to it: two sides meeting at the corner (it was one
+    // side ending where it started, which neither a cut nor a round could follow).
+    let p = polygon_smooth(&[(v2(0.0, 0.0), 0.0, false), (v2(20.0, -6.0), 0.0, true), (v2(40.0, 0.0), 0.0, true), (v2(20.0, 12.0), 0.0, true)]).unwrap();
+    assert_eq!(p.outer.segs.len(), 2);
+    check_round_any(&p, 10.0, 1.0, "top", "teardrop");
+    check_round_any(&p, 10.0, 0.6, "bottom", "teardrop bottom");
+    // And a cut across it builds.
+    let g = extrude(&Frame::WORLD, &p, 10.0, &ExtrudeNames::new("g")).unwrap();
+    let k = extrude(&Frame { origin: v3(0.0, 0.0, 9.0), ..Frame::WORLD }, &Profile::rect(200.0, 200.0), 5.0, &ExtrudeNames::new("k")).unwrap();
+    let cut = boolean(&g, &k, BoolOp::Subtract).unwrap();
+    assert!(validate(&cut).problems.is_empty());
+    assert!((mass_props(&cut).volume - 0.9 * mass_props(&g).volume).abs() < 1e-6 * mass_props(&g).volume);
+}
+
+/// The fillet of `p`'s prism along the face `role`, valid and taking what the law says.
+fn check_round_any(p: &Profile, h: f64, r: f64, role: &str, what: &str) -> Body {
+    let g = extrude(&Frame::WORLD, p, h, &ExtrudeNames::new("g")).unwrap();
+    let plain = mass_props(&g).volume;
+    let out = blend(&g, &face_edges(&g, role), BlendKind::Fillet, r, "f").unwrap_or_else(|e| panic!("{what}: {}", e.message));
+    let v = validate(&out);
+    assert!(v.problems.is_empty(), "{what}: {:?}", v.problems);
+    let want = round_takes_dense(p, r);
+    let got = plain - mass_props(&out).volume;
+    assert!((got - want).abs() < 1e-4 * want, "{what}: takes {got} mm³, the law says {want}");
+    out
+}
+
+/// The area of `p` with every side moved in by `d`, from a dense polygon of it: each short
+/// chord moved in, neighbours meeting where their lines cross (at the outline's own corners
+/// too). Independent of the kernel's offsets (which take a spline only as far as it bends).
+fn area_in_dense(p: &Profile, d: f64) -> f64 {
+    let p = p.clone().normalized();
+    let ring = |l: &ProfileLoop| -> f64 {
+        let mut poly: Vec<panda_geom::Vec2> = Vec::new();
+        for s in &l.segs {
+            let q = s.sample(4000);
+            poly.extend_from_slice(&q[..4000]);
+        }
+        let n = poly.len();
+        let moved: Vec<(panda_geom::Vec2, panda_geom::Vec2)> = (0..n)
+            .map(|i| {
+                let (a, b) = (poly[i], poly[(i + 1) % n]);
+                let t = (b - a).normalized();
+                let nl = v2(-t.y, t.x);
+                (a + nl * d, t)
+            })
+            .collect();
+        let pts: Vec<panda_geom::Vec2> = (0..n)
+            .map(|i| {
+                let ((pa, ta), (pb, tb)) = (moved[(i + n - 1) % n], moved[i]);
+                let den = ta.cross(tb);
+                if den.abs() < 1e-14 {
+                    return pb;
+                }
+                pa + ta * ((pb - pa).cross(tb) / den)
+            })
+            .collect();
+        0.5 * (0..n).map(|k| pts[k].cross(pts[(k + 1) % n])).sum::<f64>()
+    };
+    ring(&p.outer) + p.holes.iter().map(ring).sum::<f64>()
+}
+
+fn round_takes_dense(p: &Profile, r: f64) -> f64 {
+    let a0 = area_in_dense(p, 0.0);
+    let n = 200;
+    let mut s = 0.0;
+    for k in 0..n {
+        let psi = (k as f64 + 0.5) / n as f64 * FRAC_PI_2;
+        s += (a0 - area_in_dense(p, r * (1.0 - psi.sin()))) * r * psi.sin() * FRAC_PI_2 / n as f64;
+    }
+    s
+}
+
+#[test]
+fn a_gear_with_a_hub_on_its_top_rounds_its_teeth_and_the_hub_foot() {
+    // The hub stands on the face being rounded: the teeth's outline is rounded under it, and
+    // the hub's foot (picked with it, an inside edge) is filled by the same radius. With a
+    // bore through hub and gear, the bore stays as it was.
+    let (r, rh) = (0.5, 8.0);
+    let p = gear_outline(18, 2.0);
+    let g = extrude(&Frame::WORLD, &p, 8.0, &ExtrudeNames::new("g")).unwrap();
+    let hub = extrude(&Frame { origin: v3(0.0, 0.0, 8.0), ..Frame::WORLD }, &Profile { outer: circle_loop(v2(0.0, 0.0), rh, "hub"), holes: vec![] }, 6.0, &ExtrudeNames::new("hub")).unwrap();
+    let gh = boolean(&g, &hub, BoolOp::Union).unwrap();
+    let bore = extrude(&Frame { origin: v3(0.0, 0.0, -1.0), ..Frame::WORLD }, &Profile { outer: circle_loop(v2(0.0, 0.0), 2.5, "bore"), holes: vec![] }, 20.0, &ExtrudeNames::new("bore")).unwrap();
+    let ghb = boolean(&gh, &bore, BoolOp::Subtract).unwrap();
+    // The hub's foot: (1 - pi/4) r^2 of section, its centroid 0.2234 r out from the hub
+    // (Pappus).
+    let xbar = r * (10.0 - 3.0 * PI) / (12.0 - 3.0 * PI);
+    let foot = (1.0 - PI / 4.0) * r * r * 2.0 * PI * (rh + xbar);
+    let want = round_takes(&p, r) - foot;
+    for (body, what) in [(&gh, "hub"), (&ghb, "hub and bore")] {
+        let top: Vec<EdgeId> = (0..body.faces.len()).filter(|&i| body.faces[i].tag.feature == "g" && body.faces[i].tag.role == "top").flat_map(|i| body.faces[i].loops.iter().flat_map(|&l| body.loops[l.ix()].coedges.iter().map(|&c| body.coedges[c.ix()].edge)).collect::<Vec<_>>()).collect();
+        let out = blend(body, &top, BlendKind::Fillet, r, "f").unwrap_or_else(|e| panic!("{what}: {}", e.message));
+        assert!(validate(&out).problems.is_empty(), "{what}: {:?}", validate(&out).problems);
+        let got = mass_props(body).volume - mass_props(&out).volume;
+        assert!((got - want).abs() < 1e-4 * want, "{what}: takes {got} mm³, the law says {want}");
+    }
+}
+
+#[test]
+fn polygons_with_spline_runs_round_by_the_law() {
+    // Outlines an agent writes: corners and smooth runs (`polygon([x, y], spline([x, y], …), …)`),
+    // concave and convex, rounded at the top or bottom. All were refused before (E0904).
+    let c = |x: f64, y: f64| (v2(x, y), 0.0, false);
+    let s = |x: f64, y: f64| (v2(x, y), 0.0, true);
+    let cases: [(Vec<(panda_geom::Vec2, f64, bool)>, f64, &str); 4] = [
+        (vec![s(20.59, 3.73), c(17.69, 20.82), c(-8.39, 22.21), c(-17.98, -2.97), s(-13.53, -16.42), c(9.48, -21.24)], 1.0, "top"),
+        (vec![c(25.09, 4.48), s(17.28, 23.46), s(2.25, 23.28), s(-22.65, 15.77), c(-16.65, 2.43), s(-11.64, -11.11), s(-1.67, -16.01), c(20.16, -17.6)], 1.0, "top"),
+        (vec![s(22.67, -1.9), c(13.96, 17.0), c(-2.04, 28.33), s(-25.0, 15.99), s(-12.39, -8.91), s(-6.51, -26.51), c(16.48, -14.18)], 1.0, "bottom"),
+        (vec![s(29.26, -2.97), s(12.69, 14.95), c(4.27, 22.06), c(-16.08, 13.97), s(-24.89, 2.42), s(-10.62, -15.03), s(-3.72, -19.72), c(17.27, -18.4)], 1.5, "top"),
+    ];
+    for (k, (pts, r, role)) in cases.iter().enumerate() {
+        let p = polygon_smooth(pts).unwrap();
+        check_round_any(&p, 12.0, *r, role, &format!("case {k}"));
+    }
+}

@@ -344,9 +344,6 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
     let what = if round { "fillet" } else { "chamfer" };
     let refuse = |why: &str| KernelError::new(format!("a {what} of {s} mm round this outline is not built: {why}"));
     let Surface::Plane { frame: pf } = b.surface_of(f) else { return Err(refuse("its face is not flat")) };
-    if loops.len() != b.faces[f.ix()].loops.len() {
-        return Err(refuse("only some of the face's outlines are picked (pick them all: `edges(<face>, <feature>)`)"));
-    }
     let out_n = pf.z * if b.faces[f.ix()].sense { 1.0 } else { -1.0 };
     // The frame the bevel is built in: on the face, z into the part. The face's loops run
     // counter-clockwise about its outward normal, so clockwise here: the face (the
@@ -354,6 +351,31 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
     let fr = Frame::new(pf.origin, -out_n, pf.x);
     let deep = Frame { origin: fr.origin + fr.z * s, ..fr };
     let depth_of = |p: Vec3| (p - fr.origin).dot(fr.z);
+    // Samples of a face's edges and the corners of its bulge's box.
+    let face_depths = |g: FaceId| -> Vec<f64> {
+        let mut out: Vec<f64> = b.faces[g.ix()].loops.iter().flat_map(|&l| &b.loops[l.ix()].coedges).flat_map(|&c| {
+            let e = &b.edges[b.coedges[c.ix()].edge.ix()];
+            (0..=8).map(move |k| e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 8.0))
+        }).map(depth_of).collect();
+        if let Some((lo, hi)) = b.bulge_bounds(g) {
+            let corners = [lo, hi, v3(lo.x, lo.y, hi.z), v3(lo.x, hi.y, lo.z), v3(hi.x, lo.y, lo.z), v3(hi.x, hi.y, lo.z), v3(hi.x, lo.y, hi.z), v3(lo.x, hi.y, hi.z)];
+            out.extend(corners.iter().map(|&p| depth_of(p)));
+        }
+        out
+    };
+    // A face wholly out beyond the face (a hub added on a gear's top): a round leaves it be,
+    // and the loop where it stands on the face (its walls rising out) is rounded after, as
+    // an inside edge.
+    let beyond = |g: FaceId| round && face_depths(g).iter().all(|&d| d <= 1e-6);
+    let rises = |l: LoopId| {
+        b.loops[l.ix()].coedges.iter().all(|&c| other_face(b, b.coedges[c.ix()].edge, f).is_some_and(beyond))
+    };
+    let up: Vec<LoopId> = loops.iter().copied().filter(|&l| rises(l)).collect();
+    let loops: Vec<LoopId> = loops.iter().copied().filter(|l| !up.contains(l)).collect();
+    let loops = &loops[..];
+    if loops.is_empty() || b.faces[f.ix()].loops.iter().any(|l| !loops.contains(l) && !(round && rises(*l))) {
+        return Err(refuse("only some of the face's outlines are picked (pick them all: `edges(<face>, <feature>)`)"));
+    }
     // The walls must stand about square to the face, and nothing else of the part may reach
     // nearer the face than the size (the band the size deep is the walls alone).
     let mut walls: Vec<FaceId> = Vec::new();
@@ -383,10 +405,53 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
             walls.push(w);
         }
     }
+    // Where each loop the part beyond stands on (rising) meets the face: its outline in the
+    // face's (x, y), as points close together.
+    let footprints: Vec<Vec<Vec2>> = up
+        .iter()
+        .map(|&l| {
+            b.loops[l.ix()].coedges.iter().flat_map(|&c| seg_of(b, c, &fr).map(|g| {
+                let mut p = g.sample(32);
+                p.pop();
+                p
+            }).unwrap_or_default()).collect()
+        })
+        .collect();
+    let inside = |poly: &[Vec2], q: Vec2| {
+        let n = poly.len();
+        let wind: f64 = (0..n).map(|k| {
+            let (a, c) = (poly[k] - q, poly[(k + 1) % n] - q);
+            a.cross(c).atan2(a.dot(c))
+        }).sum();
+        wind.abs() > PI
+    };
+    let mut out_beyond = false;
+    // Loops whose footprint something else passes through within the size (a bore through a
+    // hub and the gear under it): the band fills it, so it is cut out again after.
+    let mut under: Vec<usize> = Vec::new();
     for i in 0..b.faces.len() {
         let g = FaceId(i as u32);
         if g == f || walls.contains(&g) {
             continue;
+        }
+        if beyond(g) {
+            out_beyond = true;
+            continue;
+        }
+        if round && !footprints.is_empty() {
+            let pts: Vec<Vec2> = b.faces[i].loops.iter().flat_map(|&l| &b.loops[l.ix()].coedges).flat_map(|&c| {
+                let e = &b.edges[b.coedges[c.ix()].edge.ix()];
+                (0..=8).map(move |k| e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 8.0))
+            }).chain(b.bulge_bounds(g).map(|(lo, hi)| [lo, hi, v3(lo.x, hi.y, lo.z), v3(hi.x, lo.y, lo.z)]).into_iter().flatten()).map(|p| {
+                let q = fr.to_local(p);
+                v2(q.x, q.y)
+            }).collect();
+            if let Some(k) = footprints.iter().position(|poly| pts.iter().all(|&q| inside(poly, q))) {
+                if !under.contains(&k) {
+                    under.push(k);
+                }
+                continue;
+            }
         }
         let near = b.faces[i].loops.iter().flat_map(|&l| &b.loops[l.ix()].coedges).any(|&c| {
             let e = &b.edges[b.coedges[c.ix()].edge.ix()];
@@ -401,6 +466,7 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
     }
     // The part from the size in: cut on the plane there.
     let (lo, hi) = b.bounds().ok_or_else(|| refuse("the part is empty"))?;
+    // (`span` below also sizes the half the part beyond the face is taken from.)
     let span = (hi - lo).length() + 10.0;
     let names = crate::extrude::ExtrudeNames { feature: "__bevel", top: "top", bottom: "cut" };
     let above = crate::extrude::extrude(&deep, &Profile::rect(2.0 * span, 2.0 * span), 2.0 * span, &names)?;
@@ -489,6 +555,18 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
             let Some((e, fwd)) = found else { return Err(refuse("the walls' line the size in could not be traced")) };
             let ed = &upper.edges[e.ix()];
             let seg = edge_seg(&ed.curve, ed.t0, ed.t1, fwd, &deep).ok_or_else(|| refuse("a wall's line the size in is not a line, arc or spline in the plane"))?;
+            // A round's walls stand square to the face, so their line the size in is the face's
+            // own side moved straight in: the band is built from that where it lies on the wall
+            // (the cut's line is fitted, a spline side's in hundreds of pieces, each of which
+            // the band's faces would carry), and the cut's edge glued onto it.
+            let seg = match &wall {
+                Some(w) if round && segs[k].start().distance(seg.start()) < 1e-7 && segs[k].end().distance(seg.end()) < 1e-7 && segs[k].sample(16).iter().all(|q| {
+                    let p = deep.to_world(v3(q.x, q.y, 0.0));
+                    let uv = w.project(p);
+                    w.eval(uv.x, uv.y).distance(p) <= 1e-9 * (1.0 + p.length())
+                }) => segs[k].clone(),
+                _ => seg,
+            };
             at.push(with_role(seg, tag(k)));
         }
         index += n;
@@ -581,7 +659,50 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
             face.tag.role = "face".into();
         }
     }
+    if out_beyond {
+        let under: Vec<LoopId> = under.iter().map(|&k| up[k]).collect();
+        out = join_beyond(b, out, &fr, span, &up, &under, s, feature)?;
+    }
     Ok(out)
+}
+
+/// The part out beyond the face `fr` lies on (a hub on a gear's top) joined back onto the
+/// rounded part `out`, and the loops `up` where it stands on the face rounded `r` as the
+/// inside edges they are.
+#[allow(clippy::too_many_arguments)]
+fn join_beyond(b: &Body, out: Body, fr: &Frame, span: f64, up: &[LoopId], under: &[LoopId], r: f64, feature: &str) -> Result<Body, KernelError> {
+    let names = crate::extrude::ExtrudeNames { feature: "__beyond", top: "top", bottom: "cut" };
+    let half = crate::extrude::extrude(&Frame { origin: fr.origin - fr.z * (2.0 * span), ..*fr }, &Profile::rect(2.0 * span, 2.0 * span), 2.0 * span, &names)?;
+    let rest = boolean(b, &half, BoolOp::Intersect)?;
+    let mut out = boolean(&out, &rest, BoolOp::Union)?;
+    // What the band filled under a footprint that the part had not (a bore through the hub
+    // and on through the gear): the footprint the size deep, less the part, cut out again.
+    for &l in under {
+        let segs: Vec<Seg> = b.loops[l.ix()].coedges.iter().map(|&c| seg_of(b, c, fr)).collect::<Option<_>>().ok_or_else(|| KernelError::new("a footprint on the rounded face is not a line, arc or spline in it"))?;
+        let names = crate::extrude::ExtrudeNames { feature: "__under", top: "top", bottom: "cut" };
+        let prism = crate::extrude::extrude(fr, &Profile { outer: ProfileLoop { segs }, holes: vec![] }.normalized(), r, &names)?;
+        let void = boolean(&prism, b, BoolOp::Subtract)?;
+        if !void.faces.is_empty() {
+            out = boolean(&out, &void, BoolOp::Subtract)?;
+        }
+    }
+    if up.is_empty() {
+        return Ok(out);
+    }
+    // The edges where it stands: on the picked loops' own curves.
+    let picked: Vec<&crate::topo::Edge> = up.iter().flat_map(|&l| &b.loops[l.ix()].coedges).map(|&c| &b.edges[b.coedges[c.ix()].edge.ix()]).collect();
+    let on = |p: Vec3| picked.iter().any(|o| o.curve.eval(o.curve.project(p).clamp(o.t0.min(o.t1), o.t0.max(o.t1))).distance(p) <= 1e-7 * (1.0 + p.length()));
+    let stands: Vec<EdgeId> = (0..out.edges.len() as u32)
+        .map(EdgeId)
+        .filter(|&e| {
+            let ed = &out.edges[e.ix()];
+            !out.edge_faces(e).is_empty() && [0.0, 0.3, 0.5, 0.7, 1.0].iter().all(|&k| on(ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * k)))
+        })
+        .collect();
+    if stands.is_empty() {
+        return Err(KernelError::new("where the part beyond the rounded face stands on it could not be found again"));
+    }
+    crate::blend::blend(&out, &stands, crate::blend::BlendKind::Fillet, r, feature)
 }
 
 pub(crate) fn with_role(s: Seg, role: String) -> Seg {

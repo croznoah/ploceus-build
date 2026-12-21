@@ -2,7 +2,7 @@
 //!
 //! Every segment carries a role, which becomes the history name of the side face it sweeps.
 
-use panda_geom::{SplineCurve, Vec2, v2, v3};
+use panda_geom::{SplineCurve, Vec2, Vec3, v2, v3};
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
@@ -752,6 +752,26 @@ pub fn polygon_smooth(pts: &[(Vec2, f64, bool)]) -> Result<Profile, String> {
         if let Some((_, _, c, a0, sweep, _)) = corner[k1] {
             segs.push(Seg::Arc { c, r: pts[corners[k1]].1, a0, sweep, role: format!("round({})", corners[k1] + 1) });
         }
+    }
+    // One corner and one run (a teardrop): the run is split in two where it passes a point
+    // between, so the outline is two sides meeting at the corner (a side ending where it starts
+    // would make a wall with a sharp seam in it, which booleans and rounds cannot follow).
+    if let [Seg::Spline { curve, t0, t1, role }] = segs.as_slice() {
+        let mid = 0.5 * (t0 + t1);
+        let tm = curve.breaks(*t0, *t1).into_iter().min_by(|a, b| (a - mid).abs().total_cmp(&(b - mid).abs())).unwrap_or(mid);
+        // Each half its own curve (one curve starting and ending at the corner would leave a
+        // point there on both): the same cubic pieces, from their ends and derivatives.
+        let half = |a: f64, z: f64| {
+            let mut ts = vec![a];
+            ts.extend(curve.breaks(a, z));
+            ts.push(z);
+            let pts: Vec<Vec3> = ts.iter().map(|&t| curve.eval(t)).collect();
+            let ders: Vec<Vec3> = ts.iter().map(|&t| curve.deriv(t)).collect();
+            let c = SplineCurve::hermite(&ts, &pts, &ders, false, 0.0);
+            let (t0, t1) = c.domain();
+            Seg::Spline { curve: Arc::new(c), t0, t1, role: role.clone() }
+        };
+        segs = vec![half(*t0, tm), half(tm, *t1)];
     }
     let lp = ProfileLoop { segs };
     // It must not cross itself: the polygon of a dense sampling.

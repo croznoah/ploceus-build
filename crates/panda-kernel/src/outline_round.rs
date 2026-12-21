@@ -702,52 +702,62 @@ impl Band<'_> {
             let (_, dp, ..) = off(seg, s + side * 1e-10, d);
             (self.at(p, z), self.dir(dp, 0.0))
         };
-        let mut per = 2;
-        loop {
-            let mut ss = vec![nodes[0]];
-            let mut at_node = vec![true];
-            for w in nodes.windows(2) {
-                for k in 1..=per {
-                    ss.push(w[0] + (w[1] - w[0]) * k as f64 / per as f64);
-                    at_node.push(k == per);
-                }
-            }
-            let fit = |k: usize| {
-                let pts: Vec<Vec3> = ss.iter().map(|&s| row(s, k, 0.0).0).collect();
-                let dl: Vec<Vec3> = ss.iter().zip(&at_node).map(|(&s, &n)| row(s, k, if n { -1.0 } else { 0.0 }).1).collect();
-                let dr: Vec<Vec3> = ss.iter().zip(&at_node).map(|(&s, &n)| row(s, k, if n { 1.0 } else { 0.0 }).1).collect();
-                hermite_c0(&ss, &pts, &dl, &dr)
-            };
-            let rows = [fit(0), fit(1), fit(2)];
+        // Each piece is the cubic through its ends with the rows' own derivatives there, so
+        // pieces are halved one by one where they are not yet within tolerance (a uniform
+        // halving would multiply the pieces everywhere for one tight bend).
+        let piece_err = |a: f64, z: f64, a_node: bool, z_node: bool| {
+            let h = z - a;
             let mut err: f64 = 0.0;
-            for k in 0..ss.len() - 1 {
-                for fr in [0.25, 0.5, 0.75] {
-                    let s = ss[k] + (ss[k + 1] - ss[k]) * fr;
-                    for (q, c) in rows.iter().enumerate() {
-                        err = err.max(c.eval(s).distance(row(s, q, 0.0).0));
-                    }
+            for k in 0..3 {
+                let (p0, d0) = (row(a, k, 0.0).0, row(a, k, if a_node { 1.0 } else { 0.0 }).1);
+                let (p3, d3) = (row(z, k, 0.0).0, row(z, k, if z_node { -1.0 } else { 0.0 }).1);
+                let (p1, p2) = (p0 + d0 * (h / 3.0), p3 - d3 * (h / 3.0));
+                for f in [0.25, 0.5, 0.75] {
+                    let g = 1.0 - f;
+                    let b = p0 * (g * g * g) + p1 * (3.0 * g * g * f) + p2 * (3.0 * g * f * f) + p3 * (f * f * f);
+                    err = err.max(b.distance(row(a + h * f, k, 0.0).0));
                 }
             }
-            if std::env::var_os("PANDA_DEBUG_ROUND").is_some() {
-                eprintln!("    canal per {per} nodes {} err {err:e}", nodes.len());
-            }
-            if err < 0.25 * FIT_TOL {
-                let nu = rows[0].ctrl.len();
-                let w = 0.5 * SQRT_2;
-                let mut ctrl = Vec::with_capacity(3 * nu);
-                let mut weights = Vec::with_capacity(3 * nu);
-                for i in 0..nu {
-                    for (q, c) in rows.iter().enumerate() {
-                        ctrl.push(c.ctrl[i]);
-                        weights.push(if q == 1 { w } else { 1.0 });
-                    }
+            err
+        };
+        let mut ss = vec![nodes[0]];
+        let mut at_node = vec![true];
+        for w in nodes.windows(2) {
+            let mut todo = vec![w[1], 0.5 * (w[0] + w[1])];
+            while let Some(&z) = todo.last() {
+                let a = *ss.last().expect("a start");
+                let (a_node, z_node) = (*at_node.last().expect("a start"), z == w[1]);
+                if piece_err(a, z, a_node, z_node) < 0.25 * FIT_TOL {
+                    ss.push(z);
+                    at_node.push(z_node);
+                    todo.pop();
+                } else if z - a < (w[1] - w[0]) / 16384.0 || ss.len() > 1 << 14 {
+                    return Err(KernelError::new("the round along a spline side could not be fitted"));
+                } else {
+                    todo.push(0.5 * (a + z));
                 }
-                return Ok(SplineSurface::new(3, 2, rows[0].knots.clone(), vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0], nu, 3, ctrl, weights, false, false, FIT_TOL));
             }
-            if per * nodes.len() > 1 << 14 {
-                return Err(KernelError::new("the round along a spline side could not be fitted"));
-            }
-            per *= 2;
         }
+        if std::env::var_os("PANDA_DEBUG_ROUND").is_some() {
+            eprintln!("    canal {} pieces over {} nodes", ss.len() - 1, nodes.len());
+        }
+        let fit = |k: usize| {
+            let pts: Vec<Vec3> = ss.iter().map(|&s| row(s, k, 0.0).0).collect();
+            let dl: Vec<Vec3> = ss.iter().zip(&at_node).map(|(&s, &n)| row(s, k, if n { -1.0 } else { 0.0 }).1).collect();
+            let dr: Vec<Vec3> = ss.iter().zip(&at_node).map(|(&s, &n)| row(s, k, if n { 1.0 } else { 0.0 }).1).collect();
+            hermite_c0(&ss, &pts, &dl, &dr)
+        };
+        let rows = [fit(0), fit(1), fit(2)];
+        let nu = rows[0].ctrl.len();
+        let w = 0.5 * SQRT_2;
+        let mut ctrl = Vec::with_capacity(3 * nu);
+        let mut weights = Vec::with_capacity(3 * nu);
+        for i in 0..nu {
+            for (q, c) in rows.iter().enumerate() {
+                ctrl.push(c.ctrl[i]);
+                weights.push(if q == 1 { w } else { 1.0 });
+            }
+        }
+        Ok(SplineSurface::new(3, 2, rows[0].knots.clone(), vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0], nu, 3, ctrl, weights, false, false, FIT_TOL))
     }
 }

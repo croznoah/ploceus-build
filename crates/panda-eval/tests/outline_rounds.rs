@@ -38,3 +38,36 @@ fn a_cylinder_bitten_by_a_larger_one_rounds_both_arcs() {
     let took = plain - volume(&m);
     assert!((took - 79.91).abs() < 0.05, "took {took} mm³");
 }
+
+#[test]
+fn a_gear_with_a_hub_and_a_bore_rounds_its_teeth_last() {
+    // Gear, hub, bore, then the teeth rounded: the hub stands on the face being rounded and
+    // the bore runs through both. The round goes under the hub, its foot is filled with the
+    // same radius, and the bore is as it was. (It was refused, its fix line naming a helical
+    // gear.)
+    let plain = "part p {\n  g = gear(teeth: 18, module: 2, h: 8)\n  hub = add cylinder(d: 16, h: 6) at {z: 8}\n  bore = cut hole(d: 5) on hub.top through\n}\n";
+    let src = plain.replace("through\n", "through\n  r = fillet g.top.edges 0.5\n");
+    let m = built(&src);
+    let no_bore = built(&src.replace("  bore = cut hole(d: 5) on hub.top through\n", ""));
+    let bore = std::f64::consts::PI * 2.5 * 2.5 * 14.0;
+    assert!((volume(&no_bore) - volume(&m) - bore).abs() < 1e-3, "{} {}", volume(&no_bore), volume(&m));
+    // The teeth's round less the hub's foot filled: (1 - pi/4) r^2 round 2 pi (8 + 0.22 r).
+    let took = volume(&evaluate(plain)) - volume(&m);
+    assert!(took > 8.0 && took < 12.0, "took {took} mm³");
+}
+
+#[test]
+fn a_teardrop_of_one_spline_run_rounds_and_cuts() {
+    let src = "part p {\n  s = polygon([0,0], spline([20,-6],[40,0]), spline([20,12],[0,0]), h: 10)\n  r = fillet s.top.edges 1\n  k = cut box(100, 100, h: 5) at {z: -4}\n}\n";
+    let m = built(src);
+    assert!(volume(&m) > 0.0);
+}
+
+#[test]
+fn a_round_along_a_tight_spline_run_builds() {
+    // The canal face along the run is fitted piece by piece where it bends (it was fitted
+    // uniformly finer everywhere: 1.5 s to build and check; the kernel's tests count the
+    // pieces).
+    let src = "part p {\n  s = polygon([0,0], spline([10,-6],[20,0]), spline([30,6],[40,0]), [40,20], [0,20], h: 10)\n  r = fillet s.top.edges 1\n}\n";
+    built(src);
+}
