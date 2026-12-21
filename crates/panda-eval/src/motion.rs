@@ -1143,14 +1143,21 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
                 model.notes.push(crate::Note::new("N0300", format!("motion: {}{follow_note}: moves freely, hits nothing{ends}", j.describe())));
             }
         } else {
-            for (name, a, b, w, _, _, at) in hits {
+            // One warning per joint, every run in it: the dedup keeps one W0570 per line, and a
+            // second collision must not wait until the first is fixed.
+            hits.sort_by(|x, y| x.1.total_cmp(&y.1));
+            let mut parts_msg: Vec<String> = Vec::new();
+            let mut fix_for: Option<String> = None;
+            for (i, (name, a, b, w, _, _, at)) in hits.into_iter().enumerate() {
                 let at0 = a <= j.range.0 + 1e-9;
                 let to_end = b >= j.range.1 - 1e-9;
                 let from_start = a <= home + (r1 - r0) * 1e-3 + 0.02;
                 let until = if to_end { format!("to the end of its range ({}{u})", trim(j.range.1)) } else { format!("to {}{u}, free again after", trim(r2(b))) };
+                // After the first, each run is said briefly: where, and against what.
+                let at = if i == 0 { at } else { at.split("; not a snap").next().unwrap_or("").split("; free on both sides").next().unwrap_or("").to_string() };
                 let msg = format!(
-                    "`{}` runs into `{name}` {} ({} mm³ at most): {at}",
-                    j.part,
+                    "{} `{name}` {} ({} mm³ at most): {at}",
+                    if i == 0 { format!("`{}` runs into", j.part) } else { "also runs into".to_string() },
                     if at0 && to_end {
                         format!("over its whole {}..{}{u}", trim(j.range.0), trim(j.range.1))
                     } else if at0 {
@@ -1164,13 +1171,21 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
                 );
                 // Touching from the start: often something fixed to it (a fan screwed to a lid)
                 // that should move with it.
-                let fix = if from_start {
-                    format!("if `{name}` is fixed to `{p}` (screwed to it, sitting in it) and moves with it, say so in the assembly: `{name} with {p}`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`", p = j.part)
-                } else {
-                    "make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`".to_string()
-                };
-                ev.diags.push(Diag::warning("W0570", msg, span).path(j.part.clone()).fix(fix));
+                if from_start && fix_for.is_none() {
+                    fix_for = Some(name.clone());
+                }
+                parts_msg.push(msg);
             }
+            let fix = match fix_for {
+                Some(name) => format!("if `{name}` is fixed to `{p}` (screwed to it, sitting in it) and moves with it, say so in the assembly: `{name} with {p}`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`", p = j.part),
+                None => "make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`".to_string(),
+            };
+            let n = parts_msg.len();
+            let mut msg = parts_msg.join("; ");
+            if n > 1 {
+                msg = format!("{msg} ({n} collisions over its range, each listed)");
+            }
+            ev.diags.push(Diag::warning("W0570", msg, span).path(j.part.clone()).fix(fix));
             model.notes.push(crate::Note::new("N0300", format!("motion: {}: see W0570", j.describe())));
         }
     }

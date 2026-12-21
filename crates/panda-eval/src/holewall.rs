@@ -1,0 +1,177 @@
+//! A cut that breaks into the wall of a hole something goes through (W0731).
+//!
+//! A bolt, a screw or a hinge pin bears on the wall of its hole. A cut (a cable groove, a
+//! pocket, a slot), before or after the hole in the part, that opens into that wall, or leaves
+//! less than a millimetre of it, splits what clamps or turns there. Holes something goes through: those a `hardware`
+//! screw is placed in or passes along, screw holes (`hole(M3 clearance)`), and holes on a
+//! hinge's axis. Cuts on the hole's own axis (a nut trap, a counterbore), slits right across
+//! it (a clamp's slot the bolt pulls closed) and mouths open along its whole length (a snap-in
+//! cradle, a collar's slit) are meant to meet it.
+
+use crate::{Ev, Model};
+use panda_geom::{Surface, Vec3};
+use panda_kernel::FaceId;
+use panda_lang::Diag;
+use panda_lang::ast::{FeatureOp, File, Item, Mode};
+use panda_lang::units::trim;
+
+/// The least wall left round a hole something bears on, mm.
+const WALL: f64 = 1.0;
+/// What a slot across a bore may leave of it and still be across it, mm.
+const SLIVER: f64 = 0.5;
+
+fn r1(x: f64) -> String {
+    trim((x * 10.0).round() / 10.0)
+}
+
+fn on_line(p: Vec3, o: Vec3, d: Vec3, tol: f64) -> bool {
+    let off = p - o;
+    (off - d * off.dot(d)).length() < tol
+}
+
+fn range(lo: Vec3, hi: Vec3) -> String {
+    format!("x {}..{}, y {}..{}, z {}..{}", r1(lo.x), r1(hi.x), r1(lo.y), r1(hi.y), r1(lo.z), r1(hi.z))
+}
+
+/// `bolts`: each `hardware` screw's entry point, direction and what it is.
+pub(crate) fn check(ev: &mut Ev, file: &File, model: &Model, bolts: &[(Vec3, Vec3, String)]) {
+    // The lines something goes along: a point, a direction, what it is.
+    let mut axes: Vec<(Vec3, Vec3, String)> = bolts.iter().map(|(o, d, w)| (*o, *d, format!("the {w}"))).collect();
+    for j in &model.joints {
+        if matches!(j.kind, crate::motion::JointKind::Hinge | crate::motion::JointKind::Screw) {
+            let label = j.label.as_ref().map(|l| format!(" \"{l}\"")).unwrap_or_default();
+            axes.push((j.point, j.axis.normalized(), format!("the `{}` hinge{label}", j.part)));
+        }
+    }
+    for q in &ev.parts {
+        for (_, size, _, frames) in &q.screws {
+            for fr in frames {
+                axes.push((fr.origin, -fr.z, format!("the {size} screw")));
+            }
+        }
+    }
+    let mut found: Vec<Diag> = Vec::new();
+    for pm in &ev.parts {
+        if pm.reference {
+            continue;
+        }
+        let Some(b) = pm.body.as_ref() else { continue };
+        let Some(part) = file.items.iter().find_map(|i| match i {
+            Item::Part(p) if p.name.name == pm.name => Some(p),
+            _ => None,
+        }) else {
+            continue;
+        };
+        // The cuts, in order, each with its line.
+        let cuts: Vec<(&str, panda_lang::Span)> = part
+            .features
+            .iter()
+            .filter(|f| matches!(f.op, FeatureOp::Shape { mode: Mode::Cut, .. }))
+            .map(|f| (f.name.name.as_str(), f.span))
+            .collect();
+        let extent = |n: &str| pm.features.iter().find(|f| f.name == n).and_then(|f| f.extent);
+        let mut mesh: Option<panda_kernel::Mesh> = None;
+        // Each cut's bore on a line something goes along, if it is one.
+        let bores: Vec<Option<(f64, Vec3, Vec3, String)>> = cuts
+            .iter()
+            .map(|(hole, _)| {
+                (0..b.faces.len()).find_map(|i| {
+                    if b.faces[i].tag.feature != *hole {
+                        return None;
+                    }
+                    let Surface::Cylinder { frame, radius } = b.surface_of(FaceId(i as u32)) else { return None };
+                    axes.iter().find(|(o, d, _)| frame.z.dot(*d).abs() > 0.999 && on_line(frame.origin, *o, *d, 0.3)).map(|a| (*radius, frame.z, frame.origin, a.2.clone()))
+                })
+            })
+            .collect();
+        for (ih, (hole, _)) in cuts.iter().enumerate() {
+            let Some((_, ax, ao, what)) = bores[ih].clone() else { continue };
+            let Some((hlo, hhi)) = extent(hole) else { continue };
+            // Every other cut, before or after it: the wall is split the same either way. One
+            // bore against another is said once, by the later.
+            for (jc, (cut, span)) in cuts.iter().enumerate() {
+                if jc == ih || (jc < ih && bores[jc].is_some()) {
+                    continue;
+                }
+                let Some((clo, chi)) = extent(cut) else { continue };
+                // Near enough to matter.
+                let w = Vec3 { x: WALL, y: WALL, z: WALL };
+                let (elo, ehi) = (hlo - w, hhi + w);
+                if chi.x < elo.x || clo.x > ehi.x || chi.y < elo.y || clo.y > ehi.y || chi.z < elo.z || clo.z > ehi.z {
+                    continue;
+                }
+                // On the hole's own axis: a nut trap, a counterbore, a countersink.
+                if pm.feats.iter().filter(|f| f.name == *cut).flat_map(|f| &f.instances).any(|i| i.frame.z.dot(ax).abs() > 0.999 && on_line(i.frame.origin, ao, ax, 0.5)) {
+                    continue;
+                }
+                // Right across the bore (a clamp's slit, a fork's slot): it closes on the bolt. A
+                // slot ending within half a millimetre of the bore's far side leaves a sliver of it,
+                // not a wall anything bears on: across all the same.
+                let across = [(hlo.x, hhi.x, clo.x, chi.x, ax.x), (hlo.y, hhi.y, clo.y, chi.y, ax.y), (hlo.z, hhi.z, clo.z, chi.z, ax.z)]
+                    .iter()
+                    .filter(|t| t.4.abs() < 0.99)
+                    .all(|&(hl, hh, cl, ch, _)| cl <= hl + SLIVER && ch >= hh - SLIVER);
+                if across {
+                    continue;
+                }
+                let m = mesh.get_or_insert_with(|| panda_kernel::tessellate(b, &panda_kernel::MeshParams { chord_tol: 0.02, max_angle: 0.2 }));
+                let mine = crate::sub_mesh(m, |f| b.faces[f.ix()].tag.feature == *hole && matches!(b.surface_of(f), Surface::Cylinder { .. }));
+                let theirs = crate::sub_mesh(m, |f| b.faces[f.ix()].tag.feature == *cut);
+                if mine.triangles.is_empty() || theirs.triangles.is_empty() {
+                    continue;
+                }
+                let mut touch = Vec::new();
+                let (d1, p1) = crate::nearest(&mine, &theirs, WALL, &mut touch);
+                let (d2, p2) = crate::nearest(&theirs, &mine, WALL, &mut touch);
+                let (d, p) = if d1 <= d2 { (d1, p1) } else { (d2, p2) };
+                if d >= WALL - 1e-6 {
+                    continue;
+                }
+                let opens = d < 0.02;
+                // Open along the bore's whole length: a C-shaped seat on purpose (a snap-in
+                // cradle whose mouth is narrower than the shaft, a clamp collar's slit), not a
+                // window into a bearing that is meant to be whole. A thin wall there still counts.
+                let full_length = [(hlo.x, hhi.x, clo.x, chi.x, ax.x), (hlo.y, hhi.y, clo.y, chi.y, ax.y), (hlo.z, hhi.z, clo.z, chi.z, ax.z)]
+                    .iter()
+                    .any(|&(hl, hh, cl, ch, a)| a.abs() > 0.99 && cl <= hl + SLIVER && ch >= hh - SLIVER);
+                if opens && full_length {
+                    continue;
+                }
+                // A thin web is material between them, not air.
+                if !opens {
+                    let solid = [(0.31, 0.52, 0.795), (0.31, 0.52, -0.795), (-0.62, 0.41, 0.3)]
+                        .iter()
+                        .any(|&(x, y, z)| panda_kernel::ray_hits(b, p, panda_geom::v3(x, y, z).normalized()).len() % 2 == 1);
+                    if !solid {
+                        continue;
+                    }
+                }
+                // The least move that keeps a wall: one face of the cut back by that much.
+                let mut moves: Vec<(f64, String)> = Vec::new();
+                for (k, n) in ["x", "y", "z"].iter().enumerate() {
+                    let g = |v: Vec3| [v.x, v.y, v.z][k];
+                    if g(ax).abs() > 0.99 {
+                        continue;
+                    }
+                    let lower = g(chi) - (g(hlo) - WALL);
+                    let raise = (g(hhi) + WALL) - g(clo);
+                    moves.push((lower, format!("its {n} {} from {} to {} or less", if k == 2 { "top" } else { "high side" }, r1(g(chi)), r1(g(hlo) - WALL))));
+                    moves.push((raise, format!("its {n} {} from {} to {} or more", if k == 2 { "bottom" } else { "low side" }, r1(g(clo)), r1(g(hhi) + WALL))));
+                }
+                let best = moves.into_iter().filter(|m| m.0 > 0.0).min_by(|a, c| a.0.total_cmp(&c.0)).map(|m| format!(" (the least change: {})", m.1)).unwrap_or_default();
+                let at = format!("near ({}, {}, {})", r1(p.x), r1(p.y), r1(p.z));
+                let msg = if opens {
+                    format!("`{cut}` breaks into the wall of `{hole}` (the hole on the axis of {what}) {at}: it bears on a split wall there and the part cracks or works loose")
+                } else {
+                    format!("`{cut}` leaves only {} mm of wall around `{hole}` (the hole on the axis of {what}) {at}: that thin a wall cracks under the load", trim((d * 100.0).round() / 100.0))
+                };
+                found.push(
+                    Diag::warning("W0731", msg, *span)
+                        .path(format!("{}.{cut}", pm.name))
+                        .fix(format!("move or shrink `{cut}` to stay {} mm or more clear of `{hole}`{best}: `{cut}` spans {}, `{hole}` {}", trim(WALL), range(clo, chi), range(hlo, hhi))),
+                );
+            }
+        }
+    }
+    ev.diags.extend(found);
+}

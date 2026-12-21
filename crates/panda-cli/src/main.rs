@@ -871,7 +871,7 @@ ASSEMBLY & HARDWARE
   }
 
   hardware M3x12 countersunk x4 at lid.screws \"Lid bolts\"
-  hardware M3 hex_nut x4 at box.nuts \"Nut traps\"
+  hardware M4x25 socket x1 at arm.pivot nut: arm.trap   // bolt into a nut trap: says if it reaches through the nut (W0685)
 
   // Loads and supports for the simulations: `panda docs sims`; printer and print sides: `panda docs printing`;
   // units and variants: `panda docs params`
@@ -880,7 +880,7 @@ ASSEMBLY & HARDWARE
 CHECKS & REQUIREMENTS
   check single_solid(box, lid)
   check stress(bracket) <= bracket.material.yield / 2   // needs `load`/`fixed` lines; the rest: `panda docs sims`
-  check min_wall(box) >= 1.6
+  check min_wall(box, lid) >= 1.6                 // each part measured; the thinnest named
   check fits_bed(box, lid, bed: size(220, 220, 250))
   check gap(motor.shaft, bracket) >= 1.0          // supports part.feature selectors
   check width(box.cavity) >= 40                   // also depth(), height(), top(), bottom(), volume()
@@ -991,7 +991,7 @@ EVERYDAY FEATURES
             "PANDA QUICK REFERENCE (`panda docs syntax|std|assembly|checks|sims|printing|params|freeform|features|mechanisms|edit|cli|codes|colours`; `panda docs topics` lists them)\n\n",
             "SYNTAX\n  design name \"desc\"\n  param p = 2.4 in 1.6..5 @user\n  let x = 2 * p\n  part p [reference] [fixed] [material PETG] [color \"galaxy black\"|\"#e8823a\"] [print: flipped] [dropped] { feat = [add|cut] shape(...) [on face] [at pt|row|grid|circle|corners|around] [through [wall|<len>]] }\n  shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone, hex, slot, pocket, hole, port, gear, polygon(..., spline(...)), revolve, loft, sweep(prof, along: path(..., r:)), fillet, chamfer, shell\n  note: `on <face> at {x, y}` uses world coordinates on that face plane.\n\n",
             "STD LIBRARY\n  std.nema17([length:]), std.sg90(), std.mg90s(), std.bearing_608(), std.cell_18650(), std.fan_40x10(), std.fan_30x10(), std.socket_head_screw_m{2..5}(l), std.button_head_screw_m{3..5}(l), std.hex_nut_m{2..5}(), std.raspberry_pi_{4b,5,zero_2_w}(pcb_t), std.raspberry_pi_pico(), std.arduino_{uno_r3(pcb_t),nano()}\n\n",
-            "ASSEMBLY & HARDWARE\n  assembly {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} range [0, 90]\n    cradle hinge +x at {x: 0, y: 0, z: 36} range [-45, 45] on pinion\n    wheel hinge +z at {x: 40.5, y: 0, z: 11} follows pinion ratio -0.5\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws   // or list: at [a.h1, b.h2], or M8 nut x1 at base.trap\n\n",
+            "ASSEMBLY & HARDWARE\n  assembly {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} range [0, 90]\n    cradle hinge +x at {x: 0, y: 0, z: 36} range [-45, 45] on pinion\n    wheel hinge +z at {x: 40.5, y: 0, z: 11} follows pinion ratio -0.5\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws   // or list: at [a.h1, b.h2]; into a nut trap: nut: base.trap\n\n",
             "CHECKS\n  single_solid, min_wall, fits_bed, gap(a[.feat], b[.feat]), width/depth/height/top/bottom/volume, tip_angle, visible, plugs_in, moves, lands\n\n",
             "CLI\n  build [--look] [--stl] [--step] [--3mf] [--json] | check | render [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--apart] [--pose p=val] | drawing [--sheet A4|A3] [--png] | sweep | optimize | probe | docs\n"
         ),

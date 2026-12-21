@@ -178,6 +178,12 @@ pub fn apply_snippet(code: &str, before: &str, d: &panda_lang::Diag, src: &str, 
         }
         return Some(format!("{}{}", &src[..ls], &src[le..]));
     }
+    // `hardware M4x25 socket x1 at arm.pivot nut: arm.trap`: the hardware line the problem is on.
+    if code.starts_with("hardware ")
+        && let Some(sp) = file.items.iter().find_map(|i| if let Item::Hardware { span, .. } = i && *span == d.span { Some(*span) } else { None })
+    {
+        return Some(format!("{}{}{}", &src[..sp.start as usize], code, &src[sp.end as usize..]));
+    }
     let part_named = |n: &str| file.items.iter().find_map(|it| if let Item::Part(p) = it && p.name.name == n { Some(p) } else { None });
     // `part hook print: -y {`: the part's header.
     if let Some(rest) = code.strip_prefix("part ")

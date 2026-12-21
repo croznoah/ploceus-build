@@ -9,6 +9,7 @@
 pub mod accept;
 mod checks;
 mod hollows;
+mod holewall;
 pub mod codes;
 pub mod finding;
 mod recover;
@@ -568,6 +569,9 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
         all.append(&mut bought);
         all
     };
+    // A cut into the wall of a hole a bolt, screw or hinge goes through (W0731).
+    let bolts = scoped(ev, file, &units, hardware::bolt_axes);
+    holewall::check(ev, file, model, &bolts);
     if let Some(n) = hardware::note(&bom) {
         model.notes.push(n);
     }
