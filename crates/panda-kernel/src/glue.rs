@@ -34,16 +34,17 @@ pub fn glue(a: &Body, fa: FaceId, b: &Body, fb: FaceId) -> Result<Body, KernelEr
         let found = ea.iter().find_map(|&o| {
             let od = &a.edges[o.ix()];
             let (os, oz) = (pt(a, od.start), pt(a, od.end));
-            if mid(a, o).distance(m) > MATCH * (1.0 + m.length()) {
-                return None;
-            }
-            if os.distance(s) < MATCH * (1.0 + s.length()) && oz.distance(z) < MATCH * (1.0 + z.length()) {
-                Some((o, true))
+            let same = if os.distance(s) < MATCH * (1.0 + s.length()) && oz.distance(z) < MATCH * (1.0 + z.length()) {
+                true
             } else if os.distance(z) < MATCH * (1.0 + z.length()) && oz.distance(s) < MATCH * (1.0 + s.length()) {
-                Some((o, false))
+                false
             } else {
-                None
-            }
+                return None;
+            };
+            // The middle on the other edge: at its own middle, or (the same curve made another
+            // way, as a fitted section of an exact side) elsewhere along it.
+            let on = mid(a, o).distance(m) <= MATCH * (1.0 + m.length()) || od.curve.eval(od.curve.project(m).clamp(od.t0.min(od.t1), od.t0.max(od.t1))).distance(m) <= MATCH * (1.0 + m.length());
+            on.then_some((o, same))
         });
         let Some((o, same)) = found else { return Err(fail("an edge of one face is not on the other")) };
         // Along the whole edge, not only its ends and middle.

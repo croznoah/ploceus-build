@@ -1876,10 +1876,23 @@ impl Ev {
                     (Some(b), None) => Some(format!("`{b}` already rounded an edge that runs into this corner: {kind} these edges before `{b}`, or together with it in one {kind}")),
                     _ => e.hint,
                 };
-                // Rounds round a gear's teeth are not built; its own `chamfer:` is the first-layer fix.
+                // Rounds round a helical gear's leaning teeth are not built (a spur gear's are);
+                // its own `chamfer:` is the first-layer fix.
                 let gear = pm.features.iter().find(|r| (feats.contains(&r.name.as_str()) || e.message.contains(&format!(" {}.", r.name))) && (r.summary.starts_with("gear ") || r.summary.starts_with("helical gear ")) && !r.summary.contains("bottom chamfered"));
+                // Part of a spur gear's top or bottom outline (the tips alone): the whole outline
+                // rounds, tips, flanks and roots together.
+                let whole = gear.filter(|g| kind == "fillet" && g.summary.starts_with("gear ")).and_then(|g| {
+                    let face = ["top", "bottom"].into_iter().find(|f| shown.iter().any(|s| s.contains(&format!("{}.{f}", g.name))))?;
+                    Some(format!("round the gear's whole {face} outline in one fillet, tips, flanks and roots together: `{name} = fillet {}.{face}.edges {}`; or", g.name, trim(size_mm)))
+                });
                 let hint = match gear {
-                    Some(g) if kind == "fillet" => Some(format!("rounds along a gear's teeth are not built; for the first layer give the gear a 45 degree chamfer instead: add `chamfer: {}` to `{} = gear(…)` and leave out this line", trim(crate::gear_chamfer::fitting(g, 0.4)), g.name)),
+                    Some(g) if let Some(w) = &whole => Some(format!("{w} for the first layer give the gear a 45 degree chamfer: add `chamfer: {}` to `{} = gear(…)` and leave out this line", trim(crate::gear_chamfer::fitting(g, 0.4)), g.name)),
+                    Some(g) if kind == "fillet" => Some(format!(
+                        "{}; for the first layer give the gear a 45 degree chamfer instead: add `chamfer: {}` to `{} = gear(…)` and leave out this line",
+                        if g.summary.starts_with("helical gear ") { "rounds along a helical gear's leaning teeth are not built" } else { "this round along the gear's teeth is not built" },
+                        trim(crate::gear_chamfer::fitting(g, 0.4)),
+                        g.name
+                    )),
                     // A chamfer round the teeth that the outline bevel cannot take (a bore cut
                     // first): the gear's own chamfer takes its bottom outline, bore and all.
                     Some(g) => Some(format!("chamfer the gear's bottom outline with the gear itself: add `chamfer: {}` to `{} = gear(…)` and leave out this line (or chamfer before cutting into the gear's bottom face)", trim(crate::gear_chamfer::fitting(g, size_mm.min(0.4).max(0.1))), g.name)),

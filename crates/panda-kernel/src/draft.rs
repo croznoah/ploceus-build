@@ -41,7 +41,7 @@ fn solve2(c1: Vec2, c2: Vec2, r: Vec2) -> Option<(f64, f64)> {
 /// line runs on, an arc on round its circle, a spline along its end tangent). Returns the
 /// point, its derivative in s, the unit left normal (the derivative in d) and that normal's
 /// derivative in s.
-fn off(seg: &Seg, s: f64, d: f64) -> (Vec2, Vec2, Vec2, Vec2) {
+pub(crate) fn off(seg: &Seg, s: f64, d: f64) -> (Vec2, Vec2, Vec2, Vec2) {
     match seg {
         Seg::Line { a, b, .. } => {
             let t = *b - *a;
@@ -76,7 +76,7 @@ fn off(seg: &Seg, s: f64, d: f64) -> (Vec2, Vec2, Vec2, Vec2) {
 
 /// Where `prev` (near its end) and `cur` (near its start), both moved `d` left, meet: the
 /// fraction along each and the point. A smooth joint stays the joint, moved along its normal.
-fn corner(prev: &Seg, cur: &Seg, d: f64) -> Result<(f64, f64, Vec2), KernelError> {
+pub(crate) fn corner(prev: &Seg, cur: &Seg, d: f64) -> Result<(f64, f64, Vec2), KernelError> {
     let (t_in, t_out) = (off(prev, 1.0, 0.0).1.normalized(), off(cur, 0.0, 0.0).1.normalized());
     if t_in.cross(t_out).abs() < 1e-9 && t_in.dot(t_out) > 0.0 {
         return Ok((1.0, 0.0, off(cur, 0.0, d).0));
@@ -98,9 +98,13 @@ fn corner(prev: &Seg, cur: &Seg, d: f64) -> Result<(f64, f64, Vec2), KernelError
 }
 
 /// How the meeting point of `prev` and `cur` moves with d (its derivative).
-fn corner_rate(prev: &Seg, cur: &Seg, sp: f64, sc: f64, d: f64) -> Vec2 {
+pub(crate) fn corner_rate(prev: &Seg, cur: &Seg, sp: f64, sc: f64, d: f64) -> Vec2 {
     let (_, da, na, _) = off(prev, sp, d);
     let (_, db, nb, _) = off(cur, sc, d);
+    // A smooth joint (the sides run on in one direction) moves along its normal.
+    if da.normalized().cross(db.normalized()).abs() < 1e-9 && da.dot(db) > 0.0 {
+        return nb;
+    }
     match solve2(da, db * -1.0, nb - na) {
         Some((_, y)) => db * y + nb,
         None => nb,
@@ -109,12 +113,12 @@ fn corner_rate(prev: &Seg, cur: &Seg, sp: f64, sc: f64, d: f64) -> Vec2 {
 
 /// The sides of a loop between their corners at offset d: per side the fraction along it
 /// where it starts and ends, and the corner points.
-struct Trim {
-    s: Vec<(f64, f64)>,
-    pts: Vec<Vec2>,
+pub(crate) struct Trim {
+    pub(crate) s: Vec<(f64, f64)>,
+    pub(crate) pts: Vec<Vec2>,
 }
 
-fn trim(lp: &ProfileLoop, d: f64) -> Result<Trim, KernelError> {
+pub(crate) fn trim(lp: &ProfileLoop, d: f64) -> Result<Trim, KernelError> {
     let n = lp.segs.len();
     if n == 1 && (lp.segs[0].is_full_circle() || matches!(&lp.segs[0], Seg::Spline { curve, .. } if curve.closed)) {
         if let Seg::Arc { r, sweep, .. } = &lp.segs[0]
@@ -473,7 +477,7 @@ impl Side<'_> {
 /// it there, through its middle), when the corner runs between straight and round sides
 /// (the meeting of a plane with a cone, or of two cones of equal draft, is a plane curve of
 /// degree two). None when it is not within `1e-9 scale` of the path at test points.
-fn conic(point: &dyn Fn(f64) -> Result<(Vec3, Vec3), KernelError>, h: f64, scale: f64) -> Result<Option<SplineCurve>, KernelError> {
+pub(crate) fn conic(point: &dyn Fn(f64) -> Result<(Vec3, Vec3), KernelError>, h: f64, scale: f64) -> Result<Option<SplineCurve>, KernelError> {
     let ((p0, t0), (p2, t2), (q, _)) = (point(0.0)?, point(h)?, point(h / 2.0)?);
     // P1: where the end tangents meet (they lie in the conic's plane).
     let w0 = p0 - p2;

@@ -1,0 +1,18 @@
+// Spur gears with their teeth rounded along the top and bottom outlines: each fillet is one
+// rolling-ball band round the whole outline, tip lands and flanks and roots together.
+
+design rounded_gears "Three spur gears, 16, 30 and 60 teeth, their tooth outlines rounded"
+
+part small material PETG {
+  g    = gear(teeth: 16, module: 1.5, h: 8)
+  bore = cut hole(d: 5.2) on g.top through
+  r    = fillet g.top.edges 0.4
+}
+part mid material PETG {
+  g = gear(teeth: 30, module: 2, h: 8) at {x: 50, y: 0, z: 0}
+  r = fillet g.bottom.edges 0.5
+}
+part big material PETG {
+  g = gear(teeth: 60, module: 1, h: 6) at {x: 0, y: 80, z: 0}
+  r = fillet g.top.edges 0.3
+}

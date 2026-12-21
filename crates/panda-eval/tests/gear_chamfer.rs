@@ -85,15 +85,43 @@ fn a_spur_gear_bottom_chamfered_edge_by_edge_builds() {
 }
 
 #[test]
-fn a_round_along_gear_teeth_points_to_the_gear_chamfer_and_that_builds() {
+fn a_round_along_spur_gear_teeth_builds_valid() {
+    // The whole bottom outline in one rolling-ball band: tips, flanks and roots.
     let src = "part pinion {\n  g = gear(teeth: 20, module: 2, h: 8)\n  foot = fillet edges(g.bottom, g) 0.4\n}\n";
+    let m = panda_eval::evaluate(src);
+    let d = digest(&m, src, "t.panda");
+    assert_eq!(m.errors(), 0, "{d}");
+    assert!(d.contains("the solids are valid"), "{d}");
+    let plain = volume(&panda_eval::evaluate("part pinion {\n  g = gear(teeth: 20, module: 2, h: 8)\n}\n"), "pinion");
+    let took = plain - volume(&m, "pinion");
+    // The round of a convex edge lies within its chamfer: (1 - pi/4) r^2 per mm of edge, less
+    // where the roots are concave; the outline is about 2 pi 20 mm round.
+    assert!(took > 0.0 && took < 0.5 * 0.16 * 2.0 * std::f64::consts::PI * 21.0, "took {took} mm³");
+}
+
+#[test]
+fn a_round_along_helical_gear_teeth_points_to_the_gear_chamfer_and_that_builds() {
+    let src = "part pinion {\n  g = gear(teeth: 20, module: 2, h: 8, helix: 20 deg)\n  foot = fillet edges(g.bottom, g) 0.4\n}\n";
     let m = panda_eval::evaluate(src);
     let d = m.diags.iter().find(|d| d.code == "E0904").unwrap_or_else(|| panic!("{}", panda_eval::digest(&m, src, "t.panda")));
     let fix = d.fix.as_deref().unwrap();
-    assert!(fix.contains("`chamfer: 0.4`") && fix.contains("`g = gear(…)`"), "{fix}");
-    let fixed = "part pinion {\n  g = gear(teeth: 20, module: 2, h: 8, chamfer: 0.4)\n}\n";
+    assert!(fix.contains("helical") && fix.contains("`chamfer: 0.4`") && fix.contains("`g = gear(…)`"), "{fix}");
+    let fixed = "part pinion {\n  g = gear(teeth: 20, module: 2, h: 8, helix: 20 deg, chamfer: 0.4)\n}\n";
     let m = panda_eval::evaluate(fixed);
     assert_eq!(m.errors(), 0, "{}", panda_eval::digest(&m, fixed, "t.panda"));
+}
+
+#[test]
+fn a_round_too_big_for_gear_teeth_is_refused_with_one_that_builds() {
+    let src = "part pinion {\n  g = gear(teeth: 16, module: 1.5, h: 8)\n  r = fillet g.top.edges 1.2\n}\n";
+    let m = panda_eval::evaluate(src);
+    let d = m.diags.iter().find(|d| d.code == "E0520").unwrap_or_else(|| panic!("{}", panda_eval::digest(&m, src, "t.panda")));
+    assert!(d.message.contains("does not fit round this outline"), "{}", d.message);
+    assert!(d.fix.as_deref().unwrap().contains("smaller radius"));
+    // (The CLI tries smaller sizes for the fix: 0.9 builds.)
+    let smaller = src.replace("1.2", "0.9");
+    let m = panda_eval::evaluate(&smaller);
+    assert_eq!(m.errors(), 0, "{}", panda_eval::digest(&m, &smaller, "t.panda"));
 }
 
 #[test]
@@ -145,4 +173,30 @@ fn a_helical_gear_chamfered_edge_by_edge_is_quick_and_matches_the_gear_chamfer()
     let (a, b) = (volume(&m, "p"), volume(&own, "p"));
     assert!((a - b).abs() < 0.05, "edge by edge {a} against the gear's own {b}");
     assert!((ms as f64) < timing::scale(4000.0, slow), "{ms} ms");
+}
+
+#[test]
+fn a_round_on_part_of_a_spur_gear_outline_offers_the_whole_outline_that_builds() {
+    // The tips alone: their rounds would end at the sharp corners with the flanks. The fix
+    // offers the whole outline (it builds), not a helical gear's refusal.
+    let src = "part pinion {\n  g = gear(teeth: 18, module: 2, h: 8)\n  r = fillet edges(g.top, g.tip) 0.5\n}\n";
+    let m = panda_eval::evaluate(src);
+    let d = m.diags.iter().find(|d| d.code == "E0904").unwrap_or_else(|| panic!("{}", panda_eval::digest(&m, src, "t.panda")));
+    let fix = d.fix.as_deref().unwrap();
+    assert!(fix.contains("`r = fillet g.top.edges 0.5`") && !fix.contains("helical"), "{fix}");
+    let whole = src.replace("edges(g.top, g.tip)", "g.top.edges");
+    let m = panda_eval::evaluate(&whole);
+    assert_eq!(m.errors(), 0, "{}", panda_eval::digest(&m, &whole, "t.panda"));
+}
+
+#[test]
+fn a_round_far_too_big_for_gear_teeth_is_refused_for_its_size() {
+    // Past the radius where the moved outline first crosses itself the rounds' corners cannot
+    // be followed: still refused for its size, not as unbuilt.
+    for r in ["1.9", "2.5"] {
+        let src = format!("part pinion {{\n  g = gear(teeth: 18, module: 2, h: 8)\n  r = fillet g.top.edges {r}\n}}\n");
+        let m = panda_eval::evaluate(&src);
+        let d = m.diags.iter().find(|d| d.code == "E0520").unwrap_or_else(|| panic!("{}", panda_eval::digest(&m, &src, "t.panda")));
+        assert!(d.message.contains("does not fit round this outline"), "{}", d.message);
+    }
 }

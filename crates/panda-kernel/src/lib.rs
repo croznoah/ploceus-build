@@ -9,6 +9,7 @@ mod blend_join;
 pub mod boolean;
 mod bulge;
 mod outline_bevel;
+mod outline_round;
 mod glue;
 pub mod shell_law;
 mod loftfit;
