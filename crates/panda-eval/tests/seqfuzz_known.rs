@@ -113,3 +113,13 @@ fn a_shelled_trays_bottom_round_under_the_breakthrough() {
     let src = "part p {\n  b = box(40, 30, h: 12)\n  s = shell b.top 1.5\n  r = fillet b.bottom.edges 5.09\n}\n";
     builds_valid(src).unwrap();
 }
+
+/// Seed 0x77ab4 program 28 (verifier, an unseen seed), reduced by seqfuzz: a 4 mm hole cut
+/// through the 0.2 mm round on a 1 mm hole's rim, on a plain box: "boolean produced an
+/// invalid body" (E0520 with no fix line). The smallest form of the rounded-rim class above.
+#[test]
+#[ignore = "known failure: a hole through a small hole's rounded rim"]
+fn a_hole_through_a_small_holes_rounded_rim() {
+    let src = "part p {\n  base = box(20, 50, h: 30)\n  f3 = cut hole(d: 1) on base.top at {x: 4.625, y: 3} through\n  f8 = fillet f3.opening.edges 0.2\n  f9 = cut hole(d: 4) on base.top at {x: 2.188, y: 2.812} through\n}\n";
+    builds_valid(src).unwrap();
+}

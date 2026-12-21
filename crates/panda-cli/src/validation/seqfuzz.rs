@@ -562,9 +562,15 @@ pub fn run(args: &[String]) -> ExitCode {
     }
     // Reduce the failures to minimal designs.
     let mut reduced = 0;
+    // One reduction per program: its builds at the edit values usually fail the same way, and
+    // each would overwrite the same `<name>.reduced.panda` while using up `--reduce`.
+    let mut done = std::collections::BTreeSet::new();
     for (k, j, _) in &failures {
         if reduced >= max_reduce {
             break;
+        }
+        if !done.insert(*k) {
+            continue;
         }
         let (i, p, path) = &progs[*k];
         let o = &ran[*k].builds[*j].0;
