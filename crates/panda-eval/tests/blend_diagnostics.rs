@@ -11,21 +11,32 @@ fn built(src: &str) -> Model {
     m
 }
 
-/// A second chamfer at a corner an earlier one already cut into: the earlier one is named, and
-/// the fix makes both in one line (tried), not just a smaller size.
+/// A second chamfer at a corner an earlier one cut into. It was refused ("`foot` already cut
+/// into seat.side(-x) at this corner, leaving it only 0.18 mm wide"), but only because the
+/// first chamfer stopped with a flat cap short of the lip's bevel it runs into, leaving a step
+/// (0.4^3/6 mm^3) in the way. Ending on that bevel, the first is exact and the second has room:
+/// both build, and so does the one line that makes both.
 #[test]
-fn a_blend_narrowed_by_an_earlier_blend_says_so_and_offers_one_line() {
+fn a_second_chamfer_at_a_corner_the_first_ended_on_builds() {
     let src = "part shelf {\n  seat  = box(60, 31.1, h: 4) at {x: 0, y: 12.75, z: 0}\n  lip   = add polygon([-2.8, 0], [-0.3, 0], [-0.3, -9], [-1.8, -9], [-2.8, -8], h: 60) at {x: -30, y: 0, z: 0} along +x\n  foot  = chamfer edges(seat.side(-x), seat) 0.4\n  foot2 = chamfer edges(seat.side(-x), lip) 0.4\n}\n";
-    let m = built(src);
-    let d = m.diags.iter().find(|d| d.code == "E0520").unwrap_or_else(|| panic!("{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>()));
-    assert!(d.message.contains("`foot` already cut into seat.side(-x) at this corner"), "{}", d.message);
-    let fix = d.fix.clone().unwrap();
-    let line = "foot = chamfer edges(seat.side(-x), [seat, lip]) 0.4";
-    assert!(fix.contains(&format!("`{line}`{BUILDS}")), "{fix}");
-    // Applied, both lines become that one, and it builds.
-    let applied = fixes::apply_offered(&m, d, src, line).expect("applies");
-    assert!(!applied.contains("foot2"), "{applied}");
-    assert_eq!(evaluate_in(&applied, None).errors(), 0, "{applied}");
+    let volume = |src: &str| {
+        let m = evaluate_in(src, None);
+        assert_eq!(m.errors(), 0, "{src}: {:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        let b = m.parts[0].body.as_ref().expect("body");
+        assert!(panda_kernel::check(b).problems.is_empty(), "{src}: {:?}", panda_kernel::check(b).problems);
+        panda_kernel::mass_props(b).volume
+    };
+    let both = volume(src);
+    let plain = volume(&src.replace("  foot  = chamfer edges(seat.side(-x), seat) 0.4\n  foot2 = chamfer edges(seat.side(-x), lip) 0.4\n", ""));
+    let first = volume(&src.replace("  foot2 = chamfer edges(seat.side(-x), lip) 0.4\n", ""));
+    // The first alone: 0.08 mm^2 along 75.7 mm of outline, less the overlap at its three
+    // outside corners (0.4^3/3 each), and run on to the lip's 45 degree bevel below the
+    // corner (0.4^3/6).
+    let c: f64 = 0.4;
+    let want = c * c / 2.0 * 75.7 - 3.0 * c.powi(3) / 3.0 + c.powi(3) / 6.0;
+    assert!((plain - first - want).abs() < 1e-6, "{} != {want}", plain - first);
+    assert!(both < first - 0.1, "{both} {first}");
+    volume(&src.replace("  foot  = chamfer edges(seat.side(-x), seat) 0.4\n  foot2 = chamfer edges(seat.side(-x), lip) 0.4\n", "  foot = chamfer edges(seat.side(-x), [seat, lip]) 0.4\n"));
 }
 
 /// A side of an outline used up by the rounds at its two ends: said as gone, with its length
@@ -50,18 +61,14 @@ fn a_side_used_up_by_its_rounds_says_so() {
     assert!(!evaluate_in(&flat, None).diags.iter().any(|d| d.code == "E0514"));
 }
 
-/// The same corner at two sizes: the one line is offered at the earlier one's size (tried),
-/// ahead of shrinking the second; it says so. Its fix never ends mid-sentence.
+/// The same corner at two sizes (refused before for the same flat-cap step): both build.
 #[test]
-fn a_blend_narrowed_at_a_corner_by_one_of_another_size_offers_one_line_at_one_size() {
+fn a_second_chamfer_of_another_size_at_that_corner_builds() {
     let src = "part shelf {\n  seat  = box(60, 31.1, h: 4) at {x: 0, y: 12.75, z: 0}\n  lip   = add polygon([-2.8, 0], [-0.3, 0], [-0.3, -9], [-1.8, -9], [-2.8, -8], h: 60) at {x: -30, y: 0, z: 0} along +x\n  foot  = chamfer edges(seat.side(-x), seat) 0.5\n  foot2 = chamfer edges(seat.side(-x), lip) 0.4\n}\n";
     let m = built(src);
-    let d = m.diags.iter().find(|d| d.code == "E0520").unwrap_or_else(|| panic!("{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>()));
-    let fix = d.fix.clone().unwrap();
-    let line = "foot = chamfer edges(seat.side(-x), [seat, lip]) 0.5";
-    assert!(fix.starts_with("`foot` and this chamfer meet at the corner") && fix.contains("at one size (`foot`'s)") && fix.contains(&format!("`{line}`{BUILDS}")), "{fix}");
-    let applied = fixes::apply_offered(&m, d, src, line).expect("applies");
-    assert_eq!(evaluate_in(&applied, None).errors(), 0, "{applied}");
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    let b = m.parts[0].body.as_ref().expect("body");
+    assert!(panda_kernel::check(b).problems.is_empty(), "{:?}", panda_kernel::check(b).problems);
 }
 
 /// A chamfer on one edge of a thin face and one on the opposite edge: the earlier one is named,
