@@ -60,7 +60,8 @@ for p in "${want[@]}"; do
     src="$from/$p"
     dst="$dest/$p"
     if [ ! -d "$src" ]; then
-        echo "skip $p: the main checkout has no $p build"
+        echo "skip $p: the main checkout has no $p build" >&2
+        status=1
         continue
     fi
     if [ -d "$dst" ] && [ -n "$(ls -A "$dst" 2>/dev/null)" ]; then
@@ -93,8 +94,11 @@ for p in "${want[@]}"; do
     else
         how="$(copy)" || { rm -rf "$tmp"; echo "skip $p: the copy failed" >&2; status=1; continue; }
     fi
-    # No lock files from the source (cargo makes its own).
-    rm -f "$tmp/.cargo-lock" "$tmp/.cargo-build-lock" "$tmp/.cargo-artifact-lock"
+    # No lock files from the source (cargo makes its own), and none of the main checkout's
+    # finished outputs (target/<profile>/panda, lib*.rlib, examples/): until cargo builds here
+    # they would run the main checkout's code, not this worktree's.
+    find "$tmp" -mindepth 1 -maxdepth 1 -type f -delete
+    rm -rf "${tmp:?}/examples"
     stale=0
     for name in "${own[@]}"; do
         # Cargo's layout since 1.9x: build/<package>/<hash>/ holds every unit of a package.
@@ -111,7 +115,13 @@ for p in "${want[@]}"; do
             stale=$((stale + 1))
         done
     done
-    mv "$tmp" "$dst"
+    # -T: if a build made $dst meanwhile, do not move the copy inside it.
+    if ! mv -T "$tmp" "$dst" 2>/dev/null; then
+        rm -rf "$tmp"
+        echo "skip $p: $dst appeared while copying (a build started here); left as it is" >&2
+        status=1
+        continue
+    fi
     size="$(du -sh --apparent-size "$dst" 2>/dev/null | cut -f1)"
     ms=$(( ($(date +%s%N) - start) / 1000000 ))
     printf 'warmed %s: %s by %s in %d.%01d s from %s (%d workspace units left to rebuild)\n' "$p" "$size" "$how" $((ms / 1000)) $((ms % 1000 / 100)) "$src" "$stale"

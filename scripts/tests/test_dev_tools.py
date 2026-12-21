@@ -214,8 +214,12 @@ class Parsing(unittest.TestCase):
         ]}
         self.assertEqual(check.crates_for(["crates/panda-kernel/src/boolean.rs", "docs/agent-dev.md"], meta), {"panda-kernel"})
         self.assertEqual(check.crates_for(["crates/panda-kernel/tests/fuzz.rs"], meta), {"panda-kernel"})
-        self.assertEqual(check.crates_for(["docs/agent-dev.md", "scripts/check"], meta), set())
+        self.assertEqual(check.crates_for(["docs/agent-dev.md", "PLAN.md"], meta), set())
+        # panda-cli's dev_tools test runs the scripts' own tests.
+        self.assertEqual(check.crates_for(["scripts/check"], meta), {"panda-cli"})
         self.assertEqual(check.crates_for(["examples/hook.panda"], meta), {"panda-eval", "panda-cli"})
+        # panda-eval's tests read the agent kit, fixtures and runs.
+        self.assertEqual(check.crates_for(["agent-eval/kit/skills/x/SKILL.md"], meta), {"panda-eval", "panda-cli"})
         self.assertEqual(check.crates_for(["Cargo.lock"], meta), {"panda-geom", "panda-kernel", "panda-eval", "panda-cli"})
         self.assertEqual(check.dependents(meta, {"panda-kernel"}), {"panda-kernel", "panda-eval", "panda-cli"})
         self.assertEqual(check.dependents(meta, {"panda-cli"}), {"panda-cli"})
@@ -384,6 +388,65 @@ class Check(unittest.TestCase):
         self.assertEqual(self.check("sometimes").returncode, 2)
         self.assertEqual(self.check("crate").returncode, 2)
         self.assertEqual(self.check("crate", "nope").returncode, 2)
+        p = self.check("crate", "demo-lib", "--timeout", "ten")
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+        # One line, not the whole help.
+        self.assertEqual(len(p.stderr.strip().splitlines()), 1, p.stderr)
+
+    def test_a_filter_without_the_dashes(self):
+        p = self.check("crate", "demo-lib", "alpha::")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn(": PASS — 1 passed, 0 failed", p.stdout.strip().splitlines()[-1])
+
+    def test_a_build_error_replaces_the_last_summary(self):
+        summary = self.ws / "target" / "check" / "crate-demo-app.summary"
+        summary.parent.mkdir(parents=True, exist_ok=True)
+        summary.write_text("check crate (iter): PASS — an old run\n")
+        lib = self.ws / "crates" / "demo-app" / "src" / "lib.rs"
+        before = lib.read_text()
+        lib.write_text(before + "\npub fn broken() -> u32 { \"no\" }\n")
+        try:
+            p = self.check("crate", "demo-app")
+            self.assertEqual(p.returncode, 3, p.stdout)
+            self.assertIn("BUILD FAILED", summary.read_text())
+        finally:
+            lib.write_text(before)
+
+    def test_killing_check_kills_its_tests_and_leaves_no_stale_verdict(self):
+        """A sandbox that kills the shell (SIGKILL, no cleanup) must not leave a test binary
+        running, nor the previous run's PASS in the summary file."""
+        tests = self.ws / "crates" / "demo-app" / "tests"
+        write(tests / "hang_kill.rs", "#[test]\nfn sleeps_on() {\n    std::thread::sleep(std::time::Duration::from_secs(600));\n}\n")
+        summary = self.ws / "target" / "check" / "crate-demo-app.summary"
+        summary.parent.mkdir(parents=True, exist_ok=True)
+        summary.write_text("check crate (iter): PASS — an old run\n")
+        env = clean_env(CARGO_TARGET_DIR=str(self.ws / "target"))
+        sh(["cargo", "test", "-q", "-p", "demo-app", "--profile", "iter", "--no-run"], self.ws, env=env)
+        p = subprocess.Popen([sys.executable, "scripts/check", "crate", "demo-app", "--", "hang_kill::"], cwd=self.ws, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+        try:
+            def running():
+                out = subprocess.run(["pgrep", "-f", str(self.ws / "target")], capture_output=True, text=True).stdout.split()
+                return [int(x) for x in out if int(x) != p.pid]
+            deadline = time.time() + 300
+            while not running() and time.time() < deadline:
+                time.sleep(0.2)
+            self.assertTrue(running(), "the test binary never started")
+            self.assertIn("RUNNING", summary.read_text())
+            p.kill()
+            p.wait()
+            deadline = time.time() + 10
+            while running() and time.time() < deadline:
+                time.sleep(0.2)
+            left = running()
+            for pid in left:
+                os.kill(pid, 9)
+            self.assertEqual(left, [], "check died and left its test binary running")
+            self.assertNotIn("PASS", summary.read_text())
+        finally:
+            if p.poll() is None:
+                p.kill()
+            (tests / "hang_kill.rs").unlink()
 
 
 class WarmWorktree(unittest.TestCase):
@@ -403,6 +466,10 @@ class WarmWorktree(unittest.TestCase):
             (p / "build" / "libc" / "0123456789abcdef" / "fingerprint").mkdir(parents=True)
             (p / "deps" / "libserde-0123456789abcdef.rlib").write_bytes(b"x" * 100_000)
             (p / ".cargo-build-lock").touch()
+            # The main checkout's finished outputs (its own code: never to be run from here).
+            (p / "panda").write_bytes(b"main's binary")
+            (p / "examples").mkdir()
+            (p / "examples" / "fuzz_nightly").write_bytes(b"main's example")
         self.wt = self.d / "wt"
         (self.wt / "crates" / "demo-lib" / "tests" / "harness").mkdir(parents=True)
         (self.wt / "crates" / "demo-lib" / "Cargo.toml").write_text('[package]\nname = "demo-lib"\n')
@@ -435,6 +502,8 @@ class WarmWorktree(unittest.TestCase):
         self.assertFalse((it / "build" / "demo-lib").exists())
         self.assertTrue((it / "build" / "libc" / "0123456789abcdef" / "fingerprint").is_dir())
         self.assertFalse((it / ".cargo-build-lock").exists())
+        self.assertFalse((it / "panda").exists(), "the main checkout's binary would run in place of this worktree's")
+        self.assertFalse((it / "examples").exists())
         # The main checkout's build is untouched.
         self.assertTrue((self.main / "iter" / ".fingerprint" / "demo-lib-0123456789abcdef").is_dir())
         # A second run leaves a warm worktree alone; --force replaces it.
@@ -457,6 +526,13 @@ class WarmWorktree(unittest.TestCase):
         finally:
             holder.kill()
             holder.wait()
+
+    def test_a_profile_the_main_checkout_lacks_is_a_skip(self):
+        shutil.rmtree(self.main / "release")
+        p = self.warm()
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("warmed iter:", p.stdout)
+        self.assertIn("skip release:", p.stderr)
 
     def test_no_source_and_bad_usage(self):
         p = sh([str(ROOT / "scripts" / "warm-worktree"), "--from", str(self.d / "nothing")], self.wt, ok=False)
