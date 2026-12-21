@@ -103,7 +103,10 @@ fn reduce_keeps_the_refusal_and_drops_the_rest() {
     for f in ["repro.panda", "b.brep", "call.txt", "failure.json", "regression.rs"] {
         assert!(emit.join(f).exists(), "{f} not written:\n{text}");
     }
-    assert!(std::fs::read_to_string(emit.join("regression.rs")).unwrap().contains("fillet/junction-check/zero-thickness"));
+    let test = std::fs::read_to_string(emit.join("regression.rs")).unwrap();
+    assert!(test.contains("fillet/junction-check/zero-thickness"), "{test}");
+    // The test reads the promoted fixture (kept in git), not this scratch folder.
+    assert!(test.contains("tests/fixtures/") && !test.contains(&format!("{:?}", s(&emit))), "{test}");
     assert!(text.starts_with(&format!("reduced {}: ", s(&f))), "{text}");
     assert!(text.contains("still: refused:E0520: E0520 tray.r: the result would have zero thickness"), "{text}");
     let out = std::fs::read_to_string(&small).unwrap();

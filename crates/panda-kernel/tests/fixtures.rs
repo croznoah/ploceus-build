@@ -195,3 +195,20 @@ fn only_lost_topology_is_retried_as_a_near_touch() {
     // A sliver face is the boolean's own refusal: a small move is not tried for it.
     assert!(FaultKind::Sliver.is_topology() && !FaultKind::Sliver.is_placement());
 }
+
+/// A face whose own edge the boolean cannot put on its surface names that edge, with its
+/// tolerance, how far off the surface it measured it, and where: the numbers that say
+/// whether the edge is really off its face or the surface's projection lost it.
+#[test]
+fn an_edge_off_its_face_names_the_edge_its_tolerance_and_the_distance() {
+    let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/loftloft_a001_409_off_surface");
+    let fx = snapshot::load(&d).unwrap();
+    let Replay::Failed(e) = fx.replay() else { panic!("expected the known refusal") };
+    assert!(e.is(FaultKind::RebuildFace) && e.fault.stage == Stage::BuildSubfaces, "{e}");
+    let edge = e.fault.entity("edge").expect("the edge that is off its face");
+    assert_eq!(edge.body, Some(1), "{edge:?}");
+    assert!(edge.edge.is_some() && edge.tol.is_some_and(|t| t > 0.0), "{edge:?}");
+    let off = e.fault.number("distance").expect("how far off the surface");
+    assert!(off > e.fault.number("tol").unwrap(), "{:?}", e.fault.numbers);
+    assert!(e.fault.at.is_some(), "where");
+}

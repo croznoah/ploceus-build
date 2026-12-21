@@ -486,6 +486,9 @@ struct SrcEdge {
     /// For a section: the box of the two faces it was trimmed to (it lies in both), for
     /// curves with no closed-form box.
     within: Option<(Vec3, Vec3)>,
+    /// For an operand's own edge: which body, its id there and its tolerance (for the
+    /// failure record); None for a section.
+    owner: Option<(u8, EdgeId, f64)>,
 }
 
 #[derive(Clone, Debug)]
@@ -626,16 +629,19 @@ impl Fuse {
                 }
             }
         }
+        let n_ea = a.edges.len();
         let src: Vec<SrcEdge> = a
             .edges
             .iter()
             .chain(&b.edges)
             .zip(within)
-            .map(|(e, within)| SrcEdge {
+            .enumerate()
+            .map(|(i, (e, within))| SrcEdge {
                 curve: e.curve.clone(),
                 t0: e.t0,
                 t1: e.t1,
                 within,
+                owner: Some(if i < n_ea { (0, EdgeId(i as u32), e.tol) } else { (1, EdgeId((i - n_ea) as u32), e.tol) }),
             })
             .collect();
         let nf = faces.len();
@@ -865,7 +871,7 @@ impl Fuse {
                     for (c, t0, t1) in cs {
                         self.pool.add(c.eval(t0));
                         self.pool.add(c.eval(t1));
-                        self.src.push(SrcEdge { curve: c, t0, t1, within });
+                        self.src.push(SrcEdge { curve: c, t0, t1, within, owner: None });
                         let k = self.src.len() - 1;
                         self.sections_on[ia].push(k);
                         self.sections_on[ib].push(k);
@@ -1107,8 +1113,34 @@ impl Fuse {
                 let ts =
                     rep_in(&s.curve, s.curve.project(p.mid()), s.t0, s.t1, 1.0).unwrap_or(s.t0);
                 let hint = pc.eval(ts);
-                let pc = pcurve_of(p, &f.surf, hint)
-                    .ok_or_else(|| fail("edge does not lie on its surface".into()))?;
+                let pc = pcurve_of(p, &f.surf, hint).ok_or_else(|| {
+                    // The face's own edge, how far off the surface it runs (the farthest of
+                    // the samples the projection checks), against the edge's tolerance.
+                    let (far, at) = (0..=8)
+                        .map(|k| {
+                            let q = p.curve.eval(p.t0 + (p.t1 - p.t0) * k as f64 / 8.0);
+                            let uv = f.surf.project(q);
+                            (f.surf.eval(uv.x, uv.y).distance(q), q)
+                        })
+                        .fold((0.0f64, p.mid()), |m, x| if x.0 > m.0 { x } else { m });
+                    let mut e = fail("edge does not lie on its surface".into()).num("distance", far).num("tol", TOL).place(at);
+                    if let Some((body, id, tol)) = s.owner {
+                        e = e.entity(crate::Entity {
+                            role: "edge".into(),
+                            body: Some(body),
+                            edge: Some(id),
+                            surface: Some(crate::fault::curve_kind(&s.curve)),
+                            tol: Some(tol),
+                            ..crate::Entity::default()
+                        });
+                    }
+                    if crate::fault::detail_on() {
+                        let mut d = self.uv_detail(gi, pieces, &boundary, &[], Some(f.surf.project(at)));
+                        d.curves.push((0..=16).map(|k| p.curve.eval(p.t0 + (p.t1 - p.t0) * k as f64 / 16.0)).collect());
+                        e.fault.detail = Some(Box::new(d));
+                    }
+                    e
+                })?;
                 boundary.push(He {
                     piece: pid,
                     fwd: fwd == same_dir,

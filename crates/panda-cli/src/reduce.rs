@@ -881,8 +881,11 @@ fn emit_repro(exe: &Path, beside: &Path, text: &str, emit: &Path, code: &str, fe
     let got = panda_kernel::Fault::signature_in_json(&json).unwrap_or_default();
     let abs = std::fs::canonicalize(emit).unwrap_or(emit.to_path_buf());
     let name: String = format!("{}_{}", code.to_ascii_lowercase(), feature).chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+    // The test reads the fixture where `--promote` puts it (tests/fixtures/<name>, kept in
+    // git), not this scratch folder, and expects what the fixture itself replays to.
+    let expect = if got.is_empty() { sig } else { got.as_str() };
     let test = format!(
-        "// `panda reduce`: {code} at {feature}, failure {sig}.\n// Kept for good: cargo run --profile iter -p panda-kernel --example replay -- {dir} --promote {name}\n#[test]\nfn reduced_{name}() {{\n    let fx = panda_kernel::snapshot::load(std::path::Path::new({dir:?})).unwrap();\n    match fx.replay() {{\n        panda_kernel::snapshot::Replay::Failed(e) => assert_eq!(e.fault.signature(), {sig:?}, \"{{e}}\"),\n        panda_kernel::snapshot::Replay::Built(_, ok) => assert!(ok, \"builds, but not a valid solid\"),\n    }}\n}}\n",
+        "// `panda reduce`: {code} at {feature}, failure {expect}.\n// Keep it: cargo run --profile iter -p panda-kernel --example replay -- {dir} --promote {name}\n// (copies the fixture to crates/panda-kernel/tests/fixtures/{name}, which every_fixture_replays_as_expected\n// already replays), then paste this test into crates/panda-kernel/tests/fixtures.rs if it needs its own name.\n#[test]\nfn reduced_{name}() {{\n    let fx = panda_kernel::snapshot::load(&std::path::Path::new(env!(\"CARGO_MANIFEST_DIR\")).join(\"tests/fixtures/{name}\")).unwrap();\n    match fx.replay() {{\n        panda_kernel::snapshot::Replay::Failed(e) => assert_eq!(e.fault.signature(), {expect:?}, \"{{e}}\"),\n        panda_kernel::snapshot::Replay::Built(_, ok) => assert!(ok, \"builds, but not a valid solid\"),\n    }}\n}}\n",
         dir = abs.display().to_string()
     );
     std::fs::write(emit.join("regression.rs"), test).map_err(|e| e.to_string())?;
