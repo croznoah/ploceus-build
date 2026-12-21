@@ -7,8 +7,11 @@
 //! - `source`: where it came from (an agent run, an example, written for the corpus).
 //! - `params`: its top-level params with a literal range, `name=default:lo..hi` joined by
 //!   `,` (`-`: none); what `panda sweep-all` varies.
-//! - `expect`: `valid`, or a known failure kept on record with its codes, as
-//!   `refused:E0904` / `invalid:E0598` / `timeout` and so on (see [`super::outcome::Status`]).
+//! - `expect`: one of four outcomes (see [`super::corpus::Expected`]): `valid` (must
+//!   succeed), `refuse:E0514` (must refuse: the request is wrong or would break the solid
+//!   model), `unsupported:E0904` (valid geometry not built yet), `defect:invalid` (a wrong
+//!   result or an internal failure, with its status and codes; see
+//!   [`super::outcome::Status`]).
 //! - `budget_ms`: the most its build may take (one thread, cold, in-process build time).
 //! - `note`: free text (why a known failure is known).
 
@@ -51,7 +54,7 @@ pub fn parse(text: &str) -> Vec<Entry> {
 pub fn format(entries: &[Entry]) -> String {
     let mut s = String::from(
         "# The Panda corpus: real parametric designs, each built by `panda corpus` (see corpus/README.md).\n\
-         # expect: valid, or a known failure on record with its status and codes (refused:E0904).\n\
+         # expect: valid (must succeed), refuse:E0514 (must refuse), unsupported:E0904 (valid geometry not built yet) or defect:invalid (known defect).\n\
          # budget_ms: cold one-thread build time it must stay within. params: name=default:lo..hi.\n\
          # name\tpath\tsource\tparams\texpect\tbudget_ms\tnote\n",
     );

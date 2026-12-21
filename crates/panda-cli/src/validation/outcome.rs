@@ -69,22 +69,29 @@ pub struct Outcome {
     pub unmet: usize,
     /// The first refusal (`code path: message; fix: …`) or what failed, on one line.
     pub detail: String,
+    /// The warning codes, sorted and unique (`W0524`: edges left sharp, a partial result).
+    pub warnings: Vec<String>,
+    /// With `--verify-fixes`, whether the first refusal's fix line was tried and builds:
+    /// `builds`, `no` (tried, and it does not build or does not clear it), `untried` (out of
+    /// time), `-` (no fix with code to try, or not asked).
+    pub fix: String,
 }
 
 impl Outcome {
     pub fn new(status: Status, detail: impl Into<String>) -> Outcome {
-        Outcome { status, ms: 0.0, codes: Vec::new(), unmet: 0, detail: detail.into() }
+        Outcome { status, ms: 0.0, codes: Vec::new(), unmet: 0, detail: detail.into(), warnings: Vec::new(), fix: "-".into() }
     }
 
     /// The child's line.
     pub fn line(&self) -> String {
-        format!("{TAG}\t{}\t{:.1}\t{}\t{}\t{}", self.status.word(), self.ms, self.codes.join(","), self.unmet, one_line(&self.detail))
+        format!("{TAG}\t{}\t{:.1}\t{}\t{}\t{}\t{}\t{}", self.status.word(), self.ms, self.codes.join(","), self.unmet, one_line(&self.detail), self.warnings.join(","), self.fix)
     }
 
     /// Reads [`Outcome::line`] back from the child's output (the last such line).
     pub fn parse(out: &str) -> Option<Outcome> {
         let l = out.lines().rev().find(|l| l.starts_with(TAG))?;
-        let f: Vec<&str> = l.splitn(6, '\t').collect();
+        // Warnings and the fix came later: a line without them still reads.
+        let f: Vec<&str> = l.splitn(8, '\t').collect();
         if f.len() < 6 {
             return None;
         }
@@ -94,6 +101,8 @@ impl Outcome {
             codes: f[3].split(',').filter(|c| !c.is_empty()).map(str::to_string).collect(),
             unmet: f[4].parse().ok()?,
             detail: f[5].to_string(),
+            warnings: f.get(6).map_or(Vec::new(), |w| w.split(',').filter(|c| !c.is_empty()).map(str::to_string).collect()),
+            fix: f.get(7).map_or("-", |x| x.trim()).to_string(),
         })
     }
 }
@@ -116,7 +125,16 @@ pub fn classify(m: &Model, meshes: bool) -> Outcome {
     codes.sort();
     codes.dedup();
     let unmet = m.checks.iter().filter(|c| c.look.is_none() && c.pass == Some(false)).count();
-    let out = |status, detail: String| Outcome { status, ms: m.elapsed_ms, codes: codes.clone(), unmet, detail };
+    let mut warnings: Vec<String> = m.diags.iter().filter(|d| d.severity == Severity::Warning).map(|d| d.code.to_string()).collect();
+    warnings.sort();
+    warnings.dedup();
+    let fix = match errs.first().and_then(|d| d.fix.as_deref()) {
+        Some(f) if f.contains(panda_eval::fixes::BUILDS) => "builds",
+        Some(f) if f.contains(panda_eval::fixes::NOT_TRIED) => "untried",
+        Some(f) if f.contains("(tried: ") => "no",
+        _ => "-",
+    };
+    let out = |status, detail: String| Outcome { status, ms: m.elapsed_ms, codes: codes.clone(), unmet, detail, warnings: warnings.clone(), fix: fix.into() };
     let describe = |d: &panda_lang::Diag| {
         let mut s = format!("{}", d.code);
         if let Some(p) = &d.path {
@@ -159,8 +177,10 @@ pub fn classify(m: &Model, meshes: bool) -> Outcome {
     out(Status::Valid, String::new())
 }
 
-/// `panda classify <file> [--set name=value]… [--no-mesh] [--digest]`: build and print one
-/// line (what the runners read), after the digest with `--digest`. Exit 0 whatever the outcome; a crash is a crash.
+/// `panda classify <file> [--set name=value]… [--no-mesh] [--digest] [--verify-fixes]`: build
+/// and print one line (what the runners read), after the digest with `--digest`. With
+/// `--verify-fixes`, a refused build's fix lines are tried (`panda_eval::fixes::verify`) and
+/// the line says whether the first one builds. Exit 0 whatever the outcome; a crash is a crash.
 pub fn run(args: &[String]) -> std::process::ExitCode {
     stop_after_cap();
     let Some(path) = args.first() else {
@@ -184,9 +204,15 @@ pub fn run(args: &[String]) -> std::process::ExitCode {
         }
     };
     let c0 = process_cpu_ms();
-    let model = panda_eval::evaluate_in(&src, std::path::Path::new(path).parent());
+    let mut model = panda_eval::evaluate_in(&src, std::path::Path::new(path).parent());
     let c1 = process_cpu_ms();
-    let mut o = classify(&model, !args.iter().any(|a| a == "--no-mesh"));
+    let meshes = !args.iter().any(|a| a == "--no-mesh");
+    let mut o = classify(&model, meshes);
+    if o.status == Status::Refused && args.iter().any(|a| a == "--verify-fixes") {
+        let budget = panda_eval::fixes::default_budget(&model);
+        panda_eval::fixes::verify(&mut model, &src, std::path::Path::new(path).parent(), budget);
+        o = classify(&model, meshes);
+    }
     // `--digest`: the digest first (what `panda reduce` matches a pattern against).
     if args.iter().any(|a| a == "--digest") {
         println!("{}", panda_eval::digest(&model, &src, path));
@@ -276,8 +302,12 @@ mod tests {
 
     #[test]
     fn the_line_reads_back() {
-        let o = Outcome { status: Status::Refused, ms: 12.5, codes: vec!["E0520".into(), "E0904".into()], unmet: 2, detail: "E0520 a.c: too big\tthere; fix: smaller".into() };
+        let o = Outcome { status: Status::Refused, ms: 12.5, codes: vec!["E0520".into(), "E0904".into()], unmet: 2, detail: "E0520 a.c: too big\tthere; fix: smaller".into(), warnings: vec!["W0524".into()], fix: "builds".into() };
         let back = Outcome::parse(&format!("noise\n{}\n", o.line())).unwrap();
+        assert_eq!((back.warnings.clone(), back.fix.as_str()), (vec!["W0524".to_string()], "builds"));
+        // A line from before warnings and fixes were kept still reads.
+        let old = Outcome::parse("PANDA-CLASSIFY\tvalid\t3.0\t\t0\t").unwrap();
+        assert!(old.warnings.is_empty() && old.fix == "-");
         assert_eq!(back.status, Status::Refused);
         assert_eq!(back.codes, o.codes);
         assert_eq!(back.unmet, 2);

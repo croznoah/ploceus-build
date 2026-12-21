@@ -4,6 +4,11 @@
 //! `corpus/history.tsv` (runner `fuzz`, scope `sample`). Robustness must never come from
 //! refusing more. Re-record after a change meant to move the rates:
 //! `PANDA_RECORD=1 cargo test --release -p panda-kernel refusal_rate::`.
+//!
+//! Separately from that statistical allowance, the sample is deterministic: every operation
+//! of it that succeeded when it was recorded is previously supported, and any of them that
+//! now refuses fails `no_previously_supported_operation_refuses` outright. The operations
+//! that refuse today are listed in `REFUSING` (empty: the whole sample builds).
 
 #[path = "support/fuzzgen.rs"]
 #[allow(dead_code)]
@@ -15,6 +20,10 @@ use fuzzgen::*;
 
 const SEED: u64 = 0x5eed_0105;
 const PER_FAMILY: u64 = 16;
+
+/// The sample's operations that refuse ("family index Op"), each recorded as must-refuse or
+/// known-unsupported. Every other operation of the sample must succeed.
+const REFUSING: &[&str] = &[];
 
 fn root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -97,4 +106,27 @@ fn fuzz_refusals_do_not_rise_over_the_recorded_baseline() {
         Ok(line) => println!("{line}"),
         Err(e) => panic!("{e}\n(baseline recorded {} at {})", base.date, base.commit),
     }
+}
+
+/// Every operation of the sample that is not in `REFUSING` was supported when it was recorded:
+/// one that refuses now fails this test, whatever the refusal rate does (a 2-point rise is
+/// allowed only to the statistical baseline above, never to a case that used to build).
+#[test]
+fn no_previously_supported_operation_refuses() {
+    let _quiet = QuietPanics::on();
+    let mut now_refusing = Vec::new();
+    for f in Family::ALL {
+        for index in 0..PER_FAMILY {
+            let Ok(Some(r)) = std::panic::catch_unwind(|| make_case(f, SEED, index).map(|c| check_ops(&c))) else { continue };
+            for (op, o) in &r.ops {
+                if let OpOutcome::Refused(m) = o {
+                    let id = format!("{} {index} {op:?}", f.name());
+                    if !REFUSING.contains(&id.as_str()) {
+                        now_refusing.push(format!("{id}: {m}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(now_refusing.is_empty(), "previously supported operations now refuse (seed {SEED:#x}):\n{}", now_refusing.join("\n"));
 }
