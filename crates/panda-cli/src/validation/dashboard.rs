@@ -116,7 +116,9 @@ fn count(rows: &[Row], c: &mut Counts, regressions: &mut Vec<String>, examples: 
                 }
             }
             Status::Refused => {
-                match x {
+                // A recorded kind is the manifest's (a sweep point records only what it came to).
+                let kind = if r.runner == "corpus" { x.clone() } else { Expected::New };
+                match kind {
                     Expected::Refuse(_) => c.correct_refusals += 1,
                     Expected::Unsupported(_) => c.unsupported += 1,
                     _ if o.codes.iter().any(|k| panda_eval::codes::kernel_limit(k)) => {
