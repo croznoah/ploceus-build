@@ -130,12 +130,23 @@ pub fn paint_svg(painter: &egui::Painter, key: &str, doc: &str, rect: Rect, tint
     painter.image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
 }
 
-/// The Ploceus mark: two eye patches and a nose on orange. `radius` is in the 512 viewBox.
-pub fn logo(painter: &egui::Painter, rect: Rect, radius: f32) {
+/// The Ploceus mark in `rect`: `assets/logo.svg`, the full-size drawing (`icon.svg` is the OS
+/// app icon, padded per platform),
+/// with a faint drop shadow that follows its outline (drawn by resvg, spilling past `rect`).
+pub fn logo(painter: &egui::Painter, rect: Rect, dark: bool) {
+    const ICON: &str = include_str!("../assets/logo.svg");
+    // The icon's shapes, without its <svg> wrapper.
+    let body = ICON.split_once('>').map_or("", |(_, rest)| rest).rsplit_once("</svg>").map_or("", |(b, _)| b);
+    // Room round the 512-unit icon for the shadow to fade out in.
+    const PAD: f32 = 64.0;
+    let (color, opacity) = if dark { ("#000000", 0.45) } else { ("#101014", 0.12) };
     let doc = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" rx="{radius}" fill="#FF6A14"/><rect x="16" y="88" width="193.145" height="193.145" fill="#fff"/><rect x="116.435" y="188.435" width="79.8333" height="79.8333" fill="#000"/><rect x="215.583" y="344.239" width="79.8333" height="79.8333" fill="#000"/><rect x="301.855" y="88" width="193.145" height="193.145" fill="#fff"/><rect x="402.291" y="188.435" width="79.8333" height="79.8333" fill="#000"/></svg>"##
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{s}" height="{s}" viewBox="{o} {o} {s} {s}"><defs><filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="{color}" flood-opacity="{opacity}"/></filter></defs><g filter="url(#sh)">{body}</g></svg>"##,
+        s = 512.0 + 2.0 * PAD,
+        o = -PAD,
     );
-    paint_svg(painter, &format!("logo{radius}"), &doc, rect, Color32::WHITE);
+    let grow = rect.width() * PAD / 512.0;
+    paint_svg(painter, if dark { "logo-dark" } else { "logo" }, &doc, rect.expand(grow), Color32::WHITE);
 }
 
 /// `ObjectGlyph.svelte`: the placeholder part drawing for designs with no model yet.

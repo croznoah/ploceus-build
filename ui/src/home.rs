@@ -170,7 +170,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
 
     // ------------------------------------------------ logo and line
-    icons::logo(&p, Rect::from_min_size(pos2(left, y), vec2(52.0, 52.0)), 112.0);
+    let logo = Rect::from_min_size(pos2(left, y), vec2(52.0, 52.0));
+    icons::logo(&p, logo, t.dark);
     y += 52.0 + 22.0;
     put(&p, pos2(left, y), Align2::LEFT_TOP, galley(ui, "Design printable parts with agents", sans(17.0, 600), t.h_ink));
     y += 26.0 + 26.0;
