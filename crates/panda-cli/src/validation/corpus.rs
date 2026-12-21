@@ -2,8 +2,13 @@
 //! against what its manifest line expects (valid, within its time budget; or a known failure
 //! kept on record with its codes).
 //!
-//!     panda corpus [--root dir] [--jobs n] [--only text] [--sample] [--no-mesh] [--cap s]
-//!                  [--record] [--baseline] [--update] [--discover] [--quiet]
+//!     panda corpus [--root dir] [--jobs n] [--only text|CODE|status] [--sample] [--no-mesh] [--cap s]
+//!                  [--record] [--baseline] [--update] [--discover] [--quiet] [--codes [--build]]
+//!
+//! - `--codes`: which designs come to which codes, from the manifest (nothing built); with
+//!   `--build`, as they build now (after the usual report).
+//! - `--only E0520` (a code) or `--only invalid` (a status): the designs the manifest expects
+//!   to come to it.
 //!
 //! - `--sample`: only the designs listed in `corpus/ci_sample.txt` (what the test runs).
 //! - `--record`: append the counts to `corpus/history.tsv` (scope `full` or `sample`); a run
@@ -139,6 +144,47 @@ pub fn source_of(path: &str) -> String {
     }
 }
 
+/// `--only <text>`: designs whose path or name contains it; a code (`E0520`) or a status
+/// (`invalid`, `timeout`) picks the designs the manifest expects to come to it.
+fn only(e: &Entry, o: &str) -> bool {
+    let code = o.len() == 5 && o.starts_with(['E', 'W']) && o[1..].bytes().all(|b| b.is_ascii_digit());
+    if code {
+        return e.expect.split([':', '+']).any(|c| c == o);
+    }
+    if Status::parse(o).is_some_and(|s| s != Status::Valid) {
+        return e.expect.split(':').next() == Some(o);
+    }
+    e.path.contains(o) || e.name.contains(o)
+}
+
+/// Designs by the code (or, with none, the status) they come to, most common first.
+/// `full`: every design (by its file), not the first 8 names.
+pub fn codes_table(results: &[(&str, String)], what: &str, full: bool) -> String {
+    let mut by: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    for (name, expect) in results {
+        let (status, codes) = expect.split_once(':').unwrap_or((expect.as_str(), ""));
+        if status == "valid" {
+            continue;
+        }
+        if codes.is_empty() {
+            by.entry(status.to_string()).or_default().push(name);
+        }
+        for c in codes.split('+').filter(|c| !c.is_empty()) {
+            by.entry(format!("{c} ({status})")).or_default().push(name);
+        }
+    }
+    let mut rows: Vec<_> = by.into_iter().collect();
+    rows.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.cmp(&b.0)));
+    let failing = results.iter().filter(|(_, e)| e != "valid").count();
+    let mut o = format!("codes {what}: {failing} not valid\n");
+    for (k, names) in rows {
+        let shown: Vec<&str> = names.iter().take(if full { usize::MAX } else { 8 }).copied().collect();
+        let more = if names.len() > shown.len() { format!(" (+{} more: --only {} lists them)", names.len() - 8, k.split(' ').next().unwrap_or("")) } else { String::new() };
+        let _ = writeln!(o, "  {k:22} x{:<4} {}{more}", names.len(), shown.join(", "));
+    }
+    o
+}
+
 /// The group a source is counted in: agent runs together, the rest by their own name.
 fn group_of(source: &str) -> String {
     if source.starts_with("agent-eval/runs/") { "agent runs".into() } else { source.to_string() }
@@ -166,12 +212,15 @@ pub fn run(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     }
     let scope = if has("--sample") { "sample" } else { "full" };
-    let picked: Vec<usize> = (0..entries.len())
-        .filter(|&i| {
-            let e = &entries[i];
-            (!has("--sample") || sample(&root).contains(&e.name)) && flag(args, "--only").is_none_or(|o| e.path.contains(o) || e.name.contains(o))
-        })
-        .collect();
+    let picked: Vec<usize> = (0..entries.len()).filter(|&i| (!has("--sample") || sample(&root).contains(&entries[i].name)) && flag(args, "--only").is_none_or(|o| only(&entries[i], o))).collect();
+    // `--codes` alone: the codes as the manifest records them, nothing built.
+    if has("--codes") && !has("--build") {
+        // With `--only`, every design it picks, by its file (what `panda explain` and `panda reduce` take).
+        let full = flag(args, "--only").is_some();
+        let recorded: Vec<(&str, String)> = picked.iter().map(|&i| (if full { entries[i].path.as_str() } else { entries[i].name.as_str() }, entries[i].expect.clone())).collect();
+        print!("{}", codes_table(&recorded, &format!("as recorded in {} ({} designs; --build to build them now)", manifest::FILE, picked.len()), full));
+        return ExitCode::SUCCESS;
+    }
     let meshes = !has("--no-mesh");
     let cap_s: Option<f64> = flag(args, "--cap").and_then(|s| s.parse().ok());
     let exe = pool::exe();
@@ -291,6 +340,10 @@ pub fn run(args: &[String]) -> ExitCode {
         let _ = writeln!(o, "{l}");
     }
     let _ = writeln!(o, "{bad} broken, slow or changed");
+    if has("--codes") {
+        let now: Vec<(&str, String)> = picked.iter().zip(&results).map(|(&i, (r, _))| (entries[i].name.as_str(), expect_of(r))).collect();
+        o.push_str(&codes_table(&now, &format!("as built now ({} designs)", picked.len()), false));
+    }
     print!("{o}");
     let baseline_ok = super::baseline_and_record(&root, args, "corpus", scope, &tally);
     if has("--update") {
@@ -336,6 +389,16 @@ mod tests {
         assert_eq!(verdict(&entry("refused:E0904", 1000.0), &valid), Verdict::Fixed);
         assert_eq!(budget_for(10.0), 1000.0);
         assert_eq!(budget_for(1234.0), 2600.0);
+    }
+
+    #[test]
+    fn codes_and_only() {
+        let t = codes_table(&[("a", "refused:E0904".into()), ("b", "refused:E0904+E0520".into()), ("c", "valid".into()), ("d", "invalid".into())], "x", false);
+        assert!(t.starts_with("codes x: 3 not valid\n"), "{t}");
+        assert!(t.contains("E0904 (refused)        x2    a, b"), "{t}");
+        assert!(t.contains("invalid") && t.contains("E0520 (refused)"), "{t}");
+        let e = Entry { name: "runs/x".into(), path: "corpus/runs/x.panda".into(), source: "s".into(), params: "-".into(), expect: "refused:E0904+E0520".into(), budget_ms: 1.0, note: String::new() };
+        assert!(only(&e, "E0520") && !only(&e, "E0514") && only(&e, "runs/x") && !only(&e, "invalid"));
     }
 
     #[test]

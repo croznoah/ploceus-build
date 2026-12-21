@@ -32,6 +32,10 @@ pub enum BoolOp {
 }
 
 pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
+    crate::capture::watch(&[a, b], || crate::capture::Call::Boolean { op }, || boolean_watched(a, b, op))
+}
+
+fn boolean_watched(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
     // Coaxial sides a hair apart in radius: snapped to one radius, they coincide exactly.
     let snapped = crate::snap::coaxial_cylinders(a, b);
     let b0 = snapped.as_ref().unwrap_or(b);
@@ -64,6 +68,10 @@ fn near_failure(e: &KernelError) -> bool {
 /// tools) use plain `boolean`: their failures are expected and handled, a move of an inner
 /// tool is no fix anyone can make, and the retries would multiply their cost.
 pub fn feature_boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
+    crate::capture::watch(&[a, b], || crate::capture::Call::FeatureBoolean { op }, || feature_boolean_watched(a, b, op))
+}
+
+fn feature_boolean_watched(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
     boolean(a, b, op).map_err(|e| crate::touch::refusal(a, b, &e, &|b: &Body| run_on(a, b, op)).unwrap_or(e))
 }
 

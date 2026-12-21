@@ -159,9 +159,10 @@ pub fn classify(m: &Model, meshes: bool) -> Outcome {
     out(Status::Valid, String::new())
 }
 
-/// `panda classify <file> [--set name=value]… [--no-mesh]`: build and print one line (what
-/// the runners read). Exit 0 whatever the outcome; a crash is a crash.
+/// `panda classify <file> [--set name=value]… [--no-mesh] [--digest]`: build and print one
+/// line (what the runners read), after the digest with `--digest`. Exit 0 whatever the outcome; a crash is a crash.
 pub fn run(args: &[String]) -> std::process::ExitCode {
+    stop_after_cap();
     let Some(path) = args.first() else {
         eprintln!("usage: panda classify <file.panda> [--set name=value]... [--no-mesh]");
         return std::process::ExitCode::from(2);
@@ -186,6 +187,10 @@ pub fn run(args: &[String]) -> std::process::ExitCode {
     let model = panda_eval::evaluate_in(&src, std::path::Path::new(path).parent());
     let c1 = process_cpu_ms();
     let mut o = classify(&model, !args.iter().any(|a| a == "--no-mesh"));
+    // `--digest`: the digest first (what `panda reduce` matches a pattern against).
+    if args.iter().any(|a| a == "--digest") {
+        println!("{}", panda_eval::digest(&model, &src, path));
+    }
     // The build's CPU time, which other programs sharing the machine hardly change (the
     // budgets compare it); the wall clock where it cannot be read.
     if let (Some(a), Some(b)) = (c0, c1) {
@@ -193,6 +198,20 @@ pub fn run(args: &[String]) -> std::process::ExitCode {
     }
     println!("{}", o.line());
     std::process::ExitCode::SUCCESS
+}
+
+/// `PANDA_CLASSIFY_CAP_S=<s>`: the process ends itself (exit 124, like `timeout`) after that
+/// long. The runners kill a child at their cap themselves; this is for when the runner is
+/// killed first (a shell call that timed out), so a hung build does not run on forever.
+pub const CAP_ENV: &str = "PANDA_CLASSIFY_CAP_S";
+
+fn stop_after_cap() {
+    let Some(s) = std::env::var(CAP_ENV).ok().and_then(|v| v.parse::<f64>().ok()).filter(|s| *s > 0.0 && s.is_finite()) else { return };
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs_f64(s));
+        eprintln!("panda classify: still building after {s} s ({CAP_ENV}): stopped");
+        std::process::exit(124);
+    });
 }
 
 /// CPU time (user + system) this process has used so far, in ms, on every thread.

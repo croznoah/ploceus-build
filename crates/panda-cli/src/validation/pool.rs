@@ -20,7 +20,7 @@ pub fn build(exe: &Path, design: &Path, sets: &[(String, f64)], meshes: bool, ca
     if !meshes {
         cmd.arg("--no-mesh");
     }
-    cmd.env("PANDA_THREADS", "1").env("PANDA_NO_HISTORY", "1").env("PANDA_SIM_CACHE", "off").env_remove("RUST_BACKTRACE").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.env("PANDA_THREADS", "1").env("PANDA_NO_HISTORY", "1").env("PANDA_SIM_CACHE", "off").env_remove("RUST_BACKTRACE").env(super::outcome::CAP_ENV, format!("{:.1}", cap.as_secs_f64() + 5.0)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let t0 = Instant::now();
     let mut child = match cmd.spawn() {
         Ok(c) => c,
@@ -97,7 +97,13 @@ pub fn jobs(args: &[String]) -> usize {
     super::flag(args, "--jobs").and_then(|s| s.parse().ok()).unwrap_or_else(|| std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1).max(1)))
 }
 
-/// The `panda` executable to start builds with: this one.
+/// The `panda` executable to start builds with: this one. On Linux `/proc/self/exe`, which
+/// stays this very binary when `cargo build` replaces the file mid-run (every build of a run
+/// is by the same code).
 pub fn exe() -> std::path::PathBuf {
+    let own = std::path::Path::new("/proc/self/exe");
+    if own.exists() {
+        return own.to_path_buf();
+    }
     std::env::current_exe().unwrap_or_else(|_| "panda".into())
 }

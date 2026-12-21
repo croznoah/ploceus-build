@@ -108,7 +108,8 @@ pub fn blend(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: &s
 /// refused; where inside and outside edges meet at a corner, they are also tried in two
 /// passes (see `junction`).
 pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
-    crate::junction::guarded(b, edges, kind, size, feature)
+    let call = || crate::capture::Call::Blend { edges: edges.to_vec(), kind, size, feature: feature.to_string() };
+    crate::capture::watch(&[b], call, || crate::junction::guarded(b, edges, kind, size, feature))
 }
 
 /// `blend_sized` without the result checks.
@@ -562,6 +563,11 @@ pub fn without_end_caps(b: &Body, edges: &[EdgeId]) -> Vec<EdgeId> {
 /// for the rest if it is not built yet (a blend along part of an outline ends on a small flat
 /// cap; the rest has to end on that cap). Only the tools are built, not the boolean.
 pub fn rest_of_outline(old: &Body, picked: &[EdgeId], new: &Body, kind: BlendKind, size: f64, feature: &str) -> Option<KernelError> {
+    let call = || crate::capture::Call::RestOfOutline { picked: picked.to_vec(), kind, size, feature: feature.to_string() };
+    crate::capture::watch_opt(&[old, new], call, || rest_of_outline_watched(old, picked, new, kind, size, feature))
+}
+
+fn rest_of_outline_watched(old: &Body, picked: &[EdgeId], new: &Body, kind: BlendKind, size: f64, feature: &str) -> Option<KernelError> {
     // The picked blend left end caps: it stopped part way along an outline.
     if !new.faces.iter().any(|f| f.tag.feature == feature && matches!(f.tag.role.as_str(), "start" | "end")) {
         return None;
