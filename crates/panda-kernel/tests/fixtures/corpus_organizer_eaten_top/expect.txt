@@ -1,0 +1,1 @@
+refuses fillet/junction-check/zero-thickness[edge:line,face:plane]

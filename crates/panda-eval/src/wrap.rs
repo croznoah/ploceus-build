@@ -197,7 +197,7 @@ pub(crate) fn tool(sh: &Shape, profile: &Profile, geom: &FaceGeom, fr: &Frame, c
     };
     let names = if cutting { ExtrudeNames { feature: name, top: "opening", bottom: "floor" } } else { ExtrudeNames::new(name) };
     let kernel = |e: panda_kernel::KernelError| {
-        let d = Diag::error("E0663", e.message, span);
+        let d = crate::part::with_fault(Diag::error("E0663", e.message.clone(), span), &e);
         Fail::D(match e.hint {
             Some(h) => d.fix(h),
             None => d,

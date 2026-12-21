@@ -551,6 +551,10 @@ fn clusters(profiles: &[Profile]) -> Vec<Vec<usize>> {
 /// The text made solid: each profile extruded from `z0` by `h` along `frame.z`, pieces of
 /// ink that overlap joined, the rest put side by side in one body (they are disjoint).
 pub fn solid(t: &TextOutline, frame: &Frame, z0: f64, h: f64, names: &ExtrudeNames) -> Result<Body, KernelError> {
+    solid_inner(t, frame, z0, h, names).map_err(|e| e.within(crate::FaultOp::Text))
+}
+
+fn solid_inner(t: &TextOutline, frame: &Frame, z0: f64, h: f64, names: &ExtrudeNames) -> Result<Body, KernelError> {
     crate::budget::guard("making lettering")?;
     let start = frame.offset(v3(0.0, 0.0, z0));
     let mut done = vec![false; t.profiles.len()];

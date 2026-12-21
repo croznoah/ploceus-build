@@ -56,6 +56,10 @@ impl C2 {
 /// `vs[k]` (increasing). `smooth`: one smooth curve through all the outlines (else straight
 /// from each to the next, the loft creasing at each).
 pub fn loft_along(profiles: &[Profile], path: &Path, vs: &[f64], smooth: bool, names: &SweepNames) -> Result<Body, KernelError> {
+    loft_along_inner(profiles, path, vs, smooth, names).map_err(|e| e.within(crate::FaultOp::Loft))
+}
+
+fn loft_along_inner(profiles: &[Profile], path: &Path, vs: &[f64], smooth: bool, names: &SweepNames) -> Result<Body, KernelError> {
     loft_guided(profiles, path, vs, smooth, None, names)
 }
 

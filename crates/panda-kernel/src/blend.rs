@@ -119,7 +119,7 @@ pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size:
     let first = blend_sized_once(b, edges, kind, size, feature);
     // Ending on faces cannot widen a gap too narrow for the blend, and gets no time a budget
     // has already spent.
-    let hopeless = first.as_ref().is_err_and(|e| e.message.contains("zero thickness") || e.message.contains("stopped after")) || crate::budget::over("ending blends on faces");
+    let hopeless = first.as_ref().is_err_and(|e| e.is(crate::FaultKind::ZeroThickness) || e.is(crate::FaultKind::Budget)) || crate::budget::over("ending blends on faces");
     if crate::blend_end::on() || hopeless {
         return first;
     }
@@ -132,7 +132,7 @@ pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size:
     }
     let again = crate::blend_end::with(|| blend_sized_once(b, edges, kind, size, feature));
     if std::env::var_os("PANDA_DEBUG_ROUND").is_some() {
-        eprintln!("  ends on faces: {}", match &again { Ok(o) => crate::junction::wrong(b, o).unwrap_or_else(|| "right".into()), Err(e) => e.message.clone() });
+        eprintln!("  ends on faces: {}", match &again { Ok(o) => crate::junction::wrong(b, o).map_or_else(|| "right".into(), |w| w.text), Err(e) => e.message.clone() });
     }
     match again {
         Ok(o) if crate::junction::wrong(b, &o).is_none() => Ok(o),
@@ -203,7 +203,7 @@ fn blend_sized_once(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, fea
         }
         // A size that is too big where a smaller one fits stays as it is; one that fits nowhere
         // near such a corner is the corner's fault.
-        if e.message.contains("the largest") || e.hint.as_deref().is_some_and(|h| h.contains("the largest")) || round_too_big(&e) {
+        if e.fault.number("largest").is_some() || e.is(crate::FaultKind::OutlineTooSmall) {
             return e;
         }
         // Failed where the outline turns a sharp corner between curved side faces: say so.
@@ -229,16 +229,23 @@ fn blend_sized_once(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, fea
                     p.y,
                     p.z,
                     faces.join(" and ")
-                ))
+                )).place(p).at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTerminate, crate::FaultKind::SharpCurvedCorner)
+                .faces(b, &b.edge_faces(o), "corner")
                 .hint("give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp"),
             )
         };
-        if let Some(c) = side_corner_near(point_near(&e.message)) {
+        // Where a boolean lost track of the topology (edges crossing, a face it could not
+        // rebuild, an invalid result) is where its trace broke, which for a tool built along a
+        // whole outline need not be near the corner that broke it: such a place names no
+        // place, and any such corner of the outline is the cause (a mug's rim lost at its far
+        // side from the handle that pokes above it).
+        let at = if e.fault.kind.is_topology() { None } else { e.fault.at };
+        if let Some(c) = side_corner_near(at) {
             return c;
         }
         // The other places it failed, up to the first that this would say is such a corner.
         let mut e = e;
-        if let Some(k) = e.spots.iter().skip(1).position(|s| side_corner_near(point_near(&s.message)).is_some()) {
+        if let Some(k) = e.spots.iter().skip(1).position(|s| side_corner_near(Some(s.at)).is_some()) {
             e.spots.truncate(k + 1);
         }
         e
@@ -446,14 +453,6 @@ fn strips_across(b: &Body, edges: &[EdgeId], r: f64) -> (Vec<FaceId>, Vec<Vec3>,
     (faces, dirs, used)
 }
 
-/// The point an error names, "near (x, y, z)".
-fn point_near(m: &str) -> Option<Vec3> {
-    let i = m.find("near (")? + 6;
-    let j = m[i..].find(')')? + i;
-    let n: Vec<f64> = m[i..j].split(',').filter_map(|t| t.trim().parse().ok()).collect();
-    (n.len() == 3).then(|| Vec3 { x: n[0], y: n[1], z: n[2] })
-}
-
 /// A size that follows position: how far along its direction it reaches. A fillet's size is
 /// set by its ball's centre, so its reach is where the balls at the picked edges' extreme
 /// points have their centres (the start size at the least, the end size at the most); a
@@ -525,23 +524,18 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
     if kind == BlendKind::Fillet && !crate::rollball::g2() && crate::outline_bevel::curved_corner(b, edges) {
         return match outline_round(b, edges, size, feature) {
             Some(Ok(r)) => Ok(r),
-            Some(Err(e)) if round_too_big(&e) => Err(e),
+            Some(Err(e)) if e.is(crate::FaultKind::OutlineTooSmall) => Err(e),
             _ => blend_edges(b, edges, kind, size, feature),
         };
     }
     blend_edges(b, edges, kind, size, feature).or_else(|e| match kind {
         BlendKind::Fillet if !crate::rollball::g2() => match outline_round(b, edges, size, feature) {
             Some(Ok(r)) => Ok(r),
-            Some(Err(r)) if round_too_big(&r) => Err(r),
+            Some(Err(r)) if r.is(crate::FaultKind::OutlineTooSmall) => Err(r),
             _ => Err(e),
         },
         _ => Err(e),
     })
-}
-
-/// A round refused for its size (`outline_round`'s own refusal).
-fn round_too_big(e: &KernelError) -> bool {
-    e.message.contains("does not fit round this outline")
 }
 
 /// The fillet as one rounded band round a flat face's whole outline (`outline_round`), if
@@ -579,7 +573,9 @@ fn blend_edges(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: 
                     p.y,
                     p.z,
                     faces.join(" and ")
-                ))
+                )).place(p).at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTerminate, crate::FaultKind::NotBuilt)
+                .faces(b, &b.edge_faces(o), "corner")
+                .edge(b, e, "edge")
                 .hint("blend in the other order: round the edges that run into the corner first (say the upright edges of a box), then the outline; or round all of them in one fillet"));
             }
         }
@@ -606,7 +602,7 @@ fn blend_edges(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: 
                 }
             }
             // A face too narrow or a corner tighter than `size` in `b` cannot fit unsplit either.
-            Err(e) if e.message.contains(" is only ") || e.message.contains("tighter than") => return Err(e),
+            Err(e) if e.is(crate::FaultKind::FaceTooNarrow) || e.is(crate::FaultKind::TooTight) => return Err(e),
             Err(e) => split_spots = Some(e.spots),
         }
     }
@@ -681,7 +677,7 @@ fn rest_of_outline_watched(old: &Body, picked: &[EdgeId], new: &Body, kind: Blen
     let on = without_end_caps(new, &follow(old, &rest, new, ""));
     for ch in crate::rollball::chains(new, &on) {
         if let Err(e) = crate::rollball::chain_tools(new, &ch, kind, Size::constant(size), "rest", [0.0, 0.0], &[])
-            && e.message.contains("not built yet")
+            && e.fault.kind.is_not_built()
         {
             return Some(e);
         }
@@ -859,14 +855,14 @@ fn g2_corner(b: &Body, edges: &[EdgeId], kind: BlendKind) -> Option<KernelError>
             if others >= 2 {
                 let p = b.vertices[v.ix()].point;
                 return Some(
-                    KernelError::new(format!("a G2 {} is not built yet where three of its edges meet at a corner (a suitcase corner), near ({:.2}, {:.2}, {:.2})", kind.name(), p.x, p.y, p.z))
+                    KernelError::new(format!("a G2 {} is not built yet where three of its edges meet at a corner (a suitcase corner), near ({:.2}, {:.2}, {:.2})", kind.name(), p.x, p.y, p.z)).place(p).kind(crate::FaultKind::NotBuilt)
                         .hint("leave one of the three edges out (two G2 rounds meet at a sharp corner in a mitre: `fillet body.top.edges 3 continuity: G2` builds), or round the edges standing at the corners first (`fillet body.edges(along: z) 4`), then the G2 fillet runs round them as one loop"),
                 );
             }
             if others == 1 {
                 let p = b.vertices[v.ix()].point;
                 return Some(
-                    KernelError::new(format!("a G2 {} is not built yet where its edges meet in a sharp corner between faces that are not flat, or that the two rounds leave at different angles, near ({:.2}, {:.2}, {:.2})", kind.name(), p.x, p.y, p.z))
+                    KernelError::new(format!("a G2 {} is not built yet where its edges meet in a sharp corner between faces that are not flat, or that the two rounds leave at different angles, near ({:.2}, {:.2}, {:.2})", kind.name(), p.x, p.y, p.z)).place(p).kind(crate::FaultKind::NotBuilt)
                         .hint("round that corner first so the edges run on smoothly into each other (fillet the edges standing at the corners, e.g. `fillet body.edges(along: z) 4`, or start from a rounded_box), then the G2 fillet runs round them as one loop"),
                 );
             }
@@ -905,7 +901,8 @@ fn crease_turns(b: &Body, edges: &[EdgeId], kind: BlendKind) -> Option<KernelErr
                         p.x,
                         p.y,
                         p.z
-                    ))
+                    )).place(p).at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTrace, crate::FaultKind::NotBuilt)
+                    .faces(b, &faces[..2], "crease")
                     .hint("a smaller size does not help here; leave this crease sharp, or place the shape so the crease runs round without turning back (a ball standing on a flat face, a cylinder standing square out of the body)"),
                 );
             }
@@ -1029,7 +1026,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 p.x,
                 p.y,
                 p.z
-            ))
+            )).place(p).at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTerminate, crate::FaultKind::NotBuilt)
             .hint(hint));
         }
         let tools = crate::rollball::chain_tools(b, ch, kind, size, feature, ext, &holds)?;
@@ -1272,9 +1269,22 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 };
                 let largest = reach(e).zip(reach(o)).map(|(a, c)| p.distance(q) / (a + c)).filter(|l| *l > tol::LINEAR && *l < size);
                 let most = largest.map_or(String::new(), |l| format!("; the largest {} that fits there is just under {} mm", kind.name(), short(l)));
-                first = Some(KernelError::new(message.clone()).hint(format!("the {}s on either side of {tag} leave none of it: it is narrower than twice the {}{most}", kind.name(), kind.name())));
+                let mut err = KernelError::new(message.clone())
+                    .hint(format!("the {}s on either side of {tag} leave none of it: it is narrower than twice the {}{most}", kind.name(), kind.name()))
+                    .at_stage(crate::FaultOp::of_blend(kind), crate::Stage::JunctionCheck, crate::FaultKind::ZeroThickness)
+                    .face(b, f, "eaten")
+                    .edge(b, e, "edge")
+                    .edge(b, o, "edge")
+                    .num("width", narrowest(b, f, edges).unwrap_or(p.distance(q)))
+                    .num("size", size)
+                    .place(m)
+                    .consequence(format!("the {}s eat {tag} whole", kind.name()));
+                if let Some(l) = largest {
+                    err = err.num("largest", l);
+                }
+                first = Some(err);
             }
-            spots.push(Spot { message, face: f, tag: tag.clone(), edges: [e, o] });
+            spots.push(Spot { message, face: f, tag: tag.clone(), edges: [e, o], at: m });
         }
     }
     if let Some(mut err) = first {
@@ -1390,7 +1400,7 @@ fn cut_by_walls(b: &Body, tool: Body, ends: &[EndWalls], size: f64, kind: BlendK
     let keep: Vec<Vec3> = ends.iter().filter_map(|e| e.keep).filter(|&k| crate::blend_end::inside(&tool, k)).collect();
     let mut tool = tool;
     for w in ends.iter().flat_map(|e| &e.walls).filter(|w| w.carries.is_none()) {
-        let not_built = || KernelError::new(format!("a {} that runs into {} is not built yet there", kind.name(), b.faces[w.face.ix()].tag));
+        let not_built = || KernelError::new(format!("a {} that runs into {} is not built yet there", kind.name(), b.faces[w.face.ix()].tag)).kind(crate::FaultKind::NotBuilt);
         let h = crate::blend_end::side_solid(b, w, half).ok_or_else(not_built)?;
         tool = boolean(&tool, &h, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
     }
@@ -1538,7 +1548,13 @@ fn fits(b: &Body, e: EdgeId, kind: BlendKind, size: f64, theta: f64, axis_room: 
                 b.faces[other.ix()].tag,
                 short(r),
                 kind.name()
-            ))
+            )).at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendSize, crate::FaultKind::TooTight)
+            .face(b, f, "narrow")
+            .face(b, other, "other")
+            .edge(b, e, "edge")
+            .num("size", size)
+            .num("radius", r)
+            .num("largest", largest(room))
             .hint(format!("the largest {} that fits there is just under {} mm (round the corner more first, or use a smaller {})", kind.name(), short(largest(room)), kind.name())));
         }
         return Err(KernelError::new(format!(
@@ -1549,13 +1565,20 @@ fn fits(b: &Body, e: EdgeId, kind: BlendKind, size: f64, theta: f64, axis_room: 
             b.faces[other.ix()].tag,
             b.faces[f.ix()].tag,
             short(room)
-        ))
+        )).at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendSize, crate::FaultKind::FaceTooNarrow)
+        .face(b, f, "narrow")
+        .face(b, other, "other")
+        .edge(b, e, "edge")
+        .num("size", size)
+        .num("width", room)
+        .num("largest", largest(room))
         .hint(format!("the largest {} that fits there is just under {} mm", kind.name(), short(largest(room)))));
     }
     Ok(())
 }
 
-fn short(x: f64) -> String {
+/// A size as refusals write it: two decimals at most, trailing zeros dropped.
+pub fn short(x: f64) -> String {
     let s = format!("{x:.2}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
@@ -1581,14 +1604,43 @@ pub(crate) fn edge_is_cusp(b: &Body, e: EdgeId) -> bool {
     }
 }
 
+/// The narrowest the face `f` is between two of the blended `edges` that bound it and do not
+/// share a vertex (a rib's top between its two long edges, not its length between its ends):
+/// the width a failure record gives for a face the blends eat whole.
+fn narrowest(b: &Body, f: FaceId, edges: &[EdgeId]) -> Option<f64> {
+    let on: Vec<EdgeId> = edges.iter().copied().filter(|&x| b.edge_faces(x).contains(&f)).collect();
+    let mut best: Option<f64> = None;
+    for &x in &on {
+        let xe = &b.edges[x.ix()];
+        let p = xe.curve.eval((xe.t0 + xe.t1) / 2.0);
+        for &o in &on {
+            let oe = &b.edges[o.ix()];
+            if o == x || [oe.start, oe.end].iter().any(|v| *v == xe.start || *v == xe.end) {
+                continue;
+            }
+            let t = oe.curve.project(p).clamp(oe.t0.min(oe.t1), oe.t0.max(oe.t1));
+            let d = oe.curve.eval(t).distance(p);
+            if best.is_none_or(|w| d < w) {
+                best = Some(d);
+            }
+        }
+    }
+    best
+}
+
 /// Round blends that meet at a sharp corner need the kernel's general intersector: say so
 /// plainly, with the way around it.
 fn corner(e: KernelError, kind: BlendKind) -> KernelError {
-    if !e.message.starts_with("cannot intersect") {
+    if !e.is(crate::FaultKind::CannotIntersect) {
         return e;
     }
-    let which = e.message.strip_prefix("cannot intersect ").and_then(|r| r.split(':').next()).map(|r| format!(" (where {})", r.replace(" with ", " meets "))).unwrap_or_default();
-    KernelError::new(format!("{}s that meet at a sharp corner, or run into an earlier round blend there, are not built yet{which}", kind.name())).hint(
+    // The two faces the intersector could not follow (the record keeps them).
+    let tags: Vec<String> = ["a", "b"].iter().filter_map(|r| e.fault.entity(r)).filter_map(|x| x.tag.as_ref()).map(|t| t.to_string()).collect();
+    let which = if tags.len() == 2 { format!(" (where {} meets {})", tags[0], tags[1]) } else { String::new() };
+    let mut fault = e.fault;
+    fault.kind = crate::FaultKind::NotBuilt;
+    fault.consequence = Some("the intersector could not follow the faces' crossing".into());
+    KernelError { fault, ..KernelError::new(format!("{}s that meet at a sharp corner, or run into an earlier round blend there, are not built yet{which}", kind.name())) }.hint(
         "round the corner's other edges first so these edges meet smoothly (fillet the upright edges there, or start from a rounded_box), then fillet the top or bottom outline as one loop; or leave out the edges at that corner",
     )
 }
@@ -1661,7 +1713,10 @@ fn edge_tool_span(b: &Body, e: EdgeId, ext: [f64; 2], span: Option<(f64, f64)>, 
             b.surface_of(s1.face).kind(),
             tag(s2.face),
             b.surface_of(s2.face).kind()
-        ))
+        )).at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTrace, crate::FaultKind::NotBuilt)
+        .face(b, s1.face, "side")
+        .face(b, s2.face, "side")
+        .edge(b, e, "edge")
         .hint("fillets and chamfers work on straight edges between flat faces, and on round edges where a flat face meets a round one square-on")
     };
     match (edge.curve.clone(), b.surface_of(s1.face), b.surface_of(s2.face)) {

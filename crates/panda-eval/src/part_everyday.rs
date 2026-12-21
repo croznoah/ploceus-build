@@ -153,7 +153,8 @@ impl Ev {
         let sides: Vec<String> = insts.first().map(|i| i.faces.iter().map(|(r, _)| r.clone()).filter(|r| r.starts_with("side") || r == "slope" || r == "crest").collect()).unwrap_or_default();
         let sel = EdgeSel { a: vec![FaceSel { feature: name.to_string(), roles: Some(sides), copy: None }], b: Some(others), along: None, planes: vec![] };
         let ids = select_edges(&body, &[sel]);
-        let res = if ids.is_empty() { Err("its sides meet neither face along an edge".to_string()) } else { blend_sized(&body, &ids, BlendKind::Fillet, Size::constant(root), name).map_err(|e| e.message) };
+        // Why it failed: in words, with the kernel's record when the kernel refused it.
+        let res = if ids.is_empty() { Err(("its sides meet neither face along an edge".to_string(), None)) } else { blend_sized(&body, &ids, BlendKind::Fillet, Size::constant(root), name).map_err(|e| (e.message.clone(), Some(e))) };
         // `root: auto` where the usual round does not fit: the largest smaller one that does.
         if res.is_err() && auto && !ids.is_empty() {
             for k in [0.75, 0.5, 0.35, 0.25] {
@@ -168,12 +169,14 @@ impl Ev {
         }
         match res {
             Ok(b) => Ok((b, String::new())),
-            Err(why) => {
-                self.diags.push(
-                    Diag::warning("W0651", format!("the {word}'s root round ({} mm) could not be built, so `{name}` meets its faces with sharp inside corners: {why}", trim(root)), span)
-                        .path(format!("{}.{name}", pm.name))
-                        .fix(format!("try a smaller `root:` (under {} mm), or leave it out", trim(half))),
-                );
+            Err((why, kernel)) => {
+                let d = Diag::warning("W0651", format!("the {word}'s root round ({} mm) could not be built, so `{name}` meets its faces with sharp inside corners: {why}", trim(root)), span)
+                    .path(format!("{}.{name}", pm.name))
+                    .fix(format!("try a smaller `root:` (under {} mm), or leave it out", trim(half)));
+                self.diags.push(match &kernel {
+                    Some(e) => super::with_fault(d, e),
+                    None => d,
+                });
                 Ok((body, String::new()))
             }
         }

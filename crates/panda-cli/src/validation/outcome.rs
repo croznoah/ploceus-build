@@ -14,6 +14,9 @@ use std::fmt::Write as _;
 /// The first field of the child's one line.
 pub const TAG: &str = "PANDA-CLASSIFY";
 
+/// The lines `panda classify --digest` prints for each kernel refusal: code, path, signature.
+pub const SIGNATURE_TAG: &str = "PANDA-SIGNATURE";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Status {
     /// Built, every part a valid solid with a valid mesh, no errors.
@@ -190,6 +193,12 @@ pub fn run(args: &[String]) -> std::process::ExitCode {
     // `--digest`: the digest first (what `panda reduce` matches a pattern against).
     if args.iter().any(|a| a == "--digest") {
         println!("{}", panda_eval::digest(&model, &src, path));
+        // Each kernel refusal's signature (what `panda reduce` keeps the same).
+        for d in &model.diags {
+            if let Some(sig) = &d.signature {
+                println!("{SIGNATURE_TAG}\t{}\t{}\t{sig}", d.code, d.path.as_deref().unwrap_or("-"));
+            }
+        }
     }
     // The build's CPU time, which other programs sharing the machine hardly change (the
     // budgets compare it); the wall clock where it cannot be read.

@@ -1,0 +1,13 @@
+{
+  "signature": "union/build-subfaces/rebuild-face[edge:line,face:spline]",
+  "op": "union",
+  "stage": "build-subfaces",
+  "kind": "rebuild-face",
+  "within": [],
+  "entities": [{"role": "face", "body": 1, "face": 1, "tag": "b.side(+x)", "surface": "spline"}, {"role": "edge", "body": 1, "edge": 9, "surface": "line", "tol": 1e-5}],
+  "numbers": {"distance": 3.982209945852277, "tol": 1e-5},
+  "consequence": null,
+  "at": [13.136674295336649, -1.831479447015841, 9.975472980598418],
+  "hint": null,
+  "message": "could not rebuild face b.side(+x): edge does not lie on its surface"
+}

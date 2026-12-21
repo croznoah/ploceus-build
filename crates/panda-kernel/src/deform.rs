@@ -81,6 +81,10 @@ struct Group {
 /// The body under the map. Fails with a reason when the map folds the body over (somewhere
 /// it turns inside out) or a face cannot be followed within tolerance.
 pub fn deform(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport), KernelError> {
+    deform_inner(b, w, tol).map_err(|e| e.within(crate::FaultOp::Deform))
+}
+
+fn deform_inner(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport), KernelError> {
     // Split at the planes between zones, where the body crosses them.
     let mut body = b.clone();
     for (o, n) in w.cuts() {
@@ -671,7 +675,7 @@ fn imprint_wrapped_in(b: &Body, tool: &Body, cut: bool, may_move_seam: Option<&[
 }
 
 fn fold_error(p: Vec3) -> KernelError {
-    KernelError::new(format!("the deformation folds the part over itself near ({:.1}, {:.1}, {:.1})", p.x, p.y, p.z)).hint("make it gentler: a larger bend radius, a smaller pinch")
+    KernelError::new(format!("the deformation folds the part over itself near ({:.1}, {:.1}, {:.1})", p.x, p.y, p.z)).place(p).kind(crate::FaultKind::Folds).hint("make it gentler: a larger bend radius, a smaller pinch")
 }
 
 /// Points spread over a body: its vertices and a few along each edge.

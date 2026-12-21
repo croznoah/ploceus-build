@@ -11,7 +11,11 @@
 //!     again on the dumps read back;
 //!   - `overview.png` (the operands, the faces involved in orange) and `close.png` (zoomed at
 //!     the failure point);
-//!   - `repro_test.rs`: a kernel test that loads the dumps and calls the operation.
+//!   - `repro_test.rs`: a kernel test that loads the dumps and calls the operation;
+//!   - `fixture/`: the failure snapshot (`panda_kernel::snapshot`: operands, `call.txt`,
+//!     `failure.json` with the kernel's structured record, `uv.svg` of the loops of a face a
+//!     boolean could not rebuild), which the kernel's `replay` example reruns in milliseconds
+//!     and turns into a regression test (`--promote <name>`).
 
 use panda_geom::{Curve, Surface, Vec3, v3};
 use panda_kernel::capture::{Call, Failure};
@@ -151,6 +155,8 @@ pub fn run(args: &[String]) -> ExitCode {
             if let Some(h) = &f.error.hint {
                 let _ = writeln!(o, "hint: {h}");
             }
+            let _ = writeln!(o, "record: {}", f.error.fault.summary());
+            let _ = writeln!(o, "signature: {}", f.error.fault.signature());
             for sp in f.error.spots.iter().skip(1).take(5) {
                 let _ = writeln!(o, "also at: face #{} ({}) between e{} and e{}: {}", sp.face.0, sp.tag, sp.edges[0].0, sp.edges[1].0, sp.message);
             }
@@ -176,8 +182,9 @@ pub fn run(args: &[String]) -> ExitCode {
         }
     };
     // Where it failed.
-    let point = point_in(&message)
-        .or_else(|| chosen.and_then(|(f, _)| point_in(&f.error.message)))
+    let point = chosen
+        .and_then(|(f, _)| f.error.fault.at)
+        .or_else(|| point_in(&message))
         .or_else(|| chosen.and_then(|(f, _)| f.error.spots.first().map(|sp| edge_mid(&f.operands[0], sp.edges[0]).lerp(edge_mid(&f.operands[0], sp.edges[1]), 0.5))))
         .or_else(|| call.and_then(|c| c.edges().first().map(|&e| edge_mid(&bodies[0], e))))
         .or_else(|| part.and_then(|p| p.features.iter().find(|f| f.name == feat_name)).and_then(|f| f.extent).map(|(lo, hi)| lo.lerp(hi, 0.5)));
@@ -189,13 +196,29 @@ pub fn run(args: &[String]) -> ExitCode {
     };
     let r = radius.unwrap_or((3.0 * size_hint).clamp(3.0, 20.0));
     if let Some(p) = point {
-        let _ = writeln!(o, "failure point: {} (from {}), looking within {} mm", pt(p), if point_in(&message).is_some() || chosen.is_some_and(|(f, _)| point_in(&f.error.message).is_some()) { "the message" } else { "the operands" }, num(r));
+        let from = if chosen.is_some_and(|(f, _)| f.error.fault.at.is_some()) {
+            "the kernel's record"
+        } else if point_in(&message).is_some() {
+            "the message"
+        } else {
+            "the operands"
+        };
+        let _ = writeln!(o, "failure point: {} (from {from}), looking within {} mm", pt(p), num(r));
     }
     // Faces the problem names or touches.
     let mut hot: Vec<(usize, FaceId)> = Vec::new();
     if let Some((f, _)) = chosen {
         for sp in f.error.spots.iter().take(3) {
             hot.push((0, sp.face));
+        }
+        // The faces the kernel's record names.
+        for x in &f.error.fault.entities {
+            if let Some(face) = x.face {
+                let k = x.body.map_or(0, |b| b as usize);
+                if k < f.operands.len() && face.ix() < f.operands[k].faces.len() && f.operands[k].faces[face.ix()].tag.feature == x.tag.as_ref().map_or(String::new(), |t| t.feature.clone()) {
+                    hot.push((k, face));
+                }
+            }
         }
     }
     for (k, b) in bodies.iter().enumerate() {
@@ -241,10 +264,25 @@ pub fn run(args: &[String]) -> ExitCode {
                 let again = f.call.replay(&back);
                 let ms = t0.elapsed().as_secs_f64() * 1e3;
                 let _ = match again {
-                    Some(e) if e.message == f.error.message => writeln!(o, "replay from the dumps: fails the same way in {ms:.0} ms (the test below reproduces it)"),
-                    Some(e) => writeln!(o, "replay from the dumps: fails differently in {ms:.0} ms: {}", e.message),
+                    Some(e) if e.message == f.error.message && e.fault.signature() == f.error.fault.signature() => writeln!(o, "replay from the dumps: fails the same way in {ms:.0} ms (the test below reproduces it)"),
+                    Some(e) if e.fault.signature() == f.error.fault.signature() => writeln!(o, "replay from the dumps: the same failure ({}) in {ms:.0} ms, in other words: {}", e.fault.signature(), e.message),
+                    Some(e) => writeln!(o, "replay from the dumps: fails differently in {ms:.0} ms: {} [{}]", e.message, e.fault.signature()),
                     None => writeln!(o, "replay from the dumps: SUCCEEDS in {ms:.0} ms; the failure needs state the dump does not carry (a time budget, a cache, an earlier call)"),
                 };
+            }
+        }
+        // The failure snapshot: replayable and promotable to a regression test.
+        let fx = out_dir.join("fixture");
+        match panda_kernel::snapshot::write(&fx, f) {
+            Ok(()) => {
+                let fx = std::fs::canonicalize(&fx).unwrap_or(fx);
+                let extra = if f.error.fault.detail.is_some() { ", uv.svg, curves.txt" } else { "" };
+                let _ = writeln!(o, "fixture: {} (operands, call.txt, failure.json{extra})", fx.display());
+                let _ = writeln!(o, "  replay: cargo run --profile iter -p panda-kernel --example replay -- {}", fx.display());
+                let _ = writeln!(o, "  as a regression test: cargo run --profile iter -p panda-kernel --example replay -- {} --promote {}", fx.display(), stem.to_ascii_lowercase());
+            }
+            Err(e) => {
+                let _ = writeln!(o, "fixture: could not write {}: {e}", fx.display());
             }
         }
         let test = rust_test(&feat_path, &path, diag.code, f, &files);
@@ -338,6 +376,12 @@ fn line_at(src: &str, at: usize) -> &str {
 /// The kernel failure behind an error: the one whose message the error repeats, else one
 /// given the feature's name; the last such when there are several (retries come first).
 fn choose<'a>(fails: &'a [Failure], d: &Diag, feature: &str) -> Option<(&'a Failure, &'static str)> {
+    // The failure whose record the error carries.
+    if let Some(sig) = &d.signature
+        && let Some(f) = fails.iter().rev().find(|f| f.error.fault.signature() == *sig && f.call.feature().is_none_or(|n| n == feature))
+    {
+        return Some((f, "its record is the error's"));
+    }
     let text = format!("{} {} {}", d.message, d.fix.as_deref().unwrap_or(""), d.label.as_deref().unwrap_or(""));
     let said = |f: &Failure| {
         let m = f.error.message.as_str();

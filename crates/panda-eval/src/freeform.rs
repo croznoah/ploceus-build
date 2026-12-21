@@ -494,7 +494,7 @@ pub(crate) fn build_path(p: &PathSpec, reach: f64) -> Result<Path, String> {
 /// then cuts the tap hole; a modelled one starts above the face so it breaks out).
 pub(crate) fn build(spec: &Spec, h: Option<f64>, feature: &str, cutting: bool, span: Span) -> R<Body> {
     let kernel = |e: panda_kernel::KernelError| {
-        let d = Diag::error("E0520", e.message, span);
+        let d = crate::part::with_fault(Diag::error("E0520", e.message.clone(), span), &e);
         Fail::D(match e.hint {
             Some(h) => d.fix(h),
             None => d,

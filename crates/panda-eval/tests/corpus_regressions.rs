@@ -105,3 +105,33 @@ fn a_knurled_knobs_top_chamfer_builds() {
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
 }
+
+/// `panda sweep-all` on runs/hb4-sonnet-review/h-mug.1 at d=60 h=70 wall=2: the handle pokes
+/// above the rim, so the rim's outline turns sharp corners where the handle meets it, and the
+/// rim fillet is refused as that corner (E0904, with where it is). When the failure record
+/// replaced message parsing, the place where the blend's boolean lost track (edges crossing at
+/// the rim's far side from the handle) was taken for the failure's place, and the refusal
+/// became E0520 "could not rebuild face" with a fix about upright edges a mug does not have.
+#[test]
+fn a_mug_rim_round_meeting_its_handle_is_refused_at_the_corner() {
+    let src = "design mug\nparam d = 60 in 60..100\nparam h = 70 in 70..120\nparam wall = 2 in 2..5\npart mug material PETG {\n  body   = cylinder(d: d, h: h)\n  handle = add tube(od: 64, id: 40, h: 10) at {x: 44, y: -5, z: 52} along +y\n  cavity = cut pocket(inset: wall, depth: h - 4) on body.top\n  rim    = fillet body.top.edges 1\n}\n";
+    let m = evaluate(src);
+    let d = m.diags.iter().find(|d| d.code == "E0904").unwrap_or_else(|| panic!("E0904 at the corner: {:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>()));
+    assert!(d.message.contains("sharp corner") && d.message.contains("handle.top"), "{}", d.message);
+    assert!(!m.diags.iter().any(|d| d.code == "E0520"), "{:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>());
+}
+
+/// The hook in runs/hb3-opus/h-hook at plate_h=95: the fillet fails where no ball touches both
+/// faces, near a countersink, and the refusal names the outline's sharp corner within reach of
+/// that place (body.side(+y) at the bore), not the first such corner anywhere on the part. The
+/// kernel's record lost the place for "no ball of that size touches both faces", so another
+/// corner was named.
+#[test]
+fn a_round_that_fits_no_ball_names_the_corner_near_where_it_failed() {
+    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/runs/hb3-opus"));
+    let src = std::fs::read_to_string(dir.join("h-hook.panda")).expect("the corpus design is there");
+    let src = src.lines().map(|l| if l.trim_start().starts_with("param plate_h") { l.split('=').next().unwrap().to_string() + "= 95 in 40..200" } else { l.to_string() }).collect::<Vec<_>>().join("\n");
+    let m = panda_eval::evaluate_in(&src, Some(dir));
+    let d = m.diags.iter().find(|d| d.code == "E0904").unwrap_or_else(|| panic!("{:?}", m.diags.iter().map(|d| (d.code, d.message.clone())).collect::<Vec<_>>()));
+    assert!(d.message.contains("(2.25, 4.00, 95.00)") && d.message.contains("body.side(+y)"), "{}", d.message);
+}

@@ -13,7 +13,7 @@
 //!
 //! Every intersection is closed-form. A surface pair without one is refused with a reason.
 
-use crate::KernelError;
+use crate::{KernelError, Stage};
 use crate::extrude::pcurve_on_plane;
 use crate::intersect::{self, Ssi};
 use crate::topo::{Body, EdgeId, FaceId, SurfId, Tag, VertexId};
@@ -63,7 +63,7 @@ fn boolean_with(a: &Body, b: &Body, op: BoolOp, shells: bool) -> Result<Body, Ke
                 match run_on(a, &b1, op, shells) {
                     Ok(r) => return Ok(r),
                     // Snapped to touch: nothing in common is an answer too.
-                    Err(e) if e.message == "the result is empty" => return Err(e),
+                    Err(e) if e.is(crate::FaultKind::Empty) => return Err(e),
                     Err(_) => {}
                 }
             }
@@ -75,8 +75,8 @@ fn boolean_with(a: &Body, b: &Body, op: BoolOp, shells: bool) -> Result<Body, Ke
 /// A failure that faces a hair apart can cause: a kernel failure, or a contact of zero
 /// thickness where the faces may in fact stand apart.
 fn near_failure(e: &KernelError) -> bool {
-    let m = &e.message;
-    m.starts_with("could not ") || m.starts_with("boolean produced an invalid body") || m.starts_with("face ") || m.starts_with("the result would have zero thickness") || m.starts_with("the shapes nearly touch")
+    let k = e.fault.kind;
+    k.is_topology() || matches!(k, crate::FaultKind::ZeroThickness | crate::FaultKind::NearTouch)
 }
 
 /// `boolean` for a feature the user asked for (`b` is the feature's shape): a failure where
@@ -95,7 +95,7 @@ fn feature_boolean_watched(a: &Body, b: &Body, op: BoolOp) -> Result<Body, Kerne
 fn run_on(a: &Body, b: &Body, op: BoolOp, shells: bool) -> Result<Body, KernelError> {
     let mut f = Fuse::new(a, b)?;
     f.shells = shells;
-    let r = f.run(op)?;
+    let r = f.run(op).map_err(|e| e.op(crate::FaultOp::of_bool(op)))?;
     match crate::near::inside_out(a, b, &r) {
         Some(e) => Err(e),
         None => Ok(r),
@@ -118,14 +118,17 @@ pub fn split_by_plane(a: &Body, origin: Vec3, normal: Vec3) -> Result<Body, Kern
     let block = crate::extrude::extrude(&fr, &crate::profile::Profile::rect(2.0 * reach, 2.0 * reach), reach, &names)?;
     let mut f = Fuse::new(a, &block)?;
     f.imprint = true;
-    f.run(BoolOp::Union)
+    f.run(BoolOp::Union).map_err(|e| e.op(crate::FaultOp::Imprint))
 }
 
 /// A kernel failure between faces a hair apart is reported as that (`near::refusal`).
 fn near_touch_or(e: KernelError, a: &Body, b: &Body) -> KernelError {
-    let m = &e.message;
-    let failed = m.starts_with("could not ") || m.starts_with("boolean produced an invalid body") || m.starts_with("face ");
-    if failed && let Some(r) = crate::near::refusal(a, b) {
+    if e.fault.kind.is_topology()
+        && let Some(r) = crate::near::refusal(a, b)
+    {
+        // The near touch is the reason; where the boolean lost track stays on record.
+        let mut r = r.op(e.fault.op);
+        r.fault.consequence = Some(format!("{} at {}", e.fault.kind.name(), e.fault.stage.name()));
         return r;
     }
     e
@@ -138,7 +141,7 @@ fn near_touch_or(e: KernelError, a: &Body, b: &Body) -> KernelError {
 pub fn boolean_touching(a: &Body, b: &Body, op: BoolOp, touching: &[(Surface, Surface)]) -> Result<Body, KernelError> {
     let mut f = Fuse::new(a, b)?;
     f.touching = touching.to_vec();
-    f.run(op).map_err(|e| near_touch_or(e, a, b))
+    f.run(op).map_err(|e| near_touch_or(e.op(crate::FaultOp::of_bool(op)), a, b))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -483,6 +486,9 @@ struct SrcEdge {
     /// For a section: the box of the two faces it was trimmed to (it lies in both), for
     /// curves with no closed-form box.
     within: Option<(Vec3, Vec3)>,
+    /// For an operand's own edge: which body, its id there and its tolerance (for the
+    /// failure record); None for a section.
+    owner: Option<(u8, EdgeId, f64)>,
 }
 
 #[derive(Clone, Debug)]
@@ -560,6 +566,41 @@ struct Fuse {
 }
 
 impl Fuse {
+    /// Face `gi` (of either operand) as a failure's entity.
+    fn entity(&self, gi: usize, role: &str) -> crate::Entity {
+        let f = &self.faces[gi];
+        let local = if f.side == 0 { gi } else { gi - self.n_a };
+        crate::Entity {
+            role: role.to_string(),
+            body: Some(f.side as u8),
+            face: Some(FaceId(local as u32)),
+            edge: None,
+            tag: Some(f.tag.clone()),
+            surface: Some(crate::fault::surface_kind(&f.surf)),
+            tol: None,
+        }
+    }
+
+    /// Face `gi`'s boundary and section pieces in its (u, v), for a failure snapshot.
+    fn uv_detail(&self, gi: usize, pieces: &[Piece], boundary: &[He], inner: &[He], mark: Option<Vec2>) -> crate::fault::Detail {
+        let f = &self.faces[gi];
+        let line = |h: &He| -> Vec<Vec2> {
+            let p = &pieces[h.piece];
+            let (a, b) = p.range(h.fwd);
+            (0..=24).map(|k| h.pc.eval(a + (b - a) * k as f64 / 24.0)).collect()
+        };
+        let curve = |h: &He| -> Vec<Vec3> {
+            let p = &pieces[h.piece];
+            (0..=24).map(|k| p.curve.eval(p.t0 + (p.t1 - p.t0) * k as f64 / 24.0)).collect()
+        };
+        crate::fault::Detail {
+            face: Some(format!("{} ({}), body {}", f.tag, crate::fault::surface_kind(&f.surf), f.side)),
+            curves: inner.iter().map(curve).collect(),
+            uv: boundary.iter().chain(inner).map(line).collect(),
+            uv_marks: mark.into_iter().collect(),
+        }
+    }
+
     fn new(a: &Body, b: &Body) -> Result<Fuse, KernelError> {
         let mut faces = Vec::new();
         for i in 0..a.faces.len() {
@@ -588,16 +629,19 @@ impl Fuse {
                 }
             }
         }
+        let n_ea = a.edges.len();
         let src: Vec<SrcEdge> = a
             .edges
             .iter()
             .chain(&b.edges)
             .zip(within)
-            .map(|(e, within)| SrcEdge {
+            .enumerate()
+            .map(|(i, (e, within))| SrcEdge {
                 curve: e.curve.clone(),
                 t0: e.t0,
                 t1: e.t1,
                 within,
+                owner: Some(if i < n_ea { (0, EdgeId(i as u32), e.tol) } else { (1, EdgeId((i - n_ea) as u32), e.tol) }),
             })
             .collect();
         let nf = faces.len();
@@ -636,7 +680,7 @@ impl Fuse {
             }
         }
         if kept.is_empty() {
-            return Err(KernelError::new("the result is empty").hint(match op {
+            return Err(KernelError::new("the result is empty").at_stage(crate::FaultOp::of_bool(op), Stage::ClassifySubface, crate::FaultKind::Empty).hint(match op {
                 BoolOp::Subtract => {
                     "the cut removes the whole body; make the cutting shape smaller or move it"
                 }
@@ -676,7 +720,7 @@ impl Fuse {
         let body = self.build(&kept, &pieces);
         if prof { eprintln!("  build {:?}", clock.elapsed()); }
         if let Some(m) = crate::near::sliver_loop(&body) {
-            return Err(contact.unwrap_or_else(|| KernelError::new(format!("boolean produced an invalid body: {m}"))));
+            return Err(contact.unwrap_or_else(|| KernelError::new(format!("boolean produced an invalid body: {m}")).at_stage(crate::FaultOp::of_bool(op), Stage::Sew, crate::FaultKind::InvalidBody).consequence("a sliver loop")));
         }
         // Shells split apart where they touch: valid only if they also mesh closed (a face
         // touching itself on its seam can not yet), else the contact is refused as before.
@@ -699,17 +743,26 @@ impl Fuse {
         }
         if !report.is_valid() {
             // Where: the middle of the first edge without its two faces.
-            let at = (0..body.edges.len())
-                .find(|&i| body.coedges.iter().filter(|c| c.edge.ix() == i).count() != 2)
-                .map(|i| {
-                    let e = &body.edges[i];
-                    format!(" near {:?}", e.curve.eval(0.5 * (e.t0 + e.t1)))
-                })
-                .unwrap_or_default();
-            return Err(KernelError::new(format!(
+            let open: Vec<usize> = (0..body.edges.len()).filter(|&i| body.coedges.iter().filter(|c| c.edge.ix() == i).count() != 2).collect();
+            let place = open.first().map(|&i| {
+                let e = &body.edges[i];
+                e.curve.eval(0.5 * (e.t0 + e.t1))
+            });
+            let at = place.map(|p| format!(" near {p:?}")).unwrap_or_default();
+            let mut e = KernelError::new(format!(
                 "boolean produced an invalid body: {}{at}",
                 report.problems.join("; ")
-            )));
+            ))
+            .at_stage(crate::FaultOp::of_bool(op), Stage::Validate, crate::FaultKind::InvalidBody)
+            .num("open edges", open.len() as f64)
+            .consequence(if open.is_empty() { report.problems.first().cloned().unwrap_or_default() } else { format!("{} edge{} without two faces", open.len(), if open.len() == 1 { "" } else { "s" }) });
+            if let Some(&i) = open.first() {
+                e = e.edge(&body, EdgeId(i as u32), "open");
+            }
+            if let Some(p) = place {
+                e = e.place(p);
+            }
+            return Err(e);
         }
         Ok(body)
     }
@@ -801,7 +854,9 @@ impl Fuse {
             }
         }
         let found = crate::par::map(&pairs, |&(ia, ib)| self.intersect_pair(&self.faces[ia], &self.faces[ib]));
+        let n_pairs = pairs.len();
         for (&(ia, ib), found) in pairs.iter().zip(found) {
+            let found = found.map_err(|e| e.stage(Stage::Intersect).entity(self.entity(ia, "a")).entity(self.entity(ib, "b")).num("pairs", n_pairs as f64));
             match found? {
                 PairCut::SameDomain(pts) => {
                     for p in pts {
@@ -816,7 +871,7 @@ impl Fuse {
                     for (c, t0, t1) in cs {
                         self.pool.add(c.eval(t0));
                         self.pool.add(c.eval(t1));
-                        self.src.push(SrcEdge { curve: c, t0, t1, within });
+                        self.src.push(SrcEdge { curve: c, t0, t1, within, owner: None });
                         let k = self.src.len() - 1;
                         self.sections_on[ia].push(k);
                         self.sections_on[ib].push(k);
@@ -876,7 +931,7 @@ impl Fuse {
                 }
                 intersect::prof_add(2, tm);
                 let cs = cs.map_err(|m| {
-                    KernelError::new(format!("cannot intersect {} with {}: {why} ({m})", fa.tag, fb.tag))
+                    KernelError::new(format!("cannot intersect {} with {}: {why} ({m})", fa.tag, fb.tag)).kind(crate::FaultKind::CannotIntersect)
                         .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user")
                 })?;
                 let mut found = false;
@@ -932,7 +987,7 @@ impl Fuse {
                     }
                 }
                 if !found && faces_cross(fa, fb) {
-                    return Err(KernelError::new(format!("cannot intersect {} with {}: {why} (no intersection curve found where they cross)", fa.tag, fb.tag))
+                    return Err(KernelError::new(format!("cannot intersect {} with {}: {why} (no intersection curve found where they cross)", fa.tag, fb.tag)).kind(crate::FaultKind::CannotIntersect)
                         .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user"));
                 }
                 // Not a march the budget cut short: that one may have stopped part way along.
@@ -1044,7 +1099,11 @@ impl Fuse {
     ) -> Result<Vec<SubFace>, KernelError> {
         crate::budget::guard("rebuilding faces in a boolean")?;
         let f = &self.faces[gi];
-        let fail = |m: String| KernelError::new(format!("could not rebuild face {}: {m}", f.tag));
+        let fail = |m: String| {
+            KernelError::new(format!("could not rebuild face {}: {m}", f.tag))
+                .at_stage(crate::FaultOp::Unknown, Stage::BuildSubfaces, crate::FaultKind::RebuildFace)
+                .entity(self.entity(gi, "face"))
+        };
         let mut boundary = Vec::new();
         for (src, fwd, pc) in &f.coedges {
             let (src, fwd) = (*src, *fwd);
@@ -1054,8 +1113,34 @@ impl Fuse {
                 let ts =
                     rep_in(&s.curve, s.curve.project(p.mid()), s.t0, s.t1, 1.0).unwrap_or(s.t0);
                 let hint = pc.eval(ts);
-                let pc = pcurve_of(p, &f.surf, hint)
-                    .ok_or_else(|| fail("edge does not lie on its surface".into()))?;
+                let pc = pcurve_of(p, &f.surf, hint).ok_or_else(|| {
+                    // The face's own edge, how far off the surface it runs (the farthest of
+                    // the samples the projection checks), against the edge's tolerance.
+                    let (far, at) = (0..=8)
+                        .map(|k| {
+                            let q = p.curve.eval(p.t0 + (p.t1 - p.t0) * k as f64 / 8.0);
+                            let uv = f.surf.project(q);
+                            (f.surf.eval(uv.x, uv.y).distance(q), q)
+                        })
+                        .fold((0.0f64, p.mid()), |m, x| if x.0 > m.0 { x } else { m });
+                    let mut e = fail("edge does not lie on its surface".into()).num("distance", far).num("tol", TOL).place(at);
+                    if let Some((body, id, tol)) = s.owner {
+                        e = e.entity(crate::Entity {
+                            role: "edge".into(),
+                            body: Some(body),
+                            edge: Some(id),
+                            surface: Some(crate::fault::curve_kind(&s.curve)),
+                            tol: Some(tol),
+                            ..crate::Entity::default()
+                        });
+                    }
+                    if crate::fault::detail_on() {
+                        let mut d = self.uv_detail(gi, pieces, &boundary, &[], Some(f.surf.project(at)));
+                        d.curves.push((0..=16).map(|k| p.curve.eval(p.t0 + (p.t1 - p.t0) * k as f64 / 16.0)).collect());
+                        e.fault.detail = Some(Box::new(d));
+                    }
+                    e
+                })?;
                 boundary.push(He {
                     piece: pid,
                     fwd: fwd == same_dir,
@@ -1092,7 +1177,13 @@ impl Fuse {
                 if std::env::var("PANDA_BOOL_DEBUG").is_ok() {
                     eprintln!("piece {pid} {:?} t {}..{} mid {:?} off surface by {:e}", p.curve, p.t0, p.t1, m, f.surf.eval(uv.x, uv.y).distance(m));
                 }
-                fail("section does not lie on the surface".into())
+                let mut e = fail("section does not lie on the surface".into()).num("distance", f.surf.eval(uv.x, uv.y).distance(m)).place(m);
+                if crate::fault::detail_on() {
+                    let mut d = self.uv_detail(gi, pieces, &boundary, &[], Some(uv));
+                    d.curves.push((0..=16).map(|k| p.curve.eval(p.t0 + (p.t1 - p.t0) * k as f64 / 16.0)).collect());
+                    e.fault.detail = Some(Box::new(d));
+                }
+                e
             })?;
             inner.push(He {
                 piece: pid,
@@ -1118,7 +1209,16 @@ impl Fuse {
             }
         }
         let singular = |uv: Vec2| surface_singular_at(&f.surf, uv);
-        let faces = trace(pieces, &self.pool, &boundary, &inner, f.sense, &singular).map_err(fail)?;
+        let faces = trace(pieces, &self.pool, &boundary, &inner, f.sense, &singular).map_err(|t| {
+            let mut e = fail(t.why).kind(t.kind).num("pieces", (boundary.len() + inner.len()) as f64);
+            if let Some(p) = t.at {
+                e = e.place(p);
+            }
+            if crate::fault::detail_on() {
+                e.fault.detail = Some(Box::new(self.uv_detail(gi, pieces, &boundary, &inner, t.uv)));
+            }
+            e
+        })?;
         Ok(faces
             .into_iter()
             .map(|loops| SubFace {
@@ -1167,7 +1267,11 @@ impl Fuse {
             return Err(KernelError::new(format!(
                 "face {} has no interior (sliver)",
                 f.tag
-            )));
+            ))
+            .at_stage(crate::FaultOp::Unknown, Stage::ClassifySubface, crate::FaultKind::Sliver)
+            .entity(self.entity(s.gi, "face"))
+            .num("candidates", 0.0)
+            .consequence("no point inside the sub-face to probe the other body from"));
         }
         let mut last = None;
         // A probe can land where the other body only touches this face (a tangent line):
@@ -1221,7 +1325,7 @@ impl Fuse {
                 return Ok(if inside { Class::In } else { Class::Out });
             }
         }
-        Err(last.unwrap())
+        Err(last.unwrap().stage(Stage::ClassifySubface).entity(self.entity(s.gi, "face")))
     }
 
     // ---- step 5: merge and sew ----
@@ -1358,11 +1462,18 @@ impl Fuse {
                     }
                 }
                 // Senses are relative to each member's own plane frame; re-express on the rep's.
-                trace(pieces, &self.pool, &boundary, &[], sense, &|_| false).map_err(|m| {
-                    KernelError::new(format!(
-                        "could not merge faces of {}: {m}",
-                        self.faces[rep_gi].tag
+                trace(pieces, &self.pool, &boundary, &[], sense, &|_| false).map_err(|t| {
+                    let mut e = KernelError::new(format!(
+                        "could not merge faces of {}: {}",
+                        self.faces[rep_gi].tag, t.why
                     ))
+                    .at_stage(crate::FaultOp::Unknown, Stage::Merge, t.kind)
+                    .entity(self.entity(rep_gi, "face"))
+                    .num("members", members.len() as f64);
+                    if let Some(p) = t.at {
+                        e = e.place(p);
+                    }
+                    e
                 })?
             } else {
                 // Each member's (u, v) carried onto the rep's by its shift. A merge that cannot
@@ -1514,13 +1625,24 @@ impl Fuse {
                 "the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart"
             }
         };
-        Err(KernelError::new(format!(
+        let mut e = KernelError::new(format!(
             "the result would have zero thickness {what} near ({:.3}, {:.3}, {:.3})",
             clean(p.x),
             clean(p.y),
             clean(p.z)
         ))
-        .hint(fix))
+        .at_stage(crate::FaultOp::of_bool(op), Stage::ZeroThickness, crate::FaultKind::ZeroThickness)
+        .place(p)
+        .consequence(format!("the solids touch {what}"))
+        .hint(fix);
+        // The faces that meet there.
+        let mut gis: Vec<usize> = kept.iter().filter(|s| s.loops.iter().flatten().any(|h| pieces[h.piece].mid().distance(p) < 1e-6)).map(|s| s.gi).collect();
+        gis.sort_unstable();
+        gis.dedup();
+        for gi in gis.into_iter().take(4) {
+            e = e.entity(self.entity(gi, "face"));
+        }
+        Err(e)
     }
 
     /// Solids of the result that touch only along a line or at a point, split apart: each
@@ -2279,6 +2401,9 @@ fn point_inside(faces: &[FaceData], p: Vec3) -> Result<bool, KernelError> {
     Err(KernelError::new(
         "could not decide whether a face is inside the other body",
     )
+    .at_stage(crate::FaultOp::Unknown, Stage::ClassifySubface, crate::FaultKind::Unclassified)
+    .num("probe directions", 7.0)
+    .place(p)
     .hint("two faces lie almost on each other here: move one shape at least 0.01 mm so they clearly meet or clearly overlap (often a size equal to another, such as a wall the same as a radius)"))
 }
 
@@ -2294,6 +2419,21 @@ fn uv_span(pc: &PCurve, ta: f64, tb: f64) -> f64 {
     (b - a).length().max((m - a).length().min((m - b).length())).max(1e-9)
 }
 
+/// Why `trace` could not rebuild a face's loops: in words, with the kind and the place (in
+/// space and in the face's (u, v)) when there is one.
+struct TraceErr {
+    why: String,
+    kind: crate::FaultKind,
+    at: Option<Vec3>,
+    uv: Option<Vec2>,
+}
+
+impl TraceErr {
+    fn new(why: &str) -> TraceErr {
+        TraceErr { why: why.to_string(), kind: crate::FaultKind::RebuildFace, at: None, uv: None }
+    }
+}
+
 fn trace(
     pieces: &[Piece],
     pool: &Pool,
@@ -2301,7 +2441,7 @@ fn trace(
     interior: &[He],
     sense: bool,
     singular: &dyn Fn(Vec2) -> bool,
-) -> Result<Vec<Vec<Vec<He>>>, String> {
+) -> Result<Vec<Vec<Vec<He>>>, TraceErr> {
     let sigma = if sense { 1.0 } else { -1.0 };
     let m = |v: Vec2| v2(sigma * v.x, v.y);
 
@@ -2599,7 +2739,8 @@ fn trace(
                 }
             }
             let Some((_, next)) = best else {
-                return Err(format!("open boundary at {:?}", pool.pts[nodes[n].0]));
+                let at = pool.pts[nodes[n].0];
+                return Err(TraceErr { why: format!("open boundary at {at:?}"), kind: crate::FaultKind::RebuildFace, at: Some(at), uv: Some(nodes[n].1) });
             };
             if next == start {
                 break;
@@ -2625,13 +2766,11 @@ fn trace(
                     }
                     eprintln!("    ref {:?}", dir(&hes[cur], false));
                 }
-                return Err(format!(
-                    "edges cross without a shared vertex near {:?}",
-                    pool.pts[nodes[n].0]
-                ));
+                let at = pool.pts[nodes[n].0];
+                return Err(TraceErr { why: format!("edges cross without a shared vertex near {at:?}"), kind: crate::FaultKind::CrossingEdges, at: Some(at), uv: Some(nodes[n].1) });
             }
             if cyc.len() > hes.len() {
-                return Err("boundary does not close".into());
+                return Err(TraceErr::new("boundary does not close"));
             }
             cur = next;
         }
@@ -2701,7 +2840,7 @@ fn trace(
             }
         }
         let Some((_, k)) = best else {
-            return Err("a hole lies outside every boundary".into());
+            return Err(TraceErr::new("a hole lies outside every boundary"));
         };
         faces[k].push(c.iter().map(|&i| hes[i].clone()).collect());
     }

@@ -5,3 +5,4 @@
 .panda-explain/
 .scratch/
 .panda-reduce-*.tmp
+.panda-reduce/

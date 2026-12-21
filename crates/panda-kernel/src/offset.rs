@@ -36,8 +36,8 @@ pub fn offset_surface(s: &Surface, d: f64) -> Result<Surface, KernelError> {
     Ok(match *s {
         Surface::Spline(ref sp) => {
             return offset_spline(sp, d, [0.0; 4], OFFSET_TOL).map(|f| Surface::Spline(std::sync::Arc::new(f))).map_err(|e| match e {
-                SplineOffsetError::Fold { at, radius } => KernelError::new(format!("the offset ({} mm) folds over itself near {}, where the face bends at radius {} mm", mm(d.abs()), show(at), mm(radius))),
-                SplineOffsetError::Pinch { at } => KernelError::new(format!("the face pinches to a point near {}, where it has no offset", show(at))),
+                SplineOffsetError::Fold { at, radius } => KernelError::new(format!("the offset ({} mm) folds over itself near {}, where the face bends at radius {} mm", mm(d.abs()), show(at), mm(radius))).kind(crate::FaultKind::Folds).num("radius", radius).place(at),
+                SplineOffsetError::Pinch { at } => KernelError::new(format!("the face pinches to a point near {}, where it has no offset", show(at))).place(at),
                 _ => KernelError::new("the face is too finely curved to offset"),
             });
         }
@@ -111,6 +111,10 @@ fn solve(mut m: Vec<Vec<f64>>) -> Option<Vec<f64>> {
 /// Offset every face of `b` by `dist(face)` along its outward normal (negative: into the
 /// solid). The faces, edges and vertices keep their identities and names.
 pub fn offset_faces(b: &Body, dist: impl Fn(FaceId) -> f64) -> Result<Body, KernelError> {
+    offset_faces_inner(b, dist).map_err(|e| e.within(crate::FaultOp::Offset))
+}
+
+fn offset_faces_inner(b: &Body, dist: impl Fn(FaceId) -> f64) -> Result<Body, KernelError> {
     crate::budget::guard("offsetting faces")?;
     let ds: Vec<f64> = (0..b.faces.len() as u32).map(|f| dist(FaceId(f))).collect();
     let splines = b.surfaces.iter().any(|s| matches!(s, Surface::Spline(_))) || b.edges.iter().any(|e| matches!(e.curve, Curve::Spline(_)));
@@ -385,6 +389,11 @@ fn shell_varied_watched(b: &Body, thickness: f64, open: &[FaceId], thick: &[(cra
                             mm(thickness),
                             show(*at)
                         ))
+                        .at_stage(crate::FaultOp::Shell, crate::Stage::OffsetFace, crate::FaultKind::FaceTooNarrow)
+                        .entity(crate::fault::tag_entity(tag, None, "vanishes"))
+                        .num("thickness", thickness)
+                        .place(*at)
+                        .consequence("the inside face would vanish")
                         .hint("make the walls thinner than that face is wide, or shell first and add that detail after the shell"));
                     }
                     return Err(e);
@@ -406,6 +415,11 @@ fn shell_varied_watched(b: &Body, thickness: f64, open: &[FaceId], thick: &[(cra
                             cur.faces[f.ix()].tag,
                             show(at)
                         ))
+                        .at_stage(crate::FaultOp::Shell, crate::Stage::OffsetFace, crate::FaultKind::NotBuilt)
+                        .face(cur, f, "vanishes")
+                        .num("thickness", thickness)
+                        .place(at)
+                        .consequence("the inside face would vanish")
                         .hint("make the walls thinner than that face is wide, or shell first and add that detail after the shell")
                     };
                     match fill_corner(cur, f, &gone).and_then(|r| boolean(&next, &r, BoolOp::Union).ok()) {
@@ -455,6 +469,11 @@ fn shell_varied_watched(b: &Body, thickness: f64, open: &[FaceId], thick: &[(cra
                         mm(thickness),
                         show(at)
                     ))
+                    .at_stage(crate::FaultOp::Shell, crate::Stage::Validate, crate::FaultKind::Folds)
+                    .num("thickness", thickness)
+                    .num("past", past.x.max(past.y).max(past.z))
+                    .place(at)
+                    .consequence("the inside crosses itself and reaches outside the part")
                     .hint("make the walls thinner than half the thinnest wall, or shell first and cut the pockets and holes that come close to the outside after the shell"));
                 }
             }
@@ -625,7 +644,7 @@ fn face_profile(b: &Body, f: FaceId, fr: &Frame) -> Option<crate::profile::Profi
 fn outside(r: &Body, b: &Body) -> Option<f64> {
     match boolean(r, b, BoolOp::Subtract) {
         Ok(d) => Some(crate::mass::mass_props(&d).volume),
-        Err(e) if e.message == "the result is empty" => Some(0.0),
+        Err(e) if e.is(crate::FaultKind::Empty) => Some(0.0),
         Err(_) => None,
     }
 }
@@ -643,7 +662,7 @@ fn cut_front(r: &Body, o: Vec3, n: Vec3) -> Option<Body> {
     let block = crate::extrude::extrude(&fr, &crate::profile::Profile::rect(big, big), big, &crate::extrude::ExtrudeNames::new("thin")).ok()?;
     match boolean(r, &block, BoolOp::Subtract) {
         Ok(x) => Some(x),
-        Err(e) if e.message == "the result is empty" => None,
+        Err(e) if e.is(crate::FaultKind::Empty) => None,
         Err(_) => None,
     }
 }
@@ -966,7 +985,7 @@ fn clip_outside_face(r: &Body, b: &Body, g: FaceId) -> Option<Body> {
     let op = if convex { BoolOp::Subtract } else { BoolOp::Intersect };
     match boolean(r, &solid, op) {
         Ok(x) => Some(x),
-        Err(e) if e.message == "the result is empty" => None,
+        Err(e) if e.is(crate::FaultKind::Empty) => None,
         Err(_) => None,
     }
 }
@@ -1854,6 +1873,11 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
                                     show(at),
                                     mm(radius)
                                 ))
+                                .at_stage(crate::FaultOp::Shell, crate::Stage::OffsetFace, crate::FaultKind::Folds)
+                                .face(b, crate::FaceId(i as u32), "face")
+                                .num("thickness", -d)
+                                .num("radius", radius)
+                                .place(at)
                                 .hint(format!("make the walls thinner than {} mm, or make that curve gentler", mm(radius)))
                             } else {
                                 KernelError::new(format!(
@@ -1863,10 +1887,15 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
                                     f.tag,
                                     show(at)
                                 ))
+                                .at_stage(crate::FaultOp::Offset, crate::Stage::OffsetFace, crate::FaultKind::Folds)
+                                .face(b, crate::FaceId(i as u32), "face")
+                                .num("offset", d)
+                                .num("radius", radius)
+                                .place(at)
                                 .hint(format!("keep the offset under {} mm, or make that curve gentler", mm(radius)))
                             }
                         }
-                        SplineOffsetError::Pinch { at } => refuse(format!("{} pinches to a point near {}, where it has no offset", f.tag, show(at))),
+                        SplineOffsetError::Pinch { at } => refuse(format!("{} pinches to a point near {}, where it has no offset", f.tag, show(at))).kind(crate::FaultKind::Folds).face(b, crate::FaceId(i as u32), "face").place(at),
                         _ => refuse(format!("{} is too finely curved to offset", f.tag)),
                     })?;
                     let s = Surface::Spline(Arc::new(fit));

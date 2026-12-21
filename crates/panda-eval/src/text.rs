@@ -124,7 +124,7 @@ pub(crate) fn build(t: &TextSpec, h: Option<f64>, feature: &str, cutting: bool, 
         }));
     };
     let kernel = |e: panda_kernel::KernelError| {
-        let d = Diag::error("E0520", e.message, span);
+        let d = crate::part::with_fault(Diag::error("E0520", e.message.clone(), span), &e);
         Fail::D(match e.hint {
             Some(h) => d.fix(h),
             None => d,

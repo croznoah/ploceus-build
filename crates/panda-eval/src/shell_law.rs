@@ -65,13 +65,14 @@ pub(crate) fn shell(ev: &mut Ev, pm: &mut PartModel, name: &str, faces: &Expr, (
             (Some(d), _) => Fail::D(d),
             // A round face across the law (a hole's bore): one thickness builds, or the
             // feature that made it can come after the shell.
-            (None, Some(e)) if e.message.contains("does not run along the law") => {
+            (None, Some(e)) if e.is(panda_kernel::FaultKind::LawOffAxis) => {
                 let one = round_down(t0.max(t1));
-                let feat = e.message.rsplit_once('(').map(|(_, r)| r.trim_end_matches(')').split('.').next().unwrap_or("").to_string()).unwrap_or_default();
+                // The round face across the law, as the kernel's record names it.
+                let feat = e.fault.tags().last().map(|t| t.feature.clone()).unwrap_or_default();
                 let after = if feat.is_empty() { String::new() } else { format!(", or move `{feat}` after the shell so it is cut through the walls") };
                 let line = format!("`{name} = shell {shown_faces}{}`", trim(one));
                 let builds = panda_kernel::shell_varied(&body, one, &open, &[], name).is_ok_and(|nb| !hollowed_nothing(&body, &nb));
-                let mut d = Diag::error("E0520", e.message.clone(), span);
+                let mut d = crate::part::with_fault(Diag::error("E0520", e.message.clone(), span), &e);
                 d = d.fix(if builds { format!("{line} (one thickness, built and checked){after}") } else { format!("give the shell one thickness{after}") });
                 Fail::D(d)
             }

@@ -309,7 +309,7 @@ impl Band<'_> {
     fn creases<'s>(&self, b: &mut Body, segs: &'s [Seg]) -> Result<(Vec<Crease<'s>>, Vec<usize>, Vec<usize>), KernelError> {
         let n = segs.len();
         let r = self.r;
-        let too_big = |why: &str| KernelError::new(format!("a fillet of {r} mm does not fit round this outline: {why}")).hint("use a smaller radius");
+        let too_big = |why: &str| KernelError::new(format!("a fillet of {r} mm does not fit round this outline: {why}")).kind(crate::FaultKind::OutlineTooSmall).hint("use a smaller radius");
         let vt: Vec<VertexId> = (0..n).map(|i| b.add_vertex(self.at(segs[i].start(), r))).collect();
         let mut cr: Vec<Crease<'s>> = (0..n)
             .map(|i| {
@@ -447,7 +447,7 @@ impl Band<'_> {
                 Err(KernelError::new(format!(
                     "a fillet of {} mm does not fit round this outline: moved in by the round it crosses itself near ({:.2}, {:.2}, {:.2}), where a side bends tighter than the radius or a gap or detail is narrower than twice it",
                     self.r, p.x, p.y, p.z
-                ))
+                )).place(p).kind(crate::FaultKind::OutlineTooSmall)
                 .hint("use a smaller radius"))
             }
             None => Ok(()),
@@ -562,7 +562,7 @@ impl Band<'_> {
                 }
                 _ => {
                     if full {
-                        return Err(KernelError::new("a whole circle tighter than twice the radius is not rounded this way"));
+                        return Err(KernelError::new("a whole circle tighter than twice the radius is not rounded this way").kind(crate::FaultKind::TooTight));
                     }
                     // As far in as the face reaches (a side that rounds away goes no further).
                     let d_top = right.iter().chain(&lft).map(|c| c.hi).fold(if face_s.is_some() { r } else { 0.0 }, f64::max);
@@ -693,7 +693,7 @@ impl Band<'_> {
                     if std::env::var_os("PANDA_DEBUG_ROUND").is_some() {
                         eprintln!("    fold at s {s} in {lo}..{hi}: {:?} {:?}", dp, off(seg, s, 0.0));
                     }
-                    return Err(KernelError::new(format!("a fillet of {r} mm does not fit round this outline: a side bends tighter than the radius")).hint("use a smaller radius"));
+                    return Err(KernelError::new(format!("a fillet of {r} mm does not fit round this outline: a side bends tighter than the radius")).kind(crate::FaultKind::OutlineTooSmall).hint("use a smaller radius"));
                 }
             }
         }

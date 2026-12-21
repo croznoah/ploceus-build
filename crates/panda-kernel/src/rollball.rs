@@ -1247,7 +1247,9 @@ pub fn chain_tools(b: &Body, chain: &Chain, kind: BlendKind, size: Size, feature
             kind_name(kind),
             name(s.left),
             name(s.right)
-        ))
+        )).at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTrace, crate::FaultKind::NotBuilt)
+        .face(b, s.left, "side")
+        .face(b, s.right, "side")
         .hint("round the outside and the inside parts in two features, or leave this edge sharp"));
     }
     // Ends where the ball touches the face across a leaning line: a phantom segment there.
@@ -1656,7 +1658,11 @@ fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind:
                             b.faces[fa.ix()].tag,
                             b.faces[fb.ix()].tag,
                             show(p)
-                        ))
+                        )).at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTrace, crate::FaultKind::NotBuilt)
+                        .face(b, fa, "rolls on")
+                        .face(b, fb, "other")
+                        .face(b, g, "across")
+                        .place(p)
                         .hint("a smaller size does not help where the crease itself crosses that edge; leave this edge sharp, or blend a shape whose face the crease stays on (a cylinder standing out of the body blends round its foot)"));
                     }
                     return Err(KernelError::new(format!(
@@ -1667,7 +1673,11 @@ fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind:
                         b.faces[fb.ix()].tag,
                         b.faces[fa.ix()].tag,
                         show(p)
-                    ))
+                    )).at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTrace, crate::FaultKind::ReachesPast)
+                    .face(b, fa, "narrow")
+                    .face(b, fb, "other")
+                    .num("size", st.r)
+                    .place(p)
                     .hint(format!("use a smaller {}", kind_name(kind))));
                 }
             }
@@ -1807,6 +1817,8 @@ fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cx
     let nofit = |k: usize, why: String| {
         let s = &segs[k];
         KernelError::new(format!("a {} of {} mm does not fit on the edge between {} and {}: {why}", kind_name(kind), short((cxs[k].size)(0.5 * (s.ta + s.tb))), name(s.left), name(s.right)))
+            .at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTrace, crate::FaultKind::Other)
+            .num("size", (cxs[k].size)(0.5 * (s.ta + s.tb)))
             .hint(format!("use a smaller {}", kind_name(kind)))
     };
     // Joint stations: shared by the segments either side. `jt[j]`: where the ball crosses
@@ -1869,7 +1881,12 @@ fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cx
                             name(segs[k].left),
                             name(segs[k].right),
                             show(a.q)
-                        ))
+                        )).at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTrace, crate::FaultKind::NotBuilt)
+                        .face(b, segs[kp].left, "side")
+                        .face(b, segs[kp].right, "side")
+                        .face(b, segs[k].left, "side")
+                        .face(b, segs[k].right, "side")
+                        .place(a.q)
                         .hint(if kind == BlendKind::Chamfer {
                             "a fillet runs on across here; or chamfer these edges in separate features, or leave one of them sharp"
                         } else {
@@ -1895,10 +1912,13 @@ fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cx
                     name(segs[k].right),
                     show(at),
                     if kind == BlendKind::Fillet { "ball" } else { "chamfer" }
-                ))
+                )).at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTrace, crate::FaultKind::LeansAway)
+                .face(b, segs[k].left, "side")
+                .face(b, segs[k].right, "side")
+                .place(at)
                 .hint("round the whole outline in one fillet rather than part of it; for a loft through three or more outlines use `ruled: true`; or leave these edges sharp"));
             }
-            return Err(nofit(k, format!("no ball of that size touches both faces near {}", show(at))));
+            return Err(nofit(k, format!("no ball of that size touches both faces near {}", show(at))).place(at));
         };
         joints.push(st);
     }
@@ -2046,7 +2066,7 @@ fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cx
             let found = own(face, other, p);
             let (c, c0, c1) = match found {
                 Some(x) => x,
-                None => section_curve(&sup.s, st.q, p, n).ok_or_else(|| nofit(k, format!("the faces curve too sharply near {}", show(st.q))))?,
+                None => section_curve(&sup.s, st.q, p, n).ok_or_else(|| nofit(k, format!("the faces curve too sharply near {}", show(st.q))).place(st.q))?,
             };
             let e = if c0 < c1 { t.add_edge(c.clone(), c0, c1, qv[j], vx) } else { t.add_edge(c.clone(), c1, c0, vx, qv[j]) };
             Ok((e, c, c0.min(c1), c0.max(c1)))

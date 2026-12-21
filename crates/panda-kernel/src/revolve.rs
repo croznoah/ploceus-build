@@ -43,6 +43,10 @@ const DOME_MAX: f64 = 170.0 * PI / 180.0;
 /// Revolve `profile` (x = distance from the axis, y = height) about `frame.z`, starting in
 /// the half-plane of `frame.x` and turning counter-clockwise by `angle` in (0, 2pi].
 pub fn revolve(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNames) -> Result<Body, KernelError> {
+    revolve_inner(frame, profile, angle, names).map_err(|e| e.within(crate::FaultOp::Revolve))
+}
+
+fn revolve_inner(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNames) -> Result<Body, KernelError> {
     crate::budget::guard("revolving an outline")?;
     if !(angle > 1e-9 && angle <= TAU + 1e-12) {
         return Err(KernelError::new(format!("revolve angle must be in (0, 360] degrees (got {:.3})", angle.to_degrees())));
@@ -64,7 +68,7 @@ pub fn revolve(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveName
                 // axis that surface would pinch to a point.
                 let lo = s.sample(256).iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
                 if lo < 1e-3 {
-                    return Err(KernelError::new(if lo < -T { "the profile crosses the axis" } else { "a smooth (spline) side that touches the axis is not built yet" })
+                    return Err(KernelError::new(if lo < -T { "the profile crosses the axis" } else { "a smooth (spline) side that touches the axis is not built yet" }).at_stage(crate::FaultOp::Revolve, crate::Stage::Profile, if lo < -T { crate::FaultKind::BadArgument } else { crate::FaultKind::NotBuilt })
                         .hint("keep the smooth part of the outline off the axis (x > 0); close the outline on the axis with straight lines"));
                 }
                 lo
@@ -80,7 +84,7 @@ pub fn revolve(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveName
             // sphere's own (u, v), so the sphere is set up with its axis across the swept
             // sector, which keeps both poles off the face: that needs a turn under 180 degrees.
             if c.x.abs() > T {
-                return Err(KernelError::new("an arc that reaches the axis (a dome) is not built yet")
+                return Err(KernelError::new("an arc that reaches the axis (a dome) is not built yet").kind(crate::FaultKind::NotBuilt)
                     .hint("end the profile on the axis with a straight line square to it"));
             }
         }

@@ -37,7 +37,7 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
     match (first, why) {
         (Err(e), _) => Err(cusps(b, edges, kind, size, feature).unwrap_or(e)),
         (Ok(_), w) => {
-            let w = w.unwrap_or_default();
+            let w = w.unwrap_or(Wrong { text: String::new(), kind: crate::FaultKind::NotBuilt, at: None, face: None });
             let at = corner.map(|(v, _)| b.vertices[v.ix()].point).or_else(|| busiest_corner(b, edges).map(|v| b.vertices[v.ix()].point));
             let mut e = match at {
                 Some(p) => KernelError::new(format!(
@@ -45,9 +45,21 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
                     show(p),
                     k = kind.name(),
                     n = corner.map(|c| c.1).or_else(|| busiest_corner(b, edges).map(|v| at_vertex(b, edges, v).len())).unwrap_or(0),
-                )),
+                )).place(p),
                 None => KernelError::new(format!("the {} would {w}: it is not built yet for these edges", kind.name())),
             };
+            e = e.at_stage(crate::FaultOp::of_blend(kind), crate::Stage::JunctionCheck, w.kind).consequence(w.text.clone());
+            if e.fault.at.is_none()
+                && let Some(p) = w.at
+            {
+                e = e.place(p);
+            }
+            if let Some(f) = w.face.clone() {
+                e = e.entity(f);
+            }
+            if let Some((_, n)) = corner {
+                e = e.num("edges at corner", n as f64);
+            }
             // Without the edges at that corner, does it build?
             let v = corner.map(|c| c.0).or_else(|| busiest_corner(b, edges));
             if let Some(v) = v {
@@ -78,8 +90,26 @@ pub(crate) fn guarded(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, f
     }
 }
 
+/// Why a result cannot be a blend of the body it was made from: in words (finishing "the
+/// result there would …"), as a kind, and where.
+pub(crate) struct Wrong {
+    pub text: String,
+    pub kind: crate::FaultKind,
+    pub at: Option<Vec3>,
+    /// The face that shows it (a tool's side face left in the result).
+    pub face: Option<crate::Entity>,
+}
+
+impl std::fmt::Display for Wrong {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
 /// Why `after` cannot be a blend of `before`, if it cannot.
-pub(crate) fn wrong(before: &Body, after: &Body) -> Option<String> {
+pub(crate) fn wrong(before: &Body, after: &Body) -> Option<Wrong> {
+    use crate::FaultKind as K;
+    let w = |text: String, kind: K, at: Option<Vec3>| Some(Wrong { text, kind, at, face: None });
     if let (Some((lo, hi)), Some((alo, ahi))) = (before.bounds(), after.bounds()) {
         let past = (lo - alo).max(ahi - hi);
         let tol = 1e-6 * (1.0 + (hi - lo).length());
@@ -87,22 +117,23 @@ pub(crate) fn wrong(before: &Body, after: &Body) -> Option<String> {
             // The corner of the result farthest outside, as the place to look.
             let out = |p: Vec3| (lo - p).max(p - hi).max(Vec3::ZERO).length();
             let at = after.vertices.iter().map(|v| v.point).max_by(|a, c| out(*a).total_cmp(&out(*c))).filter(|p| out(*p) > tol).unwrap_or(if (lo - alo).max(Vec3::ZERO).length() > (ahi - hi).max(Vec3::ZERO).length() { alo } else { ahi });
-            return Some(format!("reach outside the part (to {})", show(at)));
+            return w(format!("reach outside the part (to {})", show(at)), K::ReachesOutside, Some(at));
         }
     }
     // A blend tool's own side faces lie on the faces it rounds and vanish into them; one
     // left in the result is a step or sliver where the tool reached past them.
     if let Some(f) = after.faces.iter().position(|f| f.tag.role.starts_with("tool") && !before.faces.iter().any(|g| g.tag == f.tag)) {
         let (_, c) = crate::mass::face_area_centroid(after, crate::topo::FaceId(f as u32));
-        return Some(format!("leave a step where a round's edge stops short (near {})", show(c)));
+        let face = crate::fault::face_entity(after, crate::topo::FaceId(f as u32), "tool face");
+        return Some(Wrong { text: format!("leave a step where a round's edge stops short (near {})", show(c)), kind: K::ToolStep, at: Some(c), face: Some(face) });
     }
     if after.shells.len() != before.shells.len() {
-        return Some(format!("come apart into {} pieces or hollows (from {})", after.shells.len(), before.shells.len()));
+        return w(format!("come apart into {} pieces or hollows (from {})", after.shells.len(), before.shells.len()), K::ComesApart, None);
     }
     let (gb, ga) = (check(before).genus, check(after).genus);
     match (gb, ga) {
-        (Some(gb), Some(ga)) if ga > gb => Some(format!("have {} holes or loops through it (from {gb})", ga)),
-        (Some(_), None) => Some("not be a closed solid".into()),
+        (Some(gb), Some(ga)) if ga > gb => w(format!("have {} holes or loops through it (from {gb})", ga), K::NewHoles, None),
+        (Some(_), None) => w("not be a closed solid".into(), K::NotClosed, None),
         _ => None,
     }
 }
@@ -122,7 +153,11 @@ fn cusps(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str)
         cusp.len(),
         names.join(" and "),
         show(at)
-    ));
+    ))
+    .at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendSize, crate::FaultKind::Cusp)
+    .edge(b, first, "cusp")
+    .num("cusps", cusp.len() as f64)
+    .place(at);
     let rest: Vec<EdgeId> = edges.iter().copied().filter(|e| !cusp.contains(e)).collect();
     let builds = !rest.is_empty() && guarded(b, &rest, kind, size, feature).is_ok();
     Some(if builds {

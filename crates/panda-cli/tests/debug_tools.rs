@@ -51,10 +51,12 @@ fn explain_gives_the_kernel_call_its_operands_and_a_test_that_fails_the_same() {
         "explain tray.r in ",
         "error[E0520] tray.r: the result would have zero thickness",
         ">> r ",
-        "== kernel: blend_sized failed (its message is the error's)",
+        "== kernel: blend_sized failed (its record is the error's)",
+        "= kernel: fillet, junction-check (zero-thickness): body.top (plane)",
+        "signature: fillet/junction-check/zero-thickness[edge:line,face:plane]",
         "call: blend_sized(&b, &[EdgeId(",
         "BlendKind::Fillet, Size::constant(1.5), \"r\")",
-        "failure point: (0, -9, 10) (from the message)",
+        "failure point: (0, -9, 10) (from the kernel's record)",
         "== operand b: 30 x 20 x 10 mm",
         "body.top",
         "replay from the dumps: fails the same way",
@@ -66,6 +68,10 @@ fn explain_gives_the_kernel_call_its_operands_and_a_test_that_fails_the_same() {
     let brep = std::fs::read_to_string(out.join("tray_r-b.brep")).unwrap();
     assert!(brep.starts_with("panda-brep 1\nsurfaces "), "{}", &brep[..40]);
     assert!(std::fs::read_to_string(out.join("repro_test.rs")).unwrap().contains("dump::load"));
+    // The failure snapshot, with the kernel's record as data.
+    let json = std::fs::read_to_string(out.join("fixture/failure.json")).unwrap();
+    assert!(json.contains("\"stage\": \"junction-check\"") && json.contains("\"tag\": \"body.top\""), "{json}");
+    assert!(std::fs::read_to_string(out.join("fixture/call.txt")).unwrap().starts_with("blend_sized Fillet \"r\""));
     for png in ["overview.png", "close.png"] {
         assert!(std::fs::metadata(out.join(png)).unwrap().len() > 1000, "{png}");
     }
@@ -89,8 +95,18 @@ fn reduce_keeps_the_refusal_and_drops_the_rest() {
     let f = d.join("wall.panda");
     std::fs::write(&f, WALL).unwrap();
     let small = d.join("small.panda");
-    let (code, text) = run(&["reduce", s(&f), "--keep", "E0520", "-o", s(&small), "--time", "120s", "--jobs", "2"]);
+    let emit = d.join("repro");
+    let (code, text) = run(&["reduce", s(&f), "--keep", "E0520", "-o", s(&small), "--emit", s(&emit), "--time", "120s", "--jobs", "2"]);
     assert_eq!(code, 0, "{text}");
+    // The same kernel failure, not just the same code, and its reproduction.
+    assert!(text.contains("same failure: E0520 fillet/junction-check/zero-thickness[edge:line,face:plane]"), "{text}");
+    for f in ["repro.panda", "b.brep", "call.txt", "failure.json", "regression.rs"] {
+        assert!(emit.join(f).exists(), "{f} not written:\n{text}");
+    }
+    let test = std::fs::read_to_string(emit.join("regression.rs")).unwrap();
+    assert!(test.contains("fillet/junction-check/zero-thickness"), "{test}");
+    // The test reads the promoted fixture (kept in git), not this scratch folder.
+    assert!(test.contains("tests/fixtures/") && !test.contains(&format!("{:?}", s(&emit))), "{test}");
     assert!(text.starts_with(&format!("reduced {}: ", s(&f))), "{text}");
     assert!(text.contains("still: refused:E0520: E0520 tray.r: the result would have zero thickness"), "{text}");
     let out = std::fs::read_to_string(&small).unwrap();

@@ -1,0 +1,1 @@
+refuses union/build-subfaces/rebuild-face[edge:line,face:spline]

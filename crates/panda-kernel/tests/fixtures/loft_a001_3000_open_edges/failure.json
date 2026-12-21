@@ -1,0 +1,13 @@
+{
+  "signature": "intersect/validate/invalid-body[edge:spline]",
+  "op": "intersect",
+  "stage": "validate",
+  "kind": "invalid-body",
+  "within": [],
+  "entities": [{"role": "open", "edge": 2, "surface": "spline"}],
+  "numbers": {"open edges": 8.0},
+  "consequence": "8 edges without two faces",
+  "at": [9.326188298645379, -7.506809694286268, 13.65237810997702],
+  "hint": null,
+  "message": "boolean produced an invalid body: edge 2 is used by 1 coedges (a closed solid needs 2); edge 3 is used by 1 coedges (a closed solid needs 2); edge 8 is used by 1 coedges (a closed solid needs 2); edge 9 is used by 1 coedges (a closed solid needs 2); edge 10 is used by 1 coedges (a closed solid needs 2); edge 11 is used by 1 coedges (a closed solid needs 2); edge 12 is used by 1 coedges (a closed solid needs 2); edge 13 is used by 1 coedges (a closed solid needs 2); Euler–Poincaré fails: V=10 E=14 F=5 L=5 S=1 near Vec3 { x: 9.326188298645379, y: -7.506809694286268, z: 13.65237810997702 }"
+}

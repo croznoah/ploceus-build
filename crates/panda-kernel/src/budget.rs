@@ -45,7 +45,10 @@ impl Stop {
             span(self.elapsed),
             span(self.limit),
             self.stage
-        ))
+        )).stage(crate::Stage::Budget).kind(crate::FaultKind::Budget)
+        .num("elapsed s", self.elapsed.as_secs_f64())
+        .num("budget s", self.limit.as_secs_f64())
+        .consequence(format!("stopped while {}", self.stage))
         .hint("simplify what this line works on (fewer edges or copies, a larger size where faces nearly touch), split it into several lines, or raise the budget with PANDA_FEATURE_BUDGET_S")
     }
 }
