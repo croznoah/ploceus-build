@@ -771,6 +771,20 @@ pub fn run(args: &[String]) -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
+    // Every other argument is an option this command takes (or its value): said, not ignored.
+    let (valued, plain) = (["--keep", "-o", "--out", "--time", "--jobs", "--cap"], ["--loose"]);
+    let mut k = 1;
+    while k < args.len() {
+        let a = args[k].as_str();
+        if valued.contains(&a) {
+            k += 2;
+        } else if plain.contains(&a) {
+            k += 1;
+        } else {
+            eprintln!("`{a}` is not an option here\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    }
     let Some(keep) = flag("--keep") else {
         eprintln!("--keep is needed: what the smaller design must still show (a code like E0520, panic, invalid, timeout, or a regular expression on the digest)\n{USAGE}");
         return ExitCode::from(2);

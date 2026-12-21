@@ -29,6 +29,20 @@ pub fn run(args: &[String]) -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
+    // Every other argument is an option this command takes (or its value): said, not ignored.
+    let (valued, plain) = (["--feature", "--out", "--radius"], ["--no-render"]);
+    let mut k = 1;
+    while k < args.len() {
+        let a = args[k].as_str();
+        if valued.contains(&a) {
+            k += 2;
+        } else if plain.contains(&a) {
+            k += 1;
+        } else {
+            eprintln!("`{a}` is not an option here\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    }
     let src = match std::fs::read_to_string(&path) {
         Ok(s) => s,
         Err(e) => {

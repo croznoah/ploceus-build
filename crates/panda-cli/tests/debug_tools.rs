@@ -112,6 +112,12 @@ fn reduce_keeps_the_refusal_and_drops_the_rest() {
     let (code, text) = run(&["reduce", s(&ok)]);
     assert_eq!(code, 2, "{text}");
     assert!(text.contains("--keep is needed"), "{text}");
+    let (code, text) = run(&["reduce", s(&ok), "--keep", "E0520", "--tme", "5s"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.starts_with("`--tme` is not an option here"), "{text}");
+    let (code, text) = run(&["explain", s(&ok), "--featur", "a.b"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.starts_with("`--featur` is not an option here"), "{text}");
     let _ = std::fs::remove_dir_all(&d);
 }
 
