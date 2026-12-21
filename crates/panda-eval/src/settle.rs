@@ -28,6 +28,23 @@ const MAX_HELD: usize = 4;
 /// A held part that moves this far (mm) has come loose.
 const LOOSE: f64 = 10.0;
 
+/// Sloped snap hooks against what pulls a held part off, by virtual work over its first
+/// millimetre of coming loose (N·mm): the work its weight and what it carries do, the work the
+/// loads written on it do, and the work the hooks take before they pull off.
+struct Tally {
+    base: f64,
+    user: f64,
+    cap: f64,
+    /// How far, all told, the hooks are pulled along their arms (mm).
+    pulled: f64,
+}
+
+impl Tally {
+    fn drive(&self) -> f64 {
+        self.base + self.user
+    }
+}
+
 /// Distinct parts among the owners of some contacts, in order: "`tray`, `tower`".
 fn parts_of(o: &Outcome, owners: impl Iterator<Item = usize>) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
@@ -360,6 +377,18 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
             End::Overlaps => {}
         }
     }
+    // Parts on a wall or ceiling not modelled: held by a `fixed` face that does not face down,
+    // or by level screws into nothing. A made part touching one hangs on it (a bin on a wall
+    // plate's pegs), even where it reaches lower than the plate.
+    let hung: Vec<bool> = (0..n)
+        .map(|k| {
+            let pk = &ev.parts[k];
+            let fixed_side = model.loads.iter().any(|c| c.supports.iter().any(|s| s.part == pk.name && s.faces.normal.length() > 0.5 && s.faces.normal.z > -0.5));
+            // Screws into nothing (`screwed` pairs a part with itself for those).
+            let wall_screws = screwed.iter().any(|(a, b)| *a == pk.name && *b == pk.name) && pk.screws.iter().any(|(_, _, _, frames)| frames.iter().any(|f| f.z.z.abs() < 0.5));
+            fixed_side || wall_screws
+        })
+        .collect();
     let held: Vec<usize> = (0..n)
         .filter(|&i| {
             let pm = &ev.parts[i];
@@ -368,10 +397,19 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 return false;
             }
             let others: Vec<usize> = (0..n).filter(|&k| !floating.contains(&k) && touching(i, k)).collect();
-            others.iter().any(|&k| boxes[k].is_some_and(|bk| bk.0.z < bi.0.z - 0.1)) || (!others.is_empty() && !stands(i))
+            // Hung on a part on a wall: held by it, unless both stand on the same floor.
+            let on_wall = !hung[i] && others.iter().any(|&k| hung[k] && boxes[k].is_some_and(|bk| !(bi.0.z <= scene.0.z + 0.5 && bk.0.z <= scene.0.z + 0.5 && stands(i))));
+            on_wall || others.iter().any(|&k| boxes[k].is_some_and(|bk| bk.0.z < bi.0.z - 0.1)) || (!others.is_empty() && !stands(i))
         })
         .collect();
+    // Held parts past the cap: not let go, said in the build's "not checked".
+    let unfollowed: Vec<String> = held.iter().skip(MAX_HELD).map(|&i| format!("`{}`", ev.parts[i].name)).collect();
+    if !unfollowed.is_empty() {
+        model.notes.push(crate::Note::new("N0640", format!("let go: only the first {MAX_HELD} parts held up by others are let go each build; not checked whether {} stay on (check one with `check moves(part, load: …)`)", list(&unfollowed, 4))));
+    }
     let mut facts: Vec<(usize, String)> = Vec::new();
+    // (part, load case) let go with that case's loads.
+    let mut judged: Vec<(String, String)> = Vec::new();
     for &i in held.iter().take(MAX_HELD) {
         let bi = boxes[i].unwrap();
         // Reference parts resting on it alone (touching it, on top of it, with nothing else
@@ -406,9 +444,43 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
             })
             .collect();
         let pm = &ev.parts[i];
-        let (Some(_), Some(mp), Some((mass, _))) = (pm.body.as_ref(), pm.mass_props(), crate::material::mass_of(pm)) else { continue };
+        let (Some(body_i), Some(mp), Some((mass, _))) = (pm.body.as_ref(), pm.mass_props(), crate::material::mass_of(pm)) else { continue };
         let near = |k: usize| boxes[k].is_some_and(|bk| (0..3).all(|a| bk.0[a] <= bi.1[a] + LOOSE + 1.0 && bk.1[a] >= bi.0[a] - LOOSE - 1.0));
-        let fixed: Vec<Fixed> = (0..n).filter(|&k| k != i && !carried.contains(&k) && !floating.contains(&k) && near(k)).filter_map(|k| Some(Fixed { name: &ev.parts[k].name, body: ev.parts[k].body.as_ref()?, mesh: meshes[k].as_ref() })).collect();
+        // Other parts hanging on the same wall part hang on their own: not held still for it.
+        let mut sibling = |k: usize| held.contains(&k) && !hung[k] && (0..n).any(|w| hung[w] && touching(i, w) && touching(k, w));
+        let fixed_ix: Vec<usize> = (0..n).filter(|&k| k != i && !carried.contains(&k) && !floating.contains(&k) && near(k) && ev.parts[k].body.is_some() && !sibling(k)).collect();
+        // Snap hooks with a sloped holding face, latched between it and a part it hangs on (on
+        // either): rigid in the geometry they would hold anything, but they pull off at a few
+        // newtons. Taken out of the geometry and counted by their pull-off force.
+        let mut holds: Vec<(crate::snaps::Holding, bool)> = Vec::new();
+        for &k in &fixed_ix {
+            let kb = ev.parts[k].body.as_ref().unwrap();
+            holds.extend(crate::snaps::sloped_holds(ev, model, k, body_i).into_iter().map(|h| (h, false)));
+            for h in crate::snaps::sloped_holds(ev, model, i, kb) {
+                if !holds.iter().any(|(g, _)| g.name == h.name) {
+                    holds.push((h, true));
+                }
+            }
+        }
+        let strip = |k: usize, feats: &[&str]| -> Option<Mesh> {
+            if feats.is_empty() {
+                return None;
+            }
+            let b = ev.parts[k].body.as_ref()?;
+            let m = meshes[k].clone().unwrap_or_else(|| crate::rigid::mesh_of(b));
+            let keep: Vec<usize> = (0..m.triangles.len()).filter(|&t| !feats.contains(&b.faces[m.tri_face[t].ix()].tag.feature.as_str())).collect();
+            Some(Mesh { positions: m.positions.clone(), triangles: keep.iter().map(|&t| m.triangles[t]).collect(), tri_face: keep.iter().map(|&t| m.tri_face[t]).collect() })
+        };
+        let stripped: Vec<Option<Mesh>> = fixed_ix
+            .iter()
+            .map(|&k| {
+                let f: Vec<&str> = holds.iter().filter(|(h, own)| !own && h.part == k).map(|(h, _)| h.feature.as_str()).collect();
+                strip(k, &f)
+            })
+            .collect();
+        let fixed: Vec<Fixed> = fixed_ix.iter().zip(&stripped).map(|(&k, s)| Fixed { name: &ev.parts[k].name, body: ev.parts[k].body.as_ref().unwrap(), mesh: s.as_ref().or(meshes[k].as_ref()) }).collect();
+        let own: Vec<&str> = holds.iter().filter(|(_, own)| *own).map(|(h, _)| h.feature.as_str()).collect();
+        let mesh_i = strip(i, &own).unwrap_or_else(|| meshes[i].clone().unwrap());
         let mut loads = Vec::new();
         let mut load_mass = 0.0;
         for &j in &carried {
@@ -418,34 +490,114 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 load_mass += g;
             }
         }
+        // The loads written on it (`load …`), by case: let go with those too.
+        let cases: Vec<(String, Vec<(Vec3, Vec3)>, String)> = model
+            .loads
+            .iter()
+            .filter_map(|c| {
+                let ls: Vec<&crate::loads::Load> = c.loads.iter().filter(|l| l.part == pm.name && l.kind != crate::loads::LoadKind::Torque).collect();
+                let text: Vec<String> = ls.iter().map(|l| format!("{} N {} on `{}`", r1(l.resultant().length()), crate::checks::heading(l.resultant()), l.what)).collect();
+                (!ls.is_empty()).then(|| (c.name.clone(), ls.iter().map(|l| (l.resultant(), l.point)).collect(), list(&text, 2)))
+            })
+            .take(2)
+            .collect();
         let pad = v3(LOOSE + 2.0, LOOSE + 2.0, LOOSE + 2.0);
-        let o = release_mesh(meshes[i].clone().unwrap(), mass, mp.centroid, &fixed, &Motion { friction: FRICTION, loads, limit: LOOSE, within: Some((bi.0 - pad, bi.1 + pad)) });
-        count += usize::from(o.end != End::Overlaps);
+        let motion = |extra: &[(Vec3, Vec3)], limit: f64| Motion { friction: FRICTION, loads: loads.iter().chain(extra).copied().collect(), limit, within: Some((bi.0 - pad, bi.1 + pad)) };
+        // Let go (with `extra` loads on top of its weight and what it carries); where it comes
+        // loose without the sloped hooks, whether they hold it: by virtual work over its first
+        // millimetre of coming loose, the work its loads do against the work the hooks take
+        // before they pull off.
+        let judge = |extra: &[(Vec3, Vec3)], count: &mut usize| -> (Outcome, Option<Tally>) {
+            let o = release_mesh(mesh_i.clone(), mass, mp.centroid, &fixed, &motion(extra, LOOSE));
+            *count += usize::from(o.end != End::Overlaps);
+            if holds.is_empty() || matches!(o.end, End::Held | End::Wedged | End::Overlaps) {
+                return (o, None);
+            }
+            let probe = release_mesh(mesh_i.clone(), mass, mp.centroid, &fixed, &motion(extra, 1.0));
+            let d = |p: Vec3| probe.placed.to_world(p) - p;
+            let weight = v3(0.0, 0.0, -mass / 1000.0 * panda_lang::units::G);
+            let base = weight.dot(d(mp.centroid)) + loads.iter().map(|(f, p)| f.dot(d(*p))).sum::<f64>();
+            let user = extra.iter().map(|(f, p)| f.dot(d(*p))).sum::<f64>();
+            let s: Vec<f64> = holds.iter().map(|(h, own)| if *own { -d(h.at).dot(h.pull) } else { d(h.at).dot(h.pull) }.max(0.0)).collect();
+            let cap = holds.iter().zip(&s).map(|((h, _), s)| h.force * s).sum();
+            (o, Some(Tally { base, user, cap, pulled: s.iter().sum() }))
+        };
         let names: Vec<String> = carried.iter().map(|&j| format!("`{}`", ev.parts[j].name)).collect();
         let kg = |g: f64| if g >= 1000.0 { format!("{} kg", r1(g / 1000.0)) } else { format!("{} g", trim(g.round())) };
         let with = if names.is_empty() { String::new() } else { format!(" with {} ({}) on it", list(&names, 3), kg(load_mass)) };
+        let hook_names: Vec<String> = holds.iter().map(|(h, _)| format!("`{}`", h.name)).collect();
+        let hooks_say = |t: &Tally, extra: &[(Vec3, Vec3)]| -> String {
+            let give = holds.iter().map(|(h, _)| h.force).fold(f64::INFINITY, f64::min);
+            let release = holds.iter().map(|(h, _)| h.release).fold(0.0, f64::max);
+            if t.pulled < 1e-6 {
+                return format!("; its snap hooks {} ({} deg holding faces) do not stop this: it comes away without pulling on them", list(&hook_names, 3), trim(release));
+            }
+            let mut out = format!("; its snap hooks {} ({} deg holding faces) pull off at {} N each, and holding it takes {} N each", list(&hook_names, 3), trim(release), r1(give), r1(t.drive() / t.pulled));
+            let total: Vec3 = extra.iter().fold(Vec3::ZERO, |a, (f, _)| a + *f);
+            if t.user > 1e-9 && total.length() > 1e-9 {
+                let k = ((t.cap - t.base) / t.user).max(0.0);
+                let newtons = k * total.length();
+                out += &format!(": the load it holds there is about {} N ({})", r1(newtons), kg(newtons / panda_lang::units::G * 1000.0));
+            }
+            out
+        };
+        let mut runs: Vec<(Option<&(String, Vec<(Vec3, Vec3)>, String)>, Outcome, Option<Tally>)> = Vec::new();
+        for case in std::iter::once(None).chain(cases.iter().map(Some)) {
+            let extra: &[(Vec3, Vec3)] = case.map_or(&[], |c| c.1.as_slice());
+            let (o, t) = judge(extra, &mut count);
+            if let Some(c) = case
+                && o.end != End::Overlaps
+            {
+                judged.push((pm.name.clone(), c.0.clone()));
+            }
+            let hooked = t.as_ref().is_some_and(|t| t.pulled > 1e-6 && t.cap >= t.drive());
+            let loose = matches!(o.end, End::FellOut | End::TooFar | End::Steps) && !hooked;
+            runs.push((case, o, t));
+            if loose {
+                break;
+            }
+        }
+        let user_text = |c: &(String, Vec<(Vec3, Vec3)>, String)| format!(" and the loads of case `{}` ({})", c.0, c.2);
+        let (case, o, t) = runs.last().unwrap();
+        let extra: &[(Vec3, Vec3)] = case.map_or(&[], |c| c.1.as_slice());
+        let hooked = t.as_ref().is_some_and(|t| t.pulled > 1e-6 && t.cap >= t.drive());
         match o.end {
-            End::Held | End::Wedged => {
-                let holders = parts_of(&o, o.rests.iter().flat_map(|p| p.owners.iter().copied()));
-                // Said where it says something: mounted on something not made here, or carrying it.
+            _ if hooked || matches!(o.end, End::Held | End::Wedged) => {
+                let mut holders = parts_of(o, o.rests.iter().flat_map(|p| p.owners.iter().copied()));
+                // Said where it says something: mounted on something not made here, carrying
+                // it, held by sloped hooks, or under loads written on it.
                 let on_ref = o.rests.iter().flat_map(|p| p.owners.iter()).any(|&w| ev.parts.iter().any(|q| q.reference && q.name == o.owners[w].part));
-                if on_ref || !carried.is_empty() {
-                    let settles = if o.moved < 0.05 { String::new() } else { format!(", settling {} mm", trim((o.moved * 100.0).round() / 100.0)) };
-                    facts.push((i, format!("stays on {}{with} as modelled{settles}", list(&holders, 3))));
+                let loaded = if cases.is_empty() { String::new() } else { format!(" and under the loads of case{} {}", if cases.len() == 1 { "" } else { "s" }, list(&cases.iter().map(|c| format!("`{}`", c.0)).collect::<Vec<_>>(), 2)) };
+                let by_hooks = match t.as_ref().filter(|_| hooked) {
+                    Some(t) => {
+                        for (h, _) in &holds {
+                            let p = format!("`{}`", ev.parts[h.part].name);
+                            if h.part != i && !holders.contains(&p) {
+                                holders.push(p);
+                            }
+                        }
+                        format!(", held by its snap hooks {} (it needs {} N of each, they pull off at {} N)", list(&hook_names, 3), r1(t.drive() / t.pulled), r1(holds.iter().map(|(h, _)| h.force).fold(f64::INFINITY, f64::min)))
+                    }
+                    None => String::new(),
+                };
+                if on_ref || !carried.is_empty() || hooked || !cases.is_empty() {
+                    let settles = if o.moved < 0.05 || hooked { String::new() } else { format!(", settling {} mm", trim((o.moved * 100.0).round() / 100.0)) };
+                    facts.push((i, format!("stays on {}{with} as modelled{loaded}{settles}{by_hooks}", list(&holders, 3))));
                 }
             }
-            End::FellOut | End::TooFar | End::Steps => {
-                let from = parts_of(&o, o.path.iter().copied());
+            End::Held | End::Wedged | End::FellOut | End::TooFar | End::Steps => {
+                let from = parts_of(o, o.path.iter().copied());
                 let from = if from.is_empty() { String::new() } else { format!(" from {}", list(&from, 3)) };
                 let deg = o.turned.to_degrees();
                 let what = match &o.pivot {
-                    Some(p) if deg >= 3.0 => format!("it turns {} deg about {} near {}", r1(deg), list(&owners_of(&o, p.owners.iter().copied()), 2), pt(p.at)),
+                    Some(p) if deg >= 3.0 => format!("it turns {} deg about {} near {}", r1(deg), list(&owners_of(o, p.owners.iter().copied()), 2), pt(p.at)),
                     _ => match o.path.first() {
                         Some(&w) => format!("it slides {} along {}", crate::checks::heading(o.shift), owner_name(&o.owners[w])),
                         None => "nothing holds it".into(),
                     },
                 };
-                let weight = if carried.is_empty() { "its own weight" } else { "its weight and theirs" };
+                let weight = format!("{}{}", if carried.is_empty() { "its own weight" } else { "its weight and theirs" }, case.map_or(String::new(), user_text));
+                let hooks = t.as_ref().map_or(String::new(), |t| hooks_say(t, extra));
                 // Straight down past what it touches (a comb on a vertical bundle, a ring on a
                 // post): only something under it can hold it, as nothing grips.
                 let down = !(o.pivot.is_some() && deg >= 3.0) && o.shift.z < -0.7 * o.shift.length();
@@ -454,9 +606,14 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 } else {
                     ""
                 };
+                let sloped = if holds.is_empty() {
+                    ""
+                } else {
+                    "a snap hook with a sloped holding face (`release:` under 90) only keeps a part from drifting off: for weight hanging on it, use `release: 90` (it comes off by pushing the hook back), a hook further from where it turns, or a ledge or lip that carries the weight while the hook only locks it. "
+                };
                 warns.push(
-                    Diag::warning("W0541", format!("`{}` comes loose{from}{with}: under {weight} {what}", pm.name), span_of(&pm.name))
-                        .fix(format!("{grip}hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; `check moves(part, load: …)` gives how far it goes")),
+                    Diag::warning("W0541", format!("`{}` comes loose{from}{with}: under {weight} {what}{hooks}", pm.name), span_of(&pm.name))
+                        .fix(format!("{grip}{sloped}hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; `check moves(part, load: …)` gives how far it goes")),
                 );
             }
             End::Overlaps => {}
@@ -465,6 +622,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     for (i, f) in facts {
         ev.parts[i].settles = Some(f);
     }
+    ev.held_loads = judged;
     ev.diags.extend(warns);
     model.notes.extend(crate::Note::all("N0303", moved_notes));
     count

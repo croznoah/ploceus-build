@@ -254,7 +254,9 @@ pub fn summarise(text: &str, opts: &DigestOpts) -> String {
         }
     }
     let mut o = String::new();
-    for b in &bs {
+    // The `end:` line stays last.
+    let end = bs.last().filter(|b| b.lines.len() == 1 && b.lines[0].starts_with("end: ")).map(|b| b.lines[0].clone());
+    for b in &bs[..bs.len() - usize::from(end.is_some())] {
         for l in b.short.as_ref().unwrap_or(&b.lines) {
             o += l;
             o.push('\n');
@@ -267,6 +269,10 @@ pub fn summarise(text: &str, opts: &DigestOpts) -> String {
             opts.budget,
             did.join(", ")
         );
+    }
+    if let Some(e) = end {
+        o += &e;
+        o.push('\n');
     }
     o
 }

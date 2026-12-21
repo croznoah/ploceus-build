@@ -1,6 +1,7 @@
 loaded_bracket: Wall bracket for a 2 kg planter, in three widths, with its loads for the simulations
 built in N ms, 1 part, 0 errors, 1 warning; 4 checks pass
 variants: `long` 1 check FAILED (see variants below)
+problems: W0751 bracket (each with its fix under `problems` at the end)
 
 part bracket (PETG): 50 x 65 x 61 mm (x -25..25, y -2.5..62.5, z 0..61), 37,641 mm³, 17 faces, 2 holes or loops through
   plate   box 50x5x60                                          +15,000 mm³  [x -25..25, y -2.5..2.5, z 0..60]
@@ -45,3 +46,4 @@ warning[W0751] bracket: `bracket` lying on its -z side needs support under 1800 
    |  part bracket {
    |       ^^^^^^^
    = fix: print it on its -x side, `part bracket print: -x {` (760 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+end: 0 errors, 1 warning; 4 checks pass; first warning[W0751] bracket; fix: print it on its -x side, `part bracket print: -x {` (760 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make th…; all of them, with fixes, under `problems` above

@@ -32,6 +32,15 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(r.returncode == 0, success, r.stdout + r.stderr)
         return r.stdout + r.stderr
 
+    def test_counts_and_parts_read_from_a_cut_short_build(self):
+        tail = "   = fix: did you mean `b.top`\nend: 1 error, 2 warnings; first error[E0514] base.c; fix: did you mean `b.top`\n"
+        self.assertEqual(wb.extract_counts(tail)[:2], (1, 2))
+        full = "t\nbuilt in 3 ms, 1 part, 0 errors, 0 warnings\n\npart p: 1 x 1 x 1 mm\n  b  box\nend: 0 errors, 0 warnings\n"
+        out, parts = wb.compact_digest(full, None)
+        again, _ = wb.compact_digest(full, parts)
+        self.assertIn("[unchanged]", again)
+        self.assertTrue(again.rstrip().endswith("end: 0 errors, 0 warnings"), again)
+
     def test_exploration(self):
         self.s.path.write_text(BOX)
         self.assertIn("12 x 12 x 24", self.cli("inspect", "design.panda", "--set", "high=24"))

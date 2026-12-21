@@ -14,15 +14,12 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         Some((n, None)) => o += &format!("{n}\n"),
         None => {}
     }
+    let mut counts = format!("{} error{}, {} warning{}", errors, plural(errors), warnings, plural(warnings));
     o += &format!(
-        "built in {:.0} ms, {} part{}, {} error{}, {} warning{}{}\n",
+        "built in {:.0} ms, {} part{}, {counts}{}\n",
         m.elapsed_ms,
         m.parts.len(),
         plural(m.parts.len()),
-        errors,
-        plural(errors),
-        warnings,
-        plural(warnings),
         if m.accepted.is_empty() { String::new() } else { format!(" ({} accepted)", m.accepted.len()) }
     );
     // Whether the design does what its checks ask, in the line read first.
@@ -34,8 +31,10 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         o.pop();
         if failed > 0 {
             o += &format!("; {failed} of {measured} check{} FAILED", plural(measured));
+            counts += &format!("; {failed} of {measured} check{} FAILED", plural(measured));
         } else if measured > unrun {
             o += &format!("; {} check{} pass", measured - unrun, plural(measured - unrun));
+            counts += &format!("; {} check{} pass", measured - unrun, plural(measured - unrun));
         }
         if unrun > 0 {
             o += &format!(", {unrun} not run");
@@ -48,6 +47,19 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
     o += &crate::variant::headline(m);
     if errors > 0 {
         o += &format!("partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error{} first\n", plural(errors));
+    }
+    // Which problems, in the first lines (a build cut short by `head` still names them).
+    if !m.diags.is_empty() {
+        let mut seen: Vec<String> = Vec::new();
+        for d in problems(m) {
+            let s = format!("{} {}", d.code, about(d));
+            if !seen.contains(&s) {
+                seen.push(s.trim_end().to_string());
+            }
+        }
+        let more = if seen.len() > 6 { format!(" and {} more", seen.len() - 6) } else { String::new() };
+        seen.truncate(6);
+        o += &format!("problems: {}{more} (each with its fix under `problems` at the end)\n", seen.join(", "));
     }
     // What the counts do not cover, where it cannot be missed: a hollow made to hold something
     // with nothing modelled in it was never tested.
@@ -154,12 +166,45 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
     o += &crate::variant::digest_lines(m, src);
     if !m.diags.is_empty() {
         o += "\nproblems\n";
-        for d in m.diags.iter().filter(|d| d.severity == Severity::Error).chain(m.diags.iter().filter(|d| d.severity == Severity::Warning)) {
+        for d in problems(m) {
             o += &m.render(d, src, file);
             o += &crate::recover::downstream_line(m, d);
         }
     }
+    o += &end_line(m, &counts);
     o
+}
+
+/// Errors first, then warnings.
+fn problems(m: &Model) -> impl Iterator<Item = &panda_lang::Diag> {
+    m.diags.iter().filter(|d| d.severity == Severity::Error).chain(m.diags.iter().filter(|d| d.severity == Severity::Warning))
+}
+
+/// What a problem is about, short: its feature path, else the first name in its message.
+fn about(d: &panda_lang::Diag) -> String {
+    d.path.clone().or_else(|| d.message.split('`').nth(1).filter(|s| s.len() <= 40 && !s.contains(' ')).map(str::to_string)).unwrap_or_default()
+}
+
+/// The last line: the counts again and the first problem with its fix (a build cut short by
+/// `tail` still says what to do first).
+fn end_line(m: &Model, counts: &str) -> String {
+    let first = match problems(m).next() {
+        Some(d) => {
+            let level = if d.severity == Severity::Error { "error" } else { "warning" };
+            let path = about(d);
+            let msg: String = if path.is_empty() { d.message.chars().take(140).collect() } else { path };
+            let fix = d.fix.as_ref().map_or(String::new(), |f| {
+                let short: String = f.chars().take(160).collect();
+                format!("; fix: {short}{}", if short.len() < f.len() { "…" } else { "" })
+            });
+            format!("; first {level}[{}] {msg}{fix}; all of them, with fixes, under `problems` above", d.code)
+        }
+        None => match m.checks.iter().find(|c| c.pass == Some(false)) {
+            Some(c) => format!("; first FAIL {} (under `checks` above)", c.text),
+            None => String::new(),
+        },
+    };
+    format!("end: {counts}{first}\n")
 }
 
 fn plural(n: usize) -> &'static str {

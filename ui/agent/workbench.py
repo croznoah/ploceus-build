@@ -253,7 +253,7 @@ def _parse_parts(digest):
                 parts[cur] = "\n".join(buf)
             cur, buf = m.group(1), [line]
         elif cur is not None:
-            if re.match(r"^(checks|note:|note\[|warning\[|error\[|untested:|partial:|built in )", line):
+            if re.match(r"^(checks|note:|note\[|warning\[|error\[|untested:|partial:|problems|end: |built in )", line):
                 parts[cur] = "\n".join(buf)
                 cur, buf = None, []
             else:
@@ -283,7 +283,7 @@ def compact_digest(digest, prev_parts):
                 skip = False
             continue
         if in_part is not None:
-            if re.match(r"^(checks|note:|note\[|warning\[|error\[|untested:|partial:|built in )", line):
+            if re.match(r"^(checks|note:|note\[|warning\[|error\[|untested:|partial:|problems|end: |built in )", line):
                 in_part, skip = None, False
             elif skip:
                 continue
@@ -297,6 +297,8 @@ def compact_digest(digest, prev_parts):
 def extract_counts(output):
     """Return (errors, warnings, failed_checks, built_flag) from a panda digest."""
     m = re.search(r"built in [^\n]*?(\d+) errors?, (\d+) warnings?", output)
+    # A build cut short by `tail` still ends with its counts.
+    m = m or re.search(r"^end: (\d+) errors?, (\d+) warnings?", output, re.M)
     if not m:
         return 0, 0, 0, 0
     fails = len(re.findall(r"^\s*FAIL\b", output, re.M))
