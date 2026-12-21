@@ -127,6 +127,61 @@ fn sim(h: &Hook, frame: &Frame, material: Option<&str>, up: Vec3) -> (panda_sim:
     (r, m.name, assumed)
 }
 
+/// A copy of a snap hook that pulls off by hand (a sloped holding face), latched on another
+/// part: it holds that part only up to its pull-off force.
+pub(crate) struct Holding {
+    /// The part it is on.
+    pub part: usize,
+    /// `part.feature[copy]`.
+    pub name: String,
+    /// The feature, whose faces are the hook.
+    pub feature: String,
+    /// The middle of its holding face.
+    pub at: Vec3,
+    /// The way the part it holds moves, against the hook, to come off.
+    pub pull: Vec3,
+    /// Its pull-off force, N.
+    pub force: f64,
+    pub release: f64,
+}
+
+/// The sloped snap hooks of made part `a` latched on `other`.
+pub(crate) fn sloped_holds(ev: &Ev, model: &Model, a: usize, other: &panda_kernel::Body) -> Vec<Holding> {
+    let pm = &ev.parts[a];
+    let mut out = Vec::new();
+    if pm.reference {
+        return out;
+    }
+    for f in pm.features.iter().filter(|f| f.status == crate::Status::Ok) {
+        let Some(h) = Hook::parse(&f.summary) else { continue };
+        if h.release >= 89.999 {
+            continue;
+        }
+        let Some(fi) = pm.feats.iter().find(|x| x.name == f.name) else { continue };
+        let material = pm.material.clone().or_else(|| model.printer.given.contains(&"material").then(|| model.printer.material.clone()));
+        let up = print_up(crate::printer::current().side_of(&pm.name));
+        let n = fi.instances.len();
+        for inst in &fi.instances {
+            let fr = true_frame(pm.body.as_ref(), &inst.frame, &h);
+            if !matches!(latch(&fr, &h, h.hold(), other), Latch::Engaged { .. }) {
+                continue;
+            }
+            let Some(force) = sim(&h, &fr, material.as_deref(), up).0.release_force else { continue };
+            let which = if n > 1 { format!("[{}]", inst.number) } else { String::new() };
+            out.push(Holding {
+                part: a,
+                name: format!("{}.{}{which}", pm.name, f.name),
+                feature: f.name.clone(),
+                at: fr.to_world(v3(h.overlap * 0.5, 0.0, h.l - h.hold() * 0.5)),
+                pull: fr.z,
+                force,
+                release: h.release,
+            });
+        }
+    }
+    out
+}
+
 /// The repeated-use strain allowed along the arm.
 fn repeated(material: &str, up: Vec3, along: Vec3) -> f64 {
     panda_sim::material::lookup(material).map_or(0.0, |m| m.printed(up).strain_repeated_along(along))
@@ -235,27 +290,52 @@ pub(crate) fn check_latched(ev: &Ev, args: &[Arg]) -> Result<(bool, String), Str
     let (Some(first), Some(second)) = (pos.first(), onto) else {
         return Err("`latched` takes the hook and what it holds: `latched(lid.hooks, box)`".into());
     };
-    let (pa, feat) = ev.measure_target(first)?;
+    // `lid.hooks`, or one copy: `lid.hooks[2]`.
+    let (pa, feat, copy) = ev.measure_target_copy(first)?;
     let Some(feat) = feat else {
         let hooks: Vec<String> = pa.features.iter().filter(|f| f.summary.starts_with("snap_hook")).map(|f| format!("`{}.{}`", pa.name, f.name)).collect();
         return Err(if hooks.is_empty() { format!("`latched` takes a snap hook feature, and `{}` has none (`hooks = add snap_hook(w: 8, overlap: 0.8) on … toward …`)", pa.name) } else { format!("name the hook: {}", hooks.join(", ")) });
     };
     let rep = pa.features.iter().find(|f| f.name == feat).ok_or_else(|| format!("`{}` has no feature `{feat}`", pa.name))?;
-    let h = Hook::parse(&rep.summary).ok_or_else(|| format!("`{}.{feat}` is not a snap hook: `latched` checks a `snap_hook`", pa.name))?;
-    let (pb, _) = ev.measure_target(second)?;
-    if pb.name == pa.name {
-        return Err("`latched` takes the hook, then the other part it holds onto".into());
+    if rep.status != crate::Status::Ok {
+        let path = format!("{}.{feat}", pa.name);
+        let code = ev.diags.iter().find(|d| d.severity == panda_lang::Severity::Error && d.path.as_deref() == Some(path.as_str())).map_or("see problems".to_string(), |d| format!("{} under problems", d.code));
+        let why = if matches!(rep.status, crate::Status::Failed) { format!("failed to build ({code})") } else { "was not built".to_string() };
+        return Err(format!("`{path}` {why}, so whether it latches is not checked: fix it first"));
     }
-    let b = pb.body.as_ref().ok_or_else(|| format!("`{}` did not build", pb.name))?;
+    let h = Hook::parse(&rep.summary).ok_or_else(|| format!("`{}.{feat}` is not a snap hook: `latched` checks a `snap_hook`", pa.name))?;
+    // What it holds: a part, or a list of parts (each copy on one of them: a plate's hooks,
+    // each holding its own bin).
+    let others: Vec<&panda_lang::ast::Expr> = match &second.kind {
+        panda_lang::ast::ExprKind::List(items) if !items.is_empty() => items.iter().collect(),
+        _ => vec![second],
+    };
+    let mut pbs: Vec<(&crate::PartModel, &panda_kernel::Body)> = Vec::new();
+    for e in others {
+        let (pb, _) = ev.measure_target(e)?;
+        if pb.name == pa.name {
+            return Err("`latched` takes the hook, then the other part it holds onto".into());
+        }
+        let b = pb.body.as_ref().ok_or_else(|| format!("`{}` did not build", pb.name))?;
+        pbs.push((pb, b));
+    }
     let fi = pa.feats.iter().find(|x| x.name == feat).ok_or_else(|| format!("`{}.{feat}` did not build", pa.name))?;
     let mut bad: Vec<String> = Vec::new();
     let mut good: Vec<(f64, f64)> = Vec::new();
     let mut place: Vec<String> = Vec::new();
+    let mut on: Vec<(u32, String)> = Vec::new();
     let hold = h.hold();
     let n = fi.instances.len();
-    for inst in &fi.instances {
+    for inst in fi.instances.iter().filter(|i| copy.is_none_or(|k| i.number == k)) {
         let fr = true_frame(pa.body.as_ref(), &inst.frame, &h);
-        let r = latch(&fr, &h, hold, b);
+        // Against each part it may hold: the one it latches on, else the nearest miss (sunk
+        // before in the air).
+        let rank = |r: &Latch| match r {
+            Latch::Engaged { .. } => (0, 0.0),
+            Latch::Sunk { .. } => (1, 0.0),
+            Latch::Free { nearest, .. } => (2, nearest.unwrap_or(f64::INFINITY)),
+        };
+        let (pb, b, r) = pbs.iter().map(|(pb, b)| (*pb, *b, latch(&fr, &h, hold, b))).min_by(|x, y| rank(&x.2).partial_cmp(&rank(&y.2)).unwrap_or(std::cmp::Ordering::Equal)).expect("one part at least");
         if !matches!(r, Latch::Engaged { .. }) && place.len() < 4 {
             // A name `pb` does not use yet, so the line can be added as it is.
             let name = |k: usize| {
@@ -268,7 +348,10 @@ pub(crate) fn check_latched(ev: &Ev, args: &[Arg]) -> Result<(bool, String), Str
         }
         let which = if n > 1 { format!(" [{}]", inst.number) } else { String::new() };
         match r {
-            Latch::Engaged { gap, over } => good.push((gap, over)),
+            Latch::Engaged { gap, over } => {
+                good.push((gap, over));
+                on.push((inst.number, pb.name.clone()));
+            }
             Latch::Sunk { at, depth } => bad.push(format!("copy{which} sinks {} mm into `{}` near {}: the catch is inside it, not behind it", r2(depth), pb.name, pt(at))),
             Latch::Free { at, nearest } => bad.push(match nearest {
                 Some(d) => format!("copy{which}: nothing of `{}` is within {} mm of its holding face toward the root at {} (the nearest is {} mm back): the catch is not engaged", pb.name, trim(LATCH_PLAY), pt(at), r2(d)),
@@ -276,15 +359,31 @@ pub(crate) fn check_latched(ev: &Ev, args: &[Arg]) -> Result<(bool, String), Str
             }),
         }
     }
-    let what = format!("`{}.{feat}`{}", pa.name, if n > 1 { format!(" x{n}") } else { String::new() });
+    let names: Vec<String> = pbs.iter().map(|(p, _)| format!("`{}`", p.name)).collect();
+    let target = if names.len() == 1 { names[0].clone() } else { format!("any of {}", names.join(", ")) };
+    let what = match copy {
+        Some(k) => format!("`{}.{feat}[{k}]`", pa.name),
+        None => format!("`{}.{feat}`{}", pa.name, if n > 1 { format!(" x{n}") } else { String::new() }),
+    };
     if !bad.is_empty() {
-        let fix = format!("; the holding face must rest against the far side of a ledge or window edge of `{}`: move the hook (or the ledge) so the ledge sits right behind it, between the catch and the root. Where it catches{}", pb.name, place.join(";"));
-        return Ok((false, format!("{what} is not latched on `{}`: {}{fix}", pb.name, bad.join("; "))));
+        // Copies with nothing to hold (a plate with more hook places than parts on it) are
+        // checked one at a time.
+        let one = if copy.is_none() && n > 1 && !good.is_empty() { format!("; to check only the copies that hold something, name them: `latched({}.{feat}[{}], {})`", pa.name, on[0].0, on[0].1) } else { String::new() };
+        let fix = format!("; the holding face must rest against the far side of a ledge or window edge of {target}: move the hook (or the ledge) so the ledge sits right behind it, between the catch and the root. Where it catches{}{one}", place.join(";"));
+        return Ok((false, format!("{what} is not latched on {target}: {}{fix}", bad.join("; "))));
     }
     let gap = good.iter().map(|g| g.0).fold(0.0, f64::max);
     let over = good.iter().map(|g| g.1).fold(f64::INFINITY, f64::min);
-    let off = if h.release >= 89.999 { format!("it comes off only by pushing the hook back {} mm toward {}", r2(h.overlap), dir_name(-true_frame(pa.body.as_ref(), &fi.instances[0].frame, &h).x)) } else { format!("its {} deg holding face lets it pull off", trim(h.release)) };
-    Ok((true, format!("{what} latched on `{}`: each holding face has `{}` {} behind it, toward the root, over {} mm of its {} mm catch; {off}", pb.name, pb.name, if gap < 0.01 { "right".to_string() } else { format!("{} mm", r2(gap)) }, r2(over), r2(h.overlap))))
+    let first_fr = fi.instances.iter().find(|i| copy.is_none_or(|k| i.number == k)).map(|i| true_frame(pa.body.as_ref(), &i.frame, &h)).unwrap_or_else(|| true_frame(pa.body.as_ref(), &fi.instances[0].frame, &h));
+    let off = if h.release >= 89.999 { format!("it comes off only by pushing the hook back {} mm toward {}", r2(h.overlap), dir_name(-first_fr.x)) } else { format!("its {} deg holding face lets it pull off", trim(h.release)) };
+    let held = if pbs.len() > 1 {
+        let each: Vec<String> = on.iter().map(|(k, p)| format!("[{k}] on `{p}`")).collect();
+        format!("{} ({})", target, each.join(", "))
+    } else {
+        target.clone()
+    };
+    let behind = if pbs.len() > 1 { "the part it holds".to_string() } else { target.clone() };
+    Ok((true, format!("{what} latched on {held}: each holding face has {behind} {} behind it, toward the root, over {} mm of its {} mm catch; {off}", if gap < 0.01 { "right".to_string() } else { format!("{} mm", r2(gap)) }, r2(over), r2(h.overlap))))
 }
 
 enum Latch {

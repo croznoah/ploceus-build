@@ -365,6 +365,10 @@ pub(crate) struct Ev {
     /// Reference parts that go on past the model (`part cables reference endless: y`): the
     /// axis (0, 1, 2) along which they do not end.
     pub endless: HashMap<String, usize>,
+    /// (part, load case): a part held up by another, let go with that case's loads on it.
+    pub held_loads: Vec<(String, String)>,
+    /// Pairs of parts screws join (a part with itself: screws into nothing).
+    pub screwed: Vec<(String, String)>,
 }
 
 pub fn evaluate(src: &str) -> Model {
@@ -423,6 +427,8 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         unit_built: HashMap::new(),
         sim_checks: Vec::new(),
         endless: HashMap::new(),
+        held_loads: Vec::new(),
+        screwed: Vec::new(),
         sim_variant: variant.is_some(),
     };
     let mut model = Model {
@@ -560,7 +566,11 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     ev.diags.extend(looks::unstated(src, model, file));
     model.notes.extend(looks::outline_notes(ev, model));
     model.notes.extend(on_the_table(ev, file));
+    // The loads first: a part held up by another is let go with the loads written on it.
+    let (cases, load_diags) = loads::read(ev, file);
+    model.loads = cases;
     let let_go = settle::settle(ev, file, model, &meshes, &screwed);
+    ev.screwed = screwed.clone();
     let bom = if units.is_empty() {
         hardware::check(ev, file, model)
     } else {
@@ -694,9 +704,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     // The bed, the loads, and which way the faces named in problems point.
     let bed = printer::bed_fit(ev, file, &model.printer);
     ev.diags.extend(bed);
-    let (cases, load_diags) = loads::read(ev, file);
     ev.diags.extend(load_diags);
-    model.loads = cases;
     // Printing: how each part lies, what it needs, its mass; checks that read it, again with
     // the loads (before the simulations fill in the checks that waited for them).
     printing::finish(ev, file, model, &meshes);
