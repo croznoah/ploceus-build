@@ -444,10 +444,19 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                 if ev.held_loads.iter().any(|(q, k)| *q == p && *k == c.name) {
                     model.notes.push(crate::Note::new("N0641", format!("structural: `{p}` case {}: no `fixed` on it, so its strength under the {} N on it is not solved; it hangs on other parts, and whether it stays on under these loads is checked (its part line, or W0541). For its strength, add `fixed {p}.<feature>.<face>` where it bears", c.name, g(n))));
                 } else {
-                    ev.diags.push(
-                        Diag::warning("W0740", format!("`{p}` is loaded in case `{}` ({} N), but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked", c.name, g(n)), l.span)
-                            .fix(format!("add `fixed {p}.<feature>.<face>` where it bears on what holds it (its stress is then solved), and `check moves({p}, load: …)` for whether it stays on")),
-                    );
+                    // What holds it, where the build knows: screws or a joint (the solver does
+                    // not carry a load across either).
+                    let mut by: Vec<String> = ev.screwed.iter().filter_map(|(a, b)| if *a == p && *b != p { Some(b) } else if *b == p && *a != p { Some(a) } else { None }).map(|q| format!("`{q}`")).collect();
+                    by.dedup();
+                    let jointed = model.joints.iter().any(|jt| jt.part == p);
+                    let (held, fix) = if !by.is_empty() {
+                        (format!(" and screwed to {}: the solver does not carry loads across screws and there is no `fixed` on it, so its strength under this load is not checked", by.join(", ")), format!("add `fixed {p}.<feature>.<face>` on the face screwed to {} (its stress is then solved as if the screws held that face rigidly)", by[0]))
+                    } else if jointed {
+                        (" and moves on a joint: the solver does not carry loads across joints and there is no `fixed` on it, so its strength under this load is not checked".to_string(), format!("add `fixed {p}.<feature>.<face>` where the joint carries it (its stress is then solved)"))
+                    } else {
+                        (", but nothing holds it in the model: no `fixed` on it, and the build does not let it go on what it rests or hangs on, so neither its strength nor whether it stays on is checked".to_string(), format!("add `fixed {p}.<feature>.<face>` where it bears on what holds it (its stress is then solved), and `check moves({p}, load: …)` for whether it stays on"))
+                    };
+                    ev.diags.push(Diag::warning("W0740", format!("`{p}` is loaded in case `{}` ({} N){held}", c.name, g(n)), l.span).fix(fix));
                 }
                 continue;
             }

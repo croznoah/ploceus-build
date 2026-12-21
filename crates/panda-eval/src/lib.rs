@@ -366,6 +366,8 @@ pub(crate) struct Ev {
     pub endless: HashMap<String, usize>,
     /// (part, load case): a part held up by another, let go with that case's loads on it.
     pub held_loads: Vec<(String, String)>,
+    /// Pairs of parts screws join (a part with itself: screws into nothing).
+    pub screwed: Vec<(String, String)>,
 }
 
 pub fn evaluate(src: &str) -> Model {
@@ -425,6 +427,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         sim_checks: Vec::new(),
         endless: HashMap::new(),
         held_loads: Vec::new(),
+        screwed: Vec::new(),
         sim_variant: variant.is_some(),
     };
     let mut model = Model {
@@ -566,6 +569,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     let (cases, load_diags) = loads::read(ev, file);
     model.loads = cases;
     let let_go = settle::settle(ev, file, model, &meshes, &screwed);
+    ev.screwed = screwed.clone();
     let bom = if units.is_empty() {
         hardware::check(ev, file, model)
     } else {

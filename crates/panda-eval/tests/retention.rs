@@ -156,3 +156,37 @@ fn the_digest_names_its_problems_first_and_ends_with_the_first_fix() {
     assert_eq!(d.lines().last(), Some("end: 0 errors, 0 warnings; 1 check pass"), "{d}");
     assert!(!d.contains("\nproblems:"), "{d}");
 }
+
+/// A plate on the wall (`fixed` on its back) reaching down to 10 mm, a tray on the desk below
+/// touching its front. The tray stands on its own bottom, the lowest in the design: it is taken
+/// as on the table (said on its part line), not let go off the plate; the `fixed` plate is
+/// never let go.
+#[test]
+fn a_tray_on_the_desk_beside_a_wall_plate_stands_and_a_fixed_part_is_not_let_go() {
+    let src = "part plate material PETG {\n  b = box(x: 80, y: 5, z: 80) at {x: 0, y: 2.5, z: 10}\n}\npart tray material PETG {\n  s = box(x: 60, y: 40, z: 20) at {x: 0, y: -20, z: 0}\n  cav = cut pocket(inset: 2, depth: 18) on s.top\n}\nfixed plate.b.side(+y)\n";
+    let m = evaluate(src);
+    assert!(warning(&m, "W0541").is_none(), "{:?}", msgs(&m));
+    let d = digest(&m, src, "t.panda");
+    assert!(d.contains("taken as standing on a table at z 0") && d.contains("drops straight off `plate`"), "{d}");
+}
+
+/// A loaded arm screwed to a fixed base: the screws hold it, but its strength is not solved,
+/// and the warning says so (not that nothing holds it).
+#[test]
+fn a_load_on_a_part_screwed_to_another_says_the_screws_hold_it() {
+    let src = "part base material PETG {\n  b = box(x: 80, y: 40, z: 6)\n  taps = cut hole(M3 tap printed, depth: 5) on b.top at [{x: -20, y: 0}, {x: 20, y: 0}]\n}\npart arm material PETG {\n  foot = box(x: 60, y: 20, z: 5) at {x: 0, y: 0, z: 6}\n  up = add box(x: 60, y: 5, z: 40) at {x: 0, y: 7.5, z: 11}\n  screws = cut hole(M3 clearance) on foot.top at [{x: -20, y: 0}, {x: 20, y: 0}] through\n}\nhardware M3x10 socket x2 at arm.screws \"arm to base\"\nfixed base.b.bottom\nload 20 N at arm.up.top toward -y\n";
+    let m = evaluate(src);
+    let w = warning(&m, "W0740").unwrap_or_else(|| panic!("{:?}", msgs(&m)));
+    assert!(w.message.contains("and screwed to `base`") && !w.message.contains("nothing holds it"), "{}", w.message);
+    assert!(w.fix.as_deref().is_some_and(|f| f.contains("on the face screwed to `base`")), "{:?}", w.fix);
+}
+
+/// With no `load` written, a part held by sloped hooks says how much more filling them pulls
+/// them off: a bin's contents are the load it was made for.
+#[test]
+fn a_part_held_by_sloped_hooks_says_what_more_pulls_them_off() {
+    let m = evaluate(HOOKED);
+    let d = digest(&m, HOOKED, "h.panda");
+    let line = d.lines().find(|l| l.starts_with("part bin")).unwrap();
+    assert!(line.contains("more in it, at its centre of mass, pulls them off"), "{line}");
+}

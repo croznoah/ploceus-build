@@ -37,6 +37,8 @@ struct Tally {
     cap: f64,
     /// How far, all told, the hooks are pulled along their arms (mm).
     pulled: f64,
+    /// The work its own weight alone does (part of `base`).
+    own: f64,
 }
 
 impl Tally {
@@ -393,7 +395,9 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         .filter(|&i| {
             let pm = &ev.parts[i];
             let Some(bi) = boxes[i] else { return false };
-            if pm.reference || fastened(&pm.name) {
+            // `fixed`, or on a wall itself: held where it is, not let go.
+            let fixed_own = model.loads.iter().any(|c| c.supports.iter().any(|s| s.part == pm.name));
+            if pm.reference || fastened(&pm.name) || hung[i] || fixed_own {
                 return false;
             }
             let others: Vec<usize> = (0..n).filter(|&k| !floating.contains(&k) && touching(i, k)).collect();
@@ -516,11 +520,12 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
             let probe = release_mesh(mesh_i.clone(), mass, mp.centroid, &fixed, &motion(extra, 1.0));
             let d = |p: Vec3| probe.placed.to_world(p) - p;
             let weight = v3(0.0, 0.0, -mass / 1000.0 * panda_lang::units::G);
-            let base = weight.dot(d(mp.centroid)) + loads.iter().map(|(f, p)| f.dot(d(*p))).sum::<f64>();
+            let own = weight.dot(d(mp.centroid));
+            let base = own + loads.iter().map(|(f, p)| f.dot(d(*p))).sum::<f64>();
             let user = extra.iter().map(|(f, p)| f.dot(d(*p))).sum::<f64>();
             let s: Vec<f64> = holds.iter().map(|(h, own)| if *own { -d(h.at).dot(h.pull) } else { d(h.at).dot(h.pull) }.max(0.0)).collect();
             let cap = holds.iter().zip(&s).map(|((h, _), s)| h.force * s).sum();
-            (o, Some(Tally { base, user, cap, pulled: s.iter().sum() }))
+            (o, Some(Tally { base, user, cap, pulled: s.iter().sum(), own }))
         };
         let names: Vec<String> = carried.iter().map(|&j| format!("`{}`", ev.parts[j].name)).collect();
         let kg = |g: f64| if g >= 1000.0 { format!("{} kg", r1(g / 1000.0)) } else { format!("{} g", trim(g.round())) };
@@ -576,7 +581,10 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                                 holders.push(p);
                             }
                         }
-                        format!(", held by its snap hooks {} (it needs {} N of each, they pull off at {} N)", list(&hook_names, 3), r1(t.drive() / t.pulled), r1(holds.iter().map(|(h, _)| h.force).fold(f64::INFINITY, f64::min)))
+                        // What more it holds: weight added at its centre of mass (what it is
+                        // filled with), by the same work.
+                        let more = if t.own > 1e-9 { format!("; about {} more in it, at its centre of mass, pulls them off", kg(mass * (t.cap - t.drive()).max(0.0) / t.own)) } else { String::new() };
+                        format!(", held by its snap hooks {} (it needs {} N of each, they pull off at {} N{more})", list(&hook_names, 3), r1(t.drive() / t.pulled), r1(holds.iter().map(|(h, _)| h.force).fold(f64::INFINITY, f64::min)))
                     }
                     None => String::new(),
                 };
@@ -584,6 +592,12 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                     let settles = if o.moved < 0.05 || hooked { String::new() } else { format!(", settling {} mm", trim((o.moved * 100.0).round() / 100.0)) };
                     facts.push((i, format!("stays on {}{with} as modelled{loaded}{settles}{by_hooks}", list(&holders, 3))));
                 }
+            }
+            // Standing on its own bottom, the lowest thing in the design, and it only drops
+            // straight down, not turning: it stands on the table (a tray on the desk under a wall plate).
+            End::FellOut | End::TooFar | End::Steps if bi.0.z <= scene.0.z + 0.5 && stands(i) && o.turned.to_degrees() < 1.0 && o.shift.z < -0.9 * o.shift.length() => {
+                let from: Vec<String> = (0..n).filter(|&k| hung[k] && touching(i, k)).map(|k| format!("`{}`", ev.parts[k].name)).collect();
+                facts.push((i, format!("taken as standing on a table at z {} (its bottom is the lowest in the design): with nothing under it, it drops straight off {}", trim((bi.0.z * 10.0).round() / 10.0), list(&from, 3))));
             }
             End::Held | End::Wedged | End::FellOut | End::TooFar | End::Steps => {
                 let from = parts_of(o, o.path.iter().copied());

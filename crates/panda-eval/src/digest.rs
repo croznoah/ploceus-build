@@ -52,9 +52,9 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
     if !m.diags.is_empty() {
         let mut seen: Vec<String> = Vec::new();
         for d in problems(m) {
-            let s = format!("{} {}", d.code, about(d));
+            let s = format!("{} {}", d.code, about(d)).trim_end().to_string();
             if !seen.contains(&s) {
-                seen.push(s.trim_end().to_string());
+                seen.push(s);
             }
         }
         let more = if seen.len() > 6 { format!(" and {} more", seen.len() - 6) } else { String::new() };
@@ -192,9 +192,10 @@ fn end_line(m: &Model, counts: &str) -> String {
         Some(d) => {
             let level = if d.severity == Severity::Error { "error" } else { "warning" };
             let path = about(d);
-            let msg: String = if path.is_empty() { d.message.chars().take(140).collect() } else { path };
+            let msg: String = if path.is_empty() { d.message.chars().take(140).map(|c| if c == '\n' { ' ' } else { c }).collect() } else { path };
             let fix = d.fix.as_ref().map_or(String::new(), |f| {
-                let short: String = f.chars().take(160).collect();
+                // One line, so `tail -1` shows all of it.
+                let short: String = f.chars().take(160).map(|c| if c == '\n' { ' ' } else { c }).collect();
                 format!("; fix: {short}{}", if short.len() < f.len() { "…" } else { "" })
             });
             format!("; first {level}[{}] {msg}{fix}; all of them, with fixes, under `problems` above", d.code)
