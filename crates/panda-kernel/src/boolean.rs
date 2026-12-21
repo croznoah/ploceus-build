@@ -1240,7 +1240,11 @@ impl Fuse {
             }
         }
         let singular = |uv: Vec2| surface_singular_at(&f.surf, uv);
-        let faces = trace(pieces, &self.pool, &boundary, &inner, f.sense, &singular).map_err(fail)?;
+        let metric = |uv: Vec2| {
+            let (su, sv) = f.surf.derivs(uv.x, uv.y);
+            su.length().min(sv.length())
+        };
+        let faces = trace(pieces, &self.pool, &boundary, &inner, f.sense, &singular, &metric).map_err(fail)?;
         Ok(faces
             .into_iter()
             .map(|loops| SubFace {
@@ -1480,7 +1484,7 @@ impl Fuse {
                     }
                 }
                 // Senses are relative to each member's own plane frame; re-express on the rep's.
-                trace(pieces, &self.pool, &boundary, &[], sense, &|_| false).map_err(|m| {
+                trace(pieces, &self.pool, &boundary, &[], sense, &|_| false, &|_| 1.0).map_err(|m| {
                     KernelError::new(format!(
                         "could not merge faces of {}: {m}",
                         self.faces[rep_gi].tag
@@ -1534,7 +1538,11 @@ impl Fuse {
                         at.iter().enumerate().all(|(i, a)| at[i + 1..].iter().all(|b| a.0 != b.0 || (a.1 - b.1).length() > 1e-6))
                     })
                 };
-                match boundary.map(|b| trace(pieces, &self.pool, &b, &[], sense, &|uv| surface_singular_at(&rep.surf, uv))) {
+                let metric = |uv: Vec2| {
+                    let (su, sv) = rep.surf.derivs(uv.x, uv.y);
+                    su.length().min(sv.length())
+                };
+                match boundary.map(|b| trace(pieces, &self.pool, &b, &[], sense, &|uv| surface_singular_at(&rep.surf, uv), &metric)) {
                     Some(Ok(faces)) if simple(&faces) => faces,
                     _ => {
                         for &m in &members {
@@ -2470,6 +2478,7 @@ fn trace(
     interior: &[He],
     sense: bool,
     singular: &dyn Fn(Vec2) -> bool,
+    metric: &dyn Fn(Vec2) -> f64,
 ) -> Result<Vec<Vec<Vec<He>>>, String> {
     let sigma = if sense { 1.0 } else { -1.0 };
     let m = |v: Vec2| v2(sigma * v.x, v.y);
@@ -2488,13 +2497,16 @@ fn trace(
     // The nodes of each vertex, in the order made (the first that matches is taken).
     let mut of_vertex: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut node = |vid: usize, uv: Vec2| -> usize {
+        // A tolerant vertex (a ball wider than the resolution) spans that much (u, v) round
+        // it, at most 1e-3 (near a pole the scale vanishes).
+        let reach = if pool.tol[vid] > TOL { (2.0 * pool.tol[vid] / metric(uv).max(1e-12)).clamp(1e-4, 1e-3) } else { 1e-4 };
         let mine = of_vertex.entry(vid).or_default();
         if let Some(&i) = mine
             .iter()
             // One vertex reached along two curves can land a little apart in (u, v) where a
             // curve's parameter is ill-conditioned (a section's turning point); its copies
             // across a seam are a whole period apart.
-            .find(|&&i| (nodes[i].1 - uv).length() < 1e-4)
+            .find(|&&i| (nodes[i].1 - uv).length() < reach)
         {
             return i;
         }
