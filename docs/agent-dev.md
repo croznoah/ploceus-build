@@ -473,6 +473,30 @@ classify`; older commits are read from `panda build`, which cannot see `invalid`
 - `BISECT_STATE` (default `target/bisect`), `BUILD_TIMEOUT` (1800 s), `RUN_TIMEOUT` (300 s),
   `CARGO_BUILD_JOBS` (2). Clean up with `git worktree remove --force target/bisect/worktree`.
 
+## scripts/remote: run heavy work on the second machine
+
+A second machine (an M1 Mac mini, `ssh panda-mac`; about 2x this laptop for compiling) takes
+long runs so this laptop stays responsive for builds and the bench.
+
+```bash
+scripts/remote run -- scripts/check full                 # start, wait (100 s default), print, exit with its code
+scripts/remote run --timeout 900 -- cargo test --profile iter -p panda-kernel
+id=$(scripts/remote start --fetch corpus/out.tsv -- target/iter/panda corpus)   # long run in the background
+scripts/remote wait "$id" --timeout 100                  # 124 = still running (it keeps going); call again
+scripts/remote status                                    # jobs, queue, load, free disk
+```
+
+- It runs your checkout as it is, uncommitted edits included (a snapshot commit made in a
+  throwaway index: your tree and index are not touched), or `--rev REV`.
+- One job at a time (the remote has disk for one build cache); others queue. The cache stays
+  warm, so a job after a small change rebuilds in seconds. Build first inside the command
+  (`cargo build --profile iter -p panda-cli && target/iter/panda corpus`).
+- Never for `panda bench` or `scripts/check bench` (refused): the budgets and the wall-clock test
+  limits were recorded on this laptop. Timing-sensitive tests may differ there; trust a timing
+  failure only when it also fails here.
+- Use it for: `scripts/check full`, whole-crate test runs, `panda corpus`, `panda sweep-all`,
+  `fuzz_nightly` campaigns, metamorphic runs.
+
 ## Tests for these tools
 
 - `scripts/check`, `scripts/warm-worktree`: `python3 scripts/tests/test_dev_tools.py` (about a

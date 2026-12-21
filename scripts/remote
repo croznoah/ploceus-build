@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Run heavy work (full test suites, corpus, fuzz, sweeps) on the second machine, not this one.
+
+    scripts/remote run   [--rev REV] [--timeout S] [--fetch PATH ...] -- CMD...   start, wait, print, exit with CMD's code
+    scripts/remote start [--rev REV] [--fetch PATH ...] -- CMD...                 start in the background, print the job id
+    scripts/remote wait  JOB [--timeout S]     wait for a job (exit 124 on timeout; the job keeps running), print its log tail
+    scripts/remote log   JOB [--all]           a job's log (last 60 lines, or all)
+    scripts/remote status                      jobs, the queue, the remote machine's load and free disk
+    scripts/remote cancel JOB
+
+What runs: the code as it is in this checkout, uncommitted edits included (`git stash create`
+snapshots them without touching your tree), or --rev. It is pushed over ssh to the remote's own
+repository, checked out in one shared work tree there, and CMD runs in that tree. Jobs run one at a
+time (the remote has room for one build cache); others queue. The remote's incremental build cache
+is kept warm between jobs, so a job after a small change rebuilds in seconds.
+
+Do NOT use it for `panda bench` or anything whose limits were recorded on this machine: the bench
+budgets and the wall-clock test limits belong to this laptop. Use it for scripts/check full,
+cargo test, panda corpus, panda sweep-all, fuzz_nightly and other long runs.
+
+--fetch PATH copies a file or directory from the remote work tree back to the same path here when
+the job ends (e.g. --fetch corpus/last-run.tsv). The host is $PANDA_REMOTE (default panda-mac).
+"""
+import os, subprocess, sys, time, shlex, uuid
+
+HOST = os.environ.get("PANDA_REMOTE", "panda-mac")
+BASE = "panda-remote"  # under the remote home
+ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip() or "."
+SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", HOST]
+
+# The job script on the remote: queue on a lock directory, check out the revision, run, record the exit code.
+JOB = r'''
+set -u
+J="$HOME/{base}/jobs/{id}"; W="$HOME/{base}/work"; L="$HOME/{base}/lock"
+export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+echo queued > "$J/state"
+while ! mkdir "$L" 2>/dev/null; do
+  # a lock left by a job that died is taken over
+  o=$(cat "$L/pid" 2>/dev/null); if [ -n "$o" ] && ! kill -0 "$o" 2>/dev/null; then rm -rf "$L"; continue; fi
+  [ -f "$J/cancel" ] && {{ echo cancelled > "$J/state"; echo 130 > "$J/exit"; exit 0; }}
+  sleep 2
+done
+echo $$ > "$L/pid"; echo {id} > "$L/job"
+trap 'rm -rf "$L"' EXIT
+echo running > "$J/state"; date +%s > "$J/start"
+cd "$W" && git fetch -q origin "+refs/remote-runs/{id}:refs/remote-runs/{id}" && git checkout -q -f --detach "refs/remote-runs/{id}" && git clean -qfd -e target >/dev/null
+echo "== $(hostname -s): $(git log --oneline -1) ==" >> "$J/log"
+( {cmd} ) >> "$J/log" 2>&1 &
+c=$!; echo $c > "$J/child"
+wait $c; rc=$?
+echo $rc > "$J/exit"; echo done > "$J/state"; date +%s > "$J/end"
+git -C "$W" update-ref -d "refs/remote-runs/{id}" 2>/dev/null
+'''
+
+
+def sh(args, **kw):
+    return subprocess.run(args, text=True, **kw)
+
+
+def remote(cmd, **kw):
+    return sh(SSH + [cmd], capture_output=True, **kw)
+
+
+def die(msg, code=2):
+    print(f"remote: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def setup():
+    r = remote(f"mkdir -p ~/{BASE}/jobs && cd ~/{BASE} && (test -d repo.git || git init -q --bare repo.git) && "
+               f"(test -d work || git clone -q repo.git work) && echo ok", timeout=60)
+    if "ok" not in r.stdout:
+        die(f"cannot reach {HOST}: {r.stderr.strip() or r.stdout.strip()}")
+
+
+def snapshot(rev):
+    if rev:
+        return sh(["git", "rev-parse", rev], capture_output=True, cwd=ROOT).stdout.strip() or die(f"unknown --rev {rev}")
+    # Uncommitted edits (tracked, and new source files) as a commit object, built in a throwaway
+    # index so neither the work tree nor the real index changes.
+    head = sh(["git", "rev-parse", "HEAD"], capture_output=True, cwd=ROOT).stdout.strip()
+    idx = os.path.join(sh(["git", "rev-parse", "--absolute-git-dir"], capture_output=True, cwd=ROOT).stdout.strip(), f"remote-index-{os.getpid()}")
+    env = dict(os.environ, GIT_INDEX_FILE=idx)
+    try:
+        sh(["git", "read-tree", "HEAD"], cwd=ROOT, env=env, capture_output=True)
+        paths = [p for p in ("Cargo.toml", "Cargo.lock", "crates", "scripts", "docs", "examples", "corpus", "tools", "agent-eval/kit", ".cargo")
+                 if os.path.exists(os.path.join(ROOT, p))]
+        sh(["git", "add", "-A", "--", *paths], cwd=ROOT, env=env, capture_output=True)
+        tree = sh(["git", "write-tree"], cwd=ROOT, env=env, capture_output=True).stdout.strip()
+    finally:
+        if os.path.exists(idx):
+            os.remove(idx)
+    if not tree or tree == sh(["git", "rev-parse", "HEAD^{tree}"], capture_output=True, cwd=ROOT).stdout.strip():
+        return head
+    return sh(["git", "commit-tree", tree, "-p", head, "-m", "scripts/remote snapshot"], capture_output=True, cwd=ROOT).stdout.strip()
+
+
+def parse(argv):
+    o = {"rev": None, "timeout": None, "fetch": [], "all": False, "cmd": []}
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--":
+            o["cmd"] = argv[i + 1:]
+            break
+        if a in ("--rev", "--timeout", "--fetch"):
+            if i + 1 >= len(argv):
+                die(f"{a} needs a value")
+            v = argv[i + 1]
+            if a == "--fetch":
+                o["fetch"].append(v)
+            elif a == "--timeout":
+                try:
+                    o["timeout"] = float(v)
+                except ValueError:
+                    die("--timeout takes seconds")
+            else:
+                o["rev"] = v
+            i += 2
+            continue
+        if a == "--all":
+            o["all"] = True
+        elif not o["cmd"] and not a.startswith("-"):
+            o.setdefault("pos", []).append(a)
+        else:
+            die(f"unknown option {a}")
+        i += 1
+    return o
+
+
+def start(o):
+    if not o["cmd"]:
+        die("give the command after --, e.g. scripts/remote run -- scripts/check full")
+    if "bench" in o["cmd"][:3]:
+        die("the bench budgets belong to this machine: run `panda bench` / `scripts/check bench` here")
+    setup()
+    sha = snapshot(o["rev"])
+    jid = time.strftime("%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
+    p = sh(["git", "push", "-q", "-f", f"{HOST}:{BASE}/repo.git", f"{sha}:refs/remote-runs/{jid}"], cwd=ROOT, capture_output=True)
+    if p.returncode:
+        die(f"push failed: {p.stderr.strip()}")
+    cmd = " ".join(shlex.quote(c) for c in o["cmd"])
+    script = JOB.format(base=BASE, id=jid, cmd=cmd)
+    meta = f"{sha}\n{cmd}\n" + "\n".join(o["fetch"])
+    r = remote(f"J=~/{BASE}/jobs/{jid}; mkdir -p $J && cat > $J/job.sh && printf %s {shlex.quote(meta)} > $J/meta && "
+               f"cd ~/{BASE}/work && git fetch -q origin '+refs/remote-runs/{jid}:refs/remote-runs/{jid}' && "
+               f"(nohup sh $J/job.sh > /dev/null 2>&1 < /dev/null &) && echo started", input=script, timeout=60)
+    if "started" not in r.stdout:
+        die(f"could not start: {r.stderr.strip()}")
+    return jid
+
+
+def state(jid):
+    r = remote(f"J=~/{BASE}/jobs/{jid}; test -d $J || {{ echo missing; exit; }}; cat $J/state 2>/dev/null; cat $J/exit 2>/dev/null", timeout=30)
+    return r.stdout.split()
+
+
+def tail(jid, all_=False):
+    n = "cat" if all_ else "tail -n 60"
+    print(remote(f"{n} ~/{BASE}/jobs/{jid}/log 2>/dev/null", timeout=60).stdout, end="")
+
+
+def fetch(jid):
+    meta = remote(f"cat ~/{BASE}/jobs/{jid}/meta", timeout=30).stdout.splitlines()[2:]
+    for p in filter(None, meta):
+        dest = os.path.join(ROOT, p)
+        os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+        r = sh(["scp", "-q", "-r", "-o", "BatchMode=yes", f"{HOST}:{BASE}/work/{p}", dest], capture_output=True)
+        print(f"remote: fetched {p}" if r.returncode == 0 else f"remote: could not fetch {p}: {r.stderr.strip()}", file=sys.stderr)
+
+
+def wait(jid, timeout):
+    t0 = time.time()
+    while True:
+        s = state(jid)
+        if not s or s[0] == "missing":
+            die(f"no job {jid}")
+        if s[0] in ("done", "cancelled") and len(s) > 1:
+            tail(jid)
+            fetch(jid)
+            print(f"remote: job {jid} {s[0]}, exit {s[1]}", file=sys.stderr)
+            return int(s[1])
+        if timeout is not None and time.time() - t0 > timeout:
+            print(f"remote: job {jid} still {s[0]} after {timeout:.0f}s; `scripts/remote wait {jid}` to keep waiting", file=sys.stderr)
+            return 124
+        time.sleep(5)
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    verb, o = sys.argv[1], parse(sys.argv[2:])
+    pos = o.get("pos", [])
+    if verb == "run":
+        return wait(start(o), o["timeout"] if o["timeout"] is not None else 100)
+    if verb == "start":
+        jid = start(o)
+        print(jid)
+        print(f"remote: started {jid}; `scripts/remote wait {jid}` for its result", file=sys.stderr)
+        return 0
+    if verb in ("wait", "log", "cancel") and not pos:
+        die(f"{verb} needs a job id (see scripts/remote status)")
+    if verb == "wait":
+        return wait(pos[0], o["timeout"] if o["timeout"] is not None else 100)
+    if verb == "log":
+        tail(pos[0], o["all"])
+        return 0
+    if verb == "cancel":
+        remote(f"J=~/{BASE}/jobs/{pos[0]}; touch $J/cancel; c=$(cat $J/child 2>/dev/null); [ -n \"$c\" ] && pkill -TERM -P $c; kill $c 2>/dev/null; true", timeout=30)
+        print(f"remote: cancel sent to {pos[0]}", file=sys.stderr)
+        return 0
+    if verb == "status":
+        setup()
+        print(remote(f"cd ~/{BASE}/jobs && for j in $(ls -t | head -12); do printf '%s  %-9s exit=%-4s %s\\n' $j $(cat $j/state 2>/dev/null) $(cat $j/exit 2>/dev/null || echo -) \"$(sed -n 2p $j/meta | cut -c1-70)\"; done; "
+                     f"echo; echo \"lock: $(cat ~/{BASE}/lock/job 2>/dev/null || echo free)\"; uptime; df -h ~ | tail -1", timeout=60).stdout, end="")
+        return 0
+    die(f"unknown command {verb} (run, start, wait, log, status, cancel)")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
