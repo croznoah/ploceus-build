@@ -31,7 +31,8 @@ struct Uniforms {
     view_proj: [[f32; 4]; 4],
     eye: [f32; 4],
     bg: [f32; 4],
-    _pad: [f32; 4],
+    /// Per-part rotation (a quaternion xyzw; all zero draws unrotated), applied before `offset`.
+    rot: [f32; 4],
     /// x: unused, y: width px, z: height px, w: clip plane enabled
     params: [f32; 4],
     /// xy: clip-space shadow offset (px), z: alpha per tap
@@ -67,7 +68,7 @@ struct U {
     view_proj: mat4x4<f32>,
     eye: vec4<f32>,
     bg: vec4<f32>,
-    _pad: vec4<f32>,
+    rot: vec4<f32>,
     params: vec4<f32>,
     jitter: vec4<f32>,
     clip: vec4<f32>,
@@ -81,11 +82,17 @@ struct U {
 struct MIn { @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec4<f32> };
 struct MOut { @builtin(position) clip: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>, @location(2) world: vec3<f32> };
 
+// Rotate by the part's quaternion (zero: unchanged).
+fn qrot(v: vec3<f32>) -> vec3<f32> {
+    let t = 2.0 * cross(u.rot.xyz, v);
+    return v + u.rot.w * t + cross(u.rot.xyz, t);
+}
+
 @vertex fn vs_mesh(v: MIn) -> MOut {
     var o: MOut;
-    let p = v.pos + u.offset.xyz;
+    let p = qrot(v.pos) + u.offset.xyz;
     o.clip = u.view_proj * vec4<f32>(p, 1.0);
-    o.normal = v.normal;
+    o.normal = qrot(v.normal);
     o.color = v.color;
     o.world = p;
     return o;
@@ -165,7 +172,7 @@ struct LOut { @builtin(position) clip: vec4<f32>, @location(0) color: vec4<f32>,
 
 @vertex fn vs_line(v: LIn) -> LOut {
     var o: LOut;
-    let p = v.pos + u.offset.xyz;
+    let p = qrot(v.pos) + u.offset.xyz;
     o.clip = u.view_proj * vec4<f32>(p, 1.0);
     o.color = v.color;
     o.world = p;
@@ -491,8 +498,10 @@ pub struct RenderOpts {
     pub shadow: Option<(f32, f32)>,
     /// Section plane: normal and offset (keep the side where dot(p, n) <= d).
     pub clip: Option<(Vec3, f32)>,
-    /// Per-part translations (print layout, exploded view).
+    /// Per-part translations (print layout, exploded view, joint poses).
     pub offsets: Vec<(&'static str, Vec3)>,
+    /// Per-part rotations (joint poses), applied before the translation.
+    pub rotations: Vec<(&'static str, glam::Quat)>,
     /// Per-part colour overlays: colour and amount.
     pub tints: Vec<(&'static str, Color32, f32)>,
     /// Draw reference parts solid (part previews).
@@ -524,6 +533,7 @@ impl Default for RenderOpts {
             shadow: None,
             clip: None,
             offsets: vec![],
+            rotations: vec![],
             tints: vec![],
             opaque_refs: false,
             stress: false,
@@ -751,7 +761,7 @@ impl Renderer {
             view_proj: cam.view_proj(aspect).to_cols_array_2d(),
             eye: cam.eye().extend(1.0).to_array(),
             bg: o.background.map(srgb).unwrap_or_default(),
-            _pad: [0.0; 4],
+            rot: [0.0; 4],
             params: [0.0, size[0] as f32, size[1] as f32, if o.clip.is_some() { 1.0 } else { 0.0 }],
             jitter: [0.0; 4],
             clip: o.clip.map(|(n, d)| n.extend(d).to_array()).unwrap_or_default(),
@@ -783,6 +793,9 @@ impl Renderer {
             let mut u = base;
             if let Some((_, off)) = o.offsets.iter().find(|(n, _)| *n == gp.name) {
                 u.offset = off.extend(0.0).to_array();
+            }
+            if let Some((_, q)) = o.rotations.iter().find(|(n, _)| *n == gp.name) {
+                u.rot = q.to_array();
             }
             if let Some((_, c, a)) = o.tints.iter().find(|(n, _, _)| *n == gp.name) {
                 let l = lin(*c, 1.0);

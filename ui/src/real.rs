@@ -115,6 +115,11 @@ pub struct Build {
     pub warnings: usize,
     /// The other files the design reads (`use`, `include`): as shown, and where they are.
     pub files: Vec<(String, PathBuf)>,
+    /// `param` values as built (the Parameters panel).
+    pub params: Vec<panda_eval::ParamReport>,
+    /// Joints from `assembly` blocks, and what the motion check found them running into.
+    pub joints: Vec<panda_eval::motion::Joint>,
+    pub collisions: Vec<panda_eval::motion::Collision>,
 }
 
 impl Build {
@@ -145,6 +150,9 @@ impl Build {
             errors: 1,
             warnings: 0,
             files: vec![],
+            params: vec![],
+            joints: vec![],
+            collisions: vec![],
         }
     }
 }
@@ -212,6 +220,9 @@ pub fn build(src: &str, path: &Path) -> Build {
         eval_ms,
         total_ms: t0.elapsed().as_secs_f64() * 1000.0,
         files: model.sources.files.iter().map(|f| (f.path.clone(), f.full.clone())).collect(),
+        params: model.params.clone(),
+        joints: model.joints.clone(),
+        collisions: model.collisions.clone(),
     }
 }
 

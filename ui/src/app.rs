@@ -1196,7 +1196,8 @@ impl eframe::App for App {
             self.settings = Some(Default::default());
         }
 
-        if self.frame == 32 {
+        // (Once opened files have built, so acts can reach their parts and joints.)
+        if self.frame >= 32 && !self.acts.is_empty() && self.docs.values().all(|d| d.latest.is_some() && d.building().is_none()) {
             for a in std::mem::take(&mut self.acts) {
                 self.act(ctx, &a);
             }
