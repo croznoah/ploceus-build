@@ -87,3 +87,45 @@ fn crescents_of_every_width_classify_alike() {
         check_crossing_cylinders(&format!("proud {proud}"), Vec3 { x: 0.0, y: 0.0, z: 0.0 }, 7.5, Vec3 { x: 0.0, y: 3.5 + proud, z: 0.0 }, 4.0, 10.0);
     }
 }
+
+/// The flat version: a block standing a few tolerances proud of another block's side leaves
+/// strips 2.5e-5 to 1e-4 mm wide in its sides. Before the clearance probes, at 2.5e-5 and 3e-5
+/// mm the union with the big block first was a valid body that had lost the proud slab
+/// (volume 1000 instead of 1000.001): a wrong answer, not a refusal. Every operation, both
+/// ways round and turned, must now have the closed-form volume.
+#[test]
+fn block_a_hair_proud_of_a_block_keeps_its_slab() {
+    let block = |x0: f64, y0: f64, w: f64, d: f64| Shape::Block { at: Vec3 { x: x0 + w / 2.0, y: y0 + d / 2.0, z: 0.0 }, w, d, h: 10.0 }.body("b").unwrap();
+    let mut bad = Vec::new();
+    for proud in [2.5e-5, 3e-5, 5e-5, 1e-4] {
+        let (a0, b0) = (block(0.0, 0.0, 10.0, 10.0), block(3.0, 3.0, 7.0 + proud, 4.0));
+        let slab = 4.0 * 10.0 * proud;
+        for turn in [false, true] {
+            let (a, b) = if turn { (turned(&a0), turned(&b0)) } else { (a0.clone(), b0.clone()) };
+            for (x, y, op, want, what) in [
+                (&a, &b, BoolOp::Union, 1000.0 + slab, "union"),
+                (&b, &a, BoolOp::Union, 1000.0 + slab, "union swapped"),
+                (&a, &b, BoolOp::Intersect, 280.0, "intersect"),
+                (&b, &a, BoolOp::Intersect, 280.0, "intersect swapped"),
+                (&a, &b, BoolOp::Subtract, 720.0, "subtract"),
+                (&b, &a, BoolOp::Subtract, slab, "subtract swapped"),
+            ] {
+                let what = format!("proud {proud} {what}{}", if turn { " turned" } else { "" });
+                match boolean(x, y, op) {
+                    Err(e) => bad.push(format!("{what}: refused: {e}")),
+                    Ok(r) => {
+                        if let Err(e) = valid(&r) {
+                            bad.push(format!("{what}: {e}"));
+                        }
+                        let v = mass_props(&r).volume;
+                        // A tenth of the thinnest slab (1e-4 mm3): losing it shows.
+                        if (v - want).abs() > 1e-4 {
+                            bad.push(format!("{what}: volume {v:.10} vs exact {want:.10}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
