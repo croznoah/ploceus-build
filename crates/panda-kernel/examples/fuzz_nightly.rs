@@ -1,13 +1,26 @@
-//! The standing kernel fuzz: random booleans across every fuzz family, reporting crashes
-//! (panics), hangs (a case past its time cap) and invalid solids, with refusals counted.
+//! The standing kernel fuzz: random booleans, blends and shells across every fuzz family,
+//! reporting crashes (panics), hangs (a case past its time cap) and invalid solids, with
+//! refusals counted, and metamorphic relations checked on every case.
 //!
 //!     cargo run --release -p panda-kernel --example fuzz_nightly -- [--ops 100000]
-//!         [--seed 0x1234] [--families pairs,round,loft,near,splines,loftloft]
+//!         [--seed 0x1234] [--families pairs,round,loft,near,splines,loftloft,fillet,junction,seqblend,interrupted,shell]
+//!         [--relations swap,rigid,scale,self,nurbs,threads,cache,order | all | none]
 //!         [--threads N] [--timeout 30] [--out failures.txt] [--history corpus/history.tsv]
+//!         [--investigate corpus/fuzz_investigations.tsv]
 //!     cargo run --release -p panda-kernel --example fuzz_nightly -- --seed 0x1234 --case loft:17
 //!
-//! Each case runs union, intersect and subtract on one pair of shapes (3 operations); the
-//! operations are shared evenly over the families. A case is made from (family, seed,
+//! A boolean case runs union, intersect and subtract on one pair of shapes (3 operations); a
+//! blend or shell case (`tests/support/blendgen.rs`) one blend or shell, counted as 3
+//! operations too, so the operations are shared evenly over the families. The relations
+//! (`tests/support/metamorph.rs`, default all) run each case again in equivalent forms:
+//! operands swapped, moved rigidly, scaled, combined with themselves, as NURBS, on one
+//! thread, with caches cold, and a blend's edges in another order. A relation whose two forms
+//! give different valid solids, or whose variant fails, is a failure; one form building and
+//! the other refusing (`asymmetric`), a volume drift within the kernel's resolution, or other
+//! topology counts are investigation cases: listed by signature, and appended with
+//! `--investigate` to a TSV (date, tag, signature, case, detail; a signature seen for the
+//! first time is printed as NEW). Feasibility (fillet and shell families) is tallied by size
+//! over the material the body has for it. A case is made from (family, seed,
 //! index) alone: `--seed <seed> --case <family>:<index>` replays one (for near, splines and
 //! loftloft also `PANDA_FUZZ_SEED=<seed> PANDA_FUZZ_CASE=<index>` through their test in
 //! `fuzz_families.rs`), and the shapes printed for a failure paste straight into
@@ -19,12 +32,18 @@
 //! defaults to the date (a new set of cases each night). Exit status 1 when anything
 //! failed, crashed or hung.
 
+#[path = "../tests/support/blendgen.rs"]
+mod blendgen;
 #[path = "../tests/support/fuzzgen.rs"]
 mod fuzzgen;
 #[path = "../../panda-cli/src/validation/history.rs"]
 mod history;
+#[path = "../tests/support/metamorph.rs"]
+mod metamorph;
 
+use blendgen::*;
 use fuzzgen::*;
+use metamorph::{Finding, Relation};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -40,9 +59,57 @@ struct Tally {
     hung: usize,
 }
 
+/// A family of either kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fam {
+    Pair(Family),
+    Blend(BlendFamily),
+}
+
+impl Fam {
+    fn name(self) -> &'static str {
+        match self {
+            Fam::Pair(f) => f.name(),
+            Fam::Blend(f) => f.name(),
+        }
+    }
+    fn parse(s: &str) -> Option<Fam> {
+        Family::parse(s).map(Fam::Pair).or_else(|| BlendFamily::parse(s).map(Fam::Blend))
+    }
+    fn all() -> Vec<Fam> {
+        Family::ALL.into_iter().map(Fam::Pair).chain(BlendFamily::ALL.into_iter().map(Fam::Blend)).collect()
+    }
+}
+
+/// What one case came to: its outcome, what it was, its relation findings, and its tally
+/// class (feasibility bucket, junction degree, ...; empty for boolean pairs).
+struct Ran {
+    outcome: Outcome,
+    what: String,
+    findings: Vec<Finding>,
+    class: String,
+}
+
+fn run_case(fam: Fam, seed: u64, index: u64, relations: &[Relation]) -> Option<Ran> {
+    match fam {
+        Fam::Pair(f) => {
+            let c = make_case(f, seed, index)?;
+            let outcome = check_case(&c);
+            // A failed case is reported as such; its relations would only repeat it.
+            let findings = if matches!(outcome, Outcome::Failed(_)) { Vec::new() } else { metamorph::check_relations(&c, relations) };
+            Some(Ran { outcome, what: c.what, findings, class: String::new() })
+        }
+        Fam::Blend(f) => {
+            let c = make_blend_case(f, seed, index)?;
+            let o = check_blend_case(&c, relations);
+            Some(Ran { outcome: o.outcome, what: c.what, findings: o.findings, class: c.class })
+        }
+    }
+}
+
 enum Report {
-    Started { worker: usize, family: Family, index: u64 },
-    Done { worker: usize, family: Family, index: u64, result: Result<Option<(Outcome, String)>, String> },
+    Started { worker: usize, family: Fam, index: u64 },
+    Done { worker: usize, family: Fam, index: u64, result: Result<Option<Ran>, String> },
 }
 
 fn arg<T: std::str::FromStr>(args: &[String], name: &str) -> Option<T> {
@@ -68,28 +135,39 @@ fn main() {
     let ops: u64 = arg(&args, "--ops").unwrap_or(100_000);
     let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400);
     let seed = args.iter().position(|a| a == "--seed").and_then(|i| args.get(i + 1)).and_then(|s| parse_seed(s)).unwrap_or(0x9e37_0000 + days);
-    let families: Vec<Family> = match args.iter().position(|a| a == "--families").and_then(|i| args.get(i + 1)) {
-        Some(list) => list.split(',').map(|f| Family::parse(f.trim()).unwrap_or_else(|| panic!("unknown family {f}"))).collect(),
-        None => Family::ALL.to_vec(),
+    let families: Vec<Fam> = match args.iter().position(|a| a == "--families").and_then(|i| args.get(i + 1)) {
+        Some(list) => list.split(',').map(|f| Fam::parse(f.trim()).unwrap_or_else(|| panic!("unknown family {f}"))).collect(),
+        None => Fam::all(),
     };
+    let relations: Vec<Relation> = match args.iter().position(|a| a == "--relations").and_then(|i| args.get(i + 1)).map(String::as_str) {
+        None | Some("all") => Relation::ALL.to_vec(),
+        Some("none") => Vec::new(),
+        Some(list) => list.split(',').map(|r| Relation::parse(r.trim()).unwrap_or_else(|| panic!("unknown relation {r}"))).collect(),
+    };
+    // The relations run each case several times over: its cap grows with them.
+    let timeout = Duration::from_secs_f64(arg(&args, "--timeout").unwrap_or(if relations.is_empty() { 30.0 } else { 120.0 }));
+    let investigate: Option<String> = args.iter().position(|a| a == "--investigate").and_then(|i| args.get(i + 1)).cloned();
     let threads: usize = arg(&args, "--threads").unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()));
-    let timeout = Duration::from_secs_f64(arg(&args, "--timeout").unwrap_or(30.0));
+
     let out: Option<String> = args.iter().position(|a| a == "--out").and_then(|i| args.get(i + 1)).cloned();
     let per_family = (ops / 3 / families.len() as u64).max(1);
 
     // One case, replayed: its shapes and what each operation gave.
     if let Some(spec) = args.iter().position(|a| a == "--case").and_then(|i| args.get(i + 1)) {
         let (f, i) = spec.split_once(':').expect("--case <family>:<index>");
-        let family = Family::parse(f).unwrap_or_else(|| panic!("unknown family {f}"));
+        let family = Fam::parse(f).unwrap_or_else(|| panic!("unknown family {f}"));
         let index: u64 = i.parse().expect("case index");
-        let Some(c) = make_case(family, seed, index) else {
+        let Some(r) = run_case(family, seed, index, &relations) else {
             println!("{f} {seed:#x} {index}: an operand does not build (skipped)");
             return;
         };
-        println!("{f} {seed:#x} {index}: {}", c.what);
-        let outcome = check_case(&c);
-        println!("{outcome:?}");
-        std::process::exit(if matches!(outcome, Outcome::Failed(_)) { 1 } else { 0 });
+        println!("{f} {seed:#x} {index}: {}", r.what);
+        println!("{:?}", r.outcome);
+        for x in &r.findings {
+            println!("  {} {} [{}] {}: {}", x.class.name(), x.tag(), x.signature, x.op, x.detail);
+        }
+        let failed = matches!(r.outcome, Outcome::Failed(_)) || r.findings.iter().any(|x| x.class.is_failure());
+        std::process::exit(if failed { 1 } else { 0 });
     }
 
     // Panics are reported per case, not printed as they happen.
@@ -103,13 +181,20 @@ fn main() {
         }));
     }
 
-    eprintln!("fuzz_nightly: {} cases ({} operations) per family over {}, seed {seed:#x}, {threads} threads, {:?} cap per case", per_family, per_family * 3, families.iter().map(|f| f.name()).collect::<Vec<_>>().join(","), timeout);
+    eprintln!(
+        "fuzz_nightly: {} cases ({} operations) per family over {}, seed {seed:#x}, {threads} threads, {:?} cap per case, relations {}",
+        per_family,
+        per_family * 3,
+        families.iter().map(|f| f.name()).collect::<Vec<_>>().join(","),
+        timeout,
+        if relations.is_empty() { "none".to_string() } else { relations.iter().map(|r| r.name()).collect::<Vec<_>>().join(",") }
+    );
 
-    let jobs: Arc<Vec<(Family, u64)>> = Arc::new((0..per_family).flat_map(|i| families.iter().map(move |&f| (f, i))).collect());
+    let jobs: Arc<Vec<(Fam, u64)>> = Arc::new((0..per_family).flat_map(|i| families.iter().map(move |&f| (f, i))).collect());
     let next = Arc::new(AtomicUsize::new(0));
     let (tx, rx) = mpsc::channel::<Report>();
     let spawn = |worker: usize| {
-        let (jobs, next, tx, pm) = (jobs.clone(), next.clone(), tx.clone(), panic_msg.clone());
+        let (jobs, next, tx, pm, relations) = (jobs.clone(), next.clone(), tx.clone(), panic_msg.clone(), relations.clone());
         std::thread::Builder::new()
             .stack_size(64 << 20)
             .spawn(move || {
@@ -119,7 +204,7 @@ fn main() {
                     if tx.send(Report::Started { worker, family, index }).is_err() {
                         break;
                     }
-                    let r = std::panic::catch_unwind(|| make_case(family, seed, index).map(|c| (check_case(&c), c.what)));
+                    let r = std::panic::catch_unwind(|| run_case(family, seed, index, &relations));
                     let result = r.map_err(|_| pm.lock().unwrap().remove(&std::thread::current().id()).unwrap_or_default());
                     if tx.send(Report::Done { worker, family, index, result }).is_err() {
                         break;
@@ -136,7 +221,13 @@ fn main() {
     let mut tally: BTreeMap<&'static str, Tally> = BTreeMap::new();
     let mut refusals: BTreeMap<String, usize> = BTreeMap::new();
     let mut failures: Vec<String> = Vec::new();
-    let mut running: BTreeMap<usize, (Family, u64, Instant)> = BTreeMap::new();
+    let mut running: BTreeMap<usize, (Fam, u64, Instant)> = BTreeMap::new();
+    // Relation findings: (relation, class) -> count; signature -> (count, first case, detail).
+    let mut by_class: BTreeMap<(String, &'static str), usize> = BTreeMap::new();
+    let mut by_sig: BTreeMap<String, (usize, String, String, bool)> = BTreeMap::new();
+    let mut found: Vec<(String, Finding, String)> = Vec::new();
+    // Tally classes (feasibility buckets, junction degrees, ...): family + class -> counts.
+    let mut classes: BTreeMap<String, Tally> = BTreeMap::new();
     let mut hung_workers = 0usize;
     let mut done = 0usize;
     let total = jobs.len();
@@ -161,17 +252,42 @@ fn main() {
                         failures.push(format!("CRASH {id}: panicked: {msg}"));
                     }
                     Ok(None) => t.skipped += 1,
-                    Ok(Some((Outcome::Ok, _))) => t.ok += 1,
-                    Ok(Some((Outcome::Refused(why), what))) => {
-                        t.refused += 1;
-                        if std::env::var_os("PANDA_FUZZ_WHY").is_some() {
-                            eprintln!("  refused {id}: {why}\n    ({what})");
+                    Ok(Some(ran)) => {
+                        let ct = (!ran.class.is_empty()).then(|| classes.entry(format!("{} {}", family.name(), ran.class)).or_default());
+                        match &ran.outcome {
+                            Outcome::Ok => {
+                                t.ok += 1;
+                                if let Some(ct) = ct {
+                                    ct.ok += 1;
+                                }
+                            }
+                            Outcome::Refused(why) => {
+                                t.refused += 1;
+                                if let Some(ct) = ct {
+                                    ct.refused += 1;
+                                }
+                                if std::env::var_os("PANDA_FUZZ_WHY").is_some() {
+                                    eprintln!("  refused {id}: {why}\n    ({})", ran.what);
+                                }
+                                *refusals.entry(format!("{}: {}", family.name(), kind(why))).or_default() += 1;
+                            }
+                            Outcome::Failed(e) => {
+                                t.failed += 1;
+                                if let Some(ct) = ct {
+                                    ct.failed += 1;
+                                }
+                                failures.push(format!("FAIL {id}: {e}\n    ({})", ran.what));
+                            }
                         }
-                        *refusals.entry(format!("{}: {}", family.name(), kind(&why))).or_default() += 1;
-                    }
-                    Ok(Some((Outcome::Failed(e), what))) => {
-                        t.failed += 1;
-                        failures.push(format!("FAIL {id}: {e}\n    ({what})"));
+                        for f in ran.findings {
+                            *by_class.entry((f.relation.name().to_string(), f.class.name())).or_default() += 1;
+                            let e = by_sig.entry(format!("{}: {}", family.name(), f.signature)).or_insert_with(|| (0, id.clone(), f.detail.clone(), f.class.is_failure()));
+                            e.0 += 1;
+                            if f.class.is_failure() {
+                                failures.push(format!("RELATION {id}: {} {} [{}] {}: {}\n    ({})", f.class.name(), f.tag(), f.signature, f.op, f.detail, ran.what));
+                            }
+                            found.push((id.clone(), f, ran.what.clone()));
+                        }
                     }
                 }
             }
@@ -215,6 +331,52 @@ fn main() {
     for (f, t) in &tally {
         let ran = t.ok + t.refused + t.failed + t.crashed + t.hung;
         println!("{f:10} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8.2}% {:>8.3}%", t.ok, t.refused, t.skipped, t.failed, t.crashed, t.hung, pct(t.refused, ran), pct(t.failed + t.crashed + t.hung, ran));
+    }
+    if !classes.is_empty() {
+        println!("by case class (feasibility = size over the material available):");
+        for (c, t) in &classes {
+            let ran = t.ok + t.refused + t.failed;
+            println!("  {c:34} {:>6} ok {:>6} refused {:>4} failed  ({:.1}% refused)", t.ok, t.refused, t.failed, pct(t.refused, ran));
+        }
+    }
+    if !relations.is_empty() {
+        println!("relations: {} findings", found.len());
+        for ((r, c), n) in &by_class {
+            println!("  {r:8} {c:11} {n:6}");
+        }
+        let mut sigs: Vec<_> = by_sig.iter().collect();
+        sigs.sort_by(|a, b| (b.1.3, b.1.0).cmp(&(a.1.3, a.1.0)));
+        for (sig, (n, first, detail, fail)) in sigs.iter().take(40) {
+            println!("  {}{n:5}  {sig}\n         e.g. {first}: {detail}", if *fail { "FAIL " } else { "" });
+        }
+    }
+    if let Some(path) = &investigate {
+        // Persist every finding, tagged by signature; say which signatures are new.
+        let before = std::fs::read_to_string(path).unwrap_or_default();
+        let known: std::collections::HashSet<&str> = before.lines().filter_map(|l| l.split('\t').nth(2)).collect();
+        let mut text = String::new();
+        if before.is_empty() {
+            text.push_str("date\ttag\tsignature\tcase\tclass\tdetail\twhat\n");
+        }
+        let mut new = std::collections::BTreeSet::new();
+        for (id, f, what) in &found {
+            let sig = format!("{}: {}", id.split(' ').next().unwrap_or(""), f.signature);
+            if !known.contains(sig.as_str()) {
+                new.insert(sig.clone());
+            }
+            text.push_str(&format!("{}\t{}\t{sig}\t{id}\t{}\t{}: {}\t{what}\n", history::today(), f.tag(), f.class.name(), f.op, f.detail));
+        }
+        for s in &new {
+            println!("NEW investigation signature: {s}");
+        }
+        if let Some(dir) = std::path::Path::new(path).parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        use std::io::Write as _;
+        match std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| f.write_all(text.as_bytes())) {
+            Ok(()) => println!("investigations: {} findings appended to {path} ({} new signatures)", found.len(), new.len()),
+            Err(e) => eprintln!("could not write {path}: {e}"),
+        }
     }
     if !refusals.is_empty() {
         println!("refusals by reason:");

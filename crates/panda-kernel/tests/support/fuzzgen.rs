@@ -146,6 +146,23 @@ impl Shape {
         Shape::Blob { at, s: g.real(0.6, 1.6), h: g.int(1, 4) as f64 * 4.0 + g.real(0.0, 1.0), k: g.int(0, 2) as u8 }
     }
 
+    /// The shape with every length (and its place) scaled by `k` about the origin; None where
+    /// the shape has a fixed size in it (a loft's rounded outline has a 2.5 mm corner).
+    pub fn scaled(&self, k: f64) -> Option<Shape> {
+        Some(match *self {
+            Shape::Block { at, w, d, h } => Shape::Block { at: at * k, w: w * k, d: d * k, h: h * k },
+            Shape::Cyl { at, r, h } => Shape::Cyl { at: at * k, r: r * k, h: h * k },
+            Shape::Rounded { at, w, d, h, r } => Shape::Rounded { at: at * k, w: w * k, d: d * k, h: h * k, r: r * k },
+            Shape::Slot { at, l, w, h } => Shape::Slot { at: at * k, l: l * k, w: w * k, h: h * k },
+            Shape::Lying { at, r, l, along_y } => Shape::Lying { at: at * k, r: r * k, l: l * k, along_y },
+            Shape::Ball { at, r } => Shape::Ball { at: at * k, r: r * k },
+            Shape::Torus { at, major, minor, tilt } => Shape::Torus { at: at * k, major: major * k, minor: minor * k, tilt },
+            Shape::Loft { outlines, .. } if outlines.iter().any(|o| o.0 == 1) => return None,
+            Shape::Loft { at, h, outlines, n, smooth } => Shape::Loft { at: at * k, h: h * k, outlines: outlines.map(|(o, w, d)| (o, w * k, d * k)), n, smooth },
+            Shape::Blob { at, s, h, k: kind } => Shape::Blob { at: at * k, s: s * k, h: h * k, k: kind },
+        })
+    }
+
     pub fn body(&self, name: &str) -> Option<Body> {
         let n = ExtrudeNames::new(name);
         let (at, prof, h) = match *self {
@@ -294,11 +311,10 @@ fn near_shapes(g: &mut Rng) -> (Shape, Shape, String) {
     if g.coin() { (sa, sb, what) } else { (sb, sa, what) }
 }
 
-/// The case (family, seed, index), or None where an operand could not be built (a loft the
-/// kernel refuses to make, say).
-pub fn make_case(family: Family, seed: u64, index: u64) -> Option<Case> {
+/// The shapes of case (family, seed, index): (a, b, what, spline form of each (curves too)).
+pub fn case_shapes(family: Family, seed: u64, index: u64) -> (Shape, Shape, String, Option<(bool, bool)>) {
     let mut g = Rng::for_case(family, seed, index);
-    let (sa, sb, what, twin_curves) = match family {
+    match family {
         Family::Pairs => {
             let (a, b) = (Shape::grid(&mut g), Shape::grid(&mut g));
             (a, b, format!("{a:?} with {b:?}"), None)
@@ -339,7 +355,21 @@ pub fn make_case(family: Family, seed: u64, index: u64) -> Option<Case> {
             }
             (a, b, format!("{a:?} with {b:?}"), None)
         }
-    };
+    }
+}
+
+/// The case (family, seed, index), or None where an operand could not be built (a loft the
+/// kernel refuses to make, say).
+pub fn make_case(family: Family, seed: u64, index: u64) -> Option<Case> {
+    make_case_scaled(family, seed, index, 1.0)
+}
+
+/// Case (family, seed, index) with every length scaled by `k` about the origin (1: the case
+/// itself). The metamorphic fuzz compares it with the case: a uniform scale must scale the
+/// results (volume by k^3, area by k^2) and change nothing else.
+pub fn make_case_scaled(family: Family, seed: u64, index: u64, k: f64) -> Option<Case> {
+    let (sa, sb, what, twin_curves) = case_shapes(family, seed, index);
+    let (sa, sb) = if k == 1.0 { (sa, sb) } else { (sa.scaled(k)?, sb.scaled(k)?) };
     let (a, b) = (sa.body("a")?, sb.body("b")?);
     let (a, b, twin) = match twin_curves {
         Some((ca, cb)) => (as_splines(&a, ca), as_splines(&b, cb), Some((a, b))),

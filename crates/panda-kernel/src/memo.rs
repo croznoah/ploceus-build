@@ -63,6 +63,9 @@ impl<V: Clone> FaceMemo<V> {
     where
         V: Send + Sync,
     {
+        if crate::pair_cache::is_cold() {
+            return crate::par::map(&(0..b.faces.len()).collect::<Vec<_>>(), |&i| make(FaceId(i as u32)));
+        }
         let keys: Vec<FaceKey> = (0..b.faces.len()).map(|i| face_key(b, FaceId(i as u32))).collect();
         let mut out: Vec<Option<V>> = {
             let t = self.table.lock().unwrap();
@@ -83,6 +86,9 @@ impl<V: Clone> FaceMemo<V> {
 
     /// The remembered value for face `f` of `b`, or `make()` (then remembered).
     pub(crate) fn get(&self, b: &Body, f: FaceId, make: impl FnOnce() -> V) -> V {
+        if crate::pair_cache::is_cold() {
+            return make();
+        }
         let key = face_key(b, f);
         if let Some(v) = self.table.lock().unwrap().get(&key) {
             return v.clone();
