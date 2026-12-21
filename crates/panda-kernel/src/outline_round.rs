@@ -376,6 +376,11 @@ impl Band<'_> {
             if let Some(x) = stuck
                 && best.is_none_or(|(bd, _)| x < bd)
             {
+                // Lost where the moved outline crosses itself on the way (a gap between teeth
+                // narrower than twice the radius): too big, as a smaller one that crosses is.
+                for q in 1..=16 {
+                    self.uncrossed(segs, &cr, &active, &left, d_cur + (x - d_cur) * q as f64 / 16.0)?;
+                }
                 return Err(KernelError::new("the corners where an outline's rounds meet could not be followed"));
             }
             let Some((ds, i)) = best else { break };
