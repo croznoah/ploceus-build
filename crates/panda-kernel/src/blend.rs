@@ -181,6 +181,14 @@ fn blend_sized_once(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, fea
     let kept = without_end_caps(b, edges);
     let edges: &[EdgeId] = &kept;
     let size = law_reach(b, edges, size, kind)?;
+    // Both loops of a flat band exactly twice the size wide (a shelled box's rim): the two
+    // blends meet tangent on its middle line and eat it whole (`fullband`).
+    if !size.varies()
+        && !(kind == BlendKind::Fillet && crate::rollball::g2())
+        && let Some(out) = crate::fullband::band_whole(b, edges, kind == BlendKind::Chamfer, size.start, feature)
+    {
+        return Ok(out);
+    }
     // Fillets on both long edges of a flat strip exactly twice their radius wide eat the
     // whole face between them: that is the strip's full round.
     if kind == BlendKind::Fillet
