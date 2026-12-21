@@ -23,85 +23,139 @@ pub struct HomeState {
     recent: Option<Vec<PathBuf>>,
     /// Renders of recent designs that aren't open, by file and its change time.
     thumbs: std::collections::HashMap<PathBuf, (Option<std::time::SystemTime>, RecentThumb)>,
+    /// Renders of files that changed, shown until their new render is in.
+    stale: std::collections::HashMap<PathBuf, crate::thumb_cache::Pic>,
+    /// Files (as of a change time) looked for in the disk cache.
+    looked: std::collections::HashSet<(PathBuf, Option<std::time::SystemTime>)>,
+    /// The recent list's renders were asked for.
+    primed: bool,
+    /// For loading renders from the disk cache, and their pixels per point.
+    ctx: Option<egui::Context>,
+    ppp: f32,
 }
 
 enum RecentThumb {
     Building,
-    /// A render (the target is held only to keep its texture alive).
-    Ready(egui::TextureId, egui::Vec2, #[allow(dead_code)] std::sync::Arc<crate::viewer::Target>),
+    /// A render, drawn here or loaded from the disk cache.
+    Ready(crate::thumb_cache::Pic),
     /// Nothing to draw (no parts, or it doesn't build): the placeholder.
     Empty,
 }
 
-/// How a recent design is pictured: its render, or the placeholder glyph in a colour.
+/// How a design is pictured: its render, the placeholder glyph in its colour, or
+/// that glyph pulsing while the render is on its way.
 #[derive(Clone, Copy)]
 pub enum Thumb {
     Image(egui::TextureId, egui::Vec2),
     Placeholder(Color32),
+    Loading(Color32),
 }
 
 /// Recent designs built off the main thread, waiting to be rendered.
 static BUILT: std::sync::Mutex<Vec<(PathBuf, Option<crate::real::Build>)>> = std::sync::Mutex::new(Vec::new());
 
+/// Height recent designs are rendered at, in points.
+const RECENT_PT: f32 = 64.0;
+
 fn modified(path: &Path) -> Option<std::time::SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
-/// The colour a design's placeholder takes before it is open.
-fn placeholder_theme() -> Color32 {
-    crate::theme::hex(crate::theme::SWATCHES[0].1)
+/// The disk-cache key of the render of `path` as it was at `when`.
+fn recent_key(path: &Path, when: Option<std::time::SystemTime>, ppp: f32) -> String {
+    let stamp = when.and_then(|w| w.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
+    let theme = crate::theme::design_theme(path).to_array();
+    let px = ((RECENT_PT * ppp).round() as u32).to_le_bytes();
+    crate::thumb_cache::key(&[b"recent", path.to_string_lossy().as_bytes(), &stamp.to_le_bytes(), &theme, &px])
 }
 
-/// How to picture the recent design at `path`: an open design's own thumbnail,
-/// else a render of the file (built in the background the first time it is
-/// asked for, or after the file changed), else the placeholder.
+/// How to picture the design at `path`: the open design's live render, else a
+/// render of the file (from the disk cache, or built in the background the first
+/// time it is asked for and after the file changed), else the placeholder.
 pub fn recent_thumb(app: &mut App, path: &Path) -> Thumb {
-    if let Some(pr) = app.projects.iter().find(|pr| pr.file.as_deref() == Some(path)) {
-        return match crate::drive_thumbs::get(pr) {
-            Some((tex, size)) => Thumb::Image(tex, size),
-            None => Thumb::Placeholder(pr.theme),
-        };
+    let open = app.projects.iter().find(|pr| pr.file.as_deref() == Some(path));
+    if let Some((tex, size)) = open.and_then(crate::drive_thumbs::get) {
+        return Thumb::Image(tex, size);
     }
+    let theme = crate::theme::design_theme(path);
     let when = modified(path);
+    // An open design's own build is on its way: show the last render of its file
+    // meanwhile (even if the file has changed since), never a second build.
+    if open.is_some() {
+        if let Some((_, RecentThumb::Ready(pic))) = app.home.thumbs.get(path) {
+            return Thumb::Image(pic.tex, pic.size);
+        }
+    }
     match app.home.thumbs.get(path) {
-        Some((w, RecentThumb::Ready(tex, size, _))) if *w == when => return Thumb::Image(*tex, *size),
-        Some((w, _)) if *w == when => return Thumb::Placeholder(placeholder_theme()),
+        Some((w, RecentThumb::Ready(pic))) if *w == when => return Thumb::Image(pic.tex, pic.size),
+        Some((w, RecentThumb::Building)) if *w == when => return app.home.stale.get(path).map_or(Thumb::Loading(theme), |p| Thumb::Image(p.tex, p.size)),
+        Some((w, RecentThumb::Empty)) if *w == when => return Thumb::Placeholder(theme),
         _ => {}
     }
+    let ppp = if app.home.ppp > 0.0 { app.home.ppp } else { 1.5 };
+    if let Some(ctx) = app.home.ctx.clone()
+        && app.home.looked.insert((path.to_path_buf(), when))
+        && let Some(pic) = crate::thumb_cache::load(&ctx, &recent_key(path, when, ppp), RECENT_PT)
+    {
+        let out = Thumb::Image(pic.tex, pic.size);
+        app.home.thumbs.insert(path.to_path_buf(), (when, RecentThumb::Ready(pic)));
+        return out;
+    }
+    if open.is_some() {
+        return Thumb::Loading(theme);
+    }
+    // Keep showing the old render while the changed file builds.
+    let old = match app.home.thumbs.remove(path) {
+        Some((_, RecentThumb::Ready(pic))) => Some(pic),
+        _ => None,
+    };
+    let out = old.as_ref().map_or(Thumb::Loading(theme), |p| Thumb::Image(p.tex, p.size));
     app.home.thumbs.insert(path.to_path_buf(), (when, RecentThumb::Building));
+    if let Some(pic) = old {
+        app.home.stale.insert(path.to_path_buf(), pic);
+    }
     let path = path.to_path_buf();
     std::thread::spawn(move || {
-        let build = std::fs::read_to_string(&path).ok().map(|src| crate::real::build(&src, &path));
+        let build = std::fs::read_to_string(&path).ok().and_then(|src| std::panic::catch_unwind(|| crate::real::build(&src, &path)).ok());
         BUILT.lock().unwrap().push((path, build));
     });
-    Thumb::Placeholder(placeholder_theme())
+    out
 }
 
 /// Render the recent designs whose builds came in (each once), and start on the
 /// recent list the first time, so the renders are ready when they're shown.
 pub fn pump_thumbs(app: &mut App, ctx: &egui::Context) {
-    if app.home.thumbs.is_empty() {
+    app.home.ctx.get_or_insert_with(|| ctx.clone());
+    app.home.ppp = crate::thumb_cache::ppp(ctx);
+    if !app.home.primed {
+        app.home.primed = true;
         for (path, _) in recent(app).into_iter().take(10) {
             recent_thumb(app, &path);
         }
     }
     let done = std::mem::take(&mut *BUILT.lock().unwrap());
     if done.is_empty() {
+        if app.home.thumbs.values().any(|(_, t)| matches!(t, RecentThumb::Building)) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
         return;
     }
-    let ppp = ctx.pixels_per_point().max(1.0) * 1.5;
+    let ppp = app.home.ppp;
     for (path, build) in done {
+        let Some(when) = app.home.thumbs.get(&path).map(|s| s.0) else { continue };
         let kind = build.filter(|b| b.parts.iter().any(|q| !q.reference)).map(crate::real::register);
         let thumb = match (kind, app.renderer.as_mut(), app.rs.as_ref()) {
             (Some(k), Some(renderer), Some(rs)) => {
-                let (target, size) = renderer.thumbnail(rs, k, placeholder_theme(), 64.0, ppp);
-                match target.tex {
-                    Some(tex) => RecentThumb::Ready(tex, size, std::sync::Arc::new(target)),
-                    None => RecentThumb::Empty,
-                }
+                let (target, size) = renderer.thumbnail(rs, k, crate::theme::design_theme(&path), RECENT_PT, ppp);
+                crate::thumb_cache::store(rs, &target, &recent_key(&path, when, ppp));
+                // Only the picture is kept: the model's meshes are not needed again.
+                renderer.forget(k);
+                crate::real::Doc::forget(k);
+                crate::thumb_cache::Pic::from_target(target, size).map_or(RecentThumb::Empty, RecentThumb::Ready)
             }
             _ => RecentThumb::Empty,
         };
+        app.home.stale.remove(&path);
         if let Some(slot) = app.home.thumbs.get_mut(&path) {
             slot.1 = thumb;
         }
@@ -109,7 +163,20 @@ pub fn pump_thumbs(app: &mut App, ctx: &egui::Context) {
     ctx.request_repaint();
 }
 
-/// Draw `thumb` fitted in `rect` (`glyph`: the placeholder's size).
+/// How to picture design `pr`: its live render, else its file's.
+pub fn design_thumb(app: &mut App, pr: &Project) -> Thumb {
+    if let Some((tex, size)) = crate::drive_thumbs::get(pr) {
+        return Thumb::Image(tex, size);
+    }
+    match &pr.file {
+        Some(f) => recent_thumb(app, &f.clone()),
+        None if matches!(pr.model, crate::data::ModelKind::Empty) => Thumb::Placeholder(pr.theme),
+        None => Thumb::Loading(pr.theme),
+    }
+}
+
+/// Draw `thumb` fitted in `rect` (`glyph`: the placeholder's size). Every
+/// preview in the app is drawn through here: never on a tile, just the design.
 pub fn paint_thumb(p: &egui::Painter, thumb: Thumb, rect: Rect, glyph: f32) {
     match thumb {
         Thumb::Image(tex, ts) => {
@@ -118,6 +185,15 @@ pub fn paint_thumb(p: &egui::Painter, thumb: Thumb, rect: Rect, glyph: f32) {
             p.image(tex, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         }
         Thumb::Placeholder(th) => placeholder(p, th, rect, glyph),
+        Thumb::Loading(th) => {
+            // A slow breath while the render is on its way.
+            let now = p.ctx().input(|i| i.time);
+            let k = 0.55 + 0.25 * (1.0 + (now * std::f64::consts::TAU / 1.6).cos() as f32) / 2.0;
+            let mut lp = p.clone();
+            lp.multiply_opacity(k);
+            placeholder(&lp, th, rect, glyph);
+            p.ctx().request_repaint();
+        }
     }
 }
 
@@ -272,9 +348,8 @@ fn recent_row(app: &mut App, ui: &mut Ui, t: &Theme, r: Rect, path: &Path) -> Op
         })
     });
     let tp = hero.as_ref().unwrap_or(&p);
-    tp.rect(thumb, cr(9.0), t.h_bg, Stroke::new(1.0, t.h_line), StrokeKind::Inside);
     let pic = recent_thumb(app, path);
-    paint_thumb(tp, pic, thumb.shrink(5.0), 24.0);
+    paint_thumb(tp, pic, thumb, 26.0);
     let title = project.as_ref().map(|pr| pr.title.clone()).unwrap_or_else(|| file_title(path));
     let folder = path.parent().map(|d| tilde(d)).unwrap_or_default();
     let tx = thumb.right() + 12.0;
@@ -589,23 +664,6 @@ pub fn remember(app: &mut App, path: &Path) {
 // ---------------------------------------------------------------- thumbnails
 
 const INK: Color32 = crate::theme::hex(0x24252a);
-
-/// A design's thumbnail, or the themed placeholder glyph.
-pub fn draw_thumb(p: &egui::Painter, pr: &Project, rect: Rect, glyph: f32) {
-    let th = pr.theme;
-    let surface = mix(th, 0.06, Color32::WHITE);
-    let bg3 = mix(th, 0.32, Color32::WHITE);
-    let muted = mix(th, 0.80, INK);
-    if let Some((tex, ts)) = crate::drive_thumbs::get(pr) {
-        let s = (rect.width() / ts.x).min(rect.height() / ts.y);
-        let r = Rect::from_center_size(rect.center(), ts * s);
-        p.image(tex, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-        return;
-    }
-    let size = glyph.min(rect.height()).min(rect.width());
-    let r = Rect::from_center_size(rect.center(), vec2(size, size));
-    icons::object_glyph(p, r, surface, bg3, mix(bg3, 0.7, muted), mix(bg3, 0.5, muted), alpha(muted, 0.7));
-}
 
 // ---------------------------------------------------------------- browser setup
 

@@ -215,7 +215,7 @@ fn header(ui: &mut Ui, inner: Rect, sim: &mut Sim, t: &Theme, frame: &Frame<'_>,
         let r = Rect::from_center_size(art.center(), size * (46. / size.x.max(size.y)));
         p.image(tex, r, Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)), Color32::WHITE);
     } else {
-        icons::paint(&p, icons::BOX, art.center(), 24., t.text2);
+        crate::home::placeholder(&p, project.theme, art, 30.);
     }
     let runs = Rect::from_center_size(inner.right_top() + vec2(-39., 23.), vec2(78., 34.));
     let part = sim.study.current.as_ref().map(|r| r.part.as_str()).or_else(|| frame.choices.get(sim.choice).map(|c| c.1)).unwrap_or(title);

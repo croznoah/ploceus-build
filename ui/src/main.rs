@@ -23,6 +23,7 @@ mod data;
 mod home;
 mod vcs;
 mod drive_thumbs;
+mod thumb_cache;
 mod editor;
 mod export;
 mod files;

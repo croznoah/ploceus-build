@@ -327,7 +327,7 @@ impl App {
         self.projects.insert(0, Project {
             id,
             title,
-            theme: crate::theme::hex(crate::theme::SWATCHES[id as usize % 8].1),
+            theme: crate::theme::design_theme(&path),
             working: false,
             model: doc.kind(),
             canvas: [220.0, 220.0, 250.0],

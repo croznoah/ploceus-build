@@ -1115,7 +1115,7 @@ impl MenuItem {
     pub fn thumb(self, th: crate::home::Thumb) -> Self {
         match th {
             crate::home::Thumb::Image(tex, size) => self.image(Some((tex, size))),
-            crate::home::Thumb::Placeholder(c) => self.glyph(c),
+            crate::home::Thumb::Placeholder(c) | crate::home::Thumb::Loading(c) => self.glyph(c),
         }
     }
     /// The design placeholder glyph, in colour `c`, in place of the icon.

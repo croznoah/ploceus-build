@@ -252,3 +252,10 @@ pub const SWATCHES: [(&str, u32); 8] = [
     ("Slate", 0x6b7a90),
 ];
 
+
+/// A design's colour, from its file: the same swatch every time it is pictured,
+/// open or not.
+pub fn design_theme(path: &std::path::Path) -> Color32 {
+    let h = path.to_string_lossy().bytes().fold(2166136261u32, |h, b| (h ^ b as u32).wrapping_mul(16777619));
+    hex(SWATCHES[(h % SWATCHES.len() as u32) as usize].1)
+}

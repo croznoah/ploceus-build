@@ -10,14 +10,15 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 
 use egui::{Align2, Color32, CursorIcon, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::app::App;
+use crate::home::Thumb;
 use crate::data::ModelKind;
 use crate::icons;
-use crate::theme::{Theme, hex, mix, sans};
+use crate::theme::{Theme, hex, sans};
 use crate::vcs::{self, Repo, Version};
 use crate::viewer::{Camera, RenderOpts, View};
 use crate::widgets::{self, MenuItem, SegOpt, cr, galley, galley_lh, put, theme};
@@ -81,7 +82,9 @@ pub struct HistoryState {
     me: Option<(String, String)>,
     /// Old versions' builds and thumbnails, by commit id.
     builds: HashMap<String, VBuild>,
-    thumbs: HashMap<String, (egui::TextureId, egui::Vec2, Arc<crate::viewer::Target>)>,
+    thumbs: HashMap<String, crate::thumb_cache::Pic>,
+    /// Versions whose picture was looked for in the disk cache (found or not).
+    looked: std::collections::HashSet<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -100,6 +103,38 @@ const LINE: f32 = 13.5 * 1.4;
 /// Versions shown at most, and how many of the newest get built for thumbnails.
 const MAX_VERSIONS: usize = 200;
 const BUILD_AHEAD: usize = 24;
+/// Height version thumbnails are rendered at, in points.
+const THUMB_PT: f32 = 64.0;
+
+/// Old versions built at once: a few, leaving cores for the app and the agent.
+fn parallel_builds() -> usize {
+    std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(1, 4))
+}
+
+/// The disk-cache key of version `commit`'s picture.
+fn thumb_key(commit: &str, entry: &Path, theme: Color32, ppp: f32) -> String {
+    let px = ((THUMB_PT * ppp).round() as u32).to_le_bytes();
+    crate::thumb_cache::key(&[b"version", commit.as_bytes(), entry.to_string_lossy().as_bytes(), &theme.to_array(), &px])
+}
+
+/// Pictures of the newest versions (and the previewed one) already on disk:
+/// those need no build to be shown.
+fn load_cached(st: &mut HistoryState, entry: &Path, theme: Color32, ctx: &egui::Context) {
+    let ppp = crate::thumb_cache::ppp(ctx);
+    let ids: Vec<String> = st
+        .selected
+        .iter()
+        .cloned()
+        .chain(st.log.iter().take(BUILD_AHEAD).map(|v| v.id.clone()))
+        .filter(|id| !st.thumbs.contains_key(id) && !st.looked.contains(id))
+        .collect();
+    for id in ids {
+        if let Some(pic) = crate::thumb_cache::load(ctx, &thumb_key(&id, entry, theme, ppp), THUMB_PT) {
+            st.thumbs.insert(id.clone(), pic);
+        }
+        st.looked.insert(id);
+    }
+}
 
 struct Laid {
     top: f32,
@@ -143,6 +178,7 @@ fn refresh(st: &mut HistoryState, folder: Option<&Path>, now: f64) {
     if moved {
         st.builds.clear();
         st.thumbs.clear();
+        st.looked.clear();
         st.selected = None;
         st.me = None;
     }
@@ -190,13 +226,27 @@ fn pump_builds(st: &mut HistoryState, entry: &Path, ctx: &egui::Context) {
             }
         }
     }
-    if st.builds.values().any(|b| matches!(b, VBuild::Running(_))) {
+    let running = st.builds.values().filter(|b| matches!(b, VBuild::Running(_))).count();
+    if running > 0 {
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
-        return;
     }
-    let Some(folder) = st.folder.clone() else { return };
-    let next = st.selected.clone().filter(|s| !st.builds.contains_key(s)).or_else(|| st.log.iter().take(BUILD_AHEAD).find(|v| !st.builds.contains_key(&v.id)).map(|v| v.id.clone()));
-    let Some(id) = next else { return };
+    for _ in running..parallel_builds() {
+        if !start_build(st, entry, ctx) {
+            break;
+        }
+    }
+}
+
+/// Start building the next version: the previewed one first, then the newest
+/// with neither a build nor a picture. False when there is none.
+fn start_build(st: &mut HistoryState, entry: &Path, ctx: &egui::Context) -> bool {
+    let Some(folder) = st.folder.clone() else { return false };
+    let next = st
+        .selected
+        .clone()
+        .filter(|s| !st.builds.contains_key(s))
+        .or_else(|| st.log.iter().take(BUILD_AHEAD).find(|v| !st.builds.contains_key(&v.id) && !st.thumbs.contains_key(&v.id)).map(|v| v.id.clone()));
+    let Some(id) = next else { return false };
     let rel = entry.strip_prefix(&folder).map(Path::to_path_buf).unwrap_or_else(|_| entry.file_name().map(PathBuf::from).unwrap_or_default());
     let (tx, rx) = mpsc::channel();
     let c = ctx.clone();
@@ -219,6 +269,7 @@ fn pump_builds(st: &mut HistoryState, entry: &Path, ctx: &egui::Context) {
         })
         .expect("spawn version build");
     st.builds.insert(id, VBuild::Running(rx));
+    true
 }
 
 /// Where old versions are unpacked to be built: the user's cache, outside the
@@ -316,6 +367,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let folder = folder_of(app);
     refresh(&mut app.editor.history, folder.as_deref(), now);
     if let Some(entry) = project.file.clone() {
+        load_cached(&mut app.editor.history, &entry, project.theme, ui.ctx());
         pump_builds(&mut app.editor.history, &entry, ui.ctx());
     }
     let width = 372f32.min(rect.width() * 0.42).round();
@@ -721,8 +773,8 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
 
     // Thumbnails of the versions built so far (drawn once each).
-    if let (Some(renderer), Some(rs)) = (app.renderer.as_mut(), app.rs.as_ref()) {
-        let ppp = ui.ctx().pixels_per_point();
+    if let (Some(renderer), Some(rs), Some(entry)) = (app.renderer.as_mut(), app.rs.as_ref(), project.file.as_deref()) {
+        let ppp = crate::thumb_cache::ppp(ui.ctx());
         let st = &mut app.editor.history;
         let todo: Vec<(String, ModelKind)> = st
             .builds
@@ -733,10 +785,15 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
             })
             .collect();
         for (id, k) in todo {
-            renderer.model(&rs.device, k, project.theme);
-            let (target, size) = renderer.thumbnail(rs, k, project.theme, 64.0, ppp.max(1.0) * 1.5);
-            if let Some(tex) = target.tex {
-                st.thumbs.insert(id, (tex, size, Arc::new(target)));
+            let (target, size) = renderer.thumbnail(rs, k, project.theme, THUMB_PT, ppp);
+            crate::thumb_cache::store(rs, &target, &thumb_key(&id, entry, project.theme, ppp));
+            // Only a previewed version's model is drawn again; the rest are rebuilt
+            // into the renderer if they ever are.
+            if st.selected.as_deref() != Some(id.as_str()) {
+                renderer.forget(k);
+            }
+            if let Some(pic) = crate::thumb_cache::Pic::from_target(target, size) {
+                st.thumbs.insert(id, pic);
             }
         }
     }
@@ -873,22 +930,20 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
             if sys {
                 pt.multiply_opacity(0.85);
             }
+            // The same picture as everywhere else: the design alone, no tile; the
+            // current version is the live render when nothing changed since.
             let st = &app.editor.history;
-            match (st.thumbs.get(&v.id), st.builds.get(&v.id)) {
-                (Some((tid, size, _)), _) => {
-                    let inner = th;
-                    let s = (inner.width() / size.x).min(inner.height() / size.y);
-                    let ir = Rect::from_center_size(inner.center(), *size * s);
-                    pt.image(*tid, ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-                }
-                (None, Some(VBuild::Ready(_) | VBuild::Failed(_))) => {
-                    icons::paint(&pt, icons::icon(icons::BOX).stroke(round_stroke(16.0)), th.center(), 16.0, t.muted.gamma_multiply(0.6));
-                }
-                _ if i < BUILD_AHEAD => {
-                    pt.rect_filled(th, cr(12.0), t.bg1);
-                    shimmer(ui, &pt, th, &t, now)
-                }
-                _ => {}
+            let live = (current && !dirty).then(|| crate::drive_thumbs::get(&project)).flatten();
+            let glyph = ts * 0.6;
+            let pic = match (st.thumbs.get(&v.id), live, st.builds.get(&v.id)) {
+                (Some(pic), _, _) => Some(Thumb::Image(pic.tex, pic.size)),
+                (None, Some((tex, size)), _) => Some(Thumb::Image(tex, size)),
+                (None, None, Some(VBuild::Ready(_) | VBuild::Failed(_))) => Some(Thumb::Placeholder(project.theme)),
+                _ if i < BUILD_AHEAD || selected == Some(i) => Some(Thumb::Loading(project.theme)),
+                _ => Some(Thumb::Placeholder(project.theme)),
+            };
+            if let Some(pic) = pic {
+                crate::home::paint_thumb(&pt, pic, th, glyph);
             }
 
             // Hover shortcuts, over the rendering's foot.
@@ -1063,30 +1118,6 @@ fn empty(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, why: Empty) {
             Err(e) => app.notify(format!("Couldn't save a version: {e}")),
         }
     }
-}
-
-/// `.placeholder`: a light band sweeping across while a thumbnail renders.
-fn shimmer(ui: &Ui, p: &egui::Painter, r: Rect, t: &Theme, now: f64) {
-    let phase = ((now % 1.4) / 1.4) as f32;
-    let bw = r.width() * 3.0;
-    let x0 = r.left() - phase * 1.5 * (bw - r.width());
-    let stops = [(0.3, Color32::TRANSPARENT), (0.5, t.bg2), (0.7, Color32::TRANSPARENT)];
-    let mut mesh = egui::Mesh::default();
-    let n = 24;
-    for k in 0..=n {
-        let f = 0.3 + 0.4 * k as f32 / n as f32;
-        let x = x0 + bw * f;
-        let col = if f <= 0.5 { mix(stops[1].1, (f - 0.3) / 0.2, stops[0].1) } else { mix(stops[2].1, (f - 0.5) / 0.2, stops[1].1) };
-        mesh.colored_vertex(pos2(x, r.top()), col);
-        mesh.colored_vertex(pos2(x, r.bottom()), col);
-        if k > 0 {
-            let b = (k * 2) as u32;
-            mesh.add_triangle(b - 2, b - 1, b);
-            mesh.add_triangle(b - 1, b, b + 1);
-        }
-    }
-    p.with_clip_rect(r.intersect(p.clip_rect())).add(egui::Shape::mesh(mesh));
-    ui.ctx().request_repaint();
 }
 
 /// CSS timing: cubic-bezier curves, transitions (retargeting from the current

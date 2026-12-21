@@ -611,7 +611,8 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         let fg = if active { t.text } else { lerp_color(t.muted, t.text, h) };
         // Favicon: the design's thumbnail.
         let fav = Rect::from_center_size(pos2(r.left() + 1.0 + 10.0 + 11.0, cy), vec2(22.0, 22.0));
-        crate::home::draw_thumb(&p, project, fav, 22.0);
+        let pic = crate::home::design_thumb(app, project);
+        crate::home::paint_thumb(&p, pic, fav, 20.0);
         let title_w = r.width() - chrome_w;
         let g = galley_elide(&cui, title, font.clone(), fg, title_w);
         put(&p, pos2(fav.right() + 7.0, cy), Align2::LEFT_CENTER, g);
