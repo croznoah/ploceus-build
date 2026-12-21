@@ -239,7 +239,10 @@ pub fn compare(relation: Relation, op: &str, base: &Res, var: &Res, tol: Tol) ->
             };
             let dc = (want_c - *c1).length() / tol.k;
             let detail = || format!("volume {v0:.9} vs {v1:.9} (diff {dv:.3e}), area {a0:.7} vs {a1:.7} (diff {da:.3e}), centroid off by {dc:.3e}, counts {f0}f/{e0}e/{n0}v vs {f1}f/{e1}e/{n1}v");
-            if dv > res {
+            // Below 1e-6 mm3 (the floor a sliver against empty is judged by above) two slivers
+            // are the same answer: near 2 of seed 0x3e7a0001 under the odd rotation gives
+            // 1e-9 or 1e-7 mm3 depending on the platform's rounding.
+            if dv > res + 1e-6 {
                 return Some(mk(Class::Differs, "volume", detail()));
             }
             // Equal volumes and different areas: a sliver at the tolerance (two faces 1e-5 mm

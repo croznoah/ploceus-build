@@ -506,7 +506,7 @@ pub fn run(args: &[String]) -> ExitCode {
                 _ => tally.failed += 1,
             }
             // A language error (E0xxx below E0400) is the generator writing a bad program.
-            if o.codes.iter().any(|c| c.as_str() < "E0400") {
+            if o.codes.iter().any(|c| c.strip_prefix('E').and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| n < 400)) {
                 gen_errors += 1;
             }
             for c in &o.codes {
@@ -617,7 +617,7 @@ mod tests {
         for i in 0..40 {
             let p = generate(0x5eed, i);
             let m = panda_eval::evaluate(&p.text);
-            let lang: Vec<_> = m.diags.iter().filter(|d| d.severity == panda_lang::Severity::Error && d.code < "E0400").collect();
+            let lang: Vec<_> = m.diags.iter().filter(|d| d.severity == panda_lang::Severity::Error && d.code.strip_prefix('E').and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| n < 400)).collect();
             assert!(lang.is_empty(), "program {i}: {:?}\n{}", lang.iter().map(|d| format!("{} {}", d.code, d.message)).collect::<Vec<_>>(), p.text);
         }
     }
