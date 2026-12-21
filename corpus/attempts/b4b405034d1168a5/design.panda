@@ -1,0 +1,20 @@
+design pen_organizer "Desk organizer with three pen compartments, middle one twice as wide"
+// Needs: 3 compartments for pens/pencils; middle twice as wide as the others (68 vs 34 mm, same 34 depth in y
+// so it stays inside the 50 mm body), depth 80 so pens stay upright, 6 mm walls between, 5 mm floor, flat base, one solid.
+
+param bore = 34 in 20..40        // side compartments width; middle is 2x
+param wall = 6 in 3..10
+param h    = 90 in 60..120
+let side_x = bore + wall + bore/2   // side cup centre: half middle width + wall + radius
+
+part organizer material PLA {
+  body   = rounded_box(2*side_x + bore + 2*wall + 4, 50, h: h, r: 6)
+  middle = cut slot(2*bore, bore, depth: h - 5) on body.top
+  left   = cut hole(d: bore, depth: h - 5) on body.top at {x: -side_x}
+  right  = cut hole(d: bore, depth: h - 5) on body.top at {x: side_x}
+  ledge  = add box(150, 35, 36) on body.side(-y) at {z: 17.5}
+  phone  = cut slot(100, 12, depth: 25) on ledge.side(+z) tilt 15 toward -y
+  soften = fillet [body.top.edges, body.bottom.edges, ledge.edges] 1.5
+}
+
+check single_solid(organizer)

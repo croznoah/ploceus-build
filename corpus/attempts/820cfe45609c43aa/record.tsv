@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	820cfe45609c43aa	refused	-	E0206 other	-	E0206	1	E0206: unknown name `service_travel`; fix: define it first with `param service_travel = …` or `let service_travel = …`	panda explain corpus/attempts/820cfe45609c43aa/design.panda

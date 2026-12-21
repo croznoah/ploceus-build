@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	6ef94ae9e65d6c00	refused	add	E0515 other	-	E0515	1	E0515 leaf.knuckles: face `notches.side(+x)[3]` no longer exists; fix: a later feature removed it; place this feature on a face that is still there	panda explain corpus/attempts/6ef94ae9e65d6c00/design.panda

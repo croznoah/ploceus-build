@@ -1,0 +1,33 @@
+phone_stand: Desk stand for a phone in landscape, leaning back 20 deg from vertical
+built in 41 ms, 1 part, 1 error, 2 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part stand (PLA): 110 x 75 x 45 mm (x -55..55, y -37.5..37.5, z 0..45), 325,967 mm³, 21 faces, 3 holes or loops through
+  body   rounded_box 110x75x45 r6                            +369,859 mm³  [x -55..55, y -37.5..37.5, z 0..45]
+  seat   slot 96x13 on body.top at … tilt lean toward -y       −36,352 mm³  [x -48..48, y -8.37..14.92, z 14.59..45]
+  port   slot 30x9 on body.bottom at …, also opens through seat.floor      −4,222.3 mm³  [x -15..15, y -6.5..2.5, z 0..18.35]
+  cable  hole d8 on body.side(-y) at … through, cuts 2 separate pieces of material (its faces meet body.side(+y), port.side(+y), port.side(-y), body.side(-y))      −3,317.5 mm³  [x -4..4, y -37.5..37.5, z 0.5..8.5]
+  soft   fillet                                            FAILED (see problems)
+note[N0102] stands on the table (z 0) on: `stand.body` within x -55..55, y -37.5..37.5; `stand.port` within x -15..15, y -6.5..2.5
+note[N0604] print: `stand` lies on its -z side as modelled: 110 x 75 x 45 mm, 7966.4 mm² on the bed; needs no support
+note[N0602] material: `stand` PLA 404.2 g solid, about 97.6 g printed, 32.73 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] stand.soft: a fillet of 1 mm does not fit on the edge between body.side(-y) and body.bottom: body.side(-y) is only 0.5 mm wide there
+  --> design.panda:15:3
+   |  soft  = fillet body.bottom.edges 1
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `soft  = fillet body.bottom.edges 0.5` (tried: it builds): the largest of 0.75, 0.5, 0.45, 0.3 that does. Or: the largest fillet that fits there is just under 0.5 mm
+   = kernel: fillet, blend-size (face-too-narrow): body.side(-y) (plane), body.bottom (plane), edge 0 (line); size 1; width 0.5; largest 0.5
+warning[W0530] `stand` has a wall 0.51 mm thick between `body.bottom` and `cable.bore` near (0.2, 25.8, 0.3) (110 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.panda:10:6
+   |  part stand material PLA {
+   |       ^^^^^
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0546] stand.seat: `stand.seat` (96 x 23.3 x 30.4 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.panda:12:3
+   |  seat  = cut slot(width - 14, slot_t, depth: slot_dep) on body.top at {y: 8} tilt lean toward -y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check what it must take: `check width(stand.seat) >= 96` (tried: it builds), `check depth(stand.seat) >= 23.2` (tried: it builds), `check volume(stand.seat) >= 36.3 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

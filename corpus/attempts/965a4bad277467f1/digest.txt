@@ -1,0 +1,46 @@
+pi4_case_bottom: Bottom half of a Raspberry Pi 4 case
+built in 99 ms, 2 parts, 1 error, 1 warning; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part pi (reference): 87 x 61.5 x 17.6 mm (x -42.5..44.5, y -33.5..28, z 7..24.6), 20,422.5 mm³, 52 faces, 4 holes or loops through
+  pcb    plate 85x56x1.6 at …                  +7,616 mm³  [x -42.5..42.5, y -28..28, z 7..8.6]
+  holes  hole d2.7 on pcb.top through x4        −36.6 mm³  [x -40.35..20.35, y -25.85..25.85, z 7..8.6]
+  eth    box 21x16x13.5 on pcb.top at …        +4,536 mm³  [x 23.5..44.5, y -25.75..-9.75, z 8.6..22.1]
+  usb1   box 17x13x16 on pcb.top at …          +3,536 mm³  [x 27.5..44.5, y -5.5..7.5, z 8.6..24.6]
+  usb2   box 17x13x16 on pcb.top at …          +3,536 mm³  [x 27.5..44.5, y 12.5..25.5, z 8.6..24.6]
+  usbc   box 9x8x3.3 on pcb.top at …           +237.6 mm³  [x -35.8..-26.8, y -30..-22, z 8.6..11.9]
+  hdmi1  box 7.5x7x3.5 on pcb.top at …         +183.8 mm³  [x -20.25..-12.75, y -29.5..-22.5, z 8.6..12.1]
+  hdmi2  box 7.5x7x3.5 on pcb.top at …         +183.8 mm³  [x -6.75..0.75, y -29.5..-22.5, z 8.6..12.1]
+  audio  box 7x15x6 on pcb.top at …              +630 mm³  [x 7.5..14.5, y -33.5..-18.5, z 8.6..14.6]
+
+part case (PETG): 90 x 61 x 14 mm (x -45..45, y -30.5..30.5, z 0..14), 17,667.4 mm³, 54 faces, keeps 14.4 ml of water standing after a rinse (6 mm deep), 3 holes or loops through
+  body     rounded_box 90x61x14 r3                            +76,751.8 mm³  [x -45..45, y -30.5..30.5, z 0..14]
+  cavity   pocket inset 2 on body.top                         −58,813.7 mm³  [x -43..43, y -28.5..28.5, z 2..14]
+  posts    cylinder d6 h5 on cavity.floor x4                     +565.5 mm³  [x -42..22, y -27.5..27.5, z 2..7]
+  pilots   hole d2.05 (M2.5 tap) on posts.top x4                  −79.2 mm³  [x -40.02..20.02, y -25.52..25.52, z 1..7]
+  eth_o    box 17x15x5 on body.side(+x) at … through wall          −289 mm³  [x 43..45, y -26.25..-9.25, z 5.5..14]
+  usb_o    box 15x18x5                                       FAILED (see problems)
+  usbc_o   box 10x6x5 on body.side(-y) at … through wall           −120 mm³  [x -36.3..-26.3, y -30.5..-28.5, z 7..13]
+  hdmi_o   box 8.5x6x5 on body.side(-y) through wall x2            −204 mm³  [x -20.75..1.25, y -30.5..-28.5, z 7..13]
+  audio_o  box 8x14x5 on body.side(-y) at … through wall           −144 mm³  [x 7..15, y -30.5..-28.5, z 5..14]
+
+checks
+  pass  single_solid(case)  [C0101]
+note[N0202] bill of materials: make case (22.4 g PETG, 17.7 cm³); not made here (reference) pi
+note[N0604] print: `case` lies on its -z side as modelled: 90 x 61 x 14 mm, 5482 mm² on the bed; needs no support; bridges `usbc_o.side(+z)` 10 mm, `hdmi_o.side(+z)[1]` 8.5 mm, `hdmi_o.side(+z)[2]` 8.5 mm (within the 10 mm it spans)
+note[N0602] material: `case` PETG 22.4 g solid, about 20.2 g printed, 6.61 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `case` holds 14.35 ml in 5 basin(s), 14.35 ml left after draining: basin 1 on `case.cavity.floor`: 14.28 ml, 3 mm deep, lowest at (-42.3, -27.8, 2); overflows at (14.7, -28.6, 5) off the part near (14.7, -30.1, 5) over `case.audio_o.side(-z)`; no drain: it holds it all (a drain hole at (-42.3, -27.8, 2) or a floor sloping to an edge empties it); basin 2 on `case.pilots.floor`: 0.01 ml, 6 mm deep, lowest at (-39.3, -24.8, 1); overflows at (-38.6, -23.3, 7) into basin 1; no drain: it holds it all (a drain hole at (-39.3, -24.8, 1) or a floor sloping to an edge empties it); basin 3 on `case.pilots.floor`: 0.02 ml, 6 mm deep, lowest at (18.4, -24.8, 1); overflows at (19.9, -23.3, 7) into basin 1; no drain: it holds it all (a drain hole at (18.4, -24.8, 1) or a floor sloping to an edge empties it); basin 4 on `case.pilots.floor`: 0.02 ml, 6 mm deep, lowest at (-39.3, 23.9, 1); overflows at (-38.6, 26.2, 7) into basin 1; no drain: it holds it all (a drain hole at (-39.3, 23.9, 1) or a floor sloping to an edge empties it); basin 5 on `case.pilots.floor`: 0.02 ml, 6 mm deep, lowest at (18.4, 23.9, 1); overflows at (19.2, 26.2, 7) into basin 1; no drain: it holds it all (a drain hole at (18.4, 23.9, 1) or a floor sloping to an edge empties it); most rain (94%) leaves over the edge near (10.9, -30.1, 5) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (1 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0519] case.usb_o: no wall behind this point: going into the face at (45, 1, 15) meets no material, so the point is off the face
+  --> design.panda:35:105
+   |  usb_o  = cut box(15, 18, h: 5) on body.side(+x) at [{y: by + 29, z: bz + 8}, {y: by + 47, z: bz + 8}] through wall
+   |                                                                                                        ^^^^^^^
+   = fix: move the point onto the face (the part spans x -45..45, y -30.5..30.5, z 0..14); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
+warning[W0520] parts `pi` and `case` overlap: 210.6 mm³ of both, within x 43..44.5, y -5.5..25.5, z 8.6..14
+  --> design.panda:29:6
+   |  part case material PETG {
+   |       ^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)

@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	bb4770918c4c82f6	refused	cut	E0514 other	-	E0514	1	E0514 stand.window: `profile` has no face `side(-y)`; fix: did you mean `profile.top`? (it faces -y)	panda explain corpus/attempts/bb4770918c4c82f6/design.panda

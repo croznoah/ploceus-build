@@ -1,0 +1,26 @@
+design phone_stand "Desk stand holding a phone in landscape, leaning back 25 deg"
+
+param width  = 90 in 60..140     // stand width along y
+param angle  = 65 in 55..75      // backrest angle from horizontal
+param ledge  = 15 in 11..20      // ledge depth: phone + case up to ~13 mm thick
+param rest   = 75 in 50..90      // backrest length along the slope
+param depth  = 110 in 90..140    // footprint front to back
+
+let lip_t  = 5                   // front lip thickness
+let lip_h  = 18                  // front lip top height
+let shelf  = 10                  // height of the ledge the phone stands on
+let back_t = 6                   // backrest thickness
+let bx     = lip_t + ledge       // foot of the backrest
+let tfx    = bx + rest * cos(angle)
+let tfz    = shelf + rest * sin(angle)
+let tbx    = tfx + back_t * sin(angle)
+let tbz    = tfz - back_t * cos(angle)
+
+part stand material PETG {
+  profile = polygon([0, 0, 2], [depth, 0, 2], [tbx, tbz, 3], [tfx, tfz, 3], [bx, shelf, 2],
+                    [lip_t, shelf, 1], [lip_t, lip_h, 1], [0, lip_h, 1], h: width)
+              at {x: 0, y: width / 2, z: 0} along -y
+  window  = cut polygon([32, 8, 4], [94, 8, 4], [58, 60, 4], depth: width) on profile.side(-y)
+}
+
+check single_solid(stand)

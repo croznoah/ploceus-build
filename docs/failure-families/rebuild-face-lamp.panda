@@ -1,0 +1,6 @@
+part shade material PETG {
+  body   = cylinder(d: 50, h: 1)
+  collar = add tube(od: 50, id: 34, h: 4) on body.top
+  walls  = shell body.bottom 4
+  r1 = cut hole(d: 1) on body.side at around(1) through 1
+}

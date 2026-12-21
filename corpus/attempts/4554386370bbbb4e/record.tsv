@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	4554386370bbbb4e	refused	-	E0205 other	-	E0205	1	E0205: feature `feet` has the same name as a parameter; fix: rename the feature	panda explain corpus/attempts/4554386370bbbb4e/design.panda

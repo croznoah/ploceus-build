@@ -1,0 +1,4 @@
+part pot material PETG {
+  body    = cylinder(d: 80, h: 2) at {x: 0}
+  eye_r   = add sphere(d: 3) at {x: 10, y: -40, z: 1}
+}

@@ -1,0 +1,18 @@
+shaft_collar: Shaft collar with M5 set screw
+built in 11 ms, 1 part, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part collar (steel): 30 x 30 x 12 mm (x -15..15, y -15..15, z 0..12), 7,125.1 mm³, 4 faces, keeps 1.3 ml of water standing after a rinse (12 mm deep), 1 hole or loop through
+  body   tube d30/12           +7,125.1 mm³  [x -15..15, y -15..15, z 0..12]
+  screw  hole d4.2 (M5 tap)  FAILED (see problems)
+note[N0604] print: `collar` lies on its -z side as modelled: 30 x 30 x 12 mm, 591.9 mm² on the bed; needs no support
+note[N0602] material: `collar` Steel 55.9 g solid, about 24.2 g printed, 1.28 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0514] collar.screw: `body` has no face `side`
+  --> design.panda:9:31
+   |  screw = cut hole(M5 tap) on body.side at {angle: 90, z: len / 2} through wall
+   |                              ^^^^^^^^^
+   = fix: did you mean `body.outside` (tried: it builds)?

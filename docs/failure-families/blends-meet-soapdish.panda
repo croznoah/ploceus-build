@@ -1,0 +1,6 @@
+part dish material PETG {
+  body   = rounded_box(20, 20, h: 2)
+  tray   = cut pocket(inset: 1, depth: 1) on body.top
+  drains = cut slot(10, 6) on tray.floor at grid(1, 2, 10) through
+  base_r = fillet body.bottom.edges 1
+}

@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	d9f7f083f9e54914	unexplained	-	E0101 other	-	E0101	1	no fix line: E0101: expected `}` to close the coordinates, found `gusset_l`	panda explain corpus/attempts/d9f7f083f9e54914/design.panda

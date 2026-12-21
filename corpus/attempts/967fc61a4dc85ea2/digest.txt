@@ -1,0 +1,62 @@
+desk_organizer: Desk organizer with three pen and pencil compartments and a phone slot
+built in 230 ms, 2 parts, 1 error, 4 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part organizer (PLA): 276 x 120 x 100 mm (x -138..138, y -80..40, z 0..100), 521,100 mm³, 94 faces, keeps 1914.9 ml of water standing after a rinse (97 mm deep)
+  body        rounded_box 276x120x100 r6 at …                   +3,308,909 mm³  [x -138..138, y -80..40, z 0..100]
+  ledge       box 278x40x78 on body.top at …, also opens through body.side(+x), body.side(-x), body.corner(-x-y), body.side(-y), body.corner(+x-y)      −859,914 mm³  [x -138..138, y -80..-40, z 22..100]
+  middle      rounded_box 132x74x97 r4 on body.top at …           −946,163 mm³  [x -66..66, y -37..37, z 3..100]
+  sides       rounded_box 66x74x97 r4 on body.top x2              −944,831 mm³  [x -135..135, y -37..37, z 3..100]
+  phone_slot  box 180x13x15 on ledge.floor at … tilt lean toward -y       −35,100 mm³  [x -90..90, y -72.16..-55.27, z 5.83..22]
+  step_v      fillet 3 on 2 edges                                   −301.3 mm³
+  top_out     fillet 2 on 8 edges (5 along `body`, 2 along `step_v`, 1 along `ledge`)      −602.1 mm³
+  ledge_e     fillet                                            FAILED (see problems)
+  rim_in      fillet 0.8 on 24 edges (8 along `middle`, 16 along `sides`)      −131.1 mm³
+  slot_e      fillet 1 on 4 edges                                    −96.2 mm³
+  base_r      fillet 2 on 8 edges                                   −668.6 mm³
+
+part phone (reference): 165 x 28.676 x 76.905 mm (x -82.5..82.5, y -70.671..-41.995, z 8.864..85.769), 114,716 mm³, 9 faces
+  foot  box 165x9x0.5 at …                                +742.5 mm³  [x -82.5..82.5, y -70.51..-61.51, z 10.69..11.19]
+  body  box 165x9x76 on foot.top tilt lean toward +y    +113,973 mm³  [x -82.5..82.5, y -70.67..-41.99, z 8.86..85.77]
+
+checks
+  pass  single_solid(organizer)  [C0101]
+note[N0655] comes apart: `phone` comes off `organizer` in two moves: toward +y 1.8 mm, then up (it goes on the other way round: down, then toward -y 1.8 mm)
+note[N0202] bill of materials: make organizer (646.2 g PLA, 521.1 cm³); not made here (reference) phone
+note[N0111] sharp outside edges running into the rounds on `organizer`: 10 (2 along y [x 138, y -74..-37, z 22] [x -138, y -74..-37, z 22]; 8 slanted within [x -91.3..91.3, y -70..-54.2, z 20.7..22])
+note[N0110] gaps between parts: `organizer` to `phone` 0.92 mm at the closest, near (-47.2, -71, 11.8)
+note[N0610] print: `organizer` (809.4 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `organizer` lies on its -z side as modelled: 276 x 120 x 100 mm, 31537.7 mm² on the bed; needs support under 1 face (809.4 mm²): … [more: --detail N0604]
+note[N0602] material: `organizer` PLA 646.2 g solid, about 312.5 g printed, 104.78 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, … [more: --detail N0602]
+note[N0702] water: `organizer` holds 1925.56 ml in 4 basin(s), 1925.56 ml left after draining: basin 1 on `organizer.phone_slot.floor`: 29.74 ml, 16 mm deep, … [more: --detail N0702]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (0 overlap); walls at least … [more: --detail N0100]
+
+problems
+error[E0520] organizer.ledge_e: a fillet of 3 mm does not fit on the edge between ledge.floor and step_v.face: `step_v` already cut into ledge.floor at this corner, leaving it only 0.06 mm wide there
+  --> design.panda:54:3
+   |  ledge_e = fillet edges(ledge.floor, [body, step_v]) 3                     // front and ends of the ledge
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `step_v` and this fillet meet at the corner, and made one after the other the second has no room: fillet both sets of edges in one fillet, at one size, in place of both lines: `step_v = fillet [edges(ledge.side(+y), …), edges(ledge.floor, …)] 3` (smaller sizes tried (2.25, 1.5, 0.9) do not build either)
+   = kernel: fillet, blend-size (face-too-narrow): ledge.floor (plane), step_v.face (cylinder), edge 64 (circle); size 3; width 0.0588; largest 0.0588
+warning[W0546] organizer.middle: `organizer.middle` (132 x 74 x 97 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.panda:45:3
+   |  middle = cut rounded_box(mid_w, comp_d, h: height - floor_t, r: 4) on body.top
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check what it must take: `check width(organizer.middle) >= 132` (tried: it builds), `check depth(organizer.middle) >= 74` (tried: it builds), `check volume(organizer.middle) >= 946.1 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
+warning[W0546] organizer.sides: `organizer.sides` (66 x 74 x 97 mm x2) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.panda:47:3
+   |  sides  = cut rounded_box(comp_w, comp_d, h: height - floor_t, r: 4) on body.top
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check what it must take: `check width(organizer.sides) >= 66` (tried: it builds), `check depth(organizer.sides) >= 74` (tried: it builds) (each of the 2 copies is measured, the smallest decides). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
+warning[W0548] `phone` is modelled 2.4 mm above where it comes to rest on `organizer.phone_slot`, `organizer.ledge`: nothing holds it there, so everything checked with it there (its fit, a plug reaching it, tipping) is off by that much
+  --> design.panda:61:6
+   |  part phone reference {
+   |       ^^^^^
+   = fix: model `phone` resting where it really sits (stand its first feature on the face it rests on: `on organizer.<face>`), or, if something should hold it up there, add that ledge or support
+warning[W0549] phone: `phone` is held by `organizer` and is a phone that charges through a socket, but no `port` is modelled on it: whether a plug fits, whether `organizer` or the table is in its way and whether its cable gets out are untested, so do not claim it charges in place
+  --> design.panda:61:6
+   |  part phone reference {
+   |       ^^^^^
+   = fix: make it the library device, which carries its socket, as `phone`'s first line: `body = std.phone(w: 165, h: 77.6, t: 9)` (tried: as written it does not build here, so adapt it) (then `on`/`at`/`tilt` as before; `port_x:` if the socket is off-centre); or cut its socket where it really is, `usb = cut port(8.34, 2.56) on <its face>`. The build then checks the plug and its cable every time
+summarised: the full digest is 9428 characters, over the budget of 8000; shortened: long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)

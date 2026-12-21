@@ -1,0 +1,29 @@
+design organizer "Desk organizer with three pen compartments"
+// Needs: 3 compartments, each fits pens/pencils (~12 mm dia) with room for a few, stands stable,
+// walls >= 1.6 mm, floor thick enough, prints as one solid.
+param cell_w = 40 in 25..60
+param cell_d = 50 in 25..70
+param wall   = 2.4 in 1.6..4
+param height = 90 in 50..130
+let mid_w = 2*cell_w          // middle compartment is twice as wide
+let offset = mid_w/2 + wall + cell_w/2
+
+part organizer material PETG {
+  body  = box(4*cell_w + 4*wall, cell_d + 2*wall, h: height)
+  sides = cut box(cell_w, cell_d, depth: height - 5) on body.top at [{x: -offset}, {x: offset}]
+  mid   = cut box(mid_w, cell_d, depth: height - 5) on body.top
+  // front ledge holding a phone, leaning back ~15 deg
+  ledge = add box(4*cell_w + 4*wall, 40, h: 55) on body.side(-y) at {z: 20}
+  phone_slot = cut box(90, 12, depth: 30) on ledge.side(+z) tilt 10 toward -y
+  // round the outside last
+  vert   = fillet [body.edges(along: z), ledge.edges(along: z)] 3
+  bottom = fillet [edges(body.bottom, [body, vert]), edges(ledge.bottom, [ledge, vert])] 3
+  ledge_top = fillet [edges(ledge.side(+z), [ledge.top, ledge.side(-x), ledge.side(+x)]), edges(ledge.side(+z), vert)] 1
+  top    = fillet edges(body.top, [body, vert]) 1
+}
+
+part phone reference {
+  ph = box(75, 9, h: 150) on organizer.phone_slot.floor
+}
+
+check single_solid(organizer)

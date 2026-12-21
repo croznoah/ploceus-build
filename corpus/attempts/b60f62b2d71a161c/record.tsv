@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	b60f62b2d71a161c	refused	-	E0201 offset	-	E0201	1	E0201: `wall` is defined twice; fix: rename one of them	panda explain corpus/attempts/b60f62b2d71a161c/design.panda

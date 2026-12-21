@@ -1,0 +1,49 @@
+// A two-part box for a 65 x 45 mm sensor board, using only features built today.
+
+design sensor_box "Box for a 65 x 45 mm sensor board"
+
+param board_l  = 65  in 30..80   @user
+param board_w  = 45  in 20..60   @user
+param wall     = 2   in 1.6..4
+param floor_t  = 2   in 1.6..4
+param height   = 18  in 10..40
+param corner_r = 3   in 1..6
+param post_h   = 4   in 2..8
+param ear_t    = 3   in 2..5     // wall-mount tab thickness
+param ear_len  = 12  in 10..20   // how far the tabs stick out of the box (M4 screw, 8 mm head)
+
+let outer = size(board_l + 2*wall + 6, board_w + 2*wall + 6)
+let holes = corners(board_l - 6, board_w - 6)
+let lid_holes = corners(outer.x - 2*wall - 2, outer.y - 2*wall - 2)   // in the cavity's corners
+
+part box material PETG {
+  body   = rounded_box(outer, h: height, r: corner_r)
+  cavity = cut pocket(inset: wall, depth: height - floor_t, r: corner_r - wall) on body.top
+  posts  = add cylinder(d: 6, h: post_h) on cavity.floor at holes
+  pilots = cut hole(M2 tap, depth: post_h + 1) on posts.top
+  bosses = add cylinder(d: 4.5, h: height - floor_t) on cavity.floor at lid_holes   // lid screws thread in here
+  taps   = cut hole(M2 tap, depth: 8) on bosses.top
+  cable  = cut slot(10, 5) on body.side(-x) at {z: floor_t + post_h + 4} through wall
+  mount  = cut hole(M3 clearance) on cavity.floor at {x: 0, y: 0} through
+  foot   = fillet edges(body.bottom, body) 1.5
+  rim    = fillet edges(body.top, body) 0.8
+  ear_r  = add box(20, ear_t, h: ear_len) on body.side(+x) at {z: ear_t / 2}   // wall-mount tab, flush with the bottom
+  ear_l  = add box(20, ear_t, h: ear_len) on body.side(-x) at {z: ear_t / 2}
+  wall_screws = cut hole(M4 clearance) on ear_r.top through
+  wall_screws_l = cut hole(M4 clearance) on ear_l.top through
+}
+
+part lid material PETG {
+  plate  = rounded_plate(outer, t: 2, r: corner_r) at {x: 0, y: 0, z: height}
+  screws = cut hole(M2 clearance) on plate.top at lid_holes through
+  window = cut box(20, 10) on plate.top through
+  vents  = cut slot(24, 2.5) on plate.top through
+           at [{x: 0, y: 12}, {x: 0, y: 17}, {x: 0, y: 22}, {x: 0, y: -12}, {x: 0, y: -17}, {x: 0, y: -22}]
+  edge   = fillet edges(plate.top, plate) 0.8
+  win_r  = chamfer window.opening.edges 0.4
+}
+
+check single_solid(box, lid)
+check fits_bed(box, lid, bed: size(220, 220, 250))
+require wall >= 1.6
+

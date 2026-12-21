@@ -1,0 +1,3 @@
+main	design.panda
+source	trace:x5/x-hook.jsonl
+when	trace

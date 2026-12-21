@@ -1,0 +1,25 @@
+desk_tray: Desk organiser tray with three compartments
+built in 29 ms, 1 part, 1 error, 0 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part tray (PETG): 200 x 120 x 40 mm (x -100..100, y -60..60, z 0..40), 112,640 mm³, 29 faces, keeps 840.5 ml of water standing after a rinse (38 mm deep)
+  body     rounded_box 200x120x40 r8         +957,802 mm³  [x -100..100, y -60..60, z 0..40]
+  walls    shell 2 open body.top             −862,793 mm³
+  rim      fillet                          FAILED (see problems)
+  divider  box 2x118x38 on walls.floor x2     +17,632 mm³  [x -34..34, y -58..58, z 2..40]
+
+checks
+  pass  single_solid(tray)  [C0101]
+note[N0604] print: `tray` lies on its -z side as modelled: 200 x 120 x 40 mm, 23943.8 mm² on the bed; needs no support
+note[N0602] material: `tray` PETG 143.1 g solid, about 126.6 g printed, 41.46 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `tray` holds 855.53 ml in 3 basin(s), 855.53 ml left after draining: basin 1 on `tray.walls.floor`: 287.43 ml, 38 mm deep, lowest at (-94.1, -57.4, 2); overflows at (-34.1, 59.3, 40) off the part near (-34.1, 59.3, 40) over `tray.body.top`; no drain: it holds it all (a drain hole at (-94.1, -57.4, 2) or a floor sloping to an edge empties it); basin 2 on `tray.walls.floor`: 280.78 ml, 38 mm deep, lowest at (30.9, 57.6, 2); overflows at (30.9, 59.3, 40) off the part near (30.9, 59.3, 40) over `tray.body.top`; no drain: it holds it all (a drain hole at (30.9, 57.6, 2) or a floor sloping to an edge empties it); basin 3 on `tray.walls.floor`: 287.32 ml, 38 mm deep, lowest at (40.9, -57.4, 2); overflows at (95.9, 57.6, 40) off the part near (95.9, 57.6, 40) over `tray.body.top`; no drain: it holds it all (a drain hole at (40.9, -57.4, 2) or a floor sloping to an edge empties it); most rain (100%) leaves over the edge near (0.1, 0.1, 40) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] tray.rim: the result would have zero thickness along an edge near (96.950, -56.950, 40.000)
+  --> design.panda:14:3
+   |  rim     = fillet body.top.edges 1
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `rim     = fillet body.top.edges 0.75` (tried: it builds): the largest of 0.75, 0.5, 0.3 that does. Or: there, `body` and `walls` are less than 2 mm apart (twice the fillet), so the fillet has no room: use a fillet under half that gap, leave out the edges along `walls` (`edges(face, feature)` picks edges between two features), or fillet before `walls` is made
+   = kernel: union in fillet, zero-thickness (zero-thickness): rim.tool2 (plane), rim.face (torus), rim.face (torus), rim.tool1 (plane); the solids touch along an edge; at (96.95, -56.95, 40)

@@ -1,0 +1,4 @@
+part k material PETG {
+  body = revolve(polygon([0,0],[1,0],spline([1,1],[50,1]),[1,30],[0,1]))
+  arch = add sweep(rect(1,1), along: path([0,0,0],[0,0,1])) at {y: -1}
+}

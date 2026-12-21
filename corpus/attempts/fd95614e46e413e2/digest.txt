@@ -1,0 +1,51 @@
+sensor_box: Box for a 65 x 45 mm sensor board
+built in 166 ms, 2 parts, 1 error, 2 warnings; 3 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part box (PETG): 75 x 55 x 18 mm (x -37.5..37.5, y -27.5..27.5, z 0..18), 16,131.1 mm³, 48 faces, 2 holes or loops through
+  body    rounded_box 75x55x18 r5                            +73,863.7 mm³  [x -37.5..37.5, y -27.5..27.5, z 0..18]
+  cavity  pocket inset 2 on body.top                         −57,812.4 mm³  [x -35.5..35.5, y -25.5..25.5, z 2..18]
+  posts   cylinder d6 h4 on cavity.floor x4                     +452.4 mm³  [x -32.5..32.5, y -22.5..22.5, z 2..6]
+  pilots  hole d1.6 (M2 tap) on posts.top x4                     −40.2 mm³  [x -30.3..30.3, y -20.3..20.3, z 1..6]
+  cable   slot 10x5 on body.side(-x) at … through wall           −89.3 mm³  [x -37.5..-35.5, y -5..5, z 7.5..12.5]
+  mount   hole d3.4 (M3 clearance) on cavity.floor at … through         −18.2 mm³  [x -1.7..1.7, y -1.7..1.7, z 0..2]
+  base_r  fillet 2 on 9 edges (8 along `body`, 1 along `mount`)        −225 mm³
+
+part lid (PETG): 75 x 55 x 2 mm (x -37.5..37.5, y -27.5..27.5, z 18..20), 7,723.3 mm³, 34 faces, 5 holes or loops through
+  plate   rounded_plate 75x55x2 r5 at …                       +8,207.1 mm³  [x -37.5..37.5, y -27.5..27.5, z 18..20]
+  screws  hole d2.4 (M2 clearance) on plate.top through x4       −36.2 mm³  [x -30.7..30.7, y -20.7..20.7, z 18..20]
+  window  box 20x10 on plate.top through                          −400 mm³  [x -10..10, y -5..5, z 18..20]
+  top_r   fillet 0.8 on 16 edges (8 along `plate`, 4 along `screws`, 4 along `window`)       −47.6 mm³
+  vents   slot(2.5, 20)                                     FAILED (see problems)
+
+checks
+  pass  single_solid(box, lid)  [C0101]
+  pass  fits_bed(box, lid, bed: size(220, 220, 250))  [C0102]
+  pass  wall >= 1.6  [C0001]
+note[N0200] screws: M3 through `box.mount` x1 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M2 through `lid.screws` x4 first bite into `box` 14 mm below the hole's face (through 2 mm of `lid`, then a 12 mm gap)
+note[N0202] bill of materials: make box (20.5 g PETG, 16.1 cm³), lid (9.8 g PETG, 7.7 cm³)
+note[N0110] gaps between parts: `box` touches `lid` over x -37.5..37.5, y -27.5..27.5, z 18
+note[N0610] print: `box` (273.3 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `box` lies on its -z side as modelled: 75 x 55 x 18 mm, 3570.6 mm² on the bed; needs support under 1 face (273.3 mm²): `base_r.face` overhangs at 70 deg from upright (45 prints), 273.3 mm² at [x -36.9..36.9, y -26.9..26.9, z 0.1..0.6]; bridges `cable.side(+z)` 5 mm (within the 10 mm it spans)
+note[N0604] print: `lid` lies on its -z side as modelled: 75 x 55 x 2 mm, 3884.8 mm² on the bed; needs no support
+note[N0602] material: `box` PETG 20.5 g solid, about 18.4 g printed, 6.03 m of filament; `lid` PETG 9.8 g solid, about 8.7 g printed, 2.86 m of filament; in all PETG 27.2 g, 8.89 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0325] lid.vents: slot width 20 is more than its length 2.5
+  --> design.panda:31:16
+   |  vents  = cut slot(2.5, 20) on plate.top at [{x: -23, y: 0}, {x: -18, y: 0}, {x: 18, y: 0}, {x: 23, y: 0}] through
+   |               ^^^^^^^^^^^^^
+   = fix: write slot(length, width)
+warning[W0546] box.cavity: `box.cavity` (71 x 51 x 16 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.panda:18:3
+   |  cavity = cut pocket(inset: wall, depth: height - floor_t, r: corner_r - wall) on body.top
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check what it must take: `check width(box.cavity) >= 71` (tried: it builds), `check depth(box.cavity) >= 51` (tried: it builds), `check volume(box.cavity) >= 57.8 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
+warning[W0521] lid.screws: the M2 screws through `lid.screws` cross a 12 mm gap before they reach `box`: nothing holds them there
+  --> design.panda:26:6
+   |  part lid material PETG {
+   |       ^^^
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it

@@ -1,0 +1,3 @@
+main	design.panda
+source	trace:v18-reg/collar.jsonl
+when	trace

@@ -1,0 +1,28 @@
+stove_knob: Stove knob for 6 mm D-shaft, 35 mm across
+built in 47 ms, 1 part, 1 error, 1 warning
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part knob (PETG): 35 x 35 x 18 mm (x -17.5..17.5, y -17.5..17.5, z 0..18), 16,036.1 mm³, 38 faces
+  body     cylinder d35 h18                                    +17,318 mm³  [x -17.5..17.5, y -17.5..17.5, z 0..18]
+  socket   hole d6.2 on body.bottom                             −422.7 mm³  [x -3.1..3.1, y -3.1..3.1, z 0..14]
+  flat     box 1.5x6x14 on socket.floor (facing -z) at …         +29.1 mm³  [x 2.35..3.85, y -2.02..2.02, z 0..14]
+  grooves  cylinder d3 h16 on body.top x16                      −888.3 mm³  [x -17.5..17.5, y -17.5..17.5, z 2..18]
+  top_r    fillet                                           not built yet (see problems)
+note[N0102] stands on the table (z 0) on: `knob.body` within x -17.5..17.5, y -17.5..17.5; `knob.socket` within x -3.1..2.4, y -3.1..3.1; `knob.flat` within x 2.4..2.4, y -2..2
+note[N0604] print: `knob` lies on its -z side as modelled: 35 x 35 x 18 mm, 930.7 mm² on the bed; needs no support; bridges `socket.floor` 5.5 mm (within the 10 mm it spans)
+note[N0602] material: `knob` PETG 20.4 g solid, about 7.3 g printed, 2.39 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0904] knob.top_r: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (16.68, -5.29, 18.00), where body.side and grooves.side[16] meet
+  --> design.panda:12:20
+   |  top_r   = fillet body.top.edges 1.5
+   |                   ^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp (smaller sizes tried (1.15, 0.75, 0.45) do not build either)
+   = kernel: fillet, blend-terminate (sharp-curved-corner): body.side (cylinder), grooves.side[16] (cylinder); at (16.682, -5.288, 18)
+warning[W0546] knob.grooves: `knob.grooves` (3 x 1.5 x 16 to 2.5 x 2.5 x 16 mm x16) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.panda:11:3
+   |  grooves = cut cylinder(d: 3, h: h - 2) on body.top at circle(16, d: dia)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check what it must take: `check width(knob.grooves) >= 1.5` (tried: it builds), `check depth(knob.grooves) >= 1.5` (tried: it builds) (each of the 16 copies is measured, the smallest decides). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

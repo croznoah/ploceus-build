@@ -1,0 +1,25 @@
+pulley: V-groove pulley with hub, bore, keyway and set screw
+built in 27 ms, 1 part, 1 error, 0 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part pulley (aluminium): 40 x 40 x 18 mm (x -20..20, y -20..20, z 0..18), 13,584.1 mm³, 13 faces, keeps 0.9 ml of water standing after a rinse (18 mm deep), 1 hole or loop through
+  body     revolve polygon 10 points        +14,526.4 mm³  [x -20..20, y -20..20, z 0..18]
+  bore     hole d8 on body.bottom through      −904.8 mm³  [x -4..4, y -4..4, z 0..18]
+  keyway   box 2x2x18 at … along +z             −37.5 mm³  [x 3.87..5, y -1..1, z 0..18]
+  setscrw  hole d3.3 (M4 tap)              FAILED (see problems)
+
+checks
+  pass  single_solid(pulley)  [C0101]
+note[N0102] stands on the table (z 0) on: `pulley.body` within x -20..20, y -20..20; `pulley.bore` within x -4..3.9, y -4..4; `pulley.keyway` within x 3.9..5, y -1..1
+note[N0610] print: `pulley` (480.6 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `pulley` lies on its -z side as modelled: 40 x 40 x 18 mm, 1200.8 mm² on the bed; needs support under 1 face (480.6 mm²): `body.side(5)` overhangs at 70 deg from upright (45 prints), 480.6 mm² at [x -20..20, y -20..20, z 7.5..9]
+note[N0602] material: `pulley` Aluminium 6061 36.7 g solid, about 15.6 g printed, 2.4 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0535] pulley.setscrw: `angle` places features around a round face; this face is flat
+  --> design.panda:21:49
+   |  setscrw = cut hole(M4 tap) on body.side(9) at {angle: 90, z: width + hub_l / 2} through wall
+   |                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give x, y or z on a flat face; for points around a circle use circle(n, d: …)

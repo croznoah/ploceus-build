@@ -1,0 +1,29 @@
+design coffee_mug "A 350 ml coffee mug with a D handle"
+
+param mug_d  = 82 in 60..110     // outside diameter
+param mug_h  = 95 in 60..140     // overall height
+param wall   = 3.5 in 2.5..6
+param foot_r = 6 in 4..12        // rounding of the bottom edge
+param grip_w = 12 in 8..20       // handle thickness (front to back)
+param bar    = 8 in 6..12        // handle bar thickness
+
+let r       = mug_d / 2
+let hx0     = r - 3               // handle starts just inside the wall
+let hx1     = r + 31              // outer edge of the handle
+let hz      = mug_h / 2 + 2       // handle centre height
+let hh      = 70                  // handle height
+
+part mug material ceramic {
+  body   = cylinder(d: mug_d, h: mug_h)
+  foot   = fillet body.bottom.edges foot_r
+  cup    = shell body.top wall
+
+  handle = add rounded_box(hx1 - hx0, hh, h: grip_w, r: 12)
+             at {x: (hx0 + hx1)/2, y: -grip_w/2, z: hz} along +y
+  window = cut rounded_box(hx1 - bar - (r + 4), hh - 2*bar, h: grip_w + 2, r: 8)
+             at {x: (r + 4 + hx1 - bar)/2, y: -grip_w/2 - 1, z: hz} along +y
+  grip_f = fillet handle.top.edges 3
+  grip_b = fillet handle.bottom.edges 3
+}
+
+check single_solid(mug)

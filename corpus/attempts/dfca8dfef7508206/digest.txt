@@ -1,0 +1,20 @@
+drawer_pull: Drawer pull for 96 mm screw spacing, M4 screws from behind
+built in 18 ms, 1 part, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part pull (PETG): 120 x 12 x 42 mm (x -60..60, y -6..6, z 0..42), 23,901 mm³, 16 faces
+  bar     rounded_box 120x12x12 r4 at …       +17,115.2 mm³  [x -60..60, y -6..6, z 30..42]
+  posts   cylinder d12 h30 on bar.bottom x2    +6,785.8 mm³  [x -54..54, y -6..6, z 0..30]
+  screws  hole d3.3 (M4 tap)                 FAILED (see problems)
+note[N0610] print: `pull` (1201.3 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `pull` lies on its -z side as modelled: 120 x 12 x 42 mm, 223.8 mm² on the bed; needs support under 1 face (1201.3 mm²): `bar.bottom` a flat underside sticking out 40.7 mm over nothing, 1201.3 mm² at [x -60..60, y -6..6, z 30]; lying on its +z side it needs 0 mm² (`print: +z`, or `print: auto` to pick)
+note[N0602] material: `pull` PETG 30.4 g solid, about 12.2 g printed, 4 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0515] pull.screws: `posts.bottom` is the face `posts` stands on, so it is inside the part (`posts.bottom` faces +z)
+  --> design.panda:12:43
+   |  screws = cut hole(M4 tap, depth: 20) on posts.bottom
+   |                                          ^^^^^^^^^^^^
+   = fix: `posts.top` is its far end; to work on the face below it, use the face `posts` was placed on (`posts.top` faces -z)

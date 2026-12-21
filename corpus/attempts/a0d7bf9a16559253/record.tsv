@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	a0d7bf9a16559253	refused	-	E0106 other	-	E0106	1	E0106: `depth` is not a clause; fix: sizes go inside the shape's parentheses: `cut box(20, 10, depth: 5) on …`, `hole(d: 3, depth: 6)`	panda explain corpus/attempts/a0d7bf9a16559253/design.panda

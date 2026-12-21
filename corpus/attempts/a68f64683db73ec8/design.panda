@@ -1,0 +1,22 @@
+design desk_organizer "Three-compartment pen and pencil organizer"
+// Needs: 3 open compartments for pens/pencils (pens ~11 mm dia, up to 150 mm long)
+// - side compartments 37 x 42 mm, middle one twice as wide (74 x 42), 87 mm deep
+// - walls 2 mm, floor 3 mm, one solid, flat base so it stands stable
+param cw   = 37 in 25..60
+param cd   = 42 in 25..70
+param wall = 2  in 1.6..4
+param floor_t = 3 in 2..6
+param h    = 90 in 60..120
+let mw = 2*cw                      // middle compartment width
+let pitch = mw/2 + wall + cw/2     // middle centre to side centre
+
+part organizer material PETG {
+  body = box(2*cw + mw + 4*wall, cd + 2*wall, h: h)
+  side_cells = cut box(cw, cd, h: h - floor_t) on body.top at [{x: -pitch}, {x: pitch}]
+  mid_cell = cut box(mw, cd, h: h - floor_t) on body.top at {x: 0}
+  front = add box(2*cw + mw + 4*wall, 45, h: 30) on body.side(-y) at {z: 22.5}
+  phone_slot = cut slot(90, 14, depth: 30) on front.top at {y: -33} tilt 15 toward -y
+  r = fillet edges(body.top, body) 1
+}
+
+check single_solid(organizer)

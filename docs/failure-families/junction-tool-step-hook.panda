@@ -1,0 +1,7 @@
+part hook material PETG {
+  plate   = box(10, 1, 10)
+  arm     = add box(3, 1, 60) on plate.side(+y) at {z: 3}
+  lip     = add box(3, 2, 1) on arm.side(+z) at {y: 60}
+  root    = fillet edges(plate.side(+y)) 1
+  saddle  = fillet edges(arm.side(+z)) 1
+}

@@ -1,0 +1,62 @@
+sd_box: Box with separate lid for 4 SD cards
+built in 40 ms, 3 parts, 3 errors, 3 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+
+part cards (reference): 32 x 24 x 2.1 mm (x -16..16, y -12..12, z 8.3..10.4), 1,612.8 mm³, 6 faces
+  c1  box 32x24x2.1 at …      +1,612.8 mm³  [x -16..16, y -12..12, z 2..4.1]
+  c2  box 32x24x2.1 at …            ±0 mm³  [x -16..16, y -12..12, z 4.1..6.2]
+  c3  box 32x24x2.1 at …            ±0 mm³  [x -16..16, y -12..12, z 6.2..8.3]
+  c4  box 32x24x2.1 at …            ±0 mm³  [x -16..16, y -12..12, z 8.3..10.4]
+
+part box (PETG): 37 x 29 x 13 mm (x -18.5..18.5, y -14.5..14.5, z 0..13), 4,838.8 mm³, 19 faces, keeps 8.9 ml of water standing after a rinse (11 mm deep)
+  body    rounded_box 37x29x13 r2      +13,904.4 mm³  [x -18.5..18.5, y -14.5..14.5, z 0..13]
+  cavity  pocket inset 2 on body.top    −9,065.6 mm³  [x -16.5..16.5, y -12.5..12.5, z 2..13]
+
+part lid (PETG): 37 x 29 x 4 mm (x -18.5..18.5, y -14.5..14.5, z 11..15), 3,729.9 mm³, 19 faces
+  plate  rounded_plate 37x29x2 r2 at …                 +2,139.1 mm³  [x -18.5..18.5, y -14.5..14.5, z 13..15]
+  lip    rounded_box 32.5x24.5x2 r1 on plate.bottom    +1,590.8 mm³  [x -16.25..16.25, y -12.25..12.25, z 11..13]
+
+checks
+  pass  single_solid(box, lid)  [C0101]
+note[N0303] drops: `cards`, let go where it is modelled, does not stay: it moves 6.3 mm and comes to rest on `box.cavity` with its centre at (0, 0, 3.1)
+note[N0202] bill of materials: make box (6.1 g PETG, 4.8 cm³), lid (4.7 g PETG, 3.7 cm³); not made here (reference) cards
+note[N0110] gaps between parts: `cards` to `box` 0.29 mm at the closest, near (16.1, -12.1, 10.4); `cards` to `lid` 0.6 mm at the closest, near (-15, -12, 10.7); `box` touches `lid` over x -18.5..18.5, y -14.5..14.5, z 13
+note[N0610] print: `lid` (274.1 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `box` lies on its -z side as modelled: 37 x 29 x 13 mm, 1069.4 mm² on the bed; needs no support
+note[N0604] print: `lid` lies on its -z side as modelled: 37 x 29 x 4 mm, 795.4 mm² on the bed; needs support under 1 face (274.1 mm²): `plate.bottom` a flat underside sticking out 2.8 mm over nothing, 274.1 mm² at [x -18.5..18.5, y -14.5..14.5, z 13]; lying on its +z side it needs 0 mm² (`print: +z`, or `print: auto` to pick)
+note[N0602] material: `box` PETG 6.1 g solid, about 5.6 g printed, 1.84 m of filament; `lid` PETG 4.7 g solid, about 3 g printed, 0.99 m of filament; in all PETG 8.6 g, 2.83 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `box` holds 8.94 ml in 1 basin(s), 8.94 ml left after draining: basin 1 on `box.cavity.floor`: 8.94 ml, 11 mm deep, lowest at (-15.9, -12.3, 2); overflows at (16.1, 12.5, 13) off the part near (16.1, 14.1, 13) over `box.body.top`; no drain: it holds it all (a drain hole at (-15.9, -12.3, 2) or a floor sloping to an edge empties it); most rain (100%) leaves over the edge near (-0.1, -0.1, 13) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 3 pairs of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 2 parts let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0204] `c2` must say how it changes the body
+  --> design.panda:10:3
+   |  c2 = box(32, 24, h: 2.1) at {x: 0, y: 0, z: 4.1}
+   |  ^^
+   = fix: write `c2 = add …`, `cut …` or `intersect …`
+error[E0204] `c3` must say how it changes the body
+  --> design.panda:11:3
+   |  c3 = box(32, 24, h: 2.1) at {x: 0, y: 0, z: 6.2}
+   |  ^^
+   = fix: write `c3 = add …`, `cut …` or `intersect …`
+error[E0204] `c4` must say how it changes the body
+  --> design.panda:12:3
+   |  c4 = box(32, 24, h: 2.1) at {x: 0, y: 0, z: 8.3}
+   |  ^^
+   = fix: write `c4 = add …`, `cut …` or `intersect …`
+warning[W0510] cards.c2: `c2` does not change the part
+  --> design.panda:10:3
+   |  c2 = box(32, 24, h: 2.1) at {x: 0, y: 0, z: 4.1}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the added shape lies inside the body
+warning[W0510] cards.c3: `c3` does not change the part
+  --> design.panda:11:3
+   |  c3 = box(32, 24, h: 2.1) at {x: 0, y: 0, z: 6.2}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the added shape lies inside the body
+warning[W0510] cards.c4: `c4` does not change the part
+  --> design.panda:12:3
+   |  c4 = box(32, 24, h: 2.1) at {x: 0, y: 0, z: 8.3}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the added shape lies inside the body

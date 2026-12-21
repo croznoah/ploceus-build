@@ -1,0 +1,17 @@
+design phone_stand "Phone stand with leaning back support, front lip and cable slot"
+
+param base_w  = 70 in 50..100
+param base_d  = 80 in 50..120
+param t       = 5  in 3..8
+param rise    = 90 in 50..130
+param lean    = 20 in 0..35
+param lip_h   = 10 in 5..20
+param slot_w  = 15 in 8..30
+
+part stand material PETG {
+  base  = box(base_w, base_d, h: t)
+  back  = add box(base_w, t, h: rise / cos(lean)) on base.top at {y: base_d/2 - t/2 - 15} tilt lean toward +y
+  lip   = add box(base_w, t, h: lip_h) on base.top at {y: -(base_d/2 - t/2)}
+  cable = cut box(slot_w, 30, h: t) on base.top at {y: -12} through
+  round = fillet body.edges 1
+}

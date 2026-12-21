@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	be26a7a406b8e7ea	refused	add	E0520 thickness	-	E0520	1	E0520 mug.handle: the result would have zero thickness along an edge near (43.589, 6.000, 22.030); fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart	panda explain corpus/attempts/be26a7a406b8e7ea/design.panda

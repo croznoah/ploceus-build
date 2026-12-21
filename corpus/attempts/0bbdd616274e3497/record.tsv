@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	0bbdd616274e3497	refused	-	E0204 other	-	E0204	1	E0204: `c2` must say how it changes the body; fix: write `c2 = add …`, `cut …` or `intersect …`	panda explain corpus/attempts/0bbdd616274e3497/design.panda

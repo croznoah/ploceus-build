@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	b5ae1a48abde63eb	refused	fillet	E0514 other	-	E0514	1	E0514 box.tab_rnd: `tab_l` has no face `side(-x)`; fix: did you mean `tab_l.top`? (it faces -x)	panda explain corpus/attempts/b5ae1a48abde63eb/design.panda

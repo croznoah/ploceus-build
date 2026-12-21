@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	cc177d04e15271c8	refused	fillet	E0520 blend	-	E0520	1	E0520 knob.top_r: a fillet of 2 mm does not fit on the edge between body.side and body.top: body.side is only 1.5 mm wide there; fix: the largest fillet that fits there is just under 1.5 mm	panda explain corpus/attempts/cc177d04e15271c8/design.panda

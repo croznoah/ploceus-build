@@ -1,0 +1,35 @@
+stove_knob: Stove knob for 6 mm D-shaft
+built in 50 ms, 2 parts, 1 error, 1 warning; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part shaft (reference): 6 x 6 x 16 mm (x -3..3, y -3..3, z 0..16), 452.4 mm³, 3 faces
+  rod   cylinder d6 h16 at …        +452.4 mm³  [x -3..3, y -3..3, z 0..16]
+  flat  box 8x3x17              FAILED (see problems)
+
+part knob (PETG): 35 x 35 x 20 mm (x -17.5..17.5, y -17.5..17.5, z 0..20), 16,664.1 mm³, 87 faces
+  body   cylinder d32 h20                                     +16,085 mm³  [x -16..16, y -16..16, z 0..20]
+  ribs   box 2.5x16x1.5 on body.side x16                       +970.4 mm³  [x -17.5..17.5, y -17.5..17.5, z 2..18]
+  bore   hole d6.2 flat 4.7 (flat 1.6 from centre) on body.bottom      −343.8 mm³  [x -3.1..3.1, y -1.6..3.1, z 0..14]
+  top_r  fillet 1.5 on 1 edge                                   −47.5 mm³
+
+checks
+  pass  single_solid(knob)  [C0101]
+note[N0102] stands on the table (z 0) on: `knob.body` within x -16..16, y -16..16; `knob.bore` within x -3.1..3.1, y -1.6..3.1
+note[N0202] bill of materials: make knob (21.2 g PETG, 16.7 cm³); not made here (reference) shaft
+note[N0610] print: `knob` (61.9 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `knob` lies on its -z side as modelled: 35 x 35 x 20 mm, 776.7 mm² on the bed; needs support under 16 faces (61.9 mm²): `ribs.side(-z)[12]` a flat underside sticking out 1.5 mm over nothing, 3.9 mm² at [x -7.9..-4.9, y -16.6..-14.3, z 2]; `ribs.side(-z)[14]` a flat underside sticking out 1.5 mm over nothing, 3.9 mm² at [x 4.9..7.9, y -16.6..-14.3, z 2]; `ribs.side(-z)[16]` a flat underside sticking out 1.5 mm over nothing, 3.9 mm² at [x 14.3..16.6, y -7.9..-4.9, z 2]; and 13 more; bridges `bore.floor` 4.7 mm (within the 10 mm it spans)
+note[N0602] material: `knob` PETG 21.2 g solid, about 7.6 g printed, 2.48 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (1 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0514] shaft.flat: `rod` has no face `side(+y)`
+  --> design.panda:11:34
+   |  flat = cut box(8, 3, h: 17) on rod.side(+y)
+   |                                 ^^^^^^^^^^^^
+   = fix: its faces are: side, bottom, top
+warning[W0520] parts `shaft` and `knob` overlap: 126.745 mm³ of both, within x -3..3, y -3..3, z 0..16
+  --> design.panda:14:6
+   |  part knob material PETG {
+   |       ^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)

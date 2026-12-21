@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	decb7322db90b051	refused	-	E0202 other	-	E0202	1	E0202: `slot` is a built-in name; fix: choose another name, e.g. `slot_size`	panda explain corpus/attempts/decb7322db90b051/design.panda

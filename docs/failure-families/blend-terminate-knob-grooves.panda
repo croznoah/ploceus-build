@@ -1,0 +1,5 @@
+part knob material PETG {
+  body    = cylinder(d: 35, h: 1)
+  grip    = cut cylinder(d: 2) on body.top at circle(2, d: 36) through
+  top_r   = fillet body.top.edges 1
+}

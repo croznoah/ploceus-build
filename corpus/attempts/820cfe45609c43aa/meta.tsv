@@ -1,0 +1,3 @@
+main	design.panda
+source	trace:or-gpt-6.2-sol/n-bike-box.jsonl
+when	trace

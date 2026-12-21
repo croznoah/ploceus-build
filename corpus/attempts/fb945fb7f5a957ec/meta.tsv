@@ -1,0 +1,3 @@
+main	design.panda
+source	trace:hb0-opus/h-sdbox.jsonl
+when	trace

@@ -1,0 +1,3 @@
+main	design.panda
+source	trace:ed1/e-ports.jsonl
+when	trace

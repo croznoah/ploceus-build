@@ -1,0 +1,23 @@
+// Landscape phone stand. Requirements:
+// - phone up to 160 x 78 x 10 mm (12 mm slot allows a thin case), long edge down
+// - back leans 20 deg from vertical (70 deg from desk) for comfortable viewing
+// - front lip stops phone sliding; open sides so charging cable can reach the bottom edge
+// - wide, long base so it does not tip; one printed solid
+design phone_stand "Landscape phone stand"
+
+param stand_w = 110 in 90..160
+let tilt = 70
+let ph_l = 160
+let ph_w = 78
+let ph_t = 10
+let slot = 15            // horizontal slot gap along the floor: (10 + ~1.5 case/clearance)/sin(70)
+let k = 1 / tan(tilt)
+
+part phone reference {
+  // side view (y, z): back on the stand's backrest, bottom edge on the floor at z = 14
+  body = polygon([0, 14], [ph_w * cos(tilt), 14 + ph_w * sin(tilt)], [ph_w * cos(tilt) - ph_t / sin(tilt), 14 + ph_w * sin(tilt)], [-ph_t / sin(tilt), 14], h: ph_l) at {x: ph_l / 2, y: 0, z: 0} along -x
+}
+
+part stand material PETG {
+  body = polygon([-40, 0], [60, 0], [60, 6], [(6 - 14) * k + 7, 6], [(80 - 14) * k + 7, 80], [(80 - 14) * k, 80], [0, 14], [-slot, 14], [-slot, 22], [-slot - 4, 22], [-slot - 4, 6], [-40, 6], h: stand_w) at {x: stand_w / 2, y: 0, z: 0} along -x
+}

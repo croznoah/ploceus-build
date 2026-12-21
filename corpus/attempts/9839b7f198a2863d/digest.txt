@@ -1,0 +1,66 @@
+sensor_box: Box for a 65 x 45 mm sensor board
+built in 167 ms, 2 parts, 3 errors, 2 warnings; 3 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+
+part box (PETG): 75 x 55 x 18 mm (x -37.5..37.5, y -27.5..27.5, z 0..18), 16,194.9 mm³, 61 faces, 2 holes or loops through
+  body     rounded_box 75x55x18 r5                            +73,863.7 mm³  [x -37.5..37.5, y -27.5..27.5, z 0..18]
+  cavity   pocket inset 2 on body.top                         −57,812.4 mm³  [x -35.5..35.5, y -25.5..25.5, z 2..18]
+  posts    cylinder d6 h4 on cavity.floor x4                     +452.4 mm³  [x -32.5..32.5, y -22.5..22.5, z 2..6]
+  pilots   hole d1.6 (M2 tap) on posts.top x4                     −40.2 mm³  [x -30.3..30.3, y -20.3..20.3, z 1..6]
+  cable    slot 10x5 on body.side(-x) at … through wall           −89.3 mm³  [x -37.5..-35.5, y -5..5, z 7.5..12.5]
+  mount    hole d3.4 (M3 clearance) on cavity.floor at … through         −18.2 mm³  [x -1.7..1.7, y -1.7..1.7, z 0..2]
+  foot_r   fillet 1.5 on 9 edges (8 along `body`, 1 along `mount`)      −126.6 mm³
+  inner_r  fillet                                            FAILED (see problems)
+  rim      chamfer 0.5 on 8 edges                                 −31.3 mm³
+  slot_e   chamfer 0.5 on 4 edges                                  −3.3 mm³
+
+part lid (PETG): 75 x 55 x 2 mm (x -37.5..37.5, y -27.5..27.5, z 18..20), 7,601.6 mm³, 34 faces, 5 holes or loops through
+  plate   rounded_plate 75x55x2 r5 at …                       +8,207.1 mm³  [x -37.5..37.5, y -27.5..27.5, z 18..20]
+  screws  hole d2.4 (M2 clearance) on plate.top through x4       −36.2 mm³  [x -30.7..30.7, y -20.7..20.7, z 18..20]
+  window  box 20x10 on plate.top through                          −400 mm³  [x -10..10, y -5..5, z 18..20]
+  top_r   fillet 1.5 on 16 edges (8 along `plate`, 4 along `screws`, 4 along `window`)      −169.3 mm³
+  win_e   chamfer                                           FAILED (see problems)
+  scr_e   chamfer                                           FAILED (see problems)
+
+checks
+  pass  single_solid(box, lid)  [C0101]
+  pass  fits_bed(box, lid, bed: size(220, 220, 250))  [C0102]
+  pass  wall >= 1.6  [C0001]
+note[N0200] screws: M3 through `box.mount` x1 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M2 through `lid.screws` x4 first bite into `box` 14 mm below the hole's face (through 2 mm of `lid`, then a 12 mm gap)
+note[N0202] bill of materials: make box (20.6 g PETG, 16.2 cm³), lid (9.7 g PETG, 7.6 cm³)
+note[N0110] gaps between parts: `box` touches `lid` over x -37..37, y -27..27, z 18
+note[N0610] print: `box` (204.9 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `box` lies on its -z side as modelled: 75 x 55 x 18 mm, 3701.4 mm² on the bed; needs support under 1 face (204.9 mm²): `foot_r.face` overhangs at 70 deg from upright (45 prints), 204.9 mm² at [x -37.1..37.1, y -27.1..27.1, z 0.1..0.4]; bridges `cable.side(+z)` 5 mm (within the 10 mm it spans)
+note[N0604] print: `lid` lies on its -z side as modelled: 75 x 55 x 2 mm, 3884.8 mm² on the bed; needs no support
+note[N0602] material: `box` PETG 20.6 g solid, about 18.4 g printed, 6.02 m of filament; `lid` PETG 9.7 g solid, about 8.6 g printed, 2.82 m of filament; in all PETG 27 g, 8.85 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] box.inner_r: a fillet of 1.5 mm does not fit on the edge between mount.bore and cavity.floor: `foot_r` already cut into mount.bore at this corner, leaving it only 0.5 mm wide there
+  --> design.panda:25:3
+   |  inner_r = fillet cavity.floor.edges edge_r        // matching inside cove keeps the corner wall thick
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `inner_r = fillet cavity.floor.edges (edge_r) * 0.3` (tried: it builds): the largest of (edge_r) * 0.75, (edge_r) * 0.5, (edge_r) * 0.3 that does. Or: `foot_r` and this fillet meet at the corner, and made one after the other the second has no room: fillet both sets of edges in one fillet, at one size, in place of both lines: `foot_r = fillet [body.bottom.edges, cavity.floor.edges] edge_r` (tried: as written it does not build here, so adapt it)
+   = kernel: fillet, blend-size (face-too-narrow): mount.bore (cylinder), cavity.floor (plane), edge 69 (circle); size 1.5; width 0.5; largest 0.5
+error[E0532] lid.win_e: `window.opening.edges` matches no sharp edges of the part
+  --> design.panda:35:20
+   |  win_e  = chamfer window.opening.edges 0.5
+   |                   ^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+error[E0532] lid.scr_e: `screws.opening.edges` matches no sharp edges of the part
+  --> design.panda:36:20
+   |  scr_e  = chamfer screws.opening.edges 0.3
+   |                   ^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+warning[W0546] box.cavity: `box.cavity` (71 x 51 x 16 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.panda:19:3
+   |  cavity = cut pocket(inset: wall, depth: height - floor_t, r: corner_r - wall) on body.top
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check what it must take: `check width(box.cavity) >= 71` (tried: it builds), `check depth(box.cavity) >= 51` (tried: it builds), `check volume(box.cavity) >= 57.8 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
+warning[W0521] lid.screws: the M2 screws through `lid.screws` cross a 12 mm gap before they reach `box`: nothing holds them there
+  --> design.panda:30:6
+   |  part lid material PETG {
+   |       ^^^
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it

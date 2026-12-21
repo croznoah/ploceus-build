@@ -1,0 +1,4 @@
+part mug material ceramic {
+  body   = cylinder(d: 88, h: 40)
+  handle = add revolve(polygon([13, -6, 6], [30, -6], [13, 1])) at {x: 42.5, z: 42} along -y
+}

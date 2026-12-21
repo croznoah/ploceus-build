@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	46e5714a03571ae5	refused	fillet	E0520 thickness	-	E0520	1	E0520 dish.base_r: the result would have zero thickness along an edge near (0.000, -15.000, 0.000); fix: there, `body` and `drains` are less than 4 mm apart (twice the fillet), so the fillet has no room: use a fillet under half that gap, leave out the edges along `drains` (`edges(face, feature)` picks edges between two features), or fillet before `drains` is made	panda explain corpus/attempts/46e5714a03571ae5/design.panda

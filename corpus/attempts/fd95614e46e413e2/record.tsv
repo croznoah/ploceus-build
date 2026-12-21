@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	fd95614e46e413e2	refused	cut	E0325 other	-	E0325	1	E0325 lid.vents: slot width 20 is more than its length 2.5; fix: write slot(length, width)	panda explain corpus/attempts/fd95614e46e413e2/design.panda

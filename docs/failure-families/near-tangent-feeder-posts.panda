@@ -1,0 +1,5 @@
+part feeder material PETG {
+  tray   = cylinder(d: 96, h: 2)
+  cavity = cut pocket(inset: 6, depth: 1) on tray.top
+  posts  = add cylinder(d: 8, h: 2) on cavity.floor at ([{x: -19, y: 32.9}, {x: -19, y: -32.9}])
+}

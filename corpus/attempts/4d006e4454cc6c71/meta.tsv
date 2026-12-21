@@ -1,0 +1,3 @@
+main	design.panda
+source	trace:v17-full/printbox.jsonl
+when	trace

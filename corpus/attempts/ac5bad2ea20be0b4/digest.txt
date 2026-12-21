@@ -1,0 +1,23 @@
+phone_stand: Landscape phone stand, backrest leaning 20 deg back (70 deg viewing)
+built in 13 ms, 1 part, 1 error, 0 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part stand (PETG): 130 x 70 x 77.845 mm (x -65..65, y -35..35, z 0..77.845), 149,157 mm³, 18 faces
+  base   rounded_box 130x70x6 r4                            +54,517.6 mm³  [x -65..65, y -35..35, z 0..6]
+  lip    box 130x8x16 on base.top at …                        +16,640 mm³  [x -65..65, y -31..-23, z 6..22]
+  back   box 130x8x75 on base.top at … tilt lean toward +y       +78,000 mm³  [x -65..65, y -9.26..24.41, z 6..77.85]
+  cable  slot 16x5                                         FAILED (see problems)
+
+checks
+  pass  single_solid(stand)  [C0101]
+note[N0604] print: `stand` lies on its -z side as modelled: 130 x 70 x 77.8 mm, 9085.7 mm² on the bed; needs no support
+note[N0602] material: `stand` PETG 189.4 g solid, about 70.7 g printed, 23.16 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0507] stand.cable: how deep? this cut has no depth
+  --> design.panda:15:3
+   |  cable = cut slot(16, 5) on lip.side(-y) at {z: base_t + 5}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add `depth: <length>` to the shape, or `through`

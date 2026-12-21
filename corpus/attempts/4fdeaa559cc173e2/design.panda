@@ -1,0 +1,32 @@
+design organizer "Desk organizer, three compartments for pens and pencils, wide middle"
+// Needs: 3 open compartments, middle one twice as wide as the side ones, 2 mm walls,
+// 8 mm floor, 100 mm tall so pencils stand supported, stable flat base, prints as one solid.
+param cell_w = 38 in 20..60
+param cell_d = 44 in 20..70
+param wall = 2 in 1.6..4
+param height = 100 in 60..150
+param floor_t = 8 in 3..15
+// Phone stand: front deck 30 high x 30 deep with a 78 x 12 slot, phone (75 x 9 x 150) leans back 10 deg
+// against the top edge of the organizer's front wall.
+param phone_w = 75 in 60..90
+param phone_t = 9 in 6..14
+param deck_h = 30 in 20..50
+param deck_d = 30 in 25..40
+let mid_w = 2 * cell_w
+let side_x = mid_w / 2 + wall + cell_w / 2
+
+part organizer material PETG {
+  body = box(2*cell_w + mid_w + 4*wall, cell_d + 2*wall, h: height)
+  side_cells = cut box(cell_w, cell_d, h: height - floor_t) on body.top at [{x: -side_x}, {x: side_x}]
+  mid_cell = cut box(mid_w, cell_d, h: height - floor_t) on body.top at {x: 0}
+  deck = add box(2*cell_w + mid_w + 4*wall, deck_h, h: deck_d) on body.side(-y) at {z: deck_h / 2}
+  phone_slot = cut box(phone_w + 3, phone_t + 3, depth: 20) on deck.facing(+z) at {y: -42} tilt 10 toward -y
+  soft = fillet [edges(body.bottom, body), edges(deck.bottom, deck), body.edges(along: z), deck.edges(along: z)] 2
+  rim = fillet [edges(body.top, [body, soft]), edges(deck.facing(+z), [deck, soft]), edges(deck.bottom, deck)] 0.8
+}
+
+part phone reference {
+  ph = box(phone_w, phone_t, h: 150) on organizer.phone_slot.floor
+}
+
+check single_solid(organizer)

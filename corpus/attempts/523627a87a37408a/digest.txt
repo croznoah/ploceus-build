@@ -1,0 +1,35 @@
+desk_organizer: Three-compartment pen holder, wide middle
+built in 265 ms, 1 part, 1 error, 2 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part organizer (PETG): 156 x 76 x 90 mm (x -78..78, y -51..25, z 0..90), 462,363 mm³, 30 faces, keeps 385 ml of water standing after a rinse (86 mm deep)
+  body   rounded_box 156x50x90 r6                            +699,218 mm³  [x -78..78, y -25..25, z 0..90]
+  ledge  box 156x40x26 on body.side(-y) at …                 +162,240 mm³  [x -78..78, y -51..-25, z 0..40]
+  phone  slot 86x12 on ledge.side(+z) at … tilt 15 toward -y     −25,027.4 mm³  [x -43..43, y -46.27..-27.79, z 14.3..40]
+  mid    slot 72x36 on body.top                              −198,993 mm³  [x -36..36, y -18..18, z 4..90]
+  sides  hole d36 on body.top x2                             −175,074 mm³  [x -76..76, y -18..18, z 4..90]
+  soft   fillet                                            FAILED (see problems)
+note[N0102] stands on the table (z 0) on: `organizer.body` within x -78..78, y -51..25; `organizer.ledge` within x -78..78, y -51..-25
+note[N0604] print: `organizer` lies on its -z side as modelled: 156 x 76 x 90 mm, 11824.2 mm² on the bed; needs no support
+note[N0602] material: `organizer` PETG 587.2 g solid, about 185.4 g printed, 60.7 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `organizer` holds 387.55 ml in 4 basin(s), 387.55 ml left after draining: basin 1 on `organizer.phone.side(+y)`: 12.71 ml, 25.7 mm deep, lowest at (-35.7, -34.7, 14.3); overflows at (41, -28.2, 40) off the part near (76.1, -25.6, 40) over `organizer.ledge.side(+z)`; no drain: it holds it all (a drain hole at (-35.7, -34.7, 14.3) or a floor sloping to an edge empties it); basin 2 on `organizer.sides.floor`: 87.06 ml, 86 mm deep, lowest at (-60.4, -17.8, 4); overflows at (-46.1, 14.7, 90) off the part near (-46.1, 23.8, 90) over `organizer.body.top`; no drain: it holds it all (a drain hole at (-60.4, -17.8, 4) or a floor sloping to an edge empties it); basin 3 on `organizer.mid.floor`: 200.71 ml, 86 mm deep, lowest at (-20.1, -17.8, 4); overflows at (28, 16, 90) off the part near (28, 23.8, 90) over `organizer.body.top`; no drain: it holds it all (a drain hole at (-20.1, -17.8, 4) or a floor sloping to an edge empties it); basin 4 on `organizer.sides.floor`: 87.06 ml, 86 mm deep, lowest at (56.6, -17.8, 4); overflows at (69.6, 14.7, 90) off the part near (69.6, 23.8, 90) over `organizer.body.top`; no drain: it holds it all (a drain hole at (56.6, -17.8, 4) or a floor sloping to an edge empties it); most rain (64%) leaves over the edge near (0, -0.2, 90) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] organizer.soft: 2 of these edges (`body.corner(+x-y)` and `ledge.bottom` near (72.00, -25.00, 20.00)) are where two faces touch tangent with a gap between them that closes to nothing: no fillet of any size fits there
+  --> design.panda:23:3
+   |  soft = fillet [body.edges, ledge.edges] 1
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: leave those 2 edges out of the selection, or fill the gap under the overhang first (smaller sizes tried (0.75, 0.5, 0.3) do not build either)
+   = kernel: fillet, blend-size (cusp): edge 7 (line); cusps 2; at (72, -25, 20)
+warning[W0546] organizer.phone: `organizer.phone` (86 x 18.5 x 25.7 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.panda:20:3
+   |  phone = cut slot(86, 12, depth: 25) on ledge.side(+z) at {y: -34} tilt 15 toward -y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check what it must take: `check width(organizer.phone) >= 86` (tried: it builds), `check depth(organizer.phone) >= 18.4` (tried: it builds), `check volume(organizer.phone) >= 25 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
+warning[W0546] organizer.mid: `organizer.mid` (72 x 36 x 86 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.panda:21:3
+   |  mid  = cut slot(mid_w, bore, depth: height - floor_t) on body.top
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check what it must take: `check width(organizer.mid) >= 72` (tried: it builds), `check depth(organizer.mid) >= 36` (tried: it builds), `check volume(organizer.mid) >= 198.9 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
