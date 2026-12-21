@@ -1,0 +1,22 @@
+design desk_organizer "Three-compartment pen and pencil holder, wide middle"
+// Needs: 3 compartments, middle twice as wide as the sides (60 vs 30 mm), each 40 mm deep,
+// pens stay upright: depth 85 mm of 90 mm height, 5 mm floor, walls >= 2.4 mm,
+// wide stable base, prints as one solid.
+param side_w = 30 in 22..40
+let mid_w = 2*side_w
+param wall = 2.4 in 1.6..4
+param pocket_d = 40 in 25..60
+param height = 90 in 60..120
+let side_x = mid_w/2 + wall + side_w/2
+
+part organizer material PLA {
+  body = box(2*side_w + mid_w + 4*wall, pocket_d + 2*wall, h: height)
+  middle = cut box(mid_w, pocket_d, h: height - 5) on body.top
+  sides = cut box(side_w, pocket_d, h: height - 5) on body.top at [{x: -side_x}, {x: side_x}]
+  // front phone ledge: 30 mm deep block (overlaps body 2 mm), slot 13 mm wide (phone + case ~ 10-12 mm),
+  // leaning back 15 degrees toward the pockets
+  ledge = add box(2*side_w + mid_w + 4*wall, 30, h: 35) at {x: 0, y: -35.4, z: 0}
+  phone_slot = cut slot(90, 13, h: 22) on ledge.top at {y: -33} tilt 15 toward -y
+  // round last: all outside edges of body and ledge
+  soften = fillet [body.edges, ledge.edges] 1.5
+}

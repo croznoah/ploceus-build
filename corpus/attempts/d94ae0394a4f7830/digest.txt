@@ -1,0 +1,22 @@
+phone_stand: Phone stand with leaning back support, front lip and cable slot
+built in 15 ms, 1 part, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part stand (PETG): 70 x 97.607 x 95.855 mm (x -35..35, y -40..57.607, z 0..95.855), 62,771.6 mm³, 16 faces, keeps 2.3 ml of water standing after a rinse (5 mm deep), 1 hole or loop through
+  base   box 70x80x5                                          +28,000 mm³  [x -35..35, y -40..40, z 0..5]
+  back   box 70x5x95.776 on base.top at … tilt lean toward +y     +33,521.6 mm³  [x -35..35, y 19.84..57.61, z 5..95.86]
+  lip    box 70x5x10 on base.top at …                          +3,500 mm³  [x -35..35, y -40..-35, z 5..15]
+  cable  box 15x30x5 on base.top at … through                  −2,250 mm³  [x -7.5..7.5, y -27..3, z 0..5]
+  round  fillet                                            FAILED (see problems)
+note[N0102] stands on the table (z 0) on: `stand.base` within x -35..35, y -40..40; `stand.cable` within x -7.5..7.5, y -27..3
+note[N0604] print: `stand` lies on its -z side as modelled: 70 x 97.6 x 95.9 mm, 5150 mm² on the bed; needs no support
+note[N0602] material: `stand` PETG 79.7 g solid, about 38.1 g printed, 12.49 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0206] unknown name `body`
+  --> design.panda:16:18
+   |  round = fillet body.edges 1
+   |                 ^^^^
+   = fix: define it first with `param body = …` or `let body = …`

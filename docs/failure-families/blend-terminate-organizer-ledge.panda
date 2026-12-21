@@ -1,0 +1,5 @@
+part organizer material PLA {
+  body  = rounded_box(180, 60, h: 2, r: 1)
+  ledge  = add rounded_box(180, 30, 1, r: 4) at {y: -(46 + 2*5)/2 - 14}
+  ledge_t = fillet edges(ledge.top, ledge) 1
+}

@@ -1,0 +1,21 @@
+door_stop: Wedge door stop with a grip
+built in 8 ms, 1 part, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part stop (PETG): 100 x 40 x 29.363 mm (x 0..100, y -20..20, z 0..29.363), 63,911.2 mm³, 8 faces
+  body  polygon 4 points h40 at … along -y     +63,936.6 mm³  [x 0..100, y -20..20, z 0..29.36]
+  pull  hole d14                              FAILED (see problems)
+  fil   fillet 1 on 3 edges                        −25.4 mm³
+note[N0111] sharp outside edges running into the rounds on `stop`: 6 (2 along x [x 1.1..99, y 20, z 0] [x 1.1..99, y -20, z 0]; 2 along z [x 100, y 20, z 1..27.4] [x 100, y -20, z 1..27.4]; 2 slanted [x 0.8..97.5, y 20, z 2.2..29.3] [x 0.8..97.5, y -20, z 2.2..29.3])
+note[N0610] print: `stop` (44.6 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `stop` lies on its -z side as modelled: 100 x 40 x 29.4 mm, 3914.5 mm² on the bed; needs support under 1 face (44.6 mm²): `fil.face` overhangs at 70 deg from upright (45 prints), 44.6 mm² at [x 0.3..99.7, y -20..20, z 0..0.3]; lying on its -y side it needs 0 mm² (`print: -y`, or `print: auto` to pick)
+note[N0602] material: `stop` PETG 81.2 g solid, about 23.5 g printed, 7.68 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0514] stop.pull: `body` has no face `side(-y)`
+  --> design.panda:10:41
+   |  pull = cut hole(d: 14, depth: wid) on body.side(-y) at {x: 88, z: 12} through
+   |                                        ^^^^^^^^^^^^^
+   = fix: did you mean `body.top` (tried: it builds)? (it faces -y)

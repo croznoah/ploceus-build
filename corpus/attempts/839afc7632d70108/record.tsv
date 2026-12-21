@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	839afc7632d70108	refused	add	E0515 offset	-	E0515	1	E0515 knob.boss: face `walls.ceiling` no longer exists (`walls.ceiling` faces -z); fix: a later feature removed it; place this feature on a face that is still there	panda explain corpus/attempts/839afc7632d70108/design.panda

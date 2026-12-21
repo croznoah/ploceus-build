@@ -1,0 +1,12 @@
+design door_stop "Wedge door stop with a grip"
+// Needs: wedge ~100 long, 40 wide, 30 tall at heel, thin 2 mm tip to slide under door;
+// grip: finger pull hole through the tall heel (>=20 mm hole), ribs on slope; rounded edges; prints flat on its base.
+param len = 100 in 60..140
+param wid = 40 in 25..60
+param hgt = 30 in 15..45
+
+part stop material PETG {
+  body = polygon([0, 0], [len, 0], [len, hgt, 2], [0, 2], h: wid) at {x: 0, y: wid/2, z: 0} along -y
+  pull = cut hole(d: 14, depth: wid) on body.side(-y) at {x: 88, z: 12} through
+  fil = fillet body.edges(along: y) 1
+}

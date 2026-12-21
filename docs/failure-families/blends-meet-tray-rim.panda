@@ -1,0 +1,5 @@
+part tray material PETG {
+  body    = rounded_box(10, 10, h: 3, r: 4)
+  walls   = shell body.top 2
+  rim     = fillet body.top.edges 1
+}

@@ -1,0 +1,6 @@
+part organizer material PETG {
+  body = box(3, 3, h: 5)
+  deck = add box(3, 1, h: 2) on body.side(-y) at {z: 2}
+  soft = fillet [edges(body.bottom, body), edges(deck.bottom, deck), body.edges(along: z), deck.edges(along: z)] 1
+  rim = fillet [edges(body.top, [body]), edges(deck.facing(+z), [soft]), edges(deck.bottom, deck)] 0.8
+}

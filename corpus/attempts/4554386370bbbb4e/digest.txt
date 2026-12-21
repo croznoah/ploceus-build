@@ -1,0 +1,32 @@
+planter: Small tapered planter pot with drainage hole, standing in a saucer
+built in 109 ms, 2 parts, 1 error, 0 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part saucer (PETG): 99 x 99 x 15 mm (x -49.5..49.5, y -49.5..49.5, z 0..15), 28,718.1 mm³, 12 faces, keeps 86.7 ml of water standing after a rinse (12.5 mm deep)
+  dish  cylinder d99 h15                +115,465 mm³  [x -49.5..49.5, y -49.5..49.5, z 0..15]
+  well  pocket inset 2.5 on dish.top   −86,747.2 mm³  [x -47..47, y -47..47, z 2.5..15]
+
+part pot (PETG): 90 x 90 x 88 mm (x -45..45, y -45..45, z 2.5..90.5), 60,701.6 mm³, 12 faces, 1 hole or loop through
+  body   cone d70/90 h85 at …                +429,481 mm³  [x -45..45, y -45..45, z 5.5..90.5]
+  walls  shell 2.5 open body.top             −369,036 mm³
+  drain  hole d10 on walls.floor through       −196.3 mm³  [x -5..5, y -5..5, z 5.5..8]
+  feet   cylinder d8 h3 on body.bottom x3      +452.4 mm³  [x -16.5..29, y -25.65..25.65, z 2.5..5.5]
+
+checks
+  pass  single_solid(saucer, pot)  [C0101]
+note[N0202] bill of materials: make saucer (36.5 g PETG, 28.7 cm³), pot (77.1 g PETG, 60.7 cm³)
+note[N0110] gaps between parts: `saucer` touches `pot` in 3 places: [x -16.5..-8.5, y -25.6..-17.7, z 2.5], [x -16.5..-8.5, y 17.7..25.6, z 2.5], [x 21..29, y -4..4, z 2.5]
+note[N0610] print: `pot` (3615.1 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `saucer` lies on its -z side as modelled: 99 x 98.9 x 15 mm, 7687.4 mm² on the bed; needs no support
+note[N0604] print: `pot` lies on its -z side as modelled: 90 x 90 x 88 mm, 148.6 mm² on the bed; needs support under 1 face (3615.1 mm²): `body.bottom` a flat underside sticking out 27.2 mm over nothing, 3615.1 mm² at [x -35..35, y -35..35, z 5.5]
+note[N0602] material: `saucer` PETG 36.5 g solid, about 26.9 g printed, 8.8 m of filament; `pot` PETG 77.1 g solid, about 58.5 g printed, 19.16 m of filament; in all PETG 85.4 g, 27.97 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `saucer` holds 86.7 ml in 1 basin(s), 86.7 ml left after draining: basin 1 on `saucer.well.floor`: 86.7 ml, 12.5 mm deep, lowest at (-6.2, -46.5, 2.5); overflows at (30.1, 36.8, 15) off the part near (30.1, 38.5, 15) over `saucer.dish.top`; no drain: it holds it all (a drain hole at (-6.2, -46.5, 2.5) or a floor sloping to an edge empties it); most rain (100%) leaves over the edge near (0, 0.1, 15) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 1 part let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0205] feature `feet` has the same name as a parameter
+  --> design.panda:34:3
+   |  feet   = add cylinder(d: 8, h: foot_h) on body.bottom at feet
+   |  ^^^^
+   = fix: rename the feature

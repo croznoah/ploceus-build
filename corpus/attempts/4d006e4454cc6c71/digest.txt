@@ -1,0 +1,27 @@
+print_box: Open-top box 60 x 40 x 25
+built in 29 ms, 1 part, 1 error, 0 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part box (PETG): 60 x 40 x 25 mm (x -30..30, y -20..20, z 0..25), 13,232.4 mm³, 27 faces, keeps 46.2 ml of water standing after a rinse (23 mm deep)
+  body   box 60x40x25                                         +60,000 mm³  [x -30..30, y -20..20, z 0..25]
+  vert   fillet 5 on 4 edges                                   −536.5 mm³
+  walls  shell 2 open body.top                              −46,190.3 mm³
+  base   fillet 1 on 8 edges (4 along `body`, 4 along `vert`)       −40.8 mm³
+  rim    chamfer                                           FAILED (see problems)
+
+checks
+  pass  single_solid(box)  [C0101]
+note[N0111] sharp outside edges running into the rounds on `box`: 4 (2 along x [x -25..25, y -20, z 25] [x -25..25, y 20, z 25]; 2 along y [x 30, y -15..15, z 25] [x -30, y -15..15, z 25])
+note[N0610] print: `box` (98.1 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `box` lies on its -z side as modelled: 60 x 40 x 25 mm, 2189.7 mm² on the bed; needs support under 1 face (98.1 mm²): `base.face` overhangs at 70 deg from upright (45 prints), 98.1 mm² at [x -29.7..29.7, y -19.7..19.7, z 0..0.3]
+note[N0602] material: `box` PETG 16.8 g solid, about 15.2 g printed, 4.98 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `box` holds 46.18 ml in 1 basin(s), 46.18 ml left after draining: basin 1 on `box.walls.floor`: 46.18 ml, 23 mm deep, lowest at (-25.7, -17.7, 2); overflows at (26.8, 17.8, 25) off the part near (26.8, 19.3, 25) over `box.body.top`; no drain: it holds it all (a drain hole at (-25.7, -17.7, 2) or a floor sloping to an edge empties it); most rain (100%) leaves over the edge near (0, 0, 25) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0514] box.rim: `walls` has no face `top`
+  --> design.panda:13:19
+   |  rim   = chamfer edges(walls.top, [body, vert]) 0.5
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: side(-y), side(+x), side(+y), side(-x), floor, face

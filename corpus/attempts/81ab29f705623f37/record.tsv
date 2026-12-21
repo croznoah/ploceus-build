@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	81ab29f705623f37	refused	add	E0514 other	-	E0514	1	E0514 hook.lip: `arm` has no face `side(+y)`; fix: did you mean `arm.top`? (it faces +y)	panda explain corpus/attempts/81ab29f705623f37/design.panda

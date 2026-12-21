@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	ac5bad2ea20be0b4	refused	cut	E0507 other	-	E0507	1	E0507 stand.cable: how deep? this cut has no depth; fix: add `depth: <length>` to the shape, or `through`	panda explain corpus/attempts/ac5bad2ea20be0b4/design.panda

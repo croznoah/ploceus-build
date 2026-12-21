@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	d359102cef723205	refused	fillet	E0904 blend	-	E0904	1	E0904 organizer.foot: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-64.00, -25.00, 0.00), where body.corner(-x-y) and ledge.bottom meet; fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp	panda explain corpus/attempts/d359102cef723205/design.panda

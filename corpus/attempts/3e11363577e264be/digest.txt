@@ -1,0 +1,31 @@
+soap_dish: Soap dish with drain slots
+built in 41 ms, 1 part, 1 error, 1 warning; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part dish (PETG): 105 x 75 x 24 mm (x -52.5..52.5, y -37.5..37.5, z 0..24), 39,579.1 mm³, 47 faces, 5 holes or loops through
+  body    rounded_box 105x75x20 r10 at …          +155,783 mm³  [x -52.5..52.5, y -37.5..37.5, z 4..24]
+  cavity  pocket inset 2.5 on body.top            −111,121 mm³  [x -50..50, y -35..35, z 8..24]
+  slots   slot 70x5 on cavity.floor through x5    −6,892.7 mm³  [x -35..35, y -24.5..24.5, z 4..8]
+  feet    cylinder d12 h4 on body.bottom x4       +1,809.6 mm³  [x -51..51, y -36..36, z 0..4]
+  round   fillet                                FAILED (see problems)
+
+checks
+  pass  single_solid(dish)  [C0101]
+note[N0610] print: `dish` (5617.7 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `dish` lies on its -z side as modelled: 105 x 75 x 24 mm, 447.6 mm² on the bed; needs support under 1 face (5617.7 mm²): `body.bottom` a flat underside bridging 97.7 mm, more than the 10 mm the material spans, 5617.7 mm² at [x -52.5..52.5, y -37.5..37.5, z 4]; lying on its +x side it needs 1522.8 mm² (`print: +x`, or `print: auto` to pick)
+note[N0602] material: `dish` PETG 50.3 g solid, about 33.2 g printed, 10.86 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] dish.round: a fillet of 1.5 mm does not fit on the edge between body.bottom and feet.side[1]: body.bottom is only 0.46 mm wide there
+  --> design.panda:14:3
+   |  round  = fillet body.bottom.edges 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `round  = fillet body.bottom.edges 0.45` (tried: it builds): the largest of 1.15, 0.75, 0.45 that does. Or: the largest fillet that fits there is just under 0.46 mm
+   = kernel: fillet, blend-size (face-too-narrow): body.bottom (plane), feet.side[1] (cylinder), edge 44 (circle); size 1.5; width 0.4645; largest 0.4645
+warning[W0546] dish.cavity: `dish.cavity` (100 x 70 x 16 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.panda:11:3
+   |  cavity = cut pocket(inset: wall, depth: 16, r: 8) on body.top
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check what it must take: `check width(dish.cavity) >= 100` (tried: it builds), `check depth(dish.cavity) >= 70` (tried: it builds), `check volume(dish.cavity) >= 111.1 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

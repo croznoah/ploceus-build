@@ -1,0 +1,3 @@
+main	design.panda
+source	trace:holdout2/o-edit-mug.jsonl
+when	trace

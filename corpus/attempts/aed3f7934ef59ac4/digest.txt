@@ -1,0 +1,53 @@
+rpi4_base: Bottom half of a case for a Raspberry Pi 4 Model B
+built in 128 ms, 2 parts, 2 errors, 1 warning; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+
+part pi (reference): 90 x 58.5 x 18.9 mm (x -45..45, y -30.5..28, z 4.5..23.4), 19,721.2 mm³, 58 faces, 4 holes or loops through
+  pcb    box 85x56x1.4 at …                      +6,664 mm³  [x -42.5..42.5, y -28..28, z 6..7.4]
+  mh     hole d2.7 on pcb.top through x4          −32.1 mm³  [x -40.35..20.35, y -25.85..25.85, z 6..7.4]
+  usbc   box 9x7.5x3.3 on pcb.top at …           +222.8 mm³  [x -35.8..-26.8, y -29..-21.5, z 7.4..10.7]
+  hdmi   box 6.5x7.5x3 on pcb.top x2             +292.5 mm³  [x -19.75..0.25, y -28.75..-21.25, z 7.4..10.4]
+  audio  box 6x12x6 on pcb.top at …                +432 mm³  [x 8.5..14.5, y -30.5..-18.5, z 7.4..13.4]
+  eth    box 21x16x13.5 on pcb.top at …          +4,536 mm³  [x 24..45, y 9.75..25.75, z 7.4..20.9]
+  usb    box 17.5x13.1x16 on pcb.top x2          +7,336 mm³  [x 27.5..45, y -25.55..5.55, z 7.4..23.4]
+  sd     box 15x12x1.5 on pcb.bottom at …          +270 mm³  [x -45..-30, y -6..6, z 4.5..6]
+
+part base (PETG): 91 x 62 x 16 mm (x -45.5..45.5, y -31..31, z 0..16), 19,115.9 mm³, 63 faces, keeps 5 ml of water standing after a rinse (5 mm deep), 5 holes or loops through
+  body     rounded_box 91x62x16 r3                          +90,148.4 mm³  [x -45.5..45.5, y -31..31, z 0..16]
+  cavity   pocket inset 2 on body.top                         −70,632 mm³  [x -43.5..43.5, y -29..29, z 2..16]
+  posts    cylinder d6 h4 on cavity.floor x4                   +452.4 mm³  [x -42..22, y -27.5..27.5, z 2..6]
+  taps     hole d2.15 (M2.5 tap, printed) on posts.top x4       −72.6 mm³  [x -40.07..20.07, y -25.57..25.57, z 1..6]
+  usbc_o   box 12x7 on body.side(-y) at … through wall           −168 mm³  [x -37.3..-25.3, y -31..-29, z 5.5..12.5]
+  hdmi_o   box 10x7 on body.side(-y) through wall x2             −280 mm³  [x -21.5..2, y -31..-29, z 5.4..12.4]
+  audio_o  box 8x8 on body.side(-y) at … through wall            −128 mm³  [x 7.5..15.5, y -31..-29, z 6.4..14.4]
+  eth_o    box 17x20                                       FAILED (see problems)
+  usb_o    box 14.5x20                                     FAILED (see problems)
+  sd_o     box 14x5 on body.side(-x) at … through wall           −140 mm³  [x -45.5..-43.5, y -7..7, z 3..8]
+  base_r   fillet 1 on 8 edges                                  −64.3 mm³
+
+checks
+  pass  single_solid(base)  [C0101]
+note[N0202] bill of materials: make base (24.3 g PETG, 19.1 cm³); not made here (reference) pi
+note[N0610] print: `base` (207.3 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `base` lies on its -z side as modelled: 91 x 62 x 16 mm, 5336.4 mm² on the bed; needs support under 3 faces (207.3 mm²): `base_r.face` overhangs at 70 deg from upright (45 prints), 155.3 mm² at [x -45.2..45.2, y -30.7..30.7, z 0..0.3]; `sd_o.side(+z)` a flat underside bridging 14 mm, more than the 10 mm the material spans, 28 mm² at [x -45.5..-43.5, y -7..7, z 8]; `usbc_o.side(+z)` a flat underside bridging 12 mm, more than the 10 mm the material spans, 24 mm² at [x -37.3..-25.3, y -31..-29, z 12.5]; bridges `hdmi_o.side(+z)[1]` 10 mm, `hdmi_o.side(+z)[2]` 10 mm, `audio_o.side(+z)` 8 mm (within the 10 mm it spans)
+note[N0602] material: `base` PETG 24.3 g solid, about 21.9 g printed, 7.17 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `base` holds 4.94 ml in 5 basin(s), 4.94 ml left after draining: basin 1 on `base.cavity.floor`: 4.87 ml, 1 mm deep, lowest at (-42.8, -28.3, 2); overflows at (-43.6, 6.6, 3) off the part near (-45.1, 6.6, 3) over `base.sd_o.side(-z)`; no drain: it holds it all (a drain hole at (-42.8, -28.3, 2) or a floor sloping to an edge empties it); basin 2 on `base.taps.floor`: 0.02 ml, 5 mm deep, lowest at (-39, -25.3, 1); overflows at (-38.3, -23, 6) into basin 1; no drain: it holds it all (a drain hole at (-39, -25.3, 1) or a floor sloping to an edge empties it); basin 3 on `base.taps.floor`: 0.02 ml, 5 mm deep, lowest at (18.6, -25.3, 1); overflows at (19.4, -23, 6) into basin 1; no drain: it holds it all (a drain hole at (18.6, -25.3, 1) or a floor sloping to an edge empties it); basin 4 on `base.taps.floor`: 0.02 ml, 5 mm deep, lowest at (-39.8, 24, 1); overflows at (-39, 26.3, 6) into basin 1; no drain: it holds it all (a drain hole at (-39.8, 24, 1) or a floor sloping to an edge empties it); basin 5 on `base.taps.floor`: 0.01 ml, 5 mm deep, lowest at (18.6, 24, 1); overflows at (19.4, 25.5, 6) into basin 1; no drain: it holds it all (a drain hole at (18.6, 24, 1) or a floor sloping to an edge empties it); most rain (93%) leaves underneath near (-45.1, 6.6, 3) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (1 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0519] base.eth_o: no wall behind this point: going into the face at (45.5, 17.75, 16.9) meets no material, so the point is off the face
+  --> design.panda:55:86
+   |  eth_o   = cut box(17, 20) on body.side(+x) at {y: y0 + 45.75, z: top_z - 0.5 + 10} through wall
+   |                                                                                     ^^^^^^^
+   = fix: move the point onto the face (the part spans x -45.5..45.5, y -31..31, z 0..16); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
+error[E0519] base.usb_o: no wall behind this point: going into the face at (45.5, -1, 16.9) meets no material, so the point is off the face
+  --> design.panda:56:121
+   |  usb_o   = cut box(14.5, 20) on body.side(+x) at [{y: y0 + 27, z: top_z - 0.5 + 10}, {y: y0 + 9, z: top_z - 0.5 + 10}] through wall
+   |                                                                                                                        ^^^^^^^
+   = fix: move the point onto the face (the part spans x -45.5..45.5, y -31..31, z 0..16); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
+warning[W0520] parts `pi` and `base` overlap: 544.38 mm³ of both, within x 43.5..45, y -25.55..25.75, z 7.4..16
+  --> design.panda:43:6
+   |  part base material PETG {
+   |       ^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)

@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	8c48d08f2d3c5c31	refused	fillet	E0514 other	-	E0514	1	E0514 organizer.ledge_top: `ledge` has no face `side(-y)`; fix: did you mean `ledge.top`? (it faces -y)	panda explain corpus/attempts/8c48d08f2d3c5c31/design.panda

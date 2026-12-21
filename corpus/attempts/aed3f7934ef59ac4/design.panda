@@ -1,0 +1,64 @@
+design rpi4_base "Bottom half of a case for a Raspberry Pi 4 Model B"
+
+// What it must do:
+// - Hold an 85 x 56 x 1.4 mm Pi 4 board with 1 mm clearance all round (inside 87 x 58).
+// - Four standoffs under the M2.5 mounting holes (datasheet: 3.5/61.5 mm in x, 3.5/52.5 mm in y
+//   from the board corner, 58 x 49 pattern); M2.5 tap holes so screws from above bite.
+// - Lift the board 4 mm off a 2 mm floor so underside parts (microSD socket) clear.
+// - Openings: USB-C, 2x micro-HDMI, audio on the -y edge (room for plug overmolds);
+//   Ethernet + 2x double USB-A on the +x edge (notches open to the top, the jacks are taller
+//   than this half); microSD card notch on the -x edge, under the board.
+// - Walls 2 mm, floor 2 mm; stands flat on its floor; prints as one solid, open side up.
+// - GPIO header stays open from above (bottom half only).
+
+param wall   = 2   in 1.6..4
+param floor  = 2   in 1.6..4
+param gap    = 1   in 0.5..2      // board to inner wall
+param stand  = 4   in 3..8        // standoff height
+param above  = 8.6 in 5..15       // wall height above the board's top
+
+let pcb_l = 85
+let pcb_w = 56
+let pcb_t = 1.4
+let pcb_z = floor + stand         // underside of the board
+let top_z = pcb_z + pcb_t         // top of the board
+let x0 = -pcb_l / 2               // board corner (datasheet origin)
+let y0 = -pcb_w / 2
+let outer = size(pcb_l + 2*gap + 2*wall, pcb_w + 2*gap + 2*wall)
+let height = top_z + above
+let holes = [{x: x0 + 3.5, y: y0 + 3.5}, {x: x0 + 61.5, y: y0 + 3.5},
+             {x: x0 + 3.5, y: y0 + 52.5}, {x: x0 + 61.5, y: y0 + 52.5}]
+
+part pi reference {
+  pcb    = box(pcb_l, pcb_w, h: pcb_t) at {x: 0, y: 0, z: pcb_z}
+  mh     = cut hole(d: 2.7) on pcb.top at holes through
+  usbc   = add box(9, 7.5, h: 3.3) on pcb.top at {x: x0 + 11.2, y: y0 + 2.75}
+  hdmi   = add box(6.5, 7.5, h: 3) on pcb.top at [{x: x0 + 26, y: y0 + 3}, {x: x0 + 39.5, y: y0 + 3}]
+  audio  = add box(6, 12, h: 6) on pcb.top at {x: x0 + 54, y: y0 + 3.5}
+  eth    = add box(21, 16, h: 13.5) on pcb.top at {x: x0 + 77, y: y0 + 45.75}
+  usb    = add box(17.5, 13.1, h: 16) on pcb.top at [{x: x0 + 78.75, y: y0 + 27}, {x: x0 + 78.75, y: y0 + 9}]
+  sd     = add box(15, 12, h: 1.5) on pcb.bottom at {x: x0 + 5, y: 0}
+}
+
+part base material PETG {
+  body    = rounded_box(outer, h: height, r: 3)
+  cavity  = cut pocket(inset: wall, depth: height - floor, r: 1) on body.top
+  posts   = add cylinder(d: 6, h: stand) on cavity.floor at holes
+  taps    = cut hole(M2.5 tap printed, depth: 5) on posts.top
+
+  // -y edge: power, video, audio (windows sized for the plugs)
+  usbc_o  = cut box(12, 7) on body.side(-y) at {x: x0 + 11.2, z: top_z + 1.6} through wall
+  hdmi_o  = cut box(10, 7) on body.side(-y) at [{x: x0 + 26, z: top_z + 1.5}, {x: x0 + 39.5, z: top_z + 1.5}] through wall
+  audio_o = cut box(8, 8) on body.side(-y) at {x: x0 + 54, z: top_z + 3} through wall
+
+  // +x edge: notches from just below the board's top up through the wall top
+  eth_o   = cut box(17, 20) on body.side(+x) at {y: y0 + 45.75, z: top_z - 0.5 + 10} through wall
+  usb_o   = cut box(14.5, 20) on body.side(+x) at [{y: y0 + 27, z: top_z - 0.5 + 10}, {y: y0 + 9, z: top_z - 0.5 + 10}] through wall
+
+  // -x edge: microSD card under the board
+  sd_o    = cut box(14, 5) on body.side(-x) at {y: 0, z: pcb_z - 0.5} through wall
+
+  base_r  = fillet edges(body.bottom, body) 1
+}
+
+check single_solid(base)

@@ -1,0 +1,11 @@
+design phone_stand "Desk stand holding a phone in landscape, leaning back 25 deg"
+
+param width = 90 in 60..140      // stand width along y
+param angle = 65 in 55..75       // backrest angle from horizontal
+param slot  = 15 in 11..20       // ledge depth for phone + case
+param rest  = 75 in 50..90       // backrest length along the slope
+
+part stand material PETG {
+  profile = polygon([0, 0, 2], [110, 0, 2], [57.1, 75.5, 3], [51.7, 78, 3], [20, 10, 2],
+                    [5, 10, 1], [5, 18, 1], [0, 18, 1], h: width) at {x: 0, y: 45, z: 0} along -y
+}

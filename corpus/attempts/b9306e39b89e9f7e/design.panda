@@ -1,0 +1,40 @@
+design sd_box "Box with slip-on lid holding 6 full-size SD cards upright"
+
+// SD card: 32 x 24 x 2.1 mm
+param card_l = 32   in 30..34
+param card_h = 24   in 20..26
+param card_t = 2.1  in 1.5..3
+param gap    = 0.3  in 0.1..0.6      // clearance around each card
+param pitch  = 5    in 4..8          // slot spacing
+param wall   = 1.6  in 1.2..3        // lid wall
+param fit    = 0.2  in 0.1..0.4      // lid-to-tongue clearance per side
+
+let slot_w = card_t + 2*gap
+let slot_l = card_l + 2*gap
+let outer  = size(40, 35)
+let floor_t = 2
+let slot_d  = 16                       // cards stick up 8 mm for gripping
+let body_h  = 12
+let tongue_h = floor_t + slot_d - body_h
+let tongue_in = wall + fit
+let lid_h  = floor_t + card_h + 1 + wall - body_h
+
+reference part cards {
+  c = box(card_l, card_t, card_h) at {x: 0, y: 0, z: floor_t}
+}
+
+part box material PLA {
+  body   = rounded_box(outer, h: body_h, r: 3)
+  tongue = add rounded_box(40 - 2*tongue_in, 35 - 2*tongue_in, h: tongue_h, r: 1.2) on body.top
+  slots  = cut box(slot_l, slot_w, h: slot_d) on tongue.top
+             at [{x: 0, y: -2.5*pitch}, {x: 0, y: -1.5*pitch}, {x: 0, y: -0.5*pitch},
+                 {x: 0, y: 0.5*pitch}, {x: 0, y: 1.5*pitch}, {x: 0, y: 2.5*pitch}]
+  base_r = chamfer body.bottom.edges 0.6
+}
+
+part lid material PLA {
+  shellb = rounded_box(outer, h: lid_h, r: 3) at {x: 0, y: 0, z: body_h}
+  walls  = shell shellb.bottom wall
+}
+
+check single_solid(box, lid)

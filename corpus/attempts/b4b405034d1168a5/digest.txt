@@ -1,0 +1,39 @@
+pen_organizer: Desk organizer with three pen compartments, middle one twice as wide
+built in 129 ms, 1 part, 1 error, 2 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part organizer (PLA): 164 x 86 x 90 mm (x -82..82, y -61..25, z 0..90), 565,211 mm³, 28 faces, keeps 341.8 ml of water standing after a rinse (85 mm deep)
+  body    rounded_box 164x50x90 r6                           +735,218 mm³  [x -82..82, y -25..25, z 0..90]
+  middle  slot 68x34 on body.top                             −175,433 mm³  [x -34..34, y -17..17, z 5..90]
+  left    hole d34 on body.top at …                         −77,173.2 mm³  [x -74..-40, y -17..17, z 5..90]
+  right   hole d34 on body.top at …                         −77,173.2 mm³  [x 40..74, y -17..17, z 5..90]
+  ledge   box 150x35x36 on body.side(-y) at …                +189,000 mm³  [x -75..75, y -61..-25, z 0..35]
+  phone   slot 100x12 on ledge.side(+z) tilt 15 toward -y   −29,227.4 mm³  [x -50..50, y -55.27..-36.79, z 9.3..35]
+  soften  fillet                                           FAILED (see problems)
+
+checks
+  pass  single_solid(organizer)  [C0101]
+note[N0102] stands on the table (z 0) on: `organizer.body` within x -82..82, y -61..25; `organizer.ledge` within x -75..75, y -61..-25
+note[N0604] print: `organizer` lies on its -z side as modelled: 164 x 86 x 90 mm, 13568.2 mm² on the bed; needs no support
+note[N0602] material: `organizer` PLA 700.9 g solid, about 202.4 g printed, 67.87 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `organizer` holds 343.83 ml in 4 basin(s), 343.83 ml left after draining: basin 1 on `organizer.phone.floor`: 12.5 ml, 25.7 mm deep, lowest at (43.1, -43.8, 9.3); overflows at (47.2, -37, 35) off the part near (74.5, -26.1, 35) over `organizer.ledge.side(+z)`; no drain: it holds it all (a drain hole at (43.1, -43.8, 9.3) or a floor sloping to an edge empties it); basin 2 on `organizer.left.floor`: 77.63 ml, 85 mm deep, lowest at (-60.8, -16.5, 5); overflows at (-47.1, 14.9, 90) off the part near (-47.1, 24.5, 90) over `organizer.body.top`; no drain: it holds it all (a drain hole at (-60.8, -16.5, 5) or a floor sloping to an edge empties it); basin 3 on `organizer.middle.floor`: 176.22 ml, 85 mm deep, lowest at (-19.8, -16.5, 5); overflows at (26.7, 14.9, 90) off the part near (26.7, 24.5, 90) over `organizer.body.top`; no drain: it holds it all (a drain hole at (-19.8, -16.5, 5) or a floor sloping to an edge empties it); basin 4 on `organizer.right.floor`: 77.48 ml, 85 mm deep, lowest at (54, -16.5, 5); overflows at (65, 16.3, 90) off the part near (65, 24.5, 90) over `organizer.body.top`; no drain: it holds it all (a drain hole at (54, -16.5, 5) or a floor sloping to an edge empties it); most rain (59%) leaves over the edge near (0.1, -0.1, 90) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] organizer.soften: a fillet of 1.5 mm does not fit on the edge between body.side(-y) and ledge.side(-x): body.side(-y) is only 1 mm wide there
+  --> design.panda:17:3
+   |  soften = fillet [body.top.edges, body.bottom.edges, ledge.edges] 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 1 mm
+   = kernel: fillet, blend-size (face-too-narrow): body.side(-y) (plane), ledge.side(-x) (plane), edge 1 (line); size 1.5; width 1; largest 1
+warning[W0546] organizer.middle: `organizer.middle` (68 x 34 x 85 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.panda:12:3
+   |  middle = cut slot(2*bore, bore, depth: h - 5) on body.top
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check what it must take: `check width(organizer.middle) >= 68` (tried: it builds), `check depth(organizer.middle) >= 34` (tried: it builds), `check volume(organizer.middle) >= 175.4 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
+warning[W0546] organizer.phone: `organizer.phone` (100 x 18.5 x 25.7 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.panda:16:3
+   |  phone  = cut slot(100, 12, depth: 25) on ledge.side(+z) tilt 15 toward -y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check what it must take: `check width(organizer.phone) >= 100` (tried: it builds), `check depth(organizer.phone) >= 18.4` (tried: it builds), `check volume(organizer.phone) >= 29.2 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

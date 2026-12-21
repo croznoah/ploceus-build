@@ -1,0 +1,68 @@
+bike_telemetry: Strap-mounted telemetry box with sliding service door
+built in 278 ms, 7 parts, 1 error, 0 warnings; 2 of 17 checks FAILED, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+untested: nothing is modelled in `housing.strap_passages` 37.4 x 11.2 x 3.2 mm x2, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part downtube (reference, aluminium): 31.8 x 223.2 x 31.8 mm (x -15.9..15.9, y -111.6..111.6, z 0..31.8), 177,271 mm³, 3 faces
+  frame  cylinder d31.8 h223.2 at … along +y      +177,271 mm³  [x -15.9..15.9, y -111.6..111.6, z 0..31.8]
+
+part frame_liner (reference, rubber): 33.8 x 133.2 x 33.8 mm (x -16.9..16.9, y -66.6..66.6, z -1..32.8), 13,725.5 mm³, 4 faces, 1 hole or loop through
+  pad  tube d33.8/31.8 at … along +y     +13,725.5 mm³  [x -16.9..16.9, y -66.6..66.6, z -1..32.8]
+
+part housing (PETG): 51 x 141.7 x 42.55 mm (x -25.5..25.5, y -75.1..66.6, z 21.9..64.45), 92,556 mm³, 61 faces, 3 holes or loops through
+  (10 more features built; --detail housing lists them)
+
+part door (PETG): 45.3 x 165.35 x 5.3 mm (x -22.65..22.65, y -101.6..63.75, z 58.8..64.1), 18,884.2 mm³, 15 faces, 1 hole or loop through
+  panel      plate 45.3x130.35x2.8 at …                         +16,533.6 mm³  [x -22.65..22.65, y -66.6..63.75, z 58.8..61.6]
+  pull_tab   box 22x36x2.8 at …                                    +2,156 mm³  [x -11..11, y -101.6..-66.6, z 58.8..61.6]
+  thumb_rib  box 22x4x2.5 on pull_tab.top at …                       +220 mm³  [x -11..11, y -99.6..-95.6, z 61.6..64.1]
+  lock       hole d3.4 (M3 clearance) on pull_tab.top at … through         −25.4 mm³  [x -1.7..1.7, y -73.3..-69.9, z 58.8..61.6]
+
+part battery (reference): 31 x 36 x 9 mm (x -17.5..13.5, y -60..-24, z 44..53), 10,044 mm³, 6 faces
+  pouch  box 31x36x9 at …       +10,044 mm³  [x -17.5..13.5, y -60..-24, z 44..53]
+
+part esp32 (reference): 28 x 52 x 13 mm (x -14..14, y -18..34, z 44..57), 18,928 mm³, 6 faces
+  board_envelope  box 28x52x13 at …       +18,928 mm³  [x -14..14, y -18..34, z 44..57]
+
+part imu (reference): 16 x 21 x 7 mm (x -8..8, y 40..61, z 44..51), 2,352 mm³, 6 faces
+  breakout_envelope  box 16x21x7 at …        +2,352 mm³  [x -8..8, y 40..61, z 44..51]
+
+checks
+  pass  single_solid(housing, door)  [C0101]
+  FAIL  gap(housing, door) >= slide_clear - 0.001  (gap(housing, door) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(housing, door)`, and the play where they should not touch with `clearance(housing, door) >= …`)  [C0202]
+  pass  gap(housing, frame_liner) <= 0.001  (gap(housing, frame_liner) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(housing, frame_liner)`, and the play where they should not touch with `clearance(housing, frame_liner) >= …`)  [C0202]
+  pass  gap(door, esp32) >= 1  (gap(door, esp32) is 1.8 mm)  [C0202]
+  pass  gap(door, battery) >= 2  (gap(door, battery) is 5.8 mm)  [C0202]
+  pass  gap(door, imu) >= 1  (gap(door, imu) is 7.8 mm)  [C0202]
+  pass  min_wall(housing) >= 1.6  (min_wall(housing) is 2.093 mm, between `saddle.side` and `strap_passages.side(-z)[1]` near (5.5, -34.1, 33))  [C0201]
+  FAIL  water_held(housing) <= 0.5 ml  (water_held(housing) is 80277 mm³ (80.3 ml), up to 16.2 mm deep, within x -19.7..20.1, y -72.8..60.9, z 42.4..58.6)  [C0211]
+  skip  gap(housing, forward_web) <= 0.001  (no part `forward_web` (write the check below the parts))  [C0202]
+  skip  gap(housing, rear_web) <= 0.001  (no part `rear_web` (write the check below the parts))  [C0202]
+  pass  far_y - opening_inset - pack_y - pack_length / 2 >= 1  [C0001]
+  pass  imu_y - imu_length / 2 - (near_y + opening_inset) >= 1  [C0001]
+  skip  pack_y - pack_length / 2 - (near_y + door_len - service_travel) >= 1  (unknown name `service_travel`)  [C0001]
+  pass  band_width <= 10  [C0001]
+  pass  rail_z - (deck + wall + 1.6 + esp_height) >= 1  [C0001]
+  pass  rail_z - (deck + wall + 1.6 + pack_height) >= 2  [C0001]
+  pass  rail_z - crown >= 25  [C0001]
+note[N0300] motion: `door` slide along -y, 0..130.35 mm: moves freely, hits nothing; nothing stops it at 130.35 mm: it slides on past it, so it stays at an end … [more: --detail N0300]
+note[N0200] screws: M3 through `door.lock` x1 first bite into `housing` 3.2 mm below the hole's face (through 2.8 mm of `door`, then a 0.4 mm gap)
+note[N0102] stands on the table (z 21.9) on: `housing.saddle_blank` within x -18.7..18.7, y -63.6..63.6; `housing.saddle` within x -15.8..15.8, y -63.6..63.6
+note[N0201] hardware: 1x M3x10 button head at `door.lock`: 10 mm long from under the head; thread 6.8 mm into `housing`
+note[N0202] bill of materials: make housing (117.5 g PETG, 92.6 cm³), door (24 g PETG, 18.9 cm³); buy M3x10 button head (Remove before sliding; use a captive … [more: --detail N0202]
+note[N0110] gaps between parts: `downtube` to `housing` 0.99 mm at the closest, near (-14.1, -56.8, 24.2); `frame_liner` touches `housing` over x -15.8..15.8, … [more: --detail N0110]
+note[N0101] hollows with nothing modelled in them: `housing.strap_passages` 37.4 x 11.2 x 3.2 mm x2. If one holds something (a card, a phone, a pen, a board), … [more: --detail N0101]
+note[N0610] print: `housing` (7202.6 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add … [more: --detail N0610]
+note[N0604] print: `housing` lies on its -z side as modelled: 51 x 141.7 x 42.6 mm, 738 mm² on the bed; needs support under 6 faces (7202.6 mm²): `saddle.side` … [more: --detail N0604]
+note[N0604] print: `door` lies on its -z side as modelled: 45.3 x 165.4 x 5.3 mm, 6665.9 mm² on the bed; needs no support
+note[N0602] material: `housing` PETG 117.5 g solid, about 55.9 g printed, 18.31 m of filament; `door` PETG 24 g solid, about 16.4 g printed, 5.37 m of … [more: --detail N0602]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { … [more: --detail N0103]
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 11 pairs of parts for overlap (0 overlap); 1 joint … [more: --detail N0100]
+
+problems
+error[E0206] unknown name `service_travel`
+  --> design.panda:104:55
+   |  require pack_y - pack_length/2 - (near_y + door_len - service_travel) >= 1
+   |                                                        ^^^^^^^^^^^^^^
+   = fix: define it first with `param service_travel = …` or `let service_travel = …`
+summarised: the full digest is 9913 characters, over the budget of 8000; shortened: long notes, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)

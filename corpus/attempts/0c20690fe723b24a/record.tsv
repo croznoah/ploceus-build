@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	0c20690fe723b24a	refused	fillet	E0514 other	-	E0514	1	E0514 organizer.r: `front` has no face `side(-y)`; fix: did you mean `front.top`? (it faces -y)	panda explain corpus/attempts/0c20690fe723b24a/design.panda

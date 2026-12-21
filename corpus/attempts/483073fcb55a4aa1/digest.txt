@@ -1,0 +1,51 @@
+sensor_box: Box for a 65 x 45 mm sensor board
+built in 204 ms, 3 parts, 1 error, 0 warnings; 3 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part box (PETG): 75 x 55 x 18 mm (x -37.5..37.5, y -27.5..27.5, z 0..18), 16,625.9 mm³, 68 faces, 2 holes or loops through
+  body     rounded_box 75x55x18 r3                            +74,110.9 mm³  [x -37.5..37.5, y -27.5..27.5, z 0..18]
+  cavity   pocket inset 2 on body.top                         −57,922.3 mm³  [x -35.5..35.5, y -25.5..25.5, z 2..18]
+  posts    cylinder d6 h4 on cavity.floor x4                     +452.4 mm³  [x -32.5..32.5, y -22.5..22.5, z 2..6]
+  pilots   hole d1.6 (M2 tap) on posts.top x4                     −40.2 mm³  [x -30.3..30.3, y -20.3..20.3, z 1..6]
+  bosses   cylinder d4.5 h16 on cavity.floor x4                    +583 mm³  [x -35.5..35.5, y -25.5..25.5, z 2..18]
+  taps     hole d1.6 (M2 tap) on bosses.top x4                    −64.3 mm³  [x -35.3..35.3, y -25.3..25.3, z 10..18]
+  cable    slot 10x5 on body.side(-x) at … through wall           −89.3 mm³  [x -37.5..-35.5, y -5..5, z 7.5..12.5]
+  mount    hole d3.4 (M3 clearance) on cavity.floor at … through         −18.2 mm³  [x -1.7..1.7, y -1.7..1.7, z 0..2]
+  base_r   fillet 2.5 on 8 edges                                 −337.1 mm³
+  joint    chamfer 0.6 on 8 edges                                 −45.6 mm³
+  cable_e  chamfer 0.5 on 4 edges                                  −3.3 mm³
+
+part board (reference): 65 x 45 x 1.6 mm (x -32.5..32.5, y -22.5..22.5, z 6..7.6), 4,680 mm³, 6 faces
+  pcb  box 65x45x1.6 at …        +4,680 mm³  [x -32.5..32.5, y -22.5..22.5, z 6..7.6]
+
+part lid (PETG): 75 x 55 x 3 mm (x -37.5..37.5, y -27.5..27.5, z 18..21), 11,638.6 mm³, 30 faces, 5 holes or loops through
+  plate   rounded_plate 75x55x3 r3 at …                      +12,351.8 mm³  [x -37.5..37.5, y -27.5..27.5, z 18..21]
+  screws  hole d2.4 (M2 clearance) on plate.top through x4       −54.3 mm³  [x -35.7..35.7, y -25.7..25.7, z 18..21]
+  window  box 20x10 on plate.top through                          −600 mm³  [x -10..10, y -5..5, z 18..21]
+  top_r   fillet                                            FAILED (see problems)
+  joint   chamfer 0.6 on 8 edges                                 −45.6 mm³
+  win_e   fillet 1 on 4 edges                                    −13.3 mm³
+
+checks
+  pass  single_solid(box, lid)  [C0101]
+  pass  fits_bed(box, lid, bed: size(220, 220, 250))  [C0102]
+  pass  wall >= 1.6  [C0001]
+note[N0200] screws: M3 through `box.mount` x1 go into nothing in the design (as screws into a wall should); DRIVER BLOCKED for 1 of 1: straight out of the hole, `board` is in the way 3.95 mm out
+note[N0200] screws: M2 through `lid.screws` x4 first bite into `box` 3 mm below the hole's face
+note[N0102] stands on the table (z 0) on: `box.body` within x -35..35, y -25..25; `box.mount` within x -1.7..1.7, y -1.7..1.7
+note[N0202] bill of materials: make box (21.1 g PETG, 16.6 cm³), lid (14.8 g PETG, 11.6 cm³); not made here (reference) board
+note[N0110] gaps between parts: `box` touches `board` in 4 places: [x -32.5..-26.5, y -22.5..-16.5, z 6], [x -32.5..-26.5, y 16.5..22.5, z 6], [x 26.5..32.5, y -22.5..-16.5, z 6], [x 26.5..32.5, y 16.5..22.5, z 6]; `box` touches `lid` over x -36.9..36.9, y -26.9..26.9, z 18; 1 other pair more than 10 mm apart
+note[N0610] print: `box` (322.1 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `box` lies on its -z side as modelled: 75 x 55 x 18 mm, 3490.8 mm² on the bed; needs support under 1 face (322.1 mm²): `base_r.face` overhangs at 70 deg from upright (45 prints), 322.1 mm² at [x -36.8..36.8, y -26.8..26.8, z 0.1..0.7]; bridges `cable.side(+z)` 5 mm (within the 10 mm it spans)
+note[N0604] print: `lid` lies on its -z side as modelled: 75 x 55 x 3 mm, 3747.5 mm² on the bed; needs no support
+note[N0602] material: `box` PETG 21.1 g solid, about 18.7 g printed, 6.11 m of filament; `lid` PETG 14.8 g solid, about 9.8 g printed, 3.22 m of filament; in all PETG 28.5 g, 9.33 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 3 pairs of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 1 part let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] lid.top_r: a fillet of 2.5 mm does not fit on the edge between plate.top and plate.corner(+x-y): plate.top is only 1.8 mm wide there
+  --> design.panda:51:3
+   |  top_r  = fillet edges(plate.top, plate) lid_round
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `top_r  = fillet edges(plate.top, plate) (lid_round) * 0.5` (tried: it builds): the largest of (lid_round) * 0.75, (lid_round) * 0.5, (lid_round) * 0.3 that does. Or: the largest fillet that fits there is just under 1.8 mm
+   = kernel: fillet, blend-size (face-too-narrow): plate.top (plane), plate.corner(+x-y) (cylinder), edge 6 (circle); size 2.5; width 1.8; largest 1.8

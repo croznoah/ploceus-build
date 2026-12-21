@@ -1,0 +1,3 @@
+main	design.panda
+source	trace:b1/h-soapdish.jsonl
+when	trace

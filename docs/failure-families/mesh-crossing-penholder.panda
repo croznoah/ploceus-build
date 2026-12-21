@@ -1,0 +1,5 @@
+part holder material PLA {
+  body  = box(40, 40, h: 5)
+  hole_nx = cut hole(d: 18, depth: 5) on body.top at {x: -12} tilt 30 toward -x
+  hole_ny = cut hole(d: 20, depth: 3) on body.top at {y: -12} tilt 25 toward -y
+}

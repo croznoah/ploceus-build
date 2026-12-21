@@ -1,0 +1,18 @@
+design desk_tray "Desk organiser tray with three compartments"
+
+param length = 200 in 100..300
+param width  = 120 in 60..200
+param height = 40  in 20..80
+param wall   = 2   in 1.5..4
+param corner = 8   in 3..20
+
+let div_x = (length - 2*wall - wall) / 6 + wall / 2 - wall / 2 + wall / 2
+
+part tray material PETG {
+  body    = rounded_box(length, width, h: height, r: corner)
+  walls   = shell body.top wall
+  divider = add box(wall, width - wall, h: height - wall) on walls.floor at [{x: -div_x}, {x: div_x}]
+  rim     = fillet body.top.edges 1
+}
+
+check single_solid(tray)

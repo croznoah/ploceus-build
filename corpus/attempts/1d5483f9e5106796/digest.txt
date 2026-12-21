@@ -1,0 +1,37 @@
+tea_mug: Tea mug, about 350 ml
+built in 156 ms, 1 part, 1 error, 1 warning; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part mug (ceramic): 123 x 85 x 95 mm (x -42.5..80.5, y -42.5..42.5, z 0..95), 125,503 mm³, 66 faces, keeps 296.2 ml of water standing after a rinse (90 mm deep), 1 hole or loop through
+  body    cylinder d85 h95                                    +539,077 mm³  [x -42.5..42.5, y -42.5..42.5, z 0..95]
+  arm_up  box 14x10x40.5 at … along +x                          +5,347 mm³  [x 41.92..80.5, y -7..7, z 73..83]
+  arm_lo  box 14x10x40.5 at … along +x                          +5,347 mm³  [x 41.92..80.5, y -7..7, z 12..22]
+  grip    box 10x14x71 at …                                     +7,140 mm³  [x 70.5..80.5, y -7..7, z 22..73]
+  cavity  pocket inset 3.5 on body.top                        −430,052 mm³  [x -39..39, y -39..39, z 5..95]
+  rim     fillet 1.5 on 9 edges (1 along `body`, 8 along `cavity`)      −247.3 mm³
+  foot    fillet 2 on 1 edge                                    −226.8 mm³
+  grip_r  fillet 3 on 8 edges (4 along `body`, 4 along `arm_up`)      −424.1 mm³
+  arms_r  fillet 3 on 8 edges (4 along `arm_up`, 4 along `arm_lo`; 29, 29, 33, 33, 29, 33, 29, 33 mm, part of the `arm_up.side(-z)` and `arm_up.side(-z)` and `arm_up.side(+z)` and `arm_lo.side(-z)` and `arm_lo.side(+z)` and `arm_lo.side(+z)` outlines: 33 and 33 and 92 and 92 and 33 and 33 mm long)      −457.6 mm³
+  arml_r  fillet                                            FAILED (see problems)
+
+checks
+  pass  single_solid(mug)  [C0101]
+note[N0111] sharp outside edges running into the rounds on `mug`: 14 (4 along x [x 70.5..73.5, y 7, z 73] [x 70.5..73.5, y -7, z 73] [x 70.5..73.5, y 7, z 22] [x 70.5..73.5, y -7, z 22]; 6 along y within [x 70.5..80.5, y -7..7, z 12..83]; 4 along z [x 70.5, y 7, z 19..22] [x 70.5, y 7, z 73..76] [x 70.5, y -7, z 19..22] [x 70.5, y -7, z 73..76])
+note[N0610] print: `mug` (1130 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `mug` lies on its -z side as modelled: 123 x 85 x 95 mm, 5144.7 mm² on the bed; needs support under 5 faces (1130 mm²): `arm_lo.side(-z)` a flat underside sticking out 38.1 mm over nothing, 334.8 mm² at [x 41.5..80.5, y -9.3..9.3, z 12]; `arms_r.face` overhangs at 90 deg from upright (45 prints), 278.5 mm² at [x 44.4..77.5, y -6.1..6.1, z 12..73.9]; `foot.face` overhangs at 67 deg from upright (45 prints), 271.8 mm² at [x -41.9..41.9, y -41.9..41.9, z 0.1..0.6]; and 2 more
+note[N0702] water: `mug` holds 428.99 ml in 1 basin(s), 428.99 ml left after draining: basin 1 on `mug.cavity.floor`: 428.99 ml, 90 mm deep, lowest at (-8.1, -37.8, 5); overflows at (25.7, 30.8, 95) off the part near (43.1, 7.3, 83) over `mug.arm_up.side(+z)`; no drain: it holds it all (a drain hole at (-8.1, -37.8, 5) or a floor sloping to an edge empties it); most rain (91%) leaves over the edge near (61.1, 0.1, 82.5) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] mug.arml_r: a fillet of 3 mm does not fit on the edge between arm_up.side(-z) and arm_up.side(+y): `grip_r` already cut into arm_up.side(-z) at this corner, leaving it only 0.02 mm wide there
+  --> design.panda:38:3
+   |  arml_r = fillet arm_lo.edges(along: x) 3
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `grip_r` and this fillet meet at the corner, and made one after the other the second has no room: fillet both sets of edges in one fillet, at one size, in place of both lines: `grip_r = fillet [grip.edges(along: +z), arm_lo.edges(along: +x)] 3` (tried: as written it does not build here, so adapt it) (smaller sizes tried (2.25, 1.5, 0.9) do not build either)
+   = kernel: fillet, blend-size (face-too-narrow): arm_up.side(-z) (plane), arm_up.side(+y) (plane), edge 35 (line); size 3; width 0.0235; largest 0.0235
+warning[W0546] mug.cavity: `mug.cavity` (78 x 78 x 90 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.panda:33:3
+   |  cavity = cut pocket(inset: wall, depth: depth, r: 6) on body.top
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check what it must take: `check width(mug.cavity) >= 78` (tried: it builds), `check depth(mug.cavity) >= 77.9` (tried: it builds), `check volume(mug.cavity) >= 430 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

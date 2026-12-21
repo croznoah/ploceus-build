@@ -1,0 +1,18 @@
+design phone_stand "Landscape phone stand, backrest leaning 20 deg back (70 deg viewing)"
+
+param width    = 130 in 100..180
+param depth    = 70  in 50..100
+param base_t   = 6   in 4..10
+param slot_gap = 14  in 10..20    // fits a phone with a case
+param lip_h    = 16  in 10..25
+param back_h   = 75  in 50..110
+param lean     = 20  in 10..35
+
+part stand material PETG {
+  base = rounded_box(size(width, depth), h: base_t, r: 4)
+  lip  = add box(width, 8, h: lip_h) on base.top at {y: -depth/2 + 8}
+  back = add box(width, 8, h: back_h) on base.top at {y: -depth/2 + 8 + 4 + slot_gap + 4} tilt lean toward +y
+  cable = cut slot(16, 5) on lip.side(-y) at {z: base_t + 5}
+}
+
+check single_solid(stand)

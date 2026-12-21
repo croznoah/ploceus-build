@@ -1,0 +1,25 @@
+// Requirements
+// - Hexagonal outside, round-free hex prism, open at the top.
+// - Holds pencils/pens (~7-10 mm, 150-190 mm long): 100 mm tall so they lean
+//   and stay in; inside ~75 mm across flats holds a few dozen.
+// - Stable: 80 mm across flats vs 100 mm height, flat bottom.
+// - Walls >= 1.6 mm (2.4 mm), floor 2.4 mm; prints as one solid, no supports.
+// - Softened vertical corners (r 3) and a rounded top lip for hands.
+
+design pencil_cup "Pencil cup with a hexagonal outside"
+
+param flats  = 80  in 50..120   // outside, across flats
+param height = 100 in 60..140
+param wall   = 2.4 in 1.6..4
+param corner = 3   in 0.5..8
+
+let R = flats * 0.57735          // circumradius = flats / sqrt(3)
+let F = flats / 2
+
+part cup material PLA {
+  body  = polygon([R, 0], [R/2, F], [-R/2, F], [-R, 0], [-R/2, -F], [R/2, -F], h: height, r: corner)
+  base  = chamfer body.bottom.edges 0.6
+  walls = shell body.top wall
+}
+
+check single_solid(cup)

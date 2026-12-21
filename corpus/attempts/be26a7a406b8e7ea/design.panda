@@ -1,0 +1,14 @@
+design mug "Tea mug, about 350 ml"
+// Needs: ~350 ml to 8-14 mm below rim; wall 3, floor 5; handle with finger gap >= 25 mm; one solid; flat base.
+param od = 88 in 70..100
+param wall = 3 in 2..5
+param h = 80 in 60..100
+param floor_t = 5 in 3..8
+
+part mug material ceramic {
+  body   = cylinder(d: od, h: h)
+  cavity = cut pocket(inset: wall, depth: h - floor_t) on body.top
+  handle = add revolve(polygon([13, -6, 6], [27, -6, 6], [27, 6, 6], [13, 6, 6]), angle: 180, start: -90) at {x: od/2 - wall/2, y: 0, z: 42} along -y
+}
+
+check single_solid(mug)

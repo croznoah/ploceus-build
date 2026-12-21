@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	483073fcb55a4aa1	refused	fillet	E0520 blend	-	E0520	1	E0520 lid.top_r: a fillet of 2.5 mm does not fit on the edge between plate.top and plate.corner(+x-y): plate.top is only 1.8 mm wide there; fix: the largest fillet that fits there is just under 1.8 mm	panda explain corpus/attempts/483073fcb55a4aa1/design.panda

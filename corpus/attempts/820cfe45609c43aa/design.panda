@@ -1,0 +1,108 @@
+// Use on the upper side of the downtube; +z is up and -y is the door exit.
+// Seat the curved saddle on 1 mm frame-protection rubber and thread two straps
+// through the saddle and around the tube. Keep straps clear of any bike cables.
+// Secure the boards on removable electronics mounting tape and use a soft
+// hook-and-loop battery pad with a pull ribbon. Run the leads alongside the pack.
+// Undo the door keeper screw and pull the door 44 mm toward -y to expose
+// the pack at the far end. Unplug and lift it by the ribbon. Shut and refit
+// the screw before riding. Pull the door fully off on the bench for board access.
+// Two floor weeps let incidental water out away from the strap saddles.
+// Dry-fit the actual battery, IMU and connectors: their models are envelopes,
+// not a specification for all 600 mAh packs or IMU breakouts. Not a sealed box.
+design bike_telemetry "Strap-mounted telemetry box with sliding service door"
+
+param tube_d = 31.8
+param frame_pad = 1
+param band_width = 10
+param esp_length = 52
+param esp_width = 28
+param esp_height = 13
+param pack_length = 36
+param pack_width = 31
+param pack_height = 9
+param imu_length = 21
+param imu_width = 16
+param imu_height = 7
+param wall = 2.6
+param slide_clear = 0.25
+param door_thick = 2.8
+let liner_d = tube_d + 2*frame_pad
+let tube_z = tube_d/2
+let crown = tube_z + liner_d/2
+let deck = crown + 7
+let rail_z = deck + 19
+let top_z = rail_z + door_thick + slide_clear + 2.6
+let box_w = max(pack_width + 20, esp_width + 13)
+let box_l = 2*wall + pack_length + esp_length + imu_length + 19
+let opening_inset = wall + 2.6
+let near_y = -box_l/2
+let far_y = box_l/2
+let pack_y = near_y + wall + 4 + pack_length/2
+let esp_y = pack_y + pack_length/2 + 6 + esp_length/2
+let imu_y = esp_y + esp_length/2 + 6 + imu_length/2
+let groove_w = box_w - 2*wall
+let door_w = groove_w - 2*slide_clear
+let door_len = box_l - wall - slide_clear
+let lock_y = near_y - 5
+let grip_len = 35
+let strap_floor = crown + 2.2
+
+part downtube reference material aluminium {
+  frame = cylinder(d: tube_d, h: box_l + 90) at {x: 0, y: near_y - 45, z: tube_z} along +y
+}
+part frame_liner reference material rubber {
+  pad = tube(od: liner_d, id: tube_d, h: box_l) at {x: 0, y: near_y, z: tube_z} along +y
+}
+
+part housing material PETG {
+  body = box(box_w, box_l, h: top_z - deck) at {z: deck}
+  opening = cut pocket(inset: wall + 2.6, depth: top_z - deck - wall) on body.top
+  chamber = cut box(groove_w, box_l - 2*wall, h: rail_z - deck - wall) at {z: deck + wall}
+  guides = cut box(groove_w, door_len + 2, h: door_thick + 2*slide_clear) at {y: near_y + door_len/2 - 1, z: rail_z - slide_clear}
+  saddle_blank = add box(liner_d + 3.6, box_l - 6, h: deck - tube_z - 6) at {z: tube_z + 6}
+  saddle = cut cylinder(d: liner_d, h: box_l) at {x: 0, y: near_y, z: tube_z} along +y
+  strap_passages = cut box(band_width + 1.2, 3.2, h: liner_d + 7) at [{x: -liner_d/2 - 3.5, y: -36, z: crown + 2.8}, {x: -liner_d/2 - 3.5, y: 36, z: crown + 2.8}] along +x
+  keeper = add box(12, 11, h: 10.5) at {y: near_y - 3, z: rail_z - 10.9}
+  keeper_pilot = cut hole(M3 tap printed, depth: 8) on keeper.top at {y: lock_y}
+  mounting_pads = add box(12, 10, h: 1.6) at [{x: -2, y: pack_y, z: deck + wall}, {y: esp_y - 15, z: deck + wall}, {y: esp_y + 15, z: deck + wall}, {y: imu_y, z: deck + wall}]
+}
+
+part door material PETG {
+  panel = plate(door_w, door_len, t: door_thick) at {y: near_y + door_len/2, z: rail_z}
+  pull_tab = add box(22, grip_len + 1, h: door_thick) at {y: near_y - (grip_len - 1)/2, z: rail_z}
+  thumb_rib = add box(22, 4, h: 2.5) on pull_tab.top at {y: near_y - grip_len + 4}
+  lock = cut hole(M3 clearance) on pull_tab.top at {y: lock_y} through
+}
+
+part battery reference {
+  pouch = box(pack_width, pack_length, h: pack_height) at {x: -2, y: pack_y, z: deck + wall + 1.6}
+}
+part esp32 reference {
+  board_envelope = box(esp_width, esp_length, h: esp_height) at {y: esp_y, z: deck + wall + 1.6}
+}
+part imu reference {
+  breakout_envelope = box(imu_width, imu_length, h: imu_height) at {y: imu_y, z: deck + wall + 1.6}
+}
+
+hardware M3x10 button head x1 at door.lock "Remove before sliding; use a captive washer or tether in service"
+assembly {
+  door slide -y range [0, door_len] "Keeper screw removed; slide partway for the pack or fully off on the bench"
+}
+
+check single_solid(housing, door)
+check gap(housing, door) >= slide_clear - 0.001
+check gap(housing, frame_liner) <= 0.001
+check gap(door, esp32) >= 1
+check gap(door, battery) >= 2
+check gap(door, imu) >= 1
+check min_wall(housing) >= 1.6
+check water_held(housing) <= 0.5 ml
+check gap(housing, forward_web) <= 0.001
+check gap(housing, rear_web) <= 0.001
+require far_y - opening_inset - pack_y - pack_length/2 >= 1
+require imu_y - imu_length/2 - (near_y + opening_inset) >= 1
+require pack_y - pack_length/2 - (near_y + door_len - service_travel) >= 1
+require band_width <= 10
+require rail_z - (deck + wall + 1.6 + esp_height) >= 1
+require rail_z - (deck + wall + 1.6 + pack_height) >= 2
+require rail_z - crown >= 25

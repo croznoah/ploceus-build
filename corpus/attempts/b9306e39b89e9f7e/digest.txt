@@ -1,0 +1,9 @@
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+problems
+error[E0108] `cards` is not something a part can be
+  --> design.panda:22:16
+   |  reference part cards {
+   |                 ^^^^^
+   = fix: after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material PETG`, `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest) and `color "#e8823a"` (how it is drawn) and `endless: y` (a reference that goes on past the model along y, like a cable bundle or a rail): `part phone reference dropped {`, `part box material PETG color "#e8823a" {`

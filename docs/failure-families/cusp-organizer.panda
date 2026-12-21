@@ -1,0 +1,5 @@
+part organizer material PETG {
+  body = rounded_box((3), 2, h: 1, r: 1)
+  ledge = add box((2), 1, 1) on body.side(-y) at {z: 1}
+  soft = fillet [body.edges] 1
+}

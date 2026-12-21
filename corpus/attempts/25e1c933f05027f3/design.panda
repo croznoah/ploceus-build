@@ -1,0 +1,22 @@
+design bracket
+part bracket {
+  base = box(50, 30, h: 3)
+  wall = add box(50, 3, h: 27) on base.top at {y: 13.5  gusset_l = add polygon([13, 3], [0, 3], [13, 24], h: 3) at {x: -25, y: 0, z: 0} along +x
+  gusset_r = add polygon([13, 3], [0, 3], [13, 24], h: 3) at {x: 22, y: 0, z: 0} along +x
+}
+
+// Left-hand version: mirror image in y (upright at the -y side), set beside the first at x = 60
+part bracket_lh {
+  base = box(50, 30, h: 3) at {x: 60, y: 0, z: 0}
+  wall = add box(50, 3, h: 27) on base.top at {y: -13.5}
+  bh   = cut hole(M4 clearance) on base.top at [{x: 50, y: 1.5}, {x: 70, y: 1.5}] through
+  wh   = cut slot(17, 4.5) on wall.side(+y) at {x: 60, z: 17.5} spin 90 through wall
+  gusset_l = add polygon([-13, 3], [0, 3], [-13, 24], h: 3) at {x: 35, y: 0, z: 0} along +x
+  gusset_r = add polygon([-13, 3], [0, 3], [-13, 24], h: 3) at {x: 82, y: 0, z: 0} along +x
+}
+  bh   = cut hole(M4 clearance) on base.top at [{x: -10, y: -1.5}, {x: 10, y: -1.5}] through
+  wh   = cut slot(17, 4.5) on wall.side(-y) at {x: 0, z: 17.5} spin 90 through wall
+  gusset_l = add polygon([13, 3], [0, 3], [13, 24], h: 3) at {x: -25, y: 0, z: 0} along +x
+  gusset_r = add polygon([13, 3], [0, 3], [13, 24], h: 3) at {x: 22, y: 0, z: 0} along +x
+}
+

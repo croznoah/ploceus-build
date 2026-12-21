@@ -1,0 +1,43 @@
+stove_knob: Replacement stove knob for a 6 mm D-shaft
+built in 539 ms, 2 parts, 1 error, 2 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part knob (PETG): 34.874 x 34.874 x 20 mm (x -17.437..17.437, y -17.437..17.437, z 0..20), 16,788.6 mm³, 59 faces
+  body     cylinder d35 h20                                   +19,242.3 mm³  [x -17.5..17.5, y -17.5..17.5, z 0..20]
+  top_r    fillet 2 on 1 edge                                       −92 mm³
+  bore     hole d6.2 flat 4.8 (flat 1.7 from centre) on body.bottom        −301 mm³  [x -3.1..3.1, y -1.7..3.1, z 0..12]
+  ridges   hole d3 on body.bottom through x24                    −2,037 mm³  [x -17.44..17.44, y -17.44..17.44, z 0..19.99]
+  pointer  slot 10x2.5 on body.top at … spin 90                   −23.7 mm³  [x -1.25..1.25, y 5..15, z 19..20]
+  base_c   chamfer                                           not built yet (see problems)
+
+part shaft (reference): 6 x 4.6 x 20 mm (x -3..3, y -3..1.6, z -8..12), 465.2 mm³, 5 faces
+  rod   cylinder d6 h20 at …        +565.5 mm³  [x -3..3, y -3..3, z -8..12]
+  flat  box 10x10x20 at …           −100.3 mm³  [x -2.54..2.54, y 1.6..3, z -8..12]
+
+checks
+  pass  single_solid(knob)  [C0101]
+note[N0102] stands on the table (z 0) on: `knob.body` within x -17.4..17.4, y -17.4..17.4; `knob.bore` within x -3.1..3.1, y -1.7..3.1; `knob.ridges` (24 copies) within x -17.4..17.4, y -17.4..17.4
+note[N0202] bill of materials: make knob (21.3 g PETG, 16.8 cm³); not made here (reference) shaft
+note[N0111] sharp outside edges running into the rounds on `knob`: 48 (48 along z within [x -17.4..17.4, y -17.4..17.4, z 0..18])
+note[N0604] print: `knob` lies on its -z side as modelled: 34.9 x 34.9 x 20 mm, 833.2 mm² on the bed; needs no support; bridges `bore.floor` 4.8 mm (within the 10 mm it spans)
+note[N0602] material: `knob` PETG 21.3 g solid, about 8 g printed, 2.62 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (1 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0904] knob.base_c: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (17.44, 1.48, 0.00), where body.side and ridges.bore[1] meet
+  --> design.panda:26:21
+   |  base_c  = chamfer edges(body.bottom, body) 0.6
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp (smaller sizes tried (0.45, 0.3, 0.2) do not build either)
+   = kernel: chamfer, blend-terminate (sharp-curved-corner): body.side (cylinder), ridges.bore[1] (cylinder); at (17.437, 1.481, 0)
+warning[W0530] `knob` has a wall 0.7 mm thick between `ridges.bore[19]` and `pointer.end(+x)` near (0, 15.3, 20) (1 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.panda:20:6
+   |  part knob material PETG {
+   |       ^^^^
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0520] parts `knob` and `shaft` overlap: 54.155 mm³ of both, within x -2.472..2.472, y -3..-1.7, z 0..12
+  --> design.panda:29:11
+   |  reference shaft {
+   |            ^^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)

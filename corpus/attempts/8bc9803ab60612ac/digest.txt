@@ -1,0 +1,26 @@
+lego_2x4: LEGO-compatible 2x4 brick
+built in 47 ms, 1 part, 1 error, 0 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+untested: nothing is modelled in `brick.cavity` 29.4 x 13.4 x 8.2 mm, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part brick (ABS): 31.8 x 15.8 x 11.3 mm (x -15.9..15.9, y -7.9..7.9, z 0..11.3), 2,210.2 mm³, 39 faces
+  body    box 31.8x15.8x9.6                               +4,823.4 mm³  [x -15.9..15.9, y -7.9..7.9, z 0..9.6]
+  cavity  pocket inset 1.2 on body.bottom                 −3,230.5 mm³  [x -14.7..14.7, y -6.7..6.7, z 0..8.2]
+  studs   cylinder d4.8 h1.7 on body.top x8                 +246.1 mm³  [x -14.4..14.4, y -6.4..6.4, z 9.6..11.3]
+  tubes   tube d6.5/4.8 on cavity.floor (facing -z) x3      +371.2 mm³  [x -11.25..11.25, y -3.25..3.25, z 0..8.2]
+
+checks
+  pass  single_solid(brick)  [C0101]
+note[N0102] stands on the table (z 0) on: `brick.body` within x -15.9..15.9, y -7.9..7.9; `brick.cavity` within x -14.7..14.7, y -6.7..6.7; `brick.tubes` (3 copies) within x -11.2..11.3, y -3.2..3.2
+note[N0101] hollows with nothing modelled in them: `brick.cavity` 29.4 x 13.4 x 8.2 mm. If one holds something (a card, a phone, a pen, a board), compare its real size with these, or add it as a `reference` part there so the build checks the fit
+note[N0604] print: `brick` lies on its -z side as modelled: 31.8 x 15.8 x 11.3 mm, 153.1 mm² on the bed; needs no support; bridges `cavity.floor` 6.2 mm, `cavity.floor` 4.8 mm, `cavity.floor` 4.8 mm (within the 10 mm it spans)
+note[N0602] material: `brick` ABS 2.3 g solid, about 2.3 g printed, 0.92 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0205] feature `studs` has the same name as a parameter
+  --> design.panda:15:3
+   |  studs  = add cylinder(d: 4.8, h: 1.7) on body.top at studs
+   |  ^^^^^
+   = fix: rename the feature

@@ -1,0 +1,34 @@
+sd_box: Box with separate lid for SD cards
+built in 8 ms, 2 parts, 1 error, 1 warning; 2 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part box (PETG): 37 x 29 x 13 mm (x -18.5..18.5, y -14.5..14.5, z 0..13), 13,949 mm³, 6 faces
+  body    box 37x29x13                                 +13,949 mm³  [x -18.5..18.5, y -14.5..14.5, z 0..13]
+  cavity  pocket(size(cav_w, cav_d), depth: cav_h)  FAILED (see problems)
+
+part lid (PETG): 37 x 29 x 4 mm (x -18.5..18.5, y -14.5..14.5, z 11..15), 3,727.1 mm³, 11 faces
+  plate  box 37x29x2 at …                     +2,146 mm³  [x -18.5..18.5, y -14.5..14.5, z 13..15]
+  lip    box 32.4x24.4x2 on plate.bottom    +1,581.1 mm³  [x -16.2..16.2, y -12.2..12.2, z 11..13]
+
+checks
+  pass  single_solid(box)  [C0101]
+  pass  single_solid(lid)  [C0101]
+note[N0202] bill of materials: make box (17.7 g PETG, 13.9 cm³), lid (4.7 g PETG, 3.7 cm³)
+note[N0610] print: `lid` (282.4 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `box` lies on its -z side as modelled: 37 x 29 x 13 mm, 1073 mm² on the bed; needs no support
+note[N0604] print: `lid` lies on its -z side as modelled: 37 x 29 x 4 mm, 790.6 mm² on the bed; needs support under 1 face (282.4 mm²): `plate.bottom` a flat underside sticking out 3.3 mm over nothing, 282.4 mm² at [x -18.5..18.5, y -14.5..14.5, z 13]; lying on its +z side it needs 0 mm² (`print: +z`, or `print: auto` to pick)
+note[N0602] material: `box` PETG 17.7 g solid, about 6.2 g printed, 2.02 m of filament; `lid` PETG 4.7 g solid, about 3 g printed, 1 m of filament; in all PETG 9.2 g, 3.02 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (1 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0320] box.cavity: `pocket` needs `inset`
+  --> design.panda:13:16
+   |  cavity = cut pocket(size(cav_w, cav_d), depth: cav_h) on body.top
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add `inset: <length>`
+warning[W0520] parts `box` and `lid` overlap: 1581.12 mm³ of both, within x -16.2..16.2, y -12.2..12.2, z 11..13
+  --> design.panda:16:6
+   |  part lid material PETG {
+   |       ^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)

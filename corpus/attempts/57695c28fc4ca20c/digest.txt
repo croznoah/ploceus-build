@@ -1,0 +1,45 @@
+pi4_case_bottom: Bottom half of a Raspberry Pi 4 case
+built in 107 ms, 2 parts, 2 errors, 0 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+
+part pi (reference): 85 x 56 x 17.6 mm (x -42.5..42.5, y -28..28, z 7..24.6), 19,187.4 mm³, 22 faces, 4 holes or loops through
+  pcb    plate 85x56x1.6 at …                  +7,616 mm³  [x -42.5..42.5, y -28..28, z 7..8.6]
+  holes  hole d2.7 on pcb.top through x4        −36.6 mm³  [x -40.35..20.35, y -25.85..25.85, z 7..8.6]
+  eth    box 21x16x13.5 on pcb.top at …        +4,536 mm³  [x 21.5..42.5, y -25.75..-9.75, z 8.6..22.1]
+  usb    box 17x13x16 on pcb.top at …          +3,536 mm³  [x 25.5..42.5, y -5.5..7.5, z 8.6..24.6]
+  usb2   box 17x13x16 on pcb.top at …          +3,536 mm³  [x 25.5..42.5, y 12.5..25.5, z 8.6..24.6]
+
+part case (PETG): 91 x 62 x 16 mm (x -45.5..45.5, y -31..31, z 0..16), 19,464.5 mm³, 54 faces, keeps 30.3 ml of water standing after a rinse (7.1 mm deep), 4 holes or loops through
+  body     rounded_box 91x62x16 r3                            +90,148.4 mm³  [x -45.5..45.5, y -31..31, z 0..16]
+  cav      pocket inset 2 on body.top                           −70,632 mm³  [x -43.5..43.5, y -29..29, z 2..16]
+  posts    cylinder d6 h5 on cav.floor x4                        +565.5 mm³  [x -42..22, y -27.5..27.5, z 2..7]
+  pilots   hole d2.05 (M2.5 tap) on posts.top x4                  −79.2 mm³  [x -40.02..20.02, y -25.52..25.52, z 1..7]
+  eth_o    box 16.5x14x4 on body.side(+x) at … through wall        −244.2 mm³  [x 43.5..45.5, y -26..-9.5, z 8.6..16]
+  usb_o    box 14x16.5x4                                     FAILED (see problems)
+  usb2_o   box 14x16.5x4                                     FAILED (see problems)
+  usbc_o   box 9.5x4x4 on body.side(-y) at … through wall           −76 mm³  [x -36.05..-26.55, y -31..-29, z 8.2..12.2]
+  hdmi_o   box 7.5x4x4 on body.side(-y) at … through wall           −60 mm³  [x -20.4..-12.9, y -31..-29, z 8.2..12.2]
+  hdmi2_o  box 7.5x4x4 on body.side(-y) at … through wall           −60 mm³  [x -6.75..0.75, y -31..-29, z 8.2..12.2]
+  audio_o  box 7x7x4 on body.side(-y) at … through wall             −98 mm³  [x 7.5..14.5, y -31..-29, z 8.1..15.1]
+
+checks
+  pass  single_solid(case)  [C0101]
+note[N0202] bill of materials: make case (24.7 g PETG, 19.5 cm³); not made here (reference) pi
+note[N0110] gaps between parts: `pi` touches `case` in 4 places: [x -42..-36, y -27.5..-21.5, z 7], [x -42..-36, y 21.5..27.5, z 7], [x 16..22, y -27.5..-21.5, z 7], [x 16..22, y 21.5..27.5, z 7]
+note[N0604] print: `case` lies on its -z side as modelled: 91 x 62 x 16 mm, 5634 mm² on the bed; needs no support; bridges `usbc_o.side(+z)` 9.5 mm, `hdmi_o.side(+z)` 7.5 mm, `hdmi2_o.side(+z)` 7.5 mm (within the 10 mm it spans)
+note[N0602] material: `case` PETG 24.7 g solid, about 22.2 g printed, 7.28 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `case` holds 29.92 ml in 1 basin(s), 29.92 ml left after draining: basin 1 on `case.pilots.floor`: 29.92 ml, 7.1 mm deep, lowest at (-39, -25.3, 1); overflows at (14.1, -29.1, 8.1) off the part near (14.1, -30.6, 8.1) over `case.audio_o.side(-z)`; no drain: it holds it all (a drain hole at (-39, -25.3, 1) or a floor sloping to an edge empties it); most rain (93%) leaves underneath near (14.1, -30.6, 8.1) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0519] case.usb_o: no wall behind this point: going into the face at (45.5, 1, 16.6) meets no material, so the point is off the face
+  --> design.panda:26:73
+   |  usb_o = cut box(14, 16.5, h: 4) on body.side(+x) at {y: 1, z: pt + 8} through wall
+   |                                                                        ^^^^^^^
+   = fix: move the point onto the face (the part spans x -45.5..45.5, y -31..31, z 0..16); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
+error[E0519] case.usb2_o: no wall behind this point: going into the face at (45.5, 19, 16.6) meets no material, so the point is off the face
+  --> design.panda:27:75
+   |  usb2_o = cut box(14, 16.5, h: 4) on body.side(+x) at {y: 19, z: pt + 8} through wall
+   |                                                                          ^^^^^^^
+   = fix: move the point onto the face (the part spans x -45.5..45.5, y -31..31, z 0..16); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it

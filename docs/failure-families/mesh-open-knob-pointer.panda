@@ -1,0 +1,5 @@
+part knob material PETG {
+  body    = cylinder(d: 32, h: 2)
+  top_r   = fillet body.top.edges 2
+  pointer = cut slot(10, 1, depth: 1) on body.top at {x: 9}
+}

@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	77368276d167d19f	refused	fillet	E0520 blend	-	E0520	1	E0520 bracket.root: a fillet of 5 mm does not fit on the edge between base.side(+x) and base.top: base.side(+x) is only 4 mm wide there; fix: the largest fillet that fits there is just under 4 mm	panda explain corpus/attempts/77368276d167d19f/design.panda

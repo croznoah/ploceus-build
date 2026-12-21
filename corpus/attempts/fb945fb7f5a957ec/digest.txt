@@ -1,0 +1,43 @@
+sd_card_box: Small box with a push-on lid for a stack of SD cards (32 x 24 x 2.1 mm each)
+built in 37 ms, 2 parts, 2 errors, 1 warning; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+
+part box (PLA): 38 x 30 x 13.6 mm (x -19..19, y -15..15, z 0..13.6), 4,801.2 mm³, 19 faces, keeps 10.6 ml of water standing after a rinse (12 mm deep)
+  body     rounded_box 38x30x13.6 r3    +15,398.9 mm³  [x -19..19, y -15..15, z 0..13.6]
+  cavity   pocket inset 2 on body.top   −10,597.7 mm³  [x -17..17, y -13..13, z 1.6..13.6]
+  notch_r  cylinder d14 h2             FAILED (see problems)
+  notch_l  cylinder d14 h2             FAILED (see problems)
+
+part lid (PLA): 38 x 30 x 4.1 mm (x -19..19, y -15..15, z 0..4.1), 2,151.6 mm³, 28 faces, keeps 1.8 ml of water standing after a rinse (2.5 mm deep)
+  plate   rounded_plate 38x30x1.6 r3                     +1,811.6 mm³  [x -19..19, y -15..15, z 0..1.6]
+  plug    rounded_box 33.6x25.6x2.5 r0.8 on plate.top      +2,149 mm³  [x -16.8..16.8, y -12.8..12.8, z 1.6..4.1]
+  relief  pocket inset 1.2 on plug.top                   −1,809.1 mm³  [x -15.6..15.6, y -11.6..11.6, z 1.6..4.1]
+
+checks
+  pass  single_solid(box, lid)  [C0101]
+note[N0102] stands on the table (z 0) on: `box.body` within x -19..19, y -15..15; `lid.plate` within x -19..19, y -15..15
+note[N0202] bill of materials: make box (6 g PLA, 4.8 cm³), lid (2.7 g PLA, 2.2 cm³)
+note[N0604] print: `box` lies on its -z side as modelled: 38 x 30 x 13.6 mm, 1132 mm² on the bed; needs no support
+note[N0604] print: `lid` lies on its -z side as modelled: 38 x 30 x 4.1 mm, 1132 mm² on the bed; needs no support
+note[N0602] material: `box` PLA 6 g solid, about 5.8 g printed, 1.96 m of filament; `lid` PLA 2.7 g solid, about 2.7 g printed, 0.89 m of filament; in all PLA 8.5 g, 2.85 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `box` holds 10.6 ml in 1 basin(s), 10.6 ml left after draining: basin 1 on `box.cavity.floor`: 10.6 ml, 12 mm deep, lowest at (-16.4, -12.8, 1.6); overflows at (16.4, 13.2, 13.6) off the part near (16.4, 14.8, 13.6) over `box.body.top`; no drain: it holds it all (a drain hole at (-16.4, -12.8, 1.6) or a floor sloping to an edge empties it); most rain (100%) leaves over the edge near (0, 0, 13.6) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0702] water: `lid` holds 1.81 ml in 1 basin(s), 1.81 ml left after draining: basin 1 on `lid.relief.floor`: 1.81 ml, 2.5 mm deep, lowest at (-15.2, -11.6, 1.6); overflows at (15.2, 11.6, 4.1) off the part near (15.2, 14.8, 1.6) over `lid.plate.top`; no drain: it holds it all (a drain hole at (-15.2, -11.6, 1.6) or a floor sloping to an edge empties it); most rain (100%) leaves over the edge near (0, 0, 1.6) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (1 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0519] box.notch_r: no wall behind this point: going into the face at (19, 0, 13.6) meets no material, so the point is off the face
+  --> design.panda:18:81
+   |  notch_r = cut cylinder(d: 14, h: wall) on body.side(+x) at {z: depth + floor} through wall
+   |                                                                                ^^^^^^^
+   = fix: move the point onto the face (the part spans x -19..19, y -15..15, z 0..13.6); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
+error[E0519] box.notch_l: no wall behind this point: going into the face at (-19, 0, 13.6) meets no material, so the point is off the face
+  --> design.panda:19:81
+   |  notch_l = cut cylinder(d: 14, h: wall) on body.side(-x) at {z: depth + floor} through wall
+   |                                                                                ^^^^^^^
+   = fix: move the point onto the face (the part spans x -19..19, y -15..15, z 0..13.6); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
+warning[W0520] parts `box` and `lid` overlap: 1811.639 mm³ of both, within x -19..19, y -15..15, z 0..1.6
+  --> design.panda:22:6
+   |  part lid material PLA {
+   |       ^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)

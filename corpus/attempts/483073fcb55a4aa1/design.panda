@@ -1,0 +1,59 @@
+// A two-part box for a 65 x 45 mm sensor board, using only features built today.
+// Must:
+// - hold a 65 x 45 x 1.6 mm board on 4 posts (M2 screws, holes 3 mm in from its edges)
+// - 3 mm clear around the board inside the walls; lid-screw bosses in the cavity corners must not hit the board
+// - lid screws down with 4 x M2 into the bosses; window in lid over the sensor
+// - cable slot in the -x wall above the board; M3 mounting hole through the floor
+// - walls and floor >= 1.6 mm; prints as one solid per part
+
+design sensor_box "Box for a 65 x 45 mm sensor board"
+
+param board_l  = 65  in 30..80   @user
+param board_w  = 45  in 20..60   @user
+param wall     = 2   in 1.6..4
+param floor_t  = 2   in 1.6..4
+param height   = 18  in 10..40
+param corner_r = 3   in 1..6
+param post_h   = 4   in 2..8
+param lid_t    = 3   in 2..5
+param lid_round  = 2.5 in 0..4     // top edge of the lid
+param base_round = 2.5 in 0..3     // bottom edge of the box; keep the floor/wall corner >= 1.6 mm thick
+param reveal     = 0.6 in 0..1     // bevel on both sides of the lid joint
+
+let outer = size(board_l + 2*wall + 6, board_w + 2*wall + 6)
+let holes = corners(board_l - 6, board_w - 6)
+let lid_holes = corners(outer.x - 2*wall - 2, outer.y - 2*wall - 2)   // in the cavity's corners
+
+part box material PETG {
+  body   = rounded_box(outer, h: height, r: corner_r)
+  cavity = cut pocket(inset: wall, depth: height - floor_t, r: corner_r - wall) on body.top
+  posts  = add cylinder(d: 6, h: post_h) on cavity.floor at holes
+  pilots = cut hole(M2 tap, depth: post_h + 1) on posts.top
+  bosses = add cylinder(d: 4.5, h: height - floor_t) on cavity.floor at lid_holes   // lid screws thread in here
+  taps   = cut hole(M2 tap, depth: 8) on bosses.top
+  cable  = cut slot(10, 5) on body.side(-x) at {z: floor_t + post_h + 4} through wall
+  mount  = cut hole(M3 clearance) on cavity.floor at {x: 0, y: 0} through
+  // finish: soft base, a small bevel at the lid joint (forms a shadow line with the lid's), eased cable slot
+  base_r = fillet edges(body.bottom, body) base_round
+  joint  = chamfer edges(body.top, body) reveal
+  cable_e = chamfer cable.opening.edges 0.5
+}
+
+part board reference {                       // the sensor board, resting on the posts
+  pcb = box(board_l, board_w, h: 1.6) at {x: 0, y: 0, z: floor_t + post_h}
+}
+
+part lid material PETG {
+  plate  = rounded_plate(outer, t: lid_t, r: corner_r) at {x: 0, y: 0, z: height}
+  screws = cut hole(M2 clearance) on plate.top at lid_holes through
+  window = cut box(20, 10) on plate.top through
+  // finish: domed-looking top edge, matching bevel at the joint, eased window rim
+  top_r  = fillet edges(plate.top, plate) lid_round
+  joint  = chamfer edges(plate.bottom, plate) reveal
+  win_e  = fillet window.opening.edges 1
+}
+
+check single_solid(box, lid)
+check fits_bed(box, lid, bed: size(220, 220, 250))
+require wall >= 1.6
+

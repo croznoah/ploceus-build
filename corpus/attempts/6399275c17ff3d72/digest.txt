@@ -1,0 +1,31 @@
+enclosure
+built in 74 ms, 2 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part box (PETG): 80 x 60 x 35 mm (x -40..40, y -30..30, z 0..35), 27,662.8 mm³, 40 faces, 2 holes or loops through
+  body    rounded_box 80x60x35 r4                             +167,519 mm³  [x -40..40, y -30..30, z 0..35]
+  cavity  pocket inset 2 on body.top                          −140,334 mm³  [x -38..38, y -28..28, z 2..35]
+  posts   cylinder d7 h5 on cavity.floor x4                     +769.7 mm³  [x -35.5..35.5, y -25.5..25.5, z 2..7]
+  pilots  hole d2.5 (M3 tap) on posts.top x4                    −117.8 mm³  [x -33.25..33.25, y -23.25..23.25, z 1..7]
+  usb     slot 10x4 on body.side(+x) at … through wall           −73.1 mm³  [x 38..40, y -5..5, z 7..11]
+  jack    hole d8 on body.side(+x) at … through wall, `posts` is 5.1 mm in from the outside, behind the opening        −100.5 mm³  [x 38..40, y 16..24, z 5..13]
+
+part lid (PETG): 80 x 60 x 5 mm (x -40..40, y -30..30, z 32..37), 22,135.4 mm³, 19 faces
+  plate   rounded_plate 80x60x2 r4 at …                      +9,572.5 mm³  [x -40..40, y -30..30, z 35..37]
+  lip     rounded_plate 75.5x55.5x3 r1.75 on plate.bottom   +12,562.9 mm³  [x -37.75..37.75, y -27.75..27.75, z 32..35]
+  hollow  pocket inset 2                                   FAILED (see problems)
+note[N0202] bill of materials: make box (35.1 g PETG, 27.7 cm³), lid (28.1 g PETG, 22.1 cm³)
+note[N0110] gaps between parts: `box` touches `lid` over x -40..40, y -30..30, z 35
+note[N0610] print: `lid` (598.2 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `box` lies on its -z side as modelled: 80 x 60 x 35 mm, 4785.7 mm² on the bed; needs no support; bridges `usb.side(+z)` 6 mm (within the 10 mm it spans)
+note[N0604] print: `lid` lies on its -z side as modelled: 80 x 60 x 5 mm, 4187.5 mm² on the bed; needs support under 1 face (598.2 mm²): `plate.bottom` a flat underside sticking out 2.3 mm over nothing, 598.2 mm² at [x -40..40, y -30..30, z 35]; lying on its +z side it needs 0 mm² (`print: +z`, or `print: auto` to pick)
+note[N0602] material: `box` PETG 35.1 g solid, about 31.7 g printed, 10.38 m of filament; `lid` PETG 28.1 g solid, about 13.8 g printed, 4.51 m of filament; in all PETG 45.5 g, 14.89 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 1 part let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0515] lid.hollow: `lip.bottom` is the face `lip` stands on, so it is inside the part (`lip.bottom` faces +z)
+  --> design.panda:13:52
+   |  hollow = cut pocket(inset: 2, depth: 3, r: 1) on lip.bottom
+   |                                                   ^^^^^^^^^^
+   = fix: `lip.top` is its far end; to work on the face below it, use the face `lip` was placed on (`lip.top` faces -z)

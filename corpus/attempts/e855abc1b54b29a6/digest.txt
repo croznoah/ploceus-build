@@ -1,0 +1,30 @@
+backpack_hook: Wall hook for a backpack, two countersunk wood screws
+built in 236 ms, 1 part, 1 error, 0 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part hook (PETG): 40 x 66 x 110 mm (x -20..20, y -3..63, z 0..110), 54,133.8 mm³, 29 faces, 2 holes or loops through
+  plate    box 40x6x110                                         +26,400 mm³  [x -20..20, y -3..3, z 0..110]
+  arm      box 28x14x60 on plate.side(+y) at …                  +23,520 mm³  [x -14..14, y 3..63, z 10..24]
+  lip      box 28x8x20 on arm.side(+z) at …                      +4,480 mm³  [x -14..14, y 55..63, z 24..44]
+  screws   hole d4.5 csk d9.4 on plate.side(+y) through x2, screw heads on the +y side, screws pointing -y      −306.5 mm³  [x -4.7..4.7, y -3..3, z 50.3..99.7]
+  corners  fillet 8 on 4 edges                                   −329.6 mm³
+  root     fillet 5 on 4 edges                                   +498.6 mm³
+  saddle   fillet                                            not built yet (see problems)
+  tip      fillet 3 on 4 edges (3 along `arm`, 1 along `lip`)      −128.7 mm³
+
+checks
+  pass  single_solid(hook)  [C0101]
+note[N0111] sharp outside edges running into the rounds on `hook`: 16 (4 along x [x -12..12, y -3, z 0] [x -12..12, y -3, z 110] [x -12..12, y 3, z 0] [x -12..12, y 3, z 110]; 8 along z within [x -20..20, y -3..63, z 8..102]; 4 along y [x -14, y 8..63, z 10] [x 14, y 8..63, z 10] [x -14, y 8..55, z 24] [x 14, y 8..55, z 24])
+note[N0610] print: `hook` (1615.3 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `hook` lies on its -z side as modelled: 40 x 66 x 110 mm, 144 mm² on the bed; needs support under 2 faces (1615.3 mm²): `arm.side(-z)` a flat underside sticking out 55 mm over nothing, 1540 mm² at [x -14..14, y 8..63, z 10]; `corners.face` overhangs at 86 deg from upright (45 prints), 75.3 mm² at [x -17.7..17.7, y -3..3, z 0..2.3]; lying on its -y side it needs 540.3 mm² (`print: -y`, or `print: auto` to pick)
+note[N0602] material: `hook` PETG 68.7 g solid, about 26.1 g printed, 8.56 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0904] hook.saddle: the fillets meet at a corner where 2 of these edges meet near (-14.00, 55.00, 24.00), and the result there would leave a step where a round's edge stops short (near (-12.05, 2.00, 24.10)): a fillet through that corner is not built yet
+  --> design.panda:21:20
+   |  saddle  = fillet edges(arm.side(+z), lip) 4                 // no sharp inside corner under the strap
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the round they run into, or use `fillet outside 4`, which rounds what it can and lists what it left sharp (smaller sizes tried (3, 2, 1.2) do not build either)
+   = kernel: fillet, junction-check (tool-step): saddle.tool2 (plane); edges at corner 2; leave a step where a round's edge stops short (near (-12.05, 2.00, 24.10)); at (-14, 55, 24)

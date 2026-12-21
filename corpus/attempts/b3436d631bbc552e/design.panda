@@ -1,0 +1,49 @@
+// A two-part box for a 65 x 45 mm sensor board, using only features built today.
+
+design sensor_box "Box for a 65 x 45 mm sensor board"
+
+param board_l  = 65  in 30..80   @user
+param board_w  = 45  in 20..60   @user
+param wall     = 2   in 1.6..4
+param floor_t  = 2   in 1.6..4
+param height   = 18  in 10..40
+param corner_r = 4  in 1..6
+param post_h   = 4   in 2..8
+
+param ear_t    = 3   in 2..5
+param ear_out  = 12  in 8..20
+
+let outer = size(board_l + 2*wall + 6, board_w + 2*wall + 6)
+let holes = corners(board_l - 6, board_w - 6)
+let lid_holes = corners(outer.x - 6, outer.y - 6)   // 3 mm in from the outside, clear of the rounded corner
+
+part box material PETG {
+  body   = rounded_box(outer, h: height, r: corner_r)
+  cavity = cut pocket(inset: wall, depth: height - floor_t, r: corner_r - wall) on body.top
+  posts  = add cylinder(d: 6, h: post_h) on cavity.floor at holes
+  pilots = cut hole(M2 tap, depth: post_h + 1) on posts.top
+  bosses = add cylinder(d: 4.5, h: height - floor_t) on cavity.floor at lid_holes   // lid screws thread in here
+  taps   = cut hole(M2 tap, depth: 8) on bosses.top
+  cable  = cut slot(10, 5) on body.side(-x) at {z: floor_t + post_h + 4} through wall
+  mount  = cut hole(M3 clearance) on cavity.floor at {x: 0, y: 0} through
+  base_r = fillet edges(body.bottom, body) 2
+  ears   = add box(20, ear_t, h: ear_out) on body.side(+x, -x) at {z: ear_t/2}   // wall-mount flanges, flush with the back
+  ear_screws = cut hole(M4 clearance) on ears.top through   // screwdriver reaches from the front, outside the box
+}
+
+part wall reference {
+  surface = box(140, 100, h: 20) at {x: 0, y: 0, z: -20}   // the wall the back of the box sits against
+}
+
+part lid material PETG {
+  plate  = rounded_plate(outer, t: 2, r: corner_r) at {x: 0, y: 0, z: height}
+  screws = cut hole(M2 clearance) on plate.top at lid_holes through
+  window = cut box(20, 10) on plate.top through
+  vents  = cut slot(40, 3) on plate.top at [{y: -21}, {y: -16}, {y: -11}, {y: 11}, {y: 16}, {y: 21}] through   // two banks of 3 slots beside the window
+  top_r = fillet edges(plate.top, plate) 0.5
+}
+
+check single_solid(box, lid)
+check fits_bed(box, lid, bed: size(220, 220, 250))
+require wall >= 1.6
+

@@ -1,0 +1,36 @@
+soap_dish: Soap dish with drain slots
+built in 78 ms, 2 parts, 1 error, 1 warning; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part soap (reference): 85 x 55 x 25 mm (x -42.5..42.5, y -27.5..27.5, z 8..33), 115,501 mm³, 10 faces
+  bar  rounded_box 85x55x25 r8 at …      +115,501 mm³  [x -42.5..42.5, y -27.5..27.5, z 8..33]
+
+part dish (PETG): 105 x 75 x 25 mm (x -52.5..52.5, y -37.5..37.5, z 0..25), 36,449.1 mm³, 57 faces, 5 holes or loops through
+  body    rounded_box 105x75x20 r10 at …          +155,783 mm³  [x -52.5..52.5, y -37.5..37.5, z 5..25]
+  cavity  pocket inset 3 on body.top              −115,411 mm³  [x -49.5..49.5, y -34.5..34.5, z 8..25]
+  drain   slot 70x6 on cavity.floor through x5    −6,184.1 mm³  [x -35..35, y -25..25, z 5..8]
+  feet    cylinder d12 h5 on body.bottom x4       +2,261.9 mm³  [x -40.5..40.5, y -25.5..25.5, z 0..5]
+  rim     fillet                                FAILED (see problems)
+
+checks
+  pass  single_solid(dish)  [C0101]
+note[N0202] bill of materials: make dish (46.3 g PETG, 36.4 cm³); not made here (reference) soap
+note[N0110] gaps between parts: `soap` touches `dish` over x -42.5..42.5, y -27.5..27.5, z 8
+note[N0610] print: `dish` (5396.5 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `dish` lies on its -z side as modelled: 105 x 75 x 25 mm, 447.6 mm² on the bed; needs support under 1 face (5396.5 mm²): `body.bottom` a flat underside sticking out 35.2 mm over nothing, 5396.5 mm² at [x -52.5..52.5, y -37.5..37.5, z 5]; lying on its +x side it needs 1612.6 mm² (`print: +x`, or `print: auto` to pick)
+note[N0602] material: `dish` PETG 46.3 g solid, about 31.9 g printed, 10.45 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] dish.rim: the result would have zero thickness along an edge near (48.510, -33.510, 25.000)
+  --> design.panda:17:3
+   |  rim    = fillet body.top.edges 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `rim    = fillet body.top.edges 1.15` (tried: it builds): the largest of 1.15, 0.75, 0.45 that does. Or: there, `body` and `cavity` are less than 3 mm apart (twice the fillet), so the fillet has no room: use a fillet under half that gap, leave out the edges along `cavity` (`edges(face, feature)` picks edges between two features), or fillet before `cavity` is made
+   = kernel: union in fillet, zero-thickness (zero-thickness): rim.tool2 (plane), rim.face (torus), rim.face (torus), rim.tool1 (plane); the solids touch along an edge; at (48.51, -33.51, 25)
+warning[W0518] dish.feet: `feet` covers part of the opening of `drain`
+  --> design.panda:16:3
+   |  feet   = add cylinder(d: 12, h: 5) on body.bottom at corners(len - 36, wid - 36)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: what goes through that opening (a cable, a plug, a screw) is blocked where this sits: move one of them clear (compare their [x … y … z …] ranges), or cut the opening again after this feature if it should go through it too

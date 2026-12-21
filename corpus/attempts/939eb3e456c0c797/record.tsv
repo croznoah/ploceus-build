@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	939eb3e456c0c797	refused	cut	E0535 blend	-	E0535	1	E0535 pulley.setscrw: `angle` places features around a round face; this face is flat; fix: give x, y or z on a flat face; for points around a circle use circle(n, d: …)	panda explain corpus/attempts/939eb3e456c0c797/design.panda

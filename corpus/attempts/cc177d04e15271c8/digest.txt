@@ -1,0 +1,24 @@
+stove_knob: Stove knob for 6 mm D-shaft, 35 mm
+built in 26 ms, 1 part, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part knob (PETG): 35 x 35 x 18 mm (x -17.5..17.5, y -17.5..17.5, z 0..18), 14,623 mm³, 86 faces
+  body    cylinder d31 h18              +13,585.8 mm³  [x -15.5..15.5, y -15.5..15.5, z 0..18]
+  bore    hole d6.3 on body.bottom         −436.4 mm³  [x -3.15..3.15, y -3.15..3.15, z 0..14]
+  flat    box 1.2x7.5x14 at …               +16.2 mm³  [x 2.65..3.85, y -1.7..1.7, z 0..14]
+  ridges  box 3x15x2 on body.side x16    +1,457.4 mm³  [x -17.5..17.5, y -17.5..17.5, z 1.5..16.5]
+  top_r   fillet                       FAILED (see problems)
+note[N0102] stands on the table (z 0) on: `knob.body` within x -15.5..15.5, y -15.5..15.5; `knob.bore` within x -3.2..2.7, y -3.1..3.1; `knob.flat` within x 2.7..2.7, y -1.7..1.7
+note[N0610] print: `knob` (97.7 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `knob` lies on its -z side as modelled: 35 x 35 x 18 mm, 722 mm² on the bed; needs support under 16 faces (97.7 mm²): `ridges.side(-z)[8]` a flat underside sticking out 2.1 mm over nothing, 6.1 mm² at [x -16.7..-13.7, y 4.5..8.1, z 1.5]; `ridges.side(-z)[16]` a flat underside sticking out 2.1 mm over nothing, 6.1 mm² at [x 13.7..16.7, y -8.1..-4.5, z 1.5]; `ridges.side(-z)[1]` a flat underside sticking out 2.1 mm over nothing, 6.1 mm² at [x 15.4..17.5, y -1.5..1.5, z 1.5]; and 13 more; bridges `bore.floor` 5.8 mm (within the 10 mm it spans)
+note[N0602] material: `knob` PETG 18.6 g solid, about 7.2 g printed, 2.35 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] knob.top_r: a fillet of 2 mm does not fit on the edge between body.side and body.top: body.side is only 1.5 mm wide there
+  --> design.panda:16:3
+   |  top_r  = fillet body.top.edges 2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `top_r  = fillet body.top.edges 1.5` (tried: it builds): the largest of 1.5, 1.45, 1, 0.6 that does. Or: the largest fillet that fits there is just under 1.5 mm
+   = kernel: fillet, blend-size (face-too-narrow): body.side (cylinder), body.top (plane), edge 6 (circle); size 2; width 1.5; largest 1.5
