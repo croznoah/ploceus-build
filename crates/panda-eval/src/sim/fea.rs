@@ -489,10 +489,11 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             format!("FEA could not run: {e}")
         })
     })?;
-    // The budget ran out early in the first mesh's solve (a later mesh cut short answers with
-    // the one before it): a solve stopped near its end (residual 1e-2) is close, one stopped
-    // after a few iterations (residual 2 was seen) is not an approximation of anything.
-    if r.stats.cg_residual > 5e-2 {
+    // The budget (and its grace) ran out early in the first mesh's solve (a later mesh cut
+    // short answers with the one before it): a solve stopped near its end (residual 1e-2) is
+    // close, one stopped after a few iterations (residual 2 was seen) is not an approximation
+    // of anything.
+    if r.stats.cg_residual > panda_sim::fea::USABLE_RESIDUAL {
         return Err(Failed::Msg(format!(
             "FEA ran out of its {} s budget before its solver converged on the first mesh ({} tetrahedra, residual {:.1e}), so it has no reliable answer{}",
             g(eff.budget.as_secs_f64()),

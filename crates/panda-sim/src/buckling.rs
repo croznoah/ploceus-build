@@ -147,7 +147,7 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
         (u, static_result.elem_stress.clone())
     } else {
         let mut u = vec![0.0; 3 * n];
-        fea::solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, Some(deadline));
+        fea::solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, Some(deadline), None);
         let up: Vec<P3> = (0..n).map(|i| [u[3 * i], u[3 * i + 1], u[3 * i + 2]]).collect();
         let es = fea::element_stresses(&model.mesh, &model.d, &up, model.threads);
         (u, es)

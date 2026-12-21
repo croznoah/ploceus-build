@@ -2059,27 +2059,40 @@ pub(crate) struct StaticSolve {
     pub solve_time: Duration,
 }
 
-pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<Instant>, mesh_deadline: Option<Instant>, max_tets: usize, strict_cap: bool) -> Result<StaticSolve, FeaError> {
+pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<Instant>, grace: Option<Instant>, mesh_deadline: Option<Instant>, max_tets: usize, strict_cap: bool) -> Result<StaticSolve, FeaError> {
     let t0 = Instant::now();
     let (model, lin) = build_model(problem, size, mesh_deadline, max_tets, strict_cap)?;
     let mesh_time = t0.elapsed();
     let t1 = Instant::now();
     let dim = 3 * model.mesh.nodes.len();
     let mut u = vec![0.0; dim];
-    let cg = solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, deadline);
+    let cg = solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, deadline, grace);
     let solve_time = t1.elapsed();
     Ok(StaticSolve { model, u, cg, mesh_stats: lin.stats, mesh_time, solve_time })
 }
 
 /// Solve K u = f with AMG-preconditioned CG (block-Jacobi CG as a fallback).
-pub(crate) fn solve_system(model: &Model, f: &[f64], u: &mut [f64], tol: f64, deadline: Option<Instant>) -> sparse::CgReport {
+/// Past this relative residual a solve stopped by its budget is no approximation of the
+/// answer (callers refuse it); below it, with a warning, it is close.
+pub const USABLE_RESIDUAL: f64 = 5e-2;
+
+pub(crate) fn solve_system(model: &Model, f: &[f64], u: &mut [f64], tol: f64, deadline: Option<Instant>, grace: Option<Instant>) -> sparse::CgReport {
     let t0 = Instant::now();
     let amg = model.amg();
     let t1 = Instant::now();
     // (a quarter of the tolerance: the multigrid's last residual is smooth, so it adds up over
     // a held face; this keeps the reactions balancing the loads as closely as before)
     let opts = CgOptions { tol: tol * 0.25, max_iter: 2_000, deadline, threads: model.threads };
-    let rep = sparse::pcg_prec(&model.k, f, u, &|r, z| amg.apply(r, z), &opts);
+    let mut rep = sparse::pcg_prec(&model.k, f, u, &|r, z| amg.apply(r, z), &opts);
+    // Stopped far from converged (a loaded machine: the mesh took the budget): numbers that are
+    // no answer at all. Go on from there until `grace`, to at least a usable residual.
+    if let Some(g) = grace
+        && rep.timed_out
+        && rep.rel_residual > USABLE_RESIDUAL
+    {
+        let more = sparse::pcg_prec(&model.k, f, u, &|r, z| amg.apply(r, z), &CgOptions { deadline: Some(g), ..opts });
+        rep = sparse::CgReport { iterations: rep.iterations + more.iterations, ..more };
+    }
     if std::env::var_os("PANDA_SIM_DEBUG").is_some() {
         eprintln!("amg setup {:?} levels {:?}; pcg {:?} ({} it)", t1 - t0, amg.setup_levels, t1.elapsed(), rep.iterations);
     }
@@ -2247,7 +2260,10 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             Some(m) if first => (m.min(opts.max_tets), true),
             _ => (opts.max_tets, false),
         };
-        let s = match solve_on(problem, &size, Some(deadline), Some(mesh_deadline), max_tets, strict) {
+        // The first solve may run on past the budget, by up to half of it, while it is still
+        // far from converged: otherwise there is no answer at all (refinements fall back).
+        let grace = first.then(|| deadline + opts.budget / 2);
+        let s = match solve_on(problem, &size, Some(deadline), grace, Some(mesh_deadline), max_tets, strict) {
             Ok(s) => s,
             Err(e) => {
                 if first {
