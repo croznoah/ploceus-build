@@ -1,5 +1,5 @@
 //! Diamond knurling on round faces (cylinders and cones): two hands of helical grooves,
-//! built exact (flat-faced grooves within 0.015 mm of the helix) and checked against the
+//! built exact (flat-faced grooves within 0.02 mm of the helix) and checked against the
 //! volume the grooves must take out, the counts and the clean, sliver-free solid.
 
 use panda_eval::{Model, evaluate};

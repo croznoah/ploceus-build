@@ -609,7 +609,7 @@ struct Helical {
 }
 
 /// How far a straight piece of a helical groove may stray from the helix (mm).
-const FACET: f64 = 0.015;
+const FACET: f64 = 0.02;
 
 impl Helical {
     fn r(&self, h: f64) -> f64 {
@@ -685,14 +685,14 @@ impl Helical {
         }
         self.w = w;
         self.n = n;
-        // Pieces of a groove span `cross / k` (k odd), short enough to stay within FACET of
+        // Pieces of a groove span `cross / k`, short enough to stay within FACET of
         // the helix (on the widest radius a groove reaches) and no longer than 4 mm.
         let rmax = self.r(self.ha - self.run).max(self.r(self.hb + self.run)).max(1e-3);
         let dth = 2.0 * (1.0 - FACET / rmax).clamp(-1.0, 1.0).acos();
         let cross = self.cross();
         self.k = 1;
         while cross / self.k as f64 * w > dth || cross / self.k as f64 * self.gl() > 4.0 {
-            self.k += 2;
+            self.k += 1;
         }
         self.place = self.placing();
         Some(())
