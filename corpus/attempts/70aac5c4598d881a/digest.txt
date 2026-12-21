@@ -1,0 +1,7 @@
+error[E0110] `load` does not go in a load line
+   = fix: a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10000` times it comes and goes, `for: 1 year` it stays on
+error[E0110] `load` does not go in a load line
+   = fix: a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10000` times it comes and goes, `for: 1 year` it stays on
+error[E0110] `load` does not go in a load line
+   = fix: a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10000` times it comes and goes, `for: 1 year` it stays on
+end: 3 errors, 0 warnings; first error[E0110] load; fix: a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10…; all of them, with fixes, under `problems` above

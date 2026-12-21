@@ -151,6 +151,9 @@ pub fn apply_snippet(code: &str, before: &str, d: &ploceus_lang::Diag, src: &str
             // Only the last name of `body.topp`.
             let cut = was.rfind('.').unwrap_or(0) + 1;
             format!("{}{code}", &was[..cut])
+        } else if src[at.end..].starts_with(':') {
+            // "did you mean `t:`?" for the argument name `h` of `h: 3`: its colon is there.
+            code.trim_end_matches(':').to_string()
         } else {
             code.to_string()
         };

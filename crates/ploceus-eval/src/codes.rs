@@ -33,7 +33,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("E0202", "`…` is a built-in name"),
     ("E0203", "the first feature of a part creates its body; it cannot add or cut"),
     ("E0204", "`…` must say how it changes the body"),
-    ("E0205", "feature `…` has the same name as a parameter"),
+    ("E0205", "feature `…` has the same name as a `param` or `let` of the design"),
     ("E0206", "unknown name `…`"),
     ("E0301", "cannot negate …"),
     ("E0302", "unknown coordinate `…`"),

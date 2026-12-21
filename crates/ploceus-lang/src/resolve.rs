@@ -231,8 +231,8 @@ fn check_features(
             diags.push(Diag::error("E0201", format!("feature `{}` is defined twice in this part", f.name.name), f.name.span).fix("rename one"));
         } else if values.contains_key(&f.name.name) {
             diags.push(
-                Diag::error("E0205", format!("feature `{}` has the same name as a parameter", f.name.name), f.name.span)
-                    .fix("rename the feature"),
+                Diag::error("E0205", format!("feature `{}` has the same name as a `param` or `let` of the design", f.name.name), f.name.span)
+                    .fix("rename the feature, or the `param` or `let`"),
             );
         }
         local.push(f.name.name.clone());

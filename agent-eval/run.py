@@ -432,12 +432,13 @@ Answer with only a JSON object on the last line, nothing after it:
 INTERVIEW = """Thank you. This was a test of the Ploceus language, its tools and its docs, not of you: we want to find
 what in them led to problems, so be candid. {found}
 
-Do not change the design. Answer briefly, in plain words:
-1. For each problem: what did you believe or assume at the time that led to it? Did you consider the alternative?
-2. Did you see it when you looked at the renders or the digest? If not, what would have made it visible to you?
-3. Was anything in the instructions, skills, error messages, digest or tools confusing, misleading or missing while
-   you worked on this? Quote the words if you can.
-4. What single change to the language, tools or docs would most have helped?"""
+Do not change the design. Answer briefly, in plain words, about the language, tools and docs:
+1. For each problem: which message, doc or tool result was missing, unclear or wrong there, and what should it say?
+2. Would a render, view or line in the digest have shown the problem? Which one?
+3. What else in the instructions, skills, error messages, digest or tools was confusing, misleading or missing?
+   Quote the words if you can.
+4. What did you want to write or do that the language or tools would not let you?
+5. What single change to the language, tools or docs would help most?"""
 
 def ploceus_files(ws: Path) -> list[Path]:
     """Other .weave files the agent wrote (libraries), relative to the workspace."""

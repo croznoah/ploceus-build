@@ -3,6 +3,9 @@
 
 use crate::diag::{Diag, Span};
 
+/// The indent of a `;`: it ends a statement whatever the indents, and starts no line.
+pub const SAME_LINE: usize = usize::MAX;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
     Ident(String),
@@ -67,6 +70,13 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                     *ind = indent;
                 }
                 i = j;
+            }
+            // `a = box(1, 2, 3); b = …`: a statement ends there, as at the end of a line.
+            b';' => {
+                if !matches!(out.last().map(|t| &t.tok), Some(Tok::Newline { .. }) | None) {
+                    out.push(Token { tok: Tok::Newline { indent: SAME_LINE }, span: Span::new(i, i + 1) });
+                }
+                i += 1;
             }
             b'/' if b.get(i + 1) == Some(&b'/') => {
                 while i < b.len() && b[i] != b'\n' {
@@ -183,7 +193,6 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                     let hint = match ch {
                         '#' => "comments start with //",
                         '\'' => "strings use double quotes",
-                        ';' => "statements end at the end of the line; remove the ;",
                         _ => "remove it",
                     };
                     return Err(Diag::error("E0003", format!("unexpected character `{ch}`"), Span::new(i, i + ch.len_utf8())).fix(hint));

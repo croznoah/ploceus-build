@@ -78,8 +78,8 @@ mod tests {
     fn a_case_reads_back() {
         let dir = std::env::temp_dir().join(format!("ploceus-lab-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let a = crate::primitives::block(ploceus_geom::Vec3::ZERO, ploceus_geom::vec3::v3(2.0, 3.0, 4.0), "a");
-        let b = crate::primitives::block(ploceus_geom::vec3::v3(1.0, 1.0, 1.0), ploceus_geom::vec3::v3(5.0, 5.0, 5.0), "b");
+        let block = |w: f64, name| crate::extrude(&ploceus_geom::Frame::WORLD, &crate::Profile::rect(w, 3.0), w, &crate::ExtrudeNames { feature: name, top: "top", bottom: "bottom" }).unwrap();
+        let (a, b) = (block(2.0, "a"), block(5.0, "b"));
         let call = Call::Boolean { op: crate::BoolOp::Union };
         record(&dir, &call, &[&a, &b]);
         record(&dir, &call, &[&a, &b]);

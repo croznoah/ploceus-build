@@ -295,6 +295,7 @@ impl Ev {
         let mut toward: Option<(Value, Span)> = None;
         let mut along: Option<(Value, Span)> = None;
         let mut mirror: Option<(Value, Span)> = None;
+        let mut repeat: Option<(Value, Span)> = None;
         let mut draft: Option<(Value, Span)> = None;
         let mut wrap: Option<Span> = None;
         // `between a and b`: a rib or gusset in the corner of two faces (see `everyday`).
@@ -344,11 +345,16 @@ impl Ev {
                 "draft" => draft = Some(val(self)?),
                 "continuity" => return Err(crate::blendto::not_here(c.kw.span)),
                 "wrap" => wrap = Some(c.kw.span),
+                // `repeat 6 around z`; any other `repeat` is a point set's work.
                 "repeat" => {
-                    return Err(Fail::D(
-                        Diag::error("E0541", "copies are placed with `at`: `at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, or on a round face `at around(8)`", c.kw.span)
-                            .fix("replace `repeat …` with `at` and a point set; `mirror x` adds a mirrored copy"),
-                    ));
+                    let v = val(self).ok().filter(|(v, _)| matches!(v, Value::List(l) if l.len() == 2 && matches!(l[1], Value::Dir(_) | Value::Faces(..))));
+                    let Some(v) = v else {
+                        return Err(Fail::D(
+                            Diag::error("E0541", "`repeat` turns copies about an axis: `repeat 6 around z`, or around a round face, `repeat 6 around hub.side`", c.kw.span)
+                                .fix("other copies are placed with `at`: `at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, or on a round face `at around(8)`; `mirror x` adds a mirrored copy"),
+                        ));
+                    };
+                    repeat = Some(v);
                 }
                 "through" => {
                     let kind = match &c.value {
@@ -1150,9 +1156,59 @@ impl Ev {
             }
             extra = format!(" x{}{}", tools.len(), if planes.len() == 1 { ", mirrored" } else { "" });
         }
+        // `repeat 6 around z`: every copy so far turned about the axis, six in all.
+        if let Some((Value::List(rv), rs)) = &repeat {
+            let n = match &rv[0] {
+                Value::Num(n, _) if *n >= 2.0 && *n <= 720.0 && (n - n.round()).abs() < 1e-9 => n.round() as usize,
+                other => return Err(Fail::D(Diag::error("E0541", format!("`repeat` takes a whole number of copies, 2 to 720, got {}", other.describe()), *rs).fix("e.g. `repeat 6 around z`: 6 in all"))),
+            };
+            let axis = match &rv[1] {
+                Value::Dir(d) => {
+                    let z = match d.trim_start_matches(['+', '-']) {
+                        "x" => Vec3::X,
+                        "y" => Vec3::Y,
+                        _ => Vec3::Z,
+                    };
+                    Frame::from_normal(Vec3::ZERO, if d.starts_with('-') { -z } else { z })
+                }
+                v => match self.targets(pm, v, *rs)?.first() {
+                    Some(Target::Round(rp)) => rp.axis,
+                    Some(Target::Ball(bp)) => bp.axis,
+                    _ => return Err(Fail::D(Diag::error("E0541", format!("{} has no axis to turn copies about", v.describe()), *rs).fix("name a round face (`repeat 6 around hub.side`) or an axis through the part's origin (`repeat 6 around z`)"))),
+                },
+            };
+            let home = Frame { origin: axis.to_local(Vec3::ZERO), x: axis.dir_to_local(Vec3::X), y: axis.dir_to_local(Vec3::Y), z: axis.dir_to_local(Vec3::Z) };
+            let first = tools.len();
+            for i in 1..n {
+                let (s, c) = (std::f64::consts::TAU * i as f64 / n as f64).sin_cos();
+                let turned = Frame { origin: axis.origin, x: axis.x * c + axis.y * s, y: axis.y * c - axis.x * s, z: axis.z };
+                let turn = turned.compose(&home);
+                for k in 0..first {
+                    let mt = tools[k].placed(&turn);
+                    let mf = turn.compose(&frames[k].0);
+                    let mut inst = instance(&mt, mf, cutting, 0);
+                    inst.entry = (turn.to_world(insts[k].entry.0), turn.dir_to_world(insts[k].entry.1));
+                    insts.push(inst);
+                    frames.push((mf, frames[k].1));
+                    tools.push(mt);
+                }
+            }
+            for (k, (t, i)) in tools.iter_mut().zip(insts.iter_mut()).enumerate() {
+                for face in &mut t.faces {
+                    face.tag.instance = k as u32 + 1;
+                }
+                i.number = k as u32 + 1;
+            }
+            let about = match &rv[1] {
+                Value::Dir(d) => d.trim_start_matches('+').to_string(),
+                v => v.describe(),
+            };
+            extra = format!(" x{}, turned about {about}", tools.len());
+        }
         // Copies on the very same spot: usually points given once for a placement on several faces.
         if frames.len() > 1 {
-            let same = |a: &Frame, b: &Frame| (a.origin - b.origin).length() < 1e-6 && a.z.dot(b.z) > 1.0 - 1e-9;
+            // (Copies turned about an axis through their own origin differ in the way they face.)
+            let same = |a: &Frame, b: &Frame| (a.origin - b.origin).length() < 1e-6 && a.z.dot(b.z) > 1.0 - 1e-9 && (repeat.is_none() || a.x.dot(b.x) > 1.0 - 1e-9);
             let dup: Vec<usize> = (1..frames.len()).filter(|&i| (0..i).any(|j| same(&frames[i].0, &frames[j].0))).map(|i| i + 1).collect();
             if !dup.is_empty() {
                 let list = dup.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", ");

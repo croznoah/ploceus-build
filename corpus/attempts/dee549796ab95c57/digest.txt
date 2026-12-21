@@ -1,0 +1,103 @@
+ part
+
+part manifold (PETG): 123.041 x 63.376 x 24 mm (x -26..97.041, y -29..34.376, z 0..24), 41,263.6 mm³, 129 faces, 5 holes or loops through
+  body     polygon 4 points h90 at … along +x                 +39,352.6 mm³  [x 0..90, y -10..10, z 0..24]
+  arms     polygon 4 points h17 along … x3                     +4,193.1 mm³  [x 21.27..89.13, y 7.61..17.97, z 3.5..24]
+  tab_a    slot 38x18 at … spin 90, touches `body`; 2.27 mm short of `arms` near (20.1, 10, 19)      +1,536.2 mm³  [x 1..19, y 10..29, z 19..24]
+  tab_b    slot 38x18 at … spin 90                             +1,536.2 mm³  [x 71..89, y -29..-10, z 19..24]
+  inlet    revolve polygon 13 points at … along -x             +5,652.1 mm³  [x -26..0, y -8.9..8.9, z 1.1..18.9]
+  outlets  revolve polygon 13 points along … x3                +3,481.2 mm³  [x 28.04..97.04, y 12.72..34.38, z 5.3..14.7]
+  main     polygon 6 points h108 at … along -x                  −12,394 mm³  [x -26..82, y -6..6, z 4..16]
+  branch   polygon 6 points h37.5 along … x3                   −1,839.2 mm³  [x 23.58..95.92, y 5.46..33.73, z 7.5..12.5]
+  screw_a  hole d4.5 csk d9 on tab_a.bottom at … through, screw heads on the -z side, screws pointing +z        −127.2 mm³  [x 5.5..14.5, y 15.5..24.5, z 19..24]
+  screw_b  hole d4.5 csk d9 on tab_b.bottom at … through, screw heads on the -z side, screws pointing +z        −127.2 mm³  [x 75.5..84.5, y -24.5..-15.5, z 19..24]
+  blend    fillet                                            FAILED (see problems)
+
+checks
+  pass  single_solid(manifold)  [C0101]
+  FAIL  min_wall(manifold) >= 1.2  (min_wall(manifold) is 1.129 mm, between `outlets.side(11)[1]` and `branch.side(4)[1]` near (42.7, 30.6, 7))  [C0201]
+  pass  fits_bed(manifold)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+note[N0101] hollows with nothing modelled in them: `manifold.main` 108 x 12 x 12 mm, `manifold.branch` 20.3 x 28.3 x 5 mm x3. If one holds something (a card, a phone, a pen, a board), compare its real size with these, or add it as a `reference` part there so the build checks the fit
+note[N0604] print: `manifold` lies on its +z side (`print: +z`): 123 x 63.3 x 24 mm, 2593.9 mm² on the bed; needs support under 28 faces (727.3 mm²): `inlet.side(2)` overhangs at 89 deg from upright (45 prints), 103.8 mm² at [x -8..0, y -5.8..6.4, z 14.8..18]; `inlet.side(5)` overhangs at 80 deg from upright (45 prints), 68.8 mm² at [x -14..-8.6, y -6..6, z 15.5..18.9]; `inlet.side(8)` overhangs at 80 deg from upright (45 prints), 68.8 mm² at [x -20..-14.6, y -6..6, z 15.5..18.9]; and 25 more; bridges `main.side(4)` 5 mm, `branch.side(4)[1]` 2.4 mm, `branch.side(4)[2]` 2.4 mm (within the 10 mm it spans)
+note[N0602] material: `manifold` PETG 52.4 g solid, about 25.7 g printed, 8.41 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing); slivers found, see W0598; walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] manifold.blend: a fillet of 0.8 mm does not fit on the edge between branch.side(3)[3] and main.round(3): it would reach past the edge of branch.side(3)[3] near (79.50, 6.22, 7.25)
+  --> design.weave:49:3
+   |  blend = fillet edges(main, branch) 0.8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet (smaller sizes tried (0.6, 0.4, 0.25) do not build either)
+   = kernel: fillet, blend-trace (reaches-past): branch.side(3)[3] (plane), main.round(3) (cylinder); size 0.8; at (79.496, 6.22, 7.248)
+warning[W0751] manifold: `manifold` lying on its +z side needs support under 727.3 mm²: `inlet.side(2)` overhangs at 89 deg from upright (45 prints), 103.8 mm² at [x -8..0, y -5.8..6.4, z 14.8..18]; `inlet.side(5)` overhangs at 80 deg from upright (45 prints), 68.8 mm² at [x -14..-8.6, y -6..6, z 15.5..18.9]; `inlet.side(8)` overhangs at 80 deg from upright (45 prints), 68.8 mm² at [x -20..-14.6, y -6..6, z 15.5..18.9]
+  --> design.weave:38:6
+   |  part manifold material PETG print: flipped color "#3f7f93" {
+   |       ^^^^^^^^
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0526] manifold.tab_a: `tab_a` stops 2.27 mm short of `arms` near (20.1, 10, 19) without touching it
+  --> design.weave:41:3
+   |  tab_a = add slot(38, 18, h: tab_t) at {x: 10, y: 10, z: shelf - tab_t} spin 90
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0598] manifold.branch: `manifold` has a sliver after `branch`: main.round(3) and branch.side(2)[3] meet almost tangentially or almost line up: the edge between them is only 4.7e-5 mm long (and 5 more like it)
+  --> design.weave:46:3
+   |  branch = cut polygon([-b, b, b - 0.02], [b, b, b - 0.02], [b, -k*b, b - 0.02], [k*b, -b], [-k*b, -b], [-b, -k*b, b - 0.02], depth: reach + 20.5) at outs along [ux, uy, 0]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss
+end: 1 error, 3 warnings; 1 of 3 checks FAILED; first error[E0520] manifold.blend; fix: use a smaller fillet (smaller sizes tried (0.6, 0.4, 0.25) do not build either); all of them, with fixes, under `problems` above
+hose_manifold: Under-shelf aquarium manifold: one 16 mm ID hose into three 8 mm ID hoses, 60 degree outlets
+built in 375 ms, 1 part, 1 error, 3 warnings; 1 of 3 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 manifold.blend, W0751 manifold, W0526 manifold.tab_a, W0598 manifold.branch (each with its fix under `problems` at the end)
+untested: nothing is modelled in `manifold.main` 108 x 12 x 12 mm, `manifold.branch` 20.3 x 28.3 x 5 mm x3, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part manifold (PETG): 123.041 x 63.376 x 24 mm (x -26..97.041, y -29..34.376, z 0..24), 41,263.6 mm³, 129 faces, 5 holes or loops through
+  body     polygon 4 points h90 at … along +x                 +39,352.6 mm³  [x 0..90, y -10..10, z 0..24]
+  arms     polygon 4 points h17 along … x3                     +4,193.1 mm³  [x 21.27..89.13, y 7.61..17.97, z 3.5..24]
+  tab_a    slot 38x18 at … spin 90, touches `body`; 2.27 mm short of `arms` near (20.1, 10, 19)      +1,536.2 mm³  [x 1..19, y 10..29, z 19..24]
+  tab_b    slot 38x18 at … spin 90                             +1,536.2 mm³  [x 71..89, y -29..-10, z 19..24]
+  inlet    revolve polygon 13 points at … along -x             +5,652.1 mm³  [x -26..0, y -8.9..8.9, z 1.1..18.9]
+  outlets  revolve polygon 13 points along … x3                +3,481.2 mm³  [x 28.04..97.04, y 12.72..34.38, z 5.3..14.7]
+  main     polygon 6 points h108 at … along -x                  −12,394 mm³  [x -26..82, y -6..6, z 4..16]
+  branch   polygon 6 points h37.5 along … x3                   −1,839.2 mm³  [x 23.58..95.92, y 5.46..33.73, z 7.5..12.5]
+  screw_a  hole d4.5 csk d9 on tab_a.bottom at … through, screw heads on the -z side, screws pointing +z        −127.2 mm³  [x 5.5..14.5, y 15.5..24.5, z 19..24]
+  screw_b  hole d4.5 csk d9 on tab_b.bottom at … through, screw heads on the -z side, screws pointing +z        −127.2 mm³  [x 75.5..84.5, y -24.5..-15.5, z 19..24]
+  blend    fillet                                            FAILED (see problems)
+
+checks
+  pass  single_solid(manifold)  [C0101]
+  FAIL  min_wall(manifold) >= 1.2  (min_wall(manifold) is 1.129 mm, between `outlets.side(11)[1]` and `branch.side(4)[1]` near (42.7, 30.6, 7))  [C0201]
+  pass  fits_bed(manifold)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+note[N0101] hollows with nothing modelled in them: `manifold.main` 108 x 12 x 12 mm, `manifold.branch` 20.3 x 28.3 x 5 mm x3. If one holds something (a card, a phone, a pen, a board), compare its real size with these, or add it as a `reference` part there so the build checks the fit
+note[N0604] print: `manifold` lies on its +z side (`print: +z`): 123 x 63.3 x 24 mm, 2593.9 mm² on the bed; needs support under 28 faces (727.3 mm²): `inlet.side(2)` overhangs at 89 deg from upright (45 prints), 103.8 mm² at [x -8..0, y -5.8..6.4, z 14.8..18]; `inlet.side(5)` overhangs at 80 deg from upright (45 prints), 68.8 mm² at [x -14..-8.6, y -6..6, z 15.5..18.9]; `inlet.side(8)` overhangs at 80 deg from upright (45 prints), 68.8 mm² at [x -20..-14.6, y -6..6, z 15.5..18.9]; and 25 more; bridges `main.side(4)` 5 mm, `branch.side(4)[1]` 2.4 mm, `branch.side(4)[2]` 2.4 mm (within the 10 mm it spans)
+note[N0602] material: `manifold` PETG 52.4 g solid, about 25.7 g printed, 8.41 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing); slivers found, see W0598; walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] manifold.blend: a fillet of 0.8 mm does not fit on the edge between branch.side(3)[3] and main.round(3): it would reach past the edge of branch.side(3)[3] near (79.50, 6.22, 7.25)
+  --> design.weave:49:3
+   |  blend = fillet edges(main, branch) 0.8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet (smaller sizes tried (0.6, 0.4, 0.25) do not build either)
+   = kernel: fillet, blend-trace (reaches-past): branch.side(3)[3] (plane), main.round(3) (cylinder); size 0.8; at (79.496, 6.22, 7.248)
+warning[W0751] manifold: `manifold` lying on its +z side needs support under 727.3 mm²: `inlet.side(2)` overhangs at 89 deg from upright (45 prints), 103.8 mm² at [x -8..0, y -5.8..6.4, z 14.8..18]; `inlet.side(5)` overhangs at 80 deg from upright (45 prints), 68.8 mm² at [x -14..-8.6, y -6..6, z 15.5..18.9]; `inlet.side(8)` overhangs at 80 deg from upright (45 prints), 68.8 mm² at [x -20..-14.6, y -6..6, z 15.5..18.9]
+  --> design.weave:38:6
+   |  part manifold material PETG print: flipped color "#3f7f93" {
+   |       ^^^^^^^^
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0526] manifold.tab_a: `tab_a` stops 2.27 mm short of `arms` near (20.1, 10, 19) without touching it
+  --> design.weave:41:3
+   |  tab_a = add slot(38, 18, h: tab_t) at {x: 10, y: 10, z: shelf - tab_t} spin 90
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0598] manifold.branch: `manifold` has a sliver after `branch`: main.round(3) and branch.side(2)[3] meet almost tangentially or almost line up: the edge between them is only 4.7e-5 mm long (and 5 more like it)
+  --> design.weave:46:3
+   |  branch = cut polygon([-b, b, b - 0.02], [b, b, b - 0.02], [b, -k*b, b - 0.02], [k*b, -b], [-k*b, -b], [-b, -k*b, b - 0.02], depth: reach + 20.5) at outs along [ux, uy, 0]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss
+end: 1 error, 3 warnings; 1 of 3 checks FAILED; first error[E0520] manifold.blend; fix: use a smaller fillet (smaller sizes tried (0.6, 0.4, 0.25) do not build either); all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 91 ms)
+wrote b.png (1 view, drawn on the CPU in 139 ms)
+wrote c.png (1 view, drawn on the CPU in 92 ms)

@@ -1,0 +1,27 @@
+built in 1647 ms, 1 part, 1 error, 1 warning; 3 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 manifold.sump, W0751 manifold (each with its fix under `problems` at the end)
+  sump     fillet                                            FAILED (see problems)
+  nose     chamfer 1 on 6 edges                                   −38.5 mm³
+  pass  single_solid(manifold)  [C0101]
+  pass  min_wall(manifold) >= 1.2  (min_wall(manifold) is 1.258 mm, between `outlets.side(2)[1]` and `branch.side(4)[1]` near (31.1, 17.6, 6.9))  [C0201]
+  pass  fits_bed(manifold)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+note[N0111] sharp outside edges running into the rounds on `manifold`: 5 (2 along x [x 89..91, y -10, z 24] [x 88.3..91, y 10, z 24]; 3 along y [x 4.5, y 12..20, z 19] [x 89, y -20..-12, z 19] [x 71, y -20..-12, z 19])
+error[E0520] manifold.sump: a fillet of 2 mm does not fit on the edge between main.round(2) and main.floor: main.round(2) is only 1.94 mm wide there
+   |  sump   = fillet main.floor.edges 2
+end: 1 error, 1 warning; 3 checks pass; first error[E0520] manifold.sump; fix: the largest fillet that fits there is just under 1.94 mm; all of them, with fixes, under `problems` above
+problems
+error[E0520] manifold.sump: a fillet of 2 mm does not fit on the edge between main.round(2) and main.floor: main.round(2) is only 1.94 mm wide there
+  --> design.weave:51:3
+   |  sump   = fillet main.floor.edges 2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 1.94 mm
+   = kernel: fillet, blend-size (face-too-narrow): main.round(2) (cylinder), main.floor (plane), edge 283 (circle); size 2; width 1.9395; largest 1.9395
+warning[W0751] manifold: `manifold` lying on its +z side needs support under 859.5 mm²: `inlet.side(2)` overhangs at 89 deg from upright (45 prints), 103.8 mm² at [x -8..0, y -5.8..6.4, z 14.8..18]; `inlet.side(5)` overhangs at 80 deg from upright (45 prints), 68.8 mm² at [x -14..-8.6, y -6..6, z 15.5..18.9]; `inlet.side(8)` overhangs at 80 deg from upright (45 prints), 68.8 mm² at [x -20..-14.6, y -6..6, z 15.5..18.9]
+  --> design.weave:39:6
+   |  part manifold material PETG print: flipped color "#3f7f93" {
+   |       ^^^^^^^^
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+end: 1 error, 1 warning; 3 checks pass; first error[E0520] manifold.sump; fix: the largest fillet that fits there is just under 1.94 mm; all of them, with fixes, under `problems` above
+[]
+dict_keys(['errors', 'warnings', 'parts', 'checks', 'diags', 'accepted', 'findings'])

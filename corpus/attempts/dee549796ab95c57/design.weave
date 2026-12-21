@@ -1,0 +1,54 @@
+design hose_manifold "Under-shelf aquarium manifold: one 16 mm ID hose into three 8 mm ID hoses, 60 degree outlets"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+// Hose sizes (inner diameters)
+param hose_in  = 16 in 12..20
+param hose_out = 8 in 7..10
+param bore_in  = 12 in 8..14        // open passage in the body and inlet
+param bore_out = 5 in 4..6          // open passage in each outlet
+param angle    = 60 in 50..75       // outlet to body axis, leaning with the flow
+param pitch    = 26 in 22..34       // outlet spacing along the body
+param screw_d  = 4.5 in 3.5..5.5    // clearance for a 4 mm wood screw
+param tab_t    = 5 in 4..8
+
+let bw     = 20                     // body width
+let axis_z = 10
+let shelf  = 24                     // underside of the shelf
+let first  = 23                     // first outlet, from the inlet shoulder
+let last   = first + 2*pitch
+let len    = last + 15
+let reach  = 17                     // body axis to outlet shoulder, along the outlet
+let ux     = cos(angle)
+let uy     = sin(angle)
+let outs   = [{x: first, y: 0, z: axis_z}, {x: first + pitch, y: 0, z: axis_z}, {x: last, y: 0, z: axis_z}]
+let tips   = [{x: first + reach*ux, y: reach*uy, z: axis_z}, {x: first + pitch + reach*ux, y: reach*uy, z: axis_z}, {x: last + reach*ux, y: reach*uy, z: axis_z}]
+
+// Barb: neck for a hose clamp, then three rings; [radius, distance from shoulder]
+let ri = hose_in/2
+let ro = hose_out/2
+let ci = ri + 0.9
+let co = ro + 0.7
+
+// Passages: round, with 45 degree shoulders and a narrow flat on the side that prints on top
+let a = bore_in/2
+let b = bore_out/2
+let k = 0.4142
+
+part manifold material PETG print: flipped color "#3f7f93" {
+  body  = polygon([-bw/2, shelf - axis_z], [bw/2, shelf - axis_z], [bw/2, -axis_z, bw/2 - 0.02], [-bw/2, -axis_z, bw/2 - 0.02], h: len) at {x: 0, y: 0, z: axis_z} along +x
+  arms  = add polygon([-6.5, shelf - axis_z], [6.5, shelf - axis_z], [6.5, -6.5, 6.48], [-6.5, -6.5, 6.48], h: reach) at outs along [ux, uy, 0]
+  tab_a = add slot(38, 18, h: tab_t) at {x: 10, y: 10, z: shelf - tab_t} spin 90
+  tab_b = add slot(38, 18, h: tab_t) at {x: len - 10, y: -10, z: shelf - tab_t} spin 90
+  inlet = add revolve(polygon([0, 0], [ri, 0], [ri, 8], [ci, 8], [ci, 8.6], [ri, 14], [ci, 14], [ci, 14.6], [ri, 20], [ci, 20], [ci, 20.6], [ri - 0.3, 26], [0, 26])) at {x: 0, y: 0, z: axis_z} along -x
+  outlets = add revolve(polygon([0, 0], [ro, 0], [ro, 7], [co, 7], [co, 7.5], [ro, 11.5], [co, 11.5], [co, 12], [ro, 16], [co, 16], [co, 16.5], [ro - 0.2, 20.5], [0, 20.5])) at tips along [ux, uy, 0]
+  main  = cut polygon([-a, a, a - 0.02], [a, a, a - 0.02], [a, -k*a, a - 0.02], [k*a, -a], [-k*a, -a], [-a, -k*a, a - 0.02], depth: len - 8 + 26) at {x: len - 8, y: 0, z: axis_z} along -x
+  branch = cut polygon([-b, b, b - 0.02], [b, b, b - 0.02], [b, -k*b, b - 0.02], [k*b, -b], [-k*b, -b], [-b, -k*b, b - 0.02], depth: reach + 20.5) at outs along [ux, uy, 0]
+  screw_a = cut hole(d: screw_d, csk: 9) on tab_a.bottom at {x: 10, y: 20} through
+  screw_b = cut hole(d: screw_d, csk: 9) on tab_b.bottom at {x: len - 10, y: -20} through
+  blend = fillet edges(main, branch) 0.8
+}
+
+check single_solid(manifold)
+check min_wall(manifold) >= 1.2
+check fits_bed(manifold)

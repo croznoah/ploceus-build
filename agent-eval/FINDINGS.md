@@ -806,3 +806,16 @@ Prompts: u23 plant trellis (pass), u24 lamp arm (fail), u25 hex bin wall (fail),
 - Agent behaviour: piping builds through head/tail/grep hid problems (twice); deleting a skipped check to get a clean build.
 
 Fixed in four branches (`todo/r2-*`, merged at c50feb2..efd47f3): a flat-plate reduced model (in-plane and out-of-plane loads, holes as supports) answers the trellis in under 1 s (11.9 MPa); honest out-of-time text with the `fine: true` line; a section bound for branching parts; W0630 bed fit against the assumed printer; min_wall over every part; plain-hole bolt length and automatic nut-trap linking; W0731 cut into a bolt wall; every collision interval listed; W0541 runs on held parts and loads on held parts are reported; latched on copies and lists; build output with problems first and a summary last; W0524 complete and longest first; fin refusal E0700; skipped cuts after a failed base; tried E0341 rewrites. Still open: rounding where three rounds meet (whale with a well), and the retention model reports a 1 kg-loaded hex bin as staying on, which disagrees with the judge (see TODO.md).
+
+## Unseen round u7 (u7-unseen-7, Opus 5.6 medium): 6/6 pass
+
+Prompts: u27 hose manifold, u28 cam clamp, u29 screwdriver handle, u30 thermostat case, u31 Geneva drive, u32 shelf bracket edit. $5.53 agent + $2.06 judge. Review PDF: agent-eval/review/u7-unseen-7.pdf. Every trace was read for commands that failed and detours, although all six passed.
+
+- Language friction, one rejected build each: `;` between load lines, features begun on the `part … {` line, `accept` inside a part, `accept W0520 arm` for a warning on a pair, `around z count 6` (there was no way to turn copies of a free shape about an axis).
+- Checks: `height(post) >= 20.0000004` failed at 20 mm; `visible(part.face)` was documented but skipped as "not evaluated yet".
+- Wrong or misleading messages: an E0321 fix tried as `w::`; E0205 called a `let` a parameter; W0511 for what stood on a failed feature; W0750/W0751 for raised letters fused to an upright flat; W0570 called a 0.06 mm contact "7 mm deep"; DRIVER BLOCKED for a head held in a T-slot.
+- Kernel: E0904 at corners of curved outlines in three of six designs (cam, Geneva star, shelf brace), a 170 mm outline left sharp by `fillet outside`, a radius refused next to a smooth run (E0341).
+- Speed: builds of 3 to 9.5 s in four designs; the shelf bracket ran into the CPU limit with fine FEA.
+- Docs: agents looked for `/docs/ploceus-syntax`, and the quick reference did not say that a `spline(…)` runs on to the next listed point.
+
+Fixed: all the language, check, message and docs items above (`crates/ploceus-eval/tests/agent_findings.rs`); `repeat 6 around z` is new; builds are 1.4 to 4 times faster with the same digests. The interview now asks only about the language, tools and docs. Kernel items: see docs/failure-families.md.

@@ -1,0 +1,128 @@
+instead
+  --> design.weave:29:67
+   = fix: on a face, give only the coordinates across it (on a top face: x and y); to start away from a face, leave out `on` and give x, y and z
+warning[W0512] base.bolt: `at` puts this point -18 mm off the face it is placed on (it faces +y); the feature starts on the face instead
+  --> design.weave:30:52
+   = fix: on a face, give only the coordinates across it (on a top face: x and y); to start away from a face, leave out `on` and give x, y and z
+warning[W0755] arm: the sharp bottom edges of `arm` on the bed (`body.top`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `groove` edge 0.24 mm from `base` at (-43.9, -14, 23.6), `body` edge 0.27 mm from `base` at (-44.1, -14, 23); at the nearest the gap closes to about 0.04 mm, so the fit binds (`body.top` faces -y)
+  --> design.weave:33:6
+   = fix: chamfer the bottom edges: `foot = chamfer edges(body.top, [groove, body]) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0520] parts `arm` and `pad` overlap: 17.994 mm³ of both, within x 25.9..34.1, y -4.1..4.1, z 19..26.143
+  --> design.weave:40:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
+warning[W0751] pad: `pad` lying on its +z side needs support under 325.8 mm²: `body.side(4)` a flat underside sticking out 6.9 mm over nothing, 325.8 mm² at [x 19..41, y -11..11, z 19] (`body.side(4)` faces +z)
+  --> design.weave:40:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0755] lever: the sharp bottom edge of `lever` on the bed (`cam.top`) flares out about 0.2 mm in the first layer (elephant foot), and `arm` is 0.07 mm beside it at (1.4, -11, 39.1): the flare closes the gap there, so the fit binds (`cam.top` faces -y)
+  --> design.weave:44:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(cam.top, cam) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0520] parts `lever` and `barrel` overlap: 1301.426 mm³ of both, within x -5..5, y -10..10, z 49.934..59.934
+warning[W0520] parts `base` and `bolt` overlap: 113.366 mm³ of both, within x -3..3, y -3..3, z 0..5.543
+warning[W0570] arm: `arm` runs into `bolt` over its whole -4.1..4.1° (1184.07 mm³ at most): `arm.cam`, `arm.body` against `bolt.shank` within [x -3..3, y -3..3, z 23..65]; not a … [more: --detail arm]
+warning[W0570] lever: `lever` runs into `barrel` over its whole 0..95° (1301.43 mm³ at most): `lever.cam`, `lever.foot_b` against `barrel.body`, `barrel.tap` within [x -5..5, y … [more: --detail lever]
+summarised: the full digest is 16587 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 12 warnings; 5 checks pass; first error[E0512] arm.slot_b; all of them, with fixes, under `problems` above
+cam_clamp: Past-centre cam hold-down clamp for a drill press table, 10 to 20 mm stock
+built in 2329 ms, 9 parts, 2 errors, 12 warnings; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0512 arm.slot_b, E0341 lever.handle, W0751 base, W0755 base, W0512 base.key, W0512 base.bolt and 8 more (each with its fix under `problems` at the end)
+
+part base (PETG): 58 x 41.7 x 26 mm (x -44..14, y -18..23.7, z 0..26), 24,711.2 mm³, 21 faces
+  (4 more features built; --detail base lists them)
+
+part arm (PETG): 91 x 28 x 20 mm (x -49..42, y -14..14, z 19..39), 37,815.1 mm³, 22 faces
+  slot_b  slot 10x7                             FAILED (see problems)
+  (3 more features built; --detail arm lists them)
+
+part pad (TPU): 22 x 22 x 12 mm (x 19..41, y -11..11, z 15..27), 1,802.6 mm³, 7 faces
+  body  revolve polygon 8 points at …      +1,802.6 mm³  [x 19..41, y -11..11, z 15..27]
+
+part lever (PETG): 26.624 x 22 x 26 mm (x -13..13.624, y -11..11, z 39..65), 12,669.8 mm³, 7 faces
+  handle  polygon(…, …, …, spline(…, …), …, …, spline(…, …), …, h: cam_w)                      FAILED (see problems)
+  soft    fillet                                            skipped: uses `handle`, which failed
+  low     box x26 y7 z26                                    skipped: uses `handle`, which failed
+  high    box x21 y7 z26                                    skipped: uses `handle`, which failed
+  bore    cylinder d10.3 h30                                skipped: uses `handle`, which failed
+  (2 more features built; --detail lever lists them)
+
+part barrel (reference): 10 x 20 x 10 mm (x -5..5, y -10..10, z 49.934..59.934), 1,301.4 mm³, 4 faces, 1 hole or loop through
+  (2 features built; --detail barrel lists them)
+
+part bolt (reference): 11.547 x 10 x 74 mm (x -5.774..5.774, y -5..5, z -9..65), 2,325.6 mm³, 10 faces
+  (2 features built; --detail bolt lists them)
+
+part nut (reference): 12 x 12 x 6.6 mm (x -6..6, y -6..6, z 8..14.6), 427.4 mm³, 11 faces, 1 hole or loop through
+  (3 features built; --detail nut lists them)
+
+part table (reference): 150 x 70 x 14 mm (x -70..80, y -35..35, z -14..0), 134,175 mm³, 14 faces
+  (3 features built; --detail table lists them)
+
+part stock (reference): 56 x 60 x 15 mm (x 18..74, y -30..30, z 0..15), 50,400 mm³, 6 faces
+  body  box 56x60x15 at …       +50,400 mm³  [x 18..74, y -30..30, z 0..15]
+
+checks
+  pass  single_solid(base)  [C0101]
+  pass  single_solid(arm)  [C0101]
+  pass  single_solid(lever)  [C0101]
+  pass  min_wall(lever) >= 1.6  (min_wall(lever) is 13.934 mm, between `foot_b.side(3)` and `foot_b.side(1)` near (-12.8, 3.7, 46))  [C0201]
+  pass  min_wall(arm) >= 1.6  (min_wall(arm) is 4.824 mm, between `body.side(1)` and `groove.side` near (-46.6, -4.7, 22.9))  [C0201]
+note[N0300] motion: `arm` hinge about +y through (-40, 0, 22), -4.1..4.1°: see W0570
+note[N0300] motion: `lever` hinge about +y through (0, 0, 54.93), 0..95° on `arm`: snaps past `arm`: from 1.02° to 22.55° it passes through 0.06 mm of it … [more: --detail N0300]
+note[N0300] motion: `lever` hinge about +y through (0, 0, 54.93), 0..95° on `arm`: see W0570
+note[N0200] screws: M6 through `base.bolt` x1 first bite into `bolt` 17.212 mm below the hole's face
+note[N0202] bill of materials: make base (31.4 g PETG, 24.7 cm³), arm (48 g PETG, 37.8 cm³), pad (2.2 g TPU, 1.8 cm³), lever (16.1 g PETG, 12.7 cm³); not made here (reference) barrel, bolt, nut, table, stock
+note[N0110] gaps between parts: `base` to `arm` 0.24 mm at the closest, near (-40, 13.1, 26.1); `base` touches `nut` in 2 places: [x -6..-3.1, y -4.9..4.9, z … [more: --detail N0110]
+note[N0604] print: `base` lies on its -x side (`print: -x`): 41.7 x 26 x 58 mm, 809.1 mm² on the bed; needs support under 1 face (123 mm²): `ridge.side` … [more: --detail N0604]
+note[N0604] print: `arm` lies on its -y side (`print: -y`): 91 x 20 x 28 mm, 1365.7 mm² on the bed; needs no support
+note[N0604] print: `pad` lies on its +z side (`print: +z`): 22 x 22 x 12 mm, 35.8 mm² on the bed; needs support under 1 face (325.8 mm²): `body.side(4)` a flat … [more: --detail N0604]
+note[N0604] print: `lever` lies on its -y side (`print: -y`): 26.6 x 26 x 22 mm, 574 mm² on the bed; needs no support
+note[N0602] material: `base` PETG 31.4 g solid, about 11.9 g printed, 3.9 m of filament; `arm` PETG 48 g solid, about 15.4 g printed, 5.04 m of filament; `pad` … [more: --detail N0602]
+note[N0703] balance: `arm` with `pad`, `barrel`, `lever` (67.911 g) turns about the y axis through (-40, 0, 22): centre of mass (0.3, 0, 35.1) at 42.4 mm from … [more: --detail N0703]
+note[N0703] balance: `lever` (16.091 g) turns about the y axis through (0, 0, 54.9): centre of mass (-0.2, 0, 51.3) at 3.7 mm from the axis, inertia 1721 g·mm² … [more: --detail N0703]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { … [more: --detail N0103]
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 26 pairs of parts for overlap (5 overlap); 2 joints … [more: --detail N0100]
+
+problems
+error[E0512] arm.slot_b: expected a face like `body.top`, got feature `body` (`body.top` faces -y)
+  --> design.weave:36:31
+   |  slot_b = cut slot(10, 7) on body at {x: 0, y: 0, z: arm_top} along -z through
+   |                              ^^^^
+error[E0341] lever.handle: the corner at point 6 is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle)
+  --> design.weave:45:12
+   |  handle = polygon([2, pz + 9], [2, pz - 6], [-22, pz - 6], spline([-45, pz - 4.5], [-75, pz - 7]), [tip_x, pz - 7, 8], [tip_x, pz + 10, 8], spline([-75, pz + 9.5], [-45, pz + 8]), [-22, pz + 9], h: cam_w) at {x: 0, y: cam_w/2, z: 0} along -y
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp
+   = downstream: skipped `lever.soft`, `lever.low`, `lever.high`, `lever.bore`; everything else was built, so fixing this line is the whole fix for them
+warning[W0751] base: `base` lying on its -x side needs support under 123 mm²: `ridge.side` overhangs at 85 deg from upright (45 prints), 123 mm² at [x -44..-42.6, y -18..18, z 22..25]
+  --> design.weave:26:6
+   = fix: print it on its -y side, `part base print: -y {` (not tried in time, so build it to check) (0 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0755] base: the sharp bottom edge of `base` on the bed (`body.side(7)`) flares out about 0.2 mm in the first layer (elephant foot), and `table` is 0.05 mm beside it at (-44, 3, 0): the flare closes the gap there, so the fit binds (`body.side(7)` faces -x)
+  --> design.weave:26:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.side(7), body) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0512] base.key: `at` puts this point -18 mm off the face it is placed on (it faces +y); the feature starts on the face instead
+  --> design.weave:29:67
+   = fix: on a face, give only the coordinates across it (on a top face: x and y); to start away from a face, leave out `on` and give x, y and z
+warning[W0512] base.bolt: `at` puts this point -18 mm off the face it is placed on (it faces +y); the feature starts on the face instead
+  --> design.weave:30:52
+   = fix: on a face, give only the coordinates across it (on a top face: x and y); to start away from a face, leave out `on` and give x, y and z
+warning[W0755] arm: the sharp bottom edges of `arm` on the bed (`body.top`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `groove` edge 0.24 mm from `base` at (-43.9, -14, 23.6), `body` edge 0.27 mm from `base` at (-44.1, -14, 23); at the nearest the gap closes to about 0.04 mm, so the fit binds (`body.top` faces -y)
+  --> design.weave:33:6
+   = fix: chamfer the bottom edges: `foot = chamfer edges(body.top, [groove, body]) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0520] parts `arm` and `pad` overlap: 17.994 mm³ of both, within x 25.9..34.1, y -4.1..4.1, z 19..26.143
+  --> design.weave:40:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
+warning[W0751] pad: `pad` lying on its +z side needs support under 325.8 mm²: `body.side(4)` a flat underside sticking out 6.9 mm over nothing, 325.8 mm² at [x 19..41, y -11..11, z 19] (`body.side(4)` faces +z)
+  --> design.weave:40:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0755] lever: the sharp bottom edge of `lever` on the bed (`cam.top`) flares out about 0.2 mm in the first layer (elephant foot), and `arm` is 0.07 mm beside it at (1.4, -11, 39.1): the flare closes the gap there, so the fit binds (`cam.top` faces -y)
+  --> design.weave:44:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(cam.top, cam) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0520] parts `lever` and `barrel` overlap: 1301.426 mm³ of both, within x -5..5, y -10..10, z 49.934..59.934
+warning[W0520] parts `base` and `bolt` overlap: 113.366 mm³ of both, within x -3..3, y -3..3, z 0..5.543
+warning[W0570] arm: `arm` runs into `bolt` over its whole -4.1..4.1° (1184.07 mm³ at most): `arm.cam`, `arm.body` against `bolt.shank` within [x -3..3, y -3..3, z 23..65]; not a … [more: --detail arm]
+warning[W0570] lever: `lever` runs into `barrel` over its whole 0..95° (1301.43 mm³ at most): `lever.cam`, `lever.foot_b` against `barrel.body`, `barrel.tap` within [x -5..5, y … [more: --detail lever]
+summarised: the full digest is 16587 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 12 warnings; 5 checks pass; first error[E0512] arm.slot_b; all of them, with fixes, under `problems` above
+wrote a.png (2 views, drawn on the CPU in 160 ms)
+wrote b.png (1 view, drawn on the CPU in 175 ms)
+wrote c.png (1 view, drawn on the CPU in 159 ms)

@@ -1,0 +1,63 @@
+screwdriver_handle: Palm-swell screwdriver handle for 1/4 inch hex bits, with a magnet at the socket bottom
+built in 2 ms, 1 part, 1 error, 0 warnings; 1 of 3 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 handle.body (each with its fix under `problems` at the end)
+
+part handle (PETG): nothing built
+  body         revolve polygon 11 points (8 smooth)              FAILED (see problems)
+  flute1       sweep circle d10 along spline path through 6 points  skipped: uses `body`, which failed
+  flute2       sweep circle d10 along spline path through 6 points  skipped: uses `body`, which failed
+  flute3       sweep circle d10 along spline path through 6 points  skipped: uses `body`, which failed
+  flute4       sweep circle d10 along spline path through 6 points  skipped: uses `body`, which failed
+  flute5       sweep circle d10 along spline path through 6 points  skipped: uses `body`, which failed
+  flute6       sweep circle d10 along spline path through 6 points  skipped: uses `body`, which failed
+  socket       hex af6.6                                         skipped: uses `body`, which failed
+  magnet_seat  cylinder d6.15 h3.1                               skipped: uses `body`, which failed
+  lead         chamfer                                           skipped: uses `body`, which failed
+
+checks
+  FAIL  single_solid(handle)  (handle has 0 solids)  [C0101]
+  skip  min_wall(handle) >= 1.6  (`handle` did not build)  [C0201]
+  skip  height(handle.body) == length  (`handle.body` has no measured extent)  [C0206]
+
+problems
+error[E0520] handle.body: a smooth (spline) side that touches the axis is not built yet
+  --> design.weave:20:3
+   |  body = revolve(polygon([0, 0], [10, 0], spline([12.5, 8], [rw + 0.8, 20], [rw, 32], [rw + 2.6, 48], [rp - 0.6, 66], [rp, 76], [rp - 2.4, 90], [8, length]), [0, length]))
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: keep the smooth part of the outline off the axis (x > 0); close the outline on the axis with straight lines
+   = kernel: revolve, profile (not-built)
+   = downstream: skipped `handle.flute1`, `handle.flute2`, `handle.flute3`, `handle.flute4`, `handle.flute5`, `handle.flute6`, `handle.socket`, `handle.magnet_seat` and 1 more; 1 check not run (`min_wall(handle) >= 1.6`); everything else was built, so fixing this line is the whole fix for them
+end: 1 error, 0 warnings; 1 of 3 checks FAILED; first error[E0520] handle.body; fix: keep the smooth part of the outline off the axis (x > 0); close the outline on the axis with straight lines; all of them, with fixes, under `problems` above
+screwdriver_handle: Palm-swell screwdriver handle for 1/4 inch hex bits, with a magnet at the socket bottom
+built in 1 ms, 1 part, 1 error, 0 warnings; 1 of 3 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 handle.body (each with its fix under `problems` at the end)
+
+part handle (PETG): nothing built
+  body         revolve polygon 11 points (8 smooth)              FAILED (see problems)
+  flute1       sweep circle d10 along spline path through 6 points  skipped: uses `body`, which failed
+  flute2       sweep circle d10 along spline path through 6 points  skipped: uses `body`, which failed
+  flute3       sweep circle d10 along spline path through 6 points  skipped: uses `body`, which failed
+  flute4       sweep circle d10 along spline path through 6 points  skipped: uses `body`, which failed
+  flute5       sweep circle d10 along spline path through 6 points  skipped: uses `body`, which failed
+  flute6       sweep circle d10 along spline path through 6 points  skipped: uses `body`, which failed
+  socket       hex af6.6                                         skipped: uses `body`, which failed
+  magnet_seat  cylinder d6.15 h3.1                               skipped: uses `body`, which failed
+  lead         chamfer                                           skipped: uses `body`, which failed
+
+checks
+  FAIL  single_solid(handle)  (handle has 0 solids)  [C0101]
+  skip  min_wall(handle) >= 1.6  (`handle` did not build)  [C0201]
+  skip  height(handle.body) == length  (`handle.body` has no measured extent)  [C0206]
+
+problems
+error[E0520] handle.body: a smooth (spline) side that touches the axis is not built yet
+  --> design.weave:20:3
+   |  body = revolve(polygon([0, 0], [10, 0], spline([12.5, 8], [rw + 0.8, 20], [rw, 32], [rw + 2.6, 48], [rp - 0.6, 66], [rp, 76], [rp - 2.4, 90], [8, length]), [0, length]))
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: keep the smooth part of the outline off the axis (x > 0); close the outline on the axis with straight lines
+   = kernel: revolve, profile (not-built)
+   = downstream: skipped `handle.flute1`, `handle.flute2`, `handle.flute3`, `handle.flute4`, `handle.flute5`, `handle.flute6`, `handle.socket`, `handle.magnet_seat` and 1 more; 1 check not run (`min_wall(handle) >= 1.6`); everything else was built, so fixing this line is the whole fix for them
+end: 1 error, 0 warnings; 1 of 3 checks FAILED; first error[E0520] handle.body; fix: keep the smooth part of the outline off the axis (x > 0); close the outline on the axis with straight lines; all of them, with fixes, under `problems` above
+nothing to render

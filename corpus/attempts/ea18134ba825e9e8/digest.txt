@@ -1,0 +1,4 @@
+geneva_drive: Hand-cranked Geneva drive desk toy: one crank turn moves the four-slot star a quarter turn
+built in 1938 ms, 7 parts, 3 errors, 7 warnings; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 base.soft, E0904 star.mouths, E0205 bore, W0755 star, W0600 star.digit_1, W0600 star.digit_2 and 4 more (each with its fix under `problems` at the end)

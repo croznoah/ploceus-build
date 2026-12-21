@@ -1,0 +1,20 @@
+problems: E0700 left.soft_out, E0700 right.soft_out (each with its fix under `problems` at the end)
+  soft_out      fillet                                            FAILED (see problems)
+  soft_out      fillet                                            FAILED (see problems)
+  pass  single_solid(left, right)  [C0101]
+  pass  min_wall(left, right) >= 2.5  (min_wall(left, right) is 8 mm in `left` (thinnest of 2 parts; `right` 8 mm), between `legs.side(2)` and `legs.side(4)` near (-184.5, -146.7, 164))  [C0201]
+  pass  fits_bed(left, bed: size(220, 220, 250))  [C0102]
+  pass  printable(left, right)  (`left` on its -x side needs no support, `right` on its +x side needs no support)  [C0108]
+  skip  safety_factor(left, case: uneven, fine: true) >= 4  (it is not a clean beam, plate or pressure vessel (`left.wall_screws` faces several ways: a beam needs a flat end); and FEA did not run: FEA of `left` did not finish within its budget (18.3 s: meshing failed: ran out of time recovering the surface in the volume mesh (2384 surface triangles still missing from the volume mesh, the first near (-178.4, -12.0, 13
+  skip  safety_factor(left, case: front_edge, fine: true) >= 4  (it is not a clean beam, plate or pressure vessel (`left.wall_screws` faces several ways: a beam needs a flat end); and FEA did not run: FEA of `left` did not finish within its budget (17.8 s: meshing failed: ran out of time recovering the surface in the volume mesh (2384 surface triangles still missing from the volume mesh, the first near (-178.4, -12.0
+  skip  deflection(left, case: shared, fine: true) <= 1 mm  (it is not a clean beam, plate or pressure vessel (`left.wall_screws` faces several ways: a beam needs a flat end); and FEA did not run: FEA of `left` did not finish within its budget (17.9 s: meshing failed: ran out of time recovering the surface in the volume mesh (2384 surface triangles still missing from the volume mesh, the first near (-178.4, -12.0, 13
+  skip  creep(left, case: shared, for: 5 year) <= 2 mm  (it is not a clean beam, plate or pressure vessel (`left.wall_screws` faces several ways: a beam needs a flat end); and FEA did not run: FEA of `left` did not finish within its budget (2.0 s, stopped meshing: meshing failed: ran out of time recovering the surface in the volume mesh (827 surface triangles still missing from the volume mesh, the first near (-192.1
+error[E0700] left.soft_out: a round of 2 leaves a wall 0 mm thick between legs.side(6) and soft_out.end near (-187.8, -15, 0)
+  --> design.weave:87:3
+   |  soft_out = fillet edges(brace.top, brace.side(outer)) 2
+   = fix: use a smaller fillet, or leave out the edges there (`edges(face, feature)` picks the edges between two named faces or features); `fillet outside` rounds what it can and lists what it left sharp
+error[E0700] right.soft_out: a round of 2 leaves a wall 0 mm thick between legs.side(6) and soft_out.end near (187.8, -15, 0)
+  --> design.weave:98:3
+   |  soft_out = fillet edges(brace.top, brace.side(outer)) 2
+   = fix: use a smaller fillet, or leave out the edges there (`edges(face, feature)` picks the edges between two named faces or features); `fillet outside` rounds what it can and lists what it left sharp
+end: 2 errors, 0 warnings; 4 checks pass; first error[E0700] left.soft_out; fix: use a smaller fillet, or leave out the edges there (`edges(face, feature)` picks the edges between two named faces or features); `fillet outside` rounds what it…; all of them, with fixes, under `problems` above

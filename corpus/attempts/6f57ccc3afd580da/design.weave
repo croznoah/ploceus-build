@@ -1,0 +1,65 @@
+design geneva_drive "Hand-cranked Geneva drive desk toy: one crank turn moves the four-slot star a quarter turn"
+
+param centres = 60 in 50..75       // crank axle to star axle
+param pin_d = 6 in 5..8            // drive pin
+param play = 0.3 in 0.2..0.5       // sliding clearance per side
+param axle_d = 10 in 8..12
+param base_h = 6 in 5..10
+param disc_h = 4 in 3..6           // crank wheel's lower disc
+param star_h = 6 in 5..8
+
+let throw = centres * 0.70711      // four slots: the pin enters each slot square-on at 45 degrees
+let star_r = centres * 0.70711
+let lock_r = throw - 9             // locking disc
+let disc_r = throw + pin_d/2 + 3
+let slot_w = pin_d + 2*play
+let slot_in = centres - throw - pin_d/2 - 0.5  // inner end of the slots
+let bore = axle_d + 2*play
+let lift = 0.4                     // up-and-down play under each cap
+let cap_d = 16
+let cap_h = 4
+let edge = 8                       // base showing round the wheels
+
+let disc_z = base_h + 1
+let deck_z = disc_z + disc_h
+let star_z = deck_z + 1
+let lock_top = star_z + star_h + 1
+let crank_axle_top = lock_top + lift
+let star_axle_top = star_z + star_h + lift
+let knob_x = lock_r - 10.5
+let knob_z = lock_top + 0.6
+let knob_h = 24
+let post_top = knob_z + knob_h + lift
+let base_l = disc_r + centres + star_r + 2*edge + 6
+let base_x = (centres + star_r + 6 - disc_r)/2
+
+part base material PETG color "#2f3e4e" {
+  plate = rounded_plate(base_l, 2*disc_r + 2*edge, h: base_h, r: 30) at {x: base_x, y: 0, z: 0}
+  crank_boss = add cylinder(d: 20, h: disc_z) at {x: 0, y: 0, z: 0}
+  star_boss = add cylinder(d: 20, h: star_z) at {x: centres, y: 0, z: 0}
+  crank_axle = add cylinder(d: axle_d, h: crank_axle_top) at {x: 0, y: 0, z: 0}
+  star_axle = add cylinder(d: axle_d, h: star_axle_top) at {x: centres, y: 0, z: 0}
+  crank_pilot = cut hole(M3 tap, depth: 14) on crank_axle.top
+  star_pilot = cut hole(M3 tap, depth: 14) on star_axle.top
+  pointer = add polygon([-4, 0], [4, -5], [4, 5], h: 1) at {x: centres + star_r + 7, y: 0, z: base_h}
+  soft = chamfer plate.top.edges 1.2
+}
+
+part crank material PETG color "#e07a3f" {
+  disc = cylinder(r: disc_r, h: disc_h) at {x: 0, y: 0, z: disc_z}
+  lock = add cylinder(r: lock_r, h: lock_top - deck_z) at {x: 0, y: 0, z: deck_z}
+  relief = cut cylinder(r: star_r + 0.8, h: lock_top - deck_z + 1) at {x: -centres, y: 0, z: deck_z}
+  pin = add cylinder(d: pin_d, h: star_h + 2) at {x: -throw, y: 0, z: deck_z}
+  collar = add cylinder(d: 13, h: 0.6) at {x: knob_x, y: 0, z: lock_top}
+  post = add cylinder(d: axle_d, h: post_top - lock_top) at {x: knob_x, y: 0, z: lock_top}
+  axle_hole = cut hole(d: bore) on disc.bottom at {x: 0, y: 0} through
+  post_pilot = cut hole(M3 tap, depth: 14) on post.top
+  pin_lead = chamfer pin.top.edges 0.6
+}
+
+part star material PETG color "#f2c14e" {
+  body = cylinder(r: star_r, h: star_h) at {x: centres, y: 0, z: star_z}
+  dwell = cut cylinder(r: lock_r + play, h: star_h + 2) at [{x: 0, y: 0, z: star_z - 1}, {x: 2*centres, y: 0, z: star_z - 1}, {x: centres, y: centres, z: star_z - 1}, {x: centres, y: -centres, z: star_z - 1}]
+  slot_a = cut box(2*star_r, slot_w, h: star_h + 2) at {x: centres + (slot_in + slot_w/2 + star_r)*0.70711, y: (slot_in + slot_w/2 + star_r)*0.70711, z: star_z - 1} spin 45
+  axle_hole = cut hole(d: bore) on body.bottom at {x: centres, y: 0} through
+}

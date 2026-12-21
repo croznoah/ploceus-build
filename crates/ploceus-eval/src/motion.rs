@@ -1038,7 +1038,7 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
                 // free before and after it, near the modelled pose, shallow enough to bend past).
                 let why_not_snap = if free_sides && !straddles {
                     if thin > SNAP_DEPTH {
-                        format!("; free on both sides, but {} mm deep exceeds the {} mm snap limit", trim(r2(thin)), trim(SNAP_DEPTH))
+                        format!("; free on both sides, but too big to be a snap: {} mm the way it moves, where a catch is {} mm at most", trim(r2(thin)), trim(SNAP_DEPTH))
                     } else {
                         format!("; free on both sides, but contact extends past the {} mm snap window from the modelled pose", trim(NEAR))
                     }

@@ -1,0 +1,101 @@
+problems: E0904 lever.brim, W0520 arm, W0755 lever (each with its fix under `problems` at the end)
+
+part base (PETG): 57.6 x 36 x 29 mm (x -43.6..14, y -18..18, z -3..26), 24,900 mm³, 25 faces, 1 hole or loop through
+  (7 features built; --detail base lists them)
+
+part arm (PETG): 91 x 28 x 20 mm (x -49..42, y -14..14, z 19..39), 36,846.8 mm³, 44 faces, 1 hole or loop through
+  (5 features built; --detail arm lists them)
+
+part pad (TPU): 22 x 22 x 12 mm (x 19..41, y -11..11, z 15..27), 1,901 mm³, 7 faces, stays on `arm`, `stock` as modelled
+  body  revolve polygon 8 points at …        +1,901 mm³  [x 19..41, y -11..11, z 15..27]
+
+part lever (PETG): 116.624 x 22 x 26.658 mm (x -103..13.624, y -11..11, z 39..65.658), 37,607.9 mm³, 21 faces, 3 holes or loops through
+  brim    chamfer                                           not built yet (see problems)
+  (7 more features built; --detail lever lists them)
+
+part barrel (reference): 10 x 20 x 10 mm (x -5..5, y -10..10, z 49.934..59.934), 1,301.4 mm³, 4 faces, 1 hole or loop through
+  (2 features built; --detail barrel lists them)
+
+part bolt (reference): 11.547 x 10 x 74 mm (x -5.774..5.774, y -5..5, z -9..65), 2,325.6 mm³, 10 faces
+  (2 features built; --detail bolt lists them)
+
+part nut (reference): 12 x 12 x 6.6 mm (x -6..6, y -6..6, z 8..14.6), 427.4 mm³, 11 faces, 1 hole or loop through
+  (3 features built; --detail nut lists them)
+
+part table (reference): 150 x 70 x 14 mm (x -70..80, y -35..35, z -14..0), 134,175 mm³, 14 faces
+  (3 features built; --detail table lists them)
+
+part stock (reference): 56 x 60 x 15 mm (x 18..74, y -30..30, z 0..15), 50,400 mm³, 6 faces
+  body  box 56x60x15 at …       +50,400 mm³  [x 18..74, y -30..30, z 0..15]
+
+checks
+checks
+  pass  single_solid(base)  [C0101]
+  pass  single_solid(base)  [C0101]
+  pass  single_solid(arm)  [C0101]
+  pass  single_solid(arm)  [C0101]
+  pass  single_solid(lever)  [C0101]
+  pass  single_solid(lever)  [C0101]
+  pass  min_wall(lever) >= 1.6  (min_wall(lever) is 4.2 mm, between `handle.side` and `high.floor` near (-16.9, -1.3, 48.3))  [C0201]
+  pass  min_wall(lever) >= 1.6  (min_wall(lever) is 4.2 mm, between `handle.side` and `high.floor` near (-16.9, -1.3, 48.3))  [C0201]
+  pass  min_wall(arm) >= 1.6  (min_wall(arm) is 4.824 mm, between `body.side(1)` and `groove.side` near (-46.6, 4.8, 22.9))  [C0201]
+  pass  min_wall(arm) >= 1.6  (min_wall(arm) is 4.824 mm, between `body.side(1)` and `groove.side` near (-46.6, 4.8, 22.9))  [C0201]
+note[N0300] motion: `lever` hinge about +y through (0, 0, 54.93), 0..95°: see W0570
+note[N0300] motion: `lever` hinge about +y through (0, 0, 54.93), 0..95°: see W0570
+note[N0200] screws: M6 through `base.bolt` x1 first bite into `nut` 9 mm below the hole's face; DRIVER BLOCKED for 1 of 1: straight out of the hole, `table` is in the way 3.95 mm out
+note[N0202] bill of materials: make base (31.6 g PETG, 24.9 cm³), arm (46.8 g PETG, 36.8 cm³), pad (2.3 g TPU, 1.9 cm³), lever (47.8 g PETG, 37.6 cm³); not made here (reference) barrel, bolt, nut, table, stock
+note[N0111] sharp outside edges running into the rounds on `base`: 7 (4 along x [x -43.2..14, y 18, z 0] [x -43.2..14, y -18, z 0] [x -43.2..-10, y -2.9, z -3] … [more: --detail N0111]
+note[N0111] sharp outside edges running into the rounds on `arm`: 2 (2 along y [x -44.1, y -13.6..14, z 23] [x -35.9, y -13.6..14, z 23])
+note[N0111] sharp outside edges running into the rounds on `lever`: 6 (4 curved [x -6.3..13.6, y 11, z 52..65] [x -11.6..13.6, y 11, z 39..52] [x -11.6..13.6, … [more: --detail N0111]
+note[N0110] gaps between parts: `base` to `arm` 0.24 mm at the closest, near (-36, 13.1, 23.2); `base` to `bolt` 0.3 mm at the closest, near (3.1, -0.3, 0.9); … [more: --detail N0110]
+note[N0604] print: `base` lies on its -x side (`print: -x`): 36 x 29 x 57.6 mm, 817.6 mm² on the bed; needs no support
+note[N0604] print: `arm` lies on its -y side (`print: -y`): 91 x 20 x 28 mm, 1283.6 mm² on the bed; needs no support; bridges `slot_b.side(+y)` 3 mm (within the 10 mm it spans)
+note[N0604] print: `pad` lies on its -z side as modelled: 22 x 22 x 12 mm, 312.1 mm² on the bed; needs no support
+note[N0604] print: `lever` lies on its -y side (`print: -y`): 116.6 x 26.7 x 22 mm, 1359.1 mm² on the bed; needs support under 3 faces (757.7 mm²): … [more: --detail N0604]
+note[N0602] material: `base` PETG 31.6 g solid, about 11.6 g printed, 3.8 m of filament; `arm` PETG 46.8 g solid, about 15.4 g printed, 5.05 m of filament; … [more: --detail N0602]
+note[N0703] balance: `lever` (47.762 g) turns about the y axis through (0, 0, 54.9): centre of mass (-44.2, 0, 55) at 44.2 mm from the axis, inertia 146894 … [more: --detail N0703]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { … [more: --detail N0103]
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 26 pairs of parts for overlap (1 overlap); 1 joint … [more: --detail N0100]
+note[N0590] accepted W0570 `lever` ("the 0.07 mm squeeze as the cam goes over its high point is the past-centre lock"): `lever` runs into `arm` from 0.14° … [more: --detail N0590]
+note[N0590] accepted W0751 `lever` ("the bolt slot takes a small support that pulls out of the open side"): `lever` lying on its -y side needs support under … [more: --detail N0590]
+note[N0590] accepted W0731 `lever.low` ("the bolt slot has to cross the barrel-nut bore; the nut bears on both cheeks"): `low` breaks into the wall of `bore` … [more: --detail N0590]
+
+problems
+error[E0904] lever.brim: a chamfer along a curved edge that ends where two rounded edges meet at a sharp corner is not built yet: the corner is at (-11.61, -11.00, 47.60), between soft.face and cam.side
+  --> design.weave:52:20
+   |  brim   = chamfer edges(cam.top, cam) 0.5
+   |                   ^^^^^^^^^^^^^^^^^^^
+   = fix: `soft` already rounded an edge that runs into this corner: make `cam` before `soft` and round these edges together with `soft`'s (one chamfer with both selections, or `chamfer outside <size>` for every outside edge), or chamfer these edges before `soft`
+   = kernel: chamfer, blend-terminate (not-built): soft.face (spline), cam.side (cylinder), edge 12 (circle); at (-11.609, -11, 47.6)
+warning[W0520] parts `arm` and `pad` overlap: 17.994 mm³ of both, within x 25.9..34.1, y -4.1..4.1, z 19..26.143
+  --> design.weave:44:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
+warning[W0755] lever: the sharp bottom edge of `lever` on the bed (`handle.top`) flares out about 0.2 mm in the first layer (elephant foot), and `arm` is 0.06 mm beside it at (1.3, -11, 39.1): the flare closes the gap there, so the fit binds (`handle.top` faces -y)
+  --> design.weave:48:6
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `arm` about 0.24 mm further off, or where it sits in a hole, open the hole by about 0.47 mm across
+summarised: the full digest is 12900 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 5 checks pass; first error[E0904] lever.brim; fix: `soft` already rounded an edge that runs into this corner: make `cam` before `soft` and round these edges together with `soft`'s (one chamfer with both selectio…; all of them, with fixes, under `problems` above
+built in 4322 ms, 9 parts, 1 error, 2 warnings (3 accepted); 5 checks pass
+note[N0590] accepted W0570 `lever` ("the 0.07 mm squeeze as the cam goes over its high point is the past-centre lock"): `lever` runs into `arm` from 0.14° … [more: --detail N0590]
+note[N0590] accepted W0751 `lever` ("the bolt slot takes a small support that pulls out of the open side"): `lever` lying on its -y side needs support under … [more: --detail N0590]
+note[N0590] accepted W0731 `lever.low` ("the bolt slot has to cross the barrel-nut bore; the nut bears on both cheeks"): `low` breaks into the wall of `bore` … [more: --detail N0590]
+=====
+built in 191 ms, 6 parts, 0 errors, 2 warnings; 3 checks pass
+problems: W0520 arm, W0591 (each with its fix under `problems` at the end)
+
+part base (PETG): 57.6 x 36 x 29 mm (x -43.6..14, y -18..18, z -3..26), 24,900 mm³, 25 faces, 1 hole or loop through
+  body    polygon 7 points h36 at … along -y                 +23,776.5 mm³  [x -43.6..14, y -18..18, z 0..22]
+--
+note[N0300] motion: `arm` hinge about +y through (-40, 0, 22), -4.1..4.1°: moves freely, hits nothing
+note[N0200] screws: M6 through `base.bolt` x1 first bite into `nut` 9 mm below the hole's face; DRIVER BLOCKED for 1 of 1: straight out of the hole, `table` is in the way 3.95 mm out
+note[N0202] bill of materials: make base (31.6 g PETG, 24.9 cm³), arm (46.8 g PETG, 36.8 cm³), pad (2.3 g TPU, 1.9 cm³); not made here (reference) bolt, nut, table
+note[N0111] sharp outside edges running into the rounds on `base`: 7 (4 along x [x -43.2..14, y 18, z 0] [x -43.2..14, y -18, z 0] [x -43.2..-10, y -2.9, z -3] [x -43.2..-10, y 2.9, z -3]; 1 along y [x -43.6, y -17.6..17.6, z 23.2]; 2 slanted [x -43.2..-40.9, y 18, z 23.6..25.9] [x -43.2..-40.9, y -
+note[N0111] sharp outside edges running into the rounds on `arm`: 2 (2 along y [x -44.1, y -13.6..14, z 23] [x -35.9, y -13.6..14, z 23])
+--
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 12 pairs of parts for overlap (1 overlap); 1 joint through its range of motion; walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, i
+
+problems
+warning[W0520] parts `arm` and `pad` overlap: 17.994 mm³ of both, within x 25.9..34.1, y -4.1..4.1, z 19..26.143
+  --> tilt.weave:42:6
+--
+end: 0 errors, 2 warnings; 3 checks pass; first warning[W0520] arm; fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); all of them, with fixes, under `problems` above

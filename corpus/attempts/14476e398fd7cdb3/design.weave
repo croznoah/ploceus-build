@@ -1,0 +1,33 @@
+design screwdriver_handle "Palm-swell screwdriver handle for 1/4 inch hex bits, with a magnet at the socket bottom"
+
+param length = 100 in 90..115 "Overall handle length"
+param palm_d = 34 in 30..38 "Widest diameter, in the palm"
+param waist_d = 22 in 20..25 "Finger waist diameter"
+param bit_af = 6.35 in 6.3..6.4 "1/4 inch hex across flats"
+param bit_play = 0.25 in 0.1..0.4 "Total play across the flats"
+param socket_depth = 13 in 10..16 "Bit engagement; a 25 mm bit stands out 12"
+param magnet_d = 6 in 5..6 "Magnet diameter"
+param magnet_h = 3 in 2..4 "Magnet thickness"
+param flute_deep = 1.4 in 0.8..2 "Flute depth at the grip"
+param flute_r = 5 in 4..7 "Flute cutter radius"
+
+let rp = palm_d/2
+let rw = waist_d/2
+let fo = flute_r - flute_deep
+
+// Used and printed nose-down: the bit goes in at z = 0
+part handle material PETG color "#d9622b" {
+  body = revolve(polygon([0, 0], [10, 0], spline([12.5, 8], [rw + 0.8, 20], [rw, 32], [rw + 2.6, 48], [rp - 0.6, 66], [rp, 76], [rp - 2.4, 90], [8, length]), [0, length]))
+  flute1 = cut sweep(circle(r: flute_r), along: path([rw + flute_r + 5, 0, 14], [rw + fo + 0.2, 0, 26], [rw + fo, 0, 34], [rw + 2.6 + fo, 0, 48], [rp - 0.6 + fo, 0, 66], [rp + flute_r + 3, 0, 84], smooth: true)) at {x: 0, y: 0, z: 0}
+  flute2 = cut sweep(circle(r: flute_r), along: path([rw + flute_r + 5, 0, 14], [rw + fo + 0.2, 0, 26], [rw + fo, 0, 34], [rw + 2.6 + fo, 0, 48], [rp - 0.6 + fo, 0, 66], [rp + flute_r + 3, 0, 84], smooth: true)) at {x: 0, y: 0, z: 0} spin 60
+  flute3 = cut sweep(circle(r: flute_r), along: path([rw + flute_r + 5, 0, 14], [rw + fo + 0.2, 0, 26], [rw + fo, 0, 34], [rw + 2.6 + fo, 0, 48], [rp - 0.6 + fo, 0, 66], [rp + flute_r + 3, 0, 84], smooth: true)) at {x: 0, y: 0, z: 0} spin 120
+  flute4 = cut sweep(circle(r: flute_r), along: path([rw + flute_r + 5, 0, 14], [rw + fo + 0.2, 0, 26], [rw + fo, 0, 34], [rw + 2.6 + fo, 0, 48], [rp - 0.6 + fo, 0, 66], [rp + flute_r + 3, 0, 84], smooth: true)) at {x: 0, y: 0, z: 0} spin 180
+  flute5 = cut sweep(circle(r: flute_r), along: path([rw + flute_r + 5, 0, 14], [rw + fo + 0.2, 0, 26], [rw + fo, 0, 34], [rw + 2.6 + fo, 0, 48], [rp - 0.6 + fo, 0, 66], [rp + flute_r + 3, 0, 84], smooth: true)) at {x: 0, y: 0, z: 0} spin 240
+  flute6 = cut sweep(circle(r: flute_r), along: path([rw + flute_r + 5, 0, 14], [rw + fo + 0.2, 0, 26], [rw + fo, 0, 34], [rw + 2.6 + fo, 0, 48], [rp - 0.6 + fo, 0, 66], [rp + flute_r + 3, 0, 84], smooth: true)) at {x: 0, y: 0, z: 0} spin 300
+  socket = cut hex(af: bit_af + bit_play, h: socket_depth) on body.bottom
+  magnet_seat = cut cylinder(d: magnet_d + 0.15, h: magnet_h + 0.1) on socket.floor
+  lead = chamfer edges(body.bottom, socket) 0.6
+}
+check single_solid(handle)
+check min_wall(handle) >= 1.6
+check height(handle.body) == length

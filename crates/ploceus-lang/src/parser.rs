@@ -3,7 +3,7 @@
 
 use crate::ast::*;
 use crate::diag::{Diag, Span, suggest};
-use crate::lexer::{Tok, Token, lex};
+use crate::lexer::{SAME_LINE, Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
 pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio", "continuity", "wrap", "between"];
@@ -11,7 +11,7 @@ const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part"
 /// Words after a load line's value: where it acts and which way.
 const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around", "cycles", "for", "in"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
-const UNBUILT: &[&str] = &["repeat", "joint"];
+const UNBUILT: &[&str] = &["joint"];
 /// Words that start a clause only in an `assembly` line: the joints beyond hinge and slide
 /// (`ball`, `screw … lead 1.5`, `gear pinion`, `belt pulley`, `cam camshaft`, `roller: 4`) and
 /// the mates (`mate lid.rim to base.rim`, `align pcb.mount to box.pilots`).
@@ -38,8 +38,9 @@ pub fn parse_at(src: &str, base: u32) -> (File, Vec<Diag>) {
             return (File { items: vec![] }, vec![d]);
         }
     };
-    let mut p = Parser { t: tokens, pos: 0, depth: 0, stmt_indent: 0, diags: vec![], in_assembly: false, part_name: String::new() };
-    let items = p.file();
+    let mut p = Parser { t: tokens, pos: 0, depth: 0, stmt_indent: 0, diags: vec![], in_assembly: false, part_name: String::new(), accepts: vec![] };
+    let mut items = p.file();
+    items.append(&mut p.accepts);
     (File { items }, p.diags)
 }
 
@@ -55,6 +56,8 @@ struct Parser {
     in_assembly: bool,
     /// The part whose features are being read (for fix lines that name it).
     part_name: String,
+    /// `accept` lines written inside parts: lines of the design, naming the part.
+    accepts: Vec<Item>,
 }
 
 type PResult<T> = Result<T, Diag>;
@@ -62,9 +65,19 @@ type PResult<T> = Result<T, Diag>;
 impl Parser {
     // ---- token access ----
 
+    /// Does the newline at `i` only carry the statement on to a deeper line? A deeper line that
+    /// can only be a new statement (`name = …`, `accept W0752 …`) starts one all the same.
+    fn carries_on(&self, i: usize, indent: usize) -> bool {
+        let starts = match (self.t.get(i + 1).map(|t| &t.tok), self.t.get(i + 2).map(|t| &t.tok)) {
+            (Some(Tok::Ident(_)), Some(Tok::Sym("="))) => true,
+            (Some(Tok::Ident(w)), Some(Tok::Ident(_))) => w == "accept",
+            _ => false,
+        };
+        self.depth > 0 || (indent != SAME_LINE && indent > self.stmt_indent && !starts)
+    }
     fn skip_continuations(&mut self) {
         while let Tok::Newline { indent } = self.t[self.pos].tok {
-            if self.depth > 0 || indent > self.stmt_indent {
+            if self.carries_on(self.pos, indent) {
                 self.pos += 1;
             } else {
                 break;
@@ -87,7 +100,7 @@ impl Parser {
         self.skip_continuations();
         let mut i = self.pos + 1;
         while let Tok::Newline { indent } = self.t[i].tok {
-            if self.depth > 0 || indent > self.stmt_indent {
+            if self.carries_on(i, indent) {
                 i += 1;
             } else {
                 break;
@@ -149,7 +162,9 @@ impl Parser {
     /// Consume line terminators at statement level and set the next statement's indent.
     fn skip_newlines(&mut self) {
         while let Tok::Newline { indent } = self.t[self.pos].tok {
-            self.stmt_indent = indent;
+            if indent != SAME_LINE {
+                self.stmt_indent = indent;
+            }
             self.pos += 1;
         }
     }
@@ -176,7 +191,7 @@ impl Parser {
         loop {
             match self.t[self.pos].tok {
                 Tok::Eof => break,
-                Tok::Newline { indent } if nest == 0 && indent <= self.stmt_indent => break,
+                Tok::Newline { indent } if nest == 0 && !self.carries_on(self.pos, indent) => break,
                 Tok::Sym("(" | "[" | "{") => {
                     nest += 1;
                     self.pos += 1;
@@ -475,6 +490,7 @@ impl Parser {
         self.expect_sym("{", "to start the features")?;
         let outer = self.stmt_indent;
         let mut features = Vec::new();
+        let mut accepts: Vec<Item> = Vec::new();
         loop {
             self.skip_newlines();
             match &self.t[self.pos].tok {
@@ -488,6 +504,17 @@ impl Parser {
                 }
                 _ => {}
             }
+            if !self.part_name.is_empty() && self.is_word("accept") && matches!(self.peek2(), Tok::Ident(_)) {
+                let start = self.bump().span;
+                match self.accept_rest(start).and_then(|it| self.end_statement("this `accept` line").map(|()| it)) {
+                    Ok(it) => accepts.push(it),
+                    Err(d) => {
+                        self.diags.push(d);
+                        self.recover();
+                    }
+                }
+                continue;
+            }
             match self.feature() {
                 Ok(f) => features.push(f),
                 Err(d) => {
@@ -497,27 +524,30 @@ impl Parser {
             }
         }
         self.stmt_indent = outer;
+        // `accept W0600 label "why"` in `part box`: the warning at `box.label`.
+        for it in &mut accepts {
+            let Item::Accept { code, path, .. } = it else { continue };
+            let part = &self.part_name;
+            match path {
+                None => *path = Some(Ident { name: part.clone(), span: code.span }),
+                Some(p) => {
+                    let first = p.name.split(['.', '(', '[']).next().unwrap_or("");
+                    if features.iter().any(|f: &Feature| f.name.name == first) {
+                        p.name = format!("{part}.{}", p.name);
+                    }
+                }
+            }
+        }
+        self.accepts.append(&mut accepts);
         Ok(features)
     }
 
     fn feature(&mut self) -> PResult<Feature> {
         let name = self.ident("a feature name (`name = …`)")?;
         if name.name == "accept" && matches!(self.peek(), Tok::Ident(_)) {
-            // `accept` inside a part: it is a line of the design, naming the part.
-            let line = match self.accept_rest(name.span) {
-                Ok(Item::Accept { code, path, reason, .. }) => {
-                    let at = match (path, self.part_name.as_str()) {
-                        (Some(p), "") => format!(" {}", p.name),
-                        (Some(p), part) => format!(" {part}.{}", p.name),
-                        (None, "") => String::new(),
-                        (None, part) => format!(" {part}"),
-                    };
-                    format!("accept {}{at} \"{reason}\"", code.name)
-                }
-                _ => "accept W0752 platform.track \"why\"".to_string(),
-            };
-            return Err(Diag::error("E0101", "an `accept` line goes outside the part, at the top level of the design", name.span)
-                .fix(format!("move it below the part's closing `}}`, naming the part: `{line}`")));
+            // In a component (built where it is used, under other names) it names no part.
+            return Err(Diag::error("E0101", "an `accept` line in a component names no part", name.span)
+                .fix("move it to the top level of the design, naming the part the component is used in: `accept W0752 platform.track \"why\"`"));
         }
         if !self.is_sym("=") {
             let d = self.unexpected("`=` after the feature name");
@@ -661,16 +691,12 @@ impl Parser {
         while let Tok::Ident(w) = self.peek().clone() {
             if !self.is_clause_word(&w) {
                 let span = self.span();
-                // A new feature indented deeper than the line before reads as more of that line.
-                let starts_line = self.pos > 0 && matches!(self.t[self.pos - 1].tok, Tok::Newline { .. });
-                if starts_line && matches!(self.t.get(self.pos + 1).map(|t| &t.tok), Some(Tok::Sym("="))) {
-                    return Err(Diag::error("E0106", format!("`{w} = …` is indented deeper than the line above, so it is read as more of that line"), span)
-                        .fix("a line indented deeper continues the one above; start each feature at the same indent as the feature before it"));
-                }
                 let mut d = Diag::error("E0106", format!("`{w}` is not a clause"), span);
                 // Sizes go inside the shape's parentheses, not after it.
                 const SIZES: &[&str] = &["depth", "h", "height", "d", "r", "w", "t", "thickness", "width", "length"];
-                d = if SIZES.contains(&w.as_str()) {
+                d = if w == "around" {
+                    d.fix("copies turned about an axis are written `repeat 6 around z` (6 in all, about the part's z axis); on a round face, `on hub.side at around(6)`")
+                } else if SIZES.contains(&w.as_str()) {
                     d.fix(format!("sizes go inside the shape's parentheses: `cut box(20, 10, {w}: 5) on …`, `hole(d: 3, depth: 6)`"))
                 } else { match suggest(&w, CLAUSE_WORDS.iter().copied()) {
                     Some(s) => d.fix(format!("did you mean `{s}`?")),
@@ -697,7 +723,8 @@ impl Parser {
                 let first = self.expr()?;
                 // `at {x: -12}, {x: 12}` is the same list as `at [{x: -12}, {x: 12}]`.
                 // `between base.top and wall.side(-y)`: the two faces of a corner.
-                if kw.name == "between" && matches!(self.peek(), Tok::Ident(w) if w == "and") {
+                // `repeat 6 around z`: how many in all, and the axis they turn about.
+                if (kw.name == "between" && self.is_word("and")) || (kw.name == "repeat" && self.is_word("around")) {
                     self.bump();
                     let second = self.expr()?;
                     let span = first.span.to(second.span);

@@ -1,0 +1,23 @@
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0106 around (each with its fix under `problems` at the end)
+
+problems
+error[E0106] `around` is not a clause
+  --> design.weave:21:235
+   |  flutes = cut sweep(circle(r: flute_r), along: path([rw + flute_r + 5, 0, 14], [rw + fo + 0.2, 0, 26], [rw + fo, 0, 34], [rw + 2.6 + fo, 0, 48], [rp - 0.6 + fo, 0, 66], [rp + flute_r + 3, 0, 84], smooth: true)) at {x: 0, y: 0, z: 0} around z count 6
+   |                                                                                                                                                                                                                                          ^^^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+end: 1 error, 0 warnings; first error[E0106] around; fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, …; all of them, with fixes, under `problems` above
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0106 around (each with its fix under `problems` at the end)
+
+problems
+error[E0106] `around` is not a clause
+  --> design.weave:21:235
+   |  flutes = cut sweep(circle(r: flute_r), along: path([rw + flute_r + 5, 0, 14], [rw + fo + 0.2, 0, 26], [rw + fo, 0, 34], [rw + 2.6 + fo, 0, 48], [rp - 0.6 + fo, 0, 66], [rp + flute_r + 3, 0, 84], smooth: true)) at {x: 0, y: 0, z: 0} around z count 6
+   |                                                                                                                                                                                                                                          ^^^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+end: 1 error, 0 warnings; first error[E0106] around; fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, …; all of them, with fixes, under `problems` above
+nothing to render

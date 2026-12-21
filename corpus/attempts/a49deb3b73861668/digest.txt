@@ -1,0 +1,50 @@
+/docs/ploceus-errors/SKILL.md:26:- Clear warnings without removing anything the request asked for. When a warning cannot be cleared without breaking a requirement (a requested slot whose roof bridges too far), keep it and say why on its own line: `ac
+hose_manifold: Under-shelf aquarium manifold: one 16 mm ID hose into three 8 mm ID hoses, 60 degree outlets
+built in 1437 ms, 1 part, 2 errors, 1 warning; 1 of 3 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0532 manifold.sump, E0520 manifold.nose, W0751 manifold (each with its fix under `problems` at the end)
+untested: nothing is modelled in `manifold.main` 108 x 12 x 12 mm, `manifold.branch` 20.3 x 28.3 x 5 mm x3, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part manifold (PETG): 123.127 x 63.426 x 24 mm (x -26..97.127, y -29..34.426, z 0..24), 41,003.2 mm³, 172 faces, 5 holes or loops through
+  body     polygon 4 points h90 at … along +x                 +39,352.6 mm³  [x 0..90, y -10..10, z 0..24]
+  arms     polygon 4 points h17 along … x3                     +4,193.1 mm³  [x 21.27..89.13, y 7.61..17.97, z 3.5..24]
+  tab_a    slot 38x18 at … spin 90                             +1,529.6 mm³  [x 4.5..22.5, y 10..29, z 19..24]
+  tab_b    slot 38x18 at … spin 90                             +1,536.2 mm³  [x 71..89, y -29..-10, z 19..24]
+  inlet    revolve polygon 13 points at … along -x             +5,652.1 mm³  [x -26..0, y -8.9..8.9, z 1.1..18.9]
+  outlets  revolve polygon 13 points along … x3                +3,496.7 mm³  [x 28.04..97.13, y 12.72..34.43, z 5.3..14.7]
+  main     polygon 6 points h108 at … along -x                  −12,394 mm³  [x -26..82, y -6..6, z 4..16]
+  branch   polygon 6 points h37.5 along … x3                   −1,866.7 mm³  [x 23.58..95.92, y 5.46..33.73, z 7.5..12.5]
+  screw_a  hole d4.5 csk d9 on tab_a.bottom at … through, screw heads on the -z side, screws pointing +z        −127.2 mm³  [x 9..18, y 15.5..24.5, z 19..24]
+  screw_b  hole d4.5 csk d9 on tab_b.bottom at … through, screw heads on the -z side, screws pointing +z        −127.2 mm³  [x 75.5..84.5, y -24.5..-15.5, z 19..24]
+  flare    loft polygon 6 points to polygon 6 points (ruled) h10 along … x3          −272 mm³  [x 21.61..83.67, y 4.14..12.51, z 5.86..14.35]
+  sump     fillet                                            FAILED (see problems)
+  nose     chamfer                                           FAILED (see problems)
+  root_a   fillet 2 on 1 edge                                     +14.6 mm³
+  root_b   fillet 2 on 1 edge                                     +15.5 mm³
+
+checks
+  pass  single_solid(manifold)  [C0101]
+  FAIL  min_wall(manifold) >= 1.2  (min_wall(manifold) is 1.168 mm, between `outlets.side(2)[2]` and `branch.side(4)[2]` near (57.3, 17.5, 6.9))  [C0201]
+  pass  fits_bed(manifold)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+note[N0111] sharp outside edges running into the rounds on `manifold`: 3 (3 along y [x 4.5, y 12..20, z 19] [x 89, y -20..-12, z 19] [x 71, y -20..-12, z 19])
+note[N0101] hollows with nothing modelled in them: `manifold.main` 108 x 12 x 12 mm, `manifold.branch` 20.3 x 28.3 x 5 mm x3. If one holds something (a card, a phone, a pen, a board), compare its real size with these, or add it as a `reference` part there so the build checks the fit
+note[N0604] print: `manifold` lies on its +z side (`print: +z`): 123.1 x 63.4 x 24 mm, 2592.6 mm² on the bed; needs support under 37 faces (846 mm²): `inlet.side(2)` overhangs at 89 deg from upright (45 prints), 103.8 mm² at [x -8..0, y -5.8..6.4, z 14.8..18]; `inlet.side(5)` overhangs at 80 deg from upright (45 prints), 68.8 mm² at [x -14..-8.6, y -6..6, z 15.5..18.9]; `inlet.side(8)` overhangs at 80 deg from upright (45 prints), 68.8 mm² at [x -20..-14.6, y -6..6, z 15.5..18.9]; and 34 more; bridges `main.side(4)` 5 mm, `branch.side(4)[1]` 2.1 mm, `branch.side(4)[2]` 2.1 mm (within the 10 mm it spans)
+note[N0602] material: `manifold` PETG 52.1 g solid, about 25.6 g printed, 8.39 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+problems
+error[E0532] manifold.sump: `main.floor.edges` matches no sharp edges of the part
+  --> design.weave:51:19
+   |  sump   = fillet main.floor.edges 2
+   |                  ^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+error[E0520] manifold.nose: a chamfer of 1.2 mm does not fit on the edge between body.side(4) and body.top: body.side(4) is only 1 mm wide there
+  --> design.weave:52:3
+   |  nose   = chamfer body.top.edges 1.2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `nose   = chamfer body.top.edges 0.6` (tried: it builds): the largest of 0.95, 0.9, 0.6, 0.35 that does. Or: the largest chamfer that fits there is just under 1 mm
+   = kernel: chamfer, blend-size (face-too-narrow): body.side(4) (plane), body.top (plane), edge 2 (line); size 1.2; width 1; largest 1
+warning[W0751] manifold: `manifold` lying on its +z side needs support under 846 mm²: `inlet.side(2)` overhangs at 89 deg from upright (45 prints), 103.8 mm² at [x -8..0, y -5.8..6.4, z 14.8..18]; `inlet.side(5)` overhangs at 80 deg from upright (45 prints), 68.8 mm² at [x -14..-8.6, y -6..6, z 15.5..18.9]; `inlet.side(8)` overhangs at 80 deg from upright (45 prints), 68.8 mm² at [x -20..-14.6, y -6..6, z 15.5..18.9]
+  --> design.weave:39:6
+   |  part manifold material PETG print: flipped color "#3f7f93" {
+   |       ^^^^^^^^
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+end: 2 errors, 1 warning; 1 of 3 checks FAILED; first error[E0532] manifold.sump; fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet; all of them, with fixes, under `problems` above

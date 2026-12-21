@@ -152,7 +152,7 @@ fn nums(v: &Value, s: Span) -> R<Vec<f64>> {
 fn point_list(a: &mut Args) -> Vec<(Value, Span)> {
     let items: Vec<(Value, Span)> = a.pos.drain(..).flatten().collect();
     match items.as_slice() {
-        [(Value::List(xs), sp)] if xs.iter().all(|x| matches!(x, Value::List(_))) => xs.iter().map(|x| (x.clone(), *sp)).collect(),
+        [(Value::List(xs), sp)] if xs.iter().all(|x| matches!(x, Value::List(_) | Value::Record(_))) => xs.iter().map(|x| (x.clone(), *sp)).collect(),
         _ => items,
     }
 }

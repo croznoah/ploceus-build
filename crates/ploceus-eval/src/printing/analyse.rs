@@ -97,6 +97,8 @@ pub struct Prepared {
     round: Vec<Option<(Vec3, Vec3, f64)>>,
     /// Each B-rep face's exact surface, where its normal is worked out exactly.
     exact: Vec<Option<Exact>>,
+    /// Which B-rep faces are flat.
+    flat: Vec<bool>,
 }
 
 /// A curved surface whose normal at a point is known exactly (the mesh's flat triangles lean
@@ -156,6 +158,7 @@ impl Prepared {
                 }
             }
         }
+        let flat = (0..body.faces.len()).map(|i| matches!(body.surface_of(ploceus_kernel::FaceId(i as u32)), Surface::Plane { .. })).collect();
         let names = body.faces.iter().map(|f| f.tag.to_string()).collect();
         let round = (0..body.faces.len())
             .map(|i| match body.surface_of(ploceus_kernel::FaceId(i as u32)) {
@@ -171,7 +174,7 @@ impl Prepared {
                 _ => None,
             })
             .collect();
-        Prepared { mesh, across, nbrs, vtris, names, round, exact }
+        Prepared { mesh, across, nbrs, vtris, names, round, exact, flat }
     }
 
     fn name(&self, tri: usize) -> &str {
@@ -246,8 +249,8 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
             continue;
         }
         // Level regions are flat faces; a round face's lowest strip is part of its curve.
-        let round = p.exact.get(m.tri_face[i].ix()).is_some_and(|e| e.is_some());
-        kind[i] = if level(n) && !round { 3 } else { 2 };
+        let flat = p.flat.get(m.tri_face[i].ix()).copied().unwrap_or(true);
+        kind[i] = if level(n) && flat { 3 } else { 2 };
     }
     // What the first layer holds on by: every downward face's part within it, seen from below
     // (each triangle clipped at the first layer's height, so it does not hang on how the
@@ -270,6 +273,8 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         }
         (lo, hi)
     };
+    // A ledge a line or two wide prints out over the edge.
+    let two_lines = (2.0 * s.nozzle).max(0.5) + 1e-6;
     // Level undersides: regions of touching level triangles at one height.
     let mut seen = vec![false; n_tri];
     let mut on_region = vec![false; m.positions.len()];
@@ -361,8 +366,7 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
                 }
             }
             _ => {
-                // A ledge a line or two wide prints out over the edge.
-                if r > s.nozzle.max(0.5) {
+                if r > two_lines {
                     a.support += ar;
                     let wall = walls.iter().filter(|w| !w.0.is_empty()).max_by(|x, y| x.1.total_cmp(y.1).then_with(|| y.0.cmp(x.0))).map(|w| w.0.to_string());
                     a.issues.push(Issue { face, kind: Kind::Ledge { reach: r1(r) }, area: ar, lo: blo, hi: bhi, height, wall });
@@ -383,6 +387,24 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
     for (f, tris) in faces {
         let ar: f64 = tris.iter().map(|&i| area[i]).sum();
         if ar < 0.5 {
+            continue;
+        }
+        // Sticking out no more than a line or two from a wall all along it (raised lettering).
+        let walls: Vec<(Vec3, Vec3)> = tris
+            .iter()
+            .flat_map(|&i| (0..3).map(move |e| (i, e)))
+            .filter_map(|(i, e)| {
+                let (a, b, j) = (q[m.triangles[i][e] as usize], q[m.triangles[i][(e + 1) % 3] as usize], p.across[i][e]);
+                if j == NONE || m.tri_face[j as usize] == m.tri_face[i] || normal[j as usize].z.abs() > 0.5 {
+                    return None;
+                }
+                // The wall runs on down from the edge, across it (not up, as a fin's own sides do).
+                let along = (b - a).try_normalized()?;
+                let c = m.triangles[j as usize].iter().fold(Vec3::ZERO, |s, &v| s + q[v as usize]) / 3.0 - a;
+                ((c - along * c.dot(along)).z < 0.0).then_some((a, b))
+            })
+            .collect();
+        if !walls.is_empty() && tris.iter().flat_map(|&i| m.triangles[i]).all(|v| walls.iter().any(|&(a, b)| seg_dist(q[v as usize], a, b) <= two_lines)) {
             continue;
         }
         let (blo, bhi) = model_box(&tris);
@@ -422,6 +444,14 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         let tris: Vec<usize> = p.vtris[v].iter().map(|&i| i as usize).collect();
         let nz: f64 = tris.iter().map(|&i| normal[i].z * area[i]).sum();
         if nz >= 0.0 {
+            continue;
+        }
+        // Beside a wall that goes on down (the foot of a raised letter): it grows from the wall.
+        let beside = |w: usize| {
+            let d = q[w] - q[v];
+            d.x.hypot(d.y) <= two_lines && d.z.abs() <= first_layer - bed && p.nbrs[w].iter().any(|&u| q[u as usize].z < q[v].z - (first_layer - bed))
+        };
+        if (0..q.len()).any(beside) {
             continue;
         }
         let i = *tris.iter().max_by(|x, y| area[**x].total_cmp(&area[**y])).unwrap();

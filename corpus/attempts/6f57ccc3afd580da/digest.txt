@@ -1,0 +1,85 @@
+ploceus-shapes/SKILL.md:3:description: Every Ploceus shape (box, plate, rounded_box, cylinder, cone, sphere, dome, gear, tube, slot, hole, pocket, text), its arguments, screw holes (clearance, tap, countersunk, counterbore), and the face names each shape gets. Load before using a shape you have not 
+ploceus-shapes/SKILL.md:22:| `hole(d: , depth: )` | for `cut`; or a screw size instead of `d` (below). Heads: `csk: <d>` (90° countersink) or `cbore: <d>, cbore_depth: <depth>` | `opening`, `floor`, round `bore`; with a head also round `countersink`, or `seat` and round `counterbore` |
+ploceus-shapes/SKILL.md:48:Write the screw size and the fit instead of `d`: `hole(M3 clearance)`, `hole(M3 tap, depth: 6)`, `hole(M3 tap printed, depth: 6)` (tap hole opened 0.1 mm for 3D printing), `hole(M3 countersunk)` (flat-head screws, 90°), `hole(M3 counterbore)` (socket-head screws).
+ploceus-shapes/SKILL.md:55:| counterbore d x depth | 4.4x2.2 | 5.5x2.8 | 6.5x3.3 | 8x4.4 | 9.5x5.4 | 11x6.4 | 14x8.6 | 17.5x10.7 |
+ploceus-shapes/SKILL.md:57:Own sizes: `hole(d: 3.4, csk: 7)` or `hole(d: 3.4, cbore: 6, cbore_depth: 3)`. A countersink or counterbore is cut on the face the hole is placed on.
+ploceus-assembly/SKILL.md:3:description: Assemblies in Ploceus - parts that move (`assembly { lid hinge -x at {y: 20, z: 33} range [0, 110] }`, drawers that slide), checked for collisions over their whole motion and drawn moved with `pose`; cavities shaped like another part (`cut fit(meter, 0.3)`); 
+ploceus-assembly/SKILL.md:235:hardware M3x12 countersunk x4 at lid.screws "into the posts"
+ploceus-assembly/SKILL.md:242:- for screws: the length from under the head (a countersunk screw's length counts from the face) against the material along the path: too long for a blind hole (W0581), too little thread in the part it holds (W0582: want about twice the diameter in plastic);
+./ploceus-assembly/SKILL.md:30:- To see it moved, build with `pose: "lid=90"` (several: `"lid=90,drawer=60"`).
+./ploceus-assembly/SKILL.md:108:A slider-crank closes on a slide: `slider slide +y range [-20, 20]` and `rod hinge +z at {…} on slider`. `on` a part that stands still (or no `on`) pins it to the frame. Measure it moved: `check top(deck, pose: "crank=max") >= 7
+./ploceus-assembly/SKILL.md:27:- The digest says `motion: … moves freely, hits nothing`, or warns W0570 with the part it hits, from which angle or distance, and where. Fix by making room (clearance, a rounded or chamfered edge where it swings past, t
+./ploceus-assembly/SKILL.md:28:- A catch it passes near its closed position (a hook over a ridge) is a snap: the digest says `snaps past … passes through 0.6 mm of it`, and that much has to bend. For a joint, contact counts as a snap when it is free 
+./ploceus-components/SKILL.md:3:description: Components in Ploceus - your own reusable shapes with parameters (`component standoff(h, d: 7) { … }`, then `add standoff(h: 8) on floor at holes`), part families, and component libraries brought in with `
+./ploceus-components/SKILL.md:11:component standoff(h, d: 7) {             // h must be given; d defaults to 7
+./ploceus-files/SKILL.md:71:- **`params.weave` holds only what two or more files share:** the board's size that the box and the lid both follow, the fit clearance, a shared component such as a standard plug. A part's own sizes (its rounding, vent pit
+./ploceus-outlines/SKILL.md:16:- Coordinates can be expressions: `[cos(30) * 20, sin(30) * 20]` (trig functions take degrees; also `tan`, `sqrt`, `abs`, `min`, `max`).
+./ploceus-params/SKILL.md:66:- Functions: `min(a, b)`, `max(a, b)`, `abs(x)`, `sqrt(x)`, `sin(x)`, `cos(x)`, `tan(x)`, `pi`.
+geneva_drive: Hand-cranked Geneva drive desk toy: one crank turn moves the four-slot star a quarter turn
+built in 168 ms, 3 parts, 1 error, 3 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0321 base.plate, W0511 base.star_boss, W0511 base.pointer, W0546 crank.relief (each with its fix under `problems` at the end)
+
+part base (PETG): 123.427 x 20 x 19.4 mm (x -10..113.427, y -10..10, z 0..19.4), 7,485.6 mm³, 15 faces, 3 SEPARATE SOLIDS (not joined)
+  plate        rounded_plate(base_l, 2 * disc_r + 2 * edge, h: base_h, r: 30)  FAILED (see problems)
+  crank_boss   cylinder d20 h7 at …                                +2,199.1 mm³  [x -10..10, y -10..10, z 0..7]
+  star_boss    cylinder d20 h12 at …                               +3,769.9 mm³  [x 50..70, y -10..10, z 0..12]
+  crank_axle   cylinder d10 h19.4 at …                               +973.9 mm³  [x -5..5, y -5..5, z 7..19.4]
+  star_axle    cylinder d10 h18.4 at …                               +502.7 mm³  [x 55..65, y -5..5, z 12..18.4]
+  crank_pilot  hole d2.5 (M3 tap)                                skipped: uses `plate`, which failed
+  star_pilot   hole d2.5 (M3 tap)                                skipped: uses `plate`, which failed
+  pointer      polygon 3 points h1 at …                                 +40 mm³  [x 105.43..113.43, y -5..5, z 6..7]
+  soft         chamfer                                           skipped: uses `plate`, which failed
+
+part crank (PETG): 96.853 x 96.853 x 37 mm (x -48.427..48.427, y -48.427..48.427, z 7..44), 54,352.1 mm³, 16 faces, 1 hole or loop through
+  disc        cylinder d96.853 h4 at …                   +29,469.8 mm³  [x -48.43..48.43, y -48.43..48.43, z 7..11]
+  lock        cylinder d66.853 h8 at …                   +28,081.8 mm³  [x -33.43..33.43, y -33.43..33.43, z 11..19]
+  relief      cylinder d86.453 h9 at …                    −4,290.9 mm³  [x -23.74..-16.77, y -23.53..23.53, z 11..19]
+  pin         cylinder d6 h8 at …                           +226.2 mm³  [x -45.43..-39.43, y -3..3, z 11..19]
+  collar      cylinder d13 h0.6 at …                         +79.6 mm³  [x 16.43..29.43, y -6.5..6.5, z 19..19.6]
+  post        cylinder d10 h25 at …                       +1,916.4 mm³  [x 17.93..27.93, y -5..5, z 19.6..44]
+  axle_hole   hole d10.6 on disc.bottom at … through        −1,059 mm³  [x -5.3..5.3, y -5.3..5.3, z 7..19]
+  post_pilot  hole d2.5 (M3 tap) on post.top                 −68.7 mm³  [x 21.68..24.18, y -1.25..1.25, z 30..44]
+  pin_lead    chamfer 0.6 on 1 edge                           −3.2 mm³
+
+part star (PETG): 71.042 x 71.042 x 6 mm (x 24.479..95.521, y -35.521..35.521, z 12..18), 20,114 mm³, 15 faces, 1 hole or loop through
+  body       cylinder d84.853 h6 at …                   +33,929.5 mm³  [x 17.57..102.43, y -42.43..42.43, z 12..18]
+  dwell      cylinder d67.453 h8 x4                     −12,295.6 mm³  [x 24.48..95.52, y -35.52..35.52, z 12..18]
+  slot_a     box 84.853x6.6x8 at … spin 45                 −990.4 mm³  [x 69.95..92.24, y 9.95..32.24, z 12..18]
+  axle_hole  hole d10.6 on body.bottom at … through        −529.5 mm³  [x 54.7..65.3, y -5.3..5.3, z 12..18]
+note[N0102] stands on the table (z 0) on: `base.crank_boss` within x -10..10, y -10..10; `base.star_boss` within x 50..70, y -10..10
+note[N0202] bill of materials: make base (9.5 g PETG, 7.5 cm³), crank (69 g PETG, 54.4 cm³), star (25.5 g PETG, 20.1 cm³)
+note[N0110] gaps between parts: `base` touches `crank` over x -10..10, y -10..10, z 7; `base` touches `star` over x 50..70, y -10..10, z 12; `crank` to `star` 0.29 mm at the closest, near (25.2, 22.2, 13.7)
+note[N0610] print: `base` (40 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `base` lies on its -z side as modelled: 123.4 x 20 x 19.4 mm, 624.3 mm² on the bed; needs support under 1 face (40 mm²): `pointer.bottom` starts in mid-air: nothing under it and no wall to grow from, 40 mm² at [x 105.4..113.4, y -5..5, z 6]
+note[N0604] print: `crank` lies on its -z side as modelled: 96.9 x 96.8 x 37 mm, 7270.4 mm² on the bed; needs no support
+note[N0604] print: `star` lies on its -z side as modelled: 71 x 71 x 6 mm, 3358.7 mm² on the bed; needs no support
+note[N0602] material: `base` PETG 9.5 g solid, about 4.3 g printed, 1.42 m of filament; `crank` PETG 69 g solid, about 27.1 g printed, 8.88 m of filament; `star` PETG 25.5 g solid, about 11.7 g printed, 3.83 m of filament; in all PETG 43.2 g, 14.13 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 3 pairs of parts for overlap (0 overlap); walls at least … [more: --detail N0100]
+
+problems
+error[E0321] base.plate: `rounded_plate` has no argument `h`
+  --> design.weave:37:52
+   |  plate = rounded_plate(base_l, 2*disc_r + 2*edge, h: base_h, r: 30) at {x: base_x, y: 0, z: 0}
+   |                                                   ^
+   = fix: did you mean `w:` (tried: it clears this; then E0101 refuses expected a value, found `, so fix that next)?
+   = downstream: skipped `base.crank_pilot`, `base.star_pilot`, `base.soft`; everything else was built, so fixing this line is the whole fix for them
+warning[W0511] base.star_boss: `star_boss` is not connected to the rest of the part
+  --> design.weave:39:3
+   |  star_boss = add cylinder(d: 20, h: star_z) at {x: centres, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: place it on a face of the part (`on …`), or check its position
+warning[W0511] base.pointer: `pointer` is not connected to the rest of the part
+  --> design.weave:44:3
+   |  pointer = add polygon([-4, 0], [4, -5], [4, 5], h: 1) at {x: centres + star_r + 7, y: 0, z: base_h}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: place it on a face of the part (`on …`), or check its position
+warning[W0546] crank.relief: `crank.relief` (7 x 47.1 x 8 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.weave:51:3
+   |  relief = cut cylinder(r: star_r + 0.8, h: lock_top - deck_z + 1) at {x: -centres, y: 0, z: deck_z}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check what it must take: `check width(crank.relief) >= 6.9` (tried: it builds), `check depth(crank.relief) >= 47` (tried: it builds), `check volume(crank.relief) >= 4.2 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
+summarised: the full digest is 8121 characters, over the budget of 8000; shortened: long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; first error[E0321] base.plate; fix: did you mean `w:` (tried: it clears this; then E0101 refuses expected a value, found `, so fix that next)?; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 41 ms)

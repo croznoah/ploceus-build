@@ -1,0 +1,58 @@
+design screwdriver_handle "Palm-swell screwdriver handle for 1/4 inch hex bits, with a magnet at the socket bottom"
+
+param length = 115 in 105..130 "Overall handle length"
+param palm_d = 34 in 30..38 "Widest diameter, in the palm"
+param waist_d = 22 in 20..25 "Finger waist diameter"
+param bit_af = 6.35 in 6.3..6.4 "1/4 inch hex across flats"
+param bit_play = 0.25 in 0.1..0.4 "Total play across the flats"
+param socket_depth = 13 in 10..16 "Bit engagement; a 25 mm bit stands out 12"
+param magnet_d = 6 in 5..6 "Magnet diameter"
+param magnet_h = 3 in 2..4 "Magnet thickness"
+param flute_deep = 1.4 in 0.8..2 "Flute depth at the grip"
+param flute_r = 5 in 4..7 "Flute cutter radius"
+
+param hang_d = 6 in 4..7 "Hanging hole diameter"
+param flat_deep = 1.2 in 1..1.6 "Depth of the label flat at the widest point"
+param text_size = 5.5 in 5..6 "Label letter height"
+param text_h = 0.6 in 0.4..0.8 "How far the letters stand up"
+
+let more = length - 100
+let palm_z = 76 + more
+let rp = palm_d/2
+let rw = waist_d/2
+let fo = flute_r - flute_deep
+
+// Used and printed nose-down: the bit goes in at z = 0
+part handle material PETG color "#d9622b" {
+  body = revolve(polygon([0, 0], [10, 0], spline([12.5, 8], [rw + 0.8, 20], [rw, 32], [rw + 2.6, 48 + 0.4*more], [rp - 0.6, 66 + 0.85*more], [rp, palm_z], [rp - 2, length - 11], [rp - 6, length - 3.5]), [5, length], [0, length]))
+  flute1 = cut sweep(circle(r: flute_r), along: path([rw + flute_r + 5, 0, 14], [rw + fo + 0.2, 0, 26], [rw + fo, 0, 34], [rw + 2.6 + fo, 0, 48 + 0.4*more], [rp - 0.6 + fo, 0, 66 + 0.85*more], [rp + flute_r + 3, 0, 84 + 0.85*more], smooth: true)) at {x: 0, y: 0, z: 0}
+  flute2 = cut sweep(circle(r: flute_r), along: path([rw + flute_r + 5, 0, 14], [rw + fo + 0.2, 0, 26], [rw + fo, 0, 34], [rw + 2.6 + fo, 0, 48 + 0.4*more], [rp - 0.6 + fo, 0, 66 + 0.85*more], [rp + flute_r + 3, 0, 84 + 0.85*more], smooth: true)) at {x: 0, y: 0, z: 0} spin 60
+  flute3 = cut sweep(circle(r: flute_r), along: path([rw + flute_r + 5, 0, 14], [rw + fo + 0.2, 0, 26], [rw + fo, 0, 34], [rw + 2.6 + fo, 0, 48 + 0.4*more], [rp - 0.6 + fo, 0, 66 + 0.85*more], [rp + flute_r + 3, 0, 84 + 0.85*more], smooth: true)) at {x: 0, y: 0, z: 0} spin 120
+  flute4 = cut sweep(circle(r: flute_r), along: path([rw + flute_r + 5, 0, 14], [rw + fo + 0.2, 0, 26], [rw + fo, 0, 34], [rw + 2.6 + fo, 0, 48 + 0.4*more], [rp - 0.6 + fo, 0, 66 + 0.85*more], [rp + flute_r + 3, 0, 84 + 0.85*more], smooth: true)) at {x: 0, y: 0, z: 0} spin 180
+  flute5 = cut sweep(circle(r: flute_r), along: path([rw + flute_r + 5, 0, 14], [rw + fo + 0.2, 0, 26], [rw + fo, 0, 34], [rw + 2.6 + fo, 0, 48 + 0.4*more], [rp - 0.6 + fo, 0, 66 + 0.85*more], [rp + flute_r + 3, 0, 84 + 0.85*more], smooth: true)) at {x: 0, y: 0, z: 0} spin 240
+  flute6 = cut sweep(circle(r: flute_r), along: path([rw + flute_r + 5, 0, 14], [rw + fo + 0.2, 0, 26], [rw + fo, 0, 34], [rw + 2.6 + fo, 0, 48 + 0.4*more], [rp - 0.6 + fo, 0, 66 + 0.85*more], [rp + flute_r + 3, 0, 84 + 0.85*more], smooth: true)) at {x: 0, y: 0, z: 0} spin 300
+  socket = cut hex(af: bit_af + bit_play, h: socket_depth) on body.bottom
+  magnet_seat = cut cylinder(d: magnet_d + 0.15, h: magnet_h + 0.1) on socket.floor
+  crown = fillet body.top.edges 4
+  hang = cut cylinder(d: hang_d, h: palm_d + 10) at {x: -(rp + 5), y: 0, z: length - 11} along +x
+  hang_soft = fillet edges(body, hang) 1
+  flat = cut box(x: 20, y: 10, z: 50) at {x: 0, y: -(rp - flat_deep) - 5, z: palm_z - 35}
+  label = add text("BITS", size: text_size, h: text_h, bold: true, spacing: 0.5) on flat.side(+y) at {x: 0, z: palm_z - 3.5} spin 90
+  lead = chamfer edges(body.bottom, socket) 0.6
+}
+// Bought parts, for fit
+part magnet reference fixed {
+  disc = cylinder(d: magnet_d, h: magnet_h) at {x: 0, y: 0, z: socket_depth + 0.05}
+}
+part bit reference fixed {
+  shank = hex(af: bit_af, h: 25) at {x: 0, y: 0, z: socket_depth - 25}
+}
+check single_solid(handle)
+check min_wall(handle) >= 1.6
+check height(handle.body) == length
+check width(handle.magnet_seat) >= magnet_d + 0.1
+check gap(bit, handle) >= 0
+accept W0750 handle "the tip of the S starts as a 0.6 mm overhang, fused to the flat behind it"
+accept W0751 handle "bit-stop ledge (0.7 mm), raised letters and the rounded hole rim are tiny overhangs that print without support"
+check depth(handle.hang) >= hang_d - 0.01
+printer { walls: 4, infill: 40, material: PETG }

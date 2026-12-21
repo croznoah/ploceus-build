@@ -23,7 +23,7 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 - Each problem gives its line and column, and usually a `fix:` line. Apply the fix unless it contradicts the request.
 - Code in a fix line was tried on your design before it was shown: `(tried: it builds)` means that change, made as written, builds and clears the problem (a refused fillet, chamfer or shell leads with the largest smaller size that builds). `(tried: as written it does not build here …)`, `(tried: it builds but does not clear this …)` or `(tried: it builds, but then …)` mean it is an idea to adapt, not a fix; `(tried: it clears this; then …)` means the fix is right and the next problem shows; `(not tried in time …)` means the build was too slow to try it. Code with `<face>` or `…` in it is a pattern to fill in.
 - Check that the volume changes on every feature line. If a cut leaves the volume unchanged, it missed the part.
-- Clear warnings without removing anything the request asked for. When a warning cannot be cleared without breaking a requirement (a requested slot whose roof bridges too far), keep it and say why on its own line: `accept W0752 platform.track "the slot was asked for; print with supports"` (a part, or `part.feature`, narrows it). The warning then shows as `note[N0590] accepted W0752 …` with your reason, still listed but not counted (`0 warnings (1 accepted)`); say so in your reply. An `accept` that matches nothing is a warning (W0591), and errors cannot be accepted (W0592): fix them.
+- Clear warnings without removing anything the request asked for. When a warning cannot be cleared without breaking a requirement (a requested slot whose roof bridges too far), keep it and say why on its own line, at the top level or inside the part: `accept W0752 platform.track "the slot was asked for; print with supports"` (a part, or `part.feature`, narrows it). The warning then shows as `note[N0590] accepted W0752 …` with your reason, still listed but not counted (`0 warnings (1 accepted)`); say so in your reply. An `accept` that matches nothing is a warning (W0591), and errors cannot be accepted (W0592): fix them.
 
 ## One shape for every result
 
@@ -92,6 +92,7 @@ A face keeps its name when later features trim it or merge it with a flush neigh
 | E0539 | `spin` is not an angle, or used on a pocket | `spin 45` turns the feature about its own axis, counter-clockwise seen from outside the face |
 | E0906 | warning: tilted countersink, counterbore, cone, revolve or pocket | not built yet: tilt a plain hole or shape instead, or tell the user |
 | E0540 | `along` with `on`, `through wall` or a pocket, or not a direction | `along` places freely: drop `on` and give `at {x, y, z}` |
+| E0541 | `repeat` without a count and an axis | `repeat 6 around z`; rows, grids and circles of copies are point sets: `at row(4, 20)` |
 | E0541 | `shell` given something other than faces of the part | `shell body.top 2` (open faces, then the wall thickness), or `shell 2` for a closed hollow |
 | E0329 | a `gear` that cannot be made (fewer than 6 teeth, module too big, pressure angle outside 5–35deg) | more teeth or a smaller module |
 | E0537 | the round-face spot gives no direction (a point on the axis), or both `angle` and across-axis coordinates | give one of them |

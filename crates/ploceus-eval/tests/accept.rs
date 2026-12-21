@@ -125,18 +125,12 @@ fn an_accept_reads_the_forms_copied_from_the_digest() {
     assert!(d.contains("without quotes") && d.contains("`accept W0752 … \"why\"`"), "{d}");
 }
 
-/// Written inside the part, an accept is refused with the line to write below it, naming the part.
+/// Written inside the part, an accept names that part's feature.
 #[test]
-fn an_accept_inside_a_part_says_where_it_goes() {
+fn an_accept_inside_a_part_is_about_that_part() {
     let src = SLOT.replace("  track  =", "  accept W0752 track \"the slot was asked for\"\n  track  =");
     let m = evaluate(&src);
-    let d = digest(&m, &src, "s.weave");
-    assert_eq!(codes(&m), ["E0101"], "{d}");
-    assert!(d.contains("an `accept` line goes outside the part"), "{d}");
-    let fixed = format!("{SLOT}accept W0752 flipped.track \"the slot was asked for\"\n");
-    assert!(d.contains("`accept W0752 flipped.track \"the slot was asked for\"`"), "{d}");
-    let m = evaluate(&fixed);
-    assert!(m.diags.is_empty() && m.accepted.len() == 1, "{}", digest(&m, &fixed, "s.weave"));
+    assert!(m.diags.is_empty() && m.accepted.len() == 1, "{}", digest(&m, &src, "s.weave"));
 }
 
 /// A variant where the accepted warning does not arise does not call the accept stale: whether

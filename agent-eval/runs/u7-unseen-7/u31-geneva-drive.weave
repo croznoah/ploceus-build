@@ -1,0 +1,158 @@
+design geneva_drive "Hand-cranked Geneva drive desk toy: one crank turn moves the six-slot star a sixth of a turn"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+param centres = 60 in 58..62       // crank axle to star axle (the base size is fixed)
+param pin_d = 6 in 5..7            // drive pin
+param play = 0.3 in 0.2..0.5       // sliding clearance per side
+param axle_d = 10 in 8..10
+param base_h = 6 in 5..10
+param disc_h = 4 in 3..6           // crank wheel's lower disc
+param star_h = 6 in 5..8
+
+let throw = centres * sin(30)      // six slots: the pin enters each slot square-on at 30 degrees
+let star_r = centres * cos(30)
+let lock_r = throw - pin_d/2 - 4   // locking disc
+let disc_r = throw + pin_d/2 + 3
+let slot_w = pin_d + 2*play
+let slot_in = centres - throw - pin_d/2 - 0.5  // inner end of the slots
+let slot_mid = slot_in + star_r    // slots run out past the rim
+let bore = axle_d + 2*play
+let lift = 0.4                     // up-and-down play under each cap
+let cap_d = 15
+let cap_h = 4
+let base_w = 112.853               // same base as the four-slot version
+
+let disc_z = base_h + 1
+let deck_z = disc_z + disc_h
+let star_z = deck_z + 1
+let lock_top = star_z + star_h + 1
+let crank_axle_top = lock_top + lift
+let star_axle_top = star_z + star_h + lift
+let knob_x = lock_r - axle_d/2 - 0.6
+let knob_z = lock_top + 0.6
+let knob_h = 24
+let post_top = knob_z + knob_h + lift
+let base_l = 172.853
+let base_x = (centres + star_r - disc_r + 5)/2
+
+part base material PETG color "#2f3e4e" {
+  plate = rounded_box(size(base_l, base_w), h: base_h, r: 30) at {x: base_x, y: 0, z: 0}
+  crank_boss = add cylinder(d: 20, h: disc_z) at {x: 0, y: 0, z: 0}
+  star_boss = add cylinder(d: 20, h: star_z) at {x: centres, y: 0, z: 0}
+  crank_axle = add cylinder(d: axle_d, h: crank_axle_top) at {x: 0, y: 0, z: 0}
+  star_axle = add cylinder(d: axle_d, h: star_axle_top) at {x: centres, y: 0, z: 0}
+  crank_pilot = cut hole(M3 tap, depth: 14) on crank_axle.top
+  star_pilot = cut hole(M3 tap, depth: 14) on star_axle.top
+  pointer = add polygon([-4, 0], [4, -5], [4, 5], h: 1) at {x: centres + star_r + 7, y: 0, z: base_h}
+  soft = chamfer edges(plate.top, plate) 1.2
+}
+
+part crank material PETG color "#e07a3f" {
+  disc = cylinder(r: disc_r, h: disc_h) at {x: 0, y: 0, z: disc_z}
+  lock = add cylinder(r: lock_r, h: lock_top - deck_z) at {x: 0, y: 0, z: deck_z}
+  relief = cut cylinder(r: star_r + 0.8, h: lock_top - deck_z + 1) at {x: -centres, y: 0, z: deck_z}
+  pin = add cylinder(d: pin_d, h: star_h + 2) at {x: -throw, y: 0, z: deck_z}
+  collar = add cylinder(d: axle_d + 1.2, h: 0.6) at {x: knob_x, y: 0, z: lock_top}
+  post = add cylinder(d: axle_d, h: post_top - lock_top) at {x: knob_x, y: 0, z: lock_top}
+  axle_hole = cut hole(d: bore) on disc.bottom at {x: 0, y: 0} through
+  post_pilot = cut hole(M3 tap, depth: 14) on post.top
+  pin_lead = chamfer pin.top.edges 0.6
+}
+
+part star material PETG color "#f2c14e" {
+  body = cylinder(r: star_r, h: star_h) at {x: centres, y: 0, z: star_z}
+  dwell = cut cylinder(r: lock_r + play, h: star_h + 2) at [{x: centres + centres*cos(0), y: centres*sin(0), z: star_z - 1}, {x: centres + centres*cos(60), y: centres*sin(60), z: star_z - 1}, {x: centres + centres*cos(120), y: centres*sin(120), z: star_z - 1}, {x: centres + centres*cos(180), y: centres*sin(180), z: star_z - 1}, {x: centres + centres*cos(240), y: centres*sin(240), z: star_z - 1}, {x: centres + centres*cos(300), y: centres*sin(300), z: star_z - 1}]
+  slot_a = cut box(2*star_r, slot_w, h: star_h + 2) at {x: centres + slot_mid*cos(30), y: slot_mid*sin(30), z: star_z - 1} spin 30
+  slot_b = cut box(2*star_r, slot_w, h: star_h + 2) at {x: centres + slot_mid*cos(90), y: slot_mid*sin(90), z: star_z - 1} spin 90
+  slot_c = cut box(2*star_r, slot_w, h: star_h + 2) at {x: centres + slot_mid*cos(150), y: slot_mid*sin(150), z: star_z - 1} spin 150
+  slot_d = cut box(2*star_r, slot_w, h: star_h + 2) at {x: centres + slot_mid*cos(210), y: slot_mid*sin(210), z: star_z - 1} spin 210
+  slot_e = cut box(2*star_r, slot_w, h: star_h + 2) at {x: centres + slot_mid*cos(270), y: slot_mid*sin(270), z: star_z - 1} spin 270
+  slot_f = cut box(2*star_r, slot_w, h: star_h + 2) at {x: centres + slot_mid*cos(330), y: slot_mid*sin(330), z: star_z - 1} spin 330
+  axle_hole = cut hole(d: bore) on body.bottom at {x: centres, y: 0} through
+  digit_1 = cut text("1", size: 8, depth: 0.6, bold: true) on body.top at {x: centres + 19*cos(0), y: 19*sin(0)} spin 270
+  digit_2 = cut text("2", size: 8, depth: 0.6, bold: true) on body.top at {x: centres + 19*cos(60), y: 19*sin(60)} spin 330
+  digit_3 = cut text("3", size: 8, depth: 0.6, bold: true) on body.top at {x: centres + 19*cos(120), y: 19*sin(120)} spin 30
+  digit_4 = cut text("4", size: 8, depth: 0.6, bold: true) on body.top at {x: centres + 19*cos(180), y: 19*sin(180)} spin 90
+  digit_5 = cut text("5", size: 8, depth: 0.6, bold: true) on body.top at {x: centres + 19*cos(240), y: 19*sin(240)} spin 150
+  digit_6 = cut text("6", size: 8, depth: 0.6, bold: true) on body.top at {x: centres + 19*cos(300), y: 19*sin(300)} spin 210
+  foot = chamfer body.bottom.edges 0.4
+}
+
+part crank_cap material PETG color "#2f3e4e" {
+  body = cylinder(d: cap_d, h: cap_h) at {x: 0, y: 0, z: crank_axle_top}
+  screw = cut hole(M3 countersunk) on body.top through
+  soft = chamfer body.top.edges 0.8
+}
+
+part star_cap material PETG color "#2f3e4e" {
+  body = cylinder(d: cap_d, h: cap_h) at {x: centres, y: 0, z: star_axle_top}
+  screw = cut hole(M3 countersunk) on body.top through
+  soft = chamfer body.top.edges 0.8
+}
+
+part knob_cap material PETG color "#2f3e4e" {
+  body = cylinder(d: cap_d, h: cap_h) at {x: knob_x, y: 0, z: post_top}
+  screw = cut hole(M3 countersunk) on body.top through
+  soft = chamfer body.top.edges 0.8
+}
+
+part knob material PETG color "#f2c14e" {
+  body = cylinder(d: 17, h: knob_h) at {x: knob_x, y: 0, z: knob_z}
+  axle_hole = cut hole(d: bore) on body.bottom through
+  soft = chamfer edges(body.top, body) 1
+}
+
+assembly {
+  crank hinge +z at {x: 0, y: 0, z: 0} range [0, 360]
+  star hinge +z at {x: centres, y: 0, z: 0} range [-60, 0]
+  knob with crank
+  knob_cap with crank
+}
+
+hardware M3x16 countersunk x1 at crank_cap.screw "crank wheel cap"
+hardware M3x16 countersunk x1 at star_cap.screw "star cap"
+hardware M3x16 countersunk x1 at knob_cap.screw "handle cap"
+
+check single_solid(base)
+check single_solid(crank)
+check single_solid(star)
+check min_wall(star) >= 1.6
+check min_wall(knob) >= 1.6
+check min_wall(crank) >= 1.6
+check width(base) <= 172.86
+check depth(base) <= 112.86
+check gap(knob, star) >= 1
+check gap(knob, crank_cap) >= 0.8
+check gap(crank, star) >= 0.2
+check assembly_order()
+
+// The star's true angle for each crank angle (0 = as drawn, pin in a slot from 120 to 240)
+check gap(crank, star, pose: "crank=115,star=0.000") >= 0.15
+check gap(crank, star, pose: "crank=120,star=0.000") >= 0.15
+check gap(crank, star, pose: "crank=124,star=-0.084") >= 0.15
+check gap(crank, star, pose: "crank=128,star=-0.350") >= 0.15
+check gap(crank, star, pose: "crank=132,star=-0.821") >= 0.15
+check gap(crank, star, pose: "crank=138,star=-1.970") >= 0.15
+check gap(crank, star, pose: "crank=144,star=-3.732") >= 0.15
+check gap(crank, star, pose: "crank=150,star=-6.206") >= 0.15
+check gap(crank, star, pose: "crank=156,star=-9.476") >= 0.15
+check gap(crank, star, pose: "crank=162,star=-13.585") >= 0.15
+check gap(crank, star, pose: "crank=168,star=-18.499") >= 0.15
+check gap(crank, star, pose: "crank=174,star=-24.065") >= 0.15
+check gap(crank, star, pose: "crank=180,star=-30.000") >= 0.15
+check gap(crank, star, pose: "crank=186,star=-35.935") >= 0.15
+check gap(crank, star, pose: "crank=192,star=-41.501") >= 0.15
+check gap(crank, star, pose: "crank=198,star=-46.415") >= 0.15
+check gap(crank, star, pose: "crank=204,star=-50.524") >= 0.15
+check gap(crank, star, pose: "crank=210,star=-53.794") >= 0.15
+check gap(crank, star, pose: "crank=216,star=-56.268") >= 0.15
+check gap(crank, star, pose: "crank=222,star=-58.030") >= 0.15
+check gap(crank, star, pose: "crank=228,star=-59.179") >= 0.15
+check gap(crank, star, pose: "crank=232,star=-59.650") >= 0.15
+check gap(crank, star, pose: "crank=236,star=-59.916") >= 0.15
+check gap(crank, star, pose: "crank=240,star=-60.000") >= 0.15
+check gap(crank, star, pose: "crank=245,star=-60.000") >= 0.15
+
+accept W0570 crank "The pin is meant to push the star: this sweep holds the star still. The posed gap checks turn both together"
+accept W0570 star "Meant to be locked while the pin is out of the slots. The posed gap checks turn both together"

@@ -384,15 +384,11 @@ fn brace(ev: &mut Ev, i: usize, pp: &PartPrint, issue: &analyse::Issue, s: &Sett
 /// are the parts' meshes (as `checks::use_notes` made them), in `ev.parts` order.
 pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Option<Mesh>]) {
     let p = model.printer.clone();
-    let mut prints = Vec::new();
-    for (i, pm) in ev.parts.iter().enumerate() {
-        if pm.reference || pm.fixed || pm.body.is_none() {
-            continue;
-        }
-        if let Some(pp) = part_print(pm, &model.loads, meshes.get(i).and_then(|m| m.as_ref())) {
-            prints.push((i, pp));
-        }
-    }
+    let printed: Vec<usize> = (0..ev.parts.len()).filter(|&i| !ev.parts[i].reference && !ev.parts[i].fixed && ev.parts[i].body.is_some()).collect();
+    // (One after another: the analyses are kept on this thread, for the checks that read them.)
+    let prints: Vec<(usize, PartPrint)> = printed.into_iter().filter_map(|i| Some((i, part_print(&ev.parts[i], &model.loads, meshes.get(i).and_then(|m| m.as_ref()))?))).collect();
+    // A problem kept with an `accept` line is not read for its fix: none is tried out.
+    let kept = |code: &str, part: &str| file.items.iter().any(|it| matches!(it, Item::Accept { code: c, path: Some(p), .. } if c.name == code && p.name.split('.').any(|s| s == part)));
     let span_of = |name: &str| file.items.iter().find_map(|it| if let Item::Part(q) = it && q.name.name == name { Some(q.name.span) } else { None }).unwrap_or_default();
     let mut diags = Vec::new();
     // Printing problems are warnings once the design says it is printed: a `printer { }` block,
@@ -418,7 +414,8 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         let span = span_of(&pp.part);
         let s = settings(&p, &pp.material);
         let a = &pp.analysis;
-        if strict {
+        // (A part with a feature missing is judged once it is whole.)
+        if strict && ev.parts[*i].failed.is_empty() {
             let pick = |f: &dyn Fn(&Kind) -> bool| a.issues.iter().filter(|x| f(&x.kind)).collect::<Vec<_>>();
             let islands = pick(&|k| matches!(k, Kind::Island));
             let over = pick(&|k| matches!(k, Kind::Overhang { .. } | Kind::Ledge { .. }));
@@ -444,7 +441,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 let area: f64 = over.iter().map(|x| x.area).sum();
                 // Ledges: a 45 degree brace under each, as a line that was built and checked.
                 let mut taken: Vec<String> = ev.parts[*i].features.iter().map(|f| f.name.clone()).collect();
-                let braces: Vec<String> = over.iter().take(3).filter_map(|x| brace(ev, *i, pp, x, &s, &mut taken).or_else(|| fixes::rib_brace(ev, *i, pp, x, &s, &mut taken))).collect();
+                let braces: Vec<String> = over.iter().take(if kept("W0751", &pp.part) { 0 } else { 3 }).filter_map(|x| brace(ev, *i, pp, x, &s, &mut taken).or_else(|| fixes::rib_brace(ev, *i, pp, x, &s, &mut taken))).collect();
                 let shape = if braces.is_empty() {
                     "chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper".to_string()
                 } else {

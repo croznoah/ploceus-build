@@ -1,0 +1,153 @@
+design thermostat "Wall thermostat housing for a 60 mm European wall box: snap-on cover, OLED window, encoder knob, vents"
+
+// Used upright: wall is the plane y = 0, the front faces -y, +z is up, the wall box centre is the origin.
+param width = 86 in 80..100 "Cover width and height"
+param depth = 22 in 20..30 "Wall to front face, knob not counted"
+param wall = 2.6 in 2.2..3.2 "Cover walls and front"
+param plate_t = 3 in 2.6..4 "Back plate"
+param fit = 0.25 in 0.2..0.35 "Gap a side, plate in cover"
+param box_screws = 60 in 58..62 "Wall box screw spacing"
+param corner_r = 13 in 8..18
+param edge_r = 5.5 in 4..5.5 "Front edge rounding"
+
+// 1.3 inch OLED module: measure yours, clones differ
+param oled_w = 35.4 in 34..37
+param oled_h = 33.5 in 32..36
+param oled_hx = 30.4 in 28..32 "Module hole spacing across"
+param oled_hz = 28.5 in 27..31 "Module hole spacing up"
+param oled_up = 2.3 in -4..4 "Lit area above the module centre"
+param glass_t = 1.5 in 1.2..2 "Glass in front of the module board"
+param oled_z = 19 in 17..20
+
+// EC11 encoder, M7 bush, 15 mm D shaft
+param enc_z = -17 in -18..-15
+param shaft_l = 15 in 15..20 "Mounting face to shaft tip"
+param knob_d = 40 in 36..42
+
+// ESP32-C3 SuperMini
+param esp_w = 22.5 in 20..35
+param esp_h = 18 in 17..20
+param esp_t = 1.2 in 1..1.6
+param esp_z = 27 in 26..27
+param esp_lift = 3.5 in 3..4
+
+let lift = 0.4                              // cover stops this far off the wall
+let inside = width - 2*wall
+let front_in = -(depth - wall)              // y of the front's inside face
+let post_h = glass_t + 0.2
+let pcb_y = front_in + post_h
+let tip_y = front_in - shaft_l
+let hook_l = 11.3
+let ledge = -(plate_t + hook_l - 0.6)         // where the cover catches the hooks
+let clip_l = esp_lift + esp_t + 0.2 + 1.6    // clip arms start 1.6 down in the plate, to bend easily
+let knob_back = -(depth + 1)
+let knob_front = tip_y - 2.3
+
+part wallbox reference fixed color "#c8c4bc" {
+  wall_s = box(x: 130, y: 12, z: 130) at {x: 0, y: 0, z: 0} along +y
+  hollow = cut cylinder(d: 56, h: 12) at {x: 0, y: 0, z: 0} along +y
+}
+
+part plate material PETG color "#d9d9d6" print: +y {
+  base    = rounded_box(inside - 2*fit, inside - 2*fit, h: plate_t, r: corner_r - wall - fit) at {x: 0, y: 0, z: 0} along -y
+  cables  = cut rounded_box(36, 24, h: plate_t, r: 6) on base.top at {x: 0, z: 0} through
+  // upright slots, so the plate can be levelled on a crooked box
+  screws  = cut slot(8, 3.8) on base.top at [{x: -box_screws/2, z: 0}, {x: box_screws/2, z: 0}] spin 90 through
+  hooks_r = add snap_hook(w: 9, overlap: 0.7, t: 1.3, l: hook_l, release: 45) on base.top at [{x: inside/2 - fit, z: -23}, {x: inside/2 - fit, z: 23}] toward +x
+  hooks_l = add snap_hook(w: 9, overlap: 0.7, t: 1.3, l: hook_l, release: 45) on base.top at [{x: -inside/2 + fit, z: -23}, {x: -inside/2 + fit, z: 23}] toward -x
+  // ESP32 cradle: four pads, two clips, end stops
+  pads    = add box(x: 2.4, y: esp_lift, z: 2.4) on base.top at [{x: -esp_w/2 + 1.2, z: esp_z - esp_h/2 + 1.2}, {x: esp_w/2 - 1.2, z: esp_z - esp_h/2 + 1.2}, {x: -esp_w/2 + 1.2, z: esp_z + esp_h/2 - 1.2}, {x: esp_w/2 - 1.2, z: esp_z + esp_h/2 - 1.2}]
+  stops   = add box(x: 1.8, y: esp_lift + esp_t, z: 2.4) on base.top at [{x: -esp_w/2 - 1.1, z: esp_z - esp_h/2 + 1.2}, {x: esp_w/2 + 1.1, z: esp_z - esp_h/2 + 1.2}, {x: -esp_w/2 - 1.1, z: esp_z + esp_h/2 - 1.2}, {x: esp_w/2 + 1.1, z: esp_z + esp_h/2 - 1.2}]
+  pit_t   = cut box(x: 8, y: 1.6, z: 3) on base.top at {x: 0, z: esp_z + esp_h/2 + 0.65}
+  pit_b   = cut box(x: 8, y: 1.6, z: 3) on base.top at {x: 0, z: esp_z - esp_h/2 - 0.65}
+  clip_t  = add snap_hook(w: 6, overlap: 0.32, t: 0.9, l: clip_l, release: 45) on pit_t.floor at {x: 0, z: esp_z + esp_h/2 + 0.1} toward -z
+  clip_b  = add snap_hook(w: 6, overlap: 0.32, t: 0.9, l: clip_l, release: 45) on pit_b.floor at {x: 0, z: esp_z - esp_h/2 - 0.1} toward +z
+  // sensor bay by the lower vents; its top rib keeps the warm air of the electronics off
+  baffle  = add box(x: 34, y: 5, z: 1.8) on base.top at {x: 0, z: -17}
+  bay     = add box(x: 1.8, y: 5, z: 10) on base.top at [{x: -16.1, z: -22}, {x: 16.1, z: -22}]
+}
+
+part cover material PETG color "#f2f1ec" print: -y {
+  body    = rounded_box(width, width, h: depth - lift, r: corner_r) at {x: 0, y: -lift, z: 0} along -y
+  soft    = fillet body.top.edges edge_r
+  hollow  = shell body.bottom wall
+  lead    = chamfer edges(body.bottom, hollow) 0.6     // eases the cover over the hooks
+  window  = cut rounded_box(31.4, 16.7, h: wall, r: 1.5) on body.top at {x: 0, z: oled_z + oled_up} through wall
+  bevel   = chamfer edges(body.top, window) 1.2
+  shaft   = cut hole(d: 7.3) on body.top at {x: 0, z: enc_z} through wall
+  posts   = add cylinder(d: 4.4, h: post_h) at [{x: -oled_hx/2, y: front_in, z: oled_z - oled_hz/2}, {x: oled_hx/2, y: front_in, z: oled_z - oled_hz/2}, {x: -oled_hx/2, y: front_in, z: oled_z + oled_hz/2}, {x: oled_hx/2, y: front_in, z: oled_z + oled_hz/2}] along +y
+  pilots  = cut hole(d: 1.7, depth: post_h + 1.3) on posts.top
+  cheeks  = add box(x: 1.8, y: 4, z: 10) at [{x: -7.4, y: front_in, z: enc_z - 5}, {x: 7.4, y: front_in, z: enc_z - 5}] along +y
+  // stops the plate comes up against
+  rests   = add box(x: 4.4, y: -front_in - plate_t - 0.1, z: 3) at [{x: -38.7, y: front_in, z: -13}, {x: 38.7, y: front_in, z: -13}, {x: -38.7, y: front_in, z: 9}, {x: 38.7, y: front_in, z: 9}] along +y
+  catch_r = cut box(x: 1, y: 2.6, z: 10) at [{x: inside/2, y: ledge - 1.3, z: -23}, {x: inside/2, y: ledge - 1.3, z: 23}] along +x
+  catch_l = cut box(x: 1, y: 2.6, z: 10) at [{x: -inside/2, y: ledge - 1.3, z: -23}, {x: -inside/2, y: ledge - 1.3, z: 23}] along -x
+  vent_t  = cut slot(9, 2) on body.side(+z) at row(11, 5) spin 90 through wall
+  vent_b  = cut slot(9, 2) on body.side(-z) at row(11, 5) spin 90 through wall
+  pry     = cut box(x: 12, y: 1.6, z: wall + 2) at {x: 0, y: -lift - 0.8, z: -width/2 - 1}
+  foot    = chamfer edges(body.top, shaft) 0.4
+}
+
+part oled reference color "#1d3a6b" {
+  pcb   = box(x: oled_w, y: 1.6, z: oled_h) at {x: 0, y: pcb_y, z: oled_z} along +y
+  holes = cut hole(d: 3) on pcb.top at [{x: -oled_hx/2, z: oled_z - oled_hz/2}, {x: oled_hx/2, z: oled_z - oled_hz/2}, {x: -oled_hx/2, z: oled_z + oled_hz/2}, {x: oled_hx/2, z: oled_z + oled_hz/2}] through
+  glass = add box(x: 34.5, y: glass_t, z: 23) on pcb.bottom at {x: 0, z: oled_z + 0.25}
+  pins  = add box(x: 10.2, y: 2.5, z: 2.5) on pcb.top at {x: 0, z: oled_z + oled_h/2 - 1.8}
+}
+
+part encoder reference color "#8a8f94" {
+  can   = box(x: 12.4, y: 6.5, z: 13.2) at {x: 0, y: front_in, z: enc_z} along +y
+  bush  = add cylinder(d: 7, h: 7) on can.bottom at {x: 0, z: enc_z}
+}
+
+part nut reference color "#b8bcc0" {
+  ring = tube(od: 11.5, id: 7.1, h: 2.5) at {x: 0, y: -depth, z: enc_z} along -y
+}
+
+part spindle reference color "#b8bcc0" {
+  shaft = cylinder(d: 6, h: shaft_l - 7) at {x: 0, y: front_in - 7, z: enc_z} along -y
+  flat  = cut box(x: 6, y: 7, z: 2) at {x: 0, y: tip_y, z: enc_z + 2.5} along +y
+}
+
+part esp32 reference color "#222222" {
+  pcb  = box(x: esp_w, y: esp_t, z: esp_h) at {x: 0, y: -plate_t - esp_lift, z: esp_z} along -y
+  usb  = add box(x: 7.4, y: 3.2, z: 9) on pcb.top at {x: -esp_w/2 + 2.7, z: esp_z}
+  chip = add box(x: 5, y: 0.9, z: 5) on pcb.top at {x: 3, z: esp_z}
+}
+
+part knob material PETG color "#33373b" print: -y {
+  body   = cylinder(d: knob_d, h: knob_back - knob_front) at {x: 0, y: knob_back, z: enc_z} along -y
+  soft   = chamfer body.top.edges 1.5
+  recess = cut cylinder(d: 16, depth: 4.8) on body.bottom
+  bore   = cut hole(d: 6.15, flat: 4.65, depth: knob_back - tip_y - 4.8 + 0.3) on recess.floor
+  relief = cut hole(d: 6.3, depth: max(0.3, knob_back - 4.8 - tip_y - 7 + 0.3)) on recess.floor   // round part of the shaft, above its flat
+  flutes = cut cylinder(d: 1.8, h: 20) on body.bottom at circle(40, d: knob_d + 0.6) through
+}
+
+assembly {
+  cover   slide -y range [0, 40] "pull off"
+  oled    with cover
+  encoder with cover
+  nut     with cover
+  spindle with knob
+  knob    hinge -y at {x: 0, y: knob_back, z: enc_z} on cover range [0, 360] "set"
+}
+
+hardware M2x4 x4 at oled.holes "module screws"
+
+check single_solid(plate)
+check single_solid(cover)
+check single_solid(knob)
+check width(cover) == 86
+check height(cover) == 86
+check min_wall(cover) >= 1.2
+check min_wall(plate) >= 0.8
+check gap(knob, cover) >= 0.8
+check gap(esp32, oled) >= 1
+check latched(plate.hooks_r, cover)
+check latched(plate.hooks_l, cover)
+check latched(plate.clip_t, esp32)
+check latched(plate.clip_b, esp32)
+
+accept W0751 cover "front rounding on the bed and 1 mm catch grooves; the rounding is asked for, support or a brim cleans it up"
+accept W0582 oled.holes "the screws hold only a display module of a few grams"

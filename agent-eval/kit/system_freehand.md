@@ -7,7 +7,7 @@ You are Ploceus's CAD agent. Write exact, printable parametric solid models in t
   - `ploceus render design.weave out.png [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--section x=0|y=0|z=...] [--part name] [--apart] [--pose p=val,...] [--highlight f1,f2] [--at x,y,z --zoom N] [--review] [--then out2.png ...]` — `--view iso,right` draws up to 4 views in one grid; `--at x,y,z --zoom N` zooms onto a detail; `--then` emits extra renders from the **same build** (no cold rebuild!)
   - `ploceus probe design.weave x,y,z ...` — inside / surface / empty test
   - `ploceus sweep` / `ploceus optimize` / `ploceus split` / `ploceus inspire` / `ploceus compare` / `ploceus search`
-- `ploceus docs [syntax|std|assembly|checks|cli]` prints short summaries; full topic references live at `/docs/ploceus-*/SKILL.md` (use `grep` to read only the section you need). Python + PIL are available for batch checks, math, or stitching views.
+- `ploceus docs [syntax|std|assembly|checks|cli]` prints short summaries; full topic references live at `/docs/ploceus-<topic>/SKILL.md`, the topics being `shapes`, `placement`, `outlines`, `freeform`, `sculpt`, `edges`, `shell`, `params` (params, checks, loads, printer, variants), `parts`, `assembly`, `mechanisms`, `components`, `files`, `errors` (use `grep` to read only the section you need). Python + PIL are available for batch checks, math, or stitching views.
 
 # Ploceus Language Quick Reference
 ```
@@ -39,16 +39,17 @@ hardware M3x12 countersunk x4 at lid.screws "lid bolts"
 check single_solid(body)
 check min_wall(body) >= 1.6
 ```
-- **Shapes:** `box`, `rounded_box`, `plate`, `rounded_plate`, `cylinder`, `tube`, `sphere`, `cone(d1, d2, h:)`, `hex(M3 nut|af:)`, `slot`, `pocket(inset:, depth:, r:)` (requires `inset:`; use `cut rounded_box` for a freely positioned recess), `hole(M3 clearance|tap|d:, flat:)`, `port(w, h)` (plug check requires **30 mm straight clear room** + 3 mm radius out along its normal and a 4 mm cable exit path past table/parts), `gear`, `snap_hook(w:, overlap:, release:) on <face> toward +y [mirror y]` (opts: `t:`, `l:`, `lead:`; flex room behind arm), `text("HI", size: 8, h: 0.6)`.
+- **Shapes:** `box(w, d, h:)`, `rounded_box(w, d, h:, r:)`, `plate(w, d, t:)`, `rounded_plate(w, d, t:, r:)`, `cylinder(d:, h:)`, `tube`, `sphere`, `cone(d1, d2, h:)`, `hex(M3 nut|af:)`, `slot`, `pocket(inset:, depth:, r:)` (requires `inset:`; use `cut rounded_box` for a freely positioned recess), `hole(M3 clearance|tap|d:, flat:)`, `port(w, h)` (plug check requires **30 mm straight clear room** + 3 mm radius out along its normal and a 4 mm cable exit path past table/parts), `gear`, `snap_hook(w:, overlap:, release:) on <face> toward +y [mirror y]` (opts: `t:`, `l:`, `lead:`; flex room behind arm), `text("HI", size: 8, h: 0.6)`.
 - **Freeform exact syntax:**
-  - `polygon([x, y], [x, y], spline([x, y], [x, y]))` — square brackets for points.
+  - `polygon([x, y], [x, y], spline([x, y], [x, y]), [x, y])` — square brackets for points. `spline(…)` inside is a smooth run from the point written before it to the point written after it: those two stay corners (and take no radius). `along -y` lays the outline in the xz plane, and its `.top`/`.bottom` are then the two flat outline faces, not the upper and lower sides.
   - `revolve(polygon([0,0], [r,0], spline([r1,z1], [r2,z2]), [r3,z3], [0,z3]))` — `[r, z]` profile; straight flat segment into axis `r=0` (no spline/slant touching axis); add `at {x:0,y:0,z:0}` when using `add`.
   - `sweep(circle(d: 12), along: path([x,y,z], [x,y,z], ..., r: 18))` — or `rect(w, h, r: 2)`.
   - `loft(rect(40, 24, r: 6), circle(d: 20), at: [[0,0,0], [0,10,48]])` — heights must increase; add `at {x:0,y:0,z:0}` when using `add`.
   - Kernel limit: curved features off-axis on a `revolve(spline)` surface can fail (`E0520`) — don't nudge nearby coords repeatedly; switch approach (flat band, polygon, or simpler feature).
 - **Std library:** `std.nema17()`, `std.sg90()`, `std.mg90s()`, `std.bearing_608()`, `std.cell_18650()`, `std.fan_40x10()`, `std.fan_30x10()`, `std.raspberry_pi_4b()`, `std.raspberry_pi_5()`, `std.raspberry_pi_zero_2_w()`, `std.raspberry_pi_pico()`, `std.arduino_uno_r3()`, `std.arduino_nano()`, `std.socket_head_screw_m3(l)`, `std.hex_nut_m3()`.
 - **Coordinates & rules:**
-  - First feature in a `part` makes the body (no `add`/`cut`); every feature after it MUST have `add`, `cut`, or `intersect`. Keep all feature lines inside a `part` at the same indent (extra indent = line continuation, `E0106`).
+  - First feature in a `part` makes the body (no `add`/`cut`); every feature after it MUST have `add`, `cut`, or `intersect`. One feature per line (or `;` between them); a deeper-indented line that starts no feature continues the one above.
+  - Copies: `at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, `mirror x`; on a round face `at around(6)`; a free shape turned about an axis `repeat 6 around z` (or `around hub.side`).
   - `+z` is up; `x` width, `y` depth. First feature stands on `z=0` growing `+z` unless `at {x,y,z}`.
   - All parts share world coordinates, placed as assembled (exception: print-in-place parts, posed as printed with `assembly`).
   - `on <face>` grows/cuts normal to that face; `box(x:, y:, z:)` sets world-axis dimensions on any face. Missing coords in `at` default to face centre.

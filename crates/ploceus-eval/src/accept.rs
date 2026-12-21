@@ -25,7 +25,10 @@ pub struct Accepted {
 /// that feature in its message (`` `track.side(-z)` ``).
 fn covers(want: Option<&str>, d: &Diag) -> bool {
     let Some(w) = want else { return true };
-    let Some(g) = d.path.as_deref() else { return false };
+    let Some(g) = d.path.as_deref() else {
+        // A warning about several parts (W0520) sits at none of them: it is named by any.
+        return !w.contains('.') && d.message.lines().next().is_some_and(|l| l.contains(&format!("`{w}`")));
+    };
     if g == w || g.strip_prefix(w).is_some_and(|r| r.starts_with('.')) {
         return true;
     }

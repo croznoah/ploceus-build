@@ -1,0 +1,91 @@
+design cam_clamp "Past-centre cam hold-down clamp for a drill press table, 10 to 20 mm stock"
+
+// ---- sizes to change ----
+param handle_l = 90 in 75..110      // handle, cam edge to tip
+param slot_w = 6 in 5.8..6.6        // table slot opening
+param lip = 5 in 4..7               // table surface down to the underside of the slot lip
+param cam_r = 13
+param ecc = 3                       // cam centre to pivot
+param past = 12                     // degrees past centre when locked
+param bolt_l = 70                   // M6 full-thread hex bolt
+
+// ---- worked out ----
+let mid = 15                        // stock height with the arm level
+let heel_x = -40
+let heel_z = 22
+let arm_bot = 23
+let arm_top = 39
+let pad_x = 30
+let cx = ecc*sin(past)              // cam centre from the pivot, lever locked
+let cz = -ecc*cos(past)
+let foot = cam_r - cz               // pivot to the locked flat
+let pz = arm_top + foot             // pivot height, lever locked
+let tip_x = -(cam_r + handle_l)
+let cam_w = 22
+
+part base material PETG print: -x color "#3a4149" {
+  body  = polygon([-44, 0], [14, 0], [14, 8, 2], [-19, 8, 5], [-36, 19, 3], [-36, heel_z], [-44, heel_z], h: 36) at {x: 0, y: 18, z: 0} along -y
+  ridge = add cylinder(d: 8, h: 36) at {x: heel_x, y: 18, z: heel_z} along -y
+  key   = add box(x: 34, y: slot_w - 0.3, z: 3) at {x: -27, y: 0, z: -3}
+  relief = cut polygon([-46, 20.81], [-38, 28.81], [-46, 28.81], h: 40) at {x: 0, y: 20, z: 0} along -y
+  bolt  = cut hole(M6 clearance, depth: 12) at {x: 0, y: 0, z: -1} along +z
+  foot   = chamfer edges(body.side(7), body) 0.4
+}
+
+part arm material PETG print: -y color "#d9822b" {
+  body   = polygon([-49, arm_bot, 1], [-49, 32, 5], [-24, arm_top, 8], [24, arm_top, 8], [42, 30, 6], [42, 19, 1], [18, 19, 1], [14, arm_bot, 2], h: 28) at {x: 0, y: 14, z: 0} along -y
+  groove = cut cylinder(d: 8.5, h: 40) at {x: heel_x, y: 20, z: heel_z} along -y
+  slot_b = cut slot(10, 7, h: 20) at {x: 0, y: 0, z: 21} along +z
+  stem   = cut cylinder(d: 8, h: 8.5) at {x: pad_x, y: 0, z: 19} along +z
+  foot   = chamfer edges(body.top, [groove, body]) 0.4
+}
+
+part pad material TPU color "#22262b" {
+  body = revolve(polygon([0, 0], [10, 0], [11, 1], [11, 4], [4.1, 4], [4.1, 11], [3.4, 12], [0, 12])) at {x: pad_x, y: 0, z: mid}
+}
+
+part lever material PETG print: -y color "#c8342c" {
+  handle = polygon([2, pz + 9], [2, pz - 6], [-22, pz - 6], spline([-45, pz - 4.5], [-75, pz - 6.5], [tip_x + 7, pz - 5.5], [tip_x, pz + 1.5], [tip_x + 7, pz + 8.5], [-75, pz + 9.5], [-45, pz + 8]), [-22, pz + 9], h: cam_w) at {x: 0, y: cam_w/2, z: 0} along -y
+  soft   = fillet outside 5
+  cam    = add cylinder(r: cam_r, h: cam_w) at {x: cx, y: cam_w/2, z: pz + cz} along -y
+  foot_b = add polygon([cx, arm_top], [-13, arm_top], [-13, pz - 2], [cx, pz - 2], h: cam_w) at {x: 0, y: cam_w/2, z: 0} along -y
+  low    = cut box(x: 26, y: 7, z: 26) at {x: 8.5, y: 0, z: pz + 4.5 - 26}
+  high   = cut box(x: 21, y: 7, z: 26) at {x: -6, y: 0, z: pz - 4.5}
+  bore   = cut cylinder(d: 10.3, h: 30) at {x: 0, y: 15, z: pz} along -y
+  edge   = chamfer edges(cam.top, cam) 0.4
+}
+
+part barrel reference color "#b9bec4" {
+  body = cylinder(d: 10, h: 20) at {x: 0, y: 10, z: pz} along -y
+  tap  = cut cylinder(d: 6, h: 20) at {x: 0, y: 0, z: pz - 10}
+}
+part bolt reference color "#9aa1a8" {
+  shank = cylinder(d: 6, h: bolt_l) at {x: 0, y: 0, z: -lip}
+  head  = add hex(af: 10, h: 4) at {x: 0, y: 0, z: -lip - 4}
+}
+part nut reference color "#b9bec4" {
+  washer = cylinder(d: 12, h: 1.6) at {x: 0, y: 0, z: 8}
+  body   = add hex(af: 10, h: 5) on washer.top
+  bore   = cut cylinder(d: 6, h: 10) at {x: 0, y: 0, z: 7}
+}
+part table reference fixed color "#7d8790" {
+  body  = box(150, 70, h: 14) at {x: 5, y: 0, z: -14}
+  slot  = cut box(x: 160, y: slot_w + 0.1, z: 14) at {x: 5, y: 0, z: -9.5}
+  chan  = cut box(x: 160, y: 11, z: 5) at {x: 5, y: 0, z: -lip - 5}
+}
+part stock reference color "#d8b98a" {
+  body = box(56, 60, h: mid) at {x: 46, y: 0, z: 0}
+}
+
+assembly {
+  lever  hinge +y at {x: 0, y: 0, z: pz} range [0, 95] "flips up to release"
+  pad    with arm
+  barrel with arm
+}
+
+accept W0520 pad.body "the TPU stem is a 0.1 mm per side press fit in the arm"
+check single_solid(base)
+check single_solid(arm)
+check single_solid(lever)
+check min_wall(lever) >= 1.6
+check min_wall(arm) >= 1.6

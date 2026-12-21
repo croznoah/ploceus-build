@@ -764,8 +764,9 @@ fn gaps(ev: &Ev) -> Vec<String> {
         meshes[*k] = m;
     }
     let mesh = |k: usize| meshes[k].as_ref();
-    let mut out = Vec::new();
     let mut far = 0;
+    // Pairs to measure, each with how far to look; measured on all cores, told in order.
+    let mut pairs: Vec<(usize, usize, f64)> = Vec::new();
     for i in 0..n {
         for j in i + 1..n {
             if ev.parts[i].reference && ev.parts[j].reference {
@@ -795,21 +796,29 @@ fn gaps(ev: &Ev) -> Vec<String> {
             } else {
                 REACH
             };
-            let mut touch: Vec<Vec3> = Vec::new();
-            let (d1, p1) = nearest(a, b, reach, &mut touch);
-            let (d2, p2) = nearest(b, a, reach, &mut touch);
-            let (d, p) = if d1 <= d2 { (d1, p1) } else { (d2, p2) };
-            if !d.is_finite() {
-                far += 1;
-                continue;
-            }
-            let at = format!("({}, {}, {})", trim1(p.x), trim1(p.y), trim1(p.z));
-            let (na, nb) = (&ev.parts[i].name, &ev.parts[j].name);
-            if d < TOUCH {
-                out.push(format!("`{na}` touches `{nb}` {}", contact_areas(&touch)));
-            } else {
-                out.push(format!("`{na}` to `{nb}` {} mm at the closest, near {at}", trim2(d)));
-            }
+            pairs.push((i, j, reach));
+        }
+    }
+    let found = ploceus_kernel::par::map(&pairs, |&(i, j, reach)| {
+        let (a, b) = (mesh(i).unwrap(), mesh(j).unwrap());
+        let mut touch: Vec<Vec3> = Vec::new();
+        let (d1, p1) = nearest(a, b, reach, &mut touch);
+        let (d2, p2) = nearest(b, a, reach, &mut touch);
+        if d1 <= d2 { (d1, p1, touch) } else { (d2, p2, touch) }
+    });
+    let mut out = Vec::new();
+    for (&(i, j, _), (d, p, touch)) in pairs.iter().zip(&found) {
+        let (d, p) = (*d, *p);
+        if !d.is_finite() {
+            far += 1;
+            continue;
+        }
+        let at = format!("({}, {}, {})", trim1(p.x), trim1(p.y), trim1(p.z));
+        let (na, nb) = (&ev.parts[i].name, &ev.parts[j].name);
+        if d < TOUCH {
+            out.push(format!("`{na}` touches `{nb}` {}", contact_areas(touch)));
+        } else {
+            out.push(format!("`{na}` to `{nb}` {} mm at the closest, near {at}", trim2(d)));
         }
     }
     if far > 0 && !out.is_empty() {
@@ -2070,7 +2079,7 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 String::new()
             } else {
                 let (_, t0, q0) = &blocked[0];
-                format!("; DRIVER BLOCKED for {} of {n}: straight out of the hole, `{q0}` is in the way {} mm out", blocked.len(), t(*t0))
+                format!("; DRIVER BLOCKED for {} of {n}: straight out of the hole, `{q0}` is in the way {} mm out (no matter if the head is held there and its nut is what you turn)", blocked.len(), t(*t0))
             };
             let reach = match &through {
                 Some(o) => format!("{reach}; driven through `{o}`"),
@@ -2115,7 +2124,8 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
     let (mut pairs, mut clashes) = (0, 0);
     let spans: Vec<ploceus_lang::Span> = file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(p.name.span) } else { None }).collect();
     let n = ev.parts.len().min(spans.len());
-    let mut meshes: Vec<Option<checks::Bvh>> = (0..n).map(|_| None).collect();
+    let mut near: Vec<(usize, usize, (Vec3, Vec3), (Vec3, Vec3))> = Vec::new();
+    let boxes: Vec<Option<(Vec3, Vec3)>> = ev.parts[..n].iter().map(|p| p.body.as_ref().and_then(|b| b.bounds())).collect();
     for i in 0..n {
         for j in i + 1..n {
             // Bought objects touching each other are not this design's business.
@@ -2123,62 +2133,61 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
                 continue;
             }
             pairs += 1;
-            let (Some(a), Some(b)) = (&ev.parts[i].body, &ev.parts[j].body) else { continue };
-            let (Some((alo, ahi)), Some((blo, bhi))) = (a.bounds(), b.bounds()) else { continue };
+            let (Some((alo, ahi)), Some((blo, bhi))) = (boxes[i], boxes[j]) else { continue };
             let gap = 1e-6;
             if alo.x >= bhi.x - gap || blo.x >= ahi.x - gap || alo.y >= bhi.y - gap || blo.y >= ahi.y - gap || alo.z >= bhi.z - gap || blo.z >= ahi.z - gap {
                 continue;
             }
-            // Apart or only touching by their meshes: no exact intersection to compute.
-            let mesh = |k: usize, m: &mut Vec<Option<checks::Bvh>>| {
-                if m[k].is_none() {
-                    m[k] = ev.parts[k].body.as_ref().map(|b| checks::Bvh::new(ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 })));
-                }
-            };
-            mesh(i, &mut meshes);
-            mesh(j, &mut meshes);
-            if let (Some(ma), Some(mb)) = (&meshes[i], &meshes[j])
-                && !checks::meshes_may_overlap(ma, mb)
-            {
-                continue;
-            }
-            // Swept teeth and coils: measured on the meshes (the exact boolean is slow there).
-            let (vol, lo, hi) = if mech::curved_teeth(&ev.parts[i]) || mech::curved_teeth(&ev.parts[j]) {
-                let (Some(ma), Some(mb)) = (&meshes[i], &meshes[j]) else { continue };
-                let (lo, hi) = (alo.max(blo), ahi.min(bhi));
-                let Some(x) = mech::sampled_overlap(ma, mb, lo, hi) else { continue };
-                x
-            } else {
-                let Ok(common) = ploceus_kernel::boolean(a, b, ploceus_kernel::BoolOp::Intersect) else { continue };
-                let mp = ploceus_kernel::mass_props(&common);
-                let (lo, hi) = common.bounds().unwrap_or_default();
-                (mp.volume, lo, hi)
-            };
-            // Below a hundredth of a cubic millimetre: tangent contact or rounding (meshed
-            // gear teeth), far under any printing clearance.
-            if vol <= 1e-2 {
-                continue;
-            }
-            let (na, nb) = (ev.parts[i].name.clone(), ev.parts[j].name.clone());
-            clashes += 1;
-            ev.diags.push(
-                Diag::warning(
-                    "W0520",
-                    format!(
-                        "parts `{na}` and `{nb}` overlap: {} mm³ of both, within x {}..{}, y {}..{}, z {}..{}",
-                        ploceus_lang::units::trim(vol),
-                        ploceus_lang::units::trim(lo.x),
-                        ploceus_lang::units::trim(hi.x),
-                        ploceus_lang::units::trim(lo.y),
-                        ploceus_lang::units::trim(hi.y),
-                        ploceus_lang::units::trim(lo.z),
-                        ploceus_lang::units::trim(hi.z)
-                    ),
-                    spans[j],
-                )
-                .fix("parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)"),
-            );
+            near.push((i, j, (alo, ahi), (blo, bhi)));
         }
+    }
+    let meshed: Vec<usize> = (0..n).filter(|k| near.iter().any(|p| p.0 == *k || p.1 == *k)).collect();
+    let made = ploceus_kernel::par::map(&meshed, |&k| ev.parts[k].body.as_ref().map(|b| checks::Bvh::new(ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 }))));
+    let mut meshes: Vec<Option<checks::Bvh>> = (0..n).map(|_| None).collect();
+    for (k, m) in meshed.into_iter().zip(made) {
+        meshes[k] = m;
+    }
+    let parts = &ev.parts;
+    let found = ploceus_kernel::par::map(&near, |&(i, j, (alo, ahi), (blo, bhi))| -> Option<(f64, Vec3, Vec3)> {
+        let (ma, mb) = (meshes[i].as_ref()?, meshes[j].as_ref()?);
+        // Apart or only touching by their meshes: no exact intersection to compute.
+        if !checks::meshes_may_overlap(ma, mb) {
+            return None;
+        }
+        // Swept teeth and coils: measured on the meshes (the exact boolean is slow there).
+        if mech::curved_teeth(&parts[i]) || mech::curved_teeth(&parts[j]) {
+            return mech::sampled_overlap(ma, mb, alo.max(blo), ahi.min(bhi));
+        }
+        let common = ploceus_kernel::boolean(parts[i].body.as_ref()?, parts[j].body.as_ref()?, ploceus_kernel::BoolOp::Intersect).ok()?;
+        let (lo, hi) = common.bounds().unwrap_or_default();
+        Some((ploceus_kernel::mass_props(&common).volume, lo, hi))
+    });
+    for (&(i, j, ..), found) in near.iter().zip(found) {
+        let Some((vol, lo, hi)) = found else { continue };
+        // Below a hundredth of a cubic millimetre: tangent contact or rounding (meshed
+        // gear teeth), far under any printing clearance.
+        if vol <= 1e-2 {
+            continue;
+        }
+        let (na, nb) = (ev.parts[i].name.clone(), ev.parts[j].name.clone());
+        clashes += 1;
+        ev.diags.push(
+            Diag::warning(
+                "W0520",
+                format!(
+                    "parts `{na}` and `{nb}` overlap: {} mm³ of both, within x {}..{}, y {}..{}, z {}..{}",
+                    ploceus_lang::units::trim(vol),
+                    ploceus_lang::units::trim(lo.x),
+                    ploceus_lang::units::trim(hi.x),
+                    ploceus_lang::units::trim(lo.y),
+                    ploceus_lang::units::trim(hi.y),
+                    ploceus_lang::units::trim(lo.z),
+                    ploceus_lang::units::trim(hi.z)
+                ),
+                spans[j],
+            )
+            .fix("parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)"),
+        );
     }
     (pairs, clashes)
 }
@@ -2471,6 +2480,11 @@ fn joined_later(ev: &mut Ev, pm: &PartModel, mark: usize) {
     let tail = ev.diags.split_off(mark);
     for d in tail {
         let feat = d.path.as_deref().and_then(|p| p.strip_prefix(&format!("{}.", pm.name)));
+        // Something the part was to have is missing: what stood on it, or was held by it, is no
+        // finding of its own until that is fixed.
+        if d.code == "W0511" && !pm.failed.is_empty() {
+            continue;
+        }
         if d.code == "W0511"
             && let Some(f) = feat
             && shell_of(f).iter().any(|s| main.contains(s))

@@ -132,8 +132,19 @@ impl Ev {
                 if let Some(r) = self.builtin_check(n, args) {
                     return CheckReport { text, pass: Some(r.0), detail: r.1, look: None };
                 }
+                // A measure on its own, with nothing to compare it with.
+                if crate::checks::MEASURES.contains(&n.as_str()) {
+                    if n == "visible" {
+                        // `check visible(phone.screen)`: more of it is seen than not.
+                        return match self.measure_visible(args) {
+                            Ok((v, how)) => CheckReport { text, pass: Some(v >= 50.0), detail: format!("{}% of it is seen{how}; `>= 90` asks for more than half", trim((v * 10.0).round() / 10.0)), look: None },
+                            Err(why) => CheckReport { text, pass: None, detail: why, look: None },
+                        };
+                    }
+                    return CheckReport { text: text.clone(), pass: None, detail: format!("`{n}` is a measure: compare it with a value, `{text} >= …`"), look: None };
+                }
                 if !matches!(n.as_str(), "min" | "max" | "abs" | "sqrt") {
-                    return CheckReport { text, pass: None, detail: format!("`{n}` is not evaluated yet"), look: None };
+                    return CheckReport { text, pass: None, detail: format!("`{n}` is not a check: the checks and measures are in `ploceus docs checks`"), look: None };
                 }
             }
         // The value first (`6 <= width(p.slot)`): the same check turned round.
@@ -230,7 +241,15 @@ impl Ev {
             } else {
                 format!("{} is {}{copies_note}", check_text(lhs), ploceus_lang::units::show(v, dim))
             };
-            return match self.eval(rhs, None, false).and_then(|r| binary(*op, Value::Num(v, Some(dim)), r, e.span)) {
+            return match self.eval(rhs, None, false).and_then(|r| {
+                // Equal to within what a measured solid can say: `depth(a) >= 6` holds at
+                // 5.99999 mm.
+                let v = match &r {
+                    Value::Num(r, _) if (v - r).abs() <= (r.abs() * 1e-4).min(1e-4) => *r,
+                    _ => v,
+                };
+                binary(*op, Value::Num(v, Some(dim)), r, e.span)
+            }) {
                 Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: shown, look: None },
                 Ok(_) => CheckReport { text, pass: None, detail: "a check compares with <, <=, >, >= or ==".into(), look: None },
                 Err(_) => CheckReport { text, pass: None, detail: format!("{shown}; compare it with {dim}"), look: None },
@@ -1397,7 +1416,7 @@ impl Args {
                 const ALIASES: &[(&str, &str)] = &[
                     ("dia", "d"), ("diameter", "d"), ("radius", "r"), ("height", "h"),
                     ("thickness", "t"), ("thick", "t"), ("width", "w"), ("length", "l"), ("len", "l"),
-                    ("outer", "od"), ("inner", "id"),
+                    ("outer", "od"), ("inner", "id"), ("h", "t"), ("depth", "t"), ("height", "t"),
                 ];
                 let alias = ALIASES.iter().find(|(a, t)| a == n && allowed.contains(t)).map(|x| x.1);
                 return Err(Fail::D(match alias.or_else(|| suggest(n, allowed.iter().copied())) {
@@ -1814,7 +1833,7 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
             let items: Vec<(Value, Span)> = a.pos.drain(..).flatten().collect();
             // One list of points, or the points one by one.
             let items = match items.as_slice() {
-                [(Value::List(xs), sp)] if xs.iter().all(|x| matches!(x, Value::List(_))) => xs.iter().map(|x| (x.clone(), *sp)).collect(),
+                [(Value::List(xs), sp)] if xs.iter().all(|x| matches!(x, Value::List(_) | Value::Record(_))) => xs.iter().map(|x| (x.clone(), *sp)).collect(),
                 _ => items,
             };
             // Points named in the outline (`toe: [40, 0]`, a sketch's points): their sides and

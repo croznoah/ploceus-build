@@ -1,0 +1,105 @@
+-14.786..0, z -40.1..40.1), 17,723.8 mm³, 107 faces, stays on `wallbox`, `esp32` as modelled, 3 holes or loops through
+  clip_t   snap_hook(w: 6, overlap: 0.4, t: 1, l: esp_lift + esp_t + 0.1, release: 60)  FAILED (see problems)
+  clip_b   snap_hook(w: 6, overlap: 0.4, t: 1, l: esp_lift + esp_t + 0.1, release: 60)  FAILED (see problems)
+  (9 more features built; --detail plate lists them)
+
+part cover (PETG): 86 x 21.6 x 86 mm (x -43..43, y -22..-0.4, z -43..43), 31,546.5 mm³, 106 faces, 2 holes or loops through
+  vent_t   slot(2, 9)                                        FAILED (see problems)
+  vent_b   slot(2, 9)                                        FAILED (see problems)
+  (13 more features built; --detail cover lists them)
+
+part oled (reference): 35.4 x 5.6 x 33.5 mm (x -17.7..17.7, y -19.2..-13.6, z 2.25..35.75), 3,106.2 mm³, 20 faces, 4 holes or loops through
+  (4 more features built; --detail oled lists them)
+
+part encoder (reference): 12.4 x 21.5 x 13.2 mm (x -6.2..6.2, y -34.4..-12.9, z -23.6..-10.4), 1,684.3 mm³, 16 faces
+  (5 features built; --detail encoder lists them)
+
+part esp32 (reference): 23.5 x 4.4 x 18 mm (x -12.25..11.25, y -10.9..-6.5, z 18..36), 721.6 mm³, 17 faces
+  (3 features built; --detail esp32 lists them)
+
+part knob (PETG): 39.968 x 13.7 x 40 mm (x -19.984..19.984, y -36.7..-23, z -37..3), 15,910.6 mm³, 39 faces
+  (5 more features built; --detail knob lists them)
+
+checks
+  pass  single_solid(plate)  [C0101]
+  pass  single_solid(cover)  [C0101]
+  pass  single_solid(knob)  [C0101]
+  pass  width(cover) == 86  (width(cover) is 86 mm)  [C0204]
+  pass  height(cover) == 86  (height(cover) is 86 mm)  [C0206]
+  pass  min_wall(cover) >= 1.2  (min_wall(cover) is 1.3 mm, between `body.top` and `pilots.floor[1]` near (-16, -21.3, 5))  [C0201]
+  pass  min_wall(plate) >= 1  (min_wall(plate) is 1.6 mm, between `hooks_r.front[1]` and `hooks_r.back[1]` near (39.1, -6.9, -21.5))  [C0201]
+  pass  gap(knob, cover) >= 0.8  (gap(knob, cover) is 1 mm)  [C0202]
+  pass  gap(esp32, oled) >= 1  (gap(esp32, oled) is 2.955 mm)  [C0202]
+  FAIL  latched(plate.hooks_r, cover)  (`plate.hooks_r` x2 is not latched on `cover`: copy [1]: nothing of `cover` is within 1 mm of its holding face toward the root at (40.3, -12.6, -23) (the nearest is 0.96 mm back): the catch is not engaged; copy [2]: nothing of `cover` is within 1 mm of its holding face toward the root at (40.3, -12.6, 23) (the nearest is 0.96 mm back): the catch is not engaged; the holding face must rest against the far side of a ledge or window edge of `cover`: move the hook (or the ledge) so the ledge sits right behind it, between the catch and the root. Where it catches copy [1]: material of `cover` right behind the holding face at x 39.9..40.7, y -12.2..-11.2, z -27.5..-18.5 (its face at the holding face), and room for the hook's head past it at x 39.7..43.2, y -14.99..-12.1, z -27.7..-18.3: `window_1 = cut box(x: 3.5, y: 2.89, z: 9.4) at {x: 41.45, y: -13.54, z
+  FAIL  latched(plate.hooks_l, cover)  (`plate.hooks_l` x2 is not latched on `cover`: copy [1]: nothing of `cover` is within 1 mm of its holding face toward the root at (-40.3, -12.6, -23) (the nearest is 0.96 mm back): the catch is not engaged; copy [2]: nothing of `cover` is within 1 mm of its holding face toward the root at (-40.3, -12.6, 23) (the nearest is 0.96 mm back): the catch is not engaged; the holding face must rest against the far side of a ledge or window edge of `cover`: move the hook (or the ledge) so the ledge sits right behind it, between the catch and the root. Where it catches copy [1]: material of `cover` right behind the holding face at x -40.7..-39.9, y -12.2..-11.2, z -27.5..-18.5 (its face at the holding face), and room for the hook's head past it at x -43.2..-39.7, y -14.99..-12.1, z -27.7..-18.3: `window_1 = cut box(x: 3.5, y: 2.89, z: 9.4) at {x: -41.45, y: -1
+  skip  latched(plate.clip_t, esp32)  (`plate.clip_t` failed to build (E0577 under problems), so whether it latches is not checked: fix it first)  [C0107]
+  skip  latched(plate.clip_b, esp32)  (`plate.clip_b` failed to build (E0577 under problems), so whether it latches is not checked: fix it first)  [C0107]
+note[N0300] motion: `cover` slide along -y, 0..40 mm: see W0570
+note[N0300] motion: `knob` hinge about -y through (0, -23, -17), 0..360° on `cover`: see W0570
+note[N0301] snaps: `cover` comes off `plate` toward -y past a catch 0.3 mm deep: something must bend that far each time it goes on and comes off (see Snap fits … [more: --detail N0301]
+note[N0307] snap hooks: `plate.hooks_r` x2: arm 1.6 thick, 9 wide, 10 long out along -y, bending toward -x as it goes on; catch 0.8 mm toward +x, its holding … [more: --detail N0307]
+note[N0307] snap hooks: `plate.hooks_l` x2: arm 1.6 thick, 9 wide, 10 long out along -y, bending toward +x as it goes on; catch 0.8 mm toward -x, its holding … [more: --detail N0307]
+note[N0102] stands on the table (z -43) on: `cover.body` within x -30..30, y -16..-0.4; `cover.pry` within x -6..6, y -2..-0.4
+note[N0303] drops: `wallbox`, let go where it is modelled, does not stay: it falls clear of everything near x 0, y 6, after touching `plate.base`
+note[N0201] hardware: 4x M2x4 at `oled.holes`: 4 mm long from under the head; thread 2.4 mm into `cover`
+note[N0202] bill of materials: make plate (22.5 g PETG, 17.7 cm³), cover (40.1 g PETG, 31.5 cm³), knob (20.2 g PETG, 15.9 cm³); buy 4x M2x4 (module screws); not made here (reference) wallbox, oled, encoder, esp32
+note[N0111] sharp outside edges running into the rounds on `knob`: 15 (8 along y within [x -20..20, y -36.6..-23, z -17.8..-16.2]; 7 curved within [x -19.9..19.9, y -36.7..-35.2, z -17.8..-16.2])
+note[N0110] gaps between parts: `wallbox` touches `plate` over x -40.1..40.1, y 0, z -40.1..0; `wallbox` to `cover` 0.4 mm at the closest, near (42.6, -0.2, … [more: --detail N0110]
+note[N0604] print: `plate` lies on its +y side (`print: +y`): 81.4 x 80.2 x 14.8 mm, 5456 mm² on the bed; needs no support
+note[N0604] print: `cover` lies on its -y side (`print: -y`): 86 x 86 x 21.6 mm, 4752.4 mm² on the bed; needs support under 5 faces (1394.4 mm²): `soft.face` … [more: --detail N0604]
+note[N0604] print: `knob` lies on its -y side (`print: -y`): 40 x 40 x 13.7 mm, 1008.7 mm² on the bed; needs support under 4 faces (125.4 mm²): `soft.face` … [more: --detail N0604]
+note[N0602] material: `plate` PETG 22.5 g solid, about 15.9 g printed, 5.21 m of filament; `cover` PETG 40.1 g solid, about 29.7 g printed, 9.74 m of filament; … [more: --detail N0602]
+note[N0703] balance: `knob` (20.207 g) turns about the y axis through (0, -23, -17): centre of mass (0, -30.1, -17) at 0 mm from the axis, inertia 4235 g·mm² about it; it spins: unbalance 0.1 g·mm (balanced)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { … [more: --detail N0103]
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 15 pairs of parts for overlap (0 overlap); 2 joints … [more: --detail N0100]
+
+problems
+error[E0577] plate.clip_t: an arm 1 thick bent 0.4 over 4.8 strains 2.6%, more than a printed part takes over and over (2%)
+  --> design.weave:59:17
+   |  clip_t  = add snap_hook(w: 6, overlap: 0.4, t: 1, l: esp_lift + esp_t + 0.1, release: 60) on base.top at {x: 0, z: esp_z + esp_h/2 + 0.15} toward -z
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make `l` at least 5.5 (or leave it out: it is worked out), or make the arm thinner or the overlap smaller
+error[E0577] plate.clip_b: an arm 1 thick bent 0.4 over 4.8 strains 2.6%, more than a printed part takes over and over (2%)
+  --> design.weave:60:17
+   |  clip_b  = add snap_hook(w: 6, overlap: 0.4, t: 1, l: esp_lift + esp_t + 0.1, release: 60) on base.top at {x: 0, z: esp_z - esp_h/2 - 0.15} toward +z
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make `l` at least 5.5 (or leave it out: it is worked out), or make the arm thinner or the overlap smaller
+error[E0325] cover.vent_t: slot width 9 is more than its length 2
+  --> design.weave:80:17
+   |  vent_t  = cut slot(2, 9) on body.side(+z) at row(11, 5) through wall
+   |                ^^^^^^^^^^
+   = fix: write slot(length, width)
+error[E0325] cover.vent_b: slot width 9 is more than its length 2
+  --> design.weave:81:17
+   |  vent_b  = cut slot(2, 9) on body.side(-z) at row(11, 5) through wall
+   |                ^^^^^^^^^^
+   = fix: write slot(length, width)
+warning[W0586] plate.hooks_r: the snap hook `plate.hooks_r` strains 1.92% at its root going on, more than PETG takes even once (1.13% with the arm across the layers): it cracks the first time it snaps in
+  --> design.weave:54:3
+   = fix: print the part lying on a side so the arm runs along the layers (`part plate print: -z …`), or make the arm longer (`l: 13.5`), thinner (`t: 0.9`), or the catch shallower (`overlap: 0.45`)
+warning[W0586] plate.hooks_l: the snap hook `plate.hooks_l` strains 1.92% at its root going on, more than PETG takes even once (1.13% with the arm across the layers): it cracks the first time it snaps in
+  --> design.weave:55:3
+   = fix: print the part lying on a side so the arm runs along the layers (`part plate print: -z …`), or make the arm longer (`l: 13.5`), thinner (`t: 0.9`), or the catch shallower (`overlap: 0.45`)
+warning[W0751] cover: `cover` lying on its -y side needs support under 1394.4 mm²: `soft.face` overhangs at 86 deg from upright (45 prints), 1354.4 mm² at [x -41.7..41.7, y -22..-19.7, z -41.7..41.7]; `catch_l.side(+y)[1]` a flat underside sticking out 1 mm over nothing, 10 mm² at [x -41.4..-40.4, y -11.8, z -28..-18]; `catch_l.side(+y)[2]` a flat underside sticking out 1 mm over nothing, 10 mm² at [x -41.4..-40.4, y -11.8, z 18..28]
+  --> design.weave:66:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0526] cover.rests: `rests` stops 1.15 mm short of `posts` near (-15.8, -19.4, 2.1) without touching it
+  --> design.weave:77:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0577] `encoder` and `cover` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -6.2..6.2, y -22..-12.9, z -23.6..-10.4). `encoder` cannot be put in place or taken out as modelled. Moved up it stops after 2.53 mm: `encoder.bush` against `cover.shaft`, `cover.soft` within [x -3.47..3.5, y -22..-19.4, z -15.52..-11.01]. Moved toward +x it stops after 2.53 mm: `encoder.can` against `cover.cheeks`, `cover.soft` within [x 6.5..8.3, y -19.4..-15.4, z -23.6..-17]; `encoder.bush` against `cover.shaft`, `cover.soft` within [x 1.48..6.03, y -22..-19.4, z -20.45..-13.55].
+  --> design.weave:92:6
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid
+warning[W0530] `knob` has a wall 0.07 mm thick between `flutes.side[24]` and `flutes.side[25]` near (-17.3, -36.7, -17.1) (2 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:106:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0751] knob: `knob` lying on its -y side needs support under 125.4 mm²: `soft.face` overhangs at 71 deg from upright (45 prints), 121.4 mm² at [x -19.4..19.4, y -36.6..-36.1, z -36.4..2.4]; `flutes.opening[24]` a flat underside sticking out 0.6 mm over nothing, 1.7 mm² at [x -18.7..-17.3, y -32.2, z -17.8..-16.2]; `flutes.opening[39]` a flat underside sticking out 0.7 mm over nothing, 1.1 mm² at [x 18.5..19.7, y -29.3, z -17.8..-16.2]
+  --> design.weave:106:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0514] knob.flutes: 17 of the 40 copies of `flutes` cut nothing (copy 1 at (20.3, -23, -17) going in toward -y; copy 4 at (18.087, -13.784, -17) going in toward -y; copy 5 at (16.423, -11.068, -17) going in toward -y): they are in the air
+  --> design.weave:111:3
+   = fix: check the face and the points: copy 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21 starts off the body or goes in the wrong way. Name a face by the way it faces if unsure (`block.facing(+z)`), or move or drop those points
+warning[W0570] cover: `cover` runs into `plate` from 0.93 mm (free up to there) to 13.33 mm, free again after (8.75 mm³ at most): `cover.body` against `plate.hooks_r` within [x … [more: --detail cover]
+warning[W0570] knob: `knob` runs into `encoder` from 1.9° (free up to there) to 350°, free again after (33.93 mm³ at most): `knob.bore`, `knob.flutes` against `encoder.shaft` … [more: --detail knob]
+warning[W0582] oled.holes: the M2x4 screws bite only 2.4 mm into `cover`: in plastic a screw wants about twice its diameter (4 mm) of thread
+summarised: the full digest is 26248 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 11 warnings; 2 of 13 checks FAILED; first error[E0577] plate.clip_t; fix: make `l` at least 5.5 (or leave it out: it is worked out), or make the arm thinner or the overlap smaller; all of them, with fixes, under `problems` above

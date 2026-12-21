@@ -1,0 +1,118 @@
+design shelf_bracket_pair "Mirrored pair of curved-brace shelf brackets: 250 x 18 mm wooden shelf, 8 kg"
+// Wall is the plane y = 0, the room is -y. Brace sits on the outer side of each bracket,
+// screws on the inner side, so every screw has a straight driver path.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+param shelf_depth = 250 in 220..300 @user
+param shelf_t = 18 in 15..30 @user
+param spacing = 400 in 200..900 @user "Between the outer faces of the pair"
+param reach = 208 in 170..214 "Arm length under the shelf"
+param drop = 168 in 140..200 "Height of the wall leg"
+param width = 36 in 32..44 "Bracket width"
+param t = 8 in 6..10 "Arm thickness"
+param tw = 12 in 7..14 "Wall leg thickness"
+param corner_r = 24 in 4..30 "Round inside the corner"
+param brace_w = 14 in 8..16 "Brace width (sideways)"
+param brace_t = 17 in 9..18 "Brace depth at mid-curve"
+param toe = 3 in 2..6 "Brace depth where it fades out"
+param curve = 0.42 in 0.3..0.6 "Lower is flatter"
+param wall_hole = 5.5 in 5.2..6 "Clearance for 5 mm wood screws"
+param wall_head = 10.6 in 9..12
+param shelf_hole = 4.5 in 4.2..5 "Clearance for 4 mm wood screws"
+param shelf_head = 8.6 in 7..10
+
+let screw_in = brace_w + (width - brace_w) / 2
+let xo = spacing / 2
+// Outer curve spans and inner (opening) curve spans, measured from the inside corner
+let ay = reach - tw - toe
+let az = drop - t - toe
+let cy = tw + toe
+let cz = t + toe
+// Cubic Bezier from wall foot to arm tip (p, q = distance from the inside corner), and its inward offset
+let p0 = ay * (0.00000 + 0.00000 * (1 - curve))
+let q0 = az * (1.00000 + 0.00000 * (1 - curve))
+let u0 = ay * (0.00000 + 0.00000 * (1 - curve))
+let v0 = az * (-3.00000 + 3.00000 * (1 - curve))
+let k0 = brace_t * 0.6000 / sqrt(u0 * u0 + v0 * v0)
+let p1 = ay * (0.00195 + 0.04102 * (1 - curve))
+let q1 = az * (0.66992 + 0.28711 * (1 - curve))
+let u1 = ay * (0.04688 + 0.60938 * (1 - curve))
+let v1 = az * (-2.29688 + 1.64062 * (1 - curve))
+let k1 = brace_t * 0.7531 / sqrt(u1 * u1 + v1 * v1)
+let p2 = ay * (0.01562 + 0.14062 * (1 - curve))
+let q2 = az * (0.42188 + 0.42188 * (1 - curve))
+let u2 = ay * (0.18750 + 0.93750 * (1 - curve))
+let v2 = az * (-1.68750 + 0.56250 * (1 - curve))
+let k2 = brace_t * 0.8828 / sqrt(u2 * u2 + v2 * v2)
+let p3 = ay * (0.05273 + 0.26367 * (1 - curve))
+let q3 = az * (0.24414 + 0.43945 * (1 - curve))
+let u3 = ay * (0.42188 + 0.98438 * (1 - curve))
+let v3 = az * (-1.17188 + -0.23438 * (1 - curve))
+let k3 = brace_t * 0.9696 / sqrt(u3 * u3 + v3 * v3)
+let p4 = ay * (0.12500 + 0.37500 * (1 - curve))
+let q4 = az * (0.12500 + 0.37500 * (1 - curve))
+let u4 = ay * (0.75000 + 0.75000 * (1 - curve))
+let v4 = az * (-0.75000 + -0.75000 * (1 - curve))
+let k4 = brace_t * 1.0000 / sqrt(u4 * u4 + v4 * v4)
+let p5 = ay * (0.24414 + 0.43945 * (1 - curve))
+let q5 = az * (0.05273 + 0.26367 * (1 - curve))
+let u5 = ay * (1.17188 + 0.23438 * (1 - curve))
+let v5 = az * (-0.42188 + -0.98438 * (1 - curve))
+let k5 = brace_t * 0.9696 / sqrt(u5 * u5 + v5 * v5)
+let p6 = ay * (0.42188 + 0.42188 * (1 - curve))
+let q6 = az * (0.01562 + 0.14062 * (1 - curve))
+let u6 = ay * (1.68750 + -0.56250 * (1 - curve))
+let v6 = az * (-0.18750 + -0.93750 * (1 - curve))
+let k6 = brace_t * 0.8828 / sqrt(u6 * u6 + v6 * v6)
+let p7 = ay * (0.66992 + 0.28711 * (1 - curve))
+let q7 = az * (0.00195 + 0.04102 * (1 - curve))
+let u7 = ay * (2.29688 + -1.64062 * (1 - curve))
+let v7 = az * (-0.04688 + -0.60938 * (1 - curve))
+let k7 = brace_t * 0.7531 / sqrt(u7 * u7 + v7 * v7)
+let p8 = ay * (1.00000 + 0.00000 * (1 - curve))
+let q8 = az * (0.00000 + 0.00000 * (1 - curve))
+let u8 = ay * (3.00000 + -3.00000 * (1 - curve))
+let v8 = az * (-0.00000 + 0.00000 * (1 - curve))
+let k8 = brace_t * 0.6000 / sqrt(u8 * u8 + v8 * v8)
+
+part left material PETG color "#2f3b40" print: -x {
+  legs = polygon([0, 0], [0, drop], tip: [-reach, drop], under: [-reach, drop - t], front: [-tw, drop - t, corner_r], foot: [-tw, 0], h: width) at {x: -xo, y: 0, z: 0} along +x
+  brace = add polygon([-tw / 2, 0], outer: [-cy - p0, drop - cz - q0], spline([-cy - p1, drop - cz - q1], [-cy - p2, drop - cz - q2], [-cy - p3, drop - cz - q3], [-cy - p4, drop - cz - q4], [-cy - p5, drop - cz - q5], [-cy - p6, drop - cz - q6], [-cy - p7, drop - cz - q7]), [-cy - p8, drop - cz - q8], [-reach, drop - t / 2], inner: [-cy - p7 - k7 * v7, drop - cz - q7 + k7 * u7], spline([-cy - p6 - k6 * v6, drop - cz - q6 + k6 * u6], [-cy - p5 - k5 * v5, drop - cz - q5 + k5 * u5], [-cy - p4 - k4 * v4, drop - cz - q4 + k4 * u4], [-cy - p3 - k3 * v3, drop - cz - q3 + k3 * u3], [-cy - p2 - k2 * v2, drop - cz - q2 + k2 * u2]), [-cy - p1 - k1 * v1, drop - cz - q1 + k1 * u1], h: brace_w) at {x: -xo, y: 0, z: 0} along +x
+  wall_screws = cut hole(d: wall_hole, csk: wall_head) on legs.side(front) at [{x: -xo + screw_in, z: 20}, {x: -xo + screw_in, z: drop - 36}] through
+  shelf_screws = cut hole(d: shelf_hole, csk: shelf_head) on legs.side(under) at [{x: -xo + screw_in, y: -46}, {x: -xo + screw_in, y: -reach + 22}] through
+  tip_r = fillet edges(legs.side(tip), legs.top) 12
+  foot_r = fillet edges(legs.side(foot), legs.top) 12
+  soft = fillet edges(brace.top, brace.side(inner)) 2
+  soft_out = fillet edges(brace.top, brace.side(outer)) 2
+}
+
+part right material PETG color "#2f3b40" print: +x {
+  legs = polygon([0, 0], [0, drop], tip: [-reach, drop], under: [-reach, drop - t], front: [-tw, drop - t, corner_r], foot: [-tw, 0], h: width) at {x: xo, y: 0, z: 0} along -x
+  brace = add polygon([-tw / 2, 0], outer: [-cy - p0, drop - cz - q0], spline([-cy - p1, drop - cz - q1], [-cy - p2, drop - cz - q2], [-cy - p3, drop - cz - q3], [-cy - p4, drop - cz - q4], [-cy - p5, drop - cz - q5], [-cy - p6, drop - cz - q6], [-cy - p7, drop - cz - q7]), [-cy - p8, drop - cz - q8], [-reach, drop - t / 2], inner: [-cy - p7 - k7 * v7, drop - cz - q7 + k7 * u7], spline([-cy - p6 - k6 * v6, drop - cz - q6 + k6 * u6], [-cy - p5 - k5 * v5, drop - cz - q5 + k5 * u5], [-cy - p4 - k4 * v4, drop - cz - q4 + k4 * u4], [-cy - p3 - k3 * v3, drop - cz - q3 + k3 * u3], [-cy - p2 - k2 * v2, drop - cz - q2 + k2 * u2]), [-cy - p1 - k1 * v1, drop - cz - q1 + k1 * u1], h: brace_w) at {x: xo, y: 0, z: 0} along -x
+  wall_screws = cut hole(d: wall_hole, csk: wall_head) on legs.side(front) at [{x: xo - screw_in, z: 20}, {x: xo - screw_in, z: drop - 36}] through
+  shelf_screws = cut hole(d: shelf_hole, csk: shelf_head) on legs.side(under) at [{x: xo - screw_in, y: -46}, {x: xo - screw_in, y: -reach + 22}] through
+  tip_r = fillet edges(legs.side(tip), legs.top) 12
+  foot_r = fillet edges(legs.side(foot), legs.top) 12
+  soft = fillet edges(brace.top, brace.side(inner)) 2
+  soft_out = fillet edges(brace.top, brace.side(outer)) 2
+}
+
+part shelf reference color "#c89b6a" {
+  board = box(600, shelf_depth, h: shelf_t) at {x: 0, y: -shelf_depth / 2, z: drop}
+}
+
+// 8 kg shared by two brackets; "uneven" puts all 8 kg on one, "front_edge" a 4 kg share at the arm's tip
+fixed left.wall_screws, right.wall_screws
+loadcase shared { load 4 kg on left.legs.side(2) }
+loadcase uneven { load 8 kg on left.legs.side(2) }
+loadcase front_edge { load 4 kg at {x: -xo + width / 2, y: -reach + 5, z: drop} }
+
+check single_solid(left, right)
+check min_wall(left, right) >= 2.5
+check fits_bed(left, bed: size(220, 220, 250))
+check printable(left, right)
+check safety_factor(left, case: uneven, fine: true) >= 4
+check safety_factor(left, case: front_edge, fine: true) >= 4
+check deflection(left, case: shared, fine: true) <= 1 mm
+check creep(left, case: shared, for: 5 year) <= 2 mm

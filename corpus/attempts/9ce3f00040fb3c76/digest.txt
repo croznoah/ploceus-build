@@ -1,0 +1,30 @@
+problems: E0904 left.soft, E0904 left.face, E0904 right.soft, E0904 right.face (each with its fix under `problems` at the end)
+  soft          fillet                                            not built yet (see problems)
+  face          chamfer                                           not built yet (see problems)
+  soft          fillet                                            not built yet (see problems)
+  face          chamfer                                           not built yet (see problems)
+  pass  single_solid(left, right)  [C0101]
+  pass  min_wall(left, right) >= 2.5  (min_wall(left, right) is 8 mm in `left` (thinnest of 2 parts; `right` 8 mm), between `legs.side(2)` and `legs.side(4)` near (-173, -200.6, 164))  [C0201]
+  pass  fits_bed(left, bed: size(220, 220, 250))  [C0102]
+  pass  printable(left, right)  (`left` on its -x side needs no support, `right` on its +x side needs no support)  [C0108]
+  FAIL  safety_factor(left, case: uneven, fine: true) >= 4  (safety_factor(left, case: uneven, fine: true) is 1.49 (against the layer bond: 21.5 MPa of tension across the layers, PETG holds 32 MPa; peak 24.6 MPa at (-175.2, -10, 137)) in case uneven [FEA: 73,497 quadratic tets, 13145 ms; fine FEA on request; it is not a clean beam, plate or pressure vessel (`left.wall_screws` faces several ways: a beam needs a flat e
+  FAIL  safety_factor(left, case: front_edge, fine: true) >= 4  (safety_factor(left, case: front_edge, fine: true) is 1.19 (against the layer bond: 26.8 MPa of tension across the layers, PETG holds 32 MPa; peak 20.5 MPa at (-181.9, -10, 134)) in case front_edge [FEA: 73,497 quadratic tets, 14428 ms; fine FEA on request; it is not a clean beam, plate or pressure vessel (`left.wall_screws` faces several ways: a beam ne
+  pass  deflection(left, case: shared, fine: true) <= 1 mm  (deflection(left, case: shared, fine: true) is 0.606 mm at (-169.5, -204.5, 168) in case shared [FEA: 73,497 quadratic tets, 13731 ms; fine FEA on request; it is not a clean beam, plate or pressure vessel (`left.wall_screws` faces several ways: a beam needs a flat end)])  [C0301]
+  pass  creep(left, case: shared, for: 5 year) <= 2 mm  (creep(left, case: shared, for: 5 year) is 1.48 mm after 5 years at 23 °C (from 0.599 mm at first; 5.82 MPa peak, creep strain grows it 2.47×) in case shared [FEA: 8,667 quadratic tets, 1807 ms; it is not a clean beam, plate or pressure vessel (`left.wall_screws` faces several ways: a beam needs a flat end)])  [C0306]
+error[E0904] left.soft: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-188.00, -208.00, 157.00), where legs.side(3) and brace.side(2) meet
+  --> design.weave:86:17
+   |  soft = fillet brace.top.edges 1.5
+   = fix: that corner is where `legs` and `brace` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+error[E0904] left.face: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-200.00, -151.35, 160.00), where legs.side(4) and brace.side(12) meet
+  --> design.weave:87:18
+   |  face = chamfer legs.bottom.edges 0.8
+   = fix: that corner is where `legs` and `brace` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+error[E0904] right.soft: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (188.00, -208.00, 157.00), where legs.side(3) and brace.side(2) meet
+  --> design.weave:97:17
+   |  soft = fillet brace.top.edges 1.5
+   = fix: that corner is where `legs` and `brace` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+error[E0904] right.face: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (200.00, -151.35, 160.00), where legs.side(4) and brace.side(12) meet
+  --> design.weave:98:18
+   |  face = chamfer legs.bottom.edges 0.8
+   = fix: that corner is where `legs` and `brace` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+end: 4 errors, 0 warnings; 2 of 8 checks FAILED; first error[E0904] left.soft; fix: that corner is where `legs` and `brace` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`ed…; all of them, with fixes, under `problems` above

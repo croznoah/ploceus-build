@@ -42,6 +42,7 @@ The shape's own x and y lie in the face:
 - `at posts` gives one point per copy of the feature `posts`, so the new feature lines up with each post.
 - `at win.corners(inset: 1.5)` gives the corners of that feature's footprint (its floor or bottom), moved in by the inset.
 - `at boss.center` gives the centre of a feature.
+- `repeat 6 around z` turns the whole feature about an axis, 6 in all: `tooth = add polygon([12, -3], [20, 0], [12, 3], h: 10) at {x: 0, y: 0, z: 0} repeat 6 around z`. The axis is `x`, `y` or `z` through the part's origin, or a round face's own (`repeat 4 around hub.side`). Use it for spokes, teeth, slots and any shape placed freely; `tooth[2]` is the second copy.
 
 ## How deep or tall
 
