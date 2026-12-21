@@ -43,6 +43,14 @@ done
 echo $$ > "$L/pid"; echo {id} > "$L/job"
 trap 'rm -rf "$L"' EXIT
 echo running > "$J/state"; date +%s > "$J/start"
+# The remote's disk is small: under 4 GB free, drop build output that can be rebuilt (other
+# profiles first, then incremental caches), and say so in the log.
+free() {{ df -k "$HOME" | awk 'NR==2{{print $4}}'; }}
+if [ "$(free)" -lt 4000000 ]; then
+  for d in "$W"/target/debug "$W"/target/dev-tools-test "$W"/target/tmp; do rm -rf "$d"; done
+  [ "$(free)" -lt 4000000 ] && rm -rf "$W"/target/release/incremental "$W"/target/iter/incremental
+  echo "remote: low disk, cleared rebuildable build output ($(( $(free) / 1000000 )) GB free now)" >> "$J/log"
+fi
 cd "$W" && git fetch -q origin "+refs/remote-runs/{id}:refs/remote-runs/{id}" && git checkout -q -f --detach "refs/remote-runs/{id}" && git clean -qfd -e target >/dev/null
 echo "== $(hostname -s): $(git log --oneline -1) ==" >> "$J/log"
 ( {cmd} ) >> "$J/log" 2>&1 &
