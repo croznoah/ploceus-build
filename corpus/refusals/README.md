@@ -6,5 +6,6 @@ refused operation deduplicated by signature with a count, every failure case by 
 with the command that replays it). `panda cluster` groups them, with the corpus, the sweep
 and captured agent attempts, into families.
 
-- `fuzz.tsv`: seed 0x7a17e001, 12000 operations over pairs, round, loft, near, splines and
-  loftloft (December 2026).
+- `fuzz.tsv`: seeds 0x7a17e001 (12000 operations), 0x9e2c1221 and 0x51de2212 (6000 each),
+  over pairs, round, loft, near, splines and loftloft (December 2026; the last two from the
+  verifier's unseen-seed runs).
