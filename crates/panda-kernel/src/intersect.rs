@@ -731,16 +731,26 @@ fn quadratic(a: f64, b: f64, c: f64) -> Vec<f64> {
     vec![(-b - sq) / (2.0 * a), (-b + sq) / (2.0 * a)]
 }
 
-/// Ray against a torus: the quartic (|q|^2 + R^2 - r^2)^2 = 4 R^2 (qx^2 + qy^2), solved by
-/// bracketing sign changes on a fine grid over the span where the ray is near the torus,
-/// then bisection. Tangent (double) roots are not reported; callers treat those as grazing.
+/// Ray against a torus: the quartic (|q|^2 + R^2 - r^2)^2 = 4 R^2 (qx^2 + qy^2), solved one
+/// sheet at a time. With w = |q|^2 + R^2 - r^2 and rho = sqrt(qx^2 + qy^2) the quartic is
+/// (w - 2 R rho)(w + 2 R rho): the first factor is the torus proper ((rho - R)^2 + z^2 = r^2),
+/// the second the inner lemon of a spindle torus (R < r; for a ring torus it has no roots).
+/// Each factor's roots are bracketed by sign changes on a fine grid over the span where the
+/// ray is near the torus, then bisected. Solved as one quartic, a crossing of the torus and one
+/// of the lemon a hair apart (a spindle torus whose R is far smaller than the grid step, as a
+/// round of radius r on a corner of radius R just over r makes) cancel in one grid step and
+/// both are lost; apart, each is found. Tangent (double) roots are not reported, nor a ray
+/// through a spindle's pole, where the two sheets meet (both factors cross there, as the
+/// quartic does not): callers treat those as grazing.
 fn torus_ray(frame: &Frame, big: f64, small: f64, o: Vec3, d: Vec3) -> Vec<f64> {
     let (ol, dl) = (frame.to_local(o), frame.dir_to_local(d).normalized());
     let scale = frame.dir_to_local(d).length();
-    let f = |s: f64| {
-        let q = ol + dl * s;
-        let w = q.dot(q) + big * big - small * small;
-        w * w - 4.0 * big * big * (q.x * q.x + q.y * q.y)
+    let sheet = |sign: f64| {
+        move |s: f64| {
+            let q = ol + dl * s;
+            let w = q.dot(q) + big * big - small * small;
+            w - sign * 2.0 * big * (q.x * q.x + q.y * q.y).sqrt()
+        }
     };
     // The torus lies inside the sphere of radius R + r about its center.
     let bound = big + small;
@@ -752,34 +762,43 @@ fn torus_ray(frame: &Frame, big: f64, small: f64, o: Vec3, d: Vec3) -> Vec<f64> 
     let half = (bound * bound - off2).max(0.0).sqrt() + 1e-9;
     let (s0, s1) = (mid - half, mid + half);
     let n = ((s1 - s0) / (small * 0.05)).ceil().clamp(64.0, 20000.0) as usize;
-    let mut out = Vec::new();
-    let mut a = s0;
-    let mut fa = f(a);
-    for k in 1..=n {
-        let b = s0 + (s1 - s0) * k as f64 / n as f64;
-        let fb = f(b);
-        if fa == 0.0 {
-            out.push(a);
-        } else if fa.signum() != fb.signum() {
-            let (mut lo, mut hi, mut flo) = (a, b, fa);
-            for _ in 0..100 {
-                let m = 0.5 * (lo + hi);
-                let fm = f(m);
-                if fm.signum() == flo.signum() {
-                    lo = m;
-                    flo = fm;
-                } else {
-                    hi = m;
+    let roots = |f: &dyn Fn(f64) -> f64| {
+        let mut out = Vec::new();
+        let mut a = s0;
+        let mut fa = f(a);
+        for k in 1..=n {
+            let b = s0 + (s1 - s0) * k as f64 / n as f64;
+            let fb = f(b);
+            if fa == 0.0 {
+                out.push(a);
+            } else if fa.signum() != fb.signum() {
+                let (mut lo, mut hi, mut flo) = (a, b, fa);
+                for _ in 0..100 {
+                    let m = 0.5 * (lo + hi);
+                    let fm = f(m);
+                    if fm.signum() == flo.signum() {
+                        lo = m;
+                        flo = fm;
+                    } else {
+                        hi = m;
+                    }
+                    if hi - lo < 1e-13 * (1.0 + m.abs()) {
+                        break;
+                    }
                 }
-                if hi - lo < 1e-13 * (1.0 + m.abs()) {
-                    break;
-                }
+                out.push(0.5 * (lo + hi));
             }
-            out.push(0.5 * (lo + hi));
+            a = b;
+            fa = fb;
         }
-        a = b;
-        fa = fb;
-    }
+        out
+    };
+    let outer = roots(&sheet(1.0));
+    // The lemon exists only inside a spindle torus.
+    let lemon = if big < small { roots(&sheet(-1.0)) } else { Vec::new() };
+    let pole = |s: f64, other: &[f64]| other.iter().any(|&t| (t - s).abs() <= 1e-9 * (1.0 + s.abs()));
+    let mut out: Vec<f64> = outer.iter().copied().filter(|&s| !pole(s, &lemon)).chain(lemon.iter().copied().filter(|&s| !pole(s, &outer))).collect();
+    out.sort_by(f64::total_cmp);
     out.into_iter().map(|s| s / scale).collect()
 }
 

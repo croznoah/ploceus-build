@@ -68,14 +68,18 @@ fn failures_at(seed: u64, cases: &[(&str, u64, Option<Relation>)]) -> Vec<String
     out
 }
 
-/// A second fillet just under the first (r2 = 0.99 r1) round the top of a box whose
-/// vertical edges were rounded r1: "boolean produced an invalid body" (Euler-Poincare fails)
-/// instead of the ball corner equal sizes give or the refusal larger sizes give.
+/// Fixed (was a known failure): a second fillet just under the first (r2 = 0.99 r1) round the
+/// top of a box whose vertical edges were rounded r1 gave "boolean produced an invalid body"
+/// (Euler-Poincare fails). The corner's round is a spindle torus whose major radius (r1 - r2,
+/// 0.01-0.03 mm) is far under the ray-torus root grid's step: a crossing of the torus and of
+/// its inner lemon cancelled in one step, so whole faces were classified inside the tool.
+/// The ray is now solved one sheet at a time (`intersect::torus_ray`). Seed 0x3e7a1001 and
+/// the unseen seed 0x7b1e0d01 (where it was all 7 seqblend failures).
 #[test]
-#[ignore = "known failure: near-equal sequential fillets"]
-fn known_sequential_fillet_just_under_the_first() {
+fn sequential_fillet_just_under_the_first() {
     let cases: Vec<(&str, u64, Option<Relation>)> = [216, 225, 441, 493, 576, 884, 985].iter().map(|&i| ("seqblend", i, None)).collect();
-    let f = failures_of(&cases);
+    let mut f = failures_of(&cases);
+    f.extend(failures_at(0x7b1e_0d01, &[126, 181, 252, 293, 351, 593, 609].map(|i| ("seqblend", i, None))));
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
