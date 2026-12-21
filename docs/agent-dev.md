@@ -508,7 +508,9 @@ else fails, in either direction: a known defect that now builds must be recorded
 
 - Kernel: `fuzzgen::Expect`, `run_recorded(cases, default, records)`; per-case records sit
   beside the lists (`FIXED_RECORDS` in `nightly_regressions.rs`, `RECORDS` in
-  `fuzz_regressions.rs`), each with why. The known-defect lists run on every test run.
+  `fuzz_regressions.rs`), each with why. The known-defect lists run on every test run. A
+  must-refuse operation must refuse for that reason (zero thickness, a gap under the
+  tolerance): refusing because a contact cannot be settled makes it known-unsupported.
 - Every boolean of a fuzz case is checked and recorded on its own (`check_ops`), and the
   volume identities are checked among the operations that succeeded.
 - `fuzz_nightly --out corpus/refusals/fuzz.tsv`: every refused and failed operation as a
