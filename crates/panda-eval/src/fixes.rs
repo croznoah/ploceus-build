@@ -189,6 +189,25 @@ pub fn apply_snippet(code: &str, before: &str, d: &panda_lang::Diag, src: &str, 
         let brace = p.span.start as usize + text.find('{')?;
         return Some(format!("{}{}{}", &src[..p.span.start as usize], code, &src[brace + 1..]));
     }
+    // `printer { bed: size(400, 400, 400) }`: its fields put into the design's printer block,
+    // or the block added under the `design` line.
+    if let Some(inner) = code.strip_prefix("printer {").and_then(|c| c.strip_suffix('}')) {
+        let block = file.items.iter().find_map(|i| if let Item::Settings { kind, span, fields, .. } = i && kind.name == "printer" { Some((*span, fields)) } else { None });
+        return match block {
+            Some((sp, fields)) => {
+                // Replace the fields it names, keep the rest.
+                let given: Vec<&str> = inner.split(',').filter_map(|f| f.split(':').next()).map(str::trim).collect();
+                let keep: Vec<&str> = fields.iter().filter(|(k, _)| !given.contains(&k.name.as_str())).filter_map(|(k, v)| src.get(k.span.start as usize..v.span.end as usize)).collect();
+                let all = keep.into_iter().map(str::to_string).chain([inner.trim().to_string()]).collect::<Vec<_>>().join(", ");
+                Some(format!("{}printer {{ {all} }}{}", &src[..sp.start as usize], &src[sp.end as usize..]))
+            }
+            None => {
+                let at = file.items.iter().find_map(|i| if let Item::Design { span, .. } = i { Some(span.end as usize) } else { None }).map(|e| src[e..].find('\n').map_or(src.len(), |k| e + k + 1)).unwrap_or(0);
+                let nl = if at > 0 && !src[..at].ends_with('\n') { "\n" } else { "" };
+                Some(format!("{}{nl}{code}\n{}", &src[..at], &src[at..]))
+            }
+        };
+    }
     // `check width(tray.well) >= 30`: a new check line at the end.
     if code.starts_with("check ") || code.starts_with("require ") {
         if src.lines().any(|l| l.trim() == code) {

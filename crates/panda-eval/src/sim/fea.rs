@@ -42,9 +42,15 @@ pub(crate) struct FeaOut {
     pub buckling: Option<f64>,
     /// From the cache (this process or disk), not solved now.
     pub cached: bool,
+    /// The first mesh's figures, its refinement out of time: what it was doing and the first
+    /// mesh's estimated error (never cached: a later build may finish the refinement).
+    pub first_mesh: Option<(String, f64)>,
 }
 
 pub(crate) const NOT_CACHED: &str = "not in the cache";
+
+/// The way to a run that does not fit the build's budget: `fine: true` on the check.
+pub(crate) const LONGER: &str = "for a run of up to 20 s (cached once done), put `fine: true` on the check";
 
 /// The most tetrahedra an FEA run in the build may mesh (about what solves in its 2 s).
 const BUILD_MAX_TETS: usize = 15_000;
@@ -458,6 +464,8 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         max_tets: if eff.fine { FeaOptions::default().max_tets } else { BUILD_MAX_TETS },
         work_tets: work_tets(eff.fine),
         first_max_tets: eff.fine.then(|| (cap_frac * super::FINE_BUDGET.as_secs_f64() * FINE_TETS_PER_S).max(BUILD_MAX_TETS as f64) as usize),
+        // A refinement out of time answers with the first mesh, labelled (not cached).
+        first_mesh_on_timeout: true,
         ..FeaOptions::default()
     };
     h.bytes(format!("{} {} {} {} {}", options.initial_tets, options.max_refinements, eff.fine, eff.buckling, options.work_tets).as_bytes());
@@ -497,7 +505,10 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     if eff.fine && fine_facets {
         eprintln!("panda: fine FEA of `{}` in case {} (up to {} s)...", pm.name, case.name, g(eff.budget.as_secs_f64()));
     }
+    let clock = panda_sim::budget::CpuClock::start();
     let r = panda_sim::fea::solve(&problem);
+    // What to do about a run out of time: a longer run, which is there for the asking.
+    let longer = if eff.fine { String::new() } else { format!("; {LONGER}") };
     let r = r.map_err(|e| {
         use panda_sim::fea::FeaError;
         use panda_sim::tetmesh::MeshError;
@@ -507,7 +518,12 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
                 return Failed::TooBig(*estimated, *cap, fine_faces(pm, body, &mesh, h0));
             }
             FeaError::OutOfTime { .. } => {
-                return Failed::Msg(format!("FEA of `{}` {e}", pm.name));
+                return Failed::Msg(format!("FEA of `{}` {e}{longer}", pm.name));
+            }
+            // The build's run out of time meshing: the same, with how busy the machine was.
+            FeaError::Mesh(MeshError::Budget { .. }) if !eff.fine => {
+                let t = FeaError::OutOfTime { stage: format!("meshing: {e}"), budget: eff.budget, used: Some(clock.used()) };
+                return Failed::Msg(format!("FEA of `{}` {t}{longer}", pm.name));
             }
             // Out of time on the surface: name the face the mesher was stuck on.
             FeaError::Mesh(MeshError::Budget { at, .. }) => {
@@ -587,6 +603,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         probes: probes_out,
         buckling: None,
         cached: false,
+        first_mesh: r.first_mesh_only.clone().map(|st| (st, r.error_estimate)),
     };
     if eff.buckling {
         let left = eff.budget.saturating_sub(t0.elapsed()).max(Duration::from_millis(200));
@@ -603,6 +620,11 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         }
     }
     out.ms = t0.elapsed().as_secs_f64() * 1e3;
+    // The first mesh standing in for a refinement out of time: not kept, so a build with the
+    // time to refine gives the refined answer.
+    if out.first_mesh.is_some() {
+        return Ok(out);
+    }
     MEMO.lock().unwrap_or_else(|e| e.into_inner()).insert(key, out.clone());
     // A run the budget cut short is kept too (it says so): builds stay fast, and `fine: true`
     // asks for the full run.
@@ -739,11 +761,19 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
         notes.push("FEA stopped refining at its allowance of elements before the peak settled: these are from its last mesh, coarser than asked".into());
     }
     Answer {
-        tier: format!(
-            "FEA: {} quadratic tets{}",
-            crate::digest::thousands(o.tets as f64),
-            if o.cached { ", from the cache".to_string() } else { format!(", {} ms", g(o.ms.round())) }
-        ),
+        tier: match &o.first_mesh {
+            Some((stage, err)) => format!(
+                "FEA: {} quadratic tets, first mesh only, estimated error {}% (its refinement ran out of time {stage})",
+                crate::digest::thousands(o.tets as f64),
+                g((err * 100.0).round())
+            ),
+            None => format!(
+                "FEA: {} quadratic tets{}",
+                crate::digest::thousands(o.tets as f64),
+                if o.cached { ", from the cache".to_string() } else { format!(", {} ms", g(o.ms.round())) }
+            ),
+        },
+        first_mesh: o.first_mesh.as_ref().map(|f| f.1),
         fea: true,
         max_defl: o.max_disp,
         defl_at: o.disp_at,
@@ -785,6 +815,7 @@ mod tests {
             probes: vec![(v3(5.0, 0.0, 0.0), v3(0.0, 0.0, -0.1))],
             buckling: Some(3.5),
             cached: false,
+            first_mesh: None,
         };
         let d = decode(&encode(&o)).unwrap();
         assert_eq!(d.tets, 4000);

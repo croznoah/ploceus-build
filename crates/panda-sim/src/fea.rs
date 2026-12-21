@@ -359,6 +359,11 @@ pub struct FeaOptions {
     /// Refuse a first mesh above this many tetrahedra (what can be meshed and solved inside
     /// the budget), before spending any of it: the caller can then try a coarser surface.
     pub first_max_tets: Option<usize>,
+    /// When a refined mesh runs out of time, answer with the first mesh (its result says so in
+    /// [`FeaResult::first_mesh_only`]) instead of refusing. The first mesh is fixed by the
+    /// geometry and the options, so that answer is the same on any machine: time decides only
+    /// whether the refined answer is there. Off: refused with [`FeaError::OutOfTime`].
+    pub first_mesh_on_timeout: bool,
     /// The exact surface the input triangles approximate: boundary nodes (corners and
     /// mid-sides) are moved onto it, so quadratic elements there are curved and follow it
     /// (a round faceted coarsely is still round). None: straight-sided elements on the
@@ -398,6 +403,7 @@ impl Default for FeaOptions {
             max_tets: 400_000,
             work_tets: (2.0 * TETS_PER_S) as usize,
             first_max_tets: None,
+            first_mesh_on_timeout: false,
             surface: None,
         }
     }
@@ -425,8 +431,10 @@ pub enum FeaError {
     /// The supports leave rigid motions free; each entry describes one ("slide along x").
     NotHeld { free: Vec<String> },
     /// The run did not finish its schedule within its wall-clock budget (`stage`: what it was
-    /// doing). There is no answer rather than an answer that depends on machine load.
-    OutOfTime { stage: String, budget: Duration },
+    /// doing; `used`: how much of the processor it got, which says whether the machine was busy
+    /// or the run too large for the budget). There is no answer rather than an answer that
+    /// depends on machine load.
+    OutOfTime { stage: String, budget: Duration, used: Option<crate::budget::CpuUse> },
 }
 
 impl std::fmt::Display for FeaError {
@@ -438,11 +446,17 @@ impl std::fmt::Display for FeaError {
             FeaError::NoLoads => write!(f, "no loads: add a force, pressure, point load or gravity"),
             FeaError::EmptySet { name } => write!(f, "'{name}' names no faces of the part"),
             FeaError::NotHeld { free } => write!(f, "the supports leave the part free to move ({}); add a support that stops it", free.join(", ")),
-            FeaError::OutOfTime { stage, budget } => write!(
-                f,
-                "did not finish within its budget ({}, stopped {stage}); a run that cannot finish gives no figure rather than a different one, so build again when the machine is less busy",
-                if *budget < Duration::from_secs(1) { format!("{} ms", budget.as_millis()) } else { format!("{:.1} s", budget.as_secs_f64()) }
-            ),
+            FeaError::OutOfTime { stage, budget, used } => {
+                write!(f, "did not finish within its budget ({}, stopped {stage}", if *budget < Duration::from_secs(1) { format!("{} ms", budget.as_millis()) } else { format!("{:.1} s", budget.as_secs_f64()) })?;
+                // Busy only when it was measured: a run that had the processor all along fails
+                // the same way on every build.
+                match used.as_ref().map(|u| (u.busy(), u.text())) {
+                    Some((Some(true), t)) => write!(f, "; it had {t}: the machine was busy, so it may finish on a quieter build)"),
+                    Some((Some(false), t)) => write!(f, "; it had {t}: the machine was not busy, so this run is too large for this budget and fails the same way on every build)"),
+                    _ => write!(f, ")"),
+                }?;
+                write!(f, "; a run that cannot finish gives no figure rather than a different one")
+            }
         }
     }
 }
@@ -1551,6 +1565,9 @@ pub struct FeaResult {
     pub budget_exhausted: bool,
     /// The peak keeps rising under refinement (likely a sharp inside corner).
     pub singular_peak: bool,
+    /// The figures are the first mesh's: its refinement ran out of time (what it was doing),
+    /// with [`FeaOptions::first_mesh_on_timeout`]. `error_estimate` says how far off it may be.
+    pub first_mesh_only: Option<String>,
     pub notes: Vec<String>,
     pub stats: FeaStats,
     /// Per-element raw stress at the 4 Gauss points (used by buckling and refinement).
@@ -2225,12 +2242,13 @@ fn peaks(mesh: &QuadMesh, u: &[f64], stress: &[[f64; 6]], axis: Option<P3>, keep
 /// See the module docs.
 pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     let start = Instant::now();
+    let clock = crate::budget::CpuClock::start();
     let opts = &problem.options;
     // The wall-clock limit: the budget and half again, at least a second more (the work
     // allowance is sized to the budget on a quiet machine; the rest is room for a busy one).
     // Passing it refuses the run; it never picks a different answer.
     let deadline = start + opts.budget + (opts.budget / 2).max(Duration::from_secs(1));
-    let out_of_time = |stage: &str| FeaError::OutOfTime { stage: stage.to_string(), budget: opts.budget };
+    let out_of_time = |stage: &str| FeaError::OutOfTime { stage: stage.to_string(), budget: opts.budget, used: Some(clock.used()) };
     let (lo, hi) = bbox(&problem.vertices);
     let volume = tetmesh::enclosed_volume(&problem.vertices, &problem.triangles).abs();
     let h0 = opts.size.unwrap_or_else(|| auto_size(volume, opts.initial_tets));
@@ -2276,6 +2294,10 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     let mut budget_exhausted = false;
     let mut mesh_total = Duration::ZERO;
     let mut solve_total = Duration::ZERO;
+    // The first mesh's complete result, kept to answer with when a refinement runs out of time
+    // (`first_mesh_on_timeout`), and what that refinement was doing.
+    let mut first_result: Option<(FeaResult, Option<f64>, Option<String>)> = None;
+    let mut cut_short: Option<&str> = None;
     loop {
         let first = best.is_none();
         // The first mesh may use 60% of the budget (at least 2 s: a short budget is for the
@@ -2288,6 +2310,10 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         };
         let s = match solve_on(problem, &size, Some(deadline), Some(mesh_deadline), max_tets, strict) {
             Ok(s) => s,
+            Err(FeaError::Mesh(MeshError::Budget { .. })) if !first && first_result.is_some() => {
+                cut_short = Some("meshing a refined mesh");
+                break;
+            }
             // the mesher ran out of time: no answer (a refinement cut short is not a result,
             // and falling back to the previous mesh would make the answer depend on load)
             Err(e @ FeaError::Mesh(MeshError::Budget { .. })) => return Err(e),
@@ -2302,9 +2328,17 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             }
         };
         if s.cg.timed_out && !s.cg.converged {
+            if !first && first_result.is_some() {
+                cut_short = Some("solving a refined mesh");
+                break;
+            }
             return Err(out_of_time(if first { "solving the first mesh" } else { "solving a refined mesh" }));
         }
         if Instant::now() > deadline {
+            if !first && first_result.is_some() {
+                cut_short = Some("recovering a refined mesh's stresses");
+                break;
+            }
             return Err(out_of_time("recovering the stresses"));
         }
         mesh_total += s.mesh_time;
@@ -2413,6 +2447,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             converged: false,
             budget_exhausted: false,
             singular_peak: at_sharp,
+            first_mesh_only: None,
             notes: Vec::new(),
             stats,
             elem_stress: es.clone(),
@@ -2426,6 +2461,9 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             ));
             best = Some(result);
             break;
+        }
+        if first && opts.first_mesh_on_timeout && opts.adaptive {
+            first_result = Some((result.clone(), raw_change, clamp_note.clone()));
         }
         best = Some(result);
         last_raw_change = raw_change;
@@ -2514,7 +2552,23 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         size = new_size;
         iteration += 1;
     }
+    // A refinement ran out of time: the first mesh answers, the same on any machine, and says so.
+    if let Some(stage) = cut_short {
+        let (r, raw, clamp) = first_result.take().expect("kept with first_mesh_on_timeout");
+        best = Some(r);
+        last_raw_change = raw;
+        clamp_note = clamp;
+        budget_exhausted = false;
+        facet_limited = false;
+        notes.retain(|n| !n.contains("refinement"));
+        notes.push(format!(
+            "note: its refinement did not finish within the budget (stopped {stage}), so these figures are from the first mesh, {} tets, whose estimated error is {:.0}% (the peak stress usually rises as the mesh refines)",
+            best.as_ref().map_or(0, |r| r.stats.tets),
+            best.as_ref().map_or(0.0, |r| r.error_estimate) * 100.0
+        ));
+    }
     let mut result = best.expect("at least one solve");
+    result.first_mesh_only = cut_short.map(str::to_string);
     // convergence and singularity judgement
     let settled = result.peak_change.is_some_and(|c| c <= opts.peak_tolerance);
     result.converged = result.stats.cg_residual <= opts.solver_tolerance * 1.0001 && (!opts.adaptive || settled || result.error_estimate < 0.02);

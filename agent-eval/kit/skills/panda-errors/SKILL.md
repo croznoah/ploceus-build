@@ -30,6 +30,7 @@ error[E0514] box.cable: `body` has no face `sid(-x)`
 Everything the build says has a stable code and the same shape: `level[CODE] where: message`, then `--> file:line:col`, the line with a caret, and `= fix:`.
 
 - Levels: `error` (not built), `warning` (built, but probably not what you meant), `FAIL` / `pass` / `skip` / `look` (a `check` line; its code ends the line, `[C0201]`), `note` (a fact the build measured or simulated, `note[N0200] screws: …`).
+- A `skip` is a check the build could not answer this time; it says why and what answers it (`fine: true` on a strength check runs FEA for up to 20 s). Keep the check in the design: it runs again on every build. Deleting it only hides the question; if it stays skipped, tell the user it was not checked.
 - Letters: E refusals, W warnings, C checks, N facts. Codes never change number. `panda docs codes` lists every one; `--json` gives each result as `findings` with part, feature, face, file, line and the point it is at.
 - `= downstream:` under an error lists what it took with it (skipped features, parts standing on them, checks not run). Everything else was built: fix the error and they come back.
 - `note[N0501] recovery:` after an edit broke the build: which change since the last build that worked did it (a number: the value nearest yours that still builds; a line: its old and new text). Take the smallest of those changes.

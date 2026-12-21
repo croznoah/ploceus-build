@@ -68,9 +68,11 @@ LOADS, SUPPORTS AND STRENGTH (structural boundary conditions, not print supports
   across (the note gives it): the stress right under it is that patch's; `on` a face is exact.
 
   Every build answers with a `structural:` note per loaded, held part and case: deflection, peak
-  stress, safety factor, and the tier that answered (a beam, plate or vessel model in ms; FEA,
-  cached and within ~2 s, when the part is not a clean case or the answer is within 30% of its
-  limit), its assumptions and what it did not run.
+  stress, safety factor, and the tier that answered (a beam, a flat plate of one thickness with
+  any outline, or a vessel model in ms; FEA, cached and within ~2 s, when the part is not a clean
+  case or the answer is within 30% of its limit), its assumptions and what it did not run. A
+  check FEA cannot finish in the build's time is skipped, saying why and giving the line with
+  `fine: true`; keep the check (it runs again every build) rather than deleting it.
 ";
 
 pub const FREEFORM: &str = "\

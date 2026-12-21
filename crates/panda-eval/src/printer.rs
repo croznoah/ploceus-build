@@ -242,12 +242,11 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
 }
 
 /// W0620: a made part larger than the bed, in any upright orientation it could be printed in
-/// as modelled (turned about z by a quarter turn included). Only when the design gives its
-/// printer: the default bed is a guess.
+/// as modelled (turned about z by a quarter turn included). W0630 when the bed is the one
+/// Panda assumed (no `bed:` given): the same test, saying the bed is a guess and how to give
+/// the real one.
 pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
-    if !p.given.contains(&"bed") {
-        return Vec::new();
-    }
+    let assumed = !p.given.contains(&"bed");
     let mut out = Vec::new();
     for pm in ev.parts.iter().filter(|x| !x.reference && !x.fixed) {
         let Some((lo, hi)) = pm.body.as_ref().and_then(|b| b.bounds()) else { continue };
@@ -270,6 +269,22 @@ pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
             }
             None => "make it smaller, or split it into parts that join (`panda split`, a joint, screws): it does not fit lying on any side".to_string(),
         };
+        if assumed {
+            // The smallest common bed it fits on as it prints: the agent writes its own.
+            let need = |k: usize| [180.0, 220.0, 256.0, 300.0, 350.0, 400.0, 500.0, 1000.0].into_iter().find(|b| *b >= pose[k] - 1e-6).unwrap_or(pose[k].ceil());
+            let (bx, by) = (need(0).max(need(1)), need(2).max(p.bed[2]));
+            let bed = format!("printer {{ bed: size({}, {}, {}) }}", trim(bx), trim(bx), trim(by));
+            out.push(
+                Diag::warning(
+                    "W0630",
+                    format!("`{}` is {} x {} x {} mm{how} and does not fit the {} bed Panda assumed (no printer given), even turned a quarter turn", pm.name, trim(d.x), trim(d.y), trim(d.z), p.bed_text()),
+                    span,
+                )
+                .path(pm.name.clone())
+                .fix(format!("if your printer's bed is larger, write it: `{bed}` (a bed it fits on as it prints); otherwise {fix}")),
+            );
+            continue;
+        }
         out.push(
             Diag::warning("W0620", format!("`{}` is {} x {} x {} mm{how} and does not fit the {} bed, even turned a quarter turn", pm.name, trim(d.x), trim(d.y), trim(d.z), p.bed_text()), span)
                 .path(pm.name.clone())

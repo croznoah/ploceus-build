@@ -149,7 +149,7 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
         let mut u = vec![0.0; 3 * n];
         let rep = fea::solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, Some(deadline));
         if rep.timed_out && !rep.converged {
-            return Err(FeaError::OutOfTime { stage: "solving for the buckling load's stresses".into(), budget });
+            return Err(FeaError::OutOfTime { stage: "solving for the buckling load's stresses".into(), budget, used: None });
         }
         let up: Vec<P3> = (0..n).map(|i| [u[3 * i], u[3 * i + 1], u[3 * i + 2]]).collect();
         let es = fea::element_stresses(&model.mesh, &model.d, &up, model.threads);
@@ -245,7 +245,7 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
     }
     if timed_out {
         // a factor from fewer Lanczos steps than the run needs would depend on machine load
-        return Err(FeaError::OutOfTime { stage: format!("after {} Lanczos steps", alpha.len()), budget });
+        return Err(FeaError::OutOfTime { stage: format!("after {} Lanczos steps", alpha.len()), budget, used: None });
     }
     let factors: Vec<f64> = ritz.iter().map(|(mu, _)| 1.0 / mu).collect();
     // first mode shape
