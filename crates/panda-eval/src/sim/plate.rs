@@ -363,8 +363,17 @@ fn in_tri(p: (f64, f64), a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> bool {
 /// The most elements the outline is cut into (the solve stays in tens of milliseconds).
 const MAX_TRIS: usize = 6000;
 
+/// The most work the direct solve may take (multiply-adds of the banded factor, about a tenth
+/// of a second): a compact outline (a wide plate) has a wide band, and is cut coarser until it
+/// fits. A count, so the mesh is the same on any machine.
+const MAX_FACTOR_WORK: f64 = 1.5e8;
+
 /// The plate answer for part `pm` in `case`, or why it is not a flat plate loaded across it.
 pub(crate) fn solve(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat) -> Result<Answer, String> {
+    solve_at(pm, mesh, case, mat, 1.0)
+}
+
+fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, coarser: f64) -> Result<Answer, String> {
     for l in case.loads.iter().filter(|l| l.part == pm.name) {
         if l.kind == LoadKind::Torque {
             return Err(format!("`{}` twists it (a torque): the plate model takes forces", l.text));
@@ -397,7 +406,7 @@ pub(crate) fn solve(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &S
     // Outline mesh: the boundary as constraints, refined to elements about half the thickness.
     let mut h = 0.5 * t;
     let min_h = (area / (0.43 * MAX_TRIS as f64)).sqrt();
-    h = h.max(min_h);
+    h = h.max(min_h) * coarser;
     let mut cdt: ConstrainedDelaunayTriangulation<Point2<f64>> = ConstrainedDelaunayTriangulation::new();
     for (a, b) in segs {
         if (a.0 - b.0).abs() + (a.1 - b.1).abs() < 1e-9 {
@@ -581,6 +590,10 @@ pub(crate) fn solve(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &S
             }
         }
     }
+    let work: f64 = first.iter().enumerate().map(|(i, f)| ((i - f) as f64).powi(2)).sum::<f64>() / 2.0;
+    if work > MAX_FACTOR_WORK && coarser < 8.0 {
+        return solve_at(pm, mesh, case, mat, coarser * (work / MAX_FACTOR_WORK).powf(0.25).clamp(1.2, 2.0));
+    }
     let mut k = Skyline::new(first);
     // Material: bending stiffness in the plate's plane.
     let e_mod = mat.e_along(u).min(mat.e_along(v));
@@ -607,10 +620,32 @@ pub(crate) fn solve(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &S
             }
         }
     }
-    // The element a point lies in (or the nearest, within a thickness of the outline).
+    // The element a point lies in (or the nearest, within a thickness of the outline), by a
+    // grid of the elements' boxes.
+    let (glo, cell) = {
+        let (mut x0, mut y0) = (f64::INFINITY, f64::INFINITY);
+        for p in &pts {
+            x0 = x0.min(p.0);
+            y0 = y0.min(p.1);
+        }
+        ((x0 - t, y0 - t), (2.0 * h).max(t))
+    };
+    let cell_of = |p: (f64, f64)| (((p.0 - glo.0) / cell).floor() as i64, ((p.1 - glo.1) / cell).floor() as i64);
+    let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (i, el) in elems.iter().enumerate() {
+        let vs = [pts[el.v[0]], pts[el.v[1]], pts[el.v[2]]];
+        let lo = cell_of((vs.iter().map(|p| p.0).fold(f64::INFINITY, f64::min) - t, vs.iter().map(|p| p.1).fold(f64::INFINITY, f64::min) - t));
+        let hi = cell_of((vs.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max) + t, vs.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max) + t));
+        for gx in lo.0..=hi.0 {
+            for gy in lo.1..=hi.1 {
+                grid.entry((gx, gy)).or_default().push(i);
+            }
+        }
+    }
     let find = |p: (f64, f64)| -> Option<usize> {
         let mut best: Option<(f64, usize)> = None;
-        for (i, el) in elems.iter().enumerate() {
+        for &i in grid.get(&cell_of(p)).map(|v| v.as_slice()).unwrap_or(&[]) {
+            let el = &elems[i];
             let (a, b, c) = (pts[el.v[0]], pts[el.v[1]], pts[el.v[2]]);
             if in_tri(p, a, b, c) {
                 return Some(i);
@@ -675,6 +710,26 @@ pub(crate) fn solve(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &S
     };
     let near_load = 2.0 * t.max(h);
     let near_clamp = t.max(1.5 * h);
+    // Sharp inside corners of the outline (it turns back on itself by more than 25 degrees at
+    // one point, material on the left of each run): the plate's stress there has no finite
+    // value and grows as the elements shrink, as FEA's does at a sharp inside edge.
+    let inside: Vec<(f64, f64)> = {
+        let key = |p: (f64, f64)| ((p.0 * 1e5).round() as i64, (p.1 * 1e5).round() as i64);
+        let from: HashMap<(i64, i64), (f64, f64)> = segs.iter().map(|(a, b)| (key(*a), (b.0 - a.0, b.1 - a.1))).collect();
+        let mut out = Vec::new();
+        for (a, b) in segs.iter() {
+            let d1 = (b.0 - a.0, b.1 - a.1);
+            let Some(d2) = from.get(&key(*b)) else { continue };
+            let turn = (d1.0 * d2.1 - d1.1 * d2.0).atan2(d1.0 * d2.0 + d1.1 * d2.1);
+            if turn < -25f64.to_radians() {
+                out.push(*b);
+            }
+        }
+        out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        out
+    };
+    let near_inside = 2.0 * h;
+    let mut peak_inside: Option<(f64, usize)> = None;
     let mut peak: Option<(f64, usize, Vec3)> = None;
     let mut peak_load: Option<(f64, usize)> = None;
     let mut peak_clamp: Option<(f64, usize)> = None;
@@ -703,6 +758,12 @@ pub(crate) fn solve(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &S
             }
             continue;
         }
+        if dist_to(&inside) < near_inside {
+            if peak_inside.is_none_or(|p| vm > p.0) {
+                peak_inside = Some((vm, i));
+            }
+            continue;
+        }
         if peak.is_none_or(|p| vm > p.0) {
             let th = 0.5 * (2.0 * txy).atan2(sx - sy);
             let (s1, s2) = (0.5 * (sx + sy) + ((0.5 * (sx - sy)).powi(2) + txy * txy).sqrt(), 0.5 * (sx + sy) - ((0.5 * (sx - sy)).powi(2) + txy * txy).sqrt());
@@ -716,7 +777,7 @@ pub(crate) fn solve(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &S
     let (vm, pe, dir) = match peak {
         Some(p) => p,
         None => {
-            let (v0, i) = peak_clamp.or(peak_load).ok_or("no plate elements away from its loads")?;
+            let (v0, i) = peak_inside.or(peak_clamp).or(peak_load).ok_or("no plate elements away from its loads")?;
             (v0, i, u)
         }
     };
@@ -729,6 +790,21 @@ pub(crate) fn solve(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &S
             g(vl),
             g(near_load)
         ));
+    }
+    // A sharp inside corner well over the rest: round it (the figure is away from it); else
+    // it is the peak.
+    let (mut vm, mut pe, mut dir) = (vm, pe, dir);
+    if let Some((vi, ii)) = peak_inside {
+        if vi > 1.15 * vm {
+            notes.push(format!(
+                "warning: at a sharp inside corner of its outline near {} the stress has no finite value (the plate model shows {} MPa, and it rises as the elements shrink): round that corner; the figures here are from {} mm and more away from it",
+                fmt_pt(at3(inside.iter().copied().min_by(|a, b| (a.0 - elems[ii].c.0).hypot(a.1 - elems[ii].c.1).total_cmp(&(b.0 - elems[ii].c.0).hypot(b.1 - elems[ii].c.1))).unwrap_or(elems[ii].c))),
+                g(vi),
+                g((near_inside * 10.0).round() / 10.0)
+            ));
+        } else if vi > vm {
+            (vm, pe, dir) = (vi, ii, dir);
+        }
     }
     if let Some((vc, ic)) = peak_clamp
         && vc > 1.15 * vm
@@ -748,7 +824,7 @@ pub(crate) fn solve(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &S
         }
     }
     if dmax > 0.5 * t {
-        notes.push(format!("deflection {} mm is over half its {} mm thickness: linear plate theory is off (it stiffens as it bends, a membrane), so the figures are a sign, not a size", g(dmax), g(t)));
+        notes.push(format!("deflection {} mm is over half its {} mm thickness: linear theory is off (it stiffens as it bends, a membrane), so the figures are a sign, not a size", g(dmax), g(t)));
     }
     let yld = mat.yield_along(dir);
     let field = Field { origin, u, v, pts: pts.clone(), tris: tris.clone(), w: x[..nv].to_vec() };

@@ -78,6 +78,19 @@ pub fn set_reduced_only(on: bool) {
     REDUCED_ONLY.store(on, Ordering::Relaxed);
 }
 
+static NO_FIRST_MESH: AtomicBool = AtomicBool::new(false);
+
+/// Let FEA answer with its first mesh when a refinement runs out of time (on by default; off
+/// for `panda optimize` and `panda sweep`, which compare samples and need every one answered
+/// by the same tier or not at all).
+pub fn set_first_mesh_answers(on: bool) {
+    NO_FIRST_MESH.store(!on, Ordering::Relaxed);
+}
+
+pub(crate) fn first_mesh_answers() -> bool {
+    !NO_FIRST_MESH.load(Ordering::Relaxed)
+}
+
 /// Whether [`set_reduced_only`] is on.
 pub fn reduced_only() -> bool {
     REDUCED_ONLY.load(Ordering::Relaxed)
@@ -960,6 +973,10 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
     // (A residual already near the solver's tolerance changes nothing the digest shows.)
     let residual = |n: &str| n.split("residual ").nth(1).and_then(|r| r.split(')').next()).and_then(|r| r.parse::<f64>().ok()).unwrap_or(1.0);
     if a.fea && let Some(n0) = a.notes.iter().find(|x| x.contains("before converging") && residual(x) > 1e-4) {
+        detail += &format!("; {}", n0.trim_start_matches("warning: "));
+    }
+    // The plate model's sharp inside corner: the figure is away from it.
+    if let Some(n0) = a.notes.iter().find(|x| x.starts_with("warning: at a sharp inside corner of its outline")) {
         detail += &format!("; {}", n0.trim_start_matches("warning: "));
     }
     if a.fea && let Some(n0) = a.notes.iter().find(|x| x.starts_with("at a sharp inside edge") || x.starts_with("the peak is under the point load at")) {

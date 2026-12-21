@@ -213,6 +213,14 @@ pub struct CpuUse {
     pub wall: Duration,
     pub cpu: Option<Duration>,
     pub waited: Option<Duration>,
+    /// The machine's load (runnable threads, averaged over the last minute) and its cores.
+    pub load: Option<(f64, usize)>,
+}
+
+fn machine_load() -> Option<(f64, usize)> {
+    let s = std::fs::read_to_string("/proc/loadavg").ok()?;
+    let l: f64 = s.split_whitespace().next()?.parse().ok()?;
+    Some((l, std::thread::available_parallelism().ok()?.get()))
 }
 
 fn proc_cpu() -> Option<Duration> {
@@ -240,20 +248,23 @@ impl CpuClock {
             wall: self.wall.elapsed(),
             cpu: self.cpu.and_then(|c0| proc_cpu().map(|c| c.saturating_sub(c0))),
             waited: self.waited.and_then(|w0| thread_waited().map(|w| w.saturating_sub(w0))),
+            load: machine_load(),
         }
     }
 }
 
 impl CpuUse {
-    /// Starved of the processor: the process got well under one core over the run, or its
-    /// thread waited a third of the run for a core. None when neither could be measured.
+    /// Starved of the processor: the process got well under one core over the run, its thread
+    /// waited a third of the run for a core, or the machine had a quarter more runnable
+    /// threads than cores. None when none of these could be measured.
     pub fn busy(&self) -> Option<bool> {
         let w = self.wall.as_secs_f64();
         let starved = self.cpu.map(|c| c.as_secs_f64() < 0.5 * w);
         let queued = self.waited.map(|q| q.as_secs_f64() > 0.3 * w);
-        match (starved, queued) {
-            (None, None) => None,
-            (a, b) => Some(a.unwrap_or(false) || b.unwrap_or(false)),
+        let loaded = self.load.map(|(l, n)| l > 1.25 * n as f64);
+        match (starved, queued, loaded) {
+            (None, None, None) => None,
+            (a, b, c) => Some(a.unwrap_or(false) || b.unwrap_or(false) || c.unwrap_or(false)),
         }
     }
 
@@ -266,6 +277,9 @@ impl CpuUse {
         };
         if let Some(q) = self.waited.filter(|q| q.as_secs_f64() > 0.05) {
             t += &format!(", {} of it waiting for a core", s(q));
+        }
+        if let Some((l, n)) = self.load {
+            t += &format!(", the machine's load {l:.0} on {n} cores");
         }
         t
     }

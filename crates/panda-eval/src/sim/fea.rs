@@ -465,7 +465,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         work_tets: work_tets(eff.fine),
         first_max_tets: eff.fine.then(|| (cap_frac * super::FINE_BUDGET.as_secs_f64() * FINE_TETS_PER_S).max(BUILD_MAX_TETS as f64) as usize),
         // A refinement out of time answers with the first mesh, labelled (not cached).
-        first_mesh_on_timeout: true,
+        first_mesh_on_timeout: super::first_mesh_answers(),
         ..FeaOptions::default()
     };
     h.bytes(format!("{} {} {} {} {}", options.initial_tets, options.max_refinements, eff.fine, eff.buckling, options.work_tets).as_bytes());

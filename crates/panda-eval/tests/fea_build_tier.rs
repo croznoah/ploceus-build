@@ -130,18 +130,19 @@ fn a_branching_part_no_model_takes_still_gets_a_bound_at_the_section_carrying_th
 fn the_out_of_time_message_says_busy_only_when_the_run_was_starved() {
     use panda_sim::budget::CpuUse;
     use panda_sim::fea::FeaError;
-    let e = |cpu: f64, waited: f64| FeaError::OutOfTime {
+    let e = |cpu: f64, waited: f64, load: f64| FeaError::OutOfTime {
         stage: "solving the first mesh".into(),
         budget: Duration::from_secs(2),
-        used: Some(CpuUse { wall: Duration::from_secs_f64(3.5), cpu: Some(Duration::from_secs_f64(cpu)), waited: Some(Duration::from_secs_f64(waited)) }),
+        used: Some(CpuUse { wall: Duration::from_secs_f64(3.5), cpu: Some(Duration::from_secs_f64(cpu)), waited: Some(Duration::from_secs_f64(waited)), load: Some((load, 8)) }),
     }
     .to_string();
-    // The eval's run: 3.3 s of processor time in 3.5 s, no waiting: too large, every build.
-    let big = e(3.3, 0.0);
+    // 3.3 s of processor time in 3.5 s, no waiting, a quiet machine: too large, every build.
+    let big = e(3.3, 0.0, 2.0);
     assert!(big.contains("too large for this budget") && big.contains("fails the same way on every build") && !big.contains("machine was busy"), "{big}");
     assert!(!big.contains("less busy"), "{big}");
-    // Starved: 1.3 s of processor time in 3.5 s, or waiting for a core most of it.
-    for busy in [e(1.3, 0.0), e(3.3, 2.0)] {
+    // Starved: 1.3 s of processor time in 3.5 s, waiting for a core most of it, or a machine
+    // with four runnable threads for every core.
+    for busy in [e(1.3, 0.0, 2.0), e(3.3, 2.0, 2.0), e(14.9, 0.0, 32.0)] {
         assert!(busy.contains("the machine was busy"), "{busy}");
     }
 }
@@ -186,4 +187,22 @@ fn a_part_larger_than_the_assumed_bed_says_so_and_how_to_give_the_real_one() {
     let small = format!("printer {{ bed: size(220, 220, 250) }}\n{TRELLIS}");
     let m4 = evaluate(&small);
     assert!(m4.diags.iter().any(|d| d.code == "W0620") && !m4.diags.iter().any(|d| d.code == "W0630"));
+}
+
+#[test]
+fn a_plate_with_a_sharp_inside_corner_says_to_round_it() {
+    // An L-shaped lid held along one edge: the inside corner of the L concentrates stress
+    // without limit in plate theory, as at a sharp inside edge in FEA.
+    let src = r#"design lp "an L-shaped lid plate held on one edge"
+part p material PETG {
+  body = polygon([0, 0], [200, 0], [200, 80], [90, 80], [90, 160], [0, 160], h: 3)
+}
+fixed p.body.side(1)
+load 4 N at {x: 60, y: 150, z: 3} toward -z
+check stress(p) <= 30 MPa
+"#;
+    let m = evaluate(src);
+    let c = check(&m, "stress(p)");
+    assert_eq!(c.pass, Some(true), "{}", c.detail);
+    assert!(c.detail.contains("flat plate") && c.detail.contains("sharp inside corner of its outline near (90, 80, 1.5)") && c.detail.contains("round that corner"), "{}", c.detail);
 }
