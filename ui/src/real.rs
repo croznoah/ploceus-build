@@ -122,7 +122,7 @@ impl Build {
         self.parts.iter().find(|p| p.name == name)
     }
 
-    fn crashed(msg: String) -> Build {
+    pub(crate) fn crashed(msg: String) -> Build {
         Build {
             design: None,
             parts: vec![],
