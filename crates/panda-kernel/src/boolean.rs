@@ -547,6 +547,9 @@ struct Fuse {
     src: Vec<SrcEdge>,
     /// Section source edges lying on each face (by global face index).
     sections_on: Vec<Vec<usize>>,
+    /// For each source edge that is a section: the two faces (global indices) it was cut
+    /// from. None for the operands' own edges.
+    sec_faces: Vec<Option<(usize, usize)>>,
     /// Same-domain face pairs (global indices).
     same_domain: Vec<Vec<usize>>,
     surfaces: [Vec<Surface>; 2],
@@ -607,6 +610,7 @@ impl Fuse {
             pool,
             src,
             sections_on: vec![Vec::new(); nf],
+            sec_faces: vec![None; a.edges.len() + b.edges.len()],
             same_domain: vec![Vec::new(); nf],
             surfaces: [a.surfaces.clone(), b.surfaces.clone()],
             touching: Vec::new(),
@@ -817,6 +821,7 @@ impl Fuse {
                         self.pool.add(c.eval(t0));
                         self.pool.add(c.eval(t1));
                         self.src.push(SrcEdge { curve: c, t0, t1, within });
+                        self.sec_faces.push(Some((ia, ib)));
                         let k = self.src.len() - 1;
                         self.sections_on[ia].push(k);
                         self.sections_on[ib].push(k);
@@ -1035,6 +1040,21 @@ impl Fuse {
 
     // ---- step 3: rebuild faces from pieces ----
 
+    /// Whether a piece of the section of faces `ia` and `ib` lies on both. The section was
+    /// trimmed to both faces before it was split (`trim`), but it is split afterwards at
+    /// every shared vertex lying on it, some found by other face pairs (where a third face
+    /// crosses): a crossing of a face's boundary the trim missed is such a vertex, and the
+    /// piece beyond it lies off that face. One decision per piece, made the same way for
+    /// both faces, so the two faces agree on it.
+    fn section_piece_on(&self, ia: usize, ib: usize, p: &Piece) -> bool {
+        let m = p.mid();
+        [ia, ib].iter().all(|&gi| {
+            let f = &self.faces[gi];
+            let uv = f.uv(m);
+            crate::uvpoly::loops_contain_cached(&f.loops, &f.cache, uv) != Some(false) || f.boundary_distance(m) <= 10.0 * TOL
+        })
+    }
+
     fn split_face(
         &self,
         gi: usize,
@@ -1066,7 +1086,8 @@ impl Fuse {
         let on_boundary: Vec<usize> = boundary.iter().map(|h| h.piece).collect();
         let mut interior: Vec<usize> = Vec::new();
         for &s in &self.sections_on[gi] {
-            interior.extend(src_pieces[s].iter().map(|x| x.0));
+            let faces = self.sec_faces[s];
+            interior.extend(src_pieces[s].iter().map(|x| x.0).filter(|&pid| faces.is_none_or(|(ia, ib)| self.section_piece_on(ia, ib, &pieces[pid]))));
         }
         for &gj in &self.same_domain[gi] {
             for &(src, _, _) in &self.faces[gj].coedges {

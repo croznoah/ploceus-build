@@ -250,6 +250,21 @@ fn nightly_cases_fixed() {
         ("splines 0xa002 3006", Blob { at: Vec3 { x: -2.1923208186004186, y: 2.8697086834047916, z: -3.080217873138647 }, s: 1.5265129789467031, h: 16.278079551710647, k: 0 }, Blob { at: Vec3 { x: 1.0096132123386212, y: 5.02251075171748, z: -2.866973895444235 }, s: 0.6825925234821858, h: 16.16869419940783, k: 0 }, None),
         // Subtract: mesh not watertight
         ("round 0x7e57 487", Ball { at: Vec3 { x: -1.7, y: -4.2, z: 0.1 }, r: 4.5 }, Torus { at: Vec3 { x: 2.3, y: 3.8, z: -3.9 }, major: 8.0, minor: 3.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, None),
+        // Fixed by keeping a section piece only where it lies on both its faces (split at a vertex another face pair found):
+        // Union: could not rebuild face b.top: edges cross without a shared vertex near Vec3 { x: 1.0454160550767067, y:
+        ("splines 0xa001 609", Blob { at: Vec3 { x: -4.115280012559322, y: -0.391389246216697, z: 2.756740157440226 }, s: 1.112668665729849, h: 16.57018995598642, k: 2 }, Blob { at: Vec3 { x: -4.795233348247569, y: -4.313413273696231, z: 0.9140378673665861 }, s: 1.5587508750922139, h: 16.378978737540766, k: 0 }, None),
+        // Union: could not rebuild face a.bottom: edges cross without a shared vertex near Vec3 { x: -10.800256216580337
+        ("splines 0xa002 2692", Blob { at: Vec3 { x: -1.2824825666386293, y: 0.20644845755818153, z: 1.2209441221795867 }, s: 1.1000040392577426, h: 4.411399985941105, k: 2 }, Blob { at: Vec3 { x: -4.5043473386987625, y: -0.01567380909408911, z: -2.5837648972043423 }, s: 0.7540883845531645, h: 16.90395107567466, k: 0 }, None),
+        // Union: could not rebuild face b.bottom: edges cross without a shared vertex near Vec3 { x: 7.1922203024772715,
+        ("splines 0xa002 276", Blob { at: Vec3 { x: 1.8485291180671393, y: -3.0575745119968003, z: -3.1666845369695666 }, s: 0.9324899302288667, h: 8.632199182319, k: 2 }, Blob { at: Vec3 { x: 0.19697480395072553, y: -5.7863970299808685, z: 0.24595947186692602 }, s: 1.226713714891557, h: 16.05879445593293, k: 0 }, None),
+        // Union: could not rebuild face b.top: edges cross without a shared vertex near Vec3 { x: -5.569544476527894, y:
+        ("splines 0xa002 526", Blob { at: Vec3 { x: 1.8833557150551412, y: -2.720735474670202, z: 2.5947932376415173 }, s: 1.4903411375362923, h: 16.46701234269854, k: 0 }, Blob { at: Vec3 { x: -2.0441566367923794, y: 2.281009195408007, z: 1.1779011572226192 }, s: 0.7958053782346118, h: 12.110782829490779, k: 2 }, None),
+        // Union: could not rebuild face b.top: edges cross without a shared vertex near Vec3 { x: -6.066660804536856, y:
+        ("splines 0x7e57 308", Blob { at: Vec3 { x: -3.6058703203032683, y: 3.0034014521168064, z: 3.9751537050787364 }, s: 0.7945270358356485, h: 12.85143070488649, k: 0 }, Blob { at: Vec3 { x: -0.07359144165749854, y: 2.438278576239334, z: -2.083548833937658 }, s: 1.3703291438274552, h: 8.086443210604271, k: 2 }, None),
+        // FAIL Union: could not rebuild face b.bottom: edges cross without a shared vertex near Vec3 { x: 7.858207839224673, 
+        ("splines 0xc203 290", Blob { at: Vec3 { x: 5.3492843288167755, y: 1.6931353032453575, z: 1.5159442071413372 }, s: 0.7449269806746578, h: 12.619066351539946, k: 2 }, Blob { at: Vec3 { x: 4.179521088950027, y: 2.5530974596146976, z: 2.1074986882699447 }, s: 1.0332490802897056, h: 8.31970186273285, k: 2 }, None),
+        // FAIL Union: could not rebuild face b.bottom: edges cross without a shared vertex near Vec3 { x: -6.978432852523649,
+        ("splines 0xc203 893", Blob { at: Vec3 { x: -0.8011049492313749, y: 1.3478761378176394, z: -1.338098267318668 }, s: 0.8522070302508542, h: 12.573160796486407, k: 0 }, Blob { at: Vec3 { x: -1.1446570656175137, y: 4.095434950192853, z: 3.799735340037313 }, s: 1.1431030000605849, h: 4.227298025954047, k: 1 }, None),
     ];
     let failures = run_cases(&cases);
     assert!(failures.is_empty(), "{} of {} failed:\n{}", failures.len(), cases.len(), failures.join("\n"));
@@ -359,8 +374,6 @@ fn nightly_known_failures() {
         ("splines 0xa001 2843", Torus { at: Vec3 { x: 8.3, y: 7.8, z: 0.1 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Torus { at: Vec3 { x: 6.3, y: 7.8, z: -1.9 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Some((false, false))),
         // Intersect: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 3 is u
         ("splines 0xa001 4079", Ball { at: Vec3 { x: 8.3, y: -0.2, z: 0.1 }, r: 6.0 }, Cyl { at: Vec3 { x: 5.0, y: -5.0, z: -5.0 }, r: 10.0, h: 5.0 }, Some((false, true))),
-        // Union: could not rebuild face b.top: edges cross without a shared vertex near Vec3 { x: 1.0454160550767067, y:
-        ("splines 0xa001 609", Blob { at: Vec3 { x: -4.115280012559322, y: -0.391389246216697, z: 2.756740157440226 }, s: 1.112668665729849, h: 16.57018995598642, k: 2 }, Blob { at: Vec3 { x: -4.795233348247569, y: -4.313413273696231, z: 0.9140378673665861 }, s: 1.5587508750922139, h: 16.378978737540766, k: 0 }, None),
         // Intersect: boolean produced an invalid body: edge 1 is used by 1 coedges (a closed solid needs 2); edge 2 is u
         ("splines 0xa001 680", Blob { at: Vec3 { x: 3.71866078568034, y: -1.046685018864613, z: -3.0438066628324965 }, s: 0.8793977054493519, h: 8.041619929467446, k: 2 }, Blob { at: Vec3 { x: -1.5153303159906688, y: -3.554737280462165, z: 3.5603900752489777 }, s: 1.4407564304087592, h: 12.717477945685019, k: 2 }, None),
         // Union: mesh not watertight
@@ -369,20 +382,12 @@ fn nightly_known_failures() {
         ("splines 0xa002 1064", Blob { at: Vec3 { x: 2.5297987399692055, y: -0.057507297256888634, z: -1.4441638875963143 }, s: 1.3726841909299794, h: 12.759434023043447, k: 2 }, Blob { at: Vec3 { x: -4.618617237077158, y: -1.796267864392318, z: -1.178991700223885 }, s: 1.2807435473000108, h: 8.1772741432117, k: 0 }, None),
         // Intersect: boolean produced an invalid body: edge 1 is used by 1 coedges (a closed solid needs 2); edge 2 is u
         ("splines 0xa002 1615", Blob { at: Vec3 { x: 1.169125276782295, y: 0.8391019039978422, z: -2.362008031145283 }, s: 1.1900786606719644, h: 8.767942476947345, k: 2 }, Blob { at: Vec3 { x: -5.198070298402831, y: -2.345407435510662, z: 2.8821953529016717 }, s: 1.347258443268844, h: 4.533072733356709, k: 0 }, None),
-        // Union: could not rebuild face a.bottom: edges cross without a shared vertex near Vec3 { x: -10.800256216580337
-        ("splines 0xa002 2692", Blob { at: Vec3 { x: -1.2824825666386293, y: 0.20644845755818153, z: 1.2209441221795867 }, s: 1.1000040392577426, h: 4.411399985941105, k: 2 }, Blob { at: Vec3 { x: -4.5043473386987625, y: -0.01567380909408911, z: -2.5837648972043423 }, s: 0.7540883845531645, h: 16.90395107567466, k: 0 }, None),
-        // Union: could not rebuild face b.bottom: edges cross without a shared vertex near Vec3 { x: 7.1922203024772715,
-        ("splines 0xa002 276", Blob { at: Vec3 { x: 1.8485291180671393, y: -3.0575745119968003, z: -3.1666845369695666 }, s: 0.9324899302288667, h: 8.632199182319, k: 2 }, Blob { at: Vec3 { x: 0.19697480395072553, y: -5.7863970299808685, z: 0.24595947186692602 }, s: 1.226713714891557, h: 16.05879445593293, k: 0 }, None),
-        // Union: could not rebuild face b.top: edges cross without a shared vertex near Vec3 { x: -5.569544476527894, y:
-        ("splines 0xa002 526", Blob { at: Vec3 { x: 1.8833557150551412, y: -2.720735474670202, z: 2.5947932376415173 }, s: 1.4903411375362923, h: 16.46701234269854, k: 0 }, Blob { at: Vec3 { x: -2.0441566367923794, y: 2.281009195408007, z: 1.1779011572226192 }, s: 0.7958053782346118, h: 12.110782829490779, k: 2 }, None),
         // Union: mesh not watertight
         ("splines 0xa002 5438", Blob { at: Vec3 { x: 5.10334272436817, y: -2.1322962229394853, z: 3.731887684776498 }, s: 1.5817368949017145, h: 12.215567963743048, k: 0 }, Blob { at: Vec3 { x: 4.586346396767059, y: -4.22156137999, z: 3.5195040829858932 }, s: 1.4070004952715933, h: 12.436629021576543, k: 2 }, None),
         // Intersect: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 3 is u
         ("splines 0xa002 675", Blob { at: Vec3 { x: -2.1880531008569504, y: -2.8333368431898713, z: 3.6059828586600515 }, s: 1.4835807927162166, h: 16.094724015198796, k: 0 }, Blob { at: Vec3 { x: 1.8958709943418883, y: 2.327688023790497, z: 3.800902236138815 }, s: 0.8488655086362136, h: 16.951188841908177, k: 2 }, None),
         // Union: mesh not watertight
         ("loftloft 0x7e57 281", Loft { at: Vec3 { x: 5.0, y: -5.0, z: 5.0 }, h: 5.0, outlines: [(1, 15.0, 30.0), (1, 15.0, 30.0), (0, 10.0, 15.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 7.034268935531493, y: -9.11743764684239, z: 3.325706228359202 }, h: 15.0, outlines: [(1, 10.0, 15.0), (1, 20.0, 15.0), (0, 15.0, 5.0)], n: 2, smooth: false }, None),
-        // Union: could not rebuild face b.top: edges cross without a shared vertex near Vec3 { x: -6.066660804536856, y:
-        ("splines 0x7e57 308", Blob { at: Vec3 { x: -3.6058703203032683, y: 3.0034014521168064, z: 3.9751537050787364 }, s: 0.7945270358356485, h: 12.85143070488649, k: 0 }, Blob { at: Vec3 { x: -0.07359144165749854, y: 2.438278576239334, z: -2.083548833937658 }, s: 1.3703291438274552, h: 8.086443210604271, k: 2 }, None),
         // Union: boolean produced an invalid body: edge 3 is used by 1 coedges (a closed solid needs 2); edge 5 is used 
         ("round 0x7e57 396", Torus { at: Vec3 { x: 6.3, y: -8.2, z: -1.9 }, major: 8.0, minor: 3.0, tilt: Vec3 { x: 0.0, y: -0.14834045293024462, z: 0.9889363528682975 } }, Lying { at: Vec3 { x: -2.5, y: -5.0, z: 5.0 }, r: 5.0, l: 30.0, along_y: false }, None),
         // From a 100k-operation run, --ops 33400 at seeds 0xc201, 0xc202 and 0xc203.
@@ -440,8 +445,6 @@ fn nightly_known_failures() {
         ("loftloft 0xc202 1787", Loft { at: Vec3 { x: 6.855495307096871, y: -9.294473504896915, z: 3.9831878792858393 }, h: 5.0, outlines: [(1, 30.0, 30.0), (1, 25.0, 5.0), (0, 5.0, 10.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 1.722610840653151, y: -3.293512635125044, z: 2.921619497336366 }, h: 5.0, outlines: [(0, 25.0, 15.0), (2, 30.0, 25.0), (2, 5.0, 10.0)], n: 2, smooth: false }, None),
         // FAIL Intersect: boolean produced an invalid body: edge 2 is used by 1 coedges (a closed solid needs 2); edge 3 is u
         ("splines 0xc202 1843", Blob { at: Vec3 { x: 1.655370137970813, y: 5.766555068811359, z: -0.7017642870254566 }, s: 1.0096319842786832, h: 8.99237242527386, k: 2 }, Blob { at: Vec3 { x: -1.820279012056349, y: 2.6417129005044107, z: -3.0225677014592183 }, s: 1.3834200071290026, h: 8.519679351385594, k: 0 }, None),
-        // FAIL Union: could not rebuild face b.bottom: edges cross without a shared vertex near Vec3 { x: 7.858207839224673, 
-        ("splines 0xc203 290", Blob { at: Vec3 { x: 5.3492843288167755, y: 1.6931353032453575, z: 1.5159442071413372 }, s: 0.7449269806746578, h: 12.619066351539946, k: 2 }, Blob { at: Vec3 { x: 4.179521088950027, y: 2.5530974596146976, z: 2.1074986882699447 }, s: 1.0332490802897056, h: 8.31970186273285, k: 2 }, None),
         // FAIL Union: could not rebuild face b.side(+x): edge does not lie on its surface
         ("loftloft 0xc203 575", Loft { at: Vec3 { x: 10.0, y: -5.0, z: 15.0 }, h: 5.0, outlines: [(2, 20.0, 20.0), (0, 10.0, 15.0), (1, 25.0, 5.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 8.16189582312526, y: -7.747748417449424, z: 14.677213351595103 }, h: 5.0, outlines: [(0, 10.0, 30.0), (0, 20.0, 5.0), (2, 5.0, 15.0)], n: 3, smooth: true }, None),
         // FAIL Intersect: boolean produced an invalid body: edge 9 is used by 1 coedges (a closed solid needs 2); edge 10 is 
@@ -450,8 +453,6 @@ fn nightly_known_failures() {
         ("loftloft 0xc203 813", Loft { at: Vec3 { x: 9.412448841579995, y: -6.197516125443176, z: 0.4217995865211024 }, h: 5.0, outlines: [(0, 20.0, 15.0), (0, 10.0, 15.0), (0, 30.0, 15.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 14.15070345889499, y: -6.445185911595781, z: 3.799800331859404 }, h: 10.0, outlines: [(2, 15.0, 5.0), (1, 25.0, 20.0), (0, 20.0, 20.0)], n: 2, smooth: false }, None),
         // FAIL Intersect: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 5 is u
         ("round 0xc203 862", Torus { at: Vec3 { x: -1.7, y: 1.8, z: 2.1 }, major: 10.0, minor: 1.5, tilt: Vec3 { x: -0.13552618543578768, y: 0.406578556307363, z: 0.9035079029052513 } }, Lying { at: Vec3 { x: -10.0, y: 7.5, z: 7.5 }, r: 5.0, l: 30.0, along_y: true }, None),
-        // FAIL Union: could not rebuild face b.bottom: edges cross without a shared vertex near Vec3 { x: -6.978432852523649,
-        ("splines 0xc203 893", Blob { at: Vec3 { x: -0.8011049492313749, y: 1.3478761378176394, z: -1.338098267318668 }, s: 0.8522070302508542, h: 12.573160796486407, k: 0 }, Blob { at: Vec3 { x: -1.1446570656175137, y: 4.095434950192853, z: 3.799735340037313 }, s: 1.1431030000605849, h: 4.227298025954047, k: 1 }, None),
         // FAIL Union: mesh not watertight
         ("loftloft 0xc203 1142", Loft { at: Vec3 { x: 3.8528666398033207, y: 2.9092517241976315, z: 20.458606198425663 }, h: 15.0, outlines: [(1, 10.0, 30.0), (2, 20.0, 10.0), (2, 15.0, 10.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: 9.034473751804367, y: 4.476407429169978, z: 19.399469087410417 }, h: 15.0, outlines: [(0, 20.0, 30.0), (2, 5.0, 15.0), (0, 25.0, 10.0)], n: 3, smooth: false }, None),
         // FAIL Union: mesh not watertight
