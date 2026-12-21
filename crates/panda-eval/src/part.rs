@@ -4177,14 +4177,15 @@ fn narrowed_by_feature(b: &Body, face: &str, ids: &[panda_kernel::EdgeId], blend
 }
 
 /// What an E0520 that `narrowed_by` blamed on an earlier blend at the same corner says.
-/// From a blend's refusal, "(just under N mm)": the largest size whose blends leave some of
-/// the face they eat (the kernel works it out from the face's width and the angles). Empty
-/// where it does not say. A fix tries the size just below (`fixes::smaller`).
 /// The faces a kernel failure's record names, as their tags read.
 fn said(e: &panda_kernel::KernelError) -> Vec<String> {
     e.fault.tags().map(|t| t.to_string()).collect()
 }
 
+/// From a blend's refusal, "(just under N mm)": the largest size whose blends leave some of
+/// the face they eat (the kernel works it out from the face's width and the angles, and keeps
+/// it in its record). Empty where it does not say. A fix tries the size just below
+/// (`fixes::smaller`).
 fn largest_there(e: &panda_kernel::KernelError) -> String {
     e.fault.number("largest").map_or(String::new(), |n| format!(" (just under {} mm)", panda_kernel::blend::short(n)))
 }
