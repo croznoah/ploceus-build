@@ -152,7 +152,11 @@ impl Ev {
             pm.last_volume = None;
             // The part's body failed: what cuts, rounds or shells it is downstream of that
             // failure (skipped, not a second error); a shape added on its own still builds.
-            let orphan = pm.body.is_none() && !pm.failed.is_empty() && !matches!(&f.op, FeatureOp::Shape { mode: Mode::Base | Mode::Add, .. });
+            // So too when the part's first line (its base) failed and only a shape added on its own
+            // stands: the cuts were meant for the base, and "the cutter misses the body" would
+            // send the agent after the wrong line.
+            let base_failed = pm.features.first().is_some_and(|r| pm.failed.first() == Some(&r.name));
+            let orphan = (pm.body.is_none() || base_failed) && !pm.failed.is_empty() && !matches!(&f.op, FeatureOp::Shape { mode: Mode::Base | Mode::Add, .. });
             let result = if orphan {
                 let label = match &f.op {
                     FeatureOp::Dress { kind, .. } => kind.name.clone(),
@@ -1904,7 +1908,7 @@ impl Ev {
                         "`{b}` already rounded an edge that runs into this corner: make `{o}` before `{b}` and round these edges together with `{b}`'s (one {kind} with both selections, or `{kind} outside <size>` for every outside edge), or {kind} these edges before `{b}`"
                     )),
                     (Some(b), None) => Some(format!("`{b}` already rounded an edge that runs into this corner: {kind} these edges before `{b}`, or together with it in one {kind}")),
-                    _ => e.hint,
+                    _ => outline_corner_hint(body, &e.message, &mine, kind).or(e.hint),
                 };
                 // Rounds round a helical gear's leaning teeth are not built (a spur gear's are);
                 // its own `chamfer:` is the first-layer fix.
@@ -1990,6 +1994,13 @@ impl Ev {
                 kernel(e, span)
             }
         })?;
+        // A round that is closed and valid but leaves a fin or slit (its end running out on a
+        // curved face beside a notch): refused here, not left for the wall check to find.
+        if let Some(f) = crate::blend_walls::fin(body, &new_body, name) {
+            return Err(Fail::D(Diag::error("E0700", crate::blend_walls::fin_message(size_mm, &f), span).fix(format!(
+                "use a smaller {kind}, or leave out the edges there (`edges(face, feature)` picks the edges between two named faces or features); `{kind} outside` rounds what it can and lists what it left sharp"
+            ))));
+        }
         // The new faces, as targets for later features.
         let mut faces: Vec<(String, Option<FacePlace>)> = Vec::new();
         for (i, f) in new_body.faces.iter().enumerate() {
@@ -2213,7 +2224,15 @@ impl Ev {
                 out_of_time.set(budget.saturating_sub(started.elapsed()).is_zero());
                 return Err(panda_kernel::KernelError::new(crate::round_budget::NOT_TRIED));
             }
-            r
+            // A round that leaves a fin or slit (its end running out on a curved face beside a
+            // notch) is not kept: refused as the kernel refuses a round with no room.
+            match r {
+                Ok(after) => match crate::blend_walls::fin(b, &after, name) {
+                    Some(f) => Err(panda_kernel::KernelError::new(crate::blend_walls::fin_message(s, &f))),
+                    None => Ok(after),
+                },
+                e => e,
+            }
         };
         let mid = |b: &Body, e: EdgeId| {
             let ed = &b.edges[e.ix()];
@@ -2221,6 +2240,12 @@ impl Ev {
         };
         // Edges that could not be rounded, by a point on them: ids change with every blend.
         let mut skipped: Vec<(Vec3, String)> = Vec::new();
+        // The length of each edge in `skipped`, in the same order.
+        let mut skipped_len: Vec<f64> = Vec::new();
+        let edge_len = |b: &Body, e: EdgeId| {
+            let ed = &b.edges[e.ix()];
+            ed.curve.length(ed.t0.min(ed.t1), ed.t0.max(ed.t1))
+        };
         let cands = |b: &Body, skipped: &[(Vec3, String)]| -> Vec<EdgeId> {
             (0..b.edges.len() as u32)
                 .map(EdgeId)
@@ -2306,6 +2331,68 @@ impl Ev {
                 return pool.iter().copied().filter(|&e| b.edge_faces(e).into_iter().any(|f| b.faces[f.ix()].tag.to_string() == *named[0])).collect();
             }
             Vec::new()
+        };
+        // How far the faces turn across an edge, in radians (0 where they run on smoothly).
+        let turn = |b: &Body, e: EdgeId| -> f64 {
+            let p = mid(b, e);
+            let fs = b.edge_faces(e);
+            if fs.len() != 2 {
+                return 0.0;
+            }
+            let n: Vec<Vec3> = fs
+                .iter()
+                .map(|&f| {
+                    let s = b.surface_of(f);
+                    let uv = s.project(p);
+                    s.normal(uv.x, uv.y) * if b.faces[f.ix()].sense { 1.0 } else { -1.0 }
+                })
+                .collect();
+            n[0].dot(n[1]).clamp(-1.0, 1.0).acos()
+        };
+        // Two rounds meeting in zero thickness at a corner where an outline turns: of the edges
+        // there, the ones that barely turn (a near-flat crease between two side faces) are what
+        // to leave out, not the outline's edges; their round is a sliver nobody sees.
+        let shallowest = |b: &Body, hit: Vec<EdgeId>, msg: &str| -> Vec<EdgeId> {
+            if hit.len() < 2 || !msg.contains("zero thickness") {
+                return hit;
+            }
+            let a: Vec<f64> = hit.iter().map(|&e| turn(b, e)).collect();
+            let hi = a.iter().copied().fold(0.0, f64::max);
+            let low: Vec<EdgeId> = hit.iter().zip(&a).filter(|(_, t)| **t < 0.5 * hi).map(|(e, _)| *e).collect();
+            if low.is_empty() { hit } else { low }
+        };
+        // Is `p` on edge `x` itself (not on its curve further along)?
+        let on_edge = |b: &Body, x: EdgeId, p: Vec3| {
+            let ed = &b.edges[x.ix()];
+            let (a, z) = if ed.t0 < ed.t1 { (ed.t0, ed.t1) } else { (ed.t1, ed.t0) };
+            ed.curve.eval(ed.curve.project(p).clamp(a, z)).distance(p) < 1e-4
+        };
+        // The outlines of the part, as points on their edges: face loops of at least 3 edges,
+        // every one a sharp outside edge, longest first, none sharing an edge with a longer one
+        // (the caps of an extruded profile, not the side faces between them).
+        let whole_outlines = |b: &Body, c: &[EdgeId], all: &[EdgeId]| -> Vec<Vec<Vec3>> {
+            let mut loops: Vec<Vec<EdgeId>> = Vec::new();
+            for f in &b.faces {
+                for &l in &f.loops {
+                    let es: Vec<EdgeId> = b.loops[l.ix()].coedges.iter().map(|ce| b.coedges[ce.ix()].edge).collect();
+                    if es.len() >= 3 && es.iter().all(|x| all.contains(x)) && es.iter().any(|x| c.contains(x)) {
+                        loops.push(es);
+                    }
+                }
+            }
+            loops.sort_by_key(|l| std::cmp::Reverse(l.len()));
+            let mut used: Vec<EdgeId> = Vec::new();
+            let mut out = Vec::new();
+            for l in loops {
+                if l.iter().any(|x| used.contains(x)) {
+                    continue;
+                }
+                used.extend(&l);
+                out.push(l.iter().map(|&x| mid(b, x)).collect());
+            }
+            // Only where the outlines are most of what there is to round: else this is not an
+            // extruded profile and rounding outline by outline is no better than the rest.
+            if used.len() * 2 < all.len() { Vec::new() } else { out }
         };
         // Set aside, by points on them, the outlines that would not round with the rest.
         let mut aside: Vec<Vec<Vec3>> = Vec::new();
@@ -2415,7 +2502,48 @@ impl Ev {
                     if dbg {
                         eprintln!("round {}: {}", c.len(), e.message);
                     }
-                    let hit = locate(&body0, &c, &e.message);
+                    // A part made of outlines (an extruded profile: two caps, each one loop of
+                    // sharp edges) whose edges do not round all at once where the outline turns
+                    // between its side faces: round each outline whole first, as `<cap>.edges`
+                    // would, then the rest. Point by point the outline would be left sharp
+                    // piece by piece, the part's silhouette with it.
+                    if round == 0 && !e.message.contains(" is only ") {
+                        let loops = whole_outlines(&body0, &c, &all);
+                        if loops.len() >= 2 {
+                            let mut b = body0.clone();
+                            let mut done = 0;
+                            for l in &loops {
+                                let here: Vec<EdgeId> = cands(&b, &[]).into_iter().filter(|&x| l.iter().any(|p| on_edge(&b, x, *p))).collect();
+                                match blend(&b, &here, k, size, name) {
+                                    Ok(nb) => {
+                                        b = nb;
+                                        done += 1;
+                                    }
+                                    Err(e2) => {
+                                        if dbg {
+                                            eprintln!("outline {} of {}: {}", done + 1, loops.len(), e2.message);
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                            if dbg {
+                                eprintln!("outlines first: {done} of {} rounded whole", loops.len());
+                            }
+                            if done == loops.len() {
+                                // The part's other edges (shortened by the rounds), on their own after;
+                                // not the creases the rounds made where an outline turns.
+                                let left: Vec<Vec3> = c.iter().map(|&x| mid(&body0, x)).filter(|p| !loops.iter().flatten().any(|q| q.distance(*p) < 1e-9)).collect();
+                                let rest: Vec<Vec3> = cands(&b, &flat_aside(&aside)).into_iter().filter(|&x| left.iter().any(|p| on_edge(&b, x, *p))).map(|x| mid(&b, x)).collect();
+                                if !rest.is_empty() {
+                                    aside.push(rest);
+                                }
+                                body = Some(b);
+                                break;
+                            }
+                        }
+                    }
+                    let hit = shallowest(&body0, locate(&body0, &c, &e.message), &e.message);
                     if hit.is_empty() || hit.len() == c.len() {
                         // Not placeable: the upright edges first, then the rest, then give up
                         // on what is left.
@@ -2444,6 +2572,12 @@ impl Ev {
                     // the loop through it with the most edges to round (a cavity's rim is an
                     // inner loop of the top face; the outer outline is another).
                     let outline = |pool: &[EdgeId], hit: &[EdgeId], msg: &str| -> Vec<EdgeId> {
+                        // A failure at a point (two rounds meeting in zero thickness at one corner)
+                        // is about the edges there, not their whole outline: the rest of the
+                        // outline still rounds at full size.
+                        if msg.contains("zero thickness") || msg.contains(" leaves a wall ") {
+                            return hit.to_vec();
+                        }
                         let mut g: Vec<EdgeId> = Vec::new();
                         for &h in hit {
                             let mut best: Vec<EdgeId> = vec![h];
@@ -2551,7 +2685,9 @@ impl Ev {
                     .into_iter()
                     .filter(|&x| {
                         let ed = &b.edges[x.ix()];
-                        pts.iter().any(|p| ed.curve.eval(ed.curve.project(*p)).distance(*p) < 1e-4)
+                        let (a, z) = if ed.t0 < ed.t1 { (ed.t0, ed.t1) } else { (ed.t1, ed.t0) };
+                        // On the edge itself, not on the line or circle it lies on further along.
+                        pts.iter().any(|p| ed.curve.eval(ed.curve.project(*p).clamp(a, z)).distance(*p) < 1e-4)
                     })
                     .collect()
             };
@@ -2600,17 +2736,25 @@ impl Ev {
                         // Only some of these edges are what the kernel cannot build: set those
                         // aside on their own, and try the rest again. (Where there is no room,
                         // the outline takes a smaller size together.)
-                        let room = e.message.contains(" is only ") || e.message.contains("zero thickness");
+                        // Zero thickness is met at one place: the edges there are what has no
+                        // room, the rest of the group rounds without them (else, halve it).
+                        let room = e.message.contains(" is only ");
                         let self_sliver = e.message.contains(&format!("{name}.")) && e.message.contains(" is only ");
-                        let hit = if room && !self_sliver { Vec::new() } else { locate(&body, &edges_here, &e.message) };
+                        let mut hit = if room && !self_sliver { Vec::new() } else { shallowest(&body, locate(&body, &edges_here, &e.message), &e.message) };
+                        if e.message.contains("zero thickness") && (hit.is_empty() || hit.len() == edges_here.len()) && edges_here.len() > 1 {
+                            hit = edges_here[..edges_here.len() / 2].to_vec();
+                        }
                         if f == 1.0 && !hit.is_empty() && hit.len() < edges_here.len() && splits < total.min(8) {
                             splits += 1;
                             aside.push(hit.iter().map(|&x| mid(&body, x)).collect());
                             aside.push(edges_here.iter().filter(|x| !hit.contains(x)).map(|&x| mid(&body, x)).collect());
+                            aside_no_full.resize(aside.len(), false);
                             split = true;
                             break;
                         }
-                        why = if let Some(w) = e.message.split(": ").last().filter(|w| w.contains(" is only ")) {
+                        why = if let Some(w) = e.message.split(" leaves ").nth(1).filter(|w| w.starts_with("a wall ")) {
+                            format!("no room: even a round of {} leaves {w}", trim(s2))
+                        } else if let Some(w) = e.message.split(": ").last().filter(|w| w.contains(" is only ")) {
                             format!("no room: {}", w.trim_end_matches(" there"))
                         } else if e.message.contains("zero thickness") {
                             "no room: the rounds on either side would meet".to_string()
@@ -2629,10 +2773,11 @@ impl Ev {
                 }
             }
             if !ok && !split {
-                let e0 = edges_here[0];
-                let faces: Vec<String> = body.edge_faces(e0).iter().map(|f| body.faces[f.ix()].tag.to_string()).collect();
+                // Each edge by its own two faces: a group set aside together can span an outline.
                 for &x in &edges_here {
+                    let faces: Vec<String> = body.edge_faces(x).iter().map(|f| body.faces[f.ix()].tag.to_string()).collect();
                     skipped.push((mid(&body, x), format!("between {} ({why})", faces.join(" and "))));
+                    skipped_len.push(edge_len(&body, x));
                 }
             }
         }
@@ -2647,6 +2792,7 @@ impl Ev {
             for x in crate::round_budget::seams(&body, &cands(&body, &skipped), name) {
                 let faces: Vec<String> = body.edge_faces(x).iter().map(|f| body.faces[f.ix()].tag.to_string()).collect();
                 skipped.push((mid(&body, x), format!("between {} ({why})", faces.join(" and "))));
+                skipped_len.push(edge_len(&body, x));
             }
         }
         let note_smaller = if smaller.is_empty() {
@@ -2664,20 +2810,42 @@ impl Ev {
         let mut d_extra = String::new();
         if left > 0 {
             // By where and why: "10 between body.top and cavity.side(-y) (no room: …), near (x, y, z)".
-            let mut by: Vec<(String, usize, Vec3)> = Vec::new();
-            for (p, why) in &skipped {
-                match by.iter_mut().find(|(w, _, _)| w == why) {
-                    Some(g) => g.1 += 1,
-                    None => by.push((why.clone(), 1, *p)),
+            // The longest first: a part's silhouette left sharp must not hide behind slivers.
+            let mut by: Vec<(String, usize, Vec3, f64, f64)> = Vec::new();
+            for ((p, why), l) in skipped.iter().zip(&skipped_len) {
+                match by.iter_mut().find(|g| g.0 == *why) {
+                    Some(g) => {
+                        g.1 += 1;
+                        g.4 += l;
+                        if *l > g.3 {
+                            g.2 = *p;
+                            g.3 = *l;
+                        }
+                    }
+                    None => by.push((why.clone(), 1, *p, *l, *l)),
                 }
             }
-            let show: Vec<String> = by
-                .iter()
-                .take(4)
-                .map(|(why, n, p)| format!("{n} {why}, near ({}, {}, {})", trim((p.x * 10.0).round() / 10.0), trim((p.y * 10.0).round() / 10.0), trim((p.z * 10.0).round() / 10.0)))
-                .collect();
+            by.sort_by(|a, b| b.4.partial_cmp(&a.4).unwrap_or(std::cmp::Ordering::Equal));
+            let line = |(why, n, p, _, tot): &(String, usize, Vec3, f64, f64)| {
+                format!("{n} {why}, {} mm long{}, near ({}, {}, {})", trim(if *tot < 10.0 { (tot * 10.0).round() / 10.0 } else { tot.round() }), if *n == 1 { "" } else { " in all" }, trim((p.x * 10.0).round() / 10.0), trim((p.y * 10.0).round() / 10.0), trim((p.z * 10.0).round() / 10.0))
+            };
+            let show: Vec<String> = by.iter().take(4).map(line).collect();
+            let longest = skipped_len.iter().copied().fold(0.0, f64::max);
+            let more = if by.len() > 4 {
+                format!("; and {} more group{} (`--detail W0524` lists every one)", by.len() - 4, if by.len() == 5 { "" } else { "s" })
+            } else {
+                String::new()
+            };
+            let mut w = Diag::warning(
+                "W0524",
+                format!("{left} outside edge{} left sharp (the longest {} mm): {}{more}", if left == 1 { "" } else { "s" }, trim((longest * 10.0).round() / 10.0), show.join("; ")),
+                span,
+            );
+            if by.len() > 4 {
+                w = w.detail(by.iter().map(line).collect::<Vec<_>>().join("\n"));
+            }
             self.diags.push(
-                Diag::warning("W0524", format!("{left} outside edge{} left sharp: {}{}", if left == 1 { "" } else { "s" }, show.join("; "), if by.len() > 4 { "; …" } else { "" }), span)
+                w
                     .path(format!("{}.{name}", pm.name))
                     .fix(&{
                         let mut fixes: Vec<String> = Vec::new();
@@ -3641,6 +3809,43 @@ fn readable_points(m: &str) -> String {
 
 fn breakdown_note(b: &str) -> Option<String> {
     (!b.is_empty()).then(|| b.to_string())
+}
+
+/// A round along an outline refused at a sharp corner between curved side faces ("…, where
+/// shell.side(6) and shell.side(7) meet"): which outline's point that corner is, and how to
+/// make it smooth there. A corner next to a `spline(…)` run cannot take a radius (E0341): the
+/// point goes into the run instead. When the corner is another feature's (an added slab's
+/// cap runs on along the base's faces to it), that feature is named, not the edges' own.
+fn outline_corner_hint(body: &Body, msg: &str, mine: &[&str], kind: &str) -> Option<String> {
+    if !msg.contains("sharp corner between curved side faces") {
+        return None;
+    }
+    let (a, b) = msg.rsplit_once(", where ")?.1.strip_suffix(" meet")?.split_once(" and ")?;
+    let (fa, ra) = a.split_once('.')?;
+    let (fb, rb) = b.split_once('.')?;
+    if fa != fb {
+        return None;
+    }
+    let side = |r: &str| r.strip_prefix("side(")?.strip_suffix(')')?.parse::<usize>().ok();
+    let (i, j) = (side(ra)?, side(rb)?);
+    // side(i) runs from point i: the corner between side(i) and side(i + 1) is point i + 1, and
+    // between the last side and side(1), point 1.
+    let point = if j == i + 1 { j } else if i == j + 1 { i } else if i.min(j) == 1 { 1 } else { return None };
+    let spline = |r: &str| body.faces.iter().enumerate().any(|(k, f)| f.tag.feature == fa && f.tag.role == r && matches!(body.surface_of(FaceId(k as u32)), panda_geom::Surface::Spline(_)));
+    let smooth = if spline(ra) || spline(rb) {
+        "it is next to a smooth run, so it takes no radius: list the point inside that `spline(…)` (without a radius) so the outline runs through it smoothly".to_string()
+    } else {
+        "give it a radius (`[x, y, 4]` for that point) so the outline runs on smoothly".to_string()
+    };
+    let whose = if mine.contains(&fa) {
+        format!("that corner is point {point} of `{fa}`'s outline")
+    } else {
+        format!(
+            "that corner is point {point} of `{fa}`'s outline, not of `{}`'s: these edges run on along `{fa}`'s faces to it",
+            mine.first().copied().unwrap_or("these edges")
+        )
+    };
+    Some(format!("{whose}; {smooth}, then round the outline whole; or {kind} only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp"))
 }
 
 /// Where the picked edges are part of a longer smooth outline (edges running on into each

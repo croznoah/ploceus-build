@@ -270,6 +270,8 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0721", "a closed loop drives one of its joints past the range written for it: it jams at its stop"),
     ("W0722", "a closed loop that cannot be put together as built, cannot move, or is left loose by its driver"),
     ("W0644", "a sharp inside corner where a loaded part's section steps concentrates stress (Kt): the fillet that brings it down"),
+    // Added with the round-diagnostics work.
+    ("E0700", "a round of … leaves a wall … mm thick between … and … near …: a fin or slit, refused"),
     // Added with the stable-references work.
     ("E0750", "a fit that cannot be used: an unknown fit class, or a fit on a screw hole, head or flat, or with a `print:` shape"),
     ("E0545", "a face a feature is placed on was split by a later feature: pick one of its pieces"),

@@ -34,11 +34,15 @@ pub struct Diag {
     /// Short note shown under the caret.
     pub label: Option<String>,
     pub fix: Option<String>,
+    /// The whole list a long message shows only the start of, one item per line: printed as
+    /// `   - …` lines under the fix, which the digest keeps only when asked for
+    /// (`--detail <code or path>`), and given whole in `--json`.
+    pub detail: Option<String>,
 }
 
 impl Diag {
     pub fn error(code: &'static str, message: impl Into<String>, span: Span) -> Diag {
-        Diag { severity: Severity::Error, code, path: None, message: message.into(), span, label: None, fix: None }
+        Diag { severity: Severity::Error, code, path: None, message: message.into(), span, label: None, fix: None, detail: None }
     }
     pub fn warning(code: &'static str, message: impl Into<String>, span: Span) -> Diag {
         Diag { severity: Severity::Warning, ..Diag::error(code, message, span) }
@@ -49,6 +53,10 @@ impl Diag {
     }
     pub fn fix(mut self, f: impl Into<String>) -> Diag {
         self.fix = Some(f.into());
+        self
+    }
+    pub fn detail(mut self, d: impl Into<String>) -> Diag {
+        self.detail = Some(d.into());
         self
     }
     pub fn path(mut self, p: impl Into<String>) -> Diag {
@@ -87,6 +95,9 @@ impl Diag {
         out.push('\n');
         if let Some(f) = &self.fix {
             out += &format!("   = fix: {f}\n");
+        }
+        for l in self.detail.iter().flat_map(|d| d.lines()) {
+            out += &format!("   - {l}\n");
         }
         out
     }
