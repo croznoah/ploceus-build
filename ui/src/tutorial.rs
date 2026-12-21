@@ -36,8 +36,8 @@ const LESSONS: [Lesson; 8] = [
         id: "welcome",
         tab: "Chat",
         icon: icons::MESSAGE_SQUARE,
-        title: "Build a roller arm with Panda",
-        text: "Choose New design and tell Panda what needs to fit. Panda writes the design as a .panda file, builds it and checks it against your dimensions.",
+        title: "Build a roller arm with Ploceus",
+        text: "Choose New design and tell Ploceus what needs to fit. Ploceus writes the design as a .weave file, builds it and checks it against your dimensions.",
         prompt: "Design an aluminum roller arm with a 608 bearing, four M4 mounting holes and cutouts to save weight.",
     },
     Lesson {
@@ -45,7 +45,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "Browser",
         icon: icons::GLOBE,
         title: "Find the dimensions that matter",
-        text: "Paste a product link in chat. Panda can search the web, download drawings and measure reference images. Follow the search in Browser and open the saved references in Code.",
+        text: "Paste a product link in chat. Ploceus can search the web, download drawings and measure reference images. Follow the search in Browser and open the saved references in Code.",
         prompt: "Find the 608-2RS drawing and check the bore, outside diameter and width before sizing the seat.",
     },
     Lesson {
@@ -69,7 +69,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "Motion",
         icon: icons::COG,
         title: "Make two gears move together",
-        text: "Turn the orange gear and watch the white marks on the hubs. The blue gear has twice as many teeth, so it turns half as far in reverse. Ask Panda to link joints in Model for gears or hinged mechanisms.",
+        text: "Turn the orange gear and watch the white marks on the hubs. The blue gear has twice as many teeth, so it turns half as far in reverse. Ask Ploceus to link joints in Model for gears or hinged mechanisms.",
         prompt: "Build a 2∶1 gear pair with 20 and 40 teeth, raised hubs and six cutouts per gear. Link their rotations.",
     },
     Lesson {
@@ -77,7 +77,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "Simulation",
         icon: icons::ACTIVITY,
         title: "See where the arm bends",
-        text: "Tell Panda the material, supports and load in chat. Every build solves the loads with beam and plate models; stress and deflection checks run FEA near their limits. Simulation lists each case, the numbers and the tier that answered.",
+        text: "Tell Ploceus the material, supports and load in chat. Every build solves the loads with beam and plate models; stress and deflection checks run FEA near their limits. Simulation lists each case, the numbers and the tier that answered.",
         prompt: "Fix the left end face of the 8 mm 6061 aluminum arm. Apply 100 N downward across the right end face.",
     },
     Lesson {
@@ -85,7 +85,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "History",
         icon: icons::HISTORY,
         title: "Compare weight and stiffness",
-        text: "Switch between two thicknesses under the same load. In your design, press P for Parameters or ask Panda to change it; the checks run again on every build. Restore an earlier version in History.",
+        text: "Switch between two thicknesses under the same load. In your design, press P for Parameters or ask Ploceus to change it; the checks run again on every build. Restore an earlier version in History.",
         prompt: "Thicken the arm to 12 mm. How much deflection do we save for the extra mass?",
     },
     Lesson {
@@ -202,7 +202,7 @@ impl Default for TutorialState {
 }
 
 impl TutorialState {
-    /// `PANDA_SCENE` = `tutorial`, `tutorial-<n>` (topic n) or `tutorial-<n>-<variant>`.
+    /// `PLOCEUS_SCENE` = `tutorial`, `tutorial-<n>` (topic n) or `tutorial-<n>-<variant>`.
     pub fn for_scene(scene: &str) -> Option<Self> {
         let rest = scene.strip_prefix("tutorial")?;
         let mut st = Self { has_key: false, ..Self::default() };
@@ -244,11 +244,11 @@ impl TutorialState {
 
 // ---------------------------------------------------------------- animation
 
-/// `PANDA_ANIM_FREEZE=<seconds>`: every transition that has started shows its state
+/// `PLOCEUS_ANIM_FREEZE=<seconds>`: every transition that has started shows its state
 /// that long after its start (like pausing the old app's animations at a time).
 fn freeze() -> Option<f32> {
     static F: OnceLock<Option<f32>> = OnceLock::new();
-    *F.get_or_init(|| std::env::var("PANDA_ANIM_FREEZE").ok().and_then(|v| v.parse().ok()))
+    *F.get_or_init(|| std::env::var("PLOCEUS_ANIM_FREEZE").ok().and_then(|v| v.parse().ok()))
 }
 
 #[derive(Clone, Copy)]
@@ -412,7 +412,7 @@ fn dialog(ui: &mut Ui, st: &mut TutorialState, t: &Theme, screen: Rect) -> Tutor
     let h2 = galley_ls(ui, &title, sans(27.0, 700), t.text, -0.8 / 27.0);
     let para_text = match lesson {
         Some(l) => l.text.to_string(),
-        None => "Panda's agent is Claude. Paste a token from claude setup-token (your Claude subscription) or an Anthropic API key. It stays on this computer, readable only by you, and Settings can change it later.".to_string(),
+        None => "Ploceus's agent is Claude. Paste a token from claude setup-token (your Claude subscription) or an Anthropic API key. It stays on this computer, readable only by you, and Settings can change it later.".to_string(),
     };
     let p = para(ui, &para_text, body(15.0), t.text2, copy_w, 22.5);
     // U+2236 RATIO is in neither bundled font: show a colon, as the old fallback font looked.
@@ -843,7 +843,7 @@ fn put_baseline(p: &egui::Painter, g: std::sync::Arc<egui::Galley>, at: Pos2) {
     p.galley(pos2(at.x - w / 2.0, at.y - base), g, Color32::PLACEHOLDER);
 }
 
-/// `TourKey.svelte`: the extruded key with the Panda bow, drawn by resvg.
+/// `TourKey.svelte`: the extruded key with the Ploceus bow, drawn by resvg.
 fn paint_key(p: &egui::Painter, stage: Rect) {
     static DOC: OnceLock<String> = OnceLock::new();
     let doc = DOC.get_or_init(|| {

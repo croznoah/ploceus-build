@@ -23,12 +23,12 @@ class WorkbenchTests(unittest.TestCase):
         self.root = Path(d.name) / "project"
         self.root.mkdir()
         self.docs = Path(__file__).resolve().parent / "kit" / "skills"
-        self.s = wb.Session(run.PANDA, self.root, Path(d.name) / "state", docs=self.docs)
+        self.s = wb.Session(run.PLOCEUS, self.root, Path(d.name) / "state", docs=self.docs)
         self.b = wb.Bridge(self.s)
         self.s.start("A 20 mm cube")
 
     def cli(self, *args, success=True):
-        r = subprocess.run([run.PANDA, *args], cwd=self.root, text=True, capture_output=True, timeout=15)
+        r = subprocess.run([run.PLOCEUS, *args], cwd=self.root, text=True, capture_output=True, timeout=15)
         self.assertEqual(r.returncode == 0, success, r.stdout + r.stderr)
         return r.stdout + r.stderr
 
@@ -43,15 +43,15 @@ class WorkbenchTests(unittest.TestCase):
 
     def test_exploration(self):
         self.s.path.write_text(BOX)
-        self.assertIn("12 x 12 x 24", self.cli("inspect", "design.panda", "--set", "high=24"))
-        self.cli("verify", "design.panda", "--set", "high=12", success=False)
-        self.cli("verify", "design.panda")
-        rows = self.cli("sweep", "design.panda", "--param", "high=10:30:10", "--require", "checks")
+        self.assertIn("12 x 12 x 24", self.cli("inspect", "design.weave", "--set", "high=24"))
+        self.cli("verify", "design.weave", "--set", "high=12", success=False)
+        self.cli("verify", "design.weave")
+        rows = self.cli("sweep", "design.weave", "--param", "high=10:30:10", "--require", "checks")
         self.assertIn("reject high=10", rows)
         self.assertIn("pass high=20", rows)
-        self.assertIn("best: high=20", self.cli("optimize", "design.panda", "--vary", "high", "--require", "checks"))
+        self.assertIn("best: high=20", self.cli("optimize", "design.weave", "--vary", "high", "--require", "checks"))
         for value in ("high=10:30:0", "high=1:500:1", "unknown=1:3:1", "high=1:3:-1"):
-            self.cli("sweep", "design.panda", "--param", value, success=False)
+            self.cli("sweep", "design.weave", "--param", value, success=False)
         self.assertEqual(BOX, self.s.path.read_text())
 
     def test_resumed_cost(self):
@@ -64,7 +64,7 @@ class WorkbenchTests(unittest.TestCase):
 
     def test_mcp_exposes_only_shell(self):
         init = self.b.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
-        self.assertEqual(init["result"]["serverInfo"]["name"], "panda")
+        self.assertEqual(init["result"]["serverInfo"]["name"], "ploceus")
         tools = self.b.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
         self.assertEqual([t["name"] for t in tools], ["shell"])
         err = self.b.handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "build", "arguments": {}}})
@@ -84,7 +84,7 @@ class WorkbenchTests(unittest.TestCase):
         self.assertIsNotNone(dec)
         self.assertEqual(dec[2][0][:3], bytearray([100, 150, 200]))
 
-    @unittest.skipUnless(wb.available(str(run.PANDA)), "requires Linux and Bubblewrap")
+    @unittest.skipUnless(wb.available(str(run.PLOCEUS)), "requires Linux and Bubblewrap")
     def test_freehand_shell_sandbox_docs_and_gate(self):
         (self.root / "secret.txt").write_text("private")
         r1 = self.b.shell({
@@ -92,18 +92,18 @@ class WorkbenchTests(unittest.TestCase):
 test ! -e secret.txt
 test ! -e {self.root}/secret.txt
 test -z "$CLAUDE_CODE_OAUTH_TOKEN"
-test -f /docs/panda-assembly/SKILL.md
+test -f /docs/ploceus-assembly/SKILL.md
 python3 -c 'print("hello")' | tr a-z A-Z > scratch
-cat >design.panda <<'END'
+cat >design.weave <<'END'
 {BOX}
 END
-panda render design.panda a.png --view iso --max-dim 672x476 --then b.png --view front,right""",
+ploceus render design.weave a.png --view iso --max-dim 672x476 --then b.png --view front,right""",
             "image": ["a.png", "b.png", "missing.png", "../secret.txt"],
         })
         txt = "\n".join(x["text"] for x in r1 if x["type"] == "text")
         imgs = [x for x in r1 if x["type"] == "image"]
         self.assertIn("Shell exit 0", txt)
-        self.assertIn("Saved design.panda", txt)
+        self.assertIn("Saved design.weave", txt)
         self.assertIn("[meter: call 1", txt)
         self.assertIn("missing.png", txt)
         self.assertEqual(len(imgs), 2)
@@ -118,12 +118,12 @@ panda render design.panda a.png --view iso --max-dim 672x476 --then b.png --view
         self.assertIn("HELLO", self.b.shell({"command": "cat scratch"})[0]["text"])
         self.assertEqual(self.s.check(), [])
         # Identical second build collapses unchanged part feature lists.
-        r2 = self.b.shell({"command": "panda build design.panda"})
+        r2 = self.b.shell({"command": "ploceus build design.weave"})
         txt2 = "\n".join(x["text"] for x in r2 if x["type"] == "text")
         self.assertIn("[unchanged]", txt2)
         # Verify native 3D zoom (--at/--zoom) and opt-in full_res: true bypasses downscaling.
         r3 = self.b.shell({
-            "command": "panda render design.panda zoom.png --view right --section x=0 --at 0,0,18 --zoom 4",
+            "command": "ploceus render design.weave zoom.png --view right --section x=0 --at 0,0,18 --zoom 4",
             "image": "zoom.png",
             "full_res": True,
         })
@@ -140,21 +140,21 @@ panda render design.panda a.png --view iso --max-dim 672x476 --then b.png --view
         self.assertIn(f"{wb.WALL_LIMIT} s wall clock", desc)
         self.assertIn(f"{wb.CPU_LIMIT} s CPU", desc)
         self.assertIn("background jobs", desc)
-        said = wb.limit_message("panda build design.panda & sleep 90", None, True)
+        said = wb.limit_message("ploceus build design.weave & sleep 90", None, True)
         self.assertTrue(said.startswith(f"Shell killed after {wb.WALL_LIMIT} s"), said)
-        self.assertIn("it was running: panda build design.panda & sleep 90", said)
+        self.assertIn("it was running: ploceus build design.weave & sleep 90", said)
         self.assertIn("fine: true", said)
         self.assertIn("Background jobs", said)
-        self.assertIn("CPU limit", wb.limit_message("panda sweep d.panda", 128 + 24, False))
-        self.assertIsNone(wb.limit_message("panda build a.panda 2>&1 && ls", 1, False))
-        self.assertNotIn("Background", wb.limit_message("panda build a.panda 2>&1 && ls", None, True))
+        self.assertIn("CPU limit", wb.limit_message("ploceus sweep d.weave", 128 + 24, False))
+        self.assertIsNone(wb.limit_message("ploceus build a.weave 2>&1 && ls", 1, False))
+        self.assertNotIn("Background", wb.limit_message("ploceus build a.weave 2>&1 && ls", None, True))
         # The memory limit is named too, and a Rust allocation failure (an abort) is read as it.
         self.assertIn(f"{wb.MEMORY_LIMIT_GB} GB of memory", desc)
-        said = wb.limit_message("panda build d.panda", 134, False, "memory allocation of 8589934592 bytes failed\n")
+        said = wb.limit_message("ploceus build d.weave", 134, False, "memory allocation of 8589934592 bytes failed\n")
         self.assertIn(f"ran out of memory (exit 134): the per-call limit is {wb.MEMORY_LIMIT_GB} GB", said)
         self.assertIsNone(wb.limit_message("python3 a.py", 1, False, "ValueError: no\n"))
 
-    @unittest.skipUnless(wb.available(str(run.PANDA)), "requires Linux and Bubblewrap")
+    @unittest.skipUnless(wb.available(str(run.PLOCEUS)), "requires Linux and Bubblewrap")
     def test_shell_timeout_returns_a_message(self):
         old = wb.WALL_LIMIT
         wb.WALL_LIMIT = 1
@@ -181,16 +181,16 @@ panda render design.panda a.png --view iso --max-dim 672x476 --then b.png --view
 
     def test_judge_sees_accepted_warnings_with_reasons(self):
         ws = self._ws(SLOT + 'accept W0752 flipped "the slot was asked for; print with supports"\n')
-        said = run.accepted_text(ws / "design.panda")
+        said = run.accepted_text(ws / "design.weave")
         self.assertIn("W0752 flipped: `flipped` lying on its +z side bridges too far", said)
         self.assertIn("reason given: the slot was asked for; print with supports", said)
         prompt = run.JUDGE.format(requests="1. a slot", reply="", accepted=said)
         self.assertIn("Warnings the designer accepted", prompt)
-        self.assertEqual(run.accepted_text(self._ws(BOX) / "design.panda"), "")
+        self.assertEqual(run.accepted_text(self._ws(BOX) / "design.weave"), "")
 
     def _ws(self, src):
         d = tempfile.mkdtemp(dir=self.root.parent)
-        (Path(d) / "design.panda").write_text(src)
+        (Path(d) / "design.weave").write_text(src)
         return Path(d)
 
 
@@ -204,31 +204,31 @@ part flipped print: flipped {
 
 
 class CapturedAttemptsTests(unittest.TestCase):
-    """Designs that built with an error are kept once each, in the layout `panda` reads."""
+    """Designs that built with an error are kept once each, in the layout `ploceus` reads."""
 
-    def test_hash_matches_panda_and_a_design_is_kept_once(self):
-        # The same value crates/panda-cli/src/validation/attempts.rs gives.
-        self.assertEqual(wb.attempt_hash([("design.panda", b"x")]), "70d99d1d674c787b")
+    def test_hash_matches_ploceus_and_a_design_is_kept_once(self):
+        # The same value crates/ploceus-cli/src/validation/attempts.rs gives.
+        self.assertEqual(wb.attempt_hash([("design.weave", b"x")]), "7529c107f754bb85")
         with tempfile.TemporaryDirectory() as d:
             root, dest = Path(d) / "work", Path(d) / "attempts"
             (root / "parts").mkdir(parents=True)
-            (root / "design.panda").write_text(BOX)
-            (root / "parts" / "lid.panda").write_text("part lid {\n  b = box(5, 5, h: 1)\n}\n")
+            (root / "design.weave").write_text(BOX)
+            (root / "parts" / "lid.weave").write_text("part lid {\n  b = box(5, 5, h: 1)\n}\n")
             (root / "notes.txt").write_text("scratch")
-            at = wb.capture_attempt(dest, root, "design.panda", "error[E0520] ...")
+            at = wb.capture_attempt(dest, root, "design.weave", "error[E0520] ...")
             self.assertIsNotNone(at)
             self.assertEqual(sorted(p.relative_to(at).as_posix() for p in at.rglob("*") if p.is_file()),
-                             ["design.panda", "digest.txt", "meta.tsv", "parts/lid.panda"])
-            self.assertIn("main\tdesign.panda", (at / "meta.tsv").read_text())
+                             ["design.weave", "digest.txt", "meta.tsv", "parts/lid.weave"])
+            self.assertIn("main\tdesign.weave", (at / "meta.tsv").read_text())
             # Built again unchanged: not kept twice. Changed: a second attempt.
-            self.assertIsNone(wb.capture_attempt(dest, root, "design.panda", "again"))
-            (root / "design.panda").write_text(BOX.replace("12,12", "14,12"))
-            self.assertIsNotNone(wb.capture_attempt(dest, root, "design.panda", "x"))
+            self.assertIsNone(wb.capture_attempt(dest, root, "design.weave", "again"))
+            (root / "design.weave").write_text(BOX.replace("12,12", "14,12"))
+            self.assertIsNotNone(wb.capture_attempt(dest, root, "design.weave", "x"))
             self.assertEqual(len(list(dest.iterdir())), 2)
 
     def test_server_passes_the_capture_folder(self):
         with tempfile.TemporaryDirectory() as d:
-            s = wb.Session(run.PANDA, d, Path(d) / "state", capture=Path(d) / "attempts")
+            s = wb.Session(run.PLOCEUS, d, Path(d) / "state", capture=Path(d) / "attempts")
             args = s.server()["args"]
             self.assertEqual(args[args.index("--capture") + 1], str((Path(d) / "attempts").resolve()))
 

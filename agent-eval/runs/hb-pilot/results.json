@@ -17,8 +17,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-placement",
-   "panda-shell"
+   "ploceus-placement",
+   "ploceus-shell"
   ],
   "builds": 1,
   "build_errors": [
@@ -28,17 +28,17 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I built the coffee mug, and `panda build` reports 0 errors and 0 warnings. The `single_solid` check passes. I didn't render a picture.\n\n- **Body:** an 80 mm diameter, 95 mm tall cylinder. It is open at the top, with 3 mm walls and a 4 mm fillet on the bottom edge.\n- **Handle:** a C shape. Two 9 mm round arms stick out from the side at z = 22 and z = 73. A vertical 9 mm grip joins them, about 20 mm out from the wall.\n- **Overall size:** 104.5 \u00d7 80 \u00d7 95 mm. The material volume is about 86.7 cm\u00b3.\n- **Parameters:** `dia`, `height` and `wall` are adjustable. The handle moves with them.\n\nThe file is `mug.panda`.",
+  "reply": "I built the coffee mug, and `ploceus build` reports 0 errors and 0 warnings. The `single_solid` check passes. I didn't render a picture.\n\n- **Body:** an 80 mm diameter, 95 mm tall cylinder. It is open at the top, with 3 mm walls and a 4 mm fillet on the bottom edge.\n- **Handle:** a C shape. Two 9 mm round arms stick out from the side at z = 22 and z = 73. A vertical 9 mm grip joins them, about 20 mm out from the wall.\n- **Overall size:** 104.5 \u00d7 80 \u00d7 95 mm. The material volume is about 86.7 cm\u00b3.\n- **Parameters:** `dia`, `height` and `wall` are adjustable. The handle moves with them.\n\nThe file is `mug.weave`.",
   "grade": {
    "file": false,
    "notes": [
-    "no design.panda",
-    "no design.panda",
-    "no design.panda",
-    "no design.panda",
-    "no design.panda",
-    "no design.panda",
-    "no design.panda",
+    "no design.weave",
+    "no design.weave",
+    "no design.weave",
+    "no design.weave",
+    "no design.weave",
+    "no design.weave",
+    "no design.weave",
     "judge: no design"
    ],
    "parts_ok": false,
@@ -74,7 +74,7 @@
    "Edit": 2
   },
   "skills": [
-   "panda-edges"
+   "ploceus-edges"
   ],
   "builds": 3,
   "build_errors": [

@@ -2,31 +2,31 @@
  {
   "id": "x-enclosure",
   "tier": 9,
-  "prompt": "Design a wall-mounted enclosure for a 70 x 45 mm PCB in design.panda, 3D printed in PETG. It needs 2 mm walls, rounded corners, four M3 standoffs for the board (holes 62 x 37 mm apart), a slot on one end for a USB-C connector (9 x 3.5 mm), ventilation slots on the lid, two keyhole-style mounting holes on the back, and a lid that screws on with four M3 screws at the corners.",
+  "prompt": "Design a wall-mounted enclosure for a 70 x 45 mm PCB in design.weave, 3D printed in PETG. It needs 2 mm walls, rounded corners, four M3 standoffs for the board (holes 62 x 37 mm apart), a slot on one end for a USB-C connector (9 x 3.5 mm), ventilation slots on the lid, two keyhole-style mounting holes on the back, and a lid that screws on with four M3 screws at the corners.",
   "parts": []
  },
  {
   "id": "x-gear-blank",
   "tier": 9,
-  "prompt": "Make a pulley in design.panda: 40 mm outside diameter, 12 mm wide, with a V-groove round its rim 4 mm deep and 6 mm wide at the top (40 degree V), an 8 mm bore with a 2 x 1 mm keyway along it, and an M4 set screw into the bore from the hub side. The hub on one side is 18 mm diameter and 6 mm long.",
+  "prompt": "Make a pulley in design.weave: 40 mm outside diameter, 12 mm wide, with a V-groove round its rim 4 mm deep and 6 mm wide at the top (40 degree V), an 8 mm bore with a 2 x 1 mm keyway along it, and an M4 set screw into the bore from the hub side. The hub on one side is 18 mm diameter and 6 mm long.",
   "parts": []
  },
  {
   "id": "x-hinge",
   "tier": 9,
-  "prompt": "Make a printable hinge leaf in design.panda: a 40 x 25 x 3 mm plate with three M3 countersunk holes along its length, and along one long edge three knuckles (6 mm outside diameter, 2.2 mm pin hole) alternating with gaps, each knuckle and gap 40/5 = 8 mm long, so knuckles sit at positions 1, 3 and 5.",
+  "prompt": "Make a printable hinge leaf in design.weave: a 40 x 25 x 3 mm plate with three M3 countersunk holes along its length, and along one long edge three knuckles (6 mm outside diameter, 2.2 mm pin hole) alternating with gaps, each knuckle and gap 40/5 = 8 mm long, so knuckles sit at positions 1, 3 and 5.",
   "parts": []
  },
  {
   "id": "x-handle",
   "tier": 9,
-  "prompt": "Make a drawer pull handle in design.panda: two round posts 12 mm diameter and 25 mm tall, 96 mm apart centre to centre, joined at the top by a 12 mm diameter bar with rounded ball ends that overhang each post by 10 mm. Each post has an M4 tapped hole 10 mm deep in its base.",
+  "prompt": "Make a drawer pull handle in design.weave: two round posts 12 mm diameter and 25 mm tall, 96 mm apart centre to centre, joined at the top by a 12 mm diameter bar with rounded ball ends that overhang each post by 10 mm. Each post has an M4 tapped hole 10 mm deep in its base.",
   "parts": []
  },
  {
   "id": "x-bracket",
   "tier": 9,
-  "prompt": "Make a corner gusset bracket in design.panda: two 5 mm thick legs, 60 mm and 40 mm long, 30 mm wide, at 90 degrees, with a triangular rib between them in the middle (5 mm thick, 30 mm along each leg). Two M5 clearance holes in each leg, fillet the inside corner 3 mm, and round all outside corners of the legs 4 mm.",
+  "prompt": "Make a corner gusset bracket in design.weave: two 5 mm thick legs, 60 mm and 40 mm long, 30 mm wide, at 90 degrees, with a triangular rib between them in the middle (5 mm thick, 30 mm along each leg). Two M5 clearance holes in each leg, fillet the inside corner 3 mm, and round all outside corners of the legs 4 mm.",
   "parts": []
  }
 ]

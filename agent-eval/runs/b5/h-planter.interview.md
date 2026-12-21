@@ -8,8 +8,8 @@ A reviewer passed the design.
 
 1. **Problems and what led to them**
    - **No render, section or probe.** I treated "0 errors, 0 warnings" as success and wrote the reply from the digest alone. The workflow tells you to look at renders and check every item, and I skipped that to save effort. I did consider rendering and chose not to. The digest looked clean, and I was working on a tight budget. That was a poor trade.
-   - **Straight cylinder instead of a tapered pot.** The `panda-shapes` table lists pocket as working on "box, plate, rounded_box and cylinder faces". I read that as "not on a cone" and never tested it. I presented the straight pot as a limit of the tool, when it was really my guess. A planter is normally tapered, so the shape is less natural than it should be.
-   - **Guessed list syntax.** I wrote `at [{x:…}, {x:…}, {x:…}]` without loading `panda-placement`. It happened to work (the digest said "x3"), but I didn't know it would.
+   - **Straight cylinder instead of a tapered pot.** The `ploceus-shapes` table lists pocket as working on "box, plate, rounded_box and cylinder faces". I read that as "not on a cone" and never tested it. I presented the straight pot as a limit of the tool, when it was really my guess. A planter is normally tapered, so the shape is less natural than it should be.
+   - **Guessed list syntax.** I wrote `at [{x:…}, {x:…}, {x:…}]` without loading `ploceus-placement`. It happened to work (the digest said "x3"), but I didn't know it would.
    - **Resting contact not verified.** I said the pot stands on the feet. The digest only shows 0 overlap, with feet tops at z=5 and the pot bottom at z=5. That doesn't confirm the two touch. I also checked `single_solid` for the pot only, not the saucer.
    - **Small omissions.** I put no fillets on the rims. The drain hole isn't checked against the feet or the saucer floor. The saucer's pocket wall of 3 mm and the 5 mm clearance were my choices, not derived from anything.
 

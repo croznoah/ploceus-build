@@ -1,0 +1,218 @@
+//! Captive nuts on a screw line: `hardware M3x16 socket x4 at lid.screws nut: base.traps`.
+//!
+//! Each screw is matched with the nut trap on its axis; the build says where the nut sits
+//! along the screw, whether the screw reaches through it (and the length that does), whether
+//! the trap is for that size, and whether tightening pulls the nut out of an open pocket.
+
+use crate::mech::{MechSpec, NUTS};
+use crate::value::{PartRef, Value};
+use crate::{Ev, Fail, Model};
+use ploceus_geom::{Frame, Vec3};
+use ploceus_lang::Diag;
+use ploceus_lang::ast::Clause;
+use ploceus_lang::diag::Span;
+use ploceus_lang::units::trim;
+
+/// Standard screw lengths (ISO 4762 preferred), mm.
+const LENGTHS: &[f64] = &[4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0];
+
+fn r1(x: f64) -> String {
+    // An exact half (a nut's middle 8.35 below) rounds away from zero whatever the last bit
+    // of the integration behind it.
+    trim((x * 10.0 + x.signum() * 1e-7).round() / 10.0)
+}
+
+/// A nut place: its centre on the screw's axis, its height, the trap's size and whether its
+/// pocket is open toward `open` (world) with nothing over it.
+struct NutAt {
+    path: String,
+    centre: Vec3,
+    axis: Vec3,
+    height: f64,
+    size: Option<String>,
+    open: Option<Vec3>,
+}
+
+fn nut_places(ev: &Ev, part: usize, feat: &str, screw_d: f64) -> Vec<NutAt> {
+    let pm = &ev.parts[part];
+    let path = format!("{}.{feat}", pm.name);
+    let (base, copy) = crate::value::split_copy(feat);
+    let mut out = Vec::new();
+    let recs: Vec<&crate::mech::MechRec> = pm.mechs.iter().filter(|r| r.feature == base).collect();
+    if !recs.is_empty() {
+        for (k, r) in recs.iter().enumerate() {
+            if copy.is_some_and(|c| c as usize != k + 1) {
+                continue;
+            }
+            if let MechSpec::NutTrap(n) = r.spec.as_ref() {
+                let h = n.nh + n.c;
+                let centre = r.frame.origin - r.frame.z * (n.roof.max(0.0) + h / 2.0);
+                out.push(NutAt { path: path.clone(), centre, axis: r.frame.z, height: n.nh, size: Some(n.size.clone()), open: (n.roof <= 0.0).then_some(r.frame.z) });
+            }
+        }
+        return out;
+    }
+    // A plain hex pocket cut on a face (`cut hex(M3 nut) on …`): the nut of the screw's size.
+    let nh = NUTS.iter().find(|(n, ..)| n.trim_start_matches('M').parse::<f64>().ok() == Some(screw_d)).map_or(0.8 * screw_d, |x| x.2);
+    if let Some(f) = pm.feats.iter().find(|f| f.name == base) {
+        for i in f.copies(copy) {
+            let fr: Frame = i.frame;
+            out.push(NutAt { path: path.clone(), centre: fr.origin - fr.z * (nh / 2.0), axis: fr.z, height: nh, size: None, open: Some(fr.z) });
+        }
+    }
+    out
+}
+
+/// Check a screw line's `nut:` clause against its screws. `screws`: each placed screw's entry
+/// frame (the screw runs along −z), `d` and `len` its size. Returns how many screws found
+/// their nut, the traps' names (for the bill of materials and the screws' note) and whether
+/// a screw stops short of passing through its nut.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64, clauses: &[Clause], screws: &[(usize, String, Vec<Frame>)], span: Span, relined: &dyn Fn(&str, Option<&str>) -> String) -> Option<(usize, String, bool)> {
+    let c = clauses.iter().find(|c| c.kw.name == "nut")?;
+    let Some(e) = c.value.as_ref() else {
+        ev.diags.push(Diag::error("E0580", "`nut:` names the nut traps the screws go into", c.kw.span).fix("e.g. `nut: base.traps`"));
+        return None;
+    };
+    let targets: Vec<(usize, String)> = match ev.eval(e, None, false) {
+        Ok(Value::Feature(PartRef::Other(i), f)) | Ok(Value::Faces(PartRef::Other(i), f, _)) => vec![(i, f)],
+        Ok(Value::List(items)) => items
+            .into_iter()
+            .filter_map(|v| match v {
+                Value::Feature(PartRef::Other(i), f) | Value::Faces(PartRef::Other(i), f, _) => Some((i, f)),
+                _ => None,
+            })
+            .collect(),
+        Ok(v) => {
+            ev.diags.push(Diag::error("E0580", format!("`nut:` names the nut traps the screws go into, like `base.traps`; got {}", v.describe()), e.span));
+            return None;
+        }
+        Err(Fail::D(dg)) => {
+            ev.diags.push(dg);
+            return None;
+        }
+        Err(_) => return None,
+    };
+    check_traps(ev, model, what, d, len, &targets, screws, span, false, relined)
+}
+
+/// The nut traps on the axis of the screws, ahead of their heads, when no `nut:` is written:
+/// a hex pocket (`cut hex(M4 nut)`, `nut_trap(…)`) in any part. Its feature and its part.
+/// `reach(entry, side, dir, near)`: whether the screw gets to a nut whose near face is `near`
+/// along its way (nothing closes its path, no wide gap of air on the way), so an unrelated trap
+/// further along the same line is not taken for its nut.
+pub(crate) fn traps_on_axis(ev: &Ev, d: f64, screws: &[(usize, String, Vec<Frame>)], reach: &dyn Fn(Vec3, Vec3, Vec3, f64) -> bool) -> Vec<(usize, String)> {
+    let mut out: Vec<(usize, String)> = Vec::new();
+    for (qi, q) in ev.parts.iter().enumerate() {
+        let mut names: Vec<&str> = q.mechs.iter().filter(|r| matches!(r.spec.as_ref(), MechSpec::NutTrap(_))).map(|r| r.feature.as_str()).collect();
+        names.extend(q.features.iter().filter(|f| f.summary.starts_with("hex") && f.summary.contains("nut")).map(|f| f.name.as_str()));
+        names.dedup();
+        for f in names {
+            let on = nut_places(ev, qi, f, d).iter().any(|n| {
+                screws.iter().flat_map(|s| &s.2).any(|fr| {
+                    let dir = -fr.z;
+                    let off = n.centre - fr.origin;
+                    let at = off.dot(dir);
+                    // Not a recess for the head on the face it enters by.
+                    let head_recess = n.open.is_some_and(|o| o.dot(-dir) > 0.99) && at < n.height + 0.5;
+                    (off - dir * at).length() < 0.5 && n.axis.dot(dir).abs() > 0.99 && at > 0.0 && !head_recess && reach(fr.origin, fr.x, dir, at - n.height / 2.0)
+                })
+            });
+            if on && !out.iter().any(|(i, g)| *i == qi && g == f) {
+                out.push((qi, f.to_string()));
+            }
+        }
+    }
+    out
+}
+
+/// The `nut:` check against the traps given (`auto`: found on the screws' axis, no `nut:`
+/// written): only the screws with a trap on their axis are judged then.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64, targets: &[(usize, String)], screws: &[(usize, String, Vec<Frame>)], span: Span, auto: bool, relined: &dyn Fn(&str, Option<&str>) -> String) -> Option<(usize, String, bool)> {
+    let nuts: Vec<NutAt> = targets.iter().flat_map(|(i, f)| nut_places(ev, *i, f, d)).collect();
+    let trap_list = targets.iter().map(|(i, f)| format!("{}.{f}", ev.parts[*i].name)).collect::<Vec<_>>().join("`, `");
+    let size = format!("M{}", trim(d));
+    // How `nut:` names them: one trap, or a list.
+    let nut_expr = match targets {
+        [(i, f)] => format!("{}.{f}", ev.parts[*i].name),
+        _ => format!("[{}]", targets.iter().map(|(i, f)| format!("{}.{f}", ev.parts[*i].name)).collect::<Vec<_>>().join(", ")),
+    };
+    if nuts.is_empty() {
+        ev.diags.push(Diag::warning("W0685", format!("`{trap_list}` did not build or is not a nut trap, so the {what} nuts were not checked"), span).fix(format!("cut the traps with `cut nut_trap({size}, …)` or `cut hex({size} nut)`")));
+        return None;
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut short: Option<(f64, f64, String)> = None;
+    let mut unmatched = 0usize;
+    let mut total = 0usize;
+    for (pi, feat, frames) in screws {
+        for fr in frames {
+            total += 1;
+            let dir = -fr.z;
+            let Some(n) = nuts.iter().find(|n| {
+                let off = n.centre - fr.origin;
+                (off - dir * off.dot(dir)).length() < 0.5 && n.axis.dot(dir).abs() > 0.99 && off.dot(dir) > 0.0
+            }) else {
+                unmatched += 1;
+                continue;
+            };
+            let _ = pi;
+            let at = (n.centre - fr.origin).dot(dir);
+            let far = at + n.height / 2.0;
+            if len < far + 0.25 * d - 1e-9 {
+                let need = LENGTHS.iter().copied().find(|l| *l >= far + 0.25 * d).unwrap_or((far + d).ceil());
+                if short.as_ref().is_none_or(|s| s.0 > len - far) {
+                    short = Some((len - far, need, format!("{}.{feat}", ev.parts[*pi].name)));
+                }
+            }
+            if let Some(sz) = &n.size
+                && !sz.eq_ignore_ascii_case(&size)
+            {
+                ev.diags.push(Diag::warning("W0685", format!("the {what} screws go into `{}`, a trap for an {sz} nut", n.path), span).path(n.path.clone()).fix(format!("make the trap `nut_trap({size}, …)`")));
+            }
+            // Tightening draws the nut toward the head: an open pocket facing the head lets it out.
+            if let Some(o) = n.open
+                && o.dot(-dir) > 0.99
+            {
+                ev.diags.push(
+                    Diag::warning("W0584", format!("the nut in `{}` sits in a pocket open toward the {what} screw's head: tightening pulls it out", n.path), span)
+                        .path(n.path.clone())
+                        .fix(format!("open the pocket on the far face from the head, or load the nut from the side under a roof: `nut_trap({size}, side_load: +x, roof: 1.6)`")),
+                );
+            }
+            if lines.len() < 1 {
+                let spare = len - far;
+                let end = if spare >= 0.0 {
+                    format!("the screw passes {} mm beyond it", r1(spare))
+                } else if len < at - n.height / 2.0 {
+                    format!("the screw ends {} mm before it reaches the nut", r1(at - n.height / 2.0 - len))
+                } else {
+                    format!("the screw ends {} mm short of the nut's far face", r1(-spare))
+                };
+                lines.push(format!("the nut's middle is {} mm below the hole's face and {end}", r1(at)));
+            }
+        }
+    }
+    if unmatched > 0 && !auto {
+        ev.diags.push(
+            Diag::warning("W0685", format!("{unmatched} of {total} {what} screws have no nut trap on their axis in `{trap_list}`"), span)
+                .fix("put a trap under each screw, at the same points (`at` the same point set)"),
+        );
+    }
+    if let Some((_, need, path)) = &short {
+        let (dd, ll) = (trim(d), trim(*need));
+        ev.diags.push(
+            Diag::warning("W0685", format!("the {what} screws at `{path}` stop short of passing through their nuts in `{trap_list}`{}: the thread does not take the nut's whole height", if auto { " (the nut trap on their axis)" } else { "" }), span)
+                .path(path.clone())
+                .fix(format!("use M{dd}x{ll}{}: replace the line with `{}`", if auto { ", and say which nut it goes into" } else { "" }, relined(&format!("M{dd}x{ll}"), auto.then_some(nut_expr.as_str())))),
+        );
+    }
+    let matched = total - unmatched;
+    if matched == 0 {
+        return None;
+    }
+    let found = if auto { format!(" (on their axis; no `nut:` written, `nut: {nut_expr}` says so)") } else { String::new() };
+    model.notes.push(crate::Note::new("N0201", format!("hardware: {what} screws into captive nuts in `{trap_list}`{found}: {}", lines.join("; "))));
+    Some((matched, trap_list, short.is_some()))
+}

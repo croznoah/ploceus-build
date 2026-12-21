@@ -1,0 +1,7 @@
+design small_lid "small_lid (from board_box_family)"
+use "../params.weave"
+
+part small_lid material PETG {
+  shell = lid(65, 45) at {x: sx, y: 0, z: 24}
+}
+check min_wall(small_lid) >= 1.6

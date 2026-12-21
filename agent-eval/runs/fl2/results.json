@@ -14,11 +14,11 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-edges"
+   "ploceus-shapes",
+   "ploceus-edges"
   ],
   "builds": 1,
   "build_errors": [
@@ -28,7 +28,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "The lamp base is built in `design.panda`. It builds with no errors or warnings, and the views show the shape I meant.\n\n- **Shape:** a cone 90 mm across at the bottom, 40 mm across at the top and 60 mm tall, standing on its wide end.\n- **Cord hole:** 10 mm diameter, straight through the middle from top to bottom.\n- **Rims:** the top and bottom outer rims are rounded with a 4 mm radius. The edges of the cord hole are left sharp.\n- **Size:** the fillet makes the footprint 86 mm wide rather than 90, because the rounding removes the outermost 2 mm all round. If you want a full 90 mm footprint, raise `d_bottom` to about 94.\n- **Checks:**\n  - It is a single solid.\n  - Height is 60 mm.\n  - The thinnest wall is about 19.6 mm, so it is solid enough.\n\nThe dimensions and rim radius are `param`s at the top of the file, so you can change them there.",
+  "reply": "The lamp base is built in `design.weave`. It builds with no errors or warnings, and the views show the shape I meant.\n\n- **Shape:** a cone 90 mm across at the bottom, 40 mm across at the top and 60 mm tall, standing on its wide end.\n- **Cord hole:** 10 mm diameter, straight through the middle from top to bottom.\n- **Rims:** the top and bottom outer rims are rounded with a 4 mm radius. The edges of the cord hole are left sharp.\n- **Size:** the fillet makes the footprint 86 mm wide rather than 90, because the rounding removes the outermost 2 mm all round. If you want a full 90 mm footprint, raise `d_bottom` to about 94.\n- **Checks:**\n  - It is a single solid.\n  - Height is 60 mm.\n  - The thinnest wall is about 19.6 mm, so it is solid enough.\n\nThe dimensions and rim radius are `param`s at the top of the file, so you can change them there.",
   "grade": {
    "file": true,
    "notes": [],
@@ -88,12 +88,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 4,
+   "mcp__ploceus__build": 4,
    "Edit": 3
   },
   "skills": [
-   "panda-freeform",
-   "panda-edges"
+   "ploceus-freeform",
+   "ploceus-edges"
   ],
   "builds": 4,
   "build_errors": [
@@ -106,7 +106,7 @@
   "probes": 0,
   "looks": 4,
   "denied": [],
-  "reply": "The tapered rounding is only half done, and the dish no longer has every outside edge softened.\n\nIn `design.panda`, `taper` is a 1 mm to 4 mm fillet along the two long straight top edges, running from the -x end to the +x end. I replaced the earlier uniform fillet with it and added `foot`, a 1.5 mm fillet round the bottom outline.\n\n- **Taper short of the full edge:** the two straight edges are only about 33 mm long, so the taper covers that stretch and not the whole 104 mm side.\n- **What is still sharp:** four curved stretches of the top outline are left sharp, one on each side of each straight edge. Panda can't round the rest of that outline once part of it has been rounded. The fillet that rounds the whole outline takes a single size, which is why the earlier version could be uniform but not tapered.\n- **Where the taper shows:** the rounding leaves a small step where it ends, visible in the iso view.\n- **Checks:** both still pass, height 25 mm and a single solid. The pocket is unchanged.\n\nYour two requests can't both be met right now. I can go back to the uniform 1.5 mm rounding on every outside edge (all soft, no taper). I can also keep the taper as built, with those four stretches sharp. Tell me which you want.",
+  "reply": "The tapered rounding is only half done, and the dish no longer has every outside edge softened.\n\nIn `design.weave`, `taper` is a 1 mm to 4 mm fillet along the two long straight top edges, running from the -x end to the +x end. I replaced the earlier uniform fillet with it and added `foot`, a 1.5 mm fillet round the bottom outline.\n\n- **Taper short of the full edge:** the two straight edges are only about 33 mm long, so the taper covers that stretch and not the whole 104 mm side.\n- **What is still sharp:** four curved stretches of the top outline are left sharp, one on each side of each straight edge. Ploceus can't round the rest of that outline once part of it has been rounded. The fillet that rounds the whole outline takes a single size, which is why the earlier version could be uniform but not tapered.\n- **Where the taper shows:** the rounding leaves a small step where it ends, visible in the iso view.\n- **Checks:** both still pass, height 25 mm and a single solid. The pocket is unchanged.\n\nYour two requests can't both be met right now. I can go back to the uniform 1.5 mm rounding on every outside edge (all soft, no taper). I can also keep the taper as built, with those four stretches sharp. Tell me which you want.",
   "grade": {
    "file": true,
    "notes": [
@@ -184,7 +184,7 @@
     "cost": 0.07140540000000001,
     "renders": 1
    },
-   "interview": "1. **Assumptions behind each problem**\n   - **Sharp curved rim edges.**\n     - I read \"long top edges\" as the two straight edges and picked them with `edges(body.top, [side(-y), side(+y)])`.\n     - I had read the panda-edges skill, which says a partial fillet on a loft outline leaves a cap and blocks rounding the rest of that outline. I went ahead anyway to see what happened.\n     - The result then conflicted with your earlier \"soften every outside edge\". I should have chosen between the two before building. Instead I shipped the conflicting design and asked you afterwards.\n   - **Taper only on the straight middle.**\n     - I assumed `1..4` would run along the whole visible long edge. It only runs over the one straight chain of about 33 mm, because the curved parts are separate faces.\n     - I did not measure the straight length before choosing the selector.\n   - **Pocket rim sharp.**\n     - I never filleted it, and I did not consider it. When I wrote `fillet outside` in the first version I took it to cover everything. The pocket rim is an outside edge of the top face, but I never checked that it got rounded.\n     - The digest listed only 24 edges rounded and no pocket rim. I did not compare that against the pocket.\n\n2. **Did I see them?**\n   - The digest told me about the four sharp curved edges. I reported them, but only after the fact.\n   - The iso render clearly showed the step in the taper, and I described it as \"a small step\".\n   - I did not look at the pocket rim in any render. A section view or a close-up of the rim would have shown it.\n   - The \"sharp outside edges running into the rounds\" note is easy to read as informational and not as a failure.\n\n3. **What was confusing or missing**\n   - The digest line `fillet 1..4 on 2 edges` says nothing about the 33 mm length it covers. It looks like the whole side.\n   - The skill's own warning (\"ends in a small flat cap where the outline runs on\") is accurate but sits under \"Lofts and sweeps\". It does not say that a tapered fillet on a loft's long edge is therefore not really possible.\n   - The `fillet outside 1.5` line and its digest count (24 edges) did not mention the pocket rim, and there is no way to see which edges `outside` includes.\n   - The first slot-to-rect loft failed with \"34 outside edges left sharp\" and no suggestion to use a matching rounded rect. I found that fix from the skill text by trial.\n\n4. **Single most useful change**\n   - Make partial or tapered fillets work on loft outlines, or make the tool refuse them with a clear message such as \"taper needs the whole outline; use a uniform size\".\n   - A reply that says \"this edge selection cannot be softened as requested\" before the build would have stopped me shipping a design that breaks the earlier \"soften every outside edge\" requirement."
+   "interview": "1. **Assumptions behind each problem**\n   - **Sharp curved rim edges.**\n     - I read \"long top edges\" as the two straight edges and picked them with `edges(body.top, [side(-y), side(+y)])`.\n     - I had read the ploceus-edges skill, which says a partial fillet on a loft outline leaves a cap and blocks rounding the rest of that outline. I went ahead anyway to see what happened.\n     - The result then conflicted with your earlier \"soften every outside edge\". I should have chosen between the two before building. Instead I shipped the conflicting design and asked you afterwards.\n   - **Taper only on the straight middle.**\n     - I assumed `1..4` would run along the whole visible long edge. It only runs over the one straight chain of about 33 mm, because the curved parts are separate faces.\n     - I did not measure the straight length before choosing the selector.\n   - **Pocket rim sharp.**\n     - I never filleted it, and I did not consider it. When I wrote `fillet outside` in the first version I took it to cover everything. The pocket rim is an outside edge of the top face, but I never checked that it got rounded.\n     - The digest listed only 24 edges rounded and no pocket rim. I did not compare that against the pocket.\n\n2. **Did I see them?**\n   - The digest told me about the four sharp curved edges. I reported them, but only after the fact.\n   - The iso render clearly showed the step in the taper, and I described it as \"a small step\".\n   - I did not look at the pocket rim in any render. A section view or a close-up of the rim would have shown it.\n   - The \"sharp outside edges running into the rounds\" note is easy to read as informational and not as a failure.\n\n3. **What was confusing or missing**\n   - The digest line `fillet 1..4 on 2 edges` says nothing about the 33 mm length it covers. It looks like the whole side.\n   - The skill's own warning (\"ends in a small flat cap where the outline runs on\") is accurate but sits under \"Lofts and sweeps\". It does not say that a tapered fillet on a loft's long edge is therefore not really possible.\n   - The `fillet outside 1.5` line and its digest count (24 edges) did not mention the pocket rim, and there is no way to see which edges `outside` includes.\n   - The first slot-to-rect loft failed with \"34 outside edges left sharp\" and no suggestion to use a matching rounded rect. I found that fix from the skill text by trial.\n\n4. **Single most useful change**\n   - Make partial or tapered fillets work on loft outlines, or make the tool refuse them with a clear message such as \"taper needs the whole outline; use a uniform size\".\n   - A reply that says \"this edge selection cannot be softened as requested\" before the build would have stopped me shipping a design that breaks the earlier \"soften every outside edge\" requirement."
   }
  },
  {
@@ -202,12 +202,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 2
   },
   "skills": [
-   "panda-placement",
-   "panda-edges"
+   "ploceus-placement",
+   "ploceus-edges"
   ],
   "builds": 3,
   "build_errors": [
@@ -219,7 +219,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I added the 6 mm fillet on the inside corner and a 1 mm chamfer on the outside edges. The build has 0 errors and 0 warnings, and the single-solid and height checks still pass. I checked the result in the iso, front, right and top views.\n\n- **Fillet:** the 6 mm radius runs along the single crease where the base meets the upright. My first selection also caught the side edges, and the build refused a 6 mm round there because the plate is only 5 mm thick. Selecting only the crease fixed it.\n- **Chamfer:** 1 mm on 19 outside edges, applied after the fillet. I left the rims of the four M5 holes sharp.\n- **Holes:** the 6 mm fillet reaches 6 mm from the inside corner, so it doesn't touch any of the four M5 holes.\n\nThe edit is in `design.panda`.",
+  "reply": "I added the 6 mm fillet on the inside corner and a 1 mm chamfer on the outside edges. The build has 0 errors and 0 warnings, and the single-solid and height checks still pass. I checked the result in the iso, front, right and top views.\n\n- **Fillet:** the 6 mm radius runs along the single crease where the base meets the upright. My first selection also caught the side edges, and the build refused a 6 mm round there because the plate is only 5 mm thick. Selecting only the crease fixed it.\n- **Chamfer:** 1 mm on 19 outside edges, applied after the fillet. I left the rims of the four M5 holes sharp.\n- **Holes:** the 6 mm fillet reaches 6 mm from the inside corner, so it doesn't touch any of the four M5 holes.\n\nThe edit is in `design.weave`.",
   "grade": {
    "file": true,
    "notes": [],

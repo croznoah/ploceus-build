@@ -18,10 +18,10 @@
    "Edit": 5
   },
   "skills": [
-   "panda-shapes",
-   "panda-shell",
-   "panda-placement",
-   "panda-edges"
+   "ploceus-shapes",
+   "ploceus-shell",
+   "ploceus-placement",
+   "ploceus-edges"
   ],
   "builds": 5,
   "build_errors": [
@@ -35,7 +35,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I've designed the mug in `design.panda`. It builds with 0 errors and 0 warnings, and it is one solid piece.\n\n**Mug body**\n- 82 mm across and 95 mm tall.\n- Walls and floor are 3.5 mm thick and follow the outside shape.\n- The bottom edge is rounded at 6 mm.\n- The inside is 75 mm across and 91.5 mm deep, which holds about 400 ml to the brim, or about 350 ml in normal use.\n\n**Handle**\n- A D-shaped loop on the +x side, 70 mm tall and 12 mm thick front to back. It sticks out 31 mm from the mug.\n- The finger opening is 19 \u00d7 54 mm, with 8 mm bars and a 4 mm gap between the opening and the mug wall.\n- The finger opening has 3 mm rounded edges on both faces.\n\n**Overall size:** 113 \u00d7 82 \u00d7 95 mm.\n\nYou can change the diameter, height, wall thickness, bottom rounding, handle thickness and handle bar size; each has its own setting at the top of the file.\n\n**Not built:** the handle's outer edges and the top rim are still sharp.\n- **Outer handle edges:** rounding them failed. The tool can't yet round an edge that ends where it meets another rounded edge at a sharp corner, which happens where the handle joins the mug. I didn't find a way around it.\n- **Top rim:** I didn't try rounding it. That would be the next thing to try if you want a softer lip.",
+  "reply": "I've designed the mug in `design.weave`. It builds with 0 errors and 0 warnings, and it is one solid piece.\n\n**Mug body**\n- 82 mm across and 95 mm tall.\n- Walls and floor are 3.5 mm thick and follow the outside shape.\n- The bottom edge is rounded at 6 mm.\n- The inside is 75 mm across and 91.5 mm deep, which holds about 400 ml to the brim, or about 350 ml in normal use.\n\n**Handle**\n- A D-shaped loop on the +x side, 70 mm tall and 12 mm thick front to back. It sticks out 31 mm from the mug.\n- The finger opening is 19 \u00d7 54 mm, with 8 mm bars and a 4 mm gap between the opening and the mug wall.\n- The finger opening has 3 mm rounded edges on both faces.\n\n**Overall size:** 113 \u00d7 82 \u00d7 95 mm.\n\nYou can change the diameter, height, wall thickness, bottom rounding, handle thickness and handle bar size; each has its own setting at the top of the file.\n\n**Not built:** the handle's outer edges and the top rim are still sharp.\n- **Outer handle edges:** rounding them failed. The tool can't yet round an edge that ends where it meets another rounded edge at a sharp corner, which happens where the handle joins the mug. I didn't find a way around it.\n- **Top rim:** I didn't try rounding it. That would be the next thing to try if you want a softer lip.",
   "grade": {
    "file": true,
    "notes": [],
@@ -99,8 +99,8 @@
    "Bash": 2
   },
   "skills": [
-   "panda-outlines",
-   "panda-params"
+   "ploceus-outlines",
+   "ploceus-params"
   ],
   "builds": 2,
   "build_errors": [
@@ -111,7 +111,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I've designed the phone stand in `design.panda`. It builds with 0 errors and 0 warnings, and it passes the one-piece and print-bed checks.\n\n**Shape:** It's a wedge-shaped stand, 100 mm deep \u00d7 98 mm tall \u00d7 80 mm wide, in PETG.\n- **Viewing angle:** The back rest leans back at 65\u00b0 from the desk (25\u00b0 from vertical), a common angle for watching video at a desk.\n- **Back rest:** The face the phone leans on is 100 mm long and 6 mm thick, which supports most of a phone's height when it's sideways.\n- **Ledge and lip:** The phone's lower edge sits in a 14 mm deep ledge, 8 mm above the desk. That's room for a phone in a case. An 18 mm tall front lip stops it sliding off.\n- **Weight saving:** A triangular window with rounded corners goes through the middle of the wedge. It cuts the volume from 372 cm\u00b3 to 248 cm\u00b3, about 300 g of PETG at 100% infill.\n- **Charging:** The 80 mm width leaves both ends of a landscape phone clear, so a charging cable plugs in from the side.\n\n**Printing:** The model is drawn lying on its side, with the side profile flat on the bed and the width going up. Print it that way, then stand it on its long flat edge on your desk. It needs no supports in that position.\n\n**Adjustable settings:**\n- `angle`: back-rest angle, 55\u201375\u00b0\n- `gap`: ledge depth, for thicker cases\n- `lip_h`: front lip height\n- `rest_len`: back-rest length\n- `width`: stand width\n- `t`: wall thickness\n- `base_l`: footprint depth",
+  "reply": "I've designed the phone stand in `design.weave`. It builds with 0 errors and 0 warnings, and it passes the one-piece and print-bed checks.\n\n**Shape:** It's a wedge-shaped stand, 100 mm deep \u00d7 98 mm tall \u00d7 80 mm wide, in PETG.\n- **Viewing angle:** The back rest leans back at 65\u00b0 from the desk (25\u00b0 from vertical), a common angle for watching video at a desk.\n- **Back rest:** The face the phone leans on is 100 mm long and 6 mm thick, which supports most of a phone's height when it's sideways.\n- **Ledge and lip:** The phone's lower edge sits in a 14 mm deep ledge, 8 mm above the desk. That's room for a phone in a case. An 18 mm tall front lip stops it sliding off.\n- **Weight saving:** A triangular window with rounded corners goes through the middle of the wedge. It cuts the volume from 372 cm\u00b3 to 248 cm\u00b3, about 300 g of PETG at 100% infill.\n- **Charging:** The 80 mm width leaves both ends of a landscape phone clear, so a charging cable plugs in from the side.\n\n**Printing:** The model is drawn lying on its side, with the side profile flat on the bed and the width going up. Print it that way, then stand it on its long flat edge on your desk. It needs no supports in that position.\n\n**Adjustable settings:**\n- `angle`: back-rest angle, 55\u201375\u00b0\n- `gap`: ledge depth, for thicker cases\n- `lip_h`: front lip height\n- `rest_len`: back-rest length\n- `width`: stand width\n- `t`: wall thickness\n- `base_l`: footprint depth",
   "grade": {
    "file": true,
    "notes": [],
@@ -175,8 +175,8 @@
    "Edit": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 2,
   "build_errors": [
@@ -187,7 +187,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I've modelled the backpack hook in `design.panda`. It builds as one solid in PETG with 0 errors and 0 warnings. I haven't rendered a picture or tried printing it.\n\n**Shape:** 40 \u00d7 56 \u00d7 100 mm overall\n- **Back plate:** 40 wide \u00d7 100 tall \u00d7 6 thick, with rounded vertical edges. It sits flat against the wall.\n- **Arm:** 24 wide \u00d7 14 thick, sticking out 50 mm from the plate. It sits low on the plate, 15\u201329 mm above the bottom edge.\n- **Lip:** 18 mm tall and 7 mm thick at the end of the arm, so the strap can't slide off.\n- **Screw holes:** two holes for M4 flat-head screws, countersunk on the front face, 85 and 58 mm above the bottom. The lower one sits a little above the lip, so a screwdriver can reach it from the front.\n\nWidth, plate height, reach, arm thickness and height, and lip size are all adjustable values (params) at the top of the file.\n\nI left out a fillet where the arm meets the plate. Most of the strain on the hook ends up at that inside corner, so rounding it would make the hook stronger. I can add one if you want it.",
+  "reply": "I've modelled the backpack hook in `design.weave`. It builds as one solid in PETG with 0 errors and 0 warnings. I haven't rendered a picture or tried printing it.\n\n**Shape:** 40 \u00d7 56 \u00d7 100 mm overall\n- **Back plate:** 40 wide \u00d7 100 tall \u00d7 6 thick, with rounded vertical edges. It sits flat against the wall.\n- **Arm:** 24 wide \u00d7 14 thick, sticking out 50 mm from the plate. It sits low on the plate, 15\u201329 mm above the bottom edge.\n- **Lip:** 18 mm tall and 7 mm thick at the end of the arm, so the strap can't slide off.\n- **Screw holes:** two holes for M4 flat-head screws, countersunk on the front face, 85 and 58 mm above the bottom. The lower one sits a little above the lip, so a screwdriver can reach it from the front.\n\nWidth, plate height, reach, arm thickness and height, and lip size are all adjustable values (params) at the top of the file.\n\nI left out a fillet where the arm meets the plate. Most of the strain on the hook ends up at that inside corner, so rounding it would make the hook stronger. I can add one if you want it.",
   "grade": {
    "file": true,
    "notes": [],
@@ -259,7 +259,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I've written `design.panda`, a two-part SD card box in PLA. It builds with 0 errors and each part is a single solid.\n\n**Box:** 38 \u00d7 30 \u00d7 13.6 mm on the outside, with 3 mm rounded corners.\n- The cavity is 34 \u00d7 26 mm and 12 mm deep. That holds 5 standard SD cards (32 \u00d7 24 \u00d7 2.1 mm) lying flat in a stack, with 1 mm of space around them.\n- Walls are 2 mm and the floor is 1.6 mm.\n- Each short end has a 14 mm round finger notch at the rim so you can lift the cards out.\n\n**Lid:** 38 \u00d7 30 mm, with a 1.6 mm top plate.\n- A 2.5 mm tall plug on its underside pushes into the box opening, with 0.2 mm of clearance on each side.\n- The plug is hollowed out underneath (1.2 mm walls) to save material.\n- The lid is 4.1 mm tall overall.\n\nYou can change these values at the top of the file:\n- `cards`: how many cards it holds, from 1 to 10. The box depth follows.\n- `wall`: wall thickness.\n- `floor`: floor thickness.\n- `gap`: how tight the lid fits.\n\nIf the lid comes out too tight or too loose on your printer, adjust `gap`.\n\nThe finger notches also cut into the area where the lid's plug sits. The lid still holds, but it has a little less to grip at the two ends.",
+  "reply": "I've written `design.weave`, a two-part SD card box in PLA. It builds with 0 errors and each part is a single solid.\n\n**Box:** 38 \u00d7 30 \u00d7 13.6 mm on the outside, with 3 mm rounded corners.\n- The cavity is 34 \u00d7 26 mm and 12 mm deep. That holds 5 standard SD cards (32 \u00d7 24 \u00d7 2.1 mm) lying flat in a stack, with 1 mm of space around them.\n- Walls are 2 mm and the floor is 1.6 mm.\n- Each short end has a 14 mm round finger notch at the rim so you can lift the cards out.\n\n**Lid:** 38 \u00d7 30 mm, with a 1.6 mm top plate.\n- A 2.5 mm tall plug on its underside pushes into the box opening, with 0.2 mm of clearance on each side.\n- The plug is hollowed out underneath (1.2 mm walls) to save material.\n- The lid is 4.1 mm tall overall.\n\nYou can change these values at the top of the file:\n- `cards`: how many cards it holds, from 1 to 10. The box depth follows.\n- `wall`: wall thickness.\n- `floor`: floor thickness.\n- `gap`: how tight the lid fits.\n\nIf the lid comes out too tight or too loose on your printer, adjust `gap`.\n\nThe finger notches also cut into the area where the lid's plug sits. The lid still holds, but it has a little less to grip at the two ends.",
   "grade": {
    "file": true,
    "notes": [],
@@ -345,8 +345,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-outlines",
-   "panda-shell"
+   "ploceus-outlines",
+   "ploceus-shell"
   ],
   "builds": 1,
   "build_errors": [
@@ -356,7 +356,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I built the pencil cup in `design.panda`. The build has 0 errors.\n\n- **Shape:** a hexagonal prism with its six upright corners rounded 4 mm, hollowed out with an open top. The walls and the floor are both 2.5 mm thick.\n- **Size:** 75 mm across the flats, 85.4 mm across the corners and 100 mm tall. The inside is 70 mm across the flats and 97.5 mm deep.\n- **Material and volume:** PETG, about 73 cm\u00b3.\n\nYou can change these values at the top of the file: `flats` (50\u2013120), `height` (60\u2013150), `wall` (1.6\u20135) and `corner` (1\u201310).",
+  "reply": "I built the pencil cup in `design.weave`. The build has 0 errors.\n\n- **Shape:** a hexagonal prism with its six upright corners rounded 4 mm, hollowed out with an open top. The walls and the floor are both 2.5 mm thick.\n- **Size:** 75 mm across the flats, 85.4 mm across the corners and 100 mm tall. The inside is 70 mm across the flats and 97.5 mm deep.\n- **Material and volume:** PETG, about 73 cm\u00b3.\n\nYou can change these values at the top of the file: `flats` (50\u2013120), `height` (60\u2013150), `wall` (1.6\u20135) and `corner` (1\u201310).",
   "grade": {
    "file": true,
    "notes": [],
@@ -420,9 +420,9 @@
    "Edit": 4
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement",
-   "panda-edges"
+   "ploceus-shapes",
+   "ploceus-placement",
+   "ploceus-edges"
   ],
   "builds": 5,
   "build_errors": [
@@ -436,7 +436,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I built the knob in `design.panda`. It builds with 0 errors and is one solid piece.\n\n**Knob** (35 mm across \u00d7 18 mm tall, 15.5 cm\u00b3, PETG):\n- **Grip ridges:** 20 rounded grooves, 3.5 mm wide, are cut around the side, leaving 20 ridges. The grooves run 15 mm down from the top. The bottom 3 mm is left as a plain ring so the knob sits cleanly against the stove.\n- **Shaft hole:** a D-shaped hole in the bottom, 13 mm deep. It's 6.1 mm round, a little over 6 mm so it fits a 3D-printed part, with a flat 4.6 mm across. That flat size is common on stove shafts, but measure yours: it's a parameter (`flat_w`) you can change.\n- **Pointer:** a groove on top, 10 \u00d7 2.5 mm and 1 mm deep, sitting over the D's flat so it shows the knob's position.\n- **Top edge:** bevelled by 1.5 mm.\n\nThe top edge is bevelled instead of rounded because the panda tool can't yet build a rounded edge together with the pointer groove. If you'd prefer a rounded edge without the pointer groove, I can switch it.\n\nYou can change the size, height, shaft fit, hole depth, number of ridges and groove width at the top of the file.",
+  "reply": "I built the knob in `design.weave`. It builds with 0 errors and is one solid piece.\n\n**Knob** (35 mm across \u00d7 18 mm tall, 15.5 cm\u00b3, PETG):\n- **Grip ridges:** 20 rounded grooves, 3.5 mm wide, are cut around the side, leaving 20 ridges. The grooves run 15 mm down from the top. The bottom 3 mm is left as a plain ring so the knob sits cleanly against the stove.\n- **Shaft hole:** a D-shaped hole in the bottom, 13 mm deep. It's 6.1 mm round, a little over 6 mm so it fits a 3D-printed part, with a flat 4.6 mm across. That flat size is common on stove shafts, but measure yours: it's a parameter (`flat_w`) you can change.\n- **Pointer:** a groove on top, 10 \u00d7 2.5 mm and 1 mm deep, sitting over the D's flat so it shows the knob's position.\n- **Top edge:** bevelled by 1.5 mm.\n\nThe top edge is bevelled instead of rounded because the ploceus tool can't yet build a rounded edge together with the pointer groove. If you'd prefer a rounded edge without the pointer groove, I can switch it.\n\nYou can change the size, height, shaft fit, hole depth, number of ridges and groove width at the top of the file.",
   "grade": {
    "file": true,
    "notes": [],
@@ -500,8 +500,8 @@
    "Edit": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-shell"
+   "ploceus-shapes",
+   "ploceus-shell"
   ],
   "builds": 2,
   "build_errors": [
@@ -512,7 +512,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I've built both parts in `design.panda`. The build has 0 errors and 0 warnings, and both parts pass the single-solid check.\n\n**Pot (PETG):** 90 \u00d7 90 \u00d7 80 mm\n- Tapered: 70 mm across at the base, 90 mm at the rim, 80 mm tall.\n- Hollow with 2.5 mm walls that follow the taper, open at the top.\n- One 10 mm drainage hole in the centre of the floor.\n\n**Saucer (PETG):** 94 mm across, 15 mm tall\n- 3 mm walls and floor.\n- The well is 88 mm across, so there's about 9 mm of space all round the pot's base.\n- The bottom outside edge is rounded with a 3 mm fillet.\n\nYou can change the base and rim diameters, height, wall thickness, drain size, and the saucer's clearance, height and thickness. The saucer's diameter follows the pot's base size automatically.\n\n**Not built:** I wanted to round the pot's bottom edge, but Panda can't yet round the edge where a flat face meets a cone. I removed that fillet, so the pot's bottom edge is sharp.",
+  "reply": "I've built both parts in `design.weave`. The build has 0 errors and 0 warnings, and both parts pass the single-solid check.\n\n**Pot (PETG):** 90 \u00d7 90 \u00d7 80 mm\n- Tapered: 70 mm across at the base, 90 mm at the rim, 80 mm tall.\n- Hollow with 2.5 mm walls that follow the taper, open at the top.\n- One 10 mm drainage hole in the centre of the floor.\n\n**Saucer (PETG):** 94 mm across, 15 mm tall\n- 3 mm walls and floor.\n- The well is 88 mm across, so there's about 9 mm of space all round the pot's base.\n- The bottom outside edge is rounded with a 3 mm fillet.\n\nYou can change the base and rim diameters, height, wall thickness, drain size, and the saucer's clearance, height and thickness. The saucer's diameter follows the pot's base size automatically.\n\n**Not built:** I wanted to round the pot's bottom edge, but Ploceus can't yet round the edge where a flat face meets a cone. I removed that fillet, so the pot's bottom edge is sharp.",
   "grade": {
    "file": true,
    "notes": [],
@@ -599,8 +599,8 @@
    "Edit": 1
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 2,
   "build_errors": [
@@ -611,7 +611,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I've built the bottom half of a Raspberry Pi 4 case in `design.panda`. It builds with no errors, it's one solid, and the sizes in the build report match the board.\n\n**Overall:** 91 \u00d7 62 \u00d7 20 mm in PETG, with 2 mm walls, a 2 mm floor and rounded corners (3 mm radius). There is a 1 mm gap between the board (85 \u00d7 56 mm) and the walls on every side.\n\n**Standoffs:** four posts, 6 mm across and 5 mm tall, at the Pi's 58 \u00d7 49 mm hole pattern. Each has a 2.15 mm pilot hole for an M2.5 screw to cut its own thread. The board sits with its underside 7 mm above the bottom of the case.\n\n**Openings:**\n- **Long side:** USB-C power (10 \u00d7 4.5 mm), two micro-HDMI ports (8 \u00d7 4.5 mm each) and the audio jack (7 mm round).\n- **Short side by the ports:** two USB stacks (15 \u00d7 17 mm) and Ethernet (17 \u00d7 15 mm). These cutouts run past the top of the wall, so they are open at the top and the top half of the case will need to cover the rest.\n- **Opposite short side:** a 14 \u00d7 4 mm slot under the board for the microSD card.\n- **Floor:** five 30 \u00d7 3 mm vent slots. These are centred on the case, so they sit about 13 mm off the main chip (the SoC).\n\nThe port positions and sizes are from the Pi 4's published drawing plus a little clearance; I haven't checked them against a real board. Wall, floor, gap, standoff height, overall height and corner radius are all adjustable settings at the top of the file.\n\n**Couldn't build as asked:** the screw-size shortcut `M2.5 tap` wouldn't parse (the decimal point breaks it), so I set the pilot-hole size to 2.15 mm by hand instead.",
+  "reply": "I've built the bottom half of a Raspberry Pi 4 case in `design.weave`. It builds with no errors, it's one solid, and the sizes in the build report match the board.\n\n**Overall:** 91 \u00d7 62 \u00d7 20 mm in PETG, with 2 mm walls, a 2 mm floor and rounded corners (3 mm radius). There is a 1 mm gap between the board (85 \u00d7 56 mm) and the walls on every side.\n\n**Standoffs:** four posts, 6 mm across and 5 mm tall, at the Pi's 58 \u00d7 49 mm hole pattern. Each has a 2.15 mm pilot hole for an M2.5 screw to cut its own thread. The board sits with its underside 7 mm above the bottom of the case.\n\n**Openings:**\n- **Long side:** USB-C power (10 \u00d7 4.5 mm), two micro-HDMI ports (8 \u00d7 4.5 mm each) and the audio jack (7 mm round).\n- **Short side by the ports:** two USB stacks (15 \u00d7 17 mm) and Ethernet (17 \u00d7 15 mm). These cutouts run past the top of the wall, so they are open at the top and the top half of the case will need to cover the rest.\n- **Opposite short side:** a 14 \u00d7 4 mm slot under the board for the microSD card.\n- **Floor:** five 30 \u00d7 3 mm vent slots. These are centred on the case, so they sit about 13 mm off the main chip (the SoC).\n\nThe port positions and sizes are from the Pi 4's published drawing plus a little clearance; I haven't checked them against a real board. Wall, floor, gap, standoff height, overall height and corner radius are all adjustable settings at the top of the file.\n\n**Couldn't build as asked:** the screw-size shortcut `M2.5 tap` wouldn't parse (the decimal point breaks it), so I set the pilot-hole size to 2.15 mm by hand instead.",
   "grade": {
    "file": true,
    "notes": [],
@@ -674,8 +674,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -685,7 +685,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I designed the soap dish in `design.panda`. It builds with 0 errors and passes the single-solid check.\n\n**Size:** 120 \u00d7 85 mm, 25 mm tall in total. That's a 22 mm deep tray plus 3 mm feet. Volume is about 66 cm\u00b3, in PETG.\n\n**How it's laid out:**\n- **Tray:** the corners are rounded (12 mm radius) and the walls are 4 mm thick. The hollow inside is 18 mm deep, which leaves a 4 mm floor.\n- **Ribs:** six raised ribs run along the length of the floor. Each is 96 \u00d7 3 mm and 4 mm high, and they are 12 mm apart. They hold the soap up off the floor.\n- **Drain slots:** five slots, 88 \u00d7 5 mm with rounded ends, go right through the floor. Each one sits in the gap between two ribs.\n- **Feet:** four round feet (10 mm across, 3 mm high) lift the dish so water can run out underneath.\n- **Rim:** the top edge is rounded off by 1.5 mm.\n\nYou can change the length, width, height, wall and floor thickness, slot width, rib spacing and height, and foot height. The ribs and slots are placed from a fixed list of positions, so they don't add or remove themselves when you change the size. If you change the width or the rib spacing a lot, the list of positions needs updating by hand.",
+  "reply": "I designed the soap dish in `design.weave`. It builds with 0 errors and passes the single-solid check.\n\n**Size:** 120 \u00d7 85 mm, 25 mm tall in total. That's a 22 mm deep tray plus 3 mm feet. Volume is about 66 cm\u00b3, in PETG.\n\n**How it's laid out:**\n- **Tray:** the corners are rounded (12 mm radius) and the walls are 4 mm thick. The hollow inside is 18 mm deep, which leaves a 4 mm floor.\n- **Ribs:** six raised ribs run along the length of the floor. Each is 96 \u00d7 3 mm and 4 mm high, and they are 12 mm apart. They hold the soap up off the floor.\n- **Drain slots:** five slots, 88 \u00d7 5 mm with rounded ends, go right through the floor. Each one sits in the gap between two ribs.\n- **Feet:** four round feet (10 mm across, 3 mm high) lift the dish so water can run out underneath.\n- **Rim:** the top edge is rounded off by 1.5 mm.\n\nYou can change the length, width, height, wall and floor thickness, slot width, rib spacing and height, and foot height. The ribs and slots are placed from a fixed list of positions, so they don't add or remove themselves when you change the size. If you change the width or the rib spacing a lot, the list of positions needs updating by hand.",
   "grade": {
    "file": true,
    "notes": [],
@@ -748,8 +748,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-shell",
-   "panda-placement"
+   "ploceus-shell",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -759,7 +759,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I've built a 2x4 brick that should fit standard studs and tubes, in `design.panda`. It builds with 0 errors as one solid. It is a plain brick with no logo on the studs.\n\n**Measured from the build:**\n- **Body:** 31.8 \u00d7 15.8 \u00d7 9.6 mm. That is 4 \u00d7 2 studs at an 8 mm spacing, with 0.1 mm of clearance on each side so bricks placed next to each other don't rub.\n- **Studs:** 8 studs, 4.8 mm across and 1.7 mm tall, so the brick is 11.3 mm tall including the studs.\n- **Underside:** open from below, with 1.2 mm walls and a 1.0 mm top.\n- **Tubes:** three tubes down the middle, 6.51 mm outside and 4.8 mm inside, running the full 8.6 mm depth of the inside space. They grip the studs of the brick underneath.\n- **Material:** ABS, 2,073 mm\u00b3.\n\n**Adjustable values:** stud spacing, clearance, height, wall and top thickness, stud size and tube size are all parameters. Setting `height = 3.2` turns it into a flat plate; check that the tubes look right if you do.\n\n**What you might need to change:** the sizes are the usual nominal ones. A 3D printer usually needs some trial and error for a good grip. Try changing `stud_d` or `tube_od` by \u00b10.05 to 0.1 mm, and making `wall` thicker (1.5 mm) for strength.\n\n**Not included:** the small ribs on the inside walls of some bricks. This design grips using only the tubes and the outer walls.",
+  "reply": "I've built a 2x4 brick that should fit standard studs and tubes, in `design.weave`. It builds with 0 errors as one solid. It is a plain brick with no logo on the studs.\n\n**Measured from the build:**\n- **Body:** 31.8 \u00d7 15.8 \u00d7 9.6 mm. That is 4 \u00d7 2 studs at an 8 mm spacing, with 0.1 mm of clearance on each side so bricks placed next to each other don't rub.\n- **Studs:** 8 studs, 4.8 mm across and 1.7 mm tall, so the brick is 11.3 mm tall including the studs.\n- **Underside:** open from below, with 1.2 mm walls and a 1.0 mm top.\n- **Tubes:** three tubes down the middle, 6.51 mm outside and 4.8 mm inside, running the full 8.6 mm depth of the inside space. They grip the studs of the brick underneath.\n- **Material:** ABS, 2,073 mm\u00b3.\n\n**Adjustable values:** stud spacing, clearance, height, wall and top thickness, stud size and tube size are all parameters. Setting `height = 3.2` turns it into a flat plate; check that the tubes look right if you do.\n\n**What you might need to change:** the sizes are the usual nominal ones. A 3D printer usually needs some trial and error for a good grip. Try changing `stud_d` or `tube_od` by \u00b10.05 to 0.1 mm, and making `wall` thicker (1.5 mm) for strength.\n\n**Not included:** the small ribs on the inside walls of some bricks. This design grips using only the tubes and the outer walls.",
   "grade": {
    "file": true,
    "notes": [],
@@ -823,8 +823,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-params"
+   "ploceus-shapes",
+   "ploceus-params"
   ],
   "builds": 1,
   "build_errors": [
@@ -834,7 +834,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I built both gears in `design.panda`, but I couldn't place them in mesh with each other. Panda has no assemblies yet, so each part is built on its own at the origin. Both gears build with 0 errors and the checks pass.\n\n| | Pinion | Wheel |\n|---|---|---|\n| Teeth | 20 | 40 |\n| Pitch diameter | 30 mm | 60 mm |\n| Outside diameter | 33 mm | 63 mm |\n| Root diameter | 26.25 mm | 56.25 mm |\n| Face width | 8 mm | 8 mm |\n| Bore | 5 mm, through | 5 mm, through |\n\n- **Meshing:** module 1.5 with 20\u00b0 involute teeth. To mesh them, put the gear centres **45 mm apart** (1.5 \u00d7 (20 + 40) / 2). The file works this value out as `center_distance`, so it stays right if you change the parameters.\n- **Ratio:** 2:1 exactly, since the wheel has twice the teeth of the pinion.\n- **Settings you can change:** `module`, `pinion_teeth`, `ratio`, `face_width` and `bore_d`. I chose the 20/40 tooth counts and the 8 mm face width because you didn't give them.",
+  "reply": "I built both gears in `design.weave`, but I couldn't place them in mesh with each other. Ploceus has no assemblies yet, so each part is built on its own at the origin. Both gears build with 0 errors and the checks pass.\n\n| | Pinion | Wheel |\n|---|---|---|\n| Teeth | 20 | 40 |\n| Pitch diameter | 30 mm | 60 mm |\n| Outside diameter | 33 mm | 63 mm |\n| Root diameter | 26.25 mm | 56.25 mm |\n| Face width | 8 mm | 8 mm |\n| Bore | 5 mm, through | 5 mm, through |\n\n- **Meshing:** module 1.5 with 20\u00b0 involute teeth. To mesh them, put the gear centres **45 mm apart** (1.5 \u00d7 (20 + 40) / 2). The file works this value out as `center_distance`, so it stays right if you change the parameters.\n- **Ratio:** 2:1 exactly, since the wheel has twice the teeth of the pinion.\n- **Settings you can change:** `module`, `pinion_teeth`, `ratio`, `face_width` and `bore_d`. I chose the 20/40 tooth counts and the 8 mm face width because you didn't give them.",
   "grade": {
    "file": true,
    "notes": [
@@ -931,7 +931,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I built the drawer pull in `design.panda`. It has 0 errors and the single-solid check passed.\n\n**Shape:** a straight grip bar held off the drawer front by two round posts. The posts' ends sit flat against the drawer, and each end has a blind tapped hole so the screws come in from inside the drawer.\n\n**Key dimensions:**\n- **Screw spacing:** 96 mm centre to centre.\n- **Grip bar:** 120 \u00d7 12 \u00d7 10 mm. The corners are rounded to 5 mm, and the top edges facing the user are rounded to 3 mm.\n- **Posts:** 12 mm diameter. The bar stands 25 mm off the drawer, which leaves the gap for your fingers.\n- **Screw holes:** M4 tapped (3.3 mm), 10 mm deep, one in the centre of each post end.\n- **Overall:** 120 \u00d7 12 \u00d7 35 mm, about 19.2 cm\u00b3, in PETG.\n\nThe hole spacing, bar size, how far the bar runs past each screw, post diameter, gap and hole depth are all adjustable parameters. For screws 96 mm apart, use M4 screws that reach about 8\u201310 mm into the handle past the drawer panel. I did not model threads, since the language can't make them yet. The holes are plain pilot holes for the screws to cut their own thread, or you can tap them by hand.",
+  "reply": "I built the drawer pull in `design.weave`. It has 0 errors and the single-solid check passed.\n\n**Shape:** a straight grip bar held off the drawer front by two round posts. The posts' ends sit flat against the drawer, and each end has a blind tapped hole so the screws come in from inside the drawer.\n\n**Key dimensions:**\n- **Screw spacing:** 96 mm centre to centre.\n- **Grip bar:** 120 \u00d7 12 \u00d7 10 mm. The corners are rounded to 5 mm, and the top edges facing the user are rounded to 3 mm.\n- **Posts:** 12 mm diameter. The bar stands 25 mm off the drawer, which leaves the gap for your fingers.\n- **Screw holes:** M4 tapped (3.3 mm), 10 mm deep, one in the centre of each post end.\n- **Overall:** 120 \u00d7 12 \u00d7 35 mm, about 19.2 cm\u00b3, in PETG.\n\nThe hole spacing, bar size, how far the bar runs past each screw, post diameter, gap and hole depth are all adjustable parameters. For screws 96 mm apart, use M4 screws that reach about 8\u201310 mm into the handle past the drawer panel. I did not model threads, since the language can't make them yet. The holes are plain pilot holes for the screws to cut their own thread, or you can tap them by hand.",
   "grade": {
    "file": true,
    "notes": [],
@@ -994,8 +994,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -1005,7 +1005,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I built the stand in `design.panda`. It builds with 0 errors and passes its single-solid check.\n\n**What it is:** a solid PLA block, 145 \u00d7 30 \u00d7 32 mm, with rounded vertical corners (r 4) and a 2 mm fillet around the top edges. One row of nine hexagonal sockets runs along the top, 15 mm apart and 25 mm deep. They hold the keys short arm down, with the long arm standing up.\n\n**Sockets, left to right:** 1.5, 2, 2.5, 3, 4, 5, 6, 8 and 10 mm across flats. Each one is 0.3 mm wider than its key so the keys slide in easily. The 10 mm socket's volume in the digest matches a 10.3 mm hexagon 25 mm deep, so the sizes came out right.\n\n**Settings you can change:** socket spacing (`pitch`), socket depth (`depth`), clearance (`fit`), and block height and depth (`h`, `d`).\n\nTwo things to note:\n- The sockets have no lead-in chamfer at the top. A chamfer would make the keys easier to drop in; I can add one if you want.\n- If you use inch keys or a set with sizes like 7 mm, the socket list needs changing. Each size is written out on its own line, because loops and patterns are not built yet.",
+  "reply": "I built the stand in `design.weave`. It builds with 0 errors and passes its single-solid check.\n\n**What it is:** a solid PLA block, 145 \u00d7 30 \u00d7 32 mm, with rounded vertical corners (r 4) and a 2 mm fillet around the top edges. One row of nine hexagonal sockets runs along the top, 15 mm apart and 25 mm deep. They hold the keys short arm down, with the long arm standing up.\n\n**Sockets, left to right:** 1.5, 2, 2.5, 3, 4, 5, 6, 8 and 10 mm across flats. Each one is 0.3 mm wider than its key so the keys slide in easily. The 10 mm socket's volume in the digest matches a 10.3 mm hexagon 25 mm deep, so the sizes came out right.\n\n**Settings you can change:** socket spacing (`pitch`), socket depth (`depth`), clearance (`fit`), and block height and depth (`h`, `d`).\n\nTwo things to note:\n- The sockets have no lead-in chamfer at the top. A chamfer would make the keys easier to drop in; I can add one if you want.\n- If you use inch keys or a set with sizes like 7 mm, the socket list needs changing. Each size is written out on its own line, because loops and patterns are not built yet.",
   "grade": {
    "file": true,
    "notes": [],
@@ -1068,8 +1068,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -1079,7 +1079,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I built the clip in `design.panda`. It has 0 errors and passes the single-solid check.\n\n**Shape:** a flat pad with a raised ridge on it. The flat bottom of the pad is the side you tape to the underside of the desk. The ridge has three round channels that run straight through it, and each channel has a narrow slot along its top. You press a cable through the slot and it snaps into the channel.\n\n**Key dimensions (from the build):**\n- **Overall size:** 52 \u00d7 26 \u00d7 11 mm. The tape pad is 52 \u00d7 26 mm, 3 mm thick, with 4 mm rounded corners.\n- **Ridge:** 42 mm wide and 16 mm long in the direction the cables run, standing 8 mm above the pad.\n- **Channels:** 4.5 mm across, 14 mm apart centre to centre. Each has 1.5 mm of material under it and 2 mm over it.\n- **Snap-in slots:** 3.6 mm wide. The top edges of the ridge, including the slot edges, are rounded by 1 mm, which makes it easier to push a cable in.\n- **Material:** PETG, so the slot can flex as the cable goes in.\n\nMeasure your cables before printing. USB cables are usually 3.5\u20135 mm thick. You can change `cable_d` (the channel size), `mouth` (the slot width; keep it about 0.8\u20131 mm smaller than the cable), `pitch` (the spacing) and `clip_l` (the length) at the top of the file.",
+  "reply": "I built the clip in `design.weave`. It has 0 errors and passes the single-solid check.\n\n**Shape:** a flat pad with a raised ridge on it. The flat bottom of the pad is the side you tape to the underside of the desk. The ridge has three round channels that run straight through it, and each channel has a narrow slot along its top. You press a cable through the slot and it snaps into the channel.\n\n**Key dimensions (from the build):**\n- **Overall size:** 52 \u00d7 26 \u00d7 11 mm. The tape pad is 52 \u00d7 26 mm, 3 mm thick, with 4 mm rounded corners.\n- **Ridge:** 42 mm wide and 16 mm long in the direction the cables run, standing 8 mm above the pad.\n- **Channels:** 4.5 mm across, 14 mm apart centre to centre. Each has 1.5 mm of material under it and 2 mm over it.\n- **Snap-in slots:** 3.6 mm wide. The top edges of the ridge, including the slot edges, are rounded by 1 mm, which makes it easier to push a cable in.\n- **Material:** PETG, so the slot can flex as the cable goes in.\n\nMeasure your cables before printing. USB cables are usually 3.5\u20135 mm thick. You can change `cable_d` (the channel size), `mouth` (the slot width; keep it about 0.8\u20131 mm smaller than the cable), `pitch` (the spacing) and `clip_l` (the length) at the top of the file.",
   "grade": {
    "file": true,
    "notes": [],
@@ -1142,7 +1142,7 @@
    "Bash": 1
   },
   "skills": [
-   "panda-outlines"
+   "ploceus-outlines"
   ],
   "builds": 1,
   "build_errors": [
@@ -1152,7 +1152,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I built a small PETG funnel in `design.panda`. The build has 0 errors.\n\n**Shape:** It's one turned (revolved) piece with three sections, from bottom to top:\n- **Spout:** 16 mm outside diameter and 25 mm long. With 1.5 mm walls that leaves a 13 mm bore, sized to fit inside a bottle neck about 20 mm across.\n- **Cone:** widens from the spout to a 90 mm mouth over 35 mm of height.\n- **Rim:** a straight band 5 mm tall around the mouth, which makes it stiffer.\n\n**Size:** 90 \u00d7 90 \u00d7 65 mm overall, with about 16 cm\u00b3 of material. Both ends are open, and the walls are an even 1.5 mm all over.\n\nEvery dimension is an adjustable parameter: `mouth_d`, `spout_d`, `spout_l`, `cone_h`, `rim_h` and `wall`. If your bottle has a narrow sports-cap neck, reduce `spout_d`.\n\nI left out an air vent groove down the outside of the spout. Without one, the funnel can seal against the bottle neck and slow the flow. I can add one if you'd like.",
+  "reply": "I built a small PETG funnel in `design.weave`. The build has 0 errors.\n\n**Shape:** It's one turned (revolved) piece with three sections, from bottom to top:\n- **Spout:** 16 mm outside diameter and 25 mm long. With 1.5 mm walls that leaves a 13 mm bore, sized to fit inside a bottle neck about 20 mm across.\n- **Cone:** widens from the spout to a 90 mm mouth over 35 mm of height.\n- **Rim:** a straight band 5 mm tall around the mouth, which makes it stiffer.\n\n**Size:** 90 \u00d7 90 \u00d7 65 mm overall, with about 16 cm\u00b3 of material. Both ends are open, and the walls are an even 1.5 mm all over.\n\nEvery dimension is an adjustable parameter: `mouth_d`, `spout_d`, `spout_l`, `cone_h`, `rim_h` and `wall`. If your bottle has a narrow sports-cap neck, reduce `spout_d`.\n\nI left out an air vent groove down the outside of the spout. Without one, the funnel can seal against the bottle neck and slow the flow. I can add one if you'd like.",
   "grade": {
    "file": true,
    "notes": [],
@@ -1217,9 +1217,9 @@
    "Skill": 3
   },
   "skills": [
-   "panda-edges",
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-edges",
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 5,
   "build_errors": [
@@ -1528,9 +1528,9 @@
    "Read": 2
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement",
-   "panda-edges"
+   "ploceus-shapes",
+   "ploceus-placement",
+   "ploceus-edges"
   ],
   "builds": 13,
   "build_errors": [
@@ -1705,7 +1705,7 @@
    "Edit": 3
   },
   "skills": [
-   "panda-outlines"
+   "ploceus-outlines"
   ],
   "builds": 4,
   "build_errors": [
@@ -1718,7 +1718,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I changed all four holes to fit M5 screws and moved the two holes in the upright wall to 30 mm apart. The bracket builds with 0 errors, is still one solid piece, and is still 50 \u00d7 30 \u00d7 30 mm.\n\n- **All four holes:** now 5.5 mm across, the clearance size for M5 (they were 4.5 mm for M4).\n- **Wall holes:** now at x = \u00b115, which puts them 30 mm apart, still 20 mm up. Each one sits about 6 mm clear of the nearest rib, so nothing gets in the way. The spacing is now a setting, `wall_pitch`, at the top of `design.panda`.\n- **Base holes:** these stay 20 mm apart, at x = \u00b110 and y = \u22122.\n\nVolume is now 12,278 mm\u00b3.",
+  "reply": "I changed all four holes to fit M5 screws and moved the two holes in the upright wall to 30 mm apart. The bracket builds with 0 errors, is still one solid piece, and is still 50 \u00d7 30 \u00d7 30 mm.\n\n- **All four holes:** now 5.5 mm across, the clearance size for M5 (they were 4.5 mm for M4).\n- **Wall holes:** now at x = \u00b115, which puts them 30 mm apart, still 20 mm up. Each one sits about 6 mm clear of the nearest rib, so nothing gets in the way. The spacing is now a setting, `wall_pitch`, at the top of `design.weave`.\n- **Base holes:** these stay 20 mm apart, at x = \u00b110 and y = \u22122.\n\nVolume is now 12,278 mm\u00b3.",
   "grade": {
    "file": true,
    "notes": [],

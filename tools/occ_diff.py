@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""Differential test of Panda's booleans against OpenCascade (OCCT), on the fuzz cases.
+"""Differential test of Ploceus's booleans against OpenCascade (OCCT), on the fuzz cases.
 
-    cargo run --release -p panda-kernel --example fuzz_nightly -- --occ DIR --ops 3000 --seed 0x1234
-    $PANDA_OCC_PYTHON -I tools/occ_diff.py DIR [--fuzzy] [--timeout 20] [-v]
+    cargo run --release -p ploceus-kernel --example fuzz_nightly -- --occ DIR --ops 3000 --seed 0x1234
+    $PLOCEUS_OCC_PYTHON -I tools/occ_diff.py DIR [--fuzzy] [--timeout 20] [-v]
 
-`fuzz_nightly --occ DIR` writes each boolean case's operands as STEP and Panda's union,
+`fuzz_nightly --occ DIR` writes each boolean case's operands as STEP and Ploceus's union,
 intersection and difference (volume and area, or `empty`, `refused: ...`, `failed: ...`) to
 DIR/cases.tsv. This script reads the same STEP files with OCCT, runs BRepAlgoAPI Fuse, Common
 and Cut, checks each result with BRepCheck_Analyzer, and compares volumes. OCCT is only a test
-oracle, never a dependency of Panda; nothing is installed by this script.
+oracle, never a dependency of Ploceus; nothing is installed by this script.
 
 Classes (per operation), most serious first:
   disagree       both built valid solids whose volumes differ past the resolution
                  (2 x area x 1e-4 mm + 1e-6 relative), and OCCT's results obey the volume
                  identities (union + intersection = a + b, difference = a - intersection):
-                 Panda's obey them too (fuzz_nightly checks), so one side is wrong in a way
+                 Ploceus's obey them too (fuzz_nightly checks), so one side is wrong in a way
                  the identities cannot see. Exit status 1.
   occt-wrong     a disagreement where OCCT's own results break the identities, or (spline
-                 cases) where OCCT on the analytic twins agrees with Panda: OCCT's spline
+                 cases) where OCCT on the analytic twins agrees with Ploceus: OCCT's spline
                  intersection is the one that is wrong.
-  panda-only     Panda built it, OCCT failed or gave an invalid shape.
-  occt-only      Panda refused, OCCT built a valid solid: a refusal another kernel can do
+  ploceus-only     Ploceus built it, OCCT failed or gave an invalid shape.
+  occt-only      Ploceus refused, OCCT built a valid solid: a refusal another kernel can do
                  (with its volume, so the refusal's cost is visible).
   both-refuse    neither built it.
   agree          both built, volumes agree.
@@ -29,7 +29,7 @@ Writes DIR/occ_diff.tsv (one line per case and operation) and prints the counts 
 class, then the disagreements.
 
 The OCCT runtime: Python 3.15 has no OCP wheels. Any Python with `OCP` (cadquery-ocp) works:
-set PANDA_OCC_PYTHON to it. On the development laptop one is installed at
+set PLOCEUS_OCC_PYTHON to it. On the development laptop one is installed at
 /home/me/Documents/panda-build/runtime/py/bin/python (cadquery-ocp-novtk 7.8, OCCT 7.8).
 Elsewhere: `python3.13 -m venv /tmp/ocpvenv && /tmp/ocpvenv/bin/pip install cadquery-ocp`.
 """
@@ -120,7 +120,7 @@ def occt_op(a, b, op, fuzzy):
     return ("solid", (v, area))
 
 
-def panda_cell(c):
+def ploceus_cell(c):
     if c == "empty":
         return ("empty", None)
     if c.startswith("refused"):
@@ -144,7 +144,7 @@ def classify(p, o):
     if pk == "empty" and ok == "empty":
         return "empty-agree"
     if pk in ("solid", "empty"):
-        return "panda-only"
+        return "ploceus-only"
     if ok in ("solid", "empty"):
         return "occt-only"
     return "both-refuse"
@@ -162,7 +162,7 @@ def main():
     rows = [l.rstrip("\n").split("\t") for l in open(os.path.join(args.dir, "cases.tsv"))][1:]
     counts = defaultdict(Counter)
     notes = []
-    out = ["case\top\tpanda\tocct\tclass"]
+    out = ["case\top\tploceus\tocct\tclass"]
     for row in rows:
         case, name, va, vb = row[0], row[1], float(row[2]), float(row[3])
         fam = case.split()[0]
@@ -175,7 +175,7 @@ def main():
             continue
         got, pan = {}, {}
         for k, op in enumerate(("union", "intersect", "subtract")):
-            pan[op] = panda_cell(row[4 + k])
+            pan[op] = ploceus_cell(row[4 + k])
             signal.alarm(args.timeout)
             try:
                 got[op] = occt_op(a, b, op, args.fuzzy)
@@ -185,11 +185,11 @@ def main():
                 got[op] = ("failed", str(e))
             finally:
                 signal.alarm(0)
-        # OCCT's own volume identities, to tell which side a disagreement is on (Panda's are
+        # OCCT's own volume identities, to tell which side a disagreement is on (Ploceus's are
         # checked by fuzz_nightly on every case).
         occt_wrong = False
-        # Spline cases: OCCT on the analytic twins too. Panda's spline results are checked
-        # against its analytic ones, so where OCCT's analytic result agrees with Panda's and its
+        # Spline cases: OCCT on the analytic twins too. Ploceus's spline results are checked
+        # against its analytic ones, so where OCCT's analytic result agrees with Ploceus's and its
         # spline one does not, OCCT's spline path is the one that is wrong.
         twin = {}
         ta, tb = (os.path.join(args.dir, f"{name}-t{s}.step") for s in "ab")
@@ -220,11 +220,11 @@ def main():
                 cls = "occt-wrong"
             counts[fam][cls] += 1
             out.append(f"{case}\t{op}\t{fmt(p)}\t{fmt(o)}\t{cls}")
-            if cls in ("disagree", "panda-only", "occt-only", "occt-wrong") or args.v:
-                notes.append(f"{cls:11} {case} {op}: panda {fmt(p)} / occt {fmt(o)}\n            ({row[7][:200]})")
+            if cls in ("disagree", "ploceus-only", "occt-only", "occt-wrong") or args.v:
+                notes.append(f"{cls:11} {case} {op}: ploceus {fmt(p)} / occt {fmt(o)}\n            ({row[7][:200]})")
     with open(os.path.join(args.dir, "occ_diff.tsv"), "w") as f:
         f.write("\n".join(out) + "\n")
-    classes = ["agree", "empty-agree", "disagree", "occt-wrong", "panda-only", "occt-only", "both-refuse", "step-unread", "occt-identity-broken"]
+    classes = ["agree", "empty-agree", "disagree", "occt-wrong", "ploceus-only", "occt-only", "both-refuse", "step-unread", "occt-identity-broken"]
     print(f"occ_diff: {len(rows)} cases, 3 operations each, OCCT fuzzy {args.fuzzy or 'off'}")
     print(f"{'family':10} " + " ".join(f"{c:>12}" for c in classes))
     total = Counter()

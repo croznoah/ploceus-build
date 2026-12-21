@@ -22,7 +22,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0904] mug.grip: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (40.56, 6.00, 79.91), where body.side and handle.corner(-x+y) meet
-  --> design.panda:25:19
+  --> design.weave:25:19
    |  grip   = fillet edges([handle.top, handle.bottom], [handle, window]) 3
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp (smaller sizes tried (2.25, 1.5, 0.9) do not build either)

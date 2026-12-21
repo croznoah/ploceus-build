@@ -24,7 +24,7 @@ No. The renders showed gray ghost boxes floating over empty slots. I read that a
 
 - The drop note reads "comes to rest on `dock.phone_slot` with its centre at (-40, 4.1, 90)". It never says that this differs from the pose I modelled. Because it reads as success, it is easy to misread.
 - The line "0 overlap" and "0 warnings" feels like a pass for the design. The "checked:" note does say "whether it does its job" is not checked, but that is easy to skim past.
-- I did not load any skills, including `panda-parts` and `panda-assembly`. That was my choice, but nothing prompted me to. The cut-slot syntax errors (`depth` clause, `pocket` needing `inset`) showed I was guessing.
+- I did not load any skills, including `ploceus-parts` and `ploceus-assembly`. That was my choice, but nothing prompted me to. The cut-slot syntax errors (`depth` clause, `pocket` needing `inset`) showed I was guessing.
 - A reference part given a hand-written z has no way to say "this is meant to be held here". Only `dropped` does something close.
 
 **4. Single most useful change**

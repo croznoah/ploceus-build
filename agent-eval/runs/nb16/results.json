@@ -14,13 +14,13 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Bash": 1,
    "Edit": 3
   },
   "skills": [
-   "panda-outlines",
-   "panda-placement"
+   "ploceus-outlines",
+   "ploceus-placement"
   ],
   "builds": 3,
   "build_errors": [
@@ -34,7 +34,7 @@
   "denied": [
    "Bash:{\"command\": \"sed -i 's/at {x: 0, y: 0, z: 34} along +y/at {x: 0, y: -22, z: 34} along +y/; s/^}$/  soft = fillet outside"
   ],
-  "reply": "I built the cat stand in `design.panda`. It builds with 0 errors and 0 warnings. I did not model a phone as a reference part, so I haven't confirmed the fit or how well it holds a phone.\n\nIt's a wide cat head, 120 \u00d7 48 \u00d7 34 mm, with two pointed ears (51 mm overall height). The front face has two round eyes and a nose.\n\n- **Phone slot:** The slot is 86 mm wide and 12 mm thick, and it holds the phone leaning back about 15\u00b0 with its bottom edge about 23 mm below the top. The 12 mm thickness suits a phone in a typical case, and it's the `slot_w` parameter if yours is thicker.\n- **Cable:** A 20 \u00d7 10 mm hole runs from the underside up into the slot floor, so a charging cable can go straight up to the phone.\n- **Checks:** The model is one solid, and the thinnest wall is 4 mm.\n\nI left out a final edge-rounding pass because it left 22 edges sharp and raised a warning. The corners of the body are still rounded. The ears and the top edges are sharp, so it looks a bit blocky.",
+  "reply": "I built the cat stand in `design.weave`. It builds with 0 errors and 0 warnings. I did not model a phone as a reference part, so I haven't confirmed the fit or how well it holds a phone.\n\nIt's a wide cat head, 120 \u00d7 48 \u00d7 34 mm, with two pointed ears (51 mm overall height). The front face has two round eyes and a nose.\n\n- **Phone slot:** The slot is 86 mm wide and 12 mm thick, and it holds the phone leaning back about 15\u00b0 with its bottom edge about 23 mm below the top. The 12 mm thickness suits a phone in a typical case, and it's the `slot_w` parameter if yours is thicker.\n- **Cable:** A 20 \u00d7 10 mm hole runs from the underside up into the slot floor, so a charging cable can go straight up to the phone.\n- **Checks:** The model is one solid, and the thinnest wall is 4 mm.\n\nI left out a final edge-rounding pass because it left 22 edges sharp and raised a warning. The corners of the body are still rounded. The ears and the top edges are sharp, so it looks a bit blocky.",
   "grade": {
    "file": true,
    "notes": [
@@ -102,7 +102,7 @@
   "cache_write": 13570,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Bash": 1,
    "Edit": 2
   },
@@ -116,7 +116,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built a two-part self-watering herb pot in `design.panda`. The build shows 0 errors and 0 warnings, and all the checks pass. I haven't printed it or tried it with real soil and water.\n\n**How it works**\n- **Reservoir:** this is the outer tub, 120 mm across and 120 mm tall with 2.5 mm walls. It holds about 1.2 litres in total. A 4 mm overflow hole at z\u224842 mm sets the maximum fill level, about 430 ml, which stays below the soil pot's floor so the roots never sit in water.\n- **Soil pot:** this hangs from the reservoir rim by a 126 mm flange. It has a 96 mm body that holds about 450 ml of soil, which is plenty for herbs.\n- **Wick:** a 14 mm tube hangs from the soil pot's floor down to 8 mm above the reservoir floor. It has an 8 mm hole through it. Thread a cotton cord through it so it reaches into the soil. The cord pulls water up as the soil dries.\n- **Refilling:** a 9 mm fill hole in the flange opens into the gap between the pot and the tub wall. Pour from a watering can until water comes out of the overflow hole.\n\nYou'll still need to remember to refill it, but a full tank should last a few weeks, depending on the plants. Where you set the overflow hole is up to you: raise `overflow_z` for more water, but keep it below 50 mm.\n\nI didn't add a water-level window.\n\nThe sizes are parameters (`res_d`, `res_h`, `pot_d`, `wall`, `overflow_z`), so you can resize it to fit your windowsill.",
+  "reply": "I built a two-part self-watering herb pot in `design.weave`. The build shows 0 errors and 0 warnings, and all the checks pass. I haven't printed it or tried it with real soil and water.\n\n**How it works**\n- **Reservoir:** this is the outer tub, 120 mm across and 120 mm tall with 2.5 mm walls. It holds about 1.2 litres in total. A 4 mm overflow hole at z\u224842 mm sets the maximum fill level, about 430 ml, which stays below the soil pot's floor so the roots never sit in water.\n- **Soil pot:** this hangs from the reservoir rim by a 126 mm flange. It has a 96 mm body that holds about 450 ml of soil, which is plenty for herbs.\n- **Wick:** a 14 mm tube hangs from the soil pot's floor down to 8 mm above the reservoir floor. It has an 8 mm hole through it. Thread a cotton cord through it so it reaches into the soil. The cord pulls water up as the soil dries.\n- **Refilling:** a 9 mm fill hole in the flange opens into the gap between the pot and the tub wall. Pour from a watering can until water comes out of the overflow hole.\n\nYou'll still need to remember to refill it, but a full tank should last a few weeks, depending on the plants. Where you set the overflow hole is up to you: raise `overflow_z` for more water, but keep it below 50 mm.\n\nI didn't add a water-level window.\n\nThe sizes are parameters (`res_d`, `res_h`, `pot_d`, `wall`, `overflow_z`), so you can resize it to fit your windowsill.",
   "grade": {
    "file": true,
    "notes": [],
@@ -205,7 +205,7 @@
    "Read": 1,
    "Bash": 1,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [],
@@ -334,7 +334,7 @@
   "cache_write": 10686,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [],
@@ -347,7 +347,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I've built the shelf in `design.panda`. It builds with 0 errors and 0 warnings, and it comes out as a single solid. The wall-mounting holes are not tested against a wall; the build only notes that the screws go into nothing in the design.\n\n- **Size:** 200 mm wide, 70 mm deep and 49 mm tall overall. The 70 mm depth fits typical spice jars of about 50 mm diameter.\n- **Shelf board:** 4 mm thick.\n- **Front lip:** 3 mm thick and 12 mm high, so jars can't slide off. The smallest wall is 3 mm.\n- **Wall mounting:** a 5 mm back plate rises 45 mm above the board. It has two countersunk M4 screw holes, at x = \u00b170 mm and 30 mm above the shelf floor. The screw heads sit on the front face and are easy to reach before you load the jars.\n- **Parameters:** width, depth and lip height are adjustable (`width`, `depth`, `lip_h`).\n\nI did not model the jars or the wall, so jar fit and wall strength are unchecked. For a loaded shelf, use wall anchors suited to your wall type. The bottom of the back plate is flush with the underside of the board, so there is no support under the shelf and the screws carry the load.",
+  "reply": "I've built the shelf in `design.weave`. It builds with 0 errors and 0 warnings, and it comes out as a single solid. The wall-mounting holes are not tested against a wall; the build only notes that the screws go into nothing in the design.\n\n- **Size:** 200 mm wide, 70 mm deep and 49 mm tall overall. The 70 mm depth fits typical spice jars of about 50 mm diameter.\n- **Shelf board:** 4 mm thick.\n- **Front lip:** 3 mm thick and 12 mm high, so jars can't slide off. The smallest wall is 3 mm.\n- **Wall mounting:** a 5 mm back plate rises 45 mm above the board. It has two countersunk M4 screw holes, at x = \u00b170 mm and 30 mm above the shelf floor. The screw heads sit on the front face and are easy to reach before you load the jars.\n- **Parameters:** width, depth and lip height are adjustable (`width`, `depth`, `lip_h`).\n\nI did not model the jars or the wall, so jar fit and wall strength are unchecked. For a loaded shelf, use wall anchors suited to your wall type. The bottom of the back plate is flush with the underside of the board, so there is no support under the shelf and the screws carry the load.",
   "grade": {
    "file": true,
    "notes": [],

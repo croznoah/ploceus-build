@@ -27,7 +27,7 @@
     "id": "m-library",
     "judge": true,
     "steps": [
-      "I'll be designing lots of small electronics boxes. Put the pieces you'd reuse (screw bosses for M2.5 and M3, rubber-foot recesses, a vent grille) into lib/common.panda, and build this first box from it in design.panda: a box for a 50 x 50 mm board with M3 holes on a 42 mm square, and a lid with vents."
+      "I'll be designing lots of small electronics boxes. Put the pieces you'd reuse (screw bosses for M2.5 and M3, rubber-foot recesses, a vent grille) into lib/common.weave, and build this first box from it in design.weave: a box for a 50 x 50 mm board with M3 holes on a 42 mm square, and a lid with vents."
     ],
     "checks": [
       {"what": "errors"},

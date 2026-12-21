@@ -61,7 +61,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0206] unknown name `service_travel`
-  --> design.panda:104:55
+  --> design.weave:104:55
    |  require pack_y - pack_length/2 - (near_y + door_len - service_travel) >= 1
    |                                                        ^^^^^^^^^^^^^^
    = fix: define it first with `param service_travel = …` or `let service_travel = …`

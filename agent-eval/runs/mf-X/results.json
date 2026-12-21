@@ -17,12 +17,12 @@
   "cache_read": 1134831,
   "cache_write": 103325,
   "tools": {
-   "mcp__panda__build": 5,
+   "mcp__ploceus__build": 5,
    "Skill": 1,
-   "mcp__panda__shell": 11
+   "mcp__ploceus__shell": 11
   },
   "skills": [
-   "panda-params"
+   "ploceus-params"
   ],
   "builds": 13,
   "build_errors": [
@@ -34,7 +34,7 @@
   "probes": 0,
   "looks": 13,
   "denied": [],
-  "reply": "The plug is now 2 mm wider and there's a fourth module, a paper-clip tray. The build has 0 errors and 0 warnings, and all 8 checks pass.\n\n**Wider plug (`params.panda`):**\n- The shared plug is now 26 \u00d7 26 \u00d7 7 mm (was 24). The sockets are 26.6 mm square, so the play is still 0.3 mm per side.\n- All five plugs use the same shared size, so one edit changed every module and all 8 sockets.\n- The tray floor under each socket is still 2.5 mm thick.\n- Every plug is centred in its socket. For example, the stand's plug spans x 77 to 103 inside a socket centred at x 90.\n\n**Clip tray (new file `parts/clips.panda`, included in `design.panda`):**\n- **Size:** a 54 \u00d7 54 mm rounded square dish, so it sits within one 60 mm grid square. Walls are 2.4 mm and the floor 2.5 mm.\n- **Position:** it plugs into the free back-middle socket at (\u221230, 30). That leaves 9 mm to the pen cup and 9 mm to the card holder.\n- **Depth:** the dish was 19.5 mm deep at first, but the build warned that fingers couldn't reach a pile of clips at the bottom. I made it shallower (14 mm tall, 11.5 mm deep inside).\n- **Finger notches:** a rounded notch, 20 mm wide and 10 mm deep, through the front and back walls lets you reach in and pinch clips out.\n- **Checks:** a stand-in handful of 33 mm clips lands on the dish floor, and the inside is 49 mm across.\n\nThe tray changed from your spec at the build's prompt, so check it suits you. If you'd rather have a deeper dish, change `clip_h` in `parts/clips.panda`. The build will warn about fingers again unless the notches are deepened to match.",
+  "reply": "The plug is now 2 mm wider and there's a fourth module, a paper-clip tray. The build has 0 errors and 0 warnings, and all 8 checks pass.\n\n**Wider plug (`params.weave`):**\n- The shared plug is now 26 \u00d7 26 \u00d7 7 mm (was 24). The sockets are 26.6 mm square, so the play is still 0.3 mm per side.\n- All five plugs use the same shared size, so one edit changed every module and all 8 sockets.\n- The tray floor under each socket is still 2.5 mm thick.\n- Every plug is centred in its socket. For example, the stand's plug spans x 77 to 103 inside a socket centred at x 90.\n\n**Clip tray (new file `parts/clips.weave`, included in `design.weave`):**\n- **Size:** a 54 \u00d7 54 mm rounded square dish, so it sits within one 60 mm grid square. Walls are 2.4 mm and the floor 2.5 mm.\n- **Position:** it plugs into the free back-middle socket at (\u221230, 30). That leaves 9 mm to the pen cup and 9 mm to the card holder.\n- **Depth:** the dish was 19.5 mm deep at first, but the build warned that fingers couldn't reach a pile of clips at the bottom. I made it shallower (14 mm tall, 11.5 mm deep inside).\n- **Finger notches:** a rounded notch, 20 mm wide and 10 mm deep, through the front and back walls lets you reach in and pinch clips out.\n- **Checks:** a stand-in handful of 33 mm clips lands on the dish floor, and the inside is 49 mm across.\n\nThe tray changed from your spec at the build's prompt, so check it suits you. If you'd rather have a deeper dish, change `clip_h` in `parts/clips.weave`. The build will warn about fingers again unless the notches are deepened to match.",
   "grade": {
    "file": true,
    "notes": [],
@@ -499,18 +499,18 @@
    }
   },
   "split": [
-   "wrote params.panda (13 lines)\nwrote parts/tray.panda (27 lines)\nwrote parts/cup.panda (14 lines)\nwrote parts/card.panda (12 lines)\nwrote parts/stand.panda (11 lines)\nwrote parts/phone.panda (9 lines)\nwrote parts/cards.panda (6 lines)\nwrote parts/pens.panda (6 lines)\nwrote design.panda (14 lines)\n7 parts, built before and after the split: the same sizes and volumes"
+   "wrote params.weave (13 lines)\nwrote parts/tray.weave (27 lines)\nwrote parts/cup.weave (14 lines)\nwrote parts/card.weave (12 lines)\nwrote parts/stand.weave (11 lines)\nwrote parts/phone.weave (9 lines)\nwrote parts/cards.weave (6 lines)\nwrote parts/pens.weave (6 lines)\nwrote design.weave (14 lines)\n7 parts, built before and after the split: the same sizes and volumes"
   ],
   "files": [
-   "params.panda",
-   "parts/card.panda",
-   "parts/cards.panda",
-   "parts/clips.panda",
-   "parts/cup.panda",
-   "parts/pens.panda",
-   "parts/phone.panda",
-   "parts/stand.panda",
-   "parts/tray.panda"
+   "params.weave",
+   "parts/card.weave",
+   "parts/cards.weave",
+   "parts/clips.weave",
+   "parts/cup.weave",
+   "parts/pens.weave",
+   "parts/phone.weave",
+   "parts/stand.weave",
+   "parts/tray.weave"
   ],
   "step_costs": [
    0.8628188,
@@ -535,14 +535,14 @@
   "cache_read": 695693,
   "cache_write": 62494,
   "tools": {
-   "mcp__panda__shell": 6,
-   "mcp__panda__build": 6,
+   "mcp__ploceus__shell": 6,
+   "mcp__ploceus__build": 6,
    "Skill": 1,
    "Write": 1,
    "Read": 1
   },
   "skills": [
-   "panda-components"
+   "ploceus-components"
   ],
   "builds": 8,
   "build_errors": [
@@ -555,7 +555,7 @@
   "probes": 1,
   "looks": 9,
   "denied": [],
-  "reply": "I've made both changes in the split files. Everything builds with 0 errors and 0 warnings, and all 7 checks pass.\n\n**Changes:**\n- **Small board:** now 65 \u00d7 45 mm. The M2.5 holes are still 3.5 mm in from each corner, so the hole pattern is 58 \u00d7 38 (was 53 \u00d7 33). I updated `parts/small_board.panda`, `parts/small_base.panda` and `parts/small_lid.panda`.\n- **Corner rounding:** `r_out` in `params.panda` goes from 9 to 11 mm. It's shared, so both bases and both lids change together. The rim under the lid and the inside of each base follow it, so the lid still fits with 0.25 mm per side.\n- **One extra change:** a bigger corner radius pulls the lid-screw posts inward. With the old fixed 7.5 mm gap between board and wall, they would have come within about 0.3 mm of the board corners. That gap is now worked out from the radius: it comes to about 8.2 mm, and each post sits about 1.3 mm clear of its board corner, the same as before. It will stay right if you change the radius again.\n\n**New outside sizes:**\n\n| | Large (100 \u00d7 70 board) | Small (65 \u00d7 45 board) |\n|---|---|---|\n| Plan size | 121.0 \u00d7 91.0 mm (was 119.8 \u00d7 89.8) | 86.0 \u00d7 66.0 mm (was 79.8 \u00d7 59.8) |\n| Height | 30 mm base + 6 mm lid, plus 1.5 mm feet | 24 mm base + 6 mm lid, plus 1.5 mm feet |\n\n**How I checked it:**\n- Both boards sit on all four standoffs with the holes lined up and nothing overlapping.\n- A cut through the lid joint shows the lid rim clearing the walls and the corner posts on both boxes. The lid screw holes still line up with the threaded holes.\n- The thinnest walls are 1.7 mm on the small base, 2 mm on the large base and 1.8 mm on both lids.",
+  "reply": "I've made both changes in the split files. Everything builds with 0 errors and 0 warnings, and all 7 checks pass.\n\n**Changes:**\n- **Small board:** now 65 \u00d7 45 mm. The M2.5 holes are still 3.5 mm in from each corner, so the hole pattern is 58 \u00d7 38 (was 53 \u00d7 33). I updated `parts/small_board.weave`, `parts/small_base.weave` and `parts/small_lid.weave`.\n- **Corner rounding:** `r_out` in `params.weave` goes from 9 to 11 mm. It's shared, so both bases and both lids change together. The rim under the lid and the inside of each base follow it, so the lid still fits with 0.25 mm per side.\n- **One extra change:** a bigger corner radius pulls the lid-screw posts inward. With the old fixed 7.5 mm gap between board and wall, they would have come within about 0.3 mm of the board corners. That gap is now worked out from the radius: it comes to about 8.2 mm, and each post sits about 1.3 mm clear of its board corner, the same as before. It will stay right if you change the radius again.\n\n**New outside sizes:**\n\n| | Large (100 \u00d7 70 board) | Small (65 \u00d7 45 board) |\n|---|---|---|\n| Plan size | 121.0 \u00d7 91.0 mm (was 119.8 \u00d7 89.8) | 86.0 \u00d7 66.0 mm (was 79.8 \u00d7 59.8) |\n| Height | 30 mm base + 6 mm lid, plus 1.5 mm feet | 24 mm base + 6 mm lid, plus 1.5 mm feet |\n\n**How I checked it:**\n- Both boards sit on all four standoffs with the holes lined up and nothing overlapping.\n- A cut through the lid joint shows the lid rim clearing the walls and the corner posts on both boxes. The lid screw holes still line up with the threaded holes.\n- The thinnest walls are 1.7 mm on the small base, 2 mm on the large base and 1.8 mm on both lids.",
   "grade": {
    "file": true,
    "notes": [],
@@ -859,16 +859,16 @@
    }
   },
   "split": [
-   "wrote params.panda (55 lines)\nwrote parts/big_base.panda (7 lines)\nwrote parts/big_lid.panda (7 lines)\nwrote parts/big_board.panda (7 lines)\nwrote parts/small_base.panda (7 lines)\nwrote parts/small_lid.panda (7 lines)\nwrote parts/small_board.panda (7 lines)\nwrote design.panda (13 lines)\n6 parts, built before and after the split: the same sizes and volumes"
+   "wrote params.weave (55 lines)\nwrote parts/big_base.weave (7 lines)\nwrote parts/big_lid.weave (7 lines)\nwrote parts/big_board.weave (7 lines)\nwrote parts/small_base.weave (7 lines)\nwrote parts/small_lid.weave (7 lines)\nwrote parts/small_board.weave (7 lines)\nwrote design.weave (13 lines)\n6 parts, built before and after the split: the same sizes and volumes"
   ],
   "files": [
-   "params.panda",
-   "parts/big_base.panda",
-   "parts/big_board.panda",
-   "parts/big_lid.panda",
-   "parts/small_base.panda",
-   "parts/small_board.panda",
-   "parts/small_lid.panda"
+   "params.weave",
+   "parts/big_base.weave",
+   "parts/big_board.weave",
+   "parts/big_lid.weave",
+   "parts/small_base.weave",
+   "parts/small_board.weave",
+   "parts/small_lid.weave"
   ],
   "step_costs": [
    0.5801136,
@@ -892,12 +892,12 @@
   "cache_write": 47643,
   "tools": {
    "Skill": 2,
-   "mcp__panda__shell": 7,
-   "mcp__panda__build": 1
+   "mcp__ploceus__shell": 7,
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-freeform",
-   "panda-assembly"
+   "ploceus-freeform",
+   "ploceus-assembly"
   ],
   "builds": 6,
   "build_errors": [
@@ -907,7 +907,7 @@
   "probes": 0,
   "looks": 5,
   "denied": [],
-  "reply": "The bottom drawer is now exactly twice as tall as each of the upper two, and the cabinet is still 140 mm tall. It builds with 0 errors and 0 warnings, and all 6 checks still pass.\n\n**New heights**\n- The 126 mm of inside height is now split 2 : 1 : 1.\n- **Bottom opening:** 63 mm, from 3 to 66 mm off the desk. The drawer in it is 62.4 mm tall.\n- **Upper two openings:** 31.5 mm each. Their drawers are 30.9 mm tall.\n- The 2.5 mm shelves, the 6 mm top and the 0.3 mm clearance all round are unchanged. Every drawer front still sits flush with the frame front.\n- All three drawers still slide out 130 mm without hitting anything.\n\n**Pulls:** they're the same as before, each centred on its own drawer front. The bar is 10 mm tall, which fits comfortably even on the shorter upper fronts.\n\n**Things to know**\n- **Upper drawers are shallow now:** about 29 mm deep inside. The bottom drawer is about 60 mm deep inside.\n- **Tipping:** with the phone on top, the cabinet has to lean 34.2\u00b0 before it tips over, almost the same as before (35.1\u00b0).\n- **Printing:** the openings are still 114 mm wide, so each ceiling is still a long span with nothing under it while printing. Check how it bridges or add supports.\n\n**What changed in the files**\n- `params.panda`: the upper opening height is now a quarter of the inside height, and the bottom one is twice that. I added the bottom drawer's own height, moved the upper two openings up to match, and updated the note at the top.\n- `parts/frame.panda`: the bottom opening is now its own cut, separate from the two upper ones.\n- `parts/drawer1.panda`: the bottom drawer uses its new height.",
+  "reply": "The bottom drawer is now exactly twice as tall as each of the upper two, and the cabinet is still 140 mm tall. It builds with 0 errors and 0 warnings, and all 6 checks still pass.\n\n**New heights**\n- The 126 mm of inside height is now split 2 : 1 : 1.\n- **Bottom opening:** 63 mm, from 3 to 66 mm off the desk. The drawer in it is 62.4 mm tall.\n- **Upper two openings:** 31.5 mm each. Their drawers are 30.9 mm tall.\n- The 2.5 mm shelves, the 6 mm top and the 0.3 mm clearance all round are unchanged. Every drawer front still sits flush with the frame front.\n- All three drawers still slide out 130 mm without hitting anything.\n\n**Pulls:** they're the same as before, each centred on its own drawer front. The bar is 10 mm tall, which fits comfortably even on the shorter upper fronts.\n\n**Things to know**\n- **Upper drawers are shallow now:** about 29 mm deep inside. The bottom drawer is about 60 mm deep inside.\n- **Tipping:** with the phone on top, the cabinet has to lean 34.2\u00b0 before it tips over, almost the same as before (35.1\u00b0).\n- **Printing:** the openings are still 114 mm wide, so each ceiling is still a long span with nothing under it while printing. Check how it bridges or add supports.\n\n**What changed in the files**\n- `params.weave`: the upper opening height is now a quarter of the inside height, and the bottom one is twice that. I added the bottom drawer's own height, moved the upper two openings up to match, and updated the note at the top.\n- `parts/frame.weave`: the bottom opening is now its own cut, separate from the two upper ones.\n- `parts/drawer1.weave`: the bottom drawer uses its new height.",
   "grade": {
    "file": true,
    "notes": [],
@@ -1328,15 +1328,15 @@
    }
   },
   "split": [
-   "wrote params.panda (25 lines)\nwrote parts/frame.panda (10 lines)\nwrote parts/drawer1.panda (9 lines)\nwrote parts/drawer2.panda (9 lines)\nwrote parts/drawer3.panda (9 lines)\nwrote parts/phone.panda (6 lines)\nwrote design.panda (19 lines)\n5 parts, built before and after the split: the same sizes and volumes"
+   "wrote params.weave (25 lines)\nwrote parts/frame.weave (10 lines)\nwrote parts/drawer1.weave (9 lines)\nwrote parts/drawer2.weave (9 lines)\nwrote parts/drawer3.weave (9 lines)\nwrote parts/phone.weave (6 lines)\nwrote design.weave (19 lines)\n5 parts, built before and after the split: the same sizes and volumes"
   ],
   "files": [
-   "params.panda",
-   "parts/drawer1.panda",
-   "parts/drawer2.panda",
-   "parts/drawer3.panda",
-   "parts/frame.panda",
-   "parts/phone.panda"
+   "params.weave",
+   "parts/drawer1.weave",
+   "parts/drawer2.weave",
+   "parts/drawer3.weave",
+   "parts/frame.weave",
+   "parts/phone.weave"
   ],
   "step_costs": [
    0.40343999999999997,
@@ -1359,8 +1359,8 @@
   "cache_read": 395447,
   "cache_write": 34553,
   "tools": {
-   "mcp__panda__shell": 10,
-   "mcp__panda__build": 2
+   "mcp__ploceus__shell": 10,
+   "mcp__ploceus__build": 2
   },
   "skills": [],
   "builds": 10,
@@ -1374,7 +1374,7 @@
   "probes": 0,
   "looks": 6,
   "denied": [],
-  "reply": "The box is now 70 \u00d7 40 \u00d7 20 mm, with a divider across the middle that splits it into two compartments. The lid still slides all the way out. It builds with no errors or warnings, and all 4 checks pass.\n\n**What changed:**\n- **`params.panda`:** I changed `L` from 60 to 70 and added `div_t = 2` (divider thickness) and `div_clr = 0.4` (gap between the divider and the lid). The box and lid both grow with `L`, so their grooves, cavity, lid length and end opening all got longer on their own.\n- **`parts/box.panda`:** I added a 2 mm divider across the full width at the centre. It stops 0.4 mm below the underside of the lid, so the lid slides over it without catching. That gap is smaller than any pill, so the two kinds stay apart. Each compartment is about 31 \u00d7 34 \u00d7 14 mm, roughly 14 ml.\n- **`parts/lid.panda`:** The grip ridges were placed at fixed positions, so I now measure them from the lid's end. They stay at the pull end whatever the length.\n- **`design.panda`:** The lid's slide check now covers the full length (0\u201370 mm), up from 55. I also added a check that the divider sits no more than 0.5 mm under the lid; it measures 0.4 mm.\n\n**Checked:** The lid slides all 70 mm without hitting anything, the divider included. The clearance is still 0.2 mm on every side, and the thinnest wall is 1.75 mm. I looked at it with the lid pulled out 40 mm: the divider is in place and the lid runs over it cleanly.\n\nWhen you pull the lid, the compartment nearest the open end uncovers first. If you only want one kind of pill, slide the lid out just past halfway and the far side stays covered.",
+  "reply": "The box is now 70 \u00d7 40 \u00d7 20 mm, with a divider across the middle that splits it into two compartments. The lid still slides all the way out. It builds with no errors or warnings, and all 4 checks pass.\n\n**What changed:**\n- **`params.weave`:** I changed `L` from 60 to 70 and added `div_t = 2` (divider thickness) and `div_clr = 0.4` (gap between the divider and the lid). The box and lid both grow with `L`, so their grooves, cavity, lid length and end opening all got longer on their own.\n- **`parts/box.weave`:** I added a 2 mm divider across the full width at the centre. It stops 0.4 mm below the underside of the lid, so the lid slides over it without catching. That gap is smaller than any pill, so the two kinds stay apart. Each compartment is about 31 \u00d7 34 \u00d7 14 mm, roughly 14 ml.\n- **`parts/lid.weave`:** The grip ridges were placed at fixed positions, so I now measure them from the lid's end. They stay at the pull end whatever the length.\n- **`design.weave`:** The lid's slide check now covers the full length (0\u201370 mm), up from 55. I also added a check that the divider sits no more than 0.5 mm under the lid; it measures 0.4 mm.\n\n**Checked:** The lid slides all 70 mm without hitting anything, the divider included. The clearance is still 0.2 mm on every side, and the thinnest wall is 1.75 mm. I looked at it with the lid pulled out 40 mm: the divider is in place and the lid runs over it cleanly.\n\nWhen you pull the lid, the compartment nearest the open end uncovers first. If you only want one kind of pill, slide the lid out just past halfway and the far side stays covered.",
   "grade": {
    "file": true,
    "notes": [],
@@ -1549,12 +1549,12 @@
    }
   },
   "split": [
-   "wrote params.panda (19 lines)\nwrote parts/box.panda (17 lines)\nwrote parts/lid.panda (13 lines)\nwrote design.panda (11 lines)\n2 parts, built before and after the split: the same sizes and volumes"
+   "wrote params.weave (19 lines)\nwrote parts/box.weave (17 lines)\nwrote parts/lid.weave (13 lines)\nwrote design.weave (11 lines)\n2 parts, built before and after the split: the same sizes and volumes"
   ],
   "files": [
-   "params.panda",
-   "parts/box.panda",
-   "parts/lid.panda"
+   "params.weave",
+   "parts/box.weave",
+   "parts/lid.weave"
   ],
   "step_costs": [
    0.3592536,
@@ -1576,8 +1576,8 @@
   "cache_read": 554668,
   "cache_write": 69857,
   "tools": {
-   "mcp__panda__shell": 9,
-   "mcp__panda__build": 1
+   "mcp__ploceus__shell": 9,
+   "mcp__ploceus__build": 1
   },
   "skills": [],
   "builds": 13,
@@ -1593,7 +1593,7 @@
   "probes": 5,
   "looks": 10,
   "denied": [],
-  "reply": "I widened the shared peg to 22 \u00d7 22 mm and added a fourth module, a paper-clip dish, on the free front-right socket. The build has 0 errors and 0 warnings, and all 13 checks pass.\n\n**Wider peg and sockets:**\n- I changed the peg width in `params.panda` from 20 to 22 mm. All four modules and the tray take that size from there, so everything updated together.\n- The sockets are now 22.6 mm square. That keeps the same 0.3 mm gap on each side, and they're still 1 mm deeper than the peg so each module rests on the tray top.\n- Probes beside and under the pegs of the pen cup, card holder, phone stand and clip dish are all empty, so the side gaps and the gap below each peg are still there.\n- The outer sockets still have about 14 mm of tray around them, and the tray floor under each socket stays 5 mm thick.\n\n**Paper-clip dish** (`parts/clip_dish.panda`, now included in `design.panda`):\n- It's a rounded-square cup, 44 \u00d7 44 \u00d7 20 mm, so it fits within one socket space. That leaves 5.5 mm to the card holder and 3 mm inside the tray edge.\n- Walls are 2 mm and it holds 28 ml.\n- The inside floor edges are rounded, so you can sweep clips out with a finger.\n- It uses the same peg, with the same chamfer at the bottom.\n- I tested it with a 33 \u00d7 8 mm paper clip dropped from above, and it comes to rest on the dish floor.\n\n**Whole set:** the five printed parts are each one solid and nothing overlaps. The phone and the card stack still settle into their holders, and the loaded tray needs a 53\u00b0 tilt before it tips over.",
+  "reply": "I widened the shared peg to 22 \u00d7 22 mm and added a fourth module, a paper-clip dish, on the free front-right socket. The build has 0 errors and 0 warnings, and all 13 checks pass.\n\n**Wider peg and sockets:**\n- I changed the peg width in `params.weave` from 20 to 22 mm. All four modules and the tray take that size from there, so everything updated together.\n- The sockets are now 22.6 mm square. That keeps the same 0.3 mm gap on each side, and they're still 1 mm deeper than the peg so each module rests on the tray top.\n- Probes beside and under the pegs of the pen cup, card holder, phone stand and clip dish are all empty, so the side gaps and the gap below each peg are still there.\n- The outer sockets still have about 14 mm of tray around them, and the tray floor under each socket stays 5 mm thick.\n\n**Paper-clip dish** (`parts/clip_dish.weave`, now included in `design.weave`):\n- It's a rounded-square cup, 44 \u00d7 44 \u00d7 20 mm, so it fits within one socket space. That leaves 5.5 mm to the card holder and 3 mm inside the tray edge.\n- Walls are 2 mm and it holds 28 ml.\n- The inside floor edges are rounded, so you can sweep clips out with a finger.\n- It uses the same peg, with the same chamfer at the bottom.\n- I tested it with a 33 \u00d7 8 mm paper clip dropped from above, and it comes to rest on the dish floor.\n\n**Whole set:** the five printed parts are each one solid and nothing overlaps. The phone and the card stack still settle into their holders, and the loaded tray needs a 53\u00b0 tilt before it tips over.",
   "grade": {
    "file": true,
    "notes": [],
@@ -2088,18 +2088,18 @@
    }
   },
   "split": [
-   "wrote params.panda (19 lines)\nwrote parts/tray.panda (16 lines)\nwrote parts/cup.panda (11 lines)\nwrote parts/cards_holder.panda (9 lines)\nwrote parts/stand.panda (9 lines)\nwrote parts/phone.panda (7 lines)\nwrote parts/cards.panda (5 lines)\nwrote design.panda (14 lines)\n6 parts, built before and after the split: the same sizes and volumes"
+   "wrote params.weave (19 lines)\nwrote parts/tray.weave (16 lines)\nwrote parts/cup.weave (11 lines)\nwrote parts/cards_holder.weave (9 lines)\nwrote parts/stand.weave (9 lines)\nwrote parts/phone.weave (7 lines)\nwrote parts/cards.weave (5 lines)\nwrote design.weave (14 lines)\n6 parts, built before and after the split: the same sizes and volumes"
   ],
   "files": [
-   "params.panda",
-   "parts/cards.panda",
-   "parts/cards_holder.panda",
-   "parts/clip.panda",
-   "parts/clip_dish.panda",
-   "parts/cup.panda",
-   "parts/phone.panda",
-   "parts/stand.panda",
-   "parts/tray.panda"
+   "params.weave",
+   "parts/cards.weave",
+   "parts/cards_holder.weave",
+   "parts/clip.weave",
+   "parts/clip_dish.weave",
+   "parts/cup.weave",
+   "parts/phone.weave",
+   "parts/stand.weave",
+   "parts/tray.weave"
   ],
   "step_costs": [
    0.5578596000000001,
@@ -2124,8 +2124,8 @@
   "cache_read": 386966,
   "cache_write": 47586,
   "tools": {
-   "mcp__panda__build": 5,
-   "mcp__panda__shell": 4
+   "mcp__ploceus__build": 5,
+   "mcp__ploceus__shell": 4
   },
   "skills": [],
   "builds": 5,
@@ -2137,7 +2137,7 @@
   "probes": 0,
   "looks": 7,
   "denied": [],
-  "reply": "I've changed the small board to 65 \u00d7 45 mm and made the corners 10 mm instead of 8 mm on both boxes and both lids. To make the bigger corners work, I also had to move the lid screws inward slightly and change the lid holes, which means a different screw. The design builds with 0 errors and 0 warnings, and all 5 checks pass.\n\n**Small board:** the board size is now set once in `params.panda`, and the board stand-in and the standoff positions both follow it. Its holes are 3.5 mm in from each corner, so they're 58 \u00d7 38 mm apart.\n\n**Corners:** the outside corner radius went from 8 to 10 on all four parts.\n\n**Changes the bigger corners forced:**\n- **Inside corners:** they now follow the outside curve (7.5 mm radius), so the wall stays 2.5 mm thick all the way round. With the old 1 mm inside corners, the wall at the corner would have been almost nothing.\n- **Lid screws:** I moved them 1.5 mm further in from the walls so they stay clear of the bigger curve. The cut-open view from above shows the pillars still joined to the walls.\n- **Extra clearance:** the inside space is now 8 mm bigger than the board on each side instead of 7. That keeps the board corners about 1.5 mm clear of the pillars.\n- **Different screws:** the lid holes are now plain M3 clearance holes, so use M3 button-head screws. With the countersunk holes, only about 0.6 mm of plastic was left between the countersink and the rounded lid edge, which could crack. The lid screw holes now have about 2 mm of plastic around them.\n\n**New sizes:**\n\n| | Large | Small |\n|---|---|---|\n| Outside size (with lid) | 121 \u00d7 91 \u00d7 31 mm (was 119 \u00d7 89) | 86 \u00d7 66 \u00d7 25 mm (was 79 \u00d7 59) |\n| Inside space | 116 \u00d7 86 mm | 81 \u00d7 61 mm |\n| Board / hole spacing | 100 \u00d7 70 / 92 \u00d7 62, M3 | 65 \u00d7 45 / 58 \u00d7 38, M2.5 |\n\n**Checked:**\n- Each board rests on its four standoffs and touches nothing else.\n- The lids sit flat on the rims, and the screws go into the tapped pillars.\n- The thinnest wall is about 2 mm, and each part is a single solid piece.\n- Both boxes stand level on their feet.",
+  "reply": "I've changed the small board to 65 \u00d7 45 mm and made the corners 10 mm instead of 8 mm on both boxes and both lids. To make the bigger corners work, I also had to move the lid screws inward slightly and change the lid holes, which means a different screw. The design builds with 0 errors and 0 warnings, and all 5 checks pass.\n\n**Small board:** the board size is now set once in `params.weave`, and the board stand-in and the standoff positions both follow it. Its holes are 3.5 mm in from each corner, so they're 58 \u00d7 38 mm apart.\n\n**Corners:** the outside corner radius went from 8 to 10 on all four parts.\n\n**Changes the bigger corners forced:**\n- **Inside corners:** they now follow the outside curve (7.5 mm radius), so the wall stays 2.5 mm thick all the way round. With the old 1 mm inside corners, the wall at the corner would have been almost nothing.\n- **Lid screws:** I moved them 1.5 mm further in from the walls so they stay clear of the bigger curve. The cut-open view from above shows the pillars still joined to the walls.\n- **Extra clearance:** the inside space is now 8 mm bigger than the board on each side instead of 7. That keeps the board corners about 1.5 mm clear of the pillars.\n- **Different screws:** the lid holes are now plain M3 clearance holes, so use M3 button-head screws. With the countersunk holes, only about 0.6 mm of plastic was left between the countersink and the rounded lid edge, which could crack. The lid screw holes now have about 2 mm of plastic around them.\n\n**New sizes:**\n\n| | Large | Small |\n|---|---|---|\n| Outside size (with lid) | 121 \u00d7 91 \u00d7 31 mm (was 119 \u00d7 89) | 86 \u00d7 66 \u00d7 25 mm (was 79 \u00d7 59) |\n| Inside space | 116 \u00d7 86 mm | 81 \u00d7 61 mm |\n| Board / hole spacing | 100 \u00d7 70 / 92 \u00d7 62, M3 | 65 \u00d7 45 / 58 \u00d7 38, M2.5 |\n\n**Checked:**\n- Each board rests on its four standoffs and touches nothing else.\n- The lids sit flat on the rims, and the screws go into the tapped pillars.\n- The thinnest wall is about 2 mm, and each part is a single solid piece.\n- Both boxes stand level on their feet.",
   "grade": {
    "file": true,
    "notes": [],
@@ -2417,16 +2417,16 @@
    }
   },
   "split": [
-   "wrote params.panda (32 lines)\nwrote parts/board1.panda (6 lines)\nwrote parts/box1.panda (18 lines)\nwrote parts/lid1.panda (9 lines)\nwrote parts/board2.panda (6 lines)\nwrote parts/box2.panda (18 lines)\nwrote parts/lid2.panda (9 lines)\nwrote design.panda (12 lines)\n6 parts, built before and after the split: the same sizes and volumes"
+   "wrote params.weave (32 lines)\nwrote parts/board1.weave (6 lines)\nwrote parts/box1.weave (18 lines)\nwrote parts/lid1.weave (9 lines)\nwrote parts/board2.weave (6 lines)\nwrote parts/box2.weave (18 lines)\nwrote parts/lid2.weave (9 lines)\nwrote design.weave (12 lines)\n6 parts, built before and after the split: the same sizes and volumes"
   ],
   "files": [
-   "params.panda",
-   "parts/board1.panda",
-   "parts/board2.panda",
-   "parts/box1.panda",
-   "parts/box2.panda",
-   "parts/lid1.panda",
-   "parts/lid2.panda"
+   "params.weave",
+   "parts/board1.weave",
+   "parts/board2.weave",
+   "parts/box1.weave",
+   "parts/box2.weave",
+   "parts/lid1.weave",
+   "parts/lid2.weave"
   ],
   "step_costs": [
    0.2856304,
@@ -2451,8 +2451,8 @@
   "cache_read": 530230,
   "cache_write": 59173,
   "tools": {
-   "mcp__panda__shell": 10,
-   "mcp__panda__build": 1
+   "mcp__ploceus__shell": 10,
+   "mcp__ploceus__build": 1
   },
   "skills": [],
   "builds": 9,
@@ -2464,7 +2464,7 @@
   "probes": 0,
   "looks": 7,
   "denied": [],
-  "reply": "The bottom drawer is now exactly twice as tall as each of the two above it, and the cabinet is still 120 \u00d7 170 \u00d7 140 mm. It builds with 0 errors and 0 warnings, and all 11 checks pass.\n\n**How the height is split**\n- With the floor, top and two shelves the same as before, 126 mm of inside height is left. That splits into four equal units of 31.5 mm: the bottom bay takes two (63 mm) and each upper bay takes one (31.5 mm).\n- The split comes from one shared value, `unit` in `params.panda`, worked out from `H`. If you change the height later, the bottom bay stays twice the others.\n\n| Drawer | Body height | Front | Inside height | Holds about |\n|---|---|---|---|---|\n| Bottom | 62.2 mm | 119 \u00d7 64.5 mm | 60.6 mm | 1,090 ml |\n| Middle and top | 30.7 mm | 119 \u00d7 33 mm | 29.1 mm | 520 ml each |\n\nEach drawer kept its 165 mm length and its pull. Every pull is still centred on its own front.\n\n**Checks**\n- **Heights:** new checks confirm the overall 140 mm and the bay heights (63, 31.5 and 31.5 mm). One check I first wrote compared two measured heights and was skipped, so I switched to these.\n- **Fit:** clearances haven't changed. Each closed front sits 0.3 mm off the frame face, fronts are 0.5 mm apart, and every drawer pulls out 110 mm without hitting anything.\n\nThe change touched `params.panda`, `frame.panda`, the three drawer files and the checks in `design.panda`.",
+  "reply": "The bottom drawer is now exactly twice as tall as each of the two above it, and the cabinet is still 120 \u00d7 170 \u00d7 140 mm. It builds with 0 errors and 0 warnings, and all 11 checks pass.\n\n**How the height is split**\n- With the floor, top and two shelves the same as before, 126 mm of inside height is left. That splits into four equal units of 31.5 mm: the bottom bay takes two (63 mm) and each upper bay takes one (31.5 mm).\n- The split comes from one shared value, `unit` in `params.weave`, worked out from `H`. If you change the height later, the bottom bay stays twice the others.\n\n| Drawer | Body height | Front | Inside height | Holds about |\n|---|---|---|---|---|\n| Bottom | 62.2 mm | 119 \u00d7 64.5 mm | 60.6 mm | 1,090 ml |\n| Middle and top | 30.7 mm | 119 \u00d7 33 mm | 29.1 mm | 520 ml each |\n\nEach drawer kept its 165 mm length and its pull. Every pull is still centred on its own front.\n\n**Checks**\n- **Heights:** new checks confirm the overall 140 mm and the bay heights (63, 31.5 and 31.5 mm). One check I first wrote compared two measured heights and was skipped, so I switched to these.\n- **Fit:** clearances haven't changed. Each closed front sits 0.3 mm off the frame face, fronts are 0.5 mm apart, and every drawer pulls out 110 mm without hitting anything.\n\nThe change touched `params.weave`, `frame.weave`, the three drawer files and the checks in `design.weave`.",
   "grade": {
    "file": true,
    "notes": [],
@@ -2905,15 +2905,15 @@
    }
   },
   "split": [
-   "wrote params.panda (16 lines)\nwrote parts/frame.panda (15 lines)\nwrote parts/phone.panda (6 lines)\nwrote parts/drawer0.panda (12 lines)\nwrote parts/drawer1.panda (11 lines)\nwrote parts/drawer2.panda (11 lines)\nwrote design.panda (17 lines)\n5 parts, built before and after the split: the same sizes and volumes"
+   "wrote params.weave (16 lines)\nwrote parts/frame.weave (15 lines)\nwrote parts/phone.weave (6 lines)\nwrote parts/drawer0.weave (12 lines)\nwrote parts/drawer1.weave (11 lines)\nwrote parts/drawer2.weave (11 lines)\nwrote design.weave (17 lines)\n5 parts, built before and after the split: the same sizes and volumes"
   ],
   "files": [
-   "params.panda",
-   "parts/drawer0.panda",
-   "parts/drawer1.panda",
-   "parts/drawer2.panda",
-   "parts/frame.panda",
-   "parts/phone.panda"
+   "params.weave",
+   "parts/drawer0.weave",
+   "parts/drawer1.weave",
+   "parts/drawer2.weave",
+   "parts/frame.weave",
+   "parts/phone.weave"
   ],
   "step_costs": [
    0.42410400000000004,
@@ -2937,11 +2937,11 @@
   "cache_write": 32152,
   "tools": {
    "Skill": 1,
-   "mcp__panda__shell": 5,
-   "mcp__panda__build": 2
+   "mcp__ploceus__shell": 5,
+   "mcp__ploceus__build": 2
   },
   "skills": [
-   "panda-assembly"
+   "ploceus-assembly"
   ],
   "builds": 6,
   "build_errors": [
@@ -2952,7 +2952,7 @@
   "probes": 0,
   "looks": 5,
   "denied": [],
-  "reply": "The box is now 70 \u00d7 40 \u00d7 20 mm with a divider across the middle, and the lid still slides all the way out. The build has no errors or warnings and all checks pass. Sliding the lid its full 70 mm in the model, it hits nothing, and I looked at it half open: the lid passes over the divider and both compartments show.\n\n- **Length:** I changed `L` from 60 to 70 in `params.panda`. The cavity, grooves, end cut-out and lid all take their sizes from it, so they all grew together. The lid is now 68 mm long.\n- **Divider:** it's in `parts/box.panda`, 2 mm thick and running the full width between the long walls. Each compartment is about 31 \u00d7 34 mm and 18 mm deep. Its top stops at the groove floor, 0.2 mm below the lid, so the lid slides over it without touching.\n- **Lid travel:** in `design.panda` the slide range is now tied to `L` instead of a fixed 60 mm, so it will still cover the full length if you change the size again.\n- **Checks:** I raised the volume check to 35 ml and the width limit to 70 mm. The volume figure (39 ml) is the whole hollow before the divider goes in, so the two compartments together hold a little less. I also updated the notes at the top of `params.panda` to describe the two compartments.\n\nThe thinnest wall is still the same 1.43 mm, only where the grooves exit through the rounded corners at the open end.\n\nThere's still nothing holding the lid shut, and pills can slip over the 0.2 mm gap above the divider into the other compartment only if they're thinner than that.",
+  "reply": "The box is now 70 \u00d7 40 \u00d7 20 mm with a divider across the middle, and the lid still slides all the way out. The build has no errors or warnings and all checks pass. Sliding the lid its full 70 mm in the model, it hits nothing, and I looked at it half open: the lid passes over the divider and both compartments show.\n\n- **Length:** I changed `L` from 60 to 70 in `params.weave`. The cavity, grooves, end cut-out and lid all take their sizes from it, so they all grew together. The lid is now 68 mm long.\n- **Divider:** it's in `parts/box.weave`, 2 mm thick and running the full width between the long walls. Each compartment is about 31 \u00d7 34 mm and 18 mm deep. Its top stops at the groove floor, 0.2 mm below the lid, so the lid slides over it without touching.\n- **Lid travel:** in `design.weave` the slide range is now tied to `L` instead of a fixed 60 mm, so it will still cover the full length if you change the size again.\n- **Checks:** I raised the volume check to 35 ml and the width limit to 70 mm. The volume figure (39 ml) is the whole hollow before the divider goes in, so the two compartments together hold a little less. I also updated the notes at the top of `params.weave` to describe the two compartments.\n\nThe thinnest wall is still the same 1.43 mm, only where the grooves exit through the rounded corners at the open end.\n\nThere's still nothing holding the lid shut, and pills can slip over the 0.2 mm gap above the divider into the other compartment only if they're thinner than that.",
   "grade": {
    "file": true,
    "notes": [],
@@ -3149,12 +3149,12 @@
    }
   },
   "split": [
-   "wrote params.panda (20 lines)\nwrote parts/box.panda (17 lines)\nwrote parts/lid.panda (12 lines)\nwrote design.panda (11 lines)\n2 parts, built before and after the split: the same sizes and volumes"
+   "wrote params.weave (20 lines)\nwrote parts/box.weave (17 lines)\nwrote parts/lid.weave (12 lines)\nwrote design.weave (11 lines)\n2 parts, built before and after the split: the same sizes and volumes"
   ],
   "files": [
-   "params.panda",
-   "parts/box.panda",
-   "parts/lid.panda"
+   "params.weave",
+   "parts/box.weave",
+   "parts/lid.weave"
   ],
   "step_costs": [
    0.3209652,

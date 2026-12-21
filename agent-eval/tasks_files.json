@@ -2,9 +2,9 @@
  {
   "id": "x-split-edit",
   "judge": true,
-  "start": "runs/hb6-opus/h-edit-enclosure.panda",
+  "start": "runs/hb6-opus/h-edit-enclosure.weave",
   "steps": [
-   "Split this design into files: each printed part in its own file, the board in its own file, the shared sizes in a params file, and design.panda putting them together. The parts themselves should not change.",
+   "Split this design into files: each printed part in its own file, the board in its own file, the shared sizes in a params file, and design.weave putting them together. The parts themselves should not change.",
    "Make the lid 0.5 mm thicker and add a 12 mm round cable hole in the box's -x wall, centred on the board's height."
   ],
   "checks": [

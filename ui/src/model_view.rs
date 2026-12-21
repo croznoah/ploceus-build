@@ -1,6 +1,6 @@
 //! The Model tab (`ModelView.svelte` + `ViewCube.svelte`): the 3D viewport with
 //! its floating toolbar, view cube, parts list, build strip, and the measure,
-//! push/pull and section tools. For a design opened from a `.panda` file,
+//! push/pull and section tools. For a design opened from a `.weave` file,
 //! clicking a face selects it and names it as the language does
 //! (`part.feature.role`), and measuring between two faces gives their gap.
 
@@ -153,7 +153,7 @@ fn glide_at(from: &Camera, to: &Camera, k: f32) -> Camera {
     c
 }
 
-/// `PANDA_ACT` actions in the model view.
+/// `PLOCEUS_ACT` actions in the model view.
 pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
     let now = ctx.input(|i| i.time);
     let id = app.active.unwrap_or(0);
@@ -308,7 +308,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let refs = rows.len() - printed;
     // This session's builds of the open file, oldest first.
     let builds: Vec<crate::real::BuildLog> = doc_log;
-    // Panda working, or a build running: the strip pulses its next step.
+    // Ploceus working, or a build running: the strip pulses its next step.
     let live = live || doc_status.as_ref().is_some_and(|d| d.building.is_some());
     let latest = builds.last().cloned();
     let changed: Vec<&'static str> = latest.as_ref().map(|b| b.changed.iter().map(|c| c.0).collect()).unwrap_or_default();
@@ -1670,7 +1670,7 @@ fn builds_card(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, builds: &[
             // `.step.next::before { background: var(--muted); animation: pulse 1.4s infinite }`
             // (opacity 1 → 0.4 at 50% → 1, `ease` per half).
             let cell = Rect::from_min_size(pos2(sr.left() + builds.len() as f32 * sw, sr.center().y - 14.0), vec2(sw, 28.0));
-            let _ = ui.interact(cell, bid.with("next"), Sense::hover()).on_hover_text("Panda is working on the next build");
+            let _ = ui.interact(cell, bid.with("next"), Sense::hover()).on_hover_text("Ploceus is working on the next build");
             let now = ctx.input(|i| i.time);
             let born = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(bid.with("next-born"), || now));
             let ph = (widgets::elapsed(&ctx, born) / 1.4).fract();
@@ -2060,7 +2060,7 @@ fn status_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, ds: &DocStatus, actio
     Some(h)
 }
 
-/// The picked face: its Panda name, what made it, its surface and area.
+/// The picked face: its Ploceus name, what made it, its surface and area.
 fn face_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, part: &crate::real::Part, face: u32, selected: &mut Option<(u32, &'static str, u32)>) -> f32 {
     let Some(f) = part.faces.get(face as usize) else { return 0.0 };
     let name = part.face_name(face);

@@ -1,0 +1,55 @@
+# Build-time budget per corpus design (`ploceus bench`; re-record with `ploceus bench --update`).
+# cost = cold single-threaded `ploceus build` CPU time / calibration workload time; a design
+# more than 20% over its cost fails. ms = build time when recorded (calibration 7.5 ms).
+# design	cost	ms
+agent-eval/refs/bracket.weave	2.4547	15.5
+agent-eval/refs/crosshole.weave	6.2940	39.7
+agent-eval/refs/edit.weave	17.8290	112.5
+agent-eval/refs/enclosure.weave	8.3745	52.8
+agent-eval/refs/fillet.weave	2.5208	15.9
+agent-eval/refs/plate.weave	2.1848	13.8
+agent-eval/refs/rail.weave	3.8719	24.4
+agent-eval/refs/rework.weave	6.1029	38.5
+agent-eval/refs/sensor_box_start.weave	16.9992	107.2
+agent-eval/refs/shelf.weave	1.6107	10.2
+agent-eval/refs/standoff.weave	1.1135	7.0
+agent-eval/refs/tower.weave	3.2744	20.7
+examples/bent_strap.weave	390.1746	2458.1
+examples/cantilever_hook.weave	0.7953	5.9
+examples/clamped_plate.weave	0.9980	7.7
+examples/column.weave	0.2562	2.1
+examples/designs/arc.weave	1.4560	9.2
+examples/designs/bridge.weave	19.4495	122.7
+examples/designs/fin.weave	11.7948	77.8
+examples/designs/island.weave	17.2189	108.6
+examples/designs/kitten.weave	121.3276	765.5
+examples/designs/lantern.weave	84.0836	554.4
+examples/designs/pebble.weave	17.1561	108.2
+examples/designs/pod.weave	11.9629	75.5
+examples/designs/ribbon.weave	3.8691	24.4
+examples/designs/spool.weave	10.9146	68.9
+examples/designs/sprout.weave	7.2868	55.4
+examples/designs/terrace.weave	109.6922	692.0
+examples/designs/vent.weave	15.6531	103.2
+examples/designs/vessel.weave	258.4693	1704.1
+examples/dice_tower.weave	13.5705	85.6
+examples/four_bar.weave	2.0781	13.3
+examples/gear_pair/gear_pair.weave	16.3045	102.9
+examples/hinged_box.weave	25.0476	157.8
+examples/knurled_knob.weave	449.4603	2831.6
+examples/loaded_bracket.weave	5.7685	36.5
+examples/mechanisms.weave	272.5469	1997.2
+examples/name_mug.weave	113.6349	715.9
+examples/optimize_hook.weave	0.8483	6.4
+examples/pcb_enclosure.weave	73.4170	484.0
+examples/pcb_enclosure/enclosure.weave	75.0100	494.5
+examples/pegboard_hook.weave	107.6250	679.0
+examples/perforated_plate.weave	71.3470	470.4
+examples/pressure_tube.weave	2.8951	21.8
+examples/rib_bracket.weave	4.2253	35.5
+examples/rounded_gears.weave	260.6158	2191.5
+examples/sensor_box.weave	16.9941	107.2
+examples/shaft_bracket.weave	2.3789	15.2
+examples/soap_dish.weave	57.9206	364.9
+examples/vented_enclosure.weave	41.4921	261.4
+examples/wall_shelf.weave	48.3959	305.3

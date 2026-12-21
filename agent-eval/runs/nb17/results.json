@@ -14,12 +14,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 2
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 3,
   "build_errors": [
@@ -31,7 +31,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I built a cat phone stand in `design.panda`. It builds with 0 errors and 0 warnings, and the checks pass. I only looked at it in the build views, not on a printer.\n\n**What it is:** a loaf-shaped cat, 100 \u00d7 80 \u00d7 45 mm. It has two cone ears, two engraved eyes, a domed nose on the front face (\u2212y) and a tail on the +x side. The tail is a plain angled stub rather than a curled one.\n\n**How it works as a stand:**\n- **Phone slot:** it is 84 \u00d7 13 mm and 30 mm deep. It leans the phone back 12\u00b0, so the screen faces you, and it takes a phone up to about 78 \u00d7 9 mm with a case. A phone of that size sits in the slot with no overlap, and the build shows it touching the slot floor.\n- **Charging cable:** a 14 \u00d7 10 mm channel through the back wall opens into the bottom of the slot, so a cable can reach the phone's port while it stands.\n- **Stability:** with a 160 mm tall phone in it the stand tips only at about 40\u00b0, and the check requires at least 10\u00b0.\n- **Walls:** the thinnest wall is 8 mm, and the body is one solid.\n\n**What I couldn't build:** the \"soften all edges\" fillet failed on the curved sides (E0520), so the edges are sharp. I left it out. The cat reads as a simple loaf with geometric features, not a smooth sculpted one.\n\n**Note:** the phone size is my assumption, since you gave none. To change it, edit the slot width (13 mm), length (84 mm) or lean (12\u00b0) on the `slot` line.",
+  "reply": "I built a cat phone stand in `design.weave`. It builds with 0 errors and 0 warnings, and the checks pass. I only looked at it in the build views, not on a printer.\n\n**What it is:** a loaf-shaped cat, 100 \u00d7 80 \u00d7 45 mm. It has two cone ears, two engraved eyes, a domed nose on the front face (\u2212y) and a tail on the +x side. The tail is a plain angled stub rather than a curled one.\n\n**How it works as a stand:**\n- **Phone slot:** it is 84 \u00d7 13 mm and 30 mm deep. It leans the phone back 12\u00b0, so the screen faces you, and it takes a phone up to about 78 \u00d7 9 mm with a case. A phone of that size sits in the slot with no overlap, and the build shows it touching the slot floor.\n- **Charging cable:** a 14 \u00d7 10 mm channel through the back wall opens into the bottom of the slot, so a cable can reach the phone's port while it stands.\n- **Stability:** with a 160 mm tall phone in it the stand tips only at about 40\u00b0, and the check requires at least 10\u00b0.\n- **Walls:** the thinnest wall is 8 mm, and the body is one solid.\n\n**What I couldn't build:** the \"soften all edges\" fillet failed on the curved sides (E0520), so the edges are sharp. I left it out. The cat reads as a simple loaf with geometric features, not a smooth sculpted one.\n\n**Note:** the phone size is my assumption, since you gave none. To change it, edit the slot width (13 mm), length (84 mm) or lean (12\u00b0) on the `slot` line.",
   "grade": {
    "file": true,
    "notes": [
@@ -99,11 +99,11 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -113,7 +113,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the key holder in `design.panda`. It builds with no warnings or errors, and the checks for one solid and wall thickness pass.\n\n- **Back plate:** 160 \u00d7 90 mm and 8 mm thick, standing upright against the wall.\n- **Screws:** four M4 counterbored holes, 136 mm apart across and 52 mm apart vertically. The screw heads sit on the front, and you can reach them with a screwdriver because the shelf is 30 mm above the upper pair. The wall plugs are your choice.\n- **Hooks:** four \u00d88 mm pegs, 34 mm long, spaced 30 mm apart, 28 mm up from the bottom. Each has an upturned tip with a rounded end so key rings stay on.\n- **Shelf:** 160 \u00d7 105 mm and 6 mm thick on top of the plate, with a 9 mm front lip so the wallet can't slide off. The inside is about 100 mm deep, which fits a typical wallet of about 115 \u00d7 95 mm. Widths and heights are adjustable through the `w`, `h` and `shelf_d` parameters.\n\nI did not add support ribs under the shelf. It is solid and fine for a wallet, but if you want it stiffer for heavier loads, I can add gussets.\n\nI did not model the wallet or keys as reference parts, so their fit is judged from the dimensions above and not checked in the build.",
+  "reply": "I built the key holder in `design.weave`. It builds with no warnings or errors, and the checks for one solid and wall thickness pass.\n\n- **Back plate:** 160 \u00d7 90 mm and 8 mm thick, standing upright against the wall.\n- **Screws:** four M4 counterbored holes, 136 mm apart across and 52 mm apart vertically. The screw heads sit on the front, and you can reach them with a screwdriver because the shelf is 30 mm above the upper pair. The wall plugs are your choice.\n- **Hooks:** four \u00d88 mm pegs, 34 mm long, spaced 30 mm apart, 28 mm up from the bottom. Each has an upturned tip with a rounded end so key rings stay on.\n- **Shelf:** 160 \u00d7 105 mm and 6 mm thick on top of the plate, with a 9 mm front lip so the wallet can't slide off. The inside is about 100 mm deep, which fits a typical wallet of about 115 \u00d7 95 mm. Widths and heights are adjustable through the `w`, `h` and `shelf_d` parameters.\n\nI did not add support ribs under the shelf. It is solid and fine for a wallet, but if you want it stiffer for heavier loads, I can add gussets.\n\nI did not model the wallet or keys as reference parts, so their fit is judged from the dimensions above and not checked in the build.",
   "grade": {
    "file": true,
    "notes": [],
@@ -176,7 +176,7 @@
    "Read": 1,
    "Bash": 2,
    "Edit": 9,
-   "mcp__panda__build": 3
+   "mcp__ploceus__build": 3
   },
   "skills": [],
   "builds": 3,
@@ -278,7 +278,7 @@
   "cache_write": 16664,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [],
@@ -291,7 +291,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built a one-piece desk organizer with four compartments, in `design.panda`. It builds with no errors or warnings, and its single-solid and minimum-wall checks pass. It is 180 \u00d7 130 \u00d7 60 mm with softly rounded outer edges, and it should print in PETG without supports.\n\n| Compartment | Size | Depth | For |\n|---|---|---|---|\n| Notes | 80 \u00d7 80 mm | 56 mm | A standard 76 mm sticky-note pad, with a little room around it. |\n| Pens | 80 \u00d7 35 mm | 56 mm | Pens, pencils and markers. |\n| Cables | 70 \u00d7 28 mm | 42 mm | Cables and chargers. It is shallower so they are easy to reach. |\n| AirPods | 66 \u00d7 50 mm | 30 mm | An AirPods Pro-size case (about 61 \u00d7 45 \u00d7 22 mm). |\n\n- **Walls and floors:** Walls between compartments are at least 3 mm thick, and floors are 4 mm.\n- **Adjustable sizes:** Length, depth and height are parameters (`len`, `dep`, `ht`), so you can resize the whole organizer.\n- **Fit not checked:** I didn't model the actual items as reference parts, so the build hasn't checked that they fit. I sized the pockets from typical dimensions. If your pad or case is bigger, tell me and I'll adjust.",
+  "reply": "I built a one-piece desk organizer with four compartments, in `design.weave`. It builds with no errors or warnings, and its single-solid and minimum-wall checks pass. It is 180 \u00d7 130 \u00d7 60 mm with softly rounded outer edges, and it should print in PETG without supports.\n\n| Compartment | Size | Depth | For |\n|---|---|---|---|\n| Notes | 80 \u00d7 80 mm | 56 mm | A standard 76 mm sticky-note pad, with a little room around it. |\n| Pens | 80 \u00d7 35 mm | 56 mm | Pens, pencils and markers. |\n| Cables | 70 \u00d7 28 mm | 42 mm | Cables and chargers. It is shallower so they are easy to reach. |\n| AirPods | 66 \u00d7 50 mm | 30 mm | An AirPods Pro-size case (about 61 \u00d7 45 \u00d7 22 mm). |\n\n- **Walls and floors:** Walls between compartments are at least 3 mm thick, and floors are 4 mm.\n- **Adjustable sizes:** Length, depth and height are parameters (`len`, `dep`, `ht`), so you can resize the whole organizer.\n- **Fit not checked:** I didn't model the actual items as reference parts, so the build hasn't checked that they fit. I sized the pockets from typical dimensions. If your pad or case is bigger, tell me and I'll adjust.",
   "grade": {
    "file": true,
    "notes": [

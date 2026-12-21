@@ -1,0 +1,19 @@
+design desk_drawers "Desktop drawer cabinet, 3 drawers, phone rest on top"
+use "params.weave"
+
+include "parts/frame.weave"
+include "parts/drawer1.weave"
+include "parts/drawer2.weave"
+include "parts/drawer3.weave"
+include "parts/phone.weave"
+
+assembly {
+  drawer1 slide -y range [0, 130]
+  drawer2 slide -y range [0, 130]
+  drawer3 slide -y range [0, 130]
+}
+check single_solid(frame, drawer1, drawer2, drawer3)
+check gap(frame, drawer1) >= 0.25
+check gap(frame, drawer2) >= 0.25
+check gap(frame, drawer3) >= 0.25
+check tip_angle(frame, with: phone) >= 10 deg

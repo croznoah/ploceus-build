@@ -18,23 +18,23 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] organizer.soft: the result would have zero thickness along an edge near (0.000, -19.500, 90.000)
-  --> design.panda:20:3
+  --> design.weave:20:3
    |  soft   = fillet [body.edges, ledge.edges] 1.5
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `soft   = fillet [body.edges, ledge.edges] 1.15` (tried: it builds): the largest of 1.15, 0.75, 0.45 that does. Or: there, `body` and `middle` are less than 3 mm apart (twice the fillet), so the fillet has no room: use a fillet under half that gap, leave out the edges along `middle` (`edges(face, feature)` picks edges between two features), or fillet before `middle` is made
    = kernel: union in fillet, zero-thickness (zero-thickness): soft.end (plane), soft.face (cylinder), soft.tool1 (plane), soft.face (cylinder); the solids touch along an edge; at (0, -19.5, 90)
 warning[W0546] organizer.middle: `organizer.middle` (60 x 36 x 85 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:14:3
+  --> design.weave:14:3
    |  middle = cut box(mid_w, cell_d, h: depth) on body.top
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.middle) >= 60` (tried: it builds), `check depth(organizer.middle) >= 36` (tried: it builds), `check volume(organizer.middle) >= 183.6 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
 warning[W0546] organizer.sides: `organizer.sides` (30 x 36 x 85 mm x2) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:15:3
+  --> design.weave:15:3
    |  sides  = cut box(cell_w, cell_d, h: depth) on body.top at [{x: -side_x}, {x: side_x}]
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.sides) >= 30` (tried: it builds), `check depth(organizer.sides) >= 36` (tried: it builds) (each of the 2 copies is measured, the smallest decides). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
 warning[W0546] organizer.phone: `organizer.phone` (90 x 17.7 x 22.8 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:18:3
+  --> design.weave:18:3
    |  phone  = cut box(90, 12, h: 22) on ledge.top at {x: 0, y: -33} tilt 15 toward -y
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.phone) >= 90` (tried: it builds), `check depth(organizer.phone) >= 17.7` (tried: it builds), `check volume(organizer.phone) >= 23.7 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

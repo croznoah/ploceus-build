@@ -14,13 +14,13 @@
   "tools": {
    "Skill": 3,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement",
-   "panda-components"
+   "ploceus-shapes",
+   "ploceus-placement",
+   "ploceus-components"
   ],
   "builds": 2,
   "build_errors": [
@@ -31,7 +31,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built the organizer in `design.panda`. It has a base tray with six sockets and three modules, and every module uses the same plug. The build shows 0 errors, 0 warnings and no overlaps, and each part is a single solid.\n\n**Base:** 200 \u00d7 100 \u00d7 10 mm with 6 sockets in a 3 \u00d7 2 grid (64 mm \u00d7 50 mm pitch). Each socket is \u00d814.6 mm and 9 mm deep.\n\n**Shared plug:** a \u00d814 \u00d7 8 mm cylinder, written once as a component and added under each module. It leaves 0.3 mm clearance per side for a printed sliding fit, and it's round, so a module can be set in any orientation. All three modules currently sit in the three sockets on the y = \u221225 row; I haven't tried swapping them between sockets.\n\n**Modules:** each is at most 60 mm wide, under the 64 mm pitch, so neighbouring sockets can be filled at once.\n- **Pen cup:** \u00d848 \u00d7 90 mm with 2.5 mm walls and a 5 mm floor.\n- **Business card holder:** 60 \u00d7 26 \u00d7 40 mm with a 56 \u00d7 9 mm slot, 36 mm deep. Cards stand on their short edge, so a 55 \u00d7 90 mm card has about 54 mm showing, and the slot takes a stack of roughly 8 mm.\n- **Phone stand:** a 60 \u00d7 50 \u00d7 6 mm foot with a block carrying a 12 mm slot, tilted so the phone leans back 15\u00b0. The slot fits phones up to about 11 mm thick, with cases. The stand is only 60 mm wide, which is narrower than most phones, so a phone will overhang it on both sides.\n\nI checked the sockets and plug positions in the section view and the numbers. I did not model a phone, a card or a pen as reference parts, so how they sit in their holders is not verified by the build.",
+  "reply": "I built the organizer in `design.weave`. It has a base tray with six sockets and three modules, and every module uses the same plug. The build shows 0 errors, 0 warnings and no overlaps, and each part is a single solid.\n\n**Base:** 200 \u00d7 100 \u00d7 10 mm with 6 sockets in a 3 \u00d7 2 grid (64 mm \u00d7 50 mm pitch). Each socket is \u00d814.6 mm and 9 mm deep.\n\n**Shared plug:** a \u00d814 \u00d7 8 mm cylinder, written once as a component and added under each module. It leaves 0.3 mm clearance per side for a printed sliding fit, and it's round, so a module can be set in any orientation. All three modules currently sit in the three sockets on the y = \u221225 row; I haven't tried swapping them between sockets.\n\n**Modules:** each is at most 60 mm wide, under the 64 mm pitch, so neighbouring sockets can be filled at once.\n- **Pen cup:** \u00d848 \u00d7 90 mm with 2.5 mm walls and a 5 mm floor.\n- **Business card holder:** 60 \u00d7 26 \u00d7 40 mm with a 56 \u00d7 9 mm slot, 36 mm deep. Cards stand on their short edge, so a 55 \u00d7 90 mm card has about 54 mm showing, and the slot takes a stack of roughly 8 mm.\n- **Phone stand:** a 60 \u00d7 50 \u00d7 6 mm foot with a block carrying a 12 mm slot, tilted so the phone leans back 15\u00b0. The slot fits phones up to about 11 mm thick, with cases. The stand is only 60 mm wide, which is narrower than most phones, so a phone will overhang it on both sides.\n\nI checked the sockets and plug positions in the section view and the numbers. I did not model a phone, a card or a pen as reference parts, so how they sit in their holders is not verified by the build.",
   "grade": {
    "file": true,
    "notes": [],
@@ -161,14 +161,14 @@
   "tools": {
    "Skill": 3,
    "Write": 2,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Bash": 1,
    "Edit": 4
   },
   "skills": [
-   "panda-components",
-   "panda-params",
-   "panda-shapes"
+   "ploceus-components",
+   "ploceus-params",
+   "ploceus-shapes"
   ],
   "builds": 2,
   "build_errors": [
@@ -181,7 +181,7 @@
   "denied": [
    "Bash:{\"command\": \"sed -i -e 's/corners(a_in.x - 7, a_in.y - 7)/corners(a_in.x - 9, a_in.y - 9)/' -e 's/corners(b_in.x - 7, b_"
   ],
-  "reply": "I built both enclosures with screw-on lids in `design.panda`. It builds with 0 errors, 0 warnings and 0 overlaps. The four printed parts check as single solids and the lids seat flat on the boxes. I looked at a y=0 cross-section and the digest; I did not render the other views again.\n\n| | Box A | Box B |\n|---|---|---|\n| Board | 100 \u00d7 70 mm | 60 \u00d7 40 mm |\n| Board screws | M3 at 92 \u00d7 62 (4 mm in) | M2.5 at 53 \u00d7 33 (3.5 mm in) |\n| Outside | 118.8 \u00d7 88.8 \u00d7 26.3 mm with lid | 78.8 \u00d7 58.8 \u00d7 26.3 mm with lid |\n| Lid screws | M3, clearance 3.4 mm in the lid | M2.5, clearance 2.9 mm in the lid |\n| Position | centred at x = 0 | centred at x = 130 |\n\n**Shared style**\n- **Walls and floor:** 2.4 mm.\n- **Corners:** 3 mm vertical rounds.\n- **Feet:** four 9 mm round feet, 1.5 mm tall.\n- **Board posts:** 5 mm tall, with tap holes for the board screws.\n- **Lid bosses:** corner bosses 6 mm wide, running the full cavity height. Each has a tap hole in its top for the lid screw.\n- **Board clearance:** the board has 7 mm free around it, so the corner bosses clear its corners by about 0.5 mm. The boards are included as reference parts and the build shows no collisions.\n- **Headroom:** 20 mm above the posts for components.\n\nAll of these sit behind params (`wall`, `post_h`, `free`, `cav_h`, `corner_r` and so on). Changing one updates both boxes.\n\n- **Lids:** they are flat plates with no locating lip. A lip would have to be notched around the corner bosses, so I left it out.\n- **No openings:** I made no cutouts for connectors or cables, since you didn't specify any.",
+  "reply": "I built both enclosures with screw-on lids in `design.weave`. It builds with 0 errors, 0 warnings and 0 overlaps. The four printed parts check as single solids and the lids seat flat on the boxes. I looked at a y=0 cross-section and the digest; I did not render the other views again.\n\n| | Box A | Box B |\n|---|---|---|\n| Board | 100 \u00d7 70 mm | 60 \u00d7 40 mm |\n| Board screws | M3 at 92 \u00d7 62 (4 mm in) | M2.5 at 53 \u00d7 33 (3.5 mm in) |\n| Outside | 118.8 \u00d7 88.8 \u00d7 26.3 mm with lid | 78.8 \u00d7 58.8 \u00d7 26.3 mm with lid |\n| Lid screws | M3, clearance 3.4 mm in the lid | M2.5, clearance 2.9 mm in the lid |\n| Position | centred at x = 0 | centred at x = 130 |\n\n**Shared style**\n- **Walls and floor:** 2.4 mm.\n- **Corners:** 3 mm vertical rounds.\n- **Feet:** four 9 mm round feet, 1.5 mm tall.\n- **Board posts:** 5 mm tall, with tap holes for the board screws.\n- **Lid bosses:** corner bosses 6 mm wide, running the full cavity height. Each has a tap hole in its top for the lid screw.\n- **Board clearance:** the board has 7 mm free around it, so the corner bosses clear its corners by about 0.5 mm. The boards are included as reference parts and the build shows no collisions.\n- **Headroom:** 20 mm above the posts for components.\n\nAll of these sit behind params (`wall`, `post_h`, `free`, `cav_h`, `corner_r` and so on). Changing one updates both boxes.\n\n- **Lids:** they are flat plates with no locating lip. A lip would have to be notched around the corner bosses, so I left it out.\n- **No openings:** I made no cutouts for connectors or cables, since you didn't specify any.",
   "grade": {
    "file": true,
    "notes": [],
@@ -293,7 +293,7 @@
     "cost": 0.160353,
     "renders": 3
    },
-   "interview": "**1. Problems and what led to them**\n- **Boss tangent to the wall (E0520, both boxes).** I placed the 7 mm bosses 3.5 mm in from the cavity wall, so they touched the wall along a line. I did the arithmetic for clearance to the board corner but never checked the wall. I didn't consider offsetting them until the build failed. I moved them to 4.5 mm in and made them 6 mm wide.\n- **First `Write` failed.** I passed `file` instead of `file_path`. I copied the build tool's argument name onto a different tool.\n- **Denied `sed`.** The system prompt said the shell runs only `panda` commands, and I tried `sed` anyway. Edit was the right tool.\n- **Posts differ between boxes.** Box A posts are 7 mm wide and box B's are 6.5 mm, which breaks \"same style\". I chose the sizes by eye and did not make it one shared value.\n- **Board holes.** I wrote the hole positions twice, once on the board and once on the posts, instead of using `at board.holes` as the instructions suggest. A later edit could make them disagree.\n\n**2. Did I see them?**\n- The tangent boss showed up only as the build error, not in the renders. The error text and its fix line were clear.\n- My `y=0` section never cut through the bosses or posts, which sit at y = \u00b140 and \u00b130. I never saw that the tap holes in the bosses and posts actually exist, and I did not use `panda probe` to check. I only trusted the digest's `bore` lines.\n- The post size difference was visible in the digest numbers. I didn't compare them.\n- A section at a boss's position, or a probe point inside a pilot bore, would have shown the holes.\n\n**3. Confusing or missing**\n- The build reported \"6 parts, 2 errors\" while still printing volumes for the part whose feature had failed (`bosses \u2026 FAILED`). The totals looked plausible and could be mistaken for a finished part.\n- The W0521 warning said \"nothing holds them there\" before the boss fix. It was accurate. But the later note, \"first bite into `a_box` 2.4 mm below the hole's face\", reports the depth where the screw enters the box top. It does not say whether the screw reaches a tap hole. I could not confirm the thread engagement from the digest.\n- The skill file says a component's parameters \"work only inside it\". It doesn't say how to share one size across several components, such as a common post diameter.\n- Nothing warns that a boss tangent to a wall will fail. It is only found by building.\n\n**4. Single most useful change**\nThe digest should check each screw end to end. It should say whether the screw lands in a tap hole of a given depth and diameter, and how much thread is engaged. That would have confirmed the boss holes without my needing to cut a section at the right place. A close second would be a warning at placement time when a shape is exactly tangent to a wall, with the offending numbers."
+   "interview": "**1. Problems and what led to them**\n- **Boss tangent to the wall (E0520, both boxes).** I placed the 7 mm bosses 3.5 mm in from the cavity wall, so they touched the wall along a line. I did the arithmetic for clearance to the board corner but never checked the wall. I didn't consider offsetting them until the build failed. I moved them to 4.5 mm in and made them 6 mm wide.\n- **First `Write` failed.** I passed `file` instead of `file_path`. I copied the build tool's argument name onto a different tool.\n- **Denied `sed`.** The system prompt said the shell runs only `ploceus` commands, and I tried `sed` anyway. Edit was the right tool.\n- **Posts differ between boxes.** Box A posts are 7 mm wide and box B's are 6.5 mm, which breaks \"same style\". I chose the sizes by eye and did not make it one shared value.\n- **Board holes.** I wrote the hole positions twice, once on the board and once on the posts, instead of using `at board.holes` as the instructions suggest. A later edit could make them disagree.\n\n**2. Did I see them?**\n- The tangent boss showed up only as the build error, not in the renders. The error text and its fix line were clear.\n- My `y=0` section never cut through the bosses or posts, which sit at y = \u00b140 and \u00b130. I never saw that the tap holes in the bosses and posts actually exist, and I did not use `ploceus probe` to check. I only trusted the digest's `bore` lines.\n- The post size difference was visible in the digest numbers. I didn't compare them.\n- A section at a boss's position, or a probe point inside a pilot bore, would have shown the holes.\n\n**3. Confusing or missing**\n- The build reported \"6 parts, 2 errors\" while still printing volumes for the part whose feature had failed (`bosses \u2026 FAILED`). The totals looked plausible and could be mistaken for a finished part.\n- The W0521 warning said \"nothing holds them there\" before the boss fix. It was accurate. But the later note, \"first bite into `a_box` 2.4 mm below the hole's face\", reports the depth where the screw enters the box top. It does not say whether the screw reaches a tap hole. I could not confirm the thread engagement from the digest.\n- The skill file says a component's parameters \"work only inside it\". It doesn't say how to share one size across several components, such as a common post diameter.\n- Nothing warns that a boss tangent to a wall will fail. It is only found by building.\n\n**4. Single most useful change**\nThe digest should check each screw end to end. It should say whether the screw lands in a tap hole of a given depth and diameter, and how much thread is engaged. That would have confirmed the boss holes without my needing to cut a section at the right place. A close second would be a warning at placement time when a shape is exactly tangent to a wall, with the offending numbers."
   }
  },
  {
@@ -311,13 +311,13 @@
   "tools": {
    "Skill": 3,
    "Write": 2,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 3
   },
   "skills": [
-   "panda-components",
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-components",
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 3,
   "build_errors": [
@@ -329,7 +329,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I built the box and lid in `design.panda`, with the reusable pieces in `lib/common.panda`. It builds with 0 errors and 0 warnings, the box and lid check as separate solids, and the board fits with no overlap. I haven't test-printed it.\n\n**`lib/common.panda`**\n- `boss_m3(h, d, depth)`: a screw boss with an M3 tap hole, opened slightly for printing.\n- `boss_m25(h, d, depth)`: the same for M2.5. It's in the library but this box doesn't use it, so it hasn't been built.\n- `foot_recess(d, depth)`: a rubber-foot recess, used with `cut` on a bottom face.\n- `vent_grille(n, l, w, pitch, h)`: a row of vent slots, used with `cut`.\n\n**The box** (65 \u00d7 65 \u00d7 22 mm, PETG, 2 mm walls and floor)\n- A 50 \u00d7 50 \u00d7 1.6 mm board sits in as a reference part. It rests on four 5 mm M3 posts on a 42 mm square, with its top 8.6 mm above the floor.\n- The cavity is 61 mm square. That is wider than the board needs, because the corner screw bosses have to sit clear of the board's corners.\n- The lid screws into four 5.5 mm bosses in the cavity corners, which are clear of the board by about 1 mm at the closest.\n- There are four 10.4 mm rubber-foot recesses, 1.5 mm deep, in the underside.\n\n**The lid** (2 mm thick)\n- It has four M3 clearance holes over the bosses and seven 2.5 \u00d7 24 mm vent slots at 5 mm pitch. The build digest shows the screws biting into the bosses.\n\nChoices I made that you may want to change: the 3 mm of clearance per side around the board, the 20 mm cavity depth, and the 10 mm foot size. They are `param`s (`gap`, `depth`) and component arguments. The foot recesses only fit 10 mm feet.\n\nAlso, `vent_grille` only makes slots running along y. For slots the other way, turn the cut with `spin 90`. I haven't tried that.",
+  "reply": "I built the box and lid in `design.weave`, with the reusable pieces in `lib/common.weave`. It builds with 0 errors and 0 warnings, the box and lid check as separate solids, and the board fits with no overlap. I haven't test-printed it.\n\n**`lib/common.weave`**\n- `boss_m3(h, d, depth)`: a screw boss with an M3 tap hole, opened slightly for printing.\n- `boss_m25(h, d, depth)`: the same for M2.5. It's in the library but this box doesn't use it, so it hasn't been built.\n- `foot_recess(d, depth)`: a rubber-foot recess, used with `cut` on a bottom face.\n- `vent_grille(n, l, w, pitch, h)`: a row of vent slots, used with `cut`.\n\n**The box** (65 \u00d7 65 \u00d7 22 mm, PETG, 2 mm walls and floor)\n- A 50 \u00d7 50 \u00d7 1.6 mm board sits in as a reference part. It rests on four 5 mm M3 posts on a 42 mm square, with its top 8.6 mm above the floor.\n- The cavity is 61 mm square. That is wider than the board needs, because the corner screw bosses have to sit clear of the board's corners.\n- The lid screws into four 5.5 mm bosses in the cavity corners, which are clear of the board by about 1 mm at the closest.\n- There are four 10.4 mm rubber-foot recesses, 1.5 mm deep, in the underside.\n\n**The lid** (2 mm thick)\n- It has four M3 clearance holes over the bosses and seven 2.5 \u00d7 24 mm vent slots at 5 mm pitch. The build digest shows the screws biting into the bosses.\n\nChoices I made that you may want to change: the 3 mm of clearance per side around the board, the 20 mm cavity depth, and the 10 mm foot size. They are `param`s (`gap`, `depth`) and component arguments. The foot recesses only fit 10 mm feet.\n\nAlso, `vent_grille` only makes slots running along y. For slots the other way, turn the cut with `spin 90`. I haven't tried that.",
   "grade": {
    "file": true,
    "notes": [],
@@ -413,14 +413,14 @@
   "tools": {
    "Skill": 3,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 3,
    "Bash": 1
   },
   "skills": [
-   "panda-components",
-   "panda-outlines",
-   "panda-shapes"
+   "ploceus-components",
+   "ploceus-outlines",
+   "ploceus-shapes"
   ],
   "builds": 2,
   "build_errors": [
@@ -431,7 +431,7 @@
   "probes": 1,
   "looks": 2,
   "denied": [],
-  "reply": "I've built three shelf brackets for 100, 150 and 200 mm shelves in `design.panda`, using one shared component, `bracket(depth)`. The build shows no errors or warnings, and each bracket is a single solid. I haven't tested strength or printing. There is no wall or screw reference part, so I haven't checked the fit to a real wall or the screw heads.\n\n- **Wall plate (all three):** 50 wide \u00d7 70 high \u00d7 5 thick, identical on every bracket. Two M4 countersunk holes sit at x = \u00b120 mm and z = 35 mm, so they are 40 mm apart. The heads are on the room side. A probe confirms the countersink cuts into the room-side face and the hole runs through the plate.\n- **Shelf arm:** 50 wide \u00d7 5 thick, at the top of the plate (z 65\u201370). It is 100, 150 or 200 mm deep (measured from the wall face; 2.5 mm of that is the plate).\n- **Diagonal brace:** a 6 mm wide triangular rib on the centreline, from the plate at z = 8 up to the arm underside, 10 mm short of the arm's front edge. It sits between the two screws, so the heads and screwdriver stay clear.\n- **Layout:** the three parts are laid side by side in the model (x = 0, 70 and 140) so they don't overlap. Each is at its own position, not mounted on a wall.\n\nI chose the 50 \u00d7 70 mm plate, 5 mm walls and 6 mm brace myself. Change them in the component if you want something different.",
+  "reply": "I've built three shelf brackets for 100, 150 and 200 mm shelves in `design.weave`, using one shared component, `bracket(depth)`. The build shows no errors or warnings, and each bracket is a single solid. I haven't tested strength or printing. There is no wall or screw reference part, so I haven't checked the fit to a real wall or the screw heads.\n\n- **Wall plate (all three):** 50 wide \u00d7 70 high \u00d7 5 thick, identical on every bracket. Two M4 countersunk holes sit at x = \u00b120 mm and z = 35 mm, so they are 40 mm apart. The heads are on the room side. A probe confirms the countersink cuts into the room-side face and the hole runs through the plate.\n- **Shelf arm:** 50 wide \u00d7 5 thick, at the top of the plate (z 65\u201370). It is 100, 150 or 200 mm deep (measured from the wall face; 2.5 mm of that is the plate).\n- **Diagonal brace:** a 6 mm wide triangular rib on the centreline, from the plate at z = 8 up to the arm underside, 10 mm short of the arm's front edge. It sits between the two screws, so the heads and screwdriver stay clear.\n- **Layout:** the three parts are laid side by side in the model (x = 0, 70 and 140) so they don't overlap. Each is at its own position, not mounted on a wall.\n\nI chose the 50 \u00d7 70 mm plate, 5 mm walls and 6 mm brace myself. Change them in the component if you want something different.",
   "grade": {
    "file": true,
    "notes": [
@@ -543,11 +543,11 @@
    "Skill": 2,
    "Write": 1,
    "Edit": 2,
-   "mcp__panda__build": 2
+   "mcp__ploceus__build": 2
   },
   "skills": [
-   "panda-outlines",
-   "panda-placement"
+   "ploceus-outlines",
+   "ploceus-placement"
   ],
   "builds": 2,
   "build_errors": [
@@ -558,7 +558,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built the quadcopter frame as one flat 4 mm piece in `design.panda`. It builds with 0 errors and 0 warnings, and the top view shows all the holes where they should be. I didn't model the motors or the flight controller as reference parts. The hole positions come from the numbers you gave, not from a checked fit.\n\n- **Motors:** the four mounts sit on the diagonals, 75 mm from the centre, so opposite motors are 150 mm apart. Each is a 26 mm round pad with four M2 clearance holes (2.4 mm) on a 16 mm square and an 8 mm centre hole for the shaft.\n- **Flight-controller mount:** a 38 mm square hub with four M3 clearance holes (3.4 mm) on a 30.5 mm square.\n- **Arms:** four straight arms, 10 mm wide and 4 mm thick, running diagonally from the hub to each pad.\n- **Weight:** I kept the arms narrow and cut an 18 mm hole through the middle of the hub, which leaves about 18,090 mm\u00b3 of material. This design adds no other lightening cut-outs, so say if you want more material removed.\n- **Overall size:** 132 \u00d7 132 \u00d7 4 mm.\n\nI chose the 26 mm pad size so the M2 holes keep material around them, and the 8 mm centre hole and 10 mm arm width are my own picks. Change those if your motors need something different.",
+  "reply": "I built the quadcopter frame as one flat 4 mm piece in `design.weave`. It builds with 0 errors and 0 warnings, and the top view shows all the holes where they should be. I didn't model the motors or the flight controller as reference parts. The hole positions come from the numbers you gave, not from a checked fit.\n\n- **Motors:** the four mounts sit on the diagonals, 75 mm from the centre, so opposite motors are 150 mm apart. Each is a 26 mm round pad with four M2 clearance holes (2.4 mm) on a 16 mm square and an 8 mm centre hole for the shaft.\n- **Flight-controller mount:** a 38 mm square hub with four M3 clearance holes (3.4 mm) on a 30.5 mm square.\n- **Arms:** four straight arms, 10 mm wide and 4 mm thick, running diagonally from the hub to each pad.\n- **Weight:** I kept the arms narrow and cut an 18 mm hole through the middle of the hub, which leaves about 18,090 mm\u00b3 of material. This design adds no other lightening cut-outs, so say if you want more material removed.\n- **Overall size:** 132 \u00d7 132 \u00d7 4 mm.\n\nI chose the 26 mm pad size so the M2 holes keep material around them, and the 8 mm centre hole and 10 mm arm width are my own picks. Change those if your motors need something different.",
   "grade": {
    "file": true,
    "notes": [

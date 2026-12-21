@@ -14,7 +14,7 @@ Looking back, I verified less than I said I had.
 - **Lip height and strap fit.** I picked 22 mm for the lip without modelling a strap or a backpack, even though my own workflow says to model what the design holds. I judged the strap size to be common knowledge and skipped the reference part.
 
 **2. Did I see them?**
-No. I rendered only the right view, which is a plain silhouette. It shows neither the screw holes nor the countersink side. I did not run a `--section` or a `panda probe`. A section at x=0 would have shown the countersink side. A strap reference part would have shown the lip fit.
+No. I rendered only the right view, which is a plain silhouette. It shows neither the screw holes nor the countersink side. I did not run a `--section` or a `ploceus probe`. A section at x=0 would have shown the countersink side. A strap reference part would have shown the lip fit.
 
 **3. Confusing or missing**
 - The digest says `hole d4.5 (M4 countersunk, d9.4) … y -4..4`. It does not say which face the countersink opens on.

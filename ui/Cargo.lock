@@ -3629,93 +3629,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "panda-browser"
-version = "0.1.0"
-dependencies = [
- "adblock",
- "cef",
- "memmap2",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "panda-eval"
-version = "0.1.0"
-dependencies = [
- "panda-geom",
- "panda-kernel",
- "panda-lang",
- "panda-render",
- "panda-sim",
- "spade",
-]
-
-[[package]]
-name = "panda-geom"
-version = "0.1.0"
-
-[[package]]
-name = "panda-kernel"
-version = "0.1.0"
-dependencies = [
- "miniz_oxide 0.8.9",
- "panda-geom",
- "spade",
-]
-
-[[package]]
-name = "panda-lang"
-version = "0.1.0"
-
-[[package]]
-name = "panda-render"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "pollster",
- "wgpu",
-]
-
-[[package]]
-name = "panda-sim"
-version = "0.1.0"
-dependencies = [
- "panda-geom",
-]
-
-[[package]]
-name = "panda-ui"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "bzip2",
- "earcut",
- "eframe",
- "egui",
- "egui-wgpu",
- "gix",
- "glam",
- "image",
- "libc",
- "memmap2",
- "panda-eval",
- "panda-geom",
- "panda-kernel",
- "panda-lang",
- "panda-render",
- "resvg",
- "serde",
- "serde_json",
- "sha1_smol",
- "tar",
- "ureq",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3893,6 +3806,93 @@ name = "plain"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
+
+[[package]]
+name = "ploceus-browser"
+version = "0.1.0"
+dependencies = [
+ "adblock",
+ "cef",
+ "memmap2",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ploceus-eval"
+version = "0.1.0"
+dependencies = [
+ "ploceus-geom",
+ "ploceus-kernel",
+ "ploceus-lang",
+ "ploceus-render",
+ "ploceus-sim",
+ "spade",
+]
+
+[[package]]
+name = "ploceus-geom"
+version = "0.1.0"
+
+[[package]]
+name = "ploceus-kernel"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "ploceus-geom",
+ "spade",
+]
+
+[[package]]
+name = "ploceus-lang"
+version = "0.1.0"
+
+[[package]]
+name = "ploceus-render"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "pollster",
+ "wgpu",
+]
+
+[[package]]
+name = "ploceus-sim"
+version = "0.1.0"
+dependencies = [
+ "ploceus-geom",
+]
+
+[[package]]
+name = "ploceus-ui"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "bzip2",
+ "earcut",
+ "eframe",
+ "egui",
+ "egui-wgpu",
+ "gix",
+ "glam",
+ "image",
+ "libc",
+ "memmap2",
+ "ploceus-eval",
+ "ploceus-geom",
+ "ploceus-kernel",
+ "ploceus-lang",
+ "ploceus-render",
+ "resvg",
+ "serde",
+ "serde_json",
+ "sha1_smol",
+ "tar",
+ "ureq",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "png"

@@ -1,6 +1,0 @@
-design phone "phone (from drawer_cabinet)"
-use "../params.panda"
-
-part phone reference {
-  ph = rounded_box(78, 160, h: 8, r: 8) at {x: 0, y: front_y + 10 + 80, z: H - 2.5}
-}

@@ -104,7 +104,7 @@ pub struct App {
     /// The last pick from a `MenuFor::Custom` menu: (key, item index).
     pub picked: Option<(String, usize)>,
     thumb_targets: Vec<(data::ModelKind, crate::viewer::Target)>,
-    /// Designs opened from `.panda` files, by project id.
+    /// Designs opened from `.weave` files, by project id.
     pub docs: std::collections::HashMap<u32, crate::real::Doc>,
     /// The "Open file" prompt (a path typed in; there is no native dialog yet).
     pub open_prompt: Option<String>,
@@ -114,17 +114,17 @@ pub struct App {
     pub vt: Option<Vt>,
     /// The page shown last frame (None: Drive), to replay mount animations.
     shown: Option<Option<u32>>,
-    /// `PANDA_ACT=a,b`: actions run once the screenshot window has settled.
+    /// `PLOCEUS_ACT=a,b`: actions run once the screenshot window has settled.
     acts: Vec<String>,
     started: f64,
-    /// `PANDA_INPUT`: scripted pointer events, see `raw_input_hook`.
+    /// `PLOCEUS_INPUT`: scripted pointer events, see `raw_input_hook`.
     input: Vec<(f64, egui::Event)>,
     pointer: egui::Pos2,
     /// Trackpad scrolls keep gliding after the fingers lift.
     momentum: crate::momentum::Momentum,
 }
 
-/// `PANDA_SHOT=out.png PANDA_SCENE=drive` renders a scene, saves a screenshot and quits.
+/// `PLOCEUS_SHOT=out.png PLOCEUS_SCENE=drive` renders a scene, saves a screenshot and quits.
 struct Shot {
     path: String,
     requested: bool,
@@ -142,7 +142,7 @@ impl App {
         crate::browser_engine::engine().set_context(ctx);
         let mut app = Self {
             mode: ThemeMode::Light,
-            // Designs come from `.panda` files only (Home's Open/New design, the recent list, the command line).
+            // Designs come from `.weave` files only (Home's Open/New design, the recent list, the command line).
             projects: vec![],
             tabs: vec![],
             active: None,
@@ -161,47 +161,47 @@ impl App {
             thumb_targets: vec![],
             docs: Default::default(),
             open_prompt: None,
-            shot: std::env::var("PANDA_SHOT").ok().map(|path| Shot { path, requested: false, done: Default::default() }),
+            shot: std::env::var("PLOCEUS_SHOT").ok().map(|path| Shot { path, requested: false, done: Default::default() }),
             frame: 0,
             vt_pending: None,
             vt: None,
             shown: None,
-            acts: std::env::var("PANDA_ACT").map(|a| a.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default(),
+            acts: std::env::var("PLOCEUS_ACT").map(|a| a.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default(),
             started: ctx.input(|i| i.time),
             input: parse_input(),
             pointer: egui::Pos2::ZERO,
             momentum: Default::default(),
         };
-        if let Ok(t) = std::env::var("PANDA_THEME") {
+        if let Ok(t) = std::env::var("PLOCEUS_THEME") {
             app.mode = if t == "dark" { ThemeMode::Dark } else { ThemeMode::Light };
         }
-        // `panda-build design.panda` opens the file; a folder adds its `.panda`
-        // files to Drive. `PANDA_OPEN` does the same (comma separated).
+        // `ploceus-build design.weave` opens the file; a folder adds its `.weave`
+        // files to Drive. `PLOCEUS_OPEN` does the same (comma separated).
         let mut paths: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
-        if let Ok(v) = std::env::var("PANDA_OPEN") {
+        if let Ok(v) = std::env::var("PLOCEUS_OPEN") {
             paths.extend(v.split(',').filter(|s| !s.trim().is_empty()).map(|s| std::path::PathBuf::from(s.trim())));
         }
         for path in paths {
             if path.is_dir() {
                 let mut files: Vec<_> = std::fs::read_dir(&path)
-                    .map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|e| e == "panda")).collect())
+                    .map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|e| e == "weave")).collect())
                     .unwrap_or_default();
                 files.sort();
                 for f in files.iter().rev() {
                     let _ = app.open_file(f, false);
                 }
             } else if let Err(e) = app.open_file(&path, true) {
-                eprintln!("panda-build: {e}");
+                eprintln!("ploceus-build: {e}");
                 app.notify(e);
             }
         }
         // Scenes run on the designs opened above (the first is design 1).
-        if let Ok(scene) = std::env::var("PANDA_SCENE") {
+        if let Ok(scene) = std::env::var("PLOCEUS_SCENE") {
             app.scene(ctx, &scene);
         }
         // The tour shows on first launch (`localStorage.tutorialSeen`), never in
-        // screenshot runs; `PANDA_TOUR=1` forces it.
-        let forced = std::env::var("PANDA_TOUR").is_ok_and(|v| v == "1");
+        // screenshot runs; `PLOCEUS_TOUR=1` forces it.
+        let forced = std::env::var("PLOCEUS_TOUR").is_ok_and(|v| v == "1");
         if forced || (app.shot.is_none() && app.tutorial.is_none() && !tutorial_seen()) {
             app.tutorial = Some(Default::default());
         }
@@ -220,7 +220,7 @@ impl App {
             }
             s if s.starts_with("editor") || s.starts_with("panel") || s.starts_with("model") || s.starts_with("menu") => {
                 // editor[-gearbox][-<side>] / panel-<tab> / model-<mode> / menu-<name>
-                // Designs 1, 2 and 3 are the first three opened (PANDA_OPEN); missing ones stay closed.
+                // Designs 1, 2 and 3 are the first three opened (PLOCEUS_OPEN); missing ones stay closed.
                 let gear = s.contains("gearbox");
                 let ids: &[u32] = if s.contains("enclosure") { &[1, 2, 3] } else if gear { &[1, 2] } else { &[1] };
                 for &id in ids {
@@ -242,7 +242,7 @@ impl App {
                     e.tab = "history";
                     let cmp = if s.ends_with("current") { 1 } else if s.ends_with("overlay") { 2 } else { 0 };
                     let id = if gear { 2 } else { 1 };
-                    let i = std::env::var("PANDA_PREVIEW_INDEX").ok().and_then(|v| v.parse().ok()).unwrap_or(if gear { 4 } else { 1 });
+                    let i = std::env::var("PLOCEUS_PREVIEW_INDEX").ok().and_then(|v| v.parse().ok()).unwrap_or(if gear { 4 } else { 1 });
                     crate::history::preview(self, id, i, cmp);
                 }
                 // editor-history-origin: the origin's address form, half typed.
@@ -307,7 +307,7 @@ impl App {
         self.active = Some(id);
     }
 
-    /// Add a `.panda` file as a design (its first build starts at once) and,
+    /// Add a `.weave` file as a design (its first build starts at once) and,
     /// with `show`, open it in the editor. A file already open is reused.
     pub fn open_file(&mut self, path: &std::path::Path, show: bool) -> Result<u32, String> {
         let path = std::fs::canonicalize(path).map_err(|e| format!("Can't open {}: {e}", path.display()))?;
@@ -372,7 +372,7 @@ impl App {
     }
 
     /// Save what an agent turn changed as a version: the prompt as its subject,
-    /// Panda's answer as its body, the model in a trailer. Nothing changed, no version.
+    /// Ploceus's answer as its body, the model in a trailer. Nothing changed, no version.
     fn save_turn(&mut self, turn: crate::chat::TurnDone) {
         let Some(folder) = self.projects.iter().find(|p| p.id == turn.design).and_then(|p| p.file.as_ref()).and_then(|f| f.parent()).map(|f| f.to_path_buf()) else { return };
         if crate::vcs::status(&folder) != crate::vcs::Repo::Own {
@@ -742,7 +742,7 @@ impl App {
         self.vt.as_mut().unwrap().hero_new = None;
     }
 
-    /// The "Open file" prompt: type a path to a `.panda` file (or a folder of them).
+    /// The "Open file" prompt: type a path to a `.weave` file (or a folder of them).
     fn open_prompt_ui(&mut self, ctx: &Context) {
         let Some(mut path) = self.open_prompt.take() else { return };
         let t = theme(ctx);
@@ -766,9 +766,9 @@ impl App {
                 .show(ui, |ui| {
                     ui.set_width(520.0);
                     ui.spacing_mut().item_spacing = vec2(8.0, 10.0);
-                    ui.label(egui::RichText::new("Open a .panda file").font(sans(16.0, 650)).color(t.text));
+                    ui.label(egui::RichText::new("Open a .weave file").font(sans(16.0, 650)).color(t.text));
                     ui.label(egui::RichText::new("A path to a design file, or a folder to add every design in it.").font(sans(12.5, 400)).color(t.muted));
-                    let edit = ui.add(egui::TextEdit::singleline(&mut path).font(crate::theme::mono(13.0, 400)).hint_text("examples/sensor_box.panda").desired_width(f32::INFINITY).margin(vec2(10.0, 8.0)));
+                    let edit = ui.add(egui::TextEdit::singleline(&mut path).font(crate::theme::mono(13.0, 400)).hint_text("examples/sensor_box.weave").desired_width(f32::INFINITY).margin(vec2(10.0, 8.0)));
                     if !edit.has_focus() && !edit.lost_focus() {
                         edit.request_focus();
                     }
@@ -799,7 +799,7 @@ impl App {
                 let mut n = 0;
                 if let Ok(d) = std::fs::read_dir(&p) {
                     for e in d.flatten() {
-                        if e.path().extension().is_some_and(|x| x == "panda") && self.open_file(&e.path(), false).is_ok() {
+                        if e.path().extension().is_some_and(|x| x == "weave") && self.open_file(&e.path(), false).is_ok() {
                             n += 1;
                         }
                     }
@@ -826,7 +826,7 @@ impl App {
         }
     }
 
-    /// `PANDA_ACT` actions, for screenshots of motion (with `PANDA_FREEZE`).
+    /// `PLOCEUS_ACT` actions, for screenshots of motion (with `PLOCEUS_FREEZE`).
     fn act(&mut self, ctx: &Context, a: &str) {
         let (name, arg) = a.split_once(':').unwrap_or((a, ""));
         let num = arg.parse::<u32>().unwrap_or(1);
@@ -882,7 +882,7 @@ impl App {
     }
 }
 
-/// Where the first-run flag lives: `<config dir>/panda-build/tutorial-seen`.
+/// Where the first-run flag lives: `<config dir>/ploceus-build/tutorial-seen`.
 /// The window's soft shadow, in the margin around the page (see `raw_input_hook`).
 fn window_shadow(ctx: &Context) {
     let (window, page) = widgets::window_frame(ctx);
@@ -910,7 +910,7 @@ fn window_shadow(ctx: &Context) {
     p.rect_stroke(page, widgets::cr(r), egui::Stroke::new(1.0, Color32::from_black_alpha((30.0 * k) as u8)), egui::StrokeKind::Outside);
 }
 
-/// Panda's settings folder (`~/.config/panda-build` and the like).
+/// Ploceus's settings folder (`~/.config/ploceus-build` and the like).
 pub fn config_dir() -> Option<std::path::PathBuf> {
     tutorial_flag().and_then(|p| p.parent().map(std::path::Path::to_path_buf))
 }
@@ -924,7 +924,7 @@ fn tutorial_flag() -> Option<std::path::PathBuf> {
     } else {
         env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))
     }?;
-    Some(dir.join("panda-build").join("tutorial-seen"))
+    Some(dir.join("ploceus-build").join("tutorial-seen"))
 }
 
 fn tutorial_seen() -> bool {
@@ -975,12 +975,12 @@ fn apply_visuals(ctx: &Context, t: &Theme) {
     ctx.set_visuals(v);
 }
 
-/// `PANDA_INPUT="ms:move:x:y,ms:down,ms:up,ms:wheel:dy,ms:text:abc,ms:key:Enter"`: input at
+/// `PLOCEUS_INPUT="ms:move:x:y,ms:down,ms:up,ms:wheel:dy,ms:text:abc,ms:key:Enter"`: input at
 /// milliseconds after launch, in points. For testing hover, drag and their motion
-/// without a real mouse; `PANDA_FRAMELOG=1` prints each frame's time and
-/// `PANDA_EXIT_MS` closes the window.
+/// without a real mouse; `PLOCEUS_FRAMELOG=1` prints each frame's time and
+/// `PLOCEUS_EXIT_MS` closes the window.
 fn parse_input() -> Vec<(f64, egui::Event)> {
-    let Ok(s) = std::env::var("PANDA_INPUT") else { return vec![] };
+    let Ok(s) = std::env::var("PLOCEUS_INPUT") else { return vec![] };
     let mut pos = egui::Pos2::ZERO;
     s.split(',')
         .filter_map(|e| {
@@ -1011,10 +1011,10 @@ fn parse_input() -> Vec<(f64, egui::Event)> {
 
 impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        if std::env::var_os("PANDA_FRAMELOG").is_some() {
+        if std::env::var_os("PLOCEUS_FRAMELOG").is_some() {
             println!("frame {:.3} {:?}", raw.time.unwrap_or(0.0), raw.screen_rect.map(|r| r.size()));
         }
-        if let Some(ms) = std::env::var("PANDA_EXIT_MS").ok().and_then(|v| v.parse::<f64>().ok())
+        if let Some(ms) = std::env::var("PLOCEUS_EXIT_MS").ok().and_then(|v| v.parse::<f64>().ok())
             && raw.time.unwrap_or(0.0) * 1000.0 > ms
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1030,11 +1030,11 @@ impl eframe::App for App {
         self.momentum.process(ctx, raw);
         // Linux, undecorated: the page sits inset in a transparent window, so we
         // can draw its rounded corners and shadow ourselves (not in screenshot runs,
-        // unless `PANDA_SHOT_FRAME=1`).
+        // unless `PLOCEUS_SHOT_FRAME=1`).
         if let Some(window) = raw.screen_rect {
             let vp = raw.viewports.get(&raw.viewport_id);
             let full = vp.is_some_and(|v| v.maximized.unwrap_or(false) || v.fullscreen.unwrap_or(false));
-            let page = if cfg!(target_os = "linux") && (self.shot.is_none() || std::env::var_os("PANDA_SHOT_FRAME").is_some()) && !full { widgets::window_page(window) } else { window };
+            let page = if cfg!(target_os = "linux") && (self.shot.is_none() || std::env::var_os("PLOCEUS_SHOT_FRAME").is_some()) && !full { widgets::window_page(window) } else { window };
             raw.screen_rect = Some(page);
             widgets::set_window_frame(ctx, window, page);
         }
@@ -1049,8 +1049,8 @@ impl eframe::App for App {
         let ctx = &root.ctx().clone();
         let root_layer = root.layer_id();
         self.frame += 1;
-        // `PANDA_BENCH=1`: report on stdout once the first frame has been presented.
-        if self.frame == 2 && std::env::var_os("PANDA_BENCH").is_some() {
+        // `PLOCEUS_BENCH=1`: report on stdout once the first frame has been presented.
+        if self.frame == 2 && std::env::var_os("PLOCEUS_BENCH").is_some() {
             use std::io::Write;
             let mut out = std::io::stdout();
             let _ = writeln!(out, "first-frame");
@@ -1211,11 +1211,11 @@ impl eframe::App for App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(1560.0, 980.0)));
             }
             // Mount animations (up to ~0.9s for Drive's staggered rise) finish first.
-            // `PANDA_SHOT_DELAY=s` waits longer (a page loading in the Browser tab),
-            // `PANDA_SHOT_MS` holds the shot (for scripted input), and it waits for
-            // any `.panda` build still running.
-            let wait = std::env::var("PANDA_SHOT_DELAY").ok().and_then(|v| v.parse().ok()).unwrap_or(1.4);
-            let hold = std::env::var("PANDA_SHOT_MS").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) / 1000.0;
+            // `PLOCEUS_SHOT_DELAY=s` waits longer (a page loading in the Browser tab),
+            // `PLOCEUS_SHOT_MS` holds the shot (for scripted input), and it waits for
+            // any `.weave` build still running.
+            let wait = std::env::var("PLOCEUS_SHOT_DELAY").ok().and_then(|v| v.parse().ok()).unwrap_or(1.4);
+            let hold = std::env::var("PLOCEUS_SHOT_MS").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) / 1000.0;
             let elapsed = ctx.input(|i| i.time) - self.started;
             let settled = (elapsed > wait || (widgets::freeze().is_some() && wait <= 1.4)) && elapsed >= hold;
             let building = self.docs.values().any(|d| d.building().is_some() || d.latest.is_none());
@@ -1239,7 +1239,7 @@ impl eframe::App for App {
         }
         // Scripted input and the timed exit wake the app even when nothing animates.
         let now = ctx.input(|i| i.time);
-        let exit = std::env::var("PANDA_EXIT_MS").ok().and_then(|v| v.parse::<f64>().ok()).map(|ms| ms / 1000.0);
+        let exit = std::env::var("PLOCEUS_EXIT_MS").ok().and_then(|v| v.parse::<f64>().ok()).map(|ms| ms / 1000.0);
         if let Some(next) = self.input.first().map(|(t, _)| *t).into_iter().chain(exit).reduce(f64::min) {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64((next - now).max(0.0)));
         }
@@ -1247,11 +1247,11 @@ impl eframe::App for App {
     }
 }
 
-/// Where a design's chats are kept: beside its file, `.panda/<file>.chats.json`
+/// Where a design's chats are kept: beside its file, `.ploceus/<file>.chats.json`
 /// (they travel with the folder).
 pub fn chats_path(file: &std::path::Path) -> std::path::PathBuf {
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    file.parent().unwrap_or(std::path::Path::new(".")).join(".panda").join(format!("{name}.chats.json"))
+    file.parent().unwrap_or(std::path::Path::new(".")).join(".ploceus").join(format!("{name}.chats.json"))
 }
 
 fn save_chats(file: &std::path::Path, chats: &serde_json::Value) {
@@ -1265,6 +1265,6 @@ fn save_chats(file: &std::path::Path, chats: &serde_json::Value) {
         .and_then(|_| std::fs::write(&tmp, serde_json::to_string_pretty(chats).unwrap_or_default()))
         .and_then(|_| std::fs::rename(&tmp, &path));
     if let Err(e) = r {
-        eprintln!("panda-build: can't save the chats to {}: {e}", path.display());
+        eprintln!("ploceus-build: can't save the chats to {}: {e}", path.display());
     }
 }

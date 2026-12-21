@@ -94,7 +94,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     st.shown = Some(project.id);
     st.last_pass = pass;
-    // Debug pokes (PANDA_ANIM_POKE): flip the switch, grow X, then focus the Y field.
+    // Debug pokes (PLOCEUS_ANIM_POKE): flip the switch, grow X, then focus the Y field.
     if motion::poke_once(ui) {
         app.editor.edges = !app.editor.edges;
         if let Some(pr) = app.projects.iter_mut().find(|p| p.id == project.id) {
@@ -339,7 +339,7 @@ fn body(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, pane: Re
     if !app.docs.contains_key(&project.id) {
         let text = match &project.file {
             Some(f) => f.display().to_string(),
-            None => "No file yet. The design gets its design.panda when Panda first builds it.".into(),
+            None => "No file yet. The design gets its design.weave when Ploceus first builds it.".into(),
         };
         let g = sub(ui, t, &text, w);
         let gh = g.size().y;

@@ -22,7 +22,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I saved the plate as `design.panda`, and it builds with 0 errors and 0 warnings.\n\n- **Plate:** 60 x 40 x 4 mm, PETG, with a volume of 9,454.7 mm\u00b3 after the holes.\n- **Holes:** four M3 clearance holes, each 3.4 mm in diameter and cut through the plate. They are centred 5 mm in from both edges, so they sit on a 50 x 30 mm rectangle.\n\nThe length, width, thickness and hole inset are `param`s, so you can change them in the file.",
+  "reply": "I saved the plate as `design.weave`, and it builds with 0 errors and 0 warnings.\n\n- **Plate:** 60 x 40 x 4 mm, PETG, with a volume of 9,454.7 mm\u00b3 after the holes.\n- **Holes:** four M3 clearance holes, each 3.4 mm in diameter and cut through the plate. They are centred 5 mm in from both edges, so they sit on a 50 x 30 mm rectangle.\n\nThe length, width, thickness and hole inset are `param`s, so you can change them in the file.",
   "grade": {
    "file": true,
    "errors": 0,

@@ -195,34 +195,34 @@ class Parsing(unittest.TestCase):
         self.assertTrue(check.reads_clock(f, "t::plain", "took 81 ms"))
         # Simulations against the build's time budget count as wall-clock.
         g = d / "fea.rs"
-        g.write_text("fn one() { panda_eval::sim::fea::test_turn(1.0); }\n#[test]\nfn agrees() {\n    assert_eq!(1, 2);\n}\n")
+        g.write_text("fn one() { ploceus_eval::sim::fea::test_turn(1.0); }\n#[test]\nfn agrees() {\n    assert_eq!(1, 2);\n}\n")
         self.assertTrue(check.reads_clock(g, "fea::agrees", "9.62 vs 33.5"))
         shutil.rmtree(d)
 
     def test_rerun_commands(self):
-        exe = {"package": "panda-kernel", "kind": "test", "target": "integration"}
-        self.assertEqual(check.rerun_cmd("iter", exe, "fuzz::a"), "cargo test --profile iter -p panda-kernel --test integration -- --exact fuzz::a")
-        self.assertEqual(check.rerun_cmd("release", dict(exe, kind="lib"), "x::y"), "cargo test --release -p panda-kernel --lib -- --exact x::y")
+        exe = {"package": "ploceus-kernel", "kind": "test", "target": "integration"}
+        self.assertEqual(check.rerun_cmd("iter", exe, "fuzz::a"), "cargo test --profile iter -p ploceus-kernel --test integration -- --exact fuzz::a")
+        self.assertEqual(check.rerun_cmd("release", dict(exe, kind="lib"), "x::y"), "cargo test --release -p ploceus-kernel --lib -- --exact x::y")
 
     def test_changed_files_map_to_crates_and_their_dependents(self):
         meta = {"packages": [
-            {"name": "panda-geom", "manifest_path": str(ROOT / "crates/panda-geom/Cargo.toml"), "dependencies": []},
-            {"name": "panda-kernel", "manifest_path": str(ROOT / "crates/panda-kernel/Cargo.toml"), "dependencies": [{"name": "panda-geom", "kind": None}]},
-            {"name": "panda-eval", "manifest_path": str(ROOT / "crates/panda-eval/Cargo.toml"), "dependencies": [{"name": "panda-kernel", "kind": None}]},
-            {"name": "panda-cli", "manifest_path": str(ROOT / "crates/panda-cli/Cargo.toml"), "dependencies": [{"name": "panda-eval", "kind": None}, {"name": "panda-kernel-testmods", "kind": "dev"}]},
-            {"name": "panda-kernel-testmods", "manifest_path": str(ROOT / "crates/panda-kernel/tests/harness/Cargo.toml"), "dependencies": []},
+            {"name": "ploceus-geom", "manifest_path": str(ROOT / "crates/ploceus-geom/Cargo.toml"), "dependencies": []},
+            {"name": "ploceus-kernel", "manifest_path": str(ROOT / "crates/ploceus-kernel/Cargo.toml"), "dependencies": [{"name": "ploceus-geom", "kind": None}]},
+            {"name": "ploceus-eval", "manifest_path": str(ROOT / "crates/ploceus-eval/Cargo.toml"), "dependencies": [{"name": "ploceus-kernel", "kind": None}]},
+            {"name": "ploceus-cli", "manifest_path": str(ROOT / "crates/ploceus-cli/Cargo.toml"), "dependencies": [{"name": "ploceus-eval", "kind": None}, {"name": "ploceus-kernel-testmods", "kind": "dev"}]},
+            {"name": "ploceus-kernel-testmods", "manifest_path": str(ROOT / "crates/ploceus-kernel/tests/harness/Cargo.toml"), "dependencies": []},
         ]}
-        self.assertEqual(check.crates_for(["crates/panda-kernel/src/boolean.rs", "docs/agent-dev.md"], meta), {"panda-kernel"})
-        self.assertEqual(check.crates_for(["crates/panda-kernel/tests/fuzz.rs"], meta), {"panda-kernel"})
+        self.assertEqual(check.crates_for(["crates/ploceus-kernel/src/boolean.rs", "docs/agent-dev.md"], meta), {"ploceus-kernel"})
+        self.assertEqual(check.crates_for(["crates/ploceus-kernel/tests/fuzz.rs"], meta), {"ploceus-kernel"})
         self.assertEqual(check.crates_for(["docs/agent-dev.md", "PLAN.md"], meta), set())
-        # panda-cli's dev_tools test runs the scripts' own tests.
-        self.assertEqual(check.crates_for(["scripts/check"], meta), {"panda-cli"})
-        self.assertEqual(check.crates_for(["examples/hook.panda"], meta), {"panda-eval", "panda-cli"})
-        # panda-eval's tests read the agent kit, fixtures and runs.
-        self.assertEqual(check.crates_for(["agent-eval/kit/skills/x/SKILL.md"], meta), {"panda-eval", "panda-cli"})
-        self.assertEqual(check.crates_for(["Cargo.lock"], meta), {"panda-geom", "panda-kernel", "panda-eval", "panda-cli"})
-        self.assertEqual(check.dependents(meta, {"panda-kernel"}), {"panda-kernel", "panda-eval", "panda-cli"})
-        self.assertEqual(check.dependents(meta, {"panda-cli"}), {"panda-cli"})
+        # ploceus-cli's dev_tools test runs the scripts' own tests.
+        self.assertEqual(check.crates_for(["scripts/check"], meta), {"ploceus-cli"})
+        self.assertEqual(check.crates_for(["examples/hook.weave"], meta), {"ploceus-eval", "ploceus-cli"})
+        # ploceus-eval's tests read the agent kit, fixtures and runs.
+        self.assertEqual(check.crates_for(["agent-eval/kit/skills/x/SKILL.md"], meta), {"ploceus-eval", "ploceus-cli"})
+        self.assertEqual(check.crates_for(["Cargo.lock"], meta), {"ploceus-geom", "ploceus-kernel", "ploceus-eval", "ploceus-cli"})
+        self.assertEqual(check.dependents(meta, {"ploceus-kernel"}), {"ploceus-kernel", "ploceus-eval", "ploceus-cli"})
+        self.assertEqual(check.dependents(meta, {"ploceus-cli"}), {"ploceus-cli"})
 
 
 class OneBinaryPerCrate(unittest.TestCase):
@@ -467,7 +467,7 @@ class WarmWorktree(unittest.TestCase):
             (p / "deps" / "libserde-0123456789abcdef.rlib").write_bytes(b"x" * 100_000)
             (p / ".cargo-build-lock").touch()
             # The main checkout's finished outputs (its own code: never to be run from here).
-            (p / "panda").write_bytes(b"main's binary")
+            (p / "ploceus").write_bytes(b"main's binary")
             (p / "examples").mkdir()
             (p / "examples" / "fuzz_nightly").write_bytes(b"main's example")
         self.wt = self.d / "wt"
@@ -502,7 +502,7 @@ class WarmWorktree(unittest.TestCase):
         self.assertFalse((it / "build" / "demo-lib").exists())
         self.assertTrue((it / "build" / "libc" / "0123456789abcdef" / "fingerprint").is_dir())
         self.assertFalse((it / ".cargo-build-lock").exists())
-        self.assertFalse((it / "panda").exists(), "the main checkout's binary would run in place of this worktree's")
+        self.assertFalse((it / "ploceus").exists(), "the main checkout's binary would run in place of this worktree's")
         self.assertFalse((it / "examples").exists())
         # The main checkout's build is untouched.
         self.assertTrue((self.main / "iter" / ".fingerprint" / "demo-lib-0123456789abcdef").is_dir())

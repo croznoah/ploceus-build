@@ -26,12 +26,12 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0514] organizer.soft: `ledge` has no face `side(-y)`
-  --> design.panda:26:17
+  --> design.weave:26:17
    |  soft = fillet [body.edges(along: z), edges(body.top, body), edges(body.bottom, body), ledge.edges(along: z), edges(ledge.side(+z), ledge), edges(ledge.side(-y), ledge)] 1.5
    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: did you mean `ledge.top` (tried: it builds)? (it faces -y)
 warning[W0549] phone: `phone` is held by `organizer` and is a phone that charges through a socket, but no `port` is modelled on it: whether a plug fits, whether `organizer` or the table is in its way and whether its cable gets out are untested, so do not claim it charges in place
-  --> design.panda:30:6
+  --> design.weave:30:6
    |  part phone reference {
    |       ^^^^^
    = fix: make it the library device, which carries its socket, as `phone`'s first line: `body = std.phone(w: 78, h: 101.3, t: 10)` (tried: it builds, but then W0546 on organizer.phone_slot warns, so adapt it) (then `on`/`at`/`tilt` as before; `port_x:` if the socket is off-centre); or cut its socket where it really is, `usb = cut port(8.34, 2.56) on <its face>`. The build then checks the plug and its cable every time

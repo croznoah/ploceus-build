@@ -18,7 +18,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] tray.rim: the result would have zero thickness along an edge near (96.950, -56.950, 40.000)
-  --> design.panda:14:3
+  --> design.weave:14:3
    |  rim     = fillet body.top.edges 1
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `rim     = fillet body.top.edges 0.75` (tried: it builds): the largest of 0.75, 0.5, 0.3 that does. Or: there, `body` and `walls` are less than 2 mm apart (twice the fillet), so the fillet has no room: use a fillet under half that gap, leave out the edges along `walls` (`edges(face, feature)` picks edges between two features), or fillet before `walls` is made

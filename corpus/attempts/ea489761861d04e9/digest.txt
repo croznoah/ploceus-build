@@ -27,22 +27,22 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0538] organizer.phone_slot: `toward` points straight out of the face it is placed on (that face faces -y), so it gives no way to lean
-  --> design.panda:59:35
+  --> design.weave:59:35
    |  tilt lean toward -y
    |                   ^^
    = fix: pick a direction along the face, square to -y; note that a feature's `top` is its far end, the way it grew, which need not be up
 warning[W0512] organizer.phone_slot: `at` puts this point -12 mm off the face it is placed on (it faces -y); the feature starts on the face instead
-  --> design.panda:58:71
+  --> design.weave:58:71
    |  phone_slot = cut box(slot_len, slot_w, h: slot_dep) on ledge.top at {x: 0, y: slot_y}
    |                                                                      ^^^^^^^^^^^^^^^^^
    = fix: on a face, give only the coordinates across it (on a top face: x and y); to start away from a face, leave out `on` and give x, y and z
 warning[W0520] parts `organizer` and `phone` overlap: 8886.676 mm³ of both, within x -38..38, y -58.268..-46.256, z 5.81..20
-  --> design.panda:63:6
+  --> design.weave:63:6
    |  part phone reference {
    |       ^^^^^
    = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
 warning[W0549] phone: `phone` is held by `organizer` and is a phone that charges through a socket, but no `port` is modelled on it: whether a plug fits, whether `organizer` or the table is in its way and whether its cable gets out are untested, so do not claim it charges in place
-  --> design.panda:63:6
+  --> design.weave:63:6
    |  part phone reference {
    |       ^^^^^
    = fix: make it the library device, which carries its socket, as `phone`'s first line: `body = std.phone(w: 76, h: 161.1, t: 8.6)` (tried: as written it does not build here, so adapt it) (then `on`/`at`/`tilt` as before; `port_x:` if the socket is off-centre); or cut its socket where it really is, `usb = cut port(8.34, 2.56) on <its face>`. The build then checks the plug and its cable every time

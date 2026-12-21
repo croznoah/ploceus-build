@@ -1,0 +1,11 @@
+# The module list for ploceus-kernel's one integration test binary (docs/agent-dev.md).
+[package]
+name = "ploceus-kernel-testmods"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+build = "../../../../tools/testmods/build.rs"
+
+[lib]
+path = "../../../../tools/testmods/lib.rs"

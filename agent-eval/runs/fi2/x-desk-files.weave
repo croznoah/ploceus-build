@@ -1,0 +1,12 @@
+design desk_organizer "Modular desk organizer: tray + pen cup, card holder, phone stand"
+use "params.weave"
+
+// Needs: 200x100 tray, 8 identical sockets, every module has the same plug
+// (d = socket_d - 2*fit, shorter than the socket depth), one file per module.
+
+include "parts/tray.weave"
+include "parts/pen_cup.weave" at {x: -67.5, y: -25}
+include "parts/card_holder.weave" at {x: 22.5, y: -25}
+include "parts/phone_stand.weave" at {x: 22.5, y: 25}
+
+check no_overlap(tray, pen_cup, card_holder, phone_stand)

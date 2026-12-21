@@ -1,9 +1,0 @@
-design drawer1 "drawer1 (from desk_drawers)"
-use "../params.panda"
-
-part drawer1 material PLA {
-  tray   = box(x: dr_w, y: dr_d, z: dr1_h) at {x: 0, y: -D/2 + dr_d/2, z: z1 + c}
-  cavity = cut pocket(inset: 2, depth: dr1_h - 2, r: 3) on tray.top
-  pull   = add sweep(rect(12, 10, r: 4), along: path([0, 0, 0], [0, 0, pull_out], [70, 0, pull_out], [70, 0, 0], r: 9)) on tray.side(-y) at {x: -35}
-  soft   = fillet outside 1
-}

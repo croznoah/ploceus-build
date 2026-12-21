@@ -22,12 +22,12 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0538] organizer.phone: `toward` points straight out of the face it is placed on (that face faces -y), so it gives no way to lean
-  --> design.panda:16:69
+  --> design.weave:16:69
    |  phone  = cut slot(100, 12, depth: 28) on ledge.top tilt 15 toward -y
    |                                                                    ^^
    = fix: pick a direction along the face, square to -y; note that a feature's `top` is its far end, the way it grew, which need not be up
 warning[W0546] organizer.middle: `organizer.middle` (68 x 34 x 85 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:12:3
+  --> design.weave:12:3
    |  middle = cut slot(2*bore, bore, depth: h - 5) on body.top
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.middle) >= 68` (tried: it builds), `check depth(organizer.middle) >= 34` (tried: it builds), `check volume(organizer.middle) >= 175.4 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

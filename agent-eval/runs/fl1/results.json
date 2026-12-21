@@ -14,11 +14,11 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-edges"
+   "ploceus-shapes",
+   "ploceus-edges"
   ],
   "builds": 1,
   "build_errors": [
@@ -28,7 +28,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the lamp base in `design.panda`. It builds with no errors or warnings, and the cut view shows the cord hole running straight through.\n\n- **Shape:** a cone 90 mm across at the bottom, 40 mm across at the top, and 60 mm tall.\n- **Cord hole:** 10 mm, down the middle from top to bottom.\n- **Rims:** the top and bottom rims are each rounded with a 4 mm fillet, which is my choice. The rounding trims the bottom to about 86 mm where it meets the table.\n- **Checks:** the height is 60 mm and the base is one solid.\n- **Changing it:** the diameters, height and hole size are `param` values in the file, so you can adjust them there.",
+  "reply": "I built the lamp base in `design.weave`. It builds with no errors or warnings, and the cut view shows the cord hole running straight through.\n\n- **Shape:** a cone 90 mm across at the bottom, 40 mm across at the top, and 60 mm tall.\n- **Cord hole:** 10 mm, down the middle from top to bottom.\n- **Rims:** the top and bottom rims are each rounded with a 4 mm fillet, which is my choice. The rounding trims the bottom to about 86 mm where it meets the table.\n- **Checks:** the height is 60 mm and the base is one solid.\n- **Changing it:** the diameters, height and hole size are `param` values in the file, so you can adjust them there.",
   "grade": {
    "file": true,
    "notes": [],
@@ -88,12 +88,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 6,
+   "mcp__ploceus__build": 6,
    "Edit": 5
   },
   "skills": [
-   "panda-freeform",
-   "panda-edges"
+   "ploceus-freeform",
+   "ploceus-edges"
   ],
   "builds": 6,
   "build_errors": [
@@ -108,7 +108,7 @@
   "probes": 0,
   "looks": 6,
   "denied": [],
-  "reply": "I couldn't get the 1 to 4 mm taper on the long top edges, so `design.panda` is back to the previous version.\n\n- **What I tried:** a 1..4 mm fillet on the long straight top edges, placed before the pocket. It built with no error, but the result was a thin sliver of material. The long sides lean steeply, and the build reported the taper's ends as only 0.01\u20130.02 mm wide. The rest of the top outline was also left uneven. I removed it rather than leave that geometry in.\n- **Current state:** a uniform 1 mm round on every outside edge the kernel can handle. 16 edges stay sharp, as before. They are the 8 along the bottom and the 8 along the top of the long front and back sides.\n- **Why:** the kernel can't yet round edges on a loft whose side leans away from the edge, so a varying-radius round there fails.\n- **Options:**\n  - Make the long sides vertical or nearly so, for example with a drafted rounded box instead of a loft. The taper would then build, but the dish would no longer be lofted.\n  - Put the 1 to 4 mm taper on the pocket rim instead, which is a straight-walled edge.\n\nTell me which you'd like.",
+  "reply": "I couldn't get the 1 to 4 mm taper on the long top edges, so `design.weave` is back to the previous version.\n\n- **What I tried:** a 1..4 mm fillet on the long straight top edges, placed before the pocket. It built with no error, but the result was a thin sliver of material. The long sides lean steeply, and the build reported the taper's ends as only 0.01\u20130.02 mm wide. The rest of the top outline was also left uneven. I removed it rather than leave that geometry in.\n- **Current state:** a uniform 1 mm round on every outside edge the kernel can handle. 16 edges stay sharp, as before. They are the 8 along the bottom and the 8 along the top of the long front and back sides.\n- **Why:** the kernel can't yet round edges on a loft whose side leans away from the edge, so a varying-radius round there fails.\n- **Options:**\n  - Make the long sides vertical or nearly so, for example with a drafted rounded box instead of a loft. The taper would then build, but the dish would no longer be lofted.\n  - Put the 1 to 4 mm taper on the pocket rim instead, which is a straight-walled edge.\n\nTell me which you'd like.",
   "grade": {
    "file": true,
    "notes": [
@@ -203,12 +203,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 2
   },
   "skills": [
-   "panda-placement",
-   "panda-edges"
+   "ploceus-placement",
+   "ploceus-edges"
   ],
   "builds": 3,
   "build_errors": [
@@ -220,7 +220,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I added the 6 mm fillet on the inside corner and a 1 mm chamfer on the outside edges. It builds with 0 errors and 0 warnings, and the checks still pass.\n\n- **Fillet:** it is a single 6 mm round along the full 30 mm inside corner. You can see it in the right view.\n- **Chamfer:** 19 outside edges are chamfered 1 mm. The rims of the four M5 holes are left sharp.\n- **Holes:** the build reports all four holes unchanged.\n\nThe chamfer picks the outside edges automatically, so I didn't select them one by one.\n\nThe changes are in `design.panda`.",
+  "reply": "I added the 6 mm fillet on the inside corner and a 1 mm chamfer on the outside edges. It builds with 0 errors and 0 warnings, and the checks still pass.\n\n- **Fillet:** it is a single 6 mm round along the full 30 mm inside corner. You can see it in the right view.\n- **Chamfer:** 19 outside edges are chamfered 1 mm. The rims of the four M5 holes are left sharp.\n- **Holes:** the build reports all four holes unchanged.\n\nThe chamfer picks the outside edges automatically, so I didn't select them one by one.\n\nThe changes are in `design.weave`.",
   "grade": {
    "file": true,
    "notes": [],

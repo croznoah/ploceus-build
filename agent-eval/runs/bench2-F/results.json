@@ -15,10 +15,10 @@
   "cache_write": 18933,
   "tools": {
    "Skill": 1,
-   "mcp__panda__shell": 2
+   "mcp__ploceus__shell": 2
   },
   "skills": [
-   "panda-assembly"
+   "ploceus-assembly"
   ],
   "builds": 2,
   "build_errors": [],
@@ -26,7 +26,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "The salt cellar is built in `design.panda` as two parts, shown closed. It builds with no errors or warnings, and all 5 checks pass.\n\n- **Box:** 60 \u00d7 56 \u00d7 42 mm, PETG, 3.5 mm walls. The cavity is 102.6 ml, so well over the 70 ml asked for. The usable volume under the lid is smaller, but I didn't measure it; a rough sum from the cavity size puts it near 87 ml.\n- **Lid capture:** two 1.8 mm grooves in the side walls hold the lid's edges, and the wall above each groove is a ledge that keeps it from lifting. The gap to the box is 0.2 mm all round.\n- **Sliding out:** the front wall is cut down to the groove floor, so the lid slides out toward +y. I ran it through 0 to 70 mm of travel and it hits nothing.\n- **Thumb grip:** the lid extends 8 mm past the front wall, with two 2 mm ribs on the extension to push against.\n- **Lid:** 56.1 \u00d7 60.3 mm. It is a thin plate with a 3.4 mm block on top, so the top sits flush with the box rim when closed.\n- **Size:** the whole assembly is 60 \u00d7 66.4 \u00d7 42 mm, well under 105 mm in every direction.\n\nThere is no pour or shaker opening, since you didn't ask for one. The lid is the only way in and out. I did not render the Studio, front and right outlines from your reference sheet. The reference forms were only borrowed for the plain seam-line idea.",
+  "reply": "The salt cellar is built in `design.weave` as two parts, shown closed. It builds with no errors or warnings, and all 5 checks pass.\n\n- **Box:** 60 \u00d7 56 \u00d7 42 mm, PETG, 3.5 mm walls. The cavity is 102.6 ml, so well over the 70 ml asked for. The usable volume under the lid is smaller, but I didn't measure it; a rough sum from the cavity size puts it near 87 ml.\n- **Lid capture:** two 1.8 mm grooves in the side walls hold the lid's edges, and the wall above each groove is a ledge that keeps it from lifting. The gap to the box is 0.2 mm all round.\n- **Sliding out:** the front wall is cut down to the groove floor, so the lid slides out toward +y. I ran it through 0 to 70 mm of travel and it hits nothing.\n- **Thumb grip:** the lid extends 8 mm past the front wall, with two 2 mm ribs on the extension to push against.\n- **Lid:** 56.1 \u00d7 60.3 mm. It is a thin plate with a 3.4 mm block on top, so the top sits flush with the box rim when closed.\n- **Size:** the whole assembly is 60 \u00d7 66.4 \u00d7 42 mm, well under 105 mm in every direction.\n\nThere is no pour or shaker opening, since you didn't ask for one. The lid is the only way in and out. I did not render the Studio, front and right outlines from your reference sheet. The reference forms were only borrowed for the plain seam-line idea.",
   "grade": {
    "file": true,
    "notes": [],
@@ -146,7 +146,7 @@
   "cache_read": 66243,
   "cache_write": 15534,
   "tools": {
-   "mcp__panda__shell": 3
+   "mcp__ploceus__shell": 3
   },
   "skills": [],
   "builds": 3,
@@ -155,7 +155,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I've built the roller in `design.panda`. It has three parts: a printed wheel, a printed one-piece fork with its grip, and the 6 mm steel pin shown as a reference. The build shows 0 errors, 0 warnings and all three checks passing.\n\n**Wheel**\n- Diameter is 38 mm and width is 30 mm.\n- The bore is 6.6 mm, which gives 0.3 mm radial clearance on the pin. The build reads the pin-to-wheel gap as 0.3 mm.\n\n**Fork**\n- The two arms are 8 mm thick, and the gap between them is 31.2 mm. That leaves 0.6 mm at each side of the wheel, above your 0.5 mm minimum, and the build confirms it.\n- The arms are joined by a top bridge that sits 2 mm above the wheel. A 28 mm diameter, 112 mm long round grip runs back from the bridge. It begins behind the wheel's edge, so 110 mm or more of handle is usable, against your 90 mm minimum. The grip end is rounded.\n- The arm holes are 6.2 mm, so the pin slides out for removal. The build reads 0.1 mm of clearance at the closest point.\n\n**Pin**\n- The pin is 6 mm by 50 mm, so it sticks out about 1.4 mm past each arm.\n\n- **Pin retention:** nothing holds the pin in. Add an e-clip, a groove or a bit of tape if you want it retained. I left that out because only two printed parts were allowed.\n- **Rounding:** I rounded only the grip end. A global round left slivers where the arms meet the bridge, so I dropped it. The fork is a plain block shape apart from the round grip.\n- **Reference images:** I didn't use the two reference columns, because a plain bridged fork suited this job.\n- **Tip-over note:** the build warns that the fork with its pin falls over if it is just stood on a table. That is normal for a handheld tool.",
+  "reply": "I've built the roller in `design.weave`. It has three parts: a printed wheel, a printed one-piece fork with its grip, and the 6 mm steel pin shown as a reference. The build shows 0 errors, 0 warnings and all three checks passing.\n\n**Wheel**\n- Diameter is 38 mm and width is 30 mm.\n- The bore is 6.6 mm, which gives 0.3 mm radial clearance on the pin. The build reads the pin-to-wheel gap as 0.3 mm.\n\n**Fork**\n- The two arms are 8 mm thick, and the gap between them is 31.2 mm. That leaves 0.6 mm at each side of the wheel, above your 0.5 mm minimum, and the build confirms it.\n- The arms are joined by a top bridge that sits 2 mm above the wheel. A 28 mm diameter, 112 mm long round grip runs back from the bridge. It begins behind the wheel's edge, so 110 mm or more of handle is usable, against your 90 mm minimum. The grip end is rounded.\n- The arm holes are 6.2 mm, so the pin slides out for removal. The build reads 0.1 mm of clearance at the closest point.\n\n**Pin**\n- The pin is 6 mm by 50 mm, so it sticks out about 1.4 mm past each arm.\n\n- **Pin retention:** nothing holds the pin in. Add an e-clip, a groove or a bit of tape if you want it retained. I left that out because only two printed parts were allowed.\n- **Rounding:** I rounded only the grip end. A global round left slivers where the arms meet the bridge, so I dropped it. The fork is a plain block shape apart from the round grip.\n- **Reference images:** I didn't use the two reference columns, because a plain bridged fork suited this job.\n- **Tip-over note:** the build warns that the fork with its pin falls over if it is just stood on a table. That is normal for a handheld tool.",
   "grade": {
    "file": true,
    "notes": [
@@ -271,12 +271,12 @@
   "cache_read": 288603,
   "cache_write": 31779,
   "tools": {
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Skill": 1,
-   "mcp__panda__shell": 5
+   "mcp__ploceus__shell": 5
   },
   "skills": [
-   "panda-freeform"
+   "ploceus-freeform"
   ],
   "builds": 10,
   "build_errors": [
@@ -290,7 +290,7 @@
   "probes": 0,
   "looks": 8,
   "denied": [],
-  "reply": "I compared two forms and kept B, which is now in `design.panda`. It builds with no errors or warnings, and all four checks pass.\n\n**The two forms:**\n- **A:** rounded delta wings, a broad 15 mm spine and a blunt tail.\n- **B:** harder hooked-back tips, a narrower 19 mm spine and a tail that tapers to a rounded end.\n\nI kept B because the sweep and the height step between spine and wings read more clearly in the front, side and top outlines. I changed the final spine base so its front edge sits inside the wing nose. In the comparison sheet it poked out about 2 mm past the nose.\n\n**Final dimensions:**\n- **Span:** 152 mm across the wing tips (width check \u2265 148 passes).\n- **Wings:** 3 mm thick. The tips sweep back about 64 mm behind the nose.\n- **Spine:** 30 mm wide at the base, tapering to 7 mm at the crest. It is 19 mm tall, over 6 times the wing thickness (height check \u2265 18 passes).\n- **Tail:** the spine extends about 6 mm behind the notched trailing edge and ends in a rounded blunt tail, not a whip.\n- **Solid:** it is one solid with no internals, lens or mounting details.\n\n**Limits:**\n- Edges are not rounded. The fillet doesn't work on this lofted spine, so the wing edges are sharp.\n- I looked at the final views: the spine blends into the wing surface and nothing floats. The one fit I could check is the spine base sitting inside the wing nose outline, which it does.",
+  "reply": "I compared two forms and kept B, which is now in `design.weave`. It builds with no errors or warnings, and all four checks pass.\n\n**The two forms:**\n- **A:** rounded delta wings, a broad 15 mm spine and a blunt tail.\n- **B:** harder hooked-back tips, a narrower 19 mm spine and a tail that tapers to a rounded end.\n\nI kept B because the sweep and the height step between spine and wings read more clearly in the front, side and top outlines. I changed the final spine base so its front edge sits inside the wing nose. In the comparison sheet it poked out about 2 mm past the nose.\n\n**Final dimensions:**\n- **Span:** 152 mm across the wing tips (width check \u2265 148 passes).\n- **Wings:** 3 mm thick. The tips sweep back about 64 mm behind the nose.\n- **Spine:** 30 mm wide at the base, tapering to 7 mm at the crest. It is 19 mm tall, over 6 times the wing thickness (height check \u2265 18 passes).\n- **Tail:** the spine extends about 6 mm behind the notched trailing edge and ends in a rounded blunt tail, not a whip.\n- **Solid:** it is one solid with no internals, lens or mounting details.\n\n**Limits:**\n- Edges are not rounded. The fillet doesn't work on this lofted spine, so the wing edges are sharp.\n- I looked at the final views: the spine blends into the wing surface and nothing floats. The one fit I could check is the spine base sitting inside the wing nose outline, which it does.",
   "grade": {
    "file": true,
    "notes": [
@@ -390,12 +390,12 @@
   "cache_write": 16756,
   "tools": {
    "Skill": 2,
-   "mcp__panda__build": 1,
-   "mcp__panda__shell": 1
+   "mcp__ploceus__build": 1,
+   "mcp__ploceus__shell": 1
   },
   "skills": [
-   "panda-outlines",
-   "panda-freeform"
+   "ploceus-outlines",
+   "ploceus-freeform"
   ],
   "builds": 1,
   "build_errors": [],
@@ -403,7 +403,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built the kettle study in `design.panda` as one solid, 130.5 mm tall. It builds with 0 errors and 0 warnings, and its three checks pass: single solid, height at least 126 mm and height at most 134 mm. I looked at the front and right views, and the shapes read as intended.\n\n**Silhouette comparison**\n- **A:** a revolved low belly, a straight rising spout and a symmetric arch handle.\n- **B:** a lofted \"pumpkin\" belly with a slimmer spout and an offset handle.\n\nI chose A. Its round, full belly reads clearly in the front outline, and the arch gives clean daylight over the lid.\n\n**Final form**\n- **Belly:** 116 mm across and 58 mm high, with a smooth shoulder.\n- **Lid and knob:** a flat lid disc 40 mm across, with a small knob on top. Both are solid, with no mechanism.\n- **Spout:** an 8 mm radius tube swept up from the shoulder to z \u2248 77 mm, reaching x \u2248 108 mm.\n- **Handle:** a 10 \u00d7 9 mm rounded-section arch. It rises from the belly's rear flank and lands on the front shoulder, peaking at z = 130.5 mm. About 45 mm of open space remains between the lid knob and the handle underside.\n\n**Open items**\n- **Interfaces:** nothing in the design is a reference part, so there are no fit checks. The handle ends and the spout root are joined to the belly by overlapping the shapes, with no fillets at the joins.\n- **Outline:** the sphere knob sits on a stepped lid. That is fine for a mockup, but I did not round or blend it.",
+  "reply": "I built the kettle study in `design.weave` as one solid, 130.5 mm tall. It builds with 0 errors and 0 warnings, and its three checks pass: single solid, height at least 126 mm and height at most 134 mm. I looked at the front and right views, and the shapes read as intended.\n\n**Silhouette comparison**\n- **A:** a revolved low belly, a straight rising spout and a symmetric arch handle.\n- **B:** a lofted \"pumpkin\" belly with a slimmer spout and an offset handle.\n\nI chose A. Its round, full belly reads clearly in the front outline, and the arch gives clean daylight over the lid.\n\n**Final form**\n- **Belly:** 116 mm across and 58 mm high, with a smooth shoulder.\n- **Lid and knob:** a flat lid disc 40 mm across, with a small knob on top. Both are solid, with no mechanism.\n- **Spout:** an 8 mm radius tube swept up from the shoulder to z \u2248 77 mm, reaching x \u2248 108 mm.\n- **Handle:** a 10 \u00d7 9 mm rounded-section arch. It rises from the belly's rear flank and lands on the front shoulder, peaking at z = 130.5 mm. About 45 mm of open space remains between the lid knob and the handle underside.\n\n**Open items**\n- **Interfaces:** nothing in the design is a reference part, so there are no fit checks. The handle ends and the spout root are joined to the belly by overlapping the shapes, with no fillets at the joins.\n- **Outline:** the sphere knob sits on a stepped lid. That is fine for a mockup, but I did not round or blend it.",
   "grade": {
    "file": true,
    "notes": [],
@@ -493,8 +493,8 @@
   "cache_read": 95687,
   "cache_write": 11201,
   "tools": {
-   "mcp__panda__build": 3,
-   "mcp__panda__shell": 1
+   "mcp__ploceus__build": 3,
+   "mcp__ploceus__shell": 1
   },
   "skills": [],
   "builds": 1,
@@ -503,7 +503,7 @@
   "probes": 0,
   "looks": 4,
   "denied": [],
-  "reply": "I kept form A, the design already saved in `design.panda`. I didn't change that file this turn, and its last build had 0 errors and 0 warnings, with all three checks passing.\n\nI compared two distinct silhouettes:\n- **A (kept):** the crown flares out of the waist in one S-curve and ends in a flat, slightly rolled top edge. It is 32 mm across at the crown, with a 24 mm foot and a waist about 10 mm across.\n- **B (rejected):** a heavier crown that is 34 mm across and finishes in a straight 5 mm vertical band. That band reads as a slab sitting on a cone. The foot also looks small under it, and the shape looks less balanced than A.\n\nA's outline stays smooth from foot to crown, so the waist is the main feature, which is what you asked for.\n\nThe final design is one solid, 34 mm tall, with a flat foot at z = 0. Nothing is modelled to connect to, since the stem and bottle are left out. The flat foot is the only mating face, and the final build flagged no problems with it.",
+  "reply": "I kept form A, the design already saved in `design.weave`. I didn't change that file this turn, and its last build had 0 errors and 0 warnings, with all three checks passing.\n\nI compared two distinct silhouettes:\n- **A (kept):** the crown flares out of the waist in one S-curve and ends in a flat, slightly rolled top edge. It is 32 mm across at the crown, with a 24 mm foot and a waist about 10 mm across.\n- **B (rejected):** a heavier crown that is 34 mm across and finishes in a straight 5 mm vertical band. That band reads as a slab sitting on a cone. The foot also looks small under it, and the shape looks less balanced than A.\n\nA's outline stays smooth from foot to crown, so the waist is the main feature, which is what you asked for.\n\nThe final design is one solid, 34 mm tall, with a flat foot at z = 0. Nothing is modelled to connect to, since the stem and bottle are left out. The flat foot is the only mating face, and the final build flagged no problems with it.",
   "grade": {
    "file": true,
    "notes": [],
@@ -595,12 +595,12 @@
   "tools": {
    "Skill": 1,
    "shell": 1,
-   "mcp__panda__build": 7,
+   "mcp__ploceus__build": 7,
    "Write": 1,
    "Edit": 3
   },
   "skills": [
-   "panda-outlines"
+   "ploceus-outlines"
   ],
   "builds": 3,
   "build_errors": [
@@ -612,7 +612,7 @@
   "probes": 0,
   "looks": 7,
   "denied": [],
-  "reply": "I'm keeping the current revision of `design.panda` as it stands, since it meets the brief. I made no further edits in this review. The numbers below come from the build digest and the front and right views.\n\n- **Height:** 64.97 mm, inside my 64.9\u201365.1 mm check range.\n- **Single solid:** the single-solid check passes, so the jib is fused into the main sail and the main sail into the base.\n- **Flat base:** a 44 mm round plate, 5 mm thick, with a flat underside to attach later.\n- **Asymmetric silhouette:** the main sail billows and leans toward +x, ending in a rounded tip. The shorter jib sweeps the other way, so the front outline is clearly lopsided.\n- **Stability:** the plate extends past the main sail's furthest reach (x +23.7), so the finial stays upright on its base.\n- **No trophy or fasteners:** none modelled.\n- **Wall thickness:** minimum wall is 4 mm, well above the 1.6 mm rule.\n\n**Not checked:** I modelled no mating trophy part, so how the base attaches is untested. Two concepts were compared earlier, and this swept two-sail form was the stronger one. The sails are flat slabs with straight faces, so the form is graphic rather than sculpted. That suits a form study.",
+  "reply": "I'm keeping the current revision of `design.weave` as it stands, since it meets the brief. I made no further edits in this review. The numbers below come from the build digest and the front and right views.\n\n- **Height:** 64.97 mm, inside my 64.9\u201365.1 mm check range.\n- **Single solid:** the single-solid check passes, so the jib is fused into the main sail and the main sail into the base.\n- **Flat base:** a 44 mm round plate, 5 mm thick, with a flat underside to attach later.\n- **Asymmetric silhouette:** the main sail billows and leans toward +x, ending in a rounded tip. The shorter jib sweeps the other way, so the front outline is clearly lopsided.\n- **Stability:** the plate extends past the main sail's furthest reach (x +23.7), so the finial stays upright on its base.\n- **No trophy or fasteners:** none modelled.\n- **Wall thickness:** minimum wall is 4 mm, well above the 1.6 mm rule.\n\n**Not checked:** I modelled no mating trophy part, so how the base attaches is untested. Two concepts were compared earlier, and this swept two-sail form was the stronger one. The sails are flat slabs with straight faces, so the form is graphic rather than sculpted. That suits a form study.",
   "grade": {
    "file": true,
    "notes": [],
@@ -707,7 +707,7 @@
   "cache_read": 38694,
   "cache_write": 7443,
   "tools": {
-   "mcp__panda__shell": 2
+   "mcp__ploceus__shell": 2
   },
   "skills": [],
   "builds": 2,
@@ -716,7 +716,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built the napkin ring in `design.panda`: a single solid, 24 mm long along the opening. The build shows no errors or warnings, and the single-solid check passes.\n\n- **Bore:** 38 mm diameter, which is the 36 mm cloth plus 1 mm radial clearance. I modelled the cloth as a reference cylinder, and the build measures 0.99 mm at the closest point with no overlap.\n- **Wall and outside:** the wall is 3.5 mm, so the outside diameter is 45 mm.\n- **Flat:** the bottom is trimmed flat, leaving a 16 mm wide flat. That still leaves about 2 mm of wall at the flat. The build confirms the ring stands on it, with its axis horizontal, so the cloth slides straight through.\n- **Size and weight:** the ring is 45 mm wide, 43.5 mm tall and about 13 g in PETG.\n\nI didn't test the ring with a real cloth roll or check strength.",
+  "reply": "I built the napkin ring in `design.weave`: a single solid, 24 mm long along the opening. The build shows no errors or warnings, and the single-solid check passes.\n\n- **Bore:** 38 mm diameter, which is the 36 mm cloth plus 1 mm radial clearance. I modelled the cloth as a reference cylinder, and the build measures 0.99 mm at the closest point with no overlap.\n- **Wall and outside:** the wall is 3.5 mm, so the outside diameter is 45 mm.\n- **Flat:** the bottom is trimmed flat, leaving a 16 mm wide flat. That still leaves about 2 mm of wall at the flat. The build confirms the ring stands on it, with its axis horizontal, so the cloth slides straight through.\n- **Size and weight:** the ring is 45 mm wide, 43.5 mm tall and about 13 g in PETG.\n\nI didn't test the ring with a real cloth roll or check strength.",
   "grade": {
    "file": true,
    "notes": [],
@@ -803,7 +803,7 @@
   "cache_read": 58379,
   "cache_write": 9580,
   "tools": {
-   "mcp__panda__shell": 2
+   "mcp__ploceus__shell": 2
   },
   "skills": [],
   "builds": 2,
@@ -812,7 +812,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "The final build has 0 errors, 0 warnings and all 5 checks pass.\n\n- **Skipped check fixed:** my `length` check never ran because the tool has no length measure. I replaced it with `width(spreader)` bounds, which read exactly 100 mm. I also added a height limit (7 mm against a limit of 8 mm).\n- **Thumb fit:** I added a 20 mm diameter thumb as a reference part. It passes through the 23 mm hole with no overlap, and the closest gap is 1.49 mm. The 20 mm thumb is my assumed size, not your measurement.\n- **Kept checks:** the single-solid check and the minimum wall of about 4 mm still pass.\n\n**Not verified:**\n- I did not model a paperback, so how the wings hold the pages is untested.\n- I did not check strength or printing. The plate is flat, so I expect it to print without supports.\n- The wings are flat and have no curve toward the pages.\n\nThe design is in `design.panda`.",
+  "reply": "The final build has 0 errors, 0 warnings and all 5 checks pass.\n\n- **Skipped check fixed:** my `length` check never ran because the tool has no length measure. I replaced it with `width(spreader)` bounds, which read exactly 100 mm. I also added a height limit (7 mm against a limit of 8 mm).\n- **Thumb fit:** I added a 20 mm diameter thumb as a reference part. It passes through the 23 mm hole with no overlap, and the closest gap is 1.49 mm. The 20 mm thumb is my assumed size, not your measurement.\n- **Kept checks:** the single-solid check and the minimum wall of about 4 mm still pass.\n\n**Not verified:**\n- I did not model a paperback, so how the wings hold the pages is untested.\n- I did not check strength or printing. The plate is flat, so I expect it to print without supports.\n- The wings are flat and have no curve toward the pages.\n\nThe design is in `design.weave`.",
   "grade": {
    "file": true,
    "notes": [],

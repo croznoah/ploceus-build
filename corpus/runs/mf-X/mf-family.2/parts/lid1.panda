@@ -1,9 +1,0 @@
-design lid1 "lid1 (from board_enclosures)"
-use "../params.panda"
-
-part lid1 material PETG {
-  plate  = rounded_box(out1, h: lid_t, r: r_out) at {x: X1, y: 0, z: H1}
-  seam_v = chamfer edges(plate.bottom, plate) seam
-  crown  = fillet edges(plate.top, plate) 2
-  screws = cut hole(M3 clearance) on plate.top at {x: X1-px1, y: -py1},{x: X1+px1, y: -py1},{x: X1-px1, y: py1},{x: X1+px1, y: py1} through
-}

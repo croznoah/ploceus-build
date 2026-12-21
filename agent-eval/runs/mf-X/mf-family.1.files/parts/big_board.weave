@@ -1,0 +1,7 @@
+design big_board "big_board (from board_box_family)"
+use "../params.weave"
+
+part big_board reference {
+  pcb   = box(100, 70, h: 1.6) at {x: bx, y: 0, z: 2.4 + 5}
+  holes = cut hole(d: 3.2) on pcb.top at {x: bx - 46, y: -31},{x: bx + 46, y: -31},{x: bx - 46, y: 31},{x: bx + 46, y: 31} through
+}

@@ -1,0 +1,12 @@
+design card_holder "Business card holder module (plugs into any socket)"
+use "../params.weave"
+
+// cards are 85 x 55 x up to ~8 mm stack; slot 88 x 10
+part card_holder material PETG {
+  body  = rounded_box(100, 30, h: 30, r: 3) at {x: 0, y: 0, z: tray_t}
+  slot  = cut box(88, 10, depth: 26) on body.top
+  plug_ = add plug(d: plug_d, h: plug_h) on body.bottom
+}
+
+check single_solid(card_holder)
+check min_wall(card_holder) >= 1.6

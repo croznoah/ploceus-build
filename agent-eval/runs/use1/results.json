@@ -13,7 +13,7 @@
   "cache_write": 12165,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [],
   "builds": 1,
@@ -24,7 +24,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the soap dish in `design.panda`. It hooks over a sink rim and hangs a tray inside the basin. The build had 0 errors and 0 warnings, and every check passes. I judged the shape from the four rendered views and the digest numbers, and did not cut it open or probe it.\n\n- **Hook:** an inverted-U clip, 100 mm wide, with 4 mm walls. It fits a 25 mm rim (the `rim` parameter) with 0.4 mm clearance on each side. The build confirms a 0.4 mm gap to the rim, which I modelled as a gray reference block.\n  - The inner leg hangs 54 mm down.\n  - The outer lip is 34 mm long.\n- **Tray:** 100 \u00d7 72 mm outside, with a 95 \u00d7 67 mm cavity that is 12 mm deep. That is room for a standard soap bar. The floor is 2 mm thick, and the tray sits 50 mm below the rim top.\n- **Drainage:** three 60 \u00d7 6 mm slots through the floor. Water runs straight into the basin.\n- **Printing:** it is a single solid in PETG, about 84 g.\n\nThe width (`w`, 80\u2013140 mm) and rim thickness (`rim`, 15\u201340 mm) are adjustable parameters. I assumed a flat rim with a straight outer face. A sloped or curved sink edge would need the clip reshaped.",
+  "reply": "I built the soap dish in `design.weave`. It hooks over a sink rim and hangs a tray inside the basin. The build had 0 errors and 0 warnings, and every check passes. I judged the shape from the four rendered views and the digest numbers, and did not cut it open or probe it.\n\n- **Hook:** an inverted-U clip, 100 mm wide, with 4 mm walls. It fits a 25 mm rim (the `rim` parameter) with 0.4 mm clearance on each side. The build confirms a 0.4 mm gap to the rim, which I modelled as a gray reference block.\n  - The inner leg hangs 54 mm down.\n  - The outer lip is 34 mm long.\n- **Tray:** 100 \u00d7 72 mm outside, with a 95 \u00d7 67 mm cavity that is 12 mm deep. That is room for a standard soap bar. The floor is 2 mm thick, and the tray sits 50 mm below the rim top.\n- **Drainage:** three 60 \u00d7 6 mm slots through the floor. Water runs straight into the basin.\n- **Printing:** it is a single solid in PETG, about 84 g.\n\nThe width (`w`, 80\u2013140 mm) and rim thickness (`rim`, 15\u201340 mm) are adjustable parameters. I assumed a flat rim with a straight outer face. A sloped or curved sink edge would need the clip reshaped.",
   "grade": {
    "file": true,
    "notes": [],
@@ -84,10 +84,10 @@
   "tools": {
    "Skill": 1,
    "Write": 2,
-   "mcp__panda__build": 2
+   "mcp__ploceus__build": 2
   },
   "skills": [
-   "panda-outlines"
+   "ploceus-outlines"
   ],
   "builds": 2,
   "build_errors": [
@@ -98,7 +98,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built the stand as one solid piece of PETG. It builds with 0 errors and 0 warnings, and the tablet reference part shows no overlap with it. It weighs about 690 g, and I haven't tested how steadily it stands.\n\n- **Size:** 260 wide \u00d7 130 deep \u00d7 117 mm high.\n- **Back plate:** an 8 mm plate leans the tablet back at 65\u00b0 from flat. The tablet's back face lies against it over y 20\u201371 mm.\n- **Front lip:** a 14 mm lip holds the bottom edge. The slot is 15 mm wide, so it takes the 8 mm tablet and a case up to about 12 mm.\n- **Base:** it reaches 30 mm in front of the lip and 30 mm behind the plate, so the tablet's weight stays over the base.\n- **Tablet model:** I drew an iPad-Pro-style 11 inch tablet (248 \u00d7 179 \u00d7 8 mm) as a ghost reference part. It sits in the slot and rests on the plate, and the gaps note confirms the contact.\n\nThe side view looks right: the tablet rests on the plate and the lip stops it sliding forward. Only a tablet of about 248 mm or less fits, since the stand is 260 mm wide. For a wider one, raise the `width` parameter, which allows 250\u2013300 mm.\n\nI made no cut-out for the charging port or buttons. The lip is only 14 mm tall, so the bottom edge stays mostly open.\n\nThe file is `design.panda`.",
+  "reply": "I built the stand as one solid piece of PETG. It builds with 0 errors and 0 warnings, and the tablet reference part shows no overlap with it. It weighs about 690 g, and I haven't tested how steadily it stands.\n\n- **Size:** 260 wide \u00d7 130 deep \u00d7 117 mm high.\n- **Back plate:** an 8 mm plate leans the tablet back at 65\u00b0 from flat. The tablet's back face lies against it over y 20\u201371 mm.\n- **Front lip:** a 14 mm lip holds the bottom edge. The slot is 15 mm wide, so it takes the 8 mm tablet and a case up to about 12 mm.\n- **Base:** it reaches 30 mm in front of the lip and 30 mm behind the plate, so the tablet's weight stays over the base.\n- **Tablet model:** I drew an iPad-Pro-style 11 inch tablet (248 \u00d7 179 \u00d7 8 mm) as a ghost reference part. It sits in the slot and rests on the plate, and the gaps note confirms the contact.\n\nThe side view looks right: the tablet rests on the plate and the lip stops it sliding forward. Only a tablet of about 248 mm or less fits, since the stand is 260 mm wide. For a wider one, raise the `width` parameter, which allows 250\u2013300 mm.\n\nI made no cut-out for the charging port or buttons. The lip is only 14 mm tall, so the bottom edge stays mostly open.\n\nThe file is `design.weave`.",
   "grade": {
    "file": true,
    "notes": [],
@@ -157,7 +157,7 @@
   "cache_write": 13988,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [],
@@ -170,7 +170,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built the sponge holder in `design.panda`: an open tray, 112.8 \u00d7 82.8 \u00d7 32 mm, printed as one solid in PETG. The build shows 0 errors and 0 warnings, and the checks pass: single solid, 2.4 mm walls, 244 ml cavity.\n\n- **Sponge fit:** it holds a standard 100 \u00d7 70 \u00d7 25 mm sponge, modelled as a reference part. There are 4 mm of clearance on each side along x and 4 mm along y.\n- **Draining:** four 3 mm wide ribs, 5 mm tall, lift the sponge off the floor. Water drips into the 3 mm floor below the ribs, so the sponge can dry.\n- **Grabbing:** the sponge top sits about 1 mm above the rim, so it is easy to pinch out.\n- **Walls:** 2.4 mm thick, with rounded corners.\n\nThe tray has no drain hole, so you empty it by tipping it into the sink. I also tried a low notch in the front wall, but it came out only about 2.6 mm deep and added nothing, so I removed it. If you'd rather it drained on its own, I could add a spout or a drain slot.",
+  "reply": "I built the sponge holder in `design.weave`: an open tray, 112.8 \u00d7 82.8 \u00d7 32 mm, printed as one solid in PETG. The build shows 0 errors and 0 warnings, and the checks pass: single solid, 2.4 mm walls, 244 ml cavity.\n\n- **Sponge fit:** it holds a standard 100 \u00d7 70 \u00d7 25 mm sponge, modelled as a reference part. There are 4 mm of clearance on each side along x and 4 mm along y.\n- **Draining:** four 3 mm wide ribs, 5 mm tall, lift the sponge off the floor. Water drips into the 3 mm floor below the ribs, so the sponge can dry.\n- **Grabbing:** the sponge top sits about 1 mm above the rim, so it is easy to pinch out.\n- **Walls:** 2.4 mm thick, with rounded corners.\n\nThe tray has no drain hole, so you empty it by tipping it into the sink. I also tried a low notch in the front wall, but it came out only about 2.6 mm deep and added nothing, so I removed it. If you'd rather it drained on its own, I could add a spout or a drain slot.",
   "grade": {
    "file": true,
    "notes": [
@@ -218,7 +218,7 @@
     "cost": 0.07397920000000001,
     "renders": 1
    },
-   "interview": "1. **Low front wall.** I tried to cut a notch in the front wall, but I mixed up the axes. On a side face the second size is the vertical one, so `box(50, wall+2, depth: 18)` made a notch only 4.4 mm tall and about 2.6 mm deep. I did not load `panda-placement` or `panda-shapes`, so I guessed at the syntax. When the notch came out tiny, I deleted it rather than fixing it. I told myself that 1 mm of sponge above the rim was enough to grab. I never worked out how much room fingers need. The 4 mm side gaps were just a default clearance, and I did not think about fingers there.\n\n   **Drainage.** I treated \"water collects in the tray and you tip it out\" as an acceptable outlet. I did not seriously weigh drain slots or a spout. I also did not write a `water_held` check, even though the instructions say wet objects need one. Taller solid walls also cut airflow, and I did not think about that.\n\n2. I saw the notch problem and did not act on it. The digest said `front \u2026 \u2212264 mm\u00b3 [z 29.8..32, y -41.4..-39]`, and the render showed a small step. I read that as \"it built\" and then removed it. For the drainage I saw nothing, because there was nothing to see. A `water_held` check, or a hand-reach check on the sponge, would have forced the issue.\n\n3. Three things in the docs or tools misled or failed to help:\n   - The digest said \"also opens through cavity.side(-y)\", which reads like success. It did not flag that the cut was only 2.6 mm deep when I had asked for `depth: 18`.\n   - The system prompt says a side face's \"first size runs along the face, the second up, `h` out of the face\". That is easy to miss, and `depth:` on a side-face box behaved differently from what I expected.\n   - Nothing warned that a part with an open cavity and no outlet will hold water.\n\n4. The most useful single change is a warning when a cut's realized extent is much smaller than the size I wrote, for example \"depth 18 requested, 2.6 achieved\". It would have pointed me at the notch bug instead of letting it look like success."
+   "interview": "1. **Low front wall.** I tried to cut a notch in the front wall, but I mixed up the axes. On a side face the second size is the vertical one, so `box(50, wall+2, depth: 18)` made a notch only 4.4 mm tall and about 2.6 mm deep. I did not load `ploceus-placement` or `ploceus-shapes`, so I guessed at the syntax. When the notch came out tiny, I deleted it rather than fixing it. I told myself that 1 mm of sponge above the rim was enough to grab. I never worked out how much room fingers need. The 4 mm side gaps were just a default clearance, and I did not think about fingers there.\n\n   **Drainage.** I treated \"water collects in the tray and you tip it out\" as an acceptable outlet. I did not seriously weigh drain slots or a spout. I also did not write a `water_held` check, even though the instructions say wet objects need one. Taller solid walls also cut airflow, and I did not think about that.\n\n2. I saw the notch problem and did not act on it. The digest said `front \u2026 \u2212264 mm\u00b3 [z 29.8..32, y -41.4..-39]`, and the render showed a small step. I read that as \"it built\" and then removed it. For the drainage I saw nothing, because there was nothing to see. A `water_held` check, or a hand-reach check on the sponge, would have forced the issue.\n\n3. Three things in the docs or tools misled or failed to help:\n   - The digest said \"also opens through cavity.side(-y)\", which reads like success. It did not flag that the cut was only 2.6 mm deep when I had asked for `depth: 18`.\n   - The system prompt says a side face's \"first size runs along the face, the second up, `h` out of the face\". That is easy to miss, and `depth:` on a side-face box behaved differently from what I expected.\n   - Nothing warned that a part with an open cavity and no outlet will hold water.\n\n4. The most useful single change is a warning when a cut's realized extent is much smaller than the size I wrote, for example \"depth 18 requested, 2.6 achieved\". It would have pointed me at the notch bug instead of letting it look like success."
   }
  }
 ]

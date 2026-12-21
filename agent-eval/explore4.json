@@ -2,31 +2,31 @@
  {
   "id": "x-mug",
   "tier": 9,
-  "prompt": "Make a mug in design.panda: 80 mm outside diameter, 95 mm tall, 3 mm walls and a 5 mm thick bottom, open at the top, with a C-shaped handle on one side: a 12 mm round bar bent into a half circle 50 mm tall that joins the mug's side at both ends.",
+  "prompt": "Make a mug in design.weave: 80 mm outside diameter, 95 mm tall, 3 mm walls and a 5 mm thick bottom, open at the top, with a C-shaped handle on one side: a 12 mm round bar bent into a half circle 50 mm tall that joins the mug's side at both ends.",
   "parts": []
  },
  {
   "id": "x-heatsink",
   "tier": 9,
-  "prompt": "Make a heatsink in design.panda: a 50 x 50 x 4 mm base plate with 9 straight fins standing on it, each 1.5 mm thick, 50 mm long and 20 mm tall, evenly spaced across the plate with the outer fins flush with the plate's edges. Add two 3.2 mm mounting holes on the base diagonal, 4 mm in from two opposite corners, avoiding the fins if needed.",
+  "prompt": "Make a heatsink in design.weave: a 50 x 50 x 4 mm base plate with 9 straight fins standing on it, each 1.5 mm thick, 50 mm long and 20 mm tall, evenly spaced across the plate with the outer fins flush with the plate's edges. Add two 3.2 mm mounting holes on the base diagonal, 4 mm in from two opposite corners, avoiding the fins if needed.",
   "parts": []
  },
  {
   "id": "x-pulley",
   "tier": 9,
-  "prompt": "Make a V-belt pulley in design.panda: 60 mm outside diameter, 16 mm wide, with a V groove round its rim 8 mm deep and 10 mm wide at the top (sloping sides), an 8 mm bore with a flat for a D-shaft (the flat 0.5 mm in), and a hub 20 mm across sticking out 8 mm on one side with an M3 tapped set-screw hole into the bore.",
+  "prompt": "Make a V-belt pulley in design.weave: 60 mm outside diameter, 16 mm wide, with a V groove round its rim 8 mm deep and 10 mm wide at the top (sloping sides), an 8 mm bore with a flat for a D-shaft (the flat 0.5 mm in), and a hub 20 mm across sticking out 8 mm on one side with an M3 tapped set-screw hole into the bore.",
   "parts": []
  },
  {
   "id": "x-bracket",
   "tier": 9,
-  "prompt": "Make a symmetric shelf bracket in design.panda: an L of two 60 x 40 x 5 mm plates (one on the wall, one under the shelf) meeting at a right angle, with two triangular gussets 5 mm thick, one at each side edge, braced across the inside corner with 40 mm legs, and two M5 countersunk holes in each plate.",
+  "prompt": "Make a symmetric shelf bracket in design.weave: an L of two 60 x 40 x 5 mm plates (one on the wall, one under the shelf) meeting at a right angle, with two triangular gussets 5 mm thick, one at each side edge, braced across the inside corner with 40 mm legs, and two M5 countersunk holes in each plate.",
   "parts": []
  },
  {
   "id": "x-hinge",
   "tier": 9,
-  "prompt": "Make a simple print-in-place style hinge leaf pair in design.panda as two parts: each leaf is 40 x 30 x 3 mm with a 6 mm diameter knuckle running along one 40 mm edge. Leaf A has knuckles on the outer thirds of the edge, leaf B on the middle third, with 0.4 mm gaps between knuckles. Leaf A's knuckles have a 3 mm pin hole through; leaf B's knuckle has a 2.6 mm pin through it. Place them side by side so the knuckles line up on one axis.",
+  "prompt": "Make a simple print-in-place style hinge leaf pair in design.weave as two parts: each leaf is 40 x 30 x 3 mm with a 6 mm diameter knuckle running along one 40 mm edge. Leaf A has knuckles on the outer thirds of the edge, leaf B on the middle third, with 0.4 mm gaps between knuckles. Leaf A's knuckles have a 3 mm pin hole through; leaf B's knuckle has a 2.6 mm pin through it. Place them side by side so the knuckles line up on one axis.",
   "parts": []
  }
 ]

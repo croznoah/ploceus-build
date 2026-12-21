@@ -1,0 +1,11 @@
+design phone_stand "Upright phone stand module"
+use "../params.weave"
+include "tray.weave"
+
+param phone_t = 12 in 8..16   // phone thickness incl. case
+
+part phone_stand material PLA {
+  body  = box(60, 50, h: 36) on tray.body.top at {x: c3, y: r2}
+  slot  = cut box(54, phone_t + 1, h: 28) on body.top at {y: r2 - 5} tilt 15 toward -y
+  stem  = add plug() on body.bottom
+}

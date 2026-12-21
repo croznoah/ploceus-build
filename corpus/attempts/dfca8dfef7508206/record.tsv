@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	dfca8dfef7508206	refused	cut	E0515 other	-	E0515	1	E0515 pull.screws: `posts.bottom` is the face `posts` stands on, so it is inside the part (`posts.bottom` faces +z); fix: `posts.top` is its far end; to work on the face below it, use the face `posts` was placed on (`posts.top` faces -z)	panda explain corpus/attempts/dfca8dfef7508206/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	dfca8dfef7508206	refused	cut	E0515 other	-	E0515	1	E0515 pull.screws: `posts.bottom` is the face `posts` stands on, so it is inside the part (`posts.bottom` faces +z); fix: `posts.top` is its far end; to work on the face below it, use the face `posts` was placed on (`posts.top` faces -z)	ploceus explain corpus/attempts/dfca8dfef7508206/design.weave

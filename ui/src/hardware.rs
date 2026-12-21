@@ -125,12 +125,12 @@ fn rows(b: &crate::real::Build, design: &std::path::Path) -> Vec<Row> {
 /// Build a library model off the UI thread: the part a one-line design makes of it.
 fn build_model(call: &str) -> Option<Model> {
     let src = format!("part hw reference {{\n  s = {call}\n}}\n");
-    let model = panda_eval::evaluate_in(&src, None);
+    let model = ploceus_eval::evaluate_in(&src, None);
     if model.errors() > 0 {
         return None;
     }
     let body = model.parts.first()?.body.as_ref()?;
-    let mesh = panda_kernel::tessellate(body, &panda_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.12 });
+    let mesh = ploceus_kernel::tessellate(body, &ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.12 });
     // The kernel is z up; the preview's camera is y up.
     let pos: Vec<Vec3> = mesh.positions.iter().map(|p| vec3(p.x as f32, p.z as f32, -p.y as f32)).collect();
     let mut m = Model::default();

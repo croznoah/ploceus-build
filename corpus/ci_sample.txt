@@ -1,7 +1,7 @@
-# The designs `panda corpus --sample` and `panda sweep-all --sample` build (the test suite's
+# The designs `ploceus corpus --sample` and `ploceus sweep-all --sample` build (the test suite's
 # CI-sized sample): fast designs from every source, and known failures so their refusals stay
 # as recorded. Names as in manifest.tsv.
-# A line marked `sweep` is also in `panda sweep-all --sample`.
+# A line marked `sweep` is also in `ploceus sweep-all --sample`.
 runs/asm1/a-drawer
 runs/b7/h-edit-organizer
 runs/big1/m-desk-system

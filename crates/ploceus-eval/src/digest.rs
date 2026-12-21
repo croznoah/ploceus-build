@@ -1,0 +1,342 @@
+//! The digest: what the agent reads after every build instead of rendering and measuring
+//! images. One line per part and feature, then checks, then located problems with fixes.
+
+use crate::{Model, Status};
+use ploceus_lang::Severity;
+use ploceus_lang::units::trim;
+
+pub fn digest(m: &Model, src: &str, file: &str) -> String {
+    let mut o = String::new();
+    let errors = m.errors();
+    let warnings = m.diags.len() - errors;
+    match &m.design {
+        Some((n, Some(t))) => o += &format!("{n}: {t}\n"),
+        Some((n, None)) => o += &format!("{n}\n"),
+        None => {}
+    }
+    let mut counts = format!("{} error{}, {} warning{}", errors, plural(errors), warnings, plural(warnings));
+    o += &format!(
+        "built in {:.0} ms, {} part{}, {counts}{}\n",
+        m.elapsed_ms,
+        m.parts.len(),
+        plural(m.parts.len()),
+        if m.accepted.is_empty() { String::new() } else { format!(" ({} accepted)", m.accepted.len()) }
+    );
+    // Whether the design does what its checks ask, in the line read first.
+    let failed = m.checks.iter().filter(|c| c.pass == Some(false)).count();
+    let looks = m.checks.iter().filter(|c| c.look.is_some()).count();
+    let unrun = m.checks.iter().filter(|c| c.pass.is_none()).count() - looks;
+    let measured = m.checks.len() - looks;
+    if measured > 0 || looks > 0 {
+        o.pop();
+        if failed > 0 {
+            o += &format!("; {failed} of {measured} check{} FAILED", plural(measured));
+            counts += &format!("; {failed} of {measured} check{} FAILED", plural(measured));
+        } else if measured > unrun {
+            o += &format!("; {} check{} pass", measured - unrun, plural(measured - unrun));
+            counts += &format!("; {} check{} pass", measured - unrun, plural(measured - unrun));
+        }
+        if unrun > 0 {
+            o += &format!(", {unrun} not run");
+        }
+        if looks > 0 {
+            o += &format!("; {looks} look{} to judge in the picture", plural(looks));
+        }
+        o.push('\n');
+    }
+    o += &crate::variant::headline(m);
+    if errors > 0 {
+        o += &format!("partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error{} first\n", plural(errors));
+    }
+    // Which problems, in the first lines (a build cut short by `head` still names them).
+    if !m.diags.is_empty() {
+        let mut seen: Vec<String> = Vec::new();
+        for d in problems(m) {
+            let s = format!("{} {}", d.code, about(d)).trim_end().to_string();
+            if !seen.contains(&s) {
+                seen.push(s);
+            }
+        }
+        let more = if seen.len() > 6 { format!(" and {} more", seen.len() - 6) } else { String::new() };
+        seen.truncate(6);
+        o += &format!("problems: {}{more} (each with its fix under `problems` at the end)\n", seen.join(", "));
+    }
+    // What the counts do not cover, where it cannot be missed: a hollow made to hold something
+    // with nothing modelled in it was never tested.
+    if let Some(h) = m.notes.iter().find_map(|n| n.strip_prefix("hollows with nothing modelled in them: ")) {
+        let list = h.split(". If one holds").next().unwrap_or(h);
+        o += &format!("untested: nothing is modelled in {list}, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part\n");
+    }
+    for (i, p) in m.parts.iter().enumerate() {
+        let mut tags = Vec::new();
+        if let Some(f) = m.part_file(i) {
+            tags.push(format!("from {f}"));
+        }
+        if p.reference {
+            tags.push("reference".to_string());
+        }
+        if let Some(mat) = &p.material {
+            tags.push(mat.clone());
+        }
+        let tags = if tags.is_empty() { String::new() } else { format!(" ({})", tags.join(", ")) };
+        let shape = match &p.body {
+            Some(b) => {
+                let (lo, hi) = b.bounds().unwrap_or_default();
+                let d = hi - lo;
+                let &(mp, topo) = p.measured().expect("the part has a body");
+                let mut what = Vec::new();
+                if topo.solids != 1 {
+                    what.push(format!("{} SEPARATE SOLIDS (not joined)", topo.solids));
+                }
+                if topo.voids > 0 {
+                    what.push(format!("{} sealed hollow{}", topo.voids, if topo.voids == 1 { "" } else { "s" }));
+                }
+                if let Some((ml, deep)) = p.water {
+                    what.push(format!("keeps {} ml of water standing after a rinse ({} mm deep)", trim((ml * 10.0).round() / 10.0), trim((deep * 10.0).round() / 10.0)));
+                }
+                if let Some(s) = &p.settles {
+                    what.push(s.clone());
+                }
+                if topo.through_holes > 0 {
+                    what.push(format!("{} hole{} or loop{} through", topo.through_holes, if topo.through_holes == 1 { "" } else { "s" }, if topo.through_holes == 1 { "" } else { "s" }));
+                }
+                format!(
+                    "{} x {} x {} mm (x {}..{}, y {}..{}, z {}..{}), {} mm³, {} faces{}",
+                    trim(d.x),
+                    trim(d.y),
+                    trim(d.z),
+                    trim(lo.x),
+                    trim(hi.x),
+                    trim(lo.y),
+                    trim(hi.y),
+                    trim(lo.z),
+                    trim(hi.z),
+                    thousands(mp.volume),
+                    b.faces.len(),
+                    if what.is_empty() { String::new() } else { format!(", {}", what.join(", ")) }
+                )
+            }
+            None => "nothing built".into(),
+        };
+        o += &format!("\npart {}{tags}: {shape}\n", p.name);
+        let w = p.features.iter().map(|f| f.name.len()).max().unwrap_or(0);
+        let sw = p.features.iter().map(|f| f.summary.len()).max().unwrap_or(0).min(48);
+        // Each feature's own change of volume (the part's total is on its header line).
+        let mut prev = 0.0;
+        for f in &p.features {
+            let state = match &f.status {
+                Status::Ok => f
+                    .volume
+                    .map(|v| {
+                        let dv = v - prev;
+                        prev = v;
+                        if dv.abs() < 0.05 { "±0 mm³".to_string() } else { format!("{}{} mm³", if dv > 0.0 { "+" } else { "−" }, thousands(dv.abs())) }
+                    })
+                    .unwrap_or_default(),
+                Status::Failed => "FAILED (see problems)".into(),
+                Status::Skipped(dep) => format!("skipped: uses `{dep}`, which failed"),
+                Status::Unsupported => "not built yet (see problems)".into(),
+            };
+            let at = f.extent.filter(|(lo, hi)| (0..3).all(|i| hi[i] >= lo[i] - 1e-9)).map(|(lo, hi)| {
+                let r = |v: f64| trim((v * 100.0).round() / 100.0);
+                format!("  [x {}..{}, y {}..{}, z {}..{}]", r(lo.x), r(hi.x), r(lo.y), r(hi.y), r(lo.z), r(hi.z))
+            });
+            let sw2 = sw.max(f.summary.len());
+            let vw = 14;
+            o += &format!("  {:w$}  {:sw2$}  {state:>vw$}{}\n", f.name, f.summary, at.unwrap_or_default());
+        }
+    }
+    if !m.checks.is_empty() {
+        o += "\nchecks\n";
+        for c in &m.checks {
+            let mark = match c.pass {
+                _ if c.look.is_some() => "look",
+                Some(true) => "pass",
+                Some(false) => "FAIL",
+                None => "skip",
+            };
+            let detail = if c.detail.is_empty() { String::new() } else { format!("  ({})", c.detail) };
+            o += &format!("  {mark}  {}{detail}  [{}]\n", c.text, crate::finding::check_code(&c.text));
+        }
+    }
+    for n in &m.notes {
+        o += &format!("note[{}] {n}\n", n.code);
+    }
+    o += &crate::loads::digest_lines(m);
+    o += &crate::variant::digest_lines(m, src);
+    if !m.diags.is_empty() {
+        o += "\nproblems\n";
+        for d in problems(m) {
+            o += &m.render(d, src, file);
+            o += &crate::recover::downstream_line(m, d);
+        }
+    }
+    o += &end_line(m, &counts);
+    o
+}
+
+/// Errors first, then warnings.
+fn problems(m: &Model) -> impl Iterator<Item = &ploceus_lang::Diag> {
+    m.diags.iter().filter(|d| d.severity == Severity::Error).chain(m.diags.iter().filter(|d| d.severity == Severity::Warning))
+}
+
+/// What a problem is about, short: its feature path, else the first name in its message.
+fn about(d: &ploceus_lang::Diag) -> String {
+    d.path.clone().or_else(|| d.message.split('`').nth(1).filter(|s| s.len() <= 40 && !s.contains(' ')).map(str::to_string)).unwrap_or_default()
+}
+
+/// The last line: the counts again and the first problem with its fix (a build cut short by
+/// `tail` still says what to do first).
+fn end_line(m: &Model, counts: &str) -> String {
+    let first = match problems(m).next() {
+        Some(d) => {
+            let level = if d.severity == Severity::Error { "error" } else { "warning" };
+            let path = about(d);
+            let msg: String = if path.is_empty() { d.message.chars().take(140).map(|c| if c == '\n' { ' ' } else { c }).collect() } else { path };
+            let fix = d.fix.as_ref().map_or(String::new(), |f| {
+                // One line, so `tail -1` shows all of it.
+                let short: String = f.chars().take(160).map(|c| if c == '\n' { ' ' } else { c }).collect();
+                format!("; fix: {short}{}", if short.len() < f.len() { "…" } else { "" })
+            });
+            format!("; first {level}[{}] {msg}{fix}; all of them, with fixes, under `problems` above", d.code)
+        }
+        None => match m.checks.iter().find(|c| c.pass == Some(false)) {
+            Some(c) => format!("; first FAIL {} (under `checks` above)", c.text),
+            None => String::new(),
+        },
+    };
+    format!("end: {counts}{first}\n")
+}
+
+fn plural(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
+}
+
+/// 12345.678 -> "12,345.7"
+pub fn thousands(v: f64) -> String {
+    let neg = v < 0.0;
+    let r = (v.abs() * 10.0).round() / 10.0;
+    let int = r.trunc() as u64;
+    let frac = ((r - r.trunc()) * 10.0).round() as u64;
+    let s = int.to_string();
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    if frac > 0 && int < 100_000 {
+        out += &format!(".{frac}");
+    }
+    if neg { format!("-{out}") } else { out }
+}
+
+/// The build as JSON, for tools and tests: parts with exact sizes and volumes, feature status,
+/// checks and diagnostics. The digest is for reading; this is for comparing.
+pub fn json(m: &Model) -> String {
+    fn s(t: &str) -> String {
+        let mut o = String::from("\"");
+        for c in t.chars() {
+            match c {
+                '"' => o += "\\\"",
+                '\\' => o += "\\\\",
+                '\n' => o += "\\n",
+                c if (c as u32) < 0x20 => o += &format!("\\u{:04x}", c as u32),
+                c => o.push(c),
+            }
+        }
+        o + "\""
+    }
+    fn n(x: f64) -> String {
+        if x.is_finite() { format!("{}", (x * 1e6).round() / 1e6) } else { "null".into() }
+    }
+    let errors = m.errors();
+    let parts: Vec<String> = m
+        .parts
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let geo = match &p.body {
+                Some(b) => {
+                    let (lo, hi) = b.bounds().unwrap_or_default();
+                    let &(mp, topo) = p.measured().expect("the part has a body");
+                    format!(
+                        "\"lo\":[{},{},{}],\"hi\":[{},{},{}],\"size\":[{},{},{}],\"volume\":{},\"area\":{},\"faces\":{},\"solids\":{},\"voids\":{},\"through_holes\":{}",
+                        n(lo.x), n(lo.y), n(lo.z), n(hi.x), n(hi.y), n(hi.z),
+                        n(hi.x - lo.x), n(hi.y - lo.y), n(hi.z - lo.z),
+                        n(mp.volume), n(mp.area), b.faces.len(), topo.solids, topo.voids, topo.through_holes
+                    )
+                }
+                None => "\"volume\":null".into(),
+            };
+            let feats: Vec<String> = p
+                .features
+                .iter()
+                .map(|f| {
+                    let st = match &f.status {
+                        Status::Ok => "ok".to_string(),
+                        Status::Failed => "failed".into(),
+                        Status::Skipped(_) => "skipped".into(),
+                        Status::Unsupported => "unsupported".into(),
+                    };
+                    format!("{{\"name\":{},\"status\":{},\"summary\":{}}}", s(&f.name), s(&st), s(&f.summary))
+                })
+                .collect();
+            let from = m.part_file(i).map(|f| format!(",\"file\":{}", s(f))).unwrap_or_default();
+            format!(
+                "{{\"name\":{}{from},\"reference\":{},\"material\":{},{},\"features\":[{}]}}",
+                s(&p.name),
+                p.reference,
+                p.material.as_deref().map_or("null".into(), s),
+                geo,
+                feats.join(",")
+            )
+        })
+        .collect();
+    let checks: Vec<String> = m
+        .checks
+        .iter()
+        .map(|c| format!("{{\"text\":{},\"pass\":{}}}", s(&c.text), c.pass.map_or("null".into(), |b| b.to_string())))
+        .collect();
+    let diags: Vec<String> = m
+        .diags
+        .iter()
+        .map(|d| {
+            let kernel = match (&d.kernel, &d.signature) {
+                (Some(k), Some(g)) => format!(",\"kernel\":{},\"signature\":{}", s(k), s(g)),
+                _ => String::new(),
+            };
+            format!(
+                "{{\"severity\":{},\"code\":{},\"message\":{}{kernel}}}",
+                s(if d.severity == Severity::Error { "error" } else { "warning" }),
+                s(d.code),
+                s(&d.message)
+            )
+        })
+        .collect();
+    // Warnings an `accept` line took out of the count, with the reasons given.
+    let accepted: Vec<String> = m
+        .accepted
+        .iter()
+        .map(|a| format!("{{\"code\":{},\"path\":{},\"message\":{},\"reason\":{}}}", s(a.diag.code), a.diag.path.as_deref().map_or("null".into(), s), s(&a.diag.message), s(&a.reason)))
+        .collect();
+    format!(
+        "{{\"errors\":{},\"warnings\":{},\"parts\":[{}],\"checks\":[{}],\"diags\":[{}],\"accepted\":[{}]}}\n",
+        errors,
+        m.diags.len() - errors,
+        parts.join(","),
+        checks.join(","),
+        diags.join(","),
+        accepted.join(",")
+    )
+}
+
+/// [`json`] with every result in the one finding shape as well (`"findings"`: code, level,
+/// part, feature, face, file, line, col, at, message, fix), located in `src` (the design's file,
+/// called `file`).
+pub fn json_with(m: &Model, src: &str, file: &str) -> String {
+    let base = json(m);
+    let body = base.trim_end().strip_suffix('}').unwrap_or(&base);
+    format!("{body},\"findings\":{}}}\n", crate::finding::json(&crate::finding::findings(m, src, file)))
+}

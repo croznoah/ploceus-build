@@ -23,13 +23,13 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0904] mug.grip_f: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (40.56, 6.00, 79.91), where body.side and handle.corner(-x+y) meet
-  --> design.panda:25:19
+  --> design.weave:25:19
    |  grip_f = fillet handle.top.edges 3
    |                  ^^^^^^^^^^^^^^^^
    = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp (smaller sizes tried (2.25, 1.5, 0.9) do not build either)
    = kernel: fillet, blend-terminate (sharp-curved-corner): body.side (cylinder), handle.corner(-x+y) (cylinder); at (40.559, 6, 79.907)
 error[E0904] mug.grip_b: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (40.56, -6.00, 79.91), where body.side and handle.corner(-x+y) meet
-  --> design.panda:26:19
+  --> design.weave:26:19
    |  grip_b = fillet handle.bottom.edges 3
    |                  ^^^^^^^^^^^^^^^^^^^
    = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp (smaller sizes tried (2.25, 1.5, 0.9) do not build either)

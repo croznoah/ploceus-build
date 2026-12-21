@@ -22,18 +22,18 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] organizer.soften: a fillet of 1.5 mm does not fit on the edge between body.side(-y) and ledge.side(-x): body.side(-y) is only 1 mm wide there
-  --> design.panda:17:3
+  --> design.weave:17:3
    |  soften = fillet [body.top.edges, body.bottom.edges, ledge.edges] 1.5
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: the largest fillet that fits there is just under 1 mm
    = kernel: fillet, blend-size (face-too-narrow): body.side(-y) (plane), ledge.side(-x) (plane), edge 1 (line); size 1.5; width 1; largest 1
 warning[W0546] organizer.middle: `organizer.middle` (68 x 34 x 85 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:12:3
+  --> design.weave:12:3
    |  middle = cut slot(2*bore, bore, depth: h - 5) on body.top
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.middle) >= 68` (tried: it builds), `check depth(organizer.middle) >= 34` (tried: it builds), `check volume(organizer.middle) >= 175.4 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
 warning[W0546] organizer.phone: `organizer.phone` (100 x 18.5 x 25.7 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:16:3
+  --> design.weave:16:3
    |  phone  = cut slot(100, 12, depth: 25) on ledge.side(+z) tilt 15 toward -y
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.phone) >= 100` (tried: it builds), `check depth(organizer.phone) >= 18.4` (tried: it builds), `check volume(organizer.phone) >= 29.2 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

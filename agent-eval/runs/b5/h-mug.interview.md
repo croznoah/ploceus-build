@@ -7,10 +7,10 @@ A reviewer passed the design.
 ## Answer
 
 1. **The problem I caused.** My first handle left only a 5 mm gap between the mug wall and the vertical bar. I placed the bar at x = 50 so it would clearly overlap the horizontal bars, and I never worked out the gap behind it. The instructions say a hand needs a 25 mm or larger gap, and my own comment at the top of the file said "finger room", but I never computed it. I didn't weigh any alternative. I only noticed the gap when I looked at the section render. Two smaller slips:
-   - I used `fillet` without loading `panda-edges`, which the system prompt says to read first. It happened to work.
+   - I used `fillet` without loading `ploceus-edges`, which the system prompt says to read first. It happened to work.
    - The handle positions are hard-coded numbers, so they won't follow if `od` or `h` change.
 
-2. **Did I see it?** Yes, in the front section view, where the narrow gap was obvious. The digest did not show it. It listed the handle bars' extents (x 45..55 for the vertical bar), and I would have had to subtract the 40 mm wall radius myself. After the fix I read the numbers in the digest but did not render again. The change is simple, but that was a shortcut. I also didn't use `panda probe` at all.
+2. **Did I see it?** Yes, in the front section view, where the narrow gap was obvious. The digest did not show it. It listed the handle bars' extents (x 45..55 for the vertical bar), and I would have had to subtract the 40 mm wall radius myself. After the fix I read the numbers in the digest but did not render again. The change is simple, but that was a shortcut. I also didn't use `ploceus probe` at all.
 
 3. **Confusing or missing.**
    - Nothing in the docs was wrong.

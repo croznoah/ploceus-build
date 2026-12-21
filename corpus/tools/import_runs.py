@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Copy the final designs agents wrote in agent-eval/runs/*/ into corpus/runs/, deduplicated,
-and add a manifest line for each new one (expect `new`; `panda corpus --update` then records
+and add a manifest line for each new one (expect `new`; `ploceus corpus --update` then records
 what each builds to and its time budget).
 
-A run folder holds `<task>.panda` (the design as the agent left it) and, for a multi-file
-design, `<task>.files/` (its other files: params.panda, parts/, lib/). A multi-file design is
-copied as a folder, `corpus/runs/<run>/<task>/design.panda` beside its other files.
+A run folder holds `<task>.weave` (the design as the agent left it) and, for a multi-file
+design, `<task>.files/` (its other files: params.weave, parts/, lib/). A multi-file design is
+copied as a folder, `corpus/runs/<run>/<task>/design.weave` beside its other files.
 
     python3 corpus/tools/import_runs.py            # from the repository root
 """
@@ -29,7 +29,7 @@ def files_under(d):
     out = []
     for dp, _, fs in os.walk(d):
         for f in fs:
-            if f.endswith(".panda"):
+            if f.endswith(".weave"):
                 full = os.path.join(dp, f)
                 out.append((os.path.relpath(full, d), full))
     return out
@@ -57,18 +57,18 @@ def main():
             continue
         model = models(run)
         for f in sorted(os.listdir(rd)):
-            if not f.endswith(".panda"):
+            if not f.endswith(".weave"):
                 continue
             task = f[:-6]
             src = os.path.join(rd, f)
             extra = os.path.join(rd, task + ".files")
             if os.path.isdir(extra):
-                files = [(r, p) for r, p in files_under(extra) if r != "design.panda"] + [("design.panda", src)]
+                files = [(r, p) for r, p in files_under(extra) if r != "design.weave"] + [("design.weave", src)]
                 key = tree_hash(files)
                 dest_dir = os.path.join(OUT, run, task)
-                dest = os.path.join(dest_dir, "design.panda")
+                dest = os.path.join(dest_dir, "design.weave")
             else:
-                files = [("design.panda", src)]
+                files = [("design.weave", src)]
                 key = tree_hash(files)
                 dest_dir = os.path.join(OUT, run)
                 dest = os.path.join(dest_dir, f)

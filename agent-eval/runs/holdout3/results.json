@@ -13,7 +13,7 @@
   "cache_write": 4870,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [],
   "builds": 1,
@@ -24,7 +24,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built an L-shaped bookend in `design.panda`. It builds with no errors or warnings, and it is one solid, 100 \u00d7 110 \u00d7 120 mm.\n\n- **Base:** 100 wide, 110 deep and 4 thick. The books sit on it, so their weight holds the bookend in place.\n- **Upright:** 4 mm thick and 120 mm tall, which is a bit over half the height of a typical paperback (about 110 \u00d7 180 mm). It sits at the back edge of the base.\n- **Edges:** I rounded all outside edges by 1 mm. The build reports two short edges where the upright meets the base that stay sharp.\n- **Printing:** it prints flat on its base. I haven't checked printability or strength.\n\nWidth, depth, height and thickness are all adjustable parameters at the top of the file. I did not add a gusset or any non-slip feature. A 4 mm upright may flex under a full shelf of books, so a thicker upright or a rib would help.",
+  "reply": "I built an L-shaped bookend in `design.weave`. It builds with no errors or warnings, and it is one solid, 100 \u00d7 110 \u00d7 120 mm.\n\n- **Base:** 100 wide, 110 deep and 4 thick. The books sit on it, so their weight holds the bookend in place.\n- **Upright:** 4 mm thick and 120 mm tall, which is a bit over half the height of a typical paperback (about 110 \u00d7 180 mm). It sits at the back edge of the base.\n- **Edges:** I rounded all outside edges by 1 mm. The build reports two short edges where the upright meets the base that stay sharp.\n- **Printing:** it prints flat on its base. I haven't checked printability or strength.\n\nWidth, depth, height and thickness are all adjustable parameters at the top of the file. I did not add a gusset or any non-slip feature. A 4 mm upright may flex under a full shelf of books, so a thicker upright or a rib would help.",
   "grade": {
    "file": true,
    "notes": [],
@@ -83,7 +83,7 @@
   "cache_write": 8041,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [],
@@ -96,7 +96,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built the headphone stand in `design.panda`. It builds with 0 errors and 0 warnings. I did not model any headphones, so I haven't checked the fit against a real pair.\n\n- **Base:** 150 \u00d7 130 \u00d7 12 mm with rounded corners. It is wide and heavy enough that the stand won't tip, since the headphones hang forward of the post.\n- **Post:** 40 \u00d7 22 mm and 250 mm tall, set toward the back of the base. This leaves about 235 mm of hanging space under the arm. The cups should hang free of the desk, though I chose 250 mm from my sense of typical headphone size, not a measurement.\n- **Top arm:** 40 mm wide, reaching 70 mm forward over the base. The headband rests on it.\n- **Lip:** a 10 mm lip, 14 mm high, at the front tip of the arm. It stops the headband sliding off.\n- **Overall size:** 150 \u00d7 130 \u00d7 298 mm, with all outside edges rounded 2 mm.\n\nEverything is one solid. The size parameters are `base_w`, `base_d` and `post_h`, so you can change them if your headphones need more room.",
+  "reply": "I built the headphone stand in `design.weave`. It builds with 0 errors and 0 warnings. I did not model any headphones, so I haven't checked the fit against a real pair.\n\n- **Base:** 150 \u00d7 130 \u00d7 12 mm with rounded corners. It is wide and heavy enough that the stand won't tip, since the headphones hang forward of the post.\n- **Post:** 40 \u00d7 22 mm and 250 mm tall, set toward the back of the base. This leaves about 235 mm of hanging space under the arm. The cups should hang free of the desk, though I chose 250 mm from my sense of typical headphone size, not a measurement.\n- **Top arm:** 40 mm wide, reaching 70 mm forward over the base. The headband rests on it.\n- **Lip:** a 10 mm lip, 14 mm high, at the front tip of the arm. It stops the headband sliding off.\n- **Overall size:** 150 \u00d7 130 \u00d7 298 mm, with all outside edges rounded 2 mm.\n\nEverything is one solid. The size parameters are `base_w`, `base_d` and `post_h`, so you can change them if your headphones need more room.",
   "grade": {
    "file": true,
    "notes": [],
@@ -155,7 +155,7 @@
   "cache_write": 5389,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [],
   "builds": 1,
@@ -166,7 +166,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the toothbrush holder in `design.panda` as one solid block that stands on its base. It builds with 0 errors and 0 warnings. I checked the sizes and the underside channel in the build output and views, but not the fit of an actual toothbrush, since I didn't model one.\n\n- **Size:** 124 \u00d7 42 \u00d7 60 mm, with rounded vertical corners.\n- **Slots:** four round holes of 18 mm diameter on a 28 mm pitch, each 52 mm deep. Handles are about 10\u201315 mm wide, so they fit with room to spare. About 10 mm of wall is left between neighbouring holes.\n- **Drainage:** each slot has a 5 mm drain hole through its 8 mm floor. A channel 20 mm wide and 3 mm high runs the full length of the underside, open at both ends. Water runs out through it instead of pooling under the holder.\n- **Adjustable values:** hole diameter, pitch, height and floor thickness are params, so you can resize them.\n\nThe brushes stand bristles-up in the slots.",
+  "reply": "I built the toothbrush holder in `design.weave` as one solid block that stands on its base. It builds with 0 errors and 0 warnings. I checked the sizes and the underside channel in the build output and views, but not the fit of an actual toothbrush, since I didn't model one.\n\n- **Size:** 124 \u00d7 42 \u00d7 60 mm, with rounded vertical corners.\n- **Slots:** four round holes of 18 mm diameter on a 28 mm pitch, each 52 mm deep. Handles are about 10\u201315 mm wide, so they fit with room to spare. About 10 mm of wall is left between neighbouring holes.\n- **Drainage:** each slot has a 5 mm drain hole through its 8 mm floor. A channel 20 mm wide and 3 mm high runs the full length of the underside, open at both ends. Water runs out through it instead of pooling under the holder.\n- **Adjustable values:** hole diameter, pitch, height and floor thickness are params, so you can resize them.\n\nThe brushes stand bristles-up in the slots.",
   "grade": {
    "file": true,
    "notes": [],
@@ -226,11 +226,11 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [
-   "panda-outlines"
+   "ploceus-outlines"
   ],
   "builds": 2,
   "build_errors": [
@@ -241,7 +241,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built the wedge door stop in `design.panda`. It builds with 0 errors and 0 warnings, and the side view shows the finger hole clear of the slope and the base. I didn't add the door as a reference part, so I haven't checked it against a real door gap.\n\n- **Size:** 40 mm wide, 100 mm long, 35 mm tall at the thick end. It tapers to a 3 mm tip.\n- **Grip:** a 20 mm hole runs through the thick end, side to side. At the hole's top there is about 6 mm of material above it, and the base is 4.5 mm thick below it.\n- **Adjustable:** width, length and height are parameters. I haven't re-checked the hole's clearance at other values.\n- **Printing:** it prints as one solid, with the flat base on the bed.\n\nI left the edges sharp. A fillet on the thin tip failed, so I dropped it.\n\nI didn't add anti-slip ridges on the slope or a rubber pad. The flat base is plain PETG, so on a smooth floor it may slide.",
+  "reply": "I built the wedge door stop in `design.weave`. It builds with 0 errors and 0 warnings, and the side view shows the finger hole clear of the slope and the base. I didn't add the door as a reference part, so I haven't checked it against a real door gap.\n\n- **Size:** 40 mm wide, 100 mm long, 35 mm tall at the thick end. It tapers to a 3 mm tip.\n- **Grip:** a 20 mm hole runs through the thick end, side to side. At the hole's top there is about 6 mm of material above it, and the base is 4.5 mm thick below it.\n- **Adjustable:** width, length and height are parameters. I haven't re-checked the hole's clearance at other values.\n- **Printing:** it prints as one solid, with the flat base on the bed.\n\nI left the edges sharp. A fillet on the thin tip failed, so I dropped it.\n\nI didn't add anti-slip ridges on the slope or a rubber pad. The flat base is plain PETG, so on a smooth floor it may slide.",
   "grade": {
    "file": true,
    "notes": [],
@@ -301,12 +301,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 3
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 2,
   "build_errors": [
@@ -317,7 +317,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built the wall bracket in `design.panda`. It builds with 0 errors and 0 warnings. The router is modelled as a reference part. The build shows no overlap with it and a seat on the floor.\n\n- **Cradle:** The floor is 189 \u00d7 39 \u00d7 4 mm. The router (180 \u00d7 30 \u00d7 120 mm) stands on its 180 mm edge with 0.5 mm clearance on each side, so the inside is 181 \u00d7 31 mm.\n- **Holding walls:** The 4 mm back plate is 70 mm high, and the front lip and the two end walls are 30 mm high. The top is open, so the router lifts straight out.\n- **Cable gap:** There is a 40 \u00d7 14 mm slot low in the front lip for the power cable.\n- **Wall mounting:** The back plate extends 28 mm past each end of the cradle, and each extension has two M4 countersunk holes (four in all). The screws go in beside the router, so the router never blocks the screwdriver. My first version put the holes behind the router, and the build flagged that.\n- **Check:** `single_solid(bracket)` passes.\n\nI haven't checked strength or printability. The router's weight pulls straight down on the wall, so choose wall anchors and screw lengths for your wall type.",
+  "reply": "I built the wall bracket in `design.weave`. It builds with 0 errors and 0 warnings. The router is modelled as a reference part. The build shows no overlap with it and a seat on the floor.\n\n- **Cradle:** The floor is 189 \u00d7 39 \u00d7 4 mm. The router (180 \u00d7 30 \u00d7 120 mm) stands on its 180 mm edge with 0.5 mm clearance on each side, so the inside is 181 \u00d7 31 mm.\n- **Holding walls:** The 4 mm back plate is 70 mm high, and the front lip and the two end walls are 30 mm high. The top is open, so the router lifts straight out.\n- **Cable gap:** There is a 40 \u00d7 14 mm slot low in the front lip for the power cable.\n- **Wall mounting:** The back plate extends 28 mm past each end of the cradle, and each extension has two M4 countersunk holes (four in all). The screws go in beside the router, so the router never blocks the screwdriver. My first version put the holes behind the router, and the build flagged that.\n- **Check:** `single_solid(bracket)` passes.\n\nI haven't checked strength or printability. The router's weight pulls straight down on the wall, so choose wall anchors and screw lengths for your wall type.",
   "grade": {
    "file": true,
    "notes": [],
@@ -377,11 +377,11 @@
   "tools": {
    "Skill": 1,
    "Write": 2,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 1
   },
   "skills": [
-   "panda-placement"
+   "ploceus-placement"
   ],
   "builds": 3,
   "build_errors": [
@@ -393,7 +393,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I built the dice tower in `design.panda`. It builds with 0 errors and 0 warnings, and it is one solid. I only checked it in the views and the digest. I didn't simulate a dice drop.\n\n- **Tower:** 70 \u00d7 70 \u00d7 150 mm, with 3 mm walls and a 6 mm floor. The inside is 64 \u00d7 64 mm, so 16 mm dice drop in through the open top with room to tumble.\n- **Ramp:** a 4 mm plate leaning about 25\u00b0 from horizontal. It slopes down toward the front, so dice land on it and roll out.\n- **Exit:** a 40 \u00d7 26 mm opening in the front wall, just above the floor.\n- **Tray:** a 70 \u00d7 50 mm tray out front, level with the exit floor. It has side rails and a front lip 12 mm high, so dice stay on it.\n- **Parameters:** `w` (width, 50\u2013100 mm) and `h` (height, 100\u2013220 mm).\n\nI added no reference part for the dice, so the fit of the dice in the cavity and exit is not checked by the build. The ramp is a single slope, with no zig-zag baffles to scatter the roll. A second plate leaning the other way would add that.",
+  "reply": "I built the dice tower in `design.weave`. It builds with 0 errors and 0 warnings, and it is one solid. I only checked it in the views and the digest. I didn't simulate a dice drop.\n\n- **Tower:** 70 \u00d7 70 \u00d7 150 mm, with 3 mm walls and a 6 mm floor. The inside is 64 \u00d7 64 mm, so 16 mm dice drop in through the open top with room to tumble.\n- **Ramp:** a 4 mm plate leaning about 25\u00b0 from horizontal. It slopes down toward the front, so dice land on it and roll out.\n- **Exit:** a 40 \u00d7 26 mm opening in the front wall, just above the floor.\n- **Tray:** a 70 \u00d7 50 mm tray out front, level with the exit floor. It has side rails and a front lip 12 mm high, so dice stay on it.\n- **Parameters:** `w` (width, 50\u2013100 mm) and `h` (height, 100\u2013220 mm).\n\nI added no reference part for the dice, so the fit of the dice in the cavity and exit is not checked by the build. The ramp is a single slope, with no zig-zag baffles to scatter the roll. A second plate leaning the other way would add that.",
   "grade": {
    "file": true,
    "notes": [
@@ -459,7 +459,7 @@
   "cache_write": 5718,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [],
   "builds": 1,
@@ -470,7 +470,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the pegboard hook as one printable part (PETG) in `design.panda`. I checked it only in the build views and digest, not against a modelled pegboard or scissors. It builds with 0 errors and 0 warnings.\n\n- **Pegs:** two pegs 5.6 mm across, 12 mm long, 25 mm apart vertically. They fit the 6 mm holes with 0.2 mm clearance on each side and reach through a standard board about 5 mm thick.\n- **Back plate:** 44 wide \u00d7 6 thick \u00d7 70 tall, sitting flat against the board.\n- **Shelf:** it sticks out 45 mm. A 28 \u00d7 10 mm slot goes through it, so closed scissors hang blades-down through the slot with the handles resting on the shelf. The 4 mm front lip is 14 mm tall and stops the handles sliding off.\n\nI picked the slot and shelf sizes for typical closed scissors with blades up to about 25 mm wide. If yours are larger, change the slot width and length in the `slot` line.\n\nThe lip sits 0.5 mm in from the shelf's front edge, which leaves a small step along the front. I left it that way.",
+  "reply": "I built the pegboard hook as one printable part (PETG) in `design.weave`. I checked it only in the build views and digest, not against a modelled pegboard or scissors. It builds with 0 errors and 0 warnings.\n\n- **Pegs:** two pegs 5.6 mm across, 12 mm long, 25 mm apart vertically. They fit the 6 mm holes with 0.2 mm clearance on each side and reach through a standard board about 5 mm thick.\n- **Back plate:** 44 wide \u00d7 6 thick \u00d7 70 tall, sitting flat against the board.\n- **Shelf:** it sticks out 45 mm. A 28 \u00d7 10 mm slot goes through it, so closed scissors hang blades-down through the slot with the handles resting on the shelf. The 4 mm front lip is 14 mm tall and stops the handles sliding off.\n\nI picked the slot and shelf sizes for typical closed scissors with blades up to about 25 mm wide. If yours are larger, change the slot width and length in the `slot` line.\n\nThe lip sits 0.5 mm in from the shelf's front edge, which leaves a small step along the front. I left it that way.",
   "grade": {
    "file": true,
    "notes": [
@@ -535,11 +535,11 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 2
   },
   "skills": [
-   "panda-outlines"
+   "ploceus-outlines"
   ],
   "builds": 3,
   "build_errors": [

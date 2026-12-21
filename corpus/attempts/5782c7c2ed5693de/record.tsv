@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	5782c7c2ed5693de	refused	fillet	E0514 other	-	E0514	1	E0514 organizer.soft_front: `front` has no face `side(-y)`; fix: did you mean `front.top`? (it faces -y)	panda explain corpus/attempts/5782c7c2ed5693de/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	5782c7c2ed5693de	refused	fillet	E0514 other	-	E0514	1	E0514 organizer.soft_front: `front` has no face `side(-y)`; fix: did you mean `front.top`? (it faces -y)	ploceus explain corpus/attempts/5782c7c2ed5693de/design.weave

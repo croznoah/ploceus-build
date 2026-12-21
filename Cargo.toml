@@ -8,12 +8,12 @@ version = "0.1.0"
 license = "MIT"
 
 [workspace.dependencies]
-panda-geom = { path = "crates/panda-geom" }
-panda-kernel = { path = "crates/panda-kernel" }
-panda-lang = { path = "crates/panda-lang" }
-panda-eval = { path = "crates/panda-eval" }
-panda-sim = { path = "crates/panda-sim" }
-panda-render = { path = "crates/panda-render" }
+ploceus-geom = { path = "crates/ploceus-geom" }
+ploceus-kernel = { path = "crates/ploceus-kernel" }
+ploceus-lang = { path = "crates/ploceus-lang" }
+ploceus-eval = { path = "crates/ploceus-eval" }
+ploceus-sim = { path = "crates/ploceus-sim" }
+ploceus-render = { path = "crates/ploceus-render" }
 
 [profile.dev]
 opt-level = 1

@@ -18,8 +18,8 @@
    "Skill": 2
   },
   "skills": [
-   "panda-edges",
-   "panda-placement"
+   "ploceus-edges",
+   "ploceus-placement"
   ],
   "builds": 2,
   "build_errors": [
@@ -30,7 +30,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I added two mounting flanges to the box in `design.panda`, one on each short end, so you can screw it to a wall. It builds with 0 errors and 0 warnings, and the iso render shows both flanges. I didn't probe them or check them against a wall.\n\n- **Flanges:** each is 18 mm wide and 3 mm thick, and sticks out 14 mm. They sit flush with the box base. The box is now 103 mm wide overall (x \u00b151.5).\n- **Screw holes:** each flange has one M4 clearance hole (4.5 mm) at x = \u00b144.5 mm, centred on the flange. That leaves 4.75 mm of material to the flange tip and 4.75 mm to the box wall.\n- **Access:** the holes open to the top, outside the box, so a screwdriver reaches them straight on. The lid doesn't cover them.\n- **Cable slot:** it's above the flange on the \u2212x end, so it isn't blocked.\n- **Checks:** `single_solid`, `fits_bed` and `wall >= 1.6` still pass. The overall 103 x 55 mm footprint fits the 220 mm bed.\n\n- **Orientation:** the flanges are at the base, so the box mounts with its back flat against the wall, or lying down on a surface. If you want it flat against a wall with the lid facing out, tell me.\n- **Wall fixings:** M4 is a guess. For drywall or masonry you'd want a matching anchor, and I can resize the holes (for example M3 or M5) or add a countersink.",
+  "reply": "I added two mounting flanges to the box in `design.weave`, one on each short end, so you can screw it to a wall. It builds with 0 errors and 0 warnings, and the iso render shows both flanges. I didn't probe them or check them against a wall.\n\n- **Flanges:** each is 18 mm wide and 3 mm thick, and sticks out 14 mm. They sit flush with the box base. The box is now 103 mm wide overall (x \u00b151.5).\n- **Screw holes:** each flange has one M4 clearance hole (4.5 mm) at x = \u00b144.5 mm, centred on the flange. That leaves 4.75 mm of material to the flange tip and 4.75 mm to the box wall.\n- **Access:** the holes open to the top, outside the box, so a screwdriver reaches them straight on. The lid doesn't cover them.\n- **Cable slot:** it's above the flange on the \u2212x end, so it isn't blocked.\n- **Checks:** `single_solid`, `fits_bed` and `wall >= 1.6` still pass. The overall 103 x 55 mm footprint fits the 220 mm bed.\n\n- **Orientation:** the flanges are at the base, so the box mounts with its back flat against the wall, or lying down on a surface. If you want it flat against a wall with the lid facing out, tell me.\n- **Wall fixings:** M4 is a guess. For drywall or masonry you'd want a matching anchor, and I can resize the holes (for example M3 or M5) or add a countersink.",
   "grade": {
    "file": true,
    "notes": [],
@@ -326,9 +326,9 @@
    "Edit": 14
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement",
-   "panda-edges"
+   "ploceus-shapes",
+   "ploceus-placement",
+   "ploceus-edges"
   ],
   "builds": 10,
   "build_errors": [
@@ -503,7 +503,7 @@
    "Edit": 3
   },
   "skills": [
-   "panda-outlines"
+   "ploceus-outlines"
   ],
   "builds": 2,
   "build_errors": [
@@ -614,7 +614,7 @@
     "cost": 0.0875992,
     "renders": 1
    },
-   "interview": "1. **What I assumed.**\n   - **Screw heads, checked by memory.** I moved the gussets outward in turn 2 because I assumed an M5 head is about 9.5 mm across. I worked that out in my head and never modelled a screw head or a `reference` part. The workflow says a fit counts as checked only when it is modelled, so the head clearance of about 1.2 mm is unverified. I did consider adding a reference part and skipped it as too much for a small edit.\n   - **\"The holes\" meaning all four.** I read it as all four, and I left the base holes at \u00b110. I flagged that choice but did not ask.\n   - **No requirements list.** I skipped the step-1 list in `design.panda`. I had no hand, driver or load list to check the work against.\n   - **Sturdier by geometry only.** I assumed two 4 mm gussets would be sturdier without any number to back it. I said so in my reply. I also skipped the simpler options of an inner-corner fillet or a thicker wall and base.\n\n2. **Did I see it?**\n   - **Turn 1:** I rendered it and looked, and it looked right.\n   - **Turn 2:** I did not render at all. I relied on the digest and said so. A render with a screw-head reference part would have shown the head against the rib.\n   - **Digest:** it only said \"go into nothing in the design\". Nothing in it warns about head or driver clearance.\n\n3. **Confusing or missing.**\n   - The build note \"Not checked: \u2026 strength\" is accurate, but nothing offers any strength estimate, so \"sturdier\" can't be measured.\n   - The `polygon \u2026 along +x` coordinate meaning ((y, z) points) is explained well in the skill. The `at [list]` combined with `along` was not shown there, and I only learned it worked from the digest saying `x2`.\n   - The workflow's request for a render and a written list is easy to skip on a small edit, and no tool reminds you.\n\n4. **Single change.** Make `hole(M5 clearance)` able to declare its screw head as a keep-out zone that the build checks against other features, with a warning such as \"M5 head (d9.5) at wh intersects gussets\". That would have caught or confirmed my head-clearance guess without a hand-built reference part."
+   "interview": "1. **What I assumed.**\n   - **Screw heads, checked by memory.** I moved the gussets outward in turn 2 because I assumed an M5 head is about 9.5 mm across. I worked that out in my head and never modelled a screw head or a `reference` part. The workflow says a fit counts as checked only when it is modelled, so the head clearance of about 1.2 mm is unverified. I did consider adding a reference part and skipped it as too much for a small edit.\n   - **\"The holes\" meaning all four.** I read it as all four, and I left the base holes at \u00b110. I flagged that choice but did not ask.\n   - **No requirements list.** I skipped the step-1 list in `design.weave`. I had no hand, driver or load list to check the work against.\n   - **Sturdier by geometry only.** I assumed two 4 mm gussets would be sturdier without any number to back it. I said so in my reply. I also skipped the simpler options of an inner-corner fillet or a thicker wall and base.\n\n2. **Did I see it?**\n   - **Turn 1:** I rendered it and looked, and it looked right.\n   - **Turn 2:** I did not render at all. I relied on the digest and said so. A render with a screw-head reference part would have shown the head against the rib.\n   - **Digest:** it only said \"go into nothing in the design\". Nothing in it warns about head or driver clearance.\n\n3. **Confusing or missing.**\n   - The build note \"Not checked: \u2026 strength\" is accurate, but nothing offers any strength estimate, so \"sturdier\" can't be measured.\n   - The `polygon \u2026 along +x` coordinate meaning ((y, z) points) is explained well in the skill. The `at [list]` combined with `along` was not shown there, and I only learned it worked from the digest saying `x2`.\n   - The workflow's request for a render and a written list is easy to skip on a small edit, and no tool reminds you.\n\n4. **Single change.** Make `hole(M5 clearance)` able to declare its screw head as a keep-out zone that the build checks against other features, with a warning such as \"M5 head (d9.5) at wh intersects gussets\". That would have caught or confirmed my head-clearance guess without a hand-built reference part."
   }
  }
 ]

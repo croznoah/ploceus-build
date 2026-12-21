@@ -7,12 +7,12 @@ The desktop agent and the default evaluation share [the workbench](../ui/agent/w
 Run from the repository root. These commands make no model calls.
 
 ```sh
-cargo build --release -p panda-cli
-target/release/panda inspire "phone stand cat" refs.png
-target/release/panda compare study.png examples/designs/ribbon.panda examples/designs/kitten.panda
-target/release/panda render examples/designs/kitten.panda product.png --style studio --view iso
-target/release/panda render examples/designs/kitten.panda outline.png --style silhouette --view front
-target/release/panda render examples/designs/kitten.panda fit.png --section x=0
+cargo build --release -p ploceus-cli
+target/release/ploceus inspire "phone stand cat" refs.png
+target/release/ploceus compare study.png examples/designs/ribbon.weave examples/designs/kitten.weave
+target/release/ploceus render examples/designs/kitten.weave product.png --style studio --view iso
+target/release/ploceus render examples/designs/kitten.weave outline.png --style silhouette --view front
+target/release/ploceus render examples/designs/kitten.weave fit.png --section x=0
 python3 -B agent-eval/test_design.py
 ```
 
@@ -32,19 +32,19 @@ python3 agent-eval/run.py --tasks-file tasks_transfer.json --model opus --varian
 python3 agent-eval/preference.py out/review --runs agent-eval/runs/pref-E agent-eval/runs/pref-F
 ```
 
-`--variant E` runs the kit prompt as written, with Bash limited to `panda`. `--variant F` (the default) runs the workbench below, the way the app does.
+`--variant E` runs the kit prompt as written, with Bash limited to `ploceus`. `--variant F` (the default) runs the workbench below, the way the app does.
 
 Open `out/review/vote.html` locally. Each pair has randomized order. The page embeds the images and exports votes locally. Keep `key.json` separate from voters. Score the downloaded file with `python3 agent-eval/preference.py out/review --votes votes.json`. The score reports wins and ties, plus for each run: engineering results, task outcomes, time, generator tokens, cost, builds with errors and solid volume. Costs exclude the grading judge. Missing or unbuildable pairs get no preference vote, so check the skipped list and all engineering failures before interpreting wins.
 
 ## Workbench (the desktop agent, `--variant F`)
 
-[`ui/agent/workbench.py`](../ui/agent/workbench.py) is shared by the desktop agent and `run.py --variant F`. It wraps `panda mcp` and adds a second tool, `shell`.
+[`ui/agent/workbench.py`](../ui/agent/workbench.py) is shared by the desktop agent and `run.py --variant F`. It wraps `ploceus mcp` and adds a second tool, `shell`.
 
-- **Shell.** Bash and Python run under Bubblewrap in a private copy of the design folder (`/work`): no network, no host environment or credentials, CPU, memory and file-size limits. Only changed `.panda` files outside `ideas/` are copied back. Without Bubblewrap the tool is not offered and the agent uses Write, Edit and build.
+- **Shell.** Bash and Python run under Bubblewrap in a private copy of the design folder (`/work`): no network, no host environment or credentials, CPU, memory and file-size limits. Only changed `.weave` files outside `ideas/` are copied back. Without Bubblewrap the tool is not offered and the agent uses Write, Edit and build.
 - **Before the first inference.** The harness classifies the request with deterministic rules: 0 for edits, standard parts and dimensioned primitives, 1 for ordinary products, 2 for open styling words such as sculpted, stand, dock, lamp or kettle. Levels 1 and 2 attach two catalog references and their render. Level 2 also asks for two silhouettes.
 - **Every build.** Each change to the main design returns the digest, the advisory form report and one review sheet: studio view, front and right silhouettes, assembled front and a central section. A sheet that is almost unchanged from the last one is replaced by a note. Two or more files in `ideas/` are compared automatically.
 - **Completion gate.** When the agent stops, the harness checks the files on disk. The current revision must have been seen and be clean (0 errors, 0 warnings, no failed or skipped checks). At level 2 a comparison must show at least two different silhouettes: at least 8% of their combined ink differs and neither has errors. If something is missing, the harness sends the evidence back once. The desktop app shows any remaining gap with the reply.
-- **CLI.** `panda search`, `inspect` and `verify` (`--set name=value`), `sweep --param name=a:b:step` and `optimize --vary a,b --minimize volume --require checks`. These only read the design.
+- **CLI.** `ploceus search`, `inspect` and `verify` (`--set name=value`), `sweep --param name=a:b:step` and `optimize --vary a,b --minimize volume --require checks`. These only read the design.
 
 ```sh
 python3 agent-eval/run.py --tasks-file tasks_transfer.json --model sonnet --variant F --label bench-F --interview off

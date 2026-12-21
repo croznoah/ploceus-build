@@ -1,0 +1,10 @@
+// Modular desk organizer: tray with 8 sockets; every module uses the same plug (params.weave)
+design desk_organizer "Desk organizer with plug-in modules"
+use "params.weave"
+
+include "parts/tray.weave"
+include "parts/pen_cup.weave"
+include "parts/card_holder.weave"
+include "parts/phone_stand.weave"
+
+check no_overlap(tray, pen_cup, card_holder, phone_stand)

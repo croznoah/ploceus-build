@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	8bc9803ab60612ac	refused	-	E0205 other	-	E0205	1	E0205: feature `studs` has the same name as a parameter; fix: rename the feature	panda explain corpus/attempts/8bc9803ab60612ac/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	8bc9803ab60612ac	refused	-	E0205 other	-	E0205	1	E0205: feature `studs` has the same name as a parameter; fix: rename the feature	ploceus explain corpus/attempts/8bc9803ab60612ac/design.weave

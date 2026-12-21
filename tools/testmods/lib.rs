@@ -1,4 +1,4 @@
-//! The test helper package of each crate (`panda_<crate>_testmods`):
+//! The test helper package of each crate (`ploceus_<crate>_testmods`):
 //! `test_modules!()` puts every integration test file of the crate in its one test binary (see
 //! tools/testmods/build.rs), and [`timing`] keeps wall-clock tests honest on a busy machine.
 //! See docs/agent-dev.md.

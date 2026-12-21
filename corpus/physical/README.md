@@ -9,13 +9,13 @@ ready for you: the designs, the predictions, a results format and a command that
 
 | Coupon | Tests | Print |
 |---|---|---|
-| `fits_04.panda` | press, snug, slide and loose holes for an 8 mm peg, 0.4 mm nozzle | PETG, plate flat, peg upright |
-| `fits_06.panda` | the same with a 0.6 mm nozzle (bigger clearances) | PETG, 0.6 mm nozzle, 0.3 mm layers |
-| `snap_coupon.panda` | a stiff snap hook printed across the layers: predicted to **crack** | PETG, lid upside down |
-| `snap_gentle.panda` | a longer, shallower hook: predicted to survive | PETG, lid upside down |
-| `hinge_coupon.panda` | a two-layer living hinge folded 180 degrees | PETG, flat |
-| `hook_load.panda` | an 80 mm cantilever with 5 N (510 g) on it: deflection, strength, creep | PLA, as modelled, support under the arm |
-| `overhangs.panda` | ledges at 30, 45 and 60 degrees; bridges of 10, 30 and 60 mm | PLA, no supports |
+| `fits_04.weave` | press, snug, slide and loose holes for an 8 mm peg, 0.4 mm nozzle | PETG, plate flat, peg upright |
+| `fits_06.weave` | the same with a 0.6 mm nozzle (bigger clearances) | PETG, 0.6 mm nozzle, 0.3 mm layers |
+| `snap_coupon.weave` | a stiff snap hook printed across the layers: predicted to **crack** | PETG, lid upside down |
+| `snap_gentle.weave` | a longer, shallower hook: predicted to survive | PETG, lid upside down |
+| `hinge_coupon.weave` | a two-layer living hinge folded 180 degrees | PETG, flat |
+| `hook_load.weave` | an 80 mm cantilever with 5 N (510 g) on it: deflection, strength, creep | PLA, as modelled, support under the arm |
+| `overhangs.weave` | ledges at 30, 45 and 60 degrees; bridges of 10, 30 and 60 mm | PLA, no supports |
 
 `predictions.tsv` lists every prediction: the coupon, an id, the predicted value (when there is
 a number), the predicted outcome, how to test it, and what the digest said. Comments starting
@@ -25,7 +25,7 @@ a number), the predicted outcome, how to test it, and what the digest said. Comm
 
 1. Print each coupon as its header comment says. Use the nozzle, layer height and material in
    its `printer { }` line. If you print with something else, change that line first and run
-   `panda physical predict --write`, so the predictions are for what you printed.
+   `ploceus physical predict --write`, so the predictions are for what you printed.
 2. Test each line of `predictions.tsv` whose outcome is not `-`, as its `test` column says.
 3. Log what you saw in a results file, one line per test, tab separated (copy
    `results.example.tsv`):
@@ -43,16 +43,16 @@ a number), the predicted outcome, how to test it, and what the digest said. Comm
    tab-separated fields (both count against `--strict`).
 4. Compare:
 
-       panda physical compare corpus/physical/results.tsv          # report
-       panda physical compare corpus/physical/results.tsv --strict # exit 1 on any disagreement
-       panda physical compare … --tol 0.2                          # numbers within 20% (default 30%)
+       ploceus physical compare corpus/physical/results.tsv          # report
+       ploceus physical compare corpus/physical/results.tsv --strict # exit 1 on any disagreement
+       ploceus physical compare … --tol 0.2                          # numbers within 20% (default 30%)
 
    Each line says `agree`, `DISAGREE` or `unknown` (no such prediction, or a fact that is not
    compared), then a summary: how many agree, and how many testable predictions are logged.
 5. A disagreement is a finding: open the coupon, read the digest line it came from (the last
    column of `predictions.tsv`), and fix the model behind it (fit allowances in the printer
    settings, material limits, the beam model, the overhang rule). Then re-record the
-   predictions (`panda physical predict --write`) and print again.
+   predictions (`ploceus physical predict --write`) and print again.
 
-`panda physical check` (run by the test suite) fails when a code change alters any prediction,
+`ploceus physical check` (run by the test suite) fails when a code change alters any prediction,
 so logged results are never silently compared against different predictions.

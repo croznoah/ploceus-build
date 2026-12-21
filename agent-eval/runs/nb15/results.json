@@ -14,13 +14,13 @@
   "tools": {
    "Skill": 2,
    "Write": 2,
-   "mcp__panda__build": 4,
+   "mcp__ploceus__build": 4,
    "Bash": 1,
    "Edit": 4
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 4,
   "build_errors": [
@@ -35,7 +35,7 @@
   "denied": [
    "Bash:{\"command\": \"sed -i 's/on body.top at {y: 27}/on body.top at {y: 30}/; s/rounded_box(104, 26, h: 72/rounded_box(104, 20,"
   ],
-  "reply": "I built the cat stand in `design.panda`. It builds with 0 errors and 0 warnings, but it only vaguely reads as a cat. It is an upright box with ears, eye and nose holes and a tail. I haven't printed it, and I didn't reduce the part to a nicer cat outline.\n\n- **Body:** a rounded base, 104 \u00d7 80 \u00d7 34 mm.\n- **Slot:** it leans back 22\u00b0 and takes a phone up to 80 \u00d7 10 mm with a case. It is 81 \u00d7 11 mm, about 0.5 mm of clearance a side, and 26 mm deep.\n- **Back:** a 20 mm thick wall up to 106 mm high. It catches the phone's back so it can't tip over backward.\n- **Face:** two cone ears, two round eyes and a nose on the front.\n- **Tail:** it sticks out at the right-hand end and curls up.\n- **Cable:** a 10 mm hole through the back wall opens into the slot, so a charger cable can reach the phone's port.\n\nThe checks that ran:\n- **Phone stays put:** a 150 mm phone, modelled as a ghost part and dropped in, rests at about 19\u00b0 against the back wall.\n- **Stability:** the stand tips only at 28.6\u00b0, and the minimum check is 10\u00b0.\n- **Walls:** the thinnest wall is 7.5 mm.\n- **Print:** it is a single solid.\n\nThings I left out or changed:\n- I took out the outside edge rounding because the kernel can't round the bottom edge of the front face. The corners of the base are still rounded.\n- The cat faces the user from the front, below the phone, and the back wall sits behind the phone. The eyes and nose are shallow 1.5 mm dimples, not full detail.\n\nThe three sizes you may want to change are the `phone_w`, `phone_t` and `lean` parameters at the top of the file.",
+  "reply": "I built the cat stand in `design.weave`. It builds with 0 errors and 0 warnings, but it only vaguely reads as a cat. It is an upright box with ears, eye and nose holes and a tail. I haven't printed it, and I didn't reduce the part to a nicer cat outline.\n\n- **Body:** a rounded base, 104 \u00d7 80 \u00d7 34 mm.\n- **Slot:** it leans back 22\u00b0 and takes a phone up to 80 \u00d7 10 mm with a case. It is 81 \u00d7 11 mm, about 0.5 mm of clearance a side, and 26 mm deep.\n- **Back:** a 20 mm thick wall up to 106 mm high. It catches the phone's back so it can't tip over backward.\n- **Face:** two cone ears, two round eyes and a nose on the front.\n- **Tail:** it sticks out at the right-hand end and curls up.\n- **Cable:** a 10 mm hole through the back wall opens into the slot, so a charger cable can reach the phone's port.\n\nThe checks that ran:\n- **Phone stays put:** a 150 mm phone, modelled as a ghost part and dropped in, rests at about 19\u00b0 against the back wall.\n- **Stability:** the stand tips only at 28.6\u00b0, and the minimum check is 10\u00b0.\n- **Walls:** the thinnest wall is 7.5 mm.\n- **Print:** it is a single solid.\n\nThings I left out or changed:\n- I took out the outside edge rounding because the kernel can't round the bottom edge of the front face. The corners of the base are still rounded.\n- The cat faces the user from the front, below the phone, and the back wall sits behind the phone. The eyes and nose are shallow 1.5 mm dimples, not full detail.\n\nThe three sizes you may want to change are the `phone_w`, `phone_t` and `lean` parameters at the top of the file.",
   "grade": {
    "file": true,
    "notes": [
@@ -104,11 +104,11 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 4,
+   "mcp__ploceus__build": 4,
    "Edit": 4
   },
   "skills": [
-   "panda-outlines"
+   "ploceus-outlines"
   ],
   "builds": 4,
   "build_errors": [
@@ -121,7 +121,7 @@
   "probes": 0,
   "looks": 4,
   "denied": [],
-  "reply": "I built a tablet stand for recipes, and it builds with 0 errors and 0 warnings. I tested the fit against a stand-in 10-inch tablet (250 \u00d7 175 \u00d7 9 mm) leaning in it. It rests on the base and the back plate with no overlap.\n\n- **Angle and lip:** The tablet leans back about 70\u00b0 from flat, which is easy to read from a standing position. A 12 mm slot at the bottom holds it, and a 24 mm lip at the front stops it sliding forward.\n- **Cable gap:** There is a 40 mm gap in the lip so a charging cable can reach the tablet's bottom edge.\n- **Size and stability:** The stand is 220 mm wide, 150 mm deep and 120 mm tall. The base extends 120 mm behind the plate, so the stand shouldn't tip back under the tablet's weight. The stand is one solid piece with 8 mm minimum thickness. It is meant to be printed in PETG and weighs about 1.7 kg, which is solid but heavy.\n- **Weight saving:** I cut a triangular window out of each side of the rear brace to save material.\n- **Your tablet:** I assumed a 10-inch tablet in a case, 9 mm thick. For a different tablet, change `width` (150\u2013280 mm) or the 12 mm slot gap. Say if you have a different model and I'll size it to match.\n- **Not modelled:** The back plate is flat, so there is no rubber or silicone grip, and I did not model strength. It's worth adding a thin non-slip pad under the base for a kitchen counter.\n\nThe design is in `design.panda`.",
+  "reply": "I built a tablet stand for recipes, and it builds with 0 errors and 0 warnings. I tested the fit against a stand-in 10-inch tablet (250 \u00d7 175 \u00d7 9 mm) leaning in it. It rests on the base and the back plate with no overlap.\n\n- **Angle and lip:** The tablet leans back about 70\u00b0 from flat, which is easy to read from a standing position. A 12 mm slot at the bottom holds it, and a 24 mm lip at the front stops it sliding forward.\n- **Cable gap:** There is a 40 mm gap in the lip so a charging cable can reach the tablet's bottom edge.\n- **Size and stability:** The stand is 220 mm wide, 150 mm deep and 120 mm tall. The base extends 120 mm behind the plate, so the stand shouldn't tip back under the tablet's weight. The stand is one solid piece with 8 mm minimum thickness. It is meant to be printed in PETG and weighs about 1.7 kg, which is solid but heavy.\n- **Weight saving:** I cut a triangular window out of each side of the rear brace to save material.\n- **Your tablet:** I assumed a 10-inch tablet in a case, 9 mm thick. For a different tablet, change `width` (150\u2013280 mm) or the 12 mm slot gap. Say if you have a different model and I'll size it to match.\n- **Not modelled:** The back plate is flat, so there is no rubber or silicone grip, and I did not model strength. It's worth adding a thin non-slip pad under the base for a kitchen counter.\n\nThe design is in `design.weave`.",
   "grade": {
    "file": true,
    "notes": [],
@@ -185,7 +185,7 @@
   "cache_write": 16820,
   "tools": {
    "Read": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 2
   },
   "skills": [],
@@ -198,7 +198,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I added a second, smaller hook below the first one, in `design.panda`. The build has 0 errors and 0 warnings, and the single-solid and wall checks pass. I judged the fit from the side view only. I did not add a scarf or bag as a reference part, so the hook sizes were not checked against one.\n\n- **Screw holes:** The two M5 countersunk holes are unchanged, at z = 20 and z = 90.\n- **Plate:** To make room, I made it taller. It now runs from z = \u221240 to 110, so it is 150 mm tall instead of 110.\n- **Original hook:** Unchanged. The arm is 24 \u00d7 18 mm and 60 mm out, with an upturned tip. It sits at z 46\u201364, with the tip reaching z = 80.\n- **New hook:** The arm is 20 \u00d7 14 mm and 44 mm out, with a 26 mm tip turned up. It sits at z \u221212 to 2, with the tip reaching z = 14.\n- **Clearances:**\n  - The new arm sits about 23 mm below the lower screw head, which ends at z = 25.2.\n  - The new tip ends at z = 14, about 32 mm below the original arm.\n\nI put the new hook below the lower screw rather than between the screws. There wasn't room between them without it colliding with the screw head or the first arm.",
+  "reply": "I added a second, smaller hook below the first one, in `design.weave`. The build has 0 errors and 0 warnings, and the single-solid and wall checks pass. I judged the fit from the side view only. I did not add a scarf or bag as a reference part, so the hook sizes were not checked against one.\n\n- **Screw holes:** The two M5 countersunk holes are unchanged, at z = 20 and z = 90.\n- **Plate:** To make room, I made it taller. It now runs from z = \u221240 to 110, so it is 150 mm tall instead of 110.\n- **Original hook:** Unchanged. The arm is 24 \u00d7 18 mm and 60 mm out, with an upturned tip. It sits at z 46\u201364, with the tip reaching z = 80.\n- **New hook:** The arm is 20 \u00d7 14 mm and 44 mm out, with a 26 mm tip turned up. It sits at z \u221212 to 2, with the tip reaching z = 14.\n- **Clearances:**\n  - The new arm sits about 23 mm below the lower screw head, which ends at z = 25.2.\n  - The new tip ends at z = 14, about 32 mm below the original arm.\n\nI put the new hook below the lower screw rather than between the screws. There wasn't room between them without it colliding with the screw head or the first arm.",
   "grade": {
    "file": true,
    "notes": [],
@@ -288,11 +288,11 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 2,
   "build_errors": [
@@ -303,7 +303,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built the grommet and a cap that fits it. The build shows 0 errors and 0 warnings, and the checks pass. The desk is modelled as a reference part. The grommet's flange sits on the desk top (contact at z = 25), and the sleeve fits the 60 mm hole with no overlap.\n\n- **Grommet:** The sleeve is 58.6 mm outside diameter and 50 mm inside, 25 mm long to match the desk. That leaves 0.7 mm clearance per side in the hole and a 4.3 mm wall. The flange is 76 mm across and 3 mm thick, 28 mm tall in total.\n- **Cap:** A 66 mm disc, 3 mm thick, rests on the flange. A 49.4 mm plug, 6 mm long, goes into the bore with 0.3 mm clearance per side, which keeps the cap from sliding sideways. A 34 \u00d7 14 mm slot with rounded ends goes through the cap for the cables, with a 1 mm round on the top edge.\n- **Adjustable sizes:** The hole diameter, desk thickness and wall are `param` values, so the design follows if they change.\n- **Checks:** The two parts print as separate solids, the thinnest wall is 3 mm, and the height is 28 mm.\n\nI dropped my first clearance check between cap and grommet because the cap is meant to rest on the flange, so it always read 0. The plug clearance comes from the dimensions above and is not tested by the build.\n\nThe slot is fixed at 34 \u00d7 14 mm, so it only passes a few cables with plugs. It is a one-number edit if you want it larger.\n\nThe design is in `design.panda`.",
+  "reply": "I built the grommet and a cap that fits it. The build shows 0 errors and 0 warnings, and the checks pass. The desk is modelled as a reference part. The grommet's flange sits on the desk top (contact at z = 25), and the sleeve fits the 60 mm hole with no overlap.\n\n- **Grommet:** The sleeve is 58.6 mm outside diameter and 50 mm inside, 25 mm long to match the desk. That leaves 0.7 mm clearance per side in the hole and a 4.3 mm wall. The flange is 76 mm across and 3 mm thick, 28 mm tall in total.\n- **Cap:** A 66 mm disc, 3 mm thick, rests on the flange. A 49.4 mm plug, 6 mm long, goes into the bore with 0.3 mm clearance per side, which keeps the cap from sliding sideways. A 34 \u00d7 14 mm slot with rounded ends goes through the cap for the cables, with a 1 mm round on the top edge.\n- **Adjustable sizes:** The hole diameter, desk thickness and wall are `param` values, so the design follows if they change.\n- **Checks:** The two parts print as separate solids, the thinnest wall is 3 mm, and the height is 28 mm.\n\nI dropped my first clearance check between cap and grommet because the cap is meant to rest on the flange, so it always read 0. The plug clearance comes from the dimensions above and is not tested by the build.\n\nThe slot is fixed at 34 \u00d7 14 mm, so it only passes a few cables with plugs. It is a one-number edit if you want it larger.\n\nThe design is in `design.weave`.",
   "grade": {
    "file": true,
    "notes": [
@@ -374,7 +374,7 @@
     "cost": 0.0911006,
     "renders": 1
    },
-   "interview": "1. **Assumption.** I treated \"a cap with a slot for the cables\" as one closed slot in the middle, the way a desk grommet is often drawn. I did not walk through how someone actually uses it. Cables with plugs are already in the hole, so the cap has to go on from the side or the slot has to open to the edge. I did not consider an edge-open slot, a split cap or a bigger opening. I even wrote in my reply that the slot \"only passes a few cables with plugs\", so I saw the weakness and shipped it anyway. That was a judgment lapse. The workflow said to walk through one use start to finish, and I skipped the step where the cap is fitted.\n\n2. **Did I see it?** No. The renders showed a closed slot and I read that as \"has a slot\", not as \"can it be installed\". The digest has no way to show this. Two things would have made it visible. One is a reference part for a typical cable plug, such as a 12 \u00d7 20 mm USB-A plug, with `check` lines for whether it passes the slot and whether the cap can be fitted with it in place. The other is a workflow prompt that makes me list the order of assembly.\n\n3. **Confusing or missing.**\n   - The first `gap(cap, grommet) >= 0.2` check failed at 0 mm for an intended contact, and nothing says how to express \"touches by design, but has radial clearance\". I removed the check, so the 0.3 mm plug clearance is untested. The digest only gives a gap number when parts do not touch.\n   - The system prompt says \"turn every item you can measure into a `check` line\", but I found no check for \"a body of this size passes through this opening\" or \"can be installed without being threaded\".\n   - The `cut slot(...) \u2026 through` syntax was not obvious. I used `through` on a face and it worked, but I never confirmed whether `through` on a plate cuts only the plate.\n\n4. **Single change.** Add a feature that tests assembly and access: for example, `check installable(cap, over: cables)`. It would move a reference part along the fitting direction and report where it is blocked. Together with a standard \"cable plug\" reference part in `panda-parts`, this would make closed-slot designs fail visibly instead of passing silently."
+   "interview": "1. **Assumption.** I treated \"a cap with a slot for the cables\" as one closed slot in the middle, the way a desk grommet is often drawn. I did not walk through how someone actually uses it. Cables with plugs are already in the hole, so the cap has to go on from the side or the slot has to open to the edge. I did not consider an edge-open slot, a split cap or a bigger opening. I even wrote in my reply that the slot \"only passes a few cables with plugs\", so I saw the weakness and shipped it anyway. That was a judgment lapse. The workflow said to walk through one use start to finish, and I skipped the step where the cap is fitted.\n\n2. **Did I see it?** No. The renders showed a closed slot and I read that as \"has a slot\", not as \"can it be installed\". The digest has no way to show this. Two things would have made it visible. One is a reference part for a typical cable plug, such as a 12 \u00d7 20 mm USB-A plug, with `check` lines for whether it passes the slot and whether the cap can be fitted with it in place. The other is a workflow prompt that makes me list the order of assembly.\n\n3. **Confusing or missing.**\n   - The first `gap(cap, grommet) >= 0.2` check failed at 0 mm for an intended contact, and nothing says how to express \"touches by design, but has radial clearance\". I removed the check, so the 0.3 mm plug clearance is untested. The digest only gives a gap number when parts do not touch.\n   - The system prompt says \"turn every item you can measure into a `check` line\", but I found no check for \"a body of this size passes through this opening\" or \"can be installed without being threaded\".\n   - The `cut slot(...) \u2026 through` syntax was not obvious. I used `through` on a face and it worked, but I never confirmed whether `through` on a plate cuts only the plate.\n\n4. **Single change.** Add a feature that tests assembly and access: for example, `check installable(cap, over: cables)`. It would move a reference part along the fitting direction and report where it is blocked. Together with a standard \"cable plug\" reference part in `ploceus-parts`, this would make closed-slot designs fail visibly instead of passing silently."
   }
  }
 ]

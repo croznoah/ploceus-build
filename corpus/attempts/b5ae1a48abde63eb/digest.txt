@@ -53,7 +53,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0514] box.tab_rnd: `tab_l` has no face `side(-x)`
-  --> design.panda:51:20
+  --> design.weave:51:20
    |  tab_rnd = fillet [tab_l.side(-x).edges(along: z), tab_r.side(+x).edges(along: z)] 3
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: did you mean `tab_l.top` (tried: as written it does not build here, so adapt it)? (it faces -x)

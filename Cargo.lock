@@ -563,103 +563,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "panda-cli"
-version = "0.1.0"
-dependencies = [
- "miniz_oxide",
- "panda-cli-testmods",
- "panda-eval",
- "panda-geom",
- "panda-kernel",
- "panda-lang",
- "panda-render",
- "regex",
-]
-
-[[package]]
-name = "panda-cli-testmods"
-version = "0.1.0"
-
-[[package]]
-name = "panda-eval"
-version = "0.1.0"
-dependencies = [
- "panda-eval-testmods",
- "panda-geom",
- "panda-kernel",
- "panda-lang",
- "panda-render",
- "panda-sim",
- "spade",
-]
-
-[[package]]
-name = "panda-eval-testmods"
-version = "0.1.0"
-
-[[package]]
-name = "panda-geom"
-version = "0.1.0"
-dependencies = [
- "panda-geom-testmods",
-]
-
-[[package]]
-name = "panda-geom-testmods"
-version = "0.1.0"
-
-[[package]]
-name = "panda-kernel"
-version = "0.1.0"
-dependencies = [
- "miniz_oxide",
- "panda-geom",
- "panda-kernel-testmods",
- "spade",
-]
-
-[[package]]
-name = "panda-kernel-testmods"
-version = "0.1.0"
-
-[[package]]
-name = "panda-lang"
-version = "0.1.0"
-dependencies = [
- "panda-lang-testmods",
-]
-
-[[package]]
-name = "panda-lang-testmods"
-version = "0.1.0"
-
-[[package]]
-name = "panda-render"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "panda-render-testmods",
- "pollster",
- "wgpu",
-]
-
-[[package]]
-name = "panda-render-testmods"
-version = "0.1.0"
-
-[[package]]
-name = "panda-sim"
-version = "0.1.0"
-dependencies = [
- "panda-geom",
- "panda-sim-testmods",
-]
-
-[[package]]
-name = "panda-sim-testmods"
-version = "0.1.0"
-
-[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -693,6 +596,103 @@ name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
+
+[[package]]
+name = "ploceus-cli"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide",
+ "ploceus-cli-testmods",
+ "ploceus-eval",
+ "ploceus-geom",
+ "ploceus-kernel",
+ "ploceus-lang",
+ "ploceus-render",
+ "regex",
+]
+
+[[package]]
+name = "ploceus-cli-testmods"
+version = "0.1.0"
+
+[[package]]
+name = "ploceus-eval"
+version = "0.1.0"
+dependencies = [
+ "ploceus-eval-testmods",
+ "ploceus-geom",
+ "ploceus-kernel",
+ "ploceus-lang",
+ "ploceus-render",
+ "ploceus-sim",
+ "spade",
+]
+
+[[package]]
+name = "ploceus-eval-testmods"
+version = "0.1.0"
+
+[[package]]
+name = "ploceus-geom"
+version = "0.1.0"
+dependencies = [
+ "ploceus-geom-testmods",
+]
+
+[[package]]
+name = "ploceus-geom-testmods"
+version = "0.1.0"
+
+[[package]]
+name = "ploceus-kernel"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide",
+ "ploceus-geom",
+ "ploceus-kernel-testmods",
+ "spade",
+]
+
+[[package]]
+name = "ploceus-kernel-testmods"
+version = "0.1.0"
+
+[[package]]
+name = "ploceus-lang"
+version = "0.1.0"
+dependencies = [
+ "ploceus-lang-testmods",
+]
+
+[[package]]
+name = "ploceus-lang-testmods"
+version = "0.1.0"
+
+[[package]]
+name = "ploceus-render"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "ploceus-render-testmods",
+ "pollster",
+ "wgpu",
+]
+
+[[package]]
+name = "ploceus-render-testmods"
+version = "0.1.0"
+
+[[package]]
+name = "ploceus-sim"
+version = "0.1.0"
+dependencies = [
+ "ploceus-geom",
+ "ploceus-sim-testmods",
+]
+
+[[package]]
+name = "ploceus-sim-testmods"
+version = "0.1.0"
 
 [[package]]
 name = "pollster"

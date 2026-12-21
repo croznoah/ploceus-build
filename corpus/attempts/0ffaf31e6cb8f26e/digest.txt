@@ -23,29 +23,29 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] organizer.rest_top: a fillet of 1.5 mm does not fit on the edge between rest.top and body.corner(+x-y): rest.top is only 1.04 mm wide there
-  --> design.panda:19:3
+  --> design.weave:19:3
    |  rest_top = fillet rest.top.edges 1.5
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: the largest fillet that fits there is just under 1.04 mm
    = kernel: fillet, blend-size (face-too-narrow): rest.top (plane), body.corner(+x-y) (cylinder), edge 7 (circle); size 1.5; width 1.0419; largest 1.0419
 error[E0520] organizer.body_top: the result would have zero thickness along an edge near (-52.750, -18.500, 95.000)
-  --> design.panda:20:3
+  --> design.weave:20:3
    |  body_top = fillet body.top.edges 1.5
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: there, `body` and `side_cups` are less than 3 mm apart (twice the fillet), so the fillet has no room: use a fillet under half that gap, leave out the edges along `side_cups` (`edges(face, feature)` picks edges between two features), or fillet before `side_cups` is made
    = kernel: union in fillet, zero-thickness (zero-thickness): body_top.tool2 (plane), body_top.face (cylinder), body_top.tool1 (plane), body_top.face (cylinder); the solids touch along an edge; at (-52.75, -18.5, 95)
 warning[W0546] organizer.side_cups: `organizer.side_cups` (34 x 34 x 89 mm x2) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:15:3
+  --> design.weave:15:3
    |  side_cups = cut box(cell, depth - 2*wall, h - floor_t) on body.top at [{x: -pitch}, {x: pitch}]
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.side_cups) >= 34` (tried: it builds), `check depth(organizer.side_cups) >= 34` (tried: it builds) (each of the 2 copies is measured, the smallest decides). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
 warning[W0546] organizer.mid_cup: `organizer.mid_cup` (68 x 34 x 89 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:16:3
+  --> design.weave:16:3
    |  mid_cup = cut box(mid, depth - 2*wall, h - floor_t) on body.top at {x: 0}
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.mid_cup) >= 68` (tried: it builds), `check depth(organizer.mid_cup) >= 34` (not tried in time, so build it to check), `check volume(organizer.mid_cup) >= 205.7 ml` (not tried in time, so build it to check). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
 warning[W0546] organizer.phone_slot: `organizer.phone_slot` (85 x 18.2 x 30.6 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:18:3
+  --> design.weave:18:3
    |  phone_slot = cut slot(85, 12, depth: 30) on rest.top at {y: -34} tilt 12 toward -y
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.phone_slot) >= 85` (not tried in time, so build it to check), `check depth(organizer.phone_slot) >= 18.2` (not tried in time, so build it to check), `check volume(organizer.phone_slot) >= 29.6 ml` (not tried in time, so build it to check). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

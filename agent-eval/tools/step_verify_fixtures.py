@@ -25,7 +25,7 @@ set did not cover, each around a solid with a closed-form volume.
   box_gap_2mm            a box with one corner written 2 mm off its edges: refused, not mended
 
 Writes NAME.step, NAME.vol (and NAME.heal, NAME.solids) into the folder given (default
-crates/panda-kernel/tests/dialects).
+crates/ploceus-kernel/tests/dialects).
 
     python3 agent-eval/tools/step_verify_fixtures.py
 """
@@ -366,7 +366,7 @@ HEAL = {
 SOLIDS = {"asm_rot": 2}
 if __name__ == "__main__":
     here = os.path.dirname(os.path.abspath(__file__))
-    d = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "..", "..", "crates", "panda-kernel", "tests", "dialects")
+    d = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "..", "..", "crates", "ploceus-kernel", "tests", "dialects")
     for k, (t, vol) in out.items():
         open(os.path.join(d, k + ".step"), "w").write(t)
         open(os.path.join(d, k + ".vol"), "w").write(repr(vol) + "\n")

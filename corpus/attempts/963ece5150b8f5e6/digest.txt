@@ -30,17 +30,17 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0514] organizer.front: `deck` has no face `side(-y)`
-  --> design.panda:26:18
+  --> design.weave:26:18
    |  front = fillet edges(deck.side(-y), deck.bottom) 0.8
    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: did you mean `deck.top` (tried: it clears this; then E0532 refuses `edges(deck.top, deck.bottom)` matches no sharp edges of the part, so fix that next)? (it faces -y)
 warning[W0546] organizer.side_cells: `organizer.side_cells` (38 x 44 x 92 mm x2) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:20:3
+  --> design.weave:20:3
    |  side_cells = cut box(cell_w, cell_d, h: height - floor_t) on body.top at [{x: -side_x}, {x: side_x}]
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.side_cells) >= 38` (tried: it builds), `check depth(organizer.side_cells) >= 44` (tried: it builds) (each of the 2 copies is measured, the smallest decides). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
 warning[W0549] phone: `phone` is held by `organizer` and is a phone that charges through a socket, but no `port` is modelled on it: whether a plug fits, whether `organizer` or the table is in its way and whether its cable gets out are untested, so do not claim it charges in place
-  --> design.panda:29:6
+  --> design.weave:29:6
    |  part phone reference {
    |       ^^^^^
    = fix: make it the library device, which carries its socket, as `phone`'s first line: `body = std.phone(w: 75, h: 150, t: 9)` (tried: as written it does not build here, so adapt it) (then `on`/`at`/`tilt` as before; `port_x:` if the socket is off-centre); or cut its socket where it really is, `usb = cut port(8.34, 2.56) on <its face>`. The build then checks the plug and its cable every time

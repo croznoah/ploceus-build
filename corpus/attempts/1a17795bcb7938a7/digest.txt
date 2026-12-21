@@ -33,13 +33,13 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] organizer.ledge_top: a fillet of 2 mm does not fit on the edge between ledge.side(+z) and ledge_corners.face: `ledge_corners` already cut into ledge.side(+z) at this corner, leaving it only 0.1 mm wide there
-  --> design.panda:63:3
+  --> design.weave:63:3
    |  ledge_top     = fillet ledge.side(+z).edges 2             // ledge top outline and slot rim
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `ledge_corners` and this fillet meet at the corner, and made one after the other the second has no room: fillet both sets of edges in one fillet, at one size (`ledge_corners`'s), in place of both lines: `ledge_corners = fillet [ledge.edges(along: +z), ledge.side(+z).edges] 5` (tried: it builds) (smaller sizes tried (1.5, 1, 0.6) do not build either)
    = kernel: fillet, blend-size (face-too-narrow): ledge.side(+z) (plane), ledge_corners.face (cylinder), edge 180 (circle); size 2; width 0.098; largest 0.098
 warning[W0549] phone: `phone` is held by `organizer` and is a phone that charges through a socket, but no `port` is modelled on it: whether a plug fits, whether `organizer` or the table is in its way and whether its cable gets out are untested, so do not claim it charges in place
-  --> design.panda:67:6
+  --> design.weave:67:6
    |  part phone reference {
    |       ^^^^^
    = fix: make it the library device, which carries its socket, as `phone`'s first line: `body = std.phone(w: 76, h: 161.1, t: 8.6)` (tried: as written it does not build here, so adapt it) (then `on`/`at`/`tilt` as before; `port_x:` if the socket is off-centre); or cut its socket where it really is, `usb = cut port(8.34, 2.56) on <its face>`. The build then checks the plug and its cable every time

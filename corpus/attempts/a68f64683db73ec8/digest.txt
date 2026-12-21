@@ -22,22 +22,22 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0538] organizer.phone_slot: `toward` points straight out of the face it is placed on (that face faces -y), so it gives no way to lean
-  --> design.panda:18:84
+  --> design.weave:18:84
    |  phone_slot = cut slot(90, 14, depth: 30) on front.top at {y: -33} tilt 15 toward -y
    |                                                                                   ^^
    = fix: pick a direction along the face, square to -y; note that a feature's `top` is its far end, the way it grew, which need not be up
 warning[W0546] organizer.side_cells: `organizer.side_cells` (37 x 42 x 87 mm x2) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:15:3
+  --> design.weave:15:3
    |  side_cells = cut box(cw, cd, h: h - floor_t) on body.top at [{x: -pitch}, {x: pitch}]
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.side_cells) >= 37` (tried: it builds), `check depth(organizer.side_cells) >= 42` (tried: it builds) (each of the 2 copies is measured, the smallest decides). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
 warning[W0546] organizer.mid_cell: `organizer.mid_cell` (74 x 42 x 87 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:16:3
+  --> design.weave:16:3
    |  mid_cell = cut box(mw, cd, h: h - floor_t) on body.top at {x: 0}
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.mid_cell) >= 74` (tried: it builds), `check depth(organizer.mid_cell) >= 42` (tried: it builds), `check volume(organizer.mid_cell) >= 270.3 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
 warning[W0512] organizer.phone_slot: `at` puts this point -20 mm off the face it is placed on (it faces -y); the feature starts on the face instead
-  --> design.panda:18:60
+  --> design.weave:18:60
    |  phone_slot = cut slot(90, 14, depth: 30) on front.top at {y: -33} tilt 15 toward -y
    |                                                           ^^^^^^^^
    = fix: on a face, give only the coordinates across it (on a top face: x and y); to start away from a face, leave out `on` and give x, y and z

@@ -14,10 +14,10 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-freeform"
+   "ploceus-freeform"
   ],
   "builds": 1,
   "build_errors": [
@@ -27,7 +27,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the mug in `design.panda`. The build has 0 errors and 0 warnings, and the views show the handle attached to the wall on both ends.\n\n- **Body:** a plain cylinder, 86 mm across and 80 mm tall, with a 4 mm wall and a 5 mm floor.\n- **Capacity:** the inside is 78 mm across and 75 mm deep, which is about 358 ml to the brim. A normal fill a little below the brim is close to 350 ml.\n- **Handle:** a C-shaped loop that is 10 \u00d7 8 mm in section with rounded edges. It sticks out about 38 mm and spans z 14 to 72 mm. Its inside opening is about 42 mm tall, so a few fingers fit through it. The top of the handle sits below the rim.\n- **Printing:** it is a single solid for PETG, and the body is a plain cylinder with no overhangs. Only the handle's upper bend might need support when printed upright.\n- **Adjustable:** the outer diameter and height are parameters, `od` and `h`. The capacity changes with them.\n\nI did not round the body's edges, such as the rim or the bottom. I also did not check how the handle feels in a hand beyond its dimensions.",
+  "reply": "I built the mug in `design.weave`. The build has 0 errors and 0 warnings, and the views show the handle attached to the wall on both ends.\n\n- **Body:** a plain cylinder, 86 mm across and 80 mm tall, with a 4 mm wall and a 5 mm floor.\n- **Capacity:** the inside is 78 mm across and 75 mm deep, which is about 358 ml to the brim. A normal fill a little below the brim is close to 350 ml.\n- **Handle:** a C-shaped loop that is 10 \u00d7 8 mm in section with rounded edges. It sticks out about 38 mm and spans z 14 to 72 mm. Its inside opening is about 42 mm tall, so a few fingers fit through it. The top of the handle sits below the rim.\n- **Printing:** it is a single solid for PETG, and the body is a plain cylinder with no overhangs. Only the handle's upper bend might need support when printed upright.\n- **Adjustable:** the outer diameter and height are parameters, `od` and `h`. The capacity changes with them.\n\nI did not round the body's edges, such as the rim or the bottom. I also did not check how the handle feels in a hand beyond its dimensions.",
   "grade": {
    "file": true,
    "notes": [],
@@ -87,10 +87,10 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 2
+   "mcp__ploceus__build": 2
   },
   "skills": [
-   "panda-outlines"
+   "ploceus-outlines"
   ],
   "builds": 2,
   "build_errors": [
@@ -101,7 +101,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built the vase in `design.panda`. It builds with 0 errors and 0 warnings, and the cross-section shows an even 2 mm wall all round and a 2 mm closed floor.\n\n- **Height:** 150 mm.\n- **Shape:** it sits on a 60 mm diameter base, swells to about 92 mm across at z \u2248 50, then narrows to a neck about 40 mm across at z \u2248 115. The neck flares slightly to a 48 mm open mouth at the top.\n- **Construction:** I revolved a profile with rounded transitions and hollowed it by shelling from the top, so only the top is open.\n- **Sizes I chose:** the proportions are my own, since you only gave the height and the general shape. They are easy to change in the profile points.\n\nI didn't add any fillet to the rim.",
+  "reply": "I built the vase in `design.weave`. It builds with 0 errors and 0 warnings, and the cross-section shows an even 2 mm wall all round and a 2 mm closed floor.\n\n- **Height:** 150 mm.\n- **Shape:** it sits on a 60 mm diameter base, swells to about 92 mm across at z \u2248 50, then narrows to a neck about 40 mm across at z \u2248 115. The neck flares slightly to a 48 mm open mouth at the top.\n- **Construction:** I revolved a profile with rounded transitions and hollowed it by shelling from the top, so only the top is open.\n- **Sizes I chose:** the proportions are my own, since you only gave the height and the general shape. They are easy to change in the profile points.\n\nI didn't add any fillet to the rim.",
   "grade": {
    "file": true,
    "notes": [],
@@ -161,12 +161,12 @@
   "tools": {
    "Skill": 2,
    "Write": 2,
-   "mcp__panda__build": 9,
+   "mcp__ploceus__build": 9,
    "Edit": 7
   },
   "skills": [
-   "panda-freeform",
-   "panda-shell"
+   "ploceus-freeform",
+   "ploceus-shell"
   ],
   "builds": 9,
   "build_errors": [
@@ -184,7 +184,7 @@
   "probes": 0,
   "looks": 9,
   "denied": [],
-  "reply": "I built the bottle, but the M20 neck thread is only cosmetic. The neck is a plain 20 mm cylinder, not a helical thread. The file is `design.panda`.\n\n- **Shape:** a 40 \u00d7 40 mm rounded-square base (corner radius 8) rises 30 mm. It then blends over 14 mm into a round \u00d820 neck. The neck is 12 mm tall, so the whole bottle is 56 mm tall. The base is flat, so it stands on a desk.\n- **Thread:** a real helical thread is available as `thread(M20, l: 12, real: true)`, but it builds slowly. I didn't use it because the hollow can't be cut after it, and a thread on a bare cylinder isn't useful here. Tell me if you want it. The cosmetic version is meant to be tapped or have a thread added in the slicer or CAD tool.\n- **Hollow:** the inside is open at the neck, with a \u00d814 mouth. Walls are 2 mm at the base, 4 mm at the sides, and 3 mm at the neck. The floor is 2 mm thick, and the cavity holds about 35 cm\u00b3.\n- **Why not `shell`:** Panda's `shell` can't hollow a lofted blend, so I cut the cavity as its own loft. I sized it slightly smaller than a uniform 2 mm offset, because the exact offset left paper-thin slivers at the corners.\n- **Checks:** the build passes `single_solid` with no warnings. The section view shows an open cavity from the mouth to the floor, with no stray material inside.\n- **Not modelled:** I didn't model a cap, so cap fit is unchecked.",
+  "reply": "I built the bottle, but the M20 neck thread is only cosmetic. The neck is a plain 20 mm cylinder, not a helical thread. The file is `design.weave`.\n\n- **Shape:** a 40 \u00d7 40 mm rounded-square base (corner radius 8) rises 30 mm. It then blends over 14 mm into a round \u00d820 neck. The neck is 12 mm tall, so the whole bottle is 56 mm tall. The base is flat, so it stands on a desk.\n- **Thread:** a real helical thread is available as `thread(M20, l: 12, real: true)`, but it builds slowly. I didn't use it because the hollow can't be cut after it, and a thread on a bare cylinder isn't useful here. Tell me if you want it. The cosmetic version is meant to be tapped or have a thread added in the slicer or CAD tool.\n- **Hollow:** the inside is open at the neck, with a \u00d814 mouth. Walls are 2 mm at the base, 4 mm at the sides, and 3 mm at the neck. The floor is 2 mm thick, and the cavity holds about 35 cm\u00b3.\n- **Why not `shell`:** Ploceus's `shell` can't hollow a lofted blend, so I cut the cavity as its own loft. I sized it slightly smaller than a uniform 2 mm offset, because the exact offset left paper-thin slivers at the corners.\n- **Checks:** the build passes `single_solid` with no warnings. The section view shows an open cavity from the mouth to the floor, with no stray material inside.\n- **Not modelled:** I didn't model a cap, so cap fit is unchecked.",
   "grade": {
    "file": true,
    "notes": [
@@ -248,12 +248,12 @@
   "cache_write": 9067,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Skill": 1,
    "Edit": 2
   },
   "skills": [
-   "panda-freeform"
+   "ploceus-freeform"
   ],
   "builds": 3,
   "build_errors": [

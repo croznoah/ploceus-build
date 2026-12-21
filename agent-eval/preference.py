@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-PANDA = ROOT.parent / "target/release/panda"
+PLOCEUS = ROOT.parent / "target/release/ploceus"
 
 
 def rows(folder):
@@ -47,14 +47,14 @@ def gallery(left, right, dest, tasks, seed):
         with tempfile.TemporaryDirectory() as tmp:
             files = []
             for i, folder in enumerate(order):
-                path = folder / f"{name}.panda"
+                path = folder / f"{name}.weave"
                 if (folder / f"{name}.files").exists():
                     parent = Path(tmp) / str(i)
                     shutil.copytree(folder / f"{name}.files", parent)
-                    path = Path(shutil.copy(path, parent / "design.panda"))
+                    path = Path(shutil.copy(path, parent / "design.weave"))
                 files.append(path)
             img = Path(tmp) / "pair.png"
-            proc = subprocess.run([PANDA, "compare", img, *files], capture_output=True)
+            proc = subprocess.run([PLOCEUS, "compare", img, *files], capture_output=True)
             if proc.returncode:
                 skipped.append(name)
                 continue
@@ -67,7 +67,7 @@ def gallery(left, right, dest, tasks, seed):
     (dest / "key.json").write_text(json.dumps(report, indent=2))
     if not cards:
         raise ValueError("no comparable models")
-    (dest / "vote.html").write_text("""<!doctype html><meta charset="utf-8"><title>Panda · Design review</title>
+    (dest / "vote.html").write_text("""<!doctype html><meta charset="utf-8"><title>Ploceus · Design review</title>
 <style>body{margin:4% auto;max-width:850px;font:18px system-ui;color:#193343;background:#f8f8f6}
 section{margin:3em 0;padding:3%;background:white;border-radius:16px}h2{font-size:1.15em}
 img{width:100%;display:block;margin-bottom:16px}label,button{display:inline-block;padding:14px 6%;cursor:pointer}

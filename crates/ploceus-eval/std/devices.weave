@@ -1,0 +1,34 @@
+// Standard reference parts: devices a design holds (a phone in a stand, a tablet on a rest,
+// an earbuds case in a dock), with the socket each one charges through.
+//
+// A held device's sizes are the user's own (measure it, case on or off): they are arguments.
+// What the library adds is the socket, a `port`, so every build checks that a plug has room in
+// front of it and that its cable has a way out (W0545, W0554) without anything else written.
+//
+// The socket is a USB Type-C receptacle's mating opening, 8.34 x 2.56 mm, as on the GCT
+// "USB4105" drawing rev B4 (https://gct.co/files/drawings/usb4105.pdf; see usb_c_receptacle in
+// connectors.weave), 7 deep. Its place is the middle of the bottom edge, where most phones,
+// tablets and earbuds cases have it; `port_x` moves it along that edge when it is not.
+//
+// Frame: the device stands upright as it is held in a stand or dock: its bottom edge on z = 0,
+// centred on x = 0, y = 0; width along x, thickness along y (the screen facing -y), height up.
+// Lay it down with `tilt`, or lean it with `tilt 15 toward +y`.
+
+// A phone: `phone = std.phone(w: 75, h: 160, t: 9)`.
+component phone(w, h, t, port_x: 0) {
+  body = box(w, t, h: h)
+  usb  = cut port(w: 8.34, h: 2.56, depth: 7) on body.bottom at {x: port_x}
+}
+
+// A tablet, standing on the edge it charges from: `tab = std.tablet(w: 250, h: 175, t: 7)`.
+component tablet(w, h, t, port_x: 0) {
+  body = box(w, t, h: h)
+  usb  = cut port(w: 8.34, h: 2.56, depth: 7) on body.bottom at {x: port_x}
+}
+
+// An earbuds case standing on its hinge-less end, the socket underneath:
+// `buds = std.earbuds_case(w: 60, d: 25, h: 48)`.
+component earbuds_case(w, d, h, port_x: 0) {
+  body = box(w, d, h: h)
+  usb  = cut port(w: 8.34, h: 2.56, depth: 7) on body.bottom at {x: port_x}
+}

@@ -19,12 +19,12 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0515] knob.socket: `boss.bottom` is the face `boss` stands on, so it is inside the part (`boss.bottom` faces +z)
-  --> design.panda:18:53
+  --> design.weave:18:53
    |  socket = cut hole(d: shaft_d, depth: sock_dep) on boss.bottom
    |                                                    ^^^^^^^^^^^
    = fix: `boss.top` is its far end; to work on the face below it, use the face `boss` was placed on (`boss.top` faces -z)
 error[E0515] knob.flat: `boss.bottom` is the face `boss` stands on, so it is inside the part (`boss.bottom` faces +z)
-  --> design.panda:19:49
+  --> design.weave:19:49
    |  flat   = add box(rib_w, shaft_d, sock_dep) on boss.bottom at {x: shaft_d/2 - flat_in + rib_w/2}
    |                                                ^^^^^^^^^^^
    = fix: `boss.top` is its far end; to work on the face below it, use the face `boss` was placed on (`boss.top` faces -z)

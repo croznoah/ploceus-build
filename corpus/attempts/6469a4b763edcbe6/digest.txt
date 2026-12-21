@@ -22,18 +22,18 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0904] organizer.soften: the fillets meet at a corner where 3 of these edges meet near (-70.00, -25.00, 0.00), and the result there would reach outside the part (to (71.50, -24.90, -1.50)): a fillet through that corner is not built yet
-  --> design.panda:17:19
+  --> design.weave:17:19
    |  soften = fillet [body.top.edges, body.bottom.edges, ledge.edges] 1.5
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: without the 9 edges that meet at the 4 corners like it (where outside and inside edges, or four or more edges, meet) the fillet builds: leave them out of the selection
    = kernel: fillet, junction-check (reaches-outside); edges at corner 3; reach outside the part (to (71.50, -24.90, -1.50)); at (-70, -25, 0)
 warning[W0546] organizer.middle: `organizer.middle` (68 x 34 x 85 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:12:3
+  --> design.weave:12:3
    |  middle = cut slot(2*bore, bore, depth: h - 5) on body.top
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.middle) >= 68` (not tried in time, so build it to check), `check depth(organizer.middle) >= 34` (not tried in time, so build it to check), `check volume(organizer.middle) >= 175.4 ml` (not tried in time, so build it to check). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
 warning[W0546] organizer.phone: `organizer.phone` (100 x 18.5 x 25.7 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:16:3
+  --> design.weave:16:3
    |  phone  = cut slot(100, 12, depth: 25) on ledge.side(+z) tilt 15 toward -y
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.phone) >= 100` (not tried in time, so build it to check), `check depth(organizer.phone) >= 18.4` (not tried in time, so build it to check), `check volume(organizer.phone) >= 29.2 ml` (not tried in time, so build it to check). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

@@ -43,13 +43,13 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] lid.crown: a fillet of 1.5 mm does not fit on the edge between plate.top and plate.corner(+x-y): plate.top is only 1.39 mm wide there
-  --> design.panda:39:3
+  --> design.weave:39:3
    |  crown  = fillet edges(plate.top, plate) lid_r          // rounded top edge
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `crown  = fillet edges(plate.top, plate) (lid_r) * 0.5` (tried: it builds): the largest of (lid_r) * 0.75, (lid_r) * 0.5, (lid_r) * 0.3 that does. Or: the largest fillet that fits there is just under 1.39 mm
    = kernel: fillet, blend-size (face-too-narrow): plate.top (plane), plate.corner(+x-y) (cylinder), edge 6 (circle); size 1.5; width 1.3858; largest 1.3858
 warning[W0546] box.cavity: `box.cavity` (71 x 51 x 16 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:22:3
+  --> design.weave:22:3
    |  cavity = cut pocket(inset: wall, depth: height - floor_t, r: corner_r - wall) on body.top
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(box.cavity) >= 71` (tried: it builds), `check depth(box.cavity) >= 51` (tried: it builds), `check volume(box.cavity) >= 57.8 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

@@ -22,17 +22,17 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0538] organizer.phone: `toward` points straight out of the face it is placed on (that face faces -y), so it gives no way to lean
-  --> design.panda:13:79
+  --> design.weave:13:79
    |  phone = cut slot(84, 14, depth: 20) on ledge.top at {y: -42} tilt 15 toward -y
    |                                                                              ^^
    = fix: pick a direction along the face, square to -y; note that a feature's `top` is its far end, the way it grew, which need not be up
 warning[W0546] organizer.wide: `organizer.wide` (56 x 28 x 80 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:11:3
+  --> design.weave:11:3
    |  wide = cut slot(2 * bore, bore, depth) on body.top at {x: 0}
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.wide) >= 56` (tried: it builds), `check depth(organizer.wide) >= 28` (tried: it builds), `check volume(organizer.wide) >= 111.9 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
 warning[W0512] organizer.phone: `at` puts this point -13 mm off the face it is placed on (it faces -y); the feature starts on the face instead
-  --> design.panda:13:55
+  --> design.weave:13:55
    |  phone = cut slot(84, 14, depth: 20) on ledge.top at {y: -42} tilt 15 toward -y
    |                                                      ^^^^^^^^
    = fix: on a face, give only the coordinates across it (on a top face: x and y); to start away from a face, leave out `on` and give x, y and z

@@ -1,0 +1,11 @@
+design pen_cup "Pen cup module (plugs into any socket)"
+use "../params.weave"
+
+part pen_cup material PETG {
+  body   = cylinder(d: 40, h: 90) at {x: 0, y: 0, z: tray_t}
+  cavity = cut hole(d: 35, depth: 85) on body.top
+  plug_  = add plug(d: plug_d, h: plug_h) on body.bottom
+}
+
+check single_solid(pen_cup)
+check volume(pen_cup.cavity) >= 70 ml

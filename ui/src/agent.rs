@@ -1,22 +1,22 @@
-//! Panda's agent: Claude through the Claude Agent SDK for Python, run as a sidecar
-//! process (`ui/agent/panda_agent.py`) that the app talks to in JSON lines over its
+//! Ploceus's agent: Claude through the Claude Agent SDK for Python, run as a sidecar
+//! process (`ui/agent/ploceus_agent.py`) that the app talks to in JSON lines over its
 //! stdin and stdout. The chat (`chat.rs`) starts one per chat and turns its stream
 //! into the transcript.
 //!
 //! Setup: the SDK lives in a venv of the app's own, made on first use under the
-//! app's data folder (`~/.local/share/Panda Build/agent/venv`, `~/Library/Application
-//! Support/Panda Build/agent/venv`, `%LOCALAPPDATA%\Panda Build\agent\venv`) from
+//! app's data folder (`~/.local/share/Ploceus/agent/venv`, `~/Library/Application
+//! Support/Ploceus/agent/venv`, `%LOCALAPPDATA%\Ploceus\agent\venv`) from
 //! `ui/agent/requirements.txt`, never in the system Python. The SDK brings its own
 //! Claude Code CLI.
 //!
 //! Where things are found (each can be overridden for a packaged app):
-//! - the sidecar script: `PANDA_AGENT_SCRIPT`, else `agent/panda_agent.py` beside the
+//! - the sidecar script: `PLOCEUS_AGENT_SCRIPT`, else `agent/ploceus_agent.py` beside the
 //!   executable, else this source tree's `ui/agent/`;
-//! - the kit (system prompt and skills the agent is tested with): `PANDA_KIT`, else
+//! - the kit (system prompt and skills the agent is tested with): `PLOCEUS_KIT`, else
 //!   `kit/` beside the executable, else the source tree's `agent-eval/kit`;
-//! - `panda` (its `panda mcp` is the agent's build tool): `PANDA_BIN`, else beside the
-//!   executable, else the source tree's `target/release/panda`, else on PATH;
-//! - Python for the venv: `PANDA_PYTHON`, else `python3` (or `python`).
+//! - `ploceus` (its `ploceus mcp` is the agent's build tool): `PLOCEUS_BIN`, else beside the
+//!   executable, else the source tree's `target/release/ploceus`, else on PATH;
+//! - Python for the venv: `PLOCEUS_PYTHON`, else `python3` (or `python`).
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -26,9 +26,9 @@ use std::sync::{Mutex, OnceLock};
 
 use serde_json::Value;
 
-/// The agent's data folder (`PANDA_AGENT_HOME` overrides it).
+/// The agent's data folder (`PLOCEUS_AGENT_HOME` overrides it).
 pub fn root() -> PathBuf {
-    if let Some(p) = std::env::var_os("PANDA_AGENT_HOME") {
+    if let Some(p) = std::env::var_os("PLOCEUS_AGENT_HOME") {
         return PathBuf::from(p);
     }
     crate::browser_setup::root().parent().map(|p| p.join("agent")).unwrap_or_else(|| PathBuf::from("agent"))
@@ -54,7 +54,7 @@ fn find(var: &str, beside: &str, dev: PathBuf) -> Option<PathBuf> {
 }
 
 pub fn script() -> Option<PathBuf> {
-    find("PANDA_AGENT_SCRIPT", "agent/panda_agent.py", repo().join("ui/agent/panda_agent.py"))
+    find("PLOCEUS_AGENT_SCRIPT", "agent/ploceus_agent.py", repo().join("ui/agent/ploceus_agent.py"))
 }
 
 fn requirements() -> Option<PathBuf> {
@@ -62,12 +62,12 @@ fn requirements() -> Option<PathBuf> {
 }
 
 pub fn kit() -> Option<PathBuf> {
-    find("PANDA_KIT", "kit", repo().join("agent-eval/kit"))
+    find("PLOCEUS_KIT", "kit", repo().join("agent-eval/kit"))
 }
 
-pub fn panda() -> Option<PathBuf> {
-    let exe = if cfg!(windows) { "panda.exe" } else { "panda" };
-    if let Some(p) = find("PANDA_BIN", exe, repo().join("target/release").join(exe)) {
+pub fn ploceus() -> Option<PathBuf> {
+    let exe = if cfg!(windows) { "ploceus.exe" } else { "ploceus" };
+    if let Some(p) = find("PLOCEUS_BIN", exe, repo().join("target/release").join(exe)) {
         return Some(p);
     }
     std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path).map(|d| d.join(exe)).find(|p| p.is_file()))
@@ -96,7 +96,7 @@ fn setup_state() -> &'static Mutex<Option<Setup>> {
 
 /// The venv's marker: the requirements it was made from.
 fn marker() -> PathBuf {
-    root().join("venv").join("panda-requirements.txt")
+    root().join("venv").join("ploceus-requirements.txt")
 }
 
 fn installed() -> bool {
@@ -118,7 +118,7 @@ pub fn ensure_setup(ctx: &egui::Context) {
         let mut s = setup_state().lock().unwrap();
         match s.clone().unwrap_or(Setup::Missing) {
             Setup::Ready | Setup::Installing(_) => return,
-            _ => *s = Some(Setup::Installing("Setting up Panda's agent".into())),
+            _ => *s = Some(Setup::Installing("Setting up Ploceus's agent".into())),
         }
     }
     let ctx = ctx.clone();
@@ -136,11 +136,11 @@ pub fn ensure_setup(ctx: &egui::Context) {
 }
 
 fn install() -> Result<(), String> {
-    let req = requirements().ok_or("Panda's agent is missing: its requirements.txt was not found next to panda_agent.py.")?;
+    let req = requirements().ok_or("Ploceus's agent is missing: its requirements.txt was not found next to ploceus_agent.py.")?;
     let venv = root().join("venv");
     if !venv_python().exists() {
         std::fs::create_dir_all(root()).map_err(|e| format!("Couldn't create {}: {e}", root().display()))?;
-        let py = python().ok_or("Panda's agent needs Python 3.10 or newer, and none was found. Install Python, or set PANDA_PYTHON.")?;
+        let py = python().ok_or("Ploceus's agent needs Python 3.10 or newer, and none was found. Install Python, or set PLOCEUS_PYTHON.")?;
         run(Command::new(py).args(["-m", "venv"]).arg(&venv), "make the agent's Python environment")?;
     }
     run(
@@ -152,7 +152,7 @@ fn install() -> Result<(), String> {
 }
 
 fn python() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("PANDA_PYTHON") {
+    if let Some(p) = std::env::var_os("PLOCEUS_PYTHON") {
         return Some(PathBuf::from(p));
     }
     ["python3", "python"].iter().map(PathBuf::from).find(|p| {
@@ -188,9 +188,9 @@ pub struct Session {
 impl Session {
     /// Start the sidecar (the venv must be set up). Errors are for the user.
     pub fn start(ctx: &egui::Context) -> Result<Session, String> {
-        let script = script().ok_or("Panda's agent is missing: panda_agent.py was not found (set PANDA_AGENT_SCRIPT).")?;
-        let kit = kit().ok_or("Panda's agent is missing its kit (system prompt and skills): set PANDA_KIT to agent-eval/kit.")?;
-        let panda = panda().ok_or("Panda's agent needs the `panda` program for its build tool: build it (cargo build --release) or set PANDA_BIN.")?;
+        let script = script().ok_or("Ploceus's agent is missing: ploceus_agent.py was not found (set PLOCEUS_AGENT_SCRIPT).")?;
+        let kit = kit().ok_or("Ploceus's agent is missing its kit (system prompt and skills): set PLOCEUS_KIT to agent-eval/kit.")?;
+        let ploceus = ploceus().ok_or("Ploceus's agent needs the `ploceus` program for its build tool: build it (cargo build --release) or set PLOCEUS_BIN.")?;
         let home = root();
         let log = std::fs::OpenOptions::new().create(true).append(true).open(home.join("sidecar.log")).map(Stdio::from).unwrap_or_else(|_| Stdio::null());
         let mut cmd = Command::new(venv_python());
@@ -199,8 +199,8 @@ impl Session {
         let mut child = cmd
             .arg("-u")
             .arg(&script)
-            .arg("--panda")
-            .arg(&panda)
+            .arg("--ploceus")
+            .arg(&ploceus)
             .arg("--kit")
             .arg(&kit)
             .arg("--home")
@@ -209,7 +209,7 @@ impl Session {
             .stdout(Stdio::piped())
             .stderr(log)
             .spawn()
-            .map_err(|e| format!("Couldn't start Panda's agent: {e}"))?;
+            .map_err(|e| format!("Couldn't start Ploceus's agent: {e}"))?;
         let stdout = child.stdout.take().unwrap();
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
@@ -298,12 +298,12 @@ pub fn uuid() -> String {
     format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
 }
 
-/// A new folder for a design that has no file yet: `~/Documents/Panda Build/<date>-<id>`,
-/// dated in local time (`PANDA_DESIGNS` overrides the parent).
+/// A new folder for a design that has no file yet: `~/Documents/Ploceus/<date>-<id>`,
+/// dated in local time (`PLOCEUS_DESIGNS` overrides the parent).
 pub fn new_design_folder() -> PathBuf {
-    let base = std::env::var_os("PANDA_DESIGNS").map(PathBuf::from).unwrap_or_else(|| {
+    let base = std::env::var_os("PLOCEUS_DESIGNS").map(PathBuf::from).unwrap_or_else(|| {
         let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default();
-        home.join("Documents").join("Panda Build")
+        home.join("Documents").join("Ploceus")
     });
     let t = Local::at(unix_now());
     let tag = &uuid()[..6];

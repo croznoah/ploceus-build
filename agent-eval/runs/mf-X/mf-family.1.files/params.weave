@@ -1,0 +1,58 @@
+// Shared by two or more files of board_box_family (`use "params.weave"`).
+// Form: a soft pebble - generous plan radius, a crowned lid and a V shadow-line seam,
+// the same corner bosses, standoffs and feet scaled only in plan, so both read as one family.
+//
+// Requirements
+// - Big: 100 x 70 board, M3 holes 4 mm in from each corner (92 x 62 pattern).
+// - Small: 65 x 45 board, M2.5 holes 3.5 mm in from each corner (58 x 38 pattern).
+// - Board sits on standoffs above the floor, screwed down (tap holes in standoffs).
+// - Lid screws down with 4 x M3 into corner bosses that are fused to the walls,
+//   outside the board corners; screw heads sink into counterbores in the lid.
+// - Lid is located by a lip that drops into the cavity (cleared around the bosses).
+// - Cable enters through a notch in the -y wall; board edge has >= 1.5 mm clearance to walls.
+// - Same style on both: wall 2.4, outer radius 11, lid crown 3, seam chamfers 0.8, feet d10.
+// - Walls >= 1.6 mm, each part one solid, sliding lip clearance 0.25 mm a side.
+
+param wall   = 2.4 in 1.6..4
+param floor_t = 2.4 in 1.6..4
+param r_out  = 11 in 5..16
+param lid_t  = 6 in 4..10
+param stand_h = 5 in 3..10
+param fit    = 0.25 in 0.15..0.4
+let lid_tap = 2.5        // M3 tap drill for lid screws
+let lid_clr = 3.4        // M3 clearance
+let boss_d  = 7
+// lid-boss centre sits in the cavity's rounded corner with 2 mm of wall outside it;
+// the board-to-wall margin m follows the corner radius so the boss centre stays
+// 3.4 mm diagonally out from each board corner (about 1.3 mm clear of it)
+let boss_in = (r_out - wall - boss_d/2 + 0.4) * 0.7071
+let m       = r_out - wall - boss_in + 3.4
+let bo      = m + wall - r_out + boss_in
+// ---------- shared style ----------
+
+component base(bl, bw, ins, bh, tap_d, so_d) {
+  body   = rounded_box(bl + 2*m + 2*wall, bw + 2*m + 2*wall, h: bh, r: r_out)
+  heel   = fillet body.bottom.edges 2
+  cavity = cut pocket(inset: wall, depth: bh - floor_t, r: r_out - wall) on body.top
+  bosses = add cylinder(d: boss_d, h: bh - floor_t) on cavity.floor at corners(bl + 2*bo, bw + 2*bo)
+  taps   = cut hole(d: lid_tap, depth: 10) on bosses.top
+  posts  = add cylinder(d: so_d, h: stand_h) on cavity.floor at corners(bl - 2*ins, bw - 2*ins)
+  pilots = cut hole(d: tap_d, depth: stand_h) on posts.top
+  cable  = cut slot(12, 6) on body.side(-y) at {x: 0, z: floor_t + stand_h + 5} through wall
+  feet   = add cylinder(d: 10, h: 1.5) on body.bottom at corners(bl + 2*bo - 6, bw + 2*bo - 6)
+  seam   = chamfer edges(body.top, body) 0.8
+}
+component lid(bl, bw) {
+  plate  = rounded_box(bl + 2*m + 2*wall, bw + 2*m + 2*wall, h: lid_t, r: r_out)
+  crown  = fillet plate.top.edges 3
+  seam   = chamfer plate.bottom.edges 0.8
+  lip    = add rounded_box(bl + 2*m - 2*fit, bw + 2*m - 2*fit, h: 3, r: r_out - wall - fit) on plate.bottom
+  lip_in = cut pocket(inset: 1.8, depth: 3, r: r_out - wall - fit - 1.8) on lip.top
+  relief = cut cylinder(d: boss_d + 2*fit + 1, h: 3) on lip.top at corners(bl + 2*bo, bw + 2*bo)
+  screws = cut hole(d: lid_clr) on plate.top through at corners(bl + 2*bo, bw + 2*bo)
+  heads  = cut hole(d: 6.5, depth: 3.2) on plate.top at corners(bl + 2*bo, bw + 2*bo)
+}
+// ---------- big: 100 x 70, M3 ----------
+let bx = -70
+// ---------- small: 65 x 45, M2.5 ----------
+let sx = 60

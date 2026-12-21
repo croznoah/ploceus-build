@@ -59,14 +59,14 @@ impl BrowserApplication {
 }
 
 pub fn init_application() {
-    let _ = MainThreadMarker::new().expect("panda-browser must start on the main thread");
+    let _ = MainThreadMarker::new().expect("ploceus-browser must start on the main thread");
     let app = BrowserApplication::shared_application();
     assert!(app.isKindOfClass(BrowserApplication::class()));
 }
 
 /// Whether this process can be sandboxed: CEF's `libcef_sandbox.dylib` is in
 /// the framework where the app bundle puts it. The main process looks from
-/// `Panda Browser.app/Contents/MacOS`, a helper from its own app inside
+/// `Ploceus Browser.app/Contents/MacOS`, a helper from its own app inside
 /// `Contents/Frameworks` (where `cef::sandbox::Sandbox` loads it from).
 pub fn sandboxed() -> bool {
     const LIB: &str = "Chromium Embedded Framework.framework/Libraries/libcef_sandbox.dylib";

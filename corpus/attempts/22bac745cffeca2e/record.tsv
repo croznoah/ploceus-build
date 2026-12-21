@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	22bac745cffeca2e	refused	cut	E0514 other	-	E0514	1	E0514 shaft.flat: `rod` has no face `side(+y)`; fix: its faces are: side, bottom, top	panda explain corpus/attempts/22bac745cffeca2e/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	22bac745cffeca2e	refused	cut	E0514 other	-	E0514	1	E0514 shaft.flat: `rod` has no face `side(+y)`; fix: its faces are: side, bottom, top	ploceus explain corpus/attempts/22bac745cffeca2e/design.weave

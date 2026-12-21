@@ -1,6 +1,6 @@
 //! The motion card over the model: the design's joints and the exploded view.
 //!
-//! The joints are the design's own (`assembly` lines, `panda_eval::motion`): dragging one
+//! The joints are the design's own (`assembly` lines, `ploceus_eval::motion`): dragging one
 //! poses its part, the parts it carries, the joints mounted on it and the joints that follow
 //! it, through `motion::world_pose`. Each track marks in red the ranges where the build's
 //! motion check found the part running into another (its W0570 warnings).
@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use egui::{Align2, Color32, CursorIcon, Id, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use glam::{Mat3, Quat, Vec3};
-use panda_eval::motion::JointKind;
+use ploceus_eval::motion::JointKind;
 
 use crate::app::App;
 use crate::data::ModelKind;
@@ -98,8 +98,8 @@ pub fn poses(st: &AssemblyState, kind: ModelKind, weight: f32) -> Vec<(&'static 
             }
         }
     }
-    // Closed loops: the joints the card moved, solved through the loop by panda_eval (the same
-    // solver as `panda render --pose`); the rest of the loop follows. Cached per pose.
+    // Closed loops: the joints the card moved, solved through the loop by ploceus_eval (the same
+    // solver as `ploceus render --pose`); the rest of the loop follows. Cached per pose.
     let mut solved: HashMap<String, f64> = HashMap::new();
     if let Some(m) = &b.loops {
         let mut given: Vec<(String, f64)> = vals.iter().filter(|(_, v)| v.abs() > 1e-9).map(|(k, v)| (k.to_string(), *v)).collect();
@@ -109,7 +109,7 @@ pub fn poses(st: &AssemblyState, kind: ModelKind, weight: f32) -> Vec<(&'static 
             let mut c = c.borrow_mut();
             if c.0 != key {
                 // A pose the loop cannot reach (it locks, or two joints disagree) keeps the last one.
-                if let Ok(p) = panda_eval::loops::pose(m, &given) {
+                if let Ok(p) = ploceus_eval::loops::pose(m, &given) {
                     *c = (key, p);
                 }
             }
@@ -121,7 +121,7 @@ pub fn poses(st: &AssemblyState, kind: ModelKind, weight: f32) -> Vec<(&'static 
             vals.insert(j.part.as_str(), *v);
         }
     }
-    let v3 = |p: panda_geom::Vec3| Vec3::new(p.x as f32, p.y as f32, p.z as f32);
+    let v3 = |p: ploceus_geom::Vec3| Vec3::new(p.x as f32, p.y as f32, p.z as f32);
     let mut out = vec![];
     for p in &b.parts {
         // A part moves with its own joint, or with the joint of the part that carries it.
@@ -131,7 +131,7 @@ pub fn poses(st: &AssemblyState, kind: ModelKind, weight: f32) -> Vec<(&'static 
             b.joints.iter().find(|j| j.carries.iter().any(|c| c == p.name)).map(|j| j.part.as_str())
         };
         let Some(c) = carrier else { continue };
-        let f = panda_eval::motion::world_pose(&b.joints, c, &vals);
+        let f = ploceus_eval::motion::world_pose(&b.joints, c, &vals);
         let q = Quat::from_mat3(&Mat3::from_cols(v3(f.x), v3(f.y), v3(f.z))).normalize();
         let t = v3(f.origin);
         if q.abs_diff_eq(Quat::IDENTITY, 1e-6) && t.length() < 1e-6 {

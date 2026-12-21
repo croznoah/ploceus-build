@@ -1,5 +1,5 @@
 # date	coupon	id	observed	note
-# An example of the results log (not real measurements): `panda physical compare corpus/physical/results.example.tsv`
+# An example of the results log (not real measurements): `ploceus physical compare corpus/physical/results.example.tsv`
 2027-01-10	fits_04	fit plate.press	press	needed a vice
 2027-01-10	fits_04	fit plate.slide	slide	turns freely
 2027-01-10	fits_04	fit plate.loose	snug	firm push, no rattle: the loose class came out tighter than predicted

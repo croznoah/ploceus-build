@@ -1,5 +1,5 @@
-//! The commit the app is built from, for Settings › About (`PANDA_COMMIT`,
-//! `PANDA_COMMIT_DATE`; empty outside a git checkout).
+//! The commit the app is built from, for Settings › About (`PLOCEUS_COMMIT`,
+//! `PLOCEUS_COMMIT_DATE`; empty outside a git checkout).
 
 use std::process::Command;
 
@@ -16,8 +16,8 @@ fn git(args: &[&str]) -> String {
 fn main() {
     let commit = git(&["rev-parse", "--short=10", "HEAD"]);
     let date = git(&["log", "-1", "--format=%cs"]);
-    println!("cargo:rustc-env=PANDA_COMMIT={commit}");
-    println!("cargo:rustc-env=PANDA_COMMIT_DATE={date}");
+    println!("cargo:rustc-env=PLOCEUS_COMMIT={commit}");
+    println!("cargo:rustc-env=PLOCEUS_COMMIT_DATE={date}");
     let dir = git(&["rev-parse", "--absolute-git-dir"]);
     if !dir.is_empty() {
         // A commit or checkout moves HEAD and appends to its log.

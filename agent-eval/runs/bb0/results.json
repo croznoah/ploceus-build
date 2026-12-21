@@ -14,15 +14,15 @@
   "tools": {
    "Skill": 3,
    "Write": 1,
-   "mcp__panda__build": 9,
+   "mcp__ploceus__build": 9,
    "Bash": 1,
    "Edit": 33,
    "Read": 1
   },
   "skills": [
-   "panda-assembly",
-   "panda-params",
-   "panda-shell"
+   "ploceus-assembly",
+   "ploceus-params",
+   "ploceus-shell"
   ],
   "builds": 9,
   "build_errors": [
@@ -40,9 +40,9 @@
   "probes": 0,
   "looks": 9,
   "denied": [
-   "Bash:{\"command\": \"python3 -I - <<'E'\\np='design.panda'\\ns=open(p).read()\\nr=[(\\\"let zt = zc + 2.6 + 2.2\\\",\\\"let zt = zc + 3 +"
+   "Bash:{\"command\": \"python3 -I - <<'E'\\np='design.weave'\\ns=open(p).read()\\nr=[(\\\"let zt = zc + 2.6 + 2.2\\\",\\\"let zt = zc + 3 +"
   ],
-  "reply": "I built `design.panda` as a box that cradles the downtube, with a sliding door on top. All 7 checks pass, with no overlaps and no warnings. A view of the door slid out showed it moving freely.\n\n**Dimensions**\n- **Box:** about 87.6 \u00d7 47 mm and 32 mm tall, with an interior of 78 \u00d7 40 mm.\n- **Tube fit:** a 32.2 mm saddle cut into the underside.\n- **Straps:** four cable-tie lugs, each with a 5.6 \u00d7 2.6 mm slot. Each tie goes up through a lug slot, over the top and down the other side, so it passes over the door. The door slides under the tie, but the pull tab sits at the +x end, so don't put a tie there.\n- **Door:** slides out along +x, up to 75 mm, in grooves in the walls. One M2\u00d78 screw in the +x end wall locks it shut, with a 5.3 mm bite into a 6 mm end wall. Undo it, slide the door out, and the whole bay is open from above.\n\n**Layout**\n- **ESP32:** sits low on four posts with guide blocks. Its USB end faces \u2212x, with a 12 \u00d7 7 mm opening in that wall.\n- **LiPo:** sits above the ESP32 on two side ledges with end stops, so it lifts straight out through the door opening. Stacked this way it can be swapped without touching the board.\n- **IMU:** a GY-521-style board on four posts beside the ESP32, held with M2 screws.\n\n**Sizes I assumed**\n- Battery: a 603040-style cell (about 6.5 \u00d7 31 \u00d7 41 mm with margin).\n- IMU: 21 \u00d7 16 mm.\n- ESP32 devkit: 52 \u00d7 28 mm, with no header pins sticking out below it.\n- Downtube: modelled horizontal, running along x.\n\nCheck these against your actual parts. If the ESP32 has pins soldered on facing down, it needs more floor clearance.\n\n**Limits**\n- The battery rests on only 1.2 mm of ledge on each side. This is because the ESP32 board has to pass up between the ledges to come out. Use a dab of foam tape on the battery.\n- The outside is plain and boxy, with no rounding. A rounding along the +x end would have left the groove wall too thin there.\n- The tie slots and top overhang have not been checked for printing. Test-print one lug.\n- A USB cable can't be checked, because I only modelled the opening and not the port.\n\nFiles are in /tmp/claude-1000/s/384855108858/scratchpad/ev/bb0/n-bike-box/n-bike-box:\n- design.panda",
+  "reply": "I built `design.weave` as a box that cradles the downtube, with a sliding door on top. All 7 checks pass, with no overlaps and no warnings. A view of the door slid out showed it moving freely.\n\n**Dimensions**\n- **Box:** about 87.6 \u00d7 47 mm and 32 mm tall, with an interior of 78 \u00d7 40 mm.\n- **Tube fit:** a 32.2 mm saddle cut into the underside.\n- **Straps:** four cable-tie lugs, each with a 5.6 \u00d7 2.6 mm slot. Each tie goes up through a lug slot, over the top and down the other side, so it passes over the door. The door slides under the tie, but the pull tab sits at the +x end, so don't put a tie there.\n- **Door:** slides out along +x, up to 75 mm, in grooves in the walls. One M2\u00d78 screw in the +x end wall locks it shut, with a 5.3 mm bite into a 6 mm end wall. Undo it, slide the door out, and the whole bay is open from above.\n\n**Layout**\n- **ESP32:** sits low on four posts with guide blocks. Its USB end faces \u2212x, with a 12 \u00d7 7 mm opening in that wall.\n- **LiPo:** sits above the ESP32 on two side ledges with end stops, so it lifts straight out through the door opening. Stacked this way it can be swapped without touching the board.\n- **IMU:** a GY-521-style board on four posts beside the ESP32, held with M2 screws.\n\n**Sizes I assumed**\n- Battery: a 603040-style cell (about 6.5 \u00d7 31 \u00d7 41 mm with margin).\n- IMU: 21 \u00d7 16 mm.\n- ESP32 devkit: 52 \u00d7 28 mm, with no header pins sticking out below it.\n- Downtube: modelled horizontal, running along x.\n\nCheck these against your actual parts. If the ESP32 has pins soldered on facing down, it needs more floor clearance.\n\n**Limits**\n- The battery rests on only 1.2 mm of ledge on each side. This is because the ESP32 board has to pass up between the ledges to come out. Use a dab of foam tape on the battery.\n- The outside is plain and boxy, with no rounding. A rounding along the +x end would have left the groove wall too thin there.\n- The tie slots and top overhang have not been checked for printing. Test-print one lug.\n- A USB cable can't be checked, because I only modelled the opening and not the port.\n\nFiles are in /tmp/claude-1000/s/384855108858/scratchpad/ev/bb0/n-bike-box/n-bike-box:\n- design.weave",
   "grade": {
    "file": true,
    "notes": [],

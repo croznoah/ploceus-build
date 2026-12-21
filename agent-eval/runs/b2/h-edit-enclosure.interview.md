@@ -19,7 +19,7 @@ A reviewer passed the design.
    - **Board fit:** nothing could show it, because I never modelled the board.
 
 3. **Confusing or missing**
-   - **Face-relative box axes.** `panda-shapes` says "`box(w, d, h)` … width along x, depth along y, height". It doesn't say that on a side face `h` runs outward and `w`/`d` become the face's own tangent axes.
+   - **Face-relative box axes.** `ploceus-shapes` says "`box(w, d, h)` … width along x, depth along y, height". It doesn't say that on a side face `h` runs outward and `w`/`d` become the face's own tangent axes.
    - **Where `at` coordinates are measured.** `at {z: 1.5}` on a side face is not explained, and I guessed it.
    - **Placing on several faces.** `on [ear_r.top, ear_l.top]` gives "expected a face … got a list", and the docs never say you can't do that. I had to split it into two features.
    - **Point lists.** I guessed the `at [{x:…}, …]` syntax, and it happened to work.

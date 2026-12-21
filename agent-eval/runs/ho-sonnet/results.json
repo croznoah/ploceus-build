@@ -18,8 +18,8 @@
    "Read": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -29,7 +29,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built an L-shaped bookend in `design.panda`. It builds with 0 errors and 0 warnings, and the side view shows the upright standing flush with the back edge of the base.\n\n- **Size:** 110 mm wide, 100 mm deep and 120 mm tall, in PETG, printed as one solid.\n- **Parts:** a 4 mm base with 3 mm rounded corners, and a 4 mm upright along the back edge. The top edge of the upright has a 1.5 mm fillet.\n- **Why these sizes:** a paperback is about 110 \u00d7 175 mm, so the 110 mm width matches the book's width. The 120 mm upright reaches about two-thirds of the way up a 175 mm book, which is enough to hold it. The 100 mm deep base sits under the books, so their weight keeps it from tipping.\n- **Adjustable:** width, depth, height and wall thickness are `param`s at the top of the file.\n- **Not added:** the inside corner has no gusset or fillet, and there is no non-slip pad on the underside.",
+  "reply": "I built an L-shaped bookend in `design.weave`. It builds with 0 errors and 0 warnings, and the side view shows the upright standing flush with the back edge of the base.\n\n- **Size:** 110 mm wide, 100 mm deep and 120 mm tall, in PETG, printed as one solid.\n- **Parts:** a 4 mm base with 3 mm rounded corners, and a 4 mm upright along the back edge. The top edge of the upright has a 1.5 mm fillet.\n- **Why these sizes:** a paperback is about 110 \u00d7 175 mm, so the 110 mm width matches the book's width. The 120 mm upright reaches about two-thirds of the way up a 175 mm book, which is enough to hold it. The 100 mm deep base sits under the books, so their weight keeps it from tipping.\n- **Adjustable:** width, depth, height and wall thickness are `param`s at the top of the file.\n- **Not added:** the inside corner has no gusset or fillet, and there is no non-slip pad on the underside.",
   "grade": {
    "file": true,
    "notes": [],
@@ -94,7 +94,7 @@
    "Edit": 1
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -104,7 +104,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I've built the stand as one solid in `design.panda`. It builds with 0 errors and 0 warnings. I checked it in a side-view render and the digest numbers, but I haven't probed it or tested it with real headphones.\n\n- **Shape:** it's a base plate with a vertical post and a horizontal arm at the top that the headband rests on. A small lip at the arm's tip stops the headband sliding off.\n- **Base:** 130 \u00d7 160 \u00d7 10 mm with rounded corners and softened top edges. It's wide and flat so the stand doesn't tip when headphones hang off the arm.\n- **Post:** 26 \u00d7 16 mm, standing 250 mm above the base. It sits toward the back, at y = \u221250.\n- **Arm:** 32 mm wide and 16 mm thick, with its top at z = 260 mm. The arm and post meet at the post's top, so the ear cups hang about 240 mm above the desk, comfortably clear of it. It reaches out to y = +42 mm, well inside the base outline, so the weight stays over the base.\n- **Lip:** 8 mm thick and 14 mm tall, at the arm's far end.\n- **Sizes I chose:** 32 mm is a typical headband width. The base width, base depth and post height are adjustable params (`base_w`, `base_d`, `post_h`).\n- **Not modelled:** I didn't add rubber feet or a cable hook.",
+  "reply": "I've built the stand as one solid in `design.weave`. It builds with 0 errors and 0 warnings. I checked it in a side-view render and the digest numbers, but I haven't probed it or tested it with real headphones.\n\n- **Shape:** it's a base plate with a vertical post and a horizontal arm at the top that the headband rests on. A small lip at the arm's tip stops the headband sliding off.\n- **Base:** 130 \u00d7 160 \u00d7 10 mm with rounded corners and softened top edges. It's wide and flat so the stand doesn't tip when headphones hang off the arm.\n- **Post:** 26 \u00d7 16 mm, standing 250 mm above the base. It sits toward the back, at y = \u221250.\n- **Arm:** 32 mm wide and 16 mm thick, with its top at z = 260 mm. The arm and post meet at the post's top, so the ear cups hang about 240 mm above the desk, comfortably clear of it. It reaches out to y = +42 mm, well inside the base outline, so the weight stays over the base.\n- **Lip:** 8 mm thick and 14 mm tall, at the arm's far end.\n- **Sizes I chose:** 32 mm is a typical headband width. The base width, base depth and post height are adjustable params (`base_w`, `base_d`, `post_h`).\n- **Not modelled:** I didn't add rubber feet or a cable hook.",
   "grade": {
    "file": true,
    "notes": [],
@@ -168,8 +168,8 @@
    "Read": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -179,7 +179,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built `design.panda`: a one-piece block with four round wells in a row, each with a drain hole in its floor. It builds with 0 errors and 0 warnings, and the cross-section shows four separate wells with 4 mm floors and open drains.\n\n- **Size:** 126 \u00d7 34 \u00d7 32 mm, with rounded corners (r 8).\n- **Wells:** 22 mm diameter, 28 mm deep, 30 mm apart. They fit a toothbrush neck or handle (about 15 mm) with room to spare.\n- **Drains:** a 5 mm hole through the floor of each well, so water doesn't pool.\n- **Walls:** 8 mm of material between neighbouring wells, 6 mm to the front and back, and 7 mm at each end.\n- **Parameters:** `pitch`, `hole_d` and `h` are adjustable.\n\nThe drain holes open straight onto the table, so the holder will drain onto whatever it stands on. I didn't add a drip tray or feet. I rendered a section view (`view.png`) but didn't run `panda probe` checks.",
+  "reply": "I built `design.weave`: a one-piece block with four round wells in a row, each with a drain hole in its floor. It builds with 0 errors and 0 warnings, and the cross-section shows four separate wells with 4 mm floors and open drains.\n\n- **Size:** 126 \u00d7 34 \u00d7 32 mm, with rounded corners (r 8).\n- **Wells:** 22 mm diameter, 28 mm deep, 30 mm apart. They fit a toothbrush neck or handle (about 15 mm) with room to spare.\n- **Drains:** a 5 mm hole through the floor of each well, so water doesn't pool.\n- **Walls:** 8 mm of material between neighbouring wells, 6 mm to the front and back, and 7 mm at each end.\n- **Parameters:** `pitch`, `hole_d` and `h` are adjustable.\n\nThe drain holes open straight onto the table, so the holder will drain onto whatever it stands on. I didn't add a drip tray or feet. I rendered a section view (`view.png`) but didn't run `ploceus probe` checks.",
   "grade": {
    "file": true,
    "notes": [],
@@ -244,7 +244,7 @@
    "Read": 1
   },
   "skills": [
-   "panda-outlines"
+   "ploceus-outlines"
   ],
   "builds": 5,
   "build_errors": [
@@ -258,7 +258,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the wedge door stop in `design.panda`. I checked the digest and one iso render, but I didn't cut it open to look at the hole's walls. The grip is a finger hole only, and I did not add ribs on the slope.\n\n- **Size:** 100 mm long, 40 mm wide, and 29.4 mm tall at the heel. The tip is 2 mm thick, so it slides under a door. `len`, `wid` and `hgt` are parameters you can change.\n- **Grip:** a 14 mm hole goes through the thick heel, 88 mm from the tip and 12 mm up. That leaves about 5 mm of material below it and 7 mm above. It's sized for a fingertip pull or a hook for a cord.\n- **Printing:** the wedge sits on its flat base. The long edges along the width are filleted 1 mm, and the heel is one solid.\n- **Not built:** I tried to add grip ribs on the slope but did not get that working, so they are left out.",
+  "reply": "I built the wedge door stop in `design.weave`. I checked the digest and one iso render, but I didn't cut it open to look at the hole's walls. The grip is a finger hole only, and I did not add ribs on the slope.\n\n- **Size:** 100 mm long, 40 mm wide, and 29.4 mm tall at the heel. The tip is 2 mm thick, so it slides under a door. `len`, `wid` and `hgt` are parameters you can change.\n- **Grip:** a 14 mm hole goes through the thick heel, 88 mm from the tip and 12 mm up. That leaves about 5 mm of material below it and 7 mm above. It's sized for a fingertip pull or a hook for a cord.\n- **Printing:** the wedge sits on its flat base. The long edges along the width are filleted 1 mm, and the heel is one solid.\n- **Not built:** I tried to add grip ribs on the slope but did not get that working, so they are left out.",
   "grade": {
    "file": true,
    "notes": [
@@ -328,8 +328,8 @@
    "Read": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -339,7 +339,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the bracket in `design.panda`. It builds with 0 errors and 0 warnings, and the render shows the router sitting in the cradle without touching it.\n\n- **Cradle:** the router (180 wide \u00d7 30 thick \u00d7 120 tall) stands on its 180 \u00d7 30 edge on a 5 mm floor. A 22 mm front lip and two 40 mm side stops hold it, all 3 mm thick. There is 0.5 mm clearance each side and 1 mm front to back, so it slides in easily.\n- **Wall plate:** the back plate is 188 wide \u00d7 140 tall \u00d7 5 thick and goes against the wall. It stands 15 mm taller than the router (router top at z = 125), so the top screws stay reachable.\n- **Fixing:** four M4 countersunk holes, at x = \u00b160 and z = 132 and 40. The two lower ones are hidden behind the router, so fit those screws before you drop the router in.\n- **Cable slot:** a 40 \u00d7 12 mm slot through the floor lets cables run down.\n- **Reference model:** the router is modelled as a reference part at its real size, so the build would warn if the bracket collided with it.\n- **Printing and material:** it is one solid, set to print in PETG. I did not test it for strength or load.",
+  "reply": "I built the bracket in `design.weave`. It builds with 0 errors and 0 warnings, and the render shows the router sitting in the cradle without touching it.\n\n- **Cradle:** the router (180 wide \u00d7 30 thick \u00d7 120 tall) stands on its 180 \u00d7 30 edge on a 5 mm floor. A 22 mm front lip and two 40 mm side stops hold it, all 3 mm thick. There is 0.5 mm clearance each side and 1 mm front to back, so it slides in easily.\n- **Wall plate:** the back plate is 188 wide \u00d7 140 tall \u00d7 5 thick and goes against the wall. It stands 15 mm taller than the router (router top at z = 125), so the top screws stay reachable.\n- **Fixing:** four M4 countersunk holes, at x = \u00b160 and z = 132 and 40. The two lower ones are hidden behind the router, so fit those screws before you drop the router in.\n- **Cable slot:** a 40 \u00d7 12 mm slot through the floor lets cables run down.\n- **Reference model:** the router is modelled as a reference part at its real size, so the build would warn if the bracket collided with it.\n- **Printing and material:** it is one solid, set to print in PETG. I did not test it for strength or load.",
   "grade": {
    "file": true,
    "notes": [],
@@ -404,9 +404,9 @@
    "Edit": 2
   },
   "skills": [
-   "panda-shapes",
-   "panda-shell",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-shell",
+   "ploceus-placement"
   ],
   "builds": 3,
   "build_errors": [
@@ -418,7 +418,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I built the dice tower in `design.panda`. It builds with 0 errors and 0 warnings and prints as one solid. I only looked at the front and a y=0 section render. I did not render the final version after moving the lowest ramp, and I did not probe any fits.\n\n- **Tower:** 56 \u00d7 56 \u00d7 130 mm, open at the top, with 2.4 mm walls. The inside is about 51 mm wide, so dice up to about 20 mm fit.\n- **Baffles:** three 48 \u00d7 3 mm ramps, 30 mm long, sloping down at 20\u00b0. They alternate between the +x and \u2212x walls at z = 105, 75 and 55. That leaves a gap of about 21 mm beside each ramp, so dice can pass.\n- **Exit:** a 34 \u00d7 28 mm oval window in the front (\u2212y) wall, centred 24 mm up. Dice roll out of it onto the tray.\n- **Tray:** a 76 \u00d7 90 \u00d7 4 mm plate that extends 34 mm out the front, with a 3 mm \u00d7 8 mm lip along its front edge to stop dice rolling off.\n\nI moved the lowest ramp from z = 45 to 55 because in the earlier render its lower end touched the top of the window.\n\nSizes like the 130 mm height and the 20\u00b0 slope are my choices, not from a spec. The width, height and wall thickness are parameters you can change.",
+  "reply": "I built the dice tower in `design.weave`. It builds with 0 errors and 0 warnings and prints as one solid. I only looked at the front and a y=0 section render. I did not render the final version after moving the lowest ramp, and I did not probe any fits.\n\n- **Tower:** 56 \u00d7 56 \u00d7 130 mm, open at the top, with 2.4 mm walls. The inside is about 51 mm wide, so dice up to about 20 mm fit.\n- **Baffles:** three 48 \u00d7 3 mm ramps, 30 mm long, sloping down at 20\u00b0. They alternate between the +x and \u2212x walls at z = 105, 75 and 55. That leaves a gap of about 21 mm beside each ramp, so dice can pass.\n- **Exit:** a 34 \u00d7 28 mm oval window in the front (\u2212y) wall, centred 24 mm up. Dice roll out of it onto the tray.\n- **Tray:** a 76 \u00d7 90 \u00d7 4 mm plate that extends 34 mm out the front, with a 3 mm \u00d7 8 mm lip along its front edge to stop dice rolling off.\n\nI moved the lowest ramp from z = 45 to 55 because in the earlier render its lower end touched the top of the window.\n\nSizes like the 130 mm height and the 20\u00b0 slope are my choices, not from a spec. The width, height and wall thickness are parameters you can change.",
   "grade": {
    "file": true,
    "notes": [
@@ -487,8 +487,8 @@
    "Read": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -498,7 +498,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built a pegboard holder, `design.panda`, as one printed solid. It builds with 0 errors and 0 warnings. The section render shows two pegs 25 mm apart, a flat backplate and an open-top pocket on the front. I haven't tested the fit on a real board or with real scissors.\n\n- **Backplate:** 50 \u00d7 5 \u00d7 80 mm. It sits flat against the board face, which is y = 0.\n- **Pegs:** two, 5.6 mm diameter and 10 mm long, 25 mm apart vertically (z = 30 and 55). The 0.4 mm clearance in a 6 mm hole should give a snug fit. They are straight, so nothing locks them into the board, which means the holder stays on by friction and its own weight.\n- **Pocket:** a block 44 \u00d7 24 \u00d7 45 mm on the front, with a 32 \u00d7 14 mm pocket 38 mm deep. The closed scissors go in blades-down, with the flat of the blades facing the board and the handles above the rim. I assumed blades about 25 mm wide and 10 mm thick; if yours are bigger, widen the pocket.\n- **Walls:** the pocket walls are 5 mm at the sides and 6 mm at the ends, and the floor is 7 mm thick.\n\nMy peg length of 10 mm assumes a board 3\u20136 mm thick. I used PETG. The `pitch` and `peg_d` parameters are at the top of the file if you want to change them.",
+  "reply": "I built a pegboard holder, `design.weave`, as one printed solid. It builds with 0 errors and 0 warnings. The section render shows two pegs 25 mm apart, a flat backplate and an open-top pocket on the front. I haven't tested the fit on a real board or with real scissors.\n\n- **Backplate:** 50 \u00d7 5 \u00d7 80 mm. It sits flat against the board face, which is y = 0.\n- **Pegs:** two, 5.6 mm diameter and 10 mm long, 25 mm apart vertically (z = 30 and 55). The 0.4 mm clearance in a 6 mm hole should give a snug fit. They are straight, so nothing locks them into the board, which means the holder stays on by friction and its own weight.\n- **Pocket:** a block 44 \u00d7 24 \u00d7 45 mm on the front, with a 32 \u00d7 14 mm pocket 38 mm deep. The closed scissors go in blades-down, with the flat of the blades facing the board and the handles above the rim. I assumed blades about 25 mm wide and 10 mm thick; if yours are bigger, widen the pocket.\n- **Walls:** the pocket walls are 5 mm at the sides and 6 mm at the ends, and the floor is 7 mm thick.\n\nMy peg length of 10 mm assumes a board 3\u20136 mm thick. I used PETG. The `pitch` and `peg_d` parameters are at the top of the file if you want to change them.",
   "grade": {
    "file": true,
    "notes": [
@@ -567,9 +567,9 @@
    "Edit": 2
   },
   "skills": [
-   "panda-shapes",
-   "panda-shell",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-shell",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -579,7 +579,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I added a lid to `design.panda` that sits on the rim. It builds with 0 errors and 0 warnings, and both parts are single solids. The cut-open view shows it seated on the rim, with the knob on top.\n\n- **Cap:** 84 mm across and 3 mm thick, resting on the mug rim at the top of the 86 mm wall.\n- **Plug:** 77.4 mm across and 4 mm deep, going down into the 78 mm opening. That leaves 0.3 mm per side, enough for a sliding fit. It keeps the lid from sliding off sideways.\n- **Knob:** an 18 mm ball on an 8 mm stem, rising to 106 mm overall. The ball is large enough that it covers most of the stem, so the stem is barely visible.\n- **Steam vent:** a 2.5 mm hole through the cap, 25 mm off-centre. You didn't ask for it. I added it so the lid doesn't seal and the tea doesn't build up pressure. Remove the `vent` line if you don't want it.\n\nI didn't add any fillets or a grip texture to the lid.",
+  "reply": "I added a lid to `design.weave` that sits on the rim. It builds with 0 errors and 0 warnings, and both parts are single solids. The cut-open view shows it seated on the rim, with the knob on top.\n\n- **Cap:** 84 mm across and 3 mm thick, resting on the mug rim at the top of the 86 mm wall.\n- **Plug:** 77.4 mm across and 4 mm deep, going down into the 78 mm opening. That leaves 0.3 mm per side, enough for a sliding fit. It keeps the lid from sliding off sideways.\n- **Knob:** an 18 mm ball on an 8 mm stem, rising to 106 mm overall. The ball is large enough that it covers most of the stem, so the stem is barely visible.\n- **Steam vent:** a 2.5 mm hole through the cap, 25 mm off-centre. You didn't ask for it. I added it so the lid doesn't seal and the tea doesn't build up pressure. Remove the `vent` line if you don't want it.\n\nI didn't add any fillets or a grip texture to the lid.",
   "grade": {
    "file": true,
    "notes": [],

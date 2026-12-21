@@ -1,0 +1,7 @@
+design clip "clip (from desk_organizer)"
+use "../params.weave"
+
+// a standard paper clip, let fall into the dish
+part clip reference {
+  wire = box(33, 8, h: 1) at {x: col_d, y: row_f, z: tray_h + 25}
+}

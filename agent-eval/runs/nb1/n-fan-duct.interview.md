@@ -19,9 +19,9 @@ A reviewer found these problems:
 
 3. **Confusing or missing.**
    - The workflow says "every screw needs a straight, clear path for the screwdriver from its head". Nothing in the tools checks it for holes in a part without hardware.
-   - `panda-parts` lists 40 and 30 mm fans but not a 120 mm fan. That made it easy to skip modelling the fan.
+   - `ploceus-parts` lists 40 and 30 mm fans but not a 120 mm fan. That made it easy to skip modelling the fan.
    - The skills do not say how to make a shelled hollow with different inside and outside offsets. The shell on a loft failed with "the offset of edge 5 could not be fitted". The fix was subtracting an inner loft, which I found by trial.
    - `at {z: 4}` on a cut loft silently clipped the cut to z 0..4. Only `along -z` worked.
    - The "walls at least 0.8 mm thick" note and the min_wall check measure perpendicular thickness. That was useful, but I had to find the slope effect myself.
 
-4. **Single change.** Add a 120 mm fan to `panda-parts`, and make the build check screws against a modelled fan. It should report the head and nut seat and driver access for every hole in the part, not only "goes into nothing". Either would have pushed me to model the fan and see that the holes open into a closed wedge.
+4. **Single change.** Add a 120 mm fan to `ploceus-parts`, and make the build check screws against a modelled fan. It should report the head and nut seat and driver access for every hole in the part, not only "goes into nothing". Either would have pushed me to model the fan and see that the holes open into a closed wedge.

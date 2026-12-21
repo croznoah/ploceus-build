@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	9c2f0dbde30d1081	refused	cut	E0514 other	-	E0514	1	E0514 stop.pull: `body` has no face `side(-y)`; fix: did you mean `body.top`? (it faces -y)	panda explain corpus/attempts/9c2f0dbde30d1081/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	9c2f0dbde30d1081	refused	cut	E0514 other	-	E0514	1	E0514 stop.pull: `body` has no face `side(-y)`; fix: did you mean `body.top`? (it faces -y)	ploceus explain corpus/attempts/9c2f0dbde30d1081/design.weave

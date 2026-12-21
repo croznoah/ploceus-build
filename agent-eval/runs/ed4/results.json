@@ -14,11 +14,11 @@
   "tools": {
    "Read": 1,
    "Edit": 4,
-   "mcp__panda__build": 4,
+   "mcp__ploceus__build": 4,
    "Skill": 1
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 4,
   "build_errors": [
@@ -177,7 +177,7 @@
   "tools": {
    "Read": 2,
    "Edit": 6,
-   "mcp__panda__build": 6
+   "mcp__ploceus__build": 6
   },
   "skills": [],
   "builds": 6,
@@ -432,11 +432,11 @@
    "Read": 2,
    "Skill": 2,
    "Edit": 3,
-   "mcp__panda__build": 3
+   "mcp__ploceus__build": 3
   },
   "skills": [
-   "panda-shapes",
-   "panda-outlines"
+   "ploceus-shapes",
+   "ploceus-outlines"
   ],
   "builds": 3,
   "build_errors": [
@@ -448,7 +448,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I added a second part, `bracket_left`, to `design.panda` as a mirror image of the first. Its upright is on the \u2212y edge instead of +y. The original `bracket` is unchanged, and the build shows 0 errors, 0 warnings and no overlap between the two.\n\n- **Mirrored features:** the left-hand part has the same size (50 \u00d7 30 \u00d7 30 mm), the same 3 mm gussets at both ends and the same vertical slot (16 \u00d7 4.5 mm, z 9\u201325). The two M4 base holes move to y = +1.5 to match.\n- **Placement:** I put it beside the first at x +60 (it spans x 35\u201385) so the two don't sit on top of each other. Move it back if you want them shown differently.\n- **Edits:** the left-hand version is written out separately rather than generated from the first, so a change to one bracket has to be repeated in the other. I can turn them into a shared component if you'd like.",
+  "reply": "I added a second part, `bracket_left`, to `design.weave` as a mirror image of the first. Its upright is on the \u2212y edge instead of +y. The original `bracket` is unchanged, and the build shows 0 errors, 0 warnings and no overlap between the two.\n\n- **Mirrored features:** the left-hand part has the same size (50 \u00d7 30 \u00d7 30 mm), the same 3 mm gussets at both ends and the same vertical slot (16 \u00d7 4.5 mm, z 9\u201325). The two M4 base holes move to y = +1.5 to match.\n- **Placement:** I put it beside the first at x +60 (it spans x 35\u201385) so the two don't sit on top of each other. Move it back if you want them shown differently.\n- **Edits:** the left-hand version is written out separately rather than generated from the first, so a change to one bracket has to be repeated in the other. I can turn them into a shared component if you'd like.",
   "grade": {
    "file": true,
    "notes": [],
@@ -617,11 +617,11 @@
   "tools": {
    "Read": 1,
    "Edit": 4,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Skill": 1
   },
   "skills": [
-   "panda-placement"
+   "ploceus-placement"
   ],
   "builds": 3,
   "build_errors": [
@@ -781,10 +781,10 @@
    "Read": 1,
    "Skill": 1,
    "Edit": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-edges"
+   "ploceus-edges"
   ],
   "builds": 1,
   "build_errors": [
@@ -794,7 +794,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I added a 6 mm fillet around the bottom of the column, where it meets the base (`root = fillet column.bottom.edges 6` in `design.panda`). The section view shows a smooth curve in place of the old sharp inside corner. The sharp corner was where the stress concentrated, so the curve should spread the load there.\n\n- **Height:** still 52 mm overall (z \u22123..49), because the fillet only adds material in the corner.\n- **Material:** the fillet adds about 550 mm\u00b3.\n- **Size limit:** 6 mm is the largest round that fits. The 40 mm base leaves 10 mm of flat beside the 20 mm column, so the round stays on the base.\n\nI didn't change anything else. The column joins the cap in the same sharp-cornered way, but the break was at the base, so I left that alone. I haven't tested the strength; the build doesn't check it.\n\nI didn't know how the original broke. If it snapped along the print layers, the fillet helps less. Printing the tower upright means the layers run across that joint. Printing it on its side would be stronger, but the base would then print awkwardly.",
+  "reply": "I added a 6 mm fillet around the bottom of the column, where it meets the base (`root = fillet column.bottom.edges 6` in `design.weave`). The section view shows a smooth curve in place of the old sharp inside corner. The sharp corner was where the stress concentrated, so the curve should spread the load there.\n\n- **Height:** still 52 mm overall (z \u22123..49), because the fillet only adds material in the corner.\n- **Material:** the fillet adds about 550 mm\u00b3.\n- **Size limit:** 6 mm is the largest round that fits. The 40 mm base leaves 10 mm of flat beside the 20 mm column, so the round stays on the base.\n\nI didn't change anything else. The column joins the cap in the same sharp-cornered way, but the break was at the base, so I left that alone. I haven't tested the strength; the build doesn't check it.\n\nI didn't know how the original broke. If it snapped along the print layers, the fillet helps less. Printing the tower upright means the layers run across that joint. Printing it on its side would be stronger, but the base would then print awkwardly.",
   "grade": {
    "file": true,
    "notes": [],
@@ -883,10 +883,10 @@
    "Read": 1,
    "Skill": 1,
    "Write": 2,
-   "mcp__panda__build": 2
+   "mcp__ploceus__build": 2
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 2,
   "build_errors": [
@@ -1014,11 +1014,11 @@
   "tools": {
    "Read": 1,
    "Write": 2,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Skill": 1
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 2,
   "build_errors": [
@@ -1029,7 +1029,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "All three standoffs (10, 15 and 25 mm tall) now have a hex outside, 7 mm across the flats, in `design.panda`. The digest reports 7 mm across the flats, and the top view shows a hexagon with the M3 bore centred in each.\n\n- **Size:** The corners are 8.08 mm apart. The 3.4 mm M3 bore leaves 1.8 mm of wall at the thinnest point, which is above the 1.6 mm minimum.\n- **Parameter:** The old `od` parameter is now `af`, set to 7 and adjustable from 5.5 to 12. One value changes all three parts.\n- **Layout:** The parts are still 15 mm apart along x, and the build finds no overlaps.",
+  "reply": "All three standoffs (10, 15 and 25 mm tall) now have a hex outside, 7 mm across the flats, in `design.weave`. The digest reports 7 mm across the flats, and the top view shows a hexagon with the M3 bore centred in each.\n\n- **Size:** The corners are 8.08 mm apart. The 3.4 mm M3 bore leaves 1.8 mm of wall at the thinnest point, which is above the 1.6 mm minimum.\n- **Parameter:** The old `od` parameter is now `af`, set to 7 and adjustable from 5.5 to 12. One value changes all three parts.\n- **Layout:** The parts are still 15 mm apart along x, and the build finds no overlaps.",
   "grade": {
    "file": true,
    "notes": [],
@@ -1238,11 +1238,11 @@
   "tools": {
    "Read": 1,
    "Edit": 6,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Skill": 1
   },
   "skills": [
-   "panda-placement"
+   "ploceus-placement"
   ],
   "builds": 3,
   "build_errors": [

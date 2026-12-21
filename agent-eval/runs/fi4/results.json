@@ -15,11 +15,11 @@
    "Skill": 1,
    "Read": 1,
    "Write": 6,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 3
   },
   "skills": [
-   "panda-files"
+   "ploceus-files"
   ],
   "builds": 3,
   "build_errors": [
@@ -31,7 +31,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I made both changes. The build has 0 errors, and `single_solid` and `fits_bed` still pass.\n\n- **Lid:** `lid_t` in `parts/lid.panda` is now 3.5 mm (was 3). The lid spans z 18 to 21.5.\n- **Cable hole:** `parts/box.panda` has a new `cable_hole`, a 12 mm round hole through the -x wall. It is centred at z = 6.8, the middle of the board's thickness, at y = 0. It spans z 0.8 to 12.8.\n\nThings you might not expect:\n- **Thin floor edge:** The hole's lower edge sits only 0.8 mm above the bottom of the box. It also reaches below the cavity floor, which is at z 2.\n- **Old slot kept:** I left the old 10\u00d75 slot in place. It now overlaps the hole, and its top corners poke out above the hole's circle, so the opening has a lumpy outline. If you want a clean circle, delete the `cable` line.\n- **Chamfer dropped:** I removed the 0.5 mm chamfer on the slot (`cable_e`). Panda can't build a chamfer where the hole meets the slot's sharp corner (error E0904). The cable opening now has sharp edges.",
+  "reply": "I made both changes. The build has 0 errors, and `single_solid` and `fits_bed` still pass.\n\n- **Lid:** `lid_t` in `parts/lid.weave` is now 3.5 mm (was 3). The lid spans z 18 to 21.5.\n- **Cable hole:** `parts/box.weave` has a new `cable_hole`, a 12 mm round hole through the -x wall. It is centred at z = 6.8, the middle of the board's thickness, at y = 0. It spans z 0.8 to 12.8.\n\nThings you might not expect:\n- **Thin floor edge:** The hole's lower edge sits only 0.8 mm above the bottom of the box. It also reaches below the cavity floor, which is at z 2.\n- **Old slot kept:** I left the old 10\u00d75 slot in place. It now overlaps the hole, and its top corners poke out above the hole's circle, so the opening has a lumpy outline. If you want a clean circle, delete the `cable` line.\n- **Chamfer dropped:** I removed the 0.5 mm chamfer on the slot (`cable_e`). Ploceus can't build a chamfer where the hole meets the slot's sharp corner (error E0904). The cable opening now has sharp edges.",
   "grade": {
    "file": true,
    "notes": [

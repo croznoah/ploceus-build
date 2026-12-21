@@ -14,13 +14,13 @@
   "tools": {
    "Skill": 2,
    "Write": 2,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Bash": 1,
    "Edit": 1
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 3,
   "build_errors": [
@@ -32,9 +32,9 @@
   "probes": 0,
   "looks": 3,
   "denied": [
-   "Bash:{\"command\": \"python3 - <<'E'\\ns=open('design.panda').read()\\na=s.index('part phone'); b=s.index('part stand')\\nph=s[a:b]"
+   "Bash:{\"command\": \"python3 - <<'E'\\ns=open('design.weave').read()\\na=s.index('part phone'); b=s.index('part stand')\\nph=s[a:b]"
   ],
-  "reply": "I built the cat stand in `design.panda`. It builds with 0 errors and 0 warnings, and all three checks pass.\n\n- **Body:** a rounded \"loaf\" cat, 110 \u00d7 80 \u00d7 60 mm, filleted at 1.5 mm. It has a cone ear on each front corner (rising to 76 mm), two round eyes and a nose on the front, and a small tail angled up at the back.\n- **Phone slot:** 92 mm wide and 14 mm thick, tilted 15\u00b0 so the phone leans back. It fits phones up to about 80 mm wide with a case. I modelled a 78 \u00d7 10 \u00d7 160 mm phone as a gray reference part. It sits in the slot touching the slot floor and the build shows no overlap. The slot is 45 mm deep, so the bottom of the phone is held 45 mm below the rim.\n- **Charging cable:** a 16 mm hole runs from the slot floor straight down through the bottom, so a cable can reach the phone's charge port.\n- **Stability:** with the phone in, the stand tips only at 38.5\u00b0, and the check needs at least 10\u00b0. The body is 583 g of PLA, which keeps it low and steady.\n- **Printing:** it is one solid with walls at least 9 mm thick. The tail slants up and out from the back wall, so it may need supports. The cone ears have a flat top, not a point.\n\nI had to move the tail. My first version was a flat bar sticking out the back, which made the stand tip over, so I replaced it with a short slanted tail.\n\nThe phone is portrait only. A landscape version would need a wider, shallower slot.",
+  "reply": "I built the cat stand in `design.weave`. It builds with 0 errors and 0 warnings, and all three checks pass.\n\n- **Body:** a rounded \"loaf\" cat, 110 \u00d7 80 \u00d7 60 mm, filleted at 1.5 mm. It has a cone ear on each front corner (rising to 76 mm), two round eyes and a nose on the front, and a small tail angled up at the back.\n- **Phone slot:** 92 mm wide and 14 mm thick, tilted 15\u00b0 so the phone leans back. It fits phones up to about 80 mm wide with a case. I modelled a 78 \u00d7 10 \u00d7 160 mm phone as a gray reference part. It sits in the slot touching the slot floor and the build shows no overlap. The slot is 45 mm deep, so the bottom of the phone is held 45 mm below the rim.\n- **Charging cable:** a 16 mm hole runs from the slot floor straight down through the bottom, so a cable can reach the phone's charge port.\n- **Stability:** with the phone in, the stand tips only at 38.5\u00b0, and the check needs at least 10\u00b0. The body is 583 g of PLA, which keeps it low and steady.\n- **Printing:** it is one solid with walls at least 9 mm thick. The tail slants up and out from the back wall, so it may need supports. The cone ears have a flat top, not a point.\n\nI had to move the tail. My first version was a flat bar sticking out the back, which made the stand tip over, so I replaced it with a short slanted tail.\n\nThe phone is portrait only. A landscape version would need a wider, shallower slot.",
   "grade": {
    "file": true,
    "notes": [
@@ -84,7 +84,7 @@
     "cost": 0.1409408,
     "renders": 2
    },
-   "interview": "1. **What I assumed**\n   - **Cable hole:** I treated \"a hole through the base\" as a cable path. I never asked what happens at the bottom, where the stand sits flat on a surface. The brief said the path must stay open when the object sits where it is used, and I didn't apply that. A groove or a rear exit would have worked, and I didn't consider either. My phone was a plain box with no charge port, so the build's plug-and-cable reach check never ran.\n   - **Slot depth:** I picked 45 mm so the phone would be held firmly and the stand would stay stable. I never compared that with how much of the screen it hides. A shallower slot with a lip would have been the alternative, and I didn't weigh it. The digest even showed the phone's bottom at z 15, 45 mm below the rim, and I reported that as a feature.\n   - **Ears:** I reasoned that the phone leans back, so ears at the front corners would sit below the screen. I didn't compare the ears' x range (24 to 48) with the phone's (\u00b139), or their height (76 mm) with the phone's lower edge. I put the ears there to make a cat face and never considered ears at the back or the sides.\n\n2. **Did I see them?**\n   - **Ears:** Yes, I should have. The front view shows the gray phone ghost overlapping the ear cones. I took them to be part of the cat's look and didn't judge them as blocking the screen.\n   - **Slot depth:** Only partly. The right view shows the phone starting inside the body. I didn't ask how much screen that hides.\n   - **Cable hole:** No. I never looked at the bottom view. A bottom view in the default set, or a charge port on the phone, would have exposed it.\n\n3. **What was confusing or missing**\n   - Nothing told me how much of the phone is visible, or whether any part of my design hides the screen. The checks cover tipping, walls and fit, but not what the user can see.\n   - The first `tip_angle` failure said \"centre of mass is outside its footprint\". That was caused by my tail sticking out sideways. The message didn't point at the tail, and I only found the cause by redesigning it.\n   - The cute brief had no counterweight. The brief told me to make shapes read as a cat, and nothing told me to test them against usability.\n\n4. **One change that would help most:** a ready-made phone reference part in `panda-parts`, with a screen face and a charge port at the bottom. The build would then run the cable-reach check, and it could report the visible screen area, flagging any of my geometry that covers the screen."
+   "interview": "1. **What I assumed**\n   - **Cable hole:** I treated \"a hole through the base\" as a cable path. I never asked what happens at the bottom, where the stand sits flat on a surface. The brief said the path must stay open when the object sits where it is used, and I didn't apply that. A groove or a rear exit would have worked, and I didn't consider either. My phone was a plain box with no charge port, so the build's plug-and-cable reach check never ran.\n   - **Slot depth:** I picked 45 mm so the phone would be held firmly and the stand would stay stable. I never compared that with how much of the screen it hides. A shallower slot with a lip would have been the alternative, and I didn't weigh it. The digest even showed the phone's bottom at z 15, 45 mm below the rim, and I reported that as a feature.\n   - **Ears:** I reasoned that the phone leans back, so ears at the front corners would sit below the screen. I didn't compare the ears' x range (24 to 48) with the phone's (\u00b139), or their height (76 mm) with the phone's lower edge. I put the ears there to make a cat face and never considered ears at the back or the sides.\n\n2. **Did I see them?**\n   - **Ears:** Yes, I should have. The front view shows the gray phone ghost overlapping the ear cones. I took them to be part of the cat's look and didn't judge them as blocking the screen.\n   - **Slot depth:** Only partly. The right view shows the phone starting inside the body. I didn't ask how much screen that hides.\n   - **Cable hole:** No. I never looked at the bottom view. A bottom view in the default set, or a charge port on the phone, would have exposed it.\n\n3. **What was confusing or missing**\n   - Nothing told me how much of the phone is visible, or whether any part of my design hides the screen. The checks cover tipping, walls and fit, but not what the user can see.\n   - The first `tip_angle` failure said \"centre of mass is outside its footprint\". That was caused by my tail sticking out sideways. The message didn't point at the tail, and I only found the cause by redesigning it.\n   - The cute brief had no counterweight. The brief told me to make shapes read as a cat, and nothing told me to test them against usability.\n\n4. **One change that would help most:** a ready-made phone reference part in `ploceus-parts`, with a screen face and a charge port at the bottom. The build would then run the cable-reach check, and it could report the visible screen area, flagging any of my geometry that covers the screen."
   }
  },
  {
@@ -102,11 +102,11 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 2,
   "build_errors": [
@@ -117,7 +117,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I made a one-piece desk organizer in `design.panda`. It builds with no errors or warnings, and every check passes. I didn't model your actual stuff in the compartments, so the fit rests on the sizes I chose, not on a fit check in the build.\n\nIt's 200 \u00d7 130 \u00d7 70 mm, with rounded corners and edges, and it holds four things:\n\n| Compartment | Size | Depth | Notes |\n|---|---|---|---|\n| Sticky notes | 80 \u00d7 80 mm | 50 mm | Fits a standard 76 \u00d7 76 pad. A thumb notch at the front lets you lift the pad out. |\n| AirPods case | 68 \u00d7 52 mm | 30 mm | A Pro case is about 61 \u00d7 45 \u00d7 22 mm. A scoop at the front lets you get a finger under it. |\n| Pens | 68 \u00d7 56 mm | 60 mm | They stand upright, with a 10 mm floor. |\n| Cables | 80 \u00d7 30 mm | 40 mm | A slot in the back wall lets a cable run out to a charger. |\n\nThe walls are about 3 mm or thicker. The notes and cable compartments hold roughly 320 ml and 96 ml, and the pen cup holds 227 ml.\n\nEverything is sized by parameters (`w`, `d`, `h`) at the top of the file. If you want a different mix, like a second pen cup or a phone slot, tell me and I'll change the layout.",
+  "reply": "I made a one-piece desk organizer in `design.weave`. It builds with no errors or warnings, and every check passes. I didn't model your actual stuff in the compartments, so the fit rests on the sizes I chose, not on a fit check in the build.\n\nIt's 200 \u00d7 130 \u00d7 70 mm, with rounded corners and edges, and it holds four things:\n\n| Compartment | Size | Depth | Notes |\n|---|---|---|---|\n| Sticky notes | 80 \u00d7 80 mm | 50 mm | Fits a standard 76 \u00d7 76 pad. A thumb notch at the front lets you lift the pad out. |\n| AirPods case | 68 \u00d7 52 mm | 30 mm | A Pro case is about 61 \u00d7 45 \u00d7 22 mm. A scoop at the front lets you get a finger under it. |\n| Pens | 68 \u00d7 56 mm | 60 mm | They stand upright, with a 10 mm floor. |\n| Cables | 80 \u00d7 30 mm | 40 mm | A slot in the back wall lets a cable run out to a charger. |\n\nThe walls are about 3 mm or thicker. The notes and cable compartments hold roughly 320 ml and 96 ml, and the pen cup holds 227 ml.\n\nEverything is sized by parameters (`w`, `d`, `h`) at the top of the file. If you want a different mix, like a second pen cup or a phone slot, tell me and I'll change the layout.",
   "grade": {
    "file": true,
    "notes": [],
@@ -178,7 +178,7 @@
   "tools": {
    "Bash": 2,
    "Write": 2,
-   "mcp__panda__build": 6,
+   "mcp__ploceus__build": 6,
    "Edit": 5
   },
   "skills": [],
@@ -195,9 +195,9 @@
   "probes": 0,
   "looks": 6,
   "denied": [
-   "Bash:{\"command\": \"cat > /tmp/claude-1000/s/384855108858/scratchpad/ev/nb19/n-charge-dock/n-charge-dock/design.panda <<'EOF'\\n"
+   "Bash:{\"command\": \"cat > /tmp/claude-1000/s/384855108858/scratchpad/ev/nb19/n-charge-dock/n-charge-dock/design.weave <<'EOF'\\n"
   ],
-  "reply": "I built the dock as a single printed block, 190 \u00d7 90 \u00d7 40 mm. The model builds with 0 errors and 0 warnings, and the one-solid and wall-thickness checks pass. I haven't printed it, and the sizes are my estimates, not your actual phone and case.\n\n- **Phone slot:** it is 80 \u00d7 13 mm and cut 28 mm deep. It tilts 12\u00b0 back, so you see the screen from the front. It holds a phone up to about 76 \u00d7 10 mm including its case. In the build the dropped phone model rests in the slot, leaning on the rim, with no overlap.\n- **Earbud case pocket:** it is 66 \u00d7 52 mm and 20 mm deep, to the right of the phone slot. I modelled the case as 62 \u00d7 48 \u00d7 28 mm, which leaves about 2 mm clearance on each side.\n- **Cables:** each device has a hole in its floor for the USB-C plug. The plug drops into a closed channel under the floor, 14 \u00d7 7 mm, which runs out of the back wall. Both channels exit at the back, so the cables don't show on the front. The thinnest wall anywhere is 1.78 mm.\n\nThe cable holes sit at the front-bottom of the phone slot and the centre of the pocket. If your phone's or case's USB-C port is in a different spot, the hole positions need moving. Tell me the real measurements and I'll adjust the slot, pocket and holes to match.\n\nThe design is in `design.panda`.",
+  "reply": "I built the dock as a single printed block, 190 \u00d7 90 \u00d7 40 mm. The model builds with 0 errors and 0 warnings, and the one-solid and wall-thickness checks pass. I haven't printed it, and the sizes are my estimates, not your actual phone and case.\n\n- **Phone slot:** it is 80 \u00d7 13 mm and cut 28 mm deep. It tilts 12\u00b0 back, so you see the screen from the front. It holds a phone up to about 76 \u00d7 10 mm including its case. In the build the dropped phone model rests in the slot, leaning on the rim, with no overlap.\n- **Earbud case pocket:** it is 66 \u00d7 52 mm and 20 mm deep, to the right of the phone slot. I modelled the case as 62 \u00d7 48 \u00d7 28 mm, which leaves about 2 mm clearance on each side.\n- **Cables:** each device has a hole in its floor for the USB-C plug. The plug drops into a closed channel under the floor, 14 \u00d7 7 mm, which runs out of the back wall. Both channels exit at the back, so the cables don't show on the front. The thinnest wall anywhere is 1.78 mm.\n\nThe cable holes sit at the front-bottom of the phone slot and the centre of the pocket. If your phone's or case's USB-C port is in a different spot, the hole positions need moving. Tell me the real measurements and I'll adjust the slot, pocket and holes to match.\n\nThe design is in `design.weave`.",
   "grade": {
    "file": true,
    "notes": [

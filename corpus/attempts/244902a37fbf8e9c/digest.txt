@@ -43,18 +43,18 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] box.base_r: a fillet of 2.5 mm does not fit on the edge between mount.bore and body.bottom: mount.bore is only 2 mm wide there
-  --> design.panda:25:3
+  --> design.weave:25:3
    |  base_r = fillet body.bottom.edges 2.5
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `base_r = fillet body.bottom.edges 1.95` (tried: it builds): the largest of 1.95, 1.9, 1.25, 0.75 that does. Or: the largest fillet that fits there is just under 2 mm
    = kernel: fillet, blend-size (face-too-narrow): mount.bore (cylinder), body.bottom (plane), edge 28 (circle); size 2.5; width 2; largest 2
 error[E0515] lid.ring: `lip.bottom` is the face `lip` stands on, so it is inside the part (`lip.bottom` faces +z)
-  --> design.panda:37:56
+  --> design.weave:37:56
    |  ring   = cut pocket(inset: 1.6, depth: 2, r: 0.5) on lip.bottom
    |                                                       ^^^^^^^^^^
    = fix: `lip.top` is its far end; to work on the face below it, use the face `lip` was placed on (`lip.top` faces -z)
 warning[W0521] lid.screws: the M2 screws through `lid.screws` cross a 10 mm gap before they reach `box`: nothing holds them there
-  --> design.panda:34:6
+  --> design.weave:34:6
    |  part lid material PETG {
    |       ^^^
    = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it

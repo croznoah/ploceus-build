@@ -1,6 +1,0 @@
-design phone "phone (from desk_drawers)"
-use "../params.panda"
-
-part phone reference {
-  body = rounded_box(78, 160, h: 8, r: 8) at {x: 0, y: -D/2 + 7 + 80, z: H - 3}
-}

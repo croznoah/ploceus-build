@@ -14,7 +14,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0515] pull.screws: `posts.bottom` is the face `posts` stands on, so it is inside the part (`posts.bottom` faces +z)
-  --> design.panda:12:43
+  --> design.weave:12:43
    |  screws = cut hole(M4 tap, depth: 20) on posts.bottom
    |                                          ^^^^^^^^^^^^
    = fix: `posts.top` is its far end; to work on the face below it, use the face `posts` was placed on (`posts.top` faces -z)

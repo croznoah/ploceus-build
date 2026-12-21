@@ -45,7 +45,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0325] lid.vents: slot width 30 is more than its length 2
-  --> design.panda:55:16
+  --> design.weave:55:16
    |  vents  = cut slot(vent_w, vent_l) on plate.top at vent_pts through   // rows of slots either side of the window
    |               ^^^^^^^^^^^^^^^^^^^^
    = fix: write slot(length, width)

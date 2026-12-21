@@ -1,4 +1,4 @@
-# Panda Build in Rust: language and renderer plan
+# Ploceus in Rust: language and renderer plan
 
 Status: draft v0.2 (real B-rep kernel), first vertical slice built · 2026-12-18 · Scope: the CAD language, its engine, and the renderer. Simulation and research tools come later.
 
@@ -10,7 +10,7 @@ The old app is slow for three reasons, in this order:
 2. **The LLM models blind, so it probes.** Of 340 shell commands, 163 (48%) were throwaway Python scripts: measuring photos, checking bounding boxes and distances, doing trig by hand, and testing build123d's conventions. Only 99 (29%) were real builds. It also took 159 rendered screenshots.
 3. **The kernel is slow and fragile on exactly the operations LLMs reach for.** 48 commands ended in a Python traceback, and the most common cause was a failed fillet. Heavy parts take 40–86 s to rebuild, and the "round all edges" edit spent ~300 s of 362 s in Python.
 
-The plan is a small, declarative, feature-based language (working name **Panda language**, `.panda` files) built around five ideas:
+The plan is a small, declarative, feature-based language (working name **Ploceus language**, `.weave` files) built around five ideas:
 
 - Every line is one **named feature**.
 - Placement is **relational**: "on this face, at these named coordinates". You never write a rotation matrix.
@@ -20,7 +20,7 @@ The plan is a small, declarative, feature-based language (working name **Panda l
 
 It runs on an incremental Rust engine with **a real B-rep geometry kernel written from scratch**: exact planes, cylinders, cones, spheres, tori and NURBS, true fillets and STEP export, with meshes only for display. A wgpu renderer runs in the same process, so there are no files, STL parsing or Python startup between an edit and the pixels. The kernel is the biggest risk. The plan narrows it to analytic surfaces first, which covers 13 of the 20 old designs with fillets, and uses the language's placement intent to avoid the coincident-face cases that break booleans in every kernel (§5.2).
 
-First measured result: the PCB enclosure, rewritten in the draft syntax ([examples/pcb_enclosure.panda](examples/pcb_enclosure.panda)), is **961 tokens vs 4,327** (4.5× smaller) and **60 lines vs 383**.
+First measured result: the PCB enclosure, rewritten in the draft syntax ([examples/pcb_enclosure.weave](examples/pcb_enclosure.weave)), is **961 tokens vs 4,327** (4.5× smaller) and **60 lines vs 383**.
 
 There are two big bets, and the plan tests both early. The language bet: can today's models write this language correctly from a ~4k-token reference? That is checked in M0 without any engine. The kernel bet: can a from-scratch B-rep kernel be robust? That is built in stages and checked against OpenCascade as an oracle from the first primitive.
 
@@ -189,9 +189,9 @@ The same tags drive **picking in the viewer**. When the user clicks a face, the 
 
 ### 4.4 Example and measured size
 
-[examples/pcb_enclosure.panda](examples/pcb_enclosure.panda) is the benchmarked PCB enclosure (box, lid, reference PCB, assembly, hardware, checks). Comments are stripped from both before counting.
+[examples/pcb_enclosure.weave](examples/pcb_enclosure.weave) is the benchmarked PCB enclosure (box, lid, reference PCB, assembly, hardware, checks). Comments are stripped from both before counting.
 
-| | build123d Python (old) | Panda language (draft) | Ratio |
+| | build123d Python (old) | Ploceus language (draft) | Ratio |
 |---|---:|---:|---:|
 | Files | 5 | 1 | |
 | Non-blank code lines | 383 | 60 | 6.4× |
@@ -205,7 +205,7 @@ The same tags drive **picking in the viewer**. When the user clicks a face, the 
 
 ```text
 error[E0207] box.nuts: nut_trap(M3) does not fit inside bosses
-  --> pcb_enclosure.panda:44:19
+  --> pcb_enclosure.weave:44:19
    |  nuts = cut nut_trap(M3, side_load: inward, roof: printable) in bosses at {depth: 8 from bosses.top}
    |            ^^^^^^^^^^^ M3 trap needs 9.6 mm with 1.2 mm walls; boss is 9.2 mm
    = fix: set boss >= 9.6, or nut_trap(M3, …, wall: 0.9)
@@ -243,7 +243,7 @@ The system prompt carries the whole language reference (≤ 4k tokens) plus 3–
 
 ## Progress (2026-12-18)
 
-The vertical slice runs end to end: `.panda` source → parser and checker → evaluator → exact B-rep kernel → digest, STL and a preview PNG. A second round of work, guided by agent tests (agent-eval/FINDINGS.md), grew the kernel and language as below.
+The vertical slice runs end to end: `.weave` source → parser and checker → evaluator → exact B-rep kernel → digest, STL and a preview PNG. A second round of work, guided by agent tests (agent-eval/FINDINGS.md), grew the kernel and language as below.
 
 | Piece | State |
 |---|---|
@@ -253,10 +253,10 @@ The vertical slice runs end to end: `.panda` source → parser and checker → e
 | Kernel: blends | Fillets and chamfers on straight edges between planes and on round edges where a plane meets a round face square-on. Chains, mitred corners in all four combinations (outline of a box; rim of a rectangular hole; foot of a rectangular boss; floor of a sharp pocket), rolling-ball corners where three filleted edges meet (a soap bar), staged blends through earlier round corners. |
 | Kernel: offsets | Exact face offsets keeping topology (planes move, round faces change radius) and **shell**: open faces, closed hollows, inside faces named after the outside ones plus `floor`/`ceiling` by look, sharp inside corners where the walls are thicker than an upright rounding. Refused with a reason when the topology would change otherwise (details thinner than the walls). |
 | Evaluator | Shapes `box block plate rounded_box rounded_plate cylinder tube slot hole pocket cone polygon revolve sphere dome gear hex` (involute spur gears; `hex(M3 nut)` traps; D-flat bores `hole(d: 6, flat: 4.5)`; pockets follow any straight-sided outline); clauses `on` `at` `up_to` `through` `through wall` `spin` `tilt … toward` `along`; features on round faces (`on shaft.side at {angle: 90, z: 10}`, `around(n)`); point sets `corners row grid circle around`; `fillet`, `chamfer`, `shell`. Partial evaluation: a failing feature is reported where it is written and skipped, and everything else still builds. Checks: `single_solid`, `fits_bed` and comparisons. Parts are placed where they are assembled, and a part's first feature can stand on another part's face (`ph = box(…) on stand.slot.floor`); `reference` parts stand in for bought objects, with named connectors to place openings from (`at board.usb`). Faces can be named by the way they face (`ledge.facing(+z)`). Warnings for parts that overlap (with where and how much), features with no placement, `at` points off their face; the digest notes blind cuts that break out through another face, and gives each part's separate solids, sealed hollows and holes through; each feature's volume change and where it landed; where each screw first bites and whether a driver reaches it; which parts touch, where and how often, and the gap between near ones; outside edges left sharp next to rounds; and what the build did not check. |
-| CLI | `panda check`, `panda build [--stl dir] [--step file] [--3mf file] [--json]`, `panda drawing out.svg [--png]`, `panda render out.png` (a labelled 2x2 sheet: iso, front, right, top with mm grids; `--view`, `--section x=…`, `--highlight feature`, `--part`, `--apart`; parts drawn assembled in their own colours), `panda probe x,y,z …` (inside, outside or on the surface). CPU preview; the wgpu renderer is still to come. |
+| CLI | `ploceus check`, `ploceus build [--stl dir] [--step file] [--3mf file] [--json]`, `ploceus drawing out.svg [--png]`, `ploceus render out.png` (a labelled 2x2 sheet: iso, front, right, top with mm grids; `--view`, `--section x=…`, `--highlight feature`, `--part`, `--apart`; parts drawn assembled in their own colours), `ploceus probe x,y,z …` (inside, outside or on the surface). CPU preview; the wgpu renderer is still to come. |
 | Agent results | 34 graded tasks (tiers 1–3: plates to shells, cross holes, tilted features, ball corners, domes, gears, funnels, a mug with a handle): **34/34 pass, every one on the first build**, about $0.04 a task on Sonnet at medium effort. A harder set of 18 (15 loose one-liners such as "a soap dish" or "a knob for a 6 mm D-shaft", 3 multi-step edit sessions), graded by generic checks plus an Opus judge that renders, cuts open and probes: from 12/18 (Sonnet) and 17/18 (Opus) to 32/36 and 18/18, by having the agent list requirements, render, look and check, and by fixing the tool causes the transcripts showed. Then a round of small batches with interviews of every agent (findings 48–85): **18/18 on both Sonnet and Opus without a review step**, the never-tuned held-out set 5/8 → 6/8 on Sonnet. |
-| Architecture round | Intent-level operations where the agent used to do the kernel's work: `fillet outside 2` rounds every sharp outside edge it has room for (order found by the kernel, smaller where walls are thin, the rest listed with why). **Components** (`component standoff(h, d: 7) { … }`, used as a shape, as a cut, or as a part's first line; faces reached through them, `posts.bore.floor`) and **multi-file designs** (`use "lib/common.panda"`). The agent's `build` tool returns the digest **and the picture** in one result, as the app's own agent loop will: agents looked at almost no images when looking was a separate decision. New checks from failures, phrased as contradictions rather than information: screw heads on the side that faces the wall (W0525), a coordinate-placed feature stopping just short of another (W0526), too thin a web around a screw hole (W0527), what stands behind an opening in a wall. Varied edit set 8/8 (twice); big multi-part set 3/5 → 5/5; held-out set 6/8 (unchanged: both misses are load and flow reasoning). Measure: right and straightforward (no failed builds, no rework), not turn count. |
-| Real-CAD round | **Freeform:** a general surface/surface intersection (marching, Newton-corrected, fitted to 2e-8 mm) so any two surfaces can be cut and joined (tilted tori, tori against balls and cones); rational B-spline (NURBS) curves and faces through booleans, meshing and mass (every analytic body has an exact NURBS form, and booleans on those match the analytic ones to 5e-9); `sweep` along polylines with rounded corners, arcs, helices and splines through points; `loft` ruled or smooth; smooth closed `spline` outlines; `draft` on added and cut shapes (planes stay planes, round sides become cones); ISO `thread`s, cosmetic by default, modelled with `real: true`. **Everyday features:** `mirror`, constrained `sketch`es (solver reports leftover freedom and the constraints that clash). **Assemblies:** `hinge`/`slide` joints with a range, swept through their whole motion for collisions (`--pose`), parts locked together that could not be assembled (W0577), `fit(part, clearance)` cavities, `hardware` lines checked against the holes they go in (count, screw too long, too little bite), and a bill of materials. **Output:** STEP AP214 (exact surfaces and NURBS, checked in OpenCascade: every example and agent design is a valid solid, volumes to 1e-6) and 3MF; `panda drawing` (projected views with hidden lines, sections, dimensions, hole callouts, title block; SVG, and PNG through a from-scratch TrueType rasteriser using Figtree); mass from material densities. |
+| Architecture round | Intent-level operations where the agent used to do the kernel's work: `fillet outside 2` rounds every sharp outside edge it has room for (order found by the kernel, smaller where walls are thin, the rest listed with why). **Components** (`component standoff(h, d: 7) { … }`, used as a shape, as a cut, or as a part's first line; faces reached through them, `posts.bore.floor`) and **multi-file designs** (`use "lib/common.weave"`). The agent's `build` tool returns the digest **and the picture** in one result, as the app's own agent loop will: agents looked at almost no images when looking was a separate decision. New checks from failures, phrased as contradictions rather than information: screw heads on the side that faces the wall (W0525), a coordinate-placed feature stopping just short of another (W0526), too thin a web around a screw hole (W0527), what stands behind an opening in a wall. Varied edit set 8/8 (twice); big multi-part set 3/5 → 5/5; held-out set 6/8 (unchanged: both misses are load and flow reasoning). Measure: right and straightforward (no failed builds, no rework), not turn count. |
+| Real-CAD round | **Freeform:** a general surface/surface intersection (marching, Newton-corrected, fitted to 2e-8 mm) so any two surfaces can be cut and joined (tilted tori, tori against balls and cones); rational B-spline (NURBS) curves and faces through booleans, meshing and mass (every analytic body has an exact NURBS form, and booleans on those match the analytic ones to 5e-9); `sweep` along polylines with rounded corners, arcs, helices and splines through points; `loft` ruled or smooth; smooth closed `spline` outlines; `draft` on added and cut shapes (planes stay planes, round sides become cones); ISO `thread`s, cosmetic by default, modelled with `real: true`. **Everyday features:** `mirror`, constrained `sketch`es (solver reports leftover freedom and the constraints that clash). **Assemblies:** `hinge`/`slide` joints with a range, swept through their whole motion for collisions (`--pose`), parts locked together that could not be assembled (W0577), `fit(part, clearance)` cavities, `hardware` lines checked against the holes they go in (count, screw too long, too little bite), and a bill of materials. **Output:** STEP AP214 (exact surfaces and NURBS, checked in OpenCascade: every example and agent design is a valid solid, volumes to 1e-6) and 3MF; `ploceus drawing` (projected views with hidden lines, sections, dimensions, hole callouts, title block; SVG, and PNG through a from-scratch TrueType rasteriser using Figtree); mass from material densities. |
 | Not yet | Fillets and offsets on sweep, loft or spline faces; fillets of any edge with variable or mixed sizes at a corner; revolving a spline outline; lofts between outlines that do not match side for side; draft on sharp straight-to-curved corners; placing on spheres or tori; shells that change topology beyond sharp upright corners; full rounds; the kernel inside the native app (works on a branch, waiting to merge with the app work in progress); incremental caching. A modelled thread is slow (about 5 s). |
 
 Every new kernel feature is checked against closed-form volumes (Pappus, Steinmetz, napkin rings, mitre integrals) to 1e-7 relative. Builds stay fast: most designs in 10–250 ms; 24 holes through a filleted knob top went from 14.8 s to 2.3 s by caching sampled section curves and face boundaries.
@@ -265,12 +265,12 @@ Actual crates (merged from the list below while the code is small):
 
 ```text
 crates/
-  panda-geom     vectors, frames, curves, surfaces, pcurves, Gauss–Legendre, tolerances
-  panda-kernel   topology + naming tags, profiles, extrude, intersections, booleans, checker,
+  ploceus-geom     vectors, frames, curves, surfaces, pcurves, Gauss–Legendre, tolerances
+  ploceus-kernel   topology + naming tags, profiles, extrude, intersections, booleans, checker,
                  mass properties, placement queries, tessellation, STL
-  panda-lang     lexer, parser, AST, units, name resolution, diagnostics
-  panda-eval     evaluator, values, features → kernel ops, digest
-  panda-cli      panda check | build | render
+  ploceus-lang     lexer, parser, AST, units, name resolution, diagnostics
+  ploceus-eval     evaluator, values, features → kernel ops, digest
+  ploceus-cli      ploceus check | build | render
 ```
 
 ---
@@ -279,20 +279,20 @@ crates/
 
 ```text
 crates/
-  panda-syntax   lexer + parser → lossless CST (exact edits, formatter) → AST
-  panda-check    names, types and units, dependency graph, diagnostics
-  panda-eval     incremental evaluator: feature graph → kernel ops, memoised by content hash
-  panda-geom     curves and surfaces (analytic + NURBS), two-tier intersector, robust predicates
-  panda-topo     B-rep topology (arena, half-edges), history/naming records, validity checker
-  panda-ops      primitives, extrude/revolve/sweep/loft, booleans, fillets/chamfers, shell, patterns
-  panda-mass     exact mass properties, distance and thickness queries
-  panda-mesh     watertight tessellation (shared edge polylines, per-face cache)
-  panda-step     STEP AP242 export (K1), import and healing (K3)
-  panda-sketch   2D constraint solver (sketch profiles, later assembly mates)
-  panda-render   wgpu viewer, headless renderer, picking
-  panda-agent    edit / query / view tools, digest formatter
-  panda-cli      panda build | fmt | query | render | bench
-  panda-app      desktop shell (decision D2)
+  ploceus-syntax   lexer + parser → lossless CST (exact edits, formatter) → AST
+  ploceus-check    names, types and units, dependency graph, diagnostics
+  ploceus-eval     incremental evaluator: feature graph → kernel ops, memoised by content hash
+  ploceus-geom     curves and surfaces (analytic + NURBS), two-tier intersector, robust predicates
+  ploceus-topo     B-rep topology (arena, half-edges), history/naming records, validity checker
+  ploceus-ops      primitives, extrude/revolve/sweep/loft, booleans, fillets/chamfers, shell, patterns
+  ploceus-mass     exact mass properties, distance and thickness queries
+  ploceus-mesh     watertight tessellation (shared edge polylines, per-face cache)
+  ploceus-step     STEP AP242 export (K1), import and healing (K3)
+  ploceus-sketch   2D constraint solver (sketch profiles, later assembly mates)
+  ploceus-render   wgpu viewer, headless renderer, picking
+  ploceus-agent    edit / query / view tools, digest formatter
+  ploceus-cli      ploceus build | fmt | query | render | bench
+  ploceus-app      desktop shell (decision D2)
 ```
 
 Plumbing crates (wgpu, winit, glam, rayon, slotmap, a constrained-Delaunay triangulator) are fine to use. The language, evaluator, geometry kernel and renderer are ours. Open Rust kernels (truck, brepkit) are worth reading for design ideas; check their licences before borrowing code.
@@ -306,7 +306,7 @@ Plumbing crates (wgpu, winit, glam, rayon, slotmap, a constrained-Delaunay trian
 
 ### 5.2 The kernel: real B-rep, written from scratch
 
-**Decision: Panda is exact boundary-representation (B-rep) CAD, like SolidWorks, Onshape and Fusion.** A part is a solid bounded by exact surfaces: planes, cylinders, cones, spheres, tori and NURBS, trimmed by exact edge curves. Meshes exist only as a display and export product. Every measurement, query, check, boolean and fillet runs on the exact geometry, and STEP export carries true cylinders, not triangles.
+**Decision: Ploceus is exact boundary-representation (B-rep) CAD, like SolidWorks, Onshape and Fusion.** A part is a solid bounded by exact surfaces: planes, cylinders, cones, spheres, tori and NURBS, trimmed by exact edge curves. Meshes exist only as a display and export product. Every measurement, query, check, boolean and fillet runs on the exact geometry, and STEP export carries true cylinders, not triangles.
 
 This is the largest and riskiest piece of the project. Commercial kernels (Parasolid, ACIS, OpenCascade) took decades. Two Rust attempts show the risk: Fornjot was archived in 2026 without reaching real-world use, and brepkit falls back to *mesh* booleans for coincident faces, coaxial surfaces and razor-thin geometry. Zoo says it is still improving tangential and coincident intersections in its own from-scratch engine. The plan below is built to survive that by doing four things:
 
@@ -397,7 +397,7 @@ Fillets were the #1 kernel failure in the old app, so they get their own design:
 #### 5.2.5 Topological naming
 
 - **History records.** Every face, edge and vertex records *(feature, role, ordinal)*, plus "derived from" links when a boolean splits or merges it. This is Onshape's model: per-entity dependency records with queries evaluated against history. Its `qCreatedBy` query is the reference design.
-- **Booleans must keep tags.** Onshape users report `qCreatedBy` returning nothing after a boolean union. In Panda booleans always carry tags through. Split faces get fragment indices ordered deterministically along an axis the operation defines, and merged faces keep both tags.
+- **Booleans must keep tags.** Onshape users report `qCreatedBy` returning nothing after a boolean union. In Ploceus booleans always carry tags through. Split faces get fragment indices ordered deterministically along an axis the operation defines, and merged faces keep both tags.
 - **Selectors** (`body.bottom.edges`, `edges(between: a, b)`) compile to queries over these records, with geometric filters (`convex`, `.where(length > 5)`) as a second stage.
 - **Ambiguity is a diagnostic.** When a query matches nothing or more than expected, the error says which feature stopped producing the entity. A wrong edge is never picked silently.
 
@@ -459,8 +459,8 @@ Two tracks run in parallel from day one: the **language and agent track (L)** an
 
 | | Milestone | Language and agent track | Kernel and renderer track | Exit criterion |
 |---|---|---|---|---|
-| **M0** | **Foundations** | Spec v0.1 (≤ 4k-token reference); parser, formatter and checker (names, types, units). Hand-port 5 old designs. Have Sol and Mistral write the 8 `bench-new` prompts and the 12 `bench-edits` cases in the language, without an engine: parse, check, and review the intent by hand. | `panda-geom` analytic surfaces and curves; `panda-topo` arena, half-edges and checker; box, cylinder, cone, sphere and torus as valid B-rep solids; watertight tessellator; wgpu viewer with picking; STEP export of primitives that opens cleanly in FreeCAD; OpenCascade oracle harness. | **L:** ≥ 90% of outputs parse and check first try; output tokens ≤ 40% of the Python runs; intent correct in ≥ 80% (otherwise revise the syntax). **K:** primitives pass the checker and match OpenCascade's volume and area to 1e-9 relative. |
-| **M1** | **It builds and you can see it** | Incremental evaluator; `on`/`at`/`through`/`up_to` placement feeding shared surfaces to the kernel; digest; `panda build`/`query` CLI. | **K1:** extrude and revolve of line/arc profiles, booleans with same-domain merging, patterns, exact mass properties; degenerate fuzzer running. | The enclosure *without* its two chamfers builds as one valid solid; parameter edit → pixels < 50 ms; every face pickable by name; fuzz: 0 invalid solids. |
+| **M0** | **Foundations** | Spec v0.1 (≤ 4k-token reference); parser, formatter and checker (names, types, units). Hand-port 5 old designs. Have Sol and Mistral write the 8 `bench-new` prompts and the 12 `bench-edits` cases in the language, without an engine: parse, check, and review the intent by hand. | `ploceus-geom` analytic surfaces and curves; `ploceus-topo` arena, half-edges and checker; box, cylinder, cone, sphere and torus as valid B-rep solids; watertight tessellator; wgpu viewer with picking; STEP export of primitives that opens cleanly in FreeCAD; OpenCascade oracle harness. | **L:** ≥ 90% of outputs parse and check first try; output tokens ≤ 40% of the Python runs; intent correct in ≥ 80% (otherwise revise the syntax). **K:** primitives pass the checker and match OpenCascade's volume and area to 1e-9 relative. |
+| **M1** | **It builds and you can see it** | Incremental evaluator; `on`/`at`/`through`/`up_to` placement feeding shared surfaces to the kernel; digest; `ploceus build`/`query` CLI. | **K1:** extrude and revolve of line/arc profiles, booleans with same-domain merging, patterns, exact mass properties; degenerate fuzzer running. | The enclosure *without* its two chamfers builds as one valid solid; parameter edit → pixels < 50 ms; every face pickable by name; fuzz: 0 invalid solids. |
 | **M2** | **The agent loop** | `edit`/`query`/`view` tools; standards library (holes, nut traps); pocket, rim, slot and vent built-ins; 2D sketch with constraint solver; port `bench-edits` and `bench-new`. | **K2:** fillets and chamfers with feasibility limits, corner spheres, shell and offset, draft. | 12 edit cases: median ≤ 15 s and ≤ 2 steps (old Sol: 15–61 s, 3–9 steps). Probe scripts: 0. **13 of 20 old designs** rebuild and match OpenCascade within 1e-4 volume. |
 | **M3** | **Assemblies and checks** | Assemblies, mates and joints; interference, clearance, min-wall and printability checks; parameter-range sweeps; desktop shell (D2). | STL and 3MF export; exact planar sections; kernel performance work (parallel face-pair intersection, pattern instancing). | All `bench-new` designs that need only analytic geometry pass their checks; sweeping a design's ranges < 2 s. |
 | **M4** | **Freeform** | Spline sketches, `sweep`, `loft`, `helix`, threads and gears in the language. | **K3:** NURBS, general surface intersection (marching with tangent cases), NURBS fillets, STEP import and healing. | **20 of 20 old designs** rebuild, including the horn trigger, gate latch, bottle threads and gear; vendor STEP files import as valid solids. |
@@ -501,7 +501,7 @@ Two tracks run in parallel from day one: the **language and agent track (L)** an
 | D1 | Kernel: real B-rep, from scratch | **Decided:** exact B-rep with analytic surfaces natively and NURBS later (§5.2). Meshes only for display and STL/3MF. |
 | D5 | While K1/K2 are being built, run the agent loop on an interim OpenCascade backend behind the same kernel interface? | Recommend no: keep OpenCascade as an offline test oracle only. M0 measures the language without an engine, and an interim backend is integration work that gets thrown away. Revisit if K1 slips badly. |
 | D2 | App shell: pure-Rust UI (egui/iced/slint) vs Tauri webview UI around a native wgpu surface (keeps the existing Svelte chat UI) | Start with a minimal egui dev viewer for M1. Decide the product shell at M3. |
-| D3 | Language name and extension | `.panda` is a placeholder |
+| D3 | Language name and extension | `.weave` is a placeholder |
 | D4 | Do sketches use explicit 2D constraints from day one, or coordinates-with-names first? | Recommend constraints only where relations matter (tangent, coincident, equal). AIDL's ablation suggests constraints are worth it. |
 
 ---

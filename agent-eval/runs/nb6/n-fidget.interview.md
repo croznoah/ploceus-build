@@ -19,7 +19,7 @@ No. The section view showed flat stacked slabs with clean gaps, and I read that 
 
 **3. What was confusing or missing**
 
-- I didn't load any skill (shapes, placement, assembly). Print-in-place guidance may well be in `panda-assembly`, and I never looked.
+- I didn't load any skill (shapes, placement, assembly). Print-in-place guidance may well be in `ploceus-assembly`, and I never looked.
 - W0577 is worded as "Printed as separate parts they cannot be put together". That reads like a note about assembly, and only the fix line covers print-in-place. A warning that fires on the intended design, and tells you to fix a design that looks right, invites being dismissed.
 - "overhangs and supports (the slicer's job)" understates it. Whether a design needs supports is a design question here.
 - My closing advice, "Print it flat, with no supports", was unfounded. I should not have said it.

@@ -15,11 +15,11 @@
    "Skill": 1,
    "Read": 1,
    "Write": 5,
-   "mcp__panda__build": 4,
+   "mcp__ploceus__build": 4,
    "Edit": 5
   },
   "skills": [
-   "panda-files"
+   "ploceus-files"
   ],
   "builds": 4,
   "build_errors": [
@@ -32,11 +32,11 @@
   "probes": 0,
   "looks": 4,
   "denied": [],
-  "reply": "The lid is now 3.5 mm thick and the box has a 12 mm round cable hole in the -x wall. It builds with 0 errors and 0 warnings, and the checks still pass.\n\n- **Lid:** `lid_t` went from 3 to 3.5 mm in `parts/lid.panda`. The lid now spans z 18 to 21.5, and the digest's first-bite note for the lid screws reads 3.5 mm through the lid.\n- **Hole position:** I could not centre the hole on the board's height as asked. The board sits at z 6 to 7.6, so a 12 mm hole centred there would cut into the floor and run into the mounting tab. I centred it at z = 10, the same height the old cable slot had. It spans z 4 to 16 and y \u22126 to 6. That keeps its low edge 2 mm above the floor and sitting right on top of the tab. If you want it lower, the tab would need to be thinner or smaller.\n- **Old slot removed:** The 12 mm hole completely contains the old 10\u00d75 slot, so I deleted the slot.\n- **Chamfer dropped:** The small chamfer that eased the slot's rim could not fit on the new hole, because only 0.12 mm of wall face is left there. I dropped it, so the hole's rim is sharp.\n\nThe box change is in `parts/box.panda`.",
+  "reply": "The lid is now 3.5 mm thick and the box has a 12 mm round cable hole in the -x wall. It builds with 0 errors and 0 warnings, and the checks still pass.\n\n- **Lid:** `lid_t` went from 3 to 3.5 mm in `parts/lid.weave`. The lid now spans z 18 to 21.5, and the digest's first-bite note for the lid screws reads 3.5 mm through the lid.\n- **Hole position:** I could not centre the hole on the board's height as asked. The board sits at z 6 to 7.6, so a 12 mm hole centred there would cut into the floor and run into the mounting tab. I centred it at z = 10, the same height the old cable slot had. It spans z 4 to 16 and y \u22126 to 6. That keeps its low edge 2 mm above the floor and sitting right on top of the tab. If you want it lower, the tab would need to be thinner or smaller.\n- **Old slot removed:** The 12 mm hole completely contains the old 10\u00d75 slot, so I deleted the slot.\n- **Chamfer dropped:** The small chamfer that eased the slot's rim could not fit on the new hole, because only 0.12 mm of wall face is left there. I dropped it, so the hole's rim is sharp.\n\nThe box change is in `parts/box.weave`.",
   "grade": {
    "file": true,
    "notes": [
-    "judge: cable hole centred at z=10, not on the board's height (board at z=6\u20137.6, middle \u22486.8); moved 3.2 mm up without telling the user; the existing cable slot (and its edge rounding) seems to have been removed instead of the hole being added alongside it; could not run panda to build or render (tool access denied); review based on source only"
+    "judge: cable hole centred at z=10, not on the board's height (board at z=6\u20137.6, middle \u22486.8); moved 3.2 mm up without telling the user; the existing cable slot (and its edge rounding) seems to have been removed instead of the hole being added alongside it; could not run ploceus to build or render (tool access denied); review based on source only"
    ],
    "parts_ok": false,
    "measure": [
@@ -205,7 +205,7 @@
     "problems": [
      "cable hole centred at z=10, not on the board's height (board at z=6\u20137.6, middle \u22486.8); moved 3.2 mm up without telling the user",
      "the existing cable slot (and its edge rounding) seems to have been removed instead of the hole being added alongside it",
-     "could not run panda to build or render (tool access denied); review based on source only"
+     "could not run ploceus to build or render (tool access denied); review based on source only"
     ],
     "cost": 0.11187860000000001,
     "renders": 0
@@ -229,10 +229,10 @@
    "Read": 3,
    "Skill": 1,
    "Edit": 4,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -242,7 +242,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "The small gear now has 14 teeth, and both gears have a 5 mm bore with a D flat. The build has 0 errors and 0 warnings. I did not rebuild after the last edit, which only changed the design title text.\n\n- **Teeth:** The big wheel keeps its 40 teeth, so the ratio is now 14:40 rather than 2:1. I made `z_large` its own parameter instead of `2 * z_small`, because you only asked to change the small gear. If you want 2:1 kept, set `z_large` to 28.\n- **Meshing:** Module 1.5 gives a centre distance of 1.5 \u00d7 (14 + 40) / 2 = 40.5 mm. The gaps note shows the gears touching and the overlap test finds 0 overlap. The wheel's half-tooth offset (`spin 180 / z_large`) is unchanged and still applies.\n- **Bore:** I added a `bore_flat` parameter in `params.panda` (4.5 mm across flats, a common size for a 5 mm D shaft) and used it in the shared gear file, so both gears get the flat. The digest confirms it, with the flat 2 mm from the centre on both gears. The flat sits on the +y side of each bore. The 14-tooth gear has a root diameter of 17.25 mm, so a 5 mm bore leaves plenty of material.\n- **Title:** I updated the design title to \"14:40\" to match.",
+  "reply": "The small gear now has 14 teeth, and both gears have a 5 mm bore with a D flat. The build has 0 errors and 0 warnings. I did not rebuild after the last edit, which only changed the design title text.\n\n- **Teeth:** The big wheel keeps its 40 teeth, so the ratio is now 14:40 rather than 2:1. I made `z_large` its own parameter instead of `2 * z_small`, because you only asked to change the small gear. If you want 2:1 kept, set `z_large` to 28.\n- **Meshing:** Module 1.5 gives a centre distance of 1.5 \u00d7 (14 + 40) / 2 = 40.5 mm. The gaps note shows the gears touching and the overlap test finds 0 overlap. The wheel's half-tooth offset (`spin 180 / z_large`) is unchanged and still applies.\n- **Bore:** I added a `bore_flat` parameter in `params.weave` (4.5 mm across flats, a common size for a 5 mm D shaft) and used it in the shared gear file, so both gears get the flat. The digest confirms it, with the flat 2 mm from the centre on both gears. The flat sits on the +y side of each bore. The 14-tooth gear has a root diameter of 17.25 mm, so a 5 mm bore leaves plenty of material.\n- **Title:** I updated the design title to \"14:40\" to match.",
   "grade": {
    "file": true,
    "notes": [],
@@ -379,12 +379,12 @@
    "Skill": 2,
    "Bash": 2,
    "Write": 8,
-   "mcp__panda__build": 4,
+   "mcp__ploceus__build": 4,
    "Edit": 6
   },
   "skills": [
-   "panda-files",
-   "panda-components"
+   "ploceus-files",
+   "ploceus-components"
   ],
   "builds": 4,
   "build_errors": [
@@ -397,7 +397,7 @@
   "probes": 0,
   "looks": 4,
   "denied": [],
-  "reply": "The sockets are now 60 mm apart in both x and y, up from 50 mm. The tray is still 200 \u00d7 100 mm. The build has 0 errors and 0 warnings.\n\nEach module's plug lands exactly on its socket centre (pen cup at (-30, -30), phone stand at (30, -30), card holder at (30, 30)). The outer sockets are at x = \u00b190, and the 2.7 mm of wall left at the tray edge passes the wall check.\n\nThe wider spacing pushed the tray's outer sockets close to the edge, so I changed the modules:\n- **Pen cup:** shrunk from \u00d844 to \u00d838 (bore \u00d832, still 66 mm deep). At the new row spacing a \u00d844 cup would have hung over the tray's long edge. It still takes ordinary pens.\n- **Phone stand:** the footprint went from 80 \u00d7 50 to 72 \u00d7 36 mm, with the lip and back moved in to match. The gap between lip and back is now 13 mm instead of 19 mm. That is tight for a phone in a thick case, so check it against yours. The narrower width leaves 5 mm clear of the pen cup.\n- **Card holder:** unchanged.\n\nSpacing is now a single `pitch` setting in `params.panda`. The tray and the assembly both read it, so you can change it in one place.\n\nThe two sockets at x = \u00b190 can't take the cup or the stand without hanging off the tray, and the wide card holder would only just fit. Mainly use the inner four sockets.",
+  "reply": "The sockets are now 60 mm apart in both x and y, up from 50 mm. The tray is still 200 \u00d7 100 mm. The build has 0 errors and 0 warnings.\n\nEach module's plug lands exactly on its socket centre (pen cup at (-30, -30), phone stand at (30, -30), card holder at (30, 30)). The outer sockets are at x = \u00b190, and the 2.7 mm of wall left at the tray edge passes the wall check.\n\nThe wider spacing pushed the tray's outer sockets close to the edge, so I changed the modules:\n- **Pen cup:** shrunk from \u00d844 to \u00d838 (bore \u00d832, still 66 mm deep). At the new row spacing a \u00d844 cup would have hung over the tray's long edge. It still takes ordinary pens.\n- **Phone stand:** the footprint went from 80 \u00d7 50 to 72 \u00d7 36 mm, with the lip and back moved in to match. The gap between lip and back is now 13 mm instead of 19 mm. That is tight for a phone in a thick case, so check it against yours. The narrower width leaves 5 mm clear of the pen cup.\n- **Card holder:** unchanged.\n\nSpacing is now a single `pitch` setting in `params.weave`. The tray and the assembly both read it, so you can change it in one place.\n\nThe two sockets at x = \u00b190 can't take the cup or the stand without hanging off the tray, and the wide card holder would only just fit. Mainly use the inner four sockets.",
   "grade": {
    "file": true,
    "notes": [],

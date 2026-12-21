@@ -19,13 +19,13 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] dish.round: a fillet of 1.5 mm does not fit on the edge between body.bottom and feet.side[1]: body.bottom is only 0.46 mm wide there
-  --> design.panda:14:3
+  --> design.weave:14:3
    |  round  = fillet body.bottom.edges 1.5
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `round  = fillet body.bottom.edges 0.45` (tried: it builds): the largest of 1.15, 0.75, 0.45 that does. Or: the largest fillet that fits there is just under 0.46 mm
    = kernel: fillet, blend-size (face-too-narrow): body.bottom (plane), feet.side[1] (cylinder), edge 44 (circle); size 1.5; width 0.4645; largest 0.4645
 warning[W0546] dish.cavity: `dish.cavity` (100 x 70 x 16 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:11:3
+  --> design.weave:11:3
    |  cavity = cut pocket(inset: wall, depth: 16, r: 8) on body.top
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(dish.cavity) >= 100` (tried: it builds), `check depth(dish.cavity) >= 70` (tried: it builds), `check volume(dish.cavity) >= 111.1 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

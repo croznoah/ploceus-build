@@ -17,12 +17,12 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0514] hook.lip: `arm` has no face `side(+y)`
-  --> design.panda:18:44
+  --> design.weave:18:44
    |  lip    = add box(arm_w, arm_t, lip_h) on arm.side(+y) at {y: plate_t / 2 + arm_len - arm_t / 2}
    |                                           ^^^^^^^^^^^^
    = fix: did you mean `arm.top` (tried: it builds)? (it faces +y)
 error[E0514] hook.outer: `arm` has no face `side(-y)`
-  --> design.panda:19:19
+  --> design.weave:19:19
    |  outer  = fillet edges(arm.side(-y), arm.top) corner_r
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: did you mean `arm.bottom` (tried: it clears this; then E0532 refuses `edges(arm.bottom, arm.top)` matches no sharp edges of the part, so fix that next)? (it faces -y)

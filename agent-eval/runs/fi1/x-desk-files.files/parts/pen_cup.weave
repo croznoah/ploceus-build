@@ -1,0 +1,10 @@
+design pen_cup "Pen cup module"
+use "../params.weave"
+
+part pen_cup material PLA {
+  body = cylinder(d: 42, h: 80) at {x: -69, y: 23, z: tray_t}
+  cavity = cut hole(d: 36, depth: 76) on body.top
+  stem = add plug(d: plug_d, h: plug_h) on body.bottom
+}
+
+check single_solid(pen_cup)

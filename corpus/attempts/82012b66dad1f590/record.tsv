@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	82012b66dad1f590	refused	cut	E0325 other	-	E0325	1	E0325 lid.vents: slot width 30 is more than its length 2; fix: write slot(length, width)	panda explain corpus/attempts/82012b66dad1f590/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	82012b66dad1f590	refused	cut	E0325 other	-	E0325	1	E0325 lid.vents: slot width 30 is more than its length 2; fix: write slot(length, width)	ploceus explain corpus/attempts/82012b66dad1f590/design.weave

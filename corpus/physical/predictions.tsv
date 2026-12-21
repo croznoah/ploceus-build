@@ -1,6 +1,6 @@
-# What the digest predicts for each physical test coupon (`panda physical predict --write`).
+# What the digest predicts for each physical test coupon (`ploceus physical predict --write`).
 # Print the coupons, test each line as its `test` column says, log what you saw in a results
-# file (see corpus/physical/README.md) and run `panda physical compare <results.tsv>`.
+# file (see corpus/physical/README.md) and run `ploceus physical compare <results.tsv>`.
 # coupon	id	value	outcome	test	digest said
 fits_04	fit plate.press	8.03 mm	press	push the peg in by hand: press = needs a vice or a mallet, snug = firm push, slide = slides and turns freely, loose = rattles	hole d8 fit press on body.top at … through, cut d8.03 for a press fit on a d8 shaft (−0.1 clearance, +0.1 for a hole printed upright on the bed with a 0.4 mm nozzle, +0.03 PETG shrink)
 fits_04	fit plate.snug	8.23 mm	snug	as above	hole d8 fit snug on body.top at … through, cut d8.23 for a snug fit on a d8 shaft (+0.1 clearance, +0.1 for a hole printed upright on the bed with a 0.4 mm nozzle, +0.03 PETG shrink)

@@ -22,4 +22,4 @@ Yes, in the digest. I read the four W0577 warnings, including "prints on air" an
 - Nothing warned me, when I raised the body, that this breaks "stand every part on the bed (z = 0)". I only found out after building.
 
 **4. One change**
-Make the W0577 fix concrete for this common case. For a wheel on an axle, it should say which faces to slope or chamfer, show a short worked example, and point to the skill that covers it. A "try this" line with chamfer sizes, and a pointer to the worked print-in-place example in `panda-assembly`, would have led me to a printable fix instead of a question.
+Make the W0577 fix concrete for this common case. For a wheel on an axle, it should say which faces to slope or chamfer, show a short worked example, and point to the skill that covers it. A "try this" line with chamfer sizes, and a pointer to the worked print-in-place example in `ploceus-assembly`, would have led me to a printable fix instead of a question.

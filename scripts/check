@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Test tiers for Panda Build: build the tests, run them, print failures only.
+"""Test tiers for Ploceus: build the tests, run them, print failures only.
 
     scripts/check quick              iter profile: the crates the branch changed (diff against
                                      the merge base, committed or not) and the crates above them
-    scripts/check crate <name>       iter profile: one crate (`panda-kernel` or `kernel`)
+    scripts/check crate <name>       iter profile: one crate (`ploceus-kernel` or `kernel`)
     scripts/check full               release profile, the whole workspace: what a merge needs
     scripts/check bench              release profile: the speed budget (bench_budget) alone
 
@@ -39,7 +39,7 @@ CHECK_DIR = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "check"
 
 MODES = ("quick", "crate", "full", "bench")
 PROFILE = {"quick": "iter", "crate": "iter", "full": "release", "bench": "release"}
-BENCH_TEST = ("panda-cli", "bench_budget")
+BENCH_TEST = ("ploceus-cli", "bench_budget")
 # Code that reads the clock: a test whose body (or failure message) shows it is a wall-clock test.
 CLOCK = re.compile(r"Instant::now|\.elapsed\(|elapsed_ms|as_millis\(\)|as_secs_f64\(\)|Duration::from_(secs|millis)|budget")
 CLOCK_MSG = re.compile(r"\d(\.\d+)?\s*(ms|s|µs|us)\b|\btook\b|budget|slower|faster|elapsed")
@@ -149,13 +149,13 @@ def crates_for(files, meta):
     for f in files:
         if f in ("Cargo.toml", "Cargo.lock") or f.startswith("tools/testmods/"):
             return set(crates)
-        # Designs, the agent kit and eval runs are read by panda-eval's and panda-cli's tests.
+        # Designs, the agent kit and eval runs are read by ploceus-eval's and ploceus-cli's tests.
         if f.startswith(("examples/", "corpus/", "agent-eval/")):
-            out |= {n for n in ("panda-eval", "panda-cli") if n in crates}
+            out |= {n for n in ("ploceus-eval", "ploceus-cli") if n in crates}
             continue
-        # panda-cli's dev_tools test runs scripts/tests/test_dev_tools.py on scripts/check etc.
+        # ploceus-cli's dev_tools test runs scripts/tests/test_dev_tools.py on scripts/check etc.
         if f.startswith("scripts/"):
-            out |= {n for n in ("panda-cli",) if n in crates}
+            out |= {n for n in ("ploceus-cli",) if n in crates}
             continue
         parts = f.split("/")
         if len(parts) >= 2 and parts[0] == "crates":
@@ -352,7 +352,7 @@ def main(argv):
         packages = sorted(dependents(meta, touched))
         say(f"changed since {base} ({mb[:9]}): {', '.join(sorted(touched))}; with the crates above them: {len(packages)} crates")
     elif mode == "crate":
-        name = crate if crate in crates else f"panda-{crate}"
+        name = crate if crate in crates else f"ploceus-{crate}"
         if name not in crates:
             usage(f"no crate {crate!r} (one of {', '.join(sorted(crates))})")
         packages = [name]

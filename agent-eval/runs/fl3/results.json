@@ -14,11 +14,11 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-edges"
+   "ploceus-shapes",
+   "ploceus-edges"
   ],
   "builds": 1,
   "build_errors": [
@@ -28,7 +28,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the lamp base in `design.panda` and it builds with no errors or warnings. I cut it open at y=0 and looked at the section, and the cord hole runs clear through.\n\n- **Shape:** a cone 90 mm across at the bottom, 40 mm across at the top and 60 mm tall.\n- **Cord hole:** 10 mm diameter, straight down the middle and through both faces.\n- **Rims:** both the top and bottom rims are rounded with a 4 mm fillet. The bottom rim sits on the full 90 mm cone before rounding, so the rounded footprint is about 86 mm across.\n- **Checks:** it is one solid, 60 mm tall, and the thinnest wall is 19.6 mm, so there are no thin spots near the hole.\n\nCone diameters, height, hole size and rim radius are all `param` values at the top of the file if you want to change them.",
+  "reply": "I built the lamp base in `design.weave` and it builds with no errors or warnings. I cut it open at y=0 and looked at the section, and the cord hole runs clear through.\n\n- **Shape:** a cone 90 mm across at the bottom, 40 mm across at the top and 60 mm tall.\n- **Cord hole:** 10 mm diameter, straight down the middle and through both faces.\n- **Rims:** both the top and bottom rims are rounded with a 4 mm fillet. The bottom rim sits on the full 90 mm cone before rounding, so the rounded footprint is about 86 mm across.\n- **Checks:** it is one solid, 60 mm tall, and the thinnest wall is 19.6 mm, so there are no thin spots near the hole.\n\nCone diameters, height, hole size and rim radius are all `param` values at the top of the file if you want to change them.",
   "grade": {
    "file": true,
    "notes": [],
@@ -88,12 +88,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 2
   },
   "skills": [
-   "panda-freeform",
-   "panda-edges"
+   "ploceus-freeform",
+   "ploceus-edges"
   ],
   "builds": 3,
   "build_errors": [
@@ -200,13 +200,13 @@
   "tools": {
    "Skill": 3,
    "Write": 2,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 1
   },
   "skills": [
-   "panda-placement",
-   "panda-edges",
-   "panda-outlines"
+   "ploceus-placement",
+   "ploceus-edges",
+   "ploceus-outlines"
   ],
   "builds": 3,
   "build_errors": [

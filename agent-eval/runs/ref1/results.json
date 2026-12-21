@@ -14,12 +14,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 2,
   "build_errors": [
@@ -30,7 +30,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "The knob is in `design.panda` and builds with 0 errors. The section view shows the shaft sitting inside the D-bore, and `single_solid` passes.\n\n- **Size:** a 32 mm body, 20 mm tall, with 14 ridges (3 mm wide, 1.5 mm proud) around it. That makes 35 mm across at the widest, measured along x. Across y it is 34.8 mm, because 14 ridges don't line up on that axis.\n- **Shaft bore:** it opens from the bottom, is 15 mm deep and blind, so the top stays closed. It is D-shaped, 6.1 mm round with a 4.6 mm across-flats flat. That is the standard 6 mm / 4.5 mm D-shaft plus 0.1 mm of clearance. The gaps note gives 0.05 mm to the reference shaft at the closest point.\n- **Ridges:** they run from z = 3 to 19 and stop short of both ends.\n- **Top edge:** it is rounded with a 0.9 mm fillet. That is the most that fits, because the ridges stop 1 mm below the top.\n- **Reference shaft:** I added a 14 mm stub of 6 mm D-shaft as a gray ghost part, with the flat on its \u2212y side, to check the fit. I assumed the 4.5 mm flat size, so measure your stove's shaft before printing.\n- **Not designed:** there is no set screw or retention feature. The knob relies on the 0.05 mm fit, so you may want to size the bore to match your shaft or add a grub screw.",
+  "reply": "The knob is in `design.weave` and builds with 0 errors. The section view shows the shaft sitting inside the D-bore, and `single_solid` passes.\n\n- **Size:** a 32 mm body, 20 mm tall, with 14 ridges (3 mm wide, 1.5 mm proud) around it. That makes 35 mm across at the widest, measured along x. Across y it is 34.8 mm, because 14 ridges don't line up on that axis.\n- **Shaft bore:** it opens from the bottom, is 15 mm deep and blind, so the top stays closed. It is D-shaped, 6.1 mm round with a 4.6 mm across-flats flat. That is the standard 6 mm / 4.5 mm D-shaft plus 0.1 mm of clearance. The gaps note gives 0.05 mm to the reference shaft at the closest point.\n- **Ridges:** they run from z = 3 to 19 and stop short of both ends.\n- **Top edge:** it is rounded with a 0.9 mm fillet. That is the most that fits, because the ridges stop 1 mm below the top.\n- **Reference shaft:** I added a 14 mm stub of 6 mm D-shaft as a gray ghost part, with the flat on its \u2212y side, to check the fit. I assumed the 4.5 mm flat size, so measure your stove's shaft before printing.\n- **Not designed:** there is no set screw or retention feature. The knob relies on the 0.05 mm fit, so you may want to size the bore to match your shaft or add a grub screw.",
   "grade": {
    "file": true,
    "notes": [],
@@ -91,13 +91,13 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Bash": 1,
    "Edit": 2
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 2,
   "build_errors": [
@@ -108,7 +108,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I've built the bottom half of a Raspberry Pi 4 case in `design.panda`. It builds with 0 errors and 0 warnings, and the single-solid check passes. I haven't made a lid, and I haven't tested the case with a physical board.\n\n- **Size:** the case is 91 \u00d7 62 \u00d7 14 mm, with 2 mm walls and a 2 mm floor. That leaves 1 mm of clearance around the 85 \u00d7 56 mm board.\n- **Standoffs:** four 6 mm standoffs, 5 mm tall, sit at the Pi's mounting holes (58 \u00d7 49 mm apart, 3.5 mm in from the edges). Each has an M2.5 tap pilot, 5 mm deep.\n- **Fit check:** I modelled the board as a reference part resting on the standoffs. The build shows no overlap, and the board touches only the four standoff tops.\n- **Openings:** all of them are cut through the wall and open at the top edge, at positions measured from the Pi's datasheet.\n  - On the \u2212y side: USB-C, two micro-HDMI and the audio jack.\n  - On the +x side: Ethernet and two USB-A.\n  - On the \u2212x side: the microSD slot.\n\nThe port positions were checked only against the digest's coordinates and the views, not against a physical board. I did not model the camera and display ribbon connectors or the GPIO header. The open top leaves the GPIO header free, and the lid would need to cover or clear it.",
+  "reply": "I've built the bottom half of a Raspberry Pi 4 case in `design.weave`. It builds with 0 errors and 0 warnings, and the single-solid check passes. I haven't made a lid, and I haven't tested the case with a physical board.\n\n- **Size:** the case is 91 \u00d7 62 \u00d7 14 mm, with 2 mm walls and a 2 mm floor. That leaves 1 mm of clearance around the 85 \u00d7 56 mm board.\n- **Standoffs:** four 6 mm standoffs, 5 mm tall, sit at the Pi's mounting holes (58 \u00d7 49 mm apart, 3.5 mm in from the edges). Each has an M2.5 tap pilot, 5 mm deep.\n- **Fit check:** I modelled the board as a reference part resting on the standoffs. The build shows no overlap, and the board touches only the four standoff tops.\n- **Openings:** all of them are cut through the wall and open at the top edge, at positions measured from the Pi's datasheet.\n  - On the \u2212y side: USB-C, two micro-HDMI and the audio jack.\n  - On the +x side: Ethernet and two USB-A.\n  - On the \u2212x side: the microSD slot.\n\nThe port positions were checked only against the digest's coordinates and the views, not against a physical board. I did not model the camera and display ribbon connectors or the GPIO header. The open top leaves the GPIO header free, and the lid would need to cover or clear it.",
   "grade": {
    "file": true,
    "notes": [

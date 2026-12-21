@@ -1,0 +1,14 @@
+design cup "cup (from desk_organizer)"
+use "../params.weave"
+
+param cup_d    = 48 in 40..49
+param cup_h    = 100 in 70..130
+
+part cup material PLA {
+  body   = cylinder(d: cup_d, h: cup_h) at {x: cup_x, y: cup_y, z: top}
+  well   = cut pocket(inset: 2.4, depth: cup_h - 3, r: 4) on body.top
+  plug   = add rounded_box(plug_s, plug_s, h: plug_h, r: 3) at {x: cup_x, y: cup_y, z: top - plug_h}
+  tip    = chamfer plug.bottom.edges 0.8
+  rim    = fillet edges(body.top, body) 1
+}
+check width(cup.well) >= 40

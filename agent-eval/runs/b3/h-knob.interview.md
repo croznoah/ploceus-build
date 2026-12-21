@@ -19,9 +19,9 @@ A reviewer found these problems:
    - I also never probed a point on the shaft flat.
 
 3. **Confusing or missing.**
-   - Nothing in the docs misled me. The gaps were that Panda has no D-hole or keyed-bore shape, and the shape table has no hint for one. I had to build the key by hand out of a round hole plus a box.
+   - Nothing in the docs misled me. The gaps were that Ploceus has no D-hole or keyed-bore shape, and the shape table has no hint for one. I had to build the key by hand out of a round hole plus a box.
    - The system prompt says "model that object too as a `reference` part". I read it as optional for simple objects.
    - The digest only reported volumes and extents for the key. It had nothing that tests whether the bore matches a shaft.
-   - My own comment in `design.panda`, "5.2 across flat", did not say how that was measured, so it hid the ambiguity.
+   - My own comment in `design.weave`, "5.2 across flat", did not say how that was measured, so it hid the ambiguity.
 
 4. **One change.** Add a standard D-shaft feature, for example `hole(dshaft: 6, flat: 5.2)`, with the datasheet meaning of "across flat" written in the docs. Failing that, make the workflow require a reference part for any mating shaft. Either would have forced me to confront what the flat dimension means.

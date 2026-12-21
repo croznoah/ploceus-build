@@ -44,13 +44,13 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0904] organizer.rim: a fillet along a curved edge that ends where two rounded edges meet at a sharp corner is not built yet: the corner is at (107.18, -31.80, 95.00), between vert.face and cup_r.face
-  --> design.panda:59:20
+  --> design.weave:59:20
    |  rim     = fillet edges(body.top, [body, vert]) 1
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `vert` already rounded an edge that runs into this corner: make `cup_r` before `vert` and round these edges together with `vert`'s (one fillet with both selections, or `fillet outside <size>` for every outside edge), or fillet these edges before `vert` (smaller sizes tried (0.75, 0.5, 0.3) do not build either)
    = kernel: fillet, blend-terminate (not-built): vert.face (cylinder), cup_r.face (cylinder), edge 31 (circle); at (107.184, -31.8, 95)
 warning[W0549] phone: `phone` is held by `organizer` and is a phone that charges through a socket, but no `port` is modelled on it: whether a plug fits, whether `organizer` or the table is in its way and whether its cable gets out are untested, so do not claim it charges in place
-  --> design.panda:65:6
+  --> design.weave:65:6
    |  part phone reference {
    |       ^^^^^
    = fix: make it the library device, which carries its socket, as `phone`'s first line: `body = std.phone(w: 78, h: 162, t: 12)` (tried: as written it does not build here, so adapt it) (then `on`/`at`/`tilt` as before; `port_x:` if the socket is off-centre); or cut its socket where it really is, `usb = cut port(8.34, 2.56) on <its face>`. The build then checks the plug and its cable every time

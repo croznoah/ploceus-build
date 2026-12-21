@@ -1,4 +1,4 @@
-//! The app's side of the research browser: starts `panda-browser` when the
+//! The app's side of the research browser: starts `ploceus-browser` when the
 //! agent or the Browser tab first needs it, talks to it (see
 //! `browser/src/proto.rs`), keeps its latest page state and frame, and stops it
 //! again when nobody has used it for a while, to give the memory back. Its
@@ -19,9 +19,9 @@ use std::time::{Duration, Instant};
 /// Stop the browser after this long with nobody using it.
 const IDLE_STOP: Duration = Duration::from_secs(10 * 60);
 
-/// `PANDA_BROWSER_IDLE_S` shortens the idle stop, for testing.
+/// `PLOCEUS_BROWSER_IDLE_S` shortens the idle stop, for testing.
 fn idle_stop() -> Duration {
-    std::env::var("PANDA_BROWSER_IDLE_S").ok().and_then(|v| v.parse().ok()).map(Duration::from_secs_f64).unwrap_or(IDLE_STOP)
+    std::env::var("PLOCEUS_BROWSER_IDLE_S").ok().and_then(|v| v.parse().ok()).map(Duration::from_secs_f64).unwrap_or(IDLE_STOP)
 }
 /// The agent counts as looking at the page for this long after its last call.
 const AGENT_ACTIVE: Duration = Duration::from_secs(60);

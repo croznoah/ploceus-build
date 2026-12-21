@@ -15,10 +15,10 @@
    "Skill": 1,
    "Bash": 1,
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-assembly"
+   "ploceus-assembly"
   ],
   "builds": 1,
   "build_errors": [
@@ -28,7 +28,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the trinket box in `design.panda`. The lid opens to 110\u00b0 on the hinge without hitting the box, and I checked it posed at 100\u00b0. The build reports 0 errors and 0 warnings. All three parts are modelled and none of them overlap.\n\n- **Size:** 80 x 60 mm, 40 mm tall when closed. The box is 37 mm high and the lid is 3 mm thick. With the hinge knuckles the whole thing is 80 x 70.5 mm.\n- **Box:** hollow with 2 mm walls, open at the top.\n- **Hinge:** the axis sits 7 mm behind the back wall, level with the middle of the lid, so the lid swings clear of the box. The lid's centre knuckle sits between the box's two end knuckles with 4 mm gaps on each side.\n- **Pin:** a separate 3 mm diameter, 72 mm long part, pushed in from the end. The bores are 3.4 mm, which leaves about 0.2 mm clearance all round. It is a sliding fit rather than a press fit, so you may want a drop of glue or a stop at one end to keep it from walking out.\n- **Not modelled:** printability and strength. I did not model any latch or clasp, so the lid stays closed only under its own weight. I also did not add a finger notch for lifting the lid.\n\nThe dimensions are `param` values (`w`, `d`, `h`) at the top of the file if you want to change them.",
+  "reply": "I built the trinket box in `design.weave`. The lid opens to 110\u00b0 on the hinge without hitting the box, and I checked it posed at 100\u00b0. The build reports 0 errors and 0 warnings. All three parts are modelled and none of them overlap.\n\n- **Size:** 80 x 60 mm, 40 mm tall when closed. The box is 37 mm high and the lid is 3 mm thick. With the hinge knuckles the whole thing is 80 x 70.5 mm.\n- **Box:** hollow with 2 mm walls, open at the top.\n- **Hinge:** the axis sits 7 mm behind the back wall, level with the middle of the lid, so the lid swings clear of the box. The lid's centre knuckle sits between the box's two end knuckles with 4 mm gaps on each side.\n- **Pin:** a separate 3 mm diameter, 72 mm long part, pushed in from the end. The bores are 3.4 mm, which leaves about 0.2 mm clearance all round. It is a sliding fit rather than a press fit, so you may want a drop of glue or a stop at one end to keep it from walking out.\n- **Not modelled:** printability and strength. I did not model any latch or clasp, so the lid stays closed only under its own weight. I also did not add a finger notch for lifting the lid.\n\nThe dimensions are `param` values (`w`, `d`, `h`) at the top of the file if you want to change them.",
   "grade": {
    "file": true,
    "notes": [],
@@ -134,11 +134,11 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [
-   "panda-outlines"
+   "ploceus-outlines"
   ],
   "builds": 2,
   "build_errors": [
@@ -149,7 +149,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built the bracket as one solid in `design.panda`. It builds with 0 errors and 0 warnings. I checked it in the side view and the digest, not against a screw or wall model.\n\n- **Shape:** it is a 30 mm wide, 6 mm thick plate, drawn from the side and extruded along x. The wall leg is 120 mm tall and the shelf arm is 100 mm long, flush with the top of the leg.\n- **Brace:** a straight diagonal edge runs from the arm's underside at y = 90 down to the wall at z \u2248 43.5, at exactly 40\u00b0 to the arm. The area above that edge is solid web, so the bracket is a solid triangular gusset rather than a thin rib.\n- **Screw holes:** two M5 clearance holes (5.5 mm) through the 6 mm wall, centred across the width at z = 12 and z = 32. I put them below the brace so a screw head has room on the shelf side. A hole higher up would have gone through the full web instead of the 6 mm wall.\n\nI chose the 30 mm width, M5 screws and the brace meeting the arm at y = 90 (so the arm's end isn't a knife edge). All are `param`s or `let`s you can change.",
+  "reply": "I built the bracket as one solid in `design.weave`. It builds with 0 errors and 0 warnings. I checked it in the side view and the digest, not against a screw or wall model.\n\n- **Shape:** it is a 30 mm wide, 6 mm thick plate, drawn from the side and extruded along x. The wall leg is 120 mm tall and the shelf arm is 100 mm long, flush with the top of the leg.\n- **Brace:** a straight diagonal edge runs from the arm's underside at y = 90 down to the wall at z \u2248 43.5, at exactly 40\u00b0 to the arm. The area above that edge is solid web, so the bracket is a solid triangular gusset rather than a thin rib.\n- **Screw holes:** two M5 clearance holes (5.5 mm) through the 6 mm wall, centred across the width at z = 12 and z = 32. I put them below the brace so a screw head has room on the shelf side. A hole higher up would have gone through the full web instead of the 6 mm wall.\n\nI chose the 30 mm width, M5 screws and the brace meeting the arm at y = 90 (so the arm's end isn't a knife edge). All are `param`s or `let`s you can change.",
   "grade": {
    "file": true,
    "notes": [],
@@ -210,10 +210,10 @@
    "Skill": 1,
    "Bash": 1,
    "Write": 2,
-   "mcp__panda__build": 2
+   "mcp__ploceus__build": 2
   },
   "skills": [
-   "panda-assembly"
+   "ploceus-assembly"
   ],
   "builds": 2,
   "build_errors": [
@@ -359,10 +359,10 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-assembly"
+   "ploceus-assembly"
   ],
   "builds": 1,
   "build_errors": [
@@ -372,7 +372,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I've built the glasses case as a base, a lid and a separate hinge pin. The build reports 0 errors and 0 warnings. The lid swings 0\u2013100\u00b0 about the back hinge with no collisions. The pin is a separate part with 0.2 mm clearance in its bores, so it pushes in from the end.\n\n- **Size:** 160 \u00d7 65 mm outside, 40 mm tall, plus the hinge, which sticks out about 10 mm behind the back wall.\n- **Base:** 24 mm tall.\n- **Lid:** 16 mm tall.\n- **Walls:** 2.4 mm, with 6 mm rounded corners.\n- **Inside:** about 155 \u00d7 60 mm, 36 mm deep when closed. That's my estimate for folded glasses; I didn't model any glasses to check the fit.\n- **Hinge:** a 3 mm pin sits 7 mm behind the back wall, level with the seam. The base has two knuckles near the ends and the lid has one in the middle. The base arms stay below the lid, so the lid clears them as it opens.\n\nThere is no latch or clasp, and no finger notch. The lid just sits closed, so add a snap or clasp if you want it to stay shut. I haven't looked at a cut-open view.\n\nThe design is in `design.panda`.",
+  "reply": "I've built the glasses case as a base, a lid and a separate hinge pin. The build reports 0 errors and 0 warnings. The lid swings 0\u2013100\u00b0 about the back hinge with no collisions. The pin is a separate part with 0.2 mm clearance in its bores, so it pushes in from the end.\n\n- **Size:** 160 \u00d7 65 mm outside, 40 mm tall, plus the hinge, which sticks out about 10 mm behind the back wall.\n- **Base:** 24 mm tall.\n- **Lid:** 16 mm tall.\n- **Walls:** 2.4 mm, with 6 mm rounded corners.\n- **Inside:** about 155 \u00d7 60 mm, 36 mm deep when closed. That's my estimate for folded glasses; I didn't model any glasses to check the fit.\n- **Hinge:** a 3 mm pin sits 7 mm behind the back wall, level with the seam. The base has two knuckles near the ends and the lid has one in the middle. The base arms stay below the lid, so the lid clears them as it opens.\n\nThere is no latch or clasp, and no finger notch. The lid just sits closed, so add a snap or clasp if you want it to stay shut. I haven't looked at a cut-open view.\n\nThe design is in `design.weave`.",
   "grade": {
    "file": true,
    "notes": [],

@@ -14,17 +14,17 @@
   "tools": {
    "Skill": 6,
    "Write": 2,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 1,
    "Read": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement",
-   "panda-params",
-   "panda-assembly",
-   "panda-edges",
-   "panda-parts"
+   "ploceus-shapes",
+   "ploceus-placement",
+   "ploceus-params",
+   "ploceus-assembly",
+   "ploceus-edges",
+   "ploceus-parts"
   ],
   "builds": 3,
   "build_errors": [

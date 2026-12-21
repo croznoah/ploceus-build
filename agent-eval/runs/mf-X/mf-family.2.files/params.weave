@@ -1,0 +1,36 @@
+// Shared by two or more files of board_enclosures (`use "params.weave"`).
+// Form: soft r10 tubs with a chamfered V shadow-line seam under a crowned lid; same bosses, pillars, feet on both.
+// Requirements:
+// - big board 100x70x1.6, M3 holes 4 mm in (92x62 pattern); small 65x45, M2.5 holes 3.5 mm in (58x38)
+// - board sits on tapped standoffs 5 mm above the floor, clear of walls and lid pillars
+// - lid screws down with M3 button-head screws (clearance holes: countersinks would come too close to the r10 corners) into corner pillars that merge with the walls
+// - same wall, corner radius, seam, pillar, foot and fillet style on both
+// - stands on 4 feet; walls >= 1.6; each part one solid
+
+param wall   = 2.5 in 1.6..4
+param floor  = 3   in 2..4
+param lid_t  = 3   in 2.5..4
+param margin = 8   in 7..10      // cavity beyond board each side (room for corner pillars)
+param r_out  = 10  in 6..12
+param stand  = 5   in 3..10
+let seam = 0.7
+let pil_d = 7
+let pil_in = 4.5                  // pillar centre from cavity wall (clears the r_out corner)
+let r_in = r_out - wall            // cavity corner follows the outside: even wall
+// ---------- big enclosure, centred at x = -75 ----------
+let X1 = -75
+let H1 = 28
+let cav1 = size(100 + 2*margin, 70 + 2*margin)
+let out1 = size(cav1.x + 2*wall, cav1.y + 2*wall)
+let px1 = cav1.x/2 - pil_in
+let py1 = cav1.y/2 - pil_in
+// ---------- small enclosure, centred at x = +55 ----------
+let X2 = 55
+let b2 = size(65, 45)              // small board
+let h2x = b2.x/2 - 3.5
+let h2y = b2.y/2 - 3.5
+let H2 = 22
+let cav2 = size(b2.x + 2*margin, b2.y + 2*margin)
+let out2 = size(cav2.x + 2*wall, cav2.y + 2*wall)
+let px2 = cav2.x/2 - pil_in
+let py2 = cav2.y/2 - pil_in

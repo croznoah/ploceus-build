@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	d94ae0394a4f7830	refused	-	E0206 other	-	E0206	1	E0206: unknown name `body`; fix: define it first with `param body = …` or `let body = …`	panda explain corpus/attempts/d94ae0394a4f7830/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	d94ae0394a4f7830	refused	-	E0206 other	-	E0206	1	E0206: unknown name `body`; fix: define it first with `param body = …` or `let body = …`	ploceus explain corpus/attempts/d94ae0394a4f7830/design.weave

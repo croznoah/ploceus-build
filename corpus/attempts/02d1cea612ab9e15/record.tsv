@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	02d1cea612ab9e15	refused	fillet	E0514 offset	-	E0514	1	E0514 cup.lip: `walls` has no face `top`; fix: its faces are: side(1), round(2), side(2), round(3), side(3), round(4), side(4), round(5), side(5), round(6), side(6), round(1), floor, face	panda explain corpus/attempts/02d1cea612ab9e15/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	02d1cea612ab9e15	refused	fillet	E0514 offset	-	E0514	1	E0514 cup.lip: `walls` has no face `top`; fix: its faces are: side(1), round(2), side(2), round(3), side(3), round(4), side(4), round(5), side(5), round(6), side(6), round(1), floor, face	ploceus explain corpus/attempts/02d1cea612ab9e15/design.weave

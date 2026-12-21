@@ -15,12 +15,12 @@
    "Skill": 1,
    "Read": 1,
    "Write": 6,
-   "mcp__panda__build": 4,
+   "mcp__ploceus__build": 4,
    "Edit": 4,
    "Bash": 3
   },
   "skills": [
-   "panda-files"
+   "ploceus-files"
   ],
   "builds": 4,
   "build_errors": [
@@ -33,7 +33,7 @@
   "probes": 3,
   "looks": 4,
   "denied": [],
-  "reply": "I made both changes. The box builds with one warning, which comes from where you asked for the hole.\n\n- **Lid:** `lid_t` in `params.panda` is now 3.5 mm, up from 3. The lid is 75 \u00d7 55 \u00d7 3.5 mm and still a single solid.\n- **Cable hole:** the new `cable_hole` in `parts/box.panda` is a 12 mm round hole through the -x wall, centred at z = 6.8 mm, the middle of the board's thickness. Probes confirm it is open at the wall, and the floor and the +x wall are intact.\n- **Thin floor (warning W0530):** a 12 mm hole centred at 6.8 mm reaches down to z = 0.8 mm. That leaves only 0.8 mm of floor under the hole at the wall, below the 1.2 mm the build wants. Moving the hole up or making it smaller fixes this; say if you'd like that.\n- **Tab in the way:** the -x mounting tab is 4 mm tall and sits right under the hole. It blocks the bottom 3.2 mm of the opening, so a cable passes through the upper part.\n- **Old slot:** the existing 10 \u00d7 5 slot at z = 10 mostly sits inside the new hole, so it now shows only as small bulges on the hole's outline.\n- **Chamfer removed:** I removed the 0.5 mm chamfer on that slot, the `cable_e` line. The build can't chamfer an outline where the slot and the round hole meet. The slot edge is now sharp.",
+  "reply": "I made both changes. The box builds with one warning, which comes from where you asked for the hole.\n\n- **Lid:** `lid_t` in `params.weave` is now 3.5 mm, up from 3. The lid is 75 \u00d7 55 \u00d7 3.5 mm and still a single solid.\n- **Cable hole:** the new `cable_hole` in `parts/box.weave` is a 12 mm round hole through the -x wall, centred at z = 6.8 mm, the middle of the board's thickness. Probes confirm it is open at the wall, and the floor and the +x wall are intact.\n- **Thin floor (warning W0530):** a 12 mm hole centred at 6.8 mm reaches down to z = 0.8 mm. That leaves only 0.8 mm of floor under the hole at the wall, below the 1.2 mm the build wants. Moving the hole up or making it smaller fixes this; say if you'd like that.\n- **Tab in the way:** the -x mounting tab is 4 mm tall and sits right under the hole. It blocks the bottom 3.2 mm of the opening, so a cable passes through the upper part.\n- **Old slot:** the existing 10 \u00d7 5 slot at z = 10 mostly sits inside the new hole, so it now shows only as small bulges on the hole's outline.\n- **Chamfer removed:** I removed the 0.5 mm chamfer on that slot, the `cable_e` line. The build can't chamfer an outline where the slot and the round hole meet. The slot edge is now sharp.",
   "grade": {
    "file": true,
    "notes": [
@@ -228,10 +228,10 @@
    "Read": 3,
    "Skill": 1,
    "Edit": 2,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -241,7 +241,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "The small gear now has 14 teeth, and both gears have a 5 mm bore with a D flat. The build gives 0 errors, 0 warnings and 0 overlap between the gears.\n\n- **Teeth:** I kept the large gear at 40 teeth, since you only asked to change the small one. The ratio is now 40:14 instead of 2:1. In `design.panda` the large gear's tooth count is its own parameter, `z_large`. If you wanted it at 28 to keep 2:1, change that value.\n- **Spacing:** The centre distance is module 1.5 \u00d7 (14 + 40) / 2 = 40.5 mm. The large gear keeps its half-tooth turn, so its tooth gaps face the small gear's teeth. The gap note shows the two gears touching over about 2 mm along the line between them.\n- **Bore:** I added a flat of 4.5 mm across (`bore - 0.5`) in `parts/gear.panda`. That puts the flat 2 mm from the centre on the +y side of each gear. Both gears use the same file, so both get it.\n\nThe 4.5 mm flat is my choice, since you didn't give one. If your shaft has a different flat, change that value.",
+  "reply": "The small gear now has 14 teeth, and both gears have a 5 mm bore with a D flat. The build gives 0 errors, 0 warnings and 0 overlap between the gears.\n\n- **Teeth:** I kept the large gear at 40 teeth, since you only asked to change the small one. The ratio is now 40:14 instead of 2:1. In `design.weave` the large gear's tooth count is its own parameter, `z_large`. If you wanted it at 28 to keep 2:1, change that value.\n- **Spacing:** The centre distance is module 1.5 \u00d7 (14 + 40) / 2 = 40.5 mm. The large gear keeps its half-tooth turn, so its tooth gaps face the small gear's teeth. The gap note shows the two gears touching over about 2 mm along the line between them.\n- **Bore:** I added a flat of 4.5 mm across (`bore - 0.5`) in `parts/gear.weave`. That puts the flat 2 mm from the centre on the +y side of each gear. Both gears use the same file, so both get it.\n\nThe 4.5 mm flat is my choice, since you didn't give one. If your shaft has a different flat, change that value.",
   "grade": {
    "file": true,
    "notes": [],
@@ -378,11 +378,11 @@
    "Skill": 2,
    "Write": 6,
    "Edit": 3,
-   "mcp__panda__build": 2
+   "mcp__ploceus__build": 2
   },
   "skills": [
-   "panda-files",
-   "panda-components"
+   "ploceus-files",
+   "ploceus-components"
   ],
   "builds": 2,
   "build_errors": [
@@ -393,12 +393,12 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "The organizer is built: a base tray with eight sockets and three plug-in modules, each in its own file. It builds with 0 errors and 0 warnings, and every module is a single solid. The assembly's overlap check was skipped because `no_overlap` isn't evaluated yet. The build reports 0 overlaps among the 6 part pairs, and each module touches the tray only at its base.\n\n**Files**\n- `params.panda` holds the shared plug and socket sizes and the plug component. Every module and the tray use it.\n- `parts/tray.panda`, `parts/pen_cup.panda`, `parts/card_holder.panda` and `parts/phone_stand.panda` are the four parts, each of which builds on its own.\n- `desk.panda` is the assembly that includes all four.\n\n**Sizes**\n- **Tray:** 200 \u00d7 100 \u00d7 12 mm, with a 4 \u00d7 2 grid of \u00d816 \u00d7 8.5 mm sockets at 46 mm spacing. The floor under each socket is 3.5 mm thick.\n- **Plug:** the same for all modules, \u00d815.6 \u00d7 8 mm with a chamfered tip. That is 0.2 mm clearance per side, and it is round so you can rotate a module.\n- **Pen cup:** \u00d842 \u00d7 80 mm with a \u00d836 bore and a 4 mm floor.\n- **Card holder:** 100 \u00d7 24 \u00d7 30 mm with a 94 \u00d7 14 mm slot, sized for 90 \u00d7 55 mm cards.\n- **Phone stand:** 76 \u00d7 44 \u00d7 50 mm with a 70 \u00d7 12 mm slot leaning back 15\u00b0, enough for a phone up to 11 mm thick.\n\nI first placed the slot too far forward and it broke through the front wall, so I moved it back. A section view now shows it closed and leaning back.\n\nThe modules sit at specific sockets in the assembly. The pen cup is at the back left, the card holder at the front, and the phone stand at the back middle. The card holder and phone stand are wider than one socket pitch, so they cover the neighbouring sockets. A module is moved by changing its `at {x, y}` on the first feature in its own file.\n\nI didn't model a card or a phone as reference parts, so those slot fits are sized by hand and the build doesn't check them.",
+  "reply": "The organizer is built: a base tray with eight sockets and three plug-in modules, each in its own file. It builds with 0 errors and 0 warnings, and every module is a single solid. The assembly's overlap check was skipped because `no_overlap` isn't evaluated yet. The build reports 0 overlaps among the 6 part pairs, and each module touches the tray only at its base.\n\n**Files**\n- `params.weave` holds the shared plug and socket sizes and the plug component. Every module and the tray use it.\n- `parts/tray.weave`, `parts/pen_cup.weave`, `parts/card_holder.weave` and `parts/phone_stand.weave` are the four parts, each of which builds on its own.\n- `desk.weave` is the assembly that includes all four.\n\n**Sizes**\n- **Tray:** 200 \u00d7 100 \u00d7 12 mm, with a 4 \u00d7 2 grid of \u00d816 \u00d7 8.5 mm sockets at 46 mm spacing. The floor under each socket is 3.5 mm thick.\n- **Plug:** the same for all modules, \u00d815.6 \u00d7 8 mm with a chamfered tip. That is 0.2 mm clearance per side, and it is round so you can rotate a module.\n- **Pen cup:** \u00d842 \u00d7 80 mm with a \u00d836 bore and a 4 mm floor.\n- **Card holder:** 100 \u00d7 24 \u00d7 30 mm with a 94 \u00d7 14 mm slot, sized for 90 \u00d7 55 mm cards.\n- **Phone stand:** 76 \u00d7 44 \u00d7 50 mm with a 70 \u00d7 12 mm slot leaning back 15\u00b0, enough for a phone up to 11 mm thick.\n\nI first placed the slot too far forward and it broke through the front wall, so I moved it back. A section view now shows it closed and leaning back.\n\nThe modules sit at specific sockets in the assembly. The pen cup is at the back left, the card holder at the front, and the phone stand at the back middle. The card holder and phone stand are wider than one socket pitch, so they cover the neighbouring sockets. A module is moved by changing its `at {x, y}` on the first feature in its own file.\n\nI didn't model a card or a phone as reference parts, so those slot fits are sized by hand and the build doesn't check them.",
   "grade": {
    "file": false,
    "notes": [
-    "no design.panda",
-    "no design.panda",
+    "no design.weave",
+    "no design.weave",
     "judge: no design"
    ],
    "parts_ok": false,
@@ -412,7 +412,7 @@
      "no design"
     ]
    },
-   "interview": "1. **Why there was no `design.panda`.** The system prompt says \"Keep the design in `design.panda` unless the user names another file.\" I read the user's \"keep each module in its own file\" as permission to use any layout, and I named the assembly `desk.panda`. I never weighed the default against that. The user didn't name a file, so the default applied, and I should have written the assembly as `design.panda`. I did notice that the skill's example calls its assembly `enclosure.panda`, and I copied that pattern instead of the prompt's rule. All three reviewer lines are one mistake.\n\n2. **Did I see it in the renders or digest?** No. I built `desk.panda` explicitly each time. The build never complained, and nothing in the digest or images shows what the file is called. A fixed filename is not something a build can check. What would have helped: a build with no `file` argument that fails visibly when `design.panda` is missing, or a final checklist line in the prompt: \"does `design.panda` exist?\"\n\n3. **What was confusing or missing?**\n   - The `panda-files` skill says \"`enclosure.panda` // the assembly\". That reads as a model to copy and conflicts with the `design.panda` default. It never says the top-level assembly should be `design.panda`.\n   - The build tool's description says \"the design file (default design.panda)\". That reads as a convenience, not a requirement, so I overrode it.\n   - Smaller point: the digest said `no_overlap ... is not evaluated yet`, but the skill's own example uses `check no_overlap(...)`. That is misleading.\n\n4. **The single change that would help most.** Make `panda-files` say plainly: \"The assembly file is `design.panda` unless the user names another file. Part files go in `parts/`.\" Also change the example's `enclosure.panda` to `design.panda`."
+   "interview": "1. **Why there was no `design.weave`.** The system prompt says \"Keep the design in `design.weave` unless the user names another file.\" I read the user's \"keep each module in its own file\" as permission to use any layout, and I named the assembly `desk.weave`. I never weighed the default against that. The user didn't name a file, so the default applied, and I should have written the assembly as `design.weave`. I did notice that the skill's example calls its assembly `enclosure.weave`, and I copied that pattern instead of the prompt's rule. All three reviewer lines are one mistake.\n\n2. **Did I see it in the renders or digest?** No. I built `desk.weave` explicitly each time. The build never complained, and nothing in the digest or images shows what the file is called. A fixed filename is not something a build can check. What would have helped: a build with no `file` argument that fails visibly when `design.weave` is missing, or a final checklist line in the prompt: \"does `design.weave` exist?\"\n\n3. **What was confusing or missing?**\n   - The `ploceus-files` skill says \"`enclosure.weave` // the assembly\". That reads as a model to copy and conflicts with the `design.weave` default. It never says the top-level assembly should be `design.weave`.\n   - The build tool's description says \"the design file (default design.weave)\". That reads as a convenience, not a requirement, so I overrode it.\n   - Smaller point: the digest said `no_overlap ... is not evaluated yet`, but the skill's own example uses `check no_overlap(...)`. That is misleading.\n\n4. **The single change that would help most.** Make `ploceus-files` say plainly: \"The assembly file is `design.weave` unless the user names another file. Part files go in `parts/`.\" Also change the example's `enclosure.weave` to `design.weave`."
   }
  }
 ]

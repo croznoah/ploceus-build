@@ -16,13 +16,13 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0904] knob.top_r: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (16.68, -5.29, 18.00), where body.side and grooves.side[16] meet
-  --> design.panda:12:20
+  --> design.weave:12:20
    |  top_r   = fillet body.top.edges 1.5
    |                   ^^^^^^^^^^^^^^
    = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp (smaller sizes tried (1.15, 0.75, 0.45) do not build either)
    = kernel: fillet, blend-terminate (sharp-curved-corner): body.side (cylinder), grooves.side[16] (cylinder); at (16.682, -5.288, 18)
 warning[W0546] knob.grooves: `knob.grooves` (3 x 1.5 x 16 to 2.5 x 2.5 x 16 mm x16) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:11:3
+  --> design.weave:11:3
    |  grooves = cut cylinder(d: 3, h: h - 2) on body.top at circle(16, d: dia)
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(knob.grooves) >= 1.5` (tried: it builds), `check depth(knob.grooves) >= 1.5` (tried: it builds) (each of the 16 copies is measured, the smallest decides). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

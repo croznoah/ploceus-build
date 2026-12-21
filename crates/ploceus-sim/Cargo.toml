@@ -1,0 +1,19 @@
+[package]
+name = "ploceus-sim"
+description = "Ploceus's simulations: reduced models, FEA, thermal, fluids, dynamics. Each has a time budget and reports facts for the digest."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version = "1.100"
+# One integration test binary (tests/harness/main.rs) instead of one per file: docs/agent-dev.md.
+autotests = false
+
+[dependencies]
+ploceus-geom.workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/harness/main.rs"
+
+[dev-dependencies]
+ploceus-sim-testmods = { path = "tests/harness" }

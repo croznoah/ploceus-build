@@ -52,7 +52,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0201] `wall` is defined twice
-  --> design.panda:16:7
+  --> design.weave:16:7
    |  param wall     = 2   in 1.6..4
    |        ^^^^
    = fix: rename one of them

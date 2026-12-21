@@ -14,6 +14,6 @@ A reviewer found these problems:
 3. **What was confusing or missing.**
    - The W0577 fix text is about printability only, and it nudged me toward putting everything flush on the bed. Nothing in it mentions handling or grip.
    - The `checked:` note says "whether it does its job (write measurable needs as `check` lines; render it and look)". That is correct, but it gives no example for hand-held toys, such as a hub protruding at least X mm on both faces.
-   - The Skill tool call itself was not confusing, but I loaded `panda-shapes` only after the first build, and the cone arguments were hard to find without it.
+   - The Skill tool call itself was not confusing, but I loaded `ploceus-shapes` only after the first build, and the cone arguments were hard to find without it.
 
 4. **One change.** Make the print-in-place warning (W0577), or a short note next to it, list the hand-use questions as well. It should ask which face the hub is gripped from, whether it protrudes there, and whether the moving part can be touched while gripping. A built-in `check protrudes(hub, beyond: spinner, each side) >= 3 mm` would turn that into something I could measure.

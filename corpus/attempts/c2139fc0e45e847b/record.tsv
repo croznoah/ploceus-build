@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	c2139fc0e45e847b	unexplained	-	E0101 other	-	E0101	1	no fix line: E0101: expected a value, found `,`	panda explain corpus/attempts/c2139fc0e45e847b/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	c2139fc0e45e847b	unexplained	-	E0101 other	-	E0101	1	no fix line: E0101: expected a value, found `,`	ploceus explain corpus/attempts/c2139fc0e45e847b/design.weave

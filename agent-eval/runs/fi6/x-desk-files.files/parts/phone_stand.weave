@@ -1,0 +1,13 @@
+design phone_stand "Upright phone stand module"
+use "../params.weave"
+// Needs: standard plug; lip holds phone bottom edge; back leans phone ~75 deg; phone up to 12 mm thick
+// Footprint 72 x 36 so it clears a neighbouring module one socket away (pitch 60)
+
+part phone_stand material PETG {
+  base = box(72, 36, h: 8)
+  lip  = add box(72, 6, h: 14) on base.top at {y: -9}
+  back = add box(72, 8, h: 60) on base.top at {y: 11}
+  foot = add plug(d: plug_d, h: plug_h) on base.bottom
+}
+
+check single_solid(phone_stand)

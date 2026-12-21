@@ -14,10 +14,10 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -27,7 +27,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the pen cup as a hexagonal prism with a hexagonal pocket. It holds 460 ml, which clears your 400 ml minimum. It builds with no errors or warnings, and the capacity, wall and single-solid checks all pass. The design is in `design.panda`.\n\n- **Outside:** 80 mm across the flats, 92.4 mm across the corners, 100 mm tall. It stands flat on its base.\n- **Walls and floor:** 3 mm walls and a 3 mm closed floor. The wall and floor thicknesses are my choice, since you didn't give any. The thinnest wall is 3 mm, so it is not marginal for printing.\n- **Opening:** the cavity is 85.4 \u00d7 74 mm across and 97 mm deep, which is roomy for pens.\n\nYou can change the size through the `af`, `height`, `wall` and `floor_t` parameters. The capacity check will flag it if a change drops the cup below 400 ml.",
+  "reply": "I built the pen cup as a hexagonal prism with a hexagonal pocket. It holds 460 ml, which clears your 400 ml minimum. It builds with no errors or warnings, and the capacity, wall and single-solid checks all pass. The design is in `design.weave`.\n\n- **Outside:** 80 mm across the flats, 92.4 mm across the corners, 100 mm tall. It stands flat on its base.\n- **Walls and floor:** 3 mm walls and a 3 mm closed floor. The wall and floor thicknesses are my choice, since you didn't give any. The thinnest wall is 3 mm, so it is not marginal for printing.\n- **Opening:** the cavity is 85.4 \u00d7 74 mm across and 97 mm deep, which is roomy for pens.\n\nYou can change the size through the `af`, `height`, `wall` and `floor_t` parameters. The capacity check will flag it if a change drops the cup below 400 ml.",
   "grade": {
    "file": true,
    "notes": [],
@@ -87,10 +87,10 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-placement"
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -100,7 +100,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the tray in `design.panda`: a single solid block, 27.8 \u00d7 49.6 \u00d7 17.6 mm, with 12 parallel slots in the top. It builds with 0 errors and 0 warnings, and the single-solid and 1.6 mm minimum-wall checks pass. I did not model an SD card in a slot as a reference part, so the fit rests on the sizes below, not on a build check.\n\n- **Slots:** 2.4 mm wide for a 2.1 mm card, which leaves 0.15 mm each side. They are 24.6 mm long for the 24 mm card edge and 16 mm deep, at a 4.0 mm pitch with 1.6 mm walls between them.\n- **Card position:** each card stands on its 24 mm edge, so half of the 32 mm length (16 mm) sticks out to grab.\n- **Floor and ends:** the floor is 1.6 mm thick, and the slots stop 1.6 mm short of each end wall.\n- **Adjustable values:** the card count is the parameter `n`, and the wall thickness is the parameter `wall`.\n\nI didn't add finger notches. The 16 mm of each card above the rim is the grip.",
+  "reply": "I built the tray in `design.weave`: a single solid block, 27.8 \u00d7 49.6 \u00d7 17.6 mm, with 12 parallel slots in the top. It builds with 0 errors and 0 warnings, and the single-solid and 1.6 mm minimum-wall checks pass. I did not model an SD card in a slot as a reference part, so the fit rests on the sizes below, not on a build check.\n\n- **Slots:** 2.4 mm wide for a 2.1 mm card, which leaves 0.15 mm each side. They are 24.6 mm long for the 24 mm card edge and 16 mm deep, at a 4.0 mm pitch with 1.6 mm walls between them.\n- **Card position:** each card stands on its 24 mm edge, so half of the 32 mm length (16 mm) sticks out to grab.\n- **Floor and ends:** the floor is 1.6 mm thick, and the slots stop 1.6 mm short of each end wall.\n- **Adjustable values:** the card count is the parameter `n`, and the wall thickness is the parameter `wall`.\n\nI didn't add finger notches. The 16 mm of each card above the rim is the grip.",
   "grade": {
    "file": true,
    "notes": [],
@@ -160,11 +160,11 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 3
   },
   "skills": [
-   "panda-freeform"
+   "ploceus-freeform"
   ],
   "builds": 3,
   "build_errors": [

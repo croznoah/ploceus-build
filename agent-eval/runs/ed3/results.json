@@ -13,7 +13,7 @@
    0
   ],
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "notes": [
    "judge: Countersinks are on the wall-facing side of the back plate, with screws pointing away from the wall; the heads should sit flush on the front face so the screws can go into the wall"
@@ -63,8 +63,8 @@
    0
   ],
   "skills": [
-   "panda-shapes",
-   "panda-outlines"
+   "ploceus-shapes",
+   "ploceus-outlines"
   ],
   "notes": [],
   "judge": {
@@ -87,7 +87,7 @@
    0
   ],
   "skills": [
-   "panda-placement"
+   "ploceus-placement"
   ],
   "notes": [],
   "judge": {
@@ -108,7 +108,7 @@
    0
   ],
   "skills": [
-   "panda-edges"
+   "ploceus-edges"
   ],
   "notes": [],
   "judge": {
@@ -130,7 +130,7 @@
    0
   ],
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "notes": [],
   "judge": {
@@ -171,7 +171,7 @@
    0
   ],
   "skills": [
-   "panda-placement"
+   "ploceus-placement"
   ],
   "notes": [],
   "judge": {

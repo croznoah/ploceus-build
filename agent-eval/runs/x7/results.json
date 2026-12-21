@@ -18,9 +18,9 @@
    "Edit": 2
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes",
-   "panda-outlines"
+   "ploceus-placement",
+   "ploceus-shapes",
+   "ploceus-outlines"
   ],
   "builds": 4,
   "build_errors": [
@@ -31,7 +31,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "The mug is built in `design.panda` and builds with 0 errors and 0 warnings. I didn't render it.\n\n- **Body:** 80 mm outside diameter and 95 mm tall, open at the top. The 74 mm bore is cut 90 mm deep, which leaves 3 mm walls and a 5 mm bottom.\n- **Handle:** a 12 mm round bar bent into a half circle, 50 mm tall overall (bar centreline radius 19 mm). It is centred at mid-height (z = 47.5). Both ends sit in the middle of the wall, so it joins the side at both ends. The mug is 103.5 mm wide in total, with the handle sticking out 23.5 mm.\n- **Volume:** the finished part is 96,883 mm\u00b3.\n\nI cut the bore with a plain `cylinder` instead of a `pocket`. On the round top face, the pocket removed too little material (only about a 1 mm inset). The `cylinder` cut gives the expected volume.\n\nThe size, wall, bottom and handle dimensions are `param`s, so you can change them. The digest gives sizes and volumes, which match what you asked for.",
+  "reply": "The mug is built in `design.weave` and builds with 0 errors and 0 warnings. I didn't render it.\n\n- **Body:** 80 mm outside diameter and 95 mm tall, open at the top. The 74 mm bore is cut 90 mm deep, which leaves 3 mm walls and a 5 mm bottom.\n- **Handle:** a 12 mm round bar bent into a half circle, 50 mm tall overall (bar centreline radius 19 mm). It is centred at mid-height (z = 47.5). Both ends sit in the middle of the wall, so it joins the side at both ends. The mug is 103.5 mm wide in total, with the handle sticking out 23.5 mm.\n- **Volume:** the finished part is 96,883 mm\u00b3.\n\nI cut the bore with a plain `cylinder` instead of a `pocket`. On the round top face, the pocket removed too little material (only about a 1 mm inset). The `cylinder` cut gives the expected volume.\n\nThe size, wall, bottom and handle dimensions are `param`s, so you can change them. The digest gives sizes and volumes, which match what you asked for.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -70,8 +70,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-outlines",
-   "panda-shapes"
+   "ploceus-outlines",
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -79,7 +79,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I built the pulley in `design.panda`. It builds with 0 errors and 0 warnings. The part measures 60 \u00d7 60 \u00d7 24 mm and has a volume of 36,578 mm\u00b3. I didn't render it.\n\n- **Body:** 60 mm outside diameter and 16 mm wide. It is turned as a single revolved profile.\n- **V groove:** 8 mm deep and 10 mm wide at the top. It narrows to 5 mm at the bottom, which gives about a 34\u00b0 included angle. You didn't give a bottom width or groove angle, so I picked 5 mm.\n- **Hub:** 20 mm across, sticking out 8 mm from the top face, so the part is 24 mm tall overall.\n- **Bore:** 8 mm through the whole part. The D-flat is a thin strip of material added on the +x side, so the flat sits 0.5 mm in from the bore wall. The digest shows the strip adding about 32 mm\u00b3, which matches the expected size of the flat.\n- **Set screw:** an M3 tap hole (2.5 mm) drilled radially into the hub at 90\u00b0, 90\u00b0 round from the flat. It reaches the bore, and the digest shows about 30 mm\u00b3 removed, which matches.\n\nThe main dimensions are parameters (`od`, `width`, `groove_d`, `bore`, `flat_in`, `hub_d`, `hub_h`). The groove's 10 mm top width and 5 mm bottom width are written directly into the profile, so changing `od` or `width` doesn't scale them.",
+  "reply": "I built the pulley in `design.weave`. It builds with 0 errors and 0 warnings. The part measures 60 \u00d7 60 \u00d7 24 mm and has a volume of 36,578 mm\u00b3. I didn't render it.\n\n- **Body:** 60 mm outside diameter and 16 mm wide. It is turned as a single revolved profile.\n- **V groove:** 8 mm deep and 10 mm wide at the top. It narrows to 5 mm at the bottom, which gives about a 34\u00b0 included angle. You didn't give a bottom width or groove angle, so I picked 5 mm.\n- **Hub:** 20 mm across, sticking out 8 mm from the top face, so the part is 24 mm tall overall.\n- **Bore:** 8 mm through the whole part. The D-flat is a thin strip of material added on the +x side, so the flat sits 0.5 mm in from the bore wall. The digest shows the strip adding about 32 mm\u00b3, which matches the expected size of the flat.\n- **Set screw:** an M3 tap hole (2.5 mm) drilled radially into the hub at 90\u00b0, 90\u00b0 round from the flat. It reaches the bore, and the digest shows about 30 mm\u00b3 removed, which matches.\n\nThe main dimensions are parameters (`od`, `width`, `groove_d`, `bore`, `flat_in`, `hub_d`, `hub_h`). The groove's 10 mm top width and 5 mm bottom width are written directly into the profile, so changing `od` or `width` doesn't scale them.",
   "grade": {
    "file": true,
    "errors": 0,

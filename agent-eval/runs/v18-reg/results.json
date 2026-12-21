@@ -24,7 +24,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I saved the plate as `design.panda`. It builds with 0 errors and 0 warnings. I didn't render it or probe the hole positions.\n\n- **Plate:** 60 x 40 x 4 mm, centred on the origin in x and y and standing on z = 0.\n- **Holes:** four M3 clearance holes, each 3.4 mm in diameter, going all the way through. Their centres are 5 mm in from both edges, so they sit at x = \u00b125 and y = \u00b115.\n- **Parameters:** length, width, thickness and hole inset are adjustable. I set the material to PETG, which you didn't specify.",
+  "reply": "I saved the plate as `design.weave`. It builds with 0 errors and 0 warnings. I didn't render it or probe the hole positions.\n\n- **Plate:** 60 x 40 x 4 mm, centred on the origin in x and y and standing on z = 0.\n- **Holes:** four M3 clearance holes, each 3.4 mm in diameter, going all the way through. Their centres are 5 mm in from both edges, so they sit at x = \u00b125 and y = \u00b115.\n- **Parameters:** length, width, thickness and hole inset are adjustable. I set the material to PETG, which you didn't specify.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -102,7 +102,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I saved the standoff as `design.panda`, and it builds with 0 errors and 0 warnings. I didn't render it or probe it. I only checked the build digest.\n\n- **Body:** a cylinder 8 mm in outside diameter and 15 mm tall, standing on z = 0.\n- **Hole:** an M3 clearance hole, 3.4 mm in diameter, cut all the way through. The digest reports one hole through the part.\n- **Wall:** the wall is 2.3 mm thick, which is enough to print in PETG.\n- **Parameters:** `od` and `height` are adjustable parameters, so you can change the size later.",
+  "reply": "I saved the standoff as `design.weave`, and it builds with 0 errors and 0 warnings. I didn't render it or probe it. I only checked the build digest.\n\n- **Body:** a cylinder 8 mm in outside diameter and 15 mm tall, standing on z = 0.\n- **Hole:** an M3 clearance hole, 3.4 mm in diameter, cut all the way through. The digest reports one hole through the part.\n- **Wall:** the wall is 2.3 mm thick, which is enough to print in PETG.\n- **Parameters:** `od` and `height` are adjustable parameters, so you can change the size later.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -173,8 +173,8 @@
    "Bash": 2
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -184,7 +184,7 @@
   "probes": 1,
   "looks": 0,
   "denied": [],
-  "reply": "I built the bracket and saved it as `design.panda`. It builds with 0 errors and 0 warnings. I didn't render it. I checked the four hole positions with `panda probe`.\n\n- **Size:** The bracket is 50 mm wide, 30 mm deep and 30 mm tall, made from 3 mm plate.\n- **Base:** The base is 50 x 30 x 3 mm.\n- **Wall:** The wall is 50 x 3 mm and 30 mm tall overall. It is flush with the +y long edge of the base, so it covers y = 12 to 15.\n- **Base holes:** There are two M4 clearance holes (4.5 mm), at x = \u00b110 and y = \u20131.5. That is the middle of the 27 mm of base in front of the wall. Both go through the base.\n- **Wall holes:** There are two M4 clearance holes (4.5 mm), at x = \u00b110 and 20 mm above the bottom. Both go through the wall.\n- **Probe:** The probe found empty space at all four hole centres and solid material at the centre point of the base and of the wall.\n\nThe plate thickness, width, base depth and overall height are `param`s, so you can change them.",
+  "reply": "I built the bracket and saved it as `design.weave`. It builds with 0 errors and 0 warnings. I didn't render it. I checked the four hole positions with `ploceus probe`.\n\n- **Size:** The bracket is 50 mm wide, 30 mm deep and 30 mm tall, made from 3 mm plate.\n- **Base:** The base is 50 x 30 x 3 mm.\n- **Wall:** The wall is 50 x 3 mm and 30 mm tall overall. It is flush with the +y long edge of the base, so it covers y = 12 to 15.\n- **Base holes:** There are two M4 clearance holes (4.5 mm), at x = \u00b110 and y = \u20131.5. That is the middle of the 27 mm of base in front of the wall. Both go through the base.\n- **Wall holes:** There are two M4 clearance holes (4.5 mm), at x = \u00b110 and 20 mm above the bottom. Both go through the wall.\n- **Probe:** The probe found empty space at all four hole centres and solid material at the centre point of the base and of the wall.\n\nThe plate thickness, width, base depth and overall height are `param`s, so you can change them.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -263,7 +263,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I updated `design.panda` for the 50 x 35 mm board and added the second cable slot. It builds with 0 errors and 0 warnings, and all three checks pass. I didn't render it or probe the fit.\n\n- **Board size:** `board_l` is now 50 and `board_w` is 35. The box and lid are now 60 x 45 mm, up from 50 x 40. The post spacing is now 44 x 29 mm. The design title and comment now say 50 x 35.\n- **Second cable slot:** `cable2` is a 10 x 5 mm slot through the wall on the +x end. It sits at the same height as the first slot, which is on the -x end.\n\nI left the other settings unchanged: 18 mm height, 2 mm walls, 3 mm corner radius and 4 mm posts.",
+  "reply": "I updated `design.weave` for the 50 x 35 mm board and added the second cable slot. It builds with 0 errors and 0 warnings, and all three checks pass. I didn't render it or probe the fit.\n\n- **Board size:** `board_l` is now 50 and `board_w` is 35. The box and lid are now 60 x 45 mm, up from 50 x 40. The post spacing is now 44 x 29 mm. The design title and comment now say 50 x 35.\n- **Second cable slot:** `cable2` is a 10 x 5 mm slot through the wall on the +x end. It sits at the same height as the first slot, which is on the -x end.\n\nI left the other settings unchanged: 18 mm height, 2 mm walls, 3 mm corner radius and 4 mm posts.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -417,9 +417,9 @@
    "Bash": 2
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement",
-   "panda-params"
+   "ploceus-shapes",
+   "ploceus-placement",
+   "ploceus-params"
   ],
   "builds": 1,
   "build_errors": [
@@ -429,7 +429,7 @@
   "probes": 1,
   "looks": 0,
   "denied": [],
-  "reply": "I built `design.panda` with two PETG parts. It builds with 0 errors and 0 warnings, and the single-solid check passes. I probed the slot and floor positions but didn't render the views.\n\n- **Box:** It is 80 \u00d7 60 \u00d7 35 mm, with 4 mm vertical corner radii and 2 mm walls and floor. It is open at the top. The inside corners are rounded to 2 mm.\n- **Standoffs:** The four standoffs are 7 mm in diameter and 5 mm tall. They sit on the inside floor on a 64 \u00d7 44 mm rectangle centred in the box. Each has an M3 tap hole 6 mm deep, which goes 1 mm into the floor below the post.\n- **USB-C slot:** The slot is 10 \u00d7 4 mm with round ends. It goes through the +x short wall, centred 9 mm above the outside bottom. A probe shows it open at z = 9 on the +x wall and solid on the opposite wall.\n- **Lid:** The lid is a 2 mm plate with the same 80 \u00d7 60 mm outline and 4 mm corners. It is placed on top of the box at z = 35\u201337.\n\nI made the lid a plain plate, as you asked. It has no lip to locate it and no screw holes, so it has nothing to hold it in place yet.\n\nI made the size, wall thickness and corner radius `param`s so you can change them in one place.",
+  "reply": "I built `design.weave` with two PETG parts. It builds with 0 errors and 0 warnings, and the single-solid check passes. I probed the slot and floor positions but didn't render the views.\n\n- **Box:** It is 80 \u00d7 60 \u00d7 35 mm, with 4 mm vertical corner radii and 2 mm walls and floor. It is open at the top. The inside corners are rounded to 2 mm.\n- **Standoffs:** The four standoffs are 7 mm in diameter and 5 mm tall. They sit on the inside floor on a 64 \u00d7 44 mm rectangle centred in the box. Each has an M3 tap hole 6 mm deep, which goes 1 mm into the floor below the post.\n- **USB-C slot:** The slot is 10 \u00d7 4 mm with round ends. It goes through the +x short wall, centred 9 mm above the outside bottom. A probe shows it open at z = 9 on the +x wall and solid on the opposite wall.\n- **Lid:** The lid is a 2 mm plate with the same 80 \u00d7 60 mm outline and 4 mm corners. It is placed on top of the box at z = 35\u201337.\n\nI made the lid a plain plate, as you asked. It has no lip to locate it and no screw holes, so it has nothing to hold it in place yet.\n\nI made the size, wall thickness and corner radius `param`s so you can change them in one place.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -533,7 +533,7 @@
    "Bash": 1
   },
   "skills": [
-   "panda-edges"
+   "ploceus-edges"
   ],
   "builds": 1,
   "build_errors": [
@@ -543,7 +543,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I edited `design.panda` to add both features, and it builds with 0 errors and 0 warnings. I didn't render it to look at it.\n\n- **Plate corners:** `round = fillet base.edges(along: z) 3` rounds the four outer vertical edges with a 3 mm fillet. The digest shows it on 4 edges.\n- **Hole edges:** `rims = chamfer holes.opening.edges 0.5` adds a 0.5 mm chamfer to the top edge of each of the four holes. The digest shows 4 edges.\n\nThe plate is still 60 \u00d7 40 \u00d7 4 mm, and its volume is now 9,418 mm\u00b3.",
+  "reply": "I edited `design.weave` to add both features, and it builds with 0 errors and 0 warnings. I didn't render it to look at it.\n\n- **Plate corners:** `round = fillet base.edges(along: z) 3` rounds the four outer vertical edges with a 3 mm fillet. The digest shows it on 4 edges.\n- **Hole edges:** `rims = chamfer holes.opening.edges 0.5` adds a 0.5 mm chamfer to the top edge of each of the four holes. The digest shows 4 edges.\n\nThe plate is still 60 \u00d7 40 \u00d7 4 mm, and its volume is now 9,418 mm\u00b3.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -643,8 +643,8 @@
    "Read": 1
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -654,7 +654,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the rail in `design.panda`. It builds with 0 errors and 0 warnings, and the render matches the spec. The solid is 120 \u00d7 20 \u00d7 14 mm (x \u221260..60, y \u221210..10, z 0..14).\n\n- **Bar:** 120 \u00d7 20 \u00d7 6 mm.\n- **Holes:** six M4 clearance holes (4.5 mm) through the bar on the centre line (y = 0), 20 mm apart at x = \u00b110, \u00b130, \u00b150. The row is centred on the length.\n- **Lip:** 4 mm thick and 8 mm tall, along the full 120 mm length. It sits on the +y edge, flush with it, and its top is at z = 14.\n- **Notches:** three, each 8 mm long and 3 mm deep, centred at x = \u221240, 0 and +40. They cut across the full thickness of the lip, leaving 5 mm of lip height at the notches.\n\nThe lip thickness, lip height and notch size are `param`s, so you can adjust them.",
+  "reply": "I built the rail in `design.weave`. It builds with 0 errors and 0 warnings, and the render matches the spec. The solid is 120 \u00d7 20 \u00d7 14 mm (x \u221260..60, y \u221210..10, z 0..14).\n\n- **Bar:** 120 \u00d7 20 \u00d7 6 mm.\n- **Holes:** six M4 clearance holes (4.5 mm) through the bar on the centre line (y = 0), 20 mm apart at x = \u00b110, \u00b130, \u00b150. The row is centred on the length.\n- **Lip:** 4 mm thick and 8 mm tall, along the full 120 mm length. It sits on the +y edge, flush with it, and its top is at z = 14.\n- **Notches:** three, each 8 mm long and 3 mm deep, centred at x = \u221240, 0 and +40. They cut across the full thickness of the lip, leaving 5 mm of lip height at the notches.\n\nThe lip thickness, lip height and notch size are `param`s, so you can adjust them.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -725,8 +725,8 @@
    "Bash": 2
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -736,7 +736,7 @@
   "probes": 1,
   "looks": 0,
   "denied": [],
-  "reply": "I built the tower in `design.panda`. It builds with 0 errors and 0 warnings. I didn't render it. I checked it with the build digest and a few `panda probe` points.\n\n- **Size:** the whole tower is 40 \u00d7 40 \u00d7 52 mm: 3 mm feet, 5 mm base, 40 mm column and 4 mm cap.\n- **Base:** 40 \u00d7 40 \u00d7 5 mm, raised to z = 3 so the feet stand on z = 0.\n- **Column:** 20 mm diameter and 40 mm tall, centred on the base.\n- **Cap:** 30 \u00d7 30 \u00d7 4 mm, centred on top of the column.\n- **Bore:** an 8 mm hole down the axis through the base, column and cap. The probe found empty space on the axis at z = 1, 30 and 51.\n- **Feet:** four round feet, 6 mm diameter and 3 mm tall, at the corners of a 30 \u00d7 30 mm square. The probe found solid at (15, 15) at z = 1 and z = 4.\n\nThe foot height is the parameter `foot_h` (default 3), so you can change it. The base moves up with it.",
+  "reply": "I built the tower in `design.weave`. It builds with 0 errors and 0 warnings. I didn't render it. I checked it with the build digest and a few `ploceus probe` points.\n\n- **Size:** the whole tower is 40 \u00d7 40 \u00d7 52 mm: 3 mm feet, 5 mm base, 40 mm column and 4 mm cap.\n- **Base:** 40 \u00d7 40 \u00d7 5 mm, raised to z = 3 so the feet stand on z = 0.\n- **Column:** 20 mm diameter and 40 mm tall, centred on the base.\n- **Cap:** 30 \u00d7 30 \u00d7 4 mm, centred on top of the column.\n- **Bore:** an 8 mm hole down the axis through the base, column and cap. The probe found empty space on the axis at z = 1, 30 and 51.\n- **Feet:** four round feet, 6 mm diameter and 3 mm tall, at the corners of a 30 \u00d7 30 mm square. The probe found solid at (15, 15) at z = 1 and z = 4.\n\nThe foot height is the parameter `foot_h` (default 3), so you can change it. The base moves up with it.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -807,8 +807,8 @@
    "Bash": 2
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -818,7 +818,7 @@
   "probes": 1,
   "looks": 0,
   "denied": [],
-  "reply": "I built the bracket in `design.panda` as one solid. It builds with 0 errors and 0 warnings, and the single-solid check passes. I didn't render it. I checked it with `panda probe` points instead.\n\n- **Back plate:** 60 wide, 50 tall and 4 thick. It stands on z = 0 and runs from y = -2 to y = 2.\n- **Shelf:** 60 wide, 30 out and 4 thick. It sticks out toward -y, which I took as the front because the front view looks from -y. Its underside is at z = 20 and its top at z = 24.\n- **Screw holes:** two M4 clearance holes (4.5 mm) go through the back plate at z = 40. They sit at x = \u00b120, above the shelf. Probes at both hole centres read empty.\n- **Parameters:** width, plate height, thickness, reach and shelf height are `param`s, so you can adjust them.\n\nThe shelf meets the back plate face to face without overlapping it. The build counts it as one solid, so it should print as one piece.",
+  "reply": "I built the bracket in `design.weave` as one solid. It builds with 0 errors and 0 warnings, and the single-solid check passes. I didn't render it. I checked it with `ploceus probe` points instead.\n\n- **Back plate:** 60 wide, 50 tall and 4 thick. It stands on z = 0 and runs from y = -2 to y = 2.\n- **Shelf:** 60 wide, 30 out and 4 thick. It sticks out toward -y, which I took as the front because the front view looks from -y. Its underside is at z = 20 and its top at z = 24.\n- **Screw holes:** two M4 clearance holes (4.5 mm) go through the back plate at z = 40. They sit at x = \u00b120, above the shelf. Probes at both hole centres read empty.\n- **Parameters:** width, plate height, thickness, reach and shelf height are `param`s, so you can adjust them.\n\nThe shelf meets the back plate face to face without overlapping it. The build counts it as one solid, so it should print as one piece.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -897,7 +897,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I changed `design.panda` and it builds with 0 errors and 0 warnings. I didn't render it or probe the holes.\n\n- **Standoffs:** I removed the `posts` and `pilots` features.\n- **Mounting holes:** four M3 clearance holes (3.4 mm) now go through the floor. They sit at the old standoff positions, `corners(64, 44)`. The build shows the four holes and five holes or loops through in total, which fits four floor holes plus the USB slot.\n- **USB slot:** it is now 12 \u00d7 4 mm instead of 10 \u00d7 4.",
+  "reply": "I changed `design.weave` and it builds with 0 errors and 0 warnings. I didn't render it or probe the holes.\n\n- **Standoffs:** I removed the `posts` and `pilots` features.\n- **Mounting holes:** four M3 clearance holes (3.4 mm) now go through the floor. They sit at the old standoff positions, `corners(64, 44)`. The build shows the four holes and five holes or loops through in total, which fits four floor holes plus the USB slot.\n- **USB slot:** it is now 12 \u00d7 4 mm instead of 10 \u00d7 4.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -1051,8 +1051,8 @@
    "Bash": 2
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -1062,7 +1062,7 @@
   "probes": 1,
   "looks": 0,
   "denied": [],
-  "reply": "I built the block in `design.panda`. It builds with 0 errors and 0 warnings, and I checked the holes with `panda probe` instead of rendering views.\n\n- **Block:** 20 \u00d7 20 \u00d7 40 mm, standing on z = 0.\n- **Vertical hole:** 6 mm diameter, drilled 30 mm down from the top. It is blind, so it stops at z = 10.\n- **Cross hole:** 4 mm diameter, drilled from the -x face straight through to the +x face at z = 20. It crosses the vertical hole.\n\nThe probe points on the block's axis at z = 11 and z = 20 are empty, and z = 9 and z = 5 are solid. The points on the cross hole's axis at x = \u00b15 are empty. A point 5 mm off the axis in y at z = 20 is solid. The volume is 14,971 mm\u00b3.\n\nThe sizes are `param`s (`size_xy`, `height`, `bore_d`, `bore_depth`, `cross_d`, `cross_z`), so you can change them.",
+  "reply": "I built the block in `design.weave`. It builds with 0 errors and 0 warnings, and I checked the holes with `ploceus probe` instead of rendering views.\n\n- **Block:** 20 \u00d7 20 \u00d7 40 mm, standing on z = 0.\n- **Vertical hole:** 6 mm diameter, drilled 30 mm down from the top. It is blind, so it stops at z = 10.\n- **Cross hole:** 4 mm diameter, drilled from the -x face straight through to the +x face at z = 20. It crosses the vertical hole.\n\nThe probe points on the block's axis at z = 11 and z = 20 are empty, and z = 9 and z = 5 are solid. The points on the cross hole's axis at x = \u00b15 are empty. A point 5 mm off the axis in y at z = 20 is solid. The volume is 14,971 mm\u00b3.\n\nThe sizes are `param`s (`size_xy`, `height`, `bore_d`, `bore_depth`, `cross_d`, `cross_z`), so you can change them.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -1134,8 +1134,8 @@
    "Read": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -1145,7 +1145,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the mounting strip in `design.panda`. It builds with 0 errors and 0 warnings, and a cross-section render shows the countersinks opening on the top face.\n\n- **Size:** 80 \u00d7 20 \u00d7 5 mm, sitting on z = 0 and centred on the origin.\n- **Corners:** the four vertical edges are rounded at 4 mm radius.\n- **Holes:** three M4 flat-head countersunk holes on the centre line (y = 0), at x = \u221230, 0 and +30. That is 30 mm apart and centred. Each has a 4.5 mm clearance bore and a 9.4 mm, 90\u00b0 countersink, opening on the top face.\n- **Material:** I set it to PETG, which you didn't specify.\n- **Parameters:** length, width, thickness, hole pitch and corner radius are adjustable `param`s.\n\nThe outer holes are 10 mm from each short end, so the 9.4 mm countersinks fit in the strip with 5.3 mm of material left at the ends.",
+  "reply": "I built the mounting strip in `design.weave`. It builds with 0 errors and 0 warnings, and a cross-section render shows the countersinks opening on the top face.\n\n- **Size:** 80 \u00d7 20 \u00d7 5 mm, sitting on z = 0 and centred on the origin.\n- **Corners:** the four vertical edges are rounded at 4 mm radius.\n- **Holes:** three M4 flat-head countersunk holes on the centre line (y = 0), at x = \u221230, 0 and +30. That is 30 mm apart and centred. Each has a 4.5 mm clearance bore and a 9.4 mm, 90\u00b0 countersink, opening on the top face.\n- **Material:** I set it to PETG, which you didn't specify.\n- **Parameters:** length, width, thickness, hole pitch and corner radius are adjustable `param`s.\n\nThe outer holes are 10 mm from each short end, so the 9.4 mm countersinks fit in the strip with 5.3 mm of material left at the ends.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -1217,8 +1217,8 @@
    "Read": 1
   },
   "skills": [
-   "panda-edges",
-   "panda-shell"
+   "ploceus-edges",
+   "ploceus-shell"
   ],
   "builds": 1,
   "build_errors": [
@@ -1228,7 +1228,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the box in `design.panda`. It builds with 0 errors and 0 warnings, and the single-solid check passes. A section view at y=0 shows 2 mm walls and floor, the 1 mm bottom rounding and the chamfer on the outer rim only.\n\n- **Size:** 60 \u00d7 40 \u00d7 25 mm outside, open at the top.\n- **Walls and floor:** 2 mm, set by the `wall` parameter (1.6\u20134 mm allowed).\n- **Vertical edges:** the four outside vertical edges have a 5 mm radius. The shell makes the inside corners 3 mm (5 \u2212 2).\n- **Bottom edges:** the outside bottom edges are rounded 1 mm.\n- **Top rim:** the 0.5 mm chamfer is on the outer edge only. The digest shows it on 8 edges, the outer loop of 4 straight and 4 corner edges. The inner edge is left sharp.\n\nI rounded and shelled the box first, then added the 1 mm bottom rounding and the chamfer. The shell rejects a 1 mm bottom fillet when the wall is 2 mm, so doing it afterwards avoids that.",
+  "reply": "I built the box in `design.weave`. It builds with 0 errors and 0 warnings, and the single-solid check passes. A section view at y=0 shows 2 mm walls and floor, the 1 mm bottom rounding and the chamfer on the outer rim only.\n\n- **Size:** 60 \u00d7 40 \u00d7 25 mm outside, open at the top.\n- **Walls and floor:** 2 mm, set by the `wall` parameter (1.6\u20134 mm allowed).\n- **Vertical edges:** the four outside vertical edges have a 5 mm radius. The shell makes the inside corners 3 mm (5 \u2212 2).\n- **Bottom edges:** the outside bottom edges are rounded 1 mm.\n- **Top rim:** the 0.5 mm chamfer is on the outer edge only. The digest shows it on 8 edges, the outer loop of 4 straight and 4 corner edges. The inner edge is left sharp.\n\nI rounded and shelled the box first, then added the 1 mm bottom rounding and the chamfer. The shell rejects a 1 mm bottom fillet when the wall is 2 mm, so doing it afterwards avoids that.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -1300,8 +1300,8 @@
    "Read": 1
   },
   "skills": [
-   "panda-edges",
-   "panda-shapes"
+   "ploceus-edges",
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -1311,7 +1311,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the knob in `design.panda`. It builds with 0 errors and 0 warnings, and I checked it in a cross-section view.\n\n- **Body:** a 30 mm diameter cylinder, 15 mm tall, standing on z = 0.\n- **Top edge:** rounded with a 3 mm fillet.\n- **Shaft hole:** 6 mm diameter and 10 mm deep, centred in the bottom face. Its mouth has a 0.5 mm chamfer, which shows in the section as a small flare at the bottom.\n\nThe diameter, height, fillet, hole diameter and hole depth are `param` values at the top of the file, so you can change them. I made the hole exactly 6 mm, as you asked. A real 6 mm shaft would need a little clearance, or a printed fit would be tight.",
+  "reply": "I built the knob in `design.weave`. It builds with 0 errors and 0 warnings, and I checked it in a cross-section view.\n\n- **Body:** a 30 mm diameter cylinder, 15 mm tall, standing on z = 0.\n- **Top edge:** rounded with a 3 mm fillet.\n- **Shaft hole:** 6 mm diameter and 10 mm deep, centred in the bottom face. Its mouth has a 0.5 mm chamfer, which shows in the section as a small flare at the bottom.\n\nThe diameter, height, fillet, hole diameter and hole depth are `param` values at the top of the file, so you can change them. I made the hole exactly 6 mm, as you asked. A real 6 mm shaft would need a little clearance, or a printed fit would be tight.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -1383,8 +1383,8 @@
    "Read": 1
   },
   "skills": [
-   "panda-outlines",
-   "panda-edges"
+   "ploceus-outlines",
+   "ploceus-edges"
   ],
   "builds": 1,
   "build_errors": [
@@ -1394,7 +1394,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the shaft in `design.panda`. It builds with 0 errors and 0 warnings, and a cross-section render matches the spec.\n\n- **Body:** it is turned about the z axis and stands on z = 0. The 20 mm diameter section runs from z = 0 to 30. The 12 mm diameter section runs from z = 30 to 55, so it is 55 mm long overall.\n- **Chamfers:** each of the two end edges has a 1 mm chamfer. The step between the two diameters is left sharp, since you only asked for the ends.\n- **Hole:** a 5 mm diameter hole, 8 mm deep, is centred in the end face of the 12 mm section. The hole's rim is not chamfered.\n\nI made the diameters and lengths adjustable parameters in the file. The material is set to Steel.",
+  "reply": "I built the shaft in `design.weave`. It builds with 0 errors and 0 warnings, and a cross-section render matches the spec.\n\n- **Body:** it is turned about the z axis and stands on z = 0. The 20 mm diameter section runs from z = 0 to 30. The 12 mm diameter section runs from z = 30 to 55, so it is 55 mm long overall.\n- **Chamfers:** each of the two end edges has a 1 mm chamfer. The step between the two diameters is left sharp, since you only asked for the ends.\n- **Hole:** a 5 mm diameter hole, 8 mm deep, is centred in the end face of the 12 mm section. The hole's rim is not chamfered.\n\nI made the diameters and lengths adjustable parameters in the file. The material is set to Steel.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -1465,8 +1465,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-placement",
-   "panda-edges"
+   "ploceus-placement",
+   "ploceus-edges"
   ],
   "builds": 1,
   "build_errors": [
@@ -1476,7 +1476,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I built the flange in `design.panda`. It builds with 0 errors and 0 warnings. I didn't render it or probe it, so I checked it only against the build digest.\n\n- **Disc:** 80 mm diameter, 8 mm thick.\n- **Hub:** 30 mm diameter, centred, standing 15 mm above the disc. The total height is 23 mm.\n- **Bore:** 16 mm, through the hub and the disc.\n- **Bolt holes:** six M6 clearance holes (6.6 mm), evenly spaced on a 60 mm bolt circle, with the first on +x.\n- **Fillet:** a 3 mm radius on the inside edge where the hub meets the disc. The digest shows it as one edge, and the part's volume rises by about 190 mm\u00b3, as it should for a concave fillet. It spans 15 to 18 mm from the axis. The bolt holes start at 26.7 mm, so it doesn't touch them.\n\nThe main sizes are `param`s, so you can change them: disc and hub diameter, disc thickness, hub height, bore and bolt circle.",
+  "reply": "I built the flange in `design.weave`. It builds with 0 errors and 0 warnings. I didn't render it or probe it, so I checked it only against the build digest.\n\n- **Disc:** 80 mm diameter, 8 mm thick.\n- **Hub:** 30 mm diameter, centred, standing 15 mm above the disc. The total height is 23 mm.\n- **Bore:** 16 mm, through the hub and the disc.\n- **Bolt holes:** six M6 clearance holes (6.6 mm), evenly spaced on a 60 mm bolt circle, with the first on +x.\n- **Fillet:** a 3 mm radius on the inside edge where the hub meets the disc. The digest shows it as one edge, and the part's volume rises by about 190 mm\u00b3, as it should for a concave fillet. It spans 15 to 18 mm from the axis. The bolt holes start at 26.7 mm, so it doesn't touch them.\n\nThe main sizes are `param`s, so you can change them: disc and hub diameter, disc thickness, hub height, bore and bolt circle.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -1547,8 +1547,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-outlines",
-   "panda-placement"
+   "ploceus-outlines",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -1558,7 +1558,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I built the angle bracket in `design.panda`, and it builds with 0 errors and 0 warnings. I didn't render it or probe it. I did check the volumes: the outline body (12,267 mm\u00b3) and the two holes (about 238 mm\u00b3 removed) match what I calculated by hand.\n\n- **Profile:** the L-shaped outline is extruded 30 mm. The 50 mm leg lies along x and the 40 mm leg along y. The outside corner is at the origin, and both legs are 5 mm thick. The part measures 50 \u00d7 40 \u00d7 30 mm.\n- **Bend:** the inside radius is 5 mm and the outside radius is 10 mm. The outside radius is derived as the inside radius plus the thickness, so the bend wall stays 5 mm thick all the way round.\n- **Holes:** two M5 clearance holes (\u00d85.5) go through the 50 mm leg along y. They sit at x = 15 mm and 35 mm from the outside face of the 40 mm leg, and at z = 15 mm, which centres them across the 30 mm width.\n- **Parameters:** leg lengths, thickness, width and inside radius are all `param`s, so you can change them.",
+  "reply": "I built the angle bracket in `design.weave`, and it builds with 0 errors and 0 warnings. I didn't render it or probe it. I did check the volumes: the outline body (12,267 mm\u00b3) and the two holes (about 238 mm\u00b3 removed) match what I calculated by hand.\n\n- **Profile:** the L-shaped outline is extruded 30 mm. The 50 mm leg lies along x and the 40 mm leg along y. The outside corner is at the origin, and both legs are 5 mm thick. The part measures 50 \u00d7 40 \u00d7 30 mm.\n- **Bend:** the inside radius is 5 mm and the outside radius is 10 mm. The outside radius is derived as the inside radius plus the thickness, so the bend wall stays 5 mm thick all the way round.\n- **Holes:** two M5 clearance holes (\u00d85.5) go through the 50 mm leg along y. They sit at x = 15 mm and 35 mm from the outside face of the 40 mm leg, and at z = 15 mm, which centres them across the 30 mm width.\n- **Parameters:** leg lengths, thickness, width and inside radius are all `param`s, so you can change them.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -1630,8 +1630,8 @@
    "Edit": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 2,
   "build_errors": [
@@ -1642,7 +1642,7 @@
   "probes": 1,
   "looks": 0,
   "denied": [],
-  "reply": "I've written `design.panda` with the collar and the set-screw hole, and it builds with 0 errors and 0 warnings. The only check I ran was a probe along the x axis at mid-height. It shows the hole is open from the outside through the wall into the bore, and the opposite wall is solid.\n\n- **Collar:** a tube with 30 mm outside diameter, 12 mm bore and 12 mm length. The 30 mm outside diameter, 12 mm bore and 12 mm length are `param`s you can change.\n- **Set-screw hole:** an M5 tap hole (4.2 mm drill diameter) through the wall on the +x side, at z = 6 mm, which is half way along the length. It goes through the wall only.\n\nI didn't render the part.",
+  "reply": "I've written `design.weave` with the collar and the set-screw hole, and it builds with 0 errors and 0 warnings. The only check I ran was a probe along the x axis at mid-height. It shows the hole is open from the outside through the wall into the bore, and the opposite wall is solid.\n\n- **Collar:** a tube with 30 mm outside diameter, 12 mm bore and 12 mm length. The 30 mm outside diameter, 12 mm bore and 12 mm length are `param`s you can change.\n- **Set-screw hole:** an M5 tap hole (4.2 mm drill diameter) through the wall on the +x side, at z = 6 mm, which is half way along the length. It goes through the wall only.\n\nI didn't render the part.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -1713,8 +1713,8 @@
    "Bash": 2
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -1724,7 +1724,7 @@
   "probes": 1,
   "looks": 0,
   "denied": [],
-  "reply": "I built the shaft in `design.panda`. It builds with 0 errors and 0 warnings, and I checked the cuts with `panda probe`. I didn't render it, so I haven't looked at it in a view.\n\n- **Shaft:** 10 mm diameter, 60 mm long, standing upright from z = 0 to z = 60.\n- **Cross hole:** 3 mm diameter, drilled through along x at z = 55, which is 5 mm below the top. The probe shows it open at the axis and at x = 4.\n- **D-flat:** the flat is on the +y side, so its face is at y = 4 (1 mm deep) and runs from z = 10 to z = 30. That is 20 mm long, centred 20 mm above the bottom. The flat faces +y because the cross hole runs along x, which puts it at 90\u00b0 to the hole. The probe shows y = 4.5 empty inside z = 10\u201330 and solid just outside it.\n\nThe dimensions are `param`s at the top of the file, so you can change them there.",
+  "reply": "I built the shaft in `design.weave`. It builds with 0 errors and 0 warnings, and I checked the cuts with `ploceus probe`. I didn't render it, so I haven't looked at it in a view.\n\n- **Shaft:** 10 mm diameter, 60 mm long, standing upright from z = 0 to z = 60.\n- **Cross hole:** 3 mm diameter, drilled through along x at z = 55, which is 5 mm below the top. The probe shows it open at the axis and at x = 4.\n- **D-flat:** the flat is on the +y side, so its face is at y = 4 (1 mm deep) and runs from z = 10 to z = 30. That is 20 mm long, centred 20 mm above the bottom. The flat faces +y because the cross hole runs along x, which puts it at 90\u00b0 to the hole. The probe shows y = 4.5 empty inside z = 10\u201330 and solid just outside it.\n\nThe dimensions are `param`s at the top of the file, so you can change them there.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -1795,8 +1795,8 @@
    "Bash": 2
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -1806,7 +1806,7 @@
   "probes": 1,
   "looks": 0,
   "denied": [],
-  "reply": "I built the block in `design.panda`. It builds with 0 errors and 0 warnings, and probe points confirm the holes are open where they should be. I did not render a view.\n\n- **Block:** 40 \u00d7 30 \u00d7 30 mm (x \u221220..20, y \u221215..15, z 0..30).\n- **Main passage:** 8 mm through along x, with its axis at z = 15.\n- **Ports:** two 6 mm holes from the top, 15 mm deep, at x = \u00b110 (20 mm apart) and y = 0. Their bottoms are at z = 15, so they open into the passage.\n- **Drain:** 5 mm hole from the \u2212y face, 15 mm deep, at x = 0 and z = 15. It ends at y = 0 on the passage axis, so it opens into the passage.\n\nI made the port spacing a `port_gap` parameter (10..30 mm, set to 20).",
+  "reply": "I built the block in `design.weave`. It builds with 0 errors and 0 warnings, and probe points confirm the holes are open where they should be. I did not render a view.\n\n- **Block:** 40 \u00d7 30 \u00d7 30 mm (x \u221220..20, y \u221215..15, z 0..30).\n- **Main passage:** 8 mm through along x, with its axis at z = 15.\n- **Ports:** two 6 mm holes from the top, 15 mm deep, at x = \u00b110 (20 mm apart) and y = 0. Their bottoms are at z = 15, so they open into the passage.\n- **Drain:** 5 mm hole from the \u2212y face, 15 mm deep, at x = 0 and z = 15. It ends at y = 0 on the passage axis, so it opens into the passage.\n\nI made the port spacing a `port_gap` parameter (10..30 mm, set to 20).",
   "grade": {
    "file": true,
    "errors": 0,
@@ -1878,7 +1878,7 @@
    "Read": 1
   },
   "skills": [
-   "panda-placement"
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -1888,7 +1888,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the block in `design.panda`: 50 \u00d7 30 \u00d7 15 mm (x \u221225..25, y \u221215..15, z 0..15), with a 5 mm hole through it at 30\u00b0 from vertical.\n\nThe hole starts at the centre of the top face and leans toward +x as it goes down. The build has 0 errors and 0 warnings. A section view at y=0 confirms the lean. The hole is centred at x=0 on the top and leaves the bottom face at about x = 8.7, which is 15\u00b7tan 30\u00b0.\n\nThe hole is one line, `bore = cut hole(d: 5) on body.top tilt 30 toward +x through`. I chose PETG as the material because you didn't specify one.",
+  "reply": "I built the block in `design.weave`: 50 \u00d7 30 \u00d7 15 mm (x \u221225..25, y \u221215..15, z 0..15), with a 5 mm hole through it at 30\u00b0 from vertical.\n\nThe hole starts at the centre of the top face and leans toward +x as it goes down. The build has 0 errors and 0 warnings. A section view at y=0 confirms the lean. The hole is centred at x=0 on the top and leaves the bottom face at about x = 8.7, which is 15\u00b7tan 30\u00b0.\n\nThe hole is one line, `bore = cut hole(d: 5) on body.top tilt 30 toward +x through`. I chose PETG as the material because you didn't specify one.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -1959,8 +1959,8 @@
    "Bash": 3
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -1970,7 +1970,7 @@
   "probes": 2,
   "looks": 0,
   "denied": [],
-  "reply": "I built the pen holder in `design.panda`. It builds with 0 errors and 0 warnings. I didn't render it, but probes at mid-depth confirm the holes lean outwards.\n\n- **Block:** 60 x 60 x 40 mm.\n- **Holes:** four 12 mm holes, each 30 mm deep, measured along its own tilted axis. They enter the top at x = \u00b115 and y = \u00b115 from the middle. Each tilts 15\u00b0 away from the middle as it goes down.\n- **Lean check:** at z = 20, points at x = 19, x = \u221219, y = 19 and y = \u221219 are all empty, so the holes have moved outwards at that depth. The point at x = 11 is solid.\n- **Wall thickness:** at the bottom of a hole, its outer edge comes within about 1 mm of the block's side. That is thin but it doesn't break through.\n- **Parameters:** the hole diameter, depth, offset and lean are `param`s, so you can adjust them.",
+  "reply": "I built the pen holder in `design.weave`. It builds with 0 errors and 0 warnings. I didn't render it, but probes at mid-depth confirm the holes lean outwards.\n\n- **Block:** 60 x 60 x 40 mm.\n- **Holes:** four 12 mm holes, each 30 mm deep, measured along its own tilted axis. They enter the top at x = \u00b115 and y = \u00b115 from the middle. Each tilts 15\u00b0 away from the middle as it goes down.\n- **Lean check:** at z = 20, points at x = 19, x = \u221219, y = 19 and y = \u221219 are all empty, so the holes have moved outwards at that depth. The point at x = 11 is solid.\n- **Wall thickness:** at the bottom of a hole, its outer edge comes within about 1 mm of the block's side. That is thin but it doesn't break through.\n- **Parameters:** the hole diameter, depth, offset and lean are `param`s, so you can adjust them.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -2041,7 +2041,7 @@
    "Bash": 1
   },
   "skills": [
-   "panda-edges"
+   "ploceus-edges"
   ],
   "builds": 1,
   "build_errors": [
@@ -2051,7 +2051,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I wrote `design.panda` with a 40 \u00d7 30 \u00d7 20 mm block (20 mm tall) and a 3 mm fillet on all 12 edges. That makes each corner a ball, like a bar of soap. It builds with 0 errors and 0 warnings. The fillet reports 12 edges, and the part measures 40 \u00d7 30 \u00d7 20 mm, with a volume of about 23,341 mm\u00b3. I didn't render it to look at it.\n\nThe length, width, height and radius are `param`s, so you can change them in the file.",
+  "reply": "I wrote `design.weave` with a 40 \u00d7 30 \u00d7 20 mm block (20 mm tall) and a 3 mm fillet on all 12 edges. That makes each corner a ball, like a bar of soap. It builds with 0 errors and 0 warnings. The fillet reports 12 edges, and the part measures 40 \u00d7 30 \u00d7 20 mm, with a volume of about 23,341 mm\u00b3. I didn't render it to look at it.\n\nThe length, width, height and radius are `param`s, so you can change them in the file.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -2122,7 +2122,7 @@
    "Bash": 1
   },
   "skills": [
-   "panda-edges"
+   "ploceus-edges"
   ],
   "builds": 1,
   "build_errors": [
@@ -2132,7 +2132,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I built the cover in `design.panda`. It builds with 0 errors and 0 warnings. I didn't render it or look at it.\n\n- **Size:** 70 \u00d7 50 \u00d7 15 mm, sitting on z = 0, with a volume of about 50,974 mm\u00b3.\n- **Vertical corners:** the four vertical edges have a 5 mm radius.\n- **Top outline:** the whole top outline has a 5 mm radius. The digest shows the fillet on 8 edges, so it covers all four sides and the four corner arcs.\n- **Bottom edges:** left sharp.\n\nLength, width, height and radius are `param`s, so you can change them.",
+  "reply": "I built the cover in `design.weave`. It builds with 0 errors and 0 warnings. I didn't render it or look at it.\n\n- **Size:** 70 \u00d7 50 \u00d7 15 mm, sitting on z = 0, with a volume of about 50,974 mm\u00b3.\n- **Vertical corners:** the four vertical edges have a 5 mm radius.\n- **Top outline:** the whole top outline has a 5 mm radius. The digest shows the fillet on 8 edges, so it covers all four sides and the four corner arcs.\n- **Bottom edges:** left sharp.\n\nLength, width, height and radius are `param`s, so you can change them.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -2203,7 +2203,7 @@
    "Bash": 2
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -2213,7 +2213,7 @@
   "probes": 1,
   "looks": 0,
   "denied": [],
-  "reply": "I built the lever knob in `design.panda`. It builds with 0 errors and 0 warnings, and I didn't render it. I checked the hole only with `panda probe`.\n\n- **Stem:** 10 mm diameter, 25 mm tall, standing on z = 0.\n- **Ball:** 20 mm diameter, centred on the top end of the stem at z = 25, so the knob is 35 mm tall overall.\n- **Hole:** M4 tap hole, 3.3 mm diameter and 12 mm deep, drilled up into the bottom of the stem. Probe points on the axis confirm it: z = 6 is empty and z = 13 is solid. That puts the hole's end between 6 and 13 mm, which is consistent with 12 mm.\n\nI made the stem diameter, stem height and ball diameter adjustable params.",
+  "reply": "I built the lever knob in `design.weave`. It builds with 0 errors and 0 warnings, and I didn't render it. I checked the hole only with `ploceus probe`.\n\n- **Stem:** 10 mm diameter, 25 mm tall, standing on z = 0.\n- **Ball:** 20 mm diameter, centred on the top end of the stem at z = 25, so the knob is 35 mm tall overall.\n- **Hole:** M4 tap hole, 3.3 mm diameter and 12 mm deep, drilled up into the bottom of the stem. Probe points on the axis confirm it: z = 6 is empty and z = 13 is solid. That puts the hole's end between 6 and 13 mm, which is consistent with 12 mm.\n\nI made the stem diameter, stem height and ball diameter adjustable params.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -2284,8 +2284,8 @@
    "Bash": 2
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -2295,7 +2295,7 @@
   "probes": 1,
   "looks": 0,
   "denied": [],
-  "reply": "I built the bead tray in `design.panda`. It builds with 0 errors and 0 warnings. I didn't render it. I checked it with the build digest and a few probe points.\n\n- **Block:** 80 \u00d7 40 \u00d7 12 mm, with x from -40 to 40, y from -20 to 20 and z from 0 to 12.\n- **Dimples:** five half-ball dimples, each 12 mm in diameter and 6 mm deep. They are cut into the top face in a row along x, centred, at x = -30, -15, 0, 15 and 30.\n- **Check:** the volume removed is about 2,262 mm\u00b3, which is five half-balls of radius 6 mm. Probe points at x = \u00b130 and 0 are empty at z = 11, so the dimples are open at those positions. A point at x = -22, between two dimples, is solid.\n\nNeighbouring dimples are 3 mm apart at the rim (15 mm pitch minus 12 mm diameter). The block size, dimple diameter and pitch are `param`s, so you can change them.",
+  "reply": "I built the bead tray in `design.weave`. It builds with 0 errors and 0 warnings. I didn't render it. I checked it with the build digest and a few probe points.\n\n- **Block:** 80 \u00d7 40 \u00d7 12 mm, with x from -40 to 40, y from -20 to 20 and z from 0 to 12.\n- **Dimples:** five half-ball dimples, each 12 mm in diameter and 6 mm deep. They are cut into the top face in a row along x, centred, at x = -30, -15, 0, 15 and 30.\n- **Check:** the volume removed is about 2,262 mm\u00b3, which is five half-balls of radius 6 mm. Probe points at x = \u00b130 and 0 are empty at z = 11, so the dimples are open at those positions. A point at x = -22, between two dimples, is solid.\n\nNeighbouring dimples are 3 mm apart at the rim (15 mm pitch minus 12 mm diameter). The block size, dimple diameter and pitch are `param`s, so you can change them.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -2366,7 +2366,7 @@
    "Bash": 2
   },
   "skills": [
-   "panda-shell"
+   "ploceus-shell"
   ],
   "builds": 1,
   "build_errors": [
@@ -2376,7 +2376,7 @@
   "probes": 1,
   "looks": 0,
   "denied": [],
-  "reply": "I built the case in `design.panda`. It builds with 0 errors and 0 warnings, and I checked it with `panda probe`. I did not render it.\n\n- **Outside:** 80 \u00d7 60 \u00d7 35 mm, with the four vertical corners rounded to r = 6. It is open at the top.\n- **Walls and floor:** 2 mm thick, set by one parameter, `wall`, which can range from 1.6 to 4 mm. The inside corners follow the outside rounding, so they come out at r = 4.\n- **Posts:** four posts, 6 mm diameter and 5 mm tall, standing on the floor at the corners of a 62 \u00d7 42 mm rectangle centred in the case. Their tops are at z = 7.\n\nThe probe results match this. A post location (31, 21) is solid at z = 3 and z = 6 and empty at z = 8. The floor centre is solid at z = 1 and empty at z = 3. The side wall at x = 39 is solid, and the centre is open at z = 34.",
+  "reply": "I built the case in `design.weave`. It builds with 0 errors and 0 warnings, and I checked it with `ploceus probe`. I did not render it.\n\n- **Outside:** 80 \u00d7 60 \u00d7 35 mm, with the four vertical corners rounded to r = 6. It is open at the top.\n- **Walls and floor:** 2 mm thick, set by one parameter, `wall`, which can range from 1.6 to 4 mm. The inside corners follow the outside rounding, so they come out at r = 4.\n- **Posts:** four posts, 6 mm diameter and 5 mm tall, standing on the floor at the corners of a 62 \u00d7 42 mm rectangle centred in the case. Their tops are at z = 7.\n\nThe probe results match this. A post location (31, 21) is solid at z = 3 and z = 6 and empty at z = 8. The floor centre is solid at z = 1 and empty at z = 3. The side wall at x = 39 is solid, and the centre is open at z = 34.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -2448,8 +2448,8 @@
    "Read": 1
   },
   "skills": [
-   "panda-shell",
-   "panda-edges"
+   "ploceus-shell",
+   "ploceus-edges"
   ],
   "builds": 1,
   "build_errors": [
@@ -2459,7 +2459,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I wrote the cup to `design.panda`. It builds with 0 errors and 0 warnings. I cut it open on y=0 and the picture shows a 1.5 mm wall and floor all round, including the rounded bottom.\n\n- **Size:** 40 mm outside diameter, 50 mm tall, open at the top.\n- **Rounded bottom:** the outside bottom edge is filleted to r = 5.\n- **Wall and floor:** a `shell` open at the top, 1.5 mm thick everywhere. The inside bottom corner follows the outside curve, so its radius is 3.5 mm.\n- **Parameters:** diameter, height, bottom radius and wall thickness are `param`s, so you can change them.\n- **Volume:** about 10,340 mm\u00b3 of material.",
+  "reply": "I wrote the cup to `design.weave`. It builds with 0 errors and 0 warnings. I cut it open on y=0 and the picture shows a 1.5 mm wall and floor all round, including the rounded bottom.\n\n- **Size:** 40 mm outside diameter, 50 mm tall, open at the top.\n- **Rounded bottom:** the outside bottom edge is filleted to r = 5.\n- **Wall and floor:** a `shell` open at the top, 1.5 mm thick everywhere. The inside bottom corner follows the outside curve, so its radius is 3.5 mm.\n- **Parameters:** diameter, height, bottom radius and wall thickness are `param`s, so you can change them.\n- **Volume:** about 10,340 mm\u00b3 of material.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -2531,8 +2531,8 @@
    "Read": 1
   },
   "skills": [
-   "panda-shell",
-   "panda-edges"
+   "ploceus-shell",
+   "ploceus-edges"
   ],
   "builds": 1,
   "build_errors": [
@@ -2542,7 +2542,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the lid in `design.panda`. It builds with 0 errors and 0 warnings, and the `single_solid` check passes. A section cut at y=0 shows the 2 mm wall on the sides and under the rounded top.\n\n- **Size:** 60 \u00d7 40 \u00d7 20 mm, standing on z = 0 and open at the bottom.\n- **Rounding:** all four vertical edges and all eight top edges are rounded to 5 mm. I rounded the vertical edges first, then the top edges, so the corners come out as ball corners.\n- **Walls:** a single `shell` removes the bottom face and leaves 2 mm walls that follow the rounding. The inside corners are therefore 3 mm radius.\n- **Volume:** 10,770 mm\u00b3 of material.\n- **Parameters:** `wall` (2 mm) and `r` (5 mm) are `param`s, so you can change them.\n\nI did not add snap features such as a lip, catches or a groove, since you only asked for the hollow rounded block.",
+  "reply": "I built the lid in `design.weave`. It builds with 0 errors and 0 warnings, and the `single_solid` check passes. A section cut at y=0 shows the 2 mm wall on the sides and under the rounded top.\n\n- **Size:** 60 \u00d7 40 \u00d7 20 mm, standing on z = 0 and open at the bottom.\n- **Rounding:** all four vertical edges and all eight top edges are rounded to 5 mm. I rounded the vertical edges first, then the top edges, so the corners come out as ball corners.\n- **Walls:** a single `shell` removes the bottom face and leaves 2 mm walls that follow the rounding. The inside corners are therefore 3 mm radius.\n- **Volume:** 10,770 mm\u00b3 of material.\n- **Parameters:** `wall` (2 mm) and `r` (5 mm) are `param`s, so you can change them.\n\nI did not add snap features such as a lip, catches or a groove, since you only asked for the hollow rounded block.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -2613,7 +2613,7 @@
    "Bash": 1
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -2623,7 +2623,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I built the gear in `design.panda`, and it builds with 0 errors and 0 warnings. I didn't render it or look at it, so the tooth shape is unchecked beyond the digest numbers.\n\n- **Teeth:** 20 involute teeth, module 2, 20\u00b0 pressure angle.\n- **Diameters:** pitch 40 mm, tip 44 mm, root 35 mm.\n- **Size:** 8 mm thick, standing on z = 0 and centred on the origin.\n- **Bore:** 8 mm, through the full thickness. It is one hole through the part, and the `single_solid` check passes.\n\nTeeth count, module, thickness and bore are `param`s, so you can change them in the file.\n\nI didn't add a keyway or set screw. An 8 mm round bore will spin freely on a plain 8 mm shaft.",
+  "reply": "I built the gear in `design.weave`, and it builds with 0 errors and 0 warnings. I didn't render it or look at it, so the tooth shape is unchecked beyond the digest numbers.\n\n- **Teeth:** 20 involute teeth, module 2, 20\u00b0 pressure angle.\n- **Diameters:** pitch 40 mm, tip 44 mm, root 35 mm.\n- **Size:** 8 mm thick, standing on z = 0 and centred on the origin.\n- **Bore:** 8 mm, through the full thickness. It is one hole through the part, and the `single_solid` check passes.\n\nTeeth count, module, thickness and bore are `param`s, so you can change them in the file.\n\nI didn't add a keyway or set screw. An 8 mm round bore will spin freely on a plain 8 mm shaft.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -2694,8 +2694,8 @@
    "Bash": 2
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -2705,7 +2705,7 @@
   "probes": 1,
   "looks": 0,
   "denied": [],
-  "reply": "I built the wall hook in `design.panda`. It builds with 0 errors and 0 warnings, and the single-solid check passes. I probed a few points to confirm the arm and lip heights. I didn't render it.\n\n- **Back plate:** 40 mm wide (x), 4 mm thick (y, from -2 to 2) and 60 mm tall (z, from 0 to 60).\n- **Arm:** 10 mm wide and 6 mm thick (z 0 to 6). It starts at the plate's front face (y = 2) and sticks out 35 mm to y = 37. Its underside is level with the plate's bottom.\n- **Lip:** 10 mm wide and 6 mm deep (y 31 to 37), at the arm's far end. It rises 15 mm above the arm's upper side, to z = 21.\n\nThe whole part measures 40 \u00d7 39 \u00d7 60 mm. All the sizes are `param`s, so you can change them.",
+  "reply": "I built the wall hook in `design.weave`. It builds with 0 errors and 0 warnings, and the single-solid check passes. I probed a few points to confirm the arm and lip heights. I didn't render it.\n\n- **Back plate:** 40 mm wide (x), 4 mm thick (y, from -2 to 2) and 60 mm tall (z, from 0 to 60).\n- **Arm:** 10 mm wide and 6 mm thick (z 0 to 6). It starts at the plate's front face (y = 2) and sticks out 35 mm to y = 37. Its underside is level with the plate's bottom.\n- **Lip:** 10 mm wide and 6 mm deep (y 31 to 37), at the arm's far end. It rises 15 mm above the arm's upper side, to z = 21.\n\nThe whole part measures 40 \u00d7 39 \u00d7 60 mm. All the sizes are `param`s, so you can change them.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -2777,8 +2777,8 @@
    "Read": 1
   },
   "skills": [
-   "panda-outlines",
-   "panda-shell"
+   "ploceus-outlines",
+   "ploceus-shell"
   ],
   "builds": 1,
   "build_errors": [
@@ -2788,7 +2788,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the funnel in `design.panda`. It builds with 0 errors and 0 warnings, and the cross-section render shows the shape and walls as intended.\n\n- **Spout:** 20 mm across and 30 mm long, with its bottom at z = 0.\n- **Cone:** 80 mm across at the top (z = 90), narrowing to 20 mm across at z = 30, so it is 60 mm tall.\n- **Walls:** 1.5 mm thick, measured square to the surface, with the top and the spout bottom open. The model is one solid of about 17,889 mm\u00b3, with a single hole running through it.\n\nThe cone height, spout length, diameters and wall thickness are all adjustable `param` values at the top of the file.",
+  "reply": "I built the funnel in `design.weave`. It builds with 0 errors and 0 warnings, and the cross-section render shows the shape and walls as intended.\n\n- **Spout:** 20 mm across and 30 mm long, with its bottom at z = 0.\n- **Cone:** 80 mm across at the top (z = 90), narrowing to 20 mm across at z = 30, so it is 60 mm tall.\n- **Walls:** 1.5 mm thick, measured square to the surface, with the top and the spout bottom open. The model is one solid of about 17,889 mm\u00b3, with a single hole running through it.\n\nThe cone height, spout length, diameters and wall thickness are all adjustable `param` values at the top of the file.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -2859,7 +2859,7 @@
    "Bash": 1
   },
   "skills": [
-   "panda-shell"
+   "ploceus-shell"
   ],
   "builds": 1,
   "build_errors": [
@@ -2869,7 +2869,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I built the box in `design.panda`, and it builds with 0 errors and 0 warnings. I didn't render it or cut it open. I only checked the build output and the volume.\n\n- **Outside:** 60 \u00d7 40 \u00d7 25 mm, standing on z = 0, with the four upright corners rounded to 2 mm.\n- **Walls:** 2.5 mm on all four sides and the floor, open at the top. The inside is 55 \u00d7 35 mm with a 22.5 mm depth. The inside corners are sharp, because a 2 mm radius is smaller than the 2.5 mm wall.\n- **Volume check:** The built volume is 16,601.7 mm\u00b3. My hand estimate for 2.5 mm walls and floor is about 16,690 mm\u00b3, so they agree.\n- **Parameters:** `length`, `width`, `height` and `wall` are adjustable `param`s.",
+  "reply": "I built the box in `design.weave`, and it builds with 0 errors and 0 warnings. I didn't render it or cut it open. I only checked the build output and the volume.\n\n- **Outside:** 60 \u00d7 40 \u00d7 25 mm, standing on z = 0, with the four upright corners rounded to 2 mm.\n- **Walls:** 2.5 mm on all four sides and the floor, open at the top. The inside is 55 \u00d7 35 mm with a 22.5 mm depth. The inside corners are sharp, because a 2 mm radius is smaller than the 2.5 mm wall.\n- **Volume check:** The built volume is 16,601.7 mm\u00b3. My hand estimate for 2.5 mm walls and floor is about 16,690 mm\u00b3, so they agree.\n- **Parameters:** `length`, `width`, `height` and `wall` are adjustable `param`s.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -2941,8 +2941,8 @@
    "Read": 1
   },
   "skills": [
-   "panda-placement",
-   "panda-outlines"
+   "ploceus-placement",
+   "ploceus-outlines"
   ],
   "builds": 1,
   "build_errors": [
@@ -2952,7 +2952,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the mug in `design.panda`. It builds with 0 errors and 0 warnings, and the section view looks right.\n\n- **Body:** a cylinder 80 mm across and 95 mm tall, standing on z = 0. It is hollowed with `shell`, giving 3 mm walls and a 3 mm floor, open at the top.\n- **Handle:** a 12 mm round bar bent into a half circle with a 19 mm centre-line radius. It lies in the x-z plane and bulges towards +x. Its centre is at x = 38.5, z = 50, so both flat ends sit inside the wall, which runs from 37 to 40 mm. I added it after the shell so the shell doesn't hollow it.\n- **Overall size:** 103.5 \u00d7 80 \u00d7 95 mm, so the handle reaches x = 63.5. The handle spans z = 25 to 75 (50 \u00b1 25).\n- **Parameters:** diameter, height and wall thickness are exposed as `param`s. The handle dimensions are fixed in the file.",
+  "reply": "I built the mug in `design.weave`. It builds with 0 errors and 0 warnings, and the section view looks right.\n\n- **Body:** a cylinder 80 mm across and 95 mm tall, standing on z = 0. It is hollowed with `shell`, giving 3 mm walls and a 3 mm floor, open at the top.\n- **Handle:** a 12 mm round bar bent into a half circle with a 19 mm centre-line radius. It lies in the x-z plane and bulges towards +x. Its centre is at x = 38.5, z = 50, so both flat ends sit inside the wall, which runs from 37 to 40 mm. I added it after the shell so the shell doesn't hollow it.\n- **Overall size:** 103.5 \u00d7 80 \u00d7 95 mm, so the handle reaches x = 63.5. The handle spans z = 25 to 75 (50 \u00b1 25).\n- **Parameters:** diameter, height and wall thickness are exposed as `param`s. The handle dimensions are fixed in the file.",
   "grade": {
    "file": true,
    "errors": 0,

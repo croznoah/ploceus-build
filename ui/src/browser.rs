@@ -469,7 +469,7 @@ fn address_bar(st: &mut BrowserState, ui: &mut Ui, addr: Rect, t: &Theme, url: &
 /// `.blank`: the browser before any page has loaded.
 fn idle(ui: &Ui, view: Rect, t: &Theme) {
     let p = ui.painter();
-    let text = "Panda's browser. Pages the agent visits show up here, and you can take over at any time, for example to sign in or pass a bot check.";
+    let text = "Ploceus's browser. Pages the agent visits show up here, and you can take over at any time, for example to sign in or pass a bot check.";
     let g = centered(ui, text, 14.0, 14.0 * 1.6, 360.0, t.muted);
     let total = 34.0 + 12.0 + g.size().y;
     let top = view.center().y - total / 2.0;

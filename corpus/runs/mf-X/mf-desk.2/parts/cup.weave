@@ -1,0 +1,11 @@
+design cup "cup (from desk_organizer)"
+use "../params.weave"
+
+part cup material PETG {
+  body = cone(d1: 40, d2: 44, h: 95) at {x: col_a, y: row_b, z: tray_h}
+  hollow = shell body.top 2
+  plug = add rounded_box(plug_s, plug_s, h: plug_h, r: 3) at {x: col_a, y: row_b, z: tray_h - plug_h}
+  lead = chamfer plug.bottom.edges 1
+  rim = fillet body.top.edges 0.8
+}
+check min_wall(cup) >= 1.6

@@ -7,7 +7,7 @@ A reviewer passed the design.
 ## Answer
 
 1. **What went wrong, and why**
-   - **Pocket syntax:** I wrote `pocket(size(cav_w, cav_d), depth: cav_h)`. I assumed a pocket took a size, like `box` does. I never loaded `panda-shapes`, and I didn't consider the alternative. The prompt's own example used `pocket(inset: wall, …)`, and I didn't read it closely. The build caught it with E0320, and the fix was one edit.
+   - **Pocket syntax:** I wrote `pocket(size(cav_w, cav_d), depth: cav_h)`. I assumed a pocket took a size, like `box` does. I never loaded `ploceus-shapes`, and I didn't consider the alternative. The prompt's own example used `pocket(inset: wall, …)`, and I didn't read it closely. The build caught it with E0320, and the fix was one edit.
    - **Skipped verification:** I didn't render, section, or probe anything, and I didn't write the requirements list as comments. I also didn't model a reference SD card. I treated a clean digest as proof. I judged the geometry only from the digest numbers.
    - **Design gaps:** I added no thumb notch or other way to get the lid off or the cards out. I chose the 4-card capacity myself without asking. I saw both gaps while writing and shipped anyway.
 

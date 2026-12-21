@@ -17,7 +17,7 @@
    "Bash": 1
   },
   "skills": [
-   "panda-shell"
+   "ploceus-shell"
   ],
   "builds": 1,
   "build_errors": [
@@ -25,7 +25,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I built the case in `design.panda`, and it builds with 0 errors and 0 warnings. The single-solid check passes.\n\n- **Outside:** 80 x 60 x 35 mm, with the four vertical corners rounded to r = 6 and the top open.\n- **Walls and floor:** 2 mm thick throughout. The inside corners follow the outside rounding, so they come out at r = 4.\n- **Posts:** four cylinders, 6 mm diameter and 5 mm tall, standing on the floor at the corners of a 62 x 42 mm rectangle centred in the case.\n- **Volume:** 27,489 mm\u00b3 in total.\n\nThe case size, corner radius, wall thickness and post size are `param` values, so you can change them. The 62 x 42 post spacing is written directly in the file, so it won't follow if you resize the case.",
+  "reply": "I built the case in `design.weave`, and it builds with 0 errors and 0 warnings. The single-solid check passes.\n\n- **Outside:** 80 x 60 x 35 mm, with the four vertical corners rounded to r = 6 and the top open.\n- **Walls and floor:** 2 mm thick throughout. The inside corners follow the outside rounding, so they come out at r = 4.\n- **Posts:** four cylinders, 6 mm diameter and 5 mm tall, standing on the floor at the corners of a 62 x 42 mm rectangle centred in the case.\n- **Volume:** 27,489 mm\u00b3 in total.\n\nThe case size, corner radius, wall thickness and post size are `param` values, so you can change them. The 62 x 42 post spacing is written directly in the file, so it won't follow if you resize the case.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -64,8 +64,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-shell",
-   "panda-edges"
+   "ploceus-shell",
+   "ploceus-edges"
   ],
   "builds": 1,
   "build_errors": [
@@ -73,7 +73,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I built the cup in `design.panda`, and the build finished with 0 errors and 0 warnings.\n\n- **Outside:** 40 mm diameter and 50 mm tall, open at the top. The outside bottom edge is rounded to R5.\n- **Walls:** a `shell` leaves the wall and the bottom 1.5 mm thick everywhere. The inside follows the rounded bottom, so its radius there is 3.5 mm.\n- **Volume:** about 10,340 mm\u00b3 in a single solid. The `single_solid` check passes.\n- **Parameters:** `dia`, `tall`, `wall` and `round_r` are adjustable parameters.\n\nI didn't render a picture, since you didn't ask for one.",
+  "reply": "I built the cup in `design.weave`, and the build finished with 0 errors and 0 warnings.\n\n- **Outside:** 40 mm diameter and 50 mm tall, open at the top. The outside bottom edge is rounded to R5.\n- **Walls:** a `shell` leaves the wall and the bottom 1.5 mm thick everywhere. The inside follows the rounded bottom, so its radius there is 3.5 mm.\n- **Volume:** about 10,340 mm\u00b3 in a single solid. The `single_solid` check passes.\n- **Parameters:** `dia`, `tall`, `wall` and `round_r` are adjustable parameters.\n\nI didn't render a picture, since you didn't ask for one.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -112,8 +112,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-shell",
-   "panda-edges"
+   "ploceus-shell",
+   "ploceus-edges"
   ],
   "builds": 1,
   "build_errors": [
@@ -121,7 +121,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I built the lid in `design.panda`, and the build finished with 0 errors and 0 warnings.\n\n- **Outer shape:** the block is 60 \u00d7 40 \u00d7 20 mm. A radius-5 fillet rounds the four vertical edges and another rounds the 8 edges around the top, so the top corners come out as balls.\n- **Hollow:** a 2 mm shell open at the bottom, so every wall and the rounded top are 2 mm thick.\n- **Result:** one solid, with a volume of about 10,770 mm\u00b3.\n- **Parameters:** length, width, height, corner radius and wall thickness are all adjustable.",
+  "reply": "I built the lid in `design.weave`, and the build finished with 0 errors and 0 warnings.\n\n- **Outer shape:** the block is 60 \u00d7 40 \u00d7 20 mm. A radius-5 fillet rounds the four vertical edges and another rounds the 8 edges around the top, so the top corners come out as balls.\n- **Hollow:** a 2 mm shell open at the bottom, so every wall and the rounded top are 2 mm thick.\n- **Result:** one solid, with a volume of about 10,770 mm\u00b3.\n- **Parameters:** length, width, height, corner radius and wall thickness are all adjustable.",
   "grade": {
    "file": true,
    "errors": 0,

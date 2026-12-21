@@ -1,0 +1,9 @@
+design lid2 "lid2 (from board_enclosures)"
+use "../params.weave"
+
+part lid2 material PETG {
+  plate  = rounded_box(out2, h: lid_t, r: r_out) at {x: X2, y: 0, z: H2}
+  seam_v = chamfer edges(plate.bottom, plate) seam
+  crown  = fillet edges(plate.top, plate) 2
+  screws = cut hole(M3 clearance) on plate.top at {x: X2-px2, y: -py2},{x: X2+px2, y: -py2},{x: X2-px2, y: py2},{x: X2+px2, y: py2} through
+}

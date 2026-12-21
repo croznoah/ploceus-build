@@ -1,0 +1,21 @@
+design lid "Lid of the sensor box"
+use "../params.weave"
+
+param lid_t    = 3.5  in 2..5
+param lid_round  = 1.5 in 0..1.7   // top edge of the lid; the corner screw holes limit it to < 1.8
+param vent_w = 2   in 1.5..3     // slot width: narrow enough to keep fingers and screws out
+param vent_l = 30  in 10..40     // slot length, along y
+let vent_pitch = vent_w + 2.5    // 2.5 mm bars between slots
+let vent_pts = [{x: -16}, {x: -16 - vent_pitch}, {x: -16 - 2*vent_pitch},
+                {x: 16},  {x: 16 + vent_pitch},  {x: 16 + 2*vent_pitch}]
+
+part lid material PETG {
+  plate  = rounded_plate(outer, t: lid_t, r: corner_r) at {x: 0, y: 0, z: height}
+  screws = cut hole(M2 clearance) on plate.top at lid_holes through
+  window = cut box(20, 10) on plate.top through
+  vents  = cut slot(vent_l, vent_w) on plate.top at vent_pts spin 90 through   // rows of slots either side of the window
+  // finish: domed-looking top edge, matching bevel at the joint, eased window rim
+  top_r  = fillet edges(plate.top, plate) lid_round
+  joint  = chamfer edges(plate.bottom, plate) reveal
+  win_e  = fillet window.opening.edges 1
+}

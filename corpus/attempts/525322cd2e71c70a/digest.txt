@@ -12,7 +12,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0514] collar.screw: `body` has no face `side`
-  --> design.panda:9:31
+  --> design.weave:9:31
    |  screw = cut hole(M5 tap) on body.side at {angle: 0, z: len/2} through wall
    |                              ^^^^^^^^^
    = fix: did you mean `body.outside` (tried: it builds)?

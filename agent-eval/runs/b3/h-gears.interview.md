@@ -9,7 +9,7 @@ A reviewer passed the design.
 1. **What went wrong and why.**
    - I skipped step 3 of the workflow. I never rendered the design, never cut it open, and never checked it against my own requirements list. I also never wrote that list at the top of the file.
    - I took "0 warnings" to mean the gears mesh. I assumed W0520 reports collisions between ordinary parts. The docs only clearly say it does that for reference parts and for teeth that collide. I didn't check whether it applies here.
-   - I wrote `spin 180 / gear_teeth` from the shapes skill's note and never tested it. I didn't load `panda-placement` or `panda-params` before using `at … spin` and `param`. It built, but I never confirmed the spin turns the right way or by the right amount.
+   - I wrote `spin 180 / gear_teeth` from the shapes skill's note and never tested it. I didn't load `ploceus-placement` or `ploceus-params` before using `at … spin` and `param`. It built, but I never confirmed the spin turns the right way or by the right amount.
    - My probe evidence was weak. I checked 3 points, and one of them was the bore centre. "Inside pinion" at (10.3, 0) shows the pinion tooth reaches there. I never probed the large gear's tooth gap at that point.
    - I did think about whether the teeth would collide. I applied the half-tooth turn up front instead of testing it.
    - My reply said a pinion tooth sits in a gap of the large gear. That was reasoning, not something I had seen.

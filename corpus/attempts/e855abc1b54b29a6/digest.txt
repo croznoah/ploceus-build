@@ -23,7 +23,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0904] hook.saddle: the fillets meet at a corner where 2 of these edges meet near (-14.00, 55.00, 24.00), and the result there would leave a step where a round's edge stops short (near (-12.05, 2.00, 24.10)): a fillet through that corner is not built yet
-  --> design.panda:21:20
+  --> design.weave:21:20
    |  saddle  = fillet edges(arm.side(+z), lip) 4                 // no sharp inside corner under the strap
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the round they run into, or use `fillet outside 4`, which rounds what it can and lists what it left sharp (smaller sizes tried (3, 2, 1.2) do not build either)

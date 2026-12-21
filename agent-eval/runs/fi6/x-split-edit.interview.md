@@ -3,7 +3,7 @@
 ## Problems
 
 A reviewer found these problems:
-- judge: cable hole centred at z=10, not on the board's height (board at z=6–7.6, middle ≈6.8); moved 3.2 mm up without telling the user; the existing cable slot (and its edge rounding) seems to have been removed instead of the hole being added alongside it; could not run panda to build or render (tool access denied); review based on source only
+- judge: cable hole centred at z=10, not on the board's height (board at z=6–7.6, middle ≈6.8); moved 3.2 mm up without telling the user; the existing cable slot (and its edge rounding) seems to have been removed instead of the hole being added alongside it; could not run ploceus to build or render (tool access denied); review based on source only
 
 ## Answer
 

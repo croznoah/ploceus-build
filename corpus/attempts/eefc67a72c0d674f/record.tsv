@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	eefc67a72c0d674f	unexplained	-	E0101 other	-	E0101	1	no fix line: E0101: expected `}` to close the coordinates, found `rib`	panda explain corpus/attempts/eefc67a72c0d674f/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	eefc67a72c0d674f	unexplained	-	E0101 other	-	E0101	1	no fix line: E0101: expected `}` to close the coordinates, found `rib`	ploceus explain corpus/attempts/eefc67a72c0d674f/design.weave

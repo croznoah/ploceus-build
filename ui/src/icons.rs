@@ -130,7 +130,7 @@ pub fn paint_svg(painter: &egui::Painter, key: &str, doc: &str, rect: Rect, tint
     painter.image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
 }
 
-/// The Panda mark: two eye patches and a nose on orange. `radius` is in the 512 viewBox.
+/// The Ploceus mark: two eye patches and a nose on orange. `radius` is in the 512 viewBox.
 pub fn logo(painter: &egui::Painter, rect: Rect, radius: f32) {
     let doc = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" rx="{radius}" fill="#FF6A14"/><rect x="16" y="88" width="193.145" height="193.145" fill="#fff"/><rect x="116.435" y="188.435" width="79.8333" height="79.8333" fill="#000"/><rect x="215.583" y="344.239" width="79.8333" height="79.8333" fill="#000"/><rect x="301.855" y="88" width="193.145" height="193.145" fill="#fff"/><rect x="402.291" y="188.435" width="79.8333" height="79.8333" fill="#000"/></svg>"##

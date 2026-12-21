@@ -1,0 +1,7 @@
+design big_base "big_base (from board_box_family)"
+use "../params.weave"
+
+part big_base material PETG {
+  shell = base(100, 70, 4, 30, 2.5, 6.5) at {x: bx, y: 0, z: 0}
+}
+check min_wall(big_base) >= 1.6

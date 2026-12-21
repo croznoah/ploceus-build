@@ -20,7 +20,7 @@ I saw the renders and the front view clearly showed a box with spikes at its cor
 **3. Confusing or missing**
 - The `cone` error said "`cone` has no argument `d`", and I had guessed `d` from `cylinder`. The shapes skill would have told me; I skipped loading it and guessed.
 - The fillet warning said "no room: body.top is only 0 mm wide". It was confusing because I couldn't tell which feature caused it. I left it unresolved.
-- I tried `sed` and the shell denied it. The prompt had already said the shell runs only `panda` commands, so that was my slip, not a tool fault.
+- I tried `sed` and the shell denied it. The prompt had already said the shell runs only `ploceus` commands, so that was my slip, not a tool fault.
 - Nothing in the digest speaks to appearance. Every check is about geometry, so a build full of passes made the design feel finished.
 
 **4. Single most helpful change**

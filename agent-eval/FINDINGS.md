@@ -18,8 +18,8 @@ Problems found while preparing and running the agent tests, and what was done ab
 | run | tasks | result | notes |
 |---|---|---|---|
 | pilot | plate | 1/1 | write, one build with 0 errors, reply: 4 s, 3 turns |
-| v1 | 5 tier-1 | 5/5 by grade, but 4 never built | the agent writes the file and builds in one shell command (`cat > f <<E ... panda build`), which the panda-only shell refused; it then wrote with the Write tool and stopped, saying it could not build |
-| v2 | 6 tier-1, twice | 12/12 | after a Tools note in the outline (write with Write/Edit; the shell runs one `panda` command). Every run: one build, 0 errors |
+| v1 | 5 tier-1 | 5/5 by grade, but 4 never built | the agent writes the file and builds in one shell command (`cat > f <<E ... ploceus build`), which the ploceus-only shell refused; it then wrote with the Write tool and stopped, saying it could not build |
+| v2 | 6 tier-1, twice | 12/12 | after a Tools note in the outline (write with Write/Edit; the shell runs one `ploceus` command). Every run: one build, 0 errors |
 | v3 | 5 tier-2 | 5/5 | harder placement (side faces, faces of added features, rows, cascading edits) and one case the kernel cannot build yet |
 | v4 | all 11, after the fixes below | 11/11 | $0.30 total; 8 s, 6 turns, 29k tokens in (mostly cache reads), 950 out per task on average |
 
@@ -28,8 +28,8 @@ Problems found while preparing and running the agent tests, and what was done ab
 | 7 | outline | the agent's habit is to write and build in one shell command; the tool rules must be stated | fixed: Tools section in the outline |
 | 8 | language | the rail task needed six points written out by hand (`-2.5*pitch` ... `2.5*pitch`), the longest line of any run | fixed: `row(n, pitch)` and `grid(nx, ny, px, py)` point sets; v4 rail used `row(6, 20)` |
 | 9 | diagnostics | E0520's hint for crossing cylinders said "align the features with the part axes" (they were aligned); the agent spent a build swapping the cut order | fixed: "two round features cross each other, like cross-drilled holes" and "reordering ... will not avoid it. Leave this feature out and tell the user"; v4 stopped after one build (9 turns, was 13) |
-| 10 | skills | shapes + placement are loaded together for anything beyond a plate (in one turn, in parallel). Simple tasks and edits load none. No run read panda-params, and panda-errors only once | keep as is; revisit if tasks grow |
-| 11 | behaviour | never rendered, never used `panda check`, never hit a syntax error in 23+ runs; all designs parametric with sensible ranges; edits were minimal (3 precise Edit calls) | - |
+| 10 | skills | shapes + placement are loaded together for anything beyond a plate (in one turn, in parallel). Simple tasks and edits load none. No run read ploceus-params, and ploceus-errors only once | keep as is; revisit if tasks grow |
+| 11 | behaviour | never rendered, never used `ploceus check`, never hit a syntax error in 23+ runs; all designs parametric with sensible ranges; edits were minimal (3 precise Edit calls) | - |
 
 ## Second round: kernel and language growth, guided by the harness
 
@@ -61,7 +61,7 @@ New: `shell` (exact face offsets: planes move, cylinders, cones, spheres and tor
 
 | run | tasks | result | notes |
 |---|---|---|---|
-| v12-shell | shellcase, cup, shelllid | 3/3 | all first build; each loaded `panda-shell` |
+| v12-shell | shellcase, cup, shelllid | 3/3 | all first build; each loaded `ploceus-shell` |
 | x3 (probes) | bottle, vent lid, phone stand, pipe flange, control knob | all built | bottle: revolve + shell, first build; knob: shell failed twice (see 19), worked round; stand: fillet failed (see 20) |
 | x4 (probes again) | knob, stand, bottle | built | knob shelled the domed body directly (19 fixed); stand built with fewer fillets (21) |
 | v13-full | all 29 graded | 29/29 | every task on its first build; $1.09 |
@@ -87,7 +87,7 @@ Probes x5 (funnel, wall hook, gear, cable clip, desk tray), x6 (mug, heatsink, V
 | 28 | language | a funnel built by hand as a revolved ring got its sloping wall thickness wrong | fixed: `shell a, b 1.5` opens several faces; a revolve's flat ends are also `top` and `bottom`; the skill says to revolve solid then shell |
 | 29 | kernel | a D-flat or slab cutting a cone off its axis was refused ("a cone meets a plane off their common axis") | fixed: hyperbola and parabola sections, broken where they run off to infinity |
 | 30 | kernel | a mug handle (torus) could not join the mug's side ("a cylinder meets a torus off their common axis") | fixed: quartic section curves, two pairs of roots on either side of the quartic's middle turning point; volumes match integration to 1e-9 |
-| 31 | language | a half-ring handle could only start at +x | fixed: `revolve(…, start: -90)`; table of where turns begin per axis in panda-outlines |
+| 31 | language | a half-ring handle could only start at +x | fixed: `revolve(…, start: -90)`; table of where turns begin per axis in ploceus-outlines |
 | 32 | language | `pocket(inset: 3)` on a cylinder's top cut a square through the walls | fixed: pockets follow round faces and rounded corners |
 | 33 | kernel | a 1 mm fillet on both edges of a 2 mm rim leaves nothing between them (a full round) | open: the agent rounded the outer edge only |
 
@@ -115,10 +115,10 @@ Baseline (hb0, old kit): Sonnet 12/18, Opus 17/18. Neither model rendered once: 
 | 42 | a `cut` placed without `on` went down from its point while an `add` went up | (probe) | a cut without `on` now removes the shape standing at its point, like an add; `through` runs both ways |
 | 43 | Opus modelled the soap, the drawer front and the cables as reference parts, as the new docs suggest, and the grader counted them as parts | h-soapdish, h-drawerpull, h-cableclip (Opus) | grader: reference parts are left out of measurements (marked in `--json`) |
 
-| 44 | Sonnet rendered once and declared success; it missed a hand gap too narrow for fingers, a screw behind the hook's lip, and a hole running out of the block's end | h-mug, h-hook, h-hexkeys (Sonnet) | workflow: write the requirement list into design.panda as comments, then check it item by item with evidence before replying; a few general design rules (room for hands, a straight path for the screwdriver, material around holes, wall thickness, print clearance) |
+| 44 | Sonnet rendered once and declared success; it missed a hand gap too narrow for fingers, a screw behind the hook's lip, and a hole running out of the block's end | h-mug, h-hook, h-hexkeys (Sonnet) | workflow: write the requirement list into design.weave as comments, then check it item by item with evidence before replying; a few general design rules (room for hands, a straight path for the screwdriver, material around holes, wall thickness, print clearance) |
 | 45 | a blind cut that breaks out through another face went unnoticed | h-hexkeys | digest notes it on the feature's line: `also opens through body.side(+x)` |
 | 46 | while editing, Opus left `on posts.top` inside a `//` comment; the unplaced cut quietly drilled the floor at the origin | h-rpi (Opus) | warning W0513: a feature after the first with no `on`, `at` or `along` |
-| 47 | "round all outside edges" on blocks rounded one by one left notches, and fillets on both sides of a 3 mm wall met | h-edit-organizer | panda-edges teaches round-last (sharp blocks, join, one fillet); the zero-thickness error now explains the thin wall and the radius that fits. Still open in the kernel: blends between a plane and a tilted cylinder, and fillets of different sizes meeting at a corner |
+| 47 | "round all outside edges" on blocks rounded one by one left notches, and fillets on both sides of a 3 mm wall met | h-edit-organizer | ploceus-edges teaches round-last (sharp blocks, join, one fillet); the zero-thickness error now explains the thin wall and the radius that fits. Still open in the kernel: blends between a plane and a tilted cylinder, and fillets of different sizes meeting at a corner |
 
 | run | set | model | result | renders / task | notes |
 |---|---|---|---|---|---|
@@ -129,7 +129,7 @@ Baseline (hb0, old kit): Sonnet 12/18, Opus 17/18. Neither model rendered once: 
 | v18-reg | graded 34 | Sonnet | 34/34 | | no regression from placement changes |
 | hb2-sonnet | hard | Sonnet | 12/18 | 1.3 | renders once, checks shallowly (finding 44) |
 | hb2-opus | hard | Opus | 17/18 | 1.9 | the one failure is finding 46 |
-| hb3-sonnet | hard x2 | Sonnet | 32/36 | | requirement list written into design.panda |
+| hb3-sonnet | hard x2 | Sonnet | 32/36 | | requirement list written into design.weave |
 | hb3-opus | hard | Opus | 18/18 | | |
 | holdout | held-out 8 | Sonnet | 5/8 | | never tuned against; misses are its own stated specs not checked |
 | holdout | held-out 8 | Opus | 8/8 | | |
@@ -159,8 +159,8 @@ Method changed on the user's suggestion: small batches (five tasks), every agent
 | 49 | nothing said what a screw threads into: a lid's screws crossed a 12 mm air gap to the posts and the agent never noticed | b1 enclosure interview ("a digest line saying what is under each fastener hole") | the digest has a `screws:` note per clearance hole: where the screw first bites, through how much of its own part, and any gap |
 | 50 | a screw no screwdriver can reach (behind a hook's tip) | h-hook failures in hb2 and hb4 | W0522: the part itself stands straight out from its own screw hole. On all past designs it fires on exactly the two hooks the judge failed |
 | 51 | points given once for a feature on two faces were used on both: x4 holes, two on top of the other two; the agent believed two were in the air | b1 enclosure interview, 4 runs | W0514 (copies of a cut that cut nothing), W0515 (copies on top of copies, with the fix: leave out `at` for one per face) |
-| 52 | no documented way to draw a shape from the side (a stand, a wedge); a side outline placed `along` came out upside down for two of four directions, and a cut along +x was mirrored | b1 phone-stand interview; 3 Opus phone stands looped 3–5 builds | a side outline keeps its second coordinate up (+z) whichever way it runs; `panda-outlines` has a "Shapes drawn from the side" recipe; a polygon's flat side that alone faces an axis is also named by it (`side(-y)`) |
-| 53 | `face.edges` silently includes rims of holes cut into the face; a tilted cut had no `opening` to fillet; only 21 of 131 sessions loaded `panda-edges` | ~25 fillet errors in ~15 sessions; edit-organizer 8–14 builds | the digest breaks a blend's edges down by neighbour (`8 along body, 1 along mount`); `edges(body.top, body)` is the outline alone; tilted cuts keep their rim; the round-last rule and the rim rule are in system.md itself |
+| 52 | no documented way to draw a shape from the side (a stand, a wedge); a side outline placed `along` came out upside down for two of four directions, and a cut along +x was mirrored | b1 phone-stand interview; 3 Opus phone stands looped 3–5 builds | a side outline keeps its second coordinate up (+z) whichever way it runs; `ploceus-outlines` has a "Shapes drawn from the side" recipe; a polygon's flat side that alone faces an axis is also named by it (`side(-y)`) |
+| 53 | `face.edges` silently includes rims of holes cut into the face; a tilted cut had no `opening` to fillet; only 21 of 131 sessions loaded `ploceus-edges` | ~25 fillet errors in ~15 sessions; edit-organizer 8–14 builds | the digest breaks a blend's edges down by neighbour (`8 along body, 1 along mount`); `edges(body.top, body)` is the outline alone; tilted cuts keep their rim; the round-last rule and the rim rule are in system.md itself |
 | 54 | natural spellings rejected: `reference phone {`, `cut box(…, depth:)`, `size.w`, `corner(+x+y)` (documented!) | 7, 3, 2 and 4 errors | all accepted; a feature placed on a rounded corner sits in the middle of its arc (it used to land at angle 0, inside the body) |
 | 55 | fix lines that misled: E0103 offered unbuilt items, E0106 unbuilt clauses, `depth` as a clause got a list instead of "inside the parentheses", kernel errors printed Rust debug structs | subagent survey | fix lines list only what is built, size words get "goes inside the shape's parentheses", kernel points print as `(x, y, z)` with a "change the size a little" hint for near-tangent rebuild failures |
 | 56 | a `through` cut placed along a direction from outside the body stopped short of the far side | probe | the cutter reaches past the body from any start point |
@@ -245,24 +245,24 @@ Still open, by cause:
 
 ## Seventh round: stepping back (architecture), intent-level operations, components
 
-Old Panda against this one, on the logged sessions: old median 319 s and 15.5 model calls per request; new designs median 22 s and 9 calls, edits about 23 s and 11 calls. In 53 edit sessions, fillet and chamfer errors (E0520, E0904) were 54% of all diagnostics, and the build-render-read check loop cost about 11 calls a session. The user's measure (2026-12-18): turn count does not matter as long as the run is straightforward and right; judge runs by correctness and wasted work (failed builds, the same error again, rework).
+Old Ploceus against this one, on the logged sessions: old median 319 s and 15.5 model calls per request; new designs median 22 s and 9 calls, edits about 23 s and 11 calls. In 53 edit sessions, fillet and chamfer errors (E0520, E0904) were 54% of all diagnostics, and the build-render-read check loop cost about 11 calls a session. The user's measure (2026-12-18): turn count does not matter as long as the run is straightforward and right; judge runs by correctness and wasted work (failed builds, the same error again, rework).
 
 Changes tried:
 - `fillet outside 2` (and `chamfer outside`): the kernel rounds every sharp outside edge but hole rims, finds an order that builds (all at once; else it sets aside the outline the kernel names, using the face it says has no room; outlines set aside get the largest of 1, 1/2, 1/4 of the size that builds), and lists what it left sharp, grouped by reason (W0524). On seven finished agent designs it replaced the hand-picked fillet lines with one line each; the thin-wall cases round the rim smaller instead of failing.
-- Components: `component standoff(h, d: 7) { … }` used as a shape (`add standoff(h: 6) on cav.floor at corners(60, 40)`), cut (`cut vent() on body.side(+x)`), or as a part's first line (part families). Faces are reached through the feature: `posts.top`, `posts.bore`, `posts.bore.floor`. Built once per set of arguments. `use "lib/common.panda"` brings in another file's components; a library's error is shown at the `use` line with its own line number.
-- `panda build --look`: one call for digest and views. Reverted as the documented workflow, see 86.
+- Components: `component standoff(h, d: 7) { … }` used as a shape (`add standoff(h: 6) on cav.floor at corners(60, 40)`), cut (`cut vent() on body.side(+x)`), or as a part's first line (part families). Faces are reached through the feature: `posts.top`, `posts.bore`, `posts.bore.floor`. Built once per set of arguments. `use "lib/common.weave"` brings in another file's components; a library's error is shown at the `use` line with its own line number.
+- `ploceus build --look`: one call for digest and views. Reverted as the documented workflow, see 86.
 
 Varied edit set (tasks_edits.json, 8 tasks: resize, move, add, remove, pattern change, mirrored variant, part family, profile change, a loose "it snapped there" fix). Batch ed1 (Sonnet): 6/8 right (one listed fail was a too-strict volume check; the judge passed its root fillet), every run straightforward: no failed builds, 8 to 17 turns, 10 to 33 s.
 
 | # | root cause | evidence | fix (general) |
 |---|---|---|---|
-| 86 | with `build --look` the views were a by-product of building, and agents stopped looking at them: 2 looks in 21 renders (hb6 and b8, with `panda render out.png`: about one look per render). Their replies say "I didn't open look.png". An instruction added to the tool's output ("Read look.png now") changed nothing: models treat instructions inside tool results as data | ed1, ed2 | the workflow is back to an explicit `panda render design.panda view.png` and Read, after every change. `--look` stays in the tool but is not taught. Saving a call is not worth losing the look |
+| 86 | with `build --look` the views were a by-product of building, and agents stopped looking at them: 2 looks in 21 renders (hb6 and b8, with `ploceus render out.png`: about one look per render). Their replies say "I didn't open look.png". An instruction added to the tool's output ("Read look.png now") changed nothing: models treat instructions inside tool results as data | ed1, ed2 | the workflow is back to an explicit `ploceus render design.weave view.png` and Read, after every change. `--look` stays in the tool but is not taught. Saving a call is not worth losing the look |
 | 87 | the head side of a countersunk hole was implicit (the face the hole was placed on), and the agent kept the original face, the wall side | ed1 and ed2 shelf ("I read 'flush' as countersink the face the holes start on") | the digest line says `screw heads on the +y side, screws pointing -y` |
 | 88 | an opening through a wall was checked as a hole in the wall only; what stands behind it inside (a post 2.5 mm behind a jack hole) was not seen | ed1 ports | the digest line says what stands close behind an opening through a wall: `` `posts` is 5.1 mm in from the outside, behind the opening `` (the agent proposed exactly this in its interview) |
-| 89 | back on an explicit `panda render` step, agents in multi-step edits mostly did not render at all (ed3: 0 renders on 4 of 8 tasks) and still did not look when they did. Neither "render, then Read" nor a by-product image gets looked at reliably: the agent must decide to look, and on a small edit it decides not to | ed3 (7/8; the shelf failed a third time, its agent "rendered a section but never opened view.png") | the build is an MCP tool (`kit/panda_mcp.py`) whose result holds the digest and the picture together, as the Panda app's own agent loop would return them: the model sees the views at every build without deciding to. Smoke test: shelf passed, 4 builds, 4 looks |
+| 89 | back on an explicit `ploceus render` step, agents in multi-step edits mostly did not render at all (ed3: 0 renders on 4 of 8 tasks) and still did not look when they did. Neither "render, then Read" nor a by-product image gets looked at reliably: the agent must decide to look, and on a small edit it decides not to | ed3 (7/8; the shelf failed a third time, its agent "rendered a section but never opened view.png") | the build is an MCP tool (`kit/ploceus_mcp.py`) whose result holds the digest and the picture together, as the Ploceus app's own agent loop would return them: the model sees the views at every build without deciding to. Smoke test: shelf passed, 4 builds, 4 looks |
 | 90 | the digest stated the wrong head side in plain words, and the agent read it as confirmation: information does not correct a belief already held. What helps is a contradiction stated as a problem | ed3 shelf interview ("I read it as confirmation that the countersink was done") | W0525: screws into nothing in the design go into a surface lying flat on the face they come out of; when the part itself reaches past that face, the surface would run into the part, so the heads are on the wrong side |
 
-With the build tool, batch ed4 (Sonnet, varied edits): **8/8**, looks = builds on every task, no failed builds. Big-design set big1 (5 multi-part tasks): **3/5**. Four of five agents loaded `panda-components` unasked; part families, a shared socket plug, and a `lib/common.panda` library all built first or second time.
+With the build tool, batch ed4 (Sonnet, varied edits): **8/8**, looks = builds on every task, no failed builds. Big-design set big1 (5 multi-part tasks): **3/5**. Four of five agents loaded `ploceus-components` unasked; part families, a shared socket plug, and a `lib/common.weave` library all built first or second time.
 
 | # | root cause | evidence | fix (general) |
 |---|---|---|---|
@@ -294,19 +294,19 @@ Reference parts are now drawn as a gray see-through ghost (as in the old app) an
 
 New in the language: `mirror x|y|z|[x, y]|face` on any feature (a true mirror image, exact volume), `assembly { lid hinge -x at {…} range [0, 110] }` and `slide` joints checked through their range with exact booleans (W0570 with the first contact angle and where), `--pose lid=90` renders and the build tool's `pose`, `cut fit(part, clearance)` cavities, `hardware M3x12 countersunk x4 at lid.screws` checked for count (W0580), screws too long for a blind hole (W0581) and too little thread (W0582), a bill of materials in the digest, and constrained sketches (`sketch side { a = point(0, 0, fixed) … length(a, b, 40) … outline(…) }`, solved by Levenberg-Marquardt, W0590 names the points still free, E0595 names contradicting constraints). The harness now runs tasks in parallel (`--jobs 4`): a 4-task batch takes under a minute of wall time.
 
-Batch asm1 (Sonnet, new tasks_assembly.json): **3/4**, 24–45 s each. The drawer, dock (`fit`) and screwed case (hardware lines) pass; every agent loaded panda-assembly when the task called for it.
+Batch asm1 (Sonnet, new tasks_assembly.json): **3/4**, 24–45 s each. The drawer, dock (`fit`) and screwed case (hardware lines) pass; every agent loaded ploceus-assembly when the task called for it.
 
 | # | root cause | evidence | fix (general) |
 |---|---|---|---|
 | 95 | a pin fused to both box knuckles inside a closed bore on the lid: the two printed parts can never be put together, and nothing in the build said so; the agent read "moves freely" and "0 overlap" as proof | asm1 hinged box (interview: "a check whether lid can be separated from box would have flagged it immediately") | W0577: parts whose boxes meet are tested for a straight way apart along ±x, ±y, ±z (rays from samples just inside each surface, both ways); none → "locked together, printed separately they cannot be put together", with the print-in-place alternative. 0.26 s on the hinged box, silent on the drawer, dock, case and fit designs |
 | 96 | "not connected" fired for a hinge knuckle added before the arm that joins it; the agent learnt to wave warnings off and with them the real problem | asm1 hinged box interview | W0511 is dropped when a later feature joins the feature to the part's first solid (near misses, W0526, stay: the gap is still there) |
-| 97 | no worked example of a hinge that can be assembled | asm1 interview | panda-assembly carries a hinge that builds with 0 warnings and opens to 110° (separate pin, knuckles clear of the back wall, arms below the lid) |
+| 97 | no worked example of a hinge that can be assembled | asm1 interview | ploceus-assembly carries a hinge that builds with 0 warnings and opens to 110° (separate pin, knuckles clear of the back wall, arms below the lid) |
 
 Batch asm2 (Sonnet, after 95–97): **4/4**, 16–32 s each, no failed builds: the hinged box (separate pin, moves freely to 110°), a glasses case (hinge to 100°), a two-step drawer edit (deeper, divider, still slides 80 mm) and a shelf bracket with a 40° brace (worked out with `polygon` coordinates rather than a `sketch`: either is fine).
 
 ## Round 6: freeform shapes, STEP (2026-12-18)
 
-New: `sweep`, `loft`, smooth `spline` outlines, `draft`, `thread` (panda-freeform skill), general surface intersection, NURBS faces, STEP/3MF export (every example and agent design is a valid solid in OpenCascade).
+New: `sweep`, `loft`, smooth `spline` outlines, `draft`, `thread` (ploceus-freeform skill), general surface intersection, NURBS faces, STEP/3MF export (every example and agent design is a valid solid in OpenCascade).
 
 Batch ff1 (Sonnet, tasks_freeform.json): **3/4**:
 - The mug (a swept handle) passed in 23 s.
@@ -408,7 +408,7 @@ Speed pass merged:
 - The main changes:
   - each part is measured once;
   - face integrals are memoised by exact content;
-  - booleans, mass properties and wall checks run on up to 8 threads, with results kept in input order (bit-identical to `PANDA_THREADS=1`).
+  - booleans, mass properties and wall checks run on up to 8 threads, with results kept in input order (bit-identical to `PLOCEUS_THREADS=1`).
 - A spline-projection shortcut kept the digests identical, but the OpenCascade oracle found open edges in a 3MF mesh, so it was reverted.
 
 Incremental rebuilds:
@@ -418,7 +418,7 @@ Incremental rebuilds:
   - the names of all parts;
   - the name, size and time of every other file in the folder (STEP imports, fonts).
 - The whole design is also cached under a key of all its text.
-- `panda mcp` used to start a new `panda` process for the digest and another for the picture, so every `build` call evaluated the design twice. It now runs both in its own process, and the second is a cache hit. A panic is reported as output and doesn't end the server.
+- `ploceus mcp` used to start a new `ploceus` process for the digest and another for the picture, so every `build` call evaluated the design twice. It now runs both in its own process, and the second is a cache hit. A panic is reported as output and doesn't end the server.
 - Jar and lid through MCP: the first build takes 2.1 s, down from 4.0 s. Unchanged it takes 0.2 s; with the last part edited, 1.6 s (it was 4.5 s).
 - The checks across parts (thread fit, walls, water, overlaps) still run on every changed build.
 - The test `rebuild_cache` compares cached digests with fresh ones over the corpus. For each design it tries:
@@ -461,13 +461,13 @@ Fillets round 4 merged:
 Batch fl4: **3/3**. The dish, which failed in fl1, fl2 and fl3, passes with `taper = fillet edges(body.top, body) 1..4 along x`, then `fillet outside 1.5`: 0 warnings, 1.6 s.
 
 Multi-file designs merged:
-- `include "parts/x.panda" (overrides) as name at …`, and `use` now also brings in params and lets.
+- `include "parts/x.weave" (overrides) as name at …`, and `use` now also brings in params and lets.
 - Corpus digests are unchanged; 282 tests pass; the app builds and its tests pass.
 - The water fact no longer counts pools under a lid or cover: 405 → 377 facts across the corpus, all removed ones lidded boxes or enclosures.
 
 Batches fi1 and fi2 (tasks_files.json; a `start_dir` option in run.py starts from a folder):
 - **Gears edited across files:** PASS.
-- **Desk system:** first named its assembly `desk.panda`, copying the skill's example name `enclosure.panda`. The skill now says to keep `design.panda` as the assembly, and the re-run passed.
+- **Desk system:** first named its assembly `desk.weave`, copying the skill's example name `enclosure.weave`. The skill now says to keep `design.weave` as the assembly, and the re-run passed.
 - **Splitting an enclosure:** split correctly both times. Both then placed a 12 mm cable hole into the floor and a mounting tab, and shipped it.
 - The interviews point at two general gaps:
   - a `through` cut that opens both walls isn't reported;
@@ -475,10 +475,10 @@ Batches fi1 and fi2 (tasks_files.json; a `start_dir` option in run.py starts fro
 
 Multi-file, round 2 (after the user asked whether agents get it):
 - **Agents take to the format.** No include or use errors in 9 runs; part files build alone. They copied the skill's example name for the assembly: fixed in the skill.
-- **Splits put every param in params.panda,** and positions were copied as numbers between files.
+- **Splits put every param in params.weave,** and positions were copied as numbers between files.
   - The skill now has a "What goes where" section: shared sizes only; place by faces; never copy a number another file can tell you.
   - New `sockets[2]`: one copy of a repeated feature, in placements, `at`, edges, and an include's `on`.
-- **The cache is keyed by value:** editing `lid_t` in params.panda rebuilds only the lid; a comment rebuilds nothing. The whole-corpus cache check passes.
+- **The cache is keyed by value:** editing `lid_t` in params.weave rebuilds only the lid; a comment rebuilds nothing. The whole-corpus cache check passes.
 - **fi3: 2/3.**
   - The desk system's new edit step (space the sockets 10 mm further apart) passed. The agent tied modules to sockets through shared `let`s, so they moved with the sockets.
   - The split-edit agent again misplaced a 12 mm cable hole. Two root causes:
@@ -497,7 +497,7 @@ fi4–fi6 (enclosure split and edit, re-run after each fix):
 - **Two judge harness bugs:**
   - It never saw the agent's reply, so it read a well-explained deviation as silent.
   - Its first command chained `cd; ls; for …` and was refused; it then reviewed from source only.
-  - It now gets the reply, with instructions to check claims rather than trust them, plus a note to run panda commands one at a time. Denials are kept in the verdict.
+  - It now gets the reply, with instructions to check claims rather than trust them, plus a note to run ploceus commands one at a time. Denials are kept in the verdict.
   - Re-judged: it rendered, and failed the move for a correct reason. The hole could have moved along y, clear of the tab. The task stays failed: a fair result.
 - **Other fi6 tasks:** gears and desk pass. The desk's socket-spacing edit step holds.
 
@@ -528,7 +528,7 @@ tasks_new.json: 21 cases. Simple (spacer, wall plate, coasters), complex (fan du
   - The gaps note hid a bulb 25 mm inside its shade. Parts nested inside another's box are now reported at any distance.
   - W0526 fired on the slot of a vent clip. It is skipped when a reference part fills the gap.
 - **nb4, 5/6.**
-  - Fidget spinner: printed in place, but the ring floated 2.4 mm up over flat 0.4 mm gaps. No support check was added (the slicer's job). Instead, the W0577 fix and panda-assembly now say how to print parts in place: on the bed or on 45° faces, a V-ridge rather than flat flanges.
+  - Fidget spinner: printed in place, but the ring floated 2.4 mm up over flat 0.4 mm gaps. No support check was added (the slicer's job). Instead, the W0577 fix and ploceus-assembly now say how to print parts in place: on the bed or on 45° faces, a V-ridge rather than flat flanges.
   - Marble run passed without the marble ever being tested. It touched the end wall, and only reference parts touching nothing were dropped. Now any reference part that cannot stand level where it is (on a slope, or with nothing under its foot) is let go. Balls roll, at friction 0.02. The marble now rolls 153 mm down all three ramps to the basin.
 - **Rebuild cache bug found by the new pcb_enclosure:** a part placed on another part's face in the same file came back stale after a shared value changed. Parts are now keyed on the parts they read.
 - **Judge leniency:** looks are judged generously. The pen cup's "woven" look is a grid of raised tiles, and it passed.
@@ -544,7 +544,7 @@ tasks_new.json: 21 cases. Simple (spacer, wall plate, coasters), complex (fan du
     - Root cause: 36 steps over 110° moved the lid's front 4 mm per step, so the 0.6 mm hook jumped the ridge.
     - The sweep now steps 0.25 mm of travel near the modelled pose. A catch passed there, free on both sides, is reported as a snap with its depth.
     - Pairs that snap apart are not "locked" (W0577).
-    - panda-assembly now has snap-fit sizing: lead-in, holding face, arm length from strain (L ≥ √(75·t·y) for PLA), and overlap.
+    - ploceus-assembly now has snap-fit sizing: lead-in, holding face, arm length from strain (L ≥ √(75·t·y) for PLA), and overlap.
   - Gearbox passes, but the agent argued away W0521 ("screws cross a 4.5 mm gap before reaching the motor"), and it was right.
     - The motor's M3 holes are modelled at 3 mm, and the screw probe ran just inside the screw's radius, down the hole.
     - The probe now runs just outside the radius: a hole of the screw's size is threaded, and a clearance hole (3.2 mm and up for M3) still lets it through.
@@ -556,10 +556,10 @@ tasks_new.json: 21 cases. Simple (spacer, wall plate, coasters), complex (fan du
 - **nb8, 2/4.**
   - Pill box (seven print-in-place lids): the agent saw the measured W0577 and left it. It had two instructions that pulled against each other ("place each part where it is assembled" and "model print-in-place parts as printed"), and no worked hinge to follow.
     - The system prompt now makes print in place the one exception.
-    - panda-assembly has a print-in-place hinged box, built and checked: the lid lies open on the bed, the axis sits at half of box plus lid height, the lid turns 180° clear, and the parts are 0.4 mm apart.
+    - ploceus-assembly has a print-in-place hinged box, built and checked: the lid lies open on the bed, the axis sits at half of box plus lid height, the lid turns 180° clear, and the parts are 0.4 mm apart.
     - A clean print-in-place pair is now a note, not W0577. Small round faces (a pin and its bore, up to 6 mm radius) bridge and are not counted as fusing.
     - `gap()` is settled on the exact faces nearest the mesh's answer: a 0.4 mm gap round a pin reads 0.4, not 0.397.
-  - Snap cover: square hooks, and the agent never loaded panda-assembly. The skill index now names snaps and print in place, and the snap note points to the recipe.
+  - Snap cover: square hooks, and the agent never loaded ploceus-assembly. The skill index now names snaps and print in place, and the snap note points to the recipe.
   - Corpus: W0519 fired on openings facing the reference part they exist for (a Pi's USB port, a rod under a set screw, cables in a clip). Only made parts block now.
   - W0529 fired on a hole whose rim the agent had filleted. A head bridges a rounded rim: the face must be sloped at 0.65d and at 1.5d.
   - W0577 with a bought part now says the bought part cannot be put in place, not "print them together".
@@ -573,7 +573,7 @@ tasks_new.json: 21 cases. Simple (spacer, wall plate, coasters), complex (fan du
   - tests/fits.rs builds every complete design in the skill docs (it found a broken sketch example), checks that the hinged box builds clean, and checks snap_hook sizing.
 - **nb10, 2/5** (first batch with `snap_hook`). Magnet box and enclosure hinge pass.
   - Both snap agents picked up `snap_hook` unprompted and sized it right (1.9% strain). Both failed on the same point: the task said "comes off by hand", and a square holding face only opens by pushing each hook in through a 2 mm window.
-    - Docs: `release: 45` to `60` is for anything opened by hand, with a lip or notch to pull on. The worked lid in panda-assembly now does that.
+    - Docs: `release: 45` to `60` is for anything opened by hand, with a lip or notch to pull on. The worked lid in ploceus-assembly now does that.
     - The digest line now says how it opens: `holds: opens only by pushing the hook back`, or `pulls off by hand (50 degree holding face)`.
   - The skill-example test now fails on warnings too. That caught the worked lid's window clipping the sloped face, the hinged box's knuckles sitting 0.5 mm off the back wall, and the sweep example's spring standing inside its mug.
   - Toy bus: the body sits on the floor level with the wheels, so it slides instead of rolling. This is the second toy to do it.
@@ -591,12 +591,12 @@ tasks_new.json: 21 cases. Simple (spacer, wall plate, coasters), complex (fan du
     - The agent wanted the fan to lift off with the lid and had no way to say so, so the lid's slide ran into the fan. Now `fan with lid` in the assembly carries a part through another's motion, checked as one piece, and `pose` moves both.
   - Toy roll edit, second failure. This time the agent used `print: -y`, so that change was understood. Wheels lying flat over the body then fuse, which is correct.
     - The agent then decided the warnings "probably" existed before its edit. They did not: the start design built clean.
-    - `panda mcp` now builds `design.panda` as it starts. That records the starting problems and warms the rebuild cache.
+    - `ploceus mcp` now builds `design.weave` as it starts. That records the starting problems and warms the rebuild cache.
     - Every build marks problems that were not there at the build before, `warning[W0577] (new)`, and counts them on the first line (`4 new since the last build`, `4 gone`).
   - Speed subagent merged: nine of its ten commits; its shared coarse mesh, which measured no gain, touched my motion changes. Corpus 172 s → 122 s CPU, 0 digests differ.
 - **nb13, 3/4.** Toy roll edit passes on its third try: the agent saw its warnings were new and fixed them. Drawer edit on an agent-built design passes, and so does the mountain bookend (vibe).
   - Fan edit: 23 turns, no errors (48 before). It failed on fastening: M3 screws bite 1.5 mm into a tapped lid.
-  - The agent reasoned that "the grille rides with the lid" but never loaded panda-assembly, so it did not find `with`.
+  - The agent reasoned that "the grille rides with the lid" but never loaded ploceus-assembly, so it did not find `with`.
     - W0570, when the parts touch where modelled, now says "as soon as it moves (they touch where modelled)", and its fix names `grille with lid`.
     - W0582's fix now offers going through with a nut in a trap (`cut hex(M3 nut)`).
 - **nb14, 3/4.** Fan edit passes (30 turns, its builds clean from the third on). Coat hook (simple) and handlebar camera mount (complex) pass.
@@ -661,7 +661,7 @@ tasks_new.json: 21 cases. Simple (spacer, wall plate, coasters), complex (fan du
     - **W0549**: the design's own requirement comments say charging, USB-C or a power lead, but no `port` is modelled.
     - **W0548**: a reference part is modelled 1–15 mm above where it settles straight below it. The dock agent "left 6 mm for the plug" and nothing held the phone there, so every check on it was off.
 - **Second fresh-eyes probe and two outside audits** (Fable 5.2, Astra 6.3). Kept what reproduced:
-  - Failed checks were reported as "0 errors, 0 warnings" with exit 0, and `panda check` printed `ok`. Now the headline says "1 of 2 checks FAILED", the exit code is 1, `check` says it ran none, and the MCP tracker counts failed checks.
+  - Failed checks were reported as "0 errors, 0 warnings" with exit 0, and `ploceus check` printed `ok`. Now the headline says "1 of 2 checks FAILED", the exit code is 1, `check` says it ran none, and the MCP tracker counts failed checks.
   - Partial builds now refuse to export unless `--allow-partial`, and renders say PARTIAL MODEL.
   - `single_solid` counted a sealed hollow as a second solid.
   - Clearer errors: an indented line read as a continuation; `torus`, `rotate`, `extrude` and `union` translated.
@@ -729,7 +729,7 @@ tasks_new.json: 21 cases. Simple (spacer, wall plate, coasters), complex (fan du
   | Mean time | 42 s | 51 s |
   | Tokens | 2.0 M | 3.0 M |
   | Runs comparing concepts | 10 | 0 |
-  | `panda-form` skill loads | – | 3 |
+  | `ploceus-form` skill loads | – | 3 |
   | Stop-hook blocks | – | 0 |
 
   - Blind Opus pairwise votes, both orders: F 14, G 11, ties 7. F won cellar and stopper 4–0. G won sail 3–1 and roller and napkin mildly. Ray and kettle split.
@@ -739,7 +739,7 @@ tasks_new.json: 21 cases. Simple (spacer, wall plate, coasters), complex (fan du
   - Lesson: up-front context for a need you know about (every new product benefits from working examples) is cheaper than hoping the agent looks it up. Claude Code also loads CLAUDE.md up front and leaves only unknown needs to search. F stays the desktop default.
   - G was then removed, along with variants A–D and the in-loop reviewer experiments (`--review`, `--visual-critic`). F is the one workflow.
 
-- **mf: one file, many files, or split on demand.** Opus, `tasks_mf.json` (pill box 2 parts, enclosure pair 4, drawer cabinet 4–6, desk organizer 5–9; 2–3 steps each, the later ones edits across parts), two repetitions per arm, 8 runs each. Arms: S one file (a note in the prompt), D the kit as it was (the agent decides), M always multi-file from the first version, X one file and then `panda split` before the edit steps. Final models side by side: `runs/mf-models.png`.
+- **mf: one file, many files, or split on demand.** Opus, `tasks_mf.json` (pill box 2 parts, enclosure pair 4, drawer cabinet 4–6, desk organizer 5–9; 2–3 steps each, the later ones edits across parts), two repetitions per arm, 8 runs each. Arms: S one file (a note in the prompt), D the kit as it was (the agent decides), M always multi-file from the first version, X one file and then `ploceus split` before the edit steps. Final models side by side: `runs/mf-models.png`.
 
   | | S | D | M | X |
   |---|---|---|---|---|
@@ -753,11 +753,11 @@ tasks_new.json: 21 cases. Simple (spacer, wall plate, coasters), complex (fan du
 
   - M was the only arm with a failure or a timeout, and the most expensive on the desk ($2.01 and 372 s against $1.25–1.83). One first step ran past 900 s; another run's clip tray had finger notches down to the floor, so clips slide out. None of M's build errors were about files (no E0201, E0563, E0565 or E0567): they were fillets and placements, written in more places at once.
   - Edits cost no more in split files: M and X were the cheapest per edit step. X agents edited projects split by the tool with no file errors and kept the files.
-  - D never split on its own: 0 of 8, with 5–9 parts, over the old "three or four parts" threshold. `panda-files` loaded once. The rule was not being followed.
-  - Files cost no build time: five designs built within 4% before and after `panda split`.
+  - D never split on its own: 0 of 8, with 5–9 parts, over the old "three or four parts" threshold. `ploceus-files` loaded once. The rule was not being followed.
+  - Files cost no build time: five designs built within 4% before and after `ploceus split`.
   - Reviewed by hand (renders, probes): one miss the judge passed, an X cabinet whose drawer fronts stand 3.3 mm proud of the frame after "fronts flush". S and D's gate "FAIL"s were the concept-comparison gate on "enclosure", not the designs.
   - Noise: S and X run the same first step, and its cost differs by 15%; gaps under about 20% are ties.
-  - Decision: designs are written in one file; files are a refactoring, not a layout the agent chooses. `panda split design.panda` moves each part to `parts/`, what two or more files read to `params.panda`, a reference part to the file of the part it stands for, and checks and `require`s of one part to that part's file; it builds before and after and writes nothing if a part changes (341 of 341 corpus designs that build). The kit says to split when the user wants separate files or past about ten parts, never by hand. Not tested: 20–30 part designs, where files might pay off for context.
+  - Decision: designs are written in one file; files are a refactoring, not a layout the agent chooses. `ploceus split design.weave` moves each part to `parts/`, what two or more files read to `params.weave`, a reference part to the file of the part it stands for, and checks and `require`s of one part to that part's file; it builds before and after and writes nothing if a part changes (341 of 341 corpus designs that build). The kit says to split when the user wants separate files or past about ten parts, never by hand. Not tested: 20–30 part designs, where files might pay off for context.
   - Also: W0565 became E0565. A bare `include` (no values, no placement) takes the copy the design has; a line asking for other values after a bare line built it is an error, since the result depended on line order.
   - S, D and M runs, the arm notes and the harness's `--kit-note` and `--split-after` were then removed; X's runs stay in `runs/mf-X`.
 
@@ -775,9 +775,9 @@ TODO 9.5 said to watch for this pattern before adding a check. Mined: every `res
 
 Two independent failures (1, 2) in different tasks and rounds, a third of the same kind already caught by a check (3), and one minor (4): the pattern recurs, so it is now a check, not a tip.
 
-- **`check installs_over(cap, cables)`** (C0120, `crates/panda-eval/src/installs.rs`). What is in place is taken as running on past its ends along its length (a cable has a plug at each end, a pipe or rod is fixed), so the part cannot be threaded over an end; moving along that length changes nothing, so the part goes on only by a straight move square to it. Both parts are projected along the length; for 72 directions, a cell of the in-place shadow is in the way when the part's shadow lies behind it in that direction. The width in the way across the direction is how far the opening would have to flex: none passes ("goes on through its opening facing +y"), a little fails with the flex named ("0.6 mm too narrow, so it goes on only if it flexes that much"), more fails with the fix (open it to its edge there, split it, hinge it). `opening: +z` asks for a particular side (the rod lifted out upward); `along: z` gives the length when what is in place is not plainly long and thin. One cell (0.05–0.5 mm) of clearance is allowed, so what only touches as modelled is not in the way.
+- **`check installs_over(cap, cables)`** (C0120, `crates/ploceus-eval/src/installs.rs`). What is in place is taken as running on past its ends along its length (a cable has a plug at each end, a pipe or rod is fixed), so the part cannot be threaded over an end; moving along that length changes nothing, so the part goes on only by a straight move square to it. Both parts are projected along the length; for 72 directions, a cell of the in-place shadow is in the way when the part's shadow lies behind it in that direction. The width in the way across the direction is how far the opening would have to flex: none passes ("goes on through its opening facing +y"), a little fails with the flex named ("0.6 mm too narrow, so it goes on only if it flexes that much"), more fails with the fix (open it to its edge there, split it, hinge it). `opening: +z` asks for a particular side (the rod lifted out upward); `along: z` gives the length when what is in place is not plainly long and thin. One cell (0.05–0.5 mm) of clearance is allowed, so what only touches as modelled is not in the way.
 - It differs from `assembles` on purpose: `assembles` treats every part as finite, so the nb15 cap slides off the end of the modelled cable bundle and passes. The test file keeps that contrast.
-- Tested on reconstructions of cases 1 and 2 and a clip like case 4 (`crates/panda-eval/tests/installs.rs`): the closed-slot cap fails with the whole bundle width in the way, the edge-open cap passes through +y and fails when asked for -y, the 3.4 mm clip mouth on a 4 mm cable fails by about 0.6 mm and passes at 4.4 mm, and the nb1 bracket passes facing +z and fails `opening: +y`.
+- Tested on reconstructions of cases 1 and 2 and a clip like case 4 (`crates/ploceus-eval/tests/installs.rs`): the closed-slot cap fails with the whole bundle width in the way, the edge-open cap passes through +y and fails when asked for -y, the 3.4 mm clip mouth on a 4 mm cable fails by about 0.6 mm and passes at 4.4 mm, and the nb1 bracket passes facing +z and fails `opening: +y`.
 - Not done: turning a part on (a hinged cap swung shut), and judging whether a needed `installs_over` was written. Watch criteria for a build-time warning (no `check` written): a reference part that is long and thin (5x), passing through a hollow of a made part closed all round square to it, in a design whose requirements or names say cable, cord, wire, rod, pipe or bar. Add it only if a third failure shows the agent did not write the check when it was taught.
 
 ## Unseen round u5 (Opus 5.5, medium; 2026-12-20)
@@ -797,7 +797,7 @@ Fixed in six branches (`todo/r1-*`, merged at eb3f05f): W0755/W0752 reworked wit
 
 ## Unseen round u6 (u6-unseen-6, Opus 5.5 medium): 2/4 pass
 
-Prompts: u23 plant trellis (pass), u24 lamp arm (fail), u25 hex bin wall (fail), u26 whale tape dispenser (pass). $3.71 agent + $1.10 judge. Review PDF: agent-eval/review/u6-unseen-6.pdf. Trace review: 22 verified Panda issues, 2 refuted.
+Prompts: u23 plant trellis (pass), u24 lamp arm (fail), u25 hex bin wall (fail), u26 whale tape dispenser (pass). $3.71 agent + $1.10 judge. Review PDF: agent-eval/review/u6-unseen-6.pdf. Trace review: 22 verified Ploceus issues, 2 refuted.
 
 - Lamp arm: the cable groove cut through the head pivot into the M4 bolt hole, and M4x20 bolts stopped short of their nuts. Nothing flagged either: min_wall measured only the first of four parts, plain-hole bolts got no length check, coaxial nut traps were not linked without `nut:`, W0570 showed one collision interval, and no check looked at cuts into bolt walls.
 - Hex bins: a loaded bin on short pegs and one 45° hand-release clip would tip off the wall. The comes-loose check (W0541) silently did not run, and a load on a part held only by another part was accepted silently; `check latched` misreported a failed hook and could not target one copy.

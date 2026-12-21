@@ -7,7 +7,7 @@
 //!
 //! The kernel has no stress solver yet (no FEA, plate or beam models, no thermal
 //! or airflow), so there is no result field and nothing here pretends there is.
-//! "Add a load test" writes a `check moves(…)` line to the `.panda` source, the
+//! "Add a load test" writes a `check moves(…)` line to the `.weave` source, the
 //! same text the Code tab and the agent edit, and the design rebuilds.
 
 use std::collections::HashMap;
@@ -128,7 +128,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let now = widgets::now(ui);
     ui.painter().rect_filled(rect, 0.0, t.viewer);
     let ModelKind::File { id, .. } = project.model else {
-        empty(ui, rect, &t, "No design file", "The simulation tab reads the checks of a design opened from a .panda file. This one has none.");
+        empty(ui, rect, &t, "No design file", "The simulation tab reads the checks of a design opened from a .weave file. This one has none.");
         return;
     };
     let Some(doc) = app.docs.get(&id) else { return };
@@ -441,7 +441,7 @@ fn is_structural(text: &str) -> bool {
     ["deflection(", "stress(", "safety_factor(", "buckling(", "fatigue(", "creep("].iter().any(|m| text.starts_with(m))
 }
 
-/// `stress(s) <= 20 MPa` -> `stress(s, fine: true) <= 20 MPa` (as panda-eval's own fix line writes it).
+/// `stress(s) <= 20 MPa` -> `stress(s, fine: true) <= 20 MPa` (as ploceus-eval's own fix line writes it).
 fn with_fine(text: &str) -> Option<String> {
     let open = text.find('(')?;
     let mut depth = 0;
@@ -724,10 +724,10 @@ impl Bezier {
         (((ay * t + by) * t + cy) * t) as f32
     }
 }
-/// `PANDA_SIM_T=0.1` holds every animation that many seconds after it began (screenshots).
+/// `PLOCEUS_SIM_T=0.1` holds every animation that many seconds after it began (screenshots).
 fn frozen() -> Option<f64> {
     static T: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
-    *T.get_or_init(|| std::env::var("PANDA_SIM_T").ok().and_then(|s| s.parse().ok()))
+    *T.get_or_init(|| std::env::var("PLOCEUS_SIM_T").ok().and_then(|s| s.parse().ok()))
 }
 
 fn clock(ui: &Ui) -> f64 {

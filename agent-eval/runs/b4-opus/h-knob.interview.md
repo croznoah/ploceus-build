@@ -10,7 +10,7 @@ A reviewer passed the design.
    - **Which side the D-flat faced.** The shapes skill says "The flat is on the face's +y side", so I drew the reference shaft with its flat on +y. Because the hole was cut into `body.bottom`, the flat actually landed on −y, and the build warned that the shaft and knob overlapped. I hadn't considered that "+y of the face" might be flipped on a bottom face. I fixed it by moving the reference shaft's flat to −y; I didn't turn the bore with `spin`.
    - **The bottom chamfer.** I added it last and assumed it would be simple. It failed with E0904. I hadn't thought about the grooves cutting the bottom outline into many short arcs.
    - **Fillet order.** I rounded the top edge *before* cutting the grooves, even though the docs say "Round last". I was worried that a later fillet would also round every groove's rim. I didn't try `edges(body.top, body)` after the grooves, which might have worked. As a result the grooves cut through the rounded top edge.
-   - **Skipping panda-edges.** I didn't load it, although the instructions say "Read `panda-edges` before your first fillet". That was my mistake.
+   - **Skipping ploceus-edges.** I didn't load it, although the instructions say "Read `ploceus-edges` before your first fillet". That was my mistake.
    - **Groove circle diameter.** I set it to 34.4 instead of 35 because I guessed that points on the very edge might be rejected (E0519). I never tested that guess.
    - **Shaft flat size.** I assumed 4.6 mm without a source and told you to measure it.
 

@@ -8,7 +8,7 @@ A reviewer passed the design.
 
 **1. Problems and what I assumed**
 
-- **Not modelling the board.** The workflow says to add the board as a `reference` part and to write a requirements list at the top of `design.panda`. I did neither. I checked by hand that the bosses clear the board, that the vents don't hit it, and that the post spacing (3 mm inset) was right, and I assumed the old post spacing still applied. I knew about reference parts and skipped them because the change felt small. That was the wrong call.
+- **Not modelling the board.** The workflow says to add the board as a `reference` part and to write a requirements list at the top of `design.weave`. I did neither. I checked by hand that the bosses clear the board, that the vents don't hit it, and that the post spacing (3 mm inset) was right, and I assumed the old post spacing still applied. I knew about reference parts and skipped them because the change felt small. That was the wrong call.
 - **`slot(vent_w, vent_l)`.** I assumed the first argument was the size across the face. It's the length. The error gave the right fix straight away.
 - **Wall-screw points on `ears.side(+z)`.** I assumed each point would go only to the face it lies on. In fact every point goes on every face, which made four holes, two of them duplicates. Warning W0515 explained it clearly.
 - **Fillet inside the floor.** I assumed rounding the floor-to-wall edge would simply blend around the corner bosses. I didn't think about the bosses already sitting in that corner. It failed whether I put it after the bosses or before them, so I dropped it.

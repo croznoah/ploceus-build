@@ -14,11 +14,11 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-edges"
+   "ploceus-shapes",
+   "ploceus-edges"
   ],
   "builds": 1,
   "build_errors": [
@@ -28,7 +28,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "The lamp base is built in `design.panda`. It builds with 0 errors and 0 warnings, and the section view shows the cord hole open from top to bottom.\n\n- **Shape:** a solid cone, 90 mm across at the bottom, 40 mm at the top and 60 mm tall.\n- **Cord hole:** 10 mm diameter, straight down the middle. The thinnest wall between the hole and the cone side is 19.6 mm.\n- **Rounding:** both rim edges (top and bottom) have a 4 mm fillet.\n- **Fit to size:** the rounding makes the bottom read 86 mm in the extents, not 90. The cone's flared edge is what gets rounded off.\n- **Checks:** a single solid, height 60 mm, and a minimum wall of at least 1.6 mm all pass.\n- **Parameters:** diameters, height, cord hole and rim radius are named values, so they can be changed in the file. Only the height has a check tied to it, and that check is hard-coded at 60 mm. If you change `height`, update that line too.",
+  "reply": "The lamp base is built in `design.weave`. It builds with 0 errors and 0 warnings, and the section view shows the cord hole open from top to bottom.\n\n- **Shape:** a solid cone, 90 mm across at the bottom, 40 mm at the top and 60 mm tall.\n- **Cord hole:** 10 mm diameter, straight down the middle. The thinnest wall between the hole and the cone side is 19.6 mm.\n- **Rounding:** both rim edges (top and bottom) have a 4 mm fillet.\n- **Fit to size:** the rounding makes the bottom read 86 mm in the extents, not 90. The cone's flared edge is what gets rounded off.\n- **Checks:** a single solid, height 60 mm, and a minimum wall of at least 1.6 mm all pass.\n- **Parameters:** diameters, height, cord hole and rim radius are named values, so they can be changed in the file. Only the height has a check tied to it, and that check is hard-coded at 60 mm. If you change `height`, update that line too.",
   "grade": {
    "file": true,
    "notes": [],
@@ -88,12 +88,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 2
   },
   "skills": [
-   "panda-freeform",
-   "panda-edges"
+   "ploceus-freeform",
+   "ploceus-edges"
   ],
   "builds": 3,
   "build_errors": [
@@ -196,11 +196,11 @@
   "tools": {
    "Write": 1,
    "Edit": 3,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Skill": 1
   },
   "skills": [
-   "panda-edges"
+   "ploceus-edges"
   ],
   "builds": 3,
   "build_errors": [

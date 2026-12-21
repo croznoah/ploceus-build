@@ -19,6 +19,6 @@ A reviewer found these problems:
    - After the E0204 fix, the digest dropped the lamp-to-shade distance. It only said "1 other pair more than 10 mm apart", which made it easy to carry the stale number forward.
    - The sphere's reported extent was odd: x -11.25..22.5, not symmetric. I didn't question it.
    - The placement skill says "elsewhere its centre is at the spot it is placed at". It doesn't say the sphere still needs `add` in a later feature, so I hit E0204 (the message itself was clear).
-   - I only loaded the shapes and placement skills. I skipped `panda-parts` and `panda-assembly`, which probably cover E14 sockets, fixing and located fits. Nothing prompted me to load them.
+   - I only loaded the shapes and placement skills. I skipped `ploceus-parts` and `ploceus-assembly`, which probably cover E14 sockets, fixing and located fits. Nothing prompted me to load them.
 
 4. **Most useful single change:** make the build repeat the gap note when it changes. For example, always print "reference `lamp` to `shade`: N mm closest", or warn when it is missing. A second option is a prompt for fixing and locating, such as "what holds this part in place and where does the cord go?", whenever a design has a reference part resting on a base.

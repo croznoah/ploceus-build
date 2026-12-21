@@ -14,12 +14,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 8,
+   "mcp__ploceus__build": 8,
    "Edit": 13
   },
   "skills": [
-   "panda-assembly",
-   "panda-params"
+   "ploceus-assembly",
+   "ploceus-params"
   ],
   "builds": 8,
   "build_errors": [
@@ -36,7 +36,7 @@
   "probes": 0,
   "looks": 8,
   "denied": [],
-  "reply": "I've built the box in `design.panda`. It builds with 0 errors and 0 warnings, and all 6 checks pass. There's no print test and no strength check.\n\n**Overall size:** 84 \u00d7 55 \u00d7 34 mm, including the door housing and the four zip-tie tabs. The long side runs along the tube.\n\n**How it works:**\n- **Mounting:** the underside has a saddle cut for the 31.8 mm tube, with 0.2 mm clearance each side. Four tabs with slots take zip ties. The tube is modelled as a reference part. The box floor sits 2.9 mm above the tube top and the bottom edge clears the tube by 0.19 mm.\n- **Layout:** the ESP32 (52 \u00d7 28 mm) sits on an internal shelf, with its USB end at the -x end of the box. The LiPo (taken as 50 \u00d7 34 \u00d7 6.5 mm) lies on the floor under the shelf. The IMU (assumed 20 \u00d7 16 mm) is on the floor at the -x end, so it's fixed to the frame.\n- **Cables:** the -x wall has a cut-out for the USB plug and cable, and `plugs_in` passes. A small slot in the shelf lets the battery lead reach the board.\n- **Battery door:** it's at the +x end. A 2 mm door slides sideways (+y) in a slot, and the 36 mm window it uncovers is wider than the battery. You can slide the battery straight out along x. The door travels 40 mm and hits nothing.\n- **Lid:** it takes four M2 screws into bosses on the shelf. Walls are 1.6 mm or more.\n\n**Choices I made:**\n- The battery size is typical for 600 mAh LiPos, so measure yours.\n- The ESP32 is modelled as a 10 mm-tall block to include the headers.\n- I assumed the IMU is a 20 \u00d7 16 mm breakout board.\n\n**Limits:**\n- The door has no detent, so it relies on a snug 0.2 mm fit. Add a small bump if it creeps from vibration.\n- The downtube is slanted on a real bike, so I modelled the tube horizontal.\n- The saddle is flat-bottomed with no grip pads. Add rubber or tape if the box slides.",
+  "reply": "I've built the box in `design.weave`. It builds with 0 errors and 0 warnings, and all 6 checks pass. There's no print test and no strength check.\n\n**Overall size:** 84 \u00d7 55 \u00d7 34 mm, including the door housing and the four zip-tie tabs. The long side runs along the tube.\n\n**How it works:**\n- **Mounting:** the underside has a saddle cut for the 31.8 mm tube, with 0.2 mm clearance each side. Four tabs with slots take zip ties. The tube is modelled as a reference part. The box floor sits 2.9 mm above the tube top and the bottom edge clears the tube by 0.19 mm.\n- **Layout:** the ESP32 (52 \u00d7 28 mm) sits on an internal shelf, with its USB end at the -x end of the box. The LiPo (taken as 50 \u00d7 34 \u00d7 6.5 mm) lies on the floor under the shelf. The IMU (assumed 20 \u00d7 16 mm) is on the floor at the -x end, so it's fixed to the frame.\n- **Cables:** the -x wall has a cut-out for the USB plug and cable, and `plugs_in` passes. A small slot in the shelf lets the battery lead reach the board.\n- **Battery door:** it's at the +x end. A 2 mm door slides sideways (+y) in a slot, and the 36 mm window it uncovers is wider than the battery. You can slide the battery straight out along x. The door travels 40 mm and hits nothing.\n- **Lid:** it takes four M2 screws into bosses on the shelf. Walls are 1.6 mm or more.\n\n**Choices I made:**\n- The battery size is typical for 600 mAh LiPos, so measure yours.\n- The ESP32 is modelled as a 10 mm-tall block to include the headers.\n- I assumed the IMU is a 20 \u00d7 16 mm breakout board.\n\n**Limits:**\n- The door has no detent, so it relies on a snug 0.2 mm fit. Add a small bump if it creeps from vibration.\n- The downtube is slanted on a real bike, so I modelled the tube horizontal.\n- The saddle is flat-bottomed with no grip pads. Add rubber or tape if the box slides.",
   "grade": {
    "file": true,
    "notes": [
@@ -149,12 +149,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 3
   },
   "skills": [
-   "panda-assembly",
-   "panda-params"
+   "ploceus-assembly",
+   "ploceus-params"
   ],
   "builds": 2,
   "build_errors": [
@@ -165,7 +165,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I've built the box as two printed parts: a body with a saddle for the downtube, and a sliding door for the top. The build has 0 errors and 0 warnings, and all 6 checks pass. The door has no latch yet, so it can slide open on its own. I haven't modelled a detent, so for now put a zip tie or tape around the door tab while riding.\n\n**Box**\n- It measures 120.8 \u00d7 45.2 mm and is 38.9 mm tall including the saddle.\n- The inside is 116 \u00d7 38 \u00d7 18 mm, which is 98.7 ml of space.\n- The LiPo (50 \u00d7 34 \u00d7 6 mm) sits in the -x end, against a 2 mm divider wall.\n- The ESP32 sits in the +x end on a central rail, with its header pins straddling the rail and about 4 mm of headroom above its components.\n- The IMU board (21 \u00d7 16 \u00d7 3 mm) lies on top of the battery.\n- The battery wire passes over the divider to the board.\n- A USB opening (11 \u00d7 5 mm) is cut in the +x end wall at the ESP32's USB end.\n- Because the battery and board sit side by side, the box is long (120.8 mm along the tube) rather than tall.\n\n**Mounting**\n- The underside has a 32.4 mm cradle, which is 31.8 mm plus 0.3 mm clearance on each side.\n- The build shows a 0.29 mm gap to the tube.\n- Two zip-tie tunnels, 5 \u00d7 3.2 mm, run across the base above the tube. The ties loop round the tube and the box.\n\n**Door**\n- It slides out toward +x in grooves cut into the side walls, and the build shows it moving through 60 mm of travel without hitting anything.\n- It clears the box by 0.2 mm, which is the sliding fit I chose.\n- A tab on the end gives you something to grab.\n- The door sits 1.6 mm below the top surface.\n\n**Assumptions to check**\n- I assumed the ESP32 is a devkit with headers soldered on the underside, and that the LiPo is a typical 603450 cell. I modelled all three parts as ghost shapes of those sizes. If your board or battery differs, edit the params at the top of `design.panda`.\n- The build reports a 0.18 mm settling under load, which is negligible.\n\nThe design is in `design.panda`.",
+  "reply": "I've built the box as two printed parts: a body with a saddle for the downtube, and a sliding door for the top. The build has 0 errors and 0 warnings, and all 6 checks pass. The door has no latch yet, so it can slide open on its own. I haven't modelled a detent, so for now put a zip tie or tape around the door tab while riding.\n\n**Box**\n- It measures 120.8 \u00d7 45.2 mm and is 38.9 mm tall including the saddle.\n- The inside is 116 \u00d7 38 \u00d7 18 mm, which is 98.7 ml of space.\n- The LiPo (50 \u00d7 34 \u00d7 6 mm) sits in the -x end, against a 2 mm divider wall.\n- The ESP32 sits in the +x end on a central rail, with its header pins straddling the rail and about 4 mm of headroom above its components.\n- The IMU board (21 \u00d7 16 \u00d7 3 mm) lies on top of the battery.\n- The battery wire passes over the divider to the board.\n- A USB opening (11 \u00d7 5 mm) is cut in the +x end wall at the ESP32's USB end.\n- Because the battery and board sit side by side, the box is long (120.8 mm along the tube) rather than tall.\n\n**Mounting**\n- The underside has a 32.4 mm cradle, which is 31.8 mm plus 0.3 mm clearance on each side.\n- The build shows a 0.29 mm gap to the tube.\n- Two zip-tie tunnels, 5 \u00d7 3.2 mm, run across the base above the tube. The ties loop round the tube and the box.\n\n**Door**\n- It slides out toward +x in grooves cut into the side walls, and the build shows it moving through 60 mm of travel without hitting anything.\n- It clears the box by 0.2 mm, which is the sliding fit I chose.\n- A tab on the end gives you something to grab.\n- The door sits 1.6 mm below the top surface.\n\n**Assumptions to check**\n- I assumed the ESP32 is a devkit with headers soldered on the underside, and that the LiPo is a typical 603450 cell. I modelled all three parts as ghost shapes of those sizes. If your board or battery differs, edit the params at the top of `design.weave`.\n- The build reports a 0.18 mm settling under load, which is negligible.\n\nThe design is in `design.weave`.",
   "grade": {
    "file": true,
    "notes": [

@@ -53,11 +53,11 @@ fn looks_blocked(title: &str, text: &str) -> bool {
     PATTERNS.iter().any(|p| s.contains(p))
 }
 
-/// Runs in the page. Indexes clickable elements with data-panda-id and returns a
+/// Runs in the page. Indexes clickable elements with data-ploceus-id and returns a
 /// structured digest. Reads visible content only: no form values or cookies.
 const EXTRACT: &str = r#"(() => {
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
-  document.querySelectorAll("[data-panda-id]").forEach((e) => e.removeAttribute("data-panda-id"));
+  document.querySelectorAll("[data-ploceus-id]").forEach((e) => e.removeAttribute("data-ploceus-id"));
   const root = document.querySelector("main") || document.body;
   const shown = (el) => {
     const r = el.getBoundingClientRect();
@@ -130,7 +130,7 @@ const EXTRACT: &str = r#"(() => {
     const typeable = el.matches("input, textarea") && !/^(submit|button|checkbox|radio|file|image|reset)$/i.test(el.type || "");
     if (!label && !typeable) continue;
     const id = clickables.length;
-    el.setAttribute("data-panda-id", String(id));
+    el.setAttribute("data-ploceus-id", String(id));
     clickables.push({ id, tag: el.tagName.toLowerCase(), label: label || "(text field)", typeable });
     if (clickables.length >= 90) break;
   }
@@ -360,7 +360,7 @@ impl AgentBrowser {
 
     fn center(&self, e: &Engine, id: u64) -> Option<(i32, i32)> {
         let code = format!(
-            r#"(() => {{ const el = document.querySelector('[data-panda-id="{id}"]');
+            r#"(() => {{ const el = document.querySelector('[data-ploceus-id="{id}"]');
               if (!el) return null; el.scrollIntoView({{ block: "center", inline: "center" }});
               const r = el.getBoundingClientRect(); return {{ x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }}; }})()"#
         );
@@ -425,7 +425,7 @@ impl AgentBrowser {
                     std::thread::sleep(Duration::from_millis(150));
                     let _ = self.eval(
                         e,
-                        &format!(r#"(() => {{ const el = document.querySelector('[data-panda-id="{id}"]'); if (el) {{ el.focus(); if ("value" in el) el.value = ""; }} }})()"#),
+                        &format!(r#"(() => {{ const el = document.querySelector('[data-ploceus-id="{id}"]'); if (el) {{ el.focus(); if ("value" in el) el.value = ""; }} }})()"#),
                     );
                     type_text(e, text);
                     if submit {
@@ -618,7 +618,7 @@ fn type_text(e: &Engine, text: &str) {
     }
 }
 
-/// Test hook: `panda-build --browse "open example.com ;; read ;; shot /tmp/a.jpg"`.
+/// Test hook: `ploceus-build --browse "open example.com ;; read ;; shot /tmp/a.jpg"`.
 /// Runs the agent's browser tools without the window and prints what the
 /// agent would get back. Steps: `open URL`, `read`, `search WORDS`, `click ID`,
 /// `type ID TEXT` (`type! ID TEXT` submits), `enter`, `scroll [PX]`, `back`,

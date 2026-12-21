@@ -17,10 +17,10 @@
    "Bash": 1
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes",
-   "panda-shell",
-   "panda-outlines"
+   "ploceus-placement",
+   "ploceus-shapes",
+   "ploceus-shell",
+   "ploceus-outlines"
   ],
   "builds": 1,
   "build_errors": [
@@ -28,7 +28,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I built the mug in `design.panda`. The build has 0 errors and 0 warnings, and the single-solid check passes.\n\n- **Mug:** 80 mm diameter and 95 mm tall, standing on z = 0. It is hollowed with 3 mm walls and a 3 mm floor, open at the top.\n- **Handle:** a 12 mm square bar profile with corners rounded to 6 mm, which makes it round. It is revolved 180\u00b0 around a 19 mm centre-line radius. The half circle lies in the x-z plane and bulges towards +x. Its centre is at x = 38.5 mm, z = 50, so both ends sit inside the wall.\n- **Result:** the overall size is 103.5 \u00d7 80 \u00d7 95 mm, and the final volume is 88,281.5 mm\u00b3. I did not render a picture.\n\nThe diameter, height, wall, bar diameter and bend radius are all `param`s, so you can change them.",
+  "reply": "I built the mug in `design.weave`. The build has 0 errors and 0 warnings, and the single-solid check passes.\n\n- **Mug:** 80 mm diameter and 95 mm tall, standing on z = 0. It is hollowed with 3 mm walls and a 3 mm floor, open at the top.\n- **Handle:** a 12 mm square bar profile with corners rounded to 6 mm, which makes it round. It is revolved 180\u00b0 around a 19 mm centre-line radius. The half circle lies in the x-z plane and bulges towards +x. Its centre is at x = 38.5 mm, z = 50, so both ends sit inside the wall.\n- **Result:** the overall size is 103.5 \u00d7 80 \u00d7 95 mm, and the final volume is 88,281.5 mm\u00b3. I did not render a picture.\n\nThe diameter, height, wall, bar diameter and bend radius are all `param`s, so you can change them.",
   "grade": {
    "file": true,
    "errors": 0,

@@ -3,7 +3,7 @@ partial: what failed, and what was built from it, is missing below, so the sizes
 
 problems
 error[E0106] `depth` is not a clause
-  --> design.panda:12:85
+  --> design.weave:12:85
    |  slot   = cut slot(phone_l + 3, phone_t) on body.top at {y: 8} tilt lean toward -y depth: 30
    |                                                                                    ^^^^^
    = fix: sizes go inside the shape's parentheses: `cut box(20, 10, depth: 5) on …`, `hole(d: 3, depth: 6)`

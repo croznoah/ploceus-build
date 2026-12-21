@@ -49,7 +49,7 @@ impl FrameFile {
         self.remove_current();
         std::fs::create_dir_all(&self.dir)?;
         self.generation += 1;
-        let path = self.dir.join(format!("panda-browser-{}-{}.frame", std::process::id(), self.generation));
+        let path = self.dir.join(format!("ploceus-browser-{}-{}.frame", std::process::id(), self.generation));
         let file = OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path)?;
         file.set_len(len as u64)?;
         let map = unsafe { MmapMut::map_mut(&file)? };

@@ -1,0 +1,247 @@
+//! Blend failure families (docs/failure-families.md), from their reproducers and the agent
+//! attempts they came from: each against a closed form, a validity check and its nearby
+//! dimensions, so a family once fixed stays fixed and its true limits stay refused.
+
+use ploceus_eval::{Model, evaluate};
+use std::f64::consts::PI;
+
+fn body<'a>(m: &'a Model, part: &str) -> &'a ploceus_kernel::Body {
+    m.parts.iter().find(|p| p.name == part).expect("part").body.as_ref().expect("body")
+}
+fn volume(m: &Model, part: &str) -> f64 {
+    ploceus_kernel::mass_props(body(m, part)).volume
+}
+fn rendered(m: &Model, src: &str) -> String {
+    m.diags.iter().map(|d| d.render(src, "t.weave")).collect()
+}
+fn close(a: f64, b: f64, rel: f64) {
+    assert!((a - b).abs() <= rel * b.abs().max(1.0), "{a} != {b} (rel {:.1e})", (a - b).abs() / b.abs().max(1.0));
+}
+/// Builds with no errors, every solid valid and its mesh watertight.
+fn clean(src: &str) -> Model {
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert_eq!(m.errors(), 0, "{r}");
+    for p in &m.parts {
+        if let Some(b) = &p.body {
+            assert!(ploceus_kernel::check(b).problems.is_empty(), "{}: {:?}", p.name, ploceus_kernel::check(b).problems);
+            let mesh = ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams::default());
+            assert!(mesh.is_watertight(), "{}: mesh not watertight", p.name);
+        }
+    }
+    m
+}
+/// Refused with `code`, and a fix line offered.
+fn refused(src: &str, code: &str) -> String {
+    let m = evaluate(src);
+    let r = rendered(&m, src);
+    assert!(r.contains(code), "expected {code}:\n{r}");
+    r
+}
+/// A rounded rectangle's area.
+fn rrect(w: f64, d: f64, r: f64) -> f64 {
+    w * d - (4.0 - PI) * r * r
+}
+
+// TOUCH-BLEND: both loops of a rim exactly twice the round wide. The two rounds meet tangent
+// on the rim's middle line and eat its top face: a full round (`fullband`), not zero
+// thickness. Removed per unit length of the middle line: 2 r^2 - pi r^2 / 2 (a chamfer's
+// bevels: s^2), the section symmetric about the middle line, so Pappus on its length.
+
+fn tray(size: f64, wall: f64, blend: &str) -> String {
+    format!("part tray material PETG {{\n  body = rounded_box(10, 10, h: 3, r: 4)\n  walls = shell body.top {wall}\n  rim = {blend} body.top.edges {size}\n}}\n")
+}
+/// The shelled 10 x 10 x 3 r4 tray with a 2 mm wall, and its rim's middle line.
+fn tray_shelled() -> f64 {
+    3.0 * rrect(10.0, 10.0, 4.0) - 1.0 * rrect(6.0, 6.0, 2.0)
+}
+fn tray_middle() -> f64 {
+    4.0 * 2.0 + 2.0 * PI * 3.0
+}
+
+#[test]
+fn tray_rim_twice_the_round_wide_is_a_full_round() {
+    // docs/failure-families/blends-meet-tray-rim.weave
+    let src = tray(1.0, 2.0, "fillet");
+    let m = clean(&src);
+    close(volume(&m, "tray"), tray_shelled() - (2.0 - PI / 2.0) * tray_middle(), 1e-9);
+    // The rim's top face is gone: only the rounds, the walls and the floor.
+    assert!(!body(&m, "tray").faces.iter().any(|f| f.tag.feature == "body" && f.tag.role == "top"), "the top face survives");
+}
+
+#[test]
+fn tray_rim_chamfered_to_a_ridge() {
+    let m = clean(&tray(1.0, 2.0, "chamfer"));
+    close(volume(&m, "tray"), tray_shelled() - 1.0 * tray_middle(), 1e-9);
+}
+
+#[test]
+fn tray_rim_near_the_full_round() {
+    // Just under: the ordinary blend, a strip left between the rounds, a little more kept.
+    let m = clean(&tray(0.99, 2.0, "fillet"));
+    let full = tray_shelled() - (2.0 - PI / 2.0) * tray_middle();
+    let v = volume(&m, "tray");
+    assert!(v > full && v < tray_shelled(), "{v} not between {full} and {}", tray_shelled());
+    // Just over: the inside wall is 1 mm deep, the round does not fit.
+    refused(&tray(1.01, 2.0, "fillet"), "E0520");
+    // A thicker wall whose inside is shallower than the round: still refused.
+    refused(&tray(1.25, 2.5, "fillet"), "E0520");
+    // A smaller round: the control, two rounds and a strip between them.
+    let m = clean(&tray(0.5, 2.0, "fillet"));
+    close(volume(&m, "tray"), tray_shelled() - (0.25 - PI * 0.25 / 4.0) * ((4.0 * 2.0 + 2.0 * PI * 3.75) + (4.0 * 2.0 + 2.0 * PI * 2.25)), 1e-9);
+}
+
+#[test]
+fn cup_rim_full_round_is_a_half_torus() {
+    // A round cup: whole circles, the tool revolved a full turn. Its middle circle is 14.
+    let shelled = PI * 15.0f64.powi(2) * 20.0 - PI * 13.0f64.powi(2) * 18.0;
+    let src = "part cup material PETG {\n  body = cylinder(d: 30, h: 20)\n  walls = shell body.top 2\n  rim = fillet body.top.edges 1\n}\n";
+    close(volume(&clean(src), "cup"), shelled - 2.0 * PI * 14.0 * (2.0 - PI / 2.0), 1e-9);
+    let src = "part cup material PETG {\n  body = cylinder(d: 30, h: 20)\n  walls = shell body.top 2\n  rim = chamfer body.top.edges 1\n}\n";
+    close(volume(&clean(src), "cup"), shelled - 2.0 * PI * 14.0, 1e-9);
+}
+
+#[test]
+fn ring_rounded_top_and_bottom_fits_only_where_the_wall_is_twice_the_round_high() {
+    // A ring 2 mm wide (d 40 less a d 36 bore), both its end faces bands. Each band's round
+    // takes 1 mm of the walls' height. 2 mm high: the two half rounds meet tangent, the section
+    // is a whole circle (a torus, 2 pi 19 x pi). 1.8 mm high they would cross each other in a
+    // crease touching neither wall: refused, as before the full band (it built a lens-shaped
+    // ring that was no fillet). 3 mm: a strip of wall between the rounds.
+    let ring = |h: f64, blend: &str| format!("part ring material PETG {{\n  body = cylinder(d: 40, h: {h})\n  hole = cut hole(d: 36) on body.top through\n  rim = {blend} [body.top.edges, body.bottom.edges] 1\n}}\n");
+    close(volume(&clean(&ring(2.0, "fillet")), "ring"), 2.0 * PI * 19.0 * PI, 1e-9);
+    let removed = 2.0 * 2.0 * PI * 19.0 * (2.0 - PI / 2.0);
+    close(volume(&clean(&ring(3.0, "fillet")), "ring"), PI * (400.0 - 324.0) * 3.0 - removed, 1e-9);
+    for h in [1.8, 1.99] {
+        refused(&ring(h, "fillet"), "E0520");
+        refused(&ring(h, "chamfer"), "E0520");
+    }
+    // The top alone on the 1.8 mm ring: one half round, the wall below it.
+    let src = ring(1.8, "fillet").replace("[body.top.edges, body.bottom.edges]", "body.top.edges");
+    close(volume(&clean(&src), "ring"), PI * 76.0 * 1.8 - removed / 2.0, 1e-9);
+}
+
+#[test]
+fn tray_rim_full_round_turned_and_built_on() {
+    // Turned on its side: the same volume.
+    let src = "part tray material PETG {\n  body = rounded_box(10, 10, h: 3, r: 4) along +x\n  walls = shell body.top 2\n  rim = fillet body.top.edges 1\n}\n";
+    close(volume(&clean(src), "tray"), tray_shelled() - (2.0 - PI / 2.0) * tray_middle(), 1e-9);
+    // Later features take the rounded rim: a hole through its wall, the bottom rounded.
+    let src = "part tray material PETG {\n  body = rounded_box(30, 20, h: 10, r: 4)\n  walls = shell body.top 2\n  rim = fillet body.top.edges 1\n  slot = cut hole(d: 3) on body.side(-y) at {z: 7} through\n  soft = fillet body.bottom.edges 1\n}\n";
+    clean(src);
+}
+
+#[test]
+fn agent_desk_tray_and_soap_dish_rims_build() {
+    // corpus/attempts/026877f2bf1b866b: dividers added after the rim.
+    let src = "param length = 200\nparam width = 120\nparam height = 40\nparam wall = 2\nparam corner = 8\n\
+               let div_x = (length - 4*wall) / 6 + wall / 2\n\
+               part tray material PETG {\n  body = rounded_box(length, width, h: height, r: corner)\n  walls = shell body.top wall\n  rim = fillet body.top.edges 1\n  \
+               divider = add box(wall, width - wall, h: height - wall) on walls.floor at [{x: -div_x}, {x: div_x}]\n}\n";
+    clean(src);
+    // corpus/attempts/91bfe4e0a7ffd987: a pocket's 3 mm rim rounded by 1.5.
+    let src = "part dish material PETG {\n  body = rounded_box(105, 75, h: 20, r: 10) at {x: 0, y: 0, z: 5}\n  cavity = cut pocket(inset: 3, depth: 17, r: 7) on body.top\n  \
+               drain = cut slot(70, 6, 5) on cavity.floor at [{y: -22}, {y: -11}, {y: 0}, {y: 11}, {y: 22}] through\n  \
+               feet = add cylinder(d: 12, h: 5) on body.bottom at corners(105 - 36, 75 - 36)\n  rim = fillet body.top.edges 1.5\n}\n";
+    clean(src);
+}
+
+// TERMINATE: a blend along an outline that turns sharp corners between curved walls (a knob's
+// grooves, a handle's rounded corners against a mug), or that ends where its side face meets
+// a curved wall in a crease. Removed by a round of radius r along convex edges of total length
+// L: at most (1 - pi/4) r^2 L (the mitres at the outline's outside corners take less, not
+// more), and here at least 90% of it (the corners are a small part of the outline).
+
+/// Total length of the edges lying in the plane z = `z` (the outline of a flat top or bottom).
+fn outline_at(b: &ploceus_kernel::Body, z: f64) -> f64 {
+    b.edges
+        .iter()
+        .filter(|e| [0.0, 0.25, 0.5, 0.75, 1.0].iter().all(|&k| (e.curve.eval(e.t0 + (e.t1 - e.t0) * k).z - z).abs() < 1e-7))
+        .map(|e| e.curve.length(e.t0, e.t1))
+        .sum()
+}
+fn knob(r: f64, extra: &str) -> String {
+    format!(
+        "part knob material PETG {{\n  body = cylinder(d: 35, h: 18){extra}\n  grip = cut cylinder(d: 3, h: 18) on body.top at circle(14, d: 36) through\n  \
+         bore = cut hole(d: 6.1, depth: 14) on body.bottom\n  top_r = fillet body.top.edges {r}\n}}\n"
+    )
+}
+fn knob_bare() -> Model {
+    let src = "part knob material PETG {\n  body = cylinder(d: 35, h: 18)\n  grip = cut cylinder(d: 3, h: 18) on body.top at circle(14, d: 36) through\n  \
+               bore = cut hole(d: 6.1, depth: 14) on body.bottom\n}\n";
+    clean(src)
+}
+
+#[test]
+fn knob_grooves_top_round_ends_each_groove_in_a_mitre() {
+    // corpus/attempts/95dba29b5f2416e6: the top outline alternates the disc's arcs and the
+    // grooves' (each groove's arc split where the cut met its cylinder's seam).
+    let bare = knob_bare();
+    let (v0, l) = (volume(&bare, "knob"), outline_at(body(&bare, "knob"), 18.0));
+    for r in [0.5, 1.0, 1.5] {
+        let m = clean(&knob(r, ""));
+        let removed = v0 - volume(&m, "knob");
+        let full = (1.0 - PI / 4.0) * r * r * l;
+        assert!(removed <= full && removed >= 0.9 * full, "r {r}: removed {removed}, the outline's round {full}");
+    }
+}
+
+#[test]
+fn knob_grooves_round_turned_and_built_on() {
+    let flat = volume(&clean(&knob(1.5, "")), "knob");
+    // Turned to lie along x: the same volume.
+    let turned = volume(&clean(&knob(1.5, " along +x")), "knob");
+    close(turned, flat, 1e-7);
+    // A later feature cut through the rounded top, and the bottom chamfered.
+    let src = knob(1.5, "").replace("}\n", "  mark = cut slot(10, 2.5, depth: 1) on body.top at {y: 10} spin 90\n  base = chamfer edges(body.bottom, body) 0.5\n}\n");
+    clean(&src);
+}
+
+#[test]
+fn knob_flutes_chamfer_ends_on_each_flute() {
+    // corpus/attempts/0728b0b72ca63369: the bottom's arcs between flutes chamfered; each
+    // chamfer ends where its cone meets the flute's cylinder (the crease between the disc's
+    // side and the flute), cut by that cylinder (`blend_end`).
+    let src = "param knob_d = 35\nparam knob_h = 20\nparam shaft_d = 6\nparam shaft_flat = 4.6\nparam engage = 12\nparam flutes = 24\nparam flute_d = 3\n\
+               part knob material PETG {\n  body = cylinder(d: knob_d, h: knob_h)\n  top_r = fillet body.top.edges 2\n  \
+               bore = cut hole(d: shaft_d + 0.2, flat: shaft_flat + 0.2, depth: engage) on body.bottom\n  \
+               ridges = cut hole(d: flute_d) on body.bottom at circle(flutes, d: knob_d - 0.6) through\n  \
+               pointer = cut slot(10, 2.5, depth: 1) on body.top at {y: 10} spin 90\n  base_c = chamfer edges(body.bottom, body) CH\n}\n";
+    let bare = clean(&src.replace("\n  base_c = chamfer edges(body.bottom, body) CH", ""));
+    let v0 = volume(&bare, "knob");
+    let arcs: f64 = body(&bare, "knob")
+        .edges
+        .iter()
+        .filter(|e| matches!(e.curve, ploceus_geom::Curve::Circle { radius, .. } if (radius - 17.5).abs() < 1e-9) && e.curve.eval(e.t0).z.abs() < 1e-9)
+        .map(|e| e.curve.length(e.t0, e.t1))
+        .sum();
+    for s in [0.4, 0.6, 0.8] {
+        let m = clean(&src.replace("CH", &s.to_string()));
+        let removed = v0 - volume(&m, "knob");
+        // The bevel along the disc's arcs between the flutes, less a little where it ends on them.
+        let rim = s * s / 2.0 * arcs;
+        assert!(removed > 0.9 * rim && removed < rim, "s {s}: removed {removed} of at most {rim}");
+    }
+}
+
+#[test]
+fn ledge_and_handle_rounds_end_on_the_body() {
+    // docs/failure-families/blend-terminate-organizer-ledge.weave: a rounded ledge's top
+    // round ends where its corner meets the body's rounded corner in a crease.
+    let src = "part organizer material PLA {\n  body = rounded_box(180, 60, h: 2, r: 1)\n  ledge = add rounded_box(180, 30, 1, r: 4) at {y: -(46 + 2*5)/2 - 14}\n  ledge_t = fillet edges(ledge.top, ledge) 1\n}\n";
+    let m = clean(src);
+    let v0 = volume(&clean(&src.replace("\n  ledge_t = fillet edges(ledge.top, ledge) 1", "")), "organizer");
+    let removed = v0 - volume(&m, "organizer");
+    // The ledge's exposed top outline: 172 mm along the front, two quarter circles of r4 and
+    // the two sides back to the body (23 mm each, less what the body's corner takes).
+    let most = (1.0 - PI / 4.0) * (172.0 + PI * 4.0 + 2.0 * 23.0);
+    assert!(removed > 0.95 * most && removed <= most, "removed {removed} of at most {most}");
+    // corpus/attempts/1c633a16fccdea11: a D handle's faces rounded where they run into the mug.
+    let src = "param mug_d = 82\nparam mug_h = 95\nparam wall = 3.5\nparam foot_r = 6\nparam grip_w = 12\nparam bar = 8\n\
+               let r = mug_d / 2\nlet hx0 = r - 3\nlet hx1 = r + 31\nlet hz = mug_h / 2 + 2\nlet hh = 70\n\
+               part mug material ceramic {\n  body = cylinder(d: mug_d, h: mug_h)\n  foot = fillet body.bottom.edges foot_r\n  cup = shell body.top wall\n  \
+               handle = add rounded_box(hx1 - hx0, hh, h: grip_w, r: 12) at {x: (hx0 + hx1)/2, y: -grip_w/2, z: hz} along +y\n  \
+               window = cut rounded_box(hx1 - bar - (r + 4), hh - 2*bar, h: grip_w + 2, r: 8) at {x: (r + 4 + hx1 - bar)/2, y: -grip_w/2 - 1, z: hz} along +y\n  \
+               grip = fillet edges([handle.top, handle.bottom], [handle, window]) 3\n}\n";
+    clean(src);
+}

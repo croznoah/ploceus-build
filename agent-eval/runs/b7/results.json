@@ -18,8 +18,8 @@
    "Read": 1
   },
   "skills": [
-   "panda-outlines",
-   "panda-placement"
+   "ploceus-outlines",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -29,7 +29,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I've built the phone stand and saved it as `design.panda`. It builds with 0 errors and 0 warnings and is a single solid. I checked the profile in a side render but did not model a phone against it, so the fit is by calculation. I also didn't render the cable notch, which sits mid-width and doesn't show in the side view.\n\n- **Size:** 120 mm wide, 85 mm deep and 91 mm tall. The width is an adjustable parameter (100\u2013160 mm).\n- **Angle:** the back rest leans back about 65\u00b0 from horizontal, a comfortable viewing angle for a desk.\n- **Phone slot:** 14 mm wide, for a phone of roughly 160 \u00d7 78 mm with a case up to about 12 mm thick. The phone sits in landscape on the floor of the slot, held by a 20 mm front lip.\n- **Cable notch:** a 24 mm wide notch in the middle of the front lip lets a charging cable reach the phone's bottom edge.\n- **Stability:** the base reaches 30 mm in front of the lip and 55 mm behind the foot of the back rest, so a phone's weight won't tip it.\n- **Material:** modelled in PETG as a solid wedge. It's heavy, so you may want to hollow the back rest before printing. I haven't done that.",
+  "reply": "I've built the phone stand and saved it as `design.weave`. It builds with 0 errors and 0 warnings and is a single solid. I checked the profile in a side render but did not model a phone against it, so the fit is by calculation. I also didn't render the cable notch, which sits mid-width and doesn't show in the side view.\n\n- **Size:** 120 mm wide, 85 mm deep and 91 mm tall. The width is an adjustable parameter (100\u2013160 mm).\n- **Angle:** the back rest leans back about 65\u00b0 from horizontal, a comfortable viewing angle for a desk.\n- **Phone slot:** 14 mm wide, for a phone of roughly 160 \u00d7 78 mm with a case up to about 12 mm thick. The phone sits in landscape on the floor of the slot, held by a 20 mm front lip.\n- **Cable notch:** a 24 mm wide notch in the middle of the front lip lets a charging cable reach the phone's bottom edge.\n- **Stability:** the base reaches 30 mm in front of the lip and 55 mm behind the foot of the back rest, so a phone's weight won't tip it.\n- **Material:** modelled in PETG as a solid wedge. It's heavy, so you may want to hollow the back rest before printing. I haven't done that.",
   "grade": {
    "file": true,
    "notes": [],
@@ -95,8 +95,8 @@
    "Read": 1
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 3,
   "build_errors": [
@@ -108,7 +108,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the bottom half of a Pi 4 case in `design.panda`. It builds with 0 errors and 0 warnings, and the render shows the openings where the ports are. I did not run `panda probe` or a section view.\n\n**Dimensions**\n- **Case:** 91 \u00d7 62 \u00d7 14 mm, PETG, 2 mm walls and floor, 3 mm corner radius.\n- **Board fit:** the cavity leaves about 1 mm clearance around the board, which is modelled as a reference part (85 \u00d7 56 \u00d7 1.6 mm).\n- **Standoffs:** four 6 mm diameter posts, 4 mm tall, at the datasheet hole positions (3.5 mm from the edges, 58 \u00d7 49 mm spacing). Each has a 2.05 mm M2.5 tap pilot, 5 mm deep, which stops 1 mm above the underside. The board rests on them with no overlap.\n- **Port openings:**\n  - **+x end:** Ethernet and two USB-A.\n  - **\u2212y side:** USB-C, two micro-HDMI and audio.\n  - Each opening starts at the board's underside (z = 6) and runs up through the wall top, so the lid half closes them from above. I chose that because the USB and Ethernet connectors are taller than the 14 mm wall.\n\n**Not included:** the lid, and openings for the microSD slot, the GPIO header and the CSI/DSI ribbon sockets. The microSD slot is on the underside of the board's short edge, which is the end opposite the Ethernet and USB ports. There is no cut in the floor for it.\n\n**Parameters:** `wall`, `stand` and `floor_t` can be adjusted.",
+  "reply": "I built the bottom half of a Pi 4 case in `design.weave`. It builds with 0 errors and 0 warnings, and the render shows the openings where the ports are. I did not run `ploceus probe` or a section view.\n\n**Dimensions**\n- **Case:** 91 \u00d7 62 \u00d7 14 mm, PETG, 2 mm walls and floor, 3 mm corner radius.\n- **Board fit:** the cavity leaves about 1 mm clearance around the board, which is modelled as a reference part (85 \u00d7 56 \u00d7 1.6 mm).\n- **Standoffs:** four 6 mm diameter posts, 4 mm tall, at the datasheet hole positions (3.5 mm from the edges, 58 \u00d7 49 mm spacing). Each has a 2.05 mm M2.5 tap pilot, 5 mm deep, which stops 1 mm above the underside. The board rests on them with no overlap.\n- **Port openings:**\n  - **+x end:** Ethernet and two USB-A.\n  - **\u2212y side:** USB-C, two micro-HDMI and audio.\n  - Each opening starts at the board's underside (z = 6) and runs up through the wall top, so the lid half closes them from above. I chose that because the USB and Ethernet connectors are taller than the 14 mm wall.\n\n**Not included:** the lid, and openings for the microSD slot, the GPIO header and the CSI/DSI ribbon sockets. The microSD slot is on the underside of the board's short edge, which is the end opposite the Ethernet and USB ports. There is no cut in the floor for it.\n\n**Parameters:** `wall`, `stand` and `floor_t` can be adjusted.",
   "grade": {
    "file": true,
    "notes": [
@@ -178,8 +178,8 @@
    "Read": 1
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -189,7 +189,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the clip in `design.panda`. It builds with 0 errors and 0 warnings, and the single-solid check passes. I haven't test-printed it or tried real cables in it.\n\n- **Body:** one block 50 \u00d7 24 \u00d7 12 mm with 2 mm rounded corners. The flat top (50 \u00d7 24 mm) is where the tape goes against the desk underside.\n- **Cable channels:** three channels run along y, spaced 14 mm apart. Each is 5.2 mm in diameter, which suits a USB cable of about 4 mm with a little clearance. I assumed that cable size; if yours are thicker, change `cable_d`.\n- **Snap-in mouths:** each channel opens to the bottom through a 3.8 mm mouth, narrower than the channel. The cable presses in from below and the narrower mouth keeps it from falling out.\n- **Walls:** 3.4 mm of material sits above each channel and about 8.8 mm between channels, well over the 1.6 mm minimum.\n- **Fit check:** the front view shows the three keyhole profiles clearly.\n- **Adjustable values:** the pitch, channel diameter and mouth width are `param`s, so you can change them.\n\nIf you want the cables held more firmly, narrow `mouth` to about 3.4 mm. If you want them to pop in more easily, widen it.",
+  "reply": "I built the clip in `design.weave`. It builds with 0 errors and 0 warnings, and the single-solid check passes. I haven't test-printed it or tried real cables in it.\n\n- **Body:** one block 50 \u00d7 24 \u00d7 12 mm with 2 mm rounded corners. The flat top (50 \u00d7 24 mm) is where the tape goes against the desk underside.\n- **Cable channels:** three channels run along y, spaced 14 mm apart. Each is 5.2 mm in diameter, which suits a USB cable of about 4 mm with a little clearance. I assumed that cable size; if yours are thicker, change `cable_d`.\n- **Snap-in mouths:** each channel opens to the bottom through a 3.8 mm mouth, narrower than the channel. The cable presses in from below and the narrower mouth keeps it from falling out.\n- **Walls:** 3.4 mm of material sits above each channel and about 8.8 mm between channels, well over the 1.6 mm minimum.\n- **Fit check:** the front view shows the three keyhole profiles clearly.\n- **Adjustable values:** the pitch, channel diameter and mouth width are `param`s, so you can change them.\n\nIf you want the cables held more firmly, narrow `mouth` to about 3.4 mm. If you want them to pop in more easily, widen it.",
   "grade": {
    "file": true,
    "notes": [],
@@ -255,9 +255,9 @@
    "Edit": 8
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement",
-   "panda-edges"
+   "ploceus-shapes",
+   "ploceus-placement",
+   "ploceus-edges"
   ],
   "builds": 8,
   "build_errors": [

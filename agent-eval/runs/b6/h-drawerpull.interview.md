@@ -12,7 +12,7 @@ A reviewer passed the design.
 
 2. **Did I see them?**
    - **Section render:** it shows odd chevron lines inside the red cut where each post meets the bar. I looked at it, took them for internal seams from joining two cylinders, and moved on without checking. I didn't probe them or confirm the joint is truly solid. A probe at that joint, or a note in the digest saying the two features fused, would have settled it.
-   - **Views and probe:** I looked at one section view only. I didn't look at the iso or top views, and I didn't use `panda probe` to test the finger gap.
+   - **Views and probe:** I looked at one section view only. I didn't look at the iso or top views, and I didn't use `ploceus probe` to test the finger gap.
 
 3. **Confusing or missing.**
    - **No screw note:** the digest gave no "first bite" note for the screws. The clearance holes live in the reference part and the tap holes in the pull, so the tool never linked them. Nothing told me it had skipped that check. The checked line said only "Not checked: … whether it does its job".

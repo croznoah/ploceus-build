@@ -1,0 +1,694 @@
+//! Heat, airflow, water, thermal expansion, dynamics and mechanisms: the ploceus-sim libraries
+//! wired into the language and the digest.
+//!
+//! ```text
+//! heat 2 W in board                 // a heat source spread through a part
+//! heat 0.5 W on board.chip.top      // ... or near some faces, or `at {x, y, z}`
+//! heat 60 degC on stand.base.bottom // faces held at a temperature (a heated bed, a hot mug)
+//! ambient 35 degC                   // the room; or a preset: `ambient car`
+//! fan 40 mm on box.grille           // a fan in an opening (blows in; `toward +x` to set)
+//! loadcase summer { ambient car }   // per load case, like the loads
+//!
+//! check temperature(box) <= box.material.softening - 10
+//! check keeps_shape(holder, in: car)        // glass transition / heat deflection
+//! check air_rise(box) <= 10 K               // airflow network through the vents
+//! check drain_time(dish) <= 30 s            // water: basins, drains, where it pools
+//! check thermal_fit(axle, wheel, -20 degC..60 degC)
+//! check stays_upright(lamp, push: 5 N)      // dynamics
+//! check drive_torque(crank, case: lift) <= 0.5 N*m
+//! ```
+//!
+//! Tiers (the agreed design): reduced models run on every build in milliseconds (centre of
+//! mass, balance, tip and slide forces, heat-deflection margins, the airflow network); the
+//! voxel heat solve runs when the design has `heat` lines, cached by the geometry and lines it
+//! reads, inside its budget; dynamics and mechanism sweeps run when a check asks for them, or
+//! when the reduced answer is within 30% of the limit. Every result says which tier answered,
+//! what it assumed and what it skipped. `check` lines that need a simulation are deferred by
+//! the evaluator (`defer`) and answered here, after every part, load and joint is read.
+
+mod air;
+mod dynamic;
+mod expand;
+mod heat;
+mod mass;
+mod mech;
+mod poses;
+mod water;
+mod wear;
+
+use crate::value::{FaceSel, PartRef, Value};
+use crate::{CheckReport, Ev, Fail, Model};
+use ploceus_geom::{Vec3, v3};
+use ploceus_kernel::{Mesh, MeshParams};
+use ploceus_lang::ast::{Arg, BinOp, Expr, ExprKind, File, Item};
+use ploceus_lang::units::{Dim, trim};
+use ploceus_lang::{Diag, Span};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+/// Load-line kinds read here instead of by `loads`.
+pub(crate) const LINES: &[&str] = &["heat", "ambient", "fan"];
+
+pub(crate) fn is_sim_line(kind: &str) -> bool {
+    LINES.contains(&kind)
+}
+
+/// The simulated checks and measures, with their stable codes.
+const CHECKS: &[(&str, &str)] = &[
+    ("temperature", "C0400"),
+    ("keeps_shape", "C0401"),
+    ("air_rise", "C0402"),
+    ("airflow", "C0403"),
+    ("drain_time", "C0404"),
+    ("water_left", "C0405"),
+    ("thermal_fit", "C0406"),
+    ("stays_upright", "C0410"),
+    ("stays_put", "C0411"),
+    ("survives_drop", "C0412"),
+    ("drive_torque", "C0420"),
+    ("cycle", "C0421"),
+    ("holds_at", "C0422"),
+    ("drive_time", "C0423"),
+    ("wear", "C0425"),
+];
+
+/// The code of a simulated check (`finding::check_code` falls back to this).
+pub(crate) fn check_code(name: &str) -> Option<&'static str> {
+    CHECKS.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
+}
+
+/// The detail a deferred check carries until `run` answers it.
+const DEFERRED: &str = "(simulated after the build)";
+
+/// The call a check makes: `name(args)`, alone or compared with a value.
+fn call_of(e: &Expr) -> Option<(&str, &[Arg], Option<(BinOp, &Expr)>)> {
+    let (call, cmp) = match &e.kind {
+        ExprKind::Binary { op, lhs, rhs } => (lhs.as_ref(), Some((*op, rhs.as_ref()))),
+        _ => (e, None),
+    };
+    match &call.kind {
+        ExprKind::Call { callee, args } => match &callee.kind {
+            ExprKind::Name(n) => Some((n.as_str(), args.as_slice(), cmp)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn named<'a>(args: &'a [Arg], name: &str) -> Option<&'a Expr> {
+    args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == name)).map(|a| &a.value)
+}
+
+fn positional(args: &[Arg]) -> Vec<&Expr> {
+    args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect()
+}
+
+/// A `check` this module answers: a simulated measure, or `tip_angle`/`water_held` in a pose
+/// or under a load case.
+pub(crate) fn defer(text: &str, e: &Expr) -> Option<CheckReport> {
+    let (name, args, _) = call_of(e)?;
+    let ours = check_code(name).is_some()
+        || (matches!(name, "tip_angle" | "water_held") && (named(args, "pose").is_some() || named(args, "case").is_some()))
+        || (poses::POSED.contains(&name) && named(args, "pose").is_some());
+    // A named argument the measure does not take is an error, not deferred.
+    if ours && (matches!(name, "tip_angle" | "water_held") || poses::POSED.contains(&name)) && let Err(why) = crate::checks::check_measure_args(name, args) {
+        return Some(CheckReport { text: text.to_string(), pass: None, detail: why, look: None });
+    }
+    ours.then(|| CheckReport { text: text.to_string(), pass: None, detail: DEFERRED.into(), look: None })
+}
+
+/// What a simulated check found: a measure (value, its kind, how it was found) or a verdict.
+pub(crate) enum Answer {
+    Measure(f64, Dim, String),
+    Verdict(bool, String),
+}
+
+type Res<T> = Result<T, String>;
+
+/// A heat source, a held temperature, the room, a fan: the thermal and airflow lines of one case.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Climate {
+    /// Room temperature (°C) and what it is (`35 °C`, `inside a parked car in summer`).
+    pub ambient: Option<(f64, String)>,
+    pub sources: Vec<Source>,
+    pub held: Vec<Held>,
+    pub fans: Vec<FanLine>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Source {
+    pub part: usize,
+    pub watts: f64,
+    pub region: ploceus_sim::thermal::Region,
+    pub text: String,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Held {
+    pub region: ploceus_sim::thermal::Region,
+    pub temp_c: f64,
+    pub text: String,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct FanLine {
+    pub size_mm: f64,
+    /// Middle of the faces it is on.
+    pub at: Vec3,
+    /// Blows into the part (against the faces' outward normal).
+    pub blows_in: bool,
+    /// The box of the faces it is on, and their mean outward normal (zero for a hole's wall).
+    pub lo: Vec3,
+    pub hi: Vec3,
+    pub normal: Vec3,
+    pub text: String,
+}
+
+impl Climate {
+    pub fn ambient_c(&self) -> f64 {
+        self.ambient.as_ref().map_or(25.0, |a| a.0)
+    }
+    pub fn is_empty(&self) -> bool {
+        self.ambient.is_none() && self.sources.is_empty() && self.held.is_empty() && self.fans.is_empty()
+    }
+}
+
+/// Everything the simulations read, shared by the checks and notes of one build.
+pub(crate) struct Cx<'a> {
+    pub ev: &'a Ev,
+    pub model: &'a Model,
+    /// Thermal lines by case: `main` (the lines outside any `loadcase`), then each case.
+    pub climates: Vec<(String, Climate)>,
+    meshes: RefCell<HashMap<usize, std::rc::Rc<Mesh>>>,
+    pub heat_runs: RefCell<HashMap<String, std::rc::Rc<Res<heat::HeatRun>>>>,
+    pub air_runs: RefCell<HashMap<String, std::rc::Rc<Res<air::AirRun>>>>,
+    pub diags: RefCell<Vec<Diag>>,
+}
+
+impl<'a> Cx<'a> {
+    /// A part's mesh in place (made once per build).
+    pub fn mesh(&self, i: usize) -> Option<std::rc::Rc<Mesh>> {
+        if let Some(m) = self.meshes.borrow().get(&i) {
+            return Some(m.clone());
+        }
+        let b = self.ev.parts.get(i)?.body.as_ref()?;
+        let m = std::rc::Rc::new(ploceus_kernel::tessellate(b, &MeshParams { chord_tol: 0.05, max_angle: 0.3 }));
+        self.meshes.borrow_mut().insert(i, m.clone());
+        Some(m)
+    }
+
+    pub fn part(&self, name: &str) -> Res<usize> {
+        let i = *self.ev.part_index.get(name).ok_or_else(|| {
+            let s = ploceus_lang::diag::suggest(name, self.ev.part_index.keys().map(String::as_str));
+            format!("no part `{name}`{}", s.map(|s| format!(": did you mean `{s}`?")).unwrap_or_default())
+        })?;
+        if self.ev.parts.get(i).and_then(|p| p.body.as_ref()).is_none() {
+            return Err(format!("`{name}` did not build"));
+        }
+        Ok(i)
+    }
+
+    /// The part an argument names (`box`, or `box.feature` taken as its part).
+    pub fn part_arg(&self, e: &Expr) -> Res<usize> {
+        match &e.kind {
+            ExprKind::Name(n) => self.part(n),
+            ExprKind::Field { base, .. } => self.part_arg(base),
+            _ => Err(format!("give a part by name, got `{}`", crate::expr::render(e))),
+        }
+    }
+
+    pub fn eval(&self, e: &Expr) -> Res<Value> {
+        self.ev.eval(e, None, true).map_err(|f| match f {
+            Fail::D(d) => match d.fix {
+                Some(fx) if fx.starts_with("did you mean") => format!("{}: {fx}", d.message),
+                _ => d.message,
+            },
+            Fail::Cascade(f) => format!("depends on `{f}`, which failed"),
+        })
+    }
+
+    /// A number of the given kind: `5 N`, or a bare number read in the digest's unit.
+    pub fn num(&self, e: &Expr, dim: Dim, what: &str) -> Res<f64> {
+        match self.eval(e)? {
+            Value::Num(x, None) => Ok(ploceus_lang::units::bare(x, dim)),
+            Value::Num(x, Some(d)) if d.is_none() => Ok(ploceus_lang::units::bare(x, dim)),
+            Value::Num(x, Some(d)) if d == dim => Ok(x),
+            // A weight where a force is wanted.
+            Value::Num(x, Some(d)) if dim == Dim::FORCE && d == Dim::MASS => Ok(x * ploceus_lang::units::G_MM),
+            other => Err(format!("`{what}` takes {dim}, got {}", other.describe())),
+        }
+    }
+
+    /// Mass (g) of a part, its material's name and whether that was assumed.
+    pub fn mass_g(&self, i: usize) -> Res<(f64, String)> {
+        let p = &self.ev.parts[i];
+        crate::material::mass_of(p).map(|(m, n)| (m, n.to_string())).ok_or_else(|| format!("`{}` is made of `{}`, whose density Ploceus does not know", p.name, p.material.clone().unwrap_or_default()))
+    }
+
+    /// Faces or a point an expression names, as a region of a part: (part, triangles of the
+    /// faces or none, a point on it).
+    pub fn spot(&self, e: &Expr) -> Res<Spot> {
+        let what = crate::expr::render(e);
+        match self.eval(e)? {
+            Value::Faces(PartRef::Other(i), feat, roles) => self.faces(i, &feat, Some(roles), &what),
+            Value::Feature(PartRef::Other(i), feat) => self.faces(i, &feat, None, &what),
+            Value::Part(i) => {
+                let m = self.mesh(i).ok_or_else(|| format!("`{what}` did not build"))?;
+                Ok(Spot::from_tris(i, m.triangles.iter().map(|t| t.map(|k| m.positions[k as usize])).collect()))
+            }
+            Value::Point(p) => self.point(p, &what),
+            Value::Record(fs) => {
+                let g = |n: &str| fs.iter().find(|(k, _)| k == n).and_then(|(_, v)| if let Value::Num(x, _) = v { Some(*x) } else { None });
+                match (g("x"), g("y"), g("z")) {
+                    (Some(x), Some(y), Some(z)) => self.point(v3(x, y, z), &what),
+                    _ => Err("a point needs all of x, y and z: `{x: 0, y: 0, z: 40}`".into()),
+                }
+            }
+            other => Err(format!("name faces (`board.chip.top`) or a point `{{x: 0, y: 0, z: 40}}`, got {}", other.describe())),
+        }
+    }
+
+    fn faces(&self, i: usize, feat: &str, roles: Option<Vec<String>>, what: &str) -> Res<Spot> {
+        let p = &self.ev.parts[i];
+        let b = p.body.as_ref().ok_or_else(|| format!("`{}` did not build", p.name))?;
+        let sel = FaceSel::of(feat, roles);
+        let picked: Vec<bool> = b.faces.iter().map(|f| sel.has(&f.tag)).collect();
+        if !picked.iter().any(|x| *x) {
+            let mut present: Vec<String> = b.faces.iter().filter(|f| f.tag.feature == sel.feature).map(|f| format!("{}.{}.{}", p.name, f.tag.feature, f.tag.role)).collect();
+            present.sort();
+            present.dedup();
+            return Err(format!("`{what}` names no face of the finished `{}`{}", p.name, if present.is_empty() { String::new() } else { format!(" (its faces from `{}`: {})", sel.feature, present.join(", ")) }));
+        }
+        let m = self.mesh(i).ok_or_else(|| format!("`{}` did not build", p.name))?;
+        let tris: Vec<[Vec3; 3]> = m.triangles.iter().zip(&m.tri_face).filter(|(_, f)| picked[f.ix()]).map(|(t, _)| t.map(|k| m.positions[k as usize])).collect();
+        Ok(Spot::from_tris(i, tris))
+    }
+
+    fn point(&self, q: Vec3, what: &str) -> Res<Spot> {
+        let mut best: Option<(f64, usize)> = None;
+        for i in 0..self.ev.parts.len() {
+            let Some(b) = self.ev.parts[i].body.as_ref() else { continue };
+            let d = if crate::inside_body(b, q) {
+                0.0
+            } else {
+                let Some(m) = self.mesh(i) else { continue };
+                m.triangles.iter().map(|t| closest(q, t.map(|k| m.positions[k as usize])).distance(q)).fold(f64::INFINITY, f64::min)
+            };
+            if best.is_none_or(|x| d < x.0) {
+                best = Some((d, i));
+            }
+        }
+        match best {
+            Some((d, i)) if d <= 1.0 => Ok(Spot { part: i, tris: Vec::new(), point: q, normal: Vec3::ZERO, lo: q, hi: q }),
+            Some((d, i)) => Err(format!("`{what}` ({}) is {} mm from the nearest part, `{}`: put it on or in a part", crate::checks::pt(q), trim((d * 10.0).round() / 10.0), self.ev.parts[i].name)),
+            None => Err("there is no part for the point to be on".into()),
+        }
+    }
+
+    /// The thermal lines of a case (`case:` on a check), or the design's own.
+    pub fn climate(&self, args: &[Arg]) -> Res<(String, Climate)> {
+        if let Some(c) = named(args, "case") {
+            let name = match &c.kind {
+                ExprKind::Name(n) => n.clone(),
+                ExprKind::Str(s) => s.clone(),
+                _ => return Err("`case:` names a load case: `case: summer`".into()),
+            };
+            return self.climates.iter().find(|(n, _)| *n == name).cloned().ok_or_else(|| {
+                let names: Vec<String> = self.climates.iter().map(|(n, _)| format!("`{n}`")).collect();
+                format!("no load case `{name}` with heat, ambient or fan lines{}", if names.is_empty() { String::new() } else { format!(" (there are {})", names.join(", ")) })
+            });
+        }
+        Ok(self.climates.first().cloned().unwrap_or_else(|| ("main".into(), Climate::default())))
+    }
+}
+
+/// Faces of a part (or a point on it), with their extent and mean outward normal.
+#[derive(Clone, Debug)]
+pub(crate) struct Spot {
+    pub part: usize,
+    pub tris: Vec<[Vec3; 3]>,
+    /// Their area centroid (or the point given), mean outward normal (zero when they face
+    /// every way), and box.
+    pub point: Vec3,
+    pub normal: Vec3,
+    pub lo: Vec3,
+    pub hi: Vec3,
+}
+
+impl Spot {
+    fn from_tris(part: usize, tris: Vec<[Vec3; 3]>) -> Spot {
+        let (mut area, mut c, mut n) = (0.0, Vec3::ZERO, Vec3::ZERO);
+        let (mut lo, mut hi) = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
+        for t in &tris {
+            let cr = (t[1] - t[0]).cross(t[2] - t[0]);
+            let a = cr.length() / 2.0;
+            area += a;
+            c += (t[0] + t[1] + t[2]) * (a / 3.0);
+            n += cr * 0.5;
+            for p in t {
+                lo = lo.min(*p);
+                hi = hi.max(*p);
+            }
+        }
+        let point = if area > 0.0 { c / area } else { lo };
+        let normal = if n.length() > 1e-6 * area.max(1e-12) { n.normalized() } else { Vec3::ZERO };
+        Spot { part, tris, point, normal, lo, hi }
+    }
+
+    /// As a region of cells for the heat solver: the faces' box grown by `grow`, or a ball
+    /// round the point.
+    pub fn region(&self, grow: f64) -> ploceus_sim::thermal::Region {
+        if self.tris.is_empty() {
+            ploceus_sim::thermal::Region::Sphere { center: self.point, radius: grow.max(3.0) }
+        } else {
+            let g = v3(grow, grow, grow);
+            ploceus_sim::thermal::Region::Box { lo: self.lo - g, hi: self.hi + g }
+        }
+    }
+}
+
+pub(crate) fn closest(p: Vec3, [a, b, c]: [Vec3; 3]) -> Vec3 {
+    let (ab, ac, ap) = (b - a, c - a, p - a);
+    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return a;
+    }
+    let bp = p - b;
+    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return b;
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        return a + ab * (d1 / (d1 - d3));
+    }
+    let cp = p - c;
+    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return c;
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        return a + ac * (d2 / (d2 - d6));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    }
+    let denom = 1.0 / (va + vb + vc);
+    a + ab * (vb * denom) + ac * (vc * denom)
+}
+
+/// The world point and outward face name of a part nearest `q` (`dish.tray.floor`).
+pub(crate) fn face_near(cx: &Cx, i: usize, q: Vec3) -> Option<String> {
+    let m = cx.mesh(i)?;
+    let b = cx.ev.parts[i].body.as_ref()?;
+    let mut best = (f64::INFINITY, None);
+    for (t, f) in m.triangles.iter().zip(&m.tri_face) {
+        let d = closest(q, t.map(|k| m.positions[k as usize])).distance(q);
+        if d < best.0 {
+            best = (d, Some(*f));
+        }
+    }
+    let f = best.1?;
+    let tag = &b.faces[f.ix()].tag;
+    Some(format!("{}.{}.{}", cx.ev.parts[i].name, tag.feature, tag.role))
+}
+
+/// The outward face of a part near `q` that faces most along `dir` (the face a part lands on:
+/// the floor-facing one among those within 1.5 mm, not an inside face behind it).
+pub(crate) fn face_toward(cx: &Cx, i: usize, q: Vec3, dir: Vec3) -> Option<String> {
+    let m = cx.mesh(i)?;
+    let b = cx.ev.parts[i].body.as_ref()?;
+    let tris: Vec<([Vec3; 3], ploceus_kernel::FaceId)> = m.triangles.iter().zip(&m.tri_face).map(|(t, f)| (t.map(|k| m.positions[k as usize]), *f)).collect();
+    let near = tris.iter().map(|(t, _)| closest(q, *t).distance(q)).fold(f64::INFINITY, f64::min);
+    let mut best: Option<(f64, ploceus_kernel::FaceId)> = None;
+    for (t, f) in &tris {
+        if closest(q, *t).distance(q) > near + 1.5 {
+            continue;
+        }
+        let n = (t[1] - t[0]).cross(t[2] - t[0]);
+        if n.length() < 1e-12 {
+            continue;
+        }
+        let along = n.normalized().dot(dir);
+        if best.is_none_or(|x| along > x.0) {
+            best = Some((along, *f));
+        }
+    }
+    let tag = &b.faces[best?.1.ix()].tag;
+    Some(format!("{}.{}.{}", cx.ev.parts[i].name, tag.feature, tag.role))
+}
+
+/// Said of a rigid-body run over parts of different densities: the solver takes one density
+/// per body, so their mass is spread evenly (the statics before it use the true centre).
+pub(crate) fn even_mass_note(cx: &Cx, parts: &[usize]) -> &'static str {
+    let rho: Vec<f64> = parts
+        .iter()
+        .filter_map(|&k| {
+            let v = cx.ev.parts[k].mass_props()?.volume;
+            Some(cx.mass_g(k).ok()?.0 / v.max(1e-9))
+        })
+        .collect();
+    let (lo, hi) = rho.iter().fold((f64::INFINITY, 0.0f64), |a, &r| (a.0.min(r), a.1.max(r)));
+    if rho.len() > 1 && hi > 1.1 * lo { "; the run spreads the mass evenly over parts of different density, so its centre of mass is the shape's" } else { "" }
+}
+
+/// A part's mesh as the heat and water solvers take it.
+pub(crate) fn solid_mesh(m: &Mesh) -> ploceus_sim::solidmesh::SolidMesh {
+    ploceus_sim::solidmesh::SolidMesh::new(m.positions.clone(), m.triangles.clone())
+}
+
+/// A part's mesh as the dynamics and kinematics solvers take it.
+pub(crate) fn tri_mesh(m: &Mesh) -> ploceus_sim::dynamics::TriMesh {
+    ploceus_sim::dynamics::TriMesh { positions: m.positions.clone(), triangles: m.triangles.clone() }
+}
+
+/// A part's material as the thermal checks know it (conductivity, Tg, heat deflection,
+/// expansion, stiffness), from its `material` or the printer's, and whether it was assumed.
+pub(crate) fn thermal_material(cx: &Cx, i: usize) -> (&'static ploceus_sim::softening::ThermalMaterial, bool) {
+    let p = &cx.ev.parts[i];
+    let given = p.material.clone();
+    let by = |n: &str| {
+        ploceus_sim::softening::material(n).or_else(|| {
+            let canon = crate::material::lookup(n)?.name;
+            ploceus_sim::softening::material(canon).or_else(|| ploceus_sim::softening::material(canon.split_whitespace().next()?)).or_else(|| match canon {
+                "Polycarbonate" => ploceus_sim::softening::material("PC"),
+                "Polypropylene" => ploceus_sim::softening::material("PP"),
+                c if c.starts_with("Aluminium") => ploceus_sim::softening::material("aluminium"),
+                c if c.starts_with("Stainless") => ploceus_sim::softening::material("stainless"),
+                c if c.starts_with("Nylon") => ploceus_sim::softening::material("nylon"),
+                _ => None,
+            })
+        })
+    };
+    match given.as_deref().and_then(by) {
+        Some(m) => (m, false),
+        None => (ploceus_sim::softening::material("PLA").expect("PLA is in the table"), true),
+    }
+}
+
+/// `pose: "lid=60, arm=90"`: joint values by part.
+pub(crate) fn pose_values(cx: &Cx, e: &Expr) -> Res<Vec<(String, f64)>> {
+    let s = match &e.kind {
+        ExprKind::Str(s) => s.clone(),
+        _ => return Err("`pose:` takes joint values in quotes: `pose: \"lid=60, arm=90\"`".into()),
+    };
+    crate::loops::read_pose(cx.model, &s)
+}
+
+/// Read the thermal and airflow lines: by case, with problems located.
+fn climates(ev: &Ev, file: &File, cx_diags: &mut Vec<Diag>, cx: &Cx) -> Vec<(String, Climate)> {
+    let mut shared = Climate::default();
+    let mut cases: Vec<(String, Climate)> = Vec::new();
+    for it in &file.items {
+        let Item::Loads { case, lines, .. } = it else { continue };
+        let mut mine = Climate::default();
+        let mut any = false;
+        for l in lines.iter().filter(|l| is_sim_line(&l.kind.name)) {
+            any = true;
+            if let Err(d) = heat::read_line(cx, l, &mut mine) {
+                cx_diags.push(d);
+            }
+        }
+        if !any {
+            continue;
+        }
+        match case {
+            None => {
+                if mine.ambient.is_some() {
+                    if shared.ambient.is_some() {
+                        let span = lines.first().map_or(Span::default(), |l| l.span);
+                        cx_diags.push(Diag::error("E0670", "the room has one `ambient` line outside the load cases", span).fix("keep one; give other temperatures in a `loadcase name { ambient … }`"));
+                    } else {
+                        shared.ambient = mine.ambient;
+                    }
+                }
+                shared.sources.extend(mine.sources);
+                shared.held.extend(mine.held);
+                shared.fans.extend(mine.fans);
+            }
+            Some(c) => cases.push((c.name.clone(), mine)),
+        }
+    }
+    let _ = ev;
+    let mut out = Vec::new();
+    if !shared.is_empty() || cases.is_empty() {
+        out.push(("main".to_string(), shared.clone()));
+    }
+    for (n, c) in cases {
+        let mut all = shared.clone();
+        if c.ambient.is_some() {
+            all.ambient = c.ambient;
+        }
+        all.sources.extend(c.sources);
+        all.held.extend(c.held);
+        all.fans.extend(c.fans);
+        out.push((n, all));
+    }
+    if out.iter().all(|(_, c)| c.is_empty()) {
+        out.clear();
+    }
+    out
+}
+
+/// Answer every deferred check and add the facts the reduced models give on every build.
+pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
+    let t0 = std::time::Instant::now();
+    let (answers, notes, diags) = {
+        let snapshot: &Model = model;
+        let mut cx = Cx {
+            ev,
+            model: snapshot,
+            climates: Vec::new(),
+            meshes: RefCell::new(HashMap::new()),
+            heat_runs: RefCell::new(HashMap::new()),
+            air_runs: RefCell::new(HashMap::new()),
+            diags: RefCell::new(Vec::new()),
+        };
+        let mut d = Vec::new();
+        let cl = climates(ev, file, &mut d, &cx);
+        cx.climates = cl;
+        cx.diags.borrow_mut().extend(d);
+        // The deferred checks, in the order they are written.
+        let mut answers: Vec<(String, CheckReport)> = Vec::new();
+        for it in &file.items {
+            let (Item::Check { expr, .. } | Item::Require { expr, .. }) = it else { continue };
+            let text = crate::expr::check_text(expr);
+            if defer(&text, expr).is_none() {
+                continue;
+            }
+            answers.push((text.clone(), answer(&cx, expr, text)));
+        }
+        let mut notes = Vec::new();
+        if !answers.is_empty() {
+            let pass = answers.iter().filter(|a| a.1.pass == Some(true)).count();
+            let fail = answers.iter().filter(|a| a.1.pass == Some(false)).count();
+            let unrun: Vec<String> = answers.iter().filter(|a| a.1.pass.is_none()).map(|a| format!("`{}`", a.0)).collect();
+            notes.push(format!(
+                "simulations: {} check{} simulated after the build ({pass} pass, {fail} fail){}; each says which tier answered it",
+                answers.len(),
+                if answers.len() == 1 { "" } else { "s" },
+                if unrun.is_empty() { String::new() } else { format!(", not answered: {}", unrun.join(", ")) }
+            ));
+        }
+        // Facts on every build (reduced tier) and the heat solve when there is heat.
+        let mut notes = crate::Note::all("N0705", notes);
+        notes.extend(crate::Note::all("N0700", heat::facts(&cx)));
+        notes.extend(crate::Note::all("N0701", air::facts(&cx)));
+        notes.extend(crate::Note::all("N0702", water::facts(&cx)));
+        notes.extend(crate::Note::all("N0703", mass::balance_facts(&cx)));
+        mass::heavy_solids(&cx, file);
+        let mut diags = cx.diags.into_inner();
+        diags.sort_by_key(|d| d.span.start);
+        (answers, notes, diags)
+    };
+    for (text, r) in answers {
+        if let Some(c) = model.checks.iter_mut().find(|c| c.text == text && c.detail == DEFERRED) {
+            *c = r;
+        }
+    }
+    // A deferred check this file does not hold (another file's): say so rather than pass it by.
+    for c in model.checks.iter_mut().filter(|c| c.detail == DEFERRED) {
+        c.detail = "not simulated: write it in the design's own file".into();
+    }
+    model.notes.extend(notes);
+    ev.diags.extend(diags);
+    crate::cache::trace(&format!("simulations: {:.1} ms", t0.elapsed().as_secs_f64() * 1e3));
+}
+
+/// One deferred check.
+fn answer(cx: &Cx, e: &Expr, text: String) -> CheckReport {
+    let Some((name, args, cmp)) = call_of(e) else {
+        return CheckReport { text, pass: None, detail: "not a simulated check".into(), look: None };
+    };
+    let got: Res<Answer> = match name {
+        "temperature" => heat::temperature(cx, args),
+        "keeps_shape" => heat::keeps_shape(cx, args),
+        "air_rise" | "airflow" => air::check(cx, name, args),
+        "drain_time" | "water_left" => water::check(cx, name, args),
+        "thermal_fit" => expand::check(cx, args),
+        "stays_upright" => dynamic::stays_upright(cx, args),
+        "stays_put" => dynamic::stays_put(cx, args),
+        "survives_drop" => dynamic::survives_drop(cx, args),
+        "drive_torque" => mech::drive_torque(cx, args),
+        "cycle" => mech::cycle(cx, args),
+        "holds_at" => mech::holds_at(cx, args),
+        "drive_time" => mech::drive_time(cx, args),
+        "wear" => wear::check(cx, args),
+        "tip_angle" => poses::tip_angle(cx, args),
+        "water_held" => poses::water_held(cx, args),
+        _ if poses::POSED.contains(&name) => poses::posed_measure(cx, name, args),
+        _ => Err(format!("`{name}` is not simulated")),
+    };
+    match (got, cmp) {
+        (Err(why), _) => CheckReport { text, pass: None, detail: why, look: None },
+        (Ok(Answer::Verdict(pass, detail)), None) => CheckReport { text, pass: Some(pass), detail, look: None },
+        (Ok(Answer::Verdict(_, detail)), Some(_)) => CheckReport { text, pass: None, detail: format!("`{name}` is a pass/fail check, not a measure: write `check {name}(…)` alone ({detail})"), look: None },
+        (Ok(Answer::Measure(v, dim, how)), None) => CheckReport { text, pass: None, detail: format!("{} is {}{how}; compare it with a value: `check {name}(…) <= …`", name, shown(v, dim)), look: None },
+        (Ok(Answer::Measure(v, dim, how)), Some((op, rhs))) => {
+            let shown = format!("{name} is {}{how}", shown(v, dim));
+            match cx.ev.eval(rhs, None, false).and_then(|r| crate::expr::binary(op, Value::Num(v, Some(dim)), r, e.span)) {
+                Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: shown, look: None },
+                Ok(_) => CheckReport { text, pass: None, detail: "a check compares with <, <=, >, >= or ==".into(), look: None },
+                Err(_) => CheckReport { text, pass: None, detail: format!("{shown}; compare it with {dim}"), look: None },
+            }
+        }
+    }
+}
+
+/// A measure as the digest shows it: `never` for a time that does not end.
+fn shown(v: f64, dim: Dim) -> String {
+    match (v.is_finite(), dim == Dim::TIME) {
+        (true, _) => ploceus_lang::units::show(round_sig(v, dim), dim),
+        (false, true) => "never".into(),
+        (false, false) => if v > 0.0 { "unbounded".into() } else { "-unbounded".into() },
+    }
+}
+
+/// A value rounded for showing (a temperature to 0.1 °C, others to 3 significant figures).
+pub(crate) fn round_sig(v: f64, dim: Dim) -> f64 {
+    if dim == Dim::TEMPERATURE {
+        let c = v - ploceus_lang::units::ZERO_C;
+        return (c * 10.0).round() / 10.0 + ploceus_lang::units::ZERO_C;
+    }
+    if v == 0.0 || !v.is_finite() {
+        return v;
+    }
+    let mag = 10f64.powf(v.abs().log10().floor() - 2.0);
+    (v / mag).round() * mag
+}
+
+/// A point as the digest prints it.
+pub(crate) fn pt(p: Vec3) -> String {
+    crate::checks::pt(p)
+}
+
+pub(crate) fn r1(x: f64) -> String {
+    trim((x * 10.0).round() / 10.0)
+}
+
+/// The language reference for these lines and checks (`ploceus docs sim`).
+pub fn docs() -> &'static str {
+    include_str!("docs.txt")
+}

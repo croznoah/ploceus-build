@@ -15,7 +15,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0514] stop.pull: `body` has no face `side(-y)`
-  --> design.panda:10:41
+  --> design.weave:10:41
    |  pull = cut hole(d: 14, depth: wid) on body.side(-y) at {x: 88, z: 12} through
    |                                        ^^^^^^^^^^^^^
    = fix: did you mean `body.top` (tried: it builds)? (it faces -y)

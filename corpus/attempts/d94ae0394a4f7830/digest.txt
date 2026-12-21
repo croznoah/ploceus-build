@@ -16,7 +16,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0206] unknown name `body`
-  --> design.panda:16:18
+  --> design.weave:16:18
    |  round = fillet body.edges 1
    |                 ^^^^
    = fix: define it first with `param body = …` or `let body = …`

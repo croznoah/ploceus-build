@@ -18,6 +18,6 @@ A reviewer passed the design.
 3. **What was confusing.**
    - The digest repeats "`go into nothing in the design (as screws into a wall should)`" on every bore. It reads as a warning but is just an informational note. It gave me no sign of whether a through hole is right for a standoff.
    - The digest shows the body as "`hex af7 at …`", cut off, so it doesn't show the hex orientation. I only found the flats by reading the y extents.
-   - I read only one grep line of `panda-shapes` and not the whole skill, so I may have missed details.
+   - I read only one grep line of `ploceus-shapes` and not the whole skill, so I may have missed details.
 
 4. **One change.** Make `--look` impossible to ignore. For example, the digest could end with "views not yet inspected" until the image is read. It could also state orientation facts, such as "hex flats face ±y", so I can't skip checking them.

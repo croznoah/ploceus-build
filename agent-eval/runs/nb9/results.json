@@ -16,10 +16,10 @@
    "Skill": 1,
    "Read": 1,
    "Edit": 2,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-assembly"
+   "ploceus-assembly"
   ],
   "builds": 1,
   "build_errors": [
@@ -29,7 +29,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I added a hinged lid along the back edge of the tray. It builds with 0 errors and 0 warnings. The hinge opens from 0\u00b0 to 110\u00b0 and hits nothing on the way.\n\n- **Lid:** a 3 mm plate, the same 150 \u00d7 90 mm outline with the same rounded corners as the tray. It sits flat on the tray's rim and the tray is untouched, so all three compartments are still covered.\n- **Hinge:** the axis is 7 mm behind the back wall, level with the middle of the lid. The tray has two knuckles at the ends and the lid has one 40 mm knuckle in the middle. A separate 3 mm pin, with 0.2 mm clearance in the bores, runs through all three. The pin is its own part, so it can be pushed in from the end after printing.\n- **Checks:** `single_solid(tray, lid)` passes, and the digest shows no overlap between any of the parts.\n\nThere is no latch. The hinge keeps the lid attached, but nothing holds it shut, so a tilted or shaken tray could pop it open. A snap catch on the front edge would fix that if you want one.\n\nThe changes are in `design.panda`.",
+  "reply": "I added a hinged lid along the back edge of the tray. It builds with 0 errors and 0 warnings. The hinge opens from 0\u00b0 to 110\u00b0 and hits nothing on the way.\n\n- **Lid:** a 3 mm plate, the same 150 \u00d7 90 mm outline with the same rounded corners as the tray. It sits flat on the tray's rim and the tray is untouched, so all three compartments are still covered.\n- **Hinge:** the axis is 7 mm behind the back wall, level with the middle of the lid. The tray has two knuckles at the ends and the lid has one 40 mm knuckle in the middle. A separate 3 mm pin, with 0.2 mm clearance in the bores, runs through all three. The pin is its own part, so it can be pushed in from the end after printing.\n- **Checks:** `single_solid(tray, lid)` passes, and the digest shows no overlap between any of the parts.\n\nThere is no latch. The hinge keeps the lid attached, but nothing holds it shut, so a tilted or shaken tray could pop it open. A snap catch on the front edge would fix that if you want one.\n\nThe changes are in `design.weave`.",
   "grade": {
    "file": true,
    "notes": [],
@@ -168,13 +168,13 @@
   "tools": {
    "Skill": 2,
    "Write": 2,
-   "mcp__panda__build": 4,
+   "mcp__ploceus__build": 4,
    "Bash": 1,
    "Edit": 4
   },
   "skills": [
-   "panda-assembly",
-   "panda-shell"
+   "ploceus-assembly",
+   "ploceus-shell"
   ],
   "builds": 4,
   "build_errors": [
@@ -189,7 +189,7 @@
   "denied": [
    "Bash:{\"command\": \"sed -i 's/r: 2)$/r: 3)/; s/depth: case_h - 2) on body.top/depth: case_h - 2, r: 0.5) on body.top/; s/box(30"
   ],
-  "reply": "I've built the case and its snap-on cover in `design.panda`. It builds with 0 errors and 0 warnings, and all four checks pass. The 0.2 mm lead-in chamfer on the ridges is shallower than the 30\u201345\u00b0 I wanted, so the catch is stiffer to push on than it should be.\n\n**Case**\n- It measures 44.6 \u00d7 29.6 \u00d7 11 mm, with 2 mm walls and a 2 mm floor.\n- The cavity is 40.6 \u00d7 25.6 mm, which gives the board 0.3 mm clearance per side.\n- The board is modelled as a reference part. The build shows it resting on the floor with no overlap, and its top is 1 mm below the cover.\n- Two ridges sit on the long sides (30 \u00d7 0.5 \u00d7 2 mm). Each has a small chamfer as a lead-in.\n\n**Cover**\n- It measures 50.2 \u00d7 35.2 mm, and its skirt is 2.6 mm thick and runs 7 mm down over the case.\n- The cover sits flush on the case rim.\n- Each long skirt wall has a matching groove that the ridge clicks into. Fitted, the skirt is 0.2 mm clear of the case on each side.\n- You press it on and pull it off by hand. The long skirt walls flex about 0.5 mm each time.\n- The thinnest cover wall, at the grooves, is 1.9 mm.\n\n**Not verified**\n- The only evidence the snap works is the build's `snaps` note (about 0.52 mm of flex), plus its measurements of the ridge and groove.\n- I haven't tested it on a printed part. If it feels too stiff, make the groove deeper or the ridge shorter.\n- The ridge is only 0.5 mm thick, and the chamfer tool refused anything larger than 0.2 mm on it.\n\nI printed nothing and ran no assembly motion test.",
+  "reply": "I've built the case and its snap-on cover in `design.weave`. It builds with 0 errors and 0 warnings, and all four checks pass. The 0.2 mm lead-in chamfer on the ridges is shallower than the 30\u201345\u00b0 I wanted, so the catch is stiffer to push on than it should be.\n\n**Case**\n- It measures 44.6 \u00d7 29.6 \u00d7 11 mm, with 2 mm walls and a 2 mm floor.\n- The cavity is 40.6 \u00d7 25.6 mm, which gives the board 0.3 mm clearance per side.\n- The board is modelled as a reference part. The build shows it resting on the floor with no overlap, and its top is 1 mm below the cover.\n- Two ridges sit on the long sides (30 \u00d7 0.5 \u00d7 2 mm). Each has a small chamfer as a lead-in.\n\n**Cover**\n- It measures 50.2 \u00d7 35.2 mm, and its skirt is 2.6 mm thick and runs 7 mm down over the case.\n- The cover sits flush on the case rim.\n- Each long skirt wall has a matching groove that the ridge clicks into. Fitted, the skirt is 0.2 mm clear of the case on each side.\n- You press it on and pull it off by hand. The long skirt walls flex about 0.5 mm each time.\n- The thinnest cover wall, at the grooves, is 1.9 mm.\n\n**Not verified**\n- The only evidence the snap works is the build's `snaps` note (about 0.52 mm of flex), plus its measurements of the ridge and groove.\n- I haven't tested it on a printed part. If it feels too stiff, make the groove deeper or the ridge shorter.\n- The ridge is only 0.5 mm thick, and the chamfer tool refused anything larger than 0.2 mm on it.\n\nI printed nothing and ran no assembly motion test.",
   "grade": {
    "file": true,
    "notes": [
@@ -281,10 +281,10 @@
    "Skill": 1,
    "Write": 1,
    "Edit": 14,
-   "mcp__panda__build": 7
+   "mcp__ploceus__build": 7
   },
   "skills": [
-   "panda-assembly"
+   "ploceus-assembly"
   ],
   "builds": 7,
   "build_errors": [
@@ -300,7 +300,7 @@
   "probes": 0,
   "looks": 7,
   "denied": [],
-  "reply": "I built the weekly pill organiser: one box with seven compartments in a row and seven separate lids. Each lid has its own print-in-place hinge. The build is clean, with 0 errors and 0 warnings. All seven hinges swing from 0\u00b0 to 180\u00b0 without hitting anything. I checked the motion and the closed position in the build and views. I have not test-printed it.\n\n- **Box:** 168 \u00d7 34 \u00d7 20 mm. Each compartment is 20 \u00d7 30 mm and 18 mm deep, about 10 ml. Dividers are 4 mm and outer walls are 2 mm, with 1 mm chamfers on the rim and 0.8 mm on the compartment mouths.\n- **Hinges:** the hinge runs along the back and uses three knuckles per compartment (box, lid, box). One continuous 3 mm pin holds the box knuckles together and runs through each lid's knuckle. Every moving gap is 0.4 mm, which the build confirms.\n- **Lids:** each is 23.6 mm wide and 3 mm thick. A small lip drops into its compartment to keep it shut. A 10 \u00d7 4 mm tab at the front gives a fingernail something to lift.\n- **Print layout:** it prints with the lids lying open behind the box, as modelled. Each lid then swings 180\u00b0 onto the rim.\n- **Lip change:** the lip is 25 mm long rather than the full 30 mm. A full-length lip clipped the back wall as the lid swung shut, so I cut it back.\n\nNot checked: whether the lids stay shut by friction alone. They sit on the rim and the lip only locates them, with no snap or latch, so you may want to add one.\n\nThe design is in `design.panda`.",
+  "reply": "I built the weekly pill organiser: one box with seven compartments in a row and seven separate lids. Each lid has its own print-in-place hinge. The build is clean, with 0 errors and 0 warnings. All seven hinges swing from 0\u00b0 to 180\u00b0 without hitting anything. I checked the motion and the closed position in the build and views. I have not test-printed it.\n\n- **Box:** 168 \u00d7 34 \u00d7 20 mm. Each compartment is 20 \u00d7 30 mm and 18 mm deep, about 10 ml. Dividers are 4 mm and outer walls are 2 mm, with 1 mm chamfers on the rim and 0.8 mm on the compartment mouths.\n- **Hinges:** the hinge runs along the back and uses three knuckles per compartment (box, lid, box). One continuous 3 mm pin holds the box knuckles together and runs through each lid's knuckle. Every moving gap is 0.4 mm, which the build confirms.\n- **Lids:** each is 23.6 mm wide and 3 mm thick. A small lip drops into its compartment to keep it shut. A 10 \u00d7 4 mm tab at the front gives a fingernail something to lift.\n- **Print layout:** it prints with the lids lying open behind the box, as modelled. Each lid then swings 180\u00b0 onto the rim.\n- **Lip change:** the lip is 25 mm long rather than the full 30 mm. A full-length lip clipped the back wall as the lid swung shut, so I cut it back.\n\nNot checked: whether the lids stay shut by friction alone. They sit on the rim and the lip only locates them, with no snap or latch, so you may want to add one.\n\nThe design is in `design.weave`.",
   "grade": {
    "file": true,
    "notes": [],
@@ -522,10 +522,10 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-assembly"
+   "ploceus-assembly"
   ],
   "builds": 1,
   "build_errors": [
@@ -535,7 +535,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built a chunky toy car in `design.panda`. The body and four wheels are meant to print as one piece, and the wheels spin freely once printed. I haven't printed it. The build reports the body and wheels as print-in-place, 0.5 mm apart at the closest, with no overlap.\n\n- **Size:** about 69 \u00d7 76 mm and 46 mm tall (x \u221234.5..34.5, y \u221238..38, z 0..46).\n- **Body:** a 40 \u00d7 76 \u00d7 24 mm block with a cab on top and a round knob for a nose. Outside edges are rounded 2 mm.\n- **Wheels:** four wheels 34 mm across and 10 mm wide. They sit loose on 8 mm axles in 9 mm holes, with 0.5 mm clear of the body.\n- **Wheel retention:** each axle ends in a 12 mm head that keeps the wheel on. The head is part of the body, so nothing detaches.\n- **For a 4-year-old:** every part is large enough not to be a choking hazard, and there are no thin or sharp bits.\n- **Printing:** the body and all four wheels touch the print bed (z = 0), so it needs no supports.\n\nI didn't add a joint to the build for the wheel spin. The print-in-place check covers the clearances, but not the turning itself.\n\nThe body is solid, about 120 g of PLA. I could hollow it to save material, but I left it solid so it's sturdy and has no closed cavities.\n\nIf you'd like something different, such as an animal, a spinning top or a rattle, say so and I'll rework it.",
+  "reply": "I built a chunky toy car in `design.weave`. The body and four wheels are meant to print as one piece, and the wheels spin freely once printed. I haven't printed it. The build reports the body and wheels as print-in-place, 0.5 mm apart at the closest, with no overlap.\n\n- **Size:** about 69 \u00d7 76 mm and 46 mm tall (x \u221234.5..34.5, y \u221238..38, z 0..46).\n- **Body:** a 40 \u00d7 76 \u00d7 24 mm block with a cab on top and a round knob for a nose. Outside edges are rounded 2 mm.\n- **Wheels:** four wheels 34 mm across and 10 mm wide. They sit loose on 8 mm axles in 9 mm holes, with 0.5 mm clear of the body.\n- **Wheel retention:** each axle ends in a 12 mm head that keeps the wheel on. The head is part of the body, so nothing detaches.\n- **For a 4-year-old:** every part is large enough not to be a choking hazard, and there are no thin or sharp bits.\n- **Printing:** the body and all four wheels touch the print bed (z = 0), so it needs no supports.\n\nI didn't add a joint to the build for the wheel spin. The print-in-place check covers the clearances, but not the turning itself.\n\nThe body is solid, about 120 g of PLA. I could hollow it to save material, but I left it solid so it's sturdy and has no closed cavities.\n\nIf you'd like something different, such as an animal, a spinning top or a rattle, say so and I'll rework it.",
   "grade": {
    "file": true,
    "notes": [
@@ -627,12 +627,12 @@
    "Read": 4,
    "Skill": 2,
    "Bash": 2,
-   "mcp__panda__build": 6,
+   "mcp__ploceus__build": 6,
    "Edit": 19
   },
   "skills": [
-   "panda-assembly",
-   "panda-edges"
+   "ploceus-assembly",
+   "ploceus-edges"
   ],
   "builds": 6,
   "build_errors": [
@@ -649,7 +649,7 @@
   "denied": [
    "Bash:{\"command\": \"python3 -I - <<'E'\\nimport re\\nd='/tmp/claude-1000/s/384855108858/scratchpad/ev/nb9/n-enc-snap/n-enc-snap/'"
   ],
-  "reply": "The lid now snaps on with no screws and comes off by hand. The build still shows two warnings that I couldn't clear, because they come from the snap itself (details below). I haven't tested the snap by flexing it.\n\n**What changed**\n- **Lid:** four snap arms hang from it, two on each long side at x = \u00b126. Each arm is 1.6 mm thick and about 14 mm long below the lip. Each ends in a hook that goes 0.8 mm into the box wall. The hook has a chamfered lower edge so the lid pushes on, and a square top face so it stays shut.\n- **Box:** four rectangular windows near the rim, 12.6 \u00d7 4.2 mm, one for each hook. They sit clear of the side vents.\n- **Removed:** the corner bosses, the M3 screw holes and nut traps, the nut reference parts, and the `hardware` lines for the lid screws and nuts. The board's own screws are unchanged.\n- **Release:** push each hook in through its window with a fingertip, or lift one side of the lid and pry the arms inward. Pulling straight up on the lid is not meant to work, since the square hook faces hold it.\n- **Fit:** the section view shows each hook seated in its window. The lid still sits 2.6 mm clear of the board.\n\n**Why the warnings stay**\n- **W0570 and W0577:** the build treats the lid as rigid, so it reports the 0.8 mm hook overlap as a collision and as parts locked together. On a printed part the arms flex out of the way.\n- **Rigid-model limit:** the build can't confirm the flex. The arm free length (about 12\u201314 mm) was sized by the snap rule of thumb (at least 11.5 mm for 1.1 mm of bend).\n\n**Things to know**\n- The lead-in chamfer is 0.69 mm against a 1.1 mm hook protrusion. That is the largest the geometry allowed, so there is a small flat step of about 0.4 mm at the top of the ramp. It should still click on, but a slightly shallower hook would be safer if it feels stiff.\n- The lid prints flipped, so the arms stand up from the bed and bend across layer lines. They are weaker that way. If they crack, raise `arm_t` (it can go up to 2.2) or use a tougher material such as PETG.\n\nThe edits are in `parts/lid.panda` and `parts/box.panda`. I moved `top_clear`, `box_h` and `win_x` into `params.panda` so both parts read the same values.",
+  "reply": "The lid now snaps on with no screws and comes off by hand. The build still shows two warnings that I couldn't clear, because they come from the snap itself (details below). I haven't tested the snap by flexing it.\n\n**What changed**\n- **Lid:** four snap arms hang from it, two on each long side at x = \u00b126. Each arm is 1.6 mm thick and about 14 mm long below the lip. Each ends in a hook that goes 0.8 mm into the box wall. The hook has a chamfered lower edge so the lid pushes on, and a square top face so it stays shut.\n- **Box:** four rectangular windows near the rim, 12.6 \u00d7 4.2 mm, one for each hook. They sit clear of the side vents.\n- **Removed:** the corner bosses, the M3 screw holes and nut traps, the nut reference parts, and the `hardware` lines for the lid screws and nuts. The board's own screws are unchanged.\n- **Release:** push each hook in through its window with a fingertip, or lift one side of the lid and pry the arms inward. Pulling straight up on the lid is not meant to work, since the square hook faces hold it.\n- **Fit:** the section view shows each hook seated in its window. The lid still sits 2.6 mm clear of the board.\n\n**Why the warnings stay**\n- **W0570 and W0577:** the build treats the lid as rigid, so it reports the 0.8 mm hook overlap as a collision and as parts locked together. On a printed part the arms flex out of the way.\n- **Rigid-model limit:** the build can't confirm the flex. The arm free length (about 12\u201314 mm) was sized by the snap rule of thumb (at least 11.5 mm for 1.1 mm of bend).\n\n**Things to know**\n- The lead-in chamfer is 0.69 mm against a 1.1 mm hook protrusion. That is the largest the geometry allowed, so there is a small flat step of about 0.4 mm at the top of the ramp. It should still click on, but a slightly shallower hook would be safer if it feels stiff.\n- The lid prints flipped, so the arms stand up from the bed and bend across layer lines. They are weaker that way. If they crack, raise `arm_t` (it can go up to 2.2) or use a tougher material such as PETG.\n\nThe edits are in `parts/lid.weave` and `parts/box.weave`. I moved `top_clear`, `box_h` and `win_x` into `params.weave` so both parts read the same values.",
   "grade": {
    "file": true,
    "notes": [

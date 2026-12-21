@@ -25,7 +25,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0515] lid.hollow: `lip.bottom` is the face `lip` stands on, so it is inside the part (`lip.bottom` faces +z)
-  --> design.panda:13:52
+  --> design.weave:13:52
    |  hollow = cut pocket(inset: 2, depth: 3, r: 1) on lip.bottom
    |                                                   ^^^^^^^^^^
    = fix: `lip.top` is its far end; to work on the face below it, use the face `lip` was placed on (`lip.top` faces -z)

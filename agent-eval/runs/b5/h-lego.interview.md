@@ -8,7 +8,7 @@ A reviewer passed the design.
 
 1. **Problems and what led to them**
    - **Zero-clearance fit.** I used the real LEGO figures (stud 4.8 mm, tube bore 4.8 mm) and said the tubes "grip the studs". Both are 4.8 mm, so on a printed brick the studs would not fit into the tubes. The system prompt says printed fits need 0.2–0.3 mm clearance, and I did not apply it or tell you about the conflict. I did not seriously consider the alternative.
-   - **Fit never tested.** I did not model a second brick as a `reference` part, and I did not use `panda probe`. "Clamping fit" was an assumption, and my reply did say I had not checked it.
+   - **Fit never tested.** I did not model a second brick as a `reference` part, and I did not use `ploceus probe`. "Clamping fit" was an assumption, and my reply did say I had not checked it.
    - **Smaller choices.**
      - Material is ABS, which you did not ask for.
      - I left out the real brick's details: hollow studs and the ribs on the inside of the walls.

@@ -27,7 +27,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] stand.base_r: a fillet of 1.5 mm does not fit on the edge between base.top and base.side(+x): base.top is only 0.34 mm wide there
-  --> design.panda:25:3
+  --> design.weave:25:3
    |  base_r = fillet base.top.edges 1.5
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: the largest fillet that fits there is just under 0.34 mm (smaller sizes tried (1.15, 0.75, 0.45, 0.3) do not build either)

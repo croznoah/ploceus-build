@@ -30,22 +30,22 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0519] case.jack_cut: no wall behind this point: going into the face at (10, -31, 16) meets no material, so the point is off the face
-  --> design.panda:41:105
+  --> design.weave:41:105
    |  jack_cut = cut box(8, 2*(height - top_z + 0.5), h: 5) on body.side(-y) at {x: left + 53.5, z: height} through wall
    |                                                                                                        ^^^^^^^
    = fix: move the point onto the face (the part spans x -46.5..46.5, y -31..31, z 0..16); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
 error[E0519] case.usb_cut: no wall behind this point: going into the face at (46.5, -19, 16) meets no material, so the point is off the face
-  --> design.panda:44:120
+  --> design.weave:44:120
    |  usb_cut  = cut box(15, 2*(height - top_z + 0.5), h: 5) on body.side(+x) at [{y: -19, z: height}, {y: -1, z: height}] through wall
    |                                                                                                                       ^^^^^^^
    = fix: move the point onto the face (the part spans x -46.5..46.5, y -31..31, z 0..16); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
 error[E0519] case.eth_cut: no wall behind this point: going into the face at (46.5, 17.75, 16) meets no material, so the point is off the face
-  --> design.panda:45:102
+  --> design.weave:45:102
    |  eth_cut  = cut box(17.5, 2*(height - top_z + 0.5), h: 5) on body.side(+x) at {y: 17.75, z: height} through wall
    |                                                                                                     ^^^^^^^
    = fix: move the point onto the face (the part spans x -46.5..46.5, y -31..31, z 0..16); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
 warning[W0520] parts `board` and `case` overlap: 42 mm³ of both, within x 6.5..13.5, y -30..-29, z 8.5..14.5
-  --> design.panda:31:6
+  --> design.weave:31:6
    |  part case material PETG {
    |       ^^^^
    = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)

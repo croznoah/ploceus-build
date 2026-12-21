@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	6399275c17ff3d72	refused	cut	E0515 other	-	E0515	1	E0515 lid.hollow: `lip.bottom` is the face `lip` stands on, so it is inside the part (`lip.bottom` faces +z); fix: `lip.top` is its far end; to work on the face below it, use the face `lip` was placed on (`lip.top` faces -z)	panda explain corpus/attempts/6399275c17ff3d72/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	6399275c17ff3d72	refused	cut	E0515 other	-	E0515	1	E0515 lid.hollow: `lip.bottom` is the face `lip` stands on, so it is inside the part (`lip.bottom` faces +z); fix: `lip.top` is its far end; to work on the face below it, use the face `lip` was placed on (`lip.top` faces -z)	ploceus explain corpus/attempts/6399275c17ff3d72/design.weave

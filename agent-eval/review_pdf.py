@@ -8,7 +8,7 @@ each step, renders of the design as it stood then (runs saved by run.py keep <ta
 Older runs without step snapshots show the final design after the last prompt. It also shows the
 verdict, the judge's problems, cost and turns, and the agent's closing reply.
 
-Renders use `panda render` (studio style); a design that does not build is shown with its errors.
+Renders use `ploceus render` (studio style); a design that does not build is shown with its errors.
 The PDF is printed by headless Chrome from an HTML page written next to it.
 """
 import argparse
@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-PANDA = ROOT.parent / "target" / "release" / "panda"
+PLOCEUS = ROOT.parent / "target" / "release" / "ploceus"
 VIEWS = [("iso", []), ("iso-back", ["--view", "iso-back"])]
 
 
@@ -38,7 +38,7 @@ def render(design: Path, out: Path, extra: list[str]) -> str | None:
     if out.exists():
         return None
     try:
-        r = subprocess.run([str(PANDA), "render", str(design), str(out), "--style", "studio", *extra],
+        r = subprocess.run([str(PLOCEUS), "render", str(design), str(out), "--style", "studio", *extra],
                            capture_output=True, text=True, timeout=180, cwd=design.parent)
     except subprocess.TimeoutExpired:
         return "render timed out"
@@ -52,7 +52,7 @@ def render(design: Path, out: Path, extra: list[str]) -> str | None:
 def parts_of(design: Path) -> int:
     """How many parts the design builds, reference parts included (more than one: show them apart)."""
     try:
-        r = subprocess.run([str(PANDA), "build", str(design)], capture_output=True, text=True, timeout=180,
+        r = subprocess.run([str(PLOCEUS), "build", str(design)], capture_output=True, text=True, timeout=180,
                            cwd=design.parent)
     except subprocess.TimeoutExpired:
         return 1
@@ -66,18 +66,18 @@ def stages(run: Path, tag: str, n_steps: int) -> list[tuple[int, Path | None]]:
     out = []
     if snaps.is_dir():
         for i in range(1, n_steps + 1):
-            f = snaps / str(i) / "design.panda"
+            f = snaps / str(i) / "design.weave"
             out.append((i, f if f.exists() else None))
         return out
-    final = run / f"{tag}.panda"
+    final = run / f"{tag}.weave"
     files = run / f"{tag}.files"
     if final.exists() and files.is_dir():
         # A multi-file design: put the main file beside its imports so they resolve.
         merged = run / ".review" / tag / "final"
         if not merged.exists():
             shutil.copytree(files, merged, dirs_exist_ok=True)
-            shutil.copy(final, merged / "design.panda")
-        final = merged / "design.panda"
+            shutil.copy(final, merged / "design.weave")
+        final = merged / "design.weave"
     return [(n_steps, final if final.exists() else None)]
 
 
@@ -190,7 +190,7 @@ def build(labels: list[str], out_pdf: Path, jobs: int):
         body.append("".join(parts))
 
     passed = sum(1 for s in sections if s[4].get("pass"))
-    page = f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>Panda eval review</title>
+    page = f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>Ploceus eval review</title>
 <style>
 @page {{ size: A4; margin: 14mm; }}
 body {{ font: 10.5pt/1.45 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: #1d1d1f; }}
@@ -214,7 +214,7 @@ table {{ border-collapse: collapse; width: 100%; font-size: 9.5pt; }}
 td, th {{ border-bottom: 1px solid #eee; padding: 3pt 6pt; text-align: left; }}
 a {{ color: inherit; }}
 </style></head><body>
-<h1>Panda agent eval review</h1>
+<h1>Ploceus agent eval review</h1>
 <p>{len(sections)} tasks across {len(labels)} round(s): {esc(", ".join(labels))}. {passed} passed, {len(sections) - passed} failed.
 Each task shows every prompt in order, with renders of the design as it stood after that prompt.</p>
 <table><tr><th>Task</th><th>Round</th><th>Result</th><th>Kind</th></tr>{"".join(toc)}</table>
@@ -234,8 +234,8 @@ def main():
     ap.add_argument("-o", "--out", default=str(ROOT / "review" / "review.pdf"))
     ap.add_argument("--jobs", type=int, default=4)
     args = ap.parse_args()
-    if not PANDA.exists():
-        sys.exit("build panda first: cargo build --release")
+    if not PLOCEUS.exists():
+        sys.exit("build ploceus first: cargo build --release")
     out = Path(args.out).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
     build(args.labels, out, args.jobs)

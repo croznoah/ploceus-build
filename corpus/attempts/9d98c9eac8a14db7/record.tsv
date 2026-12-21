@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	9d98c9eac8a14db7	refused	fillet	E0532 other	-	E0532	1	E0532 organizer.cup_rims: `side_cups.opening.edges, mid_cup.opening.edges` matches no sharp edges of the part; fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet	panda explain corpus/attempts/9d98c9eac8a14db7/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	9d98c9eac8a14db7	refused	fillet	E0532 other	-	E0532	1	E0532 organizer.cup_rims: `side_cups.opening.edges, mid_cup.opening.edges` matches no sharp edges of the part; fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet	ploceus explain corpus/attempts/9d98c9eac8a14db7/design.weave

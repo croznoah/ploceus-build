@@ -1,0 +1,237 @@
+//! Fillets and chamfers: exact volumes, valid bodies, named faces.
+
+use ploceus_geom::{Frame, Vec3, v3};
+use ploceus_kernel::*;
+use std::f64::consts::PI;
+
+fn block(name: &str, at: Vec3, w: f64, d: f64, h: f64) -> Body {
+    extrude(&Frame::WORLD.offset(at), &Profile::rect(w, d), h, &ExtrudeNames::new(name)).unwrap()
+}
+fn valid(b: &Body) {
+    let r = check(b);
+    assert!(r.is_valid(), "invalid body:\n  {}", r.problems.join("\n  "));
+    let m = tessellate(b, &MeshParams::default());
+    assert!(m.is_watertight(), "mesh not watertight");
+}
+fn vol(b: &Body) -> f64 {
+    mass_props(b).volume
+}
+fn close(a: f64, b: f64) {
+    assert!((a - b).abs() <= 1e-7 * b.abs().max(1.0), "{a} != {b}");
+}
+/// Edges between faces tagged `a` and `b` (roles of feature-tags).
+fn between(body: &Body, a: &str, b: &str) -> Vec<EdgeId> {
+    (0..body.edges.len())
+        .map(|i| EdgeId(i as u32))
+        .filter(|&e| {
+            let fs: Vec<String> = body.edge_faces(e).iter().map(|f| body.faces[f.ix()].tag.to_string()).collect();
+            fs.len() == 2 && ((fs[0] == a && fs[1] == b) || (fs[0] == b && fs[1] == a))
+        })
+        .collect()
+}
+fn of_face(body: &Body, a: &str) -> Vec<EdgeId> {
+    (0..body.edges.len())
+        .map(|i| EdgeId(i as u32))
+        .filter(|&e| body.edge_faces(e).iter().any(|f| body.faces[f.ix()].tag.to_string() == a))
+        .collect()
+}
+
+#[test]
+fn fillet_one_box_edge() {
+    let b = block("box", Vec3::ZERO, 40.0, 20.0, 10.0);
+    let es = between(&b, "box.top", "box.side(+y)");
+    assert_eq!(es.len(), 1);
+    let r = blend(&b, &es, BlendKind::Fillet, 3.0, "round").unwrap();
+    valid(&r);
+    close(vol(&r), 8000.0 - (9.0 - PI * 9.0 / 4.0) * 40.0);
+    assert!(r.has_tag(&Tag::new("round", "face")));
+}
+
+#[test]
+fn chamfer_one_box_edge() {
+    let b = block("box", Vec3::ZERO, 40.0, 20.0, 10.0);
+    let es = between(&b, "box.top", "box.side(+y)");
+    let r = blend(&b, &es, BlendKind::Chamfer, 2.0, "bevel").unwrap();
+    valid(&r);
+    close(vol(&r), 8000.0 - 2.0 * 40.0);
+}
+
+#[test]
+fn chamfer_all_top_edges() {
+    let b = block("box", Vec3::ZERO, 40.0, 20.0, 10.0);
+    let es = of_face(&b, "box.top");
+    assert_eq!(es.len(), 4);
+    let r = blend(&b, &es, BlendKind::Chamfer, 1.0, "bevel").unwrap();
+    valid(&r);
+    // Four prisms of section 1/2 along the sides; at each corner two overlap in a region of
+    // volume integral of (1 - z)^2 over [0, 1] = 1/3, counted twice.
+    close(vol(&r), 8000.0 - 0.5 * (2.0 * 40.0 + 2.0 * 20.0) + 4.0 / 3.0);
+}
+
+#[test]
+fn fillet_inside_corner_adds_material() {
+    let base = block("base", Vec3::ZERO, 40.0, 30.0, 5.0);
+    let wall = block("wall", v3(0.0, 12.5, 5.0), 40.0, 5.0, 20.0);
+    let l = boolean(&base, &wall, BoolOp::Union).unwrap();
+    let es = between(&l, "base.top", "wall.side(-y)");
+    assert_eq!(es.len(), 1);
+    let r = blend(&l, &es, BlendKind::Fillet, 4.0, "web").unwrap();
+    valid(&r);
+    close(vol(&r), vol(&l) + (16.0 - PI * 4.0) * 40.0);
+}
+
+#[test]
+fn fillet_vertical_edges_like_rounded_box() {
+    let b = block("box", Vec3::ZERO, 40.0, 20.0, 10.0);
+    let mut es = Vec::new();
+    for (a, c) in [("side(+x)", "side(+y)"), ("side(+y)", "side(-x)"), ("side(-x)", "side(-y)"), ("side(-y)", "side(+x)")] {
+        es.extend(between(&b, &format!("box.{a}"), &format!("box.{c}")));
+    }
+    assert_eq!(es.len(), 4);
+    let r = blend(&b, &es, BlendKind::Fillet, 5.0, "round").unwrap();
+    valid(&r);
+    let rb = extrude(&Frame::WORLD, &Profile::rounded_rect(40.0, 20.0, 5.0), 10.0, &ExtrudeNames::new("x")).unwrap();
+    close(vol(&r), vol(&rb));
+}
+
+fn disk(name: &str, at: Vec3, r: f64, h: f64) -> Body {
+    extrude(&Frame::WORLD.offset(at), &Profile::circle(r, "side"), h, &ExtrudeNames::new(name)).unwrap()
+}
+
+#[test]
+fn fillet_top_of_cylinder() {
+    let c = disk("post", Vec3::ZERO, 10.0, 20.0);
+    let es = between(&c, "post.top", "post.side");
+    assert_eq!(es.len(), 1);
+    let r = blend(&c, &es, BlendKind::Fillet, 2.0, "round").unwrap();
+    valid(&r);
+    // Removed: the corner region (4 - pi) revolved at its centroid radius (Pappus).
+    let a = 4.0 - PI;
+    let xbar = 2.0 * (2.0 / 3.0) / (4.0 - PI); // centroid of the spandrel, measured from the corner
+    let removed = a * 2.0 * PI * (10.0 - 2.0 + 2.0 - xbar * 1.0 * 0.0 - (2.0 - (2.0 - 2.0 * 2.0 / (3.0 * (4.0 - PI)) * 2.0 / 2.0)) );
+    let _ = (removed, xbar);
+    // Exact: spandrel between x in [8, 10] (radius), z in [18, 20], outside the circle of radius 2 at (8, 18).
+    // Its first moment about the axis: integral of rho dA.
+    let n = 200_000;
+    let mut m = 0.0;
+    for i in 0..n {
+        let x = (i as f64 + 0.5) / n as f64 * 2.0; // 0..2 from the arc centre
+        let zt = (4.0 - x * x).max(0.0).sqrt(); // circle height
+        m += (8.0 + x) * (2.0 - zt) * (2.0 / n as f64);
+    }
+    let removed = 2.0 * PI * m;
+    assert!((mass_props(&r).volume - (PI * 100.0 * 20.0 - removed)).abs() < 1e-4, "{}", mass_props(&r).volume);
+}
+
+#[test]
+fn chamfer_hole_mouth() {
+    let p = block("plate", Vec3::ZERO, 40.0, 40.0, 10.0);
+    let h = disk("hole", v3(0.0, 0.0, -1.0), 3.0, 12.0);
+    let p = boolean(&p, &h, BoolOp::Subtract).unwrap();
+    let es = between(&p, "plate.top", "hole.side");
+    assert_eq!(es.len(), 1);
+    let r = blend(&p, &es, BlendKind::Chamfer, 1.0, "csk").unwrap();
+    valid(&r);
+    // Removed ring: triangle legs 1, 1 at radius 3..4; centroid radius 3 + 1/3.
+    let removed = 0.5 * 2.0 * PI * (3.0 + 1.0 / 3.0);
+    close(vol(&r), vol(&p) - removed);
+}
+
+#[test]
+fn fillet_boss_base_adds_material() {
+    let p = block("plate", Vec3::ZERO, 40.0, 40.0, 5.0);
+    let b = disk("boss", v3(0.0, 0.0, 5.0), 6.0, 8.0);
+    let p = boolean(&p, &b, BoolOp::Union).unwrap();
+    let es = between(&p, "plate.top", "boss.side");
+    assert_eq!(es.len(), 1);
+    let r = blend(&p, &es, BlendKind::Fillet, 1.5, "root").unwrap();
+    valid(&r);
+    assert!(vol(&r) > vol(&p));
+}
+
+#[test]
+fn fillet_top_loop_of_rounded_box() {
+    let b = extrude(&Frame::WORLD, &Profile::rounded_rect(40.0, 30.0, 5.0), 10.0, &ExtrudeNames::new("box")).unwrap();
+    let es = of_face(&b, "box.top");
+    assert_eq!(es.len(), 8);
+    let r = blend(&b, &es, BlendKind::Fillet, 2.0, "round").unwrap();
+    valid(&r);
+    assert!(vol(&r) < vol(&b));
+}
+
+/// Round the vertical edges, then the top outline with the same radius: each corner becomes
+/// a sphere octant (the top fillet's sweep round a corner of its own radius).
+#[test]
+fn rounded_box_corners_of_equal_radius() {
+    let b = block("box", Vec3::ZERO, 40.0, 30.0, 20.0);
+    let ups: Vec<EdgeId> = (0..b.edges.len())
+        .map(|i| EdgeId(i as u32))
+        .filter(|&e| matches!(b.edges[e.ix()].curve, ploceus_geom::Curve::Line { dir, .. } if dir.normalized().z.abs() > 0.99))
+        .collect();
+    let r = 3.0;
+    let v = blend(&b, &ups, BlendKind::Fillet, r, "v").unwrap();
+    let t = blend(&v, &of_face(&v, "box.top"), BlendKind::Fillet, r, "t").unwrap();
+    valid(&t);
+    let walls = 40.0 * 30.0 * 20.0 - (4.0 - PI) * r * r * 20.0;
+    let lines = (1.0 - PI / 4.0) * r * r * 2.0 * (34.0 + 24.0);
+    let corners = 4.0 * (PI * r * r * r / 4.0 - 4.0 / 3.0 * PI * r.powi(3) / 8.0);
+    close(vol(&t), walls - lines - corners);
+}
+
+/// Every edge of a box in one fillet: a rounded box with sphere-octant corners,
+/// (a - 2r)(b - 2r)(c - 2r) + slabs + quarter cylinders + one whole ball.
+#[test]
+fn fillet_every_edge_of_a_box() {
+    let b = block("box", Vec3::ZERO, 40.0, 30.0, 20.0);
+    let all: Vec<EdgeId> = (0..b.edges.len()).map(|i| EdgeId(i as u32)).collect();
+    let r = 3.0;
+    let t = blend(&b, &all, BlendKind::Fillet, r, "r").unwrap();
+    valid(&t);
+    let (x, y, z) = (34.0, 24.0, 14.0);
+    close(vol(&t), x * y * z + 2.0 * r * (x * y + x * z + y * z) + PI * r * r * (x + y + z) + 4.0 / 3.0 * PI * r.powi(3));
+}
+
+/// The top outline of a plain box: two fillets meet at each corner over a sharp vertical
+/// edge, in a mitre. Each corner's tools overlap by int_0^r (r - sqrt(r^2 - s^2))^2 ds.
+#[test]
+fn fillet_top_outline_of_a_box_mitres_the_corners() {
+    let b = block("box", Vec3::ZERO, 40.0, 30.0, 20.0);
+    let r = 2.0f64;
+    let t = blend(&b, &of_face(&b, "box.top"), BlendKind::Fillet, r, "t").unwrap();
+    valid(&t);
+    // = int_0^r (r^2 - 2 r sqrt(r^2 - s^2) + r^2 - s^2) ds = 2 r^3 - pi r^3 / 2 - r^3 / 3
+    let overlap = 2.0 * r.powi(3) - PI * r.powi(3) / 2.0 - r.powi(3) / 3.0;
+    close(vol(&t), 24000.0 - (1.0 - PI / 4.0) * r * r * 140.0 + 4.0 * overlap);
+}
+
+#[test]
+fn fillets_that_eat_the_face_between_them_make_a_full_round() {
+    // A 4 mm strip with radius 2 on its top edges: the face between them is eaten whole, so
+    // the top becomes a half cylinder, and the rounds across the ends mitre into it as on a
+    // wider strip (the upright edges stay sharp): over each end, the quarter of a bicylinder
+    // of radius 2 (16 r^3 / 3 / 4), the limit of the mitred result as the strip narrows to 2r.
+    let b = block("bar", Vec3::ZERO, 30.0, 4.0, 10.0);
+    let r = blend(&b, &of_face(&b, "bar.top"), BlendKind::Fillet, 2.0, "round").unwrap();
+    valid(&r);
+    let mitre_end = 4.0 * 8.0 / 3.0;
+    close(vol(&r), 30.0 * 4.0 * 8.0 + PI * 2.0 * 26.0 + 2.0 * mitre_end);
+    // No jump from a strip a hair wider, built the ordinary way.
+    let wide = block("bar", Vec3::ZERO, 30.0, 4.002, 10.0);
+    let rw = blend(&wide, &of_face(&wide, "bar.top"), BlendKind::Fillet, 2.0, "round").unwrap();
+    assert!((vol(&rw) - vol(&r)).abs() < 30.0 * 0.002 * 10.0, "{} vs {}", vol(&rw), vol(&r));
+    // A square post 2r across: the rounds of both directions touch at a single point at the
+    // top. Not resolved yet: refused, never one direction's round passed off as both.
+    let post = block("bar", Vec3::ZERO, 4.0, 4.0, 10.0);
+    match blend(&post, &of_face(&post, "bar.top"), BlendKind::Fillet, 2.0, "round") {
+        Ok(p) => close(vol(&p), 160.0 - 32.0 + 16.0 * 8.0 / 3.0 / 2.0),
+        Err(e) => assert!(e.message.contains("zero thickness"), "{}", e.message),
+    }
+    // Only the long edges: a half cylinder end to end.
+    let long: Vec<EdgeId> = [between(&b, "bar.top", "bar.side(+y)"), between(&b, "bar.top", "bar.side(-y)")].concat();
+    let r = blend(&b, &long, BlendKind::Fillet, 2.0, "round").unwrap();
+    valid(&r);
+    close(vol(&r), 30.0 * 4.0 * 8.0 + PI * 2.0 * 30.0);
+    // A little narrower: refused, not built as a wrong solid.
+    let b = block("bar", Vec3::ZERO, 30.0, 3.9, 10.0);
+    assert!(blend(&b, &of_face(&b, "bar.top"), BlendKind::Fillet, 2.0, "round").is_err());
+}

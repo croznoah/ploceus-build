@@ -17,7 +17,7 @@ A reviewer found these problems:
    - I never modelled the phone's USB-C port, so nothing could check it. The instructions say to give a connector as a `port` on the reference part, and I skipped that to save effort. Doing it would have raised the W0545 plug-and-cable reachability check, which would have caught both problems.
 
 3. **Confusing, misleading or missing**
-   - The instructions say "model that object too as a `reference` part... with its connectors". The phone reference in `panda-parts` has no built-in connector, and I treated that as optional. A sharper warning would help, along the lines of: "a design that holds a charging device with no `port` on it is untested for cable access".
+   - The instructions say "model that object too as a `reference` part... with its connectors". The phone reference in `ploceus-parts` has no built-in connector, and I treated that as optional. A sharper warning would help, along the lines of: "a design that holds a charging device with no `port` on it is untested for cable access".
    - The tip-angle check and the "0 warnings" line read like completion signals. The digest's `checked:` note does say it didn't test "whether it does its job". That sentence is easy to skip.
    - `phone` is a plain box, so the digest cannot tell the phone's bottom edge from any other face.
 

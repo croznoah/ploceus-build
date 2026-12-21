@@ -13,7 +13,7 @@
   "cache_write": 19050,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Bash": 1,
    "Edit": 4
   },
@@ -28,7 +28,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I've built the holder in `design.panda`. It builds with 0 errors and 0 warnings, but it is a plain, unrounded block design, and I haven't tested the grip or strength.\n\n**How it works**\n- **Clip:** two flat fingers, 30 wide, 24 long and 5 thick, slide into the 12 mm gaps either side of one slat.\n- **Slot:** the 2.4 mm slot between the fingers grips the 2 mm slat with 0.2 mm clearance a side.\n- **Fit:** the fingers stay 6.8 mm clear of the slats above and below, so they enter easily. The back plate rests on the slats' front edges as a backstop.\n- **Cradle:** it hangs in front of the vent on an 82 \u00d7 76 mm back plate. The bottom ledge, two side walls (3 mm thick) and front lips hold the phone. The opening is 76 \u00d7 10 mm for the 75 \u00d7 9 mm phone. The side walls and front lips (8 mm wide, 40 mm tall) and a 3 mm-thick, 8 mm-tall bottom lip stop the phone falling forward.\n- **Phone fit:** I modelled the phone and the slats as reference parts. The build shows no overlaps, and the phone rests on the ledge.\n\n**Things to know**\n- The build's tilt check says the mount tips at about 3.6\u00b0 if knocked. It relies entirely on the clip's grip on the slat to stay put. A heavy phone on a flexible vent may need a snug fit, so you may want to print the slot slightly tighter.\n- The mount is one solid piece, about 69 g of PETG.\n- The vent depth, slat length and cradle height are my assumptions.",
+  "reply": "I've built the holder in `design.weave`. It builds with 0 errors and 0 warnings, but it is a plain, unrounded block design, and I haven't tested the grip or strength.\n\n**How it works**\n- **Clip:** two flat fingers, 30 wide, 24 long and 5 thick, slide into the 12 mm gaps either side of one slat.\n- **Slot:** the 2.4 mm slot between the fingers grips the 2 mm slat with 0.2 mm clearance a side.\n- **Fit:** the fingers stay 6.8 mm clear of the slats above and below, so they enter easily. The back plate rests on the slats' front edges as a backstop.\n- **Cradle:** it hangs in front of the vent on an 82 \u00d7 76 mm back plate. The bottom ledge, two side walls (3 mm thick) and front lips hold the phone. The opening is 76 \u00d7 10 mm for the 75 \u00d7 9 mm phone. The side walls and front lips (8 mm wide, 40 mm tall) and a 3 mm-thick, 8 mm-tall bottom lip stop the phone falling forward.\n- **Phone fit:** I modelled the phone and the slats as reference parts. The build shows no overlaps, and the phone rests on the ledge.\n\n**Things to know**\n- The build's tilt check says the mount tips at about 3.6\u00b0 if knocked. It relies entirely on the clip's grip on the slat to stay put. A heavy phone on a flexible vent may need a snug fit, so you may want to print the slot slightly tighter.\n- The mount is one solid piece, about 69 g of PETG.\n- The vent depth, slat length and cradle height are my assumptions.",
   "grade": {
    "file": true,
    "notes": [],
@@ -93,11 +93,11 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-outlines",
-   "panda-placement"
+   "ploceus-outlines",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -107,7 +107,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the marble run in `design.panda`. In the build's drop test, the marble goes down all three ramps and ends up in the tray.\n\n- **Shape:** a back wall 100 mm wide and 153 mm tall stands on a 120 \u00d7 80 mm tray base. Three ramps zig-zag down the wall: right, then left, then right. Each slopes about 7.6\u00b0 and the marble drops from the end of one onto the next. The last ramp drops it into the tray, which has a 9 mm rim to keep it in.\n- **Marble fit:** each ramp is a channel 20 mm wide between 3 mm rails, so a 16 mm marble has 2 mm to spare each side. The rails stand 10 mm above the channel floor. The two lower ramps have an end stop (a short wall across the channel) where the marble has to turn back.\n- **Shelf:** the base is much wider than the wall, so it should stand stably on a shelf. At 153 mm tall it fits under 160 mm. I did not run a tip-over check. It prints as one solid in PLA, about 200 g.\n- **Reference marble:** a 16 mm marble is modelled at the top of ramp 1. The build drops it and it comes to rest in the tray at about x 45 mm. It touches ramps 1 and 2 on the way down. The build reports 0 errors and 0 warnings, and all three checks pass.\n\nThe front of each ramp is open, so a marble dropped in hard could bounce out sideways. I did not test that.",
+  "reply": "I built the marble run in `design.weave`. In the build's drop test, the marble goes down all three ramps and ends up in the tray.\n\n- **Shape:** a back wall 100 mm wide and 153 mm tall stands on a 120 \u00d7 80 mm tray base. Three ramps zig-zag down the wall: right, then left, then right. Each slopes about 7.6\u00b0 and the marble drops from the end of one onto the next. The last ramp drops it into the tray, which has a 9 mm rim to keep it in.\n- **Marble fit:** each ramp is a channel 20 mm wide between 3 mm rails, so a 16 mm marble has 2 mm to spare each side. The rails stand 10 mm above the channel floor. The two lower ramps have an end stop (a short wall across the channel) where the marble has to turn back.\n- **Shelf:** the base is much wider than the wall, so it should stand stably on a shelf. At 153 mm tall it fits under 160 mm. I did not run a tip-over check. It prints as one solid in PLA, about 200 g.\n- **Reference marble:** a 16 mm marble is modelled at the top of ramp 1. The build drops it and it comes to rest in the tray at about x 45 mm. It touches ramps 1 and 2 on the way down. The build reports 0 errors and 0 warnings, and all three checks pass.\n\nThe front of each ramp is open, so a marble dropped in hard could bounce out sideways. I did not test that.",
   "grade": {
    "file": true,
    "notes": [],
@@ -167,11 +167,11 @@
   "cache_write": 16673,
   "tools": {
    "Write": 2,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Skill": 1
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 2,
   "build_errors": [
@@ -182,7 +182,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built a print-in-place fidget spinner in `design.panda`. It's two parts that print together already assembled, with no supports or assembly. I only checked it in the build's digest and section view. I haven't printed it, and I haven't tested how freely it spins.\n\n- **Spinner:** a 64 mm disc, 6 mm thick, with three 14 mm finger holes on a 21 mm radius. It carries the weight, and the walls around the holes are at least 4 mm thick.\n- **Hub:** a centre post, 11 mm tall, that the spinner turns on.\n  - The base is a 20 mm cone, a 45\u00b0 slope that narrows from 20 mm at the bed to 8 mm.\n  - The head flares out to 16 mm, at 45\u00b0 too, so it traps the spinner and you can rest your thumb on it.\n- **Clearance:** the gap between hub and spinner is 0.4 mm and follows the cone, so nothing bridges a flat gap. The build measures it at 0.41 mm, and the check for at least 0.3 mm passes.\n- **Printing:** both parts sit on the bed at z = 0, and the minimum wall check passes.\n\nThe build warns that the two parts are locked together and can't be pulled apart. That is the point of a print-in-place design, so I left it. If the spinner fuses to the hub on your printer, raise `clr` to 0.5 and reprint. If it spins loosely, lower it to 0.3.",
+  "reply": "I built a print-in-place fidget spinner in `design.weave`. It's two parts that print together already assembled, with no supports or assembly. I only checked it in the build's digest and section view. I haven't printed it, and I haven't tested how freely it spins.\n\n- **Spinner:** a 64 mm disc, 6 mm thick, with three 14 mm finger holes on a 21 mm radius. It carries the weight, and the walls around the holes are at least 4 mm thick.\n- **Hub:** a centre post, 11 mm tall, that the spinner turns on.\n  - The base is a 20 mm cone, a 45\u00b0 slope that narrows from 20 mm at the bed to 8 mm.\n  - The head flares out to 16 mm, at 45\u00b0 too, so it traps the spinner and you can rest your thumb on it.\n- **Clearance:** the gap between hub and spinner is 0.4 mm and follows the cone, so nothing bridges a flat gap. The build measures it at 0.41 mm, and the check for at least 0.3 mm passes.\n- **Printing:** both parts sit on the bed at z = 0, and the minimum wall check passes.\n\nThe build warns that the two parts are locked together and can't be pulled apart. That is the point of a print-in-place design, so I left it. If the spinner fuses to the hub on your printer, raise `clr` to 0.5 and reprint. If it spins loosely, lower it to 0.3.",
   "grade": {
    "file": true,
    "notes": [
@@ -255,7 +255,7 @@
     "cost": 0.129545,
     "renders": 1
    },
-   "interview": "1. **What I assumed.** I put both parts at z = 0 for one reason: so they would print on the bed with no flat gap to bridge. That was the only constraint I was working to, and the W0577 fix text pushed me toward it. It said to \"stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more\". I never thought about how someone holds the toy. I treated the head on top as the grip and did not ask what a hand does with the underside. I did not weigh an alternative, such as a hub base that stands proud below the spinner. I also never ran the \"walk through one use\" step for the bottom side.\n\n2. **Did I see it?** No. The section view did show the flat underside with hub and spinner level. I was checking the gap and the cone fit, and I did not look at the picture from the point of view of a finger. Two things would have made it visible. One is a use-walkthrough item I had written down, for example \"pinch between thumb and finger\". The other is a check that compares how far the hub sticks out beyond the spinner on each face. The digest gives only each part's overall z extent, so it never showed that the hub's bottom and the spinner's bottom were the same plane.\n\n3. **What was confusing or missing.**\n   - The W0577 fix text is about printability only, and it nudged me toward putting everything flush on the bed. Nothing in it mentions handling or grip.\n   - The `checked:` note says \"whether it does its job (write measurable needs as `check` lines; render it and look)\". That is correct, but it gives no example for hand-held toys, such as a hub protruding at least X mm on both faces.\n   - The Skill tool call itself was not confusing, but I loaded `panda-shapes` only after the first build, and the cone arguments were hard to find without it.\n\n4. **One change.** Make the print-in-place warning (W0577), or a short note next to it, list the hand-use questions as well. It should ask which face the hub is gripped from, whether it protrudes there, and whether the moving part can be touched while gripping. A built-in `check protrudes(hub, beyond: spinner, each side) >= 3 mm` would turn that into something I could measure."
+   "interview": "1. **What I assumed.** I put both parts at z = 0 for one reason: so they would print on the bed with no flat gap to bridge. That was the only constraint I was working to, and the W0577 fix text pushed me toward it. It said to \"stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more\". I never thought about how someone holds the toy. I treated the head on top as the grip and did not ask what a hand does with the underside. I did not weigh an alternative, such as a hub base that stands proud below the spinner. I also never ran the \"walk through one use\" step for the bottom side.\n\n2. **Did I see it?** No. The section view did show the flat underside with hub and spinner level. I was checking the gap and the cone fit, and I did not look at the picture from the point of view of a finger. Two things would have made it visible. One is a use-walkthrough item I had written down, for example \"pinch between thumb and finger\". The other is a check that compares how far the hub sticks out beyond the spinner on each face. The digest gives only each part's overall z extent, so it never showed that the hub's bottom and the spinner's bottom were the same plane.\n\n3. **What was confusing or missing.**\n   - The W0577 fix text is about printability only, and it nudged me toward putting everything flush on the bed. Nothing in it mentions handling or grip.\n   - The `checked:` note says \"whether it does its job (write measurable needs as `check` lines; render it and look)\". That is correct, but it gives no example for hand-held toys, such as a hub protruding at least X mm on both faces.\n   - The Skill tool call itself was not confusing, but I loaded `ploceus-shapes` only after the first build, and the cone arguments were hard to find without it.\n\n4. **One change.** Make the print-in-place warning (W0577), or a short note next to it, list the hand-use questions as well. It should ask which face the hub is gripped from, whether it protrudes there, and whether the moving part can be touched while gripping. A built-in `check protrudes(hub, beyond: spinner, each side) >= 3 mm` would turn that into something I could measure."
   }
  },
  {
@@ -272,7 +272,7 @@
   "cache_write": 7353,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [],
   "builds": 1,
@@ -283,7 +283,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the SD card box and its lid in `design.panda`. The build has 0 errors and 0 warnings, and the checks pass. I checked the magnet pockets by reading the feature positions and the section numbers in the build output. I did not model the magnets or the cards as reference parts, so their fit is not checked in the build.\n\n- **Box:** 32 \u00d7 50 \u00d7 14 mm, with a 26 \u00d7 34 \u00d7 12 mm cavity. That holds about four 24 \u00d7 32 \u00d7 2.1 mm cards stacked flat, with room to get a finger in. The cavity is 10.6 ml.\n- **Magnets:** two 10.2 mm pockets (0.2 mm over the magnet for a press fit) sit in the solid front strip of the box, at x = \u00b18 and y = \u221218. Each is 3 mm deep, so the magnet sits flush with the rim.\n- **Lid:** 32 \u00d7 50 \u00d7 5 mm, with matching pockets 3.2 mm deep on its underside, leaving 1.8 mm of lid above each magnet. A 1.5 mm lip fits inside the cavity with 0.3 mm clearance, which locates the lid.\n- **Snap:** the magnets in the lid and box meet face to face when the lid is down, and they pull it shut.\n- **Walls:** the thinnest wall in the box is 1.9 mm, beside the magnet pockets.\n\nThere is no thumb notch or hinge, so the lid lifts off completely. I can add either if you want.",
+  "reply": "I built the SD card box and its lid in `design.weave`. The build has 0 errors and 0 warnings, and the checks pass. I checked the magnet pockets by reading the feature positions and the section numbers in the build output. I did not model the magnets or the cards as reference parts, so their fit is not checked in the build.\n\n- **Box:** 32 \u00d7 50 \u00d7 14 mm, with a 26 \u00d7 34 \u00d7 12 mm cavity. That holds about four 24 \u00d7 32 \u00d7 2.1 mm cards stacked flat, with room to get a finger in. The cavity is 10.6 ml.\n- **Magnets:** two 10.2 mm pockets (0.2 mm over the magnet for a press fit) sit in the solid front strip of the box, at x = \u00b18 and y = \u221218. Each is 3 mm deep, so the magnet sits flush with the rim.\n- **Lid:** 32 \u00d7 50 \u00d7 5 mm, with matching pockets 3.2 mm deep on its underside, leaving 1.8 mm of lid above each magnet. A 1.5 mm lip fits inside the cavity with 0.3 mm clearance, which locates the lid.\n- **Snap:** the magnets in the lid and box meet face to face when the lid is down, and they pull it shut.\n- **Walls:** the thinnest wall in the box is 1.9 mm, beside the magnet pockets.\n\nThere is no thumb notch or hinge, so the lid lifts off completely. I can add either if you want.",
   "grade": {
    "file": true,
    "notes": [],
@@ -371,7 +371,7 @@
    "Glob": 1,
    "Read": 1,
    "Edit": 3,
-   "mcp__panda__build": 2
+   "mcp__ploceus__build": 2
   },
   "skills": [],
   "builds": 2,
@@ -383,7 +383,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I resized the tray in `design.panda` to fit the drawer and kept the three compartments.\n\n- **Outer size:** 119 x 79 x 24 mm. That leaves 0.5 mm of clearance on each side in x and y, and 1 mm of height in the 120 x 80 x 25 drawer.\n- **Compartments:** two 2 mm dividers split the inside into three equal compartments, each about 36 mm wide and 75 mm deep. The dividers stand 22 mm tall, 2 mm below the rim.\n- **Walls and floor:** 2 mm throughout, with 6 mm rounded outer corners.\n- **Checks:** I added checks that width is at most 120 mm, depth at most 80 mm, height at most 25 mm, and that the tray is a single solid. All four pass.\n\nI did not model the drawer itself as a reference part, so the fit rests on those size checks rather than a modelled fit.",
+  "reply": "I resized the tray in `design.weave` to fit the drawer and kept the three compartments.\n\n- **Outer size:** 119 x 79 x 24 mm. That leaves 0.5 mm of clearance on each side in x and y, and 1 mm of height in the 120 x 80 x 25 drawer.\n- **Compartments:** two 2 mm dividers split the inside into three equal compartments, each about 36 mm wide and 75 mm deep. The dividers stand 22 mm tall, 2 mm below the rim.\n- **Walls and floor:** 2 mm throughout, with 6 mm rounded outer corners.\n- **Checks:** I added checks that width is at most 120 mm, depth at most 80 mm, height at most 25 mm, and that the tray is a single solid. All four pass.\n\nI did not model the drawer itself as a reference part, so the fit rests on those size checks rather than a modelled fit.",
   "grade": {
    "file": true,
    "notes": [],
@@ -478,10 +478,10 @@
    "Read": 1,
    "Bash": 1,
    "Edit": 2,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-assembly"
+   "ploceus-assembly"
   ],
   "builds": 1,
   "build_errors": [
@@ -491,9 +491,9 @@
   "probes": 0,
   "looks": 1,
   "denied": [
-   "Bash:{\"command\": \"cat >> design.panda <<'EOF'\\nEOF\\necho\"}"
+   "Bash:{\"command\": \"cat >> design.weave <<'EOF'\\nEOF\\necho\"}"
   ],
-  "reply": "I added a lid hinged along the back edge of the tray. It builds with 0 errors and 0 warnings. The hinge opens from 0 to 110\u00b0 without hitting anything, and I checked it posed at 90\u00b0.\n\n- **Lid:** a 150 \u00d7 90 \u00d7 3 mm plate with the same rounded corners as the tray. It sits flat on the tray's top rim at z = 30.\n- **Hinge:** the axis is 7 mm behind the back wall, level with the middle of the lid. The tray has two 12 mm knuckles at the ends, and the lid has one long knuckle between them with 4 mm gaps.\n- **Pin:** a separate 3 mm pin, 142 mm long, that pushes in from the end. The bores are 3.4 mm, so it turns freely, and the closest gap to the pin is 0.2 mm. Printing it as its own part means the hinge can be assembled.\n- **Parameters:** the hinge position follows `len`, `wid` and `ht`, so it keeps working if you resize the tray.\n\nThe lid has no latch. It stays shut under its own weight, but it can swing open if you tip or shake the tray while carrying it. A small snap or clasp on the front edge would fix that. Tell me if you want one.\n\nThe design is in `design.panda`.",
+  "reply": "I added a lid hinged along the back edge of the tray. It builds with 0 errors and 0 warnings. The hinge opens from 0 to 110\u00b0 without hitting anything, and I checked it posed at 90\u00b0.\n\n- **Lid:** a 150 \u00d7 90 \u00d7 3 mm plate with the same rounded corners as the tray. It sits flat on the tray's top rim at z = 30.\n- **Hinge:** the axis is 7 mm behind the back wall, level with the middle of the lid. The tray has two 12 mm knuckles at the ends, and the lid has one long knuckle between them with 4 mm gaps.\n- **Pin:** a separate 3 mm pin, 142 mm long, that pushes in from the end. The bores are 3.4 mm, so it turns freely, and the closest gap to the pin is 0.2 mm. Printing it as its own part means the hinge can be assembled.\n- **Parameters:** the hinge position follows `len`, `wid` and `ht`, so it keeps working if you resize the tray.\n\nThe lid has no latch. It stays shut under its own weight, but it can swing open if you tip or shake the tray while carrying it. A small snap or clasp on the front edge would fix that. Tell me if you want one.\n\nThe design is in `design.weave`.",
   "grade": {
    "file": true,
    "notes": [],

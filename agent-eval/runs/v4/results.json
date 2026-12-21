@@ -22,7 +22,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I saved the plate as `design.panda`, and it builds with 0 errors and 0 warnings. I didn't render a picture.\n\n- **Plate:** 60 \u00d7 40 \u00d7 4 mm, PETG, with a volume of 9,454.7 mm\u00b3.\n- **Holes:** four M3 clearance holes (3.4 mm diameter), cut all the way through. Each is centred 5 mm in from both edges, so the hole centres form a 50 \u00d7 30 mm rectangle.\n- **Params:** length, width, thickness and the 5 mm hole inset are all adjustable.",
+  "reply": "I saved the plate as `design.weave`, and it builds with 0 errors and 0 warnings. I didn't render a picture.\n\n- **Plate:** 60 \u00d7 40 \u00d7 4 mm, PETG, with a volume of 9,454.7 mm\u00b3.\n- **Holes:** four M3 clearance holes (3.4 mm diameter), cut all the way through. Each is centred 5 mm in from both edges, so the hole centres form a 50 \u00d7 30 mm rectangle.\n- **Params:** length, width, thickness and the 5 mm hole inset are all adjustable.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -66,7 +66,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I saved the standoff as `design.panda`, and it builds with 0 errors and 0 warnings.\n\n- **Body:** a cylinder 8 mm in diameter and 15 mm tall.\n- **Bore:** an M3 clearance hole, 3.4 mm in diameter, cut all the way through.\n- **Result:** the part measures 8 \u00d7 8 \u00d7 15 mm and has a volume of 617.8 mm\u00b3.\n\nI made the outside diameter (`od`) and the height (`height`) adjustable parameters. The material is set to PETG, which you didn't specify, so change it if you want something else.",
+  "reply": "I saved the standoff as `design.weave`, and it builds with 0 errors and 0 warnings.\n\n- **Body:** a cylinder 8 mm in diameter and 15 mm tall.\n- **Bore:** an M3 clearance hole, 3.4 mm in diameter, cut all the way through.\n- **Result:** the part measures 8 \u00d7 8 \u00d7 15 mm and has a volume of 617.8 mm\u00b3.\n\nI made the outside diameter (`od`) and the height (`height`) adjustable parameters. The material is set to PETG, which you didn't specify, so change it if you want something else.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -105,8 +105,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -114,7 +114,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I built the L-bracket and saved it as `design.panda`. The build had 0 errors and 0 warnings, and the single-solid check passed.\n\n- **Overall size:** 50 \u00d7 30 \u00d7 30 mm, 8,359 mm\u00b3.\n- **Base:** 50 \u00d7 30 \u00d7 3 mm plate.\n- **Wall:** 50 mm wide and 3 mm thick, flush with the +y long edge. It rises 27 mm above the base, so the bracket is 30 mm tall.\n- **Base holes:** two M4 clearance holes (4.5 mm), at x = \u00b110. They sit at y = \u22121.5, the centre of the 27 mm of base in front of the wall.\n- **Wall holes:** two M4 clearance holes at x = \u00b110 and 20 mm above the bottom. They go through the wall only.\n\nWidth, depth, height, thickness and the \u00b110 hole offset are named params, so you can change them. The hole height of 20 mm is fixed in the wall-hole line, not a param.\n\nI set the material to PETG, which you didn't specify, so change it if you want something else.",
+  "reply": "I built the L-bracket and saved it as `design.weave`. The build had 0 errors and 0 warnings, and the single-solid check passed.\n\n- **Overall size:** 50 \u00d7 30 \u00d7 30 mm, 8,359 mm\u00b3.\n- **Base:** 50 \u00d7 30 \u00d7 3 mm plate.\n- **Wall:** 50 mm wide and 3 mm thick, flush with the +y long edge. It rises 27 mm above the base, so the bracket is 30 mm tall.\n- **Base holes:** two M4 clearance holes (4.5 mm), at x = \u00b110. They sit at y = \u22121.5, the centre of the 27 mm of base in front of the wall.\n- **Wall holes:** two M4 clearance holes at x = \u00b110 and 20 mm above the bottom. They go through the wall only.\n\nWidth, depth, height, thickness and the \u00b110 hole offset are named params, so you can change them. The hole height of 20 mm is fixed in the wall-hole line, not a param.\n\nI set the material to PETG, which you didn't specify, so change it if you want something else.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -154,7 +154,7 @@
    "Bash": 1
   },
   "skills": [
-   "panda-placement"
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -162,7 +162,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I updated `design.panda` for the 50 x 35 mm board. The build has 0 errors and 0 warnings, and all three checks pass.\n\n- **Board size:** `board_l` is now 50 and `board_w` is 35. The box and lid are each 60 x 45 mm. The box is 18 mm tall and the lid is 2 mm thick. The posts and screw holes follow the new size.\n- **Second cable slot:** `cable2` is a copy of `cable` on `body.side(+x)`, at the same height, so it sits in the end wall opposite the first slot. Each slot removes about 90 mm\u00b3, so they are two separate cuts.\n- **Labels:** I also changed the header comment and the design title to say 50 x 35.\n\nThe digest labels the original `cable` slot as `body.side(-+x)`. That looks like a display quirk, since I didn't touch that line, but I haven't rendered the design to confirm the slot sits on the -x wall.",
+  "reply": "I updated `design.weave` for the 50 x 35 mm board. The build has 0 errors and 0 warnings, and all three checks pass.\n\n- **Board size:** `board_l` is now 50 and `board_w` is 35. The box and lid are each 60 x 45 mm. The box is 18 mm tall and the lid is 2 mm thick. The posts and screw holes follow the new size.\n- **Second cable slot:** `cable2` is a copy of `cable` on `body.side(+x)`, at the same height, so it sits in the end wall opposite the first slot. Each slot removes about 90 mm\u00b3, so they are two separate cuts.\n- **Labels:** I also changed the header comment and the design title to say 50 x 35.\n\nThe digest labels the original `cable` slot as `body.side(-+x)`. That looks like a display quirk, since I didn't touch that line, but I haven't rendered the design to confirm the slot sits on the -x wall.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -210,8 +210,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -219,7 +219,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I wrote `design.panda` with two PETG parts. It builds with 0 errors and 0 warnings, and the digest shows the sizes you asked for. I didn't render it.\n\n- **Box:** 80 \u00d7 60 \u00d7 35 mm with 4 mm rounded vertical corners. The pocket leaves 2 mm walls and a 2 mm floor, with 2 mm inside corner radii. Box volume is 27,763 mm\u00b3.\n- **Standoffs:** four, 7 mm diameter and 5 mm tall, on the inside floor at the corners of a 64 \u00d7 44 mm rectangle centred in the box. Each has an M3 tap hole 6 mm deep.\n- **USB-C slot:** 10 \u00d7 4 mm with round ends, cut through the +x wall (a short wall), centred 9 mm above the outside bottom.\n- **Lid:** an 80 \u00d7 60 \u00d7 2 mm plate with the same 4 mm corners.\n\nI set length, width, height, wall and corner radius as parameters. The M3 holes use the plain tap size (2.5 mm), not the 3D-print-opened one. If your printer prints holes small, change `M3 tap` to `M3 tap printed`.",
+  "reply": "I wrote `design.weave` with two PETG parts. It builds with 0 errors and 0 warnings, and the digest shows the sizes you asked for. I didn't render it.\n\n- **Box:** 80 \u00d7 60 \u00d7 35 mm with 4 mm rounded vertical corners. The pocket leaves 2 mm walls and a 2 mm floor, with 2 mm inside corner radii. Box volume is 27,763 mm\u00b3.\n- **Standoffs:** four, 7 mm diameter and 5 mm tall, on the inside floor at the corners of a 64 \u00d7 44 mm rectangle centred in the box. Each has an M3 tap hole 6 mm deep.\n- **USB-C slot:** 10 \u00d7 4 mm with round ends, cut through the +x wall (a short wall), centred 9 mm above the outside bottom.\n- **Lid:** an 80 \u00d7 60 \u00d7 2 mm plate with the same 4 mm corners.\n\nI set length, width, height, wall and corner radius as parameters. The M3 holes use the plain tap size (2.5 mm), not the 3D-print-opened one. If your printer prints holes small, change `M3 tap` to `M3 tap printed`.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -273,7 +273,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I rounded the four vertical edges, but I couldn't add the hole chamfers because chamfers aren't built yet.\n\n- **Rounded edges:** In `design.panda` I swapped the base for `rounded_plate(size(60, 40), t: 4, r: 3)`. That gives the same shape as a 3 mm fillet on the four outer vertical edges. The build has 0 errors, and the plate is still 60 \u00d7 40 \u00d7 4 mm.\n- **Hole chamfers:** The 0.5 mm chamfer on the top edge of each hole is missing. The four M3 clearance holes are unchanged. I didn't imitate the chamfer with other features, because the result wouldn't be the same shape.",
+  "reply": "I rounded the four vertical edges, but I couldn't add the hole chamfers because chamfers aren't built yet.\n\n- **Rounded edges:** In `design.weave` I swapped the base for `rounded_plate(size(60, 40), t: 4, r: 3)`. That gives the same shape as a 3 mm fillet on the four outer vertical edges. The build has 0 errors, and the plate is still 60 \u00d7 40 \u00d7 4 mm.\n- **Hole chamfers:** The 0.5 mm chamfer on the top edge of each hole is missing. The four M3 clearance holes are unchanged. I didn't imitate the chamfer with other features, because the result wouldn't be the same shape.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -312,8 +312,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -321,7 +321,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I built the rail in `design.panda`, and it builds with 0 errors and 0 warnings. The digest shows an overall size of 120 \u00d7 20 \u00d7 14 mm and a volume of 17,379 mm\u00b3.\n\n- **Bar:** 120 \u00d7 20 \u00d7 6 mm.\n- **Holes:** six M4 clearance holes (4.5 mm) through the bar on its centre line, 20 mm apart and centred on the length.\n- **Lip:** 4 mm thick and 8 mm tall, on top of the bar and flush with the +y long edge. I took \"flush\" to mean it runs the full 120 mm length. The bar's top is at z = 6 and the lip's top at z = 14.\n- **Notches:** three, each 8 mm long and 3 mm deep, cut across the full thickness of the lip at x = \u221240, 0 and +40.\n- **Params:** the main dimensions (length, width, thicknesses, notch size and spacing) are named params, so you can change them.\n\nThe volume matches the features: the three notches remove 288 mm\u00b3 (8 \u00d7 4 \u00d7 3 \u00d7 3) from the lip.",
+  "reply": "I built the rail in `design.weave`, and it builds with 0 errors and 0 warnings. The digest shows an overall size of 120 \u00d7 20 \u00d7 14 mm and a volume of 17,379 mm\u00b3.\n\n- **Bar:** 120 \u00d7 20 \u00d7 6 mm.\n- **Holes:** six M4 clearance holes (4.5 mm) through the bar on its centre line, 20 mm apart and centred on the length.\n- **Lip:** 4 mm thick and 8 mm tall, on top of the bar and flush with the +y long edge. I took \"flush\" to mean it runs the full 120 mm length. The bar's top is at z = 6 and the lip's top at z = 14.\n- **Notches:** three, each 8 mm long and 3 mm deep, cut across the full thickness of the lip at x = \u221240, 0 and +40.\n- **Params:** the main dimensions (length, width, thicknesses, notch size and spacing) are named params, so you can change them.\n\nThe volume matches the features: the three notches remove 288 mm\u00b3 (8 \u00d7 4 \u00d7 3 \u00d7 3) from the lip.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -360,8 +360,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -369,7 +369,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I built the tower in `design.panda`. The build finished with 0 errors and 0 warnings.\n\n- **Base:** 40 \u00d7 40 \u00d7 5 mm square.\n- **Column:** 20 mm diameter, 40 mm tall, centred on the base.\n- **Cap:** 30 \u00d7 30 \u00d7 4 mm square on top of the column.\n- **Bore:** 8 mm hole down the axis, cut through the whole tower.\n- **Feet:** four round feet, 6 mm diameter and 3 mm tall, under the base at the corners of a 30 \u00d7 30 mm square.\n\nThe base is 5 mm thick and the feet sit below it, so the 52 mm total height includes the 3 mm of feet. The part is 40 \u00d7 40 \u00d7 52 mm and 22,042.7 mm\u00b3 in volume. The dimensions are `param`s, so you can change them.",
+  "reply": "I built the tower in `design.weave`. The build finished with 0 errors and 0 warnings.\n\n- **Base:** 40 \u00d7 40 \u00d7 5 mm square.\n- **Column:** 20 mm diameter, 40 mm tall, centred on the base.\n- **Cap:** 30 \u00d7 30 \u00d7 4 mm square on top of the column.\n- **Bore:** 8 mm hole down the axis, cut through the whole tower.\n- **Feet:** four round feet, 6 mm diameter and 3 mm tall, under the base at the corners of a 30 \u00d7 30 mm square.\n\nThe base is 5 mm thick and the feet sit below it, so the 52 mm total height includes the 3 mm of feet. The part is 40 \u00d7 40 \u00d7 52 mm and 22,042.7 mm\u00b3 in volume. The dimensions are `param`s, so you can change them.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -408,8 +408,8 @@
    "Bash": 1
   },
   "skills": [
-   "panda-placement",
-   "panda-shapes"
+   "ploceus-placement",
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -417,7 +417,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I built the bracket in `design.panda`. The build has 0 errors and the single-solid check passes.\n\n- **Back plate:** 60 wide \u00d7 4 thick \u00d7 50 tall. It stands upright with its front face toward +y.\n- **Shelf:** 60 wide \u00d7 4 thick, sticking out 30 mm from the front face. Its underside is 20 mm above the bottom of the plate, so it runs from z = 20 to z = 24.\n- **Screw holes:** two M4 clearance holes (4.5 mm) through the plate, 40 mm above the bottom and 20 mm either side of the centre.\n- **Overall size:** 60 \u00d7 34 \u00d7 50 mm, with a volume of 19,072.8 mm\u00b3.\n\nThe width, plate height, thickness, shelf depth, shelf height and screw positions are all `param`s, so you can change them. I cut the holes before adding the shelf, so they only go through the plate.",
+  "reply": "I built the bracket in `design.weave`. The build has 0 errors and the single-solid check passes.\n\n- **Back plate:** 60 wide \u00d7 4 thick \u00d7 50 tall. It stands upright with its front face toward +y.\n- **Shelf:** 60 wide \u00d7 4 thick, sticking out 30 mm from the front face. Its underside is 20 mm above the bottom of the plate, so it runs from z = 20 to z = 24.\n- **Screw holes:** two M4 clearance holes (4.5 mm) through the plate, 40 mm above the bottom and 20 mm either side of the centre.\n- **Overall size:** 60 \u00d7 34 \u00d7 50 mm, with a volume of 19,072.8 mm\u00b3.\n\nThe width, plate height, thickness, shelf depth, shelf height and screw positions are all `param`s, so you can change them. I cut the holes before adding the shelf, so they only go through the plate.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -462,7 +462,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I edited `design.panda`, and it builds with 0 errors and 0 warnings.\n\n- **Standoffs:** I removed the posts and their M3 tap holes.\n- **Mounting holes:** Four M3 clearance holes (3.4 mm diameter) now go through the 2 mm floor. They sit at the old standoff positions, a 64 \u00d7 44 mm rectangle.\n- **USB slot:** It is now 12 \u00d7 4 mm instead of 10 \u00d7 4 mm.\n\nThe box is still 80 \u00d7 60 \u00d7 35 mm. The lid is unchanged.",
+  "reply": "I edited `design.weave`, and it builds with 0 errors and 0 warnings.\n\n- **Standoffs:** I removed the posts and their M3 tap holes.\n- **Mounting holes:** Four M3 clearance holes (3.4 mm diameter) now go through the 2 mm floor. They sit at the old standoff positions, a 64 \u00d7 44 mm rectangle.\n- **USB slot:** It is now 12 \u00d7 4 mm instead of 10 \u00d7 4 mm.\n\nThe box is still 80 \u00d7 60 \u00d7 35 mm. The lid is unchanged.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -511,8 +511,8 @@
    "Edit": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 2,
   "build_errors": [
@@ -521,7 +521,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I built only part of this. `design.panda` has the 20 x 20 x 40 mm block and the 6 mm hole, 30 mm deep from the top. The 4 mm cross hole is missing. The build now has 0 errors.\n\nPanda can't yet cut one round hole across another. The cross hole failed with error E0520, \"two round features cross each other\". The error says reordering the features won't avoid it, so I left the cross hole out rather than fake it.\n\nThe block's volume with the vertical hole is 15,151.8 mm\u00b3.\n\nIf you want the cross hole later, this is the line to add once Panda supports it:\n`cross = cut hole(d: 4) on body.side(-x) at {z: 20} through`\n\nI haven't added it to the file. The parameters `cd` and `cross_z` are already in the file, so you can use them in that line.",
+  "reply": "I built only part of this. `design.weave` has the 20 x 20 x 40 mm block and the 6 mm hole, 30 mm deep from the top. The 4 mm cross hole is missing. The build now has 0 errors.\n\nPloceus can't yet cut one round hole across another. The cross hole failed with error E0520, \"two round features cross each other\". The error says reordering the features won't avoid it, so I left the cross hole out rather than fake it.\n\nThe block's volume with the vertical hole is 15,151.8 mm\u00b3.\n\nIf you want the cross hole later, this is the line to add once Ploceus supports it:\n`cross = cut hole(d: 4) on body.side(-x) at {z: 20} through`\n\nI haven't added it to the file. The parameters `cd` and `cross_z` are already in the file, so you can use them in that line.",
   "grade": {
    "file": true,
    "errors": 0,

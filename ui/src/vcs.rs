@@ -3,7 +3,7 @@
 //! A design lives in its own folder, and that folder is a git repository: every
 //! agent turn ends in a commit, the History tab is the commit log, and restoring
 //! a version is a new commit that brings its files back, so nothing is lost.
-//! Panda's own data (`.panda/`: the chats) is ignored. It is a plain repository: `git log` and any remote work on it too.
+//! Ploceus's own data (`.ploceus/`: the chats) is ignored. It is a plain repository: `git log` and any remote work on it too.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -17,15 +17,15 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// What `.gitignore` says when Panda starts a repository.
-const GITIGNORE: &str = "# Panda's own data (the chats).\n.panda/\n";
+/// What `.gitignore` says when Ploceus starts a repository.
+const GITIGNORE: &str = "# Ploceus's own data (the chats).\n.ploceus/\n";
 
 /// The trailer naming the agent that made a version.
-pub const AGENT_TRAILER: &str = "Panda-Agent";
+pub const AGENT_TRAILER: &str = "Ploceus-Agent";
 /// The trailer naming the chat an agent turn ran in.
-pub const CHAT_TRAILER: &str = "Panda-Chat";
+pub const CHAT_TRAILER: &str = "Ploceus-Chat";
 /// The trailer naming the version a restore brought back.
-pub const RESTORED_TRAILER: &str = "Panda-Restored";
+pub const RESTORED_TRAILER: &str = "Ploceus-Restored";
 
 /// One commit, as History shows it.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,11 +40,11 @@ pub struct Version {
     /// Seconds since the epoch, and the author's UTC offset in seconds.
     pub time: i64,
     pub offset: i32,
-    /// The agent that made it (`Panda-Agent:`), if any.
+    /// The agent that made it (`Ploceus-Agent:`), if any.
     pub agent: Option<String>,
-    /// The version it restored (`Panda-Restored:`), if it was a restore.
+    /// The version it restored (`Ploceus-Restored:`), if it was a restore.
     pub restored: Option<String>,
-    /// The chat its agent turn ran in (`Panda-Chat:`).
+    /// The chat its agent turn ran in (`Ploceus-Chat:`).
     pub chat: Option<u64>,
     /// The first version (no parent).
     pub root: bool,
@@ -53,9 +53,9 @@ pub struct Version {
 /// How a folder stands with git.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Repo {
-    /// The folder is a repository's top: Panda keeps its history.
+    /// The folder is a repository's top: Ploceus keeps its history.
     Own,
-    /// The folder is inside another repository (whose top is given): Panda leaves it alone.
+    /// The folder is inside another repository (whose top is given): Ploceus leaves it alone.
     Inside(PathBuf),
     /// No repository.
     None,
@@ -88,7 +88,7 @@ fn open(folder: &Path) -> Result<gix::Repository> {
 
 /// Who commits when git has no `user.name`: the account's name, at this machine.
 fn fallback_identity() -> (String, String) {
-    let user = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "panda".into());
+    let user = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "ploceus".into());
     let host = std::fs::read_to_string("/etc/hostname").map(|h| h.trim().to_string()).ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "localhost".into());
     (user.clone(), format!("{user}@{host}"))
 }
@@ -448,18 +448,18 @@ mod tests {
 
     #[test]
     fn versions_round_trip() {
-        let dir = std::env::temp_dir().join(format!("panda-vcs-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ploceus-vcs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join(".panda")).unwrap();
-        std::fs::write(dir.join("box.panda"), "design box \"Box\"\n").unwrap();
-        std::fs::write(dir.join(".panda/chats.json"), "[]").unwrap();
+        std::fs::create_dir_all(dir.join(".ploceus")).unwrap();
+        std::fs::write(dir.join("box.weave"), "design box \"Box\"\n").unwrap();
+        std::fs::write(dir.join(".ploceus/chats.json"), "[]").unwrap();
         init(&dir, Some("Start the design")).unwrap();
         assert_eq!(status(&dir), Repo::Own);
         assert!(changes(&dir).is_empty());
         std::fs::create_dir_all(dir.join("parts")).unwrap();
-        std::fs::write(dir.join("parts/lid.panda"), "part lid {}\n").unwrap();
-        std::fs::write(dir.join("box.panda"), "design box \"Box\"\ninclude \"parts/lid.panda\"\n").unwrap();
-        assert_eq!(changes(&dir), ["box.panda", "parts/lid.panda"]);
+        std::fs::write(dir.join("parts/lid.weave"), "part lid {}\n").unwrap();
+        std::fs::write(dir.join("box.weave"), "design box \"Box\"\ninclude \"parts/lid.weave\"\n").unwrap();
+        assert_eq!(changes(&dir), ["box.weave", "parts/lid.weave"]);
         let m = message("Add a lid", "Split the lid into its own file.", &[(AGENT_TRAILER, "Claude Sonnet 5.5")]);
         let second = commit_all(&dir, &m).unwrap().unwrap();
         assert_eq!(commit_all(&dir, "nothing").unwrap(), None);
@@ -469,14 +469,14 @@ mod tests {
         assert_eq!(log[0].body, "Split the lid into its own file.");
         assert_eq!(log[0].agent.as_deref(), Some("Claude Sonnet 5.5"));
         assert!(log[1].root && !log[0].root);
-        // .panda/ stays out of versions.
-        let out = dir.join(".panda/v");
+        // .ploceus/ stays out of versions.
+        let out = dir.join(".ploceus/v");
         extract(&dir, &log[1].id, &out).unwrap();
-        assert!(out.join("box.panda").exists() && !out.join("parts").exists() && !out.join(".panda").exists());
+        assert!(out.join("box.weave").exists() && !out.join("parts").exists() && !out.join(".ploceus").exists());
         // Restore the first version: the lid file goes, a new version says so.
         restore(&dir, &log[1].id, "3:00 PM").unwrap();
-        assert!(!dir.join("parts/lid.panda").exists());
-        assert_eq!(std::fs::read_to_string(dir.join("box.panda")).unwrap(), "design box \"Box\"\n");
+        assert!(!dir.join("parts/lid.weave").exists());
+        assert_eq!(std::fs::read_to_string(dir.join("box.weave")).unwrap(), "design box \"Box\"\n");
         let log2 = super::log(&dir, 50).unwrap();
         assert_eq!(log2.len(), 3);
         assert_eq!(log2[0].restored.as_deref(), Some(log[1].id.as_str()));
@@ -491,7 +491,7 @@ mod tests {
 
     #[test]
     fn origin_round_trip() {
-        let dir = std::env::temp_dir().join(format!("panda-vcs-origin-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ploceus-vcs-origin-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         init(&dir, None).unwrap();
         assert_eq!(origin(&dir), None);
@@ -514,9 +514,9 @@ mod tests {
     fn ignore_rules() {
         assert!(glob("*.step", "a.step"));
         assert!(!glob("*.step", "a/b.step"));
-        let ig = Ignore { rules: vec![(false, true, false, ".panda".into()), (false, false, false, "*.stl".into()), (true, false, false, "keep.stl".into())] };
-        assert!(ig.ignored(".panda", true));
-        assert!(!ig.ignored(".panda", false));
+        let ig = Ignore { rules: vec![(false, true, false, ".ploceus".into()), (false, false, false, "*.stl".into()), (true, false, false, "keep.stl".into())] };
+        assert!(ig.ignored(".ploceus", true));
+        assert!(!ig.ignored(".ploceus", false));
         assert!(ig.ignored("out/x.stl", false));
         assert!(!ig.ignored("keep.stl", false));
     }

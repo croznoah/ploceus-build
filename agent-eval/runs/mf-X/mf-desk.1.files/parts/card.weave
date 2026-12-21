@@ -1,0 +1,12 @@
+design card "card (from desk_organizer)"
+use "../params.weave"
+
+part card material PLA {
+  // side profile (y, z): low front lip, tall back; a 22 mm slot leaning back 12 deg holds the stack
+  body   = polygon([-18, 0], [24, 0], [24, 46], [-18, 20], h: 100) at {x: card_x - 50, y: card_y, z: top} along +x
+  slot   = cut polygon([-13, 6], [9, 6], [17.5, 46], [-13, 46], h: 93) at {x: card_x - 46.5, y: card_y, z: top} along +x
+  plug   = add rounded_box(plug_s, plug_s, h: plug_h, r: 3) at {x: card_x, y: card_y, z: top - plug_h}
+  tip    = chamfer plug.bottom.edges 0.8
+  soft   = fillet outside 1.5
+}
+check height(card.slot) >= 30

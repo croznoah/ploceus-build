@@ -1,0 +1,260 @@
+//! Designs in several files: `include` builds another file's parts here (its params set, its
+//! parts named and placed); `use` brings in shared params. Cross-part features and checks work
+//! across files, and problems point at their own file and line.
+
+use std::path::{Path, PathBuf};
+
+/// A folder of design files, written fresh for one test.
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(name: &str, files: &[(&str, &str)]) -> Dir {
+        let d = std::env::temp_dir().join(format!("ploceus-files-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for (path, text) in files {
+            let p = d.join(path);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        }
+        Dir(d)
+    }
+
+    /// Build a file of the folder: the model and its digest.
+    fn build(&self, file: &str) -> (ploceus_eval::Model, String) {
+        let p = self.0.join(file);
+        let src = std::fs::read_to_string(&p).unwrap();
+        let m = ploceus_eval::evaluate_in(&src, p.parent());
+        let d = ploceus_eval::digest(&m, &src, Path::new(file).file_name().unwrap().to_str().unwrap());
+        (m, d)
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn part<'a>(m: &'a ploceus_eval::Model, name: &str) -> &'a ploceus_eval::PartModel {
+    m.parts.iter().find(|p| p.name == name).unwrap_or_else(|| panic!("no part {name}"))
+}
+
+fn bounds(m: &ploceus_eval::Model, name: &str) -> (ploceus_geom::Vec3, ploceus_geom::Vec3) {
+    part(m, name).body.as_ref().unwrap().bounds().unwrap()
+}
+
+const PARAMS: &str = "param thick = 6\nlet gap = 0.5\n";
+const GEAR: &str = "design gear\nuse \"../params.weave\"\nparam teeth = 20 in 8..80\npart gear {\n  body = cylinder(d: teeth, h: thick)\n  bore = cut hole(d: 5) on body.top through\n}\ncheck single_solid(gear)\n";
+
+/// The same file twice: its params set per `include`, its part named and placed.
+#[test]
+fn include_sets_params_names_and_places() {
+    let d = Dir::new(
+        "basic",
+        &[
+            ("params.weave", PARAMS),
+            ("parts/gear.weave", GEAR),
+            ("main.weave", "design pair\nuse \"params.weave\"\nparam big = 40\ninclude \"parts/gear.weave\" (teeth: big) as a\ninclude \"parts/gear.weave\" (teeth: 10) as b at {x: 50, z: thick}\ncheck gap(a, b) >= 10\n"),
+        ],
+    );
+    let (m, r) = d.build("main.weave");
+    assert_eq!(m.errors(), 0, "{r}");
+    assert_eq!(m.parts.len(), 2);
+    let (lo, hi) = bounds(&m, "a");
+    assert!((hi.x - lo.x - 40.0).abs() < 1e-9 && lo.z.abs() < 1e-9, "{lo:?} {hi:?}");
+    let (lo, hi) = bounds(&m, "b");
+    assert!((lo.x - 45.0).abs() < 1e-9 && (hi.x - 55.0).abs() < 1e-9 && (lo.z - 6.0).abs() < 1e-9, "{lo:?} {hi:?}");
+    // The digest says where each part comes from; the file's own check runs for each copy.
+    assert!(r.contains("part a (from parts/gear.weave)") && r.contains("part b (from parts/gear.weave)"), "{r}");
+    assert!(r.contains("pass  single_solid(a)") && r.contains("pass  single_solid(b)"), "{r}");
+    assert!(r.contains("pass  gap(a, b) >= 10"), "{r}");
+    assert_eq!(m.part_file(0), Some("parts/gear.weave"));
+    // The part file builds on its own.
+    let (g, r) = d.build("parts/gear.weave");
+    assert_eq!(g.errors(), 0, "{r}");
+    assert_eq!(g.parts[0].name, "gear");
+    assert!(!r.contains("from "), "{r}");
+}
+
+/// A lid's file includes the box it fits: built alone, both are there; in an assembly that
+/// includes the box too, the box is built once. `fit`, placement on another part's faces, and
+/// the checks across parts (overlap, gap, thread pairs) work across the files.
+#[test]
+fn a_part_file_names_the_part_it_fits() {
+    let jar = "design jar\nuse \"params.weave\"\npart jar {\n  body = cylinder(d: 30, h: 20)\n  neck = add thread(d: 20, pitch: 2.5, l: 8, real: true) on body.top\n}\n";
+    let lid = "design lid\nuse \"params.weave\"\ninclude \"jar.weave\"\npart lid {\n  cap = cylinder(d: 30, h: 10) on jar.body.top\n  tap = cut thread(d: 20.6, pitch: 2.5, depth: 8, real: true) on cap.bottom\n}\n";
+    let bottle = "design bottle\npart bottle reference {\n  body = cylinder(d: 30, h: 60) at {x: 60}\n}\n";
+    let holder = "design holder\nuse \"params.weave\"\ninclude \"bottle.weave\"\npart holder {\n  base = box(40, 40, h: 15) at {x: 60}\n  seat = cut fit(bottle, gap)\n}\n";
+    let d = Dir::new(
+        "fit",
+        &[
+            ("params.weave", PARAMS),
+            ("jar.weave", jar),
+            ("lid.weave", lid),
+            ("bottle.weave", bottle),
+            ("holder.weave", holder),
+            ("all.weave", "design jar_set\nuse \"params.weave\"\ninclude \"jar.weave\"\ninclude \"lid.weave\"\ninclude \"holder.weave\"\ncheck gap(bottle, holder) >= 0.4\n"),
+        ],
+    );
+    let (m, r) = d.build("lid.weave");
+    assert_eq!(m.errors(), 0, "{r}");
+    assert_eq!(m.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["jar", "lid"]);
+    assert!(r.contains("screw together"), "{r}");
+    let (m, r) = d.build("all.weave");
+    assert_eq!(m.errors(), 0, "{r}");
+    assert_eq!(m.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["jar", "lid", "bottle", "holder"], "{r}");
+    assert!((bounds(&m, "lid").0.z - 20.0).abs() < 1e-5, "{:?} {r}", bounds(&m, "lid"));
+    assert!(r.contains("screw together"), "{r}");
+    assert!(r.contains("`bottle` to `holder` 0.49 mm at the closest"), "{r}");
+    assert!(r.contains("pass  gap(bottle, holder) >= 0.4"), "{r}");
+    assert!(!r.contains("W0520"), "{r}");
+}
+
+/// An assembly block and hardware lines in a part file are read with that file's values.
+#[test]
+fn joints_in_a_part_file_use_its_params() {
+    let boxf = "design box\nparam swing = 110\npart box {\n  body = box(60, 40, h: 30)\n  hollow = shell body.top 2\n}\npart lid {\n  plate = box(60, 40, h: 3) on box.body.top\n}\nassembly {\n  lid hinge -x at {y: 20, z: 33} range [0, swing]\n}\n";
+    let d = Dir::new("joints", &[("box.weave", boxf), ("main.weave", "include \"box.weave\" (swing: 90) as b\n")]);
+    let (m, r) = d.build("main.weave");
+    assert_eq!(m.errors(), 0, "{r}");
+    assert_eq!(m.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["b_box", "b_lid"]);
+    assert_eq!(m.joints.len(), 1, "{r}");
+    assert_eq!(m.joints[0].part, "b_lid");
+    assert!((m.joints[0].range.1 - 90.0).abs() < 1e-9, "{:?}", m.joints[0].range);
+    assert!(r.contains("moves freely"), "{r}");
+}
+
+/// Problems in an included file are shown at its own file and line, with the line that
+/// includes it; values given that the file has no param for are reported where they are given.
+#[test]
+fn problems_point_at_their_file() {
+    let bad = "design bad\nparam teeth = 20 in 8..80\npart gear {\n  body = cylinder(d: teeth * modul, h: 5)\n}\n";
+    let d = Dir::new(
+        "errors",
+        &[
+            ("parts/gear.weave", bad),
+            ("ok.weave", GEAR.replace("../params.weave", "params.weave").as_str()),
+            ("params.weave", PARAMS),
+            ("main.weave", "design m\ninclude \"parts/gear.weave\" (teath: 3, teeth: 100)\ninclude \"ok.weave\" as g1\ninclude \"ok.weave\" (teeth: 30) as g1\ninclude \"missing.weave\"\n"),
+        ],
+    );
+    let (m, r) = d.build("main.weave");
+    assert!(r.contains("error[E0206] unknown name `modul`\n  --> parts/gear.weave:4:30"), "{r}");
+    assert!(r.contains("= included at main.weave:2"), "{r}");
+    assert!(r.contains("error[E0567] `parts/gear.weave` has no param `teath`\n  --> main.weave:2:"), "{r}");
+    assert!(r.contains("did you mean `teeth`?"), "{r}");
+    assert!(r.contains("`teeth` = 100 is outside its range 8..80"), "{r}");
+    assert!(r.contains("E0565") && r.contains("with other values"), "{r}");
+    assert!(r.contains("cannot read `missing.weave`"), "{r}");
+    // Listed in reading order: the included file's problem where its `include` line is.
+    let at = |s: &str| r.find(s).unwrap_or_else(|| panic!("{s}: {r}"));
+    assert!(at("E0206") < at("E0567") && at("E0567") < at("E0565"), "{r}");
+    // `ploceus check` sees the same files.
+    let src = std::fs::read_to_string(d.0.join("main.weave")).unwrap();
+    let (diags, sources) = ploceus_eval::check_in(&src, Some(&d.0));
+    let shown: String = diags.iter().map(|x| sources.render(x, &src, "main.weave")).collect();
+    assert!(shown.contains("parts/gear.weave:4:30"), "{shown}");
+    let _ = m;
+}
+
+/// Names: a part name taken twice across files, a file that includes itself, a param defined
+/// both in a shared file and here, and a used file's params known to the checks.
+#[test]
+fn names_across_files() {
+    let d = Dir::new(
+        "names",
+        &[
+            ("params.weave", PARAMS),
+            ("a.weave", "part plate {\n  b = box(10, 10, h: 1)\n}\n"),
+            ("b.weave", "part plate {\n  b = box(20, 20, h: 1)\n}\n"),
+            ("loop1.weave", "include \"loop2.weave\"\npart l1 {\n  b = box(1, 1, h: 1)\n}\n"),
+            ("loop2.weave", "include \"loop1.weave\"\npart l2 {\n  b = box(1, 1, h: 1)\n}\n"),
+            ("clash.weave", "include \"a.weave\"\ninclude \"b.weave\"\n"),
+            ("twice.weave", "use \"params.weave\"\nparam thick = 3\npart p {\n  b = box(1, 1, h: thick)\n}\n"),
+            ("used.weave", "use \"params.weave\"\npart p {\n  b = box(10, 10, h: thick + gap)\n}\n"),
+        ],
+    );
+    let (_, r) = d.build("clash.weave");
+    assert!(r.contains("part `plate` is defined twice: `b.weave` has one, and so does `a.weave`"), "{r}");
+    assert!(r.contains("include \"b.weave\" as plate_2"), "{r}");
+    let (_, r) = d.build("loop1.weave");
+    assert!(r.contains("E0566"), "{r}");
+    let (_, r) = d.build("twice.weave");
+    assert!(r.contains("`thick` is defined twice: it comes from `params.weave`"), "{r}");
+    let (m, r) = d.build("used.weave");
+    assert_eq!(m.errors(), 0, "{r}");
+    assert!((bounds(&m, "p").1.z - 6.5).abs() < 1e-9);
+    assert!(m.params.iter().any(|p| p.name == "thick"), "a used file's params are listed");
+}
+
+/// Placing an included file on another part's face; only `on`, `at`, `spin` and `tilt` place.
+#[test]
+fn placing_an_include() {
+    let d = Dir::new(
+        "place",
+        &[
+            ("knob.weave", "part knob {\n  k = cylinder(d: 10, h: 5)\n}\n"),
+            ("main.weave", "part base {\n  b = box(40, 40, h: 8)\n}\ninclude \"knob.weave\" on base.b.top at {x: 10}\ninclude \"knob.weave\" as k2 along +x\n"),
+        ],
+    );
+    let (m, r) = d.build("main.weave");
+    let (lo, hi) = bounds(&m, "knob");
+    assert!((lo.z - 8.0).abs() < 1e-9 && ((lo.x + hi.x) / 2.0 - 10.0).abs() < 1e-9, "{lo:?} {hi:?}");
+    assert!(r.contains("E0568") && r.contains("`along` does not place an included file"), "{r}");
+}
+
+/// One copy of a feature made several times: `sockets[2]`, here and from another file.
+#[test]
+fn one_copy_of_a_feature() {
+    let tray = "design tray\npart tray {\n  body = box(100, 50, h: 10)\n  sockets = cut hole(d: 16, depth: 8) on body.top at [{x: -25}, {x: 25}]\n}\n";
+    let cup = "design cup\npart cup {\n  body = cylinder(d: 15, h: 40)\n}\n";
+    let main = "design desk\ninclude \"parts/tray.weave\"\ninclude \"parts/cup.weave\" on tray.sockets[2].floor\ninclude \"parts/cup.weave\" as left on tray.sockets[1].floor\n";
+    let d = Dir::new("copy", &[("parts/tray.weave", tray), ("parts/cup.weave", cup), ("desk.weave", main)]);
+    let (m, digest) = d.build("desk.weave");
+    assert!(!digest.contains("error["), "{digest}");
+    let (lo, hi) = bounds(&m, "cup");
+    assert!(((lo.x + hi.x) / 2.0 - 25.0).abs() < 1e-6 && (lo.z - 2.0).abs() < 1e-6, "cup in the second socket, on its floor: {lo:?} {hi:?}");
+    let (lo, hi) = bounds(&m, "left");
+    assert!(((lo.x + hi.x) / 2.0 + 25.0).abs() < 1e-6, "left in the first socket: {lo:?} {hi:?}");
+
+    // Inside one part: placing on, at and rounding one copy.
+    let one = "part plate {\n  body = box(80, 40, h: 4)\n  posts = add cylinder(d: 8, h: 10) on body.top at [{x: -25}, {x: 0}, {x: 25}]\n  tall = add cylinder(d: 4, h: 6) on posts[2].top\n  bore = cut hole(d: 3, depth: 5) on posts[3].top\n  soft = fillet posts[1].top.edges 1\n}\n";
+    let d = Dir::new("copy1", &[("plate.weave", one)]);
+    let (m, digest) = d.build("plate.weave");
+    assert!(!digest.contains("error["), "{digest}");
+    assert!(digest.contains("on posts[2].top") && digest.contains("on 1 edge"), "{digest}");
+    let (lo, hi) = bounds(&m, "plate");
+    assert!((hi.z - 20.0).abs() < 1e-6 && (lo.z).abs() < 1e-6);
+
+    // A copy that is not there, and indexing what is not a feature.
+    let bad = "part plate {\n  body = box(80, 40, h: 4)\n  posts = add cylinder(d: 8, h: 10) on body.top at [{x: -25}, {x: 25}]\n  tall = add cylinder(d: 4, h: 6) on posts[3].top\n  low = add cylinder(d: 4, h: 6) on body[2].top\n}\n";
+    let d = Dir::new("copy2", &[("plate.weave", bad)]);
+    let (_, digest) = d.build("plate.weave");
+    assert!(digest.contains("`posts` has 2 copies, so there is no `posts[3]`"), "{digest}");
+    assert!(digest.contains("`body` has 1 copy, so there is no `body[2]`"), "{digest}");
+}
+
+/// A lid's file includes its box bare: inside the assembly it gets the assembly's box, whatever
+/// the order of the lines. A box asked for with other values after the bare line built it is
+/// an error, not a quiet choice by line order.
+#[test]
+fn bare_include_takes_the_designs_copy() {
+    let boxf = "design box\nparam w = 20 in 10..60\npart box { body = box(w, w, h: 10) }\n";
+    let lid = "design lid\ninclude \"box.weave\"\npart lid { plate = plate(20, 20, t: 2) on box.body.top }\n";
+    let d = Dir::new(
+        "bare",
+        &[
+            ("parts/box.weave", boxf),
+            ("parts/lid.weave", lid),
+            ("first.weave", "design a\ninclude \"parts/box.weave\" (w: 50)\ninclude \"parts/lid.weave\"\n"),
+            ("late.weave", "design a\ninclude \"parts/lid.weave\"\ninclude \"parts/box.weave\" (w: 50)\n"),
+        ],
+    );
+    let (m, r) = d.build("first.weave");
+    assert_eq!(m.errors(), 0, "{r}");
+    assert!(!r.contains("E0565") && !r.contains("W0565"), "{r}");
+    let (lo, hi) = bounds(&m, "box");
+    assert!((hi.x - lo.x - 50.0).abs() < 1e-6, "{r}");
+    let (m, r) = d.build("late.weave");
+    assert!(m.errors() > 0 && r.contains("E0565") && r.contains("put this line before"), "{r}");
+}

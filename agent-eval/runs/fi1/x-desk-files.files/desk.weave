@@ -1,0 +1,8 @@
+design desk_organizer "Modular desk organizer: tray plus plug-in modules"
+use "params.weave"
+include "parts/tray.weave"
+include "parts/pen_cup.weave"
+include "parts/card_holder.weave"
+include "parts/phone_stand.weave"
+
+check no_overlap(tray, pen_cup, card_holder, phone_stand)

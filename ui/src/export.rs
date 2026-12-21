@@ -1,13 +1,13 @@
-//! Export ▸ STL, 3MF and STEP: the same files `panda build --stl/--3mf/--step` writes, made
+//! Export ▸ STL, 3MF and STEP: the same files `ploceus build --stl/--3mf/--step` writes, made
 //! from the editor's text on a worker thread. They go in an `exports` folder beside the
 //! design; the toast says where.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
-use panda_kernel::step::{StepPart, write_step};
-use panda_kernel::threemf::{ThreeMfPart, write_3mf};
-use panda_kernel::{MeshParams, tessellate};
+use ploceus_kernel::step::{StepPart, write_step};
+use ploceus_kernel::threemf::{ThreeMfPart, write_3mf};
+use ploceus_kernel::{MeshParams, tessellate};
 
 /// The formats the kernel writes: name, icon and what it is for.
 pub const FORMATS: [(&str, &str, &str); 3] = [
@@ -39,7 +39,7 @@ pub fn start(ctx: &egui::Context, format: &'static str, src: String, path: PathB
     let (tx, rx) = mpsc::channel();
     let c = ctx.clone();
     std::thread::Builder::new()
-        .name("panda-export".into())
+        .name("ploceus-export".into())
         .spawn(move || {
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(format, &src, &path))).unwrap_or_else(|_| Err("the exporter crashed".into()));
             let _ = tx.send(r);
@@ -52,13 +52,13 @@ pub fn start(ctx: &egui::Context, format: &'static str, src: String, path: PathB
 fn run(format: &str, src: &str, path: &Path) -> Result<String, String> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "design".into());
-    let model = panda_eval::evaluate_in(src, Some(dir));
+    let model = ploceus_eval::evaluate_in(src, Some(dir));
     let errors = model.errors();
     if errors > 0 {
         return Err(format!("Not exported: the build has {errors} error{}, so what failed would be missing. Fix it first.", if errors == 1 { "" } else { "s" }));
     }
     // Reference parts stand for things that already exist: not printed, not exported.
-    let parts: Vec<(&str, &panda_kernel::Body, [f64; 3])> = model
+    let parts: Vec<(&str, &ploceus_kernel::Body, [f64; 3])> = model
         .parts
         .iter()
         .filter(|p| !p.reference)
@@ -78,7 +78,7 @@ fn run(format: &str, src: &str, path: &Path) -> Result<String, String> {
             for (name, body, _) in &parts {
                 let mesh = tessellate(body, &MeshParams::default());
                 let f = folder.join(format!("{name}.stl"));
-                std::fs::File::create(&f).and_then(|mut w| panda_kernel::stl::write_stl(&mesh, name, &mut w)).map_err(|e| format!("Cannot write {}: {e}", f.display()))?;
+                std::fs::File::create(&f).and_then(|mut w| ploceus_kernel::stl::write_stl(&mesh, name, &mut w)).map_err(|e| format!("Cannot write {}: {e}", f.display()))?;
             }
             Ok(format!("Exported {n} STL file{s} to {}", folder.display()))
         }
@@ -98,7 +98,7 @@ fn run(format: &str, src: &str, path: &Path) -> Result<String, String> {
             std::fs::File::create(&f).and_then(|mut w| write_step(design, &sp, &mut w)).map_err(|e| format!("Cannot write {}: {e}", f.display()))?;
             Ok(format!("Exported {n} part{s} to {}", f.display()))
         }
-        other => Err(format!("{other} is not a format Panda writes")),
+        other => Err(format!("{other} is not a format Ploceus writes")),
     }
 }
 
@@ -112,9 +112,9 @@ fn hex(c: &str) -> Option<[f64; 3]> {
 mod tests {
     #[test]
     fn writes_each_format() {
-        let dir = std::env::temp_dir().join(format!("panda-export-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ploceus-export-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("cube.panda");
+        let path = dir.join("cube.weave");
         let src = "part cube {\n  body = box(10, 10, 10)\n}\n";
         for f in ["STL", "3MF", "STEP"] {
             let r = super::run(f, src, &path);

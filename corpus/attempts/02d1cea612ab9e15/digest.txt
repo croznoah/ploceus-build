@@ -19,7 +19,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0514] cup.lip: `walls` has no face `top`
-  --> design.panda:16:18
+  --> design.weave:16:18
    |  lip   = fillet walls.top.edges 0.8
    |                 ^^^^^^^^^^^^^^^
    = fix: its faces are: side(1), round(2), side(2), round(3), side(3), round(4), side(4), round(5), side(5), round(6), side(6), round(1), floor, face

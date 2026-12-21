@@ -16,12 +16,12 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] cup.walls: could not offset the faces: a face turns inside out or vanishes
-  --> design.panda:22:3
+  --> design.weave:22:3
    |  walls = shell body.top wall
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `walls = shell body.top (wall) * 0.3` (tried: it builds): the largest of (wall) * 0.75, (wall) * 0.5, (wall) * 0.3 that does. Or: shell the main shape first and add ribs, bosses and other small outside details after the shell; the walls must also be thinner than half the narrowest part
 warning[W0670] cup: `cup` is 686.856 g of solid PLA as modelled, and 68% of it is more than 5 mm from any surface: weight no wall needs. With 3 mm walls it would be about 143.225 g; printed solid it takes that much filament and time (with 15% infill, about 151.725 g)
-  --> design.panda:19:6
+  --> design.weave:19:6
    |  part cup material PLA {
    |       ^^^
    = fix: hollow it: add `void = shell 3` (tried: as written it does not build here, so adapt it) as the last line of `cup` (a sealed hollow; `shell <face> 3` leaves it open there), or if the weight is wanted (a base that must not tip), say so with `check mass(cup) >= 618 g` (tried: it builds)

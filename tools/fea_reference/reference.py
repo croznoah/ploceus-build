@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Independent reference FEA for Panda's linear static solver (TODO 10.3).
+"""Independent reference FEA for Ploceus's linear static solver (TODO 10.3).
 
 No reference FEA package (CalculiX, Elmer, FreeFEM, scikit-fem, sfepy, FEniCS) is installed on
 the development machine, so this is a separate, deliberately simple solver written from scratch
-in Python + numpy only (no scipy), sharing no code with panda-sim:
+in Python + numpy only (no scipy), sharing no code with ploceus-sim:
 
 - meshes: structured hexahedral grids mapped to each part (box, L, O-grid round a hole,
   cylindrical tube and C-hook), each hex split into six Kuhn tetrahedra, lifted to 10-node
@@ -15,11 +15,11 @@ in Python + numpy only (no scipy), sharing no code with panda-sim:
 - results at probe points: displacement interpolated with the T10 shape functions, von Mises
   stress evaluated at the point in each element containing it and averaged.
 
-For every part it writes `crates/panda-sim/tests/reference/fea/<part>.surf`: the part's
+For every part it writes `crates/ploceus-sim/tests/reference/fea/<part>.surf`: the part's
 boundary surface (the exact polyhedral geometry of the reference mesh, outward triangles, each
 tagged 0 free, 1 fixed, 2 loaded, 3 under pressure), the material, the load, and each probe
-with the reference value. The Rust test `crates/panda-sim/tests/fea_reference.rs` re-meshes
-that surface with panda's own tetrahedral mesher, solves with panda's FEA and compares.
+with the reference value. The Rust test `crates/ploceus-sim/tests/fea_reference.rs` re-meshes
+that surface with ploceus's own tetrahedral mesher, solves with ploceus's FEA and compares.
 
 Run from the repository root:  python3 tools/fea_reference/reference.py [--fine]
 It also checks itself against closed forms (cantilever with shear, Lame thick cylinder) and
@@ -37,7 +37,7 @@ E_MOD = 2300.0  # MPa
 NU = 0.35
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-OUT = os.path.join(ROOT, "crates", "panda-sim", "tests", "reference", "fea")
+OUT = os.path.join(ROOT, "crates", "ploceus-sim", "tests", "reference", "fea")
 
 # --------------------------------------------------------------------------------- meshing
 

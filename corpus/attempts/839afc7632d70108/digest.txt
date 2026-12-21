@@ -23,7 +23,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0515] knob.boss: face `walls.ceiling` no longer exists (`walls.ceiling` faces -z)
-  --> design.panda:20:63
+  --> design.weave:20:63
    |  boss   = add cylinder(d: shaft_d + 6, h: sock_depth + 2) on walls.ceiling
    |                                                              ^^^^^^^^^^^^^
    = fix: a later feature removed it; place this feature on a face that is still there

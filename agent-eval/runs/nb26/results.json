@@ -14,12 +14,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 3
   },
   "skills": [
-   "panda-outlines",
-   "panda-freeform"
+   "ploceus-outlines",
+   "ploceus-freeform"
   ],
   "builds": 3,
   "build_errors": [
@@ -31,7 +31,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I built the stand in `design.panda`. It builds clean with 0 warnings and all 3 checks pass. I haven't printed it, and I only looked at the side view.\n\n**Shape.** It's a swan-neck stand. The side profile is one flowing line: a concave sweep rises from the foot to a slim neck, then the neck bends forward into a headband seat with an upturned lip at the front tip. A round window, 26 mm across, is cut through the sweep near the base. It looks lighter than the usual stand with a post and a disc, and the lip keeps the band from sliding off.\n\n**Dimensions.**\n- The stand is 120 wide \u00d7 170 deep \u00d7 282 mm tall.\n- The foot is a rounded plate, 120 \u00d7 160 \u00d7 8 mm.\n- The neck is 32 mm wide, so it carries a headband evenly.\n- The seat is at z = 262. The lip rises to z = 282.\n- About 735 g of PETG (the build's own weight estimate).\n\n**Checks.**\n- It prints as one solid.\n- It stays under 290 mm tall.\n- With a 170 mm headband modelled as a `reference` part resting on the seat, it tips at 29\u00b0. The first version with a narrow base tipped at only 5\u00b0, which is why the foot is wide.\n- The band touches the seat and lip with no overlap.\n\n**Not modelled.** The ear cups aren't modelled, but they would hang free in front of the neck. I didn't check strength or supports. The hook underside and the lip are overhangs, so print the stand upright with supports, or on its side (the side profile is flat, so it prints well that way).\n\nThe headband width is a guess of 170 mm, and the `width` parameter (neck width, 24\u201350 mm) is the one to adjust.",
+  "reply": "I built the stand in `design.weave`. It builds clean with 0 warnings and all 3 checks pass. I haven't printed it, and I only looked at the side view.\n\n**Shape.** It's a swan-neck stand. The side profile is one flowing line: a concave sweep rises from the foot to a slim neck, then the neck bends forward into a headband seat with an upturned lip at the front tip. A round window, 26 mm across, is cut through the sweep near the base. It looks lighter than the usual stand with a post and a disc, and the lip keeps the band from sliding off.\n\n**Dimensions.**\n- The stand is 120 wide \u00d7 170 deep \u00d7 282 mm tall.\n- The foot is a rounded plate, 120 \u00d7 160 \u00d7 8 mm.\n- The neck is 32 mm wide, so it carries a headband evenly.\n- The seat is at z = 262. The lip rises to z = 282.\n- About 735 g of PETG (the build's own weight estimate).\n\n**Checks.**\n- It prints as one solid.\n- It stays under 290 mm tall.\n- With a 170 mm headband modelled as a `reference` part resting on the seat, it tips at 29\u00b0. The first version with a narrow base tipped at only 5\u00b0, which is why the foot is wide.\n- The band touches the seat and lip with no overlap.\n\n**Not modelled.** The ear cups aren't modelled, but they would hang free in front of the neck. I didn't check strength or supports. The hook underside and the lip are overhangs, so print the stand upright with supports, or on its side (the side profile is flat, so it prints well that way).\n\nThe headband width is a guess of 170 mm, and the `width` parameter (neck width, 24\u201350 mm) is the one to adjust.",
   "grade": {
    "file": true,
    "notes": [],
@@ -96,13 +96,13 @@
   "tools": {
    "Skill": 2,
    "Write": 2,
-   "mcp__panda__build": 4,
+   "mcp__ploceus__build": 4,
    "Bash": 1,
    "Edit": 6
   },
   "skills": [
-   "panda-outlines",
-   "panda-params"
+   "ploceus-outlines",
+   "ploceus-params"
   ],
   "builds": 4,
   "build_errors": [
@@ -117,7 +117,7 @@
   "denied": [
    "Bash:{\"command\": \"sed -i -e 's/depth: 30) on head.top at {y: -2} tilt lean toward +y through/on head.top at {y: -2} tilt lean"
   ],
-  "reply": "I built the cat stand in `design.panda`. The last build came out with 0 errors, but I did not rebuild after adding the `seen:` note to the looks check, so that edit is unchecked. The stand is a cat head that holds the phone in a slot between its ears. The build reports a 0.49 mm gap between the phone and the stand, so the phone doesn't clip into the head. I judged the looks only from the rendered views.\n\n- **Size:** the head is 124 \u00d7 60 \u00d7 45 mm. The ears are tapered, rise to 71 mm overall, and sit either side of the phone slot.\n- **Phone slot:** the slot is 80 \u00d7 11.6 mm and 28 mm deep, leaning back 15\u00b0. That fits a phone up to 77 \u00d7 10 mm in a case, up to 150 mm long. The phone is modelled as a ghost reference part resting in the slot.\n- **Charging cable:** a 26 \u00d7 8 mm cut runs from the slot floor out through the underside, so a cable can plug in while the phone stands.\n- **Cat face:** two round eyes, a nose and a whisker bar on each side, all on the front.\n- **Tail:** it runs out the back and curls up. It is thin and offset to the +x side, so it looks like a tail but is not a full-width brace.\n- **Stability:** with the phone in, it tips over at 43\u00b0. The requirement was at least 15\u00b0.\n- **Printing:** it is one solid and the thinnest wall is 1.6 mm (the whiskers).\n\nThe build also warns that the phone is \"locked\" into the slot, because it can only come out along the slot's tilt, not straight up. The slot is open at the top, so you just lift the phone out along that lean.\n\nI dropped the screen-visibility check because the phone's reference part has no faces for it to measure. From the front the screen is open between the ears.\n\nI did not model the phone's charging port, so nothing checks that a plug and cable reach it.",
+  "reply": "I built the cat stand in `design.weave`. The last build came out with 0 errors, but I did not rebuild after adding the `seen:` note to the looks check, so that edit is unchecked. The stand is a cat head that holds the phone in a slot between its ears. The build reports a 0.49 mm gap between the phone and the stand, so the phone doesn't clip into the head. I judged the looks only from the rendered views.\n\n- **Size:** the head is 124 \u00d7 60 \u00d7 45 mm. The ears are tapered, rise to 71 mm overall, and sit either side of the phone slot.\n- **Phone slot:** the slot is 80 \u00d7 11.6 mm and 28 mm deep, leaning back 15\u00b0. That fits a phone up to 77 \u00d7 10 mm in a case, up to 150 mm long. The phone is modelled as a ghost reference part resting in the slot.\n- **Charging cable:** a 26 \u00d7 8 mm cut runs from the slot floor out through the underside, so a cable can plug in while the phone stands.\n- **Cat face:** two round eyes, a nose and a whisker bar on each side, all on the front.\n- **Tail:** it runs out the back and curls up. It is thin and offset to the +x side, so it looks like a tail but is not a full-width brace.\n- **Stability:** with the phone in, it tips over at 43\u00b0. The requirement was at least 15\u00b0.\n- **Printing:** it is one solid and the thinnest wall is 1.6 mm (the whiskers).\n\nThe build also warns that the phone is \"locked\" into the slot, because it can only come out along the slot's tilt, not straight up. The slot is open at the top, so you just lift the phone out along that lean.\n\nI dropped the screen-visibility check because the phone's reference part has no faces for it to measure. From the front the screen is open between the ears.\n\nI did not model the phone's charging port, so nothing checks that a plug and cable reach it.",
   "grade": {
    "file": true,
    "notes": [
@@ -186,13 +186,13 @@
   "tools": {
    "Skill": 3,
    "Write": 1,
-   "mcp__panda__build": 4,
+   "mcp__ploceus__build": 4,
    "Edit": 7
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement",
-   "panda-params"
+   "ploceus-shapes",
+   "ploceus-placement",
+   "ploceus-params"
   ],
   "builds": 4,
   "build_errors": [
@@ -205,7 +205,7 @@
   "probes": 0,
   "looks": 4,
   "denied": [],
-  "reply": "I've built the dock as `design.panda`. It builds with no warnings and all 5 checks pass. It is a single printed block, 172 \u00d7 90 \u00d7 38 mm, in PETG.\n\n**Phone side (left)**\n- The phone stands in an 80 \u00d7 10 mm slot that leans it back 15\u00b0, so the screen faces you and the lower ~22 mm sits inside the dock.\n- I modelled a 75 \u00d7 8 \u00d7 155 mm phone with its USB-C port at the bottom centre. A well under the port holds the plug and drops to 5 mm above the table.\n- A 16 mm wide groove on the underside carries the cable to the back of the dock. It is open at the bottom, so a cable with its plug on can be pressed in.\n- The phone does not tip, even with the phone's weight: tip angle is 55\u00b0. When I let it go, it settles about 6 mm and stays wedged in the slot, because the slot is 2 mm thicker than the phone. If you use a thick case, widen the slot.\n\n**Earbuds side (right)**\n- A 65 \u00d7 49 mm pocket, 14 mm deep, holds a case of about 62 \u00d7 46 \u00d7 22 mm. A finger scoop at the front lets you lift it out.\n- I modelled the case lying flat with its USB-C port on the back face. A notch in the back wall lets the plug and cable leave. The build confirms a plug has 30 mm of clear room.\n\n**Sizes I assumed**\n- I guessed the phone and case sizes from typical models, since you didn't give them. If yours differ, change the slot and pocket dimensions.\n- If your earbuds charge with the port facing another way, the pocket and notch need moving.\n- I gave the phone plug 10 mm of straight clearance, not a full 22 mm, because a straight 22 mm plug would not fit under it in a 38 mm tall dock.\n\nAll edges are rounded 1.5 mm. A few small ones around the slot and well stay sharp.",
+  "reply": "I've built the dock as `design.weave`. It builds with no warnings and all 5 checks pass. It is a single printed block, 172 \u00d7 90 \u00d7 38 mm, in PETG.\n\n**Phone side (left)**\n- The phone stands in an 80 \u00d7 10 mm slot that leans it back 15\u00b0, so the screen faces you and the lower ~22 mm sits inside the dock.\n- I modelled a 75 \u00d7 8 \u00d7 155 mm phone with its USB-C port at the bottom centre. A well under the port holds the plug and drops to 5 mm above the table.\n- A 16 mm wide groove on the underside carries the cable to the back of the dock. It is open at the bottom, so a cable with its plug on can be pressed in.\n- The phone does not tip, even with the phone's weight: tip angle is 55\u00b0. When I let it go, it settles about 6 mm and stays wedged in the slot, because the slot is 2 mm thicker than the phone. If you use a thick case, widen the slot.\n\n**Earbuds side (right)**\n- A 65 \u00d7 49 mm pocket, 14 mm deep, holds a case of about 62 \u00d7 46 \u00d7 22 mm. A finger scoop at the front lets you lift it out.\n- I modelled the case lying flat with its USB-C port on the back face. A notch in the back wall lets the plug and cable leave. The build confirms a plug has 30 mm of clear room.\n\n**Sizes I assumed**\n- I guessed the phone and case sizes from typical models, since you didn't give them. If yours differ, change the slot and pocket dimensions.\n- If your earbuds charge with the port facing another way, the pocket and notch need moving.\n- I gave the phone plug 10 mm of straight clearance, not a full 22 mm, because a straight 22 mm plug would not fit under it in a 38 mm tall dock.\n\nAll edges are rounded 1.5 mm. A few small ones around the slot and well stay sharp.",
   "grade": {
    "file": true,
    "notes": [

@@ -3,6 +3,6 @@ partial: what failed, and what was built from it, is missing below, so the sizes
 
 problems
 error[E0101] expected a value, found `,`
-  --> design.panda:25:35
+  --> design.weave:25:35
    |  grip_r = fillet handle.top.edges, handle.bottom.edges 3
    |                                  ^

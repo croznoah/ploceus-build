@@ -1,0 +1,41 @@
+[package]
+name = "ploceus-eval"
+description = "Evaluates Ploceus programs into B-rep solids and reports a digest"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version = "1.100"
+# One integration test binary (tests/harness/main.rs) instead of one per file: docs/agent-dev.md.
+autotests = false
+
+[dependencies]
+ploceus-geom.workspace = true
+ploceus-kernel.workspace = true
+ploceus-lang.workspace = true
+ploceus-sim.workspace = true
+# Outline meshes for the flat-plate model (sim::plate).
+spade = "2.15"
+# Outline numbers for looks (rasterised on the CPU; the GPU is the CLI's).
+ploceus-render = { path = "../ploceus-render", default-features = false }
+
+[[test]]
+name = "integration"
+path = "tests/harness/main.rs"
+
+# Own binary: it sets PLOCEUS_NO_CACHE, which every build in the process reads.
+[[test]]
+name = "rebuild_cache"
+path = "tests/rebuild_cache.rs"
+
+# Own binary: it sets PLOCEUS_ROUND_BUDGET_S (down to a microsecond), which every build in the process reads.
+[[test]]
+name = "round_budget"
+path = "tests/round_budget.rs"
+
+# Own binary: it sets PLOCEUS_ROUND_BUDGET_S (generous), which every build in the process reads.
+[[test]]
+name = "round_outside_outlines"
+path = "tests/round_outside_outlines.rs"
+
+[dev-dependencies]
+ploceus-eval-testmods = { path = "tests/harness" }

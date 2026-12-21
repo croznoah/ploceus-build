@@ -1,0 +1,9 @@
+design cards_holder "cards_holder (from desk_organizer)"
+use "../params.weave"
+
+part cards_holder material PETG {
+  body = polygon([-17,0],[17,0],[17,32],[13,32],[7,6],[-5,6],[-3,14],[-17,12], h: 100)
+         at {x: col_b - 50, y: row_f, z: tray_h} along +x
+  plug = add rounded_box(plug_s, plug_s, h: plug_h, r: 3) at {x: col_b, y: row_f, z: tray_h - plug_h}
+  lead = chamfer plug.bottom.edges 1
+}

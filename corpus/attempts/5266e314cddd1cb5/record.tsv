@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	5266e314cddd1cb5	refused	fillet	E0520 blend	-	E0520	1	E0520 stand.soft: a fillet of 1 mm does not fit on the edge between body.side(-y) and body.bottom: body.side(-y) is only 0.5 mm wide there; fix: the largest fillet that fits there is just under 0.5 mm	panda explain corpus/attempts/5266e314cddd1cb5/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	5266e314cddd1cb5	refused	fillet	E0520 blend	-	E0520	1	E0520 stand.soft: a fillet of 1 mm does not fit on the edge between body.side(-y) and body.bottom: body.side(-y) is only 0.5 mm wide there; fix: the largest fillet that fits there is just under 0.5 mm	ploceus explain corpus/attempts/5266e314cddd1cb5/design.weave

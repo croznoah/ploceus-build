@@ -17,7 +17,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0507] stand.cable: how deep? this cut has no depth
-  --> design.panda:15:3
+  --> design.weave:15:3
    |  cable = cut slot(16, 5) on lip.side(-y) at {z: base_t + 5}
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: add `depth: <length>` to the shape, or `through`

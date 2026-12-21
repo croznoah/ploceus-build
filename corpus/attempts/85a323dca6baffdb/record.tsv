@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	85a323dca6baffdb	refused	cut	E0320 other	-	E0320	1	E0320 box.cavity: `pocket` needs `inset`; fix: add `inset: <length>`	panda explain corpus/attempts/85a323dca6baffdb/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	85a323dca6baffdb	refused	cut	E0320 other	-	E0320	1	E0320 box.cavity: `pocket` needs `inset`; fix: add `inset: <length>`	ploceus explain corpus/attempts/85a323dca6baffdb/design.weave

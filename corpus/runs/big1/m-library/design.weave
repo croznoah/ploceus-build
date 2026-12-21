@@ -1,0 +1,39 @@
+design board_box "Box for a 50 x 50 mm board, M3 holes on a 42 mm square, vented lid"
+use "lib/common.weave"
+
+// Requirements:
+// - board 50x50x1.6 rests on 5 mm M3 posts at 42 mm square; 1 mm gap to walls/lid bosses
+// - lid fixed by 4 M3 screws into corner bosses (clear of board corners)
+// - lid has vent slots; box has 4 rubber-foot recesses (d10 feet)
+// - lid sits at box top; prints as separate solids
+
+param board   = 50 in 30..80
+param wall    = 2 in 1.6..4
+param gap     = 11 in 8..20        // board to inner walls; corner bosses must clear the board corners
+param floor_t = 2
+param post_h  = 5
+param depth   = 20 in 12..40       // cavity depth
+let inner = board + gap
+let outer = inner + 2*wall
+let top_z = floor_t + depth
+let boss_pos = inner/2 - 2.55     // boss centre (d5.5 boss tucked into corner)
+
+part pcb reference {
+  board_pcb = box(board, board, h: 1.6) at {x: 0, y: 0, z: floor_t + post_h}
+}
+
+part box material PETG {
+  body   = rounded_box(outer, outer, h: floor_t + depth, r: 3)
+  cavity = cut pocket(inset: wall, depth: depth, r: 1) on body.top
+  posts  = add boss_m3(h: post_h) on cavity.floor at corners(42, 42)
+  bosses = add boss_m3(h: depth, d: 5.5) on cavity.floor at corners(2*boss_pos, 2*boss_pos)
+  feet   = cut foot_recess(d: 10.4) on body.bottom at corners(outer - 16, outer - 16)
+}
+
+part lid material PETG {
+  plate  = rounded_plate(outer, outer, t: 2, r: 3) at {x: 0, y: 0, z: top_z}
+  screws = cut hole(M3 clearance) on plate.top at corners(2*boss_pos, 2*boss_pos) through
+  vents  = cut vent_grille(n: 7, l: 24, w: 2.5, pitch: 5, h: 2) on plate.top
+}
+
+check single_solid(box, lid)

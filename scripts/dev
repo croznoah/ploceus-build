@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""dev: hot reload for agents working on Panda.
+"""dev: hot reload for agents working on Ploceus.
 
 Register the designs, tests and fuzz cases you care about once; after every edit to the
-kernel or evaluator, `dev wait` rebuilds panda (cargo --profile iter, incremental) and reruns
+kernel or evaluator, `dev wait` rebuilds ploceus (cargo --profile iter, incremental) and reruns
 them, then prints what changed: build errors first (file:line), then designs that now build,
 now refuse, gained a code or changed time, tests that now pass or fail.
 
-    dev add <file.panda | test:<cargo test args> | fuzz:<family>:<seed>:<index>>...
+    dev add <file.weave | test:<cargo test args> | fuzz:<family>:<seed>:<index>>...
     dev rm <target>...          dev list
     dev watch [--idle SECS]     start the per-worktree daemon (idempotent)
     dev wait [--timeout SECS]   block until results reflect the tree as it is now (default 100 s)
@@ -40,14 +40,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 def find_root():
     """The worktree you are in (the nearest directory above the cwd with Cargo.toml and
-    crates/panda-cli), not the one this script lives in: running the main checkout's
+    crates/ploceus-cli), not the one this script lives in: running the main checkout's
     scripts/dev by its absolute path from a worktree must not build in the main checkout."""
     if os.environ.get("DEV_ROOT"):
         return os.path.realpath(os.environ["DEV_ROOT"])
     with contextlib.suppress(OSError):
         d = os.path.realpath(os.getcwd())
         while True:
-            if os.path.isfile(os.path.join(d, "Cargo.toml")) and os.path.isdir(os.path.join(d, "crates", "panda-cli")):
+            if os.path.isfile(os.path.join(d, "Cargo.toml")) and os.path.isdir(os.path.join(d, "crates", "ploceus-cli")):
                 return d
             parent = os.path.dirname(d)
             if parent == d:
@@ -81,7 +81,7 @@ PIDFILE = os.path.join(STATE_DIR, "daemon.pid")
 LOG = os.path.join(STATE_DIR, "daemon.log")
 LOCK = os.path.join(STATE_DIR, "run.lock")
 
-# Files whose change needs a rebuild of panda (and a rerun of every target).
+# Files whose change needs a rebuild of ploceus (and a rerun of every target).
 WATCH_TOP = ["Cargo.toml", "Cargo.lock", ".cargo/config.toml", "rust-toolchain.toml"]
 WATCH_DIRS = ["crates"]
 SKIP_DIRS = {"target", ".git", "__pycache__", "node_modules"}
@@ -152,7 +152,7 @@ def _stat_line(path):
 
 
 def crates_fp():
-    """Everything a rebuild of panda depends on: mtimes and sizes of every file under crates/
+    """Everything a rebuild of ploceus depends on: mtimes and sizes of every file under crates/
     (sources, std library, assets, tests) and the workspace's cargo files."""
     h = hashlib.sha1(PROFILE.encode())
     for top in WATCH_TOP:
@@ -166,7 +166,7 @@ def crates_fp():
 
 
 def design_fp(tid):
-    """A design's own inputs: the file, the .panda files beside it and under a parts/ folder
+    """A design's own inputs: the file, the .weave files beside it and under a parts/ folder
     (`use`d files, params), and other files beside it (imported STEP, fonts)."""
     path = absdesign(tid)
     d = os.path.dirname(path)
@@ -301,15 +301,15 @@ def norm_digest(text):
 
 
 def run_design(tid, fp, exes, abort):
-    panda = exes.get("panda")
+    ploceus = exes.get("ploceus")
     path = absdesign(tid)
     res = {"fp": fp, "kind": "design", "at": now()}
-    if not panda:
-        return dict(res, status="error", detail="no panda binary was built")
+    if not ploceus:
+        return dict(res, status="error", detail="no ploceus binary was built")
     if not os.path.exists(path):
         return dict(res, status="error", detail=f"{tid} does not exist")
-    env = {"PANDA_NO_HISTORY": "1", "PANDA_SIM_CACHE": "off", "RUST_BACKTRACE": "0"}
-    r = run_child([panda, "build", os.path.basename(path)], os.path.dirname(path), DESIGN_TIMEOUT, env, abort)
+    env = {"PLOCEUS_NO_HISTORY": "1", "PLOCEUS_SIM_CACHE": "off", "RUST_BACKTRACE": "0"}
+    r = run_child([ploceus, "build", os.path.basename(path)], os.path.dirname(path), DESIGN_TIMEOUT, env, abort)
     res.update(wall=round(r["wall"], 3), cpu=round(r["cpu"], 3), code=r["code"])
     if r["aborted"]:
         return dict(res, status="aborted", fp=None)
@@ -435,7 +435,7 @@ def run_lock(timeout):
 
 
 def run_once(daemon=False):
-    """Rebuild panda if the crates changed, then rerun every target whose inputs changed.
+    """Rebuild ploceus if the crates changed, then rerun every target whose inputs changed.
     Returns the new state. With `daemon`, target runs are abandoned when the crates change
     again (the next run supersedes them)."""
     targets = load_targets()
@@ -443,14 +443,14 @@ def run_once(daemon=False):
     cfp = crates_fp()
     t0 = now()
     build = state.get("build") or {}
-    need = ["panda"] + (["fuzz_nightly"] if any(kind(t) == "fuzz" for t in targets) else [])
+    need = ["ploceus"] + (["fuzz_nightly"] if any(kind(t) == "fuzz" for t in targets) else [])
     have = build.get("exes", {})
     if build.get("fp") != cfp or not build.get("ok") or not all(os.path.exists(have.get(n, "")) for n in need):
         set_phase("building")
         log(f"build {cfp}")
-        cmd = CARGO + ["build", "--profile", PROFILE, "--message-format=json-diagnostic-short", "-p", "panda-cli", "--bin", "panda"]
+        cmd = CARGO + ["build", "--profile", PROFILE, "--message-format=json-diagnostic-short", "-p", "ploceus-cli", "--bin", "ploceus"]
         if any(kind(t) == "fuzz" for t in targets):
-            cmd += ["-p", "panda-kernel", "--example", "fuzz_nightly"]
+            cmd += ["-p", "ploceus-kernel", "--example", "fuzz_nightly"]
         r = run_child(cmd, ROOT, BUILD_TIMEOUT, {"CARGO_TERM_COLOR": "never"})
         if r["aborted"]:
             set_phase("idle")
@@ -645,7 +645,7 @@ def report(state, seen, full=None):
     if same:
         lines.append("unchanged: " + "; ".join(same))
     if not state.get("targets"):
-        lines.append("no targets: dev add <file.panda | test:<args> | fuzz:<family>:<seed>:<index>>")
+        lines.append("no targets: dev add <file.weave | test:<args> | fuzz:<family>:<seed>:<index>>")
     return "\n".join(lines)
 
 
@@ -788,13 +788,13 @@ def cmd_add(items):
     for it in items:
         if it.startswith("test:"):
             if not it[5:].strip():
-                print("dev: test: needs cargo test arguments, e.g. test:-p panda-kernel fillet::edge", file=sys.stderr)
+                print("dev: test: needs cargo test arguments, e.g. test:-p ploceus-kernel fillet::edge", file=sys.stderr)
                 return 2
             tid = "test:" + it[5:].strip()
             words = shlex.split(it[5:])
             if not {"-p", "--package"} & set(words) and not any(w.startswith(("-p", "--package=")) for w in words):
                 print(f"dev: note: {tid} has no -p <crate>: it builds every test binary in the workspace "
-                      "(minutes); e.g. test:-p panda-kernel fillet::<name>", file=sys.stderr)
+                      "(minutes); e.g. test:-p ploceus-kernel fillet::<name>", file=sys.stderr)
         elif it.startswith("fuzz:"):
             parts = it.split(":")
             if len(parts) != 4 or not parts[3].isdigit():
@@ -802,8 +802,8 @@ def cmd_add(items):
                 return 2
             tid = it
         else:
-            if not it.endswith(".panda"):
-                print(f"dev: {it}: a target is a .panda design, test:<cargo test args> or fuzz:<family>:<seed>:<index> "
+            if not it.endswith(".weave"):
+                print(f"dev: {it}: a target is a .weave design, test:<cargo test args> or fuzz:<family>:<seed>:<index> "
                       "(the crates are always watched; no need to add source files)", file=sys.stderr)
                 return 2
             if not os.path.isfile(it):
@@ -925,7 +925,7 @@ def main(argv):
         return v if v > 0 else None
 
     if cmd == "add":
-        return cmd_add(rest) if rest else usage("add what? <file.panda | test:<args> | fuzz:<family>:<seed>:<index>>")
+        return cmd_add(rest) if rest else usage("add what? <file.weave | test:<args> | fuzz:<family>:<seed>:<index>>")
     if cmd == "rm":
         return cmd_rm(rest) if rest else usage("rm what? (dev list)")
     if cmd in ("watch", "wait"):

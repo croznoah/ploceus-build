@@ -1,4 +1,4 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
 fuzz	loftloft 0x7a17e001 33	refused	Union	intersection	cyl+plane|plane+spline	loftloft	1	cannot intersect a.top with b.side: a plane meets a spline surface off their common axis (no intersection curve found where they cross)	fuzz_nightly --seed 0x7a17e001 --case loftloft:33
 fuzz	loftloft 0x7a17e001 33	refused	Intersect	intersection	cyl+plane|plane+spline	loftloft	1	cannot intersect a.top with b.side: a plane meets a spline surface off their common axis (no intersection curve found where they cross)	fuzz_nightly --seed 0x7a17e001 --case loftloft:33
 fuzz	loftloft 0x7a17e001 33	refused	Subtract	intersection	cyl+plane|plane+spline	loftloft	1	cannot intersect a.top with b.side: a plane meets a spline surface off their common axis (no intersection curve found where they cross)	fuzz_nightly --seed 0x7a17e001 --case loftloft:33

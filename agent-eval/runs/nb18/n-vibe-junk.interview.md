@@ -18,7 +18,7 @@ A reviewer found these problems:
 
 3. **What was confusing or missing**
    - The "untested / hollows with nothing modelled" notes sit beside "0 errors, 0 warnings", so a clean build looks like success. Nothing flags a pocket that is much deeper than anything that could go in it.
-   - Nothing makes me work out the real size of common objects, and `panda-parts` has no AirPods case, pad or pen.
+   - Nothing makes me work out the real size of common objects, and `ploceus-parts` has no AirPods case, pad or pen.
    - I loaded no skills. The pocket-by-box approach was a guess from the example. I don't know whether the docs offer a better way, such as `pocket` with finger scoops or `fit(...)`.
 
 4. **Single most helpful change:** make the "nothing is modelled in this hollow" note a warning (or a failing check) whenever a design has a hollow cut as a holder. Have it ask for a `reference` part and a `check` such as `fits(airpods, in: org.airpods)` that also reports how far below the rim the object sits and whether a finger can reach it. That would have forced me to look up the real size and to think about how a hand gets the thing out.

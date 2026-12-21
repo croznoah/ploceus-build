@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	069872535cd8709f	refused	shell	E0520 offset	-	E0520	1	E0520 cup.walls: could not offset the faces: a face turns inside out or vanishes; fix: shell the main shape first and add ribs, bosses and other small outside details after the shell; the walls must also be thinner than half the narrowest part	panda explain corpus/attempts/069872535cd8709f/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	069872535cd8709f	refused	shell	E0520 offset	-	E0520	1	E0520 cup.walls: could not offset the faces: a face turns inside out or vanishes; fix: shell the main shape first and add ribs, bosses and other small outside details after the shell; the walls must also be thinner than half the narrowest part	ploceus explain corpus/attempts/069872535cd8709f/design.weave

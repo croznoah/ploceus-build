@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Run Panda design tasks against a real Claude model and grade the results.
+"""Run Ploceus design tasks against a real Claude model and grade the results.
 
-Each task runs in a fresh workspace holding only the Panda kit (system prompt + skills), an
-optional starting file, and the `panda` binary. The agent is Claude Code in headless mode
+Each task runs in a fresh workspace holding only the Ploceus kit (system prompt + skills), an
+optional starting file, and the `ploceus` binary. The agent is Claude Code in headless mode
 (`claude -p`), the same engine the Claude Agent SDK drives, signed in with the subscription
 token from `claude setup-token`. It is fully isolated from your own Claude Code setup: its
-own HOME and config dir, no MCP servers, no user settings, and Bash limited to `panda`.
+own HOME and config dir, no MCP servers, no user settings, and Bash limited to `ploceus`.
 
     python3 agent-eval/run.py --tasks plate                 # pilot one task
     python3 agent-eval/run.py --label v1                     # all tasks
     python3 agent-eval/run.py --label v1 --repeat 2 --tasks bracket,edit
 
-Token: put the output of `claude setup-token` in ~/.config/panda-eval/oauth-token (chmod 600),
+Token: put the output of `claude setup-token` in ~/.config/ploceus-eval/oauth-token (chmod 600),
 or export CLAUDE_CODE_OAUTH_TOKEN. The script never prints it.
 """
 
@@ -30,14 +30,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
-PANDA = REPO / "target" / "release" / "panda"
+PLOCEUS = REPO / "target" / "release" / "ploceus"
 sys.path.insert(0, str(REPO / "ui" / "agent"))
 import workbench
-import panda_agent  # noqa: E402  the app's sidecar: its OpenRouter routing and pricing, shared
+import ploceus_agent  # noqa: E402  the app's sidecar: its OpenRouter routing and pricing, shared
 _PRICES: dict | None = None
-WORK = Path(os.environ.get("PANDA_EVAL_WORK", "/tmp/panda-eval"))
+WORK = Path(os.environ.get("PLOCEUS_EVAL_WORK", "/tmp/ploceus-eval"))
 # Every design an agent builds with an error or refusal during a run, not only its final one,
-# kept once per distinct design with its digest (`panda cluster` and `panda dashboard` read it).
+# kept once per distinct design with its digest (`ploceus cluster` and `ploceus dashboard` read it).
 ATTEMPTS = REPO / "corpus" / "attempts"
 
 
@@ -55,11 +55,11 @@ def claude_bin() -> str:
 
 def token() -> str:
     t = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")
-    p = Path(os.path.expanduser("~/.config/panda-eval/oauth-token"))
+    p = Path(os.path.expanduser("~/.config/ploceus-eval/oauth-token"))
     if not t and p.exists():
         t = p.read_text().strip()
     if not t:
-        sys.exit("no token: run `claude setup-token` and save it to ~/.config/panda-eval/oauth-token")
+        sys.exit("no token: run `claude setup-token` and save it to ~/.config/ploceus-eval/oauth-token")
     return t
 
 
@@ -70,10 +70,10 @@ def workspace(task: dict, run_dir: Path) -> Path:
     (ws / ".claude").mkdir(parents=True)
     shutil.copytree(ROOT / "kit" / "skills", ws / ".claude" / "skills")
     (ws / "bin").mkdir()
-    (ws / "bin" / "panda").symlink_to(PANDA)
+    (ws / "bin" / "ploceus").symlink_to(PLOCEUS)
     if task.get("start"):
-        shutil.copy(ROOT / task["start"], ws / "design.panda")
-    # A design in several files: the folder's contents, with its main file as design.panda.
+        shutil.copy(ROOT / task["start"], ws / "design.weave")
+    # A design in several files: the folder's contents, with its main file as design.weave.
     if task.get("start_dir"):
         shutil.copytree(ROOT / task["start_dir"], ws, dirs_exist_ok=True)
     return ws
@@ -97,21 +97,21 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
     }
     capture = getattr(args, "capture", "")
     if capture:
-        # `panda build` / `render` from Bash and the `panda mcp` tool keep failed attempts there.
-        env["PANDA_CAPTURE_ATTEMPTS"] = str(Path(capture).resolve())
+        # `ploceus build` / `render` from Bash and the `ploceus mcp` tool keep failed attempts there.
+        env["PLOCEUS_CAPTURE_ATTEMPTS"] = str(Path(capture).resolve())
     model = model or args.model
-    orm = panda_agent.openrouter_model(model)
+    orm = ploceus_agent.openrouter_model(model)
     if orm is not None:
         # Another model through OpenRouter, as the app runs it: its key, never the Claude login.
-        if not panda_agent.openrouter_env(env, orm):
-            sys.exit(panda_agent.NO_OPENROUTER_KEY)
+        if not ploceus_agent.openrouter_env(env, orm):
+            sys.exit(ploceus_agent.NO_OPENROUTER_KEY)
         model = orm
     prompt_path = system or ROOT / "kit" / ("system.md" if args.build_tool else "system_cli.md")
     freehand = system is None and args.variant == "H" and args.build_tool
     if freehand:
         tools = ""
         prompt_path = ROOT / "kit" / "system_freehand.md"
-    allowed = [workbench.SHELL] if freehand else ([t for t in tools.split(",") if t != "Bash"] + ["Bash(panda:*)"])
+    allowed = [workbench.SHELL] if freehand else ([t for t in tools.split(",") if t != "Bash"] + ["Bash(ploceus:*)"])
     cmd = [
         claude_bin(), "-p", prompt if prompt is not None else task["prompt"],
         "--model", model,
@@ -128,20 +128,20 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         "--settings", json.dumps({"showThinkingSummaries": True}),
     ]
     if system is None and getattr(args, "build_tool", True):
-        # The agent's `build` tool: digest and views in one result (`panda mcp`, the Rust port of
-        # kit/panda_mcp.py; its results are the same bytes).
-        cfg = {"mcpServers": {"panda": {"command": str(PANDA), "args": ["mcp"]}}}
+        # The agent's `build` tool: digest and views in one result (`ploceus mcp`, the Rust port of
+        # kit/ploceus_mcp.py; its results are the same bytes).
+        cfg = {"mcpServers": {"ploceus": {"command": str(PLOCEUS), "args": ["mcp"]}}}
         if capture:
-            cfg["mcpServers"]["panda"]["env"] = {"PANDA_CAPTURE_ATTEMPTS": str(Path(capture).resolve())}
+            cfg["mcpServers"]["ploceus"]["env"] = {"PLOCEUS_CAPTURE_ATTEMPTS": str(Path(capture).resolve())}
         if freehand:
-            cfg["mcpServers"]["panda"] = workbench.Session(
-                PANDA, ws, ws.parent / ".workbench", docs=ROOT / "kit" / "skills", capture=capture or None
+            cfg["mcpServers"]["ploceus"] = workbench.Session(
+                PLOCEUS, ws, ws.parent / ".workbench", docs=ROOT / "kit" / "skills", capture=capture or None
             ).server()
         cmd += ["--mcp-config", json.dumps(cfg)]
         if not freehand:
             i = cmd.index("--allowedTools")
-            cmd.insert(i + 1, "mcp__panda__build")
-            cmd.insert(i + 2, "mcp__panda__edit")
+            cmd.insert(i + 1, "mcp__ploceus__build")
+            cmd.insert(i + 2, "mcp__ploceus__edit")
     if session and resume:
         cmd += ["--resume", session]
     elif session:
@@ -171,7 +171,7 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         global _PRICES
         if _PRICES is None:
             try:
-                _PRICES = panda_agent.openrouter_prices()
+                _PRICES = ploceus_agent.openrouter_prices()
             except Exception:
                 _PRICES = {}
         for e in events:
@@ -180,7 +180,7 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
                 prices = [_PRICES.get(mid.split("[")[0]) for mid in usage]
                 e["cli_cost_usd"] = e.get("total_cost_usd")
                 e["total_cost_usd"] = None if None in prices else sum(
-                    panda_agent.openrouter_cost(u or {}, pr) for u, pr in zip(usage.values(), prices))
+                    ploceus_agent.openrouter_cost(u or {}, pr) for u, pr in zip(usage.values(), prices))
     if p.returncode != 0 and not any(e.get("type") == "result" for e in events):
         events.append({"type": "harness_error", "code": p.returncode, "stderr": p.stderr[-2000:]})
     return events, secs
@@ -220,7 +220,7 @@ def summarize(events: list[dict]) -> dict:
                 if isinstance(text, list):
                     text = " ".join(x.get("text", "") for x in text if isinstance(x, dict))
                 text = text or ""
-                if use.get("name") == "mcp__panda__build":
+                if use.get("name") == "mcp__ploceus__build":
                     opts = use.get("input", {})
                     mode = next((k for k in ("inspire", "concepts") if k in opts), opts.get("style"))
                     if mode:
@@ -235,13 +235,13 @@ def summarize(events: list[dict]) -> dict:
                     s["looks"] += 1
                     m = re.search(r"(\d+) errors?, (\d+) warnings?", text)
                     s["build_errors"].append(int(m.group(1)) if m else None)
-                if "panda build" in cmd or "panda check" in cmd:
+                if "ploceus build" in cmd or "ploceus check" in cmd:
                     s["builds"] += 1
                     m = re.search(r"(\d+) errors?, (\d+) warnings?", text)
                     s["build_errors"].append(int(m.group(1)) if m else None)
-                if "panda render" in cmd or "--look" in cmd:
+                if "ploceus render" in cmd or "--look" in cmd:
                     s["renders"] += 1
-                if "panda probe" in cmd:
+                if "ploceus probe" in cmd:
                     s["probes"] += 1
         elif t == "result":
             s["turns"] = e.get("num_turns")
@@ -262,12 +262,12 @@ def summarize(events: list[dict]) -> dict:
 
 def grade(task: dict, ws: Path, summary: dict) -> dict:
     g = {"file": False, "errors": None, "warnings": None, "parts_ok": False, "notes": []}
-    f = ws / "design.panda"
+    f = ws / "design.weave"
     if not f.exists():
-        g["notes"].append("no design.panda")
+        g["notes"].append("no design.weave")
         return g
     g["file"] = True
-    out = subprocess.run([str(PANDA), "build", str(f), "--json"], capture_output=True, text=True)
+    out = subprocess.run([str(PLOCEUS), "build", str(f), "--json"], capture_output=True, text=True)
     try:
         d = json.loads(out.stdout)
     except json.JSONDecodeError:
@@ -308,10 +308,10 @@ def grade(task: dict, ws: Path, summary: dict) -> dict:
 
 def measure(ws: Path) -> dict | None:
     """The built design as numbers: per part size, volume, topology; None without a file."""
-    f = ws / "design.panda"
+    f = ws / "design.weave"
     if not f.exists():
         return None
-    out = subprocess.run([str(PANDA), "build", str(f), "--json"], capture_output=True, text=True)
+    out = subprocess.run([str(PLOCEUS), "build", str(f), "--json"], capture_output=True, text=True)
     try:
         d = json.loads(out.stdout)
     except json.JSONDecodeError:
@@ -353,7 +353,7 @@ def check(c: dict, ms: list[dict], ws: Path) -> str | None:
     """None if the check holds, else what is wrong."""
     m = ms[c.get("step", -1)]
     if m is None:
-        return "no design.panda"
+        return "no design.weave"
     lo, hi = c.get("range", [float("-inf"), float("inf")])
     what = c.get("what")
     if what == "verified":
@@ -376,7 +376,7 @@ def check(c: dict, ms: list[dict], ws: Path) -> str | None:
         return None if lo <= n <= hi else f"{n} parts, want {lo}..{hi}"
     if "probe" in c:
         args = [",".join(str(v) for v in pt) for pt in c["probe"]]
-        out = subprocess.run([str(PANDA), "probe", str(ws / "design.panda"), *args], capture_output=True, text=True).stdout
+        out = subprocess.run([str(PLOCEUS), "probe", str(ws / "design.weave"), *args], capture_output=True, text=True).stdout
         lines = [l for l in out.splitlines() if ":" in l and not l.startswith("note")]
         want = c["expect"]
         ok = [("inside" in l) == (want == "inside") and "surface" not in l for l in lines]
@@ -399,19 +399,19 @@ def check(c: dict, ms: list[dict], ws: Path) -> str | None:
     return None if good else f"{c.get('part', 'all')} {what}{' ratio' if 'ratio_to_step' in c else ''} = {[round(v, 3) for v in vals]}, want {lo}..{hi}"
 
 
-JUDGE = """You review CAD designs made by another agent from a user's requests, written in the Panda language. You
-have the `panda` tool: `panda build design.panda` prints a digest (add `--look` to also draw the views to look.png) (sizes, coordinates, volumes, holes through),
-`panda render design.panda out.png` draws four labelled views you then look at with Read (add `--section y=0`
+JUDGE = """You review CAD designs made by another agent from a user's requests, written in the Ploceus language. You
+have the `ploceus` tool: `ploceus build design.weave` prints a digest (add `--look` to also draw the views to look.png) (sizes, coordinates, volumes, holes through),
+`ploceus render design.weave out.png` draws four labelled views you then look at with Read (add `--section y=0`
 to cut it open, cut material shows red; `--highlight feature` to colour one feature; `--view front` for one big
-view), and `panda probe design.panda x,y,z` tells whether a point is inside the material. Run each `panda` command
+view), and `ploceus probe design.weave x,y,z` tells whether a point is inside the material. Run each `ploceus` command
 on its own from the current folder: commands joined with `;`, `&&`, pipes or loops, and other programs, are refused.
 Read and list files with the Read and Glob tools (a design may include files under parts/). Load the
-`panda-shapes` skill only if you need to understand the language.
+`ploceus-shapes` skill only if you need to understand the language.
 
 Requests the user made, in order:
 {requests}
 {reply}{accepted}
-Inspect the final design.panda: render it, cut it open where it matters, probe if useful. Judge it as the user would
+Inspect the final design.weave: render it, cut it open where it matters, probe if useful. Judge it as the user would
 when they print or use it:
 - every explicit requirement is met (dimensions within about 5%, counts, positions, features present and where they
   would work);
@@ -429,7 +429,7 @@ Answer with only a JSON object on the last line, nothing after it:
 {{"verdict": "pass" or "fail", "problems": ["each concrete problem, short"]}}"""
 
 
-INTERVIEW = """Thank you. This was a test of the Panda language, its tools and its docs, not of you: we want to find
+INTERVIEW = """Thank you. This was a test of the Ploceus language, its tools and its docs, not of you: we want to find
 what in them led to problems, so be candid. {found}
 
 Do not change the design. Answer briefly, in plain words:
@@ -439,14 +439,14 @@ Do not change the design. Answer briefly, in plain words:
    you worked on this? Quote the words if you can.
 4. What single change to the language, tools or docs would most have helped?"""
 
-def panda_files(ws: Path) -> list[Path]:
-    """Other .panda files the agent wrote (libraries), relative to the workspace."""
-    return [f.relative_to(ws) for f in ws.rglob("*.panda") if f.name != "design.panda" and ".claude" not in f.parts]
+def ploceus_files(ws: Path) -> list[Path]:
+    """Other .weave files the agent wrote (libraries), relative to the workspace."""
+    return [f.relative_to(ws) for f in ws.rglob("*.weave") if f.name != "design.weave" and ".claude" not in f.parts]
 
 
 def accepted_text(design: Path) -> str:
     """The warnings the designer kept with `accept` lines, with their reasons, for the judge to weigh."""
-    out = subprocess.run([str(PANDA), "build", str(design), "--json"], capture_output=True, text=True, cwd=design.parent)
+    out = subprocess.run([str(PLOCEUS), "build", str(design), "--json"], capture_output=True, text=True, cwd=design.parent)
     try:
         acc = json.loads(out.stdout).get("accepted", [])
     except json.JSONDecodeError:
@@ -461,7 +461,7 @@ def accepted_text(design: Path) -> str:
 
 def judge(task: dict, ws: Path, args, steps: list[str] | None = None, model: str | None = None, kind: str = "judge", reply: str = "") -> dict:
     """An independent grader: renders, cuts open and probes the finished design, returns a verdict."""
-    if not (ws / "design.panda").exists():
+    if not (ws / "design.weave").exists():
         return {"verdict": "fail", "problems": ["no design"]}
     steps = steps or task.get("steps") or [task["prompt"]]
     jws = ws.parent / (ws.name + "." + kind)
@@ -470,16 +470,16 @@ def judge(task: dict, ws: Path, args, steps: list[str] | None = None, model: str
     (jws / ".claude").mkdir(parents=True)
     shutil.copytree(ROOT / "kit" / "skills", jws / ".claude" / "skills")
     (jws / "bin").mkdir()
-    (jws / "bin" / "panda").symlink_to(PANDA)
-    shutil.copy(ws / "design.panda", jws / "design.panda")
-    for f in panda_files(ws):  # libraries the design uses
+    (jws / "bin" / "ploceus").symlink_to(PLOCEUS)
+    shutil.copy(ws / "design.weave", jws / "design.weave")
+    for f in ploceus_files(ws):  # libraries the design uses
         (jws / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ws / f, jws / f)
     sysf = jws / "judge.md"
     sysf.write_text("You are a careful, fair CAD design reviewer.")
     reqs = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(steps))
     said = f"\nThe designer's last reply to the user (its claims are to be checked, not trusted):\n{reply.strip()[-3000:]}\n" if reply.strip() else ""
-    events, secs = run_agent(task, jws, args, prompt=JUDGE.format(requests=reqs, reply=said, accepted=accepted_text(jws / "design.panda")), system=sysf, tools="Read,Glob,Bash,Skill",
+    events, secs = run_agent(task, jws, args, prompt=JUDGE.format(requests=reqs, reply=said, accepted=accepted_text(jws / "design.weave")), system=sysf, tools="Read,Glob,Bash,Skill",
                              model=model or args.judge_model, effort="medium", budget=1.0)
     s = summarize(events)
     reply = s.get("reply", "")  # the judge's own
@@ -511,8 +511,8 @@ def spent(events: list[dict]) -> float:
 
 
 def snapshot(ws: Path, dest: Path):
-    """Keep the design as it stood after one step, every .panda file in place, for review_pdf.py."""
-    for f in ws.rglob("*.panda"):
+    """Keep the design as it stood after one step, every .weave file in place, for review_pdf.py."""
+    for f in ws.rglob("*.weave"):
         rel = f.relative_to(ws)
         if rel.parts[0].startswith("."):
             continue
@@ -527,7 +527,7 @@ def run_one(task, rep, args, out_dir):
     session = str(uuid.uuid4())  # kept, so the agent can be interviewed afterwards
     # ms[0] is the starting file (None without one), ms[i] the design after step i.
     events, secs, ms = [], 0.0, [measure(ws)]
-    bench = (workbench.Session(PANDA, ws, ws.parent / ".workbench", docs=ROOT / "kit" / "skills")
+    bench = (workbench.Session(PLOCEUS, ws, ws.parent / ".workbench", docs=ROOT / "kit" / "skills")
              if args.variant == "H" and args.build_tool else None)
     workflow = []
     for i, prompt in enumerate(steps):
@@ -590,9 +590,9 @@ def run_one(task, rep, args, out_dir):
                            tools="Read,Glob,Bash,Skill", budget=0.5)
         g["interview"] = summarize(iev).get("reply", "")
         (out_dir / f"{tag}.interview.md").write_text(f"# {tag}\n\n## Problems\n\n{found}\n\n## Answer\n\n{g['interview']}\n")
-    if (ws / "design.panda").exists():
-        shutil.copy(ws / "design.panda", out_dir / f"{tag}.panda")
-    for f in panda_files(ws):
+    if (ws / "design.weave").exists():
+        shutil.copy(ws / "design.weave", out_dir / f"{tag}.weave")
+    for f in ploceus_files(ws):
         (out_dir / f"{tag}.files" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ws / f, out_dir / f"{tag}.files" / f)
     row = {"task": tag, "variant": args.variant, "design_views": s["design_views"], "pass": g["parts_ok"], "secs": round(secs, 1), **{k: s[k] for k in
@@ -600,7 +600,7 @@ def run_one(task, rep, args, out_dir):
             "builds", "build_errors", "renders", "probes", "looks", "denied", "reply")}, "grade": g}
     if "harness_error" in s:
         row["harness_error"] = s["harness_error"]
-    row["files"] = sorted(str(f) for f in panda_files(ws))
+    row["files"] = sorted(str(f) for f in ploceus_files(ws))
     row["step_costs"] = [r_.get("total_cost_usd") for r_ in results]
     out = f"-> {tag}\n" + (f"   {'PASS' if g['parts_ok'] else 'FAIL'}  {secs:5.0f}s  turns {s['turns']}  "
           f"${s['cost'] or 0:.3f}  builds {s['build_errors']}  renders {s['renders']} looks {s['looks']} probes {s['probes']}  skills {s['skills']}  {'; '.join(g['notes'])}")
@@ -612,7 +612,7 @@ def run_one(task, rep, args, out_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--variant", choices=["E", "H"], default="H", help="H: Freehand v4 (default; single sandboxed shell, /docs mount, diff digests, 672x476 PNGs, clean-gate); E: kit prompt + panda-only Bash")
+    ap.add_argument("--variant", choices=["E", "H"], default="H", help="H: Freehand v4 (default; single sandboxed shell, /docs mount, diff digests, 672x476 PNGs, clean-gate); E: kit prompt + ploceus-only Bash")
     ap.add_argument("--tasks", default="")
     ap.add_argument("--tasks-file", default="tasks.json", help="task list, relative to agent-eval/ (explore.json: ungraded probes)")
     ap.add_argument("--tier", type=int, default=0, help="only tasks of this tier")
@@ -625,17 +625,17 @@ def main():
     ap.add_argument("--judge-model", default="opus")
     ap.add_argument("--no-judge", action="store_true")
     ap.add_argument("--no-build-tool", dest="build_tool", action="store_false",
-                    help="no MCP build tool: the agent builds and renders with the panda CLI only (and kit/system_cli.md)")
+                    help="no MCP build tool: the agent builds and renders with the ploceus CLI only (and kit/system_cli.md)")
     ap.add_argument("--jobs", type=int, default=4, help="tasks run at the same time")
     ap.add_argument("--capture", default=str(ATTEMPTS),
                     help="keep every design built with an error or refusal during the run here, deduplicated, with its digest "
-                         "('' to keep none); `panda cluster` groups them")
+                         "('' to keep none); `ploceus cluster` groups them")
     ap.add_argument("--interview", choices=["off", "fail", "all"], default="fail",
                     help="afterwards, resume the agent's session and ask why it did what it did (read-only)")
     args = ap.parse_args()
 
-    if not PANDA.exists():
-        sys.exit("build panda first: cargo build --release")
+    if not PLOCEUS.exists():
+        sys.exit("build ploceus first: cargo build --release")
     tasks = [t for f in args.tasks_file.split(",") for t in json.loads((ROOT / f).read_text())]
     if args.tier:
         tasks = [t for t in tasks if t.get("tier") == args.tier]

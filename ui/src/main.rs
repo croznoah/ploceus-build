@@ -1,5 +1,5 @@
-//! Panda Build desktop UI (egui + wgpu). Designs are `.panda` files built by the
-//! Rust kernel (`real.rs`); the chat runs Panda's agent (`agent.rs`).
+//! Ploceus desktop UI (egui + wgpu). Designs are `.weave` files built by the
+//! Rust kernel (`real.rs`); the chat runs Ploceus's agent (`agent.rs`).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -55,8 +55,8 @@ fn main() -> eframe::Result {
         egui::IconData { width: i.width(), height: i.height(), rgba: i.into_raw() }
     });
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("Panda Build")
-        .with_app_id("panda-build")
+        .with_title("Ploceus")
+        .with_app_id("ploceus-build")
         .with_inner_size([1560.0, 980.0])
         .with_min_inner_size([900.0, 600.0]);
     if let Some(icon) = icon {
@@ -76,5 +76,5 @@ fn main() -> eframe::Result {
         depth_buffer: 0,
         ..Default::default()
     };
-    eframe::run_native("Panda Build", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+    eframe::run_native("Ploceus", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
 }

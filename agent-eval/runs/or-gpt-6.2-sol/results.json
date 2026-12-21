@@ -14,17 +14,17 @@
   "tools": {
    "Skill": 5,
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 11,
    "Read": 4,
    "Bash": 1
   },
   "skills": [
-   "panda-assembly",
-   "panda-params",
-   "panda-placement",
-   "panda-shapes",
-   "panda-shell"
+   "ploceus-assembly",
+   "ploceus-params",
+   "ploceus-placement",
+   "ploceus-shapes",
+   "ploceus-shell"
   ],
   "builds": 3,
   "build_errors": [
@@ -36,7 +36,7 @@
   "probes": 1,
   "looks": 3,
   "denied": [],
-  "reply": "Built a two-piece PETG telemetry enclosure in [design.panda](design.panda). The case body is **133 \u00d7 51 \u00d7 25 mm**, excluding the saddles and pull tab. It mounts to a **31.8 mm round downtube** with two 10 mm straps and a 1 mm rubber liner.\n\nRemove the **M3 \u00d7 10 keeper screw** and slide the door **44 mm** to expose the battery without disturbing the boards. Panda verified the modeled fit and collision-free door travel; all 18 checks passed.\n\nBefore printing, measure your LiPo and IMU against the modeled envelopes (**36 \u00d7 31 \u00d7 9 mm** and **21 \u00d7 16 \u00d7 7 mm**) and check that the extended door clears the tire and cables on your bike. The case has drain holes but is **not waterproof**.",
+  "reply": "Built a two-piece PETG telemetry enclosure in [design.weave](design.weave). The case body is **133 \u00d7 51 \u00d7 25 mm**, excluding the saddles and pull tab. It mounts to a **31.8 mm round downtube** with two 10 mm straps and a 1 mm rubber liner.\n\nRemove the **M3 \u00d7 10 keeper screw** and slide the door **44 mm** to expose the battery without disturbing the boards. Ploceus verified the modeled fit and collision-free door travel; all 18 checks passed.\n\nBefore printing, measure your LiPo and IMU against the modeled envelopes (**36 \u00d7 31 \u00d7 9 mm** and **21 \u00d7 16 \u00d7 7 mm**) and check that the extended door clears the tire and cables on your bike. The case has drain holes but is **not waterproof**.",
   "grade": {
    "file": true,
    "notes": [],

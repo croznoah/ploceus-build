@@ -26,7 +26,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] knob.top_r: a fillet of 2 mm does not fit on the edge between body.top and body.side: body.top is only 1 mm wide there
-  --> design.panda:29:3
+  --> design.weave:29:3
    |  top_r   = fillet edges(body.top, body) 2
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `top_r   = fillet edges(body.top, body) 1` (tried: it builds): the largest of 1.5, 1, 0.95, 0.6 that does. Or: the largest fillet that fits there is just under 1 mm

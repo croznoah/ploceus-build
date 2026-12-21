@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Write STEP files with OpenCascade, as test inputs for Panda's STEP import.
+"""Write STEP files with OpenCascade, as test inputs for Ploceus's STEP import.
 
-OpenCascade is a test oracle only, never a dependency of Panda. Each sample is written as
-<name>.step with OCCT's own volume in <name>.vol (mm³); samples Panda should refuse get a
+OpenCascade is a test oracle only, never a dependency of Ploceus. Each sample is written as
+<name>.step with OCCT's own volume in <name>.vol (mm³); samples Ploceus should refuse get a
 <name>.refuse file instead, holding a word the error message must contain.
-`crates/panda-kernel/tests/step_import.rs` reads them back and compares.
+`crates/ploceus-kernel/tests/step_import.rs` reads them back and compares.
 
-    <python with OCP> agent-eval/tools/occ_step_samples.py crates/panda-kernel/tests/occ
+    <python with OCP> agent-eval/tools/occ_step_samples.py crates/ploceus-kernel/tests/occ
 """
 
 import math
@@ -169,7 +169,7 @@ def main():
     for name, shape in samples().items():
         path = os.path.join(out, name + ".step")
         write(shape, path)
-        # OCCT lofts a circle to an ellipse with a degree-14 surface: Panda refits it at
+        # OCCT lofts a circle to an ellipse with a degree-14 surface: Ploceus refits it at
         # degree 5 (its splines stop at degree 7).
         with open(os.path.join(out, name + ".vol"), "w") as f:
             f.write(repr(volume(shape)) + "\n")
@@ -178,7 +178,7 @@ def main():
     write(s, os.path.join(out, "plate_inch.step"), unit="INCH")
     with open(os.path.join(out, "plate_inch.vol"), "w") as f:
         f.write(repr(volume(s)) + "\n")
-    # A hemisphere: its face covers a pole, which Panda splits into pieces.
+    # A hemisphere: its face covers a pole, which Ploceus splits into pieces.
     dome = BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 0), 5.0, 0.0, math.pi / 2).Shape()
     write(dome, os.path.join(out, "dome.step"))
     with open(os.path.join(out, "dome.vol"), "w") as f:

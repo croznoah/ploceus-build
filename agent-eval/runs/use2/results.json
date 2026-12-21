@@ -13,7 +13,7 @@
   "cache_write": 14543,
   "tools": {
    "Write": 2,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 2
   },
   "skills": [],
@@ -27,7 +27,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I built a soap dish that hooks over the sink rim: a printable PETG clip with a tray hanging off it on the basin side. The build shows 0 errors and all checks pass. One warning remains: the tray's pocket cuts a few millimetres into the clip's inner leg, which I left because the leg works as the tray's back wall. I checked the fit and drainage in the build's views and numbers, but I have not tested the print or the clip's strength.\n\n- **Clip:** it is an inverted U, 90 mm wide, with 3 mm walls and 40 mm legs. It straddles a 25 mm rim with 0.5 mm clearance each side, which the build confirms against a reference rim. That rim is a 25 mm thick block I assumed; measure your sink first. The `rim_t` parameter changes the clip width.\n- **Tray:** it is 90 \u00d7 90 mm and 20 mm deep, with 3 mm walls and a 3 mm floor, and holds about 120 ml. That is enough for a typical bar of roughly 80 \u00d7 55 mm. It hangs inside the basin at 39.5 mm below the rim top.\n- **Drainage:** six 22 \u00d7 5 mm slots in the floor let water run straight into the sink. The tray sits fully on the sink side, so nothing drips onto the counter.\n\nIt prints as one solid. The tray overhangs the rim by about 87 mm, so print it with the tray's open side up and supports under the tray. If the cantilever sags or flexes in use, add a rib or gusset under the tray.\n\nThe design is in `design.panda`.",
+  "reply": "I built a soap dish that hooks over the sink rim: a printable PETG clip with a tray hanging off it on the basin side. The build shows 0 errors and all checks pass. One warning remains: the tray's pocket cuts a few millimetres into the clip's inner leg, which I left because the leg works as the tray's back wall. I checked the fit and drainage in the build's views and numbers, but I have not tested the print or the clip's strength.\n\n- **Clip:** it is an inverted U, 90 mm wide, with 3 mm walls and 40 mm legs. It straddles a 25 mm rim with 0.5 mm clearance each side, which the build confirms against a reference rim. That rim is a 25 mm thick block I assumed; measure your sink first. The `rim_t` parameter changes the clip width.\n- **Tray:** it is 90 \u00d7 90 mm and 20 mm deep, with 3 mm walls and a 3 mm floor, and holds about 120 ml. That is enough for a typical bar of roughly 80 \u00d7 55 mm. It hangs inside the basin at 39.5 mm below the rim top.\n- **Drainage:** six 22 \u00d7 5 mm slots in the floor let water run straight into the sink. The tray sits fully on the sink side, so nothing drips onto the counter.\n\nIt prints as one solid. The tray overhangs the rim by about 87 mm, so print it with the tray's open side up and supports under the tray. If the cantilever sags or flexes in use, add a rib or gusset under the tray.\n\nThe design is in `design.weave`.",
   "grade": {
    "file": true,
    "notes": [],
@@ -87,11 +87,11 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [
-   "panda-outlines"
+   "ploceus-outlines"
   ],
   "builds": 2,
   "build_errors": [
@@ -102,7 +102,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built the stand as a single printed PETG part. It is 180 mm wide, 93 mm deep and 109 mm tall, with one thick angled backrest and a front lip. I did not print or test it with a real tablet. The checks and views below are against a ghost model of the tablet.\n\n- **Tablet size:** I modelled an iPad Pro 11-class tablet as a reference part, 248 \u00d7 179 mm and about 8 mm thick including a thin case. Landscape, it overhangs the 180 mm stand by 34 mm on each side.\n- **Angle:** the backrest leans the tablet back 70\u00b0 from the desk. The tablet's back rests on the backrest face with about 0.1 mm of clearance, and the build shows no overlap.\n- **Bottom edge:** it sits in an 11 mm groove behind a 20 mm lip. The groove leaves about 3.5 mm of clearance beyond the tablet's front face. The groove is open at both ends, so a charging cable can come out sideways.\n- **Stability:** a tip-over check with the tablet on it gives 32.9\u00b0, and I required at least 15\u00b0. The base runs 75 mm behind the backrest to counter the lean.\n- **Backrest height:** it reaches 109 mm, so it supports the lower 60% of the tablet's height. I did not add anything for the top part.\n\nThe design is in `design.panda`. The width is a parameter (`width`, 120\u2013240 mm) if you want it narrower or wider.",
+  "reply": "I built the stand as a single printed PETG part. It is 180 mm wide, 93 mm deep and 109 mm tall, with one thick angled backrest and a front lip. I did not print or test it with a real tablet. The checks and views below are against a ghost model of the tablet.\n\n- **Tablet size:** I modelled an iPad Pro 11-class tablet as a reference part, 248 \u00d7 179 mm and about 8 mm thick including a thin case. Landscape, it overhangs the 180 mm stand by 34 mm on each side.\n- **Angle:** the backrest leans the tablet back 70\u00b0 from the desk. The tablet's back rests on the backrest face with about 0.1 mm of clearance, and the build shows no overlap.\n- **Bottom edge:** it sits in an 11 mm groove behind a 20 mm lip. The groove leaves about 3.5 mm of clearance beyond the tablet's front face. The groove is open at both ends, so a charging cable can come out sideways.\n- **Stability:** a tip-over check with the tablet on it gives 32.9\u00b0, and I required at least 15\u00b0. The base runs 75 mm behind the backrest to counter the lean.\n- **Backrest height:** it reaches 109 mm, so it supports the lower 60% of the tablet's height. I did not add anything for the top part.\n\nThe design is in `design.weave`. The width is a parameter (`width`, 120\u2013240 mm) if you want it narrower or wider.",
   "grade": {
    "file": true,
    "notes": [],
@@ -161,7 +161,7 @@
   "cache_write": 12535,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 2
   },
   "skills": [],
@@ -175,7 +175,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I built a sponge holder in `design.panda`. It builds with 0 errors and 0 warnings, and both checks pass: it prints as one solid and the thinnest wall is 1.75 mm.\n\n- **Size:** it is 110 \u00d7 75 \u00d7 30 mm with rounded corners. The inside is 105 \u00d7 70 mm, so a standard 100 \u00d7 65 \u00d7 25 mm sponge fits with room around it. I modelled that sponge as a reference part, and the build shows no overlap.\n- **Drying:** the sponge rests on three 2 mm ribs on the floor, so it sits above any water that collects. Three slots through the floor let water drain.\n- **Notch:** a 40 mm-wide notch in the front wall goes down to the floor and opens at the top. It lets you get a finger under the sponge, and it lets water run out over the front edge.\n- **Standing water:** the build estimates only about 1.6 ml, 3 mm deep, stays in the tray after a rinse.\n\nI first cut the notch higher up, and the build showed about 100 ml of water staying in the tray. The floor slots alone don't drain it, because they sit flat on the counter. The notch is what clears the water, so point it toward the sink.\n\nThe length and width are `param`s (`sl`, `sw`), so you can resize it for a different sponge.",
+  "reply": "I built a sponge holder in `design.weave`. It builds with 0 errors and 0 warnings, and both checks pass: it prints as one solid and the thinnest wall is 1.75 mm.\n\n- **Size:** it is 110 \u00d7 75 \u00d7 30 mm with rounded corners. The inside is 105 \u00d7 70 mm, so a standard 100 \u00d7 65 \u00d7 25 mm sponge fits with room around it. I modelled that sponge as a reference part, and the build shows no overlap.\n- **Drying:** the sponge rests on three 2 mm ribs on the floor, so it sits above any water that collects. Three slots through the floor let water drain.\n- **Notch:** a 40 mm-wide notch in the front wall goes down to the floor and opens at the top. It lets you get a finger under the sponge, and it lets water run out over the front edge.\n- **Standing water:** the build estimates only about 1.6 ml, 3 mm deep, stays in the tray after a rinse.\n\nI first cut the notch higher up, and the build showed about 100 ml of water staying in the tray. The floor slots alone don't drain it, because they sit flat on the counter. The notch is what clears the water, so point it toward the sink.\n\nThe length and width are `param`s (`sl`, `sw`), so you can resize it for a different sponge.",
   "grade": {
    "file": true,
    "notes": [],

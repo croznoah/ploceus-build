@@ -22,7 +22,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] hook.root: a fillet of 5 mm does not fit on the edge between plate.side(+y) and arm.side(-z): `corners` already cut into plate.side(+y) at this corner, leaving it only 4 mm wide there
-  --> design.panda:20:3
+  --> design.weave:20:3
    |  root    = fillet edges(plate.side(+y), arm) 5
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `root    = fillet edges(plate.side(+y), arm) 2.5` (tried: it builds): the largest of 3.75, 2.5, 1.5 that does. Or: `corners` and this fillet meet at the corner, and made one after the other the second has no room: fillet both sets of edges in one fillet, at one size (`corners`'s), in place of both lines: `corners = fillet [plate.edges(along: +y), edges(plate.side(+y), arm)] 8` (tried: as written it does not build here, so adapt it)

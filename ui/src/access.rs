@@ -1,6 +1,6 @@
 //! Model access: the keys the agent signs in with and the model it runs on.
 //!
-//! Keys are saved in Panda's settings folder (`~/.config/panda-build` and the
+//! Keys are saved in Ploceus's settings folder (`~/.config/ploceus-build` and the
 //! like), one line per file, readable only by the user (0600 on Unix):
 //! `claude-token` (a token from `claude setup-token`, or an Anthropic API key) and
 //! `openrouter-key` (the file the sidecar reads too). `agent::Session::start` hands
@@ -99,8 +99,8 @@ pub fn claude_source() -> Option<&'static str> {
         return Some("ANTHROPIC_API_KEY in the environment");
     }
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)?;
-    if std::fs::read_to_string(home.join(".config/panda-eval/oauth-token")).is_ok_and(|t| !t.trim().is_empty()) {
-        return Some("~/.config/panda-eval/oauth-token");
+    if std::fs::read_to_string(home.join(".config/ploceus-eval/oauth-token")).is_ok_and(|t| !t.trim().is_empty()) {
+        return Some("~/.config/ploceus-eval/oauth-token");
     }
     // The Claude CLI's own login: its credentials file, or (macOS keeps the token in
     // the keychain) the account it records.
@@ -164,7 +164,7 @@ mod tests {
 
     #[test]
     fn keys_are_private() {
-        let dir = std::env::temp_dir().join(format!("panda-access-{}", crate::agent::uuid()));
+        let dir = std::env::temp_dir().join(format!("ploceus-access-{}", crate::agent::uuid()));
         let p = dir.join("sub/claude-token");
         super::save_at(&p, " sk-ant-oat01-x \n").unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "sk-ant-oat01-x\n");

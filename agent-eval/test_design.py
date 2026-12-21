@@ -28,7 +28,7 @@ class DesignTests(unittest.TestCase):
             runs = [folder / "one", folder / "two"]
             for d in runs:
                 d.mkdir()
-                (d / "form-grip.panda").write_text(script)
+                (d / "form-grip.weave").write_text(script)
                 row = dict(task="form-grip", cost=0, secs=1, build_errors=[], grade={"measure": [None]},
                            **{"pass": True, "in": 1, "out": 0, "cache_read": 0, "cache_write": 0})
                 (d / "results.json").write_text(json.dumps([row]))
@@ -43,23 +43,23 @@ class DesignTests(unittest.TestCase):
     def test_catalog_parameter_limits(self):
         import re
         with tempfile.TemporaryDirectory() as tmp:
-            for example in (run.REPO / "examples/designs").glob("*.panda"):
+            for example in (run.REPO / "examples/designs").glob("*.weave"):
                 src = example.read_text()
                 for value in re.search(r"in (\d+)\.\.(\d+)", src).groups():
                     with self.subTest(example=example.name, value=value):
-                        path = Path(tmp) / "design.panda"
+                        path = Path(tmp) / "design.weave"
                         path.write_text(re.sub(r"(param \w+ = )\d+", lambda m: m[1] + value, src, count=1))
                         self.assertIsNone(run.check({"what": "verified"}, [run.measure(path.parent)], path.parent))
 
     def test_mcp_studies_and_styles(self):
         with tempfile.TemporaryDirectory() as tmp:
             script = "part base {\n a = box(30,20,h: 10)\n}\n"
-            (Path(tmp) / "design.panda").write_text(script)
+            (Path(tmp) / "design.weave").write_text(script)
             cases = [{"concepts": [script, script]}, {"inspire": "charging dock"}, {"style": "silhouette"},
                      {"style": "studio"}, {"view": "front"}]
             requests = [json.dumps(dict(jsonrpc="2.0", id=i, method="tools/call",
                                         params=dict(name="build", arguments=case))) for i, case in enumerate(cases)]
-            proc = subprocess.run([run.PANDA, "mcp"], cwd=tmp, text=True, input="\n".join(requests)+"\n",
+            proc = subprocess.run([run.PLOCEUS, "mcp"], cwd=tmp, text=True, input="\n".join(requests)+"\n",
                                   check=True, capture_output=True)
             outputs = [json.loads(line)["result"]["content"] for line in proc.stdout.splitlines()]
             self.assertEqual(len(outputs), len(cases))
@@ -68,7 +68,7 @@ class DesignTests(unittest.TestCase):
             self.assertIn("part island", outputs[1][0]["text"])
             self.assertIn("Form (advisory)", outputs[3][1]["text"])
             self.assertEqual(len(outputs[4]), 2)
-            self.assertEqual(list(Path(tmp).iterdir()), [Path(tmp) / "design.panda"])
+            self.assertEqual(list(Path(tmp).iterdir()), [Path(tmp) / "design.weave"])
 
 
 if __name__ == "__main__":

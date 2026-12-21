@@ -18,7 +18,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0535] pulley.grub: `angle` places features around a round face; this face is flat
-  --> design.panda:18:47
+  --> design.weave:18:47
    |  grub  = cut hole(M3 tap) on body.side(9) at {angle: 90, z: width + hub_ext / 2} through wall
    |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: give x, y or z on a flat face; for points around a circle use circle(n, d: …)

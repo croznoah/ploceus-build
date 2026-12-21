@@ -14,11 +14,11 @@
   "tools": {
    "Skill": 1,
    "Write": 2,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Bash": 1
   },
   "skills": [
-   "panda-assembly"
+   "ploceus-assembly"
   ],
   "builds": 3,
   "build_errors": [
@@ -32,7 +32,7 @@
   "denied": [
    "Bash:{\"command\": \"sed -i -e 's|^let ay = .*|let ay = d/2 + br + 0.5  // hinge axis y (0.5 clear of lid edge)|' -e 's|x: -27, "
   ],
-  "reply": "I built the trinket box in `design.panda`, and the lid opens to 110\u00b0 without hitting the box. The build reports 0 errors and the motion check passes for the full 0\u2013110\u00b0 range. I checked the opened lid in a 105\u00b0 pose.\n\n- **Size and wall:** The overall size is 80 \u00d7 60 \u00d7 40 mm. The box is 35 mm tall with a 2.5 mm wall and floor, so the cavity is 75 \u00d7 55 \u00d7 32.5 mm. The lid is 5 mm thick and sits flat on the rim.\n- **Hinge:** The hinge runs along the back edge on a printed pin, 3 mm across. The pin is fused to the two box knuckles, and the lid's centre knuckle turns on it in a 3.6 mm bore, so it has 0.3 mm clearance. A 1 mm gap at each end of the lid knuckle keeps it free. Hinge axis is 4.5 mm behind the back wall, so the lid edge clears the knuckles.\n- **Printing:** The box and the lid print as two separate solids. The pin and the hinge stick out behind the back, so the footprint is 68.5 mm deep.\n- **Build warnings:** The build still lists warnings that the knuckles are \"not connected\". They are joined through small bridge blocks and `single_solid` passes, so I left them.\n- **Not done:** I did not model contents, a latch or a finger notch.",
+  "reply": "I built the trinket box in `design.weave`, and the lid opens to 110\u00b0 without hitting the box. The build reports 0 errors and the motion check passes for the full 0\u2013110\u00b0 range. I checked the opened lid in a 105\u00b0 pose.\n\n- **Size and wall:** The overall size is 80 \u00d7 60 \u00d7 40 mm. The box is 35 mm tall with a 2.5 mm wall and floor, so the cavity is 75 \u00d7 55 \u00d7 32.5 mm. The lid is 5 mm thick and sits flat on the rim.\n- **Hinge:** The hinge runs along the back edge on a printed pin, 3 mm across. The pin is fused to the two box knuckles, and the lid's centre knuckle turns on it in a 3.6 mm bore, so it has 0.3 mm clearance. A 1 mm gap at each end of the lid knuckle keeps it free. Hinge axis is 4.5 mm behind the back wall, so the lid edge clears the knuckles.\n- **Printing:** The box and the lid print as two separate solids. The pin and the hinge stick out behind the back, so the footprint is 68.5 mm deep.\n- **Build warnings:** The build still lists warnings that the knuckles are \"not connected\". They are joined through small bridge blocks and `single_solid` passes, so I left them.\n- **Not done:** I did not model contents, a latch or a finger notch.",
   "grade": {
    "file": true,
    "notes": [
@@ -122,12 +122,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [
-   "panda-assembly",
-   "panda-shapes"
+   "ploceus-assembly",
+   "ploceus-shapes"
   ],
   "builds": 2,
   "build_errors": [
@@ -138,7 +138,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I've built the cabinet in `design.panda`: a 110 \u00d7 90 \u00d7 55 mm body with one drawer. At 65 mm of travel, 15 mm of the drawer's 80 mm depth stays inside the cabinet. Built with 0 errors and 0 warnings. At full travel, the build reports the drawer moves freely and hits nothing.\n\n- **Cabinet:** it has a 100 \u00d7 45 mm opening at the front and a 6 mm back wall.\n- **Drawer:** it is a tray 98 \u00d7 80 \u00d7 42 mm with a 94 \u00d7 76 \u00d7 39 mm well inside. That is roomy for USB sticks (about 60 \u00d7 22 \u00d7 11 mm) and SD cards (32 \u00d7 24 mm). There are no dividers.\n- **Front and pull:** the front plate is 106 \u00d7 49 \u00d7 6 mm and overlaps the cabinet face. The pull is a 9 mm round knob sticking out 14 mm.\n- **Fit:** there is 0.3 mm clearance all round, a sliding fit for a 3D print.\n- **Travel:** the slide range is a `travel` param (65 mm by default, allowed 60\u201375 mm).\n\nThere are no drawer stops, so the drawer pulls all the way out. I did not model SD cards or USB sticks as reference parts, so the fit of the contents is only compared by size, not checked by the build.",
+  "reply": "I've built the cabinet in `design.weave`: a 110 \u00d7 90 \u00d7 55 mm body with one drawer. At 65 mm of travel, 15 mm of the drawer's 80 mm depth stays inside the cabinet. Built with 0 errors and 0 warnings. At full travel, the build reports the drawer moves freely and hits nothing.\n\n- **Cabinet:** it has a 100 \u00d7 45 mm opening at the front and a 6 mm back wall.\n- **Drawer:** it is a tray 98 \u00d7 80 \u00d7 42 mm with a 94 \u00d7 76 \u00d7 39 mm well inside. That is roomy for USB sticks (about 60 \u00d7 22 \u00d7 11 mm) and SD cards (32 \u00d7 24 mm). There are no dividers.\n- **Front and pull:** the front plate is 106 \u00d7 49 \u00d7 6 mm and overlaps the cabinet face. The pull is a 9 mm round knob sticking out 14 mm.\n- **Fit:** there is 0.3 mm clearance all round, a sliding fit for a 3D print.\n- **Travel:** the slide range is a `travel` param (65 mm by default, allowed 60\u201375 mm).\n\nThere are no drawer stops, so the drawer pulls all the way out. I did not model SD cards or USB sticks as reference parts, so the fit of the contents is only compared by size, not checked by the build.",
   "grade": {
    "file": true,
    "notes": [],
@@ -221,13 +221,13 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Bash": 1,
    "Edit": 3
   },
   "skills": [
-   "panda-assembly",
-   "panda-placement"
+   "ploceus-assembly",
+   "ploceus-placement"
   ],
   "builds": 2,
   "build_errors": [
@@ -240,7 +240,7 @@
   "denied": [
    "Bash:{\"command\": \"sed -i 's/posts  = add cylinder(d: 7, h: 5)/posts  = add cylinder(d: 7, h: 6)/; s/z: 7}/z: 8}/; s/board on "
   ],
-  "reply": "I've built the case and lid in `design.panda`. It builds with 0 errors and 0 warnings, and the lid and case don't overlap. I only checked the digest and the first renders; the final section view cut the wrong place and showed nothing useful. That makes the layout below untested by eye.\n\n**Screws to buy**\n- **4 \u00d7 M3\u00d78 pan head** hold the board to the posts. They pass through the 1.6 mm board and bite 6.4 mm into 7 mm-deep tapped holes in the posts, so they stop short of the case floor and don't break through the bottom.\n- **4 \u00d7 M3\u00d710 pan head** hold the lid on. They pass through the 2.5 mm lid and bite 7.5 mm into the case, which is more than twice the screw diameter, as plastic needs. The tapped holes are 10 mm deep, so the tips don't bottom out.\n\n**Dimensions**\n- **Case:** 63 \u00d7 63 \u00d7 18 mm, with a 50.6 mm square cavity, so the board has 0.3 mm clearance per side. The 2 mm floor carries four 7 mm posts that lift the board 6 mm.\n- **Board:** drawn as a reference part, 50 \u00d7 50 \u00d7 1.6 mm. Its M3 holes are 4 mm in from each corner, so 42 mm apart, matching the posts. The board sits on the posts, with 8.4 mm of headroom to the lid.\n- **Lid:** 63 \u00d7 63 \u00d7 2.5 mm, with four 3.4 mm clearance holes.\n- **Lid screws:** they sit 56 mm apart, in thick solid corners of the case wall (about 6 mm thick). The board fills the cavity corners, so the screws can't go there. The cost is a case wider than the board needs.\n\nI did not draw the holes in the reference board itself, but the posts are placed at the right 42 mm spacing.",
+  "reply": "I've built the case and lid in `design.weave`. It builds with 0 errors and 0 warnings, and the lid and case don't overlap. I only checked the digest and the first renders; the final section view cut the wrong place and showed nothing useful. That makes the layout below untested by eye.\n\n**Screws to buy**\n- **4 \u00d7 M3\u00d78 pan head** hold the board to the posts. They pass through the 1.6 mm board and bite 6.4 mm into 7 mm-deep tapped holes in the posts, so they stop short of the case floor and don't break through the bottom.\n- **4 \u00d7 M3\u00d710 pan head** hold the lid on. They pass through the 2.5 mm lid and bite 7.5 mm into the case, which is more than twice the screw diameter, as plastic needs. The tapped holes are 10 mm deep, so the tips don't bottom out.\n\n**Dimensions**\n- **Case:** 63 \u00d7 63 \u00d7 18 mm, with a 50.6 mm square cavity, so the board has 0.3 mm clearance per side. The 2 mm floor carries four 7 mm posts that lift the board 6 mm.\n- **Board:** drawn as a reference part, 50 \u00d7 50 \u00d7 1.6 mm. Its M3 holes are 4 mm in from each corner, so 42 mm apart, matching the posts. The board sits on the posts, with 8.4 mm of headroom to the lid.\n- **Lid:** 63 \u00d7 63 \u00d7 2.5 mm, with four 3.4 mm clearance holes.\n- **Lid screws:** they sit 56 mm apart, in thick solid corners of the case wall (about 6 mm thick). The board fills the cavity corners, so the screws can't go there. The cost is a case wider than the board needs.\n\nI did not draw the holes in the reference board itself, but the posts are placed at the right 42 mm spacing.",
   "grade": {
    "file": true,
    "notes": [],
@@ -323,10 +323,10 @@
   "tools": {
    "Skill": 1,
    "Write": 2,
-   "mcp__panda__build": 2
+   "mcp__ploceus__build": 2
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 2,
   "build_errors": [
@@ -337,7 +337,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built the dock in `design.panda`. It builds with 0 errors, 0 warnings and 0 overlap, and passes the single-solid check.\n\n- **Body:** an 84 \u00d7 64 \u00d7 65 mm block with rounded vertical corners, printed in PETG. It is wide and low so the remote doesn't tip.\n- **Pocket:** 45.6 \u00d7 22.6 mm and 55 mm deep, which gives 0.3 mm clearance on each side of the 45 \u00d7 22 mm remote. The remote stands on its end and holds firmly in the pocket, with about 105 mm sticking out above the rim.\n- **Finger notch:** a 30 \u00d7 20 mm opening through the front wall, with its centre 45 mm up. It lets you push the remote's end from the front to lift it out.\n- **Fit check:** I modelled the remote as a gray reference part, 45 \u00d7 22 \u00d7 160 mm. It sits on the pocket floor with no overlap warning, and the section view shows it inside the pocket.\n\nThe remote's rounded ends are not modelled in the reference part. It is a plain 45 \u00d7 22 \u00d7 160 mm box, which is the worst case for the fit. The pocket is straight-sided and has no lead-in chamfer. I also dropped the top-edge fillet because it failed against the thin wall beside the notch.\n\nDimensions are `param`s at the top of the file (`rw`, `rt`, `clr`, `depth`), so you can change them there.",
+  "reply": "I built the dock in `design.weave`. It builds with 0 errors, 0 warnings and 0 overlap, and passes the single-solid check.\n\n- **Body:** an 84 \u00d7 64 \u00d7 65 mm block with rounded vertical corners, printed in PETG. It is wide and low so the remote doesn't tip.\n- **Pocket:** 45.6 \u00d7 22.6 mm and 55 mm deep, which gives 0.3 mm clearance on each side of the 45 \u00d7 22 mm remote. The remote stands on its end and holds firmly in the pocket, with about 105 mm sticking out above the rim.\n- **Finger notch:** a 30 \u00d7 20 mm opening through the front wall, with its centre 45 mm up. It lets you push the remote's end from the front to lift it out.\n- **Fit check:** I modelled the remote as a gray reference part, 45 \u00d7 22 \u00d7 160 mm. It sits on the pocket floor with no overlap warning, and the section view shows it inside the pocket.\n\nThe remote's rounded ends are not modelled in the reference part. It is a plain 45 \u00d7 22 \u00d7 160 mm box, which is the worst case for the fit. The pocket is straight-sided and has no lead-in chamfer. I also dropped the top-edge fillet because it failed against the thin wall beside the notch.\n\nDimensions are `param`s at the top of the file (`rw`, `rt`, `clr`, `depth`), so you can change them there.",
   "grade": {
    "file": true,
    "notes": [],

@@ -16,13 +16,13 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] mug.handle: the result would have zero thickness along an edge near (43.589, 6.000, 22.030)
-  --> design.panda:11:3
+  --> design.weave:11:3
    |  handle = add revolve(polygon([13, -6, 6], [27, -6, 6], [27, 6, 6], [13, 6, 6]), angle: 180, start: -90) at {x: od/2 - wall/2, y: 0, z: 42} along -y
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart
    = kernel: union, zero-thickness (zero-thickness): handle.side(1) (plane); the solids touch along an edge; at (43.589, 6, 22.03)
 warning[W0546] mug.cavity: `mug.cavity` (82 x 82 x 75 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:10:3
+  --> design.weave:10:3
    |  cavity = cut pocket(inset: wall, depth: h - floor_t) on body.top
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(mug.cavity) >= 82` (tried: it builds), `check depth(mug.cavity) >= 81.9` (tried: it builds), `check volume(mug.cavity) >= 396 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

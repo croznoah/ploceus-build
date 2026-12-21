@@ -15,7 +15,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] leaf.k1: extrude height must be positive (got -8 mm)
-  --> design.panda:13:3
+  --> design.weave:13:3
    |  k1    = add cylinder(d: knuckle_d, h: -seg) on body.side(-x) at {y: width/2, z: knuckle_d/2}
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: the height (or depth) works out at 0 or less for these values: change the params that set it, or keep it above 0 with `max(..., 0.4)`

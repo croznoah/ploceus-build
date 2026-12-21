@@ -1,0 +1,34 @@
+design box "Enclosure base: posts under the board's holes, a cut for its USB plug, windows for the lid's snap hooks"
+use "../params.weave"
+include "pcb.weave"          // the board it holds
+
+param top_clear  = 2.6   in 1.5..8                    // over the tallest parts, under the lid
+param side_vents = 7     in 3..9
+param hook_l     = 10    in 8..14  "free length of the lid's snap arms (lid.weave)"
+
+let box_h   = lift + comp_h + top_clear
+// Side vents run from 3.5 mm over the standoffs to 4.5 mm under the rim; the vent outline is
+// drawn about the side face's centre (half the box height), so it is moved up by vent_dz.
+let vent_lo = lift + 3.5
+let vent_hi = box_h - 4.5
+let vent_l  = vent_hi - vent_lo
+let vent_dz = (vent_lo + vent_hi)/2 - box_h/2
+
+part box material PLA {
+  body   = rounded_box(inner + 2*wall, h: box_h, r: corner_r)
+  cavity = cut pocket(inset: wall, depth: box_h - floor_t, r: corner_r - wall) on body.top
+  posts  = add cylinder(d: 7, h: standoff_h) on cavity.floor at pcb.mount
+  pilots = cut hole(M3 tap printed, depth: standoff_h + 0.6) on posts.top
+  usb    = cut slot(12.5, 7) on body.side(-x) at pcb.usb_c through wall
+  vents  = cut polygon([0, vent_dz - vent_l/2], [vent_w/2, vent_dz - vent_l/2 + vent_w/2],
+             [vent_w/2, vent_dz + vent_l/2 - vent_w/2], [0, vent_dz + vent_l/2],
+             [-vent_w/2, vent_dz + vent_l/2 - vent_w/2], [-vent_w/2, vent_dz - vent_l/2 + vent_w/2])
+             on body.side(+y, -y) at row(side_vents, vent_pitch) through wall
+  // Snap windows, two per long wall: the hooks' holding faces land in them (hook_l below the lid).
+  windows = cut box(9, wall + 2, h: 3) at [{x: 28, y: inner.y/2 + wall/2, z: box_h - hook_l - 2}, {x: -28, y: inner.y/2 + wall/2, z: box_h - hook_l - 2}] mirror y
+  foot   = chamfer body.bottom.edges 0.6
+}
+
+check single_solid(box)
+check min_wall(box) >= 1.6
+require top_clear >= 1.5 @user

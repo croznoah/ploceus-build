@@ -38,23 +38,23 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] lid.top_r: a fillet of 0.8 mm does not fit on the edge between plate.top and plate.corner(+x-y): plate.top is only 0.56 mm wide there
-  --> design.panda:33:3
+  --> design.weave:33:3
    |  top_r  = fillet edges(plate.top, plate) 0.8
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `top_r  = fillet edges(plate.top, plate) 0.55` (tried: it builds): the largest of 0.6, 0.55, 0.4, 0.25 that does. Or: the largest fillet that fits there is just under 0.56 mm
    = kernel: fillet, blend-size (face-too-narrow): plate.top (plane), plate.corner(+x-y) (cylinder), edge 6 (circle); size 0.8; width 0.5574; largest 0.5574
 warning[W0546] box.cavity: `box.cavity` (71 x 51 x 16 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:19:3
+  --> design.weave:19:3
    |  cavity = cut pocket(inset: wall, depth: height - floor_t, r: corner_r - wall) on body.top
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(box.cavity) >= 71` (tried: it builds), `check depth(box.cavity) >= 51` (tried: it builds), `check volume(box.cavity) >= 57.7 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
 warning[W0530] `lid` has a wall 0.56 mm thick between `plate.corner(+x+y)` and `screws.bore[3]` near (35.5, 25.6, 19.3) (7 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
-  --> design.panda:29:6
+  --> design.weave:29:6
    |  part lid material PETG {
    |       ^^^
    = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
 warning[W0527] lid.screws: only 0.56 mm of material is left around screw hole `screws` (to the part's edge or another hole), near (35.5, -25.6, 18.7)
-  --> design.panda:31:3
+  --> design.weave:31:3
    |  screws = cut hole(M2 clearance) on plate.top at lid_holes through
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)

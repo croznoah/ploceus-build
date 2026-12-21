@@ -1,0 +1,11 @@
+design drawer2 "drawer2 (from drawer_cabinet)"
+use "../params.weave"
+
+part drawer2 material PETG {
+  body = box(x: W - 2*wall - 0.8, y: drawer_l, z: bay_h2 - 0.8) at {x: 0, y: front_y - seat_gap + drawer_l/2, z: bay_z2 + 0.3}
+  cavity = cut pocket(inset: 1.6, depth: bay_h2 - 0.8 - 1.6, r: 2) on body.top
+  front = add box(W - 1, bay_h2 + shelf - 0.5, h: 3) on body.side(-y) at {z: bay_z2 + bay_h2/2}
+  grip = add box(80, 12, h: 20) on front.top at {z: bay_z2 + bay_h2/2}
+  gap = cut box(x: 64, y: 14, z: 30) on grip.side(+z) at {y: front_y - seat_gap - 3 - 7} through
+  soft = fillet outside 1
+}

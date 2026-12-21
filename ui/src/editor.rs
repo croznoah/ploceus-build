@@ -28,7 +28,7 @@ pub struct EditorState {
     menubar_closed: Option<(&'static str, f64)>,
     /// The header menu the highlight was last on (it fades out there).
     menubar_hl: usize,
-    /// A header menu to open (`PANDA_ACT=menu:1` or `menu:0.8` with a submenu).
+    /// A header menu to open (`PLOCEUS_ACT=menu:1` or `menu:0.8` with a submenu).
     menu_req: Option<(usize, Option<usize>)>,
     /// The agent has used the browser this run (its tab came up then).
     browser_used: bool,
@@ -39,7 +39,7 @@ pub struct EditorState {
     pub simulation: simulation::SimulationState,
     pub browser: browser::BrowserState,
     pub hardware: hardware::HardwareState,
-    /// The Code tab (designs opened from `.panda` files).
+    /// The Code tab (designs opened from `.weave` files).
     pub code: code::CodeState,
     /// An export running (Export menu).
     pub export: Option<crate::export::Job>,
@@ -200,7 +200,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
 }
 
-/// `PANDA_ACT` actions inside the editor (screenshots of motion).
+/// `PLOCEUS_ACT` actions inside the editor (screenshots of motion).
 pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
     let e = &mut app.editor;
     match name {
@@ -355,7 +355,7 @@ fn open_menu(app: &mut App, ctx: &egui::Context, i: usize, button: Rect, switchi
             MenuItem::new(icons::CIRCLE_HELP, "Tutorial"),
             MenuItem::new(icons::BOOK_OPEN, "Keyboard shortcuts"),
             MenuItem::Sep,
-            MenuItem::new(icons::INFO, "About Panda Build"),
+            MenuItem::new(icons::INFO, "About Ploceus"),
         ],
     };
     app.open_custom_menu(ctx, MENUS[i].0, items, pos2(button.left() - 4.0, button.bottom() + 8.0), false);
@@ -483,7 +483,7 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
                 app.editor.export = Some(crate::export::start(ctx, format, src, path));
                 app.notify(format!("Exporting {format}…"));
             }
-            None => app.notify("Nothing to export yet: this design has no file. Panda writes design.panda when it first builds it.".into()),
+            None => app.notify("Nothing to export yet: this design has no file. Ploceus writes design.weave when it first builds it.".into()),
         }
     }
     if let Some(r) = app.editor.export.as_ref().and_then(|j| j.poll()) {
@@ -530,14 +530,14 @@ fn hidden_file() -> Option<std::path::PathBuf> {
 /// Browser is off: it comes up when the agent opens a page.
 fn load_hidden() -> std::collections::BTreeSet<String> {
     let first = || ["browser".to_string()].into();
-    if std::env::var_os("PANDA_SHOT").is_some() {
+    if std::env::var_os("PLOCEUS_SHOT").is_some() {
         return first();
     }
     hidden_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(first)
 }
 
 fn save_hidden(hidden: &std::collections::BTreeSet<String>) {
-    if std::env::var_os("PANDA_SHOT").is_some() {
+    if std::env::var_os("PLOCEUS_SHOT").is_some() {
         return;
     }
     if let Some(f) = hidden_file() {

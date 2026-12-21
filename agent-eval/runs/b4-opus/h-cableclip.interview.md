@@ -8,7 +8,7 @@ A reviewer passed the design.
 
 1. **What went wrong and what I assumed:**
    - **E0515, `block.bottom`.** The block grows downward from the plate, so I took "bottom" to mean the face that points down in the world. The docs do say "`top` is always the end away from the face a feature was placed on", but I only applied that to features growing upward. I didn't think about it at the time. The error message gave the right fix straight away.
-   - **The reference part.** I guessed the syntax `reference part desk { … }` instead of loading `panda-params`. The build gave no error. It made a reference part literally named `part`, and the desk name was quietly dropped. I only noticed because the digest said `part part (reference)`. I then guessed `part desk reference`, which worked. I never confirmed it was the documented form.
+   - **The reference part.** I guessed the syntax `reference part desk { … }` instead of loading `ploceus-params`. The build gave no error. It made a reference part literally named `part`, and the desk name was quietly dropped. I only noticed because the digest said `part part (reference)`. I then guessed `part desk reference`, which worked. I never confirmed it was the documented form.
    - **Not tested:** I didn't use `probe` or a section to test the snap fit. My claim about which cables would pass through the 3.6 mm slot comes from the numbers, not from a check.
 
 2. **Did I see them?** The first error showed up as a build error. The second I saw in the digest, but only because the name looked odd. A part called `desk_ref` or similar would have hidden it completely. The renders showed both were fixed.

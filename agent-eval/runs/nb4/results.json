@@ -14,11 +14,11 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 2
   },
   "skills": [
-   "panda-placement"
+   "ploceus-placement"
   ],
   "builds": 3,
   "build_errors": [
@@ -30,7 +30,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I built the lampshade in `design.panda`. It builds with no errors or warnings and prints as one solid. I haven't lit it, so I haven't seen the actual light pattern on a wall.\n\n- **Shape:** an open-bottom cylindrical shade, 100 mm across and 110 mm tall, with 2 mm walls (the build measured 2 mm minimum).\n- **Pattern:** seven staggered rings of 16 holes each, 113 holes in all. The sizes run 3 to 8 mm and alternate big and small by height. Light through them throws a field of dots on the walls and ceiling.\n- **Fit:** the top has a 40 mm hole for a small E14 socket ring. The shade hangs down over a modelled 35 mm round bulb with a 26 mm cap. The closest gap between bulb and shade is about 7 mm, so it has room. The bulb is drawn as a see-through reference and isn't printed.\n\nI assumed an E14 bulb because you only said \"small bulb\". If yours is a different size, change the `od`, `h` and `wall` parameters at the top of the file. The 40 mm neck hole and the bulb size are fixed numbers in the feature lines, so edit those directly.\n\nThe shade has no clip or lip at the top. It simply sits on or hangs from the socket ring, and I haven't checked how it would be held in place.",
+  "reply": "I built the lampshade in `design.weave`. It builds with no errors or warnings and prints as one solid. I haven't lit it, so I haven't seen the actual light pattern on a wall.\n\n- **Shape:** an open-bottom cylindrical shade, 100 mm across and 110 mm tall, with 2 mm walls (the build measured 2 mm minimum).\n- **Pattern:** seven staggered rings of 16 holes each, 113 holes in all. The sizes run 3 to 8 mm and alternate big and small by height. Light through them throws a field of dots on the walls and ceiling.\n- **Fit:** the top has a 40 mm hole for a small E14 socket ring. The shade hangs down over a modelled 35 mm round bulb with a 26 mm cap. The closest gap between bulb and shade is about 7 mm, so it has room. The bulb is drawn as a see-through reference and isn't printed.\n\nI assumed an E14 bulb because you only said \"small bulb\". If yours is a different size, change the `od`, `h` and `wall` parameters at the top of the file. The 40 mm neck hole and the bulb size are fixed numbers in the feature lines, so edit those directly.\n\nThe shade has no clip or lip at the top. It simply sits on or hangs from the socket ring, and I haven't checked how it would be held in place.",
   "grade": {
    "file": true,
    "notes": [],
@@ -95,12 +95,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 2
   },
   "skills": [
-   "panda-outlines",
-   "panda-placement"
+   "ploceus-outlines",
+   "ploceus-placement"
   ],
   "builds": 2,
   "build_errors": [
@@ -111,7 +111,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built a three-level marble run for 16 mm marbles in `design.panda`. It builds with 0 errors and 0 warnings. I checked it in the front view and the build's digest, not with a marble simulation.\n\n- **Overall size:** it is 170 \u00d7 45 \u00d7 114 mm and prints as one solid in PLA, about 180 g. A single `check` confirms the height stays under 200 mm.\n- **Channels:** each ramp channel is 19 mm wide, 3 mm wider than the marble. The back wall closes one side, and a 2 mm front rail 10 mm high closes the other.\n- **Slope and route:** the ramps slope about 5\u00b0 in a zigzag. The first runs left to right, the second right to left, and the third left to right again. A stop at each ramp's start keeps the marble in.\n- **Headroom:** the levels are 34 mm apart, so there is about 31 mm of clear height above each ramp floor.\n- **Marble fit:** a reference marble sits at the top-left of ramp 1 and touches it in one place only, with no overlap. Drop real marbles in from above at that spot.\n- **Ending:** the marble leaves the last ramp and drops about 13 mm into a small basin on the base, walled at the front and at the right end. The back wall closes the third side.\n- **Stability and shelf:** the base is 45 mm deep and carries a 4 mm back wall. It is on the lean side, so the build did not test tipping.\n- **Not tested:** I did not simulate the marbles' path, so the marble could still bounce out of the basin on landing.\n\nI picked the 5\u00b0 slope and the 34 mm level spacing myself, since you gave no sizes.",
+  "reply": "I built a three-level marble run for 16 mm marbles in `design.weave`. It builds with 0 errors and 0 warnings. I checked it in the front view and the build's digest, not with a marble simulation.\n\n- **Overall size:** it is 170 \u00d7 45 \u00d7 114 mm and prints as one solid in PLA, about 180 g. A single `check` confirms the height stays under 200 mm.\n- **Channels:** each ramp channel is 19 mm wide, 3 mm wider than the marble. The back wall closes one side, and a 2 mm front rail 10 mm high closes the other.\n- **Slope and route:** the ramps slope about 5\u00b0 in a zigzag. The first runs left to right, the second right to left, and the third left to right again. A stop at each ramp's start keeps the marble in.\n- **Headroom:** the levels are 34 mm apart, so there is about 31 mm of clear height above each ramp floor.\n- **Marble fit:** a reference marble sits at the top-left of ramp 1 and touches it in one place only, with no overlap. Drop real marbles in from above at that spot.\n- **Ending:** the marble leaves the last ramp and drops about 13 mm into a small basin on the base, walled at the front and at the right end. The back wall closes the third side.\n- **Stability and shelf:** the base is 45 mm deep and carries a 4 mm back wall. It is on the lean side, so the build did not test tipping.\n- **Not tested:** I did not simulate the marbles' path, so the marble could still bounce out of the basin on landing.\n\nI picked the 5\u00b0 slope and the 34 mm level spacing myself, since you gave no sizes.",
   "grade": {
    "file": true,
    "notes": [],
@@ -171,7 +171,7 @@
   "cache_write": 24578,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 4,
+   "mcp__ploceus__build": 4,
    "Edit": 5,
    "Bash": 1
   },
@@ -187,9 +187,9 @@
   "probes": 0,
   "looks": 4,
   "denied": [
-   "Bash:{\"command\": \"sed -i 's/z: 2\\\\.2/z: 2.4/g' design.panda && sed -i 's/check gap(hub, ring) >= 0.2/check gap(hub, ring) >= "
+   "Bash:{\"command\": \"sed -i 's/z: 2\\\\.2/z: 2.4/g' design.weave && sed -i 's/check gap(hub, ring) >= 0.2/check gap(hub, ring) >= "
   ],
-  "reply": "I built a three-lobe fidget spinner that prints in one go, with no assembly. It's saved in `design.panda`. I haven't spun it or printed it. What I checked is that it builds, the gaps between the parts are right, and the views look as intended.\n\n- **Hub:** a spool-shaped centre, 26 mm across at the top and bottom flanges with a 20 mm core between them. It is 10.9 mm tall. Each flange has a shallow 16 mm thumb dent, 0.8 mm deep.\n- **Ring:** a 6 mm thick ring with three 24 mm lobes, 60 \u00d7 65.6 mm overall. Its bore is 20.7 mm, and the hub's 26 mm flanges are wider than that, so the ring can't come off.\n- **Clearance:** the gap is 0.35 mm on every side (the `gap` param), which the build measures as 0.33 mm at the closest. That is enough for a print-in-place FDM fit, and you can adjust the `gap` param between 0.2 and 0.5.\n- **Printing:** it prints flat with no supports. Both parts are single solids and pass the `gap(hub, ring) >= 0.3` check.\n\nThe build gives one warning, that the ring and hub are locked together. That is intended for a print-in-place design, and the gaps are what let it spin.\n\nI didn't add any rounding on the edges.",
+  "reply": "I built a three-lobe fidget spinner that prints in one go, with no assembly. It's saved in `design.weave`. I haven't spun it or printed it. What I checked is that it builds, the gaps between the parts are right, and the views look as intended.\n\n- **Hub:** a spool-shaped centre, 26 mm across at the top and bottom flanges with a 20 mm core between them. It is 10.9 mm tall. Each flange has a shallow 16 mm thumb dent, 0.8 mm deep.\n- **Ring:** a 6 mm thick ring with three 24 mm lobes, 60 \u00d7 65.6 mm overall. Its bore is 20.7 mm, and the hub's 26 mm flanges are wider than that, so the ring can't come off.\n- **Clearance:** the gap is 0.35 mm on every side (the `gap` param), which the build measures as 0.33 mm at the closest. That is enough for a print-in-place FDM fit, and you can adjust the `gap` param between 0.2 and 0.5.\n- **Printing:** it prints flat with no supports. Both parts are single solids and pass the `gap(hub, ring) >= 0.3` check.\n\nThe build gives one warning, that the ring and hub are locked together. That is intended for a print-in-place design, and the gaps are what let it spin.\n\nI didn't add any rounding on the edges.",
   "grade": {
    "file": true,
    "notes": [
@@ -281,7 +281,7 @@
   "cache_write": 26528,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 4,
+   "mcp__ploceus__build": 4,
    "Edit": 4,
    "Bash": 1
   },
@@ -297,9 +297,9 @@
   "probes": 0,
   "looks": 4,
   "denied": [
-   "Bash:{\"command\": \"sed -i 's/23/24.5/g; s/size(62, 29)/size(64, 29)/' design.panda\"}"
+   "Bash:{\"command\": \"sed -i 's/23/24.5/g; s/size(62, 29)/size(64, 29)/' design.weave\"}"
   ],
-  "reply": "I built the SD card box and its magnetic lid in `design.panda`. It builds with no errors or warnings, and all checks pass.\n\n- **Box:** 64 \u00d7 29 \u00d7 14 mm, PETG, rounded corners. The cavity is 33 \u00d7 25 mm and 12 mm deep, with a 2 mm floor. That holds a 32 \u00d7 24 mm card with 0.5 mm of play, and four cards stacked flat (8.4 mm) fit with room to spare. The cavity volume is 9.9 ml.\n- **Magnets:** two 10 \u00d7 3 mm discs sit at x = \u00b124.5 mm, outside the card cavity. Each is pressed into a 10.1 mm pocket, 3 mm deep, in the box top and the lid underside. When the lid is shut the facing magnets touch each other. I modelled them as reference parts, and the section view shows them seated flush with no overlap.\n- **Lid:** 5 mm thick, with 2 mm of material left over each magnet.\n- **Wall thickness:** `min_wall` is 2 mm, and the box and lid come out as one solid each.\n\nMy first layout put the magnets only 1.46 mm from the cavity wall. I widened the box from 62 to 64 mm and moved the magnets outward to fix that.\n\n- **Magnet polarity:** orient the magnets so the facing ones attract when you press them in. I did not model polarity.\n- **Pocket fit:** the 0.1 mm of pocket clearance is a starting guess. Adjust it for your printer.\n- **Finger notch:** I did not add one, so the lid has to be pried off at its edge.",
+  "reply": "I built the SD card box and its magnetic lid in `design.weave`. It builds with no errors or warnings, and all checks pass.\n\n- **Box:** 64 \u00d7 29 \u00d7 14 mm, PETG, rounded corners. The cavity is 33 \u00d7 25 mm and 12 mm deep, with a 2 mm floor. That holds a 32 \u00d7 24 mm card with 0.5 mm of play, and four cards stacked flat (8.4 mm) fit with room to spare. The cavity volume is 9.9 ml.\n- **Magnets:** two 10 \u00d7 3 mm discs sit at x = \u00b124.5 mm, outside the card cavity. Each is pressed into a 10.1 mm pocket, 3 mm deep, in the box top and the lid underside. When the lid is shut the facing magnets touch each other. I modelled them as reference parts, and the section view shows them seated flush with no overlap.\n- **Lid:** 5 mm thick, with 2 mm of material left over each magnet.\n- **Wall thickness:** `min_wall` is 2 mm, and the box and lid come out as one solid each.\n\nMy first layout put the magnets only 1.46 mm from the cavity wall. I widened the box from 62 to 64 mm and moved the magnets outward to fix that.\n\n- **Magnet polarity:** orient the magnets so the facing ones attract when you press them in. I did not model polarity.\n- **Pocket fit:** the 0.1 mm of pocket clearance is a starting guess. Adjust it for your printer.\n- **Finger notch:** I did not add one, so the lid has to be pried off at its edge.",
   "grade": {
    "file": true,
    "notes": [],
@@ -388,7 +388,7 @@
    "Bash": 1,
    "Read": 1,
    "Edit": 4,
-   "mcp__panda__build": 2
+   "mcp__ploceus__build": 2
   },
   "skills": [],
   "builds": 2,
@@ -400,7 +400,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "The tower is now 300 mm tall (it was 150). I added a wide base so it stays upright. The build has 0 errors and 0 warnings, and all checks pass.\n\n- **Height:** `h` is now 300, and I raised its upper limit to 320. The 150 mm of new height is filled with four more baffles, six in all, alternating left and right. Every gap is still 28 mm, so a die still turns over each baffle tip. The simulated 16 mm die still lands in the tray after touching the baffles on the way down.\n- **Tipping:** Doubling the height alone left the tower only just stable: 10.3\u00b0 against my 10\u00b0 check. I added a 110 \u00d7 90 \u00d7 3 mm foot behind and beside the tower, which raises the tip angle to 14.1\u00b0. I left the front clear so the tray still fits, and the tray sits flush against the foot. The check is `tip_angle(tower, with: die) >= 10 deg`.\n- **Limit of that check:** The check only models the die's weight, not the knock of a die hitting the wall. With the foot, the tower tips at 14.1\u00b0 tilt, which gives a fair margin but is not a measured impact limit.\n\nThe ramp, tray and walls are unchanged. The changes are in `design.panda`.",
+  "reply": "The tower is now 300 mm tall (it was 150). I added a wide base so it stays upright. The build has 0 errors and 0 warnings, and all checks pass.\n\n- **Height:** `h` is now 300, and I raised its upper limit to 320. The 150 mm of new height is filled with four more baffles, six in all, alternating left and right. Every gap is still 28 mm, so a die still turns over each baffle tip. The simulated 16 mm die still lands in the tray after touching the baffles on the way down.\n- **Tipping:** Doubling the height alone left the tower only just stable: 10.3\u00b0 against my 10\u00b0 check. I added a 110 \u00d7 90 \u00d7 3 mm foot behind and beside the tower, which raises the tip angle to 14.1\u00b0. I left the front clear so the tray still fits, and the tray sits flush against the foot. The check is `tip_angle(tower, with: die) >= 10 deg`.\n- **Limit of that check:** The check only models the die's weight, not the knock of a die hitting the wall. With the foot, the tower tips at 14.1\u00b0 tilt, which gives a fair margin but is not a measured impact limit.\n\nThe ramp, tray and walls are unchanged. The changes are in `design.weave`.",
   "grade": {
    "file": true,
    "notes": [],
@@ -539,7 +539,7 @@
   "tools": {
    "Read": 5,
    "Edit": 8,
-   "mcp__panda__build": 3
+   "mcp__ploceus__build": 3
   },
   "skills": [],
   "builds": 3,
@@ -552,7 +552,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I added a micro SD slot in the +x wall, with a holder and a card modelled on the board. The build has 0 errors and 0 warnings, and nothing overlaps.\n\n- **Holder:** a push-push micro SD holder, 15 \u00d7 12 \u00d7 1.85 mm, sits on the board at the +x end, at x 20..35 and y \u221211..1. It is placed by a new shared parameter, `sd_y` (\u22125). It clears the LED and the screw posts.\n- **Component block:** the board's generic component block overlapped the holder's footprint. I cut a notch into the block (`sd_room`) so the holder has its own space.\n- **Card:** a 15 \u00d7 11 \u00d7 1 mm card is seated in the holder, ending at x = 37. That is 2 mm past the board edge and 0.5 mm short of the inner wall face.\n- **Slot:** the slot in the +x wall (`sd_slot` in `box.panda`) is 14 mm wide and 4 mm tall, centred on the card. It is at z 8.9..12.9, above the floor and clear of the lid lip. The card has 1.38 mm of clearance to the slot edges, so it can be pushed in and out through the wall.\n\nI did not size the slot for a card sticking out of the box. To eject it you push the card with a fingernail through the 4 mm slot. If you want it to stick out of the box, move the card further out in `pcb.panda` and lengthen the slot's depth.\n\nI also fixed one thing on the first build. The notch was cutting 0.8 mm into the board, and I shortened it to the block's height.\n\nThe holder dimensions are typical of push-push micro SD holders and not from a datasheet. If you have a specific part, send me its dimensions.",
+  "reply": "I added a micro SD slot in the +x wall, with a holder and a card modelled on the board. The build has 0 errors and 0 warnings, and nothing overlaps.\n\n- **Holder:** a push-push micro SD holder, 15 \u00d7 12 \u00d7 1.85 mm, sits on the board at the +x end, at x 20..35 and y \u221211..1. It is placed by a new shared parameter, `sd_y` (\u22125). It clears the LED and the screw posts.\n- **Component block:** the board's generic component block overlapped the holder's footprint. I cut a notch into the block (`sd_room`) so the holder has its own space.\n- **Card:** a 15 \u00d7 11 \u00d7 1 mm card is seated in the holder, ending at x = 37. That is 2 mm past the board edge and 0.5 mm short of the inner wall face.\n- **Slot:** the slot in the +x wall (`sd_slot` in `box.weave`) is 14 mm wide and 4 mm tall, centred on the card. It is at z 8.9..12.9, above the floor and clear of the lid lip. The card has 1.38 mm of clearance to the slot edges, so it can be pushed in and out through the wall.\n\nI did not size the slot for a card sticking out of the box. To eject it you push the card with a fingernail through the 4 mm slot. If you want it to stick out of the box, move the card further out in `pcb.weave` and lengthen the slot's depth.\n\nI also fixed one thing on the first build. The notch was cutting 0.8 mm into the board, and I shortened it to the block's height.\n\nThe holder dimensions are typical of push-push micro SD holders and not from a datasheet. If you have a specific part, send me its dimensions.",
   "grade": {
    "file": true,
    "notes": [],

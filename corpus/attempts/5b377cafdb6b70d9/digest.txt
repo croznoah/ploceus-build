@@ -16,12 +16,12 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0202] `slot` is a built-in name
-  --> design.panda:13:5
+  --> design.weave:13:5
    |  let slot = 15            // horizontal slot gap along the floor: (10 + ~1.5 case/clearance)/sin(70)
    |      ^^^^
    = fix: choose another name, e.g. `slot_size`
 warning[W0549] phone: `phone` is held by `stand` and is a phone that charges through a socket, but no `port` is modelled on it: whether a plug fits, whether `stand` or the table is in its way and whether its cable gets out are untested, so do not claim it charges in place
-  --> design.panda:16:6
+  --> design.weave:16:6
    |  part phone reference {
    |       ^^^^^
    = fix: make it the library device, which carries its socket, as `phone`'s first line: `body = std.phone(w: 160, h: 81.6, t: 10)` (tried: it builds, but then W0545 on phone.usb warns, so adapt it) (then `on`/`at`/`tilt` as before; `port_x:` if the socket is off-centre); or cut its socket where it really is, `usb = cut port(8.34, 2.56) on <its face>`. The build then checks the plug and its cable every time

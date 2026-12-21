@@ -1,18 +1,18 @@
 //! Setting up the research browser. Chromium is too big to ship inside the app,
 //! and the agent cannot research without it, so the app fetches it on its own
-//! the first time it starts: the CEF build `panda-browser` was compiled against,
+//! the first time it starts: the CEF build `ploceus-browser` was compiled against,
 //! from CEF's CDN, checked against a SHA-1 pinned in `browser/src/proto.rs`. It
 //! streams: the archive is unpacked while it downloads. It also fetches the ad
 //! block lists, and refreshes them weekly.
 //!
 //! Where things live (`root`, see [`root`]):
-//! - `runtime/<cef version>/`: Chromium and a copy of `panda-browser` beside it
-//!   (on macOS, a `Panda Browser.app` bundle with its helper apps);
+//! - `runtime/<cef version>/`: Chromium and a copy of `ploceus-browser` beside it
+//!   (on macOS, a `Ploceus Browser.app` bundle with its helper apps);
 //! - `profile/`: the browser's own profile: cookies and cache survive restarts;
 //! - `lists/`: EasyList, EasyPrivacy and the compiled blocker.
 //!
 //! A development build that has Chromium beside the executable (what
-//! `cargo build -p panda-browser` leaves in target/) uses it and downloads nothing.
+//! `cargo build -p ploceus-browser` leaves in target/) uses it and downloads nothing.
 
 use crate::browser_proto as proto;
 use std::io::{Read, Write};
@@ -51,9 +51,9 @@ fn setup() -> &'static Setup {
     })
 }
 
-/// The app's data folder for the browser. `PANDA_BROWSER_HOME` overrides it.
+/// The app's data folder for the browser. `PLOCEUS_BROWSER_HOME` overrides it.
 pub fn root() -> PathBuf {
-    if let Some(p) = std::env::var_os("PANDA_BROWSER_HOME") {
+    if let Some(p) = std::env::var_os("PLOCEUS_BROWSER_HOME") {
         return PathBuf::from(p);
     }
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default();
@@ -64,7 +64,7 @@ pub fn root() -> PathBuf {
     } else {
         std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".local/share"))
     };
-    base.join("Panda Build").join("browser")
+    base.join("Ploceus").join("browser")
 }
 
 pub fn profile_dir() -> PathBuf {
@@ -79,7 +79,7 @@ fn runtime_dir() -> PathBuf {
     root().join("runtime").join(proto::CEF_VERSION.split('+').next().unwrap_or(proto::CEF_VERSION))
 }
 
-const MARKER: &str = "panda-runtime.json";
+const MARKER: &str = "ploceus-runtime.json";
 
 #[cfg(target_os = "linux")]
 const LIBCEF: &str = "libcef.so";
@@ -88,9 +88,9 @@ const LIBCEF: &str = "libcef.dll";
 #[cfg(target_os = "macos")]
 const LIBCEF: &str = "Chromium Embedded Framework.framework";
 
-const EXE: &str = if cfg!(windows) { "panda-browser.exe" } else { "panda-browser" };
+const EXE: &str = if cfg!(windows) { "ploceus-browser.exe" } else { "ploceus-browser" };
 
-/// The `panda-browser` that ships beside the app's executable.
+/// The `ploceus-browser` that ships beside the app's executable.
 fn shipped_exe() -> Option<PathBuf> {
     let p = std::env::current_exe().ok()?.parent()?.join(EXE);
     p.is_file().then_some(p)
@@ -104,7 +104,7 @@ fn beside_exe() -> Option<PathBuf> {
 }
 
 /// The executable to start for the browser, once Chromium is in place. The
-/// installed runtime gets a fresh copy of the shipped `panda-browser` whenever
+/// installed runtime gets a fresh copy of the shipped `ploceus-browser` whenever
 /// the app's own copy changed (an app update).
 pub fn browser_exe() -> Result<PathBuf, String> {
     if let Some(dir) = beside_exe() {
@@ -120,7 +120,7 @@ pub fn browser_exe() -> Result<PathBuf, String> {
     if status() != Status::Ready {
         return Err("The browser is still being set up.".into());
     }
-    let shipped = shipped_exe().ok_or("panda-browser is missing from the app's folder.")?;
+    let shipped = shipped_exe().ok_or("ploceus-browser is missing from the app's folder.")?;
     install_exe(&shipped, &runtime_dir()).map_err(|e| format!("Could not prepare the browser: {e}"))
 }
 
@@ -132,8 +132,8 @@ fn install_exe(shipped: &Path, runtime: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// Windows: Chromium's sandbox needs CEF's own launcher. `bootstrap.exe`,
-/// renamed `panda_browser.exe`, sets the sandbox up and loads
-/// `panda_browser.dll` (the browser, built as a library) from its folder. If
+/// renamed `ploceus_browser.exe`, sets the sandbox up and loads
+/// `ploceus_browser.dll` (the browser, built as a library) from its folder. If
 /// the app shipped no DLL, the plain executable runs unsandboxed.
 #[cfg(windows)]
 fn install_exe(shipped: &Path, runtime: &Path) -> std::io::Result<PathBuf> {
@@ -148,7 +148,7 @@ fn install_exe(shipped: &Path, runtime: &Path) -> std::io::Result<PathBuf> {
 }
 
 #[cfg(windows)]
-const DLL: &str = "panda_browser.dll";
+const DLL: &str = "ploceus_browser.dll";
 
 /// The browser library beside the app's executable.
 #[cfg(windows)]
@@ -157,7 +157,7 @@ fn shipped_dll() -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
-/// Puts `bootstrap.exe` as `panda_browser.exe` beside the DLL in `dir`.
+/// Puts `bootstrap.exe` as `ploceus_browser.exe` beside the DLL in `dir`.
 #[cfg(windows)]
 fn sandbox_launcher(dll: &Path, dir: &Path) -> std::io::Result<PathBuf> {
     let bootstrap = dir.join("bootstrap.exe");
@@ -175,7 +175,7 @@ fn sandbox_launcher(dll: &Path, dir: &Path) -> std::io::Result<PathBuf> {
 /// macOS: Chromium wants a bundle with helper apps beside the framework.
 #[cfg(target_os = "macos")]
 fn install_exe(shipped: &Path, runtime: &Path) -> std::io::Result<PathBuf> {
-    const NAME: &str = "Panda Browser";
+    const NAME: &str = "Ploceus Browser";
     let app = runtime.join(format!("{NAME}.app/Contents"));
     let frameworks = app.join("Frameworks");
     std::fs::create_dir_all(app.join("MacOS"))?;
@@ -195,14 +195,14 @@ fn install_exe(shipped: &Path, runtime: &Path) -> std::io::Result<PathBuf> {
 <key>NSSupportsAutomaticGraphicsSwitching</key><true/></dict></plist>\n"
         )
     };
-    std::fs::write(app.join("Info.plist"), plist(NAME, "build.panda.browser"))?;
+    std::fs::write(app.join("Info.plist"), plist(NAME, "build.weave.browser"))?;
     let main = app.join("MacOS").join(NAME);
     copy_if_changed(shipped, &main)?;
     for (i, kind) in ["", " (GPU)", " (Renderer)", " (Plugin)", " (Alerts)"].iter().enumerate() {
         let name = format!("{NAME} Helper{kind}");
         let c = frameworks.join(format!("{name}.app/Contents"));
         std::fs::create_dir_all(c.join("MacOS"))?;
-        std::fs::write(c.join("Info.plist"), plist(&name, &format!("build.panda.browser.helper{i}")))?;
+        std::fs::write(c.join("Info.plist"), plist(&name, &format!("build.weave.browser.helper{i}")))?;
         copy_if_changed(shipped, &c.join("MacOS").join(&name))?;
     }
     Ok(main)
@@ -233,7 +233,7 @@ pub fn status() -> Status {
 pub fn start(ctx: &egui::Context) {
     *setup().repaint.lock().unwrap() = Some(ctx.clone());
     let ready = beside_exe().is_some() || runtime_dir().join(MARKER).is_file();
-    if std::env::var_os("PANDA_BROWSER_SETUP_FAKE").is_some() {
+    if std::env::var_os("PLOCEUS_BROWSER_SETUP_FAKE").is_some() {
         return fake_progress();
     }
     *setup().status.lock().unwrap() = if ready { Status::Ready } else { Status::Missing };
@@ -437,7 +437,7 @@ fn refresh_lists() {
             }
 }
 
-/// Test hook (`PANDA_BROWSER_SETUP_FAKE=1`): show the setup card mid-download.
+/// Test hook (`PLOCEUS_BROWSER_SETUP_FAKE=1`): show the setup card mid-download.
 fn fake_progress() {
     let s = setup();
     s.running.store(true, Ordering::SeqCst);

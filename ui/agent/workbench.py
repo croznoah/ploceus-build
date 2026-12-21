@@ -1,4 +1,4 @@
-"""Panda's Freehand agent harness and sandboxed MCP transport.
+"""Ploceus's Freehand agent harness and sandboxed MCP transport.
 
 One private directory per connection. Only the design mirror is exposed to
 the shell. Receipts, credentials and the real design folder stay outside it.
@@ -23,11 +23,11 @@ import tempfile
 import time
 import zlib
 
-SHELL = "mcp__panda__shell"
+SHELL = "mcp__ploceus__shell"
 MAX_FILE = 8 << 20
 MAX_IMAGE = 6 << 20
 FREEHAND_MAX_DIM = (672, 476)
-INPUTS = {".panda", ".step", ".stp", ".ttf", ".otf"}
+INPUTS = {".weave", ".step", ".stp", ".ttf", ".otf"}
 
 # Per-call limits of the sandboxed shell (named in the tool description and the kill message).
 WALL_LIMIT = 100
@@ -37,8 +37,8 @@ MEMORY_LIMIT_GB = 4
 SHELL_TOOL = {
     "name": "shell",
     "description": (
-        "Run Bash/Python in /work (private sandbox, no network). Only .panda files outside ideas/ are saved; "
-        "other files persist as scratch. `panda` CLI is in PATH; topic docs are at /docs/panda-*/SKILL.md. "
+        "Run Bash/Python in /work (private sandbox, no network). Only .weave files outside ideas/ are saved; "
+        "other files persist as scratch. `ploceus` CLI is in PATH; topic docs are at /docs/ploceus-*/SKILL.md. "
         "Pass `image` (relative PNG path, or array of up to 3) to inspect rendered images in the tool result. "
         f"Each call is limited to {WALL_LIMIT} s wall clock, {CPU_LIMIT} s CPU (all threads of a process count) and {MEMORY_LIMIT_GB} GB of memory, "
         "and is killed past any of them; background jobs (`&`, `nohup`, `sleep` loops) are killed when the call returns, "
@@ -116,7 +116,7 @@ def revision(root):
 
 def attempt_hash(named):
     """FNV-1a (64 bits) of [(relative name, bytes)] in name order: the same folder name
-    `panda` gives an attempt (crates/panda-cli/src/validation/attempts.rs)."""
+    `ploceus` gives an attempt (crates/ploceus-cli/src/validation/attempts.rs)."""
     h = 0xCBF29CE484222325
     for name, data in sorted(named, key=lambda x: x[0]):
         for b in name.encode() + b"\0" + data + b"\0":
@@ -126,13 +126,13 @@ def attempt_hash(named):
 
 
 def capture_attempt(dest, root, main, digest, source="workbench"):
-    """Keep a design that built with an error or refusal: its .panda files as built, its
-    digest and meta.tsv, in dest/<hash>/ (once per distinct design). `panda cluster` and
-    `panda dashboard` read the folder; `panda` classifies it there (record.tsv).
+    """Keep a design that built with an error or refusal: its .weave files as built, its
+    digest and meta.tsv, in dest/<hash>/ (once per distinct design). `ploceus cluster` and
+    `ploceus dashboard` read the folder; `ploceus` classifies it there (record.tsv).
     Returns the attempt's folder, or None when it was already kept or nothing could be."""
     named = []
     for f in files(root):
-        if f.suffix == ".panda":
+        if f.suffix == ".weave":
             data = (root / f).read_bytes()
             if len(data) <= MAX_FILE:
                 named.append((f.as_posix(), data))
@@ -337,7 +337,7 @@ def compact_digest(digest, prev_parts):
 
 
 def extract_counts(output):
-    """Return (errors, warnings, failed_checks, built_flag) from a panda digest."""
+    """Return (errors, warnings, failed_checks, built_flag) from a ploceus digest."""
     m = re.search(r"built in [^\n]*?(\d+) errors?, (\d+) warnings?", output)
     # A build cut short by `tail` still ends with its counts.
     m = m or re.search(r"^end: (\d+) errors?, (\d+) warnings?", output, re.M)
@@ -362,10 +362,10 @@ def limit_message(command, returncode, timed_out, output=""):
     if len(running) > 160:
         running = running[:157] + "..."
     advice = "Split the work into shorter calls, one command per call."
-    if re.search(r"\bpanda\s+(build|check|verify)\b", command):
+    if re.search(r"\bploceus\s+(build|check|verify)\b", command):
         advice = ("Build in the foreground with one design per call, and keep slow checks out of the loop until the end: "
                   "use the fast checks first, then run any `fine: true` strength check or extra load case on its own.")
-    elif re.search(r"\bpanda\s+(sweep|optimize)\b", command):
+    elif re.search(r"\bploceus\s+(sweep|optimize)\b", command):
         advice = "Sample fewer values per call (a coarser step, or fewer params), then refine around the best."
     bg = " Background jobs (`&`, `nohup`) do not outlive the call either." if re.search(r"(?<![&>|])&(?![&>])|\bnohup\b", command) else ""
     return f"Shell {why}; it was running: {running}. Output so far is below. {advice}{bg}"
@@ -382,7 +382,7 @@ def sandbox_args(mirror, binary, docs=None):
     """
     if not sys.platform.startswith("linux"):
         raise RuntimeError(
-            f"Panda's sandboxed Freehand shell is currently implemented on Linux (bwrap); "
+            f"Ploceus's sandboxed Freehand shell is currently implemented on Linux (bwrap); "
             f"not yet implemented on {sys.platform}."
         )
     args = [
@@ -390,7 +390,7 @@ def sandbox_args(mirror, binary, docs=None):
         "--clearenv", "--setenv", "PATH", "/tools:/usr/bin:/bin", "--setenv", "LANG", "C.UTF-8",
         "--setenv", "HOME", "/tmp", "--ro-bind", "/usr", "/usr",
         "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", str(binary), "/tools/panda",
+        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", str(binary), "/tools/ploceus",
     ]
     if docs and Path(docs).is_dir():
         args += ["--ro-bind", str(docs), "/docs"]
@@ -400,10 +400,10 @@ def sandbox_args(mirror, binary, docs=None):
 
 def unavailable_reason():
     if not sys.platform.startswith("linux"):
-        return f"Panda's Freehand shell sandbox requires Linux Bubblewrap (`bwrap`); {sys.platform} sandbox is not implemented yet."
+        return f"Ploceus's Freehand shell sandbox requires Linux Bubblewrap (`bwrap`); {sys.platform} sandbox is not implemented yet."
     if not Path("/usr/bin/bwrap").is_file():
-        return "Panda's Freehand shell requires Bubblewrap (`/usr/bin/bwrap`). Install the `bubblewrap` package and try again."
-    return "Panda's Freehand shell sandbox (`bwrap`) failed to start. Ensure unprivileged user namespaces are enabled."
+        return "Ploceus's Freehand shell requires Bubblewrap (`/usr/bin/bwrap`). Install the `bubblewrap` package and try again."
+    return "Ploceus's Freehand shell sandbox (`bwrap`) failed to start. Ensure unprivileged user namespaces are enabled."
 
 
 @functools.lru_cache(maxsize=4)
@@ -427,7 +427,7 @@ class Session:
         self.root = Path(cwd).resolve()
         self.state = Path(state).resolve()
         self.state.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.file = file or "design.panda"
+        self.file = file or "design.weave"
         self.docs = str(Path(docs).resolve()) if docs and Path(docs).is_dir() else None
         # Where every design built with an error or refusal is kept (None: not kept).
         self.capture = str(Path(capture).resolve()) if capture else None
@@ -522,7 +522,7 @@ class Bridge:
             if target.exists():
                 target.unlink()
             shutil.copyfile(s.root / f, target)
-            if f.suffix == ".panda":
+            if f.suffix == ".weave":
                 original[f] = target.read_bytes()
 
         cmd = sandbox_args(s.mirror, s.binary, docs=s.docs) + [args["command"]]
@@ -565,7 +565,7 @@ class Bridge:
                 pruned, cur_parts = compact_digest(output[m_pos.start():], self.prev_parts)
                 self.prev_parts = cur_parts
                 output = output[:m_pos.start()] + pruned
-        elif re.search(r"\bpanda\s+build\b", args.get("command", "")):
+        elif re.search(r"\bploceus\s+build\b", args.get("command", "")):
             self.last_stale = True
 
         killed = limit_message(args.get("command", ""), returncode, timed_out, output)
@@ -574,7 +574,7 @@ class Bridge:
 
         changes = []
         for f in files(s.mirror):
-            if f.suffix != ".panda":
+            if f.suffix != ".weave":
                 continue
             source = s.mirror / f
             if source.stat().st_size > MAX_FILE:
@@ -622,7 +622,7 @@ class Bridge:
                 "result": {
                     "protocolVersion": pv,
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "panda", "version": "0.2-freehand"},
+                    "serverInfo": {"name": "ploceus", "version": "0.2-freehand"},
                 },
             }
         if method == "tools/list":

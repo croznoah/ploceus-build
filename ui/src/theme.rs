@@ -30,7 +30,7 @@ pub struct Theme {
     pub scrim: Color32,
     /// The 3D viewer's background, a solid fill.
     pub viewer: Color32,
-    // Drive (home) palette, which follows the Panda Design hub.
+    // Drive (home) palette, which follows the Ploceus Design hub.
     pub h_bg: Color32,
     pub h_soft: Color32,
     pub h_line: Color32,

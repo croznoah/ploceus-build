@@ -1,14 +1,14 @@
-# Panda Build UI (Rust)
+# Ploceus UI (Rust)
 
 A 1:1 port of the Electron/Svelte app in `~/Documents/panda-build` to Rust:
 [egui](https://github.com/emilk/egui)/eframe 0.38 on wgpu, with every control
 custom-painted to match the old CSS. It runs on macOS (Apple silicon), Windows
-and Linux (Wayland and X11). Real pieces: `.panda` files open, build and
-rebuild with the kernel (`src/real.rs`, `src/code.rs`); the chat runs Panda's
+and Linux (Wayland and X11). Real pieces: `.weave` files open, build and
+rebuild with the kernel (`src/real.rs`, `src/code.rs`); the chat runs Ploceus's
 agent, Claude through the Claude Agent SDK (see [Agent](#agent)); and the
 agent's research browser (see [Research browser](#research-browser)). The stage
 panels (Simulation, Parameters, motion, Hardware, builds, export, printer) read the
-real build; designs only ever come from `.panda` files.
+real build; designs only ever come from `.weave` files.
 
 This crate is its own cargo workspace (own `Cargo.lock` and `target/`), so it
 never touches the kernel/language crates in the repository root.
@@ -28,17 +28,17 @@ cargo run --release
 - An idle window doesn't redraw, and the viewer only re-renders when the camera,
   size or scene changes.
 - One codebase for all three platforms through winit; no system webview.
-- Agent pictures (`panda render`, the MCP `build`) are drawn by `crates/panda-render`:
+- Agent pictures (`ploceus render`, the MCP `build`) are drawn by `crates/ploceus-render`:
   headless wgpu on the same wgpu version as this app, with a CPU fallback that draws
   the same frame. To draw them in the app on the device it already has, make one
   renderer from the eframe render state,
   `real::agent_renderer(rs)` (which is
-  `panda_render::gpu::Gpu::from_device` on the eframe device and queue), and
-  call its `render_all` with `panda_render::Frame`s. The frames of the agent's
+  `ploceus_render::gpu::Gpu::from_device` on the eframe device and queue), and
+  call its `render_all` with `ploceus_render::Frame`s. The frames of the agent's
   sheets (projection, shading, edges, grid, labels) are built in
-  `crates/panda-cli/src/view.rs`; moving that file into a library crate is the
+  `crates/ploceus-cli/src/view.rs`; moving that file into a library crate is the
   step left before the app can draw the very same sheets. The viewer's own meshes
-  use the kernel's view-dependent display quality (`panda_kernel::display`, see `real.rs`).
+  use the kernel's view-dependent display quality (`ploceus_kernel::display`, see `real.rs`).
 
 ## Layout
 
@@ -59,75 +59,75 @@ cargo run --release
 | `chat.rs` | Chat pane (laid out like Claude Code's desktop app), thread list and composer |
 | `history.rs`, `properties.rs` | The other side panes |
 | `model_view.rs` | Model tab: toolbar, view cube, parts list, builds, measure, section |
-| `params.rs`, `assembly.rs` | Parameters panel (the source's `param` lines, edits written back, range check) and the motion card (the design's joints posed through `panda_eval::motion`, W0570 ranges marked) |
+| `params.rs`, `assembly.rs` | Parameters panel (the source's `param` lines, edits written back, range check) and the motion card (the design's joints posed through `ploceus_eval::motion`, W0570 ranges marked) |
 | `simulation.rs`, `browser.rs`, `hardware.rs` | The other stage tabs (Hardware: the design's `hardware` lines as the build checked them, with the standard library's screw and nut models) |
-| `files.rs` | File icons, size labels and Panda syntax colours for the Code tab (which lists the design's real folder), and shared CSS-like motion |
-| `export.rs` | Export ▸ STL, 3MF, STEP: what `panda build --stl/--3mf/--step` writes, on a worker thread, into `exports/` beside the design |
+| `files.rs` | File icons, size labels and Ploceus syntax colours for the Code tab (which lists the design's real folder), and shared CSS-like motion |
+| `export.rs` | Export ▸ STL, 3MF, STEP: what `ploceus build --stl/--3mf/--step` writes, on a worker thread, into `exports/` beside the design |
 | `viewer.rs` | wgpu renderer: lighting after the old three.js viewer, edges, bed, section, thumbnails |
 | `models.rs` | Meshes for the 3D view (the kernel's) and their feature edges |
 | `access.rs` | The agent's keys (0600 files in the config dir) and its model choice |
 | `browser_setup.rs` | Downloads and installs Chromium on first launch |
 | `browser_engine.rs` | Starts and stops the browser process, talks to it, reads its frames |
 | `agent_browser.rs` | The agent's browser tools: search, open, read, act, screenshot, download |
-| `browser/` | `panda-browser`, the Chromium (CEF) process; `browser/src/proto.rs` is shared with the app |
+| `browser/` | `ploceus-browser`, the Chromium (CEF) process; `browser/src/proto.rs` is shared with the app |
 | `agent.rs` | The agent: its venv setup, and the sidecar process each chat talks to |
-| `agent/` | `panda_agent.py`, the sidecar (Claude Agent SDK for Python), its tests and `requirements.txt` |
+| `agent/` | `ploceus_agent.py`, the sidecar (Claude Agent SDK for Python), its tests and `requirements.txt` |
 
 ## Agent
 
 The chat's agent is Claude, run through the official Claude Agent SDK for
-Python as a sidecar: `agent/panda_agent.py`, one process per chat, speaking JSON
+Python as a sidecar: `agent/ploceus_agent.py`, one process per chat, speaking JSON
 lines over stdin/stdout (the protocol is at the top of the script).
 
 - **Setup.** When a chat first opens, the app makes a venv of its own
-  (`~/.local/share/Panda Build/agent/venv`, or the macOS/Windows equivalents)
+  (`~/.local/share/Ploceus/agent/venv`, or the macOS/Windows equivalents)
   and installs `agent/requirements.txt` into it; the SDK brings its own Claude
   Code CLI. Nothing goes into the system Python. It needs Python 3.10+
-  (`PANDA_PYTHON` picks one).
+  (`PLOCEUS_PYTHON` picks one).
 - **The agent is the one the tests use.** `agent-eval/kit/system.md` is its
   system prompt and `agent-eval/kit/skills/` its skills (loaded from a staged
-  folder, so nothing is added to the design's folder), `panda mcp` its `build`
+  folder, so nothing is added to the design's folder), `ploceus mcp` its `build`
   tool, with the tools and permissions of `agent-eval/run.py` (Read, Write,
-  Edit, Glob, Skill, and Bash for `panda` only). It works in the design's
-  folder; a design with no file gets `~/Documents/Panda Build/<date>-<id>/` and
-  takes the `design.panda` the agent writes.
+  Edit, Glob, Skill, and Bash for `ploceus` only). It works in the design's
+  folder; a design with no file gets `~/Documents/Ploceus/<date>-<id>/` and
+  takes the `design.weave` the agent writes.
 - **Models.** Sonnet (default) or Opus, or GPT, Gemini and Mistral through
   OpenRouter, with Low, Medium, High or Extra (`xhigh`) effort.
   The picker names the versions the aliases resolve to ("Sonnet 5.5"), asked of
   the first sidecar with no model call.
 - **Sign-in.** A key saved in Settings › Model access (or the tour's last step):
   a `claude setup-token` token or an Anthropic API key, kept in
-  `<config dir>/panda-build/claude-token`, and an OpenRouter key in
+  `<config dir>/ploceus-build/claude-token`, and an OpenRouter key in
   `openrouter-key` beside it, each 0600 (`src/access.rs`), handed to the sidecar
   in its environment. Else `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`; else
-  `~/.config/panda-eval/oauth-token`; else the Claude CLI's own login. Keys are
+  `~/.config/ploceus-eval/oauth-token`; else the Claude CLI's own login. Keys are
   never printed or logged. Settings' model and effort (`agent.json` there) are
   what new messages run on.
 - **In the chat.** Thinking, replies and tool calls stream in; Enter while
-  Panda works steers it, Esc or the stop button interrupts it. Each build or
+  Ploceus works steers it, Esc or the stop button interrupts it. Each build or
   write of the design rebuilds the model at once. Tool calls with no text
-  between them fold into one line ("Edited design.panda, built it 3 times")
+  between them fold into one line ("Edited design.weave, built it 3 times")
   that opens to each call. A turn ends with its time, its cost at API prices
   (not charged on a subscription), the model Claude reported and the clock.
   The sidecar's stderr goes to `sidecar.log` beside the venv
-  (`PANDA_AGENT_TRACE=1` prints the events to the app's stderr).
+  (`PLOCEUS_AGENT_TRACE=1` prints the events to the app's stderr).
 - **Saved chats.** A design's chats, with Claude's session id, are kept beside
-  its file in `.panda/<file>.chats.json` and come back when it opens; the next
+  its file in `.ploceus/<file>.chats.json` and come back when it opens; the next
   message resumes the session. If Claude's session store no longer has it, a new
   session starts and the chat says so.
 - **Packaging.** `ui/dist.sh [dir]` builds both workspaces in release and
-  assembles `dist/`: `panda-build`, `panda` (and `panda-browser` if built),
+  assembles `dist/`: `ploceus-build`, `ploceus` (and `ploceus-browser` if built),
   `agent/` and `kit/`. The app finds them beside itself first, so the folder runs
   from anywhere.
 
 | Variable | Effect |
 |---|---|
-| `PANDA_AGENT_HOME=dir` | The agent's data folder (venv, staged kit, log) |
-| `PANDA_AGENT_SCRIPT`, `PANDA_KIT`, `PANDA_BIN` | Where the sidecar, the kit and `panda` are (default: beside the executable, else this source tree; build `panda` with `cargo build --release` at the root) |
-| `PANDA_DESIGNS=dir` | Where folders for new designs go |
+| `PLOCEUS_AGENT_HOME=dir` | The agent's data folder (venv, staged kit, log) |
+| `PLOCEUS_AGENT_SCRIPT`, `PLOCEUS_KIT`, `PLOCEUS_BIN` | Where the sidecar, the kit and `ploceus` are (default: beside the executable, else this source tree; build `ploceus` with `cargo build --release` at the root) |
+| `PLOCEUS_DESIGNS=dir` | Where folders for new designs go |
 
 ```bash
-"$HOME/.local/share/Panda Build/agent/venv/bin/python" -m unittest ui/agent/test_panda_agent.py   # protocol tests, no network
+"$HOME/.local/share/Ploceus/agent/venv/bin/python" -m unittest ui/agent/test_ploceus_agent.py   # protocol tests, no network
 ```
 
 ## Research browser
@@ -139,13 +139,13 @@ carries a real Chromium, embedded through [CEF](https://bitbucket.org/chromiumem
 - **Setup.** On first launch the app downloads CEF's minimal build for the
   platform (Linux 340 MB, macOS arm 141 MB, Windows 181 MB) from CEF's CDN,
   checks its SHA-1 while streaming and unpacking it, and installs it under the
-  app's data folder (`~/.local/share/Panda Build/browser`, `~/Library/Application
-  Support/Panda Build/browser`, `%LOCALAPPDATA%\Panda Build\browser`). On
+  app's data folder (`~/.local/share/Ploceus/browser`, `~/Library/Application
+  Support/Ploceus/browser`, `%LOCALAPPDATA%\Ploceus\browser`). On
   Linux it strips libcef's debug info (1.4 GB → 480 MB). Drive shows progress, or
   a "Try again" if it fails; the rest of the app works meanwhile. EasyList and
   EasyPrivacy are fetched too, and refreshed weekly, for the ad blocker.
 - **Lazy.** Nothing runs until the agent or the Browser tab needs a page. The
-  browser then runs as its own process (`panda-browser`, plus Chromium's
+  browser then runs as its own process (`ploceus-browser`, plus Chromium's
   helpers, about 400 MB), and it quits after 10 minutes unused. The next use
   starts it again (in a fraction of a second) and reopens the last page. Cookies
   persist in the profile, so sites that challenged it once (eBay, Cloudflare)
@@ -156,7 +156,7 @@ carries a real Chromium, embedded through [CEF](https://bitbucket.org/chromiumem
   (key down, character, key up), so pages see what a person would do. Bot
   checks that pass on their own (Cloudflare's wait page, eBay's) are waited out.
   Downloads go through the browser's own network stack and cookies.
-- **Process boundary.** The app and `panda-browser` speak newline-delimited JSON
+- **Process boundary.** The app and `ploceus-browser` speak newline-delimited JSON
   over stdin/stdout (`browser/src/proto.rs`); frames come through a shared memory
   file (`/dev/shm` on Linux) guarded by a sequence number. If the app goes away,
   the browser sees its stdin close and quits.
@@ -164,7 +164,7 @@ carries a real Chromium, embedded through [CEF](https://bitbucket.org/chromiumem
   at any time, for example to sign in or pass a check the agent cannot.
 
 ```bash
-cargo build --release -p panda-browser   # the browser process (also fetches CEF for dev runs)
+cargo build --release -p ploceus-browser   # the browser process (also fetches CEF for dev runs)
 cargo build --release                    # the app
 ```
 
@@ -173,10 +173,10 @@ app uses that and downloads nothing. Hooks for testing:
 
 | Variable / flag | Effect |
 |---|---|
-| `PANDA_BROWSER_HOME=dir` | Use `dir` instead of the app's data folder (runtime, profile, lists) |
-| `PANDA_BROWSER_SETUP_FAKE=1` | Pretend to download, to see the setup states |
-| `panda-build --browse "open URL ;; type! 1 words ;; shot out.jpg"` | Run agent browser steps headless and print what the agent would read; steps are `open`, `read`, `search`, `click`, `type`, `type!` (type and submit), `enter`, `scroll`, `back`, `forward`, `download DIR REFS`, `shot FILE`, `wait S` |
-| `PANDA_ACT=browse:URL` | In a screenshot run, open a page in the Browser tab (`PANDA_SHOT_DELAY=s` waits for it) |
+| `PLOCEUS_BROWSER_HOME=dir` | Use `dir` instead of the app's data folder (runtime, profile, lists) |
+| `PLOCEUS_BROWSER_SETUP_FAKE=1` | Pretend to download, to see the setup states |
+| `ploceus-build --browse "open URL ;; type! 1 words ;; shot out.jpg"` | Run agent browser steps headless and print what the agent would read; steps are `open`, `read`, `search`, `click`, `type`, `type!` (type and submit), `enter`, `scroll`, `back`, `forward`, `download DIR REFS`, `shot FILE`, `wait S` |
+| `PLOCEUS_ACT=browse:URL` | In a screenshot run, open a page in the Browser tab (`PLOCEUS_SHOT_DELAY=s` waits for it) |
 
 Chromium's sandbox confines the page processes (renderers, GPU, utilities),
 so a hostile page cannot reach the user's files, on every platform:
@@ -184,14 +184,14 @@ so a hostile page cannot reach the user's files, on every platform:
 - **Linux:** Chromium's namespace sandbox. Renderers run in their own user
   namespace under a seccomp filter; no setuid helper is installed.
 - **Windows:** CEF's sandbox launcher. The browser is also built as a library,
-  `panda_browser.dll`. At setup, CEF's `bootstrap.exe` is copied beside it as
-  `panda_browser.exe`; that launcher sets up the sandbox, loads the DLL and calls
-  its `RunWinMain`. Ship `panda_browser.dll` beside `panda-build.exe` (cargo
-  builds it next to `panda-browser.exe`). Without it the plain `panda-browser.exe`
+  `ploceus_browser.dll`. At setup, CEF's `bootstrap.exe` is copied beside it as
+  `ploceus_browser.exe`; that launcher sets up the sandbox, loads the DLL and calls
+  its `RunWinMain`. Ship `ploceus_browser.dll` beside `ploceus-build.exe` (cargo
+  builds it next to `ploceus-browser.exe`). Without it the plain `ploceus-browser.exe`
   runs, unsandboxed. When the app is code-signed, sign the DLL with the same
   certificate.
 - **macOS:** each helper app loads `libcef_sandbox.dylib` from the framework
-  and enters the sandbox before anything else. Setup builds the `Panda
+  and enters the sandbox before anything else. Setup builds the `Ploceus
   Browser.app` bundle that puts the framework where the helpers find it.
 
 If the sandbox pieces are missing, the browser still runs, and the app prints
@@ -213,46 +213,46 @@ Not done yet:
 
 ## Screenshots
 
-`PANDA_SHOT=out.png` renders for a few frames, saves a screenshot and quits;
-`PANDA_SCENE` puts the UI in a named state and `PANDA_THEME=dark` switches theme.
+`PLOCEUS_SHOT=out.png` renders for a few frames, saves a screenshot and quits;
+`PLOCEUS_SCENE` puts the UI in a named state and `PLOCEUS_THEME=dark` switches theme.
 In shot mode the window is zoomed to 1560 points wide so shots line up with
 the old app's 1560×980 captures.
 
 ```bash
-PANDA_SCENE=editor-gearbox-properties PANDA_SHOT=/tmp/shot.png cargo run
+PLOCEUS_SCENE=editor-gearbox-properties PLOCEUS_SHOT=/tmp/shot.png cargo run
 ```
 
 Scenes: `drive-list`, `drive-menu`, `drive-sort`, `drive-starred`, `settings`,
 `editor-chat`, `editor-threads`, `editor-history`, `editor-properties`,
-`editor-gearbox[-properties]` (opens the first two `PANDA_OPEN` designs), `editor-new`, `editor-new-nochat`,
+`editor-gearbox[-properties]` (opens the first two `PLOCEUS_OPEN` designs), `editor-new`, `editor-new-nochat`,
 `panel-hardware`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
 `panel-params`, `model-measure`, `model-section`, `model-print`,
 `model-explode`, `menu-model-picker`, `menu-context`, `tutorial[-<step>[-<variant>]]`,
-`rename`, `rename-exit`. Editor scenes open the designs given in `PANDA_OPEN`
+`rename`, `rename-exit`. Editor scenes open the designs given in `PLOCEUS_OPEN`
 (design 1 is the first; a scene containing `enclosure` opens the first three);
 with none, the app stays on Home. There are no sample designs.
 
 Other hooks:
 
-- `PANDA_ACT=a,b:arg`: actions run once the scene has settled (frame 32), e.g.
+- `PLOCEUS_ACT=a,b:arg`: actions run once the scene has settled (frame 32), e.g.
   `theme`, `layout`, `measure`, `section`, `changes`, `build`, `params`,
   `tutorial`, `rename`. The builds card lists this session's builds of the open file (what started each, what it changed, checks passed): `earlier[:n]` shows an earlier one. `focus:<PARAM>` acts as hovering a parameter (the parts it
   doesn't shape fade), `features:<part>` opens a part's feature list.
-- `PANDA_FREEZE=<s>`: every animation reports `s` seconds since it started, to
-  capture motion mid-way. `PANDA_ANIM_FREEZE=<s>` is the per-module variant
+- `PLOCEUS_FREEZE=<s>`: every animation reports `s` seconds since it started, to
+  capture motion mid-way. `PLOCEUS_ANIM_FREEZE=<s>` is the per-module variant
   used by the tour, Rename dialog, history, browser and parameters panel
   (see each module for details).
-- `PANDA_TOUR=1` shows the first-run tour even if it was seen (the flag is
-  `tutorial-seen` in the config dir: `~/.config/panda-build`,
-  `~/Library/Application Support/panda-build` or `%APPDATA%\panda-build`). It
+- `PLOCEUS_TOUR=1` shows the first-run tour even if it was seen (the flag is
+  `tutorial-seen` in the config dir: `~/.config/ploceus-build`,
+  `~/Library/Application Support/ploceus-build` or `%APPDATA%\ploceus-build`). It
   never shows by itself in screenshot runs.
-- `PANDA_BENCH=1` prints `first-frame` on stdout once the first frame has been
+- `PLOCEUS_BENCH=1` prints `first-frame` on stdout once the first frame has been
   presented, for timing startup from outside.
-- `PANDA_INPUT="ms:move:x:y,ms:down,ms:up,ms:wheel:dy,ms:swipe:dy,ms:lift,ms:text:abc,ms:key:Enter"` plays input at
+- `PLOCEUS_INPUT="ms:move:x:y,ms:down,ms:up,ms:wheel:dy,ms:swipe:dy,ms:lift,ms:text:abc,ms:key:Enter"` plays input at
   milliseconds after launch (positions in points), for testing hover, drag and
-  their motion without a real mouse. `PANDA_FRAMELOG=1` prints every frame's time
-  (and the window size), and `PANDA_EXIT_MS=<ms>` closes the window.
-- Extra `PANDA_ACT` actions: `maximize` (the window) and `bed` (turn the print bed
+  their motion without a real mouse. `PLOCEUS_FRAMELOG=1` prints every frame's time
+  (and the window size), and `PLOCEUS_EXIT_MS=<ms>` closes the window.
+- Extra `PLOCEUS_ACT` actions: `maximize` (the window) and `bed` (turn the print bed
   on for every design; it is off by default).
 - Opened files: acts wait until they have built. `param:w=48` sets a parameter as
   typing it would (rewrites the source and rebuilds), `param:ranges` runs the range

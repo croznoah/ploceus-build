@@ -43,13 +43,13 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] lid.scr_e: a chamfer of 0.3 mm does not fit on the edge between plate.top and screws.bore[1]: plate.top is only 0.19 mm wide there
-  --> design.panda:42:3
+  --> design.weave:42:3
    |  scr_e  = chamfer screws.opening.edges 0.3
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `scr_e  = chamfer screws.opening.edges 0.15` (tried: it builds): the largest of 0.25, 0.15, 0.1 that does. Or: the largest chamfer that fits there is just under 0.19 mm
    = kernel: chamfer, blend-size (face-too-narrow): plate.top (plane), screws.bore[1] (cylinder), edge 48 (circle); size 0.3; width 0.1858; largest 0.1858
 warning[W0546] box.cavity: `box.cavity` (71 x 51 x 16 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:22:3
+  --> design.weave:22:3
    |  cavity = cut pocket(inset: wall, depth: height - floor_t, r: corner_r - wall) on body.top
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(box.cavity) >= 71` (tried: it builds), `check depth(box.cavity) >= 51` (tried: it builds), `check volume(box.cavity) >= 57.8 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

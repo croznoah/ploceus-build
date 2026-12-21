@@ -1,8 +1,0 @@
-design gear "A spur gear with a round bore"
-use "../params.panda"
-param teeth = 20 in 12..120
-
-part gear material PETG {
-  gear_body = gear(teeth: teeth, module: m, h: face)
-  bore_hole = cut hole(d: bore) on gear_body.top through
-}

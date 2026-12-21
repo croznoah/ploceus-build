@@ -1,0 +1,12 @@
+design lid "lid (from pill_box)"
+use "../params.weave"
+include "box.weave"
+
+part lid material PETG {
+  plate  = box(x: L - wall + gd - c, y: in_w + 2*gd - 2*c, z: lt) at {x: (wall - gd + c)/2, y: 0, z: gz0 + c}
+  rib    = add box(x: L - wall - c, y: in_w - 2*c, z: H - (gz0 + c + lt)) at {x: (wall + c)/2, y: 0, z: gz0 + c + lt}
+  corners = fillet plate.edges(along: z) 2
+  rib_r  = fillet rib.edges(along: z) 1
+  lead   = chamfer edges(plate.side(-x), plate) 0.4   // lead-in where it enters the grooves
+  grip   = cut box(x: 1.2, y: 20, z: 0.8) at [{x: L/2 - 4, y: 0, z: H - 0.8}, {x: L/2 - 7, y: 0, z: H - 0.8}, {x: L/2 - 10, y: 0, z: H - 0.8}]
+}

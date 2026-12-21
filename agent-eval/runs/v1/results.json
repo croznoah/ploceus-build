@@ -17,7 +17,7 @@
    "Write": 1
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -25,9 +25,9 @@
   ],
   "renders": 0,
   "denied": [
-   "Bash:{\"command\": \"cat > design.panda <<'E'\\ndesign standoff \\\"Round standoff for M3 screws\\\"\\n\\nparam od = 8 in 5..16\\nparam "
+   "Bash:{\"command\": \"cat > design.weave <<'E'\\ndesign standoff \\\"Round standoff for M3 screws\\\"\\n\\nparam od = 8 in 5..16\\nparam "
   ],
-  "reply": "I saved `design.panda`, but I haven't built it. The shell was denied permission, so I couldn't run `panda build`. The file hasn't been checked, and its dimensions haven't been confirmed against the build digest.\n\nThe design is a standoff with these features:\n- **Body:** a cylinder 8 mm in diameter and 15 mm tall. These are the params `od` (range 5\u201316) and `height` (range 3\u201350).\n- **Bore:** an M3 clearance hole (3.4 mm) cut `through` the whole part from the top face.\n\nIf you allow shell access, I'll run `panda build design.panda` and fix anything it reports. You can also run it yourself.",
+  "reply": "I saved `design.weave`, but I haven't built it. The shell was denied permission, so I couldn't run `ploceus build`. The file hasn't been checked, and its dimensions haven't been confirmed against the build digest.\n\nThe design is a standoff with these features:\n- **Body:** a cylinder 8 mm in diameter and 15 mm tall. These are the params `od` (range 5\u201316) and `height` (range 3\u201350).\n- **Bore:** an M3 clearance hole (3.4 mm) cut `through` the whole part from the top face.\n\nIf you allow shell access, I'll run `ploceus build design.weave` and fix anything it reports. You can also run it yourself.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -66,8 +66,8 @@
    "Write": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -75,9 +75,9 @@
   ],
   "renders": 0,
   "denied": [
-   "Bash:{\"command\": \"cat > design.panda <<'E'\\ndesign l_bracket \\\"L bracket from 3 mm plate\\\"\\n\\nparam width = 50 in 20..100\\npa"
+   "Bash:{\"command\": \"cat > design.weave <<'E'\\ndesign l_bracket \\\"L bracket from 3 mm plate\\\"\\n\\nparam width = 50 in 20..100\\npa"
   ],
-  "reply": "I wrote `design.panda`, but I haven't built it. The shell was denied permission, so `panda build` never ran. I haven't checked the file against the digest, and it may still have errors.\n\n- **Base:** a 50 \u00d7 30 \u00d7 3 mm plate.\n- **Wall:** 50 \u00d7 3 mm, flush with the +y long edge. It rises 27 mm above the base, so the bracket is 30 mm tall overall.\n- **Base holes:** two M4 clearance holes at x = \u00b110. They sit at y = \u22121.5, the middle of the 27 mm of base in front of the wall.\n- **Wall holes:** two M4 clearance holes at x = \u00b110 and z = 20, cut `through wall`.\n- **Parameters:** width, depth, height, thickness and the hole offset are `param`s. There is also a `single_solid` check.\n\nIf you allow `panda build design.panda`, I'll run it and fix anything it reports. You can also run it yourself.",
+  "reply": "I wrote `design.weave`, but I haven't built it. The shell was denied permission, so `ploceus build` never ran. I haven't checked the file against the digest, and it may still have errors.\n\n- **Base:** a 50 \u00d7 30 \u00d7 3 mm plate.\n- **Wall:** 50 \u00d7 3 mm, flush with the +y long edge. It rises 27 mm above the base, so the bracket is 30 mm tall overall.\n- **Base holes:** two M4 clearance holes at x = \u00b110. They sit at y = \u22121.5, the middle of the 27 mm of base in front of the wall.\n- **Wall holes:** two M4 clearance holes at x = \u00b110 and z = 20, cut `through wall`.\n- **Parameters:** width, depth, height, thickness and the hole offset are `param`s. There is also a `single_solid` check.\n\nIf you allow `ploceus build design.weave`, I'll run it and fix anything it reports. You can also run it yourself.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -117,7 +117,7 @@
    "Edit": 3
   },
   "skills": [
-   "panda-placement"
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -127,7 +127,7 @@
   "denied": [
    "Bash:{\"command\": \"sed -i -e 's/40 x 30 mm/50 x 35 mm/g' -e 's/^param board_l  = 40 /param board_l  = 50 /' -e 's/^param board"
   ],
-  "reply": "I edited `design.panda` for the 50 x 35 mm board, but I haven't built it. The shell was denied in this session, so I couldn't run `panda build`. Please run `panda build design.panda`, or give me shell access and I'll run it.\n\n- **Board size:** `board_l` is now 50 and `board_w` is 35. The outer size, the post and lid screw holes, and the title and comment all follow from those two params. The outer box works out to 60 x 45 mm.\n- **Second cable slot:** I added `cable2` as a copy of `cable` on `body.side(+x)`, the end wall opposite the original on `-x`. It uses the same `slot(10, 5)`, the same height and `through wall`.",
+  "reply": "I edited `design.weave` for the 50 x 35 mm board, but I haven't built it. The shell was denied in this session, so I couldn't run `ploceus build`. Please run `ploceus build design.weave`, or give me shell access and I'll run it.\n\n- **Board size:** `board_l` is now 50 and `board_w` is 35. The outer size, the post and lid screw holes, and the title and comment all follow from those two params. The outer box works out to 60 x 45 mm.\n- **Second cable slot:** I added `cable2` as a copy of `cable` on `body.side(+x)`, the end wall opposite the original on `-x`. It uses the same `slot(10, 5)`, the same height and `through wall`.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -175,8 +175,8 @@
    "Write": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 1,
   "build_errors": [
@@ -184,9 +184,9 @@
   ],
   "renders": 0,
   "denied": [
-   "Bash:{\"command\": \"cat > design.panda <<'E'\\ndesign enclosure \\\"PETG enclosure, box and lid\\\"\\n\\nparam len = 80 in 50..150\\npa"
+   "Bash:{\"command\": \"cat > design.weave <<'E'\\ndesign enclosure \\\"PETG enclosure, box and lid\\\"\\n\\nparam len = 80 in 50..150\\npa"
   ],
-  "reply": "I wrote `design.panda`, but I haven't built it. The Bash permission was denied, so `panda build` never ran. I haven't checked the file for errors or checked the dimensions against the digest.\n\n**Box**\n- The outside is 80 \u00d7 60 \u00d7 35 mm, with 4 mm rounded vertical corners.\n- A pocket 33 mm deep leaves 2 mm walls and a 2 mm floor. Its inside corners are rounded 2 mm.\n- Four standoffs, 7 mm diameter and 5 mm tall, sit on the inside floor on a 64 \u00d7 44 mm rectangle. Each has an M3 tap hole 6 mm deep.\n- The USB-C slot is 10 \u00d7 4 mm with round ends. It goes through the +x wall, which is one of the short walls, with its centre 9 mm above the outside bottom.\n\n**Lid**\n- A 2 mm rounded plate with the same 80 \u00d7 60 outline and 4 mm corners as the box.\n\nThe wall thickness, outer size, corner radius and height are `param`s, so you can adjust them. The file also has a `check single_solid(box, lid)`.\n\nIf you allow Bash, I'll run `panda build design.panda` and fix whatever it reports. You can also run it yourself and send me the output.",
+  "reply": "I wrote `design.weave`, but I haven't built it. The Bash permission was denied, so `ploceus build` never ran. I haven't checked the file for errors or checked the dimensions against the digest.\n\n**Box**\n- The outside is 80 \u00d7 60 \u00d7 35 mm, with 4 mm rounded vertical corners.\n- A pocket 33 mm deep leaves 2 mm walls and a 2 mm floor. Its inside corners are rounded 2 mm.\n- Four standoffs, 7 mm diameter and 5 mm tall, sit on the inside floor on a 64 \u00d7 44 mm rectangle. Each has an M3 tap hole 6 mm deep.\n- The USB-C slot is 10 \u00d7 4 mm with round ends. It goes through the +x wall, which is one of the short walls, with its centre 9 mm above the outside bottom.\n\n**Lid**\n- A 2 mm rounded plate with the same 80 \u00d7 60 outline and 4 mm corners as the box.\n\nThe wall thickness, outer size, corner radius and height are `param`s, so you can adjust them. The file also has a `check single_solid(box, lid)`.\n\nIf you allow Bash, I'll run `ploceus build design.weave` and fix whatever it reports. You can also run it yourself and send me the output.",
   "grade": {
    "file": true,
    "errors": 0,
@@ -235,7 +235,7 @@
    "Bash": 1
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 1,
   "build_errors": [
@@ -243,7 +243,7 @@
   ],
   "renders": 0,
   "denied": [],
-  "reply": "I rounded the four vertical edges of the plate with a 3 mm radius, but I couldn't add the hole chamfers because chamfers aren't built yet.\n\n- **Fillet:** In `design.panda` I changed the base to `rounded_plate(60, 40, t: 4, r: 3)`. That gives the same shape as a 3 mm fillet on those four edges. The build has 0 errors, and the plate is still 60 \u00d7 40 \u00d7 4 mm (9,423.8 mm\u00b3 after the holes).\n- **Chamfer:** The four M3 clearance holes are unchanged. I didn't imitate the chamfer with other features, because the result wouldn't be the same shape. You can add the 0.5 mm chamfer once the language supports it.",
+  "reply": "I rounded the four vertical edges of the plate with a 3 mm radius, but I couldn't add the hole chamfers because chamfers aren't built yet.\n\n- **Fillet:** In `design.weave` I changed the base to `rounded_plate(60, 40, t: 4, r: 3)`. That gives the same shape as a 3 mm fillet on those four edges. The build has 0 errors, and the plate is still 60 \u00d7 40 \u00d7 4 mm (9,423.8 mm\u00b3 after the holes).\n- **Chamfer:** The four M3 clearance holes are unchanged. I didn't imitate the chamfer with other features, because the result wouldn't be the same shape. You can add the 0.5 mm chamfer once the language supports it.",
   "grade": {
    "file": true,
    "errors": 0,

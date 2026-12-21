@@ -13,7 +13,7 @@
   "cache_write": 11852,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [],
   "builds": 1,
@@ -24,7 +24,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the headphone hook in `design.panda`. It builds with 0 errors, 0 warnings, and prints as one solid. I haven't modelled a pegboard or headphones, so the fit to both is unchecked.\n\n- **Pegs:** two round pegs, 5.9 mm across and 12 mm long, spaced 25.4 mm (1 inch) apart vertically. They are meant for the 6.35 mm holes of 1/4 inch pegboard and long enough for a board 3 to 6 mm thick. Two pegs stop the hook from twisting.\n- **Back plate:** 32 mm wide, 6 mm thick and 60 mm tall, sitting flat against the board.\n- **Arm:** 85 mm long, 32 mm wide and 8 mm thick. The headband rests on it, and the width suits a typical band of about 30 mm.\n- **Lip:** at the arm's end, 8 mm thick and rising 32 mm above the arm's underside, so the headphones can't slide off.\n\nArm length (60\u2013120 mm) and width (25\u201345 mm) are parameters, so you can adjust them.\n\nThe hook is a plain square-cornered \"U\" with no rounding. It has no peg retention, so on a vertical board it relies on its own weight, and a hard upward knock could lift it off. For printing, lay it on its side so the layer lines run along the arm and the pegs and lip are stronger.",
+  "reply": "I built the headphone hook in `design.weave`. It builds with 0 errors, 0 warnings, and prints as one solid. I haven't modelled a pegboard or headphones, so the fit to both is unchecked.\n\n- **Pegs:** two round pegs, 5.9 mm across and 12 mm long, spaced 25.4 mm (1 inch) apart vertically. They are meant for the 6.35 mm holes of 1/4 inch pegboard and long enough for a board 3 to 6 mm thick. Two pegs stop the hook from twisting.\n- **Back plate:** 32 mm wide, 6 mm thick and 60 mm tall, sitting flat against the board.\n- **Arm:** 85 mm long, 32 mm wide and 8 mm thick. The headband rests on it, and the width suits a typical band of about 30 mm.\n- **Lip:** at the arm's end, 8 mm thick and rising 32 mm above the arm's underside, so the headphones can't slide off.\n\nArm length (60\u2013120 mm) and width (25\u201345 mm) are parameters, so you can adjust them.\n\nThe hook is a plain square-cornered \"U\" with no rounding. It has no peg retention, so on a vertical board it relies on its own weight, and a hard upward knock could lift it off. For printing, lay it on its side so the layer lines run along the arm and the pegs and lip are stronger.",
   "grade": {
    "file": true,
    "notes": [
@@ -89,7 +89,7 @@
   "cache_write": 19772,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 2
   },
   "skills": [],
@@ -103,7 +103,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I built the dice tower with a catch tray as one printable solid in `design.panda`. It builds with 0 errors and the single-solid check passes. I didn't test it with real dice, and a die may not tumble out of the exit reliably (see the last point).\n\n- **Tray:** 110 \u00d7 90 mm and 20 mm tall, with a 4 mm floor and 3 mm walls. Dice land in the open tray and you pick them out from above.\n- **Tower:** a 36 mm square column, 150 mm tall, standing on the tray floor at the back.\n- **Channel:** 26 mm square, so a 16 mm die has 10 mm of clearance. It is open at the top.\n- **Ramps:** two sloped ramps, one at about z 105 and one at about z 65, slope in opposite directions. Each is 9 mm deep, which leaves roughly 17 mm free beside it so a die can pass. I checked this in the x=0 cross-section.\n- **Exit:** a 24 \u00d7 21 mm opening in the front wall at floor level, so dice drop out onto the tray.\n- **Parametric size:** the `die` parameter sets the channel size, and the exit size follows it.\n\n- **Ramps are short:** I made them short so the 17 mm gap stays wider than the die. They deflect dice only a little, so tumbling is mild. Longer ramps would need a wider channel.\n- **Exit is on the floor:** the exit has no ramp, so a die has to roll out across the flat floor.",
+  "reply": "I built the dice tower with a catch tray as one printable solid in `design.weave`. It builds with 0 errors and the single-solid check passes. I didn't test it with real dice, and a die may not tumble out of the exit reliably (see the last point).\n\n- **Tray:** 110 \u00d7 90 mm and 20 mm tall, with a 4 mm floor and 3 mm walls. Dice land in the open tray and you pick them out from above.\n- **Tower:** a 36 mm square column, 150 mm tall, standing on the tray floor at the back.\n- **Channel:** 26 mm square, so a 16 mm die has 10 mm of clearance. It is open at the top.\n- **Ramps:** two sloped ramps, one at about z 105 and one at about z 65, slope in opposite directions. Each is 9 mm deep, which leaves roughly 17 mm free beside it so a die can pass. I checked this in the x=0 cross-section.\n- **Exit:** a 24 \u00d7 21 mm opening in the front wall at floor level, so dice drop out onto the tray.\n- **Parametric size:** the `die` parameter sets the channel size, and the exit size follows it.\n\n- **Ramps are short:** I made them short so the 17 mm gap stays wider than the die. They deflect dice only a little, so tumbling is mild. Longer ramps would need a wider channel.\n- **Exit is on the floor:** the exit has no ramp, so a die has to roll out across the flat floor.",
   "grade": {
    "file": true,
    "notes": [
@@ -169,7 +169,7 @@
   "cache_write": 13536,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [],
   "builds": 1,
@@ -180,7 +180,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built the caddy as one PETG part in `design.panda`. It hooks over the rim and has a shelf on the outside with a pocket for the book and a slot for the phone. The build has 0 errors and 0 warnings, and the single-solid and clearance checks pass. The tub rim is modelled as a reference part, and the gap to it is 0.5 mm at the closest. Strength was not tested.\n\n- **Hook:** the bridge sits 0.5 mm above the rim top. The gap between the two 5 mm arms is 21 mm, which gives 0.5 mm of clearance either side of the 20 mm rim. The inner arm is 46 mm deep inside the tub. The outer arm is 66 mm deep.\n- **Shelf:** it is 220 mm wide and 120 mm deep, and it starts at the outer arm and projects away from the tub.\n- **Book pocket:** it is 188 \u00d7 115 mm and 26 mm deep. I assumed a paperback of about 110 \u00d7 180 \u00d7 30 mm lying flat. It fits with clearance and stands about 4 mm proud of the pocket.\n- **Phone slot:** it is 12 \u00d7 85 mm and 26 mm deep, with the phone standing on its long edge. I assumed a phone of about 76 \u00d7 9 mm.\n\nI sized the book and phone from typical dimensions, not from your actual ones, and I did not model them as reference parts. The pocket and slot sizes are the ones to adjust if yours differ.\n\nThe shelf hangs out from the outer arm like a cantilever, and I added no gusset under it. A heavy book could flex it, so I'd add a rib or thicken the arm if that worries you. The model also treats the tub wall below the rim as a flat plane, so a curved or flared tub may need a clearance change.",
+  "reply": "I built the caddy as one PETG part in `design.weave`. It hooks over the rim and has a shelf on the outside with a pocket for the book and a slot for the phone. The build has 0 errors and 0 warnings, and the single-solid and clearance checks pass. The tub rim is modelled as a reference part, and the gap to it is 0.5 mm at the closest. Strength was not tested.\n\n- **Hook:** the bridge sits 0.5 mm above the rim top. The gap between the two 5 mm arms is 21 mm, which gives 0.5 mm of clearance either side of the 20 mm rim. The inner arm is 46 mm deep inside the tub. The outer arm is 66 mm deep.\n- **Shelf:** it is 220 mm wide and 120 mm deep, and it starts at the outer arm and projects away from the tub.\n- **Book pocket:** it is 188 \u00d7 115 mm and 26 mm deep. I assumed a paperback of about 110 \u00d7 180 \u00d7 30 mm lying flat. It fits with clearance and stands about 4 mm proud of the pocket.\n- **Phone slot:** it is 12 \u00d7 85 mm and 26 mm deep, with the phone standing on its long edge. I assumed a phone of about 76 \u00d7 9 mm.\n\nI sized the book and phone from typical dimensions, not from your actual ones, and I did not model them as reference parts. The pocket and slot sizes are the ones to adjust if yours differ.\n\nThe shelf hangs out from the outer arm like a cantilever, and I added no gusset under it. A heavy book could flex it, so I'd add a rib or thicken the arm if that worries you. The model also treats the tub wall below the rim as a flat plane, so a curved or flared tub may need a clearance change.",
   "grade": {
    "file": true,
    "notes": [],

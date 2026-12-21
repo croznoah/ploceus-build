@@ -1,0 +1,18 @@
+[package]
+name = "ploceus-lang"
+description = "The Ploceus design language: lexer, parser, AST, units, diagnostics"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version = "1.100"
+# One integration test binary (tests/harness/main.rs) instead of one per file: docs/agent-dev.md.
+autotests = false
+
+[dependencies]
+
+[[test]]
+name = "integration"
+path = "tests/harness/main.rs"
+
+[dev-dependencies]
+ploceus-lang-testmods = { path = "tests/harness" }

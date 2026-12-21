@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Rebuild every design an agent built during an eval run from its trace (agent-eval/runs/*/*.jsonl)
-into the captured-attempts layout (`<out>/<hash>/` with the .panda files and meta.tsv), so
-`panda cluster <out>` classifies each with today's binary.
+into the captured-attempts layout (`<out>/<hash>/` with the .weave files and meta.tsv), so
+`ploceus cluster <out>` classifies each with today's binary.
 
 File states are followed through Read results (whole-file reads), Write and Edit calls; each
-`panda build|render|probe <file>` snapshots the .panda files known under the design's folder.
+`ploceus build|render|probe <file>` snapshots the .weave files known under the design's folder.
 """
 import json, glob, os, re, sys
 
@@ -48,7 +48,7 @@ for trace in sorted(glob.glob(os.path.join(runs, "*", "*.jsonl"))):
                 if b.get("type") != "tool_use":
                     continue
                 n, i = b["name"], b.get("input", {})
-                if n == "Write" and i.get("file_path", "").endswith(".panda"):
+                if n == "Write" and i.get("file_path", "").endswith(".weave"):
                     files[i["file_path"]] = i.get("content", "")
                 elif n == "Edit" and i.get("file_path") in files:
                     t = files[i["file_path"]]
@@ -57,14 +57,14 @@ for trace in sorted(glob.glob(os.path.join(runs, "*", "*.jsonl"))):
                     else:
                         t = t.replace(i.get("old_string", ""), i.get("new_string", ""), 1)
                     files[i["file_path"]] = t
-                elif n == "Read" and i.get("file_path", "").endswith(".panda") and not i.get("offset") and not i.get("limit"):
+                elif n == "Read" and i.get("file_path", "").endswith(".weave") and not i.get("offset") and not i.get("limit"):
                     pending[b["id"]] = i["file_path"]
                 elif n == "Bash" and cwd:
                     cmd = i.get("command", "")
                     here = cwd
                     for m in re.finditer(r"(?:^|&&|;)\s*cd\s+(\S+)", cmd):
                         here = os.path.normpath(os.path.join(here, m.group(1)))
-                    for m in re.finditer(r"panda\s+(?:build|render|probe)\s+(?:[^|;&]*?\s)?(\S+\.panda)", cmd):
+                    for m in re.finditer(r"ploceus\s+(?:build|render|probe)\s+(?:[^|;&]*?\s)?(\S+\.weave)", cmd):
                         main = os.path.normpath(os.path.join(here, m.group(1)))
                         if main not in files:
                             continue

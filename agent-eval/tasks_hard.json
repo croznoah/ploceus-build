@@ -425,7 +425,7 @@
  },
  {
   "id": "h-edit-enclosure",
-  "start": "refs/sensor_box_start.panda",
+  "start": "refs/sensor_box_start.weave",
   "judge": true,
   "steps": [
    "The board is actually 65 x 45 mm. Update the design.",
@@ -495,7 +495,7 @@
  },
  {
   "id": "h-edit-bracket",
-  "start": "refs/bracket.panda",
+  "start": "refs/bracket.weave",
   "judge": true,
   "steps": [
    "This bracket bends too easily under load. Make it sturdier without making it bigger overall.",

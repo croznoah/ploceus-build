@@ -14,14 +14,14 @@
   "tools": {
    "Skill": 3,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Bash": 1,
    "Edit": 2
   },
   "skills": [
-   "panda-shapes",
-   "panda-shell",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-shell",
+   "ploceus-placement"
   ],
   "builds": 2,
   "build_errors": [
@@ -34,7 +34,7 @@
   "denied": [
    "Bash:{\"command\": \"sed -i 's/flange = cylinder/flange = add cylinder/; s/cap   = cylinder/cap   = add cylinder/; s/socket = cy"
   ],
-  "reply": "I built the lampshade in `design.panda`. It's a drum with a pattern of round holes and an open bottom, hanging from the lamp's socket. I'm not sure the build is right yet: the section view shows the shell's top skin is still there, and I didn't fix it.\n\n- **Size:** 100 mm across, 90 mm tall, 2 mm walls. It's printed in PETG and weighs about 84 g.\n- **Pattern:** six staggered rows of 16 holes each, alternating 8, 5, 8, 5, 8 and 4 mm, rising from the bottom. The holes will throw dots on the walls, and the open bottom lets light fall downward too.\n- **Bulb and fit:** I modelled a G45 E14 bulb (45 mm globe) and its socket as reference parts. The nearest the bulb gets to the shade is about 4 mm, at the collar bore. The glass has plenty of room.\n- **Hanging:** a collar ring on top has a 34 mm hole for the socket, and the socket's 44 mm flange rests on the collar's top face. The build reports the flange touching the shade there.\n- **Checks:** walls are at least 2 mm and it prints as one solid. The build reported 0 errors and 0 warnings.\n- **Unresolved:** the cross-section shows a closed 2 mm skin across the top inside the shade, below the 34 mm hole. The socket and bulb cap pass through the hole but the skin sits in the way, so the top needs opening before it will hang as intended.\n- **Not judged:** I haven't written a view-by-view verdict on the pattern's look.\n\nI couldn't run `sed` in this environment, so I made the file edits with the Edit tool instead.",
+  "reply": "I built the lampshade in `design.weave`. It's a drum with a pattern of round holes and an open bottom, hanging from the lamp's socket. I'm not sure the build is right yet: the section view shows the shell's top skin is still there, and I didn't fix it.\n\n- **Size:** 100 mm across, 90 mm tall, 2 mm walls. It's printed in PETG and weighs about 84 g.\n- **Pattern:** six staggered rows of 16 holes each, alternating 8, 5, 8, 5, 8 and 4 mm, rising from the bottom. The holes will throw dots on the walls, and the open bottom lets light fall downward too.\n- **Bulb and fit:** I modelled a G45 E14 bulb (45 mm globe) and its socket as reference parts. The nearest the bulb gets to the shade is about 4 mm, at the collar bore. The glass has plenty of room.\n- **Hanging:** a collar ring on top has a 34 mm hole for the socket, and the socket's 44 mm flange rests on the collar's top face. The build reports the flange touching the shade there.\n- **Checks:** walls are at least 2 mm and it prints as one solid. The build reported 0 errors and 0 warnings.\n- **Unresolved:** the cross-section shows a closed 2 mm skin across the top inside the shade, below the 34 mm hole. The socket and bulb cap pass through the hole but the skin sits in the way, so the top needs opening before it will hang as intended.\n- **Not judged:** I haven't written a view-by-view verdict on the pattern's look.\n\nI couldn't run `sed` in this environment, so I made the file edits with the Edit tool instead.",
   "grade": {
    "file": true,
    "notes": [],
@@ -97,12 +97,12 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Bash": 1,
    "Edit": 2
   },
   "skills": [
-   "panda-assembly"
+   "ploceus-assembly"
   ],
   "builds": 2,
   "build_errors": [
@@ -113,7 +113,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built a toy car with four 30 mm wheels that spin, printed as one piece. It still has one problem. The body rests on the floor as well as the wheels, so it slides instead of rolling freely. The build reports \"body reaches the floor too: it rests on that and slides\". The build has 0 errors and 0 warnings. It is saved in `design.panda`.\n\n- **How it moves:** each wheel is its own part on a fixed axle. The wheel bore is 0.4 mm bigger than the axle on each side, which lets the wheel turn after printing. The build turned all four wheels through a full revolution and they hit nothing.\n- **Why it stays together:** each axle has a flared 12 mm head on its outer end, so a wheel can't come off. The body, axles and heads are one solid, so the only loose pieces are the wheels. These stay captive on the axles and the heads are too big to swallow.\n- **Print in place:** the build confirms the wheels print already assembled. Every gap to the body is 0.4 mm, and each wheel sits on the bed or on the body. The axle heads are 45\u00b0 cones, so they print without supports.\n- **Size:** the car is about 87 \u00d7 64 \u00d7 37 mm, with a block cab on top and a round \"eye\" on the front.\n- **Safe for a 4-year-old:** no small loose parts, no thin walls (the build found none under 0.8 mm), and no pinch gaps between moving parts. I rounded the four vertical corners of the body (4 mm radius), but the top and bottom edges of the body are still sharp. Sand them or ask me to round them.\n- **Wheels versus floor:** I put the belly on the print bed so the car prints without supports. If I raised it so only the wheels touched, 3,200 mm\u00b2 of its underside would print on thin air. It works as a push-along toy on a smooth surface. For a car that rolls freely, you could print it with supports under the belly, or I can raise the body and add a sacrificial support.\n- **Not checked:** printing in PLA and PETG is my assumption. Not checked: strength, and the first-layer fusing of the 0.4 mm gaps, which depends on your printer's calibration.",
+  "reply": "I built a toy car with four 30 mm wheels that spin, printed as one piece. It still has one problem. The body rests on the floor as well as the wheels, so it slides instead of rolling freely. The build reports \"body reaches the floor too: it rests on that and slides\". The build has 0 errors and 0 warnings. It is saved in `design.weave`.\n\n- **How it moves:** each wheel is its own part on a fixed axle. The wheel bore is 0.4 mm bigger than the axle on each side, which lets the wheel turn after printing. The build turned all four wheels through a full revolution and they hit nothing.\n- **Why it stays together:** each axle has a flared 12 mm head on its outer end, so a wheel can't come off. The body, axles and heads are one solid, so the only loose pieces are the wheels. These stay captive on the axles and the heads are too big to swallow.\n- **Print in place:** the build confirms the wheels print already assembled. Every gap to the body is 0.4 mm, and each wheel sits on the bed or on the body. The axle heads are 45\u00b0 cones, so they print without supports.\n- **Size:** the car is about 87 \u00d7 64 \u00d7 37 mm, with a block cab on top and a round \"eye\" on the front.\n- **Safe for a 4-year-old:** no small loose parts, no thin walls (the build found none under 0.8 mm), and no pinch gaps between moving parts. I rounded the four vertical corners of the body (4 mm radius), but the top and bottom edges of the body are still sharp. Sand them or ask me to round them.\n- **Wheels versus floor:** I put the belly on the print bed so the car prints without supports. If I raised it so only the wheels touched, 3,200 mm\u00b2 of its underside would print on thin air. It works as a push-along toy on a smooth surface. For a car that rolls freely, you could print it with supports under the belly, or I can raise the body and add a sacrificial support.\n- **Not checked:** printing in PLA and PETG is my assumption. Not checked: strength, and the first-layer fusing of the 0.4 mm gaps, which depends on your printer's calibration.",
   "grade": {
    "file": true,
    "notes": [
@@ -275,11 +275,11 @@
    "Bash": 2,
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 6,
+   "mcp__ploceus__build": 6,
    "Edit": 11
   },
   "skills": [
-   "panda-placement"
+   "ploceus-placement"
   ],
   "builds": 6,
   "build_errors": [
@@ -294,7 +294,7 @@
   "probes": 1,
   "looks": 6,
   "denied": [],
-  "reply": "I built the cat phone stand in `design.panda`. It builds with no errors, and its three checks pass: one solid, walls of at least 1.6 mm, and a tip-over angle of about 36\u00b0 with a phone in it. The overall size is 104 \u00d7 74 mm with the tail reaching 70 mm high.\n\n- **Phone slot:** it is 82 mm long and 11 mm wide, cut 30 mm deep and leaning the phone back 15\u00b0. It takes phones up to about 80 mm wide and 10 mm thick with a case. I tested it with a 76 \u00d7 8.5 \u00d7 160 mm reference phone, which sits in the slot without overlapping the cat. The `slot_w` parameter changes the width.\n- **Cable tunnel:** a 14 \u00d7 8 mm tunnel runs from the back into the bottom of the slot. The charging cable goes through it to the phone's port.\n- **The cat:** it is a rounded body with two cone ears, round eyes, a nose and two whisker lines on the front. A tilted tail stands at the back right, and the top edges are rounded.\n\nThe phone leans back at 15\u00b0 and the cat faces you, so the ears sit in front of the phone's lower corners and cover a little of the screen edge.\n\nI could not check that a plug reaches the phone's port, because the reference phone has no port modelled. The tunnel's size is my estimate. The cat's front and the ears are judged by eye from the views. The whiskers are shallow grooves, and the edges at the bottom of the body are left sharp because the rounding tool can't round them yet.",
+  "reply": "I built the cat phone stand in `design.weave`. It builds with no errors, and its three checks pass: one solid, walls of at least 1.6 mm, and a tip-over angle of about 36\u00b0 with a phone in it. The overall size is 104 \u00d7 74 mm with the tail reaching 70 mm high.\n\n- **Phone slot:** it is 82 mm long and 11 mm wide, cut 30 mm deep and leaning the phone back 15\u00b0. It takes phones up to about 80 mm wide and 10 mm thick with a case. I tested it with a 76 \u00d7 8.5 \u00d7 160 mm reference phone, which sits in the slot without overlapping the cat. The `slot_w` parameter changes the width.\n- **Cable tunnel:** a 14 \u00d7 8 mm tunnel runs from the back into the bottom of the slot. The charging cable goes through it to the phone's port.\n- **The cat:** it is a rounded body with two cone ears, round eyes, a nose and two whisker lines on the front. A tilted tail stands at the back right, and the top edges are rounded.\n\nThe phone leans back at 15\u00b0 and the cat faces you, so the ears sit in front of the phone's lower corners and cover a little of the screen edge.\n\nI could not check that a plug reaches the phone's port, because the reference phone has no port modelled. The tunnel's size is my estimate. The cat's front and the ears are judged by eye from the views. The whiskers are shallow grooves, and the edges at the bottom of the body are left sharp because the rounding tool can't round them yet.",
   "grade": {
    "file": true,
    "notes": [

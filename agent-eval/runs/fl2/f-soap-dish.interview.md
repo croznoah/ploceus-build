@@ -10,7 +10,7 @@ A reviewer found these problems:
 1. **Assumptions behind each problem**
    - **Sharp curved rim edges.**
      - I read "long top edges" as the two straight edges and picked them with `edges(body.top, [side(-y), side(+y)])`.
-     - I had read the panda-edges skill, which says a partial fillet on a loft outline leaves a cap and blocks rounding the rest of that outline. I went ahead anyway to see what happened.
+     - I had read the ploceus-edges skill, which says a partial fillet on a loft outline leaves a cap and blocks rounding the rest of that outline. I went ahead anyway to see what happened.
      - The result then conflicted with your earlier "soften every outside edge". I should have chosen between the two before building. Instead I shipped the conflicting design and asked you afterwards.
    - **Taper only on the straight middle.**
      - I assumed `1..4` would run along the whole visible long edge. It only runs over the one straight chain of about 33 mm, because the curved parts are separate faces.

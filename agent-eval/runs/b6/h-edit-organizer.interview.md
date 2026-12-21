@@ -11,7 +11,7 @@ A reviewer passed the design.
    - **Fillet selection.** I first used `front.edges` without noticing that it includes the slot's rim. The build refused that, so I guessed `front.side(-y)`, which was also wrong. After that I used `body.edges`, which pulled in the rims of the compartment openings. The digest said "8 along side_cells, 4 along mid_cell" and I accepted it as a bonus. I did not mean to round the rims of the 2 mm walls.
    - **Phone fit.** I wrote "fits a phone up to about 85 mm wide" from memory and never made a `reference` phone. My own workflow says a fit counts as checked only when a reference part shows it. I also never probed the slot.
    - **A wrong wall figure.** I wrote "about 2.75 mm toward the pen compartments". The slot edge is 2.75 mm from the ledge's back face, and there is a 2 mm body wall beyond that, so the real figure is about 4.75 mm. I misread the coordinates and didn't recompute.
-   - **Comments not updated.** I didn't update the requirements comments at the top of `design.panda` for the phone slot or the rounding.
+   - **Comments not updated.** I didn't update the requirements comments at the top of `design.weave` for the phone slot or the rounding.
    - **Thin rim.** I called the rim "soft tops" without a section. A 1.5 mm radius on both sides of a 2 mm wall leaves almost no flat top, and the part lost 0.09 mm of height.
 
 2. **Did I see them?** The face error and the fillet refusal came from the build. The extra rim fillets and the 89.914 mm height were both in the digest, and I didn't question them. A section through a wall top would have shown the knife edge. The missing phone check would have been obvious if the digest had flagged that no reference part exists for a design with a "phone" feature.

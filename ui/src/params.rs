@@ -1,11 +1,11 @@
 //! The parameters panel docked at the model view's right.
 //!
-//! The design's own `param` lines, read from the `.panda` source: name, value, unit and the
+//! The design's own `param` lines, read from the `.weave` source: name, value, unit and the
 //! `in lo..hi` range. Changing a value rewrites that literal in the source (the editor's
 //! text, saved when it had no other edits) and the design rebuilds, so the file stays the one
 //! source of truth the agent also edits. `let` lines and params from used files show as
 //! calculated values. "Check ranges" builds the design at each range's ends and middle off
-//! the UI thread (what `panda sweep` does) and marks which values build clean, which bring
+//! the UI thread (what `ploceus sweep` does) and marks which values build clean, which bring
 //! new warnings or failing checks, and which fail. Sections fold, search flattens them, and a
 //! part filter narrows the list to the values that shape one part. Drag a name to scrub a
 //! value; type a number or a sum (56+4).
@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
 use egui::{Align2, Color32, CursorIcon, Id, Key, LayerId, Order, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
-use panda_lang::ast::{ExprKind, Item};
+use ploceus_lang::ast::{ExprKind, Item};
 
 use crate::app::App;
 use crate::icons;
@@ -73,7 +73,7 @@ fn idents(text: &str) -> HashSet<String> {
 }
 
 /// A plain number (maybe negative) with an optional unit.
-fn literal(e: &panda_lang::ast::Expr) -> Option<(f64, Option<String>)> {
+fn literal(e: &ploceus_lang::ast::Expr) -> Option<(f64, Option<String>)> {
     match &e.kind {
         ExprKind::Num { value, unit } => Some((*value, unit.clone())),
         ExprKind::Neg(inner) => match &inner.kind {
@@ -100,8 +100,8 @@ struct Parsed {
 
 /// The design's `param` and `let` lines, with their values as last built.
 fn parse(src: &str, built: Option<&crate::real::Build>) -> Parsed {
-    let (file, _) = panda_lang::parser::parse(src);
-    let slice = |s: panda_lang::Span| src.get(s.start as usize..s.end as usize).unwrap_or("").trim().to_string();
+    let (file, _) = ploceus_lang::parser::parse(src);
+    let slice = |s: ploceus_lang::Span| src.get(s.start as usize..s.end as usize).unwrap_or("").trim().to_string();
     let built_value = |n: &str| built.and_then(|b| b.params.iter().find(|p| p.name == n)).map(|p| p.value.clone());
     let mut params = vec![];
     let mut own = HashSet::new();
@@ -430,9 +430,9 @@ struct Sample {
 }
 
 /// What a build says, for comparing with the build at the current values.
-fn problems(m: &panda_eval::Model) -> (Vec<String>, Vec<String>) {
-    let errs = m.diags.iter().filter(|d| d.severity == panda_lang::Severity::Error).map(|d| format!("{} {}", d.code, d.message)).collect();
-    let mut warns: Vec<String> = m.diags.iter().filter(|d| d.severity != panda_lang::Severity::Error).map(|d| format!("{} {}", d.code, d.message)).collect();
+fn problems(m: &ploceus_eval::Model) -> (Vec<String>, Vec<String>) {
+    let errs = m.diags.iter().filter(|d| d.severity == ploceus_lang::Severity::Error).map(|d| format!("{} {}", d.code, d.message)).collect();
+    let mut warns: Vec<String> = m.diags.iter().filter(|d| d.severity != ploceus_lang::Severity::Error).map(|d| format!("{} {}", d.code, d.message)).collect();
     warns.extend(m.checks.iter().filter(|c| c.look.is_none() && c.pass == Some(false)).map(|c| format!("check fails: {}", c.text)));
     if !m.parts.iter().any(|p| !p.reference && p.body.is_some()) {
         warns.push("no printed part is built".into());
@@ -462,9 +462,9 @@ fn start_sweep(ctx: &egui::Context, src: String, dir: Option<std::path::PathBuf>
     let stop = cancel.clone();
     let c = ctx.clone();
     std::thread::Builder::new()
-        .name("panda-sweep".into())
+        .name("ploceus-sweep".into())
         .spawn(move || {
-            let build = |text: &str| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| panda_eval::evaluate_in(text, dir.as_deref()))).ok();
+            let build = |text: &str| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ploceus_eval::evaluate_in(text, dir.as_deref()))).ok();
             // What the design reports now: only problems beyond these count against a value.
             let base = build(&src).map(|m| problems(&m).1).unwrap_or_default();
             let base_keys: HashSet<&str> = base.iter().map(|w| warn_key(w)).collect();
@@ -552,14 +552,14 @@ pub struct ParamsState {
     ws: Option<(f32, u64)>,
     /// The last "fails at…" text per parameter, kept while it slides out.
     why_cache: HashMap<String, String>,
-    /// Scripted changes and range check (`PANDA_ACT`), applied once the list is read.
+    /// Scripted changes and range check (`PLOCEUS_ACT`), applied once the list is read.
     acted: Vec<(String, f64)>,
     acted_check: bool,
 }
 
 impl ParamsState {
-    /// As if the pointer entered this parameter's row (`PANDA_ACT=focus:<NAME>`).
-    /// `PANDA_ACT=param:<name>=<value>` sets a value as typing it would; `ranges` checks them.
+    /// As if the pointer entered this parameter's row (`PLOCEUS_ACT=focus:<NAME>`).
+    /// `PLOCEUS_ACT=param:<name>=<value>` sets a value as typing it would; `ranges` checks them.
     pub fn act(&mut self, arg: &str) {
         match arg.split_once('=') {
             Some((n, v)) => self.acted.push((n.to_string(), num(v))),
@@ -765,8 +765,8 @@ impl ParamsState {
 // A tween not drawn on the previous pass snaps, as a freshly mounted element
 // does not transition. Repaints are requested only while one is running.
 //
-// Testing aids: `PANDA_ANIM_SLOW=10` stretches every duration; with
-// `PANDA_ANIM_FREEZE=0.5` every tween started after pass `PANDA_ANIM_FREEZE_AFTER`
+// Testing aids: `PLOCEUS_ANIM_SLOW=10` stretches every duration; with
+// `PLOCEUS_ANIM_FREEZE=0.5` every tween started after pass `PLOCEUS_ANIM_FREEZE_AFTER`
 // (default 0) holds at that fraction of its run, for mid-animation screenshots.
 
 /// Timing functions used by the old CSS and Svelte.
@@ -851,12 +851,12 @@ fn env_f32(key: &str) -> Option<f32> {
 
 pub(crate) fn slow() -> f32 {
     static S: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
-    *S.get_or_init(|| env_f32("PANDA_ANIM_SLOW").unwrap_or(1.0).max(0.01))
+    *S.get_or_init(|| env_f32("PLOCEUS_ANIM_SLOW").unwrap_or(1.0).max(0.01))
 }
 
 fn freeze() -> Option<(f32, u64)> {
     static F: std::sync::OnceLock<Option<(f32, u64)>> = std::sync::OnceLock::new();
-    *F.get_or_init(|| env_f32("PANDA_ANIM_FREEZE").map(|f| (f.clamp(0.0, 1.0), env_f32("PANDA_ANIM_FREEZE_AFTER").unwrap_or(0.0) as u64)))
+    *F.get_or_init(|| env_f32("PLOCEUS_ANIM_FREEZE").map(|f| (f.clamp(0.0, 1.0), env_f32("PLOCEUS_ANIM_FREEZE_AFTER").unwrap_or(0.0) as u64)))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1116,7 +1116,7 @@ fn body(app: &mut App, ui: &mut Ui, st: &mut ParamsState, c: &Ctx, panel: Rect, 
         bp.multiply_opacity(slide_opacity(lk));
         bp.rect_filled(br, cr(10.0), c.control_bg);
         icons::paint(&bp, icons::LOCK, pos2(br.left() + 10.0 + 6.0, br.center().y), 12.0, t.muted);
-        let why = if app.current().is_some_and(|p| p.working) { "Editing resumes when Panda finishes." } else { "The file changed on disk: save or revert in Code." };
+        let why = if app.current().is_some_and(|p| p.working) { "Editing resumes when Ploceus finishes." } else { "The file changed on disk: save or revert in Code." };
         put(&bp, pos2(br.left() + 10.0 + 12.0 + 6.0, br.center().y), Align2::LEFT_CENTER, galley(ui, why, sans(11.5, 400), t.muted));
         y += (h + 6.0) * lk;
     }
@@ -1338,7 +1338,7 @@ fn list_contents(app: &mut App, ui: &mut Ui, st: &mut ParamsState, c: &Ctx, list
         let x = left + 12.0;
         y += 18.0;
         let msg = if app.current().is_some_and(|p| p.file.is_none()) {
-            "This design has no .panda file yet."
+            "This design has no .weave file yet."
         } else {
             "This design has no param lines. A line such as  param width = 40 in 20..80  in its source shows here, to adjust."
         };

@@ -1,0 +1,316 @@
+//! The printer a design is made on: `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256,
+//! 256, 256), material: PETG }`. Every check that depends on the machine reads it: the thinnest
+//! wall that prints (W0530, two lines of the nozzle), the thinnest stroke of lettering (W0600),
+//! lettering lower than one layer (W0602), what fits on the bed (`fits_bed`, W0620) and the
+//! material of parts that name none. Without the block the defaults below are used, and the
+//! digest says they were assumed.
+
+use crate::value::Value;
+use crate::{Ev, Fail};
+use ploceus_lang::ast::{Expr, File, Ident, Item};
+use ploceus_lang::diag::{Diag, Span, suggest};
+use ploceus_lang::units::{Dim, trim};
+use std::cell::RefCell;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Printer {
+    /// Nozzle diameter, mm.
+    pub nozzle: f64,
+    /// Layer height, mm.
+    pub layer: f64,
+    /// Build volume x, y, z, mm.
+    pub bed: [f64; 3],
+    /// The material of parts that name none, as written (`PETG`).
+    pub material: String,
+    /// Whether the design has a `printer` block (otherwise every value is a default).
+    pub written: bool,
+    /// The values the block gave (the rest are defaults).
+    pub given: Vec<&'static str>,
+    /// Where the block is.
+    pub span: Option<Span>,
+    /// The side each part of this file lies on, on the bed (`part car print: -y`); parts not
+    /// listed lie as modelled (`-z`).
+    pub sides: Vec<(String, String)>,
+    /// The gap parts printed together need so they do not fuse (print in place, coils of a
+    /// spring, a pin in its bore), mm.
+    pub clearance: f64,
+    /// For the print-mass estimate: infill as a fraction, walls (lines round the sides) and
+    /// the filament's diameter, mm.
+    pub infill: f64,
+    pub walls: f64,
+    pub filament: f64,
+}
+
+impl Default for Printer {
+    fn default() -> Printer {
+        Printer { nozzle: 0.4, layer: 0.2, bed: [220.0, 220.0, 250.0], material: "PLA".into(), written: false, given: Vec::new(), span: None, sides: Vec::new(), clearance: 0.3, infill: 0.15, walls: 2.0, filament: 1.75 }
+    }
+}
+
+impl Printer {
+    /// The thinnest wall that prints as a wall: two lines of the nozzle.
+    pub fn min_wall(&self) -> f64 {
+        2.0 * self.nozzle
+    }
+    /// The nozzle's line count for a sturdy thin wall (the fix lines suggest it).
+    pub fn sturdy_wall(&self) -> f64 {
+        3.0 * self.nozzle
+    }
+    /// The bed as the digest prints it.
+    /// The side `part` lies on, on the bed (`-z` unless its `print:` says otherwise).
+    pub fn side_of(&self, part: &str) -> &str {
+        self.sides.iter().find(|(p, _)| p == part).map_or("-z", |(_, s)| s.as_str())
+    }
+    pub fn bed_text(&self) -> String {
+        format!("{} x {} x {} mm", trim(self.bed[0]), trim(self.bed[1]), trim(self.bed[2]))
+    }
+    /// One line for the digest: the values, and which were assumed.
+    pub fn summary(&self) -> String {
+        let vals = format!("nozzle {} mm, layer {} mm, bed {}, material {}", trim(self.nozzle), trim(self.layer), self.bed_text(), self.material);
+        if !self.written {
+            return format!("printer: none given, so assumed {vals}; walls under {} mm are flagged. Write `printer {{ nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }}` for yours", trim(self.min_wall()));
+        }
+        let assumed: Vec<&str> = ["nozzle", "layer", "bed", "material"].into_iter().filter(|k| !self.given.contains(k)).collect();
+        let vals = if self.given.contains(&"clearance") { format!("{vals}, clearance {} mm between parts printed together", trim(self.clearance)) } else { vals };
+        if assumed.is_empty() {
+            format!("printer: {vals}; walls under {} mm are flagged", trim(self.min_wall()))
+        } else {
+            format!("printer: {vals} ({} assumed); walls under {} mm are flagged", assumed.join(", "), trim(self.min_wall()))
+        }
+    }
+}
+
+thread_local! {
+    static CURRENT: RefCell<Printer> = RefCell::new(Printer::default());
+}
+
+/// The printer of the design being built on this thread.
+pub(crate) fn current() -> Printer {
+    CURRENT.with(|c| c.borrow().clone())
+}
+
+/// Make `p` the printer of builds on this thread; returns the one it replaces.
+pub(crate) fn set(p: Printer) -> Printer {
+    CURRENT.with(|c| std::mem::replace(&mut *c.borrow_mut(), p))
+}
+
+const KEYS: &[&str] = &["nozzle", "layer", "bed", "material", "clearance", "infill", "walls", "filament"];
+
+/// Read the design's `printer` block (the first; a second is an error). Values that do not
+/// make sense are reported and left at their defaults.
+pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
+    let mut p = Printer::default();
+    p.sides = file
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Part(q) => q.modifiers.iter().find(|(k, _)| k.name == "print").and_then(|(_, v)| v.as_ref()).map(|v| (q.name.name.clone(), v.name.clone())),
+            _ => None,
+        })
+        .collect();
+    let mut diags = Vec::new();
+    let blocks: Vec<(&Ident, &Vec<(Ident, Expr)>, Span)> = file
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Settings { kind, fields, span, .. } if kind.name == "printer" => Some((kind, fields, *span)),
+            _ => None,
+        })
+        .collect();
+    for (kind, _, _) in blocks.iter().skip(1) {
+        diags.push(Diag::error("E0621", "a design has one `printer` block", kind.span).fix("merge the two blocks into one"));
+    }
+    let Some((_, fields, span)) = blocks.first() else { return (p, diags) };
+    p.written = true;
+    p.span = Some(*span);
+    for (key, e) in fields.iter() {
+        let Some(&k) = KEYS.iter().find(|k| **k == key.name) else {
+            let d = Diag::error("E0620", format!("a printer has no `{}`", key.name), key.span);
+            diags.push(match suggest(&key.name, KEYS.iter().copied()) {
+                Some(s) => d.fix(format!("did you mean `{s}:`?")),
+                None => d.fix("a printer takes nozzle, layer, bed and material (and infill, walls and filament for the mass estimate): `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`"),
+            });
+            continue;
+        };
+        let v = match ev.eval(e, None, true) {
+            Ok(v) => v,
+            Err(Fail::D(d)) => {
+                diags.push(d);
+                continue;
+            }
+            Err(Fail::Cascade(_)) => continue,
+        };
+        let length = |v: &Value| match v {
+            Value::Num(x, None) => Some(*x),
+            Value::Num(x, Some(d)) if *d == Dim::LENGTH => Some(*x),
+            _ => None,
+        };
+        match k {
+            "nozzle" | "layer" => {
+                let Some(x) = length(&v) else {
+                    diags.push(Diag::error("E0620", format!("`{k}` is a length, got {}", v.describe()), e.span).fix(format!("e.g. `{k}: {}`", if k == "nozzle" { "0.4 mm" } else { "0.2 mm" })));
+                    continue;
+                };
+                let (lo, hi) = if k == "nozzle" { (0.1, 2.0) } else { (0.02, 1.5) };
+                if !(lo..=hi).contains(&x) {
+                    diags.push(Diag::error("E0620", format!("a {k} of {} mm is not one a printer has", trim(x)), e.span).fix(format!("give it in mm, between {lo} and {hi} (`{k}: {}`)", if k == "nozzle" { "0.4 mm" } else { "0.2 mm" })));
+                    continue;
+                }
+                if k == "nozzle" { p.nozzle = x } else { p.layer = x }
+                p.given.push(k);
+            }
+            "clearance" => {
+                match length(&v) {
+                    Some(x) if (0.05..=1.0).contains(&x) => {
+                        p.clearance = x;
+                        p.given.push("clearance");
+                    }
+                    _ => diags.push(Diag::error("E0620", format!("`clearance` is the gap parts printed together need, 0.05 to 1 mm, got {}", v.describe()), e.span).fix("e.g. `clearance: 0.3 mm`")),
+                }
+            }
+            "infill" | "walls" | "filament" => {
+                let x = match (&v, k) {
+                    (Value::Num(x, None), _) => Some(*x),
+                    (Value::Num(x, Some(d)), "filament") if *d == Dim::LENGTH => Some(*x),
+                    (Value::Num(x, Some(d)), "infill" | "walls") if d.is_none() => Some(*x),
+                    _ => None,
+                };
+                let (ok, example) = match k {
+                    // Infill in percent (`infill: 15`); a fraction under 1 is read as one.
+                    "infill" => (x.is_some_and(|x| (0.0..=100.0).contains(&x)), "`infill: 15` (percent of the inside filled)"),
+                    "walls" => (x.is_some_and(|x| (1.0..=20.0).contains(&x) && x.fract() == 0.0), "`walls: 2` (lines round the sides, a whole number)"),
+                    _ => (x.is_some_and(|x| x == 1.75 || x == 2.85 || x == 3.0), "`filament: 1.75 mm` (or 2.85 mm)"),
+                };
+                match x.filter(|_| ok) {
+                    Some(x) => {
+                        match k {
+                            "infill" => p.infill = if x > 1.0 { x / 100.0 } else { x },
+                            "walls" => p.walls = x,
+                            _ => p.filament = x,
+                        }
+                        p.given.push(k);
+                    }
+                    None => diags.push(Diag::error("E0620", format!("`{k}` cannot be {}", v.describe()), e.span).fix(format!("e.g. {example}"))),
+                }
+            }
+            "bed" => {
+                let dims: Option<Vec<f64>> = match &v {
+                    Value::Size(s) if s.len() == 2 || s.len() == 3 => Some(s.clone()),
+                    Value::List(xs) if xs.len() == 2 || xs.len() == 3 => xs.iter().map(length).collect(),
+                    _ => None,
+                };
+                match dims {
+                    Some(d) if d.iter().all(|x| *x > 0.0) => {
+                        p.bed = [d[0], d[1], d.get(2).copied().unwrap_or(f64::INFINITY)];
+                        p.given.push("bed");
+                    }
+                    _ => diags.push(Diag::error("E0620", format!("`bed` is the build volume, got {}", v.describe()), e.span).fix("`bed: size(256, 256, 256)` (x, y and the height, mm)")),
+                }
+            }
+            _ => {
+                let name = match &v {
+                    Value::Words(w) => w.join(" "),
+                    Value::Str(s) => s.clone(),
+                    other => {
+                        diags.push(Diag::error("E0620", format!("`material` is a material name, got {}", other.describe()), e.span).fix("e.g. `material: PETG`"));
+                        continue;
+                    }
+                };
+                if crate::material::lookup(&name).is_none() {
+                    let names: Vec<&str> = crate::material::MATERIALS.iter().map(|m| m.name).collect();
+                    let d = Diag::error("E0620", format!("`{name}` is not a material Ploceus knows"), e.span);
+                    diags.push(match suggest(&name, names.iter().copied()) {
+                        Some(s) => d.fix(format!("did you mean `{s}`?")),
+                        None => d.fix("one of PLA, PETG, ABS, ASA, TPU, PA12, PA6, PC, PP, HIPS"),
+                    });
+                    continue;
+                }
+                p.material = name;
+                p.given.push("material");
+            }
+        }
+    }
+    // A layer as thick as the line is wide does not stick to the one below.
+    if p.layer > 0.8 * p.nozzle + 1e-9 {
+        let at = fields.iter().find(|(k, _)| k.name == "layer").map_or(*span, |(_, e)| e.span);
+        diags.push(
+            Diag::warning("W0621", format!("a {} mm layer is more than 80% of the {} mm nozzle: layers that thick do not bond", trim(p.layer), trim(p.nozzle)), at)
+                .fix(format!("use a layer of {} mm or less, or a larger nozzle", trim((0.8 * p.nozzle * 100.0).floor() / 100.0))),
+        );
+    }
+    (p, diags)
+}
+
+/// W0620: a made part larger than the bed, in any upright orientation it could be printed in
+/// as modelled (turned about z by a quarter turn included). W0630 when the bed is the one
+/// Ploceus assumed (no `bed:` given): the same test, saying the bed is a guess and how to give
+/// the real one.
+pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
+    let assumed = !p.given.contains(&"bed");
+    let mut out = Vec::new();
+    for pm in ev.parts.iter().filter(|x| !x.reference && !x.fixed) {
+        let Some((lo, hi)) = pm.body.as_ref().and_then(|b| b.bounds()) else { continue };
+        let d = hi - lo;
+        let part = file.items.iter().find_map(|i| if let Item::Part(q) = i && q.name.name == pm.name { Some(q) } else { None });
+        let side = crate::printing::side_for(pm, &[], None).0;
+        let pose = print_pose([d.x, d.y, d.z], &side);
+        if fits(&pose, &p.bed) {
+            continue;
+        }
+        let span = part.map(|q| q.name.span).unwrap_or_default();
+        let how = if side == "-z" { String::new() } else { format!(" (printed with its {side} side down: {} x {} x {} mm on the bed)", trim(pose[0]), trim(pose[1]), trim(pose[2])) };
+        // Laid on another side, it may fit: say which, and only if it does.
+        let other = ["-z", "-y", "-x"].into_iter().find(|s| s.trim_start_matches('-') != side.trim_start_matches(['+', '-']) && fits(&print_pose([d.x, d.y, d.z], s), &p.bed));
+        let fix = match other {
+            Some("-z") => format!("print it as modelled (remove `print: {side}`), where it fits, or make it smaller"),
+            Some(s) => {
+                let q = print_pose([d.x, d.y, d.z], s);
+                format!("print it on its side with `part {} print: {s} {{` ({} x {} x {} mm on the bed, which fits), or make it smaller", pm.name, trim(q[0]), trim(q[1]), trim(q[2]))
+            }
+            None => "make it smaller, or split it into parts that join (`ploceus split`, a joint, screws): it does not fit lying on any side".to_string(),
+        };
+        if assumed {
+            // The smallest common bed it fits on as it prints: the agent writes its own.
+            let need = |k: usize| [180.0, 220.0, 256.0, 300.0, 350.0, 400.0, 500.0, 1000.0].into_iter().find(|b| *b >= pose[k] - 1e-6).unwrap_or(pose[k].ceil());
+            // Never smaller than the bed assumed: only the sizes it does not fit grow.
+            let (bx, by) = (need(0).max(need(1)).max(p.bed[0]).max(p.bed[1]), need(2).max(p.bed[2]));
+            let bed = format!("printer {{ bed: size({}, {}, {}) }}", trim(bx), trim(bx), trim(by));
+            out.push(
+                Diag::warning(
+                    "W0630",
+                    format!("`{}` is {} x {} x {} mm{how} and does not fit the {} bed Ploceus assumed ({}), even turned a quarter turn", pm.name, trim(d.x), trim(d.y), trim(d.z), p.bed_text(), if p.written { "the printer gives no `bed:`" } else { "no printer given" }),
+                    span,
+                )
+                .path(pm.name.clone())
+                .fix(if p.written {
+                    format!("if your printer's bed is larger, give it in the design's one `printer` block, keeping its other fields: `{bed}` (a bed it fits on as it prints); otherwise {fix}")
+                } else {
+                    format!("if your printer's bed is larger, write it: `{bed}` (a bed it fits on as it prints); otherwise {fix}")
+                }),
+            );
+            continue;
+        }
+        out.push(
+            Diag::warning("W0620", format!("`{}` is {} x {} x {} mm{how} and does not fit the {} bed, even turned a quarter turn", pm.name, trim(d.x), trim(d.y), trim(d.z), p.bed_text()), span)
+                .path(pm.name.clone())
+                .fix(fix),
+        );
+    }
+    out
+}
+
+/// Whether a box of size `d` fits the bed as it stands or turned a quarter turn about z.
+pub(crate) fn fits(d: &[f64; 3], bed: &[f64; 3]) -> bool {
+    let tol = 1e-6;
+    d[2] <= bed[2] + tol && ((d[0] <= bed[0] + tol && d[1] <= bed[1] + tol) || (d[1] <= bed[0] + tol && d[0] <= bed[1] + tol))
+}
+
+/// A part's size as it lies on the bed with its `side` down (`-z` as modelled, `-y`, `+x` …):
+/// the axis it stands on becomes the height.
+pub(crate) fn print_pose(d: [f64; 3], side: &str) -> [f64; 3] {
+    match side.trim_start_matches(['+', '-']) {
+        "x" => [d[1], d[2], d[0]],
+        "y" => [d[0], d[2], d[1]],
+        _ => d,
+    }
+}

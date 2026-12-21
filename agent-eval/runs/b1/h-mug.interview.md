@@ -23,4 +23,4 @@ No, none of them showed up in the render or the digest. The section view confirm
 - Nothing reports the volume of a hollow's contents or the open gap in a handle. I measured the 26 mm finger gap by hand from the circle geometry.
 
 **4. Single most useful change**
-Add a measurement tool or digest line, such as `panda measure` or a cavity-capacity line (in ml) for open pockets. A distance query between surfaces, for example "gap from mug.side to handle inner edge", would also help. Both would have replaced my guesses with numbers.
+Add a measurement tool or digest line, such as `ploceus measure` or a cavity-capacity line (in ml) for open pockets. A distance query between surfaces, for example "gap from mug.side to handle inner edge", would also help. Both would have replaced my guesses with numbers.

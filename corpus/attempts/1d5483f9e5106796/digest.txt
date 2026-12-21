@@ -25,13 +25,13 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] mug.arml_r: a fillet of 3 mm does not fit on the edge between arm_up.side(-z) and arm_up.side(+y): `grip_r` already cut into arm_up.side(-z) at this corner, leaving it only 0.02 mm wide there
-  --> design.panda:38:3
+  --> design.weave:38:3
    |  arml_r = fillet arm_lo.edges(along: x) 3
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `grip_r` and this fillet meet at the corner, and made one after the other the second has no room: fillet both sets of edges in one fillet, at one size, in place of both lines: `grip_r = fillet [grip.edges(along: +z), arm_lo.edges(along: +x)] 3` (tried: as written it does not build here, so adapt it) (smaller sizes tried (2.25, 1.5, 0.9) do not build either)
    = kernel: fillet, blend-size (face-too-narrow): arm_up.side(-z) (plane), arm_up.side(+y) (plane), edge 35 (line); size 3; width 0.0235; largest 0.0235
 warning[W0546] mug.cavity: `mug.cavity` (78 x 78 x 90 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:33:3
+  --> design.weave:33:3
    |  cavity = cut pocket(inset: wall, depth: depth, r: 6) on body.top
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(mug.cavity) >= 78` (tried: it builds), `check depth(mug.cavity) >= 77.9` (tried: it builds), `check volume(mug.cavity) >= 430 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

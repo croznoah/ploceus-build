@@ -26,7 +26,7 @@ A reviewer found these problems:
 
 **3. Confusing or missing**
 
-- The W0582 fix text reads "use a longer screw, a deeper boss, or a heat-set insert". The first two don't work in a thin lid. It gave me no example of what the insert option would look like in Panda, so I dismissed it.
+- The W0582 fix text reads "use a longer screw, a deeper boss, or a heat-set insert". The first two don't work in a thin lid. It gave me no example of what the insert option would look like in Ploceus, so I dismissed it.
 - The skill listing and prompt mention nuts (`hex(M3 nut)`) and hardware. Nothing ties "thin plate plus fan" to a pattern like nut traps.
 - `min_wall(lid) >= 1.6` was the check that forced the hole depth down. It had nothing to do with whether the fan was held, but I treated it as a hard limit.
 - W0570 is a false alarm for a part that is clamped to another part. I could not fix it, and the docs gave no way to say that two touching parts move together.

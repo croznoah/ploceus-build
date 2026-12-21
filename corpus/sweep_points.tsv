@@ -1,4 +1,4 @@
-# Sweep points per design (`panda sweep-all --record-points`): `design	params	outcome` for every point built. Each point recorded valid must stay so.
+# Sweep points per design (`ploceus sweep-all --record-points`): `design	params	outcome` for every point built. Each point recorded valid must stay so.
 examples/designs/arc	width=20	valid
 examples/designs/arc	width=24	valid
 examples/designs/arc	width=37	valid

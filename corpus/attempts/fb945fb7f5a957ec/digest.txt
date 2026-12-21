@@ -27,17 +27,17 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0519] box.notch_r: no wall behind this point: going into the face at (19, 0, 13.6) meets no material, so the point is off the face
-  --> design.panda:18:81
+  --> design.weave:18:81
    |  notch_r = cut cylinder(d: 14, h: wall) on body.side(+x) at {z: depth + floor} through wall
    |                                                                                ^^^^^^^
    = fix: move the point onto the face (the part spans x -19..19, y -15..15, z 0..13.6); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
 error[E0519] box.notch_l: no wall behind this point: going into the face at (-19, 0, 13.6) meets no material, so the point is off the face
-  --> design.panda:19:81
+  --> design.weave:19:81
    |  notch_l = cut cylinder(d: 14, h: wall) on body.side(-x) at {z: depth + floor} through wall
    |                                                                                ^^^^^^^
    = fix: move the point onto the face (the part spans x -19..19, y -15..15, z 0..13.6); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
 warning[W0520] parts `box` and `lid` overlap: 1811.639 mm³ of both, within x -19..19, y -15..15, z 0..1.6
-  --> design.panda:22:6
+  --> design.weave:22:6
    |  part lid material PLA {
    |       ^^^
    = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)

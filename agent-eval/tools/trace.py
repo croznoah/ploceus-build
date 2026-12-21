@@ -27,7 +27,7 @@ def main():
                 elif k == "tool_use":
                     turn += 1
                     i = c["input"]
-                    name = c["name"].replace("mcp__panda__", "")
+                    name = c["name"].replace("mcp__ploceus__", "")
                     if name in ("Write", "Edit"):
                         body = i.get("content") or i.get("new_string", "")
                         arg = f"{i.get('file_path', '').split('/')[-1]} ({len(body.splitlines())} lines)"

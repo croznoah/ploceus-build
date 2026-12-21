@@ -29,12 +29,12 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0519] case.usb_a: no wall behind this point: going into the face at (45.5, 1, 15) meets no material, so the point is off the face
-  --> design.panda:22:96
+  --> design.weave:22:96
    |  usb_a  = cut box(14.5, 18, h: 2) on body.side(+x) at [{y: 1, z: bz + 9}, {y: 19, z: bz + 9}] through wall
    |                                                                                               ^^^^^^^
    = fix: move the point onto the face (the part spans x -45.5..45.5, y -31..31, z 0..14); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
 warning[W0543] case.pilots: `pilots` (4 of 4) runs from the underside `case` stands on up to a reference part, and at the floor it is walled in all round: the table shuts it, so a cable through it is crushed under the part
-  --> design.panda:20:3
+  --> design.weave:20:3
    |  pilots = cut hole(M2.5 tap, depth: stand + 2) on posts.top
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: run a groove from it out to an edge of the underside (as wide as the cable, as deep as it is thick), stand the part on feet, or bring it out through a side wall instead

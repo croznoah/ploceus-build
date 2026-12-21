@@ -23,12 +23,12 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0320] box.cavity: `pocket` needs `inset`
-  --> design.panda:13:16
+  --> design.weave:13:16
    |  cavity = cut pocket(size(cav_w, cav_d), depth: cav_h) on body.top
    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: add `inset: <length>`
 warning[W0520] parts `box` and `lid` overlap: 1581.12 mm³ of both, within x -16.2..16.2, y -12.2..12.2, z 11..13
-  --> design.panda:16:6
+  --> design.weave:16:6
    |  part lid material PETG {
    |       ^^^
    = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)

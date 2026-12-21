@@ -34,12 +34,12 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0519] case.usb_o: no wall behind this point: going into the face at (45.5, 1, 16.6) meets no material, so the point is off the face
-  --> design.panda:26:73
+  --> design.weave:26:73
    |  usb_o = cut box(14, 16.5, h: 4) on body.side(+x) at {y: 1, z: pt + 8} through wall
    |                                                                        ^^^^^^^
    = fix: move the point onto the face (the part spans x -45.5..45.5, y -31..31, z 0..16); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
 error[E0519] case.usb2_o: no wall behind this point: going into the face at (45.5, 19, 16.6) meets no material, so the point is off the face
-  --> design.panda:27:75
+  --> design.weave:27:75
    |  usb2_o = cut box(14, 16.5, h: 4) on body.side(+x) at {y: 19, z: pt + 8} through wall
    |                                                                          ^^^^^^^
    = fix: move the point onto the face (the part spans x -45.5..45.5, y -31..31, z 0..16); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it

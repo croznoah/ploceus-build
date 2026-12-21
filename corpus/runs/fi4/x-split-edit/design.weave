@@ -1,0 +1,21 @@
+// A two-part box for a 65 x 45 mm sensor board, using only features built today.
+// Must:
+// - hold a 65 x 45 x 1.6 mm board on 4 posts (M2 screws, holes 3 mm in from its edges)
+// - 3 mm clear around the board inside the walls; lid-screw bosses in the cavity corners must not hit the board
+// - lid screws down with 4 x M2 into the bosses; window in lid over the sensor
+// - vent slots in the lid, open into the cavity, narrow (2 mm) so fingers and screws stay out, clear of screws and window
+// - cable slot in the -x wall above the board
+// - screws to a wall, back flat against it: 2 tabs at the ends with 4 mm countersunk screws (M4 / No. 8 wood
+//   screw + plug), heads flush, a straight driver path from the front clear of the lid; >= 2 mm round each hole
+// - walls and floor >= 1.6 mm; prints as one solid per part
+
+design sensor_box "Box for a 65 x 45 mm sensor board"
+use "params.weave"
+
+include "parts/box.weave"
+include "parts/lid.weave"
+include "parts/board.weave"
+include "parts/room_wall.weave"
+
+check single_solid(box, lid)
+check fits_bed(box, lid, bed: size(220, 220, 250))

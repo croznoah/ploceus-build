@@ -1,0 +1,6 @@
+design cards "cards (from desk_organizer)"
+use "../params.weave"
+
+part cards reference dropped {
+  stack = box(89, 8, h: 51) at {x: col_b, y: row_f + 1, z: 23} tilt 12 toward +y
+}

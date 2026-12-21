@@ -15,11 +15,11 @@
    "Skill": 1,
    "Read": 1,
    "Write": 5,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 3
   },
   "skills": [
-   "panda-files"
+   "ploceus-files"
   ],
   "builds": 3,
   "build_errors": [
@@ -31,7 +31,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I made both changes, and it builds with 0 errors. One warning remains: the new cable hole is partly blocked by the left mounting tab.\n\n- **Lid:** `lid_t` in `parts/lid.panda` goes from 3 to 3.5 mm. The lid now spans z 18 to 21.5.\n- **Cable hole:** `cable_round` in `parts/box.panda` is a 12 mm round hole through the -x wall, centred at z 6.8. That is the middle of the board, which sits at z 6 to 7.6. It uses the box's own params, so it follows the board height if those change.\n\n- **Blocked hole:** The hole runs from z 0.8 to 12.8. Its lower part opens straight onto the mounting tab, which fills z 0 to 4 outside the wall. A cable can only leave through the upper part, roughly z 4 to 12.8.\n- **Thin bottom edge:** The hole's bottom edge is only 0.8 mm above the box's underside.\n- **Fix options:** Moving the hole up to about z 10 would clear both problems. Alternatively, a smaller hole or a shorter left tab would also clear the tab. I didn't change either without your say-so.\n- **Chamfer dropped:** I removed the old 0.5 mm chamfer on the 10 x 5 slot (`cable_e`). It overlaps the new hole, and the build can't chamfer that corner (E0904). The slot stays and is now mostly inside the round hole.",
+  "reply": "I made both changes, and it builds with 0 errors. One warning remains: the new cable hole is partly blocked by the left mounting tab.\n\n- **Lid:** `lid_t` in `parts/lid.weave` goes from 3 to 3.5 mm. The lid now spans z 18 to 21.5.\n- **Cable hole:** `cable_round` in `parts/box.weave` is a 12 mm round hole through the -x wall, centred at z 6.8. That is the middle of the board, which sits at z 6 to 7.6. It uses the box's own params, so it follows the board height if those change.\n\n- **Blocked hole:** The hole runs from z 0.8 to 12.8. Its lower part opens straight onto the mounting tab, which fills z 0 to 4 outside the wall. A cable can only leave through the upper part, roughly z 4 to 12.8.\n- **Thin bottom edge:** The hole's bottom edge is only 0.8 mm above the box's underside.\n- **Fix options:** Moving the hole up to about z 10 would clear both problems. Alternatively, a smaller hole or a shorter left tab would also clear the tab. I didn't change either without your say-so.\n- **Chamfer dropped:** I removed the old 0.5 mm chamfer on the 10 x 5 slot (`cable_e`). It overlaps the new hole, and the build can't chamfer that corner (E0904). The slot stays and is now mostly inside the round hole.",
   "grade": {
    "file": true,
    "notes": [

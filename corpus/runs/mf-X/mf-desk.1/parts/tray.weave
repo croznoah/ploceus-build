@@ -1,0 +1,27 @@
+design tray "tray (from desk_organizer)"
+use "../params.weave"
+
+// Requirements
+// - base tray ~200 x 100 mm with a grid of identical square sockets (4 x 2 at `pitch`, now 60 mm; tray grows to 4 x 2 pitches)
+// - one plug shape shared by all modules: 24 x 24 mm rounded square, 7 mm long, 0.3 mm clearance a side
+//   in the socket, chamfered tip + chamfered socket mouth as lead-in; square so it seats in 4 turns
+// - modules sit on the tray top (plug shoulder carries the load), lift straight off by hand
+// - pen cup: holds pens/pencils (d 8-11 x 150) upright, wide enough to grab them (>= 40 mm inside)
+// - card holder: a stack of business cards (89 x 51 mm, ~20 mm thick) leaning back ~15 deg, top half visible to pinch
+// - phone stand: 75 x 9 x 150 phone leans back ~20 deg on a ledge, screen face unobstructed, lip keeps it from sliding
+// - clip tray: small open dish for paper clips (~33 mm long), shallow enough to pinch clips out (>= 45 mm across, ~18 mm deep)
+// - whole organizer must not tip with a phone in it; walls >= 1.6 mm; every part one solid
+// Form: a low flat slab with soft edges as the common ground; each module is a vertical extrusion of its own
+//   side profile (cylinder, sloped block, wedge) so the set reads as one family standing on the grid.
+
+param clear    = 0.3 in 0.15..0.5
+let sock_s = plug_s + 2*clear
+let sockets = grid(4, 2, pitch, pitch)
+
+part tray material PLA {
+  slab   = rounded_box(4*pitch, 2*pitch, h: tray_h, r: 10)
+  socket = cut rounded_box(sock_s, sock_s, h: plug_h + 0.5, r: 3) on slab.top at sockets
+  mouth  = chamfer edges(slab.top, socket) 0.8
+  edge   = fillet edges(slab.top, slab) 3
+  foot   = fillet slab.bottom.edges 1
+}

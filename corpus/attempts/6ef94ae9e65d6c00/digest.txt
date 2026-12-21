@@ -17,7 +17,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0515] leaf.knuckles: face `notches.side(+x)[3]` no longer exists
-  --> design.panda:14:52
+  --> design.weave:14:52
    |  knuckles = add cylinder(d: knuckle_d, h: seg) on notches.side(+x) at {y: width/2 - knuckle_d/2, z: knuckle_d/2}
    |                                                   ^^^^^^^^^^^^^^^^
    = fix: a later feature removed it; place this feature on a face that is still there

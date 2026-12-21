@@ -1,6 +1,6 @@
-//! The kernel bridge: real `.panda` files evaluated off the UI thread.
+//! The kernel bridge: real `.weave` files evaluated off the UI thread.
 //!
-//! A [`Doc`] is one open file. Each build runs `panda_eval::evaluate_in` on a
+//! A [`Doc`] is one open file. Each build runs `ploceus_eval::evaluate_in` on a
 //! worker thread, tessellates every part, samples the exact B-rep edges and
 //! names every face the way the language does (`part.feature.role`). A finished
 //! build is registered under its project and a generation number; the project's
@@ -17,7 +17,7 @@ use glam::{Vec3, vec3};
 
 use crate::data::ModelKind;
 
-/// One B-rep face: its Panda name and what the face cards show.
+/// One B-rep face: its Ploceus name and what the face cards show.
 pub struct Face {
     pub feature: String,
     pub role: String,
@@ -152,10 +152,10 @@ pub struct Build {
     /// The other files the design reads (`use`, `include`): as shown, and where they are.
     pub files: Vec<(String, PathBuf)>,
     /// `param` values as built (the Parameters panel).
-    pub params: Vec<panda_eval::ParamReport>,
+    pub params: Vec<ploceus_eval::ParamReport>,
     /// Joints from `assembly` blocks, and what the motion check found them running into.
-    pub joints: Vec<panda_eval::motion::Joint>,
-    pub collisions: Vec<panda_eval::motion::Collision>,
+    pub joints: Vec<ploceus_eval::motion::Joint>,
+    pub collisions: Vec<ploceus_eval::motion::Collision>,
     /// The design's `hardware` lines, in its own file and the files it reads.
     pub hardware: Vec<Hardware>,
     /// The printer the build checked against (its `printer` block, or the defaults), as the
@@ -165,8 +165,8 @@ pub struct Build {
     /// them, with each load's point, direction and size for the 3D view.
     pub loads: Vec<LoadCase>,
     /// The evaluated model, kept only when the design has closed loops (`coupler hinge … on
-    /// rocker`), so the motion card can solve them (`panda_eval::loops::pose`).
-    pub loops: Option<std::sync::Arc<panda_eval::Model>>,
+    /// rocker`), so the motion card can solve them (`ploceus_eval::loops::pose`).
+    pub loops: Option<std::sync::Arc<ploceus_eval::Model>>,
 }
 
 /// One load case: its digest head line (`case main: 1 load, 1 support; …`), its lines, and
@@ -217,7 +217,7 @@ impl Build {
     }
 }
 
-fn v(p: panda_geom::Vec3) -> Vec3 {
+fn v(p: ploceus_geom::Vec3) -> Vec3 {
     vec3(p.x as f32, p.y as f32, p.z as f32)
 }
 
@@ -236,10 +236,10 @@ pub fn intern(s: &str) -> &'static str {
 /// Evaluate `src` (the file at `path`) and prepare everything the views need.
 pub fn build(src: &str, path: &Path) -> Build {
     let t0 = Instant::now();
-    let model = panda_eval::evaluate_in(src, path.parent());
+    let model = ploceus_eval::evaluate_in(src, path.parent());
     let eval_ms = t0.elapsed().as_secs_f64() * 1000.0;
-    let file = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| "design.panda".into());
-    let digest = panda_eval::digest(&model, src, &file);
+    let file = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| "design.weave".into());
+    let digest = ploceus_eval::digest(&model, src, &file);
     // The viewer fits the whole design, so a part's display quality follows the design's
     // size on screen: a small part in a big assembly is small on screen too.
     let scene = model.parts.iter().filter_map(|pm| pm.body.as_ref()?.bounds()).reduce(|(a, b), (c, d)| (a.min(c), b.max(d))).map_or(100.0, |(lo, hi)| (hi - lo).length());
@@ -258,7 +258,7 @@ pub fn build(src: &str, path: &Path) -> Build {
             let line = before.matches('\n').count() + 1;
             let col = before.rsplit('\n').next().map(|l| l.chars().count()).unwrap_or(0) + 1;
             Diag {
-                error: d.severity == panda_lang::Severity::Error,
+                error: d.severity == ploceus_lang::Severity::Error,
                 code: d.code.to_string(),
                 path: d.path.clone(),
                 message: d.message.clone(),
@@ -298,8 +298,8 @@ pub fn build(src: &str, path: &Path) -> Build {
 }
 
 /// The design's load cases: the digest's `loads` block split by case, with the arrows.
-fn load_cases(model: &panda_eval::Model) -> Vec<LoadCase> {
-    let text = panda_eval::loads::digest_lines(model);
+fn load_cases(model: &ploceus_eval::Model) -> Vec<LoadCase> {
+    let text = ploceus_eval::loads::digest_lines(model);
     let mut heads: Vec<(String, Vec<String>)> = vec![];
     for l in text.lines() {
         if let Some(h) = l.strip_prefix("  case ") {
@@ -319,12 +319,12 @@ fn load_cases(model: &panda_eval::Model) -> Vec<LoadCase> {
             arrows: c
                 .loads
                 .iter()
-                .filter(|l| l.kind != panda_eval::loads::LoadKind::Torque)
+                .filter(|l| l.kind != ploceus_eval::loads::LoadKind::Torque)
                 .map(|l| {
                     let r = l.resultant();
                     let d = if r.length() > 1e-9 { r.normalized() } else { l.direction };
                     let size = match l.kind {
-                        panda_eval::loads::LoadKind::Pressure => format!("{} MPa", trim_num(l.magnitude)),
+                        ploceus_eval::loads::LoadKind::Pressure => format!("{} MPa", trim_num(l.magnitude)),
                         _ => format!("{} N", trim_num(l.magnitude)),
                     };
                     (v(l.point), v(d), size)
@@ -344,9 +344,9 @@ fn trim_num(x: f64) -> String {
 fn hardware_lines(texts: &[(Option<usize>, &str)], diags: &[Diag], notes: &[String]) -> Vec<Hardware> {
     let mut out = vec![];
     for &(file, text) in texts {
-        let (ast, _) = panda_lang::parser::parse(text);
+        let (ast, _) = ploceus_lang::parser::parse(text);
         for item in &ast.items {
-            let panda_lang::ast::Item::Hardware { words, count, clauses, note, span } = item else { continue };
+            let ploceus_lang::ast::Item::Hardware { words, count, clauses, note, span } = item else { continue };
             let (a, z) = (span.start as usize, (span.end as usize).min(text.len()));
             let at = clauses
                 .iter()
@@ -446,15 +446,15 @@ fn floor_char(s: &str, mut i: usize) -> usize {
     i
 }
 
-fn part(pm: &panda_eval::PartModel, body: &panda_kernel::Body, scene_mm: f64) -> Part {
-    use panda_kernel::{EdgeId, FaceId};
+fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64) -> Part {
+    use ploceus_kernel::{EdgeId, FaceId};
     // Display quality follows how big the design is on screen (half a pixel of chord error
     // with the whole design filling a 2400 px view), never coarser than 0.05 mm so zooming
     // in holds up. Export and the checks mesh at their own fixed tolerances.
-    let mut params = panda_kernel::display::params_for_pixel(panda_kernel::display::pixel_mm(scene_mm, 2400.0));
+    let mut params = ploceus_kernel::display::params_for_pixel(ploceus_kernel::display::pixel_mm(scene_mm, 2400.0));
     params.chord_tol = params.chord_tol.min(0.05);
     params.max_angle = params.max_angle.min(0.2);
-    let mesh = panda_kernel::tessellate(body, &params);
+    let mesh = ploceus_kernel::tessellate(body, &params);
     let pos: Vec<Vec3> = mesh.positions.iter().map(|p| v(*p)).collect();
     let n_corners = body.vertices.len();
     // Group the triangles by face, so each face is one contiguous range.
@@ -491,8 +491,8 @@ fn part(pm: &panda_eval::PartModel, body: &panda_kernel::Body, scene_mm: f64) ->
         .map(|i| {
             let fid = FaceId(i as u32);
             let face = &body.faces[i];
-            let (area, c) = panda_kernel::face_area_centroid(body, fid);
-            use panda_geom::Surface as S;
+            let (area, c) = ploceus_kernel::face_area_centroid(body, fid);
+            use ploceus_geom::Surface as S;
             let (surface, radius, plane) = match *body.surface_of(fid) {
                 S::Plane { frame } => ("plane", None, Some((v(c), v(if face.sense { frame.z } else { -frame.z })))),
                 S::Cylinder { radius, .. } => ("cylinder", Some(radius), None),
@@ -533,10 +533,10 @@ fn part(pm: &panda_eval::PartModel, body: &panda_kernel::Body, scene_mm: f64) ->
             name: f.name.clone(),
             summary: f.summary.clone(),
             status: match &f.status {
-                panda_eval::Status::Ok => String::new(),
-                panda_eval::Status::Failed => "failed".into(),
-                panda_eval::Status::Skipped(why) => format!("skipped: {why}"),
-                panda_eval::Status::Unsupported => "not built yet".into(),
+                ploceus_eval::Status::Ok => String::new(),
+                ploceus_eval::Status::Failed => "failed".into(),
+                ploceus_eval::Status::Skipped(why) => format!("skipped: {why}"),
+                ploceus_eval::Status::Unsupported => "not built yet".into(),
             },
         })
         .collect();
@@ -554,7 +554,7 @@ fn part(pm: &panda_eval::PartModel, body: &panda_kernel::Body, scene_mm: f64) ->
         edges,
         lo,
         hi,
-        volume: panda_kernel::mass_props(body).volume,
+        volume: ploceus_kernel::mass_props(body).volume,
         features,
     }
 }
@@ -603,7 +603,7 @@ pub enum Event {
     Conflict { id: u32 },
 }
 
-/// One open `.panda` file: the editor's text, the file on disk, and its builds.
+/// One open `.weave` file: the editor's text, the file on disk, and its builds.
 pub struct Doc {
     pub id: u32,
     pub path: PathBuf,
@@ -755,7 +755,7 @@ impl Doc {
         self.pending = Some((rx, now));
         self.running_cause = self.cause;
         std::thread::Builder::new()
-            .name("panda-build".into())
+            .name("ploceus-build".into())
             .spawn(move || {
                 let b = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&src, &path))).unwrap_or_else(|e| {
                     let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "panic".into());
@@ -853,20 +853,20 @@ impl Doc {
     }
 }
 
-/// The agent's picture renderer on the app's own GPU device: draws `panda_render::Frame`s
-/// (the same pipeline as `panda render` and the MCP pictures) without a second device.
+/// The agent's picture renderer on the app's own GPU device: draws `ploceus_render::Frame`s
+/// (the same pipeline as `ploceus render` and the MCP pictures) without a second device.
 #[allow(dead_code)]
-pub fn agent_renderer(rs: &egui_wgpu::RenderState) -> Result<panda_render::gpu::Gpu, String> {
-    panda_render::gpu::Gpu::from_device(rs.device.clone(), rs.queue.clone())
+pub fn agent_renderer(rs: &egui_wgpu::RenderState) -> Result<ploceus_render::gpu::Gpu, String> {
+    ploceus_render::gpu::Gpu::from_device(rs.device.clone(), rs.queue.clone())
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn a_typed_title_goes_into_the_design_line() {
-        let dir = std::env::temp_dir().join(format!("panda-title-{}", crate::agent::uuid()));
+        let dir = std::env::temp_dir().join(format!("ploceus-title-{}", crate::agent::uuid()));
         std::fs::create_dir_all(&dir).unwrap();
-        let p = dir.join("hook.panda");
+        let p = dir.join("hook.weave");
         let cases = [
             ("design hook \"Old\"\npart a { b = box(1, 1, h: 1) }\n", "design hook \"New 'one'\"\npart a { b = box(1, 1, h: 1) }\n"),
             ("design hook\npart a { b = box(1, 1, h: 1) }\n", "design hook \"New 'one'\"\npart a { b = box(1, 1, h: 1) }\n"),

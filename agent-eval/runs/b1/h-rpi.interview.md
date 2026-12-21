@@ -12,7 +12,7 @@ A reviewer found these problems:
 2. **Seeing it.** No. I built the reference board from the same remembered positions, so the "no collision" result and the renders only showed that the case matched my own model. In my final reply I said the render showed the connectors lining up with their openings. That was true but circular, and it overstated the check. Only an independent source, such as a datasheet drawing or a library part, would have exposed it. I did flag in the reply that the positions came from memory, but I should not have called the fit verified.
 
 3. **Docs and tools.**
-   - The `panda-params` skill says to give a reference part "its holes and connectors where its datasheet puts them", but nothing in the tools or docs supplies a datasheet or a standard board. That pushes the agent to guess.
+   - The `ploceus-params` skill says to give a reference part "its holes and connectors where its datasheet puts them", but nothing in the tools or docs supplies a datasheet or a standard board. That pushes the agent to guess.
    - The shapes table lists `M2.5`, but `hole(M2.5 tap, …)` failed with "expected a name after `.`, found `5`". That message gave no hint that the cause was the screw-size spelling. I fell back to `d: 2.2`, which is not the table's 2.05 tap diameter.
    - I ran the build a second time without having changed anything. That was my mistake, not a tool problem.
    - The digest's volume after each feature is cumulative, so lines for reference parts like `usb1` show growing volumes that look like errors.

@@ -2,7 +2,7 @@
 /out
 /dist
 .env
-.panda-explain/
+.ploceus-explain/
 .scratch/
-.panda-reduce-*.tmp
-.panda-reduce/
+.ploceus-reduce-*.tmp
+.ploceus-reduce/

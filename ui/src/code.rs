@@ -1,4 +1,4 @@
-//! The Code tab of a design opened from a `.panda` file: every file in the
+//! The Code tab of a design opened from a `.weave` file: every file in the
 //! design's folder in a tree on the left, the open file in an editor (edits to
 //! the design rebuild live off the UI thread; Ctrl+S saves to disk), and the
 //! build beside it: errors and warnings (click one to jump to its line), the
@@ -255,7 +255,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let edit_id = Id::NULL.with(("code-edit", id)).with(&shown_path);
     let mut scroll_to = None;
     let binary = st.other.as_ref().and_then(|o| o.binary);
-    let panda = shown_path.extension().is_some_and(|e| e == "panda");
+    let ploceus = shown_path.extension().is_some_and(|e| e == "weave");
     let shown = match &mut st.other {
         Some(o) => &mut o.text,
         None => &mut doc.text,
@@ -313,8 +313,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 ui.add_space(14.0);
                 let tt = t;
                 let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, _wrap: f32| {
-                    let job = if panda {
-                        crate::files::panda_job(buf.as_str(), &mono(12.5, 400), &tt)
+                    let job = if ploceus {
+                        crate::files::ploceus_job(buf.as_str(), &mono(12.5, 400), &tt)
                     } else {
                         egui::text::LayoutJob::simple(buf.as_str().to_string(), mono(12.5, 400), tt.text, f32::INFINITY)
                     };

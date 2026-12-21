@@ -37,17 +37,17 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0519] base.eth_o: no wall behind this point: going into the face at (45.5, 17.75, 16.9) meets no material, so the point is off the face
-  --> design.panda:55:86
+  --> design.weave:55:86
    |  eth_o   = cut box(17, 20) on body.side(+x) at {y: y0 + 45.75, z: top_z - 0.5 + 10} through wall
    |                                                                                     ^^^^^^^
    = fix: move the point onto the face (the part spans x -45.5..45.5, y -31..31, z 0..16); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
 error[E0519] base.usb_o: no wall behind this point: going into the face at (45.5, -1, 16.9) meets no material, so the point is off the face
-  --> design.panda:56:121
+  --> design.weave:56:121
    |  usb_o   = cut box(14.5, 20) on body.side(+x) at [{y: y0 + 27, z: top_z - 0.5 + 10}, {y: y0 + 9, z: top_z - 0.5 + 10}] through wall
    |                                                                                                                        ^^^^^^^
    = fix: move the point onto the face (the part spans x -45.5..45.5, y -31..31, z 0..16); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
 warning[W0520] parts `pi` and `base` overlap: 544.38 mm³ of both, within x 43.5..45, y -25.55..25.75, z 7.4..16
-  --> design.panda:43:6
+  --> design.weave:43:6
    |  part base material PETG {
    |       ^^^^
    = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)

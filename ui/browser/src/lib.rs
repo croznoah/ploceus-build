@@ -1,4 +1,4 @@
-//! panda-browser: the agent's research browser. One Chromium (CEF) page drawn
+//! ploceus-browser: the agent's research browser. One Chromium (CEF) page drawn
 //! offscreen, driven by the app over stdin/stdout (see `proto.rs`).
 //!
 //! It is a real browser on purpose. Sites that check for bots look at whether
@@ -15,8 +15,8 @@
 //! Chromium's sandbox confines those other processes (renderers above all) so a
 //! hostile page cannot reach the user's files:
 //! - Linux: Chromium's namespace sandbox, nothing extra needed.
-//! - Windows: CEF's `bootstrap.exe`, renamed `panda_browser.exe`, loads this
-//!   crate built as `panda_browser.dll` and calls [`RunWinMain`] with the
+//! - Windows: CEF's `bootstrap.exe`, renamed `ploceus_browser.exe`, loads this
+//!   crate built as `ploceus_browser.dll` and calls [`RunWinMain`] with the
 //!   sandbox it set up. Setup puts the two together (`browser_setup.rs`).
 //! - macOS: each helper process loads `libcef_sandbox.dylib` from the framework
 //!   and enters the sandbox before anything else ([`run_browser`]).
@@ -572,8 +572,8 @@ wrap_client! {
 
 // ------------------------------------------------------------------ scripts in the renderer
 
-const EVAL: &str = "panda-eval";
-const EVAL_REPLY: &str = "panda-eval-reply";
+const EVAL: &str = "ploceus-eval";
+const EVAL_REPLY: &str = "ploceus-eval-reply";
 
 wrap_render_process_handler! {
     struct Renderer;
@@ -823,7 +823,7 @@ wrap_browser_process_handler! {
 }
 
 wrap_app! {
-    struct PandaApp;
+    struct PloceusApp;
 
     impl App {
         fn on_before_command_line_processing(&self, process_type: Option<&CefString>, command_line: Option<&mut CommandLine>) {
@@ -901,7 +901,7 @@ pub fn run_browser(sandbox_info: *mut u8) -> i32 {
     let _library = {
         let loader = library_loader::LibraryLoader::new(&std::env::current_exe().unwrap(), !is_main);
         if !loader.load() {
-            eprintln!("panda-browser: could not load the Chromium framework");
+            eprintln!("ploceus-browser: could not load the Chromium framework");
             return 1;
         }
         loader
@@ -917,7 +917,7 @@ pub fn run_browser(sandbox_info: *mut u8) -> i32 {
             VIEW.set(View { w: w as u32, h: h as u32, scale });
         }
     }
-    let mut app = PandaApp::new();
+    let mut app = PloceusApp::new();
     let code = execute_process(Some(args.as_main_args()), Some(&mut app), sandbox_info);
     if !is_main {
         return code;
@@ -950,7 +950,7 @@ pub fn run_browser(sandbox_info: *mut u8) -> i32 {
         }
     });
 
-    let profile = std::env::var_os(proto::ENV_PROFILE).map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("panda-browser-profile"));
+    let profile = std::env::var_os(proto::ENV_PROFILE).map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("ploceus-browser-profile"));
     let _ = std::fs::create_dir_all(&profile);
     if let Some(lists) = std::env::var_os(proto::ENV_LISTS) {
         blocker::load_in_background(std::path::PathBuf::from(lists));
@@ -977,7 +977,7 @@ pub fn run_browser(sandbox_info: *mut u8) -> i32 {
         log("running without Chromium's sandbox");
     }
     if initialize(Some(args.as_main_args()), Some(&settings), Some(&mut app), sandbox_info) != 1 {
-        eprintln!("panda-browser: Chromium did not start");
+        eprintln!("ploceus-browser: Chromium did not start");
         return 1;
     }
     std::thread::spawn(read_commands);

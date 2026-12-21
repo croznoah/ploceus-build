@@ -15,11 +15,11 @@
   "cache_write": 31018,
   "tools": {
    "Skill": 1,
-   "mcp__panda__shell": 5,
-   "mcp__panda__build": 1
+   "mcp__ploceus__shell": 5,
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-assembly"
+   "ploceus-assembly"
   ],
   "builds": 6,
   "build_errors": [
@@ -29,7 +29,7 @@
   "probes": 0,
   "looks": 5,
   "denied": [],
-  "reply": "I've built the salt cellar in `design.panda` as two parts, a box and a sliding lid, shown closed. It builds with no errors or warnings and all five checks pass. I also drew it with the lid slid 80 mm out: the lid comes completely free of the box, and the slide check found nothing in its way.\n\n**Size:** 72 \u00d7 64 \u00d7 41 mm overall, well under your 105 mm limit in every direction.\n\n**Capacity:** the space below the lid is 66 \u00d7 54 \u00d7 32 mm, about **114 ml**, so well over 70 ml. I left it that big so a wide mouth is easy to pinch salt from.\n\n**How the lid is held and slides:**\n- The lid's two long edges (3 mm thick) run in 2 mm deep grooves cut into the side walls, just under the rim.\n- The material above each groove forms a lip over the lid edge, so the lid can't lift off. It can only slide along its length.\n- The grooves run out through one end wall, and that end wall is cut down to the groove line. That's what lets the lid slide all the way out for washing.\n- The other end is closed, so the lid can't come out that way.\n- The centre of the lid is thicker and fills the gap between the lips, so it sits flush with the rim and leaves a thin seam all round.\n\n**Thumb grip:** a round dish about 17 mm across and 2 mm deep in the lid, near the end it slides out from.\n\n**Fit and walls:**\n- There's 0.3 mm of clearance a side between lid and box, a normal sliding fit for a printed prototype.\n- The thinnest wall is 2 mm, beside the grooves. I made the side walls 5 mm thick so that holds.\n- To keep the wall from going thin where the grooves come out at the corners, the outside corners are only lightly rounded (1.2 mm), with a 1 mm round on the bottom edge.\n\n**Limitation:** nothing holds the lid shut, so it can slide open if the cellar is tipped toward the open end. If that's a problem after you print it, I can add a small snap bump to keep it closed.",
+  "reply": "I've built the salt cellar in `design.weave` as two parts, a box and a sliding lid, shown closed. It builds with no errors or warnings and all five checks pass. I also drew it with the lid slid 80 mm out: the lid comes completely free of the box, and the slide check found nothing in its way.\n\n**Size:** 72 \u00d7 64 \u00d7 41 mm overall, well under your 105 mm limit in every direction.\n\n**Capacity:** the space below the lid is 66 \u00d7 54 \u00d7 32 mm, about **114 ml**, so well over 70 ml. I left it that big so a wide mouth is easy to pinch salt from.\n\n**How the lid is held and slides:**\n- The lid's two long edges (3 mm thick) run in 2 mm deep grooves cut into the side walls, just under the rim.\n- The material above each groove forms a lip over the lid edge, so the lid can't lift off. It can only slide along its length.\n- The grooves run out through one end wall, and that end wall is cut down to the groove line. That's what lets the lid slide all the way out for washing.\n- The other end is closed, so the lid can't come out that way.\n- The centre of the lid is thicker and fills the gap between the lips, so it sits flush with the rim and leaves a thin seam all round.\n\n**Thumb grip:** a round dish about 17 mm across and 2 mm deep in the lid, near the end it slides out from.\n\n**Fit and walls:**\n- There's 0.3 mm of clearance a side between lid and box, a normal sliding fit for a printed prototype.\n- The thinnest wall is 2 mm, beside the grooves. I made the side walls 5 mm thick so that holds.\n- To keep the wall from going thin where the grooves come out at the corners, the outside corners are only lightly rounded (1.2 mm), with a 1 mm round on the bottom edge.\n\n**Limitation:** nothing holds the lid shut, so it can slide open if the cellar is tipped toward the open end. If that's a problem after you print it, I can add a small snap bump to keep it closed.",
   "grade": {
    "file": true,
    "notes": [],
@@ -154,7 +154,7 @@
   "cache_read": 41741,
   "cache_write": 10036,
   "tools": {
-   "mcp__panda__shell": 2
+   "mcp__ploceus__shell": 2
   },
   "skills": [],
   "builds": 2,
@@ -163,7 +163,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I've built the seam roller in `design.panda`. It builds with no errors or warnings and all three checks pass. There are two printed parts, the wheel and a one-piece fork with grip, plus the 6 mm steel pin as a reference part (drawn but not made).\n\n**Wheel**\n- 38 mm diameter \u00d7 30 mm wide, with a 6.6 mm bore. On the 6 mm pin that gives the 0.3 mm radial clearance you asked for, and the build measures exactly 0.3 mm.\n- I set it to TPU for a slightly soft roll over the seam; PETG works too if you want a harder wheel.\n- The outer edges are rounded 1.5 mm so they don't mark the paper. The bore edges are left sharp.\n\n**Fork and grip** (PETG, one piece, 175 mm tall)\n- Two 5 mm arms with round ends around the pin. The gap between the arms is 31.5 mm, so there is 0.75 mm at each side of the wheel (the build measures 0.75 mm against your 0.5 mm minimum).\n- A 7 mm bridge sits 4 mm above the top of the wheel. A short tapered neck leads into a **110 mm \u00d7 28 mm round grip with a domed end**, so there are 20 mm more usable handle than the 90 mm you asked for.\n- The grip sits straight above the wheel, so pressure from your palm goes down through the bridge and both arms into the pin.\n- There is at least 4 mm of material around each pin hole (minimum wall 3.99 mm).\n\n**Pin**\n- 6 mm \u00d7 43.5 mm, so about 1 mm sticks out past each arm.\n- The arm holes are 6.0 mm, a snug fit that holds the pin by friction. To take the wheel off, you tap the pin out from one side with a small punch.\n- The build doesn't test how tightly the pin grips. If your printer prints holes undersize or oversize, adjust the arm-hole diameter by \u00b10.05\u20130.1 mm to get a firm push fit.\n\nAll sizes are adjustable parameters at the top of the file, including the bore and side clearances, arm thickness, grip length and grip diameter.",
+  "reply": "I've built the seam roller in `design.weave`. It builds with no errors or warnings and all three checks pass. There are two printed parts, the wheel and a one-piece fork with grip, plus the 6 mm steel pin as a reference part (drawn but not made).\n\n**Wheel**\n- 38 mm diameter \u00d7 30 mm wide, with a 6.6 mm bore. On the 6 mm pin that gives the 0.3 mm radial clearance you asked for, and the build measures exactly 0.3 mm.\n- I set it to TPU for a slightly soft roll over the seam; PETG works too if you want a harder wheel.\n- The outer edges are rounded 1.5 mm so they don't mark the paper. The bore edges are left sharp.\n\n**Fork and grip** (PETG, one piece, 175 mm tall)\n- Two 5 mm arms with round ends around the pin. The gap between the arms is 31.5 mm, so there is 0.75 mm at each side of the wheel (the build measures 0.75 mm against your 0.5 mm minimum).\n- A 7 mm bridge sits 4 mm above the top of the wheel. A short tapered neck leads into a **110 mm \u00d7 28 mm round grip with a domed end**, so there are 20 mm more usable handle than the 90 mm you asked for.\n- The grip sits straight above the wheel, so pressure from your palm goes down through the bridge and both arms into the pin.\n- There is at least 4 mm of material around each pin hole (minimum wall 3.99 mm).\n\n**Pin**\n- 6 mm \u00d7 43.5 mm, so about 1 mm sticks out past each arm.\n- The arm holes are 6.0 mm, a snug fit that holds the pin by friction. To take the wheel off, you tap the pin out from one side with a small punch.\n- The build doesn't test how tightly the pin grips. If your printer prints holes undersize or oversize, adjust the arm-hole diameter by \u00b10.05\u20130.1 mm to get a firm push fit.\n\nAll sizes are adjustable parameters at the top of the file, including the bore and side clearances, arm thickness, grip length and grip diameter.",
   "grade": {
    "file": true,
    "notes": [],
@@ -278,12 +278,12 @@
   "cache_write": 32529,
   "tools": {
    "Skill": 2,
-   "mcp__panda__shell": 7,
-   "mcp__panda__build": 3
+   "mcp__ploceus__shell": 7,
+   "mcp__ploceus__build": 3
   },
   "skills": [
-   "panda-freeform",
-   "panda-form"
+   "ploceus-freeform",
+   "ploceus-form"
   ],
   "builds": 9,
   "build_errors": [
@@ -295,7 +295,7 @@
   "probes": 0,
   "looks": 7,
   "denied": [],
-  "reply": "I've built the manta-ray fairing as a single solid in `design.panda`. It builds with no errors or warnings and passes all its checks.\n\n**Size:** 152 mm across the wings, 133 mm from nose to tail tip, 25 mm tall at the spine. The underside is flat on z = 0, and +y points forward.\n\n**How the shape is made:** three outlines are extruded and only the overlap of all three is kept:\n- **From above:** a blunt head with a small notch, straight leading edges running back to pointed tips about 62 mm behind the nose, and trailing edges that curve in to a slim tail ending at y = \u221292.\n- **From the front:** a 25 mm crest that falls smoothly away to wing tips about 1.5 mm thick.\n- **From the side:** the spine peaks just ahead of mid-body, drops quickly to the nose, and slopes down to a tail about 3 mm high.\n\nThe spine height (`spine_h`) and the wingspan (`span`) can be changed. Checks cover the span (145\u2013155 mm), the height (26 mm or less) and that the model is one solid.\n\n**Not done:**\n- **No overall edge rounding.** The rounding I tried can't be built yet where these curved surfaces meet, so I took it out. The seams between the three shapes are visible as soft crease lines on the spine.\n- **The outer rim is a straight vertical edge,** about 1\u20133 mm high at the wings and tail, where a real fairing would usually taper to a thin, rounded edge.\n\nFor a smooth Class-A surface, use this model to set the proportions and resurface it in a surfacing tool. As you asked, there are no internals, lens opening or mounting features.",
+  "reply": "I've built the manta-ray fairing as a single solid in `design.weave`. It builds with no errors or warnings and passes all its checks.\n\n**Size:** 152 mm across the wings, 133 mm from nose to tail tip, 25 mm tall at the spine. The underside is flat on z = 0, and +y points forward.\n\n**How the shape is made:** three outlines are extruded and only the overlap of all three is kept:\n- **From above:** a blunt head with a small notch, straight leading edges running back to pointed tips about 62 mm behind the nose, and trailing edges that curve in to a slim tail ending at y = \u221292.\n- **From the front:** a 25 mm crest that falls smoothly away to wing tips about 1.5 mm thick.\n- **From the side:** the spine peaks just ahead of mid-body, drops quickly to the nose, and slopes down to a tail about 3 mm high.\n\nThe spine height (`spine_h`) and the wingspan (`span`) can be changed. Checks cover the span (145\u2013155 mm), the height (26 mm or less) and that the model is one solid.\n\n**Not done:**\n- **No overall edge rounding.** The rounding I tried can't be built yet where these curved surfaces meet, so I took it out. The seams between the three shapes are visible as soft crease lines on the spine.\n- **The outer rim is a straight vertical edge,** about 1\u20133 mm high at the wings and tail, where a real fairing would usually taper to a thin, rounded edge.\n\nFor a smooth Class-A surface, use this model to set the proportions and resurface it in a surfacing tool. As you asked, there are no internals, lens opening or mounting features.",
   "grade": {
    "file": true,
    "notes": [],
@@ -393,10 +393,10 @@
   "cache_write": 22641,
   "tools": {
    "Skill": 1,
-   "mcp__panda__shell": 6
+   "mcp__ploceus__shell": 6
   },
   "skills": [
-   "panda-freeform"
+   "ploceus-freeform"
   ],
   "builds": 5,
   "build_errors": [],
@@ -404,7 +404,7 @@
   "probes": 1,
   "looks": 4,
   "denied": [],
-  "reply": "I've built the kettle as one solid exterior mockup in `design.panda`. It builds with no errors or warnings and passes all its checks: height between 125 and 135 mm, and a single solid.\n\n**What shapes it:** a low, wide belly with its widest point well below half its height. It tucks into a short shoulder, the spout comes out low on the belly, and the handle arches over the lid.\n\n**Key dimensions** (about 193 \u00d7 160 \u00d7 130 mm overall):\n- **Belly:** a turned shape 160 mm across at about 30 mm up. It stands on a flat foot 124 mm across with a 4 mm rounded edge, and rises to a 78 mm high shoulder (84 mm across at the top).\n- **Lid:** a raised disc 78 mm across and 3 mm high marks the lid seam. It has a 20 mm ball knob on top, ending at 91 mm.\n- **Spout:** a round tube 18 mm across. It starts low on the right of the belly (about 20 mm up) and curves smoothly upward to an open end at about 86 mm high, a little above the shoulder and 113 mm out from the centre.\n- **Handle:** a smooth arch 12 mm thick. Its feet sit on the shoulder about 100 mm apart and the top of the arch is at 130 mm. It runs front to back, in line with the spout.\n- **Daylight under the handle:** there is about 27 mm of open space between the top of the knob and the underside of the handle. I confirmed points at 95, 105 and 115 mm above the centre are empty, enough to fit fingers.\n\n**Sizes you can change:** belly width, body height and how high the handle rises are adjustable settings in the file. Changing them lets you try other proportions for the review.\n\nAs you asked, there is no water cavity, lid mechanism or working spout bore. The lid disc and the spout opening are only surface shapes.",
+  "reply": "I've built the kettle as one solid exterior mockup in `design.weave`. It builds with no errors or warnings and passes all its checks: height between 125 and 135 mm, and a single solid.\n\n**What shapes it:** a low, wide belly with its widest point well below half its height. It tucks into a short shoulder, the spout comes out low on the belly, and the handle arches over the lid.\n\n**Key dimensions** (about 193 \u00d7 160 \u00d7 130 mm overall):\n- **Belly:** a turned shape 160 mm across at about 30 mm up. It stands on a flat foot 124 mm across with a 4 mm rounded edge, and rises to a 78 mm high shoulder (84 mm across at the top).\n- **Lid:** a raised disc 78 mm across and 3 mm high marks the lid seam. It has a 20 mm ball knob on top, ending at 91 mm.\n- **Spout:** a round tube 18 mm across. It starts low on the right of the belly (about 20 mm up) and curves smoothly upward to an open end at about 86 mm high, a little above the shoulder and 113 mm out from the centre.\n- **Handle:** a smooth arch 12 mm thick. Its feet sit on the shoulder about 100 mm apart and the top of the arch is at 130 mm. It runs front to back, in line with the spout.\n- **Daylight under the handle:** there is about 27 mm of open space between the top of the knob and the underside of the handle. I confirmed points at 95, 105 and 115 mm above the centre are empty, enough to fit fingers.\n\n**Sizes you can change:** belly width, body height and how high the handle rises are adjustable settings in the file. Changing them lets you try other proportions for the review.\n\nAs you asked, there is no water cavity, lid mechanism or working spout bore. The lid disc and the spout opening are only surface shapes.",
   "grade": {
    "file": true,
    "notes": [],
@@ -498,10 +498,10 @@
   "cache_write": 14039,
   "tools": {
    "Skill": 1,
-   "mcp__panda__shell": 5
+   "mcp__ploceus__shell": 5
   },
   "skills": [
-   "panda-outlines"
+   "ploceus-outlines"
   ],
   "builds": 5,
   "build_errors": [],
@@ -509,7 +509,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I've modelled the stopper top in `design.panda` as one solid, 34 mm tall, with the stem and bottle left out. It builds with no errors or warnings, and all three checks pass: it's one solid, and two checks hold the height to 34 mm within \u00b10.05 mm.\n\nIt's a single turned profile, from the bottom up:\n- **Foot:** a flat disc 18 mm across and 2.5 mm thick, with its bottom edge softened by 0.6 mm. The flat underside is where a stem would attach if you add one later.\n- **Waist:** narrows to about 8 mm across at roughly 9 mm up.\n- **Flare:** a long inward-curving sweep that widens to a 30 mm crown at about 27 mm up. That makes the crown clearly wider than the foot, so it reads as a stopper top.\n- **Top:** the crown curves over into a low dome with a small flat on top.\n\nThe smooth curve ends 0.004 mm above 34 mm. That's too small to matter for a mockup, which is why the height checks allow \u00b10.05 mm.\n\nYou can change the height, crown, waist and foot radii in the file (`height`, `crown_r`, `waist_r`, `foot_r`), and the whole profile follows.",
+  "reply": "I've modelled the stopper top in `design.weave` as one solid, 34 mm tall, with the stem and bottle left out. It builds with no errors or warnings, and all three checks pass: it's one solid, and two checks hold the height to 34 mm within \u00b10.05 mm.\n\nIt's a single turned profile, from the bottom up:\n- **Foot:** a flat disc 18 mm across and 2.5 mm thick, with its bottom edge softened by 0.6 mm. The flat underside is where a stem would attach if you add one later.\n- **Waist:** narrows to about 8 mm across at roughly 9 mm up.\n- **Flare:** a long inward-curving sweep that widens to a 30 mm crown at about 27 mm up. That makes the crown clearly wider than the foot, so it reads as a stopper top.\n- **Top:** the crown curves over into a low dome with a small flat on top.\n\nThe smooth curve ends 0.004 mm above 34 mm. That's too small to matter for a mockup, which is why the height checks allow \u00b10.05 mm.\n\nYou can change the height, crown, waist and foot radii in the file (`height`, `crown_r`, `waist_r`, `foot_r`), and the whole profile follows.",
   "grade": {
    "file": true,
    "notes": [],
@@ -603,10 +603,10 @@
   "cache_write": 18048,
   "tools": {
    "Skill": 1,
-   "mcp__panda__shell": 5
+   "mcp__ploceus__shell": 5
   },
   "skills": [
-   "panda-outlines"
+   "ploceus-outlines"
   ],
   "builds": 5,
   "build_errors": [],
@@ -614,7 +614,7 @@
   "probes": 0,
   "looks": 4,
   "denied": [],
-  "reply": "I've modelled the sail finial in `design.panda`. It's one solid, exactly 65 mm tall, and the build is clean: no errors or warnings, and both checks pass (height and single solid).\n\n**Shape:** a thin, curved sail that leans back as if caught by the wind, standing on a small round base. From the front the two sides are clearly different:\n- **Left edge:** nearly straight, leaning slightly to the left.\n- **Right edge:** bulges out in a curve, widest about a quarter of the way up, then sweeps back toward the top.\n- **Top:** a short flat tip that pushes about 2 mm past the base's edge on the left, so it reads as blown back.\n\n**Sizes:**\n- **Base:** a 22 mm \u00d7 4 mm disc with a 1 mm bevel on its top edge. The underside is flat, ready to glue or fix to the trophy later.\n- **Sail:** 3.5 mm thick, rising 61 mm above the base and about 24 mm across at its widest. I chose that thickness so the tall, thin blade isn't fragile to handle. The base, sail thickness and overall height are adjustable values at the top of the file.\n\n**Not done:** I couldn't round off the edges. The software can't yet fillet this curved outline, so the sail's edges are crisp and square. If you want them softened, you'd need to sand them by hand after printing.\n\nThe trophy and fasteners are left out, as you asked.",
+  "reply": "I've modelled the sail finial in `design.weave`. It's one solid, exactly 65 mm tall, and the build is clean: no errors or warnings, and both checks pass (height and single solid).\n\n**Shape:** a thin, curved sail that leans back as if caught by the wind, standing on a small round base. From the front the two sides are clearly different:\n- **Left edge:** nearly straight, leaning slightly to the left.\n- **Right edge:** bulges out in a curve, widest about a quarter of the way up, then sweeps back toward the top.\n- **Top:** a short flat tip that pushes about 2 mm past the base's edge on the left, so it reads as blown back.\n\n**Sizes:**\n- **Base:** a 22 mm \u00d7 4 mm disc with a 1 mm bevel on its top edge. The underside is flat, ready to glue or fix to the trophy later.\n- **Sail:** 3.5 mm thick, rising 61 mm above the base and about 24 mm across at its widest. I chose that thickness so the tall, thin blade isn't fragile to handle. The base, sail thickness and overall height are adjustable values at the top of the file.\n\n**Not done:** I couldn't round off the edges. The software can't yet fillet this curved outline, so the sail's edges are crisp and square. If you want them softened, you'd need to sand them by hand after printing.\n\nThe trophy and fasteners are left out, as you asked.",
   "grade": {
    "file": true,
    "notes": [],
@@ -703,7 +703,7 @@
   "cache_read": 39970,
   "cache_write": 8279,
   "tools": {
-   "mcp__panda__shell": 2
+   "mcp__ploceus__shell": 2
   },
   "skills": [],
   "builds": 2,
@@ -712,7 +712,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "The napkin ring is modelled in `design.panda`. It builds with no errors or warnings, and all 4 checks pass.\n\n**What it is:** a single hoop of PETG with a straight-through bore. The bottom of the round is cut off to make a flat it rests on.\n\n**Sizes:**\n- **Bore:** 38 mm diameter (the 36 mm roll plus 1 mm clearance on each side), open at both ends. I added a 36 mm cylinder as a stand-in for the cloth roll, and the build measures 1.0 mm clearance all round with no overlap.\n- **Length:** 24 mm along the opening.\n- **Outside:** 46 mm diameter with 4 mm walls. Overall it is 46 \u00d7 24 \u00d7 44 mm high.\n- **Flat:** the bottom 2 mm of the round is cut off. That leaves a flat 18.8 mm wide by 24 mm long, which is plenty to stop it rolling. The build confirms it stands on that flat.\n- **Wall at the flat:** 2 mm at the thinnest point, which is still above the 1.6 mm minimum. That's why I used 4 mm walls rather than 3: with 3 mm walls, the flat would have left only about 1 mm there.\n- **Edges:** the rims at both ends are rounded by 1 mm so they're smooth on the hand and on the cloth. The four edges where the flat meets the rounded rims stay sharp, because rounding them made a sliver too thin to build cleanly.\n- **Weight:** about 15 g of PETG.\n\nThe checks in the file are: one solid, walls at least 1.6 mm, at least 0.9 mm clearance to the cloth, and the flat at least 15 mm wide.",
+  "reply": "The napkin ring is modelled in `design.weave`. It builds with no errors or warnings, and all 4 checks pass.\n\n**What it is:** a single hoop of PETG with a straight-through bore. The bottom of the round is cut off to make a flat it rests on.\n\n**Sizes:**\n- **Bore:** 38 mm diameter (the 36 mm roll plus 1 mm clearance on each side), open at both ends. I added a 36 mm cylinder as a stand-in for the cloth roll, and the build measures 1.0 mm clearance all round with no overlap.\n- **Length:** 24 mm along the opening.\n- **Outside:** 46 mm diameter with 4 mm walls. Overall it is 46 \u00d7 24 \u00d7 44 mm high.\n- **Flat:** the bottom 2 mm of the round is cut off. That leaves a flat 18.8 mm wide by 24 mm long, which is plenty to stop it rolling. The build confirms it stands on that flat.\n- **Wall at the flat:** 2 mm at the thinnest point, which is still above the 1.6 mm minimum. That's why I used 4 mm walls rather than 3: with 3 mm walls, the flat would have left only about 1 mm there.\n- **Edges:** the rims at both ends are rounded by 1 mm so they're smooth on the hand and on the cloth. The four edges where the flat meets the rounded rims stay sharp, because rounding them made a sliver too thin to build cleanly.\n- **Weight:** about 15 g of PETG.\n\nThe checks in the file are: one solid, walls at least 1.6 mm, at least 0.9 mm clearance to the cloth, and the flat at least 15 mm wide.",
   "grade": {
    "file": true,
    "notes": [],
@@ -805,7 +805,7 @@
   "cache_read": 138827,
   "cache_write": 20220,
   "tools": {
-   "mcp__panda__shell": 6
+   "mcp__ploceus__shell": 6
   },
   "skills": [],
   "builds": 6,
@@ -814,7 +814,7 @@
   "probes": 0,
   "looks": 5,
   "denied": [],
-  "reply": "I've built the thumb page spreader as one piece in `design.panda`. It builds with no errors or warnings, and all four checks pass: width is exactly 100 mm, it's a single solid, and the thinnest wall is 3.4 mm.\n\n**Shape:** a raised ring around your thumb, with two thin tapered wings that lie flat on the pages.\n- **Thumb hole:** 23 mm across and open all the way through, as you asked. The ring around it is 4 mm thick and stands 9 mm tall, so it holds your thumb from the side. An average 21 mm thumb shown in the model has about 1 mm of room on each side.\n- **Wings:** 3.5 mm thick and 100 mm tip to tip. They're 38 mm wide at the centre and narrow to 16 mm at the round tips, so each one presses a good stretch of page without covering much text.\n- **Softened edges:**\n  - The rim around the thumb is rounded at 1.8 mm, inside and out.\n  - The wings' top edges are rounded at 1.5 mm.\n  - The edge of the hole underneath is rounded at 1 mm, where your thumb tip comes through onto the page.\n  - The underside edges are slightly rounded (0.6 mm) so they don't crease or mark the paper.\n- **Printing:** it prints flat with no supports, uses about 13 g of PETG, and the hole runs straight up from the print bed.\n\nThe wings are flat. If you want them to curve down a little to follow the pages as they bow towards the spine, I can add that. The thumb hole, wing thickness, ring height and overall length are all settings at the top of the file, so you can change them easily.",
+  "reply": "I've built the thumb page spreader as one piece in `design.weave`. It builds with no errors or warnings, and all four checks pass: width is exactly 100 mm, it's a single solid, and the thinnest wall is 3.4 mm.\n\n**Shape:** a raised ring around your thumb, with two thin tapered wings that lie flat on the pages.\n- **Thumb hole:** 23 mm across and open all the way through, as you asked. The ring around it is 4 mm thick and stands 9 mm tall, so it holds your thumb from the side. An average 21 mm thumb shown in the model has about 1 mm of room on each side.\n- **Wings:** 3.5 mm thick and 100 mm tip to tip. They're 38 mm wide at the centre and narrow to 16 mm at the round tips, so each one presses a good stretch of page without covering much text.\n- **Softened edges:**\n  - The rim around the thumb is rounded at 1.8 mm, inside and out.\n  - The wings' top edges are rounded at 1.5 mm.\n  - The edge of the hole underneath is rounded at 1 mm, where your thumb tip comes through onto the page.\n  - The underside edges are slightly rounded (0.6 mm) so they don't crease or mark the paper.\n- **Printing:** it prints flat with no supports, uses about 13 g of PETG, and the hole runs straight up from the print bed.\n\nThe wings are flat. If you want them to curve down a little to follow the pages as they bow towards the spine, I can add that. The thumb hole, wing thickness, ring height and overall length are all settings at the top of the file, so you can change them easily.",
   "grade": {
    "file": true,
    "notes": [],

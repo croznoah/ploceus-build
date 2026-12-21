@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Which commit changed what a design builds to? Binary search over the commits between a good
-# and a bad one, building `panda` at each in a worktree of its own with the iter profile and a
+# and a bad one, building `ploceus` at each in a worktree of its own with the iter profile and a
 # target directory kept warm between runs. Prints the first commit with the bad outcome.
 #
-#   tools/bisect-design.sh <design.panda> [--good <rev>] [--bad <rev>] [--grep <regex>] [--all]
+#   tools/bisect-design.sh <design.weave> [--good <rev>] [--bad <rev>] [--grep <regex>] [--all]
 #
 #   --bad   the commit that shows the problem (default HEAD)
 #   --good  one that does not (default: found by stepping back 1, 2, 4, 8 ... commits from --bad
@@ -13,7 +13,7 @@
 #           invalid, panic, timeout
 #   --all   search every commit, not only the first-parent line (merges are steps by default)
 #
-# The design is copied first (with its folder when it is a multi-file design.panda), so a
+# The design is copied first (with its folder when it is a multi-file design.weave), so a
 # design that is newer than the commits still builds there. Outcomes are cached by commit and
 # design in the state directory: a search stopped part way (a call that timed out) resumes
 # where it was when run again. Exit 0 with the commit found, 1 when none (no change between
@@ -38,7 +38,7 @@ while [ $# -gt 0 ]; do
     *) [ -z "$design" ] || die "one design at a time"; design="$1"; shift ;;
   esac
 done
-[ -n "$design" ] || die "usage: tools/bisect-design.sh <design.panda> [--good rev] [--bad rev] [--grep regex] [--all]"
+[ -n "$design" ] || die "usage: tools/bisect-design.sh <design.weave> [--good rev] [--bad rev] [--grep regex] [--all]"
 [ -f "$design" ] || die "no such file: $design"
 
 root=$(git rev-parse --show-toplevel 2>/dev/null) || die "not in a git repository"
@@ -62,14 +62,14 @@ flock -n 9 || die "another bisect-design is running with $state (wait for it, or
 # The design, copied where every commit can build it.
 copy="$state/design"
 rm -rf "$copy"; mkdir -p "$copy"
-if [ "$(basename "$design")" = design.panda ]; then
+if [ "$(basename "$design")" = design.weave ]; then
   cp -r "$(dirname "$design")/." "$copy/" || die "cannot copy $(dirname "$design")"
 else
   cp "$design" "$copy/" || die "cannot copy $design"
 fi
 file="$copy/$(basename "$design")"
 # Every file copied counts (a multi-file design's parts too), and the pattern.
-key=$( (cd "$copy" && find . -type f -name '*.panda' | LC_ALL=C sort | xargs cat; echo "$pattern") | sha1sum | cut -c1-12)
+key=$( (cd "$copy" && find . -type f -name '*.weave' | LC_ALL=C sort | xargs cat; echo "$pattern") | sha1sum | cut -c1-12)
 
 # A worktree of our own, detached (never the caller's checkout).
 if [ ! -e "$wt/.git" ]; then
@@ -83,20 +83,20 @@ outcome() {
   if [ -n "$hit" ]; then echo "$hit"; return; fi
   git -C "$wt" checkout -q --detach --force "$sha" 2>/dev/null || { echo "checkout-failed"; return; }
   # The iter profile given on the command line, so commits from before it was added build the same way.
-  if ! timeout "$build_timeout" cargo build -q --manifest-path "$wt/Cargo.toml" -p panda-cli --profile iter \
+  if ! timeout "$build_timeout" cargo build -q --manifest-path "$wt/Cargo.toml" -p ploceus-cli --profile iter \
       --config 'profile.iter.inherits="release"' --config 'profile.iter.incremental=true' --config 'profile.iter.codegen-units=256' \
       >"$state/build.log" 2>&1; then
     echo "build-failed"; return
   fi
-  local exe="$CARGO_TARGET_DIR/iter/panda" out err code res
+  local exe="$CARGO_TARGET_DIR/iter/ploceus" out err code res
   out="$state/run.out"; err="$state/run.err"
   if [ -n "$pattern" ]; then
-    PANDA_NO_HISTORY=1 PANDA_SIM_CACHE=off timeout "$run_timeout" "$exe" build "$file" >"$out" 2>"$err" </dev/null
+    PLOCEUS_NO_HISTORY=1 PLOCEUS_SIM_CACHE=off timeout "$run_timeout" "$exe" build "$file" >"$out" 2>"$err" </dev/null
     if cat "$out" "$err" | grep -Eq -- "$pattern"; then res=match; else res=no-match; fi
   else
-    PANDA_NO_HISTORY=1 PANDA_SIM_CACHE=off timeout "$run_timeout" "$exe" classify "$file" >"$out" 2>"$err" </dev/null
+    PLOCEUS_NO_HISTORY=1 PLOCEUS_SIM_CACHE=off timeout "$run_timeout" "$exe" classify "$file" >"$out" 2>"$err" </dev/null
     code=$?
-    local line; line=$(grep '^PANDA-CLASSIFY' "$out" | tail -1)
+    local line; line=$(grep '^PLOCEUS-CLASSIFY' "$out" | tail -1)
     if [ "$code" = 124 ]; then res=timeout
     elif grep -q 'panicked at' "$err"; then res=panic
     elif [ -n "$line" ]; then
@@ -109,8 +109,8 @@ outcome() {
         *) res="$status" ;;
       esac
     else
-      # A commit from before `panda classify`: the build's own words.
-      PANDA_NO_HISTORY=1 timeout "$run_timeout" "$exe" build "$file" >"$out" 2>"$err" </dev/null
+      # A commit from before `ploceus classify`: the build's own words.
+      PLOCEUS_NO_HISTORY=1 timeout "$run_timeout" "$exe" build "$file" >"$out" 2>"$err" </dev/null
       code=$?
       codes=$(grep -oE 'error\[E[0-9]{4}\]' "$out" | grep -oE 'E[0-9]{4}' | sort -u | paste -sd+)
       if [ "$code" = 124 ]; then res=timeout

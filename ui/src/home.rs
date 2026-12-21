@@ -333,7 +333,7 @@ fn button(ui: &mut Ui, t: &Theme, r: Rect, salt: impl std::hash::Hash + std::fmt
 /// Open design… (`save` false) or New design (`save` true, asking for the new
 /// design's folder: its name and where it goes): the system's file picker where there is one (zenity or kdialog on
 /// Linux, the Finder on macOS), else the typed-path prompt for opening and a new
-/// design in Panda's own folder for saving. The picker runs on its own thread;
+/// design in Ploceus's own folder for saving. The picker runs on its own thread;
 /// `poll_pick` takes its answer.
 fn pick_file(app: &mut App, save: bool) {
     let folder = crate::agent::new_design_folder().parent().map(Path::to_path_buf).unwrap_or_default();
@@ -345,7 +345,7 @@ fn pick_file(app: &mut App, save: bool) {
         let script = if save {
             format!("POSIX path of (choose file name with prompt \"Name the new design's folder\" default name \"{fresh}\" default location POSIX file \"{}\")", folder.display())
         } else {
-            "POSIX path of (choose file with prompt \"Open a Panda design\")".to_string()
+            "POSIX path of (choose file with prompt \"Open a Ploceus design\")".to_string()
         };
         Some(("osascript", vec!["-e".into(), script]))
     } else if cfg!(unix) && which("zenity") {
@@ -353,12 +353,12 @@ fn pick_file(app: &mut App, save: bool) {
         if save {
             a.extend(["--save".into(), "--title=New design: name its folder".into(), format!("--filename={start}")]);
         } else {
-            a.extend(["--title=Open a Panda design".into(), "--file-filter=Panda designs | *.panda".into(), "--file-filter=All files | *".into()]);
+            a.extend(["--title=Open a Ploceus design".into(), "--file-filter=Ploceus designs | *.weave".into(), "--file-filter=All files | *".into()]);
         }
         Some(("zenity", a))
     } else if cfg!(unix) && which("kdialog") {
         let op = if save { "--getsavefilename" } else { "--getopenfilename" };
-        Some(("kdialog", vec![op.into(), if save { start.clone() } else { folder.display().to_string() }, "*.panda|Panda designs".into()]))
+        Some(("kdialog", vec![op.into(), if save { start.clone() } else { folder.display().to_string() }, "*.weave|Ploceus designs".into()]))
     } else {
         None
     };
@@ -463,7 +463,7 @@ pub fn poll_pick(app: &mut App, ctx: &egui::Context) {
     let Some(pick) = slot.lock().unwrap().take() else { return };
     match pick {
         Pick::File(f, true) if !f.as_os_str().is_empty() => {
-            let f = if f.extension().is_some_and(|e| e == "panda") { f.with_extension("") } else { f };
+            let f = if f.extension().is_some_and(|e| e == "weave") { f.with_extension("") } else { f };
             if let Some(id) = create_design(app, &f) {
                 app.navigate(ctx, Nav::Open(id));
             }
@@ -492,7 +492,7 @@ fn open_path(app: &mut App, ctx: &egui::Context, f: &Path) {
     }
 }
 
-/// Make a new design in `folder`: the folder, `<name>.panda` in it (its `design`
+/// Make a new design in `folder`: the folder, `<name>.weave` in it (its `design`
 /// line named after the folder) and a git repository holding that first version;
 /// then add it and remember it. A folder that already holds a design is opened
 /// as it is (nothing is overwritten).
@@ -510,11 +510,11 @@ fn create_design(app: &mut App, folder: &Path) -> Option<u32> {
         app.notify(format!("{} is a file: pick a name for a new folder.", folder.display()));
         return None;
     }
-    let existing = std::fs::read_dir(folder).ok().and_then(|rd| rd.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "panda") && p.is_file()));
+    let existing = std::fs::read_dir(folder).ok().and_then(|rd| rd.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "weave") && p.is_file()));
     let path = match existing {
         Some(p) => p,
         None => {
-            let path = folder.join(format!("{name}.panda"));
+            let path = folder.join(format!("{name}.weave"));
             let title = stem.replace(['_', '-'], " ");
             let title = title.trim();
             let text = format!("design {name} \"{}\"\n", if title.is_empty() { "New design" } else { title }.replace('"', "'"));
@@ -574,7 +574,7 @@ fn save(list: &[PathBuf]) {
 /// A design was opened (or got its file): it goes to the top of Recent. Screenshot
 /// runs leave the list alone.
 pub fn remember(app: &mut App, path: &Path) {
-    if std::env::var_os("PANDA_SHOT").is_some() {
+    if std::env::var_os("PLOCEUS_SHOT").is_some() {
         return;
     }
     let mut list = app.home.recent.take().unwrap_or_else(load);

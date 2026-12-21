@@ -3,21 +3,21 @@
 # it, so the app never loads Chromium. It links libcef, which the app downloads
 # at setup (see src/browser_setup.rs in the app).
 [package]
-name = "panda-browser"
+name = "ploceus-browser"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Panda Build research browser (Chromium Embedded Framework)"
+description = "Ploceus research browser (Chromium Embedded Framework)"
 
 # The browser itself. `cdylib` is for Windows, where CEF's sandbox launcher
-# (`bootstrap.exe`) loads it as `panda_browser.dll`.
+# (`bootstrap.exe`) loads it as `ploceus_browser.dll`.
 [lib]
-name = "panda_browser"
+name = "ploceus_browser"
 path = "src/lib.rs"
 crate-type = ["rlib", "cdylib"]
 
 [[bin]]
-name = "panda-browser"
+name = "ploceus-browser"
 path = "src/main.rs"
 
 [dependencies]

@@ -1,0 +1,18 @@
+design box "box (from pillbox)"
+use "../params.weave"
+
+param floor_t = 2
+let groove_z0 = lid_z0 - clr
+let groove_h = tongue_t + 2*clr
+
+part box material PETG {
+  body    = rounded_box(size(L, W), h: H, r: 2)
+  cavity  = cut box(x: L - 2*endw, y: inner_w, z: H - floor_t) on body.top
+  groove  = cut box(x: L - endw + tongue, y: groove_w, z: groove_h) on body.side(+x)
+              at {y: 0, z: groove_z0 + groove_h/2}
+  exit    = cut box(x: endw, y: inner_w, z: H - groove_z0) on body.top at {x: L/2 - endw/2}
+  scoop   = fillet cavity.floor.edges 3      // rounded floor so pills slide out to a finger
+  base_r  = fillet body.bottom.edges 1
+  divider = add box(x: div_t, y: inner_w, z: lid_z0 - div_clr - floor_t) on cavity.floor at {x: 0}
+}
+check min_wall(box) >= 1.6

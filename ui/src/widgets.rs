@@ -26,7 +26,7 @@ pub fn set_theme(ctx: &egui::Context, t: Theme) {
 
 // The old app's motion is CSS transitions and keyframes plus a few Svelte
 // transitions. Everything here runs on one clock (`elapsed`) so the screenshot
-// harness can freeze it (`PANDA_FREEZE=<seconds>`), and asks for repaints only
+// harness can freeze it (`PLOCEUS_FREEZE=<seconds>`), and asks for repaints only
 // while something moves.
 
 /// CSS `cubic-bezier(x1, y1, x2, y2)` at `t`, solved like Chromium (Newton,
@@ -119,11 +119,11 @@ pub fn smoothstep(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// `PANDA_FREEZE=<seconds>`: every animation reports this much time since it
+/// `PLOCEUS_FREEZE=<seconds>`: every animation reports this much time since it
 /// started, so a screenshot shows motion mid-way.
 pub fn freeze() -> Option<f32> {
     static F: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
-    *F.get_or_init(|| std::env::var("PANDA_FREEZE").ok().and_then(|s| s.parse().ok()))
+    *F.get_or_init(|| std::env::var("PLOCEUS_FREEZE").ok().and_then(|s| s.parse().ok()))
 }
 
 /// Seconds since `at` on the animation clock.

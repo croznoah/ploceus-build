@@ -1,0 +1,27 @@
+//! Ploceus simulations. Every solver here takes plain geometry (triangle meshes, B-rep-derived
+//! samples) plus loads and a material, runs inside a stated time budget, and returns numbers
+//! with where they peak and the assumptions it made, ready for the digest. Language hookup
+//! lives in ploceus-eval; this crate does not depend on the evaluator.
+//!
+//! Each module is owned by one workstream; keep cross-module edits small.
+
+pub mod budget;     // time/step budgets shared by every solver
+pub mod material;   // printed-material table (orthotropic, S-N, creep, thermal)
+pub mod tetmesh;    // tetrahedral mesher from a closed triangle mesh
+pub mod fea;        // linear static FEA, quadratic tets, sparse solver, adaptive refinement
+pub mod sparse;     // sparse matrices, preconditioned CG, Lanczos/eigen
+pub mod reduced;    // beams/plates/shells found from geometry: fast deflection/stress
+pub mod buckling;   // linear eigenvalue buckling
+pub mod fatigue;    // cycles to failure from S-N tables
+pub mod creep;      // creep under constant load over time
+pub mod fasteners;  // pull-out, bearing, inserts, thread stripping, snap/hinge strain
+pub mod thermal;    // steady heat conduction
+pub mod airflow;    // network model of openings, ducts and fans
+pub mod airflow_cfd; // coarse potential-flow CFD of an enclosure's air, on request
+pub mod water;      // drainage, pooling, flow paths
+pub mod expansion;  // thermal expansion between parts
+pub mod dynamics;   // rigid bodies with momentum, contact
+pub mod kinematics; // mechanism kinematics, forces through mechanisms
+pub mod solidmesh;  // closed triangle meshes of parts in place, for the thermal and water solvers
+pub mod softening;  // glass-transition and heat-deflection checks, environment presets
+pub mod wear;       // Archard sliding wear: material wear rates, pins in holes

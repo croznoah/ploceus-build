@@ -26,13 +26,13 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] organizer.soft: the result would have zero thickness along an edge near (30.500, -18.500, 85.050)
-  --> design.panda:26:3
+  --> design.weave:26:3
    |  soft = fillet [body.edges, ledge.edges] 1.5
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: there, `body` and `side_cells` are less than 3 mm apart (twice the fillet), so the fillet has no room: use a fillet under half that gap, leave out the edges along `side_cells` (`edges(face, feature)` picks edges between two features), or fillet before `side_cells` is made
    = kernel: union in fillet, zero-thickness (zero-thickness): soft.tool1 (plane), soft.tool1 (plane), soft.tool1 (plane), trim.bottom (plane); the solids touch along an edge; at (30.5, -18.5, 85.05)
 warning[W0549] phone: `phone` is held by `organizer` and is a phone that charges through a socket, but no `port` is modelled on it: whether a plug fits, whether `organizer` or the table is in its way and whether its cable gets out are untested, so do not claim it charges in place
-  --> design.panda:30:6
+  --> design.weave:30:6
    |  part phone reference {
    |       ^^^^^
    = fix: make it the library device, which carries its socket, as `phone`'s first line: `body = std.phone(w: 78, h: 101.3, t: 10)` (tried: it builds, but then W0546 on organizer.phone_slot warns, so adapt it) (then `on`/`at`/`tilt` as before; `port_x:` if the socket is off-centre); or cut its socket where it really is, `usb = cut port(8.34, 2.56) on <its face>`. The build then checks the plug and its cable every time

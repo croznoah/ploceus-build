@@ -21,7 +21,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] dish.base_r: the result would have zero thickness along an edge near (0.000, -15.000, 0.000)
-  --> design.panda:12:3
+  --> design.weave:12:3
    |  base_r = fillet body.bottom.edges 2
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `base_r = fillet body.bottom.edges 1.5` (tried: it builds): the largest of 1.5, 1, 0.6 that does. Or: there, `body` and `drains` are less than 4 mm apart (twice the fillet), so the fillet has no room: use a fillet under half that gap, leave out the edges along `drains` (`edges(face, feature)` picks edges between two features), or fillet before `drains` is made

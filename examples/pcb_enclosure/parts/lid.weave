@@ -1,0 +1,24 @@
+design lid "Enclosure lid: a lip inside the box's cavity, countersunk screws into its nuts"
+use "../params.weave"
+include "box.weave"          // the box it closes (and the board in it)
+
+param lid_t     = 3.6   in 3.4..5.5
+param fit       = 0.3   in 0.25..0.5 @fdm
+param lip_t     = 1.8   in 1.2..3
+param lip_h     = 2     in 1.5..4
+param lid_vents = 6     in 3..9
+
+part lid material PLA print: flipped {
+  plate  = rounded_plate(inner + 2*wall, t: lid_t, r: corner_r) on box.body.top
+  // The locating lip: a ring `fit` inside the box's walls, notched `fit` clear of the bosses.
+  lip    = add rounded_box(inner.x - 2*fit, inner.y - 2*fit, h: lip_h, r: corner_r - wall) on plate.bottom
+  hollow = cut pocket(inset: lip_t, depth: lip_h, r: 1) on lip.top
+  notch  = cut box(boss + 1 + 2*fit, boss + 1 + 2*fit, depth: lip_h) on lip.top at box.bosses
+  screws = cut hole(M3 countersunk) on plate.top at box.screws through
+  vents  = cut slot(30, vent_w) on plate.top at row(lid_vents, vent_pitch) spin 90 through
+  edge   = chamfer edges(plate.top, plate) 0.8
+}
+
+check single_solid(lid)
+check min_wall(lid) >= 1.6
+require fit >= 0.25 @fdm

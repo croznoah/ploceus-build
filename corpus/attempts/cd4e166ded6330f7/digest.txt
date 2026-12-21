@@ -43,22 +43,22 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0532] box.post_feet: `posts.bottom.edges` matches no sharp edges of the part
-  --> design.panda:29:24
+  --> design.weave:29:24
    |  post_feet   = fillet posts.bottom.edges 0.8          // posts blend into the floor
    |                       ^^^^^^^^^^^^^^^^^^
    = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
 error[E0532] box.mount_edge: `mount.opening.edges` matches no sharp edges of the part
-  --> design.panda:31:25
+  --> design.weave:31:25
    |  mount_edge  = chamfer mount.opening.edges 0.3
    |                        ^^^^^^^^^^^^^^^^^^^
    = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
 warning[W0546] box.cavity: `box.cavity` (71 x 51 x 16 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:18:3
+  --> design.weave:18:3
    |  cavity = cut pocket(inset: wall, depth: height - floor_t, r: corner_r - wall) on body.top
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(box.cavity) >= 71` (tried: it builds), `check depth(box.cavity) >= 51` (tried: it builds), `check volume(box.cavity) >= 57.9 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
 warning[W0520] parts `box` and `lid` overlap: 7528.678 mm³ of both, within x -37.411..37.411, y -27.411..27.411, z 0..2
-  --> design.panda:34:6
+  --> design.weave:34:6
    |  part lid material PETG {
    |       ^^^
    = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)

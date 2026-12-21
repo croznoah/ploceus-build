@@ -24,13 +24,13 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] dish.rim: the result would have zero thickness along an edge near (48.510, -33.510, 25.000)
-  --> design.panda:17:3
+  --> design.weave:17:3
    |  rim    = fillet body.top.edges 1.5
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `rim    = fillet body.top.edges 1.15` (tried: it builds): the largest of 1.15, 0.75, 0.45 that does. Or: there, `body` and `cavity` are less than 3 mm apart (twice the fillet), so the fillet has no room: use a fillet under half that gap, leave out the edges along `cavity` (`edges(face, feature)` picks edges between two features), or fillet before `cavity` is made
    = kernel: union in fillet, zero-thickness (zero-thickness): rim.tool2 (plane), rim.face (torus), rim.face (torus), rim.tool1 (plane); the solids touch along an edge; at (48.51, -33.51, 25)
 warning[W0518] dish.feet: `feet` covers part of the opening of `drain`
-  --> design.panda:16:3
+  --> design.weave:16:3
    |  feet   = add cylinder(d: 12, h: 5) on body.bottom at corners(len - 36, wid - 36)
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: what goes through that opening (a cable, a plug, a screw) is blocked where this sits: move one of them clear (compare their [x … y … z …] ranges), or cut the opening again after this feature if it should go through it too

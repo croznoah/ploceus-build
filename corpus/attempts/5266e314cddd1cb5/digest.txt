@@ -16,18 +16,18 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] stand.soft: a fillet of 1 mm does not fit on the edge between body.side(-y) and body.bottom: body.side(-y) is only 0.5 mm wide there
-  --> design.panda:15:3
+  --> design.weave:15:3
    |  soft  = fillet body.bottom.edges 1
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `soft  = fillet body.bottom.edges 0.5` (tried: it builds): the largest of 0.75, 0.5, 0.45, 0.3 that does. Or: the largest fillet that fits there is just under 0.5 mm
    = kernel: fillet, blend-size (face-too-narrow): body.side(-y) (plane), body.bottom (plane), edge 0 (line); size 1; width 0.5; largest 0.5
 warning[W0530] `stand` has a wall 0.51 mm thick between `body.bottom` and `cable.bore` near (0.2, 25.8, 0.3) (110 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
-  --> design.panda:10:6
+  --> design.weave:10:6
    |  part stand material PLA {
    |       ^^^^^
    = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
 warning[W0546] stand.seat: `stand.seat` (96 x 23.3 x 30.4 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:12:3
+  --> design.weave:12:3
    |  seat  = cut slot(width - 14, slot_t, depth: slot_dep) on body.top at {y: 8} tilt lean toward -y
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(stand.seat) >= 96` (tried: it builds), `check depth(stand.seat) >= 23.2` (tried: it builds), `check volume(stand.seat) >= 36.3 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

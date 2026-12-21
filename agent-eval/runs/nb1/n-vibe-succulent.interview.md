@@ -8,7 +8,7 @@ A reviewer found these problems:
 ## Answer
 
 1. **What I assumed**
-   - **Ears:** The shapes table says a cone's tip must be above 0, "no pointed tip yet". I took that to mean I couldn't make a real ear. I also made them small and pushed them to the edge of the rim to clear the W0518 warning, so I gave up how they looked to silence the warning. I didn't load `panda-outlines`, so I never tried a triangular `polygon` ear. Looking back, I never weighed that option.
+   - **Ears:** The shapes table says a cone's tip must be above 0, "no pointed tip yet". I took that to mean I couldn't make a real ear. I also made them small and pushed them to the edge of the rim to clear the W0518 warning, so I gave up how they looked to silence the warning. I didn't load `ploceus-outlines`, so I never tried a triangular `polygon` ear. Looking back, I never weighed that option.
    - **Plain cylinder:** I picked the quickest shape that satisfied the checks and treated "cute" as two ears plus dimples. I didn't consider a softer silhouette, such as `fillet outside`, a dome, a loft, or cheeks and whiskers. I spent almost none of the budget on the "cute" request.
    - **Drain:** I assumed a hole in the floor plus a saucer meant it drains. I never considered that a flat base sitting on a flat saucer floor seals the hole. I didn't think of feet or channels.
 

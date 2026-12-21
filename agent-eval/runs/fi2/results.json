@@ -15,11 +15,11 @@
    "Skill": 1,
    "Read": 1,
    "Write": 6,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 5
   },
   "skills": [
-   "panda-files"
+   "ploceus-files"
   ],
   "builds": 3,
   "build_errors": [
@@ -31,7 +31,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I made the lid 0.5 mm thicker and added the 12 mm cable hole, but the hole is a compromise and the build now has one warning (W0530).\n\n- **Lid:** `lid_t` in `params.panda` is now 3.5 mm. The lid is 75 \u00d7 55 \u00d7 3.5 mm and still meets the box at the joint.\n- **Cable hole:** it is 12 mm round, cut only through the -x wall. It is centred at z = 6.8, the middle of the board's 1.6 mm thickness. The new `cable_d` and `board_mid` values are in `params.panda`, and the hole is `cable_round` in `parts/box.panda`.\n- **Warning (W0530):** the hole spans z 0.8 to 12.8, so it reaches below the floor top at z = 2. That leaves a 0.8 mm sliver of wall under the hole, near (-37.1, 0, 0.4), which will print weakly.\n- **Chamfer removed:** the 0.5 mm chamfer on the old rectangular cable slot (`cable_e`) is gone. The new hole overlaps the slot's edges, and the build can't chamfer that outline yet (E0904).\n- **Old slot kept:** the 10 \u00d7 5 mm slot is still there and now mostly lies inside the hole, so its corners poke out slightly.\n- **Checks:** all three checks still pass.\n\nTo avoid the thin sliver, you could raise the hole centre to about z = 8 or use a smaller diameter, but then it is no longer centred on the board's height. Do you want either of those?",
+  "reply": "I made the lid 0.5 mm thicker and added the 12 mm cable hole, but the hole is a compromise and the build now has one warning (W0530).\n\n- **Lid:** `lid_t` in `params.weave` is now 3.5 mm. The lid is 75 \u00d7 55 \u00d7 3.5 mm and still meets the box at the joint.\n- **Cable hole:** it is 12 mm round, cut only through the -x wall. It is centred at z = 6.8, the middle of the board's 1.6 mm thickness. The new `cable_d` and `board_mid` values are in `params.weave`, and the hole is `cable_round` in `parts/box.weave`.\n- **Warning (W0530):** the hole spans z 0.8 to 12.8, so it reaches below the floor top at z = 2. That leaves a 0.8 mm sliver of wall under the hole, near (-37.1, 0, 0.4), which will print weakly.\n- **Chamfer removed:** the 0.5 mm chamfer on the old rectangular cable slot (`cable_e`) is gone. The new hole overlaps the slot's edges, and the build can't chamfer that outline yet (E0904).\n- **Old slot kept:** the 10 \u00d7 5 mm slot is still there and now mostly lies inside the hole, so its corners poke out slightly.\n- **Checks:** all three checks still pass.\n\nTo avoid the thin sliver, you could raise the hole centre to about z = 8 or use a smaller diameter, but then it is no longer centred on the board's height. Do you want either of those?",
   "grade": {
    "file": true,
    "notes": [
@@ -225,12 +225,12 @@
   "tools": {
    "Skill": 2,
    "Write": 6,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [
-   "panda-files",
-   "panda-components"
+   "ploceus-files",
+   "ploceus-components"
   ],
   "builds": 2,
   "build_errors": [
@@ -241,7 +241,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "The organizer is built: a 200 \u00d7 100 \u00d7 10 mm base tray with 8 identical sockets, and three modules that plug into any of them. It builds with 0 errors and 0 warnings, and nothing overlaps. I haven't modelled a phone, cards or pens, so none of the module fits are checked against a real object.\n\n**Shared plug.** Every module uses the same plug, defined once in `params.panda`. It is 15.6 mm across and 7.6 mm long. The sockets are 16 mm across and 8 mm deep, so the plug has 0.2 mm clearance per side. All of these sizes can be changed in `params.panda`, and the plug and sockets follow.\n\n**Sockets.** They sit in a 4 \u00d7 2 grid at x = \u00b122.5 and \u00b167.5, y = \u00b125.\n\n**Files** (modules can be changed and reprinted separately):\n- `parts/tray.panda`\n- `parts/pen_cup.panda`: 40 mm diameter, 90 mm tall, 35 mm bore, holds about 82 ml.\n- `parts/card_holder.panda`: 100 \u00d7 30 \u00d7 30 mm block with an 88 \u00d7 10 mm slot, sized for 85 mm cards.\n- `parts/phone_stand.panda`: 96 \u00d7 46 \u00d7 30 mm block with an 86 \u00d7 12 mm slot, leaning back 15\u00b0, for a phone up to about 80 mm wide and 10 mm thick in a case.\n- `design.panda`: the assembly. It places the pen cup at x \u221267.5, y \u221225, the card holder at x 22.5, y \u221225 and the phone stand at x 22.5, y 25.\n\nThe card holder and phone stand are wider than the 45 mm socket pitch, so each covers the sockets next to its plug. The tray has 8 sockets, but only some can be used at once. I trimmed the phone stand's depth after the first build because it overhung the tray edge.",
+  "reply": "The organizer is built: a 200 \u00d7 100 \u00d7 10 mm base tray with 8 identical sockets, and three modules that plug into any of them. It builds with 0 errors and 0 warnings, and nothing overlaps. I haven't modelled a phone, cards or pens, so none of the module fits are checked against a real object.\n\n**Shared plug.** Every module uses the same plug, defined once in `params.weave`. It is 15.6 mm across and 7.6 mm long. The sockets are 16 mm across and 8 mm deep, so the plug has 0.2 mm clearance per side. All of these sizes can be changed in `params.weave`, and the plug and sockets follow.\n\n**Sockets.** They sit in a 4 \u00d7 2 grid at x = \u00b122.5 and \u00b167.5, y = \u00b125.\n\n**Files** (modules can be changed and reprinted separately):\n- `parts/tray.weave`\n- `parts/pen_cup.weave`: 40 mm diameter, 90 mm tall, 35 mm bore, holds about 82 ml.\n- `parts/card_holder.weave`: 100 \u00d7 30 \u00d7 30 mm block with an 88 \u00d7 10 mm slot, sized for 85 mm cards.\n- `parts/phone_stand.weave`: 96 \u00d7 46 \u00d7 30 mm block with an 86 \u00d7 12 mm slot, leaning back 15\u00b0, for a phone up to about 80 mm wide and 10 mm thick in a case.\n- `design.weave`: the assembly. It places the pen cup at x \u221267.5, y \u221225, the card holder at x 22.5, y \u221225 and the phone stand at x 22.5, y 25.\n\nThe card holder and phone stand are wider than the 45 mm socket pitch, so each covers the sockets next to its plug. The tray has 8 sockets, but only some can be used at once. I trimmed the phone stand's depth after the first build because it overhung the tray edge.",
   "grade": {
    "file": true,
    "notes": [],

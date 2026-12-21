@@ -1,0 +1,14 @@
+design clip_dish "clip_dish (from desk_organizer)"
+use "../params.weave"
+
+// a low rounded-square dish one cell wide; same peg as every module
+part clip_dish material PETG {
+  body = rounded_box(44, 44, h: 20, r: 8) at {x: col_d, y: row_f, z: tray_h}
+  base_r = fillet body.bottom.edges 3
+  hollow = shell body.top 2
+  plug = add rounded_box(plug_s, plug_s, h: plug_h, r: 3) at {x: col_d, y: row_f, z: tray_h - plug_h}
+  lead = chamfer plug.bottom.edges 1
+  rim = fillet body.top.edges 0.8
+}
+check min_wall(clip_dish) >= 1.6
+check volume(clip_dish.hollow) >= 25 ml

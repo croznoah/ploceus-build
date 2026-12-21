@@ -1,4 +1,4 @@
-# Panda Build: to do
+# Ploceus: to do
 
 Rewritten 2026-12-19 as the full list for a complete kernel and language; status brought up to date 2026-12-21 (branch `todo-complete`). Earlier done work is in PLAN.md ("Progress"), agent-eval/FINDINGS.md and git history. Slicing and G-code are out of scope.
 
@@ -16,7 +16,7 @@ Ticked = implemented and tested (the test is named after the item). "(partial: .
 
 ## 1. Kernel robustness
 
-- [x] Validate on every build and export: closed, manifold, oriented, no self-intersections, no slivers under tolerance. Each problem says which feature made it. A broken mesh is never exported silently. (panda-kernel `validate.rs`, panda-cli `export_gate.rs`)
+- [x] Validate on every build and export: closed, manifold, oriented, no self-intersections, no slivers under tolerance. Each problem says which feature made it. A broken mesh is never exported silently. (ploceus-kernel `validate.rs`, ploceus-cli `export_gate.rs`)
 - [ ] Loft fuzz case 422 (plane cutting a ruled loft along its seam needs an exact line) and g393 (marched curve end 3e-5 mm off) (partial: 422 builds, `fuzz_regressions::loft_regressions`; no test or record of g393 found)
 - [ ] Near-coincident and tangent geometry: a dedicated fuzz family (faces 1e-5 to 1e-2 mm apart, tangent cylinders and spheres, grazing cuts) (partial: the family exists, `fuzz_families::near_coincident_and_tangent`, refusals ~4.5%; NEAR-TANGENT invalid bodies still open, see the last section)
 - [ ] Spline against spline and loft against loft intersections: fuzz to 0 failures (partial: families in `fuzz_families.rs`, failures kept as known in `nightly_regressions.rs`; not 0, SPLINE-BOOLEAN F5 open)
@@ -24,20 +24,20 @@ Ticked = implemented and tested (the test is named after the item). "(partial: .
 - [x] Shells: thin fins between curved faces; a shell of a loft plus a spigot ("offset of edge could not be fitted") (`kernel_blends::shell_of_a_loft_with_flange_and_spigot`, `thin_fins_and_webs_between_round_faces_stay_solid`)
 - [x] Pointed cone tips (`cone(d1: 12, d2: 0, h: 15)`) and any revolve whose slanted line reaches the axis (`kernel_blends::pointed_cones_*`, `revolve::pointed_cone_full_turn`)
 - [ ] Standing fuzz targets: 100k random operations a night, 0 crashes, 0 hangs, 0 invalid solids. Every case that once failed kept as a regression test. (partial: `fuzz_nightly` runner, 100k-operation runs done and every failure kept in `nightly_regressions.rs`; not scheduled nightly, known failures not 0)
-- [ ] Parameter-variation suite: every example swept across its parameter ranges, >99% valid, with each refusal explained (partial: `panda sweep-all`, last full run 2026-12-20 15556 points, 95.6% valid, 3.6% refused, 0.76% failed, corpus/history.tsv)
-- [x] Hang protection: every kernel operation has a step or time cap and fails with a reason instead of spinning (panda-kernel `budget.rs`; every feature line has a time budget, panda-eval `validate.rs`)
+- [ ] Parameter-variation suite: every example swept across its parameter ranges, >99% valid, with each refusal explained (partial: `ploceus sweep-all`, last full run 2026-12-20 15556 points, 95.6% valid, 3.6% refused, 0.76% failed, corpus/history.tsv)
+- [x] Hang protection: every kernel operation has a step or time cap and fails with a reason instead of spinning (ploceus-kernel `budget.rs`; every feature line has a time budget, ploceus-eval `validate.rs`)
 - [x] STEP import: offset surfaces, splines above degree 7, sphere faces over a pole, files from SolidWorks, Fusion, Onshape and FreeCAD
 
 ## 2. Kernel speed
 
-- [x] Profile budget per corpus design and fail CI when any design regresses by more than 20% (`panda bench`, panda-cli `bench_budget.rs`; timing fails on the second machine, see below)
+- [x] Profile budget per corpus design and fail CI when any design regresses by more than 20% (`ploceus bench`, ploceus-cli `bench_budget.rs`; timing fails on the second machine, see below)
 - [ ] Left from speed round 2: torus-section roots (~12%), triangulation incircle tests (~12%), mass integration (~10%), link-time optimisation (partial: torus roots by bracketed Newton and faster mass integration landed; incircle tests not done; no `lto` in Cargo.toml)
 - [x] `fillet outside`: 51–62 s today. Make it fast and partial: round what it can, skip thread faces, keep to a time budget, list what it skipped. (`round_budget::thread_edges_are_left_as_modelled_and_the_budget_is_kept`, 5 s budget, untried edges in W0524; still load-dependent, SLOW below)
 - [x] Modelled threads (~5 s): build once per size and pitch, then place copies (`speed_paths::a_thread_is_modelled_once_per_size_and_placed_anywhere`)
 - [x] Patterns: one boolean against the whole pattern, not n booleans (`speed_paths::a_pattern_is_one_tool_with_its_copies_side_by_side`)
-- [x] Display meshing at view-dependent quality. Exact meshing only for export and checks. (panda-kernel `display.rs`)
+- [x] Display meshing at view-dependent quality. Exact meshing only for export and checks. (ploceus-kernel `display.rs`)
 - [x] Incremental work inside booleans: reuse the intersection curves of faces neither side changed (`pair_cache::unchanged_face_pairs_come_from_the_cache_with_the_same_result`)
-- [x] GPU (wgpu) renderer in the app and for agent pictures, so a picture costs milliseconds (panda-render, `tests/backends.rs`; ui uses it)
+- [x] GPU (wgpu) renderer in the app and for agent pictures, so a picture costs milliseconds (ploceus-render, `tests/backends.rs`; ui uses it)
 
 ## 3. Modelling: freeform and organic
 
@@ -70,9 +70,9 @@ Ticked = implemented and tested (the test is named after the item). "(partial: .
 - [x] Recovery when an edit breaks later features: report the chain and suggest the smallest fix, and keep building everything not downstream
 - [x] Configurations and variants (`variant small { width: 40 }`), built and checked together (`variants.rs`)
 - [x] Units and material on every quantity the simulations need (force, pressure, temperature, time) (`units_materials.rs`)
-- [x] An edit protocol by feature name in `panda mcp` (replace, insert after, delete) so agents never rewrite a file (`panda edit`, MCP `edit`: replace, insert-after/before, append, delete, rename with references, set)
-- [x] Fix lines that fit the design: fillet and shell errors suggest a repair that was tried and builds, not a generic one (`panda_eval::fixes`: every applicable code fix is tried, marked `(tried: it builds)` or reworded)
-- [x] Language reference stays under ~4k tokens as features grow. Long tails move to `panda docs` topics. (budget test in `panda-cli` docs)
+- [x] An edit protocol by feature name in `ploceus mcp` (replace, insert after, delete) so agents never rewrite a file (`ploceus edit`, MCP `edit`: replace, insert-after/before, append, delete, rename with references, set)
+- [x] Fix lines that fit the design: fillet and shell errors suggest a repair that was tried and builds, not a generic one (`ploceus_eval::fixes`: every applicable code fix is tried, marked `(tried: it builds)` or reworded)
+- [x] Language reference stays under ~4k tokens as features grow. Long tails move to `ploceus docs` topics. (budget test in `ploceus-cli` docs)
 
 ## 6. Assemblies
 
@@ -94,30 +94,30 @@ Every simulation reports in the digest (a number, where it peaks, pass or fail a
 
 ### Structural
 - [x] Loads and supports in the language: `load 20 N at hook.tip toward -z`, `fixed wall.back`, `pressure 0.2 MPa on tank.inside`, plus self-weight (`loads.rs`)
-- [x] Fast reduced models: beams, plates and shells found from the geometry (arms, ribs, walls, hooks), deflection and stress in milliseconds (`structural::the_cantilever_hook_matches_beam_theory`, `the_clamped_plate_matches_roark`, panda-sim `reduced.rs`)
-- [ ] Linear static FEA: from-scratch tetrahedral mesher on the B-rep, quadratic tets, sparse solver on all cores, adaptive refinement where stress peaks. Default budget 2 s. (partial: all of it in panda-sim, `fea_closed_forms.rs`, `fea_reference.rs`, `fea_verify_unseen::adaptive_refinement_does_not_chase_tessellation_facets`; the first mesh is not sized from the part and parts with many small rounds do not converge in budget, see the last section)
+- [x] Fast reduced models: beams, plates and shells found from the geometry (arms, ribs, walls, hooks), deflection and stress in milliseconds (`structural::the_cantilever_hook_matches_beam_theory`, `the_clamped_plate_matches_roark`, ploceus-sim `reduced.rs`)
+- [ ] Linear static FEA: from-scratch tetrahedral mesher on the B-rep, quadratic tets, sparse solver on all cores, adaptive refinement where stress peaks. Default budget 2 s. (partial: all of it in ploceus-sim, `fea_closed_forms.rs`, `fea_reference.rs`, `fea_verify_unseen::adaptive_refinement_does_not_chase_tessellation_facets`; the first mesh is not sized from the part and parts with many small rounds do not converge in budget, see the last section)
 - [x] `check deflection(part, at: …) <= 1 mm`, `check stress(part) <= material.yield / 2`, `check safety_factor(part) >= 2` (`structural.rs`)
 - [x] Stress concentrations at sharp inside corners, with the fillet that brings them down (`structural::a_sharp_step_warns_with_the_fillet_that_fixes_it`)
 - [x] Printed-material behaviour: strength across layers lower than along them (orthotropic), set by the part's print orientation. Material table for PLA, PETG, ABS, ASA, TPU, nylon, CF blends. (`structural::print_orientation_changes_the_strength`, `materials_are_one_table`)
 - [x] Snap-fit strain and force (insert and release), living-hinge strain, compliant mechanism deflection (`structural::snap_hinge_screws_and_bolts`)
-- [x] Fastener pull-out and bearing in plastic, heat-set inserts, thread stripping (panda-sim `fasteners.rs`, `structural::snap_hinge_screws_and_bolts`)
-- [x] Buckling of thin walls and columns (linear eigenvalue) (panda-sim `buckling_closed_forms.rs`, `structural::the_column_matches_euler`)
+- [x] Fastener pull-out and bearing in plastic, heat-set inserts, thread stripping (ploceus-sim `fasteners.rs`, `structural::snap_hinge_screws_and_bolts`)
+- [x] Buckling of thin walls and columns (linear eigenvalue) (ploceus-sim `buckling_closed_forms.rs`, `structural::the_column_matches_euler`)
 - [x] Fatigue for parts that flex repeatedly (cycles to failure from a material S-N table) (`structural::fatigue_and_creep_read_cycles_and_time`)
 - [x] Creep under constant load (shelves, hooks, clamps) over a stated time (same test)
 
 ### Motion and dynamics
-- [x] Dynamic rigid bodies with momentum (falls, bounces, tumbling, rolling), beyond the quasi-static engine (panda-sim `dynamics.rs`; results still depend on its time budget, see the last section)
-- [x] Mechanism kinematics: drive one joint and trace the rest (linkages, gears, cams), with ranges, dead points and collisions over the cycle (`check cycle`, `loops.rs`, panda-sim `kinematics.rs`)
+- [x] Dynamic rigid bodies with momentum (falls, bounces, tumbling, rolling), beyond the quasi-static engine (ploceus-sim `dynamics.rs`; results still depend on its time budget, see the last section)
+- [x] Mechanism kinematics: drive one joint and trace the rest (linkages, gears, cams), with ranges, dead points and collisions over the cycle (`check cycle`, `loops.rs`, ploceus-sim `kinematics.rs`)
 - [x] Forces through mechanisms: torque at the input for a load at the output, joint reaction forces (`check drive_torque`, `sim_other::a_lid_on_a_hinge_balance_holding_torque_and_drive`)
 - [x] Springs, motors and friction in motion runs (`holds_at(spring:, friction:)`, `drive_time(motor:)`, same test)
-- [x] Contact and wear points: where parts rub over a cycle and how far (`check wear`, panda-sim `wear.rs`)
+- [x] Contact and wear points: where parts rub over a cycle and how far (`check wear`, ploceus-sim `wear.rs`)
 
 ### Thermal and fluids
-- [x] Steady heat conduction: hot spots near motors, LEDs, boards in enclosures; `check temperature(part) <= material.softening - 10` (panda-sim `thermal.rs`, `sim_other::heat_in_a_block_rises_about_in_proportion_to_the_power`)
+- [x] Steady heat conduction: hot spots near motors, LEDs, boards in enclosures; `check temperature(part) <= material.softening - 10` (ploceus-sim `thermal.rs`, `sim_other::heat_in_a_block_rises_about_in_proportion_to_the_power`)
 - [x] Glass-transition and heat-deflection checks against the material (a PLA part in a car, near a heated bed, holding a hot drink) (`check keeps_shape`, `sim_other::keeps_shape_knows_the_environment_presets`)
-- [x] Airflow through enclosures and ducts: fast network model of openings and fans first, optional coarse CFD later (panda-sim `airflow.rs`, `airflow_cfd.rs`)
-- [x] Water: flow paths, drainage time, where water pools, beyond `water_held` (panda-sim `water.rs`, `sim_other::a_tray_drains_through_its_hole_about_as_torricelli_says`)
-- [x] Thermal expansion between parts of different materials (fits that bind or loosen) (panda-sim `expansion.rs`, `sim_other::a_steel_axle_in_a_pla_bore_binds...`)
+- [x] Airflow through enclosures and ducts: fast network model of openings and fans first, optional coarse CFD later (ploceus-sim `airflow.rs`, `airflow_cfd.rs`)
+- [x] Water: flow paths, drainage time, where water pools, beyond `water_held` (ploceus-sim `water.rs`, `sim_other::a_tray_drains_through_its_hole_about_as_torricelli_says`)
+- [x] Thermal expansion between parts of different materials (fits that bind or loosen) (ploceus-sim `expansion.rs`, `sim_other::a_steel_axle_in_a_pla_bore_binds...`)
 
 ### Properties already partly there
 - [x] Extend tip-over and standing water to moving parts and loaded states (`sim_other::tip_angle_follows_the_pose_and_the_load_case`, `water_held(pose:)`)
@@ -141,30 +141,30 @@ Every simulation reports in the digest (a number, where it peaks, pass or fail a
 - [ ] Looks-driven prompts: a renderer good enough to judge looks (soft light, ground shadow, filament colours). Make `looks(...)` hard to skip on a vibe request without a reviewer model. (partial: renderer with studio light, ground shadow and filament colours, W0599 for an unstated look, `looks.rs`, `looks_runs.rs`; not shown that it is good enough: the cat stand still failed on looks)
 - [x] Replace the heuristics in W0549 and the requirement-comment keyword match with a better signal (a held device's own sockets) (`held_sockets.rs`)
 - [x] Grommet-style judgment (a cap that must go on over cables): watch for a pattern before adding a check (`installs::a_cap_with_a_closed_slot_cannot_go_on_over_cables_in_place`)
-- [x] `panda sweep` and `panda optimize` extended to simulation results (minimise mass with `deflection <= 1 mm`) (panda-cli `optimize.rs`)
+- [x] `ploceus sweep` and `ploceus optimize` extended to simulation results (minimise mass with `deflection <= 1 mm`) (ploceus-cli `optimize.rs`)
 
 ## 10. Validation
 
 - [ ] Fresh unseen agent prompts each round, on Sonnet and Opus. Full re-run of the held-out and large multi-part sets after each kernel or language round. (partial: unseen rounds u1-u6, recent ones on Opus 5.5 medium only; held-out and multi-part sets not re-run after every round)
 - [ ] 1,000+ real-world parametric designs as a corpus, all building, all valid, all within their time budget (partial: 1028 designs in corpus/manifest.tsv; last recorded run 2026-12-20: 1000 of 1021 valid, 16 refused, 5 failed; unrecorded merge-gate runs on 2026-12-21: 1021 of 1028 valid, 3 refused (all must-refuse), 4 failed (the MESH-CROSS defects), 0 timeouts; 25 designs over 3 s in the last recorded run; next run should use --record)
-- [x] Simulation checked against closed forms (beam, plate, pressure vessel, conduction) and against a reference FEA solver on a set of parts (panda-sim `fea_closed_forms.rs`, `fea_reference.rs`; the reference is a separate Python T10 solver in tools/fea_reference, not an established package)
+- [x] Simulation checked against closed forms (beam, plate, pressure vessel, conduction) and against a reference FEA solver on a set of parts (ploceus-sim `fea_closed_forms.rs`, `fea_reference.rs`; the reference is a separate Python T10 solver in tools/fea_reference, not an established package)
 - [ ] Representative physical prints for the fits, snaps, hinges and loads the checks claim, with results logged against the predictions (partial: coupons, predictions and the compare command in corpus/physical; nothing printed yet)
-- [x] Refusal-rate tracking next to failure rate, so robustness never comes from refusing more (corpus/history.tsv, panda-kernel `refusal_rate.rs`)
+- [x] Refusal-rate tracking next to failure rate, so robustness never comes from refusing more (corpus/history.tsv, ploceus-kernel `refusal_rate.rs`)
 
 ## Open after the December 2026 push
 
 Kernel failure families still open (docs/failure-families.md, ranked; reproducers in docs/failure-families/):
-- MESH-CROSS: meshes of two curved faces cross at their section (4 corpus designs known-defect, 20 sweep points). `mesh-crossing-cross-hole-pin.panda`, `mesh-crossing-penholder.panda`, `mesh-crossing-succulent.panda`, `mesh-fold-flat-spline-revolve.panda`; two seqfuzz `fillet outside` cases in `seqfuzz_known`
-- TERMINATE (E0904): a blend through a sharp corner between curved faces; partly fixed, the crease of two earlier rounds and the mug handle still refused. `blend-terminate-mug-handle.panda`, `blend-trace-mug-handle-crease.panda`
-- NARROW: a blend wider than the face beside it, no overflow. `narrow-seqfuzz-102.panda`, `narrow-seqfuzz-127.panda`, `overflow-earlier-round-*.panda`
-- TOUCH-BLEND: rim case fixed; dividers flush with the rim still refused. `blends-meet-*.panda`
-- JUNCTION: blends meeting at a vertex. `junction-reaches-outside-organizer.panda`, `junction-tool-step-hook.panda`
-- NEAR-TANGENT booleans give an invalid body. `near-tangent-feeder-posts.panda`, `near-tangent-seq11-hole.panda`
-- MESH-OPEN: holes in the mesh of trimmed blend and spline faces. `mesh-open-knob-pointer.panda`, `mesh-open-napkin.panda`, `mesh-open-spline-fairing.panda`
-- HANDLE-TOUCH: zero thickness where a revolved handle meets a cylinder (likely a false refusal). `touch-mug-handle-sweep.panda`, `touch-mug-handle-attempt.panda`
+- MESH-CROSS: meshes of two curved faces cross at their section (4 corpus designs known-defect, 20 sweep points). `mesh-crossing-cross-hole-pin.weave`, `mesh-crossing-penholder.weave`, `mesh-crossing-succulent.weave`, `mesh-fold-flat-spline-revolve.weave`; two seqfuzz `fillet outside` cases in `seqfuzz_known`
+- TERMINATE (E0904): a blend through a sharp corner between curved faces; partly fixed, the crease of two earlier rounds and the mug handle still refused. `blend-terminate-mug-handle.weave`, `blend-trace-mug-handle-crease.weave`
+- NARROW: a blend wider than the face beside it, no overflow. `narrow-seqfuzz-102.weave`, `narrow-seqfuzz-127.weave`, `overflow-earlier-round-*.weave`
+- TOUCH-BLEND: rim case fixed; dividers flush with the rim still refused. `blends-meet-*.weave`
+- JUNCTION: blends meeting at a vertex. `junction-reaches-outside-organizer.weave`, `junction-tool-step-hook.weave`
+- NEAR-TANGENT booleans give an invalid body. `near-tangent-feeder-posts.weave`, `near-tangent-seq11-hole.weave`
+- MESH-OPEN: holes in the mesh of trimmed blend and spline faces. `mesh-open-knob-pointer.weave`, `mesh-open-napkin.weave`, `mesh-open-spline-fairing.weave`
+- HANDLE-TOUCH: zero thickness where a revolved handle meets a cylinder (likely a false refusal). `touch-mug-handle-sweep.weave`, `touch-mug-handle-attempt.weave`
 - SHELL-ROUND: shell walls as thick as a rounded edge (sweep only, 18 points)
-- REBUILD-FACE: "a hole lies outside every boundary". `rebuild-face-lamp.panda`
-- CUSP: fillet across a tangent closing gap, no fix. `cusp-organizer.panda`
+- REBUILD-FACE: "a hole lies outside every boundary". `rebuild-face-lamp.weave`
+- CUSP: fillet across a tangent closing gap, no fix. `cusp-organizer.weave`
 - SLOW: 25 corpus designs over 3 s; `fillet outside` results depend on machine load (budget by clock, not work)
 - PARSE-NOFIX: E0101 parse errors with no fix line (`h-mug`, `e-bracket-slot`, `h-edit-bracket.2` attempts)
 - Kernel fuzz families F1, F2, F4-F7 (NURBS-BLEND, NURBS-COINCIDENT, JUNCTION-RIGID, SPLINE-BOOLEAN, CLASSIFY-DISAGREE, workload refusals); F3 fixed
@@ -189,7 +189,7 @@ UI leftovers:
 - Tutorial illustrations are pre-recorded samples.
 - "→" renders as a missing glyph.
 - The motion card lets you drag loop members directly.
-- Hardware placement positions are not exposed by panda-eval's `Model`.
+- Hardware placement positions are not exposed by ploceus-eval's `Model`.
 - Earlier builds in the builds strip show only their log (geometry freed).
 
 Process notes for agents:

@@ -7,7 +7,7 @@ A reviewer found these problems:
 
 ## Answer
 
-1. **Low front wall.** I tried to cut a notch in the front wall, but I mixed up the axes. On a side face the second size is the vertical one, so `box(50, wall+2, depth: 18)` made a notch only 4.4 mm tall and about 2.6 mm deep. I did not load `panda-placement` or `panda-shapes`, so I guessed at the syntax. When the notch came out tiny, I deleted it rather than fixing it. I told myself that 1 mm of sponge above the rim was enough to grab. I never worked out how much room fingers need. The 4 mm side gaps were just a default clearance, and I did not think about fingers there.
+1. **Low front wall.** I tried to cut a notch in the front wall, but I mixed up the axes. On a side face the second size is the vertical one, so `box(50, wall+2, depth: 18)` made a notch only 4.4 mm tall and about 2.6 mm deep. I did not load `ploceus-placement` or `ploceus-shapes`, so I guessed at the syntax. When the notch came out tiny, I deleted it rather than fixing it. I told myself that 1 mm of sponge above the rim was enough to grab. I never worked out how much room fingers need. The 4 mm side gaps were just a default clearance, and I did not think about fingers there.
 
    **Drainage.** I treated "water collects in the tray and you tip it out" as an acceptable outlet. I did not seriously weigh drain slots or a spout. I also did not write a `water_held` check, even though the instructions say wet objects need one. Taller solid walls also cut airflow, and I did not think about that.
 

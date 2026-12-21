@@ -18,7 +18,7 @@
    "Skill": 1
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 4,
   "build_errors": [
@@ -444,8 +444,8 @@
    "Bash": 4
   },
   "skills": [
-   "panda-shapes",
-   "panda-outlines"
+   "ploceus-shapes",
+   "ploceus-outlines"
   ],
   "builds": 4,
   "build_errors": [
@@ -458,7 +458,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "I added `bracket_lh` to `design.panda` as a mirror image of the original in y, and the original `bracket` is unchanged. I checked the digest numbers but didn't open look.png.\n\n- **Upright:** it is on the \u2212y side (y \u221215..\u221212), with the same vertical slot and the two gussets, all mirrored.\n- **Base holes:** the two M4 holes in the base move to y = +1.5, mirrored from the original's y = \u22121.5.\n- **Position:** I set the left-hand part beside the original at x = 60 (x 35..85) so the two don't overlap. The build reports 0 overlap between them. To print or use it elsewhere, move the part's x offsets.\n- **Build:** 0 errors and 0 warnings. Each part is 8,936 mm\u00b3, the same as the original.\n\nThe mirror isn't a built feature yet, so the second part is written out in full. If you change a dimension, change it in both parts.",
+  "reply": "I added `bracket_lh` to `design.weave` as a mirror image of the original in y, and the original `bracket` is unchanged. I checked the digest numbers but didn't open look.png.\n\n- **Upright:** it is on the \u2212y side (y \u221215..\u221212), with the same vertical slot and the two gussets, all mirrored.\n- **Base holes:** the two M4 holes in the base move to y = +1.5, mirrored from the original's y = \u22121.5.\n- **Position:** I set the left-hand part beside the original at x = 60 (x 35..85) so the two don't overlap. The build reports 0 overlap between them. To print or use it elsewhere, move the part's x offsets.\n- **Build:** 0 errors and 0 warnings. Each part is 8,936 mm\u00b3, the same as the original.\n\nThe mirror isn't a built feature yet, so the second part is written out in full. If you change a dimension, change it in both parts.",
   "grade": {
    "file": true,
    "notes": [],
@@ -610,7 +610,7 @@
     "cost": 0.0643456,
     "renders": 1
    },
-   "interview": "1. **Problems and what I assumed**\n   - I never opened look.png in any turn. I treated \"0 errors\" and the digest's coordinates as enough. I considered looking and skipped it to save effort, which goes against the workflow. The `spin 90` slot, the gusset triangles and the mirrored part were all confirmed only by digest numbers.\n   - I never wrote the requirements list at the top of `design.panda`. I also never added `check single_solid`, so I didn't check that the gussets fuse into one solid.\n   - My first gusset edit failed because I tried to replace a bare `}` that appears twice. I also ran the build in parallel with that edit, so its output was stale. I noticed this and redid it.\n   - I assumed `spin 90` would turn a slot upright on a side face, and that `at {x: 60}` means part coordinates. I didn't consider alternatives. Both held up in the digest.\n   - I wrote the left-hand part out by hand, since mirroring isn't built. It is a copy that can drift from the original.\n\n2. **Did I see them?** No. None of these showed up as errors, and I didn't look at the renders. A `--look` image saved without being read doesn't help. The digest did catch the gusset being clipped at y = 12, which fits with it joining the wall.\n\n3. **Confusing or missing**\n   - `spin` appears in the shapes skill only for gears and hex, so I used it on a slot by guesswork. I couldn't tell from the docs whether `spin` or `along` was the right way to turn it.\n   - The line \"M4 through `bracket.bh` x2 go into nothing in the design\" reads like a warning for a bracket meant to screw to something outside the design. The note is correct, but it makes the design look wrong.\n   - The skills don't say whether `at` coordinates on a placed part are absolute or relative to the face centre. I had to infer it.\n   - Two parts in one file are drawn together. There's no hint on how to lay out a variant part, which is why I used an x offset.\n\n4. **Single most useful change:** a built `mirror`, or a way to reuse a part with a transform (for example `part bracket_lh = mirror(bracket, y) at {x: 60}`). It would have removed the duplicated copy. It would also have made the left-hand version safe to keep in step with the original."
+   "interview": "1. **Problems and what I assumed**\n   - I never opened look.png in any turn. I treated \"0 errors\" and the digest's coordinates as enough. I considered looking and skipped it to save effort, which goes against the workflow. The `spin 90` slot, the gusset triangles and the mirrored part were all confirmed only by digest numbers.\n   - I never wrote the requirements list at the top of `design.weave`. I also never added `check single_solid`, so I didn't check that the gussets fuse into one solid.\n   - My first gusset edit failed because I tried to replace a bare `}` that appears twice. I also ran the build in parallel with that edit, so its output was stale. I noticed this and redid it.\n   - I assumed `spin 90` would turn a slot upright on a side face, and that `at {x: 60}` means part coordinates. I didn't consider alternatives. Both held up in the digest.\n   - I wrote the left-hand part out by hand, since mirroring isn't built. It is a copy that can drift from the original.\n\n2. **Did I see them?** No. None of these showed up as errors, and I didn't look at the renders. A `--look` image saved without being read doesn't help. The digest did catch the gusset being clipped at y = 12, which fits with it joining the wall.\n\n3. **Confusing or missing**\n   - `spin` appears in the shapes skill only for gears and hex, so I used it on a slot by guesswork. I couldn't tell from the docs whether `spin` or `along` was the right way to turn it.\n   - The line \"M4 through `bracket.bh` x2 go into nothing in the design\" reads like a warning for a bracket meant to screw to something outside the design. The note is correct, but it makes the design look wrong.\n   - The skills don't say whether `at` coordinates on a placed part are absolute or relative to the face centre. I had to infer it.\n   - Two parts in one file are drawn together. There's no hint on how to lay out a variant part, which is why I used an x offset.\n\n4. **Single most useful change:** a built `mirror`, or a way to reuse a part with a transform (for example `part bracket_lh = mirror(bracket, y) at {x: 60}`). It would have removed the duplicated copy. It would also have made the left-hand version safe to keep in step with the original."
   }
  },
  {
@@ -632,7 +632,7 @@
    "Skill": 1
   },
   "skills": [
-   "panda-placement"
+   "ploceus-placement"
   ],
   "builds": 3,
   "build_errors": [
@@ -644,7 +644,7 @@
   "probes": 0,
   "looks": 0,
   "denied": [],
-  "reply": "The grid in `design.panda` is now 8 M4 clearance holes (4.5 mm diameter), still 4 columns 20 mm apart along x. The middle row is gone, so the two remaining rows sit at y = \u00b120, which is 40 mm apart.\n\nThe build shows 12 holes through the plate (the 4 M3 corner holes plus the 8 grid holes), with 0 errors and 0 warnings. The grid holes reach x \u00b132.25 and y \u00b122.25, well inside the corner holes at \u00b145 and \u00b135. I didn't render the views this time.",
+  "reply": "The grid in `design.weave` is now 8 M4 clearance holes (4.5 mm diameter), still 4 columns 20 mm apart along x. The middle row is gone, so the two remaining rows sit at y = \u00b120, which is 40 mm apart.\n\nThe build shows 12 holes through the plate (the 4 M3 corner holes plus the 8 grid holes), with 0 errors and 0 warnings. The grid holes reach x \u00b132.25 and y \u00b122.25, well inside the corner holes at \u00b145 and \u00b135. I didn't render the views this time.",
   "grade": {
    "file": true,
    "notes": [],
@@ -773,7 +773,7 @@
     "cost": 0.0577282,
     "renders": 1
    },
-   "interview": "1. **What I assumed.**\n   - **Grid orientation:** I read \"4 x 3\" as 4 columns along x and 3 rows along y. The docs' `grid(5, 2, 10, 8)` example (x count first) supported that. I never considered 3 along x and 4 along y, and I didn't tell you which way I'd read it. Your plate is wider in x, so my reading is probably right, but it was a guess.\n   - **Dropping the middle row:** I kept the outer rows where they were (y = \u00b120) and changed the y spacing to 40. The alternative was to re-space the rows at 20 mm, which would have put them at y = \u00b110. I chose the first because it removes holes without moving the others. I mentioned the 40 mm spacing in my reply but didn't flag it as a choice.\n   - **Skipped steps:** I treated these as small edits and skipped parts of the workflow. I wrote no requirements list at the top of `design.panda`. I ran `--look` once but never opened `look.png`. I checked everything from digest numbers only.\n\n2. **Did I see it?** No, because I never looked at the render. The digest's `[x \u2026, y \u2026]` extents did confirm the hole positions, but they can't show an orientation mix-up. Opening the image would have caught that. The tool could have printed a one-line reminder when `--look` writes `look.png` and nobody opens it.\n\n3. **Confusing or missing.**\n   - **`grid` has no way to omit points.** The skill says only \"`at grid(5, 2, 10, 8)` gives 5 x 2 points\u2026 To move a row or grid off-centre\u2026 use a list.\" I had to rebuild the grid with a changed spacing instead of removing one row.\n   - **The \"screws go into nothing\" note is noise here.** The digest repeats \"`M3 through plate.holes x4 go into nothing in the design (as screws into a wall should)`\" for a plain mounting plate. The parenthetical reads oddly and I learned to ignore it.\n   - **The first edit came before the skill.** I edited before loading the placement skill, so the grid syntax came from memory, not the docs.\n\n4. **Single most useful change:** let `grid` take an omit or skip option, for example `grid(4, 3, 20, 20, skip: row(2))`, and say in the docs which axis the first count belongs to."
+   "interview": "1. **What I assumed.**\n   - **Grid orientation:** I read \"4 x 3\" as 4 columns along x and 3 rows along y. The docs' `grid(5, 2, 10, 8)` example (x count first) supported that. I never considered 3 along x and 4 along y, and I didn't tell you which way I'd read it. Your plate is wider in x, so my reading is probably right, but it was a guess.\n   - **Dropping the middle row:** I kept the outer rows where they were (y = \u00b120) and changed the y spacing to 40. The alternative was to re-space the rows at 20 mm, which would have put them at y = \u00b110. I chose the first because it removes holes without moving the others. I mentioned the 40 mm spacing in my reply but didn't flag it as a choice.\n   - **Skipped steps:** I treated these as small edits and skipped parts of the workflow. I wrote no requirements list at the top of `design.weave`. I ran `--look` once but never opened `look.png`. I checked everything from digest numbers only.\n\n2. **Did I see it?** No, because I never looked at the render. The digest's `[x \u2026, y \u2026]` extents did confirm the hole positions, but they can't show an orientation mix-up. Opening the image would have caught that. The tool could have printed a one-line reminder when `--look` writes `look.png` and nobody opens it.\n\n3. **Confusing or missing.**\n   - **`grid` has no way to omit points.** The skill says only \"`at grid(5, 2, 10, 8)` gives 5 x 2 points\u2026 To move a row or grid off-centre\u2026 use a list.\" I had to rebuild the grid with a changed spacing instead of removing one row.\n   - **The \"screws go into nothing\" note is noise here.** The digest repeats \"`M3 through plate.holes x4 go into nothing in the design (as screws into a wall should)`\" for a plain mounting plate. The parenthetical reads oddly and I learned to ignore it.\n   - **The first edit came before the skill.** I edited before loading the placement skill, so the grid syntax came from memory, not the docs.\n\n4. **Single most useful change:** let `grid` take an omit or skip option, for example `grid(4, 3, 20, 20, skip: row(2))`, and say in the docs which axis the first count belongs to."
   }
  },
  {
@@ -796,7 +796,7 @@
    "Bash": 1
   },
   "skills": [
-   "panda-edges"
+   "ploceus-edges"
   ],
   "builds": 1,
   "build_errors": [
@@ -806,7 +806,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I added a 6 mm radius fillet where the column meets the base (`root = fillet column.bottom.edges 6` in `design.panda`). It builds with 0 errors and 0 warnings. A y=0 cross-section shows a smooth concave curve from the column into the base, and it still prints as one solid.\n\n- **Height:** the overall height is unchanged. The part is still 52 mm from the feet at z = \u22123 to the cap at z = 49.\n- **Material:** the fillet adds about 550 mm\u00b3 at the joint. That spreads the load over a wider area and removes the sharp inside corner where it snapped.\n- **Radius:** I chose 6 mm. It leaves 4 mm of flat base around the fillet, since the base reaches 10 mm out from the column.\n\nI haven't done a strength analysis, so I can't say how much stronger the joint is. If you need more, a larger radius is possible, up to about 9 mm.",
+  "reply": "I added a 6 mm radius fillet where the column meets the base (`root = fillet column.bottom.edges 6` in `design.weave`). It builds with 0 errors and 0 warnings. A y=0 cross-section shows a smooth concave curve from the column into the base, and it still prints as one solid.\n\n- **Height:** the overall height is unchanged. The part is still 52 mm from the feet at z = \u22123 to the cap at z = 49.\n- **Material:** the fillet adds about 550 mm\u00b3 at the joint. That spreads the load over a wider area and removes the sharp inside corner where it snapped.\n- **Radius:** I chose 6 mm. It leaves 4 mm of flat base around the fillet, since the base reaches 10 mm out from the column.\n\nI haven't done a strength analysis, so I can't say how much stronger the joint is. If you need more, a larger radius is possible, up to about 9 mm.",
   "grade": {
    "file": true,
    "notes": [
@@ -901,7 +901,7 @@
    "Bash": 2
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 2,
   "build_errors": [
@@ -1238,7 +1238,7 @@
     "cost": 0.057024399999999996,
     "renders": 1
    },
-   "interview": "1. **What I assumed.**\n   - I never opened `look.png`, in either turn. I treated \"0 errors, 0 warnings\" and the digest numbers as enough. I didn't weigh looking against skipping it. I just moved on, and my own workflow told me to look.\n   - I wrote only a short requirements list. I didn't walk through using the part, so I never asked whether a standoff needs a tapped bore (`M3 tap`) or a clearance bore. I kept the original `M3 clearance` without questioning it. A clearance bore only passes a screw through, so a screw can't thread into it. That may be wrong for what you need.\n   - I assumed \"this\" meant the standoff already in the file. I also chose to space the three parts 12 mm apart along x without considering other layouts.\n   - I tried `sed` through Bash, which the instructions say not to do, and it was denied. I had assumed shell edits were fine.\n   - I said a wrench \"goes on from the side along x\" without checking it. That claim was a guess from the flats facing \u00b1y.\n\n2. **Did I see it?** No, because I didn't look at the renders. The digest does show the hex size and the bore, and 1.8 mm of wall at the flats is fine. It says nothing about how a wrench would reach the part, and nothing flags that a clearance bore can't hold a screw.\n\n3. **What was confusing.**\n   - The digest repeats \"`go into nothing in the design (as screws into a wall should)`\" on every bore. It reads as a warning but is just an informational note. It gave me no sign of whether a through hole is right for a standoff.\n   - The digest shows the body as \"`hex af7 at \u2026`\", cut off, so it doesn't show the hex orientation. I only found the flats by reading the y extents.\n   - I read only one grep line of `panda-shapes` and not the whole skill, so I may have missed details.\n\n4. **One change.** Make `--look` impossible to ignore. For example, the digest could end with \"views not yet inspected\" until the image is read. It could also state orientation facts, such as \"hex flats face \u00b1y\", so I can't skip checking them."
+   "interview": "1. **What I assumed.**\n   - I never opened `look.png`, in either turn. I treated \"0 errors, 0 warnings\" and the digest numbers as enough. I didn't weigh looking against skipping it. I just moved on, and my own workflow told me to look.\n   - I wrote only a short requirements list. I didn't walk through using the part, so I never asked whether a standoff needs a tapped bore (`M3 tap`) or a clearance bore. I kept the original `M3 clearance` without questioning it. A clearance bore only passes a screw through, so a screw can't thread into it. That may be wrong for what you need.\n   - I assumed \"this\" meant the standoff already in the file. I also chose to space the three parts 12 mm apart along x without considering other layouts.\n   - I tried `sed` through Bash, which the instructions say not to do, and it was denied. I had assumed shell edits were fine.\n   - I said a wrench \"goes on from the side along x\" without checking it. That claim was a guess from the flats facing \u00b1y.\n\n2. **Did I see it?** No, because I didn't look at the renders. The digest does show the hex size and the bore, and 1.8 mm of wall at the flats is fine. It says nothing about how a wrench would reach the part, and nothing flags that a clearance bore can't hold a screw.\n\n3. **What was confusing.**\n   - The digest repeats \"`go into nothing in the design (as screws into a wall should)`\" on every bore. It reads as a warning but is just an informational note. It gave me no sign of whether a through hole is right for a standoff.\n   - The digest shows the body as \"`hex af7 at \u2026`\", cut off, so it doesn't show the hex orientation. I only found the flats by reading the y extents.\n   - I read only one grep line of `ploceus-shapes` and not the whole skill, so I may have missed details.\n\n4. **One change.** Make `--look` impossible to ignore. For example, the digest could end with \"views not yet inspected\" until the image is read. It could also state orientation facts, such as \"hex flats face \u00b1y\", so I can't skip checking them."
   }
  },
  {
@@ -1260,7 +1260,7 @@
    "Skill": 1
   },
   "skills": [
-   "panda-placement"
+   "ploceus-placement"
   ],
   "builds": 3,
   "build_errors": [

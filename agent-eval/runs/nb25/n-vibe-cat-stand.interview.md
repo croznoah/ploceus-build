@@ -20,7 +20,7 @@ A reviewer found these problems:
    - W0549 asks for a `port` on the phone. The request was a stand, and I had no real phone socket to model. It stays as a permanent warning.
    - I wrote "charging cable passes through floor; stable" in the comment list. That is a bad trigger for W0549, which quotes my comment text back at me.
    - The `visible` check first errored with "give the faces to see", then worked once the part built. The message blamed the wrong thing.
-   - I tried a Python one-liner in the shell to reorder parts. That was denied, correctly, because the shell is for `panda` only.
+   - I tried a Python one-liner in the shell to reorder parts. That was denied, correctly, because the shell is for `ploceus` only.
    - The part-order error (E0306) was clear. The slot digest line, `width(cat.slot) is 112 mm`, made my width check look meaningless.
 
 4. **Single change.** Make the `looks` check required whenever the request uses a style word like "cute", and make it fail, not warn, until it has a `seen:` text. Second choice: add an organic-shapes example for a head, ears and a curved tail. It would show ears growing from the top, built with `loft` or `sweep` or a tilted box.

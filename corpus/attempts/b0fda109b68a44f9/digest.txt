@@ -23,18 +23,18 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0538] organizer.phone_slot: `toward` points straight out of the face it is placed on (that face faces -y), so it gives no way to lean
-  --> design.panda:17:71
+  --> design.weave:17:71
    |  phone_slot = cut box(90, 12, depth: 30) on ledge.top tilt 15 toward -y
    |                                                                      ^^
    = fix: pick a direction along the face, square to -y; note that a feature's `top` is its far end, the way it grew, which need not be up
    = downstream: skipped `phone.ph`; everything else was built, so fixing this line is the whole fix for them
 warning[W0546] organizer.sides: `organizer.sides` (40 x 50 x 85 mm x2) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:13:3
+  --> design.weave:13:3
    |  sides = cut box(cell_w, cell_d, depth: height - 5) on body.top at [{x: -offset}, {x: offset}]
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.sides) >= 40` (tried: it builds), `check depth(organizer.sides) >= 50` (tried: it builds) (each of the 2 copies is measured, the smallest decides). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
 warning[W0546] organizer.mid: `organizer.mid` (80 x 50 x 85 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:14:3
+  --> design.weave:14:3
    |  mid   = cut box(mid_w, cell_d, depth: height - 5) on body.top
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.mid) >= 80` (tried: it builds), `check depth(organizer.mid) >= 50` (tried: it builds), `check volume(organizer.mid) >= 340 ml` (tried: it builds, but then the check fails here (volume(organizer.mid) >= 340 ml), so adapt it). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

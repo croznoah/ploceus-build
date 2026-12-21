@@ -44,7 +44,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] lid.top_r: a fillet of 2.5 mm does not fit on the edge between plate.top and plate.corner(+x-y): plate.top is only 1.8 mm wide there
-  --> design.panda:51:3
+  --> design.weave:51:3
    |  top_r  = fillet edges(plate.top, plate) lid_round
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `top_r  = fillet edges(plate.top, plate) (lid_round) * 0.5` (tried: it builds): the largest of (lid_round) * 0.75, (lid_round) * 0.5, (lid_round) * 0.3 that does. Or: the largest fillet that fits there is just under 1.8 mm

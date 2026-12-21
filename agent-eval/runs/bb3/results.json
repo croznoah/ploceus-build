@@ -14,13 +14,13 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Bash": 1,
    "Edit": 2
   },
   "skills": [
-   "panda-assembly",
-   "panda-params"
+   "ploceus-assembly",
+   "ploceus-params"
   ],
   "builds": 2,
   "build_errors": [
@@ -33,7 +33,7 @@
   "denied": [
    "Bash:{\"command\": \"sed -i 's/box(116, 42, h: H - 4)/box(116, 44, h: H - 4)/; s/y: 25.5/y: 26.5/g; s/y: -25.5/y: -26.5/g; s/box"
   ],
-  "reply": "I've built the box in `design.panda`. It builds with 0 warnings and all 5 checks pass: single solid per part, wall at least 1.6 mm, 0.3 mm clearance to the tube, and a cavity of 72.7 ml. I checked the door slide, the USB notch, the overlaps and the tube clearance in the build. I did not test it on a real bike or print it.\n\n**Layout** (tube along x, box on top of it):\n- **Saddle:** the underside is cut to a 32.4 mm cradle for the 31.8 mm tube. Two wings with 22 \u00d7 3.5 mm slots take straps, either 20 mm velcro or cable ties. The strap runs down through a slot, under the tube and up the other side. Nothing crosses the top, so the door stays free.\n- **Cavity:** 110 \u00d7 36 mm inside, with 3 mm walls, in two bays.\n  - The ESP32 (52 \u00d7 28 mm) rests on two rails over the IMU board (21 \u00d7 16 \u00d7 3 mm), with its USB end at the \u2212x end wall.\n  - The battery bay takes a 50 \u00d7 34 \u00d7 6 mm cell, which is the 603450 size for 600 mAh; I assumed that size, so check yours. A divider rib sits between the bays, and the cell lifts straight out.\n- **USB:** the \u2212x end wall has a notch open to the top so the board lifts out with its connector.\n- **Door:** a 2.4 mm plate in a T-groove along the top. It slides out toward +x, with a finger tab on the end. The build confirms it moves 110 mm without hitting anything.\n\n**Limits:**\n- The box is 116 \u00d7 62 mm across the wings and 32 mm tall, plus the tube clearance. The height comes from the tube sitting below the cavity floor.\n- The door has nothing to hold it shut, so on rough ground it could slide open. A small detent bump or a strip of tape would fix that, and I haven't modelled either.\n- There is no opening yet for the battery or IMU leads. Both stay inside the box, so none is needed unless you want an external connector.\n- Measure your actual battery and board before printing; if they differ from what I assumed, the cavity and rail positions are the numbers to change.",
+  "reply": "I've built the box in `design.weave`. It builds with 0 warnings and all 5 checks pass: single solid per part, wall at least 1.6 mm, 0.3 mm clearance to the tube, and a cavity of 72.7 ml. I checked the door slide, the USB notch, the overlaps and the tube clearance in the build. I did not test it on a real bike or print it.\n\n**Layout** (tube along x, box on top of it):\n- **Saddle:** the underside is cut to a 32.4 mm cradle for the 31.8 mm tube. Two wings with 22 \u00d7 3.5 mm slots take straps, either 20 mm velcro or cable ties. The strap runs down through a slot, under the tube and up the other side. Nothing crosses the top, so the door stays free.\n- **Cavity:** 110 \u00d7 36 mm inside, with 3 mm walls, in two bays.\n  - The ESP32 (52 \u00d7 28 mm) rests on two rails over the IMU board (21 \u00d7 16 \u00d7 3 mm), with its USB end at the \u2212x end wall.\n  - The battery bay takes a 50 \u00d7 34 \u00d7 6 mm cell, which is the 603450 size for 600 mAh; I assumed that size, so check yours. A divider rib sits between the bays, and the cell lifts straight out.\n- **USB:** the \u2212x end wall has a notch open to the top so the board lifts out with its connector.\n- **Door:** a 2.4 mm plate in a T-groove along the top. It slides out toward +x, with a finger tab on the end. The build confirms it moves 110 mm without hitting anything.\n\n**Limits:**\n- The box is 116 \u00d7 62 mm across the wings and 32 mm tall, plus the tube clearance. The height comes from the tube sitting below the cavity floor.\n- The door has nothing to hold it shut, so on rough ground it could slide open. A small detent bump or a strip of tape would fix that, and I haven't modelled either.\n- There is no opening yet for the battery or IMU leads. Both stay inside the box, so none is needed unless you want an external connector.\n- Measure your actual battery and board before printing; if they differ from what I assumed, the cavity and rail positions are the numbers to change.",
   "grade": {
    "file": true,
    "notes": [
@@ -123,13 +123,13 @@
   "tools": {
    "Skill": 2,
    "Write": 2,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Bash": 1,
    "Edit": 1
   },
   "skills": [
-   "panda-assembly",
-   "panda-params"
+   "ploceus-assembly",
+   "ploceus-params"
   ],
   "builds": 3,
   "build_errors": [
@@ -143,7 +143,7 @@
   "denied": [
    "Bash:{\"command\": \"sed -i \\\\\\n -e 's/^param floor_z = 19 .*/param floor_z = 21         \\\\/\\\\/ cavity floor (4.9 mm of material"
   ],
-  "reply": "I've built the box as one design file, `design.panda`. All 7 checks pass, and the build reports 0 errors and 0 warnings. I haven't printed it or tried it on a bike, and the build can't test strength. A short caveat on the build report is at the end.\n\n**Layout**\n- **Orientation:** the tube is drawn horizontal along y. A real downtube slopes, but the box sits on it the same way.\n- **Body:** 45 \u00d7 81 mm and 35 mm tall, in PETG. It has a saddle cut for the 31.8 mm tube with 0.2 mm clearance, and the build shows exactly that gap.\n- **Straps:** four ears (two per side) have 4 \u00d7 12 mm slots for velcro or zip-tie straps up to about 10 mm wide. The strap goes up through a slot, over the lid and down the other side.\n- **Cavity:** 40 \u00d7 76 mm inside, 20 mm deep, 60.8 ml.\n- **Battery:** the 600 mAh LiPo (modelled as 50 \u00d7 34 \u00d7 6.5 mm) lies on the floor under two side rails. It sits at the -y end, so it slides straight out through the door opening.\n- **ESP32:** the 52 \u00d7 28 mm board rests on those rails, above the battery. Its USB end is at +y, with a 12 \u00d7 4 mm port cut in that end wall.\n- **IMU:** the IMU (modelled as 20 \u00d7 15 \u00d7 3 mm) lies on the floor under the ESP32's +y end.\n- **Door:** it slides sideways (+x) in T-rails on the -y end and has a finger knob. It slides 46 mm and hits nothing, and it clears the body by 0.25 mm.\n- **Lid:** the lid is held by four M2 screws into tapped bosses. The two bosses at the battery end are short, so they don't block the battery's path.\n\n**What I assumed**\n- **Sizes:** I assumed the LiPo and IMU sizes above; you only gave the ESP32's. Check them against your actual battery (a 603450 cell is typical) and IMU board before printing. The `inner_x` and `inner_y` parameters resize the cavity.\n- **Door:** it has no detent, so it relies on a snug fit. If it creeps open from vibration, add a dimple and bump, or a strip of tape.\n- **Sensor mounting:** the ESP32 and IMU are located only loosely, since I added no posts or screw holes for them. If you want the IMU rigid to the frame, add M2 standoffs.\n- **Build report:** it lists \"2 sealed hollows\" in the body. I didn't track them down. They look like tiny slivers where the bosses meet the walls, and they don't affect the design.",
+  "reply": "I've built the box as one design file, `design.weave`. All 7 checks pass, and the build reports 0 errors and 0 warnings. I haven't printed it or tried it on a bike, and the build can't test strength. A short caveat on the build report is at the end.\n\n**Layout**\n- **Orientation:** the tube is drawn horizontal along y. A real downtube slopes, but the box sits on it the same way.\n- **Body:** 45 \u00d7 81 mm and 35 mm tall, in PETG. It has a saddle cut for the 31.8 mm tube with 0.2 mm clearance, and the build shows exactly that gap.\n- **Straps:** four ears (two per side) have 4 \u00d7 12 mm slots for velcro or zip-tie straps up to about 10 mm wide. The strap goes up through a slot, over the lid and down the other side.\n- **Cavity:** 40 \u00d7 76 mm inside, 20 mm deep, 60.8 ml.\n- **Battery:** the 600 mAh LiPo (modelled as 50 \u00d7 34 \u00d7 6.5 mm) lies on the floor under two side rails. It sits at the -y end, so it slides straight out through the door opening.\n- **ESP32:** the 52 \u00d7 28 mm board rests on those rails, above the battery. Its USB end is at +y, with a 12 \u00d7 4 mm port cut in that end wall.\n- **IMU:** the IMU (modelled as 20 \u00d7 15 \u00d7 3 mm) lies on the floor under the ESP32's +y end.\n- **Door:** it slides sideways (+x) in T-rails on the -y end and has a finger knob. It slides 46 mm and hits nothing, and it clears the body by 0.25 mm.\n- **Lid:** the lid is held by four M2 screws into tapped bosses. The two bosses at the battery end are short, so they don't block the battery's path.\n\n**What I assumed**\n- **Sizes:** I assumed the LiPo and IMU sizes above; you only gave the ESP32's. Check them against your actual battery (a 603450 cell is typical) and IMU board before printing. The `inner_x` and `inner_y` parameters resize the cavity.\n- **Door:** it has no detent, so it relies on a snug fit. If it creeps open from vibration, add a dimple and bump, or a strip of tape.\n- **Sensor mounting:** the ESP32 and IMU are located only loosely, since I added no posts or screw holes for them. If you want the IMU rigid to the frame, add M2 standoffs.\n- **Build report:** it lists \"2 sealed hollows\" in the body. I didn't track them down. They look like tiny slivers where the bosses meet the walls, and they don't affect the design.",
   "grade": {
    "file": true,
    "notes": [

@@ -9,7 +9,7 @@ A reviewer found these problems:
 
 1. **Body floating over air.** I assumed that raising the body was the only way to get floor clearance, and that "supports are the slicer's job", which the digest's own "Not checked" note says. I did not seriously consider the alternatives. One was to connect the body to the bed with break-off tabs or sacrificial ribs, which I could have modelled and then removed. The other was to give the body a 45° sloped underside. My statement that any way of putting the body back on the bed would make it touch the floor again was wrong. I wrote it without testing it.
 
-   **Skipped check.** I added `check min_z(body) >= 3` without loading `panda-params`, which would have said whether `min_z` exists. I guessed the name. It came back as "skip … `min_z` is not evaluated yet", so that clearance claim is backed by no passing check.
+   **Skipped check.** I added `check min_z(body) >= 3` without loading `ploceus-params`, which would have said whether `min_z` exists. I guessed the name. It came back as "skip … `min_z` is not evaluated yet", so that clearance claim is backed by no passing check.
 
 2. I saw the W0577 warnings in the digest. They said plainly that the print fails and `body` prints on air. I treated them as a trade-off to report, not as a defect to fix. The system prompt says to clear every warning, and I didn't follow it. The front render could not show this problem, because it shows the assembled car and not the printed state. The "skip" line was visible, and I wrongly let it stand.
 

@@ -15,7 +15,7 @@ Before you hand the branch back: `scripts/check full` (the release suite a merge
 
 While you iterate on a kernel or evaluator change, `scripts/dev` reruns the designs and tests
 you registered after every save (below). When a design refuses and you do not know why,
-`panda explain`, `panda reduce`, `panda corpus --only` and `tools/bisect-design.sh` (the
+`ploceus explain`, `ploceus reduce`, `ploceus corpus --only` and `tools/bisect-design.sh` (the
 last section).
 
 ## Build profiles
@@ -23,8 +23,8 @@ last section).
 - `--profile iter` (Cargo.toml `[profile.iter]`): release optimisation, but incremental and 256
   codegen units. A one-line kernel change rebuilds in 5-10 s instead of ~60 s, and the binary
   runs as fast as release within noise, so timing tests stay meaningful. Use it for all
-  iteration: `cargo build --profile iter`, `cargo test --profile iter -p panda-kernel ...`.
-  The binary is `target/iter/panda`.
+  iteration: `cargo build --profile iter`, `cargo test --profile iter -p ploceus-kernel ...`.
+  The binary is `target/iter/ploceus`.
 - `--release`: what ships and what merges are checked with (`scripts/check full`), and what the
   speed budget measures (`scripts/check bench`). No incremental: slow to rebuild.
 - On an overloaded machine set `CARGO_BUILD_JOBS=2`.
@@ -35,11 +35,11 @@ Every crate's integration tests (`crates/<crate>/tests/*.rs`) build into one tes
 `integration`, instead of one binary per file. Each file is a module named after it:
 
 ```sh
-cargo test --profile iter -p panda-eval                       # the whole crate
-cargo test --profile iter -p panda-eval fits::                # one file (tests/fits.rs)
-cargo test --profile iter -p panda-eval fits::a_test_name     # one test (substring match)
-cargo test --profile iter -p panda-eval --test integration -- --exact fits::a_test_name
-cargo test --profile iter -p panda-eval --test integration -- --list    # every test name
+cargo test --profile iter -p ploceus-eval                       # the whole crate
+cargo test --profile iter -p ploceus-eval fits::                # one file (tests/fits.rs)
+cargo test --profile iter -p ploceus-eval fits::a_test_name     # one test (substring match)
+cargo test --profile iter -p ploceus-eval --test integration -- --exact fits::a_test_name
+cargo test --profile iter -p ploceus-eval --test integration -- --list    # every test name
 ```
 
 `--test <file>` no longer works for files inside the shared binary: use the `<file>::`
@@ -58,7 +58,7 @@ other. So a test must not:
 - set environment variables the library reads (`std::env::set_var`), change the current
   directory, or install a panic hook for the whole process;
 - depend on a process-wide counter, cache or setting staying as it left it (the FEA cache
-  settings in `panda_eval::sim::fea`: hold `panda_eval::sim::fea::test_turn(timing::starved())`
+  settings in `ploceus_eval::sim::fea`: hold `ploceus_eval::sim::fea::test_turn(timing::starved())`
   while you change or rely on them);
 - write to a fixed temp path another file also uses (put the file's name in the path).
 
@@ -71,18 +71,18 @@ name = "<file>"
 path = "tests/<file>.rs"
 ```
 
-and it leaves the shared binary by itself. Today: `panda-eval` `rebuild_cache`,
-`round_budget` and `round_outside_outlines` (set `PANDA_NO_CACHE` / `PANDA_ROUND_BUDGET_S`), `panda-kernel` `pair_cache`
-(reads the process-wide pair-cache counters), `panda-cli` `bench_budget` (times builds, so
+and it leaves the shared binary by itself. Today: `ploceus-eval` `rebuild_cache`,
+`round_budget` and `round_outside_outlines` (set `PLOCEUS_NO_CACHE` / `PLOCEUS_ROUND_BUDGET_S`), `ploceus-kernel` `pair_cache`
+(reads the process-wide pair-cache counters), `ploceus-cli` `bench_budget` (times builds, so
 it runs alone). Run them with `--test <file>` as before.
 
 **Wall-clock tests** run next to every other test of the crate, and the machine is shared
 with other agents' builds. Keep the limit you would assert on a quiet machine and scale it by
 how starved the test's thread is, with the crate's test helper package
-(`panda_<crate>_testmods::timing`, from `tools/testmods/lib.rs`):
+(`ploceus_<crate>_testmods::timing`, from `tools/testmods/lib.rs`):
 
 ```rust
-use panda_kernel_testmods::timing;
+use ploceus_kernel_testmods::timing;
 
 let slow = timing::starved();           // 1.0 with a core free; 3.0 if this thread gets a third
 let t = std::time::Instant::now();
@@ -98,7 +98,7 @@ let (b, _) = timing::within(Duration::from_millis(50), 3, || place_copy()).unwra
 quiet machine the factor is 1 and the assertion is exactly the unscaled one. Ratios between
 two timings of the same test (`warm < cold / 3`) need no scaling.
 
-FEA tests in panda-eval hold `panda_eval::sim::fea::test_turn(timing::starved())`: one FEA
+FEA tests in ploceus-eval hold `ploceus_eval::sim::fea::test_turn(timing::starved())`: one FEA
 test at a time, and the simulation budgets (2 s per build, 20 s fine) scaled the same way
 while the turn is held, so a budgeted solve finishes under load. (The budgets decide only
 whether FEA, thermal and CFD answer, never what: a run that cannot finish refuses with "did
@@ -125,8 +125,8 @@ scripts/warm-worktree --force             # replace a profile already built here
 
 Prints one line per profile: `warmed iter: 814M by reflink in 0.6 s from ... (7 workspace
 units left to rebuild)`, or `skip ...` with the reason. The main checkout's finished outputs
-(`target/<profile>/panda`, `lib*.rlib`, `examples/`) are not copied: build before you run
-`target/iter/panda`. It never hardlinks (cargo writes
+(`target/<profile>/ploceus`, `lib*.rlib`, `examples/`) are not copied: build before you run
+`target/iter/ploceus`. It never hardlinks (cargo writes
 files in place, which would write into the main checkout's build); without reflink support it
 falls back to a plain copy. If the main checkout is building that profile it waits up to
 120 s (`WARM_LOCK_WAIT`), then skips it. Exit 0 when every profile is warm, 1 on a skip or a
@@ -142,7 +142,7 @@ The test tiers. Builds the tests, runs them, and prints only what failed.
 
 ```sh
 scripts/check quick              # iter: crates your branch changed + the crates above them
-scripts/check crate kernel       # iter: one crate (panda-kernel or kernel)
+scripts/check crate kernel       # iter: one crate (ploceus-kernel or kernel)
 scripts/check full               # release, whole workspace: what a merge needs
 scripts/check bench              # release: the speed budget (bench_budget) alone
 scripts/check crate eval fits::         # a test filter (same as: -- fits::)
@@ -151,16 +151,16 @@ scripts/check crate eval -- --ignored   # anything after -- goes to every test b
 
 `quick` diffs against the merge base with the main checkout's branch (`--base REF` to pick
 another), counting uncommitted and untracked files. A change under `examples/`, `corpus/` or
-`agent-eval/` tests panda-eval and panda-cli; `scripts/` tests panda-cli (its `dev_tools`
+`agent-eval/` tests ploceus-eval and ploceus-cli; `scripts/` tests ploceus-cli (its `dev_tools`
 test); the root Cargo.toml or Cargo.lock tests everything; `docs/` tests nothing. `quick` and `crate` skip `bench_budget` (it must time the
 release build: `scripts/check bench`).
 
 Output, failures first:
 
 ```
-FAIL crates/panda-kernel/tests/fuzz.rs:212 fuzz::round_trip: case 17 leaked a face; rerun: cargo test --profile iter -p panda-kernel --test integration -- --exact fuzz::round_trip
-TIMEOUT panda-eval test integration: still running after 900 s: printing::slow_one; rerun: ...
-FLAKY under load (passed alone) crates/panda-sim/tests/thermal.rs:176 thermal::fast: took 81 ms; rerun: ...
+FAIL crates/ploceus-kernel/tests/fuzz.rs:212 fuzz::round_trip: case 17 leaked a face; rerun: cargo test --profile iter -p ploceus-kernel --test integration -- --exact fuzz::round_trip
+TIMEOUT ploceus-eval test integration: still running after 900 s: printing::slow_one; rerun: ...
+FLAKY under load (passed alone) crates/ploceus-sim/tests/thermal.rs:176 thermal::fast: took 81 ms; rerun: ...
 check quick (iter, 3 crates, 6 test binaries): FAIL — 1210 passed, 1 failed, 1 timed out, 1 flaky under load, 12 ignored, in 312 s (log: target/check/quick.log)
 ```
 
@@ -190,32 +190,32 @@ cat target/check/full.summary      # RUNNING ..., then the failures and the summ
 8-core laptop, `CARGO_BUILD_JOBS=2`, load 2-14 from other agents; old layout (one binary per
 test file, d342bf4) and new run back to back:
 
-- Running a crate's tests (iter, already built): panda-kernel 72 s to 38 s, panda-sim 84 s to
-  55 s, panda-eval 256 s to 185 s. Every file's tests now run in parallel with the others.
-- Rebuilding a crate's tests after a one-line change in its `src/`: iter, panda-eval 16.4 s to
-  13.3 s, panda-kernel 3-5 s to 1.4-2.5 s, panda-sim 1.5-3.3 s to 0.6-1.2 s; release,
-  panda-eval 73.5 s to 63 s, panda-kernel 37 s to 33 s (the library rebuild dominates).
+- Running a crate's tests (iter, already built): ploceus-kernel 72 s to 38 s, ploceus-sim 84 s to
+  55 s, ploceus-eval 256 s to 185 s. Every file's tests now run in parallel with the others.
+- Rebuilding a crate's tests after a one-line change in its `src/`: iter, ploceus-eval 16.4 s to
+  13.3 s, ploceus-kernel 3-5 s to 1.4-2.5 s, ploceus-sim 1.5-3.3 s to 0.6-1.2 s; release,
+  ploceus-eval 73.5 s to 63 s, ploceus-kernel 37 s to 33 s (the library rebuild dominates).
 - **Editing a test file costs more in release:** the crate's whole test binary compiles again
-  (panda-kernel 0.3 s to 15.5 s; panda-eval about 50 s). In iter it is 1-3 s either way.
+  (ploceus-kernel 0.3 s to 15.5 s; ploceus-eval about 50 s). In iter it is 1-3 s either way.
   Iterate on tests with `--profile iter`.
-- A fresh worktree's first `cargo build --profile iter -p panda-cli`: 134 s cold, 84 s after
+- A fresh worktree's first `cargo build --profile iter -p ploceus-cli`: 134 s cold, 84 s after
   `scripts/warm-worktree` (0.2 s). The rest is the workspace's own seven crates.
 
 ## scripts/dev: hot reload
 
 Register the designs, tests and fuzz cases your change is about once. After each edit to the
-kernel or evaluator, `scripts/dev wait` gives their new results: panda rebuilt with
+kernel or evaluator, `scripts/dev wait` gives their new results: ploceus rebuilt with
 `--profile iter` (incremental), each target rerun, and what changed since you last looked.
 You never run cargo by hand, never sleep, and never read a wall of passing lines.
 
-    scripts/dev add examples/column.panda corpus/new/hook.panda   # designs (any .panda path)
-    scripts/dev add 'test:-p panda-kernel fillet::edge'     # cargo test --profile iter <args>
+    scripts/dev add examples/column.weave corpus/new/hook.weave   # designs (any .weave path)
+    scripts/dev add 'test:-p ploceus-kernel fillet::edge'     # cargo test --profile iter <args>
     scripts/dev add fuzz:round:0x1234:17                           # fuzz_nightly --seed 0x1234 --case round:17
     scripts/dev watch          # start this worktree's daemon (idempotent; survives your shell)
-    ... edit crates/panda-kernel/src/... ...
+    ... edit crates/ploceus-kernel/src/... ...
     scripts/dev wait           # block until results match the tree as it is now (100 s max); print them
     scripts/dev status         # last results now, without waiting (says if they are stale)
-    scripts/dev status --full examples/column.panda   # the whole digest diff (or digest)
+    scripts/dev status --full examples/column.weave   # the whole digest diff (or digest)
     scripts/dev run            # one rebuild + rerun in this process, no daemon
     scripts/dev list | rm <target> | log [N] | stop
 
@@ -223,16 +223,16 @@ What `wait` and `run` print, in this order:
 
     dev: run 7 at 18:21:39, rebuilt in 8.2 s, whole run 9.7 s
     BUILD FAILED (1 error); targets below are from the last good build:
-      crates/panda-kernel/src/mesh.rs:96:9: error[E0425]: cannot find value `x` in this scope
+      crates/ploceus-kernel/src/mesh.rs:96:9: error[E0425]: cannot find value `x` in this scope
     not ok:
-      examples/a.panda: refused E0904, 1.2 s  [now refuses (was ok); new E0904]
+      examples/a.weave: refused E0904, 1.2 s  [now refuses (was ok); new E0904]
         -part a (PLA): 40 x 30 x 5 mm ...            <- digest against its last clean build
         +error[E0904]: the round does not fit ...
-      test:-p panda-kernel fillet::edge: fail: 3 passed, 1 failed, 4.0 s  [now fails (was ok)]
-        crates/panda-kernel/tests/fillet.rs:12:5: assertion failed: ok
+      test:-p ploceus-kernel fillet::edge: fail: 3 passed, 1 failed, 4.0 s  [now fails (was ok)]
+        crates/ploceus-kernel/tests/fillet.rs:12:5: assertion failed: ok
     changed:
-      examples/b.panda: ok, 2.1 s  [time 1.2 s -> 2.1 s (cpu 1.1 s -> 2.0 s)]
-    unchanged: examples/c.panda ok, 38 ms; fuzz:round:0x1234:17 ok, 0.3 s
+      examples/b.weave: ok, 2.1 s  [time 1.2 s -> 2.1 s (cpu 1.1 s -> 2.0 s)]
+    unchanged: examples/c.weave ok, 38 ms; fuzz:round:0x1234:17 ok, 0.3 s
 
 - "changed" is measured against the results you last saw from `wait` or `run` (not against
   the daemon's previous run), so two quick edits still show everything they changed.
@@ -246,12 +246,12 @@ What `wait` and `run` print, in this order:
   timeout, 100 s, is under a shell tool's usual 120 s limit; raise it with `--timeout SECS`
   (or `wait 300`) only together with your tool's limit. On a timeout the daemon keeps
   building: just `dev wait` again.
-- Designs build with `PANDA_NO_HISTORY=1 PANDA_SIM_CACHE=off`, so a kernel change is never
+- Designs build with `PLOCEUS_NO_HISTORY=1 PLOCEUS_SIM_CACHE=off`, so a kernel change is never
   hidden by a cached FEA result or a recovery note. Up to 3 run at once (`DEV_JOBS`); tests
   run one at a time after them.
 - Only what changed reruns: editing a design reruns that design alone (no cargo); editing
   anything under `crates/` or the cargo files rebuilds and reruns everything.
-- Give tests a package and test file (`test:-p panda-eval fixes::some_name`): a bare
+- Give tests a package and test file (`test:-p ploceus-eval fixes::some_name`): a bare
   filter builds every crate's test binary in the workspace (minutes).
 - The daemon polls (no inotify here; a poll of the ~500 files under crates/ costs 5-12 ms),
   debounces 0.3 s, and starts the build as soon as you save, so it builds while you are still
@@ -262,7 +262,7 @@ What `wait` and `run` print, in this order:
   no daemon can start it does the run itself. A `dev run` and the daemon never build at once
   (a lock file). `dev stop` kills a build in progress; a cut-off build is not a result.
 - The worktree is the one your shell is in (nearest folder with `Cargo.toml` and
-  `crates/panda-cli`), whichever checkout's `scripts/dev` you run; each worktree has its own
+  `crates/ploceus-cli`), whichever checkout's `scripts/dev` you run; each worktree has its own
   daemon and state.
 - State is in `target/dev/` (`state.json`, `daemon.log`; delete the folder to start over).
   `CARGO_BUILD_JOBS` and the rest of your environment at `watch` time are the daemon's.
@@ -273,12 +273,12 @@ registered designs (column, perforated_plate, shaft_bracket; 1.5-3.5 s to rerun 
 
 | | edit to result |
 |---|---|
-| before d342bf4: `cargo build --release` + 3 `panda build` by hand | ~60 s build alone (commit note) |
-| `cargo build --profile iter` + 3 `panda build` by hand, sequential | 9.6, 11.4 s (37 s once) |
+| before d342bf4: `cargo build --release` + 3 `ploceus build` by hand | ~60 s build alone (commit note) |
+| `cargo build --profile iter` + 3 `ploceus build` by hand, sequential | 9.6, 11.4 s (37 s once) |
 | `dev wait` right after the edit (daemon) | 10.4, 11.0, 14.4, 19.2 s |
 | `dev wait` 5 s after the edit (the agent thinking) | 12.1, 14.8, 18.7, 23.7 s, of which waiting 7-19 s |
 | re-measured by a verifier at load average 33-38: `dev wait` right after the edit | 32, 62, 30, 21 s |
-| same time and load: `cargo build --profile iter` + 3 `panda build` by hand | 34, 32, 33, 25 s |
+| same time and load: `cargo build --profile iter` + 3 `ploceus build` by hand | 34, 32, 33, 25 s |
 | verifier, load average 12-15: `dev wait` right after the edit | 11.6, 9.6, 7.9, 6.3 s |
 | same time and load: by hand | 5.2, 7.4, 5.0 s |
 
@@ -289,18 +289,18 @@ Nothing here was measured on a quiet machine. An edit made
 while a build runs waits for that build to finish first (its incremental work is kept), so
 a second quick edit can cost one extra build.
 
-Under that load nearly all of it is rustc: panda-kernel 8-24 s, panda-eval alongside it,
-then panda-cli compile + link 1.0-1.5 s; the daemon itself adds ~0.7 s (debounce and polls).
+Under that load nearly all of it is rustc: ploceus-kernel 8-24 s, ploceus-eval alongside it,
+then ploceus-cli compile + link 1.0-1.5 s; the daemon itself adds ~0.7 s (debounce and polls).
 The first rebuild after a large change (a cold build, a `git checkout`) is slower: 25-65 s.
 A fresh worktree's first build is cold: 6 min 38 s at 2 jobs under this load.
 
 ### Why not true hot code reload
 
-Reloading panda-kernel/panda-eval as a dylib inside a long-running host (hot-lib-reloader,
+Reloading ploceus-kernel/ploceus-eval as a dylib inside a long-running host (hot-lib-reloader,
 or Dioxus subsecond's binary patching) was considered and not done:
 
-- It would save only what comes after rustc: linking panda (a no-op-change rebuild of
-  panda-cli, compile + link, measured 1.0-1.5 s) and starting the process (a 40 ms design
+- It would save only what comes after rustc: linking ploceus (a no-op-change rebuild of
+  ploceus-cli, compile + link, measured 1.0-1.5 s) and starting the process (a 40 ms design
   builds in 40 ms end to end). The 8-24 s is rustc recompiling the edited crate and its
   dependents, which a reloader needs just the same.
 - Nothing worth keeping survives a kernel change: the evaluator's rebuild cache is keyed on
@@ -313,7 +313,7 @@ or Dioxus subsecond's binary patching) was considered and not done:
 
 ## Debugging a refusal: explain, reduce, dumps, corpus finder, bisect
 
-### The failure record (panda_kernel::fault)
+### The failure record (ploceus_kernel::fault)
 
 Every `KernelError` carries `fault: Fault`, the failure as data, kept through every layer
 (kernel, evaluator, digest, explain, reduce):
@@ -336,33 +336,33 @@ Code decides on these fields (`e.is(FaultKind::TooTight)`, `e.fault.number("larg
 kinds) names the defect regardless of design. The digest keeps its codes and fix lines and adds
 `= kernel: <record>` under a kernel refusal; `--json` diags carry `kernel` and `signature`.
 
-### Failure snapshots (PANDA_DUMP_FAIL) and replay
+### Failure snapshots (PLOCEUS_DUMP_FAIL) and replay
 
-    PANDA_DUMP_FAIL=/tmp/fails panda build d.panda          # or any test, fuzz run, corpus
-    cargo run --profile iter -p panda-kernel --example replay -- /tmp/fails/<pid>-000-feature_boolean-union
-    cargo run --profile iter -p panda-kernel --example replay -- --all /tmp/fails
-    cargo run --profile iter -p panda-kernel --example replay -- <fixture> --promote <name>
+    PLOCEUS_DUMP_FAIL=/tmp/fails ploceus build d.weave          # or any test, fuzz run, corpus
+    cargo run --profile iter -p ploceus-kernel --example replay -- /tmp/fails/<pid>-000-feature_boolean-union
+    cargo run --profile iter -p ploceus-kernel --example replay -- --all /tmp/fails
+    cargo run --profile iter -p ploceus-kernel --example replay -- <fixture> --promote <name>
 
-With `PANDA_DUMP_FAIL=<dir>` every refused top-level boolean, blend, shell or rest-of-outline
+With `PLOCEUS_DUMP_FAIL=<dir>` every refused top-level boolean, blend, shell or rest-of-outline
 writes a fixture `<dir>/<pid>-<n>-<call>-<op>/`: the operands (`a.brep`, `b.brep`), the call
 (`call.txt`, one line), `failure.json` (the record above, with message and hint), `repro.rs`,
 and for a face that could not be rebuilt `uv.svg` (its UV loops, the marched curves, the
-failure point in red) and `curves.txt`. `panda explain` writes the same fixture into
+failure point in red) and `curves.txt`. `ploceus explain` writes the same fixture into
 `<out>/fixture/`. `replay` reruns the call on the operands (milliseconds for most booleans),
 says whether it fails the same way (same signature), prints the record and traces each entity
 with its edges' and vertices' tolerances against `tol::LINEAR`; exit 0 same, 1 differs.
-`--promote <name>` copies it to `crates/panda-kernel/tests/fixtures/<name>/` with `expect.txt`
+`--promote <name>` copies it to `crates/ploceus-kernel/tests/fixtures/<name>/` with `expect.txt`
 (`refuses <signature>`, or `valid` once fixed: edit it when the kernel fix lands);
-`cargo test --profile iter -p panda-kernel fixtures::` replays every kept fixture.
+`cargo test --profile iter -p ploceus-kernel fixtures::` replays every kept fixture.
 
-Build the tools with the iter profile (`cargo build --profile iter -p panda-cli`, then
-`target/iter/panda ...`); they need no other setup. Options may come before or after the
+Build the tools with the iter profile (`cargo build --profile iter -p ploceus-cli`, then
+`target/iter/ploceus ...`); they need no other setup. Options may come before or after the
 file; an unknown option, an option without its value or a second file is a usage error
 (exit 2), never silently ignored.
 
-### explain: why a feature refuses (panda explain)
+### explain: why a feature refuses (ploceus explain)
 
-    panda explain <file.panda> [--feature part.feature] [--out dir] [--radius mm] [--no-render] [--time 120s]
+    ploceus explain <file.weave> [--feature part.feature] [--out dir] [--radius mm] [--no-render] [--time 120s]
 
 Builds the design with the kernel keeping every failed operation and its operands, then, for
 the feature asked for (default: the first error; with no error, the first part whose mesh is
@@ -387,9 +387,9 @@ broken), prints:
 
         #[test]
         fn repro_box_tab_top() {
-            use panda_kernel::*;
+            use ploceus_kernel::*;
             let load = |p: &str| dump::load(&std::fs::read_to_string(p).unwrap()).unwrap();
-            let b = load("/abs/path/.panda-explain/design.box.tab_top/box_tab_top-b.brep");
+            let b = load("/abs/path/.ploceus-explain/design.box.tab_top/box_tab_top-b.brep");
             let r = blend_sized(&b, &[EdgeId(135), ...], BlendKind::Chamfer, Size::constant(0.6), "tab_top");
             let b = r.unwrap_or_else(|e| panic!("{e}"));
             assert!(check(&b).is_valid(), "{:?}", check(&b).problems);
@@ -399,26 +399,26 @@ broken), prints:
 7. `pictures:` `overview.png` (four views, faces involved in orange) and `close.png`
    (zoomed on the failure point, marked by a small grey cube).
 
-Files go to `.panda-explain/<design>.<part.feature>/` (git-ignored) unless `--out`. Exit 0
+Files go to `.ploceus-explain/<design>.<part.feature>/` (git-ignored) unless `--out`. Exit 0
 when it explained something (or `nothing to explain` for a clean build); 1 when the build
 panicked (it prints the panic and the kernel failures before it) or ran past `--time`; 2 on
 a usage error or a `--feature` with no error.
 
 For a refusal you must fix in the kernel: paste the test into an existing file under
-`crates/panda-kernel/tests/` and iterate on it: each run replays only the failing call
+`crates/ploceus-kernel/tests/` and iterate on it: each run replays only the failing call
 (15-135 ms for most corpus refusals instead of a 1-4 s design build; 3.9 s for organizer,
 whose blend is itself the slow part) and its output is the kernel error alone. Rebuilding
-after a kernel edit takes about as long for the test as for `panda` (10-16 s each here). To commit it, move the `.brep` files under
-`crates/panda-kernel/tests/data/` and load them with
+after a kernel edit takes about as long for the test as for `ploceus` (10-16 s each here). To commit it, move the `.brep` files under
+`crates/ploceus-kernel/tests/data/` and load them with
 `concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/...")`.
 
 Kept: the outermost failure of `boolean`, `feature_boolean`, `blend_sized` (and `blend`),
 `shell_varied` (and `shell`) and `rest_of_outline`. A refusal from extrude, sweep, revolve,
 offset, draft or full round shows as an evaluator refusal with the part before it.
 
-### reduce: the smallest design that still fails (panda reduce)
+### reduce: the smallest design that still fails (ploceus reduce)
 
-    panda reduce <file.panda> --keep <what> [--loose] [-o out.panda] [--emit dir] [--time 60s] [--jobs n] [--cap 20s]
+    ploceus reduce <file.weave> --keep <what> [--loose] [-o out.weave] [--emit dir] [--time 60s] [--jobs n] [--cap 20s]
 
 `--keep` is the problem that must stay:
 
@@ -427,48 +427,48 @@ offset, draft or full round shows as an evaluator refusal with the part before i
   wander off to another refusal or another kernel defect with that code; `--loose` takes any
   message;
 - `panic`: a panic at the same `file.rs:line`;
-- `invalid`: a part's solid or mesh is broken (what `panda corpus` counts as invalid);
+- `invalid`: a part's solid or mesh is broken (what `ploceus corpus` counts as invalid);
 - `timeout`: the build runs past `--cap` (default 20 s here; give a long `--time`, e.g. 10m);
 - anything else: a regular expression on the digest and the first refusal
   (`--keep 'pass through each other.*cross'`).
 
-Each try is a `panda classify` child (a panic or hang is a result), `--jobs` at once (default
+Each try is a `ploceus classify` child (a panic or hang is a result), `--jobs` at once (default
 half the cores, at most 4), capped at 3 x the first build's time (5..60 s) or `--cap`. A child
 also stops itself 5 s after its cap, so killing `reduce` (a shell call that timed out) leaves
-no build running. Tries are written beside the design as `.panda-reduce-<pid>-<n>.tmp`
+no build running. Tries are written beside the design as `.ploceus-reduce-<pid>-<n>.tmp`
 (git-ignored) so relative paths resolve; ones left by a killed run are removed by the next.
 Passes, repeated until nothing changes or `--time` is up: comments and blank lines; whole
 statements, top level first, then inside each block (ddmin); params and top-level `let`s
 inlined; list and argument items; numbers made whole, one significant figure, then halved.
 
 A multi-file design: the design is reduced first, then each file it still `include`s; the
-reduced copy is written beside the original as `<name>.reduced.panda` and the design points
+reduced copy is written beside the original as `<name>.reduced.weave` and the design points
 at it. Files brought in by `use` are not reduced. Write `-o` in the design's own folder so its
 relative paths still hold.
 
 Output: a summary line, what the result comes to, then the design:
 
-    reduced corpus/runs/ho-opus/o-headphones.panda: 29 -> 6 lines, 1715 -> 213 chars (88% smaller), 275 builds in 19 s
+    reduced corpus/runs/ho-opus/o-headphones.weave: 29 -> 6 lines, 1715 -> 213 chars (88% smaller), 275 builds in 19 s
     still: refused:E0904: E0904 stand.col_v: the fillet would leave a step where ...
     ---- smallest design ----
 
 For a kernel refusal it also prints `same failure: E0520 fillet/junction-check/...` and writes
-the reproduction into `--emit` (default `.panda-reduce/<design>/`, git-ignored): `repro.panda`,
+the reproduction into `--emit` (default `.ploceus-reduce/<design>/`, git-ignored): `repro.weave`,
 the operands, `call.txt`, `failure.json` and `regression.rs` (a kernel test replaying it and
 checking the signature); promote it with `replay <dir> --promote <name>`, which copies it to
-`crates/panda-kernel/tests/fixtures/<name>/` (the folder `regression.rs` reads; every fixture
+`crates/ploceus-kernel/tests/fixtures/<name>/` (the folder `regression.rs` reads; every fixture
 there is already replayed by `fixtures::every_fixture_replays_as_expected`).
 
 Exit 0 when reduced (or nothing could go); 2 when the design does not show the problem to
 begin with (`not reproduced: ... came to valid`) or on a usage error. When it stops at the
 time limit it says so: run it again on its `-o` output.
 
-Typical: `panda reduce d.panda --keep E0904 -o small.panda && panda explain small.panda`.
+Typical: `ploceus reduce d.weave --keep E0904 -o small.weave && ploceus explain small.weave`.
 Measured (machine loaded): o-headphones E0904 29 -> 6 lines in 19-23 s; mf-desk.2 E0520
 (multi-file) to a 1-line design and a 5-line part in 37 s; cross_hole_pin invalid 12 -> 4
 lines in 13 s; designs whose builds take 4 s stop at the time limit about half as big.
 
-### B-rep dumps and failure capture (panda_kernel::dump, panda_kernel::capture)
+### B-rep dumps and failure capture (ploceus_kernel::dump, ploceus_kernel::capture)
 
 - `dump::save(&body) -> String`, `dump::load(&text) -> Result<Body, String>`: a lossless
   text form of a body (splines, sections, pcurves, tolerances, tags). Numbers read back to the
@@ -478,39 +478,39 @@ lines in 13 s; designs whose builds take 4 s stop at the time limit about half a
   call as Rust, `call.replay(&bodies)` runs it again. Off by default (one atomic load per
   call); global to the process, so one capture at a time.
 
-### corpus finder (panda corpus --codes, --only)
+### corpus finder (ploceus corpus --codes, --only)
 
-    panda corpus --codes                   # codes as manifest.tsv records them: instant, nothing built
-    panda corpus --codes --only E0904      # every design expecting E0904, by file
-    panda corpus --only E0520              # build the designs the manifest expects to give E0520
-    panda corpus --only invalid            # ... or a status: invalid, timeout, refused, crashed
-    panda corpus --only enclosure          # ... or a path or name containing the text
-    panda corpus --codes --build [--only ...]   # build them, then the codes as they come out now
+    ploceus corpus --codes                   # codes as manifest.tsv records them: instant, nothing built
+    ploceus corpus --codes --only E0904      # every design expecting E0904, by file
+    ploceus corpus --only E0520              # build the designs the manifest expects to give E0520
+    ploceus corpus --only invalid            # ... or a status: invalid, timeout, refused, crashed
+    ploceus corpus --only enclosure          # ... or a path or name containing the text
+    ploceus corpus --codes --build [--only ...]   # build them, then the codes as they come out now
 
 `--codes` prints one line per code (or status), most common first, with up to 8 names;
-with `--only` it lists every design by its file, ready for `panda explain` or `panda reduce`:
+with `--only` it lists every design by its file, ready for `ploceus explain` or `ploceus reduce`:
 
     codes as recorded in corpus/manifest.tsv (3 designs; --build to build them now): 3 not valid
-      E0520 (refused)        x3    corpus/runs/b6/h-edit-organizer.panda, corpus/runs/hb2-opus/h-edit-enclosure.panda, corpus/runs/mf-X/mf-desk.2/design.panda
+      E0520 (refused)        x3    corpus/runs/b6/h-edit-organizer.weave, corpus/runs/hb2-opus/h-edit-enclosure.weave, corpus/runs/mf-X/mf-desk.2/design.weave
 
 With `--build` the exit status is the usual corpus one (1 when a design is broken, slow or
 changed).
 
 ### bisect-design: which commit changed a design (tools/bisect-design.sh)
 
-    tools/bisect-design.sh <design.panda> [--good <rev>] [--bad <rev>] [--grep <regex>] [--all]
+    tools/bisect-design.sh <design.weave> [--good <rev>] [--bad <rev>] [--grep <regex>] [--all]
 
 Binary search for the first commit whose build of the design comes to the bad outcome. Each
 step checks the commit out in its own worktree (`target/bisect/worktree`, never your checkout)
-and builds `panda` with the iter profile into `target/bisect/target`, kept warm between steps
-and runs. Outcomes: `ok`, `refused:<codes>`, `invalid`, `panic`, `timeout` (from `panda
-classify`; older commits are read from `panda build`, which cannot see `invalid`). With
+and builds `ploceus` with the iter profile into `target/bisect/target`, kept warm between steps
+and runs. Outcomes: `ok`, `refused:<codes>`, `invalid`, `panic`, `timeout` (from `ploceus
+classify`; older commits are read from `ploceus build`, which cannot see `invalid`). With
 `--grep`, bad means the build's output matches the regex.
 
 - `--bad` defaults to HEAD; `--good` to stepping back 1, 2, 4, 8 ... commits until the outcome
   differs. The search follows first parents and says when the commit found is a merge, with
   the command to search inside it (`--all`).
-- The design (with its folder for a multi-file `design.panda`) is copied first, so a design
+- The design (with its folder for a multi-file `design.weave`) is copied first, so a design
   newer than the commits still builds.
 - Output: one line per commit tried, then `first bad commit: <sha> <subject>`, plus `or ...`
   lines for commits that did not build and so could be the first bad one too. Exit 0 found,
@@ -524,11 +524,11 @@ classify`; older commits are read from `panda build`, which cannot see `invalid`
 - `BISECT_STATE` (default `target/bisect`), `BUILD_TIMEOUT` (1800 s), `RUN_TIMEOUT` (300 s),
   `CARGO_BUILD_JOBS` (2). Clean up with `git worktree remove --force target/bisect/worktree`.
 
-### Boolean classification: symmetry and consistency (fuzz_symmetry, PANDA_CLASSIFY_CHECK)
+### Boolean classification: symmetry and consistency (fuzz_symmetry, PLOCEUS_CLASSIFY_CHECK)
 
-    cargo run --profile iter -p panda-kernel --example fuzz_symmetry -- --seed 0x5e11 [--families near,pairs] [--n 1000] [--rotate] [--list]
-    cargo run --profile iter -p panda-kernel --example fuzz_debug -- --seed 0xa001 --case near:1465 [--op union] [--swap] [--turn]
-    PANDA_CLASSIFY_CHECK=1 target/iter/examples/fuzz_debug --seed S --case family:i
+    cargo run --profile iter -p ploceus-kernel --example fuzz_symmetry -- --seed 0x5e11 [--families near,pairs] [--n 1000] [--rotate] [--list]
+    cargo run --profile iter -p ploceus-kernel --example fuzz_debug -- --seed 0xa001 --case near:1465 [--op union] [--swap] [--turn]
+    PLOCEUS_CLASSIFY_CHECK=1 target/iter/examples/fuzz_debug --seed S --case family:i
 
 - `fuzz_symmetry` runs every case's union and intersection as (a, b) and (b, a), with
   `--rotate` both turned about a tilted axis first, and prints per family: refused or failed in
@@ -537,20 +537,20 @@ classify`; older commits are read from `panda build`, which cannot see `invalid`
   `--list` names each case that differs. Exit 1 when any is wrong or failed.
 - `fuzz_debug --swap` swaps the operands, `--turn` turns both as `--rotate` does.
 - The boolean settles a sliver's in/out class by the patch of sub-faces it joins across edges
-  that do not touch the other body (`Fuse::settle`). `PANDA_CLASSIFY_CHECK=1` checks every
+  that do not touch the other body (`Fuse::settle`). `PLOCEUS_CLASSIFY_CHECK=1` checks every
   boolean that way and prints `classify: BUG: ...` where two clearly decided members of one
   patch disagree (a face split that lost a section upstream); `fuzz_nightly` and
   `fuzz_symmetry` print the count (`classification disagreements: N`).
 
 ## scripts/remote: run heavy work on the second machine
 
-A second machine (an M1 Mac mini, `ssh panda-mac`; about 2x this laptop for compiling) takes
+A second machine (an M1 Mac mini, `ssh ploceus-mac`; about 2x this laptop for compiling) takes
 long runs so this laptop stays responsive for builds and the bench.
 
 ```bash
 scripts/remote run -- scripts/check full                 # start, wait (100 s default), print, exit with its code
-scripts/remote run --timeout 900 -- cargo test --profile iter -p panda-kernel
-id=$(scripts/remote start --fetch corpus/out.tsv -- target/iter/panda corpus)   # long run in the background
+scripts/remote run --timeout 900 -- cargo test --profile iter -p ploceus-kernel
+id=$(scripts/remote start --fetch corpus/out.tsv -- target/iter/ploceus corpus)   # long run in the background
 scripts/remote wait "$id" --timeout 100                  # 124 = still running (it keeps going); call again
 scripts/remote status                                    # jobs, queue, load, free disk
 ```
@@ -559,11 +559,11 @@ scripts/remote status                                    # jobs, queue, load, fr
   throwaway index: your tree and index are not touched), or `--rev REV`.
 - One job at a time (the remote has disk for one build cache); others queue. The cache stays
   warm, so a job after a small change rebuilds in seconds. Build first inside the command
-  (`cargo build --profile iter -p panda-cli && target/iter/panda corpus`).
-- Never for `panda bench` or `scripts/check bench` (refused): the budgets and the wall-clock test
+  (`cargo build --profile iter -p ploceus-cli && target/iter/ploceus corpus`).
+- Never for `ploceus bench` or `scripts/check bench` (refused): the budgets and the wall-clock test
   limits were recorded on this laptop. Timing-sensitive tests may differ there; trust a timing
   failure only when it also fails here.
-- Use it for: `scripts/check full`, whole-crate test runs, `panda corpus`, `panda sweep-all`,
+- Use it for: `scripts/check full`, whole-crate test runs, `ploceus corpus`, `ploceus sweep-all`,
   `fuzz_nightly` campaigns, metamorphic runs.
 
 ## Recorded cases tell the truth: four outcomes, records, clusters
@@ -584,10 +584,10 @@ else fails, in either direction: a known defect that now builds must be recorded
   volume identities are checked among the operations that succeeded.
 - `fuzz_nightly --out corpus/refusals/fuzz.tsv`: every refused and failed operation as a
   failure record, merged into the file (refusals by signature, with a count).
-- `panda cluster [sources]`: families of refusals and failures by signature, with a repro each.
-- `panda dashboard`: the latest corpus, sweep and eval runs; exit 1 when a previously
+- `ploceus cluster [sources]`: families of refusals and failures by signature, with a repro each.
+- `ploceus dashboard`: the latest corpus, sweep and eval runs; exit 1 when a previously
   supported design or sweep point refuses (deterministic, separate from the 2-point rates).
-- `PANDA_CAPTURE_ATTEMPTS=<dir>`: `panda build`/`render`/`mcp` keep every build with an error,
+- `PLOCEUS_CAPTURE_ATTEMPTS=<dir>`: `ploceus build`/`render`/`mcp` keep every build with an error,
   with its digest (the eval sets it to `corpus/attempts`).
 
 ## Metamorphic fuzz, workload families, limits and the OCCT differential
@@ -599,12 +599,12 @@ of the differential (OCCT is installed on this laptop only).
 ### Relations on every fuzz case (fuzz_nightly --relations)
 
 `fuzz_nightly` runs each case again in forms whose answer follows from the case's own
-(`crates/panda-kernel/tests/support/metamorph.rs`):
+(`crates/ploceus-kernel/tests/support/metamorph.rs`):
 
 | relation | the variant | must give |
 |---|---|---|
 | `swap` | union(b, a), intersect(b, a) | the same result |
-| `rigid` | both operands moved by an odd rotation and a translation (or quarter, half turns; `PANDA_FUZZ_FRAME=k` picks one) | the result moved |
+| `rigid` | both operands moved by an odd rotation and a translation (or quarter, half turns; `PLOCEUS_FUZZ_FRAME=k` picks one) | the result moved |
 | `scale` | the case rebuilt with every length x0.5, x2 or x3.7 (not the near family: its gaps are set against absolute tolerances) | volume x k^3, area x k^2 |
 | `self` | union(a, a), intersect(a, a), subtract(a, a) | a, a, empty |
 | `nurbs` | both operands' analytic faces as exact NURBS (`as_splines`) | the same volumes |
@@ -622,7 +622,7 @@ numbers) and a short tag (`mm-xxxxxxxx`). `--investigate file.tsv` appends every
 its signature and case, and prints each signature it had not seen before as `NEW`.
 
 ```sh
-scripts/remote start --fetch target/mm -- sh -c 'mkdir -p target/mm && cargo build --release -p panda-kernel --example fuzz_nightly && target/release/examples/fuzz_nightly --ops 33000 --seed 0x3e7a1001 --investigate target/mm/inv.tsv --out target/mm/records.tsv > target/mm/run.txt'
+scripts/remote start --fetch target/mm -- sh -c 'mkdir -p target/mm && cargo build --release -p ploceus-kernel --example fuzz_nightly && target/release/examples/fuzz_nightly --ops 33000 --seed 0x3e7a1001 --investigate target/mm/inv.tsv --out target/mm/records.tsv > target/mm/run.txt'
 target/iter/examples/fuzz_nightly --seed 0x3e7a1001 --case junction:964 --relations rigid   # replay one, with its findings
 ```
 
@@ -646,33 +646,33 @@ meet, against closed forms where there is one.
 
 ### Known failures and investigations
 
-`crates/panda-kernel/tests/metamorphic_known.rs` keeps what the campaigns found: known failures
-ignored until they pass (`cargo test --release -p panda-kernel metamorphic_known:: --
+`crates/ploceus-kernel/tests/metamorphic_known.rs` keeps what the campaigns found: known failures
+ignored until they pass (`cargo test --release -p ploceus-kernel metamorphic_known:: --
 --ignored`; move a passing one to a regression test), and the asymmetric cases, which run in
 CI: both forms must stay safe. CI-sized samples of every relation and family:
-`cargo test --profile iter -p panda-kernel metamorphic::` (about 10 s).
+`cargo test --profile iter -p ploceus-kernel metamorphic::` (about 10 s).
 
-### Feature sequences (panda seqfuzz)
+### Feature sequences (ploceus seqfuzz)
 
-    panda seqfuzz [--seed S] [--n 200] [--out dir] [--jobs n] [--cap 30s] [--reduce 5] [--record] [--baseline]
+    ploceus seqfuzz [--seed S] [--n 200] [--out dir] [--jobs n] [--cap 30s] [--reduce 5] [--record] [--baseline]
 
-Generates .panda programs of 3-20 operations (bosses, blocks, holes, pockets, notches, side
+Generates .weave programs of 3-20 operations (bosses, blocks, holes, pockets, notches, side
 slots, patterns, a shell, fillets and chamfers on edge selections and lists, `fillet outside`)
-and builds them through `panda classify` children, so real feature semantics run. Each
+and builds them through `ploceus classify` children, so real feature semantics run. Each
 program has one parameter edit placed at a face transition (a hole reaching a side, two block
 tops meeting, a pocket floor reaching the bottom, a block flush with a side), built at the
 transition and 0.01 mm either side. Relations: `edit` (one of those three refusing while
 another builds is asymmetric), `order` (a blend's selection list reversed), `cache` (the edit
 built after the program in one process, rebuild cache warm, against cold: exactly equal;
-`panda classify --after <file> --parts`). The builds run with `PANDA_ROUND_BUDGET_S` at 0.6 x
+`ploceus classify --after <file> --parts`). The builds run with `PLOCEUS_ROUND_BUDGET_S` at 0.6 x
 the cap: with the default 5 s, `fillet outside` changes strategy when a machine is loaded,
 and the same program gives another valid result from run to run. Every build must be valid or a registered refusal
-with a fix; failures are reduced (`panda reduce`) to `<name>.reduced.panda` beside the
+with a fix; failures are reduced (`ploceus reduce`) to `<name>.reduced.weave` beside the
 program. Counts can go to `corpus/history.tsv` (runner `seqfuzz`) with `--record`.
 
-### Size limits per design (panda limits)
+### Size limits per design (ploceus limits)
 
-    panda limits [--only text] [--sample] [--jobs n] [--max-lines 4] [--steps 7] [--grow 32] [--out target/limits.tsv]
+    ploceus limits [--only text] [--sample] [--jobs n] [--max-lines 4] [--steps 7] [--grow 32] [--out target/limits.tsv]
 
 For each fillet, chamfer and shell line of the corpus designs that build, doubles that line's
 size until it refuses, bisects to the limit, checks 1.5 x the limit still refuses, and classes
@@ -685,12 +685,12 @@ the kernel limits with the smallest margin over the size written first.
 ### OCCT differential (fuzz_nightly --occ, tools/occ_diff.py)
 
     fuzz_nightly --occ DIR --ops 3000 --seed S --families pairs,round,loft,near,splines,loftloft
-    $PANDA_OCC_PYTHON -I tools/occ_diff.py DIR [--fuzzy 1e-5] [--timeout 20]
+    $PLOCEUS_OCC_PYTHON -I tools/occ_diff.py DIR [--fuzzy 1e-5] [--timeout 20]
 
-The first writes every boolean case's operands as STEP with Panda's three results; the second
+The first writes every boolean case's operands as STEP with Ploceus's three results; the second
 reads them with OpenCascade, runs Fuse, Common and Cut, checks validity and compares volumes,
 per family: `agree`, `disagree`, `occt-wrong` (a disagreement where OCCT breaks the volume
-identities Panda's results obey), `panda-only`, `occt-only` (Panda refused, OCCT built: a
+identities Ploceus's results obey), `ploceus-only`, `occt-only` (Ploceus refused, OCCT built: a
 refusal another kernel can do), `both-refuse`. OCCT is a test oracle only. On this laptop an
 OCP runtime is at `/home/me/Documents/panda-build/runtime/py/bin/python`
 (cadquery-ocp-novtk, OCCT 7.8); Python 3.15 has no OCP wheels, so elsewhere make one with
@@ -700,9 +700,9 @@ OCP runtime is at `/home/me/Documents/panda-build/runtime/py/bin/python`
 
 - `scripts/check`, `scripts/warm-worktree`: `python3 scripts/tests/test_dev_tools.py` (about a
   minute; builds throwaway workspaces under `target/dev-tools-test/`), also run by
-  `cargo test -p panda-cli dev_tools::`.
-- `scripts/dev`: `python3 scripts/test_dev.py` (fake cargo and panda, ~60 s), also run by
-  `cargo test -p panda-cli dev_tool::`.
-- `panda explain`, `panda reduce`, `panda corpus --codes/--only`: `cargo test -p panda-cli
-  debug_tools::`; dumps and capture: the kernel's unit tests (`cargo test -p panda-kernel --lib
+  `cargo test -p ploceus-cli dev_tools::`.
+- `scripts/dev`: `python3 scripts/test_dev.py` (fake cargo and ploceus, ~60 s), also run by
+  `cargo test -p ploceus-cli dev_tool::`.
+- `ploceus explain`, `ploceus reduce`, `ploceus corpus --codes/--only`: `cargo test -p ploceus-cli
+  debug_tools::`; dumps and capture: the kernel's unit tests (`cargo test -p ploceus-kernel --lib
   dump`).

@@ -12,7 +12,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0202] `slot` is a built-in name
-  --> design.panda:5:7
+  --> design.weave:5:7
    |  param slot  = 15 in 11..20       // ledge depth for phone + case
    |        ^^^^
    = fix: choose another name, e.g. `slot_size`

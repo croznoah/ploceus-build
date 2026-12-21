@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Check Panda's STEP and 3MF export against an independent CAD kernel (OpenCascade).
+"""Check Ploceus's STEP and 3MF export against an independent CAD kernel (OpenCascade).
 
-For each design: `panda build --json --step --3mf`, then
+For each design: `ploceus build --json --step --3mf`, then
   STEP: read with OCCT, every solid must pass BRepCheck_Analyzer, have closed shells and a
-        positive volume; solid count and volumes must match Panda's exact mass properties.
+        positive volume; solid count and volumes must match Ploceus's exact mass properties.
   3MF:  the zip must parse, every object's mesh must be closed and consistently oriented,
         with the part's name and (roughly) its volume.
 
-OCCT is only a test oracle, never a dependency of Panda. Python 3.15 has no wheels yet, so:
+OCCT is only a test oracle, never a dependency of Ploceus. Python 3.15 has no wheels yet, so:
     python3.13 -m venv /tmp/ocpvenv && /tmp/ocpvenv/bin/pip install cadquery-ocp
     cargo build --release
     /tmp/ocpvenv/bin/python agent-eval/tools/export_oracle.py examples agent-eval/runs/big4 ...
 
-Arguments are .panda files or directories (searched recursively; `*.files/` libraries are
+Arguments are .weave files or directories (searched recursively; `*.files/` libraries are
 skipped). Bare .step files found there are checked too, against the volume in <name>.vol if
-present: `PANDA_EXPORT_DIR=/tmp/x cargo test --release -p panda-kernel export::` writes
-the kernel test bodies that way. Options: --panda PATH (default target/release/panda), --out DIR (default a temp
+present: `PLOCEUS_EXPORT_DIR=/tmp/x cargo test --release -p ploceus-kernel export::` writes
+the kernel test bodies that way. Options: --ploceus PATH (default target/release/ploceus), --out DIR (default a temp
 dir), --rel TOL (volume tolerance, default 1e-4), -v (print every design).
 """
 
@@ -46,7 +46,7 @@ def quiet_occt():
         printers.Value(i).SetTraceLevel(Message_Gravity.Message_Fail)
 
 
-def designs(paths, ext=".panda"):
+def designs(paths, ext=".weave"):
     out = []
     for p in paths:
         if os.path.isdir(p):
@@ -59,14 +59,14 @@ def designs(paths, ext=".panda"):
 
 
 def check_step_files(paths, rel):
-    """Bare .step files (from PANDA_EXPORT_DIR=... cargo test -p panda-kernel export::): each one solid
+    """Bare .step files (from PLOCEUS_EXPORT_DIR=... cargo test -p ploceus-kernel export::): each one solid
     per closed shell, expected total volume in <name>.vol next to it."""
     ok = bad = 0
     for f in designs(paths, ".step"):
         vol_file = f[:-5] + ".vol"
         want = float(open(vol_file).read()) if os.path.exists(vol_file) else None
         probs, err = check_step(f, [("", want if want is not None else 0.0, 0)])
-        probs = [p for p in probs if "solids, Panda has" not in p]
+        probs = [p for p in probs if "solids, Ploceus has" not in p]
         if want is None:
             err = None
         elif err is not None and err > rel:
@@ -113,7 +113,7 @@ def check_step(path, expect):
             sh.Next()
     want_solids = sum(e[2] for e in expect)
     if len(solids) != want_solids:
-        problems.append(f"{len(solids)} solids, Panda has {want_solids}")
+        problems.append(f"{len(solids)} solids, Ploceus has {want_solids}")
     vols = [volume(s) for s in solids]
     if any(v <= 0 for v in vols):
         problems.append("a solid has non-positive volume (inside out)")
@@ -173,13 +173,13 @@ def check_3mf(path, expect):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("paths", nargs="+")
-    ap.add_argument("--panda", default=os.path.join(os.path.dirname(__file__), "../../target/release/panda"))
+    ap.add_argument("--ploceus", default=os.path.join(os.path.dirname(__file__), "../../target/release/ploceus"))
     ap.add_argument("--out", default=None)
     ap.add_argument("--rel", type=float, default=1e-4)
     ap.add_argument("-v", action="store_true")
     a = ap.parse_args()
     quiet_occt()
-    out = a.out or tempfile.mkdtemp(prefix="panda-export-")
+    out = a.out or tempfile.mkdtemp(prefix="ploceus-export-")
     os.makedirs(out, exist_ok=True)
     ok, bad = check_step_files(a.paths, a.rel)
     skipped = 0
@@ -191,7 +191,7 @@ def main():
         for f in (step, three):
             if os.path.exists(f):
                 os.remove(f)
-        p = subprocess.run([a.panda, "build", d, "--json", "--step", step, "--3mf", three], capture_output=True, text=True, timeout=600)
+        p = subprocess.run([a.ploceus, "build", d, "--json", "--step", step, "--3mf", three], capture_output=True, text=True, timeout=600)
         try:
             # (`wrote …` lines for the STEP and 3MF files may come before the JSON.)
             model, _ = json.JSONDecoder().raw_decode(p.stdout[max(p.stdout.find("{"), 0):])

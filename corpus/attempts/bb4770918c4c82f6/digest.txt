@@ -16,7 +16,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0514] stand.window: `profile` has no face `side(-y)`
-  --> design.panda:23:79
+  --> design.weave:23:79
    |  window  = cut polygon([32, 8, 4], [94, 8, 4], [58, 60, 4], depth: width) on profile.side(-y)
    |                                                                              ^^^^^^^^^^^^^^^^
    = fix: did you mean `profile.top` (tried: it builds)? (it faces -y)

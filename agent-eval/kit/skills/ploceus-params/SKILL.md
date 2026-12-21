@@ -1,0 +1,164 @@
+---
+name: ploceus-params
+description: Ploceus file structure - design line, param with ranges, let, units (lengths to stresses, temperatures, times), arithmetic, size() and corners(), check and require, materials and their properties, the printer, variants, loads and supports, and designs with several parts. Load when writing a new design file or adding parameters, checks, a printer, variants or loads.
+---
+
+# File structure
+
+```
+design name "one-line description"        // optional, first
+
+param height = 18 in 10..40                // adjustable value; range is checked on every build
+param width  = 60mm                        // a range is optional
+param angle  = 30deg
+let outer = size(width + 2*wall, 40)       // derived value; cannot be changed directly
+let holes = corners(width - 8, 32)
+
+part box material PETG { ... features ... }
+part lid { ... }
+
+check single_solid(box, lid)               // each part is one piece
+check fits_bed(box, lid, bed: size(220, 220, 250))
+require wall >= 1.6                         // any comparison; fails the check if false
+check volume(box.cavity) >= 30 ml           // measures, re-tested on every build
+check min_wall(box) >= 1.6
+check moves(hook, load: 2 kg at hook.tip) <= 1 mm   // stays on its pegboard with a bag on it
+check lands(die, in: tray)                    // a dropped die reaches the tray
+check mass(box) <= 80 g                       // solid, in its material
+```
+
+Measures for `check` lines (each prints its value, pass or fail):
+
+- `volume(part)`: the solid's volume; `volume(part.feature)`: what that feature added or removed when it was made (the room a cavity gives for things put in it). It does not see later cuts: for how much liquid it holds, use `water_held(part)`. Units `mm3`, `cm3`, `ml`.
+- `width(part)`, `depth(part)`, `height(part)`: its size along x, y, z. With `part.feature` these measure the feature’s world-aligned extent at its build step (clipped to stock, not a tilted slot’s local dimensions). A feature made several times is measured copy by copy and every copy must pass; the detail names the worst (`width(comb.slots) is 3 mm (smallest of 24 copies, [3]; …)`); `comb.slots[2]` measures one copy. `bottom(part)`, `top(part)`: the z of its lowest and highest point (`check bottom(body) >= 3`). `volume(part.feature)` counts all copies together. A measure refuses a named argument it does not take.
+- `min_wall(part)`: the thinnest wall between opposite faces (thread ridges are left out).
+- `gap(a, b)`: the closest distance between two parts (0 when they touch or overlap).
+- `seated(lid, box)` (or `seated(lid, on: box)`; features too, `seated(lid.skirt, box.rim)`): for parts meant to touch, pass when they touch over some area and nowhere run into each other; the detail gives the touching area, or how far apart they are and which way to move. `clearance(lid, box)`: the play where they face each other but do not touch (a skirt in its opening, a pin in its bore), leaving out where they touch. A lid on its rim is `check seated(lid, box)` and `check clearance(lid, box) >= 0.2`, not `gap >= 0.2` (that is 0 when they touch).
+- `tip_angle(part)`, `tip_angle(part, with: phone)` or `with: [a, b]`: how far it can be tilted before it falls over, standing as modelled on its lowest points, with what it holds (reference parts) counted in. Negative means it falls over by itself. `check tip_angle(stand, with: phone) >= 10 deg`. Model it in the pose it is used in, and give the held object its real size and place. Masses come from each part's material; a part with none is taken as PLA, so a heavy held object counts too light.
+- `mass(part)`: the solid part's mass in its material (its own `material`, else the printer's, else PLA, said in the detail). `check mass(box) <= 80 g`.
+- `water_held(part)`: the water left standing on it after rinsing from above, as it sits on a flat counter, and where it pools. Water in a through-hole stays when the part sits flat on the counter (it has nowhere to go); it runs away only through a gap under the part (feet, a raised base, a channel out to the edge). `check water_held(soap_dish) <= 0.5 ml`.
+
+- `moves(part)`, `moves(part, load: 2 kg at part.tip)`: let go where it is modelled, with the other parts held fixed, how far it moves (mm, the most any point of it goes) before something holds it. For anything hung, pinned or resting on another part: a hook on a pegboard, a shelf on pins, a bracket on pegs, a lid on a box. The detail says what holds it and where, or how it comes loose ("it turns 76 deg about `board.panel` near (…) and falls clear of everything"). `check moves(hook, load: 2 kg at hook.tip) <= 1 mm`.
+  - `load:` a force (`20 N`) or the weight of a mass (`2 kg`, `500 g`), straight down unless `toward: +y`; `at` where it acts: a point `{x, y, z}` or a feature of the part (`hook.tip`: its middle). No load: its own weight only.
+  - `against: [board, pins]`: only these are held fixed (default: every other part). `friction: 0.5` (default 0.3, about PLA on PLA; `0` for none).
+- `looks("…")`: a look the design must have, in words ("a cat's face from the front: round head, pointed ears, whiskers"). Nothing measures it: every render prints it above the views to judge the picture against. Until you add `seen: "front: …; side: …"`, what the views really show in plain shapes, it is a warning (W0553).
+- `visible(phone.body.side(-y))` or `visible(phone.screen)`: the percent of those faces seen straight on, nothing of another part in front (a screen, a label, a button, a light); says what covers the rest. `check visible(phone.body.side(-y)) >= 90`.
+- `plugs_in(phone.usb)`: a plug and its cable can reach that `port` (a socket cut with `port(w, h)`): about 3 mm of room round it and 30 mm straight out of its face (the plug and the first bend of its cable; `port(9, 3.2, plug: 40)` for a longer one), the table included, clear of every made part. Fails with what is in the way and how far out. Every build then follows the cable from the plug's end out of the design (W0554 when it cannot get out, or only through a closed tunnel a plug cannot pass).
+- `installs_over(cap, cables)`: the part goes on over something already in place, taken as running on past its ends (a cable with a plug at each end, a fixed rod or pipe), so not threaded over an end: only a straight move square to it, through an opening at least as wide. Says which way the opening faces, or how much too narrow it is (a clip that must flex). `opening: +z` asks for that side (a rod lifted out upward); `along: z` when what is in place is not plainly long and thin.
+- `lands(part, in: tray)` (or `on:`): let go where it is modelled, does it come to rest on that part (or `tower.tray`, a feature)? Pass or fail, with where it stopped and what it touched on the way: "`die` stops on `tower.baffle2` … and never reaches `tray`". For paths of falling things: a die through a dice tower, a coin into a bank, a pill down a chute. Model the falling thing as a `reference` part at its real size where it is dropped in, and its target. Takes `against:` and `friction:` too: with two dice in one tower, give each `against: [tower, tray]` so the other does not get in its way.
+
+  Both follow the part slowly, step by step: no speed, no bounce, no tumbling. It slides wherever friction cannot hold it, tips over edges and falls, and stops where it is held (a die stops on any flat stretch, so slope the path all the way to where it should end up; a die turning over a baffle's tip needs a gap wider than its diagonal, 1.4 times its size). Not modelled: strength and bending (parts are rigid), springs and snap fits, glue (screws are modelled: a screw through a part's hole into another part, or from another part into its tapped hole, holds it as a pin with a head; the detail names them), and the friction of a jammed fit beyond the simple friction cone. Model parts touching or apart, not overlapping: an overlap of more than 0.15 mm is reported instead of a value.
+
+  Every build also does this by itself, with what is modelled:
+  - A `reference` part touching nothing, with something under it (a die in the top of a tower, a coin over a slot, a phone above its slot), is dropped. A `drops:` note says where it comes to rest and what it touched on the way. If it was let go inside a made part (walls all round it) and stops still inside it, walls rising past it, that is warning W0540: the die never comes out.
+  - To have it *placed* where it comes to rest, write `dropped` on it: `part phone reference dropped { … }`, modelled close to where and how it will rest, touching nothing, after the parts it lands on: the drop only settles it, so start it in the pose it should end in. The build lets it fall and moves it there (a `dropped:` note says how far it fell and turned and what it rests on), and every check after it (`tip_angle(stand, with: phone)`, overlaps, gaps) sees it at rest. Read the note: it names what it rests on and how low its lowest point went; check that against where you meant it to go. Use it instead of working out a leaning phone's exact position by hand.
+  - A made part held up by another part (a hook on a board, a shelf on pins, a caddy straddling a rim, a knob on a shaft) is let go with the `reference` parts resting on it as loads, their weight from their volume and material (solid PLA if they name none, so a box standing for headphones weighs as much as solid plastic: give it `material` or a size close to the real weight). Its part line says what it `stays on` (when that is a reference part, or it carries one), or W0541 says it comes loose and how. Parts joined by screws (a screw hole whose screw bites into the other part, or into nothing modelled: a wall) and parts in an `assembly` joint are left where they are.
+
+Turn every measurable item of your requirements list into one of these, so an edit that breaks one shows as a FAIL line.
+
+Write items in this order: `design`, `printer`, `param`, `let`, `part`, then loads, `variant`, `check`/`require`. `//` starts a comment.
+
+## Values
+
+- Numbers: `40`, `2.5`, `-3`. A bare number takes the unit the digest prints for what it is compared with or added to: mm for a length, degrees for an angle, g, °C, MPa, N, N·mm, W. Units: lengths `mm cm m inch`, angles `deg rad`, `mm2 cm2 mm3 cm3 ml`, mass `g kg`, force `N kN`, stress `Pa kPa MPa GPa`, time `s min h day year`, temperature `degC` (a difference: `K`), power `W kW`, energy `J`, angular speed `rpm`. Join units with `*` and `/`, no spaces: `N*mm`, `N*m` (torque), `g/cm3`, `m/s`, `m/s2`, `N/mm` (stiffness). Products and quotients carry their units (`20 N / 4 mm2` is 5 MPa) and mixing kinds is an error; a mass beside a force is its weight (`2 kg > 19 N`). `60 degC - 20 degC` is `40 K`; a temperature is not multiplied (scale `t - 20 degC`, a difference, instead).
+- Materials as values: `material(PETG).yield`, `box.material.softening`, or plain `material` (the printer's): `density`, `E`, `yield`, `poisson`, `softening` (heat-deflection temperature), `glass_transition`, `expansion`, `conductivity`, `specific_heat`. Typical datasheet values, along the layers. `check material.softening - 10 K >= 60 degC`.
+- Arithmetic: `+ - * /` and parentheses, e.g. `board_l + 2*wall + 6`.
+- Functions: `min(a, b)`, `max(a, b)`, `abs(x)`, `sqrt(x)`, `sin(x)`, `cos(x)`, `tan(x)`, `pi`.
+- `size(w, d)` / `size(w, d, h)`: a size; `outer.x` reads one value back.
+- `corners(w, d)`: 4 points at the corners of a w x d rectangle centred on a face.
+- `row(n, pitch)`: n points in a line along the face's x, centred. `grid(nx, ny, px, py)`: an nx x ny grid, centred (`py` defaults to `px`).
+- Points: `{x: 10, y: -5}`; lists of points: `[{x: -12}, {x: 12}]`.
+- Features: `body.top` (a face), `posts` (its copies' positions), `win.corners(inset: 1)`, `boss.center`.
+
+## Printer
+
+`printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`, once per design (constants only). Walls under two nozzle lines warn (W0530), lettering thinner than that (W0600) or under one layer (W0602) warns, a made part larger than the bed warns (W0620, as it lies when printed, `print: -y` included), `fits_bed(part)` uses its bed, and parts with no `material` are made of its material. Without it the digest's `printer:` note says what was assumed (0.4 mm, 0.2 mm, 220 x 220 x 250 mm, PLA). `infill: 15, walls: 2, filament: 1.75 mm` set the printed-mass estimate (the `material:` note, `check printed_mass(box) <= 20 g`).
+
+How each part prints is a `print:` note: the side on the bed (as modelled, `part box print: -y {`, or `print: auto` to have it picked for least support and a load path along the layers), and the faces that need support, bridges and islands there. With a `printer` block, or `print:` on the part, those are warnings (W0750–W0754) whose fix turns the part or reshapes the face; `check printable(box)` makes it a check. Fits: `cut hole(d: 8, fit: slide)` (press, snug, slide, loose) is cut larger for the nozzle, the way the hole lies as printed and the material's shrink; `clearance(slide)` is the gap a side for parts that slide together. Exports (`--3mf`, `--stl`) are in print pose, laid out on the bed. `ploceus docs printing` lists it all.
+
+## Variants
+
+`variant small { width: 40, wall: 1.6 }`: the design with those params changed (values may use the design's: `width: width * 2`). Every build builds and checks each variant with the design; the digest's `variants` block gives each one's sizes, its failed checks and the problems the design itself does not have. A name that is not a param, or a value outside its range, is an error on the variant's line.
+
+## Loads, supports and strength checks
+
+```
+fixed bracket.plate.side(-y)                 // faces held still (several: a, b)
+load 20 N at hook.tip toward -z              // a force at a point or a face's middle
+load 2 kg on shelf.top                       // a weight, spread over the face, down
+pressure 0.2 MPa on tank.cavity.walls        // pushes into the faces
+torque 2 N*m on shaft.end around +z          // axis: the face's normal if left out
+gravity                                      // the made parts' own weight (`gravity toward -y`)
+loadcase lean { load 150 N on bracket.arm.side(+z) }
+load 5 N at clip.tip cycles: 10000 for: 1 year   // comes and goes; stays on (fatigue, creep)
+```
+
+Faces are named as anywhere else (`part.feature.face`; `part.feature` is all its faces); a point `{x, y, z}` is put on the nearest part's surface. `fixed` and `gravity` lines outside a `loadcase` hold in every case; other lines outside one make the case `main`. The digest's `loads` block lists each case with each load's point or face area, its direction and what the loads add up to.
+
+Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety factor, which model answered (a beam, plate or pressure vessel found from the shape, in milliseconds; or FEA), its assumptions and the print orientation it read; a `stress concentration:` note or W0644 names a sharp inside corner where the section steps and the fillet that brings it down. Strength depends on how it is printed: `part hook print: -z { … }` says which side is down (default: its largest flat face), and pulling across the layers is weaker.
+
+```
+check deflection(bracket, at: bracket.lip.top) <= 1 mm
+check stress(bracket) <= bracket.material.yield / 2
+check safety_factor(bracket, case: lean) >= 2      // one case; otherwise the worst
+check buckling(post) >= 3
+check fatigue(clip, cycles: 10000) >= 1             // or `cycles:` on the load line
+check creep(shelf, for: 1 year) <= 2 mm             // or `for:` on the load line; `temp: 40 degC`
+check snap_strain(lid.clip) <= 0.02                 // a snap_hook as it passes its catch
+check hinge_strain(box.hinge, angle: 180 deg) <= 0.05
+check pullout(lid.screws) >= 200 N                  // the hardware line's screws or inserts
+check strip_torque(lid.screws) >= 0.5 N*m
+check bearing(strap.holes, load: 300 N, toward: +x) >= 2
+```
+
+Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, inside the build's 2 s budget, and is cached (the next build with the same shape and loads is instant); `fine: true` on a check asks for a fine run (up to 20 s): use it when a check is skipped because FEA did not finish in the build's time, rather than deleting the check. A failed check carries a fix line.
+
+## Parameters
+
+- `param name = value in lo..hi`: the build fails if the value is outside the range. Mark a value a user is expected to set with `@user` after it.
+- Give every dimension a user might ask to change its own `param`, and derive the rest from it with `let`, so one edit updates everything.
+- Names are lower_snake_case. A feature cannot have the same name as a param.
+
+## Parts
+
+Each `part` is a separate solid, built on its own. Features refer only to faces of their own part, but all parts share one coordinate system, so put each where it is when the object is assembled: give the part's first feature a position with `at {x, y, z}`. Compute positions from the same params and `let`s, so they follow when sizes change.
+
+```
+param height = 30
+part box {
+  body  = rounded_box(60, 40, h: height, r: 3)
+  walls = shell body.top 2
+}
+part lid {
+  plate = rounded_box(60, 40, h: 2, r: 3) at {x: 0, y: 0, z: height}     // sits on the box
+  lip   = add rounded_box(60 - 4.4, 40 - 4.4, h: 3, r: 1) on plate.bottom // drops into the opening, 0.2 mm clearance
+}
+part wheel {
+  body = gear(teeth: 24, module: 1.5, h: 6) at {x: 0, y: 60}
+}
+part pinion {
+  body = gear(teeth: 12, module: 1.5, h: 6) at {x: 1.5 * (12 + 24) / 2, y: 60} spin 180 / 12  // centre distance from the wheel, turned half a tooth so teeth meet gaps
+}
+```
+
+### Reference parts: the things your design holds
+
+`part board reference { … }` models a bought object (a circuit board, a phone, an SD card, a battery, a shaft) at its real size, where it sits in the assembly. It is drawn in renders as a gray see-through ghost and checked for collisions, but it is not one of the parts you make (`--stl` skips it). Give it what your design must fit around: mounting holes, connectors, buttons. Make a connector as long as the plug or cable that goes into it, so it reaches through the wall and an opening that is missing or misplaced shows up as a collision.
+
+```
+let floor = 2
+let standoff = 5
+part pi reference {
+  pcb   = plate(85, 56, t: 1.6) at {x: 0, y: 0, z: floor + standoff}
+  holes = cut hole(d: 2.7) on pcb.top at {x: -42.5 + 3.5, y: -24.5}, {x: -42.5 + 61.5, y: -24.5}, {x: -42.5 + 3.5, y: 24.5}, {x: -42.5 + 61.5, y: 24.5} through
+}
+part case {
+  body  = rounded_box(93, 64, h: 30, r: 3)
+  cav   = cut pocket(inset: 2, depth: 28, r: 1) on body.top
+  posts = add cylinder(d: 6, h: standoff) on cav.floor at pi.holes    // points from another part
+}
+```
+
+`ploceus build` warns (W0520) when two parts fill the same space, with where and how much. `ploceus render` draws the parts assembled, each in its own colour; cut them open with `--section` to check how they meet. Hinges and slides between parts, screws and a bill of materials are in `ploceus-assembly`.
+
+`material` is a label for now: `PLA`, `PETG`, `ABS`, `aluminium`, ...

@@ -1,7 +1,0 @@
-design small_board "small_board (from board_box_family)"
-use "../params.panda"
-
-part small_board reference {
-  pcb   = box(65, 45, h: 1.6) at {x: sx, y: 0, z: 2.4 + 5}
-  holes = cut hole(d: 2.7) on pcb.top at {x: sx - 29, y: -19},{x: sx + 29, y: -19},{x: sx - 29, y: 19},{x: sx + 29, y: 19} through
-}

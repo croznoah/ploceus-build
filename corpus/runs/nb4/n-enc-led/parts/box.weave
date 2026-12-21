@@ -1,0 +1,55 @@
+design box "Enclosure base: posts under the board's holes, a cut for its USB plug, nuts for the lid screws"
+use "../params.weave"
+include "pcb.weave"          // the board it holds
+
+param top_clear  = 2.6   in 1.5..8                    // over the tallest parts, under the lid
+param side_vents = 7     in 3..9
+param nut_roof   = 1.6   in 1.2..1.8  @fdm   "plastic bridged over the nut traps"
+
+let box_h   = lift + comp_h + top_clear
+let bx      = inner.x/2 - boss/2                      // corner boss centres (lid screw axes)
+let by      = inner.y/2 - boss/2
+let nut_t   = 2.6                                     // M3 nut (ISO 4032, 2.4) + 0.2
+let nut_z   = box_h - nut_roof - nut_t                // bottom of the nut traps
+let nut_af  = 5.8                                     // M3 nut across flats (5.5) + 0.3
+// Side vents run from 3.5 mm over the standoffs to 4.5 mm under the rim; the vent outline is
+// drawn about the side face's centre (half the box height), so it is moved up by vent_dz.
+let vent_lo = lift + 3.5
+let vent_hi = box_h - 4.5
+let vent_l  = vent_hi - vent_lo
+let vent_dz = (vent_lo + vent_hi)/2 - box_h/2
+
+part box material PLA {
+  body   = rounded_box(inner + 2*wall, h: box_h, r: corner_r)
+  cavity = cut pocket(inset: wall, depth: box_h - floor_t, r: corner_r - wall) on body.top
+  bosses = add block(boss + 1, boss + 1) on cavity.floor at cavity.corners(inset: boss/2) up_to body.top
+  taps   = cut hole(M3 tap printed, depth: 12) on bosses.top                   // the screw runs on past its nut
+  screws = cut hole(M3 clearance, depth: nut_roof + nut_t) on bosses.top     // clear down to the nut
+  nuts   = cut hex(M3 nut) at [{x: -bx, y: -by, z: nut_z}, {x: bx, y: -by, z: nut_z}, {x: bx, y: by, z: nut_z}, {x: -bx, y: by, z: nut_z}] along +z spin 30
+  // The nuts slide in sideways: a slot one nut wide from each trap out through the outer wall.
+  load_f = cut box(nut_af, nut_t, h: boss/2 + wall + 1) at [{x: -bx, y: -by, z: nut_z + nut_t/2}, {x: bx, y: -by, z: nut_z + nut_t/2}] along -y
+  load_b = cut box(nut_af, nut_t, h: boss/2 + wall + 1) at [{x: -bx, y: by, z: nut_z + nut_t/2}, {x: bx, y: by, z: nut_z + nut_t/2}] along +y
+  posts  = add cylinder(d: 7, h: standoff_h) on cavity.floor at pcb.mount
+  pilots = cut hole(M3 tap printed, depth: standoff_h + 0.6) on posts.top
+  usb    = cut slot(12.5, 7) on body.side(-x) at pcb.usb_c through wall
+  sd_slot = cut slot(14, 4) on body.side(+x) at card.body through wall   // card passes out; room for a fingernail to push it
+  vents  = cut polygon([0, vent_dz - vent_l/2], [vent_w/2, vent_dz - vent_l/2 + vent_w/2],
+             [vent_w/2, vent_dz + vent_l/2 - vent_w/2], [0, vent_dz + vent_l/2],
+             [-vent_w/2, vent_dz + vent_l/2 - vent_w/2], [-vent_w/2, vent_dz - vent_l/2 + vent_w/2])
+             on body.side(+y, -y) at row(side_vents, vent_pitch) through wall
+  foot   = chamfer body.bottom.edges 0.6
+}
+
+part nuts_front reference material steel {   // M3 nuts (ISO 4032) in the -y traps, pulled up against the roof
+  hexes  = hex(af: 5.5, h: 2.4) on [box.nuts[1].floor, box.nuts[2].floor] spin 30
+  thread = cut hole(M3 tap) on hexes.top through
+}
+
+part nuts_back reference material steel {    // and in the +y traps (two parts: each pair slides out its own way)
+  hexes  = hex(af: 5.5, h: 2.4) on [box.nuts[3].floor, box.nuts[4].floor] spin 30
+  thread = cut hole(M3 tap) on hexes.top through
+}
+
+check single_solid(box)
+check min_wall(box) >= 1.6
+require top_clear >= 1.5 @user

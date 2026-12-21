@@ -4,14 +4,14 @@
 //! summary ("Read a file, rendered a view ›"); each file change gets its own
 //! line with its +/− counts and opens to a highlighted diff; commands and other
 //! calls open to an IN / OUT card; thinking shows as "Thought for 9s ›". While
-//! Panda works, a status line (a turning spark, a shimmering verb, the time)
+//! Ploceus works, a status line (a turning spark, a shimmering verb, the time)
 //! closes the transcript and Esc stops it. The chat list (`ThreadBar.svelte`),
 //! model picker and context popover keep the old app's design.
 //!
-//! Each design keeps its chats here. Sending a message runs Panda's real agent
+//! Each design keeps its chats here. Sending a message runs Ploceus's real agent
 //! (Claude through the Agent SDK sidecar, `agent.rs`) in the design's folder and
 //! streams its thinking, tool calls and reply into the chat; its builds refresh
-//! the model. Screenshot scenes (`PANDA_SCENE`) play a short scripted run instead
+//! the model. Screenshot scenes (`PLOCEUS_SCENE`) play a short scripted run instead
 //! of the agent.
 
 use std::collections::{HashMap, HashSet};
@@ -45,7 +45,7 @@ struct Check {
 
 #[derive(Clone)]
 enum Item {
-    /// `steer`: a message sent while Panda worked ("pending" / "delivered").
+    /// `steer`: a message sent while Ploceus worked ("pending" / "delivered").
     User { id: u64, text: String, steer: Option<&'static str> },
     Assistant { id: u64, text: String },
     Thinking { id: u64, text: String, seconds: u32, streaming: bool, started: f64 },
@@ -83,7 +83,7 @@ struct Design {
     current: Option<u64>,
 }
 
-/// An agent turn that ended: what was asked, what Panda answered, and on which model.
+/// An agent turn that ended: what was asked, what Ploceus answered, and on which model.
 pub struct TurnDone {
     pub design: u32,
     pub thread: u64,
@@ -93,7 +93,7 @@ pub struct TurnDone {
     pub stopped: bool,
 }
 
-/// Panda working in one chat: the agent (`live`), or a fake run in screenshot scenes.
+/// Ploceus working in one chat: the agent (`live`), or a fake run in screenshot scenes.
 struct Run {
     design: u32,
     thread: u64,
@@ -141,7 +141,7 @@ pub struct ChatState {
     effort: usize,
     picking: bool,
     /// The chat box had focus last frame. egui drops focus at the start of the frame that
-    /// sees Esc, so "Esc stops Panda" asks about the frame before.
+    /// sees Esc, so "Esc stops Ploceus" asks about the frame before.
     had_focus: bool,
     picker: Option<Picker>,
     /// The context popover: when it opened.
@@ -224,7 +224,7 @@ impl Default for ChatState {
             folders: HashMap::new(),
             files: vec![],
             turns_done: vec![],
-            fake: std::env::var_os("PANDA_SCENE").is_some(),
+            fake: std::env::var_os("PLOCEUS_SCENE").is_some(),
             dirty: HashSet::new(),
             saved_at: HashMap::new(),
             versions: HashMap::new(),
@@ -291,7 +291,7 @@ impl ChatState {
         }
     }
 
-    /// Panda is working on this design now (the builds strip's `live` step).
+    /// Ploceus is working on this design now (the builds strip's `live` step).
     pub fn running_on(&self, design: u32) -> bool {
         self.run.as_ref().is_some_and(|r| r.design == design)
     }
@@ -321,9 +321,9 @@ impl ChatState {
     }
 
     /// Send `text` in the shown chat; a new chat becomes a thread of its own.
-    /// While Panda works in it, the message steers it instead. `file` is the
-    /// design's `.panda` file (the agent works in its folder); without one the
-    /// agent gets a new folder and its `design.panda` becomes the design's file.
+    /// While Ploceus works in it, the message steers it instead. `file` is the
+    /// design's `.weave` file (the agent works in its folder); without one the
+    /// agent gets a new folder and its `design.weave` becomes the design's file.
     fn send(&mut self, design: u32, text: String, now: f64, file: Option<&Path>) {
         let id = self.id();
         let tid = self.id();
@@ -368,8 +368,8 @@ impl ChatState {
             self.live.insert((design, thread), l);
         }
         let (cwd, name) = match file {
-            Some(f) => (f.parent().map(Path::to_path_buf).unwrap_or_default(), f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "design.panda".into())),
-            None => (self.folders.entry(design).or_insert_with(agent::new_design_folder).clone(), "design.panda".into()),
+            Some(f) => (f.parent().map(Path::to_path_buf).unwrap_or_default(), f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "design.weave".into())),
+            None => (self.folders.entry(design).or_insert_with(agent::new_design_folder).clone(), "design.weave".into()),
         };
         let m = &MODELS[self.model];
         let live = self.live.entry((design, thread)).or_default();
@@ -460,7 +460,7 @@ impl ChatState {
                 None => vec![],
             };
             if note {
-                self.note(key, "Setting up Panda's agent for the first time (installing the Claude Agent SDK). Your message goes as soon as it is ready.", false);
+                self.note(key, "Setting up Ploceus's agent for the first time (installing the Claude Agent SDK). Your message goes as soon as it is ready.", false);
             }
             if let Some(e) = failed {
                 self.live.get_mut(&key).unwrap().queue.clear();
@@ -468,7 +468,7 @@ impl ChatState {
                 self.end_run(key, now);
             }
             for ev in events {
-                if std::env::var_os("PANDA_AGENT_TRACE").is_some() {
+                if std::env::var_os("PLOCEUS_AGENT_TRACE").is_some() {
                     let mut short = ev.to_string();
                     if short.len() > 200 {
                         short = short.chars().take(200).collect::<String>() + "…";
@@ -490,7 +490,7 @@ impl ChatState {
         self.dirty.insert(design);
     }
 
-    /// Chats to save now, by design: once a second at most while Panda works there.
+    /// Chats to save now, by design: once a second at most while Ploceus works there.
     pub fn saves(&mut self, now: f64) -> Vec<(u32, serde_json::Value)> {
         let due: Vec<u32> = self
             .dirty
@@ -581,7 +581,7 @@ impl ChatState {
                     th.session = None;
                     items.push(Item::Notice {
                         id: new_id,
-                        text: "Claude no longer has the earlier session of this chat, so Panda starts a new one: it can read the design, but won't remember what was said above.".into(),
+                        text: "Claude no longer has the earlier session of this chat, so Ploceus starts a new one: it can read the design, but won't remember what was said above.".into(),
                         error: false,
                     });
                 }
@@ -696,7 +696,7 @@ impl ChatState {
                     live.text = None;
                     live.thinking = None;
                     if running {
-                        items.push(Item::Notice { id: new_id, text: "Panda's agent stopped unexpectedly. Send your message again to restart it.".into(), error: true });
+                        items.push(Item::Notice { id: new_id, text: "Ploceus's agent stopped unexpectedly. Send your message again to restart it.".into(), error: true });
                         end = true;
                     }
                 }
@@ -756,7 +756,7 @@ impl ChatState {
                 id: ids[1],
                 name: "read_file",
                 label: "Reading".into(),
-                detail: "sensor_box.panda".into(),
+                detail: "sensor_box.weave".into(),
                 status: Status::Running,
                 args: None,
                 output: Some("part body {\n  box(79, 31.8, 29) |> shell(2.0, open: top)\n  …\n}".into()),
@@ -771,7 +771,7 @@ impl ChatState {
             finish(&mut th.items);
             th.items.push(Item::Assistant {
                 id: ids[3],
-                text: "This is a scripted reply for screenshots (`PANDA_SCENE`): no agent ran and the design did not change. The agent's own replies say what changed, which parts rebuilt and how the checks came out.".into(),
+                text: "This is a scripted reply for screenshots (`PLOCEUS_SCENE`): no agent ran and the design did not change. The agent's own replies say what changed, which parts rebuilt and how the checks came out.".into(),
             });
             th.items.push(Item::Turn { id: ids[4], seconds: age.round() as u32, time: clock(now), model: "Mistral 5 Flash", cost: None, others: String::new(), stopped: false });
             self.run = None;
@@ -986,16 +986,16 @@ fn tool_view(name: &str, input: &serde_json::Value) -> (&'static str, String, St
             ("edit_file", "Editing".into(), base_name(&s("file_path")), Some(diff.join("\n")))
         }
         "Glob" => ("glob", "Listing".into(), s("pattern"), None),
-        "Bash" | "mcp__panda__shell" => ("bash", "Running".into(), s("command"), Some(format!("$ {}", s("command")))),
+        "Bash" | "mcp__ploceus__shell" => ("bash", "Running".into(), s("command"), Some(format!("$ {}", s("command")))),
         "Skill" => ("skill", "Reading skill".into(), input["skill"].as_str().or(input["name"].as_str()).unwrap_or("").to_string(), None),
-        "mcp__panda__build" => {
+        "mcp__ploceus__build" => {
             if let Some(query) = input["inspire"].as_str() {
                 return ("build", "Studying examples".into(), query.to_string(), None);
             }
             if let Some(scripts) = input["concepts"].as_array() {
                 return ("build", "Comparing shapes".into(), format!("{} concepts", scripts.len()), None);
             }
-            let file = input["file"].as_str().filter(|f| !f.is_empty()).unwrap_or("design.panda");
+            let file = input["file"].as_str().filter(|f| !f.is_empty()).unwrap_or("design.weave");
             let mut extra = vec![];
             for k in ["style", "view", "section", "highlight", "part", "pose"] {
                 if let Some(v) = input[k].as_str().filter(|v| !v.is_empty()) {
@@ -1269,7 +1269,7 @@ fn md_measure(ui: &Ui, w: f32, text: &str, size: f32, lh_em: f32) -> f32 {
 // The old app's timing, exactly: CSS `cubic-bezier()` curves solved for y at x,
 // svelte's `cubicOut`, CSS transitions that restart from the current value (and
 // shorten when they reverse), and CSS animations that play when an element
-// appears. Everything runs on `now()`, which `PANDA_CHAT_T_MS=<ms>` freezes that
+// appears. Everything runs on `now()`, which `PLOCEUS_CHAT_T_MS=<ms>` freezes that
 // many milliseconds after the chat is first drawn (for mid-animation shots).
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1341,13 +1341,13 @@ impl Curve {
     }
 }
 
-/// The chat's clock in seconds. With `PANDA_CHAT_T_MS` set it stops that long
+/// The chat's clock in seconds. With `PLOCEUS_CHAT_T_MS` set it stops that long
 /// after its first reading, so every animation a scene starts on its first
 /// frame is held at that point.
 fn now(ctx: &egui::Context) -> f64 {
     static FREEZE: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
     let real = ctx.input(|i| i.time);
-    match FREEZE.get_or_init(|| std::env::var("PANDA_CHAT_T_MS").ok().and_then(|v| v.trim().parse::<f64>().ok()).map(|ms| ms / 1000.0)) {
+    match FREEZE.get_or_init(|| std::env::var("PLOCEUS_CHAT_T_MS").ok().and_then(|v| v.trim().parse::<f64>().ok()).map(|ms| ms / 1000.0)) {
         None => real,
         Some(t) => {
             let start = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(gid("chat-clock-start"), || real));
@@ -1644,7 +1644,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                     st.advance(now);
                 }
             }
-            // Panda works in the first chat while the second is open.
+            // Ploceus works in the first chat while the second is open.
             Some("editor-chat-elsewhere") => {
                 st.design(design).current = Some(1);
                 st.send(design, "Make the door 1 mm thicker.".into(), now, None);
@@ -1695,7 +1695,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
 }
 
 /// The chat's header, 56 tall like the stage's tab bar beside it (the two rules
-/// line up): a back arrow to the list of chats, the chat's title, and Panda's
+/// line up): a back arrow to the list of chats, the chat's title, and Ploceus's
 /// working dots on the right while it works in another chat of this design.
 #[allow(clippy::too_many_arguments)]
 fn thread_bar(st: &mut ChatState, ui: &mut Ui, bar: Rect, pad: f32, border: f32, design: u32, now: f64) {
@@ -1712,7 +1712,7 @@ fn thread_bar(st: &mut ChatState, ui: &mut Ui, bar: Rect, pad: f32, border: f32,
         st.list = true;
     }
 
-    // Right: the working dots when Panda works in another chat.
+    // Right: the working dots when Ploceus works in another chat.
     let mut right = bar.right() - pad - 4.0;
     let live = st.running_in(design, current);
     let others = !live && st.run.as_ref().is_some_and(|r| r.design == design);
@@ -1827,13 +1827,13 @@ fn overview(st: &mut ChatState, ui: &mut Ui, rect: Rect, bar: Rect, pad: f32, bo
                 let meta = format!("{} · {} message{}", th.when, msgs, if msgs == 1 { "" } else { "s" });
                 put(&rp, pos2(tx, my), Align2::LEFT_CENTER, galley(ui, &meta, mfont.clone(), t.muted));
 
-                // Right centre: Panda's working dots while it works in this chat;
+                // Right centre: Ploceus's working dots while it works in this chat;
                 // otherwise delete, on hover.
                 let busy = running == Some(th.id);
                 let db = Rect::from_center_size(pos2(rr.right() - 8.0 - 14.0, rr.center().y), vec2(28.0, 28.0));
                 if let Some(born) = appear(seen, format!("dots-{}", th.id), busy, now) {
                     working_dots(ui, &rp, db.center(), 12.0, t.text, born);
-                    let _ = ui.interact(db, ui.scope_id().with(("working", th.id)), Sense::hover()).on_hover_text("Panda is working in this chat");
+                    let _ = ui.interact(db, ui.scope_id().with(("working", th.id)), Sense::hover()).on_hover_text("Ploceus is working in this chat");
                 }
                 let dop = if busy { 0.0 } else { tb(ui, resp.id.with("del-op"), over, 0.15, CSS_EASE) };
                 let dresp = ui.interact(db, ui.scope_id().with(("del", th.id)), if busy || !over { Sense::hover() } else { Sense::click() });
@@ -1851,7 +1851,7 @@ fn overview(st: &mut ChatState, ui: &mut Ui, rect: Rect, bar: Rect, pad: f32, bo
                 }
                 let mut on_delete = false;
                 if over && !busy {
-                    let dresp = dresp.on_hover_text(if busy { "Stop Panda before deleting this chat" } else { "Delete" });
+                    let dresp = dresp.on_hover_text(if busy { "Stop Ploceus before deleting this chat" } else { "Delete" });
                     on_delete = dresp.hovered();
                     if dresp.clicked() && !busy {
                         delete = Some(th.id);
@@ -2197,7 +2197,7 @@ fn item_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], i: usize
 }
 
 /// Your message, on the right in a soft gray bubble as Claude Code shows it.
-/// A steering message (sent while Panda worked) is outlined instead, with its
+/// A steering message (sent while Ploceus worked) is outlined instead, with its
 /// state above it.
 #[allow(clippy::too_many_arguments)]
 fn user_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, text: &str, steer: Option<&'static str>, pos: Pos2, w: f32) -> f32 {
@@ -2212,7 +2212,7 @@ fn user_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, text: &str, ste
     let mut y = pos.y;
     if let Some(s) = steer {
         let note = match s {
-            "pending" => "Steering · read at Panda’s next step",
+            "pending" => "Steering · read at Ploceus’s next step",
             "delivered" => "Steered",
             _ => "Not read yet · goes with your next message",
         };
@@ -2430,7 +2430,7 @@ fn fade(p: &Painter, r: Rect, color: Color32, top: bool) {
 /// Words for the working line, one at a time.
 const VERBS: [&str; 10] = ["Sketching", "Measuring", "Modelling", "Drafting", "Filleting", "Extruding", "Tinkering", "Calibrating", "Chamfering", "Pondering"];
 
-/// While Panda works: a turning spark, a verb that shimmers and changes every
+/// While Ploceus works: a turning spark, a verb that shimmers and changes every
 /// few seconds, the time so far and how to stop.
 fn status_row(ui: &mut Ui, ctx: &Ctx, born: f64, started: f64, pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
@@ -2542,7 +2542,7 @@ fn group_of(name: &str) -> &str {
     }
 }
 
-/// "Read 2 files, edited design.panda, built it 3 times": each kind once, in
+/// "Read 2 files, edited design.weave, built it 3 times": each kind once, in
 /// the order first used. File changes name the file when there is one.
 fn summary(items: &[Item], tools: &[usize]) -> String {
     let mut kinds: Vec<(&str, &str, usize, Vec<&str>)> = vec![];
@@ -2576,7 +2576,7 @@ fn summary(items: &[Item], tools: &[usize]) -> String {
 
 /// A run of calls with no prose between them. One call shows as itself
 /// ("Rendered Front view"); several fold into a summary line ("Read 2 files,
-/// edited design.panda") that opens to the list, each call still openable. While
+/// edited design.weave") that opens to the list, each call still openable. While
 /// one runs, the line shows it, shimmering. A failed call marks the line.
 #[allow(clippy::too_many_arguments)]
 fn explore_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], id: u64, tools: &[usize], pos: Pos2, w: f32) -> f32 {
@@ -2743,7 +2743,7 @@ fn diff_lines(name: &str, args: Option<&str>) -> Vec<DiffLine> {
         .collect()
 }
 
-/// "Edited sensor_box.panda +2 −2": the file and the lines it gained and lost,
+/// "Edited sensor_box.weave +2 −2": the file and the lines it gained and lost,
 /// opening to the change itself.
 fn edit_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
@@ -2805,7 +2805,7 @@ const DIFF_LH: f32 = 20.0;
 const DIFF_MAX: usize = 16;
 
 /// The change as a card: the file's name on top, then numbered lines, added
-/// ones green and removed ones red, highlighted as Panda code. The lines
+/// ones green and removed ones red, highlighted as Ploceus code. The lines
 /// slide in one after another as it opens.
 #[allow(clippy::too_many_arguments)]
 fn diff_card(ui: &Ui, ctx: &Ctx, id: u64, file: &str, lines: &[DiffLine], opened: Option<f64>, pos: Pos2, w: f32, measure: bool) -> f32 {
@@ -2865,7 +2865,7 @@ fn diff_card(ui: &Ui, ctx: &Ctx, id: u64, file: &str, lines: &[DiffLine], opened
     h
 }
 
-/// One line of Panda code, highlighted: keywords, calls, numbers, strings,
+/// One line of Ploceus code, highlighted: keywords, calls, numbers, strings,
 /// comments, named arguments and the pipe.
 fn code_job(t: &Theme, pal: &Palette, line: &str, font: FontId) -> LayoutJob {
     const KEYWORDS: [&str; 14] = ["part", "let", "fn", "import", "use", "if", "else", "for", "in", "return", "true", "false", "assembly", "component"];
@@ -3021,7 +3021,7 @@ fn textarea_height(ui: &Ui, text: &str, width: f32) -> f32 {
     (rows * TA_LINE + 12.0).clamp(34.0, 240.0)
 }
 
-/// The title of the chat Panda works in, when that is not the shown one.
+/// The title of the chat Ploceus works in, when that is not the shown one.
 fn busy_elsewhere(st: &ChatState, design: u32) -> Option<String> {
     let run = st.run.as_ref().filter(|r| r.design == design)?;
     let d = st.designs.get(&design)?;
@@ -3062,9 +3062,9 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let thread_count = d.threads.len() + usize::from(current.is_none());
     let steering = st.running_in(design, current);
     let placeholder = if steering {
-        "Steer Panda: it reads this at its next step"
+        "Steer Ploceus: it reads this at its next step"
     } else if elsewhere.is_some() {
-        "Wait for Panda to finish in the other chat"
+        "Wait for Ploceus to finish in the other chat"
     } else if !has_timeline {
         if thread_count > 1 { "Start a new conversation about this design" } else { "Describe a part or paste a link" }
     } else {
@@ -3090,14 +3090,14 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         ui.ctx().memory_mut(|m| m.request_focus(id));
     }
 
-    // Enter sends; Shift+Enter starts a new line. Esc stops Panda.
+    // Enter sends; Shift+Enter starts a new line. Esc stops Ploceus.
     let mut send = focused && ui.input_mut(|i| !i.modifiers.shift && !i.modifiers.command && i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
     if steering && (focused || st.had_focus) && st.picker.is_none() && st.context.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         st.stop(now);
     }
     st.had_focus = focused;
 
-    // Panda works in another chat: a strip across the box's top.
+    // Ploceus works in another chat: a strip across the box's top.
     let mut top = boxr.top() + 1.0;
     if let Some(born) = appear(&mut st.seen_c, "elsewhere".into(), elsewhere.is_some(), now) {
         let title = elsewhere.clone().unwrap_or_default();
@@ -3119,7 +3119,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         let tx = b.left() + 14.0 + 10.0 + 9.0;
         let mut job = LayoutJob::default();
         let f = |c: Color32, w: u16| TextFormat { font_id: sans(12.5, w), color: c, ..Default::default() };
-        job.append("Panda is working in ", 0.0, f(t.text2, 400));
+        job.append("Ploceus is working in ", 0.0, f(t.text2, 400));
         job.append(&title, 0.0, f(t.text, 600));
         job.wrap = TextWrapping { max_width: (go.left() - 8.0 - tx).max(1.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
         put(&bp, pos2(tx, cy), Align2::LEFT_CENTER, ui.fonts_mut(|fo| fo.layout_job(job)));
@@ -3165,7 +3165,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         tui.put(inner, edit);
     }
 
-    // Send, in the box's bottom right corner. While Panda works it turns into
+    // Send, in the box's bottom right corner. While Ploceus works it turns into
     // Stop, or Steer once there's text. Each state pops in as it takes over.
     let send_c = pos2(boxr.right() - 1.0 - 8.0 - SEND / 2.0, boxr.bottom() - 1.0 - 8.0 - 17.0);
     let send_r = Rect::from_center_size(send_c, vec2(SEND, SEND));
@@ -3181,8 +3181,8 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let resp = ui.interact(send_r, id.with(("send", mode)), if mode == "stop" || can_send { Sense::click() } else { Sense::hover() });
     let resp = resp.on_hover_text(match mode {
         "stop" => "Stop (Esc)",
-        "steer" => "Steer: Panda reads it at its next step (Enter)",
-        _ if elsewhere.is_some() => "Panda is working in another chat",
+        "steer" => "Steer: Ploceus reads it at its next step (Enter)",
+        _ if elsewhere.is_some() => "Ploceus is working in another chat",
         _ => "Send (Enter)",
     });
     let live = mode == "stop" || can_send;
@@ -3297,7 +3297,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         st.context = None;
     }
 
-    // While Panda works: what Enter and Esc do, if there's room.
+    // While Ploceus works: what Enter and Esc do, if there's room.
     if let Some(born) = appear(&mut st.seen_c, "keys".into(), steering, now) {
         let q = played(ui.ctx(), born, 0.3, EASE);
         let hint = if has_text { "Enter to steer" } else { "Esc to stop" };
@@ -3473,7 +3473,7 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
                         p.multiply_opacity(0.45);
                     }
                     let cy = rr.center().y;
-                    // The company's logo (Auto: Panda's sparkle), then the text.
+                    // The company's logo (Auto: Ploceus's sparkle), then the text.
                     let lc = pos2(rr.left() + 12.0 + 8.0, cy);
                     match m.logo {
                         Some((l, colour)) => icons::paint(&p, icons::brand(l), lc, 16.0, if colour { Color32::WHITE } else { t.text }),
@@ -3612,7 +3612,7 @@ fn context_popup(st: &ChatState, ctx: &egui::Context, t: &Theme, now: f64, opene
     let resp = egui::Area::new(gid("context-popover")).order(egui::Order::Foreground).pivot(Align2::RIGHT_BOTTOM).fixed_pos(anchor).constrain(false).show(ctx, |ui| {
         ui.set_opacity(op);
         let m = mark(ui);
-        let foot = lh(ui, "Panda trims older images and tool output as the chat grows.", sans(12.0, 400), t.text2, width - 2.0 - 32.0 - 14.0 - 8.0, 17.4);
+        let foot = lh(ui, "Ploceus trims older images and tool output as the chat grows.", sans(12.0, 400), t.text2, width - 2.0 - 32.0 - 14.0 - 8.0, 17.4);
         // li: padding 5px 1px, 13px / 19.5.
         let li = 29.5;
         let h = 1.0 + 102.0 + 1.0 + 9.0 + li * 6.0 + 9.0 + 1.0 + 43.5 + 1.0 + 24.0 + foot.size().y + 1.0;
@@ -3747,7 +3747,7 @@ mod tests {
 
     #[test]
     fn design_tool_labels() {
-        let tool = "mcp__panda__build";
+        let tool = "mcp__ploceus__build";
         assert_eq!(super::tool_view(tool, &serde_json::json!({"inspire":"grip"})).2, "grip");
         assert_eq!(super::tool_view(tool, &serde_json::json!({"concepts":["a","b","c"]})).2, "3 concepts");
         assert!(super::tool_view(tool, &serde_json::json!({"style":"studio"})).2.contains("studio"));
@@ -3758,14 +3758,14 @@ mod tests {
         use super::{Item, Seg, Status};
         let tool = |id, name: &'static str, detail: &str| Item::Tool { id, name, label: String::new(), detail: detail.into(), status: Status::Done, args: None, output: None, error: false };
         let items = vec![
-            tool(1, "read_file", "a.panda"),
+            tool(1, "read_file", "a.weave"),
             tool(2, "read_file", "b.md"),
             Item::Assistant { id: 3, text: "Rename the param.".into() },
-            tool(4, "edit_file", "design.panda"),
-            tool(5, "build", "design.panda"),
-            tool(6, "build", "design.panda"),
+            tool(4, "edit_file", "design.weave"),
+            tool(5, "build", "design.weave"),
+            tool(6, "build", "design.weave"),
             Item::Assistant { id: 7, text: "Done.".into() },
-            tool(8, "edit_file", "design.panda"),
+            tool(8, "edit_file", "design.weave"),
         ];
         let segs = super::segments(&items);
         let shape: Vec<String> = segs
@@ -3778,6 +3778,6 @@ mod tests {
             .collect();
         assert_eq!(shape, ["group [0, 1]", "item 2", "group [3, 4, 5]", "item 6", "edit 7"]);
         assert_eq!(super::summary(&items, &[0, 1]), "Read 2 files");
-        assert_eq!(super::summary(&items, &[3, 4, 5]), "Edited design.panda, built it 2 times");
+        assert_eq!(super::summary(&items, &[3, 4, 5]), "Edited design.weave, built it 2 times");
     }
 }

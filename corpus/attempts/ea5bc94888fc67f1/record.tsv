@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	ea5bc94888fc67f1	refused	cut	E0514 other	-	E0514	1	E0514 collar.screw: `body` has no face `side`; fix: did you mean `body.outside`?	panda explain corpus/attempts/ea5bc94888fc67f1/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	ea5bc94888fc67f1	refused	cut	E0514 other	-	E0514	1	E0514 collar.screw: `body` has no face `side`; fix: did you mean `body.outside`?	ploceus explain corpus/attempts/ea5bc94888fc67f1/design.weave

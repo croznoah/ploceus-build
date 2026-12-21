@@ -1,0 +1,11 @@
+design pill_box "Pill box with a lid that slides out along its length in grooves"
+use "params.weave"
+
+include "parts/box.weave"
+include "parts/lid.weave"
+
+assembly {
+  lid slide +x range [0, L]   "slides out along its length"
+}
+check single_solid(box, lid)
+check gap(box, lid) >= 0.2

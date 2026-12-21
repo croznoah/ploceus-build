@@ -14,11 +14,11 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 1,
+   "mcp__ploceus__build": 1,
    "Edit": 1
   },
   "skills": [
-   "panda-assembly"
+   "ploceus-assembly"
   ],
   "builds": 1,
   "build_errors": [
@@ -28,7 +28,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built a chunky toy car, saved in `design.panda`, with four wheels that spin and are printed already in place. I haven't run a print or spun a wheel, so the wheels turning freely is only what the build's print-in-place check implies. The 3D build ran with 0 errors, 0 warnings, and its gap check passed.\n\n- **Size:** the body is 90 \u00d7 36 \u00d7 22 mm with a 36 \u00d7 30 \u00d7 16 mm cab on top. The whole toy is about 90 \u00d7 58 \u00d7 38 mm.\n- **Wheels:** each wheel is 30 mm across and 8 mm wide, so it is easy for a small hand to grip. Each spins on a 5 mm axle pin that is part of the body.\n- **Print in place:** every wheel is 0.4 mm clear of the body and sits on the bed with the body. Nothing flat bridges a thin gap, so the wheels should not fuse. Each pin ends in a 10 mm head that stops the wheel coming off. Print it as it is, with no supports and no assembly.\n- **Safe for a 4-year-old:** every piece is larger than 30 mm, so nothing can be swallowed. The outside edges are rounded and the wheel and axle gaps are 0.4 mm or more, so there are no pinch points.\n\nI intended a raised belly so the car would roll on its wheels. That didn't fully work: the belly has only a small 3 mm recess in the middle, because a fully raised belly would print on air. The ends of the body are flat to the ground, so it may drag a little on a smooth floor. Making the body lighter or lifting the ends would fix that, but it needs supports.\n\nA 0.4 mm gap prints cleanly on most printers. If your printer is less precise and the wheels come out stuck, raise `c` and the bore size a little.",
+  "reply": "I built a chunky toy car, saved in `design.weave`, with four wheels that spin and are printed already in place. I haven't run a print or spun a wheel, so the wheels turning freely is only what the build's print-in-place check implies. The 3D build ran with 0 errors, 0 warnings, and its gap check passed.\n\n- **Size:** the body is 90 \u00d7 36 \u00d7 22 mm with a 36 \u00d7 30 \u00d7 16 mm cab on top. The whole toy is about 90 \u00d7 58 \u00d7 38 mm.\n- **Wheels:** each wheel is 30 mm across and 8 mm wide, so it is easy for a small hand to grip. Each spins on a 5 mm axle pin that is part of the body.\n- **Print in place:** every wheel is 0.4 mm clear of the body and sits on the bed with the body. Nothing flat bridges a thin gap, so the wheels should not fuse. Each pin ends in a 10 mm head that stops the wheel coming off. Print it as it is, with no supports and no assembly.\n- **Safe for a 4-year-old:** every piece is larger than 30 mm, so nothing can be swallowed. The outside edges are rounded and the wheel and axle gaps are 0.4 mm or more, so there are no pinch points.\n\nI intended a raised belly so the car would roll on its wheels. That didn't fully work: the belly has only a small 3 mm recess in the middle, because a fully raised belly would print on air. The ends of the body are flat to the ground, so it may drag a little on a smooth floor. Making the body lighter or lifting the ends would fix that, but it needs supports.\n\nA 0.4 mm gap prints cleanly on most printers. If your printer is less precise and the wheels come out stuck, raise `c` and the bore size a little.",
   "grade": {
    "file": true,
    "notes": [
@@ -119,12 +119,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-params"
+   "ploceus-shapes",
+   "ploceus-params"
   ],
   "builds": 2,
   "build_errors": [
@@ -135,7 +135,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built the rocket pencil holder in `design.panda`. It builds with no errors or warnings and all three checks pass, but I haven't tried it with real pencils.\n\n- **Body:** a 76 mm wide, 80 mm tall cylinder.\n- **Nose:** a 40 mm tall cone on top, tapering from 40 mm to 10 mm wide. It ends in a small flat tip because the tool can't make a sharp point yet.\n- **Pencil holes:** six 9 mm holes in a ring around the nose, each 65 mm deep. That fits standard pencils (7\u20138 mm) and thick crayons. Walls between the holes and the outside are at least 3 mm.\n- **Fins:** four thin fins in a cross shape, 32 mm tall, making the base 100 mm wide so it's hard to knock over. They are flat slabs, not swept-back rocket fins.\n- **Porthole:** a 20 mm round window recessed 2 mm into the front.\n- **Size and print:** it's 120 mm tall overall and prints as one solid piece.\n\nI didn't model the pencils themselves, so the hole size is from typical pencil sizes rather than a checked fit. Changing the `body_d`, `body_h` and `hole_d` values at the top of the file resizes the rocket.",
+  "reply": "I built the rocket pencil holder in `design.weave`. It builds with no errors or warnings and all three checks pass, but I haven't tried it with real pencils.\n\n- **Body:** a 76 mm wide, 80 mm tall cylinder.\n- **Nose:** a 40 mm tall cone on top, tapering from 40 mm to 10 mm wide. It ends in a small flat tip because the tool can't make a sharp point yet.\n- **Pencil holes:** six 9 mm holes in a ring around the nose, each 65 mm deep. That fits standard pencils (7\u20138 mm) and thick crayons. Walls between the holes and the outside are at least 3 mm.\n- **Fins:** four thin fins in a cross shape, 32 mm tall, making the base 100 mm wide so it's hard to knock over. They are flat slabs, not swept-back rocket fins.\n- **Porthole:** a 20 mm round window recessed 2 mm into the front.\n- **Size and print:** it's 120 mm tall overall and prints as one solid piece.\n\nI didn't model the pencils themselves, so the hole size is from typical pencil sizes rather than a checked fit. Changing the `body_d`, `body_h` and `hole_d` values at the top of the file resizes the rocket.",
   "grade": {
    "file": true,
    "notes": [],
@@ -196,12 +196,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 6,
+   "mcp__ploceus__build": 6,
    "Edit": 6
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 6,
   "build_errors": [
@@ -216,7 +216,7 @@
   "probes": 0,
   "looks": 6,
   "denied": [],
-  "reply": "I built the cat phone stand in `design.panda`. It builds with 0 errors and 0 warnings, and all three checks pass. The looks check is for you to judge: the front view shows a plain cat face, and I think it reads as a cat but not a very refined one.\n\n- **Shape:** the cat head is a rounded block 112 \u00d7 62 \u00d7 30 mm, with two cone ears on top at the corners. The face on the front has eyes with pupils, a nose and two pairs of whiskers.\n- **Holding the phone:** a 84 \u00d7 11 mm slot in the top holds a phone up to 76 mm wide and 9.5 mm thick. A back plate tilted 15\u00b0 rises behind it, so the phone leans back at 15\u00b0 with its screen facing out. I modelled a 76 \u00d7 9.5 \u00d7 150 mm phone as a reference part, and the slot holds it with no overlap. The back plate stops about 8 mm short of the phone near its top, so the phone rests in the slot and only touches the plate if it rocks back.\n- **Charging:** a 24 \u00d7 22 mm opening under the slot reaches the phone's bottom edge. A 22 mm wide groove runs from it out the back, so a cable can leave without being pinched under the stand. I modelled a USB-C port on the phone's bottom edge, and the plug-and-cable clearance check passes.\n- **Stability and printing:** the wide 112 \u00d7 62 mm base is the footprint, and the stand prints as one solid. Thinnest section is the 1.6 mm whiskers. It uses about 250 cm\u00b3 of material, roughly 310 g of PLA.\n\nThe ears are plain cones, not pointed triangles, because the shape tool can't make a sharp tip yet. The phone size and the 15\u00b0 lean are my choices, since you didn't give them; change `phone_w` and `phone_t` at the top of the file to fit a different phone.",
+  "reply": "I built the cat phone stand in `design.weave`. It builds with 0 errors and 0 warnings, and all three checks pass. The looks check is for you to judge: the front view shows a plain cat face, and I think it reads as a cat but not a very refined one.\n\n- **Shape:** the cat head is a rounded block 112 \u00d7 62 \u00d7 30 mm, with two cone ears on top at the corners. The face on the front has eyes with pupils, a nose and two pairs of whiskers.\n- **Holding the phone:** a 84 \u00d7 11 mm slot in the top holds a phone up to 76 mm wide and 9.5 mm thick. A back plate tilted 15\u00b0 rises behind it, so the phone leans back at 15\u00b0 with its screen facing out. I modelled a 76 \u00d7 9.5 \u00d7 150 mm phone as a reference part, and the slot holds it with no overlap. The back plate stops about 8 mm short of the phone near its top, so the phone rests in the slot and only touches the plate if it rocks back.\n- **Charging:** a 24 \u00d7 22 mm opening under the slot reaches the phone's bottom edge. A 22 mm wide groove runs from it out the back, so a cable can leave without being pinched under the stand. I modelled a USB-C port on the phone's bottom edge, and the plug-and-cable clearance check passes.\n- **Stability and printing:** the wide 112 \u00d7 62 mm base is the footprint, and the stand prints as one solid. Thinnest section is the 1.6 mm whiskers. It uses about 250 cm\u00b3 of material, roughly 310 g of PLA.\n\nThe ears are plain cones, not pointed triangles, because the shape tool can't make a sharp tip yet. The phone size and the 15\u00b0 lean are my choices, since you didn't give them; change `phone_w` and `phone_t` at the top of the file to fit a different phone.",
   "grade": {
    "file": true,
    "notes": [

@@ -26,7 +26,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0205] feature `feet` has the same name as a parameter
-  --> design.panda:34:3
+  --> design.weave:34:3
    |  feet   = add cylinder(d: 8, h: foot_h) on body.bottom at feet
    |  ^^^^
    = fix: rename the feature

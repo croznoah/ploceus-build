@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	2d8da0a60506261f	refused	chamfer	E0520 blend	-	E0520	1	E0520 lid.scr_e: a chamfer of 0.3 mm does not fit on the edge between plate.top and screws.bore[1]: plate.top is only 0.19 mm wide there; fix: the largest chamfer that fits there is just under 0.19 mm	panda explain corpus/attempts/2d8da0a60506261f/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	2d8da0a60506261f	refused	chamfer	E0520 blend	-	E0520	1	E0520 lid.scr_e: a chamfer of 0.3 mm does not fit on the edge between plate.top and screws.bore[1]: plate.top is only 0.19 mm wide there; fix: the largest chamfer that fits there is just under 0.19 mm	ploceus explain corpus/attempts/2d8da0a60506261f/design.weave

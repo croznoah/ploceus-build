@@ -14,13 +14,13 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Bash": 1,
    "Edit": 5
   },
   "skills": [
-   "panda-outlines",
-   "panda-params"
+   "ploceus-outlines",
+   "ploceus-params"
   ],
   "builds": 3,
   "build_errors": [
@@ -34,7 +34,7 @@
   "denied": [
    "Bash:{\"command\": \"sed -i 's/body.side(1)/body.side(-y)/; s/z: 14.5} tilt/z: 19} tilt/; s/x: 0, y: -4, z: 19/x: 0, y: -2, z: 1"
   ],
-  "reply": "I built the cat phone stand in `design.panda`. The last edit only added the `seen:` description to the look check, so I didn't rebuild after it.\n\nThe cat is one printable block, 104 \u00d7 65 \u00d7 72 mm. The front is a low wall with a cat face: two round eyes and a small nose cut into it. Two pointed ears sit at the top corners, outside the phone's width so they don't cover the screen. Behind the face there is a slot with a back rest sloped about 20\u00b0, where the phone leans.\n\nI modelled the phone as a ghost reference part, 75 \u00d7 9 \u00d7 160 mm with a case. In the last build it rested on the slot floor and the top of the back rest, with its lowest point at z = 14. The charging port at the bottom stays free of the base. The stand tips only past 23\u00b0 with the phone on it (the check asks for at least 10\u00b0). The thinnest wall is about 6 mm, and it prints as a single solid.\n\nThe slot is 10.5 mm wide, so a phone with a thick case may not fit. The width and ear size are parameters (`width`, `ear_w`); the slot width is not, and you'd change it in the side profile.\n\nI left out whiskers and a tail. The face is simple (eyes, nose, ears), so it reads as a cat but isn't very detailed.",
+  "reply": "I built the cat phone stand in `design.weave`. The last edit only added the `seen:` description to the look check, so I didn't rebuild after it.\n\nThe cat is one printable block, 104 \u00d7 65 \u00d7 72 mm. The front is a low wall with a cat face: two round eyes and a small nose cut into it. Two pointed ears sit at the top corners, outside the phone's width so they don't cover the screen. Behind the face there is a slot with a back rest sloped about 20\u00b0, where the phone leans.\n\nI modelled the phone as a ghost reference part, 75 \u00d7 9 \u00d7 160 mm with a case. In the last build it rested on the slot floor and the top of the back rest, with its lowest point at z = 14. The charging port at the bottom stays free of the base. The stand tips only past 23\u00b0 with the phone on it (the check asks for at least 10\u00b0). The thinnest wall is about 6 mm, and it prints as a single solid.\n\nThe slot is 10.5 mm wide, so a phone with a thick case may not fit. The width and ear size are parameters (`width`, `ear_w`); the slot width is not, and you'd change it in the side profile.\n\nI left out whiskers and a tail. The face is simple (eyes, nose, ears), so it reads as a cat but isn't very detailed.",
   "grade": {
    "file": true,
    "notes": [
@@ -101,12 +101,12 @@
   "tools": {
    "Skill": 2,
    "Write": 2,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 6
   },
   "skills": [
-   "panda-shapes",
-   "panda-placement"
+   "ploceus-shapes",
+   "ploceus-placement"
   ],
   "builds": 3,
   "build_errors": [
@@ -118,7 +118,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I've built the dock in `design.panda`. It builds with no warnings and all four checks pass: one solid, walls 3.5 mm or thicker, and both USB-C plugs have room to go in. I haven't looked at the cable exits in a cut-open view, and the `looks` check I'd planned for the finished appearance isn't written.\n\n- **Overall:** a solid block 150 \u00d7 90 \u00d7 66 mm. It prints as one piece, but it's heavy (about 1 kg of PETG). The height comes from the plug room under each device (see below).\n- **Phone:** a slot 79 \u00d7 11.5 mm, 30 mm deep, leaning the phone back 15\u00b0. It's sized for a phone about 75 \u00d7 8.5 mm. I modelled one that size standing in it, with its USB-C port in the bottom edge.\n- **Earbuds case:** an upright pocket 50 \u00d7 26 mm, 26 mm deep. I modelled a 46 \u00d7 22 \u00d7 62 mm case in it, port down, so the case clears the pocket by 2 mm on each side. Swap in your own case's size.\n- **Cables:** under each port is a well 33 mm deep, so a plug and its cable have room straight below the port. A 14 \u00d7 10 mm channel runs from each well out through the back wall, so both cables leave neatly at the back.\n\nIf your phone is thicker than about 9 mm, for example in a case, widen the slot, which is the `slot` line in the file.",
+  "reply": "I've built the dock in `design.weave`. It builds with no warnings and all four checks pass: one solid, walls 3.5 mm or thicker, and both USB-C plugs have room to go in. I haven't looked at the cable exits in a cut-open view, and the `looks` check I'd planned for the finished appearance isn't written.\n\n- **Overall:** a solid block 150 \u00d7 90 \u00d7 66 mm. It prints as one piece, but it's heavy (about 1 kg of PETG). The height comes from the plug room under each device (see below).\n- **Phone:** a slot 79 \u00d7 11.5 mm, 30 mm deep, leaning the phone back 15\u00b0. It's sized for a phone about 75 \u00d7 8.5 mm. I modelled one that size standing in it, with its USB-C port in the bottom edge.\n- **Earbuds case:** an upright pocket 50 \u00d7 26 mm, 26 mm deep. I modelled a 46 \u00d7 22 \u00d7 62 mm case in it, port down, so the case clears the pocket by 2 mm on each side. Swap in your own case's size.\n- **Cables:** under each port is a well 33 mm deep, so a plug and its cable have room straight below the port. A 14 \u00d7 10 mm channel runs from each well out through the back wall, so both cables leave neatly at the back.\n\nIf your phone is thicker than about 9 mm, for example in a case, widen the slot, which is the `slot` line in the file.",
   "grade": {
    "file": true,
    "notes": [],
@@ -179,7 +179,7 @@
   "tools": {
    "Glob": 1,
    "Read": 1,
-   "mcp__panda__build": 8,
+   "mcp__ploceus__build": 8,
    "Edit": 13,
    "Bash": 1
   },
@@ -199,7 +199,7 @@
   "probes": 0,
   "looks": 8,
   "denied": [],
-  "reply": "I added a phone dock at the back right of the tray. It builds with 0 errors and all 9 checks pass. The two remaining warnings are only that the well and cable notch have nothing modelled in them. I didn't make the dock tilt; the phone stands upright.\n\n- **Dock:** a block 100 \u00d7 24 \u00d7 70 mm at x 0..100 on the back wall, full tray height. I put it at the right so it doesn't block the existing cable exit notch on the left.\n- **Slot:** 80 \u00d7 13 mm, 38 mm deep, with its floor at z = 32. It fits a phone up to about 76 \u00d7 10 mm including a case, and it holds the phone upright at the back.\n- **Charging port:** the floor of the slot has a 24 \u00d7 11 well, 30 mm deep, under the phone's bottom edge. A 16 \u00d7 14 mm notch at the bottom of the back wall lets the cable out behind the dock. The well is deep because the build requires 30 mm of straight clearance below the phone's port. That leaves a 2 mm floor under the well, which passes the wall check.\n- **Phone model:** I added a 75 \u00d7 9 \u00d7 150 mm phone as a reference part standing in the slot, so the build checks the fit. `plugs_in(phone.usb)` passes, and the tray tips at 65\u00b0, well past the 10\u00b0 limit I set.\n\nThe phone size is my assumption, since you didn't give one. If yours is thicker or wider, change the slot size and the phone model to match.\n\nI added the dock requirement to the comment list at the top of `design.panda`, and a slot-width check at the bottom. The dock's outer edges are not rounded like the rest of the tray, because the tray's rounding step runs before the dock is added.",
+  "reply": "I added a phone dock at the back right of the tray. It builds with 0 errors and all 9 checks pass. The two remaining warnings are only that the well and cable notch have nothing modelled in them. I didn't make the dock tilt; the phone stands upright.\n\n- **Dock:** a block 100 \u00d7 24 \u00d7 70 mm at x 0..100 on the back wall, full tray height. I put it at the right so it doesn't block the existing cable exit notch on the left.\n- **Slot:** 80 \u00d7 13 mm, 38 mm deep, with its floor at z = 32. It fits a phone up to about 76 \u00d7 10 mm including a case, and it holds the phone upright at the back.\n- **Charging port:** the floor of the slot has a 24 \u00d7 11 well, 30 mm deep, under the phone's bottom edge. A 16 \u00d7 14 mm notch at the bottom of the back wall lets the cable out behind the dock. The well is deep because the build requires 30 mm of straight clearance below the phone's port. That leaves a 2 mm floor under the well, which passes the wall check.\n- **Phone model:** I added a 75 \u00d7 9 \u00d7 150 mm phone as a reference part standing in the slot, so the build checks the fit. `plugs_in(phone.usb)` passes, and the tray tips at 65\u00b0, well past the 10\u00b0 limit I set.\n\nThe phone size is my assumption, since you didn't give one. If yours is thicker or wider, change the slot size and the phone model to match.\n\nI added the dock requirement to the comment list at the top of `design.weave`, and a slot-width check at the bottom. The dock's outer edges are not rounded like the rest of the tray, because the tray's rounding step runs before the dock is added.",
   "grade": {
    "file": true,
    "notes": [],

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""STEP files in the styles of the CAD programs agents get parts from, for Panda's importer.
+"""STEP files in the styles of the CAD programs agents get parts from, for Ploceus's importer.
 
 Vendor files cannot be downloaded here, so each fixture is written the way that exporter
 writes its files (headers, schema names, entity spelling and spacing, how it wraps curves,
@@ -32,7 +32,7 @@ places parts and gives colours), around a solid whose volume has a closed form:
 
 For each NAME it writes NAME.step and NAME.vol (and NAME.heal: words each expected healing
 line contains; NAME.bounds; NAME.solids; NAME.colour; NAME.refuse) into the folder given
-(default crates/panda-kernel/tests/dialects).
+(default crates/ploceus-kernel/tests/dialects).
 
     python3 agent-eval/tools/step_dialect_fixtures.py
 """
@@ -594,7 +594,7 @@ def main():
     # The side's area: 30 x the mean of the poles' heights (a Bezier with evenly spaced x).
     fixture("degree9_prism", single_part("ons", "ons", "242", "prism9", "mm", prism9), 30 * 10 * 6.0, heal="refitted")
 
-    # An entity Panda does not read (a face on a CURVE_BOUNDED_SURFACE): refused by name.
+    # An entity Ploceus does not read (a face on a CURVE_BOUNDED_SURFACE): refused by name.
     def unsupported(s):
         outer = [("line", (0, 0), (10, 0)), ("line", (10, 0), (10, 10)), ("line", (10, 10), (0, 10)), ("line", (0, 10), (0, 0))]
         return [msb(s, prism(s, outer, 4.0, top=lambda s: s.add("CURVE_BOUNDED_SURFACE", s.nm, s.plane((0, 0, 4), (0, 0, 1), (1, 0, 0)), "()", ".F.")))]
@@ -605,7 +605,7 @@ def main():
     fixture("heal_box", heal_box(), 20 * 10 * 5, heal="joined|turned over|boundar|tolerance")
     fixture("inside_out", inside_out(), 12 * 8 * 5, heal="inside out")
 
-    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "../../crates/panda-kernel/tests/dialects")
+    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "../../crates/ploceus-kernel/tests/dialects")
     os.makedirs(out, exist_ok=True)
     for name, (text, vol, extra) in OUT.items():
         with open(os.path.join(out, name + ".step"), "w") as f:

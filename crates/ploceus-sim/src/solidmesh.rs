@@ -1,0 +1,235 @@
+//! A closed triangle mesh of one part in place, as the thermal and water solvers read it
+//! (millimetres). Kept here so those solvers need nothing from the kernel: the evaluator
+//! hands over the tessellation it already has. Also small builders (boxes, cylinders,
+//! voxel solids) for tests and examples, and the column crossings both solvers voxelise with.
+
+use ploceus_geom::{Vec3, v3};
+
+#[derive(Clone, Debug, Default)]
+pub struct SolidMesh {
+    pub positions: Vec<Vec3>,
+    pub triangles: Vec<[u32; 3]>,
+}
+
+impl SolidMesh {
+    pub fn new(positions: Vec<Vec3>, triangles: Vec<[u32; 3]>) -> Self {
+        SolidMesh { positions, triangles }
+    }
+
+    /// An axis-aligned box from corner `lo` to corner `hi`, outward-facing triangles.
+    pub fn cuboid(lo: Vec3, hi: Vec3) -> Self {
+        let p = |i: usize| v3(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z });
+        let positions = (0..8).map(p).collect();
+        // Quads as (a, b, c, d) counter-clockwise seen from outside.
+        let quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+        let mut triangles = Vec::new();
+        for q in quads {
+            triangles.push([q[0], q[1], q[2]]);
+            triangles.push([q[0], q[2], q[3]]);
+        }
+        SolidMesh { positions, triangles }
+    }
+
+    /// A cylinder standing on `base` (centre of its bottom disc), radius `r`, height `h` along
+    /// +z, with `n` sides.
+    pub fn cylinder(base: Vec3, r: f64, h: f64, n: usize) -> Self {
+        let n = n.max(3);
+        let mut positions = Vec::with_capacity(2 * n + 2);
+        for k in 0..n {
+            let a = std::f64::consts::TAU * k as f64 / n as f64;
+            positions.push(base + v3(r * a.cos(), r * a.sin(), 0.0));
+            positions.push(base + v3(r * a.cos(), r * a.sin(), h));
+        }
+        let (bc, tc) = (positions.len() as u32, positions.len() as u32 + 1);
+        positions.push(base);
+        positions.push(base + v3(0.0, 0.0, h));
+        let mut triangles = Vec::new();
+        for k in 0..n {
+            let (b0, t0) = (2 * k as u32, 2 * k as u32 + 1);
+            let (b1, t1) = (2 * ((k + 1) % n) as u32, 2 * ((k + 1) % n) as u32 + 1);
+            triangles.push([b0, b1, t1]);
+            triangles.push([b0, t1, t0]);
+            triangles.push([bc, b1, b0]);
+            triangles.push([tc, t0, t1]);
+        }
+        SolidMesh { positions, triangles }
+    }
+
+    /// The boundary of a voxel solid: cell `(i, j, k)` spans `lo + (i, j, k) * cell` to one
+    /// cell further, and is solid where `inside` says so. Faces between solid and empty cells
+    /// become two triangles each. Closed and outward-facing; for tests and quick solids.
+    pub fn from_voxels(lo: Vec3, cell: f64, dims: [usize; 3], inside: impl Fn(usize, usize, usize) -> bool) -> Self {
+        let [nx, ny, nz] = dims;
+        let solid = |i: i64, j: i64, k: i64| i >= 0 && j >= 0 && k >= 0 && (i as usize) < nx && (j as usize) < ny && (k as usize) < nz && inside(i as usize, j as usize, k as usize);
+        let mut index = std::collections::HashMap::new();
+        let mut positions = Vec::new();
+        let mut vert = |i: i64, j: i64, k: i64, positions: &mut Vec<Vec3>| -> u32 {
+            *index.entry((i, j, k)).or_insert_with(|| {
+                positions.push(lo + v3(i as f64, j as f64, k as f64) * cell);
+                positions.len() as u32 - 1
+            })
+        };
+        let mut triangles = Vec::new();
+        for k in 0..nz as i64 {
+            for j in 0..ny as i64 {
+                for i in 0..nx as i64 {
+                    if !solid(i, j, k) {
+                        continue;
+                    }
+                    // For each of the six sides: the neighbour, and the face corners
+                    // counter-clockwise seen from outside.
+                    let sides: [((i64, i64, i64), [(i64, i64, i64); 4]); 6] = [
+                        ((-1, 0, 0), [(0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0)]),
+                        ((1, 0, 0), [(1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)]),
+                        ((0, -1, 0), [(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)]),
+                        ((0, 1, 0), [(0, 1, 0), (0, 1, 1), (1, 1, 1), (1, 1, 0)]),
+                        ((0, 0, -1), [(0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0)]),
+                        ((0, 0, 1), [(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]),
+                    ];
+                    for ((di, dj, dk), c) in sides {
+                        if solid(i + di, j + dj, k + dk) {
+                            continue;
+                        }
+                        let q: Vec<u32> = c.iter().map(|&(a, b, d)| vert(i + a, j + b, k + d, &mut positions)).collect();
+                        triangles.push([q[0], q[1], q[2]]);
+                        triangles.push([q[0], q[2], q[3]]);
+                    }
+                }
+            }
+        }
+        SolidMesh { positions, triangles }
+    }
+
+    pub fn translated(mut self, d: Vec3) -> Self {
+        for p in &mut self.positions {
+            *p += d;
+        }
+        self
+    }
+
+    /// Appends another closed mesh (a part made of separate shells).
+    pub fn merged(mut self, other: &SolidMesh) -> Self {
+        let off = self.positions.len() as u32;
+        self.positions.extend_from_slice(&other.positions);
+        self.triangles.extend(other.triangles.iter().map(|t| t.map(|i| i + off)));
+        self
+    }
+
+    /// The mesh turned so that `down` (any length) points along -z. Returns the turned mesh
+    /// and the rotation (as three rows) for mapping results back.
+    pub fn with_down(&self, down: Vec3) -> (SolidMesh, [Vec3; 3]) {
+        let d = down.try_normalized().unwrap_or(-Vec3::Z);
+        let z = -d;
+        let x = z.any_perpendicular();
+        let y = z.cross(x);
+        let rows = if (z - Vec3::Z).length() < 1e-12 { [Vec3::X, Vec3::Y, Vec3::Z] } else { [x, y, z] };
+        let positions = self.positions.iter().map(|p| v3(rows[0].dot(*p), rows[1].dot(*p), rows[2].dot(*p))).collect();
+        (SolidMesh { positions, triangles: self.triangles.clone() }, rows)
+    }
+
+    pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
+        let mut it = self.positions.iter();
+        let first = *it.next()?;
+        Some(it.fold((first, first), |(lo, hi), p| (lo.min(*p), hi.max(*p))))
+    }
+
+    /// Enclosed volume (mm³), by the divergence theorem. Positive for outward triangles.
+    pub fn volume(&self) -> f64 {
+        self.triangles.iter().map(|t| {
+            let [a, b, c] = t.map(|i| self.positions[i as usize]);
+            a.dot(b.cross(c)) / 6.0
+        }).sum()
+    }
+
+    /// Surface area (mm²).
+    pub fn area(&self) -> f64 {
+        self.triangles.iter().map(|t| {
+            let [a, b, c] = t.map(|i| self.positions[i as usize]);
+            (b - a).cross(c - a).length() / 2.0
+        }).sum()
+    }
+
+    /// Where vertical lines cross the surface, on a grid of columns: column `(i, j)` stands at
+    /// `(x0 + i * cell, y0 + j * cell)`. Each column gets its sorted, de-duplicated crossing
+    /// heights. A column through an edge or vertex can get an odd count; callers decide.
+    pub fn column_crossings(&self, x0: f64, y0: f64, cell: f64, nx: usize, ny: usize) -> Vec<Vec<f64>> {
+        let mut hits: Vec<Vec<f64>> = vec![Vec::new(); nx * ny];
+        if nx == 0 || ny == 0 {
+            return hits;
+        }
+        for t in &self.triangles {
+            let [a, b, c] = t.map(|i| self.positions[i as usize]);
+            let det = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+            if det.abs() < 1e-12 {
+                continue;
+            }
+            let gi = |x: f64| (x - x0) / cell;
+            let gj = |y: f64| (y - y0) / cell;
+            let i0 = gi(a.x.min(b.x).min(c.x)).ceil().max(0.0) as usize;
+            let i1 = gi(a.x.max(b.x).max(c.x)).floor();
+            let j0 = gj(a.y.min(b.y).min(c.y)).ceil().max(0.0) as usize;
+            let j1 = gj(a.y.max(b.y).max(c.y)).floor();
+            if i1 < 0.0 || j1 < 0.0 {
+                continue;
+            }
+            let (i1, j1) = ((i1 as usize).min(nx - 1), (j1 as usize).min(ny - 1));
+            for j in j0..=j1 {
+                for i in i0..=i1 {
+                    let (x, y) = (x0 + i as f64 * cell, y0 + j as f64 * cell);
+                    let u = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / det;
+                    let v = ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / det;
+                    if u < -1e-9 || v < -1e-9 || u + v > 1.0 + 1e-9 {
+                        continue;
+                    }
+                    hits[j * nx + i].push(a.z + u * (b.z - a.z) + v * (c.z - a.z));
+                }
+            }
+        }
+        for h in &mut hits {
+            h.sort_by(f64::total_cmp);
+            h.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
+        }
+        hits
+    }
+}
+
+/// Inside intervals `(z_in, z_out)` of a column from its crossings. An odd count (a line
+/// through an edge) keeps only the lowest and highest crossing, as solid between.
+pub fn solid_intervals(h: &[f64]) -> Vec<(f64, f64)> {
+    if h.len() < 2 {
+        return Vec::new();
+    }
+    if h.len() % 2 == 1 {
+        return vec![(h[0], h[h.len() - 1])];
+    }
+    h.chunks(2).map(|p| (p[0], p[1])).collect()
+}
+
+/// A point formatted for the digest, in mm, one decimal.
+pub fn fmt_point(p: Vec3) -> String {
+    format!("({:.1}, {:.1}, {:.1})", p.x, p.y, p.z)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builders_are_closed_with_right_volume() {
+        let b = SolidMesh::cuboid(v3(0.0, 0.0, 0.0), v3(10.0, 20.0, 30.0));
+        assert!((b.volume() - 6000.0).abs() < 1e-9);
+        assert!((b.area() - 2.0 * (200.0 + 300.0 + 600.0)).abs() < 1e-9);
+        let c = SolidMesh::cylinder(Vec3::ZERO, 5.0, 10.0, 256);
+        assert!((c.volume() - std::f64::consts::PI * 25.0 * 10.0).abs() / c.volume() < 1e-3);
+        // A cube with a hole through it.
+        let v = SolidMesh::from_voxels(Vec3::ZERO, 1.0, [3, 3, 3], |i, j, _| !(i == 1 && j == 1));
+        assert!((v.volume() - 24.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn columns_cross_a_box_twice() {
+        let b = SolidMesh::cuboid(v3(0.0, 0.0, 1.0), v3(10.0, 10.0, 4.0));
+        let h = b.column_crossings(0.25, 0.25, 0.5, 20, 20);
+        assert!(h.iter().all(|c| c.len() == 2 && (c[0] - 1.0).abs() < 1e-9 && (c[1] - 4.0).abs() < 1e-9));
+    }
+}

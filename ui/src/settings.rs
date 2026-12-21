@@ -1,5 +1,5 @@
 //! Settings dialog: appearance, the agent's model and effort, the keys it signs in
-//! with (`access.rs`), and About (this build's version and commit, and where Panda
+//! with (`access.rs`), and About (this build's version and commit, and where Ploceus
 //! keeps designs and settings).
 
 use egui::{Align2, Color32, Context, Id, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
@@ -209,23 +209,23 @@ pub fn show(app: &mut App, ctx: &Context) {
             small_field(ui, Rect::from_min_size(pos2(fx, yy), vec2(fw, 36.0)), value, &hint, true);
             yy += 36.0 + 14.0;
         }
-        put(&p, pos2(fx, yy - 4.0), Align2::LEFT_TOP, galley(ui, "Keys are saved in Panda's settings folder, readable only by you.", sans(12.0, 440), t.text2));
+        put(&p, pos2(fx, yy - 4.0), Align2::LEFT_TOP, galley(ui, "Keys are saved in Ploceus's settings folder, readable only by you.", sans(12.0, 440), t.text2));
         y = s3.bottom() + 12.0;
 
-        // About: this build, and where Panda keeps things.
+        // About: this build, and where Ploceus keeps things.
         let s4 = Rect::from_min_size(pos2(sx, y), vec2(sw, ABOUT_H));
         card(&p, s4, 16.0, t.surface, Some(t.line), &t.shadow_sm());
         let hy3 = s4.top() + 15.0 + 10.5;
         icons::paint(&p, icons::INFO, pos2(s4.left() + 18.0 + 8.5, hy3), 17.0, t.text);
-        let name = galley(ui, "Panda Build", sans(14.0, 680), t.text);
+        let name = galley(ui, "Ploceus", sans(14.0, 680), t.text);
         let name_w = name.size().x;
         put(&p, pos2(s4.left() + 18.0 + 25.0, hy3), Align2::LEFT_CENTER, name);
         put(&p, pos2(s4.left() + 18.0 + 25.0 + name_w + 8.0, hy3 + 0.5), Align2::LEFT_CENTER, galley(ui, &version(), mono(12.0, 500), t.text2));
         let mut y3 = hy3 + 10.5 + 8.0;
         let designs = crate::agent::new_design_folder().parent().map(|d| d.display().to_string()).unwrap_or_default();
         let config = crate::app::config_dir().map(|d| d.display().to_string()).unwrap_or_default();
-        let panda = crate::agent::panda().map(|d| d.display().to_string()).unwrap_or_else(|| "not found (build it, or set PANDA_BIN)".into());
-        for (k, v) in [("New designs", designs), ("Settings", config), ("Agent's panda", panda)] {
+        let ploceus = crate::agent::ploceus().map(|d| d.display().to_string()).unwrap_or_else(|| "not found (build it, or set PLOCEUS_BIN)".into());
+        for (k, v) in [("New designs", designs), ("Settings", config), ("Agent's ploceus", ploceus)] {
             let g = galley(ui, k, sans(12.0, 560), t.text2);
             put(&p, pos2(s4.left() + 18.0, y3), Align2::LEFT_TOP, g);
             let vg = crate::widgets::galley_elide(ui, &v, mono(11.0, 400), t.text2, sw - 36.0 - 110.0);
@@ -315,7 +315,7 @@ const SAVED: &str = "the key saved here";
 /// "v0.1.0 · 1a2b3c4d5e (2026-12-21) · debug".
 fn version() -> String {
     let mut v = format!("v{}", env!("CARGO_PKG_VERSION"));
-    let (commit, date) = (env!("PANDA_COMMIT"), env!("PANDA_COMMIT_DATE"));
+    let (commit, date) = (env!("PLOCEUS_COMMIT"), env!("PLOCEUS_COMMIT_DATE"));
     if !commit.is_empty() {
         v += &format!(" · {commit}");
         if !date.is_empty() {

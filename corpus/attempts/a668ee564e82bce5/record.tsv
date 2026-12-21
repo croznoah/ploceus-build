@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	a668ee564e82bce5	refused	fillet	E0520 blend	-	E0520	1	E0520 knob.top_r: a fillet of 2 mm does not fit on the edge between body.top and body.side: body.top is only 1 mm wide there; fix: the largest fillet that fits there is just under 1 mm	panda explain corpus/attempts/a668ee564e82bce5/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	a668ee564e82bce5	refused	fillet	E0520 blend	-	E0520	1	E0520 knob.top_r: a fillet of 2 mm does not fit on the edge between body.top and body.side: body.top is only 1 mm wide there; fix: the largest fillet that fits there is just under 1 mm	ploceus explain corpus/attempts/a668ee564e82bce5/design.weave

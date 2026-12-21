@@ -14,12 +14,12 @@
   "tools": {
    "Skill": 2,
    "Write": 2,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 2
   },
   "skills": [
-   "panda-assembly",
-   "panda-params"
+   "ploceus-assembly",
+   "ploceus-params"
   ],
   "builds": 2,
   "build_errors": [
@@ -30,7 +30,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I've built the box in `design.panda`. It builds with 0 errors, 0 warnings and all 4 checks passing. I haven't printed it or tried it on a bike.\n\n**Fit on the tube**\n- The box sits on a 31.8 mm tube (tube axis along y) in a cradle cut 32.4 mm across, so there's 0.3 mm clearance.\n- Two ears extend sideways to 88 mm overall, each with two 3 \u00d7 12 mm slots. Velcro or zip-tie straps go through them and round the tube.\n- Box size: 88 \u00d7 58 \u00d7 32 mm, including the ears.\n\n**Door**\n- A 2.3 mm door slides in grooves in the side walls and comes out along +y, along the tube. There's 0.2 mm or more of clearance all round.\n- The door has a 20 mm pull tab. The 1.7 mm lip over the grooves stops it lifting out.\n- With the door open you can lift the battery out of the top of the box.\n\n**Inside**\n- The cavity is 56 \u00d7 52 \u00d7 23 mm (67 ml).\n- I modelled the three parts you listed as ghost parts: the LiPo (50 \u00d7 34 \u00d7 6.5 mm) on the floor, the ESP32 (52 \u00d7 28 mm) stacked on top of it, and the IMU board (20 \u00d7 16 mm) beside it. They fit with no overlap, and the door clears the ESP32 by 6 mm.\n- The LiPo size is typical for a 600 mAh cell, so measure yours.\n- I assumed the IMU is a 20 \u00d7 16 mm GY-521-type board.\n\n**What I left out**\n- There is no cable hole for a USB charge cable, and nothing holds the ESP32, battery or IMU in place. The ESP32 sits on the battery, so use a bit of foam or tape.\n- There is no click or detent on the door. It slides freely and is held only by the strap and the tab.\n- The box has no wire or switch openings. Tell me what ports you need and I'll cut them.",
+  "reply": "I've built the box in `design.weave`. It builds with 0 errors, 0 warnings and all 4 checks passing. I haven't printed it or tried it on a bike.\n\n**Fit on the tube**\n- The box sits on a 31.8 mm tube (tube axis along y) in a cradle cut 32.4 mm across, so there's 0.3 mm clearance.\n- Two ears extend sideways to 88 mm overall, each with two 3 \u00d7 12 mm slots. Velcro or zip-tie straps go through them and round the tube.\n- Box size: 88 \u00d7 58 \u00d7 32 mm, including the ears.\n\n**Door**\n- A 2.3 mm door slides in grooves in the side walls and comes out along +y, along the tube. There's 0.2 mm or more of clearance all round.\n- The door has a 20 mm pull tab. The 1.7 mm lip over the grooves stops it lifting out.\n- With the door open you can lift the battery out of the top of the box.\n\n**Inside**\n- The cavity is 56 \u00d7 52 \u00d7 23 mm (67 ml).\n- I modelled the three parts you listed as ghost parts: the LiPo (50 \u00d7 34 \u00d7 6.5 mm) on the floor, the ESP32 (52 \u00d7 28 mm) stacked on top of it, and the IMU board (20 \u00d7 16 mm) beside it. They fit with no overlap, and the door clears the ESP32 by 6 mm.\n- The LiPo size is typical for a 600 mAh cell, so measure yours.\n- I assumed the IMU is a 20 \u00d7 16 mm GY-521-type board.\n\n**What I left out**\n- There is no cable hole for a USB charge cable, and nothing holds the ESP32, battery or IMU in place. The ESP32 sits on the battery, so use a bit of foam or tape.\n- There is no click or detent on the door. It slides freely and is held only by the strap and the tab.\n- The box has no wire or switch openings. Tell me what ports you need and I'll cut them.",
   "grade": {
    "file": true,
    "notes": [],

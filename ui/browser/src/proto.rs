@@ -23,10 +23,10 @@ pub const CEF_ARCHIVES: &[(&str, &str, &str, u64)] = &[
 pub const CEF_CDN: &str = "https://cef-builds.spotifycdn.com";
 
 /// Environment the app sets for the browser process.
-pub const ENV_PROFILE: &str = "PANDA_BROWSER_PROFILE"; // the persistent profile (cookies, cache)
-pub const ENV_LISTS: &str = "PANDA_BROWSER_LISTS"; // the folder with the ad block lists
-pub const ENV_SHM: &str = "PANDA_BROWSER_SHM"; // where to put frame files
-pub const ENV_SIZE: &str = "PANDA_BROWSER_SIZE"; // first view size: "w,h,scale" in points
+pub const ENV_PROFILE: &str = "PLOCEUS_BROWSER_PROFILE"; // the persistent profile (cookies, cache)
+pub const ENV_LISTS: &str = "PLOCEUS_BROWSER_LISTS"; // the folder with the ad block lists
+pub const ENV_SHM: &str = "PLOCEUS_BROWSER_SHM"; // where to put frame files
+pub const ENV_SIZE: &str = "PLOCEUS_BROWSER_SIZE"; // first view size: "w,h,scale" in points
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "op", rename_all = "snake_case")]

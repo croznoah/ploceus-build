@@ -14,10 +14,10 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-assembly"
+   "ploceus-assembly"
   ],
   "builds": 1,
   "build_errors": [
@@ -27,7 +27,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I built a two-part case for the 40 x 25 x 8 mm board. It builds with 0 errors and 0 warnings, and every check passes.\n\n- **Case:** 45 x 36 x 14 mm in PLA, with 2 mm walls and floor. The cavity is 41 x 32 mm and 12 mm deep. That gives the board 0.5 mm of clearance along its length and 3.5 mm on each side across its width. It also leaves 4 mm of headroom above the board, whose body is 8 mm tall.\n- **Snap cover:** 2 mm plate with two snap hooks. Each hook is 8 mm wide with a 0.8 mm overlap, about 1.9% strain, and a 50\u00b0 release face. The hooks catch in 9 x 3 mm windows in the two long walls. Pulling the 12 mm lips on the cover's long edges bends the arms and lifts it off, with no tools.\n- **Hook position:** I made the cavity wide across y (3.5 mm a side) so the hook arms have room to flex without touching the board. The build reports the catch as 0.5 mm deep. The cover sits flat on the rim.\n- **Board:** The board is modelled as a reference part and sits on the case floor. The build shows 1.6 mm between it and the cover, and no overlaps.\n- **Not modelled:** There are no cutouts for connectors or cables. Tell me where the connectors are and I'll add openings.\n\nThe design is in `design.panda`.",
+  "reply": "I built a two-part case for the 40 x 25 x 8 mm board. It builds with 0 errors and 0 warnings, and every check passes.\n\n- **Case:** 45 x 36 x 14 mm in PLA, with 2 mm walls and floor. The cavity is 41 x 32 mm and 12 mm deep. That gives the board 0.5 mm of clearance along its length and 3.5 mm on each side across its width. It also leaves 4 mm of headroom above the board, whose body is 8 mm tall.\n- **Snap cover:** 2 mm plate with two snap hooks. Each hook is 8 mm wide with a 0.8 mm overlap, about 1.9% strain, and a 50\u00b0 release face. The hooks catch in 9 x 3 mm windows in the two long walls. Pulling the 12 mm lips on the cover's long edges bends the arms and lifts it off, with no tools.\n- **Hook position:** I made the cavity wide across y (3.5 mm a side) so the hook arms have room to flex without touching the board. The build reports the catch as 0.5 mm deep. The cover sits flat on the rim.\n- **Board:** The board is modelled as a reference part and sits on the case floor. The build shows 1.6 mm between it and the cover, and no overlaps.\n- **Not modelled:** There are no cutouts for connectors or cables. Tell me where the connectors are and I'll add openings.\n\nThe design is in `design.weave`.",
   "grade": {
    "file": true,
    "notes": [],
@@ -114,10 +114,10 @@
    "Read": 5,
    "Write": 1,
    "Edit": 5,
-   "mcp__panda__build": 2
+   "mcp__ploceus__build": 2
   },
   "skills": [
-   "panda-assembly"
+   "ploceus-assembly"
   ],
   "builds": 2,
   "build_errors": [
@@ -128,9 +128,9 @@
   "probes": 0,
   "looks": 2,
   "denied": [
-   "Bash:{\"command\": \"cd parts && python3 -I - <<'E'\\nimport re\\ns=open('box.panda').read()\\na=s.index('  bosses ='); b=s.index('"
+   "Bash:{\"command\": \"cd parts && python3 -I - <<'E'\\nimport re\\ns=open('box.weave').read()\\na=s.index('  bosses ='); b=s.index('"
   ],
-  "reply": "The lid now snaps onto the box with four hooks and comes off by hand. The screws, nuts, corner bosses and nut slots are gone. The build has 0 errors and 0 warnings, and every check passes.\n\n- **Hooks:** four snap hooks hang from the lid's underside, two on each long side at x = \u00b128 mm. Each is 8 mm wide with a 10 mm arm and 0.8 mm overlap, at about 1.9% strain. I notched the lid's locating lip so each arm can bend. The 50\u00b0 holding face means a firm pull bends the arms and releases the lid.\n- **Catches:** each hook latches in a 9 \u00d7 3 mm window through the box wall. I moved the windows to x = \u00b128 so they stay 1.8 mm clear of the vents.\n- **Snap depth:** the build reports the lid snaps past the box through 0.5 mm of material, and the section view shows the hooks seated in the windows.\n- **Pull tab:** a 20 \u00d7 6 mm tab on the +x edge of the lid sticks out past the wall. You get a fingernail under it and lift.\n- **Unchanged:** the PCB posts, USB cutout, vents, 2.4 mm wall and 2.6 mm clearance over the tallest parts are as before. `design.panda` no longer lists the lid screws or nuts.\n\nThe changes are in `parts/box.panda`, `parts/lid.panda` and `design.panda`.\n\nTwo notes from the build output:\n- The digest still says \"DRIVER BLOCKED\" for the four M3 screws that hold the PCB to the posts. Those are the screws inside the box; with the lid on, the screwdriver can't reach them. The PCB goes in and gets screwed down before the lid snaps on, so I left it.\n- The build lists two sharp edges on the pull tab. I did not round them.\n\nI haven't tested the snap on a physical print. Printed PLA arms can be stiff, so if the lid is too hard to remove, reduce the overlap to 0.6 mm.",
+  "reply": "The lid now snaps onto the box with four hooks and comes off by hand. The screws, nuts, corner bosses and nut slots are gone. The build has 0 errors and 0 warnings, and every check passes.\n\n- **Hooks:** four snap hooks hang from the lid's underside, two on each long side at x = \u00b128 mm. Each is 8 mm wide with a 10 mm arm and 0.8 mm overlap, at about 1.9% strain. I notched the lid's locating lip so each arm can bend. The 50\u00b0 holding face means a firm pull bends the arms and releases the lid.\n- **Catches:** each hook latches in a 9 \u00d7 3 mm window through the box wall. I moved the windows to x = \u00b128 so they stay 1.8 mm clear of the vents.\n- **Snap depth:** the build reports the lid snaps past the box through 0.5 mm of material, and the section view shows the hooks seated in the windows.\n- **Pull tab:** a 20 \u00d7 6 mm tab on the +x edge of the lid sticks out past the wall. You get a fingernail under it and lift.\n- **Unchanged:** the PCB posts, USB cutout, vents, 2.4 mm wall and 2.6 mm clearance over the tallest parts are as before. `design.weave` no longer lists the lid screws or nuts.\n\nThe changes are in `parts/box.weave`, `parts/lid.weave` and `design.weave`.\n\nTwo notes from the build output:\n- The digest still says \"DRIVER BLOCKED\" for the four M3 screws that hold the PCB to the posts. Those are the screws inside the box; with the lid on, the screwdriver can't reach them. The PCB goes in and gets screwed down before the lid snaps on, so I left it.\n- The build lists two sharp edges on the pull tab. I did not round them.\n\nI haven't tested the snap on a physical print. Printed PLA arms can be stiff, so if the lid is too hard to remove, reduce the overlap to 0.6 mm.",
   "grade": {
    "file": true,
    "notes": [],
@@ -265,7 +265,7 @@
   "cache_write": 12782,
   "tools": {
    "Write": 1,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Edit": 2
   },
   "skills": [],
@@ -279,7 +279,7 @@
   "probes": 0,
   "looks": 3,
   "denied": [],
-  "reply": "I built the soap dish in `design.panda`. It builds with 0 errors and 0 warnings, and all its checks pass.\n\n- **Size:** 110 \u00d7 80 mm, 18 mm tall including the feet. The outline has 10 mm rounded corners.\n- **Tray:** the floor is 3 mm thick and the rim walls are 3 mm thick. The pocket is 11 mm deep.\n- **Ribs:** five ribs, each 4 mm wide and 5 mm tall, run along the 110 mm length at 12 mm pitch. The bar rests on them, 5 mm above the floor.\n- **Drain slots:** four slots, each 70 \u00d7 6 mm, go through the floor between the ribs.\n- **Feet:** four 10 mm round feet lift the tray 4 mm off the surface.\n- **Checks:** it prints as one solid and the thinnest wall is 3 mm. The `water_held` check reads 0 ml, so nothing stands in it.\n\nThe feet were not in your request. My first version sat flat on the surface, which blocked the slots, and the build showed it holding about 80 ml. The feet fix that.\n\nI did not model a sink edge or a bar of soap, so I have not checked how it sits on a real sink or what size of bar it takes. The 104 \u00d7 74 mm cavity should take a standard bar. The slots and ribs have no cut-out for a bar of any particular shape.",
+  "reply": "I built the soap dish in `design.weave`. It builds with 0 errors and 0 warnings, and all its checks pass.\n\n- **Size:** 110 \u00d7 80 mm, 18 mm tall including the feet. The outline has 10 mm rounded corners.\n- **Tray:** the floor is 3 mm thick and the rim walls are 3 mm thick. The pocket is 11 mm deep.\n- **Ribs:** five ribs, each 4 mm wide and 5 mm tall, run along the 110 mm length at 12 mm pitch. The bar rests on them, 5 mm above the floor.\n- **Drain slots:** four slots, each 70 \u00d7 6 mm, go through the floor between the ribs.\n- **Feet:** four 10 mm round feet lift the tray 4 mm off the surface.\n- **Checks:** it prints as one solid and the thinnest wall is 3 mm. The `water_held` check reads 0 ml, so nothing stands in it.\n\nThe feet were not in your request. My first version sat flat on the surface, which blocked the slots, and the build showed it holding about 80 ml. The feet fix that.\n\nI did not model a sink edge or a bar of soap, so I have not checked how it sits on a real sink or what size of bar it takes. The 104 \u00d7 74 mm cavity should take a standard bar. The slots and ribs have no cut-out for a bar of any particular shape.",
   "grade": {
    "file": true,
    "notes": [],
@@ -340,12 +340,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 3
   },
   "skills": [
-   "panda-shapes",
-   "panda-params"
+   "ploceus-shapes",
+   "ploceus-params"
   ],
   "builds": 2,
   "build_errors": [
@@ -356,7 +356,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built a rocket pencil holder in `design.panda`. It builds cleanly, with no warnings and all four checks passing. I judged the look from the four rendered views, not from a physical model.\n\n- **Size:** about 96 mm wide across the fins and 108 mm tall. It prints as one solid.\n- **Rocket look:** a 70 mm body tapers into a nose cone at the top. There is a raised band around the middle, two round portholes, and four fins that act as legs.\n- **Pencil holder:** the open top leads into a 46 mm bore that holds about 154 ml, so it takes a fistful of pencils, pens and a ruler. The floor is 5 mm thick.\n- **Stability:** the fins stand on the desk and lift the body 10 mm off it. I did not run a tip-over check.\n- **Wall thickness:** the thinnest part is a 4 mm fin, and the nose wall at the top is 4 mm.\n\nThe fins are plain flat plates, not swept-back triangles. The body is not rounded, so the edges are still sharp. If you want it softer, I can add a rounded finish and sloped fins next. The size parameters at the top of the file (`body_d`, `body_h`, `bore_d`) let you resize it.",
+  "reply": "I built a rocket pencil holder in `design.weave`. It builds cleanly, with no warnings and all four checks passing. I judged the look from the four rendered views, not from a physical model.\n\n- **Size:** about 96 mm wide across the fins and 108 mm tall. It prints as one solid.\n- **Rocket look:** a 70 mm body tapers into a nose cone at the top. There is a raised band around the middle, two round portholes, and four fins that act as legs.\n- **Pencil holder:** the open top leads into a 46 mm bore that holds about 154 ml, so it takes a fistful of pencils, pens and a ruler. The floor is 5 mm thick.\n- **Stability:** the fins stand on the desk and lift the body 10 mm off it. I did not run a tip-over check.\n- **Wall thickness:** the thinnest part is a 4 mm fin, and the nose wall at the top is 4 mm.\n\nThe fins are plain flat plates, not swept-back triangles. The body is not rounded, so the edges are still sharp. If you want it softer, I can add a rounded finish and sloped fins next. The size parameters at the top of the file (`body_d`, `body_h`, `bore_d`) let you resize it.",
   "grade": {
    "file": true,
    "notes": [],
@@ -421,7 +421,7 @@
   "tools": {
    "Read": 1,
    "Edit": 2,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [],
   "builds": 1,
@@ -432,7 +432,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "The car now rides on its wheels instead of dragging on its body. I only built it and looked at the front view; I haven't printed it. The build shows a print-in-place problem that I left unfixed (below).\n\n**Cause:** the body's underside was at z = 0, the same level as the bottom of the 30 mm wheels, so the body rested on the floor with the tyres.\n\n**Fix (in `design.panda`):** the body is now 26 mm tall and starts at z = 4 (`h: 26 \u2026 at {z: 4}`). Its top stays at z = 30, so the car is no taller. Only the tyres reach z = 0 and the body has 4 mm of clearance under it. The axles are still at z = 15, and the 0.4 mm wheel gaps and the wheel motion check are unchanged. The build confirms the wheels carry the car on the floor.\n\n**Open problem:** the build now gives four W0577 warnings. The body underside is 4 mm above the print bed, so a print-in-place copy needs removable supports under the body, or it will print on air. I did not add supports. Any way of putting the body back on the bed would make it touch the floor again.\n\nI also added a `min_z(body) >= 3` check, but the tool doesn't support `min_z` yet, so it is skipped. The `height(body) <= 30` check passes.",
+  "reply": "The car now rides on its wheels instead of dragging on its body. I only built it and looked at the front view; I haven't printed it. The build shows a print-in-place problem that I left unfixed (below).\n\n**Cause:** the body's underside was at z = 0, the same level as the bottom of the 30 mm wheels, so the body rested on the floor with the tyres.\n\n**Fix (in `design.weave`):** the body is now 26 mm tall and starts at z = 4 (`h: 26 \u2026 at {z: 4}`). Its top stays at z = 30, so the car is no taller. Only the tyres reach z = 0 and the body has 4 mm of clearance under it. The axles are still at z = 15, and the 0.4 mm wheel gaps and the wheel motion check are unchanged. The build confirms the wheels carry the car on the floor.\n\n**Open problem:** the build now gives four W0577 warnings. The body underside is 4 mm above the print bed, so a print-in-place copy needs removable supports under the body, or it will print on air. I did not add supports. Any way of putting the body back on the bed would make it touch the floor again.\n\nI also added a `min_z(body) >= 3` check, but the tool doesn't support `min_z` yet, so it is skipped. The `height(body) <= 30` check passes.",
   "grade": {
    "file": true,
    "notes": [
@@ -700,7 +700,7 @@
     "cost": 0.1514032,
     "renders": 1
    },
-   "interview": "1. **Body floating over air.** I assumed that raising the body was the only way to get floor clearance, and that \"supports are the slicer's job\", which the digest's own \"Not checked\" note says. I did not seriously consider the alternatives. One was to connect the body to the bed with break-off tabs or sacrificial ribs, which I could have modelled and then removed. The other was to give the body a 45\u00b0 sloped underside. My statement that any way of putting the body back on the bed would make it touch the floor again was wrong. I wrote it without testing it.\n\n   **Skipped check.** I added `check min_z(body) >= 3` without loading `panda-params`, which would have said whether `min_z` exists. I guessed the name. It came back as \"skip \u2026 `min_z` is not evaluated yet\", so that clearance claim is backed by no passing check.\n\n2. I saw the W0577 warnings in the digest. They said plainly that the print fails and `body` prints on air. I treated them as a trade-off to report, not as a defect to fix. The system prompt says to clear every warning, and I didn't follow it. The front render could not show this problem, because it shows the assembled car and not the printed state. The \"skip\" line was visible, and I wrongly let it stand.\n\n3. Three things misled me:\n   - The warning's fix text offers \"stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more\". That reads as if the only option is for every part to touch z = 0. It does not mention sacrificial or break-off tabs, so I concluded the problem had no fix.\n   - \"Not checked: \u2026 overhangs and supports (the slicer's job)\" pulls the other way from W0577, which says the print fails.\n   - The check list does not say which measurements exist. `min_z` looks natural, but it is not supported.\n\n4. The most helpful single change would be a documented print-in-place recipe for a raised body on wheels. It would say to add break-off tabs to the bed, or ribs sloped 45\u00b0. The W0577 fix text should name that option. Second, `check` should reject unknown measurement names as an error with a list of valid ones, instead of silently skipping them."
+   "interview": "1. **Body floating over air.** I assumed that raising the body was the only way to get floor clearance, and that \"supports are the slicer's job\", which the digest's own \"Not checked\" note says. I did not seriously consider the alternatives. One was to connect the body to the bed with break-off tabs or sacrificial ribs, which I could have modelled and then removed. The other was to give the body a 45\u00b0 sloped underside. My statement that any way of putting the body back on the bed would make it touch the floor again was wrong. I wrote it without testing it.\n\n   **Skipped check.** I added `check min_z(body) >= 3` without loading `ploceus-params`, which would have said whether `min_z` exists. I guessed the name. It came back as \"skip \u2026 `min_z` is not evaluated yet\", so that clearance claim is backed by no passing check.\n\n2. I saw the W0577 warnings in the digest. They said plainly that the print fails and `body` prints on air. I treated them as a trade-off to report, not as a defect to fix. The system prompt says to clear every warning, and I didn't follow it. The front render could not show this problem, because it shows the assembled car and not the printed state. The \"skip\" line was visible, and I wrongly let it stand.\n\n3. Three things misled me:\n   - The warning's fix text offers \"stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more\". That reads as if the only option is for every part to touch z = 0. It does not mention sacrificial or break-off tabs, so I concluded the problem had no fix.\n   - \"Not checked: \u2026 overhangs and supports (the slicer's job)\" pulls the other way from W0577, which says the print fails.\n   - The check list does not say which measurements exist. `min_z` looks natural, but it is not supported.\n\n4. The most helpful single change would be a documented print-in-place recipe for a raised body on wheels. It would say to add break-off tabs to the bed, or ribs sloped 45\u00b0. The W0577 fix text should name that option. Second, `check` should reject unknown measurement names as an error with a list of valid ones, instead of silently skipping them."
   }
  }
 ]

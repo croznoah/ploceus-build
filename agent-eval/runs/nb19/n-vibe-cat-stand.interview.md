@@ -22,4 +22,4 @@ A reviewer found these problems:
    - The first `tip_angle` failure said "centre of mass is outside its footprint". That was caused by my tail sticking out sideways. The message didn't point at the tail, and I only found the cause by redesigning it.
    - The cute brief had no counterweight. The brief told me to make shapes read as a cat, and nothing told me to test them against usability.
 
-4. **One change that would help most:** a ready-made phone reference part in `panda-parts`, with a screen face and a charge port at the bottom. The build would then run the cable-reach check, and it could report the visible screen area, flagging any of my geometry that covers the screen.
+4. **One change that would help most:** a ready-made phone reference part in `ploceus-parts`, with a screen face and a charge port at the bottom. The build would then run the cable-reach check, and it could report the visible screen area, flagging any of my geometry that covers the screen.

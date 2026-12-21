@@ -35,17 +35,17 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0325] lid.vents: slot width 20 is more than its length 2.5
-  --> design.panda:31:16
+  --> design.weave:31:16
    |  vents  = cut slot(2.5, 20) on plate.top at [{x: -23, y: 0}, {x: -18, y: 0}, {x: 18, y: 0}, {x: 23, y: 0}] through
    |               ^^^^^^^^^^^^^
    = fix: write slot(length, width)
 warning[W0546] box.cavity: `box.cavity` (71 x 51 x 16 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:18:3
+  --> design.weave:18:3
    |  cavity = cut pocket(inset: wall, depth: height - floor_t, r: corner_r - wall) on body.top
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(box.cavity) >= 71` (tried: it builds), `check depth(box.cavity) >= 51` (tried: it builds), `check volume(box.cavity) >= 57.8 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
 warning[W0521] lid.screws: the M2 screws through `lid.screws` cross a 12 mm gap before they reach `box`: nothing holds them there
-  --> design.panda:26:6
+  --> design.weave:26:6
    |  part lid material PETG {
    |       ^^^
    = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it

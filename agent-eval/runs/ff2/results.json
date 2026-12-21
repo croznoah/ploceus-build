@@ -14,12 +14,12 @@
   "tools": {
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [
-   "panda-freeform",
-   "panda-shell"
+   "ploceus-freeform",
+   "ploceus-shell"
   ],
   "builds": 2,
   "build_errors": [
@@ -30,7 +30,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I built the bottle in `design.panda`. It builds with no errors or warnings and is one solid. The section view shows it hollow and open through the neck.\n\n- **Base and body:** the base is a 40 \u00d7 40 mm square with 8 mm corner radii. It blends straight up over 35 mm into a round 26 mm shoulder.\n- **Neck:** a real, modelled M20 helical thread, 12 mm tall, on top of the shoulder, for a total height of 47 mm. I made it real rather than cosmetic because a printed cap has to screw onto it.\n- **Hollow:** the cavity is a matching loft inset by 2 mm, so the walls and floor are 2 mm thick. The mouth is a 14 mm bore straight through the neck.\n- **Neck bore:** my first version had a 22 mm opening, which left the thread floating on a thin ring. I narrowed the cavity top to 14 mm so the neck sits on solid material. This leaves a thick shoulder around the mouth.\n\nThe cap is not modelled, so the thread's fit to it is untested. Cap clearance is unchecked, and the neck is untested for printing.",
+  "reply": "I built the bottle in `design.weave`. It builds with no errors or warnings and is one solid. The section view shows it hollow and open through the neck.\n\n- **Base and body:** the base is a 40 \u00d7 40 mm square with 8 mm corner radii. It blends straight up over 35 mm into a round 26 mm shoulder.\n- **Neck:** a real, modelled M20 helical thread, 12 mm tall, on top of the shoulder, for a total height of 47 mm. I made it real rather than cosmetic because a printed cap has to screw onto it.\n- **Hollow:** the cavity is a matching loft inset by 2 mm, so the walls and floor are 2 mm thick. The mouth is a 14 mm bore straight through the neck.\n- **Neck bore:** my first version had a 22 mm opening, which left the thread floating on a thin ring. I narrowed the cavity top to 14 mm so the neck sits on solid material. This leaves a thick shoulder around the mouth.\n\nThe cap is not modelled, so the thread's fit to it is untested. Cap clearance is unchecked, and the neck is untested for printing.",
   "grade": {
    "file": true,
    "notes": [],
@@ -90,11 +90,11 @@
   "tools": {
    "Skill": 1,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 1
   },
   "skills": [
-   "panda-freeform"
+   "ploceus-freeform"
   ],
   "builds": 2,
   "build_errors": [
@@ -105,7 +105,7 @@
   "probes": 0,
   "looks": 2,
   "denied": [],
-  "reply": "I've built the screw jar and its lid in `design.panda`. Both have a real printed thread, so the lid screws on. The build passes with 0 errors and the two parts don't overlap. Nothing was test-printed, and I didn't model a screw as a reference part, so the fit is only checked in the build.\n\n- **Jar:** 60 mm across. The body is 38 mm tall with a 10 mm threaded neck on top, so it stands 48 mm tall. The cavity is 44 mm across, with a 2 mm floor and 8 mm walls in the body.\n- **Lid:** 60 mm across and 12 mm tall, with a 2 mm top and a 1 mm rounded top edge. It sits closed on the jar with the assembled stack at 50 mm.\n- **Thread:** a real helical thread, because the printed parts have to screw together. The pitch is 4 mm, a coarse thread that prints cleanly. The jar's thread is 50 mm in diameter and the lid's mating thread is 51 mm, which leaves 0.5 mm of clearance in diameter (0.25 mm per side).\n\nThe build reports \"locked together\" (warning W0577). That is expected for an assembled screw thread: the lid only comes off by turning. Each part is a single solid and prints on its own.\n\nThe build also says the jar and lid touch in two places. One is the lid's underside resting on the jar's shoulder, which is intended. The other is a small patch at the thread, which looks like a point where the thread flanks meet. I looked at the cross-section but didn't confirm that patch. If the lid binds on a real print, raise the lid's thread diameter (`d: 51` on the `tap` line) to 51.4.",
+  "reply": "I've built the screw jar and its lid in `design.weave`. Both have a real printed thread, so the lid screws on. The build passes with 0 errors and the two parts don't overlap. Nothing was test-printed, and I didn't model a screw as a reference part, so the fit is only checked in the build.\n\n- **Jar:** 60 mm across. The body is 38 mm tall with a 10 mm threaded neck on top, so it stands 48 mm tall. The cavity is 44 mm across, with a 2 mm floor and 8 mm walls in the body.\n- **Lid:** 60 mm across and 12 mm tall, with a 2 mm top and a 1 mm rounded top edge. It sits closed on the jar with the assembled stack at 50 mm.\n- **Thread:** a real helical thread, because the printed parts have to screw together. The pitch is 4 mm, a coarse thread that prints cleanly. The jar's thread is 50 mm in diameter and the lid's mating thread is 51 mm, which leaves 0.5 mm of clearance in diameter (0.25 mm per side).\n\nThe build reports \"locked together\" (warning W0577). That is expected for an assembled screw thread: the lid only comes off by turning. Each part is a single solid and prints on its own.\n\nThe build also says the jar and lid touch in two places. One is the lid's underside resting on the jar's shoulder, which is intended. The other is a small patch at the thread, which looks like a point where the thread flanks meet. I looked at the cross-section but didn't confirm that patch. If the lid binds on a real print, raise the lid's thread diameter (`d: 51` on the `tap` line) to 51.4.",
   "grade": {
    "file": true,
    "notes": [],

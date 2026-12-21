@@ -17,6 +17,6 @@ A reviewer passed the design.
 3. **Confusing or missing**
    - The digest ends with "Not checked: … whether it does its job (render it and check your list)". That is accurate, but it reads like boilerplate once the build is clean, and the clean result makes stopping feel safe.
    - The skill text for `on body.side at {angle: 90, z: …}` says angle 90 is +y for an upright cylinder. That was clear. It doesn't say whether `through wall` on a solid collar (bore cut first) stops at the bore. The digest answered that, but only after I built.
-   - I found no list of valid materials in the skills I loaded. I didn't load `panda-params`, which probably has one.
+   - I found no list of valid materials in the skills I loaded. I didn't load `ploceus-params`, which probably has one.
 
 4. **Single most helpful change:** make the build output end with a "not yet looked at" status. For example, it could say "no render or probe run since last edit" and name any `reference` part that has no gap or fit line. Failing that, a hard warning on unknown material names would be the next best change.

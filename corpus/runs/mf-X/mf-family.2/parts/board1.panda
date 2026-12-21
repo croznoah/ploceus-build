@@ -1,6 +1,0 @@
-design board1 "board1 (from board_enclosures)"
-use "../params.panda"
-
-part board1 reference {
-  pcb = box(100, 70, h: 1.6) at {x: X1, y: 0, z: floor + stand}
-}

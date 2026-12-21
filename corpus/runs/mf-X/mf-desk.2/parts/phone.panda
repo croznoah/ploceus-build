@@ -1,8 +1,0 @@
-design phone "phone (from desk_organizer)"
-use "../params.panda"
-
-// the bought things, let fall into place
-part phone reference dropped {
-  body = rounded_box(75, 9, h: 150, r: 4) at {x: col_c, y: row_b - 9, z: 24} tilt 18 toward +y
-}
-check visible(phone.body.side(-y)) >= 85

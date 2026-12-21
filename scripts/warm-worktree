@@ -95,7 +95,7 @@ for p in "${want[@]}"; do
         how="$(copy)" || { rm -rf "$tmp"; echo "skip $p: the copy failed" >&2; status=1; continue; }
     fi
     # No lock files from the source (cargo makes its own), and none of the main checkout's
-    # finished outputs (target/<profile>/panda, lib*.rlib, examples/): until cargo builds here
+    # finished outputs (target/<profile>/ploceus, lib*.rlib, examples/): until cargo builds here
     # they would run the main checkout's code, not this worktree's.
     find "$tmp" -mindepth 1 -maxdepth 1 -type f -delete
     rm -rf "${tmp:?}/examples"

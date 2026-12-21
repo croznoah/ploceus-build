@@ -9,7 +9,7 @@ A reviewer passed the design.
 1. **What I assumed.**
    - **Grid orientation:** I read "4 x 3" as 4 columns along x and 3 rows along y. The docs' `grid(5, 2, 10, 8)` example (x count first) supported that. I never considered 3 along x and 4 along y, and I didn't tell you which way I'd read it. Your plate is wider in x, so my reading is probably right, but it was a guess.
    - **Dropping the middle row:** I kept the outer rows where they were (y = ±20) and changed the y spacing to 40. The alternative was to re-space the rows at 20 mm, which would have put them at y = ±10. I chose the first because it removes holes without moving the others. I mentioned the 40 mm spacing in my reply but didn't flag it as a choice.
-   - **Skipped steps:** I treated these as small edits and skipped parts of the workflow. I wrote no requirements list at the top of `design.panda`. I ran `--look` once but never opened `look.png`. I checked everything from digest numbers only.
+   - **Skipped steps:** I treated these as small edits and skipped parts of the workflow. I wrote no requirements list at the top of `design.weave`. I ran `--look` once but never opened `look.png`. I checked everything from digest numbers only.
 
 2. **Did I see it?** No, because I never looked at the render. The digest's `[x …, y …]` extents did confirm the hole positions, but they can't show an orientation mix-up. Opening the image would have caught that. The tool could have printed a one-line reminder when `--look` writes `look.png` and nobody opens it.
 

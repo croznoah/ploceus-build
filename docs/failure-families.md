@@ -6,18 +6,18 @@ reduced to minimal reproducers, grouped by failure signature and ranked by real-
 Each family says what it would take to call it fixed (acceptance criteria): the case set and
 the outcome each case must come to.
 
-Minimal reproducers are in `docs/failure-families/*.panda` (each a few lines; `panda explain
-<file>` shows the kernel call, `panda classify <file>` the outcome). The agent attempts the
-agent families were counted from are in `corpus/attempts/` (`panda cluster corpus/attempts`).
+Minimal reproducers are in `docs/failure-families/*.weave` (each a few lines; `ploceus explain
+<file>` shows the kernel call, `ploceus classify <file>` the outcome). The agent attempts the
+agent families were counted from are in `corpus/attempts/` (`ploceus cluster corpus/attempts`).
 
 ## Sources and what they came to
 
 | source | size | valid | refused | failed | timeout |
 |---|---|---|---|---|---|
-| corpus (`panda corpus`, remote) | 1028 designs | 1021 (99.32%) | 3 (0.29%), all must-refuse | 4 (0.39%), all known-defect invalid meshes | 0 |
+| corpus (`ploceus corpus`, remote) | 1028 designs | 1021 (99.32%) | 3 (0.29%), all must-refuse | 4 (0.39%), all known-defect invalid meshes | 0 |
 | agent attempts (every design built in the 1054 eval traces under `agent-eval/runs/`, rebuilt now) | 1521 builds, 1050 distinct designs | 922 | 122 (50 kernel, 72 language) | 6 (E0101 with no fix line) | 0 |
-| parameter sweep (`panda sweep-all`, remote) | 770 designs, 15921 points | 15314 (96.19%) | 582 (3.66%) | 25 (0.16%) | 0 |
-| sequence fuzz (`panda seqfuzz --seed 0x7a1a6e04 --n 300`, remote) | 300 programs, 1200 builds | 551 (45.9%) | 648 (54.0%) | 1 (0.08%) | 0 |
+| parameter sweep (`ploceus sweep-all`, remote) | 770 designs, 15921 points | 15314 (96.19%) | 582 (3.66%) | 25 (0.16%) | 0 |
+| sequence fuzz (`ploceus seqfuzz --seed 0x7a1a6e04 --n 300`, remote) | 300 programs, 1200 builds | 551 (45.9%) | 648 (54.0%) | 1 (0.08%) | 0 |
 | sequence fuzz edit builds, rebuilt here for kernel signatures | 900 builds (transition and 0.01 mm either side) | 399 | 500 | 1 | 0 |
 | kernel fuzz (`fuzz_nightly --ops 100000`, unseen seeds 0x7a1a6e01-03, all 11 families; relations on the first) | 208797 operations | 197869 | 10770 (5.16%) | 158 (0.076%), 0 crashes | 1 hang (10 s alone) |
 
@@ -28,19 +28,19 @@ The corpus now refuses less (0.29%) and fails less (0.39%); the sweep refuses at
 
 How each source was read:
 
-- **Corpus and sweep:** `target/validation/corpus-full.tsv`, `sweep-full.tsv`, then `panda
-  cluster`. The sweep's 321 kernel-coded or failed points were rebuilt with `panda classify
+- **Corpus and sweep:** `target/validation/corpus-full.tsv`, `sweep-full.tsv`, then `ploceus
+  cluster`. The sweep's 321 kernel-coded or failed points were rebuilt with `ploceus classify
   <file> --set k=v --digest --verify-fixes` to get each point's kernel signature (the
   `= kernel:` line) and whether its first fix line builds.
 - **Agent attempts:** `corpus/attempts/` did not exist, so the attempts were rebuilt from the
   eval traces: following each trace's whole-file reads, `Write` and `Edit` calls, every
-  `panda build|render|probe <file>` was snapshotted (1521 builds, 1050 distinct designs by
+  `ploceus build|render|probe <file>` was snapshotted (1521 builds, 1050 distinct designs by
   content hash). The 128 that do not build valid today are kept in `corpus/attempts/` (design,
   `digest.txt`, `meta.tsv` naming the trace, `record.tsv`). Sessions below count distinct
   traces, so an agent retrying one refusal five times counts once.
 - **Sequence fuzz:** its 300 programs were rebuilt at each program's transition and 0.01 mm
   either side (900 builds) with `--digest`, so every refusal has its kernel signature.
-- **Reduction:** `panda reduce --keep <code>` (same failure signature) for refusals;
+- **Reduction:** `ploceus reduce --keep <code>` (same failure signature) for refusals;
   `--keep invalid` for broken meshes, checked afterwards that it kept the same kind of break.
 
 ## Ranking
@@ -79,21 +79,21 @@ known-defect). Sweep: 20 failed points in 13 designs (`pinshaft` 11 points in 5 
 export finds triangles of two faces passing through each other, almost always "by 0 mm".
 
 **Failing stage.** Not a kernel operation: `tessellate` then `validate_mesh` at export
-(`not exported: ... faces pass through each other`). `panda explain` says "no kernel
+(`not exported: ... faces pass through each other`). `ploceus explain` says "no kernel
 operation failed".
 
 **Reproducers.**
-- `docs/failure-families/mesh-crossing-cross-hole-pin.panda`: a d3 hole across a d8 cylinder
+- `docs/failure-families/mesh-crossing-cross-hole-pin.weave`: a d3 hole across a d8 cylinder
   (4 lines). The crossing is at the top of the hole where it leaves the outer cylinder, along
   their section `e7` (cylinder-cylinder, closed, tolerance 1e-5).
-- `docs/failure-families/mesh-crossing-penholder.panda`: two tilted holes in a box meeting
+- `docs/failure-families/mesh-crossing-penholder.weave`: two tilted holes in a box meeting
   each other (5 lines).
-- `docs/failure-families/mesh-crossing-succulent.panda`: a d3 sphere on the side of a d80
+- `docs/failure-families/mesh-crossing-succulent.weave`: a d3 sphere on the side of a d80
   cylinder (3 lines).
-- Unreduced (reduction wandered off to other breaks): `corpus/runs/bench1-F/kettle.panda`
+- Unreduced (reduction wandered off to other breaks): `corpus/runs/bench1-F/kettle.weave`
   (spline revolve against a swept arch, crossing by 0.02 mm at their section `e11`),
-  `corpus/runs/opus1-F/ray.panda` (two extruded splines, section with 3140 control points).
-- `docs/failure-families/mesh-fold-flat-spline-revolve.panda` (what the kettle reduced to): a
+  `corpus/runs/opus1-F/ray.weave` (two extruded splines, section with 3140 control points).
+- `docs/failure-families/mesh-fold-flat-spline-revolve.weave` (what the kettle reduced to): a
   revolve whose profile has a flat spline span; the planar annulus it makes is a rational
   spline face whose own triangles cross. One face only, so a separate cause, same symptom.
 
@@ -113,7 +113,7 @@ surface the mesher folds: recognise it as a plane (or sample it by arc length).
 **Acceptance.** The 3 reproducers and the 4 corpus designs build valid and export (their
 manifest lines go from known-defect to valid); the 20 sweep points build valid; a mesh check
 test that a real crossing of 0.02 mm (kettle before the fix, from its `.brep`) is still
-reported. No change to corpus valid count elsewhere; `panda bench` 0 regressed (refining
+reported. No change to corpus valid count elsewhere; `ploceus bench` 0 regressed (refining
 triangles near sections costs meshing time).
 
 ## 2. TERMINATE: a blend through a sharp corner between curved faces
@@ -123,7 +123,7 @@ no wall edge" where a boolean split a side at a curved wall's seam: `outline_bev
 sides back (knob grooves). (2) A curved edge running into a crease between two curved faces is
 no longer refused up front when ending on faces: its tool is cut by the crease's far face
 (knob chamfer 0728b0b7, organizer ledge 45f321b1, mugs 1c633a16/a2427edc, knob 95dba29b, gear
-tips alone). Closed-form volume bounds in `panda-eval` `blend_families::knob_*`, `ledge_*`.
+tips alone). Closed-form volume bounds in `ploceus-eval` `blend_families::knob_*`, `ledge_*`.
 Still refused: crease of two earlier rounds (8aee535d), the mug-handle reproducer. New: two
 seqfuzz `fillet outside` meshes cross at such ends (MESH-CROSS, `seqfuzz_known`).
 Verified: a third such end (a small boss's top round ending on an overlapping larger boss,
@@ -145,17 +145,17 @@ meet at a sharp corner"), `blend-trace/not-built` (blend.rs:904, "the crease tur
 itself").
 
 **Reproducers** (all 4-7 lines, reduced from agent attempts):
-- `blend-terminate-knob-grooves.panda`: a d35 disc with two d2 grooves cut through its rim,
+- `blend-terminate-knob-grooves.weave`: a d35 disc with two d2 grooves cut through its rim,
   `fillet body.top.edges 1`. The top outline turns sharp corners where the disc's cylinder
   meets each groove's cylinder.
-- `blend-terminate-knob-chamfer.panda`: the same with a chamfer on the bottom edges.
-- `blend-terminate-mug-handle.panda`: a rounded-box handle added to a cylinder, fillet on the
+- `blend-terminate-knob-chamfer.weave`: the same with a chamfer on the bottom edges.
+- `blend-terminate-mug-handle.weave`: a rounded-box handle added to a cylinder, fillet on the
   handle's top edges, which meet the cylinder at a sharp corner.
-- `blend-trace-mug-handle-crease.panda`: fillet all the handle's edges; the crease between the
+- `blend-trace-mug-handle-crease.weave`: fillet all the handle's edges; the crease between the
   cylinder and the handle's rounded corner turns back on itself.
-- `blend-terminate-organizer-ledge.panda`: a rounded-box ledge against a rounded-box body,
+- `blend-terminate-organizer-ledge.weave`: a rounded-box ledge against a rounded-box body,
   fillet the ledge's top outline (cylinder corner meets the body's plane at a sharp corner).
-- `blend-terminate-organizer-cup.panda`: vertical rounds, a rounded cut-out, then the top rim:
+- `blend-terminate-organizer-cup.weave`: vertical rounds, a rounded cut-out, then the top rim:
   a curved edge ending where two rounded edges meet.
 
 **Hypothesis.** Blends are built as a swept solid tool along an edge chain and combined with
@@ -191,17 +191,17 @@ and "`F` already cut into X at this corner, leaving it only W mm wide" (an earli
 a strip: 0.02-0.54 mm in the attempts).
 
 **Reproducers.**
-- `overflow-earlier-round-organizer.panda`: vertical rounds of 1, then the ledge top at 1.2:
+- `overflow-earlier-round-organizer.weave`: vertical rounds of 1, then the ledge top at 1.2:
   the earlier round left the top 0.06 mm wide at the corner.
-- `overflow-earlier-round-deck.panda`, `overflow-earlier-round-ledge.panda`: the same with a
+- `overflow-earlier-round-deck.weave`, `overflow-earlier-round-ledge.weave`: the same with a
   0.04 mm strip and a 0.54 mm strip.
-- `overflow-earlier-round-mug-arm.panda`: a 3 mm round on a box arm after a 3 mm round on the
+- `overflow-earlier-round-mug-arm.weave`: a 3 mm round on a box arm after a 3 mm round on the
   grip box beside it (0.48 mm left); its fix line ("fillet both sets in one line") does not
   build in the original.
-- `narrow-seqfuzz-102.panda` (seqfuzz program 102 at e = 25.49, a block 0.01 mm short of
+- `narrow-seqfuzz-102.weave` (seqfuzz program 102 at e = 25.49, a block 0.01 mm short of
   flush with the side: "base.top is only 0 mm wide"; valid at e = 25.5) and
-  `narrow-seqfuzz-127.panda` (program 127 at e = 4.99, two block tops 0.01 mm apart: valid at
-  e = 5). Others: `panda seqfuzz --seed 0x7a1a6e04 --n 300`, programs 105, 106, 117.
+  `narrow-seqfuzz-127.weave` (program 127 at e = 4.99, two block tops 0.01 mm apart: valid at
+  e = 5). Others: `ploceus seqfuzz --seed 0x7a1a6e04 --n 300`, programs 105, 106, 117.
 
 **Hypothesis.** A constant-radius blend is sized against the face beside the edge and refused
 when the ball would roll off that face. Production kernels let the blend overflow: the
@@ -224,7 +224,7 @@ stay where the next face also cannot carry the ball, each with a fix that builds
 **Status (todo/fnd-blends): rim case fixed.** Cause: the two per-loop tools touch along the
 rim's mid-line, so their union is non-manifold. `fullband::band_whole` builds one tool for a
 flat face whose two loops are exactly 2s apart with square walls (lines and coaxial arcs):
-full round or ridge chamfer, the face eaten. Tests: `panda-eval` `blend_families::tray_rim_*`,
+full round or ridge chamfer, the face eaten. Tests: `ploceus-eval` `blend_families::tray_rim_*`,
 `cup_rim_*`. Still refused: dividers flush with the rim (dc1616f5), r = wall boxes (sharp
 inner corners, correctly not a band).
 Verified: both end faces of one wall rounded in one fillet (a ring's top and bottom) were
@@ -245,13 +245,13 @@ touches it (or another blend's tool) along an edge or at a point (E0520 "the res
 have zero thickness").
 
 **Reproducers.**
-- `blends-meet-tray-rim.panda` (5 lines): a shelled rounded box with 2 mm walls, `fillet
+- `blends-meet-tray-rim.weave` (5 lines): a shelled rounded box with 2 mm walls, `fillet
   body.top.edges 1`: the inside and outside rounds on the 2 mm rim meet exactly at its middle.
   The true result is a valid full-round rim (the two quarter rounds share their centre), not
   zero thickness.
-- `blends-meet-organizer-cells.panda`, `blends-meet-organizer-point.panda`: rounds whose
+- `blends-meet-organizer-cells.weave`, `blends-meet-organizer-point.weave`: rounds whose
   tools touch a cut cell's wall along an edge, and at a point.
-- `blends-meet-soapdish.panda`: a 1 mm bottom round on a 1 mm wall: the round really reaches
+- `blends-meet-soapdish.weave`: a 1 mm bottom round on a 1 mm wall: the round really reaches
   the inside face (must-refuse).
 
 **Hypothesis.** Blends are solid tools added to or cut from the body, so two blends that meet
@@ -261,10 +261,10 @@ into their neighbours, two blends that consume a face meet G1 along a line and t
 removed (a full round); only a blend that really runs into an opposite face is zero
 thickness.
 
-**Acceptance.** `blends-meet-tray-rim.panda` builds valid with the rim's top face gone and the
+**Acceptance.** `blends-meet-tray-rim.weave` builds valid with the rim's top face gone and the
 volume of the shelled box minus `(1 - pi/4) r^2` (r = 1) times the length of each rim edge,
 inside and outside, with Pappus' correction for the corner arcs (within 1e-4 relative); `x-tray` attempts build; the two seqfuzz
-flush-with-a-side cases build; `blends-meet-soapdish.panda` and the 21 tangent-hole seqfuzz
+flush-with-a-side cases build; `blends-meet-soapdish.weave` and the 21 tangent-hole seqfuzz
 cases still refuse as zero thickness, each with a fix that builds.
 
 ## 5. JUNCTION: blends meeting at a vertex: post-hoc junction check
@@ -281,9 +281,9 @@ face (`tool*`), a result reaching outside the part, or a face eaten whole is fou
 blend refused (E0904 or E0520).
 
 **Reproducers.**
-- `junction-reaches-outside-organizer.panda`: a rounded-box ledge on a rounded-box body,
+- `junction-reaches-outside-organizer.weave`: a rounded-box ledge on a rounded-box body,
   `fillet ledge.top.edges 1`: two edges meet where an outside and an inside round meet.
-- `junction-tool-step-hook.panda`: a root fillet, then the saddle fillet where the arm meets
+- `junction-tool-step-hook.weave`: a root fillet, then the saddle fillet where the arm meets
   the lip: a round's edge stops short and leaves a step.
 - The corpus `h-edit-organizer` (fillets of 1.5 on edges 2 mm apart: zero thickness, correct).
 
@@ -309,9 +309,9 @@ kind.
 invalid-body`, 6 edges with one coedge.
 
 **Reproducers.**
-- `near-tangent-feeder-posts.panda`: d8 posts on the floor of a pocket of radius 42, centred
+- `near-tangent-feeder-posts.weave`: d8 posts on the floor of a pocket of radius 42, centred
   at radius 37.99: each post is 0.01 mm inside the pocket's wall.
-- `near-tangent-seq11-hole.panda`: a d3 hole through a rounded box (r4 corners, top fillet
+- `near-tangent-seq11-hole.weave`: a d3 hole through a rounded box (r4 corners, top fillet
   0.8) whose side is 0.01 mm from the box's side and which crosses the corner cylinder.
 
 **Hypothesis.** Two cylinders nearly internally tangent (gap 0.01 mm, a thousand times the
@@ -334,10 +334,10 @@ seqfuzz seed 0x7a1a6e04 has 0 failures; closed-form volume for the feeder reprod
 for the knob also triangles facing the wrong way.
 
 **Reproducers.**
-- `mesh-open-knob-pointer.panda`: a cylinder, top round 2, a slot cut through the round.
-- `mesh-open-napkin.panda`: a short cylinder lying on its side, a box cut off its bottom,
+- `mesh-open-knob-pointer.weave`: a cylinder, top round 2, a slot cut through the round.
+- `mesh-open-napkin.weave`: a short cylinder lying on its side, a box cut off its bottom,
   `fillet outside 1`.
-- `mesh-open-spline-fairing.panda`: an extruded spline outline intersected with a slanted
+- `mesh-open-spline-fairing.weave`: an extruded spline outline intersected with a slanted
   polygon (what the ray reduced to).
 
 **Hypothesis.** The torus (or spline) face is trimmed by a plane through it; the trimmed
@@ -346,7 +346,7 @@ face's copy of the same edge, so their triangles do not share vertices along it.
 once-per-edge discretisation used by both faces closes it.
 
 **Acceptance.** The three reproducers and the 4 sweep points build valid and export; mesh
-tests on the reproducers' `.brep` dumps (`panda explain` writes them) assert
+tests on the reproducers' `.brep` dumps (`ploceus explain` writes them) assert
 `validate_mesh` is clean.
 
 ## 8. HANDLE-TOUCH: zero thickness where a revolved handle meets a cylinder
@@ -357,9 +357,9 @@ tests on the reproducers' `.brep` dumps (`panda explain` writes them) assert
 
 **Failing stage.** `union/zero-thickness/zero-thickness` on a torus face (E0520).
 
-**Reproducers.** `touch-mug-handle-sweep.panda` (`v16-mug` at bar_d=14 reduced: a revolved
+**Reproducers.** `touch-mug-handle-sweep.weave` (`v16-mug` at bar_d=14 reduced: a revolved
 rounded-rectangle handle whose corner radius is nearly half its height, at the cup's
-radius), `touch-mug-handle-attempt.panda`.
+radius), `touch-mug-handle-attempt.weave`.
 
 **What is known.** The reduced handle's section is a D: its two top corners have radius 7 on
 a 14 mm wide section, so both arcs share one centre and the handle's top is two torus faces
@@ -372,7 +372,7 @@ surfaces' normals there are 92.6 degrees apart (cylinder (0.996, -0.088, 0), tor
 arcs meeting with a zero-length straight between them, so the handle is made of torus faces
 meeting G1 along circles, and the zero-thickness test reads a section that passes near the
 smooth seam (or the section's own closest approach of two branches) as two solids touching
-along an edge. First step: replay the fixture `panda explain` writes and print the section
+along an edge. First step: replay the fixture `ploceus explain` writes and print the section
 branches near the point.
 
 **Acceptance.** For each of the 11 points: valid, or a refusal whose reported gap is a true
@@ -401,7 +401,7 @@ base form builds).
 **Failing stage.** `subtract/build-subfaces/rebuild-face` (boolean.rs): a section loop that
 should split the face is placed outside every boundary of it.
 
-**Reproducer.** `rebuild-face-lamp.panda` (6 lines): a disc, a tube collar on it, `shell
+**Reproducer.** `rebuild-face-lamp.weave` (6 lines): a disc, a tube collar on it, `shell
 body.bottom 4`, a d1 hole through the side at one place. The hole meets the shelled ceiling
 where it meets the collar's inner wall: two section curves almost tangent.
 
@@ -420,7 +420,7 @@ the unholed part minus the hole's closed-form volume (to 1e-6 relative); `fuzz_n
 **Counts.** Attempts: 2 sessions (`h-edit-organizer`). Sweep: `o-doorstop` 1 point.
 
 **Stage.** `fillet/blend-size/cusp` (junction.rs:157). Reproducer:
-`cusp-organizer.panda`: a box added beside a rounded box's corner, fillet every edge: two
+`cusp-organizer.weave`: a box added beside a rounded box's corner, fillet every edge: two
 edges where the faces meet tangent with a gap that closes to nothing.
 
 **Assessment.** Correct refusal (no ball fits into a cusp), but the agent gets no fix line.
@@ -435,7 +435,7 @@ edges where the faces meet tangent with a gap that closes to nothing.
 `n-vibe-headphone`, `kettle`, `diamond_knurl_knob` (6-13.5 s in the sweep), ... (full list in
 the corpus run). `fillet outside` also changes result with machine load (sweep point
 `nb21/n-junk-phone-edit [h=90]` refused "no outside edge could be rounded" on the remote and
-built valid here). **Acceptance:** each under 3 s on this laptop, `panda bench` 0 regressed,
+built valid here). **Acceptance:** each under 3 s on this laptop, `ploceus bench` 0 regressed,
 and `fillet outside` gives the same result whatever the load (budget by work done, not by
 the clock).
 
@@ -444,7 +444,7 @@ the clock).
 6 attempts in 3 sessions (`h-mug`, `e-bracket-slot`, `h-edit-bracket.2`) are "unexplained":
 E0101 "expected `}` to close the coordinates, found `rib`" and "expected a value, found `,`"
 come with no fix line. **Acceptance:** each E0101 message has a fix line (what to write
-there), and `panda cluster corpus/attempts` lists no failed attempt.
+there), and `ploceus cluster corpus/attempts` lists no failed attempt.
 
 ---
 
@@ -461,7 +461,7 @@ junction, seqblend, interrupted, shell), on the second machine:
 - **0x7a1a6e02 and 0x7a1a6e03 plain** (`--relations none`): the relations make a run about six
   times as long (60 min against 9.3), so two seeds give the base-case rates and one gives the relations.
 
-    cargo build --release -p panda-kernel --example fuzz_nightly
+    cargo build --release -p ploceus-kernel --example fuzz_nightly
     target/release/examples/fuzz_nightly --ops 100000 --seed 0x7a1a6e01 --investigate inv.tsv --out records.tsv
     target/release/examples/fuzz_nightly --seed 0x7a1a6e01 --case seqblend:61 [--relations nurbs]   # one case
 
@@ -561,7 +561,7 @@ step and both roots were lost, flipping the parity. `intersect::torus_ray` now s
 factors (w - 2R rho)(w + 2R rho) separately (the lemon only when R < r). Seqblend failed: 7 -> 0
 (seed 0x7b1e0d01), 13 -> 0 (0x7b1e0d02); the known test is now a regression test
 (`metamorphic_known::sequential_fillet_just_under_the_first`), with
-`panda-kernel` `blend_families::` (closed-form ray roots, volumes monotone to the ball corner).
+`ploceus-kernel` `blend_families::` (closed-form ray roots, volumes monotone to the ball corner).
 
 ### F4. JUNCTION-RIGID: corner results that depend on placement
 
@@ -600,7 +600,7 @@ forms agree to 1e-6 relative; no case over 2 s alone.
 
 **Counts.** 540 classification disagreements on seed 0x7a1a6e01 with the relations on, 0 on
 the plain seeds 0x7a1a6e02 and 0x7a1a6e03, so they come from the variants (mostly the NURBS
-form) (`PANDA_CLASSIFY_CHECK`: two
+form) (`PLOCEUS_CLASSIFY_CHECK`: two
 clearly decided members of one patch of sub-faces, joined across edges that do not touch the
 other body, disagree: a face split lost a section upstream). Not a failure by itself (the
 flood fill settles the patch), but each is a section the split missed.
@@ -632,13 +632,13 @@ noise, not families.
 
 ## Tool gaps found while triaging
 
-- `panda seqfuzz` reduces a failing program with the first code of its build, not the
+- `ploceus seqfuzz` reduces a failing program with the first code of its build, not the
   failure's: seq 11's failure (an invalid body) was reduced to an unrelated E0519.
-- `panda reduce --keep invalid` keeps any broken mesh, so it wanders from "faces pass through
+- `ploceus reduce --keep invalid` keeps any broken mesh, so it wanders from "faces pass through
   each other" to "not closed" (ray) or to another face's fold (kettle); a `--keep` regular
   expression cannot see the mesh message (the reduce reads the digest and first refusal), so
   `--keep 'pass through each other'` reports "came to valid".
-- `panda corpus --discover` walks all of `corpus/`, so it would add `corpus/attempts/` (the
+- `ploceus corpus --discover` walks all of `corpus/`, so it would add `corpus/attempts/` (the
   README's place for captured attempts) as corpus designs.
 - No captured attempts existed (`corpus/attempts/` was empty in every eval run kept); the
   reconstruction from traces is described above (script kept with this report as
@@ -654,9 +654,9 @@ noise, not families.
 ## Reproducing this triage
 
 ```sh
-cargo build --release -p panda-cli -p panda-kernel --example fuzz_nightly
-scripts/remote start --fetch target/tri/a -- sh -c 'cargo build --release -p panda-cli && target/release/panda corpus; target/release/panda sweep-all; target/release/panda seqfuzz --seed 0x7a1a6e04 --n 300 --reduce 30 --out target/tri/a/seq'
-python3 -I docs/failure-families/attempts_from_traces.py agent-eval/runs target/tri/attempts   # then panda cluster on it
-target/release/panda cluster corpus/attempts
-for f in docs/failure-families/*.panda; do target/release/panda classify $f; done
+cargo build --release -p ploceus-cli -p ploceus-kernel --example fuzz_nightly
+scripts/remote start --fetch target/tri/a -- sh -c 'cargo build --release -p ploceus-cli && target/release/ploceus corpus; target/release/ploceus sweep-all; target/release/ploceus seqfuzz --seed 0x7a1a6e04 --n 300 --reduce 30 --out target/tri/a/seq'
+python3 -I docs/failure-families/attempts_from_traces.py agent-eval/runs target/tri/attempts   # then ploceus cluster on it
+target/release/ploceus cluster corpus/attempts
+for f in docs/failure-families/*.weave; do target/release/ploceus classify $f; done
 ```

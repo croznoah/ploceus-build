@@ -1,5 +1,5 @@
 //! The designs open in the app and what the panels read of them. Every design is
-//! a `.panda` file (`ModelKind::File`, built by the kernel in `real.rs`); a design
+//! a `.weave` file (`ModelKind::File`, built by the kernel in `real.rs`); a design
 //! with no build yet is `Empty`.
 
 use egui::Color32;
@@ -7,7 +7,7 @@ use egui::Color32;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ModelKind {
     Empty,
-    /// A real `.panda` file: project `id`, build generation `rev` (see `real.rs`).
+    /// A real `.weave` file: project `id`, build generation `rev` (see `real.rs`).
     File { id: u32, rev: u32 },
 }
 
@@ -16,7 +16,7 @@ pub struct Project {
     pub id: u32,
     pub title: String,
     pub theme: Color32,
-    /// Panda is changing the design (params lock their fields). Nothing sets it yet.
+    /// Ploceus is changing the design (params lock their fields). Nothing sets it yet.
     pub working: bool,
     pub model: ModelKind,
     /// Build volume w × d × h in mm.
@@ -24,7 +24,7 @@ pub struct Project {
     /// Show the print bed (and its build volume) in the 3D view. Off by default:
     /// turned on in Properties › Canvas.
     pub bed: bool,
-    /// The `.panda` file this design is opened from (real kernel data).
+    /// The `.weave` file this design is opened from (real kernel data).
     pub file: Option<std::path::PathBuf>,
 }
 

@@ -14,11 +14,11 @@
   "tools": {
    "Read": 1,
    "Edit": 4,
-   "mcp__panda__build": 4,
+   "mcp__ploceus__build": 4,
    "Skill": 1
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 4,
   "build_errors": [
@@ -177,7 +177,7 @@
   "tools": {
    "Read": 2,
    "Edit": 6,
-   "mcp__panda__build": 4
+   "mcp__ploceus__build": 4
   },
   "skills": [],
   "builds": 4,
@@ -430,12 +430,12 @@
    "Read": 2,
    "Skill": 2,
    "Edit": 4,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Bash": 1
   },
   "skills": [
-   "panda-shapes",
-   "panda-outlines"
+   "ploceus-shapes",
+   "ploceus-outlines"
   ],
   "builds": 3,
   "build_errors": [
@@ -447,9 +447,9 @@
   "probes": 0,
   "looks": 3,
   "denied": [
-   "Bash:{\"command\": \"cat >> /tmp/claude-1000/s/384855108858/scratchpad/ev/ed5/e-bracket-slot/e-bracket-slot/design.panda <<'EOF'"
+   "Bash:{\"command\": \"cat >> /tmp/claude-1000/s/384855108858/scratchpad/ev/ed5/e-bracket-slot/e-bracket-slot/design.weave <<'EOF'"
   ],
-  "reply": "`design.panda` now holds both versions, and the build has 0 errors and 0 warnings. The overlap check on the pair found no overlap.\n\n- **`bracket` (right-hand):** the original, unchanged. The upright is at y 12 to 15 and its gussets are on the -y side.\n- **`bracket_lh` (left-hand):** the upright is at y -15 to -12, so it is a mirror image across y. The slot is the same size and height, the base holes are at y = +1.5, and the gussets are on the +y side. It has the same volume as the right-hand bracket (9,204.9 mm\u00b3).\n\nI placed `bracket_lh` 60 mm along +x (centred at x = 60) so the two don't overlap in the shared assembly view. The views show the two uprights on opposite sides.\n\nI wrote the left-hand part out in full rather than as a mirror, because mirror isn't built yet in Panda. If you change a dimension on one bracket, change it on the other too.",
+  "reply": "`design.weave` now holds both versions, and the build has 0 errors and 0 warnings. The overlap check on the pair found no overlap.\n\n- **`bracket` (right-hand):** the original, unchanged. The upright is at y 12 to 15 and its gussets are on the -y side.\n- **`bracket_lh` (left-hand):** the upright is at y -15 to -12, so it is a mirror image across y. The slot is the same size and height, the base holes are at y = +1.5, and the gussets are on the +y side. It has the same volume as the right-hand bracket (9,204.9 mm\u00b3).\n\nI placed `bracket_lh` 60 mm along +x (centred at x = 60) so the two don't overlap in the shared assembly view. The views show the two uprights on opposite sides.\n\nI wrote the left-hand part out in full rather than as a mirror, because mirror isn't built yet in Ploceus. If you change a dimension on one bracket, change it on the other too.",
   "grade": {
    "file": true,
    "notes": [],
@@ -618,11 +618,11 @@
   "tools": {
    "Read": 1,
    "Edit": 4,
-   "mcp__panda__build": 3,
+   "mcp__ploceus__build": 3,
    "Skill": 1
   },
   "skills": [
-   "panda-placement"
+   "ploceus-placement"
   ],
   "builds": 3,
   "build_errors": [
@@ -782,10 +782,10 @@
    "Read": 1,
    "Skill": 1,
    "Edit": 1,
-   "mcp__panda__build": 1
+   "mcp__ploceus__build": 1
   },
   "skills": [
-   "panda-edges"
+   "ploceus-edges"
   ],
   "builds": 1,
   "build_errors": [
@@ -795,7 +795,7 @@
   "probes": 0,
   "looks": 1,
   "denied": [],
-  "reply": "I added a 6 mm fillet where the column meets the base, as the `root` line in `design.panda`. It's a concave round that widens the column's foot from 20 mm across to about 32 mm. That spreads the bending load over a much larger area, so there's no sharp corner to snap at.\n\nThe height is the same as before. The part is still 52 mm tall including the feet (49 mm without them). The fillet adds about 550 mm\u00b3 of material, and the 40 mm base still leaves a flat margin around it. The section view shows the round blending smoothly into both the column and the base.\n\nI haven't tested strength. If it was a 3D print that broke, printing it standing up puts the layer lines across that joint, which is the weak direction. Lay the part flat or use a stronger material if it still fails. You can also raise the fillet radius to 8 mm for more margin. The base can't take much more than that.",
+  "reply": "I added a 6 mm fillet where the column meets the base, as the `root` line in `design.weave`. It's a concave round that widens the column's foot from 20 mm across to about 32 mm. That spreads the bending load over a much larger area, so there's no sharp corner to snap at.\n\nThe height is the same as before. The part is still 52 mm tall including the feet (49 mm without them). The fillet adds about 550 mm\u00b3 of material, and the 40 mm base still leaves a flat margin around it. The section view shows the round blending smoothly into both the column and the base.\n\nI haven't tested strength. If it was a 3D print that broke, printing it standing up puts the layer lines across that joint, which is the weak direction. Lay the part flat or use a stronger material if it still fails. You can also raise the fillet radius to 8 mm for more margin. The base can't take much more than that.",
   "grade": {
    "file": true,
    "notes": [],
@@ -884,10 +884,10 @@
    "Read": 1,
    "Skill": 1,
    "Write": 2,
-   "mcp__panda__build": 2
+   "mcp__ploceus__build": 2
   },
   "skills": [
-   "panda-shapes"
+   "ploceus-shapes"
   ],
   "builds": 2,
   "build_errors": [
@@ -1016,12 +1016,12 @@
    "Read": 1,
    "Skill": 2,
    "Write": 1,
-   "mcp__panda__build": 2,
+   "mcp__ploceus__build": 2,
    "Edit": 2
   },
   "skills": [
-   "panda-components",
-   "panda-shapes"
+   "ploceus-components",
+   "ploceus-shapes"
   ],
   "builds": 2,
   "build_errors": [
@@ -1241,11 +1241,11 @@
   "tools": {
    "Read": 1,
    "Edit": 8,
-   "mcp__panda__build": 5,
+   "mcp__ploceus__build": 5,
    "Skill": 1
   },
   "skills": [
-   "panda-placement"
+   "ploceus-placement"
   ],
   "builds": 5,
   "build_errors": [

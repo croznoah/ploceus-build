@@ -14,17 +14,17 @@ repository, checked out in one shared work tree there, and CMD runs in that tree
 time (the remote has room for one build cache); others queue. The remote's incremental build cache
 is kept warm between jobs, so a job after a small change rebuilds in seconds.
 
-Do NOT use it for `panda bench` or anything whose limits were recorded on this machine: the bench
+Do NOT use it for `ploceus bench` or anything whose limits were recorded on this machine: the bench
 budgets and the wall-clock test limits belong to this laptop. Use it for scripts/check full,
-cargo test, panda corpus, panda sweep-all, fuzz_nightly and other long runs.
+cargo test, ploceus corpus, ploceus sweep-all, fuzz_nightly and other long runs.
 
 --fetch PATH copies a file or directory from the remote work tree back to the same path here when
-the job ends (e.g. --fetch corpus/last-run.tsv). The host is $PANDA_REMOTE (default panda-mac).
+the job ends (e.g. --fetch corpus/last-run.tsv). The host is $PLOCEUS_REMOTE (default ploceus-mac).
 """
 import os, subprocess, sys, time, shlex, uuid
 
-HOST = os.environ.get("PANDA_REMOTE", "panda-mac")
-BASE = "panda-remote"  # under the remote home
+HOST = os.environ.get("PLOCEUS_REMOTE", "ploceus-mac")
+BASE = "ploceus-remote"  # under the remote home
 ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip() or "."
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", HOST]
 
@@ -140,7 +140,7 @@ def start(o):
     if not o["cmd"]:
         die("give the command after --, e.g. scripts/remote run -- scripts/check full")
     if "bench" in o["cmd"][:3]:
-        die("the bench budgets belong to this machine: run `panda bench` / `scripts/check bench` here")
+        die("the bench budgets belong to this machine: run `ploceus bench` / `scripts/check bench` here")
     setup()
     sha = snapshot(o["rev"])
     jid = time.strftime("%m%d-%H%M%S-") + uuid.uuid4().hex[:4]

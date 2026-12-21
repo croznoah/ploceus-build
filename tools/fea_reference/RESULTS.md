@@ -1,15 +1,15 @@
-# Panda FEA against an independent reference solver
+# Ploceus FEA against an independent reference solver
 
-This compares panda-sim's linear static FEA with a separate reference solver on five parts.
-The test is `crates/panda-sim/tests/fea_reference.rs`, which runs in the workspace suite.
+This compares ploceus-sim's linear static FEA with a separate reference solver on five parts.
+The test is `crates/ploceus-sim/tests/fea_reference.rs`, which runs in the workspace suite.
 The reference data comes from `tools/fea_reference/reference.py --fine`, which writes the
-`.surf` files under `crates/panda-sim/tests/reference/fea/`.
+`.surf` files under `crates/ploceus-sim/tests/reference/fea/`.
 
 ## The reference solver
 
 This machine has no reference FEA package installed. CalculiX, Elmer, FreeFEM, scikit-fem,
 sfepy and FEniCS are all absent, and scipy is missing too. So the reference is a solver written
-from scratch in Python with numpy only. It shares no code with panda-sim:
+from scratch in Python with numpy only. It shares no code with ploceus-sim:
 
 - **Mesh:** structured hexahedral grids mapped to each part's shape: a box, an L, an O-grid
   round the hole, a cylindrical tube and a C-shaped hook. Each hex is split into six Kuhn
@@ -33,9 +33,9 @@ Two closed forms check the reference itself:
 | thick tube, outer radial displacement (Lamé) | 0.0126489 mm | 0.012681 mm | -0.25% |
 | thick tube, bore von Mises (Lamé) | 3.6756 MPa | 3.6865 MPa | -0.29% |
 
-## Panda's side
+## Ploceus's side
 
-Panda reads each `.surf` file: the reference mesh's exact boundary surface, with every
+Ploceus reads each `.surf` file: the reference mesh's exact boundary surface, with every
 triangle tagged as free, fixed, loaded or under pressure. It meshes that surface again with its
 own tetrahedral mesher and solves with its own FEA. The settings are 12000 initial tets, up to
 3 adaptive refinements and a 60 s budget. It then reads the same probes.
@@ -47,7 +47,7 @@ between mesh levels.
 
 All five parts use E = 2300 MPa and ν = 0.35. Lengths are in mm, stresses in MPa.
 
-| part | load | probe | panda | reference | error | tolerance |
+| part | load | probe | ploceus | reference | error | tolerance |
 |---|---|---|---|---|---|---|
 | bracket 60x12x6 cantilever | 20 N at the tip | tip uz | -2.869938 | -2.868380 | -0.05% | 3.2% |
 | | | mid-span top von Mises | 8.334745 | 8.340950 | -0.07% | 6.2% |
@@ -71,7 +71,7 @@ All five parts use E = 2300 MPa and ν = 0.35. Lengths are in mm, stresses in MP
 The largest error is at the stress concentration at the hole's edge, -1.8%. Even there, the
 reference itself still moved 1.9% between its two mesh levels.
 
-Panda's solve times in the release build, one test at a time:
+Ploceus's solve times in the release build, one test at a time:
 
 | part | time |
 |---|---|
@@ -88,7 +88,7 @@ checks.
 
 ```
 python3 tools/fea_reference/reference.py --fine
-cargo test --release -p panda-sim fea_reference:: -- --nocapture
+cargo test --release -p ploceus-sim fea_reference:: -- --nocapture
 ```
 
 `--fine` uses mesh levels 2 and 3 and takes about 24 minutes. Leaving it out uses levels 1

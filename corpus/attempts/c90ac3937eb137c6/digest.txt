@@ -3,15 +3,15 @@ partial: what failed, and what was built from it, is missing below, so the sizes
 
 problems
 error[E0101] expected `}` to close the coordinates, found `gusset_l`
-  --> design.panda:4:57
+  --> design.weave:4:57
    |  wall = add box(50, 3, h: 27) on base.top at {y: 13.5  gusset_l = add polygon([13, 3], [0, 3], [13, 24], h: 3) at {x: -25, y: 0, z: 0} along +x
    |                                                        ^^^^^^^^
 error[E0102] unexpected `bh` after this item
-  --> design.panda:7:3
+  --> design.weave:7:3
    |  bh   = cut hole(M4 clearance) on base.top at [{x: -10, y: -1.5}, {x: 10, y: -1.5}] through
    |  ^^
    = fix: put each feature or item on its own line, and continuation lines indented deeper
 error[E0101] expected an item (design, param, let, part, assembly, check, require, hardware), found `}`
-  --> design.panda:9:1
+  --> design.weave:9:1
    |  }
    |  ^

@@ -21,7 +21,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0514] box.rim: `walls` has no face `top`
-  --> design.panda:13:19
+  --> design.weave:13:19
    |  rim   = chamfer edges(walls.top, [body, vert]) 0.5
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: its faces are: side(-y), side(+x), side(+y), side(-x), floor, face

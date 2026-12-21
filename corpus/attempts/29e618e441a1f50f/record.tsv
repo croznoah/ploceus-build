@@ -1,2 +1,2 @@
-# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
-attempt	29e618e441a1f50f	refused	cut	E0535 blend	-	E0535	1	E0535 pulley.grub: `angle` places features around a round face; this face is flat; fix: give x, y or z on a flat face; for points around a circle use circle(n, d: …)	panda explain corpus/attempts/29e618e441a1f50f/design.panda
+# ploceus failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	29e618e441a1f50f	refused	cut	E0535 blend	-	E0535	1	E0535 pulley.grub: `angle` places features around a round face; this face is flat; fix: give x, y or z on a flat face; for points around a circle use circle(n, d: …)	ploceus explain corpus/attempts/29e618e441a1f50f/design.weave

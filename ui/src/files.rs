@@ -1,5 +1,5 @@
 //! Helpers the Code tab (the design's real folder and its files) shares: file icons, size
-//! labels and Panda's syntax colours, plus the CSS-like motion used by several tabs.
+//! labels and Ploceus's syntax colours, plus the CSS-like motion used by several tabs.
 //!
 //! The old Files tab (a dummy project with a dummy datasheet, PDF and images) was deleted:
 //! the Code tab lists the design's real folder and opens its files.
@@ -24,7 +24,7 @@ pub(crate) fn entry_icon(path: &str, dir: bool) -> Icon {
         icons::FILE_SPREADSHEET
     } else if any(&[
         "py", "pyi", "js", "mjs", "cjs", "ts", "tsx", "jsx", "sh", "bash", "c", "h", "cpp", "cc", "hpp", "ino", "rs", "scad", "gcode", "gco", "nc", "html",
-        "htm", "css", "xml", "yml", "yaml", "toml", "ini", "cfg", "sql", "panda",
+        "htm", "css", "xml", "yml", "yaml", "toml", "ini", "cfg", "sql", "weave",
     ]) {
         icons::FILE_CODE
     } else if any(&["stl", "step", "stp", "3mf", "obj", "ply", "glb", "gltf", "iges", "igs", "brep", "brp", "fcstd", "off", "dxf"]) {
@@ -82,13 +82,13 @@ fn line_job(spans: &[(Tok, String)], font: &FontId, base: Color32, colors: &Synt
     job
 }
 
-/// Panda source as one layout job, coloured for the Code
+/// Ploceus source as one layout job, coloured for the Code
 /// tab's editor. Plain if the colouring would not give back the text.
-pub fn panda_job(text: &str, font: &FontId, t: &Theme) -> LayoutJob {
+pub fn ploceus_job(text: &str, font: &FontId, t: &Theme) -> LayoutJob {
     let colors = syntax(t);
     let mut job = LayoutJob::default();
     let plain = TextFormat { font_id: font.clone(), color: t.text, ..Default::default() };
-    for (i, line) in hl_panda(text).iter().enumerate() {
+    for (i, line) in hl_ploceus(text).iter().enumerate() {
         if i > 0 {
             job.append("\n", 0.0, plain.clone());
         }
@@ -241,13 +241,13 @@ fn word_end(c: &[char], mut j: usize) -> usize {
 }
 
 
-const PANDA_KEYWORDS: &[&str] = &[
+const PLOCEUS_KEYWORDS: &[&str] = &[
     "design", "param", "let", "part", "material", "check", "require", "in", "on", "at", "through", "cut", "add", "fn", "if", "else", "for", "use", "include", "as", "export",
     "along", "depth", "true", "false",
 ];
 
-/// Panda source, coloured the way the highlight.js grammars colour their closest relatives.
-fn hl_panda(text: &str) -> Vec<Line> {
+/// Ploceus source, coloured the way the highlight.js grammars colour their closest relatives.
+fn hl_ploceus(text: &str) -> Vec<Line> {
     text.split('\n')
         .map(|line| {
             let c: Vec<char> = line.chars().collect();
@@ -283,7 +283,7 @@ fn hl_panda(text: &str) -> Vec<Line> {
                     let tok = if name_next {
                         name_next = false;
                         Tok::Type
-                    } else if PANDA_KEYWORDS.contains(&w.as_str()) && c.get(k) != Some(&':') {
+                    } else if PLOCEUS_KEYWORDS.contains(&w.as_str()) && c.get(k) != Some(&':') {
                         name_next = matches!(w.as_str(), "design" | "part");
                         Tok::Kw
                     } else if c.get(k) == Some(&'(') {
@@ -312,7 +312,7 @@ fn hl_panda(text: &str) -> Vec<Line> {
 /// tabs: exact cubic-bezier timing, retargeting from the current value, and
 /// Chromium's reversing shortening when a transition is undone half way.
 ///
-/// `PANDA_ANIM_FREEZE=<seconds>` pins every running animation here at that many
+/// `PLOCEUS_ANIM_FREEZE=<seconds>` pins every running animation here at that many
 /// seconds after its start (for checking frames mid-animation in screenshots).
 pub(crate) mod motion {
     use egui::{Color32, Context, Id};
@@ -366,7 +366,7 @@ pub(crate) mod motion {
 
     pub fn freeze() -> Option<f64> {
         static F: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
-        *F.get_or_init(|| std::env::var("PANDA_ANIM_FREEZE").ok().and_then(|v| v.parse().ok()))
+        *F.get_or_init(|| std::env::var("PLOCEUS_ANIM_FREEZE").ok().and_then(|v| v.parse().ok()))
     }
 
     fn elapsed(ctx: &Context, start: f64) -> f64 {

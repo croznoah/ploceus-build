@@ -20,7 +20,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0205] feature `studs` has the same name as a parameter
-  --> design.panda:15:3
+  --> design.weave:15:3
    |  studs  = add cylinder(d: 4.8, h: 1.7) on body.top at studs
    |  ^^^^^
    = fix: rename the feature

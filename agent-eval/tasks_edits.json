@@ -1,7 +1,7 @@
 [
   {
     "id": "e-shelf",
-    "start": "refs/shelf.panda",
+    "start": "refs/shelf.weave",
     "judge": true,
     "steps": [
       "Make the shelf twice as deep.",
@@ -40,7 +40,7 @@
   },
   {
     "id": "e-ports",
-    "start": "refs/enclosure.panda",
+    "start": "refs/enclosure.weave",
     "judge": true,
     "steps": [
       "Move the USB opening to the opposite end of the box.",
@@ -84,7 +84,7 @@
   },
   {
     "id": "e-bracket-slot",
-    "start": "refs/bracket.panda",
+    "start": "refs/bracket.weave",
     "judge": true,
     "steps": [
       "Replace the two holes in the upright with a single vertical slot so the height can be adjusted.",
@@ -122,7 +122,7 @@
   },
   {
     "id": "e-plate-grid",
-    "start": "refs/plate.panda",
+    "start": "refs/plate.weave",
     "judge": true,
     "steps": [
       "Make the plate 100 x 80 and keep the corner holes 5 mm in from the corners.",
@@ -170,7 +170,7 @@
   },
   {
     "id": "e-tower-strong",
-    "start": "refs/tower.panda",
+    "start": "refs/tower.weave",
     "judge": true,
     "steps": [
       "It snapped where the column meets the base. Make it stronger there without making it any taller."
@@ -208,7 +208,7 @@
   },
   {
     "id": "e-rail",
-    "start": "refs/rail.panda",
+    "start": "refs/rail.weave",
     "judge": true,
     "steps": [
       "Take off the lip and the nut pockets; countersink the holes from the top instead.",
@@ -253,7 +253,7 @@
   },
   {
     "id": "e-standoffs",
-    "start": "refs/standoff.panda",
+    "start": "refs/standoff.weave",
     "judge": true,
     "steps": [
       "I need this in three heights: 10, 15 and 25 mm, as separate parts in this file.",
@@ -282,7 +282,7 @@
   },
   {
     "id": "e-sensor-rework",
-    "start": "refs/edit.panda",
+    "start": "refs/edit.weave",
     "judge": true,
     "steps": [
       "The new board is 60 x 40 and its cable comes out of a long side, not the ends. Update the box.",

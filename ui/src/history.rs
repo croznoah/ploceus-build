@@ -62,7 +62,7 @@ pub struct HistoryState {
 
     // ---- git
     /// The folder read, the generation and when (the log is read again on a new
-    /// generation, and every few seconds for commits made outside Panda).
+    /// generation, and every few seconds for commits made outside Ploceus).
     folder: Option<PathBuf>,
     read_at: (u64, f64),
     repo: Option<Repo>,
@@ -133,7 +133,7 @@ fn folder_of(app: &App) -> Option<PathBuf> {
 }
 
 /// Read the log (and what changed) when the design or the generation changes,
-/// and every few seconds (for commits made outside Panda).
+/// and every few seconds (for commits made outside Ploceus).
 fn refresh(st: &mut HistoryState, folder: Option<&Path>, now: f64) {
     let g = generation();
     let moved = st.folder.as_deref() != folder;
@@ -202,7 +202,7 @@ fn pump_builds(st: &mut HistoryState, entry: &Path, ctx: &egui::Context) {
     let c = ctx.clone();
     let commit = id.clone();
     std::thread::Builder::new()
-        .name("panda-version".into())
+        .name("ploceus-version".into())
         .spawn(move || {
             let dir = versions_dir(&folder).join(&commit[..commit.len().min(12)]);
             let res = (|| {
@@ -234,7 +234,7 @@ fn versions_dir(folder: &Path) -> PathBuf {
     }
     .unwrap_or_else(std::env::temp_dir);
     let key = folder.to_string_lossy().bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
-    base.join("panda-build").join("versions").join(format!("{key:016x}"))
+    base.join("ploceus-build").join("versions").join(format!("{key:016x}"))
 }
 
 fn ready(st: &HistoryState, id: &str) -> Option<ModelKind> {
@@ -1032,13 +1032,13 @@ fn empty(app: &mut App, ui: &mut Ui, rect: Rect, t: &Theme, why: Empty) {
     let top = rect.top() + 6.0 + 50.0;
     icons::paint(&p, icons::icon(icons::HISTORY).stroke(1.5), pos2(rect.center().x, top + 13.0), 26.0, t.muted);
     let text = match &why {
-        Empty::NoFolder => "This design has no folder yet. Once Panda saves it, every time Panda finishes working the design is saved here as a version.".to_string(),
+        Empty::NoFolder => "This design has no folder yet. Once Ploceus saves it, every time Ploceus finishes working the design is saved here as a version.".to_string(),
         Empty::Off => format!(
-            "Panda keeps a design's versions with git, in its folder. Turn it on to start a repository in {}; then every time Panda finishes working, the design is saved here.",
+            "Ploceus keeps a design's versions with git, in its folder. Turn it on to start a repository in {}; then every time Ploceus finishes working, the design is saved here.",
             folder.as_ref().map(|f| f.display().to_string()).unwrap_or_default()
         ),
-        Empty::Inside(top) => format!("This design's folder is part of the git repository at {}. Panda keeps history only for designs in a folder of their own, so it leaves that repository alone.", top.display()),
-        Empty::NoVersions => "No versions yet. Each time Panda finishes working, the design is saved here. You can save your own changes too.".to_string(),
+        Empty::Inside(top) => format!("This design's folder is part of the git repository at {}. Ploceus keeps history only for designs in a folder of their own, so it leaves that repository alone.", top.display()),
+        Empty::NoVersions => "No versions yet. Each time Ploceus finishes working, the design is saved here. You can save your own changes too.".to_string(),
     };
     let mut job = egui::text::LayoutJob::default();
     job.append(&text, 0.0, egui::TextFormat { font_id: sans(13.0, 500), color: t.muted, line_height: Some(13.0 * 1.55), ..Default::default() });
@@ -1091,9 +1091,9 @@ fn shimmer(ui: &Ui, p: &egui::Painter, r: Rect, t: &Theme, now: f64) {
 
 /// CSS timing: cubic-bezier curves, transitions (retargeting from the current
 /// value, with the CSS reversing-shortening rule) and keyframe progress.
-/// `PANDA_ANIM_FREEZE=<secs>` stops every animation that many seconds in, for
-/// screenshots mid-animation; `PANDA_ANIM_ENTER=1` replays the mount animations
-/// and `PANDA_ANIM_POKE=1` hovers/toggles things a few frames in.
+/// `PLOCEUS_ANIM_FREEZE=<secs>` stops every animation that many seconds in, for
+/// screenshots mid-animation; `PLOCEUS_ANIM_ENTER=1` replays the mount animations
+/// and `PLOCEUS_ANIM_POKE=1` hovers/toggles things a few frames in.
 pub(crate) mod motion {
     use egui::{Color32, Id, Ui};
     use std::sync::OnceLock;
@@ -1150,7 +1150,7 @@ pub(crate) mod motion {
     }
     fn freeze() -> Option<f32> {
         static F: OnceLock<Option<f32>> = OnceLock::new();
-        *F.get_or_init(|| env_f("PANDA_ANIM_FREEZE"))
+        *F.get_or_init(|| env_f("PLOCEUS_ANIM_FREEZE"))
     }
     /// The time the first debug trigger fired; only animations started since freeze.
     static EPOCH: std::sync::Mutex<Option<f64>> = std::sync::Mutex::new(None);
@@ -1168,7 +1168,7 @@ pub(crate) mod motion {
             _ => a,
         }
     }
-    /// Whether a debug freeze (`PANDA_ANIM_FREEZE`) holds this animation still.
+    /// Whether a debug freeze (`PLOCEUS_ANIM_FREEZE`) holds this animation still.
     /// (Comparing `age` with the f64 elapsed time instead misfired about half
     /// the time from f32 rounding, so animations stopped asking for frames and
     /// stalled mid-way until the next input.)
@@ -1181,19 +1181,19 @@ pub(crate) mod motion {
     fn flag(name: &str) -> bool {
         std::env::var(name).is_ok()
     }
-    /// Debug (`PANDA_ANIM_ENTER`): replay the mount animations on frame 3.
+    /// Debug (`PLOCEUS_ANIM_ENTER`): replay the mount animations on frame 3.
     pub fn debug_enter(ui: &Ui) -> bool {
         static E: OnceLock<bool> = OnceLock::new();
-        let on = *E.get_or_init(|| flag("PANDA_ANIM_ENTER")) && ui.ctx().cumulative_pass_nr() == 3;
+        let on = *E.get_or_init(|| flag("PLOCEUS_ANIM_ENTER")) && ui.ctx().cumulative_pass_nr() == 3;
         if on {
             mark(ui.input(|i| i.time));
         }
         on
     }
-    /// Debug (`PANDA_ANIM_POKE`): from frame 10 on, hover/toggle things.
+    /// Debug (`PLOCEUS_ANIM_POKE`): from frame 10 on, hover/toggle things.
     pub fn poke(ui: &Ui) -> bool {
         static P: OnceLock<bool> = OnceLock::new();
-        let on = *P.get_or_init(|| flag("PANDA_ANIM_POKE")) && ui.ctx().cumulative_pass_nr() >= 10;
+        let on = *P.get_or_init(|| flag("PLOCEUS_ANIM_POKE")) && ui.ctx().cumulative_pass_nr() >= 10;
         if on {
             mark(ui.input(|i| i.time));
         }

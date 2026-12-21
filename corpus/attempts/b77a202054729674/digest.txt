@@ -21,18 +21,18 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] organizer.soft2: the result would have zero thickness at a single point near (76.500, -49.500, 40.000)
-  --> design.panda:24:3
+  --> design.weave:24:3
    |  soft2 = fillet [edges(ledge.top, [ledge.side(+z), ledge.side(-z), ledge.side(+x), ledge.side(-x)]), edges(ledge.side(+z), [ledge.side(+x), ledge.side(-x)]), edges(ledge.side(-z), [ledge.side(+x), ledge.side(-x)])] 1.5
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `soft2 = fillet [edges(ledge.top, [ledge.side(+z), ledge.side(-z), ledge.side(+x), ledge.side(-x)]), edges(ledge.side(+z), [ledge.side(+x), ledge.side(-x)]), edges(ledge.side(-z), [ledge.side(+x), ledge.side(-x)])] 1.15` (tried: it builds): the largest of 1.15, 0.75, 0.45 that does. Or: there, `ledge` and `soft` are less than 3 mm apart (twice the fillet), so the fillet has no room: use a fillet under half that gap, leave out the edges along `soft` (`edges(face, feature)` picks edges between two features), or fillet before `soft` is made
    = kernel: union in fillet, zero-thickness (zero-thickness); the solids touch at a single point; at (76.5, -49.5, 40)
 warning[W0546] organizer.phone: `organizer.phone` (86 x 18.5 x 25.7 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:20:3
+  --> design.weave:20:3
    |  phone = cut slot(86, 12, depth: 25) on ledge.side(+z) at {y: -34} tilt 15 toward -y
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.phone) >= 86` (tried: it builds), `check depth(organizer.phone) >= 18.4` (tried: it builds), `check volume(organizer.phone) >= 25 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
 warning[W0546] organizer.mid: `organizer.mid` (72 x 36 x 86 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
-  --> design.panda:21:3
+  --> design.weave:21:3
    |  mid  = cut slot(mid_w, bore, depth: height - floor_t) on body.top
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: check what it must take: `check width(organizer.mid) >= 72` (tried: it builds), `check depth(organizer.mid) >= 36` (tried: it builds), `check volume(organizer.mid) >= 198.9 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

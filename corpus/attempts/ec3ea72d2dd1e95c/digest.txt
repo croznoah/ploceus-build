@@ -32,17 +32,17 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0519] box_case.eth: no wall behind this point: going into the face at (45.5, -17.75, 14.9) meets no material, so the point is off the face
-  --> design.panda:22:87
+  --> design.weave:22:87
    |  eth  = cut box(16, 14, 6) on body.side(+x) at {y: 10.25 - 28, z: pcb_z + 1.4 + 6.5} through wall
    |                                                                                      ^^^^^^^
    = fix: move the point onto the face (the part spans x -45.5..45.5, y -31..31, z 0..14); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
 error[E0519] box_case.usb3: no wall behind this point: going into the face at (45.5, 1, 16.4) meets no material, so the point is off the face
-  --> design.panda:23:82
+  --> design.weave:23:82
    |  usb3 = cut box(15, 17, 6) on body.side(+x) at {y: 29 - 28, z: pcb_z + 1.4 + 8} through wall
    |                                                                                 ^^^^^^^
    = fix: move the point onto the face (the part spans x -45.5..45.5, y -31..31, z 0..14); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
 error[E0519] box_case.usb2: no wall behind this point: going into the face at (45.5, 19, 16.4) meets no material, so the point is off the face
-  --> design.panda:24:82
+  --> design.weave:24:82
    |  usb2 = cut box(15, 17, 6) on body.side(+x) at {y: 47 - 28, z: pcb_z + 1.4 + 8} through wall
    |                                                                                 ^^^^^^^
    = fix: move the point onto the face (the part spans x -45.5..45.5, y -31..31, z 0..14); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it

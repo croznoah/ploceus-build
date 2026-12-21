@@ -1,0 +1,442 @@
+//! Faces as polygons in their (u, v) space, for inside tests and interior points.
+//! Pcurves are sampled finely; this is only used to *locate* points, never to build geometry.
+
+use crate::topo::{Body, FaceId};
+use ploceus_geom::{PCurve, Surface, Vec2, Vec3, v2};
+use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
+use std::collections::HashMap;
+use std::f64::consts::TAU;
+use std::hash::{BuildHasher, Hasher, RandomState};
+use std::sync::{LazyLock, Mutex};
+
+/// A loop of oriented pcurve pieces: (pcurve, t_from, t_to).
+pub type UvLoop = Vec<(PCurve, f64, f64)>;
+
+pub fn sample_loop(l: &UvLoop) -> Vec<Vec2> {
+    sample_loop_fine(l, 1)
+}
+
+/// `sample_loop` with `fine` times as many points along each curve.
+fn sample_loop_fine(l: &UvLoop, fine: usize) -> Vec<Vec2> {
+    let mut out = Vec::new();
+    for (pc, a, b) in l {
+        let (pc, a, b) = (pc, *a, *b);
+        let n = match pc {
+            PCurve::Line { .. } => 1,
+            PCurve::Circle { .. } => ((b - a).abs() / (TAU / 48.0)).ceil().max(2.0) as usize * fine,
+            PCurve::OnSurface { .. } => ((b - a).abs() / (TAU / 96.0)).ceil().max(8.0) as usize * fine,
+        };
+        // In order along the curve: each projection onto a spline face starts from the last.
+        let mut last: Option<Vec2> = None;
+        for k in 0..n {
+            let t = a + (b - a) * k as f64 / n as f64;
+            let uv = match last {
+                Some(near) => pc.eval_near(t, near),
+                None => pc.eval(t),
+            };
+            last = Some(uv);
+            out.push(uv);
+        }
+    }
+    out
+}
+
+pub fn face_loops(b: &Body, f: FaceId) -> Vec<UvLoop> {
+    let loops: Vec<UvLoop> = b.faces[f.ix()]
+        .loops
+        .iter()
+        .map(|&l| {
+            b.loops[l.ix()]
+                .coedges
+                .iter()
+                .map(|&c| {
+                    let (t0, t1) = b.coedge_range(c);
+                    (b.coedges[c.ix()].pcurve.clone(), t0, t1)
+                })
+                .collect()
+        })
+        .collect();
+    close_singular_gaps(loops, b.surface_of(f))
+}
+
+/// A loop that reaches a singular point of its surface (a cone's apex, where a whole row of
+/// (u, v) is one 3D point) is open in (u, v) there: it runs on from the point's other (u, v).
+/// For inside tests and polygons the gap is closed with the straight row between them, as a
+/// line piece with t over [0, 1]. Gaps elsewhere (a whole turn round a periodic surface) stay.
+pub fn close_singular_gaps(loops: Vec<UvLoop>, s: &Surface) -> Vec<UvLoop> {
+    loops
+        .into_iter()
+        .map(|l| {
+            let n = l.len();
+            let mut out = Vec::with_capacity(n + 1);
+            for k in 0..n {
+                let (pc, _, t1) = &l[k];
+                out.push(l[k].clone());
+                let end = pc.eval(*t1);
+                let (pn, s0, _) = &l[(k + 1) % n];
+                let start = pn.eval(*s0);
+                let gap = start - end;
+                if gap.length() > 1e-9 {
+                    let (su, sv) = s.derivs(end.x, end.y);
+                    if su.length() < 1e-9 || sv.length() < 1e-9 {
+                        out.push((PCurve::Line { origin: end, dir: gap }, 0.0, 1.0));
+                    }
+                }
+            }
+            out
+        })
+        .collect()
+}
+
+/// Polygons of a face's loops plus its u window (for periodic surfaces).
+#[derive(Clone, Debug)]
+pub struct FacePoly {
+    pub polys: Vec<Vec<Vec2>>,
+    pub umin: f64,
+    pub umax: f64,
+    pub vmin: f64,
+    pub vmax: f64,
+    pub scale: (f64, f64),
+    /// The loops themselves where they hold an arc and no sampled curve: the polygon's chords
+    /// sag inside a big arc (0.2% of its radius), more than a small step off the edge, so
+    /// `point_on_face` decides such faces exactly.
+    pub exact: Option<Vec<UvLoop>>,
+}
+
+impl FacePoly {
+    pub fn new(loops: &[UvLoop], s: &Surface) -> FacePoly {
+        Self::new_fine(loops, s, 1)
+    }
+
+    /// As `new`, with `fine` times as many points along each curve: where a face is narrower
+    /// than its polygon's chords sag (a thin strip along a big arc), the coarse polygon's
+    /// triangles may all lie off the true face.
+    pub fn new_fine(loops: &[UvLoop], s: &Surface, fine: usize) -> FacePoly {
+        let polys: Vec<Vec<Vec2>> = loops.iter().map(|l| sample_loop_fine(l, fine)).collect();
+        let (mut umin, mut umax) = (f64::INFINITY, f64::NEG_INFINITY);
+        let (mut vmin, mut vmax) = (f64::INFINITY, f64::NEG_INFINITY);
+        for p in polys.iter().flatten() {
+            umin = umin.min(p.x);
+            umax = umax.max(p.x);
+            vmin = vmin.min(p.y);
+            vmax = vmax.max(p.y);
+        }
+        FacePoly {
+            polys,
+            umin,
+            umax,
+            vmin,
+            vmax,
+            scale: s.metric_scale(),
+            exact: {
+                let pcs = || loops.iter().flatten().map(|x| &x.0);
+                (pcs().any(|pc| matches!(pc, PCurve::Circle { .. })) && !pcs().any(|pc| matches!(pc, PCurve::OnSurface { .. }))).then(|| loops.to_vec())
+            },
+        }
+    }
+
+    /// Bring projected (u, v) (periodic ones in [0, 2pi)) into this face's window.
+    pub fn unwrap_u(&self, s: &Surface, mut uv: Vec2) -> Vec2 {
+        if s.u_period().is_some() {
+            let mid = (self.umin + self.umax) / 2.0;
+            uv.x += ((mid - uv.x) / TAU).round() * TAU;
+        }
+        if s.v_period().is_some() {
+            let mid = (self.vmin + self.vmax) / 2.0;
+            uv.y += ((mid - uv.y) / TAU).round() * TAU;
+        }
+        uv
+    }
+
+    /// Even–odd containment.
+    pub fn contains(&self, p: Vec2) -> bool {
+        let mut odd = false;
+        for poly in &self.polys {
+            let n = poly.len();
+            for k in 0..n {
+                let (a, c) = (poly[k], poly[(k + 1) % n]);
+                if (a.y > p.y) != (c.y > p.y) {
+                    let x = a.x + (p.y - a.y) / (c.y - a.y) * (c.x - a.x);
+                    if x > p.x {
+                        odd = !odd;
+                    }
+                }
+            }
+        }
+        odd
+    }
+
+    /// Distance to the boundary in metric-scaled uv (≈ mm).
+    pub fn boundary_distance(&self, p: Vec2) -> f64 {
+        let (su, sv) = self.scale;
+        let sc = |q: Vec2| v2(q.x * su, q.y * sv);
+        let ps = sc(p);
+        let mut best = f64::INFINITY;
+        for poly in &self.polys {
+            let n = poly.len();
+            for k in 0..n {
+                let (a, c) = (sc(poly[k]), sc(poly[(k + 1) % n]));
+                best = best.min(seg_dist(ps, a, c));
+            }
+        }
+        best
+    }
+
+    /// A point well inside the region: centroid of the largest triangle of its triangulation.
+    pub fn interior_point(&self) -> Option<Vec2> {
+        let (su, sv) = self.scale;
+        let mut cdt: ConstrainedDelaunayTriangulation<Point2<f64>> =
+            ConstrainedDelaunayTriangulation::new();
+        for poly in &self.polys {
+            let hs: Vec<_> = poly
+                .iter()
+                .filter_map(|p| cdt.insert(Point2::new(flush(p.x * su), flush(p.y * sv))).ok())
+                .collect();
+            for k in 0..hs.len() {
+                let (a, b) = (hs[k], hs[(k + 1) % hs.len()]);
+                if a != b && cdt.can_add_constraint(a, b) {
+                    cdt.add_constraint(a, b);
+                }
+            }
+        }
+        let mut best: Option<(f64, Vec2)> = None;
+        for f in cdt.inner_faces() {
+            let [a, b, c] = f.vertices().map(|v| v.position());
+            let area = ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).abs() / 2.0;
+            let cen = v2((a.x + b.x + c.x) / 3.0 / su, (a.y + b.y + c.y) / 3.0 / sv);
+            if self.contains(cen) && best.is_none_or(|(ba, _)| area > ba) {
+                best = Some((area, cen));
+            }
+        }
+        best.map(|(_, p)| p)
+    }
+}
+
+fn seg_dist(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+    let d = b - a;
+    let l2 = d.dot(d);
+    let t = if l2 > 0.0 {
+        ((p - a).dot(d) / l2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    p.distance(a + d * t)
+}
+
+/// Is a 3D point on this face (within `tol` of the surface and inside its loops)?
+pub fn point_on_face(s: &Surface, fp: &FacePoly, p: Vec3, tol: f64) -> bool {
+    let uv = fp.unwrap_u(s, s.project(p));
+    if s.eval(uv.x, uv.y).distance(p) > tol {
+        return false;
+    }
+    if let Some(loops) = &fp.exact
+        && let Some(inside) = loops_contain(loops, uv)
+    {
+        return inside || fp.boundary_distance(uv) <= tol;
+    }
+    fp.contains(uv) || fp.boundary_distance(uv) <= tol
+}
+
+/// Exact even–odd containment against pcurve loops (no sampling). Probe rays that pass
+/// through a vertex or touch a curve tangentially are retried in another direction;
+/// `None` if every direction was degenerate.
+pub fn loops_contain(loops: &[UvLoop], p: Vec2) -> Option<bool> {
+    loops_contain_with(loops, None, p)
+}
+
+/// The polylines `loops_contain` walks along curves without a closed form, per loop and
+/// pcurve: worth keeping for a face tested many times (each point is a root solve).
+pub type UvCache = Vec<Vec<Option<Vec<Vec2>>>>;
+
+const CONTAIN_N: usize = 256;
+
+pub fn contain_cache(loops: &[UvLoop]) -> UvCache {
+    loops
+        .iter()
+        .map(|l| {
+            l.iter()
+                .map(|(pc, a, b)| match pc {
+                    PCurve::OnSurface { .. } => {
+                        let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+                        Some((0..=CONTAIN_N).map(|k| pc.eval(lo + (hi - lo) * k as f64 / CONTAIN_N as f64)).collect())
+                    }
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect()
+}
+
+pub fn loops_contain_cached(loops: &[UvLoop], cache: &UvCache, p: Vec2) -> Option<bool> {
+    loops_contain_with(loops, Some(cache), p)
+}
+
+fn loops_contain_with(loops: &[UvLoop], cache: Option<&UvCache>, p: Vec2) -> Option<bool> {
+    const DIRS: [f64; 6] = [0.3713, 1.9187, 2.7241, 4.0453, 5.4977, 3.3301];
+    'dir: for &th in &DIRS {
+        let d = v2(th.cos(), th.sin());
+        let mut odd = false;
+        for (li, l) in loops.iter().enumerate() {
+            for (pi, (pc, a, b)) in l.iter().enumerate() {
+                let (a, b) = (*a, *b);
+                let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+                let eps = 1e-9 * (hi - lo).max(1e-9);
+                match *pc {
+                    PCurve::Line { origin, dir } => {
+                        let den = dir.cross(d);
+                        let w = p - origin;
+                        if den.abs() < 1e-14 * dir.length() {
+                            if w.cross(d).abs() < 1e-12 {
+                                continue 'dir;
+                            }
+                            continue;
+                        }
+                        let t = w.cross(d) / den;
+                        let s = w.cross(dir) / den;
+                        if t < lo - eps || t > hi + eps || s <= 0.0 {
+                            continue;
+                        }
+                        if (t - lo).abs() <= eps || (t - hi).abs() <= eps {
+                            continue 'dir;
+                        }
+                        odd = !odd;
+                    }
+                    PCurve::OnSurface { .. } => {
+                        // A fine polyline; crossings near its ends or at a joint are retried.
+                        const N: usize = CONTAIN_N;
+                        let cached = cache.and_then(|c| c.get(li)).and_then(|c| c.get(pi)).and_then(|c| c.as_ref());
+                        let q = |k: usize| match cached {
+                            Some(pts) => pts[k],
+                            None => pc.eval(lo + (hi - lo) * k as f64 / N as f64),
+                        };
+                        let mut prev = q(0);
+                        for k in 1..=N {
+                            let cur = q(k);
+                            let e = cur - prev;
+                            let den = e.cross(d);
+                            if den.abs() > 1e-300 {
+                                let w = p - prev;
+                                let f = w.cross(d) / den; // position along the segment
+                                let s = w.cross(e) / den; // along the ray
+                                if s > 0.0 && (-1e-9..=1.0 + 1e-9).contains(&f) {
+                                    if f.abs() <= 1e-9 || (f - 1.0).abs() <= 1e-9 {
+                                        continue 'dir;
+                                    }
+                                    odd = !odd;
+                                }
+                            }
+                            prev = cur;
+                        }
+                    }
+                    PCurve::Circle { center, ax, ay } => {
+                        let (ca, cb, cc) = (ax.cross(d), ay.cross(d), (center - p).cross(d));
+                        let m = (ca * ca + cb * cb).sqrt();
+                        if m < 1e-300 {
+                            continue;
+                        }
+                        if (cc.abs() - m).abs() < 1e-12 * m {
+                            continue 'dir; // tangent
+                        }
+                        for r in crate::intersect::trig_roots(ca, cb, cc) {
+                            for k in -2..=2 {
+                                let t = r + k as f64 * TAU;
+                                if t < lo - eps || t > hi + eps {
+                                    continue;
+                                }
+                                if (t - lo).abs() <= eps || (t - hi).abs() <= eps {
+                                    continue 'dir;
+                                }
+                                if (pc.eval(t) - p).dot(d) > 0.0 {
+                                    odd = !odd;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return Some(odd);
+    }
+    None
+}
+
+impl FacePoly {
+    /// Points well inside the region, best first: centroids of the largest triangles of its
+    /// triangulation. Callers verify them exactly.
+    pub fn interior_candidates(&self, n: usize) -> Vec<Vec2> {
+        // A boolean classifies every piece of every face, most of them as they were in the
+        // last boolean: the answer depends only on the polygons (and n), so it is kept by
+        // their 128-bit fingerprint, as `memo` keeps face integrals.
+        if crate::pair_cache::is_cold() {
+            return self.interior_candidates_made(n);
+        }
+        static KEYS: LazyLock<(RandomState, RandomState)> = LazyLock::new(|| (RandomState::new(), RandomState::new()));
+        static TABLE: LazyLock<Mutex<HashMap<(u64, u64), Vec<Vec2>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+        let (mut h0, mut h1) = (KEYS.0.build_hasher(), KEYS.1.build_hasher());
+        let mut put = |x: u64| {
+            h0.write_u64(x);
+            h1.write_u64(x);
+        };
+        put(n as u64);
+        put(self.scale.0.to_bits());
+        put(self.scale.1.to_bits());
+        for poly in &self.polys {
+            put(poly.len() as u64);
+            for p in poly {
+                put(p.x.to_bits());
+                put(p.y.to_bits());
+            }
+        }
+        let key = (h0.finish(), h1.finish());
+        if let Some(v) = TABLE.lock().ok().and_then(|t| t.get(&key).cloned()) {
+            return v;
+        }
+        let v = self.interior_candidates_made(n);
+        if let Ok(mut t) = TABLE.lock() {
+            if t.len() >= 50_000 {
+                t.clear();
+            }
+            t.insert(key, v.clone());
+        }
+        v
+    }
+
+    fn interior_candidates_made(&self, n: usize) -> Vec<Vec2> {
+        let (su, sv) = self.scale;
+        let mut cdt: ConstrainedDelaunayTriangulation<Point2<f64>> =
+            ConstrainedDelaunayTriangulation::new();
+        for poly in &self.polys {
+            let hs: Vec<_> = poly
+                .iter()
+                .filter_map(|p| cdt.insert(Point2::new(flush(p.x * su), flush(p.y * sv))).ok())
+                .collect();
+            for k in 0..hs.len() {
+                let (a, b) = (hs[k], hs[(k + 1) % hs.len()]);
+                if a != b && cdt.can_add_constraint(a, b) {
+                    cdt.add_constraint(a, b);
+                }
+            }
+        }
+        let mut tris: Vec<(f64, Vec2)> = cdt
+            .inner_faces()
+            .map(|f| {
+                let [a, b, c] = f.vertices().map(|v| v.position());
+                let area = ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).abs() / 2.0;
+                (
+                    area,
+                    v2((a.x + b.x + c.x) / 3.0 / su, (a.y + b.y + c.y) / 3.0 / sv),
+                )
+            })
+            .collect();
+        // Largest first (a stable sort, so equal areas keep their order), then the first n
+        // inside: each inside test walks the whole outline, so only as many as needed.
+        tris.sort_by(|a, b| b.0.total_cmp(&a.0));
+        tris.into_iter().filter(|(_, c)| self.contains(*c)).take(n).map(|t| t.1).collect()
+    }
+}
+
+/// Coordinates so tiny they are almost denormal (a seam at u = 1e-48) are refused by the
+/// triangulator, which would drop the point and break the outline: flush them to zero.
+fn flush(x: f64) -> f64 {
+    if x.abs() < 1e-30 { 0.0 } else { x }
+}

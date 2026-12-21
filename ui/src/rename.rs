@@ -27,7 +27,7 @@ impl RenameState {
         Self { project, title: title.to_string(), draft: title.to_string(), opened: f64::NAN, closing: None, frame: 0, close_on: None }
     }
 
-    /// `PANDA_SCENE=rename` (open) or `rename-exit` (closing after a few frames).
+    /// `PLOCEUS_SCENE=rename` (open) or `rename-exit` (closing after a few frames).
     pub fn for_scene(scene: &str, project: u32, title: &str) -> Option<Self> {
         let mut st = Self::new(project, title);
         match scene {
@@ -74,9 +74,9 @@ fn design_title(value: &str) -> String {
     s.chars().take(80).collect::<String>().trim_end().to_string()
 }
 
-/// `PANDA_ANIM_FREEZE=<seconds>`: show the running animation that long after it started.
+/// `PLOCEUS_ANIM_FREEZE=<seconds>`: show the running animation that long after it started.
 fn freeze() -> Option<f32> {
-    std::env::var("PANDA_ANIM_FREEZE").ok().and_then(|v| v.parse().ok())
+    std::env::var("PLOCEUS_ANIM_FREEZE").ok().and_then(|v| v.parse().ok())
 }
 
 pub fn show(ctx: &Context, st: &mut RenameState, t: &Theme) -> Option<RenameResult> {

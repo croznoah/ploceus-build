@@ -14,7 +14,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0515] pull.tap: `legs.bottom` is the face `legs` stands on, so it is inside the part (`legs.bottom` faces +z)
-  --> design.panda:10:41
+  --> design.weave:10:41
    |  tap  = cut hole(M4 tap, depth: 16) on legs.bottom
    |                                        ^^^^^^^^^^^
    = fix: `legs.top` is its far end; to work on the face below it, use the face `legs` was placed on (`legs.top` faces -z)

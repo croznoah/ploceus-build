@@ -18,7 +18,7 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0520] bracket.root: a fillet of 5 mm does not fit on the edge between base.side(+x) and base.top: base.side(+x) is only 4 mm wide there
-  --> design.panda:7:3
+  --> design.weave:7:3
    |  root = fillet wall.bottom.edges 5
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: `root = fillet wall.bottom.edges 3.95` (tried: it builds): the largest of 3.95, 3.75, 2.5, 1.5 that does. Or: the largest fillet that fits there is just under 4 mm

@@ -31,32 +31,32 @@ note[N0100] checked: the solids are valid (closed, manifold, outward, no faces c
 
 problems
 error[E0204] `c2` must say how it changes the body
-  --> design.panda:10:3
+  --> design.weave:10:3
    |  c2 = box(32, 24, h: 2.1) at {x: 0, y: 0, z: 4.1}
    |  ^^
    = fix: write `c2 = add …`, `cut …` or `intersect …`
 error[E0204] `c3` must say how it changes the body
-  --> design.panda:11:3
+  --> design.weave:11:3
    |  c3 = box(32, 24, h: 2.1) at {x: 0, y: 0, z: 6.2}
    |  ^^
    = fix: write `c3 = add …`, `cut …` or `intersect …`
 error[E0204] `c4` must say how it changes the body
-  --> design.panda:12:3
+  --> design.weave:12:3
    |  c4 = box(32, 24, h: 2.1) at {x: 0, y: 0, z: 8.3}
    |  ^^
    = fix: write `c4 = add …`, `cut …` or `intersect …`
 warning[W0510] cards.c2: `c2` does not change the part
-  --> design.panda:10:3
+  --> design.weave:10:3
    |  c2 = box(32, 24, h: 2.1) at {x: 0, y: 0, z: 4.1}
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: the added shape lies inside the body
 warning[W0510] cards.c3: `c3` does not change the part
-  --> design.panda:11:3
+  --> design.weave:11:3
    |  c3 = box(32, 24, h: 2.1) at {x: 0, y: 0, z: 6.2}
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: the added shape lies inside the body
 warning[W0510] cards.c4: `c4` does not change the part
-  --> design.panda:12:3
+  --> design.weave:12:3
    |  c4 = box(32, 24, h: 2.1) at {x: 0, y: 0, z: 8.3}
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = fix: the added shape lies inside the body

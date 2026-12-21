@@ -9,14 +9,14 @@ A reviewer passed the design.
 I didn't hit a real tool or language failure, but I took several shortcuts.
 
 **1. Assumptions behind the problems**
-- **Skipped skill:** The system prompt says to load `panda-shell` before making a cup, and I didn't. I assumed `shell body.top 3` would work from the one-line example. It did, but I never checked the docs for how it treats a hex outline.
-- **Shell vs pocket:** I picked `shell` because `panda-shapes` says `pocket` works on box, plate, rounded_box and cylinder faces, not hex. I didn't try `pocket` on the hex or a polygon cut. I considered it and dropped it without testing.
+- **Skipped skill:** The system prompt says to load `ploceus-shell` before making a cup, and I didn't. I assumed `shell body.top 3` would work from the one-line example. It did, but I never checked the docs for how it treats a hex outline.
+- **Shell vs pocket:** I picked `shell` because `ploceus-shapes` says `pocket` works on box, plate, rounded_box and cylinder faces, not hex. I didn't try `pocket` on the hex or a polygon cut. I considered it and dropped it without testing.
 - **Capacity claim:** My reply said the pencils' "top third or so" sticks out. I assumed a 175 mm pencil and never modelled one as a `reference` part. The real figure is about 75 mm, or 43%. The 100 mm height and 74 mm inside width are also guesses. At that width pencils would splay rather than stand upright.
-- **Requirements list:** I skipped the requirements list at the top of `design.panda`. I wrote two comment lines instead.
+- **Requirements list:** I skipped the requirements list at the top of `design.weave`. I wrote two comment lines instead.
 
 **2. Did I see it?**
 - I only rendered a front section. I never rendered the iso view, so I didn't see the hexagon in a picture. I relied on the digest line `hex af80`.
-- I didn't use `panda probe`.
+- I didn't use `ploceus probe`.
 - The wrong 'third' figure was visible in my own numbers: the digest says 100 mm tall. Rendering a pencil `reference` part would have shown it directly.
 
 **3. Confusing or missing**

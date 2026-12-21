@@ -16,4 +16,4 @@ A reviewer found these problems:
    - The system prompt says "turn every item you can measure into a `check` line", but I found no check for "a body of this size passes through this opening" or "can be installed without being threaded".
    - The `cut slot(...) … through` syntax was not obvious. I used `through` on a face and it worked, but I never confirmed whether `through` on a plate cuts only the plate.
 
-4. **Single change.** Add a feature that tests assembly and access: for example, `check installable(cap, over: cables)`. It would move a reference part along the fitting direction and report where it is blocked. Together with a standard "cable plug" reference part in `panda-parts`, this would make closed-slot designs fail visibly instead of passing silently.
+4. **Single change.** Add a feature that tests assembly and access: for example, `check installable(cap, over: cables)`. It would move a reference part along the fitting direction and report where it is blocked. Together with a standard "cable plug" reference part in `ploceus-parts`, this would make closed-slot designs fail visibly instead of passing silently.

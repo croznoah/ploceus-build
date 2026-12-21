@@ -19,11 +19,11 @@ A reviewer found these problems:
 
 **3. What was confusing, misleading or missing**
 
-- `std.fan_30x10` gives `holes` but no cable exit. The panda-parts table lists "`holes` (4, dia 3, on 24)" and nothing else.
+- `std.fan_30x10` gives `holes` but no cable exit. The ploceus-parts table lists "`holes` (4, dia 3, on 24)" and nothing else.
 - Reference parts such as `fan` and `fan_nut_refs` appear only under "not made here". No check ties a reference nut to a `hardware` line.
 - W0582 ("in plastic a screw wants about twice its diameter") fires for screws that go into a steel nut. I got a warning I couldn't clear and had to explain it away.
 - The `at fan.body.holes` error ("`at` takes coordinates or points, got face `body.holes`") was misleading. The docs say `at pi.holes` works for standard parts, but it failed here when the fan was in the same file. I worked around it with a `corners()` list.
-- Names from the box file (`box_h`, `top_clear`) were not visible in `lid.panda`. The error ("unknown name") gave no hint that lets and params are per file.
+- Names from the box file (`box_h`, `top_clear`) were not visible in `lid.weave`. The error ("unknown name") gave no hint that lets and params are per file.
 - The W0570 motion check treats each moving part alone. It flagged the lid running into the fan sitting on it, and I could not declare them moving together. I had to drop the lid's slide check.
 
 **4. The single most useful change**

@@ -1,0 +1,271 @@
+//! Steady conduction against closed forms: a slab with heat made inside it, a pin fin, a
+//! cylinder with heat made inside it, a heater sealed in a box, a body cooling by radiation.
+
+use ploceus_geom::{Vec3, v3};
+use ploceus_sim::solidmesh::SolidMesh;
+use ploceus_sim::thermal::*;
+use std::time::Duration;
+use ploceus_sim_testmods::timing;
+
+/// The default options, the time budget scaled by this thread's share of a core (1 on a quiet
+/// machine): the crate's other tests run beside these.
+/// (`slow`: from [`timing::starved`]; a timed test passes the factor it scales its limit by.)
+fn default_opts(slow: f64) -> ThermalOptions {
+    let d = ThermalOptions::default();
+    ThermalOptions { budget: d.budget.mul_f64(slow), ..d }
+}
+
+fn opts(cell: f64) -> ThermalOptions {
+    ThermalOptions { cell: Some(cell), max_cells: 2_000_000, budget: Duration::from_secs(20), tol: 1e-9 }
+}
+
+fn bare(name: &str, mesh: SolidMesh, k: f64) -> ThermalPart {
+    ThermalPart { name: name.into(), mesh, k, emissivity: 0.0 }
+}
+
+fn near(a: f64, b: f64, rel: f64) -> bool {
+    (a - b).abs() <= rel * b.abs()
+}
+
+#[test]
+fn slab_with_heat_inside_and_one_cold_end() {
+    // 40 mm bar, 10 x 10 mm section, heat made evenly, x = 0 held at 20 °C, all else insulated:
+    // T(x) = T0 + q/(2k) (2 L x - x²), hottest at the far end: T0 + P L / (2 k A).
+    let (k, p, l, a) = (0.2, 0.05, 0.04, 1e-4);
+    let mesh = SolidMesh::cuboid(v3(0.0, 0.0, 0.0), v3(40.0, 10.0, 10.0));
+    let mut s = ThermalSetup::new(vec![bare("bar", mesh, k)], 20.0);
+    s.h_outside = 0.0;
+    s.sources.push(HeatSource { name: "heater".into(), part: 0, watts: p, region: Region::Whole });
+    s.boundaries.push(Boundary::Fixed { region: Region::Box { lo: v3(-1.0, -1.0, -1.0), hi: v3(0.01, 11.0, 11.0) }, temp_c: 20.0 });
+    let r = solve(&s, &opts(1.0)).unwrap();
+    let exact_max = 20.0 + p * l / (2.0 * k * a);
+    // The hottest cell centre is half a cell in from the end.
+    let x = 0.0395;
+    let q = p / (l * a);
+    let exact_at_cell = 20.0 + q / (2.0 * k) * (2.0 * l * x - x * x);
+    assert!(near(r.max_c - 20.0, exact_at_cell - 20.0, 0.01), "max {} vs {exact_at_cell} (end {exact_max})", r.max_c);
+    assert!(r.at.x > 39.0);
+    let mid = r.temp_at(v3(20.5, 5.5, 5.5)).unwrap();
+    let xm = 0.0205;
+    assert!(near(mid - 20.0, q / (2.0 * k) * (2.0 * l * xm - xm * xm), 0.01), "mid {mid}");
+    assert!(near(r.watts_to_fixed, p, 1e-6));
+    assert!(r.converged);
+}
+
+#[test]
+fn pin_fin_with_convective_tip() {
+    // Square pin 4 x 4 x 60 mm, k = 15, h = 10, base held at 100 °C in a 20 °C room.
+    let (k, h, side, l) = (15.0, 10.0, 0.004, 0.06);
+    let mesh = SolidMesh::cuboid(v3(0.0, 0.0, 0.0), v3(4.0, 4.0, 60.0));
+    let mut s = ThermalSetup::new(vec![bare("pin", mesh, k)], 20.0);
+    s.h_outside = h;
+    s.boundaries.push(Boundary::Fixed { region: Region::Box { lo: v3(-1.0, -1.0, -1.0), hi: v3(5.0, 5.0, 0.01) }, temp_c: 100.0 });
+    let r = solve(&s, &opts(0.5)).unwrap();
+    let (pe, ac) = (4.0 * side, side * side);
+    let m = (h * pe / (k * ac)).sqrt();
+    let hk = h / (m * k);
+    let theta_b = 80.0;
+    let denom = (m * l).cosh() + hk * (m * l).sinh();
+    let q_exact = (h * pe * k * ac).sqrt() * theta_b * ((m * l).sinh() + hk * (m * l).cosh()) / denom;
+    let tip_exact = 20.0 + theta_b / denom;
+    assert!(near(-r.watts_to_fixed, q_exact, 0.015), "Q {} vs {q_exact}", r.watts_to_fixed);
+    assert!(near(r.watts_out, q_exact, 0.015));
+    let tip = r.temp_at(v3(2.0, 2.0, 59.9)).unwrap();
+    // Tip cell centre is 0.25 mm in from the tip: use the profile there.
+    let x = l - 0.00025;
+    let tip_cell = 20.0 + theta_b * ((m * (l - x)).cosh() + hk * (m * (l - x)).sinh()) / denom;
+    assert!(near(tip - 20.0, tip_cell - 20.0, 0.015), "tip {tip} vs {tip_cell} (surface {tip_exact})");
+}
+
+#[test]
+fn cylinder_with_heat_inside_and_held_surface() {
+    // R = 10 mm disc, 2 mm thick, ends insulated, round side held at 30 °C:
+    // centre rises by q R² / (4 k).
+    let (k, p, r0, hgt) = (0.2, 0.1, 0.01, 0.002);
+    let mesh = SolidMesh::cylinder(Vec3::ZERO, 10.0, 2.0, 256);
+    let mut s = ThermalSetup::new(vec![bare("disc", mesh, k)], 30.0);
+    s.h_outside = 0.0;
+    s.sources.push(HeatSource { name: "coil".into(), part: 0, watts: p, region: Region::Whole });
+    s.boundaries.push(Boundary::Fixed { region: Region::Whole, temp_c: 30.0 });
+    s.boundaries.push(Boundary::Insulated { region: Region::Box { lo: v3(-11.0, -11.0, -1.0), hi: v3(11.0, 11.0, 0.01) } });
+    s.boundaries.push(Boundary::Insulated { region: Region::Box { lo: v3(-11.0, -11.0, 1.99), hi: v3(11.0, 11.0, 3.0) } });
+    let r = solve(&s, &opts(0.25)).unwrap();
+    let q = p / (std::f64::consts::PI * r0 * r0 * hgt);
+    let exact = q * r0 * r0 / (4.0 * k);
+    assert!(near(r.max_c - 30.0, exact, 0.03), "centre rise {} vs {exact}", r.max_c - 30.0);
+    assert!(r.at.x.abs() < 0.5 && r.at.y.abs() < 0.5);
+}
+
+#[test]
+fn heater_sealed_in_a_box_warms_the_air_between() {
+    // Aluminium box 60 mm outside, 2 mm walls, a 10 mm aluminium cube floating in the middle
+    // making 1 W. Resistances in series: heater film, inner wall film, outer wall film.
+    let outer = 60.0;
+    let wall = 2.0;
+    let mesh = SolidMesh::from_voxels(Vec3::ZERO, 1.0, [60, 60, 60], |i, j, k| {
+        let w = wall as usize;
+        let n = outer as usize;
+        i < w || j < w || k < w || i >= n - w || j >= n - w || k >= n - w
+    });
+    let heater = SolidMesh::cuboid(v3(25.0, 25.0, 25.0), v3(35.0, 35.0, 35.0));
+    let mut s = ThermalSetup::new(vec![bare("box", mesh, 167.0), bare("heater", heater, 167.0)], 20.0);
+    s.h_outside = 8.0;
+    s.h_inside = 4.0;
+    s.sources.push(HeatSource { name: "regulator".into(), part: 1, watts: 1.0, region: Region::Whole });
+    let r = solve(&s, &opts(1.0)).unwrap();
+    assert_eq!(r.cavities.len(), 1);
+    let (a_heat, a_in, a_out) = (6.0 * 1e-4, 6.0 * 0.056 * 0.056, 6.0 * 0.06 * 0.06);
+    let t_box = 20.0 + 1.0 / (8.0 * a_out);
+    let t_air = t_box + 1.0 / (4.0 * a_in);
+    let t_heat = t_air + 1.0 / (4.0 * a_heat);
+    assert!(near(r.cavities[0].temp_c - 20.0, t_air - 20.0, 0.01), "air {} vs {t_air}", r.cavities[0].temp_c);
+    assert!(near(r.max_c - 20.0, t_heat - 20.0, 0.01), "heater {} vs {t_heat}", r.max_c);
+    assert_eq!(r.parts[r.hottest].name, "heater");
+    assert!(near(r.parts[0].max_c - 20.0, t_box - 20.0, 0.02));
+    // A vent carrying 0.05 W/K of air: the air node also loses heat to the room directly.
+    s.vent_w_per_k = 0.05;
+    let v = solve(&s, &opts(1.0)).unwrap();
+    assert!(v.cavities[0].temp_c < r.cavities[0].temp_c - 5.0);
+    let facts = r.facts().join("\n");
+    assert!(facts.contains("hottest") && facts.contains("`heater`") && facts.contains("enclosed air 1"), "{facts}");
+}
+
+#[test]
+fn small_block_cooled_only_by_radiation() {
+    // Black 10 mm cube, high conductivity, no convection: P = ε σ A (T⁴ - Ta⁴).
+    let mesh = SolidMesh::cuboid(Vec3::ZERO, v3(10.0, 10.0, 10.0));
+    let part = ThermalPart { name: "block".into(), mesh, k: 200.0, emissivity: 1.0 };
+    let mut s = ThermalSetup::new(vec![part], 25.0);
+    s.h_outside = 0.0;
+    s.sources.push(HeatSource { name: "led".into(), part: 0, watts: 0.3, region: Region::Whole });
+    let r = solve(&s, &opts(1.0)).unwrap();
+    let ta = 298.15f64;
+    let t = (0.3 / (SIGMA * 6e-4) + ta.powi(4)).powf(0.25) - 273.15;
+    assert!(near(r.max_c - 25.0, t - 25.0, 0.01), "{} vs {t}", r.max_c);
+}
+
+#[test]
+fn refusals_say_what_to_change() {
+    let mesh = SolidMesh::cuboid(Vec3::ZERO, v3(10.0, 10.0, 10.0));
+    let mut s = ThermalSetup::new(vec![bare("block", mesh, 0.2)], 25.0);
+    s.h_outside = 0.0;
+    s.sources.push(HeatSource { name: "led".into(), part: 0, watts: 0.3, region: Region::Whole });
+    let e = solve(&s, &ThermalOptions::default()).unwrap_err();
+    assert!(matches!(e, ThermalError::NowhereToGo { .. }));
+    assert!(e.to_string().contains("h_outside"));
+    s.h_outside = 10.0;
+    s.sources[0].region = Region::Sphere { center: v3(50.0, 0.0, 0.0), radius: 2.0 };
+    let e = solve(&s, &ThermalOptions::default()).unwrap_err();
+    assert!(e.to_string().contains("outside `block`"), "{e}");
+}
+
+#[test]
+fn enclosure_with_board_solves_fast_at_auto_resolution() {
+    // A PETG box 100 x 80 x 40 mm, 2 mm walls, open-air standoffs, a board with a 2 W chip.
+    let wall = 2.0;
+    let cell = 0.5;
+    let (nx, ny, nz) = (200, 160, 80);
+    let w = (wall / cell) as usize;
+    let shell = SolidMesh::from_voxels(Vec3::ZERO, cell, [nx, ny, nz], |i, j, k| i < w || j < w || k < w || i >= nx - w || j >= ny - w || k >= nz - w);
+    let posts = [(20.0, 20.0), (80.0, 20.0), (20.0, 60.0), (80.0, 60.0)];
+    let mut standoffs = SolidMesh::default();
+    for (x, y) in posts {
+        standoffs = standoffs.merged(&SolidMesh::cylinder(v3(x, y, 2.0), 3.0, 6.0, 24));
+    }
+    let board = SolidMesh::cuboid(v3(15.0, 15.0, 8.0), v3(85.0, 65.0, 9.6));
+    let parts = vec![
+        ThermalPart::new("case", shell, 0.2),
+        ThermalPart::new("standoffs", standoffs, 0.2),
+        ThermalPart::new("board", board, 20.0), // copper planes spread heat along a board
+    ];
+    let mut s = ThermalSetup::new(parts, 25.0);
+    s.sources.push(HeatSource { name: "chip".into(), part: 2, watts: 2.0, region: Region::Box { lo: v3(45.0, 35.0, 8.0), hi: v3(55.0, 45.0, 9.6) } });
+    let slow = timing::starved();
+    let t = std::time::Instant::now();
+    let r = solve(&s, &default_opts(slow)).unwrap();
+    let ms = t.elapsed().as_millis();
+    eprintln!("{}\n{ms} ms", r.facts().join("\n"));
+    assert!(r.converged);
+    assert_eq!(r.parts[r.hottest].name, "board");
+    assert!((r.at.x - 50.0).abs() < 6.0 && (r.at.y - 40.0).abs() < 6.0, "hot spot at the chip: {:?}", r.at);
+    assert!(r.max_c > r.cavities[0].temp_c && r.cavities[0].temp_c > r.parts[0].mean_c && r.parts[0].mean_c > 25.0);
+    assert!(near(r.watts_out, 2.0, 0.01));
+    assert!((ms as f64) < timing::scale(3000.0, slow), "{ms} ms");
+}
+
+#[test]
+fn motor_mount_hot_spot_feeds_the_softening_check() {
+    // A PLA plate with a 3 W motor face held against one end (motor case at 70 °C) and a
+    // regulator dissipating 0.5 W at the other: the check reads the plate's hottest point.
+    use ploceus_sim::softening::{self, Load, Verdict};
+    let plate = SolidMesh::cuboid(Vec3::ZERO, v3(60.0, 40.0, 4.0));
+    let mut s = ThermalSetup::new(vec![ThermalPart::new("mount", plate, 0.13)], 25.0);
+    s.boundaries.push(Boundary::Fixed { region: Region::Box { lo: v3(-1.0, 5.0, -1.0), hi: v3(0.01, 35.0, 5.0) }, temp_c: 70.0 });
+    s.sources.push(HeatSource { name: "regulator".into(), part: 0, watts: 0.5, region: Region::Sphere { center: v3(55.0, 20.0, 2.0), radius: 4.0 } });
+    let r = solve(&s, &default_opts(timing::starved())).unwrap();
+    assert!(r.converged);
+    let pla = softening::material("PLA").unwrap();
+    let checks = softening::check_solved(&r, &[pla], Load::Light, 10.0);
+    eprintln!("{}\n{}", r.facts().join("\n"), checks[0].message);
+    assert!(r.max_c > 55.0, "{}", r.max_c);
+    assert_eq!(checks[0].verdict, Verdict::Fail);
+    assert!(checks[0].message.contains("`mount` (PLA, lightly loaded)"));
+}
+
+#[test]
+fn fan_flow_from_the_airflow_network_cools_the_enclosed_air() {
+    // The airflow network gives the air exchange (W/K) of a fan-cooled box; the conduction
+    // solve takes it as the enclosed air's vent. Hotter without the fan, by the air's share.
+    use ploceus_sim::airflow::{self, BranchKind, Network};
+    let mut net = Network::default();
+    let room = net.room("room", 25.0);
+    let bx = net.inside("box", 1.0);
+    net.add("fan", room, bx, BranchKind::Fan { curve: vec![(0.0, 20.0), (6.0, 0.0)] }, 30.0);
+    net.add("grille", bx, room, BranchKind::Orifice { area_mm2: 150.0, cd: 0.61 }, 30.0);
+    let flow = airflow::solve(&net).unwrap();
+    let vent = flow.vent_w_per_k[bx];
+    assert!(vent > 0.3 && vent < 3.0, "{vent}");
+
+    let mesh = SolidMesh::from_voxels(Vec3::ZERO, 1.0, [60, 60, 60], |i, j, k| i < 2 || j < 2 || k < 2 || i >= 58 || j >= 58 || k >= 58);
+    let heater = SolidMesh::cuboid(v3(25.0, 25.0, 25.0), v3(35.0, 35.0, 35.0));
+    let mut s = ThermalSetup::new(vec![bare("box", mesh, 0.2), bare("heater", heater, 167.0)], 25.0);
+    s.sources.push(HeatSource { name: "driver".into(), part: 1, watts: 1.0, region: Region::Whole });
+    let sealed = solve(&s, &opts(1.0)).unwrap();
+    s.vent_w_per_k = vent;
+    let cooled = solve(&s, &opts(1.0)).unwrap();
+    // The air node now also passes heat straight out: its rise over the room falls.
+    let air_rise = |r: &ThermalResult| r.cavities[0].temp_c - 25.0;
+    assert!(air_rise(&cooled) < 0.5 * air_rise(&sealed), "{} vs {}", air_rise(&cooled), air_rise(&sealed));
+    assert!(near(cooled.watts_out, 1.0, 0.01));
+}
+
+/// The temperatures are a function of the setup only: a budget too short refuses the solve
+/// (`OutOfTime`), never returns a solve stopped early (which read low by how busy the machine
+/// was). Budgets from far too short to ample: the same temperatures, bit for bit, or a refusal.
+#[test]
+fn a_short_budget_refuses_or_gives_the_same_temperatures() {
+    let cell = 0.5;
+    let (nx, ny, nz) = (200, 160, 80);
+    let w = 4;
+    let shell = SolidMesh::from_voxels(Vec3::ZERO, cell, [nx, ny, nz], |i, j, k| i < w || j < w || k < w || i >= nx - w || j >= ny - w || k >= nz - w);
+    let board = SolidMesh::cuboid(v3(15.0, 15.0, 8.0), v3(85.0, 65.0, 9.6));
+    let mut s = ThermalSetup::new(vec![ThermalPart::new("case", shell, 0.2), ThermalPart::new("board", board, 20.0)], 25.0);
+    s.sources.push(HeatSource { name: "chip".into(), part: 1, watts: 2.0, region: Region::Box { lo: v3(45.0, 35.0, 8.0), hi: v3(55.0, 45.0, 9.6) } });
+    let opts = |budget| ThermalOptions { budget, ..ThermalOptions::default() };
+    let full = solve(&s, &opts(Duration::from_secs(600))).unwrap();
+    let mut refused = 0;
+    for ms in [0, 1, 5, 20, 100, 400] {
+        match solve(&s, &opts(Duration::from_millis(ms))) {
+            Ok(r) => {
+                assert_eq!(r.max_c.to_bits(), full.max_c.to_bits(), "{ms} ms: {} vs {}", r.max_c, full.max_c);
+                assert_eq!((r.iterations, r.cells), (full.iterations, full.cells), "{ms} ms");
+            }
+            Err(e) => {
+                assert!(matches!(e, ThermalError::OutOfTime { .. }), "{ms} ms: {e:?}");
+                assert!(e.to_string().contains("did not finish within its budget"), "{e}");
+                refused += 1;
+            }
+        }
+    }
+    assert!(refused >= 1, "a 0 ms budget must refuse");
+}

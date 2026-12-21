@@ -1,0 +1,19 @@
+design desk_organizer "Modular desk organizer: socket tray + pen cup, card holder, phone stand on one shared plug"
+use "params.weave"
+
+include "parts/tray.weave"
+include "parts/cup.weave"
+include "parts/cards_holder.weave"
+include "parts/stand.weave"
+include "parts/phone.weave"
+include "parts/cards.weave"
+include "parts/clip_dish.weave"
+include "parts/clip.weave"
+check single_solid(tray, cup, cards_holder, stand, clip_dish)
+check gap(clip_dish, tray) >= 0
+check lands(clip, in: clip_dish)
+check gap(cup, tray) >= 0
+check gap(stand, tray) >= 0
+check gap(cards_holder, tray) >= 0
+check tip_angle(tray, with: [stand, phone, cup, cards_holder, clip_dish]) >= 10 deg
+check width(tray.sockets) >= plug_s + 0.4

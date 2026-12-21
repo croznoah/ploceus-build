@@ -1,4 +1,4 @@
-//! Meshes for the 3D view. Z is up, units are mm. Designs opened from `.panda`
+//! Meshes for the 3D view. Z is up, units are mm. Designs opened from `.weave`
 //! files get their meshes from the kernel (`real.rs`) and `build` hands those out.
 
 use glam::{Vec3, vec3};
