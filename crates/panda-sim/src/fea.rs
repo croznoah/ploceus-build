@@ -1195,7 +1195,7 @@ fn free_rigid_motions(nodes: &[P3], proj: &[[f64; 9]]) -> Vec<String> {
     out
 }
 
-pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: Option<Instant>, max_tets: usize) -> Result<(Model, TetMesh), FeaError> {
+pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: Option<Instant>, max_tets: usize, strict_cap: bool) -> Result<(Model, TetMesh), FeaError> {
     problem.material.validate().map_err(FeaError::Material)?;
     if problem.supports.is_empty() {
         return Err(FeaError::NoSupports);
@@ -1216,7 +1216,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
             }
         }
     }
-    let lin = tetmesh::tetrahedralize(&problem.vertices, &problem.triangles, size, &TetMeshOptions { max_tets, deadline: mesh_deadline, ..Default::default() })?;
+    let lin = tetmesh::tetrahedralize(&problem.vertices, &problem.triangles, size, &TetMeshOptions { max_tets, deadline: mesh_deadline, strict_cap, ..Default::default() })?;
     let mut mesh = QuadMesh::from_linear(&lin);
     let curved = match &problem.options.surface {
         Some(sf) => curve_to_surface(&mut mesh, sf.0.as_ref()),
@@ -2059,9 +2059,9 @@ pub(crate) struct StaticSolve {
     pub solve_time: Duration,
 }
 
-pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<Instant>, mesh_deadline: Option<Instant>, max_tets: usize) -> Result<StaticSolve, FeaError> {
+pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<Instant>, mesh_deadline: Option<Instant>, max_tets: usize, strict_cap: bool) -> Result<StaticSolve, FeaError> {
     let t0 = Instant::now();
-    let (model, lin) = build_model(problem, size, mesh_deadline, max_tets)?;
+    let (model, lin) = build_model(problem, size, mesh_deadline, max_tets, strict_cap)?;
     let mesh_time = t0.elapsed();
     let t1 = Instant::now();
     let dim = 3 * model.mesh.nodes.len();
@@ -2243,11 +2243,11 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         // solve, and meshing used to have none), so the solve has time too; a refinement may
         // use what is left (when it runs out, the previous mesh answers).
         let mesh_deadline = if first { start + opts.budget.mul_f64(0.6).max(Duration::from_secs(2)) } else { deadline };
-        let max_tets = match opts.first_max_tets {
-            Some(m) if first => m.min(opts.max_tets),
-            _ => opts.max_tets,
+        let (max_tets, strict) = match opts.first_max_tets {
+            Some(m) if first => (m.min(opts.max_tets), true),
+            _ => (opts.max_tets, false),
         };
-        let s = match solve_on(problem, &size, Some(deadline), Some(mesh_deadline), max_tets) {
+        let s = match solve_on(problem, &size, Some(deadline), Some(mesh_deadline), max_tets, strict) {
             Ok(s) => s,
             Err(e) => {
                 if first {

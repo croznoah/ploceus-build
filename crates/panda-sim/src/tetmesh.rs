@@ -429,11 +429,23 @@ pub struct TetMeshOptions {
     /// only across the shallow creases between facets of a curved surface (by far less than
     /// the tessellation's own error) is returned as it is, with `stats.conforming` false.
     pub deadline: Option<std::time::Instant>,
+    /// Hold `max_tets` against the points actually placed too ([`tets_for_points`]), before
+    /// building the volume mesh: the size field's estimate misses a surface the mesher refined
+    /// finely (small rounds) in a mostly empty box, whose mesh can come out several times
+    /// larger than estimated and then not solve in its budget.
+    pub strict_cap: bool,
+}
+
+/// Tetrahedra a mesh of `surface` boundary points and `inside` points comes to: fitted to
+/// eleven FEA meshes of 4.5k to 553k tetrahedra (filleted bars, brackets, plates, beams;
+/// within 6% on each), a surface point closing fewer elements than an inside one.
+pub fn tets_for_points(surface: usize, inside: usize) -> usize {
+    (2.8 * surface as f64 + 6.0 * inside as f64) as usize
 }
 
 impl Default for TetMeshOptions {
     fn default() -> Self {
-        TetMeshOptions { max_tets: 2_000_000, max_rounds: 12, deadline: None }
+        TetMeshOptions { max_tets: 2_000_000, max_rounds: 12, deadline: None, strict_cap: false }
     }
 }
 
@@ -1710,6 +1722,16 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
         eprintln!("  surface {} points, interior {} points, {:?}", surf.pts.len(), interior.len(), t_start.elapsed());
     }
     late("placing the inside points")?;
+    if opts.strict_cap {
+        let est = tets_for_points(surf.pts.len(), interior.len());
+        if dbg {
+            eprintln!("  {} points: about {est} tets (cap {})", surf.pts.len() + interior.len(), opts.max_tets);
+        }
+        if est > opts.max_tets {
+            let suggested = hmean2 * (est as f64 / opts.max_tets as f64).cbrt();
+            return Err(MeshError::TooManyElements { estimated: est, cap: opts.max_tets, suggested_size: suggested });
+        }
+    }
     let mut rounds = 0;
     loop {
         let round_start = std::time::Instant::now();
@@ -1825,6 +1847,36 @@ fn surface_adapted(size: &SizeGrid, v: &[P3], t: &[[u32; 3]], lo: P3, hi: P3, in
         }
     }
     let floor = hmax / 16.0;
+    // A target set at a grid node reaches a cell around it (trilinear): with cells coarser
+    // than the small facets (a fine first mesh's grid has cells half its element size), a
+    // small round's size would fill a layer a cell thick all along it, and then grade up
+    // from there, filling a thin part with small elements. Resample the grid to cells about
+    // half the smaller targets (at most about a million cells). Only for a graded field (FEA's
+    // grids); a constant size keeps its grid.
+    if size.vals.len() > 1 {
+        let mut small: Vec<f64> = v.iter().enumerate().map(|(i, _)| (1.5 * emin[i]).max(floor)).zip(v.iter()).filter(|(t, p)| *t < g.at(**p)).map(|(t, _)| t).collect();
+        if !small.is_empty() {
+            small.sort_by(f64::total_cmp);
+            let want = 0.5 * small[small.len() / 4];
+            let ext = sub(hi, lo);
+            let cell_mem = ((ext[0] + 2.0 * g.cell) * (ext[1] + 2.0 * g.cell) * (ext[2] + 2.0 * g.cell) / 1.0e6).cbrt();
+            let cell = want.max(cell_mem);
+            if cell < 0.75 * g.cell {
+                let longest = ext[0].max(ext[1]).max(ext[2]);
+                let mut fine = SizeGrid::uniform(lo, hi, hmax, (longest / cell).ceil() as usize);
+                for k in 0..fine.dims[2] {
+                    for j in 0..fine.dims[1] {
+                        for i in 0..fine.dims[0] {
+                            let q = [fine.origin[0] + i as f64 * fine.cell, fine.origin[1] + j as f64 * fine.cell, fine.origin[2] + k as f64 * fine.cell];
+                            let id = fine.idx(i, j, k);
+                            fine.vals[id] = g.at(q);
+                        }
+                    }
+                }
+                g = fine;
+            }
+        }
+    }
     let mut changed = false;
     for (i, p) in v.iter().enumerate() {
         let target = (1.5 * emin[i]).max(floor);

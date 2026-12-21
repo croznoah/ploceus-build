@@ -171,8 +171,14 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
                     }
                     Err(Failed::Msg(m)) => return Err(m),
                     Err(Failed::TooBig(n2, _, f)) => {
+                        // the small facets set the count, not the start (each try now
+                        // places the mesh's points, seconds): no use going on
+                        let stuck = n2 as f64 > 0.9 * est as f64;
                         est = n2;
                         faces = f;
+                        if stuck {
+                            break;
+                        }
                     }
                 }
                 if start <= 1.0 / 8.0 {
@@ -425,7 +431,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     // v2: a probe outside the material is NaN, not 0 (older cached runs said 0 there).
     h.bytes(b"probes v2");
     // elements curved onto the exact faces; the p-multigrid solver
-    h.bytes(b"curved 1");
+    h.bytes(b"curved 2");
     for p in probes {
         h.bytes(b"probe");
         h.v(*p);
@@ -483,6 +489,18 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             format!("FEA could not run: {e}")
         })
     })?;
+    // The budget ran out early in the first mesh's solve (a later mesh cut short answers with
+    // the one before it): a solve stopped near its end (residual 1e-2) is close, one stopped
+    // after a few iterations (residual 2 was seen) is not an approximation of anything.
+    if r.stats.cg_residual > 5e-2 {
+        return Err(Failed::Msg(format!(
+            "FEA ran out of its {} s budget before its solver converged on the first mesh ({} tetrahedra, residual {:.1e}), so it has no reliable answer{}",
+            g(eff.budget.as_secs_f64()),
+            crate::digest::thousands(r.stats.tets as f64),
+            r.stats.cg_residual,
+            if eff.fine { "" } else { "; ask for it with `fine: true` on the check" }
+        )));
+    }
     let pv = |p: [f64; 3]| v3(p[0], p[1], p[2]);
     let (vm, vm_at, sharp) = match r.max_von_mises_away_from_sharp_edges {
         Some(a) if r.singular_peak || a.value < r.max_von_mises.value * 0.999 => (a.value, pv(a.at), Some((r.max_von_mises.value, pv(r.max_von_mises.at)))),

@@ -192,3 +192,77 @@ fn fine_fea_answers_on_a_bar_with_every_edge_rounded() {
     let v: f64 = d.detail.split(" is ").nth(1).unwrap().chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<String>().parse().unwrap();
     assert!((1.5..2.6).contains(&v), "{}", d.detail);
 }
+
+/// An L bracket an agent would write: a 3 mm inside round, two holes, everything else rounded
+/// 0.8 mm. Its first fine mesh was estimated at 42k tetrahedra and came out at 118k: the solve
+/// stopped at the budget with a residual of 2.4 and that was reported as the answer.
+const BRACKET: &str = r#"design lb "L bracket, rounded"
+part br material PETG {
+  base = box(60, 30, h: 4) at {x: 0, y: 0, z: 0}
+  wall = add box(4, 30, h: 40) at {x: -28, y: 0, z: 4}
+  inner = fillet edges(base.top, wall.side(+x)) 3
+  holes = cut cylinder(d: 5, h: 10) at {x: 10, y: -8, z: -2}, {x: 10, y: 8, z: -2}
+  soft = fillet outside 0.8
+}
+fixed br.base.side(-x)
+load 30 N on br.base.side(+x) toward -z
+check safety_factor(br, fine: true) >= 2
+check deflection(br, at: {x: 30, y: 0, z: 2}, fine: true) <= 3 mm
+"#;
+
+#[test]
+fn an_l_bracket_rounded_all_round_answers_from_a_converged_solve() {
+    let _g = one();
+    let t0 = Instant::now();
+    let m = evaluate(BRACKET);
+    let took = t0.elapsed();
+    assert_eq!(m.errors(), 0);
+    assert!(took < Duration::from_secs(35), "took {took:?}");
+    for start in ["deflection(br", "safety_factor(br"] {
+        let c = check(&m, start);
+        assert!(c.pass.is_some() && c.detail.contains("FEA:"), "{}", c.detail);
+        assert!(!c.detail.contains("did not run") && !c.detail.contains("before converging"), "{}", c.detail);
+    }
+    // the base is a cantilever 56 mm out from the wall: P L^3 / 3 E I = 30 x 56^3 / (3 x 2000 x
+    // 160) = 5.49 mm, a little more with the rounds and holes, a little less with the root round
+    let d = check(&m, "deflection(br");
+    let v: f64 = d.detail.split(" is ").nth(1).unwrap().chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<String>().parse().unwrap();
+    assert!((5.0..6.3).contains(&v), "{}", d.detail);
+}
+
+const PLATE_ROUNDED: &str = r#"design pl "mount plate with holes, rounded"
+part plate material PLA {
+  p = box(70, 50, h: 5) at {x: 0, y: 0, z: 0}
+  holes = cut cylinder(d: 4, h: 10) at {x: -28, y: -18, z: -2}, {x: 28, y: -18, z: -2}, {x: -28, y: 18, z: -2}, {x: 28, y: 18, z: -2}
+  mid = cut cylinder(d: 16, h: 10) at {x: 0, y: 0, z: -2}
+  rim = fillet edges(p.top, mid) 1
+  soft = fillet outside 0.6
+}
+"#;
+
+#[test]
+fn small_rounds_set_small_elements_near_them_not_through_the_part() {
+    // A 5 mm plate rounded 0.6 mm all round, its facets at the build's coarse steps and the
+    // fine first mesh's size: the small size the rounds set reached a coarse grid cell (1.2 mm)
+    // into the plate and graded up from there, 90k tetrahedra; the size grid now follows the
+    // facets, about 50k. The estimate from the points placed is within a few percent of it.
+    let b = body(PLATE_ROUNDED);
+    let vol = panda_kernel::mass::mass_props(&b).volume.abs();
+    let h0 = auto_size(vol, 15_000);
+    let mesh = panda_kernel::tessellate_for_analysis(&b, &MeshParams { chord_tol: 0.2, max_angle: 0.8 }, &MeshParams { chord_tol: 0.35, max_angle: 1.6 }, h0);
+    let v: Vec<[f64; 3]> = mesh.positions.iter().map(|p| [p.x, p.y, p.z]).collect();
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for p in &v {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    let longest = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]);
+    let size = panda_sim::tetmesh::SizeGrid::uniform(lo, hi, h0, ((longest / (h0 * 0.5)).ceil() as usize).clamp(4, 96));
+    let opts = panda_sim::tetmesh::TetMeshOptions::default();
+    let tm = panda_sim::tetmesh::tetrahedralize(&v, &mesh.triangles, &size, &opts).expect("meshes");
+    eprintln!("{} tets", tm.tets.len());
+    assert!(tm.tets.len() < 65_000, "{} tets", tm.tets.len());
+    assert!((tm.stats.volume - tm.stats.surface_volume).abs() < 1e-6 * vol);
+}
