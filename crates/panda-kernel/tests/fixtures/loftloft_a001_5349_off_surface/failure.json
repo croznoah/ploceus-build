@@ -1,0 +1,13 @@
+{
+  "signature": "union/build-subfaces/rebuild-face[face:spline]",
+  "op": "union",
+  "stage": "build-subfaces",
+  "kind": "rebuild-face",
+  "within": [],
+  "entities": [{"role": "face", "body": 1, "face": 1, "tag": "b.side(+x)", "surface": "spline"}],
+  "numbers": {},
+  "consequence": null,
+  "at": null,
+  "hint": null,
+  "message": "could not rebuild face b.side(+x): edge does not lie on its surface"
+}

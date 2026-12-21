@@ -282,14 +282,18 @@ fn solid_kind(n: &str) -> bool {
 /// Read a STEP file's solids into one body, in millimetres, each where the file's
 /// assembly placements put it.
 pub fn read_step(text: &str) -> Result<Imported, KernelError> {
+    read_step_inner(text).map_err(|e| e.within(crate::FaultOp::Import))
+}
+
+fn read_step_inner(text: &str) -> Result<Imported, KernelError> {
     crate::budget::guard("reading a STEP file")?;
-    let ents = parse(text).map_err(|m| KernelError::new(format!("cannot read the STEP file: {m}")))?;
+    let ents = parse(text).map_err(|m| KernelError::new(format!("cannot read the STEP file: {m}")).at_stage(crate::FaultOp::Import, crate::Stage::Read, crate::FaultKind::Unreadable))?;
     let mut r = Reader::new(&ents);
     // A malformed file (a missing argument, a list where a number goes) must not bring the
     // build down.
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| r.read())) {
         Ok(x) => x,
-        Err(_) => Err(KernelError::new("cannot read the STEP file: an instance in it is malformed (wrong number or kind of arguments)")),
+        Err(_) => Err(KernelError::new("cannot read the STEP file: an instance in it is malformed (wrong number or kind of arguments)").at_stage(crate::FaultOp::Import, crate::Stage::Read, crate::FaultKind::Unreadable)),
     }
 }
 
@@ -352,6 +356,11 @@ fn err<T>(m: impl Into<String>) -> R<T> {
     Err(KernelError::new(m))
 }
 
+/// An entity the reader does not take yet.
+fn unsupported<T>(m: impl Into<String>) -> R<T> {
+    Err(KernelError::new(m).kind(crate::FaultKind::Unsupported))
+}
+
 /// A rigid move: points in `inner` taken to `outer` (as a frame: `to_world` applies it).
 fn compose(outer: &Frame, inner: &Frame) -> Frame {
     outer.compose(inner)
@@ -401,7 +410,7 @@ impl<'a, 'b> Reader<'a, 'b> {
 
     fn unsupported<T>(&self, id: u32, what: &str) -> R<T> {
         let e = self.get(id)?;
-        Err(KernelError::new(format!("the STEP file uses {} (#{id}) for {what}, which Panda cannot read yet", e.show()))
+        Err(KernelError::new(format!("the STEP file uses {} (#{id}) for {what}, which Panda cannot read yet", e.show())).kind(crate::FaultKind::Unsupported)
             .hint("export the part again from its CAD program with analytic and B-spline surfaces only (no offset or trimmed surfaces), or leave it out"))
     }
 
@@ -519,7 +528,7 @@ impl<'a, 'b> Reader<'a, 'b> {
             None => Vec::new(),
         };
         if deg < 1 || deg > MAX_READ_DEG {
-            return err(format!("B-spline curve #{id} is of degree {deg}; Panda reads degrees 1 to {MAX_READ_DEG}"));
+            return unsupported(format!("B-spline curve #{id} is of degree {deg}; Panda reads degrees 1 to {MAX_READ_DEG}"));
         }
         if knots.len() != pts.len() + deg + 1 || (!w.is_empty() && w.len() != pts.len()) {
             return err(format!("B-spline curve #{id} has {} knots for {} poles of degree {deg}", knots.len(), pts.len()));
@@ -536,7 +545,7 @@ impl<'a, 'b> Reader<'a, 'b> {
         let rational = !w.is_empty();
         let h = step_fit::to_h(&c, &w);
         let Some((k2, cols, dev)) = step_fit::refit(deg, &k, &[h], step_fit::FIT_DEG, FIT_TOL) else {
-            return err(format!("B-spline curve #{id} is of degree {deg}, and no spline of degree {} up to Panda's limit follows it within {FIT_TOL:.0e} mm", step_fit::FIT_DEG))
+            return unsupported(format!("B-spline curve #{id} is of degree {deg}, and no spline of degree {} up to Panda's limit follows it within {FIT_TOL:.0e} mm", step_fit::FIT_DEG))
                 .map_err(|e: KernelError| e.hint("export the part again with splines of degree 7 or less (most CAD programs have a STEP option for it)"));
         };
         self.heal(Kind::Refit, id, dev);
@@ -558,7 +567,7 @@ impl<'a, 'b> Reader<'a, 'b> {
         let (mut du2, mut dv2, mut ku2, mut kv2) = (du, dv, ku, kv);
         let mut worst: f64 = 0.0;
         let fail = || {
-            KernelError::new(format!("B-spline surface #{id} is of degree {du} x {dv}, and no spline of degree {} up to Panda's limit follows it within {FIT_TOL:.0e} mm", step_fit::FIT_DEG))
+            KernelError::new(format!("B-spline surface #{id} is of degree {du} x {dv}, and no spline of degree {} up to Panda's limit follows it within {FIT_TOL:.0e} mm", step_fit::FIT_DEG)).kind(crate::FaultKind::Unsupported)
                 .hint("export the part again with splines of degree 7 or less (most CAD programs have a STEP option for it)")
         };
         if du > max {
@@ -775,7 +784,9 @@ impl<'a, 'b> Reader<'a, 'b> {
                 let base = self.surface_new(base_id, near)?;
                 let d = Self::num(&a[2])? * self.len;
                 let s = crate::offset::offset_surface(&base, d).map_err(|e| {
-                    KernelError::new(format!("offset surface #{id} ({d:.3} mm from #{base_id}) cannot be made: {}", e.message))
+                    let m = format!("offset surface #{id} ({d:.3} mm from #{base_id}) cannot be made: {}", e.message);
+                    KernelError { hint: None, ..e.reworded(m).within(crate::FaultOp::Import) }
+                        .stage(crate::Stage::Read)
                         .hint("export the part again with offset faces converted to B-splines (or as a plain solid), or leave it out")
                 })?;
                 if matches!(base, Surface::Spline(_)) {
@@ -808,7 +819,7 @@ impl<'a, 'b> Reader<'a, 'b> {
         };
         let max = MAX_READ_DEG;
         if du < 1 || dv < 1 || du > max || dv > max {
-            return err(format!("B-spline surface #{id} is of degree {du} x {dv}; Panda reads degrees 1 to {max}"));
+            return unsupported(format!("B-spline surface #{id} is of degree {du} x {dv}; Panda reads degrees 1 to {max}"));
         }
         if rows.iter().any(|r| r.len() != nv) || ku.len() != nu + du + 1 || kv.len() != nv + dv + 1 || (!w.is_empty() && w.len() != nu * nv) {
             return err(format!("B-spline surface #{id} has knots or weights that do not match its poles"));
@@ -977,9 +988,9 @@ impl<'a, 'b> Reader<'a, 'b> {
         }
         if solids == 0 {
             return Err(if open_shells > 0 {
-                KernelError::new("the STEP file holds only surfaces (open shells), not closed solids").hint("export it again as a solid body")
+                KernelError::new("the STEP file holds only surfaces (open shells), not closed solids").kind(crate::FaultKind::NoSolids).hint("export it again as a solid body")
             } else {
-                KernelError::new("the STEP file has no solids in it").hint("export the part as a solid (B-rep) body")
+                KernelError::new("the STEP file has no solids in it").kind(crate::FaultKind::NoSolids).hint("export the part as a solid (B-rep) body")
             });
         }
         Ok(Imported { body, solids, names, healed: self.heals.borrow().lines(), colours: solid_colours })
@@ -1101,7 +1112,7 @@ impl<'a, 'b> Reader<'a, 'b> {
         }
         match self.get(id)?.name() {
             "AXIS2_PLACEMENT_3D" => r.axis(id),
-            n => err(format!("assembly placement #{id} is a {n}; Panda reads AXIS2_PLACEMENT_3D placements")),
+            n => unsupported(format!("assembly placement #{id} is a {n}; Panda reads AXIS2_PLACEMENT_3D placements")),
         }
     }
 
@@ -1227,7 +1238,7 @@ impl<'a, 'b> Reader<'a, 'b> {
                     // A whole ball or ring, one face bounded only by its seams: Panda's
                     // spheres and tori are built in pieces, so build it as Panda would.
                     if faces.len() > 1 || !sense || !face_sense {
-                        return err(format!("solid #{id} has a whole {} face (#{}) among other faces, which Panda cannot read yet", surf.kind(), Self::refp(f)?));
+                        return unsupported(format!("solid #{id} has a whole {} face (#{}) among other faces, which Panda cannot read yet", surf.kind(), Self::refp(f)?));
                     }
                     let (frame, profile) = match surf {
                         Surface::Sphere { frame, radius: r } => (
@@ -2299,7 +2310,7 @@ impl Builder {
                         Surface::Cone { .. } => "a conical face that runs to the cone's point",
                         _ => "a face whose boundary goes round the surface without a seam edge",
                     };
-                    KernelError::new(format!("face #{fid} is {what}, which Panda cannot read yet")).hint("split such faces in the CAD program before exporting (a ball into halves split across their flat sides, or smaller), or leave the part out")
+                    KernelError::new(format!("face #{fid} is {what}, which Panda cannot read yet")).kind(crate::FaultKind::Unsupported).hint("split such faces in the CAD program before exporting (a ball into halves split across their flat sides, or smaller), or leave the part out")
                 };
                 let Surface::Sphere { frame, radius } = *surf else {
                     self.seamless = matches!(surf, Surface::Cylinder { .. } | Surface::Cone { .. });
@@ -2360,7 +2371,7 @@ impl Builder {
             if matches!(surf, Surface::Sphere { .. }) {
                 if self.literal.contains(&fid) {
                     self.pole = true;
-                    return Err(KernelError::new(format!("face #{fid} is a spherical face that covers both poles of its sphere in a way Panda cannot read yet")).hint("split such faces in the CAD program before exporting (a ball into halves), or leave the part out"));
+                    return Err(KernelError::new(format!("face #{fid} is a spherical face that covers both poles of its sphere in a way Panda cannot read yet")).kind(crate::FaultKind::Unsupported).hint("split such faces in the CAD program before exporting (a ball into halves), or leave the part out"));
                 }
                 self.flipped_spheres.push(fid);
             }

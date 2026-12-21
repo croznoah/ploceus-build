@@ -567,6 +567,10 @@ pub(crate) fn check_loops(profile: &Profile) -> Result<Profile, KernelError> {
 
 /// Sweep `profile` (in the path's frame: x, y across the path) along `path`.
 pub fn sweep(profile: &Profile, path: &Path, names: &SweepNames) -> Result<Body, KernelError> {
+    sweep_inner(profile, path, names).map_err(|e| e.within(crate::FaultOp::Sweep))
+}
+
+fn sweep_inner(profile: &Profile, path: &Path, names: &SweepNames) -> Result<Body, KernelError> {
     crate::budget::guard("sweeping an outline along a path")?;
     let profile = check_loops(profile)?;
     let r = reach(&profile);
@@ -1087,6 +1091,10 @@ pub(crate) fn compatible(segs: &[&Seg], closed_loop: bool) -> Result<Vec<Planar>
 /// straight between neighbours (`smooth` false, or two sections), or a smooth cubic through
 /// all of them. Sections need the same number of sides each; a circle takes any count.
 pub fn loft(sections: &[(Profile, Frame)], smooth: bool, names: &SweepNames) -> Result<Body, KernelError> {
+    loft_inner(sections, smooth, names).map_err(|e| e.within(crate::FaultOp::Loft))
+}
+
+fn loft_inner(sections: &[(Profile, Frame)], smooth: bool, names: &SweepNames) -> Result<Body, KernelError> {
     crate::budget::guard("lofting between outlines")?;
     let ns = sections.len();
     if ns < 2 {
@@ -1105,7 +1113,7 @@ pub fn loft(sections: &[(Profile, Frame)], smooth: bool, names: &SweepNames) -> 
             return Err(KernelError::new(format!("loft outline {} is not above outline {} (each one further along)", k + 1, k)));
         }
         if sections[k].1.z.dot(z) < 1.0 - 1e-9 {
-            return Err(KernelError::new("loft outlines must be parallel (tilted sections are not built yet)"));
+            return Err(KernelError::new("loft outlines must be parallel (tilted sections are not built yet)").kind(crate::FaultKind::NotBuilt));
         }
     }
     // Section parameters: distance along the stack.

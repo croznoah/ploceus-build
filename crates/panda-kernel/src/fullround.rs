@@ -33,6 +33,10 @@ pub struct FullRound {
 
 /// Round each of `faces` fully (see the module notes). New faces are `<feature>.face`.
 pub fn full_round(b: &Body, faces: &[FaceId], feature: &str) -> Result<(Body, Vec<FullRound>), KernelError> {
+    full_round_inner(b, faces, feature).map_err(|e| e.within(crate::FaultOp::FullRound))
+}
+
+fn full_round_inner(b: &Body, faces: &[FaceId], feature: &str) -> Result<(Body, Vec<FullRound>), KernelError> {
     full_round_along(b, &faces.iter().map(|&f| (f, None)).collect::<Vec<_>>(), feature)
 }
 
@@ -63,7 +67,8 @@ fn across_whole(b: &Body, faces: &[(FaceId, Option<Vec3>)], chamfer: bool, featu
     for (tool, touching, info) in tools {
         let op = if info.outside { BoolOp::Subtract } else { BoolOp::Union };
         out = boolean_touching(&out, &tool, op, &touching).map_err(|e| {
-            KernelError::new(format!("the full round of {} runs into something beside it: {}", info.face, e.message))
+            let m = format!("the full round of {} runs into something beside it: {}", info.face, e.message);
+            KernelError { hint: None, ..e.reworded(m).within(crate::FaultOp::FullRound) }
                 .hint("round it before adding the features beside it, or round its edges with a fillet smaller than half its width")
         })?;
         done.push(info);
@@ -489,7 +494,7 @@ fn span(b: &Body, f: FaceId, name: &str, ends: &[EdgeId], verts: &[Vec3; 4], o: 
         }
         for (g, m) in faces {
             if matches!(b.surface_of(g), Surface::Spline(_)) {
-                return Err(KernelError::new(format!("a full round of {name} that ends on {}, a loft or sweep side, is not built yet", b.faces[g.ix()].tag))
+                return Err(KernelError::new(format!("a full round of {name} that ends on {}, a loft or sweep side, is not built yet", b.faces[g.ix()].tag)).kind(crate::FaultKind::NotBuilt)
                     .hint("round its long edges with a fillet under half its width"));
             }
             // Which side of that face the tool must not reach: the one away from the face
@@ -499,7 +504,7 @@ fn span(b: &Body, f: FaceId, name: &str, ends: &[EdgeId], verts: &[Vec3; 4], o: 
             let uv = s.project(q);
             let side = (q - s.eval(uv.x, uv.y)).dot(outward_of(b, g, q));
             if side.abs() < 1e-12 {
-                return Err(KernelError::new(format!("a full round of {name} meets {} tangent at its end; it is not built yet there", b.faces[g.ix()].tag))
+                return Err(KernelError::new(format!("a full round of {name} meets {} tangent at its end; it is not built yet there", b.faces[g.ix()].tag)).kind(crate::FaultKind::NotBuilt)
                     .hint("round its long edges with a fillet under half its width"));
             }
             walls.push(crate::blend_end::Wall { face: g, at: m, air: side < 0.0, tangent: false, carries: None });
@@ -525,7 +530,7 @@ fn outward_of(b: &Body, g: FaceId, p: Vec3) -> Vec3 {
 fn cut_at_ends(b: &Body, tool: Body, name: &str, walls: &[crate::blend_end::Wall], reach: f64, keep: Vec3) -> Result<Body, KernelError> {
     let mut tool = tool;
     for w in walls {
-        let not_built = || KernelError::new(format!("a full round of {name} that ends on {} is not built yet", b.faces[w.face.ix()].tag)).hint("round its long edges with a fillet under half its width");
+        let not_built = || KernelError::new(format!("a full round of {name} that ends on {} is not built yet", b.faces[w.face.ix()].tag)).kind(crate::FaultKind::NotBuilt).hint("round its long edges with a fillet under half its width");
         let h = crate::blend_end::side_solid(b, w, 2.0 * reach + 1.0).ok_or_else(not_built)?;
         tool = crate::boolean::boolean(&tool, &h, BoolOp::Subtract).map_err(|_| not_built())?;
     }

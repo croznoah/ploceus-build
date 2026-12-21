@@ -152,10 +152,10 @@ fn line_gap(o: Vec3, d: Vec3, s: &Surface) -> Option<f64> {
 
 /// The closest straight edge of `x` that nearly grazes a face of `y` (a cylinder lying a
 /// hair off a block's edge): (edge's faces, face of y, gap).
-fn grazing_edge(x: &Body, y: &Body) -> Option<(String, FaceId, f64)> {
+fn grazing_edge(x: &Body, y: &Body) -> Option<(String, FaceId, f64, crate::topo::EdgeId)> {
     grazing_edges(x, y).into_iter().min_by(|p, q| p.2.total_cmp(&q.2)).map(|(ei, f, g)| {
         let names: Vec<String> = x.edge_faces(ei).iter().map(|&f| x.faces[f.ix()].tag.to_string()).collect();
-        (format!("the edge between {}", names.join(" and ")), f, g)
+        (format!("the edge between {}", names.join(" and ")), f, g, ei)
     })
 }
 
@@ -189,18 +189,30 @@ pub fn refusal(a: &Body, b: &Body) -> Option<KernelError> {
     if let Some((fa, fb, g)) = nearly_touching(a, b) {
         return Some(
             KernelError::new(format!("the shapes nearly touch: {} and {} are {g:.1e} mm apart, {resolves}", a.faces[fa.ix()].tag, b.faces[fb.ix()].tag))
+                .stage(crate::Stage::NearTouch)
+                .kind(crate::FaultKind::NearTouch)
+                .entity(crate::Entity { body: Some(0), ..crate::fault::face_entity(a, fa, "a") })
+                .entity(crate::Entity { body: Some(1), ..crate::fault::face_entity(b, fb, "b") })
+                .num("gap", g)
+                .num("tol", tol::LINEAR)
                 .hint("make the two faces meet exactly (same size or position), or leave at least 0.01 mm between them"),
         );
     }
-    let ea = grazing_edge(a, b).map(|(e, f, g)| (e, b.faces[f.ix()].tag.to_string(), g));
-    let eb = grazing_edge(b, a).map(|(e, f, g)| (e, a.faces[f.ix()].tag.to_string(), g));
-    let (edge, face, g) = match (ea, eb) {
+    let ea = grazing_edge(a, b).map(|(e, f, g, ei)| (e, b.faces[f.ix()].tag.to_string(), g, crate::Entity { body: Some(0), ..crate::fault::edge_entity(a, ei, "edge") }, crate::Entity { body: Some(1), ..crate::fault::face_entity(b, f, "face") }));
+    let eb = grazing_edge(b, a).map(|(e, f, g, ei)| (e, a.faces[f.ix()].tag.to_string(), g, crate::Entity { body: Some(1), ..crate::fault::edge_entity(b, ei, "edge") }, crate::Entity { body: Some(0), ..crate::fault::face_entity(a, f, "face") }));
+    let (edge, face, g, ee, fe) = match (ea, eb) {
         (Some(x), Some(y)) => if x.2 <= y.2 { x } else { y },
         (Some(x), None) | (None, Some(x)) => x,
         (None, None) => return None,
     };
     Some(
         KernelError::new(format!("the shapes nearly touch: {edge} is {g:.1e} mm from {face}, {resolves}"))
+            .stage(crate::Stage::NearTouch)
+            .kind(crate::FaultKind::NearTouch)
+            .entity(ee)
+            .entity(fe)
+            .num("gap", g)
+            .num("tol", tol::LINEAR)
             .hint("move the face onto the edge exactly, or clear it (or cut into it) by at least 0.01 mm"),
     )
 }

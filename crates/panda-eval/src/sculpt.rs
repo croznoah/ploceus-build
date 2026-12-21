@@ -334,8 +334,8 @@ pub(crate) fn apply(pm: &mut PartModel, name: &str, spec: &SculptSpec, span: Spa
         }
     }
     let (new_body, rep) = deform(body, warp.as_ref(), FIT_TOL).map_err(|e| {
-        let code = if e.message.contains("folds") { "E0661" } else { "E0662" };
-        let d = Diag::error(code, format!("`{name}` could not {n} the part: {}", e.message), span);
+        let code = if e.is(panda_kernel::FaultKind::Folds) { "E0661" } else { "E0662" };
+        let d = crate::part::with_fault(Diag::error(code, format!("`{name}` could not {n} the part: {}", e.message), span), &e);
         Fail::D(match e.hint {
             Some(h) => d.fix(h),
             None => d,

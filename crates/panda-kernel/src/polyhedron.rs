@@ -11,6 +11,10 @@ use std::collections::HashMap;
 /// counter-clockwise seen from outside (planar), with its role for the face's name. Every edge
 /// must be shared by exactly two faces, running opposite ways in them.
 pub fn polyhedron(points: &[Vec3], faces: &[(Vec<usize>, &str)], feature: &str) -> Result<Body, KernelError> {
+    polyhedron_inner(points, faces, feature).map_err(|e| e.within(crate::FaultOp::Polyhedron))
+}
+
+fn polyhedron_inner(points: &[Vec3], faces: &[(Vec<usize>, &str)], feature: &str) -> Result<Body, KernelError> {
     let mut b = Body::default();
     let shell = b.add_shell();
     let verts: Vec<_> = points.iter().map(|p| b.add_vertex(*p)).collect();

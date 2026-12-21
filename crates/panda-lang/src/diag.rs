@@ -34,11 +34,18 @@ pub struct Diag {
     /// Short note shown under the caret.
     pub label: Option<String>,
     pub fix: Option<String>,
+    /// For a refusal that came from the kernel: the kernel's record of it in one line (the
+    /// operation, the stage that found it, the faces involved and the numbers), shown as
+    /// `= kernel: …` under the fix.
+    pub kernel: Option<String>,
+    /// The failure's signature (operation/stage/kind[entity kinds]): what `panda reduce`
+    /// keeps the same.
+    pub signature: Option<String>,
 }
 
 impl Diag {
     pub fn error(code: &'static str, message: impl Into<String>, span: Span) -> Diag {
-        Diag { severity: Severity::Error, code, path: None, message: message.into(), span, label: None, fix: None }
+        Diag { severity: Severity::Error, code, path: None, message: message.into(), span, label: None, fix: None, kernel: None, signature: None }
     }
     pub fn warning(code: &'static str, message: impl Into<String>, span: Span) -> Diag {
         Diag { severity: Severity::Warning, ..Diag::error(code, message, span) }
@@ -49,6 +56,12 @@ impl Diag {
     }
     pub fn fix(mut self, f: impl Into<String>) -> Diag {
         self.fix = Some(f.into());
+        self
+    }
+    /// The kernel's record of the failure: its summary line and signature.
+    pub fn kernel(mut self, summary: impl Into<String>, signature: impl Into<String>) -> Diag {
+        self.kernel = Some(summary.into());
+        self.signature = Some(signature.into());
         self
     }
     pub fn path(mut self, p: impl Into<String>) -> Diag {
@@ -87,6 +100,9 @@ impl Diag {
         out.push('\n');
         if let Some(f) = &self.fix {
             out += &format!("   = fix: {f}\n");
+        }
+        if let Some(k) = &self.kernel {
+            out += &format!("   = kernel: {k}\n");
         }
         out
     }

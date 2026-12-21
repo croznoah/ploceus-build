@@ -5,6 +5,7 @@ use crate::expr::{R, as_len};
 use crate::value::{EdgeSel, FaceSel, Head, PartRef, ShapeKind, Value};
 use crate::{Ev, FeatInfo, FeatureReport, Fail, Inst, PartModel, Status};
 use panda_geom::{Frame, Vec3, v2, v3};
+use panda_kernel::FaultKind;
 use panda_kernel::{BlendKind, BoolOp, Body, Size, blend_sized, EdgeId, ExtrudeNames, ProfileLoop, RevolveNames, RoundPlace, Seg, revolve, FaceId, FacePlace, Profile, Tag, blend, edge_is_smooth, extrude, face_place, mass_props, ray_hits, round_place};
 use panda_lang::Diag;
 use panda_lang::ast::{Clause, ExprKind, Feature, FeatureOp, Mode, Part};
@@ -1892,11 +1893,21 @@ impl Ev {
             (Some((d, _, _)), None) => Size::along(size_lo, size_hi, *d),
             (None, None) => Size::range(size_lo, size_hi),
         }, name).map_err(|e| {
-            if e.message.contains("not built yet") {
+            if e.fault.kind.is_not_built() {
                 // Not built: the part lacks something asked for, so it counts as an error.
                 // One of the rounded edges at the corner is an earlier round: say how to reorder.
-                let between = e.message.rsplit_once(", between ").or_else(|| e.message.rsplit_once(" between ")).map(|(_, t)| t.to_string()).unwrap_or_default();
-                let feats: Vec<&str> = between.split(" and ").filter_map(|t| t.split('.').next()).collect();
+                // The features of the faces the kernel's record names at that place.
+                let feats: Vec<&str> = {
+                    let mut v: Vec<&str> = Vec::new();
+                    for x in e.fault.entities.iter().filter(|x| matches!(x.role.as_str(), "side" | "corner" | "crease" | "rolls on" | "across" | "other")) {
+                        if let Some(t) = &x.tag
+                            && !v.contains(&t.feature.as_str())
+                        {
+                            v.push(t.feature.as_str());
+                        }
+                    }
+                    v
+                };
                 let earlier = feats.iter().find(|f| blends_before.iter().any(|b| b == *f));
                 let other = feats.iter().find(|f| Some(*f) != earlier && **f != name);
                 let hint = match (earlier, other) {
@@ -1904,11 +1915,11 @@ impl Ev {
                         "`{b}` already rounded an edge that runs into this corner: make `{o}` before `{b}` and round these edges together with `{b}`'s (one {kind} with both selections, or `{kind} outside <size>` for every outside edge), or {kind} these edges before `{b}`"
                     )),
                     (Some(b), None) => Some(format!("`{b}` already rounded an edge that runs into this corner: {kind} these edges before `{b}`, or together with it in one {kind}")),
-                    _ => e.hint,
+                    _ => e.hint.clone(),
                 };
                 // Rounds round a helical gear's leaning teeth are not built (a spur gear's are);
                 // its own `chamfer:` is the first-layer fix.
-                let gear = pm.features.iter().find(|r| (feats.contains(&r.name.as_str()) || e.message.contains(&format!(" {}.", r.name))) && (r.summary.starts_with("gear ") || r.summary.starts_with("helical gear ")) && !r.summary.contains("bottom chamfered"));
+                let gear = pm.features.iter().find(|r| (feats.contains(&r.name.as_str()) || e.fault.tags().any(|t| t.feature == r.name)) && (r.summary.starts_with("gear ") || r.summary.starts_with("helical gear ")) && !r.summary.contains("bottom chamfered"));
                 // Part of a spur gear's top or bottom outline (the tips alone): the whole outline
                 // rounds, tips, flanks and roots together.
                 let whole = gear.filter(|g| kind == "fillet" && g.summary.starts_with("gear ")).and_then(|g| {
@@ -1933,19 +1944,19 @@ impl Ev {
                 let hint = hint.unwrap_or_else(|| {
                     format!("leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one {kind} with the round they run into, or use `{kind} outside {}`, which rounds what it can and lists what it left sharp", trim(size_mm))
                 });
-                Fail::D(Diag::error("E0904", e.message, edges.span).fix(hint))
-            } else if e.message.contains("zero thickness")
-                && let Some(other) = point_in(&e.message).and_then(|q| feature_near(body, q, 2.0 * size_mm, &mine))
+                Fail::D(with_fault(Diag::error("E0904", e.message.clone(), edges.span).fix(hint), &e))
+            } else if e.is(FaultKind::ZeroThickness)
+                && let Some(other) = e.fault.at.and_then(|q| feature_near(body, q, 2.0 * size_mm, &mine))
             {
                 // Two blends (or a blend and another feature) meet in a gap narrower than the
                 // blend needs: a thin wall, or a boss close to a wall.
-                Fail::D(Diag::error("E0520", readable_points(&e.message), span).fix(format!(
+                Fail::D(with_fault(Diag::error("E0520", readable_points(&e.message), span), &e).fix(format!(
                     "there, `{}` and `{other}` are less than {} mm apart (twice the {kind}), so the {kind} has no room: use a {kind} under half that gap{}, leave out the edges along `{other}` (`edges(face, feature)` picks edges between two features), or {kind} before `{other}` is made",
                     mine.first().copied().unwrap_or("the part"),
                     trim(2.0 * size_mm),
                     largest_there(&e)
                 )))
-            } else if e.message.contains("zero thickness") {
+            } else if e.is(FaultKind::ZeroThickness) {
                 // Blends on both sides of a thin wall (or rib) meet in the middle.
                 let mut fix = format!(
                     "a wall or rib there is no more than twice the {kind} ({} mm) thick, so the {kind}s on its two sides meet: use a {kind} under half the wall's thickness{}, or {kind} only the outer edges",
@@ -1960,29 +1971,32 @@ impl Ev {
                 {
                     fix.push_str(&format!("; or round `{}` fully, side to side (radius {} mm): `{name} = fillet {} full`", sp.tag, trim(r.radius), sp.tag));
                 }
-                Fail::D(Diag::error("E0520", e.message, span).fix(fix))
-            } else if let Some(other) = e.message.strip_prefix("could not rebuild face ").and_then(|r| r.split(['.', ':']).next()).filter(|f| !adjacent.contains(f) && *f != name) {
+                Fail::D(with_fault(Diag::error("E0520", e.message.clone(), span).fix(fix), &e))
+            } else if let Some(other) = rebuilt_face(&e).map(|t| t.feature.as_str()).filter(|f| !adjacent.contains(f) && *f != name) {
                 // The blend runs into another feature's face: say so, rather than "smaller".
                 let other = other.to_string();
-                let mut d = Diag::error("E0520", readable_points(&e.message), span);
+                let mut d = with_fault(Diag::error("E0520", readable_points(&e.message), span), &e);
                 d = d.fix(format!(
                     "the {kind} runs into `{other}` there: {kind} before adding `{other}`, leave out the edges next to it (`edges(face, feature)` picks them), or move `{other}` clear of the edge"
                 ));
                 Fail::D(d)
-            } else if let Some((face, wide)) = e.message.rsplit_once(": ").and_then(|(_, t)| t.strip_suffix(" mm wide there")).and_then(|t| t.split_once(" is only "))
-                && let Some((earlier, corner)) = narrowed_by(body, face, &ids, &blends_before, name, size_mm)
+            } else if let Some((narrow, width)) = narrow_face(&e)
+                && let Some((earlier, corner)) = narrowed_by(body, &narrow.to_string(), &ids, &blends_before, name, size_mm)
             {
-                let head = e.message.rsplit_once(": ").map_or(e.message.as_str(), |(h, _)| h);
+                // The refusal's own words up to where it says why, from its record.
+                let other = e.fault.entity("other").and_then(|x| x.tag.as_ref()).map_or(String::new(), |t| t.to_string());
+                let head = format!("a {kind} of {} mm does not fit on the edge between {narrow} and {other}", panda_kernel::blend::short(e.fault.number("size").unwrap_or(size_mm)));
+                let (face, wide) = (narrow.to_string(), panda_kernel::blend::short(width));
                 if corner {
                     // An earlier blend at the same corner left the face narrow: one at a time,
                     // the second has no room; together they turn the corner as one.
-                    Fail::D(Diag::error("E0520", format!("{head}: `{earlier}` already cut into {face} at this corner, leaving it only {wide} mm wide there"), span).fix(format!(
+                    Fail::D(with_fault(Diag::error("E0520", format!("{head}: `{earlier}` already cut into {face} at this corner, leaving it only {wide} mm wide there"), span), &e).fix(format!(
                         "`{earlier}` and this {kind} {MEET_AT_CORNER}: {kind} both sets of edges in one {kind}, at one size"
                     )))
                 } else {
                     // Along the same face from its other side: together they need more than
                     // the face is wide, however they are made.
-                    Fail::D(Diag::error("E0520", format!("{head}: `{earlier}` already cut into {face} along this edge, leaving it only {wide} mm wide there"), span).fix(format!(
+                    Fail::D(with_fault(Diag::error("E0520", format!("{head}: `{earlier}` already cut into {face} along this edge, leaving it only {wide} mm wide there"), span), &e).fix(format!(
                         "`{earlier}` and this {kind} both cut into {face} and together need more than it is wide: make one of them smaller, or make {face} wider"
                     )))
                 }
@@ -2074,7 +2088,7 @@ impl Ev {
             return Err(Fail::D(Diag::error("E0544", "the faces to round are not on the part any more", faces.span)));
         }
         let (new_body, done) = panda_kernel::full_round(body, &ids, name).map_err(|e| {
-            let mut d = Diag::error("E0544", readable_points(&e.message), faces.span);
+            let mut d = with_fault(Diag::error("E0544", readable_points(&e.message), faces.span), &e);
             if let Some(h) = e.hint {
                 d = d.fix(h);
             }
@@ -2204,14 +2218,14 @@ impl Ev {
             let left = rest.mul_f64(share.get());
             if out_of_time.get() || left.is_zero() {
                 out_of_time.set(out_of_time.get() || rest.is_zero());
-                return Err(panda_kernel::KernelError::new(crate::round_budget::NOT_TRIED));
+                return Err(panda_kernel::KernelError::new(crate::round_budget::NOT_TRIED).kind(FaultKind::NotTried));
             }
             let (r, stop) = panda_kernel::budget::within(left, || blend(b, edges, k, s, name));
             if stop.is_some() {
                 // Only the share given to this try is spent, not the line's budget, unless
                 // nothing is left after it.
                 out_of_time.set(budget.saturating_sub(started.elapsed()).is_zero());
-                return Err(panda_kernel::KernelError::new(crate::round_budget::NOT_TRIED));
+                return Err(panda_kernel::KernelError::new(crate::round_budget::NOT_TRIED).kind(FaultKind::NotTried));
             }
             r
         };
@@ -2219,9 +2233,22 @@ impl Ev {
             let ed = &b.edges[e.ix()];
             ed.curve.eval((ed.t0 + ed.t1) / 2.0)
         };
+        // Why an edge was left sharp, as data (the text is for the warning; the fix is chosen
+        // from this).
+        #[derive(Clone, Copy, PartialEq)]
+        enum Sharp {
+            /// Thinner than two rounds; the narrow face's width when the kernel gave it.
+            NoRoom(Option<f64>),
+            /// Along a loft's or sweep's sides (leans away, sharp corner between curved sides).
+            Sides,
+            NotBuilt,
+            NotTried,
+            Seam,
+            Other,
+        }
         // Edges that could not be rounded, by a point on them: ids change with every blend.
-        let mut skipped: Vec<(Vec3, String)> = Vec::new();
-        let cands = |b: &Body, skipped: &[(Vec3, String)]| -> Vec<EdgeId> {
+        let mut skipped: Vec<(Vec3, String, Sharp)> = Vec::new();
+        let cands = |b: &Body, skipped: &[(Vec3, String, Sharp)]| -> Vec<EdgeId> {
             (0..b.edges.len() as u32)
                 .map(EdgeId)
                 .filter(|&e| panda_kernel::edge_is_sharp_outside(b, e))
@@ -2229,7 +2256,7 @@ impl Ev {
                 .filter(|&e| !on_thread(b, e))
                 .filter(|&e| {
                     let ed = &b.edges[e.ix()];
-                    !skipped.iter().any(|(p, _)| ed.curve.eval(ed.curve.project(*p)).distance(*p) < 1e-4 && {
+                    !skipped.iter().any(|(p, _, _)| ed.curve.eval(ed.curve.project(*p)).distance(*p) < 1e-4 && {
                         let t = ed.curve.project(*p);
                         let (a, z) = if ed.t0 < ed.t1 { (ed.t0, ed.t1) } else { (ed.t1, ed.t0) };
                         t >= a - 1e-6 && t <= z + 1e-6
@@ -2266,11 +2293,11 @@ impl Ev {
             }
             g
         };
-        // Which candidate edges a kernel error is about: by the faces it names, or the point.
-        let locate = |b: &Body, pool: &[EdgeId], msg: &str| -> Vec<EdgeId> {
+        // Which candidate edges a kernel error is about: by the faces its record names, or its place.
+        let locate = |b: &Body, pool: &[EdgeId], said: &[String], at: Option<Vec3>| -> Vec<EdgeId> {
             let tags: Vec<String> = pool.iter().flat_map(|&e| b.edge_faces(e).into_iter().map(|f| b.faces[f.ix()].tag.to_string())).collect();
             let named: Vec<&String> = {
-                let mut v: Vec<&String> = tags.iter().filter(|t| msg.contains(t.as_str())).collect();
+                let mut v: Vec<&String> = tags.iter().filter(|t| said.contains(t)).collect();
                 v.sort();
                 v.dedup();
                 v
@@ -2288,7 +2315,7 @@ impl Ev {
                     return hit;
                 }
             }
-            if let Some(q) = point_in(msg) {
+            if let Some(q) = at {
                 let near: Vec<(f64, EdgeId)> = pool
                     .iter()
                     .map(|&e| {
@@ -2310,7 +2337,7 @@ impl Ev {
         // Set aside, by points on them, the outlines that would not round with the rest.
         let mut aside: Vec<Vec<Vec3>> = Vec::new();
         let mut aside_no_full: Vec<bool> = Vec::new();
-        let flat_aside = |aside: &Vec<Vec<Vec3>>| -> Vec<(Vec3, String)> { aside.iter().flatten().map(|p| (*p, String::new())).collect() };
+        let flat_aside = |aside: &Vec<Vec<Vec3>>| -> Vec<(Vec3, String, Sharp)> { aside.iter().flatten().map(|p| (*p, String::new(), Sharp::Other)).collect() };
         // Pre-scan all candidate edges that lack room for `size` in one fast pass, so we do
         // not re-run a full kernel blend once per narrow edge (e.g. four shallow foot rims).
         {
@@ -2336,7 +2363,7 @@ impl Ev {
             share.set(if round == 0 { crate::round_budget::first_share() } else { 1.0 });
             let tried = blend(&body0, &c, k, size, name);
             share.set(1.0);
-            if matches!(&tried, Err(e) if e.message == crate::round_budget::NOT_TRIED) {
+            if matches!(&tried, Err(e) if e.is(FaultKind::NotTried)) {
                 // All at once takes too long. The slow edges are the curved crossings: set them
                 // aside, each connected group to round on its own after, and round the plain
                 // edges (straight or round, between flat and round faces) as before, all at once
@@ -2415,7 +2442,7 @@ impl Ev {
                     if dbg {
                         eprintln!("round {}: {}", c.len(), e.message);
                     }
-                    let hit = locate(&body0, &c, &e.message);
+                    let hit = locate(&body0, &c, &said(&e), e.fault.at);
                     if hit.is_empty() || hit.len() == c.len() {
                         // Not placeable: the upright edges first, then the rest, then give up
                         // on what is left.
@@ -2443,12 +2470,11 @@ impl Ev {
                     // The outline the failing edges belong to: of the two faces each lies on,
                     // the loop through it with the most edges to round (a cavity's rim is an
                     // inner loop of the top face; the outer outline is another).
-                    let outline = |pool: &[EdgeId], hit: &[EdgeId], msg: &str| -> Vec<EdgeId> {
+                    let outline = |pool: &[EdgeId], hit: &[EdgeId], narrow: Option<String>| -> Vec<EdgeId> {
                         let mut g: Vec<EdgeId> = Vec::new();
                         for &h in hit {
                             let mut best: Vec<EdgeId> = vec![h];
-                            // "body.top is only 2.5 mm wide": that face's loop is the one with no room.
-                            let narrow = msg.split(" is only ").next().and_then(|a| a.rsplit(' ').next()).map(str::to_string);
+                            // A face too narrow for the size: that face's loop is the one with no room.
                             let fs = body0.edge_faces(h);
                             let fs: Vec<FaceId> = match fs.iter().find(|f| narrow.as_deref() == Some(body0.faces[f.ix()].tag.to_string().as_str())) {
                                 Some(f) => vec![*f],
@@ -2474,7 +2500,7 @@ impl Ev {
                         }
                         g
                     };
-                    let g = outline(&c, &hit, &e.message);
+                    let g = outline(&c, &hit, narrow_face(&e).map(|(t, _)| t.to_string()));
                     aside.push(g.iter().map(|&x| mid(&body0, x)).collect());
                     // The same pass found the same failure at other places too (two rounds eating
                     // the face between them at the end of each of several thin ribs): set each
@@ -2505,7 +2531,7 @@ impl Ev {
                         if !again(sp.face) {
                             continue;
                         }
-                        let hit = locate(&body0, &pool, &sp.message);
+                        let hit = locate(&body0, &pool, &[], Some(sp.at));
                         let stop = if done.iter().any(|&f| again(f)) {
                             "a place set aside could fail again"
                         } else if !sp.edges.iter().all(|x| pool.contains(x)) {
@@ -2522,11 +2548,11 @@ impl Ev {
                         };
                         if !stop.is_empty() {
                             if dbg {
-                                eprintln!("  (the same blend also failed near {:?}; not set aside with these: {stop})", point_in(&sp.message));
+                                eprintln!("  (the same blend also failed near {:?}; not set aside with these: {stop})", sp.at);
                             }
                             break;
                         }
-                        let g = outline(&pool, &hit, &sp.message);
+                        let g = outline(&pool, &hit, None);
                         if dbg {
                             eprintln!("round {}: {} (found by the same blend)", pool.len(), sp.message);
                         }
@@ -2571,6 +2597,7 @@ impl Ev {
             let mut ok = false;
             let mut split = false;
             let mut why = String::new();
+            let mut cause = Sharp::Other;
             let skip_full = aside_no_full.get(gi - 1).copied().unwrap_or(false);
             for f in [1.0, 0.5, 0.25] {
                 if f == 1.0 && skip_full {
@@ -2589,8 +2616,9 @@ impl Ev {
                         ok = true;
                         break;
                     }
-                    Err(e) if e.message == crate::round_budget::NOT_TRIED => {
+                    Err(e) if e.is(FaultKind::NotTried) => {
                         why = crate::round_budget::why_not_tried(kind, budget);
+                        cause = Sharp::NotTried;
                         break;
                     }
                     Err(e) => {
@@ -2600,9 +2628,10 @@ impl Ev {
                         // Only some of these edges are what the kernel cannot build: set those
                         // aside on their own, and try the rest again. (Where there is no room,
                         // the outline takes a smaller size together.)
-                        let room = e.message.contains(" is only ") || e.message.contains("zero thickness");
-                        let self_sliver = e.message.contains(&format!("{name}.")) && e.message.contains(" is only ");
-                        let hit = if room && !self_sliver { Vec::new() } else { locate(&body, &edges_here, &e.message) };
+                        let narrow = narrow_face(&e).map(|(t, _)| t);
+                        let room = e.is(FaultKind::FaceTooNarrow) || e.is(FaultKind::ZeroThickness);
+                        let self_sliver = narrow.is_some_and(|t| t.feature == name);
+                        let hit = if room && !self_sliver { Vec::new() } else { locate(&body, &edges_here, &said(&e), e.fault.at) };
                         if f == 1.0 && !hit.is_empty() && hit.len() < edges_here.len() && splits < total.min(8) {
                             splits += 1;
                             aside.push(hit.iter().map(|&x| mid(&body, x)).collect());
@@ -2610,20 +2639,23 @@ impl Ev {
                             split = true;
                             break;
                         }
-                        why = if let Some(w) = e.message.split(": ").last().filter(|w| w.contains(" is only ")) {
-                            format!("no room: {}", w.trim_end_matches(" there"))
-                        } else if e.message.contains("zero thickness") {
-                            "no room: the rounds on either side would meet".to_string()
-                        } else if let Some(face) = e.message.split("would reach past the edge of ").nth(1).and_then(|t| t.split(' ').next()) {
-                            format!("no room: {face} is narrower than the {kind} there")
-                        } else if e.message.contains("leans away from the edge") {
-                            "not built yet: the line between the faces beside it leans away from it".to_string()
-                        } else if e.message.contains("sharp corner between curved side faces") {
-                            "not built yet: the outline turns a sharp corner between curved side faces there".to_string()
-                        } else if e.message.contains("not built yet") {
-                            "a corner the kernel cannot round yet".to_string()
+                        let reach_past = e.is(FaultKind::ReachesPast).then(|| e.fault.entity("narrow").and_then(|x| x.tag.as_ref())).flatten();
+                        (why, cause) = if let Some((t, w)) = narrow_face(&e) {
+                            (format!("no room: {t} is only {} mm wide", panda_kernel::blend::short(w)), Sharp::NoRoom(Some(w)))
+                        } else if e.is(FaultKind::FaceTooNarrow) && let Some(c) = &e.fault.consequence {
+                            (format!("no room: {c}"), Sharp::NoRoom(None))
+                        } else if e.is(FaultKind::ZeroThickness) {
+                            ("no room: the rounds on either side would meet".to_string(), Sharp::NoRoom(None))
+                        } else if let Some(face) = reach_past {
+                            (format!("no room: {face} is narrower than the {kind} there"), Sharp::NoRoom(None))
+                        } else if e.is(FaultKind::LeansAway) {
+                            ("not built yet: the line between the faces beside it leans away from it".to_string(), Sharp::Sides)
+                        } else if e.is(FaultKind::SharpCurvedCorner) {
+                            ("not built yet: the outline turns a sharp corner between curved side faces there".to_string(), Sharp::Sides)
+                        } else if e.fault.kind.is_not_built() {
+                            ("a corner the kernel cannot round yet".to_string(), Sharp::NotBuilt)
                         } else {
-                            "the kernel could not round it".to_string()
+                            ("the kernel could not round it".to_string(), Sharp::Other)
                         };
                     }
                 }
@@ -2632,21 +2664,21 @@ impl Ev {
                 let e0 = edges_here[0];
                 let faces: Vec<String> = body.edge_faces(e0).iter().map(|f| body.faces[f.ix()].tag.to_string()).collect();
                 for &x in &edges_here {
-                    skipped.push((mid(&body, x), format!("between {} ({why})", faces.join(" and "))));
+                    skipped.push((mid(&body, x), format!("between {} ({why})", faces.join(" and ")), cause));
                 }
             }
         }
         // The fallback rounded group by group: whatever new edge between this line's rounds and
         // the part's faces is still sharp was reached by no group. Listed, never left silently.
         if fallback_from.is_some() {
-            let why = if budget.saturating_sub(started.elapsed()).is_zero() {
-                crate::round_budget::why_not_tried(kind, budget)
+            let (why, cause) = if budget.saturating_sub(started.elapsed()).is_zero() {
+                (crate::round_budget::why_not_tried(kind, budget), Sharp::NotTried)
             } else {
-                crate::round_budget::WHY_SEAM.to_string()
+                (crate::round_budget::WHY_SEAM.to_string(), Sharp::Seam)
             };
             for x in crate::round_budget::seams(&body, &cands(&body, &skipped), name) {
                 let faces: Vec<String> = body.edge_faces(x).iter().map(|f| body.faces[f.ix()].tag.to_string()).collect();
-                skipped.push((mid(&body, x), format!("between {} ({why})", faces.join(" and "))));
+                skipped.push((mid(&body, x), format!("between {} ({why})", faces.join(" and ")), cause));
             }
         }
         let note_smaller = if smaller.is_empty() {
@@ -2665,7 +2697,7 @@ impl Ev {
         if left > 0 {
             // By where and why: "10 between body.top and cavity.side(-y) (no room: …), near (x, y, z)".
             let mut by: Vec<(String, usize, Vec3)> = Vec::new();
-            for (p, why) in &skipped {
+            for (p, why, _) in &skipped {
                 match by.iter_mut().find(|(w, _, _)| w == why) {
                     Some(g) => g.1 += 1,
                     None => by.push((why.clone(), 1, *p)),
@@ -2681,19 +2713,19 @@ impl Ev {
                     .path(format!("{}.{name}", pm.name))
                     .fix(&{
                         let mut fixes: Vec<String> = Vec::new();
-                        if skipped.iter().any(|(_, w)| w.split(" is only ").nth(1).and_then(|t| t.split(' ').next()?.parse::<f64>().ok()).is_some_and(|x| x < 0.5)) {
+                        if skipped.iter().any(|(_, _, c)| matches!(c, Sharp::NoRoom(Some(w)) if *w < 0.5)) {
                             fixes.push("a face under 0.5 mm wide is a sliver, left where a feature overhangs or almost lines up with another face (it sticks past a rounded corner, or sits a hair off flush): move that feature to line up exactly or to sit well inside, and the round fits".to_string());
                         }
-                        if skipped.iter().any(|(_, w)| w.contains(crate::round_budget::WHY_MARK)) {
+                        if skipped.iter().any(|(_, _, c)| *c == Sharp::NotTried) {
                             fixes.push(crate::round_budget::fix_not_tried(kind));
                         }
-                        if skipped.iter().any(|(_, w)| w.contains(crate::round_budget::WHY_SEAM)) {
+                        if skipped.iter().any(|(_, _, c)| *c == Sharp::Seam) {
                             fixes.push(crate::round_budget::fix_seam(kind));
                         }
-                        if skipped.iter().any(|(_, w)| w.contains("no room")) {
+                        if skipped.iter().any(|(_, _, c)| matches!(c, Sharp::NoRoom(_))) {
                             fixes.push(format!("where there is no room the part is thinner than two {kind}s: leave them sharp, use a smaller {kind} for the whole part, or make the wall thicker"));
                         }
-                        if skipped.iter().any(|(_, w)| w.contains("leans away") || w.contains("curved side faces")) {
+                        if skipped.iter().any(|(_, _, c)| *c == Sharp::Sides) {
                             fixes.push(format!(
                                 "edges along the sides of a loft or sweep (panda-edges, Not built yet, says which and the way round each): round each outline whole in one {kind}, not part of it; give sharp outline corners a radius (`rect(40, 40, r: 4)`); a smooth loft with a `circle` among three or more outlines needs `ruled: true`; a tapered box rounds fully as `rounded_box(…) draft 5`"
                             ));
@@ -2708,7 +2740,7 @@ impl Ev {
         }
         let d_extra = format!("{note_smaller}{d_extra}");
         if dbg {
-            let mut sk: Vec<String> = skipped.iter().map(|(p, w)| format!("({:.2}, {:.2}, {:.2}) {w}", p.x, p.y, p.z)).collect();
+            let mut sk: Vec<String> = skipped.iter().map(|(p, w, _)| format!("({:.2}, {:.2}, {:.2}) {w}", p.x, p.y, p.z)).collect();
             sk.sort();
             eprintln!("round result: {name} {total} candidates{d_extra}; faces {}, volume {:.4}", body.faces.len(), mass_props(&body).volume);
             for s in sk {
@@ -2723,9 +2755,9 @@ impl Ev {
             }
         }
         if !body.faces.iter().any(|f| f.tag.feature == name) {
-            let fix = if !skipped.is_empty() && skipped.iter().all(|(_, why)| why.contains(crate::round_budget::WHY_MARK)) {
+            let fix = if !skipped.is_empty() && skipped.iter().all(|(_, _, c)| *c == Sharp::NotTried) {
                 crate::round_budget::fix_not_tried(kind)
-            } else if !skipped.is_empty() && skipped.iter().all(|(_, why)| !why.contains("no room")) {
+            } else if !skipped.is_empty() && skipped.iter().all(|(_, _, c)| !matches!(c, Sharp::NoRoom(_))) {
                 format!("the kernel cannot round these edges yet (see the warning): leave the {kind} out, or pick other edges")
             } else {
                 format!("try a smaller {kind}")
@@ -3606,12 +3638,13 @@ fn instance_faces(tool: &Body, cutting: bool) -> Vec<(String, Option<FacePlace>)
 }
 
 pub(crate) fn kernel(e: panda_kernel::KernelError, span: Span) -> Fail {
-    let mut d = Diag::error("E0520", readable_points(&e.message), span);
+    let mut d = with_fault(Diag::error("E0520", readable_points(&e.message), span), &e);
+    let lost_track = e.is(FaultKind::CrossingEdges) || (e.is(FaultKind::RebuildFace) && e.fault.stage == panda_kernel::Stage::BuildSubfaces);
     match e.hint {
         Some(h) => d = d.fix(h),
         // Rebuild failures come from near-tangent geometry: a size a little different
         // almost always builds.
-        None if e.message.contains("could not rebuild face") || e.message.contains("cross without") => {
+        None if lost_track => {
             d = d.fix("the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again")
         }
         None => {}
@@ -4084,18 +4117,6 @@ fn feature_extents(b: &Body, name: &str) -> (Option<(Vec3, Vec3)>, Vec<(u32, (Ve
     (all, each)
 }
 
-/// The first point `Vec3 { x: …, y: …, z: … }` in a kernel message.
-fn point_in(m: &str) -> Option<Vec3> {
-    let (i, close) = match m.find("Vec3 { x: ") {
-        Some(i) => (i, '}'),
-        // "near (x, y, z)", or "the corner is at (x, y, z)".
-        None => (m.find("near (").map(|i| i + 5).or_else(|| m.find(" at (").map(|i| i + 4))?, ')'),
-    };
-    let tail = &m[i..];
-    let j = tail.find(close)?;
-    let n: Vec<f64> = tail[..j].split([',', ':', '(']).filter_map(|t| t.trim().parse::<f64>().ok()).collect();
-    (n.len() == 3).then(|| v3(n[0], n[1], n[2]))
-}
 
 /// The earlier round or chamfer (one of `blends`, not `name`) whose faces border the face
 /// tagged `face` near the ends of the edges being blended: the one that narrowed it there.
@@ -4159,8 +4180,39 @@ fn narrowed_by_feature(b: &Body, face: &str, ids: &[panda_kernel::EdgeId], blend
 /// From a blend's refusal, "(just under N mm)": the largest size whose blends leave some of
 /// the face they eat (the kernel works it out from the face's width and the angles). Empty
 /// where it does not say. A fix tries the size just below (`fixes::smaller`).
+/// The faces a kernel failure's record names, as their tags read.
+fn said(e: &panda_kernel::KernelError) -> Vec<String> {
+    e.fault.tags().map(|t| t.to_string()).collect()
+}
+
 fn largest_there(e: &panda_kernel::KernelError) -> String {
-    e.hint.as_deref().and_then(|h| h.split_once("just under ")).and_then(|(_, t)| t.split_once(" mm")).map_or(String::new(), |(n, _)| format!(" (just under {n} mm)"))
+    e.fault.number("largest").map_or(String::new(), |n| format!(" (just under {} mm)", panda_kernel::blend::short(n)))
+}
+
+/// The face a boolean could not rebuild, from a kernel failure's record.
+fn rebuilt_face(e: &panda_kernel::KernelError) -> Option<&panda_kernel::Tag> {
+    if !matches!(e.fault.kind, FaultKind::RebuildFace | FaultKind::CrossingEdges) || e.fault.stage != panda_kernel::Stage::BuildSubfaces {
+        return None;
+    }
+    e.fault.entity("face")?.tag.as_ref()
+}
+
+/// The face too narrow for a blend and how wide it is there, from a kernel failure's record.
+fn narrow_face(e: &panda_kernel::KernelError) -> Option<(&panda_kernel::Tag, f64)> {
+    if !e.is(FaultKind::FaceTooNarrow) {
+        return None;
+    }
+    Some((e.fault.entity("narrow")?.tag.as_ref()?, e.fault.number("width")?))
+}
+
+/// A refusal from the kernel with the kernel's record of it: the stage that found it and the
+/// faces involved (`= kernel:` in the digest).
+pub(crate) fn with_fault(d: Diag, e: &panda_kernel::KernelError) -> Diag {
+    let f = &e.fault;
+    if f.stage == panda_kernel::Stage::Unknown && f.entities.is_empty() {
+        return d;
+    }
+    d.kernel(f.summary(), f.signature())
 }
 
 const MEET_AT_CORNER: &str = "meet at the corner, and made one after the other the second has no room";

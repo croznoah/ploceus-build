@@ -2,7 +2,10 @@
 //! design to the smallest one that still shows the same problem (delta debugging).
 //!
 //! `--keep` is what must stay: an error or warning code (`E0520`, with the same message as
-//! the first build gives it, its numbers aside; `--loose`: any message with that code),
+//! the first build gives it, its numbers aside, and for a kernel refusal the same failure
+//! signature: the stage of the kernel operation that found it, the kind of failure and the
+//! kinds of faces and edges involved, so it never swaps one defect for another; `--loose`:
+//! any message with that code),
 //! `panic` (the build panics at the same place), `invalid` (a part that is not a valid solid or mesh), `timeout`, or
 //! a regular expression matched against the build's digest and its first refusal.
 //!
@@ -15,6 +18,11 @@
 //! 3. params are inlined (their value written where they are used) and their line dropped;
 //! 4. items of lists and arguments go (`at [a, b]` -> `at [a]`, `box(w, d, h: 3, r: 1)`);
 //! 5. numbers get simpler: whole, one significant figure, then half (smaller parts).
+//!
+//! For a kernel refusal it then writes the reproduction into `--emit <dir>` (default
+//! `.panda-reduce/<design>/`): `repro.panda` (the smallest design), the failing operation's
+//! operands (`*.brep`), `call.txt`, `failure.json` (the kernel's structured record) and
+//! `regression.rs` (a kernel test replaying it), from `panda explain` on the result.
 
 use crate::validation::outcome::{Outcome, Status, one_line};
 use std::collections::HashMap;
@@ -25,14 +33,15 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: panda reduce <file.panda> --keep <CODE|panic|invalid|timeout|regex> [--loose] [-o out.panda] [--time 60s] [--jobs n] [--cap 20s]";
+const USAGE: &str = "usage: panda reduce <file.panda> --keep <CODE|panic|invalid|timeout|regex> [--loose] [-o out.panda] [--emit dir] [--time 60s] [--jobs n] [--cap 20s]";
 
 /// What a smaller design must still show.
 pub enum Keep {
     /// An error or warning code in the build, with the message the first build gave it (its
     /// numbers left out): the same refusal, not just any with that code. `None` (`--loose`):
-    /// any message.
-    Code(String, Option<String>),
+    /// any message. With the failure signature the first build gave it, when the kernel
+    /// refused (`Fault::signature`: operation, stage, kind, entity kinds): the same defect.
+    Code(String, Option<String>, Option<String>),
     /// A panic, at this place (`file.rs:line`) when the first build said where.
     Panic(Option<String>),
     Invalid,
@@ -44,7 +53,7 @@ impl Keep {
     pub fn parse(s: &str) -> Result<Keep, String> {
         let code = s.len() == 5 && s.starts_with(['E', 'W', 'N']) && s[1..].bytes().all(|b| b.is_ascii_digit());
         Ok(match s {
-            _ if code => Keep::Code(s.to_string(), None),
+            _ if code => Keep::Code(s.to_string(), None, None),
             "panic" | "crash" => Keep::Panic(None),
             "invalid" => Keep::Invalid,
             "timeout" => Keep::Timeout,
@@ -55,8 +64,8 @@ impl Keep {
     /// Whether one build shows it.
     pub fn holds(&self, r: &Trial) -> bool {
         match self {
-            Keep::Code(c, None) => r.outcome.codes.iter().any(|x| x == c) || r.digest.contains(&format!("[{c}]")),
-            Keep::Code(c, Some(sig)) => messages(&r.digest, c).iter().any(|m| m == sig),
+            Keep::Code(c, None, _) => r.outcome.codes.iter().any(|x| x == c) || r.digest.contains(&format!("[{c}]")),
+            Keep::Code(c, Some(msg), sig) => messages(&r.digest, c).iter().any(|m| m == msg) && sig.as_ref().is_none_or(|s| r.signatures.iter().any(|(rc, _, rs)| rc == c && rs == s)),
             Keep::Panic(at) => r.outcome.status == Status::Crashed && r.panic.is_some() && at.as_ref().is_none_or(|a| r.panic.as_deref() == Some(a.as_str())),
             Keep::Invalid => r.outcome.status == Status::Invalid,
             Keep::Timeout => r.outcome.status == Status::Timeout,
@@ -116,6 +125,8 @@ pub struct Trial {
     /// Where it panicked (`crates/x/src/y.rs:12`), from the panic message.
     pub panic: Option<String>,
     pub wall_ms: f64,
+    /// Kernel refusals' failure signatures: (code, feature path, signature).
+    pub signatures: Vec<(String, String, String)>,
 }
 
 /// Builds `text` as if it were the file `beside` (in its folder, so the files it uses are
@@ -125,7 +136,7 @@ pub fn try_build(exe: &Path, beside: &Path, text: &str, meshes: bool, cap: Durat
     let dir = beside.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let tmp = dir.join(format!(".panda-reduce-{}-{}.tmp", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
     if let Err(e) = std::fs::write(&tmp, text) {
-        return Trial { outcome: Outcome::new(Status::Crashed, format!("cannot write {}: {e}", tmp.display())), digest: String::new(), panic: None, wall_ms: 0.0 };
+        return Trial { outcome: Outcome::new(Status::Crashed, format!("cannot write {}: {e}", tmp.display())), digest: String::new(), panic: None, wall_ms: 0.0, signatures: Vec::new() };
     }
     let mut cmd = Command::new(exe);
     cmd.arg("classify").arg(&tmp).arg("--digest");
@@ -152,9 +163,18 @@ pub fn try_build(exe: &Path, beside: &Path, text: &str, meshes: bool, cap: Durat
             Outcome::new(Status::Crashed, one_line(&format!("exit {s}: {why}")))
         }
     };
-    // The digest is everything before the tag line.
-    let digest = out.lines().take_while(|l| !l.starts_with(crate::validation::outcome::TAG)).collect::<Vec<_>>().join("\n");
-    Trial { outcome, digest, panic, wall_ms: wall }
+    // The digest is everything before the tag line, the signature lines aside.
+    let sig_tag = crate::validation::outcome::SIGNATURE_TAG;
+    let digest = out.lines().take_while(|l| !l.starts_with(crate::validation::outcome::TAG)).filter(|l| !l.starts_with(sig_tag)).collect::<Vec<_>>().join("\n");
+    let signatures = out
+        .lines()
+        .filter_map(|l| l.strip_prefix(sig_tag)?.strip_prefix('\t'))
+        .filter_map(|l| {
+            let f: Vec<&str> = l.splitn(3, '\t').collect();
+            (f.len() == 3).then(|| (f[0].to_string(), f[1].to_string(), f[2].to_string()))
+        })
+        .collect();
+    Trial { outcome, digest, panic, wall_ms: wall, signatures }
 }
 
 /// Runs `cmd`, killed after `cap`: its exit status (`None`: killed), stdout, stderr, wall ms.
@@ -823,6 +843,57 @@ impl Args {
     }
 }
 
+/// Writes the reproduction of the reduced design's kernel refusal into `emit`: `repro.panda`,
+/// then (from `panda explain` on it) the failing operation's operands, `call.txt`,
+/// `failure.json` and `regression.rs`, a kernel test that replays it and checks its signature.
+fn emit_repro(exe: &Path, beside: &Path, text: &str, emit: &Path, code: &str, feature: &str, sig: &str) -> Result<Vec<String>, String> {
+    std::fs::create_dir_all(emit).map_err(|e| format!("{}: {e}", emit.display()))?;
+    std::fs::write(emit.join("repro.panda"), text).map_err(|e| e.to_string())?;
+    // Explained beside the original, so the files it uses are found.
+    let dir = beside.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let tmp = dir.join(format!(".panda-reduce-{}-repro.tmp", std::process::id()));
+    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    let work = emit.join("explain");
+    let mut cmd = Command::new(exe);
+    cmd.arg("explain").arg(&tmp).arg("--out").arg(&work).arg("--no-render").env("PANDA_NO_HISTORY", "1").env("PANDA_SIM_CACHE", "off");
+    if feature != "-" {
+        cmd.arg("--feature").arg(feature);
+    }
+    let (status, out, err, _) = run_capped(cmd, Duration::from_secs(300));
+    let _ = std::fs::remove_file(&tmp);
+    let fixture = work.join("fixture");
+    if status.is_none() || !fixture.join("call.txt").exists() {
+        let why = out.lines().chain(err.lines()).rev().find(|l| !l.trim().is_empty()).unwrap_or("").to_string();
+        return Err(format!("`panda explain` kept no kernel failure for {code} {feature}: {why}"));
+    }
+    let mut copied = Vec::new();
+    for f in std::fs::read_dir(&fixture).map_err(|e| e.to_string())?.flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        if name == "repro.rs" {
+            continue;
+        }
+        std::fs::copy(f.path(), emit.join(&name)).map_err(|e| format!("{name}: {e}"))?;
+        copied.push(name);
+    }
+    copied.sort();
+    let _ = std::fs::remove_dir_all(&work);
+    let json = std::fs::read_to_string(emit.join("failure.json")).unwrap_or_default();
+    let got = panda_kernel::Fault::signature_in_json(&json).unwrap_or_default();
+    let abs = std::fs::canonicalize(emit).unwrap_or(emit.to_path_buf());
+    let name: String = format!("{}_{}", code.to_ascii_lowercase(), feature).chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+    let test = format!(
+        "// `panda reduce`: {code} at {feature}, failure {sig}.\n// Kept for good: cargo run --profile iter -p panda-kernel --example replay -- {dir} --promote {name}\n#[test]\nfn reduced_{name}() {{\n    let fx = panda_kernel::snapshot::load(std::path::Path::new({dir:?})).unwrap();\n    match fx.replay() {{\n        panda_kernel::snapshot::Replay::Failed(e) => assert_eq!(e.fault.signature(), {sig:?}, \"{{e}}\"),\n        panda_kernel::snapshot::Replay::Built(_, ok) => assert!(ok, \"builds, but not a valid solid\"),\n    }}\n}}\n",
+        dir = abs.display().to_string()
+    );
+    std::fs::write(emit.join("regression.rs"), test).map_err(|e| e.to_string())?;
+    let mut lines = vec![format!("reproduction: {} (repro.panda, {}, regression.rs)", abs.display(), copied.join(", "))];
+    if got != sig {
+        lines.push(format!("warning: the kernel operation explain kept fails as {got}, not {sig} (the build's refusal came from another call)"));
+    }
+    lines.push(format!("  replay: cargo run --profile iter -p panda-kernel --example replay -- {}", abs.display()));
+    Ok(lines)
+}
+
 fn describe(t: &Trial) -> String {
     match t.outcome.status {
         Status::Valid => "valid".into(),
@@ -835,7 +906,7 @@ fn describe(t: &Trial) -> String {
 }
 
 pub fn run(args: &[String]) -> ExitCode {
-    let a = match Args::parse(args, &["--keep", "-o", "--out", "--time", "--jobs", "--cap"], &["--loose"]) {
+    let a = match Args::parse(args, &["--keep", "-o", "--out", "--emit", "--time", "--jobs", "--cap"], &["--loose"]) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("{e}\n{USAGE}");
@@ -896,10 +967,12 @@ pub fn run(args: &[String]) -> ExitCode {
         *at = first.panic.clone();
     }
     // The same refusal: its message as the first build gives it (unless `--loose`).
-    if let Keep::Code(c, sig) = &mut keep
+    if let Keep::Code(c, msg, sig) = &mut keep
         && !a.has("--loose")
     {
-        *sig = messages(&first.digest, c).into_iter().next();
+        *msg = messages(&first.digest, c).into_iter().next();
+        // And the same kernel failure: the first refusal with that code that has a signature.
+        *sig = first.signatures.iter().find(|(rc, _, _)| rc == c).map(|x| x.2.clone());
     }
     if !keep.holds(&first) {
         println!("not reproduced: {path} came to {} (--keep wants it to show the problem it is reduced for)", describe(&first));
@@ -962,6 +1035,9 @@ pub fn run(args: &[String]) -> ExitCode {
         if timed_out { " (stopped at the --time limit: run it again on the output to go further)" } else { "" }
     );
     let _ = writeln!(o, "still: {}", describe(&last));
+    if let Keep::Code(c, _, Some(sig)) = &keep {
+        let _ = writeln!(o, "same failure: {c} {sig}");
+    }
     if !keep.holds(&last) {
         let _ = writeln!(o, "warning: the last build of the result did not show the problem (it is flaky: a wall-clock limit, or load)");
     }
@@ -977,6 +1053,23 @@ pub fn run(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
         let _ = writeln!(o, "wrote {dest}");
+    }
+    // The reproduction of a kernel refusal: design, operands, record, test.
+    if let Keep::Code(c, _, Some(sig)) = &keep
+        && let Some((code, fpath, _)) = last.signatures.iter().find(|(rc, _, rs)| rc == c && rs == sig)
+    {
+        let stem = file.file_stem().map_or("design".into(), |s| s.to_string_lossy().into_owned());
+        let emit = PathBuf::from(flag("--emit").unwrap_or_else(|| format!(".panda-reduce/{stem}")));
+        match emit_repro(&exe, &file, &out, &emit, code, fpath, sig) {
+            Ok(lines) => {
+                for l in lines {
+                    let _ = writeln!(o, "{l}");
+                }
+            }
+            Err(e) => {
+                let _ = writeln!(o, "reproduction not written: {e}");
+            }
+        }
     }
     let _ = writeln!(o, "---- smallest design ----");
     o.push_str(&out);
@@ -1039,7 +1132,7 @@ mod tests {
 
     #[test]
     fn keep_parses() {
-        assert!(matches!(Keep::parse("E0520"), Ok(Keep::Code(_, None))));
+        assert!(matches!(Keep::parse("E0520"), Ok(Keep::Code(_, None, None))));
         let d = "problems\nerror[E0904] stand.col_v: the fillet would leave a step (near (15.00, -11.75, 210.68)): not built\n   = fix: x";
         assert_eq!(messages(d, "E0904"), vec!["the fillet would leave a step (near (#, #, #)): not built | x".to_string()]);
         assert!(messages(d, "E0520").is_empty());

@@ -1,0 +1,13 @@
+{
+  "signature": "union/build-subfaces/crossing-edges[face:plane]",
+  "op": "union",
+  "stage": "build-subfaces",
+  "kind": "crossing-edges",
+  "within": [],
+  "entities": [{"role": "face", "body": 1, "face": 1, "tag": "b.bottom", "surface": "plane"}],
+  "numbers": {"pieces": 8.0},
+  "consequence": null,
+  "at": [-2.878829252754432, 8.980724015532848, 1.374854293159359],
+  "hint": null,
+  "message": "could not rebuild face b.bottom: edges cross without a shared vertex near Vec3 { x: -2.878829252754432, y: 8.980724015532848, z: 1.374854293159359 }"
+}

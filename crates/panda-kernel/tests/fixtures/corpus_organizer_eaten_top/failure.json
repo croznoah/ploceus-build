@@ -1,0 +1,13 @@
+{
+  "signature": "fillet/junction-check/zero-thickness[edge:line,face:plane]",
+  "op": "fillet",
+  "stage": "junction-check",
+  "kind": "zero-thickness",
+  "within": [],
+  "entities": [{"role": "eaten", "face": 5, "tag": "body.top", "surface": "plane"}, {"role": "edge", "edge": 1, "surface": "line"}, {"role": "edge", "edge": 25, "surface": "line"}],
+  "numbers": {"width": 2.0, "size": 1.5, "largest": 0.9999999999999998},
+  "consequence": "the fillets eat body.top whole",
+  "at": [0.0, -22.0, 90.0],
+  "hint": "the fillets on either side of body.top leave none of it: it is narrower than twice the fillet; the largest fillet that fits there is just under 1 mm",
+  "message": "the result would have zero thickness along an edge near (0.000, -22.000, 90.000)"
+}

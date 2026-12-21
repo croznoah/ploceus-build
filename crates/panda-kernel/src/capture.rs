@@ -31,6 +31,16 @@ pub enum Call {
 }
 
 impl Call {
+    /// The operation, as a failure record names it.
+    pub fn op(&self) -> crate::FaultOp {
+        use crate::FaultOp;
+        match self {
+            Call::Boolean { op } | Call::FeatureBoolean { op } => FaultOp::of_bool(*op),
+            Call::Blend { kind, .. } | Call::RestOfOutline { kind, .. } => FaultOp::of_blend(*kind),
+            Call::Shell { .. } => FaultOp::Shell,
+        }
+    }
+
     /// The kernel function's name.
     pub fn name(&self) -> &'static str {
         match self {
@@ -122,8 +132,12 @@ pub fn on() -> bool {
 /// Runs `f`, an operation on `operands`; when it fails at the outermost level while keeping
 /// is on, keeps it (`call` is only worked out then).
 pub(crate) fn watch(operands: &[&Body], call: impl FnOnce() -> Call, f: impl FnOnce() -> Result<Body, KernelError>) -> Result<Body, KernelError> {
-    if !on() {
-        return f();
+    if !on() && crate::fault::dump_dir().is_none() {
+        // The failure record names the operation it was found inside.
+        return f().map_err(|e| {
+            let op = call().op();
+            e.within(op)
+        });
     }
     let depth = DEPTH.with(|d| {
         let v = d.get();
@@ -139,13 +153,19 @@ pub(crate) fn watch(operands: &[&Body], call: impl FnOnce() -> Call, f: impl FnO
     let down = Down;
     let r = f();
     drop(down);
-    if depth == 0
-        && let Err(e) = &r
-    {
-        let fail = Failure { call: call(), operands: operands.iter().map(|b| (*b).clone()).collect(), error: e.clone() };
-        LOG.lock().unwrap_or_else(|e| e.into_inner()).push(fail);
+    let Err(e) = r else { return r };
+    let call = call();
+    let e = e.within(call.op());
+    if depth == 0 {
+        let fail = Failure { call, operands: operands.iter().map(|b| (*b).clone()).collect(), error: e.clone() };
+        if let Some(dir) = crate::fault::dump_dir() {
+            crate::snapshot::write_numbered(dir, &fail);
+        }
+        if on() {
+            LOG.lock().unwrap_or_else(|e| e.into_inner()).push(fail);
+        }
     }
-    r
+    Err(e)
 }
 
 /// As [`watch`] for an operation whose failure is a returned `Some(error)`.

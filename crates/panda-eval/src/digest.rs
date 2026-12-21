@@ -257,8 +257,12 @@ pub fn json(m: &Model) -> String {
         .diags
         .iter()
         .map(|d| {
+            let kernel = match (&d.kernel, &d.signature) {
+                (Some(k), Some(g)) => format!(",\"kernel\":{},\"signature\":{}", s(k), s(g)),
+                _ => String::new(),
+            };
             format!(
-                "{{\"severity\":{},\"code\":{},\"message\":{}}}",
+                "{{\"severity\":{},\"code\":{},\"message\":{}{kernel}}}",
                 s(if d.severity == Severity::Error { "error" } else { "warning" }),
                 s(d.code),
                 s(&d.message)

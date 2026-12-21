@@ -603,7 +603,7 @@ fn gear_desc(g: &GearSpec) -> String {
 
 fn kernel_err(span: Span) -> impl Fn(panda_kernel::KernelError) -> Fail {
     move |e: panda_kernel::KernelError| {
-        let d = Diag::error("E0520", e.message, span);
+        let d = crate::part::with_fault(Diag::error("E0520", e.message.clone(), span), &e);
         Fail::D(match e.hint {
             Some(h) => d.fix(h),
             None => d,

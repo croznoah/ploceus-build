@@ -23,6 +23,7 @@ pub mod display;
 pub mod draft;
 pub mod dump;
 pub mod extrude;
+pub mod fault;
 pub mod fit;
 pub mod font;
 pub mod fullround;
@@ -48,6 +49,7 @@ mod ruling;
 pub mod splines;
 mod section_track;
 mod snap;
+pub mod snapshot;
 mod straighten;
 pub mod step;
 pub mod step_read;
@@ -81,6 +83,7 @@ pub use splines::as_splines;
 pub use sweep::{Path, SweepNames, loft, sweep};
 pub use spine::loft_along;
 pub use topo::{Body, EdgeId, FaceId, Tag};
+pub use fault::{Entity, Fault, Kind as FaultKind, Op as FaultOp, Stage};
 
 /// A kernel operation that could not be done, with what to change.
 #[derive(Clone, Debug, PartialEq)]
@@ -95,6 +98,9 @@ pub struct KernelError {
     /// attempt's places, on the same body (empty: it failed some other way). The same blend
     /// without the places set aside meets the next of `spots` only while one of these still fails.
     pub split_spots: Option<Vec<Spot>>,
+    /// What went wrong, as data (`fault`): the operation, the stage that found it, the kind
+    /// of failure, the faces and numbers involved. Callers decide on this, never on `message`.
+    pub fault: Fault,
 }
 
 /// One place a blend failed: its message (as `KernelError::message` would say it), the face the
@@ -106,6 +112,8 @@ pub struct Spot {
     pub face: FaceId,
     pub tag: Tag,
     pub edges: [EdgeId; 2],
+    /// Where (the middle of the zero-thickness edge).
+    pub at: panda_geom::Vec3,
 }
 
 impl KernelError {
@@ -115,11 +123,86 @@ impl KernelError {
             hint: None,
             spots: Vec::new(),
             split_spots: None,
+            fault: Fault::default(),
         }
     }
     pub fn hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = Some(hint.into());
         self
+    }
+    /// The operation that found the failure (kept when already set by a deeper layer).
+    pub fn op(mut self, op: FaultOp) -> Self {
+        if self.fault.op == FaultOp::Unknown {
+            self.fault.op = op;
+        }
+        self
+    }
+    /// The stage that found it (kept when already set).
+    pub fn stage(mut self, stage: Stage) -> Self {
+        if self.fault.stage == Stage::Unknown {
+            self.fault.stage = stage;
+        }
+        self
+    }
+    /// What kind of failure it is.
+    pub fn kind(mut self, kind: FaultKind) -> Self {
+        self.fault.kind = kind;
+        self
+    }
+    /// Op, stage and kind at once.
+    pub fn at_stage(self, op: FaultOp, stage: Stage, kind: FaultKind) -> Self {
+        self.op(op).stage(stage).kind(kind)
+    }
+    pub fn entity(mut self, e: Entity) -> Self {
+        self.fault.entities.push(e);
+        self
+    }
+    /// Face `f` of `b` as an entity with role `role`.
+    pub fn face(self, b: &Body, f: FaceId, role: &str) -> Self {
+        let e = fault::face_entity(b, f, role);
+        self.entity(e)
+    }
+    /// Faces `fs` of `b` as entities with role `role`.
+    pub fn faces(mut self, b: &Body, fs: &[FaceId], role: &str) -> Self {
+        for &f in fs {
+            self = self.face(b, f, role);
+        }
+        self
+    }
+    /// Edge `e` of `b` as an entity with role `role`.
+    pub fn edge(self, b: &Body, e: EdgeId, role: &str) -> Self {
+        let x = fault::edge_entity(b, e, role);
+        self.entity(x)
+    }
+    pub fn num(mut self, name: &'static str, v: f64) -> Self {
+        self.fault.numbers.push((name, v));
+        self
+    }
+    pub fn place(mut self, p: panda_geom::Vec3) -> Self {
+        self.fault.at = Some(p);
+        self
+    }
+    pub fn consequence(mut self, c: impl Into<String>) -> Self {
+        self.fault.consequence = Some(c.into());
+        self
+    }
+    /// Found inside operation `op` (an outer layer passing the failure on).
+    pub fn within(mut self, op: FaultOp) -> Self {
+        if self.fault.op == FaultOp::Unknown {
+            self.fault.op = op;
+        } else if self.fault.op != op && self.fault.within.last() != Some(&op) {
+            self.fault.within.push(op);
+        }
+        self
+    }
+    /// The same failure told in other words (the record is kept).
+    pub fn reworded(mut self, message: impl Into<String>) -> Self {
+        self.message = message.into();
+        self
+    }
+    /// The kind of failure.
+    pub fn is(&self, k: FaultKind) -> bool {
+        self.fault.kind == k
     }
 }
 

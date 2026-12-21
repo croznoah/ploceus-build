@@ -50,7 +50,7 @@ fn moved(s: &Surface, sense: bool, law: &Law) -> Result<Surface, KernelError> {
             let (o, x, y) = (map(frame.origin), lin(frame.x), lin(frame.y));
             let z = x.cross(y);
             if z.length() < 1e-9 {
-                return Err(KernelError::new("the wall thickness changes so fast that a face folds over"));
+                return Err(KernelError::new("the wall thickness changes so fast that a face folds over").kind(crate::FaultKind::Folds));
             }
             let z = z.normalized();
             // The natural normal keeps its side of the face.
@@ -59,7 +59,7 @@ fn moved(s: &Surface, sense: bool, law: &Law) -> Result<Surface, KernelError> {
         }
         Surface::Cylinder { frame, radius } | Surface::Cone { frame, radius, .. } => {
             if frame.z.cross(law.dir).length() > 1e-9 {
-                return Err(KernelError::new("a round face whose axis does not run along the law: its inside would not be round").hint("run the law along the round face's axis, or give the shell one thickness"));
+                return Err(KernelError::new("a round face whose axis does not run along the law: its inside would not be round").kind(crate::FaultKind::LawOffAxis).hint("run the law along the round face's axis, or give the shell one thickness"));
             }
             let slope = match s {
                 Surface::Cone { half_angle, .. } => half_angle.tan(),
@@ -99,7 +99,10 @@ pub fn shell_law(b: &Body, law: &Law, open: &[FaceId], feature: &str) -> Result<
             // The inside runs out through an open face.
             crate::offset::offset_surface(s, if f.sense { 1.0 } else { -1.0 })?
         } else {
-            moved(s, f.sense, law).map_err(|e| KernelError { message: format!("{} ({})", e.message, f.tag), ..e })?
+            moved(s, f.sense, law).map_err(|e| {
+                let m = format!("{} ({})", e.message, f.tag);
+                e.reworded(m).op(crate::FaultOp::Shell).stage(crate::Stage::OffsetFace).entity(crate::fault::tag_entity(&f.tag, Some(s), "face"))
+            })?
         });
     }
     let mut inner = crate::offset::offset_onto(b, surfs)?;

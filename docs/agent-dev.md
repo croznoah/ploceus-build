@@ -313,6 +313,48 @@ or Dioxus subsecond's binary patching) was considered and not done:
 
 ## Debugging a refusal: explain, reduce, dumps, corpus finder, bisect
 
+### The failure record (panda_kernel::fault)
+
+Every `KernelError` carries `fault: Fault`, the failure as data, kept through every layer
+(kernel, evaluator, digest, explain, reduce):
+
+- `op`: the operation the caller asked for (`union`, `fillet`, `shell`, `offset`, ...), and
+  `within`: the outer operations it ran inside (a boolean inside a loft along, an import);
+- `stage`: where in the operation it stopped: `intersect`, `split-edges`, `build-subfaces`,
+  `classify-subface`, `zero-thickness`, `sew`, `validate`, `near-touch`, `blend-size`,
+  `blend-trace`, `blend-terminate`, `junction-check`, `offset-face`, `budget`, ...;
+- `kind`: what went wrong (`rebuild-face`, `crossing-edges`, `invalid-body`, `too-tight`,
+  `face-too-narrow`, `zero-thickness`, `reaches-past`, `leans-away`, `tool-step`, ...);
+- `entities`: the faces and edges involved, each with its role (`face`, `narrow`, `eaten`,
+  `corner`, `side`, `tool`, ...), body, index, feature tag, surface or curve kind and tolerance;
+- `numbers` (`width`, `size`, `largest`, `gap`, `open edges`, ...), `consequence`, `at` (a point);
+- `detail` (only when captured or dumped): the face's UV loops and the marched curves.
+
+Code decides on these fields (`e.is(FaultKind::TooTight)`, `e.fault.number("largest")`,
+`e.fault.entity("narrow")`), never on the message text; the message and hint are for people.
+`fault.signature()` (`union/build-subfaces/rebuild-face[face:spline]`: op, stage, kind, entity
+kinds) names the defect regardless of design. The digest keeps its codes and fix lines and adds
+`= kernel: <record>` under a kernel refusal; `--json` diags carry `kernel` and `signature`.
+
+### Failure snapshots (PANDA_DUMP_FAIL) and replay
+
+    PANDA_DUMP_FAIL=/tmp/fails panda build d.panda          # or any test, fuzz run, corpus
+    cargo run --profile iter -p panda-kernel --example replay -- /tmp/fails/<pid>-000-feature_boolean-union
+    cargo run --profile iter -p panda-kernel --example replay -- --all /tmp/fails
+    cargo run --profile iter -p panda-kernel --example replay -- <fixture> --promote <name>
+
+With `PANDA_DUMP_FAIL=<dir>` every refused top-level boolean, blend, shell or rest-of-outline
+writes a fixture `<dir>/<pid>-<n>-<call>-<op>/`: the operands (`a.brep`, `b.brep`), the call
+(`call.txt`, one line), `failure.json` (the record above, with message and hint), `repro.rs`,
+and for a face that could not be rebuilt `uv.svg` (its UV loops, the marched curves, the
+failure point in red) and `curves.txt`. `panda explain` writes the same fixture into
+`<out>/fixture/`. `replay` reruns the call on the operands (milliseconds for most booleans),
+says whether it fails the same way (same signature), prints the record and traces each entity
+with its edges' and vertices' tolerances against `tol::LINEAR`; exit 0 same, 1 differs.
+`--promote <name>` copies it to `crates/panda-kernel/tests/fixtures/<name>/` with `expect.txt`
+(`refuses <signature>`, or `valid` once fixed: edit it when the kernel fix lands);
+`cargo test --profile iter -p panda-kernel fixtures::` replays every kept fixture.
+
 Build the tools with the iter profile (`cargo build --profile iter -p panda-cli`, then
 `target/iter/panda ...`); they need no other setup. Options may come before or after the
 file; an unknown option, an option without its value or a second file is a usage error
@@ -376,12 +418,14 @@ offset, draft or full round shows as an evaluator refusal with the part before i
 
 ### reduce: the smallest design that still fails (panda reduce)
 
-    panda reduce <file.panda> --keep <what> [--loose] [-o out.panda] [--time 60s] [--jobs n] [--cap 20s]
+    panda reduce <file.panda> --keep <what> [--loose] [-o out.panda] [--emit dir] [--time 60s] [--jobs n] [--cap 20s]
 
 `--keep` is the problem that must stay:
 
-- a code (`E0520`): by default with the same message and fix line, numbers aside, so it does
-  not wander off to another refusal with that code; `--loose` takes any message;
+- a code (`E0520`): by default with the same message and fix line, numbers aside, and for a
+  kernel refusal the same failure signature (op, stage, kind, entity kinds), so it does not
+  wander off to another refusal or another kernel defect with that code; `--loose` takes any
+  message;
 - `panic`: a panic at the same `file.rs:line`;
 - `invalid`: a part's solid or mesh is broken (what `panda corpus` counts as invalid);
 - `timeout`: the build runs past `--cap` (default 20 s here; give a long `--time`, e.g. 10m);
@@ -407,6 +451,11 @@ Output: a summary line, what the result comes to, then the design:
     reduced corpus/runs/ho-opus/o-headphones.panda: 29 -> 6 lines, 1715 -> 213 chars (88% smaller), 275 builds in 19 s
     still: refused:E0904: E0904 stand.col_v: the fillet would leave a step where ...
     ---- smallest design ----
+
+For a kernel refusal it also prints `same failure: E0520 fillet/junction-check/...` and writes
+the reproduction into `--emit` (default `.panda-reduce/<design>/`, git-ignored): `repro.panda`,
+the operands, `call.txt`, `failure.json` and `regression.rs` (a kernel test replaying it and
+checking the signature); promote it with `replay <dir> --promote <name>`.
 
 Exit 0 when reduced (or nothing could go); 2 when the design does not show the problem to
 begin with (`not reproduced: ... came to valid`) or on a usage error. When it stops at the

@@ -23,8 +23,7 @@ const STEPS: [f64; 2] = [0.01, 0.05];
 /// Whether `e` is a boolean failure of the kind a placement causes (as opposed to a
 /// refusal already in plain words, or a budget running out).
 pub fn placement_failure(e: &KernelError) -> bool {
-    let m = &e.message;
-    m.starts_with("boolean produced an invalid body") || m.starts_with("could not rebuild face") || m.starts_with("could not ")
+    e.fault.kind.is_topology()
 }
 
 /// The name a refusal uses for a body: its feature (from its faces' tags).
@@ -32,13 +31,10 @@ fn feature_of(b: &Body) -> String {
     b.faces.first().map(|f| f.tag.feature.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| "the second shape".to_string())
 }
 
-/// Where the failure happened, if its message says ("near Vec3 { x, y, z }").
-fn place_in(m: &str) -> Option<Vec3> {
-    let i = m.find("near Vec3 {")?;
-    let rest = &m[i + "near Vec3 {".len()..];
-    let end = rest.find('}')?;
-    let nums: Vec<f64> = rest[..end].split(',').filter_map(|kv| kv.split(':').nth(1)?.trim().parse().ok()).collect();
-    (nums.len() == 3).then(|| Vec3 { x: nums[0], y: nums[1], z: nums[2] })
+/// Where the failure happened, when it is a place two faces' edges meet: edges crossing
+/// without a shared vertex, or an edge left without its two faces.
+fn place_in(e: &KernelError) -> Option<Vec3> {
+    matches!(e.fault.kind, crate::FaultKind::CrossingEdges | crate::FaultKind::InvalidBody).then_some(e.fault.at)?
 }
 
 /// The faces of `b` passing within 1e-3 mm of `p` (on their surface, inside their edges'
@@ -76,7 +72,7 @@ const TANGENT: f64 = 1e-3;
 /// Where boolean failure `e` happened, when a face of `a` and a face of `b` are tangent (or
 /// flush) there: the place and the faces through it.
 fn tangent_contact(a: &Body, b: &Body, e: &KernelError) -> Option<(Vec3, Vec<String>)> {
-    let p = place_in(&e.message)?;
+    let p = place_in(e)?;
     let (fa, fb) = (faces_at(a, p), faces_at(b, p));
     let tangent = fa.iter().any(|x| fb.iter().any(|y| x.1.cross(y.1).length() <= TANGENT));
     tangent.then(|| (p, fa.into_iter().chain(fb).map(|f| f.0).collect()))
@@ -110,14 +106,19 @@ pub fn refusal(a: &Body, b: &Body, e: &KernelError, run: &dyn Fn(&Body) -> Resul
                 continue;
             }
             let feature = feature_of(b);
+            // The record of where the boolean lost track, now known to be a tangent contact.
+            let mut fault = e.fault.clone();
+            fault.consequence = Some(format!("{} at {}; moved {step} mm along {name} it builds", fault.kind.name(), fault.stage.name()));
+            fault.kind = crate::FaultKind::Tangent;
+            fault.numbers.push(("move", step));
             return Some(
-                KernelError::new(format!(
+                KernelError { fault, ..KernelError::new(format!(
                     "the shapes touch near ({:.3}, {:.3}, {:.3}) ({}) without crossing: faces tangent there, which the kernel cannot settle exactly",
                     p.x,
                     p.y,
                     p.z,
                     faces.join(", ")
-                ))
+                )) }
                 .hint(format!(
                     "move `{feature}` {step} mm along {name} (tried: it then builds), or make the touching faces either meet exactly flush or cross by at least 0.05 mm"
                 )),
@@ -132,17 +133,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_the_place_from_a_message() {
-        let m = "could not rebuild face a.side: edges cross without a shared vertex near Vec3 { x: -7.5, y: 7.5, z: 7.25 }";
-        assert_eq!(place_in(m), Some(Vec3 { x: -7.5, y: 7.5, z: 7.25 }));
-        assert_eq!(place_in("boolean produced an invalid body: edge 1 is used by 1 coedges"), None);
+    fn reads_the_place_from_the_record() {
+        use crate::FaultKind as K;
+        let p = Vec3 { x: -7.5, y: 7.5, z: 7.25 };
+        // The words do not matter: the record does.
+        assert_eq!(place_in(&KernelError::new("anything").kind(K::CrossingEdges).place(p)), Some(p));
+        assert_eq!(place_in(&KernelError::new("could not rebuild face a.side: edges cross near Vec3 { x: 1.0, y: 2.0, z: 3.0 }")), None);
+        assert_eq!(place_in(&KernelError::new("x").kind(K::InvalidBody)), None);
+        // A place that is not where edges meet (a zero-thickness contact) is not a placement.
+        assert_eq!(place_in(&KernelError::new("x").kind(K::ZeroThickness).place(p)), None);
     }
 
     #[test]
     fn only_placement_failures_are_retried() {
-        assert!(placement_failure(&KernelError::new("boolean produced an invalid body: edge 3 is used by 1 coedges")));
-        assert!(placement_failure(&KernelError::new("could not rebuild face b.top: a hole lies outside every boundary")));
-        assert!(!placement_failure(&KernelError::new("the result is empty")));
-        assert!(!placement_failure(&KernelError::new("the shapes nearly touch: a.side and b.side are 1e-5 mm apart")));
+        use crate::FaultKind as K;
+        assert!(placement_failure(&KernelError::new("x").kind(K::InvalidBody)));
+        assert!(placement_failure(&KernelError::new("x").kind(K::RebuildFace)));
+        assert!(placement_failure(&KernelError::new("x").kind(K::Unclassified)));
+        assert!(!placement_failure(&KernelError::new("x").kind(K::Empty)));
+        assert!(!placement_failure(&KernelError::new("x").kind(K::NearTouch)));
+        // A message that reads like one is not one without the record.
+        assert!(!placement_failure(&KernelError::new("could not rebuild face b.top: a hole lies outside every boundary")));
     }
 }

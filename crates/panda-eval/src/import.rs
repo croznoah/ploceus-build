@@ -46,16 +46,14 @@ pub(crate) fn call(base_dir: Option<&std::path::Path>, a: &mut Args, s: Span) ->
     })?;
     let text = String::from_utf8_lossy(&bytes);
     let imp = panda_kernel::step_read::read_step(&text).map_err(|e| {
-        let code = if e.message.starts_with("cannot read") || e.message.starts_with("this is not") {
-            "E0610"
-        } else if e.message.contains("cannot read yet") || e.message.contains("Panda reads") || e.message.contains("no spline of degree") {
-            "E0611"
-        } else if e.message.contains("no solids") || e.message.contains("only surfaces") {
-            "E0612"
-        } else {
-            "E0613"
+        use panda_kernel::FaultKind as K;
+        let code = match e.fault.kind {
+            K::Unreadable => "E0610",
+            K::Unsupported => "E0611",
+            K::NoSolids => "E0612",
+            _ => "E0613",
         };
-        let d = Diag::error(code, format!("\"{file}\": {}", e.message), fs);
+        let d = crate::part::with_fault(Diag::error(code, format!("\"{file}\": {}", e.message), fs), &e);
         Fail::D(match e.hint {
             Some(h) => d.fix(h),
             None => d,
