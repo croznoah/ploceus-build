@@ -59,6 +59,24 @@ pub(crate) fn band_whole(b: &Body, edges: &[EdgeId], chamfer: bool, s: f64, feat
             return None;
         }
     }
+    // Two bands on the two ends of the same walls (a ring's top and bottom): each round takes
+    // `s` of the walls' height, so they fit only where the walls are at least `2 s` high
+    // (exactly `2 s`: the two rounds meet tangent and the section is a whole circle). Lower
+    // walls would leave rounds crossing each other in a crease, touching neither wall: no
+    // blend of size `s`. Each band's own check (`band_tool`) sees only its own round.
+    let walls_of = |f: FaceId| -> Vec<FaceId> { face_edges(b, f).iter().filter_map(|&e| other_face(b, e, f)).collect() };
+    for (i, &f) in faces.iter().enumerate() {
+        let wf = walls_of(f);
+        for &g in &faces[i + 1..] {
+            if !walls_of(g).iter().any(|w| wf.contains(w)) {
+                continue;
+            }
+            let (Surface::Plane { frame: pf }, Surface::Plane { frame: pg }) = (b.surface_of(f), b.surface_of(g)) else { return None };
+            if pf.z.cross(pg.z).length() > EXACT || (pg.origin - pf.origin).dot(pf.z).abs() < 2.0 * s - EXACT {
+                return None;
+            }
+        }
+    }
     let tools: Vec<(Body, bool, Surface)> = faces.iter().map(|&f| band_tool(b, f, chamfer, s, feature)).collect::<Option<_>>()?;
     let mut out = b.clone();
     for (tool, outside, face_surface) in tools {

@@ -102,6 +102,26 @@ fn cup_rim_full_round_is_a_half_torus() {
 }
 
 #[test]
+fn ring_rounded_top_and_bottom_fits_only_where_the_wall_is_twice_the_round_high() {
+    // A ring 2 mm wide (d 40 less a d 36 bore), both its end faces bands. Each band's round
+    // takes 1 mm of the walls' height. 2 mm high: the two half rounds meet tangent, the section
+    // is a whole circle (a torus, 2 pi 19 x pi). 1.8 mm high they would cross each other in a
+    // crease touching neither wall: refused, as before the full band (it built a lens-shaped
+    // ring that was no fillet). 3 mm: a strip of wall between the rounds.
+    let ring = |h: f64, blend: &str| format!("part ring material PETG {{\n  body = cylinder(d: 40, h: {h})\n  hole = cut hole(d: 36) on body.top through\n  rim = {blend} [body.top.edges, body.bottom.edges] 1\n}}\n");
+    close(volume(&clean(&ring(2.0, "fillet")), "ring"), 2.0 * PI * 19.0 * PI, 1e-9);
+    let removed = 2.0 * 2.0 * PI * 19.0 * (2.0 - PI / 2.0);
+    close(volume(&clean(&ring(3.0, "fillet")), "ring"), PI * (400.0 - 324.0) * 3.0 - removed, 1e-9);
+    for h in [1.8, 1.99] {
+        refused(&ring(h, "fillet"), "E0520");
+        refused(&ring(h, "chamfer"), "E0520");
+    }
+    // The top alone on the 1.8 mm ring: one half round, the wall below it.
+    let src = ring(1.8, "fillet").replace("[body.top.edges, body.bottom.edges]", "body.top.edges");
+    close(volume(&clean(&src), "ring"), PI * 76.0 * 1.8 - removed / 2.0, 1e-9);
+}
+
+#[test]
 fn tray_rim_full_round_turned_and_built_on() {
     // Turned on its side: the same volume.
     let src = "part tray material PETG {\n  body = rounded_box(10, 10, h: 3, r: 4) along +x\n  walls = shell body.top 2\n  rim = fillet body.top.edges 1\n}\n";
