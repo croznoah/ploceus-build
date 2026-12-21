@@ -157,8 +157,6 @@ struct FaceData {
     poly: FacePoly,
     /// Boundary edges (curve, t0, t1), for exact on-boundary tests.
     edges: Vec<(Curve, f64, f64)>,
-    /// Each of `edges`' local tolerance (`Edge::tol`, at least `TOL`): its tube.
-    edge_tol: Vec<f64>,
     /// Coedges: (source edge index, forward, pcurve).
     coedges: Vec<(usize, bool, PCurve)>,
     lo: Vec3,
@@ -177,7 +175,6 @@ impl FaceData {
         let poly = FacePoly::new(&loops, &surf);
         let cache = crate::uvpoly::contain_cache(&loops);
         let mut edges = Vec::new();
-        let mut edge_tol = Vec::new();
         let mut coedges = Vec::new();
         let (mut lo, mut hi) = (
             v3(f64::INFINITY, f64::INFINITY, f64::INFINITY),
@@ -188,7 +185,6 @@ impl FaceData {
                 let ce = &body.coedges[c.ix()];
                 let e = &body.edges[ce.edge.ix()];
                 edges.push((e.curve.clone(), e.t0, e.t1));
-                edge_tol.push(e.tol.max(TOL));
                 coedges.push((edge_offset + ce.edge.ix(), ce.forward, ce.pcurve.clone()));
                 let (a, b) = e.curve.bounds(e.t0, e.t1);
                 lo = lo.min(a);
@@ -223,7 +219,6 @@ impl FaceData {
             cache,
             poly,
             edges,
-            edge_tol,
             coedges,
             lo: lo - pad,
             hi: hi + pad,
@@ -254,12 +249,10 @@ impl FaceData {
             .fold(f64::INFINITY, f64::min)
     }
 
-    /// Within an edge's tube (its local tolerance) of the face's boundary.
-    fn on_boundary(&self, p: Vec3) -> bool {
-        self.edges.iter().zip(&self.edge_tol).any(|((c, t0, t1), &tol)| dist_to_edge(c, *t0, *t1, p) <= tol)
-    }
-
-    /// On the face, boundary included (within its edges' local tolerances).
+    /// On the face, boundary included. Exact to the resolution, as `trim` decides which
+    /// pieces of a section lie on the face: a point within a tolerant edge's tube but
+    /// outside the face is not on it (the edge's tube is read where curves meet it,
+    /// `split_edges`).
     fn contains(&self, p: Vec3) -> bool {
         let uv = self.uv(p);
         if self.surf.eval(uv.x, uv.y).distance(p) > TOL {
