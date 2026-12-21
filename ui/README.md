@@ -7,8 +7,9 @@ and Linux (Wayland and X11). Real pieces: `.panda` files open, build and
 rebuild with the kernel (`src/real.rs`, `src/code.rs`); the chat runs Panda's
 agent, Claude through the Claude Agent SDK (see [Agent](#agent)); and the
 agent's research browser (see [Research browser](#research-browser)). The rest
-(simulation, hardware, history, the sample designs and their chats) is still
-**dummy data** (`src/data.rs` and each panel's own module).
+(hardware, history, the sample designs and their chats) is still
+**dummy data** (`src/data.rs` and each panel's own module). The Simulation tab reads
+the real build: its checks, load tests (`check moves(…, load: …)`) and physics notes.
 
 This crate is its own cargo workspace (own `Cargo.lock` and `target/`), so it
 never touches the kernel/language crates in the repository root.
