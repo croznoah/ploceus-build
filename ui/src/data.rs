@@ -139,34 +139,3 @@ pub fn parts(kind: ModelKind) -> Vec<Part> {
         ModelKind::Empty | ModelKind::File { .. } => vec![],
     }
 }
-
-// ---------------------------------------------------------------- builds
-
-/// One build of the design's model (the strip at the model view's bottom right).
-#[derive(Clone)]
-pub struct Build {
-    pub n: u32,
-    pub caption: &'static str,
-    pub change: &'static str,
-    /// Checks passed / total.
-    pub checks: Option<(u32, u32)>,
-    /// Parts this build changed, with a short note per part.
-    pub changed: Vec<(&'static str, &'static str)>,
-}
-
-pub fn builds(kind: ModelKind) -> Vec<Build> {
-    match kind {
-        ModelKind::Gearbox => vec![Build {
-            n: 1,
-            caption: "Update BOSS_R to 3.0 mm",
-            change: "Same sizes, details changed",
-            checks: Some((6, 6)),
-            changed: vec![("housing", "bosses resized")],
-        }],
-        ModelKind::Enclosure => vec![
-            Build { n: 1, caption: "First draft", change: "2 parts", checks: Some((4, 5)), changed: vec![("base", "new part"), ("lid", "new part")] },
-            Build { n: 2, caption: "Vent slots on the base", change: "Same sizes, details changed", checks: Some((5, 5)), changed: vec![("base", "vent slots added")] },
-        ],
-        _ => vec![],
-    }
-}

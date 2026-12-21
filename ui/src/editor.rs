@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::icons;
 use crate::theme::{alpha, mix, sans};
 use crate::widgets::{self, MenuItem, SegOpt, anim, cr, galley_elide, lerp_color, put, theme};
-use crate::{browser, chat, chrome, code, files, hardware, history, model_view, properties, simulation};
+use crate::{browser, chat, chrome, code, hardware, history, model_view, properties, simulation};
 
 pub struct EditorState {
     pub side_open: bool,
@@ -38,10 +38,11 @@ pub struct EditorState {
     pub model: model_view::ModelState,
     pub simulation: simulation::SimulationState,
     pub browser: browser::BrowserState,
-    pub files: files::FilesState,
     pub hardware: hardware::HardwareState,
     /// The Code tab (designs opened from `.panda` files).
     pub code: code::CodeState,
+    /// An export running (Export menu).
+    pub export: Option<crate::export::Job>,
     /// The screenshot scene this editor was opened for, if any.
     pub scene: Option<String>,
     /// When this editor was entered (a design opened or its tab switched to):
@@ -126,9 +127,9 @@ impl Default for EditorState {
             model: Default::default(),
             simulation: Default::default(),
             browser: Default::default(),
-            files: Default::default(),
             hardware: Default::default(),
             code: Default::default(),
+            export: None,
             scene: None,
             mounted_at: f64::NEG_INFINITY,
             stage_rect: None,
@@ -248,23 +249,6 @@ const MENUS: [(&str, &str); 4] = [("menu-file", "File"), ("menu-view", "View"), 
 const MENU_H: f32 = 36.0;
 const TABS_H: f32 = 50.0;
 
-/// The formats in File ▸ Export (`""`: a separator).
-const EXPORTS: [(&str, &str, &str); 13] = [
-    ("STL", icons::BOX, "For printing, one file per part"),
-    ("3MF", icons::LAYERS, "One slicer plate with every part"),
-    ("", "", ""),
-    ("STEP", icons::FILE_BOX, "SOLIDWORKS, Fusion, Onshape, any CAD"),
-    ("IGES", icons::FILE_BOX, "Older CAD and CAM tools"),
-    ("BREP", icons::FILE_BOX, "FreeCAD and Open CASCADE"),
-    ("", "", ""),
-    ("glTF", icons::GLOBE, "Web, slides and AR viewers"),
-    ("OBJ", icons::SHAPES, "Blender and rendering"),
-    ("PLY", icons::SHAPES, "Mesh with colours"),
-    ("", "", ""),
-    ("Drawings", icons::DRAFTING_COMPASS, "PDF sheets and 1:1 DXF"),
-    ("Bill of materials", icons::LIST_CHECKS, "Parts and hardware, CSV"),
-];
-
 fn header(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = theme(ui.ctx());
     chrome::drag_region(ui, rect, "editor");
@@ -366,7 +350,7 @@ fn open_menu(app: &mut App, ctx: &egui::Context, i: usize, button: Rect, switchi
     let items = match i {
         0 => file_items(app),
         1 => view_items(app).0,
-        2 => EXPORTS.iter().map(|(name, icon, note)| if name.is_empty() { MenuItem::Sep } else { MenuItem::new(*icon, *name).note(*note) }).collect(),
+        2 => crate::export::FORMATS.iter().map(|(name, icon, note)| MenuItem::new(*icon, *name).note(*note)).collect(),
         _ => vec![
             MenuItem::new(icons::CIRCLE_HELP, "Tutorial"),
             MenuItem::new(icons::BOOK_OPEN, "Keyboard shortcuts"),
@@ -495,8 +479,24 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
             ViewAct::None => {}
         }
     }
-    if let Some(j) = app.take_pick(MENUS[2].0) {
-        app.notify(format!("Export to {} isn't wired up yet: this build shows dummy data.", EXPORTS.get(j).map(|e| e.0).unwrap_or("")));
+    if let Some(j) = app.take_pick(MENUS[2].0)
+        && let Some(&(format, _, _)) = crate::export::FORMATS.get(j)
+    {
+        let doc = app.active.and_then(|id| app.docs.get(&id)).map(|d| (d.text.clone(), d.path.clone()));
+        match doc {
+            _ if app.editor.export.is_some() => app.notify("An export is still running".into()),
+            Some((src, path)) => {
+                app.editor.export = Some(crate::export::start(ctx, format, src, path));
+                app.notify(format!("Exporting {format}…"));
+            }
+            None => app.notify("Nothing to export yet: this design has no file. Panda writes design.panda when it first builds it.".into()),
+        }
+    }
+    if let Some(r) = app.editor.export.as_ref().and_then(|j| j.poll()) {
+        app.editor.export = None;
+        app.notify(match r {
+            Ok(s) | Err(s) => s,
+        });
     }
     match app.take_pick(MENUS[3].0) {
         Some(0) => app.tutorial = Some(Default::default()),
