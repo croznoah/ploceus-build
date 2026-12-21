@@ -533,7 +533,10 @@ scripts/remote start --fetch target/mm -- sh -c 'mkdir -p target/mm && cargo bui
 target/iter/examples/fuzz_nightly --seed 0x3e7a1001 --case junction:964 --relations rigid   # replay one, with its findings
 ```
 
-`--relations none` runs the plain fuzz; `--relations swap,rigid` a subset. The default cap per
+The second unseen seed (`--ops 11000 --seed 0x3e7a2002`, all relations) took 6 min there;
+its failure-class findings are almost all in the exact NURBS form (blends past what fits fail
+with kernel-bug messages where the analytic form refuses precisely; near-coincident spline
+faces) plus placement-dependent results (`rigid`). `--relations none` runs the plain fuzz; `--relations swap,rigid` a subset. The default cap per
 case grows from 30 s to 120 s with relations on. 33000 operations over the 11 families with
 every relation took 18 min on the second machine.
 
@@ -568,7 +571,9 @@ tops meeting, a pocket floor reaching the bottom, a block flush with a side), bu
 transition and 0.01 mm either side. Relations: `edit` (one of those three refusing while
 another builds is asymmetric), `order` (a blend's selection list reversed), `cache` (the edit
 built after the program in one process, rebuild cache warm, against cold: exactly equal;
-`panda classify --after <file> --parts`). Every build must be valid or a registered refusal
+`panda classify --after <file> --parts`). The builds run with `PANDA_ROUND_BUDGET_S` at 0.6 x
+the cap: with the default 5 s, `fillet outside` changes strategy when a machine is loaded,
+and the same program gives another valid result from run to run. Every build must be valid or a registered refusal
 with a fix; failures are reduced (`panda reduce`) to `<name>.reduced.panda` beside the
 program. Counts can go to `corpus/history.tsv` (runner `seqfuzz`) with `--record`.
 
