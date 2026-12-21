@@ -922,7 +922,7 @@ CLI COMMANDS
   panda physical predict [--write] | check | compare <results.tsv>   test-coupon predictions against printed results
   panda bench   every bench design timed against crates/panda-cli/bench/budget.tsv (20% regression gate)
   Debugging the kernel and evaluator (docs/agent-dev.md):
-  panda explain <file.panda> [--feature part.feature] [--out dir] [--radius mm] [--no-render]
+  panda explain <file.panda> [--feature part.feature] [--out dir] [--radius mm] [--no-render] [--time 120s]
                a refused feature: kernel call, operands, nearby faces/edges, B-rep dumps, pictures, a kernel test
   panda reduce <file.panda> --keep CODE|panic|invalid|timeout|<regex> [-o out.panda] [--time 60s] [--jobs n]
                the smallest design that still shows the problem

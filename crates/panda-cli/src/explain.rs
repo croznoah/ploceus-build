@@ -21,28 +21,20 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: panda explain <file.panda> [--feature part.feature] [--out dir] [--radius mm] [--no-render]";
+static BUILT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+const USAGE: &str = "usage: panda explain <file.panda> [--feature part.feature] [--out dir] [--radius mm] [--no-render] [--time 120s]";
 
 pub fn run(args: &[String]) -> ExitCode {
-    let flag = |n: &str| args.iter().position(|a| a == n).and_then(|i| args.get(i + 1)).cloned();
-    let Some(path) = args.first().filter(|a| !a.starts_with('-')).cloned() else {
-        eprintln!("{USAGE}");
-        return ExitCode::from(2);
-    };
-    // Every other argument is an option this command takes (or its value): said, not ignored.
-    let (valued, plain) = (["--feature", "--out", "--radius"], ["--no-render"]);
-    let mut k = 1;
-    while k < args.len() {
-        let a = args[k].as_str();
-        if valued.contains(&a) {
-            k += 2;
-        } else if plain.contains(&a) {
-            k += 1;
-        } else {
-            eprintln!("`{a}` is not an option here\n{USAGE}");
+    let a = match crate::reduce::Args::parse(args, &["--feature", "--out", "--radius", "--time"], &["--no-render"]) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}\n{USAGE}");
             return ExitCode::from(2);
         }
-    }
+    };
+    let flag = |n: &str| a.get(n).map(str::to_string);
+    let path = a.file.clone();
     let src = match std::fs::read_to_string(&path) {
         Ok(s) => s,
         Err(e) => {
@@ -58,12 +50,43 @@ pub fn run(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let time = match flag("--time").map(|t| crate::reduce::parse_secs(&t)) {
+        None => 120.0,
+        Some(Some(t)) if t > 0.0 => t,
+        Some(_) => {
+            eprintln!("--time takes seconds or minutes: 120s, 5m");
+            return ExitCode::from(2);
+        }
+    };
     let name = Path::new(&path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned());
     let dir = Path::new(&path).parent();
     let wanted = flag("--feature");
+    // The build never runs on forever (it is the thing being debugged): past `--time` it is
+    // stopped with the kernel failures kept so far.
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs_f64(time));
+        if BUILT.load(std::sync::atomic::Ordering::SeqCst) {
+            println!("explain did not finish in {time} s: the build did, the search or the pictures after it did not (try --no-render, a smaller --radius): stopped (exit 1)");
+            let _ = std::io::Write::flush(&mut std::io::stdout());
+            std::process::exit(1);
+        }
+        let fails = panda_kernel::capture::stop();
+        println!("the build did not finish in {time} s: stopped (exit 1). `panda reduce <file> --keep timeout` finds the smallest design that hangs{}", kept_so_far(&fails));
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        std::process::exit(1);
+    });
     panda_kernel::capture::start();
-    let model = panda_eval::evaluate_in(&src, dir);
+    let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| panda_eval::evaluate_in(&src, dir)));
     let fails = panda_kernel::capture::stop();
+    BUILT.store(true, std::sync::atomic::Ordering::SeqCst);
+    let model = match built {
+        Ok(m) => m,
+        Err(p) => {
+            let msg = p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+            println!("the build panicked: {msg} (where: the `panicked at` line above). `panda reduce <file> --keep panic` finds the smallest design that panics there{}", kept_so_far(&fails));
+            return ExitCode::FAILURE;
+        }
+    };
     let errors: Vec<&Diag> = model.diags.iter().filter(|d| d.severity == Severity::Error).collect();
     let picked = match &wanted {
         Some(w) => errors.iter().find(|d| d.path.as_deref() == Some(w.as_str())).or_else(|| errors.iter().find(|d| d.path.as_deref().is_some_and(|p| p.ends_with(&format!(".{w}"))))),
@@ -243,10 +266,19 @@ pub fn run(args: &[String]) -> ExitCode {
         o.push_str(&test);
     }
     // Pictures.
-    if !args.iter().any(|a| a == "--no-render") && !bodies.is_empty() {
-        let parts: Vec<crate::view::Part> = bodies.iter().zip(&names).map(|(b, n)| crate::view::Part { name: n.as_str(), body: b, reference: false, color: None }).collect();
+    if !a.has("--no-render") && !bodies.is_empty() {
+        let mut parts: Vec<crate::view::Part> = bodies.iter().zip(&names).map(|(b, n)| crate::view::Part { name: n.as_str(), body: b, reference: false, color: None }).collect();
+        // The failure point: a small cube centred on it (drawn grey like the faces not
+        // involved, so it shows against the orange ones).
+        let marker = point.and_then(|p| {
+            let s = (r / 2.5).clamp(0.5, 5.0);
+            panda_kernel::extrude(&panda_geom::Frame::WORLD.offset(p - v3(0.0, 0.0, s / 2.0)), &panda_kernel::Profile::rect(s, s), s, &panda_kernel::ExtrudeNames::new("failure_point")).ok()
+        });
+        if let Some(m) = &marker {
+            parts.push(crate::view::Part { name: "failure point", body: m, reference: false, color: None });
+        }
         let highlight: Vec<String> = hot.iter().map(|(k, f)| format!("{}#{}", names[*k], f.0)).collect();
-        let header = format!("EXPLAIN {} {}: {}   ORANGE: FACES INVOLVED", feat_path.to_uppercase(), diag.code, call.map_or("EVALUATOR REFUSAL, THE PART BEFORE IT".to_string(), |c| format!("{} OPERANDS {}", c.name().to_uppercase(), names.join(", ").to_uppercase())));
+        let header = format!("EXPLAIN {} {}: {}   ORANGE: FACES INVOLVED, GREY CUBE: THE FAILURE POINT", feat_path.to_uppercase(), diag.code, call.map_or("EVALUATOR REFUSAL, THE PART BEFORE IT".to_string(), |c| format!("{} OPERANDS {}", c.name().to_uppercase(), names.join(", ").to_uppercase())));
         let opts = |focus: Option<Vec3>, zoom: Option<f64>| crate::view::Options { style: crate::view::Style::Engineering, section: None, highlight: highlight.clone(), header: header.clone(), looks: Vec::new(), apart: false, focus, zoom };
         panda_render::warm_up();
         let views = [crate::view::View::Iso, crate::view::View::Front, crate::view::View::Right, crate::view::View::Top];
@@ -258,7 +290,7 @@ pub fn run(args: &[String]) -> ExitCode {
             let zoom = (span / (8.0 * r)).clamp(1.5, 30.0);
             let close = out_dir.join("close.png");
             let mut o2 = opts(Some(p), Some(zoom));
-            o2.header = format!("{}   THE FAILURE POINT {} IS AT THE CENTRE", o2.header, pt(p));
+            o2.header = format!("{} {}, AT THE CENTRE", o2.header, pt(p));
             let _ = std::fs::write(&close, crate::view::render(&parts, &[crate::view::View::Iso, crate::view::View::IsoBack], &o2).to_png());
             wrote.push(close.display().to_string());
         }
@@ -266,6 +298,18 @@ pub fn run(args: &[String]) -> ExitCode {
     }
     print!("{o}");
     ExitCode::SUCCESS
+}
+
+/// The kernel failures kept before a build was cut short, one line each.
+fn kept_so_far(fails: &[Failure]) -> String {
+    let mut o = String::new();
+    if !fails.is_empty() {
+        let _ = write!(o, "\nkernel failures before that ({}):", fails.len());
+        for f in fails.iter().rev().take(5) {
+            let _ = write!(o, "\n  {}: {}", f.call.name(), f.error.message.chars().take(160).collect::<String>());
+        }
+    }
+    o
 }
 
 fn s(n: usize) -> &'static str {

@@ -4,3 +4,4 @@
 .env
 .panda-explain/
 .scratch/
+.panda-reduce-*.tmp

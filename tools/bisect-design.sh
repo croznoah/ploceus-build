@@ -48,13 +48,16 @@ export CARGO_TARGET_DIR="$state/target"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 build_timeout="${BUILD_TIMEOUT:-1800}"
 run_timeout="${RUN_TIMEOUT:-300}"
-mkdir -p "$state" || die "cannot create $state"
-cache="$state/outcomes.tsv"
-touch "$cache"
-
 bad_sha=$(git rev-parse --verify -q "$bad^{commit}") || die "no commit $bad"
 good_sha=""
 if [ -n "$good" ]; then good_sha=$(git rev-parse --verify -q "$good^{commit}") || die "no commit $good"; fi
+
+mkdir -p "$state" || die "cannot create $state"
+cache="$state/outcomes.tsv"
+touch "$cache"
+# One search at a time per state directory (they share its worktree, target and design copy).
+exec 9>"$state/lock"
+flock -n 9 || die "another bisect-design is running with $state (wait for it, or set BISECT_STATE to a directory of its own)"
 
 # The design, copied where every commit can build it.
 copy="$state/design"
@@ -65,7 +68,8 @@ else
   cp "$design" "$copy/" || die "cannot copy $design"
 fi
 file="$copy/$(basename "$design")"
-key=$( (cat "$design"; echo "$pattern") | sha1sum | cut -c1-12)
+# Every file copied counts (a multi-file design's parts too), and the pattern.
+key=$( (cd "$copy" && find . -type f -name '*.panda' | LC_ALL=C sort | xargs cat; echo "$pattern") | sha1sum | cut -c1-12)
 
 # A worktree of our own, detached (never the caller's checkout).
 if [ ! -e "$wt/.git" ]; then
@@ -145,19 +149,26 @@ fi
 
 if [ "$all" = 1 ]; then mapfile -t revs < <(git rev-list --reverse "$good_sha..$bad_sha"); else mapfile -t revs < <(git rev-list --first-parent --reverse "$good_sha..$bad_sha"); fi
 # revs[n-1] is bad; find the first bad index. lo: last known good index (-1 = good_sha).
-lo=-1 hi=$((${#revs[@]} - 1))
+lo=-1 hi=$((${#revs[@]} - 1)) skipped=()
 while [ $((hi - lo)) -gt 1 ]; do
   mid=$(((lo + hi) / 2))
   o=$(outcome "${revs[$mid]}")
   case "$o" in
     build-failed|checkout-failed)
-      say "${revs[$mid]}" "skipped ($o)"
+      say "${revs[$mid]}" "skipped ($o)"; skipped+=("${revs[$mid]}")
       unset 'revs[mid]'; revs=("${revs[@]}"); hi=$((hi - 1)); continue ;;
   esac
   if isbad "$o"; then hi=$mid; say "${revs[$mid]}" "bad: $o"; else lo=$mid; say "${revs[$mid]}" "good: $o"; fi
 done
 first="${revs[$hi]}"
 echo "first bad commit: $(git log -1 --format='%H %s' "$first")"
+# A commit skipped (it did not build) between the last good one and this could be the first bad.
+if [ "$lo" -ge 0 ]; then last_good="${revs[$lo]}"; else last_good="$good_sha"; fi
+for s in "${skipped[@]}"; do
+  if git merge-base --is-ancestor "$s" "$first" && ! git merge-base --is-ancestor "$s" "$last_good"; then
+    echo "  or (it did not build, so it could not be tried): $(git log -1 --format='%h %s' "$s")"
+  fi
+done
 if [ "$all" = 0 ] && [ "$(git rev-list --parents -n1 "$first" | wc -w)" -gt 2 ]; then
   echo "  it is a merge: run again with --all --good $(git rev-parse --short "$first^1") --bad $(git rev-parse --short "$first") to find the commit inside it"
 fi

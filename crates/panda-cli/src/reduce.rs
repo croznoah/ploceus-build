@@ -133,6 +133,9 @@ pub fn try_build(exe: &Path, beside: &Path, text: &str, meshes: bool, cap: Durat
         cmd.arg("--no-mesh");
     }
     cmd.env("PANDA_THREADS", "1").env("PANDA_NO_HISTORY", "1").env("PANDA_SIM_CACHE", "off").env_remove("RUST_BACKTRACE");
+    // The child stops itself a little after the cap, in case this process is killed first
+    // (a shell call that timed out) and cannot stop it.
+    cmd.env(crate::validation::outcome::CAP_ENV, format!("{:.1}", cap.as_secs_f64() + 5.0));
     let (status, out, err, wall) = run_capped(cmd, cap);
     let _ = std::fs::remove_file(&tmp);
     let panic = err.lines().find_map(|l| l.split_once("panicked at ").map(|(_, at)| at.trim_end_matches(':').rsplitn(2, ':').nth(1).unwrap_or(at).to_string()));
@@ -746,7 +749,7 @@ fn fmt_num(y: f64) -> String {
     panda_lang::units::trim(y)
 }
 
-fn parse_secs(s: &str) -> Option<f64> {
+pub fn parse_secs(s: &str) -> Option<f64> {
     let t = s.trim();
     if let Some(m) = t.strip_suffix("min") {
         return m.parse::<f64>().ok().map(|m| m * 60.0);
@@ -757,34 +760,90 @@ fn parse_secs(s: &str) -> Option<f64> {
     t.strip_suffix('s').unwrap_or(t).parse().ok()
 }
 
+/// Tries left beside a design by a `panda reduce` that was killed (a shell call that timed
+/// out): `.panda-reduce-<pid>-<n>.tmp` of a process that is gone (read from /proc; where there
+/// is none, nothing is removed).
+fn remove_stale_tries(dir: &Path) {
+    if !Path::new("/proc/self").exists() {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(pid) = name.strip_prefix(".panda-reduce-").filter(|n| n.ends_with(".tmp")).and_then(|n| n.split('-').next()) else { continue };
+        if pid.parse::<u32>().is_ok() && !Path::new("/proc").join(pid).exists() {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// A command's arguments: its one file (first or after the options) and its options, checked:
+/// an option it does not take, an option without its value, a second file, or no file is an
+/// error (said, not ignored).
+pub struct Args {
+    pub file: String,
+    vals: Vec<(String, String)>,
+    flags: Vec<String>,
+}
+
+impl Args {
+    pub fn parse(args: &[String], valued: &[&str], plain: &[&str]) -> Result<Args, String> {
+        let (mut file, mut vals, mut flags) = (None, Vec::new(), Vec::new());
+        let mut k = 0;
+        while k < args.len() {
+            let a = args[k].as_str();
+            if valued.contains(&a) {
+                match args.get(k + 1).filter(|v| !valued.contains(&v.as_str()) && !plain.contains(&v.as_str())) {
+                    Some(v) => vals.push((a.to_string(), v.clone())),
+                    None => return Err(format!("`{a}` needs a value")),
+                }
+                k += 2;
+                continue;
+            }
+            if plain.contains(&a) {
+                flags.push(a.to_string());
+            } else if a.starts_with('-') && a.len() > 1 {
+                return Err(format!("`{a}` is not an option here"));
+            } else if let Some(f) = &file {
+                return Err(format!("one design at a time (`{f}`, then `{a}`)"));
+            } else {
+                file = Some(a.to_string());
+            }
+            k += 1;
+        }
+        Ok(Args { file: file.ok_or("no design file given")?, vals, flags })
+    }
+
+    pub fn get(&self, name: &str) -> Option<&str> {
+        self.vals.iter().rev().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.flags.iter().any(|f| f == name)
+    }
+}
+
 fn describe(t: &Trial) -> String {
     match t.outcome.status {
         Status::Valid => "valid".into(),
-        Status::Crashed => format!("crashed{}", t.panic.as_ref().map(|p| format!(" (panicked at {p})")).unwrap_or_default()),
+        Status::Crashed => match &t.panic {
+            Some(p) => format!("crashed (panicked at {p})"),
+            None => format!("crashed: {}", t.outcome.detail.chars().take(160).collect::<String>()),
+        },
         _ => format!("{}: {}", crate::validation::corpus::expect_of(&t.outcome), t.outcome.detail.chars().take(160).collect::<String>()),
     }
 }
 
 pub fn run(args: &[String]) -> ExitCode {
-    let flag = |n: &str| args.iter().position(|a| a == n).and_then(|i| args.get(i + 1)).cloned();
-    let Some(path) = args.first().filter(|a| !a.starts_with('-')).cloned() else {
-        eprintln!("{USAGE}");
-        return ExitCode::from(2);
-    };
-    // Every other argument is an option this command takes (or its value): said, not ignored.
-    let (valued, plain) = (["--keep", "-o", "--out", "--time", "--jobs", "--cap"], ["--loose"]);
-    let mut k = 1;
-    while k < args.len() {
-        let a = args[k].as_str();
-        if valued.contains(&a) {
-            k += 2;
-        } else if plain.contains(&a) {
-            k += 1;
-        } else {
-            eprintln!("`{a}` is not an option here\n{USAGE}");
+    let a = match Args::parse(args, &["--keep", "-o", "--out", "--time", "--jobs", "--cap"], &["--loose"]) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}\n{USAGE}");
             return ExitCode::from(2);
         }
-    }
+    };
+    let flag = |n: &str| a.get(n).map(str::to_string);
+    let path = a.file.clone();
     let Some(keep) = flag("--keep") else {
         eprintln!("--keep is needed: what the smaller design must still show (a code like E0520, panic, invalid, timeout, or a regular expression on the digest)\n{USAGE}");
         return ExitCode::from(2);
@@ -800,7 +859,22 @@ pub fn run(args: &[String]) -> ExitCode {
         eprintln!("--time takes seconds or minutes: 90s, 5m");
         return ExitCode::from(2);
     };
-    let jobs = flag("--jobs").and_then(|j| j.parse().ok()).unwrap_or_else(|| std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(1, 4)));
+    let jobs = match flag("--jobs").map(|j| j.parse::<usize>()) {
+        None => std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(1, 4)),
+        Some(Ok(j)) if j > 0 => j,
+        Some(_) => {
+            eprintln!("--jobs takes a whole number of builds at once, e.g. --jobs 2");
+            return ExitCode::from(2);
+        }
+    };
+    let cap_given = match flag("--cap").map(|c| parse_secs(&c)) {
+        None => None,
+        Some(Some(c)) if c > 0.0 => Some(c),
+        Some(_) => {
+            eprintln!("--cap takes seconds or minutes per build: 20s, 2m");
+            return ExitCode::from(2);
+        }
+    };
     let src = match std::fs::read_to_string(&path) {
         Ok(s) => s,
         Err(e) => {
@@ -809,17 +883,21 @@ pub fn run(args: &[String]) -> ExitCode {
         }
     };
     let file = PathBuf::from(&path);
+    remove_stale_tries(file.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")));
     let exe = crate::validation::pool::exe();
     let meshes = matches!(keep, Keep::Invalid);
     let t0 = Instant::now();
     // The design as it is: it must show the problem, and its time sets each try's cap.
-    let first = try_build(&exe, &file, &src, meshes, Duration::from_secs_f64(time.max(10.0)));
+    // A hang is the problem itself with `--keep timeout`: the first build gets the per-build
+    // cap too (else it would use up all of `--time`).
+    let timeout_cap = matches!(keep, Keep::Timeout).then(|| cap_given.unwrap_or(20.0));
+    let first = try_build(&exe, &file, &src, meshes, Duration::from_secs_f64(timeout_cap.unwrap_or(time.max(10.0))));
     if let Keep::Panic(at) = &mut keep {
         *at = first.panic.clone();
     }
     // The same refusal: its message as the first build gives it (unless `--loose`).
     if let Keep::Code(c, sig) = &mut keep
-        && !args.iter().any(|a| a == "--loose")
+        && !a.has("--loose")
     {
         *sig = messages(&first.digest, c).into_iter().next();
     }
@@ -827,7 +905,7 @@ pub fn run(args: &[String]) -> ExitCode {
         println!("not reproduced: {path} came to {} (--keep wants it to show the problem it is reduced for)", describe(&first));
         return ExitCode::from(2);
     }
-    let cap = flag("--cap").and_then(|c| parse_secs(&c)).unwrap_or_else(|| (first.wall_ms * 3.0 / 1e3).clamp(5.0, 60.0));
+    let cap = cap_given.or(timeout_cap).unwrap_or_else(|| (first.wall_ms * 3.0 / 1e3).clamp(5.0, 60.0));
     let deadline = t0 + Duration::from_secs_f64(time);
     let test = |text: &str| keep.holds(&try_build(&exe, &file, text, meshes, Duration::from_secs_f64(cap)));
     let mut r = Reducer::new(&src, &test, jobs, deadline);

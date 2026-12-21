@@ -158,7 +158,8 @@ fn only(e: &Entry, o: &str) -> bool {
 }
 
 /// Designs by the code (or, with none, the status) they come to, most common first.
-pub fn codes_table(results: &[(&str, String)], what: &str) -> String {
+/// `full`: every design (by its file), not the first 8 names.
+pub fn codes_table(results: &[(&str, String)], what: &str, full: bool) -> String {
     let mut by: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     for (name, expect) in results {
         let (status, codes) = expect.split_once(':').unwrap_or((expect.as_str(), ""));
@@ -177,8 +178,8 @@ pub fn codes_table(results: &[(&str, String)], what: &str) -> String {
     let failing = results.iter().filter(|(_, e)| e != "valid").count();
     let mut o = format!("codes {what}: {failing} not valid\n");
     for (k, names) in rows {
-        let shown: Vec<&str> = names.iter().take(8).copied().collect();
-        let more = if names.len() > 8 { format!(" (+{} more: --only {} lists them)", names.len() - 8, k.split(' ').next().unwrap_or("")) } else { String::new() };
+        let shown: Vec<&str> = names.iter().take(if full { usize::MAX } else { 8 }).copied().collect();
+        let more = if names.len() > shown.len() { format!(" (+{} more: --only {} lists them)", names.len() - 8, k.split(' ').next().unwrap_or("")) } else { String::new() };
         let _ = writeln!(o, "  {k:22} x{:<4} {}{more}", names.len(), shown.join(", "));
     }
     o
@@ -214,8 +215,10 @@ pub fn run(args: &[String]) -> ExitCode {
     let picked: Vec<usize> = (0..entries.len()).filter(|&i| (!has("--sample") || sample(&root).contains(&entries[i].name)) && flag(args, "--only").is_none_or(|o| only(&entries[i], o))).collect();
     // `--codes` alone: the codes as the manifest records them, nothing built.
     if has("--codes") && !has("--build") {
-        let recorded: Vec<(&str, String)> = picked.iter().map(|&i| (entries[i].name.as_str(), entries[i].expect.clone())).collect();
-        print!("{}", codes_table(&recorded, &format!("as recorded in {} ({} designs; --build to build them now)", manifest::FILE, picked.len())));
+        // With `--only`, every design it picks, by its file (what `panda explain` and `panda reduce` take).
+        let full = flag(args, "--only").is_some();
+        let recorded: Vec<(&str, String)> = picked.iter().map(|&i| (if full { entries[i].path.as_str() } else { entries[i].name.as_str() }, entries[i].expect.clone())).collect();
+        print!("{}", codes_table(&recorded, &format!("as recorded in {} ({} designs; --build to build them now)", manifest::FILE, picked.len()), full));
         return ExitCode::SUCCESS;
     }
     let meshes = !has("--no-mesh");
@@ -339,7 +342,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let _ = writeln!(o, "{bad} broken, slow or changed");
     if has("--codes") {
         let now: Vec<(&str, String)> = picked.iter().zip(&results).map(|(&i, (r, _))| (entries[i].name.as_str(), expect_of(r))).collect();
-        o.push_str(&codes_table(&now, &format!("as built now ({} designs)", picked.len())));
+        o.push_str(&codes_table(&now, &format!("as built now ({} designs)", picked.len()), false));
     }
     print!("{o}");
     let baseline_ok = super::baseline_and_record(&root, args, "corpus", scope, &tally);
@@ -390,7 +393,7 @@ mod tests {
 
     #[test]
     fn codes_and_only() {
-        let t = codes_table(&[("a", "refused:E0904".into()), ("b", "refused:E0904+E0520".into()), ("c", "valid".into()), ("d", "invalid".into())], "x");
+        let t = codes_table(&[("a", "refused:E0904".into()), ("b", "refused:E0904+E0520".into()), ("c", "valid".into()), ("d", "invalid".into())], "x", false);
         assert!(t.starts_with("codes x: 3 not valid\n"), "{t}");
         assert!(t.contains("E0904 (refused)        x2    a, b"), "{t}");
         assert!(t.contains("invalid") && t.contains("E0520 (refused)"), "{t}");

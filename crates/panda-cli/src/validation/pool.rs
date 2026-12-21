@@ -20,7 +20,7 @@ pub fn build(exe: &Path, design: &Path, sets: &[(String, f64)], meshes: bool, ca
     if !meshes {
         cmd.arg("--no-mesh");
     }
-    cmd.env("PANDA_THREADS", "1").env("PANDA_NO_HISTORY", "1").env("PANDA_SIM_CACHE", "off").env_remove("RUST_BACKTRACE").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.env("PANDA_THREADS", "1").env("PANDA_NO_HISTORY", "1").env("PANDA_SIM_CACHE", "off").env_remove("RUST_BACKTRACE").env(super::outcome::CAP_ENV, format!("{:.1}", cap.as_secs_f64() + 5.0)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let t0 = Instant::now();
     let mut child = match cmd.spawn() {
         Ok(c) => c,

@@ -118,6 +118,26 @@ fn reduce_keeps_the_refusal_and_drops_the_rest() {
     let (code, text) = run(&["explain", s(&ok), "--featur", "a.b"]);
     assert_eq!(code, 2, "{text}");
     assert!(text.starts_with("`--featur` is not an option here"), "{text}");
+    // Options before the file, as a hurried caller writes them, work; an option without its
+    // value, a bad number or two files are usage errors, not silently ignored.
+    let (code, text) = run(&["reduce", "--keep", "E0520", s(&ok)]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.starts_with("not reproduced: "), "{text}");
+    for (args, want) in [
+        (vec!["reduce", s(&ok), "--keep"], "`--keep` needs a value"),
+        (vec!["reduce", s(&ok), "--keep", "E0520", "--jobs", "many"], "--jobs takes a whole number"),
+        (vec!["reduce", s(&ok), "--keep", "E0520", "--cap", "soon"], "--cap takes seconds"),
+        (vec!["reduce", s(&ok), s(&f), "--keep", "E0520"], "one design at a time"),
+        (vec!["explain", s(&ok), "--feature"], "`--feature` needs a value"),
+        (vec!["explain", "--no-render"], "no design file given"),
+        (vec!["explain", s(&ok), "--time", "never"], "--time takes seconds"),
+    ] {
+        let (code, text) = run(&args);
+        assert_eq!(code, 2, "{args:?}: {text}");
+        assert!(text.starts_with(want), "{args:?}: {text}");
+    }
+    let (code, text) = run(&["explain", "--no-render", "--out", s(&d.join("o")), s(&ok)]);
+    assert_eq!((code, text.trim()), (0, "nothing to explain: the design builds with no errors"));
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -137,6 +157,13 @@ fn corpus_codes_reads_the_manifest_without_building() {
     assert!(text.contains("E0904 (refused)        x1    c") && text.contains("invalid                x1    d"), "{text}");
     let (_, text) = run(&["corpus", "--root", s(&d), "--codes", "--only", "E0904"]);
     assert!(text.contains("(1 designs") && !text.contains("    b"), "{text}");
+    // With `--only`, every design it picks by its file (what explain and reduce take), none cut.
+    let many: String = (0..12).map(|k| line(&format!("m{k:02}"), "refused:E0514")).collect();
+    std::fs::write(d.join("corpus/manifest.tsv"), many).unwrap();
+    let (_, text) = run(&["corpus", "--root", s(&d), "--codes"]);
+    assert!(text.contains("m07 (+4 more: --only E0514 lists them)"), "{text}");
+    let (_, text) = run(&["corpus", "--root", s(&d), "--codes", "--only", "E0514"]);
+    assert!(text.contains("corpus/m00.panda, ") && text.contains("corpus/m11.panda") && !text.contains("more"), "{text}");
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -147,6 +174,31 @@ fn the_tools_have_help() {
         assert_eq!(code, 0, "{text}");
         assert!(text.contains(want), "{text}");
     }
+}
+
+/// A build that runs on is stopped: `explain --time`, and a `panda classify` child whose
+/// runner was killed (it stops itself after `PANDA_CLASSIFY_CAP_S`).
+#[test]
+fn builds_that_run_on_are_stopped() {
+    let d = dir("stop");
+    let f = d.join("wall.panda");
+    std::fs::write(&f, WALL).unwrap();
+    let (code, text) = run(&["explain", s(&f), "--no-render", "--time", "0.001s", "--out", s(&d.join("o"))]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.starts_with("the build did not finish in 0.001 s: stopped"), "{text}");
+    let out = Command::new(env!("CARGO_BIN_EXE_panda")).args(["classify", s(&f)]).env("PANDA_CLASSIFY_CAP_S", "0.001").output().unwrap();
+    assert_eq!(out.status.code(), Some(124), "{out:?}");
+    // A reduce killed part way leaves its tries beside the design; the next one removes them
+    // (a process that is gone: no pid is this large).
+    let stale = d.join(".panda-reduce-4294967-3.tmp");
+    std::fs::write(&stale, "x").unwrap();
+    let ok = d.join("ok.panda");
+    std::fs::write(&ok, "design ok\npart a {\n  b = box(10, 10, h: 5)\n}\n").unwrap();
+    let _ = run(&["reduce", s(&ok), "--keep", "E0520"]);
+    if Path::new("/proc/self").exists() {
+        assert!(!stale.exists(), "the stale try is still there");
+    }
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// The bisect script's argument handling (a real search builds `panda` at each commit, which
@@ -169,6 +221,21 @@ fn bisect_script_refuses_bad_arguments_without_building() {
     let (code, text) = sh(&[s(&f), "--bad", "no-such-revision-xyz"]);
     assert_eq!(code, 2, "{text}");
     assert!(text.contains("no commit no-such-revision-xyz"), "{text}");
+    // Two searches with one state directory would share its worktree and design copy: the
+    // second is refused at once.
+    let state = d.join("state");
+    std::fs::create_dir_all(&state).unwrap();
+    let mut holder = Command::new("flock").arg(state.join("lock")).args(["-c", "echo locked; sleep 30"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    // Only once it holds the lock (else the script would take it and start building).
+    let mut said = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(holder.stdout.take().unwrap()), &mut said).unwrap();
+    assert_eq!(said.trim(), "locked");
+    let out = Command::new("bash").arg(&script).arg(&f).env("BISECT_STATE", &state).output().unwrap();
+    let _ = holder.kill();
+    let _ = holder.wait();
+    let text = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(2), "{text}");
+    assert!(text.contains("another bisect-design is running"), "{text}");
     let (code, text) = sh(&["--help"]);
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("Binary search") || text.contains("binary search"), "{text}");

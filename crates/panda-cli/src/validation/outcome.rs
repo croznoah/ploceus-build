@@ -162,6 +162,7 @@ pub fn classify(m: &Model, meshes: bool) -> Outcome {
 /// `panda classify <file> [--set name=value]… [--no-mesh] [--digest]`: build and print one
 /// line (what the runners read), after the digest with `--digest`. Exit 0 whatever the outcome; a crash is a crash.
 pub fn run(args: &[String]) -> std::process::ExitCode {
+    stop_after_cap();
     let Some(path) = args.first() else {
         eprintln!("usage: panda classify <file.panda> [--set name=value]... [--no-mesh]");
         return std::process::ExitCode::from(2);
@@ -197,6 +198,20 @@ pub fn run(args: &[String]) -> std::process::ExitCode {
     }
     println!("{}", o.line());
     std::process::ExitCode::SUCCESS
+}
+
+/// `PANDA_CLASSIFY_CAP_S=<s>`: the process ends itself (exit 124, like `timeout`) after that
+/// long. The runners kill a child at their cap themselves; this is for when the runner is
+/// killed first (a shell call that timed out), so a hung build does not run on forever.
+pub const CAP_ENV: &str = "PANDA_CLASSIFY_CAP_S";
+
+fn stop_after_cap() {
+    let Some(s) = std::env::var(CAP_ENV).ok().and_then(|v| v.parse::<f64>().ok()).filter(|s| *s > 0.0 && s.is_finite()) else { return };
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs_f64(s));
+        eprintln!("panda classify: still building after {s} s ({CAP_ENV}): stopped");
+        std::process::exit(124);
+    });
 }
 
 /// CPU time (user + system) this process has used so far, in ms, on every thread.
