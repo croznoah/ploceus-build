@@ -795,7 +795,9 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     if cur == "simulation" {
         app.editor.sim_opened = true;
     }
+    let frozen = app.active.is_some_and(|design| app.editor.chat.capture_stage(ui, body, design, cur));
     for x in &tabs {
+        if frozen { break; }
         let id = x.id;
         let op = widgets::tween(&ctx, sid.with(("stage-op", id)), if id == cur { 1.0 } else { 0.0 }, 0.22, widgets::ease);
         if op <= 0.0 {

@@ -8,7 +8,7 @@ same tools and permissions, and the design's folder as its working directory.
 
 App -> sidecar
     {"type": "user", "text": "...", "uuid": "...", "cwd": "/design/folder", "file": "design.weave",
-     "model": "sonnet", "effort": "medium", "resume": null}
+     "model": "sonnet", "effort": "medium", "resume": null, "attachments": [{"name": "...", "path": "...", "preview": null}]}
         A message. The first one (or one after the settings changed) connects; one sent while
         the agent works steers it (Claude Code takes it in at the next step, or runs it next).
     {"type": "interrupt"}      stop the turn
@@ -358,6 +358,9 @@ class Agent:
         text = msg.get("text") or ""
         mid = msg.get("uuid") or str(uuidlib.uuid4())
         busy = bool(self.pending)
+        if busy and msg.get("attachments"):
+            self.out("error", kind="send", message="Attach files after the current turn finishes.")
+            return
         if self.client is not None and not busy and self.wants_reconnect(msg):
             await self.disconnect()
         if self.client is None:
@@ -384,7 +387,7 @@ class Agent:
             if not busy:
                 self.retry = self.stopped = False
                 self.warning = ""
-                blocks = await asyncio.to_thread(self.cfg["bench"].start, text)
+                blocks = await asyncio.to_thread(self.cfg["bench"].start, text, msg.get("attachments"))
                 frame["message"]["content"] = workbench.message(blocks)
             await self.client.query(one(), session_id=self.session_id or "default")
         except Exception as e:

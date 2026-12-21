@@ -277,7 +277,7 @@ Other hooks:
   never shows by itself in screenshot runs.
 - `PLOCEUS_BENCH=1` prints `first-frame` on stdout once the first frame has been
   presented, for timing startup from outside.
-- `PLOCEUS_INPUT="ms:move:x:y,ms:down,ms:up,ms:wheel:dy,ms:swipe:dy,ms:lift,ms:text:abc,ms:key:Enter"` plays input at
+- `PLOCEUS_INPUT="ms:move:x:y,ms:down,ms:up,ms:wheel:dy,ms:swipe:dy,ms:lift,ms:text:abc,ms:paste-image:/tmp/reference.png,ms:key:Enter"` plays input at
   milliseconds after launch (positions in points), for testing hover, drag and
   their motion without a real mouse. `PLOCEUS_FRAMELOG=1` prints every frame's time
   (and the window size), and `PLOCEUS_EXIT_MS=<ms>` closes the window.

@@ -22,6 +22,9 @@ use std::sync::Arc;
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
+mod attachments;
+mod capture;
+use attachments::{Draft, Sent, Source, Upload};
 use crate::agent;
 use crate::app::App;
 use crate::icons::{self, icon};
@@ -46,7 +49,7 @@ struct Check {
 #[derive(Clone)]
 enum Item {
     /// `steer`: a message sent while Ploceus worked ("pending" / "delivered").
-    User { id: u64, text: String, steer: Option<&'static str> },
+    User { id: u64, text: String, attachments: Arc<[Sent]>, steer: Option<&'static str> },
     Assistant { id: u64, text: String },
     Thinking { id: u64, text: String, seconds: u32, streaming: bool, started: f64 },
     /// `error`: the call failed (its group's summary line shows a mark).
@@ -105,6 +108,8 @@ struct Run {
 /// One chat's agent: its sidecar and what its stream is filling in.
 #[derive(Default)]
 struct Live {
+    /// Keep staged originals until the sidecar has taken delivery.
+    uploads: Vec<Upload>,
     session: Option<agent::Session>,
     /// Messages waiting for the sidecar (set up and started on first use).
     queue: Vec<serde_json::Value>,
@@ -139,7 +144,8 @@ pub struct ChatState {
     text: String,
     model: usize,
     effort: usize,
-    picking: bool,
+    capture: Option<capture::Capture>,
+    drafts: HashMap<(u32, Option<u64>), Draft>,
     /// The chat box had focus last frame. egui drops focus at the start of the frame that
     /// sees Esc, so "Esc stops Ploceus" asks about the frame before.
     had_focus: bool,
@@ -200,7 +206,8 @@ impl Default for ChatState {
             text: String::new(),
             model: crate::access::choice().and_then(|(m, _)| MODELS.iter().position(|x| x.id == Some(m.as_str()))).unwrap_or(0),
             effort: crate::access::choice().and_then(|(_, e)| EFFORT_IDS.iter().position(|x| *x == e)).unwrap_or(1),
-            picking: false,
+            capture: None,
+            drafts: HashMap::new(),
             had_focus: false,
             picker: None,
             context: None,
@@ -337,13 +344,15 @@ impl ChatState {
         let tid = self.id();
         let current = self.design(design).current;
         let steering = self.running_in(design, current);
+        let (attachments, uploads, files) = self.take_attachments((design, current));
         let fake = self.fake;
         let d = self.design(design);
         let thread = match d.current {
             Some(t) => t,
             None => {
-                let mut title: String = text.chars().take(44).collect();
-                if text.chars().count() > 44 {
+                let subject = if text.is_empty() { attachments.first().map_or("New chat", |a| a.name.as_str()) } else { &text };
+                let mut title: String = subject.chars().take(44).collect();
+                if subject.chars().count() > 44 {
                     title = title.trim_end().to_string() + "…";
                 }
                 d.threads.push(Thread { id: tid, title, period: String::new(), when: String::new(), stamp: 0.0, items: vec![], session: None, used: None });
@@ -355,7 +364,7 @@ impl ChatState {
         th.stamp = now + 100.0;
         th.period = "Today".into();
         th.when = format!("Today at {}", if fake { clock(now) } else { clock_now() });
-        th.items.push(Item::User { id, text: text.clone(), steer: steering.then_some("pending") });
+        th.items.push(Item::User { id, text: text.clone(), attachments, steer: steering.then_some("pending") });
         let saved_session = th.session.clone();
         if !fake {
             th.used = Some(agent::unix_now());
@@ -386,11 +395,13 @@ impl ChatState {
         }
         let uuid = agent::uuid();
         live.users.insert(uuid.clone(), id);
+        live.uploads.extend(uploads);
         live.model = m.label;
         live.stopping = false;
         live.queue.push(serde_json::json!({
             "type": "user",
             "text": text,
+            "attachments": files,
             "uuid": uuid,
             "cwd": cwd,
             "file": name,
@@ -471,7 +482,9 @@ impl ChatState {
                 self.note(key, "Setting up Ploceus's agent for the first time (installing the Claude Agent SDK). Your message goes as soon as it is ready.", false);
             }
             if let Some(e) = failed {
-                self.live.get_mut(&key).unwrap().queue.clear();
+                let live = self.live.get_mut(&key).unwrap();
+                live.queue.clear();
+                live.uploads.clear();
                 self.note(key, &e, true);
                 self.end_run(key, now);
             }
@@ -572,6 +585,9 @@ impl ChatState {
         let mut resolved: Option<(&'static str, String)> = None;
         {
             let Some(live) = self.live.get_mut(&key) else { return };
+            if matches!(kind, "taken" | "result" | "exit") {
+                live.uploads.clear();
+            }
             // A stopped turn's last words are dropped until its result.
             if live.stopping && !matches!(kind, "result" | "exit" | "session" | "error" | "status" | "hello") {
                 return;
@@ -696,6 +712,7 @@ impl ChatState {
                     items.push(Item::Notice { id: new_id, text: ev["message"].as_str().unwrap_or("Something went wrong.").to_string(), error: true });
                     if matches!(ev["kind"].as_str(), Some("not_signed_in" | "no_openrouter_key" | "connect" | "sdk_missing" | "send" | "stream" | "protocol")) {
                         live.queue.clear();
+                        live.uploads.clear();
                         end = true;
                     }
                 }
@@ -801,6 +818,9 @@ impl ChatState {
             if let Some(s) = &mut l.session {
                 s.send(&serde_json::json!({"type": "interrupt"}));
             }
+            if !l.queue.is_empty() {
+                l.uploads.clear();
+            }
             l.queue.clear();
             l.stopping = true;
             l.text = None;
@@ -839,7 +859,7 @@ fn save_json(threads: &[Thread]) -> serde_json::Value {
         items
             .iter()
             .map(|it| match it {
-                Item::User { id, text, steer } => json!({"k": "user", "id": id, "text": text, "steer": steer}),
+                Item::User { id, text, attachments, steer } => json!({"k": "user", "id": id, "text": text, "attachments": attachments.as_ref(), "steer": steer}),
                 Item::Assistant { id, text } => json!({"k": "assistant", "id": id, "text": text}),
                 Item::Thinking { id, text, seconds, .. } => json!({"k": "thinking", "id": id, "text": text, "seconds": seconds}),
                 Item::Tool { id, name, label, detail, args, output, error, .. } => {
@@ -874,7 +894,12 @@ fn load_json(v: &serde_json::Value) -> Vec<Thread> {
             let id = i["id"].as_u64().unwrap_or(0);
             let n = |k: &str| i[k].as_u64().unwrap_or(0) as u32;
             items.push(match i["k"].as_str().unwrap_or("") {
-                "user" => Item::User { id, text: text(&i["text"]), steer: i["steer"].as_str().map(crate::real::intern) },
+                "user" => Item::User {
+                    id,
+                    text: text(&i["text"]),
+                    attachments: serde_json::from_value::<Vec<Sent>>(i["attachments"].clone()).unwrap_or_default().into(),
+                    steer: i["steer"].as_str().map(crate::real::intern),
+                },
                 "assistant" => Item::Assistant { id, text: text(&i["text"]) },
                 "thinking" => Item::Thinking { id, text: text(&i["text"]), seconds: n("seconds"), streaming: false, started: 0.0 },
                 "tool" => Item::Tool {
@@ -2154,7 +2179,7 @@ const LINE: f32 = 26.0;
 fn item_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], i: usize, pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
     match &items[i] {
-        Item::User { id, text, steer } => user_row(st, ui, ctx, *id, text, *steer, pos, w),
+        Item::User { id, text, attachments, steer } => user_row(st, ui, ctx, *id, text, attachments, *steer, pos, w),
         Item::Assistant { id, text } => {
             let born = appear(&mut st.seen, format!("a-{id}"), true, ctx.now).unwrap_or(ctx.now);
             let (rui, pos, _) = row_ui(ui, pos, w, born, 0.4, 6.0, ("assistant", id));
@@ -2208,7 +2233,7 @@ fn item_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], i: usize
 /// A steering message (sent while Ploceus worked) is outlined instead, with its
 /// state above it.
 #[allow(clippy::too_many_arguments)]
-fn user_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, text: &str, steer: Option<&'static str>, pos: Pos2, w: f32) -> f32 {
+fn user_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, text: &str, attachments: &[Sent], steer: Option<&'static str>, pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
     let born = appear(&mut st.seen, format!("u-{id}"), true, ctx.now).unwrap_or(ctx.now);
     let (rui, pos, q) = row_ui(ui, pos, w, born, 0.45, 0.0, ("user", id));
@@ -2238,6 +2263,14 @@ fn user_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, text: &str, ste
         put(&p, pos2(pos.x + w, y + 8.0), Align2::RIGHT_CENTER, ng);
         paint(&p, icons::CORNER_DOWN_RIGHT, pos2(pos.x + w - tw - 12.0, y + 8.0), 12.0, col);
         y += 22.0;
+    }
+    if !attachments.is_empty() {
+        y = attachments::sent_rows(&rui, attachments, id, pos.x + w, y, w);
+        if text.is_empty() {
+            transform_since(&rui, m, pos + vec2(w, 0.), 0.96 + 0.04 * q, vec2(0.0, 8.0 * (1.0 - q)));
+            return y - pos.y;
+        }
+        y += 8.;
     }
     let r = Rect::from_min_size(pos2(pos.x + w - size.x, y), size);
     if steer.is_some() {
@@ -3041,7 +3074,7 @@ const BANNER: f32 = 36.0;
 fn box_height(app: &App, ui: &Ui, width: f32) -> f32 {
     let st = &app.editor.chat;
     let banner = if app.active.is_some_and(|d| busy_elsewhere(st, d).is_some()) { BANNER } else { 0.0 };
-    1.0 + banner + 8.0 + textarea_height(ui, &st.text, width) + 8.0 + 1.0
+    app.active.map_or(0., |d| st.tray_height(ui, d)) + 1.0 + banner + 8.0 + textarea_height(ui, &st.text, width) + 8.0 + 1.0
 }
 
 /// Height the composer needs at `width`: the input box (it grows with its
@@ -3057,8 +3090,8 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let Some(design) = app.active else { return };
     let now = now(ui.ctx());
     let kind = app.current().map(|p| p.model).unwrap_or(crate::data::ModelKind::Empty);
-    // Selecting on the model is offered only when the design has one.
-    let can_select = !crate::data::parts(kind).is_empty();
+    // Capture is available for designs with a rendered model.
+    let can_capture = !crate::data::parts(kind).is_empty();
     let scene = app.editor.scene.clone();
     let box_h = box_height(app, ui, rect.width());
     let file = app.current().and_then(|p| p.file.clone());
@@ -3141,6 +3174,48 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         top += BANNER;
     }
 
+    let key = (design, current);
+    let mut notes = vec![];
+    let tray_h = st.tray_height(ui, design);
+    let draft = st.drafts.entry(key).or_default();
+    let mut sources = vec![];
+    ui.input_mut(|i| {
+        if focused {
+            i.events.retain(|ev| {
+                if let egui::Event::PasteImage(img) = ev {
+                    sources.push(Source::Paste(img.clone()));
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+        sources.extend(i.raw.dropped_files.iter().map(|f| Source::File(f.path().to_owned())));
+    });
+    if !sources.is_empty() {
+        if steering {
+            notes.push("Attach files after Ploceus finishes this turn".into());
+        } else {
+            draft.load(ui.ctx(), Some(sources));
+            ui.ctx().memory_mut(|m| m.request_focus(id));
+        }
+    }
+    draft.poll(&mut notes);
+    draft.strip(ui, Rect::from_min_size(pos2(boxr.left(), top), vec2(boxr.width(), tray_h)), now);
+    top += tray_h;
+    let pending = draft.pending();
+    let attached = draft.active().next().is_some();
+    let dragging = ui.input(|i| !i.raw.hovered_files.is_empty());
+    if dragging {
+        p.rect_stroke(boxr, cr(14.), Stroke::new(2., t.accent), StrokeKind::Inside);
+    }
+    let placeholder = if dragging {
+        "Drop files to attach"
+    } else if pending {
+        "Preparing attachments…"
+    } else {
+        placeholder
+    };
     // The text: padding 6px 10px inside the box's 8px.
     let ta_h = textarea_height(ui, &st.text, rect.width());
     let inner = Rect::from_min_size(pos2(boxr.left() + 1.0 + 14.0, top + 8.0 + 6.0), vec2(ta_width(rect.width()), ta_h - 12.0));
@@ -3177,8 +3252,8 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     // Stop, or Steer once there's text. Each state pops in as it takes over.
     let send_c = pos2(boxr.right() - 1.0 - 8.0 - SEND / 2.0, boxr.bottom() - 1.0 - 8.0 - 17.0);
     let send_r = Rect::from_center_size(send_c, vec2(SEND, SEND));
-    let has_text = !st.text.trim().is_empty();
-    let can_send = has_text && elsewhere.is_none();
+    let has_text = attached || !st.text.trim().is_empty();
+    let can_send = has_text && !pending && elsewhere.is_none() && st.capture.is_none();
     let mode = if steering && !has_text { "stop" } else if steering { "steer" } else { "send" };
     let mborn = appear(&mut st.seen_c, format!("btn-{mode}"), true, now).unwrap_or(now);
     for other in ["stop", "steer", "send"] {
@@ -3241,28 +3316,52 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         let fg = tc(ui, resp.id.with("fg"), if active { t.on_accent } else if !enabled { t.muted } else if resp.hovered() { t.text } else { t.text2 }, 0.18, EASE);
         (resp, bg, fg)
     };
-    // (No attach button: the agent takes no attachments yet.)
-    let notes: Vec<String> = vec![];
+    let plus = pos2(left + 14., cy);
+    let (add, bg, fg) = ghost(ui, plus, "attach", !steering && !pending, false);
+    p.circle_filled(plus, 14., bg);
+    if pending {
+        widgets::spinner(ui, plus, 16., t.muted);
+    } else {
+        paint(&p, icons::PLUS, plus, 22., fg);
+    }
+    if add.on_hover_text(if steering { "Attach files after this turn" } else { "Attach files or paste an image" }).clicked() {
+        st.drafts.entry(key).or_default().load(ui.ctx(), None);
+        ui.ctx().memory_mut(|m| m.request_focus(id));
+    }
+    let left = left + 32.;
     let mut hint_x = left;
-    if let Some(born) = appear(&mut st.seen_c, "select".into(), can_select, now) {
-        let sc = pos2(left + 14.0, cy);
-        let picking = st.picking;
-        let (sresp, bg, fg) = ghost(ui, sc, "select", true, picking);
-        let sresp = sresp.on_hover_text(if picking { "Stop selecting (Esc)" } else { "Select a face or edge on the model" });
+    if let Some(born) = appear(&mut st.seen_c, "capture".into(), can_capture, now) {
         let (op, s, dy) = pop(played(ui.ctx(), born, 0.3, SPRING));
         let mut sp = p.clone();
         sp.multiply_opacity(op);
+        let center = pos2(left + 14., cy);
+        let active = st.capture.is_some();
+        let (shot, bg, fg) = ghost(ui, center, "screenshot", !steering, active);
         let m = mark(ui);
-        sp.circle_filled(sc, 14.0, bg);
-        paint(&sp, icons::POINTER, sc, 17.0, fg);
-        transform_since(ui, m, sc, s, vec2(0.0, dy));
-        if sresp.clicked() {
-            st.picking = !st.picking;
+        sp.circle_filled(center, 14., bg);
+        paint(&sp, icons::SCREENSHOT, center, 19., fg);
+        transform_since(ui, m, center, s, vec2(0., dy));
+        let hint = if active { "Cancel screenshot (Esc)" } else if steering { "Capture after this turn" } else { "Screenshot and markup" };
+        if shot.on_hover_text(hint).clicked() {
+            if active {
+                st.capture = None;
+            } else {
+                let simulation = app.editor.tab == "simulation";
+                let view = if simulation { app.editor.simulation.viewport(design) } else { app.editor.model.views.get(&design) };
+                let tab = if simulation { "simulation" } else { "model" };
+                st.capture = view.zip(app.rs.as_ref()).and_then(|(v, rs)| capture::Capture::freeze(ui.ctx(), key, tab, v, rs, now));
+                if st.capture.is_some() {
+                    app.editor.tab = tab;
+                    st.picker = None;
+                    st.context = None;
+                    ui.ctx().memory_mut(|m| m.surrender_focus(id));
+                } else {
+                    app.editor.tab = "model";
+                    notes.push("The 3D view is still loading. Try capturing again.".into());
+                }
+            }
         }
-        if st.picking && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            st.picking = false;
-        }
-        hint_x = sc.x + 14.0 + 8.0;
+        hint_x = center.x + 22.;
     }
 
     // Context ring: a 16px ring whose fill and hue follow how full it is.
@@ -3306,9 +3405,10 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
 
     // While Ploceus works: what Enter and Esc do, if there's room.
-    if let Some(born) = appear(&mut st.seen_c, "keys".into(), steering, now) {
+    let tool_active = st.capture.is_some();
+    if let Some(born) = appear(&mut st.seen_c, "keys".into(), steering || tool_active, now) {
         let q = played(ui.ctx(), born, 0.3, EASE);
-        let hint = if has_text { "Enter to steer" } else { "Esc to stop" };
+        let hint = if tool_active { "Esc to cancel" } else if has_text { "Enter to steer" } else { "Esc to stop" };
         let g = galley(ui, hint, sans(12.0, 450), t.muted);
         if hint_x + g.size().x < trig.left() - 8.0 {
             let mut hp = p.clone();

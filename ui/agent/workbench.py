@@ -1,7 +1,7 @@
 """Ploceus's Freehand agent harness and sandboxed MCP transport.
 
-One private directory per connection. Only the design mirror is exposed to
-the shell. Receipts, credentials and the real design folder stay outside it.
+One private directory per connection. The shell can read attached files and
+write to the design mirror. Receipts, credentials and the real design folder stay outside it.
 
 Platform sandboxes plug in through `sandbox_args()` and `available()`:
 currently implemented on Linux using Bubblewrap (`bwrap`).
@@ -374,7 +374,7 @@ def limit_message(command, returncode, timed_out, output=""):
 # ------------------------------------------------------------ platform sandbox seam
 
 
-def sandbox_args(mirror, binary, docs=None):
+def sandbox_args(mirror, binary, docs=None, attachments=None):
     """Return the sandboxed shell command prefix for the current OS.
 
     Linux uses Bubblewrap (`bwrap`). macOS (`sandbox-exec`) and Windows
@@ -392,6 +392,8 @@ def sandbox_args(mirror, binary, docs=None):
         "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
         "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", str(binary), "/tools/ploceus",
     ]
+    if attachments and Path(attachments).is_dir():
+        args += ["--ro-bind", str(attachments), "/attachments"]
     if docs and Path(docs).is_dir():
         args += ["--ro-bind", str(docs), "/docs"]
     args += ["--bind", str(mirror), "/work", "--chdir", "/work", "/bin/bash", "--noprofile", "--norc", "-c"]
@@ -434,6 +436,7 @@ class Session:
         self.path = self.root / self.file
         self.cfg = self.state / "turn.json"
         self.receipt = self.state / "receipt.json"
+        self.attachments = self.state / "attachments"
         self.mirror = self.state / "work"
         self.mirror.mkdir(exist_ok=True)
 
@@ -445,10 +448,28 @@ class Session:
             args += ["--capture", self.capture]
         return {"command": sys.executable, "args": args}
 
-    def start(self, request):
+    def start(self, request, attachments=None):
         save(self.cfg, {"initial": revision(self.root), "file": self.file})
         save(self.receipt, {})
-        return request
+        if not attachments:
+            return request
+        # Never mount the sender's directory. Each upload gets a distinct,
+        # read-only shell path even when multiple files have the same name.
+        self.attachments.mkdir(exist_ok=True)
+        blocks = [text(request)] if request.strip() else []
+        for item in attachments:
+            name = Path(item["name"]).name
+            if name in ("", ".", ".."):
+                raise ValueError("Invalid attachment name")
+            folder = Path(tempfile.mkdtemp(dir=self.attachments, prefix="file-"))
+            shutil.copyfile(item["path"], folder / name)
+            path = f"/attachments/{folder.name}/{name}"
+            blocks.append(text(f"Attached file (read-only in shell) {json.dumps(path, ensure_ascii=False)}"))
+            if item.get("camera"):
+                blocks.append(text(item["camera"]))
+            if item.get("preview"):
+                blocks.append(image(Path(item["preview"]).read_bytes()))
+        return blocks
 
     def check(self):
         """Lightweight universal clean-gate: zero cost when clean, one nudge on errors/warnings/failed checks."""
@@ -525,7 +546,7 @@ class Bridge:
             if f.suffix == ".weave":
                 original[f] = target.read_bytes()
 
-        cmd = sandbox_args(s.mirror, s.binary, docs=s.docs) + [args["command"]]
+        cmd = sandbox_args(s.mirror, s.binary, docs=s.docs, attachments=s.attachments) + [args["command"]]
         self.calls += 1
 
         def limits():

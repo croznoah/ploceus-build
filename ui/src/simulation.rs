@@ -97,6 +97,12 @@ pub struct SimulationState {
     sims: HashMap<u32, Sim>,
 }
 
+impl SimulationState {
+    pub(crate) fn viewport(&self, design: u32) -> Option<&View> {
+        self.sims.get(&design).map(|s| &s.view)
+    }
+}
+
 // ---------------------------------------------------------------- reading the build
 
 /// What a check says, picked out of its text and detail (the digest's wording).

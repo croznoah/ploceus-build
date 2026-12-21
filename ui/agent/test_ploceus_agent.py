@@ -129,6 +129,23 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
         msg.update(kw)
         await self.agent.handle(msg)
 
+    async def test_attachments(self):
+        source = Path(self.tmp.name) / "sample"
+        source.write_bytes(b"\x00binary")
+        file = {"name": "../test.data", "path": str(source)}
+        await self.send("", "u1", attachments=[file, dict(file, preview=str(source), camera="Camera eye and crop")])
+        blocks = self.clients[0].sent[0]["message"]["content"]
+        self.assertEqual([b["type"] for b in blocks], ["text", "text", "text", "image"])
+        self.assertEqual(blocks[2]["text"], "Camera eye and crop")
+        self.assertEqual(blocks[3]["source"]["media_type"], "image/png")
+        bench = self.agent.cfg["bench"]
+        copies = list(bench.attachments.glob("*/test.data"))
+        self.assertEqual(len(copies), 2)
+        for copy in copies:
+            self.assertEqual(copy.read_bytes(), source.read_bytes())
+            self.assertIn(f"/attachments/{copy.parent.name}/test.data", str(blocks))
+        self.assertFalse(list(self.design.iterdir()))
+
     async def test_connects_like_the_harness(self):
         await self.send("a 20 mm cube", "u1")
         self.assertEqual(len(self.clients), 1)

@@ -1,0 +1,438 @@
+//! Draft files are private snapshots. Keep them alive through delivery to the sidecar.
+use super::*;
+use base64::prelude::*;
+use std::{io::Cursor, process::Command, sync::mpsc};
+
+type Key = (u32, Option<u64>);
+pub(super) struct Upload {
+    dir: tempfile::TempDir,
+    preview: bool,
+    camera: Option<String>,
+}
+
+pub(super) enum Source {
+    File(PathBuf),
+    Paste(Arc<egui::ColorImage>),
+    Screenshot(super::capture::Shot),
+}
+
+fn prepare(src: Source) -> Result<Tile, String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let path = dir.path().join("original");
+    let mut camera = None;
+    let (name, img) = match src {
+        Source::Screenshot(shot) => {
+            let (img, info) = shot.render()?;
+            camera = Some(info);
+            img.save_with_format(&path, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+            ("Screenshot.png".into(), Some(image::DynamicImage::ImageRgba8(img)))
+        }
+        Source::File(file) => {
+            if !file.is_file() {
+                return Err(format!("Choose a regular file instead of {}", file.display()));
+            }
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            std::fs::copy(&file, &path).map_err(|e| format!("Couldn't attach {name} — {e}"))?;
+            let img = image::ImageReader::open(&path).ok().and_then(|r| r.with_guessed_format().ok()).and_then(|mut r| {
+                let mut limits = image::Limits::default();
+                limits.max_alloc = Some(256 << 20);
+                r.limits(limits);
+                r.decode().ok()
+            });
+            (name, img)
+        }
+        Source::Paste(data) => {
+            let img = image::RgbaImage::from_fn(data.width() as _, data.height() as _, |x, y| image::Rgba(data[(x as usize, y as usize)].to_srgba_unmultiplied()));
+            img.save_with_format(&path, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+            ("Pasted image.png".into(), Some(image::DynamicImage::ImageRgba8(img)))
+        }
+    };
+    let mut texture = None;
+    if let Some(img) = img {
+        texture = Some(Thumbnail::new(img.thumbnail(304, 304).into_rgba8()));
+        // Bound the vision payload, while preserving the original for the shell.
+        let mut png = Cursor::new(Vec::new());
+        let small = if img.width().max(img.height()) > 1152 { img.thumbnail(1152, 1152) } else { img };
+        small.into_rgba8().write_to(&mut png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+        std::fs::write(dir.path().join("preview.png"), png.into_inner()).map_err(|e| e.to_string())?;
+    }
+    let upload = Upload { dir, camera, preview: texture.is_some() };
+    Ok(Tile::new(name, upload, texture))
+}
+
+fn choose() -> Result<Vec<Source>, String> {
+    let output = if cfg!(target_os="macos") {
+        Command::new("osascript").args(["-e", "set names to \"\"\nrepeat with f in (choose file with multiple selections allowed)\nset names to names & POSIX path of f & linefeed\nend repeat\nreturn names"]).output()
+    } else if cfg!(windows) {
+        Command::new("powershell").args(["-NoProfile","-STA","-Command",r#"Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect=$true; if($d.ShowDialog() -eq 'OK'){[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); $d.FileNames}"#]).output()
+    } else {
+        Command::new("zenity").args(["--file-selection","--multiple","--title=Attach files","--separator=\n"]).output()
+            .or_else(|_| Command::new("kdialog").args(["--getopenfilename",".","*","--multiple","--separate-output"]).output())
+    }.map_err(|_| "Couldn't open a file picker. Drop files onto the composer.".to_string())?;
+    if !output.status.success() {
+        return Ok(vec![]);
+    }
+    Ok(String::from_utf8(output.stdout).map_err(|e| e.to_string())?.lines().filter(|s| !s.is_empty()).map(|s| Source::File(s.into())).collect())
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Thumbnail {
+    png: String,
+    size: [u32; 2],
+    #[serde(skip)]
+    texture: std::sync::OnceLock<Option<egui::TextureHandle>>,
+}
+impl Thumbnail {
+    fn new(image: image::RgbaImage) -> Self {
+        let mut data = Cursor::new(Vec::new());
+        image.write_to(&mut data, image::ImageFormat::Png).expect("encoding an RGBA thumbnail");
+        Self { png: BASE64_STANDARD.encode(data.get_ref()), size: [image.width(), image.height()], texture: Default::default() }
+    }
+    fn paint(&self, p: &Painter, r: Rect, radius: u8) {
+        if !p.clip_rect().intersects(r) {
+            return;
+        }
+        let texture = self.texture.get_or_init(|| {
+            let bytes = BASE64_STANDARD.decode(&self.png).ok()?;
+            let mut reader = image::ImageReader::with_format(Cursor::new(bytes), image::ImageFormat::Png);
+            let mut limits = image::Limits::default();
+            limits.max_image_width = Some(304);
+            limits.max_image_height = Some(304);
+            reader.limits(limits);
+            let img = reader.decode().ok()?.into_rgba8();
+            let image = egui::ColorImage::from_rgba_unmultiplied([img.width() as _, img.height() as _], &img);
+            Some(p.ctx().load_texture("chat preview", image, Default::default()))
+        });
+        if let Some(tex) = texture {
+            let scale = r.aspect_ratio() / tex.aspect_ratio();
+            let uv = Rect::from_center_size(pos2(0.5, 0.5), vec2(scale.min(1.), scale.recip().min(1.)));
+            p.add(egui::epaint::RectShape::filled(r, cr(radius as f32), Color32::WHITE).with_texture(tex.id(), uv));
+        }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(super) struct Sent {
+    pub(super) name: String,
+    thumbnail: Option<Thumbnail>,
+    // Retain previews from chats saved with the old face picker.
+    face: Option<(usize, [u8; 4], String)>,
+    bytes: u64,
+}
+pub(super) struct Tile {
+    id: Id,
+    name: String,
+    upload: Upload,
+    thumbnail: Option<Thumbnail>,
+    born: Option<f64>,
+    removed: Option<f64>,
+}
+impl Tile {
+    fn new(name: String, upload: Upload, thumbnail: Option<Thumbnail>) -> Self {
+        Self { id: Id::new(agent::uuid()), name, upload, thumbnail, born: None, removed: None }
+    }
+}
+#[derive(Default)]
+pub(super) struct Draft {
+    tiles: Vec<Tile>,
+    pending: Vec<mpsc::Receiver<Result<Tile, String>>>,
+    scroll: f32,
+    reveal: bool,
+}
+impl Draft {
+    pub(super) fn pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+    pub(super) fn active(&self) -> impl Iterator<Item = &Tile> {
+        self.tiles.iter().filter(|a| a.removed.is_none())
+    }
+    pub(super) fn load(&mut self, ctx: &egui::Context, sources: Option<Vec<Source>>) {
+        let ctx = ctx.clone();
+        let (tx, rx) = mpsc::channel();
+        self.pending.push(rx);
+        std::thread::spawn(move || {
+            match sources.map(Ok).unwrap_or_else(choose) {
+                Ok(files) => {
+                    for src in files {
+                        if tx.send(prepare(src)).is_err() {
+                            break;
+                        }
+                        ctx.request_repaint();
+                    }
+                }
+                Err(e) => {
+                    let _ = tx.send(Err(e));
+                }
+            }
+            drop(tx);
+            ctx.request_repaint();
+        });
+    }
+    pub(super) fn poll(&mut self, notes: &mut Vec<String>) {
+        self.pending.retain(|rx| {
+            loop {
+                match rx.try_recv() {
+                    Ok(Ok(tile)) => {
+                        self.tiles.push(tile);
+                        self.reveal = true;
+                    }
+                    Ok(Err(e)) => notes.push(e),
+                    Err(mpsc::TryRecvError::Empty) => return true,
+                    Err(mpsc::TryRecvError::Disconnected) => return false,
+                }
+            }
+        });
+    }
+    pub(super) fn strip(&mut self, ui: &mut Ui, r: Rect, now: f64) {
+        self.tiles.retain(|a| a.removed.is_none_or(|at| now - at < 0.24));
+        if r.height() < 1.0 {
+            return;
+        }
+        let t = theme(ui.ctx());
+        let clip = r.shrink2(vec2(6., 0.)).intersect(ui.clip_rect());
+        let p = ui.painter().with_clip_rect(clip);
+        let max = (self.active().count() as f32 * 97. - clip.width()).max(0.);
+        if self.reveal {
+            self.scroll = max;
+            self.reveal = false;
+        }
+        if ui.rect_contains_pointer(clip) {
+            self.scroll -= ui.input(|i| i.smooth_scroll_delta.y + i.smooth_scroll_delta.x);
+        }
+        self.scroll = self.scroll.clamp(0., max);
+        let off = widgets::tween(ui.ctx(), gid("tray-scroll"), self.scroll, 0.2, widgets::ease);
+        let mut x = clip.left() + 4. - off;
+        for a in &mut self.tiles {
+            let enter = played(ui.ctx(), *a.born.get_or_insert(now), 0.24, EASE);
+            let opacity = a.removed.map_or(1., |at| 1. - played(ui.ctx(), at, 0.24, EASE));
+            let q = (enter * opacity).clamp(0., 1.);
+            let size = 88. * (0.78 + 0.22 * q);
+            let tile = Rect::from_center_size(pos2(x + 44., r.bottom() - 44.), vec2(size, size));
+            x += 97. * opacity;
+            let mut tp = p.clone();
+            tp.multiply_opacity(q);
+            tp.rect_filled(tile, cr(15.), t.bg2);
+            let c = tile.center();
+            if let Some(tex) = &a.thumbnail {
+                if a.upload.camera.is_some() {
+                    let dims = vec2(tex.size[0] as f32, tex.size[1] as f32);
+                    let fit = dims * ((size - 6.) / dims.max_elem());
+                    tex.paint(&tp, Rect::from_center_size(tile.center(), fit), 8);
+                } else {
+                    tex.paint(&tp, tile, 15);
+                }
+            } else {
+                let ext = Path::new(&a.name).extension().and_then(|s| s.to_str()).unwrap_or("file").to_uppercase();
+                paint(&tp, if matches!(ext.as_str(), "STL" | "STEP" | "STP" | "OBJ" | "3MF" | "WEAVE") { icons::BOX } else { icons::FILE_TEXT }, c - vec2(0., 13.), 25., t.text2);
+                put(&tp, c + vec2(0., 9.), Align2::CENTER_CENTER, galley_elide(ui, &ext, sans(10., 600), t.muted, size - 12.));
+                let band = Rect::from_min_max(pos2(tile.left(), tile.bottom() - 22.), tile.max);
+                tp.rect_filled(band, corners(false, true, 15), alpha(t.surface, 0.86));
+                put(&tp, band.center(), Align2::CENTER_CENTER, galley_elide(ui, &a.name, sans(10.5, 500), t.text, size - 13.));
+            }
+            tp.rect_stroke(tile, cr(15.), Stroke::new(1., t.line2), StrokeKind::Inside);
+            let close = pos2(tile.right() - 15., tile.top() + 15.);
+            let hit = Rect::from_center_size(close, vec2(23., 23.)).intersect(clip);
+            let mut hover = false;
+            if a.removed.is_none() && tile.intersects(clip) {
+                ui.interact(tile.intersect(clip), a.id, Sense::hover()).on_hover_text(&a.name);
+                if hit.is_positive() {
+                    let resp = ui.interact(hit, a.id.with("remove"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Remove");
+                    hover = resp.hovered();
+                    if resp.clicked() {
+                        a.removed = Some(now);
+                        ui.ctx().request_repaint();
+                    }
+                }
+            }
+            tp.circle_filled(close, 10., Color32::from_black_alpha(if hover { 230 } else { 165 }));
+            paint(&tp, icons::X, close, 12., Color32::WHITE);
+        }
+        for (edge, dir, gap) in [(clip.left(), 1., off), (clip.right(), -1., max - off)] {
+            if gap <= 0. {
+                continue;
+            }
+            let mut mesh = egui::Mesh::default();
+            for (x, opacity) in [(edge, 1.), (edge + dir * gap.min(20.), 0.)] {
+                for y in [clip.top(), clip.bottom()] {
+                    mesh.colored_vertex(pos2(x, y), alpha(t.surface, opacity));
+                }
+            }
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(1, 2, 3);
+            p.add(mesh);
+        }
+    }
+}
+
+impl ChatState {
+    fn draft_key(&self, design: u32) -> Key {
+        (design, self.designs.get(&design).and_then(|d| d.current))
+    }
+    pub(super) fn tray_height(&self, ui: &Ui, design: u32) -> f32 {
+        let show = self.drafts.get(&self.draft_key(design)).is_some_and(|d| d.active().next().is_some());
+        widgets::anim(ui, gid("tray-height"), show, 0.24) * 98.
+    }
+    pub(super) fn take_attachments(&mut self, key: Key) -> (Arc<[Sent]>, Vec<Upload>, Vec<serde_json::Value>) {
+        let mut display = vec![];
+        let mut files = vec![];
+        let mut uploads = vec![];
+        for tile in self.drafts.remove(&key).unwrap_or_default().tiles.into_iter().filter(|a| a.removed.is_none()) {
+            let Tile { upload, thumbnail, .. } = tile;
+            let bytes = upload.dir.path().join("original").metadata().map(|m| m.len()).unwrap_or(0);
+            display.push(Sent { name: tile.name.clone(), thumbnail, face: None, bytes });
+            files.push(serde_json::json!({
+                "name": tile.name, "path": upload.dir.path().join("original"),
+                "preview": upload.preview.then(||upload.dir.path().join("preview.png")),
+                "camera": upload.camera,
+            }));
+            uploads.push(upload);
+        }
+        // Keep previews together above the file cards, preserving order in each group.
+        display.sort_by_key(|a| !a.visual());
+        (display.into(), uploads, files)
+    }
+}
+
+impl Sent {
+    fn visual(&self) -> bool {
+        self.face.is_some() || self.thumbnail.is_some()
+    }
+    fn size(&self, max: f32) -> egui::Vec2 {
+        if self.face.is_some() {
+            return vec2(112., 112.);
+        }
+        if let Some(pic) = &self.thumbnail {
+            let aspect = (pic.size[0] as f32 / pic.size[1].max(1) as f32).max(0.01);
+            let width = (112. * aspect).min(190.).min(max);
+            return vec2(width, width / aspect);
+        }
+        vec2(172f32.min(max), 54.)
+    }
+
+    fn show(&self, ui: &Ui, r: Rect, id: Id) {
+        if !ui.is_rect_visible(r) {
+            return;
+        }
+        let t = theme(ui.ctx());
+        let p = ui.painter();
+        let mut border = t.line2;
+        p.rect_filled(r, cr(14.), t.bg2);
+        let mut tooltip = &self.name;
+        if let Some((n, color, desc)) = &self.face {
+            border = Color32::from_rgba_premultiplied(color[0], color[1], color[2], color[3]);
+            tooltip = desc;
+            if let Some(pic) = &self.thumbnail {
+                pic.paint(p, r.shrink(7.).translate(vec2(0., -6.)), 0);
+            }
+            let badge = r.min + vec2(16., 16.);
+            p.circle_filled(badge, 10., border);
+            put(p, badge, Align2::CENTER_CENTER, galley(ui, &n.to_string(), sans(11., 650), Color32::WHITE));
+            put(p, pos2(r.center().x, r.bottom() - 12.), Align2::CENTER_CENTER, galley_elide(ui, &self.name, sans(11., 550), t.text, r.width() - 16.));
+        } else if let Some(pic) = &self.thumbnail {
+            pic.paint(p, r, 14);
+        } else {
+            let ext = Path::new(&self.name).extension().and_then(|s| s.to_str()).unwrap_or("File").to_uppercase();
+            let cad = matches!(ext.as_str(), "STL" | "STEP" | "STP" | "OBJ" | "3MF" | "WEAVE");
+            let color = if cad {
+                hex(0x5377d1)
+            } else if ext == "PDF" {
+                hex(0xd74b4b)
+            } else {
+                hex(0x7863be)
+            };
+            let icon = pos2(r.left() + 26., r.center().y);
+            p.rect_filled(Rect::from_center_size(icon, vec2(34., 34.)), cr(9.), color);
+            paint(p, if cad { icons::BOX } else { icons::FILE_TEXT }, icon, 19., Color32::WHITE);
+            let size = if self.bytes < 1024 {
+                format!("{} B", self.bytes)
+            } else if self.bytes < 1048576 {
+                format!("{:.1} KB", self.bytes as f32 / 1024.)
+            } else {
+                format!("{:.1} MB", self.bytes as f32 / 1048576.)
+            };
+            let left = icon + vec2(26., 0.);
+            put(p, left - vec2(0., 9.), Align2::LEFT_CENTER, galley_elide(ui, &self.name, sans(12.5, 600), t.text, r.width() - 62.));
+            put(p, left + vec2(0., 9.), Align2::LEFT_CENTER, galley_elide(ui, &format!("{ext} · {size}"), sans(11., 450), t.muted, r.width() - 62.));
+        }
+        p.rect_stroke(r, cr(14.), Stroke::new(1., border), StrokeKind::Inside);
+        ui.interact(r, id, Sense::hover()).on_hover_text(tooltip);
+    }
+}
+
+/// Pack previews and file cards into separate rows and align their right edge with the message bubble.
+pub(super) fn sent_rows(ui: &Ui, items: &[Sent], id: u64, right: f32, mut y: f32, width: f32) -> f32 {
+    let mut i = 0;
+    while i < items.len() {
+        let start = i;
+        let mut w = 0f32;
+        let mut h = 0f32;
+        while i < items.len() {
+            let s = items[i].size(width);
+            let next = w + s.x + if i == start { 0. } else { 8. };
+            if i > start && (next > width || items[i].visual() != items[start].visual()) {
+                break;
+            }
+            w = next;
+            h = h.max(s.y);
+            i += 1;
+        }
+        let mut x = right - w;
+        for (j, item) in items[start..i].iter().enumerate() {
+            let s = item.size(width);
+            let r = Rect::from_min_size(pos2(x, y + h - s.y), s);
+            item.show(ui, r, gid(("sent", id, start + j)));
+            x += s.x + 8.;
+        }
+        y += h + 8.;
+    }
+    y - 8.
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mixed_draft_round_trips_without_originals() {
+        let mut chat = ChatState::default();
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("arbitrary.data");
+        std::fs::write(&file, b"\x00any data").unwrap();
+        let tile = prepare(Source::File(file.clone())).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let paste = prepare(Source::Paste(Arc::new(egui::ColorImage::filled([8, 4], Color32::RED)))).unwrap();
+        let mut removed = prepare(Source::Paste(Arc::new(egui::ColorImage::filled([8, 4], Color32::BLUE)))).unwrap();
+        removed.removed = Some(0.);
+        chat.drafts.entry((7, None)).or_default().tiles = vec![tile, paste, removed];
+        assert!(chat.take_attachments((7, Some(1))).0.is_empty());
+        let (items, uploads, files) = chat.take_attachments((7, None));
+        assert_eq!(items.len(), 2);
+        assert_eq!(files.len(), 2);
+        let path = Path::new(files[0]["path"].as_str().unwrap());
+        assert_eq!(std::fs::read(path).unwrap(), b"\x00any data");
+        let png = image::open(files[1]["preview"].as_str().unwrap()).unwrap();
+        assert_eq!((png.width(), png.height()), (8, 4));
+        drop(uploads);
+        assert!(!path.exists());
+        let thread = Thread {
+            id: 1,
+            title: "Test".into(),
+            period: String::new(),
+            when: String::new(),
+            stamp: 0.,
+            items: vec![Item::User { id: 2, text: "Test".into(), attachments: items, steer: None }],
+            session: None,
+            used: Some(1),
+        };
+        let json = save_json(&[thread]);
+        assert!(!json.to_string().contains("any data"));
+        assert!(!json.to_string().contains("/original"));
+        let loaded = load_json(&json);
+        let Item::User { text, attachments, .. } = &loaded[0].items[0] else { panic!() };
+        assert_eq!(text, "Test");
+        assert_eq!(attachments[1].name, "arbitrary.data");
+        let thumb = attachments[0].thumbnail.as_ref().unwrap();
+        let img = image::load_from_memory(&BASE64_STANDARD.decode(&thumb.png).unwrap()).unwrap();
+        assert_eq!(img.to_rgba8().get_pixel(0, 0).0, [255, 0, 0, 255]);
+    }
+}

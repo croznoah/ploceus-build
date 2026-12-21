@@ -993,6 +993,10 @@ fn parse_input() -> Vec<(f64, egui::Event)> {
                     pos = egui::pos2(num(2), num(3));
                     egui::Event::PointerMoved(pos)
                 }
+                "paste-image" => {
+                    let image = image::open(f.get(2..)?.join(":")).ok()?.into_rgba8();
+                    egui::Event::PasteImage(std::sync::Arc::new(egui::ColorImage::from_rgba_unmultiplied([image.width() as _, image.height() as _], &image)))
+                }
                 "down" => button(true),
                 "up" => button(false),
                 // `ms:text:words` (no commas; colons are kept) and `ms:key:Enter`.

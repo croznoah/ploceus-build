@@ -240,7 +240,7 @@ impl Camera {
         self.target + self.dir() * self.dist
     }
 
-    fn vfov(&self, aspect: f32) -> f32 {
+    pub(crate) fn vfov(&self, aspect: f32) -> f32 {
         let half = (self.fov / 2.0).to_radians();
         2.0 * (half.tan() / aspect.min(1.0)).atan()
     }
@@ -447,6 +447,37 @@ pub struct Target {
 }
 
 impl Target {
+    /// GPU rows are padded to 256 bytes, even for an odd-width viewport.
+    pub(crate) fn snapshot(&self, rs: &egui_wgpu::RenderState) -> Option<image::RgbaImage> {
+        let [w, h] = self.size;
+        let stride = (w * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buffer = rs.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("viewport readback"),
+            size: (stride * h) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = rs.device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            self._color.as_image_copy(),
+            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(stride), rows_per_image: Some(h) } },
+            self._color.size(),
+        );
+        let index = rs.queue.submit([enc.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
+            let _ = tx.send(result);
+        });
+        rs.device.poll(wgpu::PollType::Wait { submission_index: Some(index), timeout: Some(std::time::Duration::from_millis(250)) }).ok()?;
+        rx.try_recv().ok()?.ok()?;
+        let mapped = buffer.slice(..).get_mapped_range().ok()?;
+        let mut out = image::RgbaImage::new(w, h);
+        for (src, dst) in mapped.chunks_exact(stride as usize).zip(out.chunks_exact_mut(w as usize * 4)) {
+            dst.copy_from_slice(&src[..dst.len()]);
+        }
+        Some(out)
+    }
+
     fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
         let ext = wgpu::Extent3d { width: size[0].max(1), height: size[1].max(1), depth_or_array_layers: 1 };
         let mk = |format, samples, usage| {
@@ -462,7 +493,7 @@ impl Target {
                 view_formats: if format == COLOR_FORMAT { &[wgpu::TextureFormat::Rgba8Unorm] } else { &[] },
             })
         };
-        let color = mk(COLOR_FORMAT, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let color = mk(COLOR_FORMAT, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC);
         let msaa = mk(COLOR_FORMAT, SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT);
         let depth = mk(DEPTH_FORMAT, SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT);
         Self {
