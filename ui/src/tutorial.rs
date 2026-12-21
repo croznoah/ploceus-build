@@ -1,9 +1,11 @@
 //! The first-run tour (`Tutorial.svelte` with `TourKey.svelte`, `TourModel.svelte`,
 //! `tour-gears.js` and the `roller-arm.json` samples): a modal with eight lessons,
-//! each with a small interactive demo, then the API key step.
+//! each with a small interactive demo, then the sign-in step.
 //!
-//! The key step is a dummy: the key is never stored or sent. Saving only reports
-//! `TutorialOutcome::Saved`, and the caller shows the "Key saved" toast.
+//! The sign-in step shows only when nothing signs the agent in to Claude
+//! (`access::claude_source`): a token from `claude setup-token` or an API key typed
+//! there is saved where Settings keeps it (`access::save`), and the agent's next
+//! sidecar signs in with it.
 //!
 //! TourModel was a three.js canvas. Here a small CPU rasteriser draws the same
 //! meshes (the arm samples, the 608 bearing, M4 socket screws and the involute
@@ -124,10 +126,8 @@ pub enum TutorialOutcome {
 pub struct TutorialState {
     /// The topic shown: 0..8 are lessons, 8 is the key step.
     pub step: usize,
-    /// `info.hasKey`: with a key there is no key step.
+    /// The agent can already sign in to Claude: there is no sign-in step.
     pub has_key: bool,
-    /// `info.openRouter`: OpenRouter key rather than a gateway token.
-    pub open_router: bool,
     angle: i32,
     separation: i32,
     selected: usize,
@@ -174,8 +174,7 @@ impl Default for TutorialState {
     fn default() -> Self {
         Self {
             step: 0,
-            has_key: false,
-            open_router: true,
+            has_key: crate::access::claude_source().is_some(),
             angle: 90,
             separation: 22,
             selected: 0,
@@ -207,7 +206,7 @@ impl TutorialState {
     /// `PANDA_SCENE` = `tutorial`, `tutorial-<n>` (topic n) or `tutorial-<n>-<variant>`.
     pub fn for_scene(scene: &str) -> Option<Self> {
         let rest = scene.strip_prefix("tutorial")?;
-        let mut st = Self::default();
+        let mut st = Self { has_key: false, ..Self::default() };
         let mut parts = rest.trim_start_matches('-').split('-');
         if let Some(n) = parts.next().and_then(|n| n.parse::<usize>().ok()) {
             st.step = n.min(8);
@@ -224,20 +223,15 @@ impl TutorialState {
             Some("next") => st.pending = later(Pending::Step(st.step + 1)),
             Some("32") => st.separation = 32,
             Some("200") => st.angle = 200,
-            Some("typed") => st.key = "sk-or-v1".into(),
+            Some("typed") => st.key = "sk-ant-oat01".into(),
             Some("error") => {
                 st.key = "abc def".into();
-                st.error = format!("Paste the full {} without spaces.", st.credential());
+                st.error = crate::access::check(&st.key).err().unwrap_or_default().to_string();
             }
-            Some("gateway") => st.open_router = false,
             Some("haskey") => st.has_key = true,
             _ => {}
         }
         Some(st)
-    }
-
-    fn credential(&self) -> &'static str {
-        if self.open_router { "OpenRouter API key" } else { "gateway token" }
     }
 
     fn go(&mut self, next: usize) {
@@ -414,16 +408,12 @@ fn dialog(ui: &mut Ui, st: &mut TutorialState, t: &Theme, screen: Rect) -> Tutor
     // ---- measure the lesson row
     let title = match lesson {
         Some(l) => l.title.to_string(),
-        None => format!("Add your {}", st.credential()),
+        None => "Sign in to Claude".to_string(),
     };
     let h2 = galley_ls(ui, &title, sans(27.0, 700), t.text, -0.8 / 27.0);
     let para_text = match lesson {
         Some(l) => l.text.to_string(),
-        None => format!(
-            "Panda uses your {} to send design requests to {}. You can also set it up later in Settings.",
-            st.credential(),
-            if st.open_router { "OpenRouter" } else { "your configured gateway" }
-        ),
+        None => "Panda's agent is Claude. Paste a token from claude setup-token (your Claude subscription) or an Anthropic API key. It stays on this computer, readable only by you, and Settings can change it later.".to_string(),
     };
     let p = para(ui, &para_text, body(15.0), t.text2, copy_w, 22.5);
     // U+2236 RATIO is in neither bundled font: show a colon, as the old fallback font looked.
@@ -487,7 +477,7 @@ fn dialog(ui: &mut Ui, st: &mut TutorialState, t: &Theme, screen: Rect) -> Tutor
     let nav_font = sans(13.0, 560);
     let mut items: Vec<(&str, &str)> = LESSONS.iter().map(|l| (l.tab, l.icon)).collect();
     if !st.has_key {
-        items.push((if st.open_router { "OpenRouter" } else { "Gateway" }, icons::KEY_ROUND));
+        items.push(("Sign in", icons::KEY_ROUND));
     }
     let widths: Vec<f32> = items.iter().map(|(l, _)| 16.0 + 15.0 + 6.0 + widgets::text_width(ui, l, nav_font.clone()) + 16.0).collect();
     let nav_w = (widths.iter().sum::<f32>() + (items.len() - 1) as f32 + 10.0).min(inner_w);
@@ -619,18 +609,22 @@ fn dialog(ui: &mut Ui, st: &mut TutorialState, t: &Theme, screen: Rect) -> Tutor
     out
 }
 
-/// `save()`: validate like the old dialog, then report success without keeping the key.
+/// Save the key where Settings keeps it (`access::save`); a bad key or a failed
+/// write shows under the field.
 fn save(st: &mut TutorialState) -> TutorialOutcome {
-    let key = st.key.trim();
-    if key.is_empty() {
+    if st.key.trim().is_empty() {
         return TutorialOutcome::None;
     }
-    if key.starts_with('•') || key.chars().any(char::is_whitespace) {
-        st.error = format!("Paste the full {} without spaces.", st.credential());
-        return TutorialOutcome::None;
+    match crate::access::save(crate::access::Key::Claude, &st.key) {
+        Ok(()) => {
+            st.key.clear();
+            TutorialOutcome::Saved
+        }
+        Err(e) => {
+            st.error = e;
+            TutorialOutcome::None
+        }
     }
-    st.key.clear();
-    TutorialOutcome::Saved
 }
 
 // ---------------------------------------------------------------- stage
@@ -1068,9 +1062,8 @@ fn range(ui: &mut Ui, rect: Rect, salt: &str, value: &mut i32, min: i32, max: i3
 fn key_form(ui: &mut Ui, st: &mut TutorialState, r: Rect, t: &Theme) -> bool {
     let p = ui.painter().clone();
     let ry = r.top() + 10.5;
-    let label = if st.open_router { "OpenRouter API key" } else { "Gateway token" };
-    put(&p, pos2(r.left(), ry), Align2::LEFT_CENTER, galley(ui, label, sans(14.0, 560), t.text));
-    if st.open_router {
+    put(&p, pos2(r.left(), ry), Align2::LEFT_CENTER, galley(ui, "Claude token or API key", sans(14.0, 560), t.text));
+    {
         let g = galley(ui, "Get a key", sans(13.0, 560), t.text2);
         let gw = g.size().x;
         let lr = Rect::from_min_max(pos2(r.right() - 13.0 - 4.0 - gw, ry - 9.75), pos2(r.right(), ry + 9.75));
@@ -1079,11 +1072,11 @@ fn key_form(ui: &mut Ui, st: &mut TutorialState, r: Rect, t: &Theme) -> bool {
         icons::paint(&p, icons::EXTERNAL_LINK, pos2(r.right() - 6.5, ry), 13.0, t.text2);
         let resp = ui.interact(lr, Id::NULL.with("tour-get-key"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         if resp.clicked() {
-            ui.ctx().open_url(egui::OpenUrl::new_tab("https://openrouter.ai/keys"));
+            ui.ctx().open_url(egui::OpenUrl::new_tab("https://console.anthropic.com/settings/keys"));
         }
     }
     let field = Rect::from_min_size(pos2(r.left(), r.top() + 21.0 + 8.0), vec2(r.width(), 40.0));
-    let hint = if st.open_router { "sk-or-…" } else { "Paste your token" };
+    let hint = "sk-ant-…";
     let submit = key_field(ui, field, &mut st.key, hint, t);
     if !st.error.is_empty() {
         put(&p, pos2(r.left(), field.bottom() + 8.0 + 9.0), Align2::LEFT_CENTER, galley(ui, &st.error, sans(12.0, 560), t.bad));

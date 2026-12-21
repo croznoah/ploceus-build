@@ -1,6 +1,8 @@
-//! Procedural stand-in models for the dummy designs. Z is up, units are mm.
-//! Designs opened from `.panda` files get their meshes from the kernel
-//! (`real.rs`); `build` hands those out the same way.
+//! Meshes for the 3D view. Z is up, units are mm. Designs opened from `.panda`
+//! files get their meshes from the kernel (`real.rs`) and `build` hands those out.
+//! The procedural stand-ins left below belong to the old mock-up's sample designs,
+//! which no design uses any more; they go once the panels that still match on
+//! those `ModelKind`s are wired (simulation, parameters, assembly, hardware).
 
 use glam::{Mat4, Vec2, Vec3, vec2, vec3};
 
@@ -274,28 +276,6 @@ pub fn build(kind: ModelKind) -> Vec<ModelPart> {
             let lid = Mesh::extrude(&rrect(Vec2::ZERO, 92.0, 66.0, 4.0), &holes, 25.0, 31.0);
             vec![part("base", vec![(base, 1.0), (vents, 0.6)]), part("lid", vec![(lid, 1.0)])]
         }
-        ModelKind::BroomHolder => {
-            let plate_holes = vec![circle(vec2(-32.0, 26.0), 2.2, 20), circle(vec2(32.0, 26.0), 2.2, 20)];
-            let plate = Mesh::extrude(&rect(vec2(-45.0, 0.0), vec2(45.0, 52.0)), &plate_holes, 0.0, 6.0)
-                .transformed(Mat4::from_translation(vec3(0.0, 20.0, 0.0)) * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2));
-            // C clip: ring sector open to the front.
-            let mut outer = vec![];
-            let mut inner = vec![];
-            for i in 0..=40 {
-                let a = (-50.0 + i as f32 * (280.0 / 40.0)).to_radians() + std::f32::consts::FRAC_PI_2 * 2.0;
-                let d = Vec2::from_angle(a);
-                outer.push(vec2(0.0, -2.0) + d * 17.0);
-                inner.push(vec2(0.0, -2.0) + d * 13.0);
-            }
-            inner.reverse();
-            outer.extend(inner);
-            let clip = Mesh::extrude(&outer, &[], 12.0, 44.0).transformed(Mat4::from_rotation_z(-std::f32::consts::FRAC_PI_2 * 0.0));
-            let arm = Mesh::boxed(vec3(-6.0, 6.0, 12.0), vec3(6.0, 14.5, 44.0));
-            let mut m = plate;
-            m.append(clip);
-            m.append(arm);
-            vec![part("holder", vec![(m, 1.0)])]
-        }
         ModelKind::Latch => {
             let mut keeper = Mesh::extrude(&rrect(Vec2::ZERO, 40.0, 30.0, 3.0), &[circle(vec2(-12.0, 0.0), 2.5, 16), circle(vec2(12.0, 0.0), 2.5, 16)], 0.0, 4.0);
             keeper.append(Mesh::boxed(vec3(-4.0, -15.0, 4.0), vec3(4.0, 15.0, 52.0)));
@@ -303,32 +283,6 @@ pub fn build(kind: ModelKind) -> Vec<ModelPart> {
             let mut bar = Mesh::boxed(vec3(4.0, -5.0, 26.0), vec3(120.0, 5.0, 34.0));
             bar.append(Mesh::extrude(&rrect(vec2(124.0, 0.0), 16.0, 22.0, 6.0), &[circle(vec2(124.0, 0.0), 3.0, 18)], 26.0, 34.0));
             vec![part("keeper", vec![(keeper, 1.0)]), part("bar", vec![(bar, 1.0)])]
-        }
-        ModelKind::SpurGear => {
-            let teeth = 20;
-            let (rr, rt) = (36.0, 42.0);
-            let mut prof = vec![];
-            for i in 0..teeth {
-                let a0 = i as f32 / teeth as f32 * std::f32::consts::TAU;
-                let step = std::f32::consts::TAU / teeth as f32;
-                for (f, r) in [(0.0, rr), (0.18, rr), (0.32, rt), (0.58, rt), (0.72, rr)] {
-                    prof.push(Vec2::from_angle(a0 + f * step) * r);
-                }
-            }
-            let mut holes = vec![circle(Vec2::ZERO, 14.0, 48)];
-            for k in 0..6 {
-                holes.push(circle(Vec2::from_angle(k as f32 / 6.0 * std::f32::consts::TAU) * 25.0, 5.5, 32));
-            }
-            let mut gear = Mesh::extrude(&prof, &holes, 0.0, 8.0);
-            gear.append(Mesh::tube(Vec2::ZERO, 14.0, 6.0, 0.0, 12.0, 48));
-            vec![part("gear", vec![(gear, 1.0)])]
-        }
-        ModelKind::Tray | ModelKind::Planter | ModelKind::PhoneStand => {
-            let outer = rrect(Vec2::ZERO, 140.0, 86.0, 8.0);
-            let holes = vec![rrect(vec2(-34.0, 0.0), 66.0, 78.0, 5.0), rrect(vec2(35.0, 20.0), 62.0, 37.0, 5.0), rrect(vec2(35.0, -20.0), 62.0, 37.0, 5.0)];
-            let mut tray = Mesh::extrude(&outer, &holes, 2.0, 30.0);
-            tray.append(Mesh::extrude(&outer, &[], 0.0, 2.0));
-            vec![part("tray", vec![(tray, 1.0)])]
         }
         ModelKind::Empty => vec![],
     }

@@ -385,7 +385,6 @@ fn file_items(app: &mut App) -> Vec<MenuItem> {
         MenuItem::new(icons::CLOCK3, "Open recent").sub(recent),
         MenuItem::Sep,
         MenuItem::new(icons::PENCIL, "Rename…").disabled(!has_design),
-        MenuItem::new(icons::COPY, "Make a copy").disabled(!has_design),
         MenuItem::new(icons::FOLDER, "Show in folder").disabled(file.is_none()),
         MenuItem::new(icons::SLIDERS_HORIZONTAL, "Properties…").shortcut("Ctrl+I").disabled(!has_design),
         MenuItem::Sep,
@@ -438,23 +437,18 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
                 }
             }
             (5, _) => {
-                if let Some(id) = app.active {
-                    app.copy_design(id);
-                }
-            }
-            (6, _) => {
                 if let Some(dir) = app.current().and_then(|p| p.file.clone()).and_then(|f| f.parent().map(|d| d.to_path_buf())) {
                     history::open_external(&dir.display().to_string());
                 }
             }
-            (7, _) => app.props_window = Some(crate::properties::Window::new()),
-            (9, _) => app.navigate(ctx, crate::app::Nav::Home),
-            (10, _) => {
+            (6, _) => app.props_window = Some(crate::properties::Window::new()),
+            (8, _) => app.navigate(ctx, crate::app::Nav::Home),
+            (9, _) => {
                 if let Some(id) = app.active {
                     app.navigate(ctx, crate::app::Nav::CloseTab(id));
                 }
             }
-            (12, _) => app.settings = Some(Default::default()),
+            (11, _) => app.settings = Some(Default::default()),
             _ => {}
         }
     }
@@ -501,7 +495,8 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
     match app.take_pick(MENUS[3].0) {
         Some(0) => app.tutorial = Some(Default::default()),
         Some(1) => app.notify("Ctrl+N new design · Ctrl+O open · Ctrl+W close tab · Ctrl+B chat · Ctrl+, settings · Shift+drag pan".into()),
-        Some(3) => app.notify(format!("Panda Build {}", env!("CARGO_PKG_VERSION"))),
+        // Settings' About card has the version, commit and folders.
+        Some(3) => app.settings = Some(Default::default()),
         _ => {}
     }
 }

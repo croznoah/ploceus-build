@@ -1,17 +1,25 @@
-//! Settings dialog (`Settings.svelte`): appearance, model access, and an About card
-//! (version, built in Rust) in place of the old sandbox status.
+//! Settings dialog: appearance, the agent's model and effort, the keys it signs in
+//! with (`access.rs`), and About (this build's version and commit, and where Panda
+//! keeps designs and settings).
 
 use egui::{Align2, Color32, Context, Id, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 
+use crate::access;
 use crate::app::{App, ThemeMode};
 use crate::icons::{self, icon};
 use crate::theme::{alpha, mono, sans};
 use crate::widgets::{self, IconBtn, Pill, SegOpt, card, cr, ease, galley, galley_ls, put, theme};
 
 pub struct SettingsState {
-    pub key: String,
-    pub base: String,
-    pub budget: String,
+    /// Keys typed in (saved on Save; never shown again once saved).
+    claude: String,
+    openrouter: String,
+    /// The model and effort picked (`chat::model_choices`, `effort_choices`).
+    model: usize,
+    effort: usize,
+    /// Where each sign-in comes from now (`access::claude_source`), read when it opens.
+    claude_source: Option<&'static str>,
+    openrouter_source: Option<&'static str>,
     pub opened: f64,
     /// When the exit animation started (NaN while open).
     pub closing: f64,
@@ -22,7 +30,18 @@ pub struct SettingsState {
 
 impl Default for SettingsState {
     fn default() -> Self {
-        Self { key: String::new(), base: String::new(), budget: "8".into(), opened: f64::NAN, closing: f64::NAN, original: None, saved: false }
+        Self {
+            claude: String::new(),
+            openrouter: String::new(),
+            model: 0,
+            effort: 1,
+            claude_source: None,
+            openrouter_source: None,
+            opened: f64::NAN,
+            closing: f64::NAN,
+            original: None,
+            saved: false,
+        }
     }
 }
 
@@ -42,6 +61,9 @@ pub fn show(app: &mut App, ctx: &Context) {
     if st.opened.is_nan() {
         st.opened = now;
         st.original = Some(app.mode);
+        (st.model, st.effort) = app.editor.chat.choice();
+        st.claude_source = access::claude_source();
+        st.openrouter_source = access::openrouter_source();
     }
     // `animation: enter 0.26s var(--ease)` from opacity 0, `scale(0.97) translateY(8px)`;
     // closing plays `exit` 0.16s to opacity 0 and `scale(0.98)`, then the dialog
@@ -66,6 +88,7 @@ pub fn show(app: &mut App, ctx: &Context) {
     let screen = ctx.content_rect();
     let mut close = false;
     let mut save = false;
+    let mut forget = None;
     egui::Area::new(Id::NULL.with("settings-modal")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
         // `::backdrop { background: var(--scrim); backdrop-filter: blur(6px) }`.
         let (_, back) = ui.allocate_exact_size(screen.size(), Sense::click());
@@ -74,7 +97,7 @@ pub fn show(app: &mut App, ctx: &Context) {
             close = true;
         }
         let w = 570.0f32.min(screen.width() * 0.94);
-        let h = 652.0;
+        let h = 14.0 + 36.0 + 12.0 + 98.0 + 12.0 + AGENT_H + 12.0 + ACCESS_H + 12.0 + ABOUT_H + 12.0 + 58.0;
         let rect = Rect::from_center_size(screen.center(), vec2(w, h));
         let c = rect.center().to_vec2();
         let tf = egui::emath::TSTransform::new(c * (1.0 - scale) + vec2(0.0, dy * scale), scale);
@@ -122,64 +145,93 @@ pub fn show(app: &mut App, ctx: &Context) {
         let st = app.settings.as_mut().unwrap();
         y = s1.bottom() + 12.0;
 
-        // Model access.
-        let s2 = Rect::from_min_size(pos2(sx, y), vec2(sw, 300.0));
+        // Agent: the model and effort new messages run on.
+        let fx_pad = 18.0;
+        let s2 = Rect::from_min_size(pos2(sx, y), vec2(sw, AGENT_H));
         card(&p, s2, 16.0, t.surface, Some(t.line), &t.shadow_sm());
-        section_title(ui, &p, s2, icons::CPU, "Model access", t.text);
-        let fx = s2.left() + 18.0;
-        let fw = sw - 36.0;
+        section_title(ui, &p, s2, icons::CPU, "Agent", t.text);
+        let fx = s2.left() + fx_pad;
+        let fw = sw - 2.0 * fx_pad;
         let mut yy = s2.top() + 15.0 + 21.0 + 12.0;
-        put(&p, pos2(fx, yy), Align2::LEFT_TOP, galley(ui, "API key or gateway token", sans(13.0, 600), t.text));
-        yy += 19.5 + 5.0;
-        small_field(ui, Rect::from_min_size(pos2(fx, yy), vec2(fw, 36.0)), &mut st.key, "Using the key from the environment", true);
-        yy += 36.0 + 12.0;
-        put(&p, pos2(fx, yy), Align2::LEFT_TOP, galley(ui, "Gateway URL", sans(13.0, 600), t.text));
-        yy += 22.5;
-        let hint = crate::widgets::galley_lh(
-            ui,
-            "Leave empty for OpenRouter. A class, club or lab can run an OpenAI-compatible gateway so members don’t need their own key.",
-            sans(12.0, 440),
-            t.text2,
-            fw,
-            18.0,
-            usize::MAX,
-        );
-        let hh = hint.size().y;
-        put(&p, pos2(fx, yy), Align2::LEFT_TOP, hint);
-        yy += hh + 5.0;
-        small_field(ui, Rect::from_min_size(pos2(fx, yy), vec2(fw, 36.0)), &mut st.base, "https://openrouter.ai/api/v1", false);
-        yy += 36.0 + 12.0;
-        widgets::hline(&p, fx, fx + fw, yy, t.line);
-        yy += 12.0;
-        let row_c = yy + 18.0;
-        put(&p, pos2(fx, row_c + 1.0), Align2::LEFT_BOTTOM, galley(ui, "Spending limit per message", sans(13.0, 600), t.text));
-        put(&p, pos2(fx, row_c + 1.0), Align2::LEFT_TOP, galley(ui, "The agent pauses at this limit and asks to continue.", sans(12.0, 440), t.text2));
-        let ar = Rect::from_min_size(pos2(fx + fw - 112.0, row_c - 18.0), vec2(112.0, 36.0));
-        small_field(ui, Rect::from_min_max(ar.min, ar.max), &mut st.budget, "", false);
-        put(&p, pos2(ar.right() - 11.0, row_c), Align2::RIGHT_CENTER, galley(ui, "USD", sans(11.0, 500), t.text2));
+        put(&p, pos2(fx, yy), Align2::LEFT_TOP, galley(ui, "Model", sans(13.0, 600), t.text));
+        yy += 19.5 + 6.0;
+        let models = crate::chat::model_choices();
+        let opts: Vec<SegOpt> = models.iter().map(|(l, _)| SegOpt::label(l)).collect();
+        widgets::segmented(ui, pos2(fx, yy), Align2::LEFT_TOP, "settings-model", &opts, &mut st.model, true);
+        yy += 26.0 + 20.0;
+        put(&p, pos2(fx, yy + 13.0), Align2::LEFT_CENTER, galley(ui, "Effort", sans(13.0, 600), t.text));
+        let efforts = crate::chat::effort_choices();
+        let opts: Vec<SegOpt> = efforts.iter().map(|(l, _)| SegOpt::label(l)).collect();
+        widgets::segmented(ui, pos2(fx + fw, yy + 13.0), Align2::RIGHT_CENTER, "settings-effort", &opts, &mut st.effort, true);
+        yy += 26.0 + 10.0;
+        let open_router = models.get(st.model).is_some_and(|(_, id)| id.starts_with("openrouter:"));
+        let note = if open_router {
+            "New messages run on this model, through OpenRouter (it needs an OpenRouter key below)."
+        } else {
+            "New messages run on this model, signed in to Claude as shown below."
+        };
+        put(&p, pos2(fx, yy), Align2::LEFT_TOP, galley(ui, note, sans(12.0, 440), t.text2));
         y = s2.bottom() + 12.0;
 
-        // About: version and how the app is built.
-        let s3 = Rect::from_min_size(pos2(sx, y), vec2(sw, 98.0));
+        // Model access: the keys the agent signs in with (`access.rs`).
+        let s3 = Rect::from_min_size(pos2(sx, y), vec2(sw, ACCESS_H));
         card(&p, s3, 16.0, t.surface, Some(t.line), &t.shadow_sm());
-        let hy3 = s3.top() + 15.0 + 10.5;
-        icons::paint(&p, icons::INFO, pos2(s3.left() + 18.0 + 8.5, hy3), 17.0, t.text);
+        section_title(ui, &p, s3, icons::KEY_ROUND, "Model access", t.text);
+        let mut yy = s3.top() + 15.0 + 21.0 + 12.0;
+        for (k, label, source, link) in [
+            (access::Key::Claude, "Claude token or API key", st.claude_source, None),
+            (access::Key::OpenRouter, "OpenRouter API key", st.openrouter_source, Some(("Get a key", "https://openrouter.ai/keys"))),
+        ] {
+            put(&p, pos2(fx, yy), Align2::LEFT_TOP, galley(ui, label, sans(13.0, 600), t.text));
+            let mut rx = fx + fw;
+            if let Some((text, url)) = link {
+                let g = galley(ui, text, sans(12.5, 560), t.text2);
+                let r = put(&p, pos2(rx, yy + 1.0), Align2::RIGHT_TOP, g);
+                if widgets::click_area(ui, r.expand(3.0), ("settings-link", label)).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                }
+                rx = r.left() - 14.0;
+            }
+            if source == Some(SAVED) {
+                let g = galley(ui, "Forget saved key", sans(12.5, 560), t.text2);
+                let r = put(&p, pos2(rx, yy + 1.0), Align2::RIGHT_TOP, g);
+                if widgets::click_area(ui, r.expand(3.0), ("settings-forget", label)).clicked() {
+                    forget = Some(k);
+                }
+            }
+            yy += 19.5 + 5.0;
+            let hint = match (k, source) {
+                (_, Some(s)) => format!("Signed in with {s}. Paste a key to replace it."),
+                (access::Key::Claude, None) => "Not signed in. Paste a token from `claude setup-token` or an API key.".to_string(),
+                (access::Key::OpenRouter, None) => "None yet. Needed only for the OpenRouter models.".to_string(),
+            };
+            let value = if k == access::Key::Claude { &mut st.claude } else { &mut st.openrouter };
+            small_field(ui, Rect::from_min_size(pos2(fx, yy), vec2(fw, 36.0)), value, &hint, true);
+            yy += 36.0 + 14.0;
+        }
+        put(&p, pos2(fx, yy - 4.0), Align2::LEFT_TOP, galley(ui, "Keys are saved in Panda's settings folder, readable only by you.", sans(12.0, 440), t.text2));
+        y = s3.bottom() + 12.0;
+
+        // About: this build, and where Panda keeps things.
+        let s4 = Rect::from_min_size(pos2(sx, y), vec2(sw, ABOUT_H));
+        card(&p, s4, 16.0, t.surface, Some(t.line), &t.shadow_sm());
+        let hy3 = s4.top() + 15.0 + 10.5;
+        icons::paint(&p, icons::INFO, pos2(s4.left() + 18.0 + 8.5, hy3), 17.0, t.text);
         let name = galley(ui, "Panda Build", sans(14.0, 680), t.text);
         let name_w = name.size().x;
-        put(&p, pos2(s3.left() + 18.0 + 25.0, hy3), Align2::LEFT_CENTER, name);
-        put(&p, pos2(s3.left() + 18.0 + 25.0 + name_w + 8.0, hy3 + 0.5), Align2::LEFT_CENTER, galley(ui, concat!("v", env!("CARGO_PKG_VERSION")), mono(12.0, 500), t.text2));
-        // A "Rust" tag at the right.
-        let tag = galley(ui, "Built in Rust", sans(11.5, 600), t.text2);
-        let tag_r = Rect::from_min_size(pos2(s3.right() - 16.0 - tag.size().x - 20.0, hy3 - 11.0), vec2(tag.size().x + 20.0, 22.0));
-        p.rect_filled(tag_r, cr(11.0), t.bg2);
-        put(&p, tag_r.center(), Align2::CENTER_CENTER, tag);
-        let mut y3 = hy3 + 10.5 + 5.0;
-        put(&p, pos2(s3.left() + 18.0, y3), Align2::LEFT_TOP, galley(ui, "A native app written in Rust, drawn on the GPU with wgpu. No browser engine inside.", sans(12.0, 440), t.text2));
-        y3 += 18.0 + 5.0;
-        let gs = galley(ui, "Designs are saved in ", sans(12.0, 440), t.text2);
-        let gw = gs.size().x;
-        put(&p, pos2(s3.left() + 18.0, y3), Align2::LEFT_TOP, gs);
-        put(&p, pos2(s3.left() + 18.0 + gw, y3 + 1.5), Align2::LEFT_TOP, galley(ui, "~/Documents/Panda Build", mono(11.0, 400), t.text2));
+        put(&p, pos2(s4.left() + 18.0 + 25.0, hy3), Align2::LEFT_CENTER, name);
+        put(&p, pos2(s4.left() + 18.0 + 25.0 + name_w + 8.0, hy3 + 0.5), Align2::LEFT_CENTER, galley(ui, &version(), mono(12.0, 500), t.text2));
+        let mut y3 = hy3 + 10.5 + 8.0;
+        let designs = crate::agent::new_design_folder().parent().map(|d| d.display().to_string()).unwrap_or_default();
+        let config = crate::app::config_dir().map(|d| d.display().to_string()).unwrap_or_default();
+        let panda = crate::agent::panda().map(|d| d.display().to_string()).unwrap_or_else(|| "not found (build it, or set PANDA_BIN)".into());
+        for (k, v) in [("New designs", designs), ("Settings", config), ("Agent's panda", panda)] {
+            let g = galley(ui, k, sans(12.0, 560), t.text2);
+            put(&p, pos2(s4.left() + 18.0, y3), Align2::LEFT_TOP, g);
+            let vg = crate::widgets::galley_elide(ui, &v, mono(11.0, 400), t.text2, sw - 36.0 - 110.0);
+            put(&p, pos2(s4.left() + 18.0 + 110.0, y3 + 1.5), Align2::LEFT_TOP, vg);
+            y3 += 18.0;
+        }
 
         // Footer.
         let fy = rect.bottom() - 46.0 / 2.0 - 0.0;
@@ -200,14 +252,80 @@ pub fn show(app: &mut App, ctx: &Context) {
     if closing {
         return;
     }
+    if let Some(k) = forget {
+        match access::forget(k) {
+            Ok(()) => {
+                app.editor.chat.restart_idle();
+                app.notify("Forgot the saved key.".into());
+            }
+            Err(e) => app.notify(e),
+        }
+        let st = app.settings.as_mut().unwrap();
+        st.claude_source = access::claude_source();
+        st.openrouter_source = access::openrouter_source();
+    }
     let st = app.settings.as_mut().unwrap();
     if save {
+        let mut keys = false;
+        let mut err = None;
+        for (k, v) in [(access::Key::Claude, &mut st.claude), (access::Key::OpenRouter, &mut st.openrouter)] {
+            if v.trim().is_empty() {
+                continue;
+            }
+            match access::save(k, v) {
+                Ok(()) => {
+                    v.clear();
+                    keys = true;
+                }
+                Err(e) => err = Some(e),
+            }
+        }
+        let (models, efforts) = (crate::chat::model_choices(), crate::chat::effort_choices());
+        let (m, e) = (st.model.min(models.len() - 1), st.effort.min(efforts.len() - 1));
+        if let Err(e) = access::save_choice(models[m].1, efforts[e].1) {
+            err = Some(e);
+        }
+        st.claude_source = access::claude_source();
+        st.openrouter_source = access::openrouter_source();
+        app.editor.chat.set_choice(m, e);
+        if keys {
+            app.editor.chat.restart_idle();
+        }
+        if let Some(e) = err {
+            // Stay open so the key can be fixed.
+            app.notify(e);
+            return;
+        }
+        let st = app.settings.as_mut().unwrap();
         st.saved = true;
         st.close(ctx);
         app.notify("Settings saved.".into());
     } else if close {
         st.close(ctx);
     }
+}
+
+const AGENT_H: f32 = 15.0 + 21.0 + 12.0 + 19.5 + 6.0 + 26.0 + 20.0 + 26.0 + 10.0 + 18.0 + 14.0;
+const ACCESS_H: f32 = 15.0 + 21.0 + 12.0 + 2.0 * (19.5 + 5.0 + 36.0 + 14.0) + 18.0 + 10.0;
+const ABOUT_H: f32 = 15.0 + 21.0 + 8.0 + 3.0 * 18.0 + 12.0;
+
+/// Where saved keys come from, as `access::claude_source` says it.
+const SAVED: &str = "the key saved here";
+
+/// "v0.1.0 · 1a2b3c4d5e (2026-12-21) · debug".
+fn version() -> String {
+    let mut v = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let (commit, date) = (env!("PANDA_COMMIT"), env!("PANDA_COMMIT_DATE"));
+    if !commit.is_empty() {
+        v += &format!(" · {commit}");
+        if !date.is_empty() {
+            v += &format!(" ({date})");
+        }
+    }
+    if cfg!(debug_assertions) {
+        v += " · debug build";
+    }
+    v
 }
 
 fn section_title(ui: &egui::Ui, p: &egui::Painter, s: Rect, ic: &'static str, title: &str, color: Color32) {
