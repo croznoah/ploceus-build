@@ -34,6 +34,18 @@ pub struct CodeState {
     image: Option<(PathBuf, Option<egui::TextureHandle>)>,
 }
 
+impl CodeState {
+    /// Show byte `at` of the design's own file (`None`) or of another file it reads (the
+    /// Hardware tab's "Show in code").
+    pub fn show_at(&mut self, file: Option<PathBuf>, at: usize) {
+        if file != self.open {
+            self.open = file;
+            self.other = self.open.as_deref().map(Other::load);
+        }
+        self.jump = Some(at);
+    }
+}
+
 struct Other {
     path: PathBuf,
     /// The editor's text and the text on disk.

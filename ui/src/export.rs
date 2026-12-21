@@ -21,7 +21,6 @@ const DEFAULT: [f64; 3] = [0x4a as f64 / 255.0, 0x6f as f64 / 255.0, 0xa1 as f64
 
 /// An export running: what it says when it ends (Ok: the toast's text).
 pub struct Job {
-    pub format: &'static str,
     rx: mpsc::Receiver<Result<String, String>>,
 }
 
@@ -47,7 +46,7 @@ pub fn start(ctx: &egui::Context, format: &'static str, src: String, path: PathB
             c.request_repaint();
         })
         .expect("spawn export thread");
-    Job { format, rx }
+    Job { rx }
 }
 
 fn run(format: &str, src: &str, path: &Path) -> Result<String, String> {

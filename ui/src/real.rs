@@ -273,7 +273,15 @@ fn hardware_lines(texts: &[(Option<usize>, &str)], diags: &[Diag], notes: &[Stri
                 .map(|s| s.trim().to_string());
             let what = words.join(" ");
             let head = format!("hardware: {count}x {what}");
-            let found = notes.iter().find_map(|n| n.strip_prefix(&head)).map(|r| r.trim_start_matches(':').trim().to_string());
+            // `hardware: 4x M3x8 at `pcb.mount`: 8 mm long ...`: the part after the place.
+            let found = notes.iter().find_map(|n| n.strip_prefix(&head)).map(|r| {
+                let r = r.trim_start();
+                let r = match r.strip_prefix("at `").and_then(|x| x.split_once('`')) {
+                    Some((_, after)) => after,
+                    None => r,
+                };
+                r.trim_start_matches(':').trim().trim_start_matches('(').trim_end_matches(')').to_string()
+            });
             let found = found.filter(|f| !f.is_empty());
             out.push(Hardware {
                 count: *count,
@@ -327,8 +335,10 @@ fn log_entry(n: u32, caption: &str, prev: Option<&Build>, b: &Build) -> BuildLog
         }
     }
     let removed: Vec<&str> = prev.map(|q| q.parts.iter().filter(|p| b.part(p.name).is_none()).map(|p| p.name).collect()).unwrap_or_default();
-    let change = if b.errors > 0 {
+    let change = if b.errors > 0 && prev.is_some() {
         format!("{}: the last good build stays shown", plural(b.errors, "error"))
+    } else if b.errors > 0 {
+        format!("{}: what failed is missing", plural(b.errors, "error"))
     } else if prev.is_none() {
         plural(b.parts.len(), "part")
     } else if changed.is_empty() && removed.is_empty() {
