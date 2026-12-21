@@ -545,6 +545,20 @@ fn measure_named(name: &str) -> &'static [&'static str] {
 
 /// A named argument the measure does not take: what it does take, and the nearest name.
 pub(crate) fn check_measure_args(name: &str, args: &[Arg]) -> Result<(), String> {
+    // More parts than the measure reads is an error, never silently dropped.
+    let pos = args.iter().filter(|a| a.name.is_none()).count();
+    let most = match name {
+        "min_wall" | "stackup" | "stackup_rss" => usize::MAX,
+        "gap" | "clearance" => 2,
+        _ => 1,
+    };
+    if pos > most {
+        return Err(match name {
+            "gap" | "clearance" => format!("`{name}` is between two parts or features, `{name}(lid, box)`; it got {pos}: write one check per pair"),
+            "tip_angle" => format!("`tip_angle` measures one part; parts that stand with it go in `with:`: `tip_angle(base, with: [arm, head])`"),
+            _ => format!("`{name}` measures one part or feature, `{name}(box)`; it got {pos}: write one check per part"),
+        });
+    }
     let known = measure_named(name);
     for a in args {
         let Some(n) = &a.name else { continue };
@@ -588,13 +602,41 @@ impl Ev {
 
     /// Where the thinnest wall is, for the detail of a `min_wall` check.
     pub(crate) fn measure_wall(&self, args: &[Arg]) -> String {
-        let Some(first) = args.iter().find(|a| a.name.is_none()) else { return String::new() };
-        let Ok((pm, _)) = self.measure_target(&first.value) else { return String::new() };
+        let Ok((pm, w, others)) = self.thinnest_wall(args) else { return String::new() };
         let Some(b) = pm.body.as_ref() else { return String::new() };
-        let Some(w) = non_text_walls(pm, b, f64::INFINITY).into_iter().next() else { return String::new() };
         let (fa, fb) = (&b.faces[w.faces.0.ix()].tag, &b.faces[w.faces.1.ix()].tag);
         let between = if fa == fb { format!("across `{fa}`") } else { format!("between `{fa}` and `{fb}`") };
-        format!(", {between} near {}", pt(w.at))
+        // Several parts: which one is thinnest, and what the others came to.
+        let of = if others.is_empty() {
+            String::new()
+        } else {
+            let rest = others.iter().map(|(n, t)| format!("`{n}` {} mm", trim((t * 100.0).round() / 100.0))).collect::<Vec<_>>().join(", ");
+            format!(" in `{}` (thinnest of {} parts; {rest})", pm.name, others.len() + 1)
+        };
+        format!("{of}, {between} near {}", pt(w.at))
+    }
+
+    /// The thinnest wall over every part `min_wall(a, b, …)` names: the part it is in, the
+    /// wall, and each other part's own thinnest wall (name, mm).
+    pub(crate) fn thinnest_wall(&self, args: &[Arg]) -> Result<(&PartModel, Wall, Vec<(String, f64)>), String> {
+        let pos: Vec<&Expr> = args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect();
+        if pos.is_empty() {
+            return Err("`min_wall` needs a part: `min_wall(box)`, or several: `min_wall(base, arm)`".into());
+        }
+        let mut all: Vec<(&PartModel, Wall)> = Vec::new();
+        for e in pos {
+            let (pm, feat) = self.measure_target(e)?;
+            if let Some(f) = feat {
+                return Err(format!("`min_wall` measures whole parts: write `min_wall({})`, not `min_wall({}.{f})`", pm.name, pm.name));
+            }
+            let b = pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name))?;
+            let w = non_text_walls(pm, b, f64::INFINITY).into_iter().next().ok_or_else(|| format!("`{}` has no walls between opposite faces", pm.name))?;
+            all.push((pm, w));
+        }
+        let k = (0..all.len()).min_by(|&i, &j| all[i].1.thick.total_cmp(&all[j].1.thick)).expect("at least one part");
+        let others = all.iter().enumerate().filter(|(i, _)| *i != k).map(|(_, (p, w))| (p.name.clone(), w.thick)).collect();
+        let (pm, w) = all.swap_remove(k);
+        Ok((pm, w, others))
     }
 
     pub(crate) fn measure_target(&self, e: &Expr) -> Result<(&PartModel, Option<String>), String> {
@@ -842,10 +884,8 @@ impl Ev {
                     Dim::LENGTH,
                 ))
             }
-            "min_wall" => {
-                let ws = non_text_walls(pm, body()?, f64::INFINITY);
-                ws.first().map(|w| (w.thick, Dim::LENGTH)).ok_or_else(|| format!("`{}` has no walls between opposite faces", pm.name))
-            }
+            // Every part named, the thinnest of them (`measure_wall` says which part).
+            "min_wall" => self.thinnest_wall(args).map(|(_, w, _)| (w.thick, Dim::LENGTH)),
             "gap" => {
                 let second = pos.get(1).ok_or("`gap` needs two parts: gap(lid, box)")?;
                 let (pb, feat_b) = self.measure_target(second)?;

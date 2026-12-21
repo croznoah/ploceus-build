@@ -65,9 +65,10 @@ fn nut_places(ev: &Ev, part: usize, feat: &str, screw_d: f64) -> Vec<NutAt> {
 
 /// Check a screw line's `nut:` clause against its screws. `screws`: each placed screw's entry
 /// frame (the screw runs along −z), `d` and `len` its size. Returns how many screws found
-/// their nut and the traps' names (for the bill of materials and the screws' note).
+/// their nut, the traps' names (for the bill of materials and the screws' note) and whether
+/// a screw stops short of passing through its nut.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64, clauses: &[Clause], screws: &[(usize, String, Vec<Frame>)], span: Span) -> Option<(usize, String)> {
+pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64, clauses: &[Clause], screws: &[(usize, String, Vec<Frame>)], span: Span, relined: &dyn Fn(&str, Option<&str>) -> String) -> Option<(usize, String, bool)> {
     let c = clauses.iter().find(|c| c.kw.name == "nut")?;
     let Some(e) = c.value.as_ref() else {
         ev.diags.push(Diag::error("E0580", "`nut:` names the nut traps the screws go into", c.kw.span).fix("e.g. `nut: base.traps`"));
@@ -92,9 +93,48 @@ pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64
         }
         Err(_) => return None,
     };
+    check_traps(ev, model, what, d, len, &targets, screws, span, false, relined)
+}
+
+/// The nut traps on the axis of the screws, ahead of their heads, when no `nut:` is written:
+/// a hex pocket (`cut hex(M4 nut)`, `nut_trap(…)`) in any part. Its feature and its part.
+pub(crate) fn traps_on_axis(ev: &Ev, d: f64, screws: &[(usize, String, Vec<Frame>)]) -> Vec<(usize, String)> {
+    let mut out: Vec<(usize, String)> = Vec::new();
+    for (qi, q) in ev.parts.iter().enumerate() {
+        let mut names: Vec<&str> = q.mechs.iter().filter(|r| matches!(r.spec.as_ref(), MechSpec::NutTrap(_))).map(|r| r.feature.as_str()).collect();
+        names.extend(q.features.iter().filter(|f| f.summary.starts_with("hex") && f.summary.contains("nut")).map(|f| f.name.as_str()));
+        names.dedup();
+        for f in names {
+            let on = nut_places(ev, qi, f, d).iter().any(|n| {
+                screws.iter().flat_map(|s| &s.2).any(|fr| {
+                    let dir = -fr.z;
+                    let off = n.centre - fr.origin;
+                    let at = off.dot(dir);
+                    // Not a recess for the head on the face it enters by.
+                    let head_recess = n.open.is_some_and(|o| o.dot(-dir) > 0.99) && at < n.height + 0.5;
+                    (off - dir * at).length() < 0.5 && n.axis.dot(dir).abs() > 0.99 && at > 0.0 && !head_recess
+                })
+            });
+            if on && !out.iter().any(|(i, g)| *i == qi && g == f) {
+                out.push((qi, f.to_string()));
+            }
+        }
+    }
+    out
+}
+
+/// The `nut:` check against the traps given (`auto`: found on the screws' axis, no `nut:`
+/// written): only the screws with a trap on their axis are judged then.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64, targets: &[(usize, String)], screws: &[(usize, String, Vec<Frame>)], span: Span, auto: bool, relined: &dyn Fn(&str, Option<&str>) -> String) -> Option<(usize, String, bool)> {
     let nuts: Vec<NutAt> = targets.iter().flat_map(|(i, f)| nut_places(ev, *i, f, d)).collect();
     let trap_list = targets.iter().map(|(i, f)| format!("{}.{f}", ev.parts[*i].name)).collect::<Vec<_>>().join("`, `");
     let size = format!("M{}", trim(d));
+    // How `nut:` names them: one trap, or a list.
+    let nut_expr = match targets {
+        [(i, f)] => format!("{}.{f}", ev.parts[*i].name),
+        _ => format!("[{}]", targets.iter().map(|(i, f)| format!("{}.{f}", ev.parts[*i].name)).collect::<Vec<_>>().join(", ")),
+    };
     if nuts.is_empty() {
         ev.diags.push(Diag::warning("W0685", format!("`{trap_list}` did not build or is not a nut trap, so the {what} nuts were not checked"), span).fix(format!("cut the traps with `cut nut_trap({size}, …)` or `cut hex({size} nut)`")));
         return None;
@@ -140,11 +180,18 @@ pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64
             }
             if lines.len() < 1 {
                 let spare = len - far;
-                lines.push(format!("the nut's middle is {} mm below the hole's face and the screw passes {} mm beyond it", r1(at), r1(spare.max(0.0))));
+                let end = if spare >= 0.0 {
+                    format!("the screw passes {} mm beyond it", r1(spare))
+                } else if len < at - n.height / 2.0 {
+                    format!("the screw ends {} mm before it reaches the nut", r1(at - n.height / 2.0 - len))
+                } else {
+                    format!("the screw ends {} mm short of the nut's far face", r1(-spare))
+                };
+                lines.push(format!("the nut's middle is {} mm below the hole's face and {end}", r1(at)));
             }
         }
     }
-    if unmatched > 0 {
+    if unmatched > 0 && !auto {
         ev.diags.push(
             Diag::warning("W0685", format!("{unmatched} of {total} {what} screws have no nut trap on their axis in `{trap_list}`"), span)
                 .fix("put a trap under each screw, at the same points (`at` the same point set)"),
@@ -153,15 +200,16 @@ pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64
     if let Some((_, need, path)) = &short {
         let (dd, ll) = (trim(d), trim(*need));
         ev.diags.push(
-            Diag::warning("W0685", format!("the {what} screws at `{path}` stop short of passing through their nuts in `{trap_list}`: the thread does not take the nut's whole height"), span)
+            Diag::warning("W0685", format!("the {what} screws at `{path}` stop short of passing through their nuts in `{trap_list}`{}: the thread does not take the nut's whole height", if auto { " (the nut trap on their axis)" } else { "" }), span)
                 .path(path.clone())
-                .fix(format!("use M{dd}x{ll} (`hardware M{dd}x{ll} …`)")),
+                .fix(format!("use M{dd}x{ll}{}: replace the line with `{}`", if auto { ", and say which nut it goes into" } else { "" }, relined(&format!("M{dd}x{ll}"), auto.then_some(nut_expr.as_str())))),
         );
     }
     let matched = total - unmatched;
     if matched == 0 {
         return None;
     }
-    model.notes.push(crate::Note::new("N0201", format!("hardware: {what} screws into captive nuts in `{trap_list}`: {}", lines.join("; "))));
-    Some((matched, trap_list))
+    let found = if auto { format!(" (on their axis; no `nut:` written, `nut: {nut_expr}` says so)") } else { String::new() };
+    model.notes.push(crate::Note::new("N0201", format!("hardware: {what} screws into captive nuts in `{trap_list}`{found}: {}", lines.join("; "))));
+    Some((matched, trap_list, short.is_some()))
 }

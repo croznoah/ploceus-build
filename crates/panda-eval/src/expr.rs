@@ -118,6 +118,17 @@ impl Ev {
                         Err(why) => CheckReport { text, pass: None, detail: why, look: None },
                     };
                 }
+                // Each thing given is a part these check, never silently dropped.
+                if matches!(n.as_str(), "single_solid" | "printable" | "fits_bed")
+                    && let Some(a) = args.iter().filter(|a| a.name.is_none()).find(|a| !matches!(&a.value.kind, ExprKind::Name(p) if self.part_index.get(p).is_some_and(|&i| i < self.parts.len())))
+                {
+                    let what = crate::expr::render(&a.value);
+                    let near = match &a.value.kind {
+                        ExprKind::Name(p) => panda_lang::diag::suggest(p, self.parts.iter().map(|q| q.name.as_str())).map_or(String::new(), |k| format!(" (did you mean `{k}`?)")),
+                        _ => String::new(),
+                    };
+                    return CheckReport { text, pass: None, detail: format!("`{what}` is not a part{near}: `{n}` takes whole parts, `{n}(base, lid)`, written below them"), look: None };
+                }
                 if let Some(r) = self.builtin_check(n, args) {
                     return CheckReport { text, pass: Some(r.0), detail: r.1, look: None };
                 }
