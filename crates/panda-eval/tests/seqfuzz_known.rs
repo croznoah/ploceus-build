@@ -149,3 +149,16 @@ fn fillet_outside_rounds_ending_on_curved_faces_in_a_pocket() {
     let src = "part p {\n  base = rounded_box(size(30, 40), h: 20)\n  f0 = cut hole(d: 8) on base.top at {x: 10, y: 4} through\n  f2 = chamfer f0.opening.edges 0.4\n  f7 = add cylinder(d: 3, h: 1) on base.top at {x: 11, y: -1}\n  f8 = fillet edges(base.top, base) 0.2\n  f9 = cut hole(d: 1) on base.top at {x: 1, y: 1} through\n  f10 = cut hole(d: 7) on base.top at {x: 11.25, y: -6.094} through\n  f12 = cut pocket(inset: 3, depth: 6) on base.top\n  soft = fillet outside 1\n}\n";
     builds_valid(src).unwrap();
 }
+
+/// Seed 0x9c4d0e15 program 30 (e = 14.5, 14.51), found verifying todo/fnd-blends. Before the
+/// branch its `f7` (a boss's foot round ending where the boss meets a hole's wall) was refused
+/// E0904; it now ends on that wall (blend_end at a crease) and the program goes on to
+/// `fillet outside`, whose mesh crosses where the pocket's wall meets the boss's rounds (by
+/// 0.01 mm). Reduced below, without `f7`: the same crossing before and after the branch (the
+/// family of `fillet_outside_over_a_pocket_in_a_thin_plate`, MESH-CROSS).
+#[test]
+#[ignore = "known failure: fillet outside over a pocket cutting into a boss (MESH-CROSS)"]
+fn fillet_outside_over_a_pocket_cutting_into_a_boss() {
+    let src = "part p {\n  base = rounded_box(size(20, 35), h: 2)\n  f3 = add cylinder(d: 5, h: 2) on base.top at {y: 11.5}\n  f6 = cut pocket(inset: 5, depth: 1) on base.top\n  soft = fillet outside 1\n}\n";
+    builds_valid(src).unwrap();
+}
