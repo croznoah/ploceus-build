@@ -185,7 +185,7 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
                 match run_with(pm, body, case, mat, probes, left, false, start, 0.6) {
                     Ok(mut o) => {
                         o.notes.push(format!(
-                            "fine FEA faceted the curved faces at the build's coarser tolerance (0.05 mm) and started from a coarser mesh: as asked, its first mesh would need about {} tetrahedra (small rounds faceted finely need small elements along them), more than mesh and solve in its {} s",
+                            "fine FEA meshed the inside rounds and holes as coarsely as the build does (two elements to a quarter turn, curved onto the exact faces) and started from a coarser mesh: as asked, its first mesh would need about {} tetrahedra, more than mesh and solve in its {} s",
                             crate::digest::thousands(n as f64),
                             g(eff.budget.as_secs_f64())
                         ));
@@ -193,8 +193,14 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
                     }
                     Err(Failed::Msg(m)) => return Err(m),
                     Err(Failed::TooBig(n2, _, f)) => {
+                        // the small facets set the count, not the start (each try now
+                        // places the mesh's points, seconds): no use going on
+                        let stuck = n2 as f64 > 0.9 * est as f64;
                         est = n2;
                         faces = f;
+                        if stuck {
+                            break;
+                        }
                     }
                 }
                 if start <= 1.0 / 8.0 {
@@ -330,7 +336,20 @@ fn spread_line(pm: &crate::PartModel, body: &Body, mesh: &panda_kernel::Mesh, pr
 
 #[allow(clippy::too_many_arguments)]
 fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, fine_facets: bool, start: f64, cap_frac: f64) -> Result<FeaOut, Failed> {
-    let mesh = panda_kernel::tessellate(body, &MeshParams { chord_tol: if fine_facets { 0.02 } else { 0.05 }, max_angle: if fine_facets { 0.2 } else { 0.35 } });
+    // Curved faces in near-equilateral triangles (fine: inside rounds and holes four to a
+    // quarter turn), no longer than the first mesh's elements: a small round then sets small
+    // elements only near it, not in strips all along it. The elements are curved onto the
+    // exact faces, so the facets' own chord error is not the model's: the build's coarse run
+    // takes inside rounds at two to a quarter turn, and convex rounds (outward only, no
+    // stress raisers) take one.
+    let initial_tets = ((if eff.fine { 15_000.0 } else { 2_500.0 }) * start) as usize;
+    let h0 = panda_sim::fea::auto_size(panda_kernel::mass::mass_props(body).volume.abs(), initial_tets);
+    let mesh = panda_kernel::tessellate_for_analysis(
+        body,
+        &if eff.fine && fine_facets { MeshParams { chord_tol: 0.02, max_angle: 0.4 } } else { MeshParams { chord_tol: 0.2, max_angle: 0.8 } },
+        &MeshParams { chord_tol: 0.35, max_angle: 1.6 },
+        h0,
+    );
     let vertices: Vec<[f64; 3]> = mesh.positions.iter().map(|p| [p.x, p.y, p.z]).collect();
     let triangles = mesh.triangles.clone();
     let tris_of = |faces: &[usize]| -> Vec<u32> { mesh.tri_face.iter().enumerate().filter(|(_, f)| faces.contains(&f.ix())).map(|(i, _)| i as u32).collect() };
@@ -418,7 +437,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     // A buckling run shares the budget: the static solve first, the eigenvalues in what is left.
     let options = FeaOptions {
         budget: if eff.buckling { eff.budget.mul_f64(0.4) } else { eff.budget },
-        initial_tets: ((if eff.fine { 15_000.0 } else { 2_500.0 }) * start) as usize,
+        initial_tets,
         adaptive: true,
         max_refinements: if eff.fine { 4 } else { 1 },
         // A part so thin for its size that its first mesh is past this cannot be solved inside
@@ -433,6 +452,8 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     }
     // v2: a probe outside the material is NaN, not 0 (older cached runs said 0 there).
     h.bytes(b"probes v2");
+    // elements curved onto the exact faces; the p-multigrid solver
+    h.bytes(b"curved 2");
     for p in probes {
         h.bytes(b"probe");
         h.v(*p);
@@ -450,7 +471,12 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     if eff.cache_only {
         return Err(Failed::Msg(NOT_CACHED.into()));
     }
-    let problem = FeaProblem { vertices, triangles, material, supports, loads, options };
+    let mut problem = FeaProblem { vertices, triangles, material, supports, loads, options };
+    // Quadratic elements curved onto the part's exact faces.
+    problem.options.surface = Some(panda_sim::fea::SurfaceRef(std::sync::Arc::new(Faces {
+        tri_face: mesh.tri_face.iter().map(|f| f.0).collect(),
+        surfaces: body.faces.iter().enumerate().map(|(i, _)| body.surface_of(panda_kernel::topo::FaceId(i as u32)).clone()).collect(),
+    })));
     let t0 = std::time::Instant::now();
     // Fine runs take seconds: say on stderr what is running, so a build cut short by a time
     // limit still shows what was slow (`run` says how long it took).
@@ -485,6 +511,19 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             format!("FEA could not run: {e}")
         })
     })?;
+    // The budget (and its grace) ran out early in the first mesh's solve (a later mesh cut
+    // short answers with the one before it): a solve stopped near its end (residual 1e-2) is
+    // close, one stopped after a few iterations (residual 2 was seen) is not an approximation
+    // of anything.
+    if r.stats.cg_residual > panda_sim::fea::USABLE_RESIDUAL {
+        return Err(Failed::Msg(format!(
+            "FEA ran out of its {} s budget before its solver converged on the first mesh ({} tetrahedra, residual {:.1e}), so it has no reliable answer{}",
+            g(eff.budget.as_secs_f64()),
+            crate::digest::thousands(r.stats.tets as f64),
+            r.stats.cg_residual,
+            if eff.fine { "" } else { "; ask for it with `fine: true` on the check" }
+        )));
+    }
     let pv = |p: [f64; 3]| v3(p[0], p[1], p[2]);
     let (vm, vm_at, sharp) = match r.max_von_mises_away_from_sharp_edges {
         Some(a) if r.singular_peak || a.value < r.max_von_mises.value * 0.999 => (a.value, pv(a.at), Some((r.max_von_mises.value, pv(r.max_von_mises.at)))),
@@ -559,6 +598,24 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         let _ = std::fs::write(&f, encode(&out));
     }
     Ok(out)
+}
+
+/// The part's faces behind its FEA tessellation, for curving elements onto them.
+struct Faces {
+    tri_face: Vec<u32>,
+    surfaces: Vec<panda_geom::Surface>,
+}
+
+impl panda_sim::fea::SurfaceSnap for Faces {
+    fn face_of(&self, tri: u32) -> u32 {
+        self.tri_face.get(tri as usize).copied().unwrap_or(u32::MAX)
+    }
+    fn project(&self, face: u32, p: [f64; 3]) -> Option<[f64; 3]> {
+        let s = self.surfaces.get(face as usize)?;
+        let uv = s.project(v3(p[0], p[1], p[2]));
+        let q = s.eval(uv.x, uv.y);
+        Some([q.x, q.y, q.z])
+    }
 }
 
 fn principal_dir(s: &[f64; 6]) -> Vec3 {
@@ -682,7 +739,7 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
         layer_tension: o.layer_tension,
         safety,
         safety_why: why,
-        assumptions: vec!["linear elastic, small deflection, quadratic tetrahedra on the exact surface; held faces fully fixed; each part on its own".into()],
+        assumptions: vec!["linear elastic, small deflection, quadratic tetrahedra curved onto the exact faces; held faces fully fixed; each part on its own".into()],
         notes,
         probe: Probe::Points(o.probes.clone()),
         buckling: o.buckling.map(|b| (b, "linear eigenvalue buckling (FEA)".into())),

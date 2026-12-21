@@ -131,13 +131,15 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
     let size = SizeGrid::uniform(lo, hi, h0, ((longest / (h0 * 0.5)).ceil() as usize).clamp(4, 96));
     // static run on one mesh (no refinement: buckling is a global property)
     let mut sp = problem.clone();
+    // (the geometric stiffness is for straight-sided elements)
+    sp.options.surface = None;
     sp.options.adaptive = false;
     sp.options.size = Some(h0);
     sp.options.budget = budget / 3;
     let static_result = fea::solve(&sp)?;
     // the same size field gives the same mesh (the mesher is deterministic): rebuild the
     // model for its matrices and reuse the static stresses
-    let (model, _) = fea::build_model(&sp, &size, Some(deadline), sp.options.max_tets)?;
+    let (model, _) = fea::build_model(&sp, &size, Some(deadline), sp.options.max_tets, false)?;
     let n = model.mesh.nodes.len();
     let same_mesh = model.mesh.nodes == static_result.mesh.nodes && model.mesh.tets == static_result.mesh.tets;
     let (u, es) = if same_mesh {
@@ -145,7 +147,7 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
         (u, static_result.elem_stress.clone())
     } else {
         let mut u = vec![0.0; 3 * n];
-        fea::solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, Some(deadline));
+        fea::solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, Some(deadline), None);
         let up: Vec<P3> = (0..n).map(|i| [u[3 * i], u[3 * i + 1], u[3 * i + 2]]).collect();
         let es = fea::element_stresses(&model.mesh, &model.d, &up, model.threads);
         (u, es)

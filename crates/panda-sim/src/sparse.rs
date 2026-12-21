@@ -959,17 +959,198 @@ fn tentative(agg: &[u32], na: usize, node_ptr: &[usize], b: &[f64], k: usize) ->
     (Csr { nrows: ndof, ncols: ccol, ptr, col, val }, bc, cptr)
 }
 
+/// A fixed interpolation from coarse nodes to fine ones: per fine node, (coarse node, 3x3
+/// block) pairs (a quadratic mesh's mid-side node: half of each corner's motion).
+#[derive(Clone, Debug, Default)]
+pub struct NodeInterp {
+    pub nc: usize,
+    pub rows: Vec<Vec<(u32, [f64; 9])>>,
+}
+
+fn is_scaled_identity(m: &[f64; 9]) -> Option<f64> {
+    (m[1] == 0.0 && m[2] == 0.0 && m[3] == 0.0 && m[5] == 0.0 && m[6] == 0.0 && m[7] == 0.0 && m[0] == m[4] && m[4] == m[8]).then_some(m[0])
+}
+
+fn mat3_tmul(a: &[f64; 9], b: &[f64; 9]) -> [f64; 9] {
+    // a^T b
+    let mut c = [0.0; 9];
+    for i in 0..3 {
+        for j in 0..3 {
+            c[i * 3 + j] = a[i] * b[j] + a[3 + i] * b[3 + j] + a[6 + i] * b[6 + j];
+        }
+    }
+    c
+}
+
+/// P^T A P for block matrix `a` and node interpolation `p`, row by coarse row in parallel.
+pub fn galerkin_blocks(a: &BlockCsr, p: &NodeInterp, threads: usize) -> BlockCsr {
+    let nc = p.nc;
+    // fine nodes each coarse node interpolates to
+    let mut cnt = vec![0usize; nc + 1];
+    for row in &p.rows {
+        for &(c, _) in row {
+            cnt[c as usize + 1] += 1;
+        }
+    }
+    for i in 0..nc {
+        cnt[i + 1] += cnt[i];
+    }
+    let mut fill = cnt.clone();
+    let mut tlist = vec![(0u32, [0.0; 9]); cnt[nc]];
+    for (i, row) in p.rows.iter().enumerate() {
+        for &(c, b) in row {
+            tlist[fill[c as usize]] = (i as u32, b);
+            fill[c as usize] += 1;
+        }
+    }
+    let hw = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let nt = (if threads == 0 { hw } else { threads }).clamp(1, (nc / 256).max(1));
+    let chunk = nc.div_ceil(nt).max(1);
+    let parts: Vec<(Vec<usize>, Vec<u32>, Vec<[f64; 9]>)> = std::thread::scope(|s| {
+        let hs: Vec<_> = (0..nt)
+            .map(|t| {
+                let (cnt, tlist) = (&cnt, &tlist);
+                s.spawn(move || {
+                    let (c0, c1) = ((t * chunk).min(nc), ((t + 1) * chunk).min(nc));
+                    let mut pos = vec![usize::MAX; nc];
+                    let mut lens = Vec::with_capacity(c1 - c0);
+                    let (mut cols, mut vals): (Vec<u32>, Vec<[f64; 9]>) = (Vec::new(), Vec::new());
+                    for c in c0..c1 {
+                        let start = cols.len();
+                        for &(i, pic) in &tlist[cnt[c]..cnt[c + 1]] {
+                            let wi = is_scaled_identity(&pic);
+                            let i = i as usize;
+                            for q in a.row_ptr[i]..a.row_ptr[i + 1] {
+                                let j = a.cols[q] as usize;
+                                let aij = &a.vals[q];
+                                // P_ic^T A_ij
+                                let left = match wi {
+                                    Some(w) => aij.map(|x| x * w),
+                                    None => mat3_tmul(&pic, aij),
+                                };
+                                for &(d, pjd) in &p.rows[j] {
+                                    let blk = match is_scaled_identity(&pjd) {
+                                        Some(w) => left.map(|x| x * w),
+                                        None => mat3_mul(&left, &pjd),
+                                    };
+                                    let d = d as usize;
+                                    if pos[d] == usize::MAX || pos[d] < start {
+                                        pos[d] = cols.len();
+                                        cols.push(d as u32);
+                                        vals.push(blk);
+                                    } else {
+                                        let dst = &mut vals[pos[d]];
+                                        for k in 0..9 {
+                                            dst[k] += blk[k];
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        // sort the row by column
+                        let mut order: Vec<usize> = (start..cols.len()).collect();
+                        order.sort_unstable_by_key(|&k| cols[k]);
+                        let rc: Vec<u32> = order.iter().map(|&k| cols[k]).collect();
+                        let rv: Vec<[f64; 9]> = order.iter().map(|&k| vals[k]).collect();
+                        cols.truncate(start);
+                        vals.truncate(start);
+                        cols.extend(rc);
+                        vals.extend(rv);
+                        lens.push(cols.len() - start);
+                    }
+                    (lens, cols, vals)
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut row_ptr = vec![0usize];
+    let (mut cols, mut vals) = (Vec::new(), Vec::new());
+    for (lens, c, v) in parts {
+        for l in lens {
+            row_ptr.push(row_ptr.last().unwrap() + l);
+        }
+        cols.extend(c);
+        vals.extend(v);
+    }
+    BlockCsr { n: nc, row_ptr, cols, vals }
+}
+
 impl Amg {
     /// Build the hierarchy for block matrix `a` with near-null space `b` (3n x 6, row-major).
     pub fn new(a: &BlockCsr, b: &[f64], threads: usize) -> Amg {
-        let k = 6;
         let fine_ptr: Vec<usize> = (0..=a.n).map(|i| 3 * i).collect();
-        let mut levels: Vec<Level> = Vec::new();
-        let mut cur_scalar = Csr::from_block(a);
-        let mut cur_ptr = fine_ptr;
-        let mut cur_b = b.to_vec();
-        let mut cur_op = LevelOp::Block(a.clone());
-        let mut sizes = vec![a.dim()];
+        Amg::coarsen_from(Vec::new(), LevelOp::Block(a.clone()), Csr::from_block(a), fine_ptr, b.to_vec(), vec![a.dim()], threads)
+    }
+
+    /// A hierarchy whose first coarsening is the fixed node interpolation `p0` (a quadratic
+    /// mesh's corner nodes: p-multigrid), its operator P0^T A P0 then coarsened by smoothed
+    /// aggregation with near-null space `bc` (the coarse nodes' rigid motions, 3 nc x 6).
+    /// The coarse operator of a quadratic elasticity matrix is about as sparse as a linear
+    /// one's on a seventh of the unknowns, so the hierarchy costs a fraction of aggregating the
+    /// quadratic matrix itself, and the Chebyshev smoother on the quadratic level takes the
+    /// high-frequency error.
+    pub fn new_p(a: &BlockCsr, p0: &NodeInterp, bc: &[f64], threads: usize) -> Amg {
+        let dbg = std::env::var_os("PANDA_SIM_DEBUG").is_some();
+        let t0 = Instant::now();
+        let n = a.n;
+        let fine_ptr: Vec<usize> = (0..=n).map(|i| 3 * i).collect();
+        let ac = galerkin_blocks(a, p0, threads);
+        let t1 = Instant::now();
+        // level 0: the quadratic matrix, block-Jacobi Chebyshev smoothing
+        let dinv: Vec<f64> = (0..n)
+            .flat_map(|i| {
+                let d = a.diag_block(i);
+                mat3_inv(&d).unwrap_or_else(|| {
+                    let mut m = [0.0; 9];
+                    for k in 0..3 {
+                        m[k * 4] = if d[k * 4].abs() > 0.0 { 1.0 / d[k * 4] } else { 0.0 };
+                    }
+                    m
+                })
+            })
+            .collect();
+        let op = LevelOp::Block(a.clone());
+        let lmax = estimate_lmax(&op, &dinv, &fine_ptr, threads);
+        // the interpolation as a scalar matrix
+        let (mut ptr, mut col, mut val) = (vec![0usize], Vec::new(), Vec::new());
+        for row in &p0.rows {
+            for r in 0..3 {
+                for &(c, ref blk) in row {
+                    for q in 0..3 {
+                        let v = blk[r * 3 + q];
+                        if v != 0.0 {
+                            col.push(3 * c + q as u32);
+                            val.push(v);
+                        }
+                    }
+                }
+                ptr.push(col.len());
+            }
+        }
+        let p = Csr { nrows: 3 * n, ncols: 3 * p0.nc, ptr, col, val };
+        let r = p.transpose();
+        if dbg {
+            eprintln!("    amg p-level: galerkin {:?}, smoother {:?}, coarse blocks {} for {} nodes", t1 - t0, t1.elapsed(), ac.nnz_blocks(), ac.n);
+        }
+        let levels = vec![Level { a: op, dinv, node_ptr: fine_ptr, lmax, p, r }];
+        let cptr: Vec<usize> = (0..=ac.n).map(|i| 3 * i).collect();
+        let scalar = Csr::from_block(&ac);
+        let sizes = vec![a.dim(), ac.dim()];
+        let mut amg = Amg::coarsen_from(levels, LevelOp::Block(ac), scalar, cptr, bc.to_vec(), sizes, threads);
+        // The corner level is a fine mesh's operator still: smoothed a little harder. The
+        // quadratic level's products are the costly ones (memory-bound): degree 2 there costs
+        // 5 of them per iteration against 7, for a couple more iterations.
+        amg.coarse_degree = 2;
+        amg.fine_degree = 2;
+        amg
+    }
+
+    /// Smoothed aggregation from operator `cur_op` (also as `cur_scalar`), with dof groups
+    /// `cur_ptr` and near-null space `cur_b`, below the given levels.
+    fn coarsen_from(mut levels: Vec<Level>, mut cur_op: LevelOp, mut cur_scalar: Csr, mut cur_ptr: Vec<usize>, mut cur_b: Vec<f64>, mut sizes: Vec<usize>, threads: usize) -> Amg {
+        let k = 6;
+        let first = levels.len();
         let dbg = std::env::var_os("PANDA_SIM_DEBUG").is_some();
         let mut tm = Instant::now();
         let mut lap = |what: &str| {
@@ -984,7 +1165,7 @@ impl Amg {
             if n <= 1200 || levels.len() >= 8 {
                 break;
             }
-            let theta = if levels.is_empty() { 0.08 } else { 0.04 };
+            let theta = if levels.len() == first { 0.08 } else { 0.04 };
             let (agg, na) = aggregate(&cur_scalar, &cur_ptr, theta);
             lap("aggregate");
             let (t, bc, cptr) = tentative(&agg, na, &cur_ptr, &cur_b, k);

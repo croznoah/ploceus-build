@@ -340,6 +340,29 @@ pub struct FeaOptions {
     /// Refuse a first mesh above this many tetrahedra (what can be meshed and solved inside
     /// the budget), before spending any of it: the caller can then try a coarser surface.
     pub first_max_tets: Option<usize>,
+    /// The exact surface the input triangles approximate: boundary nodes (corners and
+    /// mid-sides) are moved onto it, so quadratic elements there are curved and follow it
+    /// (a round faceted coarsely is still round). None: straight-sided elements on the
+    /// triangles.
+    pub surface: Option<SurfaceRef>,
+}
+
+/// The exact surface behind an input triangulation (the kernel's B-rep faces).
+pub trait SurfaceSnap: Send + Sync {
+    /// The face input triangle `tri` lies on.
+    fn face_of(&self, tri: u32) -> u32;
+    /// The point of face `face`'s surface nearest `p`, if found.
+    fn project(&self, face: u32, p: P3) -> Option<P3>;
+}
+
+/// A shared [`SurfaceSnap`].
+#[derive(Clone)]
+pub struct SurfaceRef(pub std::sync::Arc<dyn SurfaceSnap>);
+
+impl std::fmt::Debug for SurfaceRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SurfaceRef")
+    }
 }
 
 impl Default for FeaOptions {
@@ -355,6 +378,7 @@ impl Default for FeaOptions {
             solver_tolerance: 1e-8,
             max_tets: 400_000,
             first_max_tets: None,
+            surface: None,
         }
     }
 }
@@ -422,6 +446,9 @@ pub struct QuadMesh {
     pub boundary: Vec<Face6>,
     /// Number of corner nodes (they come first).
     pub corners: usize,
+    /// Elements whose nodes were moved onto the exact surface (isoparametric, curved); empty
+    /// when none were.
+    pub curved: Vec<bool>,
 }
 
 impl QuadMesh {
@@ -454,7 +481,7 @@ impl QuadMesh {
                 Face6 { v: [a, b, c, midnode(a, b, &mut nodes), midnode(b, c, &mut nodes), midnode(c, a, &mut nodes)], source_tri: f.source_tri }
             })
             .collect();
-        let mut qm = QuadMesh { nodes, tets, boundary, corners };
+        let mut qm = QuadMesh { nodes, tets, boundary, corners, curved: Vec::new() };
         qm.reorder();
         qm
     }
@@ -627,6 +654,254 @@ pub fn tet10_stiffness(p: &[P3; 4], c: &[[[[f64; 3]; 3]; 3]; 3]) -> Box<[[f64; 9
     k
 }
 
+/// Gradients of the 10 quadratic shape functions at barycentric point `l` of the element
+/// with nodes `x` (curved: isoparametric), and the Jacobian determinant there (six times the
+/// volume a straight element has).
+pub fn iso_gradients(x: &[P3; 10], l: [f64; 4]) -> ([P3; 10], f64) {
+    // dN/dl_i for each shape function (only two entries are non-zero for a mid-side one)
+    let mut dl = [[0.0; 4]; 10];
+    for i in 0..4 {
+        dl[i][i] = 4.0 * l[i] - 1.0;
+    }
+    for (k, &(i, j)) in TET10_EDGES.iter().enumerate() {
+        dl[4 + k][i] = 4.0 * l[j];
+        dl[4 + k][j] = 4.0 * l[i];
+    }
+    // parametric derivatives: xi_k = l_k (k = 1..3), l_0 = 1 - xi_1 - xi_2 - xi_3
+    let dxi: [[f64; 3]; 10] = std::array::from_fn(|a| [dl[a][1] - dl[a][0], dl[a][2] - dl[a][0], dl[a][3] - dl[a][0]]);
+    let mut j = [[0.0; 3]; 3]; // j[r][k] = d x_r / d xi_k
+    for a in 0..10 {
+        for r in 0..3 {
+            for k in 0..3 {
+                j[r][k] += x[a][r] * dxi[a][k];
+            }
+        }
+    }
+    let det = j[0][0] * (j[1][1] * j[2][2] - j[1][2] * j[2][1]) - j[0][1] * (j[1][0] * j[2][2] - j[1][2] * j[2][0]) + j[0][2] * (j[1][0] * j[2][1] - j[1][1] * j[2][0]);
+    let inv = 1.0 / det;
+    // (J^-1)^T rows: grad = J^-T dxi
+    let ji = [
+        [(j[1][1] * j[2][2] - j[1][2] * j[2][1]) * inv, (j[0][2] * j[2][1] - j[0][1] * j[2][2]) * inv, (j[0][1] * j[1][2] - j[0][2] * j[1][1]) * inv],
+        [(j[1][2] * j[2][0] - j[1][0] * j[2][2]) * inv, (j[0][0] * j[2][2] - j[0][2] * j[2][0]) * inv, (j[0][2] * j[1][0] - j[0][0] * j[1][2]) * inv],
+        [(j[1][0] * j[2][1] - j[1][1] * j[2][0]) * inv, (j[0][1] * j[2][0] - j[0][0] * j[2][1]) * inv, (j[0][0] * j[1][1] - j[0][1] * j[1][0]) * inv],
+    ]; // ji[k][r] = d xi_k / d x_r
+    let g = std::array::from_fn(|a| {
+        let d = dxi[a];
+        [d[0] * ji[0][0] + d[1] * ji[1][0] + d[2] * ji[2][0], d[0] * ji[0][1] + d[1] * ji[1][1] + d[2] * ji[2][1], d[0] * ji[0][2] + d[1] * ji[1][2] + d[2] * ji[2][2]]
+    });
+    (g, det)
+}
+
+/// Element stiffness of a curved (isoparametric) quadratic tet with nodes `x`, as
+/// [`tet10_stiffness`] (which it equals for straight sides).
+pub fn tet10_stiffness_iso(x: &[P3; 10], c: &[[[[f64; 3]; 3]; 3]; 3]) -> Box<[[f64; 9]; 100]> {
+    let mut k = Box::new([[0.0; 9]; 100]);
+    for l in GAUSS4.iter() {
+        let (g, det) = iso_gradients(x, *l);
+        let w = det / 6.0 * 0.25;
+        let mut cg = [[[[0.0; 3]; 3]; 3]; 10];
+        for b in 0..10 {
+            let gb = g[b];
+            for i in 0..3 {
+                for j in 0..3 {
+                    for kk in 0..3 {
+                        let cc = &c[i][j][kk];
+                        cg[b][i][j][kk] = cc[0] * gb[0] + cc[1] * gb[1] + cc[2] * gb[2];
+                    }
+                }
+            }
+        }
+        for a in 0..10 {
+            let ga = g[a];
+            for b in a..10 {
+                let blk = &mut k[a * 10 + b];
+                let m = &cg[b];
+                for i in 0..3 {
+                    for kk in 0..3 {
+                        blk[i * 3 + kk] += w * (ga[0] * m[i][0][kk] + ga[1] * m[i][1][kk] + ga[2] * m[i][2][kk]);
+                    }
+                }
+            }
+        }
+    }
+    for a in 0..10 {
+        for b in 0..a {
+            let src = k[b * 10 + a];
+            k[a * 10 + b] = [src[0], src[3], src[6], src[1], src[4], src[7], src[2], src[5], src[8]];
+        }
+    }
+    k
+}
+
+/// Strain (Voigt, engineering shear) from shape-function gradients and nodal displacements.
+fn strain_of(g: &[P3; 10], u: &[P3; 10]) -> [f64; 6] {
+    let mut h = [[0.0; 3]; 3];
+    for a in 0..10 {
+        for i in 0..3 {
+            for j in 0..3 {
+                h[i][j] += u[a][i] * g[a][j];
+            }
+        }
+    }
+    [h[0][0], h[1][1], h[2][2], h[1][2] + h[2][1], h[0][2] + h[2][0], h[0][1] + h[1][0]]
+}
+
+/// Move the boundary nodes of `mesh` onto the exact surface: each boundary corner onto the
+/// faces it lies on (alternating projections where faces meet), each boundary mid-side node
+/// onto its face from the middle of its moved corners, other mid-side nodes to the middle of
+/// theirs. Where an element's map would fold or squash (its Jacobian at the corners or the
+/// quadrature points under a tenth of its largest), its nodes go half as far, round by
+/// round, down to staying where they were. Returns (elements curved, boundary elements held
+/// short of the surface so they do not fold).
+pub(crate) fn curve_to_surface(mesh: &mut QuadMesh, snap: &dyn SurfaceSnap) -> (usize, usize) {
+    let t0 = Instant::now();
+    let r = curve_to_surface_inner(mesh, snap);
+    if std::env::var_os("PANDA_SIM_DEBUG").is_some() {
+        eprintln!("  curved {} elements, {} held short, {:?}", r.0, r.1, t0.elapsed());
+    }
+    r
+}
+
+fn curve_to_surface_inner(mesh: &mut QuadMesh, snap: &dyn SurfaceSnap) -> (usize, usize) {
+    let n = mesh.nodes.len();
+    let orig = mesh.nodes.clone();
+    // faces at each boundary node
+    let mut faces: Vec<Vec<u32>> = vec![Vec::new(); n];
+    let mut on_bnd = vec![false; n];
+    let mut bnd_len = vec![f64::INFINITY; n];
+    for f in &mesh.boundary {
+        let fid = snap.face_of(f.source_tri);
+        for &v in &f.v {
+            on_bnd[v as usize] = true;
+            if !faces[v as usize].contains(&fid) {
+                faces[v as usize].push(fid);
+            }
+        }
+        for k in 0..3 {
+            let (a, b) = (f.v[k] as usize, f.v[(k + 1) % 3] as usize);
+            let l = dist(orig[a], orig[b]);
+            for x in [a, b, f.v[3 + k] as usize] {
+                bnd_len[x] = bnd_len[x].min(l);
+            }
+        }
+    }
+    // the mid-side nodes' ends
+    let mut ends: Vec<Option<(u32, u32)>> = vec![None; n];
+    let mut is_corner = vec![false; n];
+    for t in &mesh.tets {
+        for &c in &t[..4] {
+            is_corner[c as usize] = true;
+        }
+        for (k, &(a, b)) in TET10_EDGES.iter().enumerate() {
+            ends[t[4 + k] as usize] = Some((t[a], t[b]));
+        }
+    }
+    let onto = |p: P3, fs: &[u32], reach: f64| -> Option<P3> {
+        // already on every face (an input vertex, a point of a straight edge): as it is
+        let mut on = true;
+        for &f in fs {
+            if dist(snap.project(f, p)?, p) > 1e-9 * (1.0 + reach) {
+                on = false;
+                break;
+            }
+        }
+        if on {
+            return Some(p);
+        }
+        let mut q = p;
+        let rounds = if fs.len() == 1 { 1 } else { 12 };
+        for _ in 0..rounds {
+            for &f in fs {
+                q = snap.project(f, q)?;
+            }
+        }
+        if fs.len() > 1 {
+            // on every face it lies on
+            for &f in fs {
+                if dist(snap.project(f, q)?, q) > 1e-6 * (1.0 + reach) {
+                    return None;
+                }
+            }
+        }
+        (dist(q, p) <= 0.5 * reach && q.iter().all(|x| x.is_finite())).then_some(q)
+    };
+    // corner targets: once
+    let corner_to: Vec<Option<P3>> = (0..n).map(|i| if on_bnd[i] && is_corner[i] { onto(orig[i], &faces[i], bnd_len[i]) } else { None }).collect();
+    // How far each node goes toward its target: elements that would fold halve it for their
+    // nodes, round by round, down to nothing.
+    let mut alpha = vec![1.0f64; n];
+    let ne = mesh.tets.len();
+    let toward = |p: P3, q: P3, a: f64| if a >= 1.0 { q } else if a <= 0.0 { p } else { add(p, scale(sub(q, p), a)) };
+    let mut mid_to: Vec<Option<P3>> = vec![None; n];
+    // nodes whose place on the surface differs from their straight one
+    let mut want: Vec<bool> = (0..n).map(|i| corner_to[i].is_some_and(|q| q != orig[i])).collect();
+    for round in 0..40 {
+        for i in 0..n {
+            mesh.nodes[i] = match corner_to[i] {
+                Some(q) if is_corner[i] => toward(orig[i], q, alpha[i]),
+                _ => orig[i],
+            };
+        }
+        for i in 0..n {
+            if is_corner[i] {
+                continue;
+            }
+            let Some((a, b)) = ends[i] else { continue };
+            let m = tetmesh::mid(mesh.nodes[a as usize], mesh.nodes[b as usize]);
+            mesh.nodes[i] = if on_bnd[i] && alpha[i] > 0.0 {
+                if round == 0 || mid_to[i].is_none() || mesh.nodes[a as usize] != orig[a as usize] || mesh.nodes[b as usize] != orig[b as usize] {
+                    mid_to[i] = onto(m, &faces[i], bnd_len[i]);
+                }
+                want[i] = mid_to[i].is_some_and(|q| q != m);
+                toward(m, mid_to[i].unwrap_or(m), alpha[i])
+            } else {
+                m
+            };
+        }
+        let mut bad = Vec::new();
+        for e in 0..ne {
+            let t = &mesh.tets[e];
+            if !t.iter().any(|&v| mesh.nodes[v as usize] != orig[v as usize]) {
+                continue;
+            }
+            let x: [P3; 10] = std::array::from_fn(|a| mesh.nodes[t[a] as usize]);
+            let mut lo = f64::INFINITY;
+            let mut hi = 0.0f64;
+            for l in GAUSS4.iter().chain([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]].iter()) {
+                let (_, d) = iso_gradients(&x, *l);
+                lo = lo.min(d);
+                hi = hi.max(d);
+            }
+            if !(lo > 0.1 * hi) {
+                bad.push(e);
+            }
+        }
+        if bad.is_empty() {
+            break;
+        }
+        for &e in &bad {
+            for &v in &mesh.tets[e] {
+                let v = v as usize;
+                alpha[v] = if round >= 4 { 0.0 } else { alpha[v] * 0.5 };
+            }
+        }
+        if round == 39 {
+            // whatever still folds: everything back
+            mesh.nodes.copy_from_slice(&orig);
+            mesh.curved.clear();
+            return (0, ne);
+        }
+    }
+    mesh.curved = mesh.tets.iter().map(|t| t.iter().any(|&v| mesh.nodes[v as usize] != orig[v as usize])).collect();
+    let curved = mesh.curved.iter().filter(|&&c| c).count();
+    if curved == 0 {
+        mesh.curved.clear();
+    }
+    // boundary elements left short of the surface: some node held back
+    let partial = (0..ne).filter(|&e| mesh.tets[e].iter().any(|&v| want[v as usize] && alpha[v as usize] < 1.0)).count();
+    (curved, partial)
+}
+
 /// Strain (Voigt, engineering shear) at barycentric point `l` from nodal displacements.
 pub fn strain_at(gl: &[P3; 4], l: [f64; 4], u: &[P3; 10]) -> [f64; 6] {
     let g = shape_gradients(gl, l);
@@ -734,6 +1009,9 @@ pub(crate) struct Model {
     pub k_rows: Vec<(u32, Vec<(u32, [f64; 9])>)>,
     pub threads: usize,
     pub applied_total: P3,
+    /// Elements curved onto the exact surface, and boundary elements held short of it so
+    /// they do not fold.
+    pub curved: (usize, usize),
 }
 
 fn node_elements(mesh: &QuadMesh) -> (Vec<usize>, Vec<u32>) {
@@ -917,7 +1195,7 @@ fn free_rigid_motions(nodes: &[P3], proj: &[[f64; 9]]) -> Vec<String> {
     out
 }
 
-pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: Option<Instant>, max_tets: usize) -> Result<(Model, TetMesh), FeaError> {
+pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: Option<Instant>, max_tets: usize, strict_cap: bool) -> Result<(Model, TetMesh), FeaError> {
     problem.material.validate().map_err(FeaError::Material)?;
     if problem.supports.is_empty() {
         return Err(FeaError::NoSupports);
@@ -938,8 +1216,12 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
             }
         }
     }
-    let lin = tetmesh::tetrahedralize(&problem.vertices, &problem.triangles, size, &TetMeshOptions { max_tets, deadline: mesh_deadline, ..Default::default() })?;
-    let mesh = QuadMesh::from_linear(&lin);
+    let lin = tetmesh::tetrahedralize(&problem.vertices, &problem.triangles, size, &TetMeshOptions { max_tets, deadline: mesh_deadline, strict_cap, ..Default::default() })?;
+    let mut mesh = QuadMesh::from_linear(&lin);
+    let curved = match &problem.options.surface {
+        Some(sf) => curve_to_surface(&mut mesh, sf.0.as_ref()),
+        None => (0, 0),
+    };
     let n = mesh.nodes.len();
     let d = problem.material.stiffness();
     let c = tensor_of(&d);
@@ -1136,7 +1418,13 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
     }
 
     // stiffness
-    let mut k = assemble(&mesh, threads, |e| tet10_stiffness(&mesh.corner_points(e), &c));
+    let mut k = assemble(&mesh, threads, |e| {
+        if mesh.curved.get(e) == Some(&true) {
+            tet10_stiffness_iso(&std::array::from_fn(|a| mesh.nodes[mesh.tets[e][a] as usize]), &c)
+        } else {
+            tet10_stiffness(&mesh.corner_points(e), &c)
+        }
+    });
     let mut k_rows = Vec::new();
     for v in 0..n {
         if node_support[v] != usize::MAX {
@@ -1158,7 +1446,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
             f[3 * v + a] = p[a * 3] * x[0] + p[a * 3 + 1] * x[1] + p[a * 3 + 2] * x[2];
         }
     }
-    Ok((Model { mesh, d, proj, node_support, node_dirs, f, f_full, k, k_rows, threads, applied_total }, lin))
+    Ok((Model { mesh, d, proj, node_support, node_dirs, f, f_full, k, k_rows, threads, applied_total, curved }, lin))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1186,6 +1474,10 @@ pub struct FeaStats {
     pub cg_iterations: usize,
     pub cg_residual: f64,
     pub min_dihedral_deg: f64,
+    /// Elements curved onto the exact surface (when `FeaOptions::surface` was given), and
+    /// boundary elements held short of it so they do not fold.
+    pub curved_tets: usize,
+    pub straight_tets: usize,
     pub refinements: usize,
     pub mesh_time: Duration,
     pub solve_time: Duration,
@@ -1351,10 +1643,17 @@ pub(crate) fn element_stresses(mesh: &QuadMesh, d: &[[f64; 6]; 6], u: &[P3], thr
             s.spawn(move || {
                 for (k, slot) in part.iter_mut().enumerate() {
                     let e = ci * chunk + k;
-                    let c = mesh.corner_points(e);
-                    let (gl, _) = bary_gradients(&c);
                     let t = &mesh.tets[e];
                     let ue: [P3; 10] = std::array::from_fn(|a| u[t[a] as usize]);
+                    if mesh.curved.get(e) == Some(&true) {
+                        let x: [P3; 10] = std::array::from_fn(|a| mesh.nodes[t[a] as usize]);
+                        for (g, l) in GAUSS4.iter().enumerate() {
+                            slot[g] = mat6_vec(d, &strain_of(&iso_gradients(&x, *l).0, &ue));
+                        }
+                        continue;
+                    }
+                    let c = mesh.corner_points(e);
+                    let (gl, _) = bary_gradients(&c);
                     for (g, l) in GAUSS4.iter().enumerate() {
                         slot[g] = mat6_vec(d, &strain_at(&gl, *l, &ue));
                     }
@@ -1529,7 +1828,9 @@ pub(crate) struct SharpEdges {
 }
 
 impl SharpEdges {
-    pub(crate) fn find(v: &[P3], t: &[[u32; 3]]) -> SharpEdges {
+    /// `face_of`: the exact face each triangle lies on, when known: a crease between two
+    /// facets of one face is not an edge of the part (its elements are curved onto the face).
+    pub(crate) fn find(v: &[P3], t: &[[u32; 3]], face_of: Option<&dyn SurfaceSnap>) -> SharpEdges {
         let mut map: HashMap<(u32, u32), Vec<usize>> = HashMap::default();
         for (i, f) in t.iter().enumerate() {
             for k in 0..3 {
@@ -1541,6 +1842,9 @@ impl SharpEdges {
         let mut segs = Vec::new();
         for (&(a, b), ts) in &map {
             if ts.len() != 2 {
+                continue;
+            }
+            if face_of.is_some_and(|s| s.face_of(ts[0] as u32) == s.face_of(ts[1] as u32)) {
                 continue;
             }
             let (f1, f2) = (&t[ts[0]], &t[ts[1]]);
@@ -1755,25 +2059,40 @@ pub(crate) struct StaticSolve {
     pub solve_time: Duration,
 }
 
-pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<Instant>, mesh_deadline: Option<Instant>, max_tets: usize) -> Result<StaticSolve, FeaError> {
+pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<Instant>, grace: Option<Instant>, mesh_deadline: Option<Instant>, max_tets: usize, strict_cap: bool) -> Result<StaticSolve, FeaError> {
     let t0 = Instant::now();
-    let (model, lin) = build_model(problem, size, mesh_deadline, max_tets)?;
+    let (model, lin) = build_model(problem, size, mesh_deadline, max_tets, strict_cap)?;
     let mesh_time = t0.elapsed();
     let t1 = Instant::now();
     let dim = 3 * model.mesh.nodes.len();
     let mut u = vec![0.0; dim];
-    let cg = solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, deadline);
+    let cg = solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, deadline, grace);
     let solve_time = t1.elapsed();
     Ok(StaticSolve { model, u, cg, mesh_stats: lin.stats, mesh_time, solve_time })
 }
 
 /// Solve K u = f with AMG-preconditioned CG (block-Jacobi CG as a fallback).
-pub(crate) fn solve_system(model: &Model, f: &[f64], u: &mut [f64], tol: f64, deadline: Option<Instant>) -> sparse::CgReport {
+/// Past this relative residual a solve stopped by its budget is no approximation of the
+/// answer (callers refuse it); below it, with a warning, it is close.
+pub const USABLE_RESIDUAL: f64 = 5e-2;
+
+pub(crate) fn solve_system(model: &Model, f: &[f64], u: &mut [f64], tol: f64, deadline: Option<Instant>, grace: Option<Instant>) -> sparse::CgReport {
     let t0 = Instant::now();
     let amg = model.amg();
     let t1 = Instant::now();
-    let opts = CgOptions { tol, max_iter: 2_000, deadline, threads: model.threads };
-    let rep = sparse::pcg_prec(&model.k, f, u, &|r, z| amg.apply(r, z), &opts);
+    // (a quarter of the tolerance: the multigrid's last residual is smooth, so it adds up over
+    // a held face; this keeps the reactions balancing the loads as closely as before)
+    let opts = CgOptions { tol: tol * 0.25, max_iter: 2_000, deadline, threads: model.threads };
+    let mut rep = sparse::pcg_prec(&model.k, f, u, &|r, z| amg.apply(r, z), &opts);
+    // Stopped far from converged (a loaded machine: the mesh took the budget): numbers that are
+    // no answer at all. Go on from there until `grace`, to at least a usable residual.
+    if let Some(g) = grace
+        && rep.timed_out
+        && rep.rel_residual > USABLE_RESIDUAL
+    {
+        let more = sparse::pcg_prec(&model.k, f, u, &|r, z| amg.apply(r, z), &CgOptions { deadline: Some(g), ..opts });
+        rep = sparse::CgReport { iterations: rep.iterations + more.iterations, ..more };
+    }
     if std::env::var_os("PANDA_SIM_DEBUG").is_some() {
         eprintln!("amg setup {:?} levels {:?}; pcg {:?} ({} it)", t1 - t0, amg.setup_levels, t1.elapsed(), rep.iterations);
     }
@@ -1786,9 +2105,56 @@ pub(crate) fn solve_system(model: &Model, f: &[f64], u: &mut [f64], tol: f64, de
 }
 
 impl Model {
+    /// The preconditioner: p-multigrid (the quadratic mesh onto its corner nodes, each
+    /// mid-side node half of each end's motion, less its held directions), then smoothed
+    /// aggregation on the corner nodes' operator. `PANDA_SIM_AMG=sa` aggregates the quadratic
+    /// matrix directly instead (the earlier method, for comparison).
     pub(crate) fn amg(&self) -> sparse::Amg {
-        let b = sparse::rigid_modes(&self.mesh.nodes, Some(&self.proj));
-        sparse::Amg::new(&self.k, &b, self.threads)
+        if std::env::var_os("PANDA_SIM_AMG").is_some_and(|v| v == "sa") {
+            let b = sparse::rigid_modes(&self.mesh.nodes, Some(&self.proj));
+            return sparse::Amg::new(&self.k, &b, self.threads);
+        }
+        let n = self.mesh.nodes.len();
+        let mut ends: Vec<Option<(u32, u32)>> = vec![None; n];
+        let mut corner = vec![false; n];
+        for t in &self.mesh.tets {
+            for &c in &t[..4] {
+                corner[c as usize] = true;
+            }
+            for (k, &(a, b)) in TET10_EDGES.iter().enumerate() {
+                ends[t[4 + k] as usize] = Some((t[a], t[b]));
+            }
+        }
+        let mut cid = vec![u32::MAX; n];
+        let mut cnodes = Vec::new();
+        let mut cproj = Vec::new();
+        for i in 0..n {
+            if corner[i] {
+                cid[i] = cnodes.len() as u32;
+                cnodes.push(self.mesh.nodes[i]);
+                cproj.push(self.proj[i]);
+            }
+        }
+        const I3: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let rows = (0..n)
+            .map(|i| {
+                if corner[i] {
+                    return vec![(cid[i], I3)];
+                }
+                match ends[i] {
+                    Some((a, b)) => {
+                        let h = self.proj[i].map(|x| 0.5 * x);
+                        let mut r = vec![(cid[a as usize], h), (cid[b as usize], h)];
+                        r.sort_by_key(|x| x.0);
+                        r
+                    }
+                    None => Vec::new(),
+                }
+            })
+            .collect();
+        let p0 = sparse::NodeInterp { nc: cnodes.len(), rows };
+        let b = sparse::rigid_modes(&cnodes, Some(&cproj));
+        sparse::Amg::new_p(&self.k, &p0, &b, self.threads)
     }
 }
 
@@ -1870,9 +2236,10 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     // (tracked peak, where, raw peak)
     let mut history: Vec<(f64, P3, f64)> = Vec::new();
     let mut last_raw_change: Option<f64> = None;
-    let sharp = SharpEdges::find(&problem.vertices, &problem.triangles);
+    let sharp = SharpEdges::find(&problem.vertices, &problem.triangles, problem.options.surface.as_ref().map(|s| s.0.as_ref()));
     let load_zones = point_load_zones(problem);
-    let curved = CurvedFacets::find(&problem.vertices, &problem.triangles);
+    // Curved onto the exact surface, the elements follow it below the facet size too.
+    let curved = if problem.options.surface.is_some() { CurvedFacets::find(&[], &[]) } else { CurvedFacets::find(&problem.vertices, &problem.triangles) };
     let mut best: Option<FeaResult> = None;
     let mut iteration = 0usize;
     let mut last_cost;
@@ -1889,11 +2256,14 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         // solve, and meshing used to have none), so the solve has time too; a refinement may
         // use what is left (when it runs out, the previous mesh answers).
         let mesh_deadline = if first { start + opts.budget.mul_f64(0.6).max(Duration::from_secs(2)) } else { deadline };
-        let max_tets = match opts.first_max_tets {
-            Some(m) if first => m.min(opts.max_tets),
-            _ => opts.max_tets,
+        let (max_tets, strict) = match opts.first_max_tets {
+            Some(m) if first => (m.min(opts.max_tets), true),
+            _ => (opts.max_tets, false),
         };
-        let s = match solve_on(problem, &size, Some(deadline), Some(mesh_deadline), max_tets) {
+        // The first solve may run on past the budget, by up to half of it, while it is still
+        // far from converged: otherwise there is no answer at all (refinements fall back).
+        let grace = first.then(|| deadline + opts.budget / 2);
+        let s = match solve_on(problem, &size, Some(deadline), grace, Some(mesh_deadline), max_tets, strict) {
             Ok(s) => s,
             Err(e) => {
                 if first {
@@ -1905,6 +2275,19 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         };
         mesh_total += s.mesh_time;
         solve_total += s.solve_time;
+        if std::env::var_os("PANDA_SIM_DEBUG").is_some() {
+            eprintln!(
+                "  solve {iteration}: {} tets ({} curved, {} held short), min dihedral {:.2} deg, {} under 5 deg, mesh {:?}, solve {:?}, {} cg iterations",
+                s.model.mesh.tets.len(),
+                s.model.curved.0,
+                s.model.curved.1,
+                s.mesh_stats.min_dihedral_deg,
+                s.mesh_stats.poor_tets,
+                s.mesh_time,
+                s.solve_time,
+                s.cg.iterations
+            );
+        }
         let mesh = &s.model.mesh;
         let n = mesh.nodes.len();
         let up: Vec<P3> = (0..n).map(|i| [s.u[3 * i], s.u[3 * i + 1], s.u[3 * i + 2]]).collect();
@@ -1968,6 +2351,8 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             cg_iterations: s.cg.iterations,
             cg_residual: s.cg.rel_residual,
             min_dihedral_deg: s.mesh_stats.min_dihedral_deg,
+            curved_tets: s.model.curved.0,
+            straight_tets: s.model.curved.1,
             refinements: iteration,
             mesh_time: mesh_total,
             solve_time: solve_total,
@@ -2061,12 +2446,18 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             new_size.refine_ball(c, he, target);
             refined += 1;
         }
-        // the peak region (away from sharp inside edges) always gets finer
+        // the peak region (away from sharp inside edges) always gets finer; a peak on a sharp
+        // inside edge (under a point load's patch, so not set aside above) once at most, as the
+        // elements there
         {
             let at = if clamp_note.is_some() { tracked.at } else { away.map(|a| a.at).unwrap_or(pv.at) };
             let hp = size.at(at);
             let target = (0.6 * hp).max(curved.facet_size_near(at, 1.5 * hp).unwrap_or(0.0));
-            if target < hp / 1.2 {
+            if iteration > 0 && sharp.near(at, 1.5 * hp) {
+                if refined == 0 {
+                    break;
+                }
+            } else if target < hp / 1.2 {
                 new_size.refine_ball(at, 1.5 * hp, target);
                 refined += 1;
             } else if refined == 0 {
@@ -2130,6 +2521,12 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     }
     if opts.adaptive && !settled && !budget_exhausted && !result.singular_peak && result.stats.refinements >= opts.max_refinements {
         notes.push(format!("note: peak stress still changed {:.1}% at the last of {} refinements", result.peak_change.unwrap_or(0.0) * 100.0, opts.max_refinements));
+    }
+    if result.stats.straight_tets > 0 {
+        notes.push(format!(
+            "note: {} element(s) on curved faces were curved only part of the way onto the exact surface (all the way would fold them); the surface there is between their facets and the true one",
+            result.stats.straight_tets
+        ));
     }
     if result.stats.min_dihedral_deg < 1.0 {
         notes.push(format!("note: mesh has very flat elements (min dihedral {:.2} deg); results are still valid but the solve was slower", result.stats.min_dihedral_deg));
