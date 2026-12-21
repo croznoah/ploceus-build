@@ -66,6 +66,16 @@ pub struct Joint {
     pub span: Span,
 }
 
+/// A run of a joint's range where its part runs into another (reported as W0570): the joint
+/// (named by its part), what it hits, and from..to in the joint's units.
+#[derive(Clone, Debug)]
+pub struct Collision {
+    pub joint: String,
+    pub other: String,
+    pub from: f64,
+    pub to: f64,
+}
+
 /// World transform of `part`'s joint chain at the given joint values (defaulting unset joints to 0).
 pub fn world_pose(joints: &[Joint], part: &str, values: &std::collections::HashMap<&str, f64>) -> Frame {
     let mut chain: Vec<&Joint> = Vec::new();
@@ -1149,6 +1159,7 @@ pub(crate) fn check(ev: &mut Ev, file: &panda_lang::ast::File, model: &mut Model
             let mut parts_msg: Vec<String> = Vec::new();
             let mut fix_for: Option<String> = None;
             for (i, (name, a, b, w, _, _, at)) in hits.into_iter().enumerate() {
+                model.collisions.push(Collision { joint: j.part.clone(), other: name.clone(), from: a, to: b });
                 let at0 = a <= j.range.0 + 1e-9;
                 let to_end = b >= j.range.1 - 1e-9;
                 let from_start = a <= home + (r1 - r0) * 1e-3 + 0.02;

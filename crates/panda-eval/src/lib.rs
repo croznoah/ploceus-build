@@ -106,6 +106,9 @@ pub struct Model {
     /// Joints that close kinematic loops: a part's second joint line (`coupler hinge +z at {…}
     /// on rocker`), joining it to a second part.
     pub loop_joints: Vec<motion::Joint>,
+    /// What the motion check found each moving part running into (the W0570 warnings), as
+    /// ranges of the joint's value.
+    pub collisions: Vec<motion::Collision>,
     /// Parts made, hardware bought, reference parts.
     pub bom: Vec<hardware::BomLine>,
     /// The files the design uses and includes besides its own: problems in them have spans
@@ -442,6 +445,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         elapsed_ms: 0.0,
         joints: Vec::new(),
         loop_joints: Vec::new(),
+        collisions: Vec::new(),
         bom: Vec::new(),
         sources: plan.sources.clone(),
         part_files: Vec::new(),

@@ -60,7 +60,7 @@ cargo run --release
 | `chat.rs` | Chat pane (laid out like Claude Code's desktop app), thread list and composer |
 | `history.rs`, `properties.rs` | The other side panes |
 | `model_view.rs` | Model tab: toolbar, view cube, parts list, builds, measure, section |
-| `params.rs`, `assembly.rs` | Parameters panel and exploded-view card |
+| `params.rs`, `assembly.rs` | Parameters panel (the source's `param` lines, edits written back, range check) and the motion card (the design's joints posed through `panda_eval::motion`, W0570 ranges marked) |
 | `simulation.rs`, `browser.rs`, `files.rs`, `hardware.rs` | The other stage tabs |
 | `viewer.rs` | wgpu renderer: lighting after the old three.js viewer, edges, bed, section, thumbnails |
 | `models.rs` | Procedural dummy meshes for each design |
@@ -248,6 +248,9 @@ Other hooks:
   (and the window size), and `PANDA_EXIT_MS=<ms>` closes the window.
 - Extra `PANDA_ACT` actions: `maximize` (the window) and `bed` (turn the print bed
   on for every design; it is off by default).
+- Opened files: acts wait until they have built. `param:w=48` sets a parameter as
+  typing it would (rewrites the source and rebuilds), `param:ranges` runs the range
+  check, `joint:lid=60` opens the motion card with that joint moved.
 
 ## Backdrop blur
 

@@ -1,113 +1,134 @@
-//! The exploded-view and joints card over the model (`AssemblyControls.svelte`).
+//! The motion card over the model: the design's joints and the exploded view.
 //!
-//! Move the design's joints and pull it apart. Each joint's track marks in red
-//! where the motion check found parts colliding, and the handle turns red there.
-//! Joints are dummy data shaped like the old `out/assembly.json`.
+//! The joints are the design's own (`assembly` lines, `panda_eval::motion`): dragging one
+//! poses its part, the parts it carries, the joints mounted on it and the joints that follow
+//! it, through `motion::world_pose`. Each track marks in red the ranges where the build's
+//! motion check found the part running into another (its W0570 warnings).
 
 use std::collections::HashMap;
 
 use egui::{Align2, Color32, CursorIcon, Id, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use glam::{Mat3, Quat, Vec3};
+use panda_eval::motion::JointKind;
 
 use crate::app::App;
-use crate::data::{self, ModelKind};
+use crate::data::ModelKind;
 use crate::icons;
 use crate::params::{Ease, ease_at, slow, tween_mount, tween_on};
 use crate::theme::{alpha, mono, sans};
 use crate::widgets::{self, cr, galley, galley_elide, lerp_color, put, theme};
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum JointKind {
-    Slider,
-    Revolute,
-}
-
 #[derive(Clone, Debug)]
 pub struct Clash {
     pub from: f32,
     pub to: f32,
-    pub part: &'static str,
-    pub other: &'static str,
+    pub other: String,
 }
 
-/// One `panda.joint` from the design's assembly.
-#[allow(dead_code)]
+/// A joint the card drives: one that does not follow another.
 #[derive(Clone, Debug)]
 pub struct Joint {
+    /// The moving part (joints are named by it).
     pub name: &'static str,
-    pub label: &'static str,
-    pub parent: &'static str,
-    pub child: &'static str,
+    pub label: String,
     pub kind: JointKind,
-    /// Unit axis the child moves along (slider) or turns about (revolute).
-    pub axis: [f32; 3],
     pub range: (f32, f32),
+    /// Parts are built at the joint's 0 (or the nearest end of its range).
     pub rest: f32,
-    /// A coupled joint follows this one: rest + ratio × the leader's move.
-    pub follows: Option<&'static str>,
-    pub ratio: f32,
-    /// None when collisions were not checked.
-    pub clashes: Option<Vec<Clash>>,
-    /// (clearance mm, at value)
-    pub min_gap: Option<(f32, f32)>,
+    /// Joints that follow this one: part and ratio.
+    pub followers: Vec<(String, f64)>,
+    pub carries: Vec<String>,
+    pub parent: Option<String>,
+    pub clashes: Vec<Clash>,
+    /// The motion check's note when it found a snap past another part.
+    pub snap: Option<String>,
 }
 
-/// The design's joints (dummy data).
-pub fn joints(kind: ModelKind) -> Vec<Joint> {
-    match kind {
-        ModelKind::SensorBox => vec![Joint {
-            name: "lid_slide",
-            label: "Sliding door",
-            parent: "box",
-            child: "lid",
-            kind: JointKind::Slider,
-            axis: [1.0, 0.0, 0.0],
-            range: (0.0, 75.0),
-            rest: 0.0,
-            follows: None,
-            ratio: 1.0,
-            clashes: Some(vec![]),
-            min_gap: Some((0.2, 0.0)),
-        }],
-        ModelKind::Latch => vec![Joint {
-            name: "bar_slide",
-            label: "Latch bar",
-            parent: "keeper",
-            child: "bar",
-            kind: JointKind::Slider,
-            axis: [1.0, 0.0, 0.0],
-            range: (0.0, 40.0),
-            rest: 0.0,
-            follows: None,
-            ratio: 1.0,
-            clashes: Some(vec![Clash { from: 32.0, to: 40.0, part: "bar", other: "keeper" }]),
-            min_gap: None,
-        }],
-        ModelKind::Enclosure => vec![Joint {
-            name: "lid_hinge",
-            label: "Lid",
-            parent: "base",
-            child: "lid",
-            kind: JointKind::Revolute,
-            axis: [0.0, 1.0, 0.0],
-            range: (0.0, 110.0),
-            rest: 0.0,
-            follows: None,
-            ratio: 1.0,
-            clashes: None,
-            min_gap: None,
-        }],
-        _ => vec![],
+/// The joints the card drives, from the design's last good build.
+fn joints(kind: ModelKind) -> Vec<Joint> {
+    let Some(b) = crate::real::get(kind) else { return vec![] };
+    b.joints
+        .iter()
+        .filter(|j| j.follows.is_none())
+        .map(|j| {
+            let range = (j.range.0 as f32, j.range.1 as f32);
+            let prefix = format!("motion: {}", j.describe());
+            Joint {
+                name: crate::real::intern(&j.part),
+                label: j.label.clone().unwrap_or_else(|| j.part.clone()),
+                kind: j.kind.clone(),
+                range,
+                rest: 0f32.clamp(range.0.min(range.1), range.0.max(range.1)),
+                followers: b.joints.iter().filter_map(|f| f.follows.as_ref().filter(|(l, _)| *l == j.part).map(|(_, r)| (f.part.clone(), *r))).collect(),
+                carries: j.carries.clone(),
+                parent: j.parent.clone(),
+                clashes: b.collisions.iter().filter(|c| c.joint == j.part).map(|c| Clash { from: c.from as f32, to: c.to as f32, other: c.other.clone() }).collect(),
+                snap: b.notes.iter().find(|n| n.starts_with(&prefix) && n.contains("snaps past")).map(|n| {
+                    let i = n.find("snaps past").unwrap_or(0);
+                    let s = &n[i..];
+                    s.split(':').next().unwrap_or(s).replace('`', "")
+                }),
+            }
+        })
+        .collect()
+}
+
+/// Where each moved part is drawn: its rotation and translation (local to world), for the
+/// joint values on the card scaled by `weight` (the card easing in and out).
+pub fn poses(st: &AssemblyState, kind: ModelKind, weight: f32) -> Vec<(&'static str, Quat, Vec3)> {
+    if weight <= 0.0 || st.values.is_empty() {
+        return vec![];
     }
+    let Some(b) = crate::real::get(kind) else { return vec![] };
+    if b.joints.is_empty() {
+        return vec![];
+    }
+    // Driven joints take the card's values; followers their leader's times the ratio.
+    let mut vals: HashMap<&str, f64> = HashMap::new();
+    for j in b.joints.iter().filter(|j| j.follows.is_none()) {
+        let v = st.values.get(j.part.as_str()).copied().unwrap_or(0.0) as f64;
+        vals.insert(j.part.as_str(), v * weight as f64);
+    }
+    for _ in 0..b.joints.len() {
+        for j in &b.joints {
+            if let Some((leader, ratio)) = &j.follows
+                && let Some(&lv) = vals.get(leader.as_str())
+            {
+                vals.insert(j.part.as_str(), lv * ratio);
+            }
+        }
+    }
+    let v3 = |p: panda_geom::Vec3| Vec3::new(p.x as f32, p.y as f32, p.z as f32);
+    let mut out = vec![];
+    for p in &b.parts {
+        // A part moves with its own joint, or with the joint of the part that carries it.
+        let carrier = if b.joints.iter().any(|j| j.part == p.name) {
+            Some(p.name)
+        } else {
+            b.joints.iter().find(|j| j.carries.iter().any(|c| c == p.name)).map(|j| j.part.as_str())
+        };
+        let Some(c) = carrier else { continue };
+        let f = panda_eval::motion::world_pose(&b.joints, c, &vals);
+        let q = Quat::from_mat3(&Mat3::from_cols(v3(f.x), v3(f.y), v3(f.z))).normalize();
+        let t = v3(f.origin);
+        if q.abs_diff_eq(Quat::IDENTITY, 1e-6) && t.length() < 1e-6 {
+            continue;
+        }
+        out.push((p.name, q, t));
+    }
+    out
 }
 
 #[derive(Default)]
 pub struct AssemblyState {
     /// Explode amount, 0..1.
     pub explode: f32,
-    /// Joint name -> value (absent = at rest).
+    /// Joint (its part) -> value (absent = at rest).
     pub values: HashMap<String, f32>,
     reset: Option<Reset>,
     drag: Option<&'static str>,
+    /// The design the values are for: another design starts at rest.
+    project: Option<u32>,
     /// The fly-in/out progress last drawn.
     vis: f32,
 }
@@ -128,9 +149,10 @@ impl AssemblyState {
         self.vis > 0.0
     }
 
-    /// A joint's value (its rest value when untouched).
+    /// A joint's value (its rest value when untouched), inside its range.
     pub fn value(&self, j: &Joint) -> f32 {
-        self.values.get(j.name).copied().unwrap_or(j.rest)
+        let (lo, hi) = (j.range.0.min(j.range.1), j.range.0.max(j.range.1));
+        self.values.get(j.name).copied().unwrap_or(j.rest).clamp(lo, hi)
     }
 
     /// `resetMotion`: ease joints (all, or `only` one) and the explode back to
@@ -138,7 +160,7 @@ impl AssemblyState {
     fn start_reset(&mut self, joints: &[Joint], only: Option<&'static str>, now: f64) {
         let moving = joints
             .iter()
-            .filter(|j| j.follows.is_none() && only.is_none_or(|o| o == j.name) && self.value(j) != j.rest)
+            .filter(|j| only.is_none_or(|o| o == j.name) && self.value(j) != j.rest)
             .map(|j| (j.name, self.value(j), j.rest))
             .collect();
         self.reset = Some(Reset { start: now, explode: self.explode, moving, only });
@@ -165,7 +187,7 @@ impl AssemblyState {
 }
 
 fn unit(j: &Joint) -> &'static str {
-    if j.kind == JointKind::Revolute { "°" } else { " mm" }
+    if j.kind == JointKind::Hinge { "°" } else { " mm" }
 }
 
 fn span(j: &Joint) -> f32 {
@@ -173,18 +195,18 @@ fn span(j: &Joint) -> f32 {
     if s == 0.0 { 1.0 } else { s }
 }
 
-/// Whole degrees; sliders in steps that suit their travel.
+/// Whole degrees; slides in steps that suit their travel.
 fn step_of(j: &Joint) -> f32 {
-    let s = span(j);
+    let s = span(j).abs();
     match j.kind {
-        JointKind::Revolute => {
+        JointKind::Hinge => {
             if s > 20.0 {
                 1.0
             } else {
                 0.5
             }
         }
-        JointKind::Slider => {
+        JointKind::Slide => {
             if s > 50.0 {
                 1.0
             } else if s > 10.0 {
@@ -204,7 +226,7 @@ fn fixed1(v: f32) -> String {
 }
 
 fn clash_at(j: &Joint, v: f32) -> Option<&Clash> {
-    j.clashes.as_ref()?.iter().find(|c| v >= c.from - 1e-6 && v <= c.to + 1e-6)
+    j.clashes.iter().find(|c| v >= c.from - 1e-3 && v <= c.to + 1e-3)
 }
 
 fn sid(salt: impl std::hash::Hash + std::fmt::Debug) -> Id {
@@ -250,12 +272,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
     let t = theme(ui.ctx());
     let Some(project) = app.current().cloned() else { return false };
     let joints = joints(project.model);
-    let parts = data::parts(project.model);
-    let name = |n: &str| parts.iter().find(|p| p.name == n).map(|p| p.label.to_string()).unwrap_or_else(|| n.to_string());
+    let printed = crate::data::parts(project.model).iter().filter(|p| !p.reference).count();
     let now = ui.input(|i| i.time);
     let ctx = ui.ctx().clone();
     let open = app.editor.model.motion_open;
     let st = &mut app.editor.model.assembly;
+    if st.project.is_some_and(|p| p != project.id) {
+        st.values.clear();
+        st.reset = None;
+    }
+    st.project = Some(project.id);
     if st.step_reset(now) {
         ctx.request_repaint();
     }
@@ -282,34 +308,42 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
     let row_w = inner_w - 16.0;
     let top_h = galley(ui, "Ag", sans(13.0, 550), t.text).size().y;
     let small_h = galley(ui, "Ag", sans(11.0, 400), t.text).size().y;
-    let leaders: Vec<&Joint> = joints.iter().filter(|j| j.follows.is_none()).collect();
+    let leaders: Vec<&Joint> = joints.iter().collect();
     // (warn, text, which `{#if}` branch drew it: a new branch is a new element)
     let notes_of = |st: &AssemblyState, j: &Joint| -> Vec<(bool, String, u8)> {
         let v = st.value(j);
         let mut out = vec![];
         if let Some(c) = clash_at(j, v) {
-            out.push((true, format!("{} hits {} here", name(c.part), name(c.other)), 0));
-        } else if j.clashes.is_none() {
-            out.push((false, "Collisions not checked".to_string(), 1));
-        } else if let Some((mm, at)) = j.min_gap {
-            out.push((false, format!("Minimum clearance {mm:.2} mm at {}{}", fixed1(at), unit(j)), 2));
+            out.push((true, format!("{} runs into {} here", j.name, c.other), 0));
+        } else if !j.clashes.is_empty() {
+            let at: Vec<String> = j.clashes.iter().map(|c| format!("{} at {} to {}{}", c.other, fixed1(c.from), fixed1(c.to), unit(j))).collect();
+            out.push((true, format!("Runs into {}", at.join(", ")), 1));
+        } else {
+            out.push((false, "Hits nothing over its range".to_string(), 2));
         }
-        let driven: Vec<String> = joints
-            .iter()
-            .filter(|k| k.follows == Some(j.name))
-            .map(|k| {
-                let label = if k.label.is_empty() { name(k.child) } else { k.label.to_string() };
-                if k.ratio != 1.0 { format!("{label} (×{})", format!("{:.3}", k.ratio).trim_end_matches('0').trim_end_matches('.')) } else { label }
-            })
-            .collect();
-        if !driven.is_empty() {
+        if let Some(s) = &j.snap {
+            out.push((false, format!("S{}", &s[1..]), 4));
+        }
+        if !j.followers.is_empty() {
+            let driven: Vec<String> = j
+                .followers
+                .iter()
+                .map(|(p, r)| if *r != 1.0 { format!("{p} (×{})", format!("{r:.3}").trim_end_matches('0').trim_end_matches('.')) } else { p.clone() })
+                .collect();
             out.push((false, format!("Also moves {}", driven.join(", ")), 3));
+        }
+        if !j.carries.is_empty() {
+            out.push((false, format!("Carries {}", j.carries.join(", ")), 5));
+        }
+        if let Some(p) = &j.parent {
+            out.push((false, format!("Mounted on {p}"), 6));
         }
         out
     };
-    let explode_h = 10.0 + top_h + 4.0 + 16.0 + 10.0;
+    let explode_h = if printed > 1 { 10.0 + top_h + 4.0 + 16.0 + 10.0 } else { 0.0 };
+    let empty_h = if joints.is_empty() { 10.0 + small_h * 2.0 + 4.0 + 10.0 } else { 0.0 };
     let joint_h = |st: &AssemblyState, j: &Joint| 10.0 + top_h + 4.0 + 16.0 + 4.0 + small_h + notes_of(st, j).len() as f32 * (4.0 + small_h) + 10.0;
-    let content_h = 34.0 + explode_h + leaders.iter().map(|j| 1.0 + joint_h(st, j)).sum::<f32>();
+    let content_h = 34.0 + explode_h + empty_h + leaders.iter().map(|j| 1.0 + joint_h(st, j)).sum::<f32>();
     let h = (1.0 + 6.0 + content_h + 8.0 + 1.0).min(max_h);
     let card = Rect::from_min_size(pos2(x0, y0), vec2(w, h));
 
@@ -384,7 +418,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
             }
         };
 
-        // Exploded view.
+        // Exploded view (with more than one printed part).
+        if explode_h > 0.0 {
         let rr = row_rect(y, explode_h);
         hover_bg(ui, rr, "explode");
         let ty = rr.top() + 10.0 + top_h / 2.0;
@@ -400,11 +435,26 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
             st_ptr.explode = (f * 100.0).round() / 100.0;
         }
         y = rr.bottom();
+        }
+
+        // No joints: say how to add them.
+        if empty_h > 0.0 {
+            if explode_h > 0.0 {
+                widgets::hline(&p, l, r, y + 0.5, t.line);
+                y += 1.0;
+            }
+            let small = sans(11.0, 400);
+            put(&p, pos2(l + 8.0, y + 10.0), Align2::LEFT_TOP, galley(ui, "No joints in this design.", small.clone(), t.text2));
+            put(&p, pos2(l + 8.0, y + 10.0 + small_h + 4.0), Align2::LEFT_TOP, galley_elide(ui, "An assembly block makes parts move.", small, t.muted, row_w));
+            y += empty_h;
+        }
 
         // Joints.
-        for j in &leaders {
-            widgets::hline(&p, l, r, y + 0.5, t.line);
-            y += 1.0;
+        for (ji, j) in leaders.iter().enumerate() {
+            if ji > 0 || explode_h > 0.0 {
+                widgets::hline(&p, l, r, y + 0.5, t.line);
+                y += 1.0;
+            }
             let hgt = joint_h(st_ptr, j);
             let rr = row_rect(y, hgt);
             hover_bg(ui, rr, j.name);
@@ -416,11 +466,10 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
             let vg = galley(ui, format!("{}{}", fixed1(v), unit(j)), mono(11.5, 400), lerp_color(t.muted, t.warn, ck));
             let vw = vg.size().x;
             put(&p, pos2(rr.right() - 8.0, ty), Align2::RIGHT_CENTER, vg);
-            let label = if j.label.is_empty() { j.name } else { j.label };
-            put(&p, pos2(rr.left() + 8.0, ty), Align2::LEFT_CENTER, galley_elide(ui, label, sans(13.0, 550), t.text, row_w - vw - 8.0));
+            put(&p, pos2(rr.left() + 8.0, ty), Align2::LEFT_CENTER, galley_elide(ui, &j.label, sans(13.0, 550), t.text, row_w - vw - 8.0));
             let sr = Rect::from_min_size(pos2(rr.left() + 8.0, rr.top() + 10.0 + top_h + 4.0), vec2(row_w, 16.0));
             let at = |x: f32| (x - j.range.0) / span(j);
-            let marks: Vec<(f32, f32)> = j.clashes.iter().flatten().map(|c| (at(c.from), at(c.to))).collect();
+            let marks: Vec<(f32, f32)> = j.clashes.iter().map(|c| (at(c.from), at(c.to))).collect();
             let mut f = at(v).clamp(0.0, 1.0);
             let id = sid(("assembly-joint", j.name));
             let resp = range_input(ui, sr, id, &mut f, lerp_color(t.accent, t.warn, ck), &marks, t.warn);
@@ -431,7 +480,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
                 st_ptr.drag = Some(j.name);
                 let step = step_of(j);
                 let nv = (j.range.0 + f * span(j) - j.range.0) / step;
-                let nv = (j.range.0 + nv.round() * step).clamp(j.range.0, j.range.1);
+                let nv = (j.range.0 + nv.round() * step).clamp(j.range.0.min(j.range.1), j.range.0.max(j.range.1));
                 st_ptr.values.insert(j.name.to_string(), nv);
             }
             let mut ny = sr.bottom() + 4.0;

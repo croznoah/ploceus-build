@@ -178,6 +178,10 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
         "motion" => st.motion_open = !st.motion_open,
         "params" => st.params_open = !st.params_open,
         "focus" => st.params.hover_param(arg),
+        "param" => {
+            st.params_open = true;
+            st.params.act(arg);
+        }
         "features" => {
             let part: &'static str = match arg {
                 "lid" => "lid",
@@ -188,6 +192,13 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
             };
             if !st.open_features.remove(&(id, part)) {
                 st.open_features.insert((id, part));
+            }
+        }
+        // `joint:lid=60`: open the motion card with a joint moved.
+        "joint" => {
+            st.motion_open = true;
+            if let Some((j, v)) = arg.split_once('=') {
+                st.assembly.values.insert(j.to_string(), v.parse().unwrap_or(0.0));
             }
         }
         "explode" => {
@@ -327,7 +338,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         st.selected = None;
     }
     let can_push = st.layout == 0;
-    let can_move = st.layout == 0 && printed > 1;
+    let can_move = st.layout == 0 && (printed > 1 || real.as_ref().is_some_and(|b| !b.joints.is_empty()));
     if !can_push {
         st.pushing = false;
     }
@@ -380,7 +391,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // `motionWeight`: the explode applies only while the motion card is open,
     // easing in and out over 220ms (cubicOut).
     let weight = widgets::tween(&ctx, ui.scope_id().with("motion-weight"), if st.motion_open && can_move { 1.0 } else { 0.0 }, 0.22, widgets::cubic_out);
-    let target_offsets = offsets(st, &rows, weight);
+    let mut target_offsets = offsets(st, &rows, weight);
+    // Joint poses from the motion card: a rotation per moved part, its translation added to the offset.
+    let poses = if st.layout == 0 { crate::assembly::poses(&st.assembly, kind, weight) } else { vec![] };
+    for (n, _, tr) in &poses {
+        match target_offsets.iter_mut().find(|o| o.0 == *n) {
+            Some(o) => o.1 += *tr,
+            None => target_offsets.push((*n, *tr)),
+        }
+    }
+    let rotations: Vec<(&'static str, glam::Quat)> = poses.iter().map(|(n, q, _)| (*n, *q)).collect();
     let print = st.layout == 1;
     let shown = |r: &PartRow| !hidden.contains(r.name) && !(print && r.reference);
     let (clo, chi) = content_box(&rows, &target_offsets, |r| !(print && r.reference));
@@ -508,6 +528,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         hidden: hidden_list,
         clip,
         offsets: offsets.clone(),
+        rotations: rotations.clone(),
         tints,
         bed: bed3(&project),
         bed_at,
@@ -543,7 +564,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let picks = st.pick_cache.entry(kind).or_insert_with(|| pick_parts(kind));
     let hit = resp.hover_pos().filter(|_| !resp.dragged()).and_then(|pos| {
         let (o, d) = cam.ray(pos - ws.min.to_vec2(), ws.size());
-        pick(picks, &offsets, |n| rows.iter().any(|r| r.name == n && shown(r)), clip, o, d)
+        pick(picks, &offsets, &rotations, |n| rows.iter().any(|r| r.name == n && shown(r)), clip, o, d)
     });
     let hit_face = hit.as_ref().and_then(|h| h.face.map(|f| (h.part, f)));
     let picking = !st.measuring && !st.pushing && real.is_some();
@@ -883,13 +904,14 @@ struct DocStatus {
 }
 
 /// Closest hit of a ray with the shown parts' triangles (section-clipped).
-fn pick(parts: &[PickPart], offsets: &[(&'static str, Vec3)], shown: impl Fn(&str) -> bool, clip: Option<(Vec3, f32)>, o: Vec3, d: Vec3) -> Option<Hit> {
+fn pick(parts: &[PickPart], offsets: &[(&'static str, Vec3)], rotations: &[(&'static str, glam::Quat)], shown: impl Fn(&str) -> bool, clip: Option<(Vec3, f32)>, o: Vec3, d: Vec3) -> Option<Hit> {
     let mut best: Option<(f32, Hit)> = None;
     for pp in parts.iter().filter(|p| shown(p.name)) {
         let name = &pp.name;
         let off = offsets.iter().find(|x| x.0 == *name).map(|x| x.1).unwrap_or(Vec3::ZERO);
+        let rot = rotations.iter().find(|x| x.0 == *name).map(|x| x.1).unwrap_or(glam::Quat::IDENTITY);
         for (ti, tri) in pp.tris.iter().enumerate() {
-            let (a, b, c) = (tri[0] + off, tri[1] + off, tri[2] + off);
+            let (a, b, c) = (rot * tri[0] + off, rot * tri[1] + off, rot * tri[2] + off);
             let e1 = b - a;
             let e2 = c - a;
             let p = d.cross(e2);
