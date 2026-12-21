@@ -108,7 +108,16 @@ fn run_case(fam: Fam, seed: u64, index: u64, relations: &[Relation]) -> Option<R
         Fam::Blend(f) => {
             let c = make_blend_case(f, seed, index)?;
             let o = check_blend_case(&c, relations);
-            Some(Ran { outcome: o.outcome, what: c.what, findings: o.findings, class: c.class })
+            let mut what = c.what.clone();
+            // A failing blend of several edges: the fewest of them that still fail.
+            if matches!(o.outcome, Outcome::Failed(_))
+                && let Op::Blend { edges, .. } = &c.op
+                && edges.len() > 1
+                && let Some((few, why)) = shrink(&c)
+            {
+                what = format!("{what}; shrunk to {} of {} edges {:?}: {why}", few.len(), edges.len(), few.iter().map(|e| e.0).collect::<Vec<_>>());
+            }
+            Some(Ran { outcome: o.outcome, what, findings: o.findings, class: c.class })
         }
     }
 }

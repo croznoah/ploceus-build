@@ -507,3 +507,29 @@ pub fn check_blend_case(c: &BlendCase, relations: &[Relation]) -> BlendOutcome {
     }
     BlendOutcome { outcome, findings }
 }
+
+/// Chain shrinking: for a blend case that fails, the smallest set of its edges (dropped one at a
+/// time while the failure stays) that still fails, with the failure. None when the case does
+/// not fail or is not a blend of several edges.
+pub fn shrink(c: &BlendCase) -> Option<(Vec<EdgeId>, String)> {
+    let Op::Blend { edges, kind, size } = &c.op else { return None };
+    let fails = |es: &[EdgeId]| match run_op(&c.base, &Op::Blend { edges: es.to_vec(), kind: *kind, size: *size }) {
+        Res::Failed(m) => Some(m),
+        _ => None,
+    };
+    let mut why = fails(edges)?;
+    let mut keep = edges.clone();
+    let mut i = 0;
+    while keep.len() > 1 && i < keep.len() {
+        let mut fewer = keep.clone();
+        fewer.remove(i);
+        match fails(&fewer) {
+            Some(m) => {
+                keep = fewer;
+                why = m;
+            }
+            None => i += 1,
+        }
+    }
+    Some((keep, why))
+}
