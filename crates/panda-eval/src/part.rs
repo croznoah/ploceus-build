@@ -2351,7 +2351,10 @@ impl Ev {
                     }
                 }
             }
-            loops.sort_by_key(|l| std::cmp::Reverse(l.len()));
+            // Most edges first (a cap's outline, not a side face between the caps), then the
+            // longest (the caps the part is seen by before a slot's rim).
+            let long = |l: &Vec<EdgeId>| l.iter().map(|&x| edge_len(b, x)).sum::<f64>();
+            loops.sort_by(|p, q| q.len().cmp(&p.len()).then(long(q).partial_cmp(&long(p)).unwrap_or(std::cmp::Ordering::Equal)));
             let mut used: Vec<EdgeId> = Vec::new();
             let mut out = Vec::new();
             for l in loops {
@@ -2482,29 +2485,59 @@ impl Ev {
                         let loops = whole_outlines(&body0, &c, &all);
                         if loops.len() >= 2 {
                             let mut b = body0.clone();
-                            let mut done = 0;
-                            for l in &loops {
-                                let here: Vec<EdgeId> = cands(&b, &[]).into_iter().filter(|&x| l.iter().any(|p| on_edge(&b, x, *p))).collect();
+                            // An outline's edges in `b`: those on its points, and the rest of the
+                            // face loop two or more of them share (the arcs a crease's round added).
+                            let outline_in = |b: &Body, l: &Vec<Vec3>| -> Vec<EdgeId> {
+                                let cs = cands(b, &[]);
+                                let found: Vec<EdgeId> = cs.iter().copied().filter(|&x| l.iter().any(|p| on_edge(b, x, *p))).collect();
+                                let mut out = found.clone();
+                                for f in &b.faces {
+                                    for &lp in &f.loops {
+                                        let es: Vec<EdgeId> = b.loops[lp.ix()].coedges.iter().map(|ce| b.coedges[ce.ix()].edge).collect();
+                                        if es.iter().filter(|x| found.contains(x)).count() >= 2 {
+                                            out.extend(es.into_iter().filter(|x| cs.contains(x) && !out.contains(x)).collect::<Vec<_>>());
+                                        }
+                                    }
+                                }
+                                out
+                            };
+                            // The outlines that rounded whole; one that does not (a well's rim
+                            // the round would reach past) goes with the rest, not all of them.
+                            let mut rounded: Vec<&Vec<Vec3>> = Vec::new();
+                            // How long each outline is, and the longest that did not round.
+                            let long = |l: &Vec<Vec3>| cands(&body0, &[]).into_iter().filter(|&x| l.iter().any(|p| on_edge(&body0, x, *p))).map(|x| edge_len(&body0, x)).sum::<f64>();
+                            let mut failed_len = 0.0f64;
+                            for (li, l) in loops.iter().enumerate() {
+                                let here = outline_in(&b, l);
                                 match blend(&b, &here, k, size, name) {
                                     Ok(nb) => {
                                         b = nb;
-                                        done += 1;
+                                        rounded.push(l);
                                     }
                                     Err(e2) => {
                                         if dbg {
-                                            eprintln!("outline {} of {}: {}", done + 1, loops.len(), e2.message);
+                                            eprintln!("outline {} of {}: {}", li + 1, loops.len(), e2.message);
                                         }
-                                        break;
+                                        failed_len = failed_len.max(long(l));
+                                        if out_of_time.get() {
+                                            break;
+                                        }
                                     }
                                 }
                             }
+                            let done = rounded.len();
                             if dbg {
                                 eprintln!("outlines first: {done} of {} rounded whole", loops.len());
                             }
-                            if done == loops.len() {
+                            // Kept when every outline that rounded is longer than any that did
+                            // not (the caps rounded, a well's rim did not): else the outline the
+                            // part is seen by was among those that failed, and rounding the
+                            // rest as before does better than half the caps.
+                            let kept = done > 0 && rounded.iter().all(|l| long(l) > failed_len);
+                            if kept {
                                 // The part's other edges (shortened by the rounds), on their own after;
                                 // not the creases the rounds made where an outline turns.
-                                let left: Vec<Vec3> = c.iter().map(|&x| mid(&body0, x)).filter(|p| !loops.iter().flatten().any(|q| q.distance(*p) < 1e-9)).collect();
+                                let left: Vec<Vec3> = c.iter().map(|&x| mid(&body0, x)).filter(|p| !rounded.iter().copied().flatten().any(|q| q.distance(*p) < 1e-9)).collect();
                                 let rest: Vec<Vec3> = cands(&b, &flat_aside(&aside)).into_iter().filter(|&x| left.iter().any(|p| on_edge(&b, x, *p))).map(|x| mid(&b, x)).collect();
                                 if !rest.is_empty() {
                                     aside.push(rest);
@@ -2721,7 +2754,17 @@ impl Ev {
                         } else if let Some(w) = e.message.split(": ").last().filter(|w| w.contains(" is only ")) {
                             format!("no room: {}", w.trim_end_matches(" there"))
                         } else if e.message.contains("zero thickness") {
-                            "no room: the rounds on either side would meet".to_string()
+                            // Where: a group fails as one, so the place may be a corner far
+                            // along the outline from most of its edges, not each edge itself.
+                            match point_in(&e.message) {
+                                Some(q) => format!(
+                                    "no room near ({}, {}, {}): the rounds on either side would meet there",
+                                    trim((q.x * 10.0).round() / 10.0),
+                                    trim((q.y * 10.0).round() / 10.0),
+                                    trim((q.z * 10.0).round() / 10.0)
+                                ),
+                                None => "no room: the rounds on either side would meet".to_string(),
+                            }
                         } else if let Some(face) = e.message.split("would reach past the edge of ").nth(1).and_then(|t| t.split(' ').next()) {
                             format!("no room: {face} is narrower than the {kind} there")
                         } else if e.message.contains("leans away from the edge") {
@@ -3788,7 +3831,11 @@ fn outline_corner_hint(body: &Body, msg: &str, mine: &[&str], kind: &str) -> Opt
     let (fa, ra) = a.split_once('.')?;
     let (fb, rb) = b.split_once('.')?;
     if fa != fb {
-        return None;
+        // Where one feature's outline runs into another's face: a seam where the two meet,
+        // not a point of either outline, so no radius written on a point rounds it.
+        return Some(format!(
+            "that corner is where `{fa}` and `{fb}` meet, not a point of either outline, so no radius on a point rounds it: {kind} only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp"
+        ));
     }
     let side = |r: &str| r.strip_prefix("side(")?.strip_suffix(')')?.parse::<usize>().ok();
     let (i, j) = (side(ra)?, side(rb)?);

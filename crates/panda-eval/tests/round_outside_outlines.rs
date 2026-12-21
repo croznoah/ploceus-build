@@ -94,3 +94,57 @@ fn edges_left_sharp_are_listed_longest_first_and_in_full_on_asking() {
     let json = panda_eval::json_with(&m, src, "notch.panda");
     assert!(json.contains("\"detail\":[\""), "{json}");
 }
+
+/// Sharp outside edges of `m`'s first part that lie on a cap of `feat` (`<feat>.top` or
+/// `<feat>.bottom`), by their faces.
+fn cap_edges_left_sharp(m: &Model, feat: &str) -> Vec<String> {
+    let b = m.parts[0].body.as_ref().expect("body");
+    (0..b.edges.len() as u32)
+        .map(panda_kernel::EdgeId)
+        .filter(|&e| panda_kernel::edge_is_sharp_outside(b, e))
+        .map(|e| b.edge_faces(e).iter().map(|f| b.faces[f.ix()].tag.to_string()).collect::<Vec<_>>().join("/"))
+        .filter(|t| t.contains(&format!("{feat}.top")) || t.contains(&format!("{feat}.bottom")))
+        .collect()
+}
+
+/// The same profile with an open-top well cut into it (as the whale's roll well is): the
+/// outlines rounded whole were both caps, but the well's rim, a third outline, would not round,
+/// and that one failure threw the caps' rounds away, so the silhouette was left sharp again.
+/// The caps are kept; the rim goes with the rest.
+#[test]
+fn a_profile_with_an_open_well_still_rounds_its_cap_outlines() {
+    let src = "part body {\n  shell  = polygon([-46, 0], [70, 0, 10], [86, 16, 8], [86, 70], spline([80, 88], [66, 96], [25, 101], [-20, 94], [-50, 70], [-62, 45], [-58, 22]), [-52, 10], h: 50) at {x: 0, y: -25, z: 0} along +y\n  well   = cut cylinder(d: 70, h: 23) at {x: 0, y: -11.5, z: 50} along +y\n  well_o = cut box(x: 70, y: 23, z: 80) at {x: 0, y: 0, z: 50}\n  soft   = fillet outside 10\n}\n";
+    let m = build(src);
+    let r = panda_eval::digest(&m, src, "well.panda");
+    assert_eq!(m.errors(), 0, "{r}");
+    let caps = cap_edges_left_sharp(&m, "shell");
+    assert!(caps.is_empty(), "cap outline edges left sharp: {caps:?}\n{r}");
+}
+
+/// A plate profile with a groove across its bottom: the outlines in the order they were tried
+/// (by edge count alone) rounded one cap and the groove's rim, and the second cap then failed,
+/// so both caps were left sharp. The longest go first; both caps round.
+#[test]
+fn a_grooved_profile_rounds_both_caps() {
+    let src = "part body {\n  plate = polygon([0, 0], [100, 0], [100, 10], spline([70, 40], [40, 110]), [0, 120], h: 30) at {x: 0, y: -15, z: 0} along +y\n  groove = cut box(x: 40, y: 4, z: 20) at {x: 50, y: 0, z: 0}\n  soft = fillet outside 5\n}\n";
+    let m = build(src);
+    let r = panda_eval::digest(&m, src, "bookend.panda");
+    assert_eq!(m.errors(), 0, "{r}");
+    let caps = cap_edges_left_sharp(&m, "plate");
+    assert!(caps.is_empty(), "cap outline edges left sharp: {caps:?}\n{r}");
+}
+
+/// Where a whole outline is left sharp because its round met in zero thickness at one corner,
+/// each of its edges said "no room: the rounds on either side would meet", which on a 227 mm
+/// edge of a 50 mm thick part reads as false: the agent accepted it. It says where they meet.
+#[test]
+fn an_outline_left_sharp_for_zero_thickness_says_where() {
+    let src = "part body {\n  shell = polygon([-46, 0], [70, 0, 10], [86, 16, 8], [86, 70], spline([80, 88], [66, 96], [25, 101], [-20, 94], [-50, 70], [-62, 45], [-58, 22]), [-52, 10], h: 50) at {x: 0, y: -25, z: 0} along +y\n  eye_l = cut cylinder(d: 6, h: 1.5) on shell.bottom at {x: 58, z: 76}\n  eye_r = cut cylinder(d: 6, h: 1.5) on shell.top at {x: 58, z: 76}\n  soft  = fillet outside 10\n}\n";
+    let m = build(src);
+    let w = w0524(&m);
+    let all = format!("{}\n{}", w.message, w.detail.as_deref().unwrap_or(""));
+    assert!(!all.contains("no room: the rounds on either side would meet"), "{all}");
+    for l in all.lines().filter(|l| l.contains("would meet")) {
+        assert!(l.contains("no room near ("), "{l}");
+    }
+}

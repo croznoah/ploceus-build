@@ -89,3 +89,18 @@ fn the_checked_note_does_not_claim_walls_w0530_found_too_thin() {
     assert!(m.diags.iter().any(|d| d.code == "W0530"), "{r}");
     assert!(r.contains("walls at least 0.8 mm thick: not everywhere, see W0530"), "{r}");
 }
+
+/// Following the E0904 fix (the shell's corner put into its spline run), the tail's cap round
+/// stops at the corner where the tail runs into the shell: a seam between two features, not a
+/// point of either outline. The generic fix said to give the outline's corners a radius
+/// (`rect(40, 40, r: 4)`), which no point can take there. It says what that corner is.
+#[test]
+fn a_round_refused_where_two_features_meet_does_not_ask_for_a_radius() {
+    let src = "part body {\n  shell = polygon([-46, 0], [70, 0], [86, 70], spline([25, 101], [-20, 94]), [-48, 72], spline([-62, 50], [-60, 30]), [-52, 10], h: 50) at {x: 0, y: -25, z: 0} along +y\n  tail  = add polygon([-48, 72], spline([-66, 62], [-80, 74]), [-88, 101], [-98, 101], spline([-96, 70], [-80, 42]), [-55, 22], h: 26) at {x: 0, y: -13, z: 0} along +y\n  tl_r  = fillet tail.top.edges 4\n}\n";
+    let m = built(src);
+    let r = panda_eval::digest(&m, src, "seam.panda");
+    let d = m.diags.iter().find(|d| d.code == "E0904").unwrap_or_else(|| panic!("E0904 expected\n{r}"));
+    let fix = d.fix.as_deref().unwrap_or("");
+    assert!(fix.contains("where `shell` and `tail` meet") || fix.contains("where `tail` and `shell` meet"), "{r}");
+    assert!(!fix.contains("rect(40, 40, r: 4)"), "{r}");
+}
