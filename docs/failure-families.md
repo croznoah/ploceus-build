@@ -126,6 +126,12 @@ no longer refused up front when ending on faces: its tool is cut by the crease's
 tips alone). Closed-form volume bounds in `panda-eval` `blend_families::knob_*`, `ledge_*`.
 Still refused: crease of two earlier rounds (8aee535d), the mug-handle reproducer. New: two
 seqfuzz `fillet outside` meshes cross at such ends (MESH-CROSS, `seqfuzz_known`).
+Verified: a third such end (a small boss's top round ending on an overlapping larger boss,
+seed 0x9c4d0e16 program 54, refused E0904 before) made a mesh crossing by 5e-4 mm: mesh grid
+points within 1e-3 mm of a boundary lay past the end face's cusp slivers. Grid points now stay
+a chord tolerance clear of face boundaries (`mesh.rs`): that case and five earlier seqfuzz
+known failures pass (`seqfuzz_known`); seqfuzz failed is back to the base counts on two unseen
+seeds. The two cases above still cross.
 
 **Counts.** Agent attempts: 10 in 8 sessions (`h-knob`, `h-mug`, `h-edit-organizer`). Sweep:
 37 points in 19 designs (`flange` in 5 runs, `x-flange`, `h-edit-enclosure` in 5 runs,
@@ -221,6 +227,10 @@ flat face whose two loops are exactly 2s apart with square walls (lines and coax
 full round or ridge chamfer, the face eaten. Tests: `panda-eval` `blend_families::tray_rim_*`,
 `cup_rim_*`. Still refused: dividers flush with the rim (dc1616f5), r = wall boxes (sharp
 inner corners, correctly not a band).
+Verified: both end faces of one wall rounded in one fillet (a ring's top and bottom) were
+each checked alone, so a 1.8 mm ring with r 1 built a lens-shaped ring whose rounds cross
+in a crease (valid, but no fillet). Two bands sharing a wall now need parallel faces at
+least 2 s apart (`blend_families::ring_rounded_top_and_bottom_*`; at exactly 2 s a torus).
 
 **Counts.** Agent attempts: 7 in 6 sessions (`x-tray`, `h-soapdish`, `h-edit-organizer` x3).
 Sweep: 15 points in 10 designs (among them `h-mug`, `h-edit-organizer` x3, `h-soapdish`,
