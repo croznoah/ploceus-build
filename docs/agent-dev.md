@@ -497,6 +497,28 @@ scripts/remote status                                    # jobs, queue, load, fr
 - Use it for: `scripts/check full`, whole-crate test runs, `panda corpus`, `panda sweep-all`,
   `fuzz_nightly` campaigns, metamorphic runs.
 
+## Recorded cases tell the truth: four outcomes, records, clusters
+
+Every case kept on record (kernel fuzz regressions, known-failure lists, the corpus manifest,
+STEP `.refuse` fixtures) says which of four outcomes it must come to: **must-succeed** (a
+refusal fails the test), **must-refuse** (the result would break the solid model, such as
+true zero thickness, or the request is wrong), **known-unsupported** (valid geometry not built
+yet) or **known-defect** (a wrong result or an internal failure). A case that comes to anything
+else fails, in either direction: a known defect that now builds must be recorded again.
+
+- Kernel: `fuzzgen::Expect`, `run_recorded(cases, default, records)`; per-case records sit
+  beside the lists (`FIXED_RECORDS` in `nightly_regressions.rs`, `RECORDS` in
+  `fuzz_regressions.rs`), each with why. The known-defect lists run on every test run.
+- Every boolean of a fuzz case is checked and recorded on its own (`check_ops`), and the
+  volume identities are checked among the operations that succeeded.
+- `fuzz_nightly --out corpus/refusals/fuzz.tsv`: every refused and failed operation as a
+  failure record, merged into the file (refusals by signature, with a count).
+- `panda cluster [sources]`: families of refusals and failures by signature, with a repro each.
+- `panda dashboard`: the latest corpus, sweep and eval runs; exit 1 when a previously
+  supported design or sweep point refuses (deterministic, separate from the 2-point rates).
+- `PANDA_CAPTURE_ATTEMPTS=<dir>`: `panda build`/`render`/`mcp` keep every build with an error,
+  with its digest (the eval sets it to `corpus/attempts`).
+
 ## Tests for these tools
 
 - `scripts/check`, `scripts/warm-worktree`: `python3 scripts/tests/test_dev_tools.py` (about a

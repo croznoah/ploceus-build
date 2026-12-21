@@ -5,12 +5,14 @@
 //! reproduced by those three numbers and kept as a regression test in
 //! `tests/fuzz_regressions.rs`.
 //!
-//! A case is a pair of bodies. Checking it runs union, intersect and subtract: each result
-//! must be a valid closed solid whose mesh is watertight and agrees with its exact volume,
-//! and the volumes must obey vol(A ∪ B) + vol(A ∩ B) = vol(A) + vol(B) and
-//! vol(A − B) = vol(A) − vol(A ∩ B). Families with an analytic twin (`Splines`) also compare
-//! with it. A refusal in plain words is counted, never a failure; an invalid body, a kernel
-//! bug message, a panic or a hang is a failure.
+//! A case is a pair of bodies. Checking it runs union, intersect and subtract, each recorded
+//! on its own (`check_ops`): each result must be a valid closed solid whose mesh is watertight
+//! and agrees with its exact volume, and the volumes of the operations that succeeded must
+//! obey vol(A ∪ B) + vol(A ∩ B) = vol(A) + vol(B), vol(A − B) = vol(A) − vol(A ∩ B) and
+//! vol(A ∪ B) = vol(A − B) + vol(B). Families with an analytic twin (`Splines`) also compare
+//! with it. In a random run a refusal in plain words is counted, never a failure; an invalid
+//! body, a kernel bug message, a panic or a hang is a failure. A recorded case must come to
+//! the one of four outcomes it is recorded as (`Expect`).
 
 #![allow(dead_code)]
 

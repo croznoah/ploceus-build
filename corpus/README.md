@@ -17,10 +17,31 @@ refusing more.
 - The examples (`examples/`) and the edit-task starts (`agent-eval/refs`, `agent-eval/refs2`)
   are listed in place, not copied.
 - `manifest.tsv`: one line per design: name, path, source, its ranged params, what it is
-  expected to come to (`valid`, or a known failure such as `refused:E0904`), its time budget
-  in ms and a note.
+  expected to come to (one of four outcomes, below), its time budget in ms and a note.
+- `sweep_points.tsv`: per swept design, its number of sweep points and every point that was
+  not valid when recorded (`panda sweep-all --record-points`). Every other point built valid.
+- `refusals/`: failure records kept from long fuzz runs (`fuzz_nightly --out
+  corpus/refusals/fuzz.tsv`): every refused operation deduplicated by signature with a count,
+  every failure case by case.
+- `attempts/`: designs agents built with an error or refusal during eval runs (not only their
+  final designs), once per distinct design, with the digest (`agent-eval/run.py --capture`).
 - `ci_sample.txt`: the designs the test suite builds and sweeps (a fixed, CI-sized sample).
 - `history.tsv`: refusal and failure rates over time (date, commit, runner, counts).
+
+## Four outcomes
+
+Every recorded case says what it must come to, and the run fails when it comes to anything
+else (the kernel's recorded fuzz cases follow the same four, `fuzzgen::Expect`):
+
+| expect | meaning | fails the run when it |
+|---|---|---|
+| `valid` | must succeed | refuses or fails (it was supported: deterministic, whatever the rates) |
+| `refuse:E0514` | must refuse: the request is wrong, or the result would break the solid model (true zero thickness) | builds, or refuses with other codes |
+| `unsupported:E0904` | valid geometry the kernel does not build yet | refuses with other codes or fails; listed as `fixed` when it builds |
+| `defect:invalid` | a known wrong result or internal failure | changes; listed as `fixed` when it builds |
+
+`--update` keeps a refusal's recorded kind; a new refusal is recorded `unsupported` when its
+code is a kernel limit (`panda_eval::codes::KERNEL_LIMITS`), else `refuse`. Review new lines.
 
 ## Commands
 
@@ -33,6 +54,21 @@ refusing more.
 
     panda sweep-all                  # every ranged param of every valid design, across its range
     panda sweep-all --sample --record
+    panda sweep-all --record-points  # record which points build valid (corpus/sweep_points.tsv)
+    panda corpus --fixes             # also try each refusal's fix lines (verified workarounds)
+
+    panda dashboard                  # the latest runs in one report (exit 1 on a previously supported case refusing)
+    panda cluster                    # refusals and failures from every source, grouped by signature
+
+`panda corpus` and `panda sweep-all` write every build to `target/validation/<runner>-<scope>.tsv`
+(`--results file`). `panda dashboard` reads the newest ones, the newest agent eval
+`results.json` and `attempts/`, and reports first-attempt build success, successes by feature
+family, correct refusals, unsupported valid geometry, internal failures, partial results
+(W0524 edges left sharp), verified workarounds, and every previously supported design or sweep
+point that now refuses or fails (exit 1: deterministic, apart from the 2-point allowance on
+rates). `panda cluster [sources]` groups refusals and failures from record files, results files,
+the manifest and attempt folders by signature (operation, stage, surface kinds, geometry class)
+and prints each family's count and one case to reproduce.
 
 `panda corpus` builds each design in its own process (`panda classify`), one thread each,
 cold (no rebuild history, no simulation cache), with a hard cap on time. Every build comes to:
