@@ -16,7 +16,9 @@ Classes (per operation), most serious first:
                  identities (union + intersection = a + b, difference = a - intersection):
                  Panda's obey them too (fuzz_nightly checks), so one side is wrong in a way
                  the identities cannot see. Exit status 1.
-  occt-wrong     a disagreement where OCCT's own results break the identities.
+  occt-wrong     a disagreement where OCCT's own results break the identities, or (spline
+                 cases) where OCCT on the analytic twins agrees with Panda: OCCT's spline
+                 intersection is the one that is wrong.
   panda-only     Panda built it, OCCT failed or gave an invalid shape.
   occt-only      Panda refused, OCCT built a valid solid: a refusal another kernel can do
                  (with its volume, so the refusal's cost is visible).
@@ -186,6 +188,22 @@ def main():
         # OCCT's own volume identities, to tell which side a disagreement is on (Panda's are
         # checked by fuzz_nightly on every case).
         occt_wrong = False
+        # Spline cases: OCCT on the analytic twins too. Panda's spline results are checked
+        # against its analytic ones, so where OCCT's analytic result agrees with Panda's and its
+        # spline one does not, OCCT's spline path is the one that is wrong.
+        twin = {}
+        ta, tb = (os.path.join(args.dir, f"{name}-t{s}.step") for s in "ab")
+        if os.path.exists(ta) and os.path.exists(tb):
+            try:
+                a2, b2 = read(ta), read(tb)
+                for op in ("union", "intersect", "subtract"):
+                    signal.alarm(args.timeout)
+                    try:
+                        twin[op] = occt_op(a2, b2, op, args.fuzzy)
+                    finally:
+                        signal.alarm(0)
+            except Exception:  # noqa: BLE001
+                twin = {}
         if all(got[o][0] in ("solid", "empty") for o in got):
             vol = lambda r: r[1][0] if r[0] == "solid" else 0.0
             u, i, d = vol(got["union"]), vol(got["intersect"]), vol(got["subtract"])
@@ -198,7 +216,7 @@ def main():
         for op in ("union", "intersect", "subtract"):
             p, o = pan[op], got[op]
             cls = classify(p, o)
-            if cls == "disagree" and occt_wrong:
+            if cls == "disagree" and (occt_wrong or (op in twin and classify(p, twin[op]) == "agree")):
                 cls = "occt-wrong"
             counts[fam][cls] += 1
             out.append(f"{case}\t{op}\t{fmt(p)}\t{fmt(o)}\t{cls}")

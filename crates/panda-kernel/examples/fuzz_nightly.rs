@@ -13,7 +13,8 @@
 //! `--occ DIR` runs no checks: for every boolean case it writes both operands as STEP
 //! (`DIR/<family>-<seed>-<index>-a.step`, `-b.step`) and Panda's union, intersection and
 //! difference (volume and area, `empty`, `refused: ...` or `failed: ...`) to `DIR/cases.tsv`,
-//! for `tools/occ_diff.py` to compare with OpenCascade.
+//! for `tools/occ_diff.py` to compare with OpenCascade (spline cases also their analytic twins,
+//! `-ta.step`, `-tb.step`).
 //!
 //! A boolean case runs union, intersect and subtract on one pair of shapes (3 operations); a
 //! blend or shell case (`tests/support/blendgen.rs`) one blend or shell, counted as 3
@@ -459,7 +460,10 @@ fn occ_export(dir: &str, seed: u64, per_family: u64, families: &[Fam]) {
     let rows = panda_kernel::par::map(&jobs, |&(family, index)| {
         let c = std::panic::catch_unwind(|| make_case(family, seed, index)).ok().flatten()?;
         let name = format!("{}-{seed:x}-{index}", family.name());
-        for (body, side) in [(&c.a, "a"), (&c.b, "b")] {
+        // The spline family's analytic twins too: what OCCT makes of them tells a spline-path
+        // disagreement on either side from a real one.
+        let twins: Vec<(&panda_kernel::Body, &str)> = c.twin.as_ref().map(|(ta, tb)| vec![(ta, "ta"), (tb, "tb")]).unwrap_or_default();
+        for (body, side) in [(&c.a, "a"), (&c.b, "b")].into_iter().chain(twins) {
             let text = panda_kernel::step::step_string(&name, &[panda_kernel::step::StepPart { name: side, body, colour: None }]);
             std::fs::write(format!("{dir}/{name}-{side}.step"), text).ok()?;
         }
