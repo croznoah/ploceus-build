@@ -265,6 +265,9 @@ fn nightly_cases_fixed() {
         ("splines 0xc203 290", Blob { at: Vec3 { x: 5.3492843288167755, y: 1.6931353032453575, z: 1.5159442071413372 }, s: 0.7449269806746578, h: 12.619066351539946, k: 2 }, Blob { at: Vec3 { x: 4.179521088950027, y: 2.5530974596146976, z: 2.1074986882699447 }, s: 1.0332490802897056, h: 8.31970186273285, k: 2 }, None),
         // FAIL Union: could not rebuild face b.bottom: edges cross without a shared vertex near Vec3 { x: -6.978432852523649,
         ("splines 0xc203 893", Blob { at: Vec3 { x: -0.8011049492313749, y: 1.3478761378176394, z: -1.338098267318668 }, s: 0.8522070302508542, h: 12.573160796486407, k: 0 }, Blob { at: Vec3 { x: -1.1446570656175137, y: 4.095434950192853, z: 3.799735340037313 }, s: 1.1431030000605849, h: 4.227298025954047, k: 1 }, None),
+        // Fixed by giving result edges the tolerance their projected pcurves need:
+        // Union: boolean produced an invalid body: edge 16 strays 1.74e-5 mm from face a.side(+y) (pcurve and 3D curve d
+        ("loftloft 0xa002 3680", Loft { at: Vec3 { x: 5.160896216275588, y: 7.9614929681031334, z: -1.1140963243913968 }, h: 15.0, outlines: [(0, 10.0, 5.0), (0, 20.0, 5.0), (2, 20.0, 25.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: 10.59571604671008, y: 10.289188483527228, z: 4.385366840183593 }, h: 15.0, outlines: [(2, 20.0, 30.0), (2, 20.0, 15.0), (0, 10.0, 15.0)], n: 3, smooth: false }, None),
     ];
     let failures = run_cases(&cases);
     assert!(failures.is_empty(), "{} of {} failed:\n{}", failures.len(), cases.len(), failures.join("\n"));
@@ -326,8 +329,6 @@ fn nightly_known_failures() {
         ("loftloft 0xa002 3386", Loft { at: Vec3 { x: 2.5, y: 5.0, z: 5.0 }, h: 10.0, outlines: [(1, 10.0, 30.0), (2, 30.0, 30.0), (0, 25.0, 20.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 2.25551402301161, y: 6.753140453925705, z: -0.00398853844778535 }, h: 10.0, outlines: [(0, 25.0, 10.0), (1, 10.0, 30.0), (2, 5.0, 10.0)], n: 3, smooth: false }, None),
         // Subtract: boolean produced an invalid body: edge 15 is used by 1 coedges (a closed solid needs 2); edge 21 is 
         ("loftloft 0xa002 3400", Loft { at: Vec3 { x: 8.431612091642117, y: 3.4605742270212314, z: -0.5229898994189601 }, h: 15.0, outlines: [(2, 15.0, 15.0), (1, 30.0, 20.0), (0, 10.0, 30.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 7.646275935022482, y: 5.902595140957345, z: 0.30824617447176417 }, h: 10.0, outlines: [(0, 30.0, 30.0), (2, 30.0, 15.0), (1, 10.0, 10.0)], n: 3, smooth: true }, None),
-        // Union: boolean produced an invalid body: edge 16 strays 1.74e-5 mm from face a.side(+y) (pcurve and 3D curve d
-        ("loftloft 0xa002 3680", Loft { at: Vec3 { x: 5.160896216275588, y: 7.9614929681031334, z: -1.1140963243913968 }, h: 15.0, outlines: [(0, 10.0, 5.0), (0, 20.0, 5.0), (2, 20.0, 25.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: 10.59571604671008, y: 10.289188483527228, z: 4.385366840183593 }, h: 15.0, outlines: [(2, 20.0, 30.0), (2, 20.0, 15.0), (0, 10.0, 15.0)], n: 3, smooth: false }, None),
         // Intersect: boolean produced an invalid body: edge 4 is used by 1 coedges (a closed solid needs 2); edge 8 is u
         ("loftloft 0xa002 3798", Loft { at: Vec3 { x: -9.060118950081973, y: -2.4146810510129653, z: 20.717872454201707 }, h: 15.0, outlines: [(0, 30.0, 10.0), (1, 5.0, 10.0), (2, 5.0, 5.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 11.117196743582712, y: -7.3942752852781215, z: 18.957451749126193 }, h: 5.0, outlines: [(0, 25.0, 10.0), (2, 25.0, 5.0), (2, 30.0, 5.0)], n: 3, smooth: false }, None),
         // Union: could not rebuild face b.side(-y): edge does not lie on its surface
