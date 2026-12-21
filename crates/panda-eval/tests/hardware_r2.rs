@@ -64,7 +64,7 @@ fn a_bolt_through_a_plain_hole_is_checked_against_its_stack() {
     assert!(note(&m, "hardware: 1x M4x30").contains("9.4 mm out past the far side of the 20.6 mm stack"), "{:?}", m.notes);
     // A hole the screw does not fit through: said to be unchecked, not left silent.
     let m = evaluate(&src.replace("d: 4.4", "d: 3.2"));
-    assert!(note(&m, "hardware: 1x M4x12").contains("length not checked (`fork.pin` is a plain d3.2 hole, narrower than an M4"), "{:?}", m.notes);
+    assert!(note(&m, "hardware: 1x M4x12").contains("length not checked (`fork.pin` is a plain d3.2 hole, narrower than an M4; cut it `hole(M4 tap)` if the screw threads into it"), "{:?}", m.notes);
 }
 
 #[test]

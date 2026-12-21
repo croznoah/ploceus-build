@@ -427,7 +427,9 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 Some(r) => format!("`{path}` is a plain d{} hole, {} an M{dd}", trim((2000.0 * r).round() / 1000.0), if 2.0 * r < d { "narrower than" } else { "much wider than" }),
                 None => format!("`{path}` is not a round hole"),
             };
-            text += &format!(": length not checked ({why}; cut it `hole(M{dd} clearance)`, or put `at` on the clearance hole the screw goes in through)");
+            // Narrower: a pilot the screw threads into, or a clearance hole cut too small.
+            let cut = if bore.is_some_and(|r| 2.0 * r < d) { format!("`hole(M{dd} tap)` if the screw threads into it, `hole(M{dd} clearance)` if it passes through") } else { format!("`hole(M{dd} clearance)`") };
+            text += &format!(": length not checked ({why}; cut it {cut}, or put `at` on the clearance hole the screw goes in through)");
         }
         if let Some((d, len)) = screw_size(words)
             && (registered || fits(d))
