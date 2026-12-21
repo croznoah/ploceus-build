@@ -65,22 +65,25 @@ impl Keep {
     }
 }
 
-/// The messages the digest gives `code`, numbers left out (`error[E0520] a.b: too big (3 mm)`
-/// -> `too big (# mm)`).
+/// The messages the digest gives `code` with their fix lines, numbers left out
+/// (`error[E0520] a.b: too big (3 mm)` / `= fix: use 1 mm` -> `too big (# mm) | use # mm`):
+/// the same refusal at the same place, not another one with the same code.
 pub fn messages(digest: &str, code: &str) -> Vec<String> {
     let tag = format!("[{code}]");
-    digest
-        .lines()
-        .filter_map(|l| {
-            let rest = l.trim_start().split_once(&tag)?.1;
-            // After the feature path (`a.b:`), when there is one.
-            let msg = match rest.trim_start().split_once(": ") {
-                Some((path, m)) if !path.contains(' ') => m,
-                _ => rest,
-            };
-            Some(without_numbers(msg.trim()))
-        })
-        .collect()
+    let lines: Vec<&str> = digest.lines().collect();
+    let mut out = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        let Some((_, rest)) = l.trim_start().split_once(&tag) else { continue };
+        // After the feature path (`a.b:`), when there is one.
+        let msg = match rest.trim_start().split_once(": ") {
+            Some((path, m)) if !path.contains(' ') => m,
+            _ => rest,
+        };
+        // Its fix: the `= fix:` line under it, before the next problem.
+        let fix = lines[i + 1..].iter().take_while(|n| !n.contains("error[") && !n.contains("warning[") && !n.contains("note[")).find_map(|n| n.trim_start().strip_prefix("= fix:")).unwrap_or("");
+        out.push(without_numbers(&format!("{} | {}", msg.trim(), fix.trim())));
+    }
+    out
 }
 
 fn without_numbers(s: &str) -> String {
@@ -349,10 +352,19 @@ impl<'a> Reducer<'a> {
         }
     }
 
-    /// Each number simpler: whole, one significant figure, then half.
+    /// Each number simpler: whole, one significant figure, then half. Sums of plain numbers
+    /// (`3 - 1 * 1`, what inlining leaves) are worked out first.
     fn numbers(&mut self) {
         let mut i = 0;
         while i < self.lines.len() && !self.out_of_time() {
+            if let Some(folded) = fold_arithmetic(&self.lines[i]) {
+                let mut c = self.lines.clone();
+                c[i] = folded;
+                if self.first(std::slice::from_ref(&c)).is_some() {
+                    self.lines = c;
+                    continue;
+                }
+            }
             let mut changed = false;
             for (a, b) in number_spans(&self.lines[i]) {
                 let line = &self.lines[i];
@@ -376,6 +388,11 @@ impl<'a> Reducer<'a> {
             }
         }
     }
+}
+
+/// The files a design includes (`include "parts/a.panda" ...`), as written.
+fn include_paths(text: &str) -> Vec<String> {
+    text.lines().filter_map(|l| l.trim_start().strip_prefix("include ")).filter_map(|r| r.trim_start().strip_prefix('"')).filter_map(|r| r.split_once('"')).map(|(p, _)| p.to_string()).collect()
 }
 
 /// The line without its `// comment`, outside strings.
@@ -591,6 +608,119 @@ fn number_spans(line: &str) -> Vec<(usize, usize)> {
     out
 }
 
+/// The line with each run of plain-number arithmetic (`3 - 1 * 1`, `(2 + 2)`) worked out;
+/// `None` when there is none.
+fn fold_arithmetic(line: &str) -> Option<String> {
+    let re = regex::Regex::new(r"(?:\(\s*)?\d+(?:\.\d+)?(?:\s*[-+*/]\s*(?:\(\s*)?\d+(?:\.\d+)?(?:\s*\))?)+(?:\s*\))?").ok()?;
+    let mut out = String::new();
+    let mut last = 0;
+    let mut any = false;
+    for m in re.find_iter(line) {
+        // A bracket it opens or closes without the other is the line's, not its own.
+        let (mut a, mut z) = (m.start(), m.end());
+        let opens = line[a..z].matches('(').count() as i64 - line[a..z].matches(')').count() as i64;
+        if opens > 0 && line[a..].starts_with('(') {
+            a += 1 + line[a + 1..z].len() - line[a + 1..z].trim_start().len();
+        } else if opens < 0 && line[..z].ends_with(')') {
+            z = a + line[a..z - 1].trim_end().len();
+        }
+        if a >= z {
+            continue;
+        }
+        // Not part of a name or a range (`a1 + 2`, `1..5`), and its brackets balanced.
+        let before = line[..a].chars().next_back();
+        let after = line[z..].chars().next();
+        if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.') || after.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.') {
+            continue;
+        }
+        let text = &line[a..z];
+        if text.matches('(').count() != text.matches(')').count() {
+            continue;
+        }
+        // Precedence with what is around it: `w / 2 * 3` and `1 + 2 * w` are not `w / 6` and
+        // `3 * w`; after a minus only a product folds (`w - 1 + 2` is not `w - 3`).
+        let op_before = line[..a].trim_end().chars().next_back();
+        let op_after = line[z..].trim_start().chars().next();
+        let sum = text.trim_start_matches(['(', ' ']).contains(['+', '-']);
+        if matches!(op_before, Some('*' | '/')) || matches!(op_after, Some('*' | '/')) || (op_before == Some('-') && sum) {
+            continue;
+        }
+        let Some(v) = eval_arith(text) else { continue };
+        if !v.is_finite() || v < 0.0 {
+            continue;
+        }
+        out.push_str(&line[last..a]);
+        out.push_str(&fmt_num((v * 1e6).round() / 1e6));
+        last = z;
+        any = true;
+    }
+    out.push_str(&line[last..]);
+    any.then_some(out)
+}
+
+/// `+ - * /` and brackets over numbers.
+fn eval_arith(s: &str) -> Option<f64> {
+    fn expr(t: &[u8], i: &mut usize) -> Option<f64> {
+        let mut v = term(t, i)?;
+        loop {
+            skip(t, i);
+            match t.get(*i) {
+                Some(b'+') => {
+                    *i += 1;
+                    v += term(t, i)?;
+                }
+                Some(b'-') => {
+                    *i += 1;
+                    v -= term(t, i)?;
+                }
+                _ => return Some(v),
+            }
+        }
+    }
+    fn term(t: &[u8], i: &mut usize) -> Option<f64> {
+        let mut v = atom(t, i)?;
+        loop {
+            skip(t, i);
+            match t.get(*i) {
+                Some(b'*') => {
+                    *i += 1;
+                    v *= atom(t, i)?;
+                }
+                Some(b'/') => {
+                    *i += 1;
+                    v /= atom(t, i)?;
+                }
+                _ => return Some(v),
+            }
+        }
+    }
+    fn atom(t: &[u8], i: &mut usize) -> Option<f64> {
+        skip(t, i);
+        if t.get(*i) == Some(&b'(') {
+            *i += 1;
+            let v = expr(t, i)?;
+            skip(t, i);
+            (t.get(*i) == Some(&b')')).then(|| *i += 1)?;
+            return Some(v);
+        }
+        let a = *i;
+        while *i < t.len() && (t[*i].is_ascii_digit() || t[*i] == b'.') {
+            *i += 1;
+        }
+        std::str::from_utf8(&t[a..*i]).ok()?.parse().ok()
+    }
+    fn skip(t: &[u8], i: &mut usize) {
+        while t.get(*i) == Some(&b' ') {
+            *i += 1;
+        }
+    }
+    let t = s.as_bytes();
+    let mut i = 0;
+    let v = expr(t, &mut i)?;
+    skip(t, &mut i);
+    (i == t.len()).then_some(v)
+}
+
 /// Simpler values to try for `x`, simplest first.
 fn simpler(x: f64) -> Vec<f64> {
     let mut v: Vec<f64> = Vec::new();
@@ -688,8 +818,44 @@ pub fn run(args: &[String]) -> ExitCode {
     let test = |text: &str| keep.holds(&try_build(&exe, &file, text, meshes, Duration::from_secs_f64(cap)));
     let mut r = Reducer::new(&src, &test, jobs, deadline);
     r.run();
-    let out = r.text();
-    let timed_out = r.out_of_time();
+    let mut out = r.text();
+    let mut tries = r.tries.load(Ordering::Relaxed);
+    let mut timed_out = r.out_of_time();
+    // Then each file it still includes, in place (a copy beside it, so its own `use` lines
+    // resolve), the design pointing at the copy.
+    let dir = file.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf();
+    let mut included: Vec<(String, String, String)> = Vec::new();
+    for inc in include_paths(&out) {
+        if timed_out {
+            break;
+        }
+        let Ok(inc_src) = std::fs::read_to_string(dir.join(&inc)) else { continue };
+        static K: AtomicUsize = AtomicUsize::new(0);
+        let main = out.clone();
+        let test_inc = |text: &str| {
+            let rel = Path::new(&inc).with_file_name(format!(".panda-reduce-{}-inc{}.tmp", std::process::id(), K.fetch_add(1, Ordering::Relaxed)));
+            let tmp = dir.join(&rel);
+            if std::fs::write(&tmp, text).is_err() {
+                return false;
+            }
+            let t = try_build(&exe, &file, &main.replace(&format!("\"{inc}\""), &format!("\"{}\"", rel.display())), meshes, Duration::from_secs_f64(cap));
+            let _ = std::fs::remove_file(&tmp);
+            keep.holds(&t)
+        };
+        let mut ri = Reducer::new(&inc_src, &test_inc, jobs, deadline);
+        ri.run();
+        tries += ri.tries.load(Ordering::Relaxed);
+        timed_out = ri.out_of_time();
+        let reduced = ri.text();
+        if reduced.trim() != inc_src.trim() {
+            // Written beside the original, and the design pointed at it.
+            let name = Path::new(&inc).with_extension("reduced.panda").display().to_string();
+            if std::fs::write(dir.join(&name), &reduced).is_ok() {
+                out = out.replace(&format!("\"{inc}\""), &format!("\"{name}\""));
+                included.push((inc.clone(), name, reduced));
+            }
+        }
+    }
     let last = try_build(&exe, &file, &out, meshes, Duration::from_secs_f64(cap.max(10.0)));
     let (l0, l1) = (src.lines().filter(|l| !l.trim().is_empty()).count(), out.lines().count());
     let mut o = String::new();
@@ -699,7 +865,7 @@ pub fn run(args: &[String]) -> ExitCode {
         src.len(),
         out.len(),
         100.0 * (1.0 - out.len() as f64 / src.len().max(1) as f64),
-        r.tries.load(Ordering::Relaxed) + 2,
+        tries + 2,
         t0.elapsed().as_secs_f64(),
         if timed_out { " (stopped at the --time limit: run it again on the output to go further)" } else { "" }
     );
@@ -707,8 +873,11 @@ pub fn run(args: &[String]) -> ExitCode {
     if !keep.holds(&last) {
         let _ = writeln!(o, "warning: the last build of the result did not show the problem (it is flaky: a wall-clock limit, or load)");
     }
-    if src.contains("\nuse ") || src.contains("include ") || src.starts_with("use ") {
-        let _ = writeln!(o, "note: only this file was reduced, not the files it uses");
+    for (inc, name, _) in &included {
+        let _ = writeln!(o, "reduced the included {inc} too: wrote {} (the design includes it now)", dir.join(name).display());
+    }
+    if out.contains("use \"") {
+        let _ = writeln!(o, "note: files brought in by `use` are not reduced");
     }
     if let Some(dest) = flag("-o").or_else(|| flag("--out")) {
         if let Err(e) = std::fs::write(&dest, &out) {
@@ -719,6 +888,10 @@ pub fn run(args: &[String]) -> ExitCode {
     }
     let _ = writeln!(o, "---- smallest design ----");
     o.push_str(&out);
+    for (_, name, text) in &included {
+        let _ = writeln!(o, "---- {name} ----");
+        o.push_str(text);
+    }
     print!("{o}");
     ExitCode::SUCCESS
 }
@@ -744,6 +917,7 @@ mod tests {
         assert_eq!(param_line("param r = w / 2"), Some(("r".into(), "w / 2".into())));
         assert_eq!(param_line("let pitch = mw/1 + 1"), Some(("pitch".into(), "mw/1 + 1".into())));
         assert_eq!(param_line("  let inner = 2"), None);
+        assert_eq!(include_paths("design d\ninclude \"parts/a.panda\" (n: 2) as b\nuse \"p.panda\""), vec!["parts/a.panda".to_string()]);
         assert_eq!(without_comment("a = \"x // y\" // note"), "a = \"x // y\"");
         assert_eq!(replace_name("b = box(w, d, h: w) at {w: w}", "w", "40"), "b = box(40, d, h: 40) at {w: 40}");
         assert_eq!(replace_name("x = a.w + w2 + \"w\"", "w", "1"), "x = a.w + w2 + \"w\"");
@@ -753,6 +927,12 @@ mod tests {
         assert_eq!(number_spans("x = M4 hole 2.5 at 10..20 E0520"), vec![(12, 15), (19, 21), (23, 25)]);
         assert_eq!(simpler(37.3), vec![37.0, 40.0, 19.0]);
         assert_eq!(simpler(1.0), Vec::<f64>::new());
+        assert_eq!(fold_arithmetic("b = box(3 - 1 * 1, 2 / 4, h: 2) at {x: -3 / 2}").as_deref(), Some("b = box(2, 0.5, h: 2) at {x: -1.5}"));
+        assert_eq!(fold_arithmetic("b = box(w - 1 * 2, a1 + 2, h: 2)").as_deref(), Some("b = box(w - 2, a1 + 2, h: 2)"));
+        assert_eq!(fold_arithmetic("p in 1..5"), None);
+        assert_eq!(fold_arithmetic("x = w - 1 + 2"), None);
+        assert_eq!(fold_arithmetic("x = w / 2 * 3 + 1 + 2 * w"), None);
+        assert_eq!(fold_arithmetic("x = w + (1 + 2)").as_deref(), Some("x = w + 3"));
     }
 
     #[test]
@@ -769,7 +949,7 @@ mod tests {
     fn keep_parses() {
         assert!(matches!(Keep::parse("E0520"), Ok(Keep::Code(_, None))));
         let d = "problems\nerror[E0904] stand.col_v: the fillet would leave a step (near (15.00, -11.75, 210.68)): not built\n   = fix: x";
-        assert_eq!(messages(d, "E0904"), vec!["the fillet would leave a step (near (#, #, #)): not built".to_string()]);
+        assert_eq!(messages(d, "E0904"), vec!["the fillet would leave a step (near (#, #, #)): not built | x".to_string()]);
         assert!(messages(d, "E0520").is_empty());
         assert!(matches!(Keep::parse("panic"), Ok(Keep::Panic(None))));
         assert!(matches!(Keep::parse("zero thickness.*edge"), Ok(Keep::Pattern(_))));
