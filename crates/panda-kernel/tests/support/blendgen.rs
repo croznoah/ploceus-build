@@ -358,7 +358,7 @@ pub fn make_blend_case(family: BlendFamily, seed: u64, index: u64) -> Option<Ble
             mk(base, Op::Blend { edges, kind, size }, what, None, None, class)
         }
         BlendFamily::Shell => {
-            let ratio = g.pick(&[0.05, 0.15, 0.3, 0.45, 0.49]);
+            let ratio = g.pick(&[0.1, 0.3, 0.6, 0.9, 0.98, 1.02]);
             let open_top = g.int(0, 3) != 0;
             let (w, d, h) = (g.int(2, 8) as f64 * 5.0, g.int(2, 8) as f64 * 5.0, g.int(2, 6) as f64 * 5.0);
             let (body, lim, class, exact): (Body, f64, &str, Box<dyn Fn(f64) -> Option<f64>>) = match g.int(0, 5) {
@@ -383,6 +383,8 @@ pub fn make_blend_case(family: BlendFamily, seed: u64, index: u64) -> Option<Ble
                     (b, sr, "spigot", Box::new(|_| None))
                 }
             };
+            // A closed shell has walls top and bottom too; an open one has a floor.
+            let lim = if class == "ball" { lim } else if open_top { lim.min(h) } else { lim.min(h / 2.0) };
             let t = ((ratio * lim) * 1000.0).round() / 1000.0;
             if t <= 0.05 {
                 return None;
@@ -391,7 +393,7 @@ pub fn make_blend_case(family: BlendFamily, seed: u64, index: u64) -> Option<Ble
             let open: Vec<FaceId> = if open_top && class != "ball" { cap_face(&body, true).into_iter().collect() } else { vec![] };
             let exact = if class == "ball" || open.len() == usize::from(open_top) { exact(t) } else { None };
             let what = format!("{class} {w} x {d} x {h}, shell {t} (limit {lim}, ratio {ratio}), {}", if open.is_empty() { "closed" } else { "open top" });
-            mk(body, Op::Shell { thickness: t, open }, what, Some(lim), exact, format!("{class} {}", bucket(ratio / 0.5)))
+            mk(body, Op::Shell { thickness: t, open }, what, Some(lim), exact, format!("{class} {}", bucket(ratio)))
         }
     }
 }
@@ -400,7 +402,12 @@ pub fn make_blend_case(family: BlendFamily, seed: u64, index: u64) -> Option<Ble
 pub fn run_op(base: &Body, op: &Op) -> Res {
     match op {
         Op::Blend { edges, kind, size } => res_of(|| blend(base, edges, *kind, *size, "r"), plain),
-        Op::Shell { thickness, open } => res_of(|| shell(base, *thickness, open, "walls"), plain),
+        // A shell whose walls fill the body is refused as "the result is empty": a refusal
+        // (without a fix line: the evaluator gives E0546 with one), not a wrong result.
+        Op::Shell { thickness, open } => match res_of(|| shell(base, *thickness, open, "walls"), plain) {
+            Res::Empty => Res::Refused("the result is empty".into()),
+            r => r,
+        },
     }
 }
 

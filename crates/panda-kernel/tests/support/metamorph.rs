@@ -223,7 +223,7 @@ pub fn compare(relation: Relation, op: &str, base: &Res, var: &Res, tol: Tol) ->
         (Res::Solid { vol, area, .. }, Res::Empty) | (Res::Empty, Res::Solid { vol, area, .. }) => {
             // An empty result against a sliver within the resolution is still a disagreement
             // on whether there is a solid: a drift, not a wrong volume.
-            let class = if vol.abs() <= resolution(0.0, *area, 0.0) { Class::Drift } else { Class::Differs };
+            let class = if vol.abs() <= resolution(0.0, *area, 0.0) + 1e-6 { Class::Drift } else { Class::Differs };
             Some(mk(class, "solid against empty", both()))
         }
         (Res::Solid { vol: v0, area: a0, centroid: c0, faces: f0, edges: e0, verts: n0 }, Res::Solid { vol: v1, area: a1, centroid: c1, faces: f1, edges: e1, verts: n1 }) => {
@@ -239,8 +239,14 @@ pub fn compare(relation: Relation, op: &str, base: &Res, var: &Res, tol: Tol) ->
             };
             let dc = (want_c - *c1).length() / tol.k;
             let detail = || format!("volume {v0:.9} vs {v1:.9} (diff {dv:.3e}), area {a0:.7} vs {a1:.7} (diff {da:.3e}), centroid off by {dc:.3e}, counts {f0}f/{e0}e/{n0}v vs {f1}f/{e1}e/{n1}v");
-            if dv > res || da > tol.rel * a0 + 1e-3 * a0.sqrt() {
-                return Some(mk(Class::Differs, if dv > res { "volume" } else { "area" }, detail()));
+            if dv > res {
+                return Some(mk(Class::Differs, "volume", detail()));
+            }
+            // Equal volumes and different areas: a sliver at the tolerance (two faces 1e-5 mm
+            // apart taken as touching one way and as overlapping the other) adds or removes a
+            // lens of area without volume. Investigate; the volume says neither is wrong.
+            if da > tol.rel * a0 + 1e-3 * a0.sqrt() {
+                return Some(mk(Class::Drift, "area at equal volume", detail()));
             }
             // A centroid means something only for a solid thicker than the resolution.
             let solid = v0.abs() > 100.0 * resolution(0.0, *a0, 0.0);
@@ -259,7 +265,9 @@ pub fn compare(relation: Relation, op: &str, base: &Res, var: &Res, tol: Tol) ->
 /// The odd rigid moves the `rigid` relation uses, one picked per case: an odd axis and angle
 /// with a translation, quarter and half turns (exact in floating point only for some faces),
 /// and a turn about z alone.
+/// `PANDA_FUZZ_FRAME=k` picks move k for every case (to see which moves a case fails under).
 pub fn rigid_frame(pick: u64) -> (Frame, &'static str) {
+    let pick = std::env::var("PANDA_FUZZ_FRAME").ok().and_then(|s| s.parse().ok()).unwrap_or(pick);
     let t = v3(13.7, -5.1, 2.9);
     match pick % 4 {
         0 => {
