@@ -8,6 +8,12 @@
 //!         [--threads N] [--timeout 30] [--out failures.txt] [--history corpus/history.tsv]
 //!         [--investigate corpus/fuzz_investigations.tsv]
 //!     cargo run --release -p panda-kernel --example fuzz_nightly -- --seed 0x1234 --case loft:17
+//!     cargo run --release -p panda-kernel --example fuzz_nightly -- --occ DIR [--ops N] [--seed S] [--families ...]
+//!
+//! `--occ DIR` runs no checks: for every boolean case it writes both operands as STEP
+//! (`DIR/<family>-<seed>-<index>-a.step`, `-b.step`) and Panda's union, intersection and
+//! difference (volume and area, `empty`, `refused: ...` or `failed: ...`) to `DIR/cases.tsv`,
+//! for `tools/occ_diff.py` to compare with OpenCascade.
 //!
 //! A boolean case runs union, intersect and subtract on one pair of shapes (3 operations); a
 //! blend or shell case (`tests/support/blendgen.rs`) one blend or shell, counted as 3
@@ -168,6 +174,11 @@ fn main() {
         }
         let failed = matches!(r.outcome, Outcome::Failed(_)) || r.findings.iter().any(|x| x.class.is_failure());
         std::process::exit(if failed { 1 } else { 0 });
+    }
+
+    if let Some(dir) = args.iter().position(|a| a == "--occ").and_then(|i| args.get(i + 1)) {
+        occ_export(dir, seed, per_family, &families);
+        return;
     }
 
     // Panics are reported per case, not printed as they happen.
@@ -427,4 +438,40 @@ fn main() {
     }
     // Hung threads may still be running: leave without waiting for them.
     std::process::exit(if failures.is_empty() && !refusals_rose { 0 } else { 1 });
+}
+
+/// `--occ DIR`: the operands as STEP and Panda's results, for the OpenCascade differential
+/// test (`tools/occ_diff.py`).
+fn occ_export(dir: &str, seed: u64, per_family: u64, families: &[Fam]) {
+    use metamorph::Res;
+    std::fs::create_dir_all(dir).unwrap_or_else(|e| panic!("cannot make {dir}: {e}"));
+    let pairs: Vec<Family> = families.iter().filter_map(|f| if let Fam::Pair(p) = f { Some(*p) } else { None }).collect();
+    let jobs: Vec<(Family, u64)> = (0..per_family).flat_map(|i| pairs.iter().map(move |&f| (f, i))).collect();
+    let rows = panda_kernel::par::map(&jobs, |&(family, index)| {
+        let c = std::panic::catch_unwind(|| make_case(family, seed, index)).ok().flatten()?;
+        let name = format!("{}-{seed:x}-{index}", family.name());
+        for (body, side) in [(&c.a, "a"), (&c.b, "b")] {
+            let text = panda_kernel::step::step_string(&name, &[panda_kernel::step::StepPart { name: side, body, colour: None }]);
+            std::fs::write(format!("{dir}/{name}-{side}.step"), text).ok()?;
+        }
+        let cell = |r: Res| match r {
+            Res::Solid { vol, area, .. } => format!("{vol:.9} {area:.9}"),
+            Res::Empty => "empty".into(),
+            Res::Refused(m) => format!("refused: {}", m.replace(['\t', '\n'], " ")),
+            Res::Failed(m) => format!("failed: {}", m.replace(['\t', '\n'], " ")),
+        };
+        let ops = [panda_kernel::BoolOp::Union, panda_kernel::BoolOp::Intersect, panda_kernel::BoolOp::Subtract];
+        let cells: Vec<String> = ops.iter().map(|&op| cell(std::panic::catch_unwind(|| metamorph::bool_res(&c.a, &c.b, op)).unwrap_or(Res::Failed("panicked".into())))).collect();
+        let (va, vb) = (panda_kernel::mass_props(&c.a).volume, panda_kernel::mass_props(&c.b).volume);
+        Some(format!("{} {seed:#x} {index}\t{name}\t{va:.9}\t{vb:.9}\t{}\t{}", family.name(), cells.join("\t"), c.what.replace(['\t', '\n'], " ")))
+    });
+    let mut text = String::from("case\tfiles\tvol_a\tvol_b\tunion\tintersect\tsubtract\twhat\n");
+    let mut n = 0;
+    for r in rows.into_iter().flatten() {
+        text.push_str(&r);
+        text.push('\n');
+        n += 1;
+    }
+    std::fs::write(format!("{dir}/cases.tsv"), text).unwrap_or_else(|e| panic!("cannot write {dir}/cases.tsv: {e}"));
+    println!("wrote {n} cases to {dir}/cases.tsv: compare with `tools/occ_diff.py {dir}`");
 }
