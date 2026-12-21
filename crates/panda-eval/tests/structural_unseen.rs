@@ -7,8 +7,8 @@
 use panda_eval::{Model, evaluate};
 use panda_eval_testmods::timing;
 
-fn one() -> std::sync::MutexGuard<'static, ()> {
-    let g = panda_eval::sim::fea::test_turn();
+fn one() -> panda_eval::sim::fea::TestTurn {
+    let g = panda_eval::sim::fea::test_turn(timing::starved());
     panda_eval::sim::fea::set_cache_dir(None);
     g
 }

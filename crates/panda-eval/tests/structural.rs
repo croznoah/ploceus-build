@@ -33,8 +33,8 @@ fn near(got: f64, want: f64, rel: f64, what: &str) {
 }
 
 /// No disk cache (the tests run one at a time: the cache directory is the process's).
-fn no_cache() -> std::sync::MutexGuard<'static, ()> {
-    let g = panda_eval::sim::fea::test_turn();
+fn no_cache() -> panda_eval::sim::fea::TestTurn {
+    let g = panda_eval::sim::fea::test_turn(timing::starved());
     panda_eval::sim::fea::set_cache_dir(None);
     g
 }
@@ -110,7 +110,7 @@ fn the_column_matches_euler() {
 
 #[test]
 fn near_the_limit_fea_answers_and_agrees_and_is_cached() {
-    let _one = panda_eval::sim::fea::test_turn();
+    let _one = panda_eval::sim::fea::test_turn(timing::starved());
     let dir = std::env::temp_dir().join(format!("panda-sim-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     panda_eval::sim::fea::set_cache_dir(Some(dir.clone()));

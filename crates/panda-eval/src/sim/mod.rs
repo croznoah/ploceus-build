@@ -35,7 +35,7 @@ use panda_geom::{Vec3, v3};
 use panda_lang::ast::{Arg, BinOp, Expr, ExprKind, File, Item};
 use panda_lang::diag::{Diag, Span};
 use panda_lang::units::{Dim, show, trim};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -52,6 +52,19 @@ const FINE_BUDGET: Duration = Duration::from_secs(20);
 const NEAR: f64 = 0.3;
 
 static FINE: AtomicBool = AtomicBool::new(false);
+/// The simulation budgets above, multiplied by this (1.0, its bits here, in every build).
+static BUDGET_SCALE: AtomicU64 = AtomicU64::new(0x3ff0_0000_0000_0000);
+
+/// For tests on a busy machine: multiply the simulation budgets by `scale` (at least 1), the
+/// share of a core the test's thread is missing, so a budgeted solve does the work it does on
+/// a quiet machine (the integration tests share one process with every other test).
+pub fn set_test_budget_scale(scale: f64) {
+    BUDGET_SCALE.store(scale.max(1.0).to_bits(), Ordering::Relaxed);
+}
+
+fn scaled(d: Duration) -> Duration {
+    d.mul_f64(f64::from_bits(BUDGET_SCALE.load(Ordering::Relaxed)))
+}
 static REDUCED_ONLY: AtomicBool = AtomicBool::new(false);
 
 /// Answer every structural check in this process from the reduced models and the FEA cache
@@ -205,7 +218,7 @@ pub(crate) struct Sim {
 
 impl Sim {
     fn new(file: &File, ev: &Ev, cases: &[LoadCase]) -> Sim {
-        let mut s = Sim { mats: HashMap::new(), meshes: HashMap::new(), reduced: HashMap::new(), fea: HashMap::new(), fea_left: BUDGET, fea_used_by: Vec::new(), case_extra: HashMap::new(), variant: ev.sim_variant, hardware: file.items.iter().filter(|i| matches!(i, Item::Hardware { .. })).cloned().collect(), probes: HashMap::new(), pending: 1, diags: Vec::new() };
+        let mut s = Sim { mats: HashMap::new(), meshes: HashMap::new(), reduced: HashMap::new(), fea: HashMap::new(), fea_left: scaled(BUDGET), fea_used_by: Vec::new(), case_extra: HashMap::new(), variant: ev.sim_variant, hardware: file.items.iter().filter(|i| matches!(i, Item::Hardware { .. })).cloned().collect(), probes: HashMap::new(), pending: 1, diags: Vec::new() };
         // `cycles:` and `for:` on load lines, by the case each line is in.
         let mut lines: Vec<(Span, &panda_lang::ast::LoadLine)> = Vec::new();
         for it in &file.items {
@@ -300,7 +313,7 @@ impl Sim {
             return r.clone();
         }
         // A fair share of what is left, but never so little a run cannot finish its first mesh.
-        let budget = if fine { FINE_BUDGET } else { (self.fea_left / self.pending.max(1) as u32).max(self.fea_left.min(MIN_SHARE)) };
+        let budget = if fine { scaled(FINE_BUDGET) } else { (self.fea_left / self.pending.max(1) as u32).max(self.fea_left.min(scaled(MIN_SHARE))) };
         let r = if budget < Duration::from_millis(150) && !self.variant && !reduced_only() {
             Err(format!("the build's {} s simulation budget was used by FEA of {}; ask for it with `fine: true` on the check, or build with `--sim fine`", trim(BUDGET.as_secs_f64()), self.fea_used_by.join(", ")))
         } else {
