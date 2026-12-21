@@ -71,11 +71,35 @@ fn sharp_inside_corner_is_flagged_as_singular() {
     assert!(away.value < r.max_von_mises.value);
 }
 
+/// The answer is a function of the problem only: a budget too short for the run refuses it
+/// (`OutOfTime`), never answers with a coarser or partly solved mesh (under machine load that
+/// once moved a safety factor from 654 to 9.6). Budgets from far too short to ample, each
+/// either the same figures, bit for bit, or a refusal.
 #[test]
-fn tiny_budget_returns_partial_result_with_note() {
-    let p = bracket(FeaOptions { budget: Duration::from_millis(1), ..Default::default() });
-    let r = solve(&p).unwrap();
-    assert!(r.budget_exhausted);
-    let text = r.summary().join("\n");
-    assert!(text.contains("budget"), "{text}");
+fn a_short_budget_refuses_or_gives_the_same_answer() {
+    let opts = |budget| FeaOptions { budget, max_refinements: 4, initial_tets: 3000, ..Default::default() };
+    let full = solve(&bracket(opts(Duration::from_secs(600)))).unwrap();
+    assert!(full.stats.refinements >= 1, "{:?}", full.stats);
+    let mut refused = 0;
+    for ms in [1, 20, 80, 200, 500, 1000, 4000] {
+        let r = solve(&bracket(opts(Duration::from_millis(ms))));
+        eprintln!("{ms} ms: {}", r.as_ref().map(|r| format!("{} MPa, {} tets", r.max_von_mises.value, r.stats.tets)).unwrap_or_else(|e| e.to_string()));
+        match r {
+            Ok(r) => {
+                assert_eq!(r.max_von_mises.value.to_bits(), full.max_von_mises.value.to_bits(), "{ms} ms: {:?} vs {:?}", r.max_von_mises, full.max_von_mises);
+                assert_eq!(r.max_displacement.value.to_bits(), full.max_displacement.value.to_bits(), "{ms} ms");
+                assert_eq!((r.stats.tets, r.stats.refinements), (full.stats.tets, full.stats.refinements), "{ms} ms");
+                assert_eq!(r.notes, full.notes, "{ms} ms");
+            }
+            Err(e) => {
+                assert!(matches!(e, FeaError::OutOfTime { .. } | FeaError::Mesh(panda_sim::tetmesh::MeshError::Budget { .. })), "{ms} ms: {e:?}");
+                if let FeaError::OutOfTime { .. } = e {
+                    assert!(e.to_string().contains("did not finish within its budget"), "{e}");
+                }
+                refused += 1;
+            }
+        }
+    }
+    // the 1 ms budget cannot be met (the solver checks its clock after 8 iterations)
+    assert!(refused >= 1);
 }

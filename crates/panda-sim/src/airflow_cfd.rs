@@ -163,8 +163,9 @@ fn balance(op: &[Opening], q: &[f64], rho_in: f64, rho_room: f64) -> (f64, Vec<f
     (p0, flows_at(op, p0, q, rho_in, rho_room))
 }
 
-/// Solve the potential for the given opening flows (m³/h): returns per-cell velocity (m/s).
-fn field(g: &AirGrid, idx: &[Option<usize>], cells: &[usize], op: &[Opening], q: &[f64], phi: &mut Vec<f64>, deadline: Instant) -> Vec<[f64; 3]> {
+/// Solve the potential for the given opening flows (m³/h): returns per-cell velocity (m/s), or
+/// `None` when `deadline` passed first.
+fn field(g: &AirGrid, idx: &[Option<usize>], cells: &[usize], op: &[Opening], q: &[f64], phi: &mut Vec<f64>, deadline: Instant) -> Option<Vec<[f64; 3]>> {
     let n = cells.len();
     // Source per cell: each opening's flow spread over its cells (mm³/s).
     let mut b = vec![0.0; n];
@@ -206,8 +207,11 @@ fn field(g: &AirGrid, idx: &[Option<usize>], cells: &[usize], op: &[Opening], q:
     let mut rz: f64 = r.iter().zip(&z).map(|(a, b)| a * b).sum();
     let bn = b.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-30);
     for it in 0..4000 {
-        if r.iter().map(|x| x * x).sum::<f64>().sqrt() < 1e-8 * bn || (it % 50 == 0 && Instant::now() > deadline) {
+        if r.iter().map(|x| x * x).sum::<f64>().sqrt() < 1e-8 * bn {
             break;
+        }
+        if it % 50 == 0 && Instant::now() > deadline {
+            return None;
         }
         apply(&p, &mut ap);
         let pap: f64 = p.iter().zip(&ap).map(|(a, b)| a * b).sum();
@@ -232,7 +236,7 @@ fn field(g: &AirGrid, idx: &[Option<usize>], cells: &[usize], op: &[Opening], q:
     // Velocity: the mean of the face fluxes each way (mm/s), walls carry none. u = −∇φ is
     // the flow from high to low potential; the openings' sources sit inside their cells.
     let stride = [1usize, g.n[0], g.n[0] * g.n[1]];
-    (0..n)
+    let vel = (0..n)
         .map(|i| {
             let c = cells[i];
             let mut u = [0.0; 3];
@@ -245,10 +249,17 @@ fn field(g: &AirGrid, idx: &[Option<usize>], cells: &[usize], op: &[Opening], q:
             }
             u
         })
-        .collect()
+        .collect();
+    Some(vel)
 }
 
-/// Run the coarse CFD.
+/// What a run that did not finish within its budget says (no flows: they would depend on how
+/// busy the machine was, not only on the enclosure).
+pub const OUT_OF_TIME: &str = "did not finish within its budget; a run that cannot finish gives no flows rather than different ones, so build again when the machine is less busy";
+
+/// Run the coarse CFD. The answer depends on the grid and openings only: its iterations stop
+/// at fixed tolerances and counts; the budget only decides whether it answers (past it:
+/// `Err`, [`OUT_OF_TIME`]).
 pub fn solve(g: &AirGrid, op: &[Opening], set: &CfdSettings) -> Result<CfdResult, String> {
     let t0 = Instant::now();
     let deadline = t0 + set.budget;
@@ -303,7 +314,7 @@ pub fn solve(g: &AirGrid, op: &[Opening], set: &CfdSettings) -> Result<CfdResult
     let mut converged = false;
     for _ in 0..30 {
         iterations += 1;
-        vel = field(g, &idx, &cells, op, &q, &mut phi, deadline);
+        vel = field(g, &idx, &cells, op, &q, &mut phi, deadline).ok_or_else(|| format!("{OUT_OF_TIME} ({} ms)", set.budget.as_millis()))?;
         for (k, l) in layer.iter().enumerate() {
             let m = if l.is_empty() { 0.0 } else { l.iter().map(|&i| vel[i].iter().map(|x| x * x).sum::<f64>()).sum::<f64>() / l.len() as f64 };
             qa[k] = 0.5 * rho_in * m;
@@ -319,7 +330,7 @@ pub fn solve(g: &AirGrid, op: &[Opening], set: &CfdSettings) -> Result<CfdResult
             break;
         }
         if Instant::now() > deadline {
-            break;
+            return Err(format!("{OUT_OF_TIME} ({} ms)", set.budget.as_millis()));
         }
     }
     let mut speed = vec![0.0; g.air.len()];
@@ -367,7 +378,8 @@ pub fn solve(g: &AirGrid, op: &[Opening], set: &CfdSettings) -> Result<CfdResult
         dead_zone: best.map(|(n, c)| (n as f64 * g.cell.powi(3) / 1000.0, c)),
         iterations,
         converged,
-        budget_hit: Instant::now() > deadline,
+        // (kept for callers: a run past its budget is refused above, never returned)
+        budget_hit: false,
         elapsed: t0.elapsed(),
     })
 }

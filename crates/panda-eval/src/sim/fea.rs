@@ -3,8 +3,10 @@
 //! Results are kept by a hash of everything the solve reads (the mesh, the loads, the material,
 //! the options and the points asked about): in this process, and on disk (`~/.cache/panda/sim`,
 //! or `PANDA_SIM_CACHE`; `off` turns it off), so an unchanged part under unchanged loads is
-//! never solved twice. A solve that runs out of budget keeps its last complete result and says
-//! so; one that cannot run says why.
+//! never solved twice. The answer depends on the part, the loads and the effort asked for,
+//! never on how busy the machine is: the refinement's schedule is set by element counts (the
+//! nominal budgets below, as counts) and error estimates; the wall-clock budget only decides
+//! whether a run answers or says it did not finish within it. One that cannot run says why.
 
 use super::{Answer, Probe, SimMat, g};
 use crate::loads::{LoadCase, LoadKind};
@@ -137,8 +139,17 @@ pub(crate) struct Effort {
 
 /// Tetrahedra per second of budget a fine run's first mesh may have (meshing, assembly, the
 /// multigrid setup and the solve of about this many quadratic elements fit the budget, with
-/// time left to refine).
+/// time left to refine). Taken of the nominal fine budget, never the time left or a test's
+/// scaled budget, so the first mesh is the same on any machine.
 const FINE_TETS_PER_S: f64 = 5_000.0;
+
+/// The refinement's allowance of work, in tetrahedra over all a run's meshes
+/// (`FeaOptions::work_tets`): what meshes and solves in the nominal budget on a quiet machine.
+/// The build's runs share its 2 s; a fine run has its 20 s.
+fn work_tets(fine: bool) -> usize {
+    let nominal = if fine { super::FINE_BUDGET } else { Duration::from_secs(2) };
+    (nominal.as_secs_f64() * panda_sim::fea::TETS_PER_S) as usize
+}
 
 /// Why a run gave no result: a message for the digest, or (fine FEA) a first mesh past what
 /// solves in the budget with this surface, so a coarser surface may be tried.
@@ -356,7 +367,9 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     let mut h = Hash::new();
     // 2: peaks under point loads and within one element of sharp edges are filtered anew.
     // 3: a point load keeps the patch of its first mesh as the mesh refines.
-    h.bytes(b"panda fea 3");
+    // 4: the schedule no longer depends on the clock (results kept by 3 may have been cut
+    //    short by a busy machine).
+    h.bytes(b"panda fea 4");
     for p in &mesh.positions {
         h.v(*p);
     }
@@ -443,10 +456,11 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         // A part so thin for its size that its first mesh is past this cannot be solved inside
         // the build's budget (meshing alone would overrun it): refused, with `fine: true`.
         max_tets: if eff.fine { FeaOptions::default().max_tets } else { BUILD_MAX_TETS },
-        first_max_tets: eff.fine.then(|| (cap_frac * eff.budget.as_secs_f64() * FINE_TETS_PER_S).max(BUILD_MAX_TETS as f64) as usize),
+        work_tets: work_tets(eff.fine),
+        first_max_tets: eff.fine.then(|| (cap_frac * super::FINE_BUDGET.as_secs_f64() * FINE_TETS_PER_S).max(BUILD_MAX_TETS as f64) as usize),
         ..FeaOptions::default()
     };
-    h.bytes(format!("{} {} {} {}", options.initial_tets, options.max_refinements, eff.fine, eff.buckling).as_bytes());
+    h.bytes(format!("{} {} {} {} {}", options.initial_tets, options.max_refinements, eff.fine, eff.buckling, options.work_tets).as_bytes());
     if fine_facets != eff.fine {
         h.bytes(b"coarse facets");
     }
@@ -492,11 +506,14 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
                 let h0 = panda_sim::fea::auto_size(panda_sim::tetmesh::enclosed_volume(&problem.vertices, &problem.triangles).abs(), problem.options.initial_tets);
                 return Failed::TooBig(*estimated, *cap, fine_faces(pm, body, &mesh, h0));
             }
+            FeaError::OutOfTime { .. } => {
+                return Failed::Msg(format!("FEA of `{}` {e}", pm.name));
+            }
             // Out of time on the surface: name the face the mesher was stuck on.
             FeaError::Mesh(MeshError::Budget { at, .. }) => {
                 let face = at.and_then(|p| face_at(pm, body, &mesh, p));
                 return Failed::Msg(format!(
-                    "FEA could not mesh `{}` inside its {} s budget ({e}){}; check it without `fine: true` first, or round that edge with a larger radius",
+                    "FEA of `{}` did not finish within its budget ({} s: {e}){}; check it without `fine: true` first, or round that edge with a larger radius",
                     pm.name,
                     g(eff.budget.as_secs_f64()),
                     face.map(|f| format!(": the mesher was still fitting the facets of `{f}`")).unwrap_or_default()
@@ -511,14 +528,12 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             format!("FEA could not run: {e}")
         })
     })?;
-    // The budget (and its grace) ran out early in the first mesh's solve (a later mesh cut
-    // short answers with the one before it): a solve stopped near its end (residual 1e-2) is
-    // close, one stopped after a few iterations (residual 2 was seen) is not an approximation
-    // of anything.
+    // The first mesh's solve stopped at its iteration limit (a run out of time is refused by
+    // the solver): stopped near its end (residual 1e-2) is close, far from it is not an
+    // approximation of anything.
     if r.stats.cg_residual > panda_sim::fea::USABLE_RESIDUAL {
         return Err(Failed::Msg(format!(
-            "FEA ran out of its {} s budget before its solver converged on the first mesh ({} tetrahedra, residual {:.1e}), so it has no reliable answer{}",
-            g(eff.budget.as_secs_f64()),
+            "FEA's solver did not converge on the first mesh ({} tetrahedra, residual {:.1e}), so it has no reliable answer{}",
             crate::digest::thousands(r.stats.tets as f64),
             r.stats.cg_residual,
             if eff.fine { "" } else { "; ask for it with `fine: true` on the check" }
@@ -583,7 +598,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
                 out.buckling = b.factors.first().copied().or(Some(f64::INFINITY));
                 out.notes.extend(b.notes);
             }
-            Ok(b) => out.notes.push(format!("FEA buckling did not converge within its {} s (Lanczos stopped after {} steps), so it gives no factor; ask for it with `fine: true` on the check", g(left.as_secs_f64()), b.lanczos_steps)),
+            Ok(b) => out.notes.push(format!("FEA buckling did not converge (Lanczos stopped after {} steps), so it gives no factor; ask for it with `fine: true` on the check", b.lanczos_steps)),
             Err(e) => out.notes.push(format!("buckling could not run: {e}")),
         }
     }
@@ -721,7 +736,7 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
         notes.push(format!("at a sharp inside edge near {} the linear stress has no finite value (FEA shows {} MPa and rising as the mesh refines): round that edge; the figures here are away from it", super::fmt_pt(p), g(x)));
     }
     if o.budget_hit {
-        notes.push("FEA used its whole budget: these are from its last complete mesh, coarser than asked".into());
+        notes.push("FEA stopped refining at its allowance of elements before the peak settled: these are from its last mesh, coarser than asked".into());
     }
     Answer {
         tier: format!(

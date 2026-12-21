@@ -81,3 +81,32 @@ fn air_far_from_a_short_circuit_is_dead() {
     let r2 = solve(&g, &through, &cfd()).unwrap();
     assert!(r2.dead_share < 0.5 * r.dead_share, "{} vs {}", r2.dead_share, r.dead_share);
 }
+
+/// The flows are a function of the grid and openings only: a budget too short refuses the run,
+/// never returns flows from fewer passes (which moved with machine load).
+#[test]
+fn a_short_budget_refuses_or_gives_the_same_flows() {
+    let g = grid();
+    let op = vec![
+        Opening { name: "fan".into(), kind: OpeningKind::Fan { curve: fan(), blows_in: true }, cells: patch(&g, 0, false, (10.0, 50.0), (5.0, 35.0)), z_mm: 20.0 },
+        Opening { name: "top".into(), kind: OpeningKind::Vent { area_mm2: 100.0, cd: 0.61 }, cells: patch(&g, 2, true, (70.0, 90.0), (20.0, 40.0)), z_mm: 40.0 },
+    ];
+    let set = |ms| CfdSettings { budget: std::time::Duration::from_millis(ms), ..CfdSettings::default() };
+    let full = solve(&g, &op, &set(600_000)).unwrap();
+    let mut refused = 0;
+    for ms in [0, 1, 5, 20, 100, 400] {
+        match solve(&g, &op, &set(ms)) {
+            Ok(r) => {
+                for ((_, a), (_, b)) in r.flows.iter().zip(&full.flows) {
+                    assert_eq!(a.to_bits(), b.to_bits(), "{ms} ms: {:?} vs {:?}", r.flows, full.flows);
+                }
+                assert_eq!(r.iterations, full.iterations, "{ms} ms");
+            }
+            Err(e) => {
+                assert!(e.contains("did not finish within its budget"), "{ms} ms: {e}");
+                refused += 1;
+            }
+        }
+    }
+    assert!(refused >= 1, "a 0 ms budget must refuse");
+}

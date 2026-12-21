@@ -176,7 +176,7 @@ impl HeatRun {
             "tier: steady conduction on {} cells of {} mm (cached by geometry and heat){}{}",
             self.r.cells,
             trim((self.r.cell * 100.0).round() / 100.0),
-            if self.r.converged { String::new() } else { ", STOPPED at its budget: may read low".into() },
+            if self.r.converged { String::new() } else { ", did not converge: may read low".into() },
             if self.assumed.is_empty() { String::new() } else { format!("; assumes {}", self.assumed.join(", ")) }
         )
     }

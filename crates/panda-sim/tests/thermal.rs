@@ -238,3 +238,34 @@ fn fan_flow_from_the_airflow_network_cools_the_enclosed_air() {
     assert!(air_rise(&cooled) < 0.5 * air_rise(&sealed), "{} vs {}", air_rise(&cooled), air_rise(&sealed));
     assert!(near(cooled.watts_out, 1.0, 0.01));
 }
+
+/// The temperatures are a function of the setup only: a budget too short refuses the solve
+/// (`OutOfTime`), never returns a solve stopped early (which read low by how busy the machine
+/// was). Budgets from far too short to ample: the same temperatures, bit for bit, or a refusal.
+#[test]
+fn a_short_budget_refuses_or_gives_the_same_temperatures() {
+    let cell = 0.5;
+    let (nx, ny, nz) = (200, 160, 80);
+    let w = 4;
+    let shell = SolidMesh::from_voxels(Vec3::ZERO, cell, [nx, ny, nz], |i, j, k| i < w || j < w || k < w || i >= nx - w || j >= ny - w || k >= nz - w);
+    let board = SolidMesh::cuboid(v3(15.0, 15.0, 8.0), v3(85.0, 65.0, 9.6));
+    let mut s = ThermalSetup::new(vec![ThermalPart::new("case", shell, 0.2), ThermalPart::new("board", board, 20.0)], 25.0);
+    s.sources.push(HeatSource { name: "chip".into(), part: 1, watts: 2.0, region: Region::Box { lo: v3(45.0, 35.0, 8.0), hi: v3(55.0, 45.0, 9.6) } });
+    let opts = |budget| ThermalOptions { budget, ..ThermalOptions::default() };
+    let full = solve(&s, &opts(Duration::from_secs(600))).unwrap();
+    let mut refused = 0;
+    for ms in [0, 1, 5, 20, 100, 400] {
+        match solve(&s, &opts(Duration::from_millis(ms))) {
+            Ok(r) => {
+                assert_eq!(r.max_c.to_bits(), full.max_c.to_bits(), "{ms} ms: {} vs {}", r.max_c, full.max_c);
+                assert_eq!((r.iterations, r.cells), (full.iterations, full.cells), "{ms} ms");
+            }
+            Err(e) => {
+                assert!(matches!(e, ThermalError::OutOfTime { .. }), "{ms} ms: {e:?}");
+                assert!(e.to_string().contains("did not finish within its budget"), "{e}");
+                refused += 1;
+            }
+        }
+    }
+    assert!(refused >= 1, "a 0 ms budget must refuse");
+}

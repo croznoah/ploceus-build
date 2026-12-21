@@ -27,10 +27,16 @@
 //! matrix. Supports are nodal projections (fixed = all directions, slide = the face normal,
 //! or chosen directions), so CG solves the constrained system directly. Stresses are
 //! recovered by volume-weighted nodal averaging; the difference between the recovered and raw
-//! element stresses (Zienkiewicz-Zhu) estimates the error per element. While the budget
-//! allows, the size field is lowered where that error is high and the part is re-meshed and
-//! re-solved, until the peak stress settles. A run that hits its budget returns the last
-//! complete result with a note saying what was skipped. A peak that keeps rising under
+//! element stresses (Zienkiewicz-Zhu) estimates the error per element. The size field is
+//! lowered where that error is high and the part is re-meshed and re-solved, until the peak
+//! stress settles, `max_refinements` are done, or the next mesh would take the elements of all
+//! the meshes solved past `work_tets`.
+//!
+//! The answer is a function of the geometry, loads and options only, never of how busy the
+//! machine is: every refinement decision is made from element counts and error estimates.
+//! The wall-clock `budget` only decides whether there is an answer: a run that cannot finish
+//! its schedule in time is refused ([`FeaError::OutOfTime`]), never cut short to a different
+//! result (that once gave a safety factor of 9.6 or 33.5 for one design, by machine load). A peak that keeps rising under
 //! refinement is reported as a likely sharp inside corner (singular stress), not as a number
 //! to trust.
 //!
@@ -42,6 +48,11 @@
 use crate::sparse::{self, BlockCsr, CgOptions};
 use crate::tetmesh::{self, HashMap, MeshError, P3, SizeGrid, TetMesh, TetMeshOptions, add, cross, dist, dot3, norm, scale, sub, unit};
 use std::time::{Duration, Instant};
+
+/// Tetrahedra meshed and solved per second (all meshes of a run together), measured on an
+/// 8-core laptop with nothing else running, with room to spare: what [`FeaOptions::work_tets`]
+/// is sized by for a budget (the default, 2 s of it, matches the default budget).
+pub const TETS_PER_S: f64 = 8_000.0;
 
 /// Standard gravity, m/s^2.
 pub const G0: f64 = 9.80665;
@@ -321,12 +332,15 @@ impl Load {
 
 #[derive(Clone, Debug)]
 pub struct FeaOptions {
-    /// Wall-clock budget for meshing, solving and refinement together.
+    /// Wall-clock budget for meshing, solving and refinement together. It decides only whether
+    /// the run answers: past it by half again, at least 1 s (the first mesh may take 2 s), the run is
+    /// refused with [`FeaError::OutOfTime`]. It never changes the answer.
     pub budget: Duration,
     /// Element size in mm. None = chosen from the volume to give about `initial_tets`.
     pub size: Option<f64>,
     pub initial_tets: usize,
-    /// Re-mesh where the estimated error is high until the peak settles (or the budget ends).
+    /// Re-mesh where the estimated error is high until the peak settles (or `max_refinements`
+    /// or `work_tets` stops it).
     pub adaptive: bool,
     pub max_refinements: usize,
     /// Stop refining when the peak von Mises stress changes less than this (relative).
@@ -337,6 +351,11 @@ pub struct FeaOptions {
     pub solver_tolerance: f64,
     /// Refuse above this many tetrahedra.
     pub max_tets: usize,
+    /// The refinement's allowance of work, in tetrahedra: no refinement is started whose
+    /// estimated element count, added to those of every mesh solved so far, passes this. A
+    /// count, not a time, so the schedule is the same on a busy machine (see [`TETS_PER_S`]
+    /// for sizing it to a budget).
+    pub work_tets: usize,
     /// Refuse a first mesh above this many tetrahedra (what can be meshed and solved inside
     /// the budget), before spending any of it: the caller can then try a coarser surface.
     pub first_max_tets: Option<usize>,
@@ -377,6 +396,7 @@ impl Default for FeaOptions {
             threads: 0,
             solver_tolerance: 1e-8,
             max_tets: 400_000,
+            work_tets: (2.0 * TETS_PER_S) as usize,
             first_max_tets: None,
             surface: None,
         }
@@ -404,6 +424,9 @@ pub enum FeaError {
     EmptySet { name: String },
     /// The supports leave rigid motions free; each entry describes one ("slide along x").
     NotHeld { free: Vec<String> },
+    /// The run did not finish its schedule within its wall-clock budget (`stage`: what it was
+    /// doing). There is no answer rather than an answer that depends on machine load.
+    OutOfTime { stage: String, budget: Duration },
 }
 
 impl std::fmt::Display for FeaError {
@@ -415,6 +438,11 @@ impl std::fmt::Display for FeaError {
             FeaError::NoLoads => write!(f, "no loads: add a force, pressure, point load or gravity"),
             FeaError::EmptySet { name } => write!(f, "'{name}' names no faces of the part"),
             FeaError::NotHeld { free } => write!(f, "the supports leave the part free to move ({}); add a support that stops it", free.join(", ")),
+            FeaError::OutOfTime { stage, budget } => write!(
+                f,
+                "did not finish within its budget ({}, stopped {stage}); a run that cannot finish gives no figure rather than a different one, so build again when the machine is less busy",
+                if *budget < Duration::from_secs(1) { format!("{} ms", budget.as_millis()) } else { format!("{:.1} s", budget.as_secs_f64()) }
+            ),
         }
     }
 }
@@ -1519,7 +1547,7 @@ pub struct FeaResult {
     pub peak_change: Option<f64>,
     /// The solve converged and (if adaptive) the peak settled within tolerance.
     pub converged: bool,
-    /// The budget ran out before everything planned was done.
+    /// Refinement stopped at the run's allowance of work (`work_tets`) before the peak settled.
     pub budget_exhausted: bool,
     /// The peak keeps rising under refinement (likely a sharp inside corner).
     pub singular_peak: bool,
@@ -2059,40 +2087,32 @@ pub(crate) struct StaticSolve {
     pub solve_time: Duration,
 }
 
-pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<Instant>, grace: Option<Instant>, mesh_deadline: Option<Instant>, max_tets: usize, strict_cap: bool) -> Result<StaticSolve, FeaError> {
+pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<Instant>, mesh_deadline: Option<Instant>, max_tets: usize, strict_cap: bool) -> Result<StaticSolve, FeaError> {
     let t0 = Instant::now();
     let (model, lin) = build_model(problem, size, mesh_deadline, max_tets, strict_cap)?;
     let mesh_time = t0.elapsed();
     let t1 = Instant::now();
     let dim = 3 * model.mesh.nodes.len();
     let mut u = vec![0.0; dim];
-    let cg = solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, deadline, grace);
+    let cg = solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, deadline);
     let solve_time = t1.elapsed();
     Ok(StaticSolve { model, u, cg, mesh_stats: lin.stats, mesh_time, solve_time })
 }
 
 /// Solve K u = f with AMG-preconditioned CG (block-Jacobi CG as a fallback).
-/// Past this relative residual a solve stopped by its budget is no approximation of the
+/// Past this relative residual a solve stopped short of converging is no approximation of the
 /// answer (callers refuse it); below it, with a warning, it is close.
 pub const USABLE_RESIDUAL: f64 = 5e-2;
 
-pub(crate) fn solve_system(model: &Model, f: &[f64], u: &mut [f64], tol: f64, deadline: Option<Instant>, grace: Option<Instant>) -> sparse::CgReport {
+/// A solve stopped by `deadline` says so (`timed_out`): callers refuse it rather than use it.
+pub(crate) fn solve_system(model: &Model, f: &[f64], u: &mut [f64], tol: f64, deadline: Option<Instant>) -> sparse::CgReport {
     let t0 = Instant::now();
     let amg = model.amg();
     let t1 = Instant::now();
     // (a quarter of the tolerance: the multigrid's last residual is smooth, so it adds up over
     // a held face; this keeps the reactions balancing the loads as closely as before)
     let opts = CgOptions { tol: tol * 0.25, max_iter: 2_000, deadline, threads: model.threads };
-    let mut rep = sparse::pcg_prec(&model.k, f, u, &|r, z| amg.apply(r, z), &opts);
-    // Stopped far from converged (a loaded machine: the mesh took the budget): numbers that are
-    // no answer at all. Go on from there until `grace`, to at least a usable residual.
-    if let Some(g) = grace
-        && rep.timed_out
-        && rep.rel_residual > USABLE_RESIDUAL
-    {
-        let more = sparse::pcg_prec(&model.k, f, u, &|r, z| amg.apply(r, z), &CgOptions { deadline: Some(g), ..opts });
-        rep = sparse::CgReport { iterations: rep.iterations + more.iterations, ..more };
-    }
+    let rep = sparse::pcg_prec(&model.k, f, u, &|r, z| amg.apply(r, z), &opts);
     if std::env::var_os("PANDA_SIM_DEBUG").is_some() {
         eprintln!("amg setup {:?} levels {:?}; pcg {:?} ({} it)", t1 - t0, amg.setup_levels, t1.elapsed(), rep.iterations);
     }
@@ -2200,11 +2220,17 @@ fn peaks(mesh: &QuadMesh, u: &[f64], stress: &[[f64; 6]], axis: Option<P3>, keep
 }
 
 /// Solve a linear static problem: mesh, assemble, solve, recover stresses, and refine where
-/// the estimated error is high while the budget allows. See the module docs.
+/// the estimated error is high, on a schedule fixed by element counts and error estimates.
+/// Refused with [`FeaError::OutOfTime`] when that schedule does not finish inside the budget.
+/// See the module docs.
 pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     let start = Instant::now();
     let opts = &problem.options;
-    let deadline = start + opts.budget;
+    // The wall-clock limit: the budget and half again, at least a second more (the work
+    // allowance is sized to the budget on a quiet machine; the rest is room for a busy one).
+    // Passing it refuses the run; it never picks a different answer.
+    let deadline = start + opts.budget + (opts.budget / 2).max(Duration::from_secs(1));
+    let out_of_time = |stage: &str| FeaError::OutOfTime { stage: stage.to_string(), budget: opts.budget };
     let (lo, hi) = bbox(&problem.vertices);
     let volume = tetmesh::enclosed_volume(&problem.vertices, &problem.triangles).abs();
     let h0 = opts.size.unwrap_or_else(|| auto_size(volume, opts.initial_tets));
@@ -2242,37 +2268,45 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
     let curved = if problem.options.surface.is_some() { CurvedFacets::find(&[], &[]) } else { CurvedFacets::find(&problem.vertices, &problem.triangles) };
     let mut best: Option<FeaResult> = None;
     let mut iteration = 0usize;
-    let mut last_cost;
     let mut last_tets;
+    // elements of every mesh solved so far: the work done, against `work_tets`
+    let mut work = 0usize;
     let mut clamp_note: Option<String> = None;
     let mut facet_limited = false;
     let mut budget_exhausted = false;
     let mut mesh_total = Duration::ZERO;
     let mut solve_total = Duration::ZERO;
     loop {
-        let it_start = Instant::now();
         let first = best.is_none();
         // The first mesh may use 60% of the budget (at least 2 s: a short budget is for the
         // solve, and meshing used to have none), so the solve has time too; a refinement may
-        // use what is left (when it runs out, the previous mesh answers).
+        // use what is left. Out of time anywhere: refused.
         let mesh_deadline = if first { start + opts.budget.mul_f64(0.6).max(Duration::from_secs(2)) } else { deadline };
         let (max_tets, strict) = match opts.first_max_tets {
             Some(m) if first => (m.min(opts.max_tets), true),
             _ => (opts.max_tets, false),
         };
-        // The first solve may run on past the budget, by up to half of it, while it is still
-        // far from converged: otherwise there is no answer at all (refinements fall back).
-        let grace = first.then(|| deadline + opts.budget / 2);
-        let s = match solve_on(problem, &size, Some(deadline), grace, Some(mesh_deadline), max_tets, strict) {
+        let s = match solve_on(problem, &size, Some(deadline), Some(mesh_deadline), max_tets, strict) {
             Ok(s) => s,
+            // the mesher ran out of time: no answer (a refinement cut short is not a result,
+            // and falling back to the previous mesh would make the answer depend on load)
+            Err(e @ FeaError::Mesh(MeshError::Budget { .. })) => return Err(e),
             Err(e) => {
                 if first {
                     return Err(e);
                 }
+                // a refinement that cannot be meshed (too many elements, not conforming):
+                // decided by the geometry, so the previous mesh answers
                 notes.push(format!("note: refinement {} failed ({e}); result is from the previous mesh", iteration));
                 break;
             }
         };
+        if s.cg.timed_out && !s.cg.converged {
+            return Err(out_of_time(if first { "solving the first mesh" } else { "solving a refined mesh" }));
+        }
+        if Instant::now() > deadline {
+            return Err(out_of_time("recovering the stresses"));
+        }
         mesh_total += s.mesh_time;
         solve_total += s.solve_time;
         if std::env::var_os("PANDA_SIM_DEBUG").is_some() {
@@ -2331,13 +2365,9 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         let eta = (rec.total_err / rec.norm2.max(1e-300)).sqrt();
         let complete = s.cg.converged;
         if !complete && !first {
-            // a refinement that did not finish is worse than the last complete one
-            budget_exhausted = true;
-            notes.push(format!(
-                "note: budget of {:.1} s ran out during refinement {}; reporting the previous mesh",
-                opts.budget.as_secs_f64(),
-                iteration
-            ));
+            // a refinement whose solver stopped at its iteration limit (not at a time): the
+            // last complete one answers
+            notes.push(format!("note: the solver did not converge on refinement {} (residual {:.1e}); reporting the previous mesh", iteration, s.cg.rel_residual));
             break;
         }
         let peak_change = history.last().map(|&(prev, _, _)| (tracked.value - prev).abs() / tracked.value.abs().max(1e-300));
@@ -2389,11 +2419,9 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         };
         clamp_note = rim.map(|(n, _)| n);
         if !complete {
-            // first solve itself ran out of budget: partial result
-            budget_exhausted = true;
+            // the first solve stopped at its iteration limit: partial result
             notes.push(format!(
-                "warning: solver stopped at the {:.1} s budget before converging (residual {:.1e}); displacements and stresses are approximate, raise the budget or use a coarser size",
-                opts.budget.as_secs_f64(),
+                "warning: solver stopped at its iteration limit before converging (residual {:.1e}); displacements and stresses are approximate, use a coarser size",
                 s.cg.rel_residual
             ));
             best = Some(result);
@@ -2401,8 +2429,8 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         }
         best = Some(result);
         last_raw_change = raw_change;
-        last_cost = it_start.elapsed();
         last_tets = mesh.tets.len();
+        work += last_tets;
 
         // stop?
         if !opts.adaptive {
@@ -2472,16 +2500,14 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         if refined == 0 && peak_change.is_none() && eta < 0.02 {
             break;
         }
-        // predicted cost of the next round: grows with the element count
+        // the next round's elements, estimated from the size fields: past the allowance of
+        // work (a count, so the same on any machine at any load), stop here
         let est_tets = estimate_next(&size, &new_size, last_tets);
-        let predicted = last_cost.mul_f64((est_tets as f64 / last_tets.max(1) as f64).powf(1.2));
-        if Instant::now() + predicted > deadline {
+        if work + est_tets > opts.work_tets {
             budget_exhausted = true;
             notes.push(format!(
-                "note: stopped refining to stay inside the {:.1} s budget (next mesh ~{} tets would take ~{:.1} s); peak stress may still change",
-                opts.budget.as_secs_f64(),
-                est_tets,
-                predicted.as_secs_f64()
+                "note: stopped refining at {} tets (the next mesh, ~{} tets, would pass the run's allowance of {} tets over all its meshes); peak stress may still change",
+                last_tets, est_tets, opts.work_tets
             ));
             break;
         }

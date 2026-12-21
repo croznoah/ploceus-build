@@ -195,7 +195,7 @@ fn fixed_pinned_column_buckling() {
     assert!(z > 0.45 * l && z < 0.8 * l, "{z}");
 }
 
-/// Default options on a many-faceted part keep to the 2 s budget and say so if cut short.
+/// Default options on a many-faceted part keep to the 2 s budget (or refuse, on a busy machine).
 #[test]
 fn default_budget_is_respected_on_a_detailed_part() {
     let _alone = TIMED.write().unwrap_or_else(|e| e.into_inner());
@@ -220,24 +220,30 @@ fn default_budget_is_respected_on_a_detailed_part() {
     };
     let slow = timing::starved();
     let t0 = Instant::now();
-    let r = solve(&pr).unwrap();
+    let r = solve(&pr);
     let el = t0.elapsed();
+    // the clock is checked between steps and every few solver iterations: a run ends near its
+    // limit (the budget and 1 s) at the latest; leave room for other tests running at the same
+    // time (and scaled by this thread's share of a busy machine)
+    assert!(el < timing::limit(Duration::from_millis(3500), slow), "{el:?}");
+    let r = match r {
+        Ok(r) => r,
+        // a loaded machine: refused, never cut short to a different answer
+        Err(e) => {
+            assert!(matches!(e, FeaError::OutOfTime { .. }) && slow > 1.2, "refused at {slow:.2}x: {e}");
+            return;
+        }
+    };
     eprintln!("{el:?} {:?}", r.stats);
     for s in r.summary() {
         eprintln!("  {s}");
     }
-    // the budget is checked between steps (the last solve is not interrupted); leave room for
-    // other tests running at the same time (and scaled by this thread's share of a busy machine)
-    assert!(el < timing::limit(Duration::from_millis(3500), slow), "{el:?}");
+    // the work allowance stops refinement and says so
     if r.budget_exhausted {
-        assert!(r.summary().iter().any(|s| s.contains("budget")));
+        assert!(r.summary().iter().any(|s| s.contains("allowance")), "{:?}", r.summary());
     }
-    if r.stats.cg_residual <= 1e-8 {
-        assert!((r.reactions[0].force[0] + 100.0).abs() < 1e-6 && (r.reactions[0].force[2] - 200.0).abs() < 1e-6);
-    } else {
-        // a loaded machine: the solve itself was cut short and the digest must say so
-        assert!(r.summary().iter().any(|s| s.contains("solver stopped at the 2.0 s budget")), "{:?}", r.summary());
-    }
+    assert!(r.stats.cg_residual <= 1e-8, "{:?}", r.stats);
+    assert!((r.reactions[0].force[0] + 100.0).abs() < 1e-6 && (r.reactions[0].force[2] - 200.0).abs() < 1e-6);
 }
 
 /// Points outside the part have no value (not a nearest-element guess).

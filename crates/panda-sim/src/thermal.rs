@@ -105,7 +105,9 @@ pub struct ThermalOptions {
     pub cell: Option<f64>,
     /// Most grid cells (solid and air) the solve may use.
     pub max_cells: usize,
-    /// Wall-clock budget for the solve.
+    /// Wall-clock budget for the solve. It decides only whether there is an answer (past it the
+    /// solve is refused with [`ThermalError::OutOfTime`]), never which: the grid and the
+    /// solver's stopping point are set by sizes and residuals.
     pub budget: Duration,
     /// Relative residual the solve stops at.
     pub tol: f64,
@@ -192,7 +194,7 @@ impl ThermalResult {
             self.cell,
             self.elapsed.as_millis(),
             self.iterations,
-            if self.converged { String::new() } else { format!(", STOPPED at its budget with residual {:.1e}: temperatures may read low", self.residual) },
+            if self.converged { String::new() } else { format!(", did NOT converge (residual {:.1e}): temperatures may read low", self.residual) },
             self.watts_out,
             if self.watts_to_fixed.abs() > 1e-9 { format!(", {:.2} W into held-temperature faces", self.watts_to_fixed) } else { String::new() }
         ));
@@ -209,6 +211,9 @@ pub enum ThermalError {
     /// Heat goes in where nothing takes it out (no film, no fixed face, no vent).
     NowhereToGo { part: String },
     BadPart { part: String, why: String },
+    /// The solve did not reach its tolerance within its wall-clock budget: no answer rather
+    /// than temperatures that depend on machine load.
+    OutOfTime { budget: Duration },
 }
 
 impl std::fmt::Display for ThermalError {
@@ -218,6 +223,7 @@ impl std::fmt::Display for ThermalError {
             ThermalError::SourceMissesPart { source, part } => write!(f, "heat source `{source}` lies outside `{part}`: move its region onto the part (or make it `Whole`)"),
             ThermalError::NowhereToGo { part } => write!(f, "heat put into `{part}` has nowhere to go: it touches no room air, fixed face or vent; give it a film coefficient (h_outside > 0) or a fixed face"),
             ThermalError::BadPart { part, why } => write!(f, "`{part}`: {why}"),
+            ThermalError::OutOfTime { budget } => write!(f, "did not finish within its budget ({} ms); a solve that cannot finish gives no temperatures rather than different ones, so build again when the machine is less busy", budget.as_millis()),
         }
     }
 }
@@ -596,12 +602,15 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
         let a = Csr::from_edges(n_unk, &diag, &off);
         let left = opts.budget.saturating_sub(t0.elapsed());
         let mg = Multigrid::build(&a, &cells_of, &unknown_coords(&cells_of, nx, ny), n_solid);
-        let (it, res, ok) = pcg(&a, &mg, &rhs, &mut t, opts.tol, left, t0);
+        let (it, res, ok, timed_out) = pcg(&a, &mg, &rhs, &mut t, opts.tol, left);
+        if timed_out {
+            return Err(ThermalError::OutOfTime { budget: opts.budget });
+        }
         iterations += it;
         residual = res;
         converged = ok;
         if !ok {
-            notes.push(format!("the solve hit its {} ms budget on pass {} of {}", opts.budget.as_millis(), pass + 1, passes));
+            notes.push(format!("the solve did not converge on pass {} of {} (residual {res:.1e} after {it} iterations)", pass + 1, passes));
             break;
         }
     }
@@ -912,8 +921,8 @@ fn chol_solve(l: &[f64], n: usize, b: &[f64], x: &mut [f64]) {
 }
 
 /// Preconditioned conjugate gradients from the guess in `x`. Returns (iterations, relative
-/// residual, converged).
-fn pcg(a: &Csr, m: &Multigrid, b: &[f64], x: &mut [f64], tol: f64, budget: Duration, start: Instant) -> (usize, f64, bool) {
+/// residual, converged, stopped by `budget`).
+fn pcg(a: &Csr, m: &Multigrid, b: &[f64], x: &mut [f64], tol: f64, budget: Duration) -> (usize, f64, bool, bool) {
     let n = a.n();
     let t0 = Instant::now();
     let dot = |u: &[f64], v: &[f64]| u.iter().zip(v).map(|(a, b)| a * b).sum::<f64>();
@@ -931,16 +940,15 @@ fn pcg(a: &Csr, m: &Multigrid, b: &[f64], x: &mut [f64], tol: f64, budget: Durat
     let mut res = dot(&r, &r).sqrt() / bn;
     for it in 0..2000 {
         if res <= tol {
-            return (it, res, true);
+            return (it, res, true, false);
         }
         if t0.elapsed() > budget {
-            let _ = start;
-            return (it, res, false);
+            return (it, res, false, true);
         }
         a.mul(&p, &mut ap);
         let pap = dot(&p, &ap);
         if pap <= 0.0 {
-            return (it, res, res <= tol * 100.0);
+            return (it, res, res <= tol * 100.0, false);
         }
         let alpha = rz / pap;
         for i in 0..n {
@@ -956,7 +964,7 @@ fn pcg(a: &Csr, m: &Multigrid, b: &[f64], x: &mut [f64], tol: f64, budget: Durat
             p[i] = z[i] + beta * p[i];
         }
     }
-    (2000, res, res <= tol)
+    (2000, res, res <= tol, false)
 }
 
 #[cfg(test)]
@@ -981,7 +989,7 @@ mod tests {
         let mg = Multigrid::build(&a, &[], &coords, n);
         let b = vec![1.0; n];
         let mut x = vec![0.0; n];
-        let (_, res, ok) = pcg(&a, &mg, &b, &mut x, 1e-10, Duration::from_secs(5), Instant::now());
+        let (_, res, ok, _) = pcg(&a, &mg, &b, &mut x, 1e-10, Duration::from_secs(5));
         assert!(ok, "residual {res}");
         // Exact: x_i = (i+1)(n-i)/2 for this chain with unit loads and ties.
         for i in [0, n / 3, n / 2, n - 1] {

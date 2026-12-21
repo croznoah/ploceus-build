@@ -1755,23 +1755,11 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
             }
         }
         let volume = |mesh: &TetMesh| -> f64 { mesh.tets.iter().map(|t| tet_volume(mesh.points[t[0] as usize], mesh.points[t[1] as usize], mesh.points[t[2] as usize], mesh.points[t[3] as usize])).sum() };
-        // Out of time for another round (the next costs about what this one did): a mesh
-        // whose boundary is off the input only across facet creases of a curved surface, by
-        // far less than the tessellation's own chord error, is as good for the solver.
+        // Out of time for another round (the next costs about what this one did): refused.
+        // (Taking this round's mesh when it is close enough would make the mesh, and every
+        // answer on it, depend on how busy the machine is.)
         let no_time = !done && opts.deadline.is_some_and(|d| std::time::Instant::now() + round_start.elapsed() > d);
         if no_time {
-            let vol = volume(&mesh);
-            let verr = (vol - svol).abs() / svol;
-            let gap = off_faces.iter().map(|&c| index.distance(c)).fold(0.0, f64::max);
-            if verr <= 1e-4 && gap <= 1e-3 * scale_len {
-                mesh.stats.volume = vol;
-                mesh.stats.surface_volume = svol;
-                mesh.stats.rounds = rounds;
-                mesh.stats.conforming = false;
-                mesh.stats.surface_gap = gap;
-                improve(&mut mesh);
-                return Ok(mesh);
-            }
             let at = uncovered.first().map(|&t| {
                 let f = surf.tris[t as usize];
                 scale(add(add(surf.pts[f[0] as usize], surf.pts[f[1] as usize]), surf.pts[f[2] as usize]), 1.0 / 3.0)

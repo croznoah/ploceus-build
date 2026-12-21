@@ -138,14 +138,20 @@ fn fine_fea_with_a_small_fillet_answers_or_refuses_inside_its_budget() {
     let m = evaluate(FILLET);
     let took = t0.elapsed();
     assert_eq!(m.errors(), 0);
-    // 20 s of FEA, and what cannot be stopped mid-step (a solve's last iteration)
-    assert!(took < timing::limit(Duration::from_secs(30), slow), "took {took:?}");
+    // 20 s of FEA and half again (past that it refuses), and what cannot be stopped mid-step
+    // (a solve's last iteration)
+    assert!(took < timing::limit(Duration::from_secs(35), slow), "took {took:?}");
     for start in ["deflection(shelf", "safety_factor(shelf"] {
         let c = check(&m, start);
         match c.pass {
             Some(_) => assert!(c.detail.contains("FEA:"), "{}", c.detail),
-            // a refusal names the faces that cost the time, and what to change
-            None => assert!(c.detail.contains("`shelf.soft.") && c.detail.contains("larger radius"), "{}", c.detail),
+            // a refusal names the faces that cost the time, and what to change; or (a busy
+            // machine) says the run did not finish, never a figure from a run cut short
+            None => assert!(
+                (c.detail.contains("`shelf.soft.") && c.detail.contains("larger radius")) || c.detail.contains("did not finish within its budget"),
+                "{}",
+                c.detail
+            ),
         }
     }
 }

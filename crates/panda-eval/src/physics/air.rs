@@ -1037,7 +1037,7 @@ fn cfd_run(cx: &Cx, a: &AirRun, e: &Enclosure) -> Res<(f64, String)> {
         )),
         _ => parts.push("no dead air (everywhere moves at a tenth of the mean speed or more)".into()),
     }
-    let budget = if r.budget_hit || !r.converged { "; stopped at its budget, not fully converged: the flows are approximate" } else { "" };
+    let budget = if !r.converged { "; not fully converged after its 30 passes: the flows are approximate" } else { "" };
     Ok((
         into,
         format!(

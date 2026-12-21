@@ -47,7 +47,7 @@ const BUDGET: Duration = Duration::from_secs(2);
 /// The least share of the budget one FEA run gets (when that much is left).
 const MIN_SHARE: Duration = Duration::from_millis(600);
 /// A fine run, on request.
-const FINE_BUDGET: Duration = Duration::from_secs(20);
+pub(crate) const FINE_BUDGET: Duration = Duration::from_secs(20);
 /// The reduced answer is "near" a check's limit within this fraction of it.
 const NEAR: f64 = 0.3;
 
@@ -55,11 +55,13 @@ static FINE: AtomicBool = AtomicBool::new(false);
 /// The simulation budgets above, multiplied by this (1.0, its bits here, in every build).
 static BUDGET_SCALE: AtomicU64 = AtomicU64::new(0x3ff0_0000_0000_0000);
 
-/// For tests on a busy machine: multiply the simulation budgets by `scale` (at least 1), the
-/// share of a core the test's thread is missing, so a budgeted solve does the work it does on
-/// a quiet machine (the integration tests share one process with every other test).
+/// For tests: multiply the simulation budgets by `scale`. On a busy machine, the share of a
+/// core the test's thread is missing (the integration tests share one process with every
+/// other test), so a budgeted solve still finishes; below 1, to starve the solvers on purpose
+/// (they must then refuse, never answer differently). The budgets decide only whether a
+/// solve answers, never what it answers.
 pub fn set_test_budget_scale(scale: f64) {
-    BUDGET_SCALE.store(scale.max(1.0).to_bits(), Ordering::Relaxed);
+    BUDGET_SCALE.store(scale.max(1e-4).to_bits(), Ordering::Relaxed);
 }
 
 fn scaled(d: Duration) -> Duration {

@@ -100,7 +100,9 @@ two timings of the same test (`warm < cold / 3`) need no scaling.
 
 FEA tests in panda-eval hold `panda_eval::sim::fea::test_turn(timing::starved())`: one FEA
 test at a time, and the simulation budgets (2 s per build, 20 s fine) scaled the same way
-while the turn is held, so a budgeted solve does its quiet-machine work under load. A time
+while the turn is held, so a budgeted solve finishes under load. (The budgets decide only
+whether FEA, thermal and CFD answer, never what: a run that cannot finish refuses with "did
+not finish within its budget", so a scaled budget changes no figure.) A time
 limit asserted under the turn must use at least that factor (the budget it bounds grew by it):
 `let slow = timing::starved(); let _t = test_turn(slow); ... timing::scale(6.0, slow)`.
 

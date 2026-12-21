@@ -70,7 +70,7 @@ fn block(refinements: usize) -> FeaResult {
         material: Elastic::isotropic(2100.0, 0.38, 1270.0),
         supports: vec![Support::fixed("bottom", bottom)],
         loads: vec![Load::point("press", [0.0, 0.0, 10.0], [0.0, 0.0, -50.0])],
-        options: FeaOptions { initial_tets: 1500, max_refinements: refinements, budget: Duration::from_secs(60), ..Default::default() },
+        options: FeaOptions { initial_tets: 1500, max_refinements: refinements, budget: Duration::from_secs(60), work_tets: (60.0 * TETS_PER_S) as usize, ..Default::default() },
     };
     solve(&problem).unwrap()
 }

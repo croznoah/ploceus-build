@@ -147,7 +147,10 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
         (u, static_result.elem_stress.clone())
     } else {
         let mut u = vec![0.0; 3 * n];
-        fea::solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, Some(deadline), None);
+        let rep = fea::solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, Some(deadline));
+        if rep.timed_out && !rep.converged {
+            return Err(FeaError::OutOfTime { stage: "solving for the buckling load's stresses".into(), budget });
+        }
         let up: Vec<P3> = (0..n).map(|i| [u[3 * i], u[3 * i + 1], u[3 * i + 2]]).collect();
         let es = fea::element_stresses(&model.mesh, &model.d, &up, model.threads);
         (u, es)
@@ -197,8 +200,11 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
         let a = sparse::dot(&vs[j], &tmp);
         w.iter_mut().for_each(|x| *x = 0.0);
         let rep = solve(&tmp, &mut w);
-        if rep.timed_out {
+        // an inner solve cut short by the clock is not this step: stop unconverged (no factor)
+        // rather than judge convergence on it
+        if rep.timed_out && !rep.converged {
             timed_out = true;
+            break;
         }
         // full re-orthogonalisation in the K inner product (twice for safety)
         for _ in 0..2 {
@@ -238,7 +244,8 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
         kvs.push(kw);
     }
     if timed_out {
-        notes.push(format!("note: buckling solve stopped at its {:.1} s budget; the factor may be off (Lanczos had {} steps)", budget.as_secs_f64(), alpha.len()));
+        // a factor from fewer Lanczos steps than the run needs would depend on machine load
+        return Err(FeaError::OutOfTime { stage: format!("after {} Lanczos steps", alpha.len()), budget });
     }
     let factors: Vec<f64> = ritz.iter().map(|(mu, _)| 1.0 / mu).collect();
     // first mode shape
