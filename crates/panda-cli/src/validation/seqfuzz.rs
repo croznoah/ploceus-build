@@ -432,6 +432,15 @@ pub fn run(args: &[String]) -> ExitCode {
     let seed = flag(args, "--seed").and_then(parse_seed).unwrap_or(0x5e90_0000 + days);
     let n: u64 = flag(args, "--n").and_then(|s| s.parse().ok()).unwrap_or(200);
     let cap = Duration::from_secs_f64(flag(args, "--cap").and_then(crate::reduce::parse_secs).unwrap_or(30.0));
+    // `fillet outside` changes strategy when rounding all edges at once overruns half its time
+    // budget (5 s): under load the same program then builds another valid result, which the
+    // cache and edit relations would report as a difference. The builds get a budget near the
+    // cap instead, so a result depends on the program only (seq 57 of seed 0x5e9b1: 28687 or
+    // 28751 mm3 from run to run with the default budget; the same every time with this).
+    if std::env::var_os("PANDA_ROUND_BUDGET_S").is_none() {
+        // SAFETY: set before any thread of this process is started; children inherit it.
+        unsafe { std::env::set_var("PANDA_ROUND_BUDGET_S", format!("{:.1}", cap.as_secs_f64() * 0.6)) };
+    }
     let max_reduce: usize = flag(args, "--reduce").and_then(|s| s.parse().ok()).unwrap_or(5);
     let out_dir = PathBuf::from(flag(args, "--out").map(str::to_string).unwrap_or_else(|| format!("target/seqfuzz/{seed:x}")));
     if let Err(e) = std::fs::create_dir_all(&out_dir) {
