@@ -297,10 +297,19 @@ impl Kind {
         }
     }
 
-    /// A failure a placement (faces touching awkwardly) can cause, as opposed to a refusal in
-    /// plain words or a budget running out: the kernel lost track of the topology.
+    /// The boolean lost track of the topology (a face it could not rebuild, an invalid result,
+    /// a sliver, a face it could not classify): what faces a hair apart cause, so it is
+    /// checked for a near touch and retried snapped. Not a surface intersection that failed
+    /// (`CannotIntersect`: a geometric limit, which snapping does not change), a refusal in
+    /// plain words, or a budget running out.
     pub fn is_topology(self) -> bool {
-        matches!(self, Kind::RebuildFace | Kind::CrossingEdges | Kind::InvalidBody | Kind::CannotIntersect | Kind::Sliver | Kind::Unclassified)
+        matches!(self, Kind::RebuildFace | Kind::CrossingEdges | Kind::InvalidBody | Kind::Sliver | Kind::Unclassified)
+    }
+
+    /// A failure a placement (faces touching awkwardly) can cause and a small move can clear:
+    /// the topology lost, but not a sliver face (a refusal of its own).
+    pub fn is_placement(self) -> bool {
+        self.is_topology() && self != Kind::Sliver
     }
 
     /// A case not built yet, however it is described (a corner kind, a leaning line).

@@ -23,7 +23,7 @@ const STEPS: [f64; 2] = [0.01, 0.05];
 /// Whether `e` is a boolean failure of the kind a placement causes (as opposed to a
 /// refusal already in plain words, or a budget running out).
 pub fn placement_failure(e: &KernelError) -> bool {
-    e.fault.kind.is_topology()
+    e.fault.kind.is_placement()
 }
 
 /// The name a refusal uses for a body: its feature (from its faces' tags).

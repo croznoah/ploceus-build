@@ -182,3 +182,16 @@ fn a_boolean_that_cannot_rebuild_a_face_keeps_its_loops_for_the_snapshot() {
 }
 
 use panda_geom::v2;
+
+#[test]
+fn only_lost_topology_is_retried_as_a_near_touch() {
+    // A surface intersection that failed is a geometric limit: snapping the operands does not
+    // change it, so it is not sent through the near-touch check and the snapped retries (a
+    // corpus design, n-bike-box, ran 7x longer when it was).
+    assert!(!FaultKind::CannotIntersect.is_topology());
+    for k in [FaultKind::RebuildFace, FaultKind::CrossingEdges, FaultKind::InvalidBody, FaultKind::Unclassified] {
+        assert!(k.is_topology() && k.is_placement(), "{k:?}");
+    }
+    // A sliver face is the boolean's own refusal: a small move is not tried for it.
+    assert!(FaultKind::Sliver.is_topology() && !FaultKind::Sliver.is_placement());
+}
