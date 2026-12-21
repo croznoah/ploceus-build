@@ -1,8 +1,12 @@
 //! The Model tab (`ModelView.svelte` + `ViewCube.svelte`): the 3D viewport with
-//! its floating toolbar, view cube, parts list, build strip, and the measure,
-//! push/pull and section tools. For a design opened from a `.weave` file,
-//! clicking a face selects it and names it as the language does
-//! (`part.feature.role`), and measuring between two faces gives their gap.
+//! its floating toolbar (assembled or exploded, measure, section, motion,
+//! parameters), view cube, parts list and build strip. For a design opened
+//! from a `.weave` file, clicking a face selects it and names it as the
+//! language does (`part.feature.role`). Measuring works on faces, as in CAD:
+//! pick one for its area, perimeter and size, two for the distance and angle
+//! between them.
+
+mod measure;
 
 use std::collections::{HashMap, HashSet};
 
@@ -16,6 +20,7 @@ use crate::params;
 use crate::theme::{Theme, alpha, hex, mix, mono, sans};
 use crate::viewer::{self, Camera, RenderOpts};
 use crate::widgets::{self, MenuItem, SegOpt, anim, cr, galley, galley_elide, lerp_color, put, theme};
+use measure::{MeasureKey, Measurement, draw_measure, measure, measure_card};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Section {
@@ -40,8 +45,6 @@ const UNITS: [(&str, &str, f32, usize); 5] = [
     ("ft", "Feet", 304.8, 4),
 ];
 
-/// What the last build changed shows in this colour.
-const CHANGE: Color32 = hex(0xf59e0b);
 /// The measure tool's orange.
 const ORANGE: Color32 = hex(0xf0802e);
 /// A picked face of a real part.
@@ -49,23 +52,24 @@ const PICK: Color32 = hex(0x3b82f6);
 
 #[derive(Default)]
 pub struct ModelState {
-    /// 0 assembled, 1 print layout
+    /// 0 assembled, 1 exploded
     pub layout: usize,
     pub measuring: bool,
-    pub pushing: bool,
     pub section: Option<Section>,
     pub params_open: bool,
     pub motion_open: bool,
-    pub show_changes: bool,
     pub params: params::ParamsState,
     pub assembly: crate::assembly::AssemblyState,
     /// The parts card: None follows the default (open unless a tool is busy).
     parts_expanded: Option<bool>,
     hidden: HashMap<u32, HashSet<&'static str>>,
     open_features: HashSet<(u32, &'static str)>,
-    marks: Vec<Vec3>,
-    /// The face each mark is on (real parts): part and B-rep face.
-    mark_faces: Vec<Option<(&'static str, u32)>>,
+    /// The faces picked to measure, in order: part and face.
+    measured: Vec<(&'static str, u32)>,
+    /// What `measured` measures, and what it was worked out for.
+    measure_cache: Option<(MeasureKey, Measurement)>,
+    /// The measure card's height last drawn (it slides to the next one).
+    measure_h: f32,
     /// The picked face (project, part, face) and the one under the pointer.
     selected: Option<(u32, &'static str, u32)>,
     hovered: Option<(&'static str, u32)>,
@@ -82,19 +86,9 @@ pub struct ModelState {
     pick_cache: HashMap<ModelKind, Vec<PickPart>>,
     /// The camera glide (`viewOrbit`): from, to, start.
     glide: HashMap<u32, (Camera, Camera, f64)>,
-    /// Switching layout glides each part between its places (`startMorph`):
-    /// offsets and bed where they were drawn, and when it started.
-    morph: Option<(u32, Vec<(&'static str, Vec3)>, Vec3, f64)>,
-    /// Offsets and bed drawn last frame.
-    drawn: (Vec<(&'static str, Vec3)>, Vec3),
-    shown_layout: HashMap<u32, usize>,
-    /// The last change tint strength (fades with the highlights, 220ms smoothstep).
-    tint: f32,
     /// Each part's focus opacity (`setFocus`/`stepFocus`): eases to 0.12 for the
     /// parts the hovered parameter doesn't shape, and back to 1.
     focus_fade: HashMap<&'static str, f32>,
-    /// Which bar shows (and plays its outro): the ruler, or push/pull.
-    bar_measure: bool,
     /// The section as it was last shown, for the card's outro.
     section_last: Option<Section>,
 }
@@ -103,9 +97,10 @@ impl ModelState {
     /// A file was rebuilt: keep the picked and measured faces if the new build
     /// has faces of the same name.
     pub fn rebuilt(&mut self, old: ModelKind, new: ModelKind) {
+        self.measure_cache = None;
         let (Some(a), Some(b)) = (crate::real::get(old), crate::real::get(new)) else {
             self.selected = None;
-            self.mark_faces.iter_mut().for_each(|f| *f = None);
+            self.measured.clear();
             return;
         };
         let map = |part: &'static str, face: u32| -> Option<u32> {
@@ -114,9 +109,7 @@ impl ModelState {
             np.faces.iter().position(|g| g.feature == f.feature && g.role == f.role && g.instance == f.instance).map(|i| i as u32)
         };
         self.selected = self.selected.and_then(|(pid, part, face)| map(part, face).map(|f| (pid, part, f)));
-        for m in &mut self.mark_faces {
-            *m = m.and_then(|(part, face)| map(part, face).map(|f| (part, f)));
-        }
+        self.measured = self.measured.iter().filter_map(|&(part, face)| map(part, face).map(|f| (part, f))).collect();
         self.hovered = None;
     }
 
@@ -160,9 +153,16 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
     let st = &mut app.editor.model;
     match name {
         "measure" => st.measuring = !st.measuring,
-        "push" => st.pushing = !st.pushing,
+        // `measure-faces:a.3+b.0`: measure those faces (part.face).
+        "measure-faces" => {
+            st.measuring = true;
+            st.measured = arg
+                .split('+')
+                .filter_map(|x| x.rsplit_once('.'))
+                .filter_map(|(p, f)| Some((crate::real::intern(p), f.parse().ok()?)))
+                .collect();
+        }
         "section" => st.section = if st.section.is_some() { None } else { Some(Section::default()) },
-        "changes" => st.show_changes = !st.show_changes,
         "parts" => st.parts_expanded = Some(!st.parts_expanded.unwrap_or(true)),
         "build" => st.build_open = !st.build_open,
         // The builds card showing an earlier build of this session.
@@ -194,10 +194,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 st.assembly.values.insert(j.to_string(), v.parse().unwrap_or(0.0));
             }
         }
-        "explode" => {
-            st.motion_open = true;
-            st.assembly.explode = arg.parse().unwrap_or(0.6);
-        }
+        "explode" => st.layout = 1,
         "cube" => {
             if let Some(v) = st.views.get(&id) {
                 let mut to = v.cam;
@@ -311,18 +308,19 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // Ploceus working, or a build running: the strip pulses its next step.
     let live = live || doc_status.as_ref().is_some_and(|d| d.building.is_some());
     let latest = builds.last().cloned();
-    let changed: Vec<&'static str> = latest.as_ref().map(|b| b.changed.iter().map(|c| c.0).collect()).unwrap_or_default();
 
     if st.selected.is_some_and(|s| s.0 != project.id || real.as_ref().is_none_or(|b| b.part(s.1).is_none())) {
         st.selected = None;
     }
-    let can_push = st.layout == 0;
-    let can_move = st.layout == 0 && (printed > 1 || real.as_ref().is_some_and(|b| !b.joints.is_empty()));
-    if !can_push {
-        st.pushing = false;
-    }
+    // Joints to move in the motion card; parts to pull apart in the exploded view.
+    let can_move = real.as_ref().is_some_and(|b| !b.joints.is_empty());
+    let can_explode = printed > 1;
     if !can_move {
         st.motion_open = false;
+    }
+    // (Once the parts are in: a file's first build lands after the view opens.)
+    if has_parts && !can_explode {
+        st.layout = 0;
     }
 
     // ------------------------------------------------ keys
@@ -334,17 +332,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             }
             if i.key_pressed(egui::Key::M) {
                 st.measuring = !st.measuring;
-                st.marks.clear();
-                    st.mark_faces.clear();
+                st.measured.clear();
                 if st.measuring {
-                    st.pushing = false;
-                    st.motion_open = false;
-                }
-            }
-            if i.key_pressed(egui::Key::D) && can_push {
-                st.pushing = !st.pushing;
-                if st.pushing {
-                    st.measuring = false;
                     st.motion_open = false;
                 }
             }
@@ -354,12 +343,10 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             if i.key_pressed(egui::Key::Escape) {
                 if !st.measuring && st.selected.is_some() {
                     st.selected = None;
-                } else if st.measuring && !st.marks.is_empty() {
-                    st.marks.clear();
-                    st.mark_faces.clear();
+                } else if st.measuring && !st.measured.is_empty() {
+                    st.measured.clear();
                 } else {
                     st.measuring = false;
-                    st.pushing = false;
                 }
             }
         });
@@ -370,48 +357,32 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // `motionWeight`: the explode applies only while the motion card is open,
     // easing in and out over 220ms (cubicOut).
     let weight = widgets::tween(&ctx, ui.scope_id().with("motion-weight"), if st.motion_open && can_move { 1.0 } else { 0.0 }, 0.22, widgets::cubic_out);
-    let mut target_offsets = offsets(st, &rows, weight);
+    // The exploded view: the printed parts glide apart from the middle and back
+    // (650ms, ease in and out), the camera gliding to frame where they end up.
+    let ek = widgets::tween(&ctx, ui.scope_id().with(("explode", project.id)), if st.layout == 1 { 1.0 } else { 0.0 }, 0.65, widgets::cubic_in_out);
+    let explode_now = explode_offsets(&rows, ek);
     // Joint poses from the motion card: a rotation per moved part, its translation added to the offset.
-    let poses = if st.layout == 0 { crate::assembly::poses(&st.assembly, kind, weight) } else { vec![] };
-    for (n, _, tr) in &poses {
-        match target_offsets.iter_mut().find(|o| o.0 == *n) {
-            Some(o) => o.1 += *tr,
-            None => target_offsets.push((*n, *tr)),
+    let poses = crate::assembly::poses(&st.assembly, kind, weight);
+    let add_poses = |mut offs: Vec<(&'static str, Vec3)>| {
+        for (n, _, tr) in &poses {
+            match offs.iter_mut().find(|o| o.0 == *n) {
+                Some(o) => o.1 += *tr,
+                None => offs.push((*n, *tr)),
+            }
         }
-    }
+        offs
+    };
+    let offsets = add_poses(explode_now.clone());
+    // Where the parts are headed, for framing, the section's span and the view cube.
+    let target_offsets = add_poses(explode_offsets(&rows, if st.layout == 1 { 1.0 } else { 0.0 }));
+    // Measurements are of the design as assembled (posed, not pulled apart).
+    let pose_offsets = add_poses(vec![]);
     let rotations: Vec<(&'static str, glam::Quat)> = poses.iter().map(|(n, q, _)| (*n, *q)).collect();
-    let print = st.layout == 1;
-    let shown = |r: &PartRow| !hidden.contains(r.name) && !(print && r.reference);
-    let (clo, chi) = content_box(&rows, &target_offsets, |r| !(print && r.reference));
-    let target_bed = if print { vec3((clo.x + chi.x) / 2.0, (clo.y + chi.y) / 2.0, clo.z - 0.02) } else { assembled_bed(&rows) };
-
-    // Switching layout morphs (`startMorph`: 650ms easeInOutCubic) every part
-    // from where it was drawn to its new place, and the bed with them.
-    let prev_layout = *st.shown_layout.entry(project.id).or_insert(st.layout);
-    if prev_layout != st.layout {
-        st.shown_layout.insert(project.id, st.layout);
-        let (from, bed) = st.drawn.clone();
-        st.morph = Some((project.id, from, bed, now));
-    }
-    let mut offsets = target_offsets.clone();
-    let mut bed_now = target_bed;
-    // Parts with no place in the other layout (references) cross-fade instead.
-    let mut morph_e = None;
-    if let Some((pid, from, fbed, start)) = &st.morph {
-        let k = (widgets::elapsed(&ctx, *start) / 0.65).clamp(0.0, 1.0);
-        if *pid != project.id || k >= 1.0 {
-            st.morph = None;
-        } else {
-            ctx.request_repaint();
-            let e = widgets::cubic_in_out(k);
-            let get = |l: &[(&'static str, Vec3)], n: &str| l.iter().find(|o| o.0 == n).map(|o| o.1).unwrap_or(Vec3::ZERO);
-            offsets = rows.iter().map(|r| (r.name, get(from, r.name).lerp(get(&target_offsets, r.name), e))).collect();
-            bed_now = fbed.lerp(target_bed, e);
-            morph_e = Some(e);
-        }
-    }
-    st.drawn = (offsets.clone(), bed_now);
-    let bed_at = Some(bed_now);
+    let shown = |r: &PartRow| !hidden.contains(r.name);
+    let (clo, chi) = content_box(&rows, &target_offsets, |_| true);
+    // The bed stays under the parts as they move.
+    let (dlo, dhi) = content_box(&rows, &offsets, |_| true);
+    let bed_at = Some(vec3((dlo.x + dhi.x) / 2.0, (dlo.y + dhi.y) / 2.0, dlo.z - 0.02));
 
     let view = st.views.entry(project.id).or_default();
     let aspect = ws.width() / ws.height().max(1.0);
@@ -454,9 +425,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         n[s.axis] = 1.0;
         if s.flip { (-n, -s.at) } else { (n, s.at) }
     });
-    // A reference leaving for the print layout (or coming back) stays drawn while it fades.
-    let drawn = |r: &PartRow| shown(r) || (morph_e.is_some() && r.reference && !hidden.contains(r.name));
-    let mut hidden_list: Vec<&'static str> = rows.iter().filter(|r| !drawn(r)).map(|r| r.name).collect();
+    let mut hidden_list: Vec<&'static str> = rows.iter().filter(|r| !shown(r)).map(|r| r.name).collect();
     hidden_list.sort();
     // Focus dimming (`stepFocus`: 22% of the way per 60th of a second, snapping
     // within 0.005): with the parameters open, a hovered parameter fades the
@@ -472,24 +441,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             *v = if (next - target).abs() < 0.005 { target } else { next };
             ctx.request_repaint();
         }
-        let mut a = *v;
-        if let (Some(e), true) = (morph_e, r.reference) {
-            a *= if print { 1.0 - e } else { e };
-        }
+        let a = *v;
         if a < 1.0 {
             opacity.push((r.name, a));
         }
     }
-    // Change highlights fade in and out (`setHighlights`: 220ms smoothstep).
-    let tinting = st.show_changes && st.viewing.is_none();
-    let tk = widgets::tween(&ctx, ui.scope_id().with("change-tint"), if tinting { 1.0 } else { 0.0 }, 0.22, widgets::smoothstep);
-    st.tint = tk;
-    let tints = if tk > 0.0 { changed.iter().map(|n| (*n, CHANGE, 0.55 * tk)).collect() } else { vec![] };
     // Faces of real parts drawn highlighted: the measured ones, the picked one,
     // and the one under the pointer.
     let mut highlights: Vec<(&'static str, u32, Color32, f32)> = vec![];
     if st.measuring {
-        highlights.extend(st.mark_faces.iter().flatten().map(|(p, f)| (*p, *f, ORANGE, 0.6)));
+        highlights.extend(st.measured.iter().map(|(p, f)| (*p, *f, ORANGE, 0.55)));
     } else if let Some((_, p, f)) = st.selected {
         highlights.push((p, f, PICK, 0.62));
     }
@@ -508,7 +469,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         clip,
         offsets: offsets.clone(),
         rotations: rotations.clone(),
-        tints,
         bed: bed3(&project),
         bed_at,
         opacity,
@@ -516,7 +476,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         ..Default::default()
     };
     let resp = ui.interact(ws, ui.scope_id().with("viewport"), Sense::click_and_drag());
-    if resp.dragged() || (resp.hovered() && ui.input(crate::viewer::wheel_y) != 0.0) {
+    if resp.dragged() || (resp.hovered() && ui.input(crate::viewer::gesturing)) {
         st.glide.remove(&project.id);
     }
     view.show(ui, renderer, &rs, ws, &resp, kind, project.theme, o);
@@ -540,71 +500,57 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
 
     // ------------------------------------------------ measuring
     // What is under the pointer (not while orbiting).
-    let picks = st.pick_cache.entry(kind).or_insert_with(|| pick_parts(kind));
+    st.pick_cache.entry(kind).or_insert_with(|| pick_parts(kind));
+    let picks = &st.pick_cache[&kind];
     let hit = resp.hover_pos().filter(|_| !resp.dragged()).and_then(|pos| {
         let (o, d) = cam.ray(pos - ws.min.to_vec2(), ws.size());
         pick(picks, &offsets, &rotations, |n| rows.iter().any(|r| r.name == n && shown(r)), clip, o, d)
     });
     let hit_face = hit.as_ref().and_then(|h| h.face.map(|f| (h.part, f)));
-    let picking = !st.measuring && !st.pushing && real.is_some();
+    let picking = !st.measuring && real.is_some();
     st.hovered = if st.measuring || picking { hit_face } else { None };
     if picking && resp.clicked() {
         st.selected = hit_face.map(|(p, f)| (project.id, p, f));
     }
+    let mut measurement = None;
     if st.measuring {
-        let target = hit.as_ref().map(|h| {
-            // Snap to a corner within ~10px (real parts: B-rep vertices only).
-            let local = resp.hover_pos().unwrap_or_default() - ws.min.to_vec2();
-            let mut best = (h.p, false);
-            let mut best_d = 10.0;
-            for (k, v) in h.tri.iter().enumerate() {
-                if !h.corner[k] {
-                    continue;
-                }
-                if let Some(sp) = cam.project(*v, ws.size()) {
-                    let dd = (sp - local).length();
-                    if dd < best_d {
-                        best_d = dd;
-                        best = (*v, true);
-                    }
-                }
-            }
-            best
-        });
+        // A click adds a face to the measurement or takes it out again; a click
+        // on nothing starts over.
         if resp.clicked() {
-            if let Some((p, _)) = target {
-                if st.marks.len() >= 2 {
-                    st.marks.clear();
-                    st.mark_faces.clear();
-                }
-                st.marks.push(p);
-                st.mark_faces.push(hit_face);
+            match hit_face {
+                Some(f) => match st.measured.iter().position(|m| *m == f) {
+                    Some(i) => {
+                        st.measured.remove(i);
+                    }
+                    None => st.measured.push(f),
+                },
+                None => st.measured.clear(),
             }
         }
-        draw_measure(ui, &t, ws, &cam, &st.marks, target, st.unit);
+        st.measured.retain(|(p, _)| rows.iter().any(|r| r.name == *p && shown(r)));
+        let key = MeasureKey::new(kind, &st.measured, &rotations, &pose_offsets);
+        if st.measure_cache.as_ref().is_none_or(|(k, _)| *k != key) {
+            let m = measure(picks, real.as_deref(), &st.measured, &rotations, &pose_offsets);
+            st.measure_cache = Some((key, m));
+        }
+        measurement = st.measure_cache.as_ref().map(|c| c.1.clone());
+        if let Some(m) = &measurement {
+            let explode_of = |n: &str| explode_now.iter().find(|o| o.0 == n).map(|o| o.1).unwrap_or(Vec3::ZERO);
+            draw_measure(ui, &t, ws, &cam, m, &explode_of, st.unit);
+        }
     }
 
     // ------------------------------------------------ cursor
     // `viewer.js`: OrbitControls' `cursorStyle = "grab"` shows grab over the view
-    // and grabbing while it orbits or pans. Measuring sets `cursorStyle` to
-    // crosshair, which OrbitControls leaves alone through a drag. Push/pull
-    // (`setDragging`) clears the style and hovers faces: a linked face is grab,
-    // another part a pointer, nothing the default. No face links to a parameter
-    // without the kernel, so a part here is always the pointer. The cards and
-    // tools drawn over the view below set their own cursors after this one.
-    if st.measuring {
-        if resp.hovered() || resp.dragged() {
-            ctx.set_cursor_icon(CursorIcon::Crosshair);
-        }
-    } else if resp.dragged() || resp.is_pointer_button_down_on() {
+    // and grabbing while it orbits or pans. A face that can be picked (or
+    // measured) shows the pointer. The cards and tools drawn over the view
+    // below set their own cursors after this one.
+    if resp.dragged() || resp.is_pointer_button_down_on() {
         ctx.set_cursor_icon(CursorIcon::Grabbing);
-    } else if resp.hovered() && picking && hit_face.is_some() {
-        // A face of a real part can be picked.
+    } else if resp.hovered() && (picking || st.measuring) && hit_face.is_some() {
         ctx.set_cursor_icon(CursorIcon::PointingHand);
-    } else if resp.hovered() && !st.pushing {
+    } else if resp.hovered() {
         ctx.set_cursor_icon(CursorIcon::Grab);
-    } else if resp.hovered() && hit.is_some() {
-        ctx.set_cursor_icon(CursorIcon::PointingHand);
     }
 
     // ------------------------------------------------ toolbar
@@ -619,7 +565,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if has_parts {
         let (mut tui, tf) = rise_ui(ui, "toolbar", 0.4);
         tui.with_visual_transform(tf, |ui| {
-            toolbar(ui, &t, ws, st, can_push, can_move, &changed);
+            toolbar(ui, &t, ws, st, can_explode, can_move);
             match view_cube(ui, &t, ws, st.views.get_mut(&project.id).unwrap(), (clo, chi)) {
                 Cube::Turn(to) => {
                     let from = st.views[&project.id].cam;
@@ -647,11 +593,10 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
 
     // ------------------------------------------------ instructions
-    // `.instructions` stacks (column-reverse, gap 8) the ruler/push bar, the
-    // changes card and the section card. The bars and the changes card sit in a
-    // `.measure-wrap` that slides open and shut (`slide` 200ms cubicOut) and fade
-    // in as they mount (`fade 160ms`); the section card flies from y−5 and back
-    // (`fly` 180ms cubicOut). Each plays its outro with the state it had.
+    // Cards stacked under the toolbar: the build status, the picked face, the
+    // measure card (sliding open and shut, `slide` 200ms cubicOut, fading in as
+    // it mounts) and the section card (flying from y−5 and back, `fly` 180ms
+    // cubicOut). Each plays its outro with the state it had.
     let mut iy = ws.top() + 60.0;
     if let Some(ds) = &doc_status
         && let Some(h) = status_card(ui, &t, ws, iy, ds, &mut actions)
@@ -676,65 +621,28 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
         (c, egui::emath::TSTransform::from_translation(vec2(0.0, dy)))
     };
-    let bars_on = st.measuring || st.pushing;
-    if bars_on {
-        st.bar_measure = st.measuring;
-    }
-    let bar_at = appear("measure-bar", bars_on);
-    if let Some(k) = widgets::transition(&ctx, sid.with("measure-wrap"), bars_on, 0.2, widgets::cubic_out) {
+    let bar_at = appear("measure-bar", st.measuring);
+    if let Some(k) = widgets::transition(&ctx, sid.with("measure-wrap"), st.measuring, 0.2, widgets::cubic_out) {
         let fade = bar_at.map_or(1.0, |at| widgets::play(&ctx, at, 0.0, 0.16, widgets::ease));
-        let h = if st.bar_measure { 50.0 } else { 42.0 };
-        // slide: the height (clipping the bar, `overflow: hidden` while it runs)
-        // and opacity min(t·20, 1) together.
+        let h = st.measure_h;
+        // slide: the height (clipping the card while it runs) and opacity min(t·20, 1) together.
         let (mut cui, _) = card_ui(ui, "measure-wrap", fade * widgets::slide_opacity(k), 0.0, (k < 1.0).then_some(iy + h * k));
-        if st.bar_measure {
-            ruler_bar(&mut cui, &t, ws, iy, st, &mut actions);
-        } else {
-            push_bar(&mut cui, &t, ws, iy, st);
-        }
-        iy += h * k + 8.0;
+        let shown_m = if st.measuring { measurement.as_ref() } else { None };
+        // At the left under the toolbar, clear of the model (the parts card
+        // folds away while measuring).
+        let h = measure_card(&mut cui, &t, ws, iy, st, shown_m, &mut actions);
+        st.measure_h = h;
     }
-    // Between faces of real parts: which faces, and their gap or angle.
-    if st.measuring
-        && let Some(b) = &real
-        && st.mark_faces.iter().any(|f| f.is_some())
-    {
-        let h = measure_card(ui, &t, ws, iy, b, &st.marks, &st.mark_faces, st.unit);
-        iy += h + 8.0;
-    }
-    let changes_on = st.show_changes && !st.measuring && !st.pushing && latest.as_ref().is_some_and(|b| !b.changed.is_empty());
-    let changes_at = appear("changes-card", changes_on);
-    if let (Some(k), Some(b)) = (widgets::transition(&ctx, sid.with("changes-wrap"), changes_on, 0.2, widgets::cubic_out), &latest) {
-        let fade = changes_at.map_or(1.0, |at| widgets::play(&ctx, at, 0.0, 0.16, widgets::ease));
-        let h = changes_height(&rows);
-        let (mut cui, _) = card_ui(ui, "changes", fade * widgets::slide_opacity(k), 0.0, (k < 1.0).then_some(iy + h * k));
-        changes_card(&mut cui, &t, ws, iy, st, b, &rows);
-        iy += h * k + 8.0;
-    }
-    if let Some(s) = st.section {
-        st.section_last = Some(s);
-    }
-    let sec_k = widgets::transition(&ctx, sid.with("section"), st.section.is_some(), 0.18, widgets::cubic_out);
-    let span_of = |s: Section| (clo[s.axis], chi[s.axis]);
-    if let (Some(k), Some(last)) = (sec_k, st.section_last) {
-        let (mut cui, tf) = card_ui(ui, "section", k, -5.0 * (1.0 - k), None);
-        if st.section.is_some() {
-            cui.with_visual_transform(tf, |ui| section_card(ui, &t, ws, iy, &mut st.section, span_of(last)));
-        } else {
-            // Flying out: the card as it was, its controls inert.
-            let mut gone = Some(last);
-            cui.with_visual_transform(tf, |ui| section_card(ui, &t, ws, iy, &mut gone, span_of(last)));
-        }
-    }
+    section_overlay(ui, &t, ws, iy, &mut st.section, &mut st.section_last, (clo, chi));
 
     // ------------------------------------------------ builds, parts
-    let parts_open = st.parts_expanded.unwrap_or(!st.params_open && !st.motion_open && !st.measuring && !st.pushing && st.section.is_none() && ws.width() >= 720.0);
+    let parts_open = st.parts_expanded.unwrap_or(!st.params_open && !st.motion_open && !st.measuring && st.section.is_none() && ws.width() >= 720.0);
     // The builds card flies up 12px (`fly` 260ms cubicOut); the parts card rises
     // (`rise 240ms var(--ease)`), as the editor mounts.
     if latest.is_some() {
         let k = widgets::play(&ctx, mounted, 0.0, 0.26, widgets::cubic_out);
         let (mut cui, tf) = card_ui(ui, "builds", k, 12.0 * (1.0 - k), None);
-        cui.with_visual_transform(tf, |ui| builds_card(ui, &t, ws, st, &builds, &rows, parts_open, &project, &changed, live));
+        cui.with_visual_transform(tf, |ui| builds_card(ui, &t, ws, st, &builds, &rows, parts_open, &project, live));
     }
     if has_parts {
         let k = widgets::play(&ctx, mounted, 0.0, 0.24, widgets::ease);
@@ -770,10 +678,16 @@ pub fn bed3(p: &data::Project) -> (f32, f32, f32) {
     (p.canvas[0], p.canvas[1], p.canvas[2])
 }
 
-/// Print layout lays parts flat in a row; the exploded view pushes them apart.
-fn offsets(st: &ModelState, rows: &[PartRow], weight: f32) -> Vec<(&'static str, Vec3)> {
+/// How far apart the exploded view pulls the parts, as a share of the
+/// assembly's diagonal.
+const EXPLODE: f32 = 0.27;
+
+/// The exploded view, `k` of the way there (0 assembled, 1 exploded): each
+/// printed part moves out from the middle of the assembly, along the line
+/// from the middle to its own centre. References stay where they are.
+fn explode_offsets(rows: &[PartRow], k: f32) -> Vec<(&'static str, Vec3)> {
     let printed: Vec<&PartRow> = rows.iter().filter(|r| !r.reference).collect();
-    if printed.is_empty() {
+    if printed.len() < 2 || k <= 0.0 {
         return vec![];
     }
     let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
@@ -782,42 +696,17 @@ fn offsets(st: &ModelState, rows: &[PartRow], weight: f32) -> Vec<(&'static str,
         hi = hi.max(r.hi);
     }
     let center = (lo + hi) / 2.0;
-    if st.layout == 1 {
-        let gap = 10.0;
-        let total: f32 = printed.iter().map(|r| r.hi.x - r.lo.x).sum::<f32>() + gap * (printed.len() - 1) as f32;
-        let mut x = center.x - total / 2.0;
-        return printed
-            .iter()
-            .map(|r| {
-                let w = r.hi.x - r.lo.x;
-                let c = (r.lo + r.hi) / 2.0;
-                let off = vec3(x + w / 2.0 - c.x, center.y - c.y, lo.z - r.lo.z);
-                x += w + gap;
-                (r.name, off)
-            })
-            .collect();
-    }
-    let e = st.assembly.explode * weight;
-    if e <= 0.0 {
-        return vec![];
-    }
     let diag = (hi - lo).length();
     printed
         .iter()
         .map(|r| {
             let c = (r.lo + r.hi) / 2.0;
             let d = c - center;
-            let d = if d.length() < 1.0 { Vec3::ZERO } else { d.normalize() };
-            (r.name, d * e * diag * 0.45)
+            // A part sitting in the middle goes up out of the others.
+            let d = if d.length() < 1.0 { Vec3::Z } else { d.normalize() };
+            (r.name, d * k * diag * EXPLODE)
         })
         .collect()
-}
-
-/// Where the viewer puts the bed for the assembled model (under the content).
-fn assembled_bed(rows: &[PartRow]) -> Vec3 {
-    let (lo, hi) = content_box(rows, &[], |_| true);
-    let c = (lo + hi) / 2.0;
-    vec3(c.x, c.y, lo.z - 0.02)
 }
 
 fn content_box(rows: &[PartRow], offsets: &[(&'static str, Vec3)], include: impl Fn(&PartRow) -> bool) -> (Vec3, Vec3) {
@@ -845,33 +734,33 @@ pub fn frame_box(lo: Vec3, hi: Vec3, dir: Vec3) -> Camera {
     cam
 }
 
-/// A part's triangles for picking; real parts also map each to its B-rep face
-/// and flag which corners are B-rep vertices.
+/// A part's triangles for picking and measuring, each mapped to its face (a
+/// B-rep face for real parts, a flat face of the mesh otherwise).
 struct PickPart {
     name: &'static str,
     reference: bool,
     tris: Vec<[Vec3; 3]>,
     face: Vec<u32>,
-    corner: Vec<[bool; 3]>,
 }
 
 fn pick_parts(kind: ModelKind) -> Vec<PickPart> {
     if let Some(b) = crate::real::get(kind) {
-        return b.parts.iter().map(|p| PickPart { name: p.name, reference: p.reference, tris: p.tris.clone(), face: p.tri_face.clone(), corner: p.corner.clone() }).collect();
+        return b.parts.iter().map(|p| PickPart { name: p.name, reference: p.reference, tris: p.tris.clone(), face: p.tri_face.clone() }).collect();
     }
     crate::models::build(kind)
         .into_iter()
-        .map(|p| PickPart { name: p.name, reference: p.reference, tris: p.meshes.iter().flat_map(|(m, _)| m.tris.clone()).collect(), face: vec![], corner: vec![] })
+        .map(|p| {
+            let tris: Vec<[Vec3; 3]> = p.meshes.iter().flat_map(|(m, _)| m.tris.clone()).collect();
+            // No B-rep faces: the flat faces of the mesh stand in for them.
+            let face = measure::plane_groups(&tris);
+            PickPart { name: p.name, reference: p.reference, tris, face }
+        })
         .collect()
 }
 
-/// A ray's hit: the part, the point, the triangle (moved with the part), which
-/// of its corners snap, and the B-rep face (real parts).
+/// A ray's hit: the part and the face.
 struct Hit {
     part: &'static str,
-    p: Vec3,
-    tri: [Vec3; 3],
-    corner: [bool; 3],
     face: Option<u32>,
 }
 
@@ -923,8 +812,7 @@ fn pick(parts: &[PickPart], offsets: &[(&'static str, Vec3)], rotations: &[(&'st
                     continue;
                 }
             }
-            let corner = pp.corner.get(ti).copied().unwrap_or([true; 3]);
-            best = Some((rank, Hit { part: pp.name, p: hit, tri: [a, b, c], corner, face: pp.face.get(ti).copied() }));
+            best = Some((rank, Hit { part: pp.name, face: pp.face.get(ti).copied() }));
         }
     }
     best.map(|(_, h)| h)
@@ -935,57 +823,97 @@ fn pick(parts: &[PickPart], offsets: &[(&'static str, Vec3)], rotations: &[(&'st
 #[derive(Clone, Copy, PartialEq)]
 enum ToolKind {
     Measure,
-    Push,
-    Changes,
     Section,
     Move,
     Params,
 }
 
-fn toolbar(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, can_push: bool, can_move: bool, changed: &[&str]) {
+fn toolbar(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, can_explode: bool, can_move: bool) {
     let top = ws.top() + 14.0;
-    let mut layout = st.layout;
-    let seg = widgets::segmented_with(ui, pos2(ws.left() + 14.0, top), Align2::LEFT_TOP, "layout", &[SegOpt::label("Assembled"), SegOpt::label("Print layout")], &mut layout, true, true);
-    if layout != st.layout {
-        st.layout = layout;
-        st.marks.clear();
-                    st.mark_faces.clear();
+    // Assembled or exploded, for designs of more than one part. The segmented
+    // control's thumb slides over (and the parts glide) as it changes; with one
+    // part it fades and shrinks away and the tools slide into its place.
+    let ctx = ui.ctx().clone();
+    let sid = ui.scope_id().with("layout-seg");
+    let sk = widgets::tween(&ctx, sid, if can_explode { 1.0 } else { 0.0 }, 0.24, widgets::ease);
+    let mut x0 = ws.left() + 14.0;
+    if sk > 0.0 {
+        let mut layout = st.layout;
+        let mut sui = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt("layout-seg-ui"));
+        sui.multiply_opacity(sk);
+        if !can_explode {
+            sui.disable();
+        }
+        let seg = widgets::segmented_with(&mut sui, pos2(x0, top), Align2::LEFT_TOP, "layout", &[SegOpt::label("Assembled"), SegOpt::label("Exploded")], &mut layout, true, true);
+        if layout != st.layout && can_explode {
+            st.layout = layout;
+        }
+        x0 += (seg.width() + 8.0) * sk;
     }
 
     // Tools pill: 3px padding, 28px round tools, 3px gaps; None is the divider.
-    let mut tools: Vec<Option<(ToolKind, &'static str, bool, &'static str)>> = vec![Some((ToolKind::Measure, icons::RULER, st.measuring, "Measure (M)"))];
-    if can_push {
-        tools.push(Some((ToolKind::Push, icons::GRAB, st.pushing, "Push/pull faces to change dimensions (D)")));
-    }
-    if !changed.is_empty() {
-        tools.push(Some((ToolKind::Changes, icons::GIT_COMPARE_ARROWS, st.show_changes, "What the last build changed")));
-    }
+    let mut tools: Vec<Option<(ToolKind, &'static str, bool, &'static str)>> = vec![Some((ToolKind::Measure, icons::RULER, st.measuring, "Measure faces (M)"))];
     tools.push(Some((ToolKind::Section, icons::SCISSORS, st.section.is_some(), if st.section.is_some() { "Remove section" } else { "Section view" })));
     tools.push(None);
     if can_move {
-        tools.push(Some((ToolKind::Move, icons::MOVE3D, st.motion_open, "Exploded view")));
+        tools.push(Some((ToolKind::Move, icons::MOVE3D, st.motion_open, "Move joints")));
     }
     tools.push(Some((ToolKind::Params, icons::SLIDERS_HORIZONTAL, st.params_open, "Parameters (P)")));
 
+    let pill_tools: Vec<Option<(&'static str, bool, &'static str)>> = tools.iter().map(|x| x.map(|(_, ic, on, tip)| (ic, on, tip))).collect();
+    let (_, clicked) = tools_pill(ui, t, pos2(x0, top), &pill_tools, "tools");
+    let Some(kind) = clicked.and_then(|i| tools[i]).map(|x| x.0) else { return };
+    match kind {
+        ToolKind::Measure => {
+            st.measuring = !st.measuring;
+            st.measured.clear();
+            if st.measuring {
+                st.motion_open = false;
+            }
+        }
+        ToolKind::Section => {
+            if st.section.is_some() {
+                st.section = None;
+            } else {
+                st.motion_open = false;
+                st.section = Some(Section::default());
+            }
+        }
+        ToolKind::Move => {
+            st.motion_open = !st.motion_open;
+            if st.motion_open {
+                st.measuring = false;
+                st.section = None;
+            }
+        }
+        ToolKind::Params => st.params_open = !st.params_open,
+    }
+}
+
+/// The view's tools pill (`.tools`): round 28px tools on a raised, blurred
+/// pill, 3px padding and gaps; `None` is a divider. Shared by the model and
+/// simulation views. Returns the pill and the index of the tool clicked.
+pub(crate) fn tools_pill(ui: &mut Ui, t: &Theme, at: Pos2, tools: &[Option<(&'static str, bool, &'static str)>], salt: &str) -> (Rect, Option<usize>) {
     let n_tools = tools.iter().filter(|x| x.is_some()).count();
-    let w = 6.0 + n_tools as f32 * 28.0 + 5.0 + (tools.len() - 1) as f32 * 3.0;
-    let pill = Rect::from_min_size(pos2(seg.right() + 8.0, top), vec2(w, 34.0));
+    let w = 6.0 + n_tools as f32 * 28.0 + (tools.len() - n_tools) as f32 * 5.0 + (tools.len().max(1) - 1) as f32 * 3.0;
+    let pill = Rect::from_min_size(at, vec2(w, 34.0));
     let p = ui.painter().clone();
     // `.tools { background: var(--raised); backdrop-filter: blur(12px); box-shadow: var(--shadow-sm) }`.
     widgets::shadows(&p, pill, cr(17.0), &t.shadow_sm());
-    cover(ui, pill, "tools");
+    cover(ui, pill, salt);
     widgets::backdrop_blur(&p, pill, 17.0, 12.0);
     p.rect_filled(pill, cr(17.0), t.raised);
     let mut x = pill.left() + 3.0;
     let cy = pill.center().y;
+    let mut clicked = None;
     for (i, tool) in tools.iter().enumerate() {
-        let Some((kind, ic, on, tip)) = *tool else {
+        let Some((ic, on, tip)) = *tool else {
             p.line_segment([pos2(x + 2.5, cy - 8.0), pos2(x + 2.5, cy + 8.0)], Stroke::new(1.0, t.line2));
             x += 5.0 + 3.0;
             continue;
         };
         let r = Rect::from_min_size(pos2(x, cy - 14.0), vec2(28.0, 28.0));
-        let id = ui.scope_id().with(("tool", i));
+        let id = ui.scope_id().with((salt, "tool", i));
         let resp = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip);
         // `.tool { transition: color 150ms, background-color 150ms, scale 160ms var(--ease) }`,
         // `:active { scale: .9 }`.
@@ -998,53 +926,12 @@ fn toolbar(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, can_push: bool
             ui.painter().rect_filled(r, cr(14.0), bg);
             icons::paint(ui.painter(), ic, r.center(), 15.0, fg);
         });
-        if kind == ToolKind::Changes {
-            let g = galley(ui, changed.len().to_string(), mono(9.0, 600), Color32::WHITE);
-            let bw = (g.size().x + 6.0).max(13.0);
-            let br = Rect::from_min_size(pos2(r.right() - 1.0 - bw, r.top() + 1.0), vec2(bw, 13.0));
-            p.rect_filled(br, cr(6.5), CHANGE);
-            put(&p, br.center(), Align2::CENTER_CENTER, g);
-        }
         if resp.clicked() {
-            match kind {
-                ToolKind::Measure => {
-                    st.measuring = !st.measuring;
-                    st.marks.clear();
-                    st.mark_faces.clear();
-                    if st.measuring {
-                        st.pushing = false;
-                        st.motion_open = false;
-                    }
-                }
-                ToolKind::Push => {
-                    st.pushing = !st.pushing;
-                    if st.pushing {
-                        st.measuring = false;
-                        st.motion_open = false;
-                    }
-                }
-                ToolKind::Changes => st.show_changes = !st.show_changes,
-                ToolKind::Section => {
-                    if st.section.is_some() {
-                        st.section = None;
-                    } else {
-                        st.motion_open = false;
-                        st.section = Some(Section::default());
-                    }
-                }
-                ToolKind::Move => {
-                    st.motion_open = !st.motion_open;
-                    if st.motion_open {
-                        st.measuring = false;
-                        st.pushing = false;
-                        st.section = None;
-                    }
-                }
-                ToolKind::Params => st.params_open = !st.params_open,
-            }
+            clicked = Some(i);
         }
         x += 28.0 + 3.0;
     }
+    (pill, clicked)
 }
 
 // ---------------------------------------------------------------- view cube
@@ -1223,122 +1110,6 @@ fn point_in_quad(p: Pos2, q: &[Pos2]) -> bool {
 
 // ---------------------------------------------------------------- measure
 
-fn draw_measure(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, marks: &[Vec3], target: Option<(Vec3, bool)>, unit: usize) {
-    let p = ui.painter().with_clip_rect(ws.intersect(ui.clip_rect()));
-    // `.measure-label { animation: fade 140ms var(--ease) }` as each label mounts.
-    let label_fade = |salt: &str, on: bool| {
-        let at = widgets::appeared(ui.ctx(), ui.scope_id().with(salt), on);
-        let mut lp = p.clone();
-        if let Some(at) = at {
-            lp.multiply_opacity(widgets::play(ui.ctx(), at, 0.0, 0.14, widgets::ease));
-        }
-        lp
-    };
-    let to = |v: Vec3| cam.project(v, ws.size()).map(|q| q + ws.min.to_vec2());
-    let projected: Vec<Option<Pos2>> = marks.iter().map(|m| to(*m)).collect();
-    let hover = target.and_then(|(v, s)| to(v).map(|q| (q, s, v)));
-    let a = projected.first().copied().flatten();
-    let (b, b_world) = if marks.len() >= 2 { (projected[1], Some(marks[1])) } else { (hover.map(|h| h.0), hover.map(|h| h.2)) };
-    let measured = !marks.is_empty() && b.is_some();
-    if let (true, Some(a), Some(b)) = (measured, a, b) {
-        if marks.len() == 1 {
-            p.extend(Shape::dashed_line(&[a, b], Stroke::new(4.0, Color32::WHITE), 6.0, 4.0));
-            p.extend(Shape::dashed_line(&[a, b], Stroke::new(2.0, ORANGE), 6.0, 4.0));
-        } else {
-            p.line_segment([a, b], Stroke::new(4.0, Color32::WHITE));
-            p.line_segment([a, b], Stroke::new(2.0, ORANGE));
-        }
-    }
-    for q in projected.iter().flatten() {
-        p.circle(*q, 5.0, ORANGE, Stroke::new(2.0, Color32::WHITE));
-    }
-    let corner_p = label_fade("corner-label", hover.is_some_and(|h| h.1));
-    if let Some((q, snapped, _)) = hover {
-        let (r0, r1, r2) = if snapped { (13.0, 9.0, 4.0) } else { (10.0, 7.0, 2.5) };
-        p.circle_filled(q, r0, alpha(ORANGE, 0.2));
-        p.circle_stroke(q, r1, Stroke::new(3.5, Color32::WHITE));
-        p.circle_stroke(q, r1, Stroke::new(if snapped { 2.5 } else { 1.5 }, ORANGE));
-        p.circle_filled(q, r2, ORANGE);
-        if snapped {
-            let g = galley(ui, "Corner", sans(12.0, 600), t.text);
-            let r = Rect::from_min_size(pos2(q.x - g.size().x / 2.0 - 9.0, q.y + 18.0), g.size() + vec2(18.0, 8.0));
-            widgets::shadows(&corner_p, r, cr(7.0), &t.shadow_sm());
-            corner_p.rect_filled(r, cr(7.0), t.raised);
-            put(&corner_p, r.center(), Align2::CENTER_CENTER, g);
-        }
-    }
-    let label_p = label_fade("measure-label", measured && a.is_some() && b.is_some());
-    if let (true, Some(a), Some(b), Some(bw)) = (measured, a, b, b_world) {
-        let p = &label_p;
-        let d = marks[0].distance(bw);
-        let g = galley(ui, format!("{} {}", length_text(d, unit), UNITS[unit].0), mono(11.5, 650), t.on_accent);
-        let mid = pos2((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
-        let size = g.size() + vec2(18.0, 8.0);
-        let vertical = (a.y - b.y).abs() > (a.x - b.x).abs();
-        let r = if vertical { Rect::from_min_size(pos2(mid.x + 16.0, mid.y - size.y / 2.0), size) } else { Rect::from_min_size(pos2(mid.x - size.x / 2.0, mid.y - size.y - 16.0), size) };
-        widgets::shadows(&p, r, cr(7.0), &t.shadow_sm());
-        p.rect_filled(r, cr(7.0), t.accent);
-        put(&p, r.center(), Align2::CENTER_CENTER, g);
-    }
-}
-
-/// The ruler card: icon, readout, unit picker, Done.
-fn ruler_bar(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, st: &mut ModelState, actions: &mut Vec<Action>) -> f32 {
-    let w = 288f32.min(ws.width() - 28.0);
-    let r = Rect::from_min_size(pos2(ws.center().x - w / 2.0, top), vec2(w, 50.0));
-    let p = ui.painter().clone();
-    // `.measure-bar`: backdrop-filter blur(14px).
-    widgets::card_blur(&p, r, 16.0, t.raised, Some(t.line), &t.shadow(), 14.0);
-    cover(ui, r, "ruler");
-    let cy = r.center().y;
-    let icon = Rect::from_min_size(pos2(r.left() + 8.0, cy - 17.0), vec2(34.0, 34.0));
-    p.rect_filled(icon, cr(10.0), Color32::from_rgba_unmultiplied(0xf0, 0x80, 0x2e, 0x1a));
-    icons::paint(&p, icons::RULER, icon.center(), 17.0, hex(0xef7925));
-    let mut x = icon.right() + 8.0;
-    if st.marks.len() >= 2 {
-        let d = st.marks[0].distance(st.marks[1]);
-        let g = widgets::galley_ls(ui, &length_text(d, st.unit), sans(23.0, 700), t.text, -0.035);
-        let gw = g.size().x;
-        put(&p, pos2(x, cy), Align2::LEFT_CENTER, g);
-        x += gw + 8.0;
-    } else {
-        let s = if st.marks.is_empty() { "Select start" } else { "Select end" };
-        let g = galley(ui, s, sans(13.0, 560), t.text);
-        let gw = g.size().x;
-        put(&p, pos2(x, cy), Align2::LEFT_CENTER, g);
-        x += gw + 8.0;
-    }
-    // Unit button.
-    let g = galley(ui, UNITS[st.unit].0, sans(14.0, 600), t.text2);
-    let gw = g.size().x;
-    let uw = (gw + 4.0 + 13.0 + 10.0).max(44.0);
-    let ur = Rect::from_min_size(pos2(x, cy - 15.0), vec2(uw, 30.0));
-    let resp = ui.interact(ur, ui.scope_id().with("unit"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    let h = widgets::hover_css(ui, &resp);
-    if h > 0.0 {
-        p.rect_filled(ur, cr(9.0), alpha(t.accent_bg, h));
-    }
-    let sx = ur.center().x - (gw + 4.0 + 13.0) / 2.0;
-    put(&p, pos2(sx, cy), Align2::LEFT_CENTER, g);
-    icons::paint(&p, icons::CHEVRON_DOWN, pos2(sx + gw + 4.0 + 6.5, cy), 13.0, t.muted);
-    if resp.clicked() {
-        actions.push(Action::UnitMenu(pos2(ur.left(), ur.bottom() + 6.0)));
-    }
-    // Done.
-    let g = galley(ui, "Done", sans(12.5, 600), t.text);
-    let dr = Rect::from_min_size(pos2(r.right() - 8.0 - g.size().x - 28.0, cy - 15.0), vec2(g.size().x + 28.0, 30.0));
-    let resp = ui.interact(dr, ui.scope_id().with("measure-done"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Stop measuring (Esc)");
-    let h = widgets::hover_css(ui, &resp);
-    p.rect_filled(dr, cr(10.0), lerp_color(t.accent_bg, t.line2, h));
-    put(&p, dr.center(), Align2::CENTER_CENTER, g);
-    if resp.clicked() {
-        st.measuring = false;
-        st.marks.clear();
-                    st.mark_faces.clear();
-    }
-    r.bottom()
-}
-
 /// A card or tool over the view takes the pointer, as one over the canvas does
 /// in the DOM: its padding shows the default cursor rather than the view's grab.
 /// It senses drags so egui's hit test picks it over the view (a click-only
@@ -1357,67 +1128,41 @@ fn done_pill(ui: &mut Ui, t: &Theme, right: f32, cy: f32, label: &str, salt: &st
     resp.clicked()
 }
 
-fn push_bar(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, st: &mut ModelState) -> f32 {
-    let hint = "Drag a highlighted face or click another to find its dimension.";
-    let tw = widgets::text_width(ui, hint, sans(12.5, 500));
-    let w = (14.0 + 14.0 + 8.0 + tw + 8.0 + 70.0 + 6.0).min(680f32.min(ws.width() - 28.0));
-    let r = Rect::from_min_size(pos2(ws.center().x - w / 2.0, top), vec2(w, 42.0));
-    let p = ui.painter().clone();
-    widgets::card_blur(&p, r, 14.0, t.raised, Some(t.line), &t.shadow(), 14.0);
-    cover(ui, r, "push");
-    let cy = r.center().y;
-    icons::paint(&p, icons::GRAB, pos2(r.left() + 14.0 + 7.0, cy), 14.0, t.text);
-    let g = galley_elide(ui, hint, sans(12.5, 500), t.text, w - 14.0 - 22.0 - 8.0 - 76.0);
-    put(&p, pos2(r.left() + 14.0 + 22.0, cy), Align2::LEFT_CENTER, g);
-    if done_pill(ui, t, r.right() - 6.0, cy, "Done", "push-done") {
-        st.pushing = false;
+/// The section card centred over the view at `top`, flying in from 5px up and
+/// back out (`fly` 180ms cubicOut) with the state it had. `last` keeps that
+/// state for the outro; `(lo, hi)` is what the cut spans. Shared by the model
+/// and simulation views.
+pub(crate) fn section_overlay(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, section: &mut Option<Section>, last: &mut Option<Section>, (lo, hi): (Vec3, Vec3)) {
+    if let Some(s) = section.as_mut() {
+        if s.at.is_nan() && lo.is_finite() && hi.is_finite() {
+            s.at = ((lo[s.axis] + hi[s.axis]) / 2.0 * 100.0).round() / 100.0;
+        }
+        *last = Some(*s);
     }
-    r.bottom()
+    let ctx = ui.ctx().clone();
+    let k = widgets::transition(&ctx, ui.scope_id().with("section"), section.is_some(), 0.18, widgets::cubic_out);
+    let (Some(k), Some(was)) = (k, *last) else { return };
+    let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt("section"));
+    cui.multiply_opacity(k);
+    let tf = egui::emath::TSTransform::from_translation(vec2(0.0, -5.0 * (1.0 - k)));
+    let span = (lo[was.axis], hi[was.axis]);
+    if section.is_some() {
+        cui.with_visual_transform(tf, |ui| section_card(ui, t, ws, top, section, span));
+    } else {
+        // Flying out: the card as it was, its controls inert.
+        let mut gone = Some(was);
+        cui.with_visual_transform(tf, |ui| section_card(ui, t, ws, top, &mut gone, span));
+    }
 }
 
-/// The changes card's height: head and one line per printed part.
-fn changes_height(rows: &[PartRow]) -> f32 {
-    6.0 + 28.0 + 4.0 + rows.iter().filter(|r| !r.reference).count() as f32 * 20.0 + 6.0
-}
-
-fn changes_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, st: &mut ModelState, b: &crate::real::BuildLog, rows: &[PartRow]) -> f32 {
-    let lines: Vec<(String, String, bool)> = rows
-        .iter()
-        .filter(|r| !r.reference)
-        .map(|r| match b.changed.iter().find(|c| c.0 == r.name) {
-            Some(c) => (r.label.clone(), c.1.clone(), true),
-            None => (r.label.clone(), "unchanged".into(), false),
-        })
-        .collect();
-    let h = changes_height(rows);
-    let w = 340f32.min(ws.width() - 28.0);
-    let r = Rect::from_min_size(pos2(ws.center().x - w / 2.0, top), vec2(w, h));
-    let p = ui.painter().clone();
-    // `.changes-card`: backdrop-filter blur(14px).
-    widgets::card_blur(&p, r, 14.0, t.raised, Some(t.line), &t.shadow(), 14.0);
-    cover(ui, r, "changes");
-    let hy = r.top() + 6.0 + 14.0;
-    icons::paint(&p, icons::GIT_COMPARE_ARROWS, pos2(r.left() + 14.0 + 7.0, hy), 14.0, t.text);
-    let g = galley(ui, "Changed", sans(12.5, 700), t.text);
-    let gw = g.size().x;
-    put(&p, pos2(r.left() + 14.0 + 22.0, hy), Align2::LEFT_CENTER, g);
-    let g = galley(ui, format!("in build {}", b.n), sans(12.5, 500), t.muted);
-    put(&p, pos2(r.left() + 14.0 + 22.0 + gw + 4.0, hy), Align2::LEFT_CENTER, g);
-    if done_pill(ui, t, r.right() - 6.0, hy, "Done", "changes-done") {
-        st.show_changes = false;
+/// Where a section cuts: the plane's normal and offset (what is past it is cut away).
+pub(crate) fn section_clip(s: Section) -> Option<(Vec3, f32)> {
+    if s.at.is_nan() {
+        return None;
     }
-    let mut y = r.top() + 6.0 + 28.0 + 4.0 + 10.0;
-    for (label, what, changed) in lines {
-        let op = if changed { 1.0 } else { 0.6 };
-        p.circle_filled(pos2(r.left() + 14.0 + 3.5, y - 1.0), 3.5, alpha(if changed { CHANGE } else { t.line2 }, op));
-        let g = galley(ui, &label, sans(12.5, 700), alpha(t.text, op));
-        let gw = g.size().x;
-        put(&p, pos2(r.left() + 14.0 + 15.0, y), Align2::LEFT_CENTER, g);
-        let g = galley(ui, what, sans(12.5, 500), alpha(t.muted, op));
-        put(&p, pos2(r.left() + 14.0 + 15.0 + gw + 8.0, y), Align2::LEFT_CENTER, g);
-        y += 20.0;
-    }
-    r.bottom()
+    let mut n = Vec3::ZERO;
+    n[s.axis] = 1.0;
+    Some(if s.flip { (-n, -s.at) } else { (n, s.at) })
 }
 
 fn section_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, section: &mut Option<Section>, (lo, hi): (f32, f32)) {
@@ -1498,7 +1243,7 @@ fn section_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, section: &mut Option
 
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
-fn builds_card(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, builds: &[crate::real::BuildLog], rows: &[PartRow], parts_open: bool, project: &data::Project, changed: &[&str], live: bool) {
+fn builds_card(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, builds: &[crate::real::BuildLog], rows: &[PartRow], parts_open: bool, project: &data::Project, live: bool) {
     let Some(latest) = builds.last() else { return };
     let shown = st.viewing.and_then(|n| builds.iter().find(|b| b.n == n)).unwrap_or(latest);
     let open = st.build_open;
@@ -1764,25 +1509,6 @@ fn builds_card(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, builds: &[
             }
             let txt = if passed < total { format!("{passed} of {total} checks pass") } else { format!("All {total} checks pass") };
             widgets::text(ui, &p, pos2(inner.left() + 36.0, c.y), Align2::LEFT_CENTER, &txt, sans(12.5, 600), t.text);
-        }
-        if st.viewing.is_none() && !changed.is_empty() {
-            let label = if st.show_changes { "Hide on model" } else { "Show on model" };
-            let fg = if st.show_changes { t.on_accent } else { t.text };
-            let g = galley(ui, label, sans(12.0, 600), fg);
-            let bw = 11.0 + 13.0 + 6.0 + g.size().x + 11.0;
-            let br = Rect::from_min_size(pos2(inner.right() - bw, y + 1.0), vec2(bw, 28.0));
-            let resp = ui.interact(br, ui.scope_id().with("bd-show"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-            let h = widgets::hover_css(ui, &resp);
-            if st.show_changes {
-                p.rect_filled(br, cr(14.0), t.accent);
-            } else {
-                p.rect(br, cr(14.0), alpha(t.accent_bg, h), Stroke::new(1.0, t.line2), StrokeKind::Inside);
-            }
-            icons::paint(&p, icons::GIT_COMPARE_ARROWS, pos2(br.left() + 11.0 + 6.5, br.center().y), 13.0, fg);
-            put(&p, pos2(br.left() + 11.0 + 13.0 + 6.0, br.center().y), Align2::LEFT_CENTER, g);
-            if resp.clicked() && open {
-                st.show_changes = !st.show_changes;
-            }
         }
     }
 }
@@ -2121,47 +1847,3 @@ fn face_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, part: &crate::real::Par
     h
 }
 
-/// The faces two marks are on, and between two flat faces their gap along the
-/// normal (parallel) or their angle.
-#[allow(clippy::too_many_arguments)]
-fn measure_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, b: &crate::real::Build, marks: &[Vec3], faces: &[Option<(&'static str, u32)>], unit: usize) -> f32 {
-    let face = |i: usize| faces.get(i).copied().flatten().and_then(|(part, f)| b.part(part).map(|p| (p, f)));
-    let mut lines: Vec<(Option<&str>, String, Color32)> = vec![];
-    for (i, label) in ["A", "B"].iter().enumerate() {
-        if let Some((p, f)) = face(i) {
-            lines.push((Some(label), p.face_name(f), t.text));
-        }
-    }
-    let plane = |i: usize| face(i).and_then(|(p, f)| p.faces.get(f as usize)).and_then(|f| f.plane);
-    if let (Some((_, n1)), Some((_, n2)), 2) = (plane(0), plane(1), marks.len()) {
-        let c = n1.dot(n2).clamp(-1.0, 1.0);
-        if c.abs() > 0.9999 {
-            let gap = (marks[1] - marks[0]).dot(n1).abs();
-            lines.push((None, format!("Parallel faces · gap {} {} along {}", length_text(gap, unit), UNITS[unit].0, direction(n1).trim_start_matches(['+', '-'])), ORANGE));
-        } else {
-            lines.push((None, format!("Angle between faces {:.1}°", c.acos().to_degrees()), ORANGE));
-        }
-    }
-    let w = 420f32.min(ws.width() - 28.0);
-    let h = 10.0 + lines.len() as f32 * 20.0 + 8.0;
-    let r = Rect::from_min_size(pos2(ws.center().x - w / 2.0, top), vec2(w, h));
-    let p = ui.painter().clone();
-    widgets::card_blur(&p, r, 14.0, t.raised, Some(t.line), &t.shadow(), 14.0);
-    cover(ui, r, "measure-faces");
-    let mut y = r.top() + 10.0 + 10.0;
-    for (label, text, color) in lines {
-        let mut x = r.left() + 14.0;
-        if let Some(l) = label {
-            let g = galley(ui, l, sans(11.5, 700), ORANGE);
-            put(&p, pos2(x, y), Align2::LEFT_CENTER, g);
-            x += 16.0;
-            let g = galley_elide(ui, &text, mono(12.0, 600), color, r.right() - 14.0 - x);
-            put(&p, pos2(x, y), Align2::LEFT_CENTER, g);
-        } else {
-            let g = galley_elide(ui, &text, sans(12.5, 650), color, w - 28.0);
-            put(&p, pos2(x, y), Align2::LEFT_CENTER, g);
-        }
-        y += 20.0;
-    }
-    h
-}

@@ -1111,7 +1111,108 @@ fn lh(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32, line_h: f32
 enum MdBlock {
     Para(String),
     Heading(u8, String),
-    List { ordered: bool, items: Vec<String> },
+    /// A list, nested items and all (each item knows its depth).
+    List(Vec<ListItem>),
+    /// A GitHub-style pipe table: column alignments, header cells, body rows.
+    Table { align: Vec<Align2>, head: Vec<String>, rows: Vec<Vec<String>> },
+    /// A fenced code block and its language tag.
+    Code { lang: String, text: String },
+    /// A `>` block quote's Markdown, drawn with `md` inside a bar.
+    Quote(String),
+    /// `---`
+    Rule,
+}
+
+struct ListItem {
+    depth: usize,
+    /// The number written before an ordered item.
+    number: Option<String>,
+    /// A task item's box: `- [ ]` / `- [x]`.
+    task: Option<bool>,
+    text: String,
+}
+
+/// The cells of a `| a | b |` table row (pipes inside code spans or escaped
+/// as `\|` stay in the cell).
+fn table_cells(line: &str) -> Vec<String> {
+    let l = line.trim();
+    let l = l.strip_prefix('|').unwrap_or(l);
+    let l = if l.ends_with('|') && !l.ends_with("\\|") { &l[..l.len() - 1] } else { l };
+    let mut cells = vec![];
+    let mut cur = String::new();
+    let (mut code, mut esc) = (false, false);
+    for c in l.chars() {
+        match c {
+            '|' if esc => {
+                cur.pop();
+                cur.push('|');
+            }
+            '|' if !code => cells.push(std::mem::take(&mut cur).trim().to_string()),
+            '`' => {
+                code = !code;
+                cur.push(c);
+            }
+            _ => cur.push(c),
+        }
+        esc = c == '\\';
+    }
+    cells.push(cur.trim().to_string());
+    cells
+}
+
+/// The alignments of a table's `|---|:--:|--:|` delimiter row, or `None` when
+/// `line` is not one.
+fn table_delims(line: &str) -> Option<Vec<Align2>> {
+    if !line.contains('-') || !line.contains('|') && !line.contains(':') {
+        return None;
+    }
+    table_cells(line)
+        .iter()
+        .map(|c| {
+            let d = c.trim_start_matches(':').trim_end_matches(':');
+            if d.is_empty() || !d.chars().all(|c| c == '-') {
+                return None;
+            }
+            Some(match (c.starts_with(':'), c.ends_with(':')) {
+                (true, true) => Align2::CENTER_TOP,
+                (false, true) => Align2::RIGHT_TOP,
+                _ => Align2::LEFT_TOP,
+            })
+        })
+        .collect()
+}
+
+/// Columns of leading whitespace (a tab is four).
+fn indent_of(line: &str) -> usize {
+    line.chars().take_while(|c| c.is_whitespace()).map(|c| if c == '\t' { 4 } else { 1 }).sum()
+}
+
+/// `---`, `***`, `___` (spaces allowed between).
+fn is_rule(l: &str) -> bool {
+    let s: String = l.chars().filter(|c| !c.is_whitespace()).collect();
+    s.len() >= 3 && ["-", "*", "_"].iter().any(|m| s.chars().all(|c| c.to_string() == *m))
+}
+
+/// A list item's marker: the ordered number if any, and the text after it.
+fn list_marker(l: &str) -> Option<(Option<String>, &str)> {
+    for b in ["- ", "* ", "+ "] {
+        if let Some(r) = l.strip_prefix(b) {
+            return Some((None, r));
+        }
+    }
+    if matches!(l, "-" | "*" | "+") {
+        return Some((None, ""));
+    }
+    let digits = l.chars().take_while(|c| c.is_ascii_digit()).count();
+    if (1..=9).contains(&digits) {
+        let rest = &l[digits..];
+        for d in [". ", ") "] {
+            if let Some(r) = rest.strip_prefix(d) {
+                return Some((Some(l[..digits].to_string()), r));
+            }
+        }
+    }
+    None
 }
 
 fn md_parse(text: &str) -> Vec<MdBlock> {
@@ -1123,136 +1224,459 @@ fn md_parse(text: &str) -> Vec<MdBlock> {
             para.clear();
         }
     };
-    for line in text.lines() {
+    // Indents of the open list's levels.
+    let mut levels: Vec<usize> = vec![];
+    let lines: Vec<&str> = text.lines().collect();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        i += 1;
         let l = line.trim_start();
-        let bullet = l.strip_prefix("- ").or_else(|| l.strip_prefix("* "));
-        let numbered = l.split_once(". ").filter(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())).map(|(_, r)| r);
+        let ind = indent_of(line);
+        let in_list = para.is_empty() && matches!(out.last(), Some(MdBlock::List(_)));
         if l.is_empty() {
             flush(&mut para, &mut out);
-        } else if let Some(h) = l.strip_prefix('#') {
-            flush(&mut para, &mut out);
-            let level = 1 + h.chars().take_while(|c| *c == '#').count() as u8;
-            out.push(MdBlock::Heading(level, h.trim_start_matches('#').trim().to_string()));
-        } else if let Some(s) = bullet.or(numbered) {
-            flush(&mut para, &mut out);
-            let ordered = bullet.is_none();
-            match out.last_mut() {
-                Some(MdBlock::List { ordered: o, items }) if *o == ordered => items.push(s.to_string()),
-                _ => out.push(MdBlock::List { ordered, items: vec![s.to_string()] }),
-            }
-        } else {
-            para.push(l);
+            continue;
         }
+        // A fenced code block runs to its closing fence (or the end).
+        let fence = ["```", "~~~"].into_iter().find(|f| l.starts_with(f));
+        if let Some(f) = fence {
+            flush(&mut para, &mut out);
+            let ticks = l.chars().take_while(|c| Some(*c) == f.chars().next()).count();
+            let lang = l[ticks..].trim().to_string();
+            let mut body = vec![];
+            while i < lines.len() {
+                let c = lines[i];
+                i += 1;
+                let ct = c.trim_start();
+                if ct.starts_with(&f[..1].repeat(ticks)) && ct.trim_start_matches(f.chars().next().unwrap()).trim().is_empty() {
+                    break;
+                }
+                // Drop the fence's own indent from each line.
+                let cut = c.char_indices().take_while(|(k, ch)| *k < ind && ch.is_whitespace()).count();
+                body.push(&c[c.char_indices().nth(cut).map_or(c.len(), |(k, _)| k)..]);
+            }
+            out.push(MdBlock::Code { lang, text: body.join("\n") });
+            continue;
+        }
+        // A table: a row with pipes, then a delimiter row of as many cells.
+        if l.contains('|')
+            && let Some(align) = lines.get(i).and_then(|d| table_delims(d))
+            && align.len() == table_cells(l).len()
+        {
+            flush(&mut para, &mut out);
+            let n = align.len();
+            let fit = |mut r: Vec<String>| {
+                r.resize(n, String::new());
+                r
+            };
+            let head = fit(table_cells(l));
+            i += 1;
+            let mut rows = vec![];
+            while let Some(r) = lines.get(i).filter(|r| r.contains('|') && !r.trim().is_empty()) {
+                rows.push(fit(table_cells(r)));
+                i += 1;
+            }
+            out.push(MdBlock::Table { align, head, rows });
+            continue;
+        }
+        if l.starts_with('>') {
+            flush(&mut para, &mut out);
+            let mut body = vec![];
+            i -= 1;
+            while let Some(q) = lines.get(i).map(|q| q.trim_start()).filter(|q| q.starts_with('>')) {
+                let q = &q[1..];
+                body.push(q.strip_prefix(' ').unwrap_or(q));
+                i += 1;
+            }
+            out.push(MdBlock::Quote(body.join("\n")));
+            continue;
+        }
+        if is_rule(l) {
+            flush(&mut para, &mut out);
+            out.push(MdBlock::Rule);
+            continue;
+        }
+        let hashes = l.chars().take_while(|c| *c == '#').count();
+        if (1..=6).contains(&hashes) && l[hashes..].chars().next().is_none_or(|c| c == ' ') {
+            flush(&mut para, &mut out);
+            out.push(MdBlock::Heading(hashes as u8, l[hashes..].trim().trim_end_matches('#').trim().to_string()));
+            continue;
+        }
+        if let Some((number, rest)) = list_marker(l) {
+            flush(&mut para, &mut out);
+            // A top-level item of the other kind starts a new list.
+            let continues = match out.last() {
+                Some(MdBlock::List(items)) => ind > 0 || items.first().is_some_and(|f| f.number.is_some() == number.is_some()),
+                _ => false,
+            };
+            if !continues {
+                levels.clear();
+                out.push(MdBlock::List(vec![]));
+            }
+            while levels.last().is_some_and(|&top| top > ind + 1) {
+                levels.pop();
+            }
+            if levels.last().is_none_or(|&top| ind > top + 1) {
+                levels.push(ind);
+            }
+            let (task, rest) = match rest.get(..4) {
+                Some("[ ] ") => (Some(false), &rest[4..]),
+                Some("[x] " | "[X] ") => (Some(true), &rest[4..]),
+                _ => (None, rest),
+            };
+            if let Some(MdBlock::List(items)) = out.last_mut() {
+                items.push(ListItem { depth: levels.len() - 1, number, task, text: rest.trim().to_string() });
+            }
+            continue;
+        }
+        // An indented line under a list item carries on that item.
+        if in_list && (ind >= 2 || lines.get(i.wrapping_sub(2)).is_some_and(|p| !p.trim().is_empty())) {
+            if let Some(MdBlock::List(items)) = out.last_mut()
+                && let Some(last) = items.last_mut()
+            {
+                if !last.text.is_empty() {
+                    last.text.push(' ');
+                }
+                last.text.push_str(l.trim_end());
+                continue;
+            }
+        }
+        para.push(l);
     }
     flush(&mut para, &mut out);
     out
 }
 
-/// Inline Markdown (`**bold**`, `` `code` ``) as a wrapped layout job, and
-/// the char ranges of its code spans (drawn as chips behind the text).
+/// A parsed run of inline Markdown: the layout job, then the char ranges of
+/// its code spans (drawn as chips) and of its links (with their targets).
+struct Inline {
+    job: LayoutJob,
+    codes: Vec<(usize, usize)>,
+    links: Vec<(usize, usize, String)>,
+}
+
+/// The link at `i` (`[text](url)` or `![alt](url)`): the text's char range,
+/// the url, and where the link ends.
+fn link_at(chars: &[char], i: usize) -> Option<(usize, usize, String, usize)> {
+    let open = if chars[i] == '!' { i + 1 } else { i };
+    if chars.get(open) != Some(&'[') {
+        return None;
+    }
+    let mut depth = 0;
+    let close = (open..chars.len()).find(|&k| {
+        match chars[k] {
+            '[' => depth += 1,
+            ']' => depth -= 1,
+            _ => {}
+        }
+        depth == 0
+    })?;
+    if chars.get(close + 1) != Some(&'(') {
+        return None;
+    }
+    let end = (close + 2..chars.len()).find(|&k| chars[k] == ')')?;
+    let url: String = chars[close + 2..end].iter().collect();
+    let url = url.split_whitespace().next().unwrap_or("").trim_matches(['<', '>']).to_string();
+    Some((open + 1, close, url, end + 1))
+}
+
+/// A bare `http(s)://` link at `i` (at a word start): its end, without
+/// trailing punctuation.
+fn bare_url(chars: &[char], i: usize) -> Option<usize> {
+    if i > 0 && !chars[i - 1].is_whitespace() && !"(<\"'".contains(chars[i - 1]) {
+        return None;
+    }
+    let rest: String = chars[i..chars.len().min(i + 8)].iter().collect();
+    if !(rest.starts_with("http://") || rest.starts_with("https://")) {
+        return None;
+    }
+    let mut e = i;
+    while e < chars.len() && !chars[e].is_whitespace() && !"<>\"`".contains(chars[e]) {
+        e += 1;
+    }
+    while e > i && ".,;:!?)'*_".contains(chars[e - 1]) {
+        // Keep a closing paren that has its opening one in the url.
+        if chars[e - 1] == ')' && chars[i..e].iter().filter(|c| **c == '(').count() >= chars[i..e].iter().filter(|c| **c == ')').count() {
+            break;
+        }
+        e -= 1;
+    }
+    (e > i + 8).then_some(e)
+}
+
+/// Inline Markdown (`**bold**`, `*italic*`, `~~struck~~`, `` `code` ``,
+/// links) as a wrapped layout job.
 #[allow(clippy::too_many_arguments)]
-fn md_job(text: &str, size: f32, line_h: f32, color: Color32, weight: u16, bold: u16, width: f32) -> (LayoutJob, Vec<(usize, usize)>) {
-    let mut job = LayoutJob::default();
-    let mut codes = vec![];
-    let (mut strong, mut code, mut after_code) = (false, false, false);
+fn md_job(text: &str, size: f32, line_h: f32, color: Color32, accent: Color32, weight: u16, bold: u16, width: f32) -> Inline {
+    #[derive(Clone, Copy, Default)]
+    struct Style {
+        strong: bool,
+        em: bool,
+        strike: bool,
+        code: bool,
+        link: bool,
+    }
+    let mut out = Inline { job: LayoutJob::default(), codes: vec![], links: vec![] };
+    let mut st = Style::default();
+    let mut after_code = false;
     let mut buf = String::new();
     let mut at = 0usize;
-    let push = |job: &mut LayoutJob, s: &str, strong: bool, code: bool, after_code: bool, at: &mut usize, codes: &mut Vec<(usize, usize)>| {
+    // The link being drawn: where its text ends, where the link ends, its
+    // target, and its first char in the job.
+    let mut link: Option<(usize, usize, String, usize)> = None;
+    let push = |out: &mut Inline, s: &str, st: Style, after_code: bool, at: &mut usize| {
         if s.is_empty() {
             return;
         }
         let n = s.chars().count();
         // Room for the chip's padding either side of a code span.
-        let lead = if code || after_code { size * 0.3 } else { 0.0 };
-        let fmt = if code {
-            codes.push((*at, *at + n));
-            TextFormat { font_id: mono(size * 0.84, 450), color, line_height: Some(line_h), ..Default::default() }
+        let lead = if st.code || after_code { size * 0.3 } else { 0.0 };
+        let c = if st.link { accent } else { color };
+        let mut fmt = if st.code {
+            out.codes.push((*at, *at + n));
+            TextFormat { font_id: mono(size * 0.84, 450), color: c, line_height: Some(line_h), ..Default::default() }
         } else {
-            TextFormat { font_id: sans(size, if strong { bold } else { weight }), color, line_height: Some(line_h), ..Default::default() }
+            TextFormat { font_id: sans(size, if st.strong { bold } else { weight }), color: c, line_height: Some(line_h), ..Default::default() }
         };
-        job.append(s, lead, fmt);
+        fmt.italics = st.em;
+        if st.strike {
+            fmt.strikethrough = Stroke::new(1.0, c);
+        }
+        if st.link {
+            fmt.underline = Stroke::new(1.0, alpha(c, 0.45));
+        }
+        // A symbol asked for as emoji (`⚠️`, `❤️`: followed by U+FE0F) goes
+        // to the emoji font, past the text fonts that also have it.
+        let mut lead = lead;
+        let mut rest = s;
+        while let Some(k) = rest.find('\u{fe0f}') {
+            let sym = rest[..k].char_indices().next_back().map_or(k, |(j, _)| j);
+            out.job.append(&rest[..sym], lead, fmt.clone());
+            let end = k + '\u{fe0f}'.len_utf8();
+            let emoji = TextFormat { font_id: FontId::new(fmt.font_id.size, egui::FontFamily::Name(crate::theme::EMOJI.into())), ..fmt.clone() };
+            out.job.append(&rest[sym..end], if sym == 0 { lead } else { 0.0 }, emoji);
+            lead = 0.0;
+            rest = &rest[end..];
+        }
+        out.job.append(rest, lead, fmt);
         *at += n;
     };
     let chars: Vec<char> = text.chars().collect();
+    let space = |k: Option<&char>| k.is_none_or(|c| c.is_whitespace());
+    // Whether `delim` turns up again after `from` (so an opening one is real).
+    let closes = |delim: &str, from: usize| {
+        let rest: String = chars[from..].iter().collect();
+        rest.match_indices(delim).any(|(k, _)| {
+            let k = rest[..k].chars().count() + from;
+            k > from && !chars[k - 1].is_whitespace()
+        })
+    };
     let mut i = 0;
     while i < chars.len() {
-        if !code && chars[i] == '*' && chars.get(i + 1) == Some(&'*') {
-            push(&mut job, &buf, strong, code, after_code, &mut at, &mut codes);
-            after_code &= buf.is_empty();
-            buf.clear();
-            strong = !strong;
-            i += 2;
+        let c = chars[i];
+        macro_rules! flush {
+            () => {
+                push(&mut out, &buf, st, after_code, &mut at);
+                #[allow(unused_assignments)]
+                {
+                    after_code &= buf.is_empty();
+                }
+                buf.clear();
+            };
+        }
+        if link.as_ref().is_some_and(|l| i == l.0) {
+            flush!();
+            let (_, end, url, start) = link.take().unwrap();
+            out.links.push((start, at, url));
+            st.link = false;
+            // Skip the `](url)`.
+            i = end;
             continue;
         }
-        if chars[i] == '`' {
-            push(&mut job, &buf, strong, code, after_code, &mut at, &mut codes);
-            after_code = code;
-            buf.clear();
-            code = !code;
+        if st.code {
+            if c == '`' {
+                flush!();
+                after_code = true;
+                st.code = false;
+            } else {
+                buf.push(c);
+            }
             i += 1;
             continue;
         }
-        buf.push(chars[i]);
+        if c == '\\' && chars.get(i + 1).is_some_and(|n| n.is_ascii_punctuation()) {
+            buf.push(chars[i + 1]);
+            i += 2;
+            continue;
+        }
+        if c == '`' && chars[i + 1..].contains(&'`') {
+            flush!();
+            st.code = true;
+            i += 1;
+            continue;
+        }
+        if link.is_none()
+            && (c == '[' || c == '!')
+            && let Some((a, b, url, end)) = link_at(&chars, i)
+        {
+            flush!();
+            // Draw the text (its own emphasis and all), then skip the `](url)`.
+            st.link = true;
+            link = Some((b, end, url, at));
+            i = a;
+            continue;
+        }
+        if link.is_none()
+            && c == '<'
+            && let Some(e) = chars[i + 1..].iter().position(|c| *c == '>')
+        {
+            let inner: String = chars[i + 1..i + 1 + e].iter().collect();
+            if inner.starts_with("http://") || inner.starts_with("https://") {
+                flush!();
+                st.link = true;
+                buf.push_str(&inner);
+                let start = at;
+                flush!();
+                out.links.push((start, at, inner));
+                st.link = false;
+                i += e + 2;
+                continue;
+            }
+        }
+        if link.is_none()
+            && (c == 'h')
+            && let Some(e) = bare_url(&chars, i)
+        {
+            flush!();
+            let url: String = chars[i..e].iter().collect();
+            st.link = true;
+            buf.push_str(&url);
+            let start = at;
+            flush!();
+            out.links.push((start, at, url));
+            st.link = false;
+            i = e;
+            continue;
+        }
+        let two = chars.get(i + 1) == Some(&c);
+        if (c == '*' || c == '_' || c == '~') && two {
+            let prev = if i > 0 { chars.get(i - 1) } else { None };
+            let next = chars.get(i + 2);
+            let word = |k: Option<&char>| k.is_some_and(|c| c.is_alphanumeric());
+            let on = if c == '~' { st.strike } else { st.strong };
+            let ok = if on { !space(prev) && !(c == '_' && word(next)) } else { !space(next) && !(c == '_' && word(prev)) && closes(&format!("{c}{c}"), i + 2) };
+            if ok {
+                flush!();
+                if c == '~' {
+                    st.strike = !st.strike;
+                } else {
+                    st.strong = !st.strong;
+                }
+                i += 2;
+                continue;
+            }
+        } else if c == '*' || c == '_' {
+            let prev = if i > 0 { chars.get(i - 1) } else { None };
+            let next = chars.get(i + 1);
+            let word = |k: Option<&char>| k.is_some_and(|c| c.is_alphanumeric());
+            let ok = if st.em { !space(prev) && !(c == '_' && word(next)) } else { !space(next) && !(c == '_' && word(prev)) && closes(&c.to_string(), i + 1) };
+            if ok {
+                flush!();
+                st.em = !st.em;
+                i += 1;
+                continue;
+            }
+        }
+        buf.push(c);
         i += 1;
     }
-    push(&mut job, &buf, strong, code, after_code, &mut at, &mut codes);
-    job.wrap = TextWrapping { max_width: width, ..Default::default() };
-    (job, codes)
+    push(&mut out, &buf, st, after_code, &mut at);
+    out.job.wrap = TextWrapping { max_width: width, ..Default::default() };
+    out
 }
 
-/// Lays out `text` and paints it at `pos` with its code spans on rounded
-/// chips. Returns the height.
-#[allow(clippy::too_many_arguments)]
-fn md_text(ui: &Ui, p: &Painter, t: &Theme, pos: Pos2, text: &str, size: f32, line_h: f32, color: Color32, weight: u16, bold: u16, width: f32) -> f32 {
-    let (job, codes) = md_job(text, size, line_h, color, weight, bold, width);
-    let g = ui.fonts_mut(|f| f.layout_job(job));
-    if color != Color32::TRANSPARENT {
-        let pad = size * 0.28;
-        for (a, b) in codes {
-            // One chip per row the span covers.
-            let mut start: Option<Rect> = None;
-            let mut last = Rect::NOTHING;
-            let flush = |s: Rect, e: Rect| {
-                let r = Rect::from_min_max(pos2(s.left() - pad, s.center().y - size * 0.68), pos2(e.right() + pad, s.center().y + size * 0.62)).translate(pos.to_vec2());
-                p.rect(r, cr(5.0), t.bg2, Stroke::new(1.0, t.line), StrokeKind::Inside);
-            };
-            for ci in a..b {
-                let l = g.pos_from_cursor(egui::text::CCursor::new(ci));
-                let r = g.pos_from_cursor(egui::text::CCursor::new(ci + 1));
-                let glyph = if (r.top() - l.top()).abs() < 0.5 { Rect::from_min_max(l.min, pos2(r.left(), l.bottom())) } else { Rect::from_min_max(l.min, pos2(l.left() + size * 0.5, l.bottom())) };
-                match start {
-                    Some(s) if (s.top() - glyph.top()).abs() < 0.5 => last = glyph,
-                    Some(s) => {
-                        flush(s, last);
-                        start = Some(glyph);
-                        last = glyph;
-                    }
-                    None => {
-                        start = Some(glyph);
-                        last = glyph;
-                    }
-                }
+/// The rects (relative to the galley) a char range covers, one per row.
+fn span_rects(g: &Galley, a: usize, b: usize, size: f32) -> Vec<Rect> {
+    let mut out = vec![];
+    let mut start: Option<Rect> = None;
+    let mut last = Rect::NOTHING;
+    for ci in a..b {
+        let l = g.pos_from_cursor(egui::text::CCursor::new(ci));
+        let r = g.pos_from_cursor(egui::text::CCursor::new(ci + 1));
+        let glyph = if (r.top() - l.top()).abs() < 0.5 { Rect::from_min_max(l.min, pos2(r.left(), l.bottom())) } else { Rect::from_min_max(l.min, pos2(l.left() + size * 0.5, l.bottom())) };
+        match start {
+            Some(s) if (s.top() - glyph.top()).abs() < 0.5 => last = glyph,
+            Some(s) => {
+                out.push(s.union(last));
+                start = Some(glyph);
+                last = glyph;
             }
-            if let Some(s) = start {
-                flush(s, last);
+            None => {
+                start = Some(glyph);
+                last = glyph;
             }
         }
     }
+    if let Some(s) = start {
+        out.push(s.union(last));
+    }
+    out
+}
+
+/// Lays out `text` and paints it at `pos` with its code spans on rounded
+/// chips and its links clickable. Returns the height.
+#[allow(clippy::too_many_arguments)]
+fn md_text(ui: &Ui, p: &Painter, t: &Theme, pos: Pos2, text: &str, size: f32, line_h: f32, color: Color32, weight: u16, bold: u16, width: f32) -> f32 {
+    md_text_at(ui, p, t, pos, text, size, line_h, color, weight, bold, width, 0)
+}
+
+/// `md_text` with `salt` telling apart the same text at the same x (table cells).
+#[allow(clippy::too_many_arguments)]
+fn md_text_at(ui: &Ui, p: &Painter, t: &Theme, pos: Pos2, text: &str, size: f32, line_h: f32, color: Color32, weight: u16, bold: u16, width: f32, salt: u64) -> f32 {
+    let measure = color == Color32::TRANSPARENT;
+    let accent = if measure { color } else { t.accent };
+    let Inline { job, codes, links } = md_job(text, size, line_h, color, accent, weight, bold, width);
+    let g = ui.fonts_mut(|f| f.layout_job(job));
     let h = g.size().y;
-    if color == Color32::TRANSPARENT {
+    if measure {
         p.galley(pos, g, color);
-    } else {
-        widgets::selectable_galley(ui, p, pos, g, color, (text, pos.x.to_bits()));
+        return h;
+    }
+    let pad = size * 0.28;
+    for (a, b) in codes {
+        for r in span_rects(&g, a, b, size) {
+            let r = Rect::from_min_max(pos2(r.left() - pad, r.center().y - size * 0.68), pos2(r.right() + pad, r.center().y + size * 0.62)).translate(pos.to_vec2());
+            p.rect(r, cr(5.0), t.bg2, Stroke::new(1.0, t.line), StrokeKind::Inside);
+        }
+    }
+    let rects: Vec<(Vec<Rect>, &String)> = links.iter().map(|(a, b, url)| (span_rects(&g, *a, *b, size), url)).collect();
+    widgets::selectable_galley(ui, p, pos, g, color, (text, pos.x.to_bits(), salt));
+    // After the text, so a link wins the click over selecting.
+    for (k, (rs, url)) in rects.into_iter().enumerate() {
+        for (j, r) in rs.into_iter().enumerate() {
+            let r = r.translate(pos.to_vec2()).intersect(p.clip_rect());
+            let id = ui.scope_id().with(("md-link", text, pos.x.to_bits(), salt, k, j));
+            let resp = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(url.as_str());
+            if resp.hovered() {
+                p.hline(r.x_range(), r.bottom() - 1.0, Stroke::new(1.0, t.accent));
+            }
+            if resp.clicked() && !url.is_empty() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(url.clone()));
+            }
+        }
     }
     h
 }
 
-/// `.md`: paragraphs, headings and lists. Returns the height used.
+/// `.md`: paragraphs, headings, lists, tables, code blocks, quotes and rules.
+/// Returns the height used.
 #[allow(clippy::too_many_arguments)]
 fn md(ui: &Ui, p: &Painter, pos: Pos2, w: f32, text: &str, size: f32, lh_em: f32, color: Color32) -> f32 {
     let t = theme(ui.ctx());
     let line_h = (size * lh_em).round();
-    let marker = if color == Color32::TRANSPARENT { color } else { t.text2 };
+    let paint = color != Color32::TRANSPARENT;
+    let marker = if paint { t.text2 } else { color };
     let mut y = pos.y;
     let gap = size * 0.85;
     for (k, b) in md_parse(text).iter().enumerate() {
@@ -1264,31 +1688,213 @@ fn md(ui: &Ui, p: &Painter, pos: Pos2, w: f32, text: &str, size: f32, lh_em: f32
                 y += md_text(ui, p, &t, pos2(pos.x, y), s, size, line_h, color, 400, 650, w);
             }
             MdBlock::Heading(level, s) => {
-                let hs = size * [1.36, 1.22, 1.1, 1.0][(*level as usize - 1).min(3)];
-                let h = md_text(ui, p, &t, pos2(pos.x, y), s, hs, (hs * 1.3).round(), color, 650, 650, w);
+                let hs = size * [1.36, 1.22, 1.1, 1.0, 0.95, 0.9][(*level as usize - 1).min(5)];
+                let fg = if paint && *level >= 5 { t.text2 } else { color };
+                let h = md_text(ui, p, &t, pos2(pos.x, y), s, hs, (hs * 1.3).round(), fg, 650, 650, w);
                 y += h + size * 0.45 - gap;
             }
-            MdBlock::List { ordered, items } => {
+            MdBlock::List(items) => {
                 // ul/ol padding-left 1.35em, li padding-left .18em, li + li margin-top .35em.
-                let indent = size * 1.35 + size * 0.18;
-                for (n, s) in items.iter().enumerate() {
+                let step = size * 1.35;
+                let indent = step + size * 0.18;
+                for (n, it) in items.iter().enumerate() {
                     if n > 0 {
                         y += size * 0.35;
                     }
-                    let h = md_text(ui, p, &t, pos2(pos.x + indent, y), s, size, line_h, color, 400, 650, w - indent);
+                    let x = pos.x + it.depth as f32 * step;
                     let first = line_h / 2.0;
-                    if *ordered {
-                        let m = galley(ui, format!("{}.", n + 1), sans(size, 620), marker);
-                        put(p, pos2(pos.x + size * 1.35 - size * 0.25, y + first), Align2::RIGHT_CENTER, m);
-                    } else {
-                        p.circle_filled(pos2(pos.x + size * 0.72, y + first + 0.5), size * 0.16, marker);
+                    let (tx, tw) = (x + indent, w - indent - it.depth as f32 * step);
+                    let h = md_text_at(ui, p, &t, pos2(tx, y), &it.text, size, line_h, color, 400, 650, tw, n as u64 + 1);
+                    if paint {
+                        let mc = pos2(x + size * 0.72, y + first + 0.5);
+                        match (&it.number, it.task) {
+                            (_, Some(done)) => {
+                                let s = size * 0.82;
+                                let r = Rect::from_center_size(mc, vec2(s, s));
+                                if done {
+                                    p.rect_filled(r, cr(3.0), t.accent);
+                                    let pts = [pos2(r.left() + s * 0.24, r.center().y), pos2(r.left() + s * 0.43, r.bottom() - s * 0.27), pos2(r.right() - s * 0.22, r.top() + s * 0.28)];
+                                    p.line(pts.to_vec(), Stroke::new(1.6, t.on_accent));
+                                } else {
+                                    p.rect_stroke(r, cr(3.0), Stroke::new(1.2, t.text2), StrokeKind::Inside);
+                                }
+                            }
+                            (Some(num), None) => {
+                                let m = galley(ui, format!("{num}."), sans(size, 620), marker);
+                                put(p, pos2(x + step - size * 0.25, y + first), Align2::RIGHT_CENTER, m);
+                            }
+                            (None, None) => {
+                                match it.depth {
+                                    0 => p.circle_filled(mc, size * 0.16, marker),
+                                    1 => p.circle_stroke(mc, size * 0.15, Stroke::new(1.1, marker)),
+                                    _ => p.rect_filled(Rect::from_center_size(mc, vec2(size * 0.27, size * 0.27)), cr(0.5), marker),
+                                };
+                            }
+                        }
                     }
                     y += h;
                 }
             }
+            MdBlock::Table { align, head, rows } => {
+                y += md_table(ui, p, &t, pos2(pos.x, y), w, align, head, rows, size, color);
+            }
+            MdBlock::Code { lang, text } => {
+                y += md_code(ui, p, &t, pos2(pos.x, y), w, lang, text, size, color);
+            }
+            MdBlock::Quote(body) => {
+                let inset = size * 0.95;
+                let fg = if paint { t.text2 } else { color };
+                let h = md(ui, p, pos2(pos.x + inset, y), w - inset, body, size, lh_em, fg);
+                if paint {
+                    p.rect_filled(Rect::from_min_size(pos2(pos.x, y), vec2(3.0, h)), cr(1.5), t.line2);
+                }
+                y += h;
+            }
+            MdBlock::Rule => {
+                if paint {
+                    p.hline(pos.x..=pos.x + w, y + size * 0.4, Stroke::new(1.0, t.line));
+                }
+                y += size * 0.8;
+            }
         }
     }
     y - pos.y
+}
+
+/// A fenced code block: monospace on a tinted card, the language in the
+/// corner, Ploceus-style highlighting for languages that look like it.
+#[allow(clippy::too_many_arguments)]
+fn md_code(ui: &Ui, p: &Painter, t: &Theme, pos: Pos2, w: f32, lang: &str, text: &str, size: f32, color: Color32) -> f32 {
+    let paint = color != Color32::TRANSPARENT;
+    let fs = (size * 0.84).round();
+    let lh = (fs * 1.5).round();
+    let (px, py) = ((size * 0.85).round(), (size * 0.65).round());
+    let font = mono(fs, 400);
+    let highlight = paint && matches!(lang.to_ascii_lowercase().as_str(), "weave" | "ploceus" | "rust" | "rs" | "js" | "javascript" | "ts" | "typescript" | "c" | "cpp" | "c++" | "java" | "go" | "json" | "swift" | "kotlin");
+    let mut job = LayoutJob::default();
+    let pal = palette(t);
+    for (k, line) in text.split('\n').enumerate() {
+        if k > 0 {
+            job.append("\n", 0.0, TextFormat { font_id: font.clone(), color, line_height: Some(lh), ..Default::default() });
+        }
+        if highlight {
+            let lj = code_job(t, &pal, line, font.clone());
+            for sec in lj.sections {
+                let mut f = sec.format;
+                f.line_height = Some(lh);
+                job.append(&lj.text[sec.byte_range.start.0..sec.byte_range.end.0], 0.0, f);
+            }
+        } else {
+            let fg = if paint { t.text } else { color };
+            job.append(line, 0.0, TextFormat { font_id: font.clone(), color: fg, line_height: Some(lh), ..Default::default() });
+        }
+    }
+    let label = (!lang.is_empty()).then(|| galley(ui, lang.to_string(), sans(size * 0.78, 560), if paint { t.muted } else { color }));
+    let label_w = label.as_ref().map_or(0.0, |l| l.size().x + px * 0.6);
+    job.wrap = TextWrapping { max_width: (w - 2.0 * px - label_w).max(size * 4.0), ..Default::default() };
+    let g = ui.fonts_mut(|f| f.layout_job(job));
+    let h = g.size().y + 2.0 * py;
+    if paint {
+        let card = Rect::from_min_size(pos, vec2(w, h));
+        p.rect(card, cr(8.0), t.bg2, Stroke::new(1.0, t.line), StrokeKind::Inside);
+        if let Some(l) = label {
+            put(p, pos2(card.right() - px * 0.7, card.top() + py + lh / 2.0), Align2::RIGHT_CENTER, l);
+        }
+        widgets::selectable_galley(ui, p, pos2(pos.x + px, pos.y + py), g, t.text, ("md-code", text, pos.x.to_bits()));
+    }
+    h
+}
+
+/// A pipe table: a bordered card with a tinted header row and a rule between
+/// rows. Columns take their natural width when they fit in `w`; otherwise
+/// each keeps a minimum and the rest of the room goes to the widest, whose
+/// cells wrap. Returns the height.
+#[allow(clippy::too_many_arguments)]
+fn md_table(ui: &Ui, p: &Painter, t: &Theme, pos: Pos2, w: f32, align: &[Align2], head: &[String], rows: &[Vec<String>], size: f32, color: Color32) -> f32 {
+    let ts = (size * 0.93).round();
+    let lh = (ts * 1.4).round();
+    let py = (ts * 0.42).round();
+    let n = align.len();
+    let weight = |r: usize| if r == 0 { 650 } else { 400 };
+    let all: Vec<&[String]> = std::iter::once(head).chain(rows.iter().map(|r| r.as_slice())).collect();
+    let layout = |s: &str, r: usize, wrap: f32| ui.fonts_mut(|f| f.layout_job(md_job(s, ts, lh, Color32::WHITE, Color32::WHITE, weight(r), 650, wrap).job));
+    // Natural (one-line) width and longest-word width of every column.
+    // `body`: the natural width of the body cells only (and the header's
+    // longest word), so when room is short the header wraps first.
+    let mut nat = vec![0.0f32; n];
+    let mut min = vec![0.0f32; n];
+    let mut body = vec![0.0f32; n];
+    for (r, row) in all.iter().enumerate() {
+        for (c, s) in row.iter().enumerate() {
+            let one = layout(s, r, f32::INFINITY).size().x.ceil();
+            nat[c] = nat[c].max(one);
+            let word = s.split_whitespace().max_by_key(|x| x.chars().count()).unwrap_or("");
+            let word = layout(word, r, f32::INFINITY).size().x.ceil();
+            min[c] = min[c].max(word);
+            body[c] = body[c].max(if r == 0 { word } else { one });
+        }
+    }
+    let total: f32 = nat.iter().sum();
+    let body_total: f32 = body.iter().sum();
+    // Roomy cell padding, tighter when the table would not fit with it.
+    let pad_room = |px: f32| (w - 2.0 * px * n as f32 - 1.0).max(n as f32 * ts);
+    let px = (ts * 0.75).round();
+    let px = if body_total <= pad_room(px) { px } else { (ts * 0.45).round() };
+    let room = pad_room(px);
+    let cols: Vec<f32> = if total <= room {
+        nat.clone()
+    } else if body_total <= room {
+        let spare = room - body_total;
+        let want = total - body_total;
+        body.iter().zip(&nat).map(|(b, x)| b + spare * (x - b) / want).collect()
+    } else {
+        // Every column gets up to its longest word (capped so one long token
+        // cannot starve the rest), then the spare goes by how much each wants.
+        let cap = room / n as f32;
+        let base: Vec<f32> = min.iter().zip(&nat).map(|(m, x)| m.min(*x).min(cap.max(ts * 3.0))).collect();
+        let spare = (room - base.iter().sum::<f32>()).max(0.0);
+        let want: f32 = nat.iter().zip(&base).map(|(x, b)| x - b).sum();
+        base.iter().zip(&nat).map(|(b, x)| b + if want > 0.0 { spare * (x - b) / want } else { 0.0 }).collect()
+    };
+    let width: f32 = cols.iter().map(|c| c + 2.0 * px).sum::<f32>().min(w);
+    let heights: Vec<f32> = all
+        .iter()
+        .enumerate()
+        .map(|(r, row)| row.iter().enumerate().map(|(c, s)| layout(s, r, cols[c]).size().y).fold(lh, f32::max) + 2.0 * py)
+        .collect();
+    let height: f32 = heights.iter().sum();
+    let paint = color != Color32::TRANSPARENT;
+    let card = Rect::from_min_size(pos, vec2(width, height));
+    if paint {
+        let r = 8.0;
+        p.rect_filled(card, cr(r), t.bg);
+        p.rect_filled(Rect::from_min_size(pos, vec2(width, heights[0])), corners(true, false, r as u8), t.bg2);
+    }
+    let mut y = pos.y;
+    for (r, row) in all.iter().enumerate() {
+        if paint && r > 0 {
+            p.hline(card.x_range(), y, Stroke::new(1.0, t.line));
+        }
+        let mut x = pos.x;
+        for (c, s) in row.iter().enumerate() {
+            let cw = cols[c];
+            let dx = match align[c].x() {
+                egui::Align::Min => 0.0,
+                a => {
+                    let gw = layout(s, r, cw).size().x;
+                    if a == egui::Align::Max { cw - gw } else { (cw - gw) / 2.0 }
+                }
+            };
+            let fg = if r == 0 && paint { t.text } else { color };
+            md_text_at(ui, p, t, pos2(x + px + dx.max(0.0), y + py), s, ts, lh, fg, weight(r), 650, cw + 0.5, (r * n + c) as u64 + 1);
+            x += cw + 2.0 * px;
+        }
+        y += heights[r];
+    }
+    if paint {
+        p.rect_stroke(card, cr(8.0), Stroke::new(1.0, t.line), StrokeKind::Inside);
+    }
+    height
 }
 
 /// Height `md` would use, without painting.
@@ -2133,10 +2739,15 @@ fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, recent: usize, born:
     let pw = 310.0f32.min(area.width());
     let para = lh(ui, "Describe a part, or share a link to one.", sans(14.5, 400), t.text2, pw, 21.75);
     let ph = para.size().y;
-    let total = 30.0 + 6.0 + ph + if recent > 0 { 18.0 + 34.0 } else { 0.0 };
+    // The mono bird above the heading.
+    const MARK: f32 = 64.0;
+    const MARK_GAP: f32 = 30.0;
+    let total = MARK + MARK_GAP + 30.0 + 6.0 + ph + if recent > 0 { 18.0 + 34.0 } else { 0.0 };
     let cx = area.center().x;
     let rise = (1.0 - q) * 8.0;
     let mut y = (area.center().y - total / 2.0).max(area.top());
+    icons::mono_mark(&p, Rect::from_min_size(pos2(cx - MARK / 2.0, y + rise), vec2(MARK, MARK)), t.text);
+    y += MARK + MARK_GAP;
     put(&p, pos2(cx, y + 15.0 + rise), Align2::CENTER_CENTER, galley_ls(ui, "What are we building?", sans(20.0, 560), t.text, -0.3 / 20.0));
     y += 30.0 + 6.0;
     put(&p, pos2(cx, y + rise), Align2::CENTER_TOP, para);
@@ -3887,5 +4498,50 @@ mod tests {
         assert_eq!(shape, ["group [0, 1]", "item 2", "group [3, 4, 5]", "item 6", "edit 7"]);
         assert_eq!(super::summary(&items, &[0, 1]), "Read 2 files");
         assert_eq!(super::summary(&items, &[3, 4, 5]), "Edited design.weave, built it 2 times");
+    }
+}
+
+#[cfg(test)]
+mod md_tests {
+    use super::*;
+
+    fn plain(text: &str) -> String {
+        md_job(text, 14.0, 20.0, Color32::WHITE, Color32::RED, 400, 650, f32::INFINITY).job.text
+    }
+
+    #[test]
+    fn parses_tables() {
+        let b = md_parse("Intro\n\n| A | B |\n|---|--:|\n| 1 | `x\\|y` |\n| 2 |\n\nAfter");
+        let MdBlock::Table { align, head, rows } = &b[1] else { panic!("no table") };
+        assert_eq!(align, &[Align2::LEFT_TOP, Align2::RIGHT_TOP]);
+        assert_eq!(head, &["A", "B"]);
+        assert_eq!(rows, &[vec!["1".to_string(), "`x|y`".into()], vec!["2".into(), String::new()]]);
+        assert!(matches!(&b[2], MdBlock::Para(s) if s == "After"));
+    }
+
+    #[test]
+    fn parses_blocks() {
+        let b = md_parse("# Title\n```rust\nlet a = 1;\n\nlet b = 2;\n```\n> quoted\n> more\n\n---\n1. one\n   - nested\n     carried on\n2. two\n- [x] done");
+        assert!(matches!(&b[0], MdBlock::Heading(1, s) if s == "Title"));
+        assert!(matches!(&b[1], MdBlock::Code { lang, text } if lang == "rust" && text == "let a = 1;\n\nlet b = 2;"));
+        assert!(matches!(&b[2], MdBlock::Quote(s) if s == "quoted\nmore"));
+        assert!(matches!(&b[3], MdBlock::Rule));
+        let MdBlock::List(items) = &b[4] else { panic!("no list") };
+        let got: Vec<(usize, Option<&str>, &str)> = items.iter().map(|i| (i.depth, i.number.as_deref(), i.text.as_str())).collect();
+        assert_eq!(got, [(0, Some("1"), "one"), (1, None, "nested carried on"), (0, Some("2"), "two")]);
+        let MdBlock::List(tasks) = &b[5] else { panic!("no task list") };
+        assert_eq!(tasks[0].task, Some(true));
+        assert!(matches!(&md_parse("#3 bolt")[0], MdBlock::Para(_)));
+    }
+
+    #[test]
+    fn inline_markers() {
+        assert_eq!(plain("**bold** and *em* and ~~gone~~"), "bold and em and gone");
+        assert_eq!(plain("5 * 3 * 2 and snake_case_name"), "5 * 3 * 2 and snake_case_name");
+        assert_eq!(plain("a `**raw**` b"), "a **raw** b");
+        assert_eq!(plain("\\*not em\\*"), "*not em*");
+        let i = md_job("see [the **guide**](https://x.io/a) or https://y.io/b.", 14.0, 20.0, Color32::WHITE, Color32::RED, 400, 650, f32::INFINITY);
+        assert_eq!(i.job.text, "see the guide or https://y.io/b.");
+        assert_eq!(i.links, [(4, 13, "https://x.io/a".to_string()), (17, 31, "https://y.io/b".to_string())]);
     }
 }

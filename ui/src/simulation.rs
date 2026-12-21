@@ -29,8 +29,9 @@ struct Sim {
     height: Option<f32>,
     mode: usize,
     wire: bool,
-    axis: Option<usize>,
-    cut: f32,
+    /// The section view, as in the model view, and its state for the card's outro.
+    section: Option<crate::model_view::Section>,
+    section_last: Option<crate::model_view::Section>,
     build: Option<u32>,
     choice: usize,
     case: usize,

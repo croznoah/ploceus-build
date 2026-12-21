@@ -274,8 +274,7 @@ impl App {
                 match s {
                     "model-measure" => e.model.measuring = true,
                     "model-section" => e.model.section = Some(Default::default()),
-                    "model-print" => e.model.layout = 1,
-                    "model-explode" => e.model.motion_open = true,
+                    "model-explode" => e.model.layout = 1,
                     "editor-threads" => e.chat.list = true,
                     _ => {}
                 }

@@ -201,6 +201,9 @@ pub fn mono(size: f32, weight: u16) -> FontId {
     FontId::new(size, FontFamily::Name(MONO_NAMES[MONO_WEIGHTS.iter().position(|&w| w == nearest(weight, &MONO_WEIGHTS)).unwrap()].into()))
 }
 
+/// The colour emoji font alone, for symbols written as emoji (`⚠️`).
+pub const EMOJI: &str = "NotoColorEmoji";
+
 const SANS_NAMES: [&str; 6] = ["Figtree-400", "Figtree-500", "Figtree-560", "Figtree-600", "Figtree-650", "Figtree-700"];
 const MONO_NAMES: [&str; 3] = ["JetBrainsMono-400", "JetBrainsMono-500", "JetBrainsMono-600"];
 
@@ -227,15 +230,27 @@ pub fn install_fonts(ctx: &egui::Context) {
     for (name, bytes) in MONO_NAMES.iter().zip(mono_bytes) {
         defs.font_data.insert((*name).into(), Arc::new(FontData::from_static(bytes)));
     }
+    // Symbols Figtree and JetBrains Mono lack (arrows, maths, Greek, check
+    // marks, warning signs): subsets of Noto Sans Math and Symbols 2 (OFL,
+    // assets/fonts/NotoSans-OFL.txt).
+    const SYMBOLS: [(&str, &[u8]); 2] = [
+        ("NotoSansMath", include_bytes!("../assets/fonts/NotoSansMath-subset.ttf")),
+        ("NotoSansSymbols2", include_bytes!("../assets/fonts/NotoSansSymbols2-subset.ttf")),
+    ];
+    for (name, bytes) in SYMBOLS {
+        defs.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
+    }
+    // Every emoji, in colour, last: Noto Color Emoji (COLRv1, OFL,
+    // assets/fonts/NotoColorEmoji-OFL.txt), drawn by epaint's `color_fonts`.
+    defs.font_data.insert(EMOJI.into(), Arc::new(FontData::from_static(include_bytes!("../assets/fonts/NotoColorEmoji-COLRv1.ttf"))));
+    defs.families.insert(FontFamily::Name(EMOJI.into()), vec![EMOJI.into(), "Figtree-500".into()]);
+    let fallback = |first: &[&str]| -> Vec<String> { first.iter().copied().chain(SYMBOLS.iter().map(|s| s.0)).chain([EMOJI]).map(String::from).collect() };
     // Every family falls back to the others so a glyph Figtree lacks still shows.
     for name in SANS_NAMES.iter().chain(MONO_NAMES.iter()) {
-        let mut chain = vec![(*name).to_string()];
-        chain.push("JetBrainsMono-400".into());
-        chain.push("Figtree-500".into());
-        defs.families.insert(FontFamily::Name((*name).into()), chain);
+        defs.families.insert(FontFamily::Name((*name).into()), fallback(&[name, "JetBrainsMono-400", "Figtree-500"]));
     }
-    defs.families.insert(FontFamily::Proportional, vec!["Figtree-500".into(), "JetBrainsMono-400".into()]);
-    defs.families.insert(FontFamily::Monospace, vec!["JetBrainsMono-400".into(), "Figtree-500".into()]);
+    defs.families.insert(FontFamily::Proportional, fallback(&["Figtree-500", "JetBrainsMono-400"]));
+    defs.families.insert(FontFamily::Monospace, fallback(&["JetBrainsMono-400", "Figtree-500"]));
     ctx.set_fonts(defs);
 }
 

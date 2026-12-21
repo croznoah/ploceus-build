@@ -849,7 +849,6 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
         p.multiply_opacity(rise);
 
         // Interaction + backgrounds first, so the connectors sit on top of every row.
-        let mut hovers = vec![];
         for (i, l) in laid.iter().enumerate() {
             let r = Rect::from_min_size(pos2(left, l.top), vec2(vw, l.h));
             let id = ui.scope_id().with(("version", &list[i].id));
@@ -867,7 +866,6 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
             if resp.secondary_clicked() {
                 menu_req = Some((i, resp.interact_pointer_pos().unwrap_or(r.center())));
             }
-            hovers.push((hovered, chosen));
         }
         for l in &laid {
             if l.linked {
@@ -879,7 +877,6 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
 
         // Contents.
         for (i, (v, l)) in list.iter().zip(&laid).enumerate() {
-            let (hovered, _) = hovers[i];
             let current = i == 0;
             let sys = v.restored.is_some() || (v.root && v.agent.is_none());
             let r = Rect::from_min_size(pos2(left, l.top), vec2(vw, l.h));
@@ -944,39 +941,6 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
             };
             if let Some(pic) = pic {
                 crate::home::paint_thumb(&pt, pic, th, glyph);
-            }
-
-            // Hover shortcuts, over the rendering's foot.
-            let acts: Vec<Act> = [(!current || dirty).then_some(Act::Compare), chat_of(v).map(|_| Act::OpenChat)].into_iter().flatten().collect();
-            if !acts.is_empty() {
-                let shown = motion::scalar(ui, ui.scope_id().with(("acts", &v.id)), if hovered { 1.0 } else { 0.0 }, 0.15, motion::ease);
-                if shown > 0.0 {
-                    let n = acts.len() as f32;
-                    let w = 1.0 + 2.0 + n * 26.0 + (n - 1.0) * 2.0 + 2.0 + 1.0;
-                    let bar = Rect::from_min_size(pos2(th.center().x - w / 2.0, th.bottom() - 26.0 - 2.0 * (1.0 - shown)), vec2(w, 32.0));
-                    let mut pa = p.clone();
-                    pa.multiply_opacity(shown);
-                    widgets::shadows(&pa, bar, cr(10.0), &t.shadow_sm());
-                    pa.rect(bar, cr(10.0), t.surface, Stroke::new(1.0, t.line), StrokeKind::Inside);
-                    for (k, a) in acts.iter().enumerate() {
-                        let b = Rect::from_min_size(pos2(bar.left() + 3.0 + k as f32 * 28.0, bar.top() + 3.0), vec2(26.0, 26.0));
-                        let (ic, tip) = match a {
-                            Act::Compare => (icons::GIT_COMPARE_ARROWS, "Compare with current"),
-                            _ => (icons::MESSAGE_SQUARE, "Open the chat"),
-                        };
-                        let sense = if hovered { Sense::click() } else { Sense::hover() };
-                        let bresp = ui.interact(b, ui.scope_id().with(("act", &v.id, k)), sense);
-                        let bh = hovered && bresp.hovered();
-                        let bresp = if hovered { bresp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip) } else { bresp };
-                        if bh {
-                            pa.rect_filled(b, cr(8.0), t.bg2);
-                        }
-                        icons::paint(&pa, ic, b.center(), 14.0, if bh { t.text } else { t.text2 });
-                        if bresp.clicked() {
-                            clicked = Some((i, Some(*a)));
-                        }
-                    }
-                }
             }
         }
     });

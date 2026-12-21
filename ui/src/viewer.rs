@@ -1032,6 +1032,17 @@ pub fn wheel_y(i: &egui::InputState) -> f32 {
         .sum()
 }
 
+/// Two or more fingers on a touch screen this frame: how far they moved
+/// together (points) and how much they spread (> 1 apart, < 1 together).
+pub fn two_fingers(i: &egui::InputState) -> Option<(egui::Vec2, f32)> {
+    i.multi_touch().filter(|m| m.num_touches >= 2).map(|m| (m.translation_delta, m.zoom_delta))
+}
+
+/// Whether the wheel or a touch gesture moves the camera this frame.
+pub fn gesturing(i: &egui::InputState) -> bool {
+    wheel_y(i) != 0.0 || two_fingers(i).is_some_and(|(d, z)| d != egui::Vec2::ZERO || z != 1.0)
+}
+
 /// OrbitControls `dampingFactor`: how fast the coast after a drag dies away.
 const DAMPING: f32 = 0.09;
 /// How far a released drag coasts, in 60ths of a second at its last speed.
@@ -1063,8 +1074,21 @@ impl View {
         // Shift + drag pans, as in other 3D viewers.
         let shift = ui.input(|i| i.modifiers.shift);
         let dt = ui.input(|i| i.stable_dt).clamp(1.0 / 240.0, 0.1);
-        let orbiting = resp.dragged_by(egui::PointerButton::Primary) && !shift;
+        // A touch screen: one finger orbits (it drives the pointer), two or more
+        // dragged together pan, moving the model with them, and pinching zooms.
+        let touch = if resp.hovered() || resp.dragged() { ui.input(two_fingers) } else { None };
+        if let Some((d, z)) = touch {
+            self.inertia = Default::default();
+            if d != egui::Vec2::ZERO {
+                self.cam.pan(d.x, d.y, rect.height());
+            }
+            if z != 1.0 && z.is_finite() && z > 0.0 {
+                self.cam.zoom(1.0 / z);
+            }
+        }
+        let orbiting = touch.is_none() && resp.dragged_by(egui::PointerButton::Primary) && !shift;
         let panning = resp.dragged_by(egui::PointerButton::Secondary) || resp.dragged_by(egui::PointerButton::Middle) || (shift && resp.dragged_by(egui::PointerButton::Primary));
+        let panning = panning && touch.is_none();
         if orbiting || panning {
             let d = resp.drag_delta();
             // What is left to coast: about three 60ths of a second at the current speed.

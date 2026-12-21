@@ -1,0 +1,25 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="icon-mono-fade" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="currentColor" stop-opacity="0.22"/>
+      <stop offset="28%" stop-color="currentColor" stop-opacity="0.19"/>
+      <stop offset="68%" stop-color="currentColor" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="currentColor" stop-opacity="0.03"/>
+    </linearGradient>
+    <mask id="icon-mono-tone" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <g transform="translate(8, 0)">
+        <!-- Bird body -->
+        <path d="M115 0H296.392C301.106 0 305.349 1.88577 309.122 5.65746L368.525 65.0608C376.068 72.6036 379.84 81.326 379.84 91.9337V289.945L352.967 316.818C345.424 324.361 341.652 332.376 341.652 340.862V429.967C341.652 433.739 339.767 437.51 335.994 441.282L272.348 504.928C267.634 509.642 261.504 512 253.961 512H115A115 115 0 0 1 0 397V115A115 115 0 0 1 115 0Z" fill="#FFFFFF"/>
+        <!-- Face/wing band (recessed tone) -->
+        <path d="M241.232 108.906H379.84V289.945L352.967 316.818C345.424 324.36 341.652 332.376 341.652 340.862V360.663H0L241.232 108.906Z" fill="#4D4D4D"/>
+        <!-- Eye -->
+        <path d="M306.293 156.994H244.061V219.226H306.293V156.994Z" fill="#FFFFFF"/>
+        <!-- Upper beak -->
+        <path d="M379.84 159.823L495.818 230.541L379.84 231.956V159.823Z" fill="#C4C4C4"/>
+        <!-- Lower beak -->
+        <path d="M379.84 230.541H495.818L379.84 289.945V230.541Z" fill="#737373"/>
+      </g>
+    </mask>
+  </defs>
+  <rect width="512" height="512" fill="url(#icon-mono-fade)" mask="url(#icon-mono-tone)"/>
+</svg>

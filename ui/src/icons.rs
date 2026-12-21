@@ -130,6 +130,17 @@ pub fn paint_svg(painter: &egui::Painter, key: &str, doc: &str, rect: Rect, tint
     painter.image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
 }
 
+/// The one-colour Ploceus mark (`assets/icon-mono.svg`) in `rect`, painted in
+/// `color`. The drawing fades from top to bottom by itself, so it reads as a
+/// faint watermark in any colour.
+pub fn mono_mark(painter: &egui::Painter, rect: Rect, color: Color32) {
+    const ICON: &str = include_str!("../assets/icon-mono.svg");
+    thread_local! {
+        static DOC: String = ICON.replace("currentColor", "#FFFFFF");
+    }
+    DOC.with(|doc| paint_svg(painter, "icon-mono", doc, rect, color));
+}
+
 /// The Ploceus mark in `rect`: `assets/logo.svg`, the full-size drawing (`icon.svg` is the OS
 /// app icon, padded per platform),
 /// with a faint drop shadow that follows its outline (drawn by resvg, spilling past `rect`).

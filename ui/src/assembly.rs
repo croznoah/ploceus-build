@@ -1,4 +1,5 @@
-//! The motion card over the model: the design's joints and the exploded view.
+//! The motion card over the model: the design's joints. (The exploded view is
+//! the Assembled / Exploded switch in the model's toolbar.)
 //!
 //! The joints are the design's own (`assembly` lines, `ploceus_eval::motion`): dragging one
 //! poses its part, the parts it carries, the joints mounted on it and the joints that follow
@@ -148,8 +149,6 @@ thread_local! {
 
 #[derive(Default)]
 pub struct AssemblyState {
-    /// Explode amount, 0..1.
-    pub explode: f32,
     /// Joint (its part) -> value (absent = at rest).
     pub values: HashMap<String, f32>,
     reset: Option<Reset>,
@@ -162,7 +161,6 @@ pub struct AssemblyState {
 
 struct Reset {
     start: f64,
-    explode: f32,
     /// (joint, value it started from)
     moving: Vec<(&'static str, f32, f32)>,
     only: Option<&'static str>,
@@ -182,7 +180,7 @@ impl AssemblyState {
         self.values.get(j.name).copied().unwrap_or(j.rest).clamp(lo, hi)
     }
 
-    /// `resetMotion`: ease joints (all, or `only` one) and the explode back to
+    /// `resetMotion`: ease joints (all, or `only` one) back to
     /// rest over 240ms with cubicOut, as the old requestAnimationFrame loop did.
     fn start_reset(&mut self, joints: &[Joint], only: Option<&'static str>, now: f64) {
         let moving = joints
@@ -190,16 +188,13 @@ impl AssemblyState {
             .filter(|j| only.is_none_or(|o| o == j.name) && self.value(j) != j.rest)
             .map(|j| (j.name, self.value(j), j.rest))
             .collect();
-        self.reset = Some(Reset { start: now, explode: self.explode, moving, only });
+        self.reset = Some(Reset { start: now, moving, only });
     }
 
     fn step_reset(&mut self, now: f64) -> bool {
         let Some(r) = &self.reset else { return false };
         let t = ((now - r.start) as f32 / (0.24 * slow())).clamp(0.0, 1.0);
         let remaining = 1.0 - ease_at(Ease::CubicOut, t);
-        if r.only.is_none() {
-            self.explode = r.explode * remaining;
-        }
         for (name, from, rest) in &r.moving {
             self.values.insert(name.to_string(), rest + (from - rest) * remaining);
         }
@@ -299,7 +294,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
     let t = theme(ui.ctx());
     let Some(project) = app.current().cloned() else { return false };
     let joints = joints(project.model);
-    let printed = crate::data::parts(project.model).iter().filter(|p| !p.reference).count();
     let now = ui.input(|i| i.time);
     let ctx = ui.ctx().clone();
     let open = app.editor.model.motion_open;
@@ -374,10 +368,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
         }
         out
     };
-    let explode_h = if printed > 1 { 10.0 + top_h + 4.0 + 16.0 + 10.0 } else { 0.0 };
     let empty_h = if joints.is_empty() { 10.0 + small_h * 2.0 + 4.0 + 10.0 } else { 0.0 };
     let joint_h = |st: &AssemblyState, j: &Joint| 10.0 + top_h + 4.0 + 16.0 + 4.0 + small_h + notes_of(st, j).len() as f32 * (4.0 + small_h) + 10.0;
-    let content_h = 34.0 + explode_h + empty_h + leaders.iter().map(|j| 1.0 + joint_h(st, j)).sum::<f32>();
+    let content_h = 34.0 + empty_h + leaders.iter().map(|j| 1.0 + joint_h(st, j)).sum::<f32>();
     let h = (1.0 + 6.0 + content_h + 8.0 + 1.0).min(max_h);
     let card = Rect::from_min_size(pos2(x0, y0), vec2(w, h));
 
@@ -412,7 +405,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
         let n = joints.len();
         put(&p, pos2(title.right() + 7.0, hy), Align2::LEFT_CENTER, galley(&cui, format!("{n} joint{}", if n == 1 { "" } else { "s" }), sans(11.5, 400), t.muted));
     }
-    let moved = st.explode > 0.0 || joints.iter().any(|j| st.value(j) != j.rest);
+    let moved = joints.iter().any(|j| st.value(j) != j.rest);
     let xc = r - 2.0 - 13.0;
     let btn = |ui: &mut Ui, cx: f32, icon: &'static str, size: f32, enabled: bool, salt: &str| {
         let br = Rect::from_center_size(pos2(cx, hy), vec2(26.0, 26.0));
@@ -452,31 +445,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
             }
         };
 
-        // Exploded view (with more than one printed part).
-        if explode_h > 0.0 {
-        let rr = row_rect(y, explode_h);
-        hover_bg(ui, rr, "explode");
-        let ty = rr.top() + 10.0 + top_h / 2.0;
-        let vg = galley(ui, format!("{}%", (st_ptr.explode * 100.0).round()), mono(11.5, 400), t.muted);
-        let vw = vg.size().x;
-        put(&p, pos2(rr.right() - 8.0, ty), Align2::RIGHT_CENTER, vg);
-        put(&p, pos2(rr.left() + 8.0, ty), Align2::LEFT_CENTER, galley_elide(ui, "Exploded view", sans(13.0, 550), t.text, row_w - vw - 8.0));
-        let sr = Rect::from_min_size(pos2(rr.left() + 8.0, rr.top() + 10.0 + top_h + 4.0), vec2(row_w, 16.0));
-        let mut f = st_ptr.explode;
-        let resp = range_input(ui, sr, sid("assembly-explode"), &mut f, t.accent, &[], t.warn);
-        if resp.is_pointer_button_down_on() || resp.dragged() {
-            st_ptr.reset = None;
-            st_ptr.explode = (f * 100.0).round() / 100.0;
-        }
-        y = rr.bottom();
-        }
-
         // No joints: say how to add them.
         if empty_h > 0.0 {
-            if explode_h > 0.0 {
-                widgets::hline(&p, l, r, y + 0.5, t.line);
-                y += 1.0;
-            }
             let small = sans(11.0, 400);
             put(&p, pos2(l + 8.0, y + 10.0), Align2::LEFT_TOP, galley(ui, "No joints in this design.", small.clone(), t.text2));
             put(&p, pos2(l + 8.0, y + 10.0 + small_h + 4.0), Align2::LEFT_TOP, galley_elide(ui, "An assembly block makes parts move.", small, t.muted, row_w));
@@ -485,7 +455,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
 
         // Joints.
         for (ji, j) in leaders.iter().enumerate() {
-            if ji > 0 || explode_h > 0.0 {
+            if ji > 0 {
                 widgets::hline(&p, l, r, y + 0.5, t.line);
                 y += 1.0;
             }

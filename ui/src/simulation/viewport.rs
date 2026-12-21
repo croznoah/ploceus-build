@@ -51,11 +51,13 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
         if field_on && let Some(bounds) = sim.study.bounds {
             (lo, hi) = bounds;
         }
-        if let Some(axis) = sim.axis
-            && lo.is_finite()
-        {
-            let n = [Vec3::X, Vec3::Y, Vec3::Z][axis];
-            opts.clip = Some((n, lo.lerp(hi, sim.cut).dot(n)));
+        if lo.is_finite() {
+            if let Some(s) = sim.section.as_mut()
+                && s.at.is_nan()
+            {
+                s.at = ((lo[s.axis] + hi[s.axis]) / 2.0 * 100.0).round() / 100.0;
+            }
+            opts.clip = sim.section.and_then(crate::model_view::section_clip);
         }
         if !field_on
             && valid
@@ -247,7 +249,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
             });
         }
     }
-    toolbar(ui, stage, sim, t);
+    toolbar(ui, stage, sim, t, (lo, hi));
 }
 
 fn legend(ui: &mut Ui, rect: Rect, t: &Theme, sim: &mut Sim, min: f32, max: f32) {
@@ -324,21 +326,7 @@ fn track(ui: &mut Ui, t: &Theme, r: Rect, id: &str, value: &mut f32, min: f32, m
     drag.on_hover_text(format!("{:.0}%", *value * 100.));
 }
 
-fn tool(ui: &mut Ui, t: &Theme, pos: Pos2, icon: &'static str, label: &str, active: bool) -> bool {
-    let r = Rect::from_center_size(pos, vec2(36., 36.));
-    let p = ui.painter();
-    widgets::shadows(p, r, widgets::cr(18.), &t.shadow_sm());
-    p.circle(pos, 18., t.raised, Stroke::new(1., t.line2));
-    widgets::IconBtn::new(icon)
-        .size(34.)
-        .bg(if active { t.accent } else { Color32::TRANSPARENT })
-        .color(if active { t.on_accent } else { t.text })
-        .hover_bg(if active { t.accent_hover } else { t.bg2 })
-        .show(ui, pos, label)
-        .on_hover_text(label)
-        .clicked()
-}
-fn toolbar(ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Theme) {
+fn toolbar(ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Theme, bounds: (Vec3, Vec3)) {
     let top = rect.min + vec2(16., 16.);
     let old = sim.mode;
     let tabs = widgets::segmented_with(
@@ -360,38 +348,19 @@ fn toolbar(ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Theme) {
         sim.form.picking = false;
         ui.ctx().request_repaint();
     }
-    let pos = tabs.right_center() + vec2(26., 0.);
-    if tool(ui, t, pos, icons::GRID3_X3, "Show mesh", sim.wire) {
-        sim.wire = !sim.wire;
+    // The same tools pill as the model view's, beside the tabs.
+    let tools = [
+        Some((icons::GRID3_X3, sim.wire, if sim.wire { "Hide mesh" } else { "Show mesh" })),
+        Some((icons::SCISSORS, sim.section.is_some(), if sim.section.is_some() { "Remove section" } else { "Section view" })),
+    ];
+    let at = pos2(tabs.right() + 8., tabs.center().y - 17.);
+    match crate::model_view::tools_pill(ui, t, at, &tools, "sim-tools").1 {
+        Some(0) => sim.wire = !sim.wire,
+        Some(1) => sim.section = if sim.section.is_some() { None } else { Some(crate::model_view::Section::default()) },
+        _ => {}
     }
-    if tool(ui, t, pos + vec2(44., 0.), icons::SCISSORS, "Section view", sim.axis.is_some()) {
-        sim.axis = if sim.axis.is_none() {
-            sim.cut = 0.5;
-            Some(0)
-        } else {
-            None
-        };
-    }
-    if let Some(axis) = &mut sim.axis {
-        let center = if rect.width() > 585. { pos + vec2(171., 0.) } else { top + vec2(101., 62.) };
-        let panel = Rect::from_center_size(center, vec2(202., 36.));
-        widgets::shadows(ui.painter(), panel, widgets::cr(18.), &t.shadow_sm());
-        ui.painter().rect(panel, 18., t.surface, Stroke::new(1., t.line), egui::StrokeKind::Inside);
-        for (i, label) in ["X", "Y", "Z"].iter().enumerate() {
-            let pt = panel.left_center() + vec2(18. + 28. * i as f32, 0.);
-            let resp = ui
-                .interact(Rect::from_center_size(pt, vec2(26., 26.)), ui.scope_id().with(("plane", i)), Sense::click())
-                .on_hover_cursor(CursorIcon::PointingHand);
-            if resp.clicked() {
-                *axis = i;
-            }
-            if *axis == i || resp.hovered() {
-                ui.painter().circle_filled(pt, 13., if *axis == i { t.text } else { t.bg2 });
-            }
-            ui.painter().text(pt, Align2::CENTER_CENTER, label, sans(11.5, 600), if *axis == i { t.bg } else { t.text2 });
-        }
-        track(ui, t, Rect::from_center_size(center + vec2(42., 0.), vec2(89., 28.)), "cut", &mut sim.cut, 0.02, 0.98, &mut sim.playing);
-    }
+    // The section card, centred under the toolbar as in the model view.
+    crate::model_view::section_overlay(ui, t, rect, rect.top() + 16. + 34. + 10., &mut sim.section, &mut sim.section_last, bounds);
     if let Some(face) =
         view_cube(ui, &mut sim.view.cam, rect.right_top() + vec2(-62., if rect.width() < 365. { 108. } else { 60. }), t, &mut sim.cube_drag, &mut sim.tween)
     {

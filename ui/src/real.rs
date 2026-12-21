@@ -50,8 +50,6 @@ pub struct Part {
     pub tris: Vec<[Vec3; 3]>,
     pub normals: Vec<[Vec3; 3]>,
     pub tri_face: Vec<u32>,
-    /// Which triangle corners are B-rep vertices (the measure tool snaps to those).
-    pub corner: Vec<[bool; 3]>,
     /// (face, first triangle, triangle count).
     pub face_ranges: Vec<(u32, u32, u32)>,
     pub faces: Vec<Face>,
@@ -470,7 +468,6 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
     params.max_angle = params.max_angle.min(0.2);
     let mesh = ploceus_kernel::tessellate(body, &params);
     let pos: Vec<Vec3> = mesh.positions.iter().map(|p| v(*p)).collect();
-    let n_corners = body.vertices.len();
     // Group the triangles by face, so each face is one contiguous range.
     let mut order: Vec<usize> = (0..mesh.triangles.len()).collect();
     order.sort_by_key(|&i| mesh.tri_face[i].ix());
@@ -485,7 +482,6 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
     let mut tris = Vec::with_capacity(order.len());
     let mut normals = Vec::with_capacity(order.len());
     let mut tri_face = Vec::with_capacity(order.len());
-    let mut corner = Vec::with_capacity(order.len());
     let mut face_ranges: Vec<(u32, u32, u32)> = vec![];
     for &i in &order {
         let t = mesh.triangles[i];
@@ -494,7 +490,6 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
         let flat = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
         normals.push(t.map(|k| acc.get(&(f, k)).map(|n| n.normalize_or_zero()).filter(|n| *n != Vec3::ZERO).unwrap_or(flat)));
         tris.push(p);
-        corner.push(t.map(|k| (k as usize) < n_corners));
         match face_ranges.last_mut() {
             Some(r) if r.0 == f => r.2 += 1,
             _ => face_ranges.push((f, tri_face.len() as u32, 1)),
@@ -562,7 +557,6 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
         tris,
         normals,
         tri_face,
-        corner,
         face_ranges,
         faces,
         edges,

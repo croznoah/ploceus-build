@@ -255,7 +255,7 @@ Scenes: `drive-list`, `drive-menu`, `drive-sort`, `drive-starred`, `settings`,
 `editor-chat`, `editor-threads`, `editor-history`, `editor-properties`,
 `editor-gearbox[-properties]` (opens the first two `PLOCEUS_OPEN` designs), `editor-new`, `editor-new-nochat`,
 `panel-hardware`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
-`panel-params`, `model-measure`, `model-section`, `model-print`,
+`panel-params`, `model-measure`, `model-section`,
 `model-explode`, `menu-model-picker`, `menu-context`, `tutorial[-<step>[-<variant>]]`,
 `rename`, `rename-exit`. Editor scenes open the designs given in `PLOCEUS_OPEN`
 (design 1 is the first; a scene containing `enclosure` opens the first three);
@@ -264,7 +264,7 @@ with none, the app stays on Home. There are no sample designs.
 Other hooks:
 
 - `PLOCEUS_ACT=a,b:arg`: actions run once the scene has settled (frame 32), e.g.
-  `theme`, `layout`, `measure`, `section`, `changes`, `build`, `params`,
+  `theme`, `layout` (assembled / exploded), `explode`, `measure`, `measure-faces:<part>.<face>+…`, `section`, `build`, `params`,
   `tutorial`, `rename`. The builds card lists this session's builds of the open file (what started each, what it changed, checks passed): `earlier[:n]` shows an earlier one. `focus:<PARAM>` acts as hovering a parameter (the parts it
   doesn't shape fade), `features:<part>` opens a part's feature list.
 - `PLOCEUS_FREEZE=<s>`: every animation reports `s` seconds since it started, to
