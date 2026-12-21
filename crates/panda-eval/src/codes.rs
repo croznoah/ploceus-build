@@ -152,7 +152,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("E0661", "the bend, twist or pinch folds the part onto itself (a pinch as deep as the part is wide, a map that turns inside out)"),
     ("E0662", "the kernel could not deform the part (a face could not be followed closely enough, or the result is not a valid solid)"),
     ("E0663", "a shape wrapped onto a curved face cannot be: it is not text or a flat outline, has no `depth:`/`h:`, would lap over itself round the face, or goes too deep for the face's curvature"),
-    ("E0664", "a texture (knurl, dimples, bumps) is written wrong, is not `on` a face, does not fit the face, or is the wrong kind for it (cut or add, diamond on a round face)"),
+    ("E0664", "a texture (knurl, dimples, bumps) is written wrong, is not `on` a face, does not fit the face, or is the wrong kind for it (cut or add)"),
     ("E0680", "a gear, rack or worm that cannot be made as given: a module, pressure angle, tooth count or face width out of range"),
     ("E0681", "a helix angle outside 1 to 45 degrees"),
     ("E0682", "a bevel gear without the gear it runs with (`mate:` or `cone:`)"),

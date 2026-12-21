@@ -4,8 +4,8 @@
 //!
 //! However many copies, the texture costs one boolean (two for a diamond knurl): the copies
 //! are laid out so they never touch each other and are put in one tool body side by side.
-//! Grooves on round faces are straight along the generator (exact planes) or helical (one
-//! groove wrapped onto the face, then turned round the axis for the others).
+//! Grooves on round faces are straight along the generator (exact planes) or helical: a
+//! diamond's two crossing hands, each groove a flat-faced solid within `FACET` of its helix.
 
 use crate::Fail;
 use crate::expr::{Args, R};
@@ -261,14 +261,6 @@ pub(crate) fn build(t: &TextureSpec, geom: &FaceGeom, cutting: bool, name: &str,
         TextureSpec::Knurl { pitch, depth, angle } => {
             let round = matches!(geom, FaceGeom::Round { .. });
             let angle = angle.unwrap_or(if round { 0.0 } else { 30f64.to_radians() });
-            if round && angle != 0.0 {
-                // Crossing helical grooves meet in thousands of curved intersections: too slow
-                // to build exactly for now.
-                return Err(Fail::D(
-                    err("diamond knurling goes on flat faces for now; on a round face the grooves run straight", span)
-                        .fix("leave out `angle` (or write `angle: 0`) for straight grooves round it"),
-                ));
-            }
             knurl(geom, pitch, depth, angle, name, keep, body, span)
         }
     }
@@ -434,6 +426,10 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, keep: 
     };
     let signs: &[f64] = if angle == 0.0 { &[1.0] } else { &[1.0, -1.0] };
     let mut partial = false;
+    // What a diamond on a round face adds to the digest line.
+    let mut helix_note = String::new();
+    // The angle the grooves run at (a diamond on a round face nudges it, see `Helical::fit`).
+    let mut shown = angle;
     match geom {
         FaceGeom::Flat { frame, lo, hi, .. } => {
             let lift = 0.3;
@@ -500,7 +496,38 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, keep: 
             let rmin = (radius + slope * ha).abs().min((radius + slope * hb).abs());
             let gl = (1.0 + slope * slope).sqrt();
             let lift = sag(geom, depth + 0.5) + 0.3;
-            for &sg in signs {
+            if angle != 0.0 {
+                let FaceGeom::Round { axis, .. } = geom else { unreachable!() };
+                let mut h = Helical { axis: *axis, radius: *radius, slope: *slope, ha, hb, pitch, depth, angle, lift, lift2: lift, run, k: 1, place: (0.75, 0.5, 0.125), w: 0.0, n: 0 };
+                if h.fit().is_none() {
+                    return Err(Fail::D(err(format!("a round face {} across has room for fewer than 3 grooves {} apart", trim(2.0 * rmin), trim(pitch)), span).fix("make `pitch` smaller")));
+                }
+                if slope.abs() <= 1e-9 {
+                    shown = h.angle_at(*radius);
+                }
+                // The tops stand out of the face, but not so far that neighbours of a hand
+                // (side by side, not joined) overlap there: under half a groove spacing wide.
+                let perp = |r: f64| TAU * r * h.angle_at(r).cos() / h.n as f64;
+                let cap = 0.5 * perp(h.r(ha)).min(perp(h.r(hb))) - depth - 0.03;
+                let s = sag(geom, depth + 0.5);
+                if cap < s + 0.06 {
+                    return Err(Fail::D(err(format!("grooves {} deep {} apart leave no ridge between them", trim(depth), trim(pitch)), span).fix(format!("make `pitch` larger (at least {}) or `depth` smaller", trim(((2.0 * (depth + s + 0.09)) * 10.0).ceil() / 10.0)))));
+                }
+                h.lift2 = (1.5 * lift).min(cap);
+                h.lift = lift.min(h.lift2 - 0.3 * (h.lift2 - s));
+                // A corner of a groove within a hundredth of the body's other faces (a D-shaft's
+                // flat) would leave a sliver there.
+                let clear = |p: Vec3| {
+                    let i = crate::inside_body(body, p);
+                    [Vec3::X, Vec3::Y, Vec3::Z].iter().all(|&d| crate::inside_body(body, p + d * 0.01) == i && crate::inside_body(body, p - d * 0.01) == i)
+                };
+                let (s, c, st, note) = h.sets(&|f, w| under(f, w), &|f, d, w, l, r| standing(f, d, w, l, r), &clear, geom, name, span)?;
+                sets = s;
+                count = c;
+                stopped = st;
+                helix_note = note;
+            }
+            for &sg in if angle != 0.0 { &[][..] } else { signs } {
                 let a = sg * angle;
                 let n = (TAU * rmin * a.cos() / pitch).floor() as usize;
                 if n < 3 {
@@ -547,9 +574,293 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, keep: 
         tool = boolean(&tool, &s, BoolOp::Union).map_err(|e| kernel(format!("the crossing grooves could not be joined: {}", e.message)))?;
         booleans += 1;
     }
-    let kind = if angle == 0.0 && partial { "straight, part of the way round".to_string() } else if angle == 0.0 { "straight".to_string() } else { format!("diamond at {} deg", trim((angle.to_degrees() * 10.0).round() / 10.0)) };
+    let kind = if angle == 0.0 && partial { "straight, part of the way round".to_string() } else if angle == 0.0 { "straight".to_string() } else { format!("diamond at {} deg", trim((shown.to_degrees() * 10.0).round() / 10.0)) };
     let short = if stopped > 0 { format!("; {stopped} groove end{} stopped short of features standing on the face", if stopped > 1 { "s" } else { "" }) } else { String::new() };
-    Ok((tool, format!(": {count} grooves {kind}, {booleans} boolean{}{short}", if booleans > 1 { "s" } else { "" })))
+    Ok((tool, format!(": {count} grooves {kind}, {booleans} boolean{}{helix_note}{short}", if booleans > 1 { "s" } else { "" })))
+}
+
+/// Helical grooves crossing round a cylinder or cone for a diamond knurl: each hand `n`
+/// grooves spread evenly round, of constant lead (the helix angle is `angle` at the face's
+/// middle radius; on a cone it changes along the face and the pitch with it, so the grooves
+/// stay as many at each end, as a lathe knurls a taper).
+///
+/// Each groove is a flat-faced solid: its 90 degree V section square to the helix, at
+/// stations close enough that the straight pieces between them stay within `FACET` of the
+/// helix. Every face a plane, so the joins are exact and closed-form.
+struct Helical {
+    axis: Frame,
+    radius: f64,
+    slope: f64,
+    ha: f64,
+    hb: f64,
+    pitch: f64,
+    depth: f64,
+    angle: f64,
+    /// How far the tops stand out of the face: the first hand's, the second's (higher).
+    lift: f64,
+    lift2: f64,
+    run: f64,
+    /// Pieces per crossing step along a groove, and where ends and stations go (`placing`).
+    k: usize,
+    place: (f64, f64, f64),
+    /// Turn per unit height (0 until `fit` works it out) and grooves each way.
+    w: f64,
+    n: usize,
+}
+
+/// How far a straight piece of a helical groove may stray from the helix (mm).
+const FACET: f64 = 0.015;
+
+impl Helical {
+    fn r(&self, h: f64) -> f64 {
+        (self.radius + self.slope * h).abs()
+    }
+    fn gl(&self) -> f64 {
+        (1.0 + self.slope * self.slope).sqrt()
+    }
+    /// Turn per unit height.
+    fn turn(&self) -> f64 {
+        self.w
+    }
+    /// The height between crossings of the two hands along a groove.
+    fn cross(&self) -> f64 {
+        PI / (self.n as f64 * self.w)
+    }
+    /// Where the crossings fall: `place.0` of a `cross` step below the face's lower end (and
+    /// so its upper end too, `fit` makes the face a whole number of steps tall).
+    fn origin(&self) -> f64 {
+        self.ha + (1.0 - self.place.0) * self.cross()
+    }
+    /// Where the face's ends and each hand's stations sit, as fractions of the height between
+    /// crossings, as far as can be from each other and from the heights where corners of
+    /// the diamond fall (where flanks of both hands meet on the face): level with each
+    /// crossing and with each ridge crossing (half way between), and above and below them
+    /// by half a groove's width over sin(angle). Coincidences there make edges pass through
+    /// corners, too close to build exactly.
+    fn placing(&self) -> (f64, f64, f64) {
+        let cross = self.cross();
+        let deeper = (0.02 * self.depth).max(0.02);
+        let mut taken: Vec<f64> = vec![0.0, 0.5];
+        for r in [self.r(self.ha), self.r(0.5 * (self.ha + self.hb)), self.r(self.hb)] {
+            let sin = self.angle_at(r).sin().max(1e-3);
+            for d in [self.depth, self.depth + deeper] {
+                let g = d / sin / cross;
+                taken.extend([g, -g, 0.5 + g, 0.5 - g]);
+            }
+        }
+        let k = self.k as f64;
+        let gap = |x: f64, t: &[f64]| t.iter().map(|&y| ((x - y).rem_euclid(1.0)).min((y - x).rem_euclid(1.0))).fold(1.0f64, f64::min);
+        // Each hand's stations at (j + s) / k of a step, j = 0..k: the s that keeps all of
+        // them furthest from what is taken.
+        let best = |t: &[f64], per: f64| -> f64 {
+            (0..256).map(|i| (i as f64 + 0.5) / 256.0).map(|s| ((0..per as usize).map(|j| gap((j as f64 + s) / per, t)).fold(1.0f64, f64::min), s)).max_by(|a, b| a.0.total_cmp(&b.0)).map_or(0.5, |x| x.1)
+        };
+        let s1 = best(&taken, k);
+        taken.extend((0..self.k).map(|j| (j as f64 + s1) / k));
+        let s2 = best(&taken, k);
+        taken.extend((0..self.k).map(|j| (j as f64 + s2) / k));
+        let e = best(&taken, 1.0);
+        (e, s1, s2)
+    }
+    /// The turn (`angle` at the middle radius, nudged so the face is a whole number of
+    /// crossing steps tall) and the grooves each way (as many as keep them `pitch` apart or
+    /// more square to themselves at both ends). None when fewer than 3 fit.
+    fn fit(&mut self) -> Option<()> {
+        let rm = 0.5 * (self.r(self.ha) + self.r(self.hb));
+        let w0 = self.angle.tan() * self.gl() / rm;
+        let perp = |w: f64, r: f64| TAU * r * (r * w / self.gl()).atan().cos();
+        let (r0, r1) = (self.r(self.ha), self.r(self.hb));
+        let count = |w: f64| (perp(w, r0).min(perp(w, r1)) / self.pitch).floor() as usize;
+        let n = count(w0);
+        if n < 3 {
+            return None;
+        }
+        let tall = self.hb - self.ha;
+        let mut k = ((tall * n as f64 * w0 / PI).round() as usize).max(1);
+        let mut w = k as f64 * PI / (n as f64 * tall);
+        // Never closer than asked: a step less steep if the nudge made them so.
+        while k > 1 && count(w) < n {
+            k -= 1;
+            w = k as f64 * PI / (n as f64 * tall);
+        }
+        self.w = w;
+        self.n = n;
+        // Pieces of a groove span `cross / k` (k odd), short enough to stay within FACET of
+        // the helix (on the widest radius a groove reaches) and no longer than 4 mm.
+        let rmax = self.r(self.ha - self.run).max(self.r(self.hb + self.run)).max(1e-3);
+        let dth = 2.0 * (1.0 - FACET / rmax).clamp(-1.0, 1.0).acos();
+        let cross = self.cross();
+        self.k = 1;
+        while cross / self.k as f64 * w > dth || cross / self.k as f64 * self.gl() > 4.0 {
+            self.k += 2;
+        }
+        self.place = self.placing();
+        Some(())
+    }
+    /// The helix angle where the radius is r.
+    fn angle_at(&self, r: f64) -> f64 {
+        (r * self.turn() / self.gl()).atan()
+    }
+    /// The groove's section at height h on the groove turned `th` at h = 0 (hand `sg`): root
+    /// and the two top corners.
+    fn section(&self, th: f64, sg: f64, h: f64, depth: f64) -> [Vec3; 3] {
+        let f = &self.axis;
+        let a = th + sg * self.turn() * h;
+        let radial = f.x * a.cos() + f.y * a.sin();
+        let around = f.z.cross(radial);
+        let r = self.r(h);
+        let o = f.origin + f.z * h + radial * r;
+        let up = f.z + radial * self.slope;
+        let n = (radial - f.z * self.slope).normalized();
+        let t = (around * (r * sg * self.turn()) + up).normalized();
+        let x = t.cross(n).normalized();
+        let half = depth + self.lift;
+        [o - n * depth, o + x * half + n * self.lift, o - x * half + n * self.lift]
+    }
+    /// The same section (the one square to the groove, `lift` out) slid along the groove onto
+    /// the level plane at height h: every corner of a station at the one height, so none
+    /// comes near the face's level ends, nor near the other hand's (at other heights).
+    fn station(&self, th: f64, sg: f64, h: f64, depth: f64, lift: f64) -> [Vec3; 3] {
+        let f = &self.axis;
+        let a = th + sg * self.turn() * h;
+        let radial = f.x * a.cos() + f.y * a.sin();
+        let around = f.z.cross(radial);
+        let r = self.r(h);
+        let o = f.origin + f.z * h + radial * r;
+        let up = f.z + radial * self.slope;
+        let n = (radial - f.z * self.slope).normalized();
+        let t = (around * (r * sg * self.turn()) + up).normalized();
+        let x = t.cross(n).normalized();
+        let half = depth + lift;
+        [o - n * depth, o + x * half + n * lift, o - x * half + n * lift].map(|p| p - t * ((p - o).dot(f.z) / t.dot(f.z)))
+    }
+    /// One groove from height a to b as a flat-faced solid.
+    ///
+    /// Its stations (where the straight pieces meet) are level and sit at the same heights
+    /// on every groove of a hand, `k` to a crossing step, placed clear of each other, of the
+    /// face's ends and of the diamond's corners (`placing`), so every crossing is built
+    /// alike (a station whose corners come within a hundredth of the body's other faces,
+    /// `clear`, moves a little). The second hand's ends past the face (where every groove of a hand ends alike)
+    /// reach a little further, and its top stands a little higher, so no face of one hand
+    /// lies in one of the other's.
+    fn groove(&self, th: f64, sg: f64, a: f64, b: f64, depth: f64, clear: &dyn Fn(Vec3) -> bool, name: &str) -> Result<Body, String> {
+        let second = sg < 0.0;
+        let lift = if second { self.lift2 } else { self.lift };
+        let o = self.origin();
+        let step = self.cross() / self.k as f64;
+        let shift = if second { self.place.2 } else { self.place.1 };
+        let (a, b) = if second { (if a < self.ha - 1e-9 { a - 0.37 * step } else { a }, if b > self.hb + 1e-9 { b + 0.37 * step } else { b }) } else { (a, b) };
+        let mut hs = vec![a];
+        let first = (((a - o) / step - shift).ceil()) as i64;
+        let mut j = first;
+        loop {
+            let h = o + (j as f64 + shift) * step;
+            if h >= b - 0.3 * step {
+                break;
+            }
+            if h > a + 0.3 * step {
+                hs.push(h);
+            }
+            j += 1;
+        }
+        hs.push(b);
+        let m = hs.len() - 1;
+        let mut pts = Vec::with_capacity(3 * (m + 1));
+        for (i, &h) in hs.iter().enumerate() {
+            // A station whose corners come too near the body's other faces moves a little
+            // along the groove (this groove only).
+            let inner = i > 0 && i < m;
+            let tries: &[f64] = if inner { &[0.0, 0.2, -0.2, 0.35, -0.35] } else { &[0.0] };
+            let pick = tries.iter().map(|&t| self.station(th, sg, h + t * step, depth, lift)).find(|q| q.iter().all(|&p| clear(p)));
+            pts.extend(pick.unwrap_or_else(|| self.station(th, sg, h, depth, lift)));
+        }
+        let mut faces: Vec<(Vec<usize>, &str)> = Vec::with_capacity(6 * m + 2);
+        for j in 0..m {
+            for (p, q, role) in [(0, 1, "flank"), (1, 2, "top"), (2, 0, "flank")] {
+                let (p0, q0, p1, q1) = (3 * j + p, 3 * j + q, 3 * j + 3 + p, 3 * j + 3 + q);
+                faces.push((vec![p0, q0, q1], role));
+                faces.push((vec![p0, q1, p1], role));
+            }
+        }
+        faces.push((vec![0, 2, 1], "start"));
+        faces.push((vec![3 * m, 3 * m + 1, 3 * m + 2], "end"));
+        // Counter-clockwise from outside: by the sign of the volume they enclose.
+        let vol: f64 = faces.iter().map(|(f, _)| pts[f[0]].dot(pts[f[1]].cross(pts[f[2]]))).sum();
+        if vol < 0.0 {
+            for (f, _) in &mut faces {
+                f.reverse();
+            }
+        }
+        panda_kernel::polyhedron::polyhedron(&pts, &faces, name).map_err(|e| e.message)
+    }
+
+    /// Both hands' sets of grooves (each clipped to the face as straight grooves are), how
+    /// many grooves, how many ends stopped short, and the digest's words.
+    #[allow(clippy::type_complexity)]
+    fn sets(&self, under: &dyn Fn(&Frame, f64) -> bool, standing: &dyn Fn(&Frame, Vec3, f64, f64, f64) -> bool, clear: &dyn Fn(Vec3) -> bool, geom: &FaceGeom, name: &str, span: Span) -> R<(Vec<Body>, usize, usize, String)> {
+        let kernel = |m: String| Fail::D(Diag::error("E0664", m, span));
+        let (r0, r1) = (self.r(self.ha), self.r(self.hb));
+        let perp = |r: f64| TAU * r * self.angle_at(r).cos();
+        let n = self.n;
+        // The second hand turned half a groove further at the face's lower end, then on to
+        // put the crossings at `origin`.
+        let phase = (self.origin() / self.cross()).rem_euclid(1.0);
+        // The second hand's roots a hair deeper, so the two sets' root lines pass each other
+        // instead of meeting at points.
+        let deeper = (0.02 * self.depth).max(0.02);
+        // Lengths along a groove at the middle radius per unit height (for clipping).
+        let rm = 0.5 * (r0 + r1);
+        let ds = (self.gl() * self.gl() + (rm * self.turn()).powi(2)).sqrt();
+        let w = self.depth + self.lift2;
+        let (mut sets, mut count, mut stopped) = (Vec::new(), 0, 0);
+        for (k, sg) in [1.0, -1.0].into_iter().enumerate() {
+            let depth = if k == 0 { self.depth } else { self.depth + deeper };
+            let mut set = Body::default();
+            let mut lines = 0;
+            for i in 0..n {
+                let th = TAU * (i as f64 + if k == 1 { phase } else { 0.0 }) / n as f64;
+                // The surface frame on the groove's centre line, y along it.
+                let at = |s: f64| {
+                    let h = s / ds;
+                    let [root, c1, c2] = self.section(th, sg, h, 0.0);
+                    let _ = root;
+                    let o = (c1 + c2) * 0.5;
+                    let f = geom.nearest(o);
+                    let x = (c1 - c2).normalized();
+                    Frame { origin: f.origin, x, y: f.z.cross(x), z: f.z }
+                };
+                let (pieces, n_stop) = clip_runs((self.ha - self.run / ds) * ds, (self.hb + self.run / ds) * ds, &|s| under(&at(s), w), &|s, d, r| standing(&at(s), at(s).y * d, w, self.lift, r), self.run);
+                stopped += n_stop;
+                lines += !pieces.is_empty() as usize;
+                for (a, b) in pieces {
+                    let mut g = self.groove(th, sg, a / ds, b / ds, depth, clear, name).map_err(kernel)?;
+                    for face in &mut g.faces {
+                        face.tag.instance = (count + i) as u32 + 1;
+                    }
+                    panda_kernel::text::append(&mut set, &g);
+                }
+            }
+            if lines == 0 {
+                return Err(Fail::D(err("no groove fits on the face: something stands up from it everywhere along it", span).fix("make `pitch` and `depth` smaller, or knurl a face with nothing standing on it")));
+            }
+            count += lines;
+            sets.push(set);
+        }
+        let deg = |a: f64| trim((a.to_degrees() * 10.0).round() / 10.0);
+        let mm = |x: f64| trim((x * 100.0).round() / 100.0);
+        let rm = 0.5 * (r0 + r1);
+        let nudged = if (self.angle_at(rm) - self.angle).abs() > 0.05f64.to_radians() && self.slope.abs() <= 1e-9 {
+            format!(" (from {} deg, so the crossings fall clear of the face's ends)", deg(self.angle))
+        } else {
+            String::new()
+        };
+        let cone = if self.slope.abs() > 1e-9 {
+            format!("; on the cone the pitch runs {} to {} mm and the angle {} to {} deg from end to end (constant lead, {n} grooves each way)", mm(perp(r0) / n as f64), mm(perp(r1) / n as f64), deg(self.angle_at(r0)), deg(self.angle_at(r1)))
+        } else {
+            format!("{nudged}, {n} each way, {} mm apart", mm(perp(r0) / n as f64))
+        };
+        Ok((sets, count, stopped, format!("{cone}; the second set {} mm deeper so their roots cross cleanly", mm(deeper))))
+    }
 }
 
 /// The pieces of a line from `s0` to `s1` (lengths along it) a groove runs on: where `under(s)`

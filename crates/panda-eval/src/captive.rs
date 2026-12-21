@@ -17,7 +17,9 @@ use panda_lang::units::trim;
 const LENGTHS: &[f64] = &[4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0];
 
 fn r1(x: f64) -> String {
-    trim((x * 10.0).round() / 10.0)
+    // An exact half (a nut's middle 8.35 below) rounds away from zero whatever the last bit
+    // of the integration behind it.
+    trim((x * 10.0 + x.signum() * 1e-7).round() / 10.0)
 }
 
 /// A nut place: its centre on the screw's axis, its height, the trap's size and whether its

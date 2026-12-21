@@ -53,6 +53,7 @@ new/hook_wall	corpus/new/hook_wall.panda	written for the corpus	plate_h=60:40..9
 new/hose_adapter	corpus/new/hose_adapter.panda	written for the corpus	d_big=35:25..50,d_small=25:15..35,wall=2:1.6..3.5,l=30:20..50	valid	1000	
 new/key_hook_rack	corpus/new/key_hook_rack.panda	written for the corpus	n=5:3..8,pitch=30:22..40	valid	1000	
 new/drafted_rib_bracket	corpus/new/drafted_rib_bracket.panda	written for the corpus	w=60:40..90,wall_h=35:25..50,t=3:2.4..4	valid	1000	
+new/diamond_knurl_knob	corpus/new/diamond_knurl_knob.panda	written for the corpus	d=28:20..40,h=16:12..24,shaft_d=6:3..8	valid	10000	
 new/knob_d_shaft	corpus/new/knob_d_shaft.panda	written for the corpus	d=30:18..50,h=16:10..28,shaft_d=6:3..8	valid	2200	
 new/vase_label	corpus/new/vase_label.panda	written for the corpus	r_base=30:24..36,belly=36:30..42,h=90:70..110	valid	3000	
 new/l_bracket	corpus/new/l_bracket.panda	written for the corpus	w=30:20..60,leg=50:30..90,t=4:3..8	valid	1000	

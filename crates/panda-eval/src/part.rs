@@ -1241,6 +1241,7 @@ impl Ev {
         // lies square to the cut's axis caps part of it.
         if matches!(mode, Mode::Add) && !pm.reference {
             let b = &new_body;
+            let by_edge = faces_by_edge(b);
             let mut capped: Vec<String> = Vec::new();
             for (fi, f) in b.faces.iter().enumerate() {
                 if f.tag.feature != name {
@@ -1253,7 +1254,7 @@ impl Ev {
                 }
                 for l in &f.loops {
                     for c in &b.loops[l.ix()].coedges {
-                        for g in b.edge_faces(b.coedges[c.ix()].edge) {
+                        for &g in &by_edge[b.coedges[c.ix()].edge.ix()] {
                             let t = &b.faces[g.ix()].tag;
                             if t.feature == name || capped.contains(&t.feature) {
                                 continue;
@@ -1308,6 +1309,7 @@ impl Ev {
         if matches!(mode, Mode::Cut) && on.is_some() {
             let starts: Vec<Vec3> = frames.iter().map(|(f, _)| f.origin).collect();
             let b = &new_body;
+            let by_edge = faces_by_edge(b);
             for (fi, f) in b.faces.iter().enumerate() {
                 if f.tag.feature != name {
                     continue;
@@ -1315,7 +1317,7 @@ impl Ev {
                 for l in &f.loops {
                     for c in &b.loops[l.ix()].coedges {
                         let e = b.coedges[c.ix()].edge;
-                        for g in b.edge_faces(e) {
+                        for &g in &by_edge[e.ix()] {
                             if g.ix() == fi {
                                 continue;
                             }
@@ -4244,4 +4246,15 @@ fn axis_size(x: f64, y: f64, z: f64, v: Vec3, span: Span) -> R<f64> {
                 .fix("give it `w`, `d` and `h` instead (along the face, up the face, out of it), or leave out `tilt` and `spin`"),
         ))
     }
+}
+
+/// The faces on each edge (as `Body::edge_faces` gives them), made once for a whole body:
+/// asked edge by edge on a body of thousands of faces (a knurl), the scan over every coedge
+/// each time adds up.
+fn faces_by_edge(b: &Body) -> Vec<Vec<FaceId>> {
+    let mut out = vec![Vec::new(); b.edges.len()];
+    for (i, c) in b.coedges.iter().enumerate() {
+        out[c.edge.ix()].push(b.face_of_coedge(panda_kernel::topo::CoedgeId(i as u32)));
+    }
+    out
 }

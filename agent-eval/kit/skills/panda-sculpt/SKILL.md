@@ -55,7 +55,7 @@ A shape longer than the way round the face would lap over itself, and is refused
 
 One line covers a whole face with copies, and builds them as one tool (one boolean, however many copies), so a few hundred dimples are quick.
 
-- `cut knurl(pitch:, depth:, angle:)`: V grooves `pitch` apart. On a flat face, a 30 degree diamond by default (`angle: 0` for straight grooves). On a cylinder or cone, straight grooves down its length, all the way round or over the part of the way round the face goes (a D-shaped shaft, half a cylinder). Diamond knurling on a round face is not built yet (E0664: use straight grooves).
+- `cut knurl(pitch:, depth:, angle:)`: V grooves `pitch` apart. On a flat face, a 30 degree diamond by default (`angle: 0` for straight grooves). On a cylinder or cone, straight grooves down its length by default, all the way round or over the part of the way round the face goes (a D-shaped shaft, half a cylinder); `angle: 30 deg` gives a diamond of helical grooves both ways (the digest says the angle it settled on, and on a cone how pitch and angle run end to end).
 - `cut dimples(d:, depth:, pitch:)`: round hollows `d` across, in staggered rows `pitch` apart (default 1.5 d), on flat faces, cylinders and cones (whole or part of the way round), and balls.
 - `add bumps(d:, h:, pitch:)`: round bumps, placed the same way.
 

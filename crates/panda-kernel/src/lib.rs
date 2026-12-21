@@ -35,6 +35,7 @@ mod near_snap;
 pub mod offset;
 pub mod pair_cache;
 pub mod par;
+pub mod polyhedron;
 pub mod profile;
 pub mod query;
 pub mod revolve;
